@@ -15,7 +15,9 @@ const publicUser=(row:RemoteUserRow):StoredUser=>({id:row.id,displayName:row.dis
 function remoteConfig(){
   const url=(process.env.SUPABASE_URL||process.env.NEXT_PUBLIC_SUPABASE_URL||"").trim().replace(/\/$/,"");
   const key=(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY||"").trim();
+  const requireManaged=process.env.HOUSEOS_REQUIRE_MANAGED_DB==="true"||Boolean(process.env.VERCEL);
   if(Boolean(url)!==Boolean(key))throw new Error("Supabase production storage is partially configured. Set SUPABASE_URL with SUPABASE_SECRET_KEY (preferred) or SUPABASE_SERVICE_ROLE_KEY (legacy).");
+  if(!url&&!key&&requireManaged)throw new Error("Managed Supabase storage is required on this hosted House OS deployment.");
   return url&&key?{url,key,opaque:key.startsWith("sb_secret_")}:null;
 }
 
