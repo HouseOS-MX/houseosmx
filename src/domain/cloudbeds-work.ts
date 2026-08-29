@@ -28,13 +28,16 @@ export type CloudbedsWorkItem={
   floor?:number|null;
   bedNumber?:number|null;
   mappingConfidence?:CloudbedsMappingConfidence;
+  housekeepingCondition?:string|null;
+  roomOccupied?:boolean;
+  roomBlocked?:boolean;
 };
 
 export type CloudbedsWorkQueue={
   ok:true;
   date:string;
   asOf:string;
-  counts:{turnoverItems:number;arrivalReadinessItems:number;sameDayTurnarounds:number;unassignedDepartures:number;unassignedArrivals:number;mappedTurnovers?:number;unmappedTurnovers?:number};
+  counts:{turnoverItems:number;arrivalReadinessItems:number;sameDayTurnarounds:number;unassignedDepartures:number;unassignedArrivals:number;mappedTurnovers?:number;unmappedTurnovers?:number;vacantDirtyGenerated?:number};
   turnover:CloudbedsWorkItem[];
   arrivalReadiness:CloudbedsWorkItem[];
 };
