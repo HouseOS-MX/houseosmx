@@ -1,0 +1,148 @@
+export type RoomState =
+  | "READY"
+  | "OCCUPIED"
+  | "CLEANING"
+  | "INSPECTION_DUE"
+  | "AT_RISK"
+  | "BLOCKED"
+  | "BED_BUG_CONTAINMENT"
+  | "SPECIAL_HOLD";
+
+export type TaskStatus =
+  | "OPEN"
+  | "IN_PROGRESS"
+  | "SUBMITTED"
+  | "VERIFIED"
+  | "REJECTED";
+
+export type VerificationPolicy =
+  | "SELF"
+  | "PEER"
+  | "FUNCTIONAL_LEAD"
+  | "MOD"
+  | "INDEPENDENT"
+  | "SYSTEM"
+  | "OWNER";
+
+export type EvidencePolicy = "NONE" | "PHOTO" | "VIDEO" | "FUNCTIONAL_TEST" | "INSPECTION";
+
+export type HouseRole =
+  | "OWNER"
+  | "MANAGER"
+  | "RECEPTION_MANAGER"
+  | "RECEPTION"
+  | "CLEANING_MANAGER"
+  | "CLEANING"
+  | "NIGHT_GUARD"
+  | "VOLUNTEER_MANAGER"
+  | "VOLUNTEER"
+  | "BAR_MANAGER"
+  | "BARTENDER"
+  | "MAINTENANCE";
+
+export interface RoomConfig {
+  id: string;
+  name: string;
+  floor: number;
+  kind: "PRIVATE" | "DORM";
+}
+
+export interface PropertyConfig {
+  id: string;
+  name: string;
+  city: string;
+  country: string;
+  bedCount: number;
+  privateRoomCount: number;
+  rooms: RoomConfig[];
+  operatingRhythm: {
+    checkout: string;
+    cleaningRelease: string;
+    inspection: string;
+    checkin: string;
+    quietHours: string;
+  };
+}
+
+export interface TaskTemplate {
+  id: string;
+  title: string;
+  role: HouseRole;
+  desiredOutcome: string;
+  acceptanceCriteria: string[];
+  evidencePolicy: EvidencePolicy;
+  verificationPolicy: VerificationPolicy;
+}
+
+export interface TaskInstance extends TaskTemplate {
+  status: TaskStatus;
+  owner: string;
+  dueAt: string;
+  evidence?: string[];
+  verifier?: string;
+  rejectionReason?: string;
+}
+
+export type EventReadiness = "READY" | "AT_RISK" | "BLOCKER";
+
+export interface EventItem {
+  id: string;
+  title: string;
+  ownerRole: HouseRole;
+  state: EventReadiness;
+  mitigation?: string;
+}
+
+export interface EventTemplate {
+  id: string;
+  name: string;
+  day: string;
+  start: string;
+  objective: string;
+  phases: string[];
+  items: EventItem[];
+}
+
+export interface ExpenseCategory {
+  level1: string;
+  level2: string;
+  level3: string;
+}
+
+export type CashRequestStatus =
+  | "REQUESTED"
+  | "APPROVED"
+  | "CASH_RELEASED"
+  | "SPENT"
+  | "RECONCILED"
+  | "CLOSED";
+
+export interface CashRequest {
+  id: string;
+  requestor: string;
+  purpose: string;
+  amountRequested: number;
+  cashReleased: number;
+  receipts: number;
+  cashReturned: number;
+  status: CashRequestStatus;
+  category: ExpenseCategory;
+  source: "RECEPTION_DRAWER" | "BAR_DRAWER" | "PETTY_CASH";
+  dueAt: string;
+}
+
+export interface CashReconciliation {
+  released: number;
+  receipts: number;
+  returned: number;
+  accounted: number;
+  variance: number;
+}
+
+export interface RuntimeState {
+  rooms: Record<string, RoomState>;
+  tasks: TaskInstance[];
+  eventItems: EventItem[];
+  cashRequests: CashRequest[];
+  cashSources: Record<CashRequest["source"], number>;
+}
