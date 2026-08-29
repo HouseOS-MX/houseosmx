@@ -20,6 +20,21 @@ function applyRemote(scope:Scope,remote:Record<string,unknown>,current:Record<st
   // Notify future in-memory runtime listeners without forcing a document reload.
   window.dispatchEvent(new CustomEvent("houseos:shared-update",{detail:{scope,state:next}}));
 }
+function stampNewAuditActors(value:Record<string,unknown>,previousJson:string,actor:string){
+  if(!Array.isArray(value.auditTrail))return value;
+  const previous=parse(previousJson);
+  const previousTrail=Array.isArray(previous.auditTrail)?previous.auditTrail:[];
+  const previousIds=new Set(previousTrail.map(row=>row&&typeof row==="object"?String((row as Record<string,unknown>).id??""):""));
+  let changed=false;
+  const auditTrail=value.auditTrail.map(row=>{
+    if(!row||typeof row!=="object")return row;
+    const item=row as Record<string,unknown>;
+    const rowId=String(item.id??"");
+    if(rowId&&!previousIds.has(rowId)&&item.actor!==actor){changed=true;return {...item,actor};}
+    return row;
+  });
+  return changed?{...value,auditTrail}:value;
+}
 
 export function SharedInfrastructureBridge(){
   const {user,logout}=useAccessSession();
@@ -45,7 +60,15 @@ export function SharedInfrastructureBridge(){
 
     const syncScope=async(scope:Scope)=>{
       const ref=refs.current[scope];if(!ref.ready||ref.conflict)return;
-      const key=storageKeys[scope];const current=parse(window.localStorage.getItem(key));const localState=prepared(scope,current);const localJson=JSON.stringify(localState);
+      const key=storageKeys[scope];const current=parse(window.localStorage.getItem(key));
+      const baseState=prepared(scope,current);
+      const localState=scope==="house"?stampNewAuditActors(baseState,ref.lastJson,user.displayName):baseState;
+      if(localState!==baseState){
+        const next=remoteForLocal(scope,localState,current,user.role);
+        window.localStorage.setItem(key,JSON.stringify(next));
+        window.dispatchEvent(new CustomEvent("houseos:shared-update",{detail:{scope,state:next}}));
+      }
+      const localJson=JSON.stringify(localState);
       if(localJson!==ref.lastJson){
         const response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:localState,expectedRevision:ref.revision})});
         if(response.status===409){ref.conflict=true;setStatus("CONFLICT");return;}
