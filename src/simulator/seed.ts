@@ -15,6 +15,9 @@ export const seedRuntime: RuntimeState = {
     { ...apapachoTaskTemplates[1], id:"task-speaker", status:"IN_PROGRESS", owner:"Jorge", verifier:"Maintenance Lead", dueAt:"17:30" },
   ],
   eventItems:fridayParty.items,
+  eventPreflight:{
+    lead:"READY",timing:"READY",venue:"READY",circulation:"READY",bathrooms:"AT_RISK",sound:"READY",power:"READY",backupAudio:"READY",terminal:"AT_RISK",stock:"READY",water:"READY",frontdesk:"READY",night:"READY",quiet:"READY",incident:"READY",cleaning:"READY",
+  },
   cashRequests:[{
     id:"CR-018", requestor:"Jorge", purpose:"Emergency plumbing supplies", amountRequested:1500, cashReleased:1500, receipts:1120, cashReturned:300, status:"SPENT",
     category:{level1:"Operations",level2:"Maintenance_Repairs",level3:"Minor Plumbing Repairs"}, source:"PETTY_CASH", dueAt:"Today 18:00",
