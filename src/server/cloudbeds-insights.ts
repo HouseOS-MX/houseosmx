@@ -1,0 +1,168 @@
+const INSIGHTS_BASE="https://api.cloudbeds.com/datainsights/v1.1";
+const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
+const OCCUPANCY_DATASET_ID=4;
+
+type JsonRecord=Record<string,unknown>;
+export type InsightsStatus="LIVE"|"AUTH_REQUIRED"|"UNAVAILABLE"|"NO_REPORT";
+export type InsightsSourceType="SAVED_REPORT"|"STOCK_REPORT"|null;
+
+export type CloudbedsOccupancyInsights={
+  status:InsightsStatus;
+  message:string;
+  datasetId:4;
+  datasetUpdatedAt:string|null;
+  sourceType:InsightsSourceType;
+  reportId:string|null;
+  reportTitle:string|null;
+  date:string;
+  occupancyPct:number|null;
+  adr:number|null;
+  revpar:number|null;
+  rawMetricNames:string[];
+};
+
+function record(value:unknown):JsonRecord|null{return value&&typeof value==="object"&&!Array.isArray(value)?value as JsonRecord:null}
+function arr(value:unknown):unknown[]{return Array.isArray(value)?value:[]}
+function stringValue(value:unknown):string|null{if(typeof value==="string"&&value.trim())return value.trim();if(typeof value==="number"&&Number.isFinite(value))return String(value);return null}
+function numberValue(value:unknown):number|null{if(typeof value==="number"&&Number.isFinite(value))return value;if(typeof value==="string"){const cleaned=value.replace(/[$,%\s,]/g,"");if(cleaned&&Number.isFinite(Number(cleaned)))return Number(cleaned)}return null}
+function firstString(row:JsonRecord|null,keys:string[]){if(!row)return null;for(const key of keys){const value=stringValue(row[key]);if(value)return value}return null}
+
+function insightsToken(){
+  return (process.env.CLOUDBEDS_ACCOUNTING_TOKEN||process.env.CLOUDBEDS_ACCESS_TOKEN||process.env.CLOUDBEDS_API_KEY||"").trim();
+}
+
+async function insightsRequest(path:string,options:{method?:"GET"|"POST";query?:Record<string,string|number|boolean|Array<string|number>|undefined>;body?:unknown}={}){
+  const token=insightsToken();
+  if(!token){const error=new Error("Cloudbeds Insights credential is not configured.") as Error&{status?:number};error.status=401;throw error}
+  const url=new URL(`${INSIGHTS_BASE}${path}`);
+  for(const [key,value] of Object.entries(options.query||{})){
+    if(value===undefined)continue;
+    if(Array.isArray(value)){for(const item of value)url.searchParams.append(key,String(item))}else url.searchParams.set(key,String(value));
+  }
+  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),15000);
+  try{
+    const response=await fetch(url,{method:options.method||"GET",cache:"no-store",signal:controller.signal,headers:{accept:"application/json","content-type":"application/json",Authorization:`Bearer ${token}`,"X-PROPERTY-ID":PROPERTY_ID},body:options.body===undefined?undefined:JSON.stringify(options.body)});
+    const text=await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{payload=text}
+    if(!response.ok){const root=record(payload);const message=firstString(root,["message","error","detail","title"])||`Cloudbeds Insights failed (${response.status}).`;const error=new Error(message) as Error&{status?:number};error.status=response.status;throw error}
+    return payload;
+  }finally{clearTimeout(timer)}
+}
+
+function resultRows(payload:unknown):JsonRecord[]{
+  if(Array.isArray(payload))return payload.map(record).filter(Boolean) as JsonRecord[];
+  const root=record(payload);if(!root)return[];
+  for(const key of ["data","results","items","reports","stock_reports","stockReports"]){
+    const value=root[key];if(Array.isArray(value))return value.map(record).filter(Boolean) as JsonRecord[];
+    const nested=record(value);if(nested){for(const child of ["data","results","items"]){if(Array.isArray(nested[child]))return arr(nested[child]).map(record).filter(Boolean) as JsonRecord[]}}
+  }
+  return[];
+}
+
+function reportId(row:JsonRecord){return firstString(row,["id","report_id","reportId","stock_report_id","stockReportId"])}
+function reportTitle(row:JsonRecord){return firstString(row,["title","name","report_name","reportName"])||"Cloudbeds Occupancy report"}
+function reportScore(row:JsonRecord){const text=JSON.stringify(row).toLowerCase();let score=0;if(text.includes("occupancy"))score+=10;if(text.includes("adr"))score+=8;if(text.includes("revpar"))score+=8;if(text.includes("production"))score+=4;if(text.includes("room"))score+=2;return score}
+
+function reportBody(report:JsonRecord,date:string){
+  const keys=["columns","group_rows","group_columns","custom_cdfs","filters","sort","settings","periods","formats","comparisons"];
+  const body:JsonRecord={property_ids:[Number(PROPERTY_ID)]};
+  for(const key of keys)if(key in report)body[key]=key==="filters"?rewriteDateFilters(report[key],date):report[key];
+  return body;
+}
+
+const looksLikeDate=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)||/today|yesterday|day|date/i.test(value);
+function rewriteDateFilters(value:unknown,date:string,parentHint=""):unknown{
+  if(Array.isArray(value))return value.map(item=>rewriteDateFilters(item,date,parentHint));
+  const row=record(value);if(!row)return value;
+  const hint=`${parentHint} ${firstString(row,["column","field","name","title","label","cdf","key"])||""} ${JSON.stringify(row.cdf||"")}`.toLowerCase();
+  const dateContext=/date|day|stay|service/.test(hint);
+  const out:JsonRecord={};
+  for(const [key,current] of Object.entries(row)){
+    const lower=key.toLowerCase();
+    if(dateContext&&["value","from","to","start","end","start_date","end_date"].includes(lower)&&typeof current==="string"&&looksLikeDate(current)){out[key]=date;continue}
+    if(dateContext&&lower==="values"&&Array.isArray(current)&&current.every(item=>typeof item==="string")){out[key]=current.map(()=>date);continue}
+    out[key]=rewriteDateFilters(current,date,`${hint} ${key}`);
+  }
+  return out;
+}
+
+function flattenMetrics(value:unknown,path:string[]=[],out:Array<{name:string;value:number}>=[]){
+  if(Array.isArray(value)){value.forEach((item,index)=>flattenMetrics(item,[...path,String(index)],out));return out}
+  const row=record(value);
+  if(row){
+    const label=firstString(row,["title","label","name","column","cdf","metric","key"]);
+    for(const [key,child] of Object.entries(row)){
+      const next=label?[...path,label,key]:[...path,key];
+      const numeric=numberValue(child);
+      if(numeric!==null&&typeof child!=="object")out.push({name:next.join(" ").toLowerCase(),value:numeric});
+      else flattenMetrics(child,next,out);
+    }
+  }
+  return out;
+}
+
+function metric(metrics:Array<{name:string;value:number}>,kind:"adr"|"revpar"|"occupancy"){
+  const patterns=kind==="adr"?[/\badr\b/i,/average daily rate/i]:kind==="revpar"?[/revpar/i,/revenue per available/i]:[/occupancy percentage/i,/occupancy percent/i,/percentage occupied/i,/occupancy rate/i,/\boccupancy\b/i];
+  const matches=metrics.filter(item=>patterns.some(pattern=>pattern.test(item.name)));
+  if(!matches.length)return null;
+  const best=matches.sort((a,b)=>{
+    const aExact=patterns.findIndex(pattern=>pattern.test(a.name));const bExact=patterns.findIndex(pattern=>pattern.test(b.name));return aExact-bExact;
+  })[0].value;
+  if(kind==="occupancy"&&best>=0&&best<=1)return Math.round(best*10000)/100;
+  return Math.round(best*100)/100;
+}
+
+function updatedAt(payload:unknown){
+  const root=record(payload);const data=record(root?.data);return firstString(root,["updated_at","updatedAt","last_updated","lastUpdated"])||firstString(data,["updated_at","updatedAt","last_updated","lastUpdated"]);
+}
+
+async function reportCandidates(){
+  const [saved,stock]=await Promise.all([
+    insightsRequest("/reports",{query:{limit:100,dataset_ids:[OCCUPANCY_DATASET_ID]}}).then(resultRows).catch(()=>[]),
+    insightsRequest("/stock_reports",{query:{limit:100,dataset_ids:[OCCUPANCY_DATASET_ID]}}).then(resultRows).catch(()=>[]),
+  ]);
+  return [
+    ...saved.map(row=>({row,type:"SAVED_REPORT" as const})),
+    ...stock.map(row=>({row,type:"STOCK_REPORT" as const})),
+  ].filter(item=>reportId(item.row)).sort((a,b)=>reportScore(b.row)-reportScore(a.row));
+}
+
+async function runCandidate(item:{row:JsonRecord;type:"SAVED_REPORT"|"STOCK_REPORT"},date:string){
+  const id=reportId(item.row)!;
+  const base=item.type==="SAVED_REPORT"?"/reports":"/stock_reports";
+  const structure=record(await insightsRequest(`${base}/${id}`))||item.row;
+  const body=reportBody(structure,date);
+  let result:unknown;
+  try{
+    result=await insightsRequest(`${base}/${id}/query/summary`,{method:"POST",query:{format:"raw",mode:"Run"},body});
+  }catch{
+    result=await insightsRequest(`${base}/${id}/summary`,{query:{format:"raw",property_ids:[Number(PROPERTY_ID)]}});
+  }
+  const metrics=flattenMetrics(result);
+  return{item,id,structure,result,metrics,adr:metric(metrics,"adr"),revpar:metric(metrics,"revpar"),occupancyPct:metric(metrics,"occupancy")};
+}
+
+export async function getCloudbedsOccupancyInsights(date:string):Promise<CloudbedsOccupancyInsights>{
+  try{
+    await insightsRequest("/health");
+    const updatePayload=await insightsRequest(`/datasets/${OCCUPANCY_DATASET_ID}/updated_at`).catch(()=>null);
+    const datasetUpdatedAt=updatedAt(updatePayload);
+    const candidates=await reportCandidates();
+    if(!candidates.length)return{status:"NO_REPORT",message:"Cloudbeds Insights is connected, but no Occupancy report is available for this property.",datasetId:4,datasetUpdatedAt,sourceType:null,reportId:null,reportTitle:null,date,occupancyPct:null,adr:null,revpar:null,rawMetricNames:[]};
+
+    let best:Awaited<ReturnType<typeof runCandidate>>|null=null;
+    for(const candidate of candidates.slice(0,8)){
+      try{
+        const result=await runCandidate(candidate,date);
+        const score=(result.adr!==null?3:0)+(result.revpar!==null?3:0)+(result.occupancyPct!==null?2:0)+reportScore(candidate.row)/100;
+        const bestScore=best?((best.adr!==null?3:0)+(best.revpar!==null?3:0)+(best.occupancyPct!==null?2:0)+reportScore(best.item.row)/100):-1;
+        if(score>bestScore)best=result;
+        if(result.adr!==null&&result.revpar!==null&&result.occupancyPct!==null)break;
+      }catch{continue}
+    }
+    if(!best||best.adr===null||best.revpar===null){return{status:"NO_REPORT",message:"Cloudbeds Insights access is live, but House OS could not identify ADR and RevPAR in the available Occupancy report structures yet.",datasetId:4,datasetUpdatedAt,sourceType:best?.item.type??null,reportId:best?.id??null,reportTitle:best?reportTitle(best.item.row):null,date,occupancyPct:best?.occupancyPct??null,adr:best?.adr??null,revpar:best?.revpar??null,rawMetricNames:best?.metrics.slice(0,30).map(x=>x.name)??[]};}
+    return{status:"LIVE",message:"ADR and RevPAR are sourced from Cloudbeds Insights Occupancy reporting, not recalculated by House OS.",datasetId:4,datasetUpdatedAt,sourceType:best.item.type,reportId:best.id,reportTitle:reportTitle(best.item.row),date,occupancyPct:best.occupancyPct,adr:best.adr,revpar:best.revpar,rawMetricNames:best.metrics.slice(0,30).map(x=>x.name)};
+  }catch(error){
+    const status=(error as Error&{status?:number}).status;const authRequired=status===401||status===403;
+    return{status:authRequired?"AUTH_REQUIRED":"UNAVAILABLE",message:authRequired?"The Cloudbeds credential cannot read Data Insights Occupancy. Enable Data Insights Occupancy · Read on the credential.":error instanceof Error?error.message:"Cloudbeds Insights unavailable.",datasetId:4,datasetUpdatedAt:null,sourceType:null,reportId:null,reportTitle:null,date,occupancyPct:null,adr:null,revpar:null,rawMetricNames:[]};
+  }
+}
