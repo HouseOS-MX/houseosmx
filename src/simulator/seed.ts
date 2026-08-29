@@ -7,6 +7,18 @@ const roomStates = Object.fromEntries(apapacho.rooms.map((room, index) => [
 ])) as RuntimeState["rooms"];
 
 export const seedRuntime: RuntimeState = {
+  role: "General Manager",
+  simulation: {
+    minute: 7 * 60,
+    playing: false,
+    scenario: "NORMAL",
+    occupiedBeds: 105,
+    turnoverUnits: 27,
+    cleaningRequiredHours: 21.5,
+    cleaningAvailableHours: 24,
+    generatedPlan: false,
+    populatedChecklists: false,
+  },
   rooms: roomStates,
   tasks: [
     {
