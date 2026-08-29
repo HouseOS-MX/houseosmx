@@ -1,4 +1,5 @@
 import {getCloudbedsTodaySnapshot} from "@/server/cloudbeds";
+import {getCloudbedsOccupancyInsights,type CloudbedsOccupancyInsights} from "@/server/cloudbeds-insights";
 
 const ACCOUNTING_BASE="https://api.cloudbeds.com/accounting/v1.0";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -17,6 +18,7 @@ export type CloudbedsFinancialPulse={
   date:string;
   asOf:string;
   accounting:{status:AccountingStatus;authSource:AuthSource;message:string};
+  reporting:CloudbedsOccupancyInsights;
   operations:{
     occupancyPct:number;
     occupiedUnits:number;
@@ -41,8 +43,6 @@ export type CloudbedsFinancialPulse={
     bankTransferCollected:number;
     cardCollected:number;
     otherPaymentsCollected:number;
-    adrEstimate:number|null;
-    revparEstimate:number|null;
     roomPositivePostings:number;
     roomNegativePostings:number;
     revenueCodeAudit:CloudbedsTransactionCodeAudit[];
@@ -78,7 +78,7 @@ async function accountingPost(path:string,body:unknown){
   try{
     const response=await fetch(`${ACCOUNTING_BASE}${path}`,{method:"POST",cache:"no-store",signal:controller.signal,headers:{accept:"application/json","content-type":"application/json",Authorization:`Bearer ${auth.token}`,"X-Property-ID":PROPERTY_ID},body:JSON.stringify(body)});
     const text=await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{payload=null}
-    if(!response.ok){const root=record(payload);const message=str(root,["message","error","detail","title"])||`Cloudbeds Accounting API failed (${response.status}).`;const error=new Error(message) as Error&{status?:number};error.status=response.status;throw error}
+    if(!response.ok){const r=record(payload);const message=str(r,["message","error","detail","title"])||`Cloudbeds Accounting API failed (${response.status}).`;const error=new Error(message) as Error&{status?:number};error.status=response.status;throw error}
     return payload;
   }finally{clearTimeout(timer)}
 }
@@ -122,8 +122,9 @@ function codeAudit(rows:JsonRecord[]){
 
 export async function getCloudbedsFinancialPulse():Promise<CloudbedsFinancialPulse>{
   const snapshot=await getCloudbedsTodaySnapshot();
+  const reporting=await getCloudbedsOccupancyInsights(snapshot.date);
   const auth=accountingToken();
-  const base={ok:true as const,source:"cloudbeds" as const,property:snapshot.property,date:snapshot.date,asOf:new Date().toISOString(),operations:{occupancyPct:snapshot.counts.occupancyPct,occupiedUnits:snapshot.counts.occupiedUnits,bookedUnits:snapshot.counts.bookedUnits,availableUnits:snapshot.counts.availableUnits,pendingArrivalUnits:snapshot.counts.pendingArrivalUnits,pendingDepartureUnits:snapshot.counts.pendingDepartureUnits}};
+  const base={ok:true as const,source:"cloudbeds" as const,property:snapshot.property,date:snapshot.date,asOf:new Date().toISOString(),reporting,operations:{occupancyPct:snapshot.counts.occupancyPct,occupiedUnits:snapshot.counts.occupiedUnits,bookedUnits:snapshot.counts.bookedUnits,availableUnits:snapshot.counts.availableUnits,pendingArrivalUnits:snapshot.counts.pendingArrivalUnits,pendingDepartureUnits:snapshot.counts.pendingDepartureUnits}};
   if(!auth.token)return{...base,accounting:{status:"AUTH_REQUIRED",authSource:null,message:"Cloudbeds operations are live, but Accounting API access requires an OAuth/Bearer token."},financial:null};
 
   try{
@@ -133,10 +134,6 @@ export async function getCloudbedsFinancialPulse():Promise<CloudbedsFinancialPul
       searchTransactions({and:[{field:"transaction_datetime",operator:"greater_than_or_equal",value:range.from},{field:"transaction_datetime",operator:"less_than",value:range.to}]}),
     ]);
 
-    // Cloudbeds' reporting guidance defines Total Room Revenue, Total Other Revenue,
-    // Taxes and Fees as the signed sum of the full code families, including routed
-    // (R), adjustment (A) and void (V) entries. Preserve that exact ledger behavior
-    // here rather than forcing every number positive or dropping transfer codes.
     let roomRevenue=0,otherRevenue=0,taxes=0,fees=0,roomPositivePostings=0,roomNegativePostings=0;
     for(const row of serviceRows){
       const code=internalCode(row);if(!code)continue;const amount=num(row,["amount"]);
@@ -159,12 +156,10 @@ export async function getCloudbedsFinancialPulse():Promise<CloudbedsFinancialPul
     }
 
     const postedRevenue=roomRevenue+otherRevenue;const grossGuestCharges=postedRevenue+taxes+fees;const netCollected=collected-refunds;
-    const adrEstimate=roomRevenue>0&&snapshot.counts.bookedUnits>0?roomRevenue/snapshot.counts.bookedUnits:null;
-    const revparEstimate=roomRevenue>0&&snapshot.counts.availableUnits>0?roomRevenue/snapshot.counts.availableUnits:null;
     const currency=currencyFrom([...serviceRows,...collectionRows]);
     const legacyProbe=auth.source==="LEGACY_API_KEY_PROBE";
     const revenueCodeAudit=codeAudit(serviceRows).filter(row=>["1000","1100","1200","2000","2900","3000","4000","5000","8000","8100"].includes(baseCode(row.code)));
-    return{...base,accounting:{status:"LIVE",authSource:auth.source,message:legacyProbe?"Accounting API accepted the existing Cloudbeds credential as a Bearer token.":"Cloudbeds Accounting API connected."},financial:{currency,postedRevenue:rounded(postedRevenue),roomRevenue:rounded(roomRevenue),otherRevenue:rounded(otherRevenue),taxes:rounded(taxes),fees:rounded(fees),grossGuestCharges:rounded(grossGuestCharges),collected:rounded(collected),refunds:rounded(refunds),netCollected:rounded(netCollected),depositPaymentsCollected:rounded(depositPaymentsCollected),cashCollected:rounded(cashCollected),bankTransferCollected:rounded(bankTransferCollected),cardCollected:rounded(cardCollected),otherPaymentsCollected:rounded(otherPaymentsCollected),adrEstimate:adrEstimate===null?null:rounded(adrEstimate),revparEstimate:revparEstimate===null?null:rounded(revparEstimate),roomPositivePostings:rounded(roomPositivePostings),roomNegativePostings:rounded(roomNegativePostings),revenueCodeAudit,metricBasis:"Cloudbeds service-date accounting totals now follow the official CDF code families, including routed (R), adjustment (A) and void (V) entries. Negative net room revenue is not converted to positive; the reconciliation audit shows which transaction codes produced it. ADR/RevPAR stay N/A until positive revenue is reconciled or Insights is connected.",serviceDateTransactionCount:serviceRows.length,collectionTransactionCount:collectionRows.length,outstandingBalance:null,depositsBalance:null}};
+    return{...base,accounting:{status:"LIVE",authSource:auth.source,message:legacyProbe?"Accounting API accepted the existing Cloudbeds credential as a Bearer token.":"Cloudbeds Accounting API connected."},financial:{currency,postedRevenue:rounded(postedRevenue),roomRevenue:rounded(roomRevenue),otherRevenue:rounded(otherRevenue),taxes:rounded(taxes),fees:rounded(fees),grossGuestCharges:rounded(grossGuestCharges),collected:rounded(collected),refunds:rounded(refunds),netCollected:rounded(netCollected),depositPaymentsCollected:rounded(depositPaymentsCollected),cashCollected:rounded(cashCollected),bankTransferCollected:rounded(bankTransferCollected),cardCollected:rounded(cardCollected),otherPaymentsCollected:rounded(otherPaymentsCollected),roomPositivePostings:rounded(roomPositivePostings),roomNegativePostings:rounded(roomNegativePostings),revenueCodeAudit,metricBasis:"Accounting is used for cash movement and ledger reconciliation. Reporting ADR/RevPAR are sourced independently from Cloudbeds Insights Occupancy dataset 4 so House OS does not recalculate Cloudbeds reporting metrics.",serviceDateTransactionCount:serviceRows.length,collectionTransactionCount:collectionRows.length,outstandingBalance:null,depositsBalance:null}};
   }catch(error){
     const status=(error as Error&{status?:number}).status;const authRequired=status===401||status===403;
     return{...base,accounting:{status:authRequired?"AUTH_REQUIRED":"UNAVAILABLE",authSource:auth.source,message:authRequired?"The current Cloudbeds credential cannot read the Accounting API. Add an OAuth/Bearer Accounting token to CLOUDBEDS_ACCOUNTING_TOKEN.":error instanceof Error?error.message:"Cloudbeds Accounting API unavailable."},financial:null};
