@@ -1,0 +1,3 @@
+/* Default desktop card span.
+   Loaded before globals.css so page-specific 3.11 classes can override it. */
+.card{grid-column:span 6}
