@@ -1,0 +1,27 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { expenseLevel1, level2For, level3For } from "@/config/finance/expense-taxonomy";
+
+export function ExpenseCategoryFields(){
+  const [level1,setLevel1]=useState(expenseLevel1[0]);
+  const level2Options=useMemo(()=>level2For(level1),[level1]);
+  const [level2,setLevel2]=useState(level2Options[0]);
+  const effectiveLevel2=level2Options.includes(level2)?level2:level2Options[0];
+  const level3Options=useMemo(()=>level3For(level1,effectiveLevel2),[level1,effectiveLevel2]);
+  const [level3,setLevel3]=useState(level3Options[0]);
+  const effectiveLevel3=level3Options.includes(level3)?level3:level3Options[0];
+
+  const changeLevel1=(next:string)=>{
+    const l2=level2For(next)[0];
+    const l3=level3For(next,l2)[0];
+    setLevel1(next); setLevel2(l2); setLevel3(l3);
+  };
+  const changeLevel2=(next:string)=>{setLevel2(next);setLevel3(level3For(level1,next)[0]);};
+
+  return <div className="expense-taxonomy-fields">
+    <div className="field"><label>Level 1</label><select name="expenseLevel1" value={level1} onChange={e=>changeLevel1(e.target.value)}>{expenseLevel1.map(x=><option key={x}>{x}</option>)}</select></div>
+    <div className="field"><label>Level 2</label><select name="expenseLevel2" value={effectiveLevel2} onChange={e=>changeLevel2(e.target.value)}>{level2Options.map(x=><option key={x}>{x}</option>)}</select></div>
+    <div className="field"><label>Level 3</label><select name="expenseLevel3" value={effectiveLevel3} onChange={e=>setLevel3(e.target.value)}>{level3Options.map(x=><option key={x}>{x}</option>)}</select></div>
+  </div>;
+}
