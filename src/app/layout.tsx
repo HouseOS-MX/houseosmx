@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./card-layout.css";
 import "./globals.css";
+import "./mobile-navigation.css";
 import "./living.css";
 import "./overview311.css";
 import "./housekeeping.css";
