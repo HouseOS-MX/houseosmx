@@ -63,7 +63,7 @@ export interface PaymentRecord {
 export type GuestCaseStatus = "OPEN" | "RECOVERY_IN_PROGRESS" | "WAITING_OPS" | "RESOLVED";
 export interface GuestCase {
   id:string; time:string; guest:string; category:string; severity:"low"|"medium"|"high"|"critical"; detail:string;
-  immediateAction?:string; guestOwner:string; opsOwner:string; status:GuestCaseStatus; containment?:boolean; roomId?:string;
+  immediateAction?:string; guestOwner:string; opsOwner:string; status:GuestCaseStatus; containment?:boolean; roomId?:string; location?:string;
 }
 
 export interface AuditRecord { id:string; time:string; type:string; actor:string; record:string; }
