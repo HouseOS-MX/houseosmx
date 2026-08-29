@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useMemo} from "react";
+import {useEffect,useMemo,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
 import type {OperatingRosterAssignment} from "@/domain/types";
@@ -13,6 +13,7 @@ const rosterSignature=(rows:OperatingRosterAssignment[])=>rows
 export function OperatingSpineBridge(){
   const {state:tools}=useToolsRuntime();
   const {state:house,publishRoster}=useHouseRuntime();
+  const [hydrated,setHydrated]=useState(false);
 
   const publishedAssignments=useMemo<OperatingRosterAssignment[]>(()=>tools.scheduleAssignments
     .filter(a=>a.status==="PUBLISHED")
@@ -21,11 +22,16 @@ export function OperatingSpineBridge(){
   const toolsSignature=useMemo(()=>rosterSignature(publishedAssignments),[publishedAssignments]);
   const houseSignature=useMemo(()=>rosterSignature(house.publishedRoster?.assignments??[]),[house.publishedRoster]);
 
+  // Both providers restore local state in mount effects. Waiting one committed render
+  // prevents the bridge from treating their initial seed values as authoritative and
+  // republishing the roster before saved execution state has hydrated.
+  useEffect(()=>{setHydrated(true)},[]);
+
   useEffect(()=>{
-    if(tools.scheduleStatus!=="PUBLISHED"||!publishedAssignments.length||toolsSignature===houseSignature)return;
+    if(!hydrated||tools.scheduleStatus!=="PUBLISHED"||!publishedAssignments.length||toolsSignature===houseSignature)return;
     const dates=publishedAssignments.map(a=>a.date).sort();
     publishRoster({weekStart:dates[0]??house.operatingDate,publishedAt:new Date().toISOString(),assignments:publishedAssignments});
-  },[tools.scheduleStatus,publishedAssignments,toolsSignature,houseSignature,house.operatingDate,publishRoster]);
+  },[hydrated,tools.scheduleStatus,publishedAssignments,toolsSignature,houseSignature,house.operatingDate,publishRoster]);
 
   return null;
 }
