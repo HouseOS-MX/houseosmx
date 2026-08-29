@@ -21,7 +21,7 @@ export async function GET(request:Request){
   const user=await actor();if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401});
   const objectPath=new URL(request.url).searchParams.get("path")||"";if(!validEvidencePath(objectPath))return Response.json({ok:false,error:"Invalid evidence path."},{status:400});
   try{
-    const evidence=await readEvidence(objectPath);const filename=objectPath.split("/").pop()||"evidence";
-    return new Response(evidence.bytes,{status:200,headers:{"content-type":evidence.contentType,"content-disposition":`inline; filename*=UTF-8''${encodeURIComponent(filename)}`,"cache-control":"private, max-age=60"}});
+    const evidence=await readEvidence(objectPath);const filename=objectPath.split("/").pop()||"evidence";const body=evidence.bytes.buffer.slice(evidence.bytes.byteOffset,evidence.bytes.byteOffset+evidence.bytes.byteLength) as ArrayBuffer;
+    return new Response(body,{status:200,headers:{"content-type":evidence.contentType,"content-disposition":`inline; filename*=UTF-8''${encodeURIComponent(filename)}`,"cache-control":"private, max-age=60"}});
   }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Evidence unavailable."},{status:404,headers:{"cache-control":"no-store"}})}
 }
