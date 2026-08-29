@@ -8,11 +8,13 @@ const roomStates = Object.fromEntries(apapacho.rooms.map((room,index)=>[
 
 export const seedRuntime: RuntimeState = {
   role:"General Manager",
+  operatingDate:"2026-08-14",
+  publishedRoster:null,
   simulation:{ minute:7*60, playing:false, scenario:"NORMAL", occupiedBeds:105, turnoverUnits:27, cleaningRequiredHours:21.5, cleaningAvailableHours:24, generatedPlan:false, populatedChecklists:false },
   rooms:roomStates,
   tasks:[
-    { ...apapachoTaskTemplates[0], id:"task-turnover-23", title:"Room 23 turnover", status:"SUBMITTED", owner:"Cleaning Team", verifier:"Volunteer / Reception", dueAt:"13:50", evidence:["room-23-photo.jpg"] },
-    { ...apapachoTaskTemplates[1], id:"task-speaker", status:"IN_PROGRESS", owner:"Jorge", verifier:"Maintenance Lead", dueAt:"17:30" },
+    { ...apapachoTaskTemplates[0], id:"task-turnover-23", title:"Room 23 turnover", status:"SUBMITTED", owner:"Cleaning Team", verifier:"Volunteer / Reception", dueAt:"13:50", evidence:["room-23-photo.jpg"], source:"SEED" },
+    { ...apapachoTaskTemplates[1], id:"task-speaker", status:"IN_PROGRESS", owner:"Jorge", verifier:"Maintenance Lead", dueAt:"17:30", source:"SEED" },
   ],
   eventItems:fridayParty.items,
   eventPreflight:{
