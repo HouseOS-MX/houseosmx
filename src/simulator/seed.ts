@@ -12,9 +12,18 @@ export const seedRuntime: RuntimeState = {
   publishedRoster:null,
   simulation:{ minute:7*60, playing:false, scenario:"NORMAL", occupiedBeds:105, turnoverUnits:27, cleaningRequiredHours:21.5, cleaningAvailableHours:24, generatedPlan:false, populatedChecklists:false },
   rooms:roomStates,
+  roomControls:{},
+  simulationRoomSignals:{},
+  eventControls:{},
+  exceptions:[
+    {id:"EX-ROOM-room-23",kind:"ROOM",title:"Room 23 · AT RISK",detail:"Turnover submitted; independent inspection required before release.",sourceRef:"room-23",owner:"Cleaning + verifier",outcome:"Room 23 is independently verified and either released READY or returned to recovery.",deadline:"13:50",severity:"HIGH",status:"OPEN",createdAt:"13:45",relatedTaskIds:["task-turnover-23"]},
+    {id:"EX-EVENT-sound",kind:"EVENT",title:"Friday Party · sound path",detail:"Sound readiness is at risk before the event.",sourceRef:"sound",owner:"Maintenance",outcome:"Music source plays reliably through the complete house sound path with backup controlled.",deadline:"17:30",severity:"HIGH",status:"OPEN",createdAt:"13:45",relatedTaskIds:["task-speaker"]},
+    {id:"EX-GUEST-gi-101",kind:"GUEST",title:"Guest case · Wi-Fi",detail:"2F dorm connection unstable during evening peak.",sourceRef:"GI-101",owner:"Maintenance",outcome:"Guest connectivity is restored and the guest-care case can progress to follow-up.",deadline:"Today",severity:"MEDIUM",status:"OPEN",createdAt:"18:52"},
+    {id:"EX-CASH-cr-018",kind:"CASH",title:"Cash reconciliation · CR-018",detail:"$80 remains unreconciled.",sourceRef:"CR-018",owner:"Management",outcome:"Released cash equals receipts plus returned cash or an approved documented exception exists.",deadline:"Close",severity:"HIGH",status:"OPEN",createdAt:"13:45"},
+  ],
   tasks:[
-    { ...apapachoTaskTemplates[0], id:"task-turnover-23", title:"Room 23 turnover", status:"SUBMITTED", owner:"Cleaning Team", verifier:"Volunteer / Reception", dueAt:"13:50", evidence:["room-23-photo.jpg"], source:"SEED" },
-    { ...apapachoTaskTemplates[1], id:"task-speaker", status:"IN_PROGRESS", owner:"Jorge", verifier:"Maintenance Lead", dueAt:"17:30", source:"SEED" },
+    { ...apapachoTaskTemplates[0], id:"task-turnover-23", title:"Room 23 turnover", status:"SUBMITTED", owner:"Cleaning Team", verifier:"Volunteer / Reception", dueAt:"13:50", evidence:["room-23-photo.jpg"], source:"SEED", scheduledDate:"2026-08-14", function:"Cleaning" },
+    { ...apapachoTaskTemplates[1], id:"task-speaker", status:"IN_PROGRESS", owner:"Jorge", verifier:"Maintenance Lead", dueAt:"17:30", source:"SEED", scheduledDate:"2026-08-14", function:"Maintenance" },
   ],
   eventItems:fridayParty.items,
   eventPreflight:{
