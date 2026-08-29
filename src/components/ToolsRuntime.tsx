@@ -2,9 +2,10 @@
 
 import {createContext,useContext,useEffect,useMemo,useState} from "react";
 import {apapachoStaffingReference} from "@/config/operations/apapacho-staffing-reference";
-import type {CalendarEvent,ChecklistTemplateDefinition,EventPlan,ExportRecord,MarketingItem,MarketingStage,RosterPerson,ScheduleAssignment,StandardTemplateDefinition,ToolsState,ToolStatus} from "@/domain/tools";
+import {apapachoMaintenanceSeed,apapachoMessageTemplates,apapachoTrainingPrograms} from "@/config/properties/apapacho-intake";
+import type {CalendarEvent,ChecklistTemplateDefinition,EventPlan,ExportRecord,MaintenanceStatus,MaintenanceTicket,MarketingItem,MarketingStage,MessageTemplate,RosterPerson,ScheduleAssignment,StandardTemplateDefinition,ToolsState,ToolStatus,TrainingProgressStatus} from "@/domain/tools";
 
-const STORAGE_KEY="houseos-tools-v2";
+const STORAGE_KEY="houseos-tools-v3";
 const id=(prefix:string)=>`${prefix}-${Date.now()}-${Math.random().toString(36).slice(2,6)}`;
 const slug=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
 
@@ -91,7 +92,10 @@ const standards:StandardTemplateDefinition[]=[
   {id:"std-bathroom",title:"Guest bathroom operating condition",area:"Bathrooms",version:5,status:"PUBLISHED",owner:"Cleaning Manager",intent:"Bathroom condition remains safe, stocked and visibly cared for throughout guest load.",criteria:["Floor safe and acceptably dry","Toilet and sink clean","Paper and soap stocked","Bin controlled","Odor acceptable"],evidence:"Inspection + exception photo",verifier:"Peer / Manager during high load",frequency:"Base cadence + conditional event rounds",failureResponse:"Immediate recovery; repeated Friday failures enter recurring-problem review.",changeNote:"Linked cadence to house/event load."},
 ];
 
-const seed:ToolsState={scheduleStatus:"PUBLISHED",scheduleAssignments,people:seedPeople,calendarEvents,eventPlans,marketingItems,checklists,standards,exportHistory:[]};
+const seed:ToolsState={
+  scheduleStatus:"PUBLISHED",scheduleAssignments,people:seedPeople,calendarEvents,eventPlans,marketingItems,checklists,standards,
+  trainingPrograms:apapachoTrainingPrograms,trainingProgress:[],messageTemplates:apapachoMessageTemplates,maintenanceTickets:apapachoMaintenanceSeed,exportHistory:[],
+};
 
 interface ToolsContextValue{
   state:ToolsState;
@@ -115,13 +119,18 @@ interface ToolsContextValue{
   saveStandard:(template:StandardTemplateDefinition)=>void;
   cloneStandardVersion:(id:string)=>void;
   setStandardStatus:(id:string,status:ToolStatus)=>void;
+  setTrainingProgress:(personId:string,programId:string,moduleId:string,status:TrainingProgressStatus,verifiedBy?:string)=>void;
+  setMessageTemplateStatus:(id:string,status:ToolStatus)=>void;
+  addMaintenanceTicket:(row:Omit<MaintenanceTicket,"id">)=>void;
+  setMaintenanceStatus:(id:string,status:MaintenanceStatus,verification?:string)=>void;
+  addMaintenanceEvidence:(id:string,evidence:string)=>void;
   recordExport:(row:Omit<ExportRecord,"id"|"generatedAt">)=>void;
 }
 const ToolsContext=createContext<ToolsContextValue|null>(null);
 
 export function ToolsRuntimeProvider({children}:{children:React.ReactNode}){
   const [state,setState]=useState<ToolsState>(seed);
-  useEffect(()=>{const raw=window.localStorage.getItem(STORAGE_KEY);if(raw){try{const parsed=JSON.parse(raw) as Partial<ToolsState>;setState({...seed,...parsed,people:parsed.people??seed.people,scheduleAssignments:parsed.scheduleAssignments??seed.scheduleAssignments})}catch{}}},[]);
+  useEffect(()=>{const raw=window.localStorage.getItem(STORAGE_KEY);if(raw){try{const parsed=JSON.parse(raw) as Partial<ToolsState>;setState({...seed,...parsed,people:parsed.people??seed.people,scheduleAssignments:parsed.scheduleAssignments??seed.scheduleAssignments,trainingPrograms:parsed.trainingPrograms??seed.trainingPrograms,trainingProgress:parsed.trainingProgress??seed.trainingProgress,messageTemplates:parsed.messageTemplates??seed.messageTemplates,maintenanceTickets:parsed.maintenanceTickets??seed.maintenanceTickets})}catch{}}},[]);
   useEffect(()=>{window.localStorage.setItem(STORAGE_KEY,JSON.stringify(state))},[state]);
   const value=useMemo<ToolsContextValue>(()=>({
     state,
@@ -136,7 +145,7 @@ export function ToolsRuntimeProvider({children}:{children:React.ReactNode}){
     setCalendarEventStatus:(eventId,status)=>setState(s=>({...s,calendarEvents:s.calendarEvents.map(e=>e.id===eventId?{...e,status}:e)})),
     saveEventPlan:(plan)=>setState(s=>({...s,eventPlans:s.eventPlans.some(x=>x.id===plan.id)?s.eventPlans.map(x=>x.id===plan.id?plan:x):[...s.eventPlans,plan]})),
     setEventPlanStatus:(planId,status)=>setState(s=>({...s,eventPlans:s.eventPlans.map(p=>p.id===planId?{...p,status}:p),calendarEvents:s.calendarEvents.map(e=>s.eventPlans.find(p=>p.id===planId)?.eventId===e.id?{...e,status}:e)})),
-    generateMarketingForEvent:(eventId)=>setState(s=>{const event=s.calendarEvents.find(e=>e.id===eventId);if(!event)return s;const exists=s.marketingItems.some(m=>m.eventId===eventId);if(exists)return s;const generated:MarketingItem[]=[
+    generateMarketingForEvent:(eventId)=>setState(s=>{const event=s.calendarEvents.find(e=>e.id===eventId);if(!event||s.marketingItems.some(m=>m.eventId===eventId))return s;const generated:MarketingItem[]=[
       {id:id("MK"),eventId,title:`${event.title} · brief`,owner:"Marketing",due:"T-7",channel:"Campaign",deliverable:"Brief + creative direction",stage:"BRIEF",promiseStatus:event.promise?"PENDING":"NONE",operationalPromise:event.promise,status:"DRAFT"},
       {id:id("MK"),eventId,title:`${event.title} · reminder`,owner:"Marketing",due:"T-1",channel:"Stories / WhatsApp",deliverable:"Reminder + logistics",stage:"BRIEF",promiseStatus:"NONE",status:"DRAFT"},
       {id:id("MK"),eventId,title:`${event.title} · content capture`,owner:"Event lead",due:"Event",channel:"Content library",deliverable:"Atmosphere + guest interaction + vertical video",stage:"BRIEF",promiseStatus:"NONE",status:"DRAFT"},
@@ -149,6 +158,11 @@ export function ToolsRuntimeProvider({children}:{children:React.ReactNode}){
     saveStandard:(template)=>setState(s=>({...s,standards:s.standards.some(x=>x.id===template.id)?s.standards.map(x=>x.id===template.id?template:x):[...s.standards,template]})),
     cloneStandardVersion:(standardId)=>setState(s=>{const source=s.standards.find(x=>x.id===standardId);if(!source)return s;const clone={...source,id:id("STD"),version:source.version+1,status:"DRAFT" as const,changeNote:"New version draft"};return {...s,standards:[clone,...s.standards]}}),
     setStandardStatus:(standardId,status)=>setState(s=>({...s,standards:s.standards.map(c=>c.id===standardId?{...c,status}:c)})),
+    setTrainingProgress:(personId,programId,moduleId,status,verifiedBy)=>setState(s=>{const existing=s.trainingProgress.find(x=>x.personId===personId&&x.programId===programId&&x.moduleId===moduleId);const row={id:existing?.id||id("TRP"),personId,programId,moduleId,status,completedAt:status==="CERTIFIED"?new Date().toISOString():existing?.completedAt,verifiedBy:verifiedBy||existing?.verifiedBy};return {...s,trainingProgress:existing?s.trainingProgress.map(x=>x.id===existing.id?row:x):[...s.trainingProgress,row]}}),
+    setMessageTemplateStatus:(templateId,status)=>setState(s=>({...s,messageTemplates:s.messageTemplates.map(m=>m.id===templateId?{...m,status}:m)})),
+    addMaintenanceTicket:(row)=>setState(s=>({...s,maintenanceTickets:[{...row,id:id("MT")},...s.maintenanceTickets]})),
+    setMaintenanceStatus:(ticketId,status,verification)=>setState(s=>({...s,maintenanceTickets:s.maintenanceTickets.map(t=>t.id===ticketId?{...t,status,verification:verification||t.verification}:t)})),
+    addMaintenanceEvidence:(ticketId,evidence)=>setState(s=>({...s,maintenanceTickets:s.maintenanceTickets.map(t=>t.id===ticketId?{...t,evidence:[...t.evidence,evidence]}:t)})),
     recordExport:(row)=>setState(s=>({...s,exportHistory:[{...row,id:id("EXP"),generatedAt:new Date().toISOString()},...s.exportHistory].slice(0,100)})),
   }),[state]);
   return <ToolsContext.Provider value={value}>{children}</ToolsContext.Provider>;
