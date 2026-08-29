@@ -1,14 +1,16 @@
 "use client";
 
 import {createContext,useContext,useEffect,useMemo,useState} from "react";
-import {apapachoStaffingReference} from "@/config/operations/apapacho-staffing-reference";
-import {apapachoMaintenanceSeed,apapachoMessageTemplates,apapachoTrainingPrograms} from "@/config/properties/apapacho-intake";
+import {apapachoMessageTemplates,apapachoTrainingPrograms} from "@/config/properties/apapacho-intake";
 import type {CalendarEvent,ChecklistTemplateDefinition,EventPlan,ExportRecord,MaintenanceStatus,MaintenanceTicket,MarketingItem,MarketingStage,MessageTemplate,RosterPerson,ScheduleAssignment,StandardTemplateDefinition,ToolsState,ToolStatus,TrainingProgressStatus} from "@/domain/tools";
 
 const STORAGE_KEY="houseos-tools-v3";
 const id=(prefix:string)=>`${prefix}-${Date.now()}-${Math.random().toString(36).slice(2,6)}`;
 const slug=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
 
+// People below came from the Apapacho operating intake/staffing reference. They
+// are directory references only — no current shift, availability or employment
+// status is inferred from this list.
 const seedPeople:RosterPerson[]=[
   ["Jair","Front Desk",["Front Desk"]],
   ["Cassius","Front Desk",["Front Desk","Activities","Bar"]],
@@ -27,54 +29,7 @@ const seedPeople:RosterPerson[]=[
   ["Huichi","Activities",["Activities"]],
   ["Arianna","Front Desk",["Front Desk"]],
   ["Nils","Front Desk",["Front Desk"]],
-].map(([name,primaryFunction,functions])=>({id:`person-${slug(String(name))}`,name:String(name),primaryFunction:primaryFunction as RosterPerson["primaryFunction"],functions:functions as RosterPerson["functions"],phone:"",photo:"",email:"",availability:"",notes:"",active:true}));
-
-const personIdFor=(name:string)=>seedPeople.find(p=>p.name.toLowerCase()===name.toLowerCase())?.id;
-const cleanPeople=(raw:string|undefined)=>{
-  if(!raw)return [];
-  const noParens=raw.replace(/\s*\([^)]*\)\s*/g," ").trim();
-  const noTimes=noParens.replace(/\s+\d{1,2}(?::\d{2})?\s*[–-].*$/," ").trim();
-  return noTimes.split(/\s*&\s*/).map(x=>x.trim()).filter(Boolean);
-};
-const pushPeople=(rows:ScheduleAssignment[],date:string,position:string,raw:string|undefined,start:string,end:string,fn:ScheduleAssignment["function"],location:string,notes?:string)=>{
-  cleanPeople(raw).forEach((person,index)=>rows.push({id:`${date}-${slug(position)}-${index}`,date,function:fn,position,person,personId:personIdFor(person),start,end,location,notes,status:"PUBLISHED"}));
-};
-const additionalWindow=(raw:string|undefined):[string,string]=>{
-  const m=raw?.match(/\((\d{1,2})(?::(\d{2}))?\s*[–-]\s*(\d{1,2})(?::(\d{2}))?\)/);
-  if(!m)return ["16:00","23:00"];
-  const startRaw=Number(m[1]),endRaw=Number(m[3]);
-  const start=startRaw<=8?startRaw+12:startRaw;
-  const end=endRaw===12?24:endRaw<=11?endRaw+12:endRaw;
-  return [`${String(start).padStart(2,"0")}:${m[2]||"00"}`,`${String(end).padStart(2,"0")}:${m[4]||"00"}`];
-};
-
-const scheduleAssignments:ScheduleAssignment[]=apapachoStaffingReference.flatMap(day=>{
-  const rows:ScheduleAssignment[]=[];
-  pushPeople(rows,day.date,"Front Desk 7–2",day.fd7to14,"07:00","14:00","Front Desk","Reception");
-  pushPeople(rows,day.date,"Front Desk 11–4",day.fd11to16,"11:00","16:00","Front Desk","Reception");
-  pushPeople(rows,day.date,"Front Desk 2–9",day.fd14to21,"14:00","21:00","Front Desk","Reception");
-  pushPeople(rows,day.date,"Front Desk 4–9",day.fd16to21,"16:00","21:00","Front Desk","Reception");
-  pushPeople(rows,day.date,"Bar 1–6",day.bar13to18,"13:00","18:00","Bar","Bar",day.bar13to18);
-  const [additionalStart,additionalEnd]=additionalWindow(day.barAdditional);
-  pushPeople(rows,day.date,"Bar additional coverage",day.barAdditional,additionalStart,additionalEnd,"Bar","Bar",day.barAdditional);
-  pushPeople(rows,day.date,"Bar 6–11",day.bar18to23,"18:00","23:00","Bar","Bar",day.bar18to23);
-  if(day.activity)rows.push({id:`${day.date}-activity`,date:day.date,function:"Activities",position:day.activity,person:day.activityOwner||"Unassigned",personId:day.activityOwner?personIdFor(day.activityOwner):undefined,start:day.activity.match(/\(([^)]+)\)/)?.[1]?.split("–")[0]||"TBD",end:day.activity.match(/\(([^)]+)\)/)?.[1]?.split("–")[1]||"TBD",location:"Guest activity",status:"PUBLISHED"});
-  return rows;
-});
-
-const calendarEvents:CalendarEvent[]=[
-  ...apapachoStaffingReference.map((day,i)=>({id:`activity-${i}`,title:day.activity||"House activity",type:"ACTIVITY" as const,date:day.date,start:day.activity?.match(/\(([^)]+)\)/)?.[1]?.split("–")[0]||"TBD",end:day.activity?.match(/\(([^)]+)\)/)?.[1]?.split("–")[1]||"TBD",location:"Guest activity",owner:day.activityOwner||"Unassigned",status:"PUBLISHED" as const,guestFacing:true})),
-  {id:"friday-party",title:"Friday Party · DJ / Band",type:"EVENT",date:"2026-08-14",start:"19:00",end:"23:00",location:"4F rooftop",owner:"Management",status:"PUBLISHED",guestFacing:true,expectedAttendance:80,promise:"Social rooftop night with a controlled quiet-hours transition."},
-  {id:"quiet-hours",title:"Quiet-hours transition",type:"OPERATING",date:"2026-08-14",start:"23:00",end:"23:15",location:"Whole house",owner:"Night Staff",status:"PUBLISHED",guestFacing:false},
-];
-
-const eventPlans:EventPlan[]=[{id:"plan-friday-party",eventId:"friday-party",status:"PUBLISHED",intention:"Create a high-energy social night without losing control of the house.",guestPromise:"A memorable rooftop social event that still respects sleep, safety and the rest of the property.",dependencies:["Sound path functionally tested","Payment terminal path available","Bar stock above event minimums","Bathrooms verified before peak","Noise-control owner named"],contingencies:["Backup cable + speaker path staged","Terminal 1 available if Terminal 2 fails","Bathroom recovery owner on call","Quiet-hours handover to Night Staff at 23:00"],contentCapture:["1 wide atmosphere shot","1 guest interaction","1 short vertical video","Bar / rooftop establishing shot"],closeConditions:["Music stopped / volume baseline restored","Rooftop cleared and safe","Bathrooms recovered","Bar custody close complete","Open incidents handed to Night Staff"],notes:"Friday event is one shared object across Operations, Bar, Marketing and reporting."}];
-
-const marketingItems:MarketingItem[]=[
-  {id:"mk-friday-brief",eventId:"friday-party",title:"Friday Party brief",owner:"Marketing",due:"T-7",channel:"Campaign",deliverable:"Event brief + creative direction",stage:"APPROVED",promiseStatus:"ACCEPTED",operationalPromise:"Friday rooftop social event · quiet hours protected",status:"PUBLISHED"},
-  {id:"mk-friday-reminder",eventId:"friday-party",title:"Friday Party reminder",owner:"Marketing",due:"T-1",channel:"Instagram Stories",deliverable:"Reminder + time/location",stage:"SCHEDULED",promiseStatus:"NONE",status:"PUBLISHED"},
-  {id:"mk-friday-capture",eventId:"friday-party",title:"Friday Party content capture",owner:"Event lead",due:"Event",channel:"Content library",deliverable:"Atmosphere + guest interaction + vertical video",stage:"BRIEF",promiseStatus:"NONE",status:"PUBLISHED"},
-];
+].map(([name,primaryFunction,functions])=>({id:`person-${slug(String(name))}`,name:String(name),primaryFunction:primaryFunction as RosterPerson["primaryFunction"],functions:functions as RosterPerson["functions"],phone:"",photo:"",email:"",availability:"",notes:"Imported from staffing reference; verify current status before scheduling.",active:true}));
 
 const checklists:ChecklistTemplateDefinition[]=[
   {id:"cl-room-ready",title:"Private room arrival readiness",area:"Housekeeping",version:4,status:"PUBLISHED",owner:"Cleaning Manager",changeNote:"Verification separated from cleaning completion.",items:[
@@ -92,9 +47,23 @@ const standards:StandardTemplateDefinition[]=[
   {id:"std-bathroom",title:"Guest bathroom operating condition",area:"Bathrooms",version:5,status:"PUBLISHED",owner:"Cleaning Manager",intent:"Bathroom condition remains safe, stocked and visibly cared for throughout guest load.",criteria:["Floor safe and acceptably dry","Toilet and sink clean","Paper and soap stocked","Bin controlled","Odor acceptable"],evidence:"Inspection + exception photo",verifier:"Peer / Manager during high load",frequency:"Base cadence + conditional event rounds",failureResponse:"Immediate recovery; repeated Friday failures enter recurring-problem review.",changeNote:"Linked cadence to house/event load."},
 ];
 
+// Transactional tools begin empty. Standards/templates may be seeded because
+// they are explicit authored reference material; schedules, events, campaigns,
+// maintenance tickets and exports must be created from real records.
 const seed:ToolsState={
-  scheduleStatus:"PUBLISHED",scheduleAssignments,people:seedPeople,calendarEvents,eventPlans,marketingItems,checklists,standards,
-  trainingPrograms:apapachoTrainingPrograms,trainingProgress:[],messageTemplates:apapachoMessageTemplates,maintenanceTickets:apapachoMaintenanceSeed,exportHistory:[],
+  scheduleStatus:"DRAFT",
+  scheduleAssignments:[],
+  people:seedPeople,
+  calendarEvents:[],
+  eventPlans:[],
+  marketingItems:[],
+  checklists,
+  standards,
+  trainingPrograms:apapachoTrainingPrograms,
+  trainingProgress:[],
+  messageTemplates:apapachoMessageTemplates,
+  maintenanceTickets:[],
+  exportHistory:[],
 };
 
 interface ToolsContextValue{
