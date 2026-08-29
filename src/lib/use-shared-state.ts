@@ -1,5 +1,5 @@
 "use client";
-import {Dispatch,SetStateAction,useEffect,useRef,useState} from "react";
+import {Dispatch,SetStateAction,useCallback,useEffect,useRef,useState} from "react";
 
 export type SharedSyncState={status:"LOADING"|"SYNCED"|"SAVING"|"CONFLICT"|"OFFLINE";revision:number;updatedBy?:string;updatedAt?:string;message?:string};
 type Envelope<T>={scope:string;revision:number;state:T|null;updatedAt:string|null;updatedBy:string|null};
@@ -9,7 +9,14 @@ type Options<T>={
   mergeRemote?:(remote:unknown,current:T)=>T;
 };
 
-export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:Options<T>):{state:T;setState:Dispatch<SetStateAction<T>>;sync:SharedSyncState}{
+type SharedStateResult<T>={
+  state:T;
+  setState:Dispatch<SetStateAction<T>>;
+  sync:SharedSyncState;
+  commit:(updater:(current:T)=>T)=>Promise<T>;
+};
+
+export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:Options<T>):SharedStateResult<T>{
   const [state,setState]=useState<T>(seed);
   const [sync,setSync]=useState<SharedSyncState>({status:"LOADING",revision:0});
   const stateRef=useRef(state);const revisionRef=useRef(0);const hydratedRef=useRef(false);const dirtyRef=useRef(false);const lastRemoteRef=useRef("");const saveTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
@@ -41,6 +48,38 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
     })();
     return()=>{cancelled=true};
   // options are deliberately configured once by each provider.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[scope,storageKey]);
+
+  const commit=useCallback(async(updater:(current:T)=>T)=>{
+    if(!hydratedRef.current)throw new Error("Shared state is still loading. Try again in a moment.");
+    if(saveTimer.current){clearTimeout(saveTimer.current);saveTimer.current=null;}
+    dirtyRef.current=true;setSync(s=>({...s,status:"SAVING",message:undefined}));
+
+    const save=async(base:T,expectedRevision:number)=>{
+      const next=updater(base);const prepared=prepare(next);const json=JSON.stringify(prepared);
+      const response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepared,expectedRevision})});
+      return{response,next,json};
+    };
+
+    try{
+      let result=await save(stateRef.current,revisionRef.current);
+      if(result.response.status===409){
+        const conflict=await result.response.json() as {current?:Envelope<T>};
+        if(!conflict.current||conflict.current.state===null||conflict.current.state===undefined)throw new Error("Shared state changed on another device. Reload and try again.");
+        const base=options.mergeRemote?options.mergeRemote(conflict.current.state,stateRef.current):options.normalize(conflict.current.state);
+        result=await save(base,conflict.current.revision);
+      }
+      if(!result.response.ok){const body=await result.response.json().catch(()=>null) as {error?:string}|null;throw new Error(body?.error||`Save failed (${result.response.status})`)}
+      const saved=await result.response.json() as Envelope<T>;
+      revisionRef.current=saved.revision;lastRemoteRef.current=result.json;dirtyRef.current=false;stateRef.current=result.next;setState(result.next);
+      try{window.localStorage.setItem(storageKey,JSON.stringify(result.next));}catch{}
+      setSync({status:"SYNCED",revision:saved.revision,updatedBy:saved.updatedBy||undefined,updatedAt:saved.updatedAt||undefined});
+      return result.next;
+    }catch(error){
+      dirtyRef.current=false;setSync(s=>({...s,status:"OFFLINE",message:error instanceof Error?error.message:"Shared save failed"}));throw error;
+    }
+  // provider options are stable configuration for a given mounted scope.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[scope,storageKey]);
 
@@ -89,5 +128,5 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[scope]);
 
-  return {state,setState,sync};
+  return {state,setState,sync,commit};
 }
