@@ -25,7 +25,7 @@
   .mobile-more-grid a small{font:9px var(--mono);color:var(--muted)}.mobile-more-grid a.active small{color:#aaa79e}
   .mobile-account-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px;padding-top:10px;border-top:1px solid var(--line)}
   .mobile-account-actions .btn{text-align:center;min-height:44px;display:grid;place-items:center}
-  .shared-infrastructure-status{display:none!important}
+  .shared-infrastructure-status,div:has(> .tool-status){display:none!important}
 }
 
 @media(max-width:390px){
