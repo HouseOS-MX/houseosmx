@@ -1,0 +1,83 @@
+const INSIGHTS_BASE="https://api.cloudbeds.com/datainsights/v1.1";
+const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
+
+type JsonRecord=Record<string,unknown>;
+export type RevenueReportingStatus="LIVE"|"PARTIAL"|"AUTH_REQUIRED"|"UNAVAILABLE";
+
+export type CloudbedsRevenuePeriod={
+  roomRevenue:number|null;
+  totalRevenue:number|null;
+  itemsAndServicesRevenue:number|null;
+  adjustments:number|null;
+  adr:number|null;
+  revpar:number|null;
+  occupancyPct:number|null;
+};
+
+export type CloudbedsRevenueReporting={
+  status:RevenueReportingStatus;
+  message:string;
+  date:string;
+  source:"CLOUDBEDS_DAILY_FINANCIAL";
+  today:CloudbedsRevenuePeriod;
+  monthToDate:CloudbedsRevenuePeriod;
+};
+
+function record(value:unknown):JsonRecord|null{return value&&typeof value==="object"&&!Array.isArray(value)?value as JsonRecord:null}
+function numberValue(value:unknown):number|null{if(typeof value==="number"&&Number.isFinite(value))return value;if(typeof value==="string"){const cleaned=value.replace(/[$,%\s,]/g,"");if(cleaned&&Number.isFinite(Number(cleaned)))return Number(cleaned)}return null}
+function firstString(row:JsonRecord|null,keys:string[]):string|null{if(!row)return null;for(const key of keys){const value=row[key];if(typeof value==="string"&&value.trim())return value.trim()}return null}
+function rounded(value:number|null){return value===null?null:Math.round((value+Number.EPSILON)*100)/100}
+
+function insightsToken(){return(process.env.CLOUDBEDS_ACCOUNTING_TOKEN||process.env.CLOUDBEDS_ACCESS_TOKEN||process.env.CLOUDBEDS_API_KEY||"").trim()}
+
+async function insightsGet(path:string,query:Record<string,string|number|undefined>={}){
+  const token=insightsToken();
+  if(!token){const error=new Error("Cloudbeds Insights credential is not configured.") as Error&{status?:number};error.status=401;throw error}
+  const url=new URL(`${INSIGHTS_BASE}${path}`);for(const [key,value] of Object.entries(query))if(value!==undefined)url.searchParams.set(key,String(value));
+  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),15000);
+  try{
+    const response=await fetch(url,{method:"GET",cache:"no-store",signal:controller.signal,headers:{accept:"application/json",Authorization:`Bearer ${token}`,"X-PROPERTY-ID":PROPERTY_ID}});
+    const text=await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{payload=text}
+    if(!response.ok){const root=record(payload);const nested=record(root?.error);const message=firstString(root,["message","detail","title"])||firstString(nested,["message","description","detail","title"])||`Cloudbeds Insights failed (${response.status}).`;const error=new Error(message) as Error&{status?:number};error.status=response.status;throw error}
+    return payload;
+  }finally{clearTimeout(timer)}
+}
+
+function period(root:JsonRecord|null,key:"today"|"month_to_date",roomRoot:JsonRecord|null,statsRoot:JsonRecord|null,occupancyRoot:JsonRecord|null):CloudbedsRevenuePeriod{
+  const room=record(roomRoot?.[key]);const stats=record(statsRoot?.[key]);const occupancy=record(occupancyRoot?.[key]);
+  let occupancyPct=numberValue(occupancy?.occupancy_percentage);if(occupancyPct!==null&&occupancyPct>=0&&occupancyPct<=1)occupancyPct*=100;
+  return{
+    roomRevenue:rounded(numberValue(room?.room_revenue)),
+    totalRevenue:rounded(numberValue(stats?.total_revenue)),
+    itemsAndServicesRevenue:rounded(numberValue(stats?.items_and_services_revenue)),
+    adjustments:rounded(numberValue(stats?.adjustments)),
+    adr:rounded(numberValue(room?.adr)),
+    revpar:rounded(numberValue(room?.revpar)),
+    occupancyPct:rounded(occupancyPct),
+  };
+}
+
+const emptyPeriod=():CloudbedsRevenuePeriod=>({roomRevenue:null,totalRevenue:null,itemsAndServicesRevenue:null,adjustments:null,adr:null,revpar:null,occupancyPct:null});
+
+export async function getCloudbedsRevenueReporting(date:string):Promise<CloudbedsRevenueReporting>{
+  try{
+    const [roomResult,statsResult,occupancyResult]=await Promise.allSettled([
+      insightsGet("/classic_reports/daily_financial_report/room_revenue",{date}),
+      insightsGet("/classic_reports/daily_financial_report/daily_statistics",{date}),
+      insightsGet("/classic_reports/daily_financial_report/occupancy_rate",{date}),
+    ]);
+    const roomRoot=roomResult.status==="fulfilled"?record(roomResult.value):null;
+    const statsRoot=statsResult.status==="fulfilled"?record(statsResult.value):null;
+    const occupancyRoot=occupancyResult.status==="fulfilled"?record(occupancyResult.value):null;
+    const today=period(null,"today",roomRoot,statsRoot,occupancyRoot);
+    const monthToDate=period(null,"month_to_date",roomRoot,statsRoot,occupancyRoot);
+    const hasRoom=today.roomRevenue!==null;
+    const hasTotal=today.totalRevenue!==null;
+    const status:RevenueReportingStatus=hasRoom&&hasTotal?"LIVE":hasRoom||hasTotal?"PARTIAL":"UNAVAILABLE";
+    const errors=[roomResult,statsResult,occupancyResult].filter(result=>result.status==="rejected").map(result=>result.status==="rejected"&&result.reason instanceof Error?result.reason.message:"Cloudbeds report unavailable");
+    return{status,message:status==="LIVE"?"Room revenue and total revenue are sourced directly from Cloudbeds Daily Financial reporting for the selected service date.":status==="PARTIAL"?`Cloudbeds Daily Financial reporting is partially available.${errors.length?` ${errors.join(" | ")}`:""}`:`Cloudbeds Daily Financial revenue reporting returned no usable revenue values.${errors.length?` ${errors.join(" | ")}`:""}`,date,source:"CLOUDBEDS_DAILY_FINANCIAL",today,monthToDate};
+  }catch(error){
+    const status=(error as Error&{status?:number}).status;const authRequired=status===401||status===403;
+    return{status:authRequired?"AUTH_REQUIRED":"UNAVAILABLE",message:authRequired?"The Cloudbeds credential cannot read Daily Financial reporting.":error instanceof Error?error.message:"Cloudbeds Daily Financial reporting unavailable.",date,source:"CLOUDBEDS_DAILY_FINANCIAL",today:emptyPeriod(),monthToDate:emptyPeriod()};
+  }
+}
