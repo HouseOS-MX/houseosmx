@@ -14,9 +14,9 @@ const publicUser=(row:RemoteUserRow):StoredUser=>({id:row.id,displayName:row.dis
 
 function remoteConfig(){
   const url=(process.env.SUPABASE_URL||process.env.NEXT_PUBLIC_SUPABASE_URL||"").trim().replace(/\/$/,"");
-  const key=(process.env.SUPABASE_SERVICE_ROLE_KEY||"").trim();
-  if(Boolean(url)!==Boolean(key))throw new Error("Supabase production storage is partially configured. Set both SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.");
-  return url&&key?{url,key}:null;
+  const key=(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY||"").trim();
+  if(Boolean(url)!==Boolean(key))throw new Error("Supabase production storage is partially configured. Set SUPABASE_URL with SUPABASE_SECRET_KEY (preferred) or SUPABASE_SERVICE_ROLE_KEY (legacy).");
+  return url&&key?{url,key,opaque:key.startsWith("sb_secret_")}:null;
 }
 
 export function storageMode(){return remoteConfig()?"supabase":"sqlite" as const;}
@@ -24,10 +24,14 @@ export function storageMode(){return remoteConfig()?"supabase":"sqlite" as const
 async function remoteRequest<T>(path:string,init:RequestInit={}){
   const config=remoteConfig();
   if(!config)throw new Error("Managed database is not configured.");
+  const authHeaders:Record<string,string>={apikey:config.key};
+  // Modern sb_secret_* keys are opaque API keys, not JWTs. Legacy service_role
+  // keys are JWTs and can still be sent as Authorization bearer credentials.
+  if(!config.opaque)authHeaders.Authorization=`Bearer ${config.key}`;
   const response=await fetch(`${config.url}/rest/v1/${path}`,{
     ...init,
     cache:"no-store",
-    headers:{apikey:config.key,Authorization:`Bearer ${config.key}`,"content-type":"application/json",...(init.headers||{})},
+    headers:{...authHeaders,"content-type":"application/json",...(init.headers||{})},
   });
   const text=await response.text();
   const data=text?JSON.parse(text):null;
