@@ -13,10 +13,13 @@ export function useCloudbedsWorkState(date:string){
     cloudbedsWorkStateKey(date),
     {normalize:normalizeCloudbedsWorkRecord,mergeRemote:mergeCloudbedsWorkRecords},
   );
-  const patchWork=useCallback((id:string,patch:Partial<CloudbedsWorkState>)=>{
-    setState(current=>({...current,[id]:{...(current[id]??{status:"OPEN",evidence:[]}),...patch,updatedAt:new Date().toISOString(),updatedBy:user.displayName}}));
+  const updateWork=useCallback((id:string,updater:(current:CloudbedsWorkState)=>CloudbedsWorkState)=>{
+    setState(current=>{const previous=current[id]??{status:"OPEN",evidence:[]};const next=updater(previous);return{...current,[id]:{...next,updatedAt:new Date().toISOString(),updatedBy:user.displayName}}});
   },[setState,user.displayName]);
-  return {work:state,setWork:setState,patchWork,sync};
+  const patchWork=useCallback((id:string,patch:Partial<CloudbedsWorkState>)=>{
+    updateWork(id,current=>({...current,...patch}));
+  },[updateWork]);
+  return {work:state,setWork:setState,patchWork,updateWork,sync};
 }
 
 export async function uploadCloudbedsEvidence(date:string,workId:string,file:File):Promise<CloudbedsEvidence>{
