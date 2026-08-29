@@ -7,7 +7,7 @@ import {useSharedState} from "@/lib/use-shared-state";
 
 export function useCloudbedsWorkState(date:string){
   const {user}=useAccessSession();
-  const {state,setState,sync}=useSharedState<Record<string,CloudbedsWorkState>>(
+  const {state,setState,sync,commit}=useSharedState<Record<string,CloudbedsWorkState>>(
     cloudbedsWorkScope(date),
     {},
     cloudbedsWorkStateKey(date),
@@ -19,7 +19,16 @@ export function useCloudbedsWorkState(date:string){
   const patchWork=useCallback((id:string,patch:Partial<CloudbedsWorkState>)=>{
     updateWork(id,current=>({...current,...patch}));
   },[updateWork]);
-  return {work:state,setWork:setState,patchWork,updateWork,sync};
+  const commitWork=useCallback(async(id:string,updater:(current:CloudbedsWorkState)=>CloudbedsWorkState)=>{
+    let committed:CloudbedsWorkState|undefined;
+    await commit(current=>{
+      const previous=current[id]??{status:"OPEN",evidence:[]};const next={...updater(previous),updatedAt:new Date().toISOString(),updatedBy:user.displayName};committed=next;
+      return{...current,[id]:next};
+    });
+    if(!committed)throw new Error("Housekeeping state could not be committed.");
+    return committed;
+  },[commit,user.displayName]);
+  return {work:state,setWork:setState,patchWork,updateWork,commitWork,sync};
 }
 
 export async function uploadCloudbedsEvidence(date:string,workId:string,file:File):Promise<CloudbedsEvidence>{
