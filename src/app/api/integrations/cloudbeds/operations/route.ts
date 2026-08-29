@@ -38,12 +38,15 @@ export async function GET(){
     for(const row of arrivalUnits){const list=arrivalsByRoom.get(row.unit.roomID)??[];list.push(row);arrivalsByRoom.set(row.unit.roomID,list)}
     for(const list of arrivalsByRoom.values())list.sort((a,b)=>clockMinutes(a.deadline)-clockMinutes(b.deadline));
 
-    const turnover:CloudbedsWorkItem[]=[];
+    // A turnover is work on one physical Cloudbeds accommodation unit for one operating date.
+    // Its identity must not change when Cloudbeds changes the source signal from departure to
+    // vacant+dirty, otherwise House OS would lose IN_PROGRESS/SUBMITTED state and show START again.
+    const turnoverByRoom=new Map<string,CloudbedsWorkItem>();
     const departureRoomIDs=new Set<string>();
     const addTurnover=(unit:CloudbedsAssignedUnit,reservationID:string,guestName:string,source:"DEPARTURE"|"VACANT_DIRTY")=>{
       const next=arrivalsByRoom.get(unit.roomID)?.[0];const mapping=mapCloudbedsUnit(unit.roomID,unit.roomName);const hk=housekeepingByRoom.get(unit.roomID);const mapped=mapping.confidence!=="UNMAPPED";const sameDay=Boolean(next);const location=mappedLocation(mapping,unit.roomName);
-      turnover.push({
-        id:`turnover-${snapshot.date}-${source.toLowerCase()}-${reservationID}-${unit.roomID}`,
+      const item:CloudbedsWorkItem={
+        id:`turnover-${snapshot.date}-${unit.roomID}`,
         kind:mapped?"TURNOVER":"RECONCILE",
         reservationID,
         guestName,
@@ -55,8 +58,8 @@ export async function GET(){
         dueAt:!mapped?"Reconcile now":next?(next.etaKnown?`Before ${next.deadline}`:`Before ${DEFAULT_CHECKIN} · ETA unknown`):"Today",
         outcome:!mapped
           ?`Map Cloudbeds unit ${unit.roomName} (${unit.roomID}) to its exact House OS room/bed before Cleaning acts on it.`
-          :`${location} is cleaned, evidence is submitted, independently inspected, and reaches VERIFIED READY before release.`,
-        evidence:mapped?"Photo + independent inspection":"Confirmed Cloudbeds → House OS mapping",
+          :`${location} is cleaned, submitted for inspection, independently verified, and reaches VERIFIED READY before release.`,
+        evidence:mapped?"Deferred":"Confirmed Cloudbeds → House OS mapping",
         nextGuest:next?.stay.guestName,
         nextArrivalTime:next?.arrivalTime,
         arrivalDeadline:next?.deadline??null,
@@ -70,15 +73,17 @@ export async function GET(){
         housekeepingCondition:hk?.roomCondition??null,
         roomOccupied:hk?.roomOccupied??false,
         roomBlocked:hk?.roomBlocked??false,
-      });
+      };
+      const existing=turnoverByRoom.get(unit.roomID);
+      if(!existing||source==="DEPARTURE")turnoverByRoom.set(unit.roomID,item);
     };
 
     const unassignedDepartureRows:CloudbedsWorkItem[]=[];
     for(const departure of snapshot.departures){
-      if(departure.assignedRooms.length){for(const unit of departure.assignedRooms){departureRoomIDs.add(unit.roomID);addTurnover(unit,departure.reservationID,departure.guestName,"DEPARTURE")}}
-      else unassignedDepartureRows.push({id:`turnover-${snapshot.date}-unassigned-${departure.reservationID}`,kind:"RECONCILE",reservationID:departure.reservationID,guestName:departure.guestName,roomID:null,roomName:null,units:Math.max(1,departure.occupiedUnits||departure.guestCount||1),priority:"UNASSIGNED",ownerFunction:"Front Desk",dueAt:"Reconcile now",outcome:`Cloudbeds inventory assignment for departing reservation ${departure.reservationID} is confirmed before the turnover list is released.`,evidence:"Confirmed Cloudbeds assignment",mappingConfidence:"UNMAPPED"});
+      if(departure.assignedRooms.length){
+        for(const unit of departure.assignedRooms){departureRoomIDs.add(unit.roomID);addTurnover(unit,departure.reservationID,departure.guestName,"DEPARTURE")}
+      }else unassignedDepartureRows.push({id:`turnover-${snapshot.date}-unassigned-${departure.reservationID}`,kind:"RECONCILE",reservationID:departure.reservationID,guestName:departure.guestName,roomID:null,roomName:null,units:Math.max(1,departure.occupiedUnits||departure.guestCount||1),priority:"UNASSIGNED",ownerFunction:"Front Desk",dueAt:"Reconcile now",outcome:`Cloudbeds inventory assignment for departing reservation ${departure.reservationID} is confirmed before the turnover list is released.`,evidence:"Confirmed Cloudbeds assignment",mappingConfidence:"UNMAPPED"});
     }
-    turnover.push(...unassignedDepartureRows);
 
     let vacantDirtyGenerated=0;
     for(const hk of snapshot.housekeeping){
@@ -87,6 +92,7 @@ export async function GET(){
       addTurnover({roomID:hk.roomID,roomName:hk.roomName},`housekeeping-${hk.roomID}`,"Vacant dirty unit","VACANT_DIRTY");
     }
 
+    const turnover=[...turnoverByRoom.values(),...unassignedDepartureRows];
     const turnoverRoomIDs=new Set(turnover.filter(x=>x.kind==="TURNOVER"&&x.roomID).map(x=>x.roomID as string));
     const arrivalReadiness:CloudbedsWorkItem[]=[];
     for(const arrival of snapshot.arrivals){
@@ -106,7 +112,7 @@ export async function GET(){
           ownerFunction:"Front Desk",
           dueAt:mapped?(arrivalTime?`Before ${deadline}`:`Before ${DEFAULT_CHECKIN} · ETA unknown`):"Reconcile now",
           outcome:!mapped?`Map Cloudbeds unit ${unit.roomName} to its exact House OS room/bed before Reception promises readiness.`:`${location} is VERIFIED READY before ${arrival.guestName} is released for check-in.`,
-          evidence:requiresTurnover?"Verified turnover + Reception release":"Reception readiness confirmation",
+          evidence:"Deferred",
           nextGuest:arrival.guestName,
           nextArrivalTime:arrivalTime,
           arrivalDeadline:deadline,
@@ -137,10 +143,10 @@ export async function GET(){
       turnover,arrivalReadiness,
       policy:{
         cloudbeds:"Reservation, assignment and housekeeping source of truth",
-        houseOS:"Operational ownership, evidence, verification and release source of truth",
+        houseOS:"Operational ownership, verification and release source of truth",
         priority:"Same-day turnover is ordered by operational arrival deadline. Known ETAs use the guest ETA; unknown ETAs default to the 14:00 check-in deadline.",
         writeBoundary:"Read-only: House OS does not modify Cloudbeds reservations or guest records.",
-        inventoryBoundary:"Work is generated at accommodation-unit level. Cloudbeds unit labels are mapped deterministically to House OS room/floor/bed; unresolved units become Front Desk reconciliation instead of being guessed.",
+        inventoryBoundary:"Turnover work has one stable identity per physical Cloudbeds accommodation unit per operating date. Cloudbeds unit labels are mapped deterministically to House OS room/floor/bed; unresolved units become Front Desk reconciliation instead of being guessed.",
       },
     },{status:200,headers:{"cache-control":"no-store"}});
   }catch(error){
