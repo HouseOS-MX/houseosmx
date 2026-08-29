@@ -5,22 +5,28 @@ import {ToolsNav} from "@/components/ToolsNav";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
 
 const tools=[
-  ["01","Schedule","Who is working, where, and when?","Published staffing plan + operating capacity","/tools/schedule"],
+  ["01","Schedule","Who is working, where, and when?","Published roster + operating capacity","/tools/schedule"],
   ["02","House Calendar","What is happening across the house?","One authoritative timeline","/tools/calendar"],
   ["03","Event Builder","How will this event actually work?","Event plan + dependencies + contingencies","/tools/events"],
   ["04","Marketing Workspace","What should we promote, prepare and capture?","Briefs + content + operational promise control","/tools/marketing"],
   ["05","Checklist Builder","What repeatable work must produce what outcome?","Versioned checklist templates","/tools/checklists"],
   ["06","Standard Builder","What does correct actually mean?","Standards + evidence + verification rules","/tools/standards"],
   ["07","Reports","What happened, why, and what should change?","Operating + management + learning reports","/tools/reports"],
+  ["08","Training Center","Who is actually competent to perform the work?","Knowledge + scenarios + observed shifts + certification","/tools/training"],
+  ["09","Message Library","What approved language should we use and when?","Guest / staff communication templates + triggers","/tools/messages"],
+  ["10","Property Brain","What does House OS know about Apapacho?","Areas + assets + rhythm + problems + permissions","/tools/property"],
+  ["11","Maintenance","What failed, who owns it, and was it really fixed?","SLA + evidence + verification + recurring-problem memory","/tools/maintenance"],
 ];
 export default function ToolsHome(){
   const {state}=useToolsRuntime();
   const publishedEvents=state.calendarEvents.filter(e=>e.status==="PUBLISHED").length;
-  return <div className="page tools-page"><PageHeader eyebrow="House OS / creation layer" title="Tools" right={<>design · schedule · prepare · publish · learn<br/>operate runs today · tools prepares what comes next</>}/><ToolsNav/>
+  const certified=state.trainingProgress.filter(x=>x.status==="CERTIFIED").length;
+  const openMaintenance=state.maintenanceTickets.filter(x=>x.status!=="CLOSED").length;
+  return <div className="page tools-page"><PageHeader eyebrow="House OS / creation + system layer" title="Tools" right={<>design · schedule · prepare · communicate · train · learn<br/>Apapacho intake is now structured operating data</>}/><ToolsNav/>
     <div className="tools-home">
-      <section className="card foundation-card"><div className="cardhead"><h3>Shared Tools foundation</h3><span>one operating model · many consequences</span></div><p className="policy" style={{color:"#aaa79e",maxWidth:880}}>Every tool uses the same lifecycle and should reference the same people, events, standards, schedules and operating objects. Draft work does not change the live house until it is published.</p><div className="foundation-flow"><div><span>01</span><b>DRAFT</b></div><div><span>02</span><b>IN REVIEW</b></div><div><span>03</span><b>PUBLISHED</b></div><div><span>04</span><b>OPERATING USE</b></div><div><span>05</span><b>ARCHIVED / LEARNED</b></div></div></section>
+      <section className="card foundation-card"><div className="cardhead"><h3>Shared Tools foundation</h3><span>one operating model · many consequences</span></div><p className="policy" style={{color:"#aaa79e",maxWidth:880}}>Every tool should reference the same people, events, standards, schedules, areas, assets and known problems. Source facts from the intake are separated from designed House OS rules so the system can evolve without losing traceability.</p><div className="foundation-flow"><div><span>01</span><b>FACTS</b></div><div><span>02</span><b>RULES</b></div><div><span>03</span><b>WORK</b></div><div><span>04</span><b>VERIFY</b></div><div><span>05</span><b>LEARN / CHANGE</b></div></div></section>
       {tools.map(([no,title,q,outcome,href])=><section className="card tool-card" key={title}><div><div className="tool-no">TOOLS / {no}</div><h2>{title}</h2><p><b>{q}</b><br/><br/>{outcome}</p></div><div className="tool-foot"><span className="tool-status published">Ready</span><Link className="btn primary" href={href}>Open tool</Link></div></section>)}
-      <section className="card tool-full"><div className="cardhead"><h3>Current shared data</h3><span>live prototype state</span></div><div className="report-kpis"><div className="report-kpi"><b>{state.scheduleAssignments.length}</b><span>schedule assignments</span></div><div className="report-kpi"><b>{publishedEvents}</b><span>published calendar items</span></div><div className="report-kpi"><b>{state.checklists.length}</b><span>checklist templates</span></div><div className="report-kpi"><b>{state.standards.length}</b><span>standards</span></div></div></section>
+      <section className="card tool-full"><div className="cardhead"><h3>Current shared data</h3><span>intake-connected prototype state</span></div><div className="report-kpis"><div className="report-kpi"><b>{state.people.length}</b><span>people in roster</span></div><div className="report-kpi"><b>{publishedEvents}</b><span>published calendar items</span></div><div className="report-kpi"><b>{state.messageTemplates.length}</b><span>message templates</span></div><div className="report-kpi"><b>{openMaintenance}</b><span>open maintenance</span></div></div><div className="report-kpis" style={{marginTop:7}}><div className="report-kpi"><b>{state.checklists.length}</b><span>checklist templates</span></div><div className="report-kpi"><b>{state.standards.length}</b><span>standards</span></div><div className="report-kpi"><b>{state.trainingPrograms.length}</b><span>training programs</span></div><div className="report-kpi"><b>{certified}</b><span>certified modules</span></div></div></section>
     </div>
   </div>;
 }
