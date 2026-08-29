@@ -2,136 +2,92 @@
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { seedRuntime } from "@/simulator/seed";
-import type { RuntimeState, SimulationScenario, TaskStatus, UiRole } from "@/domain/types";
+import type { AuditCheckStatus, GuestCase, GuestCaseStatus, PaymentStatus, RuntimeState, SimulationScenario, TaskStatus, UiRole } from "@/domain/types";
 import { canTransitionTask } from "@/domain/rules";
 
-const STORAGE_KEY = "houseos-v0.1-runtime";
+const STORAGE_KEY="houseos-v0.1-runtime";
+const paymentStages:PaymentStatus[]=["REQUESTED","REVIEWED","APPROVED","SCHEDULED","PAID","VERIFIED"];
+const now=()=>new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+const audit=(type:string,actor:string,record:string)=>({id:`AU-${Date.now()}-${Math.random().toString(36).slice(2,6)}`,time:now(),type,actor,record});
 
-function normalizeStored(parsed: Partial<RuntimeState>): RuntimeState {
+function normalizeStored(parsed:Partial<RuntimeState>):RuntimeState{
   return {
-    ...seedRuntime,
-    ...parsed,
-    role: parsed.role ?? seedRuntime.role,
-    simulation: { ...seedRuntime.simulation, ...(parsed.simulation ?? {}) },
-    rooms: { ...seedRuntime.rooms, ...(parsed.rooms ?? {}) },
-    tasks: parsed.tasks ?? seedRuntime.tasks,
-    eventItems: parsed.eventItems ?? seedRuntime.eventItems,
-    cashRequests: parsed.cashRequests ?? seedRuntime.cashRequests,
-    cashSources: { ...seedRuntime.cashSources, ...(parsed.cashSources ?? {}) },
+    ...seedRuntime,...parsed,
+    role:parsed.role??seedRuntime.role,
+    simulation:{...seedRuntime.simulation,...(parsed.simulation??{})},
+    rooms:{...seedRuntime.rooms,...(parsed.rooms??{})},
+    tasks:parsed.tasks??seedRuntime.tasks,
+    eventItems:parsed.eventItems??seedRuntime.eventItems,
+    cashRequests:parsed.cashRequests??seedRuntime.cashRequests,
+    cashSources:{...seedRuntime.cashSources,...(parsed.cashSources??{})},
+    payments:parsed.payments??seedRuntime.payments,
+    guestCases:parsed.guestCases??seedRuntime.guestCases,
+    auditTrail:parsed.auditTrail??seedRuntime.auditTrail,
+    handovers:parsed.handovers??seedRuntime.handovers,
+    standardAudits:parsed.standardAudits??seedRuntime.standardAudits,
   };
 }
 
-function applySimulationEffects(current: RuntimeState, minute: number, scenario: SimulationScenario): RuntimeState {
-  const next = { ...current, simulation: { ...current.simulation, minute, scenario } };
-  const rooms = { ...current.rooms };
-  let eventItems = current.eventItems.map(x => ({ ...x }));
-
-  if (minute >= 11 * 60 + 20 && minute < 13 * 60 + 50) {
-    rooms["room-23"] = scenario === "RECOVERY" ? "CLEANING" : "AT_RISK";
-  }
-  if (minute >= 13 * 60 + 50) {
-    rooms["room-23"] = scenario === "STRESS" ? "AT_RISK" : "READY";
-  }
-  if (minute >= 17 * 60 + 30) {
-    eventItems = eventItems.map(item => item.id === "sound" ? { ...item, state: scenario === "STRESS" ? "BLOCKER" : "READY" } : item);
-  }
-  if (minute >= 19 * 60 && scenario === "STRESS") {
-    rooms["room-24"] = "AT_RISK";
-  }
-  if (minute >= 23 * 60 && scenario === "RECOVERY") {
-    rooms["room-24"] = "READY";
-  }
-
-  const occupiedBeds = scenario === "STRESS" ? 116 : scenario === "RECOVERY" ? 101 : 105;
-  const cleaningRequiredHours = scenario === "STRESS" ? 27.5 : scenario === "RECOVERY" ? 18.5 : 21.5;
-  const cleaningAvailableHours = scenario === "STRESS" ? 21 : 24;
-
-  return {
-    ...next,
-    rooms,
-    eventItems,
-    simulation: {
-      ...next.simulation,
-      occupiedBeds,
-      cleaningRequiredHours,
-      cleaningAvailableHours,
-    },
-  };
+function applySimulationEffects(current:RuntimeState,minute:number,scenario:SimulationScenario):RuntimeState{
+  const rooms={...current.rooms}; let eventItems=current.eventItems.map(x=>({...x}));
+  if(minute>=11*60+20&&minute<13*60+50) rooms["room-23"]=scenario==="RECOVERY"?"CLEANING":"AT_RISK";
+  if(minute>=13*60+50) rooms["room-23"]=scenario==="STRESS"?"AT_RISK":"READY";
+  if(minute>=17*60+30) eventItems=eventItems.map(item=>item.id==="sound"?{...item,state:scenario==="STRESS"?"BLOCKER":"READY"}:item);
+  if(minute>=19*60&&scenario==="STRESS") rooms["room-24"]="AT_RISK";
+  if(minute>=23*60&&scenario==="RECOVERY") rooms["room-24"]="READY";
+  const occupiedBeds=scenario==="STRESS"?116:scenario==="RECOVERY"?101:105;
+  const cleaningRequiredHours=scenario==="STRESS"?27.5:scenario==="RECOVERY"?18.5:21.5;
+  const cleaningAvailableHours=scenario==="STRESS"?21:24;
+  return {...current,rooms,eventItems,simulation:{...current.simulation,minute,scenario,occupiedBeds,cleaningRequiredHours,cleaningAvailableHours}};
 }
 
-type RuntimeContextValue = {
-  state: RuntimeState;
-  reset: () => void;
-  setRole: (role: UiRole) => void;
-  advanceSimulation: (minutes: number) => void;
-  setScenario: (scenario: SimulationScenario) => void;
-  setSimulationPlaying: (playing: boolean) => void;
-  generatePlan: (populate?: boolean) => void;
-  transitionTask: (id: string, status: TaskStatus) => void;
-  verifyTask: (id: string) => void;
-  rejectTask: (id: string, reason: string) => void;
+type RuntimeContextValue={
+  state:RuntimeState;
+  reset:()=>void;
+  setRole:(role:UiRole)=>void;
+  advanceSimulation:(minutes:number)=>void;
+  setScenario:(scenario:SimulationScenario)=>void;
+  setSimulationPlaying:(playing:boolean)=>void;
+  generatePlan:(populate?:boolean)=>void;
+  transitionTask:(id:string,status:TaskStatus)=>void;
+  verifyTask:(id:string)=>void;
+  rejectTask:(id:string,reason:string)=>void;
+  addGuestCase:(input:Omit<GuestCase,"id"|"time"|"status">)=>void;
+  setGuestCaseStatus:(id:string,status:GuestCaseStatus)=>void;
+  advancePayment:(id:string)=>void;
+  submitHandover:(facts:string,exceptions:string,nextAction:string)=>void;
+  runStandardAudit:(id:string,status:AuditCheckStatus,finding?:string,correctiveAction?:string)=>void;
+  addAudit:(type:string,record:string,actor?:string)=>void;
 };
 
-const RuntimeContext = createContext<RuntimeContextValue | null>(null);
+const RuntimeContext=createContext<RuntimeContextValue|null>(null);
 
-export function HouseRuntimeProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState(seedRuntime);
+export function HouseRuntimeProvider({children}:{children:React.ReactNode}){
+  const [state,setState]=useState(seedRuntime);
+  useEffect(()=>{const stored=window.localStorage.getItem(STORAGE_KEY);if(stored){try{setState(normalizeStored(JSON.parse(stored)))}catch{}}},[]);
+  useEffect(()=>{window.localStorage.setItem(STORAGE_KEY,JSON.stringify(state))},[state]);
+  useEffect(()=>{if(!state.simulation.playing)return;const timer=window.setInterval(()=>setState(current=>{const minute=Math.min(current.simulation.minute+15,24*60-1);const applied=applySimulationEffects(current,minute,current.simulation.scenario);return minute>=24*60-1?{...applied,simulation:{...applied.simulation,playing:false}}:applied}),1200);return()=>window.clearInterval(timer)},[state.simulation.playing]);
 
-  useEffect(() => {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    if (stored) {
-      try { setState(normalizeStored(JSON.parse(stored))); } catch { /* keep seed */ }
-    }
-  }, []);
-
-  useEffect(() => {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  }, [state]);
-
-  useEffect(() => {
-    if (!state.simulation.playing) return;
-    const timer = window.setInterval(() => {
-      setState(current => {
-        const minute = Math.min(current.simulation.minute + 15, 24 * 60 - 1);
-        const applied = applySimulationEffects(current, minute, current.simulation.scenario);
-        return minute >= 24 * 60 - 1 ? { ...applied, simulation: { ...applied.simulation, playing: false } } : applied;
-      });
-    }, 1200);
-    return () => window.clearInterval(timer);
-  }, [state.simulation.playing]);
-
-  const value = useMemo<RuntimeContextValue>(() => ({
+  const value=useMemo<RuntimeContextValue>(()=>({
     state,
-    reset: () => setState(seedRuntime),
-    setRole: (role) => setState(current => ({ ...current, role })),
-    advanceSimulation: (minutes) => setState(current => applySimulationEffects(current, Math.min(24 * 60 - 1, current.simulation.minute + minutes), current.simulation.scenario)),
-    setScenario: (scenario) => setState(current => applySimulationEffects(current, current.simulation.minute, scenario)),
-    setSimulationPlaying: (playing) => setState(current => ({ ...current, simulation: { ...current.simulation, playing } })),
-    generatePlan: (populate = false) => setState(current => ({
-      ...current,
-      simulation: { ...current.simulation, generatedPlan: true, populatedChecklists: populate || current.simulation.populatedChecklists },
-    })),
-    transitionTask: (id, status) => setState((current) => ({
-      ...current,
-      tasks: current.tasks.map((task) => task.id === id && canTransitionTask(task.status, status) ? { ...task, status } : task),
-    })),
-    verifyTask: (id) => setState((current) => ({
-      ...current,
-      tasks: current.tasks.map((task) => task.id === id && task.status === "SUBMITTED" ? { ...task, status: "VERIFIED" } : task),
-      rooms: id === "task-turnover-23" ? { ...current.rooms, "room-23": "READY" } : current.rooms,
-    })),
-    rejectTask: (id, reason) => setState((current) => ({
-      ...current,
-      tasks: current.tasks.map((task) => task.id === id && task.status === "SUBMITTED" ? { ...task, status: "REJECTED", rejectionReason: reason } : task),
-      rooms: id === "task-turnover-23" ? { ...current.rooms, "room-23": "AT_RISK" } : current.rooms,
-    })),
-  }), [state]);
+    reset:()=>setState(seedRuntime),
+    setRole:(role)=>setState(current=>({...current,role,auditTrail:[audit("ROLE",role,`View changed to ${role}`),...current.auditTrail].slice(0,250)})),
+    advanceSimulation:(minutes)=>setState(current=>applySimulationEffects(current,Math.min(24*60-1,current.simulation.minute+minutes),current.simulation.scenario)),
+    setScenario:(scenario)=>setState(current=>{const next=applySimulationEffects(current,current.simulation.minute,scenario);return {...next,auditTrail:[audit("SIM",current.role,`Scenario changed to ${scenario}`),...next.auditTrail].slice(0,250)}}),
+    setSimulationPlaying:(playing)=>setState(current=>({...current,simulation:{...current.simulation,playing}})),
+    generatePlan:(populate=false)=>setState(current=>({...current,simulation:{...current.simulation,generatedPlan:true,populatedChecklists:populate||current.simulation.populatedChecklists},auditTrail:[audit("PLAN",current.role,populate?"Daily plan generated and role checklists populated":"Daily operating plan generated"),...current.auditTrail].slice(0,250)})),
+    transitionTask:(id,status)=>setState(current=>{const task=current.tasks.find(x=>x.id===id);if(!task||!canTransitionTask(task.status,status))return current;return {...current,tasks:current.tasks.map(x=>x.id===id?{...x,status}:x),auditTrail:[audit("TASK",current.role,`${task.title}: ${task.status} → ${status}`),...current.auditTrail].slice(0,250)}}),
+    verifyTask:(id)=>setState(current=>{const task=current.tasks.find(x=>x.id===id);if(!task||task.status!=="SUBMITTED")return current;return {...current,tasks:current.tasks.map(x=>x.id===id?{...x,status:"VERIFIED"}:x),rooms:id==="task-turnover-23"?{...current.rooms,"room-23":"READY"}:current.rooms,auditTrail:[audit("VERIFY",current.role,`${task.title} verified`),...current.auditTrail].slice(0,250)}}),
+    rejectTask:(id,reason)=>setState(current=>{const task=current.tasks.find(x=>x.id===id);if(!task||task.status!=="SUBMITTED")return current;return {...current,tasks:current.tasks.map(x=>x.id===id?{...x,status:"REJECTED",rejectionReason:reason}:x),rooms:id==="task-turnover-23"?{...current.rooms,"room-23":"AT_RISK"}:current.rooms,auditTrail:[audit("VERIFY",current.role,`${task.title} rejected · ${reason}`),...current.auditTrail].slice(0,250)}}),
+    addGuestCase:(input)=>setState(current=>{const containment=input.containment||input.category==="Bed Bugs";const row:GuestCase={...input,id:`GI-${Date.now()}`,time:now(),status:"OPEN",containment};const rooms=containment&&input.roomId?{...current.rooms,[input.roomId]:"BED_BUG_CONTAINMENT" as const}:current.rooms;return {...current,rooms,guestCases:[row,...current.guestCases],auditTrail:[audit(containment?"CONTAIN":"GUEST",current.role,`${row.category} · ${row.guest} logged and routed to ${row.opsOwner}`),...current.auditTrail].slice(0,250)}}),
+    setGuestCaseStatus:(id,status)=>setState(current=>{const g=current.guestCases.find(x=>x.id===id);if(!g)return current;return {...current,guestCases:current.guestCases.map(x=>x.id===id?{...x,status}:x),auditTrail:[audit("GUEST",current.role,`${g.id} ${g.status} → ${status}`),...current.auditTrail].slice(0,250)}}),
+    advancePayment:(id)=>setState(current=>{const p=current.payments.find(x=>x.id===id);if(!p)return current;const idx=paymentStages.indexOf(p.status);const next=paymentStages[Math.min(idx+1,paymentStages.length-1)];if(next===p.status)return current;return {...current,payments:current.payments.map(x=>x.id===id?{...x,status:next,proof:next==="PAID"?[`Transfer_${id}.pdf`]:x.proof}:x),auditTrail:[audit("PAYMENT",current.role,`${id} ${p.status} → ${next}`),...current.auditTrail].slice(0,250)}}),
+    submitHandover:(facts,exceptions,nextAction)=>setState(current=>{const h={id:`HO-${Date.now()}`,time:now(),fromRole:current.role,facts,exceptions,nextAction,submitted:true};return {...current,handovers:[h,...current.handovers],auditTrail:[audit("HANDOVER",current.role,"Shift handover submitted with open ownership preserved"),...current.auditTrail].slice(0,250)}}),
+    runStandardAudit:(id,status,finding,correctiveAction)=>setState(current=>{const a=current.standardAudits.find(x=>x.id===id);if(!a)return current;return {...current,standardAudits:current.standardAudits.map(x=>x.id===id?{...x,status,finding:finding||x.finding,correctiveAction:correctiveAction||x.correctiveAction}:x),auditTrail:[audit("AUDIT",current.role,`${a.area}: ${a.status} → ${status}${finding?` · ${finding}`:""}`),...current.auditTrail].slice(0,250)}}),
+    addAudit:(type,record,actor)=>setState(current=>({...current,auditTrail:[audit(type,actor||current.role,record),...current.auditTrail].slice(0,250)})),
+  }),[state]);
 
   return <RuntimeContext.Provider value={value}>{children}</RuntimeContext.Provider>;
 }
 
-export function useHouseRuntime() {
-  const value = useContext(RuntimeContext);
-  if (!value) throw new Error("useHouseRuntime must be used inside HouseRuntimeProvider");
-  return value;
-}
+export function useHouseRuntime(){const value=useContext(RuntimeContext);if(!value)throw new Error("useHouseRuntime must be used inside HouseRuntimeProvider");return value}
