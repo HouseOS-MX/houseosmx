@@ -18,6 +18,7 @@ function clock(value:string|null){
 }
 const clockMinutes=(value:string)=>{const [h,m]=value.split(":").map(Number);return h*60+m};
 const mappedLocation=(mapping:ReturnType<typeof mapCloudbedsUnit>,fallback:string)=>mapping.houseRoomNumber&&mapping.houseRoomName?`Room ${String(mapping.houseRoomNumber).padStart(2,"0")} · ${mapping.houseRoomName}${mapping.bedNumber?` · Bed ${mapping.bedNumber}`:""}`:fallback;
+const pendingArrival=(stay:CloudbedsStay)=>!["checked_in","checked_out"].includes(stay.status.toLowerCase());
 
 type ArrivalUnit={stay:CloudbedsStay;unit:CloudbedsAssignedUnit;arrivalTime:string|null;deadline:string;etaKnown:boolean};
 
@@ -29,8 +30,9 @@ export async function GET(){
   try{
     const snapshot=await getCloudbedsTodaySnapshot();
     const housekeepingByRoom=new Map(snapshot.housekeeping.map(unit=>[unit.roomID,unit]));
+    const pendingArrivals=snapshot.arrivals.filter(pendingArrival);
     const arrivalUnits:ArrivalUnit[]=[];
-    for(const stay of snapshot.arrivals){
+    for(const stay of pendingArrivals){
       const arrivalTime=clock(stay.estimatedArrivalTime);const deadline=arrivalTime||DEFAULT_CHECKIN;
       for(const unit of stay.assignedRooms)arrivalUnits.push({stay,unit,arrivalTime,deadline,etaKnown:Boolean(arrivalTime)});
     }
@@ -95,7 +97,7 @@ export async function GET(){
     const turnover=[...turnoverByRoom.values(),...unassignedDepartureRows];
     const turnoverRoomIDs=new Set(turnover.filter(x=>x.kind==="TURNOVER"&&x.roomID).map(x=>x.roomID as string));
     const arrivalReadiness:CloudbedsWorkItem[]=[];
-    for(const arrival of snapshot.arrivals){
+    for(const arrival of pendingArrivals){
       if(!arrival.assignedRooms.length){arrivalReadiness.push({id:`arrival-ready-${snapshot.date}-unassigned-${arrival.reservationID}`,kind:"RECONCILE",reservationID:arrival.reservationID,guestName:arrival.guestName,roomID:null,roomName:null,units:Math.max(1,arrival.occupiedUnits||arrival.guestCount||1),priority:"UNASSIGNED",ownerFunction:"Front Desk",dueAt:"Reconcile now",outcome:`Arrival ${arrival.reservationID} receives a confirmed physical inventory assignment before Reception promises readiness.`,evidence:"Confirmed Cloudbeds assignment",mappingConfidence:"UNMAPPED"});continue}
       const arrivalTime=clock(arrival.estimatedArrivalTime);const deadline=arrivalTime||DEFAULT_CHECKIN;
       for(const unit of arrival.assignedRooms){
@@ -145,6 +147,7 @@ export async function GET(){
         cloudbeds:"Reservation, assignment and housekeeping source of truth",
         houseOS:"Operational ownership, verification and release source of truth",
         priority:"Same-day turnover is ordered by operational arrival deadline. Known ETAs use the guest ETA; unknown ETAs default to the 14:00 check-in deadline.",
+        lifecycle:"Once Cloudbeds reports an arrival as checked in, House OS removes it from active arrival-readiness work and current occupancy becomes the live room state. Cleaning and verification history remains preserved in shared House OS state.",
         writeBoundary:"Read-only: House OS does not modify Cloudbeds reservations or guest records.",
         inventoryBoundary:"Turnover work has one stable identity per physical Cloudbeds accommodation unit per operating date. Cloudbeds unit labels are mapped deterministically to House OS room/floor/bed; unresolved units become Front Desk reconciliation instead of being guessed.",
       },
