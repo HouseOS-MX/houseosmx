@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Card, PageHeader, Status } from "@/components/Primitives";
 import { DailyBriefingWeather } from "@/components/DailyBriefingWeather";
 import { useHouseRuntime } from "@/components/HouseRuntime";
@@ -9,21 +9,38 @@ import { apapacho } from "@/config/properties/apapacho";
 type LivePms={ok:true;counts:{arrivals:number;departures:number;pendingArrivalUnits:number;pendingDepartureUnits:number;inHouseReservations:number;inHouseGuests:number;occupiedUnits:number;availableUnits:number;bookedUnits:number;occupancyPct:number;dirtyUnits:number;vacantDirtyUnits:number;housekeepingAvailable:boolean}};
 
 const roomLabel=(id:string)=>{const room=apapacho.rooms.find(x=>x.id===id);return room?`${id.replace("room-","Room ")} · ${room.name}`:id.replace("room-","Room ")};
+
 export default function OverviewPage(){
- const {state}=useHouseRuntime();const sim=state.simulation;const [pms,setPms]=useState<LivePms|null>(null);const [pmsFailed,setPmsFailed]=useState(false);
- useEffect(()=>{const controller=new AbortController();fetch("/api/integrations/cloudbeds/today",{cache:"no-store",signal:controller.signal}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error("pms");return j}).then(setPms).catch(e=>{if(e?.name!=="AbortError")setPmsFailed(true)});return()=>controller.abort()},[]);
- const exceptions=Object.entries(state.rooms).filter(([,s])=>["AT_RISK","BLOCKED","BED_BUG_CONTAINMENT","INSPECTION_DUE"].includes(s));const openIssues=exceptions.length;const sound=state.eventItems.find(x=>x.id==="sound")?.state||"AT_RISK";const currentClock=`${String(Math.floor(sim.minute/60)).padStart(2,"0")}:${String(sim.minute%60).padStart(2,"0")}`;
- const liveOcc=pms?.counts.occupancyPct;const occupancyLabel=liveOcc!==undefined?`${liveOcc}%`:pmsFailed?"PMS OFFLINE":"…";
+ const {state}=useHouseRuntime();
+ const sim=state.simulation;
+ const [pms,setPms]=useState<LivePms|null>(null);
+ const [pmsFailed,setPmsFailed]=useState(false);
+
+ useEffect(()=>{
+  const controller=new AbortController();
+  fetch("/api/integrations/cloudbeds/today",{cache:"no-store",signal:controller.signal})
+   .then(async r=>{const j=await r.json() as LivePms|{ok:false};if(!r.ok||!j.ok)throw new Error("pms");return j as LivePms})
+   .then(data=>setPms(data))
+   .catch((e:unknown)=>{if(e instanceof DOMException&&e.name==="AbortError")return;setPmsFailed(true)});
+  return()=>controller.abort();
+ },[]);
+
+ const exceptions=Object.entries(state.rooms).filter(([,s])=>["AT_RISK","BLOCKED","BED_BUG_CONTAINMENT","INSPECTION_DUE"].includes(s));
+ const openIssues=exceptions.length;
+ const sound=state.eventItems.find(x=>x.id==="sound")?.state||"AT_RISK";
+ const currentClock=`${String(Math.floor(sim.minute/60)).padStart(2,"0")}:${String(sim.minute%60).padStart(2,"0")}`;
+ const occupancyLabel=pms?`${pms.counts.occupancyPct}%`:pmsFailed?"PMS OFFLINE":"…";
  const healthLabel=pms?"Live house state":pmsFailed?"PMS connection unavailable":"Reading live house state";
  const healthText=pms?`${pms.counts.bookedUnits} booked accommodation units across ${pms.counts.availableUnits} available units. ${pms.counts.arrivals} arrivals and ${pms.counts.departures} departures are driving today’s operating demand.`:pmsFailed?"Cloudbeds could not be read. Live occupancy and guest movement are intentionally not replaced by simulated values.":"Connecting to Cloudbeds before presenting occupancy and guest movement.";
  const rhythm=[["11:00","Check-out","Guest departure deadline"],["11:20","Cleaning list released","Reception → cleaning"],["13:50","Bed / room inspection","Volunteer verification"],["14:00","Check-in + weekday bar","Guest arrival window begins"],[currentClock,"Evening operating window","Friday rooftop event active"],["23:00","Quiet hours","Noise-control handoff"]];
- const liveKpis=useMemo(()=>[
+ const liveKpis:[string,string,string][]=[
   ["Occupancy",occupancyLabel,pms?`${pms.counts.bookedUnits} booked / ${pms.counts.availableUnits} available · LIVE":"Cloudbeds"],
   ["Occupied now",pms?String(pms.counts.occupiedUnits):"…",pms?`${pms.counts.inHouseGuests} guests · LIVE":"Cloudbeds"],
   ["Arrivals",pms?String(pms.counts.arrivals):"…",pms?`${pms.counts.pendingArrivalUnits} pending · LIVE":"Cloudbeds"],
   ["Departures",pms?String(pms.counts.departures):"…",pms?`${pms.counts.pendingDepartureUnits} pending · LIVE":"Cloudbeds"],
   ["Vacant dirty",pms?.counts.housekeepingAvailable?String(pms.counts.vacantDirtyUnits):"—",pms?.counts.housekeepingAvailable?"housekeeping · LIVE":"housekeeping unavailable"],
- ],[pms,occupancyLabel]);
+ ];
+
  return <div className="page overview311"><PageHeader eyebrow={`Saturday · live operations · simulation clock ${currentClock}`} title="House overview" right={<>Level 3.11 / live PMS truth + House OS execution<br/>simulation is isolated to training signals and never substitutes live occupancy</>}/><div className="grid">
  <section className="card dark house-state311"><div className="cardhead"><h3>House state</h3><span>{pms?"LIVE · CLOUDBEDS":pmsFailed?"PMS OFFLINE":"CONNECTING"}</span></div><div className="health311"><div className="dial311"/><div className="healthtext311"><h2>{healthLabel}</h2><p>{healthText}</p></div></div><div className="state-grid311"><div className="state-cell311"><div className="label">Available inventory</div><b>{pms?.counts.availableUnits??"—"}</b><span>{pms?"Cloudbeds accommodation units":"live PMS required"}</span></div><div className="state-cell311"><div className="label">Booked</div><b>{pms?.counts.bookedUnits??"—"}</b><span>{pms?`${occupancyLabel} · LIVE`:"not simulated"}</span></div><div className="state-cell311"><div className="label">Open House OS issues</div><b>{openIssues}</b><span>{openIssues?`${openIssues} active exceptions`:"no open exceptions"}</span></div></div></section>
  <Card title="Operating rhythm" meta="actual intake times" className="rhythm311"><div className="rhythm-line311">{rhythm.map(([time,title,desc],i)=><div className={`rhythm-item311 ${i===4?"active":""}`} key={`${time}-${title}`}><span className="time311">{time}</span><div><b>{title}</b><p>{desc}</p></div></div>)}</div></Card>
