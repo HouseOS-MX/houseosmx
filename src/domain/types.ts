@@ -40,6 +40,21 @@ export type HouseRole =
   | "BARTENDER"
   | "MAINTENANCE";
 
+export type UiRole = "General Manager" | "Owner" | "Reception" | "Cleaning" | "Bar" | "Bar Manager" | "Night Staff" | "Maintenance" | "Volunteer";
+export type SimulationScenario = "NORMAL" | "STRESS" | "RECOVERY";
+
+export interface SimulationState {
+  minute: number;
+  playing: boolean;
+  scenario: SimulationScenario;
+  occupiedBeds: number;
+  turnoverUnits: number;
+  cleaningRequiredHours: number;
+  cleaningAvailableHours: number;
+  generatedPlan: boolean;
+  populatedChecklists: boolean;
+}
+
 export interface RoomConfig {
   id: string;
   name: string;
@@ -140,6 +155,8 @@ export interface CashReconciliation {
 }
 
 export interface RuntimeState {
+  role: UiRole;
+  simulation: SimulationState;
   rooms: Record<string, RoomState>;
   tasks: TaskInstance[];
   eventItems: EventItem[];
