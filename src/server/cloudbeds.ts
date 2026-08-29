@@ -1,5 +1,5 @@
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
-const HOUSEKEEPING_API_BASE="https://api.cloudbeds.com/api/v1.2";
+const V12_API_BASE="https://api.cloudbeds.com/api/v1.2";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const PROPERTY_NAME="Apapacho Hostal";
 const CONFIGURED_BED_CAPACITY=122;
@@ -42,6 +42,14 @@ export type CloudbedsHousekeepingUnit={
   doNotDisturb:boolean;
   refusedService:boolean;
   vacantPickup:boolean;
+};
+
+type CloudbedsDashboard={
+  roomsOccupied:number;
+  percentageOccupied:number;
+  arrivals:number;
+  departures:number;
+  inHouse:number;
 };
 
 export type CloudbedsTodaySnapshot={
@@ -91,6 +99,13 @@ function dataArray(payload:unknown):JsonRecord[]{
   if(data){for(const key of ["reservations","guests","rooms","roomTypes","items","housekeeping"]){if(Array.isArray(data[key]))return arr(data[key]).map(record).filter(Boolean) as JsonRecord[]}}
   for(const key of ["reservations","guests","rooms","roomTypes","items","housekeeping"]){if(Array.isArray(root[key]))return arr(root[key]).map(record).filter(Boolean) as JsonRecord[]}
   return[];
+}
+
+function normalizeDashboard(payload:unknown):CloudbedsDashboard|null{
+  const root=record(payload);const data=record(root?.data)??root;if(!data)return null;
+  const roomsOccupied=num(data,["roomsOccupied"]);const percentageOccupied=num(data,["percentageOccupied"]);
+  if(roomsOccupied===null||percentageOccupied===null)return null;
+  return{roomsOccupied,percentageOccupied,arrivals:num(data,["arrivals"])??0,departures:num(data,["departures"])??0,inHouse:num(data,["inHouse"])??0};
 }
 
 function guestNameFrom(r:JsonRecord):string{
@@ -203,13 +218,15 @@ function sumUnits(rows:CloudbedsStay[]){return rows.reduce((sum,x)=>sum+Math.max
 export async function getCloudbedsTodaySnapshot():Promise<CloudbedsTodaySnapshot>{
   const date=mexicoCityDate();
   const common={propertyID:PROPERTY_ID,includeGuestsDetails:true,includeAllRooms:true,datesQueryMode:"rooms"};
-  const housekeepingPromise=request("getHousekeepingStatus",{propertyID:PROPERTY_ID,pageSize:5000},HOUSEKEEPING_API_BASE).then(normalizeHousekeeping).catch(()=>null);
-  const [arrivalsRows,departuresRows,inHouseRows,rooms,housekeepingResult]=await Promise.all([
+  const housekeepingPromise=request("getHousekeepingStatus",{propertyID:PROPERTY_ID,pageSize:5000},V12_API_BASE).then(normalizeHousekeeping).catch(()=>null);
+  const dashboardPromise=request("getDashboard",{propertyID:PROPERTY_ID,date},V12_API_BASE).then(normalizeDashboard).catch(()=>null);
+  const [arrivalsRows,departuresRows,inHouseRows,rooms,housekeepingResult,dashboard]=await Promise.all([
     pagedRows("getReservations",{...common,checkInFrom:date,checkInTo:date}),
     pagedRows("getReservations",{...common,checkOutFrom:date,checkOutTo:date}),
     pagedRows("getReservations",{...common,status:"checked_in"}),
     pagedRooms({propertyIDs:PROPERTY_ID,includeRoomRelations:1}),
     housekeepingPromise,
+    dashboardPromise,
   ]);
   const arrivals=arrivalsRows.map(normalizeStay).filter(operationalReservation);
   const departures=departuresRows.map(normalizeStay).filter(operationalReservation);
@@ -226,9 +243,10 @@ export async function getCloudbedsTodaySnapshot():Promise<CloudbedsTodaySnapshot
   const reservationAssignedUnits=inHouse.reduce((sum,x)=>sum+Math.max(1,x.occupiedUnits||1),0);
   const occupiedUnits=housekeepingAvailable?housekeeping.filter(x=>x.roomOccupied).length:reservationAssignedUnits;
   const availableUnits=physicalRooms.length;
-  const bookedUnits=Math.max(0,Math.min(availableUnits,occupiedUnits+pendingArrivalUnits-pendingDepartureUnits));
-  const occupancyEstimated=!housekeepingAvailable;
-  const occupancyPct=availableUnits?Math.round((bookedUnits/availableUnits)*10000)/100:0;
+  const fallbackBookedUnits=Math.max(0,Math.min(availableUnits,occupiedUnits+pendingArrivalUnits-pendingDepartureUnits));
+  const bookedUnits=dashboard?Math.max(0,Math.min(availableUnits,Math.round(dashboard.roomsOccupied))):fallbackBookedUnits;
+  const occupancyEstimated=dashboard===null;
+  const occupancyPct=dashboard?Math.round(dashboard.percentageOccupied*100)/100:(availableUnits?Math.round((bookedUnits/availableUnits)*10000)/100:0);
   const dirtyUnits=housekeeping.filter(x=>x.roomCondition==="dirty").length;
   const vacantDirtyUnits=housekeeping.filter(x=>!x.roomOccupied&&x.roomCondition==="dirty").length;
 
