@@ -47,6 +47,7 @@ export function eventReadiness(items: EventItem[]): EventReadiness {
 }
 
 const priority: Record<RoomState, number> = {
+  UNKNOWN: -1,
   OCCUPIED: 0,
   READY: 1,
   CLEANING: 2,
@@ -58,6 +59,6 @@ const priority: Record<RoomState, number> = {
 };
 
 export function resolveRoomState(states: RoomState[]): RoomState {
-  if (!states.length) return "READY";
+  if (!states.length) return "UNKNOWN";
   return [...states].sort((a, b) => priority[b] - priority[a])[0];
 }
