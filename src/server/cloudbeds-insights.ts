@@ -48,23 +48,38 @@ async function insightsRequest(path:string,options:{method?:"GET"|"POST";query?:
   }finally{clearTimeout(timer)}
 }
 
-function resultRows(payload:unknown):JsonRecord[]{
-  if(Array.isArray(payload))return payload.map(record).filter(Boolean) as JsonRecord[];
-  const root=record(payload);if(!root)return[];
-  for(const key of ["data","results","items","reports","stock_reports","stockReports"]){
-    const value=root[key];if(Array.isArray(value))return value.map(record).filter(Boolean) as JsonRecord[];
-    const nested=record(value);if(nested){for(const child of ["data","results","items"]){if(Array.isArray(nested[child]))return arr(nested[child]).map(record).filter(Boolean) as JsonRecord[]}}
-  }
-  return[];
-}
-
 function reportId(row:JsonRecord){return firstString(row,["id","report_id","reportId","stock_report_id","stockReportId"])}
 function reportTitle(row:JsonRecord){return firstString(row,["title","name","report_name","reportName"])||"Cloudbeds Occupancy report"}
 function reportScore(row:JsonRecord){const text=JSON.stringify(row).toLowerCase();let score=0;if(text.includes("occupancy"))score+=10;if(text.includes("adr"))score+=8;if(text.includes("revpar"))score+=8;if(text.includes("production"))score+=4;if(text.includes("room"))score+=2;return score}
 
-function reportBody(report:JsonRecord,date:string){
+function collectRecordArrays(value:unknown,depth=0,out:JsonRecord[][]=[]){
+  if(depth>5)return out;
+  if(Array.isArray(value)){
+    const rows=value.map(record).filter(Boolean) as JsonRecord[];
+    if(rows.length)out.push(rows);
+    for(const item of value)collectRecordArrays(item,depth+1,out);
+    return out;
+  }
+  const root=record(value);if(!root)return out;
+  for(const child of Object.values(root))collectRecordArrays(child,depth+1,out);
+  return out;
+}
+
+function resultRows(payload:unknown):JsonRecord[]{
+  if(Array.isArray(payload))return payload.map(record).filter(Boolean) as JsonRecord[];
+  const candidates=collectRecordArrays(payload);
+  if(!candidates.length)return[];
+  candidates.sort((a,b)=>{
+    const score=(rows:JsonRecord[])=>rows.reduce((sum,row)=>sum+(reportId(row)?10:0)+(firstString(row,["title","name","report_name","reportName"])?2:0),0);
+    return score(b)-score(a)||b.length-a.length;
+  });
+  return candidates[0];
+}
+
+function reportBody(report:JsonRecord,date:string,includeDataset=false){
   const keys=["columns","group_rows","group_columns","custom_cdfs","filters","sort","settings","periods","formats","comparisons"];
   const body:JsonRecord={property_ids:[Number(PROPERTY_ID)]};
+  if(includeDataset)body.dataset_id=OCCUPANCY_DATASET_ID;
   for(const key of keys)if(key in report)body[key]=key==="filters"?rewriteDateFilters(report[key],date):report[key];
   return body;
 }
@@ -85,11 +100,36 @@ function rewriteDateFilters(value:unknown,date:string,parentHint=""):unknown{
   return out;
 }
 
+function headerName(value:unknown,index:number){
+  const row=record(value);if(!row)return typeof value==="string"?value:`column ${index+1}`;
+  return firstString(row,["title","label","name","column","cdf","metric","key","display_name","displayName"])||JSON.stringify(row).slice(0,180);
+}
+
+function flattenTabularMetrics(value:unknown,out:Array<{name:string;value:number}>=[]){
+  const root=record(value);if(!root)return out;
+  const headers=arr(root.headers);
+  const records=arr(root.records);
+  if(headers.length&&records.length){
+    const names=headers.map((header,index)=>headerName(header,index));
+    for(const rawRow of records){
+      if(Array.isArray(rawRow)){
+        rawRow.forEach((cell,index)=>{const numeric=numberValue(cell);if(numeric!==null)out.push({name:(names[index]||`column ${index+1}`).toLowerCase(),value:numeric})});
+      }else{
+        const row=record(rawRow);if(row){
+          for(const [key,cell] of Object.entries(row)){const numeric=numberValue(cell);if(numeric!==null)out.push({name:`${names.find(name=>name.toLowerCase().includes(key.toLowerCase()))||key}`.toLowerCase(),value:numeric})}
+        }
+      }
+    }
+  }
+  for(const child of Object.values(root))if(child&&typeof child==="object")flattenTabularMetrics(child,out);
+  return out;
+}
+
 function flattenMetrics(value:unknown,path:string[]=[],out:Array<{name:string;value:number}>=[]){
   if(Array.isArray(value)){value.forEach((item,index)=>flattenMetrics(item,[...path,String(index)],out));return out}
   const row=record(value);
   if(row){
-    const label=firstString(row,["title","label","name","column","cdf","metric","key"]);
+    const label=firstString(row,["title","label","name","column","cdf","metric","key","display_name","displayName"]);
     for(const [key,child] of Object.entries(row)){
       const next=label?[...path,label,key]:[...path,key];
       const numeric=numberValue(child);
@@ -98,6 +138,12 @@ function flattenMetrics(value:unknown,path:string[]=[],out:Array<{name:string;va
     }
   }
   return out;
+}
+
+function allMetrics(value:unknown){
+  const combined=[...flattenTabularMetrics(value),...flattenMetrics(value)];
+  const seen=new Set<string>();
+  return combined.filter(item=>{const key=`${item.name}|${item.value}`;if(seen.has(key))return false;seen.add(key);return true});
 }
 
 function metric(metrics:Array<{name:string;value:number}>,kind:"adr"|"revpar"|"occupancy"){
@@ -116,28 +162,43 @@ function updatedAt(payload:unknown){
 }
 
 async function reportCandidates(){
-  const [saved,stock]=await Promise.all([
-    insightsRequest("/reports",{query:{limit:100,dataset_ids:[OCCUPANCY_DATASET_ID]}}).then(resultRows).catch(()=>[]),
-    insightsRequest("/stock_reports",{query:{limit:100,dataset_ids:[OCCUPANCY_DATASET_ID]}}).then(resultRows).catch(()=>[]),
+  const [savedPayload,stockCountryPayload,stockAllPayload,stockSearchPayload]=await Promise.all([
+    insightsRequest("/reports",{query:{limit:100,dataset_ids:[OCCUPANCY_DATASET_ID]}}).catch(()=>null),
+    insightsRequest("/stock_reports",{query:{limit:100,dataset_ids:[OCCUPANCY_DATASET_ID],property_country_only:true}}).catch(()=>null),
+    insightsRequest("/stock_reports",{query:{limit:100,dataset_ids:[OCCUPANCY_DATASET_ID],include_cloudbeds:true}}).catch(()=>null),
+    insightsRequest("/stock_reports/search",{query:{limit:100,dataset_ids:[OCCUPANCY_DATASET_ID]}}).catch(()=>null),
   ]);
+  const saved=resultRows(savedPayload);
+  const stock=[...resultRows(stockCountryPayload),...resultRows(stockAllPayload),...resultRows(stockSearchPayload)];
+  const seen=new Set<string>();
   return [
     ...saved.map(row=>({row,type:"SAVED_REPORT" as const})),
     ...stock.map(row=>({row,type:"STOCK_REPORT" as const})),
-  ].filter(item=>reportId(item.row)).sort((a,b)=>reportScore(b.row)-reportScore(a.row));
+  ].filter(item=>{
+    const id=reportId(item.row);if(!id)return false;const key=`${item.type}:${id}`;if(seen.has(key))return false;seen.add(key);return true;
+  }).sort((a,b)=>reportScore(b.row)-reportScore(a.row));
 }
 
 async function runCandidate(item:{row:JsonRecord;type:"SAVED_REPORT"|"STOCK_REPORT"},date:string){
   const id=reportId(item.row)!;
   const base=item.type==="SAVED_REPORT"?"/reports":"/stock_reports";
   const structure=record(await insightsRequest(`${base}/${id}`))||item.row;
-  const body=reportBody(structure,date);
+  const body=reportBody(structure,date,item.type==="SAVED_REPORT");
   let result:unknown;
-  try{
-    result=await insightsRequest(`${base}/${id}/query/summary`,{method:"POST",query:{format:"raw",mode:"Run"},body});
-  }catch{
-    result=await insightsRequest(`${base}/${id}/summary`,{query:{format:"raw",property_ids:[Number(PROPERTY_ID)]}});
+  if(item.type==="SAVED_REPORT"){
+    try{
+      result=await insightsRequest("/reports/query/summary",{method:"POST",query:{format:"raw",mode:"Run"},body});
+    }catch{
+      result=await insightsRequest(`/reports/${id}/summary`,{query:{format:"raw"}});
+    }
+  }else{
+    try{
+      result=await insightsRequest(`/stock_reports/${id}/query/summary`,{method:"POST",query:{format:"raw",mode:"Run"},body});
+    }catch{
+      result=await insightsRequest(`/stock_reports/${id}/summary`,{query:{format:"raw",property_ids:[Number(PROPERTY_ID)]}});
+    }
   }
-  const metrics=flattenMetrics(result);
+  const metrics=allMetrics(result);
   return{item,id,structure,result,metrics,adr:metric(metrics,"adr"),revpar:metric(metrics,"revpar"),occupancyPct:metric(metrics,"occupancy")};
 }
 
@@ -147,10 +208,10 @@ export async function getCloudbedsOccupancyInsights(date:string):Promise<Cloudbe
     const updatePayload=await insightsRequest(`/datasets/${OCCUPANCY_DATASET_ID}/updated_at`).catch(()=>null);
     const datasetUpdatedAt=updatedAt(updatePayload);
     const candidates=await reportCandidates();
-    if(!candidates.length)return{status:"NO_REPORT",message:"Cloudbeds Insights is connected, but no Occupancy report is available for this property.",datasetId:4,datasetUpdatedAt,sourceType:null,reportId:null,reportTitle:null,date,occupancyPct:null,adr:null,revpar:null,rawMetricNames:[]};
+    if(!candidates.length)return{status:"NO_REPORT",message:"Cloudbeds Insights is connected and Occupancy dataset 4 is reachable, but no saved or Cloudbeds stock Occupancy report was returned for this property. House OS will keep ADR/RevPAR as N/A rather than estimate them.",datasetId:4,datasetUpdatedAt,sourceType:null,reportId:null,reportTitle:null,date,occupancyPct:null,adr:null,revpar:null,rawMetricNames:[]};
 
     let best:Awaited<ReturnType<typeof runCandidate>>|null=null;
-    for(const candidate of candidates.slice(0,8)){
+    for(const candidate of candidates.slice(0,12)){
       try{
         const result=await runCandidate(candidate,date);
         const score=(result.adr!==null?3:0)+(result.revpar!==null?3:0)+(result.occupancyPct!==null?2:0)+reportScore(candidate.row)/100;
@@ -159,8 +220,8 @@ export async function getCloudbedsOccupancyInsights(date:string):Promise<Cloudbe
         if(result.adr!==null&&result.revpar!==null&&result.occupancyPct!==null)break;
       }catch{continue}
     }
-    if(!best||best.adr===null||best.revpar===null){return{status:"NO_REPORT",message:"Cloudbeds Insights access is live, but House OS could not identify ADR and RevPAR in the available Occupancy report structures yet.",datasetId:4,datasetUpdatedAt,sourceType:best?.item.type??null,reportId:best?.id??null,reportTitle:best?reportTitle(best.item.row):null,date,occupancyPct:best?.occupancyPct??null,adr:best?.adr??null,revpar:best?.revpar??null,rawMetricNames:best?.metrics.slice(0,30).map(x=>x.name)??[]};}
-    return{status:"LIVE",message:"ADR and RevPAR are sourced from Cloudbeds Insights Occupancy reporting, not recalculated by House OS.",datasetId:4,datasetUpdatedAt,sourceType:best.item.type,reportId:best.id,reportTitle:reportTitle(best.item.row),date,occupancyPct:best.occupancyPct,adr:best.adr,revpar:best.revpar,rawMetricNames:best.metrics.slice(0,30).map(x=>x.name)};
+    if(!best||best.adr===null||best.revpar===null){return{status:"NO_REPORT",message:`Cloudbeds Insights access is live and ${candidates.length} Occupancy report candidate${candidates.length===1?" was":"s were"} found, but ADR and RevPAR could not both be identified in the returned report data yet.`,datasetId:4,datasetUpdatedAt,sourceType:best?.item.type??null,reportId:best?.id??null,reportTitle:best?reportTitle(best.item.row):null,date,occupancyPct:best?.occupancyPct??null,adr:best?.adr??null,revpar:best?.revpar??null,rawMetricNames:best?.metrics.slice(0,40).map(x=>x.name)??[]};}
+    return{status:"LIVE",message:"ADR and RevPAR are sourced from Cloudbeds Insights Occupancy reporting, not recalculated by House OS.",datasetId:4,datasetUpdatedAt,sourceType:best.item.type,reportId:best.id,reportTitle:reportTitle(best.item.row),date,occupancyPct:best.occupancyPct,adr:best.adr,revpar:best.revpar,rawMetricNames:best.metrics.slice(0,40).map(x=>x.name)};
   }catch(error){
     const status=(error as Error&{status?:number}).status;const authRequired=status===401||status===403;
     return{status:authRequired?"AUTH_REQUIRED":"UNAVAILABLE",message:authRequired?"The Cloudbeds credential cannot read Data Insights Occupancy. Enable Data Insights Occupancy · Read on the credential.":error instanceof Error?error.message:"Cloudbeds Insights unavailable.",datasetId:4,datasetUpdatedAt:null,sourceType:null,reportId:null,reportTitle:null,date,occupancyPct:null,adr:null,revpar:null,rawMetricNames:[]};
