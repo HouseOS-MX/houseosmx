@@ -1,0 +1,5 @@
+import {cookies} from "next/headers";
+import {sessionUser} from "@/server/house-store";
+import {getCloudbedsGuestIntelligence} from "@/server/cloudbeds-guest-intelligence";
+export const runtime="nodejs";export const dynamic="force-dynamic";const COOKIE="houseos_session";
+export async function GET(){const store=await cookies();const user=await sessionUser(store.get(COOKIE)?.value);if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401});try{return Response.json(await getCloudbedsGuestIntelligence(),{headers:{"cache-control":"no-store"}})}catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Guest intelligence unavailable."},{status:502,headers:{"cache-control":"no-store"}})}}
