@@ -16,6 +16,7 @@ const tools=[
   ["09","Message Library","What approved language should we use and when?","Guest / staff communication templates + triggers","/tools/messages"],
   ["10","Property Brain","What does House OS know about Apapacho?","Areas + assets + rhythm + problems + permissions","/tools/property"],
   ["11","Maintenance","What failed, who owns it, and was it really fixed?","SLA + evidence + verification + recurring-problem memory","/tools/maintenance"],
+  ["12","Team Access","Who is using House OS, as whom, and under what identity?","Named users + personal PINs + authenticated server sessions","/tools/access"],
 ];
 export default function ToolsHome(){
   const {state}=useToolsRuntime();
