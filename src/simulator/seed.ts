@@ -3,7 +3,7 @@ import type {RuntimeState} from "@/domain/types";
 
 // Compatibility state only. Production pages must use connected sources or
 // explicit user-created records and must never present this baseline as truth.
-const roomStates=Object.fromEntries(apapacho.rooms.map(room=>[room.id,"READY"])) as RuntimeState["rooms"];
+const roomStates=Object.fromEntries(apapacho.rooms.map(room=>[room.id,"UNKNOWN"])) as RuntimeState["rooms"];
 
 const propertyDate=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 
