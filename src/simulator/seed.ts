@@ -15,6 +15,7 @@ export const seedRuntime: RuntimeState = {
   roomControls:{},
   simulationRoomSignals:{},
   eventControls:{},
+  simulationEventSignals:{},
   exceptions:[
     {id:"EX-ROOM-room-23",kind:"ROOM",title:"Room 23 · AT RISK",detail:"Turnover submitted; independent inspection required before release.",sourceRef:"room-23",owner:"Cleaning + verifier",outcome:"Room 23 is independently verified and either released READY or returned to recovery.",deadline:"13:50",severity:"HIGH",status:"OPEN",createdAt:"13:45",relatedTaskIds:["task-turnover-23"]},
     {id:"EX-EVENT-sound",kind:"EVENT",title:"Friday Party · sound path",detail:"Sound readiness is at risk before the event.",sourceRef:"sound",owner:"Maintenance",outcome:"Music source plays reliably through the complete house sound path with backup controlled.",deadline:"17:30",severity:"HIGH",status:"OPEN",createdAt:"13:45",relatedTaskIds:["task-speaker"]},
