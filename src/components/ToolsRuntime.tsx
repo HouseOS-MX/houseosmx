@@ -2,22 +2,62 @@
 
 import {createContext,useContext,useEffect,useMemo,useState} from "react";
 import {apapachoStaffingReference} from "@/config/operations/apapacho-staffing-reference";
-import type {CalendarEvent,ChecklistTemplateDefinition,EventPlan,ExportRecord,MarketingItem,MarketingStage,ScheduleAssignment,StandardTemplateDefinition,ToolsState,ToolStatus} from "@/domain/tools";
+import type {CalendarEvent,ChecklistTemplateDefinition,EventPlan,ExportRecord,MarketingItem,MarketingStage,RosterPerson,ScheduleAssignment,StandardTemplateDefinition,ToolsState,ToolStatus} from "@/domain/tools";
 
-const STORAGE_KEY="houseos-tools-v1";
+const STORAGE_KEY="houseos-tools-v2";
 const id=(prefix:string)=>`${prefix}-${Date.now()}-${Math.random().toString(36).slice(2,6)}`;
+const slug=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+
+const seedPeople:RosterPerson[]=[
+  ["Jair","Front Desk",["Front Desk"]],
+  ["Cassius","Front Desk",["Front Desk","Activities","Bar"]],
+  ["Ivanna","Front Desk",["Front Desk"]],
+  ["Ellie","Front Desk",["Front Desk","Activities","Bar"]],
+  ["Tanya","Front Desk",["Front Desk","Activities"]],
+  ["Lucas","Front Desk",["Front Desk"]],
+  ["Riva","Activities",["Activities"]],
+  ["Kath","Bar",["Bar"]],
+  ["Shamed","Bar",["Bar"]],
+  ["Sham","Bar",["Bar"]],
+  ["Yoann","Bar",["Bar"]],
+  ["Lucas B","Front Desk",["Front Desk","Bar"]],
+  ["Michael","Front Desk",["Front Desk","Activities"]],
+  ["Victoria","Front Desk",["Front Desk"]],
+  ["Huichi","Activities",["Activities"]],
+  ["Arianna","Front Desk",["Front Desk"]],
+  ["Nils","Front Desk",["Front Desk"]],
+].map(([name,primaryFunction,functions])=>({id:`person-${slug(String(name))}`,name:String(name),primaryFunction:primaryFunction as RosterPerson["primaryFunction"],functions:functions as RosterPerson["functions"],phone:"",photo:"",email:"",availability:"",notes:"",active:true}));
+
+const personIdFor=(name:string)=>seedPeople.find(p=>p.name.toLowerCase()===name.toLowerCase())?.id;
+const cleanPeople=(raw:string|undefined)=>{
+  if(!raw)return [];
+  const noParens=raw.replace(/\s*\([^)]*\)\s*/g," ").trim();
+  const noTimes=noParens.replace(/\s+\d{1,2}(?::\d{2})?\s*[–-].*$/," ").trim();
+  return noTimes.split(/\s*&\s*/).map(x=>x.trim()).filter(Boolean);
+};
+const pushPeople=(rows:ScheduleAssignment[],date:string,position:string,raw:string|undefined,start:string,end:string,fn:ScheduleAssignment["function"],location:string,notes?:string)=>{
+  cleanPeople(raw).forEach((person,index)=>rows.push({id:`${date}-${slug(position)}-${index}`,date,function:fn,position,person,personId:personIdFor(person),start,end,location,notes,status:"PUBLISHED"}));
+};
+const additionalWindow=(raw:string|undefined):[string,string]=>{
+  const m=raw?.match(/\((\d{1,2})(?::(\d{2}))?\s*[–-]\s*(\d{1,2})(?::(\d{2}))?\)/);
+  if(!m)return ["16:00","23:00"];
+  const startRaw=Number(m[1]),endRaw=Number(m[3]);
+  const start=startRaw<=8?startRaw+12:startRaw;
+  const end=endRaw===12?24:endRaw<=11?endRaw+12:endRaw;
+  return [`${String(start).padStart(2,"0")}:${m[2]||"00"}`,`${String(end).padStart(2,"0")}:${m[4]||"00"}`];
+};
 
 const scheduleAssignments:ScheduleAssignment[]=apapachoStaffingReference.flatMap(day=>{
   const rows:ScheduleAssignment[]=[];
-  const push=(position:string,person:string|undefined,start:string,end:string,fn:ScheduleAssignment["function"],location:string)=>{if(person)rows.push({id:`${day.date}-${position.replaceAll(" ","-").toLowerCase()}`,date:day.date,function:fn,position,person,start,end,location,status:"PUBLISHED"})};
-  push("Front Desk 7–2",day.fd7to14,"07:00","14:00","Front Desk","Reception");
-  push("Front Desk 11–4",day.fd11to16,"11:00","16:00","Front Desk","Reception");
-  push("Front Desk 2–9",day.fd14to21,"14:00","21:00","Front Desk","Reception");
-  push("Front Desk 4–9",day.fd16to21,"16:00","21:00","Front Desk","Reception");
-  push("Bar 1–6",day.bar13to18,"13:00","18:00","Bar","Bar");
-  push("Bar additional coverage",day.barAdditional,"TBD","TBD","Bar","Bar");
-  push("Bar 6–11",day.bar18to23,"18:00","23:00","Bar","Bar");
-  if(day.activity)rows.push({id:`${day.date}-activity`,date:day.date,function:"Activities",position:day.activity,person:day.activityOwner||"Unassigned",start:day.activity.match(/\(([^)]+)\)/)?.[1]?.split("–")[0]||"TBD",end:day.activity.match(/\(([^)]+)\)/)?.[1]?.split("–")[1]||"TBD",location:"Guest activity",status:"PUBLISHED"});
+  pushPeople(rows,day.date,"Front Desk 7–2",day.fd7to14,"07:00","14:00","Front Desk","Reception");
+  pushPeople(rows,day.date,"Front Desk 11–4",day.fd11to16,"11:00","16:00","Front Desk","Reception");
+  pushPeople(rows,day.date,"Front Desk 2–9",day.fd14to21,"14:00","21:00","Front Desk","Reception");
+  pushPeople(rows,day.date,"Front Desk 4–9",day.fd16to21,"16:00","21:00","Front Desk","Reception");
+  pushPeople(rows,day.date,"Bar 1–6",day.bar13to18,"13:00","18:00","Bar","Bar",day.bar13to18);
+  const [additionalStart,additionalEnd]=additionalWindow(day.barAdditional);
+  pushPeople(rows,day.date,"Bar additional coverage",day.barAdditional,additionalStart,additionalEnd,"Bar","Bar",day.barAdditional);
+  pushPeople(rows,day.date,"Bar 6–11",day.bar18to23,"18:00","23:00","Bar","Bar",day.bar18to23);
+  if(day.activity)rows.push({id:`${day.date}-activity`,date:day.date,function:"Activities",position:day.activity,person:day.activityOwner||"Unassigned",personId:day.activityOwner?personIdFor(day.activityOwner):undefined,start:day.activity.match(/\(([^)]+)\)/)?.[1]?.split("–")[0]||"TBD",end:day.activity.match(/\(([^)]+)\)/)?.[1]?.split("–")[1]||"TBD",location:"Guest activity",status:"PUBLISHED"});
   return rows;
 });
 
@@ -51,13 +91,17 @@ const standards:StandardTemplateDefinition[]=[
   {id:"std-bathroom",title:"Guest bathroom operating condition",area:"Bathrooms",version:5,status:"PUBLISHED",owner:"Cleaning Manager",intent:"Bathroom condition remains safe, stocked and visibly cared for throughout guest load.",criteria:["Floor safe and acceptably dry","Toilet and sink clean","Paper and soap stocked","Bin controlled","Odor acceptable"],evidence:"Inspection + exception photo",verifier:"Peer / Manager during high load",frequency:"Base cadence + conditional event rounds",failureResponse:"Immediate recovery; repeated Friday failures enter recurring-problem review.",changeNote:"Linked cadence to house/event load."},
 ];
 
-const seed:ToolsState={scheduleStatus:"PUBLISHED",scheduleAssignments,calendarEvents,eventPlans,marketingItems,checklists,standards,exportHistory:[]};
+const seed:ToolsState={scheduleStatus:"PUBLISHED",scheduleAssignments,people:seedPeople,calendarEvents,eventPlans,marketingItems,checklists,standards,exportHistory:[]};
 
 interface ToolsContextValue{
   state:ToolsState;
   resetTools:()=>void;
   setScheduleStatus:(status:ToolStatus)=>void;
   addScheduleAssignment:(row:Omit<ScheduleAssignment,"id">)=>void;
+  updateScheduleAssignment:(assignmentId:string,patch:Partial<Omit<ScheduleAssignment,"id">>)=>void;
+  removeScheduleAssignment:(assignmentId:string)=>void;
+  addPerson:(row:Omit<RosterPerson,"id">)=>void;
+  updatePerson:(personId:string,patch:Partial<Omit<RosterPerson,"id">>)=>void;
   addCalendarEvent:(row:Omit<CalendarEvent,"id">)=>void;
   setCalendarEventStatus:(id:string,status:ToolStatus)=>void;
   saveEventPlan:(plan:EventPlan)=>void;
@@ -77,13 +121,17 @@ const ToolsContext=createContext<ToolsContextValue|null>(null);
 
 export function ToolsRuntimeProvider({children}:{children:React.ReactNode}){
   const [state,setState]=useState<ToolsState>(seed);
-  useEffect(()=>{const raw=window.localStorage.getItem(STORAGE_KEY);if(raw){try{setState({...seed,...JSON.parse(raw)})}catch{}}},[]);
+  useEffect(()=>{const raw=window.localStorage.getItem(STORAGE_KEY);if(raw){try{const parsed=JSON.parse(raw) as Partial<ToolsState>;setState({...seed,...parsed,people:parsed.people??seed.people,scheduleAssignments:parsed.scheduleAssignments??seed.scheduleAssignments})}catch{}}},[]);
   useEffect(()=>{window.localStorage.setItem(STORAGE_KEY,JSON.stringify(state))},[state]);
   const value=useMemo<ToolsContextValue>(()=>({
     state,
     resetTools:()=>setState(seed),
-    setScheduleStatus:(scheduleStatus)=>setState(s=>({...s,scheduleStatus})),
-    addScheduleAssignment:(row)=>setState(s=>({...s,scheduleAssignments:[...s.scheduleAssignments,{...row,id:id("SCH")}]})),
+    setScheduleStatus:(scheduleStatus)=>setState(s=>({...s,scheduleStatus,scheduleAssignments:s.scheduleAssignments.map(a=>({...a,status:scheduleStatus}))})),
+    addScheduleAssignment:(row)=>setState(s=>({...s,scheduleStatus:"DRAFT",scheduleAssignments:[...s.scheduleAssignments,{...row,status:"DRAFT",id:id("SCH")}]})),
+    updateScheduleAssignment:(assignmentId,patch)=>setState(s=>({...s,scheduleStatus:"DRAFT",scheduleAssignments:s.scheduleAssignments.map(a=>a.id===assignmentId?{...a,...patch,status:"DRAFT"}:a)})),
+    removeScheduleAssignment:(assignmentId)=>setState(s=>({...s,scheduleStatus:"DRAFT",scheduleAssignments:s.scheduleAssignments.filter(a=>a.id!==assignmentId)})),
+    addPerson:(row)=>setState(s=>({...s,people:[...s.people,{...row,id:id("PERSON")}]})),
+    updatePerson:(personId,patch)=>setState(s=>({...s,people:s.people.map(p=>p.id===personId?{...p,...patch}:p),scheduleAssignments:patch.name?s.scheduleAssignments.map(a=>a.personId===personId?{...a,person:String(patch.name)}:a):s.scheduleAssignments})),
     addCalendarEvent:(row)=>setState(s=>({...s,calendarEvents:[...s.calendarEvents,{...row,id:id("EVT")}]})),
     setCalendarEventStatus:(eventId,status)=>setState(s=>({...s,calendarEvents:s.calendarEvents.map(e=>e.id===eventId?{...e,status}:e)})),
     saveEventPlan:(plan)=>setState(s=>({...s,eventPlans:s.eventPlans.some(x=>x.id===plan.id)?s.eventPlans.map(x=>x.id===plan.id?plan:x):[...s.eventPlans,plan]})),
