@@ -60,10 +60,12 @@ export interface PaymentRecord {
   category?:ExpenseCategory; blocking?:boolean; proof?:string[]; related?:string; factura?:"YES"|"NO"|"PENDING";
 }
 
-export type GuestCaseStatus = "OPEN" | "RECOVERY_IN_PROGRESS" | "WAITING_OPS" | "RESOLVED";
+export type GuestCaseStatus = "OPEN" | "RECOVERY_IN_PROGRESS" | "WAITING_OPS" | "FOLLOW_UP_PENDING" | "RESOLVED";
+export type GuestFollowUpStatus = "NOT_REQUIRED" | "DUE" | "COMPLETED";
 export interface GuestCase {
   id:string; time:string; guest:string; category:string; severity:"low"|"medium"|"high"|"critical"; detail:string;
   immediateAction?:string; guestOwner:string; opsOwner:string; status:GuestCaseStatus; containment?:boolean; roomId?:string; location?:string;
+  followUpStatus?:GuestFollowUpStatus; followUpDue?:string; guestOutcome?:"UNKNOWN"|"RECOVERED"|"NOT_RECOVERED"; followUpNote?:string;
 }
 
 export interface AuditRecord { id:string; time:string; type:string; actor:string; record:string; }
