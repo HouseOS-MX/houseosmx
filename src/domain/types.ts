@@ -11,6 +11,7 @@ export type RoomState =
 export type TaskStatus = "OPEN" | "IN_PROGRESS" | "SUBMITTED" | "VERIFIED" | "REJECTED";
 export type VerificationPolicy = "SELF" | "PEER" | "FUNCTIONAL_LEAD" | "MOD" | "INDEPENDENT" | "SYSTEM" | "OWNER";
 export type EvidencePolicy = "NONE" | "PHOTO" | "VIDEO" | "FUNCTIONAL_TEST" | "INSPECTION";
+export type WorkSource = "SEED" | "PUBLISHED_ROSTER" | "GENERATED_PLAN" | "MANUAL" | "ROOM" | "EVENT" | "MAINTENANCE";
 
 export type HouseRole = "OWNER" | "MANAGER" | "RECEPTION_MANAGER" | "RECEPTION" | "CLEANING_MANAGER" | "CLEANING" | "NIGHT_GUARD" | "VOLUNTEER_MANAGER" | "VOLUNTEER" | "BAR_MANAGER" | "BARTENDER" | "MAINTENANCE";
 export type UiRole = "General Manager" | "Owner" | "Reception" | "Cleaning" | "Bar" | "Bar Manager" | "Night Staff" | "Maintenance" | "Volunteer";
@@ -40,6 +41,17 @@ export interface TaskTemplate {
 }
 export interface TaskInstance extends TaskTemplate {
   status:TaskStatus; owner:string; dueAt:string; evidence?:string[]; verifier?:string; rejectionReason?:string;
+  source?:WorkSource; sourceRef?:string; shiftTemplate?:string; scheduledDate?:string; scheduledStart?:string; scheduledEnd?:string;
+  assignedPersonId?:string; function?:string;
+}
+
+export interface OperatingRosterAssignment {
+  id:string; date:string; function:string; position:string; person:string; personId?:string; start:string; end:string; location:string; notes?:string;
+}
+export interface PublishedRosterSnapshot {
+  weekStart:string;
+  publishedAt:string;
+  assignments:OperatingRosterAssignment[];
 }
 
 export type EventReadiness = "READY" | "AT_RISK" | "BLOCKER";
@@ -75,6 +87,8 @@ export interface StandardAudit { id:string; area:string; verifier:string; due:st
 
 export interface RuntimeState {
   role:UiRole;
+  operatingDate:string;
+  publishedRoster:PublishedRosterSnapshot|null;
   simulation:SimulationState;
   rooms:Record<string,RoomState>;
   tasks:TaskInstance[];
