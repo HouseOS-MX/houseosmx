@@ -1,6 +1,7 @@
 import {DatabaseSync} from "node:sqlite";
 import {createHash,randomBytes,randomUUID,scryptSync,timingSafeEqual} from "node:crypto";
-import {mkdirSync} from "node:fs";
+import {copyFileSync,existsSync,mkdirSync} from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 export type StoredUser={id:string;displayName:string;role:string;active:boolean;createdAt:string};
@@ -12,12 +13,27 @@ type DocumentRow={scope:string;revision:number;state_json:string;updated_at:stri
 
 const globalDb=globalThis as typeof globalThis&{__houseOsDb?:DatabaseSync};
 
+function migrateLegacyDatabase(target:string){
+  const legacy=path.join(process.cwd(),"data","houseos.sqlite");
+  if(existsSync(target)||!existsSync(legacy))return;
+  for(const suffix of ["","-wal","-shm"]){
+    const source=`${legacy}${suffix}`;
+    if(existsSync(source))copyFileSync(source,`${target}${suffix}`);
+  }
+}
+
 function databasePath(){
   const configured=process.env.HOUSEOS_DB_PATH?.trim();
   if(configured)return configured;
-  const dir=path.join(process.cwd(),"data");
+
+  // Keep the live SQLite files outside the Next.js project tree. Writing a WAL/database
+  // underneath process.cwd() can be observed by the dev file watcher and cause repeated
+  // refresh/HMR flashes even though application code has not changed.
+  const dir=path.join(os.homedir(),".houseos");
   mkdirSync(dir,{recursive:true});
-  return path.join(dir,"houseos.sqlite");
+  const target=path.join(dir,"houseos.sqlite");
+  migrateLegacyDatabase(target);
+  return target;
 }
 
 function openDatabase(){
