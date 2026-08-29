@@ -34,10 +34,10 @@ export default function OverviewPage(){
  const healthText=pms?`${pms.counts.bookedUnits} booked accommodation units across ${pms.counts.availableUnits} available units. ${pms.counts.arrivals} arrivals and ${pms.counts.departures} departures are driving today’s operating demand.`:pmsFailed?"Cloudbeds could not be read. Live occupancy and guest movement are intentionally not replaced by simulated values.":"Connecting to Cloudbeds before presenting occupancy and guest movement.";
  const rhythm=[["11:00","Check-out","Guest departure deadline"],["11:20","Cleaning list released","Reception → cleaning"],["13:50","Bed / room inspection","Volunteer verification"],["14:00","Check-in + weekday bar","Guest arrival window begins"],[currentClock,"Evening operating window","Friday rooftop event active"],["23:00","Quiet hours","Noise-control handoff"]];
  const liveKpis:[string,string,string][]=[
-  ["Occupancy",occupancyLabel,pms?`${pms.counts.bookedUnits} booked / ${pms.counts.availableUnits} available · LIVE":"Cloudbeds"],
-  ["Occupied now",pms?String(pms.counts.occupiedUnits):"…",pms?`${pms.counts.inHouseGuests} guests · LIVE":"Cloudbeds"],
-  ["Arrivals",pms?String(pms.counts.arrivals):"…",pms?`${pms.counts.pendingArrivalUnits} pending · LIVE":"Cloudbeds"],
-  ["Departures",pms?String(pms.counts.departures):"…",pms?`${pms.counts.pendingDepartureUnits} pending · LIVE":"Cloudbeds"],
+  ["Occupancy",occupancyLabel,pms?`${pms.counts.bookedUnits} booked / ${pms.counts.availableUnits} available · LIVE`:"Cloudbeds"],
+  ["Occupied now",pms?String(pms.counts.occupiedUnits):"…",pms?`${pms.counts.inHouseGuests} guests · LIVE`:"Cloudbeds"],
+  ["Arrivals",pms?String(pms.counts.arrivals):"…",pms?`${pms.counts.pendingArrivalUnits} pending · LIVE`:"Cloudbeds"],
+  ["Departures",pms?String(pms.counts.departures):"…",pms?`${pms.counts.pendingDepartureUnits} pending · LIVE`:"Cloudbeds"],
   ["Vacant dirty",pms?.counts.housekeepingAvailable?String(pms.counts.vacantDirtyUnits):"—",pms?.counts.housekeepingAvailable?"housekeeping · LIVE":"housekeeping unavailable"],
  ];
 
