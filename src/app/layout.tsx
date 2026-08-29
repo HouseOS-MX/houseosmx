@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "./card-layout.css";
 import "./globals.css";
 import { HouseRuntimeProvider } from "@/components/HouseRuntime";
 import { Shell } from "@/components/Shell";
