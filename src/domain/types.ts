@@ -8,38 +8,11 @@ export type RoomState =
   | "BED_BUG_CONTAINMENT"
   | "SPECIAL_HOLD";
 
-export type TaskStatus =
-  | "OPEN"
-  | "IN_PROGRESS"
-  | "SUBMITTED"
-  | "VERIFIED"
-  | "REJECTED";
-
-export type VerificationPolicy =
-  | "SELF"
-  | "PEER"
-  | "FUNCTIONAL_LEAD"
-  | "MOD"
-  | "INDEPENDENT"
-  | "SYSTEM"
-  | "OWNER";
-
+export type TaskStatus = "OPEN" | "IN_PROGRESS" | "SUBMITTED" | "VERIFIED" | "REJECTED";
+export type VerificationPolicy = "SELF" | "PEER" | "FUNCTIONAL_LEAD" | "MOD" | "INDEPENDENT" | "SYSTEM" | "OWNER";
 export type EvidencePolicy = "NONE" | "PHOTO" | "VIDEO" | "FUNCTIONAL_TEST" | "INSPECTION";
 
-export type HouseRole =
-  | "OWNER"
-  | "MANAGER"
-  | "RECEPTION_MANAGER"
-  | "RECEPTION"
-  | "CLEANING_MANAGER"
-  | "CLEANING"
-  | "NIGHT_GUARD"
-  | "VOLUNTEER_MANAGER"
-  | "VOLUNTEER"
-  | "BAR_MANAGER"
-  | "BARTENDER"
-  | "MAINTENANCE";
-
+export type HouseRole = "OWNER" | "MANAGER" | "RECEPTION_MANAGER" | "RECEPTION" | "CLEANING_MANAGER" | "CLEANING" | "NIGHT_GUARD" | "VOLUNTEER_MANAGER" | "VOLUNTEER" | "BAR_MANAGER" | "BARTENDER" | "MAINTENANCE";
 export type UiRole = "General Manager" | "Owner" | "Reception" | "Cleaning" | "Bar" | "Bar Manager" | "Night Staff" | "Maintenance" | "Volunteer";
 export type SimulationScenario = "NORMAL" | "STRESS" | "RECOVERY";
 
@@ -55,111 +28,60 @@ export interface SimulationState {
   populatedChecklists: boolean;
 }
 
-export interface RoomConfig {
-  id: string;
-  name: string;
-  floor: number;
-  kind: "PRIVATE" | "DORM";
-}
-
+export interface RoomConfig { id:string; name:string; floor:number; kind:"PRIVATE"|"DORM"; }
 export interface PropertyConfig {
-  id: string;
-  name: string;
-  city: string;
-  country: string;
-  bedCount: number;
-  privateRoomCount: number;
-  rooms: RoomConfig[];
-  operatingRhythm: {
-    checkout: string;
-    cleaningRelease: string;
-    inspection: string;
-    checkin: string;
-    quietHours: string;
-  };
+  id:string; name:string; city:string; country:string; bedCount:number; privateRoomCount:number; rooms:RoomConfig[];
+  operatingRhythm:{ checkout:string; cleaningRelease:string; inspection:string; checkin:string; quietHours:string; };
 }
 
 export interface TaskTemplate {
-  id: string;
-  title: string;
-  role: HouseRole;
-  desiredOutcome: string;
-  acceptanceCriteria: string[];
-  evidencePolicy: EvidencePolicy;
-  verificationPolicy: VerificationPolicy;
+  id:string; title:string; role:HouseRole; desiredOutcome:string; acceptanceCriteria:string[];
+  evidencePolicy:EvidencePolicy; verificationPolicy:VerificationPolicy;
 }
-
 export interface TaskInstance extends TaskTemplate {
-  status: TaskStatus;
-  owner: string;
-  dueAt: string;
-  evidence?: string[];
-  verifier?: string;
-  rejectionReason?: string;
+  status:TaskStatus; owner:string; dueAt:string; evidence?:string[]; verifier?:string; rejectionReason?:string;
 }
 
 export type EventReadiness = "READY" | "AT_RISK" | "BLOCKER";
+export interface EventItem { id:string; title:string; ownerRole:HouseRole; state:EventReadiness; mitigation?:string; }
+export interface EventTemplate { id:string; name:string; day:string; start:string; objective:string; phases:string[]; items:EventItem[]; }
 
-export interface EventItem {
-  id: string;
-  title: string;
-  ownerRole: HouseRole;
-  state: EventReadiness;
-  mitigation?: string;
-}
-
-export interface EventTemplate {
-  id: string;
-  name: string;
-  day: string;
-  start: string;
-  objective: string;
-  phases: string[];
-  items: EventItem[];
-}
-
-export interface ExpenseCategory {
-  level1: string;
-  level2: string;
-  level3: string;
-}
-
-export type CashRequestStatus =
-  | "REQUESTED"
-  | "APPROVED"
-  | "CASH_RELEASED"
-  | "SPENT"
-  | "RECONCILED"
-  | "CLOSED";
-
+export interface ExpenseCategory { level1:string; level2:string; level3:string; }
+export type CashRequestStatus = "REQUESTED" | "APPROVED" | "CASH_RELEASED" | "SPENT" | "RECONCILED" | "CLOSED";
 export interface CashRequest {
-  id: string;
-  requestor: string;
-  purpose: string;
-  amountRequested: number;
-  cashReleased: number;
-  receipts: number;
-  cashReturned: number;
-  status: CashRequestStatus;
-  category: ExpenseCategory;
-  source: "RECEPTION_DRAWER" | "BAR_DRAWER" | "PETTY_CASH";
-  dueAt: string;
+  id:string; requestor:string; purpose:string; amountRequested:number; cashReleased:number; receipts:number; cashReturned:number;
+  status:CashRequestStatus; category:ExpenseCategory; source:"RECEPTION_DRAWER"|"BAR_DRAWER"|"PETTY_CASH"; dueAt:string;
+}
+export interface CashReconciliation { released:number; receipts:number; returned:number; accounted:number; variance:number; }
+
+export type PaymentStatus = "REQUESTED" | "REVIEWED" | "APPROVED" | "SCHEDULED" | "PAID" | "VERIFIED";
+export interface PaymentRecord {
+  id:string; vendor:string; purpose:string; amount:number; owner:string; due:string; status:PaymentStatus;
+  blocking?:boolean; proof?:string[]; related?:string; factura?:"YES"|"NO"|"PENDING";
 }
 
-export interface CashReconciliation {
-  released: number;
-  receipts: number;
-  returned: number;
-  accounted: number;
-  variance: number;
+export type GuestCaseStatus = "OPEN" | "RECOVERY_IN_PROGRESS" | "WAITING_OPS" | "RESOLVED";
+export interface GuestCase {
+  id:string; time:string; guest:string; category:string; severity:"low"|"medium"|"high"|"critical"; detail:string;
+  immediateAction?:string; guestOwner:string; opsOwner:string; status:GuestCaseStatus; containment?:boolean; roomId?:string;
 }
+
+export interface AuditRecord { id:string; time:string; type:string; actor:string; record:string; }
+export interface HandoverRecord { id:string; time:string; fromRole:string; facts:string; exceptions:string; nextAction:string; submitted:boolean; }
+export type AuditCheckStatus = "DUE" | "IN_PROGRESS" | "PASSED" | "FAILED";
+export interface StandardAudit { id:string; area:string; verifier:string; due:string; status:AuditCheckStatus; finding?:string; correctiveAction?:string; }
 
 export interface RuntimeState {
-  role: UiRole;
-  simulation: SimulationState;
-  rooms: Record<string, RoomState>;
-  tasks: TaskInstance[];
-  eventItems: EventItem[];
-  cashRequests: CashRequest[];
-  cashSources: Record<CashRequest["source"], number>;
+  role:UiRole;
+  simulation:SimulationState;
+  rooms:Record<string,RoomState>;
+  tasks:TaskInstance[];
+  eventItems:EventItem[];
+  cashRequests:CashRequest[];
+  cashSources:Record<CashRequest["source"],number>;
+  payments:PaymentRecord[];
+  guestCases:GuestCase[];
+  auditTrail:AuditRecord[];
+  handovers:HandoverRecord[];
+  standardAudits:StandardAudit[];
 }
