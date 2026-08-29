@@ -10,6 +10,7 @@ import "./access.css";
 import "./strict311.css";
 import "./parity-fixes.css";
 import "./tools.css";
+import "./schedule-tools.css";
 import "./sidebar-tools.css";
 import { AccessGate } from "@/components/AccessGate";
 import { HouseRuntimeProvider } from "@/components/HouseRuntime";
