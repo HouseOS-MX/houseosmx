@@ -1,75 +1,177 @@
 "use client";
 
 import Link from "next/link";
-import {useMemo,useState} from "react";
-import {Card,PageHeader} from "@/components/Primitives";
+import {useEffect,useMemo,useState} from "react";
+import {Card,PageHeader,Status} from "@/components/Primitives";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {apapacho} from "@/config/properties/apapacho";
-import type {RoomState} from "@/domain/types";
+import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
+import {mexicoCityMinuteNow,workLocation,workRisk,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
+import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 
-const rolePlans=[
-  {role:"Cleaning",load:"7.5h",items:[["07:00","Common areas reset"],["08:00","Bathroom round · floors 1–3"],["11:20","Receive turnover list"],["11:30","Room + bed turnover"],["14:30","Bathroom recovery round"],["18:00","Evening bathroom round"]]},
-  {role:"Reception",load:"5.0h",items:[["07:00","Opening cash + handover"],["11:20","Release cleaning list"],["13:50","Receive verification state"],["14:00","Check-in control"],["PM","Guest issues + inbox ownership"]]},
-  {role:"Bar",load:"4.0h",items:[["Pre-open","Product + POS readiness"],["Pre-open","Friday event dependencies"],["19:00","Event state active"],["23:00","Close / quiet-hours handover"]]},
-  {role:"Maintenance",load:"2.5h",items:[["OPEN","2F Wi-Fi access point"],["TODAY","Payment terminal path"],["TODAY","Speaker connection end-to-end"],["WEEK","Low-water-pressure pattern"]]},
-];
-const rules=[
-  ["Friday event active","Increase bathroom verification and protect quiet-hours handover."],
-  ["Turnover unit not verified by 13:50","Keep inventory unavailable to Reception until re-verification."],
-  ["Guest issue repeats","Link case to recurring-problem memory and create system attention."],
-  ["Cash advance remains unreconciled","Block new advance unless management explicitly overrides."],
-];
-const roomStates:RoomState[]=["READY","OCCUPIED","CLEANING","INSPECTION_DUE","AT_RISK","BLOCKED","BED_BUG_CONTAINMENT","SPECIAL_HOLD"];
-const clock=(minute:number)=>`${String(Math.floor(minute/60)).padStart(2,"0")}:${String(minute%60).padStart(2,"0")}`;
+type HousekeepingUnit={roomID:string;roomName:string;roomTypeID:string|null;roomTypeName:string|null;roomOccupied:boolean;roomCondition:string;roomBlocked:boolean;doNotDisturb:boolean;refusedService:boolean;vacantPickup:boolean};
+type LivePms={ok:true;property:{id:string;name:string};date:string;asOf:string;counts:{arrivals:number;departures:number;arrivalUnits:number;pendingArrivalUnits:number;departureUnits:number;pendingDepartureUnits:number;inHouseReservations:number;inHouseGuests:number;occupiedUnits:number;availableUnits:number;bookedUnits:number;occupancyPct:number;housekeepingAvailable:boolean;dirtyUnits:number;vacantDirtyUnits:number};housekeeping:HousekeepingUnit[]};
+type LiveRoomStatus="READY"|"OCCUPIED"|"DIRTY"|"CLEANING"|"INSPECTION_DUE"|"AT_RISK"|"BLOCKED"|"N_A";
+
 const timeToMinute=(value:string)=>{const m=value.match(/^(\d{1,2}):(\d{2})$/);return m?Number(m[1])*60+Number(m[2]):null};
-const bedClass=(status:RoomState)=>status==="READY"?"ready":["AT_RISK","BLOCKED","BED_BUG_CONTAINMENT"].includes(status)?"risk":status==="INSPECTION_DUE"?"turn":status==="CLEANING"?"clean":"stay";
+const formatClock=(minute:number)=>`${String(Math.floor(minute/60)).padStart(2,"0")}:${String(minute%60).padStart(2,"0")}`;
+const bedClass=(status:LiveRoomStatus)=>status==="READY"?"ready":status==="CLEANING"?"clean":status==="INSPECTION_DUE"?"turn":status==="OCCUPIED"?"stay":status==="N_A"?"":"risk";
+const statusLabel=(status:LiveRoomStatus)=>status==="N_A"?"N/A":status.replaceAll("_"," ");
+const stateForStatus=(status:LiveRoomStatus)=>status==="DIRTY"?"AT_RISK":status==="N_A"?"WATCH":status;
 
 export default function RoomsPage(){
-  const {state,generatePlan,setRoomStatus}=useHouseRuntime();
+  const {state}=useHouseRuntime();
+  const [pms,setPms]=useState<LivePms|null>(null);
+  const [workQueue,setWorkQueue]=useState<CloudbedsWorkQueue|null>(null);
+  const [pmsFailed,setPmsFailed]=useState(false);
+  const [workFailed,setWorkFailed]=useState(false);
   const [filter,setFilter]=useState<"all"|"turnover"|"risk"|"ready">("all");
-  const [selectedRoomId,setSelectedRoomId]=useState<string|null>(null);
-  const [selectedStatus,setSelectedStatus]=useState<RoomState>("READY");
-  const [roomReason,setRoomReason]=useState("");
-  const sim=state.simulation;const generated=sim.generatedPlan;const populated=sim.populatedChecklists;
-  const openExceptions=Object.values(state.rooms).filter(x=>["AT_RISK","BLOCKED","BED_BUG_CONTAINMENT","INSPECTION_DUE"].includes(x)).length;
-  const readyRooms=Object.values(state.rooms).filter(x=>x==="READY").length;
-  const capacityGap=sim.cleaningAvailableHours-sim.cleaningRequiredHours;
-  const todayRoster=state.publishedRoster?.assignments.filter(a=>a.date===state.operatingDate)??[];
-  const activeNow=(a:(typeof todayRoster)[number])=>{const start=timeToMinute(a.start),end=timeToMinute(a.end);return start!==null&&end!==null&&sim.minute>=start&&sim.minute<end};
+
+  useEffect(()=>{
+    let active=true;
+    const load=()=>{
+      fetch("/api/integrations/cloudbeds/today",{cache:"no-store"}).then(async r=>{const j=await r.json() as LivePms|{ok:false};if(!r.ok||!j.ok)throw new Error("Cloudbeds PMS unavailable");return j as LivePms}).then(data=>{if(active){setPms(data);setPmsFailed(false)}}).catch(()=>{if(active){setPms(null);setPmsFailed(true)}});
+      fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"}).then(async r=>{const j=await r.json() as CloudbedsWorkQueue|{ok:false};if(!r.ok||!j.ok)throw new Error("Cloudbeds work feed unavailable");return j as CloudbedsWorkQueue}).then(data=>{if(active){setWorkQueue(data);setWorkFailed(false)}}).catch(()=>{if(active){setWorkQueue(null);setWorkFailed(true)}});
+    };
+    load();const timer=window.setInterval(load,60000);return()=>{active=false;window.clearInterval(timer)};
+  },[]);
+
+  const sharedDate=workQueue?.date||pms?.date||state.operatingDate;
+  const {work:workState,sync:workSync}=useCloudbedsWorkState(sharedDate);
+  const nowMinute=mexicoCityMinuteNow();
+  const rosterDate=pms?.date||workQueue?.date||state.operatingDate;
+  const todayRoster=state.publishedRoster?.assignments.filter(a=>a.date===rosterDate)??[];
+  const activeNow=(a:(typeof todayRoster)[number])=>{const start=timeToMinute(a.start),end=timeToMinute(a.end);return start!==null&&end!==null&&nowMinute>=start&&nowMinute<end};
   const activeBy=(fn:string)=>todayRoster.filter(a=>a.function===fn&&activeNow(a)).length;
-  const fdCoverage=activeBy("Front Desk"),barCoreCoverage=activeBy("Bar"),cleaningCoverage=activeBy("Cleaning"),maintenanceCoverage=activeBy("Maintenance"),nightCoverage=activeBy("Night");
-  const activity=todayRoster.find(a=>a.function==="Activities");
-  const visibleRooms=useMemo(()=>apapacho.rooms.filter(room=>{const status=state.rooms[room.id];if(filter==="all")return true;if(filter==="risk")return ["AT_RISK","BLOCKED","BED_BUG_CONTAINMENT","INSPECTION_DUE"].includes(status);if(filter==="ready")return status==="READY";return room.id==="room-23"||status==="INSPECTION_DUE"||status==="AT_RISK"||status==="CLEANING"}),[filter,state.rooms]);
-  const selectedRoom=selectedRoomId?apapacho.rooms.find(r=>r.id===selectedRoomId):undefined;
-  const openRoom=(roomId:string,status:RoomState)=>{setSelectedRoomId(roomId);setSelectedStatus(status);setRoomReason("")};
-  const saveRoom=()=>{if(!selectedRoomId||!roomReason.trim()||selectedStatus===state.rooms[selectedRoomId])return;setRoomStatus(selectedRoomId,selectedStatus,roomReason.trim());setSelectedRoomId(null);setRoomReason("")};
-  const saveLabel=!roomReason.trim()?"Add reason to save":selectedRoomId&&selectedStatus===state.rooms[selectedRoomId]?"Choose a different status":"Save room status";
+  const scheduledHours=(fn:string)=>todayRoster.filter(a=>a.function===fn).reduce((sum,a)=>{const start=timeToMinute(a.start),end=timeToMinute(a.end);return start!==null&&end!==null&&end>start?sum+(end-start)/60:sum},0);
+
+  const turnoverItems=workQueue?.turnover??[];
+  const arrivalItems=workQueue?.arrivalReadiness??[];
+  const workStatus=(item:CloudbedsWorkItem)=>workState[item.id]?.status??"OPEN";
+  const pendingTurnovers=turnoverItems.filter(item=>workStatus(item)!=="VERIFIED");
+  const inspectionDue=turnoverItems.filter(item=>workStatus(item)==="SUBMITTED").length;
+  const cleaningNow=turnoverItems.filter(item=>workStatus(item)==="IN_PROGRESS").length;
+  const verifiedTurnovers=turnoverItems.filter(item=>workStatus(item)==="VERIFIED").length;
+  const atRiskTurnovers=turnoverItems.filter(item=>workStatus(item)!=="VERIFIED"&&["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,workStatus(item)))).length;
+  const unmappedTurnovers=turnoverItems.filter(item=>item.mappingConfidence==="UNMAPPED"||!item.houseRoomId).length;
+
+  const roomRows=useMemo(()=>apapacho.rooms.map(room=>{
+    const units=(pms?.housekeeping??[]).filter(unit=>mapCloudbedsUnit(unit.roomID,unit.roomName).houseRoomId===room.id);
+    const work=turnoverItems.filter(item=>item.houseRoomId===room.id&&item.kind==="TURNOVER");
+    const states=work.map(item=>({item,status:workState[item.id]?.status??"OPEN"}));
+    const verifiedUnitIDs=new Set(states.filter(x=>x.status==="VERIFIED"&&x.item.roomID).map(x=>x.item.roomID as string));
+    const effectiveDirty=units.filter(unit=>!unit.roomOccupied&&unit.roomCondition==="dirty"&&!verifiedUnitIDs.has(unit.roomID));
+    let status:LiveRoomStatus="N_A";
+    if(pms?.counts.housekeepingAvailable){
+      if(units.some(unit=>unit.roomBlocked))status="BLOCKED";
+      else if(states.some(x=>x.status==="REJECTED"||["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(x.item,x.status))))status="AT_RISK";
+      else if(states.some(x=>x.status==="SUBMITTED"))status="INSPECTION_DUE";
+      else if(states.some(x=>x.status==="IN_PROGRESS"))status="CLEANING";
+      else if(effectiveDirty.length)status="DIRTY";
+      else if(units.some(unit=>unit.roomOccupied))status="OCCUPIED";
+      else if(units.length)status="READY";
+    }
+    return{room,units,work,states,status,effectiveDirty};
+  }),[pms,turnoverItems,workState]);
+
+  const visibleRooms=roomRows.filter(row=>{
+    if(filter==="all")return true;
+    if(filter==="turnover")return row.work.length>0;
+    if(filter==="ready")return row.status==="READY";
+    return ["DIRTY","AT_RISK","BLOCKED","INSPECTION_DUE"].includes(row.status);
+  });
+  const readyRooms=pms?.counts.housekeepingAvailable?roomRows.filter(row=>row.status==="READY").length:null;
+  const mappedUnits=pms?.counts.housekeepingAvailable?new Set(pms.housekeeping.filter(unit=>mapCloudbedsUnit(unit.roomID,unit.roomName).confidence!=="UNMAPPED").map(unit=>unit.roomID)).size:null;
+  const unmappedUnits=pms?.counts.housekeepingAvailable?pms.housekeeping.length-(mappedUnits??0):null;
+  const missingTruth=[
+    !pms?"Cloudbeds live PMS":"",
+    pms&&!pms.counts.housekeepingAvailable?"Cloudbeds housekeeping status":"",
+    !workQueue?"Cloudbeds-generated turnover/readiness queue":"",
+    "Measured cleaning minutes required",
+    "Productive cleaning capacity / capacity gap",
+    !state.publishedRoster?"Published staff roster":"",
+  ].filter(Boolean);
+
+  const liveWork=[...pendingTurnovers].sort((a,b)=>{
+    const riskRank=(item:CloudbedsWorkItem)=>({OVERDUE:0,CRITICAL:1,AT_RISK:2,ON_TRACK:3,NO_DEADLINE:4}[workRisk(item,workStatus(item))]);
+    return riskRank(a)-riskRank(b);
+  }).slice(0,12);
+
+  const conditions=[
+    {name:"Vacant dirty inventory exists",value:pms?.counts.housekeepingAvailable?pms.counts.vacantDirtyUnits:null,detail:"Housekeeping can work this inventory now."},
+    {name:"Pending arrival units remain",value:pms?pms.counts.pendingArrivalUnits:null,detail:"Reception readiness remains active until Cloudbeds check-in."},
+    {name:"Independent inspections are due",value:workQueue?inspectionDue:null,detail:"Submitted cleaning cannot release inventory until verified."},
+    {name:"Cloudbeds mapping needs reconciliation",value:pms?.counts.housekeepingAvailable?unmappedUnits:null,detail:"House OS will not guess physical room location."},
+  ];
 
   return <div className="page">
-    <PageHeader eyebrow="Level 3.11 / generative + anticipatory operations" title="The living house" right={<>house state → generated work → verified outcomes<br/>published roster + room state + capacity + conditional rules</>}/>
-    <div className="l35-hero"><section className="card dark l35-state"><div className="eyebrow">Generated operating state / {state.operatingDate}</div><h2>{generated?"Today’s operating plan is generated.":"The house is preparing its day."}</h2><p>{generated?`House OS is using the ${sim.scenario.toLowerCase()} scenario, published roster, current room state and unresolved exceptions to drive today’s work.`:"Generate the daily plan. House OS will combine today’s simulated occupancy, turnover load, event pressure, published staffing and unresolved exceptions into one operating plan."}</p><div className="l35-state-line"><span className="state-chip live">{clock(sim.minute)} · LIVE SIM</span><span className="state-chip">122 BEDS</span><span className="state-chip">{sim.turnoverUnits} TURNOVERS · SIM</span><span className="state-chip">{state.publishedRoster?"ROSTER PUBLISHED":"ROSTER MISSING"}</span><span className="state-chip">{sim.scenario} FRIDAY</span></div><div className="l35-actions"><button className="btn primary" onClick={()=>generatePlan(false)}>Generate today’s plan</button><button className="btn" onClick={()=>generatePlan(true)}>Populate shared work</button><Link className="btn" href="/operations/simulation">Open simulation</Link><Link className="btn" href="/tools/schedule">Open roster</Link></div></section>
-    <section className="card"><div className="cardhead"><h3>Operating demand</h3><span>calculated / SIM</span></div><div className="l35-summary"><div className="stat"><b>{Math.round(sim.occupiedBeds/122*100)}%</b><span>occupancy</span></div><div className="stat"><b>{sim.turnoverUnits}</b><span>turnover units</span></div><div className={capacityGap<0?"stat bad":"stat"}><b>{capacityGap>=0?"+":""}{capacityGap.toFixed(1)}h</b><span>cleaning capacity</span></div><div className={openExceptions?"stat bad":"stat"}><b>{openExceptions}</b><span>open exceptions</span></div><div className="stat wide"><b>{readyRooms} / {apapacho.rooms.length}</b><span>rooms currently ready</span></div></div></section></div>
+    <PageHeader eyebrow="Living house · live operating truth" title="The living house" right={<>Cloudbeds PMS + shared House OS work<br/>no simulated PMS values · auto-refresh 60s · {workSync.status}</>}/>
 
-    <div className="living-grid">
-      <Card title="Daily plan generator" meta="shared work / central operating spine" className={`plan-card ${populated?"plan-populated":""}`}><div className="plan-toolbar"><div className="plan-status">{generated?(populated?"Generated + populated into shared Shift Execution":"Generated from current house state"):"Not generated yet"}</div><button className="btn" onClick={()=>generatePlan(populated)}>Regenerate</button></div><div className="plan-groups">{rolePlans.map(group=><div className="plan-group" key={group.role}><div className="plan-group-head"><b>{group.role}</b><span>{group.load} planned</span></div>{group.items.map(([time,title])=><div className="plan-item" key={`${group.role}-${time}-${title}`}><span className="ptime">{time}</span><div><b>{title}</b><p>Outcome stays open until the required condition is verified.</p></div><span className="source">{populated?"shared work":generated?"generated":"base"}</span></div>)}</div>)}</div></Card>
+    <div className="l35-hero">
+      <section className="card dark l35-state">
+        <div className="eyebrow">Current house state / {pms?.date||workQueue?.date||"N/A"}</div>
+        <h2>{pms?"The house is reading live Cloudbeds state.":pmsFailed?"Cloudbeds live state is unavailable.":"Connecting to Cloudbeds."}</h2>
+        <p>{pms?`${pms.counts.bookedUnits} booked accommodation units across ${pms.counts.availableUnits} available Cloudbeds units. House OS overlays the actual cleaning and verification state without replacing missing fields with estimates.`:"House OS will show N/A anywhere authoritative live data is not available."}</p>
+        <div className="l35-state-line">
+          <span className="state-chip live">{formatClock(nowMinute)} · CDMX LIVE</span>
+          <span className="state-chip">{pms?`${pms.counts.availableUnits} CLOUDBEDS UNITS`:"N/A UNITS"}</span>
+          <span className="state-chip">{workQueue?`${workQueue.counts.turnoverItems} TURNOVERS`:"N/A TURNOVERS"}</span>
+          <span className="state-chip">{state.publishedRoster?"ROSTER PUBLISHED":"ROSTER N/A"}</span>
+          <span className="state-chip">{missingTruth.length} DATA GAP{missingTruth.length===1?"":"S"}</span>
+        </div>
+        <div className="l35-actions"><Link className="btn primary" href="/operations/housekeeping">Open Housekeeping</Link><Link className="btn" href="/operations/cloudbeds">Cloudbeds live</Link><Link className="btn" href="/tools/schedule">Open roster</Link></div>
+      </section>
 
-      <Card title="Conditional work engine" meta="IF condition → THEN work" className="rules-card"><div className="rule-stack">{rules.map(([condition,action],i)=>{const isActive=i===0||(i===1&&state.rooms["room-23"]!=="READY")||(i===3&&state.cashRequests.some(x=>x.status!=="CLOSED"&&x.status!=="RECONCILED"));return <div className={`rule ${isActive?"active":""}`} key={condition}><div className="if">If</div><div className="rule-head"><b>{condition}</b><span>{isActive?"ACTIVE":"WATCH"}</span></div><p>{action}</p></div>})}</div></Card>
-
-      <Card title="Staff capacity" meta="published roster vs house demand" className="capacity-card"><div className="capacity-top"><div className="stat"><b>{sim.cleaningRequiredHours.toFixed(1)}h</b><span>cleaning required</span></div><div className="stat"><b>{sim.cleaningAvailableHours.toFixed(1)}h</b><span>capacity model</span></div><div className="stat"><b>{todayRoster.length}</b><span>published assignments</span></div></div><div className="capacity-list">{[["Cleaning",`${cleaningCoverage} published shift${cleaningCoverage===1?"":"s"} active · ${sim.cleaningRequiredHours.toFixed(1)}h demand`,cleaningCoverage===0||capacityGap<0?"RISK":"OK"],["Reception",`${fdCoverage} published shift${fdCoverage===1?"":"s"} active now`,fdCoverage===0?"RISK":"OK"],["Bar",`${barCoreCoverage} published shift${barCoreCoverage===1?"":"s"} active now`,barCoreCoverage===0||state.eventItems.some(x=>x.state==="BLOCKER")?"RISK":"OK"],["Night",`${nightCoverage} published shift${nightCoverage===1?"":"s"} active now`,sim.minute>=21*60&&nightCoverage===0?"RISK":"OK"],["Maintenance",`${maintenanceCoverage} published shift${maintenanceCoverage===1?"":"s"} active now`,state.tasks.some(x=>x.role==="MAINTENANCE"&&x.status!=="VERIFIED")&&maintenanceCoverage===0?"RISK":"OK"]].map(([name,load,status])=><div className="capacity-row" key={name}><div><b>{name}</b><p>{load}</p></div><div className="progress"><i style={{width:status==="RISK"?"100%":"78%"}}/></div><span className={`capstate ${status==="RISK"?"risk":""}`}>{status}</span></div>)}</div></Card>
-
-      <Card title="Published roster / operating truth" meta={state.publishedRoster?`published ${new Date(state.publishedRoster.publishedAt).toLocaleString()}`:"not published"} className="staffing-reference-card">
-        {todayRoster.length?<><table className="table"><thead><tr><th>Function</th><th>Window</th><th>Assigned</th></tr></thead><tbody>{todayRoster.map(a=><tr key={a.id}><td>{a.function}<br/><small>{a.position}</small></td><td>{a.start}–{a.end}</td><td>{a.person}</td></tr>)}</tbody></table><p className="policy">This is no longer a separate staffing reference. It is the roster snapshot currently consumed by the operating runtime and Shift Execution.</p></>:<p className="policy"><b>No assignments are published for {state.operatingDate}.</b> Publish the roster in Tools → Schedule. Missing staffing is treated as missing operating truth, not silently replaced by a hard-coded schedule.</p>}
-      </Card>
-
-      <Card title="Room + bed control" meta="click a room to manage its operating state" className="rooms-card"><div className="room-toolbar"><div className="room-filter">{(["all","turnover","risk","ready"] as const).map(x=><button key={x} className={filter===x?"active":""} onClick={()=>setFilter(x)}>{x}</button>)}</div><span className="plan-status">122 total beds · click any room to change status</span></div><div className="room-control">{visibleRooms.map(room=>{const status=state.rooms[room.id];const num=room.id.replace("room-","");return <div className={`room-unit room-unit-action ${status.toLowerCase().replaceAll("_","-")}`} key={room.id} role="button" tabIndex={0} aria-label={`Manage ${room.name}, current status ${status}`} onClick={()=>openRoom(room.id,status)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openRoom(room.id,status)}}}><div className="rhead"><b>{num.padStart(2,"0")}</b><span>{status.replaceAll("_"," ")}</span></div><div className="rname">{room.name}</div><div className="bed-dots">{Array.from({length:room.kind==="PRIVATE"?1:4}).map((_,i)=><span key={i} className={`bed-dot ${bedClass(status)}`}>{i+1}</span>)}</div><div className="room-foot"><span>{room.kind}</span><span>F{room.floor} · MANAGE</span></div></div>})}</div></Card>
-
-      <Card title="Ownership + escalation" meta="fact → impact → action → owner → deadline → verification" className="ownership-live"><div className="owner-table"><div className="head">Priority</div><div className="head">Outcome</div><div className="head">Owner</div><div className="head">Deadline</div><div className="head">State</div><div className="strong atrisk">HIGH</div><div>Room 23 verified arrival-ready</div><div>Cleaning + verifier</div><div>13:50</div><div className={state.rooms["room-23"]==="READY"?"":"atrisk"}>{state.rooms["room-23"]}</div><div>HIGH</div><div>Friday sound path functional end-to-end</div><div>Maintenance</div><div>17:30</div><div>{state.eventItems.find(x=>x.id==="sound")?.state||"AT RISK"}</div><div>MED</div><div>Bathroom condition recovered before event peak</div><div>Cleaning</div><div>18:00</div><div>{state.rooms["room-24"]==="AT_RISK"?"AT RISK":"WATCH"}</div></div></Card>
-
-      <Card title="House briefing" meta="people + promises + risk + anticipation" className="ownership-live"><div className="brief-list"><div className="brief-item"><div className="label">People</div><b>{state.publishedRoster?(fdCoverage?`Front desk has ${fdCoverage} published shift${fdCoverage===1?"":"s"} active at ${clock(sim.minute)}.`:"No Front Desk assignment from the published roster is active now."):"No authoritative roster is published."}</b><p>{activity?`${activity.position} is assigned to ${activity.person}.`:`No activity lead is present in the published roster for ${state.operatingDate}.`}</p></div><div className="brief-item"><div className="label">Promises</div><b>Arrival-ready inventory must be verified before check-in.</b><p>Reception should never infer readiness from cleaning completion alone.</p></div><div className="brief-item"><div className="label">Risk</div><b>{state.eventItems.some(x=>x.state==="BLOCKER")?"An event blocker is active.":"Sound path + bathroom condition remain event-sensitive dependencies."}</b><p>Roster, generated work, room readiness and event readiness now share the live operating layer.</p></div></div></Card>
-
-      <Card title="Generated logic" meta="what House OS decided today" className="generated-card"><div className="brief-list">{generated?<><div className="brief-item"><div className="label">Generated</div><b>Added event-sensitive bathroom verification.</b><p>Reason: Friday event increases guest load on bathrooms and quiet-hours handover.</p></div><div className="brief-item"><div className="label">Generated</div><b>{state.rooms["room-23"]==="READY"?"Room 23 released after verification.":"Kept Room 23 unavailable pending verification."}</b><p>Submitted turnover is not equivalent to verified arrival readiness.</p></div><div className="brief-item"><div className="label">Generated</div><b>Shared work is assigned using the published roster where a matching function exists.</b><p>Open Shift Execution to see the same task objects rather than a copied checklist.</p></div></>:<div className="brief-item"><div className="label">Awaiting plan</div><b>Generate today’s operation</b><p>The system will explain which tasks were added and why.</p></div>}</div></Card>
+      <section className="card"><div className="cardhead"><h3>Operating demand</h3><span>LIVE / N/A only</span></div><div className="l35-summary">
+        <div className="stat"><b>{pms?`${pms.counts.occupancyPct}%`:"N/A"}</b><span>occupancy</span></div>
+        <div className="stat"><b>{workQueue?workQueue.counts.turnoverItems:"N/A"}</b><span>turnover units</span></div>
+        <div className="stat"><b>{pms?.counts.housekeepingAvailable?pms.counts.vacantDirtyUnits:"N/A"}</b><span>vacant dirty</span></div>
+        <div className="stat"><b>N/A</b><span>cleaning capacity gap</span></div>
+        <div className="stat wide"><b>{readyRooms===null?"N/A":`${readyRooms} / ${apapacho.rooms.length}`}</b><span>logical rooms ready</span></div>
+      </div></section>
     </div>
 
-    {selectedRoomId&&selectedRoom&&<div className="action-scrim" onMouseDown={()=>setSelectedRoomId(null)}><section className="action-drawer" onMouseDown={e=>e.stopPropagation()}><div className="drawerhead"><div><div className="eyebrow">House map / room control</div><h2>Room {selectedRoomId.replace("room-","").padStart(2,"0")} · {selectedRoom.name}</h2></div><button className="close" onClick={()=>setSelectedRoomId(null)}>×</button></div><div className="room-status-current"><span>Current state</span><b>{state.rooms[selectedRoomId].replaceAll("_"," ")}</b><small>{selectedRoom.kind} · Floor {selectedRoom.floor}</small></div><div className="field"><label>New room status</label><select value={selectedStatus} onChange={e=>setSelectedStatus(e.target.value as RoomState)}>{roomStates.map(status=><option key={status} value={status}>{status.replaceAll("_"," ")}</option>)}</select></div><div className="field"><label>Reason / observable fact</label><textarea value={roomReason} onChange={e=>setRoomReason(e.target.value)} placeholder="Why is the room state changing?"/></div><p className="policy"><b>READY is an operational release.</b> Use it only when the required room condition has actually been verified. Blocked, containment and special-hold states should remain visible until their underlying cause is resolved.</p><div className="actions"><button className="btn" onClick={()=>setSelectedRoomId(null)}>Cancel</button><button className="btn primary" disabled={!roomReason.trim()||selectedStatus===state.rooms[selectedRoomId]} onClick={saveRoom}>{saveLabel}</button></div></section></div>}
+    {(pmsFailed||workFailed)&&<section className="card" style={{marginBottom:12}}><div className="cardhead"><h3>Live source warning</h3><span>NO FALLBACK DATA</span></div><p className="policy">{pmsFailed?"Cloudbeds PMS could not be read. ":""}{workFailed?"The live work-generation endpoint could not be read. ":""}Affected fields remain N/A instead of falling back to the old simulation.</p></section>}
+
+    <div className="living-grid">
+      <Card title="Live work spine" meta={workQueue?`${pendingTurnovers.length} turnover outcomes still open · ${arrivalItems.length} active arrival-readiness outcomes`:"N/A · Cloudbeds work feed required"} className="plan-card">
+        <div className="plan-toolbar"><div className="plan-status">{workQueue?`${cleaningNow} cleaning · ${inspectionDue} inspection · ${verifiedTurnovers} verified · ${atRiskTurnovers} at risk`:"N/A"}</div><Link className="btn" href="/operations/housekeeping">Open route</Link></div>
+        <div className="plan-groups"><div className="plan-group"><div className="plan-group-head"><b>Turnover priority</b><span>Cloudbeds demand → House OS state</span></div>{workQueue?liveWork.length?liveWork.map(item=>{const status=workStatus(item),risk=workRisk(item,status);return <div className="plan-item" key={item.id}><span className="ptime">{item.dueAt||"N/A"}</span><div><b>{workTitle(item)}</b><p>{workLocation(item)} · {item.nextGuest?`next ${item.nextGuest}`:"next guest N/A"}</p></div><span className="source">{status.replaceAll("_"," ")} · {risk.replaceAll("_"," ")}</span></div>}):<div className="plan-item"><span className="ptime">—</span><div><b>No open turnover work</b><p>All generated turnover outcomes are currently verified or no turnover demand exists.</p></div><span className="source">LIVE</span></div>:<div className="plan-item"><span className="ptime">N/A</span><div><b>Live turnover queue unavailable</b><p>House OS is not substituting a base or simulated work plan.</p></div><span className="source">N/A</span></div>}</div></div>
+      </Card>
+
+      <Card title="Conditional work engine" meta="only conditions backed by current live sources" className="rules-card"><div className="rule-stack">{conditions.map(condition=><div className={`rule ${condition.value!==null&&condition.value>0?"active":""}`} key={condition.name}><div className="if">If</div><div className="rule-head"><b>{condition.name}</b><span>{condition.value===null?"N/A":condition.value>0?`ACTIVE · ${condition.value}`:"CLEAR"}</span></div><p>{condition.detail}</p></div>)}</div></Card>
+
+      <Card title="Staff capacity" meta="published roster truth; no simulated productivity model" className="capacity-card">
+        <div className="capacity-top"><div className="stat"><b>N/A</b><span>cleaning hours required</span></div><div className="stat"><b>{state.publishedRoster?`${scheduledHours("Cleaning").toFixed(1)}h`:"N/A"}</b><span>cleaning roster hours</span></div><div className="stat"><b>{state.publishedRoster?todayRoster.length:"N/A"}</b><span>published assignments</span></div></div>
+        <div className="capacity-list">{[["Cleaning",activeBy("Cleaning")],["Reception",activeBy("Front Desk")],["Bar",activeBy("Bar")],["Night",activeBy("Night")],["Maintenance",activeBy("Maintenance")]].map(([name,count])=><div className="capacity-row" key={String(name)}><div><b>{name}</b><p>{state.publishedRoster?`${count} published shift${count===1?"":"s"} active now`:`N/A · no published roster for ${rosterDate}`}</p></div><div className="progress"><i style={{width:state.publishedRoster&&Number(count)>0?"78%":"0%"}}/></div><span className={`capstate ${state.publishedRoster&&Number(count)===0?"risk":""}`}>{state.publishedRoster?(Number(count)>0?"ACTIVE":"NO ACTIVE SHIFT"):"N/A"}</span></div>)}</div>
+        <p className="policy"><b>Cleaning capacity gap is N/A.</b> We have real scheduled roster hours, but House OS does not yet have measured cleaning minutes per turnover / room type, so it cannot truthfully calculate required labor hours or a capacity surplus.</p>
+      </Card>
+
+      <Card title="Published roster / operating truth" meta={state.publishedRoster?`published ${new Date(state.publishedRoster.publishedAt).toLocaleString()}`:"N/A · not published"} className="staffing-reference-card">
+        {todayRoster.length?<><table className="table"><thead><tr><th>Function</th><th>Window</th><th>Assigned</th></tr></thead><tbody>{todayRoster.map(a=><tr key={a.id}><td>{a.function}<br/><small>{a.position}</small></td><td>{a.start}–{a.end}</td><td>{a.person}</td></tr>)}</tbody></table><p className="policy">Roster values are House OS published data for {rosterDate}; they are not Cloudbeds data.</p></>:<p className="policy"><b>N/A — no published assignments for {rosterDate}.</b> House OS will not display a hard-coded staffing schedule.</p>}
+      </Card>
+
+      <Card title="Room + bed truth" meta={pms?.counts.housekeepingAvailable?`${mappedUnits}/${pms.housekeeping.length} Cloudbeds units mapped · ${unmappedUnits} unresolved`:`N/A · Cloudbeds housekeeping required`} className="rooms-card">
+        <div className="room-toolbar"><div className="room-filter">{(["all","turnover","risk","ready"] as const).map(x=><button key={x} className={filter===x?"active":""} onClick={()=>setFilter(x)}>{x}</button>)}</div><span className="plan-status">Live Cloudbeds unit state + House OS cleaning / verification</span></div>
+        <div className="room-control">{visibleRooms.map(({room,units,work,status,effectiveDirty,states})=>{const num=room.id.replace("room-","");const occupied=units.filter(unit=>unit.roomOccupied).length;const verified=states.filter(x=>x.status==="VERIFIED").length;return <div className={`room-unit ${status.toLowerCase().replaceAll("_","-")}`} key={room.id}><div className="rhead"><b>{num.padStart(2,"0")}</b><span>{statusLabel(status)}</span></div><div className="rname">{room.name}</div><div className="bed-dots">{units.length?units.sort((a,b)=>(mapCloudbedsUnit(a.roomID,a.roomName).bedNumber??999)-(mapCloudbedsUnit(b.roomID,b.roomName).bedNumber??999)).map((unit,index)=>{const mapping=mapCloudbedsUnit(unit.roomID,unit.roomName);const exactWork=work.find(item=>item.roomID===unit.roomID);const exactState=exactWork?workState[exactWork.id]?.status??"OPEN":null;const verifiedDirty=exactState==="VERIFIED";let unitStatus:LiveRoomStatus=unit.roomBlocked?"BLOCKED":exactState==="REJECTED"?"AT_RISK":exactState==="SUBMITTED"?"INSPECTION_DUE":exactState==="IN_PROGRESS"?"CLEANING":unit.roomOccupied?"OCCUPIED":unit.roomCondition==="dirty"&&!verifiedDirty?"DIRTY":"READY";return <span key={unit.roomID} className={`bed-dot ${bedClass(unitStatus)}`} title={`${unit.roomName} · ${statusLabel(unitStatus)}`}>{mapping.bedNumber??index+1}</span>}):<span className="bed-dot" title="No mapped live Cloudbeds unit">N/A</span>}</div><div className="room-foot"><span>{room.kind}</span><span>F{room.floor} · {units.length?`${units.length} UNIT${units.length===1?"":"S"}`:"N/A"}</span></div><div style={{fontSize:7,marginTop:5,opacity:.7}}>{units.length?`${occupied} occupied · ${effectiveDirty.length} dirty · ${verified} verified`:"No live Cloudbeds unit mapped to this room"}</div></div>})}</div>
+      </Card>
+
+      <Card title="Ownership + escalation" meta="live exceptions only" className="ownership-live"><div className="owner-table"><div className="head">Priority</div><div className="head">Outcome</div><div className="head">Owner</div><div className="head">Deadline</div><div className="head">State</div>{workQueue?pendingTurnovers.filter(item=>["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,workStatus(item)))||workStatus(item)==="SUBMITTED"||item.mappingConfidence==="UNMAPPED").slice(0,6).map(item=><React.Fragment key={item.id}><div className="strong atrisk">{workRisk(item,workStatus(item)).replaceAll("_"," ")}</div><div>{item.outcome||workTitle(item)}</div><div>{item.ownerFunction}{workStatus(item)==="SUBMITTED"?" + verifier":""}</div><div>{item.dueAt||"N/A"}</div><div className={workStatus(item)==="VERIFIED"?"":"atrisk"}>{workStatus(item).replaceAll("_"," ")}</div></React.Fragment>):<><div>N/A</div><div>Cloudbeds work queue unavailable</div><div>N/A</div><div>N/A</div><div>N/A</div></>}</div></Card>
+
+      <Card title="House briefing" meta="people + movement + readiness + missing truth" className="ownership-live"><div className="brief-list">
+        <div className="brief-item"><div className="label">People</div><b>{state.publishedRoster?`${activeBy("Front Desk")} Front Desk · ${activeBy("Cleaning")} Cleaning · ${activeBy("Bar")} Bar active now.`:"N/A — no authoritative roster published."}</b><p>{state.publishedRoster?`${todayRoster.length} assignments published for ${rosterDate}.`:"Staffing is intentionally not inferred from a default schedule."}</p></div>
+        <div className="brief-item"><div className="label">House movement</div><b>{pms?`${pms.counts.departures} departures → ${pms.counts.arrivals} arrivals today.`:"N/A — Cloudbeds PMS unavailable."}</b><p>{pms?`${pms.counts.pendingDepartureUnits} departure units and ${pms.counts.pendingArrivalUnits} arrival units remain pending.`:"No simulated guest movement is shown."}</p></div>
+        <div className="brief-item"><div className="label">Readiness</div><b>{workQueue?`${cleaningNow} cleaning · ${inspectionDue} inspection · ${atRiskTurnovers} at risk.`:"N/A — live work queue unavailable."}</b><p>Reception release remains dependent on exact-unit VERIFIED READY before a same-day arrival.</p></div>
+        <div className="brief-item"><div className="label">Missing truth</div><b>{missingTruth.length?`${missingTruth.length} known data gaps remain.`:"No known gaps in this view."}</b><p>{missingTruth.length?missingTruth.join(" · "):"All fields displayed here have an authoritative current source."}</p></div>
+      </div></Card>
+
+      <Card title="Source audit" meta="what is real, and what is still N/A" className="generated-card"><div className="rows">
+        <div className="row"><div><b>Occupancy / arrivals / departures</b><p>{pms?`Cloudbeds PMS · LIVE as of ${new Date(pms.asOf).toLocaleTimeString()}`:"N/A · Cloudbeds PMS not readable"}</p></div><Status state={pms?"READY":"WATCH"}/></div>
+        <div className="row"><div><b>Room occupancy / dirty / blocked</b><p>{pms?.counts.housekeepingAvailable?`Cloudbeds housekeeping · ${pms.housekeeping.length} physical units returned`:"N/A · housekeeping feed unavailable"}</p></div><Status state={pms?.counts.housekeepingAvailable?"READY":"WATCH"}/></div>
+        <div className="row"><div><b>Cleaning / inspection / verification</b><p>{workQueue?`House OS shared work · ${workSync.status}`:"N/A · live work queue unavailable"}</p></div><Status state={workQueue?"READY":"WATCH"}/></div>
+        <div className="row"><div><b>Cleaning labor required</b><p>N/A · measured task duration / productivity input is not connected yet.</p></div><Status state="WATCH"/></div>
+        <div className="row"><div><b>Published staffing</b><p>{state.publishedRoster?`House OS roster · ${todayRoster.length} assignments on ${rosterDate}`:"N/A · roster not published"}</p></div><Status state={state.publishedRoster?"READY":"WATCH"}/></div>
+      </div></Card>
+    </div>
   </div>;
 }
