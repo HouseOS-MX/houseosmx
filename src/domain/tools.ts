@@ -1,8 +1,21 @@
 export type ToolStatus="DRAFT"|"IN_REVIEW"|"PUBLISHED"|"ARCHIVED";
 export type ToolFunction="Front Desk"|"Cleaning"|"Bar"|"Maintenance"|"Management"|"Activities"|"Night";
 
+export interface RosterPerson{
+  id:string;
+  name:string;
+  primaryFunction:ToolFunction;
+  functions:ToolFunction[];
+  phone:string;
+  photo?:string;
+  email?:string;
+  availability?:string;
+  notes?:string;
+  active:boolean;
+}
+
 export interface ScheduleAssignment{
-  id:string; date:string; function:ToolFunction; position:string; person:string; start:string; end:string; location:string; activityId?:string; notes?:string; status:ToolStatus;
+  id:string; date:string; function:ToolFunction; position:string; person:string; personId?:string; start:string; end:string; location:string; activityId?:string; notes?:string; status:ToolStatus;
 }
 export interface CalendarEvent{
   id:string; title:string; type:"ACTIVITY"|"EVENT"|"DEADLINE"|"MAINTENANCE"|"MARKETING"|"OPERATING";
@@ -35,6 +48,7 @@ export interface ExportRecord{
 export interface ToolsState{
   scheduleStatus:ToolStatus;
   scheduleAssignments:ScheduleAssignment[];
+  people:RosterPerson[];
   calendarEvents:CalendarEvent[];
   eventPlans:EventPlan[];
   marketingItems:MarketingItem[];
