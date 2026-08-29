@@ -77,6 +77,7 @@ export interface RuntimeState {
   rooms:Record<string,RoomState>;
   tasks:TaskInstance[];
   eventItems:EventItem[];
+  eventPreflight:Record<string,EventReadiness>;
   cashRequests:CashRequest[];
   cashSources:Record<CashRequest["source"],number>;
   payments:PaymentRecord[];
