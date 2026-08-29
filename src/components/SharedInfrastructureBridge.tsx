@@ -18,7 +18,7 @@ function remoteForLocal(scope:Scope,remote:Record<string,unknown>,current:Record
 export function SharedInfrastructureBridge(){
   const {user,logout}=useAccessSession();
   const refs=useRef<Record<Scope,ScopeState>>({house:{revision:0,lastJson:"",ready:false,conflict:false},tools:{revision:0,lastJson:"",ready:false,conflict:false}});
-  const [status,setStatus]=useState<"CONNECTING"|"SHARED"|"SAVING"|"CONFLICT"|"OFFLINE">("CONNECTING");
+  const [status,setStatus]=useState<"CONNECTING"|"SHARED"|"CONFLICT"|"OFFLINE">("CONNECTING");
   const [updatedBy,setUpdatedBy]=useState("");
 
   useEffect(()=>{
@@ -44,7 +44,9 @@ export function SharedInfrastructureBridge(){
       const ref=refs.current[scope];if(!ref.ready||ref.conflict)return;
       const key=storageKeys[scope];const current=parse(window.localStorage.getItem(key));const localState=prepared(scope,current);const localJson=JSON.stringify(localState);
       if(localJson!==ref.lastJson){
-        setStatus("SAVING");
+        // Background persistence should not make a healthy shared session look unstable.
+        // Keep the visible state SHARED while the save is in flight; only surface
+        // conditions that require attention (CONFLICT / OFFLINE).
         const response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:localState,expectedRevision:ref.revision})});
         if(response.status===409){ref.conflict=true;setStatus("CONFLICT");return;}
         if(!response.ok)throw new Error("save failed");
