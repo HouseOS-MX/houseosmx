@@ -1,4 +1,5 @@
 export type RoomState =
+  | "UNKNOWN"
   | "READY"
   | "OCCUPIED"
   | "CLEANING"
