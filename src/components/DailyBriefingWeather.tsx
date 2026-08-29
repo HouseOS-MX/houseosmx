@@ -6,7 +6,7 @@ type Forecast={
   current?:{temperature_2m:number;apparent_temperature:number;weather_code:number};
   daily?:{precipitation_probability_max:number[];temperature_2m_max:number[];temperature_2m_min:number[]};
 };
-type CloudbedsSummary={ok:true;date:string;asOf:string;counts:{arrivals:number;departures:number;inHouseReservations:number;inHouseGuests:number;occupiedUnits:number;configuredBedCapacity:number;liveRoomUnits:number;occupancyPct:number;occupancyEstimated:boolean}};
+type CloudbedsSummary={ok:true;date:string;asOf:string;counts:{arrivals:number;departures:number;arrivalUnits:number;pendingArrivalUnits:number;departureUnits:number;pendingDepartureUnits:number;inHouseReservations:number;inHouseGuests:number;occupiedUnits:number;availableUnits:number;bookedUnits:number;configuredBedCapacity:number;liveRoomUnits:number;occupancyPct:number;occupancyEstimated:boolean;housekeepingAvailable:boolean;dirtyUnits:number;vacantDirtyUnits:number}};
 
 const weatherLabel=(code?:number)=>{
   if(code===undefined)return "Weather unavailable";
@@ -56,9 +56,9 @@ export function DailyBriefingWeather(){
       <small className="weather-source311">Weather data: Open-Meteo</small>
     </div>
     <div className="brief-weather311" style={{marginTop:8}}>
-      <div className="brief-weather-date311"><span className="label">Cloudbeds · live PMS</span><b>{cloudbedsError?"PMS unavailable":cloudbeds?`${cloudbeds.counts.occupancyPct}% OCCUPANCY${cloudbeds.counts.occupancyEstimated?" · EST":""}`:"Loading live house state…"}</b>{cloudbeds&&<small>{cloudbeds.counts.inHouseGuests} guests in house · {cloudbeds.counts.inHouseReservations} checked-in reservations · {cloudbeds.counts.configuredBedCapacity} beds</small>}</div>
-      <div className="brief-weather-now311"><span className="label">Guest movement</span><b>{cloudbeds?`${cloudbeds.counts.arrivals} arrivals · ${cloudbeds.counts.departures} departures`:cloudbedsError?"Manual PMS check required":"Reading Cloudbeds…"}</b>{cloudbeds&&<small>{cloudbeds.counts.liveRoomUnits} sellable room/bed units mapped · {cloudbeds.counts.occupiedUnits} assigned to checked-in stays</small>}</div>
-      <div className="brief-weather-action311"><span className="label">Operational consequence</span><p>{cloudbedsError?"House OS cannot read Cloudbeds right now. Do not infer occupancy or guest movement from simulated values.":cloudbeds?`${cloudbeds.counts.arrivals} arrival reservations and ${cloudbeds.counts.departures} departure reservations should drive reception, turnover and verification priorities today.`:"Building the live arrival, departure and occupancy picture…"}</p></div>
+      <div className="brief-weather-date311"><span className="label">Cloudbeds · live PMS</span><b>{cloudbedsError?"PMS unavailable":cloudbeds?`${cloudbeds.counts.occupancyPct}% OCCUPANCY${cloudbeds.counts.occupancyEstimated?" · EST":""}`:"Loading live house state…"}</b>{cloudbeds&&<small>{cloudbeds.counts.bookedUnits} booked / {cloudbeds.counts.availableUnits} available units · {cloudbeds.counts.occupiedUnits} currently occupied</small>}</div>
+      <div className="brief-weather-now311"><span className="label">Guest movement</span><b>{cloudbeds?`${cloudbeds.counts.arrivalUnits} arrivals · ${cloudbeds.counts.departureUnits} departures`:cloudbedsError?"Manual PMS check required":"Reading Cloudbeds…"}</b>{cloudbeds&&<small>{cloudbeds.counts.pendingArrivalUnits} arrivals pending · {cloudbeds.counts.pendingDepartureUnits} departures pending · {cloudbeds.counts.vacantDirtyUnits} vacant dirty</small>}</div>
+      <div className="brief-weather-action311"><span className="label">Operational consequence</span><p>{cloudbedsError?"House OS cannot read Cloudbeds right now. Do not infer occupancy or guest movement from simulated values.":cloudbeds?`${cloudbeds.counts.departureUnits} departing accommodation units create turnover demand; ${cloudbeds.counts.arrivalUnits} arriving units create readiness demand. Prioritize the ${cloudbeds.counts.pendingDepartureUnits} departures still in house and any same-day unit reuse before Reception releases inventory.`:"Building the live arrival, departure and occupancy picture…"}</p></div>
       <small className="weather-source311"><a href="/operations/cloudbeds">Open Cloudbeds live →</a></small>
     </div>
   </>;
