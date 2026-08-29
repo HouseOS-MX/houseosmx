@@ -41,6 +41,29 @@ export interface StandardTemplateDefinition{
   id:string; title:string; area:string; version:number; status:ToolStatus; owner:string; intent:string; criteria:string[];
   evidence:string; verifier:string; frequency:string; failureResponse:string; changeNote:string;
 }
+
+export interface TrainingModule{
+  id:string; title:string; outcome:string; content:string[]; evidence:string; assessment:string; source:string;
+}
+export interface TrainingProgram{
+  id:string; title:string; audience:string; status:ToolStatus; owner:string; modules:TrainingModule[];
+}
+export type TrainingProgressStatus="NOT_STARTED"|"IN_PROGRESS"|"OBSERVED"|"CERTIFIED";
+export interface TrainingProgress{
+  id:string; personId:string; programId:string; moduleId:string; status:TrainingProgressStatus; completedAt?:string; verifiedBy?:string;
+}
+
+export type MessageChannel="WHATSAPP"|"EMAIL"|"CLOUDBEDS";
+export interface MessageTemplate{
+  id:string; title:string; category:string; language:"EN"|"ES"; channel:MessageChannel; audience:string; trigger:string; body:string; status:ToolStatus; requiresApproval:boolean;
+}
+
+export type MaintenanceSeverity="CRITICAL"|"URGENT"|"NORMAL"|"PREVENTIVE";
+export type MaintenanceStatus="OPEN"|"DIAGNOSING"|"ASSIGNED"|"SUBMITTED"|"VERIFIED"|"CLOSED";
+export interface MaintenanceTicket{
+  id:string; title:string; area:string; assetId?:string; problemClass:string; severity:MaintenanceSeverity; owner:string; status:MaintenanceStatus; reportedAt:string; due:string; detail:string; evidence:string[]; verification?:string;
+}
+
 export type ReportType="DAILY_HOUSE"|"WEEKLY_HOUSE"|"EVENT"|"STAFFING"|"GUEST_CARE"|"MONEY"|"STANDARDS"|"LEARNING";
 export interface ExportRecord{
   id:string; reportType:ReportType; period:string; format:string; generatedAt:string; generatedBy:string; dataStatus:string;
@@ -54,5 +77,9 @@ export interface ToolsState{
   marketingItems:MarketingItem[];
   checklists:ChecklistTemplateDefinition[];
   standards:StandardTemplateDefinition[];
+  trainingPrograms:TrainingProgram[];
+  trainingProgress:TrainingProgress[];
+  messageTemplates:MessageTemplate[];
+  maintenanceTickets:MaintenanceTicket[];
   exportHistory:ExportRecord[];
 }
