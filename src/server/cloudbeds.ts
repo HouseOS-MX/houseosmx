@@ -6,6 +6,7 @@ const CONFIGURED_BED_CAPACITY=122;
 
 type JsonRecord=Record<string,unknown>;
 
+export type CloudbedsAssignedUnit={roomID:string;roomName:string};
 export type CloudbedsStay={
   reservationID:string;
   guestName:string;
@@ -14,6 +15,7 @@ export type CloudbedsStay={
   occupiedUnits:number;
   roomID:string|null;
   roomName:string|null;
+  assignedRooms:CloudbedsAssignedUnit[];
   status:string;
   checkIn:string|null;
   checkOut:string|null;
@@ -112,26 +114,25 @@ function reservationGuestCount(r:JsonRecord):{count:number;estimated:boolean}{
   return{count:1,estimated:true};
 }
 
-function reservationUnitCount(r:JsonRecord):number{
-  const combined=arr(r.rooms).map(record).filter(Boolean) as JsonRecord[];
-  if(combined.length)return combined.length;
-  const assigned=arr(r.assigned).map(record).filter(Boolean) as JsonRecord[];
-  const unassigned=arr(r.unassigned).map(record).filter(Boolean) as JsonRecord[];
-  if(assigned.length||unassigned.length)return assigned.length+unassigned.length;
-  const assignedRooms=arr(r.assignedRooms).map(record).filter(Boolean) as JsonRecord[];
-  if(assignedRooms.length)return assignedRooms.length;
-  const direct=str(r,["roomID","roomId"]);return direct?1:0;
+function reservationUnits(r:JsonRecord):CloudbedsAssignedUnit[]{
+  const directID=str(r,["roomID","roomId"]);const directName=str(r,["roomName","dormRoomName"]);
+  const rows=[...arr(r.assigned),...arr(r.assignedRooms),...arr(r.rooms)].map(record).filter(Boolean) as JsonRecord[];
+  const units:CloudbedsAssignedUnit[]=[];
+  for(const row of rows){const roomID=str(row,["roomID","roomId","id"]);if(!roomID)continue;units.push({roomID,roomName:str(row,["roomName","name","dormRoomName","roomTypeName"])||roomID})}
+  if(!units.length&&directID)units.push({roomID:directID,roomName:directName||directID});
+  const seen=new Set<string>();return units.filter(unit=>{if(seen.has(unit.roomID))return false;seen.add(unit.roomID);return true});
 }
 
-function roomFromReservation(r:JsonRecord):{roomID:string|null;roomName:string|null}{
-  const directID=str(r,["roomID","roomId"]),directName=str(r,["roomName","dormRoomName"]);if(directID||directName)return{roomID:directID,roomName:directName};
-  const rooms=[...arr(r.assigned),...arr(r.assignedRooms),...arr(r.rooms),...arr(r.unassigned)].map(record).filter(Boolean) as JsonRecord[];
-  const first=rooms[0]||null;return{roomID:str(first,["roomID","roomId","id"]),roomName:str(first,["roomName","name","dormRoomName","roomTypeName"]) };
+function reservationUnitCount(r:JsonRecord):number{
+  const assignedUnits=reservationUnits(r);if(assignedUnits.length)return assignedUnits.length;
+  const unassigned=arr(r.unassigned).map(record).filter(Boolean) as JsonRecord[];
+  if(unassigned.length)return unassigned.length;
+  return 0;
 }
 
 function normalizeStay(r:JsonRecord):CloudbedsStay{
-  const room=roomFromReservation(r);const guests=reservationGuestCount(r);
-  return{reservationID:str(r,["reservationID","reservationId","id"])||"unknown",guestName:guestNameFrom(r),guestCount:guests.count,guestCountEstimated:guests.estimated,occupiedUnits:reservationUnitCount(r),roomID:room.roomID,roomName:room.roomName,status:str(r,["status","reservationStatus","guestStatus"])||"unknown",checkIn:str(r,["startDate","checkIn","checkInDate","checkinDate"]),checkOut:str(r,["endDate","checkOut","checkOutDate","checkoutDate"]),estimatedArrivalTime:str(r,["estimatedArrivalTime","arrivalTime"])};
+  const assignedRooms=reservationUnits(r);const room=assignedRooms[0]??null;const guests=reservationGuestCount(r);
+  return{reservationID:str(r,["reservationID","reservationId","id"])||"unknown",guestName:guestNameFrom(r),guestCount:guests.count,guestCountEstimated:guests.estimated,occupiedUnits:reservationUnitCount(r),roomID:room?.roomID??null,roomName:room?.roomName??null,assignedRooms,status:str(r,["status","reservationStatus","guestStatus"])||"unknown",checkIn:str(r,["startDate","checkIn","checkInDate","checkinDate"]),checkOut:str(r,["endDate","checkOut","checkOutDate","checkoutDate"]),estimatedArrivalTime:str(r,["estimatedArrivalTime","arrivalTime"])};
 }
 
 function flattenRooms(payload:unknown):CloudbedsRoom[]{
