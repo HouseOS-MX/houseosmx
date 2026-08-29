@@ -8,6 +8,9 @@ type JsonRecord=Record<string,unknown>;
 export type CloudbedsStay={
   reservationID:string;
   guestName:string;
+  guestCount:number;
+  guestCountEstimated:boolean;
+  occupiedUnits:number;
   roomID:string|null;
   roomName:string|null;
   status:string;
@@ -31,7 +34,17 @@ export type CloudbedsTodaySnapshot={
   property:{id:string;name:string};
   date:string;
   asOf:string;
-  counts:{arrivals:number;departures:number;inHouseGuests:number;configuredBedCapacity:number;liveRoomUnits:number;occupancyPct:number};
+  counts:{
+    arrivals:number;
+    departures:number;
+    inHouseReservations:number;
+    inHouseGuests:number;
+    occupiedUnits:number;
+    configuredBedCapacity:number;
+    liveRoomUnits:number;
+    occupancyPct:number;
+    occupancyEstimated:boolean;
+  };
   arrivals:CloudbedsStay[];
   departures:CloudbedsStay[];
   inHouse:CloudbedsStay[];
@@ -41,6 +54,7 @@ export type CloudbedsTodaySnapshot={
 function record(value:unknown):JsonRecord|null{return value&&typeof value==="object"&&!Array.isArray(value)?value as JsonRecord:null}
 function arr(value:unknown):unknown[]{return Array.isArray(value)?value:[]}
 function str(r:JsonRecord|null,keys:string[]):string|null{if(!r)return null;for(const k of keys){const v=r[k];if(typeof v==="string"&&v.trim())return v.trim();if(typeof v==="number")return String(v)}return null}
+function num(r:JsonRecord|null,keys:string[]):number|null{if(!r)return null;for(const k of keys){const v=r[k];if(typeof v==="number"&&Number.isFinite(v))return v;if(typeof v==="string"&&v.trim()!==""&&Number.isFinite(Number(v)))return Number(v)}return null}
 function bool(r:JsonRecord|null,key:string){return r?.[key]===true||r?.[key]===1||r?.[key]==="1"}
 
 function dataArray(payload:unknown):JsonRecord[]{
@@ -64,6 +78,24 @@ function guestNameFrom(r:JsonRecord):string{
   return "Guest";
 }
 
+function reservationGuestCount(r:JsonRecord):{count:number;estimated:boolean}{
+  const explicit=num(r,["numberOfGuests","guestCount","guestsCount","totalGuests"]);
+  if(explicit!==null&&explicit>0)return{count:Math.max(1,Math.round(explicit)),estimated:false};
+  const adults=num(r,["adults","adultCount","numberOfAdults"]);const children=num(r,["children","childrenCount","numberOfChildren"]);
+  if(adults!==null||children!==null){const total=(adults||0)+(children||0);if(total>0)return{count:Math.max(1,Math.round(total)),estimated:false}}
+  const guests=arr(r.guests).map(record).filter(Boolean) as JsonRecord[];
+  if(guests.length)return{count:guests.length,estimated:false};
+  return{count:1,estimated:true};
+}
+
+function reservationUnitCount(r:JsonRecord):number{
+  const all=[...arr(r.rooms),...arr(r.assigned),...arr(r.assignedRooms)].map(record).filter(Boolean) as JsonRecord[];
+  const ids=new Set<string>();
+  for(const room of all){const id=str(room,["roomID","roomId","id"]);if(id)ids.add(id)}
+  if(ids.size)return ids.size;
+  const direct=str(r,["roomID","roomId"]);return direct?1:0;
+}
+
 function roomFromReservation(r:JsonRecord):{roomID:string|null;roomName:string|null}{
   const directID=str(r,["roomID","roomId"]),directName=str(r,["roomName","dormRoomName"]);if(directID||directName)return{roomID:directID,roomName:directName};
   const rooms=[...arr(r.rooms),...arr(r.assigned),...arr(r.assignedRooms)].map(record).filter(Boolean) as JsonRecord[];
@@ -71,8 +103,8 @@ function roomFromReservation(r:JsonRecord):{roomID:string|null;roomName:string|n
 }
 
 function normalizeStay(r:JsonRecord):CloudbedsStay{
-  const room=roomFromReservation(r);
-  return{reservationID:str(r,["reservationID","reservationId","id"])||"unknown",guestName:guestNameFrom(r),roomID:room.roomID,roomName:room.roomName,status:str(r,["status","reservationStatus","guestStatus"])||"unknown",checkIn:str(r,["startDate","checkIn","checkInDate","checkinDate"]),checkOut:str(r,["endDate","checkOut","checkOutDate","checkoutDate"]),estimatedArrivalTime:str(r,["estimatedArrivalTime","arrivalTime"])};
+  const room=roomFromReservation(r);const guests=reservationGuestCount(r);
+  return{reservationID:str(r,["reservationID","reservationId","id"])||"unknown",guestName:guestNameFrom(r),guestCount:guests.count,guestCountEstimated:guests.estimated,occupiedUnits:reservationUnitCount(r),roomID:room.roomID,roomName:room.roomName,status:str(r,["status","reservationStatus","guestStatus"])||"unknown",checkIn:str(r,["startDate","checkIn","checkInDate","checkinDate"]),checkOut:str(r,["endDate","checkOut","checkOutDate","checkoutDate"]),estimatedArrivalTime:str(r,["estimatedArrivalTime","arrivalTime"])};
 }
 
 function flattenRooms(payload:unknown):CloudbedsRoom[]{
@@ -112,19 +144,33 @@ async function pagedRows(endpoint:string,params:Record<string,string|number|bool
   return rows;
 }
 
+async function pagedRooms(params:Record<string,string|number|boolean|undefined>){
+  const pageSize=100;const out:CloudbedsRoom[]=[];const seen=new Set<string>();
+  for(let pageNumber=1;pageNumber<=10;pageNumber++){
+    const payload=await request("getRooms",{...params,pageNumber,pageSize});const page=flattenRooms(payload);let added=0;
+    for(const room of page){if(seen.has(room.roomID))continue;seen.add(room.roomID);out.push(room);added++}
+    if(page.length===0||added===0)break;
+  }
+  return out;
+}
+
+function operationalReservation(stay:CloudbedsStay){return !["canceled","cancelled","no_show"].includes(stay.status.toLowerCase())}
+
 export async function getCloudbedsTodaySnapshot():Promise<CloudbedsTodaySnapshot>{
   const date=mexicoCityDate();
   const common={propertyID:PROPERTY_ID,includeGuestsDetails:true,includeAllRooms:true,datesQueryMode:"rooms"};
-  const [arrivalsRows,departuresRows,inHousePayload,roomRows]=await Promise.all([
+  const [arrivalsRows,departuresRows,inHouseRows,rooms]=await Promise.all([
     pagedRows("getReservations",{...common,checkInFrom:date,checkInTo:date}),
     pagedRows("getReservations",{...common,checkOutFrom:date,checkOutTo:date}),
-    request("getGuestsByFilter",{propertyIDs:PROPERTY_ID,status:"in_house"}),
-    pagedRows("getRooms",{propertyIDs:PROPERTY_ID,includeRoomRelations:1}),
+    pagedRows("getReservations",{...common,status:"checked_in"}),
+    pagedRooms({propertyIDs:PROPERTY_ID,includeRoomRelations:1}),
   ]);
-  const arrivals=arrivalsRows.map(normalizeStay);
-  const departures=departuresRows.map(normalizeStay);
-  const inHouse=dataArray(inHousePayload).map(normalizeStay);
-  const rooms=flattenRooms(roomRows).filter(x=>!x.isVirtual);
-  const occupancyPct=Math.min(100,Math.round((inHouse.length/CONFIGURED_BED_CAPACITY)*100));
-  return{ok:true,source:"cloudbeds",property:{id:PROPERTY_ID,name:PROPERTY_NAME},date,asOf:new Date().toISOString(),counts:{arrivals:arrivals.length,departures:departures.length,inHouseGuests:inHouse.length,configuredBedCapacity:CONFIGURED_BED_CAPACITY,liveRoomUnits:rooms.length,occupancyPct},arrivals,departures,inHouse,rooms};
+  const arrivals=arrivalsRows.map(normalizeStay).filter(operationalReservation);
+  const departures=departuresRows.map(normalizeStay).filter(operationalReservation);
+  const inHouse=inHouseRows.map(normalizeStay).filter(operationalReservation);
+  const inHouseGuests=inHouse.reduce((sum,x)=>sum+x.guestCount,0);
+  const occupiedUnits=inHouse.reduce((sum,x)=>sum+x.occupiedUnits,0);
+  const occupancyEstimated=inHouse.some(x=>x.guestCountEstimated);
+  const occupancyPct=Math.min(100,Math.round((inHouseGuests/CONFIGURED_BED_CAPACITY)*100));
+  return{ok:true,source:"cloudbeds",property:{id:PROPERTY_ID,name:PROPERTY_NAME},date,asOf:new Date().toISOString(),counts:{arrivals:arrivals.length,departures:departures.length,inHouseReservations:inHouse.length,inHouseGuests,occupiedUnits,configuredBedCapacity:CONFIGURED_BED_CAPACITY,liveRoomUnits:rooms.filter(x=>!x.isVirtual).length,occupancyPct,occupancyEstimated},arrivals,departures,inHouse,rooms:rooms.filter(x=>!x.isVirtual)};
 }
