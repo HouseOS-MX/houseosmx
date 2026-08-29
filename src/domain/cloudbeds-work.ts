@@ -5,6 +5,17 @@ export type CloudbedsWorkKind="TURNOVER"|"ARRIVAL_READY"|"RECONCILE";
 export type CloudbedsMappingConfidence="EXACT_ID"|"EXACT_LABEL"|"UNMAPPED";
 export type CloudbedsWorkRisk="OVERDUE"|"CRITICAL"|"AT_RISK"|"ON_TRACK"|"NO_DEADLINE";
 
+export type CloudbedsEvidence={
+  id:string;
+  name:string;
+  path:string|null;
+  contentType:string|null;
+  size:number|null;
+  uploadedAt:string|null;
+  uploadedBy:string|null;
+  legacy?:boolean;
+};
+
 export type CloudbedsWorkItem={
   id:string;
   kind:CloudbedsWorkKind;
@@ -42,9 +53,54 @@ export type CloudbedsWorkQueue={
   arrivalReadiness:CloudbedsWorkItem[];
 };
 
-export type CloudbedsWorkState={status:TaskStatus;evidence:string[];rejectionReason?:string;verifier?:string};
+export type CloudbedsWorkState={
+  status:TaskStatus;
+  evidence:CloudbedsEvidence[];
+  rejectionReason?:string;
+  verifier?:string;
+  updatedAt?:string;
+  updatedBy?:string;
+};
+
+const statuses=new Set<TaskStatus>(["OPEN","IN_PROGRESS","SUBMITTED","VERIFIED","REJECTED"]);
+const record=(value:unknown):Record<string,unknown>|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null;
+const text=(value:unknown)=>typeof value==="string"&&value.trim()?value.trim():null;
+const number=(value:unknown)=>typeof value==="number"&&Number.isFinite(value)?value:null;
+
 export const defaultCloudbedsWorkState=():CloudbedsWorkState=>({status:"OPEN",evidence:[]});
 export const cloudbedsWorkStateKey=(date:string)=>`houseos-cloudbeds-work-${date}`;
+export const cloudbedsWorkScope=(date:string)=>`housekeeping-${date}`;
+
+export function normalizeCloudbedsEvidence(value:unknown,index=0):CloudbedsEvidence|null{
+  if(typeof value==="string"&&value.trim())return{id:`legacy-${index}-${value}`,name:value,path:null,contentType:null,size:null,uploadedAt:null,uploadedBy:null,legacy:true};
+  const row=record(value);if(!row)return null;
+  const name=text(row.name);if(!name)return null;
+  return{id:text(row.id)||`evidence-${index}-${name}`,name,path:text(row.path),contentType:text(row.contentType),size:number(row.size),uploadedAt:text(row.uploadedAt),uploadedBy:text(row.uploadedBy),legacy:Boolean(row.legacy)};
+}
+
+export function normalizeCloudbedsWorkState(value:unknown):CloudbedsWorkState{
+  const row=record(value);if(!row)return defaultCloudbedsWorkState();
+  const rawStatus=text(row.status) as TaskStatus|null;
+  const evidence=Array.isArray(row.evidence)?row.evidence.map((item,index)=>normalizeCloudbedsEvidence(item,index)).filter(Boolean) as CloudbedsEvidence[]:[];
+  return{status:rawStatus&&statuses.has(rawStatus)?rawStatus:"OPEN",evidence,rejectionReason:text(row.rejectionReason)||undefined,verifier:text(row.verifier)||undefined,updatedAt:text(row.updatedAt)||undefined,updatedBy:text(row.updatedBy)||undefined};
+}
+
+export function normalizeCloudbedsWorkRecord(value:unknown):Record<string,CloudbedsWorkState>{
+  const row=record(value);if(!row)return{};
+  const out:Record<string,CloudbedsWorkState>={};for(const [id,state] of Object.entries(row))out[id]=normalizeCloudbedsWorkState(state);return out;
+}
+
+export function mergeCloudbedsWorkRecords(remoteValue:unknown,currentValue:Record<string,CloudbedsWorkState>){
+  const remote=normalizeCloudbedsWorkRecord(remoteValue);const current=normalizeCloudbedsWorkRecord(currentValue);const out:Record<string,CloudbedsWorkState>={...remote};
+  for(const [id,local] of Object.entries(current)){
+    const server=remote[id];if(!server){out[id]=local;continue}
+    const serverTime=server.updatedAt?Date.parse(server.updatedAt):0;const localTime=local.updatedAt?Date.parse(local.updatedAt):0;
+    if(localTime>serverTime)out[id]=local;
+  }
+  return out;
+}
+
+export function evidenceUrl(evidence:CloudbedsEvidence){return evidence.path?`/api/evidence?path=${encodeURIComponent(evidence.path)}`:null}
 
 export function parseClockMinutes(value?:string|null){
   if(!value)return null;
