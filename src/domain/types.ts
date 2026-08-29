@@ -11,7 +11,7 @@ export type RoomState =
 export type TaskStatus = "OPEN" | "IN_PROGRESS" | "SUBMITTED" | "VERIFIED" | "REJECTED";
 export type VerificationPolicy = "SELF" | "PEER" | "FUNCTIONAL_LEAD" | "MOD" | "INDEPENDENT" | "SYSTEM" | "OWNER";
 export type EvidencePolicy = "NONE" | "PHOTO" | "VIDEO" | "FUNCTIONAL_TEST" | "INSPECTION";
-export type WorkSource = "SEED" | "PUBLISHED_ROSTER" | "GENERATED_PLAN" | "MANUAL" | "ROOM" | "EVENT" | "MAINTENANCE";
+export type WorkSource = "SEED" | "PUBLISHED_ROSTER" | "GENERATED_PLAN" | "MANUAL" | "ROOM" | "EVENT" | "MAINTENANCE" | "GUEST" | "ROSTER_GAP" | "RECOVERY";
 
 export type HouseRole = "OWNER" | "MANAGER" | "RECEPTION_MANAGER" | "RECEPTION" | "CLEANING_MANAGER" | "CLEANING" | "NIGHT_GUARD" | "VOLUNTEER_MANAGER" | "VOLUNTEER" | "BAR_MANAGER" | "BARTENDER" | "MAINTENANCE";
 export type UiRole = "General Manager" | "Owner" | "Reception" | "Cleaning" | "Bar" | "Bar Manager" | "Night Staff" | "Maintenance" | "Volunteer";
@@ -54,6 +54,33 @@ export interface PublishedRosterSnapshot {
   assignments:OperatingRosterAssignment[];
 }
 
+export interface RoomOperatingControl {
+  status:RoomState;
+  reason:string;
+  actor:string;
+  changedAt:string;
+}
+
+export type ExceptionKind = "ROOM" | "ROSTER_GAP" | "TASK_REJECTION" | "GUEST" | "EVENT" | "CASH" | "STANDARD";
+export type ExceptionSeverity = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+export type ExceptionStatus = "OPEN" | "MITIGATING" | "RESOLVED";
+export interface OperationalException {
+  id:string;
+  kind:ExceptionKind;
+  title:string;
+  detail:string;
+  sourceRef:string;
+  owner:string;
+  outcome:string;
+  deadline:string;
+  severity:ExceptionSeverity;
+  status:ExceptionStatus;
+  createdAt:string;
+  resolvedAt?:string;
+  relatedTaskIds?:string[];
+  decision?:string;
+}
+
 export type EventReadiness = "READY" | "AT_RISK" | "BLOCKER";
 export interface EventItem { id:string; title:string; ownerRole:HouseRole; state:EventReadiness; mitigation?:string; }
 export interface EventTemplate { id:string; name:string; day:string; start:string; objective:string; phases:string[]; items:EventItem[]; }
@@ -91,6 +118,10 @@ export interface RuntimeState {
   publishedRoster:PublishedRosterSnapshot|null;
   simulation:SimulationState;
   rooms:Record<string,RoomState>;
+  roomControls:Record<string,RoomOperatingControl>;
+  simulationRoomSignals:Record<string,RoomState>;
+  eventControls:Record<string,EventReadiness>;
+  exceptions:OperationalException[];
   tasks:TaskInstance[];
   eventItems:EventItem[];
   eventPreflight:Record<string,EventReadiness>;
