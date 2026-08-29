@@ -53,8 +53,18 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
     if(saveTimer.current)clearTimeout(saveTimer.current);
     saveTimer.current=setTimeout(async()=>{
       try{
-        const response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepared,expectedRevision:revisionRef.current})});
-        if(response.status===409){const body=await response.json() as {current?:Envelope<T>};setSync({status:"CONFLICT",revision:body.current?.revision??revisionRef.current,updatedBy:body.current?.updatedBy||undefined,updatedAt:body.current?.updatedAt||undefined,message:"Another device changed this state before this device saved. Reload to reconcile."});return;}
+        let response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepared,expectedRevision:revisionRef.current})});
+        if(response.status===409){
+          const body=await response.json() as {current?:Envelope<T>};
+          if(options.mergeRemote&&body.current?.state!==null&&body.current?.state!==undefined){
+            const merged=options.mergeRemote(body.current.state,stateRef.current);const mergedPrepared=prepare(merged);const mergedJson=JSON.stringify(mergedPrepared);
+            response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:mergedPrepared,expectedRevision:body.current.revision})});
+            if(response.ok){
+              const saved=await response.json() as Envelope<T>;revisionRef.current=saved.revision;lastRemoteRef.current=mergedJson;dirtyRef.current=false;stateRef.current=merged;setState(merged);setSync({status:"SYNCED",revision:saved.revision,updatedBy:saved.updatedBy||undefined,updatedAt:saved.updatedAt||undefined});return;
+            }
+          }
+          setSync({status:"CONFLICT",revision:body.current?.revision??revisionRef.current,updatedBy:body.current?.updatedBy||undefined,updatedAt:body.current?.updatedAt||undefined,message:"Another device changed this state before this device saved. Reload to reconcile."});return;
+        }
         if(!response.ok)throw new Error(`Save failed (${response.status})`);
         const saved=await response.json() as Envelope<T>;revisionRef.current=saved.revision;lastRemoteRef.current=json;dirtyRef.current=false;setSync({status:"SYNCED",revision:saved.revision,updatedBy:saved.updatedBy||undefined,updatedAt:saved.updatedAt||undefined});
       }catch(error){setSync(s=>({...s,status:"OFFLINE",message:error instanceof Error?error.message:"Shared save failed"}));}
