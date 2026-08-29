@@ -57,7 +57,7 @@ export interface CashReconciliation { released:number; receipts:number; returned
 export type PaymentStatus = "REQUESTED" | "REVIEWED" | "APPROVED" | "SCHEDULED" | "PAID" | "VERIFIED";
 export interface PaymentRecord {
   id:string; vendor:string; purpose:string; amount:number; owner:string; due:string; status:PaymentStatus;
-  blocking?:boolean; proof?:string[]; related?:string; factura?:"YES"|"NO"|"PENDING";
+  category?:ExpenseCategory; blocking?:boolean; proof?:string[]; related?:string; factura?:"YES"|"NO"|"PENDING";
 }
 
 export type GuestCaseStatus = "OPEN" | "RECOVERY_IN_PROGRESS" | "WAITING_OPS" | "RESOLVED";
