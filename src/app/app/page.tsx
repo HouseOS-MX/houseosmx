@@ -3,7 +3,7 @@
 import {ChangeEvent,useMemo,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {apapachoShiftTemplates,shiftTemplateForAssignment} from "@/config/operations/apapacho-shifts";
-import type {OperatingRosterAssignment,TaskInstance} from "@/domain/types";
+import type {TaskInstance} from "@/domain/types";
 
 const statusLabel=(task:TaskInstance)=>task.status.replaceAll("_"," ");
 const needsEvidence=(task:TaskInstance)=>task.evidencePolicy!=="NONE";
@@ -65,7 +65,7 @@ export default function StaffApp(){
             const evidenceMissing=needsEvidence(task)&&!(task.evidence?.length);
             return <div className={`task ${task.status==="VERIFIED"?"done":task.status==="SUBMITTED"?"submitted":task.status==="REJECTED"?"rejected":""}`} key={task.id}>
               <button className="check" disabled={task.status==="SUBMITTED"||task.status==="VERIFIED"||(task.status==="IN_PROGRESS"&&evidenceMissing)} onClick={()=>act(task)} title={statusLabel(task)}>{task.status==="VERIFIED"?"✓":task.status==="SUBMITTED"?"↗":task.status==="REJECTED"?"!":task.status==="IN_PROGRESS"?"→":""}</button>
-              <div><b>{task.dueAt} · {task.title}</b><p>{task.desiredOutcome}</p><div className="taskmeta"><span>{task.source?.replaceAll("_"," ")||"WORK"}</span><span>OWNER · {task.owner}</span><span>{task.verificationPolicy.replaceAll("_"," ")}</span>{needsEvidence(task)&&<span className="evidence-needed">{task.evidence?.length?`${task.evidence.length} EVIDENCE":"EVIDENCE REQUIRED"}</span>}<span>{statusLabel(task)}</span></div>{task.rejectionReason&&<p className="policy" style={{marginTop:6}}>Rejected: {task.rejectionReason}</p>}</div>
+              <div><b>{task.dueAt} · {task.title}</b><p>{task.desiredOutcome}</p><div className="taskmeta"><span>{task.source?.replaceAll("_"," ")||"WORK"}</span><span>OWNER · {task.owner}</span><span>{task.verificationPolicy.replaceAll("_"," ")}</span>{needsEvidence(task)&&<span className="evidence-needed">{task.evidence?.length?`${task.evidence.length} EVIDENCE ATTACHED`:"EVIDENCE REQUIRED"}</span>}<span>{statusLabel(task)}</span></div>{task.rejectionReason&&<p className="policy" style={{marginTop:6}}>Rejected: {task.rejectionReason}</p>}</div>
               <div className="tasktools">
                 {needsEvidence(task)&&task.status!=="VERIFIED"&&<label className="iconbtn">Evidence<input type="file" accept="image/*,video/*" onChange={e=>uploadEvidence(task,e)} style={{display:"none"}}/></label>}
                 {task.status==="SUBMITTED"&&<><button className="iconbtn" onClick={()=>verifyTask(task.id)}>Verify</button><button className="iconbtn" onClick={()=>rejectTask(task.id,"Acceptance criterion not achieved")}>Reject</button></>}
