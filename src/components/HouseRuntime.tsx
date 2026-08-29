@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { seedRuntime } from "@/simulator/seed";
-import type { AuditCheckStatus, CashRequest, EventReadiness, ExpenseCategory, GuestCase, GuestCaseStatus, HouseRole, PaymentStatus, RuntimeState, SimulationScenario, TaskInstance, TaskStatus, UiRole } from "@/domain/types";
+import type { AuditCheckStatus, CashRequest, EventReadiness, ExpenseCategory, GuestCase, GuestCaseStatus, HouseRole, PaymentStatus, RoomState, RuntimeState, SimulationScenario, TaskInstance, TaskStatus, UiRole } from "@/domain/types";
 import { canTransitionTask } from "@/domain/rules";
 
 const STORAGE_KEY="houseos-v0.1-runtime";
@@ -39,7 +39,7 @@ function applySimulationEffects(current:RuntimeState,minute:number,scenario:Simu
   return {...current,rooms,eventItems,simulation:{...current.simulation,minute,scenario,occupiedBeds,cleaningRequiredHours,cleaningAvailableHours}};
 }
 
-type RuntimeContextValue={state:RuntimeState;reset:()=>void;setRole:(role:UiRole)=>void;advanceSimulation:(minutes:number)=>void;setScenario:(scenario:SimulationScenario)=>void;setSimulationPlaying:(playing:boolean)=>void;generatePlan:(populate?:boolean)=>void;transitionTask:(id:string,status:TaskStatus)=>void;verifyTask:(id:string)=>void;rejectTask:(id:string,reason:string)=>void;cycleEventPreflight:(id:string)=>void;addGuestCase:(input:Omit<GuestCase,"id"|"time"|"status">)=>void;setGuestCaseStatus:(id:string,status:GuestCaseStatus)=>void;scheduleGuestFollowUp:(id:string,due?:string)=>void;completeGuestFollowUp:(id:string,outcome:"RECOVERED"|"NOT_RECOVERED",note?:string)=>void;createPayment:(vendor:string,purpose:string,amount:number,due:string,owner?:string,category?:ExpenseCategory)=>void;advancePayment:(id:string)=>void;createCashRequest:(purpose:string,amount:number,due:string,requestor?:string,source?:CashRequest["source"],category?:ExpenseCategory)=>void;submitHandover:(facts:string,exceptions:string,nextAction:string)=>void;runStandardAudit:(id:string,status:AuditCheckStatus,finding?:string,correctiveAction?:string)=>void;addAudit:(type:string,record:string,actor?:string)=>void;};
+type RuntimeContextValue={state:RuntimeState;reset:()=>void;setRole:(role:UiRole)=>void;setRoomStatus:(roomId:string,status:RoomState,reason:string)=>void;advanceSimulation:(minutes:number)=>void;setScenario:(scenario:SimulationScenario)=>void;setSimulationPlaying:(playing:boolean)=>void;generatePlan:(populate?:boolean)=>void;transitionTask:(id:string,status:TaskStatus)=>void;verifyTask:(id:string)=>void;rejectTask:(id:string,reason:string)=>void;cycleEventPreflight:(id:string)=>void;addGuestCase:(input:Omit<GuestCase,"id"|"time"|"status">)=>void;setGuestCaseStatus:(id:string,status:GuestCaseStatus)=>void;scheduleGuestFollowUp:(id:string,due?:string)=>void;completeGuestFollowUp:(id:string,outcome:"RECOVERED"|"NOT_RECOVERED",note?:string)=>void;createPayment:(vendor:string,purpose:string,amount:number,due:string,owner?:string,category?:ExpenseCategory)=>void;advancePayment:(id:string)=>void;createCashRequest:(purpose:string,amount:number,due:string,requestor?:string,source?:CashRequest["source"],category?:ExpenseCategory)=>void;submitHandover:(facts:string,exceptions:string,nextAction:string)=>void;runStandardAudit:(id:string,status:AuditCheckStatus,finding?:string,correctiveAction?:string)=>void;addAudit:(type:string,record:string,actor?:string)=>void;};
 const RuntimeContext=createContext<RuntimeContextValue|null>(null);
 
 export function HouseRuntimeProvider({children}:{children:React.ReactNode}){
@@ -50,6 +50,7 @@ export function HouseRuntimeProvider({children}:{children:React.ReactNode}){
  const value=useMemo<RuntimeContextValue>(()=>({
   state,reset:()=>setState(seedRuntime),
   setRole:(role)=>setState(current=>({...current,role,auditTrail:[audit("ROLE",role,`View changed to ${role}`),...current.auditTrail].slice(0,250)})),
+  setRoomStatus:(roomId,status,reason)=>setState(current=>{const previous=current.rooms[roomId];if(!previous||previous===status)return current;return {...current,rooms:{...current.rooms,[roomId]:status},auditTrail:[audit("ROOM",current.role,`${roomId} ${previous} → ${status} · ${reason||"Manual room control"}`),...current.auditTrail].slice(0,250)}}),
   advanceSimulation:(minutes)=>setState(current=>applySimulationEffects(current,Math.min(24*60-1,current.simulation.minute+minutes),current.simulation.scenario)),
   setScenario:(scenario)=>setState(current=>{const next=applySimulationEffects(current,current.simulation.minute,scenario);return {...next,auditTrail:[audit("SIM",current.role,`Scenario changed to ${scenario}`),...next.auditTrail].slice(0,250)}}),
   setSimulationPlaying:(playing)=>setState(current=>({...current,simulation:{...current.simulation,playing}})),
