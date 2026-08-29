@@ -1,15 +1,16 @@
 const INSIGHTS_BASE="https://api.cloudbeds.com/datainsights/v1.1";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
-const OCCUPANCY_DATASET_ID=4;
+const OCCUPANCY_DATASET_ID=7;
+const LEGACY_OCCUPANCY_DATASET_ID=4;
 
 type JsonRecord=Record<string,unknown>;
 export type InsightsStatus="LIVE"|"AUTH_REQUIRED"|"UNAVAILABLE"|"NO_REPORT";
-export type InsightsSourceType="SAVED_REPORT"|"STOCK_REPORT"|null;
+export type InsightsSourceType="CLASSIC_REPORT"|"SAVED_REPORT"|"STOCK_REPORT"|null;
 
 export type CloudbedsOccupancyInsights={
   status:InsightsStatus;
   message:string;
-  datasetId:4;
+  datasetId:number;
   datasetUpdatedAt:string|null;
   sourceType:InsightsSourceType;
   reportId:string|null;
@@ -43,7 +44,7 @@ async function insightsRequest(path:string,options:{method?:"GET"|"POST";query?:
   try{
     const response=await fetch(url,{method:options.method||"GET",cache:"no-store",signal:controller.signal,headers:{accept:"application/json","content-type":"application/json",Authorization:`Bearer ${token}`,"X-PROPERTY-ID":PROPERTY_ID},body:options.body===undefined?undefined:JSON.stringify(options.body)});
     const text=await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{payload=text}
-    if(!response.ok){const root=record(payload);const message=firstString(root,["message","error","detail","title"])||`Cloudbeds Insights failed (${response.status}).`;const error=new Error(message) as Error&{status?:number};error.status=response.status;throw error}
+    if(!response.ok){const root=record(payload);const nested=record(root?.error);const message=firstString(root,["message","detail","title"])||firstString(nested,["message","description","detail","title"])||`Cloudbeds Insights failed (${response.status}).`;const error=new Error(message) as Error&{status?:number};error.status=response.status;throw error}
     return payload;
   }finally{clearTimeout(timer)}
 }
@@ -76,10 +77,10 @@ function resultRows(payload:unknown):JsonRecord[]{
   return candidates[0];
 }
 
-function reportBody(report:JsonRecord,date:string,includeDataset=false){
+function reportBody(report:JsonRecord,date:string,datasetId:number,includeDataset=false){
   const keys=["columns","group_rows","group_columns","custom_cdfs","filters","sort","settings","periods","formats","comparisons"];
   const body:JsonRecord={property_ids:[Number(PROPERTY_ID)]};
-  if(includeDataset)body.dataset_id=OCCUPANCY_DATASET_ID;
+  if(includeDataset)body.dataset_id=datasetId;
   for(const key of keys)if(key in report)body[key]=key==="filters"?rewriteDateFilters(report[key],date):report[key];
   return body;
 }
@@ -115,9 +116,7 @@ function flattenTabularMetrics(value:unknown,out:Array<{name:string;value:number
       if(Array.isArray(rawRow)){
         rawRow.forEach((cell,index)=>{const numeric=numberValue(cell);if(numeric!==null)out.push({name:(names[index]||`column ${index+1}`).toLowerCase(),value:numeric})});
       }else{
-        const row=record(rawRow);if(row){
-          for(const [key,cell] of Object.entries(row)){const numeric=numberValue(cell);if(numeric!==null)out.push({name:`${names.find(name=>name.toLowerCase().includes(key.toLowerCase()))||key}`.toLowerCase(),value:numeric})}
-        }
+        const row=record(rawRow);if(row){for(const [key,cell] of Object.entries(row)){const numeric=numberValue(cell);if(numeric!==null)out.push({name:`${names.find(name=>name.toLowerCase().includes(key.toLowerCase()))||key}`.toLowerCase(),value:numeric})}}
       }
     }
   }
@@ -133,8 +132,7 @@ function flattenMetrics(value:unknown,path:string[]=[],out:Array<{name:string;va
     for(const [key,child] of Object.entries(row)){
       const next=label?[...path,label,key]:[...path,key];
       const numeric=numberValue(child);
-      if(numeric!==null&&typeof child!=="object")out.push({name:next.join(" ").toLowerCase(),value:numeric});
-      else flattenMetrics(child,next,out);
+      if(numeric!==null&&typeof child!=="object")out.push({name:next.join(" ").toLowerCase(),value:numeric});else flattenMetrics(child,next,out);
     }
   }
   return out;
@@ -150,9 +148,7 @@ function metric(metrics:Array<{name:string;value:number}>,kind:"adr"|"revpar"|"o
   const patterns=kind==="adr"?[/\badr\b/i,/average daily rate/i]:kind==="revpar"?[/revpar/i,/revenue per available/i]:[/occupancy percentage/i,/occupancy percent/i,/percentage occupied/i,/occupancy rate/i,/\boccupancy\b/i];
   const matches=metrics.filter(item=>patterns.some(pattern=>pattern.test(item.name)));
   if(!matches.length)return null;
-  const best=matches.sort((a,b)=>{
-    const aExact=patterns.findIndex(pattern=>pattern.test(a.name));const bExact=patterns.findIndex(pattern=>pattern.test(b.name));return aExact-bExact;
-  })[0].value;
+  const best=matches.sort((a,b)=>patterns.findIndex(pattern=>pattern.test(a.name))-patterns.findIndex(pattern=>pattern.test(b.name)))[0].value;
   if(kind==="occupancy"&&best>=0&&best<=1)return Math.round(best*10000)/100;
   return Math.round(best*100)/100;
 }
@@ -161,54 +157,85 @@ function updatedAt(payload:unknown){
   const root=record(payload);const data=record(root?.data);return firstString(root,["updated_at","updatedAt","last_updated","lastUpdated"])||firstString(data,["updated_at","updatedAt","last_updated","lastUpdated"]);
 }
 
-async function reportCandidates(){
+function classicReportArgs(date:string){
+  const [year,month,day]=date.split("-");
+  return{report_year:year,period_start:`${month}-${day}`,period_end:`${month}-${day}`,grouping:"day"};
+}
+
+function classicResultValue(payload:unknown,date:string,key:"adr"|"revpar"|"occupancy"){
+  const root=record(payload);const rows=arr(root?.results).map(record).filter(Boolean) as JsonRecord[];
+  if(!rows.length)return null;
+  const mmdd=date.slice(5);const row=rows.find(item=>{const rowDate=firstString(item,["date"]);return rowDate===date||rowDate?.endsWith(mmdd)})||rows[0];
+  const value=numberValue(row[key]);
+  if(value===null)return null;
+  if(key==="occupancy"&&value>=0&&value<=1)return Math.round(value*10000)/100;
+  return Math.round(value*100)/100;
+}
+
+async function classicProductionMetrics(date:string){
+  const body=classicReportArgs(date);
+  const [adrResult,revparResult,occupancyResult]=await Promise.allSettled([
+    insightsRequest("/classic_reports/production_reports/adr",{method:"POST",body}),
+    insightsRequest("/classic_reports/production_reports/revpar",{method:"POST",body}),
+    insightsRequest("/classic_reports/production_reports/rooms_sold",{method:"POST",body}),
+  ]);
+  const adr=adrResult.status==="fulfilled"?classicResultValue(adrResult.value,date,"adr"):null;
+  const revpar=revparResult.status==="fulfilled"?classicResultValue(revparResult.value,date,"revpar"):null;
+  const occupancyPct=occupancyResult.status==="fulfilled"?classicResultValue(occupancyResult.value,date,"occupancy"):null;
+  return{adr,revpar,occupancyPct,errors:[adrResult,revparResult,occupancyResult].filter(result=>result.status==="rejected").map(result=>result.status==="rejected"&&result.reason instanceof Error?result.reason.message:"Cloudbeds classic report unavailable")};
+}
+
+async function reportCandidates(datasetId:number){
   const [savedPayload,stockCountryPayload,stockAllPayload,stockSearchPayload]=await Promise.all([
-    insightsRequest("/reports",{query:{limit:100,dataset_ids:[OCCUPANCY_DATASET_ID]}}).catch(()=>null),
-    insightsRequest("/stock_reports",{query:{limit:100,dataset_ids:[OCCUPANCY_DATASET_ID],property_country_only:true}}).catch(()=>null),
-    insightsRequest("/stock_reports",{query:{limit:100,dataset_ids:[OCCUPANCY_DATASET_ID],include_cloudbeds:true}}).catch(()=>null),
-    insightsRequest("/stock_reports/search",{query:{limit:100,dataset_ids:[OCCUPANCY_DATASET_ID]}}).catch(()=>null),
+    insightsRequest("/reports",{query:{limit:100,dataset_ids:[datasetId]}}).catch(()=>null),
+    insightsRequest("/stock_reports",{query:{limit:100,dataset_ids:[datasetId],property_country_only:true}}).catch(()=>null),
+    insightsRequest("/stock_reports",{query:{limit:100,dataset_ids:[datasetId],include_cloudbeds:true}}).catch(()=>null),
+    insightsRequest("/stock_reports/search",{query:{limit:100,dataset_ids:[datasetId]}}).catch(()=>null),
   ]);
   const saved=resultRows(savedPayload);
   const stock=[...resultRows(stockCountryPayload),...resultRows(stockAllPayload),...resultRows(stockSearchPayload)];
   const seen=new Set<string>();
   return [
-    ...saved.map(row=>({row,type:"SAVED_REPORT" as const})),
-    ...stock.map(row=>({row,type:"STOCK_REPORT" as const})),
-  ].filter(item=>{
-    const id=reportId(item.row);if(!id)return false;const key=`${item.type}:${id}`;if(seen.has(key))return false;seen.add(key);return true;
-  }).sort((a,b)=>reportScore(b.row)-reportScore(a.row));
+    ...saved.map(row=>({row,type:"SAVED_REPORT" as const,datasetId})),
+    ...stock.map(row=>({row,type:"STOCK_REPORT" as const,datasetId})),
+  ].filter(item=>{const id=reportId(item.row);if(!id)return false;const key=`${item.type}:${id}`;if(seen.has(key))return false;seen.add(key);return true}).sort((a,b)=>reportScore(b.row)-reportScore(a.row));
 }
 
-async function runCandidate(item:{row:JsonRecord;type:"SAVED_REPORT"|"STOCK_REPORT"},date:string){
+async function runCandidate(item:{row:JsonRecord;type:"SAVED_REPORT"|"STOCK_REPORT";datasetId:number},date:string){
   const id=reportId(item.row)!;
   const base=item.type==="SAVED_REPORT"?"/reports":"/stock_reports";
   const structure=record(await insightsRequest(`${base}/${id}`))||item.row;
-  const body=reportBody(structure,date,item.type==="SAVED_REPORT");
+  const body=reportBody(structure,date,item.datasetId,item.type==="SAVED_REPORT");
   let result:unknown;
   if(item.type==="SAVED_REPORT"){
-    try{
-      result=await insightsRequest("/reports/query/summary",{method:"POST",query:{format:"raw",mode:"Run"},body});
-    }catch{
-      result=await insightsRequest(`/reports/${id}/summary`,{query:{format:"raw"}});
-    }
+    try{result=await insightsRequest("/reports/query/summary",{method:"POST",query:{format:"raw",mode:"Run"},body})}catch{result=await insightsRequest(`/reports/${id}/summary`,{query:{format:"raw"}})}
   }else{
-    try{
-      result=await insightsRequest(`/stock_reports/${id}/query/summary`,{method:"POST",query:{format:"raw",mode:"Run"},body});
-    }catch{
-      result=await insightsRequest(`/stock_reports/${id}/summary`,{query:{format:"raw",property_ids:[Number(PROPERTY_ID)]}});
-    }
+    try{result=await insightsRequest(`/stock_reports/${id}/query/summary`,{method:"POST",query:{format:"raw",mode:"Run"},body})}catch{result=await insightsRequest(`/stock_reports/${id}/summary`,{query:{format:"raw"}})}
   }
   const metrics=allMetrics(result);
-  return{item,id,structure,result,metrics,adr:metric(metrics,"adr"),revpar:metric(metrics,"revpar"),occupancyPct:metric(metrics,"occupancy")};
+  return{item,id,metrics,adr:metric(metrics,"adr"),revpar:metric(metrics,"revpar"),occupancyPct:metric(metrics,"occupancy")};
 }
 
 export async function getCloudbedsOccupancyInsights(date:string):Promise<CloudbedsOccupancyInsights>{
   try{
     await insightsRequest("/health");
-    const updatePayload=await insightsRequest(`/datasets/${OCCUPANCY_DATASET_ID}/updated_at`).catch(()=>null);
-    const datasetUpdatedAt=updatedAt(updatePayload);
-    const candidates=await reportCandidates();
-    if(!candidates.length)return{status:"NO_REPORT",message:"Cloudbeds Insights is connected and Occupancy dataset 4 is reachable, but no saved or Cloudbeds stock Occupancy report was returned for this property. House OS will keep ADR/RevPAR as N/A rather than estimate them.",datasetId:4,datasetUpdatedAt,sourceType:null,reportId:null,reportTitle:null,date,occupancyPct:null,adr:null,revpar:null,rawMetricNames:[]};
+    const primaryUpdated=await insightsRequest(`/datasets/${OCCUPANCY_DATASET_ID}/updated_at`).catch(()=>null);
+    const legacyUpdated=primaryUpdated?null:await insightsRequest(`/datasets/${LEGACY_OCCUPANCY_DATASET_ID}/updated_at`).catch(()=>null);
+    const datasetId=primaryUpdated?OCCUPANCY_DATASET_ID:LEGACY_OCCUPANCY_DATASET_ID;
+    const datasetUpdatedAt=updatedAt(primaryUpdated||legacyUpdated);
+
+    const classic=await classicProductionMetrics(date);
+    if(classic.adr!==null&&classic.revpar!==null){
+      return{status:"LIVE",message:"ADR and RevPAR are sourced directly from Cloudbeds production reports for the selected service date. House OS does not recalculate them from the accounting ledger.",datasetId,datasetUpdatedAt,sourceType:"CLASSIC_REPORT",reportId:null,reportTitle:"Cloudbeds Production Reports · ADR / RevPAR",date,occupancyPct:classic.occupancyPct,adr:classic.adr,revpar:classic.revpar,rawMetricNames:["classic production adr","classic production revpar",...(classic.occupancyPct!==null?["classic production occupancy"]:[])]};
+    }
+
+    let candidates=await reportCandidates(OCCUPANCY_DATASET_ID);
+    let candidateDatasetId=OCCUPANCY_DATASET_ID;
+    if(!candidates.length){candidates=await reportCandidates(LEGACY_OCCUPANCY_DATASET_ID);candidateDatasetId=LEGACY_OCCUPANCY_DATASET_ID}
+    if(!candidates.length){
+      const classicDetail=classic.errors.length?` Classic production endpoints returned: ${classic.errors.join(" | ")}.`:"";
+      return{status:"NO_REPORT",message:`Cloudbeds Insights is connected, but neither the direct production ADR/RevPAR reports nor a usable Occupancy report returned values for this property.${classicDetail}`,datasetId,datasetUpdatedAt,sourceType:null,reportId:null,reportTitle:null,date,occupancyPct:classic.occupancyPct,adr:classic.adr,revpar:classic.revpar,rawMetricNames:[]};
+    }
 
     let best:Awaited<ReturnType<typeof runCandidate>>|null=null;
     for(const candidate of candidates.slice(0,12)){
@@ -217,13 +244,13 @@ export async function getCloudbedsOccupancyInsights(date:string):Promise<Cloudbe
         const score=(result.adr!==null?3:0)+(result.revpar!==null?3:0)+(result.occupancyPct!==null?2:0)+reportScore(candidate.row)/100;
         const bestScore=best?((best.adr!==null?3:0)+(best.revpar!==null?3:0)+(best.occupancyPct!==null?2:0)+reportScore(best.item.row)/100):-1;
         if(score>bestScore)best=result;
-        if(result.adr!==null&&result.revpar!==null&&result.occupancyPct!==null)break;
+        if(result.adr!==null&&result.revpar!==null)break;
       }catch{continue}
     }
-    if(!best||best.adr===null||best.revpar===null){return{status:"NO_REPORT",message:`Cloudbeds Insights access is live and ${candidates.length} Occupancy report candidate${candidates.length===1?" was":"s were"} found, but ADR and RevPAR could not both be identified in the returned report data yet.`,datasetId:4,datasetUpdatedAt,sourceType:best?.item.type??null,reportId:best?.id??null,reportTitle:best?reportTitle(best.item.row):null,date,occupancyPct:best?.occupancyPct??null,adr:best?.adr??null,revpar:best?.revpar??null,rawMetricNames:best?.metrics.slice(0,40).map(x=>x.name)??[]};}
-    return{status:"LIVE",message:"ADR and RevPAR are sourced from Cloudbeds Insights Occupancy reporting, not recalculated by House OS.",datasetId:4,datasetUpdatedAt,sourceType:best.item.type,reportId:best.id,reportTitle:reportTitle(best.item.row),date,occupancyPct:best.occupancyPct,adr:best.adr,revpar:best.revpar,rawMetricNames:best.metrics.slice(0,40).map(x=>x.name)};
+    if(!best||best.adr===null||best.revpar===null){return{status:"NO_REPORT",message:`Cloudbeds Insights access is live and ${candidates.length} Occupancy report candidate${candidates.length===1?" was":"s were"} found, but ADR and RevPAR could not both be identified in the returned report data.`,datasetId:candidateDatasetId,datasetUpdatedAt,sourceType:best?.item.type??null,reportId:best?.id??null,reportTitle:best?reportTitle(best.item.row):null,date,occupancyPct:best?.occupancyPct??classic.occupancyPct,adr:best?.adr??classic.adr,revpar:best?.revpar??classic.revpar,rawMetricNames:best?.metrics.slice(0,40).map(x=>x.name)??[]};}
+    return{status:"LIVE",message:"ADR and RevPAR are sourced from Cloudbeds Insights reporting, not recalculated by House OS.",datasetId:candidateDatasetId,datasetUpdatedAt,sourceType:best.item.type,reportId:best.id,reportTitle:reportTitle(best.item.row),date,occupancyPct:best.occupancyPct,adr:best.adr,revpar:best.revpar,rawMetricNames:best.metrics.slice(0,40).map(x=>x.name)};
   }catch(error){
     const status=(error as Error&{status?:number}).status;const authRequired=status===401||status===403;
-    return{status:authRequired?"AUTH_REQUIRED":"UNAVAILABLE",message:authRequired?"The Cloudbeds credential cannot read Data Insights Occupancy. Enable Data Insights Occupancy · Read on the credential.":error instanceof Error?error.message:"Cloudbeds Insights unavailable.",datasetId:4,datasetUpdatedAt:null,sourceType:null,reportId:null,reportTitle:null,date,occupancyPct:null,adr:null,revpar:null,rawMetricNames:[]};
+    return{status:authRequired?"AUTH_REQUIRED":"UNAVAILABLE",message:authRequired?"The Cloudbeds credential cannot read Data Insights Occupancy. Enable Data Insights Occupancy · Read on the credential.":error instanceof Error?error.message:"Cloudbeds Insights unavailable.",datasetId:OCCUPANCY_DATASET_ID,datasetUpdatedAt:null,sourceType:null,reportId:null,reportTitle:null,date,occupancyPct:null,adr:null,revpar:null,rawMetricNames:[]};
   }
 }
