@@ -7,6 +7,7 @@ import "./owner311.css";
 import "./guest-intelligence-311.css";
 import "./quick-actions.css";
 import "./access.css";
+import "./strict311.css";
 import { AccessGate } from "@/components/AccessGate";
 import { HouseRuntimeProvider } from "@/components/HouseRuntime";
 import { Shell } from "@/components/Shell";
