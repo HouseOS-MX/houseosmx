@@ -9,12 +9,14 @@ import "./quick-actions.css";
 import "./access.css";
 import "./strict311.css";
 import "./parity-fixes.css";
+import "./tools.css";
 import { AccessGate } from "@/components/AccessGate";
 import { HouseRuntimeProvider } from "@/components/HouseRuntime";
+import { ToolsRuntimeProvider } from "@/components/ToolsRuntime";
 import { Shell } from "@/components/Shell";
 
 export const metadata: Metadata = { title:"House OS", description:"Configurable hospitality operating system" };
 
 export default function RootLayout({children}:{children:React.ReactNode}){
-  return <html lang="en"><body><AccessGate><HouseRuntimeProvider><Shell>{children}</Shell></HouseRuntimeProvider></AccessGate></body></html>;
+  return <html lang="en"><body><AccessGate><HouseRuntimeProvider><ToolsRuntimeProvider><Shell>{children}</Shell></ToolsRuntimeProvider></HouseRuntimeProvider></AccessGate></body></html>;
 }
