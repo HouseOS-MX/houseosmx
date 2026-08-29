@@ -121,6 +121,7 @@ export interface RuntimeState {
   roomControls:Record<string,RoomOperatingControl>;
   simulationRoomSignals:Record<string,RoomState>;
   eventControls:Record<string,EventReadiness>;
+  simulationEventSignals:Record<string,EventReadiness>;
   exceptions:OperationalException[];
   tasks:TaskInstance[];
   eventItems:EventItem[];
