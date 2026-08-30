@@ -1,27 +1,19 @@
 import {getSharedDocument,saveSharedDocument,type StoredUser} from "@/server/house-store";
-import {controlItemsFromRuntime,activeControlItems,type ControlItem} from "@/domain/control-item";
+import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
+import {controlItemsFromRuntime,activeControlItems,controlItemFromCloudbeds,type ControlItem} from "@/domain/control-item";
+import {defaultCloudbedsWorkState,normalizeCloudbedsWorkRecord,workRisk,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import {evaluateEscalation,escalationRank,type ControlAcknowledgement} from "@/domain/escalation";
 import type {RuntimeState} from "@/domain/types";
-
 type ControlState={acknowledgements:Record<string,ControlAcknowledgement>};
 const normalizeControl=(value:unknown):ControlState=>{if(!value||typeof value!=="object"||Array.isArray(value))return{acknowledgements:{}};const row=value as Record<string,unknown>;const raw=row.acknowledgements&&typeof row.acknowledgements==="object"&&!Array.isArray(row.acknowledgements)?row.acknowledgements as Record<string,ControlAcknowledgement>:{};return{acknowledgements:raw};};
-
 export type ControlQueueItem=ControlItem&{escalation:ReturnType<typeof evaluateEscalation>};
-export type ControlQueue={ok:true;asOf:string;houseRevision:number;controlRevision:number;items:ControlQueueItem[];counts:{open:number;critical:number;high:number;escalated:number;unacknowledged:number}};
-
+export type ControlQueue={ok:true;asOf:string;houseRevision:number;controlRevision:number;cloudbedsStatus:"LIVE"|"UNAVAILABLE";items:ControlQueueItem[];counts:{open:number;critical:number;high:number;escalated:number;unacknowledged:number;housekeeping:number}};
+function riskAdjusted(item:ControlItem,risk:ReturnType<typeof workRisk>){return{...item,priority:risk==="OVERDUE"||risk==="CRITICAL"?"CRITICAL" as const:risk==="AT_RISK"?"HIGH" as const:item.priority};}
 export async function getControlQueue():Promise<ControlQueue>{
-  const [houseDoc,controlDoc]=await Promise.all([getSharedDocument("house"),getSharedDocument("control")]);
-  const runtime=(houseDoc?.state||null) as RuntimeState|null;const control=normalizeControl(controlDoc?.state);
-  const base=runtime?activeControlItems(controlItemsFromRuntime(runtime)):[];
-  const items=base.map(item=>({...item,escalation:evaluateEscalation(item,control.acknowledgements[item.id])})).sort((a,b)=>escalationRank(b.escalation.level)-escalationRank(a.escalation.level)||({CRITICAL:4,HIGH:3,NORMAL:2,LOW:1}[b.priority]-({CRITICAL:4,HIGH:3,NORMAL:2,LOW:1}[a.priority]))||a.deadline.localeCompare(b.deadline));
-  return{ok:true,asOf:new Date().toISOString(),houseRevision:houseDoc?.revision||0,controlRevision:controlDoc?.revision||0,items,counts:{open:items.length,critical:items.filter(x=>x.priority==="CRITICAL").length,high:items.filter(x=>x.priority==="HIGH").length,escalated:items.filter(x=>x.escalation.level!=="NONE").length,unacknowledged:items.filter(x=>x.escalation.level!=="NONE"&&!x.escalation.acknowledged).length}};
+  const [houseDoc,controlDoc,cloudbedsResult]=await Promise.all([getSharedDocument("house"),getSharedDocument("control"),getCloudbedsOperationsQueue().then(value=>({ok:true as const,value})).catch(()=>({ok:false as const,value:null}))]);
+  const runtime=(houseDoc?.state||null) as RuntimeState|null,control=normalizeControl(controlDoc?.state);let base:ControlItem[]=runtime?activeControlItems(controlItemsFromRuntime(runtime)):[];let housekeepingCount=0;
+  if(cloudbedsResult.ok&&cloudbedsResult.value){const queue=cloudbedsResult.value,workDoc=await getSharedDocument(`housekeeping-${queue.date}`),work=normalizeCloudbedsWorkRecord(workDoc?.state);const active=[...queue.turnover,...queue.arrivalReadiness.filter(item=>item.kind==="RECONCILE")];const hk=active.map(item=>{const state:CloudbedsWorkState=work[item.id]||defaultCloudbedsWorkState();return riskAdjusted(controlItemFromCloudbeds(item,state),workRisk(item,state.status));}).filter(item=>!["VERIFIED","RESOLVED"].includes(item.status));housekeepingCount=hk.length;base=[...base,...hk];}
+  const dedupe=new Map<string,ControlItem>();for(const item of base){const existing=dedupe.get(item.id);if(!existing||({CRITICAL:4,HIGH:3,NORMAL:2,LOW:1}[item.priority]>({CRITICAL:4,HIGH:3,NORMAL:2,LOW:1}[existing.priority])))dedupe.set(item.id,item);}const items=[...dedupe.values()].map(item=>({...item,escalation:evaluateEscalation(item,control.acknowledgements[item.id])})).sort((a,b)=>escalationRank(b.escalation.level)-escalationRank(a.escalation.level)||({CRITICAL:4,HIGH:3,NORMAL:2,LOW:1}[b.priority]-({CRITICAL:4,HIGH:3,NORMAL:2,LOW:1}[a.priority]))||a.deadline.localeCompare(b.deadline));
+  return{ok:true,asOf:new Date().toISOString(),houseRevision:houseDoc?.revision||0,controlRevision:controlDoc?.revision||0,cloudbedsStatus:cloudbedsResult.ok?"LIVE":"UNAVAILABLE",items,counts:{open:items.length,critical:items.filter(x=>x.priority==="CRITICAL").length,high:items.filter(x=>x.priority==="HIGH").length,escalated:items.filter(x=>x.escalation.level!=="NONE").length,unacknowledged:items.filter(x=>x.escalation.level!=="NONE"&&!x.escalation.acknowledged).length,housekeeping:housekeepingCount}};
 }
-
-export async function acknowledgeControl(controlId:string,user:StoredUser,note?:string){
-  if(!controlId.trim())throw new Error("controlId is required.");
-  for(let attempt=0;attempt<2;attempt++){
-    const current=await getSharedDocument("control");const state=normalizeControl(current?.state);const ack:ControlAcknowledgement={controlId,acknowledgedAt:new Date().toISOString(),acknowledgedBy:user.displayName,note:note?.trim()||undefined};
-    const next={acknowledgements:{...state.acknowledgements,[controlId]:ack}};const saved=await saveSharedDocument("control",next,current?.revision||0,user.displayName);if(saved.ok)return ack;
-  }
-  throw new Error("Control acknowledgement changed on another device. Try again.");
-}
+export async function acknowledgeControl(controlId:string,user:StoredUser,note?:string){if(!controlId.trim())throw new Error("controlId is required.");for(let attempt=0;attempt<2;attempt++){const current=await getSharedDocument("control"),state=normalizeControl(current?.state),ack:ControlAcknowledgement={controlId,acknowledgedAt:new Date().toISOString(),acknowledgedBy:user.displayName,note:note?.trim()||undefined},next={acknowledgements:{...state.acknowledgements,[controlId]:ack}},saved=await saveSharedDocument("control",next,current?.revision||0,user.displayName);if(saved.ok)return ack;}throw new Error("Control acknowledgement changed on another device. Try again.");}
