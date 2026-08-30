@@ -1,7 +1,7 @@
 import {cookies} from "next/headers";
 import {getSharedDocument,saveSharedDocument,sessionUser} from "@/server/house-store";
 export const runtime="nodejs";
-const fixedScopes=new Set(["house","tools"]);
+const fixedScopes=new Set(["house","tools","control","access"]);
 const housekeepingScope=/^housekeeping-\d{4}-\d{2}-\d{2}$/;
 const allowedScope=(scope:string)=>fixedScopes.has(scope)||housekeepingScope.test(scope);
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
