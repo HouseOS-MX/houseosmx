@@ -8,6 +8,7 @@ export type SourceKey=
   |"HOUSE_OS_USER_INPUT"
   |"HOUSE_OS_DATABASE"
   |"PARROT"
+  |"WHATSAPP"
   |"DIAMO";
 
 export type SourceDefinition={
@@ -35,9 +36,10 @@ export const sourceRegistry:Record<SourceKey,SourceDefinition>={
   CLOUDBEDS_REPORTING:{key:"CLOUDBEDS_REPORTING",label:"Cloudbeds Reporting",state:"LIVE",authoritativeFor:["ADR","RevPAR","reporting occupancy","room revenue","total revenue","month-to-date reporting","forward production"],notes:"Management reporting values must reconcile to Cloudbeds reporting definitions.",expectedFreshnessSeconds:900},
   CLOUDBEDS_ACCOUNTING:{key:"CLOUDBEDS_ACCOUNTING",label:"Cloudbeds Accounting",state:"LIVE",authoritativeFor:["cash collected","refunds","payment mix","deposit balance","raw ledger diagnostics"],notes:"Accounting is cash and ledger truth; unreconciled ledger revenue is diagnostic only.",expectedFreshnessSeconds:900},
   HOUSE_OS_USER_INPUT:{key:"HOUSE_OS_USER_INPUT",label:"House OS recorded data",state:"PARTIAL",authoritativeFor:["verified user-entered operational records"],notes:"Only persisted records created by an identified user may be presented as real. Seed/demo state must never be promoted as operating truth.",expectedFreshnessSeconds:120},
-  HOUSE_OS_DATABASE:{key:"HOUSE_OS_DATABASE",label:"House OS managed database",state:"LIVE",authoritativeFor:["shared operational state","users","sessions","handover continuity","control acknowledgements"],notes:"Hosted House OS requires managed storage; local SQLite is a development fallback only.",expectedFreshnessSeconds:30},
-  PARROT:{key:"PARROT",label:"Parrot",state:"NOT_AVAILABLE_YET",authoritativeFor:["guest communications and messaging-derived intelligence once connected"],notes:"Show Not available yet until the integration is connected and validated."},
-  DIAMO:{key:"DIAMO",label:"Diamo",state:"NOT_AVAILABLE_YET",authoritativeFor:["pricing","pickup","pace","market-position intelligence once connected"],notes:"Show Not available yet until production data access is confirmed."},
+  HOUSE_OS_DATABASE:{key:"HOUSE_OS_DATABASE",label:"House OS managed database",state:"LIVE",authoritativeFor:["shared operational state","users","sessions","handover continuity","control acknowledgements","access assignments","audit ledger"],notes:"Hosted House OS requires managed storage; local SQLite is a development fallback only.",expectedFreshnessSeconds:30},
+  PARROT:{key:"PARROT",label:"Parrot",state:"NOT_AVAILABLE_YET",authoritativeFor:["guest communications and messaging-derived intelligence once connected"],notes:"Adapter boundary is reserved. Show Not available yet until the integration is connected and validated."},
+  WHATSAPP:{key:"WHATSAPP",label:"WhatsApp",state:"NOT_AVAILABLE_YET",authoritativeFor:["operational notification delivery and approved guest/staff messaging once connected"],notes:"Escalations exist inside House OS today. WhatsApp delivery remains pending and must never be represented as sent before the adapter is live."},
+  DIAMO:{key:"DIAMO",label:"Diamo",state:"NOT_AVAILABLE_YET",authoritativeFor:["pricing","pickup","pace","market-position intelligence once connected"],notes:"Adapter boundary is reserved. Show Not available yet until production data access is confirmed."},
 };
 
 export function sourceLabel(key:SourceKey){return sourceRegistry[key].label}
