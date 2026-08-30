@@ -1,6 +1,6 @@
 import {cookies} from "next/headers";
 import {sessionUser} from "@/server/house-store";
-import {getCloudbedsTodaySnapshot} from "@/server/cloudbeds";
+import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -11,8 +11,8 @@ export async function GET(){
   const user=await sessionUser(store.get(COOKIE)?.value);
   if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401,headers:{"cache-control":"no-store"}});
   try{
-    const snapshot=await getCloudbedsTodaySnapshot();
-    return Response.json(snapshot,{status:200,headers:{"cache-control":"no-store"}});
+    const result=await getCanonicalCloudbedsToday();
+    return Response.json({...result.data,sync:result.sync},{status:200,headers:{"cache-control":"no-store"}});
   }catch(error){
     return Response.json({ok:false,source:"cloudbeds",error:error instanceof Error?error.message:"Cloudbeds snapshot failed."},{status:502,headers:{"cache-control":"no-store"}});
   }
