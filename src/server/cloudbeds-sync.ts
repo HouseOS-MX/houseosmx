@@ -15,7 +15,9 @@ export async function getCanonicalCloudbedsToday(force=false){
 export async function getCanonicalCloudbedsFinance(force=false){
   return getCanonicalData<CloudbedsFinancialPulse>({domain:"finance-today",source:"CLOUDBEDS_REPORTING+CLOUDBEDS_ACCOUNTING",propertyId:PROPERTY_ID,ttlMs:60_000,staleIfErrorMs:30*60_000,force,serviceDate,loader:async()=>{
     const operational=await getCanonicalCloudbedsToday(force);
-    return getCloudbedsFinancialPulse(operational.data);
+    const pulse=await getCloudbedsFinancialPulse();
+    const snapshot=operational.data;
+    return{...pulse,date:snapshot.date,property:snapshot.property,operations:{occupancyPct:snapshot.counts.occupancyPct,occupiedUnits:snapshot.counts.occupiedUnits,bookedUnits:snapshot.counts.bookedUnits,availableUnits:snapshot.counts.availableUnits,pendingArrivalUnits:snapshot.counts.pendingArrivalUnits,pendingDepartureUnits:snapshot.counts.pendingDepartureUnits}};
   }});
 }
 
