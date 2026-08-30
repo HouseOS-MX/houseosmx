@@ -1,4 +1,4 @@
-import type {StoredUser} from "@/server/house-store";
+import {listUsers,type StoredUser} from "@/server/house-store";
 import type {UiRole} from "@/domain/types";
 import {masterAccessProfile,rolePermissionDraft,hasPermission,hasPropertyAccess,type AccessProfile,type Permission} from "@/config/access/permissions";
 import {getUserAccessAssignment} from "@/server/access-assignments";
@@ -8,16 +8,27 @@ export function isUiRole(value:string):value is UiRole{return Object.prototype.h
 
 export function accessProfileForUser(user:StoredUser):AccessProfile|null{
   if(!isUiRole(user.role))return null;
-  const buildMasterMode=process.env.HOUSEOS_BUILD_MASTER_MODE!=="false";
-  if(user.role==="Owner"||(buildMasterMode&&user.role==="General Manager"))return masterAccessProfile;
   return{id:`role-${user.role.toLowerCase().replaceAll(" ","-")}`,label:`${user.role} default`,mode:"ROLE",permissions:rolePermissionDraft[user.role],properties:[PROPERTY_ID]};
 }
 
+async function isBootstrapMaster(user:StoredUser){
+  const users=await listUsers();
+  const first=[...users].sort((a,b)=>a.createdAt.localeCompare(b.createdAt))[0];
+  return Boolean(first&&first.id===user.id);
+}
+
 export async function resolvedAccessProfileForUser(user:StoredUser):Promise<AccessProfile|null>{
-  const base=accessProfileForUser(user);if(!base||base.permissions==="ALL")return base;
-  const assignment=await getUserAccessAssignment(user.id);if(!assignment)return base;
-  const permissions=assignment.permissions==="ROLE_DEFAULT"?base.permissions:assignment.permissions;
-  return{id:`user-${user.id}`,label:`${user.displayName} access`,mode:"USER",permissions,properties:assignment.properties};
+  const base=accessProfileForUser(user);if(!base)return null;
+  const assignment=await getUserAccessAssignment(user.id);
+  if(assignment){
+    const permissions=assignment.permissions==="ROLE_DEFAULT"?base.permissions:assignment.permissions;
+    return{id:`user-${user.id}`,label:`${user.displayName} access`,mode:"USER",permissions,properties:assignment.properties};
+  }
+  // The first authenticated House OS account is the permanent bootstrap/master
+  // administrator. This preserves unrestricted build/owner access without
+  // granting every General Manager master privileges.
+  if(await isBootstrapMaster(user))return masterAccessProfile;
+  return base;
 }
 
 export function userHasPermission(user:StoredUser,permission:Permission){const profile=accessProfileForUser(user);return Boolean(profile&&hasPermission(profile,permission))}
