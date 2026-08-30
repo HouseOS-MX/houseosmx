@@ -8,9 +8,14 @@ export function isUiRole(value:string):value is UiRole{return Object.prototype.h
 
 export function accessProfileForUser(user:StoredUser):AccessProfile|null{
   if(!isUiRole(user.role))return null;
-  // During the build stage, authenticated Owner accounts are the master profile.
-  // Individual master bindings can replace this once the user hierarchy is approved.
-  if(user.role==="Owner")return masterAccessProfile;
+  // Build-stage compatibility: the original bootstrap route created the first
+  // administrator as General Manager even though the agreed build profile is
+  // the unrestricted Mario / Atlas master profile. Until individual user
+  // assignments are activated, Owner and the bootstrap General Manager retain
+  // master access. Set HOUSEOS_BUILD_MASTER_MODE=false when the real user-level
+  // permission matrix is ready to enforce.
+  const buildMasterMode=process.env.HOUSEOS_BUILD_MASTER_MODE!=="false";
+  if(user.role==="Owner"||(buildMasterMode&&user.role==="General Manager"))return masterAccessProfile;
   return{id:`role-${user.role.toLowerCase().replaceAll(" ","-")}`,label:`${user.role} default`,mode:"ROLE",permissions:rolePermissionDraft[user.role],properties:[PROPERTY_ID]};
 }
 
