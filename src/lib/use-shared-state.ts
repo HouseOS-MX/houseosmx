@@ -12,7 +12,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   const pendingKey=`${storageKey}:pending:${scope}`;const prepare=(value:T)=>options.prepareRemote?options.prepareRemote(value):value;
   useEffect(()=>{stateRef.current=state},[state]);
   const persistLocal=(value:T)=>{try{window.localStorage.setItem(storageKey,JSON.stringify(value));}catch{}};
-  const queuePending=(value:T)=>{persistLocal(value);try{window.localStorage.setItem(pendingKey,JSON.stringify(value));}catch{};};
+  const queuePending=(value:T)=>{persistLocal(value);try{window.localStorage.setItem(pendingKey,JSON.stringify(value));}catch{}};
   const clearPending=()=>{try{window.localStorage.removeItem(pendingKey);}catch{}};
   const readPending=()=>{try{const raw=window.localStorage.getItem(pendingKey);return raw?options.normalize(JSON.parse(raw)):null;}catch{return null;}};
 
@@ -62,11 +62,31 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   },[state,scope,storageKey]);
 
   useEffect(()=>{
-    const timer=window.setInterval(async()=>{if(!hydratedRef.current||dirtyRef.current||committingRef.current)return;try{
-      const pending=readPending();const response=await fetch(`/api/shared/${scope}`,{cache:"no-store"});if(!response.ok)return;const remote=await response.json() as Envelope<T>;
-      if(pending){const merged=options.mergeRemote&&remote.state!==null?options.mergeRemote(remote.state,pending):pending;const prepared=prepare(merged);const write=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepared,expectedRevision:remote.revision})});if(write.ok){const saved=await write.json() as Envelope<T>;revisionRef.current=saved.revision;lastRemoteRef.current=JSON.stringify(prepared);stateRef.current=merged;setState(merged);persistLocal(merged);clearPending();setSync({status:"SYNCED",revision:saved.revision,updatedBy:saved.updatedBy||undefined,updatedAt:saved.updatedAt||undefined,pendingOffline:false});}else if(write.status===409)setSync(s=>({...s,status:"CONFLICT",message:"Queued offline changes conflict with a newer server revision.",pendingOffline:true}));return;}
-      if(remote.state===null||remote.revision<=revisionRef.current)return;const merged=options.mergeRemote?options.mergeRemote(remote.state,stateRef.current):options.normalize(remote.state),json=JSON.stringify(prepare(merged));revisionRef.current=remote.revision;lastRemoteRef.current=json;stateRef.current=merged;setState(merged);persistLocal(merged);setSync({status:"SYNCED",revision:remote.revision,updatedBy:remote.updatedBy||undefined,updatedAt:remote.updatedAt||undefined,pendingOffline:false});
-    }catch{setSync(s=>s.status==="SAVING"?s:{...s,status:"OFFLINE",message:"Connection unavailable; local state is preserved.",pendingOffline:Boolean(readPending())}));}},1500);
+    const timer=window.setInterval(async()=>{
+      if(!hydratedRef.current||dirtyRef.current||committingRef.current)return;
+      try{
+        const pending=readPending();
+        const response=await fetch(`/api/shared/${scope}`,{cache:"no-store"});
+        if(!response.ok)return;
+        const remote=await response.json() as Envelope<T>;
+        if(pending){
+          const merged=options.mergeRemote&&remote.state!==null?options.mergeRemote(remote.state,pending):pending;
+          const prepared=prepare(merged);
+          const write=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepared,expectedRevision:remote.revision})});
+          if(write.ok){
+            const saved=await write.json() as Envelope<T>;revisionRef.current=saved.revision;lastRemoteRef.current=JSON.stringify(prepared);stateRef.current=merged;setState(merged);persistLocal(merged);clearPending();setSync({status:"SYNCED",revision:saved.revision,updatedBy:saved.updatedBy||undefined,updatedAt:saved.updatedAt||undefined,pendingOffline:false});
+          }else if(write.status===409){
+            setSync(s=>({...s,status:"CONFLICT",message:"Queued offline changes conflict with a newer server revision.",pendingOffline:true}));
+          }
+          return;
+        }
+        if(remote.state===null||remote.revision<=revisionRef.current)return;
+        const merged=options.mergeRemote?options.mergeRemote(remote.state,stateRef.current):options.normalize(remote.state),json=JSON.stringify(prepare(merged));
+        revisionRef.current=remote.revision;lastRemoteRef.current=json;stateRef.current=merged;setState(merged);persistLocal(merged);setSync({status:"SYNCED",revision:remote.revision,updatedBy:remote.updatedBy||undefined,updatedAt:remote.updatedAt||undefined,pendingOffline:false});
+      }catch{
+        setSync(s=>s.status==="SAVING"?s:{...s,status:"OFFLINE",message:"Connection unavailable; local state is preserved.",pendingOffline:Boolean(readPending())});
+      }
+    },1500);
     return()=>window.clearInterval(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[scope]);
