@@ -2,6 +2,7 @@
 
 import {useEffect,useMemo,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
+import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
 import {compareCloudbedsWork,defaultCloudbedsWorkState,workLocation,workRisk,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 
@@ -23,7 +24,7 @@ export default function HousekeepingPage(){
   const [mobileStage,setMobileStage]=useState<Stage>("cleaning");
   const sharedDate=queue?.date||state.operatingDate;
   const {work,commitWork,sync}=useCloudbedsWorkState(sharedDate);
-  const canInspect=state.role==="General Manager"||state.role==="Owner";
+  const blockedUnitIDs=useMemo(()=>openBedBlockUnitIds(state.guestCases),[state.guestCases]);
 
   useEffect(()=>{
     let active=true;
@@ -39,10 +40,10 @@ export default function HousekeepingPage(){
   const sameDay=sorted(cleaning.filter(x=>x.priority==="SAME_DAY_ARRIVAL"));
   const reconcile=useMemo(()=>queue?[...queue.turnover,...queue.arrivalReadiness].filter(x=>x.kind==="RECONCILE"):[],[queue]);
   const submitted=sorted(cleaning.filter(x=>(work[x.id]?.status??"OPEN")==="SUBMITTED"));
-  const verified=sorted(cleaning.filter(x=>(work[x.id]?.status??"OPEN")==="VERIFIED"));
+  const verified=sorted(cleaning.filter(x=>(work[x.id]?.status??"OPEN")==="VERIFIED"&&(!x.roomID||!blockedUnitIDs.has(x.roomID))));
   const actionable=sorted(cleaning.filter(x=>!["SUBMITTED","VERIFIED"].includes(work[x.id]?.status??"OPEN")));
-  const pendingSameDay=sameDay.filter(x=>(work[x.id]?.status??"OPEN")!=="VERIFIED");
-  const riskRows=cleaning.filter(item=>{const s=work[item.id]?.status??"OPEN";return s!=="VERIFIED"&&["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,s))});
+  const pendingSameDay=sameDay.filter(x=>(work[x.id]?.status??"OPEN")!=="VERIFIED"||(x.roomID?blockedUnitIDs.has(x.roomID):false));
+  const riskRows=cleaning.filter(item=>{const s=work[item.id]?.status??"OPEN";return (item.roomID?blockedUnitIDs.has(item.roomID):false)||s!=="VERIFIED"&&["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,s))});
 
   const makeGroups=(rows:CloudbedsWorkItem[])=>{
     const map=new Map<string,RoomGroup>();
@@ -72,6 +73,7 @@ export default function HousekeepingPage(){
   const start=async(item:CloudbedsWorkItem)=>{
     resetMessages();setTransitioning(item.id);
     try{
+      if(item.roomID&&blockedUnitIDs.has(item.roomID))throw new Error(`${workTitle(item)} is blocked by a wrong-bed discrepancy. Front Desk must reconcile the physical assignment first.`);
       await commitWork(item.id,current=>{
         if(current.status!=="OPEN"&&current.status!=="REJECTED")throw new Error(`${workTitle(item)} cannot be started from ${current.status.replaceAll("_"," ")}.`);
         return{...current,status:"IN_PROGRESS",rejectionReason:undefined};
@@ -85,40 +87,14 @@ export default function HousekeepingPage(){
   const submitForInspection=async(item:CloudbedsWorkItem)=>{
     resetMessages();setTransitioning(item.id);
     try{
+      if(item.roomID&&blockedUnitIDs.has(item.roomID))throw new Error(`${workTitle(item)} is blocked by a wrong-bed discrepancy. Front Desk must reconcile the physical assignment first.`);
       await commitWork(item.id,current=>{
         if(current.status!=="IN_PROGRESS")throw new Error(`${workTitle(item)} is ${current.status.replaceAll("_"," ")}, not IN PROGRESS. Start the turnover before submitting it.`);
         return{...current,status:"SUBMITTED",rejectionReason:undefined};
       });
-      setActionNotice(`${workTitle(item)} · submitted for inspection and synced`);
-      addAudit("CLOUDBEDS_WORK",`Housekeeping submitted turnover · ${workTitle(item)}`);
-    }catch(err){setActionError(err instanceof Error?err.message:"Could not submit turnover for inspection.")}
-    finally{setTransitioning(null)}
-  };
-
-  const verifyReady=async(item:CloudbedsWorkItem)=>{
-    resetMessages();setTransitioning(item.id);
-    try{
-      await commitWork(item.id,current=>{
-        if(current.status!=="SUBMITTED")throw new Error(`${workTitle(item)} is no longer awaiting inspection.`);
-        return{...current,status:"VERIFIED",verifier:state.role,rejectionReason:undefined};
-      });
-      setActionNotice(`${workTitle(item)} · VERIFIED READY`);
-      addAudit("CLOUDBEDS_VERIFY",`${workTitle(item)} turnover VERIFIED READY · verifier ${state.role} · reservation ${item.reservationID}`);
-    }catch(err){setActionError(err instanceof Error?err.message:"Could not verify turnover.")}
-    finally{setTransitioning(null)}
-  };
-
-  const rejectInspection=async(item:CloudbedsWorkItem)=>{
-    const reason=window.prompt("Why is this room / bed not ready?","Acceptance criterion not achieved");if(reason===null)return;
-    resetMessages();setTransitioning(item.id);
-    try{
-      await commitWork(item.id,current=>{
-        if(current.status!=="SUBMITTED")throw new Error(`${workTitle(item)} is no longer awaiting inspection.`);
-        return{...current,status:"REJECTED",verifier:state.role,rejectionReason:reason.trim()||"Acceptance criterion not achieved"};
-      });
-      setActionNotice(`${workTitle(item)} · rejected and returned to Cleaning`);
-      addAudit("CLOUDBEDS_REJECT",`${workTitle(item)} turnover rejected · verifier ${state.role} · ${reason.trim()||"Acceptance criterion not achieved"}`);
-    }catch(err){setActionError(err instanceof Error?err.message:"Could not reject turnover.")}
+      setActionNotice(`${workTitle(item)} · submitted for Front Desk verification and synced`);
+      addAudit("CLOUDBEDS_WORK",`Housekeeping submitted turnover for Front Desk verification · ${workTitle(item)}`);
+    }catch(err){setActionError(err instanceof Error?err.message:"Could not submit turnover for verification.")}
     finally{setTransitioning(null)}
   };
 
@@ -127,18 +103,21 @@ export default function HousekeepingPage(){
     const risk=workRisk(item,s.status);
     const arrivalText=item.priority==="SAME_DAY_ARRIVAL"?(item.etaKnown&&item.nextArrivalTime?`NEXT ARRIVAL · ${item.nextArrivalTime}`:`NEXT ARRIVAL · ETA UNKNOWN · OPERATING DEADLINE ${item.arrivalDeadline||"14:00"}`):null;
     const busy=transitioning===item.id;
+    const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID));
     return <div className={`hk-work311 hk-work-${mode}311 ${item.priority==="SAME_DAY_ARRIVAL"?"priority":""} ${s.status.toLowerCase()} risk-${risk.toLowerCase().replaceAll("_","-")}`} key={item.id}>
-      <div className="hk-head311"><div><b>{workTitle(item)}</b><small className="hk-location311">{workLocation(item)}</small></div><span className="hk-item-state311">{busy?"SAVING":s.status.replaceAll("_"," ")}</span></div>
+      <div className="hk-head311"><div><b>{workTitle(item)}</b><small className="hk-location311">{workLocation(item)}</small></div><span className="hk-item-state311">{blocked?"BLOCKED":busy?"SAVING":s.status.replaceAll("_"," ")}</span></div>
       {arrivalText&&<div className={`hk-arrival311 ${risk.toLowerCase().replaceAll("_","-")}`}><b>{arrivalText}</b><span>{riskLabel(risk)}</span></div>}
       <p className="hk-outcome311">{item.outcome}</p>
       <div className="hk-meta311"><span>{item.dueAt}</span><span>{item.housekeepingCondition?`PMS · ${item.housekeepingCondition.toUpperCase()}`:"PMS LIVE"}</span><span>{item.mappingConfidence?.replaceAll("_"," ")||"MAPPED"}</span>{item.nextGuest&&<span>Next · {item.nextGuest}</span>}{s.updatedBy&&<span>UPDATED · {s.updatedBy}</span>}</div>
-      {s.rejectionReason&&<p className="hk-rejection311"><strong>Returned:</strong> {s.rejectionReason}</p>}
+      {blocked&&<p className="hk-rejection311"><strong>Front Desk block:</strong> wrong-bed / physical assignment discrepancy must be reconciled before turnover work or READY release.</p>}
+      {!blocked&&s.rejectionReason&&<p className="hk-rejection311"><strong>Returned:</strong> {s.rejectionReason}</p>}
       <div className="hk-actions311">
-        {["OPEN","REJECTED"].includes(s.status)&&<button type="button" className="btn primary" disabled={busy} onClick={()=>void start(item)}>{busy?"Starting…":"Start"}</button>}
-        {s.status==="IN_PROGRESS"&&<button type="button" className="btn primary" disabled={busy} onClick={()=>void submitForInspection(item)}>{busy?"Submitting…":"Submit for inspection"}</button>}
-        {s.status==="SUBMITTED"&&canInspect&&<><button type="button" className="btn hk-verify-btn311" disabled={busy} onClick={()=>void verifyReady(item)}>{busy?"Saving…":"✓ Verify ready"}</button><button type="button" className="btn hk-reject-btn311" disabled={busy} onClick={()=>void rejectInspection(item)}>↩ Reject</button></>}
-        {s.status==="SUBMITTED"&&!canInspect&&<span className="btn hk-awaiting311">Inspection queued · manager verification</span>}
-        {s.status==="VERIFIED"&&<span className="btn hk-ready-btn311">✓ Verified ready</span>}
+        {blocked?<span className="btn hk-awaiting311">Front Desk reconciliation required</span>:<>
+          {["OPEN","REJECTED"].includes(s.status)&&<button type="button" className="btn primary" disabled={busy} onClick={()=>void start(item)}>{busy?"Starting…":"Start"}</button>}
+          {s.status==="IN_PROGRESS"&&<button type="button" className="btn primary" disabled={busy} onClick={()=>void submitForInspection(item)}>{busy?"Submitting…":"Submit for verification"}</button>}
+          {s.status==="SUBMITTED"&&<span className="btn hk-awaiting311">Waiting for Front Desk verification</span>}
+          {s.status==="VERIFIED"&&<span className="btn hk-ready-btn311">✓ Verified ready</span>}
+        </>}
       </div>
     </div>;
   };
@@ -149,13 +128,14 @@ export default function HousekeepingPage(){
     const floor=room.floor?`Floor ${room.floor}`:"Floor —";const number=room.roomNumber?`Room ${String(room.roomNumber).padStart(2,"0")}`:"Room —";
     const hasInProgress=room.items.some(item=>(work[item.id]?.status??"OPEN")==="IN_PROGRESS");
     const hasRejected=room.items.some(item=>(work[item.id]?.status??"OPEN")==="REJECTED");
-    const stageLabel=mode==="inspection"?"INSPECTION DUE":hasInProgress?"IN CLEANING":hasRejected?"RETURNED":"CLEAN NOW";
+    const hasBlocked=room.items.some(item=>Boolean(item.roomID&&blockedUnitIDs.has(item.roomID)));
+    const stageLabel=hasBlocked?"FRONT DESK BLOCK":mode==="inspection"?"VERIFICATION DUE":hasInProgress?"IN CLEANING":hasRejected?"RETURNED":"CLEAN NOW";
     const deadlineItem=room.items.find(item=>item.priority==="SAME_DAY_ARRIVAL");
     const deadline=deadlineItem?(deadlineItem.etaKnown&&deadlineItem.nextArrivalTime?deadlineItem.nextArrivalTime:deadlineItem.arrivalDeadline||"14:00"):null;
     return <div className={`hk-room-group311 ${mode} risk-level-${highestRisk}`} key={room.key}>
       <div className="hk-room-group-head311">
         {mode==="route"&&<div className="hk-route-number311">{String(index+1).padStart(2,"0")}</div>}
-        <div className="hk-room-title311"><div className="eyebrow">{mode==="route"?"Cleaning route":"Inspection queue"} · {floor}</div><h3>{number} · {room.roomName}</h3><p>{room.items.length} turnover {room.items.length===1?"unit":"units"}{room.sameDay?` · ${room.sameDay} same-day`:""}{mode==="route"?" · finish the due work here before moving on":" · accept or return the outcome before Front Desk release"}</p></div>
+        <div className="hk-room-title311"><div className="eyebrow">{mode==="route"?"Cleaning route":"Front Desk verification queue"} · {floor}</div><h3>{number} · {room.roomName}</h3><p>{room.items.length} turnover {room.items.length===1?"unit":"units"}{room.sameDay?` · ${room.sameDay} same-day`:""}{mode==="route"?" · finish the due work here before moving on":" · Cleaning has submitted the outcome; Front Desk owns release"}</p></div>
         <div className="hk-room-state311"><strong>{stageLabel}</strong><span className={`status ${highestRisk<=1?"bad":highestRisk===2?"":"ok"}`}>{riskName.replaceAll("_"," ")}</span></div>
       </div>
       {deadline&&<div className={`hk-deadline-ribbon311 risk-${riskName.toLowerCase().replaceAll("_","-")}`}><span>EARLIEST ARRIVAL DEADLINE</span><b>{deadline}</b><em>{riskLabel(riskName)}</em></div>}
@@ -164,29 +144,29 @@ export default function HousekeepingPage(){
   };
 
   return <div className="page housekeeping311">
-    <div className="pagehead"><div><div className="eyebrow">Cloudbeds demand → room route → cleaning → inspection → verification</div><h1>Housekeeping</h1></div><div className="right">Live accommodation-unit workbench · auto-refresh 60s<br/>{queue?`PMS refreshed ${new Date(queue.asOf).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}`:"Connecting to Cloudbeds"} · WORK STATE {sync.status}</div></div>
+    <div className="pagehead"><div><div className="eyebrow">Cloudbeds demand → room route → cleaning → Front Desk verification</div><h1>Housekeeping</h1></div><div className="right">Live accommodation-unit workbench · auto-refresh 60s<br/>{queue?`PMS refreshed ${new Date(queue.asOf).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}`:"Connecting to Cloudbeds"} · WORK STATE {sync.status}</div></div>
     {error&&<section className="card"><div className="cardhead"><h3>Cloudbeds unavailable</h3><span>PMS OFFLINE</span></div><p className="policy">{error}</p></section>}
     {actionError&&<section className="card hk-action-message311 error"><div className="cardhead"><h3>Housekeeping action failed</h3><span>NOT SAVED</span></div><p className="policy">{actionError}</p></section>}
     {actionNotice&&<section className="card hk-action-message311 success"><div className="cardhead"><h3>Housekeeping updated</h3><span>{sync.status}</span></div><p className="policy">{actionNotice}</p></section>}
 
-    <div className="hk-kpis311"><div className="hk-kpi311"><span>Turnovers</span><b>{cleaning.length}</b></div><div className="hk-kpi311"><span>Rooms on route</span><b>{roomGroups.length}</b></div><div className="hk-kpi311"><span>Same-day priority</span><b>{pendingSameDay.length}</b></div><div className="hk-kpi311"><span>At risk ≤60m</span><b>{riskRows.length}</b></div><div className="hk-kpi311"><span>Inspection due</span><b>{submitted.length}</b></div><div className="hk-kpi311"><span>Verified ready</span><b>{verified.length}</b></div></div>
+    <div className="hk-kpis311"><div className="hk-kpi311"><span>Turnovers</span><b>{cleaning.length}</b></div><div className="hk-kpi311"><span>Rooms on route</span><b>{roomGroups.length}</b></div><div className="hk-kpi311"><span>Same-day priority</span><b>{pendingSameDay.length}</b></div><div className="hk-kpi311"><span>At risk ≤60m</span><b>{riskRows.length}</b></div><div className="hk-kpi311"><span>Verification due</span><b>{submitted.length}</b></div><div className="hk-kpi311"><span>Verified ready</span><b>{verified.length}</b></div></div>
 
     <div className="hk-stage-switch311" aria-label="Housekeeping workflow stages">
       <button type="button" className={mobileStage==="cleaning"?"active":""} onClick={()=>jumpTo("cleaning")}><span>01 · Cleaning</span><b>{roomGroups.length} rooms</b><small>Do the work</small></button>
-      <button type="button" className={`${mobileStage==="inspection"?"active":""} ${submitted.length?"attention":""}`} onClick={()=>jumpTo("inspection")}><span>02 · Inspection</span><b>{submitted.length} due</b><small>{submitted.length?"Needs acceptance":"Nothing waiting"}</small></button>
-      <div className="hk-stage-ready311"><span>03 · Ready</span><b>{verified.length}</b><small>Released after verification</small></div>
+      <button type="button" className={`${mobileStage==="inspection"?"active":""} ${submitted.length?"attention":""}`} onClick={()=>jumpTo("inspection")}><span>02 · Verification</span><b>{submitted.length} due</b><small>{submitted.length?"Front Desk action":"Nothing waiting"}</small></button>
+      <div className="hk-stage-ready311"><span>03 · Ready</span><b>{verified.length}</b><small>Released by Front Desk / management</small></div>
     </div>
 
-    <section className="card hk-priority-rule311"><div className="cardhead"><h3>Room-first route</h3><span>{sync.status} · revision {sync.revision}</span></div><p className="policy"><strong>House OS prioritizes the room, then keeps all due turnover units in that room together.</strong> Urgent arrival deadlines move a room forward; once Cleaning is there, its remaining due beds stay together so the team does not leave and come back unnecessarily.</p></section>
+    <section className="card hk-priority-rule311"><div className="cardhead"><h3>Room-first route</h3><span>{sync.status} · revision {sync.revision}</span></div><p className="policy"><strong>House OS prioritizes the room, then keeps all due turnover units in that room together.</strong> Urgent arrival deadlines move a room forward; once Cleaning is there, its remaining due beds stay together so the team does not leave and come back unnecessarily. A Front Desk bed-discrepancy block pauses the affected physical unit until reconciliation.</p></section>
 
     <div className="hk-workbench311">
       <section id="hk-cleaning" className={`card hk-route311 hk-stage-panel311 ${mobileStage==="cleaning"?"mobile-active":""}`}><div className="hk-zone-head311 cleaning"><div><span>01</span><div><div className="eyebrow">Doing the work</div><h3>Cleaning route</h3></div></div><b>{roomGroups.length} rooms · highest operational urgency first</b></div>{roomGroups.length?roomGroups.map((room,index)=>group(room,index,"route")):<div className="hk-empty311">No turnover work currently needs Cleaning.</div>}</section>
-      <section id="hk-inspection" className={`card hk-inspection311 hk-stage-panel311 ${mobileStage==="inspection"?"mobile-active":""}`}><div className="hk-zone-head311 inspection"><div><span>02</span><div><div className="eyebrow">Accepting the outcome</div><h3>Inspection due</h3></div></div><b>{canInspect?`${state.role} · Verify / Reject here`:"General Manager / Owner verification"}</b></div>{inspectionGroups.length?inspectionGroups.map((room,index)=>group(room,index,"inspection")):<div className="hk-empty311">Nothing is waiting for inspection.</div>}
+      <section id="hk-inspection" className={`card hk-inspection311 hk-stage-panel311 ${mobileStage==="inspection"?"mobile-active":""}`}><div className="hk-zone-head311 inspection"><div><span>02</span><div><div className="eyebrow">Waiting for release authority</div><h3>Front Desk verification due</h3></div></div><b>Reception / General Manager / Owner verify by individual bed</b></div>{inspectionGroups.length?inspectionGroups.map((room,index)=>group(room,index,"inspection")):<div className="hk-empty311">Nothing is waiting for Front Desk verification.</div>}
         {verified.length>0&&<div className="hk-verified311"><div className="hk-zone-head311 ready"><div><span>03</span><div><div className="eyebrow">Accepted outcome</div><h3>Verified ready today</h3></div></div><b>{verified.length} released</b></div>{verified.map(item=><div className="hk-ready-row311" key={item.id}><div><strong>✓</strong><div><b>{workTitle(item)}</b><span>{workLocation(item)}</span></div></div><em>READY</em></div>)}</div>}
       </section>
     </div>
 
     {reconcile.length>0&&<section className="card" style={{marginTop:10}}><div className="cardhead"><h3>Front Desk reconciliation required</h3><span>{reconcile.length} unresolved mappings / assignments</span></div><p className="policy">House OS could not establish an exact physical inventory identity for these records. Cleaning and Reception should not guess the room or bed.</p>{reconcile.map(x=><div className="row" key={x.id}><div><b>{x.roomName||x.guestName} · reservation {x.reservationID}</b><p>{x.outcome}</p></div><span>{x.dueAt}</span></div>)}</section>}
-    <section className="card" style={{marginTop:10}}><div className="cardhead"><h3>Housekeeping rule</h3><span>one operating truth</span></div><p className="policy"><strong>Cleaning submitted does not mean ready.</strong> General Manager / Owner verification is available directly in the Inspection Due queue. VERIFIED READY remains the control that releases same-day inventory to Front Desk.</p></section>
+    <section className="card" style={{marginTop:10}}><div className="cardhead"><h3>Housekeeping rule</h3><span>one operating truth</span></div><p className="policy"><strong>Cleaning submitted does not mean ready.</strong> Housekeeping can clean and submit an individual bed, but it cannot declare the bed READY. Reception, General Manager or Owner performs final verification in Front Desk. Wrong-bed discrepancies block the affected physical units until Front Desk reconciles them.</p></section>
   </div>;
 }
