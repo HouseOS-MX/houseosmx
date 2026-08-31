@@ -21,11 +21,14 @@ describe("Front Desk control policy",()=>{
   expect(lateCheckoutStage(15*60,approved)).toBe("EXTRA_NIGHT_DUE");
  });
 
- it("currently authorizes Reception, General Manager and Owner to verify turnover beds",()=>{
+ it("authorizes Front Desk, Front Desk Lead, Operations Manager and higher to verify turnover beds",()=>{
   expect(canVerifyTurnoverBed("Reception")).toBe(true);
+  expect(canVerifyTurnoverBed("Front Desk Lead")).toBe(true);
+  expect(canVerifyTurnoverBed("Operations Manager")).toBe(true);
   expect(canVerifyTurnoverBed("General Manager")).toBe(true);
   expect(canVerifyTurnoverBed("Owner")).toBe(true);
   expect(canVerifyTurnoverBed("Night Staff")).toBe(false);
+  expect(canVerifyTurnoverBed("Cleaning Lead")).toBe(false);
   expect(canVerifyTurnoverBed("Cleaning")).toBe(false);
  });
 
