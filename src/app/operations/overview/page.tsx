@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useMemo,useState} from "react";
-import {Card,PageHeader,Status} from "@/components/Primitives";
+import {Card,PageHeader} from "@/components/Primitives";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
 import {apapacho} from "@/config/properties/apapacho";
@@ -17,16 +17,32 @@ type YesterdayPms={ok:true;date:string;asOf:string;counts:{occupiedUnits:number;
 type FinancialPulse={ok:true;date:string;accounting:{status:string;message:string};revenueReporting:{status:string;today:{adr:number|null;revpar:number|null};forecastToday:{roomRevenue:number|null}};financial:null|{currency:string;collected:number;refunds:number;netCollected:number}};
 type ManagementDay={date:string;status:string;occupancyPct:number|null;adr:number|null;revpar:number|null;roomRevenue:number|null;totalRevenue:number|null;collected:number|null;refunds:number|null};
 type ManagementView={ok:true;currency:string;yesterday:ManagementDay};
-type Forecast={current?:{temperature_2m:number;weather_code:number};daily?:{precipitation_probability_max:number[];temperature_2m_max:number[];temperature_2m_min:number[]}};
+type Forecast={current?:{temperature_2m:number;weather_code:number};daily?:{precipitation_probability_max:number[];temperature_2m_max:number[];temperature_2m_min:number[]};hourly?:{time:string[];precipitation_probability:number[];precipitation:number[]}};
 type Metric={label:string;value:string;meta:string};
-type BriefItem={label:string;title:string;body:string};
 type RoomMapStatus="READY"|"OCCUPIED"|"DIRTY"|"CLEANING"|"INSPECTION_DUE"|"AT_RISK"|"BLOCKED"|"UNKNOWN";
+
+type RooftopArea={id:string;name:string;terms:string[];href:string};
+
+const rooftopAreas:RooftopArea[]=[
+ {id:"bar",name:"Bar",terms:["bar","payment","payments"],href:"/operations/bar"},
+ {id:"terrace",name:"Terrace",terms:["terrace","rooftop","venue"],href:"/operations/events"},
+ {id:"bathrooms",name:"Bathrooms",terms:["bathroom","bathrooms","house"],href:"/tools/maintenance"},
+ {id:"kitchen",name:"Kitchen",terms:["kitchen"],href:"/tools/maintenance"},
+];
+
+const floorDescriptors:Record<number,string>={
+ 1:"Reception · rooms · bathrooms",
+ 2:"Coworking · terrace · storage",
+ 3:"Rooms · bathrooms · storage",
+ 4:"Rooftop bar · terrace · bathrooms · kitchen",
+};
 
 const weatherLabel=(code?:number)=>code===undefined?"Weather unavailable":code===0?"Clear":code<=3?"Partly cloudy":code<=48?"Fog / low visibility":code<=57?"Drizzle":code<=67?"Rain":code<=77?"Wintry precipitation":code<=82?"Rain showers":code<=86?"Heavy showers":"Thunderstorms";
 const statusText=(value:string)=>value.replaceAll("_"," ");
 const manualRoomStatus=(status?:string):RoomMapStatus|null=>status==="READY"?"READY":status==="OCCUPIED"?"OCCUPIED":status==="CLEANING"?"CLEANING":status==="INSPECTION_DUE"?"INSPECTION_DUE":status==="AT_RISK"?"AT_RISK":["BLOCKED","BED_BUG_CONTAINMENT","SPECIAL_HOLD"].includes(status??"")?"BLOCKED":null;
 const roomClass=(status:RoomMapStatus)=>status==="READY"?styles.roomReady:status==="OCCUPIED"?styles.roomOccupied:status==="DIRTY"?styles.roomDirty:status==="CLEANING"?styles.roomCleaning:status==="INSPECTION_DUE"?styles.roomInspection:status==="AT_RISK"?styles.roomRisk:status==="BLOCKED"?styles.roomBlocked:styles.roomUnknown;
 const formatMoney=(value:number|null|undefined,currency="MXN")=>value===null||value===undefined?NOT_AVAILABLE_YET:new Intl.NumberFormat("en-US",{style:"currency",currency,maximumFractionDigits:0}).format(value);
+const hourLabel=(hour:number)=>hour===24?"24:00":`${String(hour).padStart(2,"0")}:00`;
 
 function MetricGrid({items}:{items:Metric[]}){
  return <div className={`${styles.metricGrid} ${items.length===6?styles.metricGridSix:""}`}>{items.map(item=><div className={styles.metric} key={item.label}><span className={styles.metricLabel}>{item.label}</span><b className={styles.metricValue}>{item.value}</b><small className={styles.metricMeta}>{item.meta}</small></div>)}</div>;
@@ -65,7 +81,7 @@ export default function OverviewPage(){
 
  useEffect(()=>{
   const controller=new AbortController();
-  fetch("https://api.open-meteo.com/v1/forecast?latitude=19.4326&longitude=-99.1332&current=temperature_2m,weather_code&daily=precipitation_probability_max,temperature_2m_max,temperature_2m_min&timezone=America%2FMexico_City&forecast_days=1",{signal:controller.signal}).then(response=>{if(!response.ok)throw new Error("weather");return response.json()}).then(data=>{setWeather(data);setWeatherFailed(false)}).catch(error=>{if(error?.name!=="AbortError")setWeatherFailed(true)});
+  fetch("https://api.open-meteo.com/v1/forecast?latitude=19.4326&longitude=-99.1332&current=temperature_2m,weather_code&hourly=precipitation_probability,precipitation&daily=precipitation_probability_max,temperature_2m_max,temperature_2m_min&timezone=America%2FMexico_City&forecast_days=1",{signal:controller.signal}).then(response=>{if(!response.ok)throw new Error("weather");return response.json()}).then(data=>{setWeather(data);setWeatherFailed(false)}).catch(error=>{if(error?.name!=="AbortError")setWeatherFailed(true)});
   return()=>controller.abort();
  },[]);
 
@@ -82,15 +98,15 @@ export default function OverviewPage(){
  const eventReadiness=recordedPreflight===0?"NOT RECORDED":eventBlockers?"BLOCKER":eventAtRisk?"AT RISK":recordedPreflight<requiredPreflightChecks?"PARTIAL":"READY";
  const atRiskTurnovers=(workQueue?.turnover??[]).filter(item=>item.kind==="TURNOVER"&&(workState[item.id]?.status??"OPEN")!=="VERIFIED"&&["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,workState[item.id]?.status??"OPEN"))).length;
  const inspectionDue=(workQueue?.turnover??[]).filter(item=>(workState[item.id]?.status??"OPEN")==="SUBMITTED").length;
- const attentionSignals=activeExceptions.length+activeMaintenance.length+recordedEventRisks.length+atRiskTurnovers+inspectionDue;
- const hasAttention=attentionSignals>0;
+ const signalCount=activeExceptions.length+activeMaintenance.length+recordedEventRisks.length+atRiskTurnovers+inspectionDue;
+ const hasSignal=signalCount>0;
  const hasCritical=criticalExceptions.length>0||criticalMaintenance.length>0||eventBlockers>0;
 
  const todayEvents=useMemo(()=>tools.calendarEvents.filter(event=>event.date===operatingDate&&["EVENT","ACTIVITY"].includes(event.type)&&event.status==="PUBLISHED").sort((a,b)=>a.start.localeCompare(b.start)),[tools.calendarEvents,operatingDate]);
  const activeEvent=todayEvents[0];
  const activeEventPlan=activeEvent?tools.eventPlans.find(plan=>plan.eventId===activeEvent.id&&plan.status==="PUBLISHED"):undefined;
- const houseLabel=hasCritical?"Critical attention":hasAttention?"Attention required":pmsFailed?"Live state incomplete":"House stable";
- const houseCopy=hasCritical?"A critical operating condition is recorded and requires ownership now.":hasAttention?`${attentionSignals} high-priority operating signal${attentionSignals===1?"":"s"} require management visibility.`:pmsFailed?"Cloudbeds is unavailable, so the house cannot be presented as fully clear.":"No high-priority exception is currently recorded across the connected overview sources.";
+ const houseLabel=hasCritical?"Critical condition":hasSignal?"Watch":pmsFailed?"Live state incomplete":"House stable";
+ const houseCopy=hasCritical?"A critical operating condition is recorded and requires ownership now.":hasSignal?`${signalCount} high-priority operating signal${signalCount===1?"":"s"} are recorded across the connected sources.`:pmsFailed?"Cloudbeds is unavailable, so the house cannot be presented as fully clear.":"No high-priority operating signal is currently recorded across the connected overview sources.";
 
  const roomMap=useMemo(()=>apapacho.rooms.map(room=>{
   const manual=manualRoomStatus(state.roomControls[room.id]?.status);
@@ -108,15 +124,40 @@ export default function OverviewPage(){
   }
   return{room,status};
  }),[pms,workQueue,workState,state.roomControls]);
- const floorNumbers=useMemo(()=>Array.from(new Set(apapacho.rooms.map(room=>room.floor))).sort((a,b)=>a-b),[]);
+
+ const rooftopMap=rooftopAreas.map(area=>{
+  const matches=(value:string)=>area.terms.some(term=>value.toLowerCase().includes(term));
+  const maintenance=tools.maintenanceTickets.filter(ticket=>!["VERIFIED","CLOSED"].includes(ticket.status)&&matches(`${ticket.area} ${ticket.title} ${ticket.detail}`));
+  const preflight=Object.entries(state.eventPreflight).filter(([id])=>matches(id));
+  let status:RoomMapStatus="UNKNOWN";
+  if(maintenance.some(ticket=>ticket.severity==="CRITICAL")||preflight.some(([,value])=>value==="BLOCKER"))status="BLOCKED";
+  else if(maintenance.some(ticket=>ticket.severity==="URGENT")||preflight.some(([,value])=>value==="AT_RISK"))status="AT_RISK";
+  else if(preflight.length&&preflight.every(([,value])=>value==="READY"))status="READY";
+  const note=maintenance[0]?.title||(preflight.length?"Event preflight":"No live area state");
+  return{...area,status,note};
+ });
  const mapKnown=roomMap.filter(item=>item.status!=="UNKNOWN").length;
+ const rooftopKnown=rooftopMap.filter(item=>item.status!=="UNKNOWN").length;
 
  const todayLabel=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",weekday:"long",day:"2-digit",month:"long",year:"numeric"}).format(new Date()).toUpperCase();
  const rain=weather?.daily?.precipitation_probability_max?.[0];
  const high=weather?.daily?.temperature_2m_max?.[0];
  const low=weather?.daily?.temperature_2m_min?.[0];
+ const rainWindow=useMemo(()=>{
+  const hourly=weather?.hourly;
+  if(!hourly?.time?.length)return null;
+  const nowHour=Number(new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",hourCycle:"h23"}).format(new Date()));
+  const rows=hourly.time.map((time,index)=>({hour:Number(time.slice(11,13)),probability:hourly.precipitation_probability?.[index]??0,amount:hourly.precipitation?.[index]??0}));
+  const qualifies=(row:{probability:number;amount:number})=>row.amount>=0.1||row.probability>=40;
+  const startIndex=rows.findIndex(row=>row.hour>=nowHour&&qualifies(row));
+  if(startIndex<0)return null;
+  let endIndex=startIndex;
+  while(endIndex+1<rows.length&&rows[endIndex+1].hour===rows[endIndex].hour+1&&qualifies(rows[endIndex+1]))endIndex++;
+  const window=rows.slice(startIndex,endIndex+1);
+  return{start:hourLabel(rows[startIndex].hour),end:hourLabel(Math.min(24,rows[endIndex].hour+1)),peak:Math.max(...window.map(row=>row.probability)),amount:window.reduce((sum,row)=>sum+row.amount,0)};
+ },[weather]);
  const weatherValue=weatherFailed?"Weather unavailable":weather?`${Math.round(weather.current?.temperature_2m??0)}°C · ${weatherLabel(weather.current?.weather_code)}`:"Loading weather";
- const weatherMeta=weather?`High ${Math.round(high??0)}° · Low ${Math.round(low??0)}° · Rain ${rain??0}%`:weatherFailed?"Manual weather check required":"Open-Meteo · CDMX";
+ const weatherMeta=weather?rainWindow?`Rain expected ${rainWindow.start}–${rainWindow.end} · peak ${rainWindow.peak}% · ~${rainWindow.amount.toFixed(1)} mm · High ${Math.round(high??0)}° / Low ${Math.round(low??0)}°`:`No rain window expected from now · max ${rain??0}% · High ${Math.round(high??0)}° / Low ${Math.round(low??0)}°`:weatherFailed?"Manual weather check required":"Open-Meteo · CDMX";
  const bedOccupancyPct=pms&&pms.counts.configuredBedCapacity?Math.min(100,Math.round((pms.counts.inHouseGuests/pms.counts.configuredBedCapacity)*1000)/10):null;
  const currency=management?.currency||finance?.financial?.currency||"MXN";
  const closed=management?.yesterday;
@@ -142,22 +183,15 @@ export default function OverviewPage(){
   {label:"Bar sales",value:NOT_AVAILABLE_YET,meta:"Parrot POS sales feed not connected yet"},
  ];
 
- const briefing:BriefItem[]=[];
- if(activeExceptions[0]) briefing.push({label:"Protect now",title:activeExceptions[0].title,body:`${activeExceptions[0].detail} Owner: ${activeExceptions[0].owner}. Required outcome: ${activeExceptions[0].outcome}`});
- if(pms?.counts.pendingArrivalUnits) briefing.push({label:"Arrival window",title:`${pms.counts.pendingArrivalUnits} arrival unit${pms.counts.pendingArrivalUnits===1?"":"s"} still pending`,body:`${pms.counts.arrivals} arrivals are recorded for today. Keep reception and room readiness aligned until the remaining arrivals are released.`});
- if(atRiskTurnovers||inspectionDue) briefing.push({label:"Verify",title:"Housekeeping readiness",body:`${atRiskTurnovers} turnover unit${atRiskTurnovers===1?"":"s"} at risk or overdue; ${inspectionDue} await verification.`});
- if(activeEvent) briefing.push({label:"Today’s event",title:activeEvent.title,body:`${activeEvent.start}–${activeEvent.end} · ${activeEvent.location}. Current recorded event readiness: ${eventReadiness}.`});
- if(rain!==undefined&&rain>=30) briefing.push({label:"Weather posture",title:rain>=60?"Rain plan active":"Weather watch",body:rain>=60?"Protect rooftop programming, entrance slip control, umbrellas and indoor common-area capacity.":"Keep rooftop contingency and wet-floor controls ready."});
-
  return <div className="page overview311">
-  <PageHeader eyebrow="House command · live context + exceptions + closed comparison" title="House overview" right={<>TODAY = OPERATE · YESTERDAY = LEARN<br/>Cloudbeds + House OS + House Calendar · {workSync.status}</>}/>
+  <PageHeader eyebrow="House command · live context + closed comparison" title="House overview" right={<>TODAY = OPERATE · YESTERDAY = LEARN<br/>Cloudbeds + House OS + House Calendar · {workSync.status}</>}/>
   <div className="grid">
    <Card title="House state" meta="now · management condition" className={styles.houseState}>
-    <div className={styles.houseStatus}><div><h2>{houseLabel}</h2><p>{houseCopy}</p></div><span className={`${styles.signal} ${hasAttention?styles.signalAlert:""}`}>{hasCritical?"CRITICAL":hasAttention?"WATCH":"CLEAR"}</span></div>
+    <div className={styles.houseStatus}><div><h2>{houseLabel}</h2><p>{houseCopy}</p></div><span className={`${styles.signal} ${hasSignal?styles.signalAlert:""}`}>{hasCritical?"CRITICAL":hasSignal?"WATCH":"CLEAR"}</span></div>
     <div className={styles.stateGrid}>
      <div className={styles.stateCell}><span>Bed occupancy</span><b>{bedOccupancyPct!==null?`${bedOccupancyPct}%`:pmsFailed?"—":"…"}</b><small>{pms?`${pms.counts.inHouseGuests}/${pms.counts.configuredBedCapacity} guests / beds`:"Cloudbeds live state"}</small></div>
      <div className={styles.stateCell}><span>Guests</span><b>{pms?String(pms.counts.inHouseGuests):pmsFailed?"—":"…"}</b><small>{pms?`${pms.counts.inHouseReservations} active reservations`:"Cloudbeds live state"}</small></div>
-     <div className={styles.stateCell}><span>Attention</span><b>{attentionSignals}</b><small>{attentionSignals?"high-priority signals":"none recorded"}</small></div>
+     <div className={styles.stateCell}><span>House signal</span><b>{hasCritical?"CRITICAL":hasSignal?"WATCH":"CLEAR"}</b><small>{signalCount?`${signalCount} high-priority signals`:"none recorded"}</small></div>
     </div>
    </Card>
 
@@ -194,33 +228,22 @@ export default function OverviewPage(){
     <MetricGrid items={yesterdayMetrics}/>
    </Card>
 
-   <Card title="Needs attention" meta="exceptions only · detail stays in the operating module" className={styles.attention}>
-    <div className={styles.attentionSummary}><div><span>Management signal</span><br/><b>{hasAttention?`${attentionSignals} item${attentionSignals===1?"":"s"} need attention`:"No high-priority exception is currently recorded"}</b></div><a className={styles.attentionLink} href="/operations">Open operations →</a></div>
-    <div className="rows">
-     {activeExceptions.slice(0,5).map(item=><div className="row" key={item.id}><div><b>{item.title}</b><p>{item.detail} · Owner: {item.owner} · Outcome: {item.outcome}</p></div><Status state={item.severity==="CRITICAL"?"BLOCKER":"AT_RISK"}/></div>)}
-     {activeMaintenance.slice(0,3).map(item=><div className="row" key={item.id}><div><b>Maintenance · {item.title}</b><p>{item.detail} · Owner: {item.owner} · Due: {item.due}</p></div><Status state={item.severity==="CRITICAL"?"BLOCKER":"AT_RISK"}/></div>)}
-     {workQueue&&(atRiskTurnovers>0||inspectionDue>0)&&<div className="row"><div><b>Housekeeping readiness</b><p>{atRiskTurnovers} turnover units at risk or overdue · {inspectionDue} awaiting verification. Open Housekeeping for unit-level detail.</p></div><Status state={atRiskTurnovers?"AT_RISK":"INSPECTION_DUE"}/></div>}
-     {recordedEventRisks.slice(0,4).map(([id,value])=><div className="row" key={id}><div><b>Event preflight · {id.replaceAll("_"," ")}</b><p>Recorded event readiness requires attention. Open Event Command for the checklist, mitigation and owner.</p></div><Status state={value}/></div>)}
-     {!hasAttention&&<p className={styles.empty}>Nothing high-priority is currently recorded here. This remains an exception view, not a replacement for the detailed operating modules.</p>}
-    </div>
-   </Card>
-
-   <Card title="Daily briefing" meta="generated from current house state" className={styles.briefing}>
-    <div className={styles.briefList}>
-     {briefing.slice(0,5).map(item=><div className={styles.briefItem} key={`${item.label}-${item.title}`}><span>{item.label}</span><b>{item.title}</b><p>{item.body}</p></div>)}
-     {!briefing.length&&<p className={styles.briefEmpty}>No material briefing item is currently generated from the connected sources. House OS does not invent a briefing when there is no recorded operating signal.</p>}
-    </div>
-   </Card>
-
-   <Card title="House map" meta={`${mapKnown}/${apapacho.rooms.length} room states currently known`} className={styles.houseMap}>
-    <div className={styles.mapToolbar}><p>Compact visual snapshot of the living house. Full-button color carries the room state; open Rooms for unit-level PMS and housekeeping detail.</p><a href="/operations/rooms">Open living house →</a></div>
+   <Card title="House map" meta={`${mapKnown}/${apapacho.rooms.length} room states · ${rooftopKnown}/4 rooftop areas known`} className={styles.houseMap}>
+    <div className={styles.mapToolbar}><p>Four-floor house snapshot. The complete tile carries state; rooftop operational areas only show a state when House OS has an actual recorded signal.</p><a href="/operations/rooms">Open living house →</a></div>
     <div className={styles.floorStack}>
-     {floorNumbers.map(floor=><div className={styles.floorRow} key={floor}><div className={styles.floorLabel}><b>{floor}F</b><span>{roomMap.filter(item=>item.room.floor===floor).length} rooms</span></div><div className={styles.roomGrid}>{roomMap.filter(item=>item.room.floor===floor).map(({room,status})=><a href="/operations/rooms" className={`${styles.roomTile} ${roomClass(status)}`} title={`${room.name} · ${statusText(status)}`} key={room.id}><span>{room.id.replace("room-","Room ")}</span><b>{room.name}</b><small>{statusText(status)}</small></a>)}</div></div>)}
+     {[1,2,3].map(floor=><section className={styles.floorPanel} key={floor}>
+      <div className={styles.floorHead}><b>{floor}F</b><span>{floorDescriptors[floor]}</span></div>
+      <div className={styles.roomGrid}>{roomMap.filter(item=>item.room.floor===floor).map(({room,status})=><a href="/operations/rooms" className={`${styles.roomTile} ${roomClass(status)}`} title={`${room.name} · ${statusText(status)}`} key={room.id}><span>{room.id.replace("room-","").padStart(2,"0")}</span><small>{statusText(status)} · {room.name}</small></a>)}</div>
+     </section>)}
+     <section className={`${styles.floorPanel} ${styles.floorPanelFour}`}>
+      <div className={styles.floorHead}><b>4F</b><span>{floorDescriptors[4]}</span></div>
+      <div className={styles.rooftopGrid}>{rooftopMap.map(area=><a href={area.href} className={`${styles.roomTile} ${roomClass(area.status)}`} title={`${area.name} · ${statusText(area.status)} · ${area.note}`} key={area.id}><span>{area.name.toUpperCase()}</span><small>{statusText(area.status)} · {area.note}</small></a>)}</div>
+     </section>
     </div>
     <div className={styles.mapLegend}><span><i className={styles.roomReady}/>Ready</span><span><i className={styles.roomOccupied}/>Occupied</span><span><i className={styles.roomDirty}/>Dirty</span><span><i className={styles.roomCleaning}/>Cleaning</span><span><i className={styles.roomInspection}/>Inspection</span><span><i className={styles.roomRisk}/>At risk</span><span><i className={styles.roomBlocked}/>Blocked</span><span><i className={styles.roomUnknown}/>Unknown</span></div>
    </Card>
 
-   <div className={styles.sourceNote}><span>Sources · Cloudbeds PMS + Daily Financial + Accounting + 14-day forecast + House OS readiness + House Calendar + Open-Meteo · Bar sales pending Parrot POS</span><span><a href="/operations/rooms">Rooms</a> · <a href="/operations/housekeeping">Housekeeping</a> · <a href="/operations/guest-care">Guest care</a> · <a href="/operations/events">Events</a> · <a href="/tools/maintenance">Maintenance</a> · <a href="/operations/money">Money</a></span></div>
+   <div className={styles.sourceNote}><span>Sources · Cloudbeds PMS + Daily Financial + Accounting + 14-day forecast + House OS readiness + House Calendar + Open-Meteo hourly rain · Bar sales pending Parrot POS</span><span><a href="/operations/rooms">Rooms</a> · <a href="/operations/housekeeping">Housekeeping</a> · <a href="/operations/events">Events</a> · <a href="/tools/maintenance">Maintenance</a> · <a href="/operations/money">Money</a></span></div>
   </div>
  </div>;
 }
