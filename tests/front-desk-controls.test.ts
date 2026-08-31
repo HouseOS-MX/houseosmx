@@ -1,15 +1,24 @@
 import {describe,expect,it} from "vitest";
-import {canVerifyTurnoverBed,lateCheckoutStage,openBedBlockUnitIds} from "@/domain/front-desk-controls";
+import {canVerifyTurnoverBed,lateCheckoutSchedule,lateCheckoutStage,openBedBlockUnitIds} from "@/domain/front-desk-controls";
 import type {GuestCase} from "@/domain/types";
 
 const guestCase=(status:GuestCase["status"],blockedUnitIds?:string[]):GuestCase=>({id:"GI-1",time:"12:00",guest:"Guest",category:"Wrong bed",severity:"high",detail:"Mismatch",guestOwner:"Reception",opsOwner:"Reception",status,blockedUnitIds,followUpStatus:"DUE",guestOutcome:"UNKNOWN"});
 
 describe("Front Desk control policy",()=>{
- it("uses the documented 11:00, 12:00 and 13:30 late-checkout thresholds",()=>{
+ it("uses the documented 11:00, 12:00 and 13:30 standard late-checkout thresholds",()=>{
   expect(lateCheckoutStage(10*60+59)).toBe("BEFORE_CHECKOUT");
   expect(lateCheckoutStage(11*60)).toBe("OVERDUE");
   expect(lateCheckoutStage(12*60)).toBe("BELONGINGS_DUE");
   expect(lateCheckoutStage(13*60+30)).toBe("EXTRA_NIGHT_DUE");
+ });
+
+ it("recalculates the escalation clock from an approved late checkout",()=>{
+  const approved=12*60+30;
+  expect(lateCheckoutSchedule(approved)).toEqual({checkoutMinute:12*60+30,belongingsMinute:13*60+30,extraNightMinute:15*60});
+  expect(lateCheckoutStage(12*60+29,approved)).toBe("BEFORE_CHECKOUT");
+  expect(lateCheckoutStage(12*60+30,approved)).toBe("OVERDUE");
+  expect(lateCheckoutStage(13*60+30,approved)).toBe("BELONGINGS_DUE");
+  expect(lateCheckoutStage(15*60,approved)).toBe("EXTRA_NIGHT_DUE");
  });
 
  it("currently authorizes Reception, General Manager and Owner to verify turnover beds",()=>{
