@@ -5,175 +5,37 @@ export type CloudbedsWorkKind="TURNOVER"|"ARRIVAL_READY"|"RECONCILE";
 export type CloudbedsMappingConfidence="EXACT_ID"|"EXACT_LABEL"|"UNMAPPED";
 export type CloudbedsWorkRisk="OVERDUE"|"CRITICAL"|"AT_RISK"|"ON_TRACK"|"NO_DEADLINE";
 
-export type CloudbedsEvidence={
-  id:string;
-  name:string;
-  path:string|null;
-  contentType:string|null;
-  size:number|null;
-  uploadedAt:string|null;
-  uploadedBy:string|null;
-  legacy?:boolean;
-};
+export type CloudbedsEvidence={id:string;name:string;path:string|null;contentType:string|null;size:number|null;uploadedAt:string|null;uploadedBy:string|null;legacy?:boolean;};
 
 export type CloudbedsWorkItem={
-  id:string;
-  kind:CloudbedsWorkKind;
-  reservationID:string;
-  guestName:string;
-  roomID:string|null;
-  roomName:string|null;
-  units:number;
-  priority:CloudbedsPriority;
-  ownerFunction:"Cleaning"|"Front Desk";
-  dueAt:string;
-  outcome:string;
-  evidence:string;
-  nextGuest?:string;
-  nextArrivalTime?:string|null;
-  arrivalDeadline?:string|null;
-  etaKnown?:boolean;
-  houseRoomId?:string|null;
-  houseRoomNumber?:number|null;
-  houseRoomName?:string|null;
-  floor?:number|null;
-  turnoverRouteOrder?:number|null;
-  bedNumber?:number|null;
-  mappingConfidence?:CloudbedsMappingConfidence;
-  housekeepingCondition?:string|null;
-  roomOccupied?:boolean;
-  roomBlocked?:boolean;
+  id:string;kind:CloudbedsWorkKind;reservationID:string;guestName:string;roomID:string|null;roomName:string|null;units:number;priority:CloudbedsPriority;ownerFunction:"Cleaning"|"Front Desk";dueAt:string;outcome:string;evidence:string;
+  nextGuest?:string;nextArrivalTime?:string|null;arrivalDeadline?:string|null;etaKnown?:boolean;houseRoomId?:string|null;houseRoomNumber?:number|null;houseRoomName?:string|null;floor?:number|null;turnoverRouteOrder?:number|null;bedNumber?:number|null;mappingConfidence?:CloudbedsMappingConfidence;housekeepingCondition?:string|null;roomOccupied?:boolean;roomBlocked?:boolean;
 };
 
-export type CloudbedsWorkQueue={
-  ok:true;
-  date:string;
-  asOf:string;
-  counts:{turnoverItems:number;arrivalReadinessItems:number;sameDayTurnarounds:number;unassignedDepartures:number;unassignedArrivals:number;mappedTurnovers?:number;unmappedTurnovers?:number;vacantDirtyGenerated?:number};
-  turnover:CloudbedsWorkItem[];
-  arrivalReadiness:CloudbedsWorkItem[];
-};
-
-export type CloudbedsWorkState={
-  status:TaskStatus;
-  evidence:CloudbedsEvidence[];
-  rejectionReason?:string;
-  verifier?:string;
-  updatedAt?:string;
-  updatedBy?:string;
-};
+export type CloudbedsWorkQueue={ok:true;date:string;asOf:string;counts:{turnoverItems:number;arrivalReadinessItems:number;sameDayTurnarounds:number;unassignedDepartures:number;unassignedArrivals:number;mappedTurnovers?:number;unmappedTurnovers?:number;vacantDirtyGenerated?:number};turnover:CloudbedsWorkItem[];arrivalReadiness:CloudbedsWorkItem[];};
+export type CloudbedsWorkState={status:TaskStatus;evidence:CloudbedsEvidence[];rejectionReason?:string;verifier?:string;updatedAt?:string;updatedBy?:string;};
 
 const statuses=new Set<TaskStatus>(["OPEN","IN_PROGRESS","SUBMITTED","VERIFIED","REJECTED"]);
 const record=(value:unknown):Record<string,unknown>|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null;
 const text=(value:unknown)=>typeof value==="string"&&value.trim()?value.trim():null;
 const number=(value:unknown)=>typeof value==="number"&&Number.isFinite(value)?value:null;
-
 export const defaultCloudbedsWorkState=():CloudbedsWorkState=>({status:"OPEN",evidence:[]});
 export const cloudbedsWorkStateKey=(date:string)=>`houseos-cloudbeds-work-${date}`;
 export const cloudbedsWorkScope=(date:string)=>`housekeeping-${date}`;
 
-export function normalizeCloudbedsEvidence(value:unknown,index=0):CloudbedsEvidence|null{
-  if(typeof value==="string"&&value.trim())return{id:`legacy-${index}-${value}`,name:value,path:null,contentType:null,size:null,uploadedAt:null,uploadedBy:null,legacy:true};
-  const row=record(value);if(!row)return null;
-  const name=text(row.name);if(!name)return null;
-  return{id:text(row.id)||`evidence-${index}-${name}`,name,path:text(row.path),contentType:text(row.contentType),size:number(row.size),uploadedAt:text(row.uploadedAt),uploadedBy:text(row.uploadedBy),legacy:Boolean(row.legacy)};
-}
-
-export function normalizeCloudbedsWorkState(value:unknown):CloudbedsWorkState{
-  const row=record(value);if(!row)return defaultCloudbedsWorkState();
-  const rawStatus=text(row.status) as TaskStatus|null;
-  const evidence=Array.isArray(row.evidence)?row.evidence.map((item,index)=>normalizeCloudbedsEvidence(item,index)).filter(Boolean) as CloudbedsEvidence[]:[];
-  return{status:rawStatus&&statuses.has(rawStatus)?rawStatus:"OPEN",evidence,rejectionReason:text(row.rejectionReason)||undefined,verifier:text(row.verifier)||undefined,updatedAt:text(row.updatedAt)||undefined,updatedBy:text(row.updatedBy)||undefined};
-}
-
-export function normalizeCloudbedsWorkRecord(value:unknown):Record<string,CloudbedsWorkState>{
-  const row=record(value);if(!row)return{};
-  const out:Record<string,CloudbedsWorkState>={};for(const [id,state] of Object.entries(row))out[id]=normalizeCloudbedsWorkState(state);return out;
-}
-
-export function mergeCloudbedsWorkRecords(remoteValue:unknown,currentValue:Record<string,CloudbedsWorkState>){
-  const remote=normalizeCloudbedsWorkRecord(remoteValue);const current=normalizeCloudbedsWorkRecord(currentValue);const out:Record<string,CloudbedsWorkState>={...remote};
-  for(const [id,local] of Object.entries(current)){
-    const server=remote[id];if(!server){out[id]=local;continue}
-    const serverTime=server.updatedAt?Date.parse(server.updatedAt):0;const localTime=local.updatedAt?Date.parse(local.updatedAt):0;
-    if(localTime>serverTime)out[id]=local;
-  }
-  return out;
-}
-
+export function normalizeCloudbedsEvidence(value:unknown,index=0):CloudbedsEvidence|null{if(typeof value==="string"&&value.trim())return{id:`legacy-${index}-${value}`,name:value,path:null,contentType:null,size:null,uploadedAt:null,uploadedBy:null,legacy:true};const row=record(value);if(!row)return null;const name=text(row.name);if(!name)return null;return{id:text(row.id)||`evidence-${index}-${name}`,name,path:text(row.path),contentType:text(row.contentType),size:number(row.size),uploadedAt:text(row.uploadedAt),uploadedBy:text(row.uploadedBy),legacy:Boolean(row.legacy)};}
+export function normalizeCloudbedsWorkState(value:unknown):CloudbedsWorkState{const row=record(value);if(!row)return defaultCloudbedsWorkState();const rawStatus=text(row.status) as TaskStatus|null;const evidence=Array.isArray(row.evidence)?row.evidence.map((item,index)=>normalizeCloudbedsEvidence(item,index)).filter(Boolean) as CloudbedsEvidence[]:[];return{status:rawStatus&&statuses.has(rawStatus)?rawStatus:"OPEN",evidence,rejectionReason:text(row.rejectionReason)||undefined,verifier:text(row.verifier)||undefined,updatedAt:text(row.updatedAt)||undefined,updatedBy:text(row.updatedBy)||undefined};}
+export function normalizeCloudbedsWorkRecord(value:unknown):Record<string,CloudbedsWorkState>{const row=record(value);if(!row)return{};const out:Record<string,CloudbedsWorkState>={};for(const [id,state] of Object.entries(row))out[id]=normalizeCloudbedsWorkState(state);return out;}
+export function mergeCloudbedsWorkRecords(remoteValue:unknown,currentValue:Record<string,CloudbedsWorkState>){const remote=normalizeCloudbedsWorkRecord(remoteValue);const current=normalizeCloudbedsWorkRecord(currentValue);const out:Record<string,CloudbedsWorkState>={...remote};for(const [id,local] of Object.entries(current)){const server=remote[id];if(!server){out[id]=local;continue}const serverTime=server.updatedAt?Date.parse(server.updatedAt):0;const localTime=local.updatedAt?Date.parse(local.updatedAt):0;if(localTime>serverTime)out[id]=local;}return out;}
 export function evidenceUrl(evidence:CloudbedsEvidence){return evidence.path?`/api/evidence?path=${encodeURIComponent(evidence.path)}`:null}
+export function parseClockMinutes(value?:string|null){if(!value)return null;const match=value.match(/(\d{1,2}):(\d{2})/);if(!match)return null;const hour=Number(match[1]),minute=Number(match[2]);if(hour<0||hour>23||minute<0||minute>59)return null;return hour*60+minute;}
+export function mexicoCityMinuteNow(){const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());const hour=Number(parts.find(x=>x.type==="hour")?.value||0);const minute=Number(parts.find(x=>x.type==="minute")?.value||0);return hour*60+minute;}
+export function deadlineMinutes(item:CloudbedsWorkItem){return parseClockMinutes(item.arrivalDeadline)||parseClockMinutes(item.nextArrivalTime)||parseClockMinutes(item.dueAt);}
+export function workRisk(item:CloudbedsWorkItem,status:TaskStatus,nowMinute=mexicoCityMinuteNow()):CloudbedsWorkRisk{if(status==="VERIFIED")return "ON_TRACK";const deadline=deadlineMinutes(item);if(deadline===null)return "NO_DEADLINE";const remaining=deadline-nowMinute;if(remaining<=0)return "OVERDUE";if(remaining<=30)return "CRITICAL";if(remaining<=60)return "AT_RISK";return "ON_TRACK";}
 
-export function parseClockMinutes(value?:string|null){
-  if(!value)return null;
-  const match=value.match(/(\d{1,2}):(\d{2})/);
-  if(!match)return null;
-  const hour=Number(match[1]),minute=Number(match[2]);
-  if(hour<0||hour>23||minute<0||minute>59)return null;
-  return hour*60+minute;
-}
+export function turnoverUrgencyRank(item:CloudbedsWorkItem,nowMinute=mexicoCityMinuteNow()){if(item.priority==="SAME_DAY_ARRIVAL"){const risk=workRisk(item,"OPEN",nowMinute);if(risk==="OVERDUE")return 0;if(risk==="CRITICAL")return 1;if(risk==="AT_RISK")return 2;return 3;}if(item.priority==="UNASSIGNED")return 4;return 5;}
+export function compareCloudbedsTurnoverRoute(a:CloudbedsWorkItem,b:CloudbedsWorkItem){const ua=turnoverUrgencyRank(a),ub=turnoverUrgencyRank(b);if(ua!==ub)return ua-ub;const fa=a.floor??99,fb=b.floor??99;if(fa!==fb)return fa-fb;const routeA=a.turnoverRouteOrder??a.houseRoomNumber??999,routeB=b.turnoverRouteOrder??b.houseRoomNumber??999;if(routeA!==routeB)return routeA-routeB;const da=deadlineMinutes(a),db=deadlineMinutes(b);if(da!==null&&db!==null&&da!==db)return da-db;if(da!==null&&db===null)return-1;if(da===null&&db!==null)return 1;const ra=a.houseRoomNumber??999,rb=b.houseRoomNumber??999;if(ra!==rb)return ra-rb;return (a.bedNumber??999)-(b.bedNumber??999);}
+export function compareCloudbedsWork(a:CloudbedsWorkItem,b:CloudbedsWorkItem){if(a.kind==="TURNOVER"&&b.kind==="TURNOVER")return compareCloudbedsTurnoverRoute(a,b);const priority=(item:CloudbedsWorkItem)=>item.priority==="SAME_DAY_ARRIVAL"?0:item.priority==="UNASSIGNED"?1:2;const pa=priority(a),pb=priority(b);if(pa!==pb)return pa-pb;const da=deadlineMinutes(a),db=deadlineMinutes(b);if(da!==null&&db!==null&&da!==db)return da-db;if(da!==null&&db===null)return-1;if(da===null&&db!==null)return 1;const fa=a.floor??99,fb=b.floor??99;if(fa!==fb)return fa-fb;const ra=a.houseRoomNumber??999,rb=b.houseRoomNumber??999;if(ra!==rb)return ra-rb;return (a.bedNumber??999)-(b.bedNumber??999);}
 
-export function mexicoCityMinuteNow(){
-  const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
-  const hour=Number(parts.find(x=>x.type==="hour")?.value||0);const minute=Number(parts.find(x=>x.type==="minute")?.value||0);
-  return hour*60+minute;
-}
-
-export function deadlineMinutes(item:CloudbedsWorkItem){
-  return parseClockMinutes(item.arrivalDeadline)||parseClockMinutes(item.nextArrivalTime)||parseClockMinutes(item.dueAt);
-}
-
-export function workRisk(item:CloudbedsWorkItem,status:TaskStatus,nowMinute=mexicoCityMinuteNow()):CloudbedsWorkRisk{
-  if(status==="VERIFIED")return "ON_TRACK";
-  const deadline=deadlineMinutes(item);if(deadline===null)return "NO_DEADLINE";
-  const remaining=deadline-nowMinute;
-  if(remaining<=0)return "OVERDUE";
-  if(remaining<=30)return "CRITICAL";
-  if(remaining<=60)return "AT_RISK";
-  return "ON_TRACK";
-}
-
-export function compareCloudbedsWork(a:CloudbedsWorkItem,b:CloudbedsWorkItem){
-  const priority=(item:CloudbedsWorkItem)=>item.priority==="SAME_DAY_ARRIVAL"?0:item.priority==="UNASSIGNED"?1:2;
-  const pa=priority(a),pb=priority(b);if(pa!==pb)return pa-pb;
-  const da=deadlineMinutes(a),db=deadlineMinutes(b);
-  if(da!==null&&db!==null&&da!==db)return da-db;
-  if(da!==null&&db===null)return-1;if(da===null&&db!==null)return 1;
-  const fa=a.floor??99,fb=b.floor??99;if(fa!==fb)return fa-fb;
-  const ra=a.houseRoomNumber??999,rb=b.houseRoomNumber??999;if(ra!==rb)return ra-rb;
-  return (a.bedNumber??999)-(b.bedNumber??999);
-}
-
-export function turnoverUrgencyRank(item:CloudbedsWorkItem,nowMinute=mexicoCityMinuteNow()){
-  if(item.priority==="SAME_DAY_ARRIVAL"){
-    const risk=workRisk(item,"OPEN",nowMinute);
-    if(risk==="OVERDUE")return 0;
-    if(risk==="CRITICAL")return 1;
-    if(risk==="AT_RISK")return 2;
-    return 3;
-  }
-  if(item.priority==="UNASSIGNED")return 4;
-  return 5;
-}
-
-export function compareCloudbedsTurnoverRoute(a:CloudbedsWorkItem,b:CloudbedsWorkItem){
-  const ua=turnoverUrgencyRank(a),ub=turnoverUrgencyRank(b);if(ua!==ub)return ua-ub;
-  const fa=a.floor??99,fb=b.floor??99;if(fa!==fb)return fa-fb;
-  const routeA=a.turnoverRouteOrder??a.houseRoomNumber??999,routeB=b.turnoverRouteOrder??b.houseRoomNumber??999;if(routeA!==routeB)return routeA-routeB;
-  const da=deadlineMinutes(a),db=deadlineMinutes(b);
-  if(da!==null&&db!==null&&da!==db)return da-db;
-  if(da!==null&&db===null)return-1;if(da===null&&db!==null)return 1;
-  const ra=a.houseRoomNumber??999,rb=b.houseRoomNumber??999;if(ra!==rb)return ra-rb;
-  return (a.bedNumber??999)-(b.bedNumber??999);
-}
-
-export function workLocation(item:CloudbedsWorkItem){
-  const room=item.houseRoomNumber?`Room ${String(item.houseRoomNumber).padStart(2,"0")}`:item.roomName||item.roomID||"Unassigned inventory";
-  const floor=item.floor?`Floor ${item.floor}`:null;
-  const bed=item.bedNumber?`Bed ${item.bedNumber}`:null;
-  return [floor,room,bed].filter(Boolean).join(" · ");
-}
-
-export function workTitle(item:CloudbedsWorkItem){
-  if(item.houseRoomNumber&&item.houseRoomName)return `${String(item.houseRoomNumber).padStart(2,"0")} · ${item.houseRoomName}${item.bedNumber?` · Bed ${item.bedNumber}`:""}`;
-  return item.roomName||item.roomID||`Reservation ${item.reservationID}`;
-}
+export function workLocation(item:CloudbedsWorkItem){const room=item.houseRoomNumber?`Room ${String(item.houseRoomNumber).padStart(2,"0")}`:item.roomName||item.roomID||"Unassigned inventory";const floor=item.floor?`Floor ${item.floor}`:null;const bed=item.bedNumber?`Bed ${item.bedNumber}`:null;return [floor,room,bed].filter(Boolean).join(" · ");}
+export function workTitle(item:CloudbedsWorkItem){if(item.houseRoomNumber&&item.houseRoomName)return `${String(item.houseRoomNumber).padStart(2,"0")} · ${item.houseRoomName}${item.bedNumber?` · Bed ${item.bedNumber}`:""}`;return item.roomName||item.roomID||`Reservation ${item.reservationID}`;}
