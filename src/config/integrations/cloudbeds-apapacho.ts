@@ -8,6 +8,7 @@ export type CloudbedsUnitMapping={
   houseRoomNumber:number|null;
   houseRoomName:string|null;
   floor:number|null;
+  turnoverRouteOrder:number|null;
   bedNumber:number|null;
   confidence:CloudbedsMappingConfidence;
 };
@@ -39,10 +40,10 @@ export function mapCloudbedsUnit(cloudbedsRoomID:string,cloudbedsRoomName:string
   const override=cloudbedsUnitOverrides[cloudbedsRoomID];
   if(override){
     const room=roomById.get(override.houseRoomId);
-    if(room)return{cloudbedsRoomID,cloudbedsRoomName,houseRoomId:room.id,houseRoomNumber:Number(room.id.replace("room-","")),houseRoomName:room.name,floor:room.floor,bedNumber:override.bedNumber??bedFromLabel(cloudbedsRoomName),confidence:"EXACT_ID"};
+    if(room)return{cloudbedsRoomID,cloudbedsRoomName,houseRoomId:room.id,houseRoomNumber:Number(room.id.replace("room-","")),houseRoomName:room.name,floor:room.floor,turnoverRouteOrder:room.turnoverRouteOrder??null,bedNumber:override.bedNumber??bedFromLabel(cloudbedsRoomName),confidence:"EXACT_ID"};
   }
   const roomNumber=numberFromLabel(cloudbedsRoomName);
   const room=roomNumber!==null?roomByNumber.get(roomNumber):undefined;
-  if(room)return{cloudbedsRoomID,cloudbedsRoomName,houseRoomId:room.id,houseRoomNumber:roomNumber,houseRoomName:room.name,floor:room.floor,bedNumber:bedFromLabel(cloudbedsRoomName),confidence:"EXACT_LABEL"};
-  return{cloudbedsRoomID,cloudbedsRoomName,houseRoomId:null,houseRoomNumber:null,houseRoomName:null,floor:null,bedNumber:bedFromLabel(cloudbedsRoomName),confidence:"UNMAPPED"};
+  if(room)return{cloudbedsRoomID,cloudbedsRoomName,houseRoomId:room.id,houseRoomNumber:roomNumber,houseRoomName:room.name,floor:room.floor,turnoverRouteOrder:room.turnoverRouteOrder??null,bedNumber:bedFromLabel(cloudbedsRoomName),confidence:"EXACT_LABEL"};
+  return{cloudbedsRoomID,cloudbedsRoomName,houseRoomId:null,houseRoomNumber:null,houseRoomName:null,floor:null,turnoverRouteOrder:null,bedNumber:bedFromLabel(cloudbedsRoomName),confidence:"UNMAPPED"};
 }
