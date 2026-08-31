@@ -59,17 +59,18 @@ const frontDesk:Permission[]=[...commonOps,"FRONT_DESK_VIEW","ARRIVALS_VIEW","DE
 const housekeeping:Permission[]=["HOUSEKEEPING_VIEW","CLEANING_ROUTE_VIEW","CLEANING_START","CLEANING_UPDATE","CLEANING_SUBMIT","CLEANING_REWORK","INSPECTION_QUEUE_VIEW","SCHEDULE_OWN_VIEW","SHIFT_EXECUTION"];
 const bar:Permission[]=["BAR_VIEW","BAR_CHECKLIST_EXECUTE","BAR_ISSUE_LOG","BAR_STOCK_VIEW","BAR_STOCK_COUNT","EVENTS_VIEW","EVENT_CHECKLIST_EXECUTE","SCHEDULE_OWN_VIEW","SHIFT_EXECUTION"];
 const maintenance:Permission[]=[...commonOps,"MAINTENANCE_VIEW","MAINTENANCE_CREATE","MAINTENANCE_EVIDENCE_ADD","MAINTENANCE_ACCEPT","MAINTENANCE_UPDATE","MAINTENANCE_COMPLETE"];
-const managers:Permission[]=[...new Set([...frontDesk,...housekeeping,...bar,...maintenance,"SCHEDULE_PROPERTY_VIEW","SHIFT_CREATE","SHIFT_EDIT","SHIFT_DELETE","SHIFT_ASSIGN","RESPONSIBLE_PERSON_SET","SCHEDULE_PUBLISH","HANDOVER_VIEW","HANDOVER_CREATE","HOUSEKEEPING_ASSIGN","HOUSEKEEPING_REASSIGN","MAINTENANCE_ASSIGN","MAINTENANCE_VERIFY","EVENT_CREATE","EVENT_EDIT","EVENT_PUBLISH","STANDARDS_VIEW","SYSTEM_AUDIT_VIEW","MONEY_CONTROL","SYSTEM_MEMORY","TOOLS"])];
+const managers:Permission[]=[...new Set<Permission>([...frontDesk,...housekeeping,...bar,...maintenance,"SCHEDULE_PROPERTY_VIEW","SHIFT_CREATE","SHIFT_EDIT","SHIFT_DELETE","SHIFT_ASSIGN","RESPONSIBLE_PERSON_SET","SCHEDULE_PUBLISH","HANDOVER_VIEW","HANDOVER_CREATE","HOUSEKEEPING_ASSIGN","HOUSEKEEPING_REASSIGN","MAINTENANCE_ASSIGN","MAINTENANCE_VERIFY","EVENT_CREATE","EVENT_EDIT","EVENT_PUBLISH","STANDARDS_VIEW","SYSTEM_AUDIT_VIEW","MONEY_CONTROL","SYSTEM_MEMORY","TOOLS"])];
+const ownerFinancePermissions:Permission[]=["OWNER_FINANCIAL_HEALTH","OWNER_FINANCIAL_PULSE","FINANCIAL_HISTORY","FINANCIAL_EXPORT","REPORT_FINANCE_VIEW"];
 
 export const rolePermissions:Record<Position,Permission[]>={
  Owner:allPermissions,
  "General Manager":managers,
- "Operations Manager":managers.filter(p=>!["OWNER_FINANCIAL_HEALTH","OWNER_FINANCIAL_PULSE","FINANCIAL_HISTORY","FINANCIAL_EXPORT","REPORT_FINANCE_VIEW"].includes(p)),
- "Front Desk Lead":[...new Set([...frontDesk,"SCHEDULE_DEPARTMENT_VIEW","SHIFT_ASSIGN","RESPONSIBLE_PERSON_SET","FRONT_DESK_AUDIT_VIEW"])],
+ "Operations Manager":managers.filter(p=>!ownerFinancePermissions.includes(p)),
+ "Front Desk Lead":[...new Set<Permission>([...frontDesk,"SCHEDULE_DEPARTMENT_VIEW","SHIFT_ASSIGN","RESPONSIBLE_PERSON_SET","FRONT_DESK_AUDIT_VIEW"])],
  Reception:frontDesk,
- "Cleaning Lead":[...new Set([...housekeeping,"HOUSEKEEPING_ASSIGN","HOUSEKEEPING_REASSIGN","HOUSEKEEPING_COVERAGE_MANAGE","HOUSEKEEPING_PERFORMANCE_VIEW"])],
+ "Cleaning Lead":[...new Set<Permission>([...housekeeping,"HOUSEKEEPING_ASSIGN","HOUSEKEEPING_REASSIGN","HOUSEKEEPING_COVERAGE_MANAGE","HOUSEKEEPING_PERFORMANCE_VIEW"])],
  Cleaning:housekeeping,
- "Bar Manager":[...new Set([...bar,"BAR_TEAM_MANAGE","BAR_PERFORMANCE_VIEW","EVENT_CREATE","EVENT_EDIT","SCHEDULE_DEPARTMENT_VIEW"])],
+ "Bar Manager":[...new Set<Permission>([...bar,"BAR_TEAM_MANAGE","BAR_PERFORMANCE_VIEW","EVENT_CREATE","EVENT_EDIT","SCHEDULE_DEPARTMENT_VIEW"])],
  Bar:bar,
  "Night Staff":[...commonOps,"FRONT_DESK_VIEW","IN_HOUSE_GUEST_VIEW","GUEST_ISSUE_LOG","GUEST_REQUEST_LOG","GUEST_CASE_VIEW","GUEST_VIEW"],
  Maintenance:maintenance,
@@ -78,7 +79,8 @@ export const rolePermissions:Record<Position,Permission[]>={
 
 export const rolePermissionDraft=rolePermissions as unknown as Record<UiRole,Permission[]>;
 export const routePermission:Record<string,Permission>={
- "/operations/overview":"HOUSE_OVERVIEW_VIEW","/operations/briefing":"TODAY_CONTEXT_VIEW","/operations/rooms":"LIVING_HOUSE_VIEW","/operations/housekeeping":"HOUSEKEEPING_VIEW","/operations/handover":"HANDOVER_VIEW","/operations/integrations":"INTEGRATION_HEALTH_VIEW","/operations":"HOUSE_OVERVIEW_VIEW","/app":"FRONT_DESK_VIEW","/operations/guest-care":"GUEST_CASE_VIEW","/operations/guest-intelligence":"GUEST_HISTORY_VIEW","/operations/events":"EVENTS_VIEW","/operations/bar":"BAR_VIEW","/owner/history":"FINANCIAL_HISTORY","/owner":"OWNER_FINANCIAL_HEALTH","/operations/cloudbeds/finance":"OWNER_FINANCIAL_PULSE","/operations/money":"GUEST_BALANCE_VIEW","/operations/standards":"STANDARDS_VIEW","/operations/audit":"SYSTEM_AUDIT_VIEW","/tools/users":"USER_VIEW","/tools":"TOOLS_SCHEDULE"
+ "/operations/overview":"HOUSE_OVERVIEW_VIEW","/operations/briefing":"TODAY_CONTEXT_VIEW","/operations/rooms":"LIVING_HOUSE_VIEW","/operations/housekeeping":"HOUSEKEEPING_VIEW","/operations/handover":"HANDOVER_VIEW","/operations/integrations":"INTEGRATION_HEALTH_VIEW","/operations":"HOUSE_OVERVIEW_VIEW","/app":"FRONT_DESK_VIEW","/operations/guest-care":"GUEST_CASE_VIEW","/operations/guest-intelligence":"GUEST_HISTORY_VIEW","/operations/events":"EVENTS_VIEW","/operations/bar":"BAR_VIEW","/owner/history":"FINANCIAL_HISTORY","/owner":"OWNER_FINANCIAL_HEALTH","/operations/cloudbeds/finance":"OWNER_FINANCIAL_PULSE","/operations/money":"GUEST_BALANCE_VIEW","/operations/standards":"STANDARDS_VIEW","/operations/audit":"SYSTEM_AUDIT_VIEW",
+ "/tools/users":"USER_VIEW","/tools/maintenance":"MAINTENANCE_VIEW","/tools/training":"TRAINING_ASSIGNED_VIEW","/tools/schedule":"TOOLS_SCHEDULE","/tools/calendar":"TOOLS_CALENDAR","/tools/events":"TOOLS_EVENT_BUILDER","/tools/marketing":"TOOLS_MARKETING","/tools/checklists":"TOOLS_CHECKLIST_BUILDER","/tools/standards":"TOOLS_STANDARD_BUILDER","/tools/reports":"TOOLS_REPORTS","/tools/property":"TOOLS_PROPERTY","/tools/messages":"HANDOVER_VIEW","/tools":"TOOLS"
 };
 export function hasPermission(profile:AccessProfile,permission:Permission){return profile.permissions==="ALL"||profile.permissions.includes(permission)}
 export function hasPropertyAccess(profile:AccessProfile,propertyId:string){return profile.properties==="ALL"||profile.properties.includes(propertyId)}
