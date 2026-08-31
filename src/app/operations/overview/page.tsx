@@ -19,6 +19,7 @@ type ManagementDay={date:string;status:string;occupancyPct:number|null;adr:numbe
 type ManagementView={ok:true;currency:string;yesterday:ManagementDay};
 type Forecast={current?:{temperature_2m:number;weather_code:number};daily?:{precipitation_probability_max:number[];temperature_2m_max:number[];temperature_2m_min:number[]};hourly?:{time:string[];precipitation_probability:number[];precipitation:number[]}};
 type Metric={label:string;value:string;meta:string};
+type HouseReason={label:string;title:string;detail:string;tone:"CRITICAL"|"WATCH"|"CLEAR"|"INFO"};
 type RoomMapStatus="READY"|"OCCUPIED"|"DIRTY"|"CLEANING"|"INSPECTION_DUE"|"AT_RISK"|"BLOCKED"|"UNKNOWN";
 
 type RooftopArea={id:string;name:string;terms:string[];href:string};
@@ -107,6 +108,16 @@ export default function OverviewPage(){
  const activeEventPlan=activeEvent?tools.eventPlans.find(plan=>plan.eventId===activeEvent.id&&plan.status==="PUBLISHED"):undefined;
  const houseLabel=hasCritical?"Critical condition":hasSignal?"Watch":pmsFailed?"Live state incomplete":"House stable";
  const houseCopy=hasCritical?"A critical operating condition is recorded and requires ownership now.":hasSignal?`${signalCount} high-priority operating signal${signalCount===1?"":"s"} are recorded across the connected sources.`:pmsFailed?"Cloudbeds is unavailable, so the house cannot be presented as fully clear.":"No high-priority operating signal is currently recorded across the connected overview sources.";
+ const houseTone=hasCritical?"CRITICAL":hasSignal?"WATCH":pmsFailed?"INCOMPLETE":"CLEAR";
+ const houseReasons:HouseReason[]=[];
+ if(activeExceptions[0])houseReasons.push({label:`${activeExceptions[0].severity} exception`,title:activeExceptions[0].title,detail:`${activeExceptions[0].detail} · Owner: ${activeExceptions[0].owner} · Required outcome: ${activeExceptions[0].outcome}`,tone:activeExceptions[0].severity==="CRITICAL"?"CRITICAL":"WATCH"});
+ if(activeMaintenance[0])houseReasons.push({label:`${activeMaintenance[0].severity} maintenance`,title:activeMaintenance[0].title,detail:`${activeMaintenance[0].area} · Owner: ${activeMaintenance[0].owner} · Due: ${activeMaintenance[0].due}`,tone:activeMaintenance[0].severity==="CRITICAL"?"CRITICAL":"WATCH"});
+ if(recordedEventRisks.length)houseReasons.push({label:"Event readiness",title:eventBlockers?`${eventBlockers} event blocker${eventBlockers===1?"":"s"}`:`${eventAtRisk} event item${eventAtRisk===1?"":"s"} at risk`,detail:recordedEventRisks.slice(0,3).map(([id,value])=>`${statusText(id)}: ${statusText(value)}`).join(" · "),tone:eventBlockers?"CRITICAL":"WATCH"});
+ if(atRiskTurnovers||inspectionDue)houseReasons.push({label:"Housekeeping readiness",title:atRiskTurnovers?`${atRiskTurnovers} turnover${atRiskTurnovers===1?"":"s"} at risk or overdue`:`${inspectionDue} room${inspectionDue===1?"":"s"} awaiting inspection`,detail:`${atRiskTurnovers} at risk / overdue · ${inspectionDue} awaiting verification`,tone:"WATCH"});
+ if(pmsFailed)houseReasons.push({label:"Live PMS",title:"Cloudbeds live state unavailable",detail:"House OS cannot confirm the complete current operating picture until the PMS feed returns.",tone:"INFO"});
+ if(!houseReasons.length)houseReasons.push({label:"Why the house is clear",title:"No material operating exception recorded",detail:"Connected House OS sources currently report no critical or watch condition requiring management intervention.",tone:"CLEAR"});
+ const displayedHouseReasons=houseReasons.slice(0,3);
+ const hiddenReasonCount=Math.max(0,houseReasons.length-displayedHouseReasons.length);
 
  const roomMap=useMemo(()=>apapacho.rooms.map(room=>{
   const manual=manualRoomStatus(state.roomControls[room.id]?.status);
@@ -187,11 +198,12 @@ export default function OverviewPage(){
   <PageHeader eyebrow="House command · live context + closed comparison" title="House overview" right={<>TODAY = OPERATE · YESTERDAY = LEARN<br/>Cloudbeds + House OS + House Calendar · {workSync.status}</>}/>
   <div className="grid">
    <Card title="House state" meta="now · management condition" className={styles.houseState}>
-    <div className={styles.houseStatus}><div><h2>{houseLabel}</h2><p>{houseCopy}</p></div><span className={`${styles.signal} ${hasSignal?styles.signalAlert:""}`}>{hasCritical?"CRITICAL":hasSignal?"WATCH":"CLEAR"}</span></div>
-    <div className={styles.stateGrid}>
-     <div className={styles.stateCell}><span>Bed occupancy</span><b>{bedOccupancyPct!==null?`${bedOccupancyPct}%`:pmsFailed?"—":"…"}</b><small>{pms?`${pms.counts.inHouseGuests}/${pms.counts.configuredBedCapacity} guests / beds`:"Cloudbeds live state"}</small></div>
-     <div className={styles.stateCell}><span>Guests</span><b>{pms?String(pms.counts.inHouseGuests):pmsFailed?"—":"…"}</b><small>{pms?`${pms.counts.inHouseReservations} active reservations`:"Cloudbeds live state"}</small></div>
-     <div className={styles.stateCell}><span>House signal</span><b>{hasCritical?"CRITICAL":hasSignal?"WATCH":"CLEAR"}</b><small>{signalCount?`${signalCount} high-priority signals`:"none recorded"}</small></div>
+    <div className={styles.houseStatus}>
+     <div><h2>{houseLabel}</h2><p>{houseCopy}</p></div>
+     <div className={styles.stateIndicator}><i className={`${styles.stateDot} ${hasCritical?styles.stateDotCritical:hasSignal?styles.stateDotWatch:pmsFailed?styles.stateDotUnknown:styles.stateDotClear}`}/><span>{houseTone}</span></div>
+    </div>
+    <div className={`${styles.reasonGrid} ${displayedHouseReasons.length===1?styles.reasonGridSingle:""}`}>
+     {displayedHouseReasons.map((reason,index)=><div className={styles.reasonCell} key={`${reason.label}-${reason.title}`}><span>{reason.label}</span><b>{reason.title}</b><small>{reason.detail}{index===displayedHouseReasons.length-1&&hiddenReasonCount?` · +${hiddenReasonCount} more contributing condition${hiddenReasonCount===1?"":"s"}`:""}</small></div>)}
     </div>
    </Card>
 
