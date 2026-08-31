@@ -4,7 +4,8 @@ import {useEffect,useMemo,useState} from "react";
 import {createPortal} from "react-dom";
 import {usePathname} from "next/navigation";
 import {useHouseRuntime} from "@/components/HouseRuntime";
-import {workRisk,type CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
+import type {CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
+import {turnoverProgressStats} from "@/domain/turnover-progress";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 
 type HostMode="overview"|"housekeeping";
@@ -54,22 +55,7 @@ export function TurnoverProgressBridge(){
     return()=>{disposed=true;if(frame)window.cancelAnimationFrame(frame);setHost(current=>{current?.remove();return null});setMode(null)};
   },[pathname]);
 
-  const stats=useMemo(()=>{
-    const items=(queue?.turnover??[]).filter(item=>item.kind==="TURNOVER");
-    let waiting=0,cleaning=0,inspection=0,ready=0,atRisk=0,sameDay=0;
-    for(const item of items){
-      const status=work[item.id]?.status??"OPEN";
-      if(status==="VERIFIED")ready+=1;
-      else if(status==="SUBMITTED")inspection+=1;
-      else if(status==="IN_PROGRESS"||status==="REJECTED")cleaning+=1;
-      else waiting+=1;
-      if(status!=="VERIFIED"&&["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,status)))atRisk+=1;
-      if(status!=="VERIFIED"&&item.priority==="SAME_DAY_ARRIVAL")sameDay+=1;
-    }
-    const total=items.length;
-    const percent=total?Math.round((ready/total)*100):0;
-    return{total,waiting,cleaning,inspection,ready,atRisk,sameDay,percent};
-  },[queue,work]);
+  const stats=useMemo(()=>turnoverProgressStats(queue,work),[queue,work]);
 
   if(!host||!mode)return null;
   const loading=!queue;
