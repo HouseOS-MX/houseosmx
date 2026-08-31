@@ -39,6 +39,7 @@ function dataRows(payload:unknown){const root=record(payload);return Array.isArr
 function nextPage(payload:unknown){const root=record(payload);const pagination=record(root?.pagination);const next=pagination?.next;return typeof next==="number"&&Number.isFinite(next)?next:null}
 function localDate(now=new Date()){return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(now)}
 function localTime(now=new Date()){return new Intl.DateTimeFormat("en-GB",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(now)}
+function previousDate(date:string){const [year,month,day]=date.split("-").map(Number);return new Date(Date.UTC(year,month-1,day-1,12)).toISOString().slice(0,10)}
 function localHour(value:string|null){if(!value)return null;const date=new Date(value);if(Number.isNaN(date.getTime()))return null;const hour=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",hour12:false}).format(date);return `${hour.padStart(2,"0")}:00`}
 function roundMoney(value:number){return Math.round((value+Number.EPSILON)*100)/100}
 
@@ -79,12 +80,20 @@ export function normalizeParrotSnapshot(input:{date:string;asOf:string;orders:Js
 
 function cachedSnapshot(value:unknown,date:string):ParrotTodaySnapshot|null{const row=record(value);if(row?.source!=="parrot"||row.date!==date||row.ok!==true)return null;return value as ParrotTodaySnapshot}
 
-export async function getParrotTodaySnapshot():Promise<ParrotTodaySnapshot>{
-  const now=new Date(),date=localDate(now),asOf=now.toISOString(),scope=`parrot-today-${date}`,document=await getSharedDocument(scope),cached=cachedSnapshot(document?.state,date);if(cached&&Date.now()-new Date(cached.asOf).getTime()<CACHE_MS)return cached;
+async function getParrotDateSnapshot(date:string,endTime:string,scopePrefix:string):Promise<ParrotTodaySnapshot>{
+  const asOf=new Date().toISOString(),scope=`${scopePrefix}-${date}`,document=await getSharedDocument(scope),cached=cachedSnapshot(document?.state,date);if(cached&&Date.now()-new Date(cached.asOf).getTime()<CACHE_MS)return cached;
   try{
-    const startTimestamp=`${date}T00:00:00-06:00`,endTimestamp=`${date}T${localTime(now)}-06:00`;const orders=await paged("/v1/orders",startTimestamp,endTimestamp);const items=await paged("/v2/order-items",startTimestamp,endTimestamp);const remaining=items.rateLimitRemaining??orders.rateLimitRemaining;const snapshot=normalizeParrotSnapshot({date,asOf,orders:orders.rows,items:items.rows,rateLimitRemaining:remaining,truncated:orders.truncated||items.truncated});
+    const startTimestamp=`${date}T00:00:00-06:00`,endTimestamp=`${date}T${endTime}-06:00`;const orders=await paged("/v1/orders",startTimestamp,endTimestamp);const items=await paged("/v2/order-items",startTimestamp,endTimestamp);const remaining=items.rateLimitRemaining??orders.rateLimitRemaining;const snapshot=normalizeParrotSnapshot({date,asOf,orders:orders.rows,items:items.rows,rateLimitRemaining:remaining,truncated:orders.truncated||items.truncated});
     const saved=await saveSharedDocument(scope,snapshot,document?.revision||0,"SYSTEM · Parrot sync");if(saved.ok)return snapshot;const concurrent=await getSharedDocument(scope);return cachedSnapshot(concurrent?.state,date)||snapshot;
-  }catch(error){if(cached)return{...cached,freshness:"STALE",warning:`Live Parrot refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};throw error}
+  }catch(error){if(cached)return{...cached,freshness:"STALE",warning:`Parrot refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};throw error}
+}
+
+export async function getParrotTodaySnapshot():Promise<ParrotTodaySnapshot>{
+  const now=new Date(),date=localDate(now);return getParrotDateSnapshot(date,localTime(now),"parrot-today");
+}
+
+export async function getParrotYesterdaySnapshot():Promise<ParrotTodaySnapshot>{
+  const date=previousDate(localDate(new Date()));return getParrotDateSnapshot(date,"23:59:59","parrot-yesterday");
 }
 
 export async function getParrotStores():Promise<{stores:ParrotStore[];rateLimitRemaining:number|null}>{
