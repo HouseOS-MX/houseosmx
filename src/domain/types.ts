@@ -14,7 +14,7 @@ export type VerificationPolicy = "SELF" | "PEER" | "FUNCTIONAL_LEAD" | "MOD" | "
 export type EvidencePolicy = "NONE" | "PHOTO" | "VIDEO" | "FUNCTIONAL_TEST" | "INSPECTION";
 export type WorkSource = "SEED" | "PUBLISHED_ROSTER" | "GENERATED_PLAN" | "MANUAL" | "ROOM" | "EVENT" | "MAINTENANCE" | "GUEST" | "ROSTER_GAP" | "RECOVERY";
 export type HouseRole = "OWNER" | "MANAGER" | "RECEPTION_MANAGER" | "RECEPTION" | "CLEANING_MANAGER" | "CLEANING" | "NIGHT_GUARD" | "VOLUNTEER_MANAGER" | "VOLUNTEER" | "BAR_MANAGER" | "BARTENDER" | "MAINTENANCE";
-export type UiRole = "General Manager" | "Owner" | "Reception" | "Cleaning" | "Bar" | "Bar Manager" | "Night Staff" | "Maintenance" | "Volunteer";
+export type UiRole = "General Manager" | "Owner" | "Operations Manager" | "Front Desk Lead" | "Reception" | "Cleaning Lead" | "Cleaning" | "Bar" | "Bar Manager" | "Night Staff" | "Maintenance" | "Volunteer";
 export type SimulationScenario = "NORMAL" | "STRESS" | "RECOVERY";
 export interface SimulationState {minute:number;playing:boolean;scenario:SimulationScenario;occupiedBeds:number;turnoverUnits:number;cleaningRequiredHours:number;cleaningAvailableHours:number;generatedPlan:boolean;populatedChecklists:boolean;}
 export interface RoomConfig{id:string;name:string;floor:number;kind:"PRIVATE"|"DORM";turnoverRouteOrder?:number;}
