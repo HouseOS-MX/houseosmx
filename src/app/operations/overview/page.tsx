@@ -97,8 +97,11 @@ export default function OverviewPage(){
  const recordedPreflight=Object.keys(state.eventPreflight).length;
  const requiredPreflightChecks=15;
  const eventReadiness=recordedPreflight===0?"NOT RECORDED":eventBlockers?"BLOCKER":eventAtRisk?"AT RISK":recordedPreflight<requiredPreflightChecks?"PARTIAL":"READY";
- const atRiskTurnovers=(workQueue?.turnover??[]).filter(item=>item.kind==="TURNOVER"&&(workState[item.id]?.status??"OPEN")!=="VERIFIED"&&["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,workState[item.id]?.status??"OPEN"))).length;
- const inspectionDue=(workQueue?.turnover??[]).filter(item=>(workState[item.id]?.status??"OPEN")==="SUBMITTED").length;
+ const turnoverUnits=(workQueue?.turnover??[]).filter(item=>item.kind==="TURNOVER");
+ const verifiedTurnovers=turnoverUnits.filter(item=>(workState[item.id]?.status??"OPEN")==="VERIFIED").length;
+ const remainingTurnovers=Math.max(0,turnoverUnits.length-verifiedTurnovers);
+ const atRiskTurnovers=turnoverUnits.filter(item=>(workState[item.id]?.status??"OPEN")!=="VERIFIED"&&["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,workState[item.id]?.status??"OPEN"))).length;
+ const inspectionDue=turnoverUnits.filter(item=>(workState[item.id]?.status??"OPEN")==="SUBMITTED").length;
  const signalCount=activeExceptions.length+activeMaintenance.length+recordedEventRisks.length+atRiskTurnovers+inspectionDue;
  const hasSignal=signalCount>0;
  const hasCritical=criticalExceptions.length>0||criticalMaintenance.length>0||eventBlockers>0;
@@ -122,7 +125,7 @@ export default function OverviewPage(){
  const roomMap=useMemo(()=>apapacho.rooms.map(room=>{
   const manual=manualRoomStatus(state.roomControls[room.id]?.status);
   const units=(pms?.housekeeping??[]).filter(unit=>mapCloudbedsUnit(unit.roomID,unit.roomName).houseRoomId===room.id);
-  const turnover=(workQueue?.turnover??[]).filter(item=>item.kind==="TURNOVER"&&item.houseRoomId===room.id);
+  const turnover=turnoverUnits.filter(item=>item.houseRoomId===room.id);
   let status:RoomMapStatus=manual??"UNKNOWN";
   if(!manual&&pms?.counts.housekeepingAvailable){
    if(units.some(unit=>unit.roomBlocked))status="BLOCKED";
@@ -134,7 +137,7 @@ export default function OverviewPage(){
    else if(units.length)status="READY";
   }
   return{room,status};
- }),[pms,workQueue,workState,state.roomControls]);
+ }),[pms,turnoverUnits,workState,state.roomControls]);
 
  const rooftopMap=rooftopAreas.map(area=>{
   const matches=(value:string)=>area.terms.some(term=>value.toLowerCase().includes(term));
@@ -169,6 +172,7 @@ export default function OverviewPage(){
  },[weather]);
  const weatherValue=weatherFailed?"Weather unavailable":weather?`${Math.round(weather.current?.temperature_2m??0)}°C · ${weatherLabel(weather.current?.weather_code)}`:"Loading weather";
  const weatherMeta=weather?rainWindow?`Rain expected ${rainWindow.start}–${rainWindow.end} · peak ${rainWindow.peak}% · ~${rainWindow.amount.toFixed(1)} mm · High ${Math.round(high??0)}° / Low ${Math.round(low??0)}°`:`No rain window expected from now · max ${rain??0}% · High ${Math.round(high??0)}° / Low ${Math.round(low??0)}°`:weatherFailed?"Manual weather check required":"Open-Meteo · CDMX";
+ const freshnessValue=pms?new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit"}).format(new Date(pms.asOf)):pmsFailed?"PMS unavailable":"Connecting";
  const currency=management?.currency||finance?.financial?.currency||"MXN";
  const closed=management?.yesterday;
 
@@ -210,8 +214,9 @@ export default function OverviewPage(){
     <div className={styles.contextGrid}>
      <div className={styles.contextCell}><span>Date</span><b>{todayLabel}</b><small>Operating date · {operatingDate}</small></div>
      <div className={styles.contextCell}><span>Weather</span><b>{weatherValue}</b><small>{weatherMeta}</small></div>
-     <div className={styles.contextCell}><span>Data freshness</span><b>{pms?new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit"}).format(new Date(pms.asOf)):pmsFailed?"PMS unavailable":"Connecting"}</b><small>Cloudbeds refreshes every 60 seconds</small></div>
+     <div className={styles.contextCell}><span>Turnover units</span><b>{workQueue?String(turnoverUnits.length):"Connecting"}</b><small>{workQueue?`${remainingTurnovers} remaining · ${verifiedTurnovers} verified · ${inspectionDue} awaiting inspection${atRiskTurnovers?` · ${atRiskTurnovers} at risk`:""}`:"Cloudbeds + House OS housekeeping queue"}</small></div>
     </div>
+    <div className={styles.contextFreshness}><span>Data freshness</span><b>{freshnessValue}</b><small>Cloudbeds · 60s refresh</small></div>
    </Card>
 
    <section className={`card ${styles.eventCard}`}>
