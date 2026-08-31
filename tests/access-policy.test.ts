@@ -1,12 +1,14 @@
 import {describe,expect,it} from "vitest";
 import {hasPermission,masterAccessProfile,rolePermissions,type AccessProfile} from "@/config/access/permissions";
+import {expandPermissionCompatibility} from "@/config/access/permission-compat";
 import {mergeAuthorizedHouseState,projectHouseState} from "@/server/shared-state-policy";
 
 const profile=(role:keyof typeof rolePermissions):AccessProfile=>({id:`role-${role}`,label:role,mode:"ROLE",permissions:rolePermissions[role],properties:["8335835769864192"]});
 
 describe("final access model",()=>{
-  it("keeps the bootstrap master unrestricted",()=>{expect(hasPermission(masterAccessProfile,"OWNER_FINANCIAL_HEALTH")).toBe(true);expect(hasPermission(masterAccessProfile,"USER_ADMIN")).toBe(true);});
+  it("keeps an explicit full-access profile unrestricted",()=>{expect(hasPermission(masterAccessProfile,"OWNER_FINANCIAL_HEALTH")).toBe(true);expect(hasPermission(masterAccessProfile,"USER_ADMIN")).toBe(true);});
   it("does not grant owner financial data to General Manager by default",()=>{expect(rolePermissions["General Manager"]).not.toContain("OWNER_FINANCIAL_HEALTH");expect(rolePermissions["General Manager"]).not.toContain("GUEST_SENSITIVE_DATA");});
+  it("bridges granular user and front-desk capabilities to legacy gates during migration",()=>{const expanded=expandPermissionCompatibility(["USER_VIEW","FRONT_DESK_VIEW"]);expect(expanded).toContain("USER_ADMIN");expect(expanded).toContain("GUEST_VIEW");expect(expanded).toContain("SHIFT_EXECUTION");});
   it("projects house state by role",()=>{const state={rooms:{"room-24":"READY"},tasks:[{id:"1"}],guestCases:[{id:"g1"}],payments:[{id:"p1"}],auditTrail:[{id:"a1"}]};const visible=projectHouseState(state,profile("Cleaning")) as Record<string,unknown>;expect(visible.rooms).toBeDefined();expect(visible.tasks).toBeDefined();expect(visible.guestCases).toBeUndefined();expect(visible.payments).toBeUndefined();expect(visible.auditTrail).toBeUndefined();});
   it("preserves unauthorized fields when a scoped user writes",()=>{const current={rooms:{"room-24":"CLEANING"},tasks:[],payments:[{id:"p1",amount:100}]};const submitted={rooms:{"room-24":"READY"},tasks:[],payments:[]};const result=mergeAuthorizedHouseState(current,submitted,profile("Cleaning"));expect((result.state as Record<string,unknown>).payments).toEqual(current.payments);expect((result.state as Record<string,unknown>).rooms).toEqual(submitted.rooms);expect(result.deniedKeys).toContain("payments");expect(result.changedKeys).toContain("rooms");});
 });
