@@ -23,7 +23,6 @@ type GuestIntelligence={ok:true;date:string;birthdays:GuestBirthday[]};
 type Metric={label:string;value:string;meta:string};
 type HouseReason={label:string;title:string;detail:string;tone:"CRITICAL"|"WATCH"|"CLEAR"|"INFO"};
 type RoomMapStatus="READY"|"OCCUPIED"|"DIRTY"|"CLEANING"|"INSPECTION_DUE"|"AT_RISK"|"BLOCKED"|"UNKNOWN";
-
 type RooftopArea={id:string;name:string;terms:string[];href:string};
 
 const rooftopAreas:RooftopArea[]=[
@@ -33,7 +32,6 @@ const rooftopAreas:RooftopArea[]=[
  {id:"kitchen",name:"Kitchen",terms:["kitchen"],href:"/tools/maintenance"},
 ];
 const coverageFunctions=["Front Desk","Cleaning","Bar","Activities","Night"] as const;
-
 const floorDescriptors:Record<number,string>={
  1:"Reception · rooms · bathrooms",
  2:"Coworking · terrace · storage",
@@ -113,9 +111,11 @@ export default function OverviewPage(){
  const hasSignal=signalCount>0;
  const hasCritical=criticalExceptions.length>0||criticalMaintenance.length>0||eventBlockers>0;
 
- const todayEvents=useMemo(()=>tools.calendarEvents.filter(event=>event.date===operatingDate&&["EVENT","ACTIVITY"].includes(event.type)&&event.status==="PUBLISHED").sort((a,b)=>a.start.localeCompare(b.start)),[tools.calendarEvents,operatingDate]);
- const activeEvent=todayEvents[0];
+ const todayCalendarItems=useMemo(()=>tools.calendarEvents.filter(item=>item.date===operatingDate&&["EVENT","ACTIVITY"].includes(item.type)&&item.status==="PUBLISHED").sort((a,b)=>a.start.localeCompare(b.start)),[tools.calendarEvents,operatingDate]);
+ const activeActivity=todayCalendarItems.find(item=>item.type==="ACTIVITY");
+ const activeEvent=todayCalendarItems.find(item=>item.type==="EVENT");
  const activeEventPlan=activeEvent?tools.eventPlans.find(plan=>plan.eventId===activeEvent.id&&plan.status==="PUBLISHED"):undefined;
+ const extraCalendarItems=Math.max(0,todayCalendarItems.length-(activeActivity?1:0)-(activeEvent?1:0));
  const houseLabel=hasCritical?"Critical condition":hasSignal?"Watch":pmsFailed?"Live state incomplete":"House stable";
  const houseCopy=hasCritical?"A critical operating condition is recorded and requires ownership now.":hasSignal?`${signalCount} high-priority operating signal${signalCount===1?"":"s"} are recorded across the connected sources.`:pmsFailed?"Cloudbeds is unavailable, so the house cannot be presented as fully clear.":"No high-priority operating signal is currently recorded across the connected overview sources.";
  const houseTone=hasCritical?"CRITICAL":hasSignal?"WATCH":pmsFailed?"INCOMPLETE":"CLEAR";
@@ -239,16 +239,20 @@ export default function OverviewPage(){
    </Card>
 
    <section className={`card ${styles.eventCard}`}>
-    <div className={styles.eventDay}>TODAY · HOUSE CALENDAR{activeEvent&&todayEvents.length>1?` · +${todayEvents.length-1} MORE`:""}</div>
-    <h2>{activeEvent?activeEvent.title:"No published event today"}</h2>
-    <p>{activeEvent?(activeEventPlan?.guestPromise||activeEvent.promise||activeEventPlan?.intention||"Published house event. Open Event Command for operating detail."):"This orange House Calendar position remains visible every day. Publish an Event or Activity and its operating context will appear here."}</p>
+    <div className={styles.eventDay}>TODAY · HOUSE CALENDAR · ACTIVITY + EVENT{extraCalendarItems?` · +${extraCalendarItems} MORE`:""}</div>
+    <h2>{activeActivity||activeEvent?"Today’s house programming":"No published activity or event today"}</h2>
+    <p>{activeActivity&&activeEvent?"Daily activity and event share this operating space so the house can see both at a glance.":activeActivity?"Today’s daily activity is published. No separate event is currently published.":activeEvent?(activeEventPlan?.guestPromise||activeEvent.promise||activeEventPlan?.intention||"Today’s event is published. No separate daily activity is currently published."):"Publish the daily Activity and any larger Event in House Calendar; both will appear here without competing for the orange card."}</p>
     <div className={styles.eventMeta}>
-     <div><span>Time</span><b>{activeEvent?`${activeEvent.start}–${activeEvent.end}`:"—"}</b></div>
-     <div><span>Location</span><b>{activeEvent?activeEvent.location:"—"}</b></div>
-     <div><span>Owner</span><b>{activeEvent?activeEvent.owner:"—"}</b></div>
-     <div><span>Readiness</span><b>{activeEvent?eventReadiness:"—"}</b></div>
+     <div><span>Daily activity</span><b>{activeActivity?activeActivity.title:"Not published"}</b></div>
+     <div><span>Event</span><b>{activeEvent?activeEvent.title:"Not published"}</b></div>
+     <div><span>Activity time</span><b>{activeActivity?`${activeActivity.start}–${activeActivity.end}`:"—"}</b></div>
+     <div><span>Event time</span><b>{activeEvent?`${activeEvent.start}–${activeEvent.end}`:"—"}</b></div>
+     <div><span>Activity location</span><b>{activeActivity?activeActivity.location:"—"}</b></div>
+     <div><span>Event location</span><b>{activeEvent?activeEvent.location:"—"}</b></div>
+     <div><span>Activity owner</span><b>{activeActivity?activeActivity.owner:"—"}</b></div>
+     <div><span>Event owner · readiness</span><b>{activeEvent?`${activeEvent.owner} · ${eventReadiness}`:"—"}</b></div>
     </div>
-    <a className={styles.eventLink} href={activeEvent?"/operations/events":"/tools/calendar"}>{activeEvent?"Open Event Command →":"Open House Calendar →"}</a>
+    <a className={styles.eventLink} href="/tools/calendar">Open House Calendar →</a>
    </section>
 
    <Card title="House coverage" meta={tools.scheduleStatus==="PUBLISHED"?`today · published schedule · ${operatingDate}`:`today · schedule ${tools.scheduleStatus.toLowerCase()}`} className={styles.coverage}>
