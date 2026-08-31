@@ -1,0 +1,4 @@
+/* Dense desktop route: keep room-level operational cards readable while reducing vertical scrolling. */
+.hk-route311{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:9px;align-items:start}.hk-route311>.hk-zone-head311{grid-column:1/-1;margin-bottom:0}.hk-route311>.hk-room-group311{margin-top:0;height:100%}.hk-route311>.hk-empty311{grid-column:1/-1}
+@media(min-width:781px){.hk-route311>.hk-room-group311 .hk-room-group-head311{grid-template-columns:auto minmax(0,1fr)}.hk-route311>.hk-room-group311 .hk-room-state311{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between;width:100%}}
+@media(max-width:780px){.hk-route311{grid-template-columns:1fr}.hk-route311>.hk-zone-head311{margin-bottom:8px}}
