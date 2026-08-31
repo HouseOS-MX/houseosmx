@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {normalizeParrotSnapshot} from "@/server/parrot";
+import {APAPACHO_PARROT_SUPPLY_CENTER,normalizeParrotInventory,normalizeParrotSnapshot} from "@/server/parrot";
 
 describe("Parrot bar snapshot",()=>{
  it("uses finished orders as revenue truth and active items as item truth",()=>{
@@ -14,5 +14,23 @@ describe("Parrot bar snapshot",()=>{
   expect(snapshot.topItems).toEqual([{name:"Margarita",quantity:1,revenue:65,category:"Classics"}]);
   expect(snapshot.hourly).toEqual([{hour:"16:00",revenue:65,orders:1,items:1}]);
   expect(snapshot.coverage).toEqual({ordersFetched:2,itemsFetched:2,truncated:false,rateLimitRemaining:12});
+ });
+});
+
+describe("Parrot inventory snapshot",()=>{
+ it("surfaces negative stock and missing counts instead of treating them as controlled inventory",()=>{
+  const common={supplyCenterUuid:APAPACHO_PARROT_SUPPLY_CENTER.uuid,supplyCenterName:APAPACHO_PARROT_SUPPLY_CENTER.name,supplierName:"Supplier",price:100,priceWithTaxes:116,recipeUnit:"MILLILITER",presentationUnit:"UNIT",presentationToRecipeMultiplier:750};
+  const snapshot=normalizeParrotInventory({asOf:"2026-08-31T23:00:00.000Z",rateLimitRemaining:9,truncated:false,rows:[
+   {...common,uuid:"negative",name:"Tequila",supplyId:"IN-1",currentCountPresentation:-2,currentCountRecipe:-1500,minCount:null,idealCount:null,lastCountDate:null},
+   {...common,uuid:"positive",name:"Gin",supplyId:"IN-2",currentCountPresentation:3,currentCountRecipe:2250,minCount:2,idealCount:5,lastCountDate:"2026-08-31T18:00:00Z",lastPurchaseAt:"2026-08-30T18:00:00Z"},
+   {...common,uuid:"other",name:"Ignore me",supplyCenterUuid:"other-center",currentCountPresentation:20,currentCountRecipe:15000,minCount:5,idealCount:10,lastCountDate:"2026-08-31T18:00:00Z"},
+  ]});
+  expect(snapshot.summary.supplies).toBe(2);
+  expect(snapshot.summary.negativeStock).toBe(1);
+  expect(snapshot.summary.counted).toBe(1);
+  expect(snapshot.summary.neverCounted).toBe(1);
+  expect(snapshot.summary.positiveInventoryValue).toBe(300);
+  expect(snapshot.trust.status).toBe("BASELINE_REQUIRED");
+  expect(snapshot.items.map(item=>[item.name,item.status])).toEqual([["Tequila","NEGATIVE"],["Gin","BELOW_IDEAL"]]);
  });
 });
