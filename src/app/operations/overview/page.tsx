@@ -1,8 +1,9 @@
 "use client";
 
-import {useEffect,useState} from "react";
+import {useEffect,useMemo,useState} from "react";
 import {Card,PageHeader,Status} from "@/components/Primitives";
 import {useHouseRuntime} from "@/components/HouseRuntime";
+import {useToolsRuntime} from "@/components/ToolsRuntime";
 import {NOT_AVAILABLE_YET} from "@/config/integrations/source-registry";
 import {workRisk,type CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
@@ -12,8 +13,10 @@ type LivePms={ok:true;date:string;asOf:string;counts:{arrivals:number;departures
 type YesterdayPms={ok:true;date:string;asOf:string;counts:{occupiedUnits:number;occupancyPct:number;arrivals:number;departures:number;inHouse:number}};
 type Forecast={current?:{temperature_2m:number;weather_code:number};daily?:{precipitation_probability_max:number[];temperature_2m_max:number[];temperature_2m_min:number[]}};
 type Metric={label:string;value:string;meta:string};
+type BriefItem={label:string;title:string;body:string};
 
 const weatherLabel=(code?:number)=>code===undefined?"Weather unavailable":code===0?"Clear":code<=3?"Partly cloudy":code<=48?"Fog / low visibility":code<=57?"Drizzle":code<=67?"Rain":code<=77?"Wintry precipitation":code<=82?"Rain showers":code<=86?"Heavy showers":"Thunderstorms";
+const statusText=(value:string)=>value.replaceAll("_"," ");
 
 function MetricGrid({items}:{items:Metric[]}){
  return <div className={styles.metricGrid}>{items.map(item=><div className={styles.metric} key={item.label}><span className={styles.metricLabel}>{item.label}</span><b className={styles.metricValue}>{item.value}</b><small className={styles.metricMeta}>{item.meta}</small></div>)}</div>;
@@ -21,6 +24,7 @@ function MetricGrid({items}:{items:Metric[]}){
 
 export default function OverviewPage(){
  const {state}=useHouseRuntime();
+ const {state:tools}=useToolsRuntime();
  const [pms,setPms]=useState<LivePms|null>(null);
  const [pmsFailed,setPmsFailed]=useState(false);
  const [yesterday,setYesterday]=useState<YesterdayPms|null>(null);
@@ -49,12 +53,29 @@ export default function OverviewPage(){
   return()=>controller.abort();
  },[]);
 
+ const operatingDate=pms?.date||sharedDate;
  const activeExceptions=state.exceptions.filter(item=>item.status!=="RESOLVED"&&["HIGH","CRITICAL"].includes(item.severity));
+ const criticalExceptions=activeExceptions.filter(item=>item.severity==="CRITICAL");
+ const activeMaintenance=tools.maintenanceTickets.filter(item=>!["VERIFIED","CLOSED"].includes(item.status)&&["CRITICAL","URGENT"].includes(item.severity));
+ const criticalMaintenance=activeMaintenance.filter(item=>item.severity==="CRITICAL");
  const recordedEventRisks=Object.entries(state.eventPreflight).filter(([,value])=>value!=="READY");
+ const eventBlockers=recordedEventRisks.filter(([,value])=>value==="BLOCKER").length;
+ const eventAtRisk=recordedEventRisks.filter(([,value])=>value==="AT_RISK").length;
+ const recordedPreflight=Object.keys(state.eventPreflight).length;
+ const requiredPreflightChecks=15;
+ const eventReadiness=recordedPreflight===0?"NOT RECORDED":eventBlockers?"BLOCKER":eventAtRisk?"AT RISK":recordedPreflight<requiredPreflightChecks?"PARTIAL":"READY";
  const atRiskTurnovers=(workQueue?.turnover??[]).filter(item=>item.kind==="TURNOVER"&&(workState[item.id]?.status??"OPEN")!=="VERIFIED"&&["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,workState[item.id]?.status??"OPEN"))).length;
  const inspectionDue=(workQueue?.turnover??[]).filter(item=>(workState[item.id]?.status??"OPEN")==="SUBMITTED").length;
- const attentionSignals=activeExceptions.length+recordedEventRisks.length+atRiskTurnovers+inspectionDue;
+ const attentionSignals=activeExceptions.length+activeMaintenance.length+recordedEventRisks.length+atRiskTurnovers+inspectionDue;
  const hasAttention=attentionSignals>0;
+ const hasCritical=criticalExceptions.length>0||criticalMaintenance.length>0||eventBlockers>0;
+
+ const todayEvents=useMemo(()=>tools.calendarEvents.filter(event=>event.date===operatingDate&&["EVENT","ACTIVITY"].includes(event.type)&&event.status==="PUBLISHED").sort((a,b)=>a.start.localeCompare(b.start)),[tools.calendarEvents,operatingDate]);
+ const activeEvent=todayEvents[0];
+ const activeEventPlan=activeEvent?tools.eventPlans.find(plan=>plan.eventId===activeEvent.id&&plan.status==="PUBLISHED"):undefined;
+ const houseLabel=hasCritical?"Critical attention":hasAttention?"Attention required":pmsFailed?"Live state incomplete":"House stable";
+ const houseCopy=hasCritical?"A critical operating condition is recorded and requires ownership now.":hasAttention?`${attentionSignals} high-priority operating signal${attentionSignals===1?"":"s"} require management visibility.`:pmsFailed?"Cloudbeds is unavailable, so the house cannot be presented as fully clear.":"No high-priority exception is currently recorded across the connected overview sources.";
+
  const todayLabel=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",weekday:"long",day:"2-digit",month:"long",year:"numeric"}).format(new Date()).toUpperCase();
  const rain=weather?.daily?.precipitation_probability_max?.[0];
  const high=weather?.daily?.temperature_2m_max?.[0];
@@ -75,36 +96,75 @@ export default function OverviewPage(){
   {label:"Departures",value:yesterday?String(yesterday.counts.departures):yesterdayFailed?NOT_AVAILABLE_YET:"Connecting",meta:yesterday?`Closed service date · ${yesterday.date}`:"Cloudbeds daily dashboard"},
  ];
 
+ const briefing:BriefItem[]=[];
+ if(activeExceptions[0]) briefing.push({label:"Protect now",title:activeExceptions[0].title,body:`${activeExceptions[0].detail} Owner: ${activeExceptions[0].owner}. Required outcome: ${activeExceptions[0].outcome}`});
+ if(pms?.counts.pendingArrivalUnits) briefing.push({label:"Arrival window",title:`${pms.counts.pendingArrivalUnits} arrival unit${pms.counts.pendingArrivalUnits===1?"":"s"} still pending`,body:`${pms.counts.arrivals} arrivals are recorded for today. Keep reception and room readiness aligned until the remaining arrivals are released.`});
+ if(atRiskTurnovers||inspectionDue) briefing.push({label:"Verify",title:"Housekeeping readiness",body:`${atRiskTurnovers} turnover unit${atRiskTurnovers===1?"":"s"} at risk or overdue; ${inspectionDue} await verification.`});
+ if(activeEvent) briefing.push({label:"Today’s event",title:activeEvent.title,body:`${activeEvent.start}–${activeEvent.end} · ${activeEvent.location}. Current recorded event readiness: ${eventReadiness}.`});
+ if(rain!==undefined&&rain>=30) briefing.push({label:"Weather posture",title:rain>=60?"Rain plan active":"Weather watch",body:rain>=60?"Protect rooftop programming, entrance slip control, umbrellas and indoor common-area capacity.":"Keep rooftop contingency and wet-floor controls ready."});
+
  return <div className="page overview311">
-  <PageHeader eyebrow="House command · essentials only" title="House overview" right={<>TODAY = LIVE OPERATING STATE<br/>YESTERDAY = CLOSED CONTEXT · {workSync.status}</>}/>
+  <PageHeader eyebrow="House command · live context + exceptions + closed comparison" title="House overview" right={<>TODAY = OPERATE · YESTERDAY = LEARN<br/>Cloudbeds + House OS + House Calendar · {workSync.status}</>}/>
   <div className="grid">
-   <section className={styles.commandBar}>
-    <div className={styles.commandCell}><span className={styles.commandLabel}>Today · CDMX</span><b className={styles.commandValue}>{todayLabel}</b><small className={styles.commandMeta}>{pms?`Cloudbeds refreshed ${new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit"}).format(new Date(pms.asOf))}`:"Live source connecting"}</small></div>
-    <div className={styles.commandCell}><span className={styles.commandLabel}>Weather</span><b className={styles.commandValue}>{weatherValue}</b><small className={styles.commandMeta}>{weatherMeta}</small></div>
-    <div className={`${styles.commandCell} ${hasAttention?styles.commandAlert:styles.commandClear}`}><span className={styles.commandLabel}>House status</span><b className={styles.commandValue}>{hasAttention?"Attention required":"No critical exception recorded"}</b><small className={styles.commandMeta}>{hasAttention?`${attentionSignals} active high-priority signal${attentionSignals===1?"":"s"} across House OS`:"Detailed operating modules remain the source of truth"}</small></div>
+   <Card title="House state" meta="now · management condition" className={styles.houseState}>
+    <div className={styles.houseStatus}><div><h2>{houseLabel}</h2><p>{houseCopy}</p></div><span className={`${styles.signal} ${hasAttention?styles.signalAlert:""}`}>{hasCritical?"CRITICAL":hasAttention?"WATCH":"CLEAR"}</span></div>
+    <div className={styles.stateGrid}>
+     <div className={styles.stateCell}><span>Occupancy</span><b>{pms?`${pms.counts.occupancyPct}%`:pmsFailed?"—":"…"}</b><small>{pms?`${pms.counts.bookedUnits}/${pms.counts.availableUnits} booked`:"Cloudbeds live state"}</small></div>
+     <div className={styles.stateCell}><span>Guests</span><b>{pms?String(pms.counts.inHouseGuests):pmsFailed?"—":"…"}</b><small>{pms?`${pms.counts.inHouseReservations} active reservations`:"Cloudbeds live state"}</small></div>
+     <div className={styles.stateCell}><span>Attention</span><b>{attentionSignals}</b><small>{attentionSignals?"high-priority signals":"none recorded"}</small></div>
+    </div>
+   </Card>
+
+   <Card title="Today · context" meta="CDMX" className={styles.context}>
+    <div className={styles.contextGrid}>
+     <div className={styles.contextCell}><span>Date</span><b>{todayLabel}</b><small>Operating date · {operatingDate}</small></div>
+     <div className={styles.contextCell}><span>Weather</span><b>{weatherValue}</b><small>{weatherMeta}</small></div>
+     <div className={styles.contextCell}><span>Data freshness</span><b>{pms?new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit"}).format(new Date(pms.asOf)):pmsFailed?"PMS unavailable":"Connecting"}</b><small>Cloudbeds refreshes every 60 seconds</small></div>
+    </div>
+   </Card>
+
+   <section className={`card ${styles.eventCard} ${activeEvent?"":styles.eventEmpty}`}>
+    <div className={styles.eventDay}>{activeEvent?`${activeEvent.date} · ${activeEvent.type}${todayEvents.length>1?` · +${todayEvents.length-1} more`:""}`:"TODAY · HOUSE CALENDAR"}</div>
+    <h2>{activeEvent?activeEvent.title:"No published event today"}</h2>
+    <p>{activeEvent?(activeEventPlan?.guestPromise||activeEvent.promise||activeEventPlan?.intention||"Published house event. Open Event Command for operating detail."):"The orange event position stays reserved in the overview. Publish an Event or Activity in House Calendar and its live operating context will appear here."}</p>
+    <div className={styles.eventMeta}>
+     <div><span>Time</span><b>{activeEvent?`${activeEvent.start}–${activeEvent.end}`:"—"}</b></div>
+     <div><span>Location</span><b>{activeEvent?activeEvent.location:"—"}</b></div>
+     <div><span>Owner</span><b>{activeEvent?activeEvent.owner:"—"}</b></div>
+     <div><span>Readiness</span><b>{activeEvent?eventReadiness:"—"}</b></div>
+    </div>
+    <a className={styles.eventLink} href={activeEvent?"/operations/events":"/tools/calendar"}>{activeEvent?"Open Event Command →":"Open House Calendar →"}</a>
    </section>
 
    <Card title="Today" meta={pms?`live · ${pms.date} · refresh 60s`:pmsFailed?"Cloudbeds unavailable":"connecting to Cloudbeds"} className={styles.today}>
-    <p className={styles.periodIntro}><strong>What is true now.</strong> The overview stays at management level; room, housekeeping, guest and financial detail remains inside its own module.</p>
+    <p className={styles.periodIntro}><strong>The essential live pulse.</strong> These four numbers orient the house; operational detail stays inside Rooms, Housekeeping, Guest Care and the other operating modules.</p>
     <MetricGrid items={todayMetrics}/>
    </Card>
 
    <Card title="Needs attention" meta="exceptions only · detail stays in the operating module" className={styles.attention}>
     <div className={styles.attentionSummary}><div><span>Management signal</span><br/><b>{hasAttention?`${attentionSignals} item${attentionSignals===1?"":"s"} need attention`:"No high-priority exception is currently recorded"}</b></div><a className={styles.attentionLink} href="/operations">Open operations →</a></div>
     <div className="rows">
-     {activeExceptions.slice(0,6).map(item=><div className="row" key={item.id}><div><b>{item.title}</b><p>{item.detail} · Owner: {item.owner} · Outcome: {item.outcome}</p></div><Status state={item.severity==="CRITICAL"?"BLOCKER":"AT_RISK"}/></div>)}
+     {activeExceptions.slice(0,5).map(item=><div className="row" key={item.id}><div><b>{item.title}</b><p>{item.detail} · Owner: {item.owner} · Outcome: {item.outcome}</p></div><Status state={item.severity==="CRITICAL"?"BLOCKER":"AT_RISK"}/></div>)}
+     {activeMaintenance.slice(0,3).map(item=><div className="row" key={item.id}><div><b>Maintenance · {item.title}</b><p>{item.detail} · Owner: {item.owner} · Due: {item.due}</p></div><Status state={item.severity==="CRITICAL"?"BLOCKER":"AT_RISK"}/></div>)}
      {workQueue&&(atRiskTurnovers>0||inspectionDue>0)&&<div className="row"><div><b>Housekeeping readiness</b><p>{atRiskTurnovers} turnover units at risk or overdue · {inspectionDue} awaiting verification. Open Housekeeping for unit-level detail.</p></div><Status state={atRiskTurnovers?"AT_RISK":"INSPECTION_DUE"}/></div>}
-     {recordedEventRisks.map(([id,value])=><div className="row" key={id}><div><b>Event preflight · {id.replaceAll("_"," ")}</b><p>Recorded event readiness requires attention. Open Events for the checklist and owner.</p></div><Status state={value}/></div>)}
-     {!hasAttention&&<p className={styles.empty}>Nothing high-priority is currently recorded here. This is an exception view, not a replacement for the detailed operating modules.</p>}
+     {recordedEventRisks.slice(0,4).map(([id,value])=><div className="row" key={id}><div><b>Event preflight · {id.replaceAll("_"," ")}</b><p>Recorded event readiness requires attention. Open Event Command for the checklist, mitigation and owner.</p></div><Status state={value}/></div>)}
+     {!hasAttention&&<p className={styles.empty}>Nothing high-priority is currently recorded here. This remains an exception view, not a replacement for the detailed operating modules.</p>}
+    </div>
+   </Card>
+
+   <Card title="Daily briefing" meta="generated from current house state" className={styles.briefing}>
+    <div className={styles.briefList}>
+     {briefing.slice(0,5).map(item=><div className={styles.briefItem} key={`${item.label}-${item.title}`}><span>{item.label}</span><b>{item.title}</b><p>{item.body}</p></div>)}
+     {!briefing.length&&<p className={styles.briefEmpty}>No material briefing item is currently generated from the connected sources. House OS does not invent a briefing when there is no recorded operating signal.</p>}
     </div>
    </Card>
 
    <Card title="Yesterday" meta={yesterday?`closed service date · ${yesterday.date}`:yesterdayFailed?"Cloudbeds unavailable":"connecting to Cloudbeds"} className={styles.yesterday}>
-    <p className={styles.periodIntro}><strong>Closed context for comparison.</strong> Yesterday is deliberately compact and does not become a second operating dashboard.</p>
+    <p className={styles.periodIntro}><strong>Closed context for comparison.</strong> Yesterday stays retrospective and compact; it is not a second live task list.</p>
     <MetricGrid items={yesterdayMetrics}/>
    </Card>
 
-   <div className={styles.sourceNote}><span>Sources · Cloudbeds PMS + House OS readiness + Open-Meteo</span><span><a href="/operations/rooms">Rooms</a> · <a href="/operations/housekeeping">Housekeeping</a> · <a href="/operations/guest-care">Guest care</a> · <a href="/operations/events">Events</a> · <a href="/operations/money">Money</a></span></div>
+   <div className={styles.sourceNote}><span>Sources · Cloudbeds PMS + House OS readiness + House Calendar/Event Builder + Open-Meteo</span><span><a href="/operations/rooms">Rooms</a> · <a href="/operations/housekeeping">Housekeeping</a> · <a href="/operations/guest-care">Guest care</a> · <a href="/operations/events">Events</a> · <a href="/tools/maintenance">Maintenance</a> · <a href="/operations/money">Money</a></span></div>
   </div>
  </div>;
 }
