@@ -18,6 +18,8 @@ type FinancialPulse={ok:true;date:string;accounting:{status:string;message:strin
 type ManagementDay={date:string;status:string;occupancyPct:number|null;adr:number|null;revpar:number|null;roomRevenue:number|null;totalRevenue:number|null;collected:number|null;refunds:number|null};
 type ManagementView={ok:true;currency:string;yesterday:ManagementDay};
 type Forecast={current?:{temperature_2m:number;weather_code:number};daily?:{precipitation_probability_max:number[];temperature_2m_max:number[];temperature_2m_min:number[]};hourly?:{time:string[];precipitation_probability:number[];precipitation:number[]}};
+type GuestBirthday={guestName:string;birthDate:string|null;checkIn:string|null;checkOut:string|null;status:string};
+type GuestIntelligence={ok:true;date:string;birthdays:GuestBirthday[]};
 type Metric={label:string;value:string;meta:string};
 type HouseReason={label:string;title:string;detail:string;tone:"CRITICAL"|"WATCH"|"CLEAR"|"INFO"};
 type RoomMapStatus="READY"|"OCCUPIED"|"DIRTY"|"CLEANING"|"INSPECTION_DUE"|"AT_RISK"|"BLOCKED"|"UNKNOWN";
@@ -30,6 +32,7 @@ const rooftopAreas:RooftopArea[]=[
  {id:"bathrooms",name:"Bathrooms",terms:["bathroom","bathrooms","house"],href:"/tools/maintenance"},
  {id:"kitchen",name:"Kitchen",terms:["kitchen"],href:"/tools/maintenance"},
 ];
+const coverageFunctions=["Front Desk","Cleaning","Bar","Activities","Night"] as const;
 
 const floorDescriptors:Record<number,string>={
  1:"Reception · rooms · bathrooms",
@@ -44,6 +47,7 @@ const manualRoomStatus=(status?:string):RoomMapStatus|null=>status==="READY"?"RE
 const roomClass=(status:RoomMapStatus)=>status==="READY"?styles.roomReady:status==="OCCUPIED"?styles.roomOccupied:status==="DIRTY"?styles.roomDirty:status==="CLEANING"?styles.roomCleaning:status==="INSPECTION_DUE"?styles.roomInspection:status==="AT_RISK"?styles.roomRisk:status==="BLOCKED"?styles.roomBlocked:styles.roomUnknown;
 const formatMoney=(value:number|null|undefined,currency="MXN")=>value===null||value===undefined?NOT_AVAILABLE_YET:new Intl.NumberFormat("en-US",{style:"currency",currency,maximumFractionDigits:0}).format(value);
 const hourLabel=(hour:number)=>hour===24?"24:00":`${String(hour).padStart(2,"0")}:00`;
+const timeMinutes=(value:string)=>{const [hour,minute]=value.split(":").map(Number);return Number.isFinite(hour)&&Number.isFinite(minute)?hour*60+minute:0};
 
 function MetricGrid({items}:{items:Metric[]}){
  return <div className={`${styles.metricGrid} ${items.length===6?styles.metricGridSix:""}`}>{items.map(item=><div className={styles.metric} key={item.label}><span className={styles.metricLabel}>{item.label}</span><b className={styles.metricValue}>{item.value}</b><small className={styles.metricMeta}>{item.meta}</small></div>)}</div>;
@@ -60,6 +64,8 @@ export default function OverviewPage(){
  const [financeFailed,setFinanceFailed]=useState(false);
  const [management,setManagement]=useState<ManagementView|null>(null);
  const [managementFailed,setManagementFailed]=useState(false);
+ const [guestIntel,setGuestIntel]=useState<GuestIntelligence|null>(null);
+ const [guestIntelFailed,setGuestIntelFailed]=useState(false);
  const [workQueue,setWorkQueue]=useState<CloudbedsWorkQueue|null>(null);
  const [weather,setWeather]=useState<Forecast|null>(null);
  const [weatherFailed,setWeatherFailed]=useState(false);
@@ -73,6 +79,7 @@ export default function OverviewPage(){
    fetch("/api/integrations/cloudbeds/yesterday",{cache:"no-store"}).then(async response=>{const body=await response.json() as YesterdayPms|{ok:false};if(!response.ok||!body.ok)throw new Error("yesterday");return body as YesterdayPms}).then(data=>{if(active){setYesterday(data);setYesterdayFailed(false)}}).catch(()=>{if(active)setYesterdayFailed(true)});
    fetch("/api/integrations/cloudbeds/finance",{cache:"no-store"}).then(async response=>{const body=await response.json() as FinancialPulse|{ok:false};if(!response.ok||!body.ok)throw new Error("finance");return body as FinancialPulse}).then(data=>{if(active){setFinance(data);setFinanceFailed(false)}}).catch(()=>{if(active){setFinance(null);setFinanceFailed(true)}});
    fetch("/api/integrations/cloudbeds/management",{cache:"no-store"}).then(async response=>{const body=await response.json() as ManagementView|{ok:false};if(!response.ok||!body.ok)throw new Error("management");return body as ManagementView}).then(data=>{if(active){setManagement(data);setManagementFailed(false)}}).catch(()=>{if(active){setManagement(null);setManagementFailed(true)}});
+   fetch("/api/integrations/cloudbeds/guest-intelligence",{cache:"no-store"}).then(async response=>{const body=await response.json() as GuestIntelligence|{ok:false};if(!response.ok||!body.ok)throw new Error("guests");return body as GuestIntelligence}).then(data=>{if(active){setGuestIntel(data);setGuestIntelFailed(false)}}).catch(()=>{if(active){setGuestIntel(null);setGuestIntelFailed(true)}});
    fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||!body.ok)throw new Error("work");return body as CloudbedsWorkQueue}).then(data=>{if(active)setWorkQueue(data)}).catch(()=>{});
   };
   load();
@@ -121,6 +128,14 @@ export default function OverviewPage(){
  if(!houseReasons.length)houseReasons.push({label:"Why the house is clear",title:"No material operating exception recorded",detail:"Connected House OS sources currently report no critical or watch condition requiring management intervention.",tone:"CLEAR"});
  const displayedHouseReasons=houseReasons.slice(0,3);
  const hiddenReasonCount=Math.max(0,houseReasons.length-displayedHouseReasons.length);
+
+ const todayAssignments=tools.scheduleAssignments.filter(assignment=>assignment.date===operatingDate&&assignment.status==="PUBLISHED").sort((a,b)=>a.start.localeCompare(b.start));
+ const nowParts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
+ const nowMinutes=(Number(nowParts.find(part=>part.type==="hour")?.value||0)*60)+Number(nowParts.find(part=>part.type==="minute")?.value||0);
+ const assignmentIsActive=(assignment:(typeof todayAssignments)[number])=>{const start=timeMinutes(assignment.start);const end=timeMinutes(assignment.end);return end>start?nowMinutes>=start&&nowMinutes<end:nowMinutes>=start||nowMinutes<end};
+ const leadAssignments=todayAssignments.filter(assignment=>assignment.function==="Management"||/(manager on duty|duty manager|house lead|house manager)/i.test(assignment.position));
+ const houseLead=leadAssignments.find(assignmentIsActive)||leadAssignments[0];
+ const coverageRows=coverageFunctions.map(fn=>{const rows=todayAssignments.filter(assignment=>assignment.function===fn);const active=rows.filter(assignmentIsActive);return{fn,rows,active};});
 
  const roomMap=useMemo(()=>apapacho.rooms.map(room=>{
   const manual=manualRoomStatus(state.roomControls[room.id]?.status);
@@ -172,6 +187,9 @@ export default function OverviewPage(){
  },[weather]);
  const weatherValue=weatherFailed?"Weather unavailable":weather?`${Math.round(weather.current?.temperature_2m??0)}°C · ${weatherLabel(weather.current?.weather_code)}`:"Loading weather";
  const weatherMeta=weather?rainWindow?`Rain expected ${rainWindow.start}–${rainWindow.end} · peak ${rainWindow.peak}% · ~${rainWindow.amount.toFixed(1)} mm · High ${Math.round(high??0)}° / Low ${Math.round(low??0)}°`:`No rain window expected from now · max ${rain??0}% · High ${Math.round(high??0)}° / Low ${Math.round(low??0)}°`:weatherFailed?"Manual weather check required":"Open-Meteo · CDMX";
+ const birthdays=guestIntel?.birthdays??[];
+ const birthdayValue=guestIntel?birthdays.length?`${birthdays.length} birthday${birthdays.length===1?"":"s"} today`:"No birthday alert":guestIntelFailed?"Birthday data unavailable":"Checking birthdays";
+ const birthdayMeta=guestIntel?birthdays.length?`${birthdays.slice(0,3).map(guest=>guest.guestName).join(" · ")}${birthdays.length>3?` · +${birthdays.length-3} more`:""} · Cloudbeds guest profile data`:"No birthday recorded today among arriving or in-house guests":guestIntelFailed?"Guest Intelligence permission or Cloudbeds profile data unavailable":"Cloudbeds Guest Intelligence";
  const freshnessValue=pms?new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit"}).format(new Date(pms.asOf)):pmsFailed?"PMS unavailable":"Connecting";
  const currency=management?.currency||finance?.financial?.currency||"MXN";
  const closed=management?.yesterday;
@@ -215,6 +233,7 @@ export default function OverviewPage(){
      <div className={styles.contextCell}><span>Date</span><b>{todayLabel}</b><small>Operating date · {operatingDate}</small></div>
      <div className={styles.contextCell}><span>Weather</span><b>{weatherValue}</b><small>{weatherMeta}</small></div>
      <div className={styles.contextCell}><span>Turnover units</span><b>{workQueue?String(turnoverUnits.length):"Connecting"}</b><small>{workQueue?`${remainingTurnovers} remaining · ${verifiedTurnovers} verified · ${inspectionDue} awaiting inspection${atRiskTurnovers?` · ${atRiskTurnovers} at risk`:""}`:"Cloudbeds + House OS housekeeping queue"}</small></div>
+     <div className={`${styles.contextCell} ${birthdays.length?styles.birthdayAlert:""}`}><span>Birthday alert</span><b>{birthdayValue}</b><small>{birthdayMeta}</small></div>
     </div>
     <div className={styles.contextFreshness}><span>Data freshness</span><b>{freshnessValue}</b><small>Cloudbeds · 60s refresh</small></div>
    </Card>
@@ -231,6 +250,14 @@ export default function OverviewPage(){
     </div>
     <a className={styles.eventLink} href={activeEvent?"/operations/events":"/tools/calendar"}>{activeEvent?"Open Event Command →":"Open House Calendar →"}</a>
    </section>
+
+   <Card title="House coverage" meta={tools.scheduleStatus==="PUBLISHED"?`today · published schedule · ${operatingDate}`:`today · schedule ${tools.scheduleStatus.toLowerCase()}`} className={styles.coverage}>
+    <div className={styles.coverageGrid}>
+     <div className={`${styles.coverageCell} ${styles.coverageLead}`}><span>Responsible for house</span><b>{houseLead?houseLead.person:"Not assigned"}</b><small>{houseLead?`${houseLead.position} · ${houseLead.start}–${houseLead.end}${assignmentIsActive(houseLead)?" · on duty now":""}`:"No published House Lead / Manager on Duty assignment yet"}</small></div>
+     {coverageRows.map(({fn,rows,active})=><div className={styles.coverageCell} key={fn}><span>{fn}</span><b>{active.length?active.map(row=>row.person).join(" · "):rows.length?`Next: ${rows[0].person}`:"Not assigned"}</b><small>{active.length?active.map(row=>`${row.start}–${row.end}`).join(" · "):rows.length?`${rows[0].start}–${rows[0].end} · not on shift now`:"No published assignment"}</small></div>)}
+    </div>
+    <div className={styles.coverageFooter}><span>{todayAssignments.length?`${todayAssignments.length} published assignment${todayAssignments.length===1?"":"s"} today`:`No published schedule assignments for ${operatingDate}`}</span><a href="/tools/schedule">Open Schedule →</a></div>
+   </Card>
 
    <Card title="Today" meta={pms?`live · ${pms.date} · refresh 60s`:pmsFailed?"Cloudbeds unavailable":"connecting to Cloudbeds"} className={styles.today}>
     <p className={styles.periodIntro}><strong>Live operating + financial pulse.</strong> The Overview keeps only the numbers needed to orient the house; detailed operating and financial analysis stays in the source modules.</p>
@@ -259,7 +286,7 @@ export default function OverviewPage(){
     <div className={styles.mapLegend}><span><i className={styles.roomReady}/>Ready</span><span><i className={styles.roomOccupied}/>Occupied</span><span><i className={styles.roomDirty}/>Dirty</span><span><i className={styles.roomCleaning}/>Cleaning</span><span><i className={styles.roomInspection}/>Inspection</span><span><i className={styles.roomRisk}/>At risk</span><span><i className={styles.roomBlocked}/>Blocked</span><span><i className={styles.roomUnknown}/>Unknown</span></div>
    </Card>
 
-   <div className={styles.sourceNote}><span>Sources · Cloudbeds PMS + Daily Financial + Accounting + 14-day forecast + House OS readiness + House Calendar + Open-Meteo hourly rain · Bar sales pending Parrot POS</span><span><a href="/operations/rooms">Rooms</a> · <a href="/operations/housekeeping">Housekeeping</a> · <a href="/operations/events">Events</a> · <a href="/tools/maintenance">Maintenance</a> · <a href="/operations/money">Money</a></span></div>
+   <div className={styles.sourceNote}><span>Sources · Cloudbeds PMS + Guest Intelligence + Daily Financial + Accounting + 14-day forecast + House OS readiness + House Schedule + House Calendar + Open-Meteo hourly rain · Bar sales pending Parrot POS</span><span><a href="/operations/rooms">Rooms</a> · <a href="/operations/housekeeping">Housekeeping</a> · <a href="/operations/events">Events</a> · <a href="/tools/maintenance">Maintenance</a> · <a href="/operations/money">Money</a></span></div>
   </div>
  </div>;
 }
