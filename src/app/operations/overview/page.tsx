@@ -169,12 +169,11 @@ export default function OverviewPage(){
  },[weather]);
  const weatherValue=weatherFailed?"Weather unavailable":weather?`${Math.round(weather.current?.temperature_2m??0)}°C · ${weatherLabel(weather.current?.weather_code)}`:"Loading weather";
  const weatherMeta=weather?rainWindow?`Rain expected ${rainWindow.start}–${rainWindow.end} · peak ${rainWindow.peak}% · ~${rainWindow.amount.toFixed(1)} mm · High ${Math.round(high??0)}° / Low ${Math.round(low??0)}°`:`No rain window expected from now · max ${rain??0}% · High ${Math.round(high??0)}° / Low ${Math.round(low??0)}°`:weatherFailed?"Manual weather check required":"Open-Meteo · CDMX";
- const bedOccupancyPct=pms&&pms.counts.configuredBedCapacity?Math.min(100,Math.round((pms.counts.inHouseGuests/pms.counts.configuredBedCapacity)*1000)/10):null;
  const currency=management?.currency||finance?.financial?.currency||"MXN";
  const closed=management?.yesterday;
 
  const todayMetrics:Metric[]=[
-  {label:"Bed occupancy now",value:bedOccupancyPct!==null?`${bedOccupancyPct}%`:pmsFailed?NOT_AVAILABLE_YET:"Connecting",meta:pms?`${pms.counts.inHouseGuests} checked-in guests / ${pms.counts.configuredBedCapacity} configured beds`:"Live Cloudbeds PMS + House OS capacity"},
+  {label:"Occupancy",value:pms?`${pms.counts.occupancyPct}%`:pmsFailed?NOT_AVAILABLE_YET:"Connecting",meta:pms?`Cloudbeds dashboard · ${pms.counts.bookedUnits} occupied/booked units`:"Live Cloudbeds PMS"},
   {label:"Guests in house",value:pms?String(pms.counts.inHouseGuests):pmsFailed?NOT_AVAILABLE_YET:"Connecting",meta:pms?`${pms.counts.inHouseReservations} active reservations`:"Live Cloudbeds PMS"},
   {label:"Arrivals today",value:pms?String(pms.counts.arrivals):pmsFailed?NOT_AVAILABLE_YET:"Connecting",meta:pms?`${pms.counts.pendingArrivalUnits} arrival units still pending`:"Live Cloudbeds PMS"},
   {label:"Departures today",value:pms?String(pms.counts.departures):pmsFailed?NOT_AVAILABLE_YET:"Connecting",meta:pms?`${pms.counts.pendingDepartureUnits} departure units still in house`:"Live Cloudbeds PMS"},
