@@ -15,6 +15,8 @@ type HousekeepingUnit={roomID:string;roomName:string;roomOccupied:boolean;roomCo
 type LivePms={ok:true;date:string;asOf:string;counts:{arrivals:number;departures:number;pendingArrivalUnits:number;pendingDepartureUnits:number;inHouseReservations:number;inHouseGuests:number;occupiedUnits:number;availableUnits:number;bookedUnits:number;configuredBedCapacity:number;occupancyPct:number;housekeepingAvailable:boolean};housekeeping:HousekeepingUnit[]};
 type YesterdayPms={ok:true;date:string;asOf:string;counts:{occupiedUnits:number;occupancyPct:number;arrivals:number;departures:number;inHouse:number}};
 type FinancialPulse={ok:true;date:string;accounting:{status:string;message:string};revenueReporting:{status:string;today:{adr:number|null;revpar:number|null};forecastToday:{roomRevenue:number|null}};financial:null|{currency:string;collected:number;refunds:number;netCollected:number}};
+type ManagementDay={date:string;status:string;occupancyPct:number|null;adr:number|null;revpar:number|null;roomRevenue:number|null;totalRevenue:number|null;collected:number|null;refunds:number|null};
+type ManagementView={ok:true;currency:string;yesterday:ManagementDay};
 type Forecast={current?:{temperature_2m:number;weather_code:number};daily?:{precipitation_probability_max:number[];temperature_2m_max:number[];temperature_2m_min:number[]}};
 type Metric={label:string;value:string;meta:string};
 type BriefItem={label:string;title:string;body:string};
@@ -27,7 +29,7 @@ const roomClass=(status:RoomMapStatus)=>status==="READY"?styles.roomReady:status
 const formatMoney=(value:number|null|undefined,currency="MXN")=>value===null||value===undefined?NOT_AVAILABLE_YET:new Intl.NumberFormat("en-US",{style:"currency",currency,maximumFractionDigits:0}).format(value);
 
 function MetricGrid({items}:{items:Metric[]}){
- return <div className={styles.metricGrid}>{items.map(item=><div className={styles.metric} key={item.label}><span className={styles.metricLabel}>{item.label}</span><b className={styles.metricValue}>{item.value}</b><small className={styles.metricMeta}>{item.meta}</small></div>)}</div>;
+ return <div className={`${styles.metricGrid} ${items.length===6?styles.metricGridSix:""}`}>{items.map(item=><div className={styles.metric} key={item.label}><span className={styles.metricLabel}>{item.label}</span><b className={styles.metricValue}>{item.value}</b><small className={styles.metricMeta}>{item.meta}</small></div>)}</div>;
 }
 
 export default function OverviewPage(){
@@ -39,6 +41,8 @@ export default function OverviewPage(){
  const [yesterdayFailed,setYesterdayFailed]=useState(false);
  const [finance,setFinance]=useState<FinancialPulse|null>(null);
  const [financeFailed,setFinanceFailed]=useState(false);
+ const [management,setManagement]=useState<ManagementView|null>(null);
+ const [managementFailed,setManagementFailed]=useState(false);
  const [workQueue,setWorkQueue]=useState<CloudbedsWorkQueue|null>(null);
  const [weather,setWeather]=useState<Forecast|null>(null);
  const [weatherFailed,setWeatherFailed]=useState(false);
@@ -51,6 +55,7 @@ export default function OverviewPage(){
    fetch("/api/integrations/cloudbeds/today",{cache:"no-store"}).then(async response=>{const body=await response.json() as LivePms|{ok:false};if(!response.ok||!body.ok)throw new Error("today");return body as LivePms}).then(data=>{if(active){setPms(data);setPmsFailed(false)}}).catch(()=>{if(active)setPmsFailed(true)});
    fetch("/api/integrations/cloudbeds/yesterday",{cache:"no-store"}).then(async response=>{const body=await response.json() as YesterdayPms|{ok:false};if(!response.ok||!body.ok)throw new Error("yesterday");return body as YesterdayPms}).then(data=>{if(active){setYesterday(data);setYesterdayFailed(false)}}).catch(()=>{if(active)setYesterdayFailed(true)});
    fetch("/api/integrations/cloudbeds/finance",{cache:"no-store"}).then(async response=>{const body=await response.json() as FinancialPulse|{ok:false};if(!response.ok||!body.ok)throw new Error("finance");return body as FinancialPulse}).then(data=>{if(active){setFinance(data);setFinanceFailed(false)}}).catch(()=>{if(active){setFinance(null);setFinanceFailed(true)}});
+   fetch("/api/integrations/cloudbeds/management",{cache:"no-store"}).then(async response=>{const body=await response.json() as ManagementView|{ok:false};if(!response.ok||!body.ok)throw new Error("management");return body as ManagementView}).then(data=>{if(active){setManagement(data);setManagementFailed(false)}}).catch(()=>{if(active){setManagement(null);setManagementFailed(true)}});
    fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||!body.ok)throw new Error("work");return body as CloudbedsWorkQueue}).then(data=>{if(active)setWorkQueue(data)}).catch(()=>{});
   };
   load();
@@ -113,7 +118,8 @@ export default function OverviewPage(){
  const weatherValue=weatherFailed?"Weather unavailable":weather?`${Math.round(weather.current?.temperature_2m??0)}°C · ${weatherLabel(weather.current?.weather_code)}`:"Loading weather";
  const weatherMeta=weather?`High ${Math.round(high??0)}° · Low ${Math.round(low??0)}° · Rain ${rain??0}%`:weatherFailed?"Manual weather check required":"Open-Meteo · CDMX";
  const bedOccupancyPct=pms&&pms.counts.configuredBedCapacity?Math.min(100,Math.round((pms.counts.inHouseGuests/pms.counts.configuredBedCapacity)*1000)/10):null;
- const currency=finance?.financial?.currency||"MXN";
+ const currency=management?.currency||finance?.financial?.currency||"MXN";
+ const closed=management?.yesterday;
 
  const todayMetrics:Metric[]=[
   {label:"Bed occupancy now",value:bedOccupancyPct!==null?`${bedOccupancyPct}%`:pmsFailed?NOT_AVAILABLE_YET:"Connecting",meta:pms?`${pms.counts.inHouseGuests} checked-in guests / ${pms.counts.configuredBedCapacity} configured beds`:"Live Cloudbeds PMS + House OS capacity"},
@@ -128,10 +134,12 @@ export default function OverviewPage(){
   {label:"Expected revenue",value:finance?formatMoney(finance.revenueReporting.forecastToday.roomRevenue,currency):financeFailed?NOT_AVAILABLE_YET:"Connecting",meta:"Forecast room revenue · Cloudbeds 14-day forecast"},
  ];
  const yesterdayMetrics:Metric[]=[
-  {label:"Occupancy",value:yesterday?`${yesterday.counts.occupancyPct}%`:yesterdayFailed?NOT_AVAILABLE_YET:"Connecting",meta:yesterday?`${yesterday.counts.occupiedUnits} occupied units · ${yesterday.date}`:"Cloudbeds daily dashboard"},
-  {label:"In house",value:yesterday?String(yesterday.counts.inHouse):yesterdayFailed?NOT_AVAILABLE_YET:"Connecting",meta:yesterday?`Closed service date · ${yesterday.date}`:"Cloudbeds daily dashboard"},
-  {label:"Arrivals",value:yesterday?String(yesterday.counts.arrivals):yesterdayFailed?NOT_AVAILABLE_YET:"Connecting",meta:yesterday?`Closed service date · ${yesterday.date}`:"Cloudbeds daily dashboard"},
-  {label:"Departures",value:yesterday?String(yesterday.counts.departures):yesterdayFailed?NOT_AVAILABLE_YET:"Connecting",meta:yesterday?`Closed service date · ${yesterday.date}`:"Cloudbeds daily dashboard"},
+  {label:"Occupancy",value:closed?.occupancyPct!==null&&closed?.occupancyPct!==undefined?`${closed.occupancyPct}%`:yesterday?`${yesterday.counts.occupancyPct}%`:managementFailed||yesterdayFailed?NOT_AVAILABLE_YET:"Connecting",meta:closed?`Closed Daily Financial · ${closed.date}`:yesterday?`Cloudbeds dashboard · ${yesterday.date}`:"Closed-day Cloudbeds reporting"},
+  {label:"ADR",value:closed?formatMoney(closed.adr,currency):managementFailed?NOT_AVAILABLE_YET:"Connecting",meta:"Cloudbeds Daily Financial · closed service date"},
+  {label:"RevPAR",value:closed?formatMoney(closed.revpar,currency):managementFailed?NOT_AVAILABLE_YET:"Connecting",meta:"Cloudbeds Daily Financial · closed service date"},
+  {label:"Money collected",value:closed?formatMoney(closed.collected,currency):managementFailed?NOT_AVAILABLE_YET:"Connecting",meta:closed?.refunds?`${formatMoney(closed.refunds,currency)} refunds recorded`:"Cloudbeds Accounting · transaction-time collections"},
+  {label:"Revenue",value:closed?formatMoney(closed.totalRevenue,currency):managementFailed?NOT_AVAILABLE_YET:"Connecting",meta:"Cloudbeds Daily Financial · total revenue"},
+  {label:"Bar sales",value:NOT_AVAILABLE_YET,meta:"Parrot POS sales feed not connected yet"},
  ];
 
  const briefing:BriefItem[]=[];
@@ -181,6 +189,11 @@ export default function OverviewPage(){
     <MetricGrid items={todayFinancialMetrics}/>
    </Card>
 
+   <Card title="Yesterday" meta={closed?`closed service date · ${closed.date}`:yesterday?`closed service date · ${yesterday.date}`:managementFailed&&yesterdayFailed?"Cloudbeds closed-day reporting unavailable":"connecting to Cloudbeds"} className={styles.yesterday}>
+    <p className={styles.periodIntro}><strong>Closed-day performance.</strong> Yesterday sits directly under Today so management can compare the live house with the most recently completed operating day.</p>
+    <MetricGrid items={yesterdayMetrics}/>
+   </Card>
+
    <Card title="Needs attention" meta="exceptions only · detail stays in the operating module" className={styles.attention}>
     <div className={styles.attentionSummary}><div><span>Management signal</span><br/><b>{hasAttention?`${attentionSignals} item${attentionSignals===1?"":"s"} need attention`:"No high-priority exception is currently recorded"}</b></div><a className={styles.attentionLink} href="/operations">Open operations →</a></div>
     <div className="rows">
@@ -207,12 +220,7 @@ export default function OverviewPage(){
     <div className={styles.mapLegend}><span><i className={styles.roomReady}/>Ready</span><span><i className={styles.roomOccupied}/>Occupied</span><span><i className={styles.roomDirty}/>Dirty</span><span><i className={styles.roomCleaning}/>Cleaning</span><span><i className={styles.roomInspection}/>Inspection</span><span><i className={styles.roomRisk}/>At risk</span><span><i className={styles.roomBlocked}/>Blocked</span><span><i className={styles.roomUnknown}/>Unknown</span></div>
    </Card>
 
-   <Card title="Yesterday" meta={yesterday?`closed service date · ${yesterday.date}`:yesterdayFailed?"Cloudbeds unavailable":"connecting to Cloudbeds"} className={styles.yesterday}>
-    <p className={styles.periodIntro}><strong>Closed context for comparison.</strong> Yesterday stays retrospective and compact; it is not a second live task list.</p>
-    <MetricGrid items={yesterdayMetrics}/>
-   </Card>
-
-   <div className={styles.sourceNote}><span>Sources · Cloudbeds PMS + Daily Financial + 14-day forecast + Accounting + House OS readiness + House Calendar + Open-Meteo</span><span><a href="/operations/rooms">Rooms</a> · <a href="/operations/housekeeping">Housekeeping</a> · <a href="/operations/guest-care">Guest care</a> · <a href="/operations/events">Events</a> · <a href="/tools/maintenance">Maintenance</a> · <a href="/operations/money">Money</a></span></div>
+   <div className={styles.sourceNote}><span>Sources · Cloudbeds PMS + Daily Financial + Accounting + 14-day forecast + House OS readiness + House Calendar + Open-Meteo · Bar sales pending Parrot POS</span><span><a href="/operations/rooms">Rooms</a> · <a href="/operations/housekeeping">Housekeeping</a> · <a href="/operations/guest-care">Guest care</a> · <a href="/operations/events">Events</a> · <a href="/tools/maintenance">Maintenance</a> · <a href="/operations/money">Money</a></span></div>
   </div>
  </div>;
 }
