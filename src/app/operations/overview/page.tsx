@@ -4,19 +4,25 @@ import {useEffect,useMemo,useState} from "react";
 import {Card,PageHeader,Status} from "@/components/Primitives";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
+import {apapacho} from "@/config/properties/apapacho";
+import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import {NOT_AVAILABLE_YET} from "@/config/integrations/source-registry";
 import {workRisk,type CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 import styles from "./overview.module.css";
 
-type LivePms={ok:true;date:string;asOf:string;counts:{arrivals:number;departures:number;pendingArrivalUnits:number;pendingDepartureUnits:number;inHouseReservations:number;inHouseGuests:number;occupiedUnits:number;availableUnits:number;bookedUnits:number;occupancyPct:number}};
+type HousekeepingUnit={roomID:string;roomName:string;roomOccupied:boolean;roomCondition:string;roomBlocked:boolean};
+type LivePms={ok:true;date:string;asOf:string;counts:{arrivals:number;departures:number;pendingArrivalUnits:number;pendingDepartureUnits:number;inHouseReservations:number;inHouseGuests:number;occupiedUnits:number;availableUnits:number;bookedUnits:number;occupancyPct:number;housekeepingAvailable:boolean};housekeeping:HousekeepingUnit[]};
 type YesterdayPms={ok:true;date:string;asOf:string;counts:{occupiedUnits:number;occupancyPct:number;arrivals:number;departures:number;inHouse:number}};
 type Forecast={current?:{temperature_2m:number;weather_code:number};daily?:{precipitation_probability_max:number[];temperature_2m_max:number[];temperature_2m_min:number[]}};
 type Metric={label:string;value:string;meta:string};
 type BriefItem={label:string;title:string;body:string};
+type RoomMapStatus="READY"|"OCCUPIED"|"DIRTY"|"CLEANING"|"INSPECTION_DUE"|"AT_RISK"|"BLOCKED"|"UNKNOWN";
 
 const weatherLabel=(code?:number)=>code===undefined?"Weather unavailable":code===0?"Clear":code<=3?"Partly cloudy":code<=48?"Fog / low visibility":code<=57?"Drizzle":code<=67?"Rain":code<=77?"Wintry precipitation":code<=82?"Rain showers":code<=86?"Heavy showers":"Thunderstorms";
 const statusText=(value:string)=>value.replaceAll("_"," ");
+const manualRoomStatus=(status?:string):RoomMapStatus|null=>status==="READY"?"READY":status==="OCCUPIED"?"OCCUPIED":status==="CLEANING"?"CLEANING":status==="INSPECTION_DUE"?"INSPECTION_DUE":status==="AT_RISK"?"AT_RISK":["BLOCKED","BED_BUG_CONTAINMENT","SPECIAL_HOLD"].includes(status??"")?"BLOCKED":null;
+const roomClass=(status:RoomMapStatus)=>status==="READY"?styles.roomReady:status==="OCCUPIED"?styles.roomOccupied:status==="DIRTY"?styles.roomDirty:status==="CLEANING"?styles.roomCleaning:status==="INSPECTION_DUE"?styles.roomInspection:status==="AT_RISK"?styles.roomRisk:status==="BLOCKED"?styles.roomBlocked:styles.roomUnknown;
 
 function MetricGrid({items}:{items:Metric[]}){
  return <div className={styles.metricGrid}>{items.map(item=><div className={styles.metric} key={item.label}><span className={styles.metricLabel}>{item.label}</span><b className={styles.metricValue}>{item.value}</b><small className={styles.metricMeta}>{item.meta}</small></div>)}</div>;
@@ -76,6 +82,25 @@ export default function OverviewPage(){
  const houseLabel=hasCritical?"Critical attention":hasAttention?"Attention required":pmsFailed?"Live state incomplete":"House stable";
  const houseCopy=hasCritical?"A critical operating condition is recorded and requires ownership now.":hasAttention?`${attentionSignals} high-priority operating signal${attentionSignals===1?"":"s"} require management visibility.`:pmsFailed?"Cloudbeds is unavailable, so the house cannot be presented as fully clear.":"No high-priority exception is currently recorded across the connected overview sources.";
 
+ const roomMap=useMemo(()=>apapacho.rooms.map(room=>{
+  const manual=manualRoomStatus(state.roomControls[room.id]?.status);
+  const units=(pms?.housekeeping??[]).filter(unit=>mapCloudbedsUnit(unit.roomID,unit.roomName).houseRoomId===room.id);
+  const turnover=(workQueue?.turnover??[]).filter(item=>item.kind==="TURNOVER"&&item.houseRoomId===room.id);
+  let status:RoomMapStatus=manual??"UNKNOWN";
+  if(!manual&&pms?.counts.housekeepingAvailable){
+   if(units.some(unit=>unit.roomBlocked))status="BLOCKED";
+   else if(turnover.some(item=>{const workStatus=workState[item.id]?.status??"OPEN";return workStatus==="REJECTED"||["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,workStatus))}))status="AT_RISK";
+   else if(turnover.some(item=>(workState[item.id]?.status??"OPEN")==="SUBMITTED"))status="INSPECTION_DUE";
+   else if(turnover.some(item=>(workState[item.id]?.status??"OPEN")==="IN_PROGRESS"))status="CLEANING";
+   else if(units.some(unit=>!unit.roomOccupied&&unit.roomCondition==="dirty"))status="DIRTY";
+   else if(units.some(unit=>unit.roomOccupied))status="OCCUPIED";
+   else if(units.length)status="READY";
+  }
+  return{room,status};
+ }),[pms,workQueue,workState,state.roomControls]);
+ const floorNumbers=useMemo(()=>Array.from(new Set(apapacho.rooms.map(room=>room.floor))).sort((a,b)=>a-b),[]);
+ const mapKnown=roomMap.filter(item=>item.status!=="UNKNOWN").length;
+
  const todayLabel=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",weekday:"long",day:"2-digit",month:"long",year:"numeric"}).format(new Date()).toUpperCase();
  const rain=weather?.daily?.precipitation_probability_max?.[0];
  const high=weather?.daily?.temperature_2m_max?.[0];
@@ -123,10 +148,10 @@ export default function OverviewPage(){
     </div>
    </Card>
 
-   <section className={`card ${styles.eventCard} ${activeEvent?"":styles.eventEmpty}`}>
-    <div className={styles.eventDay}>{activeEvent?`${activeEvent.date} · ${activeEvent.type}${todayEvents.length>1?` · +${todayEvents.length-1} more`:""}`:"TODAY · HOUSE CALENDAR"}</div>
+   <section className={`card ${styles.eventCard}`}>
+    <div className={styles.eventDay}>TODAY · HOUSE CALENDAR{activeEvent&&todayEvents.length>1?` · +${todayEvents.length-1} MORE`:""}</div>
     <h2>{activeEvent?activeEvent.title:"No published event today"}</h2>
-    <p>{activeEvent?(activeEventPlan?.guestPromise||activeEvent.promise||activeEventPlan?.intention||"Published house event. Open Event Command for operating detail."):"The orange event position stays reserved in the overview. Publish an Event or Activity in House Calendar and its live operating context will appear here."}</p>
+    <p>{activeEvent?(activeEventPlan?.guestPromise||activeEvent.promise||activeEventPlan?.intention||"Published house event. Open Event Command for operating detail."):"This orange House Calendar position remains visible every day. Publish an Event or Activity and its operating context will appear here."}</p>
     <div className={styles.eventMeta}>
      <div><span>Time</span><b>{activeEvent?`${activeEvent.start}–${activeEvent.end}`:"—"}</b></div>
      <div><span>Location</span><b>{activeEvent?activeEvent.location:"—"}</b></div>
@@ -157,6 +182,14 @@ export default function OverviewPage(){
      {briefing.slice(0,5).map(item=><div className={styles.briefItem} key={`${item.label}-${item.title}`}><span>{item.label}</span><b>{item.title}</b><p>{item.body}</p></div>)}
      {!briefing.length&&<p className={styles.briefEmpty}>No material briefing item is currently generated from the connected sources. House OS does not invent a briefing when there is no recorded operating signal.</p>}
     </div>
+   </Card>
+
+   <Card title="House map" meta={`${mapKnown}/${apapacho.rooms.length} room states currently known`} className={styles.houseMap}>
+    <div className={styles.mapToolbar}><p>Compact visual snapshot of the living house. Full-button color carries the room state; open Rooms for unit-level PMS and housekeeping detail.</p><a href="/operations/rooms">Open living house →</a></div>
+    <div className={styles.floorStack}>
+     {floorNumbers.map(floor=><div className={styles.floorRow} key={floor}><div className={styles.floorLabel}><b>{floor}F</b><span>{roomMap.filter(item=>item.room.floor===floor).length} rooms</span></div><div className={styles.roomGrid}>{roomMap.filter(item=>item.room.floor===floor).map(({room,status})=><a href="/operations/rooms" className={`${styles.roomTile} ${roomClass(status)}`} title={`${room.name} · ${statusText(status)}`} key={room.id}><span>{room.id.replace("room-","Room ")}</span><b>{room.name}</b><small>{statusText(status)}</small></a>)}</div></div>)}
+    </div>
+    <div className={styles.mapLegend}><span><i className={styles.roomReady}/>Ready</span><span><i className={styles.roomOccupied}/>Occupied</span><span><i className={styles.roomDirty}/>Dirty</span><span><i className={styles.roomCleaning}/>Cleaning</span><span><i className={styles.roomInspection}/>Inspection</span><span><i className={styles.roomRisk}/>At risk</span><span><i className={styles.roomBlocked}/>Blocked</span><span><i className={styles.roomUnknown}/>Unknown</span></div>
    </Card>
 
    <Card title="Yesterday" meta={yesterday?`closed service date · ${yesterday.date}`:yesterdayFailed?"Cloudbeds unavailable":"connecting to Cloudbeds"} className={styles.yesterday}>
