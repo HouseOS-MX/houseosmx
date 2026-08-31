@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useState} from "react";
+import {useEffect,useMemo,useState} from "react";
 import {useRouter} from "next/navigation";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {NOT_AVAILABLE_YET} from "@/config/integrations/source-registry";
@@ -14,14 +14,31 @@ type ParrotToday={
  coverage:{ordersFetched:number;itemsFetched:number;truncated:boolean;rateLimitRemaining:number|null};
 };
 
+type InventoryItem={
+ uuid:string;name:string;category:string|null;lastCountDate:string|null;
+ status:"NEGATIVE"|"OUT"|"BELOW_MIN"|"BELOW_IDEAL"|"THRESHOLDS_NOT_SET"|"OK";
+};
+type InventorySnapshot={
+ ok:true;source:"parrot";asOf:string;freshness:"LIVE"|"STALE";warning?:string;
+ trust:{status:"BASELINE_REQUIRED"|"WATCH"|"CONTROLLED";message:string};
+ summary:{supplies:number;negativeStock:number;zeroStock:number;positiveStock:number;counted:number;neverCounted:number;minConfigured:number;idealConfigured:number;priceConfigured:number;positiveInventoryValue:number;categories:number;suppliers:number;lastPhysicalCountAt:string|null};
+ items:InventoryItem[];
+};
+
 const money=new Intl.NumberFormat("en-US",{style:"currency",currency:"MXN",maximumFractionDigits:0});
 const moneyExact=new Intl.NumberFormat("en-US",{style:"currency",currency:"MXN",minimumFractionDigits:2,maximumFractionDigits:2});
+const normalize=(value:string|null)=>value?.trim().toLowerCase()||"";
+const beerCategory=(category:string|null)=>["cerveza","beer"].some(term=>normalize(category).includes(term));
+const wineCategory=(category:string|null)=>["vino","wine"].some(term=>normalize(category).includes(term));
+const spiritCategory=(category:string|null)=>["tequila","mezcal","gin","ginebra","liquor","liqueur","licor","vodka","rum","ron","whiskey","whisky","brandy","cognac"].some(term=>normalize(category).includes(term));
 
 export default function BarPage(){
  const router=useRouter();
  const {state,addAudit}=useHouseRuntime();
  const [parrot,setParrot]=useState<ParrotToday|null>(null);
  const [parrotError,setParrotError]=useState("");
+ const [inventory,setInventory]=useState<InventorySnapshot|null>(null);
+ const [inventoryError,setInventoryError]=useState("");
  const pf=state.eventPreflight;
  const entries=Object.entries(pf);
  const ready=entries.filter(([,value])=>value==="READY").length;
@@ -31,6 +48,18 @@ export default function BarPage(){
  const quick=(type:string)=>addAudit("BAR",`${type} quick action opened from Bar Dashboard`,"Bar");
 
  useEffect(()=>{let active=true;const load=()=>{fetch("/api/integrations/parrot/today",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Parrot unavailable.");if(active){setParrot(payload as ParrotToday);setParrotError("")}}).catch(error=>{if(active)setParrotError(error instanceof Error?error.message:"Parrot unavailable.")})};load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
+ useEffect(()=>{let active=true;const load=()=>{fetch("/api/integrations/parrot/inventory",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Parrot inventory unavailable.");if(active){setInventory(payload as InventorySnapshot);setInventoryError("")}}).catch(error=>{if(active)setInventoryError(error instanceof Error?error.message:"Parrot inventory unavailable.")})};load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
+
+ const inventoryMix=useMemo(()=>{
+  const items=inventory?.items??[];
+  const beer=items.filter(item=>beerCategory(item.category)).length;
+  const wine=items.filter(item=>wineCategory(item.category)).length;
+  const spirits=items.filter(item=>spiritCategory(item.category)).length;
+  const alcohol=beer+wine+spirits;
+  const lowOrOut=items.filter(item=>["OUT","BELOW_MIN","BELOW_IDEAL"].includes(item.status)).length;
+  const countRequired=items.filter(item=>!item.lastCountDate).length;
+  return{beer,wine,spirits,alcohol,lowOrOut,countRequired};
+ },[inventory]);
 
  const sourceLabel=parrot?`PARROT ${parrot.freshness}`:parrotError?"PARROT UNAVAILABLE":"CONNECTING TO PARROT";
  const asOf=parrot?new Date(parrot.asOf).toLocaleTimeString("en-US",{timeZone:"America/Mexico_City",hour:"numeric",minute:"2-digit"}):null;
@@ -49,7 +78,9 @@ export default function BarPage(){
 
  <section className="card bar-stock"><div className="cardhead"><h3>Top items today</h3><span>{parrot?`${parrot.summary.itemsSold} POS items`:"PARROT"}</span></div>{parrot&&parrot.topItems.length?<div>{parrot.topItems.map(item=><div className="now-row" key={item.name}><span className="markstate">×{item.quantity}</span><div><b>{item.name}</b><p>{item.category||"No Parrot category"}</p></div><span className="due">{money.format(item.revenue)}</span></div>)}</div>:<p className="policy">{parrot?"No finished-order items recorded yet today.":"Connecting to Parrot order items."}</p>}</section>
 
- <section className="card bar-service"><div className="cardhead"><h3>Stock attention</h3><span>PARROT INVENTORY CONNECTED</span></div><p className="policy">House OS now reads current supplies, recorded costs, suppliers, physical-count dates, recipe-unit quantities and Parrot stock thresholds. Inventory exceptions are shown as recorded; negative stock is never normalized away.</p><div className="actions"><button className="btn primary" onClick={()=>router.push("/operations/inventory")}>Open Live Inventory</button></div></section>
+ <section className="card bar-service"><div className="cardhead"><h3>Bar inventory mix</h3><span>{inventory?`PARROT ${inventory.freshness}`:inventoryError?"INVENTORY UNAVAILABLE":"CONNECTING"}</span></div><div className="manager-grid"><div><span>Alcohol products</span><b>{inventory?inventoryMix.alcohol:"—"}</b><small>live supply SKUs</small></div><div><span>Beer</span><b>{inventory?inventoryMix.beer:"—"}</b><small>Parrot beer supplies</small></div><div><span>Spirits / liqueurs</span><b>{inventory?inventoryMix.spirits:"—"}</b><small>tequila · mezcal · gin · vodka · rum · whisky · liqueur</small></div><div><span>Wine</span><b>{inventory?inventoryMix.wine:"—"}</b><small>Parrot wine supplies</small></div></div><div className="divider"/><div className="manager-grid"><div><span>Negative stock</span><b>{inventory?inventory.summary.negativeStock:"—"}</b><small>inventory exception</small></div><div><span>Low / out</span><b>{inventory?inventoryMix.lowOrOut:"—"}</b><small>threshold-driven once configured</small></div><div><span>Count required</span><b>{inventory?inventoryMix.countRequired:"—"}</b><small>no physical count date</small></div><div><span>Inventory trust</span><b>{inventory?inventory.trust.status.replaceAll("_"," "):"—"}</b><small>{inventory?`${inventory.summary.counted}/${inventory.summary.supplies} supplies counted`:"Parrot inventory"}</small></div></div><div className="actions"><button className="btn primary" onClick={()=>router.push("/operations/inventory")}>Open Live Inventory</button></div></section>
+
+ <section className="card bar-service"><div className="cardhead"><h3>Stock attention</h3><span>PARROT INVENTORY CONNECTED</span></div><p className="policy">House OS reads current supplies, recorded costs, suppliers, physical-count dates, recipe-unit quantities and Parrot stock thresholds. Inventory exceptions are shown as recorded; negative stock is never normalized away.</p><div className="actions"><button className="btn primary" onClick={()=>router.push("/operations/inventory")}>Open Live Inventory</button></div></section>
 
  <section className="card bar-manager"><div className="cardhead"><h3>Bar Manager lens</h3><span>{sourceLabel}</span></div><div className="manager-grid"><div><span>Net revenue</span><b>{parrot?money.format(parrot.summary.revenue):NOT_AVAILABLE_YET}</b><small>Parrot finished orders</small></div><div><span>Gross sales</span><b>{parrot?money.format(parrot.summary.grossSales):NOT_AVAILABLE_YET}</b><small>before discounts</small></div><div><span>Discounts</span><b>{parrot?money.format(parrot.summary.discounts):NOT_AVAILABLE_YET}</b><small>Parrot order discounts</small></div><div><span>COGS</span><b>{NOT_AVAILABLE_YET}</b><small>physical baseline + movement control required</small></div></div><div className="divider"/><p className="policy"><strong>Truth rule:</strong> sales and current Parrot inventory quantities are connected. Actual COGS remains gated until physical stock is baselined and purchases, transfers and waste are consistently recorded.</p>{parrot&&<p className="policy">Sales coverage: {parrot.coverage.ordersFetched} orders fetched · {parrot.coverage.itemsFetched} order items fetched{parrot.coverage.truncated?" · API page cap reached":""}.</p>}</section>
 
