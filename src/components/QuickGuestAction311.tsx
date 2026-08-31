@@ -1,0 +1,48 @@
+"use client";
+
+import {useEffect,useMemo,useState} from "react";
+import {useRouter} from "next/navigation";
+import {useHouseRuntime} from "@/components/HouseRuntime";
+import {apapacho} from "@/config/properties/apapacho";
+import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
+import type {CloudbedsTodaySnapshot} from "@/server/cloudbeds";
+
+type Mode="guest"|"request";
+type Props={mode:Mode;onCancel:()=>void;onSaved?:()=>void};
+type ReservationOption={reservationID:string;guestName:string;checkOut:string|null};
+type RoomOption={id:string;number:number;name:string;reservations:ReservationOption[]};
+const guestCategories=["Wi-Fi","Cleanliness","Maintenance","Noise","Payment","Bed Bugs","Safety","Guest behavior","Activity / event","Room / bed","Bathroom","Staff interaction","Other"] as const;
+const requestCategories=["General request","Extra towel / linen","Room / bed","Cleanliness","Maintenance","Payment","Wi-Fi","Activity / event","Late checkout","Other"] as const;
+const ownerFor=(category:string)=>category==="Wi-Fi"||category==="Maintenance"?"Maintenance":category==="Cleanliness"||category==="Extra towel / linen"?"Cleaning":category==="Noise"?"Bar Manager":category==="Payment"?"Reception Manager":category==="Activity / event"?"Activities":category==="Bed Bugs"||category==="Safety"?"Management":"Reception";
+
+export default function QuickGuestAction311({mode,onCancel,onSaved}:Props){
+ const router=useRouter();
+ const {addGuestCase}=useHouseRuntime();
+ const [pms,setPms]=useState<CloudbedsTodaySnapshot|null>(null);
+ const [pmsError,setPmsError]=useState("");
+ const [roomId,setRoomId]=useState("");
+ const [reservationID,setReservationID]=useState("");
+ const [category,setCategory]=useState(mode==="request"?"General request":"Wi-Fi");
+ const [severity,setSeverity]=useState<"low"|"medium"|"high"|"critical">("medium");
+ const [detail,setDetail]=useState("");
+ const [saving,setSaving]=useState(false);
+
+ useEffect(()=>{let active=true;const load=()=>fetch("/api/integrations/cloudbeds/today",{cache:"no-store"}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Cloudbeds in-house guests unavailable");return j as CloudbedsTodaySnapshot}).then(j=>{if(active){setPms(j);setPmsError("")}}).catch(e=>{if(active){setPms(null);setPmsError(e instanceof Error?e.message:"Cloudbeds in-house guests unavailable")}});void load();const timer=window.setInterval(()=>void load(),60000);return()=>{active=false;window.clearInterval(timer)}},[]);
+
+ const rooms=useMemo<RoomOption[]>(()=>{if(!pms)return[];const byRoom=new Map<string,RoomOption>();for(const stay of pms.inHouse){if(stay.status.toLowerCase()!=="checked_in")continue;for(const unit of stay.assignedRooms){const mapping=mapCloudbedsUnit(unit.roomID,unit.roomName);if(!mapping.houseRoomId||!mapping.houseRoomNumber)continue;const room=apapacho.rooms.find(r=>r.id===mapping.houseRoomId);if(!room)continue;const current=byRoom.get(room.id)??{id:room.id,number:mapping.houseRoomNumber,name:room.name,reservations:[]};if(!current.reservations.some(r=>r.reservationID===stay.reservationID))current.reservations.push({reservationID:stay.reservationID,guestName:stay.guestName,checkOut:stay.checkOut});byRoom.set(room.id,current)}}return[...byRoom.values()].sort((a,b)=>a.number-b.number).map(room=>({...room,reservations:room.reservations.sort((a,b)=>a.guestName.localeCompare(b.guestName))}))},[pms]);
+ const room=rooms.find(r=>r.id===roomId)||null;
+ const reservation=room?.reservations.find(r=>r.reservationID===reservationID)||null;
+ const categories=mode==="request"?requestCategories:guestCategories;
+ const submit=()=>{if(!room||!reservation||!detail.trim()||saving)return;setSaving(true);const finalCategory=mode==="request"?`Request · ${category}`:category;const finalSeverity=mode==="request"&&severity==="medium"?"low":severity;addGuestCase({guest:reservation.guestName,category:finalCategory,severity:finalCategory==="Bed Bugs"&&finalSeverity!=="critical"?"high":finalSeverity,detail:detail.trim(),immediateAction:`Cloudbeds reservation ${reservation.reservationID}`,guestOwner:"Reception",opsOwner:ownerFor(category),containment:category==="Bed Bugs",roomId:room.id,location:`Room ${String(room.number).padStart(2,"0")} · ${room.name}`,followUpStatus:"NOT_REQUIRED",guestOutcome:"UNKNOWN"});onSaved?.();onCancel();router.push("/operations/guest-care")};
+
+ return <div>
+  <p className="policy">Choose the room first. The guest list is generated only from reservations that are actively checked in and assigned to that room in Cloudbeds.</p>
+  {pmsError&&<p className="policy" style={{color:"#a64f3d"}}>Cloudbeds occupancy unavailable · {pmsError}</p>}
+  <div className="field"><label>1 · Room</label><select autoFocus value={roomId} onChange={e=>{setRoomId(e.target.value);setReservationID("")}}><option value="">Select occupied room</option>{rooms.map(r=><option key={r.id} value={r.id}>Room {String(r.number).padStart(2,"0")} · {r.name} · {r.reservations.length} checked in</option>)}</select></div>
+  <div className="field"><label>2 · Active reservation / guest</label><select value={reservationID} disabled={!room} onChange={e=>setReservationID(e.target.value)}><option value="">{room?"Select checked-in reservation":"Choose room first"}</option>{room?.reservations.map(r=><option key={r.reservationID} value={r.reservationID}>{r.guestName} · {r.reservationID}{r.checkOut?` · checkout ${r.checkOut}`:""}</option>)}</select></div>
+  <div className="formgrid"><div className="field"><label>{mode==="request"?"3 · Request type":"3 · Category"}</label><select value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(v=><option key={v}>{v}</option>)}</select></div><div className="field"><label>Severity</label><select value={severity} onChange={e=>setSeverity(e.target.value as typeof severity)}><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="critical">critical</option></select></div></div>
+  <div className="field"><label>Observable facts / detail</label><textarea value={detail} onChange={e=>setDetail(e.target.value)} required placeholder={mode==="request"?"What is the guest requesting?":"What happened? Record observable facts."}/></div>
+  {reservation&&<p className="policy">Selected · {reservation.guestName} · reservation {reservation.reservationID} · Room {String(room?.number||0).padStart(2,"0")}</p>}
+  <div className="actions"><button type="button" className="btn" onClick={onCancel}>Cancel</button><button type="button" className="btn primary" disabled={!room||!reservation||!detail.trim()||saving} onClick={submit}>{saving?"Saving…":"Save + route"}</button></div>
+ </div>;
+}
