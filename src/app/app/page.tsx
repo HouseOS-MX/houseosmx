@@ -2,98 +2,137 @@
 
 import {useEffect,useMemo,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
-import {apapachoShiftTemplates,shiftTemplateForAssignment} from "@/config/operations/apapacho-shifts";
-import {defaultCloudbedsWorkState,workLocation,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
-import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
+import {useToolsRuntime} from "@/components/ToolsRuntime";
+import {defaultCloudbedsWorkState,workLocation,workRisk,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
+import {turnoverProgressStats} from "@/domain/turnover-progress";
 import type {TaskInstance} from "@/domain/types";
+import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
+import {useSharedState} from "@/lib/use-shared-state";
 
-const statusLabel=(task:TaskInstance)=>task.status.replaceAll("_"," ");
+type PendingBalance={reservationID:string;guestName:string;balance:number;currency:string|null;checkOut:string|null};
+type FrontDeskPulse={ok:true;status:"LIVE"|"PARTIAL"|"UNAVAILABLE";date:string|null;asOf:string;currency:string;expectedRoomRevenue:number|null;collectedToday:number|null;accountingStatus:string;inHouseOutstanding:number|null;pendingInHouseCount:number|null;pendingInHouse:PendingBalance[];financeAvailable:boolean;guestBalancesAvailable:boolean};
 
-export default function StaffApp(){
-  const {state,generatePlan,transitionTask,verifyTask,rejectTask,addAudit}=useHouseRuntime();
-  const todayAssignments=useMemo(()=>state.publishedRoster?.assignments.filter(a=>a.date===state.operatingDate)??[],[state.publishedRoster,state.operatingDate]);
-  const [selectedId,setSelectedId]=useState<string|null>(null);
-  const [liveQueue,setLiveQueue]=useState<CloudbedsWorkQueue|null>(null);
-  const [liveError,setLiveError]=useState("");
-  const sharedDate=liveQueue?.date||state.operatingDate;const {work:liveState,patchWork:patchLive,sync:liveSync}=useCloudbedsWorkState(sharedDate);
-  const activeSelectedId=selectedId&&todayAssignments.some(a=>a.id===selectedId)?selectedId:todayAssignments[0]?.id??null;
-  const assignment=todayAssignments.find(a=>a.id===activeSelectedId);
+const timeMinutes=(value:string)=>{const [hour,minute]=value.split(":").map(Number);return Number.isFinite(hour)&&Number.isFinite(minute)?hour*60+minute:0};
+const currentMexicoMinute=()=>{const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());return Number(parts.find(part=>part.type==="hour")?.value||0)*60+Number(parts.find(part=>part.type==="minute")?.value||0)};
+const money=(value:number|null,currency:string)=>value===null?"—":new Intl.NumberFormat("en-US",{style:"currency",currency,maximumFractionDigits:0}).format(value);
+const severityRank={critical:4,high:3,medium:2,low:1} as const;
+const normalizeChecks=(value:unknown)=>{if(!value||typeof value!=="object"||Array.isArray(value))return{};const out:Record<string,boolean>={};for(const [key,row] of Object.entries(value as Record<string,unknown>))out[key]=Boolean(row);return out};
+const programmingChecklist=[
+  ["details","Know the time, location and guest promise"],
+  ["brief","Brief the Front Desk team before guests ask"],
+  ["owner","Confirm the activity / event owner and escalation contact"],
+  ["readiness","Confirm current readiness before promoting it to guests"],
+  ["guest-impact","Monitor guest impact and log any failed promise or issue"],
+] as const;
+
+export default function FrontDeskPage(){
+  const {state,transitionTask,verifyTask,rejectTask,addAudit}=useHouseRuntime();
+  const {state:tools}=useToolsRuntime();
+  const [queue,setQueue]=useState<CloudbedsWorkQueue|null>(null);
+  const [pulse,setPulse]=useState<FrontDeskPulse|null>(null);
+  const [queueError,setQueueError]=useState("");
+  const [pulseError,setPulseError]=useState("");
+  const [savingBed,setSavingBed]=useState<string|null>(null);
+  const sharedDate=queue?.date||state.operatingDate;
+  const {work,commitWork,sync:workSync}=useCloudbedsWorkState(sharedDate);
+  const {state:eventChecks,commit:eventCheckCommit,sync:eventCheckSync}=useSharedState<Record<string,boolean>>(`frontdesk-programming-${state.operatingDate}`,{},`houseos-frontdesk-programming-${state.operatingDate}`,{normalize:normalizeChecks});
 
   useEffect(()=>{
     let active=true;
-    const load=()=>fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Cloudbeds work unavailable");return j as CloudbedsWorkQueue}).then(j=>{if(active){setLiveQueue(j);setLiveError("")}}).catch(e=>{if(active)setLiveError(e instanceof Error?e.message:"Cloudbeds work unavailable")});
+    const load=()=>{
+      fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||!body.ok)throw new Error(body.error||"Cloudbeds turnover work unavailable");return body as CloudbedsWorkQueue}).then(body=>{if(active){setQueue(body);setQueueError("")}}).catch(error=>{if(active)setQueueError(error instanceof Error?error.message:"Cloudbeds turnover work unavailable")});
+      fetch("/api/integrations/cloudbeds/front-desk",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||!body.ok)throw new Error(body.error||"Front Desk payment pulse unavailable");return body as FrontDeskPulse}).then(body=>{if(active){setPulse(body);setPulseError("")}}).catch(error=>{if(active)setPulseError(error instanceof Error?error.message:"Front Desk payment pulse unavailable")});
+    };
     load();const timer=window.setInterval(load,60000);return()=>{active=false;window.clearInterval(timer)};
-  },[]);
+  },[state.operatingDate]);
 
-  const tasks=useMemo(()=>{
-    if(!assignment)return [];
-    const shift=state.tasks.filter(t=>t.source==="PUBLISHED_ROSTER"&&t.sourceRef===assignment.id);
-    const routed=state.tasks.filter(t=>t.source!=="PUBLISHED_ROSTER"&&t.scheduledDate===state.operatingDate&&(t.owner===assignment.person||t.function===assignment.function));
-    const seen=new Set<string>();return [...shift,...routed].filter(t=>{if(seen.has(t.id))return false;seen.add(t.id);return true});
-  },[state.tasks,state.operatingDate,assignment]);
+  const nowMinute=currentMexicoMinute();
+  const frontDeskAssignments=useMemo(()=>tools.scheduleAssignments.filter(assignment=>assignment.date===state.operatingDate&&assignment.status==="PUBLISHED"&&assignment.function==="Front Desk").sort((a,b)=>a.start.localeCompare(b.start)),[tools.scheduleAssignments,state.operatingDate]);
+  const isActive=(assignment:(typeof frontDeskAssignments)[number])=>{const start=timeMinutes(assignment.start),end=timeMinutes(assignment.end);return end>start?nowMinute>=start&&nowMinute<end:nowMinute>=start||nowMinute<end};
+  const activeAssignments=frontDeskAssignments.filter(isActive);
+  const leadAssignments=frontDeskAssignments.filter(assignment=>/(lead|manager|supervisor|head)/i.test(assignment.position));
+  const deskLead=leadAssignments.find(isActive)||activeAssignments[0]||leadAssignments[0]||frontDeskAssignments[0]||null;
+  const nextAssignment=frontDeskAssignments.find(assignment=>timeMinutes(assignment.start)>nowMinute)||null;
 
-  const allLive=useMemo(()=>liveQueue?[...liveQueue.turnover,...liveQueue.arrivalReadiness]:[],[liveQueue]);
-  const liveForAssignment=useMemo(()=>{
-    if(!assignment)return [];
-    return allLive.filter(item=>{
-      const s=liveState[item.id]?.status??"OPEN";
-      if(item.kind==="TURNOVER"&&s==="SUBMITTED"&&["Management","Activities"].includes(assignment.function))return true;
-      return item.ownerFunction===assignment.function;
-    });
-  },[allLive,assignment,liveState]);
+  const frontDeskTasks=useMemo(()=>state.tasks.filter(task=>task.scheduledDate===state.operatingDate&&task.function==="Front Desk").sort((a,b)=>a.dueAt.localeCompare(b.dueAt)),[state.tasks,state.operatingDate]);
+  const taskVerified=frontDeskTasks.filter(task=>task.status==="VERIFIED").length;
+  const taskCompletion=frontDeskTasks.length?Math.round(taskVerified/frontDeskTasks.length*100):0;
 
-  const verified=tasks.filter(t=>t.status==="VERIFIED").length;
-  const waiting=tasks.filter(t=>t.status==="SUBMITTED").length;
-  const consequenceCount=tasks.filter(t=>!["PUBLISHED_ROSTER","GENERATED_PLAN"].includes(t.source||"")).length;
-  const completion=tasks.length?Math.round(verified/tasks.length*100):0;
-  const templateKey=assignment?shiftTemplateForAssignment(assignment.function,assignment.start):null;
-  const template=templateKey?apapachoShiftTemplates[templateKey]:null;
+  const programming=useMemo(()=>tools.calendarEvents.filter(item=>item.date===state.operatingDate&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start)),[tools.calendarEvents,state.operatingDate]);
+  const guestCases=useMemo(()=>state.guestCases.filter(item=>item.status!=="RESOLVED").sort((a,b)=>severityRank[b.severity]-severityRank[a.severity]),[state.guestCases]);
+  const guestExceptions=useMemo(()=>state.exceptions.filter(item=>item.kind==="GUEST"&&item.status!=="RESOLVED").sort((a,b)=>({CRITICAL:4,HIGH:3,MEDIUM:2,LOW:1}[b.severity]-({CRITICAL:4,HIGH:3,MEDIUM:2,LOW:1}[a.severity])),[state.exceptions]);
+  const progress=useMemo(()=>turnoverProgressStats(queue,work),[queue,work]);
+  const verificationBeds=useMemo(()=>((queue?.turnover??[]).filter(item=>item.kind==="TURNOVER"&&(work[item.id]?.status??"OPEN")==="SUBMITTED")).sort((a,b)=>a.dueAt.localeCompare(b.dueAt)),[queue,work]);
 
-  const act=(task:TaskInstance)=>{if(task.status==="OPEN"){transitionTask(task.id,"IN_PROGRESS");return}if(task.status==="IN_PROGRESS"){transitionTask(task.id,"SUBMITTED");return}if(task.status==="REJECTED")transitionTask(task.id,"IN_PROGRESS")};
+  const expected=pulse?.expectedRoomRevenue??null;
+  const collected=pulse?.collectedToday??null;
+  const collectionGap=expected!==null&&collected!==null?Math.max(0,expected-collected):null;
+  const collectionPct=expected!==null&&expected>0&&collected!==null?Math.round(collected/expected*100):null;
+  const currency=pulse?.currency||"MXN";
 
-  const relatedTurnoverVerified=(item:CloudbedsWorkItem)=>{if(item.kind!=="ARRIVAL_READY"||item.priority!=="SAME_DAY_ARRIVAL"||!item.roomID)return true;const match=liveQueue?.turnover.find(t=>t.roomID===item.roomID&&t.kind==="TURNOVER");return !match||(liveState[match.id]?.status??"OPEN")==="VERIFIED"};
-  const actLive=(item:CloudbedsWorkItem)=>{
-    const current=liveState[item.id]??defaultCloudbedsWorkState();
-    if(current.status==="OPEN"){patchLive(item.id,{status:"IN_PROGRESS"});addAudit("CLOUDBEDS_WORK",`${assignment?.person||"Operator"} started ${item.kind} · ${workTitle(item)}`);return}
-    if(current.status==="REJECTED"){patchLive(item.id,{status:"IN_PROGRESS",rejectionReason:undefined});return}
-    if(current.status==="IN_PROGRESS"){
-      if(item.kind==="ARRIVAL_READY"&&!relatedTurnoverVerified(item))return;
-      if(item.kind==="TURNOVER"){patchLive(item.id,{status:"SUBMITTED"});addAudit("CLOUDBEDS_WORK",`${assignment?.person||"Cleaning"} submitted turnover · ${workTitle(item)}`)}
-      else {patchLive(item.id,{status:"VERIFIED",verifier:assignment?.person});addAudit("CLOUDBEDS_READY",`${workTitle(item)} VERIFIED READY · ${assignment?.person||"Front Desk"} · reservation ${item.reservationID}`)}
-    }
-  };
-  const verifyLive=(item:CloudbedsWorkItem)=>{patchLive(item.id,{status:"VERIFIED",verifier:assignment?.person,rejectionReason:undefined});addAudit("CLOUDBEDS_VERIFY",`${workTitle(item)} turnover VERIFIED READY · verifier ${assignment?.person||"Operator"} · reservation ${item.reservationID}`)};
-  const rejectLive=(item:CloudbedsWorkItem)=>{patchLive(item.id,{status:"REJECTED",verifier:assignment?.person,rejectionReason:"Acceptance criterion not achieved"});addAudit("CLOUDBEDS_REJECT",`${workTitle(item)} turnover rejected · verifier ${assignment?.person||"Operator"}`)};
+  const actTask=(task:TaskInstance)=>{if(task.status==="OPEN")transitionTask(task.id,"IN_PROGRESS");else if(task.status==="IN_PROGRESS")transitionTask(task.id,"SUBMITTED");else if(task.status==="REJECTED")transitionTask(task.id,"IN_PROGRESS")};
+  const verifyBed=async(item:CloudbedsWorkItem)=>{setSavingBed(item.id);try{await commitWork(item.id,current=>{if(current.status!=="SUBMITTED")throw new Error("This bed is no longer awaiting verification.");return{...current,status:"VERIFIED",verifier:"Front Desk",rejectionReason:undefined}});addAudit("CLOUDBEDS_VERIFY",`${workTitle(item)} turnover VERIFIED READY · Front Desk · reservation ${item.reservationID}`)}finally{setSavingBed(null)}};
+  const rejectBed=async(item:CloudbedsWorkItem)=>{const reason=window.prompt("Why is this bed not ready?","Acceptance criterion not achieved");if(reason===null)return;setSavingBed(item.id);try{await commitWork(item.id,current=>{if(current.status!=="SUBMITTED")throw new Error("This bed is no longer awaiting verification.");return{...current,status:"REJECTED",verifier:"Front Desk",rejectionReason:reason.trim()||"Acceptance criterion not achieved"}});addAudit("CLOUDBEDS_REJECT",`${workTitle(item)} turnover rejected by Front Desk · ${reason.trim()||"Acceptance criterion not achieved"}`)}finally{setSavingBed(null)}};
+  const toggleProgrammingCheck=(eventId:string,key:string)=>{void eventCheckCommit(current=>({...current,[`${eventId}:${key}`]:!current[`${eventId}:${key}`]}))};
 
-  const liveOpen=allLive.filter(x=>(liveState[x.id]?.status??"OPEN")!=="VERIFIED").length;
-  const liveWaiting=allLive.filter(x=>(liveState[x.id]?.status??"OPEN")==="SUBMITTED").length;
-  const liveVerified=allLive.filter(x=>(liveState[x.id]?.status??"OPEN")==="VERIFIED").length;
+  return <div className="page frontdesk311">
+    <div className="pagehead"><div><div className="eyebrow">Front Desk · live operating command</div><h1>Front Desk</h1></div><div className="right">money → coverage → turnover → verification → programming → guest care<br/>{state.operatingDate} · Cloudbeds + House OS · {workSync.status}</div></div>
 
-  return <div className="page">
-    <div className="pagehead"><div><div className="eyebrow">Operating spine / live execution</div><h1>Shift execution</h1></div><div className="right">Cloudbeds demand + published roster → owner → verification<br/>{state.operatingDate} · live work · {liveSync.status}</div></div>
-    {!state.publishedRoster&&<section className="card"><div className="cardhead"><h3>No authoritative roster published</h3><span>Tools → Schedule</span></div><p className="policy">Publish a roster first so live Cloudbeds work can be routed to a named person rather than only a function.</p></section>}
-    {state.publishedRoster&&<div className="shift-shell"><div className="shift-main">
-      <div className="shift-tabs">{todayAssignments.map(a=><button key={a.id} className={`shift-tab ${a.id===activeSelectedId?"active":""}`} onClick={()=>setSelectedId(a.id)}><b>{a.person}</b><span>{a.position} · {a.start}–{a.end}</span></button>)}</div>
-      {assignment?<>
-      <section className="card"><div className="cardhead"><h3>Cloudbeds live work</h3><span>{liveQueue?`${new Date(liveQueue.asOf).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})} · work state ${liveSync.status}`:liveError?"PMS unavailable":"connecting"}</span></div>
-        {liveError&&<div className="callout"><b>Cloudbeds work unavailable</b><p>{liveError}</p></div>}
-        {!liveError&&!liveForAssignment.length&&<div className="callout"><b>No live PMS work routed to this assignment.</b><p>Cloudbeds demand is only shown to the responsible function. Submitted turnovers also appear to Management / Activities for independent verification.</p></div>}
-        <div className="task-list">{liveForAssignment.map(item=>{const s=liveState[item.id]??defaultCloudbedsWorkState();const blockedArrival=item.kind==="ARRIVAL_READY"&&!relatedTurnoverVerified(item);const canVerify=item.kind==="TURNOVER"&&s.status==="SUBMITTED"&&assignment.function!=="Cleaning";return <div className={`task ${s.status==="VERIFIED"?"done":s.status==="SUBMITTED"?"submitted":s.status==="REJECTED"?"rejected":""}`} key={item.id}>
-          <button className="check" disabled={s.status==="SUBMITTED"||s.status==="VERIFIED"||(s.status==="IN_PROGRESS"&&blockedArrival)} onClick={()=>actLive(item)} title={s.status.replaceAll("_"," ")}>{s.status==="VERIFIED"?"✓":s.status==="SUBMITTED"?"↗":s.status==="REJECTED"?"!":s.status==="IN_PROGRESS"?"→":""}</button>
-          <div><b>{item.dueAt} · {item.kind==="TURNOVER"?"TURNOVER":item.kind==="ARRIVAL_READY"?"ARRIVAL READY":"RECONCILE"} · {workTitle(item)}</b><p>{workLocation(item)} · {item.outcome}</p><div className="taskmeta"><span>CLOUDBEDS LIVE</span><span>{item.priority.replaceAll("_"," ")}</span><span>OWNER · {item.ownerFunction}</span>{item.nextGuest&&<span>NEXT · {item.nextGuest}</span>}<span>{s.status.replaceAll("_"," ")}</span>{s.updatedBy&&<span>UPDATED · {s.updatedBy}</span>}</div>{blockedArrival&&<p className="policy" style={{marginTop:6}}>Blocked: same-day turnover must be VERIFIED READY before Reception releases this arrival.</p>}{s.rejectionReason&&<p className="policy" style={{marginTop:6}}>Rejected: {s.rejectionReason}</p>}</div>
-          <div className="tasktools">{canVerify&&<><button className="iconbtn" onClick={()=>verifyLive(item)}>Verify</button><button className="iconbtn" onClick={()=>rejectLive(item)}>Reject</button></>}{s.status!=="VERIFIED"&&<button className="iconbtn" onClick={()=>addAudit("EXCEPTION",`${assignment.person} · ${item.kind} · ${workTitle(item)} · ${item.outcome}`)}>Exception</button>}</div>
-        </div>})}</div>
+    <div className="fd-grid311">
+      <section className="card fd-coverage311">
+        <div className="cardhead"><h3>Front Desk coverage</h3><span>{frontDeskAssignments.length?`${frontDeskAssignments.length} published assignment${frontDeskAssignments.length===1?"":"s"} today`:"NO PUBLISHED FRONT DESK COVERAGE"}</span></div>
+        <div className="fd-coverage-grid311">
+          <div className="fd-coverage-cell311 lead"><span>Responsible for Front Desk</span><b>{deskLead?deskLead.person:"Not assigned"}</b><small>{deskLead?`${deskLead.position} · ${deskLead.start}–${deskLead.end}${isActive(deskLead)?" · on shift now":""}`:"No published Front Desk assignment for today"}</small></div>
+          <div className="fd-coverage-cell311"><span>Team on shift now</span><b>{activeAssignments.length?activeAssignments.map(row=>row.person).join(" · "):"No one scheduled now"}</b><small>{activeAssignments.length?activeAssignments.map(row=>`${row.person} ${row.start}–${row.end}`).join(" · "):"Published schedule has no active Front Desk shift at this time"}</small></div>
+          <div className="fd-coverage-cell311"><span>Next coverage</span><b>{nextAssignment?nextAssignment.person:"—"}</b><small>{nextAssignment?`${nextAssignment.position} · ${nextAssignment.start}–${nextAssignment.end}`:"No later Front Desk assignment published today"}</small></div>
+        </div>
       </section>
-      <section className="card"><div className="shift-summary"><div><div className="eyebrow">{assignment.function} / {assignment.location}</div><h2>{assignment.person} · {assignment.position}</h2><p>{assignment.start}–{assignment.end} · baseline roster work plus House OS consequence work.</p></div><div className="shift-count"><b>{verified} verified · {waiting} waiting / {tasks.length}</b><br/><span>{completion}% verified · {consequenceCount} consequence work</span></div></div><div className="progress" style={{margin:"12px 0"}}><i style={{width:`${completion}%`}}/></div>
-        <div className="task-list">{tasks.map(task=>{const isConsequence=!["PUBLISHED_ROSTER","GENERATED_PLAN"].includes(task.source||"");return <div className={`task ${task.status==="VERIFIED"?"done":task.status==="SUBMITTED"?"submitted":task.status==="REJECTED"?"rejected":""}`} key={task.id}><button className="check" disabled={task.status==="SUBMITTED"||task.status==="VERIFIED"} onClick={()=>act(task)} title={statusLabel(task)}>{task.status==="VERIFIED"?"✓":task.status==="SUBMITTED"?"↗":task.status==="REJECTED"?"!":task.status==="IN_PROGRESS"?"→":""}</button><div><b>{task.dueAt} · {task.title}</b><p>{task.desiredOutcome}</p><div className="taskmeta"><span>{isConsequence?"CONSEQUENCE":task.source?.replaceAll("_"," ")||"WORK"}</span><span>OWNER · {task.owner}</span><span>{task.verificationPolicy.replaceAll("_"," ")}</span><span>{statusLabel(task)}</span></div>{task.rejectionReason&&<p className="policy" style={{marginTop:6}}>Rejected: {task.rejectionReason}</p>}</div><div className="tasktools">{task.status==="SUBMITTED"&&<><button className="iconbtn" onClick={()=>verifyTask(task.id)}>Verify</button><button className="iconbtn" onClick={()=>rejectTask(task.id,"Acceptance criterion not achieved")}>Reject</button></>}{task.status!=="VERIFIED"&&<button className="iconbtn" onClick={()=>addAudit("EXCEPTION",`${assignment.person} · ${task.title} · outcome not at standard · ${task.desiredOutcome}`)}>Exception</button>}</div></div>})}</div>
-      </section></>:<section className="card"><p className="policy">The published roster has no assignments for the current operating date.</p></section>}
-    </div><div className="shift-side">
-      <section className="card dark"><div className="cardhead"><h3>Live PMS state</h3><span>Cloudbeds + shared work</span></div><div className="statlist"><div className="stat"><b>{liveOpen}</b><span>open live work</span></div><div className="stat"><b>{liveWaiting}</b><span>awaiting verification</span></div><div className="stat"><b>{liveVerified}</b><span>verified ready</span></div><div className="stat"><b>{liveQueue?.counts.sameDayTurnarounds??"—"}</b><span>same-day turns</span></div></div></section>
-      <section className="card"><div className="cardhead"><h3>Current standard</h3><span>{template?.label||assignment?.function||"House OS"}</span></div><p className="policy">{template?.standard||"The shift remains open until its required operating outcomes are verified."}</p></section>
-      <section className="card"><div className="cardhead"><h3>Verification rule</h3><span>activity ≠ outcome</span></div><p className="policy">Cleaning can submit turnover work but cannot release a same-day arrival. Independent verification remains required; Reception readiness stays blocked until that outcome is VERIFIED READY.</p></section>
-      <section className="card"><div className="cardhead"><h3>Dynamic work</h3><span>House OS</span></div><p className="policy">Roster work remains the baseline. Cloudbeds arrivals, departures and inventory reconciliation enter Shift Execution as live operating demand.</p><button className="btn dark" style={{width:"100%",marginTop:10}} onClick={()=>generatePlan(true)}>Populate baseline daily work</button></section>
-      <section className="card"><div className="cardhead"><h3>Source of truth</h3><span>live</span></div><p className="policy">Cloudbeds = reservation and guest movement truth. House OS = shared ownership, verification and readiness release.</p></section>
-      <section className="card"><div className="cardhead"><h3>Evidence capture</h3><span>deferred</span></div><p className="policy">Evidence capture is intentionally parked for now so the team can validate the core Start → Submit → Verify operating loop first.</p></section>
-    </div></div>}
+
+      <section className="card fd-money311">
+        <div className="cardhead"><h3>Collection position</h3><span>{pulse?`${pulse.status} · ${pulse.accountingStatus}`:pulseError?"CLOUDBEDS PAYMENT DATA UNAVAILABLE":"CONNECTING"}</span></div>
+        <div className="fd-money-grid311">
+          <div><span>Expected room revenue</span><b>{money(expected,currency)}</b><small>Cloudbeds 14-day forecast · today</small></div>
+          <div><span>Collected today</span><b>{money(collected,currency)}</b><small>Cloudbeds Accounting · payments collected today</small></div>
+          <div className={collectionGap&&collectionGap>0?"attention":""}><span>Still to forecast</span><b>{money(collectionGap,currency)}</b><small>{collectionPct===null?"Comparison unavailable":`${collectionPct}% of forecast amount collected · operational comparison only`}</small></div>
+          <div className={(pulse?.inHouseOutstanding??0)>0?"attention":""}><span>Pending · guests in house</span><b>{money(pulse?.inHouseOutstanding??null,currency)}</b><small>{pulse?.pendingInHouseCount===null||pulse?.pendingInHouseCount===undefined?"Guest balances unavailable":`${pulse.pendingInHouseCount} checked-in reservation${pulse.pendingInHouseCount===1?"":"s"} with balance due`}</small></div>
+        </div>
+        {pulse?.pendingInHouse.length?<div className="fd-balance-list311">{pulse.pendingInHouse.slice(0,8).map(row=><div key={row.reservationID}><div><b>{row.guestName}</b><small>Reservation {row.reservationID}{row.checkOut?` · checkout ${row.checkOut}`:""}</small></div><strong>{money(row.balance,row.currency||currency)}</strong></div>)}</div>:<p className="policy fd-empty311">{pulse?.guestBalancesAvailable?"No positive balance is currently reported for checked-in reservations.":"Checked-in balance data is not currently available."}</p>}
+      </section>
+
+      <section className="card turnover-progress311 turnover-progress-compact311 fd-turnover311">
+        <div className="turnover-progress-head311"><div><span>Today · turnover progress</span><b>{queue?progress.total?`${progress.ready} / ${progress.total} READY · ${progress.percent}%`:"No confirmed turnovers today":"Connecting to turnover queue"}</b></div><small>{queue?`${queue.date} · ${workSync.status} · same source as Overview + Housekeeping`:queueError||"Cloudbeds + House OS housekeeping queue"}</small></div>
+        <div className="turnover-progress-track311" role="progressbar" aria-label="Verified turnover progress" aria-valuemin={0} aria-valuemax={progress.total||0} aria-valuenow={progress.ready}><div className="turnover-progress-fill311" style={{width:`${progress.percent}%`}}/></div>
+        <div className="turnover-progress-stages311"><div><span>Waiting</span><b>{queue?progress.waiting:"—"}</b></div><div><span>Cleaning</span><b>{queue?progress.cleaning:"—"}</b></div><div><span>Inspection</span><b>{queue?progress.inspection:"—"}</b></div><div className="ready"><span>Ready</span><b>{queue?progress.ready:"—"}</b></div></div>
+      </section>
+
+      <section className="card fd-verification311">
+        <div className="cardhead"><h3>Beds awaiting verification</h3><span>{verificationBeds.length} SUBMITTED · FRONT DESK RELEASE CONTROL</span></div>
+        <p className="policy">A same-day arrival is not arrival-safe until the exact turnover bed is independently VERIFIED READY.</p>
+        <div className="fd-work-list311">{verificationBeds.slice(0,10).map(item=>{const stateForBed=work[item.id]??defaultCloudbedsWorkState();const risk=workRisk(item,stateForBed.status);return <div className="fd-work-row311" key={item.id}><div><b>{workTitle(item)}</b><p>{workLocation(item)} · {item.nextGuest?`next ${item.nextGuest} · `:""}{item.dueAt}</p><small>{risk.replaceAll("_"," ")} · {item.priority.replaceAll("_"," ")}</small></div><div className="fd-row-actions311"><button className="btn" disabled={savingBed===item.id} onClick={()=>void rejectBed(item)}>Reject</button><button className="btn primary" disabled={savingBed===item.id} onClick={()=>void verifyBed(item)}>{savingBed===item.id?"Saving…":"Verify ready"}</button></div></div>})}{!verificationBeds.length&&<p className="fd-empty311">No turnover beds are currently waiting for Front Desk verification.</p>}</div>
+      </section>
+
+      <section className="card fd-checklist311">
+        <div className="cardhead"><h3>Front Desk checklist</h3><span>{taskVerified}/{frontDeskTasks.length} VERIFIED</span></div>
+        <div className="fd-mini-progress311"><i style={{width:`${taskCompletion}%`}}/></div>
+        <div className="fd-task-list311">{frontDeskTasks.slice(0,12).map(task=><div className={`fd-task-row311 ${task.status.toLowerCase()}`} key={task.id}><button className="fd-check311" disabled={task.status==="SUBMITTED"||task.status==="VERIFIED"} onClick={()=>actTask(task)}>{task.status==="VERIFIED"?"✓":task.status==="SUBMITTED"?"↗":task.status==="IN_PROGRESS"?"→":task.status==="REJECTED"?"!":""}</button><div><b>{task.dueAt} · {task.title}</b><p>{task.desiredOutcome}</p><small>{task.owner} · {task.status.replaceAll("_"," ")}</small></div><div className="fd-row-actions311">{task.status==="SUBMITTED"&&<><button className="btn" onClick={()=>rejectTask(task.id,"Acceptance criterion not achieved")}>Reject</button><button className="btn primary" onClick={()=>verifyTask(task.id)}>Verify</button></>}</div></div>)}{!frontDeskTasks.length&&<p className="fd-empty311">No Front Desk baseline checklist has been generated for today. Coverage can still operate from the live windows on this page.</p>}</div>
+      </section>
+
+      <section className="card fd-programming311">
+        <div className="cardhead"><h3>Activities + events</h3><span>{programming.length} PUBLISHED TODAY · CHECKS {eventCheckSync.status}</span></div>
+        <div className="fd-program-list311">{programming.map(item=>{const plan=tools.eventPlans.find(plan=>plan.eventId===item.id);return <div className="fd-program-card311" key={item.id}><div className="fd-program-head311"><div><span>{item.type}</span><b>{item.title}</b><small>{item.start}–{item.end} · {item.location} · owner {item.owner}</small></div><strong>{item.promise||plan?.guestPromise||"Guest promise not recorded"}</strong></div><div className="fd-program-checks311">{programmingChecklist.map(([key,label])=>{const checked=Boolean(eventChecks[`${item.id}:${key}`]);return <button type="button" className={checked?"done":""} onClick={()=>toggleProgrammingCheck(item.id,key)} key={key}><i>{checked?"✓":""}</i><span>{label}</span></button>})}</div></div>})}{!programming.length&&<p className="fd-empty311">No published Activity or Event today. Front Desk has no programming-specific checklist to execute.</p>}</div>
+        <a className="fd-link311" href="/operations/events">Open Event Command →</a>
+      </section>
+
+      <section className="card fd-guest-care311">
+        <div className="cardhead"><h3>Guest care</h3><span>{guestCases.length} OPEN CASE{guestCases.length===1?"":"S"}</span></div>
+        <div className="fd-guest-list311">{guestCases.slice(0,7).map(item=><div className={`fd-guest-row311 severity-${item.severity}`} key={item.id}><div><b>{item.guest} · {item.category}</b><p>{item.detail}</p><small>{item.status.replaceAll("_"," ")} · guest owner {item.guestOwner} · ops {item.opsOwner}</small></div><span>{item.severity.toUpperCase()}</span></div>)}{!guestCases.length&&<p className="fd-empty311">No open guest-care case is currently recorded.</p>}</div>
+        <a className="fd-link311" href="/operations/guest-care">Open Guest Care →</a>
+      </section>
+
+      <section className="card fd-guest-issues311">
+        <div className="cardhead"><h3>Guest issues / escalations</h3><span>{guestExceptions.length} UNRESOLVED</span></div>
+        <div className="fd-guest-list311">{guestExceptions.slice(0,8).map(item=><div className={`fd-guest-row311 severity-${item.severity.toLowerCase()}`} key={item.id}><div><b>{item.title}</b><p>{item.detail}</p><small>OWNER · {item.owner} · OUTCOME · {item.outcome} · DUE · {item.deadline}</small></div><span>{item.severity}</span></div>)}{!guestExceptions.length&&<p className="fd-empty311">No escalated guest exception is currently recorded. This is not treated as proof of zero guest friction.</p>}</div>
+      </section>
+    </div>
   </div>;
 }
