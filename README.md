@@ -6,14 +6,16 @@ This repository is the first refactored codebase derived from the House OS Level
 
 ## Current status
 
-**v0.1 foundation / simulation mode**
+**v0.1 foundation / live integrations in progress**
 
 - Next.js + TypeScript application structure
 - Reusable House OS design system
 - Apapacho represented as property configuration rather than hard-coded page logic
 - Typed domain models for rooms, tasks, outcomes, verification, events, cash and expense classification
 - Core operating rules implemented as pure domain functions
-- Simulator-backed Operations, Staff, Owner, Rooms, Event, Bar and Money Control views
+- Live Cloudbeds operations integration for reservations, rooms, housekeeping and occupancy
+- Cloudbeds financial pulse for posted revenue, collections, refunds and payment mix when Accounting API authorization is available
+- Shared House OS work state for housekeeping execution and independent verification
 - Initial PostgreSQL/Supabase schema migration
 - Integration boundaries documented for Cloudbeds, Parrot and Diamo
 
@@ -37,6 +39,10 @@ Canonical repository: https://github.com/houseosmx/houseosmx
 > Code defines capabilities. Properties define standards and workflows. Live data defines what needs to happen now.
 
 See `docs/architecture.md` and `docs/migration-plan.md` before adding new modules.
+
+## Cloudbeds credentials
+
+Operational PMS reads use the server-only `CLOUDBEDS_API_KEY`. The Accounting API uses OAuth/Bearer authentication; prefer `CLOUDBEDS_ACCOUNTING_TOKEN` (or `CLOUDBEDS_ACCESS_TOKEN`) for financial reads. Secrets must never use a `NEXT_PUBLIC_` prefix.
 
 ## Expense taxonomy
 

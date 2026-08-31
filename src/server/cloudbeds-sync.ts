@@ -1,0 +1,51 @@
+import {getCanonicalData,canonicalStatus} from "@/server/canonical-data";
+import {getCloudbedsTodaySnapshot,type CloudbedsTodaySnapshot} from "@/server/cloudbeds";
+import {getCloudbedsFinancialPulse,type CloudbedsFinancialPulse} from "@/server/cloudbeds-finance";
+import {getCloudbedsGuestIntelligence,type CloudbedsGuestIntelligence} from "@/server/cloudbeds-guest-intelligence";
+import {getCloudbedsBusinessData,type CloudbedsBusinessData} from "@/server/cloudbeds-business";
+import {getCloudbedsRevenueReporting,type CloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
+
+const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
+const serviceDate=(value:{date?:string})=>value.date||null;
+
+export async function getCanonicalCloudbedsToday(force=false){
+  return getCanonicalData<CloudbedsTodaySnapshot>({domain:"pms-today",source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:30_000,staleIfErrorMs:15*60_000,force,serviceDate,loader:getCloudbedsTodaySnapshot});
+}
+
+export async function getCanonicalCloudbedsFinance(force=false){
+  return getCanonicalData<CloudbedsFinancialPulse>({domain:"finance-today",source:"CLOUDBEDS_REPORTING+CLOUDBEDS_ACCOUNTING",propertyId:PROPERTY_ID,ttlMs:60_000,staleIfErrorMs:30*60_000,force,serviceDate,loader:async()=>{
+    const operational=await getCanonicalCloudbedsToday(force);
+    const pulse=await getCloudbedsFinancialPulse();
+    const snapshot=operational.data;
+    return{...pulse,date:snapshot.date,property:snapshot.property,operations:{occupancyPct:snapshot.counts.occupancyPct,occupiedUnits:snapshot.counts.occupiedUnits,bookedUnits:snapshot.counts.bookedUnits,availableUnits:snapshot.counts.availableUnits,pendingArrivalUnits:snapshot.counts.pendingArrivalUnits,pendingDepartureUnits:snapshot.counts.pendingDepartureUnits}};
+  }});
+}
+
+export async function getCanonicalCloudbedsGuests(force=false){
+  return getCanonicalData<CloudbedsGuestIntelligence>({domain:"guests-current",source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:60_000,staleIfErrorMs:15*60_000,force,serviceDate,loader:()=>getCloudbedsGuestIntelligence({enrichHistory:true})});
+}
+
+export async function getCanonicalCloudbedsBusiness(force=false){
+  return getCanonicalData<CloudbedsBusinessData>({domain:"business-mtd",source:"CLOUDBEDS_PMS+CLOUDBEDS_ACCOUNTING",propertyId:PROPERTY_ID,ttlMs:5*60_000,staleIfErrorMs:60*60_000,force,loader:getCloudbedsBusinessData});
+}
+
+export async function getCanonicalCloudbedsReporting(date:string,force=false){
+  return getCanonicalData<CloudbedsRevenueReporting>({domain:`reporting-${date}`,source:"CLOUDBEDS_REPORTING",propertyId:PROPERTY_ID,ttlMs:date===new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())?5*60_000:6*60*60_000,staleIfErrorMs:24*60*60_000,force,serviceDate,loader:()=>getCloudbedsRevenueReporting(date)});
+}
+
+export async function syncCloudbedsAll(force=true){
+  const results=await Promise.allSettled([
+    getCanonicalCloudbedsToday(force),
+    getCanonicalCloudbedsFinance(force),
+    getCanonicalCloudbedsGuests(force),
+    getCanonicalCloudbedsBusiness(force),
+  ]);
+  const names=["pms-today","finance-today","guests-current","business-mtd"];
+  const domains=results.map((result,index)=>result.status==="fulfilled"?{domain:names[index],ok:true,freshness:result.value.sync.freshness,syncedAt:result.value.sync.syncedAt,revision:result.value.sync.revision}:{domain:names[index],ok:false,error:result.reason instanceof Error?result.reason.message:"Synchronization failed"});
+  return{ok:domains.every(x=>x.ok),asOf:new Date().toISOString(),propertyId:PROPERTY_ID,domains};
+}
+
+export async function cloudbedsSyncStatus(){
+  const domains=await Promise.all(["pms-today","finance-today","guests-current","business-mtd"].map(domain=>canonicalStatus(domain,PROPERTY_ID)));
+  return{ok:true,asOf:new Date().toISOString(),propertyId:PROPERTY_ID,domains};
+}

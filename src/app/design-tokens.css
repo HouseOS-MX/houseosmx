@@ -1,0 +1,60 @@
+:root{
+  /* Core palette */
+  --color-canvas:#eceae3;
+  --color-surface:#f7f5ef;
+  --color-surface-muted:#dfdcd3;
+  --color-text:#171715;
+  --color-text-muted:#747168;
+  --color-border:#c7c3b9;
+  --color-inverse:#1b1b19;
+  --color-inverse-raised:#262622;
+  --color-inverse-text:#f6f3ea;
+  --color-accent:#ff5a2c;
+  --color-success:#10845a;
+  --color-warning:#bc8400;
+  --color-danger:#b83a32;
+  --color-info:#315cbb;
+  --color-special:#7653b8;
+
+  /* Typography */
+  --font-family-sans:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --font-family-mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace;
+  --font-size-xs:8px;
+  --font-size-sm:9px;
+  --font-size-body:11px;
+  --font-size-title:38px;
+
+  /* Shape + spacing */
+  --radius-xs:6px;
+  --radius-sm:8px;
+  --radius-md:10px;
+  --radius-card:12px;
+  --space-1:4px;
+  --space-2:8px;
+  --space-3:12px;
+  --space-4:16px;
+  --space-5:24px;
+  --shadow-card:0 16px 60px rgba(20,20,16,.08);
+
+  /* Compatibility aliases. Existing modules consume these, so changing the
+     semantic tokens above changes the whole OS without rewriting workflows. */
+  --paper:var(--color-canvas);
+  --paper2:var(--color-surface);
+  --paper3:var(--color-surface-muted);
+  --ink:var(--color-text);
+  --muted:var(--color-text-muted);
+  --line:var(--color-border);
+  --dark:var(--color-inverse);
+  --dark2:var(--color-inverse-raised);
+  --white:var(--color-inverse-text);
+  --orange:var(--color-accent);
+  --green:var(--color-success);
+  --amber:var(--color-warning);
+  --red:var(--color-danger);
+  --blue:var(--color-info);
+  --violet:var(--color-special);
+  --radius:var(--radius-card);
+  --shadow:var(--shadow-card);
+  --mono:var(--font-family-mono);
+  --sans:var(--font-family-sans);
+}
