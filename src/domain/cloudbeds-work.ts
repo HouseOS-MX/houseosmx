@@ -37,6 +37,7 @@ export type CloudbedsWorkItem={
   houseRoomNumber?:number|null;
   houseRoomName?:string|null;
   floor?:number|null;
+  turnoverRouteOrder?:number|null;
   bedNumber?:number|null;
   mappingConfidence?:CloudbedsMappingConfidence;
   housekeepingCondition?:string|null;
@@ -138,6 +139,29 @@ export function compareCloudbedsWork(a:CloudbedsWorkItem,b:CloudbedsWorkItem){
   if(da!==null&&db!==null&&da!==db)return da-db;
   if(da!==null&&db===null)return-1;if(da===null&&db!==null)return 1;
   const fa=a.floor??99,fb=b.floor??99;if(fa!==fb)return fa-fb;
+  const ra=a.houseRoomNumber??999,rb=b.houseRoomNumber??999;if(ra!==rb)return ra-rb;
+  return (a.bedNumber??999)-(b.bedNumber??999);
+}
+
+export function turnoverUrgencyRank(item:CloudbedsWorkItem,nowMinute=mexicoCityMinuteNow()){
+  if(item.priority==="SAME_DAY_ARRIVAL"){
+    const risk=workRisk(item,"OPEN",nowMinute);
+    if(risk==="OVERDUE")return 0;
+    if(risk==="CRITICAL")return 1;
+    if(risk==="AT_RISK")return 2;
+    return 3;
+  }
+  if(item.priority==="UNASSIGNED")return 4;
+  return 5;
+}
+
+export function compareCloudbedsTurnoverRoute(a:CloudbedsWorkItem,b:CloudbedsWorkItem){
+  const ua=turnoverUrgencyRank(a),ub=turnoverUrgencyRank(b);if(ua!==ub)return ua-ub;
+  const fa=a.floor??99,fb=b.floor??99;if(fa!==fb)return fa-fb;
+  const routeA=a.turnoverRouteOrder??a.houseRoomNumber??999,routeB=b.turnoverRouteOrder??b.houseRoomNumber??999;if(routeA!==routeB)return routeA-routeB;
+  const da=deadlineMinutes(a),db=deadlineMinutes(b);
+  if(da!==null&&db!==null&&da!==db)return da-db;
+  if(da!==null&&db===null)return-1;if(da===null&&db!==null)return 1;
   const ra=a.houseRoomNumber??999,rb=b.houseRoomNumber??999;if(ra!==rb)return ra-rb;
   return (a.bedNumber??999)-(b.bedNumber??999);
 }
