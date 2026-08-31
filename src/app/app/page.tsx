@@ -5,7 +5,7 @@ import {useHouseRuntime} from "@/components/HouseRuntime";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
 import {defaultCloudbedsWorkState,workLocation,workRisk,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
 import {turnoverProgressStats} from "@/domain/turnover-progress";
-import type {TaskInstance} from "@/domain/types";
+import type {OperationalException,TaskInstance} from "@/domain/types";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 import {useSharedState} from "@/lib/use-shared-state";
 
@@ -16,6 +16,7 @@ const timeMinutes=(value:string)=>{const [hour,minute]=value.split(":").map(Numb
 const currentMexicoMinute=()=>{const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());return Number(parts.find(part=>part.type==="hour")?.value||0)*60+Number(parts.find(part=>part.type==="minute")?.value||0)};
 const money=(value:number|null,currency:string)=>value===null?"—":new Intl.NumberFormat("en-US",{style:"currency",currency,maximumFractionDigits:0}).format(value);
 const severityRank={critical:4,high:3,medium:2,low:1} as const;
+const exceptionSeverityRank:Record<OperationalException["severity"],number>={CRITICAL:4,HIGH:3,MEDIUM:2,LOW:1};
 const normalizeChecks=(value:unknown)=>{if(!value||typeof value!=="object"||Array.isArray(value))return{};const out:Record<string,boolean>={};for(const [key,row] of Object.entries(value as Record<string,unknown>))out[key]=Boolean(row);return out};
 const programmingChecklist=[
   ["details","Know the time, location and guest promise"],
@@ -60,7 +61,7 @@ export default function FrontDeskPage(){
 
   const programming=useMemo(()=>tools.calendarEvents.filter(item=>item.date===state.operatingDate&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start)),[tools.calendarEvents,state.operatingDate]);
   const guestCases=useMemo(()=>state.guestCases.filter(item=>item.status!=="RESOLVED").sort((a,b)=>severityRank[b.severity]-severityRank[a.severity]),[state.guestCases]);
-  const guestExceptions=useMemo(()=>state.exceptions.filter(item=>item.kind==="GUEST"&&item.status!=="RESOLVED").sort((a,b)=>({CRITICAL:4,HIGH:3,MEDIUM:2,LOW:1}[b.severity]-({CRITICAL:4,HIGH:3,MEDIUM:2,LOW:1}[a.severity])),[state.exceptions]);
+  const guestExceptions=useMemo(()=>state.exceptions.filter(item=>item.kind==="GUEST"&&item.status!=="RESOLVED").sort((a,b)=>exceptionSeverityRank[b.severity]-exceptionSeverityRank[a.severity]),[state.exceptions]);
   const progress=useMemo(()=>turnoverProgressStats(queue,work),[queue,work]);
   const verificationBeds=useMemo(()=>((queue?.turnover??[]).filter(item=>item.kind==="TURNOVER"&&(work[item.id]?.status??"OPEN")==="SUBMITTED")).sort((a,b)=>a.dueAt.localeCompare(b.dueAt)),[queue,work]);
 
