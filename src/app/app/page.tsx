@@ -6,6 +6,7 @@ import {useToolsRuntime} from "@/components/ToolsRuntime";
 import {defaultCloudbedsWorkState,workLocation,workRisk,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
 import {turnoverProgressStats} from "@/domain/turnover-progress";
 import type {OperationalException,TaskInstance} from "@/domain/types";
+import type {CloudbedsGuestIntelligence} from "@/server/cloudbeds-guest-intelligence";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 import {useSharedState} from "@/lib/use-shared-state";
 
@@ -31,8 +32,10 @@ export default function FrontDeskPage(){
   const {state:tools}=useToolsRuntime();
   const [queue,setQueue]=useState<CloudbedsWorkQueue|null>(null);
   const [pulse,setPulse]=useState<FrontDeskPulse|null>(null);
+  const [guestIntel,setGuestIntel]=useState<CloudbedsGuestIntelligence|null>(null);
   const [queueError,setQueueError]=useState("");
   const [pulseError,setPulseError]=useState("");
+  const [guestIntelError,setGuestIntelError]=useState("");
   const [savingBed,setSavingBed]=useState<string|null>(null);
   const sharedDate=queue?.date||state.operatingDate;
   const {work,commitWork,sync:workSync}=useCloudbedsWorkState(sharedDate);
@@ -43,6 +46,7 @@ export default function FrontDeskPage(){
     const load=()=>{
       fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||!body.ok)throw new Error(body.error||"Cloudbeds turnover work unavailable");return body as CloudbedsWorkQueue}).then(body=>{if(active){setQueue(body);setQueueError("")}}).catch(error=>{if(active)setQueueError(error instanceof Error?error.message:"Cloudbeds turnover work unavailable")});
       fetch("/api/integrations/cloudbeds/front-desk",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||!body.ok)throw new Error(body.error||"Front Desk payment pulse unavailable");return body as FrontDeskPulse}).then(body=>{if(active){setPulse(body);setPulseError("")}}).catch(error=>{if(active)setPulseError(error instanceof Error?error.message:"Front Desk payment pulse unavailable")});
+      fetch("/api/integrations/cloudbeds/guest-intelligence",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||!body.ok)throw new Error(body.error||"Guest birthday watch unavailable");return body as CloudbedsGuestIntelligence}).then(body=>{if(active){setGuestIntel(body);setGuestIntelError("")}}).catch(error=>{if(active){setGuestIntel(null);setGuestIntelError(error instanceof Error?error.message:"Guest birthday watch unavailable")}});
     };
     load();const timer=window.setInterval(load,60000);return()=>{active=false;window.clearInterval(timer)};
   },[state.operatingDate]);
@@ -64,6 +68,7 @@ export default function FrontDeskPage(){
   const guestExceptions=useMemo(()=>state.exceptions.filter(item=>item.kind==="GUEST"&&item.status!=="RESOLVED").sort((a,b)=>exceptionSeverityRank[b.severity]-exceptionSeverityRank[a.severity]),[state.exceptions]);
   const progress=useMemo(()=>turnoverProgressStats(queue,work),[queue,work]);
   const verificationBeds=useMemo(()=>((queue?.turnover??[]).filter(item=>item.kind==="TURNOVER"&&(work[item.id]?.status??"OPEN")==="SUBMITTED")).sort((a,b)=>a.dueAt.localeCompare(b.dueAt)),[queue,work]);
+  const upcomingBirthdays=guestIntel?.upcomingBirthdays??[];
 
   const expected=pulse?.expectedRoomRevenue??null;
   const collected=pulse?.collectedToday??null;
@@ -77,7 +82,7 @@ export default function FrontDeskPage(){
   const toggleProgrammingCheck=(eventId:string,key:string)=>{void eventCheckCommit(current=>({...current,[`${eventId}:${key}`]:!current[`${eventId}:${key}`]}))};
 
   return <div className="page frontdesk311">
-    <div className="pagehead"><div><div className="eyebrow">Front Desk · live operating command</div><h1>Front Desk</h1></div><div className="right">money → coverage → turnover → verification → programming → guest care<br/>{state.operatingDate} · Cloudbeds + House OS · {workSync.status}</div></div>
+    <div className="pagehead"><div><div className="eyebrow">Front Desk · live operating command</div><h1>Front Desk</h1></div><div className="right">money → coverage → guest moments → turnover → verification → programming → guest care<br/>{state.operatingDate} · Cloudbeds + House OS · {workSync.status}</div></div>
 
     <div className="fd-grid311">
       <section className="card fd-coverage311">
@@ -87,6 +92,12 @@ export default function FrontDeskPage(){
           <div className="fd-coverage-cell311"><span>Team on shift now</span><b>{activeAssignments.length?activeAssignments.map(row=>row.person).join(" · "):"No one scheduled now"}</b><small>{activeAssignments.length?activeAssignments.map(row=>`${row.person} ${row.start}–${row.end}`).join(" · "):"Published schedule has no active Front Desk shift at this time"}</small></div>
           <div className="fd-coverage-cell311"><span>Next coverage</span><b>{nextAssignment?nextAssignment.person:"—"}</b><small>{nextAssignment?`${nextAssignment.position} · ${nextAssignment.start}–${nextAssignment.end}`:"No later Front Desk assignment published today"}</small></div>
         </div>
+      </section>
+
+      <section className="card fd-guest-care311">
+        <div className="cardhead"><h3>Upcoming birthdays</h3><span>{guestIntel?`${upcomingBirthdays.length} · NEXT ${guestIntel.birthdayHorizonDays} DAYS`:guestIntelError?"CLOUDBEDS DOB DATA UNAVAILABLE":"CONNECTING"}</span></div>
+        <div className="fd-guest-list311">{upcomingBirthdays.slice(0,7).map(guest=>{const timing=guest.birthdayInDays===0?"TODAY":guest.birthdayInDays===1?"TOMORROW":`IN ${guest.birthdayInDays} DAYS`;return <div className={`fd-guest-row311 ${guest.birthdayInDays===0?"severity-high":""}`} key={`${guest.reservationID}-${guest.guestID||guest.guestName}-${guest.birthdayDate}`}><div><b>🎂 {guest.guestName}</b><p>{guest.birthdayDate} · stay {guest.checkIn||"?"} → {guest.checkOut||"?"}</p><small>{guest.birthdayInDays===0?"Celebrate today":guest.birthdayInDays===1?"Prepare today for tomorrow":"Prepare before the birthday"} · confirmed from Cloudbeds DOB</small></div><span>{timing}</span></div>})}{guestIntel&&!upcomingBirthdays.length&&<p className="fd-empty311">No birthday occurs during a scheduled stay in the next {guestIntel.birthdayHorizonDays} days.</p>}{!guestIntel&&<p className="fd-empty311">{guestIntelError||"Reading upcoming reservations and guest DOB…"}</p>}</div>
+        <a className="fd-link311" href="/operations/guest-intelligence">Open Guest Intelligence →</a>
       </section>
 
       <section className="card fd-money311">
