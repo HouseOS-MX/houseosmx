@@ -18,8 +18,8 @@ type FinancialPulse={ok:true;date:string;accounting:{status:string;message:strin
 type ManagementDay={date:string;status:string;occupancyPct:number|null;adr:number|null;revpar:number|null;roomRevenue:number|null;totalRevenue:number|null;collected:number|null;refunds:number|null};
 type ManagementView={ok:true;currency:string;yesterday:ManagementDay};
 type Forecast={current?:{temperature_2m:number;weather_code:number};daily?:{precipitation_probability_max:number[];temperature_2m_max:number[];temperature_2m_min:number[]};hourly?:{time:string[];precipitation_probability:number[];precipitation:number[]}};
-type GuestBirthday={guestName:string;birthDate:string|null;checkIn:string|null;checkOut:string|null;status:string};
-type GuestIntelligence={ok:true;date:string;birthdays:GuestBirthday[]};
+type GuestBirthday={guestName:string;birthDate:string|null;checkIn:string|null;checkOut:string|null;status:string;birthdayDate:string|null;birthdayInDays:number|null};
+type GuestIntelligence={ok:true;date:string;birthdays:GuestBirthday[];upcomingBirthdays:GuestBirthday[];birthdayHorizonDays:number;birthdayHorizonEnd:string};
 type Metric={label:string;value:string;meta:string};
 type HouseReason={label:string;title:string;detail:string;tone:"CRITICAL"|"WATCH"|"CLEAR"|"INFO"};
 type RoomMapStatus="READY"|"OCCUPIED"|"DIRTY"|"CLEANING"|"INSPECTION_DUE"|"AT_RISK"|"BLOCKED"|"UNKNOWN";
@@ -187,9 +187,12 @@ export default function OverviewPage(){
  },[weather]);
  const weatherValue=weatherFailed?"Weather unavailable":weather?`${Math.round(weather.current?.temperature_2m??0)}°C · ${weatherLabel(weather.current?.weather_code)}`:"Loading weather";
  const weatherMeta=weather?rainWindow?`Rain expected ${rainWindow.start}–${rainWindow.end} · peak ${rainWindow.peak}% · ~${rainWindow.amount.toFixed(1)} mm · High ${Math.round(high??0)}° / Low ${Math.round(low??0)}°`:`No rain window expected from now · max ${rain??0}% · High ${Math.round(high??0)}° / Low ${Math.round(low??0)}°`:weatherFailed?"Manual weather check required":"Open-Meteo · CDMX";
- const birthdays=guestIntel?.birthdays??[];
- const birthdayValue=guestIntel?birthdays.length?`${birthdays.length} birthday${birthdays.length===1?"":"s"} today`:"No birthday alert":guestIntelFailed?"Birthday data unavailable":"Checking birthdays";
- const birthdayMeta=guestIntel?birthdays.length?`${birthdays.slice(0,3).map(guest=>guest.guestName).join(" · ")}${birthdays.length>3?` · +${birthdays.length-3} more`:""} · Cloudbeds guest profile data`:"No birthday recorded today among arriving or in-house guests":guestIntelFailed?"Guest Intelligence permission or Cloudbeds profile data unavailable":"Cloudbeds Guest Intelligence";
+ const birthdaysToday=guestIntel?.birthdays??[];
+ const upcomingBirthdays=guestIntel?.upcomingBirthdays??birthdaysToday;
+ const birthdaysTomorrow=upcomingBirthdays.filter(guest=>guest.birthdayInDays===1);
+ const laterBirthdays=upcomingBirthdays.filter(guest=>(guest.birthdayInDays??-1)>1);
+ const birthdayValue=guestIntel?birthdaysToday.length?`${birthdaysToday.length} birthday${birthdaysToday.length===1?"":"s"} today`:birthdaysTomorrow.length?`${birthdaysTomorrow.length} birthday${birthdaysTomorrow.length===1?"":"s"} tomorrow`:laterBirthdays.length?`${laterBirthdays.length} upcoming birthday${laterBirthdays.length===1?"":"s"}`:"No birthday alert":guestIntelFailed?"Birthday data unavailable":"Checking birthdays";
+ const birthdayMeta=guestIntel?birthdaysToday.length?`${birthdaysToday.slice(0,3).map(guest=>guest.guestName).join(" · ")}${birthdaysToday.length>3?` · +${birthdaysToday.length-3} more`:""}${birthdaysTomorrow.length?` · ${birthdaysTomorrow.length} tomorrow`:""} · Cloudbeds DOB`:birthdaysTomorrow.length?`${birthdaysTomorrow.slice(0,3).map(guest=>guest.guestName).join(" · ")} · prepare today${laterBirthdays.length?` · ${laterBirthdays.length} later this week`:""}`:laterBirthdays.length?`${laterBirthdays[0].guestName} · in ${laterBirthdays[0].birthdayInDays} days${laterBirthdays.length>1?` · +${laterBirthdays.length-1} later`:""} · ${guestIntel.birthdayHorizonDays}-day scan`: `No birthday during stay in the next ${guestIntel.birthdayHorizonDays} days`:guestIntelFailed?"Guest Intelligence permission or Cloudbeds profile data unavailable":"Cloudbeds Guest Intelligence";
  const freshnessValue=pms?new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit"}).format(new Date(pms.asOf)):pmsFailed?"PMS unavailable":"Connecting";
  const currency=management?.currency||finance?.financial?.currency||"MXN";
  const closed=management?.yesterday;
@@ -233,7 +236,7 @@ export default function OverviewPage(){
      <div className={styles.contextCell}><span>Date</span><b>{todayLabel}</b><small>Operating date · {operatingDate}</small></div>
      <div className={styles.contextCell}><span>Weather</span><b>{weatherValue}</b><small>{weatherMeta}</small></div>
      <div className={styles.contextCell}><span>Turnover units</span><b>{workQueue?String(turnoverUnits.length):"Connecting"}</b><small>{workQueue?`${remainingTurnovers} remaining · ${verifiedTurnovers} verified · ${inspectionDue} awaiting inspection${atRiskTurnovers?` · ${atRiskTurnovers} at risk`:""}`:"Cloudbeds + House OS housekeeping queue"}</small></div>
-     <div className={`${styles.contextCell} ${birthdays.length?styles.birthdayAlert:""}`}><span>Birthday alert</span><b>{birthdayValue}</b><small>{birthdayMeta}</small></div>
+     <div className={`${styles.contextCell} ${birthdaysToday.length||birthdaysTomorrow.length?styles.birthdayAlert:""}`}><span>Birthday alert</span><b>{birthdayValue}</b><small>{birthdayMeta}</small></div>
     </div>
     <div className={styles.contextFreshness}><span>Data freshness</span><b>{freshnessValue}</b><small>Cloudbeds · 60s refresh</small></div>
    </Card>
