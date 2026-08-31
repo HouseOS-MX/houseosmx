@@ -14,19 +14,23 @@ export const apapacho: PropertyConfig = {
     checkin: "14:00",
     quietHours: "23:00",
   },
+  // Turnover route order is property geometry, not generic housekeeping logic.
+  // The blueprint-backed baseline follows the current numbered corridor sequence
+  // within each accommodation floor. It can be tuned after an in-house walk test
+  // without changing Cloudbeds or the turnover engine.
   rooms: [
-    [1, "Privada–El Aquamelon", 1, "PRIVATE"], [2, "El Backpacker", 1, "DORM"],
-    [3, "Privada–México Mágico", 1, "PRIVATE"], [4, "El Wonderwall", 1, "DORM"],
-    [5, "El Dorm", 1, "DORM"], [6, "El Popcorn", 1, "DORM"], [7, "El Sunburn", 1, "DORM"],
-    [8, "El One Too Many", 1, "DORM"], [9, "La Karaoke Night", 1, "DORM"],
-    [10, "El Backpacker", 2, "DORM"], [11, "La Volunteer Room", 2, "DORM"],
-    [12, "El Wonderwall", 2, "DORM"], [13, "El Dorm", 2, "DORM"], [14, "El Popcorn", 2, "DORM"],
-    [15, "El Sunburn", 2, "DORM"], [16, "El One Too Many", 2, "DORM"], [17, "La Karaoke Night", 2, "DORM"],
-    [18, "Privada–La Salsa", 3, "PRIVATE"], [19, "El Backpacker", 3, "DORM"], [20, "El Cowboy", 3, "DORM"],
-    [21, "El Wonderwall", 3, "DORM"], [22, "Privada–Party Forever", 3, "PRIVATE"], [23, "El Popcorn", 3, "DORM"],
-    [24, "El Sunburn", 3, "DORM"], [25, "El One Too Many", 3, "DORM"],
-    [26, "Privada–The Kissing Test", 3, "PRIVATE"], [27, "Privada–El Mezcal", 3, "PRIVATE"],
-  ].map(([id, name, floor, kind]) => ({ id: `room-${id}`, name: String(name), floor: Number(floor), kind: kind as "PRIVATE" | "DORM" })),
+    [1, "Privada–El Aquamelon", 1, "PRIVATE", 1], [2, "El Backpacker", 1, "DORM", 2],
+    [3, "Privada–México Mágico", 1, "PRIVATE", 3], [4, "El Wonderwall", 1, "DORM", 4],
+    [5, "El Dorm", 1, "DORM", 5], [6, "El Popcorn", 1, "DORM", 6], [7, "El Sunburn", 1, "DORM", 7],
+    [8, "El One Too Many", 1, "DORM", 8], [9, "La Karaoke Night", 1, "DORM", 9],
+    [10, "El Backpacker", 2, "DORM", 1], [11, "La Volunteer Room", 2, "DORM", 2],
+    [12, "El Wonderwall", 2, "DORM", 3], [13, "El Dorm", 2, "DORM", 4], [14, "El Popcorn", 2, "DORM", 5],
+    [15, "El Sunburn", 2, "DORM", 6], [16, "El One Too Many", 2, "DORM", 7], [17, "La Karaoke Night", 2, "DORM", 8],
+    [18, "Privada–La Salsa", 3, "PRIVATE", 1], [19, "El Backpacker", 3, "DORM", 2], [20, "El Cowboy", 3, "DORM", 3],
+    [21, "El Wonderwall", 3, "DORM", 4], [22, "Privada–Party Forever", 3, "PRIVATE", 5], [23, "El Popcorn", 3, "DORM", 6],
+    [24, "El Sunburn", 3, "DORM", 7], [25, "El One Too Many", 3, "DORM", 8],
+    [26, "Privada–The Kissing Test", 3, "PRIVATE", 9], [27, "Privada–El Mezcal", 3, "PRIVATE", 10],
+  ].map(([id, name, floor, kind, turnoverRouteOrder]) => ({ id: `room-${id}`, name: String(name), floor: Number(floor), kind: kind as "PRIVATE" | "DORM", turnoverRouteOrder:Number(turnoverRouteOrder) })),
 };
 
 export const apapachoTaskTemplates: TaskTemplate[] = [
