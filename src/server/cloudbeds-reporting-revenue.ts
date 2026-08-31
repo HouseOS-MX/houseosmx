@@ -21,6 +21,7 @@ export type CloudbedsRevenueReporting={
   source:"CLOUDBEDS_DAILY_FINANCIAL";
   today:CloudbedsRevenuePeriod;
   monthToDate:CloudbedsRevenuePeriod;
+  forecastToday:CloudbedsRevenuePeriod;
 };
 
 function record(value:unknown):JsonRecord|null{return value&&typeof value==="object"&&!Array.isArray(value)?value as JsonRecord:null}
@@ -59,25 +60,35 @@ function period(root:JsonRecord|null,key:"today"|"month_to_date",roomRoot:JsonRe
 
 const emptyPeriod=():CloudbedsRevenuePeriod=>({roomRevenue:null,totalRevenue:null,itemsAndServicesRevenue:null,adjustments:null,adr:null,revpar:null,occupancyPct:null});
 
+function forecastPeriod(payload:unknown,date:string):CloudbedsRevenuePeriod{
+  const root=record(payload);const results=Array.isArray(root?.results)?root!.results.map(record).filter(Boolean) as JsonRecord[]:[];
+  const row=results.find(item=>firstString(item,["date"])===date)??results[0]??null;
+  if(!row)return emptyPeriod();
+  let occupancyPct=numberValue(row.occupancy);if(occupancyPct!==null&&occupancyPct>=0&&occupancyPct<=1)occupancyPct*=100;
+  return{roomRevenue:rounded(numberValue(row.room_revenue)),totalRevenue:null,itemsAndServicesRevenue:null,adjustments:null,adr:rounded(numberValue(row.adr)),revpar:rounded(numberValue(row.revpar)),occupancyPct:rounded(occupancyPct)};
+}
+
 export async function getCloudbedsRevenueReporting(date:string):Promise<CloudbedsRevenueReporting>{
   try{
-    const [roomResult,statsResult,occupancyResult]=await Promise.allSettled([
+    const [roomResult,statsResult,occupancyResult,forecastResult]=await Promise.allSettled([
       insightsGet("/classic_reports/daily_financial_report/room_revenue",{date}),
       insightsGet("/classic_reports/daily_financial_report/daily_statistics",{date}),
       insightsGet("/classic_reports/daily_financial_report/occupancy_rate",{date}),
+      insightsGet("/classic_reports/daily_financial_report/room_revenue_14_days_forecast",{date}),
     ]);
     const roomRoot=roomResult.status==="fulfilled"?record(roomResult.value):null;
     const statsRoot=statsResult.status==="fulfilled"?record(statsResult.value):null;
     const occupancyRoot=occupancyResult.status==="fulfilled"?record(occupancyResult.value):null;
     const today=period(null,"today",roomRoot,statsRoot,occupancyRoot);
     const monthToDate=period(null,"month_to_date",roomRoot,statsRoot,occupancyRoot);
+    const forecastToday=forecastResult.status==="fulfilled"?forecastPeriod(forecastResult.value,date):emptyPeriod();
     const hasRoom=today.roomRevenue!==null;
     const hasTotal=today.totalRevenue!==null;
     const status:RevenueReportingStatus=hasRoom&&hasTotal?"LIVE":hasRoom||hasTotal?"PARTIAL":"UNAVAILABLE";
-    const errors=[roomResult,statsResult,occupancyResult].filter(result=>result.status==="rejected").map(result=>result.status==="rejected"&&result.reason instanceof Error?result.reason.message:"Cloudbeds report unavailable");
-    return{status,message:status==="LIVE"?"Room revenue and total revenue are sourced directly from Cloudbeds Daily Financial reporting for the selected service date.":status==="PARTIAL"?`Cloudbeds Daily Financial reporting is partially available.${errors.length?` ${errors.join(" | ")}`:""}`:`Cloudbeds Daily Financial revenue reporting returned no usable revenue values.${errors.length?` ${errors.join(" | ")}`:""}`,date,source:"CLOUDBEDS_DAILY_FINANCIAL",today,monthToDate};
+    const errors=[roomResult,statsResult,occupancyResult,forecastResult].filter(result=>result.status==="rejected").map(result=>result.status==="rejected"&&result.reason instanceof Error?result.reason.message:"Cloudbeds report unavailable");
+    return{status,message:status==="LIVE"?"Room revenue and total revenue are sourced directly from Cloudbeds Daily Financial reporting for the selected service date. Current-day expected room revenue uses the Cloudbeds 14-day forecast feed.":status==="PARTIAL"?`Cloudbeds Daily Financial reporting is partially available.${errors.length?` ${errors.join(" | ")}`:""}`:`Cloudbeds Daily Financial revenue reporting returned no usable revenue values.${errors.length?` ${errors.join(" | ")}`:""}`,date,source:"CLOUDBEDS_DAILY_FINANCIAL",today,monthToDate,forecastToday};
   }catch(error){
     const status=(error as Error&{status?:number}).status;const authRequired=status===401||status===403;
-    return{status:authRequired?"AUTH_REQUIRED":"UNAVAILABLE",message:authRequired?"The Cloudbeds credential cannot read Daily Financial reporting.":error instanceof Error?error.message:"Cloudbeds Daily Financial reporting unavailable.",date,source:"CLOUDBEDS_DAILY_FINANCIAL",today:emptyPeriod(),monthToDate:emptyPeriod()};
+    return{status:authRequired?"AUTH_REQUIRED":"UNAVAILABLE",message:authRequired?"The Cloudbeds credential cannot read Daily Financial reporting.":error instanceof Error?error.message:"Cloudbeds Daily Financial reporting unavailable.",date,source:"CLOUDBEDS_DAILY_FINANCIAL",today:emptyPeriod(),monthToDate:emptyPeriod(),forecastToday:emptyPeriod()};
   }
 }
