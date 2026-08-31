@@ -12,8 +12,9 @@ import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 import styles from "./overview.module.css";
 
 type HousekeepingUnit={roomID:string;roomName:string;roomOccupied:boolean;roomCondition:string;roomBlocked:boolean};
-type LivePms={ok:true;date:string;asOf:string;counts:{arrivals:number;departures:number;pendingArrivalUnits:number;pendingDepartureUnits:number;inHouseReservations:number;inHouseGuests:number;occupiedUnits:number;availableUnits:number;bookedUnits:number;occupancyPct:number;housekeepingAvailable:boolean};housekeeping:HousekeepingUnit[]};
+type LivePms={ok:true;date:string;asOf:string;counts:{arrivals:number;departures:number;pendingArrivalUnits:number;pendingDepartureUnits:number;inHouseReservations:number;inHouseGuests:number;occupiedUnits:number;availableUnits:number;bookedUnits:number;configuredBedCapacity:number;occupancyPct:number;housekeepingAvailable:boolean};housekeeping:HousekeepingUnit[]};
 type YesterdayPms={ok:true;date:string;asOf:string;counts:{occupiedUnits:number;occupancyPct:number;arrivals:number;departures:number;inHouse:number}};
+type FinancialPulse={ok:true;date:string;accounting:{status:string;message:string};revenueReporting:{status:string;today:{adr:number|null;revpar:number|null};forecastToday:{roomRevenue:number|null}};financial:null|{currency:string;collected:number;refunds:number;netCollected:number}};
 type Forecast={current?:{temperature_2m:number;weather_code:number};daily?:{precipitation_probability_max:number[];temperature_2m_max:number[];temperature_2m_min:number[]}};
 type Metric={label:string;value:string;meta:string};
 type BriefItem={label:string;title:string;body:string};
@@ -23,6 +24,7 @@ const weatherLabel=(code?:number)=>code===undefined?"Weather unavailable":code==
 const statusText=(value:string)=>value.replaceAll("_"," ");
 const manualRoomStatus=(status?:string):RoomMapStatus|null=>status==="READY"?"READY":status==="OCCUPIED"?"OCCUPIED":status==="CLEANING"?"CLEANING":status==="INSPECTION_DUE"?"INSPECTION_DUE":status==="AT_RISK"?"AT_RISK":["BLOCKED","BED_BUG_CONTAINMENT","SPECIAL_HOLD"].includes(status??"")?"BLOCKED":null;
 const roomClass=(status:RoomMapStatus)=>status==="READY"?styles.roomReady:status==="OCCUPIED"?styles.roomOccupied:status==="DIRTY"?styles.roomDirty:status==="CLEANING"?styles.roomCleaning:status==="INSPECTION_DUE"?styles.roomInspection:status==="AT_RISK"?styles.roomRisk:status==="BLOCKED"?styles.roomBlocked:styles.roomUnknown;
+const formatMoney=(value:number|null|undefined,currency="MXN")=>value===null||value===undefined?NOT_AVAILABLE_YET:new Intl.NumberFormat("en-US",{style:"currency",currency,maximumFractionDigits:0}).format(value);
 
 function MetricGrid({items}:{items:Metric[]}){
  return <div className={styles.metricGrid}>{items.map(item=><div className={styles.metric} key={item.label}><span className={styles.metricLabel}>{item.label}</span><b className={styles.metricValue}>{item.value}</b><small className={styles.metricMeta}>{item.meta}</small></div>)}</div>;
@@ -35,6 +37,8 @@ export default function OverviewPage(){
  const [pmsFailed,setPmsFailed]=useState(false);
  const [yesterday,setYesterday]=useState<YesterdayPms|null>(null);
  const [yesterdayFailed,setYesterdayFailed]=useState(false);
+ const [finance,setFinance]=useState<FinancialPulse|null>(null);
+ const [financeFailed,setFinanceFailed]=useState(false);
  const [workQueue,setWorkQueue]=useState<CloudbedsWorkQueue|null>(null);
  const [weather,setWeather]=useState<Forecast|null>(null);
  const [weatherFailed,setWeatherFailed]=useState(false);
@@ -46,6 +50,7 @@ export default function OverviewPage(){
   const load=()=>{
    fetch("/api/integrations/cloudbeds/today",{cache:"no-store"}).then(async response=>{const body=await response.json() as LivePms|{ok:false};if(!response.ok||!body.ok)throw new Error("today");return body as LivePms}).then(data=>{if(active){setPms(data);setPmsFailed(false)}}).catch(()=>{if(active)setPmsFailed(true)});
    fetch("/api/integrations/cloudbeds/yesterday",{cache:"no-store"}).then(async response=>{const body=await response.json() as YesterdayPms|{ok:false};if(!response.ok||!body.ok)throw new Error("yesterday");return body as YesterdayPms}).then(data=>{if(active){setYesterday(data);setYesterdayFailed(false)}}).catch(()=>{if(active)setYesterdayFailed(true)});
+   fetch("/api/integrations/cloudbeds/finance",{cache:"no-store"}).then(async response=>{const body=await response.json() as FinancialPulse|{ok:false};if(!response.ok||!body.ok)throw new Error("finance");return body as FinancialPulse}).then(data=>{if(active){setFinance(data);setFinanceFailed(false)}}).catch(()=>{if(active){setFinance(null);setFinanceFailed(true)}});
    fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||!body.ok)throw new Error("work");return body as CloudbedsWorkQueue}).then(data=>{if(active)setWorkQueue(data)}).catch(()=>{});
   };
   load();
@@ -107,12 +112,20 @@ export default function OverviewPage(){
  const low=weather?.daily?.temperature_2m_min?.[0];
  const weatherValue=weatherFailed?"Weather unavailable":weather?`${Math.round(weather.current?.temperature_2m??0)}°C · ${weatherLabel(weather.current?.weather_code)}`:"Loading weather";
  const weatherMeta=weather?`High ${Math.round(high??0)}° · Low ${Math.round(low??0)}° · Rain ${rain??0}%`:weatherFailed?"Manual weather check required":"Open-Meteo · CDMX";
+ const bedOccupancyPct=pms&&pms.counts.configuredBedCapacity?Math.min(100,Math.round((pms.counts.inHouseGuests/pms.counts.configuredBedCapacity)*1000)/10):null;
+ const currency=finance?.financial?.currency||"MXN";
 
  const todayMetrics:Metric[]=[
-  {label:"Occupancy now",value:pms?`${pms.counts.occupancyPct}%`:pmsFailed?NOT_AVAILABLE_YET:"Connecting",meta:pms?`${pms.counts.bookedUnits} booked / ${pms.counts.availableUnits} available · Cloudbeds`:"Live Cloudbeds PMS"},
+  {label:"Bed occupancy now",value:bedOccupancyPct!==null?`${bedOccupancyPct}%`:pmsFailed?NOT_AVAILABLE_YET:"Connecting",meta:pms?`${pms.counts.inHouseGuests} checked-in guests / ${pms.counts.configuredBedCapacity} configured beds`:"Live Cloudbeds PMS + House OS capacity"},
   {label:"Guests in house",value:pms?String(pms.counts.inHouseGuests):pmsFailed?NOT_AVAILABLE_YET:"Connecting",meta:pms?`${pms.counts.inHouseReservations} active reservations`:"Live Cloudbeds PMS"},
   {label:"Arrivals today",value:pms?String(pms.counts.arrivals):pmsFailed?NOT_AVAILABLE_YET:"Connecting",meta:pms?`${pms.counts.pendingArrivalUnits} arrival units still pending`:"Live Cloudbeds PMS"},
   {label:"Departures today",value:pms?String(pms.counts.departures):pmsFailed?NOT_AVAILABLE_YET:"Connecting",meta:pms?`${pms.counts.pendingDepartureUnits} departure units still in house`:"Live Cloudbeds PMS"},
+ ];
+ const todayFinancialMetrics:Metric[]=[
+  {label:"ADR",value:finance?formatMoney(finance.revenueReporting.today.adr,currency):financeFailed?NOT_AVAILABLE_YET:"Connecting",meta:"Cloudbeds Daily Financial · room revenue / rooms sold"},
+  {label:"RevPAR",value:finance?formatMoney(finance.revenueReporting.today.revpar,currency):financeFailed?NOT_AVAILABLE_YET:"Connecting",meta:"Cloudbeds Daily Financial · room revenue / available rooms"},
+  {label:"Money collected",value:finance?.financial?formatMoney(finance.financial.collected,currency):financeFailed?NOT_AVAILABLE_YET:"Connecting",meta:finance?.financial?`${formatMoney(finance.financial.netCollected,currency)} net after ${formatMoney(finance.financial.refunds,currency)} refunds`:finance?.accounting.message||"Cloudbeds Accounting cash movements"},
+  {label:"Expected revenue",value:finance?formatMoney(finance.revenueReporting.forecastToday.roomRevenue,currency):financeFailed?NOT_AVAILABLE_YET:"Connecting",meta:"Forecast room revenue · Cloudbeds 14-day forecast"},
  ];
  const yesterdayMetrics:Metric[]=[
   {label:"Occupancy",value:yesterday?`${yesterday.counts.occupancyPct}%`:yesterdayFailed?NOT_AVAILABLE_YET:"Connecting",meta:yesterday?`${yesterday.counts.occupiedUnits} occupied units · ${yesterday.date}`:"Cloudbeds daily dashboard"},
@@ -134,7 +147,7 @@ export default function OverviewPage(){
    <Card title="House state" meta="now · management condition" className={styles.houseState}>
     <div className={styles.houseStatus}><div><h2>{houseLabel}</h2><p>{houseCopy}</p></div><span className={`${styles.signal} ${hasAttention?styles.signalAlert:""}`}>{hasCritical?"CRITICAL":hasAttention?"WATCH":"CLEAR"}</span></div>
     <div className={styles.stateGrid}>
-     <div className={styles.stateCell}><span>Occupancy</span><b>{pms?`${pms.counts.occupancyPct}%`:pmsFailed?"—":"…"}</b><small>{pms?`${pms.counts.bookedUnits}/${pms.counts.availableUnits} booked`:"Cloudbeds live state"}</small></div>
+     <div className={styles.stateCell}><span>Bed occupancy</span><b>{bedOccupancyPct!==null?`${bedOccupancyPct}%`:pmsFailed?"—":"…"}</b><small>{pms?`${pms.counts.inHouseGuests}/${pms.counts.configuredBedCapacity} guests / beds`:"Cloudbeds live state"}</small></div>
      <div className={styles.stateCell}><span>Guests</span><b>{pms?String(pms.counts.inHouseGuests):pmsFailed?"—":"…"}</b><small>{pms?`${pms.counts.inHouseReservations} active reservations`:"Cloudbeds live state"}</small></div>
      <div className={styles.stateCell}><span>Attention</span><b>{attentionSignals}</b><small>{attentionSignals?"high-priority signals":"none recorded"}</small></div>
     </div>
@@ -162,8 +175,10 @@ export default function OverviewPage(){
    </section>
 
    <Card title="Today" meta={pms?`live · ${pms.date} · refresh 60s`:pmsFailed?"Cloudbeds unavailable":"connecting to Cloudbeds"} className={styles.today}>
-    <p className={styles.periodIntro}><strong>The essential live pulse.</strong> These four numbers orient the house; operational detail stays inside Rooms, Housekeeping, Guest Care and the other operating modules.</p>
+    <p className={styles.periodIntro}><strong>Live operating + financial pulse.</strong> The Overview keeps only the numbers needed to orient the house; detailed operating and financial analysis stays in the source modules.</p>
     <MetricGrid items={todayMetrics}/>
+    <div className={styles.financialHeading}><span>Today · money</span><a href="/operations/money">Open Money →</a></div>
+    <MetricGrid items={todayFinancialMetrics}/>
    </Card>
 
    <Card title="Needs attention" meta="exceptions only · detail stays in the operating module" className={styles.attention}>
@@ -197,7 +212,7 @@ export default function OverviewPage(){
     <MetricGrid items={yesterdayMetrics}/>
    </Card>
 
-   <div className={styles.sourceNote}><span>Sources · Cloudbeds PMS + House OS readiness + House Calendar/Event Builder + Open-Meteo</span><span><a href="/operations/rooms">Rooms</a> · <a href="/operations/housekeeping">Housekeeping</a> · <a href="/operations/guest-care">Guest care</a> · <a href="/operations/events">Events</a> · <a href="/tools/maintenance">Maintenance</a> · <a href="/operations/money">Money</a></span></div>
+   <div className={styles.sourceNote}><span>Sources · Cloudbeds PMS + Daily Financial + 14-day forecast + Accounting + House OS readiness + House Calendar + Open-Meteo</span><span><a href="/operations/rooms">Rooms</a> · <a href="/operations/housekeeping">Housekeeping</a> · <a href="/operations/guest-care">Guest care</a> · <a href="/operations/events">Events</a> · <a href="/tools/maintenance">Maintenance</a> · <a href="/operations/money">Money</a></span></div>
   </div>
  </div>;
 }
