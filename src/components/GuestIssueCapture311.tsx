@@ -53,7 +53,7 @@ export default function GuestIssueCapture311({buttonLabel="+ Guest complaint / r
  const close=()=>{setOpen(false);reset()};
  const submit=()=>{
   if(!selectedRoom||!selectedReservation||!detail.trim())return;
-  addGuestCase({guest:selectedReservation.guestName,category,severity,detail:detail.trim(),immediateAction:`Cloudbeds reservation ${selectedReservation.reservationID}`,guestOwner:"Reception",opsOwner,status:undefined as never,containment:category==="Bed Bugs",roomId:selectedRoom.id,location:`Room ${String(selectedRoom.number).padStart(2,"0")} · ${selectedRoom.name}`,followUpStatus:"NOT_REQUIRED",guestOutcome:"UNKNOWN"});
+  addGuestCase({guest:selectedReservation.guestName,category,severity,detail:detail.trim(),immediateAction:`Cloudbeds reservation ${selectedReservation.reservationID}`,guestOwner:"Reception",opsOwner,containment:category==="Bed Bugs",roomId:selectedRoom.id,location:`Room ${String(selectedRoom.number).padStart(2,"0")} · ${selectedRoom.name}`,followUpStatus:"NOT_REQUIRED",guestOutcome:"UNKNOWN"});
   setSaved(`${selectedReservation.guestName} · ${category} logged`);
   window.setTimeout(()=>close(),500);
  };
