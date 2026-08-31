@@ -8,6 +8,7 @@ import "./overview311.css";
 import "./housekeeping.css";
 import "./housekeeping-density.css";
 import "./turnover-progress.css";
+import "./front-desk311.css";
 import "./owner311.css";
 import "./guest-intelligence-311.css";
 import "./quick-actions.css";
