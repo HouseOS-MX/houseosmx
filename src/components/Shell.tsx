@@ -16,9 +16,9 @@ const ownerLinks=[["/owner","Financial health","12"],["/operations/cloudbeds/fin
 const memoryLinks=[["/operations/standards","Standards + audits","15"],["/operations/audit","Audit trail","16"],["/operations/integrations","Integration health","17"]] as const;
 const toolLinks=[["/tools","Tools","T0"],["/tools/schedule","Schedule","T1"],["/tools/calendar","House calendar","T2"],["/tools/events","Event builder","T3"],["/tools/marketing","Marketing","T4"],["/tools/checklists","Checklist builder","T5"],["/tools/standards","Standard builder","T6"],["/tools/reports","Reports","T7"],["/tools/training","Training","T8"],["/tools/messages","Messages","T9"],["/tools/property","Property brain","T10"],["/tools/maintenance","Maintenance","T11"],["/tools/users","Users + permissions","T12"]] as const;
 const allLinks=[...operateLinks,...ownerLinks,...memoryLinks,...toolLinks];
-const roles:UiRole[]=["General Manager","Owner","Reception","Cleaning","Bar","Bar Manager","Night Staff","Maintenance","Volunteer"];
-const roleRoutes:Record<UiRole,string>={Owner:"/owner","General Manager":"/operations/overview",Reception:"/app",Cleaning:"/operations/housekeeping",Bar:"/operations/bar","Bar Manager":"/operations/bar","Night Staff":"/app",Maintenance:"/operations/overview",Volunteer:"/operations/handover"};
-const ownerOptions=["General Manager","Reception","Cleaning","Bar Manager","Night Staff","Maintenance","Volunteer"];
+const roles:UiRole[]=["General Manager","Owner","Operations Manager","Front Desk Lead","Reception","Cleaning Lead","Cleaning","Bar","Bar Manager","Night Staff","Maintenance","Volunteer"];
+const roleRoutes:Record<UiRole,string>={Owner:"/owner","General Manager":"/operations/overview","Operations Manager":"/operations/overview","Front Desk Lead":"/app",Reception:"/app","Cleaning Lead":"/operations/housekeeping",Cleaning:"/operations/housekeeping",Bar:"/operations/bar","Bar Manager":"/operations/bar","Night Staff":"/app",Maintenance:"/tools/maintenance",Volunteer:"/tools/training"};
+const ownerOptions=["General Manager","Operations Manager","Front Desk Lead","Reception","Cleaning Lead","Cleaning","Bar Manager","Night Staff","Maintenance","Volunteer"];
 const commonLocations=["No room / not applicable","Reception","Bar","4F rooftop","Kitchen","Common area","1F bathroom","2F bathroom","3F bathroom","Entrance / street","Storage"];
 const roomOptions=apapacho.rooms.map(r=>({value:r.id,label:`Room ${r.id.replace("room-","").padStart(2,"0")} · ${r.name}`}));
 const locationLabel=(value:string)=>roomOptions.find(r=>r.value===value)?.label||value;
