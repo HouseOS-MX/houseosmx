@@ -17,7 +17,7 @@ export type HouseRole = "OWNER" | "MANAGER" | "RECEPTION_MANAGER" | "RECEPTION" 
 export type UiRole = "General Manager" | "Owner" | "Reception" | "Cleaning" | "Bar" | "Bar Manager" | "Night Staff" | "Maintenance" | "Volunteer";
 export type SimulationScenario = "NORMAL" | "STRESS" | "RECOVERY";
 export interface SimulationState {minute:number;playing:boolean;scenario:SimulationScenario;occupiedBeds:number;turnoverUnits:number;cleaningRequiredHours:number;cleaningAvailableHours:number;generatedPlan:boolean;populatedChecklists:boolean;}
-export interface RoomConfig{id:string;name:string;floor:number;kind:"PRIVATE"|"DORM";}
+export interface RoomConfig{id:string;name:string;floor:number;kind:"PRIVATE"|"DORM";turnoverRouteOrder?:number;}
 export interface PropertyConfig{id:string;name:string;city:string;country:string;bedCount:number;privateRoomCount:number;rooms:RoomConfig[];operatingRhythm:{checkout:string;cleaningRelease:string;inspection:string;checkin:string;quietHours:string;};}
 export interface TaskTemplate{id:string;title:string;role:HouseRole;desiredOutcome:string;acceptanceCriteria:string[];evidencePolicy:EvidencePolicy;verificationPolicy:VerificationPolicy;}
 export interface TaskInstance extends TaskTemplate{status:TaskStatus;owner:string;dueAt:string;evidence?:string[];verifier?:string;rejectionReason?:string;source?:WorkSource;sourceRef?:string;shiftTemplate?:string;scheduledDate?:string;scheduledStart?:string;scheduledEnd?:string;assignedPersonId?:string;function?:string;}
