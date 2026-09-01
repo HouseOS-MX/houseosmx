@@ -3,11 +3,12 @@ import {atlasToolDefinitions,ATLAS_HOUSE_OS_TOOL_NAMES} from "@/server/atlas-too
 import {buildAtlasInstructions} from "@/server/atlas-agent";
 
 describe("Atlas private owner boundary",()=>{
-  it("exposes no canonical House OS mutation tools",()=>{
+  it("exposes no canonical House OS or revenue mutation tools",()=>{
     const names=atlasToolDefinitions.map(tool=>tool.name);
     expect(names).toContain("save_private_memory");
+    expect(names).toContain("get_revenue_opportunities");
     expect(ATLAS_HOUSE_OS_TOOL_NAMES.length).toBeGreaterThan(8);
-    for(const forbidden of ["assign_requirement","acknowledge_requirement","verify_requirement","request_verification","open_guest_case","update_standard","publish_standard","create_task"]){
+    for(const forbidden of ["assign_requirement","acknowledge_requirement","verify_requirement","request_verification","open_guest_case","update_standard","publish_standard","create_task","move_reservation","upgrade_reservation","change_rate","release_inventory","update_cloudbeds"]){
       expect(names).not.toContain(forbidden);
     }
   });
