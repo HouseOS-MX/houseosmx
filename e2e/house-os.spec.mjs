@@ -140,6 +140,13 @@ test.describe.serial("House OS canonical operating loop",()=>{
     const requirementTask=houseEnvelope.state.tasks.find(task=>task.requirementId===matched.requirementId&&task.source==="REQUIREMENT");
     expect(requirementTask,"Requirement checklist materialized into canonical work").toBeTruthy();
 
+    // Deeper House must render retained canonical state without needing to run
+    // another reconciliation pass as part of its read request.
+    await page.goto("/operations/automation");
+    await expect(page.getByRole("heading",{name:"Deeper House"})).toBeVisible();
+    await expect(page.getByText("E2E guest recovery is verified complete.").first()).toBeVisible();
+    await expect(page.getByRole("heading",{name:"House OS understands"})).toBeVisible();
+
     await page.goto(`/operations/requirements/${encodeURIComponent(matched.requirementId)}`);
     await expect(page.getByText("E2E critical bed bug recovery")).toBeVisible();
     await expect(page.getByText("E2E guest recovery is verified complete.").first()).toBeVisible();
