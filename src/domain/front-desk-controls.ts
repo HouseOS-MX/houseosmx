@@ -1,4 +1,4 @@
-import type {GuestCase,UiRole} from "@/domain/types";
+import type {GuestCase} from "@/domain/types";
 
 export type DepartureUnitLike={roomID:string;roomName:string};
 export type DepartureStayLike={reservationID:string;status:string;checkOut:string|null;assignedRooms:DepartureUnitLike[]};
@@ -37,16 +37,9 @@ export function reconcileDepartureSubjects<T extends DepartureStayLike>(departur
  return out;
 }
 
-/** @deprecated Legacy 3.11 UI timing. Do not use this to create new operational policy. */
-export type LateCheckoutStage="BEFORE_CHECKOUT"|"OVERDUE"|"BELONGINGS_DUE"|"EXTRA_NIGHT_DUE";
-/** @deprecated Legacy 3.11 UI timing. Do not use this to create new operational policy. */
-export type LateCheckoutSchedule={checkoutMinute:number;belongingsMinute:number;extraNightMinute:number};
-/** @deprecated Timing will move to an explicitly published Standard. */
-export function lateCheckoutSchedule(checkoutMinute=11*60):LateCheckoutSchedule{return{checkoutMinute,belongingsMinute:checkoutMinute+60,extraNightMinute:checkoutMinute+150};}
-/** @deprecated Timing will move to an explicitly published Standard. */
-export function lateCheckoutStage(nowMinute:number,checkoutMinute=11*60):LateCheckoutStage{const schedule=lateCheckoutSchedule(checkoutMinute);if(nowMinute<schedule.checkoutMinute)return"BEFORE_CHECKOUT";if(nowMinute<schedule.belongingsMinute)return"OVERDUE";if(nowMinute<schedule.extraNightMinute)return"BELONGINGS_DUE";return"EXTRA_NIGHT_DUE";}
-export function lateCheckoutStageLabel(stage:LateCheckoutStage){return stage==="BEFORE_CHECKOUT"?"Checkout not due":stage==="OVERDUE"?"Checkout overdue":stage==="BELONGINGS_DUE"?"Belongings action due":"Extra-night action due";}
-
-export function canVerifyTurnoverBed(role:UiRole){return role==="Reception"||role==="Front Desk Lead"||role==="Operations Manager"||role==="General Manager"||role==="Owner";}
+/**
+ * Bed-discrepancy helpers are state mechanics only. They do not assign severity,
+ * deadlines, owners or escalation. Those decisions belong to a published Standard.
+ */
 export function openBedBlockUnitIds(cases:GuestCase[]){const ids=new Set<string>();for(const item of cases){if(item.status==="RESOLVED")continue;for(const id of item.blockedUnitIds??[])if(id)ids.add(id);}return ids;}
 export function activeBedDiscrepancies(cases:GuestCase[]){return cases.filter(item=>item.status!=="RESOLVED"&&(item.blockedUnitIds?.length??0)>0);}
