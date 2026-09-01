@@ -1,4 +1,5 @@
 import type {ExecutableStandardConfig} from "@/domain/standard-execution";
+import type {RevenueSeason,RevenueStrategyConfig} from "@/domain/revenue-strategy";
 
 export type ToolStatus="DRAFT"|"IN_REVIEW"|"PUBLISHED"|"ARCHIVED";
 export type ToolFunction="Front Desk"|"Cleaning"|"Bar"|"Maintenance"|"Management"|"Activities"|"Night";
@@ -24,7 +25,8 @@ export interface ScheduleAssignment{
 export interface SchedulePublication{weekStart:string;status:ToolStatus;publishedAt?:string;publishedBy?:string;}
 export interface CalendarEvent{
   id:string; title:string; type:"ACTIVITY"|"EVENT"|"DEADLINE"|"MAINTENANCE"|"MARKETING"|"OPERATING";
-  date:string; start:string; end:string; location:string; owner:string; status:ToolStatus; guestFacing:boolean; expectedAttendance?:number; promise?:string;
+  date:string; endDate?:string; start:string; end:string; location:string; owner:string; status:ToolStatus; guestFacing:boolean; expectedAttendance?:number; promise?:string;
+  revenueManaged?:boolean; revenueSeason?:RevenueSeason;
 }
 export interface EventPlan{
   id:string; eventId:string; status:ToolStatus; intention:string; guestPromise:string;
@@ -46,6 +48,7 @@ export interface StandardTemplateDefinition{
   id:string; title:string; area:string; version:number; status:ToolStatus; owner:string; intent:string; criteria:string[];
   evidence:string; verifier:string; frequency:string; failureResponse:string; changeNote:string;
   execution?:ExecutableStandardConfig;
+  revenueStrategy?:RevenueStrategyConfig;
 }
 
 export interface TrainingModule{
