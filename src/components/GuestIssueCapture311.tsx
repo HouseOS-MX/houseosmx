@@ -49,11 +49,12 @@ export default function GuestIssueCapture311({buttonLabel="+ Guest complaint / r
  },[pms]);
  const selectedRoom=roomOptions.find(room=>room.id===roomId)||null;
  const selectedReservation=selectedRoom?.reservations.find(row=>row.reservationID===reservationID)||null;
+ const isBedBug=category==="Bed Bugs";
  const reset=()=>{setRoomId("");setReservationID("");setCategory("Request");setSeverity("medium");setOpsOwner("Reception");setDetail("");setSaved("")};
  const close=()=>{setOpen(false);reset()};
  const submit=()=>{
   if(!selectedRoom||!selectedReservation||!detail.trim())return;
-  addGuestCase({guest:selectedReservation.guestName,category,severity,detail:detail.trim(),immediateAction:`Cloudbeds reservation ${selectedReservation.reservationID}`,guestOwner:"Reception",opsOwner,containment:category==="Bed Bugs",roomId:selectedRoom.id,location:`Room ${String(selectedRoom.number).padStart(2,"0")} · ${selectedRoom.name}`,followUpStatus:"NOT_REQUIRED",guestOutcome:"UNKNOWN"});
+  addGuestCase({guest:selectedReservation.guestName,category,severity:isBedBug?"critical":severity,detail:detail.trim(),immediateAction:isBedBug?`BED_BUG_SUSPECTED · Cloudbeds reservation ${selectedReservation.reservationID}`:`Cloudbeds reservation ${selectedReservation.reservationID}`,guestOwner:"Reception",opsOwner:isBedBug?"Management":opsOwner,containment:isBedBug,roomId:selectedRoom.id,location:`Room ${String(selectedRoom.number).padStart(2,"0")} · ${selectedRoom.name}`,followUpStatus:"NOT_REQUIRED",guestOutcome:"UNKNOWN"});
   setSaved(`${selectedReservation.guestName} · ${category} logged`);
   window.setTimeout(()=>close(),500);
  };
@@ -64,13 +65,14 @@ export default function GuestIssueCapture311({buttonLabel="+ Guest complaint / r
    <section className={styles.modal} role="dialog" aria-modal="true" aria-label="Log guest complaint or request">
     <div className={styles.head}><div><span>Guest care · live Cloudbeds occupancy</span><h2>Log complaint / request</h2></div><button type="button" onClick={close}>×</button></div>
     <p className={styles.policy}>Choose the room first. House OS then shows only reservations that are actively checked in and physically assigned to that room.</p>
+    {isBedBug&&<p className={styles.policy}><b>Containment control:</b> logging this case immediately holds the selected room in BED BUG CONTAINMENT and escalates the governed case to Management. Reopening requires verified resolution.</p>}
     {pmsError&&<div className={styles.error}>{pmsError}</div>}
     <div className={styles.form}>
      <label><span>1 · Room</span><select value={roomId} onChange={e=>{setRoomId(e.target.value);setReservationID("")}}><option value="">Select occupied room</option>{roomOptions.map(room=><option key={room.id} value={room.id}>Room {String(room.number).padStart(2,"0")} · {room.name} · {room.reservations.length} active</option>)}</select></label>
      <label><span>2 · Active reservation / guest</span><select value={reservationID} disabled={!selectedRoom} onChange={e=>setReservationID(e.target.value)}><option value="">{selectedRoom?"Select checked-in reservation":"Choose room first"}</option>{selectedRoom?.reservations.map(row=><option key={row.reservationID} value={row.reservationID}>{row.guestName} · {row.reservationID}{row.checkOut?` · out ${row.checkOut}`:""}</option>)}</select></label>
-     <label><span>3 · Complaint / request</span><select value={category} onChange={e=>setCategory(e.target.value as (typeof categories)[number])}>{categories.map(value=><option key={value}>{value}</option>)}</select></label>
-     <label><span>Severity</span><select value={severity} onChange={e=>setSeverity(e.target.value as typeof severity)}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></select></label>
-     <label><span>Operational owner</span><select value={opsOwner} onChange={e=>setOpsOwner(e.target.value as (typeof owners)[number])}>{owners.map(value=><option key={value}>{value}</option>)}</select></label>
+     <label><span>3 · Complaint / request</span><select value={category} onChange={e=>{const next=e.target.value as (typeof categories)[number];setCategory(next);if(next==="Bed Bugs"){setSeverity("critical");setOpsOwner("Management")}}}>{categories.map(value=><option key={value}>{value}</option>)}</select></label>
+     <label><span>Severity</span><select value={isBedBug?"critical":severity} disabled={isBedBug} onChange={e=>setSeverity(e.target.value as typeof severity)}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></select></label>
+     <label><span>Operational owner</span><select value={isBedBug?"Management":opsOwner} disabled={isBedBug} onChange={e=>setOpsOwner(e.target.value as (typeof owners)[number])}>{owners.map(value=><option key={value}>{value}</option>)}</select></label>
      <label className={styles.detail}><span>What happened / what is requested</span><textarea value={detail} onChange={e=>setDetail(e.target.value)} rows={4} placeholder="Record the guest's actual request or complaint and the observable condition."/></label>
     </div>
     {selectedReservation&&<div className={styles.selection}><b>{selectedReservation.guestName}</b><span>Reservation {selectedReservation.reservationID} · {selectedRoom?`Room ${String(selectedRoom.number).padStart(2,"0")}`:""}</span></div>}
