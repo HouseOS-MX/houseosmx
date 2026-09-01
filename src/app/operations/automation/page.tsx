@@ -11,6 +11,7 @@ type Insight={id:string;tone:"critical"|"attention"|"normal";kicker:string;title
 type Change={id:string;occurredAt:string;title:string;detail:string;href?:string};
 type Pattern={id:string;title:string;detail:string;count:number;href?:string};
 type Model={ok:true;asOf:string;metrics:{needsAttention:number;atRisk:number;awaitingVerification:number;withoutStandard:number};understands:Insight[];doing:Insight[];changes:Change[];patterns:Pattern[];requirements:QueueItem[]};
+type RevenueModel={ok:true;status:string;policy:null|{standardTitle:string;standardVersion:number};upgradeOpportunities:Array<{date:string;occupancyPct:number;fromTier:number;toTier:number;reopenBeds:number;eligibleReservations:Array<{reservationID:string}>;rationale:string}>;eventCheckpoints:Array<{eventId:string;title:string;date:string;daysUntil:number;cumulativeReleaseTargetPct:number;priceIncreasePct:number;rationale:string}>;warnings:string[]};
 
 const readableTime=(value:string)=>{const date=new Date(value);return Number.isNaN(date.getTime())?value:date.toLocaleString([],{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})};
 const priorityClass=(item:QueueItem)=>item.priority==="CRITICAL"?styles.critical:item.priority==="HIGH"?styles.risk:"";
@@ -27,10 +28,14 @@ async function readModel(response:Response){
 
 export default function AutomationPage(){
   const [model,setModel]=useState<Model|null>(null);
+  const [revenue,setRevenue]=useState<RevenueModel|null>(null);
   const [error,setError]=useState(false);
+  const [revenueError,setRevenueError]=useState(false);
   const [loading,setLoading]=useState(true);
   const load=useCallback(async()=>{setLoading(true);try{const response=await fetch("/api/deeper-house",{cache:"no-store"});const data=await readModel(response);setModel(data);setError(false)}catch(reason){console.error("Deeper House refresh failed",reason);setError(true)}finally{setLoading(false)}},[]);
+  const loadRevenue=useCallback(async()=>{try{const response=await fetch("/api/revenue/opportunities",{cache:"no-store"}),data=await response.json();if(!response.ok||data?.ok!==true)throw new Error(data?.error||"Revenue intelligence unavailable");setRevenue(data as RevenueModel);setRevenueError(false)}catch(reason){console.error("Revenue intelligence refresh failed",reason);setRevenueError(true)}},[]);
   useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),60_000);return()=>window.clearInterval(timer)},[load]);
+  useEffect(()=>{void loadRevenue();const timer=window.setInterval(()=>void loadRevenue(),300_000);return()=>window.clearInterval(timer)},[loadRevenue]);
   const requirements=model?.requirements||[];
 
   return <div className={styles.page}>
@@ -72,8 +77,17 @@ export default function AutomationPage(){
       </aside>
     </div>
 
+    <section className={styles.panel}>
+      <div className={styles.panelHead}><div><span className={styles.sectionNumber}>05</span><h2>Revenue intelligence</h2></div><span>{revenue?.policy?`${revenue.policy.standardTitle} · v${revenue.policy.standardVersion}`:"Published Revenue Standard required"}</span></div>
+      {revenueError?<div className={styles.empty}>Revenue intelligence could not refresh. Deeper House remains available because this live forward scan is intentionally independent of the retained operating read model.</div>:revenue?<div className={styles.doingList}>
+        {revenue.upgradeOpportunities.slice(0,8).map(opportunity=><Link href="/operations/money" className={`${styles.doingItem} ${styles.attentionInsight}`} key={`${opportunity.date}-${opportunity.fromTier}-${opportunity.toTier}`}><span>UPGRADE OPPORTUNITY · {opportunity.date}</span><b>{opportunity.fromTier}-bed sold out at {opportunity.occupancyPct}% occupancy · {opportunity.fromTier}→{opportunity.toTier}</b><p>{opportunity.reopenBeds} bed{opportunity.reopenBeds===1?"":"s"} can potentially reopen · {opportunity.eligibleReservations.length} eligible booking{opportunity.eligibleReservations.length===1?"":"s"}. Recommendation only.</p></Link>)}
+        {revenue.eventCheckpoints.slice(0,6).map(event=><Link href="/operations/money" className={`${styles.doingItem} ${styles.normalInsight}`} key={event.eventId}><span>EVENT REVENUE · T-{event.daysUntil}</span><b>{event.title} · target {event.cumulativeReleaseTargetPct}% cumulative release</b><p>{event.priceIncreasePct?`Pricing checkpoint +${event.priceIncreasePct}%. `:"Base seasonal rate checkpoint. "}Actual release and rate remain unverified until those Cloudbeds feeds are connected.</p></Link>)}
+        {!revenue.upgradeOpportunities.length&&!revenue.eventCheckpoints.length&&<div className={styles.empty}>No current forward upgrade opportunity or active revenue-managed event checkpoint is detected under the published strategy.</div>}
+      </div>:<div className={styles.empty}>Reading the forward Cloudbeds revenue scan…</div>}
+    </section>
+
     <section className={`${styles.panel} ${styles.outcomesPanel}`}>
-      <div className={styles.panelHead}><div><span className={styles.sectionNumber}>05</span><h2>Required outcomes</h2></div><span>Canonical Requirements · exact drill-down</span></div>
+      <div className={styles.panelHead}><div><span className={styles.sectionNumber}>06</span><h2>Required outcomes</h2></div><span>Canonical Requirements · exact drill-down</span></div>
       {requirements.length?requirements.slice(0,40).map(item=><Link className={styles.requirementLink} href={`/operations/requirements/${encodeURIComponent(item.requirementId)}`} key={item.requirementId} aria-label={`Open Requirement ${item.observation}`}>
         <article className={styles.requirement}>
           <div className={styles.row}><div><div className={styles.eyebrow}>{item.source.replaceAll("_"," ")} · {item.policySource.replaceAll("_"," ")}</div><div className={styles.title}>{item.observation}</div></div><span className={`${styles.badge} ${priorityClass(item)}`}>{item.priority.replaceAll("_"," ")} · {item.status.replaceAll("_"," ")}</span></div>
@@ -88,7 +102,7 @@ export default function AutomationPage(){
 
     <details className={styles.architecture}>
       <summary><span>How House OS works</span><small>Canonical execution model</small></summary>
-      <div className={styles.architectureBody}><div className={styles.chain}>TRUTH <i>→</i> STANDARD <i>→</i> REQUIREMENT <i>→</i> WORK <i>→</i> EVIDENCE <i>→</i> VERIFICATION <i>→</i> OUTCOME <i>→</i> HISTORY <i>→</i> LEARNING</div><p>Deeper House is a read model over this chain. It never creates a parallel set of tasks, deadlines, priorities or escalation rules.</p></div>
+      <div className={styles.architectureBody}><div className={styles.chain}>TRUTH <i>→</i> STANDARD <i>→</i> REQUIREMENT <i>→</i> WORK <i>→</i> EVIDENCE <i>→</i> VERIFICATION <i>→</i> OUTCOME <i>→</i> HISTORY <i>→</i> LEARNING</div><p>Deeper House is a read model over this chain. Live revenue intelligence is fetched independently so a Cloudbeds forward-scan failure cannot block retained operational understanding.</p></div>
     </details>
   </div>;
 }
