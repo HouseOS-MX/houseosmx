@@ -206,7 +206,9 @@ test.describe.serial("House OS canonical operating loop",()=>{
     const peopleResponse=await page.request.get("/api/people");
     expect(peopleResponse.ok()).toBeTruthy();
     const people=await peopleResponse.json();
-    expect(people.people.some(person=>person.authUser?.displayName==="E2E Owner"||person.name==="E2E Owner")).toBe(true);
+    const authenticatedPerson=people.people.find(person=>person.displayName==="E2E Owner");
+    expect(authenticatedPerson).toBeTruthy();
+    expect(authenticatedPerson.auth?.userId).toBeTruthy();
 
     // Per-event Command is an exact projection of the seeded event instance.
     await page.goto("/operations/events");
