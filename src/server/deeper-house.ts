@@ -1,0 +1,97 @@
+import type {Requirement} from "@/domain/requirement";
+import type {ControlQueue,ControlQueueItem} from "@/server/control-engine";
+import {getControlQueue} from "@/server/control-engine";
+import {listOperationalEvents,listRequirements,type OperationalEvent} from "@/server/binding-store";
+
+const PROPERTY_ID="8335835769864192";
+const terminal=new Set<Requirement["status"]>(["VERIFIED","CANCELLED","SUPERSEDED"]);
+const words=(value:string)=>value.replaceAll("_"," ").toLowerCase();
+const statusLabel=(value:string)=>words(value).replace(/\b\w/g,char=>char.toUpperCase());
+const payloadText=(event:OperationalEvent,key:string)=>typeof event.payload?.[key]==="string"?String(event.payload[key]):"";
+
+export type DeeperHouseInsight={
+  id:string;
+  tone:"critical"|"attention"|"normal";
+  kicker:string;
+  title:string;
+  detail:string;
+  href?:string;
+};
+export type DeeperHouseChange={id:string;occurredAt:string;title:string;detail:string;href?:string};
+export type DeeperHousePattern={id:string;title:string;detail:string;count:number;href?:string};
+export type DeeperHouseReadModel={
+  ok:true;
+  asOf:string;
+  metrics:{needsAttention:number;atRisk:number;awaitingVerification:number;withoutStandard:number};
+  understands:DeeperHouseInsight[];
+  doing:DeeperHouseInsight[];
+  changes:DeeperHouseChange[];
+  patterns:DeeperHousePattern[];
+  requirements:ControlQueueItem[];
+};
+
+const hrefFor=(id:string)=>`/operations/requirements/${encodeURIComponent(id)}`;
+const toneFor=(item:ControlQueueItem):DeeperHouseInsight["tone"]=>item.priority==="CRITICAL"?"critical":item.priority==="HIGH"||item.status==="REJECTED"||item.escalation.level!=="NONE"?"attention":"normal";
+
+function understanding(item:ControlQueueItem,requirement?:Requirement):DeeperHouseInsight{
+  const standard=requirement?.policy.standardTitle||requirement?.policy.standardId||item.standardId;
+  const why=standard?`Published Standard ${standard}${item.standardVersion?` · v${item.standardVersion}`:""} applies because ${item.observation}.`:`Source truth recorded ${item.observation}, but no published Standard is bound to this Requirement.`;
+  const owner=item.owner||"Unassigned";
+  const deadline=item.deadline&&item.deadline!=="Not configured"?` Deadline ${item.deadline}.`:" No deadline is configured.";
+  return{id:item.requirementId,tone:toneFor(item),kicker:`${statusLabel(item.source)} · ${statusLabel(item.status)}`,title:item.requiredOutcome,detail:`${why} Owner: ${owner}.${deadline}`,href:hrefFor(item.requirementId)};
+}
+
+function executionSummary(queue:ControlQueue):DeeperHouseInsight[]{
+  const items=queue.items;
+  if(!items.length)return[{id:"quiet",tone:"normal",kicker:"Current execution",title:"No active Requirement needs execution right now.",detail:"House OS is still retaining operational history and will surface new Requirements when source truth and published Standards require work."}];
+  const groups=[
+    {id:"active",count:items.length,title:`${items.length} required outcome${items.length===1?"":"s"} currently active`,detail:"The canonical Requirement engine is holding these outcomes until they are actually satisfied."},
+    {id:"progress",count:items.filter(item=>item.status==="IN_PROGRESS").length,title:"in progress",detail:"Work has started against these Requirements."},
+    {id:"verification",count:items.filter(item=>item.status==="WAITING_VERIFICATION").length,title:"awaiting verification",detail:"Work is submitted, but the required outcome is not yet considered true."},
+    {id:"rejected",count:items.filter(item=>item.status==="REJECTED").length,title:"rejected and requiring recovery",detail:"Verification failed; the Requirement remains active."},
+    {id:"escalated",count:items.filter(item=>item.escalation.level!=="NONE").length,title:"under explicit escalation",detail:"These escalations come from the Requirement policy snapshot, not from Deeper House."},
+    {id:"policy",count:items.filter(item=>item.policySource!=="PUBLISHED_STANDARD").length,title:"operating without a published Standard",detail:"Source truth created an obligation, but policy is not yet governed by a published Standard."},
+  ];
+  return groups.filter(group=>group.id==="active"||group.count>0).map(group=>({id:group.id,tone:group.id==="rejected"||group.id==="escalated"||group.id==="policy"?"attention":"normal",kicker:"House OS is doing",title:group.id==="active"?group.title:`${group.count} ${group.title}`,detail:group.detail}));
+}
+
+function changeFor(event:OperationalEvent,requirements:Map<string,Requirement>):DeeperHouseChange{
+  const requirement=event.requirementId?requirements.get(event.requirementId):undefined;
+  const observation=requirement?.observation||payloadText(event,"title")||event.entityId;
+  const previous=payloadText(event,"previousStatus"),next=payloadText(event,"status");
+  let title:string;
+  if(event.eventType==="WORK_CREATED")title=`Work created · ${payloadText(event,"title")||observation}`;
+  else if(event.eventType==="REQUIREMENT_STATUS_CHANGED"&&next)title=`${observation} · ${previous?`${statusLabel(previous)} → `:""}${statusLabel(next)}`;
+  else if(event.eventType==="REQUIREMENT_EVIDENCE_UPDATED")title=`Evidence updated · ${observation}`;
+  else if(event.eventType==="REQUIREMENT_ESCALATION_ACKNOWLEDGED")title=`Escalation acknowledged · ${observation}`;
+  else title=`${statusLabel(event.eventType)} · ${observation}`;
+  return{id:event.id,occurredAt:event.occurredAt,title,detail:`${event.actor} · ${statusLabel(event.source)}`,href:event.requirementId?hrefFor(event.requirementId):undefined};
+}
+
+function learningPatterns(history:Requirement[]):DeeperHousePattern[]{
+  type Bucket={id:string;label:string;count:number;active:number;verified:number;rejected:number;requirementId?:string;unbound:boolean};
+  const buckets=new Map<string,Bucket>();
+  for(const requirement of history){
+    const unbound=requirement.policy.source!=="PUBLISHED_STANDARD";
+    const key=unbound?`unbound:${requirement.source}`:`standard:${requirement.policy.standardId||"unknown"}`;
+    const label=unbound?`${statusLabel(requirement.source)} source without a published Standard`:(requirement.policy.standardTitle||requirement.policy.standardId||"Published Standard");
+    const bucket=buckets.get(key)||{id:key,label,count:0,active:0,verified:0,rejected:0,requirementId:requirement.id,unbound};
+    bucket.count+=1;if(!terminal.has(requirement.status))bucket.active+=1;if(requirement.status==="VERIFIED")bucket.verified+=1;if(requirement.status==="REJECTED")bucket.rejected+=1;buckets.set(key,bucket);
+  }
+  return [...buckets.values()].filter(bucket=>bucket.count>1||bucket.rejected>0).sort((a,b)=>b.rejected-a.rejected||b.count-a.count).slice(0,6).map(bucket=>({
+    id:bucket.id,count:bucket.count,href:bucket.requirementId?hrefFor(bucket.requirementId):undefined,
+    title:bucket.unbound?`${bucket.count} retained Requirements share this policy gap`:`${bucket.label} has governed ${bucket.count} retained Requirements`,
+    detail:bucket.unbound?`${bucket.label}. This is an observed history count, not an automatic escalation threshold.`:`${bucket.active} active · ${bucket.verified} verified${bucket.rejected?` · ${bucket.rejected} currently rejected`:""}. House OS is surfacing the repetition without inventing a performance threshold.`,
+  }));
+}
+
+export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement[],events:OperationalEvent[]):DeeperHouseReadModel{
+  const requirementMap=new Map(history.map(requirement=>[requirement.id,requirement]));
+  const atRisk=queue.items.filter(item=>item.priority==="CRITICAL"||item.priority==="HIGH"||item.escalation.level!=="NONE"||item.status==="REJECTED").length;
+  return{ok:true,asOf:new Date().toISOString(),metrics:{needsAttention:queue.items.length,atRisk,awaitingVerification:queue.items.filter(item=>item.status==="WAITING_VERIFICATION").length,withoutStandard:queue.items.filter(item=>item.policySource!=="PUBLISHED_STANDARD").length},understands:queue.items.slice(0,6).map(item=>understanding(item,requirementMap.get(item.requirementId))),doing:executionSummary(queue),changes:events.slice(0,10).map(event=>changeFor(event,requirementMap)),patterns:learningPatterns(history),requirements:queue.items};
+}
+
+export async function getDeeperHouseReadModel(){
+  const [queue,history,events]=await Promise.all([getControlQueue(),listRequirements({propertyId:PROPERTY_ID,activeOnly:false,limit:500}),listOperationalEvents({limit:40})]);
+  return buildDeeperHouseReadModel(queue,history,events);
+}
