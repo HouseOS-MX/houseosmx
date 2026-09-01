@@ -1,11 +1,14 @@
 import type {RequirementEscalationStep} from "@/domain/requirement";
 
-export type StandardTriggerType="CLOUDBEDS_TURNOVER"|"CLOUDBEDS_ARRIVAL_READINESS"|"RUNTIME_TASK"|"GUEST_CASE"|"MAINTENANCE_TICKET"|"EVENT_INSTANCE"|"HANDOVER";
+export type StandardTriggerType="CLOUDBEDS_TURNOVER"|"CLOUDBEDS_ARRIVAL_READINESS"|"RUNTIME_TASK"|"ROOM_STATE"|"ROSTER_STATE"|"GUEST_CASE"|"MAINTENANCE_TICKET"|"EVENT_INSTANCE"|"HANDOVER"|"STANDARD_AUDIT";
+export type StandardConditionOperator="EQ"|"NEQ"|"IN"|"NOT_IN"|"CONTAINS"|"NOT_CONTAINS"|"EXISTS"|"NOT_EXISTS"|"GT"|"GTE"|"LT"|"LTE";
+export interface StandardCondition{field:string;operator:StandardConditionOperator;value?:string;}
 export type StandardDeadlinePolicy={source:"SOURCE"}|{source:"FIXED_OFFSET";offsetMinutes:number}|{source:"NONE"};
 
 export interface ExecutableStandardConfig{
   enabled:boolean;
   trigger:StandardTriggerType;
+  conditions?:StandardCondition[];
   checklistId:string;
   requiredOutcome:string;
   ownerFunction:string;
@@ -17,19 +20,41 @@ export interface ExecutableStandardConfig{
   escalation:RequirementEscalationStep[];
 }
 
-export interface ExecutableStandardLike{
-  id:string;
-  title:string;
-  version:number;
-  status:string;
-  execution?:ExecutableStandardConfig;
+export interface ExecutableStandardLike{id:string;title:string;version:number;status:string;execution?:ExecutableStandardConfig;}
+
+const operators=new Set<StandardConditionOperator>(["EQ","NEQ","IN","NOT_IN","CONTAINS","NOT_CONTAINS","EXISTS","NOT_EXISTS","GT","GTE","LT","LTE"]);
+const readPath=(context:Record<string,unknown>,path:string)=>path.split(".").filter(Boolean).reduce<unknown>((value,key)=>value&&typeof value==="object"&&!Array.isArray(value)?(value as Record<string,unknown>)[key]:undefined,context);
+const scalar=(value:unknown)=>typeof value==="string"||typeof value==="number"||typeof value==="boolean"?String(value).trim():"";
+const list=(value:unknown)=>Array.isArray(value)?value.map(scalar).filter(Boolean):scalar(value).split(",").map(item=>item.trim()).filter(Boolean);
+const number=(value:unknown)=>{const parsed=Number(scalar(value));return Number.isFinite(parsed)?parsed:null;};
+const exists=(value:unknown)=>value!==undefined&&value!==null&&(!(typeof value==="string")||Boolean(value.trim()));
+
+export function standardConditionMatches(condition:StandardCondition,context:Record<string,unknown>){
+  const actual=readPath(context,condition.field),expected=condition.value??"";
+  switch(condition.operator){
+    case"EXISTS":return exists(actual);
+    case"NOT_EXISTS":return !exists(actual);
+    case"EQ":return scalar(actual).toLocaleLowerCase()===expected.trim().toLocaleLowerCase();
+    case"NEQ":return scalar(actual).toLocaleLowerCase()!==expected.trim().toLocaleLowerCase();
+    case"IN":return list(expected).map(v=>v.toLocaleLowerCase()).includes(scalar(actual).toLocaleLowerCase());
+    case"NOT_IN":return !list(expected).map(v=>v.toLocaleLowerCase()).includes(scalar(actual).toLocaleLowerCase());
+    case"CONTAINS":return Array.isArray(actual)?list(actual).map(v=>v.toLocaleLowerCase()).includes(expected.trim().toLocaleLowerCase()):scalar(actual).toLocaleLowerCase().includes(expected.trim().toLocaleLowerCase());
+    case"NOT_CONTAINS":return Array.isArray(actual)?!list(actual).map(v=>v.toLocaleLowerCase()).includes(expected.trim().toLocaleLowerCase()):!scalar(actual).toLocaleLowerCase().includes(expected.trim().toLocaleLowerCase());
+    case"GT":{const a=number(actual),b=number(expected);return a!==null&&b!==null&&a>b;}
+    case"GTE":{const a=number(actual),b=number(expected);return a!==null&&b!==null&&a>=b;}
+    case"LT":{const a=number(actual),b=number(expected);return a!==null&&b!==null&&a<b;}
+    case"LTE":{const a=number(actual),b=number(expected);return a!==null&&b!==null&&a<=b;}
+  }
 }
+
+export function standardMatchesContext(standard:ExecutableStandardLike,context:Record<string,unknown>){return (standard.execution?.conditions||[]).every(condition=>standardConditionMatches(condition,context));}
 
 export function executableStandardErrors(standard:ExecutableStandardLike){
   const execution=standard.execution;if(!execution?.enabled)return[];
   const errors:string[]=[];
   if(standard.status!=="PUBLISHED")errors.push("Standard must be published before it can execute.");
   if(!execution.trigger)errors.push("Execution trigger is required.");
+  for(const condition of execution.conditions||[]){if(!condition.field.trim())errors.push("Every rule condition requires a source field.");if(!operators.has(condition.operator))errors.push(`Unsupported rule operator: ${condition.operator}.`);if(!["EXISTS","NOT_EXISTS"].includes(condition.operator)&&!condition.value?.trim())errors.push(`Rule ${condition.field} ${condition.operator} requires a value.`);}
   if(!execution.checklistId.trim())errors.push("Published checklist is required.");
   if(!execution.requiredOutcome.trim())errors.push("Required outcome is required.");
   if(!execution.ownerFunction.trim())errors.push("Owner function is required.");
