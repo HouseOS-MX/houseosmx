@@ -37,6 +37,7 @@ const standard:StandardTemplateDefinition={
     enabled:true,
     trigger:"RUNTIME_TASK",
     conditions:[{field:"title",operator:"EQ",value:"Send cash count + closing report"}],
+    checklistId:"cl-runtime-cash-close",
     requiredOutcome:"Published cash close outcome is verified.",
     ownerFunction:"Front Desk",
     evidencePolicy:["INSPECTION"],
