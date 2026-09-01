@@ -2,7 +2,11 @@ export type OperatingWeek={weekNumber:number;weekYear:number;monday:string;sunda
 
 const DAY_MS=86_400_000;
 const isoDate=(date:Date)=>date.toISOString().slice(0,10);
-const shortDate=(date:Date)=>new Intl.DateTimeFormat("en-US",{timeZone:"UTC",day:"2-digit",month:"short"}).format(date).toUpperCase();
+const shortDate=(date:Date)=>{
+  const day=String(date.getUTCDate()).padStart(2,"0");
+  const month=new Intl.DateTimeFormat("en-US",{timeZone:"UTC",month:"short"}).format(date).toUpperCase();
+  return `${day} ${month}`;
+};
 
 /** ISO operating weeks run Monday through Sunday. Input is a canonical YYYY-MM-DD service date. */
 export function operatingWeek(date:string):OperatingWeek{
