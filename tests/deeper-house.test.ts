@@ -1,6 +1,7 @@
 import {describe,expect,it} from "vitest";
 import type {Requirement} from "@/domain/requirement";
 import type {ControlQueue,ControlQueueItem} from "@/server/control-engine";
+import {controlQueueFromRequirements} from "@/server/control-engine";
 import type {OperationalEvent} from "@/server/binding-store";
 import {buildDeeperHouseReadModel} from "@/server/deeper-house";
 
@@ -37,5 +38,17 @@ describe("Deeper House read model",()=>{
     expect(model.metrics.withoutStandard).toBe(1);
     expect(model.understands[0].detail).toContain("no published Standard is bound");
     expect(model.doing.some(row=>row.title.includes("operating without a published Standard"))).toBe(true);
+  });
+
+  it("can project retained canonical Requirements without running reconciliation",()=>{
+    const retained=requirement("req-retained","OPEN");
+    const queue=controlQueueFromRequirements([retained],{houseRevision:7,controlRevision:3});
+    const model=buildDeeperHouseReadModel(queue,[retained],[event]);
+
+    expect(queue.houseRevision).toBe(7);
+    expect(queue.items).toHaveLength(1);
+    expect(queue.items[0].requirementId).toBe("req-retained");
+    expect(model.metrics.needsAttention).toBe(1);
+    expect(model.requirements[0].requiredOutcome).toBe("Guest recovery is verified complete");
   });
 });
