@@ -25,5 +25,11 @@ export interface Requirement{
 }
 export const terminalRequirementStatuses=new Set<RequirementStatus>(["VERIFIED","CANCELLED","SUPERSEDED"]);
 export const activeRequirement=(requirement:Requirement)=>!terminalRequirementStatuses.has(requirement.status);
-export function requirementKey(input:{propertyId:string;source:RequirementSource;sourceRef:string;subjectType:RequirementSubjectType;subjectId:string;standardId?:string;standardVersion?:number}){const standard=input.standardId?`${input.standardId}@${input.standardVersion??0}`:"unbound";return[input.propertyId,input.source,input.sourceRef,input.subjectType,input.subjectId,standard].join(":");}
-export function mergeRequirement(existing:Requirement|undefined,next:Requirement):Requirement{if(!existing)return next;if(terminalRequirementStatuses.has(existing.status)&&next.status!=="VERIFIED")return existing;const status=existing.status==="VERIFIED"?"VERIFIED":next.status;return{...existing,...next,id:existing.id,key:existing.key,createdAt:existing.createdAt,status,evidenceIds:[...new Set([...existing.evidenceIds,...next.evidenceIds])],verification:next.verification??existing.verification,satisfiedAt:next.satisfiedAt??existing.satisfiedAt,updatedAt:new Date().toISOString()};}
+export function requirementKey(input:{propertyId:string;source:RequirementSource;sourceRef:string;subjectType:RequirementSubjectType;subjectId:string;standardId?:string;standardVersion?:number}){const standard=input.standardId||"unbound";return[input.propertyId,input.source,input.sourceRef,input.subjectType,input.subjectId,standard].join(":");}
+export function mergeRequirement(existing:Requirement|undefined,next:Requirement):Requirement{
+  if(!existing)return next;
+  if(terminalRequirementStatuses.has(existing.status)&&next.status!=="VERIFIED")return existing;
+  const status=existing.status==="VERIFIED"?"VERIFIED":next.status;
+  const deadline=existing.policy.deadlinePolicy==="SOURCE"?next.deadline:existing.deadline;
+  return{...existing,...next,id:existing.id,key:existing.key,createdAt:existing.createdAt,requiredOutcome:existing.requiredOutcome,ownerFunction:existing.ownerFunction,policy:existing.policy,deadline,status,assignedPersonId:existing.assignedPersonId||next.assignedPersonId,evidenceIds:[...new Set([...existing.evidenceIds,...next.evidenceIds])],verification:next.verification??existing.verification,satisfiedAt:next.satisfiedAt??existing.satisfiedAt,updatedAt:new Date().toISOString()};
+}
