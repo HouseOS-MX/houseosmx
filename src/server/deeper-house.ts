@@ -1,6 +1,6 @@
 import type {Requirement} from "@/domain/requirement";
 import type {ControlQueue,ControlQueueItem} from "@/server/control-engine";
-import {getControlQueue} from "@/server/control-engine";
+import {getRetainedControlQueue} from "@/server/control-engine";
 import {listOperationalEvents,listRequirements,type OperationalEvent} from "@/server/binding-store";
 
 const PROPERTY_ID="8335835769864192";
@@ -92,9 +92,10 @@ export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement
 }
 
 export async function getDeeperHouseReadModel(){
-  // Refresh/reconcile the canonical Requirement engine first, then read history so
-  // Deeper House never presents a stale pre-reconciliation interpretation.
-  const queue=await getControlQueue();
-  const [history,events]=await Promise.all([listRequirements({propertyId:PROPERTY_ID,activeOnly:false,limit:500}),listOperationalEvents({limit:40})]);
+  // Deeper House is a read model. It must be able to render durable canonical
+  // state even when a live source or reconciliation pass is temporarily down.
+  // Reconciliation remains the job of the Requirement engine; this page reads
+  // the Requirements and Operational Events already committed to history.
+  const [queue,history,events]=await Promise.all([getRetainedControlQueue(),listRequirements({propertyId:PROPERTY_ID,activeOnly:false,limit:500}),listOperationalEvents({limit:40})]);
   return buildDeeperHouseReadModel(queue,history,events);
 }
