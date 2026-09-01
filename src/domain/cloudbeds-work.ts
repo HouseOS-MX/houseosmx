@@ -2,6 +2,7 @@ import type {TaskStatus} from "@/domain/types";
 
 export type CloudbedsPriority="SAME_DAY_ARRIVAL"|"STANDARD"|"UNASSIGNED";
 export type CloudbedsWorkKind="TURNOVER"|"ARRIVAL_READY"|"RECONCILE";
+export type CloudbedsReadinessReason="DEPARTURE"|"VACANT_DIRTY";
 export type CloudbedsMappingConfidence="EXACT_ID"|"EXACT_LABEL"|"UNMAPPED";
 export type CloudbedsWorkRisk="OVERDUE"|"CRITICAL"|"AT_RISK"|"ON_TRACK"|"NO_DEADLINE";
 
@@ -9,7 +10,7 @@ export type CloudbedsEvidence={id:string;name:string;path:string|null;contentTyp
 
 export type CloudbedsWorkItem={
   id:string;kind:CloudbedsWorkKind;reservationID:string;guestName:string;roomID:string|null;roomName:string|null;units:number;priority:CloudbedsPriority;ownerFunction:"Cleaning"|"Front Desk";dueAt:string;outcome:string;evidence:string;
-  nextGuest?:string;nextArrivalTime?:string|null;arrivalDeadline?:string|null;etaKnown?:boolean;houseRoomId?:string|null;houseRoomNumber?:number|null;houseRoomName?:string|null;floor?:number|null;turnoverRouteOrder?:number|null;bedNumber?:number|null;mappingConfidence?:CloudbedsMappingConfidence;housekeepingCondition?:string|null;roomOccupied?:boolean;roomBlocked?:boolean;
+  readinessReason?:CloudbedsReadinessReason;nextGuest?:string;nextArrivalTime?:string|null;arrivalDeadline?:string|null;etaKnown?:boolean;houseRoomId?:string|null;houseRoomNumber?:number|null;houseRoomName?:string|null;floor?:number|null;turnoverRouteOrder?:number|null;bedNumber?:number|null;mappingConfidence?:CloudbedsMappingConfidence;housekeepingCondition?:string|null;roomOccupied?:boolean;roomBlocked?:boolean;
 };
 
 export type CloudbedsWorkQueue={ok:true;date:string;asOf:string;counts:{turnoverItems:number;arrivalReadinessItems:number;sameDayTurnarounds:number;unassignedDepartures:number;unassignedArrivals:number;mappedTurnovers?:number;unmappedTurnovers?:number;vacantDirtyGenerated?:number};turnover:CloudbedsWorkItem[];arrivalReadiness:CloudbedsWorkItem[];};
