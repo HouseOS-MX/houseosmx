@@ -1,0 +1,21 @@
+import {cookies} from "next/headers";
+import {sessionUser} from "@/server/house-store";
+import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
+import {getDeeperHouseReadModel} from "@/server/deeper-house";
+
+export const runtime="nodejs";
+export const dynamic="force-dynamic";
+const COOKIE="houseos_session";
+
+async function actor(){const store=await cookies();return sessionUser(store.get(COOKIE)?.value)}
+
+export async function GET(){
+  const user=await actor();
+  if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401});
+  if(!await userHasPermissionResolved(user,"OPERATIONS_VIEW"))return permissionDenied("OPERATIONS_VIEW");
+  try{return Response.json(await getDeeperHouseReadModel(),{headers:{"cache-control":"no-store"}})}
+  catch(error){
+    console.error("Deeper House read model failed",error);
+    return Response.json({ok:false,error:"House intelligence temporarily unavailable."},{status:503,headers:{"cache-control":"no-store"}});
+  }
+}
