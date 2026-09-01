@@ -1,4 +1,5 @@
-import type {GuestCase} from "@/domain/types";
+import type {GuestCase,UiRole} from "@/domain/types";
+import {rolePermissionDraft} from "@/config/access/permissions";
 
 export type DepartureUnitLike={roomID:string;roomName:string};
 export type DepartureStayLike={reservationID:string;status:string;checkOut:string|null;assignedRooms:DepartureUnitLike[]};
@@ -36,6 +37,9 @@ export function reconcileDepartureSubjects<T extends DepartureStayLike>(departur
  }
  return out;
 }
+
+/** Permission is resolved from the centralized access model, never a local role whitelist. */
+export function canVerifyTurnoverBed(role:UiRole){return (rolePermissionDraft[role]||[]).includes("BED_READY_VERIFY");}
 
 /**
  * Bed-discrepancy helpers are state mechanics only. They do not assign severity,
