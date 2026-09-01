@@ -23,6 +23,7 @@ import "./sidebar-tools.css";
 import { AccessGate } from "@/components/AccessGate";
 import { AuthenticatedRoleBridge } from "@/components/AuthenticatedRoleBridge";
 import { HouseRuntimeProvider } from "@/components/HouseRuntime";
+import { HouseAutomationProvider } from "@/components/HouseAutomationRuntime";
 import { ToolsRuntimeProvider } from "@/components/ToolsRuntime";
 import { OperatingSpineBridge } from "@/components/OperatingSpineBridge";
 import { OperatingDayRolloverBridge } from "@/components/OperatingDayRolloverBridge";
@@ -35,4 +36,4 @@ import {RouteAccessBoundary} from "@/components/RouteAccessBoundary";
 import {TruthMigration} from "@/components/TruthMigration";
 
 export const metadata: Metadata = { title:"House OS", description:"Configurable hospitality operating system" };
-export default function RootLayout({children}:{children:React.ReactNode}){return <html lang="en"><body><AccessGate><HouseRuntimeProvider><TruthMigration/><OperatingDayRolloverBridge/><ToolsRuntimeProvider><AuthenticatedRoleBridge/><OperatingSpineBridge/><SharedInfrastructureBridge/><Shell><RouteAccessBoundary>{children}</RouteAccessBoundary></Shell><HousekeepingCoverageBridge/><TurnoverProgressBridge/><MobileNavigation/></ToolsRuntimeProvider></HouseRuntimeProvider></AccessGate></body></html>}
+export default function RootLayout({children}:{children:React.ReactNode}){return <html lang="en"><body><AccessGate><HouseRuntimeProvider><HouseAutomationProvider><TruthMigration/><OperatingDayRolloverBridge/><ToolsRuntimeProvider><AuthenticatedRoleBridge/><OperatingSpineBridge/><SharedInfrastructureBridge/><Shell><RouteAccessBoundary>{children}</RouteAccessBoundary></Shell><HousekeepingCoverageBridge/><TurnoverProgressBridge/><MobileNavigation/></ToolsRuntimeProvider></HouseAutomationProvider></HouseRuntimeProvider></AccessGate></body></html>}
