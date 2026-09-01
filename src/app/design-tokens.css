@@ -16,6 +16,11 @@
   --color-info:#315cbb;
   --color-special:#7653b8;
 
+  /* Atlas has its own identity: private intelligence, not operational action. */
+  --color-atlas:#6553a6;
+  --color-atlas-deep:#4d3e82;
+  --color-atlas-soft:#eee9fa;
+
   /* Typography */
   --font-family-sans:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
   --font-family-mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace;
