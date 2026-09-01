@@ -17,6 +17,17 @@ const guestCase=(id,category,severity)=>({
   guestOutcome:"UNKNOWN",
 });
 
+async function bootstrapOwner(page){
+  const response=await page.request.post("/api/auth/bootstrap",{data:owner});
+  expect(response.ok(),"fresh E2E owner bootstrap").toBeTruthy();
+  // The production build correctly marks the session cookie Secure. The CI
+  // browser runs on localhost HTTP, so mirror the exact token into the local
+  // browser context without weakening production cookie settings.
+  const setCookie=response.headers()["set-cookie"]||"";
+  const token=setCookie.match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];
+  expect(token,"bootstrap session token").toBeTruthy();
+  await page.context().addCookies([{name:"houseos_session",value:token,url:"http://127.0.0.1:3000",httpOnly:true,sameSite:"Lax"}]);
+}
 async function getShared(page,scope){
   const response=await page.request.get(`/api/shared/${scope}`,{headers:{"cache-control":"no-store"}});
   expect(response.ok(),`GET shared ${scope}`).toBeTruthy();
@@ -111,8 +122,7 @@ async function installE2EPolicyAndTruth(page){
 
 test.describe.serial("House OS canonical operating loop",()=>{
   test("browser proves canonical requirements, verification lifecycle, publishing, navigation and history",async({page})=>{
-    const bootstrap=await page.request.post("/api/auth/bootstrap",{data:owner});
-    expect(bootstrap.ok(),"fresh E2E owner bootstrap").toBeTruthy();
+    await bootstrapOwner(page);
     await initializeSharedState(page);
     await installE2EPolicyAndTruth(page);
 
@@ -127,7 +137,7 @@ test.describe.serial("House OS canonical operating loop",()=>{
     expect(negative.standardId).toBeFalsy();
 
     let houseEnvelope=await getShared(page,"house");
-    let requirementTask=houseEnvelope.state.tasks.find(task=>task.requirementId===matched.requirementId&&task.source==="REQUIREMENT");
+    const requirementTask=houseEnvelope.state.tasks.find(task=>task.requirementId===matched.requirementId&&task.source==="REQUIREMENT");
     expect(requirementTask,"Requirement checklist materialized into canonical work").toBeTruthy();
 
     await page.goto(`/operations/requirements/${encodeURIComponent(matched.requirementId)}`);
@@ -175,7 +185,10 @@ test.describe.serial("House OS canonical operating loop",()=>{
     const weekStart=weekLabel.slice(0,10);
     await page.getByLabel("Person").selectOption({label:"Jair"});
     await page.getByRole("button",{name:"Add to week"}).click();
-    await expect(page.getByText("1 THIS WEEK")).toBeVisible();
+    await expect.poll(async()=>{
+      const tools=(await getShared(page,"tools")).state;
+      return tools.scheduleAssignments.some(row=>row.person==="Jair"&&row.date>=weekStart);
+    }).toBe(true);
     await page.getByRole("button",{name:"Publish this week"}).click();
     await expect(page.locator(".tool-toolbar-left .tool-status")).toHaveText("PUBLISHED");
     await expect.poll(async()=>{
@@ -198,7 +211,7 @@ test.describe.serial("House OS canonical operating loop",()=>{
     // Per-event Command is an exact projection of the seeded event instance.
     await page.goto("/operations/events");
     await expect(page.getByText("E2E Event Command")).toBeVisible();
-    await page.getByRole("link",{name:"Command"}).click();
+    await page.locator('a[href="/operations/events/EVT-E2E-COMMAND"]').click();
     await expect(page.getByRole("heading",{name:"E2E Event Command"})).toBeVisible();
     await expect(page.getByText("E2E dependency")).toBeVisible();
 
