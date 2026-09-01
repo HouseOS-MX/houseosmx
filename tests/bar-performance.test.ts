@@ -8,20 +8,31 @@ describe("Bar weekly sales target",()=>{
  });
 
  it("marks success once 119K is secured even before the week closes",()=>{
-  const goal=barWeekGoal({revenue:119_000,elapsedDays:6,availableElapsedDays:6,weekComplete:false});
+  const goal=barWeekGoal({currentRevenue:119_000,closedRevenue:105_000,closedDays:6,closedDaysAvailable:6,weekComplete:false});
   expect(goal.status).toBe("SUCCESS");
-  expect(goal.remainingDailyNeeded).toBe(0);
+  expect(goal.gapToTarget).toBe(0);
+  expect(goal.progressPct).toBe(100);
  });
 
  it("marks a completed week below target when the seven-day average is under 17K",()=>{
-  const goal=barWeekGoal({revenue:118_999,elapsedDays:7,availableElapsedDays:7,weekComplete:true});
+  const goal=barWeekGoal({currentRevenue:118_999,closedRevenue:118_999,closedDays:7,closedDaysAvailable:7,weekComplete:true});
   expect(goal.status).toBe("BELOW_TARGET");
-  expect(goal.currentAverage).toBeCloseTo(118_999/7);
+  expect(goal.closedDayAverage).toBeCloseTo(118_999/7);
  });
 
- it("does not treat a missing elapsed day as zero sales",()=>{
-  const goal=barWeekGoal({revenue:null,elapsedDays:3,availableElapsedDays:2,weekComplete:false});
+ it("does not count a live Tuesday as a closed day",()=>{
+  const goal=barWeekGoal({currentRevenue:12_445,closedRevenue:12_445,closedDays:1,closedDaysAvailable:1,weekComplete:false});
+  expect(goal.status).toBe("IN_PROGRESS");
+  expect(goal.pace).toBe("BEHIND_PACE");
+  expect(goal.closedDayAverage).toBe(12_445);
+  expect(goal.remainingDays).toBe(6);
+  expect(goal.remainingDailyNeeded).toBeCloseTo((119_000-12_445)/6);
+ });
+
+ it("does not treat missing closed-day data as zero sales",()=>{
+  const goal=barWeekGoal({currentRevenue:null,closedRevenue:null,closedDays:2,closedDaysAvailable:1,weekComplete:false});
   expect(goal.status).toBe("DATA_INCOMPLETE");
-  expect(goal.currentAverage).toBeNull();
+  expect(goal.closedDayAverage).toBeNull();
+  expect(goal.gapToTarget).toBeNull();
  });
 });
