@@ -11,11 +11,11 @@ const MAX_PAGES_PER_FEED=8;
 const TZ="America/Mexico_City";
 
 type JsonRecord=Record<string,unknown>;
-export type ParrotWeekDay={date:string;day:string;status:"COMPLETE"|"LIVE"|"FUTURE"|"UNAVAILABLE";revenue:number|null;grossSales:number|null;discounts:number|null;orders:number|null;itemsSold:number|null;averageOrder:number|null};
+export type ParrotWeekDay={date:string;day:string;status:"COMPLETE"|"LIVE"|"FUTURE"|"UNAVAILABLE";revenue:number|null;grossSales:number|null;discounts:number|null;orders:number|null;itemsSold:number|null;averageOrder:number|null;previousRevenue:number|null;previousVsPct:number|null};
 export type ParrotWeekSnapshot={
   ok:true;source:"parrot";asOf:string;freshness:"LIVE"|"STALE"|"PARTIAL";warning?:string;
   week:{weekNumber:number;weekYear:number;monday:string;sunday:string;label:string};
-  summary:{revenue:number|null;grossSales:number|null;discounts:number|null;orders:number|null;itemsSold:number|null;averageOrder:number|null;bestDay:string|null;bestDayRevenue:number|null;samePointLastWeekRevenue:number|null;vsSamePointLastWeekPct:number|null;lastFullWeekRevenue:number|null;elapsedDays:number;availableElapsedDays:number};
+  summary:{revenue:number|null;grossSales:number|null;discounts:number|null;orders:number|null;itemsSold:number|null;averageOrder:number|null;bestDay:string|null;bestDayRevenue:number|null;samePointLastWeekRevenue:number|null;vsSamePointLastWeekPct:number|null;lastFullWeekRevenue:number|null;elapsedDays:number;availableElapsedDays:number;closedRevenue:number|null;closedDays:number;closedDaysAvailable:number};
   days:ParrotWeekDay[];
   comparison:{monday:string;sunday:string;through:string;label:string};
   coverage:{ordersFetched:number;itemsFetched:number;previousWeekOrdersFetched:number;currentDaysAvailable:number;previousDaysAvailable:number;truncated:boolean;rateLimitRemaining:number|null};
@@ -67,8 +67,8 @@ async function fetchDay(date:string,endTime:string,withItems:boolean):Promise<Da
   return{date,orders,items};
 }
 
-function summarizeDay(date:string,feed:DayFeed|null,status:ParrotWeekDay["status"]):ParrotWeekDay{
-  if(!feed)return{date,day:weekday(date),status:"UNAVAILABLE",revenue:null,grossSales:null,discounts:null,orders:null,itemsSold:null,averageOrder:null};
+function summarizeDay(date:string,feed:DayFeed|null,status:ParrotWeekDay["status"]){
+  if(!feed)return{date,day:weekday(date),status:"UNAVAILABLE" as const,revenue:null,grossSales:null,discounts:null,orders:null,itemsSold:null,averageOrder:null};
   const finished=feed.orders.rows.filter(order=>(str(order,"status")||"").toUpperCase()==="FINISHED");
   const ids=new Set(finished.map(order=>str(order,"uuid")).filter((value):value is string=>Boolean(value)));
   const activeItems=(feed.items?.rows??[]).filter(item=>(str(item,"itemStatus")||"ACTIVE").toUpperCase()==="ACTIVE"&&ids.has(str(item,"orderUuid")||""));
@@ -78,6 +78,12 @@ function summarizeDay(date:string,feed:DayFeed|null,status:ParrotWeekDay["status
 
 function finishedOrders(feed:DayFeed|null){return feed?feed.orders.rows.filter(row=>(str(row,"status")||"").toUpperCase()==="FINISHED"):null}
 function orderRevenue(rows:JsonRecord[]){return round(rows.reduce((sum,row)=>sum+num(row,"total"),0))}
+function priorComparableRevenue(feed:DayFeed|null,live:boolean,localTime:string){
+  const rows=finishedOrders(feed);
+  if(!rows)return null;
+  const comparable=live?rows.filter(row=>{const time=mexicoTimeOf(str(row,"finishedAt")||str(row,"createdAt"));return Boolean(time&&time<=localTime)}):rows;
+  return orderRevenue(comparable);
+}
 
 export async function getParrotWeekSnapshot():Promise<ParrotWeekSnapshot>{
   const now=new Date(),local=mexicoParts(now),week=operatingWeek(local.date),scope=`parrot-week-${week.monday}`,document=await getSharedDocument(scope),cached=cacheCandidate(document?.state,week.monday);
@@ -97,10 +103,14 @@ export async function getParrotWeekSnapshot():Promise<ParrotWeekSnapshot>{
 
   const currentMap=new Map(currentResults.filter((row):row is DayFeed=>Boolean(row)).map(row=>[row.date,row]));
   const previousMap=new Map(previousResults.filter((row):row is DayFeed=>Boolean(row)).map(row=>[row.date,row]));
-  const days=Array.from({length:7},(_,index)=>{
+  const days:ParrotWeekDay[]=Array.from({length:7},(_,index)=>{
     const date=shiftDate(week.monday,index);
-    if(index>dayIndex)return{date,day:weekday(date),status:"FUTURE" as const,revenue:null,grossSales:null,discounts:null,orders:null,itemsSold:null,averageOrder:null};
-    return summarizeDay(date,currentMap.get(date)??null,date===local.date?"LIVE":"COMPLETE");
+    if(index>dayIndex)return{date,day:weekday(date),status:"FUTURE",revenue:null,grossSales:null,discounts:null,orders:null,itemsSold:null,averageOrder:null,previousRevenue:null,previousVsPct:null};
+    const live=date===local.date;
+    const current=summarizeDay(date,currentMap.get(date)??null,live?"LIVE":"COMPLETE");
+    const previousDate=shiftDate(date,-7),previousRevenue=priorComparableRevenue(previousMap.get(previousDate)??null,live,local.time);
+    const previousVsPct=current.revenue!==null&&previousRevenue!==null&&previousRevenue>0?round((current.revenue-previousRevenue)/previousRevenue*100):null;
+    return{...current,previousRevenue,previousVsPct};
   });
 
   const elapsed=days.slice(0,elapsedDays),available=elapsed.filter(day=>day.status!=="UNAVAILABLE"),currentComplete=available.length===elapsedDays;
@@ -110,6 +120,8 @@ export async function getParrotWeekSnapshot():Promise<ParrotWeekSnapshot>{
   const orders=currentComplete?available.reduce((sum,day)=>sum+(day.orders??0),0):null;
   const itemsSold=currentComplete?available.reduce((sum,day)=>sum+(day.itemsSold??0),0):null;
   const best=[...available].filter(day=>day.revenue!==null).sort((a,b)=>(b.revenue??0)-(a.revenue??0))[0]??null;
+  const closedDays=dayIndex,closedRows=days.slice(0,closedDays),closedAvailable=closedRows.filter(day=>day.status==="COMPLETE"),closedDaysAvailable=closedAvailable.length;
+  const closedRevenue=closedDays===0?0:closedDaysAvailable===closedDays?round(closedAvailable.reduce((sum,day)=>sum+(day.revenue??0),0)):null;
 
   const previousAvailable=previousDates.filter(date=>previousMap.has(date));
   const allPreviousAvailable=previousAvailable.length===7;
@@ -137,7 +149,7 @@ export async function getParrotWeekSnapshot():Promise<ParrotWeekSnapshot>{
 
   const snapshot:ParrotWeekSnapshot={
     ok:true,source:"parrot",asOf:now.toISOString(),freshness,warning,week,
-    summary:{revenue,grossSales,discounts,orders,itemsSold,averageOrder:revenue!==null&&orders!==null&&orders>0?round(revenue/orders):revenue===0?0:null,bestDay:best?.date??null,bestDayRevenue:best?.revenue??null,samePointLastWeekRevenue,vsSamePointLastWeekPct,lastFullWeekRevenue,elapsedDays,availableElapsedDays:available.length},
+    summary:{revenue,grossSales,discounts,orders,itemsSold,averageOrder:revenue!==null&&orders!==null&&orders>0?round(revenue/orders):revenue===0?0:null,bestDay:best?.date??null,bestDayRevenue:best?.revenue??null,samePointLastWeekRevenue,vsSamePointLastWeekPct,lastFullWeekRevenue,elapsedDays,availableElapsedDays:available.length,closedRevenue,closedDays,closedDaysAvailable},
     days,
     comparison:{monday:previousMonday,sunday:previousSunday,through:comparisonThrough,label:`Same point last week · ${previousMonday} → ${comparisonThrough} ${local.time.slice(0,5)}`},
     coverage:{ordersFetched,itemsFetched,previousWeekOrdersFetched,currentDaysAvailable:available.length,previousDaysAvailable:previousAvailable.length,truncated,rateLimitRemaining},
