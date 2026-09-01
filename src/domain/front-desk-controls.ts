@@ -27,9 +27,9 @@ export function reconcileDepartureSubjects<T extends DepartureStayLike>(departur
   const units=departure.assignedRooms.length?departure.assignedRooms:[null];
   for(const unit of units){
    const key=`${departure.reservationID}:${unit?.roomID??"unassigned"}`;if(seen.has(key))continue;seen.add(key);
-   const unitCandidates=unit?currentByUnit.get(unit.roomID)??[]:[];
-   const reservationCandidates=currentByReservation.get(departure.reservationID)??[];
-   const current=(unitCandidates.find(stay=>stay.reservationID===departure.reservationID)??unitCandidates[0]??reservationCandidates[0]??null);
+   const current=unit
+    ?((currentByUnit.get(unit.roomID)??[]).find(stay=>stay.reservationID===departure.reservationID)??(currentByUnit.get(unit.roomID)??[])[0]??null)
+    :((currentByReservation.get(departure.reservationID)??[])[0]??null);
    const state:DepartureSubjectState=!current?"DEPARTED":afterOperatingDate(current.checkOut,operatingDate)?"EXTENDED":"OVERDUE";
    out.push({key,reservationID:departure.reservationID,unitID:unit?.roomID??null,unitName:unit?.roomName??null,state,departure,current});
   }
