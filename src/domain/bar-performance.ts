@@ -26,7 +26,8 @@ export function barWeekGoal(input:{revenue:number|null;elapsedDays:number;availa
   const remainingDailyNeeded=completeData&&remainingDays>0?Math.max(0,(weeklyTarget-input.revenue!)/remainingDays):null;
   let status:BarWeekGoalStatus="DATA_INCOMPLETE";
   if(completeData){
-    if(input.weekComplete)status=input.revenue!>=weeklyTarget?"SUCCESS":"BELOW_TARGET";
+    if(input.revenue!>=weeklyTarget)status="SUCCESS";
+    else if(input.weekComplete)status="BELOW_TARGET";
     else status=input.revenue!>=targetToDate?"ON_PACE":"BEHIND_PACE";
   }
   return{dailyTarget,weeklyTarget,elapsedDays,availableElapsedDays,currentAverage,targetToDate,remainingDailyNeeded,status};
