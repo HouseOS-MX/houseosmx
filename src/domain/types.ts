@@ -12,7 +12,7 @@ export type RoomState =
 export type TaskStatus = "OPEN" | "IN_PROGRESS" | "SUBMITTED" | "VERIFIED" | "REJECTED";
 export type VerificationPolicy = "SELF" | "PEER" | "FUNCTIONAL_LEAD" | "MOD" | "INDEPENDENT" | "SYSTEM" | "OWNER";
 export type EvidencePolicy = "NONE" | "PHOTO" | "VIDEO" | "FUNCTIONAL_TEST" | "INSPECTION";
-export type WorkSource = "SEED" | "PUBLISHED_ROSTER" | "GENERATED_PLAN" | "MANUAL" | "ROOM" | "EVENT" | "MAINTENANCE" | "GUEST" | "ROSTER_GAP" | "RECOVERY";
+export type WorkSource = "SEED" | "PUBLISHED_ROSTER" | "GENERATED_PLAN" | "MANUAL" | "ROOM" | "EVENT" | "MAINTENANCE" | "GUEST" | "ROSTER_GAP" | "RECOVERY" | "REQUIREMENT";
 export type HouseRole = "OWNER" | "MANAGER" | "RECEPTION_MANAGER" | "RECEPTION" | "CLEANING_MANAGER" | "CLEANING" | "NIGHT_GUARD" | "VOLUNTEER_MANAGER" | "VOLUNTEER" | "BAR_MANAGER" | "BARTENDER" | "MAINTENANCE";
 export type UiRole = "General Manager" | "Owner" | "Operations Manager" | "Front Desk Lead" | "Reception" | "Cleaning Lead" | "Cleaning" | "Bar" | "Bar Manager" | "Night Staff" | "Maintenance" | "Volunteer";
 export type SimulationScenario = "NORMAL" | "STRESS" | "RECOVERY";
@@ -20,7 +20,7 @@ export interface SimulationState {minute:number;playing:boolean;scenario:Simulat
 export interface RoomConfig{id:string;name:string;floor:number;kind:"PRIVATE"|"DORM";turnoverRouteOrder?:number;}
 export interface PropertyConfig{id:string;name:string;city:string;country:string;bedCount:number;privateRoomCount:number;rooms:RoomConfig[];operatingRhythm:{checkout:string;cleaningRelease:string;inspection:string;checkin:string;quietHours:string;};}
 export interface TaskTemplate{id:string;title:string;role:HouseRole;desiredOutcome:string;acceptanceCriteria:string[];evidencePolicy:EvidencePolicy;verificationPolicy:VerificationPolicy;}
-export interface TaskInstance extends TaskTemplate{status:TaskStatus;owner:string;dueAt:string;evidence?:string[];verifier?:string;rejectionReason?:string;source?:WorkSource;sourceRef?:string;shiftTemplate?:string;scheduledDate?:string;scheduledStart?:string;scheduledEnd?:string;assignedPersonId?:string;function?:string;}
+export interface TaskInstance extends TaskTemplate{status:TaskStatus;owner:string;dueAt:string;evidence?:string[];verifier?:string;rejectionReason?:string;source?:WorkSource;sourceRef?:string;requirementId?:string;checklistId?:string;checklistItemId?:string;shiftTemplate?:string;scheduledDate?:string;scheduledStart?:string;scheduledEnd?:string;assignedPersonId?:string;function?:string;}
 export interface OperatingRosterAssignment{id:string;date:string;function:string;position:string;person:string;personId?:string;start:string;end:string;location:string;notes?:string;}
 export interface PublishedRosterSnapshot{weekStart:string;publishedAt:string;assignments:OperatingRosterAssignment[];}
 export interface RoomOperatingControl{status:RoomState;reason:string;actor:string;changedAt:string;}

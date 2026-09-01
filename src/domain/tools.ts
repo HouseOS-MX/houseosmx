@@ -1,3 +1,5 @@
+import type {ExecutableStandardConfig} from "@/domain/standard-execution";
+
 export type ToolStatus="DRAFT"|"IN_REVIEW"|"PUBLISHED"|"ARCHIVED";
 export type ToolFunction="Front Desk"|"Cleaning"|"Bar"|"Maintenance"|"Management"|"Activities"|"Night";
 
@@ -12,11 +14,14 @@ export interface RosterPerson{
   availability?:string;
   notes?:string;
   active:boolean;
+  authUserId?:string;
+  capabilities?:string[];
 }
 
 export interface ScheduleAssignment{
   id:string; date:string; function:ToolFunction; position:string; person:string; personId?:string; start:string; end:string; location:string; activityId?:string; notes?:string; status:ToolStatus;
 }
+export interface SchedulePublication{weekStart:string;status:ToolStatus;publishedAt?:string;publishedBy?:string;}
 export interface CalendarEvent{
   id:string; title:string; type:"ACTIVITY"|"EVENT"|"DEADLINE"|"MAINTENANCE"|"MARKETING"|"OPERATING";
   date:string; start:string; end:string; location:string; owner:string; status:ToolStatus; guestFacing:boolean; expectedAttendance?:number; promise?:string;
@@ -40,6 +45,7 @@ export interface ChecklistTemplateDefinition{
 export interface StandardTemplateDefinition{
   id:string; title:string; area:string; version:number; status:ToolStatus; owner:string; intent:string; criteria:string[];
   evidence:string; verifier:string; frequency:string; failureResponse:string; changeNote:string;
+  execution?:ExecutableStandardConfig;
 }
 
 export interface TrainingModule{
@@ -71,6 +77,7 @@ export interface ExportRecord{
 export interface ToolsState{
   scheduleStatus:ToolStatus;
   scheduleAssignments:ScheduleAssignment[];
+  schedulePublications?:Record<string,SchedulePublication>;
   people:RosterPerson[];
   calendarEvents:CalendarEvent[];
   eventPlans:EventPlan[];
