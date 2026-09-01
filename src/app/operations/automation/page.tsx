@@ -1,70 +1,94 @@
 "use client";
 
 import Link from "next/link";
-import {useEffect,useMemo,useState} from "react";
+import {useCallback,useEffect,useState} from "react";
 import styles from "./automation.module.css";
 
 type QueueItem={
-  requirementId:string;
-  source:string;
-  sourceRef:string;
-  observation:string;
-  owner:string;
-  requiredOutcome:string;
-  deadline:string;
-  priority:"CRITICAL"|"HIGH"|"NORMAL"|"LOW";
-  status:string;
-  verification:string;
-  standardId?:string;
-  standardVersion?:number;
-  policySource:"PUBLISHED_STANDARD"|"SOURCE_TRUTH"|"LEGACY_UNBOUND";
-  escalation:{level:string;reason:string;notify:string[];overdueMinutes:number|null;acknowledged:boolean};
+  requirementId:string;source:string;sourceRef:string;observation:string;owner:string;requiredOutcome:string;deadline:string;priority:"CRITICAL"|"HIGH"|"NORMAL"|"LOW";status:string;verification:string;standardId?:string;standardVersion?:number;policySource:"PUBLISHED_STANDARD"|"SOURCE_TRUTH"|"LEGACY_UNBOUND";escalation:{level:string;reason:string;notify:string[];overdueMinutes:number|null;acknowledged:boolean};
 };
-type Queue={ok:true;asOf:string;items:QueueItem[];counts:{open:number;critical:number;high:number;escalated:number;unacknowledged:number}};
+type Insight={id:string;tone:"critical"|"attention"|"normal";kicker:string;title:string;detail:string;href?:string};
+type Change={id:string;occurredAt:string;title:string;detail:string;href?:string};
+type Pattern={id:string;title:string;detail:string;count:number;href?:string};
+type Model={ok:true;asOf:string;metrics:{needsAttention:number;atRisk:number;awaitingVerification:number;withoutStandard:number};understands:Insight[];doing:Insight[];changes:Change[];patterns:Pattern[];requirements:QueueItem[]};
 
+const readableTime=(value:string)=>{const date=new Date(value);return Number.isNaN(date.getTime())?value:date.toLocaleString([],{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})};
 const priorityClass=(item:QueueItem)=>item.priority==="CRITICAL"?styles.critical:item.priority==="HIGH"?styles.risk:"";
+const insightClass=(tone:Insight["tone"])=>tone==="critical"?styles.criticalInsight:tone==="attention"?styles.attentionInsight:styles.normalInsight;
+
+async function readModel(response:Response){
+  const text=await response.text();
+  if(!text.trim())throw new Error(`Empty response (${response.status})`);
+  let data:unknown;try{data=JSON.parse(text)}catch{throw new Error(`Unreadable response (${response.status})`)}
+  const row=data&&typeof data==="object"&&!Array.isArray(data)?data as {ok?:boolean;error?:string}:null;
+  if(!response.ok||!row?.ok)throw new Error(row?.error||`House intelligence unavailable (${response.status})`);
+  return data as Model;
+}
 
 export default function AutomationPage(){
-  const [queue,setQueue]=useState<Queue|null>(null);
-  const [error,setError]=useState("");
-  useEffect(()=>{let active=true;const load=()=>fetch("/api/control/queue",{cache:"no-store"}).then(async response=>{const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||"Requirement engine unavailable");if(active){setQueue(data as Queue);setError("")}}).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Requirement engine unavailable")});void load();const timer=window.setInterval(()=>void load(),60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
-  const requirements=queue?.items||[];
-  const policyGaps=useMemo(()=>requirements.filter(item=>item.policySource!=="PUBLISHED_STANDARD"),[requirements]);
-  const awaitingVerification=useMemo(()=>requirements.filter(item=>item.status==="WAITING_VERIFICATION").length,[requirements]);
+  const [model,setModel]=useState<Model|null>(null);
+  const [error,setError]=useState(false);
+  const [loading,setLoading]=useState(true);
+  const load=useCallback(async()=>{setLoading(true);try{const response=await fetch("/api/deeper-house",{cache:"no-store"});const data=await readModel(response);setModel(data);setError(false)}catch(reason){console.error("Deeper House refresh failed",reason);setError(true)}finally{setLoading(false)}},[]);
+  useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),60_000);return()=>window.clearInterval(timer)},[load]);
+  const requirements=model?.requirements||[];
 
   return <div className={styles.page}>
-    <header className={styles.head}><div><div className={styles.eyebrow}>Deeper House · canonical Requirement engine</div><h1>Automation console</h1><p>This console is a read model of the same Requirements used by Control Queue. It does not derive a second set of work, priorities or deadlines. Source truth creates context; published Standards define policy; Requirements remain the canonical obligation.</p></div></header>
+    <header className={styles.head}>
+      <div><div className={styles.eyebrow}>Deeper House · house intelligence</div><h1>Deeper House</h1><p>What House OS understands about the house, what must become true, what it is already doing about it, what changed, and what the operating history is beginning to reveal.</p></div>
+      <div className={styles.asOf}>{model?`Updated ${readableTime(model.asOf)}`:loading?"Reading house intelligence…":"House intelligence unavailable"}</div>
+    </header>
 
     <section className={styles.metrics}>
-      <div className={styles.metric}><span>Active requirements</span><b>{queue?.counts.open??"—"}</b></div>
-      <div className={styles.metric}><span>Critical + high</span><b>{queue?(queue.counts.critical+queue.counts.high):"—"}</b></div>
-      <div className={styles.metric}><span>Awaiting verification</span><b>{queue?awaitingVerification:"—"}</b></div>
-      <div className={styles.metric}><span>Without published policy</span><b>{queue?policyGaps.length:"—"}</b></div>
+      <div className={styles.metric}><span>Needs attention</span><b>{model?.metrics.needsAttention??0}</b><small>Active required outcomes</small></div>
+      <div className={styles.metric}><span>At risk</span><b>{model?.metrics.atRisk??0}</b><small>High / critical / rejected / escalated</small></div>
+      <div className={styles.metric}><span>Awaiting verification</span><b>{model?.metrics.awaitingVerification??0}</b><small>Work done is not yet truth</small></div>
+      <div className={styles.metric}><span>Without a Standard</span><b>{model?.metrics.withoutStandard??0}</b><small>Policy gap, not hidden policy</small></div>
     </section>
 
-    {error&&<section className={styles.panel}><div className={styles.empty}>{error}</div></section>}
-    <div className={styles.grid}>
-      <section className={styles.panel}>
-        <div className={styles.panelHead}><h2>Required outcomes</h2><span>Canonical Requirements · exact drill-down</span></div>
-        {requirements.length?requirements.slice(0,40).map(item=><Link className={styles.requirementLink} href={`/operations/requirements/${encodeURIComponent(item.requirementId)}`} key={item.requirementId} aria-label={`Open Requirement ${item.observation}`}>
-          <article className={styles.requirement}>
-            <div className={styles.row}><div><div className={styles.eyebrow}>{item.source.replaceAll("_"," ")} · {item.policySource.replaceAll("_"," ")}</div><div className={styles.title}>{item.observation}</div></div><span className={`${styles.badge} ${priorityClass(item)}`}>{item.priority.replaceAll("_"," ")} · {item.status.replaceAll("_"," ")}</span></div>
-            <div className={styles.meta}><div><span>Owner</span><b>{item.owner||"Unassigned"}</b></div><div><span>Deadline</span><b>{item.deadline||"Not configured"}</b></div><div><span>Verification</span><b>{item.verification?.replaceAll("_"," ")||"Not configured"}</b></div></div>
-            <p className={styles.outcome}><strong>Required outcome:</strong> {item.requiredOutcome}</p>
-            <p className={styles.reason}>{item.standardId?`Published Standard ${item.standardId}${item.standardVersion?` · v${item.standardVersion}`:""}`:"No published Standard is bound to this Requirement."}</p>
-            {item.escalation.level!=="NONE"&&<ul className={styles.missing}><li>{item.escalation.reason}{item.escalation.notify.length?` · notify ${item.escalation.notify.join(", ")}`:""}</li></ul>}
-            <div className={styles.openSource}><span>Open Requirement</span><b>Outcome + evidence + history →</b></div>
-          </article>
-        </Link>):queue?<div className={styles.empty}>No unresolved canonical Requirement is currently recorded.</div>:<div className={styles.empty}>Reading canonical Requirements…</div>}
+    {error&&<section className={styles.serviceState}><div><b>House intelligence temporarily unavailable.</b><span>The operating system is still running; this read model could not refresh.</span></div><button type="button" onClick={()=>void load()}>Retry</button></section>}
+
+    <div className={styles.intelligenceGrid}>
+      <section className={`${styles.panel} ${styles.understands}`}>
+        <div className={styles.panelHead}><div><span className={styles.sectionNumber}>01</span><h2>House OS understands</h2></div><span>Why these outcomes matter now</span></div>
+        <div className={styles.insightList}>{model?.understands.length?model.understands.map(insight=>insight.href?<Link key={insight.id} href={insight.href} className={`${styles.insight} ${insightClass(insight.tone)}`}><span className={styles.insightKicker}>{insight.kicker}</span><b>{insight.title}</b><p>{insight.detail}</p><small>Open Requirement →</small></Link>:null):<div className={styles.empty}>{loading?"Reading the current house state…":"No active Requirement is asking House OS to intervene right now."}</div>}</div>
       </section>
 
       <aside className={styles.panel}>
-        <div className={styles.panelHead}><h2>Execution model</h2><span>one engine</span></div>
-        <div className={styles.chain}>TRUTH<br/>↓<br/>STANDARD<br/>↓<br/>REQUIREMENT<br/>↓<br/>WORK<br/>↓<br/>EVIDENCE<br/>↓<br/>VERIFICATION<br/>↓<br/>OUTCOME<br/>↓<br/>HISTORY<br/>↓<br/>LEARNING</div>
-        <div className={styles.note}><strong>Canonical boundary:</strong> this page no longer invents room recovery deadlines, priority bands, guest follow-up escalation or event consequences. Those decisions must come from the Requirement's published Standard snapshot.</div>
-        <div className={styles.panelHead}><h2>Policy gaps</h2><span>{queue?policyGaps.length:"—"}</span></div>
-        {policyGaps.length?<div className={styles.definitionLinks}>{policyGaps.slice(0,12).map(item=><Link href={`/operations/requirements/${encodeURIComponent(item.requirementId)}`} className={styles.definitionLink} key={item.requirementId}><span>{item.observation}</span><b>Inspect →</b></Link>)}</div>:queue?<div className={styles.empty}>Every active Requirement is currently bound to a published Standard.</div>:<div className={styles.empty}>Reading policy state…</div>}
+        <div className={styles.panelHead}><div><span className={styles.sectionNumber}>02</span><h2>House OS is doing</h2></div><span>Execution already in motion</span></div>
+        <div className={styles.doingList}>{model?.doing.map(item=><article className={`${styles.doingItem} ${insightClass(item.tone)}`} key={item.id}><span>{item.kicker}</span><b>{item.title}</b><p>{item.detail}</p></article>)||<div className={styles.empty}>Reading execution state…</div>}</div>
       </aside>
     </div>
+
+    <div className={styles.intelligenceGrid}>
+      <section className={styles.panel}>
+        <div className={styles.panelHead}><div><span className={styles.sectionNumber}>03</span><h2>What changed</h2></div><span>Permanent operational history</span></div>
+        <div className={styles.changeList}>{model?.changes.length?model.changes.map(change=>change.href?<Link className={styles.change} href={change.href} key={change.id}><time>{readableTime(change.occurredAt)}</time><div><b>{change.title}</b><span>{change.detail}</span></div><i>→</i></Link>:<div className={styles.change} key={change.id}><time>{readableTime(change.occurredAt)}</time><div><b>{change.title}</b><span>{change.detail}</span></div></div>):<div className={styles.empty}>{loading?"Reading permanent history…":"No operational events have been recorded yet."}</div>}</div>
+      </section>
+
+      <aside className={styles.panel}>
+        <div className={styles.panelHead}><div><span className={styles.sectionNumber}>04</span><h2>Patterns + learning</h2></div><span>Observed repetition, no invented threshold</span></div>
+        <div className={styles.patternList}>{model?.patterns.length?model.patterns.map(pattern=>pattern.href?<Link href={pattern.href} className={styles.pattern} key={pattern.id}><span>{pattern.count}× observed</span><b>{pattern.title}</b><p>{pattern.detail}</p></Link>:null):<div className={styles.empty}>{loading?"Reading retained history…":"Not enough repeated Requirement history yet. House OS will surface repetition as the history grows."}</div>}</div>
+      </aside>
+    </div>
+
+    <section className={`${styles.panel} ${styles.outcomesPanel}`}>
+      <div className={styles.panelHead}><div><span className={styles.sectionNumber}>05</span><h2>Required outcomes</h2></div><span>Canonical Requirements · exact drill-down</span></div>
+      {requirements.length?requirements.slice(0,40).map(item=><Link className={styles.requirementLink} href={`/operations/requirements/${encodeURIComponent(item.requirementId)}`} key={item.requirementId} aria-label={`Open Requirement ${item.observation}`}>
+        <article className={styles.requirement}>
+          <div className={styles.row}><div><div className={styles.eyebrow}>{item.source.replaceAll("_"," ")} · {item.policySource.replaceAll("_"," ")}</div><div className={styles.title}>{item.observation}</div></div><span className={`${styles.badge} ${priorityClass(item)}`}>{item.priority.replaceAll("_"," ")} · {item.status.replaceAll("_"," ")}</span></div>
+          <div className={styles.meta}><div><span>Owner</span><b>{item.owner||"Unassigned"}</b></div><div><span>Deadline</span><b>{item.deadline||"Not configured"}</b></div><div><span>Verification</span><b>{item.verification?.replaceAll("_"," ")||"Not configured"}</b></div></div>
+          <p className={styles.outcome}><strong>Must become true:</strong> {item.requiredOutcome}</p>
+          <p className={styles.reason}>{item.standardId?`Governed by published Standard ${item.standardId}${item.standardVersion?` · v${item.standardVersion}`:""}.`:"No published Standard is bound to this Requirement."}</p>
+          {item.escalation.level!=="NONE"&&<ul className={styles.missing}><li>{item.escalation.reason}{item.escalation.notify.length?` · notify ${item.escalation.notify.join(", ")}`:""}</li></ul>}
+          <div className={styles.openSource}><span>Exact Requirement</span><b>Outcome + evidence + history →</b></div>
+        </article>
+      </Link>):<div className={styles.empty}>{loading?"Reading canonical Requirements…":"No unresolved canonical Requirement is currently recorded."}</div>}
+    </section>
+
+    <details className={styles.architecture}>
+      <summary><span>How House OS works</span><small>Canonical execution model</small></summary>
+      <div className={styles.architectureBody}><div className={styles.chain}>TRUTH <i>→</i> STANDARD <i>→</i> REQUIREMENT <i>→</i> WORK <i>→</i> EVIDENCE <i>→</i> VERIFICATION <i>→</i> OUTCOME <i>→</i> HISTORY <i>→</i> LEARNING</div><p>Deeper House is a read model over this chain. It never creates a parallel set of tasks, deadlines, priorities or escalation rules.</p></div>
+    </details>
   </div>;
 }
