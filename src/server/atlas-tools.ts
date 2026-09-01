@@ -1,0 +1,69 @@
+import {apapacho} from "@/config/properties/apapacho";
+import {getSharedDocument} from "@/server/house-store";
+import {getRetainedControlQueue} from "@/server/control-engine";
+import {getDeeperHouseReadModel} from "@/server/deeper-house";
+import {listOperationalEvents,listRequirements} from "@/server/binding-store";
+import {listAtlasMemories,saveAtlasMemory,type AtlasMemory} from "@/server/atlas-store";
+
+const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
+const object=(value:unknown)=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,any>:{};
+const clean=(value:unknown)=>String(value||"").trim();
+const capped=(value:unknown,limit=80)=>Array.isArray(value)?value.slice(0,limit):[];
+
+export const atlasToolDefinitions=[
+  {type:"function",name:"get_house_state",description:"Read the current canonical house state: operating date, room states, exceptions, guest cases, handovers and current runtime work. Use for questions about what is happening now.",parameters:{type:"object",properties:{},required:[],additionalProperties:false},strict:true},
+  {type:"function",name:"get_deeper_house",description:"Read Deeper House interpretation: what House OS understands, what it is doing, recent changes, patterns and active required outcomes.",parameters:{type:"object",properties:{},required:[],additionalProperties:false},strict:true},
+  {type:"function",name:"get_active_requirements",description:"Read all currently active canonical Requirements and their policy, status, ownership, verification and escalation state.",parameters:{type:"object",properties:{},required:[],additionalProperties:false},strict:true},
+  {type:"function",name:"get_requirement",description:"Read one Requirement plus its operational event history by Requirement ID.",parameters:{type:"object",properties:{id:{type:"string"}},required:["id"],additionalProperties:false},strict:true},
+  {type:"function",name:"get_standard",description:"Find a published or draft Standard by ID or title text and return its exact configured policy/version.",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false},strict:true},
+  {type:"function",name:"get_room",description:"Read one room's configured identity, current room state/control, active Requirements and recent room history.",parameters:{type:"object",properties:{room_id:{type:"string"}},required:["room_id"],additionalProperties:false},strict:true},
+  {type:"function",name:"get_guest_case",description:"Read one guest case by ID plus linked Requirements and recent history.",parameters:{type:"object",properties:{id:{type:"string"}},required:["id"],additionalProperties:false},strict:true},
+  {type:"function",name:"get_person",description:"Find a House OS person by ID or name and return work-facing profile plus published schedule assignments. Never returns PINs or secrets.",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false},strict:true},
+  {type:"function",name:"get_event",description:"Find a calendar event or event readiness item by ID/title.",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false},strict:true},
+  {type:"function",name:"get_schedule",description:"Read published schedule assignments for one ISO date YYYY-MM-DD.",parameters:{type:"object",properties:{date:{type:"string"}},required:["date"],additionalProperties:false},strict:true},
+  {type:"function",name:"get_operational_history",description:"Read recent permanent Operational Events. Supply entity_type/entity_id when narrowing to a room, person, Requirement or other entity; use empty strings for no filter.",parameters:{type:"object",properties:{entity_type:{type:"string"},entity_id:{type:"string"},limit:{type:"integer","minimum":1,"maximum":100}},required:["entity_type","entity_id","limit"],additionalProperties:false},strict:true},
+  {type:"function",name:"get_recent_changes",description:"Read the most recent permanent Operational Events across House OS.",parameters:{type:"object",properties:{limit:{type:"integer","minimum":1,"maximum":50}},required:["limit"],additionalProperties:false},strict:true},
+  {type:"function",name:"get_learning_patterns",description:"Read the transparent repetition/pattern counts currently surfaced by Deeper House. These are observations, not invented thresholds.",parameters:{type:"object",properties:{},required:[],additionalProperties:false},strict:true},
+  {type:"function",name:"get_private_memories",description:"Read the owner's private Atlas notes, principles, decisions and watch items.",parameters:{type:"object",properties:{},required:[],additionalProperties:false},strict:true},
+  {type:"function",name:"save_private_memory",description:"Save a private Atlas memory. Use ONLY when the owner explicitly asks Atlas to remember, save, note, track or watch something. This never changes canonical House OS state.",parameters:{type:"object",properties:{kind:{type:"string",enum:["NOTE","PRINCIPLE","DECISION","WATCH"]},content:{type:"string"}},required:["kind","content"],additionalProperties:false},strict:true},
+] as const;
+
+export const ATLAS_HOUSE_OS_TOOL_NAMES=atlasToolDefinitions.map(tool=>tool.name).filter(name=>name!=="save_private_memory");
+
+export async function executeAtlasTool(name:string,args:Record<string,unknown>,ownerUserId:string){
+  if(name==="get_house_state"){
+    const runtime=object((await getSharedDocument("house"))?.state);const rooms=object(runtime.rooms);const roomCounts=Object.values(rooms).reduce<Record<string,number>>((acc,value)=>{const key=clean(value)||"UNKNOWN";acc[key]=(acc[key]||0)+1;return acc},{});
+    return{property:{id:PROPERTY_ID,name:apapacho.name,bedCount:apapacho.bedCount,privateRoomCount:apapacho.privateRoomCount},operatingDate:runtime.operatingDate||null,roomCounts,exceptions:capped(runtime.exceptions).filter((row:any)=>row?.status!=="RESOLVED"),guestCases:capped(runtime.guestCases).filter((row:any)=>row?.status!=="RESOLVED"),handovers:capped(runtime.handovers,10),runtimeTasks:capped(runtime.tasks).filter((row:any)=>!row?.status||!["VERIFIED"].includes(row.status))};
+  }
+  if(name==="get_deeper_house"){const model=await getDeeperHouseReadModel();return{asOf:model.asOf,metrics:model.metrics,understands:model.understands,doing:model.doing,changes:model.changes,patterns:model.patterns,requirements:model.requirements.slice(0,30)};}
+  if(name==="get_active_requirements")return getRetainedControlQueue();
+  if(name==="get_requirement"){
+    const id=clean(args.id);const rows=await listRequirements({propertyId:PROPERTY_ID,limit:1000});const requirement=rows.find(row=>row.id===id)||null;return{requirement,events:requirement?await listOperationalEvents({requirementId:id,limit:60}):[]};
+  }
+  if(name==="get_standard"){
+    const query=clean(args.query).toLowerCase(),tools=object((await getSharedDocument("tools"))?.state);const standards=capped(tools.standards,500).filter((row:any)=>clean(row?.id).toLowerCase()===query||clean(row?.title).toLowerCase().includes(query));return standards.slice(0,20);
+  }
+  if(name==="get_room"){
+    const raw=clean(args.room_id),roomId=raw.startsWith("room-")?raw:`room-${raw.replace(/^0+/,"")}`;const runtime=object((await getSharedDocument("house"))?.state);const config=apapacho.rooms.find(row=>row.id===roomId)||null;const requirements=(await listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000})).filter(row=>row.roomId===roomId||row.subjectId===roomId);return{roomId,config,state:object(runtime.rooms)[roomId]||"UNKNOWN",control:object(runtime.roomControls)[roomId]||null,requirements,events:await listOperationalEvents({entityType:"ROOM",entityId:roomId,limit:40})};
+  }
+  if(name==="get_guest_case"){
+    const id=clean(args.id),runtime=object((await getSharedDocument("house"))?.state);const guestCase=capped(runtime.guestCases,500).find((row:any)=>row?.id===id)||null;const requirements=(await listRequirements({propertyId:PROPERTY_ID,limit:1000})).filter(row=>row.guestCaseId===id||row.subjectId===id);return{guestCase,requirements,events:await listOperationalEvents({entityId:id,limit:40})};
+  }
+  if(name==="get_person"){
+    const query=clean(args.query).toLowerCase(),tools=object((await getSharedDocument("tools"))?.state);const people=capped(tools.people,500).filter((row:any)=>clean(row?.id).toLowerCase()===query||clean(row?.name||row?.displayName).toLowerCase().includes(query));const ids=new Set(people.map((row:any)=>row.id));const assignments=capped(tools.scheduleAssignments,2000).filter((row:any)=>ids.has(row?.personId)&&row?.status==="PUBLISHED");return{people:people.slice(0,20),publishedAssignments:assignments.slice(-80)};
+  }
+  if(name==="get_event"){
+    const query=clean(args.query).toLowerCase(),tools=object((await getSharedDocument("tools"))?.state),runtime=object((await getSharedDocument("house"))?.state);const calendar=capped(tools.calendarEvents,500).filter((row:any)=>clean(row?.id).toLowerCase()===query||clean(row?.title).toLowerCase().includes(query));const readiness=capped(runtime.eventItems,500).filter((row:any)=>clean(row?.id).toLowerCase()===query||clean(row?.title).toLowerCase().includes(query));return{calendar:calendar.slice(0,20),readiness:readiness.slice(0,30)};
+  }
+  if(name==="get_schedule"){
+    const date=clean(args.date),tools=object((await getSharedDocument("tools"))?.state);return capped(tools.scheduleAssignments,3000).filter((row:any)=>row?.date===date&&row?.status==="PUBLISHED");
+  }
+  if(name==="get_operational_history"){
+    const entityType=clean(args.entity_type),entityId=clean(args.entity_id),limit=Math.max(1,Math.min(Number(args.limit)||40,100));return listOperationalEvents({entityType:entityType||undefined,entityId:entityId||undefined,limit});
+  }
+  if(name==="get_recent_changes")return listOperationalEvents({limit:Math.max(1,Math.min(Number(args.limit)||20,50))});
+  if(name==="get_learning_patterns"){const model=await getDeeperHouseReadModel();return model.patterns;}
+  if(name==="get_private_memories")return listAtlasMemories(ownerUserId,50);
+  if(name==="save_private_memory")return saveAtlasMemory(ownerUserId,clean(args.kind) as AtlasMemory["kind"],clean(args.content));
+  throw new Error(`Atlas tool is not available: ${name}`);
+}
