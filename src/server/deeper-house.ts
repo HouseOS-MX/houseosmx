@@ -44,15 +44,15 @@ function understanding(item:ControlQueueItem,requirement?:Requirement):DeeperHou
 function executionSummary(queue:ControlQueue):DeeperHouseInsight[]{
   const items=queue.items;
   if(!items.length)return[{id:"quiet",tone:"normal",kicker:"Current execution",title:"No active Requirement needs execution right now.",detail:"House OS is still retaining operational history and will surface new Requirements when source truth and published Standards require work."}];
-  const groups=[
-    {id:"active",count:items.length,title:`${items.length} required outcome${items.length===1?"":"s"} currently active`,detail:"The canonical Requirement engine is holding these outcomes until they are actually satisfied."},
-    {id:"progress",count:items.filter(item=>item.status==="IN_PROGRESS").length,title:"in progress",detail:"Work has started against these Requirements."},
-    {id:"verification",count:items.filter(item=>item.status==="WAITING_VERIFICATION").length,title:"awaiting verification",detail:"Work is submitted, but the required outcome is not yet considered true."},
-    {id:"rejected",count:items.filter(item=>item.status==="REJECTED").length,title:"rejected and requiring recovery",detail:"Verification failed; the Requirement remains active."},
-    {id:"escalated",count:items.filter(item=>item.escalation.level!=="NONE").length,title:"under explicit escalation",detail:"These escalations come from the Requirement policy snapshot, not from Deeper House."},
-    {id:"policy",count:items.filter(item=>item.policySource!=="PUBLISHED_STANDARD").length,title:"operating without a published Standard",detail:"Source truth created an obligation, but policy is not yet governed by a published Standard."},
+  const groups:Array<{id:string;count:number;title:string;detail:string;tone:DeeperHouseInsight["tone"]}>=[
+    {id:"active",count:items.length,title:`${items.length} required outcome${items.length===1?"":"s"} currently active`,detail:"The canonical Requirement engine is holding these outcomes until they are actually satisfied.",tone:"normal"},
+    {id:"progress",count:items.filter(item=>item.status==="IN_PROGRESS").length,title:"in progress",detail:"Work has started against these Requirements.",tone:"normal"},
+    {id:"verification",count:items.filter(item=>item.status==="WAITING_VERIFICATION").length,title:"awaiting verification",detail:"Work is submitted, but the required outcome is not yet considered true.",tone:"normal"},
+    {id:"rejected",count:items.filter(item=>item.status==="REJECTED").length,title:"rejected and requiring recovery",detail:"Verification failed; the Requirement remains active.",tone:"attention"},
+    {id:"escalated",count:items.filter(item=>item.escalation.level!=="NONE").length,title:"under explicit escalation",detail:"These escalations come from the Requirement policy snapshot, not from Deeper House.",tone:"attention"},
+    {id:"policy",count:items.filter(item=>item.policySource!=="PUBLISHED_STANDARD").length,title:"operating without a published Standard",detail:"Source truth created an obligation, but policy is not yet governed by a published Standard.",tone:"attention"},
   ];
-  return groups.filter(group=>group.id==="active"||group.count>0).map(group=>({id:group.id,tone:group.id==="rejected"||group.id==="escalated"||group.id==="policy"?"attention":"normal",kicker:"House OS is doing",title:group.id==="active"?group.title:`${group.count} ${group.title}`,detail:group.detail}));
+  return groups.filter(group=>group.id==="active"||group.count>0).map(group=>({id:group.id,tone:group.tone,kicker:"House OS is doing",title:group.id==="active"?group.title:`${group.count} ${group.title}`,detail:group.detail}));
 }
 
 function changeFor(event:OperationalEvent,requirements:Map<string,Requirement>):DeeperHouseChange{
@@ -92,6 +92,9 @@ export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement
 }
 
 export async function getDeeperHouseReadModel(){
-  const [queue,history,events]=await Promise.all([getControlQueue(),listRequirements({propertyId:PROPERTY_ID,activeOnly:false,limit:500}),listOperationalEvents({limit:40})]);
+  // Refresh/reconcile the canonical Requirement engine first, then read history so
+  // Deeper House never presents a stale pre-reconciliation interpretation.
+  const queue=await getControlQueue();
+  const [history,events]=await Promise.all([listRequirements({propertyId:PROPERTY_ID,activeOnly:false,limit:500}),listOperationalEvents({limit:40})]);
   return buildDeeperHouseReadModel(queue,history,events);
 }
