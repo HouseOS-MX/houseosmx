@@ -1,80 +1,69 @@
 "use client";
 
 import Link from "next/link";
-import {useMemo} from "react";
-import {useHouseAutomation} from "@/components/HouseAutomationRuntime";
-import type {HouseRequirement} from "@/domain/house-automation";
+import {useEffect,useMemo,useState} from "react";
 import styles from "./automation.module.css";
 
-const priorityClass=(item:HouseRequirement)=>item.priority==="CRITICAL"?styles.critical:item.priority==="AT_RISK"?styles.risk:item.priority==="ATTENTION"?styles.attention:"";
-const query=(key:string,value:string)=>`${key}=${encodeURIComponent(value)}`;
+type QueueItem={
+  requirementId:string;
+  source:string;
+  sourceRef:string;
+  observation:string;
+  owner:string;
+  requiredOutcome:string;
+  deadline:string;
+  priority:"CRITICAL"|"HIGH"|"NORMAL"|"LOW";
+  status:string;
+  verification:string;
+  standardId?:string;
+  standardVersion?:number;
+  policySource:"PUBLISHED_STANDARD"|"SOURCE_TRUTH"|"LEGACY_UNBOUND";
+  escalation:{level:string;reason:string;notify:string[];overdueMinutes:number|null;acknowledged:boolean};
+};
+type Queue={ok:true;asOf:string;items:QueueItem[];counts:{open:number;critical:number;high:number;escalated:number;unacknowledged:number}};
 
-function requirementHref(item:HouseRequirement){
-  const focus=item.taskId??item.sourceRef;
-  if(item.rule==="ROOM_CONDITION"||item.source==="ROOM")return `/operations/rooms?${query("focus",item.sourceRef)}`;
-  if(item.rule==="GUEST_FOLLOW_UP"||item.source==="GUEST")return `/operations/guest-care?${query("focus",item.sourceRef)}`;
-  if(item.rule==="EVENT_PREFLIGHT"||item.source==="EVENT")return `/operations/events?${query("focus",item.sourceRef)}`;
-  if(item.rule==="STANDARD_AUDIT"||item.source==="STANDARD")return `/operations/standards?${query("focus",item.sourceRef)}`;
-  if(item.source==="MAINTENANCE")return `/tools/maintenance?${query("focus",focus)}`;
-  if(item.source==="ROSTER_GAP")return `/tools/schedule?${query("focus",item.sourceRef)}`;
-  if(item.source==="PUBLISHED_ROSTER"||item.source==="GENERATED_PLAN")return `/app?${query("focus",focus)}`;
-  if(item.source==="RECOVERY")return `/operations?${query("focus",focus)}`;
-  return `/operations?${query("focus",focus)}`;
-}
-
-function requirementDestination(item:HouseRequirement){
-  if(item.rule==="ROOM_CONDITION"||item.source==="ROOM")return "Living house";
-  if(item.rule==="GUEST_FOLLOW_UP"||item.source==="GUEST")return "Guest care";
-  if(item.rule==="EVENT_PREFLIGHT"||item.source==="EVENT")return "Event command";
-  if(item.rule==="STANDARD_AUDIT"||item.source==="STANDARD")return "Standards + audits";
-  if(item.source==="MAINTENANCE")return "Maintenance";
-  if(item.source==="ROSTER_GAP")return "Schedule";
-  if(item.source==="PUBLISHED_ROSTER"||item.source==="GENERATED_PLAN")return "Front Desk / active work";
-  return "Command center";
-}
-
-function definitionHref(value:string){
-  const text=value.toLowerCase();
-  if(text.includes("assignment")||text.includes("owner")||text.includes("roster"))return "/tools/schedule";
-  if(text.includes("event")||text.includes("readiness"))return "/tools/events";
-  if(text.includes("maintenance"))return "/tools/maintenance";
-  return "/tools/standards";
-}
+const priorityClass=(item:QueueItem)=>item.priority==="CRITICAL"?styles.critical:item.priority==="HIGH"?styles.risk:"";
 
 export default function AutomationPage(){
-  const {requirements,summary}=useHouseAutomation();
-  const missingDefinitions=useMemo(()=>Array.from(new Set(requirements.flatMap(item=>item.missingDefinitions))).sort(),[requirements]);
+  const [queue,setQueue]=useState<Queue|null>(null);
+  const [error,setError]=useState("");
+  useEffect(()=>{let active=true;const load=()=>fetch("/api/control/queue",{cache:"no-store"}).then(async response=>{const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||"Requirement engine unavailable");if(active){setQueue(data as Queue);setError("")}}).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Requirement engine unavailable")});void load();const timer=window.setInterval(()=>void load(),60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
+  const requirements=queue?.items||[];
+  const policyGaps=useMemo(()=>requirements.filter(item=>item.policySource!=="PUBLISHED_STANDARD"),[requirements]);
+  const awaitingVerification=useMemo(()=>requirements.filter(item=>item.status==="WAITING_VERIFICATION").length,[requirements]);
+
   return <div className={styles.page}>
-    <header className={styles.head}><div><div className={styles.eyebrow}>Deeper House · requirement engine</div><h1>Automation console</h1><p>House OS interprets recorded operating state into explicit required outcomes. Click any Requirement to open the operating source that created it. House still does not invent deadlines, acceptance criteria or escalation thresholds that Operations has not defined.</p></div></header>
+    <header className={styles.head}><div><div className={styles.eyebrow}>Deeper House · canonical Requirement engine</div><h1>Automation console</h1><p>This console is a read model of the same Requirements used by Control Queue. It does not derive a second set of work, priorities or deadlines. Source truth creates context; published Standards define policy; Requirements remain the canonical obligation.</p></div></header>
 
     <section className={styles.metrics}>
-      <div className={styles.metric}><span>Active requirements</span><b>{summary.total}</b></div>
-      <div className={styles.metric}><span>Critical + at risk</span><b>{summary.critical+summary.atRisk}</b></div>
-      <div className={styles.metric}><span>Awaiting verification</span><b>{summary.awaitingVerification}</b></div>
-      <div className={styles.metric}><span>Missing definitions</span><b>{summary.missingDefinitions}</b></div>
+      <div className={styles.metric}><span>Active requirements</span><b>{queue?.counts.open??"—"}</b></div>
+      <div className={styles.metric}><span>Critical + high</span><b>{queue?(queue.counts.critical+queue.counts.high):"—"}</b></div>
+      <div className={styles.metric}><span>Awaiting verification</span><b>{queue?awaitingVerification:"—"}</b></div>
+      <div className={styles.metric}><span>Without published policy</span><b>{queue?policyGaps.length:"—"}</b></div>
     </section>
 
+    {error&&<section className={styles.panel}><div className={styles.empty}>{error}</div></section>}
     <div className={styles.grid}>
       <section className={styles.panel}>
-        <div className={styles.panelHead}><h2>Required outcomes</h2><span>Click a Requirement to open its source</span></div>
-        {requirements.length?requirements.slice(0,40).map(item=><Link className={styles.requirementLink} href={requirementHref(item)} key={item.id} aria-label={`Open ${item.title} in ${requirementDestination(item)}`}>
+        <div className={styles.panelHead}><h2>Required outcomes</h2><span>Canonical Requirements · exact drill-down</span></div>
+        {requirements.length?requirements.slice(0,40).map(item=><Link className={styles.requirementLink} href={`/operations/requirements/${encodeURIComponent(item.requirementId)}`} key={item.requirementId} aria-label={`Open Requirement ${item.observation}`}>
           <article className={styles.requirement}>
-            <div className={styles.row}><div><div className={styles.eyebrow}>{item.rule.replaceAll("_"," ")} · {item.source.replaceAll("_"," ")}</div><div className={styles.title}>{item.title}</div></div><span className={`${styles.badge} ${priorityClass(item)}`}>{item.priority.replaceAll("_"," ")} · {item.status.replaceAll("_"," ")}</span></div>
-            <div className={styles.meta}><div><span>Owner</span><b>{item.owner}</b></div><div><span>Deadline</span><b>{item.deadline}</b></div><div><span>Verification</span><b>{item.verificationPolicy?.replaceAll("_"," ")||"Not configured"}</b></div></div>
+            <div className={styles.row}><div><div className={styles.eyebrow}>{item.source.replaceAll("_"," ")} · {item.policySource.replaceAll("_"," ")}</div><div className={styles.title}>{item.observation}</div></div><span className={`${styles.badge} ${priorityClass(item)}`}>{item.priority.replaceAll("_"," ")} · {item.status.replaceAll("_"," ")}</span></div>
+            <div className={styles.meta}><div><span>Owner</span><b>{item.owner||"Unassigned"}</b></div><div><span>Deadline</span><b>{item.deadline||"Not configured"}</b></div><div><span>Verification</span><b>{item.verification?.replaceAll("_"," ")||"Not configured"}</b></div></div>
             <p className={styles.outcome}><strong>Required outcome:</strong> {item.requiredOutcome}</p>
-            <p className={styles.reason}>{item.reason}</p>
-            {item.missingDefinitions.length>0&&<ul className={styles.missing}>{item.missingDefinitions.map(value=><li key={value}>{value}</li>)}</ul>}
-            <div className={styles.openSource}><span>Open source</span><b>{requirementDestination(item)} →</b></div>
+            <p className={styles.reason}>{item.standardId?`Published Standard ${item.standardId}${item.standardVersion?` · v${item.standardVersion}`:""}`:"No published Standard is bound to this Requirement."}</p>
+            {item.escalation.level!=="NONE"&&<ul className={styles.missing}><li>{item.escalation.reason}{item.escalation.notify.length?` · notify ${item.escalation.notify.join(", ")}`:""}</li></ul>}
+            <div className={styles.openSource}><span>Open Requirement</span><b>Outcome + evidence + history →</b></div>
           </article>
-        </Link>):<div className={styles.empty}>No unresolved House OS requirement is currently recorded. This does not mean every external operating condition is clear; the engine only evaluates state House OS currently knows.</div>}
+        </Link>):queue?<div className={styles.empty}>No unresolved canonical Requirement is currently recorded.</div>:<div className={styles.empty}>Reading canonical Requirements…</div>}
       </section>
 
       <aside className={styles.panel}>
-        <div className={styles.panelHead}><h2>Automation model</h2><span>v1 backbone</span></div>
-        <div className={styles.chain}>STATE<br/>↓<br/>INTERPRETATION<br/>↓<br/>REQUIRED OUTCOME<br/>↓<br/>OWNER<br/>↓<br/>WORK<br/>↓<br/>VERIFICATION<br/>↓<br/>ESCALATION<br/>↓<br/>LEARNING</div>
-        <div className={styles.note}><strong>Current boundary:</strong> the engine derives Requirements from recorded tasks, exceptions, room conditions, due guest follow-ups, event preflight risks and standard audits. Clicking a Requirement now takes you to the module that owns the underlying truth.</div>
-        <div className={styles.panelHead}><h2>Definitions still needed</h2><span>{missingDefinitions.length}</span></div>
-        {missingDefinitions.length?<div className={styles.definitionLinks}>{missingDefinitions.map(value=><Link href={definitionHref(value)} className={styles.definitionLink} key={value}><span>{value}</span><b>Configure →</b></Link>)}</div>:<div className={styles.empty}>No missing rule is exposed by the current active requirements.</div>}
+        <div className={styles.panelHead}><h2>Execution model</h2><span>one engine</span></div>
+        <div className={styles.chain}>TRUTH<br/>↓<br/>STANDARD<br/>↓<br/>REQUIREMENT<br/>↓<br/>WORK<br/>↓<br/>EVIDENCE<br/>↓<br/>VERIFICATION<br/>↓<br/>OUTCOME<br/>↓<br/>HISTORY<br/>↓<br/>LEARNING</div>
+        <div className={styles.note}><strong>Canonical boundary:</strong> this page no longer invents room recovery deadlines, priority bands, guest follow-up escalation or event consequences. Those decisions must come from the Requirement's published Standard snapshot.</div>
+        <div className={styles.panelHead}><h2>Policy gaps</h2><span>{queue?policyGaps.length:"—"}</span></div>
+        {policyGaps.length?<div className={styles.definitionLinks}>{policyGaps.slice(0,12).map(item=><Link href={`/operations/requirements/${encodeURIComponent(item.requirementId)}`} className={styles.definitionLink} key={item.requirementId}><span>{item.observation}</span><b>Inspect →</b></Link>)}</div>:queue?<div className={styles.empty}>Every active Requirement is currently bound to a published Standard.</div>:<div className={styles.empty}>Reading policy state…</div>}
       </aside>
     </div>
   </div>;
