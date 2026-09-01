@@ -14,6 +14,14 @@ type ParrotToday={
  topItems:Array<{name:string;quantity:number;revenue:number;category:string|null}>;
  coverage:{ordersFetched:number;itemsFetched:number;truncated:boolean;rateLimitRemaining:number|null};
 };
+type ParrotWeek={
+ ok:true;source:"parrot";asOf:string;freshness:"LIVE"|"STALE";warning?:string;
+ week:{weekNumber:number;weekYear:number;monday:string;sunday:string;label:string};
+ summary:{revenue:number;grossSales:number;discounts:number;orders:number;itemsSold:number;averageOrder:number;bestDay:string|null;bestDayRevenue:number;samePointLastWeekRevenue:number;vsSamePointLastWeekPct:number|null;lastFullWeekRevenue:number};
+ days:Array<{date:string;day:string;status:"COMPLETE"|"LIVE"|"FUTURE";revenue:number;grossSales:number;discounts:number;orders:number;itemsSold:number;averageOrder:number}>;
+ comparison:{monday:string;sunday:string;through:string;label:string};
+ coverage:{ordersFetched:number;itemsFetched:number;previousWeekOrdersFetched:number;truncated:boolean;rateLimitRemaining:number|null};
+};
 
 type InventoryItem={
  uuid:string;name:string;category:string|null;lastCountDate:string|null;
@@ -38,6 +46,8 @@ export default function BarPage(){
  const {state,addAudit}=useHouseRuntime();
  const [parrot,setParrot]=useState<ParrotToday|null>(null);
  const [parrotError,setParrotError]=useState("");
+ const [weekData,setWeekData]=useState<ParrotWeek|null>(null);
+ const [weekError,setWeekError]=useState("");
  const [inventory,setInventory]=useState<InventorySnapshot|null>(null);
  const [inventoryError,setInventoryError]=useState("");
  const pf=state.eventPreflight;
@@ -49,6 +59,7 @@ export default function BarPage(){
  const quick=(type:string)=>addAudit("BAR",`${type} quick action opened from Bar Dashboard`,"Bar");
 
  useEffect(()=>{let active=true;const load=()=>{fetch("/api/integrations/parrot/today",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Parrot unavailable.");if(active){setParrot(payload as ParrotToday);setParrotError("")}}).catch(error=>{if(active)setParrotError(error instanceof Error?error.message:"Parrot unavailable.")})};load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
+ useEffect(()=>{let active=true;const load=()=>{fetch("/api/integrations/parrot/week",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Parrot weekly performance unavailable.");if(active){setWeekData(payload as ParrotWeek);setWeekError("")}}).catch(error=>{if(active)setWeekError(error instanceof Error?error.message:"Parrot weekly performance unavailable.")})};load();const timer=window.setInterval(load,5*60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
  useEffect(()=>{let active=true;const load=()=>{fetch("/api/integrations/parrot/inventory",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Parrot inventory unavailable.");if(active){setInventory(payload as InventorySnapshot);setInventoryError("")}}).catch(error=>{if(active)setInventoryError(error instanceof Error?error.message:"Parrot inventory unavailable.")})};load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
 
  const inventoryMix=useMemo(()=>{
@@ -64,10 +75,11 @@ export default function BarPage(){
 
  const sourceLabel=parrot?`PARROT ${parrot.freshness}`:parrotError?"PARROT UNAVAILABLE":"CONNECTING TO PARROT";
  const asOf=parrot?new Date(parrot.asOf).toLocaleTimeString("en-US",{timeZone:"America/Mexico_City",hour:"numeric",minute:"2-digit"}):null;
- const week=operatingWeek(parrot?.date||state.operatingDate);
+ const week=weekData?.week||operatingWeek(parrot?.date||state.operatingDate);
+ const weekDelta=weekData?.summary.vsSamePointLastWeekPct;
 
  return <div className="page bar-page"><div className="pagehead"><div><div className="eyebrow">Bar operating console · REAL DATA ONLY</div><h1>Bar dashboard</h1></div><div className="right">{week.label}<br/>{sourceLabel}{asOf?` · ${asOf}`:""} · Apapacho main register + additional register</div></div><div className="grid">
- <section className="card bar-service"><div className="cardhead"><h3>Current bar week</h3><span>MONDAY → SUNDAY</span></div><div className="manager-grid"><div><span>Week number</span><b>WEEK {week.weekNumber}</b><small>ISO week · {week.weekYear}</small></div><div><span>Monday</span><b>{week.monday}</b><small>week opens</small></div><div><span>Sunday</span><b>{week.sunday}</b><small>week closes</small></div><div><span>Reporting period</span><b>{week.label}</b><small>Bar reporting always follows Monday through Sunday.</small></div></div></section>
+ <section className="card bar-service"><div className="cardhead"><h3>{weekData?`Week ${week.weekNumber} performance`:"Current bar week"}</h3><span>{weekData?`PARROT ${weekData.freshness} · MONDAY → SUNDAY`:"MONDAY → SUNDAY"}</span></div>{weekData?<><div className="manager-grid"><div><span>Sales this week</span><b>{money.format(weekData.summary.revenue)}</b><small>{week.monday} → now · net finished-order revenue</small></div><div><span>Vs same point last week</span><b>{weekDelta===null?"—":`${weekDelta>=0?"+":""}${weekDelta}%`}</b><small>{money.format(weekData.summary.samePointLastWeekRevenue)} at the equivalent point last week</small></div><div><span>Orders this week</span><b>{weekData.summary.orders}</b><small>finished Parrot orders</small></div><div><span>Average order</span><b>{money.format(weekData.summary.averageOrder)}</b><small>week net revenue / finished orders</small></div></div><div className="divider"/><div className="manager-grid"><div><span>POS items sold</span><b>{weekData.summary.itemsSold}</b><small>active item quantity · not assumed to equal drinks</small></div><div><span>Last full week</span><b>{money.format(weekData.summary.lastFullWeekRevenue)}</b><small>{weekData.comparison.monday} → {weekData.comparison.sunday}</small></div><div><span>Best day so far</span><b>{weekData.summary.bestDay?money.format(weekData.summary.bestDayRevenue):"—"}</b><small>{weekData.summary.bestDay||"No finished sales yet"}</small></div><div><span>Discounts this week</span><b>{money.format(weekData.summary.discounts)}</b><small>gross {money.format(weekData.summary.grossSales)}</small></div></div><div className="divider"/><div>{weekData.days.map(day=><div className="now-row" key={day.date}><span className="markstate">{day.day}</span><div><b>{day.date}</b><p>{day.status==="FUTURE"?"Week has not reached this day yet.":`${day.orders} finished order${day.orders===1?"":"s"} · ${day.itemsSold} POS item${day.itemsSold===1?"":"s"}`}</p></div><span className="due">{day.status==="FUTURE"?"—":money.format(day.revenue)} · {day.status}</span></div>)}</div><p className="policy"><strong>Comparison rule:</strong> the percentage compares this week only to the same elapsed point last week. Last full week is shown separately so a partial current week is never compared to seven completed days.</p>{weekData.warning&&<p className="policy">{weekData.warning}</p>}</>:<p className="policy">{weekError||`Loading Parrot performance for ${week.label}.`}</p>}</section>
  <section className="card bar-hero"><div className="lead"><span>Bar readiness</span><b>{readiness}</b><small>{entries.length?`${ready}/${entries.length} recorded preflight items ready`:"No live preflight record"}</small></div><div><span>Revenue</span><b>{parrot?money.format(parrot.summary.revenue):NOT_AVAILABLE_YET}</b><small>{parrot?"Parrot · finished orders · net after discounts":"Parrot POS connecting"}</small></div><div><span>Orders</span><b>{parrot?parrot.summary.finishedOrders:NOT_AVAILABLE_YET}</b><small>{parrot?"finished POS orders":"Parrot POS connecting"}</small></div><div><span>Items sold</span><b>{parrot?parrot.summary.itemsSold:NOT_AVAILABLE_YET}</b><small>{parrot?"active POS item quantity · not assumed to be drinks":"transaction feed required"}</small></div><div><span>Avg order</span><b>{parrot?money.format(parrot.summary.averageOrder):NOT_AVAILABLE_YET}</b><small>{parrot?"net revenue / finished orders":"transaction feed required"}</small></div><div><span>Discounts</span><b>{parrot?money.format(parrot.summary.discounts):NOT_AVAILABLE_YET}</b><small>{parrot?`gross ${money.format(parrot.summary.grossSales)}`:"POS source required"}</small></div></section>
 
  {parrot?.warning&&<section className="card bar-now"><div className="cardhead"><h3>Parrot sync</h3><span>STALE FALLBACK</span></div><p className="policy">{parrot.warning}. Last successful values remain visible and are explicitly marked stale.</p></section>}
