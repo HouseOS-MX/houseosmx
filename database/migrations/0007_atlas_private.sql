@@ -3,7 +3,7 @@
 -- by House OS server routes after validating the current House OS session.
 
 create table if not exists public.houseos_atlas_access (
-  user_id text primary key references public.houseos_users(id) on delete cascade,
+  user_id uuid primary key references public.houseos_users(id) on delete cascade,
   enabled boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -11,7 +11,7 @@ create table if not exists public.houseos_atlas_access (
 
 create table if not exists public.houseos_atlas_threads (
   id uuid primary key,
-  owner_user_id text not null references public.houseos_users(id) on delete cascade,
+  owner_user_id uuid not null references public.houseos_users(id) on delete cascade,
   title text not null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -23,7 +23,7 @@ create index if not exists houseos_atlas_threads_owner_updated_idx
 create table if not exists public.houseos_atlas_messages (
   id uuid primary key,
   thread_id uuid not null references public.houseos_atlas_threads(id) on delete cascade,
-  owner_user_id text not null references public.houseos_users(id) on delete cascade,
+  owner_user_id uuid not null references public.houseos_users(id) on delete cascade,
   role text not null check (role in ('user','assistant')),
   content text not null,
   context_json jsonb not null default '{}'::jsonb,
@@ -37,7 +37,7 @@ create index if not exists houseos_atlas_messages_owner_time_idx
 
 create table if not exists public.houseos_atlas_memories (
   id uuid primary key,
-  owner_user_id text not null references public.houseos_users(id) on delete cascade,
+  owner_user_id uuid not null references public.houseos_users(id) on delete cascade,
   kind text not null check (kind in ('NOTE','PRINCIPLE','DECISION','WATCH')),
   content text not null,
   active boolean not null default true,
@@ -50,7 +50,7 @@ create index if not exists houseos_atlas_memories_owner_active_idx
 
 create table if not exists public.houseos_atlas_action_log (
   id uuid primary key,
-  owner_user_id text not null references public.houseos_users(id) on delete cascade,
+  owner_user_id uuid not null references public.houseos_users(id) on delete cascade,
   thread_id uuid references public.houseos_atlas_threads(id) on delete set null,
   tool_name text not null,
   arguments_json jsonb not null default '{}'::jsonb,
