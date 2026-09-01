@@ -2,6 +2,7 @@ import {apapacho} from "@/config/properties/apapacho";
 import {getSharedDocument} from "@/server/house-store";
 import {getRetainedControlQueue} from "@/server/control-engine";
 import {getDeeperHouseReadModel} from "@/server/deeper-house";
+import {getRevenueStrategyReadModel} from "@/server/revenue-strategy";
 import {listOperationalEvents,listRequirements} from "@/server/binding-store";
 import {listAtlasMemories,saveAtlasMemory,type AtlasMemory} from "@/server/atlas-store";
 
@@ -24,6 +25,7 @@ export const atlasToolDefinitions=[
   {type:"function",name:"get_operational_history",description:"Read recent permanent Operational Events. Supply entity_type/entity_id when narrowing to a room, person, Requirement or other entity; use empty strings for no filter.",parameters:{type:"object",properties:{entity_type:{type:"string"},entity_id:{type:"string"},limit:{type:"integer","minimum":1,"maximum":100}},required:["entity_type","entity_id","limit"],additionalProperties:false},strict:true},
   {type:"function",name:"get_recent_changes",description:"Read the most recent permanent Operational Events across House OS.",parameters:{type:"object",properties:{limit:{type:"integer","minimum":1,"maximum":50}},required:["limit"],additionalProperties:false},strict:true},
   {type:"function",name:"get_learning_patterns",description:"Read the transparent repetition/pattern counts currently surfaced by Deeper House. These are observations, not invented thresholds.",parameters:{type:"object",properties:{},required:[],additionalProperties:false},strict:true},
+  {type:"function",name:"get_revenue_opportunities",description:"Read the published Apapacho Revenue Standard, the forward Cloudbeds inventory scan, upgrade opportunities and special-event release checkpoints. This tool is read-only and never changes reservations, rates or inventory.",parameters:{type:"object",properties:{},required:[],additionalProperties:false},strict:true},
   {type:"function",name:"get_private_memories",description:"Read the owner's private Atlas notes, principles, decisions and watch items.",parameters:{type:"object",properties:{},required:[],additionalProperties:false},strict:true},
   {type:"function",name:"save_private_memory",description:"Save a private Atlas memory. Use ONLY when the owner explicitly asks Atlas to remember, save, note, track or watch something. This never changes canonical House OS state.",parameters:{type:"object",properties:{kind:{type:"string",enum:["NOTE","PRINCIPLE","DECISION","WATCH"]},content:{type:"string"}},required:["kind","content"],additionalProperties:false},strict:true},
 ] as const;
@@ -63,6 +65,7 @@ export async function executeAtlasTool(name:string,args:Record<string,unknown>,o
   }
   if(name==="get_recent_changes")return listOperationalEvents({limit:Math.max(1,Math.min(Number(args.limit)||20,50))});
   if(name==="get_learning_patterns"){const model=await getDeeperHouseReadModel();return model.patterns;}
+  if(name==="get_revenue_opportunities")return getRevenueStrategyReadModel();
   if(name==="get_private_memories")return listAtlasMemories(ownerUserId,50);
   if(name==="save_private_memory")return saveAtlasMemory(ownerUserId,clean(args.kind) as AtlasMemory["kind"],clean(args.content));
   throw new Error(`Atlas tool is not available: ${name}`);
