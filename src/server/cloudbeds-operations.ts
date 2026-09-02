@@ -21,7 +21,6 @@ function clock(value:string|null){
 const clockMinutes=(value:string)=>{const [h,m]=value.split(":").map(Number);return h*60+m};
 const mappedLocation=(mapping:ReturnType<typeof mapCloudbedsUnit>,fallback:string)=>mapping.houseRoomNumber&&mapping.houseRoomName?`Room ${String(mapping.houseRoomNumber).padStart(2,"0")} · ${mapping.houseRoomName}${mapping.bedNumber?` · Bed ${mapping.bedNumber}`:""}`:fallback;
 const pendingArrival=(stay:CloudbedsStay)=>!["checked_in","checked_out"].includes(stay.status.toLowerCase());
-const dirtyCondition=(value:string)=>value.trim().toLowerCase()==="dirty";
 
 type ArrivalUnit={stay:CloudbedsStay;unit:CloudbedsAssignedUnit;arrivalTime:string|null;deadline:string;etaKnown:boolean};
 
@@ -144,70 +143,10 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot):C
     }
   }
 
-  // Readiness is a property of the physical bed, not of an arrival. A bed that
-  // Cloudbeds reports as vacant + dirty enters the same clean → submit → verify
-  // lifecycle even when no checkout or next guest is attached to that bed.
-  let vacantDirtyGenerated=0;
-  for(const hk of snapshot.housekeeping){
-    if(hk.roomOccupied||hk.roomBlocked||!dirtyCondition(hk.roomCondition)||turnoverByRoom.has(hk.roomID))continue;
-    const mapping=mapCloudbedsUnit(hk.roomID,hk.roomName);
-    const mapped=mapping.confidence!=="UNMAPPED";
-    const next=arrivalsByRoom.get(hk.roomID)?.[0];
-    if(!mapped){
-      reconciliationRows.push({
-        id:`vacant-dirty-reconcile-${snapshot.date}-${hk.roomID}`,
-        kind:"RECONCILE",
-        readinessReason:"VACANT_DIRTY",
-        reservationID:`HOUSEKEEPING-${hk.roomID}`,
-        guestName:"Vacant dirty inventory",
-        roomID:hk.roomID,
-        roomName:hk.roomName,
-        units:1,
-        priority:"UNASSIGNED",
-        ownerFunction:"Front Desk",
-        dueAt:"Reconcile now",
-        outcome:`Map vacant-dirty Cloudbeds unit ${hk.roomName} (${hk.roomID}) to its exact House OS room/bed before Cleaning acts on it.`,
-        evidence:"Cloudbeds housekeeping reports vacant dirty",
-        mappingConfidence:"UNMAPPED",
-        housekeepingCondition:hk.roomCondition,
-        roomOccupied:hk.roomOccupied,
-        roomBlocked:hk.roomBlocked,
-      });
-      continue;
-    }
-    const location=mappedLocation(mapping,hk.roomName);
-    turnoverByRoom.set(hk.roomID,{
-      id:`turnover-${snapshot.date}-${hk.roomID}`,
-      kind:"TURNOVER",
-      readinessReason:"VACANT_DIRTY",
-      reservationID:`HOUSEKEEPING-${hk.roomID}`,
-      guestName:"Vacant dirty inventory",
-      roomID:hk.roomID,
-      roomName:hk.roomName,
-      units:1,
-      priority:next?"SAME_DAY_ARRIVAL":"STANDARD",
-      ownerFunction:"Cleaning",
-      dueAt:next?(next.etaKnown?`Before ${next.deadline}`:`Before ${DEFAULT_CHECKIN} · ETA unknown`):"Today",
-      outcome:`${location} is cleaned, submitted for inspection, independently verified, and reaches VERIFIED READY before release to inventory.`,
-      evidence:"Cloudbeds housekeeping reports vacant dirty",
-      nextGuest:next?.stay.guestName,
-      nextArrivalTime:next?.arrivalTime,
-      arrivalDeadline:next?.deadline??null,
-      etaKnown:next?.etaKnown??false,
-      houseRoomId:mapping.houseRoomId,
-      houseRoomNumber:mapping.houseRoomNumber,
-      houseRoomName:mapping.houseRoomName,
-      floor:mapping.floor,
-      turnoverRouteOrder:mapping.turnoverRouteOrder,
-      bedNumber:mapping.bedNumber,
-      mappingConfidence:mapping.confidence,
-      housekeepingCondition:hk.roomCondition,
-      roomOccupied:hk.roomOccupied,
-      roomBlocked:hk.roomBlocked,
-    });
-    vacantDirtyGenerated+=1;
-  }
-
+  // Apapacho does not maintain Cloudbeds housekeeping condition as an operational
+  // workflow. Therefore vacant + dirty is informational only and must never create
+  // turnover work. A confirmed departure is the authoritative turnover trigger.
+  const vacantDirtyGenerated=0;
   const turnover=[...turnoverByRoom.values(),...reconciliationRows];
   const turnoverRoomIDs=new Set(turnover.filter(x=>x.kind==="TURNOVER"&&x.roomID).map(x=>x.roomID as string));
   const arrivalReadiness:CloudbedsWorkItem[]=[];
@@ -272,7 +211,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot):C
   turnover.sort(compareCloudbedsTurnoverRoute);
   arrivalReadiness.sort(compareCloudbedsWork);
 
-  const departureTurnovers=turnover.filter(x=>x.kind==="TURNOVER"&&x.readinessReason!=="VACANT_DIRTY");
+  const departureTurnovers=turnover.filter(x=>x.kind==="TURNOVER");
   const sameDayTurnarounds=departureTurnovers.filter(x=>x.priority==="SAME_DAY_ARRIVAL").length;
   const unassignedDepartures=turnover.filter(x=>x.kind==="RECONCILE"&&x.readinessReason==="DEPARTURE").length;
   const unassignedArrivals=arrivalReadiness.filter(x=>x.kind==="RECONCILE").length;
@@ -300,12 +239,12 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot):C
     turnover,
     arrivalReadiness,
     policy:{
-      cloudbeds:"Reservation, assignment and housekeeping source of truth",
-      houseOS:"Operational ownership, verification and release source of truth",
+      cloudbeds:"Reservation, assignment, occupancy and block source of truth. Housekeeping condition is informational at Apapacho.",
+      houseOS:"Operational ownership, cleaning state, verification and release source of truth",
       priority:"Readiness route is urgency aware. Beds with a same-day arrival outrank normal work; within the same urgency band, Cleaning follows the property's floor and physical route order. Known ETAs use the guest ETA; unknown ETAs default to the 14:00 check-in deadline.",
-      lifecycle:"Departure state is reconciled per physical stay/unit, not per reservation header. A confirmed departed unit enters the readiness cycle. Independently, any mapped bed that Cloudbeds reports vacant + dirty also enters the readiness cycle even with no arrival attached. Every such bed must be cleaned, submitted and verified before it is considered VERIFIED READY.",
+      lifecycle:"Departure state is reconciled per physical stay/unit, not per reservation header. Only a confirmed departed unit enters the turnover readiness cycle. Cloudbeds housekeeping condition alone never creates or reopens turnover work at Apapacho. Cleaning, submission and independent verification live in House OS.",
       writeBoundary:"Read-only: House OS does not modify Cloudbeds reservations or guest records.",
-      inventoryBoundary:"Readiness work keeps one stable identity per mapped physical Cloudbeds accommodation unit per operating date. Arrival demand changes urgency, not whether a cleaned bed requires verification.",
+      inventoryBoundary:"Readiness work keeps one stable identity per mapped physical Cloudbeds accommodation unit per operating date. Arrival demand changes urgency. A new confirmed departure creates new turnover demand; housekeeping flags do not.",
     },
   };
 }
