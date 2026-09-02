@@ -1,0 +1,35 @@
+"use client";
+
+import {peakDrinkHour,type BarHourlyDrinkMix} from "@/domain/bar-drink-mix";
+
+export function BarHourlyMixChart({rows}: {rows:BarHourlyDrinkMix[]}){
+  if(!rows.length)return <p className="policy">No hourly sold-item data is available for this service date yet.</p>;
+  const width=720,height=250,left=42,right=18,top=20,bottom=48;
+  const plotWidth=width-left-right,plotHeight=height-top-bottom;
+  const maxValue=Math.max(1,...rows.flatMap(row=>[row.beer,row.other]));
+  const x=(index:number)=>rows.length===1?left+plotWidth/2:left+(index/(rows.length-1))*plotWidth;
+  const y=(value:number)=>top+plotHeight-(value/maxValue)*plotHeight;
+  const points=(key:"beer"|"other")=>rows.map((row,index)=>`${x(index)},${y(row[key])}`).join(" ");
+  const peak=peakDrinkHour(rows);
+  const grid=[0,.25,.5,.75,1];
+  return <div style={{width:"100%"}}>
+    <div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap",marginBottom:8}}>
+      <div style={{display:"flex",gap:14,alignItems:"center",font:"8px var(--mono)",textTransform:"uppercase"}}>
+        <span style={{display:"inline-flex",gap:6,alignItems:"center"}}><i style={{width:18,borderTop:"2px solid var(--green)"}}/>Beer</span>
+        <span style={{display:"inline-flex",gap:6,alignItems:"center"}}><i style={{width:18,borderTop:"2px solid var(--ink)"}}/>Everything else</span>
+      </div>
+      <b style={{font:"9px var(--mono)"}}>{peak?`PEAK ${peak.hour} · ${peak.beer+peak.other} ITEMS`:"PEAK —"}</b>
+    </div>
+    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Hourly drinks sold: beer compared with everything else" style={{width:"100%",height:"auto",display:"block",overflow:"visible"}}>
+      {grid.map(step=>{const gy=top+plotHeight-step*plotHeight;return <g key={step}><line x1={left} x2={width-right} y1={gy} y2={gy} stroke="var(--line)" strokeWidth="1"/><text x={left-8} y={gy+3} textAnchor="end" fill="var(--muted)" fontSize="8" fontFamily="var(--mono)">{Math.round(maxValue*step)}</text></g>})}
+      <polyline points={points("other")} fill="none" stroke="var(--ink)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"/>
+      <polyline points={points("beer")} fill="none" stroke="var(--green)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round"/>
+      {rows.map((row,index)=><g key={row.hour}>
+        <circle cx={x(index)} cy={y(row.other)} r="3" fill="var(--paper2)" stroke="var(--ink)" strokeWidth="1.5"/>
+        <circle cx={x(index)} cy={y(row.beer)} r="3" fill="var(--paper2)" stroke="var(--green)" strokeWidth="1.5"/>
+        <text x={x(index)} y={height-20} textAnchor="middle" fill="var(--muted)" fontSize="8" fontFamily="var(--mono)">{row.hour}</text>
+      </g>)}
+    </svg>
+    <p className="policy" style={{margin:"4px 0 0"}}>Counts are active Parrot sold-item quantities grouped by Mexico City clock hour. Beer is matched against Parrot inventory products categorized as Cerveza/Beer, with conservative beer-name fallbacks; every unclassified sold item stays in Everything else.</p>
+  </div>;
+}
