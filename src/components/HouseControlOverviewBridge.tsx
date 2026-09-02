@@ -6,6 +6,7 @@ import {usePathname} from "next/navigation";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
 import {HouseControlInstrument} from "@/components/HouseControlInstrument";
+import {exceptionAffectsHouseState} from "@/domain/exception-lifecycle";
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
 import {workRisk,type CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
@@ -17,27 +18,47 @@ export function HouseControlOverviewBridge(){
  const {state}=useHouseRuntime();
  const {state:tools}=useToolsRuntime();
  const [host,setHost]=useState<HTMLElement|null>(null);
+ const [legacyIndicator,setLegacyIndicator]=useState<HTMLElement|null>(null);
  const [pms,setPms]=useState<LivePms|null>(null),[pmsFailed,setPmsFailed]=useState(false);
  const [workQueue,setWorkQueue]=useState<CloudbedsWorkQueue|null>(null);
  const sharedDate=workQueue?.date||state.operatingDate;
+ const operatingDate=pms?.date||sharedDate;
  const {work:workState}=useCloudbedsWorkState(sharedDate);
  const blockedUnitIDs=useMemo(()=>openBedBlockUnitIds(state.guestCases),[state.guestCases]);
 
  useEffect(()=>{
-  if(pathname!=="/operations/overview"){setHost(current=>{current?.remove();return null});return;}
+  if(pathname!=="/operations/overview"){
+   setLegacyIndicator(current=>{if(current)current.style.display="";return null});
+   setHost(current=>{current?.remove();return null});
+   return;
+  }
   let disposed=false,frame=0;
   const sync=()=>{
    if(disposed)return;
    const grid=document.querySelector<HTMLElement>(".overview311 .grid");
-   const first=grid?.querySelector<HTMLElement>(":scope > section.card, :scope > .card");
-   if(!grid||!first){frame=window.requestAnimationFrame(sync);return;}
+   const houseCard=grid?.querySelector<HTMLElement>(":scope > section.card, :scope > .card");
+   const cardHead=houseCard?.querySelector<HTMLElement>(":scope > .cardhead");
+   const status=cardHead?.nextElementSibling as HTMLElement|null;
+   if(!houseCard||!status){frame=window.requestAnimationFrame(sync);return;}
+   const old=status.children.item(1) as HTMLElement|null;
+   if(old){old.style.display="none";setLegacyIndicator(current=>current===old?current:(current&&(current.style.display=""),old));}
    setHost(current=>{
-    if(current?.isConnected&&current.previousElementSibling===first)return current;
-    current?.remove();const node=document.createElement("div");node.className="house-control-overview-host311";node.style.gridColumn="1 / -1";first.insertAdjacentElement("afterend",node);return node;
+    if(current?.isConnected&&current.parentElement===status)return current;
+    current?.remove();
+    const node=document.createElement("div");
+    node.className="house-control-inline-host311";
+    node.style.marginLeft="auto";
+    node.style.flex="0 0 auto";
+    status.appendChild(node);
+    return node;
    });
   };
   const observer=new MutationObserver(sync);observer.observe(document.body,{childList:true,subtree:true});sync();
-  return()=>{disposed=true;observer.disconnect();if(frame)window.cancelAnimationFrame(frame);setHost(current=>{current?.remove();return null});};
+  return()=>{
+   disposed=true;observer.disconnect();if(frame)window.cancelAnimationFrame(frame);
+   setLegacyIndicator(current=>{if(current)current.style.display="";return null});
+   setHost(current=>{current?.remove();return null});
+  };
  },[pathname]);
 
  useEffect(()=>{
@@ -51,7 +72,7 @@ export function HouseControlOverviewBridge(){
  },[pathname]);
 
  if(pathname!=="/operations/overview"||!host)return null;
- const activeExceptions=state.exceptions.filter(item=>item.status!=="RESOLVED"&&["HIGH","CRITICAL"].includes(item.severity));
+ const activeExceptions=state.exceptions.filter(item=>exceptionAffectsHouseState(item,operatingDate)&&["HIGH","CRITICAL"].includes(item.severity));
  const criticalExceptions=activeExceptions.filter(item=>item.severity==="CRITICAL");
  const activeMaintenance=tools.maintenanceTickets.filter(item=>!["VERIFIED","CLOSED"].includes(item.status)&&["CRITICAL","URGENT"].includes(item.severity));
  const criticalMaintenance=activeMaintenance.filter(item=>item.severity==="CRITICAL");
@@ -66,5 +87,5 @@ export function HouseControlOverviewBridge(){
  const hasCritical=criticalExceptions.length>0||criticalMaintenance.length>0||eventBlockers>0;
  const tone=hasCritical?"CRITICAL":signalCount>0?"WATCH":pmsFailed?"INCOMPLETE":"CLEAR";
 
- return createPortal(<section className="card"><div className="cardhead"><h3>House control</h3><span>MEASURABLE CONTROL · LIVE SIGNAL LOAD</span></div><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:18,flexWrap:"wrap"}}><div><b style={{fontSize:13}}>Operational control index</b><p className="policy" style={{marginTop:5}}>The ring measures explicit connected controls. The pulse shows current operating signal load. It is not an employee score.</p></div><HouseControlInstrument tone={tone} signalCount={signalCount} pmsStatus={pms?"LIVE":pmsFailed?"FAILED":"LOADING"} exceptions={{active:activeExceptions.length,critical:criticalExceptions.length}} maintenance={{active:activeMaintenance.length,critical:criticalMaintenance.length}} event={{recorded:recordedPreflight,required:15,atRisk:eventAtRisk,blockers:eventBlockers}} turnover={{total:turnoverUnits.length,atRisk:atRiskTurnovers,inspectionDue}} blockedBeds={blockedUnitIDs.size}/></div></section>,host);
+ return createPortal(<HouseControlInstrument tone={tone} signalCount={signalCount} pmsStatus={pms?"LIVE":pmsFailed?"FAILED":"LOADING"} exceptions={{active:activeExceptions.length,critical:criticalExceptions.length}} maintenance={{active:activeMaintenance.length,critical:criticalMaintenance.length}} event={{recorded:recordedPreflight,required:15,atRisk:eventAtRisk,blockers:eventBlockers}} turnover={{total:turnoverUnits.length,atRisk:atRiskTurnovers,inspectionDue}} blockedBeds={blockedUnitIDs.size}/>,host);
 }
