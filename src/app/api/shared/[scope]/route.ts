@@ -6,20 +6,20 @@ import {mergeAuthorizedHouseState,projectHouseState,scopePermission} from "@/ser
 import {appendAuditLedger,changedTopLevelKeys} from "@/server/audit-ledger";
 export const runtime="nodejs";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
-const fixedScopes=new Set(["house","tools","control","access"]);
+const fixedScopes=new Set(["house","tools","control","access","bar-inventory-standard"]);
 const housekeepingScope=/^housekeeping-\d{4}-\d{2}-\d{2}$/;
 const allowedScope=(scope:string)=>fixedScopes.has(scope)||housekeepingScope.test(scope);
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
-async function authorize(scope:string){const user=await actor();if(!user)return{user:null,profile:null,response:Response.json({error:"Unauthorized"},{status:401})};const profile=await resolvedAccessProfileForUser(user);if(!profile||!hasPropertyAccess(profile,PROPERTY_ID))return{user:null,profile:null,response:Response.json({error:"Property access required."},{status:403})};const permission=scopePermission(scope);if(permission&&!await userHasPermissionResolved(user,permission,PROPERTY_ID))return{user:null,profile:null,response:permissionDenied(permission)};return{user,profile,response:null};}
+async function authorize(scope:string,mode:"READ"|"WRITE"){const user=await actor();if(!user)return{user:null,profile:null,response:Response.json({error:"Unauthorized"},{status:401})};const profile=await resolvedAccessProfileForUser(user);if(!profile||!hasPropertyAccess(profile,PROPERTY_ID))return{user:null,profile:null,response:Response.json({error:"Property access required."},{status:403})};const permission=scope==="bar-inventory-standard"?(mode==="WRITE"?"BAR_STANDARDS_EDIT":"BAR_STOCK_VIEW"):scopePermission(scope);if(permission&&!await userHasPermissionResolved(user,permission,PROPERTY_ID))return{user:null,profile:null,response:permissionDenied(permission)};return{user,profile,response:null};}
 const project=(scope:string,state:unknown,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>)=>scope==="house"?projectHouseState(state,profile):state;
 const projectedDocument=(scope:string,document:Awaited<ReturnType<typeof getSharedDocument>>,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>)=>document?{...document,state:project(scope,document.state,profile)}:{scope,revision:0,state:null,updatedAt:null,updatedBy:null};
 
 export async function GET(_request:Request,{params}:{params:Promise<{scope:string}>}){
-  const {scope}=await params;if(!allowedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});const access=await authorize(scope);if(access.response||!access.profile)return access.response!;const document=await getSharedDocument(scope);return Response.json(projectedDocument(scope,document,access.profile),{headers:{"cache-control":"no-store"}});
+  const {scope}=await params;if(!allowedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});const access=await authorize(scope,"READ");if(access.response||!access.profile)return access.response!;const document=await getSharedDocument(scope);return Response.json(projectedDocument(scope,document,access.profile),{headers:{"cache-control":"no-store"}});
 }
 
 export async function PUT(request:Request,{params}:{params:Promise<{scope:string}>}){
-  const {scope}=await params;if(!allowedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});const access=await authorize(scope);if(access.response||!access.user||!access.profile)return access.response!;
+  const {scope}=await params;if(!allowedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});const access=await authorize(scope,"WRITE");if(access.response||!access.user||!access.profile)return access.response!;
   const body=await request.json() as {state?:unknown;expectedRevision?:number};if(typeof body.expectedRevision!=="number"||body.state===undefined)return Response.json({error:"state and expectedRevision are required."},{status:400});
   const current=await getSharedDocument(scope);const currentRevision=current?.revision||0;if(currentRevision!==body.expectedRevision)return Response.json({error:"Shared state changed on another device.",current:projectedDocument(scope,current,access.profile)},{status:409});
   let nextState:unknown=body.state;let changed=changedTopLevelKeys(current?.state,nextState);let ignored:string[]=[];
