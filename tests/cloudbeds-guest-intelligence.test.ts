@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {birthdayDateWithinStay,isCurrentInHouseGuest} from "@/server/cloudbeds-guest-intelligence";
+import {birthdayDateWithinStay,isCurrentInHouseGuest,summarizeStayHistoryForCurrent} from "@/server/cloudbeds-guest-intelligence";
 
 describe("Cloudbeds birthday horizon",()=>{
   it("finds a birthday that occurs during a future stay inside the seven-day window",()=>{
@@ -40,5 +40,32 @@ describe("Cloudbeds current in-house filtering",()=>{
 
   it("rejects records that are not actually checked in",()=>{
     expect(isCurrentInHouseGuest({status:"confirmed",checkIn:"2026-08-31",checkOut:"2026-09-03"},date)).toBe(false);
+  });
+});
+
+describe("Cloudbeds returning guest history",()=>{
+  it("does not treat a future reservation as a previous stay",()=>{
+    const result=summarizeStayHistoryForCurrent([
+      {reservationID:"current",checkIn:"2026-09-02",checkOut:"2026-09-08",status:"checked_in"},
+      {reservationID:"future",checkIn:"2026-09-04",checkOut:"2026-09-06",status:"confirmed"},
+    ],{reservationID:"current",checkIn:"2026-09-02"},"2026-09-02");
+    expect(result).toEqual({stayCount:1,returning:false,lastStayDate:null});
+  });
+
+  it("counts only stays that actually ended before the current stay",()=>{
+    const result=summarizeStayHistoryForCurrent([
+      {reservationID:"future",checkIn:"2026-09-12",checkOut:"2026-09-14",status:"confirmed"},
+      {reservationID:"current",checkIn:"2026-09-02",checkOut:"2026-09-08",status:"checked_in"},
+      {reservationID:"prior",checkIn:"2026-03-10",checkOut:"2026-03-13",status:"checked_out"},
+    ],{reservationID:"current",checkIn:"2026-09-02"},"2026-09-02");
+    expect(result).toEqual({stayCount:2,returning:true,lastStayDate:"2026-03-10"});
+  });
+
+  it("does not call an overlapping reservation a previous stay",()=>{
+    const result=summarizeStayHistoryForCurrent([
+      {reservationID:"current",checkIn:"2026-09-02",checkOut:"2026-09-08",status:"checked_in"},
+      {reservationID:"overlap",checkIn:"2026-08-31",checkOut:"2026-09-04",status:"checked_in"},
+    ],{reservationID:"current",checkIn:"2026-09-02"},"2026-09-02");
+    expect(result).toEqual({stayCount:1,returning:false,lastStayDate:null});
   });
 });
