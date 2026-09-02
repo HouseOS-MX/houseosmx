@@ -16,6 +16,13 @@ const utcDate=(value:string)=>new Date(`${value}T00:00:00Z`);
 const addDays=(value:string,days:number)=>{const date=utcDate(value);date.setUTCDate(date.getUTCDate()+days);return date.toISOString().slice(0,10)};
 const daysBetween=(from:string,to:string)=>Math.round((utcDate(to).getTime()-utcDate(from).getTime())/86400000);
 const validDate=(value:string)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const date=utcDate(value);return !Number.isNaN(date.getTime())&&date.toISOString().slice(0,10)===value};
+export function isCurrentInHouseGuest(signal:Pick<GuestSignal,"status"|"checkIn"|"checkOut">,date:string){
+  if(signal.status.trim().toLowerCase()!=="checked_in")return false;
+  const checkIn=dateOnly(signal.checkIn),checkOut=dateOnly(signal.checkOut);
+  if(checkIn&&checkIn>date)return false;
+  if(checkOut&&checkOut<date)return false;
+  return true;
+}
 export function birthdayDateWithinStay(birthDate:string|null,checkIn:string|null,checkOut:string|null,horizonStart:string,horizonEnd:string){
   if(!birthDate||!validDate(birthDate)||!validDate(horizonStart)||!validDate(horizonEnd)||horizonEnd<horizonStart)return null;
   const stayStart=dateOnly(checkIn)||horizonStart,stayEnd=dateOnly(checkOut)||horizonEnd;
@@ -38,7 +45,7 @@ export async function getCloudbedsGuestStayHistory(guestID:string):Promise<Guest
 export async function getCloudbedsGuestIntelligence(options:{enrichHistory?:boolean}={}):Promise<CloudbedsGuestIntelligence>{
   const date=localDate(),birthdayHorizonEnd=addDays(date,BIRTHDAY_HORIZON_DAYS-1);const common={propertyID:PROPERTY_ID,includeGuestsDetails:true,includeGuestRequirements:true,includeAllRooms:true,datesQueryMode:"rooms"};
   const [upcomingReservations,inHouseReservations]=await Promise.all([requestAll({...common,checkInFrom:date,checkInTo:birthdayHorizonEnd}),requestAll({...common,status:"checked_in"})]);
-  const upcomingSignals=dedupe(upcomingReservations.flatMap(r=>normalize(r,date,birthdayHorizonEnd)));const inHouseSignals=dedupe(inHouseReservations.flatMap(r=>normalize(r,date,birthdayHorizonEnd)));
+  const upcomingSignals=dedupe(upcomingReservations.flatMap(r=>normalize(r,date,birthdayHorizonEnd)));const inHouseSignals=dedupe(inHouseReservations.flatMap(r=>normalize(r,date,birthdayHorizonEnd))).filter(g=>isCurrentInHouseGuest(g,date));
   let guests=dedupe([...upcomingSignals.filter(g=>dateOnly(g.checkIn)===date),...inHouseSignals]);
   const birthdayCandidates=dedupe([...upcomingSignals,...inHouseSignals]).filter(g=>g.birthdayDate!==null).sort((a,b)=>(a.birthdayDate||"").localeCompare(b.birthdayDate||"")||a.guestName.localeCompare(b.guestName));
   const enrich=options.enrichHistory!==false;const allIds=[...new Set(guests.map(g=>g.guestID).filter((x):x is string=>Boolean(x)))];const ids=allIds.slice(0,20);let historyEnriched=0;
