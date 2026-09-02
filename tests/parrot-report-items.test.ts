@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {normalizeParrotSoldItems} from "../src/server/parrot-report-items";
+import {normalizeParrotSoldItems,parrotRetryDelayMs} from "../src/server/parrot-report-items";
 
 const order=(uuid:string,status="FINISHED")=>({uuid,status});
 const item=(orderUuid:string,itemName:string,quantity:number,total:number,patch:Record<string,unknown>={})=>({orderUuid,itemName,quantity,total,itemStatus:"ACTIVE",categoryName:"Bar",...patch});
@@ -26,5 +26,17 @@ describe("Parrot sold items report",()=>{
     const report=normalizeParrotSoldItems({date:"2026-09-01",asOf:"2026-09-02T00:00:00Z",orders:[order("O-1")],items:[item("O-1","Indio",2,100),item("O-1","indio",1,50)],truncated:false,rateLimitRemaining:null});
     expect(report.items).toHaveLength(1);
     expect(report.items[0]).toMatchObject({name:"Indio",quantity:3,revenue:150});
+  });
+
+  it("honors Parrot's retry-after seconds with a safety buffer",()=>{
+    expect(parrotRetryDelayMs("10",null)).toBe(10_500);
+  });
+
+  it("recovers the wait period from Parrot's Too Many Requests message",()=>{
+    expect(parrotRetryDelayMs(null,"Too Many Requests: wait at least 10 seconds")).toBe(10_500);
+  });
+
+  it("uses a conservative default when Parrot omits retry timing",()=>{
+    expect(parrotRetryDelayMs(null,"Too Many Requests")).toBe(10_500);
   });
 });
