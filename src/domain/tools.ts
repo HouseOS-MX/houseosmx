@@ -25,14 +25,26 @@ export interface ScheduleAssignment{
   id:string; date:string; function:ToolFunction; position:string; person:string; personId?:string; start:string; end:string; location:string; activityId?:string; notes?:string; status:ToolStatus;
 }
 export interface SchedulePublication{weekStart:string;status:ToolStatus;publishedAt?:string;publishedBy?:string;}
+export type SpecialDateKind="HOLIDAY"|"CULTURAL"|"LOCAL_EVENT"|"DEMAND_PERIOD";
+export type DemandLevel="ELEVATED"|"HIGH"|"PEAK";
 export interface CalendarEvent{
-  id:string; title:string; type:"ACTIVITY"|"EVENT"|"DEADLINE"|"MAINTENANCE"|"MARKETING"|"OPERATING";
+  id:string; title:string; type:"ACTIVITY"|"EVENT"|"SPECIAL_DATE"|"DEADLINE"|"MAINTENANCE"|"MARKETING"|"OPERATING";
   date:string; endDate?:string; start:string; end:string; location:string; owner:string; status:ToolStatus; guestFacing:boolean; expectedAttendance?:number; promise?:string;
   revenueManaged?:boolean; revenueSeason?:RevenueSeason;
+  specialDateKind?:SpecialDateKind; demandLevel?:DemandLevel;
+}
+export interface EventPerformance{
+  spotsSold?:number;
+  participants?:number;
+  eventRevenue?:number;
+  capacity?:number;
+  recordedAt?:string;
+  notes?:string;
 }
 export interface EventPlan{
   id:string; eventId:string; status:ToolStatus; intention:string; guestPromise:string;
   dependencies:string[]; contingencies:string[]; contentCapture:string[]; closeConditions:string[]; notes:string;
+  performance?:EventPerformance;
 }
 export type MarketingStage="BRIEF"|"CREATIVE"|"APPROVED"|"SCHEDULED"|"PUBLISHED"|"CAPTURED"|"RESULTS";
 export interface MarketingItem{
