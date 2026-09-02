@@ -207,8 +207,8 @@ test.describe.serial("House OS canonical operating loop",()=>{
     expect((await getShared(page,"tools")).state.schedulePublications?.[weekStart]?.status).toBe("PUBLISHED");
 
     // Canonical Person/access surface resolves the authenticated human.
-    await page.goto("/tools/users");
-    await expect(page.getByRole("heading",{name:"Users + permissions"})).toBeVisible();
+    await page.goto("/tools/people");
+    await expect(page.getByRole("heading",{name:"People"})).toBeVisible();
     await expect(page.getByText(/E2E Owner/).first()).toBeVisible();
     const peopleResponse=await page.request.get("/api/people");
     expect(peopleResponse.ok()).toBeTruthy();
