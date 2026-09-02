@@ -62,6 +62,7 @@ export type MaintenanceSeverity="CRITICAL"|"URGENT"|"NORMAL"|"PREVENTIVE";
 export type MaintenanceStatus="OPEN"|"DIAGNOSING"|"ASSIGNED"|"SUBMITTED"|"VERIFIED"|"CLOSED";
 export interface MaintenanceTicket{
   id:string; title:string; area:string; assetId?:string; problemClass:string; severity:MaintenanceSeverity; owner:string; status:MaintenanceStatus; reportedAt:string; due:string; detail:string; evidence:string[]; verification?:string;
+  assignedPersonId?:string; assignedPersonName?:string; requiredOutcome?:string; assignmentDue?:string; assignedAt?:string;
 }
 
 export type ReportType="DAILY_HOUSE"|"WEEKLY_HOUSE"|"FINANCIAL"|"EVENT"|"STAFFING"|"GUEST_CARE"|"MONEY"|"STANDARDS"|"LEARNING";
