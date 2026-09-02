@@ -3,6 +3,7 @@
 import {useEffect,useMemo,useState} from "react";
 import {createPortal} from "react-dom";
 import {usePathname} from "next/navigation";
+import {BarAlcoholProfitPanel} from "@/components/BarAlcoholProfitPanel";
 
 type SoldItem={name:string;category:string|null;quantity:number;revenue:number};
 type SoldItemsReport={ok:true;date:string;asOf:string;freshness:"LIVE"|"STALE";warning?:string;summary:{distinctItems:number;quantity:number;lineRevenue:number};items:SoldItem[];coverage:{ordersFetched:number;itemsFetched:number;truncated:boolean;rateLimitRemaining:number|null}};
@@ -61,13 +62,13 @@ export function BarReportItemsBridge(){
     const blob=new Blob([rows.map(row=>row.map(q).join(",")).join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=`apapacho-bar-items-${report.date}.csv`;a.click();URL.revokeObjectURL(url);
   };
 
-  if(!host||!active)return null;
-  return createPortal(<section className="report-section bar-report-items311">
+  if(!host||!active||!date)return null;
+  return createPortal(<><section className="report-section"><BarAlcoholProfitPanel date={date}/></section><section className="report-section bar-report-items311">
     <div className="bar-report-items-head311"><div><h4>All items sold</h4><p className="policy">Parrot active item lines from finished orders · {date}</p></div><button className="btn no-print" type="button" disabled={!report} onClick={exportCsv}>Export item list CSV</button></div>
     {loading&&!report?<p className="policy">Loading complete sold-item list from Parrot…</p>:error?<div className="bar-report-items-warning311"><b>Item list unavailable</b><span>{error}</span></div>:report?<>
       <div className="bar-report-items-summary311"><b>{totals}</b><span>{report.freshness}{report.coverage.rateLimitRemaining==null?"":` · Parrot rate limit remaining ${report.coverage.rateLimitRemaining}`}</span></div>
       {(report.coverage.truncated||report.warning)&&<div className="bar-report-items-warning311"><b>{report.coverage.truncated?"List may be incomplete":"Stale source fallback"}</b><span>{report.coverage.truncated?`Parrot pagination hit the ${report.coverage.itemsFetched}-item fetch boundary. House OS will not describe this as a complete list.`:report.warning}</span></div>}
       {report.items.length?<div className="bar-report-items-table-wrap311"><table className="bar-report-items-table311"><thead><tr><th>Item</th><th>Category</th><th>Qty sold</th><th>Item-line sales</th></tr></thead><tbody>{report.items.map(item=><tr key={`${item.name}-${item.category||""}`}><td><b>{item.name}</b></td><td>{item.category||"Uncategorized"}</td><td>{item.quantity}</td><td>{money(item.revenue)}</td></tr>)}</tbody></table></div>:<p className="policy">No active items from finished Parrot orders were recorded for this service date.</p>}
     </>:null}
-  </section>,host);
+  </section></>,host);
 }
