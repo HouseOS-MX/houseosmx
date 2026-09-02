@@ -3,9 +3,11 @@
 import {useEffect,useMemo,useState} from "react";
 import {useRouter} from "next/navigation";
 import {useHouseRuntime} from "@/components/HouseRuntime";
+import {BarHourlyMixChart} from "@/components/BarHourlyMixChart";
 import {NOT_AVAILABLE_YET} from "@/config/integrations/source-registry";
 import {operatingWeek} from "@/domain/operating-week";
 import {barWeekGoal,BAR_DAILY_AVERAGE_TARGET_MXN,BAR_WEEKLY_TARGET_MXN} from "@/domain/bar-performance";
+import type {BarHourlyDrinkMix} from "@/domain/bar-drink-mix";
 import styles from "./bar-week.module.css";
 
 type ParrotToday={
@@ -24,6 +26,7 @@ type ParrotWeek={
  comparison:{monday:string;sunday:string;through:string;label:string};
  coverage:{ordersFetched:number;itemsFetched:number;previousWeekOrdersFetched:number;currentDaysAvailable:number;previousDaysAvailable:number;truncated:boolean;rateLimitRemaining:number|null};
 };
+type HourlyMixFeed={ok:true;source:"parrot";date:string;asOf:string;freshness:"LIVE"|"STALE";warning?:string;hourlyMix:BarHourlyDrinkMix[];coverage:{ordersFetched:number;itemsFetched:number;truncated:boolean;rateLimitRemaining:number|null}};
 
 type InventoryItem={
  uuid:string;name:string;category:string|null;lastCountDate:string|null;
@@ -56,6 +59,8 @@ export default function BarPage(){
  const [weekError,setWeekError]=useState("");
  const [inventory,setInventory]=useState<InventorySnapshot|null>(null);
  const [inventoryError,setInventoryError]=useState("");
+ const [hourlyMix,setHourlyMix]=useState<HourlyMixFeed|null>(null);
+ const [hourlyMixError,setHourlyMixError]=useState("");
  const pf=state.eventPreflight;
  const entries=Object.entries(pf);
  const ready=entries.filter(([,value])=>value==="READY").length;
@@ -67,6 +72,7 @@ export default function BarPage(){
  useEffect(()=>{let active=true;const load=()=>{fetch("/api/integrations/parrot/today",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Parrot unavailable.");if(active){setParrot(payload as ParrotToday);setParrotError("")}}).catch(error=>{if(active)setParrotError(error instanceof Error?error.message:"Parrot unavailable.")})};load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
  useEffect(()=>{let active=true;const load=()=>{fetch("/api/integrations/parrot/week",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Parrot weekly performance unavailable.");if(active){setWeekData(payload as ParrotWeek);setWeekError("")}}).catch(error=>{if(active)setWeekError(error instanceof Error?error.message:"Parrot weekly performance unavailable.")})};load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
  useEffect(()=>{let active=true;const load=()=>{fetch("/api/integrations/parrot/inventory",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Parrot inventory unavailable.");if(active){setInventory(payload as InventorySnapshot);setInventoryError("")}}).catch(error=>{if(active)setInventoryError(error instanceof Error?error.message:"Parrot inventory unavailable.")})};load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
+ useEffect(()=>{let active=true;const date=parrot?.date||state.operatingDate;const load=()=>{fetch(`/api/integrations/parrot/hourly-mix?date=${encodeURIComponent(date)}`,{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Hourly drink mix unavailable.");if(active){setHourlyMix(payload as HourlyMixFeed);setHourlyMixError("")}}).catch(error=>{if(active)setHourlyMixError(error instanceof Error?error.message:"Hourly drink mix unavailable.")})};load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[parrot?.date,state.operatingDate]);
 
  const inventoryMix=useMemo(()=>{
   const items=inventory?.items??[];
@@ -111,6 +117,8 @@ export default function BarPage(){
  <section className="card bar-now"><div className="cardhead"><h3>NOW</h3><span>recorded exceptions + next actions</span></div>{entries.length?<div>{entries.filter(([,value])=>value!=="READY").slice(0,6).map(([key,status])=><div className="now-row" key={key}><span className="markstate">!</span><div><b>{key.replaceAll("_"," ")}</b><p>Recorded event-preflight state requires attention before it can be considered controlled.</p></div><span className="due">{status}</span></div>)}{!entries.some(([,value])=>value!=="READY")&&<div className="now-row"><span className="markstate">✓</span><div><b>No recorded bar preflight exception.</b><p>All currently recorded preflight items are READY.</p></div><span className="due">CONTROLLED</span></div>}</div>:<p className="policy">{NOT_AVAILABLE_YET}. No live bar/event preflight state has been recorded.</p>}<div className="quick-grid"><button onClick={()=>quick("Guest issue")}>+ Guest issue</button><button onClick={()=>quick("Maintenance")}>+ Maintenance</button><button onClick={()=>quick("Stock issue")}>+ Stock issue</button><button onClick={()=>quick("Intoxication / safety")}>+ Intoxication / safety</button></div></section>
 
  <section className="card bar-event"><div className="cardhead"><h3>Event readiness</h3><span>{entries.length?"HOUSE OS RECORDED STATE":"NOT AVAILABLE YET"}</span></div>{entries.length?<div className={`go-gate ${blockers?"stop":atRisk?"risk":"go"}`}><b>{blockers?"NO-GO":atRisk?"GO WITH MITIGATION":"READY"}</b><p>{blockers?`${blockers} recorded blocker${blockers===1?"":"s"} require resolution or explicit override.`:atRisk?`${atRisk} recorded readiness item${atRisk===1?"":"s"} require mitigation.`:"All recorded preflight items are ready."}</p></div>:<p className="policy">No current event-preflight record exists. House OS will not infer whether the bar is in PREP, LIVE or CLOSE state.</p>}<div className="actions"><button className="btn primary" onClick={()=>router.push("/operations/events")}>Open Event Command</button></div></section>
+
+ <section className="card bar-sales"><div className="cardhead"><h3>Drinks / hour</h3><span>{hourlyMix?`PARROT ${hourlyMix.freshness}`:hourlyMixError?"MIX UNAVAILABLE":"LOADING SOLD ITEMS"}</span></div><BarHourlyMixChart rows={hourlyMix?.hourlyMix||[]}/>{hourlyMix?.warning&&<p className="policy">{hourlyMix.warning}</p>}{hourlyMixError&&!hourlyMix&&<p className="policy">{hourlyMixError}</p>}</section>
 
  <section className="card bar-sales"><div className="cardhead"><h3>Sales / hour</h3><span>{parrot?`PARROT ${parrot.freshness}`:"WAITING FOR POS"}</span></div>{parrot&&parrot.hourly.length?<div>{parrot.hourly.map(row=><div className="now-row" key={row.hour}><span className="markstate">{row.hour}</span><div><b>{moneyExact.format(row.revenue)}</b><p>{row.orders} finished order{row.orders===1?"":"s"} · {row.items} item{row.items===1?"":"s"}</p></div><span className="due">POS</span></div>)}</div>:<p className="policy">{parrot?"No finished Parrot sales have been recorded in today’s hourly window yet.":"Connecting to Parrot transaction data."}</p>}</section>
 
