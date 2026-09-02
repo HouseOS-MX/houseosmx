@@ -1,6 +1,7 @@
 import {getIntegrationSecret} from "@/server/integration-secrets";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {APAPACHO_PARROT_STORES} from "@/server/parrot";
+import {releaseSharedRefreshLease,tryAcquireSharedRefreshLease,waitForSharedSnapshot} from "@/server/shared-refresh-lease";
 import {beerNamesFromInventoryState,hourlyBeerOther,type BarHourlyDrinkMix} from "@/domain/bar-drink-mix";
 
 const API_BASE="https://api.parrot.rest/external";
@@ -9,6 +10,7 @@ const PAGE_SIZE=100;
 const MAX_PAGES=6;
 const TODAY_TTL_MS=60_000;
 const HISTORICAL_TTL_MS=24*60*60_000;
+const REFRESH_LEASE_MS=90_000;
 const RATE_LIMIT_DEFAULT_MS=10_500;
 const RATE_LIMIT_MAX_MS=20_000;
 const RATE_LIMIT_RETRIES=1;
@@ -111,16 +113,22 @@ export async function getParrotSoldItemsReport(date:string):Promise<ParrotSoldIt
   const now=new Date(),today=mexicoDate(now);if(date>today)throw new Error("Parrot sold items cannot be requested for a future service date.");
   const scope=`parrot-report-items-${date}`,document=await getSharedDocument(scope),existing=cached(document?.state,date),ttl=date===today?TODAY_TTL_MS:HISTORICAL_TTL_MS;
   if(existing&&Date.now()-new Date(existing.asOf).getTime()<ttl)return existing;
+  const lease=await tryAcquireSharedRefreshLease(scope,REFRESH_LEASE_MS);
+  if(!lease.acquired){
+    if(existing)return{...existing,freshness:"STALE",warning:"Parrot sold-item refresh is already in progress. Showing the last successful House OS snapshot."};
+    const concurrent=await waitForSharedSnapshot(scope,value=>cached(value,date));if(concurrent)return concurrent;
+    throw new Error("Parrot sold-item initial sync is already in progress. Try again in a moment.");
+  }
   try{
     const endTime=date===today?mexicoTime(now):"23:59:59",startTimestamp=`${date}T00:00:00-06:00`,endTimestamp=`${date}T${endTime}-06:00`;
     const inventoryDocument=await getSharedDocument("parrot-inventory-apapacho");
     const inventoryBeerNames=beerNamesFromInventoryState(inventoryDocument?.state);
     const orders=await paged("/v1/orders",startTimestamp,endTimestamp),items=await paged("/v2/order-items",startTimestamp,endTimestamp);
     const snapshot=normalizeParrotSoldItems({date,asOf:new Date().toISOString(),orders:orders.rows,items:items.rows,truncated:orders.truncated||items.truncated,rateLimitRemaining:items.rateLimitRemaining??orders.rateLimitRemaining,inventoryBeerNames});
-    const saved=await saveSharedDocument(scope,snapshot,document?.revision||0,"SYSTEM · Parrot report items sync");if(saved.ok)return snapshot;
+    const latest=await getSharedDocument(scope),saved=await saveSharedDocument(scope,snapshot,latest?.revision||0,"SYSTEM · Parrot report items sync");if(saved.ok)return snapshot;
     const concurrent=await getSharedDocument(scope);return cached(concurrent?.state,date)||snapshot;
   }catch(error){
     if(existing)return{...existing,freshness:"STALE",warning:`Parrot item refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};
     throw error;
-  }
+  }finally{await releaseSharedRefreshLease(lease)}
 }
