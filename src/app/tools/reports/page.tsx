@@ -17,16 +17,21 @@ function download(name:string,content:string,type:string){const blob=new Blob([c
 const money=(value:number|null|undefined,currency="MXN")=>value==null?NOT_AVAILABLE_YET:new Intl.NumberFormat("es-MX",{style:"currency",currency,maximumFractionDigits:0}).format(value);
 const percent=(value:number|null|undefined)=>value==null?NOT_AVAILABLE_YET:`${value.toFixed(1)}%`;
 const count=(value:number|null|undefined)=>value==null?NOT_AVAILABLE_YET:String(value);
+const validDate=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value);
+const mexicoToday=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+function shiftDate(value:string,days:number){const [year,month,day]=value.split("-").map(Number);const date=new Date(Date.UTC(year,month-1,day+days,12));return date.toISOString().slice(0,10)}
 
 export default function ReportsTool(){
  const {state:tools,recordExport}=useToolsRuntime();
  const {state}=useHouseRuntime();
  const [reportType,setReportType]=useState<ReportType>("DAILY_HOUSE");
+ const [reportDate,setReportDate]=useState(state.operatingDate);
  const [financialFact,setFinancialFact]=useState<DailyFinancialFact|null>(null);
  const [financialLoading,setFinancialLoading]=useState(false);
  const [financialError,setFinancialError]=useState<string|null>(null);
- const period=state.operatingDate;
  const isFinancial=reportType==="FINANCIAL";
+ const today=mexicoToday();
+ const period=isFinancial?reportDate:state.operatingDate;
  const verified=state.tasks.filter(t=>t.status==="VERIFIED").length;
  const openTasks=state.tasks.filter(t=>t.status!=="VERIFIED").length;
  const guestOpen=state.guestCases.filter(g=>g.status!=="RESOLVED").length;
@@ -37,11 +42,13 @@ export default function ReportsTool(){
  const reliability=state.tasks.length?Math.round(verified/state.tasks.length*100):null;
  const publishedSchedule=tools.scheduleAssignments.filter(a=>a.status==="PUBLISHED").length;
  const publishedCalendar=tools.calendarEvents.filter(e=>e.status==="PUBLISHED").length;
+ const chooseReportDate=(value:string)=>{if(!validDate(value))return;setReportDate(value>today?today:value)};
+ const moveReportDate=(days:number)=>setReportDate(current=>{const next=shiftDate(current,days);return next>today?today:next});
 
  useEffect(()=>{
    if(!isFinancial)return;
    let cancelled=false;
-   setFinancialLoading(true);setFinancialError(null);
+   setFinancialFact(null);setFinancialLoading(true);setFinancialError(null);
    fetch(`/api/reports/financial?date=${encodeURIComponent(period)}`,{cache:"no-store"}).then(async response=>{
      const payload=await response.json().catch(()=>null) as null|{ok?:boolean;fact?:DailyFinancialFact;error?:string};
      if(!response.ok||!payload?.ok||!payload.fact)throw new Error(payload?.error||`Financial report failed (${response.status}).`);
@@ -51,7 +58,7 @@ export default function ReportsTool(){
  },[isFinancial,period]);
 
  const summary=useMemo(()=>isFinancial?[
-   ["Report",reportLabels[reportType]],["Property","Apapacho"],["Operating date",period],["Financial completeness",financialFact?.completeness??(financialLoading?"LOADING":NOT_AVAILABLE_YET)],["House revenue",money(financialFact?.revenue.houseRevenue,financialFact?.currency)],["Room revenue",money(financialFact?.revenue.roomRevenue,financialFact?.currency)],["Bar revenue",money(financialFact?.revenue.barRevenue,financialFact?.currency)],["Occupancy",percent(financialFact?.rooms.occupancyPct)],["ADR",money(financialFact?.rooms.adr,financialFact?.currency)],["RevPAR",money(financialFact?.rooms.revpar,financialFact?.currency)],["Bar discounts",money(financialFact?.bar.discounts,financialFact?.currency)],["Bar orders",count(financialFact?.bar.orders)],["COGS","DEFERRED"]
+   ["Report",reportLabels[reportType]],["Property","Apapacho"],["Report date",period],["Financial completeness",financialFact?.completeness??(financialLoading?"LOADING":NOT_AVAILABLE_YET)],["House revenue",money(financialFact?.revenue.houseRevenue,financialFact?.currency)],["Room revenue",money(financialFact?.revenue.roomRevenue,financialFact?.currency)],["Bar revenue",money(financialFact?.revenue.barRevenue,financialFact?.currency)],["Occupancy",percent(financialFact?.rooms.occupancyPct)],["ADR",money(financialFact?.rooms.adr,financialFact?.currency)],["RevPAR",money(financialFact?.rooms.revpar,financialFact?.currency)],["Bar discounts",money(financialFact?.bar.discounts,financialFact?.currency)],["Bar orders",count(financialFact?.bar.orders)],["COGS","DEFERRED"]
  ]:[
    ["Report",reportLabels[reportType]],["Property","Apapacho"],["Operating date",period],["Outcome reliability",reliability===null?NOT_AVAILABLE_YET:`${reliability}%`],["Recorded open outcomes",openTasks],["Recorded open exceptions",openExceptions],["Recorded open guest cases",guestOpen],["Recorded cash variance",`$${cashVariance} MXN`],["Published schedule assignments",publishedSchedule],["Published calendar objects",publishedCalendar],["Standards passed",standardsPassed],["Standards failed",standardsFailed]
  ],[isFinancial,reportType,period,financialFact,financialLoading,reliability,openTasks,openExceptions,guestOpen,cashVariance,publishedSchedule,publishedCalendar,standardsPassed,standardsFailed]);
@@ -79,7 +86,7 @@ export default function ReportsTool(){
 
  return <div className="page tools-page"><PageHeader eyebrow="Tools / 07 · REAL RECORDED DATA ONLY" title="Reports" right={<>current House OS records → review → export<br/>financial facts combine canonical Cloudbeds room revenue + Parrot POS revenue</>}/><ToolsNav/>
    <div className="tool-grid">
-    <section className="card tool-full no-print"><div className="tool-toolbar"><div className="tool-toolbar-left"><select value={reportType} onChange={e=>setReportType(e.target.value as ReportType)}>{reportTypes.map(t=><option value={t} key={t}>{reportLabels[t]}</option>)}</select><span className="policy">Operating date: {period}</span></div><div className="tool-toolbar-right"><button className="btn" onClick={copySummary}>Copy summary</button><button className="btn primary" onClick={printPdf}>Print / Save PDF</button></div></div></section>
+    <section className="card tool-full no-print"><div className="tool-toolbar"><div className="tool-toolbar-left"><select value={reportType} onChange={e=>setReportType(e.target.value as ReportType)}>{reportTypes.map(t=><option value={t} key={t}>{reportLabels[t]}</option>)}</select>{isFinancial?<><button className="btn" type="button" aria-label="Previous report date" onClick={()=>moveReportDate(-1)}>←</button><label className="policy">Report date <input type="date" value={reportDate} max={today} onChange={e=>chooseReportDate(e.target.value)} aria-label="Financial report date"/></label><button className="btn" type="button" aria-label="Next report date" disabled={reportDate>=today} onClick={()=>moveReportDate(1)}>→</button><button className="btn" type="button" disabled={reportDate===today} onClick={()=>setReportDate(today)}>Today</button></>:<span className="policy">Operating date: {period}</span>}</div><div className="tool-toolbar-right"><button className="btn" onClick={copySummary}>Copy summary</button><button className="btn primary" onClick={printPdf}>Print / Save PDF</button></div></div></section>
 
     {isFinancial?<section className="card report-hero"><div><span>Financial state</span><b>{financialLoading?"LOADING":financialFact?.completeness||"UNAVAILABLE"}</b><small>source completeness</small></div><div><span>House revenue</span><b>{money(financialFact?.revenue.houseRevenue,financialFact?.currency)}</b><small>rooms + Parrot bar only when both verified</small></div><div><span>Room revenue</span><b>{money(financialFact?.revenue.roomRevenue,financialFact?.currency)}</b><small>Cloudbeds Daily Financial</small></div><div><span>Bar revenue</span><b>{money(financialFact?.revenue.barRevenue,financialFact?.currency)}</b><small>Parrot finished orders</small></div><div><span>Occupancy</span><b>{percent(financialFact?.rooms.occupancyPct)}</b><small>Cloudbeds reporting</small></div></section>:<section className="card report-hero"><div><span>Report state</span><b>RECORDED</b><small style={{font:"7px var(--mono)",color:"#9a988f"}}>NO SIMULATED VALUES</small></div><div><span>Outcome reliability</span><b>{reliability===null?NOT_AVAILABLE_YET:`${reliability}%`}</b><small>{verified} verified records</small></div><div><span>Open outcomes</span><b>{openTasks}</b><small>House OS records</small></div><div><span>Open guest cases</span><b>{guestOpen}</b><small>House OS records</small></div><div><span>Cash variance</span><b>${cashVariance}</b><small>recorded advances only</small></div></section>}
 
