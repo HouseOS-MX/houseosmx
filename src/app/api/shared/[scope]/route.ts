@@ -4,6 +4,7 @@ import {permissionDenied,resolvedAccessProfileForUser,userHasPermissionResolved}
 import {hasPropertyAccess} from "@/config/access/permissions";
 import {mergeAuthorizedHouseState,projectHouseState,scopePermission} from "@/server/shared-state-policy";
 import {appendAuditLedger,changedTopLevelKeys} from "@/server/audit-ledger";
+import {preserveCanonicalPeopleIdentity} from "@/domain/people-identity-guard";
 export const runtime="nodejs";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const fixedScopes=new Set(["house","tools","control","access","bar-inventory-standard"]);
@@ -22,7 +23,7 @@ export async function PUT(request:Request,{params}:{params:Promise<{scope:string
   const {scope}=await params;if(!allowedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});const access=await authorize(scope,"WRITE");if(access.response||!access.user||!access.profile)return access.response!;
   const body=await request.json() as {state?:unknown;expectedRevision?:number};if(typeof body.expectedRevision!=="number"||body.state===undefined)return Response.json({error:"state and expectedRevision are required."},{status:400});
   const current=await getSharedDocument(scope);const currentRevision=current?.revision||0;if(currentRevision!==body.expectedRevision)return Response.json({error:"Shared state changed on another device.",current:projectedDocument(scope,current,access.profile)},{status:409});
-  let nextState:unknown=body.state;let changed=changedTopLevelKeys(current?.state,nextState);let ignored:string[]=[];
+  let nextState:unknown=scope==="tools"?preserveCanonicalPeopleIdentity(current?.state,body.state):body.state;let changed=changedTopLevelKeys(current?.state,nextState);let ignored:string[]=[];
   if(scope==="house"){
     const merged=mergeAuthorizedHouseState(current?.state,body.state,access.profile);nextState=merged.state;changed=merged.changedKeys;ignored=merged.deniedKeys;
     if(!changed.length&&ignored.length)return Response.json({error:"No authorized House OS fields were changed.",ignoredFields:ignored},{status:403});
