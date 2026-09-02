@@ -6,7 +6,7 @@ export function preserveCanonicalPeopleIdentity(currentValue:unknown,nextValue:u
  const current=row(currentValue),next=row(nextValue);if(!next)return nextValue;
  const currentPeople=Array.isArray(current?.people)?current!.people.map(row).filter(Boolean) as JsonRow[]:[];
  if(!Array.isArray(next.people))return nextValue;
- const currentById=new Map(currentPeople.map(person=>[text(person.id),person]).filter(([id])=>Boolean(id)));
+ const currentById=new Map<string,JsonRow>(currentPeople.map(person=>[text(person.id),person] as const).filter(([id])=>Boolean(id)));
  const people=next.people.map(value=>{
   const person=row(value);if(!person)return value;const id=text(person.id),existing=currentById.get(id);if(!existing)return person;
   const repaired={...person};
