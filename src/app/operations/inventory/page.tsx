@@ -2,6 +2,7 @@
 
 import {useEffect,useMemo,useState} from "react";
 import Link from "next/link";
+import {BarInventoryThresholdPanel} from "@/components/BarInventoryThresholdPanel";
 import styles from "./inventory.module.css";
 
 type InventoryStatus="NEGATIVE"|"OUT"|"BELOW_MIN"|"BELOW_IDEAL"|"THRESHOLDS_NOT_SET"|"OK";
@@ -10,13 +11,15 @@ type InventoryItem={
  price:number|null;priceWithTaxes:number|null;currentCountPresentation:number;currentCountRecipe:number;
  presentationName:string|null;presentationUnit:string|null;recipeUnit:string|null;presentationToRecipeMultiplier:number|null;
  minCount:number|null;idealCount:number|null;lastCount:number|null;lastCountDate:string|null;lastPurchaseAt:string|null;updatedAt:string|null;
- status:InventoryStatus;recordedValue:number;
+ sourceStatus:InventoryStatus;houseMinimum:number|null;houseIdeal:number|null;status:InventoryStatus;recordedValue:number;
 };
 type InventorySnapshot={
  ok:true;source:"parrot";asOf:string;freshness:"LIVE"|"STALE";warning?:string;
  supplyCenter:{uuid:string;name:string};
  trust:{status:"BASELINE_REQUIRED"|"WATCH"|"CONTROLLED";message:string};
  summary:{supplies:number;negativeStock:number;zeroStock:number;positiveStock:number;counted:number;neverCounted:number;minConfigured:number;idealConfigured:number;priceConfigured:number;positiveInventoryValue:number;categories:number;suppliers:number;lastPhysicalCountAt:string|null};
+ sourceThresholdSummary:{minConfigured:number;idealConfigured:number};
+ standard:{publishedVersion:number|null;publishedAt:string|null;publishedBy:string|null;thresholdsConfigured:number;draftVersion:number|null};
  items:InventoryItem[];
  coverage:{suppliesFetched:number;truncated:boolean;rateLimitRemaining:number|null};
 };
@@ -25,7 +28,7 @@ type Filter="ALL"|"EXCEPTIONS"|"NEGATIVE"|"COUNT_REQUIRED"|"LOW"|"OK";
 const money=new Intl.NumberFormat("en-US",{style:"currency",currency:"MXN",maximumFractionDigits:0});
 const moneyExact=new Intl.NumberFormat("en-US",{style:"currency",currency:"MXN",minimumFractionDigits:2,maximumFractionDigits:2});
 const qty=new Intl.NumberFormat("en-US",{maximumFractionDigits:2});
-const statusLabels:Record<InventoryStatus,string>={NEGATIVE:"NEGATIVE",OUT:"OUT",BELOW_MIN:"BELOW MIN",BELOW_IDEAL:"BELOW IDEAL",THRESHOLDS_NOT_SET:"NO THRESHOLD",OK:"OK"};
+const statusLabels:Record<InventoryStatus,string>={NEGATIVE:"NEGATIVE",OUT:"OUT",BELOW_MIN:"BELOW MIN",BELOW_IDEAL:"BELOW PAR",THRESHOLDS_NOT_SET:"NO STANDARD",OK:"OK"};
 const filterLabels:Record<Filter,string>={ALL:"All",EXCEPTIONS:"Needs attention",NEGATIVE:"Negative",COUNT_REQUIRED:"Count required",LOW:"Low / out",OK:"Controlled"};
 
 function localStamp(value:string){return new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"numeric",minute:"2-digit",month:"short",day:"2-digit"}).format(new Date(value))}
@@ -50,10 +53,10 @@ export default function InventoryPage(){
  const s=data?.summary;
  const baseline=data?.trust.status==="BASELINE_REQUIRED";
  return <div className={`page ${styles.page}`}>
-  <div className="pagehead"><div><div className="eyebrow">Parrot inventory · live operational truth</div><h1>Inventory</h1></div><div className="right">{data?`PARROT ${data.freshness} · ${localStamp(data.asOf)}`:error?"PARROT UNAVAILABLE":"CONNECTING TO PARROT"}<br/>{data?.supplyCenter.name||"Apapacho supply center"}</div></div>
+  <div className="pagehead"><div><div className="eyebrow">Parrot physical inventory · House OS stock standard</div><h1>Inventory</h1></div><div className="right">{data?`PARROT ${data.freshness} · ${localStamp(data.asOf)}`:error?"PARROT UNAVAILABLE":"CONNECTING TO PARROT"}<br/>{data?.standard.publishedVersion?`HOUSE OS STANDARD v${data.standard.publishedVersion}`:"NO PUBLISHED HOUSE OS STANDARD"}</div></div>
   <div className="grid">
    <section className={`card ${styles.trustCard} ${baseline?styles.trustCritical:data?.trust.status==="WATCH"?styles.trustWatch:styles.trustControlled}`}>
-    <div><span>INVENTORY TRUST</span><h2>{data?.trust.status.replaceAll("_"," ")||"CONNECTING"}</h2><p>{data?.trust.message||error||"Reading current inventory from Parrot."}</p></div>
+    <div><span>PHYSICAL INVENTORY TRUST</span><h2>{data?.trust.status.replaceAll("_"," ")||"CONNECTING"}</h2><p>{data?.trust.message||error||"Reading current inventory from Parrot."}</p></div>
     <div className={styles.trustMeta}><b>{data?.freshness||"—"}</b><span>60s managed refresh</span></div>
    </section>
 
@@ -61,8 +64,8 @@ export default function InventoryPage(){
     <div><span>Tracked supplies</span><b>{s?.supplies??"—"}</b><small>Apapacho storage center</small></div>
     <div><span>Negative stock</span><b>{s?.negativeStock??"—"}</b><small>must be reconciled by physical count</small></div>
     <div><span>Physical counts</span><b>{s?`${s.counted}/${s.supplies}`:"—"}</b><small>{s?.lastPhysicalCountAt?`last ${shortDate(s.lastPhysicalCountAt)}`:"no completed count date"}</small></div>
-    <div><span>Min levels</span><b>{s?`${s.minConfigured}/${s.supplies}`:"—"}</b><small>required for reorder alerts</small></div>
-    <div><span>Ideal levels</span><b>{s?`${s.idealConfigured}/${s.supplies}`:"—"}</b><small>required for target stock</small></div>
+    <div><span>House OS minimums</span><b>{s?`${s.minConfigured}/${s.supplies}`:"—"}</b><small>published intervention thresholds</small></div>
+    <div><span>House OS PAR levels</span><b>{s?`${s.idealConfigured}/${s.supplies}`:"—"}</b><small>published replenishment targets</small></div>
     <div><span>Positive on-hand value</span><b>{s?money.format(s.positiveInventoryValue):"—"}</b><small>positive Parrot counts only · recorded cost</small></div>
    </section>
 
@@ -80,6 +83,8 @@ export default function InventoryPage(){
     <p className={styles.truthRule}><strong>COGS remains intentionally disabled.</strong> Live cost prices are available, but actual COGS is not trustworthy until the physical baseline is completed and inventory movements are consistently recorded.</p>
    </section>
 
+   <BarInventoryThresholdPanel items={data?.items??[]}/>
+
    <section className={`card ${styles.inventoryTableCard}`}>
     <div className={styles.tableHead}><div><h3>Live supply ledger</h3><p>{data?`${visible.length} of ${data.items.length} supplies shown · ${data.summary.categories} categories · ${data.summary.suppliers} suppliers`:"Connecting to Parrot"}</p></div><Link href="/operations/bar">← Bar dashboard</Link></div>
     <div className={styles.controls}>
@@ -87,18 +92,18 @@ export default function InventoryPage(){
      <select value={category} onChange={e=>setCategory(e.target.value)}><option value="ALL">All categories</option>{categories.map(value=><option value={value} key={value}>{value}</option>)}</select>
      <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search supply, category, supplier…"/>
     </div>
-    <div className={styles.tableWrap}><table><thead><tr><th>Supply</th><th>Status</th><th>Parrot on hand</th><th>Recipe quantity</th><th>Recorded cost</th><th>Positive value</th><th>Min / ideal</th><th>Count / purchase</th><th>Supplier</th></tr></thead><tbody>{visible.map(item=><tr key={item.uuid}>
+    <div className={styles.tableWrap}><table><thead><tr><th>Supply</th><th>House OS state</th><th>Parrot on hand</th><th>Recipe quantity</th><th>Recorded cost</th><th>Positive value</th><th>House OS min / PAR</th><th>Count / purchase</th><th>Supplier</th></tr></thead><tbody>{visible.map(item=><tr key={item.uuid}>
      <td><b>{item.name}</b><small>{item.category||"Uncategorized"}{item.sku?` · ${item.sku}`:""}</small></td>
      <td><span className={`${styles.status} ${statusClass(item.status)}`}>{statusLabels[item.status]}</span>{!item.lastCountDate&&<small className={styles.countFlag}>COUNT REQUIRED</small>}</td>
      <td><b>{qty.format(item.currentCountPresentation)}</b><small>{item.presentationName||"presentations"}{item.presentationUnit?` · ${item.presentationUnit}`:""}</small></td>
      <td><b>{qty.format(item.currentCountRecipe)}</b><small>{item.recipeUnit||"recipe units"}{item.presentationToRecipeMultiplier?` · ×${qty.format(item.presentationToRecipeMultiplier)}`:""}</small></td>
      <td><b>{item.price===null?"—":moneyExact.format(item.price)}</b><small>per Parrot presentation</small></td>
      <td><b>{item.currentCountPresentation>0?moneyExact.format(item.recordedValue):"—"}</b><small>{item.currentCountPresentation>0?"positive count × cost":"not valued while ≤ 0"}</small></td>
-     <td><b>{item.minCount===null?"—":qty.format(item.minCount)} / {item.idealCount===null?"—":qty.format(item.idealCount)}</b><small>{item.minCount===null&&item.idealCount===null?"not configured":"Parrot thresholds"}</small></td>
+     <td><b>{item.houseMinimum===null?"—":qty.format(item.houseMinimum)} / {item.houseIdeal===null?"—":qty.format(item.houseIdeal)}</b><small>{item.houseMinimum===null?"not published":`House OS v${data?.standard.publishedVersion??"—"}`} · Parrot source {item.minCount===null?"—":qty.format(item.minCount)} / {item.idealCount===null?"—":qty.format(item.idealCount)}</small></td>
      <td><b>{shortDate(item.lastCountDate)}</b><small>purchase: {shortDate(item.lastPurchaseAt)}</small></td>
      <td><b>{item.supplier||"—"}</b><small>{item.supplyId||"Parrot supply"}</small></td>
     </tr>)}{data&&visible.length===0&&<tr><td colSpan={9} className={styles.empty}>No supplies match the current filters.</td></tr>}</tbody></table></div>
-    <div className={styles.footer}><span>Source · Parrot `/v1/supplies` · server-side credential · 60 second House OS cache</span><span>{data?.coverage.truncated?"API page cap reached · review coverage":"Complete current API page coverage"}</span></div>
+    <div className={styles.footer}><span>Current stock source · Parrot `/v1/supplies` · 60 second managed refresh</span><span>Low-stock policy source · published House OS Bar Inventory Standard</span></div>
    </section>
   </div>
  </div>;
