@@ -5,6 +5,8 @@ import {createPortal} from "react-dom";
 import {usePathname} from "next/navigation";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import type {CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
+import {cloudbedsVerificationInvalidationReason} from "@/domain/cloudbeds-readiness";
+import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
 import {turnoverProgressStats} from "@/domain/turnover-progress";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 
@@ -17,7 +19,8 @@ export function TurnoverProgressBridge(){
   const [host,setHost]=useState<HTMLElement|null>(null);
   const [mode,setMode]=useState<HostMode|null>(null);
   const sharedDate=queue?.date||state.operatingDate;
-  const {work,sync}=useCloudbedsWorkState(sharedDate);
+  const {work,sync,reconcileVerifiedSourceTruth}=useCloudbedsWorkState(sharedDate);
+  const blockedUnitIDs=useMemo(()=>openBedBlockUnitIds(state.guestCases),[state.guestCases]);
 
   useEffect(()=>{
     if(pathname!=="/operations/overview"&&pathname!=="/operations/housekeeping"){setQueue(null);return;}
@@ -49,13 +52,27 @@ export function TurnoverProgressBridge(){
       const coverage=page?.querySelector<HTMLElement>(".hk-coverage-host311");
       const workbench=page?.querySelector<HTMLElement>(".hk-workbench311");
       if(!page||!coverage||!workbench){frame=window.requestAnimationFrame(mount);return;}
-      const node=document.createElement("div");node.className="turnover-progress-host311 turnover-progress-housekeeping-host311";coverage.insertAdjacentElement("afterend",node);setMode("housekeeping");setHost(node);
+      const node=document.createElement("div");node.className="turnover-progress-host311 turnover-progress-housekeeping-host311";coverage.insertAdjacentElement("afterend",node);setMode("housekeeping");setHost(node);return;
     };
     mount();
     return()=>{disposed=true;if(frame)window.cancelAnimationFrame(frame);setHost(current=>{current?.remove();return null});setMode(null)};
   },[pathname]);
 
-  const stats=useMemo(()=>turnoverProgressStats(queue,work),[queue,work]);
+  const invalidatedVerified=useMemo(()=>{
+    if(!queue)return[];
+    return queue.turnover.filter(item=>{
+      const stored=work[item.id]?.status??"OPEN";
+      const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID));
+      return stored==="VERIFIED"&&Boolean(cloudbedsVerificationInvalidationReason(item,blocked));
+    });
+  },[queue,work,blockedUnitIDs]);
+
+  useEffect(()=>{
+    if(!invalidatedVerified.length)return;
+    void reconcileVerifiedSourceTruth(invalidatedVerified,blockedUnitIDs);
+  },[invalidatedVerified,reconcileVerifiedSourceTruth,blockedUnitIDs]);
+
+  const stats=useMemo(()=>turnoverProgressStats(queue,work,blockedUnitIDs),[queue,work,blockedUnitIDs]);
 
   if(!host||!mode)return null;
   const loading=!queue;
@@ -75,7 +92,7 @@ export function TurnoverProgressBridge(){
         <div className="ready"><span>Ready</span><b>{loading?"—":stats.ready}</b></div>
         {mode==="housekeeping"&&<><div className={`priority ${stats.sameDay?"attention":""}`}><span>Same-day arrivals</span><b>{loading?"—":stats.sameDay}</b></div><div className={`risk ${stats.atRisk?"attention":""}`}><span>At risk</span><b>{loading?"—":stats.atRisk}</b></div></>}
       </div>
-      {mode==="overview"&&<div className="turnover-progress-foot311"><span>{loading?"Loading live turnover state":stats.atRisk?`${stats.atRisk} at risk · ${stats.sameDay} same-day arrival${stats.sameDay===1?"":"s"}`:`${stats.sameDay} same-day arrival${stats.sameDay===1?"":"s"} · no turnover currently at risk`}</span><a href="/operations/housekeeping">Open Housekeeping →</a></div>}
+      {mode==="overview"&&<div className="turnover-progress-foot311"><span>{loading?"Loading live turnover state":invalidatedVerified.length?`${invalidatedVerified.length} previous READY state${invalidatedVerified.length===1?"":"s"} invalidated by current physical source truth`:stats.atRisk?`${stats.atRisk} at risk · ${stats.sameDay} same-day arrival${stats.sameDay===1?"":"s"}`:`${stats.sameDay} same-day arrival${stats.sameDay===1?"":"s"} · no turnover currently at risk`}</span><a href="/operations/housekeeping">Open Housekeeping →</a></div>}
     </section>,host
   );
 }
