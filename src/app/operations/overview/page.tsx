@@ -7,6 +7,7 @@ import {useToolsRuntime} from "@/components/ToolsRuntime";
 import {apapacho} from "@/config/properties/apapacho";
 import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import {NOT_AVAILABLE_YET} from "@/config/integrations/source-registry";
+import {exceptionAffectsHouseState} from "@/domain/exception-lifecycle";
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
 import {workRisk,type CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
@@ -74,7 +75,7 @@ export default function OverviewPage(){
  useEffect(()=>{const controller=new AbortController();fetch("https://api.open-meteo.com/v1/forecast?latitude=19.4326&longitude=-99.1332&current=temperature_2m,weather_code&hourly=precipitation_probability,precipitation&daily=precipitation_probability_max,temperature_2m_max,temperature_2m_min&timezone=America%2FMexico_City&forecast_days=1",{signal:controller.signal}).then(r=>{if(!r.ok)throw new Error("weather");return r.json()}).then(d=>{setWeather(d);setWeatherFailed(false)}).catch(e=>{if(e?.name!=="AbortError")setWeatherFailed(true)});return()=>controller.abort()},[]);
 
  const operatingDate=pms?.date||sharedDate;
- const activeExceptions=state.exceptions.filter(i=>i.status!=="RESOLVED"&&["HIGH","CRITICAL"].includes(i.severity)),criticalExceptions=activeExceptions.filter(i=>i.severity==="CRITICAL");
+ const activeExceptions=state.exceptions.filter(i=>exceptionAffectsHouseState(i,operatingDate)&&["HIGH","CRITICAL"].includes(i.severity)),criticalExceptions=activeExceptions.filter(i=>i.severity==="CRITICAL");
  const activeMaintenance=tools.maintenanceTickets.filter(i=>!["VERIFIED","CLOSED"].includes(i.status)&&["CRITICAL","URGENT"].includes(i.severity)),criticalMaintenance=activeMaintenance.filter(i=>i.severity==="CRITICAL");
  const recordedEventRisks=Object.entries(state.eventPreflight).filter(([,v])=>v!=="READY"),eventBlockers=recordedEventRisks.filter(([,v])=>v==="BLOCKER").length,eventAtRisk=recordedEventRisks.filter(([,v])=>v==="AT_RISK").length,recordedPreflight=Object.keys(state.eventPreflight).length,requiredPreflightChecks=15;
  const eventReadiness=recordedPreflight===0?"NOT RECORDED":eventBlockers?"BLOCKER":eventAtRisk?"AT RISK":recordedPreflight<requiredPreflightChecks?"PARTIAL":"READY";
