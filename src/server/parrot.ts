@@ -134,6 +134,12 @@ async function getParrotDateSnapshot(date:string,endTime:string,scopePrefix:stri
   }catch(error){if(cached)return{...cached,freshness:"STALE",warning:`Parrot refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};throw error}
 }
 
+export async function getParrotSalesSnapshot(date:string):Promise<ParrotTodaySnapshot>{
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Parrot sales date must be YYYY-MM-DD.");
+  const now=new Date(),today=localDate(now);if(date>today)throw new Error("Parrot sales cannot be requested for a future service date.");
+  return getParrotDateSnapshot(date,date===today?localTime(now):"23:59:59","parrot-sales");
+}
+
 export async function getParrotTodaySnapshot():Promise<ParrotTodaySnapshot>{
   const now=new Date(),date=localDate(now);return getParrotDateSnapshot(date,localTime(now),"parrot-today");
 }
