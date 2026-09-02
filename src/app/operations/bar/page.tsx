@@ -1,10 +1,12 @@
 "use client";
 
-import {useEffect,useState} from "react";
+import {useEffect,useMemo,useState} from "react";
 import {useRouter} from "next/navigation";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {NOT_AVAILABLE_YET} from "@/config/integrations/source-registry";
-import type {AlcoholEconomics} from "@/domain/bar-alcohol";
+import {operatingWeek} from "@/domain/operating-week";
+import {barWeekGoal,BAR_DAILY_AVERAGE_TARGET_MXN,BAR_WEEKLY_TARGET_MXN} from "@/domain/bar-performance";
+import styles from "./bar-week.module.css";
 
 type ParrotToday={
  ok:true;source:"parrot";date:string;asOf:string;freshness:"LIVE"|"STALE";warning?:string;
@@ -12,19 +14,48 @@ type ParrotToday={
  summary:{revenue:number;grossSales:number;discounts:number;finishedOrders:number;customers:number;itemsSold:number;averageOrder:number};
  hourly:Array<{hour:string;revenue:number;orders:number;items:number}>;
  topItems:Array<{name:string;quantity:number;revenue:number;category:string|null}>;
- alcohol:AlcoholEconomics;
  coverage:{ordersFetched:number;itemsFetched:number;truncated:boolean;rateLimitRemaining:number|null};
+};
+type ParrotWeek={
+ ok:true;source:"parrot";asOf:string;freshness:"LIVE"|"STALE"|"PARTIAL";warning?:string;
+ week:{weekNumber:number;weekYear:number;monday:string;sunday:string;label:string};
+ summary:{revenue:number|null;grossSales:number|null;discounts:number|null;orders:number|null;itemsSold:number|null;averageOrder:number|null;bestDay:string|null;bestDayRevenue:number|null;samePointLastWeekRevenue:number|null;vsSamePointLastWeekPct:number|null;lastFullWeekRevenue:number|null;elapsedDays:number;availableElapsedDays:number;closedRevenue:number|null;closedDays:number;closedDaysAvailable:number};
+ days:Array<{date:string;day:string;status:"COMPLETE"|"LIVE"|"FUTURE"|"UNAVAILABLE";revenue:number|null;grossSales:number|null;discounts:number|null;orders:number|null;itemsSold:number|null;averageOrder:number|null;previousRevenue:number|null;previousVsPct:number|null}>;
+ comparison:{monday:string;sunday:string;through:string;label:string};
+ coverage:{ordersFetched:number;itemsFetched:number;previousWeekOrdersFetched:number;currentDaysAvailable:number;previousDaysAvailable:number;truncated:boolean;rateLimitRemaining:number|null};
+};
+
+type InventoryItem={
+ uuid:string;name:string;category:string|null;lastCountDate:string|null;
+ status:"NEGATIVE"|"OUT"|"BELOW_MIN"|"BELOW_IDEAL"|"THRESHOLDS_NOT_SET"|"OK";
+};
+type InventorySnapshot={
+ ok:true;source:"parrot";asOf:string;freshness:"LIVE"|"STALE";warning?:string;
+ trust:{status:"BASELINE_REQUIRED"|"WATCH"|"CONTROLLED";message:string};
+ summary:{supplies:number;negativeStock:number;zeroStock:number;positiveStock:number;counted:number;neverCounted:number;minConfigured:number;idealConfigured:number;priceConfigured:number;positiveInventoryValue:number;categories:number;suppliers:number;lastPhysicalCountAt:string|null};
+ items:InventoryItem[];
 };
 
 const money=new Intl.NumberFormat("en-US",{style:"currency",currency:"MXN",maximumFractionDigits:0});
 const moneyExact=new Intl.NumberFormat("en-US",{style:"currency",currency:"MXN",minimumFractionDigits:2,maximumFractionDigits:2});
-const pct=(value:number|null)=>value===null?NOT_AVAILABLE_YET:`${value.toFixed(1)}%`;
+const normalize=(value:string|null)=>value?.trim().toLowerCase()||"";
+const beerCategory=(category:string|null)=>["cerveza","beer"].some(term=>normalize(category).includes(term));
+const wineCategory=(category:string|null)=>["vino","wine"].some(term=>normalize(category).includes(term));
+const spiritCategory=(category:string|null)=>["tequila","mezcal","gin","ginebra","liquor","liqueur","licor","vodka","rum","ron","whiskey","whisky","brandy","cognac"].some(term=>normalize(category).includes(term));
+const shiftIso=(date:string,days:number)=>{const [y,m,d]=date.split("-").map(Number);return new Date(Date.UTC(y,m-1,d+days,12)).toISOString().slice(0,10)};
+const dayLabel=(date:string)=>new Intl.DateTimeFormat("en-US",{timeZone:"UTC",weekday:"short"}).format(new Date(`${date}T12:00:00Z`)).toUpperCase();
+const signedMoney=(value:number)=>`${value>=0?"+":"-"}${money.format(Math.abs(value))}`;
+const signedPct=(value:number)=>`${value>=0?"+":""}${value.toFixed(1)}%`;
 
 export default function BarPage(){
  const router=useRouter();
  const {state,addAudit}=useHouseRuntime();
  const [parrot,setParrot]=useState<ParrotToday|null>(null);
  const [parrotError,setParrotError]=useState("");
+ const [weekData,setWeekData]=useState<ParrotWeek|null>(null);
+ const [weekError,setWeekError]=useState("");
+ const [inventory,setInventory]=useState<InventorySnapshot|null>(null);
+ const [inventoryError,setInventoryError]=useState("");
  const pf=state.eventPreflight;
  const entries=Object.entries(pf);
  const ready=entries.filter(([,value])=>value==="READY").length;
@@ -34,11 +65,44 @@ export default function BarPage(){
  const quick=(type:string)=>addAudit("BAR",`${type} quick action opened from Bar Dashboard`,"Bar");
 
  useEffect(()=>{let active=true;const load=()=>{fetch("/api/integrations/parrot/today",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Parrot unavailable.");if(active){setParrot(payload as ParrotToday);setParrotError("")}}).catch(error=>{if(active)setParrotError(error instanceof Error?error.message:"Parrot unavailable.")})};load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
+ useEffect(()=>{let active=true;const load=()=>{fetch("/api/integrations/parrot/week",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Parrot weekly performance unavailable.");if(active){setWeekData(payload as ParrotWeek);setWeekError("")}}).catch(error=>{if(active)setWeekError(error instanceof Error?error.message:"Parrot weekly performance unavailable.")})};load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
+ useEffect(()=>{let active=true;const load=()=>{fetch("/api/integrations/parrot/inventory",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Parrot inventory unavailable.");if(active){setInventory(payload as InventorySnapshot);setInventoryError("")}}).catch(error=>{if(active)setInventoryError(error instanceof Error?error.message:"Parrot inventory unavailable.")})};load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
+
+ const inventoryMix=useMemo(()=>{
+  const items=inventory?.items??[];
+  const beer=items.filter(item=>beerCategory(item.category)).length;
+  const wine=items.filter(item=>wineCategory(item.category)).length;
+  const spirits=items.filter(item=>spiritCategory(item.category)).length;
+  const alcohol=beer+wine+spirits;
+  const lowOrOut=items.filter(item=>["OUT","BELOW_MIN","BELOW_IDEAL"].includes(item.status)).length;
+  const countRequired=items.filter(item=>!item.lastCountDate).length;
+  return{beer,wine,spirits,alcohol,lowOrOut,countRequired};
+ },[inventory]);
 
  const sourceLabel=parrot?`PARROT ${parrot.freshness}`:parrotError?"PARROT UNAVAILABLE":"CONNECTING TO PARROT";
  const asOf=parrot?new Date(parrot.asOf).toLocaleTimeString("en-US",{timeZone:"America/Mexico_City",hour:"numeric",minute:"2-digit"}):null;
+ const operatingDate=parrot?.date||state.operatingDate;
+ const week=weekData?.week||operatingWeek(operatingDate);
+ const weekDelta=weekData?.summary.vsSamePointLastWeekPct??null;
+ const displayDays=weekData?.days??Array.from({length:7},(_,index)=>{const date=shiftIso(week.monday,index);return{date,day:dayLabel(date),status:(date>operatingDate?"FUTURE":"UNAVAILABLE") as "FUTURE"|"UNAVAILABLE",revenue:null,grossSales:null,discounts:null,orders:null,itemsSold:null,averageOrder:null,previousRevenue:null,previousVsPct:null}});
+ const currentRevenue=weekData?.summary.revenue??null;
+ const goal=barWeekGoal({currentRevenue,closedRevenue:weekData?.summary.closedRevenue??null,closedDays:weekData?.summary.closedDays??Math.max(0,displayDays.filter(day=>day.status==="COMPLETE").length),closedDaysAvailable:weekData?.summary.closedDaysAvailable??0,weekComplete:false});
+ const todayDay=displayDays.find(day=>day.status==="LIVE")??null;
+ const statusLabel=goal.status==="IN_PROGRESS"?"WEEK IN PROGRESS":goal.status.replaceAll("_"," ");
+ const paceLabel=goal.pace==="ON_PACE"?"CLOSED-DAY AVG ON PACE":goal.pace==="BEHIND_PACE"?"CLOSED-DAY AVG BELOW 17K":"NO CLOSED-DAY PACE YET";
+ const paceClass=goal.pace==="ON_PACE"?styles.paceGood:goal.pace==="BEHIND_PACE"?styles.paceRisk:styles.paceNeutral;
+ const progress=Math.min(100,goal.progressPct??0);
+ const lastWeekResult=weekData?.summary.lastFullWeekRevenue===null||weekData?.summary.lastFullWeekRevenue===undefined?"DATA INCOMPLETE":weekData.summary.lastFullWeekRevenue>=BAR_WEEKLY_TARGET_MXN?"SUCCESS":"BELOW TARGET";
 
- return <div className="page bar-page"><div className="pagehead"><div><div className="eyebrow">Bar operating console · REAL DATA ONLY</div><h1>Bar dashboard</h1></div><div className="right">{sourceLabel}{asOf?` · ${asOf}`:""}<br/>Apapacho main register + additional register</div></div><div className="grid">
+ return <div className="page bar-page"><div className="pagehead"><div><div className="eyebrow">Bar operating console · REAL DATA ONLY</div><h1>Bar dashboard</h1></div><div className="right">{week.label}<br/>{sourceLabel}{asOf?` · ${asOf}`:""} · Apapacho main register + additional register</div></div><div className="grid">
+ <section className={`card ${styles.weekCard}`}><div className="cardhead"><h3>Week {week.weekNumber} performance</h3><span>{weekData?`PARROT ${weekData.freshness} · `:""}MONDAY → SUNDAY</span></div>
+ <div className={styles.statusRow}><div className={styles.statusMain}><b>{statusLabel}</b><p>{goal.status==="SUCCESS"?`The ${money.format(BAR_WEEKLY_TARGET_MXN)} weekly target has already been secured.`:`Final success is determined on the full Monday→Sunday result: at least ${money.format(BAR_WEEKLY_TARGET_MXN)}, equivalent to a ${money.format(BAR_DAILY_AVERAGE_TARGET_MXN)} seven-day average.`}</p></div><span className={`${styles.pace} ${paceClass}`}>{paceLabel}</span></div>
+ <div className="manager-grid"><div><span>Sales this week</span><b>{currentRevenue===null?"—":money.format(currentRevenue)}</b><small>includes today&apos;s live sales</small></div><div><span>Closed-day average</span><b>{goal.closedDayAverage===null?"—":money.format(goal.closedDayAverage)}</b><small>{goal.closedDays} closed day{goal.closedDays===1?"":"s"} · target {money.format(BAR_DAILY_AVERAGE_TARGET_MXN)}</small></div><div><span>Today so far</span><b>{todayDay?.revenue===null||todayDay?.revenue===undefined?"—":money.format(todayDay.revenue)}</b><small>{todayDay?"live · not included as a closed day":"today feed unavailable"}</small></div><div><span>Needed / unclosed day</span><b>{goal.remainingDailyNeeded===null?"—":money.format(goal.remainingDailyNeeded)}</b><small>{goal.status==="SUCCESS"?"weekly target already secured":`${goal.remainingDays} unclosed day${goal.remainingDays===1?"":"s"} remain`}</small></div></div>
+ <div className={styles.progressBlock}><div className={styles.progressHead}><span>Weekly target progress</span><b>{goal.progressPct===null?"DATA INCOMPLETE":`${goal.progressPct.toFixed(1)}% · ${goal.gapToTarget===0?"TARGET SECURED":`${money.format(goal.gapToTarget??0)} TO GO`}`}</b></div><div className={styles.progressTrack}><div className={`${styles.progressFill} ${goal.status==="SUCCESS"?styles.success:""}`} style={{width:`${progress}%`}}/></div></div>
+ <div className="manager-grid"><div><span>Vs same point last week</span><b>{weekDelta===null?"—":`${weekDelta>=0?"+":""}${weekDelta}%`}</b><small>{weekData?.summary.samePointLastWeekRevenue===null||weekData?.summary.samePointLastWeekRevenue===undefined?"comparison unavailable":`${money.format(weekData.summary.samePointLastWeekRevenue)} equivalent point last week`}</small></div><div><span>Last full week</span><b>{weekData?.summary.lastFullWeekRevenue===null||weekData?.summary.lastFullWeekRevenue===undefined?"—":money.format(weekData.summary.lastFullWeekRevenue)}</b><small>{lastWeekResult} · target {money.format(BAR_WEEKLY_TARGET_MXN)}</small></div><div><span>Orders this week</span><b>{weekData?.summary.orders??"—"}</b><small>finished Parrot orders</small></div><div><span>Average order</span><b>{weekData?.summary.averageOrder===null||weekData?.summary.averageOrder===undefined?"—":money.format(weekData.summary.averageOrder)}</b><small>week net revenue / finished orders</small></div></div>
+ <div className="divider"/><div className={styles.dayList}>{displayDays.map(day=>{const variance=day.revenue===null?null:day.revenue-BAR_DAILY_AVERAGE_TARGET_MXN;const varianceClass=variance===null?"":variance>=0?styles.positive:styles.negative;const compareClass=day.previousVsPct===null?"":day.previousVsPct>=0?styles.positive:styles.negative;const rowClass=day.status==="LIVE"?styles.live:day.status==="FUTURE"?styles.future:day.status==="UNAVAILABLE"?styles.unavailable:"";return <div className={`${styles.dayRow} ${rowClass}`} key={day.date}><span className={styles.dayBadge}>{day.day}</span><div className={styles.dayIdentity}><b>{day.date}</b><span>{day.status==="COMPLETE"?`${day.orders??0} orders · ${day.itemsSold??0} POS items`:day.status==="LIVE"?`LIVE · ${day.orders??0} orders · ${day.itemsSold??0} POS items`:day.status==="FUTURE"?"Upcoming":"Parrot data unavailable"}</span></div><div className={styles.daySales}>{day.revenue===null?<><b>{day.status==="FUTURE"?money.format(BAR_DAILY_AVERAGE_TARGET_MXN):"—"}</b><span>{day.status==="FUTURE"?"daily reference target":"missing data is never counted as zero"}</span></>:<><b>{money.format(day.revenue)}</b><span className={varianceClass}>{variance===null?"":`${signedMoney(variance)} vs ${money.format(BAR_DAILY_AVERAGE_TARGET_MXN)}`}</span></>}</div><div className={styles.dayCompare}>{day.previousRevenue===null?<><b>—</b><span>{day.status==="FUTURE"?"last-week comparison appears when day begins":"last-week comparison unavailable"}</span></>:<><b className={compareClass}>{day.previousVsPct===null?"—":signedPct(day.previousVsPct)}</b><span>vs {money.format(day.previousRevenue)} same {day.day.toLowerCase()} last week</span></>}</div></div>})}</div>
+ <p className="policy"><strong>Success rule:</strong> individual days can be above or below {money.format(BAR_DAILY_AVERAGE_TARGET_MXN)}. The week is successful when total Monday→Sunday sales reach {money.format(BAR_WEEKLY_TARGET_MXN)}. The live day is shown separately and is not treated as a completed day when calculating the closed-day average.</p>{weekData?.warning&&<p className="policy">{weekData.warning}</p>}{weekError&&!weekData&&<p className="policy">Weekly Parrot feed: {weekError}. The seven-day frame remains visible while House OS retries.</p>}
+ </section>
  <section className="card bar-hero"><div className="lead"><span>Bar readiness</span><b>{readiness}</b><small>{entries.length?`${ready}/${entries.length} recorded preflight items ready`:"No live preflight record"}</small></div><div><span>Revenue</span><b>{parrot?money.format(parrot.summary.revenue):NOT_AVAILABLE_YET}</b><small>{parrot?"Parrot · finished orders · net after discounts":"Parrot POS connecting"}</small></div><div><span>Orders</span><b>{parrot?parrot.summary.finishedOrders:NOT_AVAILABLE_YET}</b><small>{parrot?"finished POS orders":"Parrot POS connecting"}</small></div><div><span>Items sold</span><b>{parrot?parrot.summary.itemsSold:NOT_AVAILABLE_YET}</b><small>{parrot?"active POS item quantity · not assumed to be drinks":"transaction feed required"}</small></div><div><span>Avg order</span><b>{parrot?money.format(parrot.summary.averageOrder):NOT_AVAILABLE_YET}</b><small>{parrot?"net revenue / finished orders":"transaction feed required"}</small></div><div><span>Discounts</span><b>{parrot?money.format(parrot.summary.discounts):NOT_AVAILABLE_YET}</b><small>{parrot?`gross ${money.format(parrot.summary.grossSales)}`:"POS source required"}</small></div></section>
 
  {parrot?.warning&&<section className="card bar-now"><div className="cardhead"><h3>Parrot sync</h3><span>STALE FALLBACK</span></div><p className="policy">{parrot.warning}. Last successful values remain visible and are explicitly marked stale.</p></section>}
@@ -52,11 +116,13 @@ export default function BarPage(){
 
  <section className="card bar-stock"><div className="cardhead"><h3>Top items today</h3><span>{parrot?`${parrot.summary.itemsSold} POS items`:"PARROT"}</span></div>{parrot&&parrot.topItems.length?<div>{parrot.topItems.map(item=><div className="now-row" key={item.name}><span className="markstate">×{item.quantity}</span><div><b>{item.name}</b><p>{item.category||"No Parrot category"}</p></div><span className="due">{money.format(item.revenue)}</span></div>)}</div>:<p className="policy">{parrot?"No finished-order items recorded yet today.":"Connecting to Parrot order items."}</p>}</section>
 
- <section className="card bar-manager"><div className="cardhead"><h3>Beer + alcohol gross profit</h3><span>{parrot?`${parrot.alcohol.costSource.status} COSTS`:"PARROT SUPPLIES"}</span></div><div className="manager-grid"><div><span>Alcohol sales</span><b>{parrot?money.format(parrot.alcohol.alcohol.sales):NOT_AVAILABLE_YET}</b><small>beer + classified alcohol</small></div><div><span>Est. alcohol cost</span><b>{parrot?.alcohol.alcohol.estimatedCost==null?NOT_AVAILABLE_YET:money.format(parrot.alcohol.alcohol.estimatedCost)}</b><small>covered direct matches only</small></div><div><span>Est. alcohol GP</span><b>{parrot?.alcohol.alcohol.estimatedGrossProfit==null?NOT_AVAILABLE_YET:money.format(parrot.alcohol.alcohol.estimatedGrossProfit)}</b><small>{parrot?`${pct(parrot.alcohol.alcohol.grossMarginPct)} margin`:"matched sales only"}</small></div><div><span>Cost coverage</span><b>{parrot?pct(parrot.alcohol.alcohol.costCoveragePct):NOT_AVAILABLE_YET}</b><small>alcohol sales with direct cost</small></div><div><span>Beer sales</span><b>{parrot?money.format(parrot.alcohol.beer.sales):NOT_AVAILABLE_YET}</b><small>{parrot?`${parrot.alcohol.beer.units} units classified`:"Parrot sales"}</small></div><div><span>Est. beer GP</span><b>{parrot?.alcohol.beer.estimatedGrossProfit==null?NOT_AVAILABLE_YET:money.format(parrot.alcohol.beer.estimatedGrossProfit)}</b><small>{parrot?`${pct(parrot.alcohol.beer.grossMarginPct)} margin · ${pct(parrot.alcohol.beer.costCoveragePct)} coverage`:"direct unit cost"}</small></div></div><div className="divider"/><p className="policy">{parrot?parrot.alcohol.costBasis:"House OS is waiting for Parrot sales and supply costs."}</p>{parrot&&parrot.alcohol.unmatchedItems.length>0&&<p className="policy"><b>Not costed:</b> {parrot.alcohol.unmatchedItems.slice(0,4).map(item=>item.name).join(", ")}{parrot.alcohol.unmatchedItems.length>4?"…":""}. These sales remain outside estimated gross profit rather than receiving a guessed cost.</p>}<div className="actions"><button className="btn primary" onClick={()=>router.push("/operations/bar/report")}>Open Bar Report</button></div></section>
+ <section className="card bar-service"><div className="cardhead"><h3>Guest activity</h3><span>VOLUNTEER GAME · PARROT CONNECTED</span></div><p className="policy"><strong>World at the Bar.</strong> Parrot now supplies the live drink-count signal, pace and peak-hour information. The volunteer only assigns detected drinks to nationalities; Reset / New Game starts a fresh game baseline without changing Parrot sales.</p><div className="actions"><button className="btn primary" onClick={()=>router.push("/world-at-the-bar.html")}>Open Drink Counter</button></div></section>
 
- <section className="card bar-service"><div className="cardhead"><h3>Stock attention</h3><span>PARTIAL COST VISIBILITY</span></div><p className="policy">Direct beer and alcohol unit costs can now come from Parrot supplies. Physical stock truth, purchases by service date, waste and full bar COGS still require inventory reconciliation; House OS does not treat estimated alcohol cost as total bar COGS.</p></section>
+ <section className="card bar-service"><div className="cardhead"><h3>Bar inventory mix</h3><span>{inventory?`PARROT ${inventory.freshness}`:inventoryError?"INVENTORY UNAVAILABLE":"CONNECTING"}</span></div><div className="manager-grid"><div><span>Alcohol products</span><b>{inventory?inventoryMix.alcohol:"—"}</b><small>live supply SKUs</small></div><div><span>Beer</span><b>{inventory?inventoryMix.beer:"—"}</b><small>Parrot beer supplies</small></div><div><span>Spirits / liqueurs</span><b>{inventory?inventoryMix.spirits:"—"}</b><small>tequila · mezcal · gin · vodka · rum · whisky · liqueur</small></div><div><span>Wine</span><b>{inventory?inventoryMix.wine:"—"}</b><small>Parrot wine supplies</small></div></div><div className="divider"/><div className="manager-grid"><div><span>Negative stock</span><b>{inventory?inventory.summary.negativeStock:"—"}</b><small>inventory exception</small></div><div><span>Low / out</span><b>{inventory?inventoryMix.lowOrOut:"—"}</b><small>threshold-driven once configured</small></div><div><span>Count required</span><b>{inventory?inventoryMix.countRequired:"—"}</b><small>no physical count date</small></div><div><span>Inventory trust</span><b>{inventory?inventory.trust.status.replaceAll("_"," "):"—"}</b><small>{inventory?`${inventory.summary.counted}/${inventory.summary.supplies} supplies counted`:"Parrot inventory"}</small></div></div><div className="actions"><button className="btn primary" onClick={()=>router.push("/operations/inventory")}>Open Live Inventory</button></div></section>
 
- <section className="card bar-manager"><div className="cardhead"><h3>Bar Manager lens</h3><span>{sourceLabel}</span></div><div className="manager-grid"><div><span>Net revenue</span><b>{parrot?money.format(parrot.summary.revenue):NOT_AVAILABLE_YET}</b><small>Parrot finished orders</small></div><div><span>Gross sales</span><b>{parrot?money.format(parrot.summary.grossSales):NOT_AVAILABLE_YET}</b><small>before discounts</small></div><div><span>Discounts</span><b>{parrot?money.format(parrot.summary.discounts):NOT_AVAILABLE_YET}</b><small>Parrot order discounts</small></div><div><span>Total bar COGS</span><b>{NOT_AVAILABLE_YET}</b><small>physical inventory reconciliation required</small></div></div><div className="divider"/><p className="policy"><strong>Truth rule:</strong> Parrot sales are authoritative for the connected Apapacho registers. Beer/alcohol gross profit is an explicitly partial estimate based only on direct supply-cost matches; total bar COGS remains withheld.</p>{parrot&&<p className="policy">Coverage: {parrot.coverage.ordersFetched} orders fetched · {parrot.coverage.itemsFetched} order items fetched{parrot.coverage.truncated?" · API page cap reached":""}.</p>}</section>
+ <section className="card bar-service"><div className="cardhead"><h3>Stock attention</h3><span>PARROT INVENTORY CONNECTED</span></div><p className="policy">House OS reads current supplies, recorded costs, suppliers, physical-count dates, recipe-unit quantities and Parrot stock thresholds. Inventory exceptions are shown as recorded; negative stock is never normalized away.</p><div className="actions"><button className="btn primary" onClick={()=>router.push("/operations/inventory")}>Open Live Inventory</button></div></section>
+
+ <section className="card bar-manager"><div className="cardhead"><h3>Bar Manager lens</h3><span>{sourceLabel}</span></div><div className="manager-grid"><div><span>Net revenue</span><b>{parrot?money.format(parrot.summary.revenue):NOT_AVAILABLE_YET}</b><small>Parrot finished orders</small></div><div><span>Gross sales</span><b>{parrot?money.format(parrot.summary.grossSales):NOT_AVAILABLE_YET}</b><small>before discounts</small></div><div><span>Discounts</span><b>{parrot?money.format(parrot.summary.discounts):NOT_AVAILABLE_YET}</b><small>Parrot order discounts</small></div><div><span>COGS</span><b>{NOT_AVAILABLE_YET}</b><small>physical baseline + movement control required</small></div></div><div className="divider"/><p className="policy"><strong>Truth rule:</strong> sales and current Parrot inventory quantities are connected. Actual COGS remains gated until physical stock is baselined and purchases, transfers and waste are consistently recorded.</p>{parrot&&<p className="policy">Sales coverage: {parrot.coverage.ordersFetched} orders fetched · {parrot.coverage.itemsFetched} order items fetched{parrot.coverage.truncated?" · API page cap reached":""}.</p>}</section>
 
  <section className="card bar-close"><div className="cardhead"><h3>Close / return to baseline</h3><span>STANDARD · NOT LIVE STATUS</span></div><div className="close-track">{[["LAST CALL","required"],["POS","reconcile"],["INVENTORY","secure"],["CLEAN","bar + terrace"],["DAMAGE","check"],["BASELINE","restore house"]].map(([a,b])=><div className="close-step" key={a}><b>{a}</b><span>{b}</span></div>)}</div><p className="policy">These are operating-standard steps, not claims that today&apos;s close has been completed.</p></section>
  </div></div>;

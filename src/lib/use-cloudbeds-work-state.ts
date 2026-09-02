@@ -2,8 +2,11 @@
 
 import {useCallback} from "react";
 import {useAccessSession} from "@/components/AccessGate";
-import {cloudbedsWorkScope,cloudbedsWorkStateKey,mergeCloudbedsWorkRecords,normalizeCloudbedsWorkRecord,type CloudbedsEvidence,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
+import {cloudbedsWorkScope,cloudbedsWorkStateKey,mergeCloudbedsWorkRecords,normalizeCloudbedsWorkRecord,type CloudbedsEvidence,type CloudbedsWorkItem,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
+import {cloudbedsVerificationInvalidationReason} from "@/domain/cloudbeds-readiness";
 import {useSharedState} from "@/lib/use-shared-state";
+
+const LEGACY_DIRTY_INVALIDATION="Verification invalidated automatically: Cloudbeds reports this physical unit as vacant + dirty.";
 
 export function useCloudbedsWorkState(date:string){
   const {user}=useAccessSession();
@@ -28,7 +31,40 @@ export function useCloudbedsWorkState(date:string){
     if(!committed)throw new Error("Housekeeping state could not be committed.");
     return committed;
   },[commit,user.displayName]);
-  return {work:state,setWork:setState,patchWork,updateWork,commitWork,sync};
+  const reconcileVerifiedSourceTruth=useCallback(async(items:CloudbedsWorkItem[],blockedUnitIDs:ReadonlySet<string>)=>{
+    const candidates=items.filter(item=>{
+      const current=state[item.id];
+      if(!current)return false;
+      const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID));
+      const invalidation=cloudbedsVerificationInvalidationReason(item,blocked);
+      const needsInvalidation=current.status==="VERIFIED"&&Boolean(invalidation);
+      const needsLegacyRestore=item.readinessReason==="DEPARTURE"&&current.status==="OPEN"&&current.rejectionReason===LEGACY_DIRTY_INVALIDATION&&!invalidation;
+      return needsInvalidation||needsLegacyRestore;
+    });
+    if(!candidates.length)return[] as string[];
+    const changed:string[]=[];
+    const now=new Date().toISOString();
+    await commit(current=>{
+      const next={...current};
+      for(const item of candidates){
+        const existing=current[item.id];
+        if(!existing)continue;
+        const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID));
+        const reason=cloudbedsVerificationInvalidationReason(item,blocked);
+        if(item.readinessReason==="DEPARTURE"&&existing.status==="OPEN"&&existing.rejectionReason===LEGACY_DIRTY_INVALIDATION&&!reason){
+          next[item.id]={...existing,status:"VERIFIED",rejectionReason:undefined,updatedAt:now,updatedBy:"House OS · readiness correction"};
+          changed.push(item.id);
+          continue;
+        }
+        if(existing.status!=="VERIFIED"||!reason)continue;
+        next[item.id]={...existing,status:"OPEN",verifier:undefined,rejectionReason:`Verification invalidated automatically: ${reason}`,updatedAt:now,updatedBy:"House OS · source truth"};
+        changed.push(item.id);
+      }
+      return next;
+    });
+    return changed;
+  },[commit,state]);
+  return {work:state,setWork:setState,patchWork,updateWork,commitWork,reconcileVerifiedSourceTruth,sync};
 }
 
 export async function uploadCloudbedsEvidence(date:string,workId:string,file:File):Promise<CloudbedsEvidence>{

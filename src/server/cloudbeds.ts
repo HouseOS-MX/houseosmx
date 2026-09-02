@@ -213,6 +213,15 @@ async function pagedRooms(params:Record<string,string|number|boolean|undefined>)
 }
 
 function operationalReservation(stay:CloudbedsStay){return !["canceled","cancelled","no_show"].includes(stay.status.toLowerCase())}
+function reservationDateOnly(value:string|null){return value&&/^\d{4}-\d{2}-\d{2}/.test(value)?value.slice(0,10):null}
+export function isCurrentInHouseStay(stay:CloudbedsStay,date:string){
+  const status=stay.status.toLowerCase().replaceAll("-","_").replaceAll(" ","_");
+  if(!["checked_in","in_house","inhouse"].includes(status))return false;
+  const checkIn=reservationDateOnly(stay.checkIn),checkOut=reservationDateOnly(stay.checkOut);
+  if(checkIn&&checkIn>date)return false;
+  if(checkOut&&checkOut<date)return false;
+  return true;
+}
 function sumUnits(rows:CloudbedsStay[]){return rows.reduce((sum,x)=>sum+Math.max(1,x.occupiedUnits||1),0)}
 
 export async function getCloudbedsTodaySnapshot():Promise<CloudbedsTodaySnapshot>{
@@ -230,7 +239,7 @@ export async function getCloudbedsTodaySnapshot():Promise<CloudbedsTodaySnapshot
   ]);
   const arrivals=arrivalsRows.map(normalizeStay).filter(operationalReservation);
   const departures=departuresRows.map(normalizeStay).filter(operationalReservation);
-  const inHouse=inHouseRows.map(normalizeStay).filter(operationalReservation);
+  const inHouse=inHouseRows.map(normalizeStay).filter(stay=>operationalReservation(stay)&&isCurrentInHouseStay(stay,date));
   const physicalRooms=rooms.filter(x=>!x.isVirtual);
   const housekeeping=housekeepingResult??[];
   const housekeepingAvailable=housekeepingResult!==null&&housekeeping.length>0;

@@ -1,0 +1,96 @@
+import {getIntegrationSecret} from "@/server/integration-secrets";
+import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
+import {APAPACHO_PARROT_STORES} from "@/server/parrot";
+
+const API_BASE="https://api.parrot.rest/external";
+const SECRET_NAME="houseos_parrot_api_key";
+const PAGE_SIZE=100;
+const MAX_PAGES=6;
+const TODAY_TTL_MS=60_000;
+const HISTORICAL_TTL_MS=24*60*60_000;
+
+type JsonRecord=Record<string,unknown>;
+export type ParrotSoldItem={name:string;category:string|null;quantity:number;revenue:number};
+export type ParrotSoldItemsReport={
+  ok:true;
+  source:"parrot";
+  date:string;
+  asOf:string;
+  freshness:"LIVE"|"STALE";
+  warning?:string;
+  summary:{distinctItems:number;quantity:number;lineRevenue:number};
+  items:ParrotSoldItem[];
+  coverage:{ordersFetched:number;itemsFetched:number;truncated:boolean;rateLimitRemaining:number|null};
+};
+
+const record=(value:unknown):JsonRecord|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as JsonRecord:null;
+const text=(row:JsonRecord|null,key:string)=>{const value=row?.[key];return typeof value==="string"&&value.trim()?value.trim():null};
+const numberValue=(row:JsonRecord|null,key:string)=>{const value=row?.[key];if(typeof value==="number"&&Number.isFinite(value))return value;if(typeof value==="string"&&value.trim()&&Number.isFinite(Number(value)))return Number(value);return 0};
+const round=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
+const dataRows=(payload:unknown)=>{const root=record(payload);return Array.isArray(root?.data)?root!.data.map(record).filter(Boolean) as JsonRecord[]:[]};
+const nextPage=(payload:unknown)=>{const root=record(payload),pagination=record(root?.pagination),next=pagination?.next;if(typeof next==="number"&&Number.isFinite(next))return next;if(typeof next==="string"&&next.trim()&&Number.isFinite(Number(next)))return Number(next);return null};
+const mexicoDate=(now=new Date())=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
+const mexicoTime=(now=new Date())=>new Intl.DateTimeFormat("en-GB",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(now);
+
+function cached(value:unknown,date:string):ParrotSoldItemsReport|null{
+  const row=record(value);
+  return row?.ok===true&&row.source==="parrot"&&row.date===date&&Array.isArray(row.items)?value as ParrotSoldItemsReport:null;
+}
+
+async function requestPage(path:string,startTimestamp:string,endTimestamp:string,page:number){
+  const token=await getIntegrationSecret(SECRET_NAME);
+  const url=new URL(`${API_BASE}${path}`);
+  for(const [key,value] of [["startTimestamp",startTimestamp],["endTimestamp",endTimestamp],["pageSize",String(PAGE_SIZE)],["page",String(page)],["sort","createdAt"]] as const)url.searchParams.append(key,value);
+  for(const store of APAPACHO_PARROT_STORES)url.searchParams.append("storeUUID",store.uuid);
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+  try{
+    const response=await fetch(url,{method:"GET",cache:"no-store",signal:controller.signal,headers:{accept:"application/json",Authorization:`Bearer ${token}`}});
+    const raw=await response.text();let payload:unknown=null;try{payload=raw?JSON.parse(raw):null}catch{payload=null}
+    if(!response.ok){const row=record(payload);throw new Error(text(row,"message")||text(row,"error")||`Parrot request failed (${response.status}).`)}
+    const header=response.headers.get("x-rate-limit-remaining");
+    return{payload,rateLimitRemaining:header!==null&&Number.isFinite(Number(header))?Number(header):null};
+  }finally{clearTimeout(timer)}
+}
+
+async function paged(path:string,startTimestamp:string,endTimestamp:string){
+  const rows:JsonRecord[]=[];let page=0,rateLimitRemaining:number|null=null,truncated=false;
+  for(let pass=0;pass<MAX_PAGES;pass++){
+    const response=await requestPage(path,startTimestamp,endTimestamp,page);rateLimitRemaining=response.rateLimitRemaining;rows.push(...dataRows(response.payload));const next=nextPage(response.payload);
+    if(next===null)break;
+    if(pass===MAX_PAGES-1){truncated=true;break}
+    page=next;
+  }
+  return{rows,rateLimitRemaining,truncated};
+}
+
+export function normalizeParrotSoldItems(input:{date:string;asOf:string;orders:JsonRecord[];items:JsonRecord[];truncated:boolean;rateLimitRemaining:number|null}):ParrotSoldItemsReport{
+  const finished=input.orders.filter(order=>(text(order,"status")||"").toUpperCase()==="FINISHED");
+  const finishedIds=new Set(finished.map(order=>text(order,"uuid")).filter((value):value is string=>Boolean(value)));
+  const active=input.items.filter(item=>(text(item,"itemStatus")||"ACTIVE").toUpperCase()==="ACTIVE"&&finishedIds.has(text(item,"orderUuid")||""));
+  const aggregate=new Map<string,ParrotSoldItem>();
+  for(const item of active){
+    const name=text(item,"itemName")||"Unnamed item",category=text(item,"categoryName"),quantity=numberValue(item,"quantity"),revenue=numberValue(item,"total");
+    if(quantity<=0)continue;
+    const key=`${name.toLocaleLowerCase("es-MX")}::${(category||"").toLocaleLowerCase("es-MX")}`;
+    const current=aggregate.get(key)||{name,category,quantity:0,revenue:0};current.quantity+=quantity;current.revenue+=revenue;aggregate.set(key,current);
+  }
+  const items=[...aggregate.values()].map(item=>({...item,quantity:round(item.quantity),revenue:round(item.revenue)})).sort((a,b)=>b.quantity-a.quantity||b.revenue-a.revenue||a.name.localeCompare(b.name,"es"));
+  return{ok:true,source:"parrot",date:input.date,asOf:input.asOf,freshness:"LIVE",summary:{distinctItems:items.length,quantity:round(items.reduce((sum,item)=>sum+item.quantity,0)),lineRevenue:round(items.reduce((sum,item)=>sum+item.revenue,0))},items,coverage:{ordersFetched:input.orders.length,itemsFetched:input.items.length,truncated:input.truncated,rateLimitRemaining:input.rateLimitRemaining}};
+}
+
+export async function getParrotSoldItemsReport(date:string):Promise<ParrotSoldItemsReport>{
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Parrot sold-items date must be YYYY-MM-DD.");
+  const now=new Date(),today=mexicoDate(now);if(date>today)throw new Error("Parrot sold items cannot be requested for a future service date.");
+  const scope=`parrot-report-items-${date}`,document=await getSharedDocument(scope),existing=cached(document?.state,date),ttl=date===today?TODAY_TTL_MS:HISTORICAL_TTL_MS;
+  if(existing&&Date.now()-new Date(existing.asOf).getTime()<ttl)return existing;
+  try{
+    const endTime=date===today?mexicoTime(now):"23:59:59",startTimestamp=`${date}T00:00:00-06:00`,endTimestamp=`${date}T${endTime}-06:00`;
+    const orders=await paged("/v1/orders",startTimestamp,endTimestamp),items=await paged("/v2/order-items",startTimestamp,endTimestamp);
+    const snapshot=normalizeParrotSoldItems({date,asOf:new Date().toISOString(),orders:orders.rows,items:items.rows,truncated:orders.truncated||items.truncated,rateLimitRemaining:items.rateLimitRemaining??orders.rateLimitRemaining});
+    const saved=await saveSharedDocument(scope,snapshot,document?.revision||0,"SYSTEM · Parrot report items sync");if(saved.ok)return snapshot;
+    const concurrent=await getSharedDocument(scope);return cached(concurrent?.state,date)||snapshot;
+  }catch(error){
+    if(existing)return{...existing,freshness:"STALE",warning:`Parrot item refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};
+    throw error;
+  }
+}

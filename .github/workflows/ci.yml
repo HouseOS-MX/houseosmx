@@ -4,10 +4,10 @@ on:
   push:
     branches: [main, house-os-3-11-parity]
   pull_request:
-    branches: [main]
+    branches: [main, house-os-3-11-parity]
 
 jobs:
-  test-and-build:
+  test-build-and-browser:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,3 +18,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Install Playwright test runner
+        run: npm install --no-save --package-lock=false @playwright/test@1.55.0
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run browser E2E
+        run: npx playwright test

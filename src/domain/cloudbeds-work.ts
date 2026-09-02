@@ -2,6 +2,7 @@ import type {TaskStatus} from "@/domain/types";
 
 export type CloudbedsPriority="SAME_DAY_ARRIVAL"|"STANDARD"|"UNASSIGNED";
 export type CloudbedsWorkKind="TURNOVER"|"ARRIVAL_READY"|"RECONCILE";
+export type CloudbedsReadinessReason="DEPARTURE"|"VACANT_DIRTY";
 export type CloudbedsMappingConfidence="EXACT_ID"|"EXACT_LABEL"|"UNMAPPED";
 export type CloudbedsWorkRisk="OVERDUE"|"CRITICAL"|"AT_RISK"|"ON_TRACK"|"NO_DEADLINE";
 
@@ -9,7 +10,7 @@ export type CloudbedsEvidence={id:string;name:string;path:string|null;contentTyp
 
 export type CloudbedsWorkItem={
   id:string;kind:CloudbedsWorkKind;reservationID:string;guestName:string;roomID:string|null;roomName:string|null;units:number;priority:CloudbedsPriority;ownerFunction:"Cleaning"|"Front Desk";dueAt:string;outcome:string;evidence:string;
-  nextGuest?:string;nextArrivalTime?:string|null;arrivalDeadline?:string|null;etaKnown?:boolean;houseRoomId?:string|null;houseRoomNumber?:number|null;houseRoomName?:string|null;floor?:number|null;turnoverRouteOrder?:number|null;bedNumber?:number|null;mappingConfidence?:CloudbedsMappingConfidence;housekeepingCondition?:string|null;roomOccupied?:boolean;roomBlocked?:boolean;
+  readinessReason?:CloudbedsReadinessReason;nextGuest?:string;nextArrivalTime?:string|null;arrivalDeadline?:string|null;etaKnown?:boolean;houseRoomId?:string|null;houseRoomNumber?:number|null;houseRoomName?:string|null;floor?:number|null;turnoverRouteOrder?:number|null;bedNumber?:number|null;mappingConfidence?:CloudbedsMappingConfidence;housekeepingCondition?:string|null;roomOccupied?:boolean;roomBlocked?:boolean;
 };
 
 export type CloudbedsWorkQueue={ok:true;date:string;asOf:string;counts:{turnoverItems:number;arrivalReadinessItems:number;sameDayTurnarounds:number;unassignedDepartures:number;unassignedArrivals:number;mappedTurnovers?:number;unmappedTurnovers?:number;vacantDirtyGenerated?:number};turnover:CloudbedsWorkItem[];arrivalReadiness:CloudbedsWorkItem[];};
@@ -31,9 +32,14 @@ export function evidenceUrl(evidence:CloudbedsEvidence){return evidence.path?`/a
 export function parseClockMinutes(value?:string|null){if(!value)return null;const match=value.match(/(\d{1,2}):(\d{2})/);if(!match)return null;const hour=Number(match[1]),minute=Number(match[2]);if(hour<0||hour>23||minute<0||minute>59)return null;return hour*60+minute;}
 export function mexicoCityMinuteNow(){const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());const hour=Number(parts.find(x=>x.type==="hour")?.value||0);const minute=Number(parts.find(x=>x.type==="minute")?.value||0);return hour*60+minute;}
 export function deadlineMinutes(item:CloudbedsWorkItem){return parseClockMinutes(item.arrivalDeadline)||parseClockMinutes(item.nextArrivalTime)||parseClockMinutes(item.dueAt);}
-export function workRisk(item:CloudbedsWorkItem,status:TaskStatus,nowMinute=mexicoCityMinuteNow()):CloudbedsWorkRisk{if(status==="VERIFIED")return "ON_TRACK";const deadline=deadlineMinutes(item);if(deadline===null)return "NO_DEADLINE";const remaining=deadline-nowMinute;if(remaining<=0)return "OVERDUE";if(remaining<=30)return "CRITICAL";if(remaining<=60)return "AT_RISK";return "ON_TRACK";}
 
-export function turnoverUrgencyRank(item:CloudbedsWorkItem,nowMinute=mexicoCityMinuteNow()){if(item.priority==="SAME_DAY_ARRIVAL"){const risk=workRisk(item,"OPEN",nowMinute);if(risk==="OVERDUE")return 0;if(risk==="CRITICAL")return 1;if(risk==="AT_RISK")return 2;return 3;}if(item.priority==="UNASSIGNED")return 4;return 5;}
+/** Risk reflects only source truth: verified, overdue, same-day-arrival priority, or on-track.
+ * House OS no longer invents 30/60-minute warning thresholds here. Timing policy belongs
+ * to the published Standard attached to the Requirement.
+ */
+export function workRisk(item:CloudbedsWorkItem,status:TaskStatus,nowMinute=mexicoCityMinuteNow()):CloudbedsWorkRisk{if(status==="VERIFIED")return"ON_TRACK";const deadline=deadlineMinutes(item);if(deadline===null)return"NO_DEADLINE";if(deadline-nowMinute<=0)return"OVERDUE";if(item.priority==="SAME_DAY_ARRIVAL")return"AT_RISK";return"ON_TRACK";}
+
+export function turnoverUrgencyRank(item:CloudbedsWorkItem,nowMinute=mexicoCityMinuteNow()){if(item.priority==="SAME_DAY_ARRIVAL")return workRisk(item,"OPEN",nowMinute)==="OVERDUE"?0:1;if(item.priority==="UNASSIGNED")return 2;return 3;}
 export function compareCloudbedsTurnoverRoute(a:CloudbedsWorkItem,b:CloudbedsWorkItem){const ua=turnoverUrgencyRank(a),ub=turnoverUrgencyRank(b);if(ua!==ub)return ua-ub;const fa=a.floor??99,fb=b.floor??99;if(fa!==fb)return fa-fb;const routeA=a.turnoverRouteOrder??a.houseRoomNumber??999,routeB=b.turnoverRouteOrder??b.houseRoomNumber??999;if(routeA!==routeB)return routeA-routeB;const da=deadlineMinutes(a),db=deadlineMinutes(b);if(da!==null&&db!==null&&da!==db)return da-db;if(da!==null&&db===null)return-1;if(da===null&&db!==null)return 1;const ra=a.houseRoomNumber??999,rb=b.houseRoomNumber??999;if(ra!==rb)return ra-rb;return (a.bedNumber??999)-(b.bedNumber??999);}
 export function compareCloudbedsWork(a:CloudbedsWorkItem,b:CloudbedsWorkItem){if(a.kind==="TURNOVER"&&b.kind==="TURNOVER")return compareCloudbedsTurnoverRoute(a,b);const priority=(item:CloudbedsWorkItem)=>item.priority==="SAME_DAY_ARRIVAL"?0:item.priority==="UNASSIGNED"?1:2;const pa=priority(a),pb=priority(b);if(pa!==pb)return pa-pb;const da=deadlineMinutes(a),db=deadlineMinutes(b);if(da!==null&&db!==null&&da!==db)return da-db;if(da!==null&&db===null)return-1;if(da===null&&db!==null)return 1;const fa=a.floor??99,fb=b.floor??99;if(fa!==fb)return fa-fb;const ra=a.houseRoomNumber??999,rb=b.houseRoomNumber??999;if(ra!==rb)return ra-rb;return (a.bedNumber??999)-(b.bedNumber??999);}
 

@@ -1,22 +1,19 @@
 import {getIntegrationSecret} from "@/server/integration-secrets";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
-import {calculateAlcoholEconomics,type AlcoholCostSourceStatus,type AlcoholEconomics} from "@/domain/bar-alcohol";
 
 const API_BASE="https://api.parrot.rest/external";
 const SECRET_NAME="houseos_parrot_api_key";
 const CACHE_MS=60_000;
-const SUPPLY_CACHE_MS=6*60*60_000;
 const PAGE_SIZE=100;
 const MAX_PAGES_PER_FEED=6;
-const MAX_SUPPLY_PAGES=10;
 
 export const APAPACHO_PARROT_STORES=[
   {uuid:"fff7b098-dea1-435b-9e98-0fbe4ca677df",name:"Apapacho Hostal (CDMX)"},
   {uuid:"3bb8bf9f-36b0-4a54-8263-e59c44424013",name:"Apapacho Hostal (Caja adicional)"},
 ] as const;
+export const APAPACHO_PARROT_SUPPLY_CENTER={uuid:"f026b685-220e-46b3-8b1e-73d7f3370dbd",name:"Centro de almacenamiento Apapacho Hostal (CDMX)"} as const;
 
 type JsonRecord=Record<string,unknown>;
-type SupplyCache={source:"parrot-supplies";asOf:string;rows:JsonRecord[];rateLimitRemaining:number|null};
 export type ParrotStore={uuid:string;name:string;organizationUUID:string|null};
 export type ParrotHealth={ok:true;stores:ParrotStore[];rateLimitRemaining:number|null;checkedAt:string};
 export type ParrotHourlySales={hour:string;revenue:number;orders:number;items:number};
@@ -32,21 +29,37 @@ export type ParrotTodaySnapshot={
   summary:{revenue:number;grossSales:number;discounts:number;finishedOrders:number;customers:number;itemsSold:number;averageOrder:number};
   hourly:ParrotHourlySales[];
   topItems:ParrotTopItem[];
-  alcohol:AlcoholEconomics;
   coverage:{ordersFetched:number;itemsFetched:number;truncated:boolean;rateLimitRemaining:number|null};
+};
+export type ParrotInventoryStatus="NEGATIVE"|"OUT"|"BELOW_MIN"|"BELOW_IDEAL"|"THRESHOLDS_NOT_SET"|"OK";
+export type ParrotInventoryItem={
+  uuid:string;supplyId:string|null;sku:string|null;name:string;category:string|null;supplier:string|null;
+  price:number|null;priceWithTaxes:number|null;currentCountPresentation:number;currentCountRecipe:number;
+  presentationName:string|null;presentationUnit:string|null;recipeUnit:string|null;presentationToRecipeMultiplier:number|null;
+  minCount:number|null;idealCount:number|null;lastCount:number|null;lastCountDate:string|null;lastPurchaseAt:string|null;updatedAt:string|null;
+  status:ParrotInventoryStatus;recordedValue:number;
+};
+export type ParrotInventorySnapshot={
+  ok:true;source:"parrot";asOf:string;freshness:"LIVE"|"STALE";warning?:string;
+  supplyCenter:{uuid:string;name:string};
+  trust:{status:"BASELINE_REQUIRED"|"WATCH"|"CONTROLLED";message:string};
+  summary:{supplies:number;negativeStock:number;zeroStock:number;positiveStock:number;counted:number;neverCounted:number;minConfigured:number;idealConfigured:number;priceConfigured:number;positiveInventoryValue:number;categories:number;suppliers:number;lastPhysicalCountAt:string|null};
+  items:ParrotInventoryItem[];
+  coverage:{suppliesFetched:number;truncated:boolean;rateLimitRemaining:number|null};
 };
 
 function record(value:unknown):JsonRecord|null{return value&&typeof value==="object"&&!Array.isArray(value)?value as JsonRecord:null}
 function str(row:JsonRecord|null,key:string){const value=row?.[key];return typeof value==="string"&&value.trim()?value.trim():null}
-function numberValue(row:JsonRecord|null,key:string){const value=row?.[key];if(typeof value==="number"&&Number.isFinite(value))return value;if(typeof value==="string"&&value.trim()&&Number.isFinite(Number(value)))return Number(value);return 0}
+function nullableNumber(row:JsonRecord|null,key:string){const value=row?.[key];if(typeof value==="number"&&Number.isFinite(value))return value;if(typeof value==="string"&&value.trim()&&Number.isFinite(Number(value)))return Number(value);return null}
+function numberValue(row:JsonRecord|null,key:string){return nullableNumber(row,key)??0}
 function messageFrom(payload:unknown,status:number){const row=record(payload);for(const key of ["error","message","detail","statusCode"]){const value=row?.[key];if(typeof value==="string"&&value.trim())return value.trim().slice(0,300)}return `Parrot request failed (${status}).`}
 function dataRows(payload:unknown){const root=record(payload);return Array.isArray(root?.data)?root!.data.map(record).filter(Boolean) as JsonRecord[]:[]}
-function nextPage(payload:unknown){const root=record(payload);const pagination=record(root?.pagination);const next=pagination?.next;return typeof next==="number"&&Number.isFinite(next)?next:null}
+function nextPage(payload:unknown){const root=record(payload);const pagination=record(root?.pagination);const next=pagination?.next;if(typeof next==="number"&&Number.isFinite(next))return next;if(typeof next==="string"&&next.trim()&&Number.isFinite(Number(next)))return Number(next);return null}
 function localDate(now=new Date()){return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(now)}
 function localTime(now=new Date()){return new Intl.DateTimeFormat("en-GB",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(now)}
+function previousDate(date:string){const [year,month,day]=date.split("-").map(Number);return new Date(Date.UTC(year,month-1,day-1,12)).toISOString().slice(0,10)}
 function localHour(value:string|null){if(!value)return null;const date=new Date(value);if(Number.isNaN(date.getTime()))return null;const hour=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",hour12:false}).format(date);return `${hour.padStart(2,"0")}:00`}
 function roundMoney(value:number){return Math.round((value+Number.EPSILON)*100)/100}
-function validDate(value:string){return /^\d{4}-\d{2}-\d{2}$/.test(value)}
 
 async function request(path:string,query:Array<[string,string|number]>=[]){
   const token=await getIntegrationSecret(SECRET_NAME);const url=new URL(`${API_BASE}${path}`);for(const [key,value] of query)url.searchParams.append(key,String(value));
@@ -72,30 +85,16 @@ async function paged(path:string,startTimestamp:string,endTimestamp:string){
   return{rows,rateLimitRemaining,truncated};
 }
 
-async function pagedSupplies(){
- const rows:JsonRecord[]=[];let page=0,rateLimitRemaining:number|null=null,truncated=false;
- for(let pass=0;pass<MAX_SUPPLY_PAGES;pass++){
-  const response=await request("/v1/supplies",[["pageSize",PAGE_SIZE],["page",page]]);rateLimitRemaining=response.rateLimitRemaining;rows.push(...dataRows(response.payload));const next=nextPage(response.payload);
-  if(next===null)break;if(pass===MAX_SUPPLY_PAGES-1){truncated=true;break}page=next;
- }
- return{rows,rateLimitRemaining,truncated};
+async function pagedCollection(path:string){
+  const rows:JsonRecord[]=[];let page=0;let rateLimitRemaining:number|null=null;let truncated=false;
+  for(let pass=0;pass<MAX_PAGES_PER_FEED;pass++){
+    const response=await request(path,[["pageSize",PAGE_SIZE],["page",page]]);rateLimitRemaining=response.rateLimitRemaining;rows.push(...dataRows(response.payload));const next=nextPage(response.payload);
+    if(next===null)break;if(pass===MAX_PAGES_PER_FEED-1){truncated=true;break}page=next;
+  }
+  return{rows,rateLimitRemaining,truncated};
 }
 
-function cachedSupplies(value:unknown):SupplyCache|null{const row=record(value);if(row?.source!=="parrot-supplies"||!Array.isArray(row.rows)||typeof row.asOf!=="string")return null;return value as SupplyCache}
-async function getParrotSupplyCosts():Promise<{rows:JsonRecord[];status:AlcoholCostSourceStatus;asOf:string|null;message:string;rateLimitRemaining:number|null}>{
- const scope="parrot-supplies",document=await getSharedDocument(scope),cached=cachedSupplies(document?.state);
- if(cached&&Date.now()-new Date(cached.asOf).getTime()<SUPPLY_CACHE_MS)return{rows:cached.rows,status:"CURRENT",asOf:cached.asOf,message:"Parrot supply costs cached within the six-hour cost window.",rateLimitRemaining:cached.rateLimitRemaining};
- try{
-  const live=await pagedSupplies(),next:SupplyCache={source:"parrot-supplies",asOf:new Date().toISOString(),rows:live.rows,rateLimitRemaining:live.rateLimitRemaining};
-  const saved=await saveSharedDocument(scope,next,document?.revision||0,"SYSTEM · Parrot supply cost sync").catch(()=>null);const stored=saved?.ok?saved.document.state:next;const resolved=cachedSupplies(stored)||next;
-  return{rows:resolved.rows,status:live.truncated?"STALE":"CURRENT",asOf:resolved.asOf,message:live.truncated?"Parrot supply catalog reached the configured page cap; cost coverage is partial.":"Parrot supply purchase costs loaded.",rateLimitRemaining:live.rateLimitRemaining};
- }catch(error){
-  if(cached)return{rows:cached.rows,status:"STALE",asOf:cached.asOf,message:`Live Parrot supply refresh failed; using cached costs: ${error instanceof Error?error.message:"Unknown error"}`,rateLimitRemaining:cached.rateLimitRemaining};
-  return{rows:[],status:"UNAVAILABLE",asOf:null,message:`Parrot supply costs unavailable: ${error instanceof Error?error.message:"Unknown error"}`,rateLimitRemaining:null};
- }
-}
-
-export function normalizeParrotSnapshot(input:{date:string;asOf:string;orders:JsonRecord[];items:JsonRecord[];supplies?:JsonRecord[];costSource?:{status:AlcoholCostSourceStatus;asOf:string|null;message:string};rateLimitRemaining:number|null;truncated:boolean}):ParrotTodaySnapshot{
+export function normalizeParrotSnapshot(input:{date:string;asOf:string;orders:JsonRecord[];items:JsonRecord[];rateLimitRemaining:number|null;truncated:boolean}):ParrotTodaySnapshot{
   const finished=input.orders.filter(order=>(str(order,"status")||"").toUpperCase()==="FINISHED");const finishedIds=new Set(finished.map(order=>str(order,"uuid")).filter((value):value is string=>Boolean(value)));
   const activeItems=input.items.filter(item=>(str(item,"itemStatus")||"ACTIVE").toUpperCase()==="ACTIVE"&&finishedIds.has(str(item,"orderUuid")||""));
   const revenue=finished.reduce((sum,order)=>sum+numberValue(order,"total"),0);const grossSales=finished.reduce((sum,order)=>sum+numberValue(order,"totalPrice"),0);const discounts=finished.reduce((sum,order)=>sum+numberValue(order,"totalDiscounts"),0);const customers=finished.reduce((sum,order)=>sum+numberValue(order,"customersCount"),0);const itemsSold=activeItems.reduce((sum,item)=>sum+numberValue(item,"quantity"),0);
@@ -103,25 +102,58 @@ export function normalizeParrotSnapshot(input:{date:string;asOf:string;orders:Js
   for(const order of finished){const hour=localHour(str(order,"finishedAt")||str(order,"createdAt"));if(!hour)continue;const current=hourlyMap.get(hour)||{hour,revenue:0,orders:0,items:0};current.revenue+=numberValue(order,"total");current.orders+=1;hourlyMap.set(hour,current)}
   for(const item of activeItems){const hour=localHour(str(item,"createdAt"));if(!hour)continue;const current=hourlyMap.get(hour)||{hour,revenue:0,orders:0,items:0};current.items+=numberValue(item,"quantity");hourlyMap.set(hour,current)}
   const itemMap=new Map<string,ParrotTopItem>();for(const item of activeItems){const name=str(item,"itemName")||"Unnamed item";const current=itemMap.get(name)||{name,quantity:0,revenue:0,category:str(item,"categoryName")};current.quantity+=numberValue(item,"quantity");current.revenue+=numberValue(item,"total");itemMap.set(name,current)}
-  const alcohol=calculateAlcoholEconomics({items:activeItems,supplies:input.supplies||[],costSource:input.costSource});
-  return{ok:true,source:"parrot",date:input.date,asOf:input.asOf,freshness:"LIVE",stores:APAPACHO_PARROT_STORES.map(store=>({...store})),summary:{revenue:roundMoney(revenue),grossSales:roundMoney(grossSales),discounts:roundMoney(discounts),finishedOrders:finished.length,customers:Math.round(customers),itemsSold:Math.round(itemsSold),averageOrder:finished.length?roundMoney(revenue/finished.length):0},hourly:[...hourlyMap.values()].map(row=>({...row,revenue:roundMoney(row.revenue),items:Math.round(row.items)})).sort((a,b)=>a.hour.localeCompare(b.hour)),topItems:[...itemMap.values()].map(row=>({...row,revenue:roundMoney(row.revenue),quantity:Math.round(row.quantity)})).sort((a,b)=>b.quantity-a.quantity||b.revenue-a.revenue).slice(0,8),alcohol,coverage:{ordersFetched:input.orders.length,itemsFetched:input.items.length,truncated:input.truncated,rateLimitRemaining:input.rateLimitRemaining}};
+  return{ok:true,source:"parrot",date:input.date,asOf:input.asOf,freshness:"LIVE",stores:APAPACHO_PARROT_STORES.map(store=>({...store})),summary:{revenue:roundMoney(revenue),grossSales:roundMoney(grossSales),discounts:roundMoney(discounts),finishedOrders:finished.length,customers:Math.round(customers),itemsSold:Math.round(itemsSold),averageOrder:finished.length?roundMoney(revenue/finished.length):0},hourly:[...hourlyMap.values()].map(row=>({...row,revenue:roundMoney(row.revenue),items:Math.round(row.items)})).sort((a,b)=>a.hour.localeCompare(b.hour)),topItems:[...itemMap.values()].map(row=>({...row,revenue:roundMoney(row.revenue),quantity:Math.round(row.quantity)})).sort((a,b)=>b.quantity-a.quantity||b.revenue-a.revenue).slice(0,8),coverage:{ordersFetched:input.orders.length,itemsFetched:input.items.length,truncated:input.truncated,rateLimitRemaining:input.rateLimitRemaining}};
 }
 
-export async function getParrotSalesSnapshot(date:string):Promise<ParrotTodaySnapshot>{
-  if(!validDate(date))throw new Error("Parrot sales date must be YYYY-MM-DD.");
-  const now=new Date(),today=localDate(now);if(date>today)throw new Error("Parrot sales cannot be requested for a future service date.");
-  const asOf=now.toISOString();const startTimestamp=`${date}T00:00:00-06:00`;const endTimestamp=date===today?`${date}T${localTime(now)}-06:00`:`${date}T23:59:59-06:00`;
-  const [orders,items,supplies]=await Promise.all([paged("/v1/orders",startTimestamp,endTimestamp),paged("/v2/order-items",startTimestamp,endTimestamp),getParrotSupplyCosts()]);const remaining=items.rateLimitRemaining??orders.rateLimitRemaining??supplies.rateLimitRemaining;
-  return normalizeParrotSnapshot({date,asOf,orders:orders.rows,items:items.rows,supplies:supplies.rows,costSource:{status:supplies.status,asOf:supplies.asOf,message:supplies.message},rateLimitRemaining:remaining,truncated:orders.truncated||items.truncated});
+function inventoryStatus(current:number,min:number|null,ideal:number|null):ParrotInventoryStatus{
+  if(current<0)return"NEGATIVE";if(current===0)return"OUT";if(min!==null&&current<min)return"BELOW_MIN";if(ideal!==null&&current<ideal)return"BELOW_IDEAL";if(min===null&&ideal===null)return"THRESHOLDS_NOT_SET";return"OK";
+}
+
+export function normalizeParrotInventory(input:{asOf:string;rows:JsonRecord[];rateLimitRemaining:number|null;truncated:boolean}):ParrotInventorySnapshot{
+  const sourceRows=input.rows.filter(row=>str(row,"supplyCenterUuid")===APAPACHO_PARROT_SUPPLY_CENTER.uuid);
+  const items:ParrotInventoryItem[]=sourceRows.map(row=>{
+    const currentCountPresentation=numberValue(row,"currentCountPresentation"),currentCountRecipe=numberValue(row,"currentCountRecipe"),price=nullableNumber(row,"price"),minCount=nullableNumber(row,"minCount"),idealCount=nullableNumber(row,"idealCount");
+    return{uuid:str(row,"uuid")||"",supplyId:str(row,"supplyId"),sku:str(row,"sku"),name:str(row,"name")||"Unnamed supply",category:str(row,"supplyCategory"),supplier:str(row,"supplierName"),price,priceWithTaxes:nullableNumber(row,"priceWithTaxes"),currentCountPresentation,currentCountRecipe,presentationName:str(row,"presentationName"),presentationUnit:str(row,"presentationUnit"),recipeUnit:str(row,"recipeUnit"),presentationToRecipeMultiplier:nullableNumber(row,"presentationToRecipeMultiplier"),minCount,idealCount,lastCount:nullableNumber(row,"lastCount"),lastCountDate:str(row,"lastCountDate"),lastPurchaseAt:str(row,"lastPurchaseAt"),updatedAt:str(row,"updatedAt"),status:inventoryStatus(currentCountPresentation,minCount,idealCount),recordedValue:roundMoney(Math.max(0,currentCountPresentation)*(price??0))};
+  });
+  const severity:Record<ParrotInventoryStatus,number>={NEGATIVE:0,OUT:1,BELOW_MIN:2,BELOW_IDEAL:3,THRESHOLDS_NOT_SET:4,OK:5};items.sort((a,b)=>severity[a.status]-severity[b.status]||(a.category||"").localeCompare(b.category||"")||a.name.localeCompare(b.name));
+  const negativeStock=items.filter(item=>item.currentCountPresentation<0).length,zeroStock=items.filter(item=>item.currentCountPresentation===0).length,positiveStock=items.filter(item=>item.currentCountPresentation>0).length,counted=items.filter(item=>Boolean(item.lastCountDate)).length,minConfigured=items.filter(item=>item.minCount!==null).length,idealConfigured=items.filter(item=>item.idealCount!==null).length,priceConfigured=items.filter(item=>item.price!==null).length;
+  const countDates=items.map(item=>item.lastCountDate).filter((value):value is string=>Boolean(value)).sort();
+  const trustStatus:ParrotInventorySnapshot["trust"]["status"]=counted<items.length||negativeStock>0?"BASELINE_REQUIRED":minConfigured<items.length||idealConfigured<items.length?"WATCH":"CONTROLLED";
+  const trustMessage=trustStatus==="BASELINE_REQUIRED"?`${items.length-counted} supplies have no physical count date and ${negativeStock} have negative Parrot stock. Complete a physical baseline count before treating COGS or availability as controlled.`:trustStatus==="WATCH"?"Physical stock is baselined, but minimum / ideal thresholds are incomplete.":"Physical counts and stock thresholds are configured.";
+  return{ok:true,source:"parrot",asOf:input.asOf,freshness:"LIVE",supplyCenter:{...APAPACHO_PARROT_SUPPLY_CENTER},trust:{status:trustStatus,message:trustMessage},summary:{supplies:items.length,negativeStock,zeroStock,positiveStock,counted,neverCounted:items.length-counted,minConfigured,idealConfigured,priceConfigured,positiveInventoryValue:roundMoney(items.reduce((sum,item)=>sum+item.recordedValue,0)),categories:new Set(items.map(item=>item.category).filter(Boolean)).size,suppliers:new Set(items.map(item=>item.supplier).filter(Boolean)).size,lastPhysicalCountAt:countDates.at(-1)||null},items,coverage:{suppliesFetched:input.rows.length,truncated:input.truncated,rateLimitRemaining:input.rateLimitRemaining}};
 }
 
 function cachedSnapshot(value:unknown,date:string):ParrotTodaySnapshot|null{const row=record(value);if(row?.source!=="parrot"||row.date!==date||row.ok!==true)return null;return value as ParrotTodaySnapshot}
+function cachedInventory(value:unknown):ParrotInventorySnapshot|null{const row=record(value);const center=record(row?.supplyCenter);if(row?.source!=="parrot"||row.ok!==true||center?.uuid!==APAPACHO_PARROT_SUPPLY_CENTER.uuid)return null;return value as ParrotInventorySnapshot}
+
+async function getParrotDateSnapshot(date:string,endTime:string,scopePrefix:string):Promise<ParrotTodaySnapshot>{
+  const asOf=new Date().toISOString(),scope=`${scopePrefix}-${date}`,document=await getSharedDocument(scope),cached=cachedSnapshot(document?.state,date);if(cached&&Date.now()-new Date(cached.asOf).getTime()<CACHE_MS)return cached;
+  try{
+    const startTimestamp=`${date}T00:00:00-06:00`,endTimestamp=`${date}T${endTime}-06:00`;const orders=await paged("/v1/orders",startTimestamp,endTimestamp);const items=await paged("/v2/order-items",startTimestamp,endTimestamp);const remaining=items.rateLimitRemaining??orders.rateLimitRemaining;const snapshot=normalizeParrotSnapshot({date,asOf,orders:orders.rows,items:items.rows,rateLimitRemaining:remaining,truncated:orders.truncated||items.truncated});
+    const saved=await saveSharedDocument(scope,snapshot,document?.revision||0,"SYSTEM · Parrot sync");if(saved.ok)return snapshot;const concurrent=await getSharedDocument(scope);return cachedSnapshot(concurrent?.state,date)||snapshot;
+  }catch(error){if(cached)return{...cached,freshness:"STALE",warning:`Parrot refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};throw error}
+}
+
+export async function getParrotSalesSnapshot(date:string):Promise<ParrotTodaySnapshot>{
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Parrot sales date must be YYYY-MM-DD.");
+  const now=new Date(),today=localDate(now);if(date>today)throw new Error("Parrot sales cannot be requested for a future service date.");
+  return getParrotDateSnapshot(date,date===today?localTime(now):"23:59:59","parrot-sales");
+}
 
 export async function getParrotTodaySnapshot():Promise<ParrotTodaySnapshot>{
-  const date=localDate(),scope=`parrot-today-${date}`,document=await getSharedDocument(scope),cached=cachedSnapshot(document?.state,date);if(cached&&cached.alcohol&&Date.now()-new Date(cached.asOf).getTime()<CACHE_MS)return cached;
+  const now=new Date(),date=localDate(now);return getParrotDateSnapshot(date,localTime(now),"parrot-today");
+}
+
+export async function getParrotYesterdaySnapshot():Promise<ParrotTodaySnapshot>{
+  const date=previousDate(localDate(new Date()));return getParrotDateSnapshot(date,"23:59:59","parrot-yesterday");
+}
+
+export async function getParrotInventorySnapshot():Promise<ParrotInventorySnapshot>{
+  const asOf=new Date().toISOString(),scope="parrot-inventory-apapacho",document=await getSharedDocument(scope),cached=cachedInventory(document?.state);if(cached&&Date.now()-new Date(cached.asOf).getTime()<CACHE_MS)return cached;
   try{
-    const snapshot=await getParrotSalesSnapshot(date);const saved=await saveSharedDocument(scope,snapshot,document?.revision||0,"SYSTEM · Parrot sync");if(saved.ok)return snapshot;const concurrent=await getSharedDocument(scope);return cachedSnapshot(concurrent?.state,date)||snapshot;
-  }catch(error){if(cached)return{...cached,freshness:"STALE",warning:`Live Parrot refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};throw error}
+    const supplies=await pagedCollection("/v1/supplies"),snapshot=normalizeParrotInventory({asOf,rows:supplies.rows,rateLimitRemaining:supplies.rateLimitRemaining,truncated:supplies.truncated});
+    const saved=await saveSharedDocument(scope,snapshot,document?.revision||0,"SYSTEM · Parrot inventory sync");if(saved.ok)return snapshot;const concurrent=await getSharedDocument(scope);return cachedInventory(concurrent?.state)||snapshot;
+  }catch(error){if(cached)return{...cached,freshness:"STALE",warning:`Parrot inventory refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};throw error}
 }
 
 export async function getParrotStores():Promise<{stores:ParrotStore[];rateLimitRemaining:number|null}>{

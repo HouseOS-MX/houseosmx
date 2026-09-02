@@ -16,22 +16,30 @@ import "./access.css";
 import "./strict311.css";
 import "./parity-fixes.css";
 import "./tools.css";
+import "./bar-report-items.css";
 import "./schedule-tools.css";
 import "./intake-tools.css";
 import "./room-status.css";
 import "./sidebar-tools.css";
+import "./atlas.css";
 import { AccessGate } from "@/components/AccessGate";
 import { AuthenticatedRoleBridge } from "@/components/AuthenticatedRoleBridge";
 import { HouseRuntimeProvider } from "@/components/HouseRuntime";
 import { ToolsRuntimeProvider } from "@/components/ToolsRuntime";
 import { OperatingSpineBridge } from "@/components/OperatingSpineBridge";
+import { OperatingDayRolloverBridge } from "@/components/OperatingDayRolloverBridge";
 import { SharedInfrastructureBridge } from "@/components/SharedInfrastructureBridge";
 import { HousekeepingCoverageBridge } from "@/components/HousekeepingCoverageBridge";
 import { TurnoverProgressBridge } from "@/components/TurnoverProgressBridge";
+import { BarReportItemsBridge } from "@/components/BarReportItemsBridge";
+import { BarAlcoholDashboardBridge } from "@/components/BarAlcoholDashboardBridge";
+import { HouseControlOverviewBridge } from "@/components/HouseControlOverviewBridge";
+import { FrontDeskAutomationBridge } from "@/components/FrontDeskAutomationBridge";
 import { MobileNavigation } from "@/components/MobileNavigation";
 import { Shell } from "@/components/Shell";
+import {AtlasPanel} from "@/components/AtlasPanel";
 import {RouteAccessBoundary} from "@/components/RouteAccessBoundary";
 import {TruthMigration} from "@/components/TruthMigration";
 
 export const metadata: Metadata = { title:"House OS", description:"Configurable hospitality operating system" };
-export default function RootLayout({children}:{children:React.ReactNode}){return <html lang="en"><body><AccessGate><HouseRuntimeProvider><TruthMigration/><ToolsRuntimeProvider><AuthenticatedRoleBridge/><OperatingSpineBridge/><SharedInfrastructureBridge/><Shell><RouteAccessBoundary>{children}</RouteAccessBoundary></Shell><HousekeepingCoverageBridge/><TurnoverProgressBridge/><MobileNavigation/></ToolsRuntimeProvider></HouseRuntimeProvider></AccessGate></body></html>}
+export default function RootLayout({children}:{children:React.ReactNode}){return <html lang="en"><body><AccessGate><HouseRuntimeProvider><TruthMigration/><OperatingDayRolloverBridge/><ToolsRuntimeProvider><AuthenticatedRoleBridge/><OperatingSpineBridge/><SharedInfrastructureBridge/><FrontDeskAutomationBridge/><Shell><RouteAccessBoundary>{children}</RouteAccessBoundary></Shell><AtlasPanel/><HousekeepingCoverageBridge/><TurnoverProgressBridge/><BarReportItemsBridge/><BarAlcoholDashboardBridge/><HouseControlOverviewBridge/><MobileNavigation/></ToolsRuntimeProvider></HouseRuntimeProvider></AccessGate></body></html>}

@@ -1,9 +1,11 @@
+import type {ExecutableStandardConfig} from "@/domain/standard-execution";
+import type {RevenueSeason,RevenueStrategyConfig} from "@/domain/revenue-strategy";
+
 export type ToolStatus="DRAFT"|"IN_REVIEW"|"PUBLISHED"|"ARCHIVED";
 export type ToolFunction="Front Desk"|"Cleaning"|"Bar"|"Maintenance"|"Management"|"Activities"|"Night";
 
 export interface RosterPerson{
   id:string;
-  userCode:string;
   name:string;
   primaryFunction:ToolFunction;
   functions:ToolFunction[];
@@ -13,14 +15,18 @@ export interface RosterPerson{
   availability?:string;
   notes?:string;
   active:boolean;
+  authUserId?:string;
+  capabilities?:string[];
 }
 
 export interface ScheduleAssignment{
   id:string; date:string; function:ToolFunction; position:string; person:string; personId?:string; start:string; end:string; location:string; activityId?:string; notes?:string; status:ToolStatus;
 }
+export interface SchedulePublication{weekStart:string;status:ToolStatus;publishedAt?:string;publishedBy?:string;}
 export interface CalendarEvent{
   id:string; title:string; type:"ACTIVITY"|"EVENT"|"DEADLINE"|"MAINTENANCE"|"MARKETING"|"OPERATING";
-  date:string; start:string; end:string; location:string; owner:string; status:ToolStatus; guestFacing:boolean; expectedAttendance?:number; promise?:string;
+  date:string; endDate?:string; start:string; end:string; location:string; owner:string; status:ToolStatus; guestFacing:boolean; expectedAttendance?:number; promise?:string;
+  revenueManaged?:boolean; revenueSeason?:RevenueSeason;
 }
 export interface EventPlan{
   id:string; eventId:string; status:ToolStatus; intention:string; guestPromise:string;
@@ -41,6 +47,8 @@ export interface ChecklistTemplateDefinition{
 export interface StandardTemplateDefinition{
   id:string; title:string; area:string; version:number; status:ToolStatus; owner:string; intent:string; criteria:string[];
   evidence:string; verifier:string; frequency:string; failureResponse:string; changeNote:string;
+  execution?:ExecutableStandardConfig;
+  revenueStrategy?:RevenueStrategyConfig;
 }
 
 export interface TrainingModule{
@@ -62,19 +70,36 @@ export interface MessageTemplate{
 export type MaintenanceSeverity="CRITICAL"|"URGENT"|"NORMAL"|"PREVENTIVE";
 export type MaintenanceStatus="OPEN"|"DIAGNOSING"|"ASSIGNED"|"SUBMITTED"|"VERIFIED"|"CLOSED";
 export interface MaintenanceTicket{
-  id:string; title:string; area:string; assetId?:string; problemClass:string; severity:MaintenanceSeverity; owner:string; status:MaintenanceStatus; reportedAt:string; due:string; detail:string; evidence:string[]; verification?:string;
-  assignedPersonId?:string; assignedPersonName?:string; requiredOutcome?:string; assignmentDue?:string; assignedAt?:string;
+  id:string;
+  title:string;
+  area:string;
+  assetId?:string;
+  problemClass:string;
+  severity:MaintenanceSeverity;
+  /** Functional ownership, e.g. Maintenance. Named accountability lives in assignedPerson*. */
+  owner:string;
+  status:MaintenanceStatus;
+  reportedAt:string;
+  due:string;
+  detail:string;
+  evidence:string[];
+  verification?:string;
+  assignedPersonId?:string;
+  assignedPersonName?:string;
+  requiredOutcome?:string;
+  assignmentDue?:string;
+  assignedAt?:string;
 }
 
-export type ReportType="DAILY_HOUSE"|"WEEKLY_HOUSE"|"FINANCIAL"|"EVENT"|"STAFFING"|"GUEST_CARE"|"MONEY"|"STANDARDS"|"LEARNING";
+export type ReportType="DAILY_HOUSE"|"WEEKLY_HOUSE"|"FINANCIAL"|"BAR"|"EVENT"|"STAFFING"|"GUEST_CARE"|"MONEY"|"STANDARDS"|"LEARNING";
 export interface ExportRecord{
   id:string; reportType:ReportType; period:string; format:string; generatedAt:string; generatedBy:string; dataStatus:string;
 }
 export interface ToolsState{
   scheduleStatus:ToolStatus;
   scheduleAssignments:ScheduleAssignment[];
+  schedulePublications?:Record<string,SchedulePublication>;
   people:RosterPerson[];
-  nextPersonCode:number;
   calendarEvents:CalendarEvent[];
   eventPlans:EventPlan[];
   marketingItems:MarketingItem[];
