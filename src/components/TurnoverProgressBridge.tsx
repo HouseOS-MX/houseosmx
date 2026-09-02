@@ -68,9 +68,9 @@ export function TurnoverProgressBridge(){
   },[queue,work,blockedUnitIDs]);
 
   useEffect(()=>{
-    if(!invalidatedVerified.length)return;
-    void reconcileVerifiedSourceTruth(invalidatedVerified,blockedUnitIDs);
-  },[invalidatedVerified,reconcileVerifiedSourceTruth,blockedUnitIDs]);
+    if(!queue)return;
+    void reconcileVerifiedSourceTruth(queue.turnover,blockedUnitIDs);
+  },[queue,work,reconcileVerifiedSourceTruth,blockedUnitIDs]);
 
   const stats=useMemo(()=>turnoverProgressStats(queue,work,blockedUnitIDs),[queue,work,blockedUnitIDs]);
 
@@ -92,7 +92,7 @@ export function TurnoverProgressBridge(){
         <div className="ready"><span>Ready</span><b>{loading?"—":stats.ready}</b></div>
         {mode==="housekeeping"&&<><div className={`priority ${stats.sameDay?"attention":""}`}><span>Same-day arrivals</span><b>{loading?"—":stats.sameDay}</b></div><div className={`risk ${stats.atRisk?"attention":""}`}><span>At risk</span><b>{loading?"—":stats.atRisk}</b></div></>}
       </div>
-      {mode==="overview"&&<div className="turnover-progress-foot311"><span>{loading?"Loading live turnover state":invalidatedVerified.length?`${invalidatedVerified.length} previous READY state${invalidatedVerified.length===1?"":"s"} invalidated by current physical source truth`:stats.atRisk?`${stats.atRisk} at risk · ${stats.sameDay} same-day arrival${stats.sameDay===1?"":"s"}`:`${stats.sameDay} same-day arrival${stats.sameDay===1?"":"s"} · no turnover currently at risk`}</span><a href="/operations/housekeeping">Open Housekeeping →</a></div>}
+      {mode==="overview"&&<div className="turnover-progress-foot311"><span>{loading?"Loading live turnover state":invalidatedVerified.length?`${invalidatedVerified.length} previous READY state${invalidatedVerified.length===1?"":"s"} invalidated by a current physical block`:stats.atRisk?`${stats.atRisk} at risk · ${stats.sameDay} same-day arrival${stats.sameDay===1?"":"s"}`:`${stats.sameDay} same-day arrival${stats.sameDay===1?"":"s"} · no turnover currently at risk`}</span><a href="/operations/housekeeping">Open Housekeeping →</a></div>}
     </section>,host
   );
 }
