@@ -41,6 +41,7 @@ function localDate(now=new Date()){return new Intl.DateTimeFormat("en-CA",{timeZ
 function localTime(now=new Date()){return new Intl.DateTimeFormat("en-GB",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(now)}
 function localHour(value:string|null){if(!value)return null;const date=new Date(value);if(Number.isNaN(date.getTime()))return null;const hour=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",hour12:false}).format(date);return `${hour.padStart(2,"0")}:00`}
 function roundMoney(value:number){return Math.round((value+Number.EPSILON)*100)/100}
+function validDate(value:string){return /^\d{4}-\d{2}-\d{2}$/.test(value)}
 
 async function request(path:string,query:Array<[string,string|number]>=[]){
   const token=await getIntegrationSecret(SECRET_NAME);const url=new URL(`${API_BASE}${path}`);for(const [key,value] of query)url.searchParams.append(key,String(value));
@@ -77,13 +78,20 @@ export function normalizeParrotSnapshot(input:{date:string;asOf:string;orders:Js
   return{ok:true,source:"parrot",date:input.date,asOf:input.asOf,freshness:"LIVE",stores:APAPACHO_PARROT_STORES.map(store=>({...store})),summary:{revenue:roundMoney(revenue),grossSales:roundMoney(grossSales),discounts:roundMoney(discounts),finishedOrders:finished.length,customers:Math.round(customers),itemsSold:Math.round(itemsSold),averageOrder:finished.length?roundMoney(revenue/finished.length):0},hourly:[...hourlyMap.values()].map(row=>({...row,revenue:roundMoney(row.revenue),items:Math.round(row.items)})).sort((a,b)=>a.hour.localeCompare(b.hour)),topItems:[...itemMap.values()].map(row=>({...row,revenue:roundMoney(row.revenue),quantity:Math.round(row.quantity)})).sort((a,b)=>b.quantity-a.quantity||b.revenue-a.revenue).slice(0,8),coverage:{ordersFetched:input.orders.length,itemsFetched:input.items.length,truncated:input.truncated,rateLimitRemaining:input.rateLimitRemaining}};
 }
 
+export async function getParrotSalesSnapshot(date:string):Promise<ParrotTodaySnapshot>{
+  if(!validDate(date))throw new Error("Parrot sales date must be YYYY-MM-DD.");
+  const now=new Date(),today=localDate(now);if(date>today)throw new Error("Parrot sales cannot be requested for a future service date.");
+  const asOf=now.toISOString();const startTimestamp=`${date}T00:00:00-06:00`;const endTimestamp=date===today?`${date}T${localTime(now)}-06:00`:`${date}T23:59:59-06:00`;
+  const [orders,items]=await Promise.all([paged("/v1/orders",startTimestamp,endTimestamp),paged("/v2/order-items",startTimestamp,endTimestamp)]);const remaining=items.rateLimitRemaining??orders.rateLimitRemaining;
+  return normalizeParrotSnapshot({date,asOf,orders:orders.rows,items:items.rows,rateLimitRemaining:remaining,truncated:orders.truncated||items.truncated});
+}
+
 function cachedSnapshot(value:unknown,date:string):ParrotTodaySnapshot|null{const row=record(value);if(row?.source!=="parrot"||row.date!==date||row.ok!==true)return null;return value as ParrotTodaySnapshot}
 
 export async function getParrotTodaySnapshot():Promise<ParrotTodaySnapshot>{
-  const now=new Date(),date=localDate(now),asOf=now.toISOString(),scope=`parrot-today-${date}`,document=await getSharedDocument(scope),cached=cachedSnapshot(document?.state,date);if(cached&&Date.now()-new Date(cached.asOf).getTime()<CACHE_MS)return cached;
+  const date=localDate(),scope=`parrot-today-${date}`,document=await getSharedDocument(scope),cached=cachedSnapshot(document?.state,date);if(cached&&Date.now()-new Date(cached.asOf).getTime()<CACHE_MS)return cached;
   try{
-    const startTimestamp=`${date}T00:00:00-06:00`,endTimestamp=`${date}T${localTime(now)}-06:00`;const orders=await paged("/v1/orders",startTimestamp,endTimestamp);const items=await paged("/v2/order-items",startTimestamp,endTimestamp);const remaining=items.rateLimitRemaining??orders.rateLimitRemaining;const snapshot=normalizeParrotSnapshot({date,asOf,orders:orders.rows,items:items.rows,rateLimitRemaining:remaining,truncated:orders.truncated||items.truncated});
-    const saved=await saveSharedDocument(scope,snapshot,document?.revision||0,"SYSTEM · Parrot sync");if(saved.ok)return snapshot;const concurrent=await getSharedDocument(scope);return cachedSnapshot(concurrent?.state,date)||snapshot;
+    const snapshot=await getParrotSalesSnapshot(date);const saved=await saveSharedDocument(scope,snapshot,document?.revision||0,"SYSTEM · Parrot sync");if(saved.ok)return snapshot;const concurrent=await getSharedDocument(scope);return cachedSnapshot(concurrent?.state,date)||snapshot;
   }catch(error){if(cached)return{...cached,freshness:"STALE",warning:`Live Parrot refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};throw error}
 }
 
