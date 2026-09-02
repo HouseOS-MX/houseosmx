@@ -8,6 +8,9 @@ const PAGE_SIZE=100;
 const MAX_PAGES=6;
 const TODAY_TTL_MS=60_000;
 const HISTORICAL_TTL_MS=24*60*60_000;
+const RATE_LIMIT_DEFAULT_MS=10_500;
+const RATE_LIMIT_MAX_MS=20_000;
+const RATE_LIMIT_RETRIES=1;
 
 type JsonRecord=Record<string,unknown>;
 export type ParrotSoldItem={name:string;category:string|null;quantity:number;revenue:number};
@@ -31,6 +34,15 @@ const dataRows=(payload:unknown)=>{const root=record(payload);return Array.isArr
 const nextPage=(payload:unknown)=>{const root=record(payload),pagination=record(root?.pagination),next=pagination?.next;if(typeof next==="number"&&Number.isFinite(next))return next;if(typeof next==="string"&&next.trim()&&Number.isFinite(Number(next)))return Number(next);return null};
 const mexicoDate=(now=new Date())=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
 const mexicoTime=(now=new Date())=>new Intl.DateTimeFormat("en-GB",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(now);
+const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
+
+export function parrotRetryDelayMs(retryAfter:string|null,message:string|null){
+  const headerSeconds=retryAfter&&Number.isFinite(Number(retryAfter))?Number(retryAfter):null;
+  const messageSeconds=message?.match(/wait(?:\s+for)?(?:\s+at\s+least)?\s+(\d+(?:\.\d+)?)\s*seconds?/i)?.[1];
+  const seconds=headerSeconds??(messageSeconds&&Number.isFinite(Number(messageSeconds))?Number(messageSeconds):null);
+  if(seconds===null)return RATE_LIMIT_DEFAULT_MS;
+  return Math.min(RATE_LIMIT_MAX_MS,Math.max(1_000,Math.ceil(seconds*1000)+500));
+}
 
 function cached(value:unknown,date:string):ParrotSoldItemsReport|null{
   const row=record(value);
@@ -42,14 +54,23 @@ async function requestPage(path:string,startTimestamp:string,endTimestamp:string
   const url=new URL(`${API_BASE}${path}`);
   for(const [key,value] of [["startTimestamp",startTimestamp],["endTimestamp",endTimestamp],["pageSize",String(PAGE_SIZE)],["page",String(page)],["sort","createdAt"]] as const)url.searchParams.append(key,value);
   for(const store of APAPACHO_PARROT_STORES)url.searchParams.append("storeUUID",store.uuid);
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
-  try{
-    const response=await fetch(url,{method:"GET",cache:"no-store",signal:controller.signal,headers:{accept:"application/json",Authorization:`Bearer ${token}`}});
-    const raw=await response.text();let payload:unknown=null;try{payload=raw?JSON.parse(raw):null}catch{payload=null}
-    if(!response.ok){const row=record(payload);throw new Error(text(row,"message")||text(row,"error")||`Parrot request failed (${response.status}).`)}
-    const header=response.headers.get("x-rate-limit-remaining");
-    return{payload,rateLimitRemaining:header!==null&&Number.isFinite(Number(header))?Number(header):null};
-  }finally{clearTimeout(timer)}
+
+  for(let attempt=0;attempt<=RATE_LIMIT_RETRIES;attempt++){
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+    try{
+      const response=await fetch(url,{method:"GET",cache:"no-store",signal:controller.signal,headers:{accept:"application/json",Authorization:`Bearer ${token}`}});
+      const raw=await response.text();let payload:unknown=null;try{payload=raw?JSON.parse(raw):null}catch{payload=null}
+      const row=record(payload),message=text(row,"message")||text(row,"error")||`Parrot request failed (${response.status}).`;
+      if(response.status===429&&attempt<RATE_LIMIT_RETRIES){
+        await sleep(parrotRetryDelayMs(response.headers.get("retry-after"),message));
+        continue;
+      }
+      if(!response.ok)throw new Error(message);
+      const header=response.headers.get("x-rate-limit-remaining");
+      return{payload,rateLimitRemaining:header!==null&&Number.isFinite(Number(header))?Number(header):null};
+    }finally{clearTimeout(timer)}
+  }
+  throw new Error("Parrot sold-item request exhausted its rate-limit retry.");
 }
 
 async function paged(path:string,startTimestamp:string,endTimestamp:string){
