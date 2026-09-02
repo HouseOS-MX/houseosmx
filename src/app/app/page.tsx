@@ -1,5 +1,5 @@
 import FrontDeskCommand311 from "@/components/FrontDeskCommand311";
-import FrontDeskReturningGuests from "@/components/FrontDeskReturningGuests";
+import FrontDeskExceptionControls311 from "@/components/FrontDeskExceptionControls311";
 import FrontDeskClosingCapture from "@/components/FrontDeskClosingCapture";
 
-export default function FrontDeskPage(){return <><FrontDeskCommand311/><FrontDeskReturningGuests/><FrontDeskClosingCapture/></>}
+export default function FrontDeskPage(){return <><FrontDeskCommand311/><FrontDeskExceptionControls311 mode="actions"/><FrontDeskClosingCapture/></>}
