@@ -23,6 +23,17 @@ export function isCurrentInHouseGuest(signal:Pick<GuestSignal,"status"|"checkIn"
   if(checkOut&&checkOut<date)return false;
   return true;
 }
+export function summarizeStayHistoryForCurrent(stays:GuestStay[],current:Pick<GuestSignal,"reservationID"|"checkIn">,date:string){
+  const currentStart=dateOnly(current.checkIn)||date;
+  const previous=stays.filter(stay=>{
+    if(stay.reservationID===current.reservationID)return false;
+    const checkOut=dateOnly(stay.checkOut);
+    if(checkOut)return checkOut<currentStart;
+    const checkIn=dateOnly(stay.checkIn),status=stay.status.trim().toLowerCase();
+    return Boolean(checkIn&&checkIn<currentStart&&["checked_out","checkedout","completed"].includes(status));
+  }).sort((a,b)=>(b.checkIn||"").localeCompare(a.checkIn||""));
+  return{stayCount:1+previous.length,returning:previous.length>0,lastStayDate:previous[0]?.checkIn||null};
+}
 export function birthdayDateWithinStay(birthDate:string|null,checkIn:string|null,checkOut:string|null,horizonStart:string,horizonEnd:string){
   if(!birthDate||!validDate(birthDate)||!validDate(horizonStart)||!validDate(horizonEnd)||horizonEnd<horizonStart)return null;
   const stayStart=dateOnly(checkIn)||horizonStart,stayEnd=dateOnly(checkOut)||horizonEnd;
@@ -49,7 +60,7 @@ export async function getCloudbedsGuestIntelligence(options:{enrichHistory?:bool
   let guests=dedupe([...upcomingSignals.filter(g=>dateOnly(g.checkIn)===date),...inHouseSignals]);
   const birthdayCandidates=dedupe([...upcomingSignals,...inHouseSignals]).filter(g=>g.birthdayDate!==null).sort((a,b)=>(a.birthdayDate||"").localeCompare(b.birthdayDate||"")||a.guestName.localeCompare(b.guestName));
   const enrich=options.enrichHistory!==false;const allIds=[...new Set(guests.map(g=>g.guestID).filter((x):x is string=>Boolean(x)))];const ids=allIds.slice(0,20);let historyEnriched=0;
-  if(enrich&&ids.length){const history=await Promise.allSettled(ids.map(id=>getCloudbedsGuestStayHistory(id)));const map=new Map<string,GuestStayHistory>();history.forEach(result=>{if(result.status==="fulfilled"){map.set(result.value.guestID,result.value);historyEnriched+=1;}});guests=guests.map(g=>{const h=g.guestID?map.get(g.guestID):undefined;const previous=h?.stays.find(s=>s.reservationID!==g.reservationID);return h?{...g,stayCount:h.stayCount,returning:h.returning,lastStayDate:previous?.checkIn||null}:g;});}
+  if(enrich&&ids.length){const history=await Promise.allSettled(ids.map(id=>getCloudbedsGuestStayHistory(id)));const map=new Map<string,GuestStayHistory>();history.forEach(result=>{if(result.status==="fulfilled"){map.set(result.value.guestID,result.value);historyEnriched+=1;}});guests=guests.map(g=>{const h=g.guestID?map.get(g.guestID):undefined;return h?{...g,...summarizeStayHistoryForCurrent(h.stays,g,date)}:g;});}
   const returningKnown=guests.filter(g=>g.returning!==null);const returningGuests=returningKnown.length?returningKnown.filter(g=>g.returning).length:null;const historyStatus=!enrich?"UNAVAILABLE":allIds.length>0&&historyEnriched===allIds.length?"LIVE":historyEnriched?"PARTIAL":"UNAVAILABLE";
   const arrivalsToday=guests.filter(g=>dateOnly(g.checkIn)===date);const balances=arrivalsToday.map(g=>g.balance).filter((x):x is number=>x!==null);const arrivalOutstanding=balances.length?Math.round(balances.reduce((a,b)=>a+b,0)*100)/100:null;const currency=arrivalsToday.map(g=>g.currency).find(Boolean)||null;
   return{ok:true,date,asOf:new Date().toISOString(),source:"CLOUDBEDS_PMS",guests,birthdays:birthdayCandidates.filter(g=>g.birthdayToday),upcomingBirthdays:birthdayCandidates,birthdayHorizonDays:BIRTHDAY_HORIZON_DAYS,birthdayHorizonEnd,returningGuests,returningGuestsStatus:historyStatus,historyEnriched,arrivalOutstanding,currency};
