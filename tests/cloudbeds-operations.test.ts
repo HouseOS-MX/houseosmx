@@ -53,29 +53,25 @@ describe("Cloudbeds canonical operations queue",()=>{
     expect(queue.turnover[0].ownerFunction).toBe("Front Desk");
   });
 
-  it("puts a vacant-dirty bed into the cleaning and verification lifecycle even without a checkout or arrival",()=>{
-    const snapshot:CloudbedsTodaySnapshot={...baseSnapshot(),counts:{...baseSnapshot().counts,dirtyUnits:1,vacantDirtyUnits:1},rooms:[{roomID:"cb-24-1",roomName:"24 - bed 1",roomTypeID:null,roomTypeName:null,isVirtual:false,dormRoomName:null}],housekeeping:[{roomID:"cb-24-1",roomName:"24 - bed 1",roomTypeID:null,roomTypeName:null,roomOccupied:false,roomCondition:"dirty",roomBlocked:false,doNotDisturb:false,refusedService:false,vacantPickup:false}]};
+  it("does not generate turnover from a vacant-dirty housekeeping flag without a departure",()=>{
+    const snapshot:CloudbedsTodaySnapshot={...baseSnapshot(),counts:{...baseSnapshot().counts,dirtyUnits:1,vacantDirtyUnits:1},rooms:[{roomID:"48095529787554-2",roomName:"26 PR la kissing test f3",roomTypeID:"48095529787554",roomTypeName:"Superior Double Bed Private Ensuite",isVirtual:false,dormRoomName:null}],housekeeping:[{roomID:"48095529787554-2",roomName:"26 PR la kissing test f3",roomTypeID:"48095529787554",roomTypeName:"Superior Double Bed Private Ensuite",roomOccupied:false,roomCondition:"dirty",roomBlocked:false,doNotDisturb:false,refusedService:false,vacantPickup:false}]};
     const queue=buildCloudbedsOperationsQueue(snapshot);
     expect(queue.counts.turnoverItems).toBe(0);
-    expect(queue.counts.vacantDirtyGenerated).toBe(1);
-    expect(queue.turnover).toHaveLength(1);
-    expect(queue.turnover[0]).toMatchObject({kind:"TURNOVER",readinessReason:"VACANT_DIRTY",ownerFunction:"Cleaning",priority:"STANDARD",roomID:"cb-24-1",houseRoomNumber:24});
-    expect(queue.turnover[0].outcome).toContain("submitted for inspection");
-    expect(queue.turnover[0].outcome).toContain("independently verified");
-    expect(queue.turnover[0].nextGuest).toBeUndefined();
+    expect(queue.counts.vacantDirtyGenerated).toBe(0);
+    expect(queue.turnover).toHaveLength(0);
   });
 
-  it("gives a vacant-dirty bed the arrival deadline when that exact bed has a pending arrival",()=>{
+  it("keeps a dirty housekeeping flag informational even when the exact bed has a pending arrival",()=>{
     const snapshot=baseSnapshot();
     snapshot.arrivals=[stay("ARR-1","Next Guest","confirmed","2026-08-29","2026-08-31")];
     snapshot.counts={...snapshot.counts,arrivals:1,arrivalUnits:1,pendingArrivalUnits:1,dirtyUnits:1,vacantDirtyUnits:1};
     snapshot.housekeeping=[{roomID:"cb-24-1",roomName:"24 - bed 1",roomTypeID:null,roomTypeName:null,roomOccupied:false,roomCondition:"dirty",roomBlocked:false,doNotDisturb:false,refusedService:false,vacantPickup:false}];
     const queue=buildCloudbedsOperationsQueue(snapshot);
-    expect(queue.turnover).toHaveLength(1);
-    expect(queue.turnover[0].readinessReason).toBe("VACANT_DIRTY");
-    expect(queue.turnover[0].priority).toBe("SAME_DAY_ARRIVAL");
-    expect(queue.turnover[0].nextGuest).toBe("Next Guest");
-    expect(queue.arrivalReadiness[0].priority).toBe("SAME_DAY_ARRIVAL");
+    expect(queue.turnover).toHaveLength(0);
+    expect(queue.counts.vacantDirtyGenerated).toBe(0);
+    expect(queue.arrivalReadiness).toHaveLength(1);
+    expect(queue.arrivalReadiness[0].priority).toBe("STANDARD");
+    expect(queue.arrivalReadiness[0].nextGuest).toBe("Next Guest");
   });
 
   it("uses property route order before numeric room order inside the same urgency band",()=>{
