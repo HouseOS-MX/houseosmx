@@ -6,6 +6,8 @@ import {cloudbedsWorkScope,cloudbedsWorkStateKey,mergeCloudbedsWorkRecords,norma
 import {cloudbedsVerificationInvalidationReason} from "@/domain/cloudbeds-readiness";
 import {useSharedState} from "@/lib/use-shared-state";
 
+const LEGACY_DIRTY_INVALIDATION="Verification invalidated automatically: Cloudbeds reports this physical unit as vacant + dirty.";
+
 export function useCloudbedsWorkState(date:string){
   const {user}=useAccessSession();
   const {state,setState,sync,commit}=useSharedState<Record<string,CloudbedsWorkState>>(
@@ -32,25 +34,35 @@ export function useCloudbedsWorkState(date:string){
   const reconcileVerifiedSourceTruth=useCallback(async(items:CloudbedsWorkItem[],blockedUnitIDs:ReadonlySet<string>)=>{
     const candidates=items.filter(item=>{
       const current=state[item.id];
+      if(!current)return false;
       const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID));
-      return current?.status==="VERIFIED"&&Boolean(cloudbedsVerificationInvalidationReason(item,blocked));
+      const invalidation=cloudbedsVerificationInvalidationReason(item,blocked);
+      const needsInvalidation=current.status==="VERIFIED"&&Boolean(invalidation);
+      const needsLegacyRestore=item.readinessReason==="DEPARTURE"&&current.status==="OPEN"&&current.rejectionReason===LEGACY_DIRTY_INVALIDATION&&!invalidation;
+      return needsInvalidation||needsLegacyRestore;
     });
     if(!candidates.length)return[] as string[];
-    const invalidated:string[]=[];
+    const changed:string[]=[];
     const now=new Date().toISOString();
     await commit(current=>{
       const next={...current};
       for(const item of candidates){
         const existing=current[item.id];
+        if(!existing)continue;
         const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID));
         const reason=cloudbedsVerificationInvalidationReason(item,blocked);
-        if(!existing||existing.status!=="VERIFIED"||!reason)continue;
+        if(item.readinessReason==="DEPARTURE"&&existing.status==="OPEN"&&existing.rejectionReason===LEGACY_DIRTY_INVALIDATION&&!reason){
+          next[item.id]={...existing,status:"VERIFIED",rejectionReason:undefined,updatedAt:now,updatedBy:"House OS · readiness correction"};
+          changed.push(item.id);
+          continue;
+        }
+        if(existing.status!=="VERIFIED"||!reason)continue;
         next[item.id]={...existing,status:"OPEN",verifier:undefined,rejectionReason:`Verification invalidated automatically: ${reason}`,updatedAt:now,updatedBy:"House OS · source truth"};
-        invalidated.push(item.id);
+        changed.push(item.id);
       }
       return next;
     });
-    return invalidated;
+    return changed;
   },[commit,state]);
   return {work:state,setWork:setState,patchWork,updateWork,commitWork,reconcileVerifiedSourceTruth,sync};
 }
