@@ -1,9 +1,13 @@
 import {getIntegrationSecret} from "@/server/integration-secrets";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
+import {releaseSharedRefreshLease,tryAcquireSharedRefreshLease,waitForSharedSnapshot} from "@/server/shared-refresh-lease";
 
 const API_BASE="https://api.parrot.rest/external";
 const SECRET_NAME="houseos_parrot_api_key";
-const CACHE_MS=60_000;
+const SALES_CACHE_MS=60_000;
+const HISTORICAL_CACHE_MS=24*60*60_000;
+const INVENTORY_CACHE_MS=5*60_000;
+const REFRESH_LEASE_MS=30_000;
 const PAGE_SIZE=100;
 const MAX_PAGES_PER_FEED=6;
 
@@ -126,34 +130,49 @@ export function normalizeParrotInventory(input:{asOf:string;rows:JsonRecord[];ra
 function cachedSnapshot(value:unknown,date:string):ParrotTodaySnapshot|null{const row=record(value);if(row?.source!=="parrot"||row.date!==date||row.ok!==true)return null;return value as ParrotTodaySnapshot}
 function cachedInventory(value:unknown):ParrotInventorySnapshot|null{const row=record(value);const center=record(row?.supplyCenter);if(row?.source!=="parrot"||row.ok!==true||center?.uuid!==APAPACHO_PARROT_SUPPLY_CENTER.uuid)return null;return value as ParrotInventorySnapshot}
 
-async function getParrotDateSnapshot(date:string,endTime:string,scopePrefix:string):Promise<ParrotTodaySnapshot>{
-  const asOf=new Date().toISOString(),scope=`${scopePrefix}-${date}`,document=await getSharedDocument(scope),cached=cachedSnapshot(document?.state,date);if(cached&&Date.now()-new Date(cached.asOf).getTime()<CACHE_MS)return cached;
+async function getParrotDateSnapshot(date:string,endTime:string):Promise<ParrotTodaySnapshot>{
+  const scope=`parrot-sales-${date}`,document=await getSharedDocument(scope),cached=cachedSnapshot(document?.state,date),ttl=date===localDate()?SALES_CACHE_MS:HISTORICAL_CACHE_MS;
+  if(cached&&Date.now()-new Date(cached.asOf).getTime()<ttl)return cached;
+  const lease=await tryAcquireSharedRefreshLease(scope,REFRESH_LEASE_MS);
+  if(!lease.acquired){
+    if(cached)return{...cached,freshness:"STALE",warning:"Parrot sales refresh is already in progress. Showing the last successful House OS snapshot."};
+    const concurrent=await waitForSharedSnapshot(scope,value=>cachedSnapshot(value,date));if(concurrent)return concurrent;
+    throw new Error("Parrot sales initial sync is already in progress. Try again in a moment.");
+  }
   try{
-    const startTimestamp=`${date}T00:00:00-06:00`,endTimestamp=`${date}T${endTime}-06:00`;const orders=await paged("/v1/orders",startTimestamp,endTimestamp);const items=await paged("/v2/order-items",startTimestamp,endTimestamp);const remaining=items.rateLimitRemaining??orders.rateLimitRemaining;const snapshot=normalizeParrotSnapshot({date,asOf,orders:orders.rows,items:items.rows,rateLimitRemaining:remaining,truncated:orders.truncated||items.truncated});
-    const saved=await saveSharedDocument(scope,snapshot,document?.revision||0,"SYSTEM · Parrot sync");if(saved.ok)return snapshot;const concurrent=await getSharedDocument(scope);return cachedSnapshot(concurrent?.state,date)||snapshot;
+    const asOf=new Date().toISOString(),startTimestamp=`${date}T00:00:00-06:00`,endTimestamp=`${date}T${endTime}-06:00`;const orders=await paged("/v1/orders",startTimestamp,endTimestamp);const items=await paged("/v2/order-items",startTimestamp,endTimestamp);const remaining=items.rateLimitRemaining??orders.rateLimitRemaining;const snapshot=normalizeParrotSnapshot({date,asOf,orders:orders.rows,items:items.rows,rateLimitRemaining:remaining,truncated:orders.truncated||items.truncated});
+    const latest=await getSharedDocument(scope),saved=await saveSharedDocument(scope,snapshot,latest?.revision||0,"SYSTEM · Parrot sync");if(saved.ok)return snapshot;const concurrent=await getSharedDocument(scope);return cachedSnapshot(concurrent?.state,date)||snapshot;
   }catch(error){if(cached)return{...cached,freshness:"STALE",warning:`Parrot refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};throw error}
+  finally{await releaseSharedRefreshLease(lease)}
 }
 
 export async function getParrotSalesSnapshot(date:string):Promise<ParrotTodaySnapshot>{
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Parrot sales date must be YYYY-MM-DD.");
   const now=new Date(),today=localDate(now);if(date>today)throw new Error("Parrot sales cannot be requested for a future service date.");
-  return getParrotDateSnapshot(date,date===today?localTime(now):"23:59:59","parrot-sales");
+  return getParrotDateSnapshot(date,date===today?localTime(now):"23:59:59");
 }
 
 export async function getParrotTodaySnapshot():Promise<ParrotTodaySnapshot>{
-  const now=new Date(),date=localDate(now);return getParrotDateSnapshot(date,localTime(now),"parrot-today");
+  const now=new Date(),date=localDate(now);return getParrotDateSnapshot(date,localTime(now));
 }
 
 export async function getParrotYesterdaySnapshot():Promise<ParrotTodaySnapshot>{
-  const date=previousDate(localDate(new Date()));return getParrotDateSnapshot(date,"23:59:59","parrot-yesterday");
+  const date=previousDate(localDate(new Date()));return getParrotDateSnapshot(date,"23:59:59");
 }
 
 export async function getParrotInventorySnapshot():Promise<ParrotInventorySnapshot>{
-  const asOf=new Date().toISOString(),scope="parrot-inventory-apapacho",document=await getSharedDocument(scope),cached=cachedInventory(document?.state);if(cached&&Date.now()-new Date(cached.asOf).getTime()<CACHE_MS)return cached;
+  const scope="parrot-inventory-apapacho",document=await getSharedDocument(scope),cached=cachedInventory(document?.state);if(cached&&Date.now()-new Date(cached.asOf).getTime()<INVENTORY_CACHE_MS)return cached;
+  const lease=await tryAcquireSharedRefreshLease(scope,REFRESH_LEASE_MS);
+  if(!lease.acquired){
+    if(cached)return{...cached,freshness:"STALE",warning:"Parrot inventory refresh is already in progress. Showing the last successful House OS snapshot."};
+    const concurrent=await waitForSharedSnapshot(scope,cachedInventory);if(concurrent)return concurrent;
+    throw new Error("Parrot inventory initial sync is already in progress. Try again in a moment.");
+  }
   try{
-    const supplies=await pagedCollection("/v1/supplies"),snapshot=normalizeParrotInventory({asOf,rows:supplies.rows,rateLimitRemaining:supplies.rateLimitRemaining,truncated:supplies.truncated});
-    const saved=await saveSharedDocument(scope,snapshot,document?.revision||0,"SYSTEM · Parrot inventory sync");if(saved.ok)return snapshot;const concurrent=await getSharedDocument(scope);return cachedInventory(concurrent?.state)||snapshot;
+    const asOf=new Date().toISOString(),supplies=await pagedCollection("/v1/supplies"),snapshot=normalizeParrotInventory({asOf,rows:supplies.rows,rateLimitRemaining:supplies.rateLimitRemaining,truncated:supplies.truncated});
+    const latest=await getSharedDocument(scope),saved=await saveSharedDocument(scope,snapshot,latest?.revision||0,"SYSTEM · Parrot inventory sync");if(saved.ok)return snapshot;const concurrent=await getSharedDocument(scope);return cachedInventory(concurrent?.state)||snapshot;
   }catch(error){if(cached)return{...cached,freshness:"STALE",warning:`Parrot inventory refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};throw error}
+  finally{await releaseSharedRefreshLease(lease)}
 }
 
 export async function getParrotStores():Promise<{stores:ParrotStore[];rateLimitRemaining:number|null}>{
