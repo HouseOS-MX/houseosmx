@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {usePathname} from "next/navigation";
 import {BarAlcoholProfitPanel} from "@/components/BarAlcoholProfitPanel";
@@ -22,14 +22,18 @@ export function BarReportItemsBridge(){
   const [report,setReport]=useState<SoldItemsReport|null>(null);
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState<string|null>(null);
+  const hiddenLegacy=useRef(new Map<HTMLElement,string>());
+  const hideLegacy=(node:HTMLElement|null|undefined)=>{if(!node||hiddenLegacy.current.has(node))return;hiddenLegacy.current.set(node,node.style.display);node.style.display="none";};
+  const restoreLegacy=()=>{for(const [node,display] of hiddenLegacy.current)if(node.isConnected)node.style.display=display;hiddenLegacy.current.clear();};
 
   useEffect(()=>{
-    if(pathname!=="/tools/reports"){setMode(null);setDate(null);setHost(current=>{current?.remove();return null});return;}
+    if(pathname!=="/tools/reports"){restoreLegacy();setMode(null);setDate(null);setHost(current=>{current?.remove();return null});return;}
     let disposed=false,frame=0;
     const sync=()=>{
       if(disposed)return;
       const select=document.querySelector<HTMLSelectElement>(".tools-page .tool-toolbar select");
       const nextMode:ReportMode=select?.value==="FINANCIAL"?"FINANCIAL":select?.value==="BAR"?"BAR":null;
+      if(nextMode!=="BAR")restoreLegacy();
       const input=nextMode?document.querySelector<HTMLInputElement>(`input[aria-label="${nextMode==="BAR"?"Bar":"Financial"} report date"]`):null;
       const nextDate=nextMode&&input?.value?input.value:null;
       setMode(nextMode);setDate(nextDate);
@@ -38,6 +42,10 @@ export function BarReportItemsBridge(){
       const wanted=nextMode==="BAR"?"Bar performance":"Bar";
       const anchor=[...(main?.querySelectorAll<HTMLElement>(".report-section")||[])].find(section=>section.querySelector("h4")?.textContent?.trim()===wanted);
       if(!main||!anchor){frame=window.requestAnimationFrame(sync);return;}
+      if(nextMode==="BAR"){
+        hideLegacy(document.querySelector<HTMLElement>(".tools-page .report-hero"));
+        hideLegacy(anchor);
+      }
       setHost(current=>{
         if(current?.isConnected&&current.previousElementSibling===anchor)return current;
         current?.remove();const node=document.createElement("div");node.className="bar-report-items-host311";anchor.insertAdjacentElement("afterend",node);return node;
@@ -45,7 +53,7 @@ export function BarReportItemsBridge(){
     };
     const observer=new MutationObserver(sync);observer.observe(document.body,{childList:true,subtree:true});
     document.addEventListener("change",sync,true);document.addEventListener("input",sync,true);sync();
-    return()=>{disposed=true;observer.disconnect();document.removeEventListener("change",sync,true);document.removeEventListener("input",sync,true);if(frame)window.cancelAnimationFrame(frame);setHost(current=>{current?.remove();return null})};
+    return()=>{disposed=true;observer.disconnect();document.removeEventListener("change",sync,true);document.removeEventListener("input",sync,true);if(frame)window.cancelAnimationFrame(frame);restoreLegacy();setHost(current=>{current?.remove();return null})};
   },[pathname]);
 
   useEffect(()=>{
