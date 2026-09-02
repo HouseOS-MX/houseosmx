@@ -3,6 +3,7 @@ export type ToolFunction="Front Desk"|"Cleaning"|"Bar"|"Maintenance"|"Management
 
 export interface RosterPerson{
   id:string;
+  userCode:string;
   name:string;
   primaryFunction:ToolFunction;
   functions:ToolFunction[];
@@ -73,6 +74,7 @@ export interface ToolsState{
   scheduleStatus:ToolStatus;
   scheduleAssignments:ScheduleAssignment[];
   people:RosterPerson[];
+  nextPersonCode:number;
   calendarEvents:CalendarEvent[];
   eventPlans:EventPlan[];
   marketingItems:MarketingItem[];
