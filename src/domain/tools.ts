@@ -6,6 +6,8 @@ export type ToolFunction="Front Desk"|"Cleaning"|"Bar"|"Maintenance"|"Management
 
 export interface RosterPerson{
   id:string;
+  /** Permanent House OS identity code. It is not a PIN and is never reused. */
+  userCode?:string;
   name:string;
   primaryFunction:ToolFunction;
   functions:ToolFunction[];
@@ -100,6 +102,8 @@ export interface ToolsState{
   scheduleAssignments:ScheduleAssignment[];
   schedulePublications?:Record<string,SchedulePublication>;
   people:RosterPerson[];
+  /** Codes of hard-deleted People remain reserved permanently. */
+  retiredUserCodes?:string[];
   calendarEvents:CalendarEvent[];
   eventPlans:EventPlan[];
   marketingItems:MarketingItem[];
