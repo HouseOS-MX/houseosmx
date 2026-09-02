@@ -1,3 +1,4 @@
+import type {CSSProperties} from "react";
 import {measureHouseControl,type HouseControlInput} from "@/domain/house-control";
 import styles from "./HouseControlInstrument.module.css";
 
@@ -14,7 +15,7 @@ export function HouseControlInstrument(props:Props){
   const scoreText=measurement.score===null?"--":String(measurement.score);
   const title=measurement.checks.map(check=>`${check.label}: ${check.level} · ${check.detail}`).join("\n");
   return <div className={styles.instrument} title={title} aria-label={`House control ${scoreText}${measurement.score===null?"":" percent"}. ${props.signalCount} active operating signals.`}>
-    <div className={`${styles.ring} ${ringTone(props.tone)}`} style={{"--score":`${measurement.score??0}%`} as React.CSSProperties}>
+    <div className={`${styles.ring} ${ringTone(props.tone)}`} style={{"--score":`${measurement.score??0}%`} as CSSProperties}>
       <div className={styles.ringCore}><b className={styles.score}>{scoreText}</b><span className={styles.scoreUnit}>control</span></div>
     </div>
     <div className={styles.readout}>
