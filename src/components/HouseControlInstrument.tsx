@@ -1,0 +1,33 @@
+import type {CSSProperties} from "react";
+import {measureHouseControl,type HouseControlInput} from "@/domain/house-control";
+import styles from "./HouseControlInstrument.module.css";
+
+type Props=HouseControlInput&{
+  tone:"CLEAR"|"WATCH"|"CRITICAL"|"INCOMPLETE";
+  signalCount:number;
+};
+
+const ringTone=(tone:Props["tone"])=>tone==="CRITICAL"?styles.ringCritical:tone==="WATCH"?styles.ringWatch:tone==="CLEAR"?styles.ringClear:styles.ringUnknown;
+const pulseTone=(signalCount:number)=>signalCount===0?styles.pulseQuiet:signalCount<=2?styles.pulseActive:signalCount<=5?styles.pulseElevated:styles.pulseHigh;
+
+export function HouseControlInstrument(props:Props){
+  const measurement=measureHouseControl(props);
+  const scoreText=measurement.score===null?"--":String(measurement.score);
+  const title=measurement.checks.map(check=>`${check.label}: ${check.level} · ${check.detail}`).join("\n");
+  return <div className={styles.instrument} title={title} aria-label={`House control ${scoreText}${measurement.score===null?"":" percent"}. ${props.signalCount} active operating signals.`}>
+    <div className={`${styles.ring} ${ringTone(props.tone)}`} style={{"--score":`${measurement.score??0}%`} as CSSProperties}>
+      <div className={styles.ringCore}><b className={styles.score}>{scoreText}</b><span className={styles.scoreUnit}>control</span></div>
+    </div>
+    <div className={styles.readout}>
+      <span className={styles.tone}>{props.tone}</span>
+      <span className={styles.meta}>{measurement.satisfied}/{measurement.total} controls clear</span>
+      <div className={styles.pulseRow}>
+        <div className={styles.pulseViewport} aria-hidden="true"><div className={`${styles.pulseTrack} ${pulseTone(props.signalCount)}`}>
+          <svg viewBox="0 0 66 13" preserveAspectRatio="none"><polyline points="0,7 12,7 18,7 22,3 26,11 30,1 34,9 38,7 50,7 66,7"/></svg>
+          <svg viewBox="0 0 66 13" preserveAspectRatio="none"><polyline points="0,7 12,7 18,7 22,3 26,11 30,1 34,9 38,7 50,7 66,7"/></svg>
+        </div></div>
+        <span className={styles.signalCount}>{props.signalCount} signal{props.signalCount===1?"":"s"}</span>
+      </div>
+    </div>
+  </div>;
+}
