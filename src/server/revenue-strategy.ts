@@ -86,7 +86,7 @@ async function forwardReservations(from:string,to:string,catalogRows:CatalogUnit
 }
 
 function publishedRevenueStandard(tools:Partial<ToolsState>){return (tools.standards||[]).filter(standard=>standard.status==="PUBLISHED"&&standard.revenueStrategy?.enabled).sort((a,b)=>b.version-a.version)[0]||null;}
-function managedEvents(tools:Partial<ToolsState>):RevenueManagedEvent[]{return (tools.calendarEvents||[]).filter((event:CalendarEvent)=>event.status==="PUBLISHED"&&event.type==="EVENT"&&event.revenueManaged).map(event=>({id:event.id,title:event.title,date:event.date,endDate:event.endDate,season:event.revenueSeason as RevenueSeason|undefined}));}
+function managedEvents(tools:Partial<ToolsState>):RevenueManagedEvent[]{return (tools.calendarEvents||[]).filter((event:CalendarEvent)=>event.status==="PUBLISHED"&&(event.type==="EVENT"||event.type==="SPECIAL_DATE")&&event.revenueManaged).map(event=>({id:event.id,title:event.title,date:event.date,endDate:event.endDate,season:event.revenueSeason as RevenueSeason|undefined}));}
 
 function inventoryDays(from:string,to:string,catalogRows:CatalogUnit[],reservations:ForwardReservation[]){
   const totalCapacity=catalogRows.length,tierCapacity={12:catalogRows.filter(unit=>unit.tier===12).length,8:catalogRows.filter(unit=>unit.tier===8).length,6:catalogRows.filter(unit=>unit.tier===6).length} satisfies Record<RevenueDormTier,number>,days:RevenueInventoryDay[]=[];let cursor=Date.parse(`${from}T00:00:00Z`),end=Date.parse(`${to}T00:00:00Z`);
@@ -96,7 +96,7 @@ function inventoryDays(from:string,to:string,catalogRows:CatalogUnit[],reservati
 
 export async function getRevenueStrategyReadModel():Promise<RevenueStrategyReadModel>{
   const asOf=new Date().toISOString(),date=localDate(),toolsDoc=await getSharedDocument("tools"),tools=(toolsDoc?.state&&typeof toolsDoc.state==="object"&&!Array.isArray(toolsDoc.state)?toolsDoc.state:{} as Partial<ToolsState>) as Partial<ToolsState>,standard=publishedRevenueStandard(tools);
-  const source={cloudbeds:"Cloudbeds reservations + physical room catalog",calendar:"Published revenue-managed House Calendar events",mutationBoundary:"READ ONLY · recommendations never mutate reservations, inventory or rates"};
+  const source={cloudbeds:"Cloudbeds reservations + physical room catalog",calendar:"Published revenue-managed House Calendar events + Special Dates",mutationBoundary:"READ ONLY · recommendations never mutate reservations, inventory or rates"};
   if(!standard?.revenueStrategy)return{ok:true,status:"NO_POLICY",asOf,date,propertyId:PROPERTY_ID,policy:null,source,coverage:{totalCapacity:0,tierCapacity:{12:0,8:0,6:0},daysScanned:0,reservations:0,unknownCategoryReservations:0},inventory:[],upgradeOpportunities:[],eventCheckpoints:[],warnings:["No published Revenue Standard is available. House OS will not invent upgrade thresholds or event release policy."]};
   const errors=revenueStrategyErrors(standard.revenueStrategy);if(errors.length)return{ok:true,status:"UNAVAILABLE",asOf,date,propertyId:PROPERTY_ID,policy:{standardId:standard.id,standardVersion:standard.version,standardTitle:standard.title,config:standard.revenueStrategy},source,coverage:{totalCapacity:0,tierCapacity:{12:0,8:0,6:0},daysScanned:0,reservations:0,unknownCategoryReservations:0},inventory:[],upgradeOpportunities:[],eventCheckpoints:[],warnings:errors};
   try{
