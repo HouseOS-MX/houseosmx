@@ -73,7 +73,7 @@ export interface MaintenanceTicket{
   id:string; title:string; area:string; assetId?:string; problemClass:string; severity:MaintenanceSeverity; owner:string; status:MaintenanceStatus; reportedAt:string; due:string; detail:string; evidence:string[]; verification?:string;
 }
 
-export type ReportType="DAILY_HOUSE"|"WEEKLY_HOUSE"|"EVENT"|"STAFFING"|"GUEST_CARE"|"MONEY"|"STANDARDS"|"LEARNING";
+export type ReportType="DAILY_HOUSE"|"WEEKLY_HOUSE"|"FINANCIAL"|"EVENT"|"STAFFING"|"GUEST_CARE"|"MONEY"|"STANDARDS"|"LEARNING";
 export interface ExportRecord{
   id:string; reportType:ReportType; period:string; format:string; generatedAt:string; generatedBy:string; dataStatus:string;
 }
