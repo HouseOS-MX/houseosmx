@@ -1,0 +1,18 @@
+import type {ToolsState} from "@/domain/tools";
+
+export type PersonRemovalMode="DELETE"|"DEACTIVATE";
+
+export function personHasOperationalHistory(state:Pick<ToolsState,"people"|"scheduleAssignments"|"trainingProgress"|"maintenanceTickets"|"calendarEvents"|"marketingItems"|"exportHistory">,personId:string){
+ const person=state.people.find(row=>row.id===personId);if(!person)return false;
+ const name=person.name.trim();
+ return state.scheduleAssignments.some(row=>row.personId===personId||(!row.personId&&row.person===name))
+  ||state.trainingProgress.some(row=>row.personId===personId||row.verifiedBy===name)
+  ||state.maintenanceTickets.some(row=>row.assignedPersonId===personId||row.assignedPersonName===name||row.owner===name)
+  ||state.calendarEvents.some(row=>row.owner===name)
+  ||state.marketingItems.some(row=>row.owner===name)
+  ||state.exportHistory.some(row=>row.generatedBy===name);
+}
+
+export function personRemovalMode(state:Parameters<typeof personHasOperationalHistory>[0],personId:string):PersonRemovalMode{
+ return personHasOperationalHistory(state,personId)?"DEACTIVATE":"DELETE";
+}
