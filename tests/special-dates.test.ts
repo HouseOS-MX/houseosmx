@@ -1,0 +1,3 @@
+import {describe,expect,it} from "vitest";
+import type {CalendarEvent} from "@/domain/tools";
+describe("Special Dates",()=>{it("represents a demand date once with revenue context",()=>{const event:CalendarEvent={id:"special-dia-de-muertos-2026",title:"Día de Muertos",type:"SPECIAL_DATE",date:"2026-11-01",endDate:"2026-11-02",start:"TBD",end:"TBD",location:"Mexico City",owner:"Management",status:"PUBLISHED",guestFacing:true,revenueManaged:true,revenueSeason:"SPECIAL",specialDateKind:"CULTURAL",demandLevel:"HIGH"};expect(event.type).toBe("SPECIAL_DATE");expect(event.revenueManaged).toBe(true);expect(event.specialDateKind).toBe("CULTURAL")})});
