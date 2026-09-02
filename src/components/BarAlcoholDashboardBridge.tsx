@@ -13,19 +13,18 @@ export function BarAlcoholDashboardBridge(){
  useEffect(()=>{
   if(pathname!=="/operations/bar"){setHost(current=>{current?.remove();return null});return;}
   let disposed=false,frame=0;
-  const sync=()=>{
+  const mount=()=>{
    if(disposed)return;
    const grid=document.querySelector<HTMLElement>(".bar-page .grid");
    const hero=grid?.querySelector<HTMLElement>("section.card.bar-hero");
-   if(!grid||!hero){frame=window.requestAnimationFrame(sync);return;}
-   setHost(current=>{
-    if(current?.isConnected&&current.previousElementSibling===hero)return current;
-    current?.remove();const node=document.createElement("div");node.className="bar-alcohol-dashboard-host311";node.style.gridColumn="1 / -1";hero.insertAdjacentElement("afterend",node);return node;
-   });
+   if(!grid||!hero){frame=window.requestAnimationFrame(mount);return;}
+   const existing=grid.querySelector<HTMLElement>(":scope > .bar-alcohol-dashboard-host311");
+   if(existing){setHost(existing);return;}
+   const node=document.createElement("div");node.className="bar-alcohol-dashboard-host311";node.style.gridColumn="1 / -1";hero.insertAdjacentElement("afterend",node);setHost(node);
   };
-  const observer=new MutationObserver(sync);observer.observe(document.body,{childList:true,subtree:true});sync();
-  return()=>{disposed=true;observer.disconnect();if(frame)window.cancelAnimationFrame(frame);setHost(current=>{current?.remove();return null})};
+  mount();
+  return()=>{disposed=true;if(frame)window.cancelAnimationFrame(frame);setHost(current=>{current?.remove();return null})};
  },[pathname]);
  if(!host||pathname!=="/operations/bar")return null;
- return createPortal(<section className="card"><BarAlcoholProfitPanel date={state.operatingDate} heading="Today · bar sales + beer / alcohol profit"/></section>,host);
+ return createPortal(<section className="card"><BarAlcoholProfitPanel date={state.operatingDate} heading="Today · bar sales + beer / alcohol profit" showHourly/></section>,host);
 }
