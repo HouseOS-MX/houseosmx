@@ -2,8 +2,7 @@ import {cookies} from "next/headers";
 import {sessionUser} from "@/server/house-store";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
 import {getCanonicalCloudbedsGuests,getCanonicalCloudbedsNationalities,getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
-import {enrichCloudbedsGuestDobs,type DobDiagnostics} from "@/server/cloudbeds-dob";
-import {isCurrentInHouseGuest} from "@/server/cloudbeds-guest-intelligence";
+import {getCloudbedsInHouseGuestRoster} from "@/server/cloudbeds-inhouse-guest-roster";
 import {calculateGuestDataCoverage} from "@/server/guest-data-completeness-control";
 import {ensureCloudbedsCheckInTracking,getCloudbedsCheckInActors} from "@/server/cloudbeds-checkin-audit";
 
@@ -22,13 +21,12 @@ export async function GET(){
    getCanonicalCloudbedsNationalities().catch(()=>null),
    getCanonicalCloudbedsToday().catch(()=>null),
   ]);
-  const fallbackDiagnostics:DobDiagnostics={candidates:0,profileLookups:0,profileSuccesses:0,datesFound:0,lookupFailures:0,sourceObserved:result.data.guests.some(guest=>Boolean(guest.birthDate))};
-  const dob=await enrichCloudbedsGuestDobs(result.data.guests).catch(()=>({guests:result.data.guests,diagnostics:fallbackDiagnostics}));
-  const inHouse=dob.guests.filter(guest=>isCurrentInHouseGuest(guest,result.data.date));
+  const roster=await getCloudbedsInHouseGuestRoster(result.data.guests,result.data.date);
+  const inHouse=roster.guests;
   const missing=inHouse.filter(guest=>!guest.birthDate).sort((a,b)=>(a.checkIn||"").localeCompare(b.checkIn||"")||a.guestName.localeCompare(b.guestName));
   const nationalities=nationality?.data.nationalities??result.data.nationalities;
   const expectedGuests=today?.data.counts.inHouseGuests??nationalities.totalGuests??inHouse.length;
-  const guestDataCoverage=calculateGuestDataCoverage({guests:inHouse,nationalities,expectedGuests,dobSourceAvailable:dob.diagnostics.sourceObserved});
+  const guestDataCoverage=calculateGuestDataCoverage({guests:inHouse,nationalities,expectedGuests,dobSourceAvailable:roster.diagnostics.dob.sourceObserved});
   const [actors,tracking]=await Promise.all([
    getCloudbedsCheckInActors(missing.map(guest=>guest.reservationID)),
    ensureCloudbedsCheckInTracking(),
@@ -52,6 +50,7 @@ export async function GET(){
    missingGuests,
    identifiedMissingCount:missingGuests.length,
    unattributedMissingCount:Math.max(0,expectedMissing-missingGuests.length),
+   roster:{source:roster.diagnostics.source,rows:inHouse.length,expectedGuests,shortfall:Math.max(0,expectedGuests-inHouse.length)},
    tracking,
   },{headers:{"cache-control":"no-store"}});
  }catch(error){
