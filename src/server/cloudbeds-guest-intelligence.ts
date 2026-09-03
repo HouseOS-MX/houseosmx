@@ -5,10 +5,11 @@ type Row=Record<string,unknown>;
 export type GuestNationality={code:string|null;name:string};
 export type GuestNationalityCount={code:string|null;name:string;count:number};
 export type GuestNationalitySummary={countries:GuestNationalityCount[];representedGuests:number;unknownGuests:number;totalGuests:number};
+export type GuestNationalityDiagnostics={source:"getGuestsByFilter"|"canonical-fallback"|"reservation-details-only";candidates:number;directNationalities:number;profileLookups:number;lookupFailures:number};
 export type GuestSignal={reservationID:string;guestID:string|null;guestName:string;birthDate:string|null;checkIn:string|null;checkOut:string|null;status:string;birthdayToday:boolean;birthdayDate:string|null;birthdayInDays:number|null;balance:number|null;currency:string|null;stayCount:number|null;returning:boolean|null;lastStayDate:string|null;nationalityCode:string|null;nationalityName:string|null};
 export type GuestStay={reservationID:string;checkIn:string|null;checkOut:string|null;status:string};
 export type GuestStayHistory={ok:true;guestID:string;stayCount:number;returning:boolean;stays:GuestStay[];source:"CLOUDBEDS_PMS";asOf:string};
-export type CloudbedsGuestIntelligence={ok:true;date:string;asOf:string;source:"CLOUDBEDS_PMS";guests:GuestSignal[];birthdays:GuestSignal[];upcomingBirthdays:GuestSignal[];birthdayHorizonDays:number;birthdayHorizonEnd:string;returningGuests:number|null;returningGuestsStatus:"LIVE"|"PARTIAL"|"UNAVAILABLE";historyEnriched:number;arrivalOutstanding:number|null;currency:string|null;nationalities:GuestNationalitySummary};
+export type CloudbedsGuestIntelligence={ok:true;date:string;asOf:string;source:"CLOUDBEDS_PMS";guests:GuestSignal[];birthdays:GuestSignal[];upcomingBirthdays:GuestSignal[];birthdayHorizonDays:number;birthdayHorizonEnd:string;returningGuests:number|null;returningGuestsStatus:"LIVE"|"PARTIAL"|"UNAVAILABLE";historyEnriched:number;arrivalOutstanding:number|null;currency:string|null;nationalities:GuestNationalitySummary;nationalityDiagnostics:GuestNationalityDiagnostics};
 const rec=(v:unknown):Row|null=>v&&typeof v==="object"&&!Array.isArray(v)?v as Row:null;
 const rows=(v:unknown):Row[]=>{if(Array.isArray(v))return v.map(rec).filter(Boolean) as Row[];const r=rec(v);if(!r)return[];if(Array.isArray(r.data))return r.data.map(rec).filter(Boolean) as Row[];const d=rec(r.data);if(d&&Array.isArray(d.reservations))return d.reservations.map(rec).filter(Boolean) as Row[];if(Array.isArray(r.reservations))return r.reservations.map(rec).filter(Boolean) as Row[];return[]};
 const str=(r:Row|null,keys:string[])=>{if(!r)return null;for(const k of keys){const v=r[k];if(typeof v==="string"&&v.trim())return v.trim();if(typeof v==="number")return String(v)}return null};
@@ -77,12 +78,19 @@ export async function getCloudbedsGuestIntelligence(options:{enrichHistory?:bool
   const date=localDate(),birthdayHorizonEnd=addDays(date,BIRTHDAY_HORIZON_DAYS-1);const common={propertyID:PROPERTY_ID,includeGuestsDetails:true,includeGuestRequirements:true,includeAllRooms:true,datesQueryMode:"rooms"};
   const [upcomingReservations,inHouseReservations]=await Promise.all([requestAll({...common,checkInFrom:date,checkInTo:birthdayHorizonEnd}),requestAll({...common,status:"checked_in"})]);
   const upcomingSignals=dedupe(upcomingReservations.flatMap(r=>normalize(r,date,birthdayHorizonEnd)));const inHouseSignals=dedupe(inHouseReservations.flatMap(r=>normalize(r,date,birthdayHorizonEnd))).filter(g=>isCurrentInHouseGuest(g,date));
-  const nationalities=summarizeGuestNationalities(inHouseSignals);
+  let nationalities=summarizeGuestNationalities(inHouseSignals);
+  let nationalityDiagnostics:GuestNationalityDiagnostics={source:"reservation-details-only",candidates:inHouseSignals.length,directNationalities:nationalities.representedGuests,profileLookups:0,lookupFailures:0};
+  try{
+    const {getCloudbedsInHouseNationalitySummary}=await import("@/server/cloudbeds-nationalities");
+    const enriched=await getCloudbedsInHouseNationalitySummary(inHouseSignals,date);
+    nationalities=enriched.nationalities;
+    nationalityDiagnostics=enriched.diagnostics;
+  }catch{}
   let guests=dedupe([...upcomingSignals.filter(g=>dateOnly(g.checkIn)===date),...inHouseSignals]);
   const birthdayCandidates=dedupe([...upcomingSignals,...inHouseSignals]).filter(g=>g.birthdayDate!==null).sort((a,b)=>(a.birthdayDate||"").localeCompare(b.birthdayDate||"")||a.guestName.localeCompare(b.guestName));
   const enrich=options.enrichHistory!==false;const allIds=[...new Set(guests.map(g=>g.guestID).filter((x):x is string=>Boolean(x)))];const ids=allIds.slice(0,20);let historyEnriched=0;
   if(enrich&&ids.length){const history=await Promise.allSettled(ids.map(id=>getCloudbedsGuestStayHistory(id)));const map=new Map<string,GuestStayHistory>();history.forEach(result=>{if(result.status==="fulfilled"){map.set(result.value.guestID,result.value);historyEnriched+=1;}});guests=guests.map(g=>{const h=g.guestID?map.get(g.guestID):undefined;return h?{...g,...summarizeStayHistoryForCurrent(h.stays,g,date)}:g;});}
   const returningKnown=guests.filter(g=>g.returning!==null);const returningGuests=returningKnown.length?returningKnown.filter(g=>g.returning).length:null;const historyStatus=!enrich?"UNAVAILABLE":allIds.length>0&&historyEnriched===allIds.length?"LIVE":historyEnriched?"PARTIAL":"UNAVAILABLE";
   const arrivalsToday=guests.filter(g=>dateOnly(g.checkIn)===date);const balances=arrivalsToday.map(g=>g.balance).filter((x):x is number=>x!==null);const arrivalOutstanding=balances.length?Math.round(balances.reduce((a,b)=>a+b,0)*100)/100:null;const currency=arrivalsToday.map(g=>g.currency).find(Boolean)||null;
-  return{ok:true,date,asOf:new Date().toISOString(),source:"CLOUDBEDS_PMS",guests,birthdays:birthdayCandidates.filter(g=>g.birthdayToday),upcomingBirthdays:birthdayCandidates,birthdayHorizonDays:BIRTHDAY_HORIZON_DAYS,birthdayHorizonEnd,returningGuests,returningGuestsStatus:historyStatus,historyEnriched,arrivalOutstanding,currency,nationalities};
+  return{ok:true,date,asOf:new Date().toISOString(),source:"CLOUDBEDS_PMS",guests,birthdays:birthdayCandidates.filter(g=>g.birthdayToday),upcomingBirthdays:birthdayCandidates,birthdayHorizonDays:BIRTHDAY_HORIZON_DAYS,birthdayHorizonEnd,returningGuests,returningGuestsStatus:historyStatus,historyEnriched,arrivalOutstanding,currency,nationalities,nationalityDiagnostics};
 }
