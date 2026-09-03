@@ -18,6 +18,7 @@ export type CloudbedsNationalityDiagnostics={
   reservationLookups:number;
   emptyProfiles:number;
   lookupFailures:number;
+  countryFallbacks:number;
 };
 
 export type CloudbedsNationalityResult={
@@ -31,8 +32,9 @@ const str=(row:Row|null,keys:string[])=>{if(!row)return null;for(const key of ke
 const dateOnly=(value:string|null|undefined)=>value&&/^\d{4}-\d{2}-\d{2}/.test(value)?value.slice(0,10):null;
 const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 const nationalityKeys=["guestNationality","guestNationalityCode","nationality","nationalityCode","customerNationality"];
+const countryKeys=["guestCountry","guestCountryCode","country","countryCode","countryName","profileCountry","customerCountry"];
 
-function displayNationality(value:string|null):GuestNationality|null{
+function displayCountry(value:string|null):GuestNationality|null{
   const raw=value?.trim();if(!raw)return null;
   const code=/^[A-Za-z]{2}$/.test(raw)?raw.toUpperCase():null;
   if(!code)return{code:null,name:raw};
@@ -41,33 +43,51 @@ function displayNationality(value:string|null):GuestNationality|null{
   return{code,name};
 }
 
-function nationalityFromRow(row:Row|null){return displayNationality(str(row,nationalityKeys))}
+function nationalityFromRow(row:Row|null){return displayCountry(str(row,nationalityKeys))}
+function countryFromRow(row:Row|null){return displayCountry(str(row,countryKeys))}
+function preferredGuestCountry(row:Row|null){return countryFromRow(row)||nationalityFromRow(row)}
 
-export function extractNationalityFromPayload(payload:unknown):GuestNationality|null{
-  const visit=(value:unknown,depth:number):GuestNationality|null=>{
-    if(depth>6||value===null||value===undefined)return null;
-    if(Array.isArray(value)){for(const item of value){const found=visit(item,depth+1);if(found)return found}return null}
-    const row=rec(value);if(!row)return null;
-    const direct=nationalityFromRow(row);if(direct)return direct;
-    for(const nested of Object.values(row)){if(nested&&typeof nested==="object"){const found=visit(nested,depth+1);if(found)return found}}
-    return null;
-  };
-  return visit(payload,0);
-}
-
-export function extractNationalityForGuest(payload:unknown,guestID:string):GuestNationality|null{
-  const target=guestID.trim();if(!target)return null;
+function extractByKeys(payload:unknown,keys:"nationality"|"country"):GuestNationality|null{
+  const read=keys==="country"?countryFromRow:nationalityFromRow;
   const visit=(value:unknown,depth:number):GuestNationality|null=>{
     if(depth>7||value===null||value===undefined)return null;
     if(Array.isArray(value)){for(const item of value){const found=visit(item,depth+1);if(found)return found}return null}
     const row=rec(value);if(!row)return null;
-    const rowGuestID=str(row,["guestID","guestId","id"]);
-    if(rowGuestID===target){const direct=nationalityFromRow(row);if(direct)return direct}
+    const direct=read(row);if(direct)return direct;
     for(const nested of Object.values(row)){if(nested&&typeof nested==="object"){const found=visit(nested,depth+1);if(found)return found}}
     return null;
   };
   return visit(payload,0);
 }
+
+export function extractNationalityFromPayload(payload:unknown):GuestNationality|null{return extractByKeys(payload,"nationality")}
+export function extractCountryFromPayload(payload:unknown):GuestNationality|null{return extractByKeys(payload,"country")}
+
+function extractForGuest(payload:unknown,guestID:string,keys:"nationality"|"country"):GuestNationality|null{
+  const target=guestID.trim();if(!target)return null;
+  const read=keys==="country"?countryFromRow:nationalityFromRow;
+  const searchWithin=(value:unknown,depth:number):GuestNationality|null=>{
+    if(depth>5||value===null||value===undefined)return null;
+    if(Array.isArray(value)){for(const item of value){const found=searchWithin(item,depth+1);if(found)return found}return null}
+    const row=rec(value);if(!row)return null;
+    const direct=read(row);if(direct)return direct;
+    for(const nested of Object.values(row)){if(nested&&typeof nested==="object"){const found=searchWithin(nested,depth+1);if(found)return found}}
+    return null;
+  };
+  const visit=(value:unknown,depth:number):GuestNationality|null=>{
+    if(depth>8||value===null||value===undefined)return null;
+    if(Array.isArray(value)){for(const item of value){const found=visit(item,depth+1);if(found)return found}return null}
+    const row=rec(value);if(!row)return null;
+    const rowGuestID=str(row,["guestID","guestId","id"]);
+    if(rowGuestID===target){const found=searchWithin(row,0);if(found)return found}
+    for(const nested of Object.values(row)){if(nested&&typeof nested==="object"){const found=visit(nested,depth+1);if(found)return found}}
+    return null;
+  };
+  return visit(payload,0);
+}
+
+export function extractNationalityForGuest(payload:unknown,guestID:string){return extractForGuest(payload,guestID,"nationality")}
+export function extractCountryForGuest(payload:unknown,guestID:string){return extractForGuest(payload,guestID,"country")}
 
 function listRows(payload:unknown):Row[]{
   if(Array.isArray(payload))return payload.map(rec).filter(Boolean) as Row[];
@@ -99,8 +119,8 @@ async function request(endpoint:string,params:Record<string,string|number|boolea
 }
 
 function candidateFromRow(row:Row):CandidateGuest{
-  const nationality=nationalityFromRow(row);
-  return{guestID:str(row,["guestID","guestId","id"]),reservationID:str(row,["reservationID","reservationId"]),nationalityCode:nationality?.code||null,nationalityName:nationality?.name||null};
+  const origin=preferredGuestCountry(row);
+  return{guestID:str(row,["guestID","guestId","id"]),reservationID:str(row,["reservationID","reservationId"]),nationalityCode:origin?.code||null,nationalityName:origin?.name||null};
 }
 
 function currentFallbackGuests(guests:GuestSignal[],date:string):CandidateGuest[]{
@@ -122,7 +142,7 @@ function dedupeCandidates(guests:CandidateGuest[]):CandidateGuest[]{
   });
 }
 
-async function fetchProfileNationality(guest:CandidateGuest,allowAnyReservationGuest:boolean,onReservationLookup:()=>void):Promise<GuestNationality|null>{
+async function fetchProfileCountry(guest:CandidateGuest,allowAnyReservationGuest:boolean,onReservationLookup:()=>void,onCountryFallback:()=>void):Promise<GuestNationality|null>{
   const cacheKey=guest.guestID?`g:${guest.guestID}`:allowAnyReservationGuest&&guest.reservationID?`r:${guest.reservationID}`:null;
   if(!cacheKey)return null;
   const cached=profileCache.get(cacheKey);if(cached&&cached.expires>Date.now())return cached.value;
@@ -131,7 +151,9 @@ async function fetchProfileNationality(guest:CandidateGuest,allowAnyReservationG
   if(guest.guestID){
     try{
       const profile=await request("getGuest",{propertyID:PROPERTY_ID,guestID:guest.guestID,includeGuestRequirements:false});
-      value=extractNationalityForGuest(profile,guest.guestID)||extractNationalityFromPayload(profile);
+      value=extractCountryForGuest(profile,guest.guestID)||extractCountryFromPayload(profile);
+      if(value)onCountryFallback();
+      if(!value)value=extractNationalityForGuest(profile,guest.guestID)||extractNationalityFromPayload(profile);
     }catch{}
   }
 
@@ -139,15 +161,22 @@ async function fetchProfileNationality(guest:CandidateGuest,allowAnyReservationG
     onReservationLookup();
     try{
       const reservation=await request("getReservation",{propertyID:PROPERTY_ID,reservationID:guest.reservationID,includeGuestRequirements:false});
-      value=guest.guestID?extractNationalityForGuest(reservation,guest.guestID):null;
-      if(!value&&allowAnyReservationGuest)value=extractNationalityFromPayload(reservation);
+      value=guest.guestID?extractCountryForGuest(reservation,guest.guestID):null;
+      if(!value&&allowAnyReservationGuest)value=extractCountryFromPayload(reservation);
+      if(value)onCountryFallback();
+      if(!value){
+        value=guest.guestID?extractNationalityForGuest(reservation,guest.guestID):null;
+        if(!value&&allowAnyReservationGuest)value=extractNationalityFromPayload(reservation);
+      }
     }catch{}
   }
 
   if(!value&&!guest.guestID&&allowAnyReservationGuest&&guest.reservationID){
     try{
       const profile=await request("getGuest",{propertyID:PROPERTY_ID,reservationID:guest.reservationID,includeGuestRequirements:false});
-      value=extractNationalityFromPayload(profile);
+      value=extractCountryFromPayload(profile);
+      if(value)onCountryFallback();
+      if(!value)value=extractNationalityFromPayload(profile);
     }catch{}
   }
 
@@ -174,17 +203,17 @@ export async function getCloudbedsInHouseNationalitySummary(fallbackGuests:Guest
   const reservationCounts=new Map<string,number>();
   for(const guest of candidates)if(guest.reservationID)reservationCounts.set(guest.reservationID,(reservationCounts.get(guest.reservationID)||0)+1);
   const directNationalities=candidates.filter(guest=>guest.nationalityName).length;
-  let profileLookups=0,reservationLookups=0,emptyProfiles=0,lookupFailures=0;
+  let profileLookups=0,reservationLookups=0,emptyProfiles=0,lookupFailures=0,countryFallbacks=0;
   const enriched=await mapWithConcurrency(candidates,LOOKUP_CONCURRENCY,async guest=>{
     if(guest.nationalityName)return guest;
     const allowAnyReservationGuest=Boolean(guest.reservationID&&reservationCounts.get(guest.reservationID)===1);
     if(!guest.guestID&&!guest.reservationID)return guest;
     profileLookups+=1;
     try{
-      const nationality=await fetchProfileNationality(guest,allowAnyReservationGuest,()=>{reservationLookups+=1});
-      if(!nationality){emptyProfiles+=1;return guest}
-      return{...guest,nationalityCode:nationality.code,nationalityName:nationality.name};
+      const origin=await fetchProfileCountry(guest,allowAnyReservationGuest,()=>{reservationLookups+=1},()=>{countryFallbacks+=1});
+      if(!origin){emptyProfiles+=1;return guest}
+      return{...guest,nationalityCode:origin.code,nationalityName:origin.name};
     }catch{lookupFailures+=1;return guest}
   });
-  return{nationalities:summarizeGuestNationalities(enriched),diagnostics:{source,candidates:candidates.length,directNationalities,profileLookups,reservationLookups,emptyProfiles,lookupFailures}};
+  return{nationalities:summarizeGuestNationalities(enriched),diagnostics:{source,candidates:candidates.length,directNationalities,profileLookups,reservationLookups,emptyProfiles,lookupFailures,countryFallbacks}};
 }
