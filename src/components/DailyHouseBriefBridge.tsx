@@ -7,6 +7,7 @@ import {useHouseRuntime} from "@/components/HouseRuntime";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
 
 const MEXICO_TZ="America/Mexico_City";
+const BRIEF_REFRESH_MS=5*60_000;
 
 type TodayResponse={
  ok:true;date:string;counts:{arrivals:number;departures:number;pendingArrivalUnits:number;pendingDepartureUnits:number;inHouseReservations:number;inHouseGuests:number;occupancyPct:number};
@@ -22,12 +23,45 @@ type GuestIntel={
 };
 
 type LoadState={today:TodayResponse|null;turnover:TurnoverPlan|null;guests:GuestIntel|null};
+type BriefSnapshot={version:1;date:string;generatedAt:string;refreshedAt:string;data:LoadState};
 
 const blank:LoadState={today:null,turnover:null,guests:null};
+const hasData=(value:LoadState)=>Boolean(value.today||value.turnover||value.guests);
 const birthdayKey=(guest:BirthdayGuest)=>`${guest.reservationID}:${guest.guestID||guest.guestName}`;
 const dateOnly=(value:string|null|undefined)=>value?.slice(0,10)||null;
 const fmtDate=(date:string)=>new Intl.DateTimeFormat("en-US",{timeZone:MEXICO_TZ,weekday:"long",month:"long",day:"numeric",year:"numeric"}).format(new Date(`${date}T12:00:00-06:00`));
 const lower=(value:string)=>value.trim().toLowerCase();
+
+function compactGuest(body:GuestIntel):GuestIntel{
+ return{ok:true,date:body.date,birthdayHorizonDays:body.birthdayHorizonDays,upcomingBirthdays:body.upcomingBirthdays||[],birthdayPlanning:body.birthdayPlanning,nationalities:body.nationalities,guestDataCoverage:body.guestDataCoverage};
+}
+
+async function readSnapshot(date:string):Promise<BriefSnapshot|null>{
+ const response=await fetch(`/api/operations/daily-brief?date=${encodeURIComponent(date)}`,{cache:"no-store"});
+ if(!response.ok)return null;
+ const body=await response.json() as {ok?:boolean;snapshot?:BriefSnapshot|null};
+ return body.ok&&body.snapshot?.date===date?body.snapshot:null;
+}
+
+async function refreshSources(base:LoadState):Promise<LoadState>{
+ const results=await Promise.allSettled([
+  fetch("/api/integrations/cloudbeds/today",{cache:"no-store"}).then(async r=>{const body=await r.json();if(!r.ok||!body.ok)throw new Error("today");return body as TodayResponse;}),
+  fetch("/api/integrations/cloudbeds/turnover-plan",{cache:"no-store"}).then(async r=>{const body=await r.json();if(!r.ok||!body.ok)throw new Error("turnover");return body as TurnoverPlan;}),
+  fetch("/api/integrations/cloudbeds/guest-intelligence",{cache:"no-store"}).then(async r=>{const body=await r.json();if(!r.ok||!body.ok)throw new Error("guests");return compactGuest(body as GuestIntel);}),
+ ]);
+ return{
+  today:results[0].status==="fulfilled"?results[0].value:base.today,
+  turnover:results[1].status==="fulfilled"?results[1].value:base.turnover,
+  guests:results[2].status==="fulfilled"?results[2].value:base.guests,
+ };
+}
+
+async function persistSnapshot(date:string,data:LoadState){
+ const response=await fetch("/api/operations/daily-brief",{method:"PUT",cache:"no-store",headers:{"content-type":"application/json"},body:JSON.stringify({date,data})});
+ if(!response.ok)return null;
+ const body=await response.json() as {ok?:boolean;snapshot?:BriefSnapshot};
+ return body.ok&&body.snapshot?body.snapshot:null;
+}
 
 function findDateCell(){
  const labels=Array.from(document.querySelectorAll<HTMLElement>("span"));
@@ -83,11 +117,11 @@ function DailyBriefDialog({date,data,loading,error,onClose}:{date:string;data:Lo
  return createPortal(<div role="presentation" onMouseDown={event=>{if(event.currentTarget===event.target)onClose()}} style={{position:"fixed",inset:0,zIndex:12000,background:"rgba(20,20,17,.48)",display:"grid",placeItems:"center",padding:14}}>
   <article role="dialog" aria-modal="true" aria-labelledby="daily-house-brief-title" style={{width:"min(920px,100%)",maxHeight:"90vh",overflow:"auto",background:"var(--paper,#f7f4ee)",color:"var(--ink,#191915)",border:"1px solid var(--line,#c8c3b9)",borderRadius:18,boxShadow:"0 24px 80px rgba(0,0,0,.22)"}}>
    <header style={{position:"sticky",top:0,zIndex:2,background:"var(--paper,#f7f4ee)",padding:"18px 20px 15px",borderBottom:"1px solid var(--line,#c8c3b9)",display:"flex",justifyContent:"space-between",gap:18,alignItems:"flex-start"}}>
-    <div><div style={{font:"700 8px var(--mono)",letterSpacing:".12em",textTransform:"uppercase",opacity:.55}}>HOUSE OS · MANAGER MORNING BRIEF</div><h2 id="daily-house-brief-title" style={{fontSize:28,lineHeight:1.05,letterSpacing:"-.035em",margin:"5px 0 4px"}}>{fmtDate(date)}</h2><div style={{font:"8px var(--mono)",textTransform:"uppercase",opacity:.55}}>Live facts + manager judgment · operating date {date}</div></div>
+    <div><div style={{font:"700 8px var(--mono)",letterSpacing:".12em",textTransform:"uppercase",opacity:.55}}>HOUSE OS · MANAGER MORNING BRIEF</div><h2 id="daily-house-brief-title" style={{fontSize:28,lineHeight:1.05,letterSpacing:"-.035em",margin:"5px 0 4px"}}>{fmtDate(date)}</h2><div style={{font:"8px var(--mono)",textTransform:"uppercase",opacity:.55}}>Saved operating brief + live House OS context · operating date {date}</div></div>
     <button type="button" onClick={onClose} aria-label="Close Daily House Brief" style={{border:"1px solid var(--line,#c8c3b9)",background:"transparent",borderRadius:999,width:38,height:38,fontSize:18,cursor:"pointer",color:"inherit",flex:"0 0 auto"}}>×</button>
    </header>
    <div style={{padding:"2px 20px 24px"}}>
-    {loading?<div style={{padding:"32px 0",font:"10px var(--mono)",textTransform:"uppercase"}}>Building today’s brief from House OS + Cloudbeds…</div>:error?<div style={{padding:"24px 0",color:"var(--red,#b83a32)",fontSize:12}}>{error}</div>:<>
+    {loading?<div style={{padding:"32px 0",font:"10px var(--mono)",textTransform:"uppercase"}}>Generating today’s Daily Brief for the first time…</div>:error?<div style={{padding:"24px 0",color:"var(--red,#b83a32)",fontSize:12}}>{error}</div>:<>
      <div style={{padding:"22px 0 18px",fontSize:15,lineHeight:1.7}}><p style={{margin:"0 0 12px"}}><strong>Good morning. Quick house brief for today.</strong></p><p style={{margin:0}}>The objective is simple: everyone leaves knowing <strong>what kind of day we have, what needs attention, and what they own.</strong></p></div>
 
      <Section title="First, the house">
@@ -155,6 +189,8 @@ export function DailyHouseBriefBridge(){
  const [target,setTarget]=useState<HTMLElement|null>(null);
  const [open,setOpen]=useState(false);
  const [data,setData]=useState<LoadState>(blank);
+ const [snapshotDate,setSnapshotDate]=useState<string|null>(null);
+ const [snapshotRefreshedAt,setSnapshotRefreshedAt]=useState<string|null>(null);
  const [loading,setLoading]=useState(false);
  const [error,setError]=useState<string|null>(null);
 
@@ -166,6 +202,14 @@ export function DailyHouseBriefBridge(){
   const observer=new MutationObserver(locate);observer.observe(document.body,{childList:true,subtree:true});
   return()=>{cancelAnimationFrame(frame);observer.disconnect();};
  },[pathname]);
+
+ useEffect(()=>{
+  if(pathname!=="/operations/overview")return;
+  const date=state.operatingDate;let active=true;
+  setSnapshotDate(null);setSnapshotRefreshedAt(null);setData(blank);
+  readSnapshot(date).then(saved=>{if(!active)return;setSnapshotDate(date);if(saved){setData(saved.data);setSnapshotRefreshedAt(saved.refreshedAt);}}).catch(()=>{if(active)setSnapshotDate(date)});
+  return()=>{active=false};
+ },[pathname,state.operatingDate]);
 
  useEffect(()=>{
   if(!target)return;
@@ -185,14 +229,40 @@ export function DailyHouseBriefBridge(){
 
  useEffect(()=>{
   if(!open)return;
-  let active=true;setLoading(true);setError(null);
-  Promise.allSettled([
-   fetch("/api/integrations/cloudbeds/today",{cache:"no-store"}).then(async r=>{const body=await r.json();if(!r.ok||!body.ok)throw new Error("today");return body as TodayResponse;}),
-   fetch("/api/integrations/cloudbeds/turnover-plan",{cache:"no-store"}).then(async r=>{const body=await r.json();if(!r.ok||!body.ok)throw new Error("turnover");return body as TurnoverPlan;}),
-   fetch("/api/integrations/cloudbeds/guest-intelligence",{cache:"no-store"}).then(async r=>{const body=await r.json();if(!r.ok||!body.ok)throw new Error("guests");return body as GuestIntel;}),
-  ]).then(results=>{if(!active)return;const next:LoadState={today:results[0].status==="fulfilled"?results[0].value:null,turnover:results[1].status==="fulfilled"?results[1].value:null,guests:results[2].status==="fulfilled"?results[2].value:null};setData(next);if(!next.today&&!next.turnover&&!next.guests)setError("Daily Brief sources are unavailable. House OS will not invent the missing operating facts.");}).finally(()=>{if(active)setLoading(false)});
+  const date=state.operatingDate;let active=true;
+  const run=async()=>{
+   setError(null);
+   let base=snapshotDate===date?data:blank;
+   let refreshedAt=snapshotDate===date?snapshotRefreshedAt:null;
+
+   if(!hasData(base)){
+    setLoading(true);
+    try{
+     const saved=await readSnapshot(date);
+     if(!active)return;
+     setSnapshotDate(date);
+     if(saved){base=saved.data;refreshedAt=saved.refreshedAt;setData(saved.data);setSnapshotRefreshedAt(saved.refreshedAt);setLoading(false);}
+    }catch{/* A missing snapshot is expected on the first generation. */}
+   }else setLoading(false);
+
+   const age=refreshedAt?Date.now()-Date.parse(refreshedAt):Number.POSITIVE_INFINITY;
+   if(hasData(base)&&Number.isFinite(age)&&age<BRIEF_REFRESH_MS)return;
+
+   const next=await refreshSources(base);
+   if(!active)return;
+   if(!hasData(next)){
+    if(!hasData(base))setError("Daily Brief sources are unavailable. House OS will not invent the missing operating facts.");
+    setLoading(false);return;
+   }
+   setData(next);setLoading(false);
+   try{
+    const saved=await persistSnapshot(date,next);
+    if(active&&saved){setSnapshotDate(date);setSnapshotRefreshedAt(saved.refreshedAt);setData(saved.data);}
+   }catch{/* The brief remains usable even if persistence is temporarily unavailable. */}
+  };
+  void run();
   return()=>{active=false};
- },[open]);
+ },[open,state.operatingDate]);
 
  useEffect(()=>{if(!open)return;const onKey=(event:KeyboardEvent)=>{if(event.key==="Escape")setOpen(false)};window.addEventListener("keydown",onKey);return()=>window.removeEventListener("keydown",onKey)},[open]);
 
