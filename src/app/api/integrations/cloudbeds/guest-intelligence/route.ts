@@ -4,6 +4,7 @@ import {permissionDenied,userHasPermissionResolved} from "@/server/access-contro
 import {getCanonicalCloudbedsGuests,getCanonicalCloudbedsNationalities,getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {birthdayDateWithinStay} from "@/server/cloudbeds-guest-intelligence";
 import {enrichCloudbedsGuestDobs,type DobDiagnostics} from "@/server/cloudbeds-dob";
+import {getCloudbedsInHouseGuestRoster} from "@/server/cloudbeds-inhouse-guest-roster";
 import {getCloudbedsBirthdayHorizon} from "@/server/cloudbeds-birthday-horizon";
 import {getBirthdayPartyContexts,getCloudbedsTravelPartySummary} from "@/server/cloudbeds-travel-party";
 import {calculateGuestDataCoverage,syncGuestDataCompletenessControl} from "@/server/guest-data-completeness-control";
@@ -27,18 +28,20 @@ export async function GET(){
    getCloudbedsTravelPartySummary().catch(()=>null),
   ]);
 
-  // DOB coverage is intentionally scoped to the current guest population only.
+  // The response guest feed remains available for the broader Guest Intelligence UI,
+  // but DOB coverage is calculated from Cloudbeds' guest-level in-house roster.
   const fallbackDiagnostics:DobDiagnostics={candidates:0,profileLookups:0,profileSuccesses:0,datesFound:0,lookupFailures:0,sourceObserved:result.data.guests.some(guest=>Boolean(guest.birthDate))};
   const dob=await enrichCloudbedsGuestDobs(result.data.guests).catch(()=>({guests:result.data.guests,diagnostics:fallbackDiagnostics}));
+  const inHouseRoster=await getCloudbedsInHouseGuestRoster(result.data.guests,result.data.date).catch(()=>({guests:dob.guests,diagnostics:{source:"canonical-fallback" as const,rosterRows:dob.guests.length,fallbackRows:dob.guests.length,mergedRows:dob.guests.length,dob:dob.diagnostics}}));
   const nationalities=nationality?.data.nationalities??result.data.nationalities;
-  const expectedGuests=today?.data.counts.inHouseGuests??nationalities.totalGuests??dob.guests.length;
-  const guestDataCoverage=calculateGuestDataCoverage({guests:dob.guests,nationalities,expectedGuests,dobSourceAvailable:dob.diagnostics.sourceObserved});
+  const expectedGuests=today?.data.counts.inHouseGuests??nationalities.totalGuests??inHouseRoster.guests.length;
+  const guestDataCoverage=calculateGuestDataCoverage({guests:inHouseRoster.guests,nationalities,expectedGuests,dobSourceAvailable:inHouseRoster.diagnostics.dob.sourceObserved});
   const guestDataControl=today&&nationality?await syncGuestDataCompletenessControl({date:today.data.date,coverage:guestDataCoverage}).catch(()=>null):null;
 
   // Birthday intelligence is a separate forward-looking seven-day scan. It enriches
   // current stays plus arrivals in the horizon from Cloudbeds guest profiles.
   const birthdayHorizon=await getCloudbedsBirthdayHorizon(result.data.date,result.data.birthdayHorizonEnd).catch(()=>null);
-  const currentBirthdayCandidates=dob.guests.map(guest=>{
+  const currentBirthdayCandidates=inHouseRoster.guests.map(guest=>{
    const birthdayDate=birthdayDateWithinStay(guest.birthDate,guest.checkIn,guest.checkOut,result.data.date,result.data.birthdayHorizonEnd);
    return{...guest,birthdayDate,birthdayToday:birthdayDate===result.data.date,birthdayInDays:birthdayDate?daysBetween(result.data.date,birthdayDate):null};
   }).filter(guest=>guest.birthdayDate!==null);
@@ -57,7 +60,8 @@ export async function GET(){
    birthdayPlanning,
    ...(nationality?{nationalities:nationality.data.nationalities,nationalityDiagnostics:nationality.data.diagnostics}:{}),
    travelParty,
-   dobDiagnostics:dob.diagnostics,
+   dobDiagnostics:inHouseRoster.diagnostics.dob,
+   dobRosterDiagnostics:{source:inHouseRoster.diagnostics.source,rows:inHouseRoster.guests.length,expectedGuests,shortfall:Math.max(0,expectedGuests-inHouseRoster.guests.length)},
    birthdayDobDiagnostics:birthdayHorizon?.diagnostics??null,
    guestDataCoverage,
    guestDataControl,
