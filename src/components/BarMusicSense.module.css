@@ -1,0 +1,15 @@
+.card{grid-column:span 12}
+.live{color:var(--green)!important}.off{color:var(--muted)!important}
+.nowPlaying{border:1px solid var(--line);border-radius:10px;background:var(--dark2);color:var(--white);padding:16px;margin-bottom:10px}
+.nowPlaying>span{display:block;font:8px var(--mono);letter-spacing:.12em;color:#aaa79e;margin-bottom:7px}
+.nowPlaying>b{display:block;font-size:29px;letter-spacing:-.04em;line-height:1.05}
+.nowPlaying>p{margin:6px 0 0;font-size:10px;line-height:1.45;color:#aaa79e}
+.healthGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.healthGrid>div{border:1px solid var(--line);border-radius:9px;padding:11px;min-width:0}
+.healthGrid span{display:block;font:8px var(--mono);text-transform:uppercase;color:var(--muted)}
+.healthGrid b{display:block;font-size:16px;letter-spacing:-.02em;margin:5px 0}
+.healthGrid small{display:block;font:8px/1.4 var(--mono);color:var(--muted)}
+.statusRow{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:9px 0;font:8px var(--mono);color:var(--muted);text-transform:uppercase}
+.statusRow b{color:var(--ink);font-weight:600}
+.error{border-left:3px solid var(--red);padding:9px 11px;background:#f3cbc4;font:9px/1.5 var(--mono)}
+@media(max-width:780px){.healthGrid{grid-template-columns:1fr 1fr}.nowPlaying>b{font-size:24px}.statusRow{align-items:flex-start;flex-direction:column}}

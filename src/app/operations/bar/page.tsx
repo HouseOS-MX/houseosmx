@@ -3,6 +3,7 @@
 import {useEffect,useMemo,useState} from "react";
 import {useRouter} from "next/navigation";
 import {useHouseRuntime} from "@/components/HouseRuntime";
+import BarMusicSense from "@/components/BarMusicSense";
 import {NOT_AVAILABLE_YET} from "@/config/integrations/source-registry";
 import {operatingWeek} from "@/domain/operating-week";
 import {barWeekGoal,BAR_DAILY_AVERAGE_TARGET_MXN,BAR_WEEKLY_TARGET_MXN} from "@/domain/bar-performance";
@@ -117,6 +118,8 @@ export default function BarPage(){
  <section className="card bar-stock"><div className="cardhead"><h3>Top items today</h3><span>{parrot?`${parrot.summary.itemsSold} POS items`:"PARROT"}</span></div>{parrot&&parrot.topItems.length?<div>{parrot.topItems.map(item=><div className="now-row" key={item.name}><span className="markstate">×{item.quantity}</span><div><b>{item.name}</b><p>{item.category||"No Parrot category"}</p></div><span className="due">{money.format(item.revenue)}</span></div>)}</div>:<p className="policy">{parrot?"No finished-order items recorded yet today.":"Connecting to Parrot order items."}</p>}</section>
 
  <section className="card bar-service"><div className="cardhead"><h3>Guest activity</h3><span>VOLUNTEER GAME · PARROT CONNECTED</span></div><p className="policy"><strong>World at the Bar.</strong> Parrot now supplies the live drink-count signal, pace and peak-hour information. The volunteer only assigns detected drinks to nationalities; Reset / New Game starts a fresh game baseline without changing Parrot sales.</p><div className="actions"><button className="btn primary" onClick={()=>router.push("/world-at-the-bar.html")}>Open Drink Counter</button></div></section>
+
+ <BarMusicSense/>
 
  <section className="card bar-service"><div className="cardhead"><h3>Bar inventory mix</h3><span>{inventory?`PARROT ${inventory.freshness}`:inventoryError?"INVENTORY UNAVAILABLE":"CONNECTING"}</span></div><div className="manager-grid"><div><span>Alcohol products</span><b>{inventory?inventoryMix.alcohol:"—"}</b><small>live supply SKUs</small></div><div><span>Beer</span><b>{inventory?inventoryMix.beer:"—"}</b><small>Parrot beer supplies</small></div><div><span>Spirits / liqueurs</span><b>{inventory?inventoryMix.spirits:"—"}</b><small>tequila · mezcal · gin · vodka · rum · whisky · liqueur</small></div><div><span>Wine</span><b>{inventory?inventoryMix.wine:"—"}</b><small>Parrot wine supplies</small></div></div><div className="divider"/><div className="manager-grid"><div><span>Negative stock</span><b>{inventory?inventory.summary.negativeStock:"—"}</b><small>inventory exception</small></div><div><span>Low / out</span><b>{inventory?inventoryMix.lowOrOut:"—"}</b><small>threshold-driven once configured</small></div><div><span>Count required</span><b>{inventory?inventoryMix.countRequired:"—"}</b><small>no physical count date</small></div><div><span>Inventory trust</span><b>{inventory?inventory.trust.status.replaceAll("_"," "):"—"}</b><small>{inventory?`${inventory.summary.counted}/${inventory.summary.supplies} supplies counted`:"Parrot inventory"}</small></div></div><div className="actions"><button className="btn primary" onClick={()=>router.push("/operations/inventory")}>Open Live Inventory</button></div></section>
 
