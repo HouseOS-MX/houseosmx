@@ -15,8 +15,9 @@ export type GuestDataCoverage={
   countryKnown:number;
   countryUnknown:number;
   dobKnown:number;
-  dobUnknown:number;
-  birthdayAlertsComplete:boolean;
+  dobUnknown:number|null;
+  dobCoverageStatus:"AVAILABLE"|"UNAVAILABLE";
+  birthdayAlertsComplete:boolean|null;
 };
 
 export type GuestDataCompletenessControl={
@@ -38,6 +39,11 @@ export function calculateGuestDataCoverage(input:{guests:CloudbedsGuestIntellige
   const profileRecords=Math.min(expectedGuests,currentProfiles.length);
   const countryKnown=Math.min(expectedGuests,Math.max(0,input.nationalities.representedGuests));
   const dobKnown=Math.min(expectedGuests,currentProfiles.filter(guest=>Boolean(guest.birthDate)).length);
+  // A non-empty in-house population with zero DOB values can mean the current Cloudbeds
+  // reservation feed simply does not expose DOB. Do not turn an integration blind spot
+  // into false Front Desk work until at least one DOB proves the field is observable.
+  const dobCoverageStatus=expectedGuests===0||dobKnown>0?"AVAILABLE":"UNAVAILABLE";
+  const dobUnknown=dobCoverageStatus==="AVAILABLE"?Math.max(0,expectedGuests-dobKnown):null;
   return{
     expectedGuests,
     profileRecords,
@@ -45,12 +51,13 @@ export function calculateGuestDataCoverage(input:{guests:CloudbedsGuestIntellige
     countryKnown,
     countryUnknown:Math.max(0,expectedGuests-countryKnown),
     dobKnown,
-    dobUnknown:Math.max(0,expectedGuests-dobKnown),
-    birthdayAlertsComplete:dobKnown===expectedGuests,
+    dobUnknown,
+    dobCoverageStatus,
+    birthdayAlertsComplete:dobUnknown===null?null:dobUnknown===0,
   };
 }
 
-export function guestDataHasGap(coverage:GuestDataCoverage){return coverage.profileMissing>0||coverage.countryUnknown>0||coverage.dobUnknown>0;}
+export function guestDataHasGap(coverage:GuestDataCoverage){return coverage.profileMissing>0||coverage.countryUnknown>0||(coverage.dobUnknown??0)>0;}
 
 const policy:Requirement["policy"]={
   source:"SOURCE_TRUTH",
@@ -68,8 +75,9 @@ export function buildGuestDataCompletenessRequirement(date:string,coverage:Guest
   const sourceRef=`${CONTROL_PREFIX}:${date}`;
   const key=requirementKey({propertyId:PROPERTY_ID,source:"SYSTEM",sourceRef,subjectType:"HOUSE",subjectId:sourceRef});
   const status=gap?"OPEN":"VERIFIED";
-  const observation=`Guest data completeness · ${coverage.expectedGuests} guests · ${coverage.profileMissing} missing profile${coverage.profileMissing===1?"":"s"} · ${coverage.countryUnknown} unknown countr${coverage.countryUnknown===1?"y":"ies"} · ${coverage.dobUnknown} missing DOB`;
-  const requiredOutcome="Current in-house guest data reaches zero missing profiles, zero unknown countries and zero missing DOB records in Cloudbeds.";
+  const dobObservation=coverage.dobUnknown===null?"DOB coverage unavailable":`${coverage.dobUnknown} missing DOB`;
+  const observation=`Guest data completeness · ${coverage.expectedGuests} guests · ${coverage.profileMissing} missing profile${coverage.profileMissing===1?"":"s"} · ${coverage.countryUnknown} unknown countr${coverage.countryUnknown===1?"y":"ies"} · ${dobObservation}`;
+  const requiredOutcome="Current in-house guest data reaches zero missing profiles and zero unknown countries; DOB must also reach zero missing once Cloudbeds DOB coverage is confirmed available.";
   return{
     id:existing?.id||randomUUID(),
     key:existing?.key||key,
@@ -121,6 +129,7 @@ export async function syncGuestDataCompletenessControl(input:{date:string;covera
         profileMissing:input.coverage.profileMissing,
         countryUnknown:input.coverage.countryUnknown,
         dobUnknown:input.coverage.dobUnknown,
+        dobCoverageStatus:input.coverage.dobCoverageStatus,
       },
     });
   }
