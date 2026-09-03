@@ -5,6 +5,7 @@ import {appendAuditLedger} from "@/server/audit-ledger";
 import {evaluateRequirementEscalation,getRequirementQueue} from "@/server/requirement-engine";
 import type {Requirement,RequirementStatus} from "@/domain/requirement";
 import {appendOperationalEvent,listRequirements} from "@/server/binding-store";
+import {refreshGuestDataCompletenessControl} from "@/server/guest-data-completeness-control";
 
 const PROPERTY_ID="8335835769864192";
 type ControlState={acknowledgements:Record<string,ControlAcknowledgement>};
@@ -31,6 +32,7 @@ export async function getRetainedControlQueue():Promise<ControlQueue>{
 }
 
 export async function getControlQueue():Promise<ControlQueue>{
+  await refreshGuestDataCompletenessControl().catch(()=>null);
   const [houseDoc,controlDoc,requirements]=await Promise.all([getSharedDocument("house"),getSharedDocument("control"),getRequirementQueue()]);
   const control=normalizeControl(controlDoc?.state);
   return controlQueueFromRequirements(requirements,{houseRevision:houseDoc?.revision||0,controlRevision:controlDoc?.revision||0,acknowledgements:control.acknowledgements});
