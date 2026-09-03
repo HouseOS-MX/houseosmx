@@ -16,6 +16,7 @@ import "./access.css";
 import "./strict311.css";
 import "./parity-fixes.css";
 import "./tools.css";
+import "./calendar-week.css";
 import "./bar-report-items.css";
 import "./schedule-tools.css";
 import "./intake-tools.css";
