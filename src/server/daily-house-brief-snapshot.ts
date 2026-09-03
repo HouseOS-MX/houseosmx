@@ -20,7 +20,7 @@ export type DailyBriefData={today:CloudbedsTodaySnapshot|null;turnover:DailyBrie
 export type DailyBriefSnapshot={version:1;date:string;generatedAt:string;refreshedAt:string;data:DailyBriefData};
 
 type StoredCanonical<T>={schemaVersion:1;data:T;syncedAt:string};
-type NationalityCanonical={nationalities:GuestNationalitySummary};
+type NationalityCanonical={date?:string;nationalities:GuestNationalitySummary};
 
 export function mexicoOperatingDate(){
  return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
@@ -108,6 +108,7 @@ export async function seedDailyBriefSnapshot(date:string,actor="SYSTEM · Daily 
  ]);
  const today=todayRaw&&todayRaw.date===date?reconcileCloudbedsTodaySnapshot(todayRaw):null;
  const turnover=todayRaw&&todayRaw.date===date?turnoverFromToday(todayRaw):null;
- const guests=guestRaw&&guestRaw.date===date?compactGuestData(guestRaw,today,nationalityRaw):null;
+ const currentNationality=nationalityRaw&&(!nationalityRaw.date||nationalityRaw.date===date)?nationalityRaw:null;
+ const guests=guestRaw&&guestRaw.date===date?compactGuestData(guestRaw,today,currentNationality):null;
  return saveDailyBriefSnapshot(date,{today,turnover,guests},actor);
 }
