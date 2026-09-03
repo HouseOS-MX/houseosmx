@@ -55,6 +55,7 @@ export default function BarMusicSense(){
  const [wakeLockSupported,setWakeLockSupported]=useState<boolean|null>(null);
  const [lastSync,setLastSync]=useState<Date|null>(null);
  const [lastRecognition,setLastRecognition]=useState<Date|null>(null);
+ const [online,setOnline]=useState(true);
  const [error,setError]=useState("");
 
  const runningRef=useRef(false);
@@ -224,6 +225,7 @@ export default function BarMusicSense(){
    providerConfiguredRef.current=true;
    setActive(true);
    setRecognition("listening");
+   setOnline(navigator.onLine);
    await acquireWakeLock();
    await heartbeat();
    heartbeatTimerRef.current=window.setInterval(()=>{void heartbeat()},HEARTBEAT_MS);
@@ -237,11 +239,14 @@ export default function BarMusicSense(){
  },[acquireWakeLock,active,heartbeat,recognitionLoop,releaseResources,starting]);
 
  useEffect(()=>{
+  setOnline(navigator.onLine);
   const visibility=()=>{if(runningRef.current&&document.visibilityState==="visible")void acquireWakeLock()};
-  const online=()=>{if(runningRef.current)void heartbeat()};
+  const onlineHandler=()=>{setOnline(true);if(runningRef.current)void heartbeat()};
+  const offlineHandler=()=>setOnline(false);
   document.addEventListener("visibilitychange",visibility);
-  window.addEventListener("online",online);
-  return()=>{document.removeEventListener("visibilitychange",visibility);window.removeEventListener("online",online);void releaseResources()};
+  window.addEventListener("online",onlineHandler);
+  window.addEventListener("offline",offlineHandler);
+  return()=>{document.removeEventListener("visibilitychange",visibility);window.removeEventListener("online",onlineHandler);window.removeEventListener("offline",offlineHandler);void releaseResources()};
  },[acquireWakeLock,heartbeat,releaseResources]);
 
  const recognitionLabel=recognition==="setup"?"SETUP REQUIRED":recognition==="error"?"ERROR":recognition==="recognizing"?"IDENTIFYING":recognition==="matched"?"MATCHED":recognition==="no_match"?"LISTENING":active?"LISTENING":"OFF";
@@ -260,7 +265,7 @@ export default function BarMusicSense(){
    <div><span>Wake lock</span><b>{wakeLockActive?"ACTIVE":wakeLockSupported===false?"UNSUPPORTED":active?"RETRYING":"OFF"}</b><small>{wakeLockActive?"screen protected from inactivity":"keep this page visible"}</small></div>
    <div><span>Mic level</span><b>{levelDbfs===null?"—":`${levelDbfs.toFixed(1)} dBFS`}</b><small>relative signal · not calibrated SPL</small></div>
   </div>
-  <div className={styles.statusRow}><span>Last House OS sync</span><b>{formatClock(lastSync)}</b><span>{navigator.onLine?"NETWORK ONLINE":"NETWORK OFFLINE"}</span></div>
+  <div className={styles.statusRow}><span>Last House OS sync</span><b>{formatClock(lastSync)}</b><span>{online?"NETWORK ONLINE":"NETWORK OFFLINE"}</span></div>
   {error&&<p className={styles.error}>{error}</p>}
   <p className="policy"><strong>Browser pilot:</strong> keep this Bar Dashboard open on the plugged-in iPad or phone. Wake Lock prevents normal inactivity sleep when supported; manually locking the device or switching apps can pause browser sensing.</p>
   <div className="actions">{active?<button className="btn" onClick={()=>void stop()}>Stop Sense</button>:<button className="btn primary" disabled={starting} onClick={()=>void start()}>{starting?"Starting…":"Start Music Sense"}</button>}</div>
