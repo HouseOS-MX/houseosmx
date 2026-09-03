@@ -4,6 +4,7 @@ import {permissionDenied,userHasPermissionResolved} from "@/server/access-contro
 import {getCanonicalCloudbedsGuests,getCanonicalCloudbedsNationalities,getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {birthdayDateWithinStay} from "@/server/cloudbeds-guest-intelligence";
 import {enrichCloudbedsGuestDobs,type DobDiagnostics} from "@/server/cloudbeds-dob";
+import {getCloudbedsTravelPartySummary} from "@/server/cloudbeds-travel-party";
 import {calculateGuestDataCoverage,syncGuestDataCompletenessControl} from "@/server/guest-data-completeness-control";
 
 export const runtime="nodejs";
@@ -18,10 +19,11 @@ export async function GET(){
  if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401,headers:{"cache-control":"no-store"}});
  if(!await userHasPermissionResolved(user,"GUEST_VIEW"))return permissionDenied("GUEST_VIEW");
  try{
-  const [result,nationality,today]=await Promise.all([
+  const [result,nationality,today,travelParty]=await Promise.all([
    getCanonicalCloudbedsGuests(),
    getCanonicalCloudbedsNationalities().catch(()=>null),
    getCanonicalCloudbedsToday().catch(()=>null),
+   getCloudbedsTravelPartySummary().catch(()=>null),
   ]);
   const fallbackDiagnostics:DobDiagnostics={candidates:0,profileLookups:0,profileSuccesses:0,datesFound:0,lookupFailures:0,sourceObserved:result.data.guests.some(guest=>Boolean(guest.birthDate))};
   const dob=await enrichCloudbedsGuestDobs(result.data.guests).catch(()=>({guests:result.data.guests,diagnostics:fallbackDiagnostics}));
@@ -46,6 +48,7 @@ export async function GET(){
    birthdays,
    upcomingBirthdays,
    ...(nationality?{nationalities:nationality.data.nationalities,nationalityDiagnostics:nationality.data.diagnostics}:{}),
+   travelParty,
    dobDiagnostics:dob.diagnostics,
    guestDataCoverage,
    guestDataControl,
