@@ -37,6 +37,7 @@ import { BarHourlyMixDashboardBridge } from "@/components/BarHourlyMixDashboardB
 import { HouseControlOverviewBridge } from "@/components/HouseControlOverviewBridge";
 import { BirthdayCoverageBridge } from "@/components/BirthdayCoverageBridge";
 import { FinancialHealthBridge } from "@/components/FinancialHealthBridge";
+import { Wave2Bridge } from "@/components/Wave2Bridge";
 import { FrontDeskAutomationBridge } from "@/components/FrontDeskAutomationBridge";
 import { MobileNavigation } from "@/components/MobileNavigation";
 import { Shell } from "@/components/Shell";
@@ -45,4 +46,4 @@ import {RouteAccessBoundary} from "@/components/RouteAccessBoundary";
 import {TruthMigration} from "@/components/TruthMigration";
 
 export const metadata: Metadata = { title:"House OS", description:"Configurable hospitality operating system" };
-export default function RootLayout({children}:{children:React.ReactNode}){return <html lang="en"><body><AccessGate><HouseRuntimeProvider><TruthMigration/><OperatingDayRolloverBridge/><ToolsRuntimeProvider><AuthenticatedRoleBridge/><OperatingSpineBridge/><SharedInfrastructureBridge/><FrontDeskAutomationBridge/><Shell><RouteAccessBoundary>{children}</RouteAccessBoundary></Shell><AtlasPanel/><HousekeepingCoverageBridge/><TurnoverProgressBridge/><BarReportItemsBridge/><BarAlcoholDashboardBridge/><BarHourlyMixDashboardBridge/><HouseControlOverviewBridge/><BirthdayCoverageBridge/><FinancialHealthBridge/><MobileNavigation/></ToolsRuntimeProvider></HouseRuntimeProvider></AccessGate></body></html>}
+export default function RootLayout({children}:{children:React.ReactNode}){return <html lang="en"><body><AccessGate><HouseRuntimeProvider><TruthMigration/><OperatingDayRolloverBridge/><ToolsRuntimeProvider><AuthenticatedRoleBridge/><OperatingSpineBridge/><SharedInfrastructureBridge/><FrontDeskAutomationBridge/><Shell><RouteAccessBoundary>{children}</RouteAccessBoundary></Shell><AtlasPanel/><HousekeepingCoverageBridge/><TurnoverProgressBridge/><BarReportItemsBridge/><BarAlcoholDashboardBridge/><BarHourlyMixDashboardBridge/><HouseControlOverviewBridge/><BirthdayCoverageBridge/><FinancialHealthBridge/><Wave2Bridge/><MobileNavigation/></ToolsRuntimeProvider></HouseRuntimeProvider></AccessGate></body></html>}
