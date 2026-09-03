@@ -60,6 +60,27 @@ export interface EventPlan{
   dependencies:string[]; contingencies:string[]; contentCapture:string[]; closeConditions:string[]; notes:string;
   departmentWork?:EventDepartmentWork[];
   performance?:EventPerformance;
+  activityStandardId?:string;
+  activityStandardVersion?:number;
+}
+export interface ActivityStandardDefinition{
+  activityKey:string;
+  title:string;
+  start:string;
+  end:string;
+  location:string;
+  owner:string;
+  expectedAttendance?:number;
+  capacity?:number;
+  ticketPrice?:number;
+  intention:string;
+  guestPromise:string;
+  dependencies:string[];
+  contingencies:string[];
+  contentCapture:string[];
+  closeConditions:string[];
+  departmentWork:EventDepartmentWork[];
+  notes:string;
 }
 export type MarketingStage="BRIEF"|"CREATIVE"|"APPROVED"|"SCHEDULED"|"PUBLISHED"|"CAPTURED"|"RESULTS";
 export interface MarketingItem{
@@ -78,6 +99,7 @@ export interface StandardTemplateDefinition{
   evidence:string; verifier:string; frequency:string; failureResponse:string; changeNote:string;
   execution?:ExecutableStandardConfig;
   revenueStrategy?:RevenueStrategyConfig;
+  activityDefinition?:ActivityStandardDefinition;
 }
 
 export interface TrainingModule{
