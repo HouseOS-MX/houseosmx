@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {birthdayDateWithinStay,isCurrentInHouseGuest,summarizeStayHistoryForCurrent} from "@/server/cloudbeds-guest-intelligence";
+import {birthdayDateWithinStay,isCurrentInHouseGuest,summarizeGuestNationalities,summarizeStayHistoryForCurrent} from "@/server/cloudbeds-guest-intelligence";
 
 describe("Cloudbeds birthday horizon",()=>{
   it("finds a birthday that occurs during a future stay inside the seven-day window",()=>{
@@ -40,6 +40,22 @@ describe("Cloudbeds current in-house filtering",()=>{
 
   it("rejects records that are not actually checked in",()=>{
     expect(isCurrentInHouseGuest({status:"confirmed",checkIn:"2026-08-31",checkOut:"2026-09-03"},date)).toBe(false);
+  });
+});
+
+describe("Cloudbeds nationality aggregation",()=>{
+  it("counts current guest nationalities and preserves unknown guests",()=>{
+    expect(summarizeGuestNationalities([
+      {nationalityCode:"MX",nationalityName:"Mexico"},
+      {nationalityCode:"DE",nationalityName:"Germany"},
+      {nationalityCode:"MX",nationalityName:"Mexico"},
+      {nationalityCode:null,nationalityName:null},
+    ])).toEqual({
+      countries:[{code:"MX",name:"Mexico",count:2},{code:"DE",name:"Germany",count:1}],
+      representedGuests:3,
+      unknownGuests:1,
+      totalGuests:4,
+    });
   });
 });
 
