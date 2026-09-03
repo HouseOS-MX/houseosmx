@@ -12,10 +12,10 @@ export async function getBarPeriodItemsReport(startDate:string,endDate:string):P
  const reports=await mapWithConcurrency(dates,2,date=>getParrotSoldItemsReport(date));
  const inventory=await getParrotInventorySnapshot();
  const itemMap=new Map<string,ParrotSoldItem>();
- const hourMap=new Map<number,{beer:number;other:number}>();
+ const hourMap=new Map<string,{beer:number;other:number}>();
  for(const report of reports){for(const item of report.items){const key=`${item.name.toLocaleLowerCase("es-MX")}::${(item.category||"").toLocaleLowerCase("es-MX")}`;const current=itemMap.get(key)||{name:item.name,category:item.category,quantity:0,revenue:0};current.quantity+=item.quantity;current.revenue+=item.revenue;itemMap.set(key,current)}for(const row of report.hourlyMix){const current=hourMap.get(row.hour)||{beer:0,other:0};current.beer+=row.beer;current.other+=row.other;hourMap.set(row.hour,current)}}
  const items=[...itemMap.values()].map(item=>({...item,quantity:round(item.quantity),revenue:round(item.revenue)})).sort((a,b)=>b.quantity-a.quantity||b.revenue-a.revenue||a.name.localeCompare(b.name,"es"));
- const hourlyMix=Array.from({length:24},(_,hour)=>{const row=hourMap.get(hour)||{beer:0,other:0};return{hour,beer:round(row.beer),other:round(row.other)}});
+ const hourlyMix=Array.from({length:24},(_,hour)=>{const label=`${String(hour).padStart(2,"0")}:00`,row=hourMap.get(label)||{beer:0,other:0};return{hour:label,beer:round(row.beer),other:round(row.other)}});
  const warnings=[...new Set(reports.map(report=>report.warning).filter((value):value is string=>Boolean(value)))];
  const freshness=reports.some(report=>report.freshness==="STALE")?"STALE" as const:"LIVE" as const;
  const economics=calculateAlcoholEconomics({items,supplies:inventory.items.map(item=>({name:item.name,sku:item.sku,price:item.price,priceWithTaxes:item.priceWithTaxes,presentationUnit:item.presentationUnit,recipeUnit:item.recipeUnit,presentationToRecipeMultiplier:item.presentationToRecipeMultiplier})),costSource:{status:inventory.freshness==="STALE"?"STALE":"CURRENT",asOf:inventory.asOf,message:startDate===endDate?"Parrot supply prices are current. Only direct piece/unit matches are costed.":"Selected-period historical sales are costed against the current Parrot supply-price snapshot. Treat this as an estimate until purchase-cost history is stored."}});
