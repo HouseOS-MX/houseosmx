@@ -1,5 +1,6 @@
 export type CommercialPolicyStatus="DRAFT"|"PUBLISHED";
 export type TargetState="ON_TARGET"|"AHEAD"|"BEHIND"|"NOT_CONFIGURED"|"UNAVAILABLE";
+export type FinancialPaceModel="PRIOR_YEAR_MTD_SHAPE"|"EVEN";
 
 export type PrivateRoomPricingRule={
   daysBefore:number;
@@ -15,6 +16,13 @@ export type CommercialWave1Policy={
   updatedAt:string;
   updatedBy:string;
   financial:{
+    /** Economic floor for accommodation/bed revenue. This is not a stretch target. */
+    monthlyBedRevenueFloor:number|null;
+    /** Strategic accommodation/bed-revenue growth ambition versus the same month last year. */
+    bedRevenueYoYGrowthPct:number|null;
+    /** How House OS determines where the month should be by today's date. */
+    paceModel:FinancialPaceModel;
+    /** Optional whole-property targets retained for broader financial control. */
     dailyRevenueTarget:number|null;
     weeklyRevenueTarget:number|null;
     monthlyRevenueTarget:number|null;
@@ -86,6 +94,9 @@ export const defaultCommercialWave1Policy=(now=new Date().toISOString()):Commerc
   updatedAt:now,
   updatedBy:"OWNER",
   financial:{
+    monthlyBedRevenueFloor:500000,
+    bedRevenueYoYGrowthPct:10,
+    paceModel:"PRIOR_YEAR_MTD_SHAPE",
     dailyRevenueTarget:null,
     weeklyRevenueTarget:null,
     monthlyRevenueTarget:null,
@@ -108,6 +119,27 @@ export const defaultCommercialWave1Policy=(now=new Date().toISOString()):Commerc
     ],
   },
 });
+
+/** Keep persisted Wave 1 documents backward compatible as the policy grows. */
+export function normalizeCommercialWave1Policy(value:Partial<CommercialWave1Policy>|null|undefined):CommercialWave1Policy{
+  const defaults=defaultCommercialWave1Policy();
+  const financial=(value?.financial||{}) as Partial<CommercialWave1Policy["financial"]>;
+  const demand=(value?.demand||{}) as Partial<CommercialWave1Policy["demand"]>;
+  return{
+    ...defaults,
+    ...value,
+    schemaVersion:1,
+    financial:{
+      ...defaults.financial,
+      ...financial,
+      monthlyBedRevenueFloor:financial.monthlyBedRevenueFloor===undefined?defaults.financial.monthlyBedRevenueFloor:financial.monthlyBedRevenueFloor,
+      bedRevenueYoYGrowthPct:financial.bedRevenueYoYGrowthPct===undefined?defaults.financial.bedRevenueYoYGrowthPct:financial.bedRevenueYoYGrowthPct,
+      paceModel:financial.paceModel||defaults.financial.paceModel,
+      investmentPayback:{...defaults.financial.investmentPayback,...(financial.investmentPayback||{})},
+    },
+    demand:{...defaults.demand,...demand,privateRoomRules:Array.isArray(demand.privateRoomRules)?demand.privateRoomRules:defaults.demand.privateRoomRules},
+  };
+}
 
 const pct=(actual:number,target:number)=>target===0?null:Math.round(((actual-target)/Math.abs(target))*10000)/100;
 const round=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
@@ -146,13 +178,15 @@ export function evaluatePickup(current:DemandSnapshot,previous:DemandSnapshot|nu
 
 export function commercialPolicyErrors(policy:CommercialWave1Policy){
   const errors:string[]=[];
-  const nonNegative=[policy.financial.dailyRevenueTarget,policy.financial.weeklyRevenueTarget,policy.financial.monthlyRevenueTarget,policy.financial.investmentPayback.investmentAmount,policy.financial.investmentPayback.repaidToDate];
+  const normalized=normalizeCommercialWave1Policy(policy);
+  const nonNegative=[normalized.financial.monthlyBedRevenueFloor,normalized.financial.dailyRevenueTarget,normalized.financial.weeklyRevenueTarget,normalized.financial.monthlyRevenueTarget,normalized.financial.investmentPayback.investmentAmount,normalized.financial.investmentPayback.repaidToDate];
   if(nonNegative.some(value=>value!==null&&(!Number.isFinite(value)||value<0)))errors.push("Financial target amounts must be zero or greater.");
-  for(const value of [policy.financial.adrYoYGrowthPct,policy.financial.revparYoYGrowthPct,policy.financial.revenueYoYGrowthPct])if(value!==null&&!Number.isFinite(value))errors.push("YoY growth targets must be numeric.");
-  if(!Number.isFinite(policy.demand.lookaheadDays)||policy.demand.lookaheadDays<1||policy.demand.lookaheadDays>365)errors.push("Demand look-ahead must be 1–365 days.");
-  for(const value of [policy.demand.pickupAlertUnits,policy.demand.pickupAlertPctPoints,policy.demand.highSeasonOccupancyPct,policy.demand.lowSeasonOccupancyPct])if(value!==null&&(!Number.isFinite(value)||value<0))errors.push("Demand thresholds must be zero or greater.");
-  if(policy.demand.highSeasonOccupancyPct!==null&&policy.demand.highSeasonOccupancyPct>100)errors.push("High-season occupancy threshold cannot exceed 100%.");
-  if(policy.demand.lowSeasonOccupancyPct!==null&&policy.demand.lowSeasonOccupancyPct>100)errors.push("Low-season occupancy threshold cannot exceed 100%.");
-  for(const rule of policy.demand.privateRoomRules){if(rule.daysBefore<0||rule.maxBookedPct<0||rule.maxBookedPct>100||!Number.isFinite(rule.priceChangePct))errors.push("Private-room pricing rules contain invalid values.");}
+  for(const value of [normalized.financial.bedRevenueYoYGrowthPct,normalized.financial.adrYoYGrowthPct,normalized.financial.revparYoYGrowthPct,normalized.financial.revenueYoYGrowthPct])if(value!==null&&!Number.isFinite(value))errors.push("YoY growth targets must be numeric.");
+  if(!["PRIOR_YEAR_MTD_SHAPE","EVEN"].includes(normalized.financial.paceModel))errors.push("Financial pace model is invalid.");
+  if(!Number.isFinite(normalized.demand.lookaheadDays)||normalized.demand.lookaheadDays<1||normalized.demand.lookaheadDays>365)errors.push("Demand look-ahead must be 1–365 days.");
+  for(const value of [normalized.demand.pickupAlertUnits,normalized.demand.pickupAlertPctPoints,normalized.demand.highSeasonOccupancyPct,normalized.demand.lowSeasonOccupancyPct])if(value!==null&&(!Number.isFinite(value)||value<0))errors.push("Demand thresholds must be zero or greater.");
+  if(normalized.demand.highSeasonOccupancyPct!==null&&normalized.demand.highSeasonOccupancyPct>100)errors.push("High-season occupancy threshold cannot exceed 100%.");
+  if(normalized.demand.lowSeasonOccupancyPct!==null&&normalized.demand.lowSeasonOccupancyPct>100)errors.push("Low-season occupancy threshold cannot exceed 100%.");
+  for(const rule of normalized.demand.privateRoomRules){if(rule.daysBefore<0||rule.maxBookedPct<0||rule.maxBookedPct>100||!Number.isFinite(rule.priceChangePct))errors.push("Private-room pricing rules contain invalid values.");}
   return[...new Set(errors)];
 }
