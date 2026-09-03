@@ -33,16 +33,15 @@ const currentInHouse=(guest:CloudbedsGuestIntelligence["guests"][number])=>{
   return["checked_in","in_house","inhouse"].includes(status);
 };
 
-export function calculateGuestDataCoverage(input:{guests:CloudbedsGuestIntelligence["guests"];nationalities:GuestNationalitySummary;expectedGuests:number}):GuestDataCoverage{
+export function calculateGuestDataCoverage(input:{guests:CloudbedsGuestIntelligence["guests"];nationalities:GuestNationalitySummary;expectedGuests:number;dobSourceAvailable?:boolean}):GuestDataCoverage{
   const expectedGuests=Math.max(0,Math.round(Number.isFinite(input.expectedGuests)?input.expectedGuests:0));
   const currentProfiles=input.guests.filter(currentInHouse);
   const profileRecords=Math.min(expectedGuests,currentProfiles.length);
   const countryKnown=Math.min(expectedGuests,Math.max(0,input.nationalities.representedGuests));
   const dobKnown=Math.min(expectedGuests,currentProfiles.filter(guest=>Boolean(guest.birthDate)).length);
-  // A non-empty in-house population with zero DOB values can mean the current Cloudbeds
-  // reservation feed simply does not expose DOB. Do not turn an integration blind spot
-  // into false Front Desk work until at least one DOB proves the field is observable.
-  const dobCoverageStatus=expectedGuests===0||dobKnown>0?"AVAILABLE":"UNAVAILABLE";
+  // Reservation lists do not always include DOB. If we can successfully read Cloudbeds guest
+  // profiles, zero DOB values means real 0% capture rather than an unavailable integration.
+  const dobCoverageStatus=expectedGuests===0||dobKnown>0||input.dobSourceAvailable===true?"AVAILABLE":"UNAVAILABLE";
   const dobUnknown=dobCoverageStatus==="AVAILABLE"?Math.max(0,expectedGuests-dobKnown):null;
   return{
     expectedGuests,
