@@ -12,6 +12,12 @@ const serviceDate=(value:{date?:string})=>value.date||null;
 
 type CloudbedsNationalitySnapshot={ok:true;date:string;asOf:string;nationalities:GuestNationalitySummary;diagnostics:GuestNationalityDiagnostics};
 
+export function reconcileNationalityCoverage(summary:GuestNationalitySummary,inHouseGuests:number):GuestNationalitySummary{
+  const totalGuests=Math.max(0,Math.round(Number.isFinite(inHouseGuests)?inHouseGuests:summary.totalGuests));
+  const representedGuests=Math.min(totalGuests,Math.max(0,summary.representedGuests));
+  return{...summary,representedGuests,totalGuests,unknownGuests:Math.max(0,totalGuests-representedGuests)};
+}
+
 export async function getCanonicalCloudbedsToday(force=false){
   return getCanonicalData<CloudbedsTodaySnapshot>({domain:"pms-today",source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:30_000,staleIfErrorMs:15*60_000,force,serviceDate,loader:getCloudbedsTodaySnapshot});
 }
@@ -31,8 +37,9 @@ export async function getCanonicalCloudbedsGuests(force=false){
 
 export async function getCanonicalCloudbedsNationalities(force=false){
   return getCanonicalData<CloudbedsNationalitySnapshot>({domain:NATIONALITY_DOMAIN,source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:2*60_000,staleIfErrorMs:30*60_000,force,serviceDate,loader:async()=>{
-    const guests=await getCanonicalCloudbedsGuests(force);
-    return{ok:true,date:guests.data.date,asOf:guests.data.asOf,nationalities:guests.data.nationalities,diagnostics:guests.data.nationalityDiagnostics};
+    const [guests,today]=await Promise.all([getCanonicalCloudbedsGuests(force),getCanonicalCloudbedsToday(force)]);
+    const nationalities=reconcileNationalityCoverage(guests.data.nationalities,today.data.counts.inHouseGuests);
+    return{ok:true,date:guests.data.date,asOf:guests.data.asOf,nationalities,diagnostics:guests.data.nationalityDiagnostics};
   }});
 }
 
