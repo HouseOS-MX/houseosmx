@@ -1,0 +1,138 @@
+import {randomUUID} from "node:crypto";
+import type {Requirement} from "@/domain/requirement";
+import {requirementKey} from "@/domain/requirement";
+import type {CloudbedsGuestIntelligence,GuestNationalitySummary} from "@/server/cloudbeds-guest-intelligence";
+import {getCanonicalCloudbedsGuests,getCanonicalCloudbedsNationalities,getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
+import {appendOperationalEvent,getRequirementByKey,upsertRequirement} from "@/server/binding-store";
+
+const PROPERTY_ID="8335835769864192";
+const CONTROL_PREFIX="guest-data-completeness";
+
+export type GuestDataCoverage={
+  expectedGuests:number;
+  profileRecords:number;
+  profileMissing:number;
+  countryKnown:number;
+  countryUnknown:number;
+  dobKnown:number;
+  dobUnknown:number;
+  birthdayAlertsComplete:boolean;
+};
+
+export type GuestDataCompletenessControl={
+  active:boolean;
+  status:"OPEN"|"VERIFIED";
+  requirementId:string|null;
+  targetMissing:number;
+  coverage:GuestDataCoverage;
+};
+
+const currentInHouse=(guest:CloudbedsGuestIntelligence["guests"][number])=>{
+  const status=guest.status.trim().toLowerCase().replaceAll("-","_").replaceAll(" ","_");
+  return["checked_in","in_house","inhouse"].includes(status);
+};
+
+export function calculateGuestDataCoverage(input:{guests:CloudbedsGuestIntelligence["guests"];nationalities:GuestNationalitySummary;expectedGuests:number}):GuestDataCoverage{
+  const expectedGuests=Math.max(0,Math.round(Number.isFinite(input.expectedGuests)?input.expectedGuests:0));
+  const currentProfiles=input.guests.filter(currentInHouse);
+  const profileRecords=Math.min(expectedGuests,currentProfiles.length);
+  const countryKnown=Math.min(expectedGuests,Math.max(0,input.nationalities.representedGuests));
+  const dobKnown=Math.min(expectedGuests,currentProfiles.filter(guest=>Boolean(guest.birthDate)).length);
+  return{
+    expectedGuests,
+    profileRecords,
+    profileMissing:Math.max(0,expectedGuests-profileRecords),
+    countryKnown,
+    countryUnknown:Math.max(0,expectedGuests-countryKnown),
+    dobKnown,
+    dobUnknown:Math.max(0,expectedGuests-dobKnown),
+    birthdayAlertsComplete:dobKnown===expectedGuests,
+  };
+}
+
+export function guestDataHasGap(coverage:GuestDataCoverage){return coverage.profileMissing>0||coverage.countryUnknown>0||coverage.dobUnknown>0;}
+
+const policy:Requirement["policy"]={
+  source:"SOURCE_TRUTH",
+  evidencePolicy:[],
+  verificationPolicy:"SYSTEM · CLOUDBEDS",
+  independentVerification:false,
+  deadlinePolicy:"NONE",
+  escalationPolicy:[],
+};
+
+export function buildGuestDataCompletenessRequirement(date:string,coverage:GuestDataCoverage,existing?:Requirement|null):Requirement|null{
+  const gap=guestDataHasGap(coverage);
+  if(!gap&&!existing)return null;
+  const stamp=new Date().toISOString();
+  const sourceRef=`${CONTROL_PREFIX}:${date}`;
+  const key=requirementKey({propertyId:PROPERTY_ID,source:"SYSTEM",sourceRef,subjectType:"HOUSE",subjectId:sourceRef});
+  const status=gap?"OPEN":"VERIFIED";
+  const observation=`Guest data completeness · ${coverage.expectedGuests} guests · ${coverage.profileMissing} missing profile${coverage.profileMissing===1?"":"s"} · ${coverage.countryUnknown} unknown countr${coverage.countryUnknown===1?"y":"ies"} · ${coverage.dobUnknown} missing DOB`;
+  const requiredOutcome="Current in-house guest data reaches zero missing profiles, zero unknown countries and zero missing DOB records in Cloudbeds.";
+  return{
+    id:existing?.id||randomUUID(),
+    key:existing?.key||key,
+    propertyId:PROPERTY_ID,
+    source:"SYSTEM",
+    sourceRef,
+    subjectType:"HOUSE",
+    subjectId:sourceRef,
+    observation,
+    requiredOutcome:existing?.requiredOutcome||requiredOutcome,
+    priority:"NORMAL",
+    status,
+    ownerFunction:"Front Desk",
+    assignedPersonId:existing?.assignedPersonId,
+    policy:existing?.policy||policy,
+    evidenceIds:existing?.evidenceIds||[],
+    verification:status==="VERIFIED"?{result:"VERIFIED",verifiedAt:stamp,verifiedBy:"SYSTEM · Cloudbeds source truth"}:undefined,
+    createdAt:existing?.createdAt||stamp,
+    updatedAt:stamp,
+    satisfiedAt:status==="VERIFIED"?stamp:undefined,
+  };
+}
+
+export async function syncGuestDataCompletenessControl(input:{date:string;coverage:GuestDataCoverage}):Promise<GuestDataCompletenessControl>{
+  const sourceRef=`${CONTROL_PREFIX}:${input.date}`;
+  const key=requirementKey({propertyId:PROPERTY_ID,source:"SYSTEM",sourceRef,subjectType:"HOUSE",subjectId:sourceRef});
+  const existing=await getRequirementByKey(key);
+  const next=buildGuestDataCompletenessRequirement(input.date,input.coverage,existing);
+  if(!next)return{active:false,status:"VERIFIED",requirementId:null,targetMissing:0,coverage:input.coverage};
+  const changed=!existing||existing.status!==next.status||existing.observation!==next.observation||existing.assignedPersonId!==next.assignedPersonId;
+  const saved=changed?await upsertRequirement(next):existing;
+  if(changed&&saved){
+    await appendOperationalEvent({
+      propertyId:PROPERTY_ID,
+      eventType:existing?existing.status!==saved.status?"REQUIREMENT_STATUS_CHANGED":"REQUIREMENT_UPDATED":"REQUIREMENT_CREATED",
+      source:"SYSTEM",
+      sourceRef,
+      entityType:"HOUSE",
+      entityId:sourceRef,
+      requirementId:saved.id,
+      personId:saved.assignedPersonId,
+      actor:"SYSTEM · Guest data completeness",
+      correlationId:saved.key,
+      payload:{
+        status:saved.status,
+        previousStatus:existing?.status||null,
+        targetMissing:0,
+        expectedGuests:input.coverage.expectedGuests,
+        profileMissing:input.coverage.profileMissing,
+        countryUnknown:input.coverage.countryUnknown,
+        dobUnknown:input.coverage.dobUnknown,
+      },
+    });
+  }
+  return{active:saved?.status!=="VERIFIED",status:saved?.status==="VERIFIED"?"VERIFIED":"OPEN",requirementId:saved?.id||null,targetMissing:0,coverage:input.coverage};
+}
+
+export async function refreshGuestDataCompletenessControl(force=false):Promise<GuestDataCompletenessControl>{
+  const [guests,nationality,today]=await Promise.all([
+    getCanonicalCloudbedsGuests(force),
+    getCanonicalCloudbedsNationalities(force),
+    getCanonicalCloudbedsToday(force),
+  ]);
+  const coverage=calculateGuestDataCoverage({guests:guests.data.guests,nationalities:nationality.data.nationalities,expectedGuests:today.data.counts.inHouseGuests});
+  return syncGuestDataCompletenessControl({date:today.data.date,coverage});
+}
