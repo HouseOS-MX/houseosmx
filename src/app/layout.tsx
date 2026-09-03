@@ -35,6 +35,7 @@ import { BarReportItemsBridge } from "@/components/BarReportItemsBridge";
 import { BarAlcoholDashboardBridge } from "@/components/BarAlcoholDashboardBridge";
 import { BarHourlyMixDashboardBridge } from "@/components/BarHourlyMixDashboardBridge";
 import { HouseControlOverviewBridge } from "@/components/HouseControlOverviewBridge";
+import { BirthdayCoverageBridge } from "@/components/BirthdayCoverageBridge";
 import { FrontDeskAutomationBridge } from "@/components/FrontDeskAutomationBridge";
 import { MobileNavigation } from "@/components/MobileNavigation";
 import { Shell } from "@/components/Shell";
@@ -43,4 +44,4 @@ import {RouteAccessBoundary} from "@/components/RouteAccessBoundary";
 import {TruthMigration} from "@/components/TruthMigration";
 
 export const metadata: Metadata = { title:"House OS", description:"Configurable hospitality operating system" };
-export default function RootLayout({children}:{children:React.ReactNode}){return <html lang="en"><body><AccessGate><HouseRuntimeProvider><TruthMigration/><OperatingDayRolloverBridge/><ToolsRuntimeProvider><AuthenticatedRoleBridge/><OperatingSpineBridge/><SharedInfrastructureBridge/><FrontDeskAutomationBridge/><Shell><RouteAccessBoundary>{children}</RouteAccessBoundary></Shell><AtlasPanel/><HousekeepingCoverageBridge/><TurnoverProgressBridge/><BarReportItemsBridge/><BarAlcoholDashboardBridge/><BarHourlyMixDashboardBridge/><HouseControlOverviewBridge/><MobileNavigation/></ToolsRuntimeProvider></HouseRuntimeProvider></AccessGate></body></html>}
+export default function RootLayout({children}:{children:React.ReactNode}){return <html lang="en"><body><AccessGate><HouseRuntimeProvider><TruthMigration/><OperatingDayRolloverBridge/><ToolsRuntimeProvider><AuthenticatedRoleBridge/><OperatingSpineBridge/><SharedInfrastructureBridge/><FrontDeskAutomationBridge/><Shell><RouteAccessBoundary>{children}</RouteAccessBoundary></Shell><AtlasPanel/><HousekeepingCoverageBridge/><TurnoverProgressBridge/><BarReportItemsBridge/><BarAlcoholDashboardBridge/><BarHourlyMixDashboardBridge/><HouseControlOverviewBridge/><BirthdayCoverageBridge/><MobileNavigation/></ToolsRuntimeProvider></HouseRuntimeProvider></AccessGate></body></html>}
