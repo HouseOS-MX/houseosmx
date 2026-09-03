@@ -1,8 +1,8 @@
 import {describe,expect,it} from "vitest";
 import {summarizeCloudbedsPaymentRows} from "@/server/cloudbeds-collections";
 
-describe("Cloudbeds Payment Reconciliation summary",()=>{
- it("includes normal, refund, void and routed payment codes and ignores non-payment rows",()=>{
+describe("Cloudbeds Payment Ledger summary",()=>{
+ it("includes posted payment, refund and void codes while excluding routed ledger movements",()=>{
   const result=summarizeCloudbedsPaymentRows([
    {internalTransactionCode:"9000",amount:-1000},
    {internalTransactionCode:"9100",amount:-500},
@@ -11,13 +11,13 @@ describe("Cloudbeds Payment Reconciliation summary",()=>{
    {internalTransactionCode:"9300R",amount:-200},
    {internalTransactionCode:"1100",amount:9999},
   ]);
-  expect(result.transactionCount).toBe(5);
+  expect(result.transactionCount).toBe(4);
   expect(result.refunds).toBe(100);
-  expect(result.collected).toBe(1550);
-  expect(result.netCollected).toBe(1550);
+  expect(result.collected).toBe(1350);
+  expect(result.netCollected).toBe(1350);
  });
 
- it("preserves negative reconciliation totals instead of hiding reversals",()=>{
+ it("preserves negative ledger totals instead of hiding reversals",()=>{
   const result=summarizeCloudbedsPaymentRows([
    {internalTransactionCode:"9000A",amount:300},
    {internalTransactionCode:"9000V",amount:100},
