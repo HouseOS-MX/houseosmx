@@ -1,12 +1,12 @@
 import {describe,expect,it} from "vitest";
-import {extractNationalityForGuest,extractNationalityFromPayload} from "@/server/cloudbeds-nationalities";
+import {extractCountryForGuest,extractCountryFromPayload,extractNationalityForGuest,extractNationalityFromPayload} from "@/server/cloudbeds-nationalities";
 
-describe("Cloudbeds guest profile nationality extraction",()=>{
+describe("Cloudbeds guest country and nationality extraction",()=>{
   it("reads guestNationality from a nested getGuest response",()=>{
     expect(extractNationalityFromPayload({success:true,data:{guestID:"1",guestNationality:"DE"}})).toEqual({code:"DE",name:"Germany"});
   });
 
-  it("handles a nested guest object",()=>{
+  it("handles a nested guest nationality object",()=>{
     expect(extractNationalityFromPayload({data:{guest:{guestID:"2",nationalityCode:"MX"}}})).toEqual({code:"MX",name:"Mexico"});
   });
 
@@ -15,7 +15,16 @@ describe("Cloudbeds guest profile nationality extraction",()=>{
     expect(extractNationalityForGuest(payload,"11")).toEqual({code:"FR",name:"France"});
   });
 
-  it("does not infer nationality from residence country",()=>{
+  it("does not pretend residence country is nationality",()=>{
     expect(extractNationalityFromPayload({data:{guestID:"3",guestCountry:"US"}})).toBeNull();
+  });
+
+  it("reads Cloudbeds profile country as a separate automatic guest-origin signal",()=>{
+    expect(extractCountryFromPayload({data:{guestID:"3",guestCountry:"US"}})).toEqual({code:"US",name:"United States"});
+  });
+
+  it("matches profile country to the exact guest in a multi-guest reservation",()=>{
+    const reservation={data:{guests:[{guestID:"11",country:"DE"},{guestID:"12",country:"FR"}]}};
+    expect(extractCountryForGuest(reservation,"12")).toEqual({code:"FR",name:"France"});
   });
 });
