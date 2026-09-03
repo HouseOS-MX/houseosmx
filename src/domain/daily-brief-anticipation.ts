@@ -14,7 +14,7 @@ export const dateValue=(value:string|null|undefined)=>{
  return match?.[0]??null;
 };
 
-export function tomorrowCoverage(assignments:BriefAssignmentLike[],operatingDate:string){
+export function tomorrowCoverage(assignments:readonly BriefAssignmentLike[],operatingDate:string){
  const date=nextOperatingDate(operatingDate);
  const published=assignments.filter(row=>row.date===date&&row.status==="PUBLISHED");
  const missingFunctions=DAILY_BRIEF_COVERAGE_FUNCTIONS.filter(fn=>!published.some(row=>row.function===fn));
