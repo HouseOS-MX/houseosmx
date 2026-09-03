@@ -59,7 +59,6 @@ export function deriveWave2Consequences(input:{
  const rows:Wave2CalendarConsequence[]=[];
  for(const event of input.events.filter(row=>row.status==="PUBLISHED"&&["SPECIAL_DATE","EVENT","ACTIVITY"].includes(row.type))){
   const plan=input.eventPlans.find(row=>row.eventId===event.id)||null;
-  const eventDays=wave2DaysBetween(today,event.date);
   const briefComplete=plan?.status==="PUBLISHED";
   rows.push({id:`${event.id}:brief`,eventId:event.id,eventTitle:event.title,eventDate:event.date,dueDate:event.date,daysBefore:0,kind:"EVENT_BRIEF",department:"Management",label:"Event brief / operating plan",detail:briefComplete?"Published Event Plan is linked to this calendar object.":"Publish the Event Plan before execution so departments share one operating brief.",status:statusFor(event.date,briefComplete,false,today),source:"House Calendar + Event Builder"});
 
@@ -70,8 +69,8 @@ export function deriveWave2Consequences(input:{
    let cumulative=0;
    for(const step of [...revenue.eventRelease.steps].sort((a,b)=>b.daysBefore-a.daysBefore)){
     cumulative=Math.min(1,cumulative+step.releasePct);
-    const dueDate=shiftWave2Date(event.date,-step.daysBefore),complete=eventDays<step.daysBefore;
-    rows.push({id:`${event.id}:revenue:${step.daysBefore}`,eventId:event.id,eventTitle:event.title,eventDate:event.date,dueDate,daysBefore:step.daysBefore,kind:"REVENUE_CHECKPOINT",department:"Management",label:`Revenue checkpoint · T-${step.daysBefore}`,detail:`Inventory release target ${Math.round(cumulative*100)}% of total. ${step.priceIncreasePct?`${step.priceIncreasePct>=0?"+":""}${Math.round(step.priceIncreasePct*100)}% price review.`:"Base-rate review."} ${step.pricingNote}`.trim(),status:statusFor(dueDate,complete,false,today),source:"Published Revenue Standard"});
+    const dueDate=shiftWave2Date(event.date,-step.daysBefore);
+    rows.push({id:`${event.id}:revenue:${step.daysBefore}`,eventId:event.id,eventTitle:event.title,eventDate:event.date,dueDate,daysBefore:step.daysBefore,kind:"REVENUE_CHECKPOINT",department:"Management",label:`Revenue checkpoint · T-${step.daysBefore}`,detail:`Inventory release target ${Math.round(cumulative*100)}% of total. ${step.priceIncreasePct?`${step.priceIncreasePct>=0?"+":""}${Math.round(step.priceIncreasePct*100)}% price review.`:"Base-rate review."} ${step.pricingNote}`.trim(),status:statusFor(dueDate,false,false,today),source:"Published Revenue Standard · verification feed not connected"});
    }
   }
 
