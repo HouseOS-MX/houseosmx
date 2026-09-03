@@ -91,7 +91,7 @@ async function privateRoomReadModel(today:string,lookaheadDays:number,policy:Com
 }
 
 function startOfWeek(date:string){const d=new Date(`${date}T00:00:00Z`),day=d.getUTCDay()||7;d.setUTCDate(d.getUTCDate()-day+1);return d.toISOString().slice(0,10);}
-async function weekRevenue(today:string){const start=startOfWeek(today),dates:Array<string>=[];for(let cursor=start;cursor<=today;cursor=shiftDate(cursor,1))dates.push(cursor);const reports=await Promise.all(dates.map(date=>getCanonicalCloudbedsReporting(date).catch(()=>null)));const values=reports.map(row=>row?.data.today.totalRevenue??null);return values.some(value=>value!==null)?round(values.reduce((sum,value)=>sum+(value||0),0)):null;}
+async function weekRevenue(today:string){const start=startOfWeek(today),dates:Array<string>=[];for(let cursor=start;cursor<=today;cursor=shiftDate(cursor,1))dates.push(cursor);const reports=await Promise.all(dates.map(date=>getCanonicalCloudbedsReporting(date).catch(()=>null)));const values=reports.map(row=>row?.data.today.totalRevenue??null);return values.some(value=>value!==null)?round(values.reduce<number>((sum,value)=>sum+(value??0),0)):null;}
 
 export async function getCommercialWave1ReadModel():Promise<CommercialWave1ReadModel>{
   const asOf=new Date().toISOString(),date=localDate(),[{policy,revision},management,revenue]=await Promise.all([getCommercialWave1Policy(),getCloudbedsManagementView(),getRevenueStrategyReadModel()]);const policyErrors=commercialPolicyErrors(policy),policyActive=policy.status==="PUBLISHED"&&!policyErrors.length;
