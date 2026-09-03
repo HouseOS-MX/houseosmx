@@ -1,19 +1,20 @@
 "use client";
 import {createContext,useContext,useEffect,useState} from "react";
 import type {UiRole} from "@/domain/types";
+import type {AccessProfile} from "@/config/access/permissions";
 
 export type SessionUser={id:string;userCode:string;displayName:string;role:UiRole;active:boolean;createdAt?:string};
-type AccessContextValue={user:SessionUser;logout:()=>Promise<void>};
+type AccessContextValue={user:SessionUser;profile:AccessProfile|null;logout:()=>Promise<void>};
 const AccessContext=createContext<AccessContextValue|null>(null);
 export function useAccessSession(){const value=useContext(AccessContext);if(!value)throw new Error("useAccessSession must be used inside AccessGate");return value;}
 export function AccessGate({children}:{children:React.ReactNode}){
-  const [ready,setReady]=useState(false),[user,setUser]=useState<SessionUser|null>(null),[needsBootstrap,setNeedsBootstrap]=useState(false);
+  const [ready,setReady]=useState(false),[user,setUser]=useState<SessionUser|null>(null),[profile,setProfile]=useState<AccessProfile|null>(null),[needsBootstrap,setNeedsBootstrap]=useState(false);
   const [userCode,setUserCode]=useState(""),[name,setName]=useState(""),[pin,setPin]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
-  const load=async()=>{try{const response=await fetch("/api/auth/status",{cache:"no-store"});const data=await response.json();setUser(data.user||null);setNeedsBootstrap(Boolean(data.needsBootstrap));}catch{setError("House OS authentication service is unavailable.")}finally{setReady(true)}};
+  const load=async()=>{try{const response=await fetch("/api/auth/status",{cache:"no-store"});const data=await response.json();setUser(data.user||null);setProfile(data.profile||null);setNeedsBootstrap(Boolean(data.needsBootstrap));}catch{setUser(null);setProfile(null);setError("House OS authentication service is unavailable.")}finally{setReady(true)}};
   useEffect(()=>{void load()},[]);
-  const submit=async()=>{if(pin.length!==4||busy||(!needsBootstrap&&userCode.length!==2))return;setBusy(true);setError("");const endpoint=needsBootstrap?"/api/auth/bootstrap":"/api/auth/login";const body=needsBootstrap?{displayName:name,pin}:{userCode,pin};try{const response=await fetch(endpoint,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw new Error(data.error||"Access denied.");setUser(data.user);setPin("");setUserCode("");await load();}catch(err){setPin("");setError(err instanceof Error?err.message:"Access denied.");}finally{setBusy(false)}};
-  const logout=async()=>{await fetch("/api/auth/logout",{method:"POST"});setUser(null);setPin("");setUserCode("");await load()};
-  if(!ready)return null;if(user)return <AccessContext.Provider value={{user,logout}}>{children}</AccessContext.Provider>;
+  const submit=async()=>{if(pin.length!==4||busy||(!needsBootstrap&&userCode.length!==2))return;setBusy(true);setError("");const endpoint=needsBootstrap?"/api/auth/bootstrap":"/api/auth/login";const body=needsBootstrap?{displayName:name,pin}:{userCode,pin};try{const response=await fetch(endpoint,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw new Error(data.error||"Access denied.");setPin("");setUserCode("");await load();}catch(err){setPin("");setError(err instanceof Error?err.message:"Access denied.");}finally{setBusy(false)}};
+  const logout=async()=>{await fetch("/api/auth/logout",{method:"POST"});setUser(null);setProfile(null);setPin("");setUserCode("");await load()};
+  if(!ready)return null;if(user)return <AccessContext.Provider value={{user,profile,logout}}>{children}</AccessContext.Provider>;
   return <div className="access-gate">
     <section className="access-art" aria-hidden="true"><div className="access-brand"><span className="mark"/>HOUSE OS</div><div className="access-art-title"><h1>HOUSE<br/>OS</h1><p>THE OPERATING SYSTEM FOR THE HOUSE.<br/>LIVE STATE · CLEAR OWNERSHIP · VERIFIED OUTCOMES.</p></div><div className="access-art-foot"><span>APAPACHO · CDMX</span><span>SHARED OPERATIONS</span><span>L3.11</span></div></section>
     <section className="access-login-panel"><div className="access-pinbox"><div className="eyebrow">Apapacho · authenticated operating access</div><h2>{needsBootstrap?"Create the first owner.":"Enter the house."}</h2><p>{needsBootstrap?"The first owner receives User Code 01. Choose the owner name and a personal 4-digit PIN.":"Enter your 2-digit User Code and personal 4-digit PIN."}</p>
