@@ -32,6 +32,7 @@ export interface CalendarEvent{
   date:string; endDate?:string; start:string; end:string; location:string; owner:string; status:ToolStatus; guestFacing:boolean; expectedAttendance?:number; promise?:string;
   revenueManaged?:boolean; revenueSeason?:RevenueSeason;
   specialDateKind?:SpecialDateKind; demandLevel?:DemandLevel;
+  activityStandardId?:string; activityStandardVersion?:number;
 }
 export type EventDepartment="Management"|"Front Desk"|"Bar"|"Cleaning"|"Maintenance"|"Activities"|"Night"|"Marketing"|"Owners"|"All";
 export type EventDepartmentWorkStatus="OPEN"|"DONE"|"BLOCKED";
