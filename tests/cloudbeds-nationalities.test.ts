@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {extractNationalityFromPayload} from "@/server/cloudbeds-nationalities";
+import {extractNationalityForGuest,extractNationalityFromPayload} from "@/server/cloudbeds-nationalities";
 
 describe("Cloudbeds guest profile nationality extraction",()=>{
   it("reads guestNationality from a nested getGuest response",()=>{
@@ -8,6 +8,11 @@ describe("Cloudbeds guest profile nationality extraction",()=>{
 
   it("handles a nested guest object",()=>{
     expect(extractNationalityFromPayload({data:{guest:{guestID:"2",nationalityCode:"MX"}}})).toEqual({code:"MX",name:"Mexico"});
+  });
+
+  it("matches the correct additional guest inside a reservation response",()=>{
+    const payload={data:{guestList:[{guestID:"10",guestNationality:"US"},{guestID:"11",guestNationality:"FR"}]}};
+    expect(extractNationalityForGuest(payload,"11")).toEqual({code:"FR",name:"France"});
   });
 
   it("does not infer nationality from residence country",()=>{
