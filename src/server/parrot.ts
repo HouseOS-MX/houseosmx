@@ -4,7 +4,7 @@ import {releaseSharedRefreshLease,tryAcquireSharedRefreshLease,waitForSharedSnap
 
 const API_BASE="https://api.parrot.rest/external";
 const SECRET_NAME="houseos_parrot_api_key";
-const SALES_CACHE_MS=60_000;
+const SALES_CACHE_MS=30_000;
 const HISTORICAL_CACHE_MS=24*60*60_000;
 const INVENTORY_CACHE_MS=5*60_000;
 const REFRESH_LEASE_MS=30_000;
