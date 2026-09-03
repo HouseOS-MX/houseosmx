@@ -6,8 +6,8 @@ import {getCloudbedsBusinessData,type CloudbedsBusinessData} from "@/server/clou
 import {getCloudbedsRevenueReporting,type CloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
-const GUEST_DOMAIN="guests-current-v2";
-const NATIONALITY_DOMAIN="guest-nationalities-current-v2";
+const GUEST_DOMAIN="guests-current-v3";
+const NATIONALITY_DOMAIN="guest-nationalities-current-v3";
 const serviceDate=(value:{date?:string})=>value.date||null;
 
 type CloudbedsNationalitySnapshot={ok:true;date:string;asOf:string;nationalities:GuestNationalitySummary;diagnostics:GuestNationalityDiagnostics};
