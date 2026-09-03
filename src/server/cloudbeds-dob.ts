@@ -1,0 +1,93 @@
+import type {GuestSignal} from "@/server/cloudbeds-guest-intelligence";
+
+const API_BASE="https://api.cloudbeds.com/api/v1.3";
+const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
+const CACHE_MS=30*60*1000;
+const LOOKUP_CONCURRENCY=4;
+const LOOKUP_GAP_MS=120;
+
+type Row=Record<string,unknown>;
+type CachedDob={expires:number;birthDate:string|null;sourceObserved:boolean};
+export type DobDiagnostics={candidates:number;profileLookups:number;profileSuccesses:number;datesFound:number;lookupFailures:number;sourceObserved:boolean};
+
+const cache=new Map<string,CachedDob>();
+const rec=(value:unknown):Row|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as Row:null;
+const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
+const normalizeKey=(value:string)=>value.toLowerCase().replaceAll("_","").replaceAll("-","");
+const birthKeys=new Set(["guestbirthdate","birthdate","dateofbirth","guestdob","dob","birthday","guestbirthday","customerbirthday"]);
+
+function normalizeDate(value:unknown):string|null{
+ if(typeof value!=="string")return null;
+ const clean=value.trim();
+ const iso=clean.match(/^(\d{4})-(\d{2})-(\d{2})/);
+ if(!iso)return null;
+ const candidate=`${iso[1]}-${iso[2]}-${iso[3]}`;
+ const date=new Date(`${candidate}T00:00:00Z`);
+ return !Number.isNaN(date.getTime())&&date.toISOString().slice(0,10)===candidate?candidate:null;
+}
+
+function directDob(row:Row|null):string|null{
+ if(!row)return null;
+ for(const [key,value] of Object.entries(row))if(birthKeys.has(normalizeKey(key))){const date=normalizeDate(value);if(date)return date}
+ return null;
+}
+
+export function extractDobFromPayload(payload:unknown,guestID?:string|null):string|null{
+ const target=guestID?.trim()||null;
+ const search=(value:unknown,depth:number,preferTarget:boolean):string|null=>{
+  if(depth>8||value===null||value===undefined)return null;
+  if(Array.isArray(value)){for(const item of value){const found=search(item,depth+1,preferTarget);if(found)return found}return null}
+  const row=rec(value);if(!row)return null;
+  const rowGuestID=String(row.guestID??row.guestId??row.id??"").trim();
+  if(!preferTarget||!target||rowGuestID===target){const direct=directDob(row);if(direct)return direct}
+  for(const nested of Object.values(row))if(nested&&typeof nested==="object"){const found=search(nested,depth+1,preferTarget);if(found)return found}
+  return null;
+ };
+ return search(payload,0,Boolean(target))||search(payload,0,false);
+}
+
+async function request(endpoint:string,params:Record<string,string|number|boolean>){
+ const apiKey=(process.env.CLOUDBEDS_API_KEY||"").trim();
+ if(!apiKey)throw new Error("CLOUDBEDS_API_KEY is not configured.");
+ const url=new URL(`${API_BASE}/${endpoint}`);
+ for(const [key,value] of Object.entries(params))url.searchParams.set(key,String(value));
+ const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12_000);
+ try{
+  const response=await fetch(url,{cache:"no-store",signal:controller.signal,headers:{accept:"application/json","x-api-key":apiKey,"X-PROPERTY-ID":PROPERTY_ID}});
+  const text=await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{payload=null}
+  if(!response.ok)throw new Error(`Cloudbeds ${endpoint} failed (${response.status}).`);
+  return payload;
+ }finally{clearTimeout(timer)}
+}
+
+async function lookupDob(guest:Pick<GuestSignal,"guestID"|"reservationID">):Promise<CachedDob>{
+ const cacheKey=guest.guestID?`g:${guest.guestID}`:guest.reservationID?`r:${guest.reservationID}`:"";
+ if(!cacheKey)return{expires:Date.now()+CACHE_MS,birthDate:null,sourceObserved:false};
+ const cached=cache.get(cacheKey);if(cached&&cached.expires>Date.now())return cached;
+ let sourceObserved=false,birthDate:string|null=null;
+ if(guest.guestID){
+  try{const payload=await request("getGuest",{propertyID:PROPERTY_ID,guestID:guest.guestID,includeGuestRequirements:false});sourceObserved=true;birthDate=extractDobFromPayload(payload,guest.guestID)}catch{}
+ }
+ if(!birthDate&&guest.reservationID){
+  try{const payload=await request("getReservation",{propertyID:PROPERTY_ID,reservationID:guest.reservationID,includeGuestRequirements:false});sourceObserved=true;birthDate=extractDobFromPayload(payload,guest.guestID)}catch{}
+ }
+ const value={expires:Date.now()+CACHE_MS,birthDate,sourceObserved};cache.set(cacheKey,value);return value;
+}
+
+async function mapWithConcurrency<T,R>(items:T[],limit:number,fn:(item:T,index:number)=>Promise<R>):Promise<R[]>{
+ const output=new Array<R>(items.length);let next=0;
+ const workers=Array.from({length:Math.min(limit,items.length)},async()=>{while(true){const index=next++;if(index>=items.length)return;if(index>=limit)await sleep(LOOKUP_GAP_MS);output[index]=await fn(items[index],index)}});
+ await Promise.all(workers);return output;
+}
+
+export async function enrichCloudbedsGuestDobs(guests:GuestSignal[]):Promise<{guests:GuestSignal[];diagnostics:DobDiagnostics}>{
+ const missing=guests.map((guest,index)=>({guest,index})).filter(({guest})=>!guest.birthDate&&(guest.guestID||guest.reservationID));
+ let profileLookups=0,profileSuccesses=0,datesFound=0,lookupFailures=0;
+ const patches=await mapWithConcurrency(missing,LOOKUP_CONCURRENCY,async({guest,index})=>{
+  profileLookups+=1;
+  try{const result=await lookupDob(guest);if(result.sourceObserved)profileSuccesses+=1;if(result.birthDate)datesFound+=1;return{index,birthDate:result.birthDate}}catch{lookupFailures+=1;return{index,birthDate:null}}
+ });
+ const enriched=[...guests];
+ for(const patch of patches)if(patch.birthDate)enriched[patch.index]={...enriched[patch.index],birthDate:patch.birthDate};
+ return{guests:enriched,diagnostics:{candidates:missing.length,profileLookups,profileSuccesses,datesFound,lookupFailures,sourceObserved:profileSuccesses>0||guests.some(guest=>Boolean(guest.birthDate))}};
+}
