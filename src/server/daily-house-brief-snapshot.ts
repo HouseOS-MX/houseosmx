@@ -1,0 +1,114 @@
+import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
+import {cloudbedsDepartureSubjects,reconcileCloudbedsTodaySnapshot} from "@/server/cloudbeds-departures";
+import type {CloudbedsTodaySnapshot} from "@/server/cloudbeds";
+import type {CloudbedsGuestIntelligence,GuestNationalitySummary} from "@/server/cloudbeds-guest-intelligence";
+
+const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
+const MAX_SNAPSHOT_BYTES=350_000;
+const scopeFor=(date:string)=>`daily-house-brief:${date}`;
+const canonicalScope=(domain:string)=>`canonical:${PROPERTY_ID}:${domain}`;
+
+export type DailyBriefTurnover={
+ ok:true;date:string;scheduledUnits:number;plannedUnits:number;releasedUnits:number;pendingDepartureUnits:number;extendedUnits:number;
+};
+export type DailyBriefGuestData={
+ ok:true;date:string;birthdayHorizonDays:number;upcomingBirthdays:CloudbedsGuestIntelligence["upcomingBirthdays"];
+ nationalities:GuestNationalitySummary;
+ guestDataCoverage:{expectedGuests:number;dobKnown:number;dobUnknown:number|null;dobCoverageStatus:"AVAILABLE"|"UNAVAILABLE"};
+};
+export type DailyBriefData={today:CloudbedsTodaySnapshot|null;turnover:DailyBriefTurnover|null;guests:DailyBriefGuestData|null};
+export type DailyBriefSnapshot={version:1;date:string;generatedAt:string;refreshedAt:string;data:DailyBriefData};
+
+type StoredCanonical<T>={schemaVersion:1;data:T;syncedAt:string};
+type NationalityCanonical={date?:string;nationalities:GuestNationalitySummary};
+
+export function mexicoOperatingDate(){
+ return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+}
+
+function storedCanonical<T>(value:unknown):StoredCanonical<T>|null{
+ if(!value||typeof value!=="object"||Array.isArray(value))return null;
+ const row=value as Partial<StoredCanonical<T>>;
+ if(row.schemaVersion!==1||typeof row.syncedAt!=="string"||!("data" in row))return null;
+ return row as StoredCanonical<T>;
+}
+
+export function dailyBriefSnapshot(value:unknown,date:string):DailyBriefSnapshot|null{
+ if(!value||typeof value!=="object"||Array.isArray(value))return null;
+ const row=value as Partial<DailyBriefSnapshot>;
+ if(row.version!==1||row.date!==date||typeof row.generatedAt!=="string"||typeof row.refreshedAt!=="string")return null;
+ if(!row.data||typeof row.data!=="object"||Array.isArray(row.data))return null;
+ const data=row.data as Partial<DailyBriefData>;
+ return{version:1,date,generatedAt:row.generatedAt,refreshedAt:row.refreshedAt,data:{today:data.today??null,turnover:data.turnover??null,guests:data.guests??null}};
+}
+
+async function canonicalData<T>(domain:string){
+ const document=await getSharedDocument(canonicalScope(domain));
+ return storedCanonical<T>(document?.state)?.data??null;
+}
+
+function turnoverFromToday(today:CloudbedsTodaySnapshot):DailyBriefTurnover{
+ const subjects=cloudbedsDepartureSubjects(today);
+ const extendedUnits=subjects.filter(subject=>subject.state==="EXTENDED").length;
+ const releasedUnits=subjects.filter(subject=>subject.state==="DEPARTED").length;
+ const pendingDepartureUnits=subjects.filter(subject=>subject.state==="OVERDUE").length;
+ const scheduledUnits=subjects.length;
+ return{ok:true,date:today.date,scheduledUnits,plannedUnits:Math.max(0,scheduledUnits-extendedUnits),releasedUnits,pendingDepartureUnits,extendedUnits};
+}
+
+function compactGuestData(guest:CloudbedsGuestIntelligence,today:CloudbedsTodaySnapshot|null,nationalityCanonical:NationalityCanonical|null):DailyBriefGuestData{
+ const expectedGuests=Math.max(0,today?.counts.inHouseGuests??guest.nationalities.totalGuests??guest.guests.length);
+ const sourceNationalities=nationalityCanonical?.nationalities??guest.nationalities;
+ const representedGuests=Math.min(expectedGuests,Math.max(0,sourceNationalities.representedGuests));
+ const nationalities:GuestNationalitySummary={...sourceNationalities,representedGuests,totalGuests:expectedGuests,unknownGuests:Math.max(0,expectedGuests-representedGuests)};
+ const inHouseProfiles=guest.guests.filter(row=>row.status.trim().toLowerCase().replaceAll("-","_").replaceAll(" ","_")==="checked_in");
+ const dobKnown=Math.min(expectedGuests,inHouseProfiles.filter(row=>Boolean(row.birthDate)).length);
+ const dobSourceAvailable=dobKnown>0;
+ return{
+  ok:true,
+  date:guest.date,
+  birthdayHorizonDays:guest.birthdayHorizonDays,
+  upcomingBirthdays:guest.upcomingBirthdays||[],
+  nationalities,
+  guestDataCoverage:{expectedGuests,dobKnown,dobUnknown:dobSourceAvailable?Math.max(0,expectedGuests-dobKnown):null,dobCoverageStatus:dobSourceAvailable?"AVAILABLE":"UNAVAILABLE"},
+ };
+}
+
+export async function readDailyBriefSnapshot(date:string){
+ const document=await getSharedDocument(scopeFor(date));
+ return dailyBriefSnapshot(document?.state,date);
+}
+
+export async function saveDailyBriefSnapshot(date:string,data:DailyBriefData,actor="SYSTEM · Daily House Brief"){
+ if(!data.today&&!data.turnover&&!data.guests)return null;
+ if(Buffer.byteLength(JSON.stringify(data),"utf8")>MAX_SNAPSHOT_BYTES)throw new Error("Daily Brief snapshot is unexpectedly large.");
+ const scope=scopeFor(date),now=new Date().toISOString();
+ for(let attempt=0;attempt<3;attempt++){
+  const current=await getSharedDocument(scope),prior=dailyBriefSnapshot(current?.state,date);
+  const next:DailyBriefSnapshot={version:1,date,generatedAt:prior?.generatedAt||now,refreshedAt:now,data};
+  const saved=await saveSharedDocument(scope,next,current?.revision||0,actor);
+  if(saved.ok)return next;
+ }
+ return null;
+}
+
+/**
+ * Creates the first Daily Brief entirely from House OS canonical storage.
+ * It does not call Cloudbeds, DOB enrichment, travel-party lookup, or birthday
+ * profile endpoints. Those richer sources may refresh later without blocking
+ * the brief from opening.
+ */
+export async function seedDailyBriefSnapshot(date:string,actor="SYSTEM · Daily House Brief seed"){
+ const existing=await readDailyBriefSnapshot(date);
+ if(existing)return existing;
+ const [todayRaw,guestRaw,nationalityRaw]=await Promise.all([
+  canonicalData<CloudbedsTodaySnapshot>("pms-today"),
+  canonicalData<CloudbedsGuestIntelligence>("guests-current-v5"),
+  canonicalData<NationalityCanonical>("guest-nationalities-current-v5"),
+ ]);
+ const today=todayRaw&&todayRaw.date===date?reconcileCloudbedsTodaySnapshot(todayRaw):null;
+ const turnover=todayRaw&&todayRaw.date===date?turnoverFromToday(todayRaw):null;
+ const currentNationality=nationalityRaw&&(!nationalityRaw.date||nationalityRaw.date===date)?nationalityRaw:null;
+ const guests=guestRaw&&guestRaw.date===date?compactGuestData(guestRaw,today,currentNationality):null;
+ return saveDailyBriefSnapshot(date,{today,turnover,guests},actor);
+}
