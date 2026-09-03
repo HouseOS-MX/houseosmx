@@ -19,7 +19,7 @@ describe("Cloudbeds guest country and nationality extraction",()=>{
     expect(extractNationalityFromPayload({data:{guestID:"3",guestCountry:"US"}})).toBeNull();
   });
 
-  it("reads Cloudbeds profile country as a separate automatic guest-origin signal",()=>{
+  it("reads Cloudbeds profile country as the automatic guest-origin signal",()=>{
     expect(extractCountryFromPayload({data:{guestID:"3",guestCountry:"US"}})).toEqual({code:"US",name:"United States"});
   });
 
