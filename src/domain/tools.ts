@@ -33,17 +33,32 @@ export interface CalendarEvent{
   revenueManaged?:boolean; revenueSeason?:RevenueSeason;
   specialDateKind?:SpecialDateKind; demandLevel?:DemandLevel;
 }
+export type EventDepartment="Management"|"Front Desk"|"Bar"|"Cleaning"|"Maintenance"|"Activities"|"Night"|"Marketing"|"Owners"|"All";
+export type EventDepartmentWorkStatus="OPEN"|"DONE"|"BLOCKED";
+export interface EventDepartmentWork{
+  id:string;
+  department:EventDepartment;
+  task:string;
+  owner?:string;
+  daysBefore?:number;
+  note?:string;
+  status:EventDepartmentWorkStatus;
+}
 export interface EventPerformance{
   spotsSold?:number;
   participants?:number;
   eventRevenue?:number;
   capacity?:number;
+  guestsInHouse?:number;
+  ticketPrice?:number;
+  commissionAmount?:number;
   recordedAt?:string;
   notes?:string;
 }
 export interface EventPlan{
   id:string; eventId:string; status:ToolStatus; intention:string; guestPromise:string;
   dependencies:string[]; contingencies:string[]; contentCapture:string[]; closeConditions:string[]; notes:string;
+  departmentWork?:EventDepartmentWork[];
   performance?:EventPerformance;
 }
 export type MarketingStage="BRIEF"|"CREATIVE"|"APPROVED"|"SCHEDULED"|"PUBLISHED"|"CAPTURED"|"RESULTS";
