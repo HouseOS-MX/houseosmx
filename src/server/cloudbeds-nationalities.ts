@@ -131,7 +131,7 @@ function currentFallbackGuests(guests:GuestSignal[],date:string):CandidateGuest[
     if(checkIn&&checkIn>date)return false;
     if(checkOut&&checkOut<date)return false;
     return true;
-  }).map(guest=>({guestID:guest.guestID,reservationID:guest.reservationID,nationalityCode:guest.nationalityCode,nationalityName:guest.nationalityName}));
+  }).map(guest=>({guestID:guest.guestID,reservationID:guest.reservationID,nationalityCode:null,nationalityName:null}));
 }
 
 function dedupeCandidates(guests:CandidateGuest[]):CandidateGuest[]{
