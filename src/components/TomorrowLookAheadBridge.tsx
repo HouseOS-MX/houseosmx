@@ -1,0 +1,109 @@
+"use client";
+
+import {createPortal} from "react-dom";
+import {useEffect,useMemo,useState} from "react";
+import {usePathname} from "next/navigation";
+import {useToolsRuntime} from "@/components/ToolsRuntime";
+
+type BirthdayGuest={
+ reservationID:string;
+ guestID:string|null;
+ guestName:string;
+ checkIn:string|null;
+ checkOut:string|null;
+ birthdayDate:string|null;
+ birthdayInDays:number|null;
+};
+type BirthdayCompanion={guestID:string|null;guestName:string;contactAvailable:boolean};
+type BirthdayPlanning={
+ reservationID:string;
+ partySize:number|null;
+ travelParty:"SOLO"|"PAIR"|"GROUP"|"UNKNOWN";
+ companionCount:number|null;
+ companions:BirthdayCompanion[];
+ formalGroupBooking:boolean;
+ source:"CLOUDBEDS_RESERVATION";
+};
+type GuestIntel={
+ ok:true;
+ date:string;
+ upcomingBirthdays?:BirthdayGuest[];
+ birthdayPlanning?:Record<string,BirthdayPlanning>;
+};
+
+const addDays=(value:string,days:number)=>{const date=new Date(`${value}T00:00:00Z`);date.setUTCDate(date.getUTCDate()+days);return date.toISOString().slice(0,10);};
+const mexicoCityDate=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+const dateOnly=(value:string|null)=>value?.slice(0,10)||null;
+const birthdayKey=(guest:BirthdayGuest)=>`${guest.reservationID}:${guest.guestID||guest.guestName}`;
+const birthdayTiming=(guest:BirthdayGuest)=>dateOnly(guest.birthdayDate)===dateOnly(guest.checkIn)?"ARRIVAL DAY":dateOnly(guest.birthdayDate)===dateOnly(guest.checkOut)?"DEPARTURE DAY":"DURING STAY";
+
+function findEventCard(){
+ const candidates=Array.from(document.querySelectorAll<HTMLElement>("div"));
+ const label=candidates.find(node=>node.children.length===0&&node.textContent?.trim().startsWith("TODAY · HOUSE CALENDAR · ACTIVITY + EVENT"));
+ return label?.closest<HTMLElement>("section.card")||null;
+}
+
+function birthdayPartyCopy(guest:BirthdayGuest,planning?:BirthdayPlanning){
+ const timing=birthdayTiming(guest);
+ if(!planning)return `${timing} · party details unavailable`;
+ const contacts=planning.companions.filter(item=>item.contactAvailable).length;
+ if(planning.travelParty==="SOLO")return `${timing} · Solo · house-led surprise`;
+ if(planning.travelParty==="PAIR")return `${timing} · Pair · 1 companion${contacts?" · contact available":""}`;
+ if(planning.travelParty==="GROUP")return `${timing} · Group · ${planning.companionCount??"?"} companions${contacts?` · ${contacts} contact${contacts===1?"":"s"} available`:""}`;
+ return `${timing} · party details unavailable`;
+}
+
+export function TomorrowLookAheadBridge(){
+ const pathname=usePathname();
+ const {state}=useToolsRuntime();
+ const [host,setHost]=useState<HTMLElement|null>(null);
+ const [guestIntel,setGuestIntel]=useState<GuestIntel|null>(null);
+ const [guestFailed,setGuestFailed]=useState(false);
+
+ useEffect(()=>{
+  if(pathname!=="/operations/overview"){setHost(null);return;}
+  let frame=0;
+  const locate=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>setHost(findEventCard()));};
+  locate();
+  const observer=new MutationObserver(locate);
+  observer.observe(document.body,{childList:true,subtree:true});
+  return()=>{cancelAnimationFrame(frame);observer.disconnect();};
+ },[pathname]);
+
+ useEffect(()=>{
+  if(pathname!=="/operations/overview")return;
+  let active=true;
+  const load=()=>fetch("/api/integrations/cloudbeds/guest-intelligence",{cache:"no-store"}).then(async response=>{
+   const body=await response.json() as GuestIntel|{ok:false};
+   if(!response.ok||!body.ok)throw new Error("guest-intelligence");
+   return body as GuestIntel;
+  }).then(body=>{if(active){setGuestIntel(body);setGuestFailed(false);}}).catch(()=>{if(active){setGuestIntel(null);setGuestFailed(true);}});
+  void load();const timer=window.setInterval(()=>void load(),60000);return()=>{active=false;window.clearInterval(timer);};
+ },[pathname]);
+
+ const baseDate=guestIntel?.date||mexicoCityDate();
+ const tomorrowDate=addDays(baseDate,1);
+ const tomorrowItems=useMemo(()=>state.calendarEvents.filter(item=>item.date===tomorrowDate&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start)),[state.calendarEvents,tomorrowDate]);
+ const tomorrowBirthdays=(guestIntel?.upcomingBirthdays??[]).filter(guest=>dateOnly(guest.birthdayDate)===tomorrowDate);
+
+ if(pathname!=="/operations/overview"||!host)return null;
+ const hasAnything=tomorrowItems.length>0||tomorrowBirthdays.length>0;
+
+ return createPortal(<section data-houseos-tomorrow-lookahead="true" style={{marginTop:16,paddingTop:12,borderTop:"1px solid rgba(23,23,21,.28)"}}>
+  <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:10,marginBottom:8}}>
+   <strong style={{font:"8px var(--mono)",letterSpacing:".08em",textTransform:"uppercase"}}>Tomorrow · look ahead</strong>
+   <span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.72}}>{tomorrowDate.slice(5)}</span>
+  </div>
+  {hasAnything?<div style={{display:"grid",gap:6}}>
+   {tomorrowItems.slice(0,3).map(item=><div key={item.id} style={{display:"grid",gridTemplateColumns:"72px minmax(0,1fr)",gap:8,borderTop:"1px solid rgba(23,23,21,.18)",paddingTop:6}}>
+    <span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.68}}>{item.type}</span>
+    <div><b style={{display:"block",fontSize:10,lineHeight:1.25}}>{item.title}</b><small style={{display:"block",font:"7px/1.4 var(--mono)",opacity:.76}}>{item.start||"TBD"}{item.end&&item.end!=="TBD"?`–${item.end}`:""} · {item.location} · {item.owner}</small></div>
+   </div>)}
+   {tomorrowBirthdays.slice(0,3).map(guest=>{const planning=guestIntel?.birthdayPlanning?.[birthdayKey(guest)];return <div key={birthdayKey(guest)} style={{display:"grid",gridTemplateColumns:"72px minmax(0,1fr)",gap:8,borderTop:"1px solid rgba(23,23,21,.18)",paddingTop:6}}>
+    <span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.68}}>Birthday</span>
+    <div><b style={{display:"block",fontSize:10,lineHeight:1.25}}>🎂 {guest.guestName}</b><small style={{display:"block",font:"7px/1.4 var(--mono)",opacity:.76}}>{birthdayPartyCopy(guest,planning)}</small></div>
+   </div>})}
+   {tomorrowItems.length+tomorrowBirthdays.length>6&&<small style={{font:"7px var(--mono)",opacity:.72}}>+{tomorrowItems.length+tomorrowBirthdays.length-6} more tomorrow</small>}
+  </div>:<p style={{margin:0,fontSize:8,lineHeight:1.45,opacity:.72}}>{guestFailed?"No published activity/event tomorrow · birthday feed unavailable":"No published activity/event or birthday stay tomorrow."}</p>}
+ </section>,host);
+}
