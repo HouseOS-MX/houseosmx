@@ -29,6 +29,12 @@ export type BirthdayGuestRef={reservationID:string;guestID:string|null;guestName
 
 const rec=(value:unknown):Row|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as Row:null;
 const rows=(value:unknown):Row[]=>{if(Array.isArray(value))return value.map(rec).filter(Boolean) as Row[];const root=rec(value);if(!root)return[];if(Array.isArray(root.data))return root.data.map(rec).filter(Boolean) as Row[];const data=rec(root.data);if(data&&Array.isArray(data.reservations))return data.reservations.map(rec).filter(Boolean) as Row[];if(Array.isArray(root.reservations))return root.reservations.map(rec).filter(Boolean) as Row[];return[];};
+const objectRows=(value:unknown):Row[]=>{
+ if(Array.isArray(value))return value.map(rec).filter(Boolean) as Row[];
+ const row=rec(value);if(!row)return[];
+ if(str(row,["guestID","guestId","id"])||str(row,["guestFirstName","firstName","guestName"]))return[row];
+ return Object.values(row).map(rec).filter(Boolean) as Row[];
+};
 const str=(row:Row,keys:string[])=>{for(const key of keys){const value=row[key];if(typeof value==="string"&&value.trim())return value.trim();if(typeof value==="number"&&Number.isFinite(value))return String(value);}return null;};
 const directNumber=(row:Row,keys:string[])=>{for(const key of keys){const value=row[key];if(typeof value==="number"&&Number.isFinite(value)&&value>=0)return value;if(typeof value==="string"&&value.trim()&&Number.isFinite(Number(value))&&Number(value)>=0)return Number(value);}return null;};
 const normalizeName=(value:string)=>value.trim().replace(/\s+/g," ").toLowerCase();
@@ -48,17 +54,27 @@ function countValue(value:unknown):number|null{
  return null;
 }
 
+function accommodationRows(reservation:Row){return[...objectRows(reservation.rooms),...objectRows(reservation.assigned),...objectRows(reservation.unassigned)];}
 function roomPartySize(reservation:Row){
- const roomRows=Array.isArray(reservation.rooms)?reservation.rooms.map(rec).filter(Boolean) as Row[]:[];
+ const roomRows=accommodationRows(reservation);
  if(!roomRows.length)return null;
  let total=0,observed=false;
  for(const room of roomRows){
-  const direct=directNumber(room,["guestCount","guestsCount","numberOfGuests","totalGuests"]);
+  const direct=directNumber(room,["guestCount","guestsCount","numberOfGuests","totalGuests","occupancy"]);
   if(direct!==null){total+=direct;observed=true;continue;}
   const adults=countValue(room.adults),children=countValue(room.children);
   if(adults!==null||children!==null){total+=(adults||0)+(children||0);observed=true;}
  }
  return observed&&total>0?Math.round(total):null;
+}
+
+function guestRows(reservation:Row){
+ const list=objectRows(reservation.guestList);if(list.length)return list;
+ const nested=objectRows(reservation.guests);if(nested.length)return nested;
+ const primary=rec(reservation.guest)||rec(reservation.primaryGuest)||rec(reservation.guestDetails);
+ if(primary)return[primary];
+ const rootName=str(reservation,["guestName"]),rootEmail=str(reservation,["guestEmail"]);
+ return rootName||rootEmail?[reservation]:[];
 }
 
 export function reservationPartySize(reservation:Row):number|null{
@@ -67,18 +83,12 @@ export function reservationPartySize(reservation:Row):number|null{
  const adults=countValue(reservation.adults),children=countValue(reservation.children);
  if(adults!==null||children!==null){const total=(adults||0)+(children||0);if(total>0)return Math.round(total);}
  const roomTotal=roomPartySize(reservation);if(roomTotal)return roomTotal;
- if(Array.isArray(reservation.guests)&&reservation.guests.length>0)return reservation.guests.length;
+ const listedGuests=guestRows(reservation).length;if(listedGuests>0)return listedGuests;
  return null;
 }
 
-function isFormalGroup(reservation:Row){return Boolean(str(reservation,["groupCode","groupID","groupId","allotmentBlockCode","allotmentBlockID","allotmentBlockId"]));}
+function isFormalGroup(reservation:Row){return Boolean(str(reservation,["groupCode","groupID","groupId","allotmentBlockCode","allotmentBlockID","allotmentBlockId"])||objectRows(reservation.groupInventory).length);}
 function partyLabel(size:number|null):BirthdayPartyContext["travelParty"]{return size===1?"SOLO":size===2?"PAIR":size!==null&&size>=3?"GROUP":"UNKNOWN";}
-function guestRows(reservation:Row){
- const nested=Array.isArray(reservation.guests)?reservation.guests.map(rec).filter(Boolean) as Row[]:[];
- if(nested.length)return nested;
- const primary=rec(reservation.guest)||rec(reservation.primaryGuest)||rec(reservation.guestDetails);
- return primary?[primary]:[];
-}
 function guestIdentity(row:Row){
  const first=str(row,["guestFirstName","firstName"])||"",last=str(row,["guestLastName","lastName"])||"";
  return{guestID:str(row,["guestID","guestId","id"]),guestName:`${first} ${last}`.trim()||str(row,["guestName","name"])||"Guest"};
@@ -103,7 +113,7 @@ async function requestAll(){
 
 async function requestReservation(reservationID:string){
  const key=(process.env.CLOUDBEDS_API_KEY||"").trim();if(!key)throw new Error("CLOUDBEDS_API_KEY is not configured.");
- const url=new URL(`${API_BASE}/getReservation`);url.searchParams.set("propertyID",PROPERTY_ID);url.searchParams.set("reservationID",reservationID);url.searchParams.set("includeGuestsDetails","true");url.searchParams.set("includeAllRooms","true");
+ const url=new URL(`${API_BASE}/getReservation`);url.searchParams.set("propertyID",PROPERTY_ID);url.searchParams.set("reservationID",reservationID);url.searchParams.set("includeGuestRequirements","true");
  const response=await fetch(url,{cache:"no-store",headers:{accept:"application/json","x-api-key":key,"X-PROPERTY-ID":PROPERTY_ID}});if(!response.ok)throw new Error(`Cloudbeds reservation party failed (${response.status}).`);
  return response.json() as Promise<unknown>;
 }
@@ -125,10 +135,11 @@ export async function getBirthdayPartyContexts(guests:BirthdayGuestRef[]):Promis
  for(const target of targets){
   const reservation=reservations.get(target.reservationID);if(!reservation)continue;
   const rows=guestRows(reservation);const identities=rows.map(row=>({...guestIdentity(row),contactAvailable:contactAvailable(row)}));
-  const targetIndex=identities.findIndex(item=>target.guestID?item.guestID===target.guestID:normalizeName(item.guestName)===normalizeName(target.guestName));
+  let targetIndex=identities.findIndex(item=>target.guestID?item.guestID===target.guestID:false);
+  if(targetIndex<0)targetIndex=identities.findIndex(item=>normalizeName(item.guestName)===normalizeName(target.guestName));
   const size=reservationPartySize(reservation)??(identities.length||null);
-  const companions=targetIndex>=0?identities.filter((_,index)=>index!==targetIndex):[];
-  const companionCount=size!==null?Math.max(0,size-1):targetIndex>=0?companions.length:null;
+  const companions=targetIndex>=0?identities.filter((_,index)=>index!==targetIndex):identities.filter(item=>normalizeName(item.guestName)!==normalizeName(target.guestName));
+  const companionCount=size!==null?Math.max(0,size-1):companions.length||null;
   contexts[`${target.reservationID}:${target.guestID||target.guestName}`]={reservationID:target.reservationID,partySize:size,travelParty:partyLabel(size),companionCount,companions,formalGroupBooking:isFormalGroup(reservation),source:"CLOUDBEDS_RESERVATION"};
  }
  return contexts;
