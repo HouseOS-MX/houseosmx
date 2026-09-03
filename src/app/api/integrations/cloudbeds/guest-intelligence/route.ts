@@ -4,7 +4,7 @@ import {permissionDenied,userHasPermissionResolved} from "@/server/access-contro
 import {getCanonicalCloudbedsGuests,getCanonicalCloudbedsNationalities,getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {birthdayDateWithinStay} from "@/server/cloudbeds-guest-intelligence";
 import {enrichCloudbedsGuestDobs,type DobDiagnostics} from "@/server/cloudbeds-dob";
-import {getCloudbedsTravelPartySummary} from "@/server/cloudbeds-travel-party";
+import {getBirthdayPartyContexts,getCloudbedsTravelPartySummary} from "@/server/cloudbeds-travel-party";
 import {calculateGuestDataCoverage,syncGuestDataCompletenessControl} from "@/server/guest-data-completeness-control";
 
 export const runtime="nodejs";
@@ -41,12 +41,14 @@ export async function GET(){
   for(const guest of currentBirthdayCandidates)birthdayMap.set(`${guest.reservationID}:${guest.guestID||guest.guestName}`,guest);
   const upcomingBirthdays=[...birthdayMap.values()].sort((a,b)=>(a.birthdayDate||"").localeCompare(b.birthdayDate||"")||a.guestName.localeCompare(b.guestName));
   const birthdays=upcomingBirthdays.filter(guest=>guest.birthdayToday);
+  const birthdayPlanning=await getBirthdayPartyContexts(upcomingBirthdays).catch(()=>({}));
 
   return Response.json({
    ...result.data,
    guests:dob.guests,
    birthdays,
    upcomingBirthdays,
+   birthdayPlanning,
    ...(nationality?{nationalities:nationality.data.nationalities,nationalityDiagnostics:nationality.data.diagnostics}:{}),
    travelParty,
    dobDiagnostics:dob.diagnostics,
