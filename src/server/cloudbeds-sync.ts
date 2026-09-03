@@ -6,6 +6,8 @@ import {getCloudbedsBusinessData,type CloudbedsBusinessData} from "@/server/clou
 import {getCloudbedsRevenueReporting,type CloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
+const GUEST_DOMAIN="guests-current-v2";
+const NATIONALITY_DOMAIN="guest-nationalities-current-v2";
 const serviceDate=(value:{date?:string})=>value.date||null;
 
 type CloudbedsNationalitySnapshot={ok:true;date:string;asOf:string;nationalities:GuestNationalitySummary;diagnostics:GuestNationalityDiagnostics};
@@ -24,11 +26,11 @@ export async function getCanonicalCloudbedsFinance(force=false){
 }
 
 export async function getCanonicalCloudbedsGuests(force=false){
-  return getCanonicalData<CloudbedsGuestIntelligence>({domain:"guests-current",source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:60_000,staleIfErrorMs:15*60_000,force,serviceDate,loader:()=>getCloudbedsGuestIntelligence({enrichHistory:true})});
+  return getCanonicalData<CloudbedsGuestIntelligence>({domain:GUEST_DOMAIN,source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:60_000,staleIfErrorMs:15*60_000,force,serviceDate,loader:()=>getCloudbedsGuestIntelligence({enrichHistory:true})});
 }
 
 export async function getCanonicalCloudbedsNationalities(force=false){
-  return getCanonicalData<CloudbedsNationalitySnapshot>({domain:"guest-nationalities-current",source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:2*60_000,staleIfErrorMs:30*60_000,force,serviceDate,loader:async()=>{
+  return getCanonicalData<CloudbedsNationalitySnapshot>({domain:NATIONALITY_DOMAIN,source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:2*60_000,staleIfErrorMs:30*60_000,force,serviceDate,loader:async()=>{
     const guests=await getCanonicalCloudbedsGuests(force);
     return{ok:true,date:guests.data.date,asOf:guests.data.asOf,nationalities:guests.data.nationalities,diagnostics:guests.data.nationalityDiagnostics};
   }});
@@ -49,12 +51,12 @@ export async function syncCloudbedsAll(force=true){
     getCanonicalCloudbedsGuests(force),
     getCanonicalCloudbedsBusiness(force),
   ]);
-  const names=["pms-today","finance-today","guests-current","business-mtd"];
+  const names=["pms-today","finance-today",GUEST_DOMAIN,"business-mtd"];
   const domains=results.map((result,index)=>result.status==="fulfilled"?{domain:names[index],ok:true,freshness:result.value.sync.freshness,syncedAt:result.value.sync.syncedAt,revision:result.value.sync.revision}:{domain:names[index],ok:false,error:result.reason instanceof Error?result.reason.message:"Synchronization failed"});
   return{ok:domains.every(x=>x.ok),asOf:new Date().toISOString(),propertyId:PROPERTY_ID,domains};
 }
 
 export async function cloudbedsSyncStatus(){
-  const domains=await Promise.all(["pms-today","finance-today","guests-current","business-mtd","guest-nationalities-current"].map(domain=>canonicalStatus(domain,PROPERTY_ID)));
+  const domains=await Promise.all(["pms-today","finance-today",GUEST_DOMAIN,"business-mtd",NATIONALITY_DOMAIN].map(domain=>canonicalStatus(domain,PROPERTY_ID)));
   return{ok:true,asOf:new Date().toISOString(),propertyId:PROPERTY_ID,domains};
 }
