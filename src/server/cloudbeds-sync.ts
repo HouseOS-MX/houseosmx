@@ -1,16 +1,14 @@
 import {getCanonicalData,canonicalStatus} from "@/server/canonical-data";
 import {getCloudbedsTodaySnapshot,type CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {getCloudbedsFinancialPulse,type CloudbedsFinancialPulse} from "@/server/cloudbeds-finance";
-import {getCloudbedsGuestIntelligence,type CloudbedsGuestIntelligence} from "@/server/cloudbeds-guest-intelligence";
-import {getCloudbedsInHouseNationalitySummary,type CloudbedsNationalityDiagnostics} from "@/server/cloudbeds-nationalities";
-import type {GuestNationalitySummary} from "@/server/cloudbeds-guest-intelligence";
+import {getCloudbedsGuestIntelligence,type CloudbedsGuestIntelligence,type GuestNationalityDiagnostics,type GuestNationalitySummary} from "@/server/cloudbeds-guest-intelligence";
 import {getCloudbedsBusinessData,type CloudbedsBusinessData} from "@/server/cloudbeds-business";
 import {getCloudbedsRevenueReporting,type CloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const serviceDate=(value:{date?:string})=>value.date||null;
 
-type CloudbedsNationalitySnapshot={ok:true;date:string;asOf:string;nationalities:GuestNationalitySummary;diagnostics:CloudbedsNationalityDiagnostics};
+type CloudbedsNationalitySnapshot={ok:true;date:string;asOf:string;nationalities:GuestNationalitySummary;diagnostics:GuestNationalityDiagnostics};
 
 export async function getCanonicalCloudbedsToday(force=false){
   return getCanonicalData<CloudbedsTodaySnapshot>({domain:"pms-today",source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:30_000,staleIfErrorMs:15*60_000,force,serviceDate,loader:getCloudbedsTodaySnapshot});
@@ -31,9 +29,8 @@ export async function getCanonicalCloudbedsGuests(force=false){
 
 export async function getCanonicalCloudbedsNationalities(force=false){
   return getCanonicalData<CloudbedsNationalitySnapshot>({domain:"guest-nationalities-current",source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:2*60_000,staleIfErrorMs:30*60_000,force,serviceDate,loader:async()=>{
-    const guests=await getCanonicalCloudbedsGuests(false);
-    const enrichment=await getCloudbedsInHouseNationalitySummary(guests.data.guests,guests.data.date);
-    return{ok:true,date:guests.data.date,asOf:new Date().toISOString(),nationalities:enrichment.nationalities,diagnostics:enrichment.diagnostics};
+    const guests=await getCanonicalCloudbedsGuests(force);
+    return{ok:true,date:guests.data.date,asOf:guests.data.asOf,nationalities:guests.data.nationalities,diagnostics:guests.data.nationalityDiagnostics};
   }});
 }
 
