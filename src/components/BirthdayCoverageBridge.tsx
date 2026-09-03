@@ -37,6 +37,11 @@ function findBirthdayCell(){
  return label?.parentElement instanceof HTMLElement?label.parentElement:null;
 }
 
+const hasActiveBirthday=(value:string)=>{
+ const text=value.trim().toLowerCase();
+ return text.includes("birthday")&&!text.startsWith("no birthday")&&!text.includes("unavailable")&&!text.includes("checking");
+};
+
 export function BirthdayCoverageBridge(){
  const pathname=usePathname();
  const [target,setTarget]=useState<HTMLElement|null>(null);
@@ -68,11 +73,19 @@ export function BirthdayCoverageBridge(){
 
  useEffect(()=>{
   if(!target)return;
-  const previous={position:target.style.position,paddingRight:target.style.paddingRight,minHeight:target.style.minHeight};
+  const birthdayValue=target.querySelector<HTMLElement>("b");
+  const previous={position:target.style.position,paddingRight:target.style.paddingRight,minHeight:target.style.minHeight,birthdayColor:birthdayValue?.style.color||""};
   target.style.position="relative";
   target.style.paddingRight="128px";
   target.style.minHeight="112px";
-  return()=>{target.style.position=previous.position;target.style.paddingRight=previous.paddingRight;target.style.minHeight=previous.minHeight;};
+  const syncBirthdayTone=()=>{
+   const value=target.querySelector<HTMLElement>("b");
+   if(value)value.style.color=hasActiveBirthday(value.textContent||"")?"var(--red, #b83a32)":previous.birthdayColor;
+  };
+  syncBirthdayTone();
+  const observer=new MutationObserver(syncBirthdayTone);
+  observer.observe(target,{childList:true,subtree:true,characterData:true});
+  return()=>{observer.disconnect();target.style.position=previous.position;target.style.paddingRight=previous.paddingRight;target.style.minHeight=previous.minHeight;const value=target.querySelector<HTMLElement>("b");if(value)value.style.color=previous.birthdayColor;};
  },[target]);
 
  if(pathname!=="/operations/overview"||!target)return null;
@@ -84,9 +97,9 @@ export function BirthdayCoverageBridge(){
  const secondary=failed?"Guest data":!coverage?"DOB coverage":!available?"Cloudbeds source":expected===0?"No target":percent===100?"100% · COMPLETE":`${percent}% captured`;
  const title=available&&expected>0?`${known} of ${expected} in-house guest dates of birth are captured (${percent}%). Solid cake is known; ghosted cake is missing.`:"DOB completeness is shown only when the Cloudbeds guest profile source is readable.";
 
- return createPortal(<div data-houseos-dob-cake="true" title={title} style={{position:"absolute",right:12,top:"50%",transform:"translateY(-50%)",width:104,maxHeight:104,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:1,textAlign:"center",pointerEvents:"none",color:"var(--ink, #191915)",overflow:"hidden"}}>
+ return createPortal(<div data-houseos-dob-cake="true" title={title} style={{position:"absolute",right:12,top:"calc(50% + 3px)",transform:"translateY(-50%)",width:104,maxHeight:104,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:0,textAlign:"center",pointerEvents:"none",color:"var(--ink, #191915)",overflow:"hidden"}}>
   <CakeCoverage percent={percent} available={available&&expected>0}/>
-  <strong style={{fontSize:10,lineHeight:1.1,letterSpacing:".035em",fontWeight:650,whiteSpace:"normal"}}>{primary}</strong>
-  <span style={{fontSize:8,lineHeight:1.1,letterSpacing:".03em",opacity:.58,whiteSpace:"normal"}}>{secondary}</span>
+  <strong style={{fontSize:10,lineHeight:1.08,letterSpacing:".035em",fontWeight:650,whiteSpace:"normal"}}>{primary}</strong>
+  <span style={{fontSize:8,lineHeight:1.08,letterSpacing:".03em",opacity:.58,whiteSpace:"normal"}}>{secondary}</span>
  </div>,target);
 }
