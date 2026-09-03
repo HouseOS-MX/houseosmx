@@ -5,6 +5,7 @@ import {createPortal} from "react-dom";
 import {usePathname} from "next/navigation";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
+import {dueOnDate,tomorrowCoverage} from "@/domain/daily-brief-anticipation";
 
 const MEXICO_TZ="America/Mexico_City";
 const BRIEF_REFRESH_MS=5*60_000;
@@ -94,13 +95,19 @@ function DailyBriefDialog({date,data,loading,error,onClose}:{date:string;data:Lo
  const {state:tools}=useToolsRuntime();
  const assignments=useMemo(()=>tools.scheduleAssignments.filter(row=>row.date===date&&row.status==="PUBLISHED").sort((a,b)=>a.start.localeCompare(b.start)),[tools.scheduleAssignments,date]);
  const programming=useMemo(()=>tools.calendarEvents.filter(row=>row.date===date&&row.status==="PUBLISHED"&&(row.type==="ACTIVITY"||row.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start)),[tools.calendarEvents,date]);
+ const tomorrowCoverageState=useMemo(()=>tomorrowCoverage(tools.scheduleAssignments,date),[tools.scheduleAssignments,date]);
+ const tomorrowDate=tomorrowCoverageState.date;
+ const tomorrowAssignments=useMemo(()=>tools.scheduleAssignments.filter(row=>row.date===tomorrowDate&&row.status==="PUBLISHED").sort((a,b)=>a.start.localeCompare(b.start)),[tools.scheduleAssignments,tomorrowDate]);
+ const tomorrowProgramming=useMemo(()=>tools.calendarEvents.filter(row=>row.date===tomorrowDate&&row.status==="PUBLISHED"&&(row.type==="ACTIVITY"||row.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start)),[tools.calendarEvents,tomorrowDate]);
  const meaningfulExceptions=useMemo(()=>state.exceptions.filter(row=>row.status!=="RESOLVED"&&(row.severity==="HIGH"||row.severity==="CRITICAL")),[state.exceptions]);
  const maintenance=useMemo(()=>tools.maintenanceTickets.filter(row=>!["VERIFIED","CLOSED"].includes(row.status)&&(row.severity==="CRITICAL"||row.severity==="URGENT")),[tools.maintenanceTickets]);
  const guestRisks=useMemo(()=>state.guestCases.filter(row=>row.status!=="RESOLVED"&&(row.severity==="high"||row.severity==="critical")),[state.guestCases]);
  const totalRisks=meaningfulExceptions.length+maintenance.length+guestRisks.length;
  const houseLead=assignments.find(row=>/house lead|manager on duty|house manager|\bmod\b/i.test(row.position))||assignments.find(row=>row.function==="Management");
+ const tomorrowHouseLead=tomorrowAssignments.find(row=>/house lead|manager on duty|house manager|\bmod\b/i.test(row.position))||tomorrowAssignments.find(row=>row.function==="Management");
  const fdLead=assignments.find(row=>row.function==="Front Desk"&&/lead|manager/i.test(row.position));
  const birthdayOwner=fdLead?.person||"ASSIGN DURING BRIEF";
+ const anticipationOwner=houseLead?.person||"Management";
  const byFunction=(fn:string)=>{const rows=assignments.filter(row=>row.function===fn);return rows.length?rows.map(row=>`${row.person} ${row.start}–${row.end}`).join(" · "):"Not assigned";};
  const tomorrowBirthdays=(data.guests?.upcomingBirthdays??[]).filter(row=>row.birthdayInDays===1);
  const unknownCountries=data.guests?.nationalities.unknownGuests;
@@ -113,6 +120,9 @@ function DailyBriefDialog({date,data,loading,error,onClose}:{date:string;data:Lo
   ...maintenance.map(row=>({title:row.title,owner:row.assignedPersonName||row.owner,outcome:row.requiredOutcome||`${row.title} corrected and verified`,due:row.assignmentDue||row.due})),
   ...guestRisks.map(row=>({title:`${row.category} · ${row.guest}`,owner:row.opsOwner,outcome:row.immediateAction||"Guest outcome stabilized and operational issue resolved",due:row.followUpDue||"Today"})),
  ];
+ const tomorrowRiskRows=allRiskRows.filter(row=>dueOnDate(row.due,tomorrowDate));
+ const tomorrowCoverageSignalCount=tomorrowCoverageState.schedulePublished?tomorrowCoverageState.missingFunctions.length:1;
+ const anticipationSignalCount=tomorrowBirthdays.length+tomorrowProgramming.length+tomorrowRiskRows.length+tomorrowCoverageSignalCount;
 
  return createPortal(<div role="presentation" onMouseDown={event=>{if(event.currentTarget===event.target)onClose()}} style={{position:"fixed",inset:0,zIndex:12000,background:"rgba(20,20,17,.48)",display:"grid",placeItems:"center",padding:14}}>
   <article role="dialog" aria-modal="true" aria-labelledby="daily-house-brief-title" style={{width:"min(920px,100%)",maxHeight:"90vh",overflow:"auto",background:"var(--paper,#f7f4ee)",color:"var(--ink,#191915)",border:"1px solid var(--line,#c8c3b9)",borderRadius:18,boxShadow:"0 24px 80px rgba(0,0,0,.22)"}}>
@@ -122,7 +132,7 @@ function DailyBriefDialog({date,data,loading,error,onClose}:{date:string;data:Lo
    </header>
    <div style={{padding:"2px 20px 24px"}}>
     {loading?<div style={{padding:"32px 0",font:"10px var(--mono)",textTransform:"uppercase"}}>Generating today’s Daily Brief for the first time…</div>:error?<div style={{padding:"24px 0",color:"var(--red,#b83a32)",fontSize:12}}>{error}</div>:<>
-     <div style={{padding:"22px 0 18px",fontSize:15,lineHeight:1.7}}><p style={{margin:"0 0 12px"}}><strong>Good morning. Quick house brief for today.</strong></p><p style={{margin:0}}>The objective is simple: everyone leaves knowing <strong>what kind of day we have, what needs attention, and what they own.</strong></p></div>
+     <div style={{padding:"22px 0 18px",fontSize:15,lineHeight:1.7}}><p style={{margin:"0 0 12px"}}><strong>Good morning. Quick house brief for today.</strong></p><p style={{margin:0}}>The objective is simple: everyone leaves knowing <strong>what kind of day we have, what needs attention, what they own, and what we must prepare today so tomorrow does not become a surprise.</strong></p></div>
 
      <Section title="First, the house">
       <p>We have <strong>{today?.counts.inHouseGuests??"—"} guests in house</strong>. Today we have <strong>{today?.counts.arrivals??"—"} scheduled arrivals</strong> and <strong>{today?.counts.departures??"—"} scheduled departures</strong>, and Housekeeping has <strong>{turnover?.plannedUnits??"—"} planned turnovers</strong>. Of those, <strong>{turnover?.pendingDepartureUnits??"—"} beds are still in house</strong>, <strong>{turnover?.releasedUnits??"—"} have been released to Cleaning</strong>, and <strong>{turnover?.extendedUnits??"—"} have extended</strong>.</p>
@@ -133,20 +143,7 @@ function DailyBriefDialog({date,data,loading,error,onClose}:{date:string;data:Lo
      <Section title="Guest intelligence">
       <p>We have <strong>{countryCount??"—"} nationalities/countries represented</strong> in the house, with <strong>{unknownCountries??"—"} guest profiles still missing country information</strong> and <strong>{dobMissing??"—"} missing dates of birth</strong>.</p>
       <p>Front Desk: when you are already interacting with those guests, please close those information gaps naturally. We are not interrogating people for data; we are improving the guest profile as part of normal hospitality.</p>
-      {tomorrowBirthdays.length?tomorrowBirthdays.map(guest=>{const planning=data.guests?.birthdayPlanning?.[birthdayKey(guest)];return <div key={birthdayKey(guest)} style={{margin:"18px 0 0",padding:"14px 15px",borderLeft:"3px solid var(--red,#b83a32)",background:"rgba(184,58,50,.045)"}}>
-       <p style={{marginTop:0}}>There is one guest I specifically want us to pay attention to today: <strong>{guest.guestName}</strong>.</p>
-       <p><strong>{arrivalSentence(guest,date)} and their birthday is tomorrow.</strong></p>
-       <p>{partySentence(guest,planning)} That tells us how the booking is structured; it does <strong>not necessarily tell us how the guest is actually traveling, who they connect with in the house, or what kind of experience they would enjoy.</strong></p>
-       <p><strong>So today we have an observation task.</strong></p>
-       <p>Front Desk, when {guest.guestName.split(" ")[0]} arrives or when you interact with them, pay attention to the context. Did they actually arrive alone? Are they meeting friends here? Do they already know other guests? Are they quiet and private, or do they immediately engage with people?</p>
-       <p>Activities and Bar: if you interact with them later, do the same.</p>
-       <p>By this evening I want us to be able to answer: <strong>What kind of birthday would {guest.guestName.split(" ")[0]} actually enjoy?</strong></p>
-       <p>Quiet recognition? A drink and a small cake? A social celebration? Piñata? A poster? Getting other guests involved?</p>
-       <p>Do not promise anything. The point is to <strong>understand first and design the surprise around the person</strong>, not around our assumption of what birthdays should look like.</p>
-       <p>If we decide a personalized poster would be good, find a natural way to get a photo <strong>with the guest’s permission</strong> today. Do not take or use a candid picture without them knowing.</p>
-       <p><strong>Owner for birthday preparation: {birthdayOwner}.</strong></p>
-       <p style={{marginBottom:0}}>I want a recommendation by <strong>TIME TO BE SET IN THIS BRIEF</strong>:<br/><strong>FACT:</strong> what we observed.<br/><strong>RECOMMENDATION:</strong> what celebration fits the guest.<br/><strong>PLAN:</strong> what we need tonight.<br/><strong>OWNER:</strong> who is doing each piece.<br/><strong>READY BY:</strong> tomorrow before the agreed celebration time.</p>
-      </div>}):<p><strong>No birthday preparation observation is currently due for tomorrow.</strong> The birthday engine continues scanning the next {data.guests?.birthdayHorizonDays??7} days.</p>}
+      <p>Guest information that creates work for a future day is converted into an <strong>Anticipation</strong> item below rather than being left as passive information.</p>
      </Section>
 
      <Section title="Programming today">
@@ -163,6 +160,41 @@ function DailyBriefDialog({date,data,loading,error,onClose}:{date:string;data:Lo
       <p>If there is any uncovered period or anything incorrect in House OS, <strong>say it now.</strong></p>
      </Section>
 
+     <Section title={`Anticipation · protect ${tomorrowDate}`}>
+      <p><strong>Anticipation means acting today on tomorrow’s known conditions.</strong> House OS is looking for preparation, confirmation, observation, or ownership that should happen before today’s handover. There are <strong>{anticipationSignalCount} anticipation signal{anticipationSignalCount===1?"":"s"}</strong> right now.</p>
+
+      {tomorrowBirthdays.map(guest=>{const planning=data.guests?.birthdayPlanning?.[birthdayKey(guest)];return <div key={`anticipation-birthday-${birthdayKey(guest)}`} style={{margin:"18px 0",padding:"14px 15px",borderLeft:"3px solid var(--red,#b83a32)",background:"rgba(184,58,50,.045)"}}>
+       <p style={{marginTop:0}}><strong>Tomorrow · birthday · {guest.guestName}</strong></p>
+       <p><strong>{arrivalSentence(guest,date)} and their birthday is tomorrow.</strong></p>
+       <p>{partySentence(guest,planning)} That tells us how the booking is structured; it does <strong>not necessarily tell us how the guest is actually traveling, who they connect with in the house, or what kind of experience they would enjoy.</strong></p>
+       <p><strong>Today action: observation before design.</strong> Front Desk, Activities and Bar should use natural interactions to understand what kind of birthday the guest would actually enjoy. Do not promise anything.</p>
+       <p>If a personalized poster would be useful, get a photo <strong>with the guest’s permission</strong>. Do not use a candid image without their knowledge.</p>
+       <p><strong>Owner: {birthdayOwner}.</strong> By this evening: FACT → RECOMMENDATION → PLAN → OWNER → READY BY.</p>
+      </div>})}
+
+      {tomorrowProgramming.map(item=>{const standard=item.activityStandardId?tools.standards.find(row=>row.id===item.activityStandardId):undefined;return <div key={`anticipation-program-${item.id}`} style={{margin:"14px 0",padding:"12px 14px",borderLeft:"3px solid var(--ink,#191915)",background:"rgba(25,25,21,.025)"}}>
+       <p style={{marginTop:0}}><strong>Tomorrow · {item.type.toLowerCase()} · {item.title}</strong> · {item.start}–{item.end}{item.location?` · ${item.location}`:""}.</p>
+       {item.type==="ACTIVITY"?<p><strong>Today action:</strong> review the approved Activity Standard{standard?` (${standard.title} v${standard.version})`:""}; confirm host, setup, bar needs and guest communication before handover.</p>:<p><strong>Today action:</strong> review the published Event plan and its departmental requirements; confirm owners, setup, materials, promotion and any readiness blocker before handover.</p>}
+       <p style={{marginBottom:0}}><strong>Owner: {item.owner||"ASSIGN TODAY"}.</strong></p>
+      </div>})}
+
+      {!tomorrowCoverageState.schedulePublished?<div style={{margin:"14px 0",padding:"12px 14px",borderLeft:"3px solid var(--red,#b83a32)",background:"rgba(184,58,50,.045)"}}>
+       <p style={{marginTop:0}}><strong>Tomorrow · coverage · schedule not published.</strong></p>
+       <p><strong>Today action:</strong> confirm tomorrow’s operating coverage and publish the schedule before handover. An unpublished schedule is a planning gap, not tomorrow’s problem.</p>
+       <p style={{marginBottom:0}}><strong>Owner: {anticipationOwner}.</strong></p>
+      </div>:tomorrowCoverageState.missingFunctions.map(fn=><div key={`anticipation-coverage-${fn}`} style={{margin:"12px 0",padding:"11px 14px",borderLeft:"3px solid var(--red,#b83a32)",background:"rgba(184,58,50,.035)"}}>
+       <p style={{margin:0}}><strong>Tomorrow · coverage · {fn} has no published assignment.</strong> Today action: confirm whether that is intentional; if coverage is required, assign and publish it before handover. <strong>Owner: {anticipationOwner}.</strong></p>
+      </div>)}
+
+      {tomorrowCoverageState.schedulePublished&&tomorrowCoverageState.missingFunctions.length===0&&<p><strong>Tomorrow’s core coverage is published.</strong>{tomorrowHouseLead?` House Lead: ${tomorrowHouseLead.person}.`:""}</p>}
+
+      {tomorrowRiskRows.map((row,index)=><div key={`anticipation-risk-${row.title}-${index}`} style={{margin:"12px 0",padding:"11px 14px",borderLeft:"3px solid var(--ink,#191915)",background:"rgba(25,25,21,.025)"}}>
+       <p style={{margin:0}}><strong>Due tomorrow · {row.title}.</strong> Today action: {row.owner||anticipationOwner} confirms the path to the required outcome and raises any blocker before handover. Outcome: {row.outcome}.</p>
+      </div>)}
+
+      {anticipationSignalCount===0&&<p><strong>No known tomorrow condition currently requires preparation today.</strong> That means no current signal; it does not mean House OS stops looking ahead.</p>}
+     </Section>
+
      <Section title="Known exceptions and risks">
       <p>We currently have <strong>{totalRisks} meaningful item{totalRisks===1?"":"s"} requiring attention</strong>.</p>
       {allRiskRows.length?allRiskRows.slice(0,6).map((row,index)=><p key={`${row.title}-${index}`}><strong>{row.title}</strong> — Owner: {row.owner||"Not assigned"}. Outcome: {row.outcome}. Due: {row.due||"Not set"}.</p>):<p>No high/critical operating exception, urgent/critical maintenance item, or high/critical guest case is currently open.</p>}
@@ -171,7 +203,10 @@ function DailyBriefDialog({date,data,loading,error,onClose}:{date:string;data:Lo
      </Section>
 
      <Section title="Before we finish, commitments">
-      {tomorrowBirthdays.map(guest=><p key={`commit-${birthdayKey(guest)}`}><strong>{guest.guestName} birthday observation and recommendation</strong> — {birthdayOwner}, recommendation time to be set now.</p>)}
+      {tomorrowBirthdays.map(guest=><p key={`commit-${birthdayKey(guest)}`}><strong>{guest.guestName} birthday observation and recommendation</strong> — {birthdayOwner}, complete today.</p>)}
+      {tomorrowProgramming.map(item=><p key={`commit-tomorrow-program-${item.id}`}><strong>{item.title} tomorrow preparation confirmed</strong> — {item.owner||"Assign now"}, before today’s handover.</p>)}
+      {!tomorrowCoverageState.schedulePublished?<p><strong>Tomorrow’s coverage published</strong> — {anticipationOwner}, before today’s handover.</p>:tomorrowCoverageState.missingFunctions.map(fn=><p key={`commit-tomorrow-coverage-${fn}`}><strong>Tomorrow · {fn} coverage resolved</strong> — {anticipationOwner}, before today’s handover.</p>)}
+      {tomorrowRiskRows.map((row,index)=><p key={`commit-tomorrow-risk-${row.title}-${index}`}><strong>{row.title} · tomorrow outcome protected</strong> — {row.owner||anticipationOwner}, blocker check today.</p>)}
       {programming.map(item=><p key={`program-${item.id}`}><strong>{item.title} ready</strong> — {item.owner||"Assign now"}, before {item.start}.</p>)}
       <p><strong>Turnovers / exceptions</strong> — Cleaning + named exception owners, through today’s operating deadlines.</p>
       <p>If something changes during the day, <strong>update House OS.</strong> Don’t wait for tomorrow’s meeting to tell us today’s reality changed.</p>
