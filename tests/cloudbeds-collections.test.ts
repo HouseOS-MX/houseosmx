@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {summarizeCloudbedsPaymentRows} from "@/server/cloudbeds-collections";
+import {diagnoseCloudbedsPaymentRows,summarizeCloudbedsPaymentRows} from "@/server/cloudbeds-collections";
 
 describe("Cloudbeds Payment Ledger summary",()=>{
  it("includes posted payment, refund and void codes while excluding routed ledger movements",()=>{
@@ -25,5 +25,20 @@ describe("Cloudbeds Payment Ledger summary",()=>{
   expect(result.transactionCount).toBe(2);
   expect(result.refunds).toBe(300);
   expect(result.collected).toBe(-400);
+ });
+
+ it("produces aggregate-only reconciliation diagnostics",()=>{
+  const result=diagnoseCloudbedsPaymentRows([
+   {internalTransactionCode:"9000",amount:-1000,sourceKind:"RESERVATION",externalRelationKind:"PAYMENT",account:null,sourceIdentifier:"private-reservation-id"},
+   {internalTransactionCode:"9300R",amount:-200,sourceKind:"HOUSE_ACCOUNT",externalRelationKind:"PAYMENT",account:{category:"DEPOSITS",name:"private-account-name"},sourceIdentifier:"private-house-account-id"},
+   {internalTransactionCode:"1100",amount:9999,sourceKind:"RESERVATION"},
+  ]);
+  expect(result.paymentRows).toBe(2);
+  expect(result.includedRows).toBe(1);
+  expect(result.routedRows).toBe(1);
+  expect(result.includedAmount).toBe(1000);
+  expect(result.routedAmount).toBe(200);
+  expect(result.bySourceKind).toEqual(expect.arrayContaining([{key:"RESERVATION",count:1,amount:1000},{key:"HOUSE_ACCOUNT",count:1,amount:200}]));
+  expect(JSON.stringify(result)).not.toContain("private-");
  });
 });
