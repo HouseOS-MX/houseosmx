@@ -12,7 +12,7 @@ export const dynamic="force-dynamic";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const HOUSE_TIME_ZONE="America/Mexico_City";
 const BRIEF_PUBLISH_HOUR=7;
-const BRIEF_PUBLISH_MINUTE=3;
+const BRIEF_PUBLISH_MINUTE=5;
 
 async function authorizedUser(){
   const store=await cookies();const user=await sessionUser(store.get("houseos_session")?.value);if(!user)return null;
@@ -28,7 +28,7 @@ function briefPublicationReady(at=new Date()){
 
 async function ensureMorningBrief(targetDate:string){
   if(!briefPublicationReady())return false;
-  try{return Boolean(await publishDailyBrief(targetDate,"SYSTEM · Operating-day 07:03 backup publisher"));}catch{return false;}
+  try{return Boolean(await publishDailyBrief(targetDate,"SYSTEM · Operating-day 07:05+ backup publisher"));}catch{return false;}
 }
 
 const pendingPublication=(targetDate:string,rolledOver:boolean,extra:Record<string,unknown>={})=>Response.json({ok:true,operatingDate:targetDate,rolledOver,briefPublished:false,reason:"BRIEF_PUBLICATION_WINDOW_PENDING",...extra},{headers:{"cache-control":"no-store"}});
@@ -41,7 +41,7 @@ export async function POST(){
     if(!current?.state){
       if(!briefPublicationReady())return pendingPublication(targetDate,false,{reason:"BRIEF_PUBLICATION_WINDOW_PENDING_AND_HOUSE_STATE_NOT_INITIALIZED"});
       const briefPublished=await ensureMorningBrief(targetDate);
-      if(!briefPublished)return Response.json({ok:false,operatingDate:targetDate,rolledOver:false,reason:"HOUSE_STATE_NOT_INITIALIZED",briefPublished:false},{status:503,headers:{"cache-control":"no-store"}});
+      if(!briefPublished)return Response.json({ok:false,operatingDate:targetDate,rolledOver:false,reason:"HOUSE_STATE_NOT_INITIALIZED_OR_BRIEF_SOURCE_NOT_READY",briefPublished:false},{status:503,headers:{"cache-control":"no-store"}});
       return Response.json({ok:true,operatingDate:targetDate,rolledOver:false,reason:"HOUSE_STATE_NOT_INITIALIZED",briefPublished:true},{headers:{"cache-control":"no-store"}});
     }
     const state=current.state as RuntimeState;
