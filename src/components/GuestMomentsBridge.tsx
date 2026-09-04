@@ -4,13 +4,15 @@ import {createPortal} from "react-dom";
 import {FormEvent,useEffect,useMemo,useState} from "react";
 import {usePathname} from "next/navigation";
 import {guestMomentKey,type GuestMomentDecision,type GuestMomentFunction,type GuestMomentRecord,type GuestMomentWork} from "@/domain/guest-moments";
+import {birthdayHorizonEnd,mergeBirthdayContinuity,mergeBirthdayPlanning} from "@/lib/guest-birthday-continuity";
 import {useGuestMoments} from "@/lib/use-guest-moments";
 import type {TaskInstance} from "@/domain/types";
 import styles from "./GuestMomentsBridge.module.css";
 
-type BirthdayGuest={reservationID:string;guestID:string|null;guestName:string;checkIn:string|null;checkOut:string|null;birthdayDate:string|null;birthdayInDays:number|null};
+type BirthdayGuest={reservationID:string;guestID:string|null;guestName:string;checkIn:string|null;checkOut:string|null;birthDate?:string|null;birthdayDate:string|null;birthdayInDays:number|null;birthdayToday?:boolean};
 type BirthdayPlanning={reservationID:string;partySize:number|null;travelParty:"SOLO"|"PAIR"|"GROUP"|"UNKNOWN";companionCount:number|null;formalGroupBooking:boolean;source:"CLOUDBEDS_RESERVATION"};
-type GuestIntelligence={ok:true;date:string;upcomingBirthdays?:BirthdayGuest[];birthdayPlanning?:Record<string,BirthdayPlanning>};
+type GuestIntelligence={ok:true;date:string;birthdayHorizonDays?:number;birthdayHorizonEnd?:string;guests?:BirthdayGuest[];upcomingBirthdays?:BirthdayGuest[];birthdayPlanning?:Record<string,BirthdayPlanning>};
+type BriefGuestSnapshot={upcomingBirthdays?:BirthdayGuest[];birthdayPlanning?:Record<string,BirthdayPlanning>};
 type View="FRONT_DESK"|"BAR";
 type Host={node:HTMLElement;view:View};
 type DialogState={kind:"OBSERVATION"|"DECISION";guest:BirthdayGuest;view:View}|null;
@@ -109,7 +111,19 @@ export function GuestMomentsBridge(){
  const {state:momentsState,commit:commitMoments,sync}=useGuestMoments();
 
  useEffect(()=>{let active=true;fetch("/api/auth/access",{cache:"no-store"}).then(r=>r.json()).then(body=>{if(active&&body?.ok)setActor(body.profile?.label||body.user?.name||body.user?.email||"House team")}).catch(()=>{});return()=>{active=false};},[]);
- useEffect(()=>{let active=true;const load=()=>fetch("/api/integrations/cloudbeds/guest-intelligence",{cache:"no-store"}).then(async response=>{const body=await response.json() as GuestIntelligence|{ok:false};if(!response.ok||!body.ok)throw new Error("guest-moments");return body as GuestIntelligence;}).then(body=>{if(active)setData(body);}).catch(()=>{if(active)setData(null);});void load();const timer=window.setInterval(()=>void load(),60000);return()=>{active=false;window.clearInterval(timer);};},[]);
+ useEffect(()=>{let active=true;const load=async()=>{
+  try{
+   const response=await fetch("/api/integrations/cloudbeds/guest-intelligence",{cache:"no-store"});
+   const body=await response.json() as GuestIntelligence|{ok:false};
+   if(!response.ok||!body.ok)throw new Error("guest-moments");
+   const live=body as GuestIntelligence;
+   let prior:BriefGuestSnapshot|null=null;
+   try{const snapshotResponse=await fetch(`/api/operations/daily-brief?date=${encodeURIComponent(live.date)}`,{cache:"no-store"});if(snapshotResponse.ok){const snapshotBody=await snapshotResponse.json() as {ok?:boolean;snapshot?:{data?:{guests?:BriefGuestSnapshot|null}}};prior=snapshotBody.ok?snapshotBody.snapshot?.data?.guests??null:null;}}catch{}
+   const mergedBirthdays=mergeBirthdayContinuity({liveBirthdays:live.upcomingBirthdays??[],liveGuests:live.guests??[],priorBirthdays:prior?.upcomingBirthdays??[],operatingDate:live.date,horizonEnd:live.birthdayHorizonEnd??birthdayHorizonEnd(live.date,live.birthdayHorizonDays)});
+   const merged:GuestIntelligence={...live,upcomingBirthdays:mergedBirthdays,birthdayPlanning:mergeBirthdayPlanning({live:live.birthdayPlanning,prior:prior?.birthdayPlanning,birthdays:mergedBirthdays})};
+   if(active)setData(merged);
+  }catch{if(active)setData(null);}
+ };void load();const timer=window.setInterval(()=>void load(),60000);return()=>{active=false;window.clearInterval(timer);};},[]);
 
  const moments=useMemo(()=>{
   if(!data)return[];
