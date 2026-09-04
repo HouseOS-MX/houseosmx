@@ -53,6 +53,10 @@ export type PublishedDailyHouseBrief={
  };
 };
 
+type ReadyDailyBriefSnapshot=NonNullable<Awaited<ReturnType<typeof readDailyBriefSnapshot>>>&{
+ data:{today:CloudbedsTodaySnapshot;turnover:DailyBriefTurnover;guests:DailyBriefGuestData};
+};
+
 function parsedPublished(value:unknown,date:string):PublishedDailyHouseBrief|null{
  if(!value||typeof value!=="object"||Array.isArray(value))return null;
  const row=value as Partial<PublishedDailyHouseBrief>;
@@ -134,7 +138,7 @@ async function guestsFor(date:string,base:DailyBriefGuestData|null):Promise<Publ
  return{...base,upcomingBirthdays,birthdayPlanning:{...priorPlanning,...livePlanning}};
 }
 
-function coreMorningPictureReady(date:string,core:Awaited<ReturnType<typeof readDailyBriefSnapshot>>){
+function coreMorningPictureReady(date:string,core:Awaited<ReturnType<typeof readDailyBriefSnapshot>>):core is ReadyDailyBriefSnapshot{
  if(!core||core.date!==date)return false;
  const {today,turnover,guests}=core.data;
  if(!today||!turnover||!guests)return false;
