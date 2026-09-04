@@ -5,8 +5,8 @@ export const runtime="nodejs";
 export const dynamic="force-dynamic";
 
 // Only the SHA-256 digest is stored in source. The scheduler credential itself
-// lives in Supabase Vault and is sent only in the internal request header.
-const SCHEDULER_KEY_SHA256="e01b1e76708a27ac2133c512a675b302fa0dcc3a0f588e6deb1bd79b74618a8d";
+// is generated inside Supabase and never leaves Vault except in the signed call.
+const SCHEDULER_KEY_SHA256="f7a5201a7a91bbb220676910a748e0bfca21f9c55965375bf348a7deda8ae592";
 
 function authorized(request:Request){
  const supplied=request.headers.get("x-houseos-scheduler-key")||"";
