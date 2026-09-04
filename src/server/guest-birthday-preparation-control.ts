@@ -10,8 +10,8 @@ const dateOnly=(value:string|null|undefined)=>value&&/^\d{4}-\d{2}-\d{2}/.test(v
 
 const policy:Requirement["policy"]={
   source:"SOURCE_TRUTH",
-  evidencePolicy:["FRONT_DESK_OBSERVATION","ACTIVITIES_OR_BAR_OBSERVATION"],
-  verificationPolicy:"MANAGER · personalized birthday plan reviewed",
+  evidencePolicy:["CLOUDBEDS_RESERVATION_CONTEXT","FRONT_DESK_OBSERVATION","ACTIVITIES_OR_BAR_OBSERVATION","GROUP_INPUT_WHEN_RELEVANT","PHOTO_PERMISSION_WHEN_RELEVANT"],
+  verificationPolicy:"MANAGER · personalized birthday recommendation and preparation plan reviewed",
   independentVerification:false,
   deadlinePolicy:"NONE",
   escalationPolicy:[],
@@ -23,12 +23,25 @@ export type BirthdayPreparationCandidate={
   guestName:string;
   checkIn:string|null;
   birthdayDate:string;
+  cloudbedsPartySize:number;
+  cloudbedsContext:"SOLO_RESERVATION"|"GROUP_RESERVATION";
 };
 
 export function birthdayPreparationCandidates(date:string,guests:Awaited<ReturnType<typeof getCanonicalCloudbedsGuests>>["data"]):BirthdayPreparationCandidate[]{
   return guests.upcomingBirthdays
     .filter(guest=>guest.birthdayInDays===1&&dateOnly(guest.checkIn)===date&&Boolean(guest.birthdayDate))
-    .map(guest=>({reservationID:guest.reservationID,guestID:guest.guestID,guestName:guest.guestName,checkIn:guest.checkIn,birthdayDate:guest.birthdayDate!}));
+    .map(guest=>{
+      const cloudbedsPartySize=Math.max(1,guests.guests.filter(row=>row.reservationID===guest.reservationID).length);
+      return{
+        reservationID:guest.reservationID,
+        guestID:guest.guestID,
+        guestName:guest.guestName,
+        checkIn:guest.checkIn,
+        birthdayDate:guest.birthdayDate!,
+        cloudbedsPartySize,
+        cloudbedsContext:cloudbedsPartySize>1?"GROUP_RESERVATION":"SOLO_RESERVATION",
+      };
+    });
 }
 
 function buildRequirement(date:string,candidate:BirthdayPreparationCandidate,existing?:Requirement|null):Requirement{
@@ -36,8 +49,14 @@ function buildRequirement(date:string,candidate:BirthdayPreparationCandidate,exi
   const identity=candidate.guestID||candidate.reservationID;
   const sourceRef=`${CONTROL_PREFIX}:${date}:${candidate.reservationID}:${identity}`;
   const key=requirementKey({propertyId:PROPERTY_ID,source:"GUEST",sourceRef,subjectType:"RESERVATION",subjectId:candidate.reservationID});
-  const observation=`Birthday preparation · ${candidate.guestName} · arriving today · birthday tomorrow. Observe before designing the surprise: confirm actual arrival context, whether the guest connects with others, and whether their style appears social, quiet or private. Front Desk observes first; Activities and Bar continue the observation if they naturally interact. Do not promise a celebration.`;
-  const requiredOutcome="By this evening record FACT: what we observed; RECOMMENDATION: what kind of birthday fits the guest; PLAN: what must be prepared tonight; OWNER: one person for each piece; READY BY: tomorrow before the agreed time. If a personalized poster is recommended, obtain a photo naturally and only with the guest's permission; never use a candid image without their knowledge.";
+  const sourceContext=candidate.cloudbedsContext==="SOLO_RESERVATION"
+    ?"Cloudbeds currently shows a solo reservation. Treat that as useful source context, not final human truth; verify on arrival."
+    :`Cloudbeds currently shows a group reservation with ${candidate.cloudbedsPartySize} guest profiles. Verify the real social context on arrival.`;
+  const groupInstruction=candidate.cloudbedsContext==="GROUP_RESERVATION"
+    ?" If the guest is with a group, discreetly identify one appropriate person who knows them and speak with that person without the birthday guest present. Learn what the guest would actually enjoy or dislike. Do not recruit the whole group before understanding the person."
+    :" If the guest arrives with or later joins a group despite the solo reservation, discreetly identify one appropriate person who knows them and use that conversation as additional context.";
+  const observation=`Birthday preparation · ${candidate.guestName} · arriving today · birthday tomorrow. ${sourceContext} Front Desk observes first: are they actually alone, meeting friends here, already connected with guests, quiet/private, open, or immediately social? Activities and Bar continue the same observation if they naturally interact later.${groupInstruction} Group input is evidence, not unquestioned fact. Do not promise a celebration.`;
+  const requiredOutcome="By this evening record FACT: what we observed and what Cloudbeds said; RECOMMENDATION: what kind of birthday fits the guest; PLAN: what must be prepared tonight; OWNER: one named person for each piece; READY BY: tomorrow before the agreed time. If a personalized poster may fit, collect the inputs today: preferred/correct name, language, useful personal detail or tone, who should sign it, placement, print size/printer availability, designer/print owner, ready-by time, and a natural photo only with the guest's knowledge and permission. A group photo is acceptable when it is more natural and everyone pictured knows the photo is being taken. Never use a candid image or pull a photo from social media without permission.";
   if(existing&&terminalRequirementStatuses.has(existing.status))return existing;
   return{
     id:existing?.id||randomUUID(),
@@ -88,7 +107,7 @@ export async function refreshBirthdayPreparationControls(force=false){
         personId:saved.assignedPersonId,
         actor:"SYSTEM · Guest birthday anticipation",
         correlationId:saved.key,
-        payload:{guestName:candidate.guestName,birthdayDate:candidate.birthdayDate,checkIn:candidate.checkIn,preparationDate:date},
+        payload:{guestName:candidate.guestName,birthdayDate:candidate.birthdayDate,checkIn:candidate.checkIn,preparationDate:date,cloudbedsPartySize:candidate.cloudbedsPartySize,cloudbedsContext:candidate.cloudbedsContext},
       });
     }
   }
