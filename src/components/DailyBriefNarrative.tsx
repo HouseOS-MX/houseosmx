@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import Link from "next/link";
 import {DailyBriefingWeather} from "@/components/DailyBriefingWeather";
 import {useHouseRuntime} from "@/components/HouseRuntime";
@@ -17,17 +17,50 @@ import styles from "./DailyBriefNarrative.module.css";
 type Today={ok:true;date:string;counts:{arrivals:number;departures:number;arrivalUnits:number;departureUnits:number;pendingArrivalUnits:number;pendingDepartureUnits:number;inHouseGuests:number;occupiedUnits:number;availableUnits:number;bookedUnits:number;occupancyPct:number;vacantDirtyUnits:number}};
 type TurnoverPlan={ok:true;date:string;scheduledUnits:number;plannedUnits:number;releasedUnits:number;pendingDepartureUnits:number;extendedUnits:number};
 type PartyContext={partySize:number|null;travelParty:"SOLO"|"PAIR"|"GROUP"|"UNKNOWN";formalGroupBooking:boolean};
-type GuestCoverage={expectedGuests:number;profileMissing:number;countryUnknown:number;dobUnknown:number|null;};
-type GuestIntel=CloudbedsGuestIntelligence&{birthdayPlanning?:Record<string,PartyContext>;guestDataCoverage?:GuestCoverage};
+type GuestCoverage={expectedGuests:number;profileMissing?:number;countryUnknown?:number;dobKnown?:number;dobUnknown:number|null;dobCoverageStatus?:"AVAILABLE"|"UNAVAILABLE";};
+type GuestBriefData={ok:true;date:string;asOf?:string;birthdayHorizonDays?:number;upcomingBirthdays:CloudbedsGuestIntelligence["upcomingBirthdays"];nationalities:CloudbedsGuestIntelligence["nationalities"];birthdayPlanning?:Record<string,PartyContext>;guestDataCoverage?:GuestCoverage};
 type BriefSignals={ok:true;signals:Array<{id:string;domain:string;title:string;summary:string;severity:"INFO"|"WATCH"|"ATTENTION"|"CRITICAL";polarity:"RISK"|"STRENGTH"|"NEUTRAL";confidence:number|string|null;status:string;occurrenceCount:number;standard:string|null}>;counts:{active:number;critical:number;attention:number;watch:number}};
 type ReputationPulse={ok:true;hostelworld:{rating:number;scale:number;reviewCount:number;asOf:string};reviews:{connected:boolean;newCount:number|null};signals:{active:number;attention:number;strongest:{title:string;severity:string;status:string}|null}};
+type GuestSourceState="CONNECTING"|"LIVE"|"SNAPSHOT"|"UNAVAILABLE";
+type BriefSnapshot={version:1;date:string;generatedAt:string;refreshedAt:string;data:{today:unknown|null;turnover:unknown|null;guests:GuestBriefData|null}};
 
 const dateOnly=(value:string|null|undefined)=>value?.slice(0,10)||null;
 const firstName=(value:string)=>value.trim().split(/\s+/)[0]||value;
 const fmtDate=(date:string)=>new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",weekday:"long",month:"long",day:"numeric",year:"numeric"}).format(new Date(`${date}T12:00:00-06:00`));
+const fmtTime=(value:string|null)=>{if(!value)return null;try{return new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"numeric",minute:"2-digit"}).format(new Date(value));}catch{return null;}};
 const partyText=(context:PartyContext|undefined,name:string)=>context?.travelParty==="SOLO"?`According to Cloudbeds, ${name} has a solo reservation. That tells us how the reservation was made; the human part of the operation still verifies the real situation.`:context?.travelParty==="PAIR"?`According to Cloudbeds, ${name} is on a pair reservation. Use that as context, then verify who is actually traveling together and what the relationship means for the birthday.`:context?.travelParty==="GROUP"?`According to Cloudbeds, ${name} is on a group reservation${context.partySize?` of ${context.partySize}`:""}. Use that as context, then discreetly learn the real group dynamic from one appropriate person who knows the guest.`:`Cloudbeds does not yet give us a reliable party-size answer for ${name}. Learn the real context through normal hospitality.`;
 
 function Section({title,children}:{title:string;children:React.ReactNode}){return <section className={styles.section}><div className={styles.sectionTitle}>{title}</div><div className={styles.sectionBody}>{children}</div></section>;}
+
+async function readBriefSnapshot(date:string):Promise<BriefSnapshot|null>{
+ try{const response=await fetch(`/api/operations/daily-brief?date=${encodeURIComponent(date)}`,{cache:"no-store"});if(!response.ok)return null;const body=await response.json() as {ok?:boolean;snapshot?:BriefSnapshot|null};return body.ok&&body.snapshot?.date===date?body.snapshot:null;}catch{return null;}
+}
+
+function snapshotGuest(raw:GuestBriefData|null):GuestBriefData|null{
+ if(!raw?.ok||!raw.date||!raw.nationalities||!Array.isArray(raw.upcomingBirthdays))return null;
+ const coverage=raw.guestDataCoverage;
+ return{...raw,guestDataCoverage:coverage?{...coverage,countryUnknown:coverage.countryUnknown??raw.nationalities.unknownGuests}:undefined};
+}
+
+async function persistGuestSnapshot(date:string,guest:GuestBriefData){
+ try{
+  const current=await readBriefSnapshot(date);
+  const coverage=guest.guestDataCoverage;
+  const expectedGuests=coverage?.expectedGuests??guest.nationalities.totalGuests;
+  const dobUnknown=coverage?.dobUnknown??null;
+  const dobKnown=coverage?.dobKnown??(dobUnknown===null?0:Math.max(0,expectedGuests-dobUnknown));
+  const compactGuest={
+   ok:true as const,
+   date:guest.date,
+   birthdayHorizonDays:guest.birthdayHorizonDays??7,
+   upcomingBirthdays:guest.upcomingBirthdays,
+   nationalities:guest.nationalities,
+   birthdayPlanning:guest.birthdayPlanning,
+   guestDataCoverage:{expectedGuests,dobKnown,dobUnknown,dobCoverageStatus:dobUnknown===null?"UNAVAILABLE" as const:"AVAILABLE" as const,countryUnknown:coverage?.countryUnknown??guest.nationalities.unknownGuests},
+  };
+  await fetch("/api/operations/daily-brief",{method:"PUT",cache:"no-store",headers:{"content-type":"application/json"},body:JSON.stringify({date,data:{today:current?.data.today??null,turnover:current?.data.turnover??null,guests:compactGuest}})});
+ }catch{}
+}
 
 export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";onClose?:()=>void}){
  const {state}=useHouseRuntime();
@@ -35,7 +68,12 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
  const {state:guestMoments}=useGuestMoments();
  const [today,setToday]=useState<Today|null>(null);
  const [turnoverPlan,setTurnoverPlan]=useState<TurnoverPlan|null>(null);
- const [guests,setGuests]=useState<GuestIntel|null>(null);
+ const [guests,setGuests]=useState<GuestBriefData|null>(null);
+ const [guestSource,setGuestSource]=useState<GuestSourceState>("CONNECTING");
+ const [guestConfirmedAt,setGuestConfirmedAt]=useState<string|null>(null);
+ const [guestError,setGuestError]=useState<string|null>(null);
+ const guestRef=useRef<GuestBriefData|null>(null);
+ const guestConfirmedAtRef=useRef<string|null>(null);
  const [queue,setQueue]=useState<CloudbedsWorkQueue|null>(null);
  const [control,setControl]=useState<ControlQueue|null>(null);
  const [signals,setSignals]=useState<BriefSignals|null>(null);
@@ -47,12 +85,36 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
  useEffect(()=>{let active=true;const load=()=>Promise.allSettled([
   fetch("/api/integrations/cloudbeds/today",{cache:"no-store"}).then(r=>r.json()),
   fetch("/api/integrations/cloudbeds/turnover-plan",{cache:"no-store"}).then(r=>r.json()),
-  fetch("/api/integrations/cloudbeds/guest-intelligence",{cache:"no-store"}).then(r=>r.json()),
+  fetch("/api/integrations/cloudbeds/guest-intelligence",{cache:"no-store"}).then(async r=>{const body=await r.json();if(!r.ok||body?.ok!==true)throw new Error(body?.error||`Guest intelligence unavailable (${r.status}).`);return body as GuestBriefData;}),
   fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"}).then(r=>r.json()),
   fetch("/api/control/queue",{cache:"no-store"}).then(r=>r.json()),
   fetch("/api/operations/brief-signals",{cache:"no-store"}).then(r=>r.json()),
   fetch("/api/operations/guest-experience-pulse",{cache:"no-store"}).then(r=>r.json()),
- ]).then(results=>{if(!active)return;const [a,b,c,d,e,f,g]=results;if(a.status==="fulfilled"&&a.value?.ok)setToday(a.value);if(b.status==="fulfilled"&&b.value?.ok)setTurnoverPlan(b.value);if(c.status==="fulfilled"&&c.value?.ok)setGuests(c.value);if(d.status==="fulfilled"&&d.value?.ok)setQueue(d.value);if(e.status==="fulfilled"&&e.value?.ok)setControl(e.value);if(f.status==="fulfilled"&&f.value?.ok)setSignals(f.value);if(g.status==="fulfilled"&&g.value?.ok)setReputation(g.value);setLoaded(true);});void load();const timer=window.setInterval(()=>void load(),60000);return()=>{active=false;window.clearInterval(timer);};},[]);
+ ]).then(async results=>{
+   if(!active)return;
+   const [a,b,c,d,e,f,g]=results;
+   if(a.status==="fulfilled"&&a.value?.ok)setToday(a.value);
+   if(b.status==="fulfilled"&&b.value?.ok)setTurnoverPlan(b.value);
+   const operatingDate=a.status==="fulfilled"&&a.value?.ok&&typeof a.value.date==="string"?a.value.date:state.operatingDate;
+   if(c.status==="fulfilled"){
+    const live=c.value;
+    guestRef.current=live;guestConfirmedAtRef.current=live.asOf||new Date().toISOString();setGuests(live);setGuestSource("LIVE");setGuestConfirmedAt(guestConfirmedAtRef.current);setGuestError(null);void persistGuestSnapshot(live.date||operatingDate,live);
+   }else{
+    const reason=c.reason instanceof Error?c.reason.message:"Guest intelligence is unavailable.";
+    setGuestError(reason);
+    if(guestRef.current){setGuests(guestRef.current);setGuestSource("SNAPSHOT");setGuestConfirmedAt(guestConfirmedAtRef.current);}
+    else{
+     const snapshot=await readBriefSnapshot(operatingDate);if(!active)return;const fallback=snapshotGuest(snapshot?.data.guests??null);
+     if(fallback){guestRef.current=fallback;guestConfirmedAtRef.current=snapshot?.refreshedAt??null;setGuests(fallback);setGuestSource("SNAPSHOT");setGuestConfirmedAt(snapshot?.refreshedAt??null);}
+     else{setGuests(null);setGuestSource("UNAVAILABLE");setGuestConfirmedAt(null);}
+    }
+   }
+   if(d.status==="fulfilled"&&d.value?.ok)setQueue(d.value);
+   if(e.status==="fulfilled"&&e.value?.ok)setControl(e.value);
+   if(f.status==="fulfilled"&&f.value?.ok)setSignals(f.value);
+   if(g.status==="fulfilled"&&g.value?.ok)setReputation(g.value);
+   setLoaded(true);
+  });void load();const timer=window.setInterval(()=>void load(),60000);return()=>{active=false;window.clearInterval(timer);};},[state.operatingDate]);
 
  const turnover=queue?.turnover.filter(item=>item.kind==="TURNOVER")??[];
  const status=(id:string)=>work[id]?.status??"OPEN";
@@ -69,6 +131,9 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
  const birthdayPrep=(guests?.upcomingBirthdays??[]).filter(guest=>{if(guest.birthdayInDays!==1)return false;const checkIn=dateOnly(guest.checkIn),checkOut=dateOnly(guest.checkOut);return Boolean(checkIn&&checkIn<=sharedDate&&(!checkOut||checkOut>=sharedDate));});
  const countryCount=guests?.nationalities.countries.length??null;
  const profileCoverage=guests?.guestDataCoverage??null;
+ const countryUnknown=profileCoverage?.countryUnknown??guests?.nationalities.unknownGuests??null;
+ const guestSourceTime=fmtTime(guestConfirmedAt);
+ const guestSourceLabel=guestSource==="LIVE"?"live":guestSource==="SNAPSHOT"?`last confirmed${guestSourceTime?` ${guestSourceTime}`:""}`:guestSource==="UNAVAILABLE"?"unavailable":"connecting";
  const commitments:Array<{label:string;owner:string;by:string}>=[];
  for(const guest of birthdayPrep){const key=guestMomentKey(guest.reservationID,guest.guestID,guest.guestName),record=guestMoments[key];if(record?.decision)commitments.push({label:`${firstName(guest.guestName)} birthday plan`,owner:record.decision.owner,by:record.decision.readyBy});else commitments.push({label:`${firstName(guest.guestName)} birthday observation + recommendation`,owner:"Front Desk · name the person",by:"this evening"});}
  for(const item of programming)commitments.push({label:`${item.title} ready`,owner:item.owner,by:item.start});
@@ -86,10 +151,13 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
    </Section>
 
    <Section title="Guest intelligence">
-    {guests?<><p>We have <strong>{countryCount??0} countries represented</strong> in the guest profile data{profileCoverage?`, with ${profileCoverage.countryUnknown} guest profile${profileCoverage.countryUnknown===1?"":"s"} still missing country information${profileCoverage.dobUnknown===null?" and DOB coverage still being verified":` and ${profileCoverage.dobUnknown} missing date${profileCoverage.dobUnknown===1?"":"s"} of birth`}`:""}.</p><p>Front Desk: when you are already interacting with those guests, close those gaps naturally. We are not interrogating people for data; we are improving the guest profile as part of normal hospitality.</p>{reputation&&<p>Guest voice: Hostelworld is currently at <strong>{reputation.hostelworld.rating}/{reputation.hostelworld.scale}</strong>. {reputation.reviews.connected?`${reputation.reviews.newCount??0} new review${reputation.reviews.newCount===1?" is":"s are"} in the live feed.`:"The live review feed is not connected yet, so I am not going to pretend we heard something new from guests overnight."}</p>}</>:<p>Guest intelligence is still loading. Front Desk, that means we use our eyes until the data catches up. If you notice a returning guest, birthday, group dynamic, or anything the next shift should know, put it into House OS.</p>}
+    {guestSource==="CONNECTING"?<p>Guest intelligence is connecting. Front Desk, keep using normal observation while House OS catches up; I&apos;ll replace this with confirmed guest context as soon as the source returns.</p>:guestSource==="UNAVAILABLE"?<p>Guest intelligence isn&apos;t available right now. Front Desk, use normal observation until the source comes back. If you notice a returning guest, birthday, group dynamic, or anything meaningful, record it in House OS. We&apos;re retrying the source.</p>:<>
+     {guestSource==="SNAPSHOT"&&<p><strong>Guest intelligence is temporarily unavailable.</strong> I&apos;m using the last confirmed guest snapshot{guestSourceTime?` from ${guestSourceTime}`:""} as context, not current truth. Front Desk, verify anything that matters through normal interaction while House OS retries the live source.</p>}
+     <p>We have <strong>{countryCount??0} countries represented</strong> in the {guestSource==="LIVE"?"guest profile data":"last confirmed guest profile data"}{countryUnknown!==null?`, with ${countryUnknown} guest profile${countryUnknown===1?"":"s"} still missing country information`:""}{profileCoverage?profileCoverage.dobUnknown===null?" and DOB coverage still being verified":` and ${profileCoverage.dobUnknown} missing date${profileCoverage.dobUnknown===1?"":"s"} of birth`:""}.</p><p>Front Desk: when you are already interacting with those guests, close those gaps naturally. We are not interrogating people for data; we are improving the guest profile as part of normal hospitality.</p>{reputation&&<p>Guest voice: Hostelworld is currently at <strong>{reputation.hostelworld.rating}/{reputation.hostelworld.scale}</strong>. {reputation.reviews.connected?`${reputation.reviews.newCount??0} new review${reputation.reviews.newCount===1?" is":"s are"} in the live feed.`:"The live review feed is not connected yet, so I am not going to pretend we heard something new from guests overnight."}</p>}</>}
    </Section>
 
    {birthdayPrep.length>0&&<Section title="Guest Moments">
+    {guestSource==="SNAPSHOT"&&<p><strong>The guest moments below come from the last confirmed guest snapshot, not a live Cloudbeds read.</strong> Verify the stay context before acting; the human observation remains the deciding truth.</p>}
     {birthdayPrep.map(guest=>{const name=firstName(guest.guestName),key=guestMomentKey(guest.reservationID,guest.guestID,guest.guestName),context=guests?.birthdayPlanning?.[key],record=guestMoments[key];return <div className={styles.guestMoment} key={key}><p><strong>There is one guest I specifically want us to pay attention to today: {guest.guestName}.</strong> {dateOnly(guest.checkIn)===sharedDate?`${name} checks in today`:`${name} is already in house`} and the birthday is tomorrow.</p><p>{partyText(context,name)}</p><p>Front Desk, pay attention to the real context. Is {name} actually alone? Meeting friends here? Already connecting with other guests? Quiet and private, or immediately social? Activities and Bar, if you naturally interact later, do the same.</p>{(context?.travelParty==="PAIR"||context?.travelParty==="GROUP")&&<p>If {name} is with a group, speak discreetly with <strong>one appropriate person who knows {name}</strong>. Understand what would actually be enjoyed or disliked before involving everyone else.</p>}<p><strong>Do not promise anything.</strong> Understand the person first, then design the surprise around the person.</p><p>If a personalized poster fits, get a natural photo today <strong>with the guest&apos;s knowledge and permission</strong>. No candid image and no photo pulled from social media.</p>{record?.observations.length?<p>So far the team has added <strong>{record.observations.length} shared observation{record.observations.length===1?"":"s"}</strong>. Keep adding only what we genuinely learn.</p>:<p>We do not have a human observation recorded yet. That is the job today.</p>}{record?.decision?<p><strong>The recommendation is decided:</strong> {record.decision.recommendation}. Plan: {record.decision.plan}. Owner: {record.decision.owner}. Ready by {record.decision.readyBy}.</p>:<p>By this evening I want us to be able to answer: <strong>what kind of birthday would {name} actually enjoy?</strong> Then give me FACT, RECOMMENDATION, PLAN, OWNER and READY BY.</p>}</div>})}
    </Section>}
 
@@ -116,7 +184,7 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
     <p>If not, that&apos;s the day. Thank you.</p>
    </Section>
 
-   <details className={styles.evidence}><summary>Supporting evidence and source state</summary><div><p>Cloudbeds house: {today?"live":"connecting"} · turnover plan: {turnoverPlan?"live":"connecting"} · guest intelligence: {guests?"live":"connecting"} · Signals: {signals?"live":"connecting"}.</p><p>Readiness: {queue?`${queue.counts.turnoverItems} turnover items · ${inspectionDue.length} inspection due · ${atRisk.length} at risk`:"connecting"}. Guest Moments use Cloudbeds as source context and human observations as verification.</p>{!loaded&&<p>House OS is still collecting today&apos;s sources.</p>}<p><Link href="/operations/overview">Return to House Overview →</Link></p></div></details>
+   <details className={styles.evidence}><summary>Supporting evidence and source state</summary><div><p>Cloudbeds house: {today?"live":"connecting"} · turnover plan: {turnoverPlan?"live":"connecting"} · guest intelligence: {guestSourceLabel} · Signals: {signals?"live":"connecting"}.</p>{guestSource==="UNAVAILABLE"&&guestError&&<p>Guest Intelligence source error: {guestError}</p>}<p>Readiness: {queue?`${queue.counts.turnoverItems} turnover items · ${inspectionDue.length} inspection due · ${atRisk.length} at risk`:"connecting"}. Guest Moments use Cloudbeds as source context and human observations as verification.</p>{!loaded&&<p>House OS is still collecting today&apos;s sources.</p>}<p><Link href="/operations/overview">Return to House Overview →</Link></p></div></details>
   </div>
  </article>;
 
