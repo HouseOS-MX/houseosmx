@@ -2,7 +2,6 @@
 
 import {useEffect,useMemo,useRef,useState} from "react";
 import Link from "next/link";
-import {DailyBriefingWeather} from "@/components/DailyBriefingWeather";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
 import {useGuestMoments} from "@/lib/use-guest-moments";
@@ -28,7 +27,7 @@ const dateOnly=(value:string|null|undefined)=>value?.slice(0,10)||null;
 const firstName=(value:string)=>value.trim().split(/\s+/)[0]||value;
 const fmtDate=(date:string)=>new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",weekday:"long",month:"long",day:"numeric",year:"numeric"}).format(new Date(`${date}T12:00:00-06:00`));
 const fmtTime=(value:string|null)=>{if(!value)return null;try{return new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"numeric",minute:"2-digit"}).format(new Date(value));}catch{return null;}};
-const partyText=(context:PartyContext|undefined,name:string)=>context?.travelParty==="SOLO"?`${name}’s reservation is for one person. Treat that as a clue, not the whole social picture; verify naturally how ${name} is actually moving through the house.`:context?.travelParty==="PAIR"?`${name} is on a two-person reservation. Learn naturally who they are traveling with and whether that person should be involved.`:context?.travelParty==="GROUP"?`${name} is on a group reservation${context.partySize?` of ${context.partySize}`:""}. Discreetly learn the real group dynamic from one appropriate person who knows ${name}.`:`We do not yet have reliable party context for ${name}. Learn it through normal hospitality.`;
+const partyText=(context:PartyContext|undefined,name:string)=>context?.travelParty==="SOLO"?`According to Cloudbeds, ${name} has a solo reservation. That tells us how the reservation was made; it does not necessarily tell us how ${name} is actually traveling or what kind of experience would be enjoyed. The human part of the operation verifies the real context.`:context?.travelParty==="PAIR"?`According to Cloudbeds, ${name} is on a two-person reservation. Use that as context, then verify naturally who is actually traveling together and whether that person should be involved.`:context?.travelParty==="GROUP"?`According to Cloudbeds, ${name} is on a group reservation${context.partySize?` of ${context.partySize}`:""}. Use that as context, then discreetly learn the real group dynamic from one appropriate person who knows ${name}.`:`Cloudbeds does not yet give us reliable party context for ${name}. Learn the real situation through normal hospitality.`;
 
 function Section({title,children}:{title:string;children:React.ReactNode}){return <section className={styles.section}><div className={styles.sectionTitle}>{title}</div><div className={styles.sectionBody}>{children}</div></section>;}
 
@@ -160,78 +159,79 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
  const expectedGuests=profileCoverage?.expectedGuests??guests?.nationalities.totalGuests??null;
  const countryUnknown=profileCoverage?.countryUnknown??guests?.nationalities.unknownGuests??null;
  const knownCountryGuests=expectedGuests!==null&&countryUnknown!==null?Math.max(0,expectedGuests-countryUnknown):null;
+ const dobKnown=profileCoverage?.dobKnown??(expectedGuests!==null&&profileCoverage?.dobUnknown!==null&&profileCoverage?.dobUnknown!==undefined?Math.max(0,expectedGuests-profileCoverage.dobUnknown):null);
  const guestSourceTime=fmtTime(guestConfirmedAt);
  const houseSourceTime=fmtTime(houseConfirmedAt);
  const guestSourceLabel=guestSource==="LIVE"?"live":guestSource==="SNAPSHOT"?`last confirmed${guestSourceTime?` ${guestSourceTime}`:""}`:guestSource==="UNAVAILABLE"?"unavailable":"connecting";
  const houseSourceLabel=houseSource==="LIVE"?"live":houseSource==="SNAPSHOT"?`last confirmed${houseSourceTime?` ${houseSourceTime}`:""}`:houseSource==="UNAVAILABLE"?"unavailable":"connecting";
  const commitments:Array<{label:string;owner:string;by:string}>=[];
- for(const guest of birthdayPrep){const key=guestMomentKey(guest.reservationID,guest.guestID,guest.guestName),record=guestMoments[key];if(record?.decision)commitments.push({label:`${firstName(guest.guestName)} birthday plan`,owner:record.decision.owner,by:record.decision.readyBy});else commitments.push({label:`${firstName(guest.guestName)} birthday observation + recommendation`,owner:"Front Desk · name the person",by:"this evening"});}
+ for(const guest of birthdayPrep){const key=guestMomentKey(guest.reservationID,guest.guestID,guest.guestName),record=guestMoments[key];if(record?.decision)commitments.push({label:`${firstName(guest.guestName)} birthday plan`,owner:record.decision.owner,by:record.decision.readyBy});else commitments.push({label:`${firstName(guest.guestName)} birthday observation and recommendation`,owner:"Front Desk · assign one owner",by:"this evening"});}
  for(const item of programming)commitments.push({label:`${item.title} ready`,owner:item.owner,by:item.start});
- if(atRisk.length)commitments.push({label:`${atRisk.length} turnover risk${atRisk.length===1?"":"s"} cleared or escalated`,owner:"Cleaning / House Lead",by:"before the affected arrival deadline"});
+ if(atRisk.length)commitments.push({label:`${atRisk.length} turnover risk${atRisk.length===1?"":"s"} cleared or escalated`,owner:"Cleaning / House Lead",by:"before the affected arrival"});
  for(const item of meaningfulControls.slice(0,2))commitments.push({label:item.observation,owner:item.owner,by:item.deadline});
 
  const body=<article className={`${styles.sheet} ${mode==="modal"?styles.modalSheet:""}`}>
-  <header className={styles.header}><div><div className={styles.eyebrow}>HOUSE OS · MORNING BRIEF</div><h1>{fmtDate(sharedDate)}</h1><div className={styles.meta}>Apapacho · what matters today</div></div>{mode==="modal"&&<button type="button" className={styles.close} onClick={onClose} aria-label="Close Daily Brief">×</button>}</header>
+  <header className={styles.header}><div><div className={styles.eyebrow}>HOUSE OS · MORNING BRIEF</div><h1>{fmtDate(sharedDate)}</h1><div className={styles.meta}>Apapacho</div></div>{mode==="modal"&&<button type="button" className={styles.close} onClick={onClose} aria-label="Close Daily Brief">×</button>}</header>
   <div className={styles.content}>
-   <div className={styles.weather}><DailyBriefingWeather house={today} houseSource={houseSource} houseConfirmedAt={houseConfirmedAt} queue={queue} work={work}/></div>
-   <div className={styles.intro}><p><strong>Good morning. Here is what matters today.</strong></p><p>We should leave this brief clear on the day, the few things that need attention, and who owns them.</p></div>
+   <div className={styles.intro}><p><strong>Good morning. Quick house brief for today.</strong></p><p>The objective is simple: everyone leaves knowing what kind of day we have, what needs attention, and what they own.</p></div>
 
-   <Section title="The house today">
+   <Section title="First, the house">
     {today?<>
-     {houseSource==="SNAPSHOT"&&<p>These are the last confirmed house numbers{houseSourceTime?` from ${houseSourceTime}`:""}. They are good enough to plan from, but Front Desk should verify any change that affects arrivals, departures or cleaning.</p>}
-     <p><strong>Cleaning can start with {today.counts.vacantDirtyUnits} empty dirty bed{today.counts.vacantDirtyUnits===1?"":"s"} now.</strong> Plan for <strong>{turnoverPlan?.plannedUnits??today.counts.departureUnits} turnovers</strong> today; {turnoverPlan?.pendingDepartureUnits??today.counts.pendingDepartureUnits} departure{(turnoverPlan?.pendingDepartureUnits??today.counts.pendingDepartureUnits)===1?" is":"s are"} still in house.</p>
-     <p>We are expecting <strong>{today.counts.arrivalUnits} arrivals</strong>. Work the beds that are already free first, then keep releasing the rest as departures happen. If a bed is likely to miss its arrival, raise it before it becomes late.</p>
-     {atRisk.length>0?<p><strong>{atRisk.length} turnover{atRisk.length===1?" is":"s are"} already at risk.</strong> Give each one an owner and recovery path now.</p>:<p>No turnover is currently inside the immediate risk window.</p>}
-    </>:<p>I do not have a reliable house count yet. Use the current cleaning queue and confirm arrivals and departures at Front Desk before assigning the day.</p>}
+     {houseSource==="SNAPSHOT"&&<p>These are the last confirmed house numbers{houseSourceTime?` from ${houseSourceTime}`:""}. We can plan from them, but Front Desk should call out anything that has changed.</p>}
+     <p>We have <strong>{today.counts.inHouseGuests} guests in house</strong>. Today we are expecting <strong>{today.counts.arrivalUnits} arrivals</strong> and <strong>{today.counts.departureUnits} departures</strong>. Housekeeping has <strong>{turnoverPlan?.plannedUnits??today.counts.departureUnits} planned turnovers</strong>.</p>
+     <p><strong>Cleaning: {today.counts.vacantDirtyUnits} empty dirty bed{today.counts.vacantDirtyUnits===1?" is":"s are"} available to work now.</strong> {turnoverPlan?.pendingDepartureUnits??today.counts.pendingDepartureUnits} departure{(turnoverPlan?.pendingDepartureUnits??today.counts.pendingDepartureUnits)===1?" is":"s are"} still in house, so plan against the full expected turnover load, not only what has already been released.</p>
+     {atRisk.length>0?<p><strong>{atRisk.length} turnover{atRisk.length===1?" is":"s are"} already at risk.</strong> Give each one an owner and recovery path now. If anything else looks likely to miss an arrival, raise it before it becomes late.</p>:<p>If anything looks likely to prevent a bed from being ready, raise it before it becomes late, not after.</p>}
+    </>:<p>I do not have a reliable house count yet. Front Desk, confirm arrivals and departures; Cleaning, work from the physical beds already released until we have the full picture.</p>}
    </Section>
 
-   <Section title="Guests to know today">
-    {guestSource==="CONNECTING"?<p>Guest details are being prepared. Front Desk, keep using normal observation; this section will fill itself in as soon as the confirmed guest picture is ready.</p>:guestSource==="UNAVAILABLE"?<p>I do not have the guest-detail picture this morning. Front Desk, flag returning guests, birthdays, group dynamics and anything the next shift should know as you meet people.</p>:<>
+   <Section title="Guest intelligence">
+    {guestSource==="CONNECTING"?<p>I am still building the guest picture. Front Desk, keep using normal observation in the meantime; if you notice a returning guest, birthday, group dynamic or anything the next shift should know, put it into House OS.</p>:guestSource==="UNAVAILABLE"?<p>I do not have the guest-detail picture this morning. Front Desk, use normal hospitality and record anything meaningful you learn about returning guests, birthdays, group dynamics or guest context.</p>:<>
      {guestSource==="SNAPSHOT"&&<p>I am using the last confirmed guest picture{guestSourceTime?` from ${guestSourceTime}`:""}. Verify anything time-sensitive through normal interaction.</p>}
-     {expectedGuests!==null&&<p>We have profile context for today’s house. {knownCountryGuests!==null&&countryCount!==null?<><strong>Country is known for {knownCountryGuests} of {expectedGuests} guests</strong>, representing {countryCount} countries.</>:null}{countryUnknown!==null&&countryUnknown>0?` ${countryUnknown} still need country information.`:""}{profileCoverage?.dobKnown!==undefined?` DOB is known for ${profileCoverage.dobKnown} of ${expectedGuests}.`:profileCoverage?.dobUnknown!==null&&profileCoverage?.dobUnknown!==undefined?` ${profileCoverage.dobUnknown} still need a DOB.`:""}</p>}
-     <p>Front Desk: close those gaps naturally when you are already talking with people. The point is better context, not collecting data for its own sake.</p>
-     {reputation&&<p>Guest voice: Hostelworld is at <strong>{reputation.hostelworld.rating}/{reputation.hostelworld.scale}</strong>{reputation.reviews.connected?` · ${reputation.reviews.newCount??0} new review${reputation.reviews.newCount===1?"":"s"} in the current feed.`:"."}</p>}
+     {expectedGuests!==null&&<p>We have <strong>{countryCount??0} nationalities represented</strong> in the house{countryUnknown!==null?`, with ${countryUnknown} guest profile${countryUnknown===1?"":"s"} still missing country information`:""}{dobKnown!==null?` and DOB known for ${dobKnown} of ${expectedGuests} guests`:""}.</p>}
+     <p>Front Desk: when you are already interacting with those guests, close the gaps naturally. We are not interrogating people for data; we are improving the guest profile as part of normal hospitality.</p>
+     {reputation?.reviews.connected&&<p>Guest voice: {reputation.reviews.newCount??0} new review{reputation.reviews.newCount===1?"":"s"} came into the current feed. Hostelworld is at <strong>{reputation.hostelworld.rating}/{reputation.hostelworld.scale}</strong>.</p>}
     </>}
    </Section>
 
-   {birthdayPrep.length>0&&<Section title="Guest moment to prepare">
+   {birthdayPrep.length>0&&<Section title="Guest moments">
     {birthdayPrep.map(guest=>{const name=firstName(guest.guestName),key=guestMomentKey(guest.reservationID,guest.guestID,guest.guestName),context=guests?.birthdayPlanning?.[key],record=guestMoments[key];return <div className={styles.guestMoment} key={key}>
-     <p><strong>{guest.guestName} has a birthday tomorrow.</strong> {dateOnly(guest.checkIn)===sharedDate?`${name} arrives today.`:`${name} is already in the house.`}{guestSource==="SNAPSHOT"?" Verify the stay context before acting.":""}</p>
+     <p><strong>There is one guest I specifically want us to pay attention to today: {guest.guestName}.</strong> {dateOnly(guest.checkIn)===sharedDate?`${name} arrives today`:`${name} is already in the house`} and the birthday is tomorrow.</p>
      <p>{partyText(context,name)}</p>
-     <p>Front Desk, pay attention to the real context. Is {name} alone in practice? Meeting friends here? Already connecting with other guests? Quiet and private, or immediately social? Activities and Bar, if you naturally interact later, do the same.</p>
+     <p>Front Desk, pay attention to the real context. Is {name} actually alone? Meeting friends here? Already connecting with other guests? Quiet and private, or immediately social? Activities and Bar, if you naturally interact later, do the same.</p>
      {(context?.travelParty==="PAIR"||context?.travelParty==="GROUP")&&<p>If {name} is with other people, speak discreetly with <strong>one appropriate person who knows {name}</strong>. Understand what would actually be enjoyed or disliked before involving everyone else.</p>}
-     <p><strong>Do not promise anything.</strong> Understand the person first, then design the surprise around the person.</p>
-     <p>If a personalized poster fits, get a natural photo today <strong>with the guest’s knowledge and permission</strong>. No candid image and no photo pulled from social media.</p>
-     {record?.observations.length?<p>The team has already added <strong>{record.observations.length} observation{record.observations.length===1?"":"s"}</strong>. Keep adding only what we genuinely learn.</p>:<p>No human observation has been recorded yet. That is the job today.</p>}
-     {record?.decision?<p><strong>Decision:</strong> {record.decision.recommendation}. Plan: {record.decision.plan}. Owner: {record.decision.owner}. Ready by {record.decision.readyBy}.</p>:<p>By this evening we should be able to answer: <strong>what kind of birthday would {name} actually enjoy?</strong> Then leave FACT, RECOMMENDATION, PLAN, OWNER and READY BY.</p>}
+     <p><strong>Do not promise anything.</strong> The point is to understand first and design the surprise around the person, not around our assumption of what birthdays should look like.</p>
+     <p>If a personalized poster fits, find a natural way to get a photo today <strong>with the guest’s knowledge and permission</strong>. Do not take or use a candid picture without the guest knowing.</p>
+     {record?.observations.length?<p>The team has already added <strong>{record.observations.length} shared observation{record.observations.length===1?"":"s"}</strong>. Keep adding only what we genuinely learn.</p>:<p>We do not have a human observation recorded yet. That is the job today.</p>}
+     {record?.decision?<p><strong>The recommendation is decided:</strong> {record.decision.recommendation}. Plan: {record.decision.plan}. Owner: {record.decision.owner}. Ready by {record.decision.readyBy}.</p>:<p>By this evening I want us to be able to answer: <strong>what kind of birthday would {name} actually enjoy?</strong> Then give me FACT, RECOMMENDATION, PLAN, OWNER and READY BY.</p>}
     </div>})}
    </Section>}
 
-   <Section title="Today’s programming">
+   <Section title="Programming today">
     {programming.length?programming.map(item=>{const standard=tools.standards.find(row=>row.id===item.activityStandardId&&row.status==="PUBLISHED");const workItems=standard?.activityDefinition?.departmentWork.filter(row=>["Activities","Bar","Front Desk","Marketing"].includes(row.department))??[];return <div className={styles.program} key={item.id}>
-     <p><strong>{Number(item.start.slice(0,2))>=17?"Tonight":"Today"}: {item.title}</strong> · {item.start}–{item.end}{item.location?` · ${item.location}`:""}.</p>
-     {standard?<p>Run the approved <strong>{standard.title}</strong> standard. We are executing today, not redesigning the activity.</p>:<p>{item.owner} owns confirming the plan before it starts.</p>}
+     <p><strong>{Number(item.start.slice(0,2))>=17?"Tonight":"Today"} we have {item.title}</strong> · {item.start}–{item.end}{item.location?` · ${item.location}`:""}.</p>
+     {standard?<p>This is an approved standard activity. Run <strong>{standard.title}</strong>; we are executing today, not redesigning it.</p>:<p>{item.owner} owns confirming the operating plan before it starts.</p>}
      {workItems.length>0&&<p>{workItems.map(row=><span className={styles.departmentLine} key={`${item.id}-${row.department}`}><strong>{row.department}:</strong> {row.task}</span>)}</p>}
-     <p>If something cannot be executed, bring the exception and your recommendation.</p>
-    </div>}):<p>House Calendar is empty for today. If an activity is planned, add it before the brief ends so Front Desk, Activities and Bar are working from the same plan.</p>}
+     <p>If something cannot be executed, bring the exception and your recommendation, not just the problem.</p>
+    </div>}):<p>I do not have an activity published for today. If something is actually happening, say it now and put it into House OS before we finish. Front Desk, Activities and Bar should leave this brief working from the same plan.</p>}
    </Section>
 
-   <Section title="Who is carrying today">
+   <Section title="Coverage">
     {roster.length?<>
-     {houseLead?<p>House Lead: <strong>{houseLead.person}</strong> · {houseLead.start}–{houseLead.end}.</p>:<p><strong>House Lead is still missing.</strong> Name one person before the brief ends.</p>}
+     {houseLead?<p>Today’s House Lead is <strong>{houseLead.person}</strong> · {houseLead.start}–{houseLead.end}.</p>:<p><strong>We still need today’s House Lead.</strong> Name one person before this brief ends.</p>}
      {coverageFunctions.filter(fn=>coverageRows(fn).length>0).map(fn=><p className={styles.coverageLine} key={fn}><strong>{fn}:</strong> {coverageText(fn)}.</p>)}
-     {missingCoverage.length>0&&<p><strong>Still missing:</strong> {missingCoverage.join(", ")}. Confirm the actual coverage before the brief ends.</p>}
-    </>:<p>Today’s coverage has not been published. Before the brief ends, name the House Lead and confirm who is covering Front Desk, Cleaning, Activities, Bar and Night.</p>}
+     {missingCoverage.length>0&&<p><strong>Coverage still to confirm:</strong> {missingCoverage.join(", ")}. If there is an uncovered period, say it now.</p>}
+    </>:<p>Today’s coverage has not been published. Before we finish, I need one House Lead and the actual coverage for Front Desk, Cleaning, Activities, Bar and Night. If there is an uncovered period, we should know now, not when the shift reaches it.</p>}
    </Section>
 
-   <Section title="What needs attention">
-    {meaningfulSignals.length?<><p>The patterns worth carrying today are:</p>{meaningfulSignals.map(signal=><p key={signal.id}><strong>{signal.title}.</strong> {signal.summary}</p>)}</>:<p>I do not have a recurring pattern that needs the room this morning. Keep watching the house; a quiet pattern list is not permission to ignore what people are actually seeing.</p>}
-    {meaningfulControls.length?meaningfulControls.map(item=><p key={item.id}><strong>{item.observation}</strong> Owner: {item.owner}. Due: {item.deadline}.</p>):<p>No critical exception needs to be read aloud right now. Normal open work stays with its owner.</p>}
-   </Section>
+   {(meaningfulSignals.length>0||meaningfulControls.length>0)&&<Section title="Known exceptions and risks">
+    {meaningfulSignals.map(signal=><p key={signal.id}><strong>{signal.title}.</strong> {signal.summary}</p>)}
+    {meaningfulControls.map(item=><p key={item.id}><strong>{item.observation}</strong> Owner: {item.owner}. Outcome due: {item.deadline}.</p>)}
+    <p>I do not need the story unless something is preventing the outcome.</p>
+   </Section>}
 
-   <Section title="Before we break">
-    {commitments.length?commitments.slice(0,7).map((item,index)=><p key={`${item.label}-${index}`}><strong>{item.label}</strong> — {item.owner}, by {item.by}.</p>):<p>We do not have explicit commitments yet. Name the few things that must be true by the end of the shift and put one owner and one time against each.</p>}
-    <p>If today changes, update House OS when it changes. Do not wait for tomorrow to report today’s reality.</p>
+   <Section title="Before we finish, commitments">
+    {commitments.length?commitments.slice(0,7).map((item,index)=><p key={`${item.label}-${index}`}><strong>{item.label}</strong> — {item.owner}, by {item.by}.</p>):<p>Before we finish, name the few things that must be true by the end of the shift and put one owner and one time against each.</p>}
+    <p>If something changes during the day, update House OS. Do not wait for tomorrow’s meeting to tell us today’s reality changed.</p>
     <p className={styles.finalQuestion}><strong>Anything that makes today’s plan impossible?</strong></p>
     <p>If not, that is the day. Thank you.</p>
    </Section>
