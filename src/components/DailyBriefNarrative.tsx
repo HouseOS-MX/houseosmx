@@ -2,16 +2,18 @@
 
 import {useEffect,useMemo,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
-import {guestMomentKey} from "@/domain/guest-moments";
+import {guestMomentKey,type GuestMomentRecord} from "@/domain/guest-moments";
 import type {PublishedDailyHouseBrief} from "@/server/published-daily-house-brief";
 import styles from "./DailyBriefNarrative.module.css";
 
 type PartyContext={partySize:number|null;travelParty:"SOLO"|"PAIR"|"GROUP"|"UNKNOWN"};
+type BirthdayBriefGuest={reservationID:string;guestID:string|null;guestName:string;checkIn:string|null;checkOut:string|null;birthdayDate:string|null;birthdayInDays:number|null};
 
 const dateOnly=(value:string|null|undefined)=>value?.slice(0,10)||null;
 const firstName=(value:string)=>value.trim().split(/\s+/)[0]||value;
 const fmtDate=(date:string)=>new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",weekday:"long",month:"long",day:"numeric",year:"numeric"}).format(new Date(`${date}T12:00:00-06:00`));
 const fmtPublished=(value:string)=>{try{return new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"numeric",minute:"2-digit"}).format(new Date(value));}catch{return"07:00";}};
+const addDays=(date:string,days:number)=>{const value=new Date(`${date}T00:00:00Z`);value.setUTCDate(value.getUTCDate()+days);return value.toISOString().slice(0,10);};
 
 function Section({title,children}:{title:string;children:React.ReactNode}){return <section className={styles.section}><div className={styles.sectionTitle}>{title}</div><div className={styles.sectionBody}>{children}</div></section>;}
 
@@ -20,6 +22,10 @@ function partyText(context:PartyContext|undefined,name:string){
  if(context?.travelParty==="PAIR")return `Cloudbeds currently shows ${name} on a two-person reservation. That gives us useful context, but it does not tell us the real social dynamic. We still need to understand who ${name} is with and what kind of birthday ${name} would enjoy.`;
  if(context?.travelParty==="GROUP")return `Cloudbeds currently shows ${name} on a group reservation${context.partySize?` of ${context.partySize}`:""}. Use that as context, then discreetly learn the real group dynamic from one appropriate person who knows ${name}.`;
  return `Cloudbeds did not give us reliable reservation-party context for ${name} in the 07:00 brief. Use normal hospitality to understand the real situation before deciding anything.`;
+}
+
+function observationText(record:GuestMomentRecord){
+ return record.observations.map(row=>({id:row.id,label:`${row.sourceFunction}: ${row.note||`${row.actualContext.replaceAll("_"," ").toLowerCase()} · ${row.socialContext.toLowerCase()}`}`}));
 }
 
 export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";onClose?:()=>void}){
@@ -48,13 +54,26 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
  const roster=data?.coverage??[];
  const exceptions=data?.exceptions??[];
  const guestMoments=data?.guestMoments??{};
- const birthdayPrep=useMemo(()=>{
-  if(!brief?.data.guests)return[];
-  return brief.data.guests.upcomingBirthdays.filter(guest=>{
-   if(guest.birthdayInDays!==1)return false;
+ const birthdayMoments=useMemo(()=>{
+  if(!brief)return[] as BirthdayBriefGuest[];
+  const nextDate=addDays(brief.date,1);
+  const map=new Map<string,BirthdayBriefGuest>();
+  for(const guest of brief.data.guests?.upcomingBirthdays??[]){
+   if(guest.birthdayInDays!==0&&guest.birthdayInDays!==1)continue;
    const checkIn=dateOnly(guest.checkIn),checkOut=dateOnly(guest.checkOut);
-   return Boolean(checkIn&&checkIn<=brief.date&&(!checkOut||checkOut>=brief.date));
-  });
+   if(checkIn&&checkIn>brief.date)continue;
+   if(checkOut&&checkOut<brief.date)continue;
+   map.set(guestMomentKey(guest.reservationID,guest.guestID,guest.guestName),guest);
+  }
+  for(const record of Object.values(brief.data.guestMoments)){
+   if(record.kind!=="BIRTHDAY")continue;
+   const birthdayDate=dateOnly(record.birthdayDate);
+   if(birthdayDate!==brief.date&&birthdayDate!==nextDate)continue;
+   const key=guestMomentKey(record.reservationID,record.guestID,record.guestName);
+   if(map.has(key))continue;
+   map.set(key,{reservationID:record.reservationID,guestID:record.guestID,guestName:record.guestName,checkIn:null,checkOut:null,birthdayDate,birthdayInDays:birthdayDate===brief.date?0:1});
+  }
+  return[...map.values()].sort((a,b)=>(a.birthdayInDays??9)-(b.birthdayInDays??9)||a.guestName.localeCompare(b.guestName));
  },[brief]);
  const countryCount=guests?.nationalities.countries.length??0;
  const countryUnknown=guests?.nationalities.unknownGuests??null;
@@ -65,10 +84,13 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
  const coverageText=(fn:string)=>rowsFor(fn).map(item=>`${item.person} · ${item.start}–${item.end}`).join(" / ");
  const missingCoverage=coverageFunctions.filter(fn=>rowsFor(fn).length===0);
  const commitments:Array<{label:string;owner:string;by:string}>=[];
- for(const guest of birthdayPrep){
-  const key=guestMomentKey(guest.reservationID,guest.guestID,guest.guestName),record=guestMoments[key];
-  if(record?.decision)commitments.push({label:`${firstName(guest.guestName)} birthday plan`,owner:record.decision.owner,by:record.decision.readyBy});
-  else commitments.push({label:`${firstName(guest.guestName)} birthday observation and recommendation`,owner:"Front Desk · assign one owner",by:"this evening"});
+ for(const guest of birthdayMoments){
+  const key=guestMomentKey(guest.reservationID,guest.guestID,guest.guestName),record=guestMoments[key],name=firstName(guest.guestName);
+  if(guest.birthdayInDays===0){
+   if(record?.decision)commitments.push({label:`${name} birthday plan executed`,owner:record.decision.owner,by:record.decision.readyBy});
+   else commitments.push({label:`${name} birthday plan decided`,owner:"House Lead + Front Desk",by:"before this brief ends"});
+  }else if(record?.decision)commitments.push({label:`${name} birthday plan`,owner:record.decision.owner,by:record.decision.readyBy});
+  else commitments.push({label:`${name} birthday observation and recommendation`,owner:"Front Desk · assign one owner",by:"this evening"});
  }
  for(const item of programming)commitments.push({label:`${item.title} ready`,owner:item.owner,by:item.start});
  for(const item of exceptions.filter(item=>item.kind==="CONTROL").slice(0,2))commitments.push({label:item.title,owner:item.owner||"House Lead",by:item.deadline||"today"});
@@ -94,23 +116,41 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
      </>:<p>The 07:00 brief did not have a reliable guest-intelligence picture. Front Desk, use normal hospitality and record anything meaningful you learn about returning guests, birthdays, group dynamics or guest context.</p>}
     </Section>
 
-    {birthdayPrep.length>0&&<Section title="Guest moments.">
-     {birthdayPrep.map(guest=>{const name=firstName(guest.guestName),key=guestMomentKey(guest.reservationID,guest.guestID,guest.guestName),context=guests?.birthdayPlanning?.[key] as PartyContext|undefined,record=guestMoments[key];return <div className={styles.guestMoment} key={key}>
-      <p><strong>There is one guest I specifically want us to pay attention to today: {guest.guestName}.</strong></p>
-      <p>{dateOnly(guest.checkIn)===brief.date?`${name} checks in today`:`${name} is already in the house`} and the birthday is tomorrow.</p>
-      <p>{partyText(context,name)}</p>
-      <p>So today we have an observation task.</p>
-      <p>Front Desk, when you interact with {name}, pay attention to the context. Is {name} actually alone? Meeting friends here? Already connecting with other guests? Quiet and private, or immediately social?</p>
-      <p>Activities and Bar, if you interact with {name} later, do the same.</p>
-      {(context?.travelParty==="PAIR"||context?.travelParty==="GROUP")&&<p>If {name} is with other people, speak discreetly with <strong>one appropriate person in the group who knows {name}</strong>. Understand what would actually be enjoyed or disliked before involving everyone else.</p>}
-      <p>By this evening I want us to be able to answer:</p>
-      <p><strong>What kind of birthday would {name} actually enjoy?</strong></p>
-      <p>Quiet recognition? A drink and a small cake? A social celebration? Piñata? A poster? Getting other guests involved? Something else entirely?</p>
-      <p><strong>Do not promise anything.</strong> The point is to understand first and design the surprise around the person, not around our assumption of what birthdays should look like.</p>
-      <p>If we decide a personalized poster would be good, find a natural way to get a photo with {name}’s permission today. Do not take or use a candid picture without {name} knowing.</p>
-      {record?.observations.length?<p>At 07:00 the team had already recorded <strong>{record.observations.length} human observation{record.observations.length===1?"":"s"}</strong>.</p>:<p>We do not have a human observation recorded yet.</p>}
-      <p>Owner for {name}’s birthday preparation: <strong>{record?.decision?.owner??"not assigned yet"}</strong>.</p>
-      {record?.decision?<><p>The 07:00 recommendation was: <strong>{record.decision.recommendation}</strong></p><p><strong>FACT:</strong> {record.decision.fact}</p><p><strong>RECOMMENDATION:</strong> {record.decision.recommendation}</p><p><strong>PLAN:</strong> {record.decision.plan}</p><p><strong>OWNER:</strong> {record.decision.owner}</p><p><strong>READY BY:</strong> {record.decision.readyBy}</p></>:<><p>I want a recommendation by <strong>this evening</strong>:</p><p><strong>FACT:</strong> what we observed.<br/><strong>RECOMMENDATION:</strong> what celebration fits the guest.<br/><strong>PLAN:</strong> what we need tonight.<br/><strong>OWNER:</strong> who is doing each piece.<br/><strong>READY BY:</strong> tomorrow before the agreed time.</p></>}
+    {birthdayMoments.length>0&&<Section title="Guest moments.">
+     {birthdayMoments.map(guest=>{const name=firstName(guest.guestName),key=guestMomentKey(guest.reservationID,guest.guestID,guest.guestName),context=guests?.birthdayPlanning?.[key] as PartyContext|undefined,record=guestMoments[key],observations=record?observationText(record):[];return <div className={styles.guestMoment} key={key}>
+      {guest.birthdayInDays===0?<>
+       <p><strong>Today is {guest.guestName}’s birthday.</strong></p>
+       {observations.length>0?<><p>Yesterday the team recorded <strong>{observations.length} observation{observations.length===1?"":"s"}</strong> to understand what would actually fit {name}.</p>{observations.map(row=><p key={row.id}>{row.label}</p>)}</>:<p>We reached the birthday without a human observation recorded. Do not compensate for that by guessing what {name} wants.</p>}
+       {record?.decision?<>
+        <p><strong>The observation phase is over. Today we execute the plan the team agreed.</strong></p>
+        <p><strong>FACT:</strong> {record.decision.fact}</p>
+        <p><strong>RECOMMENDATION:</strong> {record.decision.recommendation}</p>
+        <p><strong>PLAN:</strong> {record.decision.plan}</p>
+        <p><strong>OWNER:</strong> {record.decision.owner}</p>
+        <p><strong>READY BY:</strong> {record.decision.readyBy}</p>
+        {record.decision.work.length>0&&<p>{record.decision.work.map(row=><span className={styles.departmentLine} key={`${key}-${row.function}`}><strong>{row.function}:</strong> {row.outcome} · {row.owner}</span>)}</p>}
+        <p>House Lead: verify readiness before the agreed celebration time. If any piece is not going to be ready, raise the exception early enough to recover it.</p>
+       </>:<>
+        <p><strong>We have not recorded an approved birthday plan.</strong> House OS should not invent a surprise and present it as a decision.</p>
+        <p>House Lead and Front Desk: use the observations we do have, decide what fits {name}, assign the work, and confirm the ready-by time <strong>before this brief ends</strong>.</p>
+       </>}
+      </>:<>
+       <p><strong>There is one guest I specifically want us to pay attention to today: {guest.guestName}.</strong></p>
+       <p>{dateOnly(guest.checkIn)===brief.date?`${name} checks in today`:`${name} is already in the house`} and the birthday is tomorrow.</p>
+       <p>{partyText(context,name)}</p>
+       <p>So today we have an observation task.</p>
+       <p>Front Desk, when you interact with {name}, pay attention to the context. Is {name} actually alone? Meeting friends here? Already connecting with other guests? Quiet and private, or immediately social?</p>
+       <p>Activities and Bar, if you interact with {name} later, do the same.</p>
+       {(context?.travelParty==="PAIR"||context?.travelParty==="GROUP")&&<p>If {name} is with other people, speak discreetly with <strong>one appropriate person in the group who knows {name}</strong>. Understand what would actually be enjoyed or disliked before involving everyone else.</p>}
+       <p>By this evening I want us to be able to answer:</p>
+       <p><strong>What kind of birthday would {name} actually enjoy?</strong></p>
+       <p>Quiet recognition? A drink and a small cake? A social celebration? Piñata? A poster? Getting other guests involved? Something else entirely?</p>
+       <p><strong>Do not promise anything.</strong> The point is to understand first and design the surprise around the person, not around our assumption of what birthdays should look like.</p>
+       <p>If we decide a personalized poster would be good, find a natural way to get a photo with {name}’s permission today. Do not take or use a candid picture without {name} knowing.</p>
+       {observations.length?<><p>At 07:00 the team had already recorded <strong>{observations.length} human observation{observations.length===1?"":"s"}</strong>.</p>{observations.map(row=><p key={row.id}>{row.label}</p>)}</>:<p>We do not have a human observation recorded yet.</p>}
+       <p>Owner for {name}’s birthday preparation: <strong>{record?.decision?.owner??"not assigned yet"}</strong>.</p>
+       {record?.decision?<><p>The recommendation has already been decided: <strong>{record.decision.recommendation}</strong></p><p><strong>FACT:</strong> {record.decision.fact}</p><p><strong>RECOMMENDATION:</strong> {record.decision.recommendation}</p><p><strong>PLAN:</strong> {record.decision.plan}</p><p><strong>OWNER:</strong> {record.decision.owner}</p><p><strong>READY BY:</strong> {record.decision.readyBy}</p></>:<><p>I want a recommendation by <strong>this evening</strong>:</p><p><strong>FACT:</strong> what we observed.<br/><strong>RECOMMENDATION:</strong> what celebration fits the guest.<br/><strong>PLAN:</strong> what we need tonight.<br/><strong>OWNER:</strong> who is doing each piece.<br/><strong>READY BY:</strong> tomorrow before the agreed time.</p></>}
+      </>}
      </div>})}
     </Section>}
 
