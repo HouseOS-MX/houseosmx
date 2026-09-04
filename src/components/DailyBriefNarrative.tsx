@@ -27,7 +27,7 @@ const dateOnly=(value:string|null|undefined)=>value?.slice(0,10)||null;
 const firstName=(value:string)=>value.trim().split(/\s+/)[0]||value;
 const fmtDate=(date:string)=>new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",weekday:"long",month:"long",day:"numeric",year:"numeric"}).format(new Date(`${date}T12:00:00-06:00`));
 const fmtTime=(value:string|null)=>{if(!value)return null;try{return new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"numeric",minute:"2-digit"}).format(new Date(value));}catch{return null;}};
-const partyText=(context:PartyContext|undefined,name:string)=>context?.travelParty==="SOLO"?`According to Cloudbeds, ${name} has a solo reservation. That tells us how the reservation was made; it does not necessarily tell us how ${name} is actually traveling or what kind of experience would be enjoyed. The human part of the operation verifies the real context.`:context?.travelParty==="PAIR"?`According to Cloudbeds, ${name} is on a two-person reservation. Use that as context, then verify naturally who is actually traveling together and whether that person should be involved.`:context?.travelParty==="GROUP"?`According to Cloudbeds, ${name} is on a group reservation${context.partySize?` of ${context.partySize}`:""}. Use that as context, then discreetly learn the real group dynamic from one appropriate person who knows ${name}.`:`Cloudbeds does not yet give us reliable party context for ${name}. Learn the real situation through normal hospitality.`;
+const partyText=(context:PartyContext|undefined,name:string)=>context?.travelParty==="SOLO"?`Cloudbeds currently shows ${name}’s reservation as solo. That tells us how the reservation was made; it does not necessarily tell us how ${name} is traveling or what kind of experience would be enjoyed.`:context?.travelParty==="PAIR"?`Cloudbeds currently shows ${name} on a two-person reservation. That gives us useful context, but the human part of the operation still needs to verify who is actually traveling together and whether that person should be involved.`:context?.travelParty==="GROUP"?`Cloudbeds currently shows ${name} on a group reservation${context.partySize?` of ${context.partySize}`:""}. Use that as context, then discreetly learn the real group dynamic from one appropriate person who knows ${name}.`:`Cloudbeds does not yet give us reliable party context for ${name}. The human part of the operation will need to learn the real situation through normal hospitality.`;
 
 function Section({title,children}:{title:string;children:React.ReactNode}){return <section className={styles.section}><div className={styles.sectionTitle}>{title}</div><div className={styles.sectionBody}>{children}</div></section>;}
 
@@ -158,8 +158,7 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
  const profileCoverage=guests?.guestDataCoverage??null;
  const expectedGuests=profileCoverage?.expectedGuests??guests?.nationalities.totalGuests??null;
  const countryUnknown=profileCoverage?.countryUnknown??guests?.nationalities.unknownGuests??null;
- const knownCountryGuests=expectedGuests!==null&&countryUnknown!==null?Math.max(0,expectedGuests-countryUnknown):null;
- const dobKnown=profileCoverage?.dobKnown??(expectedGuests!==null&&profileCoverage?.dobUnknown!==null&&profileCoverage?.dobUnknown!==undefined?Math.max(0,expectedGuests-profileCoverage.dobUnknown):null);
+ const dobUnknown=profileCoverage?.dobUnknown??null;
  const guestSourceTime=fmtTime(guestConfirmedAt);
  const houseSourceTime=fmtTime(houseConfirmedAt);
  const guestSourceLabel=guestSource==="LIVE"?"live":guestSource==="SNAPSHOT"?`last confirmed${guestSourceTime?` ${guestSourceTime}`:""}`:guestSource==="UNAVAILABLE"?"unavailable":"connecting";
@@ -175,61 +174,72 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
   <div className={styles.content}>
    <div className={styles.intro}><p><strong>Good morning. Quick house brief for today.</strong></p><p>The objective is simple: everyone leaves knowing what kind of day we have, what needs attention, and what they own.</p></div>
 
-   <Section title="First, the house">
+   <Section title="First, the house.">
     {today?<>
      {houseSource==="SNAPSHOT"&&<p>These are the last confirmed house numbers{houseSourceTime?` from ${houseSourceTime}`:""}. We can plan from them, but Front Desk should call out anything that has changed.</p>}
-     <p>We have <strong>{today.counts.inHouseGuests} guests in house</strong>. Today we are expecting <strong>{today.counts.arrivalUnits} arrivals</strong> and <strong>{today.counts.departureUnits} departures</strong>. Housekeeping has <strong>{turnoverPlan?.plannedUnits??today.counts.departureUnits} planned turnovers</strong>.</p>
-     <p><strong>Cleaning: {today.counts.vacantDirtyUnits} empty dirty bed{today.counts.vacantDirtyUnits===1?" is":"s are"} available to work now.</strong> {turnoverPlan?.pendingDepartureUnits??today.counts.pendingDepartureUnits} departure{(turnoverPlan?.pendingDepartureUnits??today.counts.pendingDepartureUnits)===1?" is":"s are"} still in house, so plan against the full expected turnover load, not only what has already been released.</p>
-     {atRisk.length>0?<p><strong>{atRisk.length} turnover{atRisk.length===1?" is":"s are"} already at risk.</strong> Give each one an owner and recovery path now. If anything else looks likely to miss an arrival, raise it before it becomes late.</p>:<p>If anything looks likely to prevent a bed from being ready, raise it before it becomes late, not after.</p>}
+     <p>We have <strong>{today.counts.inHouseGuests} guests in house</strong>. Today we have <strong>{today.counts.arrivalUnits} scheduled arrivals</strong> and <strong>{today.counts.departureUnits} scheduled departures</strong>, and Housekeeping has <strong>{turnoverPlan?.plannedUnits??today.counts.departureUnits} planned turnovers</strong>. Of those, <strong>{turnoverPlan?.pendingDepartureUnits??today.counts.pendingDepartureUnits} departures are still in house</strong>, <strong>{turnoverPlan?.releasedUnits??0} have been released to cleaning</strong>{turnoverPlan?`, and ${turnoverPlan.extendedUnits} have extended`:""}.</p>
+     <p>Cleaning: please plan against the full expected turnover load, not only the beds already released. As guests depart, House OS will release those beds into the cleaning queue. Right now, <strong>{today.counts.vacantDirtyUnits} empty dirty bed{today.counts.vacantDirtyUnits===1?" is":"s are"} available to work</strong>.</p>
+     {atRisk.length>0?<p><strong>{atRisk.length} turnover{atRisk.length===1?" is":"s are"} already at risk.</strong> Give each one an owner and recovery path now. If anything else is likely to prevent a bed from being ready, I want that raised before it becomes late, not after.</p>:<p>If anything is likely to prevent a bed from being ready, I want that raised before it becomes late, not after.</p>}
     </>:<p>I do not have a reliable house count yet. Front Desk, confirm arrivals and departures; Cleaning, work from the physical beds already released until we have the full picture.</p>}
    </Section>
 
-   <Section title="Guest intelligence">
+   <Section title="Guest intelligence.">
     {guestSource==="CONNECTING"?<p>I am still building the guest picture. Front Desk, keep using normal observation in the meantime; if you notice a returning guest, birthday, group dynamic or anything the next shift should know, put it into House OS.</p>:guestSource==="UNAVAILABLE"?<p>I do not have the guest-detail picture this morning. Front Desk, use normal hospitality and record anything meaningful you learn about returning guests, birthdays, group dynamics or guest context.</p>:<>
      {guestSource==="SNAPSHOT"&&<p>I am using the last confirmed guest picture{guestSourceTime?` from ${guestSourceTime}`:""}. Verify anything time-sensitive through normal interaction.</p>}
-     {expectedGuests!==null&&<p>We have <strong>{countryCount??0} nationalities represented</strong> in the house{countryUnknown!==null?`, with ${countryUnknown} guest profile${countryUnknown===1?"":"s"} still missing country information`:""}{dobKnown!==null?` and DOB known for ${dobKnown} of ${expectedGuests} guests`:""}.</p>}
-     <p>Front Desk: when you are already interacting with those guests, close the gaps naturally. We are not interrogating people for data; we are improving the guest profile as part of normal hospitality.</p>
-     {reputation?.reviews.connected&&<p>Guest voice: {reputation.reviews.newCount??0} new review{reputation.reviews.newCount===1?"":"s"} came into the current feed. Hostelworld is at <strong>{reputation.hostelworld.rating}/{reputation.hostelworld.scale}</strong>.</p>}
+     <p>We have <strong>{countryCount??0} nationalities represented in the house</strong>{countryUnknown!==null?`, with ${countryUnknown} guest profile${countryUnknown===1?"":"s"} still missing country information`:""}{dobUnknown!==null?` and ${dobUnknown} missing date${dobUnknown===1?"":"s"} of birth`:""}.</p>
+     <p>Front Desk: when you are already interacting with those guests, please close those information gaps naturally. We are not interrogating people for data; we are improving the guest profile as part of normal hospitality.</p>
+     {reputation?.reviews.connected&&Number(reputation.reviews.newCount??0)>0&&<p>We also have <strong>{reputation.reviews.newCount} new guest review{reputation.reviews.newCount===1?"":"s"}</strong> to carry into today’s picture. Any recurring theme that matters belongs in the exceptions discussion below.</p>}
     </>}
    </Section>
 
-   {birthdayPrep.length>0&&<Section title="Guest moments">
+   {birthdayPrep.length>0&&<Section title="Guest moments.">
     {birthdayPrep.map(guest=>{const name=firstName(guest.guestName),key=guestMomentKey(guest.reservationID,guest.guestID,guest.guestName),context=guests?.birthdayPlanning?.[key],record=guestMoments[key];return <div className={styles.guestMoment} key={key}>
-     <p><strong>There is one guest I specifically want us to pay attention to today: {guest.guestName}.</strong> {dateOnly(guest.checkIn)===sharedDate?`${name} arrives today`:`${name} is already in the house`} and the birthday is tomorrow.</p>
+     <p><strong>There is one guest I specifically want us to pay attention to today: {guest.guestName}.</strong></p>
+     <p>{dateOnly(guest.checkIn)===sharedDate?`${name} checks in today`:`${name} is already in the house`} and the birthday is tomorrow.</p>
      <p>{partyText(context,name)}</p>
-     <p>Front Desk, pay attention to the real context. Is {name} actually alone? Meeting friends here? Already connecting with other guests? Quiet and private, or immediately social? Activities and Bar, if you naturally interact later, do the same.</p>
-     {(context?.travelParty==="PAIR"||context?.travelParty==="GROUP")&&<p>If {name} is with other people, speak discreetly with <strong>one appropriate person who knows {name}</strong>. Understand what would actually be enjoyed or disliked before involving everyone else.</p>}
+     <p>So today we have an observation task.</p>
+     <p>Front Desk, when you interact with {name}, pay attention to the context. Is {name} actually alone? Meeting friends here? Already connecting with other guests? Quiet and private, or immediately social?</p>
+     <p>Activities and Bar, if you interact with {name} later, do the same.</p>
+     {(context?.travelParty==="PAIR"||context?.travelParty==="GROUP")&&<p>If {name} is with other people, speak discreetly with <strong>one appropriate person in the group who knows {name}</strong>. Understand what would actually be enjoyed or disliked before involving everyone else.</p>}
+     <p>By this evening I want us to be able to answer:</p>
+     <p><strong>What kind of birthday would {name} actually enjoy?</strong></p>
+     <p>Quiet recognition? A drink and a small cake? A social celebration? Piñata? A poster? Getting other guests involved? Something else entirely?</p>
      <p><strong>Do not promise anything.</strong> The point is to understand first and design the surprise around the person, not around our assumption of what birthdays should look like.</p>
-     <p>If a personalized poster fits, find a natural way to get a photo today <strong>with the guest’s knowledge and permission</strong>. Do not take or use a candid picture without the guest knowing.</p>
-     {record?.observations.length?<p>The team has already added <strong>{record.observations.length} shared observation{record.observations.length===1?"":"s"}</strong>. Keep adding only what we genuinely learn.</p>:<p>We do not have a human observation recorded yet. That is the job today.</p>}
-     {record?.decision?<p><strong>The recommendation is decided:</strong> {record.decision.recommendation}. Plan: {record.decision.plan}. Owner: {record.decision.owner}. Ready by {record.decision.readyBy}.</p>:<p>By this evening I want us to be able to answer: <strong>what kind of birthday would {name} actually enjoy?</strong> Then give me FACT, RECOMMENDATION, PLAN, OWNER and READY BY.</p>}
+     <p>If we decide a personalized poster would be good, find a natural way to get a photo with {name}’s permission today. Do not take or use a candid picture without {name} knowing.</p>
+     {record?.observations.length?<p>The team has already added <strong>{record.observations.length} shared observation{record.observations.length===1?"":"s"}</strong>. Keep adding only what we genuinely learn.</p>:<p>We do not have a human observation recorded yet.</p>}
+     <p>Owner for {name}’s birthday preparation: <strong>{record?.decision?.owner??"not assigned yet"}</strong>.</p>
+     {record?.decision?<><p>The recommendation has been made: <strong>{record.decision.recommendation}</strong></p><p><strong>FACT:</strong> {record.decision.fact}</p><p><strong>RECOMMENDATION:</strong> {record.decision.recommendation}</p><p><strong>PLAN:</strong> {record.decision.plan}</p><p><strong>OWNER:</strong> {record.decision.owner}</p><p><strong>READY BY:</strong> {record.decision.readyBy}</p></>:<><p>I want a recommendation by <strong>this evening</strong>:</p><p><strong>FACT:</strong> what we observed.<br/><strong>RECOMMENDATION:</strong> what celebration fits the guest.<br/><strong>PLAN:</strong> what we need tonight.<br/><strong>OWNER:</strong> who is doing each piece.<br/><strong>READY BY:</strong> tomorrow before the agreed time.</p></>}
     </div>})}
    </Section>}
 
-   <Section title="Programming today">
+   <Section title="Programming today.">
     {programming.length?programming.map(item=>{const standard=tools.standards.find(row=>row.id===item.activityStandardId&&row.status==="PUBLISHED");const workItems=standard?.activityDefinition?.departmentWork.filter(row=>["Activities","Bar","Front Desk","Marketing"].includes(row.department))??[];return <div className={styles.program} key={item.id}>
-     <p><strong>{Number(item.start.slice(0,2))>=17?"Tonight":"Today"} we have {item.title}</strong> · {item.start}–{item.end}{item.location?` · ${item.location}`:""}.</p>
-     {standard?<p>This is an approved standard activity. Run <strong>{standard.title}</strong>; we are executing today, not redesigning it.</p>:<p>{item.owner} owns confirming the operating plan before it starts.</p>}
+     <p><strong>{Number(item.start.slice(0,2))>=17?"Tonight":"Today"} we have {item.title}</strong>{item.location?` at ${item.location}`:""}.</p>
+     {standard?<p>This is a standard Activity, so we are not redesigning it today. We execute the approved <strong>{standard.title}</strong> standard.</p>:<p>There is no approved standard attached yet. <strong>{item.owner}</strong> owns confirming the operating plan before it starts.</p>}
      {workItems.length>0&&<p>{workItems.map(row=><span className={styles.departmentLine} key={`${item.id}-${row.department}`}><strong>{row.department}:</strong> {row.task}</span>)}</p>}
-     <p>If something cannot be executed, bring the exception and your recommendation, not just the problem.</p>
+     <p>If something in the standard cannot be executed, bring me the exception and your recommendation, not just the problem.</p>
     </div>}):<p>I do not have an activity published for today. If something is actually happening, say it now and put it into House OS before we finish. Front Desk, Activities and Bar should leave this brief working from the same plan.</p>}
    </Section>
 
-   <Section title="Coverage">
+   <Section title="Coverage.">
     {roster.length?<>
      {houseLead?<p>Today’s House Lead is <strong>{houseLead.person}</strong> · {houseLead.start}–{houseLead.end}.</p>:<p><strong>We still need today’s House Lead.</strong> Name one person before this brief ends.</p>}
      {coverageFunctions.filter(fn=>coverageRows(fn).length>0).map(fn=><p className={styles.coverageLine} key={fn}><strong>{fn}:</strong> {coverageText(fn)}.</p>)}
-     {missingCoverage.length>0&&<p><strong>Coverage still to confirm:</strong> {missingCoverage.join(", ")}. If there is an uncovered period, say it now.</p>}
-    </>:<p>Today’s coverage has not been published. Before we finish, I need one House Lead and the actual coverage for Front Desk, Cleaning, Activities, Bar and Night. If there is an uncovered period, we should know now, not when the shift reaches it.</p>}
+     {missingCoverage.length>0&&<p><strong>Coverage still to confirm:</strong> {missingCoverage.join(", ")}.</p>}
+     <p>If there is any uncovered period or anything incorrect in House OS, say it now.</p>
+    </>:<><p>Today’s coverage has not been published.</p><p>Before we finish, I need one House Lead and the actual coverage for Front Desk, Cleaning, Activities, Bar and Night.</p><p>If there is any uncovered period or anything incorrect in House OS, say it now.</p></>}
    </Section>
 
-   {(meaningfulSignals.length>0||meaningfulControls.length>0)&&<Section title="Known exceptions and risks">
-    {meaningfulSignals.map(signal=><p key={signal.id}><strong>{signal.title}.</strong> {signal.summary}</p>)}
-    {meaningfulControls.map(item=><p key={item.id}><strong>{item.observation}</strong> Owner: {item.owner}. Outcome due: {item.deadline}.</p>)}
-    <p>I do not need the story unless something is preventing the outcome.</p>
-   </Section>}
+   <Section title="Known exceptions and risks.">
+    {meaningfulSignals.length||meaningfulControls.length?<>
+     <p>We currently have <strong>{meaningfulSignals.length+meaningfulControls.length} item{meaningfulSignals.length+meaningfulControls.length===1?"":"s"} requiring attention</strong>.</p>
+     {meaningfulSignals.map(signal=><p key={signal.id}><strong>{signal.title}.</strong> {signal.summary}</p>)}
+     {meaningfulControls.map(item=><p key={item.id}><strong>{item.observation}</strong> Owner: {item.owner}. Expected outcome due: {item.deadline}.</p>)}
+     <p>I do not need the story unless something is preventing the outcome.</p>
+    </>:<p>There is nothing significant I need to read out here this morning. Normal open work stays with its owner.</p>}
+   </Section>
 
-   <Section title="Before we finish, commitments">
+   <Section title="Before we finish, commitments.">
     {commitments.length?commitments.slice(0,7).map((item,index)=><p key={`${item.label}-${index}`}><strong>{item.label}</strong> — {item.owner}, by {item.by}.</p>):<p>Before we finish, name the few things that must be true by the end of the shift and put one owner and one time against each.</p>}
     <p>If something changes during the day, update House OS. Do not wait for tomorrow’s meeting to tell us today’s reality changed.</p>
     <p className={styles.finalQuestion}><strong>Anything that makes today’s plan impossible?</strong></p>
