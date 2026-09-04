@@ -19,7 +19,7 @@ export async function GET(request:Request){
  const store=await cookies();
  const user=await sessionUser(store.get(COOKIE)?.value);
  if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401,headers:{"cache-control":"no-store"}});
- if(!await userHasPermissionResolved(user,"GUEST_VIEW"))return permissionDenied("GUEST_VIEW");
+ if(!await userHasPermissionResolved(user,"DAILY_BRIEFING"))return permissionDenied("DAILY_BRIEFING");
 
  const date=new URL(request.url).searchParams.get("date")||"";
  if(!DATE.test(date))return Response.json({ok:false,error:"A valid operating date is required."},{status:400,headers:{"cache-control":"no-store"}});
