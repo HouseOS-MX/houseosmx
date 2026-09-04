@@ -5,6 +5,7 @@ import Link from "next/link";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
 import {useGuestMoments} from "@/lib/use-guest-moments";
+import {birthdayHorizonEnd,mergeBirthdayContinuity,mergeBirthdayPlanning} from "@/lib/guest-birthday-continuity";
 import {guestMomentKey} from "@/domain/guest-moments";
 import type {CloudbedsGuestIntelligence} from "@/server/cloudbeds-guest-intelligence";
 import type {CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
@@ -17,7 +18,7 @@ type Today={ok:true;date:string;asOf?:string;counts:{arrivals:number;departures:
 type TurnoverPlan={ok:true;date:string;asOf?:string;scheduledUnits:number;plannedUnits:number;releasedUnits:number;pendingDepartureUnits:number;extendedUnits:number};
 type PartyContext={partySize:number|null;travelParty:"SOLO"|"PAIR"|"GROUP"|"UNKNOWN";formalGroupBooking:boolean};
 type GuestCoverage={expectedGuests:number;profileMissing?:number;countryUnknown?:number;dobKnown?:number;dobUnknown:number|null;dobCoverageStatus?:"AVAILABLE"|"UNAVAILABLE";};
-type GuestBriefData={ok:true;date:string;asOf?:string;birthdayHorizonDays?:number;upcomingBirthdays:CloudbedsGuestIntelligence["upcomingBirthdays"];nationalities:CloudbedsGuestIntelligence["nationalities"];birthdayPlanning?:Record<string,PartyContext>;guestDataCoverage?:GuestCoverage};
+type GuestBriefData={ok:true;date:string;asOf?:string;birthdayHorizonDays?:number;birthdayHorizonEnd?:string;guests?:CloudbedsGuestIntelligence["guests"];upcomingBirthdays:CloudbedsGuestIntelligence["upcomingBirthdays"];nationalities:CloudbedsGuestIntelligence["nationalities"];birthdayPlanning?:Record<string,PartyContext>;guestDataCoverage?:GuestCoverage};
 type BriefSignals={ok:true;signals:Array<{id:string;domain:string;title:string;summary:string;severity:"INFO"|"WATCH"|"ATTENTION"|"CRITICAL";polarity:"RISK"|"STRENGTH"|"NEUTRAL";confidence:number|string|null;status:string;occurrenceCount:number;standard:string|null}>;counts:{active:number;critical:number;attention:number;watch:number}};
 type ReputationPulse={ok:true;hostelworld:{rating:number;scale:number;reviewCount:number;asOf:string};reviews:{connected:boolean;newCount:number|null};signals:{active:number;attention:number;strongest:{title:string;severity:string;status:string}|null}};
 type SourceState="CONNECTING"|"LIVE"|"SNAPSHOT"|"UNAVAILABLE";
@@ -124,7 +125,13 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
    else{const saved=await snapshot();if(!active)return;const fallback=saved?.data.turnover?.ok&&saved.data.turnover.date===operatingDate?saved.data.turnover:null;if(fallback){turnoverRef.current=fallback;setTurnoverPlan(fallback);setTurnoverSource("SNAPSHOT");}else{setTurnoverPlan(null);setTurnoverSource("UNAVAILABLE");}}
 
    if(c.status==="fulfilled"){
-    const live=c.value;guestRef.current=live;guestConfirmedAtRef.current=live.asOf||new Date().toISOString();setGuests(live);setGuestSource("LIVE");setGuestConfirmedAt(guestConfirmedAtRef.current);setGuestError(null);void persistGuestSnapshot(live.date||operatingDate,live);
+    const live=c.value;
+    const saved=await snapshot();if(!active)return;
+    const prior=snapshotGuest(saved?.data.guests??null);
+    const date=live.date||operatingDate;
+    const mergedBirthdays=mergeBirthdayContinuity({liveBirthdays:live.upcomingBirthdays??[],liveGuests:live.guests??[],priorBirthdays:prior?.upcomingBirthdays??[],operatingDate:date,horizonEnd:live.birthdayHorizonEnd??birthdayHorizonEnd(date,live.birthdayHorizonDays)});
+    const merged:GuestBriefData={...live,upcomingBirthdays:mergedBirthdays,birthdayPlanning:mergeBirthdayPlanning({live:live.birthdayPlanning,prior:prior?.birthdayPlanning,birthdays:mergedBirthdays})};
+    guestRef.current=merged;guestConfirmedAtRef.current=live.asOf||new Date().toISOString();setGuests(merged);setGuestSource("LIVE");setGuestConfirmedAt(guestConfirmedAtRef.current);setGuestError(null);void persistGuestSnapshot(date,merged);
    }else{
     setGuestError(c.reason instanceof Error?c.reason.message:"Guest details unavailable.");
     if(guestRef.current){setGuests(guestRef.current);setGuestSource("SNAPSHOT");setGuestConfirmedAt(guestConfirmedAtRef.current);}
