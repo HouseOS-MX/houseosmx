@@ -15,7 +15,7 @@ export function OperatingDayRolloverBridge(){
         if(response.ok&&body?.briefPublished===true&&active)lastConfirmed=target;
       }catch{}finally{inFlight=false;}
     };
-    void tick();const timer=window.setInterval(()=>void tick(),5_000);
+    void tick();const timer=window.setInterval(()=>void tick(),30_000);
     return()=>{active=false;window.clearInterval(timer)};
   },[]);
   return null;
