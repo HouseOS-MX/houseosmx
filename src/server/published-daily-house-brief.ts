@@ -1,5 +1,5 @@
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
-import {readDailyBriefSnapshot,seedDailyBriefSnapshot,type DailyBriefGuestData,type DailyBriefTurnover} from "@/server/daily-house-brief-snapshot";
+import {readDailyBriefSnapshot,refreshDailyBriefSnapshotFromFreshSources,type DailyBriefGuestData,type DailyBriefTurnover} from "@/server/daily-house-brief-snapshot";
 import {getCloudbedsBirthdayHorizon} from "@/server/cloudbeds-birthday-horizon";
 import {getBirthdayPartyContexts,type BirthdayPartyContext} from "@/server/cloudbeds-travel-party";
 import {getRetainedControlQueue} from "@/server/control-engine";
@@ -149,16 +149,15 @@ function coreMorningPictureReady(date:string,core:Awaited<ReturnType<typeof read
 /**
  * Publishes one immutable morning brief for the 07:00 operating-day boundary.
  * 07:05 is only the earliest publication target, never a forced deadline.
- * The brief is not frozen until the required morning picture is ready and the
- * shared operational sources can be read successfully. Later operational
- * changes belong to the live house and never rewrite this morning record.
+ * Every publication attempt first force-refreshes the required Cloudbeds source
+ * domains and rejects pre-07:00 or stale fallback data. Shared operational
+ * sources must also be readable before the record is frozen.
  */
 export async function publishDailyBrief(date:string,actor="SYSTEM · 07:05+ Daily House Brief"){
  const existing=await readPublishedDailyBrief(date);
  if(existing)return existing;
 
- let core=await readDailyBriefSnapshot(date);
- if(!core)core=await seedDailyBriefSnapshot(date,"SYSTEM · Daily House Brief readiness snapshot");
+ const core=await refreshDailyBriefSnapshotFromFreshSources(date,"SYSTEM · Daily House Brief post-07:00 source snapshot");
  if(!coreMorningPictureReady(date,core))return null;
 
  const priorPlanning=(core.data.guests as DailyBriefGuestData&{birthdayPlanning?:Record<string,BirthdayPartyContext>}).birthdayPlanning??{};
@@ -181,7 +180,7 @@ export async function publishDailyBrief(date:string,actor="SYSTEM · 07:05+ Dail
   date,
   briefTime:"07:00",
   generatedAt:new Date().toISOString(),
-  sourceSnapshotGeneratedAt:core.generatedAt,
+  sourceSnapshotGeneratedAt:core.refreshedAt,
   data:{
    today:core.data.today,
    turnover:core.data.turnover,
