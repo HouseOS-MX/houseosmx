@@ -139,16 +139,18 @@ async function guestsFor(date:string,base:DailyBriefGuestData|null):Promise<Publ
 }
 
 /**
- * Publishes one immutable 07:00 morning brief for the operating date.
- * Once a published record exists it is never rewritten. Later operational
- * changes belong to the live house, not to the morning brief.
+ * Publishes one immutable morning brief for the operating date at 07:03,
+ * after the 07:00 operating-day rollover has had a three-minute settling
+ * window. The brief remains the canonical 07:00 morning record; once a
+ * published record exists it is never rewritten. Later operational changes
+ * belong to the live house, not to the morning brief.
  */
-export async function publishDailyBrief(date:string,actor="SYSTEM · 07:00 Daily House Brief"){
+export async function publishDailyBrief(date:string,actor="SYSTEM · 07:03 Daily House Brief"){
  const existing=await readPublishedDailyBrief(date);
  if(existing)return existing;
 
  let core=await readDailyBriefSnapshot(date);
- if(!core)core=await seedDailyBriefSnapshot(date,"SYSTEM · 07:00 Daily House Brief source snapshot");
+ if(!core)core=await seedDailyBriefSnapshot(date,"SYSTEM · 07:03 Daily House Brief source snapshot");
  if(!core)return null;
 
  const priorPlanning=(core.data.guests as (DailyBriefGuestData&{birthdayPlanning?:Record<string,BirthdayPartyContext>})|null)?.birthdayPlanning??{};
@@ -159,7 +161,7 @@ export async function publishDailyBrief(date:string,actor="SYSTEM · 07:00 Daily
   guestsFor(date,core.data.guests).catch(()=>core?.data.guests?{...core.data.guests,birthdayPlanning:priorPlanning}:null),
  ]);
  const tools=toolsState(toolsDocument?.state);
- const officialGeneratedAt=`${date}T07:00:00-06:00`;
+ const officialGeneratedAt=`${date}T07:03:00-06:00`;
  const published:PublishedDailyHouseBrief={
   version:1,
   date,
