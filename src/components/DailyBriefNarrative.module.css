@@ -1,0 +1,25 @@
+.pageWrap{padding:0 0 34px;}
+.backdrop{position:fixed;inset:0;z-index:15000;background:rgba(20,20,17,.5);display:grid;place-items:center;padding:14px;}
+.sheet{width:min(980px,100%);background:var(--paper,#f7f4ee);color:var(--ink,#191915);border:1px solid var(--line,#c8c3b9);border-radius:18px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.08);}
+.modalSheet{max-height:92vh;overflow:auto;box-shadow:0 28px 90px rgba(0,0,0,.26);}
+.header{position:sticky;top:0;z-index:3;background:var(--paper,#f7f4ee);display:flex;justify-content:space-between;gap:18px;align-items:flex-start;padding:20px 22px 17px;border-bottom:1px solid var(--line,#c8c3b9);}
+.eyebrow{font:700 8px var(--mono);letter-spacing:.12em;text-transform:uppercase;opacity:.55;}
+.header h1{font-size:29px;line-height:1.05;letter-spacing:-.035em;margin:5px 0 4px;}
+.meta{font:8px var(--mono);text-transform:uppercase;opacity:.55;}
+.close{border:1px solid var(--line,#c8c3b9);background:transparent;border-radius:999px;width:38px;height:38px;font-size:18px;cursor:pointer;color:inherit;flex:0 0 auto;}
+.content{padding:2px 22px 26px;}
+.weather{padding:14px 0 4px;}
+.intro{padding:16px 0 20px;font-size:15px;line-height:1.68;}
+.intro p{margin:0 0 10px;}.intro p:last-child{margin:0;}
+.section{padding:19px 0;border-top:1px solid var(--line,#d2cdc4);}
+.sectionTitle{font:700 9px var(--mono);letter-spacing:.1em;text-transform:uppercase;margin-bottom:10px;opacity:.58;}
+.sectionBody{font-size:14px;line-height:1.66;max-width:900px;}
+.sectionBody p{margin:0 0 12px;}.sectionBody p:last-child{margin-bottom:0;}
+.guestMoment,.program{padding:0 0 4px;}.guestMoment+.guestMoment,.program+.program{padding-top:14px;border-top:1px dashed var(--line,#d2cdc4);}
+.departmentLine{display:block;margin:3px 0;}
+.coverageLine{margin-bottom:5px!important;}
+.finalQuestion{font-size:18px;margin-top:18px!important;}
+.evidence{margin-top:6px;border-top:1px solid var(--line,#d2cdc4);padding-top:16px;font-size:10px;line-height:1.5;opacity:.68;}
+.evidence summary{cursor:pointer;font:700 9px var(--mono);letter-spacing:.08em;text-transform:uppercase;}
+.evidence div{padding-top:10px;}.evidence p{margin:0 0 7px;}.evidence a{color:inherit;font-weight:700;text-decoration:none;}
+@media(max-width:760px){.backdrop{padding:0}.sheet{border-radius:0}.modalSheet{max-height:100vh;height:100vh}.header{padding:16px}.header h1{font-size:24px}.content{padding:0 16px 22px}.sectionBody{font-size:13px}.intro{font-size:14px}}
