@@ -5,6 +5,7 @@ import {operatingDateFor,rolloverRuntimeState} from "@/domain/operating-day";
 import {appendAuditLedger,changedTopLevelKeys} from "@/server/audit-ledger";
 import {resolvedAccessProfileForUser} from "@/server/access-control";
 import {getSharedDocument,saveSharedDocument,sessionUser} from "@/server/house-store";
+import {publishDailyBrief} from "@/server/published-daily-house-brief";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -16,20 +17,34 @@ async function authorizedUser(){
   return user;
 }
 
+async function ensureMorningBrief(targetDate:string){
+  try{return Boolean(await publishDailyBrief(targetDate,"SYSTEM · Operating-day 07:00 publisher"));}catch{return false;}
+}
+
 export async function POST(){
   const user=await authorizedUser();if(!user)return Response.json({error:"Unauthorized"},{status:401});
   const targetDate=operatingDateFor();
   for(let attempt=0;attempt<2;attempt++){
     const current=await getSharedDocument("house");
-    if(!current?.state)return Response.json({ok:true,operatingDate:targetDate,rolledOver:false,reason:"HOUSE_STATE_NOT_INITIALIZED"},{headers:{"cache-control":"no-store"}});
+    if(!current?.state){
+      const briefPublished=await ensureMorningBrief(targetDate);
+      if(!briefPublished)return Response.json({ok:false,operatingDate:targetDate,rolledOver:false,reason:"HOUSE_STATE_NOT_INITIALIZED",briefPublished:false},{status:503,headers:{"cache-control":"no-store"}});
+      return Response.json({ok:true,operatingDate:targetDate,rolledOver:false,reason:"HOUSE_STATE_NOT_INITIALIZED",briefPublished:true},{headers:{"cache-control":"no-store"}});
+    }
     const state=current.state as RuntimeState;
-    if(state.operatingDate===targetDate)return Response.json({ok:true,operatingDate:targetDate,rolledOver:false},{headers:{"cache-control":"no-store"}});
+    if(state.operatingDate===targetDate){
+      const briefPublished=await ensureMorningBrief(targetDate);
+      if(!briefPublished)return Response.json({ok:false,operatingDate:targetDate,rolledOver:false,briefPublished:false,reason:"BRIEF_SOURCE_NOT_READY"},{status:503,headers:{"cache-control":"no-store"}});
+      return Response.json({ok:true,operatingDate:targetDate,rolledOver:false,briefPublished:true},{headers:{"cache-control":"no-store"}});
+    }
     const next=rolloverRuntimeState(state,targetDate);
     const result=await saveSharedDocument("house",next,current.revision,"House OS");
     if(!result.ok)continue;
     const changed=changedTopLevelKeys(state,next);
     try{await appendAuditLedger({actor:"House OS",action:"OPERATING_DAY_ROLLOVER",scope:"house",target:targetDate,changedKeys:changed,source:"HOUSE_OS",beforeRevision:current.revision,afterRevision:result.document.revision,note:`07:00 Mexico City operating-day boundary triggered while ${user.displayName} had House OS open.`});}catch{}
-    return Response.json({ok:true,operatingDate:targetDate,rolledOver:true,previousOperatingDate:state.operatingDate,revision:result.document.revision},{headers:{"cache-control":"no-store"}});
+    const briefPublished=await ensureMorningBrief(targetDate);
+    if(!briefPublished)return Response.json({ok:false,operatingDate:targetDate,rolledOver:true,previousOperatingDate:state.operatingDate,revision:result.document.revision,briefPublished:false,reason:"BRIEF_SOURCE_NOT_READY"},{status:503,headers:{"cache-control":"no-store"}});
+    return Response.json({ok:true,operatingDate:targetDate,rolledOver:true,previousOperatingDate:state.operatingDate,revision:result.document.revision,briefPublished:true},{headers:{"cache-control":"no-store"}});
   }
   return Response.json({error:"House state changed during rollover. House OS will retry automatically."},{status:409,headers:{"cache-control":"no-store"}});
 }
