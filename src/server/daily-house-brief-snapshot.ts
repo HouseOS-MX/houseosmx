@@ -1,5 +1,7 @@
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {cloudbedsDepartureSubjects,reconcileCloudbedsTodaySnapshot} from "@/server/cloudbeds-departures";
+import {getCanonicalCloudbedsGuests,getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
+import {birthdayHorizonEnd,mergeBirthdayContinuity} from "@/lib/guest-birthday-continuity";
 import type {CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import type {CloudbedsGuestIntelligence,GuestNationalitySummary} from "@/server/cloudbeds-guest-intelligence";
 
@@ -25,6 +27,9 @@ type NationalityCanonical={date?:string;nationalities:GuestNationalitySummary};
 export function mexicoOperatingDate(){
  return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 }
+
+/** Mexico City no longer observes DST; 07:00 local is 13:00 UTC. */
+export function morningBoundaryIso(date:string){return `${date}T13:00:00.000Z`;}
 
 function storedCanonical<T>(value:unknown):StoredCanonical<T>|null{
  if(!value||typeof value!=="object"||Array.isArray(value))return null;
@@ -93,10 +98,39 @@ export async function saveDailyBriefSnapshot(date:string,data:DailyBriefData,act
 }
 
 /**
- * Creates the first Daily Brief entirely from House OS canonical storage.
- * It does not call Cloudbeds, DOB enrichment, travel-party lookup, or birthday
- * profile endpoints. Those richer sources may refresh later without blocking
- * the brief from opening.
+ * Force-refreshes the two Cloudbeds source domains needed for the morning
+ * operating picture. A same-date cache from before the 07:00 boundary is not
+ * sufficient: both source synchronizations must be LIVE and at/after 07:00.
+ */
+export async function refreshDailyBriefSnapshotFromFreshSources(date:string,actor="SYSTEM · Daily House Brief fresh source snapshot"){
+ const prior=await readDailyBriefSnapshot(date);
+ let todayResult,guestResult;
+ try{
+  [todayResult,guestResult]=await Promise.all([getCanonicalCloudbedsToday(true),getCanonicalCloudbedsGuests(true)]);
+ }catch{return null;}
+ const boundary=Date.parse(morningBoundaryIso(date));
+ const todaySynced=Date.parse(todayResult.sync.syncedAt),guestSynced=Date.parse(guestResult.sync.syncedAt);
+ if(todayResult.sync.freshness!=="LIVE"||guestResult.sync.freshness!=="LIVE")return null;
+ if(!Number.isFinite(todaySynced)||!Number.isFinite(guestSynced)||todaySynced<boundary||guestSynced<boundary)return null;
+ if(todayResult.data.date!==date||guestResult.data.date!==date)return null;
+
+ const today=reconcileCloudbedsTodaySnapshot(todayResult.data);
+ const turnover=turnoverFromToday(today);
+ const guests=compactGuestData(guestResult.data,today,null);
+ guests.upcomingBirthdays=mergeBirthdayContinuity({
+  liveBirthdays:guests.upcomingBirthdays,
+  liveGuests:guestResult.data.guests,
+  priorBirthdays:prior?.data.guests?.upcomingBirthdays??[],
+  operatingDate:date,
+  horizonEnd:birthdayHorizonEnd(date,guests.birthdayHorizonDays),
+ });
+ return saveDailyBriefSnapshot(date,{today,turnover,guests},actor);
+}
+
+/**
+ * Legacy bootstrap used outside the immutable publisher. The 07:05 publisher
+ * does not trust this path for readiness; it uses the forced fresh-source path
+ * above so a pre-07:00 canonical cache can never become the morning record.
  */
 export async function seedDailyBriefSnapshot(date:string,actor="SYSTEM · Daily House Brief seed"){
  const existing=await readDailyBriefSnapshot(date);
