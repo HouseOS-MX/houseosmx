@@ -108,19 +108,15 @@ function coverageFor(date:string,tools:Partial<ToolsState>){
 }
 
 async function exceptionsFor():Promise<PublishedException[]>{
- const [threeSResult,controlResult]=await Promise.allSettled([getThreeSOverview(),getRetainedControlQueue()]);
+ const [threeS,control]=await Promise.all([getThreeSOverview(),getRetainedControlQueue()]);
  const out:PublishedException[]=[];
- if(threeSResult.status==="fulfilled"){
-  for(const signal of threeSResult.value.signals){
-   if(signal.severity!=="ATTENTION"&&signal.severity!=="CRITICAL"&&signal.polarity!=="STRENGTH")continue;
-   out.push({id:signal.id,kind:"SIGNAL",title:signal.title,summary:signal.summary,owner:null,deadline:null});
-  }
+ for(const signal of threeS.signals){
+  if(signal.severity!=="ATTENTION"&&signal.severity!=="CRITICAL"&&signal.polarity!=="STRENGTH")continue;
+  out.push({id:signal.id,kind:"SIGNAL",title:signal.title,summary:signal.summary,owner:null,deadline:null});
  }
- if(controlResult.status==="fulfilled"){
-  for(const item of controlResult.value.items){
-   if(item.priority!=="CRITICAL"&&item.priority!=="HIGH"&&item.escalation.level==="NONE")continue;
-   out.push({id:item.id,kind:"CONTROL",title:item.observation,summary:item.requiredOutcome||null,owner:item.owner||null,deadline:item.deadline||null});
-  }
+ for(const item of control.items){
+  if(item.priority!=="CRITICAL"&&item.priority!=="HIGH"&&item.escalation.level==="NONE")continue;
+  out.push({id:item.id,kind:"CONTROL",title:item.observation,summary:item.requiredOutcome||null,owner:item.owner||null,deadline:item.deadline||null});
  }
  return out.slice(0,8);
 }
@@ -138,40 +134,54 @@ async function guestsFor(date:string,base:DailyBriefGuestData|null):Promise<Publ
  return{...base,upcomingBirthdays,birthdayPlanning:{...priorPlanning,...livePlanning}};
 }
 
+function coreMorningPictureReady(date:string,core:Awaited<ReturnType<typeof readDailyBriefSnapshot>>){
+ if(!core||core.date!==date)return false;
+ const {today,turnover,guests}=core.data;
+ if(!today||!turnover||!guests)return false;
+ if(today.date!==date||turnover.date!==date||guests.date!==date)return false;
+ return true;
+}
+
 /**
- * Publishes one immutable morning brief for the operating date at 07:03,
- * after the 07:00 operating-day rollover has had a three-minute settling
- * window. The brief remains the canonical 07:00 morning record; once a
- * published record exists it is never rewritten. Later operational changes
- * belong to the live house, not to the morning brief.
+ * Publishes one immutable morning brief for the 07:00 operating-day boundary.
+ * 07:05 is only the earliest publication target, never a forced deadline.
+ * The brief is not frozen until the required morning picture is ready and the
+ * shared operational sources can be read successfully. Later operational
+ * changes belong to the live house and never rewrite this morning record.
  */
-export async function publishDailyBrief(date:string,actor="SYSTEM · 07:03 Daily House Brief"){
+export async function publishDailyBrief(date:string,actor="SYSTEM · 07:05+ Daily House Brief"){
  const existing=await readPublishedDailyBrief(date);
  if(existing)return existing;
 
  let core=await readDailyBriefSnapshot(date);
- if(!core)core=await seedDailyBriefSnapshot(date,"SYSTEM · 07:03 Daily House Brief source snapshot");
- if(!core)return null;
+ if(!core)core=await seedDailyBriefSnapshot(date,"SYSTEM · Daily House Brief readiness snapshot");
+ if(!coreMorningPictureReady(date,core))return null;
 
- const priorPlanning=(core.data.guests as (DailyBriefGuestData&{birthdayPlanning?:Record<string,BirthdayPartyContext>})|null)?.birthdayPlanning??{};
- const [toolsDocument,guestMomentsDocument,exceptions,guests]=await Promise.all([
-  getSharedDocument("tools").catch(()=>null),
-  getSharedDocument("guest-moments").catch(()=>null),
-  exceptionsFor().catch(()=>[]),
-  guestsFor(date,core.data.guests).catch(()=>core?.data.guests?{...core.data.guests,birthdayPlanning:priorPlanning}:null),
- ]);
+ const priorPlanning=(core.data.guests as DailyBriefGuestData&{birthdayPlanning?:Record<string,BirthdayPartyContext>}).birthdayPlanning??{};
+ let toolsDocument,guestMomentsDocument,exceptions:PublishedException[],guests:PublishedGuestData|null;
+ try{
+  [toolsDocument,guestMomentsDocument,exceptions,guests]=await Promise.all([
+   getSharedDocument("tools"),
+   getSharedDocument("guest-moments"),
+   exceptionsFor(),
+   guestsFor(date,core.data.guests),
+  ]);
+ }catch{
+  return null;
+ }
+ if(!guests)return null;
+
  const tools=toolsState(toolsDocument?.state);
- const officialGeneratedAt=`${date}T07:03:00-06:00`;
  const published:PublishedDailyHouseBrief={
   version:1,
   date,
   briefTime:"07:00",
-  generatedAt:officialGeneratedAt,
+  generatedAt:new Date().toISOString(),
   sourceSnapshotGeneratedAt:core.generatedAt,
   data:{
    today:core.data.today,
    turnover:core.data.turnover,
-   guests,
+   guests:{...guests,birthdayPlanning:{...priorPlanning,...guests.birthdayPlanning}},
    guestMoments:normalizeGuestMomentState(guestMomentsDocument?.state),
    programming:programmingFor(date,tools),
    coverage:coverageFor(date,tools),
