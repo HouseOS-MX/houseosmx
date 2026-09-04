@@ -24,34 +24,46 @@ export type BirthdayPreparationCandidate={
   guestName:string;
   checkIn:string|null;
   birthdayDate:string;
-  party:BirthdayPartyContext|null;
+  cloudbedsPartySize:number|null;
+  cloudbedsContext:BirthdayPartyContext["travelParty"];
 };
 
-export function birthdayPreparationGuestRefs(date:string,guests:Awaited<ReturnType<typeof getCanonicalCloudbedsGuests>>["data"]){
+export function birthdayPreparationCandidates(
+  date:string,
+  guests:Awaited<ReturnType<typeof getCanonicalCloudbedsGuests>>["data"],
+  contexts:Record<string,BirthdayPartyContext>={},
+):BirthdayPreparationCandidate[]{
   return guests.upcomingBirthdays
     .filter(guest=>guest.birthdayInDays===1&&dateOnly(guest.checkIn)===date&&Boolean(guest.birthdayDate))
-    .map(guest=>({reservationID:guest.reservationID,guestID:guest.guestID,guestName:guest.guestName,checkIn:guest.checkIn,birthdayDate:guest.birthdayDate!}));
+    .map(guest=>{
+      const context=contexts[`${guest.reservationID}:${guest.guestID||guest.guestName}`];
+      return{
+        reservationID:guest.reservationID,
+        guestID:guest.guestID,
+        guestName:guest.guestName,
+        checkIn:guest.checkIn,
+        birthdayDate:guest.birthdayDate!,
+        cloudbedsPartySize:context?.partySize??null,
+        cloudbedsContext:context?.travelParty??"UNKNOWN",
+      };
+    });
 }
-
-function partyKey(candidate:Pick<BirthdayPreparationCandidate,"reservationID"|"guestID"|"guestName">){return `${candidate.reservationID}:${candidate.guestID||candidate.guestName}`;}
 
 function buildRequirement(date:string,candidate:BirthdayPreparationCandidate,existing?:Requirement|null):Requirement{
   const stamp=new Date().toISOString();
   const identity=candidate.guestID||candidate.reservationID;
   const sourceRef=`${CONTROL_PREFIX}:${date}:${candidate.reservationID}:${identity}`;
   const key=requirementKey({propertyId:PROPERTY_ID,source:"GUEST",sourceRef,subjectType:"RESERVATION",subjectId:candidate.reservationID});
-  const sourceContext=candidate.party?.travelParty==="SOLO"
-    ?"According to Cloudbeds, this is a solo reservation. That tells us how the guest booked; it does not necessarily tell us how they are traveling or what kind of experience they would enjoy. Human verification is pending arrival."
-    :candidate.party?.travelParty==="PAIR"
-      ?"According to Cloudbeds, this reservation is for two guests. Verify the actual social context on arrival."
-      :candidate.party?.travelParty==="GROUP"
-        ?`According to Cloudbeds, this reservation is for a group of ${candidate.party.partySize} guests. Verify the actual social context on arrival.`
-        :"Cloudbeds does not give us enough confidence about the travel-party context yet. Verify it naturally on arrival.";
-  const groupInstruction=candidate.party?.travelParty==="PAIR"||candidate.party?.travelParty==="GROUP"
-    ?" If the birthday guest is traveling with others, discreetly identify one appropriate person in the group who knows them. Speak with that person without the birthday guest present and learn what they would actually enjoy or dislike. Do not recruit the whole group before understanding the person."
-    :" If the guest arrives with, meets, or naturally joins people despite the reservation context, identify one appropriate person who knows them and use that conversation as additional evidence when useful.";
-  const observation=`Birthday preparation · ${candidate.guestName} · arriving today · birthday tomorrow. ${sourceContext} Front Desk observes first: do they actually arrive alone, meet friends here, already know other guests, appear quiet/private, open, or immediately social? Activities and Bar continue the same observation if they naturally interact later.${groupInstruction} Group input is evidence, not unquestioned fact. Do not promise a celebration.`;
-  const requiredOutcome="By this evening record FACT: what Cloudbeds said, what we observed, and any relevant group input; RECOMMENDATION: what kind of birthday fits the person; PLAN: what must be prepared tonight; OWNER: one named person for each piece; READY BY: tomorrow before the agreed time. If a personalized poster may fit, collect the inputs today: preferred/correct name, language, useful personal detail or tone, who should sign it, placement, print size/printer availability, designer/print owner, ready-by time, and a natural photo only with the guest's knowledge and permission. A group photo is acceptable when it is more natural and everyone pictured knows the photo is being taken. Never use a candid image or pull a photo from social media without permission.";
+  const sourceContext=candidate.cloudbedsContext==="SOLO"
+    ?"According to Cloudbeds this is a solo reservation. That tells us how the guest booked; it does not necessarily tell us how they are traveling or what kind of experience they would enjoy. Verify the real context on arrival."
+    :candidate.cloudbedsContext==="PAIR"
+      ?"According to Cloudbeds this reservation has two guests. Treat that as useful source context and verify the real social context on arrival."
+      :candidate.cloudbedsContext==="GROUP"
+        ?`According to Cloudbeds this is a group reservation${candidate.cloudbedsPartySize?` for ${candidate.cloudbedsPartySize}`:""}. Treat that as useful source context and verify the real social context on arrival.`
+        :"Cloudbeds does not currently give us a reliable party-size answer for this reservation. Learn the real context on arrival.";
+  const groupInstruction=" If the guest is with a group, discreetly identify one appropriate person who knows them and speak with that person without the birthday guest present. Learn what the guest would actually enjoy or dislike. Do not recruit the whole group before understanding the person. Group input is evidence, not unquestioned fact.";
+  const observation=`Birthday preparation · ${candidate.guestName} · arriving today · birthday tomorrow. ${sourceContext} Front Desk observes first: are they actually alone, meeting friends here, already connected with guests, quiet/private, open, or immediately social? Activities and Bar continue the same observation if they naturally interact later.${groupInstruction} Do not promise a celebration.`;
+  const requiredOutcome="By this evening record FACT: what we observed and what Cloudbeds said; RECOMMENDATION: what kind of birthday fits the guest; PLAN: what must be prepared tonight; OWNER: one named person for each piece; READY BY: tomorrow before the agreed time. If a personalized poster may fit, collect the inputs today: preferred/correct name, language, useful personal detail or tone, who should sign it, placement, print size/printer availability, designer/print owner, ready-by time, and a natural photo only with the guest's knowledge and permission. A group photo is acceptable when it is more natural and everyone pictured knows the photo is being taken. Never use a candid image or pull a photo from social media without permission.";
   if(existing&&terminalRequirementStatuses.has(existing.status))return existing;
   return{
     id:existing?.id||randomUUID(),
@@ -79,9 +91,9 @@ function buildRequirement(date:string,candidate:BirthdayPreparationCandidate,exi
 export async function refreshBirthdayPreparationControls(force=false){
   const canonical=await getCanonicalCloudbedsGuests(force);
   const date=canonical.data.date;
-  const refs=birthdayPreparationGuestRefs(date,canonical.data);
-  const partyContexts=await getBirthdayPartyContexts(refs).catch(()=>({} as Record<string,BirthdayPartyContext>));
-  const candidates:BirthdayPreparationCandidate[]=refs.map(ref=>({...ref,party:partyContexts[`${ref.reservationID}:${ref.guestID||ref.guestName}`]||null}));
+  const birthdayGuests=canonical.data.upcomingBirthdays.filter(guest=>guest.birthdayInDays===1&&dateOnly(guest.checkIn)===date&&Boolean(guest.birthdayDate));
+  const contexts=await getBirthdayPartyContexts(birthdayGuests.map(guest=>({reservationID:guest.reservationID,guestID:guest.guestID,guestName:guest.guestName}))).catch(()=>({}));
+  const candidates=birthdayPreparationCandidates(date,canonical.data,contexts);
   const requirements:Requirement[]=[];
   for(const candidate of candidates){
     const identity=candidate.guestID||candidate.reservationID;
@@ -104,7 +116,7 @@ export async function refreshBirthdayPreparationControls(force=false){
         personId:saved.assignedPersonId,
         actor:"SYSTEM · Guest birthday anticipation",
         correlationId:saved.key,
-        payload:{guestName:candidate.guestName,birthdayDate:candidate.birthdayDate,checkIn:candidate.checkIn,preparationDate:date,partyContext:candidate.party},
+        payload:{guestName:candidate.guestName,birthdayDate:candidate.birthdayDate,checkIn:candidate.checkIn,preparationDate:date,cloudbedsPartySize:candidate.cloudbedsPartySize,cloudbedsContext:candidate.cloudbedsContext},
       });
     }
   }
