@@ -5,6 +5,7 @@ import {getDeeperHouseReadModel} from "@/server/deeper-house";
 import {getRevenueStrategyReadModel} from "@/server/revenue-strategy";
 import {listOperationalEvents,listRequirements} from "@/server/binding-store";
 import {listAtlasMemories,saveAtlasMemory,type AtlasMemory} from "@/server/atlas-store";
+import {getThreeSOverview} from "@/server/three-s-read";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const object=(value:unknown)=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,any>:{};
@@ -14,9 +15,10 @@ const capped=(value:unknown,limit=80)=>Array.isArray(value)?value.slice(0,limit)
 export const atlasToolDefinitions=[
   {type:"function",name:"get_house_state",description:"Read the current canonical house state: operating date, room states, exceptions, guest cases, handovers and current runtime work. Use for questions about what is happening now.",parameters:{type:"object",properties:{},required:[],additionalProperties:false},strict:true},
   {type:"function",name:"get_deeper_house",description:"Read Deeper House interpretation: what House OS understands, what it is doing, recent changes, patterns and active required outcomes.",parameters:{type:"object",properties:{},required:[],additionalProperties:false},strict:true},
+  {type:"function",name:"get_three_s",description:"Read the House OS Three S intelligence model: raw Senses, active Signals, enduring Standards, and Requirements linked to Signals. Use when explaining what the house perceives, what evidence currently matters, why it matters, or what expectation governs it.",parameters:{type:"object",properties:{},required:[],additionalProperties:false},strict:true},
   {type:"function",name:"get_active_requirements",description:"Read all currently active canonical Requirements and their policy, status, ownership, verification and escalation state.",parameters:{type:"object",properties:{},required:[],additionalProperties:false},strict:true},
   {type:"function",name:"get_requirement",description:"Read one Requirement plus its operational event history by Requirement ID.",parameters:{type:"object",properties:{id:{type:"string"}},required:["id"],additionalProperties:false},strict:true},
-  {type:"function",name:"get_standard",description:"Find a published or draft Standard by ID or title text and return its exact configured policy/version.",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false},strict:true},
+  {type:"function",name:"get_standard",description:"Find an enduring House OS Standard or configured operational Standard by ID or title text and return its exact policy/version.",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false},strict:true},
   {type:"function",name:"get_room",description:"Read one room's configured identity, current room state/control, active Requirements and recent room history.",parameters:{type:"object",properties:{room_id:{type:"string"}},required:["room_id"],additionalProperties:false},strict:true},
   {type:"function",name:"get_guest_case",description:"Read one guest case by ID plus linked Requirements and recent history.",parameters:{type:"object",properties:{id:{type:"string"}},required:["id"],additionalProperties:false},strict:true},
   {type:"function",name:"get_person",description:"Find a House OS person by ID or name and return work-facing profile plus published schedule assignments. Never returns PINs or secrets.",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false},strict:true},
@@ -38,12 +40,20 @@ export async function executeAtlasTool(name:string,args:Record<string,unknown>,o
     return{property:{id:PROPERTY_ID,name:apapacho.name,bedCount:apapacho.bedCount,privateRoomCount:apapacho.privateRoomCount},operatingDate:runtime.operatingDate||null,roomCounts,exceptions:capped(runtime.exceptions).filter((row:any)=>row?.status!=="RESOLVED"),guestCases:capped(runtime.guestCases).filter((row:any)=>row?.status!=="RESOLVED"),handovers:capped(runtime.handovers,10),runtimeTasks:capped(runtime.tasks).filter((row:any)=>!row?.status||!["VERIFIED"].includes(row.status))};
   }
   if(name==="get_deeper_house"){const model=await getDeeperHouseReadModel();return{asOf:model.asOf,metrics:model.metrics,understands:model.understands,doing:model.doing,changes:model.changes,patterns:model.patterns,requirements:model.requirements.slice(0,30)};}
+  if(name==="get_three_s"){
+    const model=await getThreeSOverview();
+    return{senses:model.senses,signals:model.signals,standards:model.standards,signalRequirements:model.signalRequirements};
+  }
   if(name==="get_active_requirements")return getRetainedControlQueue();
   if(name==="get_requirement"){
     const id=clean(args.id);const rows=await listRequirements({propertyId:PROPERTY_ID,limit:1000});const requirement=rows.find(row=>row.id===id)||null;return{requirement,events:requirement?await listOperationalEvents({requirementId:id,limit:60}):[]};
   }
   if(name==="get_standard"){
-    const query=clean(args.query).toLowerCase(),tools=object((await getSharedDocument("tools"))?.state);const standards=capped(tools.standards,500).filter((row:any)=>clean(row?.id).toLowerCase()===query||clean(row?.title).toLowerCase().includes(query));return standards.slice(0,20);
+    const query=clean(args.query).toLowerCase();
+    const intelligence=await getThreeSOverview();
+    const enduring=intelligence.standards.filter(row=>row.id.toLowerCase()===query||row.standard_key.toLowerCase()===query||row.title.toLowerCase().includes(query));
+    const tools=object((await getSharedDocument("tools"))?.state);const configured=capped(tools.standards,500).filter((row:any)=>clean(row?.id).toLowerCase()===query||clean(row?.title).toLowerCase().includes(query));
+    return{enduringStandards:enduring.slice(0,20),configuredStandards:configured.slice(0,20)};
   }
   if(name==="get_room"){
     const raw=clean(args.room_id),roomId=raw.startsWith("room-")?raw:`room-${raw.replace(/^0+/,"")}`;const runtime=object((await getSharedDocument("house"))?.state);const config=apapacho.rooms.find(row=>row.id===roomId)||null;const requirements=(await listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000})).filter(row=>row.roomId===roomId||row.subjectId===roomId);return{roomId,config,state:object(runtime.rooms)[roomId]||"UNKNOWN",control:object(runtime.roomControls)[roomId]||null,requirements,events:await listOperationalEvents({entityType:"ROOM",entityId:roomId,limit:40})};
