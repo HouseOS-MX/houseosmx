@@ -1,1 +1,1 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","crons":[{"path":"/api/cron/daily-house-brief","schedule":"5-55/5 13 * * *"},{"path":"/api/cron/daily-house-brief","schedule":"*/15 14-16 * * *"}]}
+{"$schema":"https://openapi.vercel.sh/vercel.json","crons":[{"path":"/api/cron/daily-house-brief","schedule":"5 13 * * *"}]}
