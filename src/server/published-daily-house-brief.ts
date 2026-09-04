@@ -127,14 +127,15 @@ async function exceptionsFor():Promise<PublishedException[]>{
 
 async function guestsFor(date:string,base:DailyBriefGuestData|null):Promise<PublishedGuestData|null>{
  if(!base)return null;
+ const priorPlanning=(base as DailyBriefGuestData&{birthdayPlanning?:Record<string,BirthdayPartyContext>}).birthdayPlanning??{};
  const horizonEnd=addDays(date,Math.max(0,(base.birthdayHorizonDays||7)-1));
  const enriched=await getCloudbedsBirthdayHorizon(date,horizonEnd).catch(()=>null);
  const birthdays=new Map<string,DailyBriefGuestData["upcomingBirthdays"][number]>();
  for(const guest of base.upcomingBirthdays??[])birthdays.set(birthdayKey(guest),guest);
  for(const guest of enriched?.upcomingBirthdays??[])birthdays.set(birthdayKey(guest),guest);
  const upcomingBirthdays=[...birthdays.values()].sort((a,b)=>(a.birthdayDate||"").localeCompare(b.birthdayDate||"")||a.guestName.localeCompare(b.guestName));
- const birthdayPlanning=await getBirthdayPartyContexts(upcomingBirthdays).catch(()=>({}));
- return{...base,upcomingBirthdays,birthdayPlanning};
+ const livePlanning=await getBirthdayPartyContexts(upcomingBirthdays).catch(()=>({}));
+ return{...base,upcomingBirthdays,birthdayPlanning:{...priorPlanning,...livePlanning}};
 }
 
 /**
@@ -150,19 +151,20 @@ export async function publishDailyBrief(date:string,actor="SYSTEM · 07:00 Daily
  if(!core)core=await seedDailyBriefSnapshot(date,"SYSTEM · 07:00 Daily House Brief source snapshot");
  if(!core)return null;
 
+ const priorPlanning=(core.data.guests as (DailyBriefGuestData&{birthdayPlanning?:Record<string,BirthdayPartyContext>})|null)?.birthdayPlanning??{};
  const [toolsDocument,guestMomentsDocument,exceptions,guests]=await Promise.all([
   getSharedDocument("tools").catch(()=>null),
   getSharedDocument("guest-moments").catch(()=>null),
   exceptionsFor().catch(()=>[]),
-  guestsFor(date,core.data.guests).catch(()=>core?.data.guests?{...core.data.guests,birthdayPlanning:{}}:null),
+  guestsFor(date,core.data.guests).catch(()=>core?.data.guests?{...core.data.guests,birthdayPlanning:priorPlanning}:null),
  ]);
  const tools=toolsState(toolsDocument?.state);
- const now=new Date().toISOString();
+ const officialGeneratedAt=`${date}T07:00:00-06:00`;
  const published:PublishedDailyHouseBrief={
   version:1,
   date,
   briefTime:"07:00",
-  generatedAt:now,
+  generatedAt:officialGeneratedAt,
   sourceSnapshotGeneratedAt:core.generatedAt,
   data:{
    today:core.data.today,
