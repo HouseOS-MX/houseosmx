@@ -96,8 +96,8 @@ describe("W3.12 production foundation hardening",()=>{
   expect(read("src/app/operations/page.tsx")).toContain("NOT_AVAILABLE_YET");
  });
 
- it("rejects obvious demo/mock production-value identifiers from production UI source",()=>{
-  const files=[...sourceFiles("src/app/operations"),...sourceFiles("src/app/owner"),...sourceFiles("src/components")];
+ it("rejects obvious demo/mock production-value identifiers across operating, Front Desk, owner and Tools UI source",()=>{
+  const files=[...sourceFiles("src/app/operations"),...sourceFiles("src/app/app"),...sourceFiles("src/app/owner"),...sourceFiles("src/app/tools"),...sourceFiles("src/components")];
   const violations:string[]=[];
   for(const path of files){
    const source=read(path);
