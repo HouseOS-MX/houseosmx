@@ -3,10 +3,12 @@ import type {ControlItem,ControlStatus,ControlSource} from "@/domain/control-ite
 import type {ControlAcknowledgement} from "@/domain/escalation";
 import {appendAuditLedger} from "@/server/audit-ledger";
 import {evaluateRequirementEscalation,getRequirementQueue} from "@/server/requirement-engine";
-import type {Requirement,RequirementStatus} from "@/domain/requirement";
+import {activeRequirement,type Requirement,type RequirementStatus} from "@/domain/requirement";
+import {applyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 import {appendOperationalEvent,listRequirements} from "@/server/binding-store";
 import {refreshGuestDataCompletenessControl} from "@/server/guest-data-completeness-control";
 import {refreshBirthdayPreparationControls} from "@/server/guest-birthday-preparation-control";
+import {reconcileRequirementLifecycleControls} from "@/server/requirement-lifecycle-reconciler";
 
 const PROPERTY_ID="8335835769864192";
 type ControlState={acknowledgements:Record<string,ControlAcknowledgement>};
@@ -35,8 +37,10 @@ export async function getRetainedControlQueue():Promise<ControlQueue>{
 export async function getControlQueue():Promise<ControlQueue>{
   await Promise.allSettled([refreshGuestDataCompletenessControl(),refreshBirthdayPreparationControls()]);
   const [houseDoc,controlDoc,requirements]=await Promise.all([getSharedDocument("house"),getSharedDocument("control"),getRequirementQueue()]);
+  const lifecycle=await reconcileRequirementLifecycleControls(requirements);
+  const effective=requirements.map(requirement=>applyRequirementLifecycle(requirement,lifecycle.controls[requirement.id])).filter(activeRequirement);
   const control=normalizeControl(controlDoc?.state);
-  return controlQueueFromRequirements(requirements,{houseRevision:houseDoc?.revision||0,controlRevision:controlDoc?.revision||0,acknowledgements:control.acknowledgements});
+  return controlQueueFromRequirements(effective,{houseRevision:houseDoc?.revision||0,controlRevision:controlDoc?.revision||0,acknowledgements:control.acknowledgements});
 }
 
 export async function acknowledgeControl(controlId:string,user:StoredUser,note?:string){
