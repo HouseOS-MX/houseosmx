@@ -1,4 +1,5 @@
 import {cookies} from "next/headers";
+import {normalizeCloudbedsWorkRecord} from "@/domain/cloudbeds-work";
 import {getSharedDocument,listAllUsers,saveSharedDocument,sessionUser} from "@/server/house-store";
 import {permissionDenied,resolvedAccessProfileForUser} from "@/server/access-control";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
@@ -8,6 +9,7 @@ import {preserveCanonicalPeopleIdentity} from "@/domain/people-identity-guard";
 import {mirrorLateCheckoutApprovals} from "@/server/late-checkout-approval";
 export const runtime="nodejs";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
+const housekeepingScope=/^housekeeping-\d{4}-\d{2}-\d{2}$/;
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
 async function authorize(scope:string,mode:"READ"|"WRITE"){
   const user=await actor();
@@ -20,6 +22,23 @@ async function authorize(scope:string,mode:"READ"|"WRITE"){
 }
 const project=(scope:string,state:unknown,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>)=>scope==="house"?projectHouseState(state,profile):state;
 const projectedDocument=(scope:string,document:Awaited<ReturnType<typeof getSharedDocument>>,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>)=>document?{...document,state:project(scope,document.state,profile)}:{scope,revision:0,state:null,updatedAt:null,updatedBy:null};
+
+/** Human housekeeping state transitions are server-owned so lifecycle clocks,
+ * permissions, verification independence and Requirement history cannot be bypassed
+ * through the generic shared-state endpoint. VERIFIED -> OPEN remains allowed because
+ * it is a conservative source-truth invalidation, never a READY release.
+ */
+function housekeepingTransitionBypass(scope:string,before:unknown,after:unknown){
+  if(!housekeepingScope.test(scope))return null;
+  const previous=normalizeCloudbedsWorkRecord(before),next=normalizeCloudbedsWorkRecord(after);
+  for(const [id,state] of Object.entries(next)){
+    const prior=previous[id]?.status??"OPEN";
+    if(state.status===prior)continue;
+    if(prior==="VERIFIED"&&state.status==="OPEN")continue;
+    return `Housekeeping status transition ${prior} → ${state.status} for ${id} must use the canonical /api/housekeeping/work action path.`;
+  }
+  return null;
+}
 
 export async function GET(_request:Request,{params}:{params:Promise<{scope:string}>}){
   const {scope}=await params;
@@ -45,6 +64,8 @@ export async function PUT(request:Request,{params}:{params:Promise<{scope:string
     const authCodes=(await listAllUsers()).map(user=>user.userCode);
     nextState=preserveCanonicalPeopleIdentity(current?.state,body.state,{reservedUserCodes:authCodes});
   }
+  const transitionBypass=housekeepingTransitionBypass(scope,current?.state,nextState);
+  if(transitionBypass)return Response.json({error:transitionBypass},{status:409});
   let changed=changedTopLevelKeys(current?.state,nextState);
   let ignored:string[]=[];
   if(scope==="house"){
