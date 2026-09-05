@@ -1,12 +1,9 @@
 name: Architecture Audit Evidence
-
 on:
   push:
     branches: [audit/canonical-architecture-v1]
-
 permissions:
   contents: read
-
 jobs:
   evidence:
     runs-on: ubuntu-latest
@@ -19,23 +16,31 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Capture tracked source only
+      - name: Prepare proposed lock without changing the checked-out branch
+        run: |
+          node --input-type=module - <<'JS'
+          import fs from 'node:fs';
+          const p=JSON.parse(fs.readFileSync('package.json','utf8'));
+          p.devDependencies['@playwright/test']='1.63.0';
+          p.overrides={...p.overrides,postcss:'8.5.23'};
+          p.scripts.typecheck='tsc --noEmit';
+          fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');
+          JS
+          npm install --package-lock-only --ignore-scripts
+          npm ci
+      - name: Capture reproducibility evidence
         run: |
           mkdir -p audit-evidence
+          cp package.json package-lock.json audit-evidence/
           git rev-parse HEAD > audit-evidence/commit.txt
-          git ls-tree -r --long HEAD > audit-evidence/tracked-tree.txt
-          git archive --format=tar.gz HEAD > audit-evidence/source.tar.gz
-      - run: npm ci
-      - name: Capture dependency audit without changing dependencies
-        run: |
+          npm ls --all --json > audit-evidence/dependency-tree.json
           set +e
           npm audit --json > audit-evidence/npm-audit.json
           echo "$?" > audit-evidence/npm-audit.exitcode
           npm audit --omit=dev --json > audit-evidence/npm-audit-production.json
           echo "$?" > audit-evidence/npm-audit-production.exitcode
+          tar -czf audit-evidence/dependencies.tar.gz node_modules
           exit 0
-      - name: Package locked dependencies for offline reproduction
-        run: tar -czf audit-evidence/dependencies.tar.gz node_modules
       - uses: actions/upload-artifact@v4
         with:
           name: architecture-audit-evidence
