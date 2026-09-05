@@ -141,6 +141,11 @@ export interface MaintenanceTicket{
   requiredOutcome?:string;
   assignmentDue?:string;
   assignedAt?:string;
+  /** Optional operational provenance when Maintenance is created from another House OS obligation. */
+  sourceRequirementId?:string;
+  sourceWorkId?:string;
+  defectImpact?:"BLOCKING"|"NON_BLOCKING";
+  discoveredBy?:string;
 }
 
 export type ReportType="DAILY_HOUSE"|"WEEKLY_HOUSE"|"FINANCIAL"|"BAR"|"EVENT"|"STAFFING"|"GUEST_CARE"|"MONEY"|"STANDARDS"|"LEARNING";
