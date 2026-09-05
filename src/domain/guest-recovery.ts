@@ -1,5 +1,5 @@
 import type {GuestCase,GuestCaseStatus,GuestOperationalOutcome,GuestOutcome} from "@/domain/types";
-import type {RequirementStatus} from "@/domain/requirement";
+import type {RequirementStatus,RequirementVerification} from "@/domain/requirement";
 
 export type GuestRecoveryAction=
  |{type:"START_CARE"}
@@ -27,6 +27,23 @@ export function guestCaseRequirementStatus(caseRecord:GuestCase):RequirementStat
  if(caseRecord.status==="RESOLVED"||caseRecord.status==="FOLLOW_UP_PENDING")return"WAITING_VERIFICATION";
  if(caseRecord.status==="RECOVERY_IN_PROGRESS"||caseRecord.status==="WAITING_OPS")return"IN_PROGRESS";
  return"OPEN";
+}
+
+/**
+ * Source outcome and governed work are two independent gates. When the guest has
+ * explicitly confirmed recovery but a published Standard also requires checklist
+ * verification, retain the guest confirmation as verification evidence while the
+ * Requirement itself stays WAITING_VERIFICATION. This prevents a source-terminal
+ * state from disappearing from the active queue before governed work is checked.
+ */
+export function guestCaseRequirementProjection(caseRecord:GuestCase,requiresGovernedWork=false):{status:RequirementStatus;verification?:RequirementVerification}{
+ const sourceStatus=guestCaseRequirementStatus(caseRecord);
+ if(sourceStatus==="VERIFIED"){
+  const verification:RequirementVerification={result:"VERIFIED",verifiedAt:caseRecord.guestOutcomeAt||caseRecord.time,verifiedBy:caseRecord.guestOutcomeBy,reason:"Guest explicitly confirmed recovery"};
+  return{status:requiresGovernedWork?"WAITING_VERIFICATION":"VERIFIED",verification};
+ }
+ if(sourceStatus==="REJECTED")return{status:"REJECTED",verification:{result:"REJECTED",verifiedAt:caseRecord.guestOutcomeAt||caseRecord.time,verifiedBy:caseRecord.guestOutcomeBy,reason:caseRecord.followUpNote||"Guest explicitly reported that recovery was not achieved"}};
+ return{status:sourceStatus};
 }
 
 export function assertGuestRecoveryAction(caseRecord:GuestCase,action:GuestRecoveryAction){
