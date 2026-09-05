@@ -1,5 +1,6 @@
 import type {CloudbedsStay} from "@/server/cloudbeds";
 import {reconcileDepartureSubjects} from "@/domain/front-desk-controls";
+import {noShowSourceObservation} from "@/domain/front-desk-no-show";
 import type {CloudbedsEvidence} from "@/domain/cloudbeds-work";
 
 export type LateCheckoutOverride={checkoutMinute?:number};
@@ -25,9 +26,7 @@ export type ClosingReconciliationRecord={
   submissionId?:string;
 };
 
-const dateOnly=(value:string|null)=>value?.match(/^\d{4}-\d{2}-\d{2}/)?.[0]??null;
 const status=(value:string)=>value.trim().toLowerCase();
-const cancelled=new Set(["cancelled","canceled"]);
 const finite=(value:unknown)=>typeof value==="number"&&Number.isFinite(value)?value:null;
 const text=(value:unknown)=>typeof value==="string"&&value.trim()?value.trim():null;
 const record=(value:unknown):Record<string,unknown>|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null;
@@ -41,13 +40,7 @@ export function lateCheckoutSignals(input:{departures:CloudbedsStay[];inHouse:Cl
   });
 }
 
-export function isNoShowSignal(stay:CloudbedsStay,operatingDate:string){
-  const current=status(stay.status);
-  if(cancelled.has(current)||current==="checked_in"||current==="checked_out")return false;
-  if(current==="no_show"||current==="no-show"||current==="noshow")return true;
-  const checkIn=dateOnly(stay.checkIn);
-  return Boolean(checkIn&&checkIn<operatingDate);
-}
+export function isNoShowSignal(stay:CloudbedsStay,operatingDate:string){return Boolean(noShowSourceObservation(stay,operatingDate));}
 
 export function currentAssignments(inHouse:CloudbedsStay[],observedAt:string){
   const rows:Record<string,AssignmentRecord>={};
