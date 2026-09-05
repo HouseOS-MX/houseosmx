@@ -1,0 +1,62 @@
+import {cookies} from "next/headers";
+import {hasPermission} from "@/config/access/permissions";
+import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
+import {cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
+import type {ToolsState} from "@/domain/tools";
+import {permissionDenied,resolvedAccessProfileForUser,userHasPermissionResolved} from "@/server/access-control";
+import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
+import {getSharedDocument,saveSharedDocument,sessionUser} from "@/server/house-store";
+import {getRequirementQueue} from "@/server/requirement-engine";
+import {applyRequirementLifecycleAction} from "@/server/requirement-lifecycle-service";
+import {getRequirementLifecycleControl} from "@/server/requirement-lifecycle-store";
+
+export const runtime="nodejs";
+export const dynamic="force-dynamic";
+
+type Action="START"|"SUBMIT";
+const actionPermission=(action:Action)=>action==="START"?"CLEANING_START" as const:"CLEANING_SUBMIT" as const;
+async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
+async function currentPersonId(userCode:string){const doc=await getSharedDocument("tools");if(!doc?.state||typeof doc.state!=="object"||Array.isArray(doc.state))return null;const tools=doc.state as Partial<ToolsState>;return(tools.people||[]).find(person=>person.userCode===userCode)?.id||null;}
+
+async function commitWorkState(date:string,workId:string,action:Action,actorName:string){
+ const scope=cloudbedsWorkScope(date);
+ for(let attempt=0;attempt<3;attempt++){
+  const currentDoc=await getSharedDocument(scope);const record=normalizeCloudbedsWorkRecord(currentDoc?.state);const current=record[workId]??{status:"OPEN",evidence:[]};
+  let next:CloudbedsWorkState;
+  if(action==="START"){
+   if(current.status!=="OPEN"&&current.status!=="REJECTED")throw new Error(`Turnover cannot start from ${current.status.replaceAll("_"," ")}.`);
+   next={...current,status:"IN_PROGRESS",rejectionReason:undefined,updatedAt:new Date().toISOString(),updatedBy:actorName};
+  }else{
+   if(current.status!=="IN_PROGRESS")throw new Error(`Turnover cannot be submitted from ${current.status.replaceAll("_"," ")}. Start the work first.`);
+   next={...current,status:"SUBMITTED",rejectionReason:undefined,updatedAt:new Date().toISOString(),updatedBy:actorName};
+  }
+  const saved=await saveSharedDocument(scope,{...record,[workId]:next},currentDoc?.revision||0,actorName);
+  if(saved.ok)return next;
+ }
+ throw new Error("Housekeeping work changed on another device. Try again.");
+}
+
+export async function POST(request:Request){
+ const user=await actor();if(!user)return Response.json({error:"Authentication required."},{status:401});
+ const body=await request.json().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return Response.json({error:"Housekeeping action body is required."},{status:400});
+ const row=body as Record<string,unknown>,date=typeof row.date==="string"?row.date.trim():"",workId=typeof row.workId==="string"?row.workId.trim():"",action=row.action==="START"||row.action==="SUBMIT"?row.action:null;
+ if(!date||!workId||!action)return Response.json({error:"date, workId and START or SUBMIT action are required."},{status:400});
+ const permission=actionPermission(action);if(!await userHasPermissionResolved(user,permission))return permissionDenied(permission);
+ const [queue,houseDoc,requirements,profile,personId]=await Promise.all([getCloudbedsOperationsQueue(),getSharedDocument("house"),getRequirementQueue(),resolvedAccessProfileForUser(user),currentPersonId(user.userCode)]);
+ if(queue.date!==date)return Response.json({error:`Housekeeping action is for operating date ${date}, but current Cloudbeds work is ${queue.date}. Refresh before acting.`},{status:409});
+ const item=[...queue.turnover,...queue.arrivalReadiness].find(candidate=>candidate.id===workId);if(!item||item.kind!=="TURNOVER"||item.ownerFunction!=="Cleaning")return Response.json({error:"This Cloudbeds record is not an active Cleaning turnover."},{status:404});
+ const guestCases=houseDoc?.state&&typeof houseDoc.state==="object"&&!Array.isArray(houseDoc.state)&&Array.isArray((houseDoc.state as Record<string,unknown>).guestCases)?(houseDoc.state as {guestCases:Parameters<typeof openBedBlockUnitIds>[0]}).guestCases:[];
+ const blocked=openBedBlockUnitIds(guestCases);if(item.roomID&&blocked.has(item.roomID))return Response.json({error:"This physical unit is blocked by a Front Desk bed-assignment discrepancy and cannot enter the cleaning/ready workflow until reconciled."},{status:409});
+ const requirement=requirements.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===workId);if(!requirement)return Response.json({error:"Canonical Requirement binding is unavailable for this turnover. House OS will not execute work outside the Requirement engine."},{status:409});
+ if(requirement.assignedPersonId&&personId!==requirement.assignedPersonId&&!(profile&&hasPermission(profile,"HOUSEKEEPING_REASSIGN")))return Response.json({error:"This turnover is assigned to another person."},{status:403});
+
+ if(action==="START"){
+  const control=await getRequirementLifecycleControl(requirement.id);
+  if(!control?.firstAcknowledgedAt)await applyRequirementLifecycleAction(requirement.id,{type:"ACKNOWLEDGE"},{id:user.id,name:user.displayName});
+  const afterAck=await getRequirementLifecycleControl(requirement.id);
+  if(!afterAck?.firstActionAt)await applyRequirementLifecycleAction(requirement.id,{type:"START_ACTION",action:`Housekeeping started physical turnover work · ${item.houseRoomName||item.roomName||item.roomID||item.id}`},{id:user.id,name:user.displayName});
+ }
+ const workState=await commitWorkState(date,workId,action,user.displayName);
+ const refreshed=await getRequirementQueue();const effectiveRequirement=refreshed.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===workId)||requirement;
+ return Response.json({ok:true,workState,requirement:effectiveRequirement},{headers:{"cache-control":"no-store"}});
+}
