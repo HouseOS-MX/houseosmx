@@ -3,7 +3,7 @@
 import {useEffect,useMemo,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
-import {compareCloudbedsWork,defaultCloudbedsWorkState,workLocation,workRisk,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
+import {compareCloudbedsWork,defaultCloudbedsWorkState,mergeCloudbedsWorkRecords,workLocation,workRisk,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 
 const riskLabel=(risk:ReturnType<typeof workRisk>)=>risk==="OVERDUE"?"OVERDUE":risk==="CRITICAL"?"≤30 MIN":risk==="AT_RISK"?"≤60 MIN":risk==="ON_TRACK"?"ON TRACK":"NO ARRIVAL DEADLINE";
@@ -22,8 +22,10 @@ export default function HousekeepingPage(){
   const [actionError,setActionError]=useState("");
   const [actionNotice,setActionNotice]=useState("");
   const [mobileStage,setMobileStage]=useState<Stage>("cleaning");
+  const [serverWork,setServerWork]=useState<Record<string,CloudbedsWorkState>>({});
   const sharedDate=queue?.date||state.operatingDate;
-  const {work,commitWork,sync}=useCloudbedsWorkState(sharedDate);
+  const {work:remoteWork,sync}=useCloudbedsWorkState(sharedDate);
+  const work=useMemo(()=>mergeCloudbedsWorkRecords(remoteWork,serverWork),[remoteWork,serverWork]);
   const blockedUnitIDs=useMemo(()=>openBedBlockUnitIds(state.guestCases),[state.guestCases]);
 
   useEffect(()=>{
@@ -69,17 +71,20 @@ export default function HousekeepingPage(){
   const inspectionGroups=makeGroups(submitted);
   const resetMessages=()=>{setActionError("");setActionNotice("")};
   const jumpTo=(stage:Stage)=>{setMobileStage(stage);window.setTimeout(()=>document.getElementById(stage==="cleaning"?"hk-cleaning":"hk-inspection")?.scrollIntoView({behavior:"smooth",block:"start"}),20)};
+  const canonicalAction=async(item:CloudbedsWorkItem,action:"START"|"SUBMIT")=>{
+    const response=await fetch("/api/housekeeping/work",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({date:sharedDate,workId:item.id,action})});
+    const body=await response.json();if(!response.ok||!body?.ok)throw new Error(body?.error||"Canonical Housekeeping action failed.");
+    setServerWork(current=>({...current,[item.id]:body.workState as CloudbedsWorkState}));
+    return body;
+  };
 
   const start=async(item:CloudbedsWorkItem)=>{
     resetMessages();setTransitioning(item.id);
     try{
       if(item.roomID&&blockedUnitIDs.has(item.roomID))throw new Error(`${workTitle(item)} is blocked by a wrong-bed discrepancy. Front Desk must reconcile the physical assignment first.`);
-      await commitWork(item.id,current=>{
-        if(current.status!=="OPEN"&&current.status!=="REJECTED")throw new Error(`${workTitle(item)} cannot be started from ${current.status.replaceAll("_"," ")}.`);
-        return{...current,status:"IN_PROGRESS",rejectionReason:undefined};
-      });
-      setActionNotice(`${workTitle(item)} · cleaning started and synced`);
-      addAudit("CLOUDBEDS_WORK",`Housekeeping started turnover · ${workTitle(item)}`);
+      await canonicalAction(item,"START");
+      setActionNotice(`${workTitle(item)} · cleaning started · Requirement acknowledged and action clock started`);
+      addAudit("CLOUDBEDS_WORK",`Housekeeping started turnover through canonical Requirement · ${workTitle(item)}`);
     }catch(err){setActionError(err instanceof Error?err.message:"Could not start turnover.")}
     finally{setTransitioning(null)}
   };
@@ -88,12 +93,9 @@ export default function HousekeepingPage(){
     resetMessages();setTransitioning(item.id);
     try{
       if(item.roomID&&blockedUnitIDs.has(item.roomID))throw new Error(`${workTitle(item)} is blocked by a wrong-bed discrepancy. Front Desk must reconcile the physical assignment first.`);
-      await commitWork(item.id,current=>{
-        if(current.status!=="IN_PROGRESS")throw new Error(`${workTitle(item)} is ${current.status.replaceAll("_"," ")}, not IN PROGRESS. Start the turnover before submitting it.`);
-        return{...current,status:"SUBMITTED",rejectionReason:undefined};
-      });
-      setActionNotice(`${workTitle(item)} · submitted for Front Desk verification and synced`);
-      addAudit("CLOUDBEDS_WORK",`Housekeeping submitted turnover for Front Desk verification · ${workTitle(item)}`);
+      await canonicalAction(item,"SUBMIT");
+      setActionNotice(`${workTitle(item)} · submitted for independent Front Desk verification · Requirement remains open until verified`);
+      addAudit("CLOUDBEDS_WORK",`Housekeeping submitted canonical Requirement for Front Desk verification · ${workTitle(item)}`);
     }catch(err){setActionError(err instanceof Error?err.message:"Could not submit turnover for verification.")}
     finally{setTransitioning(null)}
   };
@@ -144,7 +146,7 @@ export default function HousekeepingPage(){
   };
 
   return <div className="page housekeeping311">
-    <div className="pagehead"><div><div className="eyebrow">Cloudbeds demand → room route → cleaning → Front Desk verification</div><h1>Housekeeping</h1></div><div className="right">Live accommodation-unit workbench · auto-refresh 60s<br/>{queue?`PMS refreshed ${new Date(queue.asOf).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}`:"Connecting to Cloudbeds"} · WORK STATE {sync.status}</div></div>
+    <div className="pagehead"><div><div className="eyebrow">Cloudbeds demand → Requirement → room route → cleaning → Front Desk verification</div><h1>Housekeeping</h1></div><div className="right">Live accommodation-unit workbench · auto-refresh 60s<br/>{queue?`PMS refreshed ${new Date(queue.asOf).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}`:"Connecting to Cloudbeds"} · WORK STATE {sync.status}</div></div>
     {error&&<section className="card"><div className="cardhead"><h3>Cloudbeds unavailable</h3><span>PMS OFFLINE</span></div><p className="policy">{error}</p></section>}
     {actionError&&<section className="card hk-action-message311 error"><div className="cardhead"><h3>Housekeeping action failed</h3><span>NOT SAVED</span></div><p className="policy">{actionError}</p></section>}
     {actionNotice&&<section className="card hk-action-message311 success"><div className="cardhead"><h3>Housekeeping updated</h3><span>{sync.status}</span></div><p className="policy">{actionNotice}</p></section>}
@@ -167,6 +169,6 @@ export default function HousekeepingPage(){
     </div>
 
     {reconcile.length>0&&<section className="card" style={{marginTop:10}}><div className="cardhead"><h3>Front Desk reconciliation required</h3><span>{reconcile.length} unresolved mappings / assignments</span></div><p className="policy">House OS could not establish an exact physical inventory identity for these records. Cleaning and Reception should not guess the room or bed.</p>{reconcile.map(x=><div className="row" key={x.id}><div><b>{x.roomName||x.guestName} · reservation {x.reservationID}</b><p>{x.outcome}</p></div><span>{x.dueAt}</span></div>)}</section>}
-    <section className="card" style={{marginTop:10}}><div className="cardhead"><h3>Housekeeping rule</h3><span>one operating truth</span></div><p className="policy"><strong>Cleaning submitted does not mean ready.</strong> Housekeeping can clean and submit an individual bed, but it cannot declare the bed READY. Reception, General Manager or Owner performs final verification in Front Desk. Wrong-bed discrepancies block the affected physical units until Front Desk reconciles them.</p></section>
+    <section className="card" style={{marginTop:10}}><div className="cardhead"><h3>Housekeeping rule</h3><span>one operating truth</span></div><p className="policy"><strong>Cleaning submitted does not mean ready.</strong> Housekeeping can clean and submit an individual bed, but it cannot declare the bed READY. Start and submit actions are written through the canonical Requirement engine. Reception, General Manager or Owner performs final verification in Front Desk. Wrong-bed discrepancies block the affected physical units until Front Desk reconciles them.</p></section>
   </div>;
 }
