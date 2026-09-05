@@ -1,6 +1,6 @@
 import type {RequirementEscalationStep} from "@/domain/requirement";
 
-export type StandardTriggerType="CLOUDBEDS_TURNOVER"|"CLOUDBEDS_ARRIVAL_READINESS"|"CLOUDBEDS_STAYOVER"|"RUNTIME_TASK"|"ROOM_STATE"|"ROSTER_STATE"|"GUEST_CASE"|"MAINTENANCE_TICKET"|"EVENT_INSTANCE"|"HANDOVER"|"STANDARD_AUDIT";
+export type StandardTriggerType="CLOUDBEDS_TURNOVER"|"CLOUDBEDS_ARRIVAL_READINESS"|"CLOUDBEDS_STAYOVER"|"CLOUDBEDS_CAPACITY"|"RUNTIME_TASK"|"ROOM_STATE"|"ROSTER_STATE"|"GUEST_CASE"|"MAINTENANCE_TICKET"|"EVENT_INSTANCE"|"HANDOVER"|"STANDARD_AUDIT";
 export type StandardConditionOperator="EQ"|"NEQ"|"IN"|"NOT_IN"|"CONTAINS"|"NOT_CONTAINS"|"EXISTS"|"NOT_EXISTS"|"GT"|"GTE"|"LT"|"LTE";
 export interface StandardCondition{field:string;operator:StandardConditionOperator;value?:string;}
 export type StandardDeadlinePolicy={source:"SOURCE"}|{source:"FIXED_OFFSET";offsetMinutes:number}|{source:"NONE"};
