@@ -2,12 +2,13 @@
 import Link from "next/link";
 import {usePathname} from "next/navigation";
 import {useAccessSession} from "@/components/AccessGate";
-import {hasPermission,hasPropertyAccess,permissionForPath} from "@/config/access/permissions";
+import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
+import {permissionForProductionPath} from "@/config/access/production-route-permissions";
 const PROPERTY_ID="8335835769864192";
 export function RouteAccessBoundary({children}:{children:React.ReactNode}){
   const pathname=usePathname();
   const {profile}=useAccessSession();
-  const permission=permissionForPath(pathname);
+  const permission=permissionForProductionPath(pathname);
   const allowed=!permission||Boolean(profile&&hasPermission(profile,permission)&&hasPropertyAccess(profile,PROPERTY_ID));
   if(allowed)return <>{children}</>;
   return <div className="page"><section className="card"><div className="cardhead"><h3>Access restricted</h3><span>SERVER PROFILE</span></div><p className="policy">Your authenticated House OS profile does not have {permission?.replaceAll("_"," ")} access for this property. Typing a hidden route directly does not bypass the permission model.</p><div className="actions"><Link className="btn primary" href="/">Return to your house view</Link></div></section></div>;
