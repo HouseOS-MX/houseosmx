@@ -1,8 +1,10 @@
 import {test,expect} from "@playwright/test";
 
-const owner={displayName:"E2E Owner",pin:"2468"};
-async function bootstrapOwner(page){
- const response=await page.request.post("/api/auth/bootstrap",{data:owner});expect(response.ok()).toBeTruthy();
+const owner={displayName:"E2E Owner",pin:"2468",userCode:"01"};
+async function authenticateOwner(page){
+ let response=await page.request.post("/api/auth/bootstrap",{data:{displayName:owner.displayName,pin:owner.pin}});
+ if(response.status()===409)response=await page.request.post("/api/auth/login",{data:{userCode:owner.userCode,pin:owner.pin}});
+ expect(response.ok(),"E2E Owner bootstrap/login").toBeTruthy();
  const token=(response.headers()["set-cookie"]||"").match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];expect(token).toBeTruthy();
  await page.context().addCookies([{name:"houseos_session",value:token,url:"http://127.0.0.1:3000",httpOnly:true,sameSite:"Lax"}]);
 }
@@ -11,7 +13,7 @@ async function putShared(page,scope,envelope,state){const response=await page.re
 async function initialize(page){await page.goto("/operations");await expect.poll(async()=>Boolean((await getShared(page,"tools")).state),{timeout:15_000}).toBe(true)}
 
 test("W3.5 bathroom blocker requires repair plus physical re-verification",async({page})=>{
- await bootstrapOwner(page);await initialize(page);
+ await authenticateOwner(page);await initialize(page);
  await page.goto("/operations/housekeeping");
  await page.getByRole("link",{name:"Stayover + bathrooms"}).click();
  await expect(page.getByRole("heading",{name:"Stayover + Bathroom Condition"})).toBeVisible();
