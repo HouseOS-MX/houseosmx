@@ -22,7 +22,7 @@ jobs:
           import fs from 'node:fs';
           const p=JSON.parse(fs.readFileSync('package.json','utf8'));
           p.devDependencies['@playwright/test']='1.63.0';
-          p.overrides={...p.overrides,postcss:'8.5.23'};
+          p.overrides={...p.overrides,postcss:'^8.5.23'};
           p.scripts.typecheck='tsc --noEmit';
           fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');
           JS
@@ -33,8 +33,9 @@ jobs:
           mkdir -p audit-evidence
           cp package.json package-lock.json audit-evidence/
           git rev-parse HEAD > audit-evidence/commit.txt
-          npm ls --all --json > audit-evidence/dependency-tree.json
           set +e
+          npm ls --all --json > audit-evidence/dependency-tree.json
+          echo "$?" > audit-evidence/dependency-tree.exitcode
           npm audit --json > audit-evidence/npm-audit.json
           echo "$?" > audit-evidence/npm-audit.exitcode
           npm audit --omit=dev --json > audit-evidence/npm-audit-production.json
