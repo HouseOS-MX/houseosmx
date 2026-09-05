@@ -9,8 +9,8 @@ This checklist is the working backbone for v1. The operating rule is strict: **r
 - [x] Canonical Cloudbeds revenue reporting path
 - [x] System-wide source registry / truth rule
 - [x] Master-access + role-permission architecture scaffold
-- [ ] Bind permissions to authenticated individual users after hierarchy is approved
-- [ ] Enforce permissions at navigation, route and API levels
+- [x] Bind permissions to authenticated individual users after hierarchy is approved
+- [x] Enforce permissions at navigation, route and API levels
 - [ ] Audit every production-facing module for seed/simulation/placeholder values
 - [ ] Standardize empty state: `Not available yet` + expected source
 
