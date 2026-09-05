@@ -3,6 +3,7 @@ import {applyHousekeepingWorkAction} from "@/domain/housekeeping-workflow";
 import {activeBlockingTurnoverDefects,validateTurnoverDefect} from "@/domain/housekeeping-defects";
 import {cloudbedsVerificationInvalidationReason,effectiveCloudbedsWorkStatus} from "@/domain/cloudbeds-readiness";
 import {mergeCloudbedsWorkRecords,type CloudbedsWorkItem,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
+import {TURNOVER_ACCEPTANCE_CRITERIA,TURNOVER_VERIFIED_READY_STANDARD} from "@/domain/turnover-acceptance";
 import {applyRequirementLifecycle,emptyRequirementLifecycle,requirementClockSummary} from "@/domain/requirement-lifecycle";
 import {mergeRequirement,type Requirement} from "@/domain/requirement";
 import {requirementCoverage,requirementCoverageIntervention} from "@/domain/requirement-coverage";
@@ -10,6 +11,7 @@ import {turnoverArrivalAssessment} from "@/domain/turnover-arrival-risk";
 import type {MaintenanceTicket,RosterPerson,ScheduleAssignment} from "@/domain/tools";
 
 const stamp="2026-09-05T10:00:00.000Z";
+const acceptance=TURNOVER_ACCEPTANCE_CRITERIA.map(item=>item.id);
 const turnoverRequirement=(patch:Partial<Requirement>={}):Requirement=>({
  id:"REQ-TURNOVER-1",key:"8335835769864192:CLOUDBEDS:turnover-1:ROOM:room-7:unbound",propertyId:"8335835769864192",source:"CLOUDBEDS",sourceRef:"turnover-1",subjectType:"ROOM",subjectId:"room-7",roomId:"room-7",observation:"TURNOVER · Room 7 · Bed 1",requiredOutcome:"Bed is independently VERIFIED READY before arrival",priority:"HIGH",status:"OPEN",ownerFunction:"Cleaning",assignedPersonId:"cleaner-1",deadline:"2026-09-05T14:00:00.000Z",policy:{source:"SOURCE_TRUTH",evidencePolicy:[],verificationPolicy:"HOUSE_OS_VERIFICATION",independentVerification:true,deadlinePolicy:"SOURCE",escalationPolicy:[]},evidenceIds:[],createdAt:stamp,updatedAt:stamp,...patch,
 });
@@ -19,24 +21,30 @@ const people:RosterPerson[]=[{id:"cleaner-1",name:"Cleaner A",primaryFunction:"C
 const shift=(personId:string,start:string,end:string):ScheduleAssignment=>({id:`${personId}-${start}`,date:"2026-09-05",function:"Cleaning",position:"Cleaner",person:personId,personId,start,end,location:"House",status:"PUBLISHED"});
 
 describe("W3 Housekeeping acceptance gate",()=>{
- it("runs one canonical turnover through start, submit and independent VERIFIED READY",()=>{
+ it("runs one canonical turnover through start, submit, complete physical inspection and independent VERIFIED READY",()=>{
   const open:CloudbedsWorkState={status:"OPEN",evidence:[]};
   const started=applyHousekeepingWorkAction(open,"START","Cleaner A",undefined,"2026-09-05T10:01:00.000Z");
   expect(started.status).toBe("IN_PROGRESS");
   const submitted=applyHousekeepingWorkAction(started,"SUBMIT","Cleaner A",undefined,"2026-09-05T10:20:00.000Z");
   expect(submitted.status).toBe("SUBMITTED");
-  const verified=applyHousekeepingWorkAction(submitted,"VERIFY","Front Desk A",undefined,"2026-09-05T10:25:00.000Z");
+  const verified=applyHousekeepingWorkAction(submitted,"VERIFY","Front Desk A",undefined,"2026-09-05T10:25:00.000Z",acceptance);
   expect(verified.status).toBe("VERIFIED");expect(verified.verifier).toBe("Front Desk A");
+  expect(verified.acceptance?.standard).toBe(TURNOVER_VERIFIED_READY_STANDARD);expect(verified.acceptance?.criteria).toHaveLength(acceptance.length);
+ });
+
+ it("will not declare READY from a partial checklist",()=>{
+  const submitted:CloudbedsWorkState={status:"SUBMITTED",evidence:[],updatedBy:"Cleaner A"};
+  expect(()=>applyHousekeepingWorkAction(submitted,"VERIFY","Front Desk A",undefined,"2026-09-05T10:25:00.000Z",acceptance.slice(0,-1))).toThrow(/complete physical acceptance checklist/);
  });
 
  it("rejects self-verification and returns a rejected turnover to rework without changing its identity",()=>{
   const started=applyHousekeepingWorkAction({status:"OPEN",evidence:[]},"START","Cleaner A",undefined,"2026-09-05T10:01:00.000Z");
   const submitted=applyHousekeepingWorkAction(started,"SUBMIT","Cleaner A",undefined,"2026-09-05T10:20:00.000Z");
-  expect(()=>applyHousekeepingWorkAction(submitted,"VERIFY","Cleaner A")).toThrow(/Independent verification/);
+  expect(()=>applyHousekeepingWorkAction(submitted,"VERIFY","Cleaner A",undefined,undefined,acceptance)).toThrow(/Independent verification/);
   const rejected=applyHousekeepingWorkAction(submitted,"REJECT","Front Desk A","Bathroom mirror is not clean","2026-09-05T10:25:00.000Z");
   expect(rejected.status).toBe("REJECTED");expect(rejected.rejectionReason).toMatch(/mirror/);
   const rework=applyHousekeepingWorkAction(rejected,"START","Cleaner A",undefined,"2026-09-05T10:27:00.000Z");
-  expect(rework.status).toBe("IN_PROGRESS");expect(rework.rejectionReason).toBeUndefined();
+  expect(rework.status).toBe("IN_PROGRESS");expect(rework.rejectionReason).toBeUndefined();expect(rework.acceptance).toBeUndefined();
  });
 
  it("keeps blocking and non-blocking Maintenance consequences distinct",()=>{
@@ -82,10 +90,11 @@ describe("W3 Housekeeping acceptance gate",()=>{
   expect(turnoverArrivalAssessment(-1,false,"LIVE").intervention.level).toBe("GM");
  });
 
- it("merges cross-device snapshots by authoritative update time instead of browser arrival order",()=>{
+ it("merges cross-device snapshots by authoritative update time and preserves acceptance evidence",()=>{
+  const acceptedState:CloudbedsWorkState={status:"VERIFIED",evidence:[],updatedAt:"2026-09-05T10:05:00.000Z",updatedBy:"Front Desk A",verifier:"Front Desk A",acceptance:{standard:TURNOVER_VERIFIED_READY_STANDARD,criteria:acceptance,verifiedAt:"2026-09-05T10:05:00.000Z",verifiedBy:"Front Desk A"}};
   const older={"turnover-1":{status:"IN_PROGRESS",evidence:[],updatedAt:"2026-09-05T10:00:00.000Z",updatedBy:"Device A"} as CloudbedsWorkState};
-  const newer={"turnover-1":{status:"SUBMITTED",evidence:[],updatedAt:"2026-09-05T10:05:00.000Z",updatedBy:"Device B"} as CloudbedsWorkState};
-  expect(mergeCloudbedsWorkRecords(newer,older)["turnover-1"].status).toBe("SUBMITTED");
-  expect(mergeCloudbedsWorkRecords(older,newer)["turnover-1"].status).toBe("SUBMITTED");
+  const newer={"turnover-1":acceptedState};
+  expect(mergeCloudbedsWorkRecords(newer,older)["turnover-1"].status).toBe("VERIFIED");
+  expect(mergeCloudbedsWorkRecords(older,newer)["turnover-1"].acceptance?.standard).toBe(TURNOVER_VERIFIED_READY_STANDARD);
  });
 });
