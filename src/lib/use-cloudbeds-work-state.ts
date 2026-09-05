@@ -4,7 +4,16 @@ import {useCallback} from "react";
 import {useAccessSession} from "@/components/AccessGate";
 import {cloudbedsWorkScope,cloudbedsWorkStateKey,mergeCloudbedsWorkRecords,normalizeCloudbedsWorkRecord,normalizeCloudbedsWorkState,type CloudbedsEvidence,type CloudbedsWorkItem,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import {cloudbedsVerificationInvalidationReason} from "@/domain/cloudbeds-readiness";
+import type {HousekeepingWorkAction} from "@/domain/housekeeping-workflow";
 import {useSharedState} from "@/lib/use-shared-state";
+
+function canonicalTransition(previous:CloudbedsWorkState,proposed:CloudbedsWorkState):HousekeepingWorkAction|null{
+  if(proposed.status==="VERIFIED")return"VERIFY";
+  if(proposed.status==="REJECTED")return"REJECT";
+  if((previous.status==="OPEN"||previous.status==="REJECTED")&&proposed.status==="IN_PROGRESS")return"START";
+  if(previous.status==="IN_PROGRESS"&&proposed.status==="SUBMITTED")return"SUBMIT";
+  return null;
+}
 
 export function useCloudbedsWorkState(date:string){
   const {user}=useAccessSession();
@@ -23,11 +32,11 @@ export function useCloudbedsWorkState(date:string){
   const commitWork=useCallback(async(id:string,updater:(current:CloudbedsWorkState)=>CloudbedsWorkState)=>{
     const previous=state[id]??{status:"OPEN",evidence:[]};
     const proposed=updater(previous);
-    if(proposed.status==="VERIFIED"||proposed.status==="REJECTED"){
-      const action=proposed.status==="VERIFIED"?"VERIFY":"REJECT";
+    const action=canonicalTransition(previous,proposed);
+    if(action){
       const response=await fetch("/api/housekeeping/work",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({date,workId:id,action,reason:proposed.rejectionReason})});
       const data=await response.json().catch(()=>null);
-      if(!response.ok||!data?.ok||!data?.workState)throw new Error(data?.error||"Turnover verification could not be saved.");
+      if(!response.ok||!data?.ok||!data?.workState)throw new Error(data?.error||"Turnover action could not be saved.");
       const committed=normalizeCloudbedsWorkState(data.workState);
       setState(current=>({...current,[id]:committed}));
       return committed;
