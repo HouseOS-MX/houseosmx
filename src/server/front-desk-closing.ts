@@ -1,0 +1,51 @@
+import {randomUUID} from "node:crypto";
+import {closingControlStatus,normalizeClosingReconciliationRecord,type ClosingReconciliationRecord} from "@/domain/front-desk-live-controls";
+import {appendOperationalEvent} from "@/server/binding-store";
+import {getCloudbedsFinancialPulse,type CloudbedsFinancialPulse} from "@/server/cloudbeds-finance";
+import {storeEvidence} from "@/server/evidence-store";
+import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
+
+const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
+export const closingScope=(date:string)=>`frontdesk-closing-${date}`;
+export const closingWorkId=(date:string)=>`frontdesk-closing-${date}`;
+
+const amount=(value:unknown,label:string)=>{const n=typeof value==="number"?value:Number(value);if(!Number.isFinite(n)||n<0)throw new Error(`${label} must be a valid non-negative amount.`);return Math.round((n+Number.EPSILON)*100)/100;};
+
+export type ClosingSource={date:string;currency:string|null;status:"LIVE"|"AUTH_REQUIRED"|"UNAVAILABLE";fetchedAt:string;expectedCard:number|null;expectedCash:number|null;message:string;};
+
+export function closingSourceFromPulse(pulse:CloudbedsFinancialPulse):ClosingSource{
+ return{date:pulse.date,currency:pulse.financial?.currency||null,status:pulse.accounting.status,fetchedAt:pulse.asOf,expectedCard:pulse.accounting.status==="LIVE"&&pulse.financial?pulse.financial.cardCollected:null,expectedCash:pulse.accounting.status==="LIVE"&&pulse.financial?pulse.financial.cashCollected:null,message:pulse.accounting.message};
+}
+
+export function buildClosingRecord(input:{source:ClosingSource;terminalTotal:unknown;countedCash:unknown;submittedBy:string;submittedAt:string;evidence:ClosingReconciliationRecord["evidence"];submissionId?:string}):ClosingReconciliationRecord{
+ if(input.source.status!=="LIVE"||input.source.expectedCard===null||input.source.expectedCash===null)throw new Error("Cloudbeds Accounting source truth is not LIVE. Closing cannot be reconciled until expected card and cash totals are authoritative.");
+ if(!input.evidence?.length)throw new Error("Closing requires photo evidence before submission.");
+ const terminalTotal=amount(input.terminalTotal,"Terminal close total"),countedCash=amount(input.countedCash,"Counted cash"),submittedBy=input.submittedBy.trim();
+ if(!submittedBy)throw new Error("Closing submitter identity is required.");
+ const base={date:input.source.date,cloudbedsCardTotal:input.source.expectedCard,terminalTotal,expectedCash:input.source.expectedCash,countedCash,submittedAt:input.submittedAt,submittedBy,currency:input.source.currency||"MXN",sourceStatus:input.source.status,sourceFetchedAt:input.source.fetchedAt,sourceMessage:input.source.message,evidence:input.evidence,submissionId:input.submissionId||randomUUID()};
+ return{...base,controlStatus:closingControlStatus(base)};
+}
+
+export async function getFrontDeskClosingState(date?:string){
+ const pulse=await getCloudbedsFinancialPulse(),source=closingSourceFromPulse(pulse),operatingDate=date||source.date;
+ const doc=await getSharedDocument(closingScope(operatingDate));
+ return{source,record:normalizeClosingReconciliationRecord(doc?.state),revision:doc?.revision||0};
+}
+
+export async function submitFrontDeskClosing(input:{terminalTotal:unknown;countedCash:unknown;file:File;actor:string}){
+ const pulse=await getCloudbedsFinancialPulse(),source=closingSourceFromPulse(pulse);
+ if(source.status!=="LIVE"||source.expectedCard===null||source.expectedCash===null)throw new Error("Cloudbeds Accounting source truth is not LIVE. Closing submission is blocked rather than guessing expected money totals.");
+ if(!(input.file instanceof File)||!input.file.size)throw new Error("Closing photo evidence is required.");
+ if(!input.file.type.startsWith("image/"))throw new Error("Closing evidence must be a photo/image.");
+ const submittedAt=new Date().toISOString(),submissionId=randomUUID();
+ const evidence=await storeEvidence({date:source.date,workId:closingWorkId(source.date),name:input.file.name||"closing-evidence",contentType:input.file.type,bytes:await input.file.arrayBuffer(),uploadedBy:input.actor});
+ const record=buildClosingRecord({source,terminalTotal:input.terminalTotal,countedCash:input.countedCash,submittedBy:input.actor,submittedAt,evidence:[evidence],submissionId});
+ const scope=closingScope(source.date);
+ let saved:null|Awaited<ReturnType<typeof saveSharedDocument>>=null;
+ for(let attempt=0;attempt<4;attempt++){
+  const current=await getSharedDocument(scope);saved=await saveSharedDocument(scope,record,current?.revision||0,input.actor);if(saved.ok)break;
+ }
+ if(!saved?.ok)throw new Error("Closing changed on another device. Refresh and submit again.");
+ await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:record.controlStatus==="VARIANCE_OPEN"?"FRONT_DESK_CLOSING_VARIANCE":"FRONT_DESK_CLOSING_RECONCILED",source:"HOUSE_OS",sourceRef:`frontdesk-closing:${source.date}`,entityType:"HOUSE",entityId:`closing:${source.date}`,actor:input.actor,correlationId:submissionId,payload:{date:source.date,currency:record.currency||"MXN",cloudbedsCardTotal:record.cloudbedsCardTotal,terminalTotal:record.terminalTotal,expectedCash:record.expectedCash,countedCash:record.countedCash,cardVariance:Math.round((record.terminalTotal-record.cloudbedsCardTotal)*100)/100,cashVariance:Math.round((record.countedCash-record.expectedCash)*100)/100,controlStatus:record.controlStatus,evidenceIds:[evidence.id],sourceFetchedAt:source.fetchedAt,sourceStatus:source.status}});
+ return{record,source};
+}
