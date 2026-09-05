@@ -18,7 +18,7 @@ test("W3.10 no-show requires structured consequences before functional-lead veri
  expect(seeded.ok(),"isolated canonical no-show source fixture").toBeTruthy();const fixture=await seeded.json();expect(fixture.ok).toBe(true);expect(fixture.caseRecord.noShow.path).toBe("MULTI_NIGHT");
 
  await page.goto("/app");
- const caseTitle=page.getByText("No Show E2E · No-show");await expect(caseTitle).toBeVisible();
+ const caseTitle=page.getByText("No Show E2E · No-show").last();await expect(caseTitle).toBeVisible();
  const caseRow=caseTitle.locator("..").locator("..");await caseRow.getByRole("button",{name:"Resolve no-show"}).click();
  const dialog=page.getByRole("dialog",{name:"Resolve no-show"});await expect(dialog).toBeVisible();
  await expect(dialog.getByText("MULTI NIGHT",{exact:true})).toBeVisible();
