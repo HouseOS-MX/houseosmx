@@ -5,6 +5,7 @@ import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
 import {isAllowedSharedScope,mergeAuthorizedHouseState,projectHouseState,scopePermission} from "@/server/shared-state-policy";
 import {appendAuditLedger,changedTopLevelKeys} from "@/server/audit-ledger";
 import {preserveCanonicalPeopleIdentity} from "@/domain/people-identity-guard";
+import {mirrorLateCheckoutApprovals} from "@/server/late-checkout-approval";
 export const runtime="nodejs";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
@@ -56,9 +57,12 @@ export async function PUT(request:Request,{params}:{params:Promise<{scope:string
   if(!changed.length)return Response.json(projectedDocument(scope,current,access.profile),{headers:{"cache-control":"no-store"}});
   const result=await saveSharedDocument(scope,nextState,currentRevision,access.user.displayName);
   if(!result.ok)return Response.json({error:"Shared state changed on another device.",current:projectedDocument(scope,result.current,access.profile)},{status:409});
-  let auditWarning:string|undefined;
+  let auditWarning:string|undefined;let approvalWarning:string|undefined;let approvalIds:string[]=[];
+  try{
+    approvalIds=await mirrorLateCheckoutApprovals(scope,current?.state,nextState,access.user);
+  }catch(error){approvalWarning=error instanceof Error?error.message:"Approval ledger update failed";}
   try{
     await appendAuditLedger({actor:access.user.displayName,action:"UPDATE_SHARED_STATE",scope,target:scope,changedKeys:changed,source:"HOUSE_OS",beforeRevision:currentRevision,afterRevision:result.document.revision,note:ignored.length?`Preserved unauthorized fields: ${ignored.join(", ")}`:undefined});
   }catch(error){auditWarning=error instanceof Error?error.message:"Audit append failed";}
-  return Response.json({...projectedDocument(scope,result.document,access.profile),ignoredFields:ignored,auditWarning},{headers:{"cache-control":"no-store"}});
+  return Response.json({...projectedDocument(scope,result.document,access.profile),ignoredFields:ignored,auditWarning,approvalWarning,approvalIds},{headers:{"cache-control":"no-store"}});
 }
