@@ -1,0 +1,42 @@
+name: Architecture Audit Evidence
+
+on:
+  push:
+    branches: [audit/canonical-architecture-v1]
+
+permissions:
+  contents: read
+
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Capture tracked source only
+        run: |
+          mkdir -p audit-evidence
+          git rev-parse HEAD > audit-evidence/commit.txt
+          git ls-tree -r --long HEAD > audit-evidence/tracked-tree.txt
+          git archive --format=tar.gz HEAD > audit-evidence/source.tar.gz
+      - run: npm ci --ignore-scripts
+      - name: Capture dependency audit without changing dependencies
+        run: |
+          set +e
+          npm audit --json > audit-evidence/npm-audit.json
+          echo "$?" > audit-evidence/npm-audit.exitcode
+          npm audit --omit=dev --json > audit-evidence/npm-audit-production.json
+          echo "$?" > audit-evidence/npm-audit-production.exitcode
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: architecture-audit-evidence
+          path: audit-evidence/
+          retention-days: 7
+          if-no-files-found: error
