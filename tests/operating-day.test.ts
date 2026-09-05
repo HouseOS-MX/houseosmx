@@ -15,8 +15,8 @@ describe("House operating day",()=>{
   it("keeps the same operating date after midnight until the next 07:00 boundary",()=>{
     expect(operatingDateFor(new Date("2026-09-01T10:30:00Z"))).toBe("2026-08-31");
   });
-  it("rolls daily state while preserving unresolved operational truth",()=>{
-    const next=rolloverRuntimeState(state(),"2026-08-31",new Date("2026-08-31T13:00:00Z"));
+  it("rolls LIVE daily state while preserving unresolved operational truth",()=>{
+    const next=rolloverRuntimeState(state(),"2026-08-31",new Date("2026-08-31T13:00:00Z"),"LIVE");
     expect(next.operatingDate).toBe("2026-08-31");
     expect(next.rooms["room-1"]).toBe("BLOCKED");
     expect(next.cashSources.BAR_DRAWER).toBe(200);
@@ -27,5 +27,15 @@ describe("House operating day",()=>{
     expect(next.eventControls).toEqual({});
     expect(next.standardAudits).toEqual([]);
     expect(next.auditTrail[0].type).toBe("DAY_ROLLOVER");
+    expect(next.auditTrail[0].record).toContain("LIVE");
+  });
+  it("archives DEVELOPMENT tasks instead of carrying them into the active next day",()=>{
+    const next=rolloverRuntimeState(state(),"2026-08-31",new Date("2026-08-31T13:00:00Z"),"DEVELOPMENT");
+    expect(next.operatingDate).toBe("2026-08-31");
+    expect(next.tasks).toEqual([]);
+    expect(next.developmentTaskArchive?.[0].operatingDate).toBe("2026-08-30");
+    expect(next.developmentTaskArchive?.[0].tasks.map(item=>item.id)).toEqual(["open","done"]);
+    expect(next.auditTrail[0].record).toContain("DEVELOPMENT");
+    expect(next.auditTrail[0].record).toContain("2 test tasks archived");
   });
 });
