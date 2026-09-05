@@ -7,7 +7,7 @@ import {appendAuditLedger,changedTopLevelKeys} from "@/server/audit-ledger";
 import {preserveCanonicalPeopleIdentity} from "@/domain/people-identity-guard";
 export const runtime="nodejs";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
-const fixedScopes=new Set(["house","tools","control","access","bar-inventory-standard"]);
+const fixedScopes=new Set(["house","tools","control","access","bar-inventory-standard","guest-moments"]);
 const housekeepingScope=/^housekeeping-\d{4}-\d{2}-\d{2}$/;
 const allowedScope=(scope:string)=>fixedScopes.has(scope)||housekeepingScope.test(scope);
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
