@@ -12,6 +12,7 @@ export type RequirementResponseState={
   lowPriorityScheduling:ResponseClock|null;
   breach:"NONE"|"ACKNOWLEDGEMENT"|"ACTION"|"CURRENT_OWNER_ACKNOWLEDGEMENT"|"LOW_PRIORITY_SCHEDULING"|"MULTIPLE"|"CLOCK_UNAVAILABLE";
 };
+export type RequirementResponseIntervention={level:"NONE"|"MANAGER"|"GM";reason:string;required:boolean};
 
 export const requirementResponsePolicy=(priority:Requirement["priority"]):RequirementResponsePolicy=>priority==="CRITICAL"?{ackMinutes:5,actionMinutes:10,scheduleMinutes:null}:priority==="HIGH"?{ackMinutes:10,actionMinutes:15,scheduleMinutes:null}:priority==="NORMAL"?{ackMinutes:30,actionMinutes:60,scheduleMinutes:null}:{ackMinutes:null,actionMinutes:null,scheduleMinutes:24*60};
 const precise=(value:string|undefined|null)=>Boolean(value&&/^\d{4}-\d{2}-\d{2}T/.test(value)&&Number.isFinite(Date.parse(value)));
@@ -34,4 +35,17 @@ export function requirementResponseState(requirement:Requirement,control?:Requir
  const lowPriorityScheduling=policy.scheduleMinutes!==null?clock(requirement.createdAt,policy.scheduleMinutes,scheduledAt,now):null;
  const breaches=[originalAcknowledgement.breached?"ACKNOWLEDGEMENT":null,firstAction.breached?"ACTION":null,currentOwnerAcknowledgement?.breached?"CURRENT_OWNER_ACKNOWLEDGEMENT":null,lowPriorityScheduling?.breached?"LOW_PRIORITY_SCHEDULING":null].filter(Boolean) as Array<Exclude<RequirementResponseState["breach"],"NONE"|"MULTIPLE"|"CLOCK_UNAVAILABLE">>;
  return{clockAvailable:true,policy,originalAcknowledgement,firstAction,currentOwnerAcknowledgement,lowPriorityScheduling,breach:breaches.length>1?"MULTIPLE":breaches[0]||"NONE"};
+}
+
+export function requirementResponseIntervention(requirement:Requirement,response:RequirementResponseState):RequirementResponseIntervention{
+ if(response.breach==="CLOCK_UNAVAILABLE")return{level:"NONE",reason:"Response clock unavailable · source timestamp is not precise enough to judge performance",required:false};
+ if(response.breach==="NONE")return{level:"NONE",reason:"No response SLA breach",required:false};
+ if(requirement.priority==="CRITICAL")return{level:"GM",reason:`CRITICAL response SLA breached · ${response.breach.replaceAll("_"," ")}`,required:true};
+ if(requirement.priority==="HIGH"){
+  const noMeaningfulAction=!response.firstAction.recordedAt;
+  const stalledThirtyMinutes=noMeaningfulAction&&(response.firstAction.elapsedMinutes??0)>=30;
+  return stalledThirtyMinutes?{level:"GM",reason:"HIGH Requirement has not meaningfully progressed within 30 minutes",required:true}:{level:"MANAGER",reason:`HIGH response SLA breached · ${response.breach.replaceAll("_"," ")}`,required:true};
+ }
+ if(requirement.priority==="NORMAL")return{level:"MANAGER",reason:`STANDARD response SLA breached · ${response.breach.replaceAll("_"," ")}`,required:true};
+ return{level:"MANAGER",reason:"LOW Requirement was not recorded into action or scheduled within 24 hours",required:true};
 }
