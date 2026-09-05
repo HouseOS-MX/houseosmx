@@ -2,21 +2,18 @@ import {cookies} from "next/headers";
 import {getSharedDocument,listAllUsers,saveSharedDocument,sessionUser} from "@/server/house-store";
 import {permissionDenied,resolvedAccessProfileForUser} from "@/server/access-control";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
-import {mergeAuthorizedHouseState,projectHouseState,scopePermission} from "@/server/shared-state-policy";
+import {isAllowedSharedScope,mergeAuthorizedHouseState,projectHouseState,scopePermission} from "@/server/shared-state-policy";
 import {appendAuditLedger,changedTopLevelKeys} from "@/server/audit-ledger";
 import {preserveCanonicalPeopleIdentity} from "@/domain/people-identity-guard";
 export const runtime="nodejs";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
-const fixedScopes=new Set(["house","tools","control","access","bar-inventory-standard","guest-moments"]);
-const housekeepingScope=/^housekeeping-\d{4}-\d{2}-\d{2}$/;
-const allowedScope=(scope:string)=>fixedScopes.has(scope)||housekeepingScope.test(scope);
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
 async function authorize(scope:string,mode:"READ"|"WRITE"){
   const user=await actor();
   if(!user)return{user:null,profile:null,response:Response.json({error:"Unauthorized"},{status:401})};
   const profile=await resolvedAccessProfileForUser(user);
   if(!profile||!hasPropertyAccess(profile,PROPERTY_ID))return{user:null,profile:null,response:Response.json({error:"Property access required."},{status:403})};
-  const permission=scope==="bar-inventory-standard"?(mode==="WRITE"?"BAR_STANDARDS_EDIT":"BAR_STOCK_VIEW"):scopePermission(scope);
+  const permission=scopePermission(scope,mode);
   if(permission&&!hasPermission(profile,permission))return{user:null,profile:null,response:permissionDenied(permission)};
   return{user,profile,response:null};
 }
@@ -25,7 +22,7 @@ const projectedDocument=(scope:string,document:Awaited<ReturnType<typeof getShar
 
 export async function GET(_request:Request,{params}:{params:Promise<{scope:string}>}){
   const {scope}=await params;
-  if(!allowedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});
+  if(!isAllowedSharedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});
   const access=await authorize(scope,"READ");
   if(access.response||!access.profile)return access.response!;
   const document=await getSharedDocument(scope);
@@ -34,7 +31,7 @@ export async function GET(_request:Request,{params}:{params:Promise<{scope:strin
 
 export async function PUT(request:Request,{params}:{params:Promise<{scope:string}>}){
   const {scope}=await params;
-  if(!allowedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});
+  if(!isAllowedSharedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});
   const access=await authorize(scope,"WRITE");
   if(access.response||!access.user||!access.profile)return access.response!;
   const body=await request.json() as {state?:unknown;expectedRevision?:number};
