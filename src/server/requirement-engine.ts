@@ -24,11 +24,13 @@ import {
   type RequirementStatus,
   type RequirementSubjectType,
 } from "@/domain/requirement";
+import {applyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 import {isExecutablePublishedStandard,standardMatchesContext,type StandardTriggerType} from "@/domain/standard-execution";
 import {getSharedDocument} from "@/server/house-store";
 import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
 import {appendOperationalEvent,getRequirementByKey,listRequirements,upsertRequirement} from "@/server/binding-store";
 import {applyWorkProgress,materializeRequirementWork} from "@/server/requirement-work";
+import {getRequirementLifecycleControl,listRequirementLifecycleControls} from "@/server/requirement-lifecycle-store";
 
 const PROPERTY_ID="8335835769864192";
 const terminalSourceStatus=(status:string)=>status==="VERIFIED"||status==="RESOLVED"||status==="CLOSED";
@@ -103,5 +105,5 @@ function overdueMinutes(deadline?:string){if(!deadline)return null;const absolut
 export interface RequirementEscalationDecision{level:"NONE"|"ATTENTION"|"MANAGER"|"GM"|"OWNER";reason:string;notify:string[];overdueMinutes:number|null;acknowledged:boolean;}
 export function evaluateRequirementEscalation(requirement:Requirement,acknowledged=false):RequirementEscalationDecision{if(!activeRequirement(requirement))return{level:"NONE",reason:"Outcome closed",notify:[],overdueMinutes:null,acknowledged};const overdue=overdueMinutes(requirement.deadline);const steps=[...requirement.policy.escalationPolicy].sort((a,b)=>a.afterMinutes-b.afterMinutes);if(overdue===null||!steps.length)return{level:"NONE",reason:steps.length?"Waiting for a source deadline that can be evaluated":"No published escalation policy",notify:[],overdueMinutes:overdue,acknowledged};const matched=steps.filter(step=>overdue>=step.afterMinutes).at(-1);if(!matched)return{level:"NONE",reason:"Within published escalation window",notify:[],overdueMinutes:overdue,acknowledged};return{level:matched.level,reason:`Published escalation policy · ${overdue} min overdue`,notify:[...new Set(matched.notify)],overdueMinutes:overdue,acknowledged};}
 
-export async function getRequirementQueue(){await reconcileRequirements();return(await listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000})).filter(activeRequirement);}
-export async function getRequirementDetail(id:string){const rows=await listRequirements({propertyId:PROPERTY_ID,limit:1000});return rows.find(row=>row.id===id)||null;}
+export async function getRequirementQueue(){await reconcileRequirements();const [rows,controls]=await Promise.all([listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000}),listRequirementLifecycleControls()]);return rows.map(row=>applyRequirementLifecycle(row,controls[row.id])).filter(activeRequirement);}
+export async function getRequirementDetail(id:string){const rows=await listRequirements({propertyId:PROPERTY_ID,limit:1000});const row=rows.find(item=>item.id===id);if(!row)return null;return applyRequirementLifecycle(row,await getRequirementLifecycleControl(id));}
