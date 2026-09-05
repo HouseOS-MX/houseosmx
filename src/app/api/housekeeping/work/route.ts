@@ -2,6 +2,7 @@ import {cookies} from "next/headers";
 import {hasPermission} from "@/config/access/permissions";
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
 import {applyTurnoverVerification} from "@/domain/housekeeping-verification";
+import {activeBlockingTurnoverDefects} from "@/domain/housekeeping-defects";
 import {cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import type {ToolsState} from "@/domain/tools";
 import {permissionDenied,resolvedAccessProfileForUser,userHasPermissionResolved} from "@/server/access-control";
@@ -48,7 +49,7 @@ export async function POST(request:Request){
  if(!date||!workId||!action)return Response.json({error:"date, workId and START, SUBMIT, VERIFY or REJECT action are required."},{status:400});
  if(action==="REJECT"&&!reason)return Response.json({error:"REJECT requires the failed acceptance criterion or reason."},{status:400});
  const permission=actionPermission(action);if(!await userHasPermissionResolved(user,permission))return permissionDenied(permission);
- const [queue,houseDoc,requirements,profile,personId]=await Promise.all([getCloudbedsOperationsQueue(),getSharedDocument("house"),getRequirementQueue(),resolvedAccessProfileForUser(user),currentPersonId(user.userCode)]);
+ const [queue,houseDoc,requirements,profile,personId,toolsDoc]=await Promise.all([getCloudbedsOperationsQueue(),getSharedDocument("house"),getRequirementQueue(),resolvedAccessProfileForUser(user),currentPersonId(user.userCode),getSharedDocument("tools")]);
  if(queue.date!==date)return Response.json({error:`Housekeeping action is for operating date ${date}, but current Cloudbeds work is ${queue.date}. Refresh before acting.`},{status:409});
  const item=[...queue.turnover,...queue.arrivalReadiness].find(candidate=>candidate.id===workId);if(!item||item.kind!=="TURNOVER"||item.ownerFunction!=="Cleaning")return Response.json({error:"This Cloudbeds record is not an active Cleaning turnover."},{status:404});
  const guestCases=houseDoc?.state&&typeof houseDoc.state==="object"&&!Array.isArray(houseDoc.state)&&Array.isArray((houseDoc.state as Record<string,unknown>).guestCases)?(houseDoc.state as {guestCases:Parameters<typeof openBedBlockUnitIds>[0]}).guestCases:[];
@@ -56,6 +57,11 @@ export async function POST(request:Request){
  const requirement=requirements.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===workId);if(!requirement)return Response.json({error:"Canonical Requirement binding is unavailable for this turnover. House OS will not execute work outside the Requirement engine."},{status:409});
  const cleaningAction=action==="START"||action==="SUBMIT";
  if(cleaningAction&&requirement.assignedPersonId&&personId!==requirement.assignedPersonId&&!(profile&&hasPermission(profile,"HOUSEKEEPING_REASSIGN")))return Response.json({error:"This turnover is assigned to another person."},{status:403});
+ if(action==="VERIFY"){
+  const tools=toolsDoc?.state&&typeof toolsDoc.state==="object"&&!Array.isArray(toolsDoc.state)?toolsDoc.state as Partial<ToolsState>:{};
+  const blockers=activeBlockingTurnoverDefects(tools.maintenanceTickets||[],workId);
+  if(blockers.length)return Response.json({error:`VERIFIED READY is blocked by ${blockers.length} unresolved Maintenance defect${blockers.length===1?"":"s"}. Maintenance must resolve the defect, then Front Desk must physically re-verify the bed.`,blockingMaintenanceIds:blockers.map(ticket=>ticket.id)},{status:409});
+ }
 
  if(action==="START"){
   const control=await getRequirementLifecycleControl(requirement.id);
