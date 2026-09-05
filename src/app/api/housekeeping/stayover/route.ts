@@ -3,14 +3,20 @@ import {hasPermission} from "@/config/access/permissions";
 import type {StayoverDisposition} from "@/domain/w35-condition";
 import {resolvedAccessProfileForUser} from "@/server/access-control";
 import {sessionUser} from "@/server/house-store";
-import {activeW35Requirements,openManualStayoverRequirement,recordStayoverDisposition,verifyStayoverCondition} from "@/server/w35-condition-service";
+import {activeW35Requirements,currentStayoverSources,openManualStayoverRequirement,recordStayoverDisposition,verifyStayoverCondition} from "@/server/w35-condition-service";
 
 export const runtime="nodejs";export const dynamic="force-dynamic";
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
 async function access(){const user=await actor();if(!user)return{user:null,profile:null};return{user,profile:await resolvedAccessProfileForUser(user)}}
 const dispositions=new Set<StayoverDisposition>(["SERVICE_DECLINED","DND","LIMITED_BY_GUEST_BELONGINGS"]);
 
-export async function GET(){const {user,profile}=await access();if(!user)return Response.json({error:"Authentication required."},{status:401});if(!profile||!hasPermission(profile,"HOUSEKEEPING_VIEW"))return Response.json({error:"Housekeeping access required."},{status:403});try{const requirements=await activeW35Requirements();return Response.json({ok:true,requirements:requirements.filter(row=>row.policy.standardId==="std-stayover-clean")},{headers:{"cache-control":"no-store"}})}catch(error){return Response.json({error:error instanceof Error?error.message:"Stayover condition unavailable."},{status:503})}}
+export async function GET(){
+ const {user,profile}=await access();if(!user)return Response.json({error:"Authentication required."},{status:401});if(!profile||!hasPermission(profile,"HOUSEKEEPING_VIEW"))return Response.json({error:"Housekeeping access required."},{status:403});
+ try{
+  const [requirements,snapshot]=await Promise.all([activeW35Requirements(),currentStayoverSources()]);
+  return Response.json({ok:true,requirements:requirements.filter(row=>row.policy.standardId==="std-stayover-clean"),stayovers:snapshot.sources,date:snapshot.date,source:{status:snapshot.sync.freshness,syncedAt:snapshot.sync.syncedAt,ageMs:snapshot.sync.ageMs,staleReason:snapshot.sync.staleReason||null}},{headers:{"cache-control":"no-store"}});
+ }catch(error){return Response.json({ok:false,source:{status:"UNAVAILABLE"},error:error instanceof Error?error.message:"Stayover source unavailable."},{status:503,headers:{"cache-control":"no-store"}})}
+}
 
 export async function POST(request:Request){
  const {user,profile}=await access();if(!user)return Response.json({error:"Authentication required."},{status:401});if(!profile)return Response.json({error:"Access profile unavailable."},{status:403});
