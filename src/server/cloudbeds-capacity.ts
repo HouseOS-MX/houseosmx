@@ -115,7 +115,7 @@ async function readLiveCapacity():Promise<CloudbedsCapacitySnapshot>{
 }
 
 export async function getCloudbedsCapacitySnapshot(options:{force?:boolean}={}):Promise<CloudbedsCapacitySnapshot>{
- const document=await getSharedDocument(SNAPSHOT_SCOPE),cached=cachedSnapshot(document?.state);if(!options.force&&cached&&Date.now()-Date.parse(cached.asOf)<FRESH_MS)return cached;
+ const document=await getSharedDocument(SNAPSHOT_SCOPE),cached=cachedSnapshot(document?.state);if(process.env.HOUSEOS_E2E==="1"&&cached?.sourceRule==="E2E isolated canonical capacity fixture")return cached;if(!options.force&&cached&&Date.now()-Date.parse(cached.asOf)<FRESH_MS)return cached;
  const lease=await tryAcquireSharedRefreshLease("cloudbeds-capacity",45_000);
  if(!lease.acquired){const refreshed=await waitForSharedSnapshot(SNAPSHOT_SCOPE,cachedSnapshot,3_000);if(refreshed&&(!cached||Date.parse(refreshed.asOf)>=Date.parse(cached.asOf)))return refreshed;if(cached)return stale(cached,"Another House OS process is refreshing Cloudbeds capacity; showing the last verified snapshot until the refresh completes.");}
  try{
