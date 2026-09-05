@@ -6,7 +6,7 @@ Close the Front Desk money-control loop without allowing a browser to invent exp
 
 The governed chain is:
 
-**Cloudbeds Accounting payment truth → Front Desk actual close/count → photo evidence → server-calculated variance → published Closing Standard → independent verification / escalation → retained history**
+**Cloudbeds Accounting payment truth → Front Desk actual close/count → photo evidence → server-calculated variance → published Closing Standard → functional-lead / management verification and escalation → retained history**
 
 ## Source-of-truth boundary
 
@@ -47,29 +47,31 @@ Every closing submission requires image/photo evidence. Evidence is stored throu
 
 A filename alone is not evidence.
 
+W3.9 also publishes the previously missing `cl-frontdesk-closing` checklist so the Standard's evidence and verification contract has a concrete executable checklist.
+
 ## Operational lifecycle
 
 The canonical closing submission projects the runtime task:
 
 `Send cash count + closing report`
 
-This exact task binds to the published executable Front Desk Closing Standard.
+with source reference `frontdesk-closing:{operating-date}`. This binds directly to the published executable `std-frontdesk-closing` v2 Standard.
 
 When either variance is non-zero:
 
 - the source condition is `VARIANCE_OPEN`;
 - the task remains active;
 - the mismatch remains visible;
-- the published Standard's escalation policy applies;
+- the published v2 Standard applies immediate `ATTENTION` to Front Desk;
 - House OS does not create a charge, adjustment or write-back to Cloudbeds.
 
 When both variances are zero:
 
 - the source condition becomes `RECONCILED_PENDING_VERIFICATION`;
-- the task is submitted, not self-verified;
-- independent functional-lead / management verification remains required by the published Standard.
+- the task is submitted, not silently removed;
+- functional-lead / management verification remains governed by the published Standard.
 
-The Standard permits an explicitly approved variance resolution as an alternative governed outcome; W3.9 does not invent monetary approval thresholds or auto-approve a mismatch.
+The Standard permits an explicitly approved variance resolution as an alternative governed outcome. W3.9 does not invent monetary approval thresholds or auto-approve a mismatch.
 
 ## Audit history
 
@@ -103,8 +105,8 @@ W3.9 is closed only when:
 3. operators can enter only actual terminal close and counted cash;
 4. photo evidence is mandatory;
 5. any non-zero variance remains open with no invented tolerance;
-6. exact zero is submitted for independent verification rather than self-verified;
-7. the published Closing Standard receives the canonical runtime task;
+6. exact zero is submitted into the published verification path rather than being treated as an ungoverned browser close;
+7. the published Closing Standard and checklist receive the canonical runtime task;
 8. generic shared-state writes cannot mutate closing truth;
 9. operational history retains every submission;
 10. unit/acceptance tests pass;
