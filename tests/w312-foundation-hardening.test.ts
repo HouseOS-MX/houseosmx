@@ -3,6 +3,7 @@ import {readFileSync,readdirSync,statSync} from "node:fs";
 import {join,relative} from "node:path";
 import {permissionForProductionPath} from "@/config/access/production-route-permissions";
 import {NOT_AVAILABLE_YET} from "@/config/integrations/source-registry";
+import {withRuntimeStateCollections} from "@/domain/runtime-state-compat";
 
 const root=process.cwd();
 const read=(path:string)=>readFileSync(join(root,path),"utf8");
@@ -88,6 +89,16 @@ describe("W3.12 production foundation hardening",()=>{
    expect(source,path).toContain("SYSTEM_CONFIG_EDIT");
    expect(source,path).toContain("sessionUser");
   }
+ });
+
+ it("normalizes missing historical House collections without manufacturing operating facts",()=>{
+  const projected=withRuntimeStateCollections({operatingDate:"2026-09-05",role:"Reception",rooms:{"room-1":"READY"}}) as Record<string,unknown>;
+  expect(projected.operatingDate).toBe("2026-09-05");
+  expect(projected.rooms).toEqual({"room-1":"READY"});
+  expect(projected.guestCases).toEqual([]);
+  expect(projected.tasks).toEqual([]);
+  expect(projected.handovers).toEqual([]);
+  expect(projected).not.toHaveProperty("simulation");
  });
 
  it("keeps the canonical unavailable-state wording centralized",()=>{
