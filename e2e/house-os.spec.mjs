@@ -232,6 +232,23 @@ test.describe.serial("House OS canonical operating loop",()=>{
     await roomLink.click();
     await expect(page).toHaveURL(/\/operations\/rooms\/room-23/);
 
+    // W3 cross-device acceptance: shared evidence is visible from a second page,
+    // but human turnover status changes cannot bypass the canonical action endpoint.
+    const housekeepingScope="housekeeping-2099-12-31",crossWorkId="E2E-CROSS-DEVICE";
+    let hkEnvelope=await getShared(page,housekeepingScope);
+    const cleanState=hkEnvelope.state&&typeof hkEnvelope.state==="object"?Object.fromEntries(Object.entries(hkEnvelope.state).filter(([id])=>id!==crossWorkId)):{};
+    hkEnvelope=await putShared(page,housekeepingScope,hkEnvelope,cleanState);
+    hkEnvelope=await putShared(page,housekeepingScope,hkEnvelope,{...cleanState,[crossWorkId]:{status:"OPEN",evidence:[],updatedAt:"2099-12-31T10:00:00.000Z",updatedBy:"Device A"}});
+    const secondPage=await page.context().newPage();
+    let secondEnvelope=await getShared(secondPage,housekeepingScope);
+    expect(secondEnvelope.state[crossWorkId].status).toBe("OPEN");
+    secondEnvelope=await putShared(secondPage,housekeepingScope,secondEnvelope,{...secondEnvelope.state,[crossWorkId]:{...secondEnvelope.state[crossWorkId],evidence:[{id:"E2E-EVIDENCE-X",name:"cross-device.txt",path:null,contentType:"text/plain",size:1,uploadedAt:"2099-12-31T10:01:00.000Z",uploadedBy:"Device B"}],updatedAt:"2099-12-31T10:01:00.000Z",updatedBy:"Device B"}});
+    await expect.poll(async()=>((await getShared(page,housekeepingScope)).state[crossWorkId]?.evidence||[]).some(item=>item.id==="E2E-EVIDENCE-X")).toBe(true);
+    const bypass=await secondPage.request.put(`/api/shared/${housekeepingScope}`,{data:{state:{...secondEnvelope.state,[crossWorkId]:{...secondEnvelope.state[crossWorkId],status:"IN_PROGRESS",updatedAt:"2099-12-31T10:02:00.000Z"}},expectedRevision:secondEnvelope.revision}});
+    expect(bypass.status()).toBe(409);
+    expect((await bypass.json()).error).toMatch(/canonical \/api\/housekeeping\/work action path/);
+    await secondPage.close();
+
     // Mobile navigation exposes the core operating loops on a real narrow viewport.
     await page.setViewportSize({width:390,height:844});
     await page.goto("/operations");
