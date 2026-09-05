@@ -50,6 +50,7 @@ export function scopePermission(scope:string):Permission|null{
   if(scope==="tools")return"TOOLS";
   if(scope==="control")return"OPERATIONS_VIEW";
   if(scope==="access")return"USER_ADMIN";
+  if(scope==="guest-moments")return"GUEST_MOMENTS_VIEW";
   if(scope.startsWith("housekeeping-"))return"HOUSEKEEPING_VIEW";
   return null;
 }
