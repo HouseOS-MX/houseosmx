@@ -16,6 +16,11 @@ export const apapachoFrontDeskLiveChecklists:ChecklistTemplateDefinition[]=[
     {id:"fd-move-02",task:"Clean + reset vacated unit",outcome:"The old room/bed meets the normal turnover standard after the move.",criteria:["Used linen removed/reset","Bed and surrounding guest-contact surfaces reset","No guest belongings remain","Any maintenance blocker is surfaced"],evidence:"INSPECTION",verification:"SELF"},
     {id:"fd-move-03",task:"Independently verify the vacated unit",outcome:"The moved-from physical unit can safely return to VERIFIED READY inventory.",criteria:["Cleaning outcome observable","Exact unit verified","Failed inspection returns to Cleaning"],evidence:"INSPECTION",verification:"INDEPENDENT"},
   ]},
+  {id:"cl-frontdesk-closing",title:"Front Desk closing reconciliation",area:"Money",version:1,status:"PUBLISHED",owner:"Front Desk Lead",changeNote:"W3.9 canonical closing checklist: Cloudbeds expected totals are server-owned; Front Desk submits actuals plus photo evidence.",items:[
+    {id:"fd-close-01",task:"Confirm authoritative expected totals",outcome:"The close is compared only against live Cloudbeds Accounting truth.",criteria:["Cloudbeds Accounting status is LIVE","Expected card total comes from Cloudbeds card collections","Expected cash total comes from Cloudbeds cash collections"],evidence:"INSPECTION",verification:"SELF"},
+    {id:"fd-close-02",task:"Submit actual close with photo evidence",outcome:"Terminal card close and counted cash are recorded with evidence.",criteria:["Terminal close total recorded","Counted cash recorded","Closing photo evidence retained"],evidence:"PHOTO",verification:"SELF"},
+    {id:"fd-close-03",task:"Verify closing resolution",outcome:"The closing is verified only when both variances are zero or an explicitly approved resolution is verified.",criteria:["Card variance is exactly zero or approved resolution is verified","Cash variance is exactly zero or approved resolution is verified","No automatic charge or adjustment was invented"],evidence:"PHOTO",verification:"MANAGER"},
+  ]},
 ];
 
 export const apapachoFrontDeskLiveStandards:StandardTemplateDefinition[]=[
