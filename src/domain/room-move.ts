@@ -47,7 +47,11 @@ export function reconcileRoomMoveLedger(previousValue:unknown,snapshot:Cloudbeds
   const nextIds=new Set(next.units.map(unit=>unit.roomID)),priorIds=new Set(prior.units.map(unit=>unit.roomID));
   moves.push({id,operatingDate:snapshot.date,reservationID,guestName:next.guestName||prior.guestName,fromPhase:prior.phase,toPhase:next.phase,fromUnits:prior.units,toUnits:next.units,removedUnits:prior.units.filter(unit=>!nextIds.has(unit.roomID)),addedUnits:next.units.filter(unit=>!priorIds.has(unit.roomID)),detectedAt});known.add(id);
  }
- return{version:1,assignments:{...previous.assignments,...current},moves:moves.slice(-300)};
+ // Only the latest complete current snapshot is eligible as the next comparison
+ // baseline. If Cloudbeds omits a reservation/assignment for one refresh, House OS
+ // deliberately forgets that comparison point rather than bridging across unknown
+ // source truth and inventing a later room move.
+ return{version:1,assignments:current,moves:moves.slice(-300)};
 }
 
 export function roomMovesForOperatingDate(value:unknown,operatingDate:string){return normalizeRoomMoveLedger(value).moves.filter(move=>move.operatingDate===operatingDate);}
