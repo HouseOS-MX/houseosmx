@@ -28,6 +28,15 @@ describe("W3.8 room-move invalidation",()=>{
   expect(reconcileRoomMoveLedger(next,newSnapshot).moves).toHaveLength(1);
  });
 
+ it("does not infer a move across an unknown Cloudbeds assignment gap",()=>{
+  const oldSnapshot=snapshot({inHouse:[stay("MOVE-1","checked_in","old","24 - bed 1")],asOf:"2026-09-05T17:00:00.000Z"});
+  const baseline=reconcileRoomMoveLedger(emptyRoomMoveLedger(),oldSnapshot);
+  const unknown=reconcileRoomMoveLedger(baseline,snapshot({asOf:"2026-09-05T17:30:00.000Z"}));
+  expect(unknown.assignments["MOVE-1"]).toBeUndefined();
+  const returned=reconcileRoomMoveLedger(unknown,snapshot({inHouse:[stay("MOVE-1","checked_in","new","24 - bed 2")],asOf:"2026-09-05T18:00:00.000Z"}));
+  expect(returned.moves).toHaveLength(0);
+ });
+
  it("treats a pre-arrival reassignment as stale-readiness invalidation, not proof that Cleaning is due",()=>{
   const first=reconcileRoomMoveLedger(emptyRoomMoveLedger(),snapshot({arrivals:[stay("MOVE-1","confirmed","old","24 - bed 1")],asOf:"2026-09-05T10:00:00.000Z"}));
   const second=reconcileRoomMoveLedger(first,snapshot({arrivals:[stay("MOVE-1","confirmed","new","24 - bed 2")],asOf:"2026-09-05T10:10:00.000Z"}));
