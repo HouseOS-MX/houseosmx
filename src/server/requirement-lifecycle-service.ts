@@ -1,0 +1,85 @@
+import type {Requirement} from "@/domain/requirement";
+import type {FailureAttribution,RequirementLifecycleControl} from "@/domain/requirement-lifecycle";
+import {applyRequirementLifecycle} from "@/domain/requirement-lifecycle";
+import {appendOperationalEvent} from "@/server/binding-store";
+import {getRequirementDetail} from "@/server/requirement-engine";
+import {getRequirementLifecycleControl,updateRequirementLifecycleControl} from "@/server/requirement-lifecycle-store";
+
+export type RequirementActor={id:string;name:string};
+export type RequirementLifecycleAction=
+ |{type:"ACKNOWLEDGE";note?:string}
+ |{type:"START_ACTION";action:string}
+ |{type:"BLOCK";blocker:string;impact:string;attemptedActions:string[];recommendedNext:string;neededUnblocker:string}
+ |{type:"UNBLOCK";note:string}
+ |{type:"REASSIGN";nextPersonId:string;reason:string}
+ |{type:"ACCEPT_TRANSFER";note?:string}
+ |{type:"EXTEND_DEADLINE";deadline:string;reason:string}
+ |{type:"CANCEL";reason:string;evidence:string}
+ |{type:"DEFER";reason:string;scheduledAt:string;operationalImpact:string;guestEffect:string;temporaryControl?:string}
+ |{type:"ADD_DEPENDENCY";dependencyId:string;reason:string}
+ |{type:"RESOLVE_DEPENDENCY";dependencyId:string;note:string}
+ |{type:"DISPUTE";reason:string;evidence:string;recommendedCorrection:string}
+ |{type:"RESOLVE_DISPUTE";note:string}
+ |{type:"REOPEN";reason:string}
+ |{type:"ATTRIBUTION";cause:FailureAttribution;reason:string;evidence:string};
+
+const blank=(value:string|undefined)=>!value?.trim();
+const meaningfulAction=(value:string)=>{const clean=value.trim().toLowerCase();if(clean.length<8)return false;return !["on it","seen","working on it","looking into it","assigned","messaged them","sent message","opened task"].includes(clean);};
+const validDate=(value:string)=>Number.isFinite(Date.parse(value));
+
+function validate(requirement:Requirement,action:RequirementLifecycleAction){
+  if(action.type==="START_ACTION"&&!meaningfulAction(action.action))throw new Error("Action started requires a concrete step that materially advances the outcome.");
+  if(action.type==="BLOCK"){
+    if(blank(action.blocker)||blank(action.impact)||!action.attemptedActions.filter(x=>x.trim()).length||blank(action.recommendedNext)||blank(action.neededUnblocker))throw new Error("BLOCKED requires blocker, impact, attempted actions, recommended next action and needed unblocker.");
+  }
+  if(action.type==="UNBLOCK"&&blank(action.note))throw new Error("Unblocking requires the changed condition to be recorded.");
+  if(action.type==="REASSIGN"&&(blank(action.nextPersonId)||blank(action.reason)))throw new Error("Reassignment requires the new owner and reason.");
+  if(action.type==="EXTEND_DEADLINE"){
+    if(!validDate(action.deadline)||blank(action.reason))throw new Error("A valid new deadline and reason are required.");
+    if(/\b(forgot|busy)\b/i.test(action.reason))throw new Error("A deadline cannot be extended merely because the work was forgotten or someone was busy.");
+    if(requirement.policy.source==="PUBLISHED_STANDARD"&&requirement.policy.deadlinePolicy==="FIXED_OFFSET")throw new Error("This deadline comes from a published Standard. Change the Standard or use an authorized temporary override instead.");
+  }
+  if(action.type==="CANCEL"&&(blank(action.reason)||blank(action.evidence)))throw new Error("Cancellation requires reason and source/evidence.");
+  if(action.type==="DEFER"){
+    if(!["NORMAL","LOW"].includes(requirement.priority))throw new Error("Only NORMAL or LOW Requirements may be deferred through the normal deferral path.");
+    if(blank(action.reason)||!validDate(action.scheduledAt)||blank(action.operationalImpact)||blank(action.guestEffect))throw new Error("Deferral requires reason, scheduled time, operational impact and guest effect.");
+  }
+  if(action.type==="ADD_DEPENDENCY"&&(blank(action.dependencyId)||action.dependencyId===requirement.id||blank(action.reason)))throw new Error("Dependency requires another Requirement and a reason.");
+  if(action.type==="RESOLVE_DEPENDENCY"&&(blank(action.dependencyId)||blank(action.note)))throw new Error("Dependency resolution requires the dependency and evidence/note.");
+  if(action.type==="DISPUTE"&&(blank(action.reason)||blank(action.evidence)||blank(action.recommendedCorrection)))throw new Error("A dispute requires what is wrong, evidence and recommended correction.");
+  if(action.type==="RESOLVE_DISPUTE"&&blank(action.note))throw new Error("Resolving a dispute requires the review outcome.");
+  if(action.type==="REOPEN"&&blank(action.reason))throw new Error("Reopening requires a reason.");
+  if(action.type==="ATTRIBUTION"&&(blank(action.reason)||blank(action.evidence)))throw new Error("Attribution requires reason and evidence.");
+}
+
+function mutate(requirement:Requirement,current:RequirementLifecycleControl,action:RequirementLifecycleAction,actor:RequirementActor,at:string):RequirementLifecycleControl{
+  const next={...current,dependencyIds:[...current.dependencyIds],updatedAt:at};
+  switch(action.type){
+    case"ACKNOWLEDGE":if(!next.firstAcknowledgedAt){next.firstAcknowledgedAt=at;next.firstAcknowledgedBy=actor.name;}break;
+    case"START_ACTION":if(!next.firstActionAt){next.firstActionAt=at;next.firstActionBy=actor.name;}if(["OPEN","DEFERRED","DISPUTED"].includes(next.statusOverride||"OPEN"))next.statusOverride=undefined;break;
+    case"BLOCK":next.statusOverride="BLOCKED";next.block={blocker:action.blocker.trim(),impact:action.impact.trim(),attemptedActions:action.attemptedActions.map(x=>x.trim()).filter(Boolean),recommendedNext:action.recommendedNext.trim(),neededUnblocker:action.neededUnblocker.trim(),recordedAt:at,recordedBy:actor.name};break;
+    case"UNBLOCK":next.block=undefined;next.statusOverride=next.dependencyIds.length?"WAITING_DEPENDENCY":"OPEN";break;
+    case"REASSIGN":next.transfer={previousPersonId:current.transfer?.nextPersonId||requirement.assignedPersonId,nextPersonId:action.nextPersonId.trim(),reason:action.reason.trim(),transferredAt:at,transferredBy:actor.name};break;
+    case"ACCEPT_TRANSFER":if(!next.transfer)throw new Error("No ownership transfer is waiting for acceptance.");next.transfer={...next.transfer,acceptedAt:at,acceptedBy:actor.name};break;
+    case"EXTEND_DEADLINE":next.deadlineOverride={originalDeadline:current.deadlineOverride?.originalDeadline??requirement.deadline??null,deadline:action.deadline,reason:action.reason.trim(),approvedAt:at,approvedBy:actor.name,wasAlreadyLate:Boolean((current.deadlineOverride?.deadline||requirement.deadline)&&Date.parse(current.deadlineOverride?.deadline||requirement.deadline!)<Date.parse(at))};break;
+    case"CANCEL":next.statusOverride="CANCELLED";next.cancellation={reason:action.reason.trim(),evidence:action.evidence.trim(),cancelledAt:at,cancelledBy:actor.name};break;
+    case"DEFER":next.statusOverride="DEFERRED";next.deferral={reason:action.reason.trim(),scheduledAt:action.scheduledAt,operationalImpact:action.operationalImpact.trim(),guestEffect:action.guestEffect.trim(),temporaryControl:action.temporaryControl?.trim()||undefined,recordedAt:at,recordedBy:actor.name};break;
+    case"ADD_DEPENDENCY":if(!next.dependencyIds.includes(action.dependencyId))next.dependencyIds.push(action.dependencyId);next.statusOverride="WAITING_DEPENDENCY";break;
+    case"RESOLVE_DEPENDENCY":next.dependencyIds=next.dependencyIds.filter(id=>id!==action.dependencyId);if(!next.dependencyIds.length&&next.statusOverride==="WAITING_DEPENDENCY")next.statusOverride="OPEN";break;
+    case"DISPUTE":next.statusOverride="DISPUTED";next.dispute={reason:action.reason.trim(),evidence:action.evidence.trim(),recommendedCorrection:action.recommendedCorrection.trim(),recordedAt:at,recordedBy:actor.name};break;
+    case"RESOLVE_DISPUTE":next.dispute=undefined;if(next.statusOverride==="DISPUTED")next.statusOverride="OPEN";break;
+    case"REOPEN":next.statusOverride="OPEN";next.cancellation=undefined;next.block=undefined;next.deferral=undefined;next.dispute=undefined;next.reopenedAt=at;next.reopenedBy=actor.name;break;
+    case"ATTRIBUTION":next.attribution={cause:action.cause,reason:action.reason.trim(),evidence:action.evidence.trim(),recordedAt:at,recordedBy:actor.name};break;
+  }
+  return next;
+}
+
+const eventType=(action:RequirementLifecycleAction)=>`REQUIREMENT_${action.type}`;
+
+export async function applyRequirementLifecycleAction(requirementId:string,action:RequirementLifecycleAction,actor:RequirementActor){
+  const requirement=await getRequirementDetail(requirementId);if(!requirement)throw new Error("Requirement not found.");
+  validate(requirement,action);const at=new Date().toISOString();
+  const result=await updateRequirementLifecycleControl(requirementId,actor.name,current=>mutate(requirement,current,action,actor,at));
+  if(result.changed){await appendOperationalEvent({propertyId:requirement.propertyId,eventType:eventType(action),source:"HOUSE_OS",sourceRef:requirement.sourceRef,entityType:requirement.subjectType,entityId:requirement.subjectId,requirementId:requirement.id,personId:result.control.transfer?.nextPersonId||requirement.assignedPersonId,actor:actor.name,correlationId:requirement.key,payload:{action,...action,previousEffectiveStatus:applyRequirementLifecycle(requirement,await getRequirementLifecycleControl(requirementId)).status,currentControl:result.control}});}
+  return{requirement:applyRequirementLifecycle(requirement,result.control),control:result.control};
+}
