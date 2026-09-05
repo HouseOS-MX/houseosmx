@@ -29,6 +29,7 @@ const writePolicy:Record<string,Permission[]>={
 
 const fixedSharedScopes=new Set(["house","tools","control","access","bar-inventory-standard","guest-moments"]);
 const housekeepingScope=/^housekeeping-\d{4}-\d{2}-\d{2}$/;
+const frontDeskLateCheckoutScope=/^frontdesk-late-checkout-\d{4}-\d{2}-\d{2}$/;
 
 const object=(value:unknown):Record<string,unknown>=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};
 const canAny=(profile:AccessProfile,permissions:Permission[])=>permissions.some(permission=>hasPermission(profile,permission));
@@ -39,7 +40,7 @@ const canAny=(profile:AccessProfile,permissions:Permission[])=>permissions.some(
  * rejected by the server because two registries drift apart.
  */
 export function isAllowedSharedScope(scope:string){
-  return fixedSharedScopes.has(scope)||housekeepingScope.test(scope);
+  return fixedSharedScopes.has(scope)||housekeepingScope.test(scope)||frontDeskLateCheckoutScope.test(scope);
 }
 
 export function projectHouseState(value:unknown,profile:AccessProfile){
@@ -72,5 +73,6 @@ export function scopePermission(scope:string,mode:"READ"|"WRITE"="READ"):Permiss
   if(scope==="bar-inventory-standard")return mode==="WRITE"?"BAR_STANDARDS_EDIT":"BAR_STOCK_VIEW";
   if(scope==="guest-moments")return"GUEST_MOMENTS_VIEW";
   if(housekeepingScope.test(scope))return"HOUSEKEEPING_VIEW";
+  if(frontDeskLateCheckoutScope.test(scope))return mode==="WRITE"?"LATE_CHECKOUT_APPROVE":"DEPARTURES_VIEW";
   return null;
 }
