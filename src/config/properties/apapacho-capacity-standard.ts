@@ -1,0 +1,18 @@
+import type {ChecklistTemplateDefinition,StandardTemplateDefinition} from "@/domain/tools";
+
+export const apapachoCapacityChecklist:ChecklistTemplateDefinition={
+ id:"cl-capacity-exception-resolution",title:"Capacity exception resolution",area:"Front Desk / Management",version:1,status:"PUBLISHED",owner:"Management",changeNote:"W3.11: confirmed overbooking is source-proved; resolution records human-confirmed outcomes and independent verification.",items:[
+  {id:"capacity-01",task:"Confirm capacity truth",outcome:"Management acts on a proven capacity conflict rather than a capped dashboard estimate or ambiguous source row.",criteria:["Physical capacity comes from the Cloudbeds room catalog","Demand comes from active Cloudbeds reservations","Uncertain unit/category data is labeled risk rather than confirmed overbooking"],evidence:"INSPECTION",verification:"SELF"},
+  {id:"capacity-02",task:"Record explicit reservation outcomes",outcome:"Enough accommodation units are truthfully resolved to cover the confirmed excess without House OS inventing or executing a PMS/financial mutation.",criteria:["Affected reservation outcome recorded","Resolved unit count covers confirmed excess","Any relocation, reassignment, cancellation or source correction is explicitly confirmed","No automatic refund, charge, cancellation or inventory change is performed by House OS"],evidence:"INSPECTION",verification:"SELF"},
+  {id:"capacity-03",task:"Independently verify restored capacity",outcome:"The live source no longer shows a confirmed conflict or unresolved capacity-risk condition for the affected date, and recorded reservation outcomes cover the original excess.",criteria:["Fresh Cloudbeds capacity read is available","Confirmed conflict has cleared","No relevant capacity risk remains","Verifier is not the resolution submitter"],evidence:"INSPECTION",verification:"MANAGER"},
+ ]
+};
+
+export const apapachoCapacityStandard:StandardTemplateDefinition={
+ id:"std-capacity-exception",title:"Confirmed overbooking / capacity exception",area:"Front Desk / Management",version:1,status:"PUBLISHED",owner:"Management",
+ intent:"A real capacity conflict becomes governed work only when House OS can prove it from Cloudbeds reservation demand and physical inventory. Uncertainty is surfaced without being mislabeled as overbooking.",
+ criteria:["Property overbooking requires minimum provable demand above physical capacity","Room-type overbooking requires known category demand above maximum possible category capacity","Uncertain unit counts or categories create capacity risk, not a confirmed claim","Reservation consequences remain explicit human actions","Resolution remains open until live capacity truth is restored and independently verified"],
+ evidence:"Cloudbeds physical room catalog + active reservation demand + explicit reservation-outcome record",
+ verifier:"Front Desk Lead / Management · verifier different from submitter",frequency:"Continuous forward capacity reconciliation",failureResponse:"Keep the Requirement open. Do not cancel, move, refund, charge or alter Cloudbeds automatically; management must resolve the affected reservation commitments explicitly.",changeNote:"W3.11 initial live capacity control.",
+ execution:{enabled:true,trigger:"CLOUDBEDS_CAPACITY",checklistId:"cl-capacity-exception-resolution",requiredOutcome:"Confirmed capacity is at least confirmed demand, every unit needed to remove the original excess has an explicit reservation outcome, and an independent functional lead verifies the restored state.",ownerFunction:"Management",evidencePolicy:["INSPECTION"],verificationPolicy:"FUNCTIONAL_LEAD",independentVerification:true,deadline:{source:"NONE"},escalation:[]}
+};
