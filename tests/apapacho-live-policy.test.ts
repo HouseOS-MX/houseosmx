@@ -17,6 +17,17 @@ describe("Apapacho canonical live policy projection",()=>{
   expect(tools.checklists?.some(row=>row.id==="cl-frontdesk-noshow-resolution"&&row.status==="PUBLISHED")).toBe(true);
  });
 
+ it("injects the published capacity exception policy and independent verification contract",()=>{
+  const tools=withApapachoLivePolicy({});
+  const capacity=tools.standards?.find(row=>row.id==="std-capacity-exception");
+  expect(capacity?.version).toBe(1);
+  expect(capacity?.status).toBe("PUBLISHED");
+  expect(capacity?.execution?.trigger).toBe("CLOUDBEDS_CAPACITY");
+  expect(capacity?.execution?.independentVerification).toBe(true);
+  expect(capacity?.execution?.escalation).toEqual([]);
+  expect(tools.checklists?.some(row=>row.id==="cl-capacity-exception-resolution"&&row.status==="PUBLISHED")).toBe(true);
+ });
+
  it("replaces an equal-version stale copy but preserves unrelated Tools content",()=>{
   const tools=withApapachoLivePolicy({
    standards:[{...newerNoShow,version:2,status:"DRAFT",title:"Stale local copy"}],
