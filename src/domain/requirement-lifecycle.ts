@@ -6,7 +6,7 @@ export type RequirementBlock={blocker:string;impact:string;attemptedActions:stri
 export type RequirementDeferral={reason:string;scheduledAt:string;operationalImpact:string;guestEffect:string;temporaryControl?:string;recordedAt:string;recordedBy:string};
 export type RequirementDispute={reason:string;evidence:string;recommendedCorrection:string;recordedAt:string;recordedBy:string};
 export type RequirementDeadlineOverride={originalDeadline:string|null;deadline:string;reason:string;approvedAt:string;approvedBy:string;wasAlreadyLate:boolean};
-export type RequirementTransfer={previousPersonId?:string;nextPersonId:string;reason:string;transferredAt:string;transferredBy:string;acceptedAt?:string;acceptedBy?:string};
+export type RequirementTransfer={previousPersonId?:string;previousOwnerAcceptedAt?:string;nextPersonId:string;reason:string;transferredAt:string;transferredBy:string;acceptedAt?:string;acceptedBy?:string};
 export type RequirementAttribution={cause:FailureAttribution;reason:string;evidence:string;recordedAt:string;recordedBy:string};
 
 export interface RequirementLifecycleControl{
@@ -30,8 +30,18 @@ export interface RequirementLifecycleControl{
 }
 
 export const emptyRequirementLifecycle=(requirementId:string,at=new Date().toISOString()):RequirementLifecycleControl=>({requirementId,dependencyIds:[],updatedAt:at});
+export const requirementTransferPending=(transfer?:RequirementTransfer|null)=>Boolean(transfer&&!transfer.acceptedAt);
 
 const sourceTerminal=(requirement:Requirement)=>requirement.status==="VERIFIED"||requirement.status==="SUPERSEDED";
+
+/** D10 / D21: requesting a transfer is not ownership transfer. The outgoing
+ * effective owner remains accountable until the named receiver accepts. */
+export function effectiveRequirementOwnerPersonId(requirement:Requirement,control?:RequirementLifecycleControl|null){
+  const transfer=control?.transfer;
+  if(!transfer)return requirement.assignedPersonId;
+  if(transfer.acceptedAt)return transfer.nextPersonId;
+  return transfer.previousPersonId||requirement.assignedPersonId;
+}
 
 /**
  * Applies human lifecycle state without rewriting source truth. Source-verified
@@ -42,20 +52,23 @@ export function applyRequirementLifecycle(requirement:Requirement,control?:Requi
   if(!control)return requirement;
   const terminal=sourceTerminal(requirement);
   const status=terminal?requirement.status:(control.statusOverride??requirement.status);
-  const assignedPersonId=control.transfer?.nextPersonId||requirement.assignedPersonId;
+  const assignedPersonId=effectiveRequirementOwnerPersonId(requirement,control);
   const deadline=control.deadlineOverride?.deadline||requirement.deadline;
   return{...requirement,status,assignedPersonId,deadline,updatedAt:control.updatedAt>requirement.updatedAt?control.updatedAt:requirement.updatedAt};
 }
 
 export function requirementClockSummary(requirement:Requirement,control?:RequirementLifecycleControl|null){
-  const effective=applyRequirementLifecycle(requirement,control);
+  const effective=applyRequirementLifecycle(requirement,control),transfer=control?.transfer;
+  const accepted=Boolean(transfer?.acceptedAt);
+  const currentOwnerAcceptedAt=accepted?transfer!.acceptedAt??null:transfer?.previousOwnerAcceptedAt??null;
+  const currentOwnerReceivedAt=currentOwnerAcceptedAt||requirement.createdAt;
   return{
     createdAt:requirement.createdAt,
     originalDeadline:control?.deadlineOverride?.originalDeadline??requirement.deadline??null,
     currentDeadline:effective.deadline??null,
     firstAcknowledgedAt:control?.firstAcknowledgedAt??null,
     firstActionAt:control?.firstActionAt??null,
-    currentOwnerReceivedAt:control?.transfer?.transferredAt??requirement.createdAt,
-    currentOwnerAcceptedAt:control?.transfer?.acceptedAt??null,
+    currentOwnerReceivedAt,
+    currentOwnerAcceptedAt,
   };
 }
