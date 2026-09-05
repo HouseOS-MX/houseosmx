@@ -91,7 +91,7 @@ export function normalizeClosingReconciliationRecord(value:unknown):ClosingRecon
   const date=text(row.date),submittedAt=text(row.submittedAt),submittedBy=text(row.submittedBy);
   if(cloudbedsCardTotal===null||terminalTotal===null||expectedCash===null||countedCash===null||!date||!submittedAt||!submittedBy)return null;
   const evidence=Array.isArray(row.evidence)?row.evidence.filter(item=>{const r=record(item);return Boolean(r&&text(r.id)&&text(r.name)&&text(r.path));}) as CloudbedsEvidence[]:[];
-  const sourceStatus=row.sourceStatus==="LIVE"||row.sourceStatus==="AUTH_REQUIRED"||row.sourceStatus==="UNAVAILABLE"?row.sourceStatus:undefined;
+  const sourceStatus:ClosingSourceStatus|undefined=row.sourceStatus==="LIVE"||row.sourceStatus==="AUTH_REQUIRED"||row.sourceStatus==="UNAVAILABLE"?row.sourceStatus as ClosingSourceStatus:undefined;
   const base={date,cloudbedsCardTotal,terminalTotal,expectedCash,countedCash,submittedAt,submittedBy,currency:text(row.currency)||undefined,sourceStatus,sourceFetchedAt:text(row.sourceFetchedAt)||undefined,sourceMessage:text(row.sourceMessage)||undefined,evidence,submissionId:text(row.submissionId)||undefined};
   return{...base,controlStatus:closingControlStatus(base)};
 }
