@@ -1,16 +1,24 @@
-export type LateCheckoutRecord={
+export type LateCheckoutControlRecord={
   reservationID:string;
   guestName:string;
-  checkoutMinute:number;
-  checkoutTime:string;
-  approvedBy:string;
-  approvedAt:string;
+  checkoutMinute?:number;
+  checkoutTime?:string;
+  approvedBy?:string;
+  approvedAt?:string;
   note?:string;
   contactAt?:string;
   contactBy?:string;
   contactNote?:string;
 };
 
+export type LateCheckoutRecord=LateCheckoutControlRecord&{
+  checkoutMinute:number;
+  checkoutTime:string;
+  approvedBy:string;
+  approvedAt:string;
+};
+
+export type LateCheckoutControlState=Record<string,LateCheckoutControlRecord>;
 export type LateCheckoutState=Record<string,LateCheckoutRecord>;
 export type LateCheckoutDisposition="ACTIVE"|"EXPIRED";
 
@@ -31,19 +39,18 @@ export function formatLateCheckoutMinute(value:number){
   return `${String(Math.floor(safe/60)).padStart(2,"0")}:${String(safe%60).padStart(2,"0")}`;
 }
 
-export function normalizeLateCheckoutRecord(value:unknown,reservationID?:string):LateCheckoutRecord|null{
+export function normalizeLateCheckoutControlRecord(value:unknown,reservationID?:string):LateCheckoutControlRecord|null{
   const row=object(value);if(!row)return null;
-  const id=text(row.reservationID)||reservationID||null;
-  const guestName=text(row.guestName),approvedBy=text(row.approvedBy),approvedAt=text(row.approvedAt);
+  const id=text(row.reservationID)||reservationID||null,guestName=text(row.guestName);
+  if(!id||!guestName)return null;
   const checkoutMinute=parseLateCheckoutMinute(row.checkoutMinute)??parseLateCheckoutMinute(row.checkoutTime);
-  if(!id||!guestName||!approvedBy||!approvedAt||checkoutMinute===null||!Number.isFinite(Date.parse(approvedAt)))return null;
   return{
     reservationID:id,
     guestName,
-    checkoutMinute,
-    checkoutTime:formatLateCheckoutMinute(checkoutMinute),
-    approvedBy,
-    approvedAt,
+    checkoutMinute:checkoutMinute??undefined,
+    checkoutTime:checkoutMinute===null?undefined:formatLateCheckoutMinute(checkoutMinute),
+    approvedBy:text(row.approvedBy)||undefined,
+    approvedAt:text(row.approvedAt)||undefined,
     note:text(row.note)||undefined,
     contactAt:text(row.contactAt)||undefined,
     contactBy:text(row.contactBy)||undefined,
@@ -51,24 +58,34 @@ export function normalizeLateCheckoutRecord(value:unknown,reservationID?:string)
   };
 }
 
-export function normalizeLateCheckoutState(value:unknown):LateCheckoutState{
+export function normalizeLateCheckoutControlState(value:unknown):LateCheckoutControlState{
   const source=object(value);if(!source)return{};
-  const out:LateCheckoutState={};
+  const out:LateCheckoutControlState={};
   for(const [reservationID,candidate] of Object.entries(source)){
+    const record=normalizeLateCheckoutControlRecord(candidate,reservationID);
+    if(record)out[reservationID]=record;
+  }
+  return out;
+}
+
+export function normalizeLateCheckoutRecord(value:unknown,reservationID?:string):LateCheckoutRecord|null{
+  const control=normalizeLateCheckoutControlRecord(value,reservationID);if(!control)return null;
+  const approvedBy=control.approvedBy,approvedAt=control.approvedAt,checkoutMinute=control.checkoutMinute,checkoutTime=control.checkoutTime;
+  if(!approvedBy||!approvedAt||checkoutMinute===undefined||!checkoutTime||!Number.isFinite(Date.parse(approvedAt)))return null;
+  return{...control,checkoutMinute,checkoutTime,approvedBy,approvedAt};
+}
+
+export function normalizeLateCheckoutState(value:unknown):LateCheckoutState{
+  const controls=normalizeLateCheckoutControlState(value),out:LateCheckoutState={};
+  for(const [reservationID,candidate] of Object.entries(controls)){
     const record=normalizeLateCheckoutRecord(candidate,reservationID);
     if(record)out[reservationID]=record;
   }
   return out;
 }
 
-export function lateCheckoutForReservation(value:unknown,reservationID:string){
-  return normalizeLateCheckoutState(value)[reservationID]??null;
-}
-
-export function lateCheckoutDisposition(record:LateCheckoutRecord,nowMinute:number):LateCheckoutDisposition{
-  return nowMinute<record.checkoutMinute?"ACTIVE":"EXPIRED";
-}
-
+export function lateCheckoutForReservation(value:unknown,reservationID:string){return normalizeLateCheckoutState(value)[reservationID]??null;}
+export function lateCheckoutDisposition(record:LateCheckoutRecord,nowMinute:number):LateCheckoutDisposition{return nowMinute<record.checkoutMinute?"ACTIVE":"EXPIRED";}
 export function lateCheckoutScope(date:string){return `frontdesk-late-checkout-${date}`;}
 
 export function mexicoCityClock(){
