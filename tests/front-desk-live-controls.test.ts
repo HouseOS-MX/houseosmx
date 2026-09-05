@@ -46,7 +46,7 @@ describe("Front Desk live controls",()=>{
   it("publishes governed controls while keeping charge/PMS mutation human-confirmed",()=>{
     expect(apapachoFrontDeskLiveStandards).toHaveLength(4);
     expect(apapachoFrontDeskLiveStandards.every(row=>row.status==="PUBLISHED"&&row.execution?.enabled)).toBe(true);
-    expect(apapachoFrontDeskLiveChecklists).toHaveLength(3);
+    expect(apapachoFrontDeskLiveChecklists).toHaveLength(4);
     const noShow=apapachoFrontDeskLiveStandards.find(row=>row.id==="std-frontdesk-noshow");
     const late=apapachoFrontDeskLiveStandards.find(row=>row.id==="std-frontdesk-late-checkout");
     const move=apapachoFrontDeskLiveStandards.find(row=>row.id==="std-frontdesk-room-move-turnover");
