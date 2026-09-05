@@ -3,7 +3,8 @@ import {hasPermission} from "@/config/access/permissions";
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
 import {applyHousekeepingWorkAction,type HousekeepingWorkAction} from "@/domain/housekeeping-workflow";
 import {activeBlockingTurnoverDefects} from "@/domain/housekeeping-defects";
-import {cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
+import {effectiveCloudbedsWorkState} from "@/domain/cloudbeds-readiness";
+import {cloudbedsRequirementSourceRef,cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkItem,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import {missingTurnoverAcceptanceCriteria,normalizeTurnoverAcceptanceCriteria,TURNOVER_ACCEPTANCE_CRITERIA,TURNOVER_VERIFIED_READY_STANDARD,type TurnoverAcceptanceCriterionId} from "@/domain/turnover-acceptance";
 import type {ToolsState} from "@/domain/tools";
 import {permissionDenied,resolvedAccessProfileForUser,userHasPermissionResolved} from "@/server/access-control";
@@ -22,10 +23,11 @@ const actionPermission=(action:Action)=>action==="START"?"CLEANING_START" as con
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
 async function currentPersonId(userCode:string){const doc=await getSharedDocument("tools");if(!doc?.state||typeof doc.state!=="object"||Array.isArray(doc.state))return null;const tools=doc.state as Partial<ToolsState>;return(tools.people||[]).find(person=>person.userCode===userCode)?.id||null;}
 
-async function commitWorkState(date:string,workId:string,action:Action,actorName:string,reason?:string,acceptanceCriteria?:readonly TurnoverAcceptanceCriterionId[]){
- const scope=cloudbedsWorkScope(date);
+async function commitWorkState(date:string,item:CloudbedsWorkItem,action:Action,actorName:string,reason?:string,acceptanceCriteria?:readonly TurnoverAcceptanceCriterionId[]){
+ const scope=cloudbedsWorkScope(date),workId=item.id;
  for(let attempt=0;attempt<3;attempt++){
-  const currentDoc=await getSharedDocument(scope);const record=normalizeCloudbedsWorkRecord(currentDoc?.state);const current=record[workId]??{status:"OPEN",evidence:[]};
+  const currentDoc=await getSharedDocument(scope),record=normalizeCloudbedsWorkRecord(currentDoc?.state),stored=record[workId]??{status:"OPEN",evidence:[]};
+  const current=effectiveCloudbedsWorkState(item,stored);
   const next=applyHousekeepingWorkAction(current,action,actorName,reason,new Date().toISOString(),acceptanceCriteria);
   const saved=await saveSharedDocument(scope,{...record,[workId]:next},currentDoc?.revision||0,actorName);
   if(saved.ok)return{previous:current,next};
@@ -55,7 +57,8 @@ export async function POST(request:Request){
  }
  const guestCases=houseDoc?.state&&typeof houseDoc.state==="object"&&!Array.isArray(houseDoc.state)&&Array.isArray((houseDoc.state as Record<string,unknown>).guestCases)?(houseDoc.state as {guestCases:Parameters<typeof openBedBlockUnitIds>[0]}).guestCases:[];
  const blocked=openBedBlockUnitIds(guestCases);if(item.roomID&&blocked.has(item.roomID))return Response.json({error:"This physical unit is blocked by a Front Desk bed-assignment discrepancy and cannot enter the cleaning/ready workflow until reconciled."},{status:409});
- const requirement=requirements.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===workId);if(!requirement)return Response.json({error:"Canonical Requirement binding is unavailable for this turnover. House OS will not execute work outside the Requirement engine."},{status:409});
+ const requirementSourceRef=cloudbedsRequirementSourceRef(item);
+ const requirement=requirements.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===requirementSourceRef);if(!requirement)return Response.json({error:"Canonical Requirement binding is unavailable for this turnover. House OS will not execute work outside the Requirement engine."},{status:409});
  const cleaningAction=action==="START"||action==="SUBMIT";
  if(cleaningAction&&requirement.assignedPersonId&&personId!==requirement.assignedPersonId&&!(profile&&hasPermission(profile,"HOUSEKEEPING_REASSIGN")))return Response.json({error:"This turnover is assigned to another person."},{status:403});
  if(action==="VERIFY"){
@@ -71,8 +74,8 @@ export async function POST(request:Request){
   if(!afterAck?.firstActionAt)await applyRequirementLifecycleAction(requirement.id,{type:"START_ACTION",action:`Housekeeping started physical turnover work · ${item.houseRoomName||item.roomName||item.roomID||item.id}`},{id:user.id,name:user.displayName});
  }
  let transition:{previous:CloudbedsWorkState;next:CloudbedsWorkState};
- try{transition=await commitWorkState(date,workId,action,user.displayName,reason,acceptanceCriteria)}catch(error){return Response.json({error:error instanceof Error?error.message:"Housekeeping transition failed."},{status:409})}
- const refreshed=await getRequirementQueue();const effectiveRequirement=refreshed.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===workId)||requirement;
- if(action==="VERIFY"||action==="REJECT")await appendOperationalEvent({propertyId:effectiveRequirement.propertyId,eventType:action==="VERIFY"?"TURNOVER_VERIFIED_READY":"TURNOVER_VERIFICATION_REJECTED",source:"HOUSE_OS",sourceRef:workId,entityType:effectiveRequirement.subjectType,entityId:effectiveRequirement.subjectId,requirementId:effectiveRequirement.id,personId:effectiveRequirement.assignedPersonId,actor:user.displayName,correlationId:effectiveRequirement.key,payload:{action,workId,reservationID:item.reservationID,roomID:item.roomID,houseRoomId:item.houseRoomId||null,previousWorkStatus:transition.previous.status,status:transition.next.status,reason:transition.next.rejectionReason||null,verifier:transition.next.verifier||user.displayName,acceptanceStandard:transition.next.acceptance?.standard||null,acceptanceCriteria:transition.next.acceptance?.criteria||[],verifiedAt:transition.next.acceptance?.verifiedAt||null,requirementId:effectiveRequirement.id,originalCreatedAt:effectiveRequirement.createdAt,deadline:effectiveRequirement.deadline||null}});
+ try{transition=await commitWorkState(date,item,action,user.displayName,reason,acceptanceCriteria)}catch(error){return Response.json({error:error instanceof Error?error.message:"Housekeeping transition failed."},{status:409})}
+ const refreshed=await getRequirementQueue();const effectiveRequirement=refreshed.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===requirementSourceRef)||requirement;
+ if(action==="VERIFY"||action==="REJECT")await appendOperationalEvent({propertyId:effectiveRequirement.propertyId,eventType:action==="VERIFY"?"TURNOVER_VERIFIED_READY":"TURNOVER_VERIFICATION_REJECTED",source:"HOUSE_OS",sourceRef:requirementSourceRef,entityType:effectiveRequirement.subjectType,entityId:effectiveRequirement.subjectId,requirementId:effectiveRequirement.id,personId:effectiveRequirement.assignedPersonId,actor:user.displayName,correlationId:effectiveRequirement.key,payload:{action,workId,requirementSourceRef,reservationID:item.reservationID,roomID:item.roomID,houseRoomId:item.houseRoomId||null,roomMoveId:item.roomMoveId||null,assignmentChangedAt:item.assignmentChangedAt||null,previousWorkStatus:transition.previous.status,status:transition.next.status,reason:transition.next.rejectionReason||null,verifier:transition.next.verifier||user.displayName,acceptanceStandard:transition.next.acceptance?.standard||null,acceptanceCriteria:transition.next.acceptance?.criteria||[],verifiedAt:transition.next.acceptance?.verifiedAt||null,requirementId:effectiveRequirement.id,originalCreatedAt:effectiveRequirement.createdAt,deadline:effectiveRequirement.deadline||null}});
  return Response.json({ok:true,workState:transition.next,requirement:effectiveRequirement,acceptanceStandard:TURNOVER_VERIFIED_READY_STANDARD,acceptanceCriteria:TURNOVER_ACCEPTANCE_CRITERIA},{headers:{"cache-control":"no-store"}});
 }
