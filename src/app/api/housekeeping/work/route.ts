@@ -1,7 +1,7 @@
 import {cookies} from "next/headers";
 import {hasPermission} from "@/config/access/permissions";
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
-import {applyTurnoverVerification} from "@/domain/housekeeping-verification";
+import {applyHousekeepingWorkAction,type HousekeepingWorkAction} from "@/domain/housekeeping-workflow";
 import {activeBlockingTurnoverDefects} from "@/domain/housekeeping-defects";
 import {cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import type {ToolsState} from "@/domain/tools";
@@ -16,7 +16,7 @@ import {getRequirementLifecycleControl} from "@/server/requirement-lifecycle-sto
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 
-type Action="START"|"SUBMIT"|"VERIFY"|"REJECT";
+type Action=HousekeepingWorkAction;
 const actionPermission=(action:Action)=>action==="START"?"CLEANING_START" as const:action==="SUBMIT"?"CLEANING_SUBMIT" as const:action==="VERIFY"?"BED_READY_VERIFY" as const:"BED_READY_REJECT" as const;
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
 async function currentPersonId(userCode:string){const doc=await getSharedDocument("tools");if(!doc?.state||typeof doc.state!=="object"||Array.isArray(doc.state))return null;const tools=doc.state as Partial<ToolsState>;return(tools.people||[]).find(person=>person.userCode===userCode)?.id||null;}
@@ -25,16 +25,7 @@ async function commitWorkState(date:string,workId:string,action:Action,actorName
  const scope=cloudbedsWorkScope(date);
  for(let attempt=0;attempt<3;attempt++){
   const currentDoc=await getSharedDocument(scope);const record=normalizeCloudbedsWorkRecord(currentDoc?.state);const current=record[workId]??{status:"OPEN",evidence:[]};
-  let next:CloudbedsWorkState;
-  if(action==="START"){
-   if(current.status!=="OPEN"&&current.status!=="REJECTED")throw new Error(`Turnover cannot start from ${current.status.replaceAll("_"," ")}.`);
-   next={...current,status:"IN_PROGRESS",rejectionReason:undefined,updatedAt:new Date().toISOString(),updatedBy:actorName};
-  }else if(action==="SUBMIT"){
-   if(current.status!=="IN_PROGRESS")throw new Error(`Turnover cannot be submitted from ${current.status.replaceAll("_"," ")}. Start the work first.`);
-   next={...current,status:"SUBMITTED",rejectionReason:undefined,verifier:undefined,updatedAt:new Date().toISOString(),updatedBy:actorName};
-  }else{
-   next=applyTurnoverVerification(current,action,actorName,reason);
-  }
+  const next=applyHousekeepingWorkAction(current,action,actorName,reason);
   const saved=await saveSharedDocument(scope,{...record,[workId]:next},currentDoc?.revision||0,actorName);
   if(saved.ok)return{previous:current,next};
  }
