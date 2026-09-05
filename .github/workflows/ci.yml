@@ -2,25 +2,110 @@ name: House OS CI
 
 on:
   push:
-    branches: [main, house-os-3-11-parity]
+    branches: [main, house-os-3-11-parity, audit/canonical-architecture-v1]
   pull_request:
     branches: [main, house-os-3-11-parity]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: houseos-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test-build-and-browser:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
+      - name: Record exact source
+        run: |
+          mkdir -p ci-evidence
+          git rev-parse HEAD > ci-evidence/commit.txt
+          node --version > ci-evidence/node.txt
+          npm --version > ci-evidence/npm.txt
       - run: npm ci
-      - run: npm test
-      - run: npm run build
-      - name: Install Playwright test runner
-        run: npm install --no-save --package-lock=false @playwright/test@1.55.0
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-      - name: Run browser E2E
-        run: npx playwright test
+      - name: Dependency vulnerability gate
+        run: npm audit --audit-level=high --json > ci-evidence/npm-audit.json
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit and acceptance tests
+        run: npm test
+      - name: Production build
+        run: npm run build
+      - name: Install pinned Chromium
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Browser E2E against isolated synthetic storage
+        run: npx --no-install playwright test
+      - name: Retain exact-source evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: architecture-regression-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ci-evidence/
+            test-results/
+          retention-days: 7
+          if-no-files-found: error
+
+  postgres-invariants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: disposable-ci-only
+          POSTGRES_DB: houseos_audit
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d houseos_audit"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: disposable-ci-only
+      PGDATABASE: houseos_audit
+      HOUSEOS_DISPOSABLE_POSTGRES: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Prepare disposable database roles
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -c 'create role anon; create role authenticated; create role service_role bypassrls;'
+      - name: Apply affected migration subset only
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f database/migrations/0002_runtime_infrastructure.sql
+          psql -X -v ON_ERROR_STOP=1 -f database/migrations/0006_binding_layer.sql
+          psql -X -v ON_ERROR_STOP=1 -f database/migrations/0017_atomic_shared_creation_and_requirement_identity.sql
+      - name: Prove concurrency, identity and database privilege invariants
+        run: |
+          mkdir -p ci-evidence
+          git rev-parse HEAD > ci-evidence/commit.txt
+          psql -X -A -t -c 'select version();' > ci-evidence/postgres-version.txt
+          python3 scripts/audit/postgres-invariants.py | tee ci-evidence/postgres-invariants.txt
+      - name: Retain database evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgres-invariants-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ci-evidence/
+          retention-days: 7
+          if-no-files-found: warn
