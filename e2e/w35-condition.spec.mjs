@@ -1,0 +1,37 @@
+import {test,expect} from "@playwright/test";
+
+const owner={displayName:"E2E Owner",pin:"2468"};
+async function bootstrapOwner(page){
+ const response=await page.request.post("/api/auth/bootstrap",{data:owner});expect(response.ok()).toBeTruthy();
+ const token=(response.headers()["set-cookie"]||"").match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];expect(token).toBeTruthy();
+ await page.context().addCookies([{name:"houseos_session",value:token,url:"http://127.0.0.1:3000",httpOnly:true,sameSite:"Lax"}]);
+}
+async function getShared(page,scope){const response=await page.request.get(`/api/shared/${scope}`,{headers:{"cache-control":"no-store"}});expect(response.ok()).toBeTruthy();return response.json()}
+async function putShared(page,scope,envelope,state){const response=await page.request.put(`/api/shared/${scope}`,{data:{state,expectedRevision:envelope.revision}});expect(response.ok()).toBeTruthy();return response.json()}
+async function initialize(page){await page.goto("/operations");await expect.poll(async()=>Boolean((await getShared(page,"tools")).state),{timeout:15_000}).toBe(true)}
+
+test("W3.5 bathroom blocker requires repair plus physical re-verification",async({page})=>{
+ await bootstrapOwner(page);await initialize(page);
+ await page.goto("/operations/housekeeping");
+ await page.getByRole("link",{name:"Stayover + bathrooms"}).click();
+ await expect(page.getByRole("heading",{name:"Stayover + Bathroom Condition"})).toBeVisible();
+ await expect(page.getByTestId("w35-source-state")).toBeVisible();
+
+ const observationId=`E2E-W35-${Date.now()}`;
+ const report=await page.request.post("/api/housekeeping/condition",{data:{action:"REPORT_FAILURE",observationId,location:"E2E shared bathroom",problemClass:"ELECTRICAL_SAFETY",detail:"Exposed electrical conductor beside the sink"}});
+ expect(report.ok()).toBeTruthy();const reported=await report.json();expect(reported.ok).toBe(true);expect(reported.impact).toBe("BLOCKING_MAINTENANCE");
+ expect(reported.condition.relatedRequirementIds).toContain(reported.maintenanceRequirement.id);
+ expect(reported.maintenanceRequirement.relatedRequirementIds).toContain(reported.condition.id);
+
+ const premature=await page.request.post("/api/housekeeping/condition",{data:{action:"VERIFY",requirementId:reported.condition.id,note:"Physical inspection says bathroom now acceptable"}});
+ expect(premature.status()).toBe(409);
+
+ let toolsEnvelope=await getShared(page,"tools");
+ const ticketId=reported.ticket.id;
+ expect(toolsEnvelope.state.maintenanceTickets.some(row=>row.id===ticketId)).toBe(true);
+ toolsEnvelope=await putShared(page,"tools",toolsEnvelope,{...toolsEnvelope.state,maintenanceTickets:toolsEnvelope.state.maintenanceTickets.map(row=>row.id===ticketId?{...row,status:"VERIFIED",verifiedAt:new Date().toISOString(),verifiedBy:"E2E Maintenance verifier"}:row)});
+
+ const verified=await page.request.post("/api/housekeeping/condition",{data:{action:"VERIFY",requirementId:reported.condition.id,note:"Re-inspected after repair: dry, safe and fully functional"}});
+ expect(verified.ok()).toBeTruthy();const body=await verified.json();expect(body.ok).toBe(true);expect(body.requirement.status).toBe("VERIFIED");
+ expect(body.requirement.verification.verifiedBy).toBe("E2E Owner");
+});
