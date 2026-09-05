@@ -1,5 +1,5 @@
 import {workRisk,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
-import {effectiveCloudbedsWorkStatus} from "@/domain/cloudbeds-readiness";
+import {effectiveCloudbedsWorkState} from "@/domain/cloudbeds-readiness";
 
 export type TurnoverProgressStats={
   total:number;
@@ -17,7 +17,7 @@ export function turnoverProgressStats(queue:CloudbedsWorkQueue|null,work:Record<
   let waiting=0,cleaning=0,inspection=0,ready=0,atRisk=0,sameDay=0;
   for(const item of items){
     const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID));
-    const status=effectiveCloudbedsWorkStatus(item,work[item.id]?.status??"OPEN",blocked);
+    const state=effectiveCloudbedsWorkState(item,work[item.id]??{status:"OPEN",evidence:[]},blocked),status=state.status;
     if(status==="VERIFIED")ready+=1;
     else if(status==="SUBMITTED")inspection+=1;
     else if(status==="IN_PROGRESS"||status==="REJECTED")cleaning+=1;
