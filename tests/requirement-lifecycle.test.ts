@@ -10,7 +10,12 @@ describe("Requirement lifecycle overlay",()=>{
  it("keeps original Requirement age when ownership transfers",()=>{
   const base=requirement();const control:RequirementLifecycleControl={...emptyRequirementLifecycle(base.id),transfer:{previousPersonId:"person-a",nextPersonId:"person-b",reason:"Shift coverage",transferredAt:"2026-09-05T12:00:00.000Z",transferredBy:"Lead",acceptedAt:"2026-09-05T12:02:00.000Z",acceptedBy:"B"},updatedAt:"2026-09-05T12:02:00.000Z"};
   const effective=applyRequirementLifecycle(base,control),clocks=requirementClockSummary(base,control);
-  expect(effective.createdAt).toBe("2026-09-05T10:00:00.000Z");expect(effective.assignedPersonId).toBe("person-b");expect(clocks.currentOwnerReceivedAt).toBe("2026-09-05T12:00:00.000Z");expect(clocks.currentOwnerAcceptedAt).toBe("2026-09-05T12:02:00.000Z");
+  expect(effective.createdAt).toBe("2026-09-05T10:00:00.000Z");expect(effective.assignedPersonId).toBe("person-b");expect(clocks.currentOwnerReceivedAt).toBe("2026-09-05T12:02:00.000Z");expect(clocks.currentOwnerAcceptedAt).toBe("2026-09-05T12:02:00.000Z");
+ });
+ it("keeps the outgoing owner accountable while a transfer is only pending",()=>{
+  const base=requirement();const control:RequirementLifecycleControl={...emptyRequirementLifecycle(base.id),transfer:{previousPersonId:"person-a",nextPersonId:"person-b",reason:"Shift coverage",transferredAt:"2026-09-05T12:00:00.000Z",transferredBy:"A"},updatedAt:"2026-09-05T12:00:00.000Z"};
+  const effective=applyRequirementLifecycle(base,control),clocks=requirementClockSummary(base,control);
+  expect(effective.assignedPersonId).toBe("person-a");expect(clocks.currentOwnerReceivedAt).toBe(base.createdAt);expect(clocks.currentOwnerAcceptedAt).toBeNull();
  });
  it("preserves the original deadline when an extension changes what happens next",()=>{
   const base=requirement();const control:RequirementLifecycleControl={...emptyRequirementLifecycle(base.id),deadlineOverride:{originalDeadline:base.deadline!,deadline:"2026-09-05T20:00:00.000Z",reason:"External supplier",approvedAt:"2026-09-05T17:30:00.000Z",approvedBy:"GM",wasAlreadyLate:false},updatedAt:"2026-09-05T17:30:00.000Z"};
