@@ -180,11 +180,18 @@ test.describe.serial("House OS canonical operating loop",()=>{
     const historyBeforeRollover=detail.events.length;
     expect(historyBeforeRollover).toBeGreaterThanOrEqual(5);
 
-    // 07:00 operating-day rollover changes the day, not the permanent Requirement history.
+    // 07:00 operating-day rollover changes the day and preserves permanent Requirement history.
+    // Daily Brief publication is a separate 07:05+ readiness gate and may correctly
+    // return 503 in CI when its own source data is not ready, after rollover succeeded.
     houseEnvelope=await getShared(page,"house");
     await putShared(page,"house",houseEnvelope,{...houseEnvelope.state,operatingDate:"2000-01-01"});
-    const rollover=await page.request.post("/api/system/operating-day");
-    expect(rollover.ok()).toBeTruthy();
+    const rolloverResponse=await page.request.post("/api/system/operating-day");
+    expect([200,503]).toContain(rolloverResponse.status());
+    const rollover=await rolloverResponse.json();
+    expect(rollover.stateInitialized).toBe(true);
+    expect(rollover.rolledOver).toBe(true);
+    const afterRolloverHouse=await getShared(page,"house");
+    expect(afterRolloverHouse.state.operatingDate).not.toBe("2000-01-01");
     const afterRollover=await (await page.request.get(`/api/requirements/${encodeURIComponent(matched.requirementId)}`)).json();
     expect(afterRollover.requirement.status).toBe("VERIFIED");
     expect(afterRollover.events.length).toBeGreaterThanOrEqual(historyBeforeRollover);
