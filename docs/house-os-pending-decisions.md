@@ -2,29 +2,21 @@
 
 These are policy questions intentionally left open. They should be surfaced when reviewing pending House OS information rather than silently guessed in code.
 
-## Bed VERIFIED READY acceptance standard
+## Resolved · Bed VERIFIED READY acceptance standard
 
-**Status:** Pending operations definition.
+**Status:** Defined and implemented in W3.6.
 
-Define the exact physical acceptance checklist required before an individual bed can move from `SUBMITTED` to `VERIFIED READY`.
+The exact physical release contract is now canonical as `TURNOVER_VERIFIED_READY_V1`. An individual bed may move from `SUBMITTED` to `VERIFIED READY` only after all twelve physical acceptance checks pass, an authorized independent verifier performs the physical check, no wrong-bed discrepancy remains, and no blocking Maintenance defect is open.
 
-Current authority policy is already defined:
-- Reception / Front Desk may verify individual beds for now.
-- General Manager and Owner may verify individual beds.
-- Cleaning may complete and submit work but cannot declare a bed READY.
-- Verification is always by individual bed, including private rooms.
-- Any unresolved wrong-bed / physical assignment discrepancy blocks the affected physical unit from READY until Front Desk reconciles it.
-
-Do not invent or hard-code the final acceptance criteria until Operations confirms them.
+The full acceptance contract lives in `docs/development/W36_TURNOVER_VERIFIED_READY.md`.
 
 ## Deeper House priority timing thresholds
 
-**Status:** Pending operations definition.
+**Status:** Partially defined.
 
-House OS can already interpret recorded severity into `NORMAL`, `ATTENTION`, `AT_RISK`, and `CRITICAL`. Operations still needs to define when time-to-deadline changes priority for specific workflows.
+Turnover timing is defined: more than 3 hours is normal, 3 hours or less is attention, 90 minutes or less is at risk / manager intervention, and 30 minutes or less or overdue is critical / GM intervention. Time pressure never weakens physical READY acceptance.
 
-First required definitions:
-- turnover risk thresholds before check-in
+Operations still needs to define time-to-deadline behavior for other workflows:
 - guest follow-up response thresholds by severity
 - event-readiness escalation thresholds before event start
 - maintenance response/resolution thresholds by severity
@@ -41,13 +33,13 @@ For each important Requirement type define:
 - when reassignment is allowed automatically
 - when an explicit human override is required
 
-Until defined, the Requirement engine must show escalation as `NOT CONFIGURED` rather than inventing a target.
+Until defined, the Requirement engine must show escalation as `NOT CONFIGURED` rather than inventing a target. The deterministic turnover arrival-risk ladder is not permission to invent a broader escalation matrix.
 
 ## Verification and evidence policy by standard
 
 **Status:** Partially defined.
 
-House OS already supports self, peer/independent, functional-lead, manager/owner and system verification together with evidence policies such as photo, inspection and functional test.
+Turnover VERIFIED READY is now explicitly independent physical verification with a complete acceptance record. House OS also supports self, peer/independent, functional-lead, manager/owner and system verification together with evidence policies such as photo, inspection and functional test.
 
 Operations still needs to confirm the correct verification/evidence policy for standards where it is not already explicit.
 
