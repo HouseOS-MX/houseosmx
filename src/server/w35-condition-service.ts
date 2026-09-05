@@ -1,6 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import {withApprovedW35Definitions} from "@/config/operations/stayover-bathroom";
+import {validateTurnoverDefect,type TurnoverDefectClass,type TurnoverDefectImpact} from "@/domain/housekeeping-defects";
 import {stayoverConditionSources} from "@/domain/stayover-condition";
 import {activeBlockingConditionTickets,bathroomFailureImpact,bathroomRequirement,stayoverManualRequirement,validateBathroomFailure,validateStayoverDisposition,type BathroomFailureClass,type StayoverDisposition} from "@/domain/w35-condition";
 import type {MaintenanceTicket,ToolsState} from "@/domain/tools";
@@ -113,6 +114,33 @@ export async function recordStayoverDisposition(input:{requirementId:string;disp
  const disposition=validateStayoverDisposition(input);
  const result=await applyRequirementLifecycleAction(requirement.id,{type:"BLOCK",blocker:`${disposition.blocker} · ${disposition.note}`,impact:"The published stayover acceptance condition was not fully achieved on this attempt.",attemptedActions:["Stayover service was presented or attempted at the occupied guest space."],recommendedNext:disposition.recommendedNext,neededUnblocker:"Guest permission/access or a changed physical access condition."},input.actor);
  await appendOperationalEvent({propertyId:requirement.propertyId,eventType:"STAYOVER_SERVICE_DISPOSITION",source:"HOUSE_OS",sourceRef:requirement.sourceRef,entityType:requirement.subjectType,entityId:requirement.subjectId,requirementId:requirement.id,personId:requirement.assignedPersonId,actor:input.actor.name,correlationId:requirement.key,payload:{disposition:input.disposition,note:disposition.note,countsAsStaffFailure:false,fullConditionAchieved:false}});
+ return result.requirement;
+}
+
+export async function reportStayoverDefect(input:{requirementId:string;impact:TurnoverDefectImpact;problemClass:TurnoverDefectClass;detail:string;actor:{id:string;name:string}}){
+ const requirement=await getRequirementDetail(input.requirementId);if(!requirement||requirement.policy.standardId!=="std-stayover-clean")throw new Error("Stayover Requirement not found.");
+ if(requirement.status==="VERIFIED")throw new Error("A verified stayover Requirement cannot receive a new defect. Open the next legitimate obligation instead.");
+ const defect=validateTurnoverDefect({impact:input.impact,problemClass:input.problemClass,detail:input.detail});
+ const stamp=new Date().toISOString();
+ const ticket=await saveMaintenanceTicket({id:`maint-stayover-${randomUUID()}`,title:`Stayover defect · ${requirement.roomId||requirement.subjectId}`,area:requirement.roomId||requirement.subjectId,assetId:requirement.roomId,problemClass:defect.problemClass,severity:defect.severity,owner:"Maintenance",status:"OPEN",reportedAt:stamp,due:defect.impact==="BLOCKING"?(requirement.deadline||""):"",detail:defect.detail,evidence:[],requiredOutcome:defect.impact==="BLOCKING"?"Repair and verify the blocking defect; Cleaning must then physically re-check the occupied space before stayover completion.":"Repair and verify the non-blocking defect without hiding the stayover condition obligation.",sourceRequirementId:requirement.id,sourceWorkId:requirement.id,defectImpact:defect.impact,discoveredBy:input.actor.name});
+ const linked=await linkRequirements(requirement,ticket);
+ let effective=linked.condition;
+ if(defect.impact==="BLOCKING"){
+  const blocked=await applyRequirementLifecycleAction(requirement.id,{type:"BLOCK",blocker:`Blocking Maintenance defect · ${defect.problemClass.replaceAll("_"," ")} · ${defect.detail}`,impact:"The published stayover acceptance condition cannot be asserted while the blocking defect remains unresolved.",attemptedActions:["Defect was observed during occupied-space service and routed to Maintenance."],recommendedNext:"Maintenance repairs and verifies the defect; Cleaning then physically re-checks the stayover condition.",neededUnblocker:"Maintenance defect VERIFIED/CLOSED plus changed physical condition recorded before re-check."},input.actor);
+  effective=blocked.requirement;
+ }
+ await appendOperationalEvent({propertyId:requirement.propertyId,eventType:"STAYOVER_DEFECT_REPORTED",source:"HOUSE_OS",sourceRef:requirement.sourceRef,entityType:requirement.subjectType,entityId:requirement.subjectId,requirementId:requirement.id,personId:requirement.assignedPersonId,actor:input.actor.name,correlationId:requirement.key,payload:{impact:defect.impact,problemClass:defect.problemClass,detail:defect.detail,maintenanceTicketId:ticket.id,maintenanceRequirementId:linked.maintenance?.id||null,requiresPhysicalRecheck:defect.impact==="BLOCKING"}});
+ return{requirement:effective,ticket,maintenanceRequirement:linked.maintenance,readyAllowed:defect.impact==="NON_BLOCKING"};
+}
+
+export async function resumeStayoverRequirement(input:{requirementId:string;note:string;actor:{id:string;name:string}}){
+ const requirement=await getRequirementDetail(input.requirementId);if(!requirement||requirement.policy.standardId!=="std-stayover-clean")throw new Error("Stayover Requirement not found.");
+ if(requirement.status==="VERIFIED")return requirement;
+ if(requirement.status!=="BLOCKED")throw new Error("Stayover Requirement is not currently blocked.");
+ const tools=await toolsState();const blockers=activeBlockingConditionTickets(requirement.id,tools.maintenanceTickets);if(blockers.length)throw new Error("Stayover condition still has unresolved blocking Maintenance work. Repair must be VERIFIED/CLOSED before resuming Cleaning.");
+ const note=input.note.trim();if(note.length<6)throw new Error("Resuming stayover work requires the changed condition to be recorded.");
+ const result=await applyRequirementLifecycleAction(requirement.id,{type:"UNBLOCK",note},input.actor);
+ await appendOperationalEvent({propertyId:requirement.propertyId,eventType:"STAYOVER_SERVICE_RESUMED",source:"HOUSE_OS",sourceRef:requirement.sourceRef,entityType:requirement.subjectType,entityId:requirement.subjectId,requirementId:requirement.id,personId:result.requirement.assignedPersonId,actor:input.actor.name,correlationId:requirement.key,payload:{note,blockingMaintenanceRemaining:0}});
  return result.requirement;
 }
 
