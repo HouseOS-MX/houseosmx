@@ -15,6 +15,7 @@ import type {ToolsState,MaintenanceTicket,StandardTemplateDefinition,ChecklistTe
 import type {CloudbedsWorkItem,CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import {normalizeCloudbedsWorkRecord} from "@/domain/cloudbeds-work";
 import {guestCaseRequirementProjection} from "@/domain/guest-recovery";
+import {stayoverConditionSources,stayoverContext,type StayoverConditionSource} from "@/domain/stayover-condition";
 import {
   activeRequirement,
   mergeRequirement,
@@ -27,8 +28,10 @@ import {
 } from "@/domain/requirement";
 import {applyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 import {isExecutablePublishedStandard,standardMatchesContext,type StandardTriggerType} from "@/domain/standard-execution";
+import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import {getSharedDocument} from "@/server/house-store";
 import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
+import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {appendOperationalEvent,getRequirementByKey,listRequirements,upsertRequirement} from "@/server/binding-store";
 import {applyWorkProgress,materializeRequirementWork} from "@/server/requirement-work";
 import {getRequirementLifecycleControl,listRequirementLifecycleControls} from "@/server/requirement-lifecycle-store";
@@ -85,6 +88,26 @@ function cloudbedsPriority(item:CloudbedsWorkItem):RequirementPriority{return it
 function verifiedReadyPolicy(tools:Partial<ToolsState>,context:Record<string,unknown>){const standard=(tools.standards||[]).find(s=>s.id==="std-arrival-room"&&s.status==="PUBLISHED");if(!standard)return null;const checklist=(tools.checklists||[]).find(c=>c.id==="cl-room-ready"&&c.status==="PUBLISHED");if(standard.execution?.enabled){if(!isExecutablePublishedStandard(standard)||standard.execution.trigger!=="CLOUDBEDS_ARRIVAL_READINESS"||!standardMatchesContext(standard,context))return null;return{standard,policy:policyFromStandard(standard)};}return{standard,policy:legacyVerifiedReadyPolicy(standard,checklist)};}
 function cloudbedsCandidates(item:CloudbedsWorkItem,state:CloudbedsWorkState,tools:Partial<ToolsState>,coveredByTurnover:boolean){if(item.kind==="ARRIVAL_READY"&&coveredByTurnover)return[];const trigger:StandardTriggerType=item.kind==="ARRIVAL_READY"?"CLOUDBEDS_ARRIVAL_READINESS":"CLOUDBEDS_TURNOVER";const context:Record<string,unknown>={...item,workStatus:state.status,evidenceCount:state.evidence.length,rejectionReason:state.rejectionReason,verifier:state.verifier};const configured=matchingExecutableStandards(tools,trigger,context);const ready=item.kind==="ARRIVAL_READY"?verifiedReadyPolicy(tools,context):null;const standards=configured.length?configured:ready?[ready.standard]:[];const policies=configured.length?configured.map(policyFromStandard):ready?[ready.policy]:[unboundPolicy(state.status==="VERIFIED"?"SOURCE":"HOUSE_OS_VERIFICATION")];return policies.map((policy,index)=>{const standard=standards[index];return makeRequirement({source:"CLOUDBEDS",sourceRef:item.id,subjectType:item.houseRoomId?"ROOM":"RESERVATION",subjectId:item.houseRoomId||item.reservationID,observation:item.kind==="RECONCILE"?`Unmapped Cloudbeds unit · ${item.roomName||item.roomID||item.reservationID}`:`${item.kind.replaceAll("_"," ")} · ${item.roomName||item.roomID||item.reservationID}`,requiredOutcome:standard?.execution?.requiredOutcome||item.outcome,ownerFunction:standard?.execution?.ownerFunction||item.ownerFunction,priority:cloudbedsPriority(item),status:cloudbedsStatus(state),deadline:deadlineFromPolicy(item.arrivalDeadline||item.dueAt,state.updatedAt,standard),roomId:item.houseRoomId||undefined,evidenceIds:state.evidence.map(e=>e.id),verification:state.status==="VERIFIED"?{result:"VERIFIED",verifiedAt:state.updatedAt||now(),verifiedBy:state.verifier}:state.status==="REJECTED"?{result:"REJECTED",verifiedAt:state.updatedAt||now(),verifiedBy:state.verifier,reason:state.rejectionReason}:undefined,policy,createdAt:state.updatedAt});});}
 
+const stayoverSourceAt=(date:string)=>/^\d{4}-\d{2}-\d{2}$/.test(date)?`${date}T07:00:00-06:00`:undefined;
+export function stayoverRequirementCandidates(source:StayoverConditionSource,tools:Partial<ToolsState>){
+ const standards=matchingExecutableStandards(tools,"CLOUDBEDS_STAYOVER",stayoverContext(source));
+ if(!standards.length)return[];
+ const mapping=mapCloudbedsUnit(source.roomID,source.roomName);
+ if(mapping.confidence==="UNMAPPED")return[makeRequirement({source:"CLOUDBEDS",sourceRef:source.sourceRef,subjectType:"ROOM",subjectId:source.roomID,observation:`STAYOVER RECONCILIATION · ${source.roomName} · ${source.guestName}`,requiredOutcome:`Map Cloudbeds unit ${source.roomName} (${source.roomID}) to its exact House OS physical room before stayover work is assigned.`,ownerFunction:"Front Desk",priority:"HIGH",status:"OPEN",policy:unboundPolicy("HOUSE_OS_RECONCILIATION"),createdAt:stayoverSourceAt(source.operatingDate)})];
+ const flags=[source.doNotDisturb===true?"DND":null,source.refusedService===true?"SERVICE REFUSED":null,source.roomBlocked===true?"ROOM BLOCKED":null].filter(Boolean).join(" · ");
+ const observation=`STAYOVER CONDITION · ${source.roomName} · ${source.guestName} · source condition ${source.housekeepingCondition}${flags?` · ${flags}`:""}`;
+ return standards.map(standard=>makeRequirement({source:"CLOUDBEDS",sourceRef:source.sourceRef,subjectType:"ROOM",subjectId:source.roomID,roomId:mapping.houseRoomId||undefined,observation,requiredOutcome:standard.execution!.requiredOutcome,ownerFunction:standard.execution!.ownerFunction,priority:"NORMAL",status:"OPEN",deadline:deadlineFromPolicy(undefined,stayoverSourceAt(source.operatingDate),standard),standard,createdAt:stayoverSourceAt(source.operatingDate)}));
+}
+
+async function stayoverRuleCandidate(tools:Partial<ToolsState>,hasStayoverSource:boolean){
+ if(!hasStayoverSource)return null;
+ const defined=(tools.standards||[]).some(standard=>isExecutablePublishedStandard(standard)&&standard.execution.trigger==="CLOUDBEDS_STAYOVER");
+ const probe=makeRequirement({source:"SYSTEM",sourceRef:"operating-rule:stayover",subjectType:"HOUSE",subjectId:"stayover-condition",observation:defined?"Stayover operating rule is executable.":"OPERATING RULE UNDEFINED · current in-house stay exists but no executable published stayover Standard defines when service is due.",requiredOutcome:"Publish an executable stayover Standard defining due conditions/cadence, owner, required evidence, verification, deadline policy and escalation.",ownerFunction:"Management",priority:"NORMAL",status:defined?"VERIFIED":"OPEN",verification:defined?{result:"VERIFIED",verifiedAt:now(),verifiedBy:"SYSTEM · Published Standard"}:undefined,policy:unboundPolicy("STANDARD_GOVERNANCE")});
+ const existing=await getRequirementByKey(probe.key);
+ if(!defined)return probe;
+ return existing&&activeRequirement(existing)?probe:null;
+}
+
 function assignFromPublishedRoster(requirement:Requirement,tools:Partial<ToolsState>,operatingDate?:string){if(requirement.assignedPersonId||!operatingDate)return requirement;const assignments=(tools.scheduleAssignments||[]).filter(row=>row.status==="PUBLISHED"&&row.date===operatingDate&&row.personId&&norm(row.function)===norm(requirement.ownerFunction));const people=new Map((tools.people||[]).map(person=>[person.id,person]));const capability=requirement.policy.assignmentCapability;const eligible=assignments.filter(row=>{if(!capability)return true;const person=row.personId?people.get(row.personId):undefined;if(!person)return false;return[...(person.capabilities||[]),...(person.functions||[])].some(value=>norm(value)===norm(capability));});const personIds=[...new Set(eligible.map(row=>row.personId).filter((value):value is string=>Boolean(value)))];if(personIds.length!==1)return requirement;return{...requirement,assignedPersonId:personIds[0],status:requirement.status==="OPEN"?"ASSIGNED":requirement.status};}
 
 async function syncRequirement(candidate:Requirement){const existing=await getRequirementByKey(candidate.key);const merged=mergeRequirement(existing||undefined,candidate);const changed=!existing||existing.status!==merged.status||existing.assignedPersonId!==merged.assignedPersonId||existing.deadline!==merged.deadline||existing.observation!==merged.observation||JSON.stringify(existing.evidenceIds)!==JSON.stringify(merged.evidenceIds)||JSON.stringify(existing.policy)!==JSON.stringify(merged.policy)||JSON.stringify(existing.verification)!==JSON.stringify(merged.verification);const saved=changed?await upsertRequirement(merged):existing!;if(changed){const assignmentChanged=existing?.assignedPersonId!==saved.assignedPersonId&&Boolean(saved.assignedPersonId);await appendOperationalEvent({propertyId:saved.propertyId,eventType:existing?assignmentChanged?"REQUIREMENT_ASSIGNED":existing.status!==saved.status?"REQUIREMENT_STATUS_CHANGED":"REQUIREMENT_UPDATED":"REQUIREMENT_CREATED",source:saved.source,sourceRef:saved.sourceRef,entityType:saved.subjectType,entityId:saved.subjectId,requirementId:saved.id,personId:saved.assignedPersonId,actor:"SYSTEM · Requirement engine",correlationId:saved.key,payload:{status:saved.status,previousStatus:existing?.status||null,requiredOutcome:saved.requiredOutcome,standardId:saved.policy.standardId||null,standardVersion:saved.policy.standardVersion||null,deadline:saved.deadline||null,assignedPersonId:saved.assignedPersonId||null,verification:saved.verification||null}});}return saved;}
@@ -102,7 +125,16 @@ export async function reconcileRequirements(){const [houseDoc,toolsDoc]=await Pr
   }
   for(const ticket of tools.maintenanceTickets||[])candidates.push(...maintenanceCandidates(ticket,tools));
   for(const event of tools.calendarEvents||[])candidates.push(...calendarEventCandidates(event,tools));
-  try{const operations=await getCloudbedsOperationsQueue();const workDoc=await getSharedDocument(`housekeeping-${operations.date}`);const states=normalizeCloudbedsWorkRecord(workDoc?.state);const turnoverSubjects=new Set(operations.turnover.filter(item=>item.kind==="TURNOVER").map(item=>item.houseRoomId||item.reservationID));for(const item of [...operations.turnover,...operations.arrivalReadiness]){const state=states[item.id]||{status:"OPEN",evidence:[]};const coveredByTurnover=item.kind==="ARRIVAL_READY"&&turnoverSubjects.has(item.houseRoomId||item.reservationID);candidates.push(...cloudbedsCandidates(item,state,tools,coveredByTurnover));}}catch{}
+  try{
+    const [operations,today]=await Promise.all([getCloudbedsOperationsQueue(),getCanonicalCloudbedsToday()]);
+    const workDoc=await getSharedDocument(`housekeeping-${operations.date}`);
+    const states=normalizeCloudbedsWorkRecord(workDoc?.state);
+    const turnoverSubjects=new Set(operations.turnover.filter(item=>item.kind==="TURNOVER").map(item=>item.houseRoomId||item.reservationID));
+    for(const item of [...operations.turnover,...operations.arrivalReadiness]){const state=states[item.id]||{status:"OPEN",evidence:[]};const coveredByTurnover=item.kind==="ARRIVAL_READY"&&turnoverSubjects.has(item.houseRoomId||item.reservationID);candidates.push(...cloudbedsCandidates(item,state,tools,coveredByTurnover));}
+    const stayovers=stayoverConditionSources(today.data.inHouse,today.data.housekeeping,today.data.date);
+    const rule=await stayoverRuleCandidate(tools,stayovers.length>0);if(rule)candidates.push(rule);
+    for(const source of stayovers)candidates.push(...stayoverRequirementCandidates(source,tools));
+  }catch{}
   const synced:Requirement[]=[];for(const raw of candidates){const assigned=assignFromPublishedRoster(raw,tools,runtime?.operatingDate);synced.push(await syncRequirement(assigned));}
   const active=await listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000});const tasks=await materializeRequirementWork(active,tools);const progressed:Requirement[]=[];for(const requirement of active)progressed.push(await applyWorkProgress(requirement,tasks));return progressed;
 }
