@@ -2,7 +2,7 @@
 
 import {useCallback} from "react";
 import {useAccessSession} from "@/components/AccessGate";
-import {cloudbedsWorkScope,cloudbedsWorkStateKey,mergeCloudbedsWorkRecords,normalizeCloudbedsWorkRecord,type CloudbedsEvidence,type CloudbedsWorkItem,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
+import {cloudbedsWorkScope,cloudbedsWorkStateKey,mergeCloudbedsWorkRecords,normalizeCloudbedsWorkRecord,normalizeCloudbedsWorkState,type CloudbedsEvidence,type CloudbedsWorkItem,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import {cloudbedsVerificationInvalidationReason} from "@/domain/cloudbeds-readiness";
 import {useSharedState} from "@/lib/use-shared-state";
 
@@ -23,14 +23,25 @@ export function useCloudbedsWorkState(date:string){
     updateWork(id,current=>({...current,...patch}));
   },[updateWork]);
   const commitWork=useCallback(async(id:string,updater:(current:CloudbedsWorkState)=>CloudbedsWorkState)=>{
+    const previous=state[id]??{status:"OPEN",evidence:[]};
+    const proposed=updater(previous);
+    if(proposed.status==="VERIFIED"||proposed.status==="REJECTED"){
+      const action=proposed.status==="VERIFIED"?"VERIFY":"REJECT";
+      const response=await fetch("/api/housekeeping/work",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({date,workId:id,action,reason:proposed.rejectionReason})});
+      const data=await response.json().catch(()=>null);
+      if(!response.ok||!data?.ok||!data?.workState)throw new Error(data?.error||"Turnover verification could not be saved.");
+      const committed=normalizeCloudbedsWorkState(data.workState);
+      setState(current=>({...current,[id]:committed}));
+      return committed;
+    }
     let committed:CloudbedsWorkState|undefined;
     await commit(current=>{
-      const previous=current[id]??{status:"OPEN",evidence:[]};const next={...updater(previous),updatedAt:new Date().toISOString(),updatedBy:user.displayName};committed=next;
+      const currentState=current[id]??{status:"OPEN",evidence:[]};const next={...updater(currentState),updatedAt:new Date().toISOString(),updatedBy:user.displayName};committed=next;
       return{...current,[id]:next};
     });
     if(!committed)throw new Error("Housekeeping state could not be committed.");
     return committed;
-  },[commit,user.displayName]);
+  },[commit,date,setState,state,user.displayName]);
   const reconcileVerifiedSourceTruth=useCallback(async(items:CloudbedsWorkItem[],blockedUnitIDs:ReadonlySet<string>)=>{
     const candidates=items.filter(item=>{
       const current=state[item.id];
