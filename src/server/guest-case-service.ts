@@ -51,6 +51,7 @@ function validateCreate(input:CreateGuestCaseInput){
  if(text(input.guest).length<2)throw new Error("Guest name is required.");
  if(!text(input.reservationID))throw new Error("A Cloudbeds reservation ID is required for a guest case.");
  if(!text(input.category)||text(input.detail).length<3)throw new Error("Guest case category and observable detail are required.");
+ if(text(input.category)==="No-show")throw new Error("No-show cases are Cloudbeds source-owned and must be created by the canonical Front Desk no-show detector.");
  if(!text(input.guestOwner)||!text(input.opsOwner))throw new Error("Guest owner and operational owner are required.");
  if(!["low","medium","high","critical"].includes(input.severity))throw new Error("Guest case severity is invalid.");
 }
@@ -92,6 +93,7 @@ export async function actOnGuestCase(id:string,action:GuestRecoveryAction,user:S
  const at=new Date().toISOString();
  const saved=await mutateHouse(user.displayName,current=>{
   const existing=current.guestCases.find(row=>row.id===id);if(!existing)throw new Error("Guest case not found.");
+  if(existing.category==="No-show")throw new Error("No-show cases use the governed Front Desk no-show resolution control, not the guest-recovery lifecycle.");
   const next=applyGuestRecoveryAction(existing,action,user.displayName,at);
   return{caseRecord:next,state:{...current,guestCases:current.guestCases.map(row=>row.id===id?next:row)}};
  });
