@@ -2,6 +2,7 @@ import {createHash,randomBytes,randomUUID,scryptSync,timingSafeEqual} from "node
 import * as sqlite from "@/server/house-db";
 import {withRetry} from "@/server/retry";
 import {withApapachoLivePolicy} from "@/config/properties/apapacho-live-policy";
+import {withRuntimeStateCollections} from "@/domain/runtime-state-compat";
 
 export type StoredUser=sqlite.StoredUser;
 export type SharedDocument=sqlite.SharedDocument;
@@ -12,7 +13,12 @@ const sha256=(value:string)=>createHash("sha256").update(value).digest("hex");
 const pinHash=(pin:string,salt:string)=>scryptSync(pin,salt,32).toString("hex");
 const publicUser=(row:RemoteUserRow):StoredUser=>({id:row.id,userCode:row.user_code||"",displayName:row.display_name,role:row.role,active:Boolean(row.active),createdAt:row.created_at});
 const validUserCode=(value:string)=>/^\d{2}$/.test(value)&&value!=="00";
-const projectSharedDocument=(scope:string,document:SharedDocument|null):SharedDocument|null=>document&&scope==="tools"?{...document,state:withApapachoLivePolicy(document.state)}:document;
+const projectSharedDocument=(scope:string,document:SharedDocument|null):SharedDocument|null=>{
+ if(!document)return null;
+ if(scope==="tools")return{...document,state:withApapachoLivePolicy(document.state)};
+ if(scope==="house")return{...document,state:withRuntimeStateCollections(document.state)};
+ return document;
+};
 function remoteConfig(){const url=(process.env.SUPABASE_URL||process.env.NEXT_PUBLIC_SUPABASE_URL||"").trim().replace(/\/$/,"");const key=(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY||"").trim();const requireManaged=process.env.HOUSEOS_REQUIRE_MANAGED_DB==="true"||Boolean(process.env.VERCEL);if(Boolean(url)!==Boolean(key))throw new Error("Supabase production storage is partially configured. Set SUPABASE_URL with SUPABASE_SECRET_KEY (preferred) or SUPABASE_SERVICE_ROLE_KEY (legacy).");if(!url&&!key&&requireManaged)throw new Error("Managed Supabase storage is required on this hosted House OS deployment.");return url&&key?{url,key,opaque:key.startsWith("sb_secret_")}:null;}
 export function storageMode(){return remoteConfig()?"supabase":"sqlite" as const;}
 async function remoteRequest<T>(path:string,init:RequestInit={}){const config=remoteConfig();if(!config)throw new Error("Managed database is not configured.");const authHeaders:Record<string,string>={apikey:config.key};if(!config.opaque)authHeaders.Authorization=`Bearer ${config.key}`;const method=(init.method||"GET").toUpperCase();const run=async()=>{const response=await fetch(`${config.url}/rest/v1/${path}`,{...init,cache:"no-store",headers:{...authHeaders,"content-type":"application/json",...(init.headers||{})}});const text=await response.text();let data:unknown=null;try{data=text?JSON.parse(text):null}catch{data=text;}if(!response.ok){const row=data&&typeof data==="object"&&!Array.isArray(data)?data as Record<string,unknown>:null;const message=typeof row?.message==="string"?row.message:typeof row?.error_description==="string"?row.error_description:typeof row?.hint==="string"?row.hint:`Supabase request failed (${response.status}).`;const error=new Error(message) as Error&{status?:number;data?:unknown};error.status=response.status;error.data=data;throw error;}return data as T;};return method==="GET"?withRetry(run,{attempts:3,baseDelayMs:120,maxDelayMs:900}):run();}
