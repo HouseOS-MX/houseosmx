@@ -21,7 +21,7 @@ export interface RequirementPolicySnapshot{
 }
 export interface RequirementVerification{result:"VERIFIED"|"REJECTED";verifiedAt:string;verifiedBy?:string;verifierPersonId?:string;reason?:string;}
 export interface Requirement{
-  id:string;key:string;propertyId:string;source:RequirementSource;sourceRef:string;subjectType:RequirementSubjectType;subjectId:string;observation:string;requiredOutcome:string;priority:RequirementPriority;status:RequirementStatus;ownerFunction:string;assignedPersonId?:string;deadline?:string;roomId?:string;guestCaseId?:string;eventId?:string;maintenanceId?:string;policy:RequirementPolicySnapshot;evidenceIds:string[];verification?:RequirementVerification;createdAt:string;updatedAt:string;satisfiedAt?:string;
+  id:string;key:string;propertyId:string;source:RequirementSource;sourceRef:string;subjectType:RequirementSubjectType;subjectId:string;observation:string;requiredOutcome:string;priority:RequirementPriority;status:RequirementStatus;ownerFunction:string;assignedPersonId?:string;deadline?:string;roomId?:string;guestCaseId?:string;eventId?:string;maintenanceId?:string;relatedRequirementIds?:string[];policy:RequirementPolicySnapshot;evidenceIds:string[];verification?:RequirementVerification;createdAt:string;updatedAt:string;satisfiedAt?:string;
 }
 export const terminalRequirementStatuses=new Set<RequirementStatus>(["VERIFIED","CANCELLED","SUPERSEDED"]);
 export const activeRequirement=(requirement:Requirement)=>!terminalRequirementStatuses.has(requirement.status);
@@ -31,5 +31,5 @@ export function mergeRequirement(existing:Requirement|undefined,next:Requirement
   if(terminalRequirementStatuses.has(existing.status)&&next.status!=="VERIFIED")return existing;
   const status=existing.status==="VERIFIED"?"VERIFIED":next.status;
   const deadline=existing.policy.deadlinePolicy==="SOURCE"?next.deadline:existing.deadline;
-  return{...existing,...next,id:existing.id,key:existing.key,createdAt:existing.createdAt,requiredOutcome:existing.requiredOutcome,ownerFunction:existing.ownerFunction,policy:existing.policy,deadline,status,assignedPersonId:existing.assignedPersonId||next.assignedPersonId,evidenceIds:[...new Set([...existing.evidenceIds,...next.evidenceIds])],verification:next.verification??existing.verification,satisfiedAt:next.satisfiedAt??existing.satisfiedAt,updatedAt:new Date().toISOString()};
+  return{...existing,...next,id:existing.id,key:existing.key,createdAt:existing.createdAt,requiredOutcome:existing.requiredOutcome,ownerFunction:existing.ownerFunction,policy:existing.policy,deadline,status,assignedPersonId:existing.assignedPersonId||next.assignedPersonId,evidenceIds:[...new Set([...existing.evidenceIds,...next.evidenceIds])],relatedRequirementIds:[...new Set([...(existing.relatedRequirementIds||[]),...(next.relatedRequirementIds||[])])],verification:next.verification??existing.verification,satisfiedAt:next.satisfiedAt??existing.satisfiedAt,updatedAt:new Date().toISOString()};
 }
