@@ -20,6 +20,7 @@ House OS now has a deterministic Requirement engine that reads existing House st
 - guest follow-ups explicitly marked DUE
 - event preflight items marked AT_RISK or BLOCKER
 - standard audits marked DUE, IN_PROGRESS or FAILED
+- canonical Cloudbeds turnover truth
 
 Every Requirement includes:
 
@@ -55,7 +56,7 @@ The initial deterministic logic uses truth already represented in House OS:
 - submitted task awaiting verification → ATTENTION Requirement
 - normal unresolved task → NORMAL Requirement
 
-These are system defaults for interpreting existing recorded severity/state. Operational timing thresholds by workflow remain pending definition.
+Turnover additionally has a defined arrival-risk ladder: more than 3 hours is normal, 3 hours or less is attention, 90 minutes or less is at risk, and 30 minutes or less or overdue is critical. Other workflow timing thresholds remain pending where Operations has not defined them.
 
 ## Automation Console
 
@@ -67,27 +68,26 @@ It shows the active Requirement set ordered by operational priority and explicit
 
 ## What is intentionally not automated yet
 
-The first version is read-only and interpretive. It does not yet automatically reassign work, send escalations or declare outcomes successful.
+House OS does not automatically invent reassignment or general escalation behavior. Those behaviors still require Operations to define, where applicable:
 
-Those behaviors require Operations to define:
+1. priority timing thresholds for workflows other than the defined turnover ladder
+2. escalation timing and target roles
+3. verification/evidence rules where not already configured
+4. assignment policy when multiple qualified people are available
+5. manager override conditions
+6. recurring-condition threshold for root-cause escalation
 
-1. exact acceptance standards by workflow
-2. priority timing thresholds by workflow
-3. escalation timing and target roles
-4. verification/evidence rules where not already configured
-5. assignment policy when multiple qualified people are available
-6. manager override conditions
-7. recurring-condition threshold for root-cause escalation
+## First closed-loop workflow · Turnover
 
-## First closed-loop workflow
+W3.6 closes the governed physical turnover release loop:
 
-Turnover should be the first complete deeper-House implementation.
+**Cloudbeds departure / vacant-dirty truth → turnover Requirement → assignment → Cleaning → SUBMITTED → independent physical inspection → VERIFIED READY → retained evidence and timing**
 
-Target chain:
+The previous blocker — the physical VERIFIED READY acceptance standard — is now resolved as `TURNOVER_VERIFIED_READY_V1`.
 
-**Cloudbeds departure → turnover requirement → assignment → cleaning → submission → independent verification → VERIFIED READY → escalation if threatened → timing captured for learning**
+A bed cannot become VERIFIED READY unless all physical acceptance checks are recorded, an authorized independent verifier releases it, no wrong-bed discrepancy remains, and no blocking Maintenance defect is open. Time pressure never weakens this standard.
 
-The principal blocker is the final physical VERIFIED READY acceptance standard.
+Broader automatic escalation routing remains separate from physical turnover closure and must not be guessed from the arrival-risk ladder alone.
 
 ## Design rule
 
