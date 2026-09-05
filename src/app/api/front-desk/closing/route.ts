@@ -1,7 +1,7 @@
 import {cookies} from "next/headers";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
 import {getFrontDeskClosingState,submitFrontDeskClosing} from "@/server/front-desk-closing";
-import {recalculateFrontDeskAutomation} from "@/server/front-desk-automation";
+import {runFrontDeskAutomation} from "@/server/front-desk-automation";
 import {sessionUser} from "@/server/house-store";
 
 export const runtime="nodejs";export const dynamic="force-dynamic";const COOKIE="houseos_session";
@@ -20,7 +20,7 @@ export async function POST(request:Request){
   const form=await request.formData(),file=form.get("file"),terminalTotal=form.get("terminalTotal"),countedCash=form.get("countedCash");
   if(!(file instanceof File)||terminalTotal===null||countedCash===null)return Response.json({ok:false,error:"terminalTotal, countedCash and closing photo are required."},{status:400});
   const result=await submitFrontDeskClosing({terminalTotal,countedCash,file,actor:user.displayName});
-  const automation=await recalculateFrontDeskAutomation(user.displayName);
+  const automation=await runFrontDeskAutomation();
   return Response.json({ok:true,...result,automation},{status:201,headers:{"cache-control":"no-store"}});
  }catch(error){const message=error instanceof Error?error.message:"Closing submission failed.";const status=/source truth is not LIVE|photo|valid non-negative|required/i.test(message)?409:500;return Response.json({ok:false,error:message},{status,headers:{"cache-control":"no-store"}})}
 }
