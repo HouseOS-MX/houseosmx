@@ -1,0 +1,1005 @@
+{
+  "baseline_sha": "303b74492d7805d602977c2b8f2dfe3a66912fae",
+  "audit_branch": "audit/canonical-architecture-v1",
+  "findings": [
+    {
+      "id": "AV-001",
+      "priority": "P0",
+      "type": "Authorization defect",
+      "title": "Missing or insufficient API authorization",
+      "baseline_observation": "Revenue Opportunities had no actor check; selected PMS/POS routes checked session presence without action/property grants.",
+      "candidate_action": "Add one server authorization helper before source reads; apply it to identified routes; test denial without upstream invocation.",
+      "proof": "tests/audit/api-boundaries.test.ts; e2e/zz-audit-access.spec.mjs",
+      "status": "CANDIDATE",
+      "evidence_paths": [
+        "src/app/api/revenue/opportunities/route.ts",
+        "src/app/api/integrations/cloudbeds/today/route.ts",
+        "src/app/api/integrations/parrot/health/route.ts"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/app/api/revenue/opportunities/route.ts",
+          "lines": 9,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/app/api/revenue/opportunities/route.ts"
+        },
+        {
+          "path": "src/app/api/integrations/cloudbeds/today/route.ts",
+          "lines": 21,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/app/api/integrations/cloudbeds/today/route.ts"
+        },
+        {
+          "path": "src/app/api/integrations/parrot/health/route.ts",
+          "lines": 10,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/app/api/integrations/parrot/health/route.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-002",
+      "priority": "P0",
+      "type": "Privilege escalation",
+      "title": "Read capability expanded into admin/execution",
+      "baseline_observation": "Permission compatibility mapped USER_VIEW-family grants to USER_ADMIN and synthesized SHIFT_EXECUTION from view capabilities.",
+      "candidate_action": "Remove read-to-write implication; validate effective user grants/properties including implicit Owner role, ALL arrays and superior-account reset.",
+      "proof": "Six-defect baseline reproduction; tests/audit/architecture-boundaries.test.ts; admin-authority.test.ts",
+      "status": "CANDIDATE",
+      "evidence_paths": [
+        "src/config/access/permission-compat.ts",
+        "src/app/api/auth/users/route.ts",
+        "src/server/admin-safety.ts"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/config/access/permission-compat.ts",
+          "lines": 16,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/config/access/permission-compat.ts"
+        },
+        {
+          "path": "src/app/api/auth/users/route.ts",
+          "lines": 34,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/app/api/auth/users/route.ts"
+        },
+        {
+          "path": "src/server/admin-safety.ts",
+          "lines": 25,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/admin-safety.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-003",
+      "priority": "P0",
+      "type": "Data-integrity / authority defect",
+      "title": "Generic shared snapshots forged governed outcomes",
+      "baseline_observation": "Privileged shared House writes could manufacture task VERIFIED status and evidence; canonical scopes protected status but not every metadata/deletion path.",
+      "candidate_action": "Protect canonical scopes/fields; add authenticated task commands; migrate browser tests away from snapshot forgery.",
+      "proof": "Baseline failing reproducer; task-authority and snapshot tests; revised canonical browser scenario",
+      "status": "CANDIDATE",
+      "evidence_paths": [
+        "src/server/shared-state-policy.ts",
+        "src/app/api/shared/[scope]/route.ts",
+        "e2e/house-os.spec.mjs"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/server/shared-state-policy.ts",
+          "lines": 82,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/shared-state-policy.ts"
+        },
+        {
+          "path": "src/app/api/shared/[scope]/route.ts",
+          "lines": 45,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/app/api/shared/[scope]/route.ts"
+        },
+        {
+          "path": "e2e/house-os.spec.mjs",
+          "lines": 270,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/e2e/house-os.spec.mjs"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-004",
+      "priority": "P1",
+      "type": "Authority / provenance defect",
+      "title": "Tools document was broader than its individual action rights",
+      "baseline_observation": "Tools transport allowed broad document changes; published policy, people linkage and Maintenance state needed action-level boundaries.",
+      "candidate_action": "Field and stage checks; reject Person rewrites; retain published content/history; stamp independent Maintenance identities.",
+      "proof": "tests/audit/snapshot-and-evidence.test.ts; money-and-provenance.test.ts; revised bathroom browser case",
+      "status": "CANDIDATE",
+      "evidence_paths": [
+        "src/app/api/shared/[scope]/route.ts",
+        "src/domain/tools.ts",
+        "e2e/w35-condition.spec.mjs"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/app/api/shared/[scope]/route.ts",
+          "lines": 45,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/app/api/shared/[scope]/route.ts"
+        },
+        {
+          "path": "src/domain/tools.ts",
+          "lines": 172,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/domain/tools.ts"
+        },
+        {
+          "path": "e2e/w35-condition.spec.mjs",
+          "lines": 39,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/e2e/w35-condition.spec.mjs"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-005",
+      "priority": "P1",
+      "type": "Evidence security / integrity",
+      "title": "Evidence metadata and response content were insufficiently bound",
+      "baseline_observation": "Files/evidence strings could be treated as proof without a current task/property/uploader registry; content headers relied on insufficient trust.",
+      "candidate_action": "Register authenticated upload ownership, require current cycle, validate supported media signatures/size and use safe response headers.",
+      "proof": "Positive PNG plus spoofed SVG/HTML tests; task evidence service tests",
+      "status": "CANDIDATE_WITH_RESIDUAL",
+      "evidence_paths": [
+        "src/app/api/evidence/route.ts",
+        "src/server/evidence-store.ts"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/app/api/evidence/route.ts",
+          "lines": 27,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/app/api/evidence/route.ts"
+        },
+        {
+          "path": "src/server/evidence-store.ts",
+          "lines": 53,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/evidence-store.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-006",
+      "priority": "P1",
+      "type": "Persistence race",
+      "title": "Concurrent first writes can silently overwrite each other",
+      "baseline_observation": "Live SQL function SELECT FOR UPDATE locks an existing document only; two missing-row creators can both reach upsert at revision one.",
+      "candidate_action": "Candidate migration 0017 serializes scope before revision check. Not applied to production.",
+      "proof": "Read-only live function inspection; disposable PostgreSQL concurrency test",
+      "status": "MIGRATION_CANDIDATE",
+      "evidence_paths": [
+        "database/migrations/0002_runtime_infrastructure.sql",
+        "src/server/house-store.ts"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "database/migrations/0002_runtime_infrastructure.sql",
+          "lines": 111,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/database/migrations/0002_runtime_infrastructure.sql"
+        },
+        {
+          "path": "src/server/house-store.ts",
+          "lines": 41,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/house-store.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-007",
+      "priority": "P1",
+      "type": "Identity / managed-local divergence",
+      "title": "Requirement upsert can replace permanent identity",
+      "baseline_observation": "Managed conflict update includes incoming id/created_at; local upsert preserves existing identity.",
+      "candidate_action": "Preserve managed id and origin time; reject immutable provenance rewrites; fetch detail by primary key rather than first 1000 rows.",
+      "proof": "Candidate migration and isolated SQL identity assertions",
+      "status": "MIGRATION_CANDIDATE",
+      "evidence_paths": [
+        "src/server/binding-store.ts",
+        "src/server/requirement-engine.ts"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/server/binding-store.ts",
+          "lines": 62,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/binding-store.ts"
+        },
+        {
+          "path": "src/server/requirement-engine.ts",
+          "lines": 153,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/requirement-engine.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-008",
+      "priority": "P1",
+      "type": "Client authority / persistence",
+      "title": "Client projection could become a write/replay path",
+      "baseline_observation": "State hooks coupled local updates, local storage and remote writes; stale account/state data could misrepresent authority and save state.",
+      "candidate_action": "Explicit commit-only writes; read-only canonical scopes; reset by identity; distinguish denial/conflict/offline; no silent offline replay.",
+      "proof": "shared-client boundary tests; browser cross-device/denial scenarios; manual caller audit remains",
+      "status": "CANDIDATE_WITH_RESIDUAL",
+      "evidence_paths": [
+        "src/lib/use-shared-state.ts",
+        "src/lib/use-cloudbeds-work-state.ts",
+        "src/components/AccessGate.tsx"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/lib/use-shared-state.ts",
+          "lines": 255,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/lib/use-shared-state.ts"
+        },
+        {
+          "path": "src/lib/use-cloudbeds-work-state.ts",
+          "lines": 82,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/lib/use-cloudbeds-work-state.ts"
+        },
+        {
+          "path": "src/components/AccessGate.tsx",
+          "lines": 27,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/components/AccessGate.tsx"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-009",
+      "priority": "P1",
+      "type": "Clock defect",
+      "title": "Future deadline could trigger zero-minute overdue escalation",
+      "baseline_observation": "Overdue duration clamped future time to zero, matching afterMinutes=0; bare/unzoned clocks also lacked sufficient context.",
+      "candidate_action": "Pure evaluator rejects future/ambiguous deadlines and preserves explicit source reason.",
+      "proof": "tests/audit/architecture-boundaries.test.ts",
+      "status": "CANDIDATE_WITH_RESIDUAL",
+      "evidence_paths": [
+        "src/server/requirement-engine.ts"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/server/requirement-engine.ts",
+          "lines": 153,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/requirement-engine.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-010",
+      "priority": "P1",
+      "type": "Source sequencing / identity",
+      "title": "Repeated or out-of-order room moves were misclassified",
+      "baseline_observation": "A\u2192B\u2192A\u2192B could lose the third move because event ID used only units/date; older snapshots could create reverse moves.",
+      "candidate_action": "Occurrence identity includes source observation; reject older/equal snapshot baselines; keep conservative unknown-gap behavior.",
+      "proof": "Failing-before/passing-after repeated and reversed snapshot tests",
+      "status": "CANDIDATE_WITH_RESIDUAL",
+      "evidence_paths": [
+        "src/domain/room-move.ts"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/domain/room-move.ts",
+          "lines": 59,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/domain/room-move.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-011",
+      "priority": "P1",
+      "type": "Physical release defect",
+      "title": "Historical room move could present an occupied unit as released",
+      "baseline_observation": "Room-move turnover projected released=true; current occupied assignment was not a hard universal action guard.",
+      "candidate_action": "Use current in-house assignment occupancy, explicit OCCUPANCY_HOLD and server action block. Historical verified work is not rewritten merely because a new guest occupies the bed.",
+      "proof": "Housekeeping/domain regression; dedicated full W3.6/W3.7 browser coverage still required",
+      "status": "CANDIDATE_WITH_RESIDUAL",
+      "evidence_paths": [
+        "src/server/cloudbeds-operations.ts",
+        "src/app/api/housekeeping/work/route.ts"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/server/cloudbeds-operations.ts",
+          "lines": 245,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/cloudbeds-operations.ts"
+        },
+        {
+          "path": "src/app/api/housekeeping/work/route.ts",
+          "lines": 81,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/app/api/housekeeping/work/route.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-012",
+      "priority": "P1",
+      "type": "Cross-module identity",
+      "title": "Arrival and turnover matched at room rather than physical bed",
+      "baseline_observation": "Room-level coverage could suppress another bed readiness Requirement; alternate source references could lose arrival-risk linkage.",
+      "candidate_action": "Match exact Cloudbeds unit; use canonical cycle source ref; include late-checkout compressed window in unified control assessment.",
+      "proof": "Domain/control source review and regression suite; broaden end-to-end source fixtures",
+      "status": "CANDIDATE_WITH_RESIDUAL",
+      "evidence_paths": [
+        "src/server/requirement-engine.ts",
+        "src/server/control-engine.ts",
+        "src/server/room-move-requirements.ts"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/server/requirement-engine.ts",
+          "lines": 153,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/requirement-engine.ts"
+        },
+        {
+          "path": "src/server/control-engine.ts",
+          "lines": 76,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/control-engine.ts"
+        },
+        {
+          "path": "src/server/room-move-requirements.ts",
+          "lines": 50,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/room-move-requirements.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-013",
+      "priority": "P1",
+      "type": "Assurance gap",
+      "title": "Green browser tests exercised bypasses and only five scenarios",
+      "baseline_observation": "Baseline browser tests directly wrote verified tasks/Maintenance and arbitrary evidence; previous full-loop closure language exceeded coverage.",
+      "candidate_action": "Replace shortcuts with actual actor-separated commands; add negative API/admin/browser cases; record evidence stages.",
+      "proof": "Baseline logs:363 unit tests/5 browser scenarios; new QA document",
+      "status": "CANDIDATE",
+      "evidence_paths": [
+        "e2e/house-os.spec.mjs",
+        "e2e/w35-condition.spec.mjs",
+        "playwright.config.mjs"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "e2e/house-os.spec.mjs",
+          "lines": 270,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/e2e/house-os.spec.mjs"
+        },
+        {
+          "path": "e2e/w35-condition.spec.mjs",
+          "lines": 39,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/e2e/w35-condition.spec.mjs"
+        },
+        {
+          "path": "playwright.config.mjs",
+          "lines": 20,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/playwright.config.mjs"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-014",
+      "priority": "P1",
+      "type": "Authentication assurance",
+      "title": "PIN authentication lacked persistent throttling and safe first-account guard",
+      "baseline_observation": "Small user-code/PIN space; inactive accounts must not permit rebootstrap; powerful resets need superior-account protections.",
+      "candidate_action": "Ten attempts per five minutes persistent guard; initial setup token on production; check all accounts; protect superior account changes.",
+      "proof": "Unit/API authority tests; distributed budget depends on migration0017",
+      "status": "CANDIDATE_WITH_RESIDUAL",
+      "evidence_paths": [
+        "src/app/api/auth/login/route.ts",
+        "src/app/api/auth/bootstrap/route.ts",
+        "src/app/api/auth/users/route.ts"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/app/api/auth/login/route.ts",
+          "lines": 11,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/app/api/auth/login/route.ts"
+        },
+        {
+          "path": "src/app/api/auth/bootstrap/route.ts",
+          "lines": 15,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/app/api/auth/bootstrap/route.ts"
+        },
+        {
+          "path": "src/app/api/auth/users/route.ts",
+          "lines": 34,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/app/api/auth/users/route.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-015",
+      "priority": "P1",
+      "type": "Delivery / atomicity gap",
+      "title": "Operational state and durable event history can diverge",
+      "baseline_observation": "Multiple commands persist state and append audit/Requirement projections in separate steps; some catches hide failures.",
+      "candidate_action": "Task service makes local state/audit atomic and returns projection warnings, but full outbox/transaction design remains open.",
+      "proof": "Code-path inspection; failure injection and retry delivery not yet comprehensive",
+      "status": "OPEN",
+      "evidence_paths": [
+        "src/server/binding-store.ts",
+        "src/server/task-execution-service.ts",
+        "src/server/guest-case-service.ts"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/server/binding-store.ts",
+          "lines": 62,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/binding-store.ts"
+        },
+        {
+          "path": "src/server/task-execution-service.ts",
+          "lines": 55,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/task-execution-service.ts"
+        },
+        {
+          "path": "src/server/guest-case-service.ts",
+          "lines": 105,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/guest-case-service.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-016",
+      "priority": "P1",
+      "type": "Multi-property architecture gap",
+      "title": "Shared scopes and policy imports are property-coupled",
+      "baseline_observation": "Initial architecture promises property isolation; active code uses global House/Tools and repeated Apapacho identifiers.",
+      "candidate_action": "Document single-property deployment honestly; design migration across scopes, actors, credentials, evidence, reports and caches before sharing runtime.",
+      "proof": "Repository-wide inventory; read-only database scaffold inspection",
+      "status": "OPEN",
+      "evidence_paths": [
+        "docs/architecture.md",
+        "src/server/house-store.ts",
+        "src/server/requirement-engine.ts",
+        "src/config/properties/apapacho.ts"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "docs/architecture.md",
+          "lines": 62,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/docs/architecture.md"
+        },
+        {
+          "path": "src/server/house-store.ts",
+          "lines": 41,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/house-store.ts"
+        },
+        {
+          "path": "src/server/requirement-engine.ts",
+          "lines": 153,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/requirement-engine.ts"
+        },
+        {
+          "path": "src/config/properties/apapacho.ts",
+          "lines": 72,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/config/properties/apapacho.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-017",
+      "priority": "P1",
+      "type": "Object authorization / minimization",
+      "title": "Some responses and evidence access remain too broad",
+      "baseline_observation": "Adding route authorization does not prove every DTO excludes unrelated guest/finance/staff data or enforces every evidence target.",
+      "candidate_action": "Perform capability/object-specific projections and two-user/two-property negative matrix; preserve deny-by-default behavior.",
+      "proof": "Sensitive read routes/Tools/evidence source inspection; incomplete full matrix disclosed",
+      "status": "OPEN",
+      "evidence_paths": [
+        "src/server/shared-state-policy.ts",
+        "src/app/api/evidence/route.ts",
+        "src/server/cloudbeds.ts"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/server/shared-state-policy.ts",
+          "lines": 82,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/shared-state-policy.ts"
+        },
+        {
+          "path": "src/app/api/evidence/route.ts",
+          "lines": 27,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/app/api/evidence/route.ts"
+        },
+        {
+          "path": "src/server/cloudbeds.ts",
+          "lines": 263,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/cloudbeds.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-018",
+      "priority": "P1",
+      "type": "Physical-truth conflict",
+      "title": "Manual READY labels can override verified-readiness meaning",
+      "baseline_observation": "Room-control presentation can prefer manual READY over independent physical-bed release.",
+      "candidate_action": "Separate manual operating labels from VERIFIED READY; decide emergency override policy rather than silently authorizing release.",
+      "proof": "FrontDesk/room map code review; no complete correction claimed",
+      "status": "OPEN_DECISION",
+      "evidence_paths": [
+        "src/components/FrontDeskCommand311.tsx",
+        "src/app/operations/rooms/page.tsx"
+      ],
+      "owner": "Operations + technical lead",
+      "source_references": [
+        {
+          "path": "src/components/FrontDeskCommand311.tsx",
+          "lines": 160,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/components/FrontDeskCommand311.tsx"
+        },
+        {
+          "path": "src/app/operations/rooms/page.tsx",
+          "lines": 179,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/app/operations/rooms/page.tsx"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-019",
+      "priority": "P1",
+      "type": "Retention / demand-cycle gap",
+      "title": "Bounded movement history and date-unit identity can lose live demand",
+      "baseline_observation": "Room-move ledger slices300; same-day multiple physical cycles and old move precedence need more durable demand identity.",
+      "candidate_action": "Retain unresolved cycles independently of bounded observation history; validate repeated departure/move/return sequence before refactor.",
+      "proof": "room-move.ts and Cloudbeds turnover projection review",
+      "status": "OPEN",
+      "evidence_paths": [
+        "src/domain/room-move.ts",
+        "src/server/cloudbeds-operations.ts",
+        "src/server/room-move-store.ts"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/domain/room-move.ts",
+          "lines": 59,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/domain/room-move.ts"
+        },
+        {
+          "path": "src/server/cloudbeds-operations.ts",
+          "lines": 245,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/cloudbeds-operations.ts"
+        },
+        {
+          "path": "src/server/room-move-store.ts",
+          "lines": 17,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/room-move-store.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-020",
+      "priority": "P1",
+      "type": "Lifecycle / clock consistency",
+      "title": "Some clocks start before successful work; deadline producers remain ambiguous",
+      "baseline_observation": "ACK/FIRST_ACTION can precede work transition; various producers emit Today,HH:mm or unzoned event dates.",
+      "candidate_action": "Align successful command with lifecycle clock transaction; derive zoned timestamps from authoritative operating-date context.",
+      "proof": "Housekeeping route and Requirement candidate construction inspection",
+      "status": "OPEN",
+      "evidence_paths": [
+        "src/app/api/housekeeping/work/route.ts",
+        "src/server/requirement-engine.ts"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/app/api/housekeeping/work/route.ts",
+          "lines": 81,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/app/api/housekeeping/work/route.ts"
+        },
+        {
+          "path": "src/server/requirement-engine.ts",
+          "lines": 153,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/requirement-engine.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-021",
+      "priority": "P1",
+      "type": "Financial authority / product gap",
+      "title": "Money snapshots could jump stages; non-zero closing resolution lacks approved path",
+      "baseline_observation": "Generic status writes could invent settled transactions. Guarding stages does not supply a complete financial ledger or approved variance waiver.",
+      "candidate_action": "Candidate restricts stages/amounts/deletion and exact cash reconciliation; retain unresolved non-zero closing until approved finance policy.",
+      "proof": "tests/audit/money-and-provenance.test.ts; closing service gate",
+      "status": "CANDIDATE_WITH_OPEN_POLICY",
+      "evidence_paths": [
+        "src/components/HouseRuntime.tsx",
+        "src/server/shared-state-policy.ts",
+        "src/server/front-desk-closing.ts"
+      ],
+      "owner": "Finance + technical lead",
+      "source_references": [
+        {
+          "path": "src/components/HouseRuntime.tsx",
+          "lines": 75,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/components/HouseRuntime.tsx"
+        },
+        {
+          "path": "src/server/shared-state-policy.ts",
+          "lines": 82,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/shared-state-policy.ts"
+        },
+        {
+          "path": "src/server/front-desk-closing.ts",
+          "lines": 70,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/front-desk-closing.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-022",
+      "priority": "P1",
+      "type": "Policy provenance",
+      "title": "Published code is not evidence of original operating approval",
+      "baseline_observation": "Full historical decision register not recovered; earlier implementation included physical criteria without a retrieved approval record.",
+      "candidate_action": "Retain existing policy without silently strengthening it; mark provenance and recover authoritative approval.",
+      "proof": "Canonical Decision Register distinguishes established intent/repository contract/open",
+      "status": "OPEN_DECISION",
+      "evidence_paths": [
+        "docs/house-os-pending-decisions.md",
+        "docs/development/W36_TURNOVER_VERIFIED_READY.md"
+      ],
+      "owner": "Owner + Operations",
+      "source_references": [
+        {
+          "path": "docs/house-os-pending-decisions.md",
+          "lines": 66,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/docs/house-os-pending-decisions.md"
+        },
+        {
+          "path": "docs/development/W36_TURNOVER_VERIFIED_READY.md",
+          "lines": 85,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/docs/development/W36_TURNOVER_VERIFIED_READY.md"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-023",
+      "priority": "P1",
+      "type": "Deployment / rollback assurance",
+      "title": "Protected exact-head release and restore readiness were not proven",
+      "baseline_observation": "Production branch metadata showed no branch protection; successful deployment can occur before browser acceptance.",
+      "candidate_action": "Require reviewed protected checks, isolated preview credentials, backup/restore and deployment smoke evidence; no automatic production merge in this audit.",
+      "proof": "Baseline branch metadata and CI/Vercel chronology",
+      "status": "OPEN",
+      "evidence_paths": [
+        ".github/workflows/ci.yml",
+        "vercel.json"
+      ],
+      "owner": "Technical/release owner",
+      "source_references": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "lines": 26,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/.github/workflows/ci.yml"
+        },
+        {
+          "path": "vercel.json",
+          "lines": 1,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/vercel.json"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-024",
+      "priority": "P2",
+      "type": "UI truth / feedback",
+      "title": "Some UI save feedback can precede accepted server state",
+      "baseline_observation": "Callers may optimistically show Saved while transport rejects; stricter commands can expose previously hidden UI assumptions.",
+      "candidate_action": "Audit callers; await accepted result, show denied/conflict/unavailable explicitly; no silent pending replay.",
+      "proof": "Shared hook and quick-action source review; full visual pass remains",
+      "status": "OPEN",
+      "evidence_paths": [
+        "src/components/Shell.tsx",
+        "src/lib/use-shared-state.ts",
+        "src/components/ToolsRuntime.tsx"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/components/Shell.tsx",
+          "lines": 47,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/components/Shell.tsx"
+        },
+        {
+          "path": "src/lib/use-shared-state.ts",
+          "lines": 255,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/lib/use-shared-state.ts"
+        },
+        {
+          "path": "src/components/ToolsRuntime.tsx",
+          "lines": 103,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/components/ToolsRuntime.tsx"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-025",
+      "priority": "P2",
+      "type": "Design inconsistency",
+      "title": "Tokens, inline styles and legacy CSS are not consistently governed",
+      "baseline_observation": "Global311 styles, CSS Modules and inline values coexist; semantic status and responsive hierarchy require contextual comparison.",
+      "candidate_action": "Canonical design contract and module pass; do not rewrite all styling during security correction.",
+      "proof": "Module/source inventory; no full accessibility or visual certification",
+      "status": "DEFERRED_MODULE_PASS",
+      "evidence_paths": [
+        "src/app/strict311.css",
+        "src/app/owner311.css",
+        "src/components/FrontDeskCommand311.tsx"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/app/strict311.css",
+          "lines": 22,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/app/strict311.css"
+        },
+        {
+          "path": "src/app/owner311.css",
+          "lines": 1,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/app/owner311.css"
+        },
+        {
+          "path": "src/components/FrontDeskCommand311.tsx",
+          "lines": 160,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/components/FrontDeskCommand311.tsx"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-026",
+      "priority": "P2",
+      "type": "Scale/performance/coverage gap",
+      "title": "Bounded queries and request-driven reconciliation limit completeness",
+      "baseline_observation": "Several lists cap at1000; broad reconciliation does repeated work; visible-client polling is not continuous background processing.",
+      "candidate_action": "Disclose truncation; paginate/key reads; measure load and event growth; move durable scheduling/reconciliation to controlled server execution.",
+      "proof": "Requirement/control/source refresh paths; no load/soak benchmark",
+      "status": "OPEN",
+      "evidence_paths": [
+        "src/server/requirement-engine.ts",
+        "src/server/shared-refresh-lease.ts",
+        "src/components/SourceReconciliationBridge.tsx"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/server/requirement-engine.ts",
+          "lines": 153,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/requirement-engine.ts"
+        },
+        {
+          "path": "src/server/shared-refresh-lease.ts",
+          "lines": 40,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/shared-refresh-lease.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-027",
+      "priority": "P2",
+      "type": "Documentation drift",
+      "title": "Initial architecture and checklist diverged from active implementation",
+      "baseline_observation": "Initial architecture still describes browser simulation; completion checklist implies Parrot/birthday gaps despite implemented adapters/history.",
+      "candidate_action": "Canonical index distinguishes actual stores, implemented features and acceptance; legacy document explicitly subordinate/historical.",
+      "proof": "Pinned documents and read-only schema/data-count metadata",
+      "status": "CANDIDATE",
+      "evidence_paths": [
+        "docs/architecture.md",
+        "docs/house-os-v1-completion-checklist.md"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "docs/architecture.md",
+          "lines": 62,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/docs/architecture.md"
+        },
+        {
+          "path": "docs/house-os-v1-completion-checklist.md",
+          "lines": 71,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/docs/house-os-v1-completion-checklist.md"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-028",
+      "priority": "P1",
+      "type": "Dependency / reproducibility",
+      "title": "Vulnerable dependencies and a post-build test install changed the tested tree",
+      "baseline_observation": "Baseline audit reported vulnerable dependencies; CI installed untracked Playwright after build.",
+      "candidate_action": "Lock Playwright1.63.0, preserve safe PostCSS>=8.5.23, clean install and audit before build; no post-build package resolution.",
+      "proof": "Artifact9978657966: npm audit0, dependency-tree exit0; final clean CI still required",
+      "status": "CANDIDATE",
+      "evidence_paths": [
+        "package.json",
+        "package-lock.json",
+        ".github/workflows/ci.yml"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "package.json",
+          "lines": 25,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/package.json"
+        },
+        {
+          "path": "package-lock.json",
+          "lines": 2658,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/package-lock.json"
+        },
+        {
+          "path": ".github/workflows/ci.yml",
+          "lines": 26,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/.github/workflows/ci.yml"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-029",
+      "priority": "P2",
+      "type": "Database provenance / maintenance",
+      "title": "Deployed schema/migration lineage needs reconciliation",
+      "baseline_observation": "Live table/migration metadata does not map one-to-one with local migration files; citext is in public schema. Server-only no-policy RLS notices are intentional.",
+      "candidate_action": "Record drift and advisor; dependency-aware extension migration review. Do not add permissive RLS to hide informational notices.",
+      "proof": "Read-only Supabase metadata/advisor inspection, 5Sep2026",
+      "status": "OPEN",
+      "evidence_paths": [
+        "database/migrations/0002_runtime_infrastructure.sql",
+        "database/migrations/0006_binding_layer.sql"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "database/migrations/0002_runtime_infrastructure.sql",
+          "lines": 111,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/database/migrations/0002_runtime_infrastructure.sql"
+        },
+        {
+          "path": "database/migrations/0006_binding_layer.sql",
+          "lines": 60,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/database/migrations/0006_binding_layer.sql"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-030",
+      "priority": "P2",
+      "type": "Intelligence / evidence gap",
+      "title": "Senses maturity and ROI are not demonstrated",
+      "baseline_observation": "Sense device/observation counts were zero at read time; illustrative learning examples and earlier percentages were not measured operating outcomes.",
+      "candidate_action": "Keep measured/derived/predicted and roadmap distinct; establish pilot baseline and attribution before ROI claims.",
+      "proof": "Metadata-only inspection; recovered illustrative presentation source",
+      "status": "OPEN",
+      "evidence_paths": [
+        "src/server/three-s-read.ts",
+        "src/app/api/senses/music/route.ts"
+      ],
+      "owner": "Product + Operations",
+      "source_references": [
+        {
+          "path": "src/server/three-s-read.ts",
+          "lines": 89,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/three-s-read.ts"
+        },
+        {
+          "path": "src/app/api/senses/music/route.ts",
+          "lines": 41,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/app/api/senses/music/route.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-031",
+      "priority": "P1",
+      "type": "Administrative atomicity",
+      "title": "Concurrent account administration can evade sequential safeguards",
+      "baseline_observation": "Last-admin and permission/profile writes span multiple reads/documents; initial bootstrap and code allocation also need concurrency proof.",
+      "candidate_action": "Candidate improves sequential checks; transaction/locking and session revocation/reset assurance still require dedicated migration/service work.",
+      "proof": "Administration code review; concurrency not covered by current pure tests",
+      "status": "OPEN",
+      "evidence_paths": [
+        "src/app/api/auth/users/route.ts",
+        "src/server/access-assignments.ts",
+        "src/server/house-store.ts"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/app/api/auth/users/route.ts",
+          "lines": 34,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/app/api/auth/users/route.ts"
+        },
+        {
+          "path": "src/server/access-assignments.ts",
+          "lines": 13,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/access-assignments.ts"
+        },
+        {
+          "path": "src/server/house-store.ts",
+          "lines": 41,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/house-store.ts"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    },
+    {
+      "id": "AV-032",
+      "priority": "P2",
+      "type": "Contract/UI mismatch",
+      "title": "Some shared scopes and legacy client methods no longer match canonical APIs",
+      "baseline_observation": "FrontDesk programming checks use a date scope missing from generic allowed registry; legacy HouseRuntime methods still depend on forbidden snapshot paths.",
+      "candidate_action": "Map every live UI action to explicit supported command; remove or migrate dead legacy methods only with call-site evidence.",
+      "proof": "Client/shared-scope inspection; old code cannot be declared unused from lexical search alone",
+      "status": "OPEN",
+      "evidence_paths": [
+        "src/components/FrontDeskCommand311.tsx",
+        "src/server/shared-state-policy.ts",
+        "src/components/HouseRuntime.tsx"
+      ],
+      "owner": "Technical lead",
+      "source_references": [
+        {
+          "path": "src/components/FrontDeskCommand311.tsx",
+          "lines": 160,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/components/FrontDeskCommand311.tsx"
+        },
+        {
+          "path": "src/server/shared-state-policy.ts",
+          "lines": 82,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/server/shared-state-policy.ts"
+        },
+        {
+          "path": "src/components/HouseRuntime.tsx",
+          "lines": 75,
+          "baseline_url": "https://github.com/houseosmx/houseosmx/blob/303b74492d7805d602977c2b8f2dfe3a66912fae/src/components/HouseRuntime.tsx"
+        }
+      ],
+      "release_rule": "Do not treat this finding as deployed or closed without the stated evidence and rollout gate."
+    }
+  ]
+}

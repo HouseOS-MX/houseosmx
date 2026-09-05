@@ -1,3 +1,5 @@
+> **Historical architecture note.** This original document is retained for lineage. The active architecture/audit reference is [Canonical Architecture v1](canonical/README.md). Statements below about browser-only v0.1 storage and property isolation describe earlier intent, not evidence of current implementation or accepted tenancy.
+
 # House OS Architecture
 
 ## Product rule

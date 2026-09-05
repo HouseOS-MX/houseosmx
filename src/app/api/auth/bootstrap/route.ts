@@ -1,9 +1,13 @@
 import {NextResponse} from "next/server";
-import {countUsers,createSession,createUser} from "@/server/house-store";
+import {listAllUsers,createSession,createUser} from "@/server/house-store";
 export const runtime="nodejs";
 export async function POST(request:Request){
-  if(await countUsers()>0)return NextResponse.json({error:"House OS already has users."},{status:409});
-  const body=await request.json() as {displayName?:string;pin?:string};
+  if((await listAllUsers()).length>0)return NextResponse.json({error:"House OS already has users."},{status:409});
+  if(process.env.NODE_ENV==="production"&&process.env.HOUSEOS_E2E!=="1"){
+    const expected=process.env.HOUSEOS_BOOTSTRAP_TOKEN;
+    if(!expected||request.headers.get("x-houseos-bootstrap-token")!==expected)return NextResponse.json({error:"Initial administrator setup requires the deployment bootstrap token."},{status:403});
+  }
+  const body=await request.json().catch(()=>({})) as {displayName?:string;pin?:string};
   try{
     // The first authenticated account is the build-stage master administrator.
     // Create it as Owner so server authorization and the owner UI agree.

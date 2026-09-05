@@ -21,7 +21,7 @@ export const seedRuntime:RuntimeState={
   eventItems:[],
   eventPreflight:{},
   cashRequests:[],
-  cashSources:{RECEPTION_DRAWER:0,BAR_DRAWER:0,PETTY_CASH:0},
+  cashSources:{RECEPTION_DRAWER:null,BAR_DRAWER:null,PETTY_CASH:null},
   payments:[],
   guestCases:[],
   auditTrail:[],

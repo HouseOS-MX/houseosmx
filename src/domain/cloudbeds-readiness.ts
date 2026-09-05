@@ -4,7 +4,7 @@ import type {CloudbedsWorkItem,CloudbedsWorkState} from "@/domain/cloudbeds-work
 const time=(value?:string|null)=>value&&Number.isFinite(Date.parse(value))?Date.parse(value):null;
 
 export function roomMoveInvalidatesWork(item:CloudbedsWorkItem,state:CloudbedsWorkState){
-  if(item.readinessReason!=="ROOM_MOVE"||!item.assignmentChangedAt)return false;
+  if((item.readinessReason!=="ROOM_MOVE"&&item.kind!=="ARRIVAL_READY")||!item.assignmentChangedAt)return false;
   const demand=time(item.assignmentChangedAt),worked=time(state.updatedAt);
   if(demand===null)return false;
   return worked===null||worked<demand;

@@ -16,12 +16,14 @@ export function staleRoomMoveSourceRefs(move:RoomMoveEvent){
 
 export function requirementSupersededByRoomMove(requirement:Requirement,move:RoomMoveEvent,currentItems:CloudbedsWorkItem[]){
  if(requirement.source!=="CLOUDBEDS")return false;
- if(staleRoomMoveSourceRefs(move).has(requirement.sourceRef))return true;
+ // A historical move cannot supersede the currently selected demand cycle.
+ if(currentItems.some(item=>cloudbedsRequirementSourceRef(item)===requirement.sourceRef))return false;
+ if([...staleRoomMoveSourceRefs(move)].some(ref=>requirement.sourceRef===ref||requirement.sourceRef.startsWith(`${ref}:assignment:`)))return true;
  if(!physicalInHouseRoomMove(move))return false;
  for(const unit of move.removedUnits){
   const stableBase=`turnover-${move.operatingDate}-${unit.roomID}`;
   if(requirement.sourceRef!==stableBase&&!requirement.sourceRef.startsWith(`${stableBase}:move:`))continue;
-  const current=currentItems.find(item=>item.kind==="TURNOVER"&&item.roomID===unit.roomID&&item.roomMoveId===move.id);
+  const current=currentItems.find(item=>item.kind==="TURNOVER"&&item.roomID===unit.roomID);
   if(!current)return true;
   return requirement.sourceRef!==cloudbedsRequirementSourceRef(current);
  }
@@ -32,7 +34,7 @@ export async function supersedeRoomMoveRequirements(operatingDate:string,moves:R
  const relevant=moves.filter(move=>move.operatingDate===operatingDate);
  if(!relevant.length)return[];
  const active=await listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000});
- const allCurrent=await listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000});
+ const allCurrent=active;
  const changed:Requirement[]=[];
  for(const requirement of active){
   const move=relevant.find(candidate=>requirementSupersededByRoomMove(requirement,candidate,currentItems));if(!move)continue;

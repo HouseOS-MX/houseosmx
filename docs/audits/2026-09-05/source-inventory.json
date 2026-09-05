@@ -1,0 +1,3828 @@
+{
+  "baseline_sha": "303b74492d7805d602977c2b8f2dfe3a66912fae",
+  "tracked_file_count": 528,
+  "api_routes": [
+    {
+      "path": "src/app/api/approvals/route.ts",
+      "methods": [
+        "GET",
+        "POST",
+        "PATCH"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/atlas/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "authentication_markers": false
+    },
+    {
+      "path": "src/app/api/atlas/setup/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "authentication_markers": false
+    },
+    {
+      "path": "src/app/api/atlas/status/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": false
+    },
+    {
+      "path": "src/app/api/audit/ledger/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/auth/access/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/auth/bootstrap/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "authentication_markers": false
+    },
+    {
+      "path": "src/app/api/auth/login/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "authentication_markers": false
+    },
+    {
+      "path": "src/app/api/auth/logout/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "authentication_markers": false
+    },
+    {
+      "path": "src/app/api/auth/status/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/auth/users/route.ts",
+      "methods": [
+        "GET",
+        "POST",
+        "PATCH"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/commercial/financial-health/route.ts",
+      "methods": [
+        "GET",
+        "PUT"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/commercial/wave1/route.ts",
+      "methods": [
+        "GET",
+        "PUT"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/control/queue/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/cron/approval-timeouts/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": false
+    },
+    {
+      "path": "src/app/api/cron/daily-house-brief/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": false
+    },
+    {
+      "path": "src/app/api/deeper-house/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/events/[id]/command/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/evidence/route.ts",
+      "methods": [
+        "POST",
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/front-desk/automation/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/front-desk/closing/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/front-desk/late-checkout/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/front-desk/no-show/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/guest-care/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/guest-moments/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/guest-signals/route.ts",
+      "methods": [
+        "GET",
+        "PATCH"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/handover/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/health/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": false
+    },
+    {
+      "path": "src/app/api/housekeeping/condition/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/housekeeping/defect/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/housekeeping/stayover/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/housekeeping/work/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/checkin-audit/webhook/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/dob-missing/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/finance/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/front-desk/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/guest-intelligence/history/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/guest-intelligence/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/health/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/management/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/nationalities/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/nationality-missing/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/operations/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/reporting/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/reservation-context/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/sync/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/today/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/turnover-plan/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/yesterday/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/health/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/parrot/drink-game/today/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/parrot/drink-game/yesterday/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/parrot/health/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/parrot/hourly-mix/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/parrot/inventory/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/parrot/today/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/parrot/week/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/parrot/yesterday/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/integrations/whistle/webhook/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/operations/brief-signals/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/operations/capacity/route.ts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/operations/daily-brief/published/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/operations/daily-brief/route.ts",
+      "methods": [
+        "GET",
+        "PUT"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/operations/guest-experience-pulse/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/people/route.ts",
+      "methods": [
+        "GET",
+        "POST",
+        "DELETE"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/reports/bar-alcohol/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/reports/bar-items/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/reports/bar-period/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/reports/financial-period/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/reports/financial-targets/route.ts",
+      "methods": [
+        "GET",
+        "PUT"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/reports/financial/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/requirements/[id]/route.ts",
+      "methods": [
+        "GET",
+        "PATCH"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/revenue/opportunities/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/senses/music/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/shared/[scope]/route.ts",
+      "methods": [
+        "GET",
+        "PUT"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/staff-files/route.ts",
+      "methods": [
+        "GET",
+        "POST",
+        "PATCH"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/system/data-consistency/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/system/e2e/capacity/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/system/e2e/no-show/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/system/morning-cycle/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "authentication_markers": false
+    },
+    {
+      "path": "src/app/api/system/operating-day/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "authentication_markers": true
+    },
+    {
+      "path": "src/app/api/system/operating-mode/route.ts",
+      "methods": [
+        "GET",
+        "PUT"
+      ],
+      "authentication_markers": true
+    }
+  ],
+  "page_routes": [
+    "src/app/app/page.tsx",
+    "src/app/operations/audit/page.tsx",
+    "src/app/operations/automation/page.tsx",
+    "src/app/operations/bar/page.tsx",
+    "src/app/operations/briefing/page.tsx",
+    "src/app/operations/capacity/page.tsx",
+    "src/app/operations/cloudbeds/finance/page.tsx",
+    "src/app/operations/cloudbeds/operations/page.tsx",
+    "src/app/operations/cloudbeds/page.tsx",
+    "src/app/operations/events/[id]/page.tsx",
+    "src/app/operations/events/page.tsx",
+    "src/app/operations/guest-care/page.tsx",
+    "src/app/operations/guest-intelligence/page.tsx",
+    "src/app/operations/handover/page.tsx",
+    "src/app/operations/housekeeping/conditions/page.tsx",
+    "src/app/operations/housekeeping/page.tsx",
+    "src/app/operations/integrations/page.tsx",
+    "src/app/operations/inventory/page.tsx",
+    "src/app/operations/money/page.tsx",
+    "src/app/operations/overview/page.tsx",
+    "src/app/operations/page.tsx",
+    "src/app/operations/requirements/[id]/page.tsx",
+    "src/app/operations/rooms/[id]/page.tsx",
+    "src/app/operations/rooms/map/page.tsx",
+    "src/app/operations/rooms/page.tsx",
+    "src/app/operations/senses/page.tsx",
+    "src/app/operations/signals/page.tsx",
+    "src/app/operations/standards/page.tsx",
+    "src/app/operations/three-s/page.tsx",
+    "src/app/owner/history/page.tsx",
+    "src/app/owner/page.tsx",
+    "src/app/page.tsx",
+    "src/app/tools/access/page.tsx",
+    "src/app/tools/calendar/page.tsx",
+    "src/app/tools/checklists/page.tsx",
+    "src/app/tools/events/page.tsx",
+    "src/app/tools/maintenance/page.tsx",
+    "src/app/tools/marketing/page.tsx",
+    "src/app/tools/messages/page.tsx",
+    "src/app/tools/page.tsx",
+    "src/app/tools/people/page.tsx",
+    "src/app/tools/property/page.tsx",
+    "src/app/tools/reports/page.tsx",
+    "src/app/tools/schedule/page.tsx",
+    "src/app/tools/standards/page.tsx",
+    "src/app/tools/training/page.tsx",
+    "src/app/tools/users/page.tsx"
+  ],
+  "static_flags": [
+    {
+      "path": "src/app/api/approvals/route.ts",
+      "line": 12,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/app/api/guest-care/route.ts",
+      "line": 10,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/app/api/guest-moments/route.ts",
+      "line": 10,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/guest-intelligence/history/route.ts",
+      "line": 6,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/app/api/integrations/cloudbeds/management/route.ts",
+      "line": 6,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/app/api/people/route.ts",
+      "line": 22,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/app/api/people/route.ts",
+      "line": 27,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/app/api/people/route.ts",
+      "line": 37,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/app/api/requirements/[id]/route.ts",
+      "line": 18,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/app/api/shared/[scope]/route.ts",
+      "line": 13,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/app/api/system/e2e/capacity/route.ts",
+      "line": 14,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/app/api/system/operating-day/route.ts",
+      "line": 9,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/app/api/system/operating-mode/route.ts",
+      "line": 10,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/app/operations/audit/page.tsx",
+      "line": 11,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/audit/page.tsx",
+      "line": 11,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/audit/page.tsx",
+      "line": 12,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/audit/page.tsx",
+      "line": 12,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/bar/page.tsx",
+      "line": 105,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/guest-care/page.tsx",
+      "line": 23,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/guest-care/page.tsx",
+      "line": 23,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/guest-intelligence/page.tsx",
+      "line": 12,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/guest-intelligence/page.tsx",
+      "line": 16,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/handover/page.tsx",
+      "line": 26,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/handover/page.tsx",
+      "line": 26,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/housekeeping/layout.tsx",
+      "line": 5,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/housekeeping/layout.tsx",
+      "line": 6,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/housekeeping/page.tsx",
+      "line": 171,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/housekeeping/page.tsx",
+      "line": 180,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/housekeeping/page.tsx",
+      "line": 181,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/integrations/page.tsx",
+      "line": 8,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/money/page.tsx",
+      "line": 43,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/money/page.tsx",
+      "line": 43,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/money/page.tsx",
+      "line": 55,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/money/page.tsx",
+      "line": 55,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/money/page.tsx",
+      "line": 58,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/money/page.tsx",
+      "line": 60,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/money/page.tsx",
+      "line": 62,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/page.tsx",
+      "line": 62,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/page.tsx",
+      "line": 64,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/page.tsx",
+      "line": 66,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/page.tsx",
+      "line": 66,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/page.tsx",
+      "line": 68,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/page.tsx",
+      "line": 72,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/page.tsx",
+      "line": 76,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/rooms/map/page.tsx",
+      "line": 13,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/rooms/map/page.tsx",
+      "line": 13,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/rooms/map/page.tsx",
+      "line": 13,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/rooms/page.tsx",
+      "line": 136,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/rooms/page.tsx",
+      "line": 148,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/rooms/page.tsx",
+      "line": 158,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/senses/page.tsx",
+      "line": 15,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/senses/page.tsx",
+      "line": 17,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/senses/page.tsx",
+      "line": 19,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/senses/page.tsx",
+      "line": 19,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/signals/page.tsx",
+      "line": 21,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/signals/page.tsx",
+      "line": 23,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/signals/page.tsx",
+      "line": 23,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/standards/page.tsx",
+      "line": 24,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/standards/page.tsx",
+      "line": 25,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/standards/page.tsx",
+      "line": 26,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/standards/page.tsx",
+      "line": 27,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/operations/standards/page.tsx",
+      "line": 27,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/owner/history/page.tsx",
+      "line": 22,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/calendar/page.tsx",
+      "line": 57,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/calendar/page.tsx",
+      "line": 58,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/calendar/page.tsx",
+      "line": 61,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/calendar/page.tsx",
+      "line": 61,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/calendar/page.tsx",
+      "line": 61,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/calendar/page.tsx",
+      "line": 68,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/calendar/page.tsx",
+      "line": 69,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/checklists/page.tsx",
+      "line": 19,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/checklists/page.tsx",
+      "line": 20,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/checklists/page.tsx",
+      "line": 21,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/events/page.tsx",
+      "line": 74,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/events/page.tsx",
+      "line": 85,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/maintenance/page.tsx",
+      "line": 22,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/maintenance/page.tsx",
+      "line": 22,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/marketing/page.tsx",
+      "line": 21,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/messages/page.tsx",
+      "line": 20,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/page.tsx",
+      "line": 28,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/page.tsx",
+      "line": 30,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/people/page.tsx",
+      "line": 52,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/people/page.tsx",
+      "line": 65,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/people/page.tsx",
+      "line": 65,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/people/page.tsx",
+      "line": 65,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/people/page.tsx",
+      "line": 65,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/people/page.tsx",
+      "line": 74,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/people/page.tsx",
+      "line": 74,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/people/page.tsx",
+      "line": 74,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/people/page.tsx",
+      "line": 11,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/app/tools/property/page.tsx",
+      "line": 13,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/property/page.tsx",
+      "line": 17,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/reports/page.tsx",
+      "line": 77,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/reports/page.tsx",
+      "line": 77,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/reports/page.tsx",
+      "line": 77,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/reports/page.tsx",
+      "line": 81,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/reports/page.tsx",
+      "line": 81,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/reports/page.tsx",
+      "line": 81,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/reports/page.tsx",
+      "line": 81,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/reports/page.tsx",
+      "line": 81,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/reports/page.tsx",
+      "line": 81,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/reports/page.tsx",
+      "line": 81,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/reports/page.tsx",
+      "line": 81,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/reports/page.tsx",
+      "line": 81,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/reports/page.tsx",
+      "line": 81,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/reports/page.tsx",
+      "line": 83,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/schedule/page.tsx",
+      "line": 38,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/schedule/page.tsx",
+      "line": 47,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/schedule/page.tsx",
+      "line": 47,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/standards/page.tsx",
+      "line": 46,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/standards/page.tsx",
+      "line": 47,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/standards/page.tsx",
+      "line": 50,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/standards/page.tsx",
+      "line": 55,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/standards/page.tsx",
+      "line": 59,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/standards/page.tsx",
+      "line": 63,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/app/tools/standards/page.tsx",
+      "line": 69,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/AccessGate.tsx",
+      "line": 16,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/components/AccessGate.tsx",
+      "line": 16,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/components/AccessGate.tsx",
+      "line": 16,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/components/ApprovalQueuePanel.tsx",
+      "line": 29,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BarAlcoholProfitPanel.tsx",
+      "line": 21,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BarAlcoholProfitPanel.tsx",
+      "line": 22,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BarAlcoholProfitPanel.tsx",
+      "line": 25,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BarHourlyMixChart.tsx",
+      "line": 15,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BarHourlyMixChart.tsx",
+      "line": 16,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BarHourlyMixChart.tsx",
+      "line": 17,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BarHourlyMixChart.tsx",
+      "line": 18,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BarHourlyMixChart.tsx",
+      "line": 18,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BarHourlyMixChart.tsx",
+      "line": 19,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BarHourlyMixChart.tsx",
+      "line": 19,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BarHourlyMixChart.tsx",
+      "line": 21,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BarHourlyMixChart.tsx",
+      "line": 23,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BarHourlyMixChart.tsx",
+      "line": 33,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BarMusicSense.tsx",
+      "line": 32,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/components/BarMusicSense.tsx",
+      "line": 35,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 85,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 86,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 87,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 87,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 120,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 121,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 122,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 123,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 123,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 123,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 124,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 126,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 126,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 127,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 128,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 128,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 128,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 128,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 129,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 129,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 129,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 129,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 130,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 130,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 130,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 130,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 132,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 133,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 133,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 134,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 135,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 135,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 136,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 136,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 137,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 138,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 138,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 139,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 139,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 142,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 220,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 222,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 223,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 225,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 226,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/BirthdayCoverageBridge.tsx",
+      "line": 227,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 33,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 34,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 34,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 34,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 34,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 34,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 34,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 34,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 34,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 38,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 39,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 39,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 39,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 39,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 39,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 39,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 40,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 40,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 43,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 43,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 43,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 43,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 43,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 43,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 43,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 43,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 43,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 43,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 43,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 43,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 45,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 45,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 45,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 45,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 45,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 47,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 47,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 47,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 48,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 48,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 48,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 49,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 49,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 49,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 50,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 50,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 50,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 50,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 50,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 50,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 50,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 50,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 50,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 51,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 51,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 51,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 51,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 51,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 51,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 51,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 52,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 53,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 53,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 53,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/CommercialWave1Bridge.tsx",
+      "line": 55,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/ControlQueuePanel.tsx",
+      "line": 7,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/DailyBriefingWeather.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 62,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 63,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 64,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 64,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 64,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 64,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 64,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 64,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 65,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 68,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 69,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 69,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 69,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 69,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 69,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 69,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 71,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 72,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 72,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 73,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 73,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 74,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 74,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 75,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 75,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 78,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 79,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 80,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 81,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 82,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 82,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 86,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 87,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 87,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 87,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 88,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 88,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 88,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 88,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 91,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 91,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 91,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 92,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 92,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 92,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 92,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 92,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 92,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 93,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 96,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 97,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 97,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 97,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 97,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 97,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 98,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 98,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 98,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 98,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 98,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 98,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 101,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 101,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 101,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 101,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 101,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 103,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 103,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 104,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 105,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 105,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 105,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 105,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 105,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 106,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 106,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 106,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 106,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 106,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 106,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 107,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 107,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 107,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 107,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 107,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 108,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 108,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 108,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 108,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 109,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 113,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialHealthBridge.tsx",
+      "line": 114,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialTargetsPanel.tsx",
+      "line": 22,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FinancialTargetsPanel.tsx",
+      "line": 23,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FrontDeskCommand311.tsx",
+      "line": 139,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FrontDeskCommand311.tsx",
+      "line": 147,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FrontDeskCommand311.tsx",
+      "line": 147,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FrontDeskCommand311.tsx",
+      "line": 147,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/FrontDeskCommand311.tsx",
+      "line": 149,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/GuestIssueCapture311.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/GuestIssueCapture311.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/GuestMomentsBridge.tsx",
+      "line": 34,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/components/HouseControlInstrument.tsx",
+      "line": 18,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/MobileNavigation.tsx",
+      "line": 8,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 45,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 46,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 47,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 48,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 48,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 48,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 49,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 51,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 51,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 52,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 53,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 53,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 53,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 53,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 54,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 54,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 54,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 54,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 55,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 55,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 55,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 55,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 56,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 56,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 56,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 56,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 58,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 59,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 59,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 60,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 61,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 61,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 62,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 62,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 63,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 64,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 64,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 65,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 65,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/NationalityUnknownBridge.tsx",
+      "line": 68,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/OperatingDayRolloverBridge.tsx",
+      "line": 16,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/components/OperatingModeBadge.tsx",
+      "line": 17,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/OperatingModeBadge.tsx",
+      "line": 17,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/QuickGuestAction311.tsx",
+      "line": 38,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/QuickGuestAction311.tsx",
+      "line": 38,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/RequirementLifecycleControls.tsx",
+      "line": 30,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/RequirementLifecycleControls.tsx",
+      "line": 30,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/RouteAccessBoundary.tsx",
+      "line": 7,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/components/SharedInfrastructureBridge.tsx",
+      "line": 11,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/SharedInfrastructureBridge.tsx",
+      "line": 14,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/SharedInfrastructureBridge.tsx",
+      "line": 15,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Shell.tsx",
+      "line": 14,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/components/TomorrowLookAheadBridge.tsx",
+      "line": 92,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/TomorrowLookAheadBridge.tsx",
+      "line": 93,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/TomorrowLookAheadBridge.tsx",
+      "line": 94,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/TomorrowLookAheadBridge.tsx",
+      "line": 95,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/TomorrowLookAheadBridge.tsx",
+      "line": 97,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/TomorrowLookAheadBridge.tsx",
+      "line": 98,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/TomorrowLookAheadBridge.tsx",
+      "line": 99,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/TomorrowLookAheadBridge.tsx",
+      "line": 100,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/TomorrowLookAheadBridge.tsx",
+      "line": 100,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/TomorrowLookAheadBridge.tsx",
+      "line": 102,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/TomorrowLookAheadBridge.tsx",
+      "line": 103,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/TomorrowLookAheadBridge.tsx",
+      "line": 104,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/TomorrowLookAheadBridge.tsx",
+      "line": 104,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/TomorrowLookAheadBridge.tsx",
+      "line": 106,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/TomorrowLookAheadBridge.tsx",
+      "line": 107,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/TruthMigration.tsx",
+      "line": 26,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/components/TruthMigration.tsx",
+      "line": 26,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/components/TruthMigration.tsx",
+      "line": 26,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/components/TruthMigration.tsx",
+      "line": 30,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/components/TruthMigration.tsx",
+      "line": 32,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/components/TruthMigration.tsx",
+      "line": 33,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/components/TruthMigration.tsx",
+      "line": 34,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/components/TruthMigration.tsx",
+      "line": 36,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/components/TruthMigration.tsx",
+      "line": 37,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/components/TruthMigration.tsx",
+      "line": 38,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/components/TruthMigration.tsx",
+      "line": 39,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/components/TruthMigration.tsx",
+      "line": 42,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/components/TruthMigration.tsx",
+      "line": 45,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/components/TurnoverProgressBridge.tsx",
+      "line": 86,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 30,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 30,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 30,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 30,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 30,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 30,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 31,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 31,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 31,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 31,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 31,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 31,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 31,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 31,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 31,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 36,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave2EventControlsBridge.tsx",
+      "line": 35,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 39,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 40,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 40,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 40,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 40,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 40,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 40,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 40,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 40,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 41,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 41,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 41,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 41,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 42,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 42,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 42,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 42,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 44,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 46,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 46,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 46,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 46,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 46,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 46,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 46,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 46,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 46,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 46,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 46,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 46,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 46,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 47,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 47,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/components/Wave3Bridge.tsx",
+      "line": 48,
+      "kind": "inline-style"
+    },
+    {
+      "path": "src/domain/control-item.ts",
+      "line": 24,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/lib/use-shared-state.ts",
+      "line": 49,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/lib/use-shared-state.ts",
+      "line": 82,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/lib/use-shared-state.ts",
+      "line": 49,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/lib/use-shared-state.ts",
+      "line": 49,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/lib/use-shared-state.ts",
+      "line": 49,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/lib/use-shared-state.ts",
+      "line": 49,
+      "kind": "local-storage"
+    },
+    {
+      "path": "src/server/access-control.ts",
+      "line": 6,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/atlas-tools.ts",
+      "line": 10,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/capacity-control.ts",
+      "line": 10,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-birthday-horizon.ts",
+      "line": 5,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-business.ts",
+      "line": 3,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-capacity.ts",
+      "line": 6,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-checkin-audit.ts",
+      "line": 106,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/server/cloudbeds-checkin-audit.ts",
+      "line": 6,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-collections.ts",
+      "line": 2,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-dob.ts",
+      "line": 69,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/server/cloudbeds-dob.ts",
+      "line": 72,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/server/cloudbeds-dob.ts",
+      "line": 4,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-finance.ts",
+      "line": 6,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-front-desk-source.ts",
+      "line": 17,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/server/cloudbeds-front-desk-source.ts",
+      "line": 4,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-guest-intelligence.ts",
+      "line": 29,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/server/cloudbeds-guest-intelligence.ts",
+      "line": 88,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/server/cloudbeds-guest-intelligence.ts",
+      "line": 2,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-inhouse-guest-roster.ts",
+      "line": 91,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/server/cloudbeds-inhouse-guest-roster.ts",
+      "line": 5,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-insights.ts",
+      "line": 2,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-management.ts",
+      "line": 7,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-nationalities.ts",
+      "line": 42,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/server/cloudbeds-nationalities.ts",
+      "line": 157,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/server/cloudbeds-nationalities.ts",
+      "line": 171,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/server/cloudbeds-nationalities.ts",
+      "line": 180,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/server/cloudbeds-nationalities.ts",
+      "line": 200,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/server/cloudbeds-nationalities.ts",
+      "line": 4,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-nationality-detail.ts",
+      "line": 6,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-overview.ts",
+      "line": 2,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-reporting-revenue.ts",
+      "line": 2,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-reservation-context.ts",
+      "line": 2,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-sync.ts",
+      "line": 8,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds-travel-party.ts",
+      "line": 2,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/cloudbeds.ts",
+      "line": 3,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/commercial-wave1.ts",
+      "line": 9,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/control-engine.ts",
+      "line": 25,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/daily-house-brief-snapshot.ts",
+      "line": 8,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/deeper-house.ts",
+      "line": 6,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/evidence-store.ts",
+      "line": 45,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/financial-history.ts",
+      "line": 6,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/front-desk-automation.ts",
+      "line": 13,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/front-desk-closing.ts",
+      "line": 9,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/front-desk-no-show.ts",
+      "line": 7,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/guest-birthday-preparation-control.ts",
+      "line": 8,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/guest-case-service.ts",
+      "line": 10,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/guest-data-completeness-control.ts",
+      "line": 8,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/guest-moment-service.ts",
+      "line": 14,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/guest-signals.ts",
+      "line": 4,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/house-db.ts",
+      "line": 59,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/server/late-checkout-approval.ts",
+      "line": 8,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/morning-cycle.ts",
+      "line": 46,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/server/operating-mode.ts",
+      "line": 5,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/requirement-engine.ts",
+      "line": 141,
+      "kind": "empty-catch"
+    },
+    {
+      "path": "src/server/requirement-engine.ts",
+      "line": 42,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/requirement-work.ts",
+      "line": 16,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/revenue-strategy.ts",
+      "line": 6,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/room-move-requirements.ts",
+      "line": 6,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/staff-files.ts",
+      "line": 4,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/three-s-read.ts",
+      "line": 55,
+      "kind": "literal-property-id"
+    },
+    {
+      "path": "src/server/w35-condition-service.ts",
+      "line": 15,
+      "kind": "literal-property-id"
+    }
+  ],
+  "method": "Source inventory with regex triage; flags require contextual review and are not findings by themselves."
+}

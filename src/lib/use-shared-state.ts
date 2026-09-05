@@ -1,255 +1,96 @@
 "use client";
 import {Dispatch,SetStateAction,useCallback,useEffect,useRef,useState} from "react";
+import {useAccessSession} from "@/components/AccessGate";
+import {isServerOwnedSharedScope,sharedCacheKey,sharedFailureStatus} from "@/domain/shared-client-boundary";
 
-export type SharedSyncState={status:"LOADING"|"SYNCED"|"SAVING"|"CONFLICT"|"OFFLINE";revision:number;updatedBy?:string;updatedAt?:string;message?:string;pendingOffline?:boolean};
+export type SharedSyncState={status:"LOADING"|"SYNCED"|"SAVING"|"CONFLICT"|"OFFLINE"|"ERROR";revision:number;updatedBy?:string;updatedAt?:string;message?:string;pendingOffline?:boolean};
 type Envelope<T>={scope:string;revision:number;state:T|null;updatedAt:string|null;updatedBy:string|null};
-type Options<T>={normalize:(value:unknown)=>T;prepareRemote?:(value:T)=>unknown;mergeRemote?:(remote:unknown,current:T)=>T;};
+type Options<T>={normalize:(value:unknown)=>T;prepareRemote?:(value:T)=>unknown;mergeRemote?:(remote:unknown,current:T)=>T;readOnly?:boolean;};
 type SharedStateResult<T>={state:T;setState:Dispatch<SetStateAction<T>>;sync:SharedSyncState;commit:(updater:(current:T)=>T)=>Promise<T>;};
+class SharedHttpError extends Error{constructor(readonly status:number,message:string){super(message);}}
 
-const ACTIVE_POLL_MS=10_000;
-
+/** Server snapshots are read models. setState changes the local view only.
+ * Only an explicit commit writes; failed/rejected full snapshots are never queued
+ * for silent replay. Canonical command scopes cannot be mutated by this hook.
+ */
 export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:Options<T>):SharedStateResult<T>{
-  const [state,setState]=useState<T>(seed);
-  const [sync,setSync]=useState<SharedSyncState>({status:"LOADING",revision:0});
-  const stateRef=useRef(state);
-  const revisionRef=useRef(0);
-  const hydratedRef=useRef(false);
-  const dirtyRef=useRef(false);
-  const committingRef=useRef(false);
-  const pollingRef=useRef(false);
-  const lastRemoteRef=useRef("");
-  const saveTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
-  const pendingKey=`${storageKey}:pending:${scope}`;
-  const prepare=(value:T)=>options.prepareRemote?options.prepareRemote(value):value;
-  const acceptedState=(envelope:Envelope<T>,fallback:T)=>envelope.state!==null&&envelope.state!==undefined?options.normalize(envelope.state):fallback;
-
-  useEffect(()=>{stateRef.current=state},[state]);
-
-  const persistLocal=(value:T)=>{try{window.localStorage.setItem(storageKey,JSON.stringify(value));}catch{}};
-  const queuePending=(value:T)=>{persistLocal(value);try{window.localStorage.setItem(pendingKey,JSON.stringify(value));}catch{}};
-  const clearPending=()=>{try{window.localStorage.removeItem(pendingKey);}catch{}};
-  const readPending=()=>{try{const raw=window.localStorage.getItem(pendingKey);return raw?options.normalize(JSON.parse(raw)):null;}catch{return null;}};
-
-  useEffect(()=>{
-    let cancelled=false;
-    hydratedRef.current=false;
-    (async()=>{
-      let local=seed;
-      try{const raw=window.localStorage.getItem(storageKey);if(raw)local=options.normalize(JSON.parse(raw));}catch{}
-      const pending=readPending();
-      if(pending)local=pending;
-      try{
-        const response=await fetch(`/api/shared/${scope}`,{cache:"no-store"});
-        if(!response.ok)throw new Error(`Shared state unavailable (${response.status})`);
-        const envelope=await response.json() as Envelope<T>;
-        if(envelope.state!==null){
-          const remote=options.normalize(envelope.state);
-          const resolved=pending?(options.mergeRemote?options.mergeRemote(envelope.state,local):local):(options.mergeRemote?options.mergeRemote(envelope.state,local):remote);
-          if(cancelled)return;
-          stateRef.current=resolved;
-          setState(resolved);
-          revisionRef.current=envelope.revision;
-          lastRemoteRef.current=JSON.stringify(prepare(remote));
-          setSync({status:pending?"OFFLINE":"SYNCED",revision:envelope.revision,updatedBy:envelope.updatedBy||undefined,updatedAt:envelope.updatedAt||undefined,pendingOffline:Boolean(pending),message:pending?"Local changes are queued for replay.":undefined});
-        }else{
-          const prepared=prepare(local);
-          const init=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepared,expectedRevision:0})});
-          if(!init.ok)throw new Error(`Could not initialize shared state (${init.status})`);
-          const created=await init.json() as Envelope<T>;
-          if(cancelled)return;
-          const accepted=acceptedState(created,local);
-          stateRef.current=accepted;
-          setState(accepted);
-          revisionRef.current=created.revision;
-          lastRemoteRef.current=JSON.stringify(prepare(accepted));
-          persistLocal(accepted);
-          clearPending();
-          setSync({status:"SYNCED",revision:created.revision,updatedBy:created.updatedBy||undefined,updatedAt:created.updatedAt||undefined});
-        }
-      }catch(error){
-        if(cancelled)return;
-        stateRef.current=local;
-        setState(local);
-        setSync({status:"OFFLINE",revision:0,message:error instanceof Error?error.message:"Shared state unavailable",pendingOffline:Boolean(pending)});
-      }finally{
-        if(!cancelled)hydratedRef.current=true;
-      }
-    })();
-    return()=>{cancelled=true};
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[scope,storageKey]);
-
-  const commit=useCallback(async(updater:(current:T)=>T)=>{
-    if(!hydratedRef.current)throw new Error("Shared state is still loading. Try again in a moment.");
-    if(committingRef.current)throw new Error("A shared-state update is already saving. Try again in a moment.");
-    committingRef.current=true;
-    if(saveTimer.current){clearTimeout(saveTimer.current);saveTimer.current=null;}
-    const optimistic=updater(stateRef.current);
-    stateRef.current=optimistic;
-    setState(optimistic);
-    queuePending(optimistic);
-    dirtyRef.current=true;
-    setSync(s=>({...s,status:"SAVING",message:undefined,pendingOffline:true}));
-    const save=async(base:T,expectedRevision:number)=>{
-      const next=updater(base);
-      const prepared=prepare(next);
-      const json=JSON.stringify(prepared);
-      const response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepared,expectedRevision})});
-      return{response,next,json};
-    };
-    try{
-      let result={response:await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepare(optimistic),expectedRevision:revisionRef.current})}),next:optimistic,json:JSON.stringify(prepare(optimistic))};
-      if(result.response.status===409){
-        const conflict=await result.response.json() as {current?:Envelope<T>};
-        if(!conflict.current||conflict.current.state===null||conflict.current.state===undefined)throw new Error("Shared state changed on another device. Changes remain queued.");
-        const base=options.normalize(conflict.current.state);
-        result=await save(base,conflict.current.revision);
-      }
-      if(!result.response.ok){
-        const body=await result.response.json().catch(()=>null) as {error?:string}|null;
-        throw new Error(body?.error||`Save failed (${result.response.status})`);
-      }
-      const saved=await result.response.json() as Envelope<T>;
-      const accepted=acceptedState(saved,result.next);
-      const acceptedJson=JSON.stringify(prepare(accepted));
-      revisionRef.current=saved.revision;
-      lastRemoteRef.current=acceptedJson;
-      dirtyRef.current=false;
-      stateRef.current=accepted;
-      setState(accepted);
-      persistLocal(accepted);
-      clearPending();
-      setSync({status:"SYNCED",revision:saved.revision,updatedBy:saved.updatedBy||undefined,updatedAt:saved.updatedAt||undefined,pendingOffline:false});
-      return accepted;
-    }catch(error){
-      dirtyRef.current=false;
-      queuePending(stateRef.current);
-      setSync(s=>({...s,status:"OFFLINE",message:error instanceof Error?error.message:"Shared save failed",pendingOffline:true}));
-      return stateRef.current;
-    }finally{
-      committingRef.current=false;
+ const {user}=useAccessSession();
+ const [state,setState]=useState<T>(seed),[sync,setSync]=useState<SharedSyncState>({status:"LOADING",revision:0});
+ const stateRef=useRef(state),revision=useRef(0),ready=useRef(false),saving=useRef(false),generation=useRef(0);
+ const optionsRef=useRef(options);optionsRef.current=options;
+ const seedRef=useRef(seed);seedRef.current=seed;
+ const key=sharedCacheKey(storageKey,user.id,scope),readOnly=Boolean(options.readOnly||isServerOwnedSharedScope(scope));
+ useEffect(()=>{stateRef.current=state;},[state]);
+ const prepare=useCallback((value:T)=>optionsRef.current.prepareRemote?optionsRef.current.prepareRemote(value):value,[]);
+ const accept=useCallback((envelope:Envelope<T>)=>{
+  const normalized=envelope.state===null?seedRef.current:optionsRef.current.normalize(envelope.state);
+  // Local presentation-only fields (e.g. role lens) may merge for editable House
+  // state. Canonical server-owned work never uses local timestamps as authority.
+  const next=!readOnly&&envelope.state!==null&&optionsRef.current.mergeRemote?optionsRef.current.mergeRemote(envelope.state,stateRef.current):normalized;
+  revision.current=envelope.revision;stateRef.current=next;setState(next);
+  setSync({status:"SYNCED",revision:envelope.revision,updatedAt:envelope.updatedAt||undefined,updatedBy:envelope.updatedBy||undefined,pendingOffline:false});
+  return next;
+ },[readOnly]);
+ const read=useCallback(async()=>{
+  const response=await fetch(`/api/shared/${scope}`,{cache:"no-store"});
+  if(!response.ok){const body=await response.json().catch(()=>null);throw new SharedHttpError(response.status,body?.error||`Shared state unavailable (${response.status}).`);}
+  return response.json() as Promise<Envelope<T>>;
+ },[scope]);
+ const failure=useCallback((error:unknown)=>{
+  const status=error instanceof SharedHttpError?sharedFailureStatus(error.status):"OFFLINE";
+  if(error instanceof SharedHttpError&&(error.status===401||error.status===403)){stateRef.current=seedRef.current;setState(seedRef.current);}
+  setSync({status,revision:revision.current,message:error instanceof Error?error.message:"Shared state unavailable; no change was saved.",pendingOffline:false});
+ },[]);
+ useEffect(()=>{
+  const current=++generation.current;ready.current=false;saving.current=false;revision.current=0;
+  stateRef.current=seedRef.current;setState(seedRef.current);setSync({status:"LOADING",revision:0});
+  // Discard legacy unscoped snapshots/pending writes. They must never cross users
+  // or be replayed under a newly authenticated identity.
+  try{localStorage.removeItem(storageKey);localStorage.removeItem(`${storageKey}:pending:${scope}`);localStorage.removeItem(key);localStorage.removeItem(`${key}:pending`);}catch{}
+  void(async()=>{
+   try{
+    let envelope=await read();if(generation.current!==current)return;
+    if(envelope.state===null&&!readOnly){
+     const response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepare(seedRef.current),expectedRevision:0})});
+     if(response.status===409)envelope=await read();
+     else if(!response.ok){const body=await response.json().catch(()=>null);throw new SharedHttpError(response.status,body?.error||"Shared configuration is not initialized for this user.");}
+     else envelope=await response.json();
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[scope,storageKey]);
-
-  useEffect(()=>{
-    if(!hydratedRef.current||committingRef.current)return;
-    persistLocal(state);
-    const prepared=prepare(state);
-    const json=JSON.stringify(prepared);
-    if(json===lastRemoteRef.current)return;
-    queuePending(state);
-    dirtyRef.current=true;
-    setSync(s=>({...s,status:s.status==="OFFLINE"?"OFFLINE":"SAVING",pendingOffline:true}));
-    if(saveTimer.current)clearTimeout(saveTimer.current);
-    saveTimer.current=setTimeout(async()=>{
-      try{
-        let response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepared,expectedRevision:revisionRef.current})});
-        if(response.status===409){
-          const body=await response.json() as {current?:Envelope<T>};
-          if(options.mergeRemote&&body.current?.state!==null&&body.current?.state!==undefined){
-            const merged=options.mergeRemote(body.current.state,stateRef.current);
-            const mergedPrepared=prepare(merged);
-            response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:mergedPrepared,expectedRevision:body.current.revision})});
-            if(response.ok){
-              const saved=await response.json() as Envelope<T>;
-              const accepted=acceptedState(saved,merged);
-              const acceptedJson=JSON.stringify(prepare(accepted));
-              revisionRef.current=saved.revision;
-              lastRemoteRef.current=acceptedJson;
-              dirtyRef.current=false;
-              stateRef.current=accepted;
-              setState(accepted);
-              persistLocal(accepted);
-              clearPending();
-              setSync({status:"SYNCED",revision:saved.revision,updatedBy:saved.updatedBy||undefined,updatedAt:saved.updatedAt||undefined,pendingOffline:false});
-              return;
-            }
-          }
-          dirtyRef.current=false;
-          setSync({status:"CONFLICT",revision:body.current?.revision??revisionRef.current,updatedBy:body.current?.updatedBy||undefined,updatedAt:body.current?.updatedAt||undefined,message:"Another device changed this state. Local changes remain queued.",pendingOffline:true});
-          return;
-        }
-        if(!response.ok)throw new Error(`Save failed (${response.status})`);
-        const saved=await response.json() as Envelope<T>;
-        const accepted=acceptedState(saved,stateRef.current);
-        const acceptedJson=JSON.stringify(prepare(accepted));
-        revisionRef.current=saved.revision;
-        lastRemoteRef.current=acceptedJson;
-        dirtyRef.current=false;
-        stateRef.current=accepted;
-        setState(accepted);
-        persistLocal(accepted);
-        clearPending();
-        setSync({status:"SYNCED",revision:saved.revision,updatedBy:saved.updatedBy||undefined,updatedAt:saved.updatedAt||undefined,pendingOffline:false});
-      }catch(error){
-        dirtyRef.current=false;
-        queuePending(stateRef.current);
-        setSync(s=>({...s,status:"OFFLINE",message:error instanceof Error?error.message:"Shared save failed",pendingOffline:true}));
-      }
-    },300);
-    return()=>{if(saveTimer.current)clearTimeout(saveTimer.current)};
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[state,scope,storageKey]);
-
-  useEffect(()=>{
-    let active=true;
-    const refresh=async()=>{
-      if(!active||document.visibilityState!=="visible"||!hydratedRef.current||dirtyRef.current||committingRef.current||pollingRef.current)return;
-      pollingRef.current=true;
-      try{
-        const pending=readPending();
-        const response=await fetch(`/api/shared/${scope}`,{cache:"no-store"});
-        if(!response.ok)return;
-        const remote=await response.json() as Envelope<T>;
-        if(pending){
-          const merged=options.mergeRemote&&remote.state!==null?options.mergeRemote(remote.state,pending):pending;
-          const prepared=prepare(merged);
-          const write=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepared,expectedRevision:remote.revision})});
-          if(write.ok){
-            const saved=await write.json() as Envelope<T>;
-            const accepted=acceptedState(saved,merged);
-            const acceptedJson=JSON.stringify(prepare(accepted));
-            revisionRef.current=saved.revision;
-            lastRemoteRef.current=acceptedJson;
-            stateRef.current=accepted;
-            setState(accepted);
-            persistLocal(accepted);
-            clearPending();
-            setSync({status:"SYNCED",revision:saved.revision,updatedBy:saved.updatedBy||undefined,updatedAt:saved.updatedAt||undefined,pendingOffline:false});
-          }else if(write.status===409){
-            setSync(s=>({...s,status:"CONFLICT",message:"Queued offline changes conflict with a newer server revision.",pendingOffline:true}));
-          }
-          return;
-        }
-        if(remote.state===null||remote.revision<=revisionRef.current)return;
-        const merged=options.mergeRemote?options.mergeRemote(remote.state,stateRef.current):options.normalize(remote.state);
-        const json=JSON.stringify(prepare(merged));
-        revisionRef.current=remote.revision;
-        lastRemoteRef.current=json;
-        stateRef.current=merged;
-        setState(merged);
-        persistLocal(merged);
-        setSync({status:"SYNCED",revision:remote.revision,updatedBy:remote.updatedBy||undefined,updatedAt:remote.updatedAt||undefined,pendingOffline:false});
-      }catch{
-        setSync(s=>s.status==="SAVING"?s:{...s,status:"OFFLINE",message:"Connection unavailable; local state is preserved.",pendingOffline:Boolean(readPending())});
-      }finally{
-        pollingRef.current=false;
-      }
-    };
-    const onVisible=()=>{if(document.visibilityState==="visible")void refresh();};
-    const onFocus=()=>{void refresh();};
-    const timer=window.setInterval(()=>{void refresh()},ACTIVE_POLL_MS);
-    document.addEventListener("visibilitychange",onVisible);
-    window.addEventListener("focus",onFocus);
-    return()=>{
-      active=false;
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange",onVisible);
-      window.removeEventListener("focus",onFocus);
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[scope]);
-
-  return{state,setState,sync,commit};
+    if(generation.current===current){accept(envelope);ready.current=true;}
+   }catch(error){if(generation.current===current){failure(error);ready.current=true;}}
+  })();
+  return()=>{generation.current++;};
+ },[scope,key,storageKey,readOnly,read,prepare,accept,failure]);
+ const commit=useCallback(async(updater:(value:T)=>T)=>{
+  if(readOnly){failure(new SharedHttpError(409,"Server-owned work requires its canonical action API."));return stateRef.current;}
+  if(!ready.current||saving.current)return stateRef.current;
+  saving.current=true;const current=generation.current,previous=stateRef.current;
+  setSync(value=>({...value,status:"SAVING",message:undefined,pendingOffline:false}));
+  try{
+   // Capture intention once; rebase only after an explicit revision conflict.
+   let base=stateRef.current,expectedRevision=revision.current;
+   for(let attempt=0;attempt<2;attempt++){
+    const next=updater(base);
+    const response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepare(next),expectedRevision})});
+    const body=await response.json().catch(()=>null);
+    if(generation.current!==current)return previous;
+    if(response.ok)return accept(body as Envelope<T>);
+    if(response.status===409&&body?.current?.state!==null&&body?.current?.state!==undefined&&attempt===0){base=optionsRef.current.normalize(body.current.state);expectedRevision=body.current.revision;continue;}
+    throw new SharedHttpError(response.status,body?.error||`Save failed (${response.status}).`);
+   }
+   return previous;
+  }catch(error){if(generation.current===current){failure(error);try{const latest=await read();if(generation.current===current){const normalized=latest.state===null?seedRef.current:optionsRef.current.normalize(latest.state);revision.current=latest.revision;stateRef.current=normalized;setState(normalized);}}catch{}}return stateRef.current;}
+  finally{if(generation.current===current)saving.current=false;}
+ },[scope,readOnly,prepare,read,accept,failure]);
+ useEffect(()=>{
+  let running=false;
+  const refresh=async()=>{if(running||saving.current||!ready.current||document.visibilityState!=="visible")return;running=true;const current=generation.current;
+   try{const latest=await read();if(generation.current===current&&!saving.current&&latest.revision>=revision.current)accept(latest);}
+   catch(error){if(generation.current===current)failure(error);}finally{running=false;}
+  };
+  const onVisible=()=>{void refresh();};const timer=window.setInterval(onVisible,10000);
+  window.addEventListener("focus",onVisible);document.addEventListener("visibilitychange",onVisible);
+  return()=>{window.clearInterval(timer);window.removeEventListener("focus",onVisible);document.removeEventListener("visibilitychange",onVisible);};
+ },[read,accept,failure]);
+ return{state,setState,sync,commit};
 }

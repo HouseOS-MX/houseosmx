@@ -27,17 +27,17 @@ export function buildClosingRecord(input:{source:ClosingSource;terminalTotal:unk
  return{...base,controlStatus:closingControlStatus(base)};
 }
 
-function closingRuntimeTask(record:ClosingReconciliationRecord):TaskInstance{
+function closingRuntimeTask(record:ClosingReconciliationRecord,actorId?:string):TaskInstance{
  const variance=closingVariance(record),evidence=(record.evidence||[]).map(item=>item.path||item.name);
  return{
-  id:closingWorkId(record.date),title:"Send cash count + closing report",role:"RECEPTION",desiredOutcome:"Card variance and cash variance are both zero, or an approved variance resolution is verified.",acceptanceCriteria:["Card close is compared with Cloudbeds card payments.","Counted cash is compared with expected cash.","Both variances equal zero before normal reconciliation; any non-zero variance remains governed until an approved resolution is verified."],evidencePolicy:"PHOTO",verificationPolicy:"FUNCTIONAL_LEAD",status:variance.reconciled?"SUBMITTED":"IN_PROGRESS",owner:"Front Desk",dueAt:`${record.date}T23:59:00-06:00`,source:"MANUAL",sourceRef:`frontdesk-closing:${record.date}`,scheduledDate:record.date,function:"Front Desk",evidence,
+  id:closingWorkId(record.date),startedById:actorId,startedAt:record.submittedAt,submittedById:variance.reconciled?actorId:undefined,submittedAt:variance.reconciled?record.submittedAt:undefined,evidenceRecords:actorId?(record.evidence||[]).map(item=>({id:item.id,kind:"PHOTO" as const,recordedById:actorId,recordedAt:record.submittedAt||"",path:item.path||undefined})):[],title:"Send cash count + closing report",role:"RECEPTION",desiredOutcome:"Card variance and cash variance are both zero, or an approved variance resolution is verified.",acceptanceCriteria:["Card close is compared with Cloudbeds card payments.","Counted cash is compared with expected cash.","Both variances equal zero before normal reconciliation; any non-zero variance remains governed until an approved resolution is verified."],evidencePolicy:"PHOTO",verificationPolicy:"FUNCTIONAL_LEAD",status:variance.reconciled?"SUBMITTED":"IN_PROGRESS",owner:"Front Desk",dueAt:`${record.date}T23:59:00-06:00`,source:"MANUAL",sourceRef:`frontdesk-closing:${record.date}`,scheduledDate:record.date,function:"Front Desk",evidence,
  };
 }
 
-async function projectClosingRuntimeTask(record:ClosingReconciliationRecord){
+async function projectClosingRuntimeTask(record:ClosingReconciliationRecord,actorId?:string){
  for(let attempt=0;attempt<4;attempt++){
   const doc=await getSharedDocument("house");if(!doc?.state||typeof doc.state!=="object"||Array.isArray(doc.state))throw new Error("House state unavailable for closing control projection.");
-  const state=doc.state as RuntimeState,task=closingRuntimeTask(record),index=state.tasks.findIndex(row=>row.id===task.id);const tasks=[...state.tasks];
+  const state=doc.state as RuntimeState,task=closingRuntimeTask(record,actorId),index=state.tasks.findIndex(row=>row.id===task.id);const tasks=[...state.tasks];
   if(index>=0){const existing=tasks[index];tasks[index]={...existing,...task,id:existing.id,scheduledDate:existing.scheduledDate||task.scheduledDate,evidence:[...new Set([...(existing.evidence||[]),...(task.evidence||[])])]};}else tasks.push(task);
   const saved=await saveSharedDocument("house",{...state,tasks},doc.revision,"SYSTEM · Front Desk closing control");if(saved.ok)return task;
  }
@@ -50,13 +50,13 @@ export async function getFrontDeskClosingState(date?:string){
  return{source,record:normalizeClosingReconciliationRecord(doc?.state),revision:doc?.revision||0};
 }
 
-export async function submitFrontDeskClosing(input:{terminalTotal:unknown;countedCash:unknown;file:File;actor:string}){
+export async function submitFrontDeskClosing(input:{terminalTotal:unknown;countedCash:unknown;file:File;actor:string;actorId?:string}){
  const pulse=await getCloudbedsFinancialPulse(),source=closingSourceFromPulse(pulse);
  if(source.status!=="LIVE"||source.expectedCard===null||source.expectedCash===null)throw new Error("Cloudbeds Accounting source truth is not LIVE. Closing submission is blocked rather than guessing expected money totals.");
  if(!(input.file instanceof File)||!input.file.size)throw new Error("Closing photo evidence is required.");
  if(!input.file.type.startsWith("image/"))throw new Error("Closing evidence must be a photo/image.");
  const submittedAt=new Date().toISOString(),submissionId=randomUUID();
- const evidence=await storeEvidence({date:source.date,workId:closingWorkId(source.date),name:input.file.name||"closing-evidence",contentType:input.file.type,bytes:await input.file.arrayBuffer(),uploadedBy:input.actor});
+ const evidence=await storeEvidence({date:source.date,workId:closingWorkId(source.date),name:input.file.name||"closing-evidence",contentType:input.file.type,bytes:await input.file.arrayBuffer(),uploadedBy:input.actor,uploadedById:input.actorId});
  const record=buildClosingRecord({source,terminalTotal:input.terminalTotal,countedCash:input.countedCash,submittedBy:input.actor,submittedAt,evidence:[evidence],submissionId});
  const scope=closingScope(source.date);
  let saved:null|Awaited<ReturnType<typeof saveSharedDocument>>=null;
@@ -64,7 +64,7 @@ export async function submitFrontDeskClosing(input:{terminalTotal:unknown;counte
   const current=await getSharedDocument(scope);saved=await saveSharedDocument(scope,record,current?.revision||0,input.actor);if(saved.ok)break;
  }
  if(!saved?.ok)throw new Error("Closing changed on another device. Refresh and submit again.");
- const task=await projectClosingRuntimeTask(record),variance=closingVariance(record);
+ const task=await projectClosingRuntimeTask(record,input.actorId),variance=closingVariance(record);
  await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:record.controlStatus==="VARIANCE_OPEN"?"FRONT_DESK_CLOSING_VARIANCE":"FRONT_DESK_CLOSING_RECONCILED",source:"HOUSE_OS",sourceRef:`frontdesk-closing:${source.date}`,entityType:"HOUSE",entityId:`closing:${source.date}`,actor:input.actor,correlationId:submissionId,payload:{date:source.date,currency:record.currency||"MXN",cloudbedsCardTotal:record.cloudbedsCardTotal,terminalTotal:record.terminalTotal,expectedCash:record.expectedCash,countedCash:record.countedCash,cardVariance:variance.cardVariance,cashVariance:variance.cashVariance,controlStatus:record.controlStatus,evidenceIds:[evidence.id],sourceFetchedAt:source.fetchedAt,sourceStatus:source.status,taskId:task.id,taskStatus:task.status}});
  return{record,source,task};
 }

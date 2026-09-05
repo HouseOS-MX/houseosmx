@@ -21,7 +21,7 @@ export function useCloudbedsWorkState(date:string){
     cloudbedsWorkScope(date),
     {},
     cloudbedsWorkStateKey(date),
-    {normalize:normalizeCloudbedsWorkRecord,mergeRemote:mergeCloudbedsWorkRecords},
+    {normalize:normalizeCloudbedsWorkRecord,readOnly:true},
   );
   const updateWork=useCallback((id:string,updater:(current:CloudbedsWorkState)=>CloudbedsWorkState)=>{
     setState(current=>{const previous=current[id]??{status:"OPEN",evidence:[]};const next=updater(previous);return{...current,[id]:{...next,updatedAt:new Date().toISOString(),updatedBy:user.displayName}}});
@@ -50,27 +50,16 @@ export function useCloudbedsWorkState(date:string){
     return committed;
   },[commit,date,setState,state,user.displayName]);
   const reconcileVerifiedSourceTruth=useCallback(async(items:CloudbedsWorkItem[],blockedUnitIDs:ReadonlySet<string>)=>{
-    const candidates=items.filter(item=>{
-      const current=state[item.id];if(current?.status!=="VERIFIED")return false;
-      const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID));
-      return Boolean(cloudbedsVerificationInvalidationReason(item,blocked));
-    });
-    if(!candidates.length)return[] as string[];
-    const changed:string[]=[];
-    const now=new Date().toISOString();
-    await commit(current=>{
-      const next={...current};
-      for(const item of candidates){
-        const existing=current[item.id];if(existing?.status!=="VERIFIED")continue;
-        const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID));
-        const reason=cloudbedsVerificationInvalidationReason(item,blocked);if(!reason)continue;
-        next[item.id]={...existing,status:"OPEN",verifier:undefined,rejectionReason:`Verification invalidated automatically: ${reason}`,updatedAt:now,updatedBy:"House OS · source truth"};
-        changed.push(item.id);
-      }
-      return next;
-    });
-    return changed;
-  },[commit,state]);
+    const candidates=items.filter(item=>state[item.id]?.status==="VERIFIED"&&Boolean(cloudbedsVerificationInvalidationReason(item,Boolean(item.roomID&&blockedUnitIDs.has(item.roomID)),state[item.id])));
+    if(!candidates.length)return [] as string[];
+    const response=await fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"});
+    if(!response.ok)return [] as string[];
+    const snapshot=await fetch(`/api/shared/${cloudbedsWorkScope(date)}`,{cache:"no-store"});
+    if(!snapshot.ok)return [] as string[];
+    const envelope=await snapshot.json();setState(normalizeCloudbedsWorkRecord(envelope.state));
+    return candidates.map(item=>item.id);
+  },[date,setState,state]);
+
   return {work:state,setWork:setState,patchWork,updateWork,commitWork,reconcileVerifiedSourceTruth,sync};
 }
 

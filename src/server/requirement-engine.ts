@@ -33,7 +33,7 @@ import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import {getSharedDocument} from "@/server/house-store";
 import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
-import {appendOperationalEvent,getRequirementByKey,listRequirements,upsertRequirement} from "@/server/binding-store";
+import {appendOperationalEvent,getRequirementByKey,getRequirementById,listRequirements,upsertRequirement} from "@/server/binding-store";
 import {applyWorkProgress,materializeRequirementWork} from "@/server/requirement-work";
 import {getRequirementLifecycleControl,listRequirementLifecycleControls} from "@/server/requirement-lifecycle-store";
 import {getCloudbedsRoomMoveLedger} from "@/server/room-move-store";
@@ -132,8 +132,8 @@ export async function reconcileRequirements(){const [houseDoc,toolsDoc]=await Pr
     const [operations,today]=await Promise.all([getCloudbedsOperationsQueue(),getCanonicalCloudbedsToday()]);
     const workDoc=await getSharedDocument(`housekeeping-${operations.date}`);
     const states=normalizeCloudbedsWorkRecord(workDoc?.state);
-    const turnoverSubjects=new Set(operations.turnover.filter(item=>item.kind==="TURNOVER").map(item=>item.houseRoomId||item.reservationID));
-    for(const item of [...operations.turnover,...operations.arrivalReadiness]){const state=effectiveCloudbedsWorkState(item,states[item.id]||{status:"OPEN",evidence:[]});const coveredByTurnover=item.kind==="ARRIVAL_READY"&&turnoverSubjects.has(item.houseRoomId||item.reservationID);candidates.push(...cloudbedsCandidates(item,state,tools,coveredByTurnover));}
+    const turnoverSubjects=new Set(operations.turnover.filter(item=>item.kind==="TURNOVER").map(item=>item.roomID).filter(Boolean));
+    for(const item of [...operations.turnover,...operations.arrivalReadiness]){const state=effectiveCloudbedsWorkState(item,states[item.id]||{status:"OPEN",evidence:[]});const coveredByTurnover=item.kind==="ARRIVAL_READY"&&Boolean(item.roomID&&turnoverSubjects.has(item.roomID));candidates.push(...cloudbedsCandidates(item,state,tools,coveredByTurnover));}
     const stayovers=stayoverConditionSources(today.data.inHouse,today.data.housekeeping,today.data.date);
     const rule=await stayoverRuleCandidate(tools,stayovers.length>0);if(rule)candidates.push(rule);
     for(const source of stayovers)candidates.push(...stayoverRequirementCandidates(source,tools));
@@ -144,10 +144,7 @@ export async function reconcileRequirements(){const [houseDoc,toolsDoc]=await Pr
   const active=await listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000});const tasks=await materializeRequirementWork(active,tools);const progressed:Requirement[]=[];for(const requirement of active)progressed.push(await applyWorkProgress(requirement,tasks));return progressed;
 }
 
-function mexicoMinute(){const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());return Number(parts.find(p=>p.type==="hour")?.value||0)*60+Number(parts.find(p=>p.type==="minute")?.value||0);}
-function overdueMinutes(deadline?:string){if(!deadline)return null;const absolute=Date.parse(deadline);if(Number.isFinite(absolute))return Math.max(0,Math.floor((Date.now()-absolute)/60_000));const match=deadline.match(/(?:T|^)(\d{1,2}):(\d{2})/);if(!match)return null;const target=Number(match[1])*60+Number(match[2]);return Math.max(0,mexicoMinute()-target);}
-export interface RequirementEscalationDecision{level:"NONE"|"ATTENTION"|"MANAGER"|"GM"|"OWNER";reason:string;notify:string[];overdueMinutes:number|null;acknowledged:boolean;}
-export function evaluateRequirementEscalation(requirement:Requirement,acknowledged=false):RequirementEscalationDecision{if(!activeRequirement(requirement))return{level:"NONE",reason:"Outcome closed",notify:[],overdueMinutes:null,acknowledged};const overdue=overdueMinutes(requirement.deadline);const steps=[...requirement.policy.escalationPolicy].sort((a,b)=>a.afterMinutes-b.afterMinutes);if(overdue===null||!steps.length)return{level:"NONE",reason:steps.length?"Waiting for a source deadline that can be evaluated":"No published escalation policy",notify:[],overdueMinutes:overdue,acknowledged};const matched=steps.filter(step=>overdue>=step.afterMinutes).at(-1);if(!matched)return{level:"NONE",reason:"Within published escalation window",notify:[],overdueMinutes:overdue,acknowledged};return{level:matched.level,reason:`Published escalation policy · ${overdue} min overdue`,notify:[...new Set(matched.notify)],overdueMinutes:overdue,acknowledged};}
+export {evaluateRequirementEscalation,type RequirementEscalationDecision} from "@/domain/requirement-escalation";
 
 export async function getRequirementQueue(){await reconcileRequirements();const [rows,controls]=await Promise.all([listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000}),listRequirementLifecycleControls()]);return rows.map(row=>applyRequirementLifecycle(row,controls[row.id])).filter(activeRequirement);}
-export async function getRequirementDetail(id:string){const rows=await listRequirements({propertyId:PROPERTY_ID,limit:1000});const row=rows.find(item=>item.id===id);if(!row)return null;return applyRequirementLifecycle(row,await getRequirementLifecycleControl(id));}
+export async function getRequirementDetail(id:string){const row=await getRequirementById(id);if(!row)return null;return applyRequirementLifecycle(row,await getRequirementLifecycleControl(id));}

@@ -1,5 +1,8 @@
 import {cookies} from "next/headers";
-import {normalizeCloudbedsWorkRecord} from "@/domain/cloudbeds-work";
+import {sharedWriteBoundaryError} from "@/server/shared-write-boundary";
+import {applyToolsAuthoritativeFields} from "@/server/tools-authoritative-fields";
+import type {ToolsState} from "@/domain/tools";
+import {authorizeToolsWrite} from "@/server/tools-write-policy";
 import {getSharedDocument,listAllUsers,saveSharedDocument,sessionUser} from "@/server/house-store";
 import {permissionDenied,resolvedAccessProfileForUser} from "@/server/access-control";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
@@ -20,24 +23,16 @@ const project=(scope:string,state:unknown,profile:NonNullable<Awaited<ReturnType
 const projectedDocument=(scope:string,document:Awaited<ReturnType<typeof getSharedDocument>>,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>)=>document?{...document,state:project(scope,document.state,profile)}:{scope,revision:0,state:null,updatedAt:null,updatedBy:null};
 const record=(value:unknown)=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null;
 
-/** Human housekeeping state transitions are server-owned so lifecycle clocks,
- * permissions, verification independence and Requirement history cannot be bypassed
- * through the generic shared-state endpoint. VERIFIED -> OPEN remains allowed because
- * it is a conservative source-truth invalidation, never a READY release. */
-function housekeepingTransitionBypass(scope:string,before:unknown,after:unknown){if(!housekeepingScope.test(scope))return null;const previous=normalizeCloudbedsWorkRecord(before),next=normalizeCloudbedsWorkRecord(after);for(const [id,state] of Object.entries(next)){const prior=previous[id]?.status??"OPEN";if(state.status===prior)continue;if(prior==="VERIFIED"&&state.status==="OPEN")continue;return `Housekeeping status transition ${prior} → ${state.status} for ${id} must use the canonical /api/housekeeping/work action path.`;}return null;}
-function guestCaseMutationBypass(scope:string,before:unknown,after:unknown){if(scope!=="house")return null;const previous=record(before),submitted=record(after);if(!submitted||!("guestCases" in submitted))return null;if(JSON.stringify(previous?.guestCases??[])===JSON.stringify(submitted.guestCases??[]))return null;return"Guest case intake, operational restoration and guest recovery outcomes are server-owned. Use /api/guest-care so an operational fix or failed follow-up cannot be rewritten as verified guest recovery.";}
-
 export async function GET(_request:Request,{params}:{params:Promise<{scope:string}>}){const {scope}=await params;if(!isAllowedSharedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});const access=await authorize(scope,"READ");if(access.response||!access.profile)return access.response!;const document=await getSharedDocument(scope);return Response.json(projectedDocument(scope,document,access.profile),{headers:{"cache-control":"no-store"}});}
 
 export async function PUT(request:Request,{params}:{params:Promise<{scope:string}>}){
   const {scope}=await params;if(!isAllowedSharedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});const access=await authorize(scope,"WRITE");if(access.response||!access.user||!access.profile)return access.response!;
-  const body=await request.json() as {state?:unknown;expectedRevision?:number};if(typeof body.expectedRevision!=="number"||body.state===undefined)return Response.json({error:"state and expectedRevision are required."},{status:400});
+  const body=await request.json().catch(()=>null) as {state?:unknown;expectedRevision?:number}|null;if(!body||!Number.isInteger(body.expectedRevision)||Number(body.expectedRevision)<0||body.state===undefined||!record(body.state))return Response.json({error:"state and expectedRevision are required."},{status:400});
   const current=await getSharedDocument(scope),currentRevision=current?.revision||0;if(currentRevision!==body.expectedRevision)return Response.json({error:"Shared state changed on another device.",current:projectedDocument(scope,current,access.profile)},{status:409});
-  let nextState:unknown=body.state;if(scope==="tools"){const authCodes=(await listAllUsers()).map(user=>user.userCode);nextState=preserveCanonicalPeopleIdentity(current?.state,body.state,{reservedUserCodes:authCodes});}
+  const bypass=sharedWriteBoundaryError(scope,current?.state,body.state);if(bypass)return Response.json({error:bypass},{status:409});
+  let nextState:unknown=body.state;if(scope==="tools"){const denied=authorizeToolsWrite(current?.state,body.state,access.profile);if(denied)return Response.json({error:denied},{status:403});nextState={...(record(current?.state)||{}),...record(body.state)};try{nextState=applyToolsAuthoritativeFields((record(current?.state)||{}) as Partial<ToolsState>,nextState as Partial<ToolsState>,access.user.id,access.user.displayName,new Date().toISOString());}catch(error){return Response.json({error:error instanceof Error?error.message:"Tools provenance conflict."},{status:409});}const authCodes=(await listAllUsers()).map(user=>user.userCode);nextState=preserveCanonicalPeopleIdentity(current?.state,nextState,{reservedUserCodes:authCodes});}
   if(scope==="guest-moments"&&JSON.stringify(current?.state??{})!==JSON.stringify(nextState??{}))return Response.json({error:"Guest Moment observations, plans, spend authority and final dispositions are server-owned. Use /api/guest-moments so privacy, approvals, Requirements and history cannot be bypassed."},{status:409});
   if(frontDeskLateCheckoutScope.test(scope)&&JSON.stringify(current?.state??{})!==JSON.stringify(nextState??{}))return Response.json({error:"Late-checkout approval, reversion and departure contact are server-owned. Use /api/front-desk/late-checkout so Cloudbeds truth, authority, Approval history and turnover release controls cannot be bypassed."},{status:409});
-  const guestBypass=guestCaseMutationBypass(scope,current?.state,nextState);if(guestBypass)return Response.json({error:guestBypass},{status:409});
-  const transitionBypass=housekeepingTransitionBypass(scope,current?.state,nextState);if(transitionBypass)return Response.json({error:transitionBypass},{status:409});
   let changed=changedTopLevelKeys(current?.state,nextState),ignored:string[]=[];if(scope==="house"){const merged=mergeAuthorizedHouseState(current?.state,body.state,access.profile);nextState=merged.state;changed=merged.changedKeys;ignored=merged.deniedKeys;if(!changed.length&&ignored.length)return Response.json({error:"No authorized House OS fields were changed.",ignoredFields:ignored},{status:403});}
   if(!changed.length)return Response.json(projectedDocument(scope,current,access.profile),{headers:{"cache-control":"no-store"}});const result=await saveSharedDocument(scope,nextState,currentRevision,access.user.displayName);if(!result.ok)return Response.json({error:"Shared state changed on another device.",current:projectedDocument(scope,result.current,access.profile)},{status:409});
   let auditWarning:string|undefined;try{await appendAuditLedger({actor:access.user.displayName,action:"UPDATE_SHARED_STATE",scope,target:scope,changedKeys:changed,source:"HOUSE_OS",beforeRevision:currentRevision,afterRevision:result.document.revision,note:ignored.length?`Preserved unauthorized fields: ${ignored.join(", ")}`:undefined});}catch(error){auditWarning=error instanceof Error?error.message:"Audit append failed";}

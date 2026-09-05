@@ -1,4 +1,5 @@
 import {test,expect} from "@playwright/test";
+import {independentActor,taskCommand} from "./audit-actors.mjs";
 
 const owner={displayName:"E2E Owner",pin:"2468"};
 
@@ -165,18 +166,24 @@ test.describe.serial("House OS canonical operating loop",()=>{
     control=await queue(page);
     expect(control.items.find(item=>item.requirementId===matched.requirementId)?.status).toBe("WAITING_VERIFICATION");
 
-    // Verified operational work + explicit guest recovery closes the same Requirement.
+    // A snapshot cannot manufacture completion, even for an Owner.
     houseEnvelope=await getShared(page,"house");
-    await putShared(page,"house",houseEnvelope,{
-      ...houseEnvelope.state,
-      tasks:houseEnvelope.state.tasks.map(task=>task.id===requirementTask.id?{...task,status:"VERIFIED",verifier:"E2E independent verifier",rejectionReason:undefined,evidence:[...(task.evidence||[]),"E2E-EVIDENCE-1"]}:task),
-    });
+    const forgery=await page.request.put('/api/shared/house',{data:{expectedRevision:houseEnvelope.revision,state:{tasks:houseEnvelope.state.tasks.map(t=>t.id===requirementTask.id?{...t,status:'VERIFIED',verifier:'forged'}:t)}}});
+    expect(forgery.status()).toBe(409);
+    await taskCommand(page,requirementTask.id,'START');
+    const proof=await taskCommand(page,requirementTask.id,'ADD_EVIDENCE',{note:'Inspection recorded: guest recovery confirmed and operational cause checked.'});
+    const evidenceId=proof.task.evidence.at(-1);
+    await taskCommand(page,requirementTask.id,'SUBMIT');
+    const selfVerify=await page.request.post('/api/tasks',{data:{taskId:requirementTask.id,action:'VERIFY',acceptanceCriteria:requirementTask.acceptanceCriteria}});
+    expect(selfVerify.status()).toBe(403);
+    const verifier=await independentActor(page,'72','E2E Independent Verifier',['SHIFT_EXECUTION','RESPONSIBLE_PERSON_SET','OPERATIONS_VIEW','GUEST_CASE_VIEW']);
+    try{await taskCommand(verifier.page,requirementTask.id,'VERIFY',{acceptanceCriteria:requirementTask.acceptanceCriteria});}finally{await verifier.context.close();}
     await queue(page);
     const detailResponse=await page.request.get(`/api/requirements/${encodeURIComponent(matched.requirementId)}`);
     expect(detailResponse.ok()).toBeTruthy();
     const detail=await detailResponse.json();
     expect(detail.requirement.status).toBe("VERIFIED");
-    expect(detail.requirement.evidenceIds).toContain("E2E-EVIDENCE-1");
+    expect(detail.requirement.evidenceIds).toContain(evidenceId);
     const historyBeforeRollover=detail.events.length;
     expect(historyBeforeRollover).toBeGreaterThanOrEqual(5);
 
@@ -243,21 +250,19 @@ test.describe.serial("House OS canonical operating loop",()=>{
     await roomLink.click();
     await expect(page).toHaveURL(/\/operations\/rooms\/room-23/);
 
-    // W3 cross-device acceptance: shared evidence is visible from a second page,
-    // but human turnover status changes cannot bypass the canonical action endpoint.
-    const housekeepingScope="housekeeping-2099-12-31",crossWorkId="E2E-CROSS-DEVICE";
-    let hkEnvelope=await getShared(page,housekeepingScope);
-    const cleanState=hkEnvelope.state&&typeof hkEnvelope.state==="object"?Object.fromEntries(Object.entries(hkEnvelope.state).filter(([id])=>id!==crossWorkId)):{};
-    hkEnvelope=await putShared(page,housekeepingScope,hkEnvelope,cleanState);
-    hkEnvelope=await putShared(page,housekeepingScope,hkEnvelope,{...cleanState,[crossWorkId]:{status:"OPEN",evidence:[],updatedAt:"2099-12-31T10:00:00.000Z",updatedBy:"Device A"}});
+    // A second device sees canonical execution, not invented local work/evidence.
     const secondPage=await page.context().newPage();
-    let secondEnvelope=await getShared(secondPage,housekeepingScope);
-    expect(secondEnvelope.state[crossWorkId].status).toBe("OPEN");
-    secondEnvelope=await putShared(secondPage,housekeepingScope,secondEnvelope,{...secondEnvelope.state,[crossWorkId]:{...secondEnvelope.state[crossWorkId],evidence:[{id:"E2E-EVIDENCE-X",name:"cross-device.txt",path:null,contentType:"text/plain",size:1,uploadedAt:"2099-12-31T10:01:00.000Z",uploadedBy:"Device B"}],updatedAt:"2099-12-31T10:01:00.000Z",updatedBy:"Device B"}});
-    await expect.poll(async()=>((await getShared(page,housekeepingScope)).state[crossWorkId]?.evidence||[]).some(item=>item.id==="E2E-EVIDENCE-X")).toBe(true);
-    const bypass=await secondPage.request.put(`/api/shared/${housekeepingScope}`,{data:{state:{...secondEnvelope.state,[crossWorkId]:{...secondEnvelope.state[crossWorkId],status:"IN_PROGRESS",updatedAt:"2099-12-31T10:02:00.000Z"}},expectedRevision:secondEnvelope.revision}});
+    const currentHouse=await getShared(secondPage,'house');
+    const historyTask=currentHouse.state.tasks.find(t=>t.id===requirementTask.id);
+    // Development rollover may archive a task; permanent Requirement detail remains.
+    const historical=await (await secondPage.request.get(`/api/requirements/${encodeURIComponent(matched.requirementId)}`)).json();
+    expect(historical.requirement.status).toBe('VERIFIED');
+    if(historyTask)expect(historyTask.verifiedById).toBeTruthy();
+    const housekeepingScope='housekeeping-2099-12-31';
+    const hk=await getShared(secondPage,housekeepingScope);
+    const bypass=await secondPage.request.put(`/api/shared/${housekeepingScope}`,{data:{state:{'E2E-CROSS-DEVICE':{status:'OPEN',evidence:[{id:'forged'}],updatedBy:'Device B'}},expectedRevision:hk.revision}});
     expect(bypass.status()).toBe(409);
-    expect((await bypass.json()).error).toMatch(/canonical \/api\/housekeeping\/work action path/);
+    expect((await getShared(page,housekeepingScope)).state).toEqual(hk.state);
     await secondPage.close();
 
     // Mobile navigation exposes the core operating loops on a real narrow viewport.

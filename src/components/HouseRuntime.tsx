@@ -3,7 +3,7 @@
 import {createContext,useContext,useEffect,useMemo} from "react";
 import {seedRuntime} from "@/simulator/seed";
 import type {AuditCheckStatus,CashRequest,EventReadiness,ExpenseCategory,GuestCase,GuestCaseStatus,PaymentStatus,PublishedRosterSnapshot,RoomState,RuntimeState,SimulationScenario,TaskStatus,UiRole} from "@/domain/types";
-import {canTransitionTask} from "@/domain/rules";
+import type {TaskExecutionAction} from "@/domain/task-execution";
 import {guestContainmentRoomUpdate} from "@/domain/guest-containment";
 import {useSharedState,type SharedSyncState} from "@/lib/use-shared-state";
 
@@ -29,6 +29,13 @@ const RuntimeContext=createContext<RuntimeContextValue|null>(null);
 
 export function HouseRuntimeProvider({children}:{children:React.ReactNode}){
   const {state,setState,sync,commit}=useSharedState<RuntimeState>("house",seedRuntime,STORAGE_KEY,{normalize:value=>normalizeStored((value&&typeof value==="object"?value:{}) as Partial<RuntimeState>),prepareRemote,mergeRemote});
+  const taskCommand=async(taskId:string,action:TaskExecutionAction,note?:string)=>{
+    const task=state.tasks.find(row=>row.id===taskId);
+    const acceptanceCriteria=action==="VERIFY"?task?.acceptanceCriteria:undefined;
+    if(action==="VERIFY"&&!window.confirm(`Physically verify each published condition before confirming:\n${acceptanceCriteria?.join("\n")||"Required outcome"}`))return;
+    try{const response=await fetch("/api/tasks",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({taskId,action,note,acceptanceCriteria})});const body=await response.json();if(!response.ok)throw new Error(body.error||"Task action failed.");setState(current=>({...current,tasks:current.tasks.map(row=>row.id===taskId?body.task:row)}));if(body.auditWarning||body.projectionWarning)window.alert(body.auditWarning||body.projectionWarning);}
+    catch(error){window.alert(error instanceof Error?error.message:"Task action failed.");}
+  };
   const save=(updater:(current:RuntimeState)=>RuntimeState)=>{void commit(updater).catch(()=>{});};
   useEffect(()=>{if(!state.simulation.playing)return;const timer=window.setInterval(()=>setState(current=>{const minute=Math.min(current.simulation.minute+15,24*60-1);const applied=applySimulationEffects(current,minute,current.simulation.scenario);return minute>=24*60-1?{...applied,simulation:{...applied.simulation,playing:false}}:applied}),1200);return()=>window.clearInterval(timer)},[state.simulation.playing,setState]);
 
@@ -47,10 +54,10 @@ export function HouseRuntimeProvider({children}:{children:React.ReactNode}){
     setSimulationPlaying:(playing)=>setState(current=>({...current,simulation:{...current.simulation,playing}})),
     generatePlan:(populate=false)=>save(current=>({...current,simulation:{...current.simulation,generatedPlan:true,populatedChecklists:false},auditTrail:[audit("PLAN",current.role,populate?"Legacy checklist population suppressed · Requirements now generate work from published Standards":"Operating plan view generated · no policy-derived work created"),...current.auditTrail].slice(0,250)})),
 
-    transitionTask:(id,status)=>save(current=>{const task=current.tasks.find(x=>x.id===id);if(!task||!canTransitionTask(task.status,status))return current;return{...current,tasks:current.tasks.map(x=>x.id===id?{...x,status,rejectionReason:status==="IN_PROGRESS"?undefined:x.rejectionReason}:x),auditTrail:[audit("TASK",current.role,`${task.title}: ${task.status} → ${status} · owner ${task.owner}`,task.status,status),...current.auditTrail].slice(0,250)}}),
-    attachTaskEvidence:(id,evidence)=>{if(!evidence?.trim())return;save(current=>{const task=current.tasks.find(x=>x.id===id);if(!task)return current;return{...current,tasks:current.tasks.map(x=>x.id===id?{...x,evidence:[...(x.evidence??[]),evidence.trim()]}:x),auditTrail:[audit("EVIDENCE",current.role,`${task.title} · evidence attached`),...current.auditTrail].slice(0,250)}})},
-    verifyTask:(id)=>save(current=>{const task=current.tasks.find(x=>x.id===id);if(!task||task.status!=="SUBMITTED")return current;return{...current,tasks:current.tasks.map(x=>x.id===id?{...x,status:"VERIFIED",verifier:current.role,rejectionReason:undefined}:x),auditTrail:[audit("VERIFY",current.role,`${task.title} verified · owner ${task.owner}`,task.status,"VERIFIED"),...current.auditTrail].slice(0,250)}}),
-    rejectTask:(id,reason)=>save(current=>{const task=current.tasks.find(x=>x.id===id);if(!task||task.status!=="SUBMITTED")return current;return{...current,tasks:current.tasks.map(x=>x.id===id?{...x,status:"REJECTED" as const,rejectionReason:reason}:x),auditTrail:[audit("VERIFY",current.role,`${task.title} rejected · ${reason} · Requirement remains alive`,task.status,"REJECTED"),...current.auditTrail].slice(0,250)}}),
+    transitionTask:(id,status)=>{if(status==="IN_PROGRESS")void taskCommand(id,"START");else if(status==="SUBMITTED")void taskCommand(id,"SUBMIT");},
+    attachTaskEvidence:(id,evidence)=>{if(evidence?.trim())void taskCommand(id,"ADD_EVIDENCE",evidence);},
+    verifyTask:(id)=>{void taskCommand(id,"VERIFY");},
+    rejectTask:(id,reason)=>{void taskCommand(id,"REJECT",reason);},
 
     /** Event controls record a changed condition only; Event Standards/Requirements create any consequence. */
     cycleEventPreflight:(id)=>save(current=>{const previous=current.eventPreflight[id]??"READY",next=nextEventState(previous),linked=preflightEventMap[id];const eventItems=linked?current.eventItems.map(item=>item.id===linked?{...item,state:next}:item):current.eventItems;return{...current,eventPreflight:{...current.eventPreflight,[id]:next},eventItems,eventControls:linked?{...current.eventControls,[linked]:next}:current.eventControls,auditTrail:[audit("EVENT_PREFLIGHT",current.role,`${id}: ${previous} → ${next}`,previous,next),...current.auditTrail].slice(0,250)}}),

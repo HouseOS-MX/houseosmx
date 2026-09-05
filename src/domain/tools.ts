@@ -146,6 +146,7 @@ export interface MaintenanceTicket{
   sourceWorkId?:string;
   defectImpact?:"BLOCKING"|"NON_BLOCKING";
   discoveredBy?:string;
+  submittedById?:string;submittedAt?:string;verifiedById?:string;verifiedAt?:string;
 }
 
 export type ReportType="DAILY_HOUSE"|"WEEKLY_HOUSE"|"FINANCIAL"|"BAR"|"EVENT"|"STAFFING"|"GUEST_CARE"|"MONEY"|"STANDARDS"|"LEARNING";

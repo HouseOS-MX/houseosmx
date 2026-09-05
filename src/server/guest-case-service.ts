@@ -23,7 +23,7 @@ const stateFrom=(value:unknown)=>{
   eventItems:parsed.eventItems??[],
   eventPreflight:parsed.eventPreflight??{},
   cashRequests:parsed.cashRequests??[],
-  cashSources:parsed.cashSources??{RECEPTION_DRAWER:0,BAR_DRAWER:0,PETTY_CASH:0},
+  cashSources:parsed.cashSources??{RECEPTION_DRAWER:null,BAR_DRAWER:null,PETTY_CASH:null},
   payments:parsed.payments??[],
   guestCases:parsed.guestCases??[],
   auditTrail:parsed.auditTrail??[],

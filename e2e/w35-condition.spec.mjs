@@ -1,4 +1,5 @@
 import {test,expect} from "@playwright/test";
+import {independentActor} from "./audit-actors.mjs";
 
 const owner={displayName:"E2E Owner",pin:"2468",userCode:"01"};
 async function authenticateOwner(page){
@@ -31,7 +32,16 @@ test("W3.5 bathroom blocker requires repair plus physical re-verification",async
  let toolsEnvelope=await getShared(page,"tools");
  const ticketId=reported.ticket.id;
  expect(toolsEnvelope.state.maintenanceTickets.some(row=>row.id===ticketId)).toBe(true);
- toolsEnvelope=await putShared(page,"tools",toolsEnvelope,{...toolsEnvelope.state,maintenanceTickets:toolsEnvelope.state.maintenanceTickets.map(row=>row.id===ticketId?{...row,status:"VERIFIED",verifiedAt:new Date().toISOString(),verifiedBy:"E2E Maintenance verifier"}:row)});
+ const forged=await page.request.put('/api/shared/tools',{data:{expectedRevision:toolsEnvelope.revision,state:{maintenanceTickets:toolsEnvelope.state.maintenanceTickets.map(t=>t.id===ticketId?{...t,status:'VERIFIED',verifiedById:'invented'}:t)}}});
+ expect(forged.status()).toBe(403);
+ toolsEnvelope=await putShared(page,"tools",toolsEnvelope,{maintenanceTickets:toolsEnvelope.state.maintenanceTickets.map(row=>row.id===ticketId?{...row,status:"DIAGNOSING"}:row)});
+ toolsEnvelope=await putShared(page,"tools",toolsEnvelope,{maintenanceTickets:toolsEnvelope.state.maintenanceTickets.map(row=>row.id===ticketId?{...row,status:"SUBMITTED",outcome:"Exposed conductor isolated and repaired; circuit function tested."}:row)});
+ expect(toolsEnvelope.state.maintenanceTickets.find(t=>t.id===ticketId).submittedById).toBeTruthy();
+ const lead=await independentActor(page,'73','E2E Maintenance Verifier',['TOOLS_MAINTENANCE','MAINTENANCE_VERIFY','MAINTENANCE_VIEW']);
+ try{
+  const leadEnvelope=await getShared(lead.page,'tools');
+  await putShared(lead.page,'tools',leadEnvelope,{maintenanceTickets:leadEnvelope.state.maintenanceTickets.map(row=>row.id===ticketId?{...row,status:'VERIFIED',verification:'Independent test confirms insulated conductor and safe bathroom.'}:row)});
+ }finally{await lead.context.close();}
 
  const verified=await page.request.post("/api/housekeeping/condition",{data:{action:"VERIFY",requirementId:reported.condition.id,note:"Re-inspected after repair: dry, safe and fully functional"}});
  expect(verified.ok()).toBeTruthy();const body=await verified.json();expect(body.ok).toBe(true);expect(body.requirement.status).toBe("VERIFIED");

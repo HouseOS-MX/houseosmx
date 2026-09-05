@@ -1,3 +1,5 @@
+import {MAX_EVIDENCE_BYTES,validateEvidenceMedia,detectedEvidenceType} from "@/domain/evidence-media";
+import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {randomUUID} from "node:crypto";
 import {mkdir,readFile,writeFile} from "node:fs/promises";
 import os from "node:os";
@@ -5,7 +7,7 @@ import path from "node:path";
 import type {CloudbedsEvidence} from "@/domain/cloudbeds-work";
 
 const DEFAULT_BUCKET="houseos-evidence";
-const MAX_BYTES=15*1024*1024;
+const MAX_BYTES=MAX_EVIDENCE_BYTES;
 const localRoot=path.join(os.homedir(),".houseos","evidence");
 
 type Config={url:string;key:string;opaque:boolean;bucket:string}|null;
@@ -28,18 +30,21 @@ async function ensureBucket(c:NonNullable<Config>){
   if(!create.ok&&create.status!==409){const text=await create.text();throw new Error(`Evidence bucket creation failed (${create.status})${text?`: ${text.slice(0,180)}`:""}`)}
 }
 
-export async function storeEvidence(input:{date:string;workId:string;name:string;contentType:string;bytes:ArrayBuffer;uploadedBy:string}):Promise<CloudbedsEvidence>{
+export async function storeEvidence(input:{date:string;workId:string;name:string;contentType:string;bytes:ArrayBuffer;uploadedBy:string;uploadedById?:string;propertyId?:string}):Promise<CloudbedsEvidence>{
   if(!/^\d{4}-\d{2}-\d{2}$/.test(input.date))throw new Error("Invalid operating date.");
   if(input.bytes.byteLength<=0||input.bytes.byteLength>MAX_BYTES)throw new Error("Evidence must be between 1 byte and 15 MB.");
-  if(!/^(image|video)\//.test(input.contentType))throw new Error("Evidence must be an image or video.");
-  const objectPath=`${input.date}/${safe(input.workId)}/${randomUUID()}-${safe(input.name)}`;const c=config();
+  const contentType=validateEvidenceMedia(new Uint8Array(input.bytes),input.contentType);
+  const id=randomUUID();const objectPath=`${input.date}/${safe(input.workId)}/${id}-${safe(input.name)}`;const c=config();
   if(c){
-    await ensureBucket(c);const upload=await fetch(`${c.url}/storage/v1/object/${encodeURIComponent(c.bucket)}/${encodeObjectPath(objectPath)}`,{method:"POST",headers:{...authHeaders(c),"content-type":input.contentType,"x-upsert":"false"},body:Buffer.from(input.bytes)});
+    await ensureBucket(c);const upload=await fetch(`${c.url}/storage/v1/object/${encodeURIComponent(c.bucket)}/${encodeObjectPath(objectPath)}`,{method:"POST",headers:{...authHeaders(c),"content-type":contentType,"x-upsert":"false"},body:Buffer.from(input.bytes)});
     if(!upload.ok){const text=await upload.text();throw new Error(`Evidence upload failed (${upload.status})${text?`: ${text.slice(0,180)}`:""}`)}
   }else{
     const target=path.join(localRoot,...objectPath.split("/"));await mkdir(path.dirname(target),{recursive:true});await writeFile(target,Buffer.from(input.bytes));
   }
-  return{id:randomUUID(),name:input.name,path:objectPath,contentType:input.contentType,size:input.bytes.byteLength,uploadedAt:new Date().toISOString(),uploadedBy:input.uploadedBy};
+  const evidence:CloudbedsEvidence={id,name:input.name,path:objectPath,contentType,size:input.bytes.byteLength,uploadedAt:new Date().toISOString(),uploadedBy:input.uploadedBy};
+  const registered=await saveSharedDocument(`evidence:${id}`,{evidence,workId:input.workId,date:input.date,propertyId:input.propertyId||process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192",uploadedById:input.uploadedById||null},0,input.uploadedBy);
+  if(!registered.ok)throw new Error("Evidence registration failed; the file was not attached to work.");
+  return evidence;
 }
 
 export async function readEvidence(objectPath:string):Promise<{bytes:Uint8Array;contentType:string}>{
@@ -50,4 +55,15 @@ export async function readEvidence(objectPath:string):Promise<{bytes:Uint8Array;
     return{bytes:new Uint8Array(await response.arrayBuffer()),contentType:response.headers.get("content-type")||"application/octet-stream"};
   }
   const target=path.join(localRoot,...objectPath.split("/"));if(!target.startsWith(localRoot))throw new Error("Invalid evidence path.");const bytes=await readFile(target);return{bytes,contentType:"application/octet-stream"};
+}
+
+export type EvidenceRegistration={evidence:CloudbedsEvidence;workId:string;date:string;propertyId:string;uploadedById:string|null};
+export async function getEvidenceRegistration(id:string):Promise<EvidenceRegistration|null>{
+ if(!/^[a-f0-9-]{36}$/i.test(id))return null;
+ const doc=await getSharedDocument(`evidence:${id}`);return doc?.state as EvidenceRegistration||null;
+}
+export async function registrationForEvidencePath(objectPath:string){
+ const id=objectPath.split("/").pop()?.slice(0,36);if(!id)return null;
+ const registration=await getEvidenceRegistration(id);
+ return registration?.evidence.path===objectPath?registration:null;
 }

@@ -1,16 +1,15 @@
-import {cookies} from "next/headers";
-import {sessionUser} from "@/server/house-store";
+import {authorizeApi} from "@/server/api-authorization";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {reconcileCloudbedsTodaySnapshot} from "@/server/cloudbeds-departures";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
-const COOKIE="houseos_session";
+
 
 export async function GET(){
-  const store=await cookies();
-  const user=await sessionUser(store.get(COOKIE)?.value);
-  if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401,headers:{"cache-control":"no-store"}});
+ const access=await authorizeApi(["HOUSE_OVERVIEW_VIEW","LIVING_HOUSE_VIEW","HOUSEKEEPING_VIEW","FRONT_DESK_VIEW","CLOUDBEDS_INTEGRATION_VIEW"]);if(access.response)return access.response;
+
+  
   try{
     const result=await getCanonicalCloudbedsToday();
     const data=reconcileCloudbedsTodaySnapshot(result.data);
