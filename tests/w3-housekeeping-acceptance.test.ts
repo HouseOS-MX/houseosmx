@@ -71,7 +71,7 @@ describe("W3 Housekeeping acceptance gate",()=>{
  it("routes confirmed urgent owner unavailability upward instead of silently leaving the turnover assigned",()=>{
   const requirement=turnoverRequirement({assignedPersonId:"cleaner-1",priority:"HIGH"});
   const coverage=requirementCoverage(requirement,[shift("cleaner-1","08:00","10:00"),shift("cleaner-2","10:00","18:00")],people,new Date("2026-09-05T17:00:00.000Z"),"2026-09-05");
-  expect(coverage.state).toBe("ASSIGNED_OWNER_UNAVAILABLE");expect(requirementCoverageIntervention(requirement,coverage).level).toBe("MANAGER");
+  expect(coverage.state).toBe("ASSIGNED_OWNER_UNAVAILABLE");expect(requirementCoverageIntervention(requirement,coverage).level).toBe("GM");
  });
 
  it("enforces the approved arrival-risk ladder without escalating time alone to Owner",()=>{
