@@ -1,6 +1,6 @@
 import type {Requirement} from "@/domain/requirement";
 import type {FailureAttribution,RequirementLifecycleControl} from "@/domain/requirement-lifecycle";
-import {applyRequirementLifecycle} from "@/domain/requirement-lifecycle";
+import {applyRequirementLifecycle,emptyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 import {appendOperationalEvent} from "@/server/binding-store";
 import {getRequirementDetail} from "@/server/requirement-engine";
 import {getRequirementLifecycleControl,updateRequirementLifecycleControl} from "@/server/requirement-lifecycle-store";
@@ -79,7 +79,10 @@ const eventType=(action:RequirementLifecycleAction)=>`REQUIREMENT_${action.type}
 export async function applyRequirementLifecycleAction(requirementId:string,action:RequirementLifecycleAction,actor:RequirementActor){
   const requirement=await getRequirementDetail(requirementId);if(!requirement)throw new Error("Requirement not found.");
   validate(requirement,action);const at=new Date().toISOString();
+  const beforeControl=(await getRequirementLifecycleControl(requirementId))||emptyRequirementLifecycle(requirementId,requirement.createdAt);
+  const previousEffective=applyRequirementLifecycle(requirement,beforeControl);
   const result=await updateRequirementLifecycleControl(requirementId,actor.name,current=>mutate(requirement,current,action,actor,at));
-  if(result.changed){await appendOperationalEvent({propertyId:requirement.propertyId,eventType:eventType(action),source:"HOUSE_OS",sourceRef:requirement.sourceRef,entityType:requirement.subjectType,entityId:requirement.subjectId,requirementId:requirement.id,personId:result.control.transfer?.nextPersonId||requirement.assignedPersonId,actor:actor.name,correlationId:requirement.key,payload:{action,...action,previousEffectiveStatus:applyRequirementLifecycle(requirement,await getRequirementLifecycleControl(requirementId)).status,currentControl:result.control}});}
-  return{requirement:applyRequirementLifecycle(requirement,result.control),control:result.control};
+  const effective=applyRequirementLifecycle(requirement,result.control);
+  if(result.changed){await appendOperationalEvent({propertyId:requirement.propertyId,eventType:eventType(action),source:"HOUSE_OS",sourceRef:requirement.sourceRef,entityType:requirement.subjectType,entityId:requirement.subjectId,requirementId:requirement.id,personId:result.control.transfer?.nextPersonId||requirement.assignedPersonId,actor:actor.name,correlationId:requirement.key,payload:{actionType:action.type,action,previousEffectiveStatus:previousEffective.status,effectiveStatus:effective.status,originalCreatedAt:requirement.createdAt,originalDeadline:beforeControl.deadlineOverride?.originalDeadline??requirement.deadline??null,currentDeadline:effective.deadline??null,currentControl:result.control}});}
+  return{requirement:effective,control:result.control};
 }
