@@ -6,8 +6,8 @@ import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
 import {compareCloudbedsWork,defaultCloudbedsWorkState,mergeCloudbedsWorkRecords,workLocation,workRisk,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 
-const riskLabel=(risk:ReturnType<typeof workRisk>)=>risk==="OVERDUE"?"OVERDUE":risk==="CRITICAL"?"≤30 MIN":risk==="AT_RISK"?"≤60 MIN":risk==="ON_TRACK"?"ON TRACK":"NO ARRIVAL DEADLINE";
-const riskOrder={OVERDUE:0,CRITICAL:1,AT_RISK:2,ON_TRACK:3,NO_DEADLINE:4} as const;
+const riskLabel=(risk:ReturnType<typeof workRisk>)=>risk==="OVERDUE"?"OVERDUE":risk==="CRITICAL"?"≤30 MIN":risk==="AT_RISK"?"≤90 MIN":risk==="ATTENTION"?"≤3 H":risk==="ON_TRACK"?">3 H · ON TRACK":"NO ARRIVAL DEADLINE";
+const riskOrder={OVERDUE:0,CRITICAL:1,AT_RISK:2,ATTENTION:3,ON_TRACK:4,NO_DEADLINE:5} as const;
 
 type RoomGroup={key:string;floor:number|null;roomNumber:number|null;roomName:string;items:CloudbedsWorkItem[];sameDay:number};
 type Stage="cleaning"|"inspection";
@@ -138,7 +138,7 @@ export default function HousekeepingPage(){
       <div className="hk-room-group-head311">
         {mode==="route"&&<div className="hk-route-number311">{String(index+1).padStart(2,"0")}</div>}
         <div className="hk-room-title311"><div className="eyebrow">{mode==="route"?"Cleaning route":"Front Desk verification queue"} · {floor}</div><h3>{number} · {room.roomName}</h3><p>{room.items.length} turnover {room.items.length===1?"unit":"units"}{room.sameDay?` · ${room.sameDay} same-day`:""}{mode==="route"?" · finish the due work here before moving on":" · Cleaning has submitted the outcome; Front Desk owns release"}</p></div>
-        <div className="hk-room-state311"><strong>{stageLabel}</strong><span className={`status ${highestRisk<=1?"bad":highestRisk===2?"":"ok"}`}>{riskName.replaceAll("_"," ")}</span></div>
+        <div className="hk-room-state311"><strong>{stageLabel}</strong><span className={`status ${highestRisk<=1?"bad":highestRisk===2?"attention":"ok"}`}>{riskName.replaceAll("_"," ")}</span></div>
       </div>
       {deadline&&<div className={`hk-deadline-ribbon311 risk-${riskName.toLowerCase().replaceAll("_","-")}`}><span>EARLIEST ARRIVAL DEADLINE</span><b>{deadline}</b><em>{riskLabel(riskName)}</em></div>}
       <div className="hk-room-items311">{room.items.map(item=>card(item,mode))}</div>
@@ -151,7 +151,7 @@ export default function HousekeepingPage(){
     {actionError&&<section className="card hk-action-message311 error"><div className="cardhead"><h3>Housekeeping action failed</h3><span>NOT SAVED</span></div><p className="policy">{actionError}</p></section>}
     {actionNotice&&<section className="card hk-action-message311 success"><div className="cardhead"><h3>Housekeeping updated</h3><span>{sync.status}</span></div><p className="policy">{actionNotice}</p></section>}
 
-    <div className="hk-kpis311"><div className="hk-kpi311"><span>Turnovers</span><b>{cleaning.length}</b></div><div className="hk-kpi311"><span>Rooms on route</span><b>{roomGroups.length}</b></div><div className="hk-kpi311"><span>Same-day priority</span><b>{pendingSameDay.length}</b></div><div className="hk-kpi311"><span>At risk ≤60m</span><b>{riskRows.length}</b></div><div className="hk-kpi311"><span>Verification due</span><b>{submitted.length}</b></div><div className="hk-kpi311"><span>Verified ready</span><b>{verified.length}</b></div></div>
+    <div className="hk-kpis311"><div className="hk-kpi311"><span>Turnovers</span><b>{cleaning.length}</b></div><div className="hk-kpi311"><span>Rooms on route</span><b>{roomGroups.length}</b></div><div className="hk-kpi311"><span>Same-day priority</span><b>{pendingSameDay.length}</b></div><div className="hk-kpi311"><span>At risk ≤90m</span><b>{riskRows.length}</b></div><div className="hk-kpi311"><span>Verification due</span><b>{submitted.length}</b></div><div className="hk-kpi311"><span>Verified ready</span><b>{verified.length}</b></div></div>
 
     <div className="hk-stage-switch311" aria-label="Housekeeping workflow stages">
       <button type="button" className={mobileStage==="cleaning"?"active":""} onClick={()=>jumpTo("cleaning")}><span>01 · Cleaning</span><b>{roomGroups.length} rooms</b><small>Do the work</small></button>
@@ -159,7 +159,7 @@ export default function HousekeepingPage(){
       <div className="hk-stage-ready311"><span>03 · Ready</span><b>{verified.length}</b><small>Released by Front Desk / management</small></div>
     </div>
 
-    <section className="card hk-priority-rule311"><div className="cardhead"><h3>Room-first route</h3><span>{sync.status} · revision {sync.revision}</span></div><p className="policy"><strong>House OS prioritizes the room, then keeps all due turnover units in that room together.</strong> Urgent arrival deadlines move a room forward; once Cleaning is there, its remaining due beds stay together so the team does not leave and come back unnecessarily. A Front Desk bed-discrepancy block pauses the affected physical unit until reconciliation.</p></section>
+    <section className="card hk-priority-rule311"><div className="cardhead"><h3>Room-first route</h3><span>{sync.status} · revision {sync.revision}</span></div><p className="policy"><strong>House OS prioritizes the room, then keeps all due turnover units in that room together.</strong> Arrival risk uses the approved thresholds: ATTENTION at 3 hours, AT RISK at 90 minutes, CRITICAL at 30 minutes. Once Cleaning is in a room, its remaining due beds stay together unless a more consequential deadline requires intervention. A Front Desk bed-discrepancy block pauses the affected physical unit until reconciliation.</p></section>
 
     <div className="hk-workbench311">
       <section id="hk-cleaning" className={`card hk-route311 hk-stage-panel311 ${mobileStage==="cleaning"?"mobile-active":""}`}><div className="hk-zone-head311 cleaning"><div><span>01</span><div><div className="eyebrow">Doing the work</div><h3>Cleaning route</h3></div></div><b>{roomGroups.length} rooms · highest operational urgency first</b></div>{roomGroups.length?roomGroups.map((room,index)=>group(room,index,"route")):<div className="hk-empty311">No turnover work currently needs Cleaning.</div>}</section>
