@@ -1,11 +1,12 @@
 import {describe,expect,it} from "vitest";
 import {buildCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
-import {compareCloudbedsTurnoverRoute,type CloudbedsWorkItem} from "@/domain/cloudbeds-work";
+import {compareCloudbedsTurnoverRoute,workRisk,type CloudbedsWorkItem} from "@/domain/cloudbeds-work";
 import type {CloudbedsStay,CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 
 const stay=(id:string,name:string,status:string,checkIn:string|null,checkOut:string|null):CloudbedsStay=>({reservationID:id,guestName:name,guestCount:1,guestCountEstimated:false,occupiedUnits:1,roomID:"cb-24-1",roomName:"24 - bed 1",assignedRooms:[{roomID:"cb-24-1",roomName:"24 - bed 1"}],status,checkIn,checkOut,estimatedArrivalTime:null});
 const routeItem=(room:number,route:number):CloudbedsWorkItem=>({id:`route-${room}`,kind:"TURNOVER",readinessReason:"DEPARTURE",reservationID:`R-${room}`,guestName:"Guest",roomID:`cb-${room}`,roomName:`${room} - bed 1`,units:1,priority:"STANDARD",ownerFunction:"Cleaning",dueAt:"Today",outcome:"Ready",evidence:"Departure",houseRoomId:`room-${room}`,houseRoomNumber:room,houseRoomName:`Room ${room}`,floor:2,turnoverRouteOrder:route,bedNumber:1,mappingConfidence:"EXACT_LABEL"});
 const baseSnapshot=():CloudbedsTodaySnapshot=>({ok:true,source:"cloudbeds",property:{id:"8335835769864192",name:"Apapacho Hostal"},date:"2026-08-29",asOf:"2026-08-29T18:00:00Z",counts:{arrivals:0,departures:0,arrivalUnits:0,pendingArrivalUnits:0,departureUnits:0,pendingDepartureUnits:0,inHouseReservations:0,inHouseGuests:0,occupiedUnits:0,availableUnits:122,bookedUnits:0,configuredBedCapacity:122,liveRoomUnits:122,occupancyPct:0,occupancyEstimated:false,housekeepingAvailable:true,dirtyUnits:0,vacantDirtyUnits:0},arrivals:[],departures:[],inHouse:[],rooms:[],housekeeping:[]});
+const lateCheckout=(reservationID="DEP-1",checkoutTime="13:30")=>({[reservationID]:{reservationID,guestName:"Departing Guest",checkoutTime,checkoutMinute:13*60+30,approvedBy:"General Manager",approvedAt:"2026-08-29T17:00:00.000Z",note:"Guest requested extra time"}});
 
 describe("Cloudbeds canonical operations queue",()=>{
   it("derives same-day turnover from one canonical PMS snapshot",()=>{
@@ -51,6 +52,60 @@ describe("Cloudbeds canonical operations queue",()=>{
     expect(queue.turnover.filter(item=>item.kind==="TURNOVER")).toHaveLength(0);
     expect(queue.turnover[0].kind).toBe("RECONCILE");
     expect(queue.turnover[0].ownerFunction).toBe("Front Desk");
+  });
+
+  it("pre-materializes the stable turnover during an active approved late checkout without releasing Cleaning",()=>{
+    const snapshot=baseSnapshot();
+    const departure=stay("DEP-1","Departing Guest","checked_in","2026-08-27","2026-08-29");
+    snapshot.departures=[departure];snapshot.inHouse=[departure];
+    const queue=buildCloudbedsOperationsQueue(snapshot,{lateCheckoutState:lateCheckout(),nowMinute:12*60});
+    const turnover=queue.turnover.filter(item=>item.kind==="TURNOVER");
+    expect(turnover).toHaveLength(1);
+    expect(turnover[0].id).toBe("turnover-2026-08-29-cb-24-1");
+    expect(turnover[0].workReleased).toBe(false);
+    expect(turnover[0].releaseState).toBe("LATE_CHECKOUT_HOLD");
+    expect(turnover[0].departureReleaseTime).toBe("13:30");
+    expect(queue.turnover.some(item=>item.kind==="RECONCILE")).toBe(false);
+    expect(queue.counts.lateCheckoutHolds).toBe(1);
+  });
+
+  it("uses the approved late-checkout release time when calculating usable same-day turnover risk",()=>{
+    const snapshot=baseSnapshot();
+    const departure=stay("DEP-1","Departing Guest","checked_in","2026-08-27","2026-08-29");
+    snapshot.departures=[departure];snapshot.inHouse=[departure];snapshot.arrivals=[stay("ARR-1","Next Guest","confirmed","2026-08-29","2026-08-31")];
+    const queue=buildCloudbedsOperationsQueue(snapshot,{lateCheckoutState:lateCheckout(),nowMinute:11*60});
+    const turnover=queue.turnover.find(item=>item.kind==="TURNOVER")!;
+    expect(turnover.priority).toBe("SAME_DAY_ARRIVAL");
+    expect(turnover.arrivalDeadline).toBe("14:00");
+    expect(workRisk(turnover,"OPEN",11*60)).toBe("CRITICAL");
+  });
+
+  it("requires Front Desk departure confirmation after the approved late-checkout time passes while Cloudbeds still shows checked in",()=>{
+    const snapshot=baseSnapshot();
+    const departure=stay("DEP-1","Departing Guest","checked_in","2026-08-27","2026-08-29");
+    snapshot.departures=[departure];snapshot.inHouse=[departure];
+    const queue=buildCloudbedsOperationsQueue(snapshot,{lateCheckoutState:lateCheckout(),nowMinute:13*60+31});
+    const turnover=queue.turnover.find(item=>item.kind==="TURNOVER")!;
+    const reconcile=queue.turnover.find(item=>item.kind==="RECONCILE")!;
+    expect(turnover.id).toBe("turnover-2026-08-29-cb-24-1");
+    expect(turnover.workReleased).toBe(false);
+    expect(turnover.releaseState).toBe("DEPARTURE_CONFIRMATION_REQUIRED");
+    expect(reconcile.ownerFunction).toBe("Front Desk");
+    expect(reconcile.dueAt).toContain("13:30");
+    expect(queue.counts.departureConfirmationRequired).toBe(1);
+  });
+
+  it("preserves the same turnover identity when Cloudbeds later confirms the guest departed",()=>{
+    const snapshot=baseSnapshot();
+    const departure=stay("DEP-1","Departing Guest","checked_in","2026-08-27","2026-08-29");
+    snapshot.departures=[departure];snapshot.inHouse=[departure];
+    const held=buildCloudbedsOperationsQueue(snapshot,{lateCheckoutState:lateCheckout(),nowMinute:12*60}).turnover.find(item=>item.kind==="TURNOVER")!;
+    snapshot.inHouse=[];
+    const released=buildCloudbedsOperationsQueue(snapshot,{lateCheckoutState:lateCheckout(),nowMinute:13*60+40}).turnover.find(item=>item.kind==="TURNOVER")!;
+    expect(released.id).toBe(held.id);
+    expect(released.workReleased).toBe(true);
+    expect(released.releaseState).toBe("RELEASED");
+    expect(released.lateCheckoutApprovedBy).toBe("General Manager");
   });
 
   it("does not generate turnover from a vacant-dirty housekeeping flag without a departure",()=>{
