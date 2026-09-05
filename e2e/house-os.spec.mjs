@@ -1,21 +1,6 @@
 import {test,expect} from "@playwright/test";
 
 const owner={displayName:"E2E Owner",pin:"2468"};
-const guestCase=(id,category,severity)=>({
-  id,
-  time:new Date().toISOString(),
-  guest:id==="GI-E2E-BEDBUG"?"E2E Bed Bug Guest":"E2E Noise Guest",
-  reservationID:id==="GI-E2E-BEDBUG"?"E2E-R-BEDBUG":"E2E-R-NOISE",
-  category,
-  severity,
-  detail:id==="GI-E2E-BEDBUG"?"E2E qualifying guest case":"E2E non-qualifying guest case",
-  immediateAction:"Recorded in E2E source truth",
-  guestOwner:"Reception",
-  opsOwner:"Reception",
-  status:"OPEN",
-  followUpStatus:"NOT_REQUIRED",
-  guestOutcome:"UNKNOWN",
-});
 
 async function bootstrapOwner(page){
   const response=await page.request.post("/api/auth/bootstrap",{data:owner});
@@ -44,6 +29,13 @@ async function queue(page){
   const data=await response.json();
   expect(data.ok).toBe(true);
   return data;
+}
+async function guestCare(page,data){
+  const response=await page.request.post("/api/guest-care",{data});
+  expect(response.ok(),`guest care ${data.action}`).toBeTruthy();
+  const body=await response.json();
+  expect(body.ok).toBe(true);
+  return body;
 }
 async function initializeSharedState(page){
   await page.goto("/operations");
@@ -112,24 +104,21 @@ async function installE2EPolicyAndTruth(page){
     eventPlans:[...tools.eventPlans.filter(row=>row.id!==plan.id),plan],
   });
 
-  const houseEnvelope=await getShared(page,"house");
-  const house=houseEnvelope.state;
-  await putShared(page,"house",houseEnvelope,{
-    ...house,
-    guestCases:[...house.guestCases.filter(row=>!["GI-E2E-BEDBUG","GI-E2E-NOISE"].includes(row.id)),guestCase("GI-E2E-BEDBUG","Bed Bugs","high"),guestCase("GI-E2E-NOISE","Noise","low")],
-  });
+  const bedbug=(await guestCare(page,{action:"CREATE",guest:"E2E Bed Bug Guest",reservationID:`E2E-R-BEDBUG-${Date.now()}`,category:"Bed Bugs",severity:"high",detail:"E2E qualifying guest case",immediateAction:"Recorded through canonical Guest Care API",guestOwner:"Reception",opsOwner:"Reception"})).caseRecord;
+  const noise=(await guestCare(page,{action:"CREATE",guest:"E2E Noise Guest",reservationID:`E2E-R-NOISE-${Date.now()}`,category:"Noise",severity:"low",detail:"E2E non-qualifying guest case",immediateAction:"Recorded through canonical Guest Care API",guestOwner:"Reception",opsOwner:"Reception"})).caseRecord;
+  return{bedbugId:bedbug.id,noiseId:noise.id};
 }
 
 test.describe.serial("House OS canonical operating loop",()=>{
-  test("browser proves canonical requirements, verification lifecycle, publishing, navigation and history",async({page})=>{
+  test("browser proves canonical requirements, recovery lifecycle, publishing, navigation and history",async({page})=>{
     await bootstrapOwner(page);
     await initializeSharedState(page);
-    await installE2EPolicyAndTruth(page);
+    const {bedbugId,noiseId}=await installE2EPolicyAndTruth(page);
 
     // Standard predicate → Requirement → Work.
     let control=await queue(page);
-    const matched=control.items.find(item=>item.sourceRef==="GI-E2E-BEDBUG");
-    const negative=control.items.find(item=>item.sourceRef==="GI-E2E-NOISE");
+    const matched=control.items.find(item=>item.sourceRef===bedbugId);
+    const negative=control.items.find(item=>item.sourceRef===noiseId);
     expect(matched).toBeTruthy();
     expect(matched.standardId).toBe("std-e2e-bedbug");
     expect(matched.policySource).toBe("PUBLISHED_STANDARD");
@@ -152,16 +141,31 @@ test.describe.serial("House OS canonical operating loop",()=>{
     await expect(page.getByText("E2E guest recovery is verified complete.").first()).toBeVisible();
     await expect(page.getByText("Permanent operational history")).toBeVisible();
 
-    // Rejection keeps Requirement alive.
-    houseEnvelope=await getShared(page,"house");
-    await putShared(page,"house",houseEnvelope,{
-      ...houseEnvelope.state,
-      tasks:houseEnvelope.state.tasks.map(task=>task.id===requirementTask.id?{...task,status:"REJECTED",verifier:"E2E independent verifier",rejectionReason:"E2E verification failed"}:task),
-    });
+    // W3.4 browser acceptance: operational restoration never manufactures guest recovery.
+    await guestCare(page,{action:"START_CARE",id:bedbugId});
+    await guestCare(page,{action:"ROUTE_OPERATIONAL_CAUSE",id:bedbugId});
+    const firstFollowUp=new Date(Date.now()+60*60_000).toISOString();
+    await guestCare(page,{action:"MARK_OPERATIONAL_RESTORED",id:bedbugId,note:"E2E operational cause physically restored",followUpDue:firstFollowUp});
+    control=await queue(page);
+    expect(control.items.find(item=>item.requirementId===matched.requirementId)?.status).not.toBe("VERIFIED");
+
+    // A failed guest follow-up remains a failed/open recovery obligation.
+    const secondFollowUp=new Date(Date.now()+2*60*60_000).toISOString();
+    await guestCare(page,{action:"COMPLETE_FOLLOW_UP",id:bedbugId,outcome:"NOT_RECOVERED",note:"Guest confirms the stay is still not recovered",nextFollowUpDue:secondFollowUp});
     control=await queue(page);
     expect(control.items.find(item=>item.requirementId===matched.requirementId)?.status).toBe("REJECTED");
+    let guestState=(await page.request.get("/api/guest-care",{headers:{"cache-control":"no-store"}}));
+    expect(guestState.ok()).toBeTruthy();
+    let guestCases=(await guestState.json()).cases;
+    expect(guestCases.find(row=>row.id===bedbugId)?.status).toBe("FOLLOW_UP_PENDING");
+    expect(guestCases.find(row=>row.id===bedbugId)?.guestOutcome).toBe("NOT_RECOVERED");
 
-    // Evidence + reverification closes the Requirement without deleting history.
+    // Positive guest confirmation is necessary, but governed checklist work is also required.
+    await guestCare(page,{action:"COMPLETE_FOLLOW_UP",id:bedbugId,outcome:"RECOVERED",note:"Guest explicitly confirms recovery"});
+    control=await queue(page);
+    expect(control.items.find(item=>item.requirementId===matched.requirementId)?.status).toBe("WAITING_VERIFICATION");
+
+    // Verified operational work + explicit guest recovery closes the same Requirement.
     houseEnvelope=await getShared(page,"house");
     await putShared(page,"house",houseEnvelope,{
       ...houseEnvelope.state,
@@ -174,7 +178,7 @@ test.describe.serial("House OS canonical operating loop",()=>{
     expect(detail.requirement.status).toBe("VERIFIED");
     expect(detail.requirement.evidenceIds).toContain("E2E-EVIDENCE-1");
     const historyBeforeRollover=detail.events.length;
-    expect(historyBeforeRollover).toBeGreaterThanOrEqual(3);
+    expect(historyBeforeRollover).toBeGreaterThanOrEqual(5);
 
     // 07:00 operating-day rollover changes the day, not the permanent Requirement history.
     houseEnvelope=await getShared(page,"house");
