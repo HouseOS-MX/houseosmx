@@ -1,5 +1,6 @@
 import {randomUUID} from "node:crypto";
-import {closingControlStatus,normalizeClosingReconciliationRecord,type ClosingReconciliationRecord} from "@/domain/front-desk-live-controls";
+import type {RuntimeState,TaskInstance} from "@/domain/types";
+import {closingControlStatus,closingVariance,normalizeClosingReconciliationRecord,type ClosingReconciliationRecord} from "@/domain/front-desk-live-controls";
 import {appendOperationalEvent} from "@/server/binding-store";
 import {getCloudbedsFinancialPulse,type CloudbedsFinancialPulse} from "@/server/cloudbeds-finance";
 import {storeEvidence} from "@/server/evidence-store";
@@ -26,6 +27,23 @@ export function buildClosingRecord(input:{source:ClosingSource;terminalTotal:unk
  return{...base,controlStatus:closingControlStatus(base)};
 }
 
+function closingRuntimeTask(record:ClosingReconciliationRecord):TaskInstance{
+ const variance=closingVariance(record),evidence=(record.evidence||[]).map(item=>item.path||item.name);
+ return{
+  id:closingWorkId(record.date),title:"Send cash count + closing report",role:"RECEPTION",desiredOutcome:"Card variance and cash variance are both zero, or an approved variance resolution is verified.",acceptanceCriteria:["Card close is compared with Cloudbeds card payments.","Counted cash is compared with expected cash.","Both variances equal zero before normal reconciliation; any non-zero variance remains governed until an approved resolution is verified."],evidencePolicy:"PHOTO",verificationPolicy:"FUNCTIONAL_LEAD",status:variance.reconciled?"SUBMITTED":"IN_PROGRESS",owner:"Front Desk",dueAt:`${record.date}T23:59:00-06:00`,source:"MANUAL",sourceRef:`frontdesk-closing:${record.date}`,scheduledDate:record.date,function:"Front Desk",evidence,
+ };
+}
+
+async function projectClosingRuntimeTask(record:ClosingReconciliationRecord){
+ for(let attempt=0;attempt<4;attempt++){
+  const doc=await getSharedDocument("house");if(!doc?.state||typeof doc.state!=="object"||Array.isArray(doc.state))throw new Error("House state unavailable for closing control projection.");
+  const state=doc.state as RuntimeState,task=closingRuntimeTask(record),index=state.tasks.findIndex(row=>row.id===task.id);const tasks=[...state.tasks];
+  if(index>=0){const existing=tasks[index];tasks[index]={...existing,...task,id:existing.id,scheduledDate:existing.scheduledDate||task.scheduledDate,evidence:[...new Set([...(existing.evidence||[]),...(task.evidence||[])])]};}else tasks.push(task);
+  const saved=await saveSharedDocument("house",{...state,tasks},doc.revision,"SYSTEM · Front Desk closing control");if(saved.ok)return task;
+ }
+ throw new Error("House state changed concurrently while projecting closing control.");
+}
+
 export async function getFrontDeskClosingState(date?:string){
  const pulse=await getCloudbedsFinancialPulse(),source=closingSourceFromPulse(pulse),operatingDate=date||source.date;
  const doc=await getSharedDocument(closingScope(operatingDate));
@@ -46,6 +64,7 @@ export async function submitFrontDeskClosing(input:{terminalTotal:unknown;counte
   const current=await getSharedDocument(scope);saved=await saveSharedDocument(scope,record,current?.revision||0,input.actor);if(saved.ok)break;
  }
  if(!saved?.ok)throw new Error("Closing changed on another device. Refresh and submit again.");
- await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:record.controlStatus==="VARIANCE_OPEN"?"FRONT_DESK_CLOSING_VARIANCE":"FRONT_DESK_CLOSING_RECONCILED",source:"HOUSE_OS",sourceRef:`frontdesk-closing:${source.date}`,entityType:"HOUSE",entityId:`closing:${source.date}`,actor:input.actor,correlationId:submissionId,payload:{date:source.date,currency:record.currency||"MXN",cloudbedsCardTotal:record.cloudbedsCardTotal,terminalTotal:record.terminalTotal,expectedCash:record.expectedCash,countedCash:record.countedCash,cardVariance:Math.round((record.terminalTotal-record.cloudbedsCardTotal)*100)/100,cashVariance:Math.round((record.countedCash-record.expectedCash)*100)/100,controlStatus:record.controlStatus,evidenceIds:[evidence.id],sourceFetchedAt:source.fetchedAt,sourceStatus:source.status}});
- return{record,source};
+ const task=await projectClosingRuntimeTask(record),variance=closingVariance(record);
+ await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:record.controlStatus==="VARIANCE_OPEN"?"FRONT_DESK_CLOSING_VARIANCE":"FRONT_DESK_CLOSING_RECONCILED",source:"HOUSE_OS",sourceRef:`frontdesk-closing:${source.date}`,entityType:"HOUSE",entityId:`closing:${source.date}`,actor:input.actor,correlationId:submissionId,payload:{date:source.date,currency:record.currency||"MXN",cloudbedsCardTotal:record.cloudbedsCardTotal,terminalTotal:record.terminalTotal,expectedCash:record.expectedCash,countedCash:record.countedCash,cardVariance:variance.cardVariance,cashVariance:variance.cashVariance,controlStatus:record.controlStatus,evidenceIds:[evidence.id],sourceFetchedAt:source.fetchedAt,sourceStatus:source.status,taskId:task.id,taskStatus:task.status}});
+ return{record,source,task};
 }
