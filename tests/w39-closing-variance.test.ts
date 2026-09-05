@@ -1,4 +1,5 @@
 import {describe,expect,it} from "vitest";
+import {apapachoFrontDeskLiveChecklists,apapachoFrontDeskLiveStandards} from "@/config/properties/apapacho-front-desk-live-standards";
 import {closingControlStatus,closingVariance,normalizeClosingReconciliationRecord} from "@/domain/front-desk-live-controls";
 import {buildClosingRecord,type ClosingSource} from "@/server/front-desk-closing";
 import {isAllowedSharedScope} from "@/server/shared-state-policy";
@@ -31,6 +32,15 @@ describe("W3.9 closing variance",()=>{
  it("normalizes persisted canonical provenance and recomputes status",()=>{
   const row=normalizeClosingReconciliationRecord({date:"2026-09-05",cloudbedsCardTotal:1000,terminalTotal:1100,expectedCash:500,countedCash:500,submittedAt:"2026-09-05T19:02:00.000Z",submittedBy:"Reception",sourceStatus:"LIVE",sourceFetchedAt:"2026-09-05T19:00:00.000Z",evidence});
   expect(row?.controlStatus).toBe("VARIANCE_OPEN");expect(row?.sourceStatus).toBe("LIVE");expect(row?.evidence).toHaveLength(1);
+ });
+
+ it("binds the source task to the published v2 Standard and concrete closing checklist",()=>{
+  const standard=apapachoFrontDeskLiveStandards.find(row=>row.id==="std-frontdesk-closing"),checklist=apapachoFrontDeskLiveChecklists.find(row=>row.id==="cl-frontdesk-closing");
+  expect(standard?.execution?.trigger).toBe("RUNTIME_TASK");
+  expect(standard?.execution?.conditions).toContainEqual({field:"sourceRef",operator:"CONTAINS",value:"frontdesk-closing:"});
+  expect(standard?.execution?.verificationPolicy).toBe("FUNCTIONAL_LEAD");
+  expect(standard?.execution?.escalation).toContainEqual({afterMinutes:0,level:"ATTENTION",notify:["Front Desk"]});
+  expect(checklist?.items.some(item=>item.evidence==="PHOTO")).toBe(true);
  });
 
  it("does not expose the closing ledger to generic shared-state writes",()=>{
