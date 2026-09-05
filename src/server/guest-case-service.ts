@@ -1,6 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {guestContainmentRoomUpdate} from "@/domain/guest-containment";
 import {applyGuestRecoveryAction,type GuestRecoveryAction} from "@/domain/guest-recovery";
+import {operatingDateFor} from "@/domain/operating-day";
 import type {GuestCase,RuntimeState} from "@/domain/types";
 import {appendOperationalEvent} from "@/server/binding-store";
 import {getSharedDocument,saveSharedDocument,type StoredUser} from "@/server/house-store";
@@ -8,7 +9,28 @@ import {getRequirementQueue} from "@/server/requirement-engine";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const text=(value:string|undefined)=>value?.trim()||"";
-const stateFrom=(value:unknown)=>value&&typeof value==="object"&&!Array.isArray(value)?value as RuntimeState:null;
+const stateFrom=(value:unknown)=>{
+ if(!value||typeof value!=="object"||Array.isArray(value))return null;
+ const parsed=value as Partial<RuntimeState>;
+ return{
+  ...parsed,
+  operatingDate:parsed.operatingDate||operatingDateFor(),
+  publishedRoster:parsed.publishedRoster??null,
+  rooms:parsed.rooms??{},
+  roomControls:parsed.roomControls??{},
+  exceptions:parsed.exceptions??[],
+  tasks:parsed.tasks??[],
+  eventItems:parsed.eventItems??[],
+  eventPreflight:parsed.eventPreflight??{},
+  cashRequests:parsed.cashRequests??[],
+  cashSources:parsed.cashSources??{RECEPTION_DRAWER:0,BAR_DRAWER:0,PETTY_CASH:0},
+  payments:parsed.payments??[],
+  guestCases:parsed.guestCases??[],
+  auditTrail:parsed.auditTrail??[],
+  handovers:parsed.handovers??[],
+  standardAudits:parsed.standardAudits??[],
+ } as RuntimeState;
+};
 
 export interface CreateGuestCaseInput{
  guest:string;
@@ -51,7 +73,7 @@ async function reconcileAndRecord(caseRecord:GuestCase,eventType:string,user:Sto
 export async function listGuestCases(){
  const doc=await getSharedDocument("house"),state=stateFrom(doc?.state);
  if(!state)throw new Error("House operating state is unavailable.");
- return state.guestCases||[];
+ return state.guestCases;
 }
 
 export async function createGuestCase(input:CreateGuestCaseInput,user:StoredUser){
