@@ -4,7 +4,7 @@ import {turnoverAcceptanceRecord,type TurnoverAcceptanceRecord} from "@/domain/t
 
 export type CloudbedsPriority="SAME_DAY_ARRIVAL"|"STANDARD"|"UNASSIGNED";
 export type CloudbedsWorkKind="TURNOVER"|"ARRIVAL_READY"|"RECONCILE";
-export type CloudbedsReadinessReason="DEPARTURE"|"VACANT_DIRTY";
+export type CloudbedsReadinessReason="DEPARTURE"|"ROOM_MOVE"|"VACANT_DIRTY";
 export type CloudbedsMappingConfidence="EXACT_ID"|"EXACT_LABEL"|"UNMAPPED";
 export type CloudbedsWorkRisk="OVERDUE"|"CRITICAL"|"AT_RISK"|"ATTENTION"|"ON_TRACK"|"NO_DEADLINE";
 export type TurnoverReleaseState="RELEASED"|"LATE_CHECKOUT_HOLD"|"DEPARTURE_CONFIRMATION_REQUIRED";
@@ -15,9 +15,10 @@ export type CloudbedsWorkItem={
   id:string;kind:CloudbedsWorkKind;reservationID:string;guestName:string;roomID:string|null;roomName:string|null;units:number;priority:CloudbedsPriority;ownerFunction:"Cleaning"|"Front Desk";dueAt:string;outcome:string;evidence:string;
   readinessReason?:CloudbedsReadinessReason;nextGuest?:string;nextArrivalTime?:string|null;arrivalDeadline?:string|null;etaKnown?:boolean;houseRoomId?:string|null;houseRoomNumber?:number|null;houseRoomName?:string|null;floor?:number|null;turnoverRouteOrder?:number|null;bedNumber?:number|null;mappingConfidence?:CloudbedsMappingConfidence;housekeepingCondition?:string|null;roomOccupied?:boolean;roomBlocked?:boolean;
   workReleased?:boolean;releaseState?:TurnoverReleaseState;departureReleaseTime?:string|null;departureReleaseMinute?:number|null;lateCheckoutApprovedBy?:string|null;lateCheckoutApprovedAt?:string|null;lateCheckoutNote?:string|null;
+  roomMoveId?:string|null;assignmentChangedAt?:string|null;previousRoomIDs?:string[];requirementSourceRef?:string|null;
 };
 
-export type CloudbedsWorkQueue={ok:true;date:string;asOf:string;counts:{turnoverItems:number;arrivalReadinessItems:number;sameDayTurnarounds:number;unassignedDepartures:number;unassignedArrivals:number;mappedTurnovers?:number;unmappedTurnovers?:number;vacantDirtyGenerated?:number;lateCheckoutHolds?:number;departureConfirmationRequired?:number};turnover:CloudbedsWorkItem[];arrivalReadiness:CloudbedsWorkItem[];};
+export type CloudbedsWorkQueue={ok:true;date:string;asOf:string;counts:{turnoverItems:number;arrivalReadinessItems:number;sameDayTurnarounds:number;unassignedDepartures:number;unassignedArrivals:number;mappedTurnovers?:number;unmappedTurnovers?:number;vacantDirtyGenerated?:number;lateCheckoutHolds?:number;departureConfirmationRequired?:number;roomMoves?:number;roomMoveTurnovers?:number};turnover:CloudbedsWorkItem[];arrivalReadiness:CloudbedsWorkItem[];};
 export type CloudbedsWorkState={status:TaskStatus;evidence:CloudbedsEvidence[];rejectionReason?:string;verifier?:string;acceptance?:TurnoverAcceptanceRecord;updatedAt?:string;updatedBy?:string;};
 
 const statuses=new Set<TaskStatus>(["OPEN","IN_PROGRESS","SUBMITTED","VERIFIED","REJECTED"]);
@@ -27,6 +28,7 @@ const number=(value:unknown)=>typeof value==="number"&&Number.isFinite(value)?va
 export const defaultCloudbedsWorkState=():CloudbedsWorkState=>({status:"OPEN",evidence:[]});
 export const cloudbedsWorkStateKey=(date:string)=>`houseos-cloudbeds-work-${date}`;
 export const cloudbedsWorkScope=(date:string)=>`housekeeping-${date}`;
+export const cloudbedsRequirementSourceRef=(item:CloudbedsWorkItem)=>item.requirementSourceRef||item.id;
 
 export function normalizeCloudbedsEvidence(value:unknown,index=0):CloudbedsEvidence|null{if(typeof value==="string"&&value.trim())return{id:`legacy-${index}-${value}`,name:value,path:null,contentType:null,size:null,uploadedAt:null,uploadedBy:null,legacy:true};const row=record(value);if(!row)return null;const name=text(row.name);if(!name)return null;return{id:text(row.id)||`evidence-${index}-${name}`,name,path:text(row.path),contentType:text(row.contentType),size:number(row.size),uploadedAt:text(row.uploadedAt),uploadedBy:text(row.uploadedBy),legacy:Boolean(row.legacy)};}
 export function normalizeCloudbedsWorkState(value:unknown):CloudbedsWorkState{const row=record(value);if(!row)return defaultCloudbedsWorkState();const rawStatus=text(row.status) as TaskStatus|null;const evidence=Array.isArray(row.evidence)?row.evidence.map((item,index)=>normalizeCloudbedsEvidence(item,index)).filter(Boolean) as CloudbedsEvidence[]:[];const acceptance=turnoverAcceptanceRecord(row.acceptance)||undefined;return{status:rawStatus&&statuses.has(rawStatus)?rawStatus:"OPEN",evidence,rejectionReason:text(row.rejectionReason)||undefined,verifier:text(row.verifier)||undefined,acceptance,updatedAt:text(row.updatedAt)||undefined,updatedBy:text(row.updatedBy)||undefined};}
