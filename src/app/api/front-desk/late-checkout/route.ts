@@ -1,5 +1,5 @@
 import {cookies} from "next/headers";
-import {formatLateCheckoutMinute,lateCheckoutScope,mexicoCityClock,normalizeLateCheckoutState,parseLateCheckoutMinute,type LateCheckoutState} from "@/domain/late-checkout";
+import {formatLateCheckoutMinute,lateCheckoutScope,mexicoCityClock,normalizeLateCheckoutControlState,parseLateCheckoutMinute,type LateCheckoutControlState} from "@/domain/late-checkout";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
 import {appendAuditLedger} from "@/server/audit-ledger";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
@@ -14,9 +14,9 @@ type Action="APPROVE"|"REVERT"|"CONTACT";
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
 const text=(value:unknown)=>typeof value==="string"&&value.trim()?value.trim():null;
 
-async function saveControlState(scope:string,updatedBy:string,updater:(current:LateCheckoutState)=>LateCheckoutState){
+async function saveControlState(scope:string,updatedBy:string,updater:(current:LateCheckoutControlState)=>LateCheckoutControlState){
   for(let attempt=0;attempt<5;attempt++){
-    const doc=await getSharedDocument(scope);const current=normalizeLateCheckoutState(doc?.state);const next=updater(current);
+    const doc=await getSharedDocument(scope);const current=normalizeLateCheckoutControlState(doc?.state);const next=updater(current);
     const saved=await saveSharedDocument(scope,next,doc?.revision||0,updatedBy);
     if(saved.ok)return{state:next,beforeRevision:doc?.revision||0,afterRevision:saved.document.revision};
   }
@@ -42,9 +42,7 @@ export async function POST(request:Request){
   if(!stay)return Response.json({ok:false,error:"This reservation is not a current Cloudbeds departure/in-house stay for the operating date."},{status:404});
   if(action!=="CONTACT"&&!current)return Response.json({ok:false,error:"Late checkout can only be changed while Cloudbeds still shows the guest checked in."},{status:409});
 
-  const scope=lateCheckoutScope(date);
-  const nowIso=new Date().toISOString();
-  let approvalId:string|undefined;
+  const scope=lateCheckoutScope(date),nowIso=new Date().toISOString();
 
   if(action==="APPROVE"){
     const checkoutMinute=parseLateCheckoutMinute(row.checkoutTime);
@@ -52,7 +50,7 @@ export async function POST(request:Request){
     const nowClock=mexicoCityClock();
     if(checkoutMinute<=nowClock.minute)return Response.json({ok:false,error:`Approved late checkout must be later than the current CDMX time (${nowClock.time}).`},{status:400});
     const checkoutTime=formatLateCheckoutMinute(checkoutMinute);
-    approvalId=await recordLateCheckoutApprovalDecision({scope,reservationID,guestName:stay.guestName,checkoutTime,approvedAt:nowIso,note:note||undefined},user);
+    const approvalId=await recordLateCheckoutApprovalDecision({scope,reservationID,guestName:stay.guestName,checkoutTime,approvedAt:nowIso,note:note||undefined},user);
     const saved=await saveControlState(scope,user.displayName,state=>{
       const prior=state[reservationID];
       return{...state,[reservationID]:{reservationID,guestName:stay.guestName,checkoutMinute,checkoutTime,approvedBy:user.displayName,approvedAt:nowIso,note:note||undefined,contactAt:prior?.contactAt,contactBy:prior?.contactBy,contactNote:prior?.contactNote}};
@@ -65,17 +63,19 @@ export async function POST(request:Request){
     const saved=await saveControlState(scope,user.displayName,state=>{
       const prior=state[reservationID];if(!prior)return state;
       const next={...state};
-      delete next[reservationID];
+      if(prior.contactAt||prior.contactBy||prior.contactNote)next[reservationID]={reservationID,guestName:stay.guestName,contactAt:prior.contactAt,contactBy:prior.contactBy,contactNote:prior.contactNote};
+      else delete next[reservationID];
       return next;
     });
-    await appendAuditLedger({actor:user.displayName,action:"LATE_CHECKOUT_REVERTED",scope,target:reservationID,changedKeys:["lateCheckout"],source:"HOUSE_OS",beforeRevision:saved.beforeRevision,afterRevision:saved.afterRevision,note:`${stay.guestName} · late-checkout override removed; Cloudbeds departure truth remains authoritative.`});
-    return Response.json({ok:true,action,state:saved.state,record:null,effect:"NORMAL_DEPARTURE_EXPECTATION_RESTORED"},{headers:{"cache-control":"no-store"}});
+    await appendAuditLedger({actor:user.displayName,action:"LATE_CHECKOUT_REVERTED",scope,target:reservationID,changedKeys:["checkoutMinute","checkoutTime","approvedBy","approvedAt","note"],source:"HOUSE_OS",beforeRevision:saved.beforeRevision,afterRevision:saved.afterRevision,note:`${stay.guestName} · late-checkout override removed; Cloudbeds departure truth remains authoritative.`});
+    return Response.json({ok:true,action,state:saved.state,record:saved.state[reservationID]||null,effect:"NORMAL_DEPARTURE_EXPECTATION_RESTORED"},{headers:{"cache-control":"no-store"}});
   }
 
   const contactNote=note||"Contact attempt recorded";
-  const existing=normalizeLateCheckoutState((await getSharedDocument(scope))?.state)[reservationID];
-  if(!existing)return Response.json({ok:false,error:"Departure contact can be recorded here only after a late-checkout control exists for the reservation."},{status:409});
-  const saved=await saveControlState(scope,user.displayName,state=>({...state,[reservationID]:{...state[reservationID],contactAt:nowIso,contactBy:user.displayName,contactNote}}));
+  const saved=await saveControlState(scope,user.displayName,state=>{
+    const prior=state[reservationID];
+    return{...state,[reservationID]:{reservationID,guestName:stay.guestName,checkoutMinute:prior?.checkoutMinute,checkoutTime:prior?.checkoutTime,approvedBy:prior?.approvedBy,approvedAt:prior?.approvedAt,note:prior?.note,contactAt:nowIso,contactBy:user.displayName,contactNote}};
+  });
   await appendAuditLedger({actor:user.displayName,action:"DEPARTURE_CONTACT",scope,target:reservationID,changedKeys:["contactAt","contactBy","contactNote"],source:"HOUSE_OS",beforeRevision:saved.beforeRevision,afterRevision:saved.afterRevision,note:`${stay.guestName} · ${contactNote}`});
   return Response.json({ok:true,action,state:saved.state,record:saved.state[reservationID]},{headers:{"cache-control":"no-store"}});
 }
