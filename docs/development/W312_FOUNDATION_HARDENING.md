@@ -16,7 +16,20 @@ House OS already supports role defaults plus persistent individual user access a
 
 Late-added modules must carry explicit permissions rather than falling through to a broad parent route. This includes Capacity Control, Deeper House, Cloudbeds operations, Bar Inventory, Requirement detail, Three S and People/access surfaces.
 
+Nested routes are resolved by the most-specific matching path across the full permission registry. A broad module permission therefore cannot mask a stricter child route such as the Owner Financial Pulse.
+
 Core W3.5–W3.11 mutation/read APIs remain server-authoritative and must resolve the authenticated user's effective profile before executing governed work.
+
+## Historical shared-state compatibility
+
+House OS can encounter an older or partially projected `house` shared document created before every current RuntimeState collection existed. W3.12 normalizes missing collection fields at the storage read boundary so newer engines do not crash when an old document lacks arrays such as `guestCases`, `tasks`, `handovers` or `standardAudits`.
+
+This is deliberately **read-time schema compatibility**, not invented production truth:
+
+- missing collections become empty collections;
+- existing values are preserved;
+- the persistent document is not rewritten simply because it was read;
+- House OS does not manufacture an operating date, room condition, simulation state, metric or external fact.
 
 ## Test-only boundary
 
@@ -30,24 +43,26 @@ The system-wide source rule remains:
 2. Missing or unvalidated: show `Not available yet` and identify the source required where useful.
 3. Never fabricate, estimate, seed, demo or infer a production value merely to fill UI space.
 
-W3.12 adds regression checks against obvious mock/demo production-value identifiers in production UI source and keeps the canonical unavailable-state wording centralized in the source registry.
+W3.12 adds regression checks across operating, Front Desk, Owner and Tools UI source against obvious mock/demo production-value identifiers and keeps the canonical unavailable-state wording centralized in the source registry.
 
 ## Closure contract
 
 W3.12 is closed only when all of the following are true on one canonical commit:
 
 1. Core production routes resolve to explicit permissions.
-2. Desktop navigation uses the same permission resolver as direct-route rendering.
-3. Mobile navigation uses the same permission resolver as direct-route rendering.
-4. W3.5–W3.11 governed APIs are authenticated and resolve effective user permissions server-side.
-5. Shared-state mutation remains permission-projected and cannot erase unauthorized fields.
-6. Test-only source fixtures are environment-gated and permission-gated.
-7. Production UI truth audit finds no obvious mock/demo production-value identifiers.
-8. Canonical `Not available yet` wording remains centralized.
-9. Unit/acceptance tests pass.
-10. Production build passes.
-11. Chromium browser E2E passes.
-12. The same exact SHA is successfully deployed on Vercel.
+2. Nested routes preserve the most-specific permission.
+3. Desktop navigation uses the same permission resolver as direct-route rendering.
+4. Mobile navigation uses the same permission resolver as direct-route rendering.
+5. W3.5–W3.11 governed APIs are authenticated and resolve effective user permissions server-side.
+6. Shared-state mutation remains permission-projected and cannot erase unauthorized fields.
+7. Historical/partial House documents cannot crash current Requirement projection merely because a newer collection field is absent.
+8. Test-only source fixtures are environment-gated and permission-gated.
+9. Production UI truth audit finds no obvious mock/demo production-value identifiers.
+10. Canonical `Not available yet` wording remains centralized.
+11. Unit/acceptance tests pass.
+12. Production build passes.
+13. Chromium browser E2E passes.
+14. The same exact SHA is successfully deployed on Vercel.
 
 ## Non-goals
 
