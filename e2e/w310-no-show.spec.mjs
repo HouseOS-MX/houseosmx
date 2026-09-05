@@ -9,14 +9,13 @@ async function authenticateOwner(page){
  await page.context().addCookies([{name:"houseos_session",value:token,url:"http://127.0.0.1:3000",httpOnly:true,sameSite:"Lax"}]);
 }
 async function getShared(page,scope){const response=await page.request.get(`/api/shared/${scope}`,{headers:{"cache-control":"no-store"}});expect(response.ok()).toBeTruthy();return response.json()}
-async function putShared(page,scope,envelope,state){const response=await page.request.put(`/api/shared/${scope}`,{data:{state,expectedRevision:envelope.revision}});expect(response.ok()).toBeTruthy();return response.json()}
 async function initialize(page){await page.goto("/operations");await expect.poll(async()=>Boolean((await getShared(page,"tools")).state),{timeout:15_000}).toBe(true)}
 
 test("W3.10 no-show requires structured consequences before functional-lead verification",async({page})=>{
  await authenticateOwner(page);await initialize(page);
- const caseId=`FD-AUTO-NOSHOW-E2E-${Date.now()}`;let house=await getShared(page,"house");
- const caseRecord={id:caseId,time:new Date().toISOString(),guest:"No Show E2E",category:"No-show",severity:"medium",detail:"Cloudbeds explicitly reports this reservation as no-show · two nights. Governed resolution required.",guestOwner:"Reception",opsOwner:"Reception",status:"OPEN",containment:false,reservationID:"E2E-NS-1",followUpStatus:"NOT_REQUIRED",guestOutcome:"UNKNOWN",noShow:{reservationID:"E2E-NS-1",guestName:"No Show E2E",detectionKind:"EXPLICIT_NO_SHOW",path:"MULTI_NIGHT",nights:2,checkIn:"2026-09-04",checkOut:"2026-09-06",sourceStatus:"no_show",operatingDate:"2026-09-05",observedAt:new Date().toISOString(),detectedAt:new Date().toISOString(),lastObservedAt:new Date().toISOString(),contactOutcome:"NOT_RECORDED",paymentOutcome:"NOT_RECORDED",inventoryOutcome:"NOT_RECORDED",reservationOutcome:"NOT_RECORDED"}};
- house=await putShared(page,"house",house,{...house.state,guestCases:[caseRecord,...(house.state.guestCases||[]).filter(row=>row.id!==caseId)]});
+ const reservationID=`E2E-NS-${Date.now()}`;
+ const seeded=await page.request.post("/api/system/e2e/no-show",{data:{reservationID,guestName:"No Show E2E",operatingDate:"2026-09-05",checkIn:"2026-09-04",checkOut:"2026-09-06",status:"no_show"}});
+ expect(seeded.ok(),"isolated canonical no-show source fixture").toBeTruthy();const fixture=await seeded.json();expect(fixture.ok).toBe(true);expect(fixture.caseRecord.noShow.path).toBe("MULTI_NIGHT");
 
  await page.goto("/app");
  const caseTitle=page.getByText("No Show E2E · No-show");await expect(caseTitle).toBeVisible();
