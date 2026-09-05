@@ -22,6 +22,10 @@ const readPolicy:Record<string,Permission[]>={
 const writePolicy:Record<string,Permission[]>={
   ...readPolicy,
   auditTrail:["OPERATIONS_VIEW","SHIFT_EXECUTION","GUEST_VIEW","EVENTS_VIEW","MONEY_CONTROL","SYSTEM_MEMORY","HOUSEKEEPING_VIEW"],
+  // Guest recovery transitions are server-owned through /api/guest-care so a
+  // client cannot equate an operational fix, a failed follow-up, or a copied
+  // browser state with verified guest recovery.
+  guestCases:[],
   // Decision 60 archive is server-owned history. Clients may read it with
   // SYSTEM_MEMORY but may not rewrite or delete it through the generic House state API.
   developmentTaskArchive:[],
