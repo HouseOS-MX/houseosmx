@@ -23,8 +23,8 @@ jobs:
           assert subprocess.check_output(['git','branch','--show-current'],text=True).strip()=='audit/canonical-architecture-v1'
           expected='f3f07b769e7ac95f0095466d0e40459bc1cad9b30548eb41fec549f0f7cea798'
           ready=json.loads((root/'.audit/ready.json').read_text())
-          assert ready=={'parts':5,'sha256':expected}
-          encoded=''.join((root/f'.audit/part-{i}.b64').read_text().strip() for i in range(1,6))
+          assert ready=={'parts':9,'sha256':expected}
+          encoded=''.join((root/f'.audit/part-{i}.b64').read_text().strip() for i in range(1,10))
           compressed=base64.b64decode(encoded,validate=True)
           assert hashlib.sha256(compressed).hexdigest()==expected
           decoded=lzma.decompress(compressed)
@@ -46,11 +46,10 @@ jobs:
               value=value[:start]+replacement+value[end:]
             assert hashlib.sha256(value.encode()).hexdigest()==item['new'],f'Candidate mismatch: {name}'
             files.append((path,value))
-          # Only after every before/after hash and path passes do any files change.
           for path,value in files:
             path.parent.mkdir(parents=True,exist_ok=True);path.write_text(value)
           for path in (root/'.audit').glob('*'):
-            assert path.name in {'ready.json',*[f'part-{i}.b64' for i in range(1,6)]}
+            assert path.name in {'ready.json',*[f'part-{i}.b64' for i in range(1,10)]}
             path.unlink()
           subprocess.run(['git','add','--',*[str(p.relative_to(root)) for p,v in files],'.audit'],check=True)
           print(f'Applied {len(files)} exact hash-verified candidate files; no production ref or database modified.')
