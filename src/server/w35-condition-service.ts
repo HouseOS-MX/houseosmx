@@ -30,6 +30,16 @@ export async function ensureApprovedW35Definitions(){
 
 async function toolsState(){const tools=await ensureApprovedW35Definitions();return tools as ToolsState;}
 
+export async function currentStayoverSources(){
+ await ensureApprovedW35Definitions();
+ const today=await getCanonicalCloudbedsToday();
+ const sources=stayoverConditionSources(today.data.inHouse,today.data.housekeeping,today.data.date).map(source=>{
+  const mapping=mapCloudbedsUnit(source.roomID,source.roomName);
+  return{...source,houseRoomId:mapping.houseRoomId||null,mappingConfidence:mapping.confidence};
+ });
+ return{date:today.data.date,sync:today.sync,sources};
+}
+
 async function saveMaintenanceTicket(ticket:MaintenanceTicket){
  for(let attempt=0;attempt<4;attempt++){
   const doc=await getSharedDocument("tools");
@@ -88,11 +98,10 @@ export async function verifyBathroomCondition(input:{requirementId:string;note:s
 
 export async function openManualStayoverRequirement(input:{sourceRef:string;actor:{id:string;name:string}}){
  await toolsState();
- const today=await getCanonicalCloudbedsToday();
- const sources=stayoverConditionSources(today.data.inHouse,today.data.housekeeping,today.data.date);
- const source=sources.find(row=>row.sourceRef===input.sourceRef);if(!source)throw new Error("Current Cloudbeds stayover source not found. Refresh before acting.");
- const mapping=mapCloudbedsUnit(source.roomID,source.roomName);if(mapping.confidence==="UNMAPPED"||!mapping.houseRoomId)throw new Error(`Cloudbeds unit ${source.roomName} is not mapped to an exact House OS physical room. Front Desk reconciliation is required before Cleaning work.`);
- const candidate=stayoverManualRequirement({id:randomUUID(),propertyId:PROPERTY_ID,sourceRef:source.sourceRef,roomId:mapping.houseRoomId,observation:`MANUAL STAYOVER OBLIGATION · ${source.roomName} · ${source.guestName} · Cloudbeds condition ${source.housekeepingCondition}`,createdAt:new Date().toISOString()});
+ const snapshot=await currentStayoverSources();
+ const source=snapshot.sources.find(row=>row.sourceRef===input.sourceRef);if(!source)throw new Error("Current Cloudbeds stayover source not found. Refresh before acting.");
+ const roomId=source.houseRoomId;if(source.mappingConfidence==="UNMAPPED"||!roomId)throw new Error(`Cloudbeds unit ${source.roomName} is not mapped to an exact House OS physical room. Front Desk reconciliation is required before Cleaning work.`);
+ const candidate=stayoverManualRequirement({id:randomUUID(),propertyId:PROPERTY_ID,sourceRef:source.sourceRef,roomId,observation:`MANUAL STAYOVER OBLIGATION · ${source.roomName} · ${source.guestName} · Cloudbeds condition ${source.housekeepingCondition}`,createdAt:new Date().toISOString()});
  const existing=await getRequirementByKey(candidate.key);const requirement=existing||await upsertRequirement(candidate);
  if(!existing)await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:"STAYOVER_REQUIREMENT_OPENED",source:"HOUSE_OS",sourceRef:source.sourceRef,entityType:"ROOM",entityId:requirement.subjectId,requirementId:requirement.id,actor:input.actor.name,correlationId:requirement.key,payload:{manualDue:true,automaticCadence:false,guestName:source.guestName,roomName:source.roomName,housekeepingCondition:source.housekeepingCondition}});
  return{requirement,source};
