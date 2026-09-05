@@ -1,6 +1,6 @@
 import type {Requirement} from "@/domain/requirement";
 import type {FailureAttribution,RequirementLifecycleControl} from "@/domain/requirement-lifecycle";
-import {applyRequirementLifecycle,emptyRequirementLifecycle} from "@/domain/requirement-lifecycle";
+import {applyRequirementLifecycle,effectiveRequirementOwnerPersonId,emptyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 import {appendOperationalEvent} from "@/server/binding-store";
 import {getRequirementDetail} from "@/server/requirement-engine";
 import {getRequirementLifecycleControl,updateRequirementLifecycleControl} from "@/server/requirement-lifecycle-store";
@@ -59,8 +59,15 @@ function mutate(requirement:Requirement,current:RequirementLifecycleControl,acti
     case"START_ACTION":if(!next.firstActionAt){next.firstActionAt=at;next.firstActionBy=actor.name;}if(["OPEN","DEFERRED","DISPUTED"].includes(next.statusOverride||"OPEN"))next.statusOverride=undefined;break;
     case"BLOCK":next.statusOverride="BLOCKED";next.block={blocker:action.blocker.trim(),impact:action.impact.trim(),attemptedActions:action.attemptedActions.map(x=>x.trim()).filter(Boolean),recommendedNext:action.recommendedNext.trim(),neededUnblocker:action.neededUnblocker.trim(),recordedAt:at,recordedBy:actor.name};break;
     case"UNBLOCK":next.block=undefined;next.statusOverride=next.dependencyIds.length?"WAITING_DEPENDENCY":"OPEN";break;
-    case"REASSIGN":next.transfer={previousPersonId:current.transfer?.nextPersonId||requirement.assignedPersonId,nextPersonId:action.nextPersonId.trim(),reason:action.reason.trim(),transferredAt:at,transferredBy:actor.name};break;
-    case"ACCEPT_TRANSFER":if(!next.transfer)throw new Error("No ownership transfer is waiting for acceptance.");next.transfer={...next.transfer,acceptedAt:at,acceptedBy:actor.name};break;
+    case"REASSIGN":{
+      const currentOwner=effectiveRequirementOwnerPersonId(requirement,current),nextPersonId=action.nextPersonId.trim();
+      if(nextPersonId===currentOwner)throw new Error("The current owner cannot hand the Requirement over to themselves.");
+      if(current.transfer&&!current.transfer.acceptedAt&&current.transfer.nextPersonId===nextPersonId)throw new Error("This Requirement is already awaiting acceptance from that person.");
+      const previousOwnerAcceptedAt=current.transfer?.acceptedAt||current.transfer?.previousOwnerAcceptedAt;
+      next.transfer={previousPersonId:currentOwner,previousOwnerAcceptedAt,nextPersonId,reason:action.reason.trim(),transferredAt:at,transferredBy:actor.name};
+      break;
+    }
+    case"ACCEPT_TRANSFER":if(!next.transfer)throw new Error("No ownership transfer is waiting for acceptance.");if(next.transfer.acceptedAt)throw new Error("This ownership transfer has already been accepted.");next.transfer={...next.transfer,acceptedAt:at,acceptedBy:actor.name};break;
     case"EXTEND_DEADLINE":next.deadlineOverride={originalDeadline:current.deadlineOverride?.originalDeadline??requirement.deadline??null,deadline:action.deadline,reason:action.reason.trim(),approvedAt:at,approvedBy:actor.name,wasAlreadyLate:Boolean((current.deadlineOverride?.deadline||requirement.deadline)&&Date.parse(current.deadlineOverride?.deadline||requirement.deadline!)<Date.parse(at))};break;
     case"CANCEL":next.statusOverride="CANCELLED";next.cancellation={reason:action.reason.trim(),evidence:action.evidence.trim(),cancelledAt:at,cancelledBy:actor.name};break;
     case"DEFER":next.statusOverride="DEFERRED";next.deferral={reason:action.reason.trim(),scheduledAt:action.scheduledAt,operationalImpact:action.operationalImpact.trim(),guestEffect:action.guestEffect.trim(),temporaryControl:action.temporaryControl?.trim()||undefined,recordedAt:at,recordedBy:actor.name};break;
@@ -83,6 +90,6 @@ export async function applyRequirementLifecycleAction(requirementId:string,actio
   const previousEffective=applyRequirementLifecycle(requirement,beforeControl);
   const result=await updateRequirementLifecycleControl(requirementId,actor.name,current=>mutate(requirement,current,action,actor,at));
   const effective=applyRequirementLifecycle(requirement,result.control);
-  if(result.changed){await appendOperationalEvent({propertyId:requirement.propertyId,eventType:eventType(action),source:"HOUSE_OS",sourceRef:requirement.sourceRef,entityType:requirement.subjectType,entityId:requirement.subjectId,requirementId:requirement.id,personId:result.control.transfer?.nextPersonId||requirement.assignedPersonId,actor:actor.name,correlationId:requirement.key,payload:{actionType:action.type,action,previousEffectiveStatus:previousEffective.status,effectiveStatus:effective.status,originalCreatedAt:requirement.createdAt,originalDeadline:beforeControl.deadlineOverride?.originalDeadline??requirement.deadline??null,currentDeadline:effective.deadline??null,currentControl:result.control}});}
+  if(result.changed){const eventPersonId=action.type==="REASSIGN"||action.type==="ACCEPT_TRANSFER"?result.control.transfer?.nextPersonId:effective.assignedPersonId;await appendOperationalEvent({propertyId:requirement.propertyId,eventType:eventType(action),source:"HOUSE_OS",sourceRef:requirement.sourceRef,entityType:requirement.subjectType,entityId:requirement.subjectId,requirementId:requirement.id,personId:eventPersonId,actor:actor.name,correlationId:requirement.key,payload:{actionType:action.type,action,previousEffectiveStatus:previousEffective.status,effectiveStatus:effective.status,previousOwnerPersonId:previousEffective.assignedPersonId||null,effectiveOwnerPersonId:effective.assignedPersonId||null,originalCreatedAt:requirement.createdAt,originalDeadline:beforeControl.deadlineOverride?.originalDeadline??requirement.deadline??null,currentDeadline:effective.deadline??null,currentControl:result.control}});}
   return{requirement:effective,control:result.control};
 }
