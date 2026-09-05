@@ -1,3 +1,4 @@
+import type {OperatingMode} from "@/domain/operating-mode";
 import type {AuditRecord,RuntimeState,TaskInstance} from "@/domain/types";
 
 export const HOUSE_TIME_ZONE="America/Mexico_City";
@@ -20,16 +21,24 @@ const overdue=(task:TaskInstance,previousDate:string,targetDate:string)=>{
 };
 
 /**
- * The 07:00 boundary advances the operating-day projection. It may carry
- * unresolved existing work forward, but it never manufactures a new daily
- * plan, checklist cadence, role assignment or deadline from source code.
- * New work must originate from source truth + published Standards through the
- * canonical Requirement engine.
+ * The 07:00 boundary advances the operating-day projection. In LIVE/PILOT it
+ * preserves unresolved obligations. In DEVELOPMENT it archives test tasks and
+ * clears them from the active day so test debt cannot masquerade as live debt.
+ * It never manufactures a new daily plan, checklist cadence, assignment or
+ * deadline from source code.
  */
-export function rolloverRuntimeState(current:RuntimeState,targetDate:string,at=new Date()):RuntimeState{
+export function rolloverRuntimeState(current:RuntimeState,targetDate:string,at=new Date(),mode:OperatingMode="LIVE"):RuntimeState{
   if(current.operatingDate===targetDate)return current;
   const previousDate=current.operatingDate;
-  const tasks=(current.tasks??[]).filter(task=>task.status!=="VERIFIED").map(task=>overdue(task,previousDate,targetDate));
-  const record:AuditRecord={id:`AU-${Date.now()}-${Math.random().toString(36).slice(2,6)}`,time:mexicoClock(at),type:"DAY_ROLLOVER",actor:"HOUSE OS",record:`Operating day ${previousDate} → ${targetDate} · 07:00 Mexico City boundary · ${tasks.length} unresolved task${tasks.length===1?"":"s"} carried forward`,occurredAt:at.toISOString(),source:"HOUSE_OS",before:{operatingDate:previousDate},after:{operatingDate:targetDate}};
-  return {...current,operatingDate:targetDate,tasks,eventItems:[],eventPreflight:{},eventControls:{},standardAudits:[],auditTrail:[record,...(current.auditTrail??[])].slice(0,250)};
+  const sourceTasks=current.tasks??[];
+  const development=mode==="DEVELOPMENT";
+  const tasks=development?[]:sourceTasks.filter(task=>task.status!=="VERIFIED").map(task=>overdue(task,previousDate,targetDate));
+  const developmentTaskArchive=development&&sourceTasks.length
+    ?[{operatingDate:previousDate,archivedAt:at.toISOString(),tasks:sourceTasks},...(current.developmentTaskArchive??[])]
+    :current.developmentTaskArchive;
+  const recordText=development
+    ?`Operating day ${previousDate} → ${targetDate} · 07:00 Mexico City boundary · DEVELOPMENT · ${sourceTasks.length} test task${sourceTasks.length===1?"":"s"} archived from active day`
+    :`Operating day ${previousDate} → ${targetDate} · 07:00 Mexico City boundary · ${mode} · ${tasks.length} unresolved task${tasks.length===1?"":"s"} carried forward`;
+  const record:AuditRecord={id:`AU-${Date.now()}-${Math.random().toString(36).slice(2,6)}`,time:mexicoClock(at),type:"DAY_ROLLOVER",actor:"HOUSE OS",record:recordText,occurredAt:at.toISOString(),source:"HOUSE_OS",before:{operatingDate:previousDate,mode},after:{operatingDate:targetDate,mode,archivedTestTasks:development?sourceTasks.length:0}};
+  return {...current,operatingDate:targetDate,tasks,developmentTaskArchive,eventItems:[],eventPreflight:{},eventControls:{},standardAudits:[],auditTrail:[record,...(current.auditTrail??[])].slice(0,250)};
 }
