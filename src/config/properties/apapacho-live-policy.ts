@@ -1,4 +1,5 @@
 import {apapachoFrontDeskLiveChecklists,apapachoFrontDeskLiveStandards} from "@/config/properties/apapacho-front-desk-live-standards";
+import {apapachoCapacityChecklist,apapachoCapacityStandard} from "@/config/properties/apapacho-capacity-standard";
 import type {ChecklistTemplateDefinition,StandardTemplateDefinition,ToolsState} from "@/domain/tools";
 
 type Versioned={id:string;version:number};
@@ -21,14 +22,14 @@ function mergeCanonical<T extends Versioned>(stored:T[]|undefined,canonical:read
  * Project the source-controlled Apapacho live operating policy pack into Tools
  * truth without deleting any unrelated operator-created content. This is a
  * read-time compatibility boundary: old/fresh shared Tools documents immediately
- * see the current canonical Front Desk policies, while a future higher version
- * in persistent Tools state remains authoritative.
+ * see the current canonical live policies, while a future higher version in
+ * persistent Tools state remains authoritative.
  */
 export function withApapachoLivePolicy(value:unknown):Partial<ToolsState>{
  const stored=value&&typeof value==="object"&&!Array.isArray(value)?value as Partial<ToolsState>:{};
  return{
   ...stored,
-  checklists:mergeCanonical<ChecklistTemplateDefinition>(stored.checklists,apapachoFrontDeskLiveChecklists),
-  standards:mergeCanonical<StandardTemplateDefinition>(stored.standards,apapachoFrontDeskLiveStandards),
+  checklists:mergeCanonical<ChecklistTemplateDefinition>(stored.checklists,[...apapachoFrontDeskLiveChecklists,apapachoCapacityChecklist]),
+  standards:mergeCanonical<StandardTemplateDefinition>(stored.standards,[...apapachoFrontDeskLiveStandards,apapachoCapacityStandard]),
  };
 }
