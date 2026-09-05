@@ -93,7 +93,7 @@ export default function RoomsPage(){
   ].filter(Boolean);
 
   const liveWork=[...pendingTurnovers].sort((a,b)=>{
-    const riskRank=(item:CloudbedsWorkItem)=>({OVERDUE:0,CRITICAL:1,AT_RISK:2,ON_TRACK:3,NO_DEADLINE:4}[workRisk(item,workStatus(item))]);
+    const riskRank=(item:CloudbedsWorkItem)=>({OVERDUE:0,CRITICAL:1,AT_RISK:2,ATTENTION:3,ON_TRACK:4,NO_DEADLINE:5}[workRisk(item,workStatus(item))]);
     return riskRank(a)-riskRank(b);
   }).slice(0,12);
 
