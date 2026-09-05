@@ -17,11 +17,30 @@ const readPolicy:Record<string,Permission[]>={
   auditTrail:["SYSTEM_MEMORY"],
   handovers:["SHIFT_EXECUTION"],
   standardAudits:["SYSTEM_MEMORY"],
+  developmentTaskArchive:["SYSTEM_MEMORY"],
 };
-const writePolicy:Record<string,Permission[]>={...readPolicy,auditTrail:["OPERATIONS_VIEW","SHIFT_EXECUTION","GUEST_VIEW","EVENTS_VIEW","MONEY_CONTROL","SYSTEM_MEMORY","HOUSEKEEPING_VIEW"]};
+const writePolicy:Record<string,Permission[]>={
+  ...readPolicy,
+  auditTrail:["OPERATIONS_VIEW","SHIFT_EXECUTION","GUEST_VIEW","EVENTS_VIEW","MONEY_CONTROL","SYSTEM_MEMORY","HOUSEKEEPING_VIEW"],
+  // Decision 60 archive is server-owned history. Clients may read it with
+  // SYSTEM_MEMORY but may not rewrite or delete it through the generic House state API.
+  developmentTaskArchive:[],
+};
+
+const fixedSharedScopes=new Set(["house","tools","control","access","bar-inventory-standard","guest-moments"]);
+const housekeepingScope=/^housekeeping-\d{4}-\d{2}-\d{2}$/;
 
 const object=(value:unknown):Record<string,unknown>=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};
 const canAny=(profile:AccessProfile,permissions:Permission[])=>permissions.some(permission=>hasPermission(profile,permission));
+
+/**
+ * Canonical registry for generic /api/shared scopes. Keep validity and
+ * permission routing together so a client hook cannot be accepted locally but
+ * rejected by the server because two registries drift apart.
+ */
+export function isAllowedSharedScope(scope:string){
+  return fixedSharedScopes.has(scope)||housekeepingScope.test(scope);
+}
 
 export function projectHouseState(value:unknown,profile:AccessProfile){
   if(profile.permissions==="ALL")return value;
@@ -46,11 +65,12 @@ export function changedKeys(before:unknown,after:unknown){
   const a=object(before),b=object(after),keys=new Set([...Object.keys(a),...Object.keys(b)]);return [...keys].filter(key=>JSON.stringify(a[key])!==JSON.stringify(b[key])).sort();
 }
 
-export function scopePermission(scope:string):Permission|null{
+export function scopePermission(scope:string,mode:"READ"|"WRITE"="READ"):Permission|null{
   if(scope==="tools")return"TOOLS";
   if(scope==="control")return"OPERATIONS_VIEW";
   if(scope==="access")return"USER_ADMIN";
+  if(scope==="bar-inventory-standard")return mode==="WRITE"?"BAR_STANDARDS_EDIT":"BAR_STOCK_VIEW";
   if(scope==="guest-moments")return"GUEST_MOMENTS_VIEW";
-  if(scope.startsWith("housekeeping-"))return"HOUSEKEEPING_VIEW";
+  if(housekeepingScope.test(scope))return"HOUSEKEEPING_VIEW";
   return null;
 }
