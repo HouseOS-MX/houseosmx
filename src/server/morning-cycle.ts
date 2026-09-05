@@ -1,7 +1,9 @@
+import type {OperatingMode} from "@/domain/operating-mode";
 import type {RuntimeState} from "@/domain/types";
 import {operatingDateFor,rolloverRuntimeState} from "@/domain/operating-day";
 import {appendAuditLedger,changedTopLevelKeys} from "@/server/audit-ledger";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
+import {readOperatingMode} from "@/server/operating-mode";
 import {publishDailyBrief,readPublishedDailyBrief} from "@/server/published-daily-house-brief";
 
 const HOUSE_TIME_ZONE="America/Mexico_City";
@@ -19,13 +21,13 @@ export function briefPublicationWindowOpen(at=new Date()){
  return hour>BRIEF_EARLIEST_HOUR||(hour===BRIEF_EARLIEST_HOUR&&minute>=BRIEF_EARLIEST_MINUTE);
 }
 
-async function ensureOperatingDay(targetDate:string,input:MorningCycleInput){
+async function ensureOperatingDay(targetDate:string,input:MorningCycleInput,mode:OperatingMode){
  for(let attempt=0;attempt<3;attempt++){
   const current=await getSharedDocument("house");
-  if(!current?.state)return{rolledOver:false,stateInitialized:false,previousOperatingDate:null,revision:current?.revision||0};
+  if(!current?.state)return{rolledOver:false,stateInitialized:false,previousOperatingDate:null,revision:current?.revision||0,mode};
   const state=current.state as RuntimeState;
-  if(state.operatingDate===targetDate)return{rolledOver:false,stateInitialized:true,previousOperatingDate:state.operatingDate,revision:current.revision};
-  const next=rolloverRuntimeState(state,targetDate);
+  if(state.operatingDate===targetDate)return{rolledOver:false,stateInitialized:true,previousOperatingDate:state.operatingDate,revision:current.revision,mode};
+  const next=rolloverRuntimeState(state,targetDate,new Date(),mode);
   const saved=await saveSharedDocument("house",next,current.revision,input.actor);
   if(!saved.ok)continue;
   const changed=changedTopLevelKeys(state,next);
@@ -39,23 +41,25 @@ async function ensureOperatingDay(targetDate:string,input:MorningCycleInput){
     source:input.source??"SYSTEM",
     beforeRevision:current.revision,
     afterRevision:saved.document.revision,
-    note:input.note,
+    note:`${input.note} · mode ${mode}`,
    });
   }catch{}
-  return{rolledOver:true,stateInitialized:true,previousOperatingDate:state.operatingDate,revision:saved.document.revision};
+  return{rolledOver:true,stateInitialized:true,previousOperatingDate:state.operatingDate,revision:saved.document.revision,mode};
  }
  throw new Error("House state changed during operating-day rollover.");
 }
 
 /**
  * Canonical morning sequence:
- * 07:00+ ensure the shared operating date is rolled over.
+ * 07:00+ ensure the shared operating date is rolled over according to the
+ * centrally persisted DEVELOPMENT / PILOT / LIVE operating mode.
  * 07:05+ publish only after the immutable Daily Brief readiness gate passes.
  * Repeated invocations are safe: rollover and publication are both idempotent.
  */
 export async function runMorningCycle(input:MorningCycleInput){
  const targetDate=operatingDateFor();
- const rollover=await ensureOperatingDay(targetDate,input);
+ const operatingMode=await readOperatingMode();
+ const rollover=await ensureOperatingDay(targetDate,input,operatingMode.state.mode);
  const existing=await readPublishedDailyBrief(targetDate);
  if(existing)return{ok:true,operatingDate:targetDate,...rollover,briefPublished:true,publishedAt:existing.generatedAt,reason:"ALREADY_PUBLISHED" as const};
  if(!briefPublicationWindowOpen())return{ok:true,operatingDate:targetDate,...rollover,briefPublished:false,publishedAt:null,reason:"BRIEF_PUBLICATION_WINDOW_PENDING" as const};
