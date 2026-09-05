@@ -7,15 +7,17 @@ export type CloudbedsWorkKind="TURNOVER"|"ARRIVAL_READY"|"RECONCILE";
 export type CloudbedsReadinessReason="DEPARTURE"|"VACANT_DIRTY";
 export type CloudbedsMappingConfidence="EXACT_ID"|"EXACT_LABEL"|"UNMAPPED";
 export type CloudbedsWorkRisk="OVERDUE"|"CRITICAL"|"AT_RISK"|"ATTENTION"|"ON_TRACK"|"NO_DEADLINE";
+export type TurnoverReleaseState="RELEASED"|"LATE_CHECKOUT_HOLD"|"DEPARTURE_CONFIRMATION_REQUIRED";
 
 export type CloudbedsEvidence={id:string;name:string;path:string|null;contentType:string|null;size:number|null;uploadedAt:string|null;uploadedBy:string|null;legacy?:boolean;};
 
 export type CloudbedsWorkItem={
   id:string;kind:CloudbedsWorkKind;reservationID:string;guestName:string;roomID:string|null;roomName:string|null;units:number;priority:CloudbedsPriority;ownerFunction:"Cleaning"|"Front Desk";dueAt:string;outcome:string;evidence:string;
   readinessReason?:CloudbedsReadinessReason;nextGuest?:string;nextArrivalTime?:string|null;arrivalDeadline?:string|null;etaKnown?:boolean;houseRoomId?:string|null;houseRoomNumber?:number|null;houseRoomName?:string|null;floor?:number|null;turnoverRouteOrder?:number|null;bedNumber?:number|null;mappingConfidence?:CloudbedsMappingConfidence;housekeepingCondition?:string|null;roomOccupied?:boolean;roomBlocked?:boolean;
+  workReleased?:boolean;releaseState?:TurnoverReleaseState;departureReleaseTime?:string|null;departureReleaseMinute?:number|null;lateCheckoutApprovedBy?:string|null;lateCheckoutApprovedAt?:string|null;lateCheckoutNote?:string|null;
 };
 
-export type CloudbedsWorkQueue={ok:true;date:string;asOf:string;counts:{turnoverItems:number;arrivalReadinessItems:number;sameDayTurnarounds:number;unassignedDepartures:number;unassignedArrivals:number;mappedTurnovers?:number;unmappedTurnovers?:number;vacantDirtyGenerated?:number};turnover:CloudbedsWorkItem[];arrivalReadiness:CloudbedsWorkItem[];};
+export type CloudbedsWorkQueue={ok:true;date:string;asOf:string;counts:{turnoverItems:number;arrivalReadinessItems:number;sameDayTurnarounds:number;unassignedDepartures:number;unassignedArrivals:number;mappedTurnovers?:number;unmappedTurnovers?:number;vacantDirtyGenerated?:number;lateCheckoutHolds?:number;departureConfirmationRequired?:number};turnover:CloudbedsWorkItem[];arrivalReadiness:CloudbedsWorkItem[];};
 export type CloudbedsWorkState={status:TaskStatus;evidence:CloudbedsEvidence[];rejectionReason?:string;verifier?:string;acceptance?:TurnoverAcceptanceRecord;updatedAt?:string;updatedBy?:string;};
 
 const statuses=new Set<TaskStatus>(["OPEN","IN_PROGRESS","SUBMITTED","VERIFIED","REJECTED"]);
@@ -34,12 +36,17 @@ export function evidenceUrl(evidence:CloudbedsEvidence){return evidence.path?`/a
 export function parseClockMinutes(value?:string|null){if(!value)return null;const match=value.match(/(\d{1,2}):(\d{2})/);if(!match)return null;const hour=Number(match[1]),minute=Number(match[2]);if(hour<0||hour>23||minute<0||minute>59)return null;return hour*60+minute;}
 export function mexicoCityMinuteNow(){const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());const hour=Number(parts.find(x=>x.type==="hour")?.value||0);const minute=Number(parts.find(x=>x.type==="minute")?.value||0);return hour*60+minute;}
 export function deadlineMinutes(item:CloudbedsWorkItem){return parseClockMinutes(item.arrivalDeadline)??parseClockMinutes(item.nextArrivalTime)??parseClockMinutes(item.dueAt);}
+export function effectiveTurnoverWindowMinutes(item:CloudbedsWorkItem,nowMinute=mexicoCityMinuteNow()){
+  const deadline=deadlineMinutes(item);if(deadline===null)return null;
+  const plannedRelease=item.workReleased===false&&typeof item.departureReleaseMinute==="number"&&item.departureReleaseMinute>nowMinute?item.departureReleaseMinute:nowMinute;
+  return deadline-plannedRelease;
+}
 
-/** Approved turnover timing policy: >3h on track, <=3h attention, <=90m at risk, <=30m critical. */
+/** Approved turnover timing policy: >3h on track, <=3h attention, <=90m at risk, <=30m critical. A future approved late-checkout release compresses the usable turnover window. */
 export function workRisk(item:CloudbedsWorkItem,status:TaskStatus,nowMinute=mexicoCityMinuteNow()):CloudbedsWorkRisk{
   if(status==="VERIFIED")return"ON_TRACK";
-  const deadline=deadlineMinutes(item);if(deadline===null)return"NO_DEADLINE";
-  const risk=turnoverArrivalRisk(deadline-nowMinute,false);
+  const minutes=effectiveTurnoverWindowMinutes(item,nowMinute);if(minutes===null)return"NO_DEADLINE";
+  const risk=turnoverArrivalRisk(minutes,false);
   return risk==="NORMAL"?"ON_TRACK":risk==="READY"?"ON_TRACK":risk;
 }
 
