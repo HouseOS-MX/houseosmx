@@ -1,4 +1,4 @@
-import {permissionForPath as legacyPermissionForPath,type Permission} from "@/config/access/permissions";
+import {routePermission,type Permission} from "@/config/access/permissions";
 
 /**
  * Production page permissions that were added after the original navigation
@@ -19,16 +19,19 @@ export const productionRoutePermission:Record<string,Permission>={
   "/tools/people":"USER_VIEW",
 };
 
-const supplementalPermissionForPath=(pathname:string)=>{
-  const exact=productionRoutePermission[pathname];
+const allProductionRoutePermissions:Record<string,Permission>={...routePermission,...productionRoutePermission};
+
+/**
+ * Canonical page-level permission resolver used by desktop, mobile and direct
+ * routes. Exact matches always win; otherwise the longest matching route prefix
+ * wins across both the legacy and supplemental registries. This prevents a
+ * broad module permission from masking a stricter nested route.
+ */
+export function permissionForProductionPath(pathname:string):Permission|null{
+  const exact=allProductionRoutePermissions[pathname];
   if(exact)return exact;
-  const match=Object.entries(productionRoutePermission)
+  const match=Object.entries(allProductionRoutePermissions)
     .sort((a,b)=>b[0].length-a[0].length)
     .find(([path])=>pathname.startsWith(`${path}/`));
   return match?.[1]??null;
-};
-
-/** Canonical page-level permission resolver used by desktop, mobile and direct routes. */
-export function permissionForProductionPath(pathname:string):Permission|null{
-  return supplementalPermissionForPath(pathname)||legacyPermissionForPath(pathname);
 }
