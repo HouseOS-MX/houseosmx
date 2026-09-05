@@ -26,7 +26,9 @@ const visibleTo=(approval:Approval,userId:string,position:string,profile:NonNull
 
 export async function GET(){
   const auth=await access();if(auth.response||!auth.user||!auth.profile)return auth.response!;
-  const approvals=(await listApprovals()).filter(row=>row.propertyId===PROPERTY_ID&&visibleTo(row,auth.user.id,auth.user.role,auth.profile));
+  const approvals=(await listApprovals())
+    .filter(row=>row.propertyId===PROPERTY_ID&&visibleTo(row,auth.user.id,auth.user.role,auth.profile))
+    .map(approval=>({...approval,canAct:canActAtApprovalStep(auth.profile!,auth.user!.role,currentApprovalAuthority(approval)),isRequester:approval.requestedBy.id===auth.user!.id,currentAuthority:currentApprovalAuthority(approval)}));
   return Response.json({ok:true,approvals},{headers:{"cache-control":"no-store"}});
 }
 
