@@ -8,7 +8,8 @@ import {useHouseRuntime} from "@/components/HouseRuntime";
 import {ExpenseCategoryFields} from "@/components/ExpenseCategoryFields";
 import QuickGuestAction311 from "@/components/QuickGuestAction311";
 import type {CashRequest,ExpenseCategory,UiRole} from "@/domain/types";
-import {hasPermission,hasPropertyAccess,permissionForPath,type AccessProfile,type Permission} from "@/config/access/permissions";
+import {hasPermission,hasPropertyAccess,type AccessProfile,type Permission} from "@/config/access/permissions";
+import {permissionForProductionPath} from "@/config/access/production-route-permissions";
 
 const PROPERTY_ID="8335835769864192";
 const operateLinks=[["/operations/overview","House overview","01"],["/operations/rooms","Living house","02"],["/operations/housekeeping","Housekeeping","03"],["/app","Front Desk","04"],["/operations/capacity","Capacity control","C1"],["/operations/handover","Handover","05"],["/operations","Command center","06"],["/operations/automation","Deeper House","07"],["/operations/guest-care","Guest care","08"],["/operations/guest-intelligence","Guest intelligence","09"],["/operations/events","Event command","10"],["/operations/bar","Bar dashboard","11"]] as const;
@@ -18,7 +19,7 @@ const memoryLinks=[["/operations/audit","Audit trail","16"],["/operations/integr
 const toolLinks=[["/tools","Tools","T0"],["/tools/schedule","Schedule","T1"],["/tools/calendar","House calendar","T2"],["/tools/events","Event builder","T3"],["/tools/marketing","Marketing","T4"],["/tools/checklists","Checklist builder","T5"],["/tools/standards","Standard builder","T6"],["/tools/reports","Reports","T7"],["/tools/training","Training","T8"],["/tools/messages","Messages","T9"],["/tools/property","Property brain","T10"],["/tools/maintenance","Maintenance","T11"],["/tools/users","Users + permissions","T12"]] as const;
 const allLinks=[...operateLinks,...ownerLinks,...intelligenceLinks,...memoryLinks,...toolLinks];
 const roles:UiRole[]=["General Manager","Owner","Operations Manager","Front Desk Lead","Reception","Cleaning Lead","Cleaning","Bar","Bar Manager","Night Staff","Maintenance","Volunteer"];
-const roleRoutes:Record<UiRole,string>={Owner:"/owner","General Manager":"/operations/overview","Operations Manager":"/operations/overview","Front Desk Lead":"/app",Reception:"/app","Cleaning Lead":"/operations/housekeeping",Cleaning:"/operations/housekeeping",Bar:"/operations/bar","Bar Manager":"/operations/bar","Night Staff":"/app",Maintenance:"/tools/maintenance",Volunteer:"/tools/training"};
+const roleRoutes:Record<UiRole,string>={Owner:"/owner","General Manager":"/operations/overview","Operations Manager":"/operations/overview","Front Desk Lead":"/app",Reception:"/app","Cleaning Lead":"/operations/housekeeping",Cleaning:"/operations/housekeeping",Bar:"/operations/bar","Bar Manager":"/operations/bar",Night Staff:"/app",Maintenance:"/tools/maintenance",Volunteer:"/tools/training"};
 const ownerOptions=["General Manager","Operations Manager","Front Desk Lead","Reception","Cleaning Lead","Cleaning","Bar Manager","Night Staff","Maintenance","Volunteer"];
 const commonLocations=["No room / not applicable","Reception","Bar","4F rooftop","Kitchen","Common area","1F bathroom","2F bathroom","3F bathroom","Entrance / street","Storage"];
 const roomOptions=apapacho.rooms.map(r=>({value:r.id,label:`Room ${r.id.replace("room-","").padStart(2,"0")} · ${r.name}`}));
@@ -33,7 +34,7 @@ export function Shell({children}:{children:React.ReactNode}){
   const [action,setAction]=useState<ActionType>(null),[search,setSearch]=useState(""),[toast,setToast]=useState("");
   useEffect(()=>{let active=true;fetch("/api/auth/access",{cache:"no-store"}).then(r=>r.json()).then(j=>{if(!active||!j.ok)return;setProfile(j.profile||null);if(roles.includes(j.user?.role as UiRole)){setAuthenticatedRole(j.user.role as UiRole);if(j.profile?.permissions!=="ALL")setRole(j.user.role as UiRole);}}).catch(()=>{});return()=>{active=false}},[setRole]);
   const canPermission=(permission:Permission)=>!profile||hasPermission(profile,permission)&&hasPropertyAccess(profile,PROPERTY_ID);
-  const canSee=(href:string)=>{if(!profile)return true;const permission=permissionForPath(href);return !permission||canPermission(permission)};
+  const canSee=(href:string)=>{if(!profile)return true;const permission=permissionForProductionPath(href);return !permission||canPermission(permission)};
   const master=profile?.permissions==="ALL";
   const flash=(message:string)=>{setToast(message);window.setTimeout(()=>setToast(""),2200)};
   const changeRole=(next:UiRole)=>{if(!master)return;setRole(next);flash(`Acting as ${next}`);router.push(roleRoutes[next])};
