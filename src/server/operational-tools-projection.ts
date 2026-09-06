@@ -34,6 +34,6 @@ export function projectOperationalTools(value:unknown,profile:AccessProfile,pers
   marketingItems:[],checklists:(source.checklists||[]).filter(row=>row.status==="PUBLISHED"),standards:(source.standards||[]).filter(row=>row.status==="PUBLISHED"&&!row.revenueStrategy),
   trainingPrograms:hasPermission(profile,"TRAINING_ASSIGNED_VIEW")?(source.trainingPrograms||[]).filter(row=>row.status==="PUBLISHED"):[],
   trainingProgress:hasPermission(profile,"TRAINING_ASSIGNED_VIEW")?(source.trainingProgress||[]).filter(row=>Boolean(personId)&&row.personId===personId):[],
-  messageTemplates:[],maintenanceTickets:[],exportHistory:[],
+  messageTemplates:[],maintenanceTickets:hasPermission(profile,"MAINTENANCE_VIEW")?(source.maintenanceTickets||[]):[],exportHistory:[],
  };
 }

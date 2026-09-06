@@ -1,0 +1,22 @@
+import {beforeEach,describe,it,expect,vi} from "vitest";
+import {rolePermissions,type AccessProfile} from "@/config/access/permissions";
+const mocks=vi.hoisted(()=>({session:vi.fn(),profile:vi.fn(),read:vi.fn(),person:vi.fn(),commit:vi.fn()}));
+vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"session"})})}));
+vi.mock("@/server/house-store",()=>({sessionUser:mocks.session,getSharedDocument:mocks.read}));
+vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:mocks.profile}));
+vi.mock("@/server/person-model",()=>({canonicalPersonForUser:mocks.person}));
+vi.mock("@/server/tools-command-commit",()=>({commitToolsCommand:mocks.commit}));
+import {POST} from "@/app/api/maintenance/route";
+const ticket={id:"test",title:"Fictional handle",detail:"Fictional movement in the handle",area:"Bar",problemClass:"Fixture",owner:"Maintenance",status:"ASSIGNED",severity:"NORMAL",evidence:[],reportedAt:"2026-09-06T12:00:00Z",due:"Within 3 days",assignedPersonId:"person1",assignedPersonName:"Test worker",requiredOutcome:"Handle remains stable after test",assignmentDue:"2026-09-06T23:00:00Z"};
+const request=(body:unknown)=>new Request("https://preview.test/api/maintenance",{method:"POST",body:JSON.stringify(body)});
+const profile:AccessProfile={id:"maintenance",label:"Maintenance",mode:"ROLE",permissions:rolePermissions.Maintenance,properties:["8335835769864192"]};
+beforeEach(()=>{vi.clearAllMocks();mocks.session.mockResolvedValue({id:"worker",userCode:"99",displayName:"Test worker",active:true,role:"Maintenance"});mocks.profile.mockResolvedValue(profile);mocks.person.mockResolvedValue({id:"person1"});mocks.read.mockResolvedValue({scope:"tools",revision:10,state:{maintenanceTickets:[ticket],people:[],standards:[]}});mocks.commit.mockResolvedValue({ok:true,document:{}});});
+describe("canonical Maintenance staff commands",()=>{
+ it("lets the assigned technician submit without Tools administration and stamps actual identity",async()=>{const result=await POST(request({action:"STATUS",ticketId:"test",expectedTicket:ticket,status:"SUBMITTED"}));expect(result.status).toBe(200);expect((await result.json()).ticket.submittedById).toBe("worker");expect(mocks.commit).toHaveBeenCalledTimes(1);expect(rolePermissions.Maintenance).not.toContain("TOOLS");});
+ it("rejects stale tickets before any write",async()=>{expect((await POST(request({action:"STATUS",ticketId:"test",expectedTicket:{...ticket,status:"OPEN"},status:"SUBMITTED"}))).status).toBe(409);expect(mocks.commit).not.toHaveBeenCalled();});
+ it("rejects another person's assigned work",async()=>{mocks.person.mockResolvedValue({id:"other"});expect((await POST(request({action:"STATUS",ticketId:"test",expectedTicket:ticket,status:"SUBMITTED"}))).status).toBe(403);expect(mocks.commit).not.toHaveBeenCalled();});
+ it("rejects a technician's attempt to assign or verify",async()=>{expect((await POST(request({action:"ASSIGN",ticketId:"test",expectedTicket:ticket}))).status).toBe(403);expect((await POST(request({action:"STATUS",ticketId:"test",expectedTicket:ticket,status:"VERIFIED"}))).status).toBe(403);expect(mocks.commit).not.toHaveBeenCalled();});
+ it("requires a different verifier even with Owner authority",async()=>{const submitted={...ticket,status:"SUBMITTED",submittedById:"worker",submittedAt:"2026-09-06T13:00:00Z"};mocks.profile.mockResolvedValue({...profile,permissions:"ALL"});mocks.read.mockResolvedValue({scope:"tools",revision:11,state:{maintenanceTickets:[submitted],people:[],standards:[]}});const result=await POST(request({action:"STATUS",ticketId:"test",expectedTicket:submitted,status:"VERIFIED",verification:"Fictional handle tested for five minutes and remained stable."}));expect(result.status).toBe(409);expect((await result.json()).error).toMatch(/different authenticated/);expect(mocks.commit).not.toHaveBeenCalled();});
+ it("rejects anonymous and wrong-property commands",async()=>{mocks.session.mockResolvedValue(null);expect((await POST(request({action:"CREATE"}))).status).toBe(401);mocks.session.mockResolvedValue({id:"worker"});mocks.profile.mockResolvedValue({...profile,properties:["other"]});expect((await POST(request({action:"CREATE"}))).status).toBe(403);expect(mocks.commit).not.toHaveBeenCalled();});
+ it("does not claim success after a conflicting atomic commit",async()=>{mocks.commit.mockResolvedValue({ok:false});expect((await POST(request({action:"STATUS",ticketId:"test",expectedTicket:ticket,status:"SUBMITTED"}))).status).toBe(409);});
+});

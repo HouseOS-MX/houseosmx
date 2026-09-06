@@ -7,7 +7,7 @@ import {createContext,useContext,useMemo} from "react";
 import {apapachoMessageTemplates,apapachoTrainingPrograms} from "@/config/properties/apapacho-intake";
 import type {CalendarEvent,ChecklistTemplateDefinition,EventPlan,ExportRecord,MaintenanceStatus,MaintenanceTicket,MarketingItem,MarketingStage,MessageTemplate,RosterPerson,ScheduleAssignment,StandardTemplateDefinition,ToolsState,ToolStatus,TrainingProgressStatus} from "@/domain/tools";
 import type {RevenueStrategyConfig} from "@/domain/revenue-strategy";
-import {assignMaintenanceTicket as applyMaintenanceAssignment,maintenanceCanSubmit,type MaintenanceAssignmentInput,validateMaintenanceAssignment} from "@/domain/maintenance-assignment";
+import type {MaintenanceAssignmentInput} from "@/domain/maintenance-assignment";
 import {useSharedState,type SharedSyncState} from "@/lib/use-shared-state";
 
 const STORAGE_KEY="houseos-tools-v3";
@@ -60,6 +60,7 @@ export function ToolsRuntimeProvider({children}:{children:React.ReactNode}){
   const initial=readOnly?{...seed,people:[],checklists:[],standards:[],trainingPrograms:[],messageTemplates:[]}:seed;
   const {state,sync,commit,setState}=useSharedState<ToolsState>("tools",initial,STORAGE_KEY,{normalize:normalizeTools,readOnly});
   const save=async(updater:(current:ToolsState)=>ToolsState):Promise<ToolsSaveResult>=>{try{const state=await commit(updater);return{ok:true,state};}catch(error){return{ok:false,error:error instanceof Error?error.message:"Save failed."};}};
+  const maintenanceCommand=async(action:string,ticketId:string|undefined,input:Record<string,unknown>):Promise<ToolsSaveResult>=>{try{const response=await fetch("/api/maintenance",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action,ticketId,expectedTicket:state.maintenanceTickets.find(ticket=>ticket.id===ticketId),...input})}),body=await response.json();if(!response.ok||!body.ok)throw new Error(body.error||"Maintenance save failed.");setState(current=>({...current,maintenanceTickets:current.maintenanceTickets.some(ticket=>ticket.id===body.ticket.id)?current.maintenanceTickets.map(ticket=>ticket.id===body.ticket.id?body.ticket:ticket):[body.ticket,...current.maintenanceTickets]}));return{ok:true};}catch(error){return{ok:false,error:error instanceof Error?error.message:"Maintenance save failed."};}};
   const value=useMemo<ToolsContextValue>(()=>({
     state,sync,
     resetTools:()=>save(()=>seed),
@@ -97,10 +98,10 @@ export function ToolsRuntimeProvider({children}:{children:React.ReactNode}){
     setStandardStatus:(standardId,status)=>save(s=>({...s,standards:s.standards.map(c=>c.id===standardId?{...c,status}:c)})),
     setTrainingProgress:(personId,programId,moduleId,status,verifiedBy)=>save(s=>{const existing=s.trainingProgress.find(x=>x.personId===personId&&x.programId===programId&&x.moduleId===moduleId);const row={id:existing?.id||id("TRP"),personId,programId,moduleId,status,completedAt:status==="CERTIFIED"?new Date().toISOString():existing?.completedAt,verifiedBy:verifiedBy||existing?.verifiedBy};return{...s,trainingProgress:existing?s.trainingProgress.map(x=>x.id===existing.id?row:x):[...s.trainingProgress,row]};}),
     setMessageTemplateStatus:(templateId,status)=>save(s=>({...s,messageTemplates:s.messageTemplates.map(m=>m.id===templateId?{...m,status}:m)})),
-    addMaintenanceTicket:(row)=>save(s=>({...s,maintenanceTickets:[{...row,id:id("MT")},...s.maintenanceTickets]})),
-    assignMaintenanceTicket:async(ticketId,input)=>{const validation=validateMaintenanceAssignment(state.people,input);if(!validation.ok)return validation;const ticket=state.maintenanceTickets.find(t=>t.id===ticketId);if(!ticket)return{ok:false,error:"Maintenance ticket not found."};return save(s=>({...s,maintenanceTickets:s.maintenanceTickets.map(t=>t.id===ticketId?applyMaintenanceAssignment(t,validation.person,input,new Date().toISOString()):t)}));},
-    setMaintenanceStatus:(ticketId,status,verification)=>save(s=>({...s,maintenanceTickets:s.maintenanceTickets.map(t=>{if(t.id!==ticketId)return t;if(status==="ASSIGNED"&&!t.assignedPersonId)return t;if(status==="SUBMITTED"&&!maintenanceCanSubmit(t))return t;return{...t,status,verification:verification||t.verification};})})),
-    addMaintenanceEvidence:(ticketId,evidence)=>save(s=>({...s,maintenanceTickets:s.maintenanceTickets.map(t=>t.id===ticketId?{...t,evidence:[...t.evidence,evidence]}:t)})),
+    addMaintenanceTicket:(row)=>maintenanceCommand("CREATE",undefined,{input:row}),
+    assignMaintenanceTicket:(ticketId,input)=>maintenanceCommand("ASSIGN",ticketId,{input}),
+    setMaintenanceStatus:(ticketId,status,verification)=>maintenanceCommand("STATUS",ticketId,{status,verification}),
+    addMaintenanceEvidence:(ticketId,evidence)=>maintenanceCommand("EVIDENCE",ticketId,{evidence}),
     recordExport:(row)=>save(s=>({...s,exportHistory:[{...row,id:id("EXP"),generatedAt:new Date().toISOString()},...s.exportHistory].slice(0,100)})),
   // commit is stable for a mounted scope; state/sync drive consumer updates.
   // eslint-disable-next-line react-hooks/exhaustive-deps
