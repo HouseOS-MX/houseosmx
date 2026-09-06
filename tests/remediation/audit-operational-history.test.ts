@@ -1,0 +1,12 @@
+import {beforeEach,expect,it,vi} from "vitest";
+const mocks=vi.hoisted(()=>({user:null as null|{id:string},allowed:false,events:vi.fn(),ledger:vi.fn()}));
+vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic"})})}));
+vi.mock("@/server/house-store",()=>({sessionUser:async()=>mocks.user}));
+vi.mock("@/server/access-control",()=>({userHasPermissionResolved:async()=>mocks.allowed,permissionDenied:()=>Response.json({ok:false},{status:403})}));
+vi.mock("@/server/binding-store",()=>({listOperationalEvents:mocks.events}));
+vi.mock("@/server/audit-ledger",()=>({readAuditLedger:mocks.ledger}));
+import {GET} from "@/app/api/audit/ledger/route";
+beforeEach(()=>{vi.clearAllMocks();mocks.user=null;mocks.allowed=false;mocks.ledger.mockResolvedValue({ok:true,entries:[]});mocks.events.mockResolvedValue([])});
+it("does not load history without authentication",async()=>{expect((await GET(new Request("https://test/api/audit/ledger"))).status).toBe(401);expect(mocks.events).not.toHaveBeenCalled()});
+it("requires SYSTEM_MEMORY before loading operational events",async()=>{mocks.user={id:"test"};expect((await GET(new Request("https://test/api/audit/ledger"))).status).toBe(403);expect(mocks.events).not.toHaveBeenCalled()});
+it("returns scoped event summaries without event payloads",async()=>{mocks.user={id:"test"};mocks.allowed=true;mocks.events.mockResolvedValue([{id:"one",propertyId:"8335835769864192",eventType:"GUEST_MOMENT_COMPLETED",payload:{privateNote:"do not expose"}},{id:"other",propertyId:"other",payload:{}}]);const result=await GET(new Request("https://test/api/audit/ledger?limit=9999"));const body=await result.json();expect(body.operationalEvents).toEqual([{id:"one",eventType:"GUEST_MOMENT_COMPLETED"}]);expect(mocks.events).toHaveBeenCalledWith({limit:300})});
