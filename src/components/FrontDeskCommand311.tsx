@@ -3,6 +3,8 @@
 import {manualReadinessStatus,hasPhysicalReadyProof} from "@/domain/manual-readiness-boundary";
 
 import {useEffect,useMemo,useState} from "react";
+import {useAccessSession} from "@/components/AccessGate";
+import {hasPermission} from "@/config/access/permissions";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
 import GuestIssueCapture311 from "@/components/GuestIssueCapture311";
@@ -38,6 +40,8 @@ const manualStatus=(input?:string):RoomMapStatus|null=>{const status=manualReadi
 const statusClass=(status:RoomMapStatus)=>status==="READY"?styles.ready:status==="OCCUPIED"?styles.occupied:status==="DIRTY"?styles.dirty:status==="CLEANING"?styles.cleaning:status==="INSPECTION_DUE"?styles.inspection:status==="AT_RISK"?styles.risk:status==="BLOCKED"?styles.blocked:styles.unknown;
 
 export default function FrontDeskCommand311(){
+ const {profile}=useAccessSession();
+ const canExecuteEventChecks=Boolean(profile&&hasPermission(profile,"EVENT_CHECKLIST_EXECUTE"));
  const {state,transitionTask,verifyTask,rejectTask,attachTaskEvidence,addAudit}=useHouseRuntime();
  const {state:tools}=useToolsRuntime();
  const [queue,setQueue]=useState<CloudbedsWorkQueue|null>(null);
@@ -55,7 +59,7 @@ export default function FrontDeskCommand311(){
  const [operatorName,setOperatorName]=useState("Front Desk");
  const sharedDate=queue?.date||state.operatingDate;
  const {work,setWork,sync:workSync}=useCloudbedsWorkState(sharedDate);
- const {state:eventChecks,commit:eventCheckCommit,sync:eventCheckSync}=useSharedState<Record<string,boolean>>(`frontdesk-programming-${state.operatingDate}`,{},`houseos-frontdesk-programming-${state.operatingDate}`,{normalize:normalizeChecks});
+ const {state:eventChecks,commit:eventCheckCommit,sync:eventCheckSync}=useSharedState<Record<string,boolean>>(`frontdesk-programming-${state.operatingDate}`,{},`houseos-frontdesk-programming-${state.operatingDate}`,{normalize:normalizeChecks,readOnly:!canExecuteEventChecks});
 
  useEffect(()=>{
   let active=true;
@@ -126,7 +130,7 @@ export default function FrontDeskCommand311(){
   catch(error){window.alert(error instanceof Error?error.message:"Could not report turnover defect.")}
   finally{setSavingBed(null)}
  };
- const toggleProgrammingCheck=(eventId:string,key:string)=>{void eventCheckCommit(current=>({...current,[`${eventId}:${key}`]:!current[`${eventId}:${key}`]}))};
+ const toggleProgrammingCheck=(eventId:string,key:string)=>{if(canExecuteEventChecks)void eventCheckCommit(current=>({...current,[`${eventId}:${key}`]:!current[`${eventId}:${key}`]}))};
 
  return <div className="page frontdesk311">
   <div className="pagehead"><div><div className="eyebrow">Front Desk · live operating command</div><h1>Front Desk</h1></div><div className="right">context → coverage → money → bed readiness → exceptions → house → guest moments<br/>{state.operatingDate} · Cloudbeds + House OS · {workSync.status}</div></div>
@@ -151,7 +155,7 @@ export default function FrontDeskCommand311(){
 
    <section className="card fd-checklist311"><div className="cardhead"><h3>Front Desk checklist</h3><span>{taskVerified}/{frontDeskTasks.length} VERIFIED</span></div><div className="fd-mini-progress311"><i style={{width:`${taskCompletion}%`}}/></div><div className="fd-task-list311">{frontDeskTasks.slice(0,12).map(task=><div className={`fd-task-row311 ${task.status.toLowerCase()}`} key={task.id}><button className="fd-check311" disabled={task.status==="SUBMITTED"||task.status==="VERIFIED"} onClick={()=>actTask(task)}>{task.status==="VERIFIED"?"✓":task.status==="SUBMITTED"?"↗":task.status==="IN_PROGRESS"?"→":task.status==="REJECTED"?"!":""}</button><div><b>{task.dueAt} · {task.title}</b><p>{task.desiredOutcome}</p><small>{task.owner} · {task.status.replaceAll("_"," ")}</small></div><div className="fd-row-actions311">{task.status==="IN_PROGRESS"&&["INSPECTION","FUNCTIONAL_TEST"].includes(task.evidencePolicy)&&<button className="btn" onClick={()=>{const note=window.prompt("Record the physical inspection or functional-test finding.");if(note)attachTaskEvidence(task.id,note);}}>Record evidence</button>}{task.status==="SUBMITTED"&&<><button className="btn" onClick={()=>rejectTask(task.id,"Acceptance criterion not achieved")}>Reject</button><button className="btn primary" onClick={()=>verifyTask(task.id)}>Verify</button></>}</div></div>)}{!frontDeskTasks.length&&<p className="fd-empty311">No Front Desk baseline checklist has been generated for today.</p>}</div></section>
 
-   <section className="card fd-programming311"><div className="cardhead"><h3>Activities + events · Front Desk execution</h3><span>{programming.length} PUBLISHED TODAY · CHECKS {eventCheckSync.status}</span></div><div className="fd-program-list311">{programming.map(item=>{const plan=tools.eventPlans.find(plan=>plan.eventId===item.id);return <div className="fd-program-card311" key={item.id}><div className="fd-program-head311"><div><span>{item.type}</span><b>{item.title}</b><small>{item.start}–{item.end} · {item.location} · {item.owner}</small></div><strong>{item.promise||plan?.guestPromise||"Guest promise not recorded"}</strong></div><div className="fd-program-checks311">{programmingChecklist.map(([key,label])=>{const checked=Boolean(eventChecks[`${item.id}:${key}`]);return <button type="button" className={checked?"done":""} onClick={()=>toggleProgrammingCheck(item.id,key)} key={key}><i>{checked?"✓":""}</i><span>{label}</span></button>})}</div></div>})}{!programming.length&&<p className="fd-empty311">No published Activity or Event today.</p>}</div><a className="fd-link311" href="/operations/events">Open Event Command →</a></section>
+   <section className="card fd-programming311"><div className="cardhead"><h3>Activities + events · Front Desk execution</h3><span>{programming.length} PUBLISHED TODAY · CHECKS {eventCheckSync.status}{!canExecuteEventChecks?" · VIEW ONLY":""}</span></div>{eventCheckSync.message&&<p role="status" className="fd-empty311">{eventCheckSync.message}</p>}<div className="fd-program-list311">{programming.map(item=>{const plan=tools.eventPlans.find(plan=>plan.eventId===item.id);return <div className="fd-program-card311" key={item.id}><div className="fd-program-head311"><div><span>{item.type}</span><b>{item.title}</b><small>{item.start}–{item.end} · {item.location} · {item.owner}</small></div><strong>{item.promise||plan?.guestPromise||"Guest promise not recorded"}</strong></div><div className="fd-program-checks311">{programmingChecklist.map(([key,label])=>{const checked=Boolean(eventChecks[`${item.id}:${key}`]);return <button type="button" className={checked?"done":""} disabled={!canExecuteEventChecks||eventCheckSync.status!=="SYNCED"} onClick={()=>toggleProgrammingCheck(item.id,key)} key={key}><i>{checked?"✓":""}</i><span>{label}</span></button>})}</div></div>})}{!programming.length&&<p className="fd-empty311">No published Activity or Event today.</p>}</div><a className="fd-link311" href="/operations/events">Open Event Command →</a></section>
 
    <section className="card fd-guest-care311"><div className="cardhead"><h3>Guest care</h3><span>{guestCases.length} OPEN CASE{guestCases.length===1?"":"S"}</span></div><div className={styles.guestAction}><GuestIssueCapture311 compact/></div><div className="fd-guest-list311">{guestCases.slice(0,7).map(item=><div className={`fd-guest-row311 severity-${item.severity}`} key={item.id}><div><b>{item.guest} · {item.category}</b><p>{item.detail}</p><small>{item.location?`${item.location} · `:""}{item.status.replaceAll("_"," ")} · guest owner {item.guestOwner} · ops {item.opsOwner}{item.followUpStatus==="DUE"?` · FOLLOW-UP ${item.followUpDue||"DUE"}`:""}</small></div><span>{item.severity.toUpperCase()}</span></div>)}{!guestCases.length&&<p className="fd-empty311">No open guest-care case is currently recorded.</p>}</div><a className="fd-link311" href="/operations/guest-care">Open Guest Care →</a></section>
 

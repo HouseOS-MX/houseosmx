@@ -1,10 +1,12 @@
 import {manualReadinessWriteError} from "@/domain/manual-readiness-boundary";
+import {frontDeskProgrammingScope,programmingChecksWriteError} from "@/domain/frontdesk-programming";
 /** Generic snapshot transport must never become a second command API. */
 export const serverOwnedHouseFields=new Set(["tasks","guestCases","handovers","developmentTaskArchive","auditTrail"]);
 const object=(value:unknown):Record<string,unknown>=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 
 export function sharedWriteBoundaryError(scope:string,before:unknown,after:unknown):string|null{
+ if(frontDeskProgrammingScope.test(scope))return programmingChecksWriteError(after);
  const previous=object(before),submitted=object(after);
  const canonicalScopes:Record<string,string>={access:"/api/auth/users",control:"/api/control/queue","guest-moments":"/api/guest-moments"};
  const path=canonicalScopes[scope]||(/^housekeeping-\d{4}-\d{2}-\d{2}$/.test(scope)?"/api/housekeeping/work":/^frontdesk-late-checkout-\d{4}-\d{2}-\d{2}$/.test(scope)?"/api/front-desk/late-checkout":null);

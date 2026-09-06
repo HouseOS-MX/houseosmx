@@ -1,4 +1,5 @@
 import {moneyWriteAllowed} from "@/server/money-write-policy";
+import {frontDeskProgrammingScope} from "@/domain/frontdesk-programming";
 import {serverOwnedHouseFields} from "@/server/shared-write-boundary";
 import {hasPermission,type AccessProfile,type Permission} from "@/config/access/permissions";
 
@@ -50,7 +51,7 @@ const canAny=(profile:AccessProfile,permissions:Permission[])=>permissions.some(
  * rejected by the server because two registries drift apart.
  */
 export function isAllowedSharedScope(scope:string){
-  return fixedSharedScopes.has(scope)||housekeepingScope.test(scope)||frontDeskLateCheckoutScope.test(scope);
+  return fixedSharedScopes.has(scope)||housekeepingScope.test(scope)||frontDeskLateCheckoutScope.test(scope)||frontDeskProgrammingScope.test(scope);
 }
 
 export function projectHouseState(value:unknown,profile:AccessProfile){
@@ -85,5 +86,6 @@ export function scopePermission(scope:string,mode:"READ"|"WRITE"="READ"):Permiss
   if(scope==="guest-moments")return"GUEST_MOMENTS_VIEW";
   if(housekeepingScope.test(scope))return"HOUSEKEEPING_VIEW";
   if(frontDeskLateCheckoutScope.test(scope))return mode==="WRITE"?"LATE_CHECKOUT_APPROVE":"DEPARTURES_VIEW";
+  if(frontDeskProgrammingScope.test(scope))return mode==="WRITE"?"EVENT_CHECKLIST_EXECUTE":"EVENTS_VIEW";
   return null;
 }
