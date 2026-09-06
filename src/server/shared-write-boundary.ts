@@ -1,3 +1,4 @@
+import {manualReadinessWriteError} from "@/domain/manual-readiness-boundary";
 /** Generic snapshot transport must never become a second command API. */
 export const serverOwnedHouseFields=new Set(["tasks","guestCases","handovers","developmentTaskArchive","auditTrail"]);
 const object=(value:unknown):Record<string,unknown>=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};
@@ -9,6 +10,7 @@ export function sharedWriteBoundaryError(scope:string,before:unknown,after:unkno
  const path=canonicalScopes[scope]||(/^housekeeping-\d{4}-\d{2}-\d{2}$/.test(scope)?"/api/housekeeping/work":/^frontdesk-late-checkout-\d{4}-\d{2}-\d{2}$/.test(scope)?"/api/front-desk/late-checkout":null);
  if(path&&!equal(previous,submitted))return `This state is server-owned. Use the canonical ${path} action path; metadata, evidence, actor identity and deletions are protected as well as status.`;
  if(scope==="house"){
+  const readinessError=manualReadinessWriteError(before,after);if(readinessError)return readinessError;
   for(const field of serverOwnedHouseFields){
    if(field==="auditTrail")continue; // Ignore UI activity notes; only server audit is authoritative.
    // Omission is a partial update, never deletion. Initial empty collections are harmless.
