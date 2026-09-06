@@ -1,7 +1,7 @@
 import type {CloudbedsGuestIntelligence,GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 import {getSharedDocument} from "@/server/house-store";
 const REF="ibpervapzxpkpxhuownv";
-export function previewGuestFixturesAllowed(env:NodeJS.ProcessEnv=process.env){
+export function previewGuestFixturesAllowed(env:Readonly<Record<string,string|undefined>>=process.env){
  return env.VERCEL_ENV==="preview"&&env.HOUSEOS_PREVIEW_ISOLATED==="true"&&env.HOUSEOS_PREVIEW_SUPABASE_REF===REF&&(env.SUPABASE_URL||env.NEXT_PUBLIC_SUPABASE_URL)==="https://"+REF+".supabase.co";
 }
 export async function readPreviewGuestFixture():Promise<CloudbedsGuestIntelligence|null>{
