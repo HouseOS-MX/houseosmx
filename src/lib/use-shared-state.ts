@@ -82,7 +82,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
     throw new SharedHttpError(response.status,body?.error||`Save failed (${response.status}).`);
    }
    return previous;
-  }catch(error){if(generation.current===current){failure(error);try{const latest=await read();if(generation.current===current){const normalized=latest.state===null?seedRef.current:optionsRef.current.normalize(latest.state);revision.current=latest.revision;stateRef.current=normalized;setState(normalized);}}catch{}}throw error;}
+  }catch(error){if(generation.current===current){commandFailure.current={status:error instanceof SharedHttpError?sharedFailureStatus(error.status):"OFFLINE",message:error instanceof Error?error.message:"Save failed."};failure(error);try{const latest=await read();if(generation.current===current){const normalized=latest.state===null?seedRef.current:optionsRef.current.normalize(latest.state);revision.current=latest.revision;stateRef.current=normalized;setState(normalized);}}catch{}}throw error;}
   finally{if(generation.current===current)saving.current=false;}
  }),[scope,readOnly,prepare,read,accept,failure]);
  useEffect(()=>{

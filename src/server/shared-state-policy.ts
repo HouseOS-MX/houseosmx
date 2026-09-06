@@ -54,6 +54,10 @@ export function isAllowedSharedScope(scope:string){
   return fixedSharedScopes.has(scope)||housekeepingScope.test(scope)||frontDeskLateCheckoutScope.test(scope)||frontDeskProgrammingScope.test(scope);
 }
 
+export function canReadHousekeepingWork(scope:string,profile:AccessProfile){
+ return housekeepingScope.test(scope)&&canAny(profile,["HOUSEKEEPING_VIEW","BED_READY_VERIFY","BED_READY_REJECT","INSPECTION_QUEUE_VIEW"]);
+}
+
 export function projectHouseState(value:unknown,profile:AccessProfile){
   if(profile.permissions==="ALL")return value;
   const source=object(value),projected:Record<string,unknown>={};

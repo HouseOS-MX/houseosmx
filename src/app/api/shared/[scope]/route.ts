@@ -9,7 +9,7 @@ import {authorizeToolsWrite} from "@/server/tools-write-policy";
 import {getSharedDocument,listAllUsers,saveSharedDocument,sessionUser} from "@/server/house-store";
 import {permissionDenied,resolvedAccessProfileForUser} from "@/server/access-control";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
-import {isAllowedSharedScope,mergeAuthorizedHouseState,projectHouseState,scopePermission} from "@/server/shared-state-policy";
+import {canReadHousekeepingWork,isAllowedSharedScope,mergeAuthorizedHouseState,projectHouseState,scopePermission} from "@/server/shared-state-policy";
 import {appendAuditLedger,changedTopLevelKeys} from "@/server/audit-ledger";
 import {preserveCanonicalPeopleIdentity} from "@/domain/people-identity-guard";
 export const runtime="nodejs";
@@ -21,6 +21,7 @@ async function authorize(scope:string,mode:"READ"|"WRITE"){
   const user=await actor();if(!user)return{user:null,profile:null,response:Response.json({error:"Unauthorized"},{status:401})};
   const profile=await resolvedAccessProfileForUser(user);if(!profile||!hasPropertyAccess(profile,PROPERTY_ID))return{user:null,profile:null,response:Response.json({error:"Property access required."},{status:403})};
   if(scope==="tools"&&mode==="READ"&&canReadOperationalTools(profile))return{user,profile,response:null};
+  if(mode==="READ"&&canReadHousekeepingWork(scope,profile))return{user,profile,response:null};
   const permission=scopePermission(scope,mode);if(permission&&!hasPermission(profile,permission))return{user:null,profile:null,response:permissionDenied(permission)};return{user,profile,response:null};
 }
 const project=(scope:string,state:unknown,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>)=>scope==="house"?projectHouseState(state,profile):state;

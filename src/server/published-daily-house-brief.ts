@@ -20,6 +20,7 @@ export type PublishedProgrammingItem={
  location:string;
  owner:string;
  standardTitle:string|null;
+ planPublished?:boolean;
  departmentWork:Array<{department:string;task:string}>;
 };
 
@@ -105,6 +106,7 @@ export function programmingFor(date:string,tools:Partial<ToolsState>):PublishedP
    location:event.location,
    owner:event.owner,
    standardTitle:standard?.title??null,
+   planPublished:Boolean(plan),
    departmentWork:work.filter(row=>{const key=row.department+":"+row.task.trim();if(seen.has(key))return false;seen.add(key);return true;}).map(row=>({department:row.department,task:row.task})),
   };
  });

@@ -1,8 +1,11 @@
 import {hasPermission,type AccessProfile,type Permission} from "@/config/access/permissions";
+import {isDeepStrictEqual} from "node:util";
 
 const object=(value:unknown):Record<string,unknown>=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};
 const rows=(value:unknown)=>Array.isArray(value)?value.map(object):[];
-const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+// Postgres jsonb reorders object keys in commit receipts. Compare the facts,
+// including array order, so an unchanged published policy is not a false edit.
+const same=isDeepStrictEqual;
 const policies:Record<string,readonly Permission[]>={
  scheduleStatus:["SCHEDULE_PUBLISH","SCHEDULE_UNPUBLISH"],scheduleAssignments:["SHIFT_CREATE","SHIFT_EDIT","SHIFT_DELETE","SHIFT_ASSIGN"],schedulePublications:["SCHEDULE_PUBLISH","SCHEDULE_UNPUBLISH"],
  people:[],retiredUserCodes:[], // canonical /api/people owns identity and capabilities

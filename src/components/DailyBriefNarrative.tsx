@@ -5,9 +5,9 @@ import {useHouseRuntime} from "@/components/HouseRuntime";
 import {guestMomentKey,type GuestMomentRecord} from "@/domain/guest-moments";
 import type {PublishedDailyHouseBrief} from "@/server/published-daily-house-brief";
 import styles from "./DailyBriefNarrative.module.css";
+import {activeBriefBirthdays} from "@/domain/daily-brief-guest-moments";
 
 type PartyContext={partySize:number|null;travelParty:"SOLO"|"PAIR"|"GROUP"|"UNKNOWN"};
-type BirthdayBriefGuest={reservationID:string;guestID:string|null;guestName:string;checkIn:string|null;checkOut:string|null;birthdayDate:string|null;birthdayInDays:number|null};
 
 const dateOnly=(value:string|null|undefined)=>value?.slice(0,10)||null;
 const firstName=(value:string)=>value.trim().split(/\s+/)[0]||value;
@@ -55,27 +55,7 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
  const roster=data?.coverage??[];
  const exceptions=data?.exceptions??[];
  const guestMoments=data?.guestMoments??{};
- const birthdayMoments=useMemo(()=>{
-  if(!brief)return[] as BirthdayBriefGuest[];
-  const nextDate=addDays(brief.date,1);
-  const map=new Map<string,BirthdayBriefGuest>();
-  for(const guest of brief.data.guests?.upcomingBirthdays??[]){
-   if(guest.birthdayInDays!==0&&guest.birthdayInDays!==1)continue;
-   const checkIn=dateOnly(guest.checkIn),checkOut=dateOnly(guest.checkOut);
-   if(checkIn&&checkIn>brief.date)continue;
-   if(checkOut&&checkOut<brief.date)continue;
-   map.set(guestMomentKey(guest.reservationID,guest.guestID,guest.guestName),guest);
-  }
-  for(const record of Object.values(brief.data.guestMoments)){
-   if(record.kind!=="BIRTHDAY")continue;
-   const birthdayDate=dateOnly(record.birthdayDate);
-   if(birthdayDate!==brief.date&&birthdayDate!==nextDate)continue;
-   const key=guestMomentKey(record.reservationID,record.guestID,record.guestName);
-   if(map.has(key))continue;
-   map.set(key,{reservationID:record.reservationID,guestID:record.guestID,guestName:record.guestName,checkIn:null,checkOut:null,birthdayDate,birthdayInDays:birthdayDate===brief.date?0:1});
-  }
-  return[...map.values()].sort((a,b)=>(a.birthdayInDays??9)-(b.birthdayInDays??9)||a.guestName.localeCompare(b.guestName));
- },[brief]);
+ const birthdayMoments=useMemo(()=>brief?activeBriefBirthdays(brief.date,brief.data.guests?.upcomingBirthdays??[],brief.data.guestMoments):[],[brief]);
  const countryCount=guests?.nationalities.countries.length??0;
  const countryUnknown=guests?.nationalities.unknownGuests??null;
  const dobUnknown=guests?.guestDataCoverage.dobUnknown??null;
@@ -88,7 +68,7 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
  for(const guest of birthdayMoments){
   const key=guestMomentKey(guest.reservationID,guest.guestID,guest.guestName),record=guestMoments[key],name=firstName(guest.guestName);
   if(guest.birthdayInDays===0){
-   if(record?.decision)commitments.push({label:`${name} birthday plan executed`,owner:record.decision.owner,by:record.decision.readyBy});
+   if(record?.decision)commitments.push({label:`${name} birthday plan ${record.status==="AUTHORIZED"?"executed":"reviewed for authorization"}`,owner:record.decision.owner,by:record.decision.readyBy});
    else commitments.push({label:`${name} birthday plan decided`,owner:"House Lead + Front Desk",by:"before this brief ends"});
   }else if(record?.decision)commitments.push({label:`${name} birthday plan`,owner:record.decision.owner,by:record.decision.readyBy});
   else commitments.push({label:`${name} birthday observation and recommendation`,owner:"Front Desk · assign one owner",by:"this evening"});
@@ -122,7 +102,7 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
       {guest.birthdayInDays===0?<>
        <p><strong>Today is {guest.guestName}’s birthday.</strong></p>
        {observations.length>0?<><p>Yesterday the team recorded <strong>{observations.length} observation{observations.length===1?"":"s"}</strong> to understand what would actually fit {name}.</p>{observations.map(row=><p key={row.id}>{row.label}</p>)}</>:<p>We reached the birthday without a human observation recorded. Do not compensate for that by guessing what {name} wants.</p>}
-       {record?.decision?<>
+       {record?.decision&&record.status!=="AUTHORIZED"?<p><strong>The birthday plan still needs authorization.</strong> House Lead: review the recorded plan and any required spend approval before assigning delivery.</p>:record?.decision?<>
         <p><strong>The observation phase is over. Today we execute the plan the team agreed.</strong></p>
         <p><strong>FACT:</strong> {record.decision.fact}</p>
         <p><strong>RECOMMENDATION:</strong> {record.decision.recommendation}</p>
@@ -158,7 +138,7 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
     <Section title="Programming today.">
      {programming.length?programming.map(item=><div className={styles.program} key={item.id}>
       <p><strong>{Number(item.start.slice(0,2))>=17?"Tonight":"Today"} we have {item.title}</strong>{item.location?` at ${item.location}`:""}.</p>
-      {item.standardTitle?<p>This is a standard Activity, so we are not redesigning it today. We execute the approved <strong>{item.standardTitle}</strong> standard.</p>:<p>There is no approved standard attached yet. <strong>{item.owner}</strong> owns confirming the operating plan before it starts.</p>}
+      {item.standardTitle?<p>Execute the approved <strong>{item.standardTitle}</strong> Activity standard.</p>:item.planPublished?<p><strong>{item.owner}</strong> owns executing the published event plan and confirming readiness before it starts.</p>:<p>The operating plan still needs confirmation. <strong>{item.owner}</strong> owns that review before it starts.</p>}
       {item.departmentWork.length>0&&<p>{item.departmentWork.map(row=><span className={styles.departmentLine} key={`${item.id}-${row.department}-${row.task}`}><strong>{row.department}:</strong> {row.task}</span>)}</p>}
       <p>If something in the standard cannot be executed, bring me the exception and your recommendation, not just the problem.</p>
      </div>):<p>I do not have an activity published for today. If something is actually happening, say it now and put it into House OS before we finish. Front Desk, Activities and Bar should leave this brief working from the same plan.</p>}
