@@ -41,6 +41,8 @@ jobs:
         run: npm run typecheck
       - name: Unit and acceptance tests
         run: npm test
+      - name: Guest Moments real-store fault injection
+        run: node scripts/audit/guest-moment-atomicity.mjs
       - name: Production build
         run: npm run build
       - name: Install pinned Chromium
@@ -98,6 +100,8 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f database/migrations/0017_atomic_shared_creation_and_requirement_identity.sql
           psql -X -v ON_ERROR_STOP=1 -f database/migrations/0018_atomic_shared_commands.sql
           psql -X -v ON_ERROR_STOP=1 -f database/migrations/0019_atomic_user_administration.sql
+          psql -X -v ON_ERROR_STOP=1 -f database/migrations/0016_requirement_relationships.sql
+          psql -X -v ON_ERROR_STOP=1 -f database/migrations/20260906073700_atomic_guest_moment_operation.sql
       - name: Prove concurrency, identity and database privilege invariants
         run: |
           mkdir -p ci-evidence
@@ -105,6 +109,7 @@ jobs:
           psql -X -A -t -c 'select version();' > ci-evidence/postgres-version.txt
           python3 scripts/audit/postgres-invariants.py | tee ci-evidence/postgres-invariants.txt
           python3 scripts/audit/postgres-account-invariants.py | tee ci-evidence/postgres-account-invariants.txt
+          python3 scripts/audit/postgres-guest-moment-invariants.py | tee ci-evidence/postgres-guest-moment-invariants.txt
       - name: Rehearse full disposable database dump and restore
         env:
           HOUSEOS_PG_CONTAINER: ${{ job.services.postgres.id }}
@@ -160,5 +165,6 @@ jobs:
           path: ci-evidence/
           retention-days: 7
           if-no-files-found: error
+
 
 

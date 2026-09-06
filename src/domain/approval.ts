@@ -1,7 +1,7 @@
 import type {Permission,Position} from "@/config/access/permissions";
 
-export type ApprovalStatus="REQUESTED"|"PENDING"|"APPROVED"|"DECLINED"|"ESCALATED";
-export type ApprovalEventType="REQUESTED"|"PENDING"|"APPROVED"|"DECLINED"|"ESCALATED";
+export type ApprovalStatus="REQUESTED"|"PENDING"|"APPROVED"|"DECLINED"|"ESCALATED"|"SUPERSEDED";
+export type ApprovalEventType="REQUESTED"|"PENDING"|"APPROVED"|"DECLINED"|"ESCALATED"|"SUPERSEDED";
 
 export type ApprovalAuthorityStep={
   label:string;
@@ -63,28 +63,28 @@ export function createApproval(input:CreateApprovalInput):Approval{
 }
 
 export function markApprovalPending(approval:Approval,actor:Actor,at:string,note?:string):Approval{
-  if(["APPROVED","DECLINED"].includes(approval.status))return approval;
+  if(["APPROVED","DECLINED","SUPERSEDED"].includes(approval.status))return approval;
   return{...approval,status:"PENDING",events:[...approval.events,event(approval.id,"PENDING",actor,at,approval.authorityIndex,note)]};
 }
 
 export function approveApproval(approval:Approval,actor:Actor,at:string,note?:string):Approval{
-  if(["APPROVED","DECLINED"].includes(approval.status))return approval;
+  if(["APPROVED","DECLINED","SUPERSEDED"].includes(approval.status))return approval;
   return{...approval,status:"APPROVED",decidedAt:at,decidedBy:actor,decisionNote:note?.trim()||undefined,policyGap:undefined,events:[...approval.events,event(approval.id,"APPROVED",actor,at,approval.authorityIndex,note)]};
 }
 
 export function declineApproval(approval:Approval,actor:Actor,at:string,note?:string):Approval{
-  if(["APPROVED","DECLINED"].includes(approval.status))return approval;
+  if(["APPROVED","DECLINED","SUPERSEDED"].includes(approval.status))return approval;
   return{...approval,status:"DECLINED",decidedAt:at,decidedBy:actor,decisionNote:note?.trim()||undefined,events:[...approval.events,event(approval.id,"DECLINED",actor,at,approval.authorityIndex,note)]};
 }
 
 export function approvalNeedsEscalation(approval:Approval,now:string|Date){
-  if(["APPROVED","DECLINED"].includes(approval.status)||!approval.dueAt)return false;
+  if(["APPROVED","DECLINED","SUPERSEDED"].includes(approval.status)||!approval.dueAt)return false;
   const due=Date.parse(approval.dueAt),current=now instanceof Date?now.getTime():Date.parse(now);
   return Number.isFinite(due)&&Number.isFinite(current)&&current>=due;
 }
 
 export function escalateApproval(approval:Approval,actor:Actor,at:string,note?:string,nextDueAt?:string|null):Approval{
-  if(["APPROVED","DECLINED"].includes(approval.status))return approval;
+  if(["APPROVED","DECLINED","SUPERSEDED"].includes(approval.status))return approval;
   const nextIndex=approval.authorityIndex+1;
   if(nextIndex>=approval.authorityChain.length){
     return{...approval,status:"ESCALATED",escalatedAt:at,policyGap:"AUTHORITY_FALLBACK_UNDEFINED",events:[...approval.events,event(approval.id,"ESCALATED",actor,at,approval.authorityIndex,note||"No further approved authority fallback is configured.")]};
@@ -102,4 +102,11 @@ export function escalateApproval(approval:Approval,actor:Actor,at:string,note?:s
 }
 
 export function currentApprovalAuthority(approval:Approval){return approval.authorityChain[approval.authorityIndex]??null;}
-export function approvalIsOpen(approval:Approval){return !["APPROVED","DECLINED"].includes(approval.status);}
+export function approvalIsOpen(approval:Approval){return !["APPROVED","DECLINED","SUPERSEDED"].includes(approval.status);}
+
+/** A superseded request is terminal and can no longer grant authority. */
+export function supersedeApproval(approval:Approval,actor:Actor,at:string,note?:string):Approval{
+ if(!approvalIsOpen(approval))return approval;
+ return{...approval,status:"SUPERSEDED",decidedAt:at,decidedBy:actor,decisionNote:note,events:[...approval.events,event(approval.id,"SUPERSEDED",actor,at,approval.authorityIndex,note)]};
+}
+

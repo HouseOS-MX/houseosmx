@@ -1,3 +1,6 @@
+import {isDeepStrictEqual} from "node:util";
+import type {RequirementWrite} from "@/server/operation-context";
+import {requirementFromRow,requirementRow} from "@/server/binding-store";
 import {prepareSharedCommit,type SharedWrite,type CommitEvent,type PreparedEvent} from "@/server/shared-commit";
 import {DatabaseSync} from "node:sqlite";
 import {createHash,randomBytes,randomUUID,scryptSync,timingSafeEqual} from "node:crypto";
@@ -62,7 +65,7 @@ function insertCommitEvent(db:DatabaseSync,event:PreparedEvent){
  db.prepare("INSERT INTO houseos_operational_events(id,occurred_at,property_id,event_type,source,source_ref,entity_type,entity_id,requirement_id,person_id,actor,correlation_id,payload_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)").run(event.id,event.occurredAt,event.propertyId,event.eventType,event.source,event.sourceRef||null,event.entityType,event.entityId,event.requirementId||null,event.personId||null,event.actor,event.correlationId||null,JSON.stringify(event.payload));
 }
 
-export function saveSharedDocuments(writes:readonly SharedWrite[],updatedBy:string,events:readonly CommitEvent[]=[]){
+export function saveSharedDocuments(writes:readonly SharedWrite[],updatedBy:string,events:readonly CommitEvent[]=[],requirements:readonly RequirementWrite[]=[]){
  const prepared=prepareSharedCommit(writes,updatedBy,events),db=openDatabase(),stamp=new Date().toISOString();
  db.exec("BEGIN IMMEDIATE");
  try{
@@ -72,6 +75,18 @@ export function saveSharedDocuments(writes:readonly SharedWrite[],updatedBy:stri
    if(Number(row?.revision||0)!==write.expectedRevision){
     db.exec("ROLLBACK");return{ok:false as const,conflictScope:write.scope,current:getSharedDocument(write.scope)};
    }
+  }
+  for(const write of requirements){
+   const row=db.prepare("SELECT * FROM houseos_requirements WHERE requirement_key=?").get(write.key) as Parameters<typeof requirementFromRow>[0]|undefined;
+   const current=row?requirementFromRow(row):null;
+   if(!isDeepStrictEqual(current,write.expected)){db.exec("ROLLBACK");return{ok:false as const,conflictScope:"requirement:"+write.key,current:null};}
+  }
+  for(const write of requirements){if(!write.state)continue;
+   const row=requirementRow(write.state),columns=Object.keys(row) as (keyof typeof row)[];
+   if(row.requirement_key!==write.key||(write.expected&&row.id!==write.expected.id))throw new Error("Requirement identity cannot change.");
+   const jsonColumns=new Set(["related_requirement_ids","policy_json","evidence_ids","verification_json"]);
+   const values=columns.map(column=>{const value=row[column];return value===null?null:jsonColumns.has(column)?JSON.stringify(value):value as string;});
+   db.prepare(`INSERT INTO houseos_requirements(${columns.join(",")}) VALUES(${columns.map(()=>"?").join(",")}) ON CONFLICT(requirement_key) DO UPDATE SET ${columns.filter(column=>column!=="id"&&column!=="requirement_key").map(column=>`${column}=excluded.${column}`).join(",")}`).run(...values);
   }
   const documents:SharedDocument[]=[];
   for(const write of writes){
@@ -92,3 +107,4 @@ export function saveSharedDocument(scope:string,state:unknown,expectedRevision:n
  const result=saveSharedDocuments([{scope,state,expectedRevision}],updatedBy);
  return result.ok?{ok:true as const,document:result.documents[0]}:{ok:false as const,current:result.current};
 }
+
