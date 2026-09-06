@@ -24,7 +24,7 @@ export async function POST(request:Request){
   }
   const id=text(row.id);if(!id)return Response.json({ok:false,error:"Guest case ID is required."},{status:400});
   if(action==="START_CARE"||action==="ROUTE_OPERATIONAL_CAUSE"||action==="MARK_OPERATIONAL_RESTORED"){
-   if(!any(access.profile,["GUEST_CASE_EDIT","SHIFT_EXECUTION"]))return permissionDenied("SHIFT_EXECUTION");
+   if(!any(access.profile,["GUEST_CASE_EDIT"])&&!(any(access.profile,["GUEST_CASE_VIEW","GUEST_VIEW"])&&any(access.profile,["SHIFT_EXECUTION"])))return permissionDenied("SHIFT_EXECUTION");
    const lifecycleAction:GuestRecoveryAction=action==="START_CARE"?{type:"START_CARE"}:action==="ROUTE_OPERATIONAL_CAUSE"?{type:"ROUTE_OPERATIONAL_CAUSE"}:{type:"MARK_OPERATIONAL_RESTORED",note:text(row.note),followUpDue:text(row.followUpDue)};const caseRecord=await actOnGuestCase(id,lifecycleAction,access.user);return Response.json({ok:true,caseRecord},{headers:{"cache-control":"no-store"}});
   }
   if(action==="COMPLETE_FOLLOW_UP"){
