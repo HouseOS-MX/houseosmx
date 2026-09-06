@@ -10,7 +10,7 @@ async function authenticateOwner(page){
  await page.context().addCookies([{name:"houseos_session",value:token,url:"http://127.0.0.1:3000",httpOnly:true,sameSite:"Lax"}]);
 }
 async function getShared(page,scope){const response=await page.request.get(`/api/shared/${scope}`,{headers:{"cache-control":"no-store"}});expect(response.ok()).toBeTruthy();return response.json()}
-async function putShared(page,scope,envelope,state){const response=await page.request.put(`/api/shared/${scope}`,{data:{state,expectedRevision:envelope.revision}});expect(response.ok()).toBeTruthy();return response.json()}
+async function putShared(page,scope,envelope,state){const response=await page.request.put(`/api/shared/${scope}`,{data:{state,expectedRevision:envelope.revision}});expect(response.ok(),await response.text()).toBeTruthy();return response.json()}
 async function initialize(page){await page.goto("/operations");await expect.poll(async()=>Boolean((await getShared(page,"tools")).state),{timeout:15_000}).toBe(true)}
 
 test("W3.5 bathroom blocker requires repair plus physical re-verification",async({page})=>{
@@ -37,13 +37,13 @@ test("W3.5 bathroom blocker requires repair plus physical re-verification",async
  toolsEnvelope=await putShared(page,"tools",toolsEnvelope,{maintenanceTickets:toolsEnvelope.state.maintenanceTickets.map(row=>row.id===ticketId?{...row,status:"DIAGNOSING"}:row)});
  toolsEnvelope=await putShared(page,"tools",toolsEnvelope,{maintenanceTickets:toolsEnvelope.state.maintenanceTickets.map(row=>row.id===ticketId?{...row,status:"SUBMITTED",outcome:"Exposed conductor isolated and repaired; circuit function tested."}:row)});
  expect(toolsEnvelope.state.maintenanceTickets.find(t=>t.id===ticketId).submittedById).toBeTruthy();
- const lead=await independentActor(page,'73','E2E Maintenance Verifier',['TOOLS_MAINTENANCE','MAINTENANCE_VERIFY','MAINTENANCE_VIEW']);
+ const lead=await independentActor(page,'73','E2E Maintenance Verifier',['TOOLS','MAINTENANCE_VERIFY','MAINTENANCE_VIEW']);
  try{
   const leadEnvelope=await getShared(lead.page,'tools');
   await putShared(lead.page,'tools',leadEnvelope,{maintenanceTickets:leadEnvelope.state.maintenanceTickets.map(row=>row.id===ticketId?{...row,status:'VERIFIED',verification:'Independent test confirms insulated conductor and safe bathroom.'}:row)});
  }finally{await lead.context.close();}
 
  const verified=await page.request.post("/api/housekeeping/condition",{data:{action:"VERIFY",requirementId:reported.condition.id,note:"Re-inspected after repair: dry, safe and fully functional"}});
- expect(verified.ok()).toBeTruthy();const body=await verified.json();expect(body.ok).toBe(true);expect(body.requirement.status).toBe("VERIFIED");
+ expect(verified.ok(),await verified.text()).toBeTruthy();const body=await verified.json();expect(body.ok).toBe(true);expect(body.requirement.status).toBe("VERIFIED");
  expect(body.requirement.verification.verifiedBy).toBe("E2E Owner");
 });
