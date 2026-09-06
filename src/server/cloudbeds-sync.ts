@@ -1,3 +1,4 @@
+import {readPreviewGuestFixture} from "@/server/preview-guest-fixtures";
 import {getCanonicalData,canonicalStatus} from "@/server/canonical-data";
 import {getCloudbedsTodaySnapshot,type CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {getCloudbedsFinancialPulse,type CloudbedsFinancialPulse} from "@/server/cloudbeds-finance";
@@ -32,6 +33,8 @@ export async function getCanonicalCloudbedsFinance(force=false){
 }
 
 export async function getCanonicalCloudbedsGuests(force=false){
+  const fixture=await readPreviewGuestFixture();
+  if(fixture)return{data:fixture,sync:{domain:GUEST_DOMAIN,source:"SYNTHETIC_PREVIEW",scope:"preview-rehearsal:guest-moments",revision:0,syncedAt:fixture.asOf,serviceDate:fixture.date,freshness:"LIVE" as const,ageMs:0,attempts:0}};
   return getCanonicalData<CloudbedsGuestIntelligence>({domain:GUEST_DOMAIN,source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:60_000,staleIfErrorMs:15*60_000,force,serviceDate,loader:()=>getCloudbedsGuestIntelligence({enrichHistory:true})});
 }
 
