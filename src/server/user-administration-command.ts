@@ -33,7 +33,7 @@ export async function administerUser(mode:"CREATE"|"UPDATE"|"BOOTSTRAP",actorId:
  if(mode==="CREATE")require("USER_CREATE");
  if(mode==="UPDATE"){
   if(body.displayName!==undefined)require("USER_EDIT");if(body.role!==undefined)require("USER_ROLE_CHANGE");if(body.pin!==undefined)require("USER_PIN_RESET");
-  if(body.active!==undefined&&body.active!==target!.active){require(body.active?"USER_REACTIVATE":"USER_SUSPEND");if(!body.active&&actorId===target!.id)throw new AccountCommandError("You cannot suspend your own active session.");}
+  if(body.active!==undefined){require(body.active?"USER_REACTIVATE":"USER_SUSPEND");if(!body.active&&actorId===target!.id)throw new AccountCommandError("You cannot suspend your own active session.");}
   if(body.userCode!==undefined&&body.userCode!==target!.userCode)throw new AccountCommandError("Permanent User Codes cannot be changed.");
  }
  if(mode!=="BOOTSTRAP"){

@@ -24,6 +24,9 @@ describe("real account transactions and session revocation",()=>{
   await expect(administerUser("UPDATE",secondId,{userId:ownerId,pin:"9999"})).rejects.toMatchObject({status:403});
   await expect(administerUser("UPDATE",secondId,{userId:ownerId})).rejects.toMatchObject({status:400});
  });
+ it("a no-op active field still requires account authority before session revocation",async()=>{
+  await expect(administerUser("UPDATE",secondId,{userId:secondId,active:true})).rejects.toMatchObject({status:403});
+ });
  it("revokes existing sessions atomically with PIN and access changes",async()=>{
   const old=await authenticateSession("02","1357");expect(old).toBeTruthy();expect(await sessionUser(old!.session.token)).toBeTruthy();
   await administerUser("UPDATE",ownerId,{userId:secondId,pin:"5678"});expect(await sessionUser(old!.session.token)).toBeNull();expect(await authenticateSession("02","1357")).toBeNull();expect(await authenticateSession("02","5678")).toBeTruthy();

@@ -1,0 +1,13 @@
+import {describe,expect,it} from "vitest";
+import {assertDeploymentBoundary,assertIntegrationSecretAccess,HOUSEOS_PRODUCTION_DATABASE_REF,HOUSEOS_DEPLOYED_PROPERTY} from "@/config/deployment-boundary";
+const preview=()=>({VERCEL_ENV:"preview",HOUSEOS_PREVIEW_ISOLATED:"true",HOUSEOS_PREVIEW_SUPABASE_REF:"isolated-test-project",SUPABASE_URL:"https://isolated-test-project.supabase.co"});
+describe("single-property and preview containment",()=>{
+ it("preserves the existing property and local synthetic execution",()=>{expect(()=>assertDeploymentBoundary({})).not.toThrow();expect(()=>assertDeploymentBoundary({CLOUDBEDS_PROPERTY_ID:HOUSEOS_DEPLOYED_PROPERTY,HOUSEOS_PROPERTY_ID:HOUSEOS_DEPLOYED_PROPERTY})).not.toThrow();});
+ it("refuses a second or contradictory property rather than pretending tenant isolation",()=>{expect(()=>assertDeploymentBoundary({CLOUDBEDS_PROPERTY_ID:"other"})).toThrow(/single property/);expect(()=>assertDeploymentBoundary({HOUSEOS_PROPERTY_ID:"other"})).toThrow(/single property/);});
+ it("does not treat a boolean isolation flag as proof of a separate database",()=>{expect(()=>assertDeploymentBoundary({VERCEL_ENV:"preview",HOUSEOS_PREVIEW_ISOLATED:"true"})).toThrow(/separate/);});
+ it("refuses the known production database in previews",()=>{expect(()=>assertDeploymentBoundary({...preview(),HOUSEOS_PREVIEW_SUPABASE_REF:HOUSEOS_PRODUCTION_DATABASE_REF,SUPABASE_URL:`https://${HOUSEOS_PRODUCTION_DATABASE_REF}.supabase.co`})).toThrow(/production/);});
+ it("checks public and server URLs, so a second inherited URL cannot point at production",()=>{expect(()=>assertDeploymentBoundary({...preview(),NEXT_PUBLIC_SUPABASE_URL:`https://${HOUSEOS_PRODUCTION_DATABASE_REF}.supabase.co`})).toThrow(/Every preview/);});
+ it("rejects live direct integration credentials even with isolated storage",()=>{for(const key of ["CLOUDBEDS_API_KEY","CLOUDBEDS_ACCOUNTING_TOKEN","PARROT_API_KEY","DIAMO_API_KEY","WHISTLE_WEBHOOK_SECRET","OPENAI_API_KEY"])expect(()=>assertDeploymentBoundary({...preview(),[key]:"synthetic-non-secret"})).toThrow(/credentials/);});
+ it("accepts a distinct preview database without direct or Vault production sources",()=>{expect(()=>assertDeploymentBoundary(preview())).not.toThrow();expect(()=>assertIntegrationSecretAccess(preview())).toThrow(/Vault/);});
+ it("rejects URL userinfo, ports, paths and look-alike hostnames",()=>{for(const url of ["https://isolated-test-project.supabase.co.evil.example","https://user@isolated-test-project.supabase.co","https://isolated-test-project.supabase.co:444","https://isolated-test-project.supabase.co/other"])expect(()=>assertDeploymentBoundary({...preview(),SUPABASE_URL:url})).toThrow(/Every preview/);});
+});
