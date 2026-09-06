@@ -95,6 +95,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f database/migrations/0002_runtime_infrastructure.sql
           psql -X -v ON_ERROR_STOP=1 -f database/migrations/0006_binding_layer.sql
           psql -X -v ON_ERROR_STOP=1 -f database/migrations/0017_atomic_shared_creation_and_requirement_identity.sql
+          psql -X -v ON_ERROR_STOP=1 -f database/migrations/0018_atomic_shared_commands.sql
       - name: Prove concurrency, identity and database privilege invariants
         run: |
           mkdir -p ci-evidence

@@ -1,3 +1,4 @@
+import {prepareSharedCommit,type SharedWrite,type CommitEvent} from "@/server/shared-commit";
 import {createHash,randomBytes,randomUUID,scryptSync,timingSafeEqual} from "node:crypto";
 import * as sqlite from "@/server/house-db";
 import {withRetry} from "@/server/retry";
@@ -37,5 +38,16 @@ export async function createSession(userId:string){if(!remoteConfig())return sql
 export async function destroySession(token:string|undefined){if(!remoteConfig()){sqlite.destroySession(token);return;}if(!token)return;await remoteRequest(`houseos_sessions?token_hash=eq.${encodeURIComponent(sha256(token))}`,{method:"DELETE"});}
 export async function sessionUser(token:string|undefined){if(!remoteConfig())return sqlite.sessionUser(token);if(!token)return null;const tokenHash=sha256(token),now=new Date().toISOString();const sessions=await remoteRequest<RemoteSessionRow[]>(`houseos_sessions?select=user_id,expires_at&token_hash=eq.${encodeURIComponent(tokenHash)}&limit=1`);const session=sessions[0];if(!session)return null;if(session.expires_at<=now){await remoteRequest(`houseos_sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`,{method:"DELETE"});return null;}const users=await remoteRequest<RemoteUserRow[]>(`houseos_users?select=*&id=eq.${encodeURIComponent(session.user_id)}&active=eq.true&limit=1`);return users[0]?publicUser(users[0]):null;}
 export async function getSharedDocument(scope:string):Promise<SharedDocument|null>{if(!remoteConfig())return projectSharedDocument(scope,sqlite.getSharedDocument(scope));const rows=await remoteRequest<RemoteDocumentRow[]>(`houseos_shared_documents?select=*&scope=eq.${encodeURIComponent(scope)}&limit=1`);const row=rows[0];if(!row)return null;return projectSharedDocument(scope,{scope:row.scope,revision:Number(row.revision),state:row.state_json,updatedAt:row.updated_at,updatedBy:row.updated_by});}
-export async function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string){if(!remoteConfig())return sqlite.saveSharedDocument(scope,state,expectedRevision,updatedBy);const result=await remoteRequest<{ok:boolean;current?:SharedDocument|null;document?:SharedDocument}>("rpc/houseos_save_shared_document",{method:"POST",body:JSON.stringify({p_scope:scope,p_state:state,p_expected_revision:expectedRevision,p_updated_by:updatedBy})});if(!result.ok)return{ok:false as const,current:result.current??null};if(!result.document)throw new Error("Managed database returned no shared document.");return{ok:true as const,document:result.document};}
+export async function saveSharedDocuments(writes:readonly SharedWrite[],updatedBy:string,events:readonly CommitEvent[]=[]){
+ const prepared=prepareSharedCommit(writes,updatedBy,events);
+ if(!remoteConfig())return sqlite.saveSharedDocuments(writes,updatedBy,prepared);
+ const result=await remoteRequest<{ok:boolean;conflictScope?:string;current?:SharedDocument|null;documents?:SharedDocument[]}>("rpc/houseos_commit_shared_documents",{method:"POST",body:JSON.stringify({p_writes:writes,p_events:prepared,p_updated_by:updatedBy})});
+ if(!result.ok)return{ok:false as const,conflictScope:result.conflictScope||"",current:result.current??null};
+ if(!result.documents||result.documents.length!==writes.filter(write=>!write.assertOnly).length)throw new Error("Managed transaction returned incomplete commit receipts.");
+ return{ok:true as const,documents:result.documents};
+}
+export async function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string){
+ const result=await saveSharedDocuments([{scope,state,expectedRevision}],updatedBy);
+ return result.ok?{ok:true as const,document:result.documents[0]}:{ok:false as const,current:result.current};
+}
 export async function storageHealth(){const mode=storageMode(),started=Date.now();try{await countUsers();return{ok:true,mode,latencyMs:Date.now()-started,managed:mode==="supabase"};}catch(error){return{ok:false,mode,latencyMs:Date.now()-started,managed:mode==="supabase",error:error instanceof Error?error.message:"Storage unavailable"};}}

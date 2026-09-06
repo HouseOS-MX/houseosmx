@@ -4,9 +4,10 @@ import {randomUUID} from "node:crypto";
 import type {RuntimeState,TaskInstance} from "@/domain/types";
 import {applyTaskExecution,TaskExecutionError,type TaskExecutionInput,type TaskActor} from "@/domain/task-execution";
 import {hasPropertyAccess} from "@/config/access/permissions";
-import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
+import {getSharedDocument,saveSharedDocuments} from "@/server/house-store";
 import {getRequirementDetail,getRequirementQueue} from "@/server/requirement-engine";
-import {appendOperationalEvent} from "@/server/binding-store";
+import {workStartClockWrite,WORK_LIFECYCLE_SCOPE} from "@/server/work-start-commit";
+import type {SharedWrite} from "@/server/shared-commit";
 import {deployedPropertyId} from "@/server/api-authorization";
 
 export async function executeTask(taskId:string,input:TaskExecutionInput,actor:TaskActor){
@@ -41,15 +42,17 @@ export async function executeTask(taskId:string,input:TaskExecutionInput,actor:T
   }
   const effective:TaskInstance=requirement?{...task,assignedPersonId:requirement.assignedPersonId}:task;
   const next=applyTaskExecution(effective,command,actor,at);
-  // Task and local audit history commit together; the external event ledger remains
-  // a separate projection and its failure is returned explicitly, never hidden.
+  // Work, response clocks and permanent semantic history share one commit.
   const audit={id:randomUUID(),time:at,occurredAt:at,type:`TASK_${input.action}`,actor:actor.name,source:"HOUSE_OS",entityType:"TASK",entityId:taskId,record:`${task.title}: ${task.status} → ${next.status}`,before:{status:task.status},after:{status:next.status,actorId:actor.id}};
-  const saved=await saveSharedDocument("house",{...state,tasks:state.tasks.map(row=>row.id===taskId?next:row),auditTrail:[audit,...(state.auditTrail||[])]},doc.revision,actor.name);
+  const writes:SharedWrite[]=[{scope:"house",state:{...state,tasks:state.tasks.map(row=>row.id===taskId?next:row),auditTrail:[audit,...(state.auditTrail||[])]},expectedRevision:doc.revision}];
+  if(input.action==="START"&&requirement){
+   const clockWrite=workStartClockWrite(await getSharedDocument(WORK_LIFECYCLE_SCOPE),requirement.id,actor.name,at);
+   if(clockWrite)writes.push(clockWrite);
+  }
+  const saved=await saveSharedDocuments(writes,actor.name,[{id:audit.id,occurredAt:at,propertyId,eventType:`TASK_${input.action}`,source:"HOUSE_OS",entityType:"TASK",entityId:taskId,requirementId:task.requirementId,actor:actor.name,personId:actor.personId||actor.id,payload:{previousStatus:task.status,status:next.status,actorUserId:actor.id,evidenceIds:next.evidence||[],acceptedCriteria:next.acceptedCriteria||[]}}]);
   if(!saved.ok)continue;
-  let auditWarning:string|undefined;
-  try{await appendOperationalEvent({id:audit.id,occurredAt:at,propertyId,eventType:`TASK_${input.action}`,source:"HOUSE_OS",entityType:"TASK",entityId:taskId,requirementId:task.requirementId,actor:actor.name,personId:actor.personId||actor.id,payload:{previousStatus:task.status,status:next.status,actorUserId:actor.id,evidenceIds:next.evidence||[],acceptedCriteria:next.acceptedCriteria||[]}});}catch{auditWarning="Task saved with local audit; operational event projection requires retry.";}
   let projectionWarning:string|undefined;try{await getRequirementQueue();}catch{projectionWarning="Task saved; Requirement projection is temporarily unavailable.";}
-  return{task:next,revision:saved.document.revision,auditWarning,projectionWarning};
+  return{task:next,revision:saved.documents.find(document=>document.scope==="house")!.revision,projectionWarning};
  }
  throw new TaskExecutionError("Work changed on another device. Refresh and retry.");
 }

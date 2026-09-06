@@ -37,3 +37,28 @@ for role in ['anon','authenticated']:
 result=json.loads(sql("set role service_role; select public.houseos_save_shared_document('allowed','{}',0,'service');"))
 assert result['ok']
 print('PASS: 20 concurrent first-write races; canonical identity/age; immutable provenance; anon/authenticated denial; service-role success.')
+
+# Multi-document command atomicity, including semantic-event insertion failure.
+def commit(writes, events=None):
+    w=json.dumps(writes).replace("'", "''");e=json.dumps(events or []).replace("'", "''")
+    return json.loads(sql(f"select public.houseos_commit_shared_documents('{w}'::jsonb,'{e}'::jsonb,'CI writer')"))
+def write(scope, revision, value): return {'scope':scope,'expectedRevision':revision,'state':value}
+event={'id':'33333333-3333-4333-8333-333333333333','occurredAt':'2026-09-05T18:00:00Z','propertyId':'8335835769864192','eventType':'CI_COMMAND','source':'CI','entityType':'TASK','entityId':'ci-task','actor':'CI writer','payload':{'status':'IN_PROGRESS'}}
+assert commit([write('cmd-work',0,{'status':'IN_PROGRESS'}),write('cmd-clocks',0,{'firstActionAt':'2026-09-05T18:00:00Z'})],[event])['ok']
+assert not commit([write('cmd-work',1,{'status':'VERIFIED'}),write('cmd-clocks',0,{})])['ok']
+assert sql("select state_json->>'status' from public.houseos_shared_documents where scope='cmd-work'")=='IN_PROGRESS'
+# Duplicate event identity forces transaction rollback, even after both writes.
+try: commit([write('cmd-work',1,{'status':'VERIFIED'}),write('rollback-create',0,{})],[event])
+except RuntimeError: pass
+else: raise AssertionError('Duplicate event did not reject atomic commit')
+assert sql("select revision from public.houseos_shared_documents where scope='cmd-work'")=='1'
+assert sql("select count(*) from public.houseos_shared_documents where scope='rollback-create'")=='0'
+# A read assertion does not write or increment the checked document.
+assert commit([{'scope':'cmd-work','expectedRevision':1,'assertOnly':True},write('cmd-check',0,{})])['ok']
+assert sql("select revision from public.houseos_shared_documents where scope='cmd-work'")=='1'
+assert not commit([{'scope':'cmd-work','expectedRevision':0,'assertOnly':True},write('cmd-check',1,{})])['ok']
+for role in ['anon','authenticated']:
+    try: sql(f"set role {role}; select public.houseos_commit_shared_documents('[{{\"scope\":\"unauthorized\",\"expectedRevision\":0,\"state\":{{}}}}]','[]','forged')")
+    except RuntimeError: pass
+    else: raise AssertionError(f'{role} gained atomic command authority')
+print('PASS: multi-document commit; stale read assertion; conflict rollback; event failure rollback; private RPC privileges.')
