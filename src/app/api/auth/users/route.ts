@@ -1,13 +1,11 @@
+import {administerUser,AccountCommandError} from "@/server/user-administration-command";
 import {cookies} from "next/headers";
-import {createUser,getSharedDocument,listAllUsers,resetUserPin,sessionUser,updateUserProfile} from "@/server/house-store";
+import {getSharedDocument,listAllUsers,sessionUser} from "@/server/house-store";
 import {permissionDenied,userHasPermissionResolved,resolvedAccessProfileForUser} from "@/server/access-control";
-import {setUserAccessAssignment,listUserAccessAssignments,getUserAccessAssignment} from "@/server/access-assignments";
+import {listUserAccessAssignments} from "@/server/access-assignments";
 import {allPermissions,positions,type Permission,type PropertyScope,type Position} from "@/config/access/permissions";
-import {appendAuditLedger} from "@/server/audit-ledger";
-import {wouldRemoveLastAdministrator} from "@/server/admin-safety";
-import {autoBindExactName,canonicalPersonForUser,listCanonicalPeople} from "@/server/person-model";
+import {canonicalPersonForUser,listCanonicalPeople} from "@/server/person-model";
 import type {ToolsState} from "@/domain/tools";
-import {effectiveSelection,userAdministrationBoundary} from "@/domain/user-administration";
 export const runtime="nodejs";
 async function current(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
 async function requirePermission(actor:NonNullable<Awaited<ReturnType<typeof current>>>,permission:Permission){return await userHasPermissionResolved(actor,permission)?null:permissionDenied(permission)}
@@ -15,32 +13,11 @@ const validPermissions=(value:unknown):value is "ROLE_DEFAULT"|"ALL"|Permission[
 const validProperties=(value:unknown):value is PropertyScope=>value==="ALL"||(Array.isArray(value)&&value.every(p=>typeof p==="string"&&Boolean(p.trim())));
 async function nextIdentityCode(){const [users,people,tools]=await Promise.all([listAllUsers(),listCanonicalPeople(),getSharedDocument("tools")]);const state=tools?.state&&typeof tools.state==="object"&&!Array.isArray(tools.state)?tools.state as Partial<ToolsState>:{};const reserved=[...users.map(row=>row.userCode),...people.map(row=>row.userCode),...(state.retiredUserCodes||[])].filter(value=>/^\d{2}$/.test(value)).map(Number).filter(value=>value>0&&value<=99);const next=(reserved.length?Math.max(...reserved):0)+1;if(next>99)throw new Error("No House OS user codes remain.");return String(next).padStart(2,"0")}
 export async function GET(){const actor=await current();if(!actor)return Response.json({error:"Unauthorized"},{status:401});const denied=await requirePermission(actor,"USER_VIEW");if(denied)return denied;const users=await listAllUsers();const profiles=await Promise.all(users.map(async user=>({user,profile:await resolvedAccessProfileForUser(user),person:await canonicalPersonForUser(user.id)})));return Response.json({users:profiles,assignments:await listUserAccessAssignments(),nextUserCode:await nextIdentityCode()},{headers:{"cache-control":"no-store"}});}
-export async function POST(request:Request){
- const actor=await current();if(!actor)return Response.json({error:"Unauthorized"},{status:401});const denied=await requirePermission(actor,"USER_CREATE");if(denied)return denied;
- const body=await request.json().catch(()=>null) as {displayName?:string;role?:Position;pin?:string;userCode?:string;permissions?:"ROLE_DEFAULT"|"ALL"|Permission[];properties?:PropertyScope};if(!body||!positions.includes(body.role as Position))return Response.json({error:"Invalid position."},{status:400});if(body.permissions!==undefined&&!validPermissions(body.permissions))return Response.json({error:"Invalid permission selection."},{status:400});if(body.properties!==undefined&&!validProperties(body.properties))return Response.json({error:"Invalid property scope."},{status:400});
- if(body.permissions==="ALL"){const no=await requirePermission(actor,"USER_FULL_ACCESS_GRANT");if(no)return no;}else if(Array.isArray(body.permissions)){const no=await requirePermission(actor,"USER_PERMISSION_CHANGE");if(no)return no;}
- const profile=await resolvedAccessProfileForUser(actor);if(!profile)return permissionDenied("USER_CREATE");
- if(body.properties!==undefined){const no=await requirePermission(actor,"USER_PROPERTY_CHANGE");if(no)return no;}
- const requestedPermissions=body.permissions??"ROLE_DEFAULT",requestedProperties=body.properties??(body.role==="Owner"?"ALL":profile.properties);
- const boundary=userAdministrationBoundary(profile,null,{permissions:effectiveSelection(body.role!,requestedPermissions),properties:requestedProperties});
- if(boundary)return Response.json({error:boundary},{status:403});
- const displayName=String(body.displayName||"").trim();const operationalPeople=(await listCanonicalPeople()).filter(person=>person.operational&&person.displayName.trim().toLowerCase()===displayName.toLowerCase());const exactPerson=operationalPeople.length===1?operationalPeople[0]:null;const requestedCode=body.userCode?.trim();
- if(exactPerson&&!exactPerson.userCode)return Response.json({error:`${exactPerson.displayName} has no permanent User Code yet. Refresh People before enabling access.`},{status:409});
- if(exactPerson&&requestedCode&&requestedCode!==exactPerson.userCode)return Response.json({error:`${exactPerson.displayName} is permanently User ${exactPerson.userCode}. Login access cannot create a second identity.`},{status:409});
- try{const userCode=exactPerson?.userCode||requestedCode||await nextIdentityCode();const user=await createUser(displayName,body.role||"Reception",body.pin||"",userCode);const permissions=requestedPermissions,properties=requestedProperties;await setUserAccessAssignment(user.id,{permissions,properties},actor.displayName);const person=await autoBindExactName(user,actor.displayName).catch(()=>null);await appendAuditLedger({actor:actor.displayName,action:"CREATE_USER",scope:"users",target:user.id,changedKeys:["userCode","displayName","role","permissions","properties","person"],source:"HOUSE_OS",beforeRevision:null,afterRevision:null,note:`Created ${user.userCode} · ${user.displayName} as ${user.role}.${person?` Bound to ${person.id}.`:""}`}).catch(()=>{});return Response.json({user,profile:await resolvedAccessProfileForUser(user),person:person||await canonicalPersonForUser(user.id)});}catch(error){return Response.json({error:error instanceof Error?error.message:"Could not create user."},{status:400});}
+async function command(request:Request,mode:"CREATE"|"UPDATE"){
+ const actor=await current();if(!actor)return Response.json({error:"Unauthorized"},{status:401});
+ const body=await request.json().catch(()=>null);if(!body)return Response.json({error:"A user command is required."},{status:400});
+ try{return Response.json(await administerUser(mode,actor.id,body),{headers:{"cache-control":"no-store"}});}
+ catch(error){return Response.json({error:error instanceof Error?error.message:"Account command failed."},{status:error instanceof AccountCommandError?error.status:409,headers:{"cache-control":"no-store"}});}
 }
-export async function PATCH(request:Request){
- const actor=await current();if(!actor)return Response.json({error:"Unauthorized"},{status:401});const body=await request.json().catch(()=>null) as {userId?:string;displayName?:string;role?:Position;pin?:string;active?:boolean;permissions?:"ROLE_DEFAULT"|"ALL"|Permission[];properties?:PropertyScope};if(!body||!body.userId?.trim())return Response.json({error:"userId is required."},{status:400});const users=await listAllUsers();const target=users.find(user=>user.id===body.userId);if(!target)return Response.json({error:"User not found."},{status:404});
- if(body.displayName!==undefined){const no=await requirePermission(actor,"USER_EDIT");if(no)return no;}if(body.role!==undefined){const no=await requirePermission(actor,"USER_ROLE_CHANGE");if(no)return no;if(!positions.includes(body.role))return Response.json({error:"Invalid position."},{status:400});}if(body.pin!==undefined){const no=await requirePermission(actor,"USER_PIN_RESET");if(no)return no;}if(body.active!==undefined&&body.active!==target.active){const no=await requirePermission(actor,body.active?"USER_REACTIVATE":"USER_SUSPEND");if(no)return no;if(!body.active&&actor.id===target.id)return Response.json({error:"You cannot suspend your own active session."},{status:400});}
- if(body.permissions!==undefined){if(!validPermissions(body.permissions))return Response.json({error:"Invalid permission selection."},{status:400});const no=await requirePermission(actor,body.permissions==="ALL"?"USER_FULL_ACCESS_GRANT":"USER_PERMISSION_CHANGE");if(no)return no;}if(body.properties!==undefined){if(!validProperties(body.properties))return Response.json({error:"Invalid property scope."},{status:400});const no=await requirePermission(actor,"USER_PROPERTY_CHANGE");if(no)return no;}
- const [actorProfile,targetProfile,existingAssignment]=await Promise.all([resolvedAccessProfileForUser(actor),resolvedAccessProfileForUser(target),getUserAccessAssignment(target.id)]);
- if(!actorProfile||!targetProfile)return permissionDenied("USER_EDIT");
- const nextSelection=body.permissions??existingAssignment?.permissions??"ROLE_DEFAULT";
- const nextPermissions=effectiveSelection((body.role||target.role) as Position,nextSelection);
- const nextProperties=body.properties??targetProfile.properties,nextActive=body.active??target.active;
- const boundary=userAdministrationBoundary(actorProfile,targetProfile,{permissions:nextPermissions,properties:nextProperties});
- if(boundary)return Response.json({error:boundary},{status:403});
- const safetyUsers=await Promise.all(users.map(async user=>({id:user.id,active:user.active,profile:await resolvedAccessProfileForUser(user)})));
- if(wouldRemoveLastAdministrator({users:safetyUsers,targetId:target.id,nextActive,nextPermissions,nextProperties}))return Response.json({error:"Cannot remove access. House OS requires at least one active Full Access administrator with access to all properties."},{status:409});
- try{let updated=target;if(body.displayName!==undefined||body.role!==undefined||body.active!==undefined)updated=await updateUserProfile(target.id,{displayName:body.displayName,role:body.role,active:body.active});if(body.pin!==undefined)await resetUserPin(target.id,body.pin);if(body.permissions!==undefined||body.properties!==undefined){const currentProfile=await resolvedAccessProfileForUser(updated);await setUserAccessAssignment(target.id,{permissions:nextSelection,properties:body.properties??currentProfile?.properties??[]},actor.displayName);}const person=await autoBindExactName(updated,actor.displayName).catch(()=>null);await appendAuditLedger({actor:actor.displayName,action:"UPDATE_USER",scope:"users",target:target.id,changedKeys:Object.keys(body).filter(key=>key!=="userId"&&key!=="pin"),source:"HOUSE_OS",beforeRevision:null,afterRevision:null,note:`Updated ${updated.userCode} · ${updated.displayName}.${body.pin!==undefined?" PIN reset.":""}`}).catch(()=>{});return Response.json({user:updated,profile:await resolvedAccessProfileForUser(updated),person:person||await canonicalPersonForUser(updated.id)});}catch(error){return Response.json({error:error instanceof Error?error.message:"Could not update user."},{status:409});}
-}
+export async function POST(request:Request){return command(request,"CREATE");}
+export async function PATCH(request:Request){return command(request,"UPDATE");}
