@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import {assertDeploymentBoundary,assertIntegrationSecretAccess,HOUSEOS_PRODUCTION_DATABASE_REF,HOUSEOS_DEPLOYED_PROPERTY} from "@/config/deployment-boundary";
-const preview=()=>({VERCEL_ENV:"preview",HOUSEOS_PREVIEW_ISOLATED:"true",HOUSEOS_PREVIEW_SUPABASE_REF:"isolated-test-project",SUPABASE_URL:"https://isolated-test-project.supabase.co"});
+const preview=()=>({VERCEL_ENV:"preview",HOUSEOS_PREVIEW_ISOLATED:"true",HOUSEOS_PREVIEW_SUPABASE_REF:"isolated-test-project",SUPABASE_URL:"https://isolated-test-project.supabase.co",SUPABASE_SECRET_KEY:"sb_secret_synthetic_preview_only_12345"});
 describe("single-property and preview containment",()=>{
  it("preserves the existing property and local synthetic execution",()=>{expect(()=>assertDeploymentBoundary({})).not.toThrow();expect(()=>assertDeploymentBoundary({CLOUDBEDS_PROPERTY_ID:HOUSEOS_DEPLOYED_PROPERTY,HOUSEOS_PROPERTY_ID:HOUSEOS_DEPLOYED_PROPERTY})).not.toThrow();});
  it("refuses a second or contradictory property rather than pretending tenant isolation",()=>{expect(()=>assertDeploymentBoundary({CLOUDBEDS_PROPERTY_ID:"other"})).toThrow(/single property/);expect(()=>assertDeploymentBoundary({HOUSEOS_PROPERTY_ID:"other"})).toThrow(/single property/);});

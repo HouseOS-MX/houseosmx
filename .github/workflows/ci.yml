@@ -113,3 +113,46 @@ jobs:
           path: ci-evidence/
           retention-days: 7
           if-no-files-found: warn
+
+  isolated-preview-compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Record source and prove unconfigured previews fail closed
+        run: |
+          mkdir -p ci-evidence
+          git rev-parse HEAD > ci-evidence/commit.txt
+          if npm run check:preview > ci-evidence/preview-unconfigured.txt 2>&1; then
+            echo "Unconfigured preview unexpectedly passed"; exit 1
+          fi
+          grep -q PREVIEW_NOT_ISOLATED ci-evidence/preview-unconfigured.txt
+      - name: Compile with isolated synthetic configuration, not live credentials
+        env:
+          VERCEL: '1'
+          VERCEL_ENV: preview
+          VERCEL_TARGET_ENV: preview
+          NEXT_TELEMETRY_DISABLED: '1'
+          HOUSEOS_PREVIEW_ISOLATED: 'true'
+          HOUSEOS_PREVIEW_SUPABASE_REF: isolated-test-project
+          SUPABASE_URL: https://isolated-test-project.supabase.co
+          SUPABASE_SECRET_KEY: sb_secret_synthetic_compile_only_12345
+        run: |
+          npm run check:preview > ci-evidence/preview-config.txt
+          npm run build
+      - name: Retain redacted preview configuration evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-compile-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ci-evidence/
+          retention-days: 7
+          if-no-files-found: error
