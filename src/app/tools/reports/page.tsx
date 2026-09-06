@@ -3,6 +3,7 @@
 import {useEffect,useMemo,useState} from "react";
 import {PageHeader} from "@/components/Primitives";
 import {ToolsNav} from "@/components/ToolsNav";
+import {OperationalReport} from "@/components/OperationalReport";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {BarHourlyMixChart} from "@/components/BarHourlyMixChart";
@@ -71,6 +72,7 @@ export default function ReportsTool(){
  const printPdf=()=>{record("PRINT/PDF");window.print()};
  const copySummary=async()=>{await navigator.clipboard.writeText(`${reportLabels[reportType]} · Apapacho · ${period}\n\n${summary.map(([k,v])=>`${k}: ${v}`).join("\n")}\n\nAttention:\n${attention.length?attention.map(x=>`- ${x}`).join("\n"):"No recorded attention items."}`);record("CLIPBOARD")};
  const metricValue=(row:FinancialPeriodTargetRow,value:number|null)=>row.kind==="percent"?percent(value):money(value,currency);
+ if(!usesPeriod)return <div className="page tools-page"><PageHeader eyebrow="Tools / Reports" title="Reports" right="Recorded operations · source coverage · matching exports"/><ToolsNav/><section className="card no-print"><label>Report<select value={reportType} onChange={event=>setReportType(event.target.value as ReportType)}>{reportTypes.map(type=><option key={type} value={type}>{reportLabels[type]}</option>)}</select></label></section><OperationalReport key={reportType} reportType={reportType}/></div>;
 
  return <div className="page tools-page"><PageHeader eyebrow="Tools / 07 · REAL RECORDED DATA ONLY" title="Reports" right={<>reporting period → source truth → comparison → export<br/>Financial + Bar support historical ranges; operational reports remain current House OS snapshot</>}/><ToolsNav/>
   <div className="tool-grid">

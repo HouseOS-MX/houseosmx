@@ -54,7 +54,8 @@ type CloudbedsDashboard={
 
 export type CloudbedsTodaySnapshot={
   ok:true;
-  source:"cloudbeds";
+  source:"cloudbeds"|"SYNTHETIC_PREVIEW";
+  rehearsal?:{runTag:string;phase:string};
   property:{id:string;name:string};
   date:string;
   asOf:string;

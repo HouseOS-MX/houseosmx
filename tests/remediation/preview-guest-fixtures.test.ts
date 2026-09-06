@@ -9,7 +9,7 @@ it("does not even read fixtures outside isolated Preview",async()=>{vi.stubEnv("
 it("creates distinct synthetic identities for repeated rehearsals without resetting prior evidence",async()=>{
  for(const [key,value] of Object.entries(isolated))vi.stubEnv(key,value);
  try{
-  vi.mocked(getSharedDocument).mockResolvedValue({scope:"preview-rehearsal:guest-moments",revision:1,updatedAt:"",updatedBy:"test",state:{enabled:true,expiresAt:new Date(Date.now()+60000).toISOString(),runTag:"ATOMIC-20260906"}});
+  vi.mocked(getSharedDocument).mockImplementation(async scope=>({scope,revision:1,updatedAt:"",updatedBy:"test",state:scope==="operating-mode"?{mode:"DEVELOPMENT",propertyId:"8335835769864192"}:{enabled:true,expiresAt:new Date(Date.now()+60000).toISOString(),runTag:"ATOMIC-20260906"}}));
   const result=await readPreviewGuestFixture();
   expect(result?.guests[0].reservationID).toBe("AUDIT-SYNTHETIC-DELIVERY-ATOMIC-20260906");
   expect(result?.guests[0].guestID).toBe("AUDIT-GUEST-DELIVERY-ATOMIC-20260906");

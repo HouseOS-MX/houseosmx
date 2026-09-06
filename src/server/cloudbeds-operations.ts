@@ -32,7 +32,7 @@ type TurnoverRelease={released:boolean;state:TurnoverReleaseState;lateCheckout?:
 type BuildOptions={lateCheckoutState?:unknown;nowMinute?:number;roomMoves?:RoomMoveEvent[]};
 
 export type CloudbedsOperationsQueue=CloudbedsWorkQueue&{
-  source:"cloudbeds";
+  source:CloudbedsTodaySnapshot["source"];
   property:{id:string;name:string};
   counts:CloudbedsWorkQueue["counts"]&{departures:number;arrivals:number};
   policy:{cloudbeds:string;houseOS:string;priority:string;lifecycle:string;writeBoundary:string;inventoryBoundary:string};
@@ -225,7 +225,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
   const roomMoveTurnovers=departureTurnovers.filter(x=>x.readinessReason==="ROOM_MOVE").length;
 
   return{
-    ok:true,source:"cloudbeds",property:snapshot.property,date:snapshot.date,asOf:snapshot.asOf,
+    ok:true,source:snapshot.source,property:snapshot.property,date:snapshot.date,asOf:snapshot.asOf,
     counts:{departures:snapshot.counts.departures,arrivals:snapshot.counts.arrivals,turnoverItems:mappedTurnovers,arrivalReadinessItems:arrivalReadiness.length,sameDayTurnarounds,unassignedDepartures,unassignedArrivals,mappedTurnovers,unmappedTurnovers,vacantDirtyGenerated,lateCheckoutHolds,departureConfirmationRequired,roomMoves:roomMoves.length,roomMoveTurnovers},
     turnover,arrivalReadiness,
     policy:{

@@ -1,5 +1,6 @@
 "use client";
 import {Dispatch,SetStateAction,useCallback,useEffect,useRef,useState} from "react";
+import {SessionCommandQueue} from "@/domain/session-command-queue";
 import {useAccessSession} from "@/components/AccessGate";
 import {isServerOwnedSharedScope,sharedCacheKey,sharedFailureStatus} from "@/domain/shared-client-boundary";
 
@@ -17,6 +18,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
  const {user}=useAccessSession();
  const [state,setState]=useState<T>(seed),[sync,setSync]=useState<SharedSyncState>({status:"LOADING",revision:0});
  const stateRef=useRef(state),revision=useRef(0),ready=useRef(false),saving=useRef(false),generation=useRef(0);
+ const commandQueue=useRef(new SessionCommandQueue()),commandFailure=useRef<Partial<SharedSyncState>|null>(null);
  const optionsRef=useRef(options);optionsRef.current=options;
  const seedRef=useRef(seed);seedRef.current=seed;
  const key=sharedCacheKey(storageKey,user.id,scope),readOnly=Boolean(options.readOnly||isServerOwnedSharedScope(scope));
@@ -28,7 +30,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   // state. Canonical server-owned work never uses local timestamps as authority.
   const next=!readOnly&&envelope.state!==null&&optionsRef.current.mergeRemote?optionsRef.current.mergeRemote(envelope.state,stateRef.current):normalized;
   revision.current=envelope.revision;stateRef.current=next;setState(next);
-  setSync({status:"SYNCED",revision:envelope.revision,updatedAt:envelope.updatedAt||undefined,updatedBy:envelope.updatedBy||undefined,pendingOffline:false});
+  setSync({status:"SYNCED",revision:envelope.revision,updatedAt:envelope.updatedAt||undefined,updatedBy:envelope.updatedBy||undefined,pendingOffline:false,...(commandFailure.current||{})});
   return next;
  },[readOnly]);
  const read=useCallback(async()=>{
@@ -42,7 +44,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   setSync({status,revision:revision.current,message:error instanceof Error?error.message:"Shared state unavailable; no change was saved.",pendingOffline:false});
  },[]);
  useEffect(()=>{
-  const current=++generation.current;ready.current=false;saving.current=false;revision.current=0;
+  const current=++generation.current;commandQueue.current.cancel();commandFailure.current=null;ready.current=false;saving.current=false;revision.current=0;
   stateRef.current=seedRef.current;setState(seedRef.current);setSync({status:"LOADING",revision:0});
   // Discard legacy unscoped snapshots/pending writes. They must never cross users
   // or be replayed under a newly authenticated identity.
@@ -57,13 +59,14 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
      else envelope=await response.json();
     }
     if(generation.current===current){accept(envelope);ready.current=true;}
-   }catch(error){if(generation.current===current){failure(error);ready.current=true;}}
+   }catch(error){if(generation.current===current){commandFailure.current={status:error instanceof SharedHttpError?sharedFailureStatus(error.status):"OFFLINE",message:error instanceof Error?error.message:"Save failed."};failure(error);ready.current=true;}}
   })();
-  return()=>{generation.current++;};
+  return()=>{generation.current++;commandQueue.current.cancel();};
  },[scope,key,storageKey,readOnly,read,prepare,accept,failure]);
- const commit=useCallback(async(updater:(value:T)=>T)=>{
-  if(readOnly){failure(new SharedHttpError(409,"Server-owned work requires its canonical action API."));return stateRef.current;}
-  if(!ready.current||saving.current)return stateRef.current;
+ const commit=useCallback((updater:(value:T)=>T)=>commandQueue.current.run(async()=>{
+  if(readOnly){const error=new SharedHttpError(409,"Server-owned work requires its canonical action API.");failure(error);throw error;}
+  if(!ready.current)throw new Error("Wait for the current account data to load before saving.");
+  commandFailure.current=null;
   saving.current=true;const current=generation.current,previous=stateRef.current;
   setSync(value=>({...value,status:"SAVING",message:undefined,pendingOffline:false}));
   try{
@@ -73,15 +76,15 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
     const next=updater(base);
     const response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepare(next),expectedRevision})});
     const body=await response.json().catch(()=>null);
-    if(generation.current!==current)return previous;
+    if(generation.current!==current)throw new Error("Account changed before save confirmation. Reload to check the action.");
     if(response.ok)return accept(body as Envelope<T>);
     if(response.status===409&&body?.current?.state!==null&&body?.current?.state!==undefined&&attempt===0){base=optionsRef.current.normalize(body.current.state);expectedRevision=body.current.revision;continue;}
     throw new SharedHttpError(response.status,body?.error||`Save failed (${response.status}).`);
    }
    return previous;
-  }catch(error){if(generation.current===current){failure(error);try{const latest=await read();if(generation.current===current){const normalized=latest.state===null?seedRef.current:optionsRef.current.normalize(latest.state);revision.current=latest.revision;stateRef.current=normalized;setState(normalized);}}catch{}}return stateRef.current;}
+  }catch(error){if(generation.current===current){failure(error);try{const latest=await read();if(generation.current===current){const normalized=latest.state===null?seedRef.current:optionsRef.current.normalize(latest.state);revision.current=latest.revision;stateRef.current=normalized;setState(normalized);}}catch{}}throw error;}
   finally{if(generation.current===current)saving.current=false;}
- },[scope,readOnly,prepare,read,accept,failure]);
+ }),[scope,readOnly,prepare,read,accept,failure]);
  useEffect(()=>{
   let running=false;
   const refresh=async()=>{if(running||saving.current||!ready.current||document.visibilityState!=="visible")return;running=true;const current=generation.current;

@@ -41,6 +41,8 @@ export interface EventDepartmentWork{
   department:EventDepartment;
   task:string;
   owner?:string;
+  /** Resolved by the server from the canonical Person on an explicit assignment. */
+  ownerPersonId?:string;
   daysBefore?:number;
   note?:string;
   status:EventDepartmentWorkStatus;
@@ -146,7 +148,7 @@ export interface MaintenanceTicket{
   sourceWorkId?:string;
   defectImpact?:"BLOCKING"|"NON_BLOCKING";
   discoveredBy?:string;
-  submittedById?:string;submittedAt?:string;verifiedById?:string;verifiedAt?:string;
+  submittedById?:string;submittedAt?:string;verifiedById?:string;verifiedByName?:string;verifiedAt?:string;
 }
 
 export type ReportType="DAILY_HOUSE"|"WEEKLY_HOUSE"|"FINANCIAL"|"BAR"|"EVENT"|"STAFFING"|"GUEST_CARE"|"MONEY"|"STANDARDS"|"LEARNING";

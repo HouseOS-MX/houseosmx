@@ -8,7 +8,7 @@ import {authenticateSession,commitUserCommand,userIdentitySnapshot} from "@/serv
 import {listAllUsers,getSharedDocument,sessionUser} from "@/server/house-store";
 const root=mkdtempSync(path.join(tmpdir(),"houseos-account-")),prior=process.env.HOUSEOS_DB_PATH;
 beforeAll(()=>{process.env.HOUSEOS_DB_PATH=path.join(root,"test.sqlite");});
-afterAll(()=>{if(prior===undefined)delete process.env.HOUSEOS_DB_PATH;else process.env.HOUSEOS_DB_PATH=prior;rmSync(root,{recursive:true,force:true});});
+afterAll(()=>{const cache=globalThis as typeof globalThis&{__houseOsDb?:DatabaseSync};cache.__houseOsDb?.close();delete cache.__houseOsDb;if(prior===undefined)delete process.env.HOUSEOS_DB_PATH;else process.env.HOUSEOS_DB_PATH=prior;rmSync(root,{recursive:true,force:true});});
 let ownerId="",secondId="";
 describe("real account transactions and session revocation",()=>{
  it("allows exactly one concurrent bootstrap with no orphan administrator",async()=>{

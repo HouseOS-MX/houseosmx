@@ -1,6 +1,8 @@
 "use client";
 
 import {useEffect,useMemo,useState} from "react";
+import {BarIssueIntake,type BarIssueKind} from "@/components/BarIssueIntake";
+import {DepartmentWork} from "@/components/DepartmentWork";
 import {useRouter} from "next/navigation";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import BarMusicSense from "@/components/BarMusicSense";
@@ -53,7 +55,8 @@ const INVENTORY_POLL_MS=5*60_000;
 
 export default function BarPage(){
  const router=useRouter();
- const {state,addAudit}=useHouseRuntime();
+ const {state}=useHouseRuntime();
+ const [issueKind,setIssueKind]=useState<BarIssueKind|null>(null),[workRevision,setWorkRevision]=useState(0);
  const [parrot,setParrot]=useState<ParrotToday|null>(null);
  const [parrotError,setParrotError]=useState("");
  const [weekData,setWeekData]=useState<ParrotWeek|null>(null);
@@ -66,7 +69,7 @@ export default function BarPage(){
  const atRisk=entries.filter(([,value])=>value==="AT_RISK").length;
  const blockers=entries.filter(([,value])=>value==="BLOCKER").length;
  const readiness=entries.length?blockers?"BLOCKED":atRisk?"AT RISK":"READY":NOT_AVAILABLE_YET;
- const quick=(type:string)=>addAudit("BAR",`${type} quick action opened from Bar Dashboard`,"Bar");
+ const quick=(type:string)=>setIssueKind(type==="Guest issue"?"GUEST":type==="Maintenance"?"MAINTENANCE":type==="Stock issue"?"STOCK":"SAFETY");
 
  useEffect(()=>{let active=true;const load=()=>{fetch("/api/integrations/parrot/today",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Parrot unavailable.");if(active){setParrot(payload as ParrotToday);setParrotError("")}}).catch(error=>{if(active)setParrotError(error instanceof Error?error.message:"Parrot unavailable.")})};load();const timer=window.setInterval(load,LIVE_POLL_MS);return()=>{active=false;window.clearInterval(timer)}},[]);
  useEffect(()=>{let active=true;const load=()=>{fetch("/api/integrations/parrot/week",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Parrot weekly performance unavailable.");if(active){setWeekData(payload as ParrotWeek);setWeekError("")}}).catch(error=>{if(active)setWeekError(error instanceof Error?error.message:"Parrot weekly performance unavailable.")})};load();const timer=window.setInterval(load,WEEK_POLL_MS);return()=>{active=false;window.clearInterval(timer)}},[]);
@@ -83,7 +86,7 @@ export default function BarPage(){
   return{beer,wine,spirits,alcohol,lowOrOut,countRequired};
  },[inventory]);
 
- const sourceLabel=parrot?`PARROT ${parrot.freshness}`:parrotError?"PARROT UNAVAILABLE":"CONNECTING TO PARROT";
+ const sourceLabel=parrotError?"PARROT UNAVAILABLE":parrot?`PARROT ${parrot.freshness}`:"READING PARROT STATUS";
  const asOf=parrot?new Date(parrot.asOf).toLocaleTimeString("en-US",{timeZone:"America/Mexico_City",hour:"numeric",minute:"2-digit"}):null;
  const operatingDate=parrot?.date||state.operatingDate;
  const week=weekData?.week||operatingWeek(operatingDate);
@@ -98,7 +101,7 @@ export default function BarPage(){
  const progress=Math.min(100,goal.progressPct??0);
  const lastWeekResult=weekData?.summary.lastFullWeekRevenue===null||weekData?.summary.lastFullWeekRevenue===undefined?"DATA INCOMPLETE":weekData.summary.lastFullWeekRevenue>=BAR_WEEKLY_TARGET_MXN?"SUCCESS":"BELOW TARGET";
 
- return <div className="page bar-page"><div className="pagehead"><div><div className="eyebrow">Bar operating console · REAL DATA ONLY</div><h1>Bar dashboard</h1></div><div className="right">{week.label}<br/>{sourceLabel}{asOf?` · ${asOf}`:""} · Apapacho main register + additional register</div></div><div className="grid">
+ return <div className="page bar-page"><div className="pagehead"><div><div className="eyebrow">Bar operating console · REAL DATA ONLY</div><h1>Bar dashboard</h1></div><div className="right">{week.label}<br/>{sourceLabel}{asOf?` · ${asOf}`:""} · Apapacho main register + additional register</div></div><div className="grid">{issueKind&&<BarIssueIntake key={issueKind} kind={issueKind} onClose={()=>setIssueKind(null)} onSaved={()=>setWorkRevision(value=>value+1)}/>}<DepartmentWork department="Bar" refreshToken={workRevision}/>
  <section className={`card ${styles.weekCard}`}><div className="cardhead"><h3>Week {week.weekNumber} performance</h3><span>{weekData?`PARROT ${weekData.freshness} · `:""}MONDAY → SUNDAY</span></div>
  <div className={styles.statusRow}><div className={styles.statusMain}><b>{statusLabel}</b><p>{goal.status==="SUCCESS"?`The ${money.format(BAR_WEEKLY_TARGET_MXN)} weekly target has already been secured.`:`Final success is determined on the full Monday→Sunday result: at least ${money.format(BAR_WEEKLY_TARGET_MXN)}, equivalent to a ${money.format(BAR_DAILY_AVERAGE_TARGET_MXN)} seven-day average.`}</p></div><span className={`${styles.pace} ${paceClass}`}>{paceLabel}</span></div>
  <div className="manager-grid"><div><span>Sales this week</span><b>{currentRevenue===null?"—":money.format(currentRevenue)}</b><small>includes today&apos;s live sales</small></div><div><span>Closed-day average</span><b>{goal.closedDayAverage===null?"—":money.format(goal.closedDayAverage)}</b><small>{goal.closedDays} closed day{goal.closedDays===1?"":"s"} · target {money.format(BAR_DAILY_AVERAGE_TARGET_MXN)}</small></div><div><span>Today so far</span><b>{todayDay?.revenue===null||todayDay?.revenue===undefined?"—":money.format(todayDay.revenue)}</b><small>{todayDay?"live · not included as a closed day":"today feed unavailable"}</small></div><div><span>Needed / unclosed day</span><b>{goal.remainingDailyNeeded===null?"—":money.format(goal.remainingDailyNeeded)}</b><small>{goal.status==="SUCCESS"?"weekly target already secured":`${goal.remainingDays} unclosed day${goal.remainingDays===1?"":"s"} remain`}</small></div></div>

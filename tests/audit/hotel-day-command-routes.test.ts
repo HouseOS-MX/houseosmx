@@ -1,0 +1,24 @@
+import {beforeEach,describe,it,expect,vi} from "vitest";
+import {rolePermissions,type AccessProfile} from "@/config/access/permissions";
+const mocks=vi.hoisted(()=>({session:vi.fn(),profile:vi.fn(),read:vi.fn(),commit:vi.fn(),person:vi.fn(),guest:vi.fn(),requirement:vi.fn(),toolsCommit:vi.fn()}));
+vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"session"})})}));
+vi.mock("@/server/house-store",()=>({sessionUser:mocks.session,getSharedDocument:mocks.read,saveSharedDocuments:mocks.commit}));
+vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:mocks.profile}));
+vi.mock("@/server/person-model",()=>({canonicalPersonForUser:mocks.person}));
+vi.mock("@/server/guest-case-service",()=>({createGuestCase:mocks.guest}));
+vi.mock("@/server/binding-store",()=>({getRequirementByKey:mocks.requirement}));
+vi.mock("@/server/tools-command-commit",()=>({commitToolsCommand:mocks.toolsCommit}));
+import {POST as barPost} from "@/app/api/bar/issues/route";
+import {PATCH as departmentPatch} from "@/app/api/department-work/route";
+const actor={id:"bar-user",userCode:"99",displayName:"Alex",role:"Bar",active:true};
+const profile:AccessProfile={id:"bar",label:"Bar",mode:"ROLE",permissions:rolePermissions.Bar,properties:["8335835769864192"]};
+const request=(body:unknown)=>new Request("https://preview.test/api",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
+beforeEach(()=>{vi.clearAllMocks();mocks.session.mockResolvedValue(actor);mocks.profile.mockResolvedValue(profile);mocks.person.mockResolvedValue({id:"person1",active:true,operational:true,displayName:"Alex"});mocks.read.mockResolvedValue({scope:"house",revision:1,state:{exceptions:[],tasks:[],guestCases:[]}});mocks.commit.mockResolvedValue({ok:true,documents:[]});mocks.toolsCommit.mockResolvedValue({ok:true,document:{}});});
+describe("Bar and department command boundaries",()=>{
+ it("rejects anonymous intake before reading storage",async()=>{mocks.session.mockResolvedValue(null);expect((await barPost(request({}))).status).toBe(401);expect(mocks.read).not.toHaveBeenCalled();});
+ it("rejects a view-only or wrong-property reporter",async()=>{mocks.profile.mockResolvedValue({...profile,permissions:["BAR_VIEW"]});expect((await barPost(request({}))).status).toBe(403);mocks.profile.mockResolvedValue({...profile,properties:["other"]});expect((await barPost(request({}))).status).toBe(403);expect(mocks.commit).not.toHaveBeenCalled();});
+ it("records a stock issue, canonical follow-up and history in one transaction",async()=>{const result=await barPost(request({kind:"STOCK",title:"Count mismatch",detail:"Two sealed bottles absent from shelf",severity:"MEDIUM",deadline:"2026-09-06T18:00",outcome:"Count stock and reconcile the observed discrepancy"}));expect(result.status).toBe(200);expect(mocks.commit).toHaveBeenCalledTimes(1);const [writes,actorName,events,requirements]=mocks.commit.mock.calls[0];expect(writes[0].state.exceptions).toHaveLength(1);expect(actorName).toBe("Alex");expect(events[0].eventType).toBe("BAR_ISSUE_CREATED");expect(requirements[0].state.deadline).toBe("2026-09-07T00:00:00.000Z");expect(requirements[0].state.assignedPersonId).toBe("person1");expect(mocks.guest).not.toHaveBeenCalled();});
+ it("rejects field validation before a write",async()=>{expect((await barPost(request({kind:"STOCK",title:"Count mismatch",detail:"Two sealed bottles absent",severity:"MEDIUM",deadline:"Today",outcome:"Reconcile discrepancy"}))).status).toBe(400);expect(mocks.commit).not.toHaveBeenCalled();});
+ it("does not let a renamed user claim another person's department work",async()=>{mocks.read.mockResolvedValue({revision:2,state:{eventPlans:[{id:"plan1",eventId:"event1",status:"PUBLISHED",departmentWork:[{id:"work1",department:"Bar",owner:"Alex",ownerPersonId:"other-person",status:"OPEN"}]}],calendarEvents:[{id:"event1",status:"PUBLISHED"}]}});expect((await departmentPatch(request({department:"Bar",planId:"plan1",workId:"work1",expectedStatus:"OPEN",status:"DONE"}))).status).toBe(403);expect(mocks.toolsCommit).not.toHaveBeenCalled();});
+ it("accepts the named person's action but rejects a stale work status",async()=>{mocks.read.mockResolvedValue({revision:2,state:{eventPlans:[{id:"plan1",eventId:"event1",status:"PUBLISHED",departmentWork:[{id:"work1",department:"Bar",ownerPersonId:"person1",status:"OPEN"}]}],calendarEvents:[{id:"event1",status:"PUBLISHED"}]}});expect((await departmentPatch(request({department:"Bar",planId:"plan1",workId:"work1",expectedStatus:"OPEN",status:"DONE"}))).status).toBe(200);expect(mocks.toolsCommit).toHaveBeenCalledTimes(1);expect((await departmentPatch(request({department:"Bar",planId:"plan1",workId:"work1",expectedStatus:"BLOCKED",status:"DONE"}))).status).toBe(409);expect(mocks.toolsCommit).toHaveBeenCalledTimes(1);});
+});

@@ -9,7 +9,7 @@ import {prepareSharedCommit} from "@/server/shared-commit";
 const root=mkdtempSync(path.join(tmpdir(),"houseos-commit-"));
 const prior=process.env.HOUSEOS_DB_PATH;
 beforeAll(()=>{process.env.HOUSEOS_DB_PATH=path.join(root,"test.sqlite");});
-afterAll(()=>{if(prior===undefined)delete process.env.HOUSEOS_DB_PATH;else process.env.HOUSEOS_DB_PATH=prior;rmSync(root,{recursive:true,force:true});});
+afterAll(()=>{const cache=globalThis as typeof globalThis&{__houseOsDb?:DatabaseSync};cache.__houseOsDb?.close();delete cache.__houseOsDb;if(prior===undefined)delete process.env.HOUSEOS_DB_PATH;else process.env.HOUSEOS_DB_PATH=prior;rmSync(root,{recursive:true,force:true});});
 const event=(id=randomUUID())=>({id,propertyId:"8335835769864192",eventType:"TEST_COMMAND",source:"TEST",entityType:"TASK",entityId:"task-1",actor:"Test actor",payload:{status:"IN_PROGRESS"}});
 const events=()=>{const db=new DatabaseSync(path.join(root,"test.sqlite"));try{return db.prepare("SELECT * FROM houseos_operational_events").all();}finally{db.close();}};
 describe("atomic shared commands against real SQLite",()=>{

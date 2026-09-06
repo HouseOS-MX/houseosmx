@@ -90,11 +90,14 @@ function toolsState(value:unknown):Partial<ToolsState>{
  return value&&typeof value==="object"&&!Array.isArray(value)?value as Partial<ToolsState>:{};
 }
 
-function programmingFor(date:string,tools:Partial<ToolsState>):PublishedProgrammingItem[]{
+export function programmingFor(date:string,tools:Partial<ToolsState>):PublishedProgrammingItem[]{
  const events=(tools.calendarEvents??[]).filter((item:CalendarEvent)=>item.date===date&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start));
  const standards=tools.standards??[];
  return events.map(event=>{
   const standard=standards.find(row=>row.id===event.activityStandardId&&row.status==="PUBLISHED");
+  const plan=tools.eventPlans?.find(row=>row.eventId===event.id&&row.status==="PUBLISHED");
+  const work=[...(plan?.departmentWork??[]),...(standard?.activityDefinition?.departmentWork??[])];
+  const seen=new Set<string>();
   return{
    id:event.id,
    title:event.title,
@@ -102,7 +105,7 @@ function programmingFor(date:string,tools:Partial<ToolsState>):PublishedProgramm
    location:event.location,
    owner:event.owner,
    standardTitle:standard?.title??null,
-   departmentWork:(standard?.activityDefinition?.departmentWork??[]).filter(row=>["Activities","Bar","Front Desk","Marketing"].includes(row.department)).map(row=>({department:row.department,task:row.task})),
+   departmentWork:work.filter(row=>{const key=row.department+":"+row.task.trim();if(seen.has(key))return false;seen.add(key);return true;}).map(row=>({department:row.department,task:row.task})),
   };
  });
 }
@@ -167,7 +170,7 @@ export async function publishDailyBrief(date:string,actor="SYSTEM · 07:05+ Dail
    getSharedDocument("tools"),
    getSharedDocument("guest-moments"),
    exceptionsFor(),
-   guestsFor(date,core.data.guests),
+   core.data.today.source==="SYNTHETIC_PREVIEW"?Promise.resolve({...core.data.guests,birthdayPlanning:{}}):guestsFor(date,core.data.guests),
   ]);
  }catch{
   return null;

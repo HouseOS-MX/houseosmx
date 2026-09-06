@@ -1,4 +1,5 @@
 import {readPreviewGuestFixture} from "@/server/preview-guest-fixtures";
+import {readHotelDaySource} from "@/server/preview-hotel-day";
 import {getCanonicalData,canonicalStatus} from "@/server/canonical-data";
 import {getCloudbedsTodaySnapshot,type CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {getCloudbedsFinancialPulse,type CloudbedsFinancialPulse} from "@/server/cloudbeds-finance";
@@ -20,6 +21,8 @@ export function reconcileNationalityCoverage(summary:GuestNationalitySummary,inH
 }
 
 export async function getCanonicalCloudbedsToday(force=false){
+  const fixture=await readHotelDaySource();
+  if(fixture)return{data:fixture.today,sync:{...fixture.sync,domain:"pms-today"}};
   return getCanonicalData<CloudbedsTodaySnapshot>({domain:"pms-today",source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:30_000,staleIfErrorMs:15*60_000,force,serviceDate,loader:getCloudbedsTodaySnapshot});
 }
 
@@ -33,12 +36,16 @@ export async function getCanonicalCloudbedsFinance(force=false){
 }
 
 export async function getCanonicalCloudbedsGuests(force=false){
+  const hotelDay=await readHotelDaySource();
+  if(hotelDay)return{data:hotelDay.guests,sync:{...hotelDay.sync,domain:GUEST_DOMAIN}};
   const fixture=await readPreviewGuestFixture();
   if(fixture)return{data:fixture,sync:{domain:GUEST_DOMAIN,source:"SYNTHETIC_PREVIEW",scope:"preview-rehearsal:guest-moments",revision:0,syncedAt:fixture.asOf,serviceDate:fixture.date,freshness:"LIVE" as const,ageMs:0,attempts:0}};
   return getCanonicalData<CloudbedsGuestIntelligence>({domain:GUEST_DOMAIN,source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:60_000,staleIfErrorMs:15*60_000,force,serviceDate,loader:()=>getCloudbedsGuestIntelligence({enrichHistory:true})});
 }
 
 export async function getCanonicalCloudbedsNationalities(force=false){
+  const fixture=await readHotelDaySource();
+  if(fixture)return{data:{ok:true as const,date:fixture.guests.date,asOf:fixture.guests.asOf,nationalities:fixture.guests.nationalities,diagnostics:fixture.guests.nationalityDiagnostics},sync:{...fixture.sync,domain:NATIONALITY_DOMAIN}};
   return getCanonicalData<CloudbedsNationalitySnapshot>({domain:NATIONALITY_DOMAIN,source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:2*60_000,staleIfErrorMs:30*60_000,force,serviceDate,loader:async()=>{
     const [guests,today]=await Promise.all([getCanonicalCloudbedsGuests(force),getCanonicalCloudbedsToday(force)]);
     const nationalities=reconcileNationalityCoverage(guests.data.nationalities,today.data.counts.inHouseGuests);

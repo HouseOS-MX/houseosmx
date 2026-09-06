@@ -6,6 +6,8 @@ export function previewGuestFixturesAllowed(env:Readonly<Record<string,string|un
 }
 export async function readPreviewGuestFixture():Promise<CloudbedsGuestIntelligence|null>{
  if(!previewGuestFixturesAllowed())return null;
+ const mode=(await getSharedDocument("operating-mode"))?.state as {mode?:string;propertyId?:string}|undefined;
+ if(mode?.mode!=="DEVELOPMENT"||mode.propertyId!==(process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192"))return null;
  const doc=await getSharedDocument("preview-rehearsal:guest-moments");
  const config=doc?.state as {enabled?:boolean;expiresAt?:string;runTag?:string}|undefined;
  if(config?.enabled!==true||!config.expiresAt||Date.parse(config.expiresAt)<=Date.now()||!Number.isFinite(Date.parse(config.expiresAt)))return null;

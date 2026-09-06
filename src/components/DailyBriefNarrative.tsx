@@ -32,6 +32,7 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
  const {state}=useHouseRuntime();
  const [brief,setBrief]=useState<PublishedDailyHouseBrief|null>(null);
  const [loaded,setLoaded]=useState(false);
+ const [blockedMessage,setBlockedMessage]=useState<string|null>(null);
  const [error,setError]=useState<string|null>(null);
  const date=state.operatingDate;
 
@@ -39,7 +40,7 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
   let active=true;
   setLoaded(false);setError(null);
   fetch(`/api/operations/daily-brief/published?date=${encodeURIComponent(date)}`,{cache:"no-store"})
-   .then(async response=>{const body=await response.json() as {ok?:boolean;brief?:PublishedDailyHouseBrief|null;error?:string};if(!response.ok||body.ok!==true)throw new Error(body.error||"Daily Brief unavailable.");return body.brief??null;})
+   .then(async response=>{const body=await response.json() as {ok?:boolean;brief?:PublishedDailyHouseBrief|null;error?:string;message?:string};if(!response.ok||body.ok!==true)throw new Error(body.error||"Daily Brief unavailable.");if(active)setBlockedMessage(body.message||null);return body.brief??null;})
    .then(value=>{if(active)setBrief(value);})
    .catch(reason=>{if(active){setBrief(null);setError(reason instanceof Error?reason.message:"Daily Brief unavailable.");}})
    .finally(()=>{if(active)setLoaded(true);});
@@ -96,9 +97,9 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
  for(const item of exceptions.filter(item=>item.kind==="CONTROL").slice(0,2))commitments.push({label:item.title,owner:item.owner||"House Lead",by:item.deadline||"today"});
 
  const body=<article className={`${styles.sheet} ${mode==="modal"?styles.modalSheet:""}`}>
-  <header className={styles.header}><div><div className={styles.eyebrow}>HOUSE OS · MORNING BRIEF · 07:00</div><h1>{fmtDate(date)}</h1><div className={styles.meta}>Apapacho · one shared brief</div></div>{mode==="modal"&&<button type="button" className={styles.close} onClick={onClose} aria-label="Close Daily Brief">×</button>}</header>
+  <header className={styles.header}><div><div className={styles.eyebrow}>HOUSE OS · MORNING BRIEF · 07:00</div><h1>{fmtDate(date)}</h1><div className={styles.meta}>Apapacho · one shared brief</div>{brief?.data.today?.source==="SYNTHETIC_PREVIEW"&&<p role="status"><strong>FICTIONAL HOTEL-DAY REHEARSAL · {brief.data.today.rehearsal?.runTag}</strong><br/>This retained brief uses test guests and rooms. It is not live hotel performance.</p>}</div>{mode==="modal"&&<button type="button" className={styles.close} onClick={onClose} aria-label="Close Daily Brief">×</button>}</header>
   <div className={styles.content}>
-   {!loaded?<div className={styles.intro}><p><strong>Opening the published 07:00 brief…</strong></p></div>:!brief?<div className={styles.intro}><p><strong>Today’s 07:00 brief has not been published yet.</strong></p><p>{error||"The morning brief becomes one shared record at 07:00 Mexico City. Until then, use the live House Overview."}</p></div>:<>
+   {!loaded?<div className={styles.intro}><p><strong>Opening the published 07:00 brief…</strong></p></div>:!brief?<div className={styles.intro}><p><strong>Today’s 07:00 brief has not been published yet.</strong></p><p>{error||blockedMessage||"The morning brief is waiting for fresh guest and room sources and the publication process."}</p></div>:<>
     <div className={styles.intro}><p><strong>Good morning. Quick house brief for today.</strong></p><p>The objective is simple: everyone leaves knowing what kind of day we have, what needs attention, and what they own.</p></div>
 
     <Section title="First, the house.">
