@@ -33,7 +33,7 @@ export async function POST(request:Request){
  let next:MaintenanceTicket;
  try{
   if(action==="CREATE"){
-   const input=body.input||{},severity=text(input.severity);if(!["LOW","NORMAL","URGENT","CRITICAL"].includes(severity)||text(input.title).length<3||text(input.detail).length<12||!text(input.area))throw new Error("Title, observable facts, location and valid severity are required.");
+   const input=body.input||{},severity=text(input.severity);if(!["PREVENTIVE","NORMAL","URGENT","CRITICAL"].includes(severity)||text(input.title).length<3||text(input.detail).length<12||!text(input.area))throw new Error("Title, observable facts, location and valid severity are required.");
    next={id:`MT-${randomUUID()}`,title:text(input.title),detail:text(input.detail),area:text(input.area),assetId:text(input.assetId)||undefined,problemClass:text(input.problemClass)||"Observed defect",severity:severity as MaintenanceTicket["severity"],owner:"Maintenance",status:"OPEN",reportedAt:at,due:severity==="CRITICAL"?"Immediate":severity==="URGENT"?"Same day":severity==="NORMAL"?"Within 3 days":"Scheduled",evidence:[]};
   }else if(action==="ASSIGN"){
    if(before!.status!=="DIAGNOSING"&&before!.status!=="ASSIGNED")throw new Error("Start diagnosis before assigning work.");
