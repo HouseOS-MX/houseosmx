@@ -16,7 +16,7 @@ These labels deliberately do not rename every current implementation “approved
 | DR-006 | Repair/restoration is separate from guest recovery | REPOSITORY CONTRACT | Guest-recovery tests/service and W3.4 history |
 | DR-007 | Late-checkout elapsed time alone cannot release an occupied unit | REPOSITORY CONTRACT | W3.7; current-occupancy correction extends consistent enforcement |
 | DR-008 | Signal evolution/expiry is separate from Requirement outcome closure | ESTABLISHED INTENT | Recent owner discussion; implementation coverage remains to be audited per signal family |
-| DR-009 | DEVELOPMENT/PILOT/LIVE separate observational development from live accountability | REPOSITORY CONTRACT | Operating-mode code/migration and recovered Decision 60 context; full original register missing |
+| DR-009 | DEVELOPMENT/PILOT/LIVE separate observational development from live accountability | REPOSITORY CONTRACT | Operating-mode code and migration; no attribution to an unrecovered historical decision |
 | DR-010 | Response thresholds and turnover ladder are existing policy, not new audit inventions | REPOSITORY CONTRACT | W3.13 document and response/arrival domain modules; no threshold change in candidate |
 | DR-011 | Owner intervention requires explicit published policy; generic time/coverage stops at GM | REPOSITORY CONTRACT | Unified management-intervention contract |
 | DR-012 | No automated charge/refund/cancel/relocation/PMS inventory mutation in these loops | REPOSITORY CONTRACT | W3.7–W3.11 boundaries and user-approved sequence |
