@@ -5,6 +5,7 @@ import {useHouseRuntime} from "@/components/HouseRuntime";
 import {guestMomentKey,type GuestMomentRecord} from "@/domain/guest-moments";
 import type {PublishedDailyHouseBrief} from "@/server/published-daily-house-brief";
 import styles from "./DailyBriefNarrative.module.css";
+import {tomorrowBirthdayObservationAssignment} from "@/domain/daily-brief-birthday-assignment";
 
 type PartyContext={partySize:number|null;travelParty:"SOLO"|"PAIR"|"GROUP"|"UNKNOWN"};
 type BirthdayBriefGuest={reservationID:string;guestID:string|null;guestName:string;checkIn:string|null;checkOut:string|null;birthdayDate:string|null;birthdayInDays:number|null};
@@ -93,7 +94,7 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
    if(record?.decision)commitments.push({label:`${name} birthday plan executed`,owner:record.decision.owner,by:record.decision.readyBy});
    else commitments.push({label:`${name} birthday plan decided`,owner:"House Lead + Front Desk",by:"before this brief ends"});
   }else if(record?.decision)commitments.push({label:`${name} birthday plan`,owner:record.decision.owner,by:record.decision.readyBy});
-  else commitments.push({label:`${name} birthday observation and recommendation`,owner:"Front Desk · assign one owner",by:"this evening"});
+  else commitments.push(tomorrowBirthdayObservationAssignment(guest.guestName));
  }
  for(const item of programming)commitments.push({label:`${item.title} ready`,owner:item.owner,by:item.start});
  for(const item of exceptions.filter(item=>item.kind==="CONTROL").slice(0,2))commitments.push({label:item.title,owner:item.owner||"House Lead",by:item.deadline||"today"});
@@ -155,7 +156,7 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
        <p><strong>Do not promise anything.</strong> The point is to understand first and design the surprise around the person, not around our assumption of what birthdays should look like.</p>
        <p>If we decide a personalized poster would be good, find a natural way to get a photo with {name}’s permission today. Do not take or use a candid picture without {name} knowing.</p>
        {observations.length?<><p>At 07:00 the team had already recorded <strong>{observations.length} human observation{observations.length===1?"":"s"}</strong>.</p>{observations.map(row=><p key={row.id}>{row.label}</p>)}</>:<p>We do not have a human observation recorded yet.</p>}
-       <p>Owner for {name}’s birthday preparation: <strong>{record?.decision?.owner??"not assigned yet"}</strong>.</p>
+       {record?.decision?<p>Owner for {name}’s birthday preparation: <strong>{record.decision.owner}</strong>.</p>:<p>Owner for {name}’s birthday observation: <strong>Front Desk</strong>. Recommendation due <strong>this evening</strong>.</p>}
        {record?.decision?<><p>The recommendation has already been decided: <strong>{record.decision.recommendation}</strong></p><p><strong>FACT:</strong> {record.decision.fact}</p><p><strong>RECOMMENDATION:</strong> {record.decision.recommendation}</p><p><strong>PLAN:</strong> {record.decision.plan}</p><p><strong>OWNER:</strong> {record.decision.owner}</p><p><strong>READY BY:</strong> {record.decision.readyBy}</p></>:<><p>I want a recommendation by <strong>this evening</strong>:</p><p><strong>FACT:</strong> what we observed.<br/><strong>RECOMMENDATION:</strong> what celebration fits the guest.<br/><strong>PLAN:</strong> what we need tonight.<br/><strong>OWNER:</strong> who is doing each piece.<br/><strong>READY BY:</strong> tomorrow before the agreed time.</p></>}
       </>}
      </div>})}
