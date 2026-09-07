@@ -21,6 +21,8 @@ const readPolicy:Record<string,Permission[]>={
 };
 const writePolicy:Record<string,Permission[]>={
   ...readPolicy,
+  rooms:["ROOM_STATE_CHANGE"],
+  roomControls:["ROOM_STATE_CHANGE"],
   auditTrail:["OPERATIONS_VIEW","SHIFT_EXECUTION","GUEST_VIEW","EVENTS_VIEW","MONEY_CONTROL","SYSTEM_MEMORY","HOUSEKEEPING_VIEW"],
   // Guest recovery transitions are server-owned through /api/guest-care so a
   // client cannot equate an operational fix, a failed follow-up, or a copied
