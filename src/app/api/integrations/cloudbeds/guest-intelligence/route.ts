@@ -8,9 +8,10 @@ import {getCloudbedsInHouseGuestRoster} from "@/server/cloudbeds-inhouse-guest-r
 import {getCloudbedsBirthdayHorizon} from "@/server/cloudbeds-birthday-horizon";
 import {getBirthdayPartyContexts,getCloudbedsTravelPartySummary} from "@/server/cloudbeds-travel-party";
 import {calculateGuestDataCoverage,syncGuestDataCompletenessControl} from "@/server/guest-data-completeness-control";
+import {previewGuestFixturesAllowed} from "@/server/preview-guest-fixtures";
 
 export const runtime="nodejs";
-export const dynamic="force-dynamic";
+ export const dynamic="force-dynamic";
 const COOKIE="houseos_session";
 const dayMs=86400000;
 const daysBetween=(from:string,to:string)=>Math.round((new Date(`${to}T00:00:00Z`).getTime()-new Date(`${from}T00:00:00Z`).getTime())/dayMs);
@@ -19,7 +20,9 @@ export async function GET(){
  const store=await cookies();
  const user=await sessionUser(store.get(COOKIE)?.value);
  if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401,headers:{"cache-control":"no-store"}});
- if(!await userHasPermissionResolved(user,"GUEST_VIEW"))return permissionDenied("GUEST_VIEW");
+  const canViewGuests=await userHasPermissionResolved(user,"GUEST_VIEW");
+ const canViewPreviewAsBar=previewGuestFixturesAllowed()&&await userHasPermissionResolved(user,"BAR_VIEW");
+ if(!canViewGuests&&!canViewPreviewAsBar)return permissionDenied("GUEST_VIEW");
  try{
   const result=await getCanonicalCloudbedsGuests();
   if(result.data.source==="SYNTHETIC_PREVIEW"){
