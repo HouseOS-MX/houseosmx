@@ -1,5 +1,6 @@
 "use client";
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
+import {EventExecutionControls} from "@/components/EventExecutionControls";
 import {PageHeader} from "@/components/Primitives";
 import {ToolsNav} from "@/components/ToolsNav";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
@@ -12,7 +13,7 @@ const activityKey=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]+/g,"-")
 const cloneWork=(rows:ActivityStandardDefinition["departmentWork"])=>(rows||[]).map((row,index)=>({...row,id:row.id||`activity-work-${index}`,status:"OPEN" as const}));
 
 export default function EventBuilder(){
- const {state,saveEventPlan,setEventPlanStatus,generateMarketingForEvent,saveStandard,setStandardStatus,cloneStandardVersion,applyActivityStandardToEvent}=useToolsRuntime();
+ const {state,saveEventPlan,publishEventPlan:publishPlan,generateMarketingForEvent,saveStandard,setStandardStatus,cloneStandardVersion,applyActivityStandardToEvent}=useToolsRuntime();
  const eventChoices=state.calendarEvents.filter(e=>e.type==="EVENT"||e.type==="ACTIVITY"||e.type==="SPECIAL_DATE");
  const [eventId,setEventId]=useState(eventChoices[0]?.id||"");
  const event=eventChoices.find(e=>e.id===eventId),existing=state.eventPlans.find(p=>p.eventId===eventId);
@@ -22,6 +23,8 @@ export default function EventBuilder(){
  const publishedStandard=standardsForActivity.find(row=>row.status==="PUBLISHED")||null;
  const effectiveStandard=workingStandard||publishedStandard;
  const [draft,setDraft]=useState<EventPlan>(existing||empty(eventId));
+ const baseline=useRef<EventPlan|undefined>(existing);const [busy,setBusy]=useState(false),[message,setMessage]=useState("");
+ useEffect(()=>{if(!eventId&&eventChoices[0])setEventId(eventChoices[0].id);},[eventId,eventChoices]);
  const [basics,setBasics]=useState(()=>({title:event?.title||"",start:event?.start||"",end:event?.end||"",location:event?.location||"",owner:event?.owner||"",expectedAttendance:event?.expectedAttendance as number|undefined,capacity:existing?.performance?.capacity,ticketPrice:existing?.performance?.ticketPrice}));
  const isActivity=event?.type==="ACTIVITY";
  const standardEditable=Boolean(isActivity&&(!publishedStandard||workingStandard));
@@ -29,7 +32,7 @@ export default function EventBuilder(){
 
  useEffect(()=>{
   if(!event)return;
-  const occurrence=state.eventPlans.find(plan=>plan.eventId===event.id);
+  const occurrence=state.eventPlans.find(plan=>plan.eventId===event.id);baseline.current=occurrence;
   const standard=effectiveStandard?.activityDefinition;
   if(event.type==="ACTIVITY"&&standard){
    const priorWork=occurrence?.departmentWork||[];
@@ -44,30 +47,34 @@ export default function EventBuilder(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[eventId,effectiveStandard?.id]);
 
+ // Department commands have their own editor; keep that section current without
+ // replacing unsaved intention, promise or financial result inputs.
+ useEffect(()=>{if(!existing||baseline.current?.id!==existing.id)return;setDraft(current=>({...current,status:existing.status,departmentWork:existing.departmentWork}));baseline.current={...baseline.current,status:existing.status,departmentWork:existing.departmentWork};},[existing?.status,existing?.departmentWork]);
  const load=(id:string)=>setEventId(id);
- const saveOccurrence=()=>saveEventPlan(draft);
- const publishEventPlan=()=>{const next={...draft,status:"PUBLISHED" as const};saveEventPlan(next);setEventPlanStatus(next.id,"PUBLISHED");generateMarketingForEvent(next.eventId);setDraft(next)};
+ const persist=async(next:EventPlan,publish=false)=>{if(busy)return;setBusy(true);setMessage("");const result=await (publish?publishPlan(next,baseline.current):saveEventPlan(next,baseline.current));if(result.ok){const saved=result.state?.eventPlans.find(row=>row.id===next.id)||next;baseline.current=saved;setDraft(saved);setMessage(publish?"Event plan, publication and marketing drafts saved.":"Event plan saved.");}else setMessage(result.error);setBusy(false);};
+ const saveOccurrence=()=>persist(draft);
+ const publishEventPlan=()=>persist(draft,true);
  const setPerformance=(key:keyof EventPerformance,value:string)=>setDraft(current=>({...current,performance:{...(current.performance||{}),[key]:key==="notes"?value:nullableNumber(value),recordedAt:new Date().toISOString()}}));
  const performance=draft.performance||{};
  const makeDefinition=():ActivityStandardDefinition=>({activityKey:activityKey(basics.title||event?.title||"activity"),title:basics.title||event?.title||"Activity",start:basics.start||"TBD",end:basics.end||"TBD",location:basics.location||event?.location||"",owner:basics.owner||event?.owner||"Activities",expectedAttendance:basics.expectedAttendance,capacity:basics.capacity,ticketPrice:basics.ticketPrice,intention:draft.intention,guestPromise:draft.guestPromise,dependencies:[...draft.dependencies],contingencies:[...draft.contingencies],contentCapture:[...draft.contentCapture],closeConditions:[...draft.closeConditions],departmentWork:(draft.departmentWork||[]).map(row=>({...row,status:"OPEN"})),notes:draft.notes});
- const createActivityStandard=()=>{
+ const createActivityStandard=async()=>{
   if(!event||event.type!=="ACTIVITY")return;
   const nextVersion=Math.max(0,...standardsForActivity.map(row=>row.version))+1;
   const standard:StandardTemplateDefinition={id:`std-activity-${activityKey(event.title)}-${Date.now()}`,title:`${basics.title||event.title} Activity Standard`,area:"Activities",version:nextVersion,status:"DRAFT",owner:basics.owner||event.owner||"Activities",intent:draft.intention,criteria:[],evidence:"Occurrence execution + verification + activity results",verifier:"Management",frequency:"Every occurrence",failureResponse:"Do not vary the occurrence silently. Revise and publish a new Activity Standard before changing the operating definition.",changeNote:nextVersion===1?"Initial standardized activity definition":"Revised standardized activity definition",activityDefinition:makeDefinition()};
-  saveStandard(standard);
+  setBusy(true);const result=await saveStandard(standard);setMessage(result.ok?"Activity Standard draft saved.":result.error);setBusy(false);
  };
- const saveActivityStandard=()=>{if(!workingStandard)return;saveStandard({...workingStandard,title:`${basics.title||event?.title||"Activity"} Activity Standard`,owner:basics.owner||workingStandard.owner,intent:draft.intention,activityDefinition:makeDefinition()})};
- const publishActivityStandard=()=>{if(!workingStandard)return;saveActivityStandard();setStandardStatus(workingStandard.id,"PUBLISHED")};
- const applyPublishedStandard=()=>{if(!event||event.type!=="ACTIVITY"||!publishedStandard)return;applyActivityStandardToEvent(event.id,publishedStandard.id);generateMarketingForEvent(event.id)};
+ const saveActivityStandard=async(status:ToolStatus=workingStandard?.status||"DRAFT")=>{if(!workingStandard||busy)return;setBusy(true);const result=await saveStandard({...workingStandard,status,title:basics.title+" Activity Standard",owner:basics.owner||workingStandard.owner,intent:draft.intention,activityDefinition:makeDefinition()});setMessage(result.ok?"Activity Standard saved: "+status.replaceAll("_"," "):result.error);setBusy(false);};
+ const publishActivityStandard=()=>saveActivityStandard("PUBLISHED");
+ const applyPublishedStandard=async()=>{if(!event||event.type!=="ACTIVITY"||!publishedStandard||busy)return;setBusy(true);const applied=await applyActivityStandardToEvent(event.id,publishedStandard.id);if(!applied.ok){setMessage(applied.error);setBusy(false);return;}const marketing=await generateMarketingForEvent(event.id);setMessage(marketing.ok?"Published activity applied and marketing drafts saved.":"Activity applied; marketing drafts were not saved: "+marketing.error);setBusy(false);};
  const performanceFields:[keyof EventPerformance,string][]=[["spotsSold","Spots / tickets sold"],["participants","Actual participants"],["guestsInHouse","Guests in house"],["capacity","Capacity"],["ticketPrice","Price / person · MXN"],["eventRevenue","Gross revenue · MXN"],["commissionAmount","Commission · MXN"]];
  const consequenceRows=[["Schedule","Coverage and named ownership."],["Event Command","Published responsibilities, readiness and contingencies."],["Bar","Stock, payment, service and close requirements."],["Cleaning","Guest-load preparation and recovery work."],["Night","Night coverage and quiet-hours consequences."],["Marketing","Promotion, capture and promise approval."],["Finance","Revenue, commission and commercial result."],["Reports","Participation, capacity, revenue and learning record."]];
  const structuralLocked=Boolean(isActivity&&publishedStandard&&!workingStandard);
- return <div className="page tools-page"><PageHeader eyebrow="Tools / 03" title="Activity + Event Builder" right={<>same operating depth · different change authority<br/>activity = standardized · event = bespoke</>}/><ToolsNav/>
-  <div className="tool-grid">
+ return <div className="page tools-page"><PageHeader eyebrow="Tools / 03" title="Activity + Event Builder" right={<>same operating depth · different change authority<br/>activity = standardized · event = bespoke</>}/><ToolsNav/>{message&&<p className="policy" role="status">{message}</p>}
+  <fieldset disabled={busy} style={{border:0,padding:0,minWidth:0}}><div className="tool-grid">
    <section className="card tool-main"><div className="tool-toolbar"><div className="tool-toolbar-left"><select value={eventId} onChange={e=>load(e.target.value)}>{eventChoices.map(e=><option key={e.id} value={e.id}>{e.date} · {e.title} · {e.type.replaceAll("_"," ")}</option>)}</select>{event&&<span className={`tool-status ${statusClass(draft.status)}`}>{draft.status.replaceAll("_"," ")}</span>}</div><div className="tool-toolbar-right">
-    {event?.type==="EVENT"&&<><button className="btn" onClick={saveOccurrence}>Save draft</button><button className="btn" onClick={()=>{const next={...draft,status:"IN_REVIEW" as const};setDraft(next);saveEventPlan(next)}}>Send to review</button><button className="btn primary" onClick={publishEventPlan}>Publish event plan</button></>}
+    {event?.type==="EVENT"&&<><button className="btn" onClick={saveOccurrence}>Save draft</button><button className="btn" onClick={()=>void persist({...draft,status:"IN_REVIEW"})}>Send to review</button><button className="btn primary" onClick={publishEventPlan}>Publish event plan</button></>}
     {event?.type==="ACTIVITY"&&!effectiveStandard&&<button className="btn primary" onClick={createActivityStandard}>Create activity standard</button>}
-    {event?.type==="ACTIVITY"&&workingStandard&&<><button className="btn" onClick={saveActivityStandard}>Save standard draft</button>{workingStandard.status==="DRAFT"&&<button className="btn" onClick={()=>{saveActivityStandard();setStandardStatus(workingStandard.id,"IN_REVIEW")}}>Send standard to review</button>}<button className="btn primary" onClick={publishActivityStandard}>Publish standard v{workingStandard.version}</button></>}
+    {event?.type==="ACTIVITY"&&workingStandard&&<><button className="btn" onClick={()=>void saveActivityStandard()}>Save standard draft</button>{workingStandard.status==="DRAFT"&&<button className="btn" onClick={()=>void saveActivityStandard("IN_REVIEW")}>Send standard to review</button>}<button className="btn primary" onClick={publishActivityStandard}>Publish standard v{workingStandard.version}</button></>}
     {event?.type==="ACTIVITY"&&publishedStandard&&!workingStandard&&<><button className="btn primary" onClick={applyPublishedStandard}>Apply standard v{publishedStandard.version}</button><button className="btn" onClick={()=>cloneStandardVersion(publishedStandard.id)}>Create v{publishedStandard.version+1} revision</button></>}
     {event?.type==="SPECIAL_DATE"&&<><button className="btn" onClick={saveOccurrence}>Save plan</button><button className="btn primary" onClick={publishEventPlan}>Publish plan</button></>}
    </div></div>
@@ -82,8 +89,8 @@ export default function EventBuilder(){
     <div className="builder-section"><h4>Occurrence results / performance</h4><p className="policy">This changes every occurrence for both Activities and Events. Missing data stays missing; House OS does not infer attendance or sales.</p><div className="formgrid">{performanceFields.map(([key,label])=><label key={key}><span className="eyebrow">{label}</span><input type="number" min="0" value={(performance[key] as number|undefined)??""} onChange={e=>setPerformance(key,e.target.value)}/></label>)}</div><div className="field"><label>Result notes</label><textarea value={performance.notes??""} onChange={e=>setPerformance("notes",e.target.value)} placeholder="What happened? What should we learn?"/></div><button className="btn" onClick={saveOccurrence}>Save occurrence results</button></div>
     <div className="builder-section"><h4>Notes / learning hypothesis</h4><textarea readOnly={structuralLocked} value={draft.notes} onChange={e=>setDraft({...draft,notes:e.target.value})}/></div></>:<p className="policy">Create an Event, Activity or Special Date in House Calendar first.</p>}
    </section>
-   <section className="card tool-side"><div className="cardhead"><h3>Operating consequences</h3><span>same depth</span></div><div className="rows">{consequenceRows.map(([name,note])=><div className="row" key={name}><div><b>{name}</b><p>{note}</p></div><span className="mini-tag green">linked</span></div>)}</div><div className="rule" style={{marginTop:12}}><strong>THE DIFFERENCE IS CHANGE AUTHORITY.</strong><br/><br/><b>Activity</b> → Standard → Occurrence → Execute → Results.<br/><br/><b>Event</b> → Bespoke Plan → Execute → Results.</div></section>
+   <section className="card tool-side"><div className="cardhead"><h3>Operating consequences</h3><span>same depth</span></div><div className="rows">{consequenceRows.map(([name,note])=><div className="row" key={name}><div><b>{name}</b><p>{note}</p></div><span className="mini-tag">plan projection</span></div>)}</div><div className="rule" style={{marginTop:12}}><strong>THE DIFFERENCE IS CHANGE AUTHORITY.</strong><br/><br/><b>Activity</b> → Standard → Occurrence → Execute → Results.<br/><br/><b>Event</b> → Bespoke Plan → Execute → Results.</div></section>
    <section className="card tool-full"><div className="cardhead"><h3>Execution + learning</h3><span>EVIDENCE → RESULT</span></div><div className="rule"><strong>ACTIVITIES AND EVENTS ARE BOTH OPERATIONS.</strong><br/><br/>Both receive owner, time/location, capacity, departmental responsibilities, readiness/preflight, staffing, marketing, Bar/Cleaning/Night/Finance consequences, verification and full results. A standardized Activity can change only through a deliberately published new Activity Standard version. An Event remains specific to its date.</div></section>
-  </div>
+  </div></fieldset><EventExecutionControls eventId={eventId}/>
  </div>;
 }

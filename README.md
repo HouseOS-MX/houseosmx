@@ -1,3 +1,7 @@
+## Canonical architecture and audit
+
+Start with [House OS Canonical Architecture v1](docs/canonical/README.md) and the [Architecture Variance Register](docs/audits/2026-09-05/VARIANCES.md). Candidate corrections are not production deployment or operational acceptance.
+
 # House OS
 
 House OS is a configurable hospitality operating system. The code defines reusable operating primitives; each property defines its own rooms, standards, events, roles, thresholds and workflows; live data determines what requires attention now.

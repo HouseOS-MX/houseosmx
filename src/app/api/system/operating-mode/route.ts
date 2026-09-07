@@ -4,6 +4,7 @@ import {isOperatingMode} from "@/domain/operating-mode";
 import {permissionDenied,resolvedAccessProfileForUser,userHasPermissionResolved} from "@/server/access-control";
 import {sessionUser} from "@/server/house-store";
 import {changeOperatingMode,readOperatingMode} from "@/server/operating-mode";
+import {readHotelDayConfig} from "@/server/preview-hotel-day";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -21,7 +22,7 @@ async function actor(){
 export async function GET(){
   const access=await actor();
   if(access.response)return access.response;
-  return Response.json({ok:true,...await readOperatingMode()},{headers:{"cache-control":"no-store"}});
+  return Response.json({ok:true,...await readOperatingMode(),rehearsal:await readHotelDayConfig()},{headers:{"cache-control":"no-store"}});
 }
 
 export async function PUT(request:Request){

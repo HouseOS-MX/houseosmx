@@ -1,3 +1,4 @@
+import {authorizeApi} from "@/server/api-authorization";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -57,6 +58,8 @@ function cloudbedsError(payload: unknown, status: number): string {
 }
 
 export async function GET() {
+ const access=await authorizeApi(["INTEGRATION_HEALTH_VIEW","CLOUDBEDS_INTEGRATION_VIEW","INTEGRATION_MANAGE"]);if(access.response)return access.response;
+
   const apiKey = (process.env.CLOUDBEDS_API_KEY || "").trim();
 
   if (!apiKey) {

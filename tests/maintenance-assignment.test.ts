@@ -17,13 +17,13 @@ describe("maintenance assignment",()=>{
   });
 
   it("records named accountability separately from the functional owner",()=>{
-    const assigned=assignMaintenanceTicket(ticket,person,{personId:person.id,requiredOutcome:"Stable Wi-Fi in all guest areas",due:"Today 18:00"},"2026-09-02T04:00:00.000Z");
+    const assigned=assignMaintenanceTicket(ticket,person,{personId:person.id,requiredOutcome:"Stable Wi-Fi in all guest areas",due:"2026-09-02T18:00"},"2026-09-02T04:00:00.000Z");
     expect(assigned.status).toBe("ASSIGNED");
     expect(assigned.owner).toBe("Maintenance");
     expect(assigned.assignedPersonId).toBe(person.id);
     expect(assigned.assignedPersonName).toBe("Alex");
     expect(assigned.requiredOutcome).toBe("Stable Wi-Fi in all guest areas");
-    expect(assigned.assignmentDue).toBe("Today 18:00");
+    expect(assigned.assignmentDue).toBe("2026-09-03T00:00:00.000Z");
     expect(maintenanceCanSubmit(assigned)).toBe(true);
   });
 

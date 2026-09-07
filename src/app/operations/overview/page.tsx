@@ -1,5 +1,7 @@
 "use client";
 
+import {manualReadinessStatus,hasPhysicalReadyProof} from "@/domain/manual-readiness-boundary";
+
 import {useEffect,useMemo,useState} from "react";
 import {Card,PageHeader} from "@/components/Primitives";
 import {useHouseRuntime} from "@/components/HouseRuntime";
@@ -40,7 +42,7 @@ const coverageFunctions=["Front Desk","Cleaning","Bar","Activities","Night"] as 
 const floorDescriptors:Record<number,string>={1:"Reception · rooms · bathrooms",2:"Coworking · terrace · storage",3:"Rooms · bathrooms · storage",4:"Rooftop bar · terrace · bathrooms · kitchen"};
 const weatherLabel=(code?:number)=>code===undefined?"Weather unavailable":code===0?"Clear":code<=3?"Partly cloudy":code<=48?"Fog / low visibility":code<=57?"Drizzle":code<=67?"Rain":code<=77?"Wintry precipitation":code<=82?"Rain showers":code<=86?"Heavy showers":"Thunderstorms";
 const statusText=(value:string)=>value.replaceAll("_"," ");
-const manualRoomStatus=(status?:string):RoomMapStatus|null=>status==="READY"?"READY":status==="OCCUPIED"?"OCCUPIED":status==="CLEANING"?"CLEANING":status==="INSPECTION_DUE"?"INSPECTION_DUE":status==="AT_RISK"?"AT_RISK":["BLOCKED","BED_BUG_CONTAINMENT","SPECIAL_HOLD"].includes(status??"")?"BLOCKED":null;
+const manualRoomStatus=(input?:string):RoomMapStatus|null=>{const status=manualReadinessStatus(input);return status==="OCCUPIED"?"OCCUPIED":status==="CLEANING"?"CLEANING":status==="INSPECTION_DUE"?"INSPECTION_DUE":status==="AT_RISK"?"AT_RISK":["BLOCKED","BED_BUG_CONTAINMENT","SPECIAL_HOLD"].includes(status??"")?"BLOCKED":null;};
 const roomClass=(status:RoomMapStatus)=>status==="READY"?styles.roomReady:status==="OCCUPIED"?styles.roomOccupied:status==="TURNOVER_DUE"?styles.roomDirty:status==="CLEANING"?styles.roomCleaning:status==="INSPECTION_DUE"?styles.roomInspection:status==="AT_RISK"?styles.roomRisk:status==="BLOCKED"?styles.roomBlocked:styles.roomUnknown;
 const formatMoney=(value:number|null|undefined,currency="MXN")=>value===null||value===undefined?NOT_AVAILABLE_YET:new Intl.NumberFormat("en-US",{style:"currency",currency,maximumFractionDigits:0}).format(value);
 const hourLabel=(hour:number)=>hour===24?"24:00":`${String(hour).padStart(2,"0")}:00`;
@@ -80,7 +82,7 @@ export default function OverviewPage(){
  const recordedEventRisks=Object.entries(state.eventPreflight).filter(([,v])=>v!=="READY"),eventBlockers=recordedEventRisks.filter(([,v])=>v==="BLOCKER").length,eventAtRisk=recordedEventRisks.filter(([,v])=>v==="AT_RISK").length,recordedPreflight=Object.keys(state.eventPreflight).length,requiredPreflightChecks=15;
  const eventReadiness=recordedPreflight===0?"NOT RECORDED":eventBlockers?"BLOCKER":eventAtRisk?"AT RISK":recordedPreflight<requiredPreflightChecks?"PARTIAL":"READY";
  const turnoverUnits=(workQueue?.turnover??[]).filter(i=>i.kind==="TURNOVER");
- const effectiveTurnoverStatus=(item:CloudbedsWorkItem)=>effectiveCloudbedsWorkStatus(item,workState[item.id]?.status??"OPEN",Boolean(item.roomID&&blockedUnitIDs.has(item.roomID)));
+ const effectiveTurnoverStatus=(item:CloudbedsWorkItem)=>effectiveCloudbedsWorkStatus(item,workState[item.id]?.status??"OPEN",Boolean(item.roomID&&blockedUnitIDs.has(item.roomID)),workState[item.id]);
  const verifiedTurnovers=turnoverUnits.filter(i=>effectiveTurnoverStatus(i)==="VERIFIED").length;
  const remainingTurnovers=Math.max(0,turnoverUnits.length-verifiedTurnovers);
  const atRiskTurnovers=turnoverUnits.filter(i=>{const s=effectiveTurnoverStatus(i);return Boolean(i.roomID&&blockedUnitIDs.has(i.roomID))||s!=="VERIFIED"&&["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(i,s))}).length;
@@ -112,11 +114,11 @@ export default function OverviewPage(){
   const occupied=units.filter(u=>u.roomOccupied).length;
   const empty=Math.max(0,units.length-occupied);
   const blocked=units.filter(u=>blockedUnitIDs.has(u.roomID)||u.roomBlocked).length;
-  const turnoverStates=turnover.map(item=>({item,status:effectiveCloudbedsWorkStatus(item,workState[item.id]?.status??"OPEN",Boolean(item.roomID&&blockedUnitIDs.has(item.roomID)))}));
+  const turnoverStates=turnover.map(item=>({item,status:effectiveCloudbedsWorkStatus(item,workState[item.id]?.status??"OPEN",Boolean(item.roomID&&blockedUnitIDs.has(item.roomID)),workState[item.id])}));
   const due=turnoverStates.filter(({status})=>status==="OPEN"||status==="REJECTED").length;
   const cleaning=turnoverStates.filter(({status})=>status==="IN_PROGRESS").length;
   const inspection=turnoverStates.filter(({status})=>status==="SUBMITTED").length;
-  const verified=turnoverStates.filter(({status})=>status==="VERIFIED").length;
+  const verified=turnoverStates.filter(({item})=>hasPhysicalReadyProof(item,workState[item.id],Boolean(item.roomID&&blockedUnitIDs.has(item.roomID)))).length;
   let readiness:RoomMapStatus=manual??"UNKNOWN";
   if(!manual){
    if(blocked)readiness="BLOCKED";
@@ -124,9 +126,9 @@ export default function OverviewPage(){
    else if(inspection)readiness="INSPECTION_DUE";
    else if(cleaning)readiness="CLEANING";
    else if(due)readiness="TURNOVER_DUE";
-   else if(turnover.length&&verified===turnover.length)readiness="READY";
+   else if(units.length&&units.every(unit=>{const item=turnover.find(row=>row.roomID===unit.roomID);return Boolean(item&&hasPhysicalReadyProof(item,workState[item.id],blockedUnitIDs.has(unit.roomID)));}))readiness="READY";
   }
-  const status:RoomMapStatus=manual??(blocked?"BLOCKED":occupied>0?"OCCUPIED":readiness==="UNKNOWN"&&units.length?"VACANT":readiness);
+  const status:RoomMapStatus=blocked?"BLOCKED":occupied>0?"OCCUPIED":manual??(readiness==="UNKNOWN"&&units.length?"VACANT":readiness);
   const occupancyLabel=units.length?`${occupied}/${units.length} occupied`:"occupancy unknown";
   const readinessLabel=readiness==="BLOCKED"?`${blocked} blocked unit${blocked===1?"":"s"}`:readiness==="TURNOVER_DUE"?`${due} turnover${due===1?"":"s"} due`:readiness==="CLEANING"?`${cleaning} turnover${cleaning===1?"":"s"} in cleaning`:readiness==="INSPECTION_DUE"?`${inspection} awaiting verification`:readiness==="AT_RISK"?"turnover readiness at risk":readiness==="READY"?`${verified} turnover${verified===1?"":"s"} verified ready`:units.length?(empty?`${empty} empty bed${empty===1?"":"s"} · no turnover due today`:"fully occupied · no turnover due today"):"readiness unknown";
   return{room,status,readiness,occupancyLabel,readinessLabel};

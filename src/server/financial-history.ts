@@ -1,6 +1,7 @@
 import {getCanonicalData} from "@/server/canonical-data";
 import {getCloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
 import {getParrotSalesSnapshot} from "@/server/parrot";
+import {readHotelDayConfig} from "@/server/preview-hotel-day";
 import {buildDailyFinancialFact,type DailyFinancialFact,type FinancialSourceStatus} from "@/domain/financial";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -48,6 +49,17 @@ export async function loadDailyFinancialFact(date:string):Promise<DailyFinancial
 export async function getDailyFinancialFact(date:string,force=false){
   if(!validDate(date))throw new Error("Financial service date must be YYYY-MM-DD.");
   const today=localDate();
+  const rehearsal=await readHotelDayConfig();
+  if(rehearsal&&date===today){
+    const ready=rehearsal.phase!=="STALE"&&rehearsal.phase!=="MISSING";
+    const data=buildDailyFinancialFact({property:{id:PROPERTY_ID,name:"SYNTHETIC TEST · Apapacho"},date,asOf:new Date().toISOString(),currency:"MXN",
+      cloudbeds:ready?{status:"LIVE",message:"SYNTHETIC TEST room revenue",roomRevenue:8000,totalRevenue:10000,itemsAndServicesRevenue:2000,adjustments:0,occupancyPct:50,adr:1000,revpar:500}:null,
+      parrot:ready?{revenue:2000,grossSales:2200,discounts:200,orders:10,itemsSold:20,averageOrder:200}:null,
+      cloudbedsError:"SYNTHETIC TEST: source deliberately unavailable or stale.",parrotError:"SYNTHETIC TEST: source deliberately unavailable or stale."});
+    data.rehearsal={runTag:rehearsal.runTag};
+    // Never persist fictional financial facts in the live canonical cache.
+    return{data,sync:{source:"SYNTHETIC_PREVIEW",scope:"preview-rehearsal:hotel-day",revision:0,syncedAt:data.asOf,serviceDate:date,freshness:ready?"LIVE" as const:"STALE" as const,ageMs:ready?0:86400000,attempts:0}};
+  }
   return getCanonicalData<DailyFinancialFact>({
     domain:`financial-daily-${date}`,
     source:"CLOUDBEDS_DAILY_FINANCIAL+PARROT_POS",

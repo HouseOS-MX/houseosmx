@@ -1,5 +1,8 @@
 "use client";
 
+import {hasPhysicalReadyProof} from "@/domain/manual-readiness-boundary";
+import {effectiveCloudbedsWorkState} from "@/domain/cloudbeds-readiness";
+
 import Link from "next/link";
 import {Fragment,useEffect,useMemo,useState} from "react";
 import {Card,PageHeader,Status} from "@/components/Primitives";
@@ -48,7 +51,7 @@ export default function RoomsPage(){
 
   const turnoverItems=workQueue?.turnover??[];
   const arrivalItems=workQueue?.arrivalReadiness??[];
-  const workStatus=(item:CloudbedsWorkItem)=>workState[item.id]?.status??"OPEN";
+  const workStatus=(item:CloudbedsWorkItem)=>effectiveCloudbedsWorkState(item,workState[item.id]??{status:"OPEN",evidence:[]},Boolean(item.roomID&&blockedUnitIDs.has(item.roomID))).status;
   const pendingTurnovers=turnoverItems.filter(item=>workStatus(item)!=="VERIFIED");
   const inspectionDue=turnoverItems.filter(item=>workStatus(item)==="SUBMITTED").length;
   const cleaningNow=turnoverItems.filter(item=>workStatus(item)==="IN_PROGRESS").length;
@@ -58,8 +61,8 @@ export default function RoomsPage(){
   const roomRows=useMemo(()=>apapacho.rooms.map(room=>{
     const units=(pms?.housekeeping??[]).filter(unit=>mapCloudbedsUnit(unit.roomID,unit.roomName).houseRoomId===room.id);
     const roomWork=turnoverItems.filter(item=>item.houseRoomId===room.id&&item.kind==="TURNOVER");
-    const states=roomWork.map(item=>({item,status:workState[item.id]?.status??"OPEN"}));
-    const verifiedUnitIDs=new Set(states.filter(x=>x.status==="VERIFIED"&&x.item.roomID&&!blockedUnitIDs.has(x.item.roomID)).map(x=>x.item.roomID as string));
+    const states=roomWork.map(item=>({item,status:workStatus(item)}));
+    const verifiedUnitIDs=new Set(states.filter(x=>hasPhysicalReadyProof(x.item,workState[x.item.id],Boolean(x.item.roomID&&blockedUnitIDs.has(x.item.roomID)))).map(x=>x.item.roomID as string));
     const effectiveDirty=units.filter(unit=>!unit.roomOccupied&&unit.roomCondition==="dirty"&&!verifiedUnitIDs.has(unit.roomID));
     let status:LiveRoomStatus="N_A";
     if(pms?.counts.housekeepingAvailable){
@@ -69,7 +72,7 @@ export default function RoomsPage(){
       else if(states.some(x=>x.status==="IN_PROGRESS"))status="CLEANING";
       else if(effectiveDirty.length)status="DIRTY";
       else if(units.some(unit=>unit.roomOccupied))status="OCCUPIED";
-      else if(units.length)status="READY";
+      else if(units.length&&units.every(unit=>verifiedUnitIDs.has(unit.roomID)))status="READY";
     }
     return{room,units,work:roomWork,states,status,effectiveDirty};
   }),[pms,turnoverItems,workState,blockedUnitIDs]);
@@ -155,7 +158,7 @@ export default function RoomsPage(){
 
       <Card title="Room + bed truth" meta={pms?.counts.housekeepingAvailable?`${mappedUnits}/${pms.housekeeping.length} Cloudbeds units mapped · ${unmappedUnits} unresolved · ${blockedUnitIDs.size} physically blocked`:`N/A · Cloudbeds housekeeping required`} className="rooms-card">
         <div className="room-toolbar"><div className="room-filter">{(["all","turnover","risk","ready"] as const).map(x=><button key={x} className={filter===x?"active":""} onClick={()=>setFilter(x)}>{x}</button>)}</div><span className="plan-status">Live Cloudbeds unit state + House OS cleaning / verification / bed-assignment controls</span></div>
-        <div className="room-control">{visibleRooms.map(({room,units,work,status,effectiveDirty,states})=>{const num=room.id.replace("room-","");const occupied=units.filter(unit=>unit.roomOccupied).length;const verified=states.filter(x=>x.status==="VERIFIED"&&(!x.item.roomID||!blockedUnitIDs.has(x.item.roomID))).length;return <div className={`room-unit ${status.toLowerCase().replaceAll("_","-")}`} key={room.id}><div className="rhead"><b>{num.padStart(2,"0")}</b><span>{statusLabel(status)}</span></div><div className="rname">{room.name}</div><div className="bed-dots">{units.length?[...units].sort((a,b)=>(mapCloudbedsUnit(a.roomID,a.roomName).bedNumber??999)-(mapCloudbedsUnit(b.roomID,b.roomName).bedNumber??999)).map((unit,index)=>{const mapping=mapCloudbedsUnit(unit.roomID,unit.roomName);const exactWork=work.find(item=>item.roomID===unit.roomID);const exactState=exactWork?workState[exactWork.id]?.status??"OPEN":null;const blocked=blockedUnitIDs.has(unit.roomID);const verifiedDirty=exactState==="VERIFIED"&&!blocked;const unitStatus:LiveRoomStatus=blocked||unit.roomBlocked?"BLOCKED":exactState==="REJECTED"?"AT_RISK":exactState==="SUBMITTED"?"INSPECTION_DUE":exactState==="IN_PROGRESS"?"CLEANING":unit.roomOccupied?"OCCUPIED":unit.roomCondition==="dirty"&&!verifiedDirty?"DIRTY":"READY";return <span key={unit.roomID} className={`bed-dot ${bedClass(unitStatus)}`} title={`${unit.roomName} · ${statusLabel(unitStatus)}${blocked?" · WRONG-BED RECONCILIATION REQUIRED":""}`}>{mapping.bedNumber??index+1}</span>}):<span className="bed-dot" title="No mapped live Cloudbeds unit">N/A</span>}</div><div className="room-foot"><span>{room.kind}</span><span>F{room.floor} · {units.length?`${units.length} UNIT${units.length===1?"":"S"}`:"N/A"}</span></div><div style={{fontSize:7,marginTop:5,opacity:.7}}>{units.length?`${occupied} occupied · ${effectiveDirty.length} dirty · ${verified} verified · ${units.filter(unit=>blockedUnitIDs.has(unit.roomID)).length} blocked`:"No live Cloudbeds unit mapped to this room"}</div></div>})}</div>
+        <div className="room-control">{visibleRooms.map(({room,units,work,status,effectiveDirty,states})=>{const num=room.id.replace("room-","");const occupied=units.filter(unit=>unit.roomOccupied).length;const verified=states.filter(x=>x.status==="VERIFIED"&&(!x.item.roomID||!blockedUnitIDs.has(x.item.roomID))).length;return <div className={`room-unit ${status.toLowerCase().replaceAll("_","-")}`} key={room.id}><div className="rhead"><b>{num.padStart(2,"0")}</b><span>{statusLabel(status)}</span></div><div className="rname">{room.name}</div><div className="bed-dots">{units.length?[...units].sort((a,b)=>(mapCloudbedsUnit(a.roomID,a.roomName).bedNumber??999)-(mapCloudbedsUnit(b.roomID,b.roomName).bedNumber??999)).map((unit,index)=>{const mapping=mapCloudbedsUnit(unit.roomID,unit.roomName);const exactWork=work.find(item=>item.roomID===unit.roomID);const exactState=exactWork?workStatus(exactWork):null;const blocked=blockedUnitIDs.has(unit.roomID);const verifiedDirty=Boolean(exactWork&&hasPhysicalReadyProof(exactWork,workState[exactWork.id],blocked));const unitStatus:LiveRoomStatus=blocked||unit.roomBlocked?"BLOCKED":exactState==="REJECTED"?"AT_RISK":exactState==="SUBMITTED"?"INSPECTION_DUE":exactState==="IN_PROGRESS"?"CLEANING":unit.roomOccupied?"OCCUPIED":unit.roomCondition==="dirty"&&!verifiedDirty?"DIRTY":verifiedDirty?"READY":"N_A";return <span key={unit.roomID} className={`bed-dot ${bedClass(unitStatus)}`} title={`${unit.roomName} · ${statusLabel(unitStatus)}${blocked?" · WRONG-BED RECONCILIATION REQUIRED":""}`}>{mapping.bedNumber??index+1}</span>}):<span className="bed-dot" title="No mapped live Cloudbeds unit">N/A</span>}</div><div className="room-foot"><span>{room.kind}</span><span>F{room.floor} · {units.length?`${units.length} UNIT${units.length===1?"":"S"}`:"N/A"}</span></div><div style={{fontSize:7,marginTop:5,opacity:.7}}>{units.length?`${occupied} occupied · ${effectiveDirty.length} dirty · ${verified} verified · ${units.filter(unit=>blockedUnitIDs.has(unit.roomID)).length} blocked`:"No live Cloudbeds unit mapped to this room"}</div></div>})}</div>
       </Card>
 
       <Card title="Ownership + escalation" meta="live exceptions only" className="ownership-live"><div className="owner-table"><div className="head">Priority</div><div className="head">Outcome</div><div className="head">Owner</div><div className="head">Deadline</div><div className="head">State</div>{workQueue?pendingTurnovers.filter(item=>["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,workStatus(item)))||workStatus(item)==="SUBMITTED"||item.mappingConfidence==="UNMAPPED"||(item.roomID&&blockedUnitIDs.has(item.roomID))).slice(0,6).map(item=><Fragment key={item.id}><div className="strong atrisk">{item.roomID&&blockedUnitIDs.has(item.roomID)?"BLOCKED":workRisk(item,workStatus(item)).replaceAll("_"," ")}</div><div>{item.outcome||workTitle(item)}</div><div>{item.roomID&&blockedUnitIDs.has(item.roomID)?"Front Desk reconciliation":item.ownerFunction}{workStatus(item)==="SUBMITTED"?" + verifier":""}</div><div>{item.roomID&&blockedUnitIDs.has(item.roomID)?"NOW":item.dueAt||"N/A"}</div><div className={workStatus(item)==="VERIFIED"?"":"atrisk"}>{item.roomID&&blockedUnitIDs.has(item.roomID)?"WRONG BED":workStatus(item).replaceAll("_"," ")}</div></Fragment>):<><div>N/A</div><div>Cloudbeds work queue unavailable</div><div>N/A</div><div>N/A</div><div>N/A</div></>}</div></Card>

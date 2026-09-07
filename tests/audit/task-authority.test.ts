@@ -1,0 +1,24 @@
+import {describe,expect,it} from "vitest";
+import {masterAccessProfile,rolePermissions,type AccessProfile} from "@/config/access/permissions";
+import {applyTaskExecution,type TaskActor} from "@/domain/task-execution";
+import type {TaskInstance} from "@/domain/types";
+const stamp="2026-09-05T18:00:00.000Z";
+const actor=(id:string,profile:AccessProfile=masterAccessProfile):TaskActor=>({id,name:"Same display name",personId:id,profile});
+const task=(patch:Partial<TaskInstance>={}):TaskInstance=>({id:"TASK-1",title:"Verify a condition",role:"RECEPTION",desiredOutcome:"Condition is safe",acceptanceCriteria:["Physical condition checked","Outcome achieved"],evidencePolicy:"INSPECTION",verificationPolicy:"INDEPENDENT",status:"OPEN",owner:"Front Desk",dueAt:stamp,...patch});
+function submitted(){const started=applyTaskExecution(task(),{action:"START"},actor("worker"),stamp);const evidenced=applyTaskExecution(started,{action:"ADD_EVIDENCE",evidence:{id:"proof",kind:"INSPECTION",recordedById:"worker",recordedAt:stamp,note:"Physically inspected"}},actor("worker"),stamp);return applyTaskExecution(evidenced,{action:"SUBMIT"},actor("worker"),stamp);}
+describe("AV-003 canonical task authority",()=>{
+ it("requires execution permission even if the page is visible",()=>{const profile:AccessProfile={id:"read",label:"read",mode:"USER",properties:"ALL",permissions:["FRONT_DESK_VIEW"]};expect(()=>applyTaskExecution(task(),{action:"START"},actor("reader",profile),stamp)).toThrow(/not authorized/);});
+ it("does not allow an assigned task to be taken by another staff member",()=>{const profile:AccessProfile={id:"staff",label:"staff",mode:"USER",properties:"ALL",permissions:rolePermissions.Reception};expect(()=>applyTaskExecution(task({assignedPersonId:"someone-else"}),{action:"START"},actor("worker",profile),stamp)).toThrow(/not authorized/);});
+ it("does not submit from OPEN",()=>expect(()=>applyTaskExecution(task(),{action:"SUBMIT"},actor("worker"),stamp)).toThrow(/Start work/));
+ it("does not submit without required evidence",()=>{const started=applyTaskExecution(task(),{action:"START"},actor("worker"),stamp);expect(()=>applyTaskExecution(started,{action:"SUBMIT"},actor("worker"),stamp)).toThrow(/evidence policy/);});
+ it("does not accept evidence attributed to another user",()=>{const started=applyTaskExecution(task(),{action:"START"},actor("worker"),stamp);expect(()=>applyTaskExecution(started,{action:"ADD_EVIDENCE",evidence:{id:"x",kind:"INSPECTION",recordedById:"forged",recordedAt:stamp}},actor("worker"),stamp)).toThrow(/authenticated actor/);});
+ it("does not self-verify even after renaming the account",()=>expect(()=>applyTaskExecution(submitted(),{action:"VERIFY",acceptanceCriteria:task().acceptanceCriteria},{...actor("worker"),name:"New name"},stamp)).toThrow(/Independent/));
+ it("accepts independent users with identical display names",()=>{const verified=applyTaskExecution(submitted(),{action:"VERIFY",acceptanceCriteria:task().acceptanceCriteria},actor("checker"),stamp);expect(verified.status).toBe("VERIFIED");expect(verified.verifiedById).toBe("checker");expect(verified.submittedById).toBe("worker");expect(verified.evidence).toEqual(["proof"]);});
+ it("refuses missing acceptance criteria",()=>expect(()=>applyTaskExecution(submitted(),{action:"VERIFY",acceptanceCriteria:["Physical condition checked"]},actor("checker"),stamp)).toThrow(/Every published/));
+ it("refuses fake acceptance criteria",()=>expect(()=>applyTaskExecution(submitted(),{action:"VERIFY",acceptanceCriteria:[...task().acceptanceCriteria,"invented"]},actor("checker"),stamp)).toThrow(/Every published/));
+ it("legacy submitter identity cannot be inferred from a name",()=>expect(()=>applyTaskExecution(task({status:"SUBMITTED",verifier:"worker"}),{action:"VERIFY",acceptanceCriteria:task().acceptanceCriteria},actor("checker"),stamp)).toThrow(/identity is unverified/));
+ it("legacy work can be rejected for a new governed inspection",()=>expect(applyTaskExecution(task({status:"SUBMITTED"}),{action:"REJECT",note:"Rework required to restore identity provenance"},actor("checker"),stamp).status).toBe("REJECTED"));
+ it("SYSTEM verification cannot be manually invoked by an Owner",()=>expect(()=>applyTaskExecution({...submitted(),verificationPolicy:"SYSTEM"},{action:"VERIFY",acceptanceCriteria:task().acceptanceCriteria},actor("checker"),stamp)).toThrow(/not authorized/));
+ it("rejection must identify a failed condition",()=>expect(()=>applyTaskExecution(submitted(),{action:"REJECT",note:"  "},actor("checker"),stamp)).toThrow(/concrete/));
+ it("does not modify VERIFIED history",()=>{const verified=applyTaskExecution(submitted(),{action:"VERIFY",acceptanceCriteria:task().acceptanceCriteria},actor("checker"),stamp);expect(()=>applyTaskExecution(verified,{action:"START"},actor("worker"),stamp)).toThrow(/open or rejected/);});
+});

@@ -9,3 +9,7 @@
 | Reporting period ranges | `work/reporting-period-ranges` | MERGED | Replace single-day report lookup with date ranges, correct financial aggregation, LY/target period comparison, Bar period totals + daily trend, and range-aware exports | `693995caa7fdfea226a596a8399c08f4df989cc9` |
 
 This file is a lightweight coordination ledger. Before modifying a listed scope, verify the branch and current canonical HEAD.
+
+## Canonicalization and architecture audit
+
+`audit/canonical-architecture-v1` is isolated from baseline `303b74492d7805d602977c2b8f2dfe3a66912fae`. Canonical reference and 32-entry variance register are at `docs/canonical/` and `docs/audits/2026-09-05/`. Do not mark the broad program released while P0/P1 variances or the managed migration/rollout remain unaccepted.

@@ -1,0 +1,27 @@
+name: Remediation source evidence
+on:
+  push:
+    branches: [audit/canonical-architecture-v1]
+permissions:
+  contents: read
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Archive tracked source only
+        run: |
+          mkdir -p /tmp/remediation-evidence
+          git rev-parse HEAD > /tmp/remediation-evidence/commit.txt
+          git rev-parse HEAD^{tree} > /tmp/remediation-evidence/tree.txt
+          git archive --format=tar.gz HEAD > /tmp/remediation-evidence/source.tar.gz
+          sha256sum /tmp/remediation-evidence/source.tar.gz > /tmp/remediation-evidence/source.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remediation-source
+          path: /tmp/remediation-evidence/
+          retention-days: 7
+          if-no-files-found: error

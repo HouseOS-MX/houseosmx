@@ -7,6 +7,7 @@ import {getThreeSOverview} from "@/server/three-s-read";
 import {normalizeGuestMomentState,type GuestMomentState} from "@/domain/guest-moments";
 import type {CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import type {CalendarEvent,ScheduleAssignment,ToolsState} from "@/domain/tools";
+import {readHotelDayConfig} from "@/server/preview-hotel-day";
 
 const scopeFor=(date:string)=>`published-daily-house-brief:${date}`;
 const dayMs=86_400_000;
@@ -20,6 +21,7 @@ export type PublishedProgrammingItem={
  location:string;
  owner:string;
  standardTitle:string|null;
+ planPublished?:boolean;
  departmentWork:Array<{department:string;task:string}>;
 };
 
@@ -90,11 +92,14 @@ function toolsState(value:unknown):Partial<ToolsState>{
  return value&&typeof value==="object"&&!Array.isArray(value)?value as Partial<ToolsState>:{};
 }
 
-function programmingFor(date:string,tools:Partial<ToolsState>):PublishedProgrammingItem[]{
+export function programmingFor(date:string,tools:Partial<ToolsState>):PublishedProgrammingItem[]{
  const events=(tools.calendarEvents??[]).filter((item:CalendarEvent)=>item.date===date&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start));
  const standards=tools.standards??[];
  return events.map(event=>{
   const standard=standards.find(row=>row.id===event.activityStandardId&&row.status==="PUBLISHED");
+  const plan=tools.eventPlans?.find(row=>row.eventId===event.id&&row.status==="PUBLISHED");
+  const work=[...(plan?.departmentWork??[]),...(standard?.activityDefinition?.departmentWork??[])];
+  const seen=new Set<string>();
   return{
    id:event.id,
    title:event.title,
@@ -102,7 +107,8 @@ function programmingFor(date:string,tools:Partial<ToolsState>):PublishedProgramm
    location:event.location,
    owner:event.owner,
    standardTitle:standard?.title??null,
-   departmentWork:(standard?.activityDefinition?.departmentWork??[]).filter(row=>["Activities","Bar","Front Desk","Marketing"].includes(row.department)).map(row=>({department:row.department,task:row.task})),
+   planPublished:Boolean(plan),
+   departmentWork:work.filter(row=>{const key=row.department+":"+row.task.trim();if(seen.has(key))return false;seen.add(key);return true;}).map(row=>({department:row.department,task:row.task})),
   };
  });
 }
@@ -154,11 +160,30 @@ function coreMorningPictureReady(date:string,core:Awaited<ReturnType<typeof read
  * sources must also be readable before the record is frozen.
  */
 export async function publishDailyBrief(date:string,actor="SYSTEM · 07:05+ Daily House Brief"){
- const existing=await readPublishedDailyBrief(date);
+ return publishAtScope(date,actor,scopeFor(date));
+}
+
+export async function readRehearsalBrief(date:string){
+ const config=await readHotelDayConfig();
+ if(!config)return null;
+ return parsedPublished((await getSharedDocument(`preview-rehearsal:brief:${config.runTag}:${date}`))?.state,date);
+}
+
+/** Each isolated run exercises the same publisher without replacing today's
+ * already-published morning record or changing the operating date. */
+export async function publishRehearsalBrief(date:string,actor:string){
+ const config=await readHotelDayConfig();
+ if(!config)throw new Error("An active isolated DEVELOPMENT rehearsal is required.");
+ return publishAtScope(date,actor,`preview-rehearsal:brief:${config.runTag}:${date}`,config.runTag);
+}
+
+async function publishAtScope(date:string,actor:string,scope:string,runTag?:string){
+ const existing=parsedPublished((await getSharedDocument(scope))?.state,date);
  if(existing)return existing;
 
  const core=await refreshDailyBriefSnapshotFromFreshSources(date,"SYSTEM · Daily House Brief post-07:00 source snapshot");
  if(!coreMorningPictureReady(date,core))return null;
+ if(runTag&&(core.data.today.source!=="SYNTHETIC_PREVIEW"||core.data.today.rehearsal?.runTag!==runTag))return null;
 
  const priorPlanning=(core.data.guests as DailyBriefGuestData&{birthdayPlanning?:Record<string,BirthdayPartyContext>}).birthdayPlanning??{};
  let toolsDocument,guestMomentsDocument,exceptions:PublishedException[],guests:PublishedGuestData|null;
@@ -167,7 +192,7 @@ export async function publishDailyBrief(date:string,actor="SYSTEM · 07:05+ Dail
    getSharedDocument("tools"),
    getSharedDocument("guest-moments"),
    exceptionsFor(),
-   guestsFor(date,core.data.guests),
+   core.data.today.source==="SYNTHETIC_PREVIEW"?Promise.resolve({...core.data.guests,birthdayPlanning:{}}):guestsFor(date,core.data.guests),
   ]);
  }catch{
   return null;
@@ -192,13 +217,13 @@ export async function publishDailyBrief(date:string,actor="SYSTEM · 07:05+ Dail
   },
  };
 
- const scope=scopeFor(date);
  for(let attempt=0;attempt<3;attempt++){
+  if(runTag&&(await readHotelDayConfig())?.runTag!==runTag)return null;
   const current=await getSharedDocument(scope);
   const prior=parsedPublished(current?.state,date);
   if(prior)return prior;
   const saved=await saveSharedDocument(scope,published,current?.revision||0,actor);
   if(saved.ok)return published;
  }
- return readPublishedDailyBrief(date);
+ return parsedPublished((await getSharedDocument(scope))?.state,date);
 }

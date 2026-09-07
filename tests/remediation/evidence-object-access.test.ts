@@ -1,0 +1,20 @@
+import {describe,expect,it} from "vitest";
+import {mayReadEvidence} from "@/domain/evidence-access";
+import type {AccessProfile,Permission} from "@/config/access/permissions";
+import type {TaskInstance} from "@/domain/types";
+import type {EvidenceRegistration} from "@/server/evidence-store";
+const propertyId="8335835769864192";
+const registration:EvidenceRegistration={workId:"clean-task",propertyId,date:"2026-09-05",uploadedById:"uploader",evidence:{id:"e1",name:"bed.png",path:"private/bed.png",contentType:"image/png",size:8,uploadedAt:null,uploadedBy:null}};
+const task={id:"clean-task",function:"Cleaning",assignedPersonId:"assigned-person"} as TaskInstance;
+const profile=(permissions:Permission[],properties:string[]|"ALL"=[propertyId]):AccessProfile=>({id:"viewer",label:"Viewer",mode:"USER",permissions,properties});
+const input=(permissions:Permission[])=>({profile:profile(permissions),propertyId,userId:"other",personId:"other-person",registration,task});
+describe("evidence object authorization",()=>{
+ it("refuses unrelated guest, bar and maintenance view grants",()=>{for(const p of ["GUEST_CASE_VIEW","BAR_VIEW","MAINTENANCE_VIEW"] as Permission[])expect(mayReadEvidence(input([p]))).toBe(false);});
+ it("does not make a department view grant permission to every file",()=>{expect(mayReadEvidence(input(["HOUSEKEEPING_VIEW"]))).toBe(false);});
+ it("allows the current assigned cleaner and authorized inspector",()=>{expect(mayReadEvidence({...input(["HOUSEKEEPING_VIEW"]),personId:"assigned-person"})).toBe(true);expect(mayReadEvidence(input(["HOUSEKEEPING_VIEW","INSPECTION_QUEUE_VIEW"]))).toBe(true);});
+ it("requires module permission even for the uploader",()=>{expect(mayReadEvidence({...input(["BAR_VIEW"]),userId:"uploader"})).toBe(false);expect(mayReadEvidence({...input(["HOUSEKEEPING_VIEW"]),userId:"uploader"})).toBe(true);});
+ it("checks property even for full-access profiles",()=>{expect(mayReadEvidence({...input([]),profile:{...profile([]),permissions:"ALL",properties:"ALL"},registration:{...registration,propertyId:"different-property"}})).toBe(false);});
+ it("keeps closing evidence behind explicit financial audit authority",()=>{const r={...registration,workId:"frontdesk-closing-2026-09-05"};expect(mayReadEvidence({...input(["HOUSEKEEPING_VIEW","INSPECTION_QUEUE_VIEW"]),registration:r})).toBe(false);expect(mayReadEvidence({...input(["FRONT_DESK_AUDIT_VIEW"]),registration:r})).toBe(true);});
+ it("does not expose unknown registered objects or unregistered legacy files to ordinary staff",()=>{expect(mayReadEvidence({...input(["SHIFT_EXECUTION"]),registration:null})).toBe(false);expect(mayReadEvidence({...input(["HOUSEKEEPING_VIEW","INSPECTION_QUEUE_VIEW"]),task:null})).toBe(false);expect(mayReadEvidence({...input(["SYSTEM_AUDIT_VIEW"]),registration:null})).toBe(true);});
+ it("binds a task lookup to exactly the registered work ID",()=>{expect(mayReadEvidence({...input(["HOUSEKEEPING_VIEW","INSPECTION_QUEUE_VIEW"]),task:{...task,id:"different-task"}})).toBe(false);});
+});

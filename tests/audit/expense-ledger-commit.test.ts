@@ -1,0 +1,22 @@
+import {beforeAll,afterAll,describe,it,expect,vi} from "vitest";
+import {randomUUID} from "node:crypto";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import path from "node:path";
+import type {DatabaseSync} from "node:sqlite";
+vi.mock("@/server/financial-period",()=>({getFinancialPeriod:vi.fn()}));
+import {getSharedDocument,saveSharedDocuments} from "@/server/house-store";
+import {commitExpenseCommand,expenseContext,ledgerToday} from "@/server/expense-ledger";
+const root=mkdtempSync(path.join(tmpdir(),"houseos-expenses-")),prior=process.env.HOUSEOS_DB_PATH;
+const cache=()=>globalThis as typeof globalThis&{__houseOsDb?:DatabaseSync;__houseOsBindingDb?:DatabaseSync};
+const owner={id:"test-owner",displayName:"Test Owner"},propertyId="8335835769864192";
+beforeAll(async()=>{process.env.HOUSEOS_DB_PATH=path.join(root,"test.sqlite");await saveSharedDocuments([{scope:"operating-mode",state:{mode:"DEVELOPMENT",propertyId},expectedRevision:0}],owner.displayName);});
+afterAll(()=>{cache().__houseOsBindingDb?.close();delete cache().__houseOsBindingDb;cache().__houseOsDb?.close();delete cache().__houseOsDb;if(prior===undefined)delete process.env.HOUSEOS_DB_PATH;else process.env.HOUSEOS_DB_PATH=prior;rmSync(root,{recursive:true,force:true});});
+const payload=(expectedRevision:number,reference=randomUUID())=>({action:"RECORD",commandId:randomUUID(),expectedRevision,serviceDate:ledgerToday(),category:"OPERATING",amount:"12.29",currency:"MXN",description:"Fictional cost",reference});
+describe("durable expense transactions",()=>{
+ it("persists one expense, one receipt and one event across repeated requests",async()=>{const command=payload(0);expect((await commitExpenseCommand(command,owner,0)).duplicate).toBe(false);expect((await commitExpenseCommand(command,owner,0)).duplicate).toBe(true);const context=await expenseContext(),saved=(await getSharedDocument(context.scope))!;expect(saved.revision).toBe(1);expect((saved.state as {entries:unknown[]}).entries).toHaveLength(1);expect(cache().__houseOsDb!.prepare("SELECT count(*) AS n FROM houseos_operational_events WHERE event_type='EXPENSE_RECORD'").get()?.n).toBe(1);});
+ it("rejects stale revisions without appending any expense or receipt",async()=>{const scope=(await expenseContext()).scope,before=await getSharedDocument(scope);await expect(commitExpenseCommand(payload(0),owner,0)).rejects.toMatchObject({status:409});expect(await getSharedDocument(scope)).toEqual(before);});
+ it("rolls back expense and receipt when event persistence fails",async()=>{const scope=(await expenseContext()).scope,before=(await getSharedDocument(scope))!;cache().__houseOsDb!.exec("CREATE TRIGGER fail_expense_event BEFORE INSERT ON houseos_operational_events WHEN NEW.event_type='EXPENSE_RECORD' BEGIN SELECT RAISE(ABORT, 'injected history failure'); END;");try{await expect(commitExpenseCommand(payload(before.revision),owner,0)).rejects.toThrow();expect(await getSharedDocument(scope)).toEqual(before);}finally{cache().__houseOsDb!.exec("DROP TRIGGER fail_expense_event");}});
+ it("rejects a permission revision changed while a save is in flight",async()=>{const scope=(await expenseContext()).scope,before=(await getSharedDocument(scope))!;await saveSharedDocuments([{scope:"access",state:{revisionTest:true},expectedRevision:0}],owner.displayName);await expect(commitExpenseCommand(payload(before.revision),owner,0)).rejects.toMatchObject({status:409});expect(await getSharedDocument(scope)).toEqual(before);});
+ it("keeps development costs out of the live ledger",async()=>{const mode=(await getSharedDocument("operating-mode"))!;await saveSharedDocuments([{scope:"operating-mode",state:{mode:"LIVE",propertyId},expectedRevision:mode.revision}],owner.displayName);expect(await getSharedDocument((await expenseContext()).scope)).toBeNull();});
+});

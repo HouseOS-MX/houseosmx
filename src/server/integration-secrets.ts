@@ -1,3 +1,4 @@
+import {assertIntegrationSecretAccess} from "@/config/deployment-boundary";
 const RPC_NAME="houseos_get_integration_secret";
 
 type JsonValue=string|number|boolean|null|JsonValue[]|{[key:string]:JsonValue};
@@ -10,6 +11,7 @@ function supabaseConfig(){
 }
 
 export async function getIntegrationSecret(name:string){
+  assertIntegrationSecretAccess();
   const clean=name.trim();if(!clean)throw new Error("Integration secret name is required.");
   const config=supabaseConfig();
   const headers:Record<string,string>={apikey:config.key,"content-type":"application/json"};

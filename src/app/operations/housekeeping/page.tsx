@@ -2,6 +2,7 @@
 
 import {useEffect,useMemo,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
+import {DepartmentWork} from "@/components/DepartmentWork";
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
 import {compareCloudbedsWork,defaultCloudbedsWorkState,mergeCloudbedsWorkRecords,workLocation,workRisk,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
@@ -153,6 +154,7 @@ export default function HousekeepingPage(){
   };
 
   return <div className="page housekeeping311">
+    <DepartmentWork department="Cleaning"/>
     <div className="pagehead"><div><div className="eyebrow">Cloudbeds demand → departure release → Requirement → room route → cleaning → Front Desk verification</div><h1>Housekeeping</h1></div><div className="right">Live accommodation-unit workbench · auto-refresh 60s<br/>{queue?`PMS refreshed ${new Date(queue.asOf).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}`:"Connecting to Cloudbeds"} · WORK STATE {sync.status}</div></div>
     {error&&<section className="card"><div className="cardhead"><h3>Cloudbeds unavailable</h3><span>PMS OFFLINE</span></div><p className="policy">{error}</p></section>}
     {actionError&&<section className="card hk-action-message311 error"><div className="cardhead"><h3>Housekeeping action failed</h3><span>NOT SAVED</span></div><p className="policy">{actionError}</p></section>}

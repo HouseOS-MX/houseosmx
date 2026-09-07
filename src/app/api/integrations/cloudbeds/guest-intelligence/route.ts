@@ -1,4 +1,6 @@
 import {cookies} from "next/headers";
+import {hasPropertyAccess} from "@/config/access/permissions";
+import {resolvedAccessProfileForUser} from "@/server/access-control";
 import {sessionUser} from "@/server/house-store";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
 import {getCanonicalCloudbedsGuests,getCanonicalCloudbedsNationalities,getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
@@ -20,9 +22,14 @@ export async function GET(){
  const user=await sessionUser(store.get(COOKIE)?.value);
  if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401,headers:{"cache-control":"no-store"}});
  if(!await userHasPermissionResolved(user,"GUEST_VIEW"))return permissionDenied("GUEST_VIEW");
+ const profile=await resolvedAccessProfileForUser(user);if(!profile||!hasPropertyAccess(profile,process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192"))return Response.json({ok:false,error:"Property access required."},{status:403});
  try{
-  const [result,nationality,today,travelParty]=await Promise.all([
-   getCanonicalCloudbedsGuests(),
+  const result=await getCanonicalCloudbedsGuests();
+  if(result.data.source==="SYNTHETIC_PREVIEW"){
+   const coverage=calculateGuestDataCoverage({guests:result.data.guests,nationalities:result.data.nationalities,expectedGuests:result.data.guests.length,dobSourceAvailable:result.data.guests.some(guest=>Boolean(guest.birthDate))});
+   return Response.json({...result.data,birthdayPlanning:{},travelParty:null,guestDataCoverage:coverage,guestDataControl:null,sync:result.sync},{headers:{"cache-control":"no-store"}});
+  }
+  const [nationality,today,travelParty]=await Promise.all([
    getCanonicalCloudbedsNationalities().catch(()=>null),
    getCanonicalCloudbedsToday().catch(()=>null),
    getCloudbedsTravelPartySummary().catch(()=>null),

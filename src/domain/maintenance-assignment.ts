@@ -1,3 +1,4 @@
+import {maintenanceCommitment} from "@/domain/maintenance-evidence";
 import type {MaintenanceTicket,RosterPerson} from "@/domain/tools";
 
 export type MaintenanceAssignmentInput={
@@ -11,7 +12,7 @@ export function validateMaintenanceAssignment(people:RosterPerson[],input:Mainte
   if(!person)return{ok:false,error:"Choose a person from People."};
   if(!person.active)return{ok:false,error:"The selected person is inactive."};
   if(!input.requiredOutcome.trim())return{ok:false,error:"Required outcome is required before assignment."};
-  if(!input.due.trim())return{ok:false,error:"Due commitment is required before assignment."};
+  if(!maintenanceCommitment(input.due))return{ok:false,error:"Choose a valid date and time for the commitment (Mexico City)."};
   return{ok:true,person};
 }
 
@@ -22,7 +23,7 @@ export function assignMaintenanceTicket(ticket:MaintenanceTicket,person:RosterPe
     assignedPersonId:person.id,
     assignedPersonName:person.name,
     requiredOutcome:input.requiredOutcome.trim(),
-    assignmentDue:input.due.trim(),
+    assignmentDue:maintenanceCommitment(input.due),
     assignedAt,
   };
 }

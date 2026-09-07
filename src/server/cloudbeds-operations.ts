@@ -32,7 +32,7 @@ type TurnoverRelease={released:boolean;state:TurnoverReleaseState;lateCheckout?:
 type BuildOptions={lateCheckoutState?:unknown;nowMinute?:number;roomMoves?:RoomMoveEvent[]};
 
 export type CloudbedsOperationsQueue=CloudbedsWorkQueue&{
-  source:"cloudbeds";
+  source:CloudbedsTodaySnapshot["source"];
   property:{id:string;name:string};
   counts:CloudbedsWorkQueue["counts"]&{departures:number;arrivals:number};
   policy:{cloudbeds:string;houseOS:string;priority:string;lifecycle:string;writeBoundary:string;inventoryBoundary:string};
@@ -44,6 +44,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
   const roomMoves=(options.roomMoves??[]).filter(move=>move.operatingDate===snapshot.date);
   const latestMoveByReservation=new Map<string,RoomMoveEvent>();
   for(const move of roomMoves){const prior=latestMoveByReservation.get(move.reservationID);if(!prior||Date.parse(move.detectedAt)>=Date.parse(prior.detectedAt))latestMoveByReservation.set(move.reservationID,move);}
+  const occupiedUnitIDs=new Set(snapshot.inHouse.filter(stay=>stay.status.toLowerCase()==="checked_in").flatMap(stay=>stay.assignedRooms.map(unit=>unit.roomID)));
   const housekeepingByRoom=new Map(snapshot.housekeeping.map(unit=>[unit.roomID,unit]));
   const pendingArrivals=snapshot.arrivals.filter(pendingArrival);
   const arrivalUnits:ArrivalUnit[]=[];
@@ -97,10 +98,10 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
       bedNumber:mapping.bedNumber,
       mappingConfidence:mapping.confidence,
       housekeepingCondition:hk?.roomCondition??null,
-      roomOccupied:hk?.roomOccupied??false,
+      roomOccupied:occupiedUnitIDs.has(unit.roomID),
       roomBlocked:hk?.roomBlocked??false,
-      workReleased:release.released,
-      releaseState:release.state,
+      workReleased:release.released&&!occupiedUnitIDs.has(unit.roomID),
+      releaseState:occupiedUnitIDs.has(unit.roomID)&&release.released?"OCCUPANCY_HOLD":release.state,
       departureReleaseTime:release.released?null:late?.checkoutTime??null,
       departureReleaseMinute:release.released?null:late?.checkoutMinute??null,
       lateCheckoutApprovedBy:late?.approvedBy??null,
@@ -207,7 +208,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
       const linkedTurnover=turnoverByRoom.get(unit.roomID);
       const moveApplies=assignmentMove?.toUnits.some(row=>row.roomID===unit.roomID)?assignmentMove:null;
       arrivalReadiness.push({
-        id:`arrival-ready-${snapshot.date}-${arrival.reservationID}-${unit.roomID}`,kind:mapped?"ARRIVAL_READY":"RECONCILE",reservationID:arrival.reservationID,guestName:arrival.guestName,roomID:unit.roomID,roomName:unit.roomName,units:1,priority:mapped?(requiresTurnover?"SAME_DAY_ARRIVAL":"STANDARD"):"UNASSIGNED",ownerFunction:"Front Desk",dueAt:mapped?(arrivalTime?`Before ${deadline}`:`Before ${DEFAULT_CHECKIN} · ETA unknown`):"Reconcile now",outcome:!mapped?`Map Cloudbeds unit ${unit.roomName} to its exact House OS room/bed before Reception promises readiness.`:`${location} is VERIFIED READY before ${arrival.guestName} is released for check-in${moveApplies?" after the Cloudbeds room assignment changed":""}.`,evidence:moveApplies?`Cloudbeds assignment changed · ${moveApplies.id}`:"Deferred",nextGuest:arrival.guestName,nextArrivalTime:arrivalTime,arrivalDeadline:deadline,etaKnown:Boolean(arrivalTime),houseRoomId:mapping.houseRoomId,houseRoomNumber:mapping.houseRoomNumber,houseRoomName:mapping.houseRoomName,floor:mapping.floor,turnoverRouteOrder:mapping.turnoverRouteOrder,bedNumber:mapping.bedNumber,mappingConfidence:mapping.confidence,housekeepingCondition:hk?.roomCondition??null,roomOccupied:hk?.roomOccupied??false,roomBlocked:hk?.roomBlocked??false,workReleased:linkedTurnover?.workReleased,releaseState:linkedTurnover?.releaseState,departureReleaseTime:linkedTurnover?.departureReleaseTime,departureReleaseMinute:linkedTurnover?.departureReleaseMinute,lateCheckoutApprovedBy:linkedTurnover?.lateCheckoutApprovedBy,lateCheckoutApprovedAt:linkedTurnover?.lateCheckoutApprovedAt,lateCheckoutNote:linkedTurnover?.lateCheckoutNote,roomMoveId:moveApplies?.id??null,assignmentChangedAt:moveApplies?.detectedAt??null,previousRoomIDs:moveApplies?.fromUnits.map(row=>row.roomID),
+        id:`arrival-ready-${snapshot.date}-${arrival.reservationID}-${unit.roomID}`,kind:mapped?"ARRIVAL_READY":"RECONCILE",reservationID:arrival.reservationID,guestName:arrival.guestName,roomID:unit.roomID,roomName:unit.roomName,units:1,priority:mapped?(requiresTurnover?"SAME_DAY_ARRIVAL":"STANDARD"):"UNASSIGNED",ownerFunction:"Front Desk",dueAt:mapped?(arrivalTime?`Before ${deadline}`:`Before ${DEFAULT_CHECKIN} · ETA unknown`):"Reconcile now",outcome:!mapped?`Map Cloudbeds unit ${unit.roomName} to its exact House OS room/bed before Reception promises readiness.`:`${location} is VERIFIED READY before ${arrival.guestName} is released for check-in${moveApplies?" after the Cloudbeds room assignment changed":""}.`,evidence:moveApplies?`Cloudbeds assignment changed · ${moveApplies.id}`:"Deferred",nextGuest:arrival.guestName,nextArrivalTime:arrivalTime,arrivalDeadline:deadline,etaKnown:Boolean(arrivalTime),houseRoomId:mapping.houseRoomId,houseRoomNumber:mapping.houseRoomNumber,houseRoomName:mapping.houseRoomName,floor:mapping.floor,turnoverRouteOrder:mapping.turnoverRouteOrder,bedNumber:mapping.bedNumber,mappingConfidence:mapping.confidence,housekeepingCondition:hk?.roomCondition??null,roomOccupied:occupiedUnitIDs.has(unit.roomID),roomBlocked:hk?.roomBlocked??false,workReleased:linkedTurnover?.workReleased,releaseState:linkedTurnover?.releaseState,departureReleaseTime:linkedTurnover?.departureReleaseTime,departureReleaseMinute:linkedTurnover?.departureReleaseMinute,lateCheckoutApprovedBy:linkedTurnover?.lateCheckoutApprovedBy,lateCheckoutApprovedAt:linkedTurnover?.lateCheckoutApprovedAt,lateCheckoutNote:linkedTurnover?.lateCheckoutNote,roomMoveId:moveApplies?.id??null,assignmentChangedAt:moveApplies?.detectedAt??null,previousRoomIDs:moveApplies?.fromUnits.map(row=>row.roomID),requirementSourceRef:moveApplies?`arrival-ready-${snapshot.date}-${arrival.reservationID}-${unit.roomID}:assignment:${moveApplies.id}`:null,
       });
     }
   }
@@ -224,7 +225,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
   const roomMoveTurnovers=departureTurnovers.filter(x=>x.readinessReason==="ROOM_MOVE").length;
 
   return{
-    ok:true,source:"cloudbeds",property:snapshot.property,date:snapshot.date,asOf:snapshot.asOf,
+    ok:true,source:snapshot.source,property:snapshot.property,date:snapshot.date,asOf:snapshot.asOf,
     counts:{departures:snapshot.counts.departures,arrivals:snapshot.counts.arrivals,turnoverItems:mappedTurnovers,arrivalReadinessItems:arrivalReadiness.length,sameDayTurnarounds,unassignedDepartures,unassignedArrivals,mappedTurnovers,unmappedTurnovers,vacantDirtyGenerated,lateCheckoutHolds,departureConfirmationRequired,roomMoves:roomMoves.length,roomMoveTurnovers},
     turnover,arrivalReadiness,
     policy:{

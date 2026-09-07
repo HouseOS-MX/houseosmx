@@ -1,0 +1,20 @@
+import {describe,expect,it} from 'vitest';
+import {masterAccessProfile} from '@/config/access/permissions';
+import {moneyWriteAllowed} from '@/server/money-write-policy';
+import {applyToolsAuthoritativeFields} from '@/server/tools-authoritative-fields';
+import {validateEvidenceMedia} from '@/domain/evidence-media';
+import type {MaintenanceTicket} from '@/domain/tools';
+const owner=masterAccessProfile;
+const ticket:MaintenanceTicket={id:'m1',title:'Defect',area:'Bathroom',problemClass:'OTHER_BLOCKING',severity:'CRITICAL',owner:'Maintenance',status:'SUBMITTED',reportedAt:'2026-09-05T10:00:00Z',due:'Today',detail:'A concrete defect',evidence:[],submittedById:'worker',submittedAt:'2026-09-05T11:00:00Z'};
+describe('AV-004/005/021 money and evidence provenance',()=>{
+ it('a request creator cannot create an already-paid transaction',()=>expect(moneyWriteAllowed('payments',[],[{id:'p',status:'PAID',amount:100}],owner)).toBe(false));
+ it('cannot jump directly from requested to verified',()=>expect(moneyWriteAllowed('payments',[{id:'p',status:'REQUESTED',amount:100}],[{id:'p',status:'VERIFIED',amount:100}],owner)).toBe(false));
+ it('cannot erase money history',()=>expect(moneyWriteAllowed('payments',[{id:'p',status:'PAID',amount:100}],[],owner)).toBe(false));
+ it('cannot edit an approved amount',()=>expect(moneyWriteAllowed('payments',[{id:'p',status:'APPROVED',amount:100}],[{id:'p',status:'SCHEDULED',amount:101}],owner)).toBe(false));
+ it('cannot reconcile a one-cent cash difference',()=>{const before={id:'c',status:'SPENT',amountRequested:100,cashReleased:100,receipts:99.99,cashReturned:0};expect(moneyWriteAllowed('cashRequests',[before],[{...before,status:'RECONCILED'}],owner)).toBe(false);});
+ it('allows balanced cash reconciliation with the settlement capability',()=>{const before={id:'c',status:'SPENT',amountRequested:100,cashReleased:100,receipts:70,cashReturned:30};expect(moneyWriteAllowed('cashRequests',[before],[{...before,status:'RECONCILED'}],owner)).toBe(true);});
+ it('a submitter cannot verify Maintenance under a different display name',()=>expect(()=>applyToolsAuthoritativeFields({maintenanceTickets:[ticket]},{maintenanceTickets:[{...ticket,status:'VERIFIED',verification:'Looks safe'}]},'worker','New Name','2026-09-05T12:00:00Z')).toThrow(/different authenticated/));
+ it('a client cannot overwrite the submitted actor',()=>expect(()=>applyToolsAuthoritativeFields({maintenanceTickets:[ticket]},{maintenanceTickets:[{...ticket,submittedById:'fake'}]},'lead','Lead','2026-09-05T12:00:00Z')).toThrow(/server-owned/));
+ it('an independent verifier receives a server-stamped identity',()=>{const result=applyToolsAuthoritativeFields({maintenanceTickets:[ticket]},{maintenanceTickets:[{...ticket,status:'VERIFIED',verification:'Circuit tested; conductor insulated.'}]},'lead','Lead','2026-09-05T12:00:00Z');expect(result.maintenanceTickets?.[0].verifiedById).toBe('lead');});
+ it('recognizes a genuine PNG signature (positive validation path)',()=>{const png=Buffer.from('89504e470d0a1a0a0000000d49484452','hex');expect(()=>validateEvidenceMedia(png,'image/png')).not.toThrow();});
+});

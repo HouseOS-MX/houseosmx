@@ -1,0 +1,42 @@
+import {beforeEach,afterEach,describe,it,expect,vi} from "vitest";
+const mocks=vi.hoisted(()=>({read:vi.fn(),save:vi.fn(),live:vi.fn()}));
+vi.mock("@/server/house-store",()=>({getSharedDocument:mocks.read,saveSharedDocument:mocks.save}));
+vi.mock("@/server/cloudbeds",()=>({getCloudbedsTodaySnapshot:mocks.live}));
+vi.mock("@/server/three-s-read",()=>({getThreeSOverview:async()=>({signals:[]})}));
+vi.mock("@/server/control-engine",()=>({getRetainedControlQueue:async()=>({items:[]})}));
+vi.mock("@/server/room-move-store",()=>({reconcileCloudbedsRoomMoves:async()=>({moves:[]})}));
+import {buildHotelDaySource,readHotelDaySource,validHotelDayConfig,HOTEL_DAY_SCOPE,type HotelDayConfig} from "@/server/preview-hotel-day";
+import {getCanonicalCloudbedsToday,getCanonicalCloudbedsGuests} from "@/server/cloudbeds-sync";
+import {buildCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
+import {publishDailyBrief,publishRehearsalBrief,readRehearsalBrief,programmingFor} from "@/server/published-daily-house-brief";
+import {getDailyFinancialFact} from "@/server/financial-history";
+import type {ToolsState} from "@/domain/tools";
+const at=new Date("2026-09-06T15:00:00Z"),mode={mode:"DEVELOPMENT",propertyId:"8335835769864192"};
+const config:HotelDayConfig={enabled:true,runTag:"HOTEL-TEST",phase:"OCCUPIED",startedAt:at.toISOString(),expiresAt:"2026-09-06T19:00:00Z"};
+let documents:Map<string,unknown>;
+beforeEach(()=>{vi.clearAllMocks();vi.useFakeTimers();vi.setSystemTime(at);for(const [key,value] of Object.entries({VERCEL_ENV:"preview",HOUSEOS_PREVIEW_ISOLATED:"true",HOUSEOS_PREVIEW_SUPABASE_REF:"ibpervapzxpkpxhuownv",SUPABASE_URL:"https://ibpervapzxpkpxhuownv.supabase.co"}))vi.stubEnv(key,value);documents=new Map<string,unknown>([[HOTEL_DAY_SCOPE,config],["operating-mode",mode],["tools",{}],["guest-moments",{}]]);mocks.read.mockImplementation(async(scope:string)=>documents.has(scope)?{scope,revision:1,state:documents.get(scope)}:null);mocks.save.mockImplementation(async(scope:string,state:unknown)=>{documents.set(scope,state);return{ok:true,document:{scope,revision:1,state}};});});
+afterEach(()=>{vi.unstubAllEnvs();vi.useRealTimers();});
+describe("isolated expiring hotel-day sources",()=>{
+ it("builds fictional revenue without contaminating the canonical cache",async()=>{const fact=await getDailyFinancialFact("2026-09-06");expect(fact.data.revenue.houseRevenue).toBe(10000);expect(fact.data.rehearsal?.runTag).toBe(config.runTag);expect(mocks.save).not.toHaveBeenCalled();});
+ it.each(["STALE","MISSING"] as const)("withholds fictional financial totals when sources are %s",async phase=>{documents.set(HOTEL_DAY_SCOPE,{...config,phase});expect((await getDailyFinancialFact("2026-09-06")).data.revenue.houseRevenue).toBeNull();expect(mocks.save).not.toHaveBeenCalled();});
+ it.each(["STALE","MISSING"] as const)("withholds a fresh rehearsal brief for %s sources",async phase=>{documents.set(HOTEL_DAY_SCOPE,{...config,phase});expect(await publishRehearsalBrief("2026-09-06","Test Owner")).toBeNull();expect(await readRehearsalBrief("2026-09-06")).toBeNull();});
+ it("publishes a new rehearsal with current staffing and plans while preserving the original morning brief",async()=>{
+  const original=await publishDailyBrief("2026-09-06");
+  documents.set("tools",{scheduleAssignments:[{id:"shift1",date:"2026-09-06",status:"PUBLISHED",function:"Night",person:"Fictional Night",start:"22:00",end:"07:00"}],calendarEvents:[{id:"event1",date:"2026-09-06",status:"PUBLISHED",type:"EVENT",title:"Fictional evening",start:"18:00"}],eventPlans:[{id:"plan1",eventId:"event1",status:"PUBLISHED",departmentWork:[{department:"Front Desk",task:"Prepare handover"},{department:"Night",task:"Accept handover"}]}]});
+  const fresh=await publishRehearsalBrief("2026-09-06","Test Owner");expect(fresh?.data.coverage[0].person).toBe("Fictional Night");expect(fresh?.data.programming[0].departmentWork).toHaveLength(2);expect(fresh?.data.guests?.upcomingBirthdays).toHaveLength(1);expect(await publishDailyBrief("2026-09-06")).toEqual(original);expect(await readRehearsalBrief("2026-09-06")).toEqual(fresh);
+  documents.set("tools",{});expect(await publishRehearsalBrief("2026-09-06","Test Owner")).toEqual(fresh);
+ });
+ it("rejects fresh rehearsal publication outside the isolated environment",async()=>{vi.stubEnv("VERCEL_ENV","production");await expect(publishRehearsalBrief("2026-09-06","Test Owner")).rejects.toThrow(/isolated/);expect(mocks.save).not.toHaveBeenCalled();});
+ it.each([null,{mode:"LIVE",propertyId:mode.propertyId},{...mode,propertyId:"other"}])("requires persisted DEVELOPMENT mode in this property",value=>expect(validHotelDayConfig(config,value,at.getTime())).toBeNull());
+ it.each([{enabled:false},{expiresAt:at.toISOString()},{expiresAt:"invalid"},{expiresAt:"2026-09-07T19:00:00Z"},{runTag:"unlabelled"},{phase:"LIVE"}])("rejects an invalid or expired source config %j",patch=>expect(validHotelDayConfig({...config,...patch},mode,at.getTime())).toBeNull());
+ it("does not read test storage from Production",async()=>{vi.stubEnv("VERCEL_ENV","production");expect(await readHotelDaySource()).toBeNull();expect(mocks.read).not.toHaveBeenCalled();});
+ it("provides fictional names and never calls the PMS adapter",async()=>{const today=await getCanonicalCloudbedsToday(true),guests=await getCanonicalCloudbedsGuests(true);expect(today.data.source).toBe("SYNTHETIC_PREVIEW");expect(guests.data.birthdays[0].guestName).toContain("SYNTHETIC TEST");expect(mocks.live).not.toHaveBeenCalled();});
+ it("holds the occupied bed, releases confirmed checkout, and holds new occupancy",()=>{
+  const queues=(["OCCUPIED","DEPARTED","ARRIVAL"] as const).map(phase=>buildCloudbedsOperationsQueue(buildHotelDaySource({...config,phase},at).today,{nowMinute:900}));
+  const beds=queues.map(queue=>queue.turnover.find(row=>row.roomID?.endsWith("24-1")));
+  expect(beds[0]?.workReleased).toBe(false);expect(beds[1]?.workReleased).toBe(true);expect(beds[1]?.houseRoomId).toBe("room-24");expect(beds[2]?.workReleased).not.toBe(true);expect(queues[1].source).toBe("SYNTHETIC_PREVIEW");
+ });
+ it.each(["STALE","MISSING"] as const)("withholds the real publisher when sources are %s",async phase=>{documents.set(HOTEL_DAY_SCOPE,{...config,phase});expect(await publishDailyBrief("2026-09-06")).toBeNull();expect(documents.has("published-daily-house-brief:2026-09-06")).toBe(false);expect(mocks.live).not.toHaveBeenCalled();});
+ it("publishes through the ordinary fresh-source gate and retains test provenance",async()=>{const brief=await publishDailyBrief("2026-09-06");expect(brief?.data.today?.counts.arrivals).toBe(1);expect(brief?.data.guests?.upcomingBirthdays).toHaveLength(1);expect(brief?.data.today?.rehearsal?.runTag).toBe(config.runTag);documents.set(HOTEL_DAY_SCOPE,{...config,enabled:false});expect(await publishDailyBrief("2026-09-06")).toEqual(brief);});
+ it("includes published Cleaning and Night event-plan work in the generated programming",()=>{const tools={calendarEvents:[{id:"event1",title:"Evening",date:"2026-09-06",status:"PUBLISHED",type:"EVENT",start:"18:00"}],eventPlans:[{id:"plan1",eventId:"event1",status:"PUBLISHED",departmentWork:[{department:"Cleaning",task:"Inspect event bathrooms"},{department:"Night",task:"Complete quiet-hours handover"}]}]} as Partial<ToolsState>;expect(programmingFor("2026-09-06",tools)[0].departmentWork.map(row=>row.department)).toEqual(["Cleaning","Night"]);});
+});

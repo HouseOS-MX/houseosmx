@@ -1,7 +1,15 @@
-import {cookies} from "next/headers";
-import {sessionUser} from "@/server/house-store";
-import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
+import {authorizeApi} from "@/server/api-authorization";
+import {hasPermission} from "@/config/access/permissions";
 import {getEventCommand} from "@/server/event-command";
 export const runtime="nodejs";export const dynamic="force-dynamic";
-async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
-export async function GET(_:Request,{params}:{params:Promise<{id:string}>}){const user=await actor();if(!user)return Response.json({error:"Authentication required."},{status:401});if(!await userHasPermissionResolved(user,"OPERATIONS_VIEW"))return permissionDenied("OPERATIONS_VIEW");const {id}=await params;const command=await getEventCommand(id);if(!command)return Response.json({error:"Event not found."},{status:404});return Response.json({ok:true,...command},{headers:{"cache-control":"no-store"}})}
+export async function GET(_:Request,{params}:{params:Promise<{id:string}>}){
+ const access=await authorizeApi(["EVENTS_VIEW"]);if(access.response)return access.response;
+ const {id}=await params,command=await getEventCommand(id);
+ if(!command||!hasPermission(access.profile,"TOOLS")&&command.event.status!=="PUBLISHED")return Response.json({error:"Published event not found."},{status:404});
+ if(!hasPermission(access.profile,"TOOLS")){
+  command.marketing=[];
+  command.history=command.history.map(row=>({...row,payload:{}}));
+  command.plan=command.plan?.status==="PUBLISHED"?{...command.plan,notes:"",contentCapture:[],performance:undefined}:null;
+ }
+ return Response.json({ok:true,...command},{headers:{"cache-control":"no-store"}});
+}

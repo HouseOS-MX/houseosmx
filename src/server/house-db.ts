@@ -1,3 +1,7 @@
+import {isDeepStrictEqual} from "node:util";
+import type {RequirementWrite} from "@/server/operation-context";
+import {requirementFromRow,requirementRow} from "@/server/binding-store";
+import {prepareSharedCommit,type SharedWrite,type CommitEvent,type PreparedEvent} from "@/server/shared-commit";
 import {DatabaseSync} from "node:sqlite";
 import {createHash,randomBytes,randomUUID,scryptSync,timingSafeEqual} from "node:crypto";
 import {copyFileSync,existsSync,mkdirSync} from "node:fs";
@@ -32,6 +36,7 @@ function openDatabase(){
   if(globalDb.__houseOsDb)return globalDb.__houseOsDb;
   const db=new DatabaseSync(databasePath());db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
   db.exec(`CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,user_code TEXT,display_name TEXT NOT NULL COLLATE NOCASE UNIQUE,role TEXT NOT NULL,pin_salt TEXT NOT NULL,pin_hash TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL);CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,token_hash TEXT NOT NULL UNIQUE,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,expires_at TEXT NOT NULL,created_at TEXT NOT NULL);CREATE TABLE IF NOT EXISTS shared_documents(scope TEXT PRIMARY KEY,revision INTEGER NOT NULL,state_json TEXT NOT NULL,updated_at TEXT NOT NULL,updated_by TEXT NOT NULL);CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expires_at);`);
+  db.exec(`CREATE TABLE IF NOT EXISTS houseos_operational_events(id TEXT PRIMARY KEY,occurred_at TEXT NOT NULL,property_id TEXT NOT NULL,event_type TEXT NOT NULL,source TEXT NOT NULL,source_ref TEXT,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL,requirement_id TEXT,person_id TEXT,actor TEXT NOT NULL,correlation_id TEXT,payload_json TEXT NOT NULL);`);
   ensureUserCodes(db);globalDb.__houseOsDb=db;return db;
 }
 
@@ -56,4 +61,50 @@ export function createSession(userId:string){const db=openDatabase();db.prepare(
 export function destroySession(token:string|undefined){if(!token)return;openDatabase().prepare("DELETE FROM sessions WHERE token_hash=?").run(sha256(token));}
 export function sessionUser(token:string|undefined){if(!token)return null;const db=openDatabase(),now=new Date().toISOString();const session=db.prepare("SELECT user_id,expires_at FROM sessions WHERE token_hash=?").get(sha256(token)) as SessionRow|undefined;if(!session)return null;if(session.expires_at<=now){db.prepare("DELETE FROM sessions WHERE token_hash=?").run(sha256(token));return null;}const row=db.prepare("SELECT * FROM users WHERE id=? AND active=1").get(session.user_id) as UserRow|undefined;return row?publicUser(row):null;}
 export function getSharedDocument(scope:string):SharedDocument|null{const row=openDatabase().prepare("SELECT * FROM shared_documents WHERE scope=?").get(scope) as DocumentRow|undefined;if(!row)return null;return{scope:row.scope,revision:Number(row.revision),state:JSON.parse(row.state_json),updatedAt:row.updated_at,updatedBy:row.updated_by};}
-export function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string){const db=openDatabase();db.exec("BEGIN IMMEDIATE");try{const existing=db.prepare("SELECT revision FROM shared_documents WHERE scope=?").get(scope) as {revision:number}|undefined;const currentRevision=existing?Number(existing.revision):0;if(currentRevision!==expectedRevision){db.exec("ROLLBACK");return{ok:false as const,current:getSharedDocument(scope)};}const nextRevision=currentRevision+1,updatedAt=new Date().toISOString(),json=JSON.stringify(state);if(existing)db.prepare("UPDATE shared_documents SET revision=?,state_json=?,updated_at=?,updated_by=? WHERE scope=?").run(nextRevision,json,updatedAt,updatedBy,scope);else db.prepare("INSERT INTO shared_documents(scope,revision,state_json,updated_at,updated_by) VALUES(?,?,?,?,?)").run(scope,nextRevision,json,updatedAt,updatedBy);db.exec("COMMIT");return{ok:true as const,document:{scope,revision:nextRevision,state,updatedAt,updatedBy} satisfies SharedDocument};}catch(error){try{db.exec("ROLLBACK")}catch{}throw error;}}
+function insertCommitEvent(db:DatabaseSync,event:PreparedEvent){
+ db.prepare("INSERT INTO houseos_operational_events(id,occurred_at,property_id,event_type,source,source_ref,entity_type,entity_id,requirement_id,person_id,actor,correlation_id,payload_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)").run(event.id,event.occurredAt,event.propertyId,event.eventType,event.source,event.sourceRef||null,event.entityType,event.entityId,event.requirementId||null,event.personId||null,event.actor,event.correlationId||null,JSON.stringify(event.payload));
+}
+
+export function saveSharedDocuments(writes:readonly SharedWrite[],updatedBy:string,events:readonly CommitEvent[]=[],requirements:readonly RequirementWrite[]=[]){
+ const prepared=prepareSharedCommit(writes,updatedBy,events),db=openDatabase(),stamp=new Date().toISOString();
+ db.exec("BEGIN IMMEDIATE");
+ try{
+  // Validate every expected revision before any document or event is changed.
+  for(const write of writes){
+   const row=db.prepare("SELECT revision FROM shared_documents WHERE scope=?").get(write.scope) as {revision:number}|undefined;
+   if(Number(row?.revision||0)!==write.expectedRevision){
+    db.exec("ROLLBACK");return{ok:false as const,conflictScope:write.scope,current:getSharedDocument(write.scope)};
+   }
+  }
+  for(const write of requirements){
+   const row=db.prepare("SELECT * FROM houseos_requirements WHERE requirement_key=?").get(write.key) as Parameters<typeof requirementFromRow>[0]|undefined;
+   const current=row?requirementFromRow(row):null;
+   if(!isDeepStrictEqual(current,write.expected)){db.exec("ROLLBACK");return{ok:false as const,conflictScope:"requirement:"+write.key,current:null};}
+  }
+  for(const write of requirements){if(!write.state)continue;
+   const row=requirementRow(write.state),columns=Object.keys(row) as (keyof typeof row)[];
+   if(row.requirement_key!==write.key||(write.expected&&row.id!==write.expected.id))throw new Error("Requirement identity cannot change.");
+   const jsonColumns=new Set(["related_requirement_ids","policy_json","evidence_ids","verification_json"]);
+   const values=columns.map(column=>{const value=row[column];return value===null?null:jsonColumns.has(column)?JSON.stringify(value):value as string;});
+   db.prepare(`INSERT INTO houseos_requirements(${columns.join(",")}) VALUES(${columns.map(()=>"?").join(",")}) ON CONFLICT(requirement_key) DO UPDATE SET ${columns.filter(column=>column!=="id"&&column!=="requirement_key").map(column=>`${column}=excluded.${column}`).join(",")}`).run(...values);
+  }
+  const documents:SharedDocument[]=[];
+  for(const write of writes){
+   if(write.assertOnly)continue;
+   const document={scope:write.scope,revision:write.expectedRevision+1,state:write.state,updatedAt:stamp,updatedBy};
+   db.prepare("INSERT INTO shared_documents(scope,revision,state_json,updated_at,updated_by) VALUES(?,?,?,?,?) ON CONFLICT(scope) DO UPDATE SET revision=excluded.revision,state_json=excluded.state_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by").run(write.scope,document.revision,JSON.stringify(write.state),stamp,updatedBy);
+   // A minimal revision receipt always survives with the state. It contains no
+   // guest, staff, credential or payment content; semantic events follow below.
+   insertCommitEvent(db,{id:randomUUID(),occurredAt:stamp,propertyId:"8335835769864192",eventType:"SHARED_DOCUMENT_COMMITTED",source:"HOUSE_OS_STORAGE",sourceRef:write.scope,entityType:"SHARED_DOCUMENT",entityId:write.scope,actor:updatedBy,payload:{beforeRevision:write.expectedRevision,afterRevision:document.revision}});
+   documents.push(document);
+  }
+  for(const event of prepared)insertCommitEvent(db,event);
+  db.exec("COMMIT");return{ok:true as const,documents};
+ }catch(error){try{db.exec("ROLLBACK");}catch{}throw error;}
+}
+
+export function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string){
+ const result=saveSharedDocuments([{scope,state,expectedRevision}],updatedBy);
+ return result.ok?{ok:true as const,document:result.documents[0]}:{ok:false as const,current:result.current};
+}
+

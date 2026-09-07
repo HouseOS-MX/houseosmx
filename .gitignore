@@ -9,3 +9,7 @@ data/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+
+tsconfig.tsbuildinfo
+test-results/
+playwright-report/
