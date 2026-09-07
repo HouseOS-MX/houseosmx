@@ -55,7 +55,7 @@ export function isAllowedSharedScope(scope:string){
 }
 
 export function canReadHousekeepingWork(scope:string,profile:AccessProfile){
- return housekeepingScope.test(scope)&&canAny(profile,["HOUSEKEEPING_VIEW","BED_READY_VERIFY","BED_READY_REJECT","INSPECTION_QUEUE_VIEW"]);
+ return housekeepingScope.test(scope)&&canAny(profile,["HOUSEKEEPING_VIEW","TURNOVER_VIEW","BED_READY_VERIFY","BED_READY_REJECT","INSPECTION_QUEUE_VIEW"]);
 }
 
 export function projectHouseState(value:unknown,profile:AccessProfile){

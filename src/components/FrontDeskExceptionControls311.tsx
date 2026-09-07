@@ -2,6 +2,8 @@
 
 import {useEffect,useMemo,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
+import {useAccessSession} from "@/components/AccessGate";
+import {hasPermission} from "@/config/access/permissions";
 import FrontDeskReturningGuests from "@/components/FrontDeskReturningGuests";
 import FrontDeskNoShowResolution from "@/components/FrontDeskNoShowResolution";
 import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
@@ -30,6 +32,10 @@ const bedLabel=(row:{roomNumber:number|null;roomName:string|null;bedNumber:numbe
 const departureLocation=(stay:CloudbedsStay)=>{const unit=stay.assignedRooms[0];if(!unit)return{roomId:undefined,location:"Room not mapped"};const mapped=mapCloudbedsUnit(unit.roomID,unit.roomName);return{roomId:mapped.houseRoomId||undefined,location:mapped.houseRoomNumber?`Room ${String(mapped.houseRoomNumber).padStart(2,"0")} · ${mapped.houseRoomName||unit.roomName}`:unit.roomName};};
 
 export default function FrontDeskExceptionControls311({mode="embedded"}:{mode?:FrontDeskExceptionControlsMode}={}){
+ const {profile}=useAccessSession();
+ return profile&&hasPermission(profile,"DEPARTURES_VIEW")?<FrontDeskExceptionControlsBody mode={mode}/>:null;
+}
+function FrontDeskExceptionControlsBody({mode}:{mode:FrontDeskExceptionControlsMode}){
  const {state,addGuestCase,completeGuestFollowUp,addAudit}=useHouseRuntime();
  const [pms,setPms]=useState<CloudbedsTodaySnapshot|null>(null);
  const [queue,setQueue]=useState<CloudbedsWorkQueue|null>(null);
