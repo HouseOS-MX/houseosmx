@@ -6,6 +6,8 @@ import type {AuditCheckStatus,CashRequest,EventReadiness,ExpenseCategory,GuestCa
 import {canTransitionTask} from "@/domain/rules";
 import {guestContainmentRoomUpdate} from "@/domain/guest-containment";
 import {useSharedState,type SharedSyncState} from "@/lib/use-shared-state";
+import {useAccessSession} from "@/components/AccessGate";
+import {prepareHouseStateForWrite} from "@/server/shared-state-policy";
 
 const STORAGE_KEY="houseos-v0.1-runtime";
 const paymentStages:PaymentStatus[]=["REQUESTED","REVIEWED","APPROVED","SCHEDULED","PAID","VERIFIED"];
@@ -28,7 +30,8 @@ type RuntimeContextValue={state:RuntimeState;sync:SharedSyncState;reset:()=>void
 const RuntimeContext=createContext<RuntimeContextValue|null>(null);
 
 export function HouseRuntimeProvider({children}:{children:React.ReactNode}){
-  const {state,setState,sync,commit}=useSharedState<RuntimeState>("house",seedRuntime,STORAGE_KEY,{normalize:value=>normalizeStored((value&&typeof value==="object"?value:{}) as Partial<RuntimeState>),prepareRemote,mergeRemote});
+  const {profile}=useAccessSession();
+  const {state,setState,sync,commit}=useSharedState<RuntimeState>("house",seedRuntime,STORAGE_KEY,{normalize:value=>normalizeStored((value&&typeof value==="object"?value:{}) as Partial<RuntimeState>),prepareRemote:value=>profile?prepareHouseStateForWrite(prepareRemote(value),profile):{},mergeRemote});
   const save=(updater:(current:RuntimeState)=>RuntimeState)=>{void commit(updater).catch(()=>{});};
   useEffect(()=>{if(!state.simulation.playing)return;const timer=window.setInterval(()=>setState(current=>{const minute=Math.min(current.simulation.minute+15,24*60-1);const applied=applySimulationEffects(current,minute,current.simulation.scenario);return minute>=24*60-1?{...applied,simulation:{...applied.simulation,playing:false}}:applied}),1200);return()=>window.clearInterval(timer)},[state.simulation.playing,setState]);
 
