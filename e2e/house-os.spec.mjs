@@ -165,12 +165,34 @@ test.describe.serial("House OS canonical operating loop",()=>{
     control=await queue(page);
     expect(control.items.find(item=>item.requirementId===matched.requirementId)?.status).toBe("WAITING_VERIFICATION");
 
-    // Verified operational work + explicit guest recovery closes the same Requirement.
+    // Submit through the operator controls. Verification uses a separate authorized identity.
+    await page.goto(`/operations/requirements/${encodeURIComponent(matched.requirementId)}`);
+    await page.getByRole("button",{name:"Start recovery work"}).click();
+    await expect.poll(async()=>(await getShared(page,"house")).state.tasks.find(task=>task.id===requirementTask.id)?.status).toBe("IN_PROGRESS");
+    await page.getByLabel("Recovery evidence").fill("E2E-EVIDENCE-1");
+    await page.getByRole("button",{name:"Attach evidence"}).click();
+    await expect.poll(async()=>(await getShared(page,"house")).state.tasks.find(task=>task.id===requirementTask.id)?.evidence).toContain("E2E-EVIDENCE-1");
+    await page.getByRole("button",{name:"Submit recovery work"}).click();
+    await expect.poll(async()=>(await getShared(page,"house")).state.tasks.find(task=>task.id===requirementTask.id)?.status).toBe("SUBMITTED");
     houseEnvelope=await getShared(page,"house");
-    await putShared(page,"house",houseEnvelope,{
-      ...houseEnvelope.state,
-      tasks:houseEnvelope.state.tasks.map(task=>task.id===requirementTask.id?{...task,status:"VERIFIED",verifier:"E2E independent verifier",rejectionReason:undefined,evidence:[...(task.evidence||[]),"E2E-EVIDENCE-1"]}:task),
-    });
+    const self=await page.request.post("/api/guest-care/tasks/verify",{data:{id:requirementTask.id,expectedRevision:houseEnvelope.revision}});
+    expect(self.status()).toBe(403);
+    const created=await page.request.post("/api/auth/users",{data:{displayName:"E2E independent recovery verifier",userCode:"88",pin:"8642",role:"Reception",permissions:["GUEST_CASE_CLOSE","OPERATIONS_VIEW","FRONT_DESK_VIEW","SHIFT_EXECUTION"],properties:["8335835769864192"]}});
+    expect(created.ok()).toBeTruthy();
+    const verificationContext=await page.context().browser().newContext({baseURL:"http://127.0.0.1:3000"});
+    const verifierPage=await verificationContext.newPage();
+    const login=await verifierPage.request.post("/api/auth/login",{data:{userCode:"88",pin:"8642"}});
+    expect(login.ok()).toBeTruthy();
+    const verifierToken=login.headers()["set-cookie"].match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];
+    await verificationContext.addCookies([{name:"houseos_session",value:verifierToken,url:"http://127.0.0.1:3000",httpOnly:true,sameSite:"Lax"}]);
+    await verifierPage.goto(`/operations/requirements/${encodeURIComponent(matched.requirementId)}`);
+    await verifierPage.getByRole("button",{name:"Verify recovery checklist"}).click();
+    await expect(verifierPage.getByRole("status")).toContainText("Verification saved");
+    await verifierPage.reload();
+    await expect(verifierPage.getByText("VERIFIED · E2E independent recovery verifier",{exact:true})).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("VERIFIED · E2E independent recovery verifier",{exact:true})).toBeVisible();
+    await verificationContext.close();
     await queue(page);
     const detailResponse=await page.request.get(`/api/requirements/${encodeURIComponent(matched.requirementId)}`);
     expect(detailResponse.ok()).toBeTruthy();
