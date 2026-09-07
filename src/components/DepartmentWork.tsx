@@ -2,7 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import type {DepartmentWorkItem} from "@/app/api/department-work/route";
 
-export function DepartmentWork({department,refreshToken=0}:{department:"Bar"|"Cleaning"|"Front Desk"|"Maintenance";refreshToken?:number}){
+export function DepartmentWork({department,refreshToken=0}:{department:"Bar"|"Cleaning"|"Front Desk"|"Night"|"Maintenance";refreshToken?:number}){
  const mounted=useRef(false);
  const [items,setItems]=useState<DepartmentWorkItem[]>([]),[error,setError]=useState(""),[busy,setBusy]=useState(false),[loaded,setLoaded]=useState(false),[inspection,setInspection]=useState<Record<string,string>>({});
  const load=useCallback(async()=>{const response=await fetch(`/api/department-work?department=${encodeURIComponent(department)}`,{cache:"no-store"}),body=await response.json();if(!response.ok||!body.ok)throw new Error(body.error||"Department work unavailable.");if(mounted.current){setItems(body.items);setLoaded(true);setError("");}},[department]);

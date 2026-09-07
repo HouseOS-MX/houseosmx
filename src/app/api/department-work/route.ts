@@ -8,7 +8,7 @@ import type {ToolsState} from "@/domain/tools";
 import type {RuntimeState} from "@/domain/types";
 
 export const runtime="nodejs";export const dynamic="force-dynamic";
-const departments:Record<string,Permission>={"Bar":"BAR_VIEW","Cleaning":"HOUSEKEEPING_VIEW","Front Desk":"FRONT_DESK_VIEW","Maintenance":"MAINTENANCE_VIEW"};
+const departments:Record<string,Permission>={"Bar":"BAR_VIEW","Cleaning":"HOUSEKEEPING_VIEW","Front Desk":"FRONT_DESK_VIEW","Night":"FRONT_DESK_VIEW","Maintenance":"MAINTENANCE_VIEW"};
 const deadline=(date:string,start:string,daysBefore=0)=>{const value=new Date(`${date}T12:00:00Z`);if(!Number.isFinite(value.getTime()))return null;value.setUTCDate(value.getUTCDate()-daysBefore);return maintenanceCommitment(`${value.toISOString().slice(0,10)}T${start}`)||null;};
 export type DepartmentWorkItem={id:string;kind:"EVENT_PLAN"|"MAINTENANCE"|"BAR_ISSUE";title:string;outcome:string;owner:string;deadline:string|null;status:string;note:string;canExecute:boolean;eventId?:string;planId?:string;workId?:string;canResolve?:boolean};
 export async function GET(request:Request){
