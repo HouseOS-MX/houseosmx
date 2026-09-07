@@ -1,0 +1,14 @@
+import {afterEach,beforeEach,describe,it,expect,vi} from "vitest";
+import {cloudbedsFetch,cloudbedsFailureResponse,CloudbedsUnavailableError} from "@/server/cloudbeds-request";
+let run=0;
+const url=()=>new URL(`https://synthetic.invalid/getRooms?case=${run}`);
+const init=()=>({headers:{"x-api-key":`synthetic-${run}`}});
+beforeEach(()=>{run++;vi.useFakeTimers();});afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
+describe("bounded Cloudbeds reads",()=>{
+ it("retries 429 then returns actual authoritative response",async()=>{const fetch=vi.fn().mockResolvedValueOnce(new Response("",{status:429,headers:{"retry-after":"1"}})).mockResolvedValue(new Response('{"realResult":true}'));vi.stubGlobal("fetch",fetch);const promise=cloudbedsFetch(url(),init());await vi.advanceTimersByTimeAsync(1000);expect(await(await promise).json()).toEqual({realResult:true});expect(fetch).toHaveBeenCalledTimes(2);});
+ it("coalesces concurrent identical reads with independently readable responses",async()=>{const fetch=vi.fn().mockResolvedValue(new Response('{"value":1}'));vi.stubGlobal("fetch",fetch);const [a,b]=await Promise.all([cloudbedsFetch(url(),init()),cloudbedsFetch(url(),init())]);expect(await a.json()).toEqual(await b.json());expect(fetch).toHaveBeenCalledTimes(1);await cloudbedsFetch(url(),init());expect(fetch).toHaveBeenCalledTimes(2);});
+ it("bounds attempts and returns a truthful rate-limited response",async()=>{const fetch=vi.fn().mockImplementation(async()=>new Response("",{status:429}));vi.stubGlobal("fetch",fetch);const outcome=cloudbedsFetch(url(),init()).catch(e=>e);await vi.advanceTimersByTimeAsync(1000);const error=await outcome;expect(error).toBeInstanceOf(CloudbedsUnavailableError);expect(fetch).toHaveBeenCalledTimes(3);const response=cloudbedsFailureResponse(error)!;expect(response.status).toBe(503);expect(await response.json()).toMatchObject({ok:false,sourceStatus:"RATE_LIMITED"});});
+ it("honors a long cooldown without retrying early",async()=>{const fetch=vi.fn().mockResolvedValue(new Response("",{status:429,headers:{"retry-after":"120"}}));vi.stubGlobal("fetch",fetch);await expect(cloudbedsFetch(url(),init())).rejects.toMatchObject({retryAfter:120});await expect(cloudbedsFetch(url(),init())).rejects.toMatchObject({retryAfter:120});expect(fetch).toHaveBeenCalledTimes(1);});
+ it("does not manufacture data on network failure",async()=>{vi.stubGlobal("fetch",vi.fn().mockRejectedValue(new Error("offline")));await expect(cloudbedsFetch(url(),init())).rejects.toMatchObject({code:"CLOUDBEDS_UNAVAILABLE"});});
+ it("does not retry authorization failures",async()=>{const fetch=vi.fn().mockResolvedValue(new Response("denied",{status:403}));vi.stubGlobal("fetch",fetch);expect((await cloudbedsFetch(url(),init())).status).toBe(403);expect(fetch).toHaveBeenCalledTimes(1);});
+});
