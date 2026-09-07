@@ -5,6 +5,7 @@ import {useHouseRuntime} from "@/components/HouseRuntime";
 import {guestMomentKey,type GuestMomentRecord} from "@/domain/guest-moments";
 import type {PublishedDailyHouseBrief} from "@/server/published-daily-house-brief";
 import styles from "./DailyBriefNarrative.module.css";
+import {tomorrowBirthdayObservationAssignment} from "@/domain/daily-brief-birthday-assignment";
 
 type PartyContext={partySize:number|null;travelParty:"SOLO"|"PAIR"|"GROUP"|"UNKNOWN"};
 type BirthdayBriefGuest={reservationID:string;guestID:string|null;guestName:string;checkIn:string|null;checkOut:string|null;birthdayDate:string|null;birthdayInDays:number|null};
@@ -75,6 +76,9 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
   }
   return[...map.values()].sort((a,b)=>(a.birthdayInDays??9)-(b.birthdayInDays??9)||a.guestName.localeCompare(b.guestName));
  },[brief]);
+ const returningGuests=guests?.returningGuests??[];
+ const returningGuestsStatus=guests?.returningGuestsStatus??"UNAVAILABLE";
+ const returningGuestNames=returningGuests.slice(0,5).map(row=>row.guestName).join(", ");
  const countryCount=guests?.nationalities.countries.length??0;
  const countryUnknown=guests?.nationalities.unknownGuests??null;
  const dobUnknown=guests?.guestDataCoverage.dobUnknown??null;
@@ -90,7 +94,7 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
    if(record?.decision)commitments.push({label:`${name} birthday plan executed`,owner:record.decision.owner,by:record.decision.readyBy});
    else commitments.push({label:`${name} birthday plan decided`,owner:"House Lead + Front Desk",by:"before this brief ends"});
   }else if(record?.decision)commitments.push({label:`${name} birthday plan`,owner:record.decision.owner,by:record.decision.readyBy});
-  else commitments.push({label:`${name} birthday observation and recommendation`,owner:"Front Desk · assign one owner",by:"this evening"});
+  else commitments.push(tomorrowBirthdayObservationAssignment(guest.guestName));
  }
  for(const item of programming)commitments.push({label:`${item.title} ready`,owner:item.owner,by:item.start});
  for(const item of exceptions.filter(item=>item.kind==="CONTROL").slice(0,2))commitments.push({label:item.title,owner:item.owner||"House Lead",by:item.deadline||"today"});
@@ -111,9 +115,13 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
 
     <Section title="Guest intelligence.">
      {guests?<>
-      <p>We have <strong>{countryCount} nationalities represented in the house</strong>{countryUnknown!==null?`, with ${countryUnknown} guest profile${countryUnknown===1?"":"s"} still missing country information`:""}{dobUnknown!==null?` and ${dobUnknown} missing date${dobUnknown===1?"":"s"} of birth`:""}.</p>
-      <p>Front Desk: when you are already interacting with those guests, please close those information gaps naturally. We are not interrogating people for data; we are improving the guest profile as part of normal hospitality.</p>
-     </>:<p>The 07:00 brief did not have a reliable guest-intelligence picture. Front Desk, use normal hospitality and record anything meaningful you learn about returning guests, birthdays, group dynamics or guest context.</p>}
+      <p><strong>What should we know about the humans in the house today?</strong> Guest Intelligence exists to turn what House OS knows into better hospitality, not to collect data for its own sake.</p>
+      {returningGuests.length>0?<p><strong>People to know:</strong> House OS has positively identified <strong>{returningGuests.length} returning guest{returningGuests.length===1?"":"s"}</strong> in today’s guest picture: {returningGuestNames}{returningGuests.length>5?` and ${returningGuests.length-5} more`:""}.{returningGuestsStatus==="PARTIAL"?" History coverage is partial, so this is not necessarily the complete returning-guest list.":""}</p>:<p><strong>People to know:</strong> no returning guest has been positively identified in the published morning picture{returningGuestsStatus==="PARTIAL"?"; history coverage is partial, so this should not be read as proof that there are none":""}.</p>}
+      {birthdayMoments.length>0?<p><strong>Guest moments:</strong> {birthdayMoments.length} birthday-related moment{birthdayMoments.length===1?"":"s"} need observation, a decision or execution today. The specific human context is called out below.</p>:<p><strong>Guest moments:</strong> no birthday observation or execution task is due today or tomorrow.</p>}
+      <p><strong>House makeup:</strong> we have {countryCount} nationalities represented in the house.</p>
+      {(countryUnknown!==null||dobUnknown!==null)&&<p><strong>Profile gaps:</strong>{countryUnknown!==null?` ${countryUnknown} guest profile${countryUnknown===1?" is":"s are"} still missing country information`:""}{countryUnknown!==null&&dobUnknown!==null?";":""}{dobUnknown!==null?` ${dobUnknown} date${dobUnknown===1?"":"s"} of birth are still missing`:""}.</p>}
+      <p><strong>Action for Front Desk:</strong> when you are already interacting with guests, close useful information gaps naturally and record anything that helps us understand the person better — returning-guest context, group dynamics, preferences, or a meaningful observation. We are not interrogating people for data.</p>
+     </>:<><p><strong>What should we know about the humans in the house today?</strong></p><p>The 07:00 brief did not have a reliable guest-intelligence picture. Front Desk, use normal hospitality and record anything meaningful you learn about returning guests, birthdays, group dynamics or guest context.</p></>}
     </Section>
 
     {birthdayMoments.length>0&&<Section title="Guest moments.">
@@ -148,7 +156,7 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
        <p><strong>Do not promise anything.</strong> The point is to understand first and design the surprise around the person, not around our assumption of what birthdays should look like.</p>
        <p>If we decide a personalized poster would be good, find a natural way to get a photo with {name}’s permission today. Do not take or use a candid picture without {name} knowing.</p>
        {observations.length?<><p>At 07:00 the team had already recorded <strong>{observations.length} human observation{observations.length===1?"":"s"}</strong>.</p>{observations.map(row=><p key={row.id}>{row.label}</p>)}</>:<p>We do not have a human observation recorded yet.</p>}
-       <p>Owner for {name}’s birthday preparation: <strong>{record?.decision?.owner??"not assigned yet"}</strong>.</p>
+       {record?.decision?<p>Owner for {name}’s birthday preparation: <strong>{record.decision.owner}</strong>.</p>:<p>Owner for {name}’s birthday observation: <strong>Front Desk</strong>. Recommendation due <strong>this evening</strong>.</p>}
        {record?.decision?<><p>The recommendation has already been decided: <strong>{record.decision.recommendation}</strong></p><p><strong>FACT:</strong> {record.decision.fact}</p><p><strong>RECOMMENDATION:</strong> {record.decision.recommendation}</p><p><strong>PLAN:</strong> {record.decision.plan}</p><p><strong>OWNER:</strong> {record.decision.owner}</p><p><strong>READY BY:</strong> {record.decision.readyBy}</p></>:<><p>I want a recommendation by <strong>this evening</strong>:</p><p><strong>FACT:</strong> what we observed.<br/><strong>RECOMMENDATION:</strong> what celebration fits the guest.<br/><strong>PLAN:</strong> what we need tonight.<br/><strong>OWNER:</strong> who is doing each piece.<br/><strong>READY BY:</strong> tomorrow before the agreed time.</p></>}
       </>}
      </div>})}

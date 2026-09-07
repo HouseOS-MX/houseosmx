@@ -13,8 +13,10 @@ const canonicalScope=(domain:string)=>`canonical:${PROPERTY_ID}:${domain}`;
 export type DailyBriefTurnover={
  ok:true;date:string;scheduledUnits:number;plannedUnits:number;releasedUnits:number;pendingDepartureUnits:number;extendedUnits:number;
 };
+export type DailyBriefReturningGuest=Pick<CloudbedsGuestIntelligence["guests"][number],"reservationID"|"guestID"|"guestName"|"checkIn"|"checkOut"|"stayCount"|"lastStayDate">;
 export type DailyBriefGuestData={
  ok:true;date:string;birthdayHorizonDays:number;upcomingBirthdays:CloudbedsGuestIntelligence["upcomingBirthdays"];
+ returningGuests?:DailyBriefReturningGuest[];returningGuestsStatus?:CloudbedsGuestIntelligence["returningGuestsStatus"];
  nationalities:GuestNationalitySummary;
  guestDataCoverage:{expectedGuests:number;dobKnown:number;dobUnknown:number|null;dobCoverageStatus:"AVAILABLE"|"UNAVAILABLE"};
 };
@@ -69,11 +71,14 @@ function compactGuestData(guest:CloudbedsGuestIntelligence,today:CloudbedsTodayS
  const inHouseProfiles=guest.guests.filter(row=>row.status.trim().toLowerCase().replaceAll("-","_").replaceAll(" ","_")==="checked_in");
  const dobKnown=Math.min(expectedGuests,inHouseProfiles.filter(row=>Boolean(row.birthDate)).length);
  const dobSourceAvailable=dobKnown>0;
+ const returningGuests=guest.guests.filter(row=>row.returning===true).map(row=>({reservationID:row.reservationID,guestID:row.guestID,guestName:row.guestName,checkIn:row.checkIn,checkOut:row.checkOut,stayCount:row.stayCount,lastStayDate:row.lastStayDate})).sort((a,b)=>(a.checkIn||"").localeCompare(b.checkIn||"")||a.guestName.localeCompare(b.guestName)).slice(0,8);
  return{
   ok:true,
   date:guest.date,
   birthdayHorizonDays:guest.birthdayHorizonDays,
   upcomingBirthdays:guest.upcomingBirthdays||[],
+  returningGuests,
+  returningGuestsStatus:guest.returningGuestsStatus,
   nationalities,
   guestDataCoverage:{expectedGuests,dobKnown,dobUnknown:dobSourceAvailable?Math.max(0,expectedGuests-dobKnown):null,dobCoverageStatus:dobSourceAvailable?"AVAILABLE":"UNAVAILABLE"},
  };

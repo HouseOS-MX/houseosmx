@@ -129,10 +129,13 @@ async function guestsFor(date:string,base:DailyBriefGuestData|null):Promise<Publ
  if(!base)return null;
  const priorPlanning=(base as DailyBriefGuestData&{birthdayPlanning?:Record<string,BirthdayPartyContext>}).birthdayPlanning??{};
  const horizonEnd=addDays(date,Math.max(0,(base.birthdayHorizonDays||7)-1));
- const enriched=await getCloudbedsBirthdayHorizon(date,horizonEnd).catch(()=>null);
+ // Birthday truth is a publication prerequisite. If this second, DOB-enriched
+ // horizon cannot be read, the caller must withhold the immutable brief instead
+ // of freezing a morning record that may silently omit a birthday.
+ const enriched=await getCloudbedsBirthdayHorizon(date,horizonEnd);
  const birthdays=new Map<string,DailyBriefGuestData["upcomingBirthdays"][number]>();
  for(const guest of base.upcomingBirthdays??[])birthdays.set(birthdayKey(guest),guest);
- for(const guest of enriched?.upcomingBirthdays??[])birthdays.set(birthdayKey(guest),guest);
+ for(const guest of enriched.upcomingBirthdays)birthdays.set(birthdayKey(guest),guest);
  const upcomingBirthdays=[...birthdays.values()].sort((a,b)=>(a.birthdayDate||"").localeCompare(b.birthdayDate||"")||a.guestName.localeCompare(b.guestName));
  const livePlanning=await getBirthdayPartyContexts(upcomingBirthdays).catch(()=>({}));
  return{...base,upcomingBirthdays,birthdayPlanning:{...priorPlanning,...livePlanning}};
