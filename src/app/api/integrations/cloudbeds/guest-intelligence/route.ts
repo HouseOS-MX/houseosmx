@@ -21,8 +21,12 @@ export async function GET(){
  if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401,headers:{"cache-control":"no-store"}});
  if(!await userHasPermissionResolved(user,"GUEST_VIEW"))return permissionDenied("GUEST_VIEW");
  try{
-  const [result,nationality,today,travelParty]=await Promise.all([
-   getCanonicalCloudbedsGuests(),
+  const result=await getCanonicalCloudbedsGuests();
+  if(result.data.source==="SYNTHETIC_PREVIEW"){
+   const guestDataCoverage=calculateGuestDataCoverage({guests:result.data.guests,nationalities:result.data.nationalities,expectedGuests:result.data.guests.length,dobSourceAvailable:true});
+   return Response.json({...result.data,birthdayPlanning:{},travelParty:null,dobDiagnostics:null,dobRosterDiagnostics:{source:"synthetic-preview",rows:result.data.guests.length,expectedGuests:result.data.guests.length,shortfall:0},birthdayDobDiagnostics:null,guestDataCoverage,guestDataControl:null,sync:result.sync},{headers:{"cache-control":"no-store"}});
+  }
+  const [nationality,today,travelParty]=await Promise.all([
    getCanonicalCloudbedsNationalities().catch(()=>null),
    getCanonicalCloudbedsToday().catch(()=>null),
    getCloudbedsTravelPartySummary().catch(()=>null),
