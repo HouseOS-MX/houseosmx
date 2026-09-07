@@ -31,6 +31,7 @@ export async function GET(_request:Request,{params}:{params:Promise<{scope:strin
 
 export async function PUT(request:Request,{params}:{params:Promise<{scope:string}>}){
   const {scope}=await params;if(!isAllowedSharedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});const access=await authorize(scope,"WRITE");if(access.response||!access.user||!access.profile)return access.response!;
+  if(scope==="access")return Response.json({error:"Access assignments are server-owned. Use /api/auth/users so effective grants and administrator safety are checked."},{status:403});
   const body=await request.json() as {state?:unknown;expectedRevision?:number};if(typeof body.expectedRevision!=="number"||body.state===undefined)return Response.json({error:"state and expectedRevision are required."},{status:400});
   const current=await getSharedDocument(scope),currentRevision=current?.revision||0;if(currentRevision!==body.expectedRevision)return Response.json({error:"Shared state changed on another device.",current:projectedDocument(scope,current,access.profile)},{status:409});
   let nextState:unknown=body.state;if(scope==="tools"){const authCodes=(await listAllUsers()).map(user=>user.userCode);nextState=preserveCanonicalPeopleIdentity(current?.state,body.state,{reservedUserCodes:authCodes});}
