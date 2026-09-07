@@ -1,0 +1,69 @@
+import {hasPermission,type AccessProfile,type Permission} from "@/config/access/permissions";
+import type {StoredUser} from "@/server/house-store";
+const object=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
+const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+const collectionPolicy:Record<string,Permission>={scheduleAssignments:"SHIFT_EDIT",people:"USER_EDIT",retiredUserCodes:"USER_EDIT",calendarEvents:"EVENT_EDIT",eventPlans:"EVENT_EDIT",marketingItems:"TOOLS_MARKETING",checklists:"TOOLS_CHECKLIST_BUILDER",standards:"STANDARD_EDIT",trainingPrograms:"TRAINING_EDIT",trainingProgress:"TRAINING_COMPLETE",messageTemplates:"HANDOVER_EDIT_OWN",exportHistory:"REPORT_EXPORT"};
+
+/** TOOLS/TOOLS_* navigation compatibility never authorizes another department's writes. */
+export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessProfile,actor:Pick<StoredUser,"id"|"displayName"|"userCode">):string|null{
+ const old=object(before),next=object(after),need=(permission:Permission)=>hasPermission(profile,permission)?null:`Permission required: ${permission}.`;
+ const changed=Object.keys(next).filter(key=>!equal(old[key],next[key]));
+ // A full document may not silently erase a department's collection.
+ if(Object.keys(old).some(key=>!(key in next)))return"Tools collections may not be omitted or removed.";
+ for(const key of changed){
+  if(key==="maintenanceTickets"){const error=maintenanceDenial(old,next,need,actor);if(error)return error;continue;}
+  if(key==="scheduleStatus"||key==="schedulePublications"){
+   const error=need("SCHEDULE_PUBLISH");if(error)return error;
+   const previous=key==="scheduleStatus"?{current:{status:old[key]}}:object(old[key]),submitted=key==="scheduleStatus"?{current:{status:next[key]}}:object(next[key]);
+   if(Object.entries(previous).some(([id,value])=>object(value).status==="PUBLISHED"&&object(submitted[id]).status!=="PUBLISHED")){const no=need("SCHEDULE_UNPUBLISH");if(no)return no;}continue;
+  }
+  const permission=collectionPolicy[key];if(!permission)return`Tools field ${key} has no client mutation authority.`;const error=need(permission);if(error)return error;
+  if(!Array.isArray(next[key]))return`Invalid Tools collection: ${key}.`;
+  const prior=Array.isArray(old[key])?(old[key] as unknown[]).map(object):[],rows=(next[key] as unknown[]).map(object),ids=rows.map(row=>key==="trainingProgress"&&[row.personId,row.programId,row.moduleId].every(v=>typeof v==="string"&&v)?`${row.personId}:${row.programId}:${row.moduleId}`:row.id);
+  if(key!=="retiredUserCodes"&&(ids.some(id=>typeof id!=="string"||!id)||new Set(ids).size!==ids.length))return`Invalid or duplicate IDs in ${key}.`;
+  if(key==="scheduleAssignments"){
+   if(rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("SCHEDULE_PUBLISH");if(no)return no;}
+   if(prior.some(row=>row.status==="PUBLISHED"&&rows.find(p=>p.id===row.id)?.status!=="PUBLISHED")){const no=need("SCHEDULE_UNPUBLISH");if(no)return no;}
+   if(rows.some(row=>!prior.some(p=>p.id===row.id))){const no=need("SHIFT_CREATE");if(no)return no;}
+   if(prior.some(row=>!rows.some(p=>p.id===row.id))){const no=need("SHIFT_DELETE");if(no)return no;}
+   if(rows.some(row=>{const p=prior.find(p=>p.id===row.id);return !p||["personId","person","personName"].some(field=>!equal(p[field],row[field]));})){const no=need("SHIFT_ASSIGN");if(no)return no;}
+  }
+  if(["calendarEvents","eventPlans"].includes(key)&&rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("EVENT_PUBLISH");if(no)return no;}
+  if(key==="standards"&&rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("STANDARD_PUBLISH");if(no)return no;}
+  if(key==="trainingProgress"&&rows.some(row=>row.status==="CERTIFIED"&&!equal(prior.find(p=>p.personId===row.personId&&p.programId===row.programId&&p.moduleId===row.moduleId),row))){const no=need("TRAINING_CERTIFY");if(no)return no;}
+ }
+ return null;
+}
+
+function maintenanceDenial(old:Record<string,unknown>,next:Record<string,unknown>,need:(p:Permission)=>string|null,actor:Pick<StoredUser,"id"|"displayName"|"userCode">){
+ if(!Array.isArray(next.maintenanceTickets))return"Invalid maintenance collection.";
+ const prior=Array.isArray(old.maintenanceTickets)?old.maintenanceTickets.map(object):[],rows=next.maintenanceTickets.map(object),ids=rows.map(row=>row.id);
+ if(ids.some(id=>typeof id!=="string"||!id)||new Set(ids).size!==ids.length)return"Maintenance IDs must be unique.";
+ if(prior.some(row=>!rows.some(next=>next.id===row.id)))return"Maintenance history cannot be deleted through shared state.";
+ const person=(Array.isArray(old.people)?old.people:[]).map(object).find(p=>p.userCode===actor.userCode);
+ for(const row of rows){
+  const p=prior.find(p=>p.id===row.id);if(equal(p,row))continue;
+  if(!["OPEN","DIAGNOSING","ASSIGNED","SUBMITTED","VERIFIED","CLOSED"].includes(String(row.status)))return"Invalid maintenance status.";
+  if(!p){const no=need("MAINTENANCE_CREATE");if(no)return no;if(row.status!=="OPEN"||row.verification)return"New maintenance must start OPEN without verification.";continue;}
+  if(["sourceWorkId","sourceRequirementId"].some(key=>!equal(p[key],row[key])))return"Maintenance source provenance is immutable through shared state.";
+  const fields=Object.keys({...p,...row}).filter(key=>!equal(p[key],row[key]));
+  if((p.status==="VERIFIED"||p.status==="CLOSED")&&fields.some(key=>!["status","verification"].includes(key)))return"Verified maintenance evidence and outcome are immutable until an authorized reopen.";
+  if(fields.some(key=>["assignedPersonId","assignedPersonName","requiredOutcome","assignmentDue","assignedAt","owner"].includes(key))){const no=need("MAINTENANCE_ASSIGN");if(no)return no;}
+  if(fields.includes("evidence")){const no=need("MAINTENANCE_EVIDENCE_ADD");if(no)return no;}
+  if(fields.includes("defectImpact")){const no=need("MAINTENANCE_VERIFY");if(no)return no;return"Defect impact cannot be downgraded through a generic maintenance edit.";}
+  if(fields.some(key=>!["status","verification","evidence","assignedPersonId","assignedPersonName","requiredOutcome","assignmentDue","assignedAt","owner"].includes(key))){const no=need("MAINTENANCE_UPDATE");if(no)return no;}
+  if(fields.includes("verification")||fields.includes("status")){
+   if(row.status==="VERIFIED"||row.status==="CLOSED"){
+    const no=need("MAINTENANCE_VERIFY");if(no)return no;
+    if(!((p.status==="SUBMITTED"&&row.status==="VERIFIED")||(p.status==="VERIFIED"&&row.status==="CLOSED")))return"Maintenance verification requires submitted work before verification and verification before closure.";
+    if(!p.assignedPersonId||!p.assignedPersonName||p.assignedPersonId===person?.id||String(p.assignedPersonName).trim().toLowerCase()===actor.displayName.trim().toLowerCase())return"An independent verifier and a named maintenance assignee are required.";
+    if(!Array.isArray(p.evidence)||!p.evidence.length||typeof row.verification!=="string"||!row.verification.trim())return"Stored evidence and a verification result are required.";
+    if(fields.some(key=>!["status","verification"].includes(key)))return"Verification cannot simultaneously rewrite the submitted work.";
+   }else{
+    if(fields.includes("verification"))return"Verification text is server-guarded with the verification transition.";
+    const no=need(row.status==="SUBMITTED"?"MAINTENANCE_COMPLETE":p.status==="VERIFIED"||p.status==="CLOSED"?"MAINTENANCE_REOPEN":"MAINTENANCE_UPDATE");if(no)return no;
+   }
+  }
+ }
+ return null;
+}

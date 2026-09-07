@@ -1,0 +1,16 @@
+import {beforeEach,expect,it,vi} from "vitest";
+import {expandPermissionCompatibility} from "@/config/access/permission-compat";
+import type {AccessProfile,Permission} from "@/config/access/permissions";
+const s=vi.hoisted(()=>({profile:null as AccessProfile|null,save:vi.fn(),state:{tasks:[{id:"SYNTHETIC-T",status:"OPEN",verificationPolicy:"INDEPENDENT",evidencePolicy:"PHOTO"}],payments:[]} as Record<string,unknown>}));
+vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic"})})}));
+vi.mock("@/server/house-store",()=>({sessionUser:async()=>({id:"SYNTHETIC",displayName:"Synthetic",userCode:"80",role:"Reception",active:true}),getSharedDocument:async()=>({scope:"house",revision:1,state:s.state}),saveSharedDocument:async(...args:unknown[])=>{s.save(...args);return{ok:true,document:{scope:"house",revision:2,state:args[1]}}},listAllUsers:async()=>[]}));
+vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:async()=>s.profile,permissionDenied:()=>Response.json({error:"Denied"},{status:403})}));
+vi.mock("@/server/audit-ledger",()=>({appendAuditLedger:async()=>{},changedTopLevelKeys:()=>["tasks","payments"]}));
+import {PUT} from "@/app/api/shared/[scope]/route";
+const allow=(permissions:Permission[])=>s.profile={id:"synthetic",label:"Synthetic",mode:"USER",properties:["8335835769864192"],permissions:expandPermissionCompatibility(permissions)};
+const payment={id:"SYNTHETIC-P",vendor:"Synthetic",purpose:"Synthetic only",amount:1,owner:"Synthetic",due:"2026-09-07",status:"REQUESTED"};
+const put=(state:unknown)=>PUT(new Request("https://synthetic.invalid/api/shared/house",{method:"PUT",body:JSON.stringify({state,expectedRevision:1})}),{params:Promise.resolve({scope:"house"})});
+beforeEach(()=>{vi.clearAllMocks();s.state={tasks:[{id:"SYNTHETIC-T",status:"OPEN",verificationPolicy:"INDEPENDENT",evidencePolicy:"PHOTO"}],payments:[]};});
+it("allows a combined task executor/request creator to submit work and append a pending request",async()=>{allow(["SHIFT_EXECUTION","PAYMENT_REQUEST_CREATE"]);expect((await put({...s.state,tasks:[{...(s.state.tasks as object[])[0],status:"SUBMITTED"}],payments:[payment]})).status).toBe(200);expect(s.save).toHaveBeenCalledOnce();});
+it("a denied task verification rejects the whole mixed payment/task write",async()=>{allow(["SHIFT_EXECUTION","PAYMENT_REQUEST_CREATE"]);expect((await put({...s.state,tasks:[{...(s.state.tasks as object[])[0],status:"VERIFIED"}],payments:[payment]})).status).toBe(403);expect(s.save).not.toHaveBeenCalled();});
+it("money read permission plus task execution cannot smuggle a settled payment",async()=>{allow(["GUEST_BALANCE_VIEW","SHIFT_EXECUTION"]);expect((await put({...s.state,tasks:[{...(s.state.tasks as object[])[0],status:"SUBMITTED"}],payments:[{...payment,status:"PAID"}]})).status).toBe(403);expect(s.save).not.toHaveBeenCalled();});

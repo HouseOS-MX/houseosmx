@@ -1,0 +1,24 @@
+import {beforeEach,describe,it,expect,vi} from "vitest";
+import {expandPermissionCompatibility} from "@/config/access/permission-compat";
+import type {AccessProfile,Permission} from "@/config/access/permissions";
+const state=vi.hoisted(()=>({profile:null as AccessProfile|null,user:{id:"SYNTHETIC-USER",displayName:"Synthetic Staff",userCode:"97",role:"Reception",active:true},document:{scope:"house",revision:1,state:{} as Record<string,unknown>},save:vi.fn()}));
+vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic-session"})})}));
+vi.mock("@/server/house-store",()=>({sessionUser:async()=>state.user,getSharedDocument:async()=>state.document,saveSharedDocument:async(...args:unknown[])=>{state.save(...args);return{ok:true,document:{...state.document,state:args[1],revision:2}}},listAllUsers:async()=>[]}));
+vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:async()=>state.profile,permissionDenied:()=>Response.json({error:"Denied"},{status:403})}));
+vi.mock("@/server/audit-ledger",()=>({appendAuditLedger:async()=>{},changedTopLevelKeys:(a:Record<string,unknown>,b:Record<string,unknown>)=>[...new Set([...Object.keys(a||{}),...Object.keys(b||{})])].filter(k=>JSON.stringify(a?.[k])!==JSON.stringify(b?.[k]))}));
+import {PUT} from "@/app/api/shared/[scope]/route";
+const allow=(permissions:Permission[]|"ALL")=>state.profile={id:"synthetic",label:"Synthetic",mode:"USER",properties:["8335835769864192"],permissions:permissions==="ALL"?"ALL":expandPermissionCompatibility(permissions)};
+const put=(value:unknown,revision=1)=>PUT(new Request("https://synthetic.invalid/api/shared/house",{method:"PUT",body:JSON.stringify({state:value,expectedRevision:revision})}),{params:Promise.resolve({scope:"house"})});
+beforeEach(()=>{state.save.mockClear();allow(["OPERATIONS_VIEW"]);state.document.state={rooms:{r:"BLOCKED"},roomControls:{r:{status:"BLOCKED"}},tasks:[{id:"task",status:"OPEN",verificationPolicy:"INDEPENDENT",evidencePolicy:"PHOTO"}]};});
+describe("P0 generic verification authorization (actual HTTP route, synthetic storage)",()=>{
+ it("does not permit ALL to erase guarded collections by omission",async()=>{allow("ALL");expect((await put({operatingDate:"2026-09-07"})).status).toBe(403);expect(state.save).not.toHaveBeenCalled();});
+ it.each(["rooms","roomControls"])("denies view-only room mutations: %s",async field=>{const response=await put({...state.document.state,[field]:{r:field==="rooms"?"READY":{status:"READY"}}});expect(response.status).toBe(403);expect(state.save).not.toHaveBeenCalled();});
+ it("allows an explicit room operator to apply a conservative hold",async()=>{allow(["OPERATIONS_VIEW","ROOM_STATE_CHANGE"]);expect((await put({...state.document.state,rooms:{r:"SPECIAL_HOLD"},roomControls:{r:{status:"SPECIAL_HOLD"}}})).status).toBe(200);expect(state.save).toHaveBeenCalledTimes(1);});
+ it("denies READY even to ALL without canonical verification",async()=>{allow("ALL");expect((await put({...state.document.state,rooms:{r:"READY"}})).status).toBe(403);expect(state.save).not.toHaveBeenCalled();});
+ it("denies removing a block to expose source READY",async()=>{allow("ALL");expect((await put({...state.document.state,roomControls:{}})).status).toBe(403);expect(state.save).not.toHaveBeenCalled();});
+ it.each([["SHIFT_EXECUTION"],"ALL"] as Array<Permission[]|"ALL">)("denies fake task verification for %j",async permissions=>{allow(permissions);expect((await put({...state.document.state,tasks:[{id:"task",status:"VERIFIED",verifier:"Synthetic fake"}]})).status).toBe(403);expect(state.save).not.toHaveBeenCalled();});
+ it("allows execution and submission without manufacturing verification",async()=>{allow(["SHIFT_EXECUTION"]);expect((await put({...state.document.state,tasks:[{id:"task",status:"SUBMITTED",verificationPolicy:"INDEPENDENT",evidencePolicy:"PHOTO",evidence:["synthetic-evidence"]}]})).status).toBe(200);});
+ it("denies changing verification policy and deleting canonical tasks",async()=>{allow("ALL");expect((await put({...state.document.state,tasks:[]})).status).toBe(403);expect((await put({...state.document.state,tasks:[{id:"task",status:"OPEN",verificationPolicy:"SELF",evidencePolicy:"NONE"}]})).status).toBe(403);expect(state.save).not.toHaveBeenCalled();});
+ it("keeps revision conflicts server-enforced",async()=>{allow("ALL");expect((await put(state.document.state,0)).status).toBe(409);expect(state.save).not.toHaveBeenCalled();});
+ it("denies a wrong property before persistence",async()=>{allow("ALL");state.profile!.properties=["SYNTHETIC-OTHER"];expect((await put(state.document.state)).status).toBe(403);expect(state.save).not.toHaveBeenCalled();});
+});
