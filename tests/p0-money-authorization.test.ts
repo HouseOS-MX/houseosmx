@@ -7,12 +7,15 @@ vi.mock("@/server/house-store",()=>({sessionUser:async()=>state.user,getSharedDo
 vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:async()=>state.profile,permissionDenied:()=>Response.json({error:"Denied"},{status:403})}));
 vi.mock("@/server/audit-ledger",()=>({appendAuditLedger:async()=>{},changedTopLevelKeys:(a:Record<string,unknown>,b:Record<string,unknown>)=>[...new Set([...Object.keys(a||{}),...Object.keys(b||{})])].filter(k=>JSON.stringify(a?.[k])!==JSON.stringify(b?.[k]))}));
 import {PUT} from "@/app/api/shared/[scope]/route";
+import {prepareHouseStateForWrite} from "@/server/shared-state-policy";
 const allow=(permissions:Permission[]|"ALL")=>state.profile={id:"synthetic",label:"Synthetic",mode:"USER",properties:["8335835769864192"],permissions:permissions==="ALL"?"ALL":expandPermissionCompatibility(permissions)};
 const put=(value:unknown,revision=1)=>PUT(new Request("https://synthetic.invalid/api/shared/house",{method:"PUT",body:JSON.stringify({state:value,expectedRevision:revision})}),{params:Promise.resolve({scope:"house"})});
 
 const payment={id:"SYNTHETIC-P",vendor:"Synthetic vendor",purpose:"Synthetic purpose",amount:100,owner:"Synthetic staff",due:"2026-09-07",status:"APPROVED"};
 beforeEach(()=>{state.save.mockClear();allow(["GUEST_BALANCE_VIEW"]);state.document.state={payments:[payment],cashRequests:[],cashSources:{PETTY_CASH:100},auditTrail:[]};});
 describe("P0 money route authority",()=>{
+ it("keeps legitimate task saves independent of unauthorized money display defaults",async()=>{allow(["FRONT_DESK_VIEW"]);const prepared=prepareHouseStateForWrite({...state.document.state,cashSources:{},payments:[],tasks:[{id:'SYNTHETIC-T',status:'SUBMITTED'}]},state.profile!);expect(prepared).not.toHaveProperty('cashSources');expect(prepared).not.toHaveProperty('payments');expect((await put(prepared)).status).toBe(200);});
+ it("still denies a forged payment settlement submitted directly",async()=>{allow(["FRONT_DESK_VIEW"]);expect((await put({payments:[{...payment,status:'PAID'}]})).status).toBe(403);expect(state.save).not.toHaveBeenCalled();});
  it.each(["GUEST_BALANCE_VIEW","OWNER_FINANCIAL_PULSE","PAYMENT_REQUEST_CREATE"] as Permission[])("does not expand %s into MONEY_CONTROL",permission=>{expect(expandPermissionCompatibility([permission])).not.toContain("MONEY_CONTROL");});
  it.each(["GUEST_BALANCE_VIEW","OWNER_FINANCIAL_PULSE","PAYMENT_REQUEST_CREATE"] as Permission[])("denies payment settlement by %s",async permission=>{allow([permission]);expect((await put({...state.document.state,payments:[{...payment,status:"PAID"}]})).status).toBe(403);expect(state.save).not.toHaveBeenCalled();});
  it("allows explicit money control to record settlement",async()=>{allow(["MONEY_CONTROL"]);expect((await put({...state.document.state,payments:[{...payment,status:"PAID"}]})).status).toBe(200);expect(state.save).toHaveBeenCalledTimes(1);});
