@@ -15,10 +15,10 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
   if(key==="scheduleStatus"||key==="schedulePublications"){
    const previous=key==="scheduleStatus"?{current:{status:old[key]}}:object(old[key]),submitted=key==="scheduleStatus"?{current:{status:next[key]}}:object(next[key]);
    const changedRows=Object.entries(submitted).filter(([id,value])=>!equal(previous[id],value));
-   const draftOnly=changedRows.every(([,value])=>object(value).status==="DRAFT"&&Object.keys(object(value)).every(field=>["weekStart","status"].includes(field)));
+   const draftOnly=changedRows.every(([,value])=>["DRAFT","IN_REVIEW"].includes(String(object(value).status))&&Object.keys(object(value)).every(field=>["weekStart","status"].includes(field)));
    const error=need(draftOnly?"SHIFT_EDIT":"SCHEDULE_PUBLISH");if(error)return error;
    if(Object.entries(previous).some(([id,value])=>object(value).status==="PUBLISHED"&&object(submitted[id]).status!=="PUBLISHED")){const no=need("SCHEDULE_UNPUBLISH");if(no)return no;}
-   if(changedRows.some(([,value])=>!["DRAFT","PUBLISHED"].includes(String(object(value).status))))return"Invalid schedule publication status.";
+   if(changedRows.some(([,value])=>!["DRAFT","IN_REVIEW","PUBLISHED","ARCHIVED"].includes(String(object(value).status))))return"Invalid schedule publication status.";
    continue;
   }
   const permission=collectionPolicy[key];if(!permission)return`Tools field ${key} has no client mutation authority.`;const error=need(permission);if(error)return error;
