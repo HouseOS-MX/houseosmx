@@ -10,9 +10,9 @@ const readPolicy:Record<string,Permission[]>={
   tasks:["SHIFT_EXECUTION"],
   eventItems:["EVENTS_VIEW"],
   eventPreflight:["EVENTS_VIEW"],
-  cashRequests:["MONEY_CONTROL"],
-  cashSources:["MONEY_CONTROL"],
-  payments:["MONEY_CONTROL"],
+  cashRequests:["MONEY_CONTROL","GUEST_BALANCE_VIEW","OWNER_FINANCIAL_PULSE"],
+  cashSources:["MONEY_CONTROL","GUEST_BALANCE_VIEW","OWNER_FINANCIAL_PULSE"],
+  payments:["MONEY_CONTROL","GUEST_BALANCE_VIEW","OWNER_FINANCIAL_PULSE","PAYMENT_REQUEST_CREATE"],
   guestCases:["GUEST_VIEW"],
   auditTrail:["SYSTEM_MEMORY"],
   handovers:["SHIFT_EXECUTION"],
@@ -21,6 +21,9 @@ const readPolicy:Record<string,Permission[]>={
 };
 const writePolicy:Record<string,Permission[]>={
   ...readPolicy,
+  cashRequests:["MONEY_CONTROL"],
+  cashSources:["MONEY_CONTROL"],
+  payments:["MONEY_CONTROL","PAYMENT_REQUEST_CREATE"],
   auditTrail:["OPERATIONS_VIEW","SHIFT_EXECUTION","GUEST_VIEW","EVENTS_VIEW","MONEY_CONTROL","SYSTEM_MEMORY","HOUSEKEEPING_VIEW"],
   // Guest recovery transitions are server-owned through /api/guest-care so a
   // client cannot equate an operational fix, a failed follow-up, or a copied
@@ -52,6 +55,15 @@ export function projectHouseState(value:unknown,profile:AccessProfile){
   const source=object(value),projected:Record<string,unknown>={};
   for(const [key,permissions] of Object.entries(readPolicy))if(key in source&&canAny(profile,permissions))projected[key]=source[key];
   return projected;
+}
+
+/** Client snapshots must not resubmit display defaults for fields they cannot write.
+ * Server authorization still validates every submitted field independently. */
+export function prepareHouseStateForWrite(value:unknown,profile:AccessProfile){
+  if(profile.permissions==="ALL")return value;
+  const source=object(value),submitted:Record<string,unknown>={};
+  for(const [key,permissions] of Object.entries(writePolicy))if(key in source&&canAny(profile,permissions))submitted[key]=source[key];
+  return submitted;
 }
 
 export function mergeAuthorizedHouseState(currentValue:unknown,submittedValue:unknown,profile:AccessProfile){
