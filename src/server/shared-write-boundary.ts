@@ -1,7 +1,7 @@
 import {manualReadinessWriteError} from "@/domain/manual-readiness-boundary";
 import {frontDeskProgrammingScope,programmingChecksWriteError} from "@/domain/frontdesk-programming";
 /** Generic snapshot transport must never become a second command API. */
-export const serverOwnedHouseFields=new Set(["tasks","guestCases","handovers","developmentTaskArchive","auditTrail"]);
+export const serverOwnedHouseFields=new Set(["tasks","guestCases","handovers","developmentTaskArchive","auditTrail","publishedRoster"]);
 const object=(value:unknown):Record<string,unknown>=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 

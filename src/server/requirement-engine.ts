@@ -1,3 +1,4 @@
+import {publishedRosterView} from "@/domain/published-roster-view";
 import {maintenanceRequirementFacts} from "@/domain/maintenance-evidence";
 import {randomUUID} from "node:crypto";
 import type {
@@ -124,7 +125,7 @@ export async function reconcileRequirements(){const [houseDoc,toolsDoc]=await Pr
     for(const x of runtime.handovers.slice(0,50))candidates.push(...handoverCandidates(x,tools));
     for(const x of runtime.eventItems)candidates.push(...eventItemCandidates(x,tools));
     for(const [roomId,status] of Object.entries(runtime.rooms))candidates.push(...roomStateCandidates(roomId,status,runtime.roomControls[roomId],tools));
-    if(runtime.publishedRoster)candidates.push(...rosterStateCandidates(runtime.publishedRoster,tools));
+    const roster=publishedRosterView(tools,toolsDoc?.updatedAt);if(roster)candidates.push(...rosterStateCandidates(roster,tools));
     for(const audit of runtime.standardAudits)candidates.push(...standardAuditCandidates(audit,tools));
   }
   for(const ticket of tools.maintenanceTickets||[])candidates.push(...maintenanceCandidates(ticket,tools));
