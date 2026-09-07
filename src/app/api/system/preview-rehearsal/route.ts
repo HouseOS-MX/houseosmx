@@ -3,6 +3,7 @@ import {authorizeApi,deployedPropertyId} from "@/server/api-authorization";
 import {getSharedDocument,saveSharedDocuments} from "@/server/house-store";
 import {HOTEL_DAY_SCOPE,hotelDayEnvironmentAllowed,hotelDayPhases,readHotelDayConfig,type HotelDayConfig} from "@/server/preview-hotel-day";
 import {runMorningCycle} from "@/server/morning-cycle";
+import {publishRehearsalBrief,readRehearsalBrief} from "@/server/published-daily-house-brief";
 
 export const runtime="nodejs";export const dynamic="force-dynamic";
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{"cache-control":"no-store"}});
@@ -11,10 +12,16 @@ async function access(){
  if(auth.user.role!=="Owner"||!await hotelDayEnvironmentAllowed())return{...auth,response:json({ok:false,error:"Available only to the Owner in the isolated DEVELOPMENT Preview."},403)};
  return auth;
 }
-export async function GET(){const auth=await access();if(auth.response)return auth.response;return json({ok:true,config:await readHotelDayConfig()});}
+const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+export async function GET(){const auth=await access();if(auth.response)return auth.response;return json({ok:true,config:await readHotelDayConfig(),brief:await readRehearsalBrief(today())});}
 export async function POST(request:Request){
  const auth=await access();if(auth.response)return auth.response;
  const body=await request.json().catch(()=>null);if(!body)return json({ok:false,error:"A rehearsal action is required."},400);
+ if(body.action==="PUBLISH_FRESH_BRIEF"){
+  if(!await readHotelDayConfig())return json({ok:false,error:"Enable the expiring test source first."},409);
+  const brief=await publishRehearsalBrief(today(),auth.user.displayName);
+  return json({ok:Boolean(brief),brief,rehearsal:true,error:brief?undefined:"Fresh morning sources are not ready. No rehearsal brief was published."},brief?200:409);
+ }
  if(body.action==="PUBLISH_BRIEF"){
   if(!await readHotelDayConfig())return json({ok:false,error:"Enable the expiring test source first."},409);
   const result=await runMorningCycle({actor:auth.user.displayName,note:"Owner requested synthetic hotel-day rehearsal",source:"HOUSE_OS"});return json({...result,rehearsal:true},result.ok?200:409);

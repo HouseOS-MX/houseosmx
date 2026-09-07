@@ -2,6 +2,7 @@ export type FinancialCompleteness="COMPLETE"|"PARTIAL"|"UNAVAILABLE";
 export type FinancialSourceStatus="LIVE"|"PARTIAL"|"AUTH_REQUIRED"|"UNAVAILABLE";
 
 export interface DailyFinancialFact{
+  rehearsal?:{runTag:string};
   schemaVersion:1;
   property:{id:string;name:string};
   date:string;

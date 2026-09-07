@@ -7,6 +7,7 @@ import {getThreeSOverview} from "@/server/three-s-read";
 import {normalizeGuestMomentState,type GuestMomentState} from "@/domain/guest-moments";
 import type {CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import type {CalendarEvent,ScheduleAssignment,ToolsState} from "@/domain/tools";
+import {readHotelDayConfig} from "@/server/preview-hotel-day";
 
 const scopeFor=(date:string)=>`published-daily-house-brief:${date}`;
 const dayMs=86_400_000;
@@ -159,11 +160,30 @@ function coreMorningPictureReady(date:string,core:Awaited<ReturnType<typeof read
  * sources must also be readable before the record is frozen.
  */
 export async function publishDailyBrief(date:string,actor="SYSTEM · 07:05+ Daily House Brief"){
- const existing=await readPublishedDailyBrief(date);
+ return publishAtScope(date,actor,scopeFor(date));
+}
+
+export async function readRehearsalBrief(date:string){
+ const config=await readHotelDayConfig();
+ if(!config)return null;
+ return parsedPublished((await getSharedDocument(`preview-rehearsal:brief:${config.runTag}:${date}`))?.state,date);
+}
+
+/** Each isolated run exercises the same publisher without replacing today's
+ * already-published morning record or changing the operating date. */
+export async function publishRehearsalBrief(date:string,actor:string){
+ const config=await readHotelDayConfig();
+ if(!config)throw new Error("An active isolated DEVELOPMENT rehearsal is required.");
+ return publishAtScope(date,actor,`preview-rehearsal:brief:${config.runTag}:${date}`,config.runTag);
+}
+
+async function publishAtScope(date:string,actor:string,scope:string,runTag?:string){
+ const existing=parsedPublished((await getSharedDocument(scope))?.state,date);
  if(existing)return existing;
 
  const core=await refreshDailyBriefSnapshotFromFreshSources(date,"SYSTEM · Daily House Brief post-07:00 source snapshot");
  if(!coreMorningPictureReady(date,core))return null;
+ if(runTag&&(core.data.today.source!=="SYNTHETIC_PREVIEW"||core.data.today.rehearsal?.runTag!==runTag))return null;
 
  const priorPlanning=(core.data.guests as DailyBriefGuestData&{birthdayPlanning?:Record<string,BirthdayPartyContext>}).birthdayPlanning??{};
  let toolsDocument,guestMomentsDocument,exceptions:PublishedException[],guests:PublishedGuestData|null;
@@ -197,13 +217,13 @@ export async function publishDailyBrief(date:string,actor="SYSTEM · 07:05+ Dail
   },
  };
 
- const scope=scopeFor(date);
  for(let attempt=0;attempt<3;attempt++){
+  if(runTag&&(await readHotelDayConfig())?.runTag!==runTag)return null;
   const current=await getSharedDocument(scope);
   const prior=parsedPublished(current?.state,date);
   if(prior)return prior;
   const saved=await saveSharedDocument(scope,published,current?.revision||0,actor);
   if(saved.ok)return published;
  }
- return readPublishedDailyBrief(date);
+ return parsedPublished((await getSharedDocument(scope))?.state,date);
 }

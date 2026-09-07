@@ -28,7 +28,7 @@ function observationText(record:GuestMomentRecord){
  return record.observations.map(row=>({id:row.id,label:`${row.sourceFunction}: ${row.note||`${row.actualContext.replaceAll("_"," ").toLowerCase()} · ${row.socialContext.toLowerCase()}`}`}));
 }
 
-export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";onClose?:()=>void}){
+export function DailyBriefNarrative({mode="page",onClose,rehearsal=false}:{mode?:"page"|"modal";onClose?:()=>void;rehearsal?:boolean}){
  const {state}=useHouseRuntime();
  const [brief,setBrief]=useState<PublishedDailyHouseBrief|null>(null);
  const [loaded,setLoaded]=useState(false);
@@ -39,13 +39,13 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
  useEffect(()=>{
   let active=true;
   setLoaded(false);setError(null);
-  fetch(`/api/operations/daily-brief/published?date=${encodeURIComponent(date)}`,{cache:"no-store"})
+  fetch(rehearsal?"/api/system/preview-rehearsal":`/api/operations/daily-brief/published?date=${encodeURIComponent(date)}`,{cache:"no-store"})
    .then(async response=>{const body=await response.json() as {ok?:boolean;brief?:PublishedDailyHouseBrief|null;error?:string;message?:string};if(!response.ok||body.ok!==true)throw new Error(body.error||"Daily Brief unavailable.");if(active)setBlockedMessage(body.message||null);return body.brief??null;})
    .then(value=>{if(active)setBrief(value);})
    .catch(reason=>{if(active){setBrief(null);setError(reason instanceof Error?reason.message:"Daily Brief unavailable.");}})
    .finally(()=>{if(active)setLoaded(true);});
   return()=>{active=false};
- },[date]);
+ },[date,rehearsal]);
 
  const data=brief?.data;
  const today=data?.today??null;
