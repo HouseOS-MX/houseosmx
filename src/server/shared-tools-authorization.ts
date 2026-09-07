@@ -13,9 +13,13 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
  for(const key of changed){
   if(key==="maintenanceTickets"){const error=maintenanceDenial(old,next,need,actor);if(error)return error;continue;}
   if(key==="scheduleStatus"||key==="schedulePublications"){
-   const error=need("SCHEDULE_PUBLISH");if(error)return error;
    const previous=key==="scheduleStatus"?{current:{status:old[key]}}:object(old[key]),submitted=key==="scheduleStatus"?{current:{status:next[key]}}:object(next[key]);
-   if(Object.entries(previous).some(([id,value])=>object(value).status==="PUBLISHED"&&object(submitted[id]).status!=="PUBLISHED")){const no=need("SCHEDULE_UNPUBLISH");if(no)return no;}continue;
+   const changedRows=Object.entries(submitted).filter(([id,value])=>!equal(previous[id],value));
+   const draftOnly=changedRows.every(([,value])=>["DRAFT","IN_REVIEW"].includes(String(object(value).status))&&Object.keys(object(value)).every(field=>["weekStart","status"].includes(field)));
+   const error=need(draftOnly?"SHIFT_EDIT":"SCHEDULE_PUBLISH");if(error)return error;
+   if(Object.entries(previous).some(([id,value])=>object(value).status==="PUBLISHED"&&object(submitted[id]).status!=="PUBLISHED")){const no=need("SCHEDULE_UNPUBLISH");if(no)return no;}
+   if(changedRows.some(([,value])=>!["DRAFT","IN_REVIEW","PUBLISHED","ARCHIVED"].includes(String(object(value).status))))return"Invalid schedule publication status.";
+   continue;
   }
   const permission=collectionPolicy[key];if(!permission)return`Tools field ${key} has no client mutation authority.`;const error=need(permission);if(error)return error;
   if(!Array.isArray(next[key]))return`Invalid Tools collection: ${key}.`;

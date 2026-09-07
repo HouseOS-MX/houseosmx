@@ -4,7 +4,7 @@ import {Dispatch,SetStateAction,useCallback,useEffect,useRef,useState} from "rea
 export type SharedSyncState={status:"LOADING"|"SYNCED"|"SAVING"|"CONFLICT"|"OFFLINE";revision:number;updatedBy?:string;updatedAt?:string;message?:string;pendingOffline?:boolean};
 type Envelope<T>={scope:string;revision:number;state:T|null;updatedAt:string|null;updatedBy:string|null};
 type Options<T>={normalize:(value:unknown)=>T;prepareRemote?:(value:T)=>unknown;mergeRemote?:(remote:unknown,current:T)=>T;};
-type SharedStateResult<T>={state:T;setState:Dispatch<SetStateAction<T>>;sync:SharedSyncState;commit:(updater:(current:T)=>T)=>Promise<T>;};
+type SharedStateResult<T>={state:T;setState:Dispatch<SetStateAction<T>>;sync:SharedSyncState;acceptCanonical:(envelope:Envelope<T>)=>void;commit:(updater:(current:T)=>T)=>Promise<T>;};
 
 const ACTIVE_POLL_MS=10_000;
 
@@ -251,5 +251,12 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[scope]);
 
-  return{state,setState,sync,commit};
+  const acceptCanonical=(envelope:Envelope<T>)=>{
+    if(committingRef.current||dirtyRef.current)throw new Error("Another local change is pending. Refresh to retrieve the saved verification.");
+    const accepted=options.mergeRemote?options.mergeRemote(envelope.state,stateRef.current):acceptedState(envelope,stateRef.current);
+    revisionRef.current=envelope.revision;lastRemoteRef.current=JSON.stringify(prepare(accepted));
+    stateRef.current=accepted;setState(accepted);persistLocal(accepted);clearPending();
+    setSync({status:"SYNCED",revision:envelope.revision,updatedBy:envelope.updatedBy||undefined,updatedAt:envelope.updatedAt||undefined});
+  };
+  return{state,setState,sync,commit,acceptCanonical};
 }

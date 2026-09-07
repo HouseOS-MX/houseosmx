@@ -4,6 +4,8 @@ import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
 import {getSharedDocument,saveSharedDocument,type StoredUser} from "@/server/house-store";
 import {listRequirements} from "@/server/binding-store";
 import {canonicalPersonForUser} from "@/server/person-model";
+import {applyRequirementLifecycle} from "@/domain/requirement-lifecycle";
+import {getRequirementLifecycleControl} from "@/server/requirement-lifecycle-store";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 type EvidenceGrant={propertyId:string;kind:"HOUSEKEEPING";date:string;workId:string;requirementId:string;assignedPersonId:string;uploadedByUserId:string};
@@ -18,7 +20,8 @@ export async function authorizeEvidenceUpload(date:string,workId:string,user:Sto
  const queue=await getCloudbedsOperationsQueue();if(queue.date!==date)return null;
  const item=queue.turnover.find(item=>item.id===workId&&item.kind==="TURNOVER"&&item.ownerFunction==="Cleaning"&&item.workReleased!==false);if(!item)return null;
  const requirements=await listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000});
- const matches=requirements.filter(row=>row.source==="CLOUDBEDS"&&row.sourceRef===cloudbedsRequirementSourceRef(item)&&row.ownerFunction==="Cleaning"&&row.assignedPersonId);
+ const candidates=requirements.filter(row=>row.source==="CLOUDBEDS"&&row.sourceRef===cloudbedsRequirementSourceRef(item)&&row.ownerFunction==="Cleaning");
+ const matches=(await Promise.all(candidates.map(async row=>applyRequirementLifecycle(row,await getRequirementLifecycleControl(row.id))))).filter(row=>row.assignedPersonId);
  if(matches.length!==1)return null;const requirement=matches[0],person=await canonicalPersonForUser(user.id);
  if(person?.id!==requirement.assignedPersonId&&!hasPermission(profile,"HOUSEKEEPING_REASSIGN"))return null;
  return{propertyId:PROPERTY_ID,kind:"HOUSEKEEPING",date,workId,requirementId:requirement.id,assignedPersonId:requirement.assignedPersonId!,uploadedByUserId:user.id};

@@ -45,7 +45,16 @@ export async function PUT(request:Request,{params}:{params:Promise<{scope:string
   if(frontDeskLateCheckoutScope.test(scope)&&JSON.stringify(current?.state??{})!==JSON.stringify(nextState??{}))return Response.json({error:"Late-checkout approval, reversion and departure contact are server-owned. Use /api/front-desk/late-checkout so Cloudbeds truth, authority, Approval history and turnover release controls cannot be bypassed."},{status:409});
   const guestBypass=guestCaseMutationBypass(scope,current?.state,nextState);if(guestBypass)return Response.json({error:guestBypass},{status:409});
   const transitionBypass=housekeepingTransitionBypass(scope,current?.state,nextState);if(transitionBypass)return Response.json({error:transitionBypass},{status:409});
-  let changed=changedTopLevelKeys(current?.state,nextState),ignored:string[]=[];if(scope==="house"){const merged=mergeAuthorizedHouseState(current?.state,body.state,access.profile);nextState=merged.state;changed=merged.changedKeys;ignored=merged.deniedKeys;if(!changed.length&&ignored.length)return Response.json({error:"No authorized House OS fields were changed.",ignoredFields:ignored},{status:403});}
+  let changed=changedTopLevelKeys(current?.state,nextState),ignored:string[]=[];if(scope==="house"){const merged=mergeAuthorizedHouseState(current?.state,body.state,access.profile);nextState=merged.state;
+    const prior=(record(current?.state)?.tasks||[]) as Array<Record<string,unknown>>;
+    const mergedRecord=record(merged.state);
+    if(mergedRecord&&Array.isArray(mergedRecord.tasks))mergedRecord.tasks=mergedRecord.tasks.map((row:Record<string,unknown>)=>{
+      const previous=prior.find(t=>t.id===row.id);
+      if(JSON.stringify(previous)===JSON.stringify(row))return row;
+      if(!["IN_PROGRESS","SUBMITTED"].includes(String(row.status)))return row;
+      const performers=Array.isArray(previous?.performedByUserIds)?previous.performedByUserIds:[];
+      return {...row,performedByUserIds:[...new Set([...performers,access.user!.id])],...(row.status==="SUBMITTED"?{submittedByUserId:access.user!.id}:{})};
+    });changed=merged.changedKeys;ignored=merged.deniedKeys;if(!changed.length&&ignored.length)return Response.json({error:"No authorized House OS fields were changed.",ignoredFields:ignored},{status:403});}
   if(!changed.length)return Response.json(projectedDocument(scope,current,access.profile),{headers:{"cache-control":"no-store"}});const result=await saveSharedDocument(scope,nextState,currentRevision,access.user.displayName);if(!result.ok)return Response.json({error:"Shared state changed on another device.",current:projectedDocument(scope,result.current,access.profile)},{status:409});
   let auditWarning:string|undefined;try{await appendAuditLedger({actor:access.user.displayName,action:"UPDATE_SHARED_STATE",scope,target:scope,changedKeys:changed,source:"HOUSE_OS",beforeRevision:currentRevision,afterRevision:result.document.revision,note:ignored.length?`Preserved unauthorized fields: ${ignored.join(", ")}`:undefined});}catch(error){auditWarning=error instanceof Error?error.message:"Audit append failed";}
   return Response.json({...projectedDocument(scope,result.document,access.profile),ignoredFields:ignored,auditWarning},{headers:{"cache-control":"no-store"}});
