@@ -16,7 +16,7 @@ export type DailyBriefTurnover={
 export type DailyBriefReturningGuest=Pick<CloudbedsGuestIntelligence["guests"][number],"reservationID"|"guestID"|"guestName"|"checkIn"|"checkOut"|"stayCount"|"lastStayDate">;
 export type DailyBriefGuestData={
  ok:true;date:string;birthdayHorizonDays:number;upcomingBirthdays:CloudbedsGuestIntelligence["upcomingBirthdays"];
- returningGuests:DailyBriefReturningGuest[];returningGuestsStatus:CloudbedsGuestIntelligence["returningGuestsStatus"];
+ returningGuests?:DailyBriefReturningGuest[];returningGuestsStatus?:CloudbedsGuestIntelligence["returningGuestsStatus"];
  nationalities:GuestNationalitySummary;
  guestDataCoverage:{expectedGuests:number;dobKnown:number;dobUnknown:number|null;dobCoverageStatus:"AVAILABLE"|"UNAVAILABLE"};
 };
