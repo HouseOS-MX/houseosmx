@@ -11,6 +11,15 @@ afterEach(()=>{vi.unstubAllEnvs();vi.clearAllMocks();});
 function enable(value:PreviewGuestFixtureConfig){for(const [key,item] of Object.entries(isolated))vi.stubEnv(key,item);vi.mocked(getSharedDocument).mockImplementation(async scope=>({scope,revision:1,updatedAt:"",updatedBy:"test",state:scope==="operating-mode"?{mode:"DEVELOPMENT",propertyId:"8335835769864192"}:value}));}
 
 describe("Preview-only synthetic Guest Intelligence",()=>{
+ it("creates only the explicitly requested synthetic departure fixture",()=>{
+  expect(buildPreviewGuestSource(config()).today.departures).toHaveLength(0);
+  const source=buildPreviewGuestSource({...config(),cleaningTurnover:true});
+  expect(source.today.departures).toHaveLength(1);
+  expect(source.today.departures[0].reservationID).toMatch(/^SYNTHETIC-P0-/);
+  expect(source.today.departures[0].status).toBe("checked_out");
+  expect(source.today.housekeeping[0].roomOccupied).toBe(false);
+  expect(source.today.housekeeping[0].roomID).toMatch(/^SYNTHETIC-P0-/);
+ });
  it("fails closed in Production even if every Preview flag is accidentally set",async()=>{
   expect(previewGuestFixturesAllowed({...isolated,VERCEL_ENV:"production"})).toBe(false);
   for(const [key,item] of Object.entries({...isolated,VERCEL_ENV:"production"}))vi.stubEnv(key,item);

@@ -14,6 +14,7 @@ export type PreviewGuestFixtureConfig={
  runTag:string;
  operatingDate:string;
  birthdaySource:"READY"|"FAIL";
+ cleaningTurnover?:true;
  startedAt:string;
  expiresAt:string;
 };
@@ -76,6 +77,13 @@ export function buildPreviewGuestSource(config:PreviewGuestFixtureConfig,at=new 
   arrivals:[],departures:[],inHouse,rooms:[],housekeeping:[],
  };
  const sync={source:"SYNTHETIC_PREVIEW",scope:PREVIEW_GUEST_SCOPE,revision:0,syncedAt:asOf,serviceDate:date,freshness:"LIVE" as const,ageMs:0,attempts:0};
+ if(config.cleaningTurnover===true){
+  const unit={roomID:`SYNTHETIC-P0-UNIT-${suffix}`,roomName:"01 - SYNTHETIC P0 evidence turnover"};
+  today.departures=[{reservationID:`SYNTHETIC-P0-DEPARTURE-${suffix}`,guestName:"SYNTHETIC P0 departed guest",guestCount:1,guestCountEstimated:false,occupiedUnits:1,...unit,assignedRooms:[unit],status:"checked_out",checkIn:addDays(date,-1),checkOut:date,estimatedArrivalTime:null}];
+  today.rooms=[{...unit,roomTypeID:null,roomTypeName:null,isVirtual:false,dormRoomName:null}];
+  today.housekeeping=[{...unit,roomTypeID:null,roomTypeName:null,roomOccupied:false,roomCondition:"dirty",roomBlocked:false,doNotDisturb:false,refusedService:false,vacantPickup:false}];
+  Object.assign(today.counts,{departures:1,departureUnits:1,housekeepingAvailable:true,dirtyUnits:1,vacantDirtyUnits:1,liveRoomUnits:1});
+ }
  return{intelligence,today,sync};
 }
 
