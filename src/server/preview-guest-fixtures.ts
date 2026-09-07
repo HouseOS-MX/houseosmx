@@ -1,0 +1,90 @@
+import {getSharedDocument} from "@/server/house-store";
+import type {BirthdayHorizonResult} from "@/server/cloudbeds-birthday-horizon";
+import type {CloudbedsTodaySnapshot} from "@/server/cloudbeds";
+import type {CloudbedsGuestIntelligence,GuestSignal} from "@/server/cloudbeds-guest-intelligence";
+
+const ISOLATED_REF="ibpervapzxpkpxhuownv";
+export const PREVIEW_GUEST_SCOPE="preview-rehearsal:guest-intelligence";
+const PROPERTY_ID=()=>process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
+const DATE=/^\d{4}-\d{2}-\d{2}$/;
+const RUN_TAG=/^PR65-[A-Z0-9-]{1,20}$/;
+
+export type PreviewGuestFixtureConfig={
+ enabled:true;
+ runTag:string;
+ operatingDate:string;
+ birthdaySource:"READY"|"FAIL";
+ startedAt:string;
+ expiresAt:string;
+};
+
+export function previewGuestFixturesAllowed(env:Readonly<Record<string,string|undefined>>=process.env){
+ if(env.VERCEL_ENV==="production")return false;
+ return env.VERCEL_ENV==="preview"&&
+  env.HOUSEOS_PREVIEW_SYNTHETIC_GUESTS==="true"&&
+  env.HOUSEOS_PREVIEW_ISOLATED==="true"&&
+  env.HOUSEOS_PREVIEW_SUPABASE_REF===ISOLATED_REF&&
+  (env.SUPABASE_URL||env.NEXT_PUBLIC_SUPABASE_URL)===`https://${ISOLATED_REF}.supabase.co`;
+}
+
+export function validPreviewGuestConfig(value:unknown,mode:unknown,at=Date.now()):PreviewGuestFixtureConfig|null{
+ if(!value||typeof value!=="object"||!mode||typeof mode!=="object")return null;
+ const row=value as Partial<PreviewGuestFixtureConfig>,operating=mode as {mode?:string;propertyId?:string};
+ const started=Date.parse(row.startedAt||""),expires=Date.parse(row.expiresAt||"");
+ if(operating.mode!=="DEVELOPMENT"||operating.propertyId!==PROPERTY_ID()||row.enabled!==true)return null;
+ if(!row.runTag||!RUN_TAG.test(row.runTag)||!row.operatingDate||!DATE.test(row.operatingDate))return null;
+ if(row.birthdaySource!=="READY"&&row.birthdaySource!=="FAIL")return null;
+ if(!Number.isFinite(started)||!Number.isFinite(expires)||started>at||expires<=at||expires<=started||expires-started>4*60*60_000)return null;
+ return row as PreviewGuestFixtureConfig;
+}
+
+export async function readPreviewGuestConfig(){
+ if(!previewGuestFixturesAllowed())return null;
+ const [config,mode]=await Promise.all([getSharedDocument(PREVIEW_GUEST_SCOPE),getSharedDocument("operating-mode")]);
+ return validPreviewGuestConfig(config?.state,mode?.state);
+}
+
+const addDays=(date:string,days:number)=>{const value=new Date(`${date}T12:00:00Z`);value.setUTCDate(value.getUTCDate()+days);return value.toISOString().slice(0,10);};
+
+export function buildPreviewGuestSource(config:PreviewGuestFixtureConfig,at=new Date()){
+ const date=config.operatingDate,asOf=at.toISOString(),suffix=config.runTag;
+ const guest=(kind:"TODAY"|"TOMORROW"|"NONELIGIBLE",birthdayInDays:number|null):GuestSignal=>{
+  const birthdayDate=birthdayInDays===null?null:addDays(date,birthdayInDays);
+  return{
+   reservationID:`SYNTHETIC-PR65-RESERVATION-${kind}-${suffix}`,
+   guestID:`SYNTHETIC-PR65-GUEST-${kind}-${suffix}`,
+   guestName:`SYNTHETIC TEST · BIRTHDAY ${kind} · ${suffix}`,
+   birthDate:birthdayDate?`1990-${birthdayDate.slice(5)}`:null,
+   checkIn:addDays(date,-2),checkOut:addDays(date,3),status:"checked_in",
+   birthdayToday:birthdayInDays===0,birthdayDate,birthdayInDays,
+   balance:null,currency:null,stayCount:null,returning:null,lastStayDate:null,nationalityCode:null,nationalityName:null,
+  };
+ };
+ const guests=[guest("TODAY",0),guest("TOMORROW",1),guest("NONELIGIBLE",null)];
+ const upcomingBirthdays=guests.filter(row=>row.birthdayInDays!==null);
+ const intelligence:CloudbedsGuestIntelligence={
+  ok:true,date,asOf,source:"SYNTHETIC_PREVIEW",guestOriginBasis:"PROFILE_COUNTRY_WITH_NATIONALITY_FALLBACK",
+  guests,birthdays:upcomingBirthdays.filter(row=>row.birthdayToday),upcomingBirthdays,birthdayHorizonDays:3,birthdayHorizonEnd:addDays(date,2),
+  returningGuests:null,returningGuestsStatus:"UNAVAILABLE",historyEnriched:0,arrivalOutstanding:null,currency:null,
+  nationalities:{countries:[],representedGuests:0,unknownGuests:guests.length,totalGuests:guests.length},
+  nationalityDiagnostics:{source:"canonical-fallback",candidates:guests.length,directNationalities:0,profileLookups:0,lookupFailures:0},
+ };
+ const inHouse=intelligence.guests.map(row=>({reservationID:row.reservationID,guestName:row.guestName,guestCount:1,guestCountEstimated:false,occupiedUnits:0,roomID:null,roomName:null,assignedRooms:[],status:row.status,checkIn:row.checkIn,checkOut:row.checkOut,estimatedArrivalTime:null}));
+ const today:CloudbedsTodaySnapshot={
+  ok:true,source:"SYNTHETIC_PREVIEW",property:{id:PROPERTY_ID(),name:"SYNTHETIC TEST · isolated Preview"},date,asOf,
+  counts:{arrivals:0,departures:0,arrivalUnits:0,pendingArrivalUnits:0,departureUnits:0,pendingDepartureUnits:0,inHouseReservations:guests.length,inHouseGuests:guests.length,occupiedUnits:0,availableUnits:0,bookedUnits:0,configuredBedCapacity:0,liveRoomUnits:0,occupancyPct:0,occupancyEstimated:false,housekeepingAvailable:false,dirtyUnits:0,vacantDirtyUnits:0},
+  arrivals:[],departures:[],inHouse,rooms:[],housekeeping:[],
+ };
+ const sync={source:"SYNTHETIC_PREVIEW",scope:PREVIEW_GUEST_SCOPE,revision:0,syncedAt:asOf,serviceDate:date,freshness:"LIVE" as const,ageMs:0,attempts:0};
+ return{intelligence,today,sync};
+}
+
+export async function readPreviewGuestSource(){const config=await readPreviewGuestConfig();return config?buildPreviewGuestSource(config):null;}
+
+export async function readPreviewBirthdayHorizon(date:string):Promise<BirthdayHorizonResult|null>{
+ const config=await readPreviewGuestConfig();if(!config)return null;
+ if(config.operatingDate!==date)throw new Error("Synthetic birthday source date does not match the requested operating date.");
+ if(config.birthdaySource==="FAIL")throw new Error("SYNTHETIC TEST: required birthday evaluation is unavailable.");
+ const source=buildPreviewGuestSource(config);
+ return{guests:source.intelligence.guests,upcomingBirthdays:source.intelligence.upcomingBirthdays,diagnostics:{candidates:3,profileLookups:0,profileSuccesses:0,datesFound:2,lookupFailures:0,sourceObserved:true}};
+}

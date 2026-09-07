@@ -1,6 +1,7 @@
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {readDailyBriefSnapshot,refreshDailyBriefSnapshotFromFreshSources,type DailyBriefGuestData,type DailyBriefTurnover} from "@/server/daily-house-brief-snapshot";
 import {getCloudbedsBirthdayHorizon} from "@/server/cloudbeds-birthday-horizon";
+import {readPreviewBirthdayHorizon,readPreviewGuestConfig} from "@/server/preview-guest-fixtures";
 import {getBirthdayPartyContexts,type BirthdayPartyContext} from "@/server/cloudbeds-travel-party";
 import {getRetainedControlQueue} from "@/server/control-engine";
 import {getThreeSOverview} from "@/server/three-s-read";
@@ -86,6 +87,11 @@ export async function readPublishedDailyBrief(date:string){
  return parsedPublished(document?.state,date);
 }
 
+async function readPublishedAtScope(scope:string,date:string){
+ const document=await getSharedDocument(scope);
+ return parsedPublished(document?.state,date);
+}
+
 function toolsState(value:unknown):Partial<ToolsState>{
  return value&&typeof value==="object"&&!Array.isArray(value)?value as Partial<ToolsState>:{};
 }
@@ -132,7 +138,8 @@ async function guestsFor(date:string,base:DailyBriefGuestData|null):Promise<Publ
  // Birthday truth is a publication prerequisite. If this second, DOB-enriched
  // horizon cannot be read, the caller must withhold the immutable brief instead
  // of freezing a morning record that may silently omit a birthday.
- const enriched=await getCloudbedsBirthdayHorizon(date,horizonEnd);
+ const preview=await readPreviewBirthdayHorizon(date);
+ const enriched=preview??await getCloudbedsBirthdayHorizon(date,horizonEnd);
  const birthdays=new Map<string,DailyBriefGuestData["upcomingBirthdays"][number]>();
  for(const guest of base.upcomingBirthdays??[])birthdays.set(birthdayKey(guest),guest);
  for(const guest of enriched.upcomingBirthdays)birthdays.set(birthdayKey(guest),guest);
@@ -156,8 +163,8 @@ function coreMorningPictureReady(date:string,core:Awaited<ReturnType<typeof read
  * domains and rejects pre-07:00 or stale fallback data. Shared operational
  * sources must also be readable before the record is frozen.
  */
-export async function publishDailyBrief(date:string,actor="SYSTEM · 07:05+ Daily House Brief"){
- const existing=await readPublishedDailyBrief(date);
+async function publishAtScope(date:string,actor:string,scope:string){
+ const existing=await readPublishedAtScope(scope,date);
  if(existing)return existing;
 
  const core=await refreshDailyBriefSnapshotFromFreshSources(date,"SYSTEM · Daily House Brief post-07:00 source snapshot");
@@ -195,7 +202,6 @@ export async function publishDailyBrief(date:string,actor="SYSTEM · 07:05+ Dail
   },
  };
 
- const scope=scopeFor(date);
  for(let attempt=0;attempt<3;attempt++){
   const current=await getSharedDocument(scope);
   const prior=parsedPublished(current?.state,date);
@@ -203,5 +209,22 @@ export async function publishDailyBrief(date:string,actor="SYSTEM · 07:05+ Dail
   const saved=await saveSharedDocument(scope,published,current?.revision||0,actor);
   if(saved.ok)return published;
  }
- return readPublishedDailyBrief(date);
+ return readPublishedAtScope(scope,date);
+}
+
+export async function publishDailyBrief(date:string,actor="SYSTEM · 07:05+ Daily House Brief"){
+ return publishAtScope(date,actor,scopeFor(date));
+}
+
+const previewBriefScope=(runTag:string,date:string)=>`preview-rehearsal:daily-brief:${runTag}:${date}`;
+
+export async function readPreviewPublishedDailyBrief(){
+ const config=await readPreviewGuestConfig();
+ return config?readPublishedAtScope(previewBriefScope(config.runTag,config.operatingDate),config.operatingDate):null;
+}
+
+export async function publishPreviewDailyBrief(actor:string){
+ const config=await readPreviewGuestConfig();
+ if(!config)throw new Error("An active isolated Preview guest rehearsal is required.");
+ return publishAtScope(config.operatingDate,actor,previewBriefScope(config.runTag,config.operatingDate));
 }
