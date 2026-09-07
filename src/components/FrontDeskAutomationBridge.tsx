@@ -30,5 +30,5 @@ export function FrontDeskAutomationBridge(){
     document.addEventListener("visibilitychange",onVisible);
     return()=>{active=false;window.clearInterval(timer);document.removeEventListener("visibilitychange",onVisible)};
   },[]);
-  return error?<div role="status" className="policy">Front Desk automation incomplete: {error}</div>:null;
+  return error?<div role="alert" aria-label="Front Desk automation unavailable" className="policy">Front Desk automation incomplete: {error}</div>:null;
 }
