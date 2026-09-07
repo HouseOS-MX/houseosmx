@@ -56,6 +56,15 @@ export function projectHouseState(value:unknown,profile:AccessProfile){
   return projected;
 }
 
+/** Client snapshots must not resubmit display defaults for fields they cannot write.
+ * Server authorization still validates every submitted field independently. */
+export function prepareHouseStateForWrite(value:unknown,profile:AccessProfile){
+  if(profile.permissions==="ALL")return value;
+  const source=object(value),submitted:Record<string,unknown>={};
+  for(const [key,permissions] of Object.entries(writePolicy))if(key in source&&canAny(profile,permissions))submitted[key]=source[key];
+  return submitted;
+}
+
 export function mergeAuthorizedHouseState(currentValue:unknown,submittedValue:unknown,profile:AccessProfile){
   if(profile.permissions==="ALL")return{state:submittedValue,changedKeys:changedKeys(currentValue,submittedValue),deniedKeys:[] as string[]};
   const current=object(currentValue),submitted=object(submittedValue),next={...current};const accepted:string[]=[];const denied:string[]=[];
