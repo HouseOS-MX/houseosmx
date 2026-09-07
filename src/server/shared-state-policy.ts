@@ -1,3 +1,4 @@
+import {isProgrammingScope} from "@/domain/frontdesk-programming";
 import {hasPermission,type AccessProfile,type Permission} from "@/config/access/permissions";
 
 const readPolicy:Record<string,Permission[]>={
@@ -49,7 +50,7 @@ const canAny=(profile:AccessProfile,permissions:Permission[])=>permissions.some(
  * rejected by the server because two registries drift apart.
  */
 export function isAllowedSharedScope(scope:string){
-  return fixedSharedScopes.has(scope)||housekeepingScope.test(scope)||frontDeskLateCheckoutScope.test(scope);
+  return isProgrammingScope(scope)||fixedSharedScopes.has(scope)||housekeepingScope.test(scope)||frontDeskLateCheckoutScope.test(scope);
 }
 
 export function projectHouseState(value:unknown,profile:AccessProfile){
@@ -85,6 +86,7 @@ export function changedKeys(before:unknown,after:unknown){
 }
 
 export function scopePermission(scope:string,mode:"READ"|"WRITE"="READ"):Permission|null{
+  if(isProgrammingScope(scope))return mode==="WRITE"?"SHIFT_EXECUTION":"EVENTS_VIEW";
   if(scope==="tools")return"TOOLS";
   if(scope==="control")return"OPERATIONS_VIEW";
   if(scope==="access")return"USER_ADMIN";

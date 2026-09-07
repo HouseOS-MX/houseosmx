@@ -1,3 +1,4 @@
+import {isProgrammingScope,programmingWriteError} from "@/domain/frontdesk-programming";
 import {sharedVerificationDenial} from "@/server/shared-verification-authorization";
 import {sharedToolsDenial} from "@/server/shared-tools-authorization";
 import {sharedMoneyDenial} from "@/server/shared-money-authorization";
@@ -17,6 +18,7 @@ async function actor(){const store=await cookies();return sessionUser(store.get(
 async function authorize(scope:string,mode:"READ"|"WRITE"){
   const user=await actor();if(!user)return{user:null,profile:null,response:Response.json({error:"Unauthorized"},{status:401})};
   const profile=await resolvedAccessProfileForUser(user);if(!profile||!hasPropertyAccess(profile,PROPERTY_ID))return{user:null,profile:null,response:Response.json({error:"Property access required."},{status:403})};
+  if(isProgrammingScope(scope)&&mode==="WRITE"&&!hasPermission(profile,"FRONT_DESK_VIEW"))return{user:null,profile:null,response:permissionDenied("FRONT_DESK_VIEW")};
   const permission=scopePermission(scope,mode);if(permission&&!hasPermission(profile,permission))return{user:null,profile:null,response:permissionDenied(permission)};return{user,profile,response:null};
 }
 const project=(scope:string,state:unknown,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>)=>scope==="house"?projectHouseState(state,profile):state;
@@ -37,6 +39,7 @@ export async function PUT(request:Request,{params}:{params:Promise<{scope:string
   if(scope==="access")return Response.json({error:"Access assignments are server-owned. Use /api/auth/users so effective grants and administrator safety are checked."},{status:403});
   const body=await request.json() as {state?:unknown;expectedRevision?:number};if(typeof body.expectedRevision!=="number"||body.state===undefined)return Response.json({error:"state and expectedRevision are required."},{status:400});
   const current=await getSharedDocument(scope),currentRevision=current?.revision||0;if(currentRevision!==body.expectedRevision)return Response.json({error:"Shared state changed on another device.",current:projectedDocument(scope,current,access.profile)},{status:409});
+  if(isProgrammingScope(scope)){const tools=await getSharedDocument("tools");const error=programmingWriteError(scope,current?.state,body.state,record(tools?.state)?.calendarEvents);if(error)return Response.json({error},{status:400});}
   if(scope==="house"){const denied=sharedMoneyDenial(current?.state,body.state,access.profile);if(denied)return Response.json({error:denied},{status:403});}
   if(scope==="tools"){const denied=sharedToolsDenial(current?.state,body.state,access.profile,access.user);if(denied)return Response.json({error:denied},{status:403});}
   if(scope==="house"){const denied=sharedVerificationDenial(current?.state,body.state,access.profile);if(denied)return Response.json({error:denied},{status:403});}
