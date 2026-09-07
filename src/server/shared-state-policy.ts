@@ -3,8 +3,8 @@ import {hasPermission,type AccessProfile,type Permission} from "@/config/access/
 const readPolicy:Record<string,Permission[]>={
   operatingDate:["OPERATIONS_VIEW","SHIFT_EXECUTION"],
   publishedRoster:["OPERATIONS_VIEW","SHIFT_EXECUTION"],
-  rooms:["OPERATIONS_VIEW","HOUSEKEEPING_VIEW"],
-  roomControls:["OPERATIONS_VIEW","HOUSEKEEPING_VIEW"],
+  rooms:["OPERATIONS_VIEW","HOUSEKEEPING_VIEW","ROOM_STATE_CHANGE"],
+  roomControls:["OPERATIONS_VIEW","HOUSEKEEPING_VIEW","ROOM_STATE_CHANGE"],
   eventControls:["EVENTS_VIEW"],
   exceptions:["OPERATIONS_VIEW","SHIFT_EXECUTION"],
   tasks:["SHIFT_EXECUTION"],
@@ -58,10 +58,10 @@ export function projectHouseState(value:unknown,profile:AccessProfile){
 
 /** Client snapshots must not resubmit display defaults for fields they cannot write.
  * Server authorization still validates every submitted field independently. */
-export function prepareHouseStateForWrite(value:unknown,profile:AccessProfile){
+export function prepareHouseStateForWrite(value:unknown,profile:AccessProfile,previous?:unknown){
   if(profile.permissions==="ALL")return value;
   const source=object(value),submitted:Record<string,unknown>={};
-  for(const [key,permissions] of Object.entries(writePolicy))if(key in source&&canAny(profile,permissions))submitted[key]=source[key];
+  for(const [key,permissions] of Object.entries(writePolicy))if(key in source&&canAny(profile,permissions)&&(previous===undefined||JSON.stringify(source[key])!==JSON.stringify(object(previous)[key])))submitted[key]=source[key];
   return submitted;
 }
 

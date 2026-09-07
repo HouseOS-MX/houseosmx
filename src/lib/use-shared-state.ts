@@ -3,7 +3,7 @@ import {Dispatch,SetStateAction,useCallback,useEffect,useRef,useState} from "rea
 
 export type SharedSyncState={status:"LOADING"|"SYNCED"|"SAVING"|"CONFLICT"|"OFFLINE";revision:number;updatedBy?:string;updatedAt?:string;message?:string;pendingOffline?:boolean};
 type Envelope<T>={scope:string;revision:number;state:T|null;updatedAt:string|null;updatedBy:string|null};
-type Options<T>={normalize:(value:unknown)=>T;prepareRemote?:(value:T)=>unknown;mergeRemote?:(remote:unknown,current:T)=>T;};
+type Options<T>={normalize:(value:unknown)=>T;prepareRemote?:(value:T,previous?:T)=>unknown;mergeRemote?:(remote:unknown,current:T)=>T;};
 type SharedStateResult<T>={state:T;setState:Dispatch<SetStateAction<T>>;sync:SharedSyncState;acceptCanonical:(envelope:Envelope<T>)=>void;commit:(updater:(current:T)=>T)=>Promise<T>;};
 
 const ACTIVE_POLL_MS=10_000;
@@ -20,7 +20,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   const lastRemoteRef=useRef("");
   const saveTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const pendingKey=`${storageKey}:pending:${scope}`;
-  const prepare=(value:T)=>options.prepareRemote?options.prepareRemote(value):value;
+  const prepare=(value:T,previous?:T)=>options.prepareRemote?options.prepareRemote(value,previous):value;
   const acceptedState=(envelope:Envelope<T>,fallback:T)=>envelope.state!==null&&envelope.state!==undefined?options.normalize(envelope.state):fallback;
 
   useEffect(()=>{stateRef.current=state},[state]);
@@ -84,7 +84,8 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
     if(committingRef.current)throw new Error("A shared-state update is already saving. Try again in a moment.");
     committingRef.current=true;
     if(saveTimer.current){clearTimeout(saveTimer.current);saveTimer.current=null;}
-    const optimistic=updater(stateRef.current);
+    const before=stateRef.current;
+    const optimistic=updater(before);
     stateRef.current=optimistic;
     setState(optimistic);
     queuePending(optimistic);
@@ -92,13 +93,13 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
     setSync(s=>({...s,status:"SAVING",message:undefined,pendingOffline:true}));
     const save=async(base:T,expectedRevision:number)=>{
       const next=updater(base);
-      const prepared=prepare(next);
+      const prepared=prepare(next,base);
       const json=JSON.stringify(prepared);
       const response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepared,expectedRevision})});
       return{response,next,json};
     };
     try{
-      let result={response:await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepare(optimistic),expectedRevision:revisionRef.current})}),next:optimistic,json:JSON.stringify(prepare(optimistic))};
+      let result={response:await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepare(optimistic,before),expectedRevision:revisionRef.current})}),next:optimistic,json:JSON.stringify(prepare(optimistic))};
       if(result.response.status===409){
         const conflict=await result.response.json() as {current?:Envelope<T>};
         if(!conflict.current||conflict.current.state===null||conflict.current.state===undefined)throw new Error("Shared state changed on another device. Changes remain queued.");
