@@ -1,6 +1,6 @@
 "use client";
 
-import {createContext,useContext,useEffect,useMemo} from "react";
+import {createContext,useContext,useEffect,useMemo,useState} from "react";
 import {seedRuntime} from "@/simulator/seed";
 import type {AuditCheckStatus,CashRequest,EventReadiness,ExpenseCategory,GuestCase,GuestCaseStatus,PaymentStatus,PublishedRosterSnapshot,RoomState,RuntimeState,SimulationScenario,TaskStatus,UiRole} from "@/domain/types";
 import {canTransitionTask} from "@/domain/rules";
@@ -31,7 +31,8 @@ const RuntimeContext=createContext<RuntimeContextValue|null>(null);
 
 export function HouseRuntimeProvider({children}:{children:React.ReactNode}){
   const {profile}=useAccessSession();
-  const {state,setState,sync,commit}=useSharedState<RuntimeState>("house",seedRuntime,STORAGE_KEY,{normalize:value=>normalizeStored((value&&typeof value==="object"?value:{}) as Partial<RuntimeState>),prepareRemote:value=>profile?prepareHouseStateForWrite(prepareRemote(value),profile):{},mergeRemote});
+  const [verificationFeedback,setVerificationFeedback]=useState("");
+  const {state,setState,sync,commit,acceptCanonical}=useSharedState<RuntimeState>("house",seedRuntime,STORAGE_KEY,{normalize:value=>normalizeStored((value&&typeof value==="object"?value:{}) as Partial<RuntimeState>),prepareRemote:value=>profile?prepareHouseStateForWrite(prepareRemote(value),profile):{},mergeRemote});
   const save=(updater:(current:RuntimeState)=>RuntimeState)=>{void commit(updater).catch(()=>{});};
   useEffect(()=>{if(!state.simulation.playing)return;const timer=window.setInterval(()=>setState(current=>{const minute=Math.min(current.simulation.minute+15,24*60-1);const applied=applySimulationEffects(current,minute,current.simulation.scenario);return minute>=24*60-1?{...applied,simulation:{...applied.simulation,playing:false}}:applied}),1200);return()=>window.clearInterval(timer)},[state.simulation.playing,setState]);
 
@@ -52,7 +53,16 @@ export function HouseRuntimeProvider({children}:{children:React.ReactNode}){
 
     transitionTask:(id,status)=>save(current=>{const task=current.tasks.find(x=>x.id===id);if(!task||!canTransitionTask(task.status,status))return current;return{...current,tasks:current.tasks.map(x=>x.id===id?{...x,status,rejectionReason:status==="IN_PROGRESS"?undefined:x.rejectionReason}:x),auditTrail:[audit("TASK",current.role,`${task.title}: ${task.status} → ${status} · owner ${task.owner}`,task.status,status),...current.auditTrail].slice(0,250)}}),
     attachTaskEvidence:(id,evidence)=>{if(!evidence?.trim())return;save(current=>{const task=current.tasks.find(x=>x.id===id);if(!task)return current;return{...current,tasks:current.tasks.map(x=>x.id===id?{...x,evidence:[...(x.evidence??[]),evidence.trim()]}:x),auditTrail:[audit("EVIDENCE",current.role,`${task.title} · evidence attached`),...current.auditTrail].slice(0,250)}})},
-    verifyTask:(id)=>save(current=>{const task=current.tasks.find(x=>x.id===id);if(!task||task.status!=="SUBMITTED")return current;return{...current,tasks:current.tasks.map(x=>x.id===id?{...x,status:"VERIFIED",verifier:current.role,rejectionReason:undefined}:x),auditTrail:[audit("VERIFY",current.role,`${task.title} verified · owner ${task.owner}`,task.status,"VERIFIED"),...current.auditTrail].slice(0,250)}}),
+    verifyTask:(id)=>{void(async()=>{
+      setVerificationFeedback("Verifying saved work…");
+      try{
+        if(sync.status!=="SYNCED"||sync.pendingOffline)throw new Error("Wait for pending changes to save before verifying.");
+        const response=await fetch("/api/front-desk/tasks/verify",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id,expectedRevision:sync.revision})});
+        const result=await response.json();
+        if(!response.ok)throw new Error(result.error||"Verification failed. Nothing was verified.");
+        acceptCanonical(result);setVerificationFeedback("Verification saved. The shared checklist now shows VERIFIED.");
+      }catch(error){setVerificationFeedback(error instanceof Error?error.message:"Verification failed. Refresh to check canonical state.");}
+    })();},
     rejectTask:(id,reason)=>save(current=>{const task=current.tasks.find(x=>x.id===id);if(!task||task.status!=="SUBMITTED")return current;return{...current,tasks:current.tasks.map(x=>x.id===id?{...x,status:"REJECTED" as const,rejectionReason:reason}:x),auditTrail:[audit("VERIFY",current.role,`${task.title} rejected · ${reason} · Requirement remains alive`,task.status,"REJECTED"),...current.auditTrail].slice(0,250)}}),
 
     /** Event controls record a changed condition only; Event Standards/Requirements create any consequence. */
@@ -72,7 +82,7 @@ export function HouseRuntimeProvider({children}:{children:React.ReactNode}){
     /** Audit records truth. Failure response is compiled by the Requirement engine from the published Standard. */
     runStandardAudit:(id,status,finding,correctiveAction)=>save(current=>{const a=current.standardAudits.find(x=>x.id===id);if(!a)return current;return{...current,standardAudits:current.standardAudits.map(x=>x.id===id?{...x,status,finding:finding||x.finding,correctiveAction:correctiveAction||x.correctiveAction}:x),auditTrail:[audit("AUDIT",current.role,`${a.area}: ${a.status} → ${status}`,a.status,status),...current.auditTrail].slice(0,250)}}),
     addAudit:(type,record,actor)=>save(current=>({...current,auditTrail:[audit(type,actor||current.role,record),...current.auditTrail].slice(0,250)})),
-  }),[state,sync,commit,setState]);
-  return <RuntimeContext.Provider value={value}>{children}</RuntimeContext.Provider>;
+  }),[state,sync,commit,setState,acceptCanonical]);
+  return <RuntimeContext.Provider value={value}>{verificationFeedback&&<div role="status" className="card">{verificationFeedback}</div>}{children}</RuntimeContext.Provider>;
 }
 export function useHouseRuntime(){const value=useContext(RuntimeContext);if(!value)throw new Error("useHouseRuntime must be used inside HouseRuntimeProvider");return value;}
