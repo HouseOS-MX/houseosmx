@@ -6,6 +6,7 @@ import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
 import {isAllowedSharedScope,mergeAuthorizedHouseState,projectHouseState,scopePermission} from "@/server/shared-state-policy";
 import {appendAuditLedger,changedTopLevelKeys} from "@/server/audit-ledger";
 import {preserveCanonicalPeopleIdentity} from "@/domain/people-identity-guard";
+import {sharedMoneyDenial} from "@/server/shared-money-authorization";
 export const runtime="nodejs";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const housekeepingScope=/^housekeeping-\d{4}-\d{2}-\d{2}$/;
@@ -33,6 +34,7 @@ export async function PUT(request:Request,{params}:{params:Promise<{scope:string
   const {scope}=await params;if(!isAllowedSharedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});const access=await authorize(scope,"WRITE");if(access.response||!access.user||!access.profile)return access.response!;
   const body=await request.json() as {state?:unknown;expectedRevision?:number};if(typeof body.expectedRevision!=="number"||body.state===undefined)return Response.json({error:"state and expectedRevision are required."},{status:400});
   const current=await getSharedDocument(scope),currentRevision=current?.revision||0;if(currentRevision!==body.expectedRevision)return Response.json({error:"Shared state changed on another device.",current:projectedDocument(scope,current,access.profile)},{status:409});
+  if(scope==="house"){const denied=sharedMoneyDenial(current?.state,body.state,access.profile);if(denied)return Response.json({error:denied},{status:403});}
   let nextState:unknown=body.state;if(scope==="tools"){const authCodes=(await listAllUsers()).map(user=>user.userCode);nextState=preserveCanonicalPeopleIdentity(current?.state,body.state,{reservedUserCodes:authCodes});}
   if(scope==="guest-moments"&&JSON.stringify(current?.state??{})!==JSON.stringify(nextState??{}))return Response.json({error:"Guest Moment observations, plans, spend authority and final dispositions are server-owned. Use /api/guest-moments so privacy, approvals, Requirements and history cannot be bypassed."},{status:409});
   if(frontDeskLateCheckoutScope.test(scope)&&JSON.stringify(current?.state??{})!==JSON.stringify(nextState??{}))return Response.json({error:"Late-checkout approval, reversion and departure contact are server-owned. Use /api/front-desk/late-checkout so Cloudbeds truth, authority, Approval history and turnover release controls cannot be bypassed."},{status:409});
