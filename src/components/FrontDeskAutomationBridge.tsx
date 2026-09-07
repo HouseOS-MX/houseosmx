@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect} from "react";
+import {useEffect,useState} from "react";
 
 /**
  * Keeps source-derived Front Desk and capacity controls current while House OS
@@ -8,17 +8,27 @@ import {useEffect} from "react";
  * reconciliation and never writes Cloudbeds.
  */
 export function FrontDeskAutomationBridge(){
+  const [error,setError]=useState("");
   useEffect(()=>{
     let active=true;
-    const run=()=>Promise.allSettled([
-      fetch("/api/front-desk/automation",{method:"POST",cache:"no-store"}),
-      fetch("/api/operations/capacity",{cache:"no-store"}),
-    ]);
+    let running=false,nextRun=0;
+    const run=async()=>{
+      if(!active||running||Date.now()<nextRun)return;
+      running=true;nextRun=Date.now()+60000;
+      try{
+        const response=await fetch("/api/front-desk/automation",{method:"POST",cache:"no-store"});
+        const body=await response.json();
+        if(!response.ok||!body.ok){nextRun=Math.max(nextRun,Date.now()+(Number(response.headers.get("retry-after"))||60)*1000);throw new Error(body.error||body.reason||"Front Desk automation is incomplete.");}
+        if(active)setError("");
+      }catch(reason){if(active)setError(reason instanceof Error?reason.message:"Front Desk automation is unavailable.");}
+      finally{running=false;}
+      if(active)void fetch("/api/operations/capacity",{cache:"no-store"}).catch(()=>{});
+    };
     void run();
     const timer=window.setInterval(()=>{if(active&&document.visibilityState!=="hidden")void run()},60_000);
     const onVisible=()=>{if(document.visibilityState==="visible")void run()};
     document.addEventListener("visibilitychange",onVisible);
     return()=>{active=false;window.clearInterval(timer);document.removeEventListener("visibilitychange",onVisible)};
   },[]);
-  return null;
+  return error?<div role="alert" aria-label="Front Desk automation unavailable" className="policy">Front Desk automation incomplete: {error}</div>:null;
 }

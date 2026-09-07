@@ -1,3 +1,4 @@
+import {CloudbedsUnavailableError} from "@/server/cloudbeds-request";
 import {apapacho} from "@/config/properties/apapacho";
 import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import type {GuestCase,RuntimeState,TaskInstance} from "@/domain/types";
@@ -32,6 +33,7 @@ function autoCase(input:{id:string;guest:string;category:string;detail:string;op
 export async function runFrontDeskAutomation(){
   const [houseDoc,toolsDoc,today,arrivalWindow]=await Promise.all([getSharedDocument("house"),getSharedDocument("tools"),getCanonicalCloudbedsToday(),getCloudbedsFrontDeskArrivalWindow(7)]);
   if(!houseDoc?.state||typeof houseDoc.state!=="object"||Array.isArray(houseDoc.state))return{ok:false,reason:"House state unavailable"};
+  if(today.sync.freshness!=="LIVE")throw new CloudbedsUnavailableError(0,false);
   const runtime=houseDoc.state as RuntimeState,tools=safeTools(toolsDoc?.state),snapshot=today.data;
   const lateStandard=standardLive(tools,"std-frontdesk-late-checkout"),noShowStandard=standardLive(tools,"std-frontdesk-noshow"),moveStandard=standardLive(tools,"std-frontdesk-room-move-turnover"),closingStandard=standardLive(tools,"std-frontdesk-closing");
 
