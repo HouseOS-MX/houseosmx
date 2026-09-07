@@ -57,7 +57,9 @@ export function HouseRuntimeProvider({children}:{children:React.ReactNode}){
       setVerificationFeedback("Verifying saved work…");
       try{
         if(sync.status!=="SYNCED"||sync.pendingOffline)throw new Error("Wait for pending changes to save before verifying.");
-        const response=await fetch("/api/front-desk/tasks/verify",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id,expectedRevision:sync.revision})});
+        const task=state.tasks.find(row=>row.id===id);
+        const endpoint=task?.source==="REQUIREMENT"?"/api/guest-care/tasks/verify":"/api/front-desk/tasks/verify";
+        const response=await fetch(endpoint,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id,expectedRevision:sync.revision})});
         const result=await response.json();
         if(!response.ok)throw new Error(result.error||"Verification failed. Nothing was verified.");
         acceptCanonical(result);setVerificationFeedback("Verification saved. The shared checklist now shows VERIFIED.");

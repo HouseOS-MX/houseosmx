@@ -28,8 +28,8 @@ export function sharedVerificationDenial(before:unknown,after:unknown,profile:Ac
    const p=prior.find(p=>p.id===row.id);if(equal(p,row))continue;
    if(row.status==="VERIFIED"||p?.status==="VERIFIED"||!equal(p?.verifier,row.verifier))return"Task verification is server-owned. Generic snapshots cannot create, alter or revoke verified work.";
    if(!["OPEN","IN_PROGRESS","SUBMITTED","REJECTED"].includes(String(row.status)))return"Invalid task status.";
-   if(!p&&["performedByUserIds","submittedByUserId","verifiedByUserId","verifiedAt"].some(key=>key in row))return"Task actor history is server-owned.";
-   if(p&&["role","function","assignedPersonId","owner","performedByUserIds","submittedByUserId","verifiedByUserId","verifiedAt","verificationPolicy","evidencePolicy","acceptanceCriteria","source","sourceRef","requirementId"].some(key=>!equal(p[key],row[key])))return"Task verification policy and canonical provenance cannot be rewritten by a shared snapshot.";
+   if(!p&&["performedByUserIds","submittedByUserId","verifiedByUserId","verifiedAt","recoveryVerification"].some(key=>key in row))return"Task actor history is server-owned.";
+   if(p&&["role","function","assignedPersonId","owner","performedByUserIds","submittedByUserId","verifiedByUserId","verifiedAt","recoveryVerification","verificationPolicy","evidencePolicy","acceptanceCriteria","source","sourceRef","requirementId","checklistId","checklistItemId"].some(key=>!equal(p[key],row[key])))return"Task verification policy and canonical provenance cannot be rewritten by a shared snapshot.";
   }
  }
  return null;
