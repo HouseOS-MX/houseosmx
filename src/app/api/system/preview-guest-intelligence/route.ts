@@ -28,9 +28,10 @@ export async function POST(request:Request){
  if(body?.action==="PUBLISH"){
   try{const brief=await publishPreviewDailyBrief(actor.displayName);return json({ok:Boolean(brief),brief,error:brief?undefined:"Required birthday evaluation failed. No rehearsal Brief was published."},brief?200:409);}catch(error){return json({ok:false,error:error instanceof Error?error.message:"Rehearsal Brief was not published."},409);}
  }
- if(body?.action!=="ENABLE_READY"&&body?.action!=="ENABLE_FAILURE"&&body?.action!=="DISABLE")return json({ok:false,error:"Choose a supported rehearsal action."},400);
+ if(body?.action!=="ENABLE_READY"&&body?.action!=="ENABLE_FAILURE"&&body?.action!=="ENABLE_CLEANING"&&body?.action!=="DISABLE")return json({ok:false,error:"Choose a supported rehearsal action."},400);
  const now=new Date();
  const config:PreviewGuestFixtureConfig={enabled:true,runTag:`PR65-${randomUUID().slice(0,8).toUpperCase()}`,operatingDate:today(),birthdaySource:body.action==="ENABLE_FAILURE"?"FAIL":"READY",startedAt:now.toISOString(),expiresAt:new Date(now.getTime()+4*60*60_000).toISOString()};
  if(body.action==="DISABLE"){const current=await getSharedDocument(PREVIEW_GUEST_SCOPE);const saved=await saveSharedDocument(PREVIEW_GUEST_SCOPE,{...config,enabled:false},current?.revision||0,actor.displayName);return json({ok:saved.ok,config:null},saved.ok?200:409);}
+ if(body.action==="ENABLE_CLEANING")config.cleaningTurnover=true;
  return json({ok:true,config:await saveConfig(config),brief:null});
 }

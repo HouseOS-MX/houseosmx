@@ -31,7 +31,11 @@ test("W3.5 bathroom blocker requires repair plus physical re-verification",async
  let toolsEnvelope=await getShared(page,"tools");
  const ticketId=reported.ticket.id;
  expect(toolsEnvelope.state.maintenanceTickets.some(row=>row.id===ticketId)).toBe(true);
- toolsEnvelope=await putShared(page,"tools",toolsEnvelope,{...toolsEnvelope.state,maintenanceTickets:toolsEnvelope.state.maintenanceTickets.map(row=>row.id===ticketId?{...row,status:"VERIFIED",verifiedAt:new Date().toISOString(),verifiedBy:"E2E Maintenance verifier"}:row)});
+ // Use the guarded lifecycle, never manufacture VERIFIED in fixture setup.
+ const workerId=`SYNTHETIC-MAINTAINER-${Date.now()}`;
+ toolsEnvelope=await putShared(page,"tools",toolsEnvelope,{...toolsEnvelope.state,people:[...toolsEnvelope.state.people,{id:workerId,name:"Synthetic independent maintainer",active:true,primaryFunction:"Maintenance",functions:["Maintenance"],capabilities:["Maintenance"]}],maintenanceTickets:toolsEnvelope.state.maintenanceTickets.map(row=>row.id===ticketId?{...row,status:"ASSIGNED",assignedPersonId:workerId,assignedPersonName:"Synthetic independent maintainer"}:row)});
+ toolsEnvelope=await putShared(page,"tools",toolsEnvelope,{...toolsEnvelope.state,maintenanceTickets:toolsEnvelope.state.maintenanceTickets.map(row=>row.id===ticketId?{...row,status:"SUBMITTED",evidence:["SYNTHETIC E2E repair evidence"]}:row)});
+ toolsEnvelope=await putShared(page,"tools",toolsEnvelope,{...toolsEnvelope.state,maintenanceTickets:toolsEnvelope.state.maintenanceTickets.map(row=>row.id===ticketId?{...row,status:"VERIFIED",verification:"Independent synthetic repair verification"}:row)});
 
  const verified=await page.request.post("/api/housekeeping/condition",{data:{action:"VERIFY",requirementId:reported.condition.id,note:"Re-inspected after repair: dry, safe and fully functional"}});
  expect(verified.ok()).toBeTruthy();const body=await verified.json();expect(body.ok).toBe(true);expect(body.requirement.status).toBe("VERIFIED");

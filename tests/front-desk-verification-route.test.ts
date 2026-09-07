@@ -1,0 +1,22 @@
+import {beforeEach,describe,it,expect,vi} from "vitest";
+import {rolePermissions,type AccessProfile} from "@/config/access/permissions";
+const mock=vi.hoisted(()=>({profile:null as AccessProfile|null,user:{id:"lead",displayName:"Synthetic lead",userCode:"92"},document:{scope:"house",revision:3,state:{} as any},save:vi.fn()}));
+vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"test"})})}));
+vi.mock("@/server/house-store",()=>({sessionUser:async()=>mock.user,getSharedDocument:async()=>mock.document,saveSharedDocument:async(_s:string,state:unknown)=>{mock.save(state);return {ok:true,document:{...mock.document,state,revision:4}}}}));
+vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:async()=>mock.profile}));
+import {POST} from "@/app/api/front-desk/tasks/verify/route";
+const post=(body:unknown={id:"task",expectedRevision:3})=>POST(new Request("https://synthetic.invalid/api/front-desk/tasks/verify",{method:"POST",body:JSON.stringify(body)}));
+beforeEach(()=>{mock.save.mockClear();mock.user.id="lead";mock.profile={id:"test",label:"Test",mode:"USER",properties:["8335835769864192"],permissions:["FRONT_DESK_VIEW","FRONT_DESK_VERIFY"]};mock.document.state={tasks:[{id:"task",title:"Synthetic checklist",role:"RECEPTION",source:"SEED",status:"SUBMITTED",verificationPolicy:"INDEPENDENT",evidencePolicy:"NONE",performedByUserIds:["performer"],submittedByUserId:"submitter"}],auditTrail:[]};});
+describe("explicit independent Front Desk verification",()=>{
+ it("saves verification and history together using the authenticated actor",async()=>{expect((await post()).status).toBe(200);expect(mock.save.mock.calls[0][0].tasks[0]).toMatchObject({status:"VERIFIED",verifiedByUserId:"lead",verifier:"Synthetic lead"});expect(mock.save.mock.calls[0][0].auditTrail[0]).toMatchObject({entityId:"task",after:"VERIFIED"});});
+ it.each(["Front Desk Lead","General Manager","Owner"] as const)("allows explicitly configured %s",async role=>{mock.profile!.permissions=rolePermissions[role];expect((await post()).status).toBe(200);});
+ it("denies normal Reception",async()=>{mock.profile!.permissions=rolePermissions.Reception;expect((await post()).status).toBe(403);expect(mock.save).not.toHaveBeenCalled();});
+ it.each(["performer","submitter"])("denies self-verification by %s even with ALL",async id=>{mock.profile!.permissions="ALL";mock.user.id=id;expect((await post()).status).toBe(403);expect(mock.save).not.toHaveBeenCalled();});
+ it.each(["SYSTEM","OWNER","MOD"])("does not override stricter %s policy",async policy=>{mock.profile!.permissions="ALL";mock.document.state.tasks[0].verificationPolicy=policy;expect((await post()).status).toBe(403);expect(mock.save).not.toHaveBeenCalled();});
+ it.each(["ROOM","MAINTENANCE","RECOVERY","REQUIREMENT"])("does not override %s work",async source=>{mock.document.state.tasks[0].source=source;expect((await post()).status).toBe(403);});
+ it("denies another property",async()=>{mock.profile!.properties=["OTHER"];expect((await post()).status).toBe(403);expect(mock.save).not.toHaveBeenCalled();});
+ it("fails closed on legacy missing actor history",async()=>{delete mock.document.state.tasks[0].submittedByUserId;expect((await post()).status).toBe(403);});
+ it("requires saved evidence",async()=>{mock.document.state.tasks[0].evidencePolicy="PHOTO";expect((await post()).status).toBe(403);});
+ it("requires submitted work",async()=>{mock.document.state.tasks[0].status="OPEN";expect((await post()).status).toBe(403);});
+ it("rejects stale revisions and client verification facts",async()=>{expect((await post({id:"task",expectedRevision:2})).status).toBe(409);expect((await post({id:"task",expectedRevision:3,verifier:"fake"})).status).toBe(400);expect(mock.save).not.toHaveBeenCalled();});
+});
