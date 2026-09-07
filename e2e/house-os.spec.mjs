@@ -177,7 +177,7 @@ test.describe.serial("House OS canonical operating loop",()=>{
     houseEnvelope=await getShared(page,"house");
     const self=await page.request.post("/api/guest-care/tasks/verify",{data:{id:requirementTask.id,expectedRevision:houseEnvelope.revision}});
     expect(self.status()).toBe(403);
-    const created=await page.request.post("/api/auth/users",{data:{displayName:"E2E independent recovery verifier",userCode:"88",pin:"8642",role:"Reception",permissions:["GUEST_CASE_CLOSE","OPERATIONS_VIEW","FRONT_DESK_VIEW","SHIFT_EXECUTION"],properties:["8335835769864192"]}});
+    const created=await page.request.post("/api/auth/users",{data:{displayName:"E2E independent recovery verifier",userCode:"88",pin:"8642",role:"Reception",permissions:["GUEST_CASE_CLOSE","HOUSE_OVERVIEW_VIEW","FRONT_DESK_VIEW"],properties:["8335835769864192"]}});
     expect(created.ok()).toBeTruthy();
     const verificationContext=await page.context().browser().newContext({baseURL:"http://127.0.0.1:3000"});
     const verifierPage=await verificationContext.newPage();
@@ -290,3 +290,4 @@ test.describe.serial("House OS canonical operating loop",()=>{
     await expect(page.getByText("Requirement overview",{exact:true})).toBeVisible();
   });
 });
+
