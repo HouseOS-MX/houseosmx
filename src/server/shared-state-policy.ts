@@ -3,8 +3,8 @@ import {hasPermission,type AccessProfile,type Permission} from "@/config/access/
 const readPolicy:Record<string,Permission[]>={
   operatingDate:["OPERATIONS_VIEW","SHIFT_EXECUTION"],
   publishedRoster:["OPERATIONS_VIEW","SHIFT_EXECUTION"],
-  rooms:["OPERATIONS_VIEW","HOUSEKEEPING_VIEW"],
-  roomControls:["OPERATIONS_VIEW","HOUSEKEEPING_VIEW"],
+  rooms:["OPERATIONS_VIEW","HOUSEKEEPING_VIEW","ROOM_STATE_CHANGE"],
+  roomControls:["OPERATIONS_VIEW","HOUSEKEEPING_VIEW","ROOM_STATE_CHANGE"],
   eventControls:["EVENTS_VIEW"],
   exceptions:["OPERATIONS_VIEW","SHIFT_EXECUTION"],
   tasks:["SHIFT_EXECUTION"],
@@ -21,6 +21,8 @@ const readPolicy:Record<string,Permission[]>={
 };
 const writePolicy:Record<string,Permission[]>={
   ...readPolicy,
+  rooms:["ROOM_STATE_CHANGE"],
+  roomControls:["ROOM_STATE_CHANGE"],
   auditTrail:["OPERATIONS_VIEW","SHIFT_EXECUTION","GUEST_VIEW","EVENTS_VIEW","MONEY_CONTROL","SYSTEM_MEMORY","HOUSEKEEPING_VIEW"],
   // Guest recovery transitions are server-owned through /api/guest-care so a
   // client cannot equate an operational fix, a failed follow-up, or a copied
@@ -52,6 +54,15 @@ export function projectHouseState(value:unknown,profile:AccessProfile){
   const source=object(value),projected:Record<string,unknown>={};
   for(const [key,permissions] of Object.entries(readPolicy))if(key in source&&canAny(profile,permissions))projected[key]=source[key];
   return projected;
+}
+
+/** Client snapshots must not resubmit display defaults for fields they cannot write.
+ * Server authorization still validates every submitted field independently. */
+export function prepareHouseStateForWrite(value:unknown,profile:AccessProfile,previous?:unknown){
+  if(profile.permissions==="ALL")return value;
+  const source=object(value),submitted:Record<string,unknown>={};
+  for(const [key,permissions] of Object.entries(writePolicy))if(key in source&&canAny(profile,permissions)&&(previous===undefined||JSON.stringify(source[key])!==JSON.stringify(object(previous)[key])))submitted[key]=source[key];
+  return submitted;
 }
 
 export function mergeAuthorizedHouseState(currentValue:unknown,submittedValue:unknown,profile:AccessProfile){
