@@ -1,3 +1,4 @@
+import {withActionTiming} from "@/server/action-timing";
 import {cookies} from "next/headers";
 import {hasPermission,hasPropertyAccess,type Permission} from "@/config/access/permissions";
 import {resolvedAccessProfileForUser} from "@/server/access-control";
@@ -21,7 +22,7 @@ export async function GET(){try{
  if(!doc||!Array.isArray(state?.payments))throw new PaymentActionError("Canonical payments are unavailable.",409);
  return reply({ok:true,revision:doc.revision,payments:state.payments});
 }catch(error){return failed(error)}}
-export async function POST(request:Request){try{
+async function postUntimed(request:Request){try{
  const {user,profile}=await access(),body=await request.json().catch(()=>null);
  if(!body||typeof body!=="object"||Array.isArray(body)||!Number.isInteger(body.expectedRevision)||body.expectedRevision<0)throw new PaymentActionError("A valid expected revision is required.",400);
  // Authorize before reading or changing canonical state; CREATE never inherits control.
@@ -33,3 +34,5 @@ export async function POST(request:Request){try{
  if(!saved.ok)throw new PaymentActionError("Shared state changed. Nothing was saved. Refresh and review before retrying.",409);
  return reply({ok:true,revision:saved.document.revision,payments:result.state.payments,payment:result.payment});
 }catch(error){return failed(error)}}
+
+export async function POST(request:Request){return withActionTiming(()=>postUntimed(request));}

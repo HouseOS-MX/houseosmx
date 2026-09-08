@@ -1,3 +1,4 @@
+import {withActionTiming} from "@/server/action-timing";
 import {listRequirements} from '@/server/binding-store';
 import {guestCareQueueTreatment} from '@/domain/guest-care-queue';
 import {cookies} from "next/headers";
@@ -16,7 +17,7 @@ const any=(profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileFo
 
 export async function GET(){const access=await auth();if(access.response||!access.profile)return access.response!;if(!any(access.profile,["GUEST_CASE_VIEW","GUEST_VIEW"]))return permissionDenied("GUEST_CASE_VIEW");try{const [cases,requirements]=await Promise.all([listGuestCases(),listRequirements({propertyId:PROPERTY_ID,limit:1000})]);return Response.json({ok:true,cases,queue:cases.map(row=>({sourceRef:row.id,...guestCareQueueTreatment(row,requirements.filter(r=>r.sourceRef===row.id||r.guestCaseId===row.id))}))},{headers:{"cache-control":"no-store"}})}catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Guest care unavailable."},{status:503})}}
 
-export async function POST(request:Request){
+async function postUntimed(request:Request){
  const access=await auth();if(access.response||!access.user||!access.profile)return access.response!;
  const body=await request.json().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return Response.json({ok:false,error:"Guest care action body is required."},{status:400});const row=body as Record<string,unknown>,action=text(row.action);
  try{
@@ -36,3 +37,5 @@ export async function POST(request:Request){
   return Response.json({ok:false,error:"Unknown Guest Care action."},{status:400});
  }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Guest Care action failed."},{status:409});}
 }
+
+export async function POST(request:Request){return withActionTiming(()=>postUntimed(request));}

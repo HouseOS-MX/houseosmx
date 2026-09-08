@@ -1,3 +1,4 @@
+import {withActionTiming} from "@/server/action-timing";
 import {cookies} from "next/headers";
 import {hasPermission} from "@/config/access/permissions";
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
@@ -35,7 +36,7 @@ async function commitWorkState(date:string,item:CloudbedsWorkItem,action:Action,
  throw new Error("Housekeeping work changed on another device. Try again.");
 }
 
-export async function POST(request:Request){
+async function postUntimed(request:Request){
  const user=await actor();if(!user)return Response.json({error:"Authentication required."},{status:401});
  const body=await request.json().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return Response.json({error:"Housekeeping action body is required."},{status:400});
  const row=body as Record<string,unknown>,date=typeof row.date==="string"?row.date.trim():"",workId=typeof row.workId==="string"?row.workId.trim():"",rawAction=typeof row.action==="string"?row.action:"",reason=typeof row.reason==="string"?row.reason.trim():undefined;
@@ -79,3 +80,5 @@ export async function POST(request:Request){
  if(action==="VERIFY"||action==="REJECT")await appendOperationalEvent({propertyId:effectiveRequirement.propertyId,eventType:action==="VERIFY"?"TURNOVER_VERIFIED_READY":"TURNOVER_VERIFICATION_REJECTED",source:"HOUSE_OS",sourceRef:requirementSourceRef,entityType:effectiveRequirement.subjectType,entityId:effectiveRequirement.subjectId,requirementId:effectiveRequirement.id,personId:effectiveRequirement.assignedPersonId,actor:user.displayName,correlationId:effectiveRequirement.key,payload:{action,workId,requirementSourceRef,reservationID:item.reservationID,roomID:item.roomID,houseRoomId:item.houseRoomId||null,roomMoveId:item.roomMoveId||null,assignmentChangedAt:item.assignmentChangedAt||null,previousWorkStatus:transition.previous.status,status:transition.next.status,reason:transition.next.rejectionReason||null,verifier:transition.next.verifier||user.displayName,acceptanceStandard:transition.next.acceptance?.standard||null,acceptanceCriteria:transition.next.acceptance?.criteria||[],verifiedAt:transition.next.acceptance?.verifiedAt||null,requirementId:effectiveRequirement.id,originalCreatedAt:effectiveRequirement.createdAt,deadline:effectiveRequirement.deadline||null}});
  return Response.json({ok:true,workState:transition.next,requirement:effectiveRequirement,acceptanceStandard:TURNOVER_VERIFIED_READY_STANDARD,acceptanceCriteria:TURNOVER_ACCEPTANCE_CRITERIA},{headers:{"cache-control":"no-store"}});
 }
+
+export async function POST(request:Request){return withActionTiming(()=>postUntimed(request));}
