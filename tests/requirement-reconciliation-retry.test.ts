@@ -1,8 +1,8 @@
 import {beforeEach,describe,it,expect,vi} from "vitest";
 import type {Requirement} from "@/domain/requirement";
-const f=vi.hoisted(()=>({rows:new Map<string,Requirement>(),events:[] as unknown[],failAt:0,writes:0,house:{} as Record<string,unknown>,revision:1,cloudError:null as Error|null,tools:{} as Record<string,unknown>}));
+const f=vi.hoisted(()=>({rows:new Map<string,Requirement>(),events:[] as unknown[],reads:0,failAt:0,writes:0,house:{} as Record<string,unknown>,revision:1,cloudError:null as Error|null,tools:{} as Record<string,unknown>}));
 vi.mock("@/server/house-store",()=>({sessionUser:async()=>({id:"synthetic-owner"}),getSharedDocument:async(scope:string)=>({revision:f.revision,state:scope==="house"?f.house:f.tools}),saveSharedDocument:async(scope:string,state:Record<string,unknown>,revision:number)=>{if(revision!==f.revision)return{ok:false};if(scope==="house")f.house=state;f.revision++;return{ok:true,document:{state,revision:f.revision}};}}));
-vi.mock("@/server/binding-store",()=>({getRequirementByKey:async(key:string)=>f.rows.get(key),listRequirements:async()=>[...f.rows.values()],upsertRequirement:async(row:Requirement)=>{f.writes++;if(f.writes===f.failAt)throw new Error("Synthetic temporary persistence failure");f.rows.set(row.key,structuredClone(row));return row;},appendOperationalEvent:async(row:unknown)=>{f.events.push(row);}}));
+vi.mock("@/server/binding-store",()=>({getRequirementByKey:async(key:string)=>{f.reads++;return f.rows.get(key)},listRequirements:async()=>[...f.rows.values()],upsertRequirement:async(row:Requirement)=>{f.writes++;if(f.writes===f.failAt)throw new Error("Synthetic temporary persistence failure");f.rows.set(row.key,structuredClone(row));return row;},appendOperationalEvent:async(row:unknown)=>{f.events.push(row);}}));
 vi.mock("@/server/cloudbeds-operations",()=>({getCloudbedsOperationsQueue:async()=>{if(f.cloudError)throw f.cloudError;return {date:"2026-09-07",turnover:[],arrivalReadiness:[]};}}));
 vi.mock("@/server/cloudbeds-sync",()=>({getCanonicalCloudbedsToday:async()=>({sync:{freshness:"LIVE"},data:{date:"2026-09-07",inHouse:[],departures:[],housekeeping:[]}})}));
 vi.mock("@/server/requirement-lifecycle-store",()=>({getRequirementLifecycleControl:async()=>null,listRequirementLifecycleControls:async()=>[]}));
@@ -10,6 +10,7 @@ import {reconcileRequirements,reconcileRequirementsWithReadiness,evaluateRequire
 import {applyRequirementLifecycle,emptyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 
 import {applyRequirementLifecycleAction} from "@/server/requirement-lifecycle-service";
+import * as bindingStore from '@/server/binding-store';
 beforeEach(()=>{f.cloudError=null;f.rows.clear();f.events=[];f.failAt=0;f.writes=0;f.revision=1;f.house={operatingDate:"2026-09-07",tasks:[],exceptions:[1,2].map((n)=>({id:`EX-GUEST-gi-${Date.parse(`2026-09-07T19:3${n}:00Z`)}`,kind:"GUEST",sourceRef:`SYNTHETIC-${n}`,title:"Synthetic case",detail:"Synthetic only",outcome:"Resolve",owner:"Front Desk",status:"OPEN",createdAt:`01:3${n} PM`})),guestCases:[],auditTrail:[],handovers:[],eventItems:[],rooms:{},roomControls:{},standardAudits:[]};f.tools={standards:[],checklists:[]};});
 describe("partial reconciliation retries",()=>{
  it("preserves earlier writes and creates no duplicate Requirements/events on stale retries",async()=>{f.failAt=2;await expect(reconcileRequirements()).rejects.toThrow("Synthetic temporary");expect(f.rows.size).toBe(1);const first=[...f.rows.values()][0];first.policy.checklistId="SYNTHETIC-CHECKLIST";f.tools.checklists=[{id:"SYNTHETIC-CHECKLIST",status:"PUBLISHED",items:[{id:"SYNTHETIC-ITEM",task:"Synthetic task",outcome:"Synthetic result",criteria:[],evidence:"NONE",verification:"INDEPENDENT"}]}];f.failAt=0;await reconcileRequirements();expect(f.house.tasks).toHaveLength(1);const events=f.events.length;expect(f.rows.size).toBe(2);expect(f.rows.get(first.key)?.id).toBe(first.id);f.house.operatingDate="2026-09-09";await reconcileRequirements();expect(f.rows.size).toBe(2);expect(f.events.length).toBe(events);expect(f.house.tasks).toHaveLength(1);expect(f.rows.get(first.key)?.createdAt).toBe("2026-09-07T19:31:00.000Z");});
@@ -17,6 +18,36 @@ describe("partial reconciliation retries",()=>{
 });
 
 const sources=()=>f.house.exceptions as Array<Record<string,unknown>>;
+describe('reconciliation read profile',()=>{
+ it('profiles unchanged full-volume candidates without duplicate writes',async()=>{
+  f.house.exceptions=Array.from({length:64},(_,n)=>({id:`SYNTHETIC-PERF-${n}`,kind:'EVENT',sourceRef:`SYNTHETIC-PERF-${n}`,title:'Synthetic valid work',detail:'Synthetic only',outcome:'Resolve',owner:'Front Desk',status:'OPEN',createdAt:'2026-09-07T19:31:00Z'}));
+  await reconcileRequirementsWithReadiness();f.reads=0;const writes=f.writes,events=f.events.length;
+  await reconcileRequirementsWithReadiness();
+  console.info('RECONCILIATION_READ_PROFILE',JSON.stringify({candidates:64,pointReads:f.reads,writes:f.writes-writes}));
+  expect(f.reads).toBe(0);expect(f.writes).toBe(writes);expect(f.events).toHaveLength(events);expect(f.rows.size).toBe(64);
+ });
+ it('re-reads changed rows and preserves concurrent terminal verification and evidence',async()=>{
+  await reconcileRequirementsWithReadiness();sources()[0].title='Changed observation';
+  const read=vi.spyOn(bindingStore,'getRequirementByKey').mockImplementationOnce(async key=>{
+   const row=f.rows.get(key)!;row.status='VERIFIED';row.evidenceIds=['SYNTHETIC-CONCURRENT-EVIDENCE'];
+   row.verification={result:'VERIFIED',verifiedAt:'2026-09-07T20:00:00Z',verifiedBy:'Synthetic independent verifier'};return row;
+  });
+  const writes=f.writes;await reconcileRequirementsWithReadiness();expect(read).toHaveBeenCalledTimes(1);
+  const row=[...f.rows.values()][0];expect(row.status).toBe('VERIFIED');expect(row.evidenceIds).toContain('SYNTHETIC-CONCURRENT-EVIDENCE');expect(f.writes).toBe(writes);read.mockRestore();
+ });
+ it('falls back to a fresh key read for rows outside the batch window',async()=>{
+  await reconcileRequirementsWithReadiness();const ids=[...f.rows.values()].map(x=>x.id);f.reads=0;
+  vi.spyOn(bindingStore,'listRequirements').mockResolvedValueOnce([]);
+  await reconcileRequirementsWithReadiness();expect(f.reads).toBe(2);expect([...f.rows.values()].map(x=>x.id)).toEqual(ids);vi.restoreAllMocks();
+ });
+ it('preserves duplicate-key source ordering without duplicate rows or events',async()=>{
+  f.house.exceptions=[sources()[0],{...sources()[0]}];await reconcileRequirementsWithReadiness();expect(f.rows.size).toBe(1);expect(f.events).toHaveLength(1);
+ });
+ it('does not downgrade batch storage failure to incomplete readiness',async()=>{
+  vi.spyOn(bindingStore,'listRequirements').mockRejectedValueOnce(new Error('Synthetic batch storage failure'));
+  await expect(reconcileRequirementsWithReadiness()).rejects.toThrow('Synthetic batch storage failure');expect(f.writes).toBe(0);vi.restoreAllMocks();
+ });
+});
 describe("ambiguous legacy deadline quarantine",()=>{
  it("preserves bare Today, recovers creation, and saves independent valid sources",async()=>{
   sources()[0].deadline="Today";sources()[1].deadline="2026-09-08T18:00:00Z";
@@ -153,3 +184,5 @@ describe("creation-time quarantine",()=>{
   expect((await automate()).status).toBe(502);expect((await controlQueue()).status).toBe(503);
  });
 });
+
+
