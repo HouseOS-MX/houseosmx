@@ -35,6 +35,7 @@ function validate(requirement:Requirement,action:RequirementLifecycleAction){
   if(action.type==="UNBLOCK"&&blank(action.note))throw new Error("Unblocking requires the changed condition to be recorded.");
   if(action.type==="REASSIGN"&&(blank(action.nextPersonId)||blank(action.reason)))throw new Error("Reassignment requires the new owner and reason.");
   if(action.type==="EXTEND_DEADLINE"){
+    if(requirement.policy.creationIssue)throw new Error(`Requirement ${requirement.sourceRef}: creation timestamp unresolved; ordinary extensions cannot resolve historical provenance.`);
     if(requirement.policy.deadlineIssue)throw new Error(`Requirement ${requirement.sourceRef}: historical deadline unresolved. An ordinary extension cannot resolve it; an audited historical deadline resolution is required.`);
     if(!validDate(action.deadline)||blank(action.reason))throw new Error("A valid new deadline and reason are required.");
     if(/\b(forgot|busy)\b/i.test(action.reason))throw new Error("A deadline cannot be extended merely because the work was forgotten or someone was busy.");

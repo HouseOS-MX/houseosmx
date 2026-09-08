@@ -1,22 +1,53 @@
 import {beforeEach,describe,it,expect,vi} from "vitest";
 import type {Requirement} from "@/domain/requirement";
-const f=vi.hoisted(()=>({rows:new Map<string,Requirement>(),events:[] as unknown[],failAt:0,writes:0,house:{} as Record<string,unknown>,revision:1,tools:{} as Record<string,unknown>}));
+const f=vi.hoisted(()=>({rows:new Map<string,Requirement>(),events:[] as unknown[],reads:0,failAt:0,writes:0,house:{} as Record<string,unknown>,revision:1,cloudError:null as Error|null,tools:{} as Record<string,unknown>}));
 vi.mock("@/server/house-store",()=>({sessionUser:async()=>({id:"synthetic-owner"}),getSharedDocument:async(scope:string)=>({revision:f.revision,state:scope==="house"?f.house:f.tools}),saveSharedDocument:async(scope:string,state:Record<string,unknown>,revision:number)=>{if(revision!==f.revision)return{ok:false};if(scope==="house")f.house=state;f.revision++;return{ok:true,document:{state,revision:f.revision}};}}));
-vi.mock("@/server/binding-store",()=>({getRequirementByKey:async(key:string)=>f.rows.get(key),listRequirements:async()=>[...f.rows.values()],upsertRequirement:async(row:Requirement)=>{f.writes++;if(f.writes===f.failAt)throw new Error("Synthetic temporary persistence failure");f.rows.set(row.key,structuredClone(row));return row;},appendOperationalEvent:async(row:unknown)=>{f.events.push(row);}}));
-vi.mock("@/server/cloudbeds-operations",()=>({getCloudbedsOperationsQueue:async()=>{throw new Error("Synthetic source not needed for this regression");}}));
+vi.mock("@/server/binding-store",()=>({getRequirementByKey:async(key:string)=>{f.reads++;return f.rows.get(key)},listRequirements:async()=>[...f.rows.values()],upsertRequirement:async(row:Requirement)=>{f.writes++;if(f.writes===f.failAt)throw new Error("Synthetic temporary persistence failure");f.rows.set(row.key,structuredClone(row));return row;},appendOperationalEvent:async(row:unknown)=>{f.events.push(row);}}));
+vi.mock("@/server/cloudbeds-operations",()=>({getCloudbedsOperationsQueue:async()=>{if(f.cloudError)throw f.cloudError;return {date:"2026-09-07",turnover:[],arrivalReadiness:[]};}}));
 vi.mock("@/server/cloudbeds-sync",()=>({getCanonicalCloudbedsToday:async()=>({sync:{freshness:"LIVE"},data:{date:"2026-09-07",inHouse:[],departures:[],housekeeping:[]}})}));
 vi.mock("@/server/requirement-lifecycle-store",()=>({getRequirementLifecycleControl:async()=>null,listRequirementLifecycleControls:async()=>[]}));
 import {reconcileRequirements,reconcileRequirementsWithReadiness,evaluateRequirementEscalation} from "@/server/requirement-engine";
 import {applyRequirementLifecycle,emptyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 
 import {applyRequirementLifecycleAction} from "@/server/requirement-lifecycle-service";
-beforeEach(()=>{f.rows.clear();f.events=[];f.failAt=0;f.writes=0;f.revision=1;f.house={operatingDate:"2026-09-07",tasks:[],exceptions:[1,2].map((n)=>({id:`EX-GUEST-gi-${Date.parse(`2026-09-07T19:3${n}:00Z`)}`,kind:"GUEST",sourceRef:`SYNTHETIC-${n}`,title:"Synthetic case",detail:"Synthetic only",outcome:"Resolve",owner:"Front Desk",status:"OPEN",createdAt:`01:3${n} PM`})),guestCases:[],auditTrail:[],handovers:[],eventItems:[],rooms:{},roomControls:{},standardAudits:[]};f.tools={standards:[],checklists:[]};});
+import * as bindingStore from '@/server/binding-store';
+beforeEach(()=>{f.cloudError=null;f.rows.clear();f.events=[];f.failAt=0;f.writes=0;f.revision=1;f.house={operatingDate:"2026-09-07",tasks:[],exceptions:[1,2].map((n)=>({id:`EX-GUEST-gi-${Date.parse(`2026-09-07T19:3${n}:00Z`)}`,kind:"GUEST",sourceRef:`SYNTHETIC-${n}`,title:"Synthetic case",detail:"Synthetic only",outcome:"Resolve",owner:"Front Desk",status:"OPEN",createdAt:`01:3${n} PM`})),guestCases:[],auditTrail:[],handovers:[],eventItems:[],rooms:{},roomControls:{},standardAudits:[]};f.tools={standards:[],checklists:[]};});
 describe("partial reconciliation retries",()=>{
  it("preserves earlier writes and creates no duplicate Requirements/events on stale retries",async()=>{f.failAt=2;await expect(reconcileRequirements()).rejects.toThrow("Synthetic temporary");expect(f.rows.size).toBe(1);const first=[...f.rows.values()][0];first.policy.checklistId="SYNTHETIC-CHECKLIST";f.tools.checklists=[{id:"SYNTHETIC-CHECKLIST",status:"PUBLISHED",items:[{id:"SYNTHETIC-ITEM",task:"Synthetic task",outcome:"Synthetic result",criteria:[],evidence:"NONE",verification:"INDEPENDENT"}]}];f.failAt=0;await reconcileRequirements();expect(f.house.tasks).toHaveLength(1);const events=f.events.length;expect(f.rows.size).toBe(2);expect(f.rows.get(first.key)?.id).toBe(first.id);f.house.operatingDate="2026-09-09";await reconcileRequirements();expect(f.rows.size).toBe(2);expect(f.events.length).toBe(events);expect(f.house.tasks).toHaveLength(1);expect(f.rows.get(first.key)?.createdAt).toBe("2026-09-07T19:31:00.000Z");});
- it("fails before the invalid Requirement write without storing display times",async()=>{(f.house.exceptions as Array<Record<string,unknown>>)[1].createdAt="invalid";await expect(reconcileRequirements()).rejects.toThrow("source time");expect(f.rows.size).toBe(0);});
+ it("fails before the invalid Requirement write without storing display times",async()=>{(f.house.exceptions as Array<Record<string,unknown>>)[1].createdAt="invalid";expect((await reconcileRequirementsWithReadiness()).issues[0].code).toBe("UNRESOLVED_CREATION_TIMESTAMP");expect(f.rows.size).toBe(1);});
 });
 
 const sources=()=>f.house.exceptions as Array<Record<string,unknown>>;
+describe('reconciliation read profile',()=>{
+ it('profiles unchanged full-volume candidates without duplicate writes',async()=>{
+  f.house.exceptions=Array.from({length:64},(_,n)=>({id:`SYNTHETIC-PERF-${n}`,kind:'EVENT',sourceRef:`SYNTHETIC-PERF-${n}`,title:'Synthetic valid work',detail:'Synthetic only',outcome:'Resolve',owner:'Front Desk',status:'OPEN',createdAt:'2026-09-07T19:31:00Z'}));
+  await reconcileRequirementsWithReadiness();f.reads=0;const writes=f.writes,events=f.events.length;
+  await reconcileRequirementsWithReadiness();
+  console.info('RECONCILIATION_READ_PROFILE',JSON.stringify({candidates:64,pointReads:f.reads,writes:f.writes-writes}));
+  expect(f.reads).toBe(0);expect(f.writes).toBe(writes);expect(f.events).toHaveLength(events);expect(f.rows.size).toBe(64);
+ });
+ it('re-reads changed rows and preserves concurrent terminal verification and evidence',async()=>{
+  await reconcileRequirementsWithReadiness();sources()[0].title='Changed observation';
+  const read=vi.spyOn(bindingStore,'getRequirementByKey').mockImplementationOnce(async key=>{
+   const row=f.rows.get(key)!;row.status='VERIFIED';row.evidenceIds=['SYNTHETIC-CONCURRENT-EVIDENCE'];
+   row.verification={result:'VERIFIED',verifiedAt:'2026-09-07T20:00:00Z',verifiedBy:'Synthetic independent verifier'};return row;
+  });
+  const writes=f.writes;await reconcileRequirementsWithReadiness();expect(read).toHaveBeenCalledTimes(1);
+  const row=[...f.rows.values()][0];expect(row.status).toBe('VERIFIED');expect(row.evidenceIds).toContain('SYNTHETIC-CONCURRENT-EVIDENCE');expect(f.writes).toBe(writes);read.mockRestore();
+ });
+ it('falls back to a fresh key read for rows outside the batch window',async()=>{
+  await reconcileRequirementsWithReadiness();const ids=[...f.rows.values()].map(x=>x.id);f.reads=0;
+  vi.spyOn(bindingStore,'listRequirements').mockResolvedValueOnce([]);
+  await reconcileRequirementsWithReadiness();expect(f.reads).toBe(2);expect([...f.rows.values()].map(x=>x.id)).toEqual(ids);vi.restoreAllMocks();
+ });
+ it('preserves duplicate-key source ordering without duplicate rows or events',async()=>{
+  f.house.exceptions=[sources()[0],{...sources()[0]}];await reconcileRequirementsWithReadiness();expect(f.rows.size).toBe(1);expect(f.events).toHaveLength(1);
+ });
+ it('does not downgrade batch storage failure to incomplete readiness',async()=>{
+  vi.spyOn(bindingStore,'listRequirements').mockRejectedValueOnce(new Error('Synthetic batch storage failure'));
+  await expect(reconcileRequirementsWithReadiness()).rejects.toThrow('Synthetic batch storage failure');expect(f.writes).toBe(0);vi.restoreAllMocks();
+ });
+});
 describe("ambiguous legacy deadline quarantine",()=>{
  it("preserves bare Today, recovers creation, and saves independent valid sources",async()=>{
   sources()[0].deadline="Today";sources()[1].deadline="2026-09-08T18:00:00Z";
@@ -58,8 +89,8 @@ describe("ambiguous legacy deadline quarantine",()=>{
  });
  it("keeps invalid creation errors distinct and identifies the source",async()=>{
   sources()[0].createdAt="invalid";sources()[0].deadline="Today";
-  const error=await reconcileRequirements().catch(e=>e);
-  expect(error.code).toBe("INVALID_CREATION_TIMESTAMP");expect(error.sourceRef).toBe(sources()[0].id);
+  const result=await reconcileRequirementsWithReadiness();
+  expect(result.issues[0]).toMatchObject({code:"UNRESOLVED_CREATION_TIMESTAMP",sourceRef:sources()[0].id,rawCreation:"invalid"});
  });
  it("clears stale derived task due times without changing submitted work or duplicating it",async()=>{
   await reconcileRequirements();const row=[...f.rows.values()][0];
@@ -106,8 +137,8 @@ describe("real readiness orchestration through HTTP with synthetic stores",()=>{
  });
  it("does not downgrade missing creation timestamps in either consumer",async()=>{
   sources()[0].id="SYNTHETIC-NO-INSTANT";sources()[0].createdAt="01:30 PM";sources()[0].deadline="Today";
-  const response=await automate();expect(response.status).toBe(409);expect(await response.json()).toMatchObject({ok:false,code:"INVALID_CREATION_TIMESTAMP"});
-  expect((await controlQueue()).status).toBe(503);expect(f.rows.size).toBe(0);
+  const response=await automate();expect(response.status).toBe(200);expect(await response.json()).toMatchObject({ok:true,readiness:"INCOMPLETE",issues:[{code:"UNRESOLVED_CREATION_TIMESTAMP",rawCreation:"01:30 PM",sourceRef:"SYNTHETIC-NO-INSTANT"}]});
+  expect((await controlQueue()).status).toBe(200);expect(f.rows.size).toBe(1);
  });
  it("retains storage failure and recovers safely on retry",async()=>{
   sources()[0].deadline="Today";f.failAt=2;
@@ -116,3 +147,42 @@ describe("real readiness orchestration through HTTP with synthetic stores",()=>{
   expect(await response.json()).toMatchObject({ok:true,readiness:"INCOMPLETE"});expect(f.rows.size).toBe(2);
  });
 });
+
+vi.mock("@/server/room-move-store",()=>({getCloudbedsRoomMoveLedger:async()=>({moves:[]})}));
+
+import {requirementResponseState} from "@/domain/requirement-response";
+describe("creation-time quarantine",()=>{
+ it("quarantines creation before a published Standard calculates its response deadline",async()=>{
+  f.tools.standards=[{id:"synthetic-standard",title:"Synthetic",version:1,status:"PUBLISHED",execution:{enabled:true,trigger:"GUEST_CASE",checklistId:"synthetic-checklist",conditions:[],requiredOutcome:"Synthetic recovery",ownerFunction:"Front Desk",evidencePolicy:[],verificationPolicy:"INDEPENDENT",independentVerification:true,deadline:{source:"FIXED_OFFSET",offsetMinutes:15},escalation:[]}}];
+  f.house.guestCases=[{id:"SYNTHETIC-NO-DATE-GUEST",time:"03:27 AM",category:"Noise",status:"OPEN",guest:"Synthetic",detail:"Synthetic only",guestOwner:"Front Desk"}];
+  const r=await reconcileRequirementsWithReadiness();expect(r).toMatchObject({readiness:"INCOMPLETE",issues:[{code:"UNRESOLVED_CREATION_TIMESTAMP",sourceRef:"SYNTHETIC-NO-DATE-GUEST",rawCreation:"03:27 AM"}]});expect(f.rows.size).toBe(2);
+ });
+ it.each(["",undefined,"03:27 AM"])("never substitutes now for unanchored %s",async(raw)=>{
+  sources()[0].id="SYNTHETIC-EVENT-payments";sources()[0].createdAt=raw;sources()[0].deadline="Today";
+  const r=await reconcileRequirementsWithReadiness();expect(r.readiness).toBe("INCOMPLETE");expect(r.issues[0]).toMatchObject({code:"UNRESOLVED_CREATION_TIMESTAMP",rawCreation:raw??null,rawDeadline:"Today"});expect(f.rows.size).toBe(1);
+  const ids=[...f.rows.values()].map(x=>x.id);await reconcileRequirements();expect([...f.rows.values()].map(x=>x.id)).toEqual(ids);
+ });
+ it("recovers only the deterministic minted-ID anchor and accepts full timestamps",async()=>{
+  sources()[0].createdAt="03:27 AM";sources()[1].createdAt="2026-09-04T03:27:00Z";
+  expect((await reconcileRequirementsWithReadiness()).readiness).toBe("COMPLETE");
+  expect([...f.rows.values()].map(x=>x.createdAt)).toEqual(["2026-09-07T09:27:00.000Z","2026-09-04T03:27:00Z"]);
+ });
+ it("retains existing chronology/status and excludes it from timing and queue",async()=>{
+  await reconcileRequirements();const row=[...f.rows.values()][0];row.status="VERIFIED";const original=structuredClone(row);
+  sources()[0].createdAt="invalid";await reconcileRequirements();const retained=f.rows.get(row.key)!;
+  expect({...retained,policy:original.policy}).toEqual(original);expect(retained.policy.creationIssue?.rawCreation).toBe("invalid");
+  expect(requirementResponseState(retained)).toMatchObject({clockAvailable:false,breach:"CLOCK_UNAVAILABLE"});expect(evaluateRequirementEscalation({...retained,status:"OPEN"})).toMatchObject({level:"NONE",overdueMinutes:null});
+  const q=await (await controlQueue()).json();expect(q.items.some((x:any)=>x.id===row.id)).toBe(false);
+  const writes=f.writes;await reconcileRequirements();expect(f.writes).toBe(writes);
+ });
+ it("keeps multiple bad sources separate from valid canonical work",async()=>{
+  sources()[0].createdAt="invalid";sources().push({...sources()[0],id:"SYNTHETIC-BAD-SECOND",createdAt:"03:27 AM",deadline:"Today"});
+  const r=await reconcileRequirementsWithReadiness();expect(r.issues).toHaveLength(2);expect(f.rows.size).toBe(1);
+ });
+ it("does not disguise real external failure as incomplete success",async()=>{
+  sources()[0].createdAt="invalid";f.cloudError=new Error("Synthetic external failure");
+  expect((await automate()).status).toBe(502);expect((await controlQueue()).status).toBe(503);
+ });
+});
+
+

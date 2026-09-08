@@ -2,7 +2,7 @@ import {hasPermission,type AccessProfile} from "@/config/access/permissions";
 import type {Requirement} from "@/domain/requirement";
 import type {TaskInstance,UiRole} from "@/domain/types";
 
-function policyDenial(policy:string,role:string,ownerFunction:string):string|null{
+export function recoveryVerificationPolicyDenial(policy:string,role:string,ownerFunction:string):string|null{
  if(["SELF","PEER","INDEPENDENT"].includes(policy))return null;
  if(policy==="OWNER")return role==="Owner"?null:"This recovery work requires Owner verification.";
  // A named operational role alone does not prove an active MOD assignment.
@@ -24,7 +24,7 @@ export function recoveryChecklistVerificationDenial(task:TaskInstance,requiremen
  if(!task.submittedByUserId||!task.performedByUserIds?.length)return "Server-established performer and submitter history is required. Resume and resubmit this work.";
  if(task.submittedByUserId===userId||task.performedByUserIds.includes(userId))return "An independent verifier is required. You performed or submitted this work.";
  for(const policy of [requirement.policy.verificationPolicy,task.verificationPolicy]){
-  const denied=policyDenial(policy,role,requirement.ownerFunction);if(denied)return denied;
+  const denied=recoveryVerificationPolicyDenial(policy,role,requirement.ownerFunction);if(denied)return denied;
  }
  const evidencePolicies=[task.evidencePolicy,...requirement.policy.evidencePolicy];
  if(evidencePolicies.some(policy=>!["NONE","PHOTO","VIDEO","FUNCTIONAL_TEST","INSPECTION"].includes(policy)))return "The governing evidence policy cannot be safely evaluated.";

@@ -7,6 +7,7 @@ export type EscalationLevel="ATTENTION"|"MANAGER"|"GM"|"OWNER";
 
 export interface RequirementEscalationStep{afterMinutes:number;level:EscalationLevel;notify:string[];}
 export interface RequirementPolicySnapshot{
+  creationIssue?:import("./requirement-readiness").RequirementCreationIssue;
   deadlineIssue?:import("./requirement-readiness").RequirementDeadlineIssue;
   source:RequirementPolicySource;
   standardId?:string;
@@ -29,6 +30,7 @@ export const activeRequirement=(requirement:Requirement)=>!terminalRequirementSt
 export function requirementKey(input:{propertyId:string;source:RequirementSource;sourceRef:string;subjectType:RequirementSubjectType;subjectId:string;standardId?:string;standardVersion?:number}){const standard=input.standardId||"unbound";return[input.propertyId,input.source,input.sourceRef,input.subjectType,input.subjectId,standard].join(":");}
 export function mergeRequirement(existing:Requirement|undefined,next:Requirement):Requirement{
   if(!existing)return next;
+  if(existing.policy.creationIssue)return existing; // Separate audited resolution is required; preserve historical timestamps.
   if(terminalRequirementStatuses.has(existing.status)&&next.status!=="VERIFIED")return next.policy.deadlineIssue?{...existing,deadline:undefined,policy:{...existing.policy,deadlineIssue:next.policy.deadlineIssue}}:existing;
   const status=existing.status==="VERIFIED"?"VERIFIED":next.status;
   const issue=next.policy.deadlineIssue;
