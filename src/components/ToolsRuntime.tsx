@@ -1,6 +1,8 @@
 "use client";
 
 import {createContext,useContext,useMemo} from "react";
+import {useAccessSession} from "@/components/AccessGate";
+import {hasPermission} from "@/config/access/permissions";
 import {apapachoMessageTemplates,apapachoTrainingPrograms} from "@/config/properties/apapacho-intake";
 import type {CalendarEvent,ChecklistTemplateDefinition,EventPlan,ExportRecord,MaintenanceStatus,MaintenanceTicket,MarketingItem,MarketingStage,MessageTemplate,RosterPerson,ScheduleAssignment,StandardTemplateDefinition,ToolsState,ToolStatus,TrainingProgressStatus} from "@/domain/tools";
 import type {RevenueStrategyConfig} from "@/domain/revenue-strategy";
@@ -52,7 +54,20 @@ interface ToolsContextValue{
 const ToolsContext=createContext<ToolsContextValue|null>(null);
 
 export function ToolsRuntimeProvider({children}:{children:React.ReactNode}){
+  const {profile}=useAccessSession();
+  if(profile&&hasPermission(profile,"TOOLS"))return <ConnectedToolsRuntime>{children}</ConnectedToolsRuntime>;
+  return <ToolsRuntimeValue state={restrictedTools} sync={restrictedSync} commit={rejectRestrictedSave}>{children}</ToolsRuntimeValue>;
+}
+// No subscription, seed initialization, local cache or queued replay for a scope
+// this session cannot read. The API remains the authority for every Tools write.
+const restrictedTools:ToolsState={scheduleStatus:"DRAFT",scheduleAssignments:[],schedulePublications:{},people:[],calendarEvents:[],eventPlans:[],marketingItems:[],checklists:[],standards:[],trainingPrograms:[],trainingProgress:[],messageTemplates:[],maintenanceTickets:[],exportHistory:[]};
+const restrictedSync:SharedSyncState={status:"RESTRICTED",revision:0,pendingOffline:false};
+const rejectRestrictedSave=async():Promise<ToolsState>=>{throw new Error("Tools access is not granted to this profile.")};
+function ConnectedToolsRuntime({children}:{children:React.ReactNode}){
   const {state,sync,commit}=useSharedState<ToolsState>("tools",seed,STORAGE_KEY,{normalize:normalizeTools});
+  return <ToolsRuntimeValue state={state} sync={sync} commit={commit}>{children}</ToolsRuntimeValue>;
+}
+function ToolsRuntimeValue({children,state,sync,commit}:{children:React.ReactNode;state:ToolsState;sync:SharedSyncState;commit:(updater:(current:ToolsState)=>ToolsState)=>Promise<ToolsState>}){
   const save=(updater:(current:ToolsState)=>ToolsState)=>{void commit(updater);};
   const value=useMemo<ToolsContextValue>(()=>({
     state,sync,

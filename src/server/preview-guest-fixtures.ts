@@ -15,6 +15,7 @@ export type PreviewGuestFixtureConfig={
  operatingDate:string;
  birthdaySource:"READY"|"FAIL";
  cleaningTurnover?:true;
+ currentDayScenario?:"IN_HOUSE"|"CHECKED_OUT"|"REOCCUPIED"|"STAYOVER";
  timestampVolume?:true;
  lodgingClearance?:true;
  frontDeskSource?:"READY"|"RATE_LIMITED"|"UNAVAILABLE";
@@ -38,6 +39,7 @@ export function validPreviewGuestConfig(value:unknown,mode:unknown,at=Date.now()
  if(operating.mode!=="DEVELOPMENT"||operating.propertyId!==PROPERTY_ID()||row.enabled!==true)return null;
  if(!row.runTag||!RUN_TAG.test(row.runTag)||!row.operatingDate||!DATE.test(row.operatingDate))return null;
  if(row.frontDeskSource!==undefined&&!["READY","RATE_LIMITED","UNAVAILABLE"].includes(row.frontDeskSource))return null;
+ if(row.currentDayScenario!==undefined&&!["IN_HOUSE","CHECKED_OUT","REOCCUPIED","STAYOVER"].includes(row.currentDayScenario))return null;
  if(row.birthdaySource!=="READY"&&row.birthdaySource!=="FAIL")return null;
  if(!Number.isFinite(started)||!Number.isFinite(expires)||started>at||expires<=at||expires<=started||expires-started>4*60*60_000)return null;
  return row as PreviewGuestFixtureConfig;
@@ -88,12 +90,20 @@ export function buildPreviewGuestSource(config:PreviewGuestFixtureConfig,at=new 
   today.housekeeping=today.departures.map(row=>({...row.assignedRooms[0],roomTypeID:null,roomTypeName:null,roomOccupied:false,roomCondition:'dirty',roomBlocked:false,doNotDisturb:false,refusedService:false,vacantPickup:false}));
   Object.assign(today.counts,{departures:20,departureUnits:20,housekeepingAvailable:true,dirtyUnits:20,vacantDirtyUnits:20,liveRoomUnits:20});
  }
- if(config.cleaningTurnover===true){
+ if(config.cleaningTurnover===true||config.currentDayScenario){
   const unit={roomID:`SYNTHETIC-P0-UNIT-${suffix}`,roomName:"01 - SYNTHETIC P0 evidence turnover"};
   today.departures=[{reservationID:`SYNTHETIC-P0-DEPARTURE-${suffix}`,guestName:"SYNTHETIC P0 departed guest",guestCount:1,guestCountEstimated:false,occupiedUnits:1,...unit,assignedRooms:[unit],status:"checked_out",checkIn:addDays(date,-1),checkOut:date,estimatedArrivalTime:null}];
   today.rooms=[{...unit,roomTypeID:null,roomTypeName:null,isVirtual:false,dormRoomName:null}];
   today.housekeeping=[{...unit,roomTypeID:null,roomTypeName:null,roomOccupied:false,roomCondition:"dirty",roomBlocked:false,doNotDisturb:false,refusedService:false,vacantPickup:false}];
   Object.assign(today.counts,{departures:1,departureUnits:1,housekeepingAvailable:true,dirtyUnits:1,vacantDirtyUnits:1,liveRoomUnits:1});
+  const scenario=config.currentDayScenario;
+  if(scenario&&scenario!=="CHECKED_OUT"){
+   const occupant={...today.departures[0],status:"checked_in",checkOut:scenario==="IN_HOUSE"?date:addDays(date,2),checkIn:addDays(date,-3),reservationID:scenario==="REOCCUPIED"?`SYNTHETIC-PR80-NEW-OCCUPANT-${suffix}`:today.departures[0].reservationID};
+   today.inHouse.push(occupant);today.housekeeping[0].roomOccupied=true;
+   Object.assign(today.counts,{occupiedUnits:1,vacantDirtyUnits:0,inHouseReservations:today.inHouse.length,inHouseGuests:today.inHouse.length});
+   if(scenario==="IN_HOUSE"){today.departures[0].status="checked_in";today.counts.pendingDepartureUnits=1;}
+   if(scenario==="STAYOVER"){today.departures=[];today.counts.departures=0;today.counts.departureUnits=0;}
+  }
  }
  return{intelligence,today,sync};
 }
