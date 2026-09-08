@@ -15,6 +15,7 @@ export type PreviewGuestFixtureConfig={
  operatingDate:string;
  birthdaySource:"READY"|"FAIL";
  cleaningTurnover?:true;
+ frontDeskSource?:"READY"|"RATE_LIMITED"|"UNAVAILABLE";
  startedAt:string;
  expiresAt:string;
 };
@@ -34,6 +35,7 @@ export function validPreviewGuestConfig(value:unknown,mode:unknown,at=Date.now()
  const started=Date.parse(row.startedAt||""),expires=Date.parse(row.expiresAt||"");
  if(operating.mode!=="DEVELOPMENT"||operating.propertyId!==PROPERTY_ID()||row.enabled!==true)return null;
  if(!row.runTag||!RUN_TAG.test(row.runTag)||!row.operatingDate||!DATE.test(row.operatingDate))return null;
+ if(row.frontDeskSource!==undefined&&!["READY","RATE_LIMITED","UNAVAILABLE"].includes(row.frontDeskSource))return null;
  if(row.birthdaySource!=="READY"&&row.birthdaySource!=="FAIL")return null;
  if(!Number.isFinite(started)||!Number.isFinite(expires)||started>at||expires<=at||expires<=started||expires-started>4*60*60_000)return null;
  return row as PreviewGuestFixtureConfig;
