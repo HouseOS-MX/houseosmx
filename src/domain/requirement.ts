@@ -7,6 +7,7 @@ export type EscalationLevel="ATTENTION"|"MANAGER"|"GM"|"OWNER";
 
 export interface RequirementEscalationStep{afterMinutes:number;level:EscalationLevel;notify:string[];}
 export interface RequirementPolicySnapshot{
+  deadlineIssue?:import("./requirement-readiness").RequirementDeadlineIssue;
   source:RequirementPolicySource;
   standardId?:string;
   standardVersion?:number;
@@ -28,8 +29,10 @@ export const activeRequirement=(requirement:Requirement)=>!terminalRequirementSt
 export function requirementKey(input:{propertyId:string;source:RequirementSource;sourceRef:string;subjectType:RequirementSubjectType;subjectId:string;standardId?:string;standardVersion?:number}){const standard=input.standardId||"unbound";return[input.propertyId,input.source,input.sourceRef,input.subjectType,input.subjectId,standard].join(":");}
 export function mergeRequirement(existing:Requirement|undefined,next:Requirement):Requirement{
   if(!existing)return next;
-  if(terminalRequirementStatuses.has(existing.status)&&next.status!=="VERIFIED")return existing;
+  if(terminalRequirementStatuses.has(existing.status)&&next.status!=="VERIFIED")return next.policy.deadlineIssue?{...existing,deadline:undefined,policy:{...existing.policy,deadlineIssue:next.policy.deadlineIssue}}:existing;
   const status=existing.status==="VERIFIED"?"VERIFIED":next.status;
-  const deadline=existing.policy.deadlinePolicy==="SOURCE"?next.deadline:existing.deadline;
-  return{...existing,...next,id:existing.id,key:existing.key,createdAt:existing.createdAt,requiredOutcome:existing.requiredOutcome,ownerFunction:existing.ownerFunction,policy:existing.policy,deadline,status,assignedPersonId:existing.assignedPersonId||next.assignedPersonId,evidenceIds:[...new Set([...existing.evidenceIds,...next.evidenceIds])],relatedRequirementIds:[...new Set([...(existing.relatedRequirementIds||[]),...(next.relatedRequirementIds||[])])],verification:next.verification??existing.verification,satisfiedAt:next.satisfiedAt??existing.satisfiedAt,updatedAt:new Date().toISOString()};
+  const issue=next.policy.deadlineIssue;
+  const policy={...existing.policy,deadlineIssue:issue};
+  const deadline=issue?undefined:existing.policy.deadlinePolicy==="SOURCE"?next.deadline:existing.deadline;
+  return{...existing,...next,id:existing.id,key:existing.key,createdAt:existing.createdAt,requiredOutcome:existing.requiredOutcome,ownerFunction:existing.ownerFunction,policy,deadline,status,assignedPersonId:existing.assignedPersonId||next.assignedPersonId,evidenceIds:[...new Set([...existing.evidenceIds,...next.evidenceIds])],relatedRequirementIds:[...new Set([...(existing.relatedRequirementIds||[]),...(next.relatedRequirementIds||[])])],verification:next.verification??existing.verification,satisfiedAt:next.satisfiedAt??existing.satisfiedAt,updatedAt:new Date().toISOString()};
 }
