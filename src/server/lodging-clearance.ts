@@ -8,6 +8,7 @@ import {getSharedDocument,type StoredUser} from '@/server/house-store';
 import {listRequirements} from '@/server/binding-store';
 import {getCloudbedsFrontDeskArrivalWindow} from '@/server/cloudbeds-front-desk-source';
 import {readHistoricalClearances} from '@/server/historical-clearance-store';
+import {recoveryVerificationPolicyDenial} from '@/server/recovery-checklist-verification';
 export const clearanceProperty=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 
@@ -38,8 +39,10 @@ export async function lodgingClearanceAssessment(sourceRef:string,user:StoredUse
  const release=control?.inventoryOutcome==='RELEASED'&&Boolean(control.resolutionSubmittedBy)&&Boolean(control.resolutionSubmittedAt&&/^\d{4}-\d{2}-\d{2}T/.test(control.resolutionSubmittedAt)&&Number.isFinite(Date.parse(control.resolutionSubmittedAt)));
  if(!release)warnings.push('Canonical inventory release with actor and timestamp is missing.');
  if(row.blockedUnitIds?.length)warnings.push('Source retains blocked physical units; room obligations must remain protected.');
- const policies=[...standards.map(s=>s.execution!.verificationPolicy),...linked.map(r=>r.policy.verificationPolicy)];
- const strict=policies.some(p=>p==='SYSTEM'||(p==='OWNER'&&user.role!=='Owner')||(p==='MOD'&&!['Owner','General Manager','Operations Manager'].includes(user.role)));
+ // Preserve the same governing authority as recovery verification, including
+ // dedicated MOD authority, functional leads and fail-closed unknown policies.
+ const policies=[...standards.map(s=>({policy:s.execution!.verificationPolicy,ownerFunction:s.execution!.ownerFunction})),...linked.map(r=>({policy:r.policy.verificationPolicy,ownerFunction:r.ownerFunction}))];
+ const strict=policies.some(p=>Boolean(recoveryVerificationPolicyDenial(p.policy,user.role,p.ownerFunction)));
  const independence=standards.some(s=>s.execution!.independentVerification)||linked.some(r=>r.policy.independentVerification);
  if(strict||independence)warnings.push('Governing Standard requires stricter or independent review; this adapter does not bypass it.');
  const sourceFingerprint=hash({row,standards,pms:stay?{id:stay.reservationID,status:stay.status,checkIn:stay.checkIn,checkOut:stay.checkOut}:null,requirements:linked.map(r=>({id:r.id,policy:r.policy,status:r.status}))});

@@ -5,9 +5,10 @@ import {controlQueueFromRequirements} from "@/server/control-engine";
 import type {OperationalEvent} from "@/server/binding-store";
 import {buildDeeperHouseReadModel} from "@/server/deeper-house";
 
+const fixtureQueue=()=>controlQueueFromRequirements([requirement("req-1","WAITING_VERIFICATION")],{asOf:"2026-09-01T00:12:00.000Z"});
 const escalation={level:"NONE" as const,reason:"",notify:[],overdueMinutes:null,acknowledged:false};
 const queueItem=(overrides:Partial<ControlQueueItem>={}):ControlQueueItem=>({
-  id:"req-1",requirementId:"req-1",source:"GUEST",sourceRef:"guest-1",observation:"Bed Bugs · Guest · qualifying case",owner:"Reception",requiredOutcome:"Guest recovery is verified complete",deadline:"Not configured",priority:"HIGH",status:"WAITING_VERIFICATION",verification:"INDEPENDENT",propertyId:"8335835769864192",guestFacing:true,createdAt:"2026-09-01T00:00:00.000Z",standardId:"std-bedbug",standardVersion:2,policySource:"PUBLISHED_STANDARD",escalation,...overrides,
+  ...fixtureQueue().items[0],id:"req-1",requirementId:"req-1",source:"GUEST",sourceRef:"guest-1",observation:"Bed Bugs · Guest · qualifying case",owner:"Reception",requiredOutcome:"Guest recovery is verified complete",deadline:"Not configured",priority:"HIGH",status:"WAITING_VERIFICATION",verification:"INDEPENDENT",propertyId:"8335835769864192",guestFacing:true,createdAt:"2026-09-01T00:00:00.000Z",standardId:"std-bedbug",standardVersion:2,policySource:"PUBLISHED_STANDARD",escalation,...overrides,
 });
 const requirement=(id:string,status:Requirement["status"]):Requirement=>({
   id,key:`key-${id}`,propertyId:"8335835769864192",source:"GUEST",sourceRef:`guest-${id}`,subjectType:"GUEST_CASE",subjectId:`guest-${id}`,observation:"Bed Bugs · Guest · qualifying case",requiredOutcome:"Guest recovery is verified complete",priority:"HIGH",status,ownerFunction:"Reception",policy:{source:"PUBLISHED_STANDARD",standardId:"std-bedbug",standardVersion:2,standardTitle:"Critical bed bug recovery",evidencePolicy:["INSPECTION"],verificationPolicy:"INDEPENDENT",independentVerification:true,deadlinePolicy:"NONE",escalationPolicy:[]},evidenceIds:[],createdAt:"2026-09-01T00:00:00.000Z",updatedAt:"2026-09-01T00:10:00.000Z",
@@ -17,7 +18,7 @@ const event:OperationalEvent={id:"event-1",occurredAt:"2026-09-01T00:11:00.000Z"
 describe("Deeper House read model",()=>{
   it("translates canonical Requirements into operator-facing intelligence",()=>{
     const item=queueItem();
-    const queue:ControlQueue={ok:true,asOf:"2026-09-01T00:12:00.000Z",houseRevision:1,controlRevision:1,items:[item],counts:{open:1,critical:0,high:1,escalated:0,unacknowledged:0}};
+    const queue:ControlQueue={...fixtureQueue(),ok:true,asOf:"2026-09-01T00:12:00.000Z",houseRevision:1,controlRevision:1,items:[item],counts:{...fixtureQueue().counts,open:1,critical:0,high:1,escalated:0,unacknowledged:0}};
     const model=buildDeeperHouseReadModel(queue,[requirement("req-1","WAITING_VERIFICATION"),requirement("req-2","VERIFIED")],[event]);
 
     expect(model.metrics).toEqual({needsAttention:1,atRisk:1,awaitingVerification:1,withoutStandard:0});
@@ -32,7 +33,7 @@ describe("Deeper House read model",()=>{
   it("surfaces policy gaps without manufacturing policy",()=>{
     const item=queueItem({requirementId:"req-gap",id:"req-gap",standardId:undefined,standardVersion:undefined,policySource:"SOURCE_TRUTH",priority:"NORMAL",status:"OPEN",requiredOutcome:"Recorded source outcome becomes true"});
     const gap:Requirement={...requirement("req-gap","OPEN"),id:"req-gap",key:"key-gap",policy:{source:"SOURCE_TRUTH",evidencePolicy:[],verificationPolicy:"SOURCE",independentVerification:false,deadlinePolicy:"NONE",escalationPolicy:[]}};
-    const queue:ControlQueue={ok:true,asOf:"2026-09-01T00:12:00.000Z",houseRevision:1,controlRevision:1,items:[item],counts:{open:1,critical:0,high:0,escalated:0,unacknowledged:0}};
+    const queue:ControlQueue={...fixtureQueue(),ok:true,asOf:"2026-09-01T00:12:00.000Z",houseRevision:1,controlRevision:1,items:[item],counts:{...fixtureQueue().counts,open:1,critical:0,high:0,escalated:0,unacknowledged:0}};
     const model=buildDeeperHouseReadModel(queue,[gap],[]);
 
     expect(model.metrics.withoutStandard).toBe(1);
