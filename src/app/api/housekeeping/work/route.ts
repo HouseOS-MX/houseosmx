@@ -9,7 +9,7 @@ import {missingTurnoverAcceptanceCriteria,normalizeTurnoverAcceptanceCriteria,TU
 import type {ToolsState} from "@/domain/tools";
 import {permissionDenied,resolvedAccessProfileForUser,userHasPermissionResolved} from "@/server/access-control";
 import {appendOperationalEvent} from "@/server/binding-store";
-import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
+import {getCurrentHousekeepingOperationsQueue} from "@/server/housekeeping-rollover";
 import {getSharedDocument,saveSharedDocument,sessionUser} from "@/server/house-store";
 import {getRequirementQueue} from "@/server/requirement-engine";
 import {applyRequirementLifecycleAction} from "@/server/requirement-lifecycle-service";
@@ -28,7 +28,7 @@ async function commitWorkState(date:string,item:CloudbedsWorkItem,action:Action,
  for(let attempt=0;attempt<3;attempt++){
   const currentDoc=await getSharedDocument(scope),record=normalizeCloudbedsWorkRecord(currentDoc?.state),stored=record[workId]??{status:"OPEN",evidence:[]};
   const current=effectiveCloudbedsWorkState(item,stored);
-  const next=applyHousekeepingWorkAction(current,action,actorName,reason,new Date().toISOString(),acceptanceCriteria);
+  const next={...applyHousekeepingWorkAction(current,action,actorName,reason,new Date().toISOString(),acceptanceCriteria),workItem:item,carriedFromDate:current.carriedFromDate};
   const saved=await saveSharedDocument(scope,{...record,[workId]:next},currentDoc?.revision||0,actorName);
   if(saved.ok)return{previous:current,next};
  }
@@ -48,7 +48,7 @@ export async function POST(request:Request){
   if(missing.length)return Response.json({error:`VERIFIED READY requires all ${TURNOVER_ACCEPTANCE_CRITERIA.length} physical acceptance checks. Missing: ${missing.map(item=>item.label).join("; ")}.`,acceptanceStandard:TURNOVER_VERIFIED_READY_STANDARD,missingAcceptanceCriteria:missing},{status:400});
  }
  const permission=actionPermission(action);if(!await userHasPermissionResolved(user,permission))return permissionDenied(permission);
- const [queue,houseDoc,requirements,profile,personId,toolsDoc]=await Promise.all([getCloudbedsOperationsQueue(),getSharedDocument("house"),getRequirementQueue(),resolvedAccessProfileForUser(user),currentPersonId(user.userCode),getSharedDocument("tools")]);
+ const [queue,houseDoc,requirements,profile,personId,toolsDoc]=await Promise.all([getCurrentHousekeepingOperationsQueue(),getSharedDocument("house"),getRequirementQueue(),resolvedAccessProfileForUser(user),currentPersonId(user.userCode),getSharedDocument("tools")]);
  if(queue.date!==date)return Response.json({error:`Housekeeping action is for operating date ${date}, but current Cloudbeds work is ${queue.date}. Refresh before acting.`},{status:409});
  const item=[...queue.turnover,...queue.arrivalReadiness].find(candidate=>candidate.id===workId);if(!item||item.kind!=="TURNOVER"||item.ownerFunction!=="Cleaning")return Response.json({error:"This Cloudbeds record is not an active Cleaning turnover."},{status:404});
  if(item.workReleased===false){

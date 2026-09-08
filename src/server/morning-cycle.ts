@@ -3,6 +3,7 @@ import type {RuntimeState} from "@/domain/types";
 import {operatingDateFor,rolloverRuntimeState} from "@/domain/operating-day";
 import {appendAuditLedger,changedTopLevelKeys} from "@/server/audit-ledger";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
+import {carryHousekeepingCurrentWork} from "@/server/housekeeping-rollover";
 import {readOperatingMode} from "@/server/operating-mode";
 import {publishDailyBrief,readPublishedDailyBrief} from "@/server/published-daily-house-brief";
 
@@ -24,9 +25,10 @@ export function briefPublicationWindowOpen(at=new Date()){
 async function ensureOperatingDay(targetDate:string,input:MorningCycleInput,mode:OperatingMode){
  for(let attempt=0;attempt<3;attempt++){
   const current=await getSharedDocument("house");
-  if(!current?.state)return{rolledOver:false,stateInitialized:false,previousOperatingDate:null,revision:current?.revision||0,mode};
+  if(!current?.state)return{rolledOver:false,stateInitialized:false,previousOperatingDate:null,revision:current?.revision||0,mode,housekeepingCarried:0};
   const state=current.state as RuntimeState;
-  if(state.operatingDate===targetDate)return{rolledOver:false,stateInitialized:true,previousOperatingDate:state.operatingDate,revision:current.revision,mode};
+  if(state.operatingDate===targetDate)return{rolledOver:false,stateInitialized:true,previousOperatingDate:state.operatingDate,revision:current.revision,mode,housekeepingCarried:0};
+  const housekeepingCarried=await carryHousekeepingCurrentWork(state.operatingDate,targetDate,input.actor);
   const next=rolloverRuntimeState(state,targetDate,new Date(),mode);
   const saved=await saveSharedDocument("house",next,current.revision,input.actor);
   if(!saved.ok)continue;
@@ -44,7 +46,7 @@ async function ensureOperatingDay(targetDate:string,input:MorningCycleInput,mode
     note:`${input.note} · mode ${mode}`,
    });
   }catch{}
-  return{rolledOver:true,stateInitialized:true,previousOperatingDate:state.operatingDate,revision:saved.document.revision,mode};
+  return{rolledOver:true,stateInitialized:true,previousOperatingDate:state.operatingDate,revision:saved.document.revision,mode,housekeepingCarried};
  }
  throw new Error("House state changed during operating-day rollover.");
 }
