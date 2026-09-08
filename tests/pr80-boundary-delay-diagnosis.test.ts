@@ -22,11 +22,11 @@ it('after rollover current pre-07 work survives and obsolete prior-day work is e
  expect(currentRequirementProjection([current,obsolete,newWork],'DEVELOPMENT','2026-09-08',new Set(['current','new']))).toEqual([current,newWork]);
  expect(current.createdAt).toBe('2026-09-08T12:50:00Z');
 });
-it('before dispatch stored date stays stale: prior work remains visible and new work is hidden',()=>{
+it('stale day without current coverage cannot revive dated source work',()=>{
  vi.setSystemTime(new Date('2026-09-08T13:02:00Z'));expect(operatingDateFor()).toBe('2026-09-08');
  expect(mocks.doc.state.operatingDate).toBe('2026-09-07');
  // Control Queue supplies no current-source exception when queue.date differs from stored House date.
- expect(currentRequirementProjection([current,obsolete,newWork],'DEVELOPMENT',mocks.doc.state.operatingDate,new Set())).toEqual([current,obsolete]);
+ expect(currentRequirementProjection([current,obsolete,newWork],'DEVELOPMENT',mocks.doc.state.operatingDate,new Set())).toEqual([]);
 });
 it('browser fallback at 07:02 can roll over without publishing before the 07:05 gate',async()=>{
  vi.setSystemTime(new Date('2026-09-08T13:02:00Z'));expect(briefPublicationWindowOpen()).toBe(false);
