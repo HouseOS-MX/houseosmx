@@ -21,9 +21,13 @@ export function assessRequirementDeadline(sourceRef:string,raw:string|undefined,
     return{deadlineIssue:{code:"AMBIGUOUS_HISTORICAL_DEADLINE",status:"UNRESOLVED",sourceRef,rawDeadline:raw??""}};
   }
 }
-export class RequirementReadinessError extends Error {
-  readonly code="REQUIREMENT_DEADLINE_UNRESOLVED";
-  constructor(readonly issues:RequirementDeadlineIssue[]){
-    super(`Requirement reconciliation incomplete: ${issues.length} source(s) require deadline resolution: ${issues.map(x=>`${x.sourceRef} (${JSON.stringify(x.rawDeadline)})`).join("; ")}. Independent valid Requirements reconciled; unresolved deadlines are excluded from overdue/escalation.`);
-  }
+export interface RequirementReadiness {
+  readiness:"COMPLETE"|"INCOMPLETE";
+  issues:RequirementDeadlineIssue[];
+  message:string;
+}
+export function requirementReadiness(issues:RequirementDeadlineIssue[]):RequirementReadiness {
+  return {readiness:issues.length?"INCOMPLETE":"COMPLETE",issues,message:issues.length
+    ?`Requirement reconciliation completed with ${issues.length} unresolved source(s): ${issues.map(x=>`${x.sourceRef} (${JSON.stringify(x.rawDeadline)})`).join("; ")}. Readiness remains INCOMPLETE. Independent valid Requirements reconciled; unresolved deadlines are excluded from overdue/escalation.`
+    :"Requirement reconciliation completed."};
 }
