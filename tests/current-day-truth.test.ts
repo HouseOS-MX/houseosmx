@@ -28,7 +28,7 @@ it('yesterday is not revived merely because it was once a turnover',()=>{
  expect(currentRequirementProjection([row],'DEVELOPMENT','2026-09-08',new Set([item.id]))).toEqual([]);
 });
 it('does not treat creation uncertainty or unrelated old test tasks as current demand',()=>{
- const row=build(),task={...row,source:'TASK',sourceRef:'SYNTHETIC-OLD'} as Requirement;
+ const row=build(),task={...row,source:'TASK',sourceRef:'SYNTHETIC-OLD',policy:{...row.policy,source:'LEGACY_UNBOUND'}} as Requirement;
  expect(currentRequirementProjection([task],'DEVELOPMENT','2026-09-08',new Set([item.id]))).toEqual([]);
  row.policy.creationIssue={code:'UNRESOLVED_CREATION_TIMESTAMP',status:'UNRESOLVED',sourceRef:item.id,rawCreation:null};
  expect(currentRequirementProjection([row],'DEVELOPMENT','2026-09-08',new Set([item.id]))).toEqual([]);
