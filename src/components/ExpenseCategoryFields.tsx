@@ -20,8 +20,8 @@ export function ExpenseCategoryFields(){
   const changeLevel2=(next:string)=>{setLevel2(next);setLevel3(level3For(level1,next)[0]);};
 
   return <div className="expense-taxonomy-fields">
-    <div className="field"><label>Level 1</label><select name="expenseLevel1" value={level1} onChange={e=>changeLevel1(e.target.value)}>{expenseLevel1.map(x=><option key={x}>{x}</option>)}</select></div>
-    <div className="field"><label>Level 2</label><select name="expenseLevel2" value={effectiveLevel2} onChange={e=>changeLevel2(e.target.value)}>{level2Options.map(x=><option key={x}>{x}</option>)}</select></div>
-    <div className="field"><label>Level 3</label><select name="expenseLevel3" value={effectiveLevel3} onChange={e=>setLevel3(e.target.value)}>{level3Options.map(x=><option key={x}>{x}</option>)}</select></div>
+    <div className="field"><label>Level 1</label><select aria-label="Category level 1" name="expenseLevel1" value={level1} onChange={e=>changeLevel1(e.target.value)}>{expenseLevel1.map(x=><option key={x}>{x}</option>)}</select></div>
+    <div className="field"><label>Level 2</label><select aria-label="Category level 2" name="expenseLevel2" value={effectiveLevel2} onChange={e=>changeLevel2(e.target.value)}>{level2Options.map(x=><option key={x}>{x}</option>)}</select></div>
+    <div className="field"><label>Level 3</label><select aria-label="Category level 3" name="expenseLevel3" value={effectiveLevel3} onChange={e=>setLevel3(e.target.value)}>{level3Options.map(x=><option key={x}>{x}</option>)}</select></div>
   </div>;
 }
