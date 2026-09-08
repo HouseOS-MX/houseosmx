@@ -19,6 +19,16 @@ describe("partial reconciliation retries",()=>{
 
 const sources=()=>f.house.exceptions as Array<Record<string,unknown>>;
 describe('reconciliation read profile',()=>{
+ it('does not rewrite verified JSONB facts merely because object keys were reordered',async()=>{
+  f.house.exceptions=[];
+  f.house.guestCases=[{id:'SYNTHETIC-JSONB',time:'2026-09-07T12:00:00Z',guest:'Synthetic guest',category:'Service',detail:'Synthetic only',status:'RESOLVED',guestOwner:'Reception',guestOutcome:'RECOVERED',operationalOutcome:'RESTORED',followUpStatus:'COMPLETED',followUpHistory:[{at:'2026-09-07T13:00:00Z',actor:'Synthetic verifier',outcome:'RECOVERED',note:'Confirmed'}]}];
+  await reconcileRequirementsWithReadiness();
+  const reorder=(value:unknown):unknown=>Array.isArray(value)?value.map(reorder):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).reverse().map(([k,v])=>[k,reorder(v)])):value;
+  for(const [key,row] of f.rows)f.rows.set(key,reorder(JSON.parse(JSON.stringify(row))) as Requirement);
+  const before=JSON.stringify([...f.rows.values()]),writes=f.writes,events=f.events.length;
+  await reconcileRequirementsWithReadiness();await reconcileRequirementsWithReadiness();
+  expect(f.writes).toBe(writes);expect(f.events).toHaveLength(events);expect(JSON.stringify([...f.rows.values()])).toBe(before);
+ });
  it('profiles unchanged full-volume candidates without duplicate writes',async()=>{
   f.house.exceptions=Array.from({length:64},(_,n)=>({id:`SYNTHETIC-PERF-${n}`,kind:'EVENT',sourceRef:`SYNTHETIC-PERF-${n}`,title:'Synthetic valid work',detail:'Synthetic only',outcome:'Resolve',owner:'Front Desk',status:'OPEN',createdAt:'2026-09-07T19:31:00Z'}));
   await reconcileRequirementsWithReadiness();f.reads=0;const writes=f.writes,events=f.events.length;
