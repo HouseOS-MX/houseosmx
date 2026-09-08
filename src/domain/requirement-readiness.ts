@@ -29,9 +29,12 @@ export interface RequirementReadiness {
   readiness:"COMPLETE"|"INCOMPLETE";
   issues:RequirementReadinessIssue[];
   message:string;
+  legacyVerificationDebt?:ReturnType<typeof import('./legacy-verification-debt').classifyLegacyVerificationDebt>[];
 }
 export function requirementReadiness(issues:RequirementReadinessIssue[]):RequirementReadiness {
-  return {readiness:issues.length?"INCOMPLETE":"COMPLETE",issues,message:issues.length
+  return {readiness:issues.length?"INCOMPLETE":"COMPLETE",issues,message:issues.length>3
+    ?`Requirement reconciliation completed. ${issues.length} sources need timestamp review; readiness remains INCOMPLETE. Independent valid work continues. Unresolved timing is excluded from performance calculations. Open diagnostics for source details.`
+    :issues.length
     ?`Requirement reconciliation completed with ${issues.length} unresolved source(s): ${issues.map(x=>`${x.sourceRef} (${x.code==="UNRESOLVED_CREATION_TIMESTAMP"?`creation ${JSON.stringify(x.rawCreation)}, deadline ${JSON.stringify(x.rawDeadline??null)}`:JSON.stringify(x.rawDeadline)})`).join("; ")}. Readiness remains INCOMPLETE. Independent valid Requirements reconciled; unresolved creation sources are withheld from timed work and performance calculations; unresolved deadlines are excluded from overdue/escalation.`
     :"Requirement reconciliation completed."};
 }

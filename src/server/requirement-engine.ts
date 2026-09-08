@@ -1,5 +1,6 @@
 import {assessRequirementDeadline,sourceCreationTimestamp,requirementReadiness,RequirementCreationTimeError,type RequirementCreationIssue} from "@/domain/requirement-readiness";
 import {legacySourceInstant,requirementTimestamp,requirementDeadline} from "@/domain/requirement-timestamp";
+import {classifyLegacyVerificationDebt} from '@/domain/legacy-verification-debt';
 import {randomUUID} from "node:crypto";
 import type {
   RuntimeState,
@@ -117,7 +118,7 @@ function assignFromPublishedRoster(requirement:Requirement,tools:Partial<ToolsSt
 
 async function syncRequirement(candidate:Requirement){const existing=await getRequirementByKey(candidate.key);if(existing?.verification&&candidate.verification){const {verifiedAt:oldAt,...oldResult}=existing.verification;const {verifiedAt:_newAt,...newResult}=candidate.verification;if(JSON.stringify(oldResult)===JSON.stringify(newResult))candidate={...candidate,verification:{...candidate.verification,verifiedAt:oldAt},satisfiedAt:existing.satisfiedAt??candidate.satisfiedAt};}const merged=mergeRequirement(existing||undefined,candidate);const changed=!existing||existing.status!==merged.status||existing.assignedPersonId!==merged.assignedPersonId||existing.deadline!==merged.deadline||existing.observation!==merged.observation||JSON.stringify(existing.evidenceIds)!==JSON.stringify(merged.evidenceIds)||JSON.stringify(existing.policy)!==JSON.stringify(merged.policy)||JSON.stringify(existing.verification)!==JSON.stringify(merged.verification);const saved=changed?await upsertRequirement(merged):existing!;if(changed){const assignmentChanged=existing?.assignedPersonId!==saved.assignedPersonId&&Boolean(saved.assignedPersonId);await appendOperationalEvent({propertyId:saved.propertyId,eventType:existing?assignmentChanged?"REQUIREMENT_ASSIGNED":existing.status!==saved.status?"REQUIREMENT_STATUS_CHANGED":"REQUIREMENT_UPDATED":"REQUIREMENT_CREATED",source:saved.source,sourceRef:saved.sourceRef,entityType:saved.subjectType,entityId:saved.subjectId,requirementId:saved.id,personId:saved.assignedPersonId,actor:"SYSTEM · Requirement engine",correlationId:saved.key,payload:{status:saved.status,previousStatus:existing?.status||null,requiredOutcome:saved.requiredOutcome,standardId:saved.policy.standardId||null,standardVersion:saved.policy.standardVersion||null,deadline:saved.deadline||null,deadlineIssue:saved.policy.deadlineIssue||null,assignedPersonId:saved.assignedPersonId||null,verification:saved.verification||null}});}return saved;}
 
-export async function reconcileRequirementsWithReadiness(){const [houseDoc,toolsDoc]=await Promise.all([getSharedDocument("house"),getSharedDocument("tools")]);const runtime=(houseDoc?.state||null) as RuntimeState|null;const tools=safeTools(toolsDoc?.state);const candidates:Requirement[]=[];const creationIssues:RequirementCreationIssue[]=[];
+export async function reconcileRequirementsWithReadiness(){const [houseDoc,toolsDoc]=await Promise.all([getSharedDocument("house"),getSharedDocument("tools")]);const runtime=(houseDoc?.state||null) as RuntimeState|null;const tools=safeTools(toolsDoc?.state);const candidates:Requirement[]=[];const creationIssues:RequirementCreationIssue[]=[];let legacyVerificationDebt:ReturnType<typeof classifyLegacyVerificationDebt>[]=[];
   const collect=(build:()=>Requirement[],rawDeadline?:string)=>{try{candidates.push(...build());}catch(error){if(!(error instanceof RequirementCreationTimeError))throw error;creationIssues.push({code:"UNRESOLVED_CREATION_TIMESTAMP",status:"UNRESOLVED",sourceRef:error.sourceRef,rawCreation:error.rawValue??null,rawDeadline});}};
 let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMoveLedger>>["moves"];items:CloudbedsWorkItem[]}|null=null;
   if(runtime){
@@ -134,6 +135,13 @@ let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMov
   for(const event of tools.calendarEvents||[])collect(()=>calendarEventCandidates(event,tools));
   try{
     const [operations,today]=await Promise.all([getCloudbedsOperationsQueue(),getCanonicalCloudbedsToday()]);
+    // A resolved source is not proof that all financial/inventory/safety obligations cleared.
+    // No universal canonical clearance exists for these legacy records; retain review unless
+    // affirmative current activity proves the stricter active classification.
+    legacyVerificationDebt=(runtime?.guestCases||[]).filter(row=>row.status==='RESOLVED'&&!/^\d{4}-\d{2}-\d{2}T/.test(row.time||'')).map(row=>{
+      const active=Boolean(row.reservationID&&today.data.inHouse.some(stay=>stay.reservationID===row.reservationID));
+      return classifyLegacyVerificationDebt({sourceRef:row.id,sourceTerminal:true,activity:active?'ACTIVE':'UNKNOWN',obligations:'UNKNOWN',missingEvidence:'UNKNOWN',standardProtection:'UNKNOWN',provenance:active?{activity:'canonical:pms-today:inHouse:'+row.reservationID}:{}});
+    });
     const workDoc=await getSharedDocument(`housekeeping-${operations.date}`);
     const states=normalizeCloudbedsWorkRecord(workDoc?.state);
     const turnoverSubjects=new Set(operations.turnover.filter(item=>item.kind==="TURNOVER").map(item=>item.houseRoomId||item.reservationID));
@@ -148,7 +156,7 @@ let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMov
   // Existing canonical chronology is preserved; only an unresolved marker is attached.
   const retained=await listRequirements({propertyId:PROPERTY_ID,limit:1000});
   for(const row of retained){const issue=creationIssues.find(x=>x.sourceRef===row.sourceRef);if(issue&&JSON.stringify(row.policy.creationIssue)!==JSON.stringify(issue)){await upsertRequirement({...row,policy:{...row.policy,creationIssue:issue}});}}
-  const active=(await listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000})).filter(row=>!row.policy.creationIssue);const tasks=await materializeRequirementWork(active,tools);const progressed:Requirement[]=[];for(const requirement of active)progressed.push(await applyWorkProgress(requirement,tasks));const issues=[...creationIssues,...retained.flatMap(row=>row.policy.creationIssue&&!creationIssues.some(x=>x.sourceRef===row.sourceRef)?[row.policy.creationIssue]:[]),...synced.flatMap(row=>row.policy.deadlineIssue?[row.policy.deadlineIssue]:[])];return {requirements:progressed,...requirementReadiness(issues)};
+  const active=(await listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000})).filter(row=>!row.policy.creationIssue);const tasks=await materializeRequirementWork(active,tools);const progressed:Requirement[]=[];for(const requirement of active)progressed.push(await applyWorkProgress(requirement,tasks));const issues=[...creationIssues,...retained.flatMap(row=>row.policy.creationIssue&&!creationIssues.some(x=>x.sourceRef===row.sourceRef)?[row.policy.creationIssue]:[]),...synced.flatMap(row=>row.policy.deadlineIssue?[row.policy.deadlineIssue]:[])];return {requirements:progressed,...requirementReadiness(issues),legacyVerificationDebt};
 }
 
 function mexicoMinute(){const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());return Number(parts.find(p=>p.type==="hour")?.value||0)*60+Number(parts.find(p=>p.type==="minute")?.value||0);}

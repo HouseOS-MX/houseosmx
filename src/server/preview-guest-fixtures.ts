@@ -15,6 +15,7 @@ export type PreviewGuestFixtureConfig={
  operatingDate:string;
  birthdaySource:"READY"|"FAIL";
  cleaningTurnover?:true;
+ timestampVolume?:true;
  frontDeskSource?:"READY"|"RATE_LIMITED"|"UNAVAILABLE";
  startedAt:string;
  expiresAt:string;
@@ -79,6 +80,12 @@ export function buildPreviewGuestSource(config:PreviewGuestFixtureConfig,at=new 
   arrivals:[],departures:[],inHouse,rooms:[],housekeeping:[],
  };
  const sync={source:"SYNTHETIC_PREVIEW",scope:PREVIEW_GUEST_SCOPE,revision:0,syncedAt:asOf,serviceDate:date,freshness:"LIVE" as const,ageMs:0,attempts:0};
+ if(config.timestampVolume===true){
+  today.departures=Array.from({length:20},(_,index)=>{const unit={roomID:`SYNTHETIC-PR78-VOLUME-UNIT-${index}`,roomName:`${String(index+1).padStart(2,'0')} - SYNTHETIC PR78 turnover`};return{reservationID:`SYNTHETIC-PR78-VOLUME-DEPARTURE-${index}`,guestName:`SYNTHETIC PR78 departed guest ${index}`,guestCount:1,guestCountEstimated:false,occupiedUnits:1,...unit,assignedRooms:[unit],status:'checked_out',checkIn:addDays(date,-1),checkOut:date,estimatedArrivalTime:null}});
+  today.rooms=today.departures.map(row=>({...row.assignedRooms[0],roomTypeID:null,roomTypeName:null,isVirtual:false,dormRoomName:null}));
+  today.housekeeping=today.departures.map(row=>({...row.assignedRooms[0],roomTypeID:null,roomTypeName:null,roomOccupied:false,roomCondition:'dirty',roomBlocked:false,doNotDisturb:false,refusedService:false,vacantPickup:false}));
+  Object.assign(today.counts,{departures:20,departureUnits:20,housekeepingAvailable:true,dirtyUnits:20,vacantDirtyUnits:20,liveRoomUnits:20});
+ }
  if(config.cleaningTurnover===true){
   const unit={roomID:`SYNTHETIC-P0-UNIT-${suffix}`,roomName:"01 - SYNTHETIC P0 evidence turnover"};
   today.departures=[{reservationID:`SYNTHETIC-P0-DEPARTURE-${suffix}`,guestName:"SYNTHETIC P0 departed guest",guestCount:1,guestCountEstimated:false,occupiedUnits:1,...unit,assignedRooms:[unit],status:"checked_out",checkIn:addDays(date,-1),checkOut:date,estimatedArrivalTime:null}];
