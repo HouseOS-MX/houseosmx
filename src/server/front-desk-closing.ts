@@ -1,3 +1,4 @@
+import {readPreviewFrontDeskSource} from "@/server/preview-frontdesk-source";
 import {randomUUID} from "node:crypto";
 import type {RuntimeState,TaskInstance} from "@/domain/types";
 import {closingControlStatus,closingVariance,normalizeClosingReconciliationRecord,type ClosingReconciliationRecord} from "@/domain/front-desk-live-controls";
@@ -45,13 +46,13 @@ async function projectClosingRuntimeTask(record:ClosingReconciliationRecord){
 }
 
 export async function getFrontDeskClosingState(date?:string){
- const pulse=await getCloudbedsFinancialPulse(),source=closingSourceFromPulse(pulse),operatingDate=date||source.date;
+ const preview=await readPreviewFrontDeskSource(),source=preview?.closing||closingSourceFromPulse(await getCloudbedsFinancialPulse()),operatingDate=date||source.date;
  const doc=await getSharedDocument(closingScope(operatingDate));
  return{source,record:normalizeClosingReconciliationRecord(doc?.state),revision:doc?.revision||0};
 }
 
 export async function submitFrontDeskClosing(input:{terminalTotal:unknown;countedCash:unknown;file:File;actor:string}){
- const pulse=await getCloudbedsFinancialPulse(),source=closingSourceFromPulse(pulse);
+ const preview=await readPreviewFrontDeskSource(),source=preview?.closing||closingSourceFromPulse(await getCloudbedsFinancialPulse());
  if(source.status!=="LIVE"||source.expectedCard===null||source.expectedCash===null)throw new Error("Cloudbeds Accounting source truth is not LIVE. Closing submission is blocked rather than guessing expected money totals.");
  if(!(input.file instanceof File)||!input.file.size)throw new Error("Closing photo evidence is required.");
  if(!input.file.type.startsWith("image/"))throw new Error("Closing evidence must be a photo/image.");

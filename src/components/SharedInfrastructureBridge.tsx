@@ -11,6 +11,7 @@ export function SharedInfrastructureBridge(){
   return <div style={{position:"fixed",right:14,bottom:14,zIndex:120,display:"flex",gap:6,alignItems:"center",fontSize:10}}>
     <span className={`tool-status ${houseSync.status==="SYNCED"?"published":houseSync.status==="CONFLICT"?"draft":""}`} title={houseSync.updatedBy?`House revision ${houseSync.revision} · ${houseSync.updatedBy}`:`House revision ${houseSync.revision}`}>{user.displayName} · {houseLabel}</span>
     <span className={`tool-status ${toolsSync.status==="SYNCED"?"published":toolsSync.status==="CONFLICT"?"draft":""}`} title={toolsSync.updatedBy?`Tools revision ${toolsSync.revision} · ${toolsSync.updatedBy}`:`Tools revision ${toolsSync.revision}`}>{toolsLabel}</span>
+    {[houseSync,toolsSync].map((sync,index)=>sync.message?.startsWith("Changes were not saved:")?<span key={index} role="alert" style={{maxWidth:360}}>{sync.message}</span>:null)}
     <Link className="btn" href="/tools/users" style={{padding:"6px 9px",fontSize:10}}>User access</Link>
     <button className="btn" style={{padding:"6px 9px",fontSize:10}} onClick={()=>void logout()}>Logout</button>
   </div>;
