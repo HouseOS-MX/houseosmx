@@ -25,7 +25,7 @@ const clock=(base:string|null,minutes:number|null,recordedAt:string|null,now:str
 };
 
 export function requirementResponseState(requirement:Requirement,control?:RequirementLifecycleControl|null,now=new Date().toISOString()):RequirementResponseState{
- const policy=requirementResponsePolicy(requirement.priority),clockAvailable=precise(requirement.createdAt);
+ const policy=requirementResponsePolicy(requirement.priority),clockAvailable=!requirement.policy.creationIssue&&precise(requirement.createdAt);
  if(!clockAvailable){const empty={dueAt:null,recordedAt:null,breached:false,elapsedMinutes:null};return{clockAvailable:false,policy,originalAcknowledgement:empty,firstAction:empty,currentOwnerAcknowledgement:null,lowPriorityScheduling:null,breach:"CLOCK_UNAVAILABLE"};}
  const originalAcknowledgement=clock(requirement.createdAt,policy.ackMinutes,control?.firstAcknowledgedAt||null,now);
  const firstAction=clock(requirement.createdAt,policy.actionMinutes,control?.firstActionAt||null,now);
