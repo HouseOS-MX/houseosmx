@@ -121,6 +121,11 @@ vi.mock("@/server/room-move-store",()=>({getCloudbedsRoomMoveLedger:async()=>({m
 
 import {requirementResponseState} from "@/domain/requirement-response";
 describe("creation-time quarantine",()=>{
+ it("quarantines creation before a published Standard calculates its response deadline",async()=>{
+  f.tools.standards=[{id:"synthetic-standard",title:"Synthetic",version:1,status:"PUBLISHED",execution:{enabled:true,trigger:"GUEST_CASE",checklistId:"synthetic-checklist",conditions:[],requiredOutcome:"Synthetic recovery",ownerFunction:"Front Desk",evidencePolicy:[],verificationPolicy:"INDEPENDENT",independentVerification:true,deadline:{source:"FIXED_OFFSET",offsetMinutes:15},escalation:[]}}];
+  f.house.guestCases=[{id:"SYNTHETIC-NO-DATE-GUEST",time:"03:27 AM",category:"Noise",status:"OPEN",guest:"Synthetic",detail:"Synthetic only",guestOwner:"Front Desk"}];
+  const r=await reconcileRequirementsWithReadiness();expect(r).toMatchObject({readiness:"INCOMPLETE",issues:[{code:"UNRESOLVED_CREATION_TIMESTAMP",sourceRef:"SYNTHETIC-NO-DATE-GUEST",rawCreation:"03:27 AM"}]});expect(f.rows.size).toBe(2);
+ });
  it.each(["",undefined,"03:27 AM"])("never substitutes now for unanchored %s",async(raw)=>{
   sources()[0].id="SYNTHETIC-EVENT-payments";sources()[0].createdAt=raw;sources()[0].deadline="Today";
   const r=await reconcileRequirementsWithReadiness();expect(r.readiness).toBe("INCOMPLETE");expect(r.issues[0]).toMatchObject({code:"UNRESOLVED_CREATION_TIMESTAMP",rawCreation:raw??null,rawDeadline:"Today"});expect(f.rows.size).toBe(1);
