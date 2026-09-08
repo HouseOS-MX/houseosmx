@@ -53,7 +53,7 @@ export function applyRequirementLifecycle(requirement:Requirement,control?:Requi
   const terminal=sourceTerminal(requirement);
   const status=terminal?requirement.status:(control.statusOverride??requirement.status);
   const assignedPersonId=effectiveRequirementOwnerPersonId(requirement,control);
-  const deadline=control.deadlineOverride?.deadline||requirement.deadline;
+  const deadline=requirement.policy?.deadlineIssue?undefined:control.deadlineOverride?.deadline||requirement.deadline;
   return{...requirement,status,assignedPersonId,deadline,updatedAt:control.updatedAt>requirement.updatedAt?control.updatedAt:requirement.updatedAt};
 }
 

@@ -11,7 +11,7 @@ import {managementInterventionDecision,type ManagementInterventionDecision} from
 import type {ToolsState} from "@/domain/tools";
 import {appendAuditLedger} from "@/server/audit-ledger";
 import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
-import {evaluateRequirementEscalation,getRequirementQueue} from "@/server/requirement-engine";
+import {evaluateRequirementEscalation,getRequirementQueueWithReadiness} from "@/server/requirement-engine";
 import {activeRequirement,type Requirement,type RequirementStatus} from "@/domain/requirement";
 import {applyRequirementLifecycle,type RequirementLifecycleControl} from "@/domain/requirement-lifecycle";
 import {requirementResponseIntervention,requirementResponseState,type RequirementResponseIntervention,type RequirementResponseState} from "@/domain/requirement-response";
@@ -43,7 +43,7 @@ const arrivalRiskFor=(requirements:Requirement[],queue:CloudbedsWorkQueue|null,m
 };
 
 export type ControlQueueItem=ControlItem&{requirementId:string;standardId?:string;standardVersion?:number;policySource:Requirement["policy"]["source"];sequence:RequirementSequence;escalation:ReturnType<typeof evaluateRequirementEscalation>;response:RequirementResponseState;responseIntervention:RequirementResponseIntervention;coverage:RequirementCoverage;coverageIntervention:RequirementCoverageIntervention;arrivalRisk?:TurnoverArrivalAssessment;management:ManagementInterventionDecision;operatingMode:OperatingMode};
-export type ControlQueue={ok:true;asOf:string;operatingMode:OperatingMode;houseRevision:number;controlRevision:number;items:ControlQueueItem[];counts:{open:number;critical:number;high:number;escalated:number;unacknowledged:number;responseBreached:number;managementIntervention:number;observedEscalated:number;observedResponseBreached:number;ownerCoverageIssues:number;coverageUnconfirmed:number}};
+export type ControlQueue=Partial<import("@/domain/requirement-readiness").RequirementReadiness>&{ok:true;asOf:string;operatingMode:OperatingMode;houseRevision:number;controlRevision:number;items:ControlQueueItem[];counts:{open:number;critical:number;high:number;escalated:number;unacknowledged:number;responseBreached:number;managementIntervention:number;observedEscalated:number;observedResponseBreached:number;ownerCoverageIssues:number;coverageUnconfirmed:number}};
 
 export function controlQueueFromRequirements(requirements:Requirement[],input:{houseRevision?:number;controlRevision?:number;acknowledgements?:Record<string,ControlAcknowledgement>;lifecycleControls?:Record<string,RequirementLifecycleControl>;coverageById?:Record<string,RequirementCoverage>;arrivalRiskById?:Record<string,TurnoverArrivalAssessment>;asOf?:string;operatingMode?:OperatingMode}={}):ControlQueue{
   const acknowledgements=input.acknowledgements||{},lifecycle=input.lifecycleControls||{},coverageById=input.coverageById||{},arrivalRiskById=input.arrivalRiskById||{},asOf=input.asOf||new Date().toISOString(),asOfMs=Date.parse(asOf),operatingMode=input.operatingMode||"LIVE",enforced=operatingMode==="LIVE";
@@ -61,9 +61,10 @@ export async function getRetainedControlQueue():Promise<ControlQueue>{
 
 export async function getControlQueue():Promise<ControlQueue>{
   await Promise.allSettled([refreshGuestDataCompletenessControl(),refreshBirthdayPreparationControls()]);
-  const [houseDoc,controlDoc,requirements,modeDoc,toolsDoc,cloudbeds]=await Promise.all([getSharedDocument("house"),getSharedDocument("control"),getRequirementQueue(),readOperatingMode(),getSharedDocument("tools"),safeCloudbedsQueue()]);
+  const [houseDoc,controlDoc,reconciliation,modeDoc,toolsDoc,cloudbeds]=await Promise.all([getSharedDocument("house"),getSharedDocument("control"),getRequirementQueueWithReadiness(),readOperatingMode(),getSharedDocument("tools"),safeCloudbedsQueue()]);
+  const {requirements,...readiness}=reconciliation;
   const operatingDate=houseDoc?.state&&typeof houseDoc.state==="object"&&!Array.isArray(houseDoc.state)&&typeof (houseDoc.state as Record<string,unknown>).operatingDate==="string"?(houseDoc.state as Record<string,unknown>).operatingDate as string:null,visible=developmentActive(requirements,modeDoc.state.mode,operatingDate),lifecycle=await reconcileRequirementLifecycleControls(visible),effective=visible.map(requirement=>applyRequirementLifecycle(requirement,lifecycle.controls[requirement.id])).filter(activeRequirement),control=normalizeControl(controlDoc?.state),tools=normalizeTools(toolsDoc?.state),coverageById=coverageFor(effective,tools,operatingDate),arrivalRiskById=arrivalRiskFor(effective,cloudbeds,modeDoc.state.mode);
-  return controlQueueFromRequirements(effective,{houseRevision:houseDoc?.revision||0,controlRevision:controlDoc?.revision||0,acknowledgements:control.acknowledgements,lifecycleControls:lifecycle.controls,coverageById,arrivalRiskById,operatingMode:modeDoc.state.mode});
+  return {...controlQueueFromRequirements(effective,{houseRevision:houseDoc?.revision||0,controlRevision:controlDoc?.revision||0,acknowledgements:control.acknowledgements,lifecycleControls:lifecycle.controls,coverageById,arrivalRiskById,operatingMode:modeDoc.state.mode}),...readiness};
 }
 
 export async function acknowledgeControl(controlId:string,user:StoredUser,note?:string){
