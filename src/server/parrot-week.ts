@@ -13,9 +13,9 @@ const MAX_PAGES_PER_FEED=8;
 const TZ="America/Mexico_City";
 
 type JsonRecord=Record<string,unknown>;
-export type ParrotWeekDay={date:string;day:string;status:"COMPLETE"|"LIVE"|"FUTURE"|"UNAVAILABLE";revenue:number|null;grossSales:number|null;discounts:number|null;orders:number|null;itemsSold:number|null;averageOrder:number|null;previousRevenue:number|null;previousVsPct:number|null};
+export type ParrotWeekDay={date:string;day:string;status:"COMPLETE"|"LIVE"|"FUTURE"|"UNAVAILABLE"|"INCOMPLETE";sourceStatus?:string;revenue:number|null;grossSales:number|null;discounts:number|null;orders:number|null;itemsSold:number|null;averageOrder:number|null;previousRevenue:number|null;previousVsPct:number|null};
 export type ParrotWeekSnapshot={
-  ok:true;source:"parrot";asOf:string;freshness:"LIVE"|"STALE"|"PARTIAL";warning?:string;
+  ok:true;schemaVersion?:number;source:"parrot";asOf:string;freshness:"LIVE"|"STALE"|"PARTIAL";warning?:string;
   week:{weekNumber:number;weekYear:number;monday:string;sunday:string;label:string};
   summary:{revenue:number|null;grossSales:number|null;discounts:number|null;orders:number|null;itemsSold:number|null;averageOrder:number|null;bestDay:string|null;bestDayRevenue:number|null;samePointLastWeekRevenue:number|null;vsSamePointLastWeekPct:number|null;lastFullWeekRevenue:number|null;elapsedDays:number;availableElapsedDays:number;closedRevenue:number|null;closedDays:number;closedDaysAvailable:number};
   days:ParrotWeekDay[];
