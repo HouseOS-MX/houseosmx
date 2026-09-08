@@ -16,6 +16,7 @@ export type PreviewGuestFixtureConfig={
  birthdaySource:"READY"|"FAIL";
  cleaningTurnover?:true;
  timestampVolume?:true;
+ lodgingClearance?:true;
  frontDeskSource?:"READY"|"RATE_LIMITED"|"UNAVAILABLE";
  startedAt:string;
  expiresAt:string;
@@ -80,6 +81,7 @@ export function buildPreviewGuestSource(config:PreviewGuestFixtureConfig,at=new 
   arrivals:[],departures:[],inHouse,rooms:[],housekeeping:[],
  };
  const sync={source:"SYNTHETIC_PREVIEW",scope:PREVIEW_GUEST_SCOPE,revision:0,syncedAt:asOf,serviceDate:date,freshness:"LIVE" as const,ageMs:0,attempts:0};
+ if(config.lodgingClearance===true){today.arrivals=[{reservationID:'SYNTHETIC-PR78-CANCELLED-INVENTORY',guestName:'SYNTHETIC PR78 cancelled inventory case',guestCount:1,guestCountEstimated:false,occupiedUnits:0,roomID:null,roomName:null,assignedRooms:[],status:'cancelled',checkIn:date,checkOut:addDays(date,1),estimatedArrivalTime:null}];}
  if(config.timestampVolume===true){
   today.departures=Array.from({length:20},(_,index)=>{const unit={roomID:`SYNTHETIC-PR78-VOLUME-UNIT-${index}`,roomName:`${String(index+1).padStart(2,'0')} - SYNTHETIC PR78 turnover`};return{reservationID:`SYNTHETIC-PR78-VOLUME-DEPARTURE-${index}`,guestName:`SYNTHETIC PR78 departed guest ${index}`,guestCount:1,guestCountEstimated:false,occupiedUnits:1,...unit,assignedRooms:[unit],status:'checked_out',checkIn:addDays(date,-1),checkOut:date,estimatedArrivalTime:null}});
   today.rooms=today.departures.map(row=>({...row.assignedRooms[0],roomTypeID:null,roomTypeName:null,isVirtual:false,dormRoomName:null}));
@@ -105,3 +107,4 @@ export async function readPreviewBirthdayHorizon(date:string):Promise<BirthdayHo
  const source=buildPreviewGuestSource(config);
  return{guests:source.intelligence.guests,upcomingBirthdays:source.intelligence.upcomingBirthdays,diagnostics:{candidates:3,profileLookups:0,profileSuccesses:0,datesFound:2,lookupFailures:0,sourceObserved:true}};
 }
+

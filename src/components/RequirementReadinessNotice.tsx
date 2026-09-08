@@ -9,7 +9,8 @@ export function RequirementReadinessNotice({message,issues=[],legacyVerification
   </details>}
   {legacyVerificationDebt.length>0&&<details><summary>Legacy verification review ({legacyVerificationDebt.length})</summary>
    <p>{legacyVerificationDebt.filter(x=>x.treatment==='HISTORICAL_UNVERIFIED').length} historical diagnostic-only · {legacyVerificationDebt.filter(x=>x.treatment==='OPERATIONALLY_ACTIVE').length} active · {legacyVerificationDebt.filter(x=>x.treatment==='NEEDS_HUMAN_REVIEW').length} need evidence review. No case is verified or closed by this classification.</p>
-   <ul style={{maxHeight:'20rem',overflowY:'auto'}}>{legacyVerificationDebt.map(x=><li key={x.sourceRef}><code>{x.sourceRef}</code> · {x.treatment} · {x.reason}</li>)}</ul>
+   <ul style={{maxHeight:'20rem',overflowY:'auto'}}>{legacyVerificationDebt.map(x=><li key={x.sourceRef}><code>{x.sourceRef}</code> · {x.treatment} · {x.reason} · <a href={'/operations/historical-clearance?sourceRef='+encodeURIComponent(x.sourceRef)}>Review clearance evidence</a></li>)}</ul>
   </details>}
  </section>;
 }
+
