@@ -39,6 +39,12 @@ describe('current obligation truth independent of accountability',()=>{
   const current=row('current',{source:'SYSTEM',sourceRef:'guest-data-completeness:2026-09-08'}),old=row('old',{source:'SYSTEM',sourceRef:'guest-data-completeness:2026-09-07'});
   expect(project([current,old])).toEqual([current]);expect(project([row('operating-rule:stayover',{source:'SYSTEM'})])).toHaveLength(1);
  });
+ it('requires current authoritative birthday coverage without clearing old preparation history',()=>{
+  const old=row('old',{source:'GUEST',subjectType:'RESERVATION',sourceRef:'birthday-preparation:old'}),current=row('current',{source:'GUEST',subjectType:'RESERVATION',sourceRef:'birthday-preparation:current'});
+  const before=JSON.stringify([old,current]);
+  expect(currentRequirementProjection([old,current],'DEVELOPMENT','2026-09-08',new Set(),[],new Set([current.sourceRef]))).toEqual([current]);
+  expect(JSON.stringify([old,current])).toBe(before);
+ });
  it('reconstructs the 23 excluded shapes without promoting the 12 noncurrent/review shapes',()=>{
   const cases=Array.from({length:15},(_,i)=>source(`SYNTHETIC-CASE-${i}`,i<9?'OPEN':'RESOLVED'));
   const rows=cases.map(c=>row(c.id,{source:'GUEST',subjectType:'GUEST_CASE',status:'WAITING_VERIFICATION'}));
