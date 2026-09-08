@@ -1,4 +1,3 @@
-import {syncRequirementKeys} from "@/server/requirement-sync-batch";
 import {assessRequirementDeadline,sourceCreationTimestamp,requirementReadiness,RequirementCreationTimeError,type RequirementCreationIssue} from "@/domain/requirement-readiness";
 import {legacySourceInstant,requirementTimestamp,requirementDeadline} from "@/domain/requirement-timestamp";
 import {classifyLegacyVerificationDebt} from '@/domain/legacy-verification-debt';
@@ -155,7 +154,7 @@ let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMov
   // Request-local read batch only: unchanged rows require no point read. Changed or missing rows
   // retain the original fresh-read/write path; never write from a stale batch snapshot.
   const known=new Map((await listRequirements({propertyId:PROPERTY_ID,limit:1000})).map(row=>[row.key,row]));
-  const synced=await syncRequirementKeys(candidates,row=>row.key,async raw=>{const assigned=assignFromPublishedRoster(raw,tools,runtime?.operatingDate);const saved=await syncRequirement(assigned,known.get(assigned.key));known.set(saved.key,saved);return saved;});
+  const synced:Requirement[]=[];for(const raw of candidates){const assigned=assignFromPublishedRoster(raw,tools,runtime?.operatingDate);const saved=await syncRequirement(assigned,known.get(assigned.key));synced.push(saved);known.set(saved.key,saved);}
   if(moveContext)await supersedeRoomMoveRequirements(moveContext.date,moveContext.moves,moveContext.items);
   // Existing canonical chronology is preserved; only an unresolved marker is attached.
   const retained=await listRequirements({propertyId:PROPERTY_ID,limit:1000});
