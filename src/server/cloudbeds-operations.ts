@@ -224,9 +224,9 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
   const roomMoveTurnovers=departureTurnovers.filter(x=>x.readinessReason==="ROOM_MOVE").length;
 
   return{
-    ok:true,source:"cloudbeds",property:snapshot.property,date:snapshot.date,asOf:snapshot.asOf,
+    ok:true,source:"cloudbeds",property:snapshot.property,date:snapshot.date,asOf:snapshot.asOf,housekeepingAvailable:snapshot.counts.housekeepingAvailable,
     counts:{departures:snapshot.counts.departures,arrivals:snapshot.counts.arrivals,turnoverItems:mappedTurnovers,arrivalReadinessItems:arrivalReadiness.length,sameDayTurnarounds,unassignedDepartures,unassignedArrivals,mappedTurnovers,unmappedTurnovers,vacantDirtyGenerated,lateCheckoutHolds,departureConfirmationRequired,roomMoves:roomMoves.length,roomMoveTurnovers},
-    turnover,arrivalReadiness,
+    turnover:turnover.map(item=>({...item,sourceObservedAt:snapshot.asOf})),arrivalReadiness:arrivalReadiness.map(item=>({...item,sourceObservedAt:snapshot.asOf})),
     policy:{
       cloudbeds:"Reservation assignment, occupancy, departure and block source of truth. Housekeeping condition is informational at Apapacho.",
       houseOS:"Operational ownership, room-move consequence tracking, approved late-checkout release controls, cleaning state, verification and release source of truth",
@@ -241,5 +241,5 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
 export async function getCloudbedsOperationsQueue():Promise<CloudbedsOperationsQueue>{
   const snapshot=await getCanonicalCloudbedsToday();
   const [lateCheckout,roomMoveState]=await Promise.all([getSharedDocument(lateCheckoutScope(snapshot.data.date)),reconcileCloudbedsRoomMoves(snapshot.data)]);
-  return buildCloudbedsOperationsQueue(snapshot.data,{lateCheckoutState:lateCheckout?.state,roomMoves:roomMoveState.moves});
+  return {...buildCloudbedsOperationsQueue(snapshot.data,{lateCheckoutState:lateCheckout?.state,roomMoves:roomMoveState.moves}),sourceFreshness:snapshot.sync.freshness};
 }

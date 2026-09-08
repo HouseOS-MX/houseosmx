@@ -1,3 +1,5 @@
+import {listRequirements} from '@/server/binding-store';
+import {guestCareQueueTreatment} from '@/domain/guest-care-queue';
 import {cookies} from "next/headers";
 import {hasPermission,hasPropertyAccess,type Permission} from "@/config/access/permissions";
 import type {GuestRecoveryAction} from "@/domain/guest-recovery";
@@ -12,7 +14,7 @@ const text=(value:unknown)=>typeof value==="string"?value.trim():"";
 async function auth(){const store=await cookies(),user=await sessionUser(store.get("houseos_session")?.value);if(!user)return{user:null,profile:null,response:Response.json({ok:false,error:"Authentication required."},{status:401})};const profile=await resolvedAccessProfileForUser(user);if(!profile||!hasPropertyAccess(profile,PROPERTY_ID))return{user:null,profile:null,response:Response.json({ok:false,error:"Property access required."},{status:403})};return{user,profile,response:null};}
 const any=(profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>,permissions:Permission[])=>permissions.some(permission=>hasPermission(profile,permission));
 
-export async function GET(){const access=await auth();if(access.response||!access.profile)return access.response!;if(!any(access.profile,["GUEST_CASE_VIEW","GUEST_VIEW"]))return permissionDenied("GUEST_CASE_VIEW");try{return Response.json({ok:true,cases:await listGuestCases()},{headers:{"cache-control":"no-store"}})}catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Guest care unavailable."},{status:503})}}
+export async function GET(){const access=await auth();if(access.response||!access.profile)return access.response!;if(!any(access.profile,["GUEST_CASE_VIEW","GUEST_VIEW"]))return permissionDenied("GUEST_CASE_VIEW");try{const [cases,requirements]=await Promise.all([listGuestCases(),listRequirements({propertyId:PROPERTY_ID,limit:1000})]);return Response.json({ok:true,cases,queue:cases.map(row=>({sourceRef:row.id,...guestCareQueueTreatment(row,requirements.filter(r=>r.sourceRef===row.id||r.guestCaseId===row.id))}))},{headers:{"cache-control":"no-store"}})}catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Guest care unavailable."},{status:503})}}
 
 export async function POST(request:Request){
  const access=await auth();if(access.response||!access.user||!access.profile)return access.response!;
