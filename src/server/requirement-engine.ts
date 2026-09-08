@@ -34,7 +34,7 @@ import {applyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 import {isExecutablePublishedStandard,standardMatchesContext,type StandardTriggerType} from "@/domain/standard-execution";
 import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import {getSharedDocument} from "@/server/house-store";
-import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
+import {getCurrentHousekeepingOperationsQueue} from "@/server/housekeeping-rollover";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {appendOperationalEvent,getRequirementByKey,listRequirements,upsertRequirement} from "@/server/binding-store";
 import {applyWorkProgress,materializeRequirementWork} from "@/server/requirement-work";
@@ -134,7 +134,7 @@ let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMov
   for(const ticket of tools.maintenanceTickets||[])collect(()=>maintenanceCandidates(ticket,tools));
   for(const event of tools.calendarEvents||[])collect(()=>calendarEventCandidates(event,tools));
   try{
-    const [operations,today]=await Promise.all([getCloudbedsOperationsQueue(),getCanonicalCloudbedsToday()]);
+    const [operations,today]=await Promise.all([getCurrentHousekeepingOperationsQueue(),getCanonicalCloudbedsToday()]);
     // A resolved source is not proof that all financial/inventory/safety obligations cleared.
     // No universal canonical clearance exists for these legacy records; retain review unless
     // affirmative current activity proves the stricter active classification.
