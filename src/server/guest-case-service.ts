@@ -5,7 +5,7 @@ import {operatingDateFor} from "@/domain/operating-day";
 import type {GuestCase,RuntimeState} from "@/domain/types";
 import {appendOperationalEvent} from "@/server/binding-store";
 import {getSharedDocument,saveSharedDocument,type StoredUser} from "@/server/house-store";
-import {getRequirementQueue} from "@/server/requirement-engine";
+import {reconcileRequirements} from "@/server/requirement-engine";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const text=(value:string|undefined)=>value?.trim()||"";
@@ -67,7 +67,7 @@ async function mutateHouse(actor:string,updater:(state:RuntimeState)=>{state:Run
 }
 
 async function reconcileAndRecord(caseRecord:GuestCase,eventType:string,user:StoredUser,payload:Record<string,unknown>){
- await getRequirementQueue();
+ await reconcileRequirements();
  await appendOperationalEvent({propertyId:PROPERTY_ID,eventType,source:"GUEST_RECOVERY",sourceRef:caseRecord.id,entityType:"GUEST_CASE",entityId:caseRecord.id,actor:user.displayName,correlationId:caseRecord.id,payload:{reservationID:caseRecord.reservationID||null,guest:caseRecord.guest,status:caseRecord.status,guestOutcome:caseRecord.guestOutcome||"UNKNOWN",operationalOutcome:caseRecord.operationalOutcome||"UNCONFIRMED",...payload}});
 }
 

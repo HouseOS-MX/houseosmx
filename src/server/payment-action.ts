@@ -1,3 +1,4 @@
+import {expenseTaxonomy} from "@/config/finance/expense-taxonomy";
 import {randomUUID} from "node:crypto";
 import {hasPermission,type AccessProfile} from "@/config/access/permissions";
 import type {PaymentRecord,PaymentStatus} from "@/domain/types";
@@ -10,9 +11,11 @@ export function applyPaymentAction(state:Record<string,unknown>,body:Record<stri
  if(!Array.isArray(state.payments))throw new PaymentActionError("Canonical payments are unavailable. Nothing was saved.",409);
  const payments=state.payments as PaymentRecord[];let payment:PaymentRecord,previous:string|undefined;
  if(body.action==="CREATE"){
-  const allowed=new Set(["action","expectedRevision","vendor","purpose","amount","due"]);
+  const allowed=new Set(["action","expectedRevision","vendor","purpose","amount","due","category"]);
   if(Object.keys(body).some(key=>!allowed.has(key))||typeof body.amount!=="number"||!Number.isFinite(body.amount)||body.amount<=0||[body.vendor,body.purpose,body.due].some(v=>typeof v!=="string"||!v.trim()||v.length>2000))throw new PaymentActionError("A vendor, purpose, positive amount and due date are required. New requests cannot set status, proof or authority.",400);
-  payment={id:`PR-${randomUUID()}`,vendor:String(body.vendor).trim(),purpose:String(body.purpose).trim(),amount:body.amount,owner:actor,due:String(body.due).trim(),status:"REQUESTED",factura:"PENDING"};
+  const category=body.category===undefined?undefined:expenseTaxonomy.find(c=>{const input=body.category as Record<string,unknown>;return c.level1===input?.level1&&c.level2===input?.level2&&c.level3===input?.level3});
+  if(body.category!==undefined&&!category)throw new PaymentActionError("Choose a valid expense category from the published taxonomy.",400);
+  payment={category:category?{...category}:undefined,id:`PR-${randomUUID()}`,vendor:String(body.vendor).trim(),purpose:String(body.purpose).trim(),amount:body.amount,owner:actor,due:String(body.due).trim(),status:"REQUESTED",factura:"PENDING"};
  }else if(body.action==="ADVANCE"){
   if(Object.keys(body).some(key=>!["action","expectedRevision","paymentId","expectedStatus"].includes(key)))throw new PaymentActionError("Unsupported payment action fields. Nothing was saved.",400);
   const current=payments.find(p=>p.id===body.paymentId);

@@ -1,0 +1,11 @@
+import {beforeEach,expect,it,vi} from 'vitest';
+const mocks=vi.hoisted(()=>({read:vi.fn(),save:vi.fn(),reconcile:vi.fn(),queue:vi.fn(),audit:vi.fn()}));
+vi.mock('@/server/house-store',()=>({getSharedDocument:mocks.read,saveSharedDocument:mocks.save}));
+vi.mock('@/server/requirement-engine',()=>({reconcileRequirements:mocks.reconcile,getRequirementQueue:mocks.queue}));
+vi.mock('@/server/binding-store',()=>({appendOperationalEvent:mocks.audit}));
+import {actOnGuestCase} from '@/server/guest-case-service';
+const user={id:'synthetic',displayName:'Synthetic operator'} as never;
+beforeEach(()=>{vi.resetAllMocks();mocks.read.mockResolvedValue({revision:1,state:{operatingDate:'2026-09-08',guestCases:[{id:'SYNTHETIC',guest:'Synthetic',category:'Service',status:'OPEN',followUpHistory:[]}]}});mocks.save.mockResolvedValue({ok:true});mocks.reconcile.mockResolvedValue([]);mocks.audit.mockResolvedValue(undefined)});
+it('waits for required reconciliation and audit without unused queue projection',async()=>{const result=await actOnGuestCase('SYNTHETIC',{type:'START_CARE'},user);expect(result.status).toBe('RECOVERY_IN_PROGRESS');expect(mocks.reconcile).toHaveBeenCalledOnce();expect(mocks.queue).not.toHaveBeenCalled();expect(mocks.save.mock.invocationCallOrder[0]).toBeLessThan(mocks.reconcile.mock.invocationCallOrder[0]);expect(mocks.reconcile.mock.invocationCallOrder[0]).toBeLessThan(mocks.audit.mock.invocationCallOrder[0]);});
+it('never returns success if reconciliation fails',async()=>{mocks.reconcile.mockRejectedValue(new Error('source unavailable'));await expect(actOnGuestCase('SYNTHETIC',{type:'START_CARE'},user)).rejects.toThrow('source unavailable');expect(mocks.audit).not.toHaveBeenCalled();});
+it('never returns success if final audit fails',async()=>{mocks.audit.mockRejectedValue(new Error('audit unavailable'));await expect(actOnGuestCase('SYNTHETIC',{type:'START_CARE'},user)).rejects.toThrow('audit unavailable');});
