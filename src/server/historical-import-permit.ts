@@ -8,13 +8,15 @@ export const reviewedHistory = {
 
 // This is deployment configuration, never a client-supplied grant. No permit is enabled by this code.
 export function historicalImportAccess(actorId:string,propertyId:string,now=Date.now()) {
+  // Match house-store remoteConfig: check the actual configured storage destination.
+  const storageUrl=(process.env.SUPABASE_URL||process.env.NEXT_PUBLIC_SUPABASE_URL||'').trim().replace(/\/$/,'');
   if(propertyId!==reviewedHistory.propertyId)return null;
   if(process.env.VERCEL_ENV==='preview'&&process.env.HOUSEOS_PREVIEW_ISOLATED==='true'&&
     process.env.HOUSEOS_PREVIEW_SUPABASE_REF==='ibpervapzxpkpxhuownv'&&
-    process.env.SUPABASE_URL?.replace(/\/$/,'')==='https://ibpervapzxpkpxhuownv.supabase.co')
+    storageUrl==='https://ibpervapzxpkpxhuownv.supabase.co')
     return {approvalId:'ISOLATED_PREVIEW_REHEARSAL',actorId,sourceHash:reviewedHistory.sourceHash};
   if(process.env.VERCEL_ENV!=='production'||
-    process.env.SUPABASE_URL?.replace(/\/$/,'')!=='https://ovpcjlrafcvqiholopfd.supabase.co'||
+    storageUrl!=='https://ovpcjlrafcvqiholopfd.supabase.co'||
     process.env.HOUSEOS_PREVIEW_ISOLATED==='true')return null;
   try {
     const p=JSON.parse(process.env.HOUSEOS_HISTORICAL_IMPORT_PERMIT||'null');
@@ -36,3 +38,4 @@ export function assertReviewedHistory(source:HistoricalImport) {
     source.days.some(d=>Object.values(d.metrics).some(v=>v?.status==='CONFLICT'&&v.cents!==null)))
     throw new Error('Source does not match the reviewed Apapacho file and preserved data-quality manifest. Nothing imported.');
 }
+
