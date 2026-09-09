@@ -1,0 +1,26 @@
+import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
+import {historicalInput} from './fixtures/historical-source';
+import {normalizeHistoricalImport} from '@/server/historical-financial-import';
+const mocks=vi.hoisted(()=>({session:vi.fn(),profile:vi.fn(),read:vi.fn(),save:vi.fn()}));
+vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic'})})}));
+vi.mock('@/server/access-control',()=>({resolvedAccessProfileForUser:mocks.profile}));
+vi.mock('@/server/house-store',()=>({sessionUser:mocks.session,getSharedDocument:mocks.read,saveSharedDocument:mocks.save}));
+import {GET,POST} from '@/app/api/money/history/route';
+const profile=(permissions=['MONEY_CONTROL'],properties=['8335835769864192'])=>({id:'synthetic',label:'Synthetic',mode:'USER',permissions,properties});
+const input=historicalInput(),body={rawBase64:input.rawBase64,filename:input.filename,year:2025,currency:'MXN',confirmedMetadata:true,expectedRevision:0};
+const post=(b:unknown=body)=>POST(new Request('http://localhost/api/money/history',{method:'POST',body:JSON.stringify(b)}));
+const get=(query='')=>GET(new Request('http://localhost/api/money/history'+query));
+beforeEach(()=>{vi.clearAllMocks();vi.stubEnv('VERCEL_ENV','preview');vi.stubEnv('HOUSEOS_PREVIEW_ISOLATED','true');vi.stubEnv('HOUSEOS_PREVIEW_SUPABASE_REF','ibpervapzxpkpxhuownv');vi.stubEnv('SUPABASE_URL','https://ibpervapzxpkpxhuownv.supabase.co');mocks.session.mockResolvedValue({id:'synthetic',displayName:'Synthetic'});mocks.profile.mockResolvedValue(profile());mocks.read.mockResolvedValue(null);mocks.save.mockImplementation(async(scope,state)=>({ok:true,document:{scope,state,revision:1}}))});
+afterEach(()=>vi.unstubAllEnvs());
+describe('Historical import is bounded, separately scoped and canonical',()=>{
+ it('writes only the property historical scope, with server actor',async()=>{const r=await post();expect(r.status).toBe(200);expect(mocks.save).toHaveBeenCalledOnce();expect(mocks.save.mock.calls[0][0]).toBe('historical-financial:8335835769864192');expect(mocks.save.mock.calls[0][1].imports[0].actor).toEqual({id:'synthetic',name:'Synthetic'})});
+ it('allows financial readers but prevents their imports and raw downloads',async()=>{mocks.profile.mockResolvedValue(profile(['GUEST_BALANCE_VIEW']));expect((await get()).status).toBe(200);expect((await post()).status).toBe(403);expect((await get('?raw=anything')).status).toBe(403);expect(mocks.save).not.toHaveBeenCalled()});
+ it('denies unauthenticated, unrelated and foreign-property access before storage',async()=>{mocks.session.mockResolvedValue(null);expect((await get()).status).toBe(401);mocks.session.mockResolvedValue({id:'x'});mocks.profile.mockResolvedValue(profile(['FRONT_DESK_VIEW']));expect((await get()).status).toBe(403);mocks.profile.mockResolvedValue(profile(['MONEY_CONTROL'],['elsewhere']));expect((await post()).status).toBe(403);expect(mocks.read).not.toHaveBeenCalled()});
+ it.each(['production','development',''])('never imports in %s even with flags set',async env=>{vi.stubEnv('VERCEL_ENV',env);expect((await post()).status).toBe(403);expect(mocks.save).not.toHaveBeenCalled()});
+ it('rejects a different database even in Preview',async()=>{vi.stubEnv('SUPABASE_URL','https://other.supabase.co');expect((await post()).status).toBe(403)});
+ it('deduplicates exact reimports without rewriting original metadata',async()=>{const source=normalizeHistoricalImport(input,'2026-01-01T00:00:00Z');mocks.read.mockResolvedValue({state:{version:1,imports:[source]},revision:4});const r=await post();expect(await r.json()).toMatchObject({alreadyImported:true,revision:4});expect(mocks.save).not.toHaveBeenCalled()});
+ it('rejects stale revisions and concurrent CAS loss without partial write',async()=>{mocks.read.mockResolvedValue({state:{version:1,imports:[]},revision:2});expect((await post()).status).toBe(409);expect(mocks.save).not.toHaveBeenCalled();mocks.read.mockResolvedValue(null);mocks.save.mockResolvedValue({ok:false});expect((await post()).status).toBe(409)});
+ it('reports read/write infrastructure errors rather than success',async()=>{mocks.read.mockRejectedValue(new Error('private storage detail'));const r=await get();expect(r.status).toBe(503);expect(await r.text()).not.toContain('private storage detail');mocks.read.mockResolvedValue(null);mocks.save.mockRejectedValue(new Error('write'));expect((await post()).status).toBe(503)});
+ it('returns original bytes exactly to authorized controller and selected reference to reader',async()=>{const source=normalizeHistoricalImport(input,'2026-01-01T00:00:00Z');mocks.read.mockResolvedValue({state:{version:1,imports:[source]},revision:1});const raw=await get('?raw='+encodeURIComponent(source.id));expect(Buffer.from(await raw.arrayBuffer()).toString('base64')).toBe(input.rawBase64);mocks.profile.mockResolvedValue(profile(['GUEST_BALANCE_VIEW']));const r=await get('?asOf=2026-01-16');const b=await r.json();expect(b.benchmark.reference.amount).toBe(125);expect(b).not.toHaveProperty('rawBase64');expect(b.canImport).toBe(false)});
+ it('does not accept client financial state or source actor',async()=>{expect((await post({...body,payments:[]})).status).toBe(400);expect((await post({...body,actor:{id:'owner'}})).status).toBe(400);expect(mocks.save).not.toHaveBeenCalled()});
+});
