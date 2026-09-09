@@ -6,7 +6,7 @@ export type HistoricalValue={cents:number|null;status:'RECORDED'|'DERIVED'|'UNKN
 export type HistoricalDay={date:string;metrics:Partial<Record<HistoricalMetric,HistoricalValue>>};
 export type HistoricalExpense={id:string;family:string;date:string|null;rawDate:string;description:string;amount:HistoricalValue};
 export type HistoricalWarning={code:string;detail:string;cells:string[]};
-export type HistoricalImport={id:string;sourceHash:string;filename:string;rawBase64:string;importedAt:string;actor:{id:string;name:string};propertyId:string;year:number;currency:'MXN';metadataBasis:string;normalizationVersion:'apapacho-csv-v1';days:HistoricalDay[];expenses:HistoricalExpense[];warnings:HistoricalWarning[]};
+export type HistoricalImport={importAuthorization?:{approvalId:string;actorId:string;sourceHash:string;capability:string;authorizedAt:string};id:string;sourceHash:string;filename:string;rawBase64:string;importedAt:string;actor:{id:string;name:string};propertyId:string;year:number;currency:'MXN';metadataBasis:string;normalizationVersion:'apapacho-csv-v1';days:HistoricalDay[];expenses:HistoricalExpense[];warnings:HistoricalWarning[]};
 export type HistoricalStore={version:1;imports:HistoricalImport[]};
 export const strictCalendarDate=(s:string)=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T12:00:00Z'))&&new Date(s+'T12:00:00Z').toISOString().slice(0,10)===s;
 const shift=(date:string,days:number)=>{const d=new Date(date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10)};
