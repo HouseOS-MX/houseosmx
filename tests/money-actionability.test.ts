@@ -11,7 +11,7 @@ describe("Money actionability",()=>{
   let result=applyPaymentAction({payments:[],auditTrail:[]},draft,requester,"Requester");
   expect(result.payment.status).toBe("REQUESTED");
   for(const status of paymentStages.slice(1)){
-   const action={action:"ADVANCE",paymentId:result.payment.id,expectedStatus:result.payment.status};
+   const action={action:"ADVANCE",paymentId:result.payment.id,expectedStatus:result.payment.status,verificationConfirmed:true};
    expect(()=>applyPaymentAction(result.state,action,requester,"Requester")).toThrow(/MONEY_CONTROL/);
    result=applyPaymentAction(result.state,action,controller,"Controller");
    expect(result.payment.status).toBe(status);expect(result.payment.category).toEqual(draft.category);

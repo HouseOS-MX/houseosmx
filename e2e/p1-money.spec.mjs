@@ -13,7 +13,7 @@ for(const status of [403,409,503])test(`Money ${status} never renders optimistic
   posts++;await wait;return route.fulfill({status,json:{ok:false,error:`Synthetic ${status}: nothing saved.`}});
  });
  await page.goto('/operations/money');const row=page.locator('.row').filter({hasText:fixture.id});await expect(row.getByText('PAID',{exact:true})).toBeVisible();
- await row.getByRole('button',{name:'Verify payment',exact:true}).click();await expect.poll(()=>posts).toBe(1);
+ await row.locator('summary').click();await row.getByRole('button',{name:'Review verification',exact:true}).click();await row.getByRole('checkbox').check();await row.getByRole('button',{name:'Confirm verification',exact:true}).click();await expect.poll(()=>posts).toBe(1);
  await expect(row.getByText('PAID',{exact:true})).toBeVisible();await expect(row.getByText('VERIFIED',{exact:true})).toHaveCount(0);
  release();await expect(page.getByRole('alert').filter({hasText:`Synthetic ${status}`})).toBeVisible();await expect.poll(()=>reads).toBe(2);
  await expect(row.getByText('PAID',{exact:true})).toBeVisible();await page.reload();await expect(row.getByText('PAID',{exact:true})).toBeVisible();

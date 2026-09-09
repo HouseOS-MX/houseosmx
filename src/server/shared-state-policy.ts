@@ -26,7 +26,7 @@ const writePolicy:Record<string,Permission[]>={
   roomControls:["ROOM_STATE_CHANGE"],
   cashRequests:["MONEY_CONTROL"],
   cashSources:["MONEY_CONTROL"],
-  payments:["MONEY_CONTROL","PAYMENT_REQUEST_CREATE"],
+  payments:[],
   auditTrail:["OPERATIONS_VIEW","SHIFT_EXECUTION","GUEST_VIEW","EVENTS_VIEW","MONEY_CONTROL","SYSTEM_MEMORY","HOUSEKEEPING_VIEW"],
   // Guest recovery transitions are server-owned through /api/guest-care so a
   // client cannot equate an operational fix, a failed follow-up, or a copied
@@ -63,14 +63,14 @@ export function projectHouseState(value:unknown,profile:AccessProfile){
 /** Client snapshots must not resubmit display defaults for fields they cannot write.
  * Server authorization still validates every submitted field independently. */
 export function prepareHouseStateForWrite(value:unknown,profile:AccessProfile,previous?:unknown){
-  if(profile.permissions==="ALL")return value;
+  if(profile.permissions==="ALL"){const {payments:_,...rest}=object(value);return rest;}
   const source=object(value),submitted:Record<string,unknown>={};
   for(const [key,permissions] of Object.entries(writePolicy))if(key in source&&canAny(profile,permissions)&&(previous===undefined||JSON.stringify(source[key])!==JSON.stringify(object(previous)[key])))submitted[key]=source[key];
   return submitted;
 }
 
 export function mergeAuthorizedHouseState(currentValue:unknown,submittedValue:unknown,profile:AccessProfile){
-  if(profile.permissions==="ALL")return{state:submittedValue,changedKeys:changedKeys(currentValue,submittedValue),deniedKeys:[] as string[]};
+  if(profile.permissions==="ALL")return{state:{...object(submittedValue),...("payments" in object(currentValue)?{payments:object(currentValue).payments}:{})},changedKeys:changedKeys(currentValue,submittedValue),deniedKeys:[] as string[]};
   const current=object(currentValue),submitted=object(submittedValue),next={...current};const accepted:string[]=[];const denied:string[]=[];
   for(const [key,value] of Object.entries(submitted)){
     const permissions=writePolicy[key];
