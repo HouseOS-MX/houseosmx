@@ -10,7 +10,7 @@ const profile=(permissions:Permission[],properties:AccessProfile["properties"]=[
 const payment={id:"SYNTHETIC-PAY",vendor:"Synthetic",purpose:"No purchase",amount:1,owner:"performer",due:"2026-09-07",status:"PAID"};
 const state=()=>({payments:[payment],tasks:[{id:"preserve"}],auditTrail:[]});
 const create={action:"CREATE",expectedRevision:4,vendor:"Synthetic",purpose:"No purchase",amount:1,due:"2026-09-07"};
-const advance={action:"ADVANCE",expectedRevision:4,paymentId:payment.id,expectedStatus:"PAID"};
+const advance={action:"ADVANCE",expectedRevision:4,paymentId:payment.id,expectedStatus:"PAID",verificationConfirmed:true};
 const post=(body:unknown)=>POST(new Request("http://localhost/api/money/payments",{method:"POST",body:JSON.stringify(body)}));
 beforeEach(()=>{vi.clearAllMocks();mocks.session.mockResolvedValue({id:"user",displayName:"Synthetic actor"});mocks.profile.mockResolvedValue(profile(["MONEY_CONTROL"]));mocks.read.mockResolvedValue({scope:"house",state:state(),revision:4});mocks.save.mockImplementation(async(_scope,s)=>({ok:true,document:{state:s,revision:5}}));});
 describe("Money action permissions and canonical persistence",()=>{

@@ -29,7 +29,7 @@ async function postUntimed(request:Request){try{
  if(body.action==="CREATE"?!(hasPermission(profile,"PAYMENT_REQUEST_CREATE")||hasPermission(profile,"MONEY_CONTROL")):!hasPermission(profile,"MONEY_CONTROL"))throw new PaymentActionError(`Permission required: ${body.action==="CREATE"?"PAYMENT_REQUEST_CREATE":"MONEY_CONTROL"}. Nothing was saved.`,403);
  const doc=await getSharedDocument("house");
  if(!doc||doc.revision!==body.expectedRevision)throw new PaymentActionError("Shared state changed. Nothing was saved. Refresh and review before retrying.",409);
- const result=applyPaymentAction(doc.state as Record<string,unknown>,body,profile,user.displayName);
+ const result=applyPaymentAction(doc.state as Record<string,unknown>,body,profile,user.displayName,user.id);
  const saved=await saveSharedDocument("house",result.state,doc.revision,user.displayName);
  if(!saved.ok)throw new PaymentActionError("Shared state changed. Nothing was saved. Refresh and review before retrying.",409);
  return reply({ok:true,revision:saved.document.revision,payments:result.state.payments,payment:result.payment});

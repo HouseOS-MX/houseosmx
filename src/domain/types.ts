@@ -36,7 +36,7 @@ export type CashRequestStatus="REQUESTED"|"APPROVED"|"CASH_RELEASED"|"SPENT"|"RE
 export interface CashRequest{id:string;requestor:string;purpose:string;amountRequested:number;cashReleased:number;receipts:number;cashReturned:number;status:CashRequestStatus;category:ExpenseCategory;source:"RECEPTION_DRAWER"|"BAR_DRAWER"|"PETTY_CASH";dueAt:string;}
 export interface CashReconciliation{released:number;receipts:number;returned:number;accounted:number;variance:number;}
 export type PaymentStatus="REQUESTED"|"REVIEWED"|"APPROVED"|"SCHEDULED"|"PAID"|"VERIFIED";
-export interface PaymentRecord{id:string;vendor:string;purpose:string;amount:number;owner:string;due:string;status:PaymentStatus;category?:ExpenseCategory;blocking?:boolean;proof?:string[];related?:string;factura?:"YES"|"NO"|"PENDING";}
+export interface PaymentRecord{id:string;vendor:string;purpose:string;amount:number;owner:string;due:string;status:PaymentStatus;category?:ExpenseCategory;blocking?:boolean;proof?:string[];related?:string;factura?:"YES"|"NO"|"PENDING";createdAt?:string;requester?:import('./payment-governance').PaymentActor;paidAt?:string;history?:import('./payment-governance').PaymentHistoryEntry[];evidence?:import('./payment-governance').PaymentEvidence[];verification?:import('./payment-governance').PaymentVerification;}
 export type GuestCaseStatus="OPEN"|"RECOVERY_IN_PROGRESS"|"WAITING_OPS"|"FOLLOW_UP_PENDING"|"RESOLVED";
 export type GuestFollowUpStatus="NOT_REQUIRED"|"DUE"|"COMPLETED";
 export type GuestOperationalOutcome="UNCONFIRMED"|"RESTORED"|"NOT_REQUIRED";
