@@ -2,6 +2,7 @@ import {cookies} from "next/headers";
 import {sessionUser} from "@/server/house-store";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {reconcileCloudbedsTodaySnapshot} from "@/server/cloudbeds-departures";
+import {cloudbedsFailureResponse} from "@/server/cloudbeds-request";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -16,6 +17,7 @@ export async function GET(){
     const data=reconcileCloudbedsTodaySnapshot(result.data);
     return Response.json({...data,sync:result.sync},{status:200,headers:{"cache-control":"no-store"}});
   }catch(error){
-    return Response.json({ok:false,source:"cloudbeds",error:error instanceof Error?error.message:"Cloudbeds snapshot failed."},{status:502,headers:{"cache-control":"no-store"}});
+    return cloudbedsFailureResponse(error,"Cloudbeds snapshot failed.")!;
   }
 }
+

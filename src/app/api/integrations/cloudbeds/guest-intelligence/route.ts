@@ -9,6 +9,7 @@ import {getCloudbedsBirthdayHorizon} from "@/server/cloudbeds-birthday-horizon";
 import {getBirthdayPartyContexts,getCloudbedsTravelPartySummary} from "@/server/cloudbeds-travel-party";
 import {calculateGuestDataCoverage,syncGuestDataCompletenessControl} from "@/server/guest-data-completeness-control";
 import {previewGuestFixturesAllowed} from "@/server/preview-guest-fixtures";
+import {cloudbedsFailureResponse} from "@/server/cloudbeds-request";
 
 export const runtime="nodejs";
  export const dynamic="force-dynamic";
@@ -75,6 +76,7 @@ export async function GET(){
    sync:result.sync,
   },{headers:{"cache-control":"no-store"}});
  }catch(error){
-  return Response.json({ok:false,error:error instanceof Error?error.message:"Guest intelligence unavailable."},{status:502,headers:{"cache-control":"no-store"}});
+  return cloudbedsFailureResponse(error,"Guest intelligence unavailable.")!;
  }
 }
+

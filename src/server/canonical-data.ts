@@ -39,6 +39,7 @@ type CanonicalOptions<T>={
 };
 
 const scopeFor=(domain:string,propertyId:string)=>`canonical:${propertyId}:${domain}`;
+const inFlightRefreshes=new Map<string,Promise<CanonicalResult<unknown>>>();
 const stored=<T>(value:unknown):StoredCanonical<T>|null=>{
   if(!value||typeof value!=="object"||Array.isArray(value))return null;
   const row=value as Partial<StoredCanonical<T>>;
@@ -55,7 +56,10 @@ export async function getCanonicalData<T>(options:CanonicalOptions<T>):Promise<C
     return{data:cached.data,sync:{domain:options.domain,source:options.source,scope,revision:current?.revision||0,syncedAt:cached.syncedAt,serviceDate:cached.serviceDate,freshness:"LIVE",ageMs:age(cached),attempts:cached.attempts}};
   }
 
-  let attempts=0;
+  const pending=inFlightRefreshes.get(scope);
+  if(pending)return pending as Promise<CanonicalResult<T>>;
+
+  const refresh=(async():Promise<CanonicalResult<T>>=>{let attempts=0;
   try{
     const value=await withRetry(async()=>{attempts+=1;return options.loader();},{attempts:3,baseDelayMs:180,maxDelayMs:1400});
     const syncedAt=new Date().toISOString();
@@ -80,6 +84,9 @@ export async function getCanonicalData<T>(options:CanonicalOptions<T>):Promise<C
     }
     throw error;
   }
+  })();
+  inFlightRefreshes.set(scope,refresh as Promise<CanonicalResult<unknown>>);
+  try{return await refresh;}finally{if(inFlightRefreshes.get(scope)===refresh)inFlightRefreshes.delete(scope);}
 }
 
 export async function canonicalStatus(domain:string,propertyId:string){
@@ -87,3 +94,4 @@ export async function canonicalStatus(domain:string,propertyId:string){
   if(!value)return{domain,scope,revision:doc?.revision||0,syncedAt:null,serviceDate:null,ageMs:null};
   return{domain,scope,revision:doc?.revision||0,syncedAt:value.syncedAt,serviceDate:value.serviceDate,ageMs:age(value),source:value.source,attempts:value.attempts};
 }
+
