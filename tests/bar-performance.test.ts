@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {barWeekGoal,BAR_DAILY_AVERAGE_TARGET_MXN,BAR_WEEKLY_TARGET_MXN} from "@/domain/bar-performance";
+import {barWeekGoal,confirmedBarWeekFacts,BAR_DAILY_AVERAGE_TARGET_MXN,BAR_WEEKLY_TARGET_MXN} from "@/domain/bar-performance";
 
 describe("Bar weekly sales target",()=>{
  it("uses a 17K daily average and 119K Monday-Sunday weekly target",()=>{
@@ -35,4 +35,20 @@ describe("Bar weekly sales target",()=>{
   expect(goal.closedDayAverage).toBeNull();
   expect(goal.gapToTarget).toBeNull();
  });
+});
+
+it("keeps independently confirmed closed days visible when the live day is stale",()=>{
+ const result=confirmedBarWeekFacts([
+  {status:"COMPLETE",revenue:10_105,orders:115},
+  {status:"COMPLETE",revenue:7_033,orders:71},
+  {status:"INCOMPLETE",revenue:0,orders:0},
+ ]);
+ expect(result).toEqual({revenue:17_138,orders:186,averageOrder:17_138/186,days:2});
+});
+
+it("does not turn stale or unavailable days into confirmed zero",()=>{
+ expect(confirmedBarWeekFacts([
+  {status:"INCOMPLETE",revenue:0,orders:0},
+  {status:"UNAVAILABLE",revenue:null,orders:null},
+ ])).toEqual({revenue:null,orders:null,averageOrder:null,days:0});
 });
