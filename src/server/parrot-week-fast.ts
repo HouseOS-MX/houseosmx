@@ -43,7 +43,8 @@ export async function getFastParrotWeekSnapshot():Promise<ParrotWeekSnapshot>{
       const previousDate=shiftDate(date,-7),previousArchive=archive.get(previousDate),cachedPrevious=null;
       const previousRevenue=previousArchive?(live?previousArchive.revenueThrough(local.time):previousArchive.revenue):cachedPrevious;
       const previousVsPct=previousRevenue!==null&&previousRevenue>0?round((numbers.revenue-previousRevenue)/previousRevenue*100):null;
-      return{date,day:weekday(date),status:live?(today?.coverage.truncated?"INCOMPLETE":"LIVE"):"COMPLETE",sourceStatus:live?(today?.coverage.truncated?"Intraday feed truncated":today?.freshness==="LIVE"?"Live intraday Parrot":"Cached intraday Parrot - stale"):"Full-day Parrot archive",revenue:numbers.revenue,grossSales:numbers.grossSales,discounts:numbers.discounts,orders:numbers.orders,itemsSold:numbers.itemsSold,averageOrder:numbers.averageOrder,previousRevenue,previousVsPct};
+      const liveComplete=Boolean(today&&today.freshness==="LIVE"&&!today.coverage.truncated);
+      return{date,day:weekday(date),status:live?(liveComplete?"LIVE":"INCOMPLETE"):"COMPLETE",sourceStatus:live?(today?.coverage.truncated?"Intraday feed truncated":today?.freshness==="LIVE"?"Live intraday Parrot":today?.freshness==="STALE"||fallback?"Cached intraday Parrot · stale":"Live source unavailable"):"Full-day Parrot archive",revenue:numbers.revenue,grossSales:numbers.grossSales,discounts:numbers.discounts,orders:numbers.orders,itemsSold:numbers.itemsSold,averageOrder:numbers.averageOrder,previousRevenue,previousVsPct};
     });
 
     const elapsed=days.slice(0,elapsedDays),available=elapsed.filter(day=>day.status==="COMPLETE"||day.status==="LIVE"),currentComplete=available.length===elapsedDays;

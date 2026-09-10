@@ -3,6 +3,7 @@ import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {APAPACHO_PARROT_STORES} from "@/server/parrot";
 import {releaseSharedRefreshLease,tryAcquireSharedRefreshLease,waitForSharedSnapshot} from "@/server/shared-refresh-lease";
 import {beerNamesFromInventoryState,hourlyBeerOther,type BarHourlyDrinkMix} from "@/domain/bar-drink-mix";
+import {isClosedParrotSnapshot} from "@/server/parrot-date-coverage";
 
 const API_BASE="https://api.parrot.rest/external";
 const SECRET_NAME="houseos_parrot_api_key";
@@ -111,12 +112,12 @@ export function normalizeParrotSoldItems(input:{date:string;asOf:string;orders:J
 export async function getParrotSoldItemsReport(date:string):Promise<ParrotSoldItemsReport>{
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Parrot sold-items date must be YYYY-MM-DD.");
   const now=new Date(),today=mexicoDate(now);if(date>today)throw new Error("Parrot sold items cannot be requested for a future service date.");
-  const scope=`parrot-report-items-${date}`,document=await getSharedDocument(scope),existing=cached(document?.state,date),ttl=date===today?TODAY_TTL_MS:HISTORICAL_TTL_MS;
-  if(existing&&Date.now()-new Date(existing.asOf).getTime()<ttl)return existing;
+  const historical=date<today,scope=`parrot-report-items-${date}`,document=await getSharedDocument(scope),existing=cached(document?.state,date),cacheEligible=!historical||Boolean(existing&&isClosedParrotSnapshot(date,existing.asOf,now)),ttl=historical?HISTORICAL_TTL_MS:TODAY_TTL_MS;
+  if(existing&&cacheEligible&&Date.now()-new Date(existing.asOf).getTime()<ttl)return existing;
   const lease=await tryAcquireSharedRefreshLease(scope,REFRESH_LEASE_MS);
   if(!lease.acquired){
-    if(existing)return{...existing,freshness:"STALE",warning:"Parrot sold-item refresh is already in progress. Showing the last successful House OS snapshot."};
-    const concurrent=await waitForSharedSnapshot(scope,value=>cached(value,date));if(concurrent)return concurrent;
+    if(existing&&cacheEligible)return{...existing,freshness:"STALE",warning:"Parrot sold-item refresh is already in progress. Showing the last successful House OS snapshot."};
+    const concurrent=await waitForSharedSnapshot(scope,value=>{const next=cached(value,date);return next&&(!historical||isClosedParrotSnapshot(date,next.asOf,now))?next:null});if(concurrent)return concurrent;
     throw new Error("Parrot sold-item initial sync is already in progress. Try again in a moment.");
   }
   try{
@@ -126,9 +127,9 @@ export async function getParrotSoldItemsReport(date:string):Promise<ParrotSoldIt
     const orders=await paged("/v1/orders",startTimestamp,endTimestamp),items=await paged("/v2/order-items",startTimestamp,endTimestamp);
     const snapshot=normalizeParrotSoldItems({date,asOf:new Date().toISOString(),orders:orders.rows,items:items.rows,truncated:orders.truncated||items.truncated,rateLimitRemaining:items.rateLimitRemaining??orders.rateLimitRemaining,inventoryBeerNames});
     const latest=await getSharedDocument(scope),saved=await saveSharedDocument(scope,snapshot,latest?.revision||0,"SYSTEM · Parrot report items sync");if(saved.ok)return snapshot;
-    const concurrent=await getSharedDocument(scope);return cached(concurrent?.state,date)||snapshot;
+    const concurrent=cached((await getSharedDocument(scope))?.state,date);return concurrent&&(!historical||isClosedParrotSnapshot(date,concurrent.asOf,now))?concurrent:snapshot;
   }catch(error){
-    if(existing)return{...existing,freshness:"STALE",warning:`Parrot item refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};
+    if(existing&&cacheEligible)return{...existing,freshness:"STALE",warning:`Parrot item refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};
     throw error;
   }finally{await releaseSharedRefreshLease(lease)}
 }
