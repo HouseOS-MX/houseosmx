@@ -28,7 +28,13 @@ export async function getFastParrotTodaySnapshot():Promise<ParrotTodaySnapshot>{
   const now=new Date(),local=localParts(now),scope=`parrot-sales-${local.date}`,document=await getSharedDocument(scope),existing=cached(document?.state,local.date);
   if(existing&&Date.now()-new Date(existing.asOf).getTime()<CACHE_MS)return existing;
   const lease=await tryAcquireSharedRefreshLease(scope,LEASE_MS);
-  if(!lease.acquired){if(existing)return{...existing,freshness:"STALE",warning:"Live Parrot refresh is already running; showing the last House OS snapshot."};const concurrent=await waitForSharedSnapshot(scope,value=>cached(value,local.date),5000);if(concurrent)return concurrent;throw new Error("Parrot live sync is still starting.")}
+  if(!lease.acquired){
+    const existingAsOf=existing?Date.parse(existing.asOf):Number.NEGATIVE_INFINITY;
+    const concurrent=await waitForSharedSnapshot(scope,value=>{const next=cached(value,local.date);return next&&Date.parse(next.asOf)>existingAsOf?next:null},5000);
+    if(concurrent)return concurrent;
+    if(existing)return{...existing,freshness:"STALE",warning:"Live Parrot refresh is still running; showing the last House OS snapshot."};
+    throw new Error("Parrot live sync is still starting.");
+  }
   try{
     const start=`${local.date}T00:00:00-06:00`,end=`${local.date}T${local.time}-06:00`,asOf=new Date().toISOString();
     const [orders,items]=await Promise.all([paged("/v1/orders",start,end),paged("/v2/order-items",start,end)]);

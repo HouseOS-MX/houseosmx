@@ -18,6 +18,20 @@ export type BarWeekGoal={
   remainingDailyNeeded:number|null;
 };
 
+type EligibleBarDay={
+  status:"COMPLETE"|"LIVE"|"FUTURE"|"UNAVAILABLE"|"INCOMPLETE";
+  revenue:number|null;
+  orders:number|null;
+};
+
+export function confirmedBarWeekFacts(days:EligibleBarDay[]){
+  const eligible=days.filter(day=>(day.status==="COMPLETE"||day.status==="LIVE")&&day.revenue!==null&&day.orders!==null);
+  if(!eligible.length)return{revenue:null,orders:null,averageOrder:null,days:0};
+  const revenue=eligible.reduce((sum,day)=>sum+(day.revenue??0),0);
+  const orders=eligible.reduce((sum,day)=>sum+(day.orders??0),0);
+  return{revenue,orders,averageOrder:orders>0?revenue/orders:revenue===0?0:null,days:eligible.length};
+}
+
 export function barWeekGoal(input:{
   currentRevenue:number|null;
   closedRevenue:number|null;
