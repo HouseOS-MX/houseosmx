@@ -1,4 +1,4 @@
-import {cloudbedsFetch} from "@/server/cloudbeds-request";
+import {cloudbedsFetch,cloudbedsMalformedResponse} from "@/server/cloudbeds-request";
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
 const V12_API_BASE="https://api.cloudbeds.com/api/v1.2";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -188,7 +188,7 @@ async function request(endpoint:string,params:Record<string,string|number|boolea
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12000);
   try{
     const response=await cloudbedsFetch(url,{cache:"no-store",signal:controller.signal,headers:{accept:"application/json","x-api-key":apiKey}});
-    const text=await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{payload=null}
+    const text=await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{throw cloudbedsMalformedResponse(`Cloudbeds ${endpoint} returned malformed JSON.`)}
     if(!response.ok){const r=record(payload);const message=str(r,["message","error","error_description","detail"])||`Cloudbeds ${endpoint} failed (${response.status}).`;throw new Error(message)}
     return payload;
   }finally{clearTimeout(timer)}
@@ -262,3 +262,4 @@ export async function getCloudbedsTodaySnapshot():Promise<CloudbedsTodaySnapshot
 
   return{ok:true,source:"cloudbeds",property:{id:PROPERTY_ID,name:PROPERTY_NAME},date,asOf:new Date().toISOString(),counts:{arrivals:arrivals.length,departures:departures.length,arrivalUnits,pendingArrivalUnits,departureUnits,pendingDepartureUnits,inHouseReservations:inHouse.length,inHouseGuests,occupiedUnits,availableUnits,bookedUnits,configuredBedCapacity:CONFIGURED_BED_CAPACITY,liveRoomUnits:physicalRooms.length,occupancyPct,occupancyEstimated,housekeepingAvailable,dirtyUnits,vacantDirtyUnits},arrivals,departures,inHouse,rooms:physicalRooms,housekeeping};
 }
+
