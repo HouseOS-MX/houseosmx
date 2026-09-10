@@ -20,7 +20,7 @@ export function BarHourlyMixChart({rows}: {rows:BarHourlyDrinkMix[]}){
       </div>
       <b style={{font:"9px var(--mono)"}}>{peak?`PEAK ${peak.hour} · ${peak.beer+peak.other} ITEMS`:"PEAK —"}</b>
     </div>
-    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Hourly drinks sold: beer compared with everything else" style={{width:"100%",height:"auto",display:"block",overflow:"visible"}}>
+    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Hourly active Parrot sold-item quantities: beer compared with everything else" style={{width:"100%",height:"auto",display:"block",overflow:"visible"}}>
       {grid.map(step=>{const gy=top+plotHeight-step*plotHeight;return <g key={step}><line x1={left} x2={width-right} y1={gy} y2={gy} stroke="var(--line)" strokeWidth="1"/><text x={left-8} y={gy+3} textAnchor="end" fill="var(--muted)" fontSize="8" fontFamily="var(--mono)">{Math.round(maxValue*step)}</text></g>})}
       <polyline points={points("other")} fill="none" stroke="var(--ink)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"/>
       <polyline points={points("beer")} fill="none" stroke="var(--green)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round"/>

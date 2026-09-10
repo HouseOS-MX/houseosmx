@@ -11,7 +11,7 @@ let calls:URL[];
 beforeEach(()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-09-08T08:00:00Z'));
  vi.stubEnv('SUPABASE_URL','https://synthetic.invalid');vi.stubEnv('SUPABASE_SECRET_KEY','sb_secret_synthetic');
- data=barReportingFixture();calls=[];state.docs.clear();state.today.coverage.truncated=false;
+ data=barReportingFixture();calls=[];state.docs.clear();state.today.coverage.truncated=false;state.today.freshness='LIVE';
  vi.stubGlobal('fetch',vi.fn(async(input:string)=>{
   const u=new URL(input);calls.push(u);const rows=u.pathname.endsWith('parrot_history_sync_runs')?data.syncs:u.pathname.endsWith('parrot_orders_history')?data.orders:data.items;
   const offset=Number(u.searchParams.get('offset')),limit=Number(u.searchParams.get('limit'));
@@ -41,6 +41,13 @@ it('reconciles completed coverage on refresh and preserves current-day intraday 
  expect(result.days[1]).toMatchObject({status:'LIVE',revenue:60});expect(result.summary.closedRevenue).toBe(10105);
  expect(result.summary.lastFullWeekRevenue).toBe(102490);
  vi.setSystemTime(new Date('2026-09-08T08:02:00Z'));expect((await getFastParrotWeekSnapshot()).days).toEqual(result.days);
+});
+it('does not count a stale intraday zero as a live confirmed zero',async()=>{
+ state.today={...state.today,freshness:'STALE'};
+ const result=await getFastParrotWeekSnapshot();
+ expect(result.days[1]).toMatchObject({status:'INCOMPLETE',sourceStatus:'Cached intraday Parrot · stale',revenue:60});
+ expect(result.summary).toMatchObject({revenue:null,availableElapsedDays:1});
+ expect(result.freshness).toBe('PARTIAL');
 });
 it('does not certify intraday or mismatched sync runs',async()=>{
  data.syncs.at(-1)!.completed_at='2026-09-07T20:00:00Z';expect((await getArchivedParrotDays('2026-08-31','2026-09-07')).has('2026-09-07')).toBe(false);

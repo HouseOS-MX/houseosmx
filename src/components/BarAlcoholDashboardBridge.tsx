@@ -26,5 +26,5 @@ export function BarAlcoholDashboardBridge(){
   return()=>{disposed=true;if(frame)window.cancelAnimationFrame(frame);setHost(current=>{current?.remove();return null})};
  },[pathname]);
  if(!host||pathname!=="/operations/bar")return null;
- return createPortal(<section className="card"><BarAlcoholProfitPanel date={state.operatingDate} heading="Today · bar sales + beer / alcohol profit" showHourly/></section>,host);
+ return createPortal(<section className="card"><BarAlcoholProfitPanel date={state.operatingDate} heading={`Operating day ${state.operatingDate} · bar sales + beer / alcohol profit`} showHourly/></section>,host);
 }
