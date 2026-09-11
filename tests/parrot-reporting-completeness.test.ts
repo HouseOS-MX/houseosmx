@@ -39,6 +39,7 @@ it('ignores old COMPLETE cache and intraday daily cache when full-day sync is ab
 it('reconciles completed coverage on refresh and preserves current-day intraday semantics',async()=>{
  const result=await getFastParrotWeekSnapshot();expect(result.days[0]).toMatchObject({status:'COMPLETE',revenue:10105,orders:115,itemsSold:196});
  expect(result.days[1]).toMatchObject({status:'LIVE',revenue:60});expect(result.summary.closedRevenue).toBe(10105);
+ expect(result.paceModel).toMatchObject({basis:'GENERAL_COMPLETED_PARROT_DAYS',sampleDays:8,firstDate:'2026-08-31',lastDate:'2026-09-07'});
  expect(result.summary.lastFullWeekRevenue).toBe(102490);
  vi.setSystemTime(new Date('2026-09-08T08:02:00Z'));expect((await getFastParrotWeekSnapshot()).days).toEqual(result.days);
 });
