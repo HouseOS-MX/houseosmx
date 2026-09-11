@@ -74,7 +74,13 @@ Manual-derived templates are stored separately from policy. Templates that can i
 
 ## Next execution layer
 
-The data pack is the first integration boundary. The next engineering step is to bind approved policy to source truth one workflow at a time:
+This section is retained as the original integration roadmap. It is not the current implementation status. Current Production now includes canonical Requirements for the implemented source-backed workflows, current-obligation carry-forward, permission-controlled Requirement detail and Handover links.
+
+Handover summarizes relevant current Requirements. It does not copy their facts into a separate shift record. Transfer keeps the original Requirement, clocks, blockers, dependencies, evidence and history, and the outgoing owner remains accountable until explicit acceptance. Missing source coverage is shown as incomplete rather than as an empty, complete handover.
+
+Front Desk drawer blind count remains truthfully unavailable until opening cash, custody, movement, denomination count and reconciliation policy are established. Cash Requests alone do not replace drawer control.
+
+The original roadmap was:
 
 1. Cloudbeds unresolved arrival → No-show Requirement
 2. Cloudbeds checked-in departure after checkout → Late-checkout Requirement
@@ -84,4 +90,4 @@ The data pack is the first integration boundary. The next engineering step is to
 6. Guest case “Bed Bugs” → room containment → treatment work → verified reopening
 7. Financial close → reconciliation evidence → variance exception
 
-No workflow above should be activated from manual prose alone. Each must bind to a published Standard with explicit policy fields.
+No workflow above should be activated from manual prose alone. Each must bind to a published Standard with explicit policy fields. Where a workflow has since been implemented, its current code, published Standard and canonical Requirement state supersede this roadmap text.

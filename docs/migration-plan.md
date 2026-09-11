@@ -1,6 +1,8 @@
-# Migration from Level 3.11 Prototype
+# Migration from Level 3.11 Prototype — historical plan
 
-Level 3.11 is frozen as the behavioral reference. The refactor should migrate behavior in vertical slices rather than attempting a one-shot rewrite.
+**Status:** Superseded as a current implementation checklist. Production has completed the managed-storage migration and implements the primary Cloudbeds, Parrot, Front Desk, Housekeeping, Handover, Guest Care and Money operating paths. Use `docs/architecture.md` and `docs/house-os-v1-completion-checklist.md` for current Production behavior and readiness.
+
+Level 3.11 remains frozen reference material. The phases below record the original migration sequence; they are not current open requirements.
 
 ## Phase 1 — Foundation (this repository)
 

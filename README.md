@@ -1,25 +1,21 @@
 # House OS
 
-House OS is a configurable hospitality operating system. The code defines reusable operating primitives; each property defines its own rooms, standards, events, roles, thresholds and workflows; live data determines what requires attention now.
+House OS is a configurable hospitality operating system. Code defines reusable operating capabilities; each property defines its standards and workflows; authoritative sources determine what is true now.
 
-This repository is the first refactored codebase derived from the House OS Level 3.11 prototype.
+## Current Production architecture
 
-## Current status
+Production uses managed Supabase storage with authenticated, permission-controlled House OS workflows. Current Production capabilities include:
 
-**v0.1 foundation / live integrations in progress**
+- Cloudbeds-backed reservations, guests, occupancy, room/bed assignments, turnover and financial reporting;
+- Parrot-backed LIVE and closed-day Bar reporting with explicit completeness and freshness states;
+- canonical Requirements, evidence, verification, Guest Care, Front Desk, Housekeeping and Handover;
+- governed Payment and Cash workflows with revision checks and retained audit history;
+- immutable Daily Brief records and independent 07:00 operational-reporting checkpoints;
+- an immutable Apapacho historical-financial reference, kept separate from current financial authority.
 
-- Next.js + TypeScript application structure
-- Reusable House OS design system
-- Apapacho represented as property configuration rather than hard-coded page logic
-- Typed domain models for rooms, tasks, outcomes, verification, events, cash and expense classification
-- Core operating rules implemented as pure domain functions
-- Live Cloudbeds operations integration for reservations, rooms, housekeeping and occupancy
-- Cloudbeds financial pulse for posted revenue, collections, refunds and payment mix when Accounting API authorization is available
-- Shared House OS work state for housekeeping execution and independent verification
-- Initial PostgreSQL/Supabase schema migration
-- Integration boundaries documented for Cloudbeds, Parrot and Diamo
+Production remains in functional **DEVELOPMENT** operating mode. Current obligations remain operationally visible, while accountability and escalation remain observational until field evidence and pending operating policy are complete.
 
-The Level 3.11 HTML prototype remains the behavioral reference while modules are migrated into the codebase.
+See [docs/architecture.md](docs/architecture.md) for the canonical Production architecture and current limitations.
 
 ## Run locally
 
@@ -36,18 +32,24 @@ Canonical repository: https://github.com/houseosmx/houseosmx
 
 ## Architecture rule
 
-> Code defines capabilities. Properties define standards and workflows. Live data defines what needs to happen now.
+> Code defines capabilities. Properties define standards and workflows. Authoritative sources define current facts.
 
-See `docs/architecture.md` and `docs/migration-plan.md` before adding new modules.
+Read `docs/architecture.md`, `docs/migration-plan.md` and the relevant workflow document before changing a source, permission, persistence or verification boundary.
 
-## Cloudbeds credentials
+## Source authority
 
-Operational PMS reads use the server-only `CLOUDBEDS_API_KEY`. The Accounting API uses OAuth/Bearer authentication; prefer `CLOUDBEDS_ACCOUNTING_TOKEN` (or `CLOUDBEDS_ACCESS_TOKEN`) for financial reads. Secrets must never use a `NEXT_PUBLIC_` prefix.
+- Cloudbeds operational reads use server-only credentials and remain authoritative for PMS truth.
+- Cloudbeds Accounting remains authoritative for posted PMS collection and refund facts where connected.
+- Parrot remains authoritative for Bar/POS facts.
+- House OS owns its governed Requirements, actions, evidence, verification, Money state, Handover and audit history.
+- Historical reporting records never replace current operational authority.
+
+Secrets must never use a public client prefix unless the value is explicitly designed to be public. Preview credentials and synthetic sources must remain isolated from Production.
 
 ## Expense taxonomy
 
-The complete supplied Level 1 → Level 2 → Level 3 classification is stored in `src/config/expense-taxonomy.ts`. Staff-facing workflows should select Level 3 and derive Level 1/2 automatically. Accounting treatment remains a separate concern from operational classification.
+The supplied Level 1 → Level 2 → Level 3 classification is stored in `src/config/expense-taxonomy.ts`. Staff workflows select Level 3 and derive Level 1/2. Accounting treatment remains separate from operational classification.
 
 ## Frozen prototype
 
-The exact Level 3.11 HTML reference is preserved under `reference/house-os-level-3-11.html`. It is reference material, not the production implementation.
+The exact Level 3.11 HTML reference is preserved under `reference/house-os-level-3-11.html`. It is historical reference material, not the Production implementation.
