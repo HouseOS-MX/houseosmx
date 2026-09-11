@@ -7,6 +7,7 @@ vi.mock('@/server/house-store',()=>({getSharedDocumentRaw:async()=>mocks.doc,sav
 vi.mock('@/server/operating-mode',()=>({readOperatingMode:async()=>({state:{mode:'DEVELOPMENT'}})}));
 vi.mock('@/server/audit-ledger',()=>({appendAuditLedger:async()=>{},changedTopLevelKeys:()=>['operatingDate']}));
 vi.mock('@/server/published-daily-house-brief',()=>({publishDailyBrief:mocks.publish,readPublishedDailyBrief:mocks.existing}));
+vi.mock('@/server/operational-reporting-daily',()=>({captureOperationalReportingCheckpoint:async()=>({status:'COMPLETE',checkpoint:{operatingDate:'2026-09-08'}})}));
 import {runMorningCycle,briefPublicationWindowOpen} from '@/server/morning-cycle';
 const row=(id:string,createdAt:string)=>({id,source:'CLOUDBEDS',sourceRef:id,createdAt,policy:{}} as Requirement);
 const current=row('current','2026-09-08T12:50:00Z'),obsolete=row('obsolete','2026-09-07T15:00:00Z'),newWork=row('new','2026-09-08T13:01:00Z');

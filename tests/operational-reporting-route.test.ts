@@ -1,0 +1,12 @@
+import {beforeEach,expect,it,vi} from "vitest";
+const mocks=vi.hoisted(()=>({session:vi.fn(),allowed:vi.fn(),read:vi.fn()}));
+vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic-session"})})}));
+vi.mock("@/server/house-store",()=>({sessionUser:mocks.session}));
+vi.mock("@/server/access-control",()=>({userHasPermissionResolved:mocks.allowed,permissionDenied:(permission:string)=>Response.json({ok:false,error:`Permission required: ${permission}.`},{status:403})}));
+vi.mock("@/server/operational-reporting-daily",()=>({readOperationalReportingRange:mocks.read}));
+import {GET} from "@/app/api/reports/operational-daily/route";
+const request=(query:string)=>GET(new Request(`http://localhost/api/reports/operational-daily${query}`));
+beforeEach(()=>{vi.clearAllMocks();mocks.session.mockResolvedValue({id:"REPORTER"});mocks.allowed.mockResolvedValue(true);mocks.read.mockResolvedValue({days:[],missingDates:[]});});
+it("requires an authenticated reporting reader",async()=>{mocks.session.mockResolvedValue(null);expect((await request("?date=2026-09-11")).status).toBe(401);mocks.session.mockResolvedValue({id:"REPORTER"});mocks.allowed.mockResolvedValue(false);expect((await request("?date=2026-09-11")).status).toBe(403);expect(mocks.read).not.toHaveBeenCalled();});
+it("supports one date and a date range",async()=>{expect((await request("?date=2026-09-11")).status).toBe(200);expect(mocks.read).toHaveBeenLastCalledWith("2026-09-11","2026-09-11");await request("?startDate=2026-09-09&endDate=2026-09-11");expect(mocks.read).toHaveBeenLastCalledWith("2026-09-09","2026-09-11");});
+it("returns invalid ranges without touching history",async()=>{mocks.read.mockRejectedValue(new Error("The reporting date range is invalid."));const response=await request("?startDate=2026-09-12&endDate=2026-09-11");expect(response.status).toBe(400);expect(await response.json()).toMatchObject({ok:false,error:"The reporting date range is invalid."});});
