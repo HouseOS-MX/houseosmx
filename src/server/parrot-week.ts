@@ -3,6 +3,7 @@ import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {APAPACHO_PARROT_STORES} from "@/server/parrot";
 import {releaseSharedRefreshLease,tryAcquireSharedRefreshLease,waitForSharedSnapshot} from "@/server/shared-refresh-lease";
 import {operatingWeek} from "@/domain/operating-week";
+import type {BarPaceModel} from "@/domain/bar-live-pace";
 
 const API_BASE="https://api.parrot.rest/external";
 const SECRET_NAME="houseos_parrot_api_key";
@@ -19,6 +20,7 @@ export type ParrotWeekSnapshot={
   week:{weekNumber:number;weekYear:number;monday:string;sunday:string;label:string};
   summary:{revenue:number|null;grossSales:number|null;discounts:number|null;orders:number|null;itemsSold:number|null;averageOrder:number|null;bestDay:string|null;bestDayRevenue:number|null;samePointLastWeekRevenue:number|null;vsSamePointLastWeekPct:number|null;lastFullWeekRevenue:number|null;elapsedDays:number;availableElapsedDays:number;closedRevenue:number|null;closedDays:number;closedDaysAvailable:number};
   days:ParrotWeekDay[];
+  paceModel?:BarPaceModel|null;
   comparison:{monday:string;sunday:string;through:string;label:string};
   coverage:{ordersFetched:number;itemsFetched:number;previousWeekOrdersFetched:number;currentDaysAvailable:number;previousDaysAvailable:number;truncated:boolean;rateLimitRemaining:number|null};
 };
