@@ -51,6 +51,9 @@ it('does not count a stale intraday zero as a live confirmed zero',async()=>{
  expect(result.freshness).toBe('PARTIAL');
 });
 it('does not certify intraday or mismatched sync runs',async()=>{
+ data.orders=data.orders.filter(row=>row.service_date==='2026-09-07');
+ data.items=data.items.filter(row=>row.service_date==='2026-09-07');
+ data.syncs=data.syncs.filter(row=>row.sync_date==='2026-09-07');
  data.syncs.at(-1)!.completed_at='2026-09-07T20:00:00Z';expect((await getArchivedParrotDays('2026-08-31','2026-09-07')).has('2026-09-07')).toBe(false);
  data.syncs.at(-1)!.completed_at='invalid';expect((await getArchivedParrotDays('2026-08-31','2026-09-07')).has('2026-09-07')).toBe(false);
  data.syncs.at(-1)!.completed_at='2026-09-08T06:00:00Z';data.syncs.at(-1)!.orders_seen++;
