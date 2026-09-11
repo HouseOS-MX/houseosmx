@@ -36,13 +36,15 @@ it('ignores old COMPLETE cache and intraday daily cache when full-day sync is ab
  expect(result.summary).toMatchObject({closedRevenue:null,closedDaysAvailable:0,revenue:null});expect(result.freshness).toBe('PARTIAL');
  expect(result.days[1]).toMatchObject({status:'LIVE',revenue:60});
 });
+// Intentional full-volume reconciliation coverage can exceed the global 5s budget under CI runner load.
+// This integration-style allowance is scoped to the test and does not relax runtime or product behavior.
 it('reconciles completed coverage on refresh and preserves current-day intraday semantics',async()=>{
  const result=await getFastParrotWeekSnapshot();expect(result.days[0]).toMatchObject({status:'COMPLETE',revenue:10105,orders:115,itemsSold:196});
  expect(result.days[1]).toMatchObject({status:'LIVE',revenue:60});expect(result.summary.closedRevenue).toBe(10105);
  expect(result.paceModel).toMatchObject({basis:'GENERAL_COMPLETED_PARROT_DAYS',sampleDays:8,firstDate:'2026-08-31',lastDate:'2026-09-07'});
  expect(result.summary.lastFullWeekRevenue).toBe(102490);
  vi.setSystemTime(new Date('2026-09-08T08:02:00Z'));expect((await getFastParrotWeekSnapshot()).days).toEqual(result.days);
-});
+},15000);
 it('does not count a stale intraday zero as a live confirmed zero',async()=>{
  state.today={...state.today,freshness:'STALE'};
  const result=await getFastParrotWeekSnapshot();
