@@ -1,71 +1,63 @@
-# House OS v1 completion checklist
+# House OS Production readiness register
 
-This checklist is the working backbone for v1. The operating rule is strict: **real connected data or Not available yet. No fake production information.**
+This register reflects Production at `631d34f51d0900e80e7e8cd3252c33c0aa78cfcc`. It replaces the older page-completion checklist, which mixed implemented capability, policy decisions and field acceptance.
 
-## Foundation
-- [x] Cloudbeds PMS live operational source
-- [x] Cloudbeds Accounting connected
-- [x] Cloudbeds reporting parity for occupancy, ADR and RevPAR
-- [x] Canonical Cloudbeds revenue reporting path
-- [x] System-wide source registry / truth rule
-- [x] Master-access + role-permission architecture scaffold
-- [x] Bind permissions to authenticated individual users after hierarchy is approved
-- [x] Enforce permissions at navigation, route and API levels
-- [ ] Audit every production-facing module for seed/simulation/placeholder values
-- [ ] Standardize empty state: `Not available yet` + expected source
+The operating rule remains: **authoritative connected data or an explicit unavailable/incomplete state. Never fake Production information.**
 
-## Owner / finance
-- [ ] Financial Health: yesterday / today / tomorrow structure
-- [ ] Financial Health: historical date / period search
-- [ ] Financial Health: Excel export
-- [ ] Financial Health: monthly expense total + expense categories
-- [ ] Financial Health: simplified P&L using only connected sources
-- [x] Today’s Financial Pulse remains day-specific
-- [ ] Outstanding balances
-- [ ] Deposits / advance-payment liability
-- [ ] Real booking-channel mix from Cloudbeds sources only
-- [ ] No hard-coded OTA/channel names; show only channels actually returned for the property
-- [ ] Cross-property owner reporting
+## Current Production behavior
 
-## Guest intelligence
-- [ ] Birthday in the House alert from authoritative guest DOB/profile data
-- [ ] Birthday alert in Daily Briefing / owner-relevant attention layer
-- [ ] Suggested birthday action without auto-creating unsupported facts
-- [ ] Returning guest recognition
-- [ ] Anniversary / meaningful-stay moments if authoritative data exists
-- [ ] Parrot integration for guest communications intelligence
+- [x] Managed Supabase storage and authenticated user sessions
+- [x] Permission enforcement at navigation, route and server-write boundaries
+- [x] Cloudbeds PMS operational source and canonical property/domain caches
+- [x] Cloudbeds Accounting financial pulse where source authorization permits
+- [x] Same-runtime Cloudbeds refresh coalescing with structured failure categories
+- [x] Parrot LIVE and paginated closed-day reporting with explicit source eligibility
+- [x] Bar targets: MX$17,000 daily and MX$119,000 weekly
+- [x] Source-backed Bar live pace with ON PACE / WATCH / AT RISK / NOT ESTABLISHED
+- [x] Canonical Requirements, Guest Care, Housekeeping, Front Desk work and verification boundaries
+- [x] Handover as a retained-current-Requirement projection with canonical links and coverage warnings
+- [x] Payment lifecycle, category, audit history, evidence references and server-side Money authority
+- [x] Cash Requests kept separate from Payment and drawer reconciliation
+- [x] Immutable Daily Brief publication
+- [x] Independent 07:00 daily operational-reporting checkpoint and permission-controlled range query
+- [x] Historical financial workbook reference: 7 direct + 2 derived = 9 measures
+- [x] One reviewed Production historical source retained with provenance; ongoing import disabled without a bounded permit
 
-## Integrations
-- [ ] Parrot production connection and field mapping
-- [ ] Diamo production access; until then show Not available yet
-- [ ] Integration health / freshness registry exposed in UI where useful
-- [ ] Source lineage for every management metric
+## Current limitations
 
-## Module completion sequence
-Backbone first. Then use the system in real operations. Then perform a deliberate module-by-module polish pass driven by observed friction.
+- [ ] Cross-runtime Cloudbeds refresh coalescing; current coalescing is process-local
+- [ ] Complete Cloudbeds source reliability evidence from real Front Desk shifts
+- [ ] Resolution of current-obligation review debt and timestamp-readiness diagnostics
+- [ ] Complete Handover coverage when a required source/projection is unavailable
+- [ ] Governed drawer opening, custody, denomination count and reconciliation workflow
+- [ ] Proven workbook-to-current financial basis bridges; all nine workbook comparisons remain unavailable
+- [ ] Diamo Production authority
+- [ ] Additional daily operational-reporting measures beyond guests, arrivals, departures and occupied units
+- [ ] Historical backfill for dates before reliable operational checkpoints; missing dates remain explicit
 
-- [ ] House overview
-- [ ] Living house
-- [ ] Housekeeping
-- [ ] Shift execution
-- [ ] Handover
-- [ ] Command center
-- [ ] Guest care
-- [ ] Guest intelligence
-- [ ] Event command
-- [ ] Bar dashboard
-- [ ] Financial health
-- [ ] Today’s financial pulse
-- [ ] Money control
-- [ ] Standards + audits
-- [ ] Audit trail
-- [ ] Tools
+## Field-test dependent
 
-## Page discipline
-Every production page should make its primary question obvious. Examples:
-- What is happening today?
-- What needs attention now?
-- How is the business performing?
-- What decision or action is required next?
+- [ ] Complete one real Front Desk shift using `observe → record once → find canonical result → refresh → next user → handover`
+- [ ] Confirm natural 07:00 operational-reporting continuity across multiple operating days
+- [ ] Confirm next-shift retrieval without spreadsheet duplication
+- [ ] Confirm normal source interruptions communicate LIVE / STALE / UNAVAILABLE truthfully to operators
+- [ ] Confirm actual staff can complete each authorized Money and verification path without hidden support
 
-Polish is intentionally last. Information architecture, source truth, permissions, persistence and operating loops come first.
+## Policy not yet defined
+
+- [ ] Non-turnover escalation thresholds and recipients
+- [ ] Assignment policy when several qualified people are available
+- [ ] Stayover recurrence/cadence beyond currently published policy
+- [ ] Full drawer movement, custody and blind-count rules
+- [ ] Evidence/verification rules for Standards that do not yet publish them
+- [ ] Criteria and evidence for changing operating mode from DEVELOPMENT
+
+## DEVELOPMENT mode
+
+Production remains in DEVELOPMENT. Governed current Requirements remain visible across operating days; generic development tasks are archived at rollover. Accountability and escalation are observational and must not be presented as authoritative staff-performance judgments.
+
+The 2026-09-11 Production review showed 99 timestamp-review sources and 69 legacy-verification-review items. These are dated diagnostics, not fixed product constants and not permission to auto-clear or auto-verify work.
+
+## Superseded checklist assumptions
+
+The following older open items are no longer accurate descriptions of missing architecture: Parrot Production connection, Handover persistence, Money Control, birthday/Guest Moment support, managed Production storage and basic source lineage. Their remaining risks are captured above as limitations, field evidence or policy decisions.
