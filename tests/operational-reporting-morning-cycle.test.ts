@@ -1,0 +1,10 @@
+import {beforeEach,expect,it,vi} from "vitest";
+const mocks=vi.hoisted(()=>({capture:vi.fn(),publish:vi.fn(),existing:vi.fn()}));
+vi.mock("@/server/operating-day-store",()=>({ensureCurrentOperatingDay:async()=>({document:{},operatingDate:"2026-09-11",rolledOver:false})}));
+vi.mock("@/server/operating-mode",()=>({readOperatingMode:async()=>({state:{mode:"DEVELOPMENT"}})}));
+vi.mock("@/server/operational-reporting-daily",()=>({captureOperationalReportingCheckpoint:mocks.capture}));
+vi.mock("@/server/published-daily-house-brief",()=>({publishDailyBrief:mocks.publish,readPublishedDailyBrief:mocks.existing}));
+import {runMorningCycle} from "@/server/morning-cycle";
+beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date("2026-09-11T13:05:00Z"));vi.clearAllMocks();mocks.existing.mockResolvedValue(null);mocks.capture.mockResolvedValue({status:"COMPLETE",checkpoint:{operatingDate:"2026-09-11"}});mocks.publish.mockResolvedValue(null);});
+it("retains the checkpoint even when Daily Brief readiness fails",async()=>{const result=await runMorningCycle({actor:"TEST",note:"TEST"});expect(mocks.capture).toHaveBeenCalledBefore(mocks.publish);expect(result.ok).toBe(false);expect(result.reason).toBe("BRIEF_SOURCE_NOT_READY");expect(result.reportingCheckpoint.status).toBe("COMPLETE");});
+it("keeps checkpoint failure visible without converting it to a Brief success",async()=>{mocks.capture.mockRejectedValue(new Error("synthetic storage failure"));const result=await runMorningCycle({actor:"TEST",note:"TEST"});expect(result.reportingCheckpoint).toEqual(expect.objectContaining({status:"UNAVAILABLE",checkpoint:null,error:"synthetic storage failure"}));expect(result.briefPublished).toBe(false);});

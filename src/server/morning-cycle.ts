@@ -1,6 +1,7 @@
 import {ensureCurrentOperatingDay} from "@/server/operating-day-store";
 import {readOperatingMode} from "@/server/operating-mode";
 import {publishDailyBrief,readPublishedDailyBrief} from "@/server/published-daily-house-brief";
+import {captureOperationalReportingCheckpoint} from "@/server/operational-reporting-daily";
 
 const HOUSE_TIME_ZONE="America/Mexico_City";
 const BRIEF_EARLIEST_HOUR=7;
@@ -28,10 +29,11 @@ export async function runMorningCycle(input:MorningCycleInput){
  const {document:_document,operatingDate:targetDate,...result}=await ensureCurrentOperatingDay(input);
  const operatingMode=await readOperatingMode();
  const rollover={...result,mode:operatingMode.state.mode};
+ const reportingCheckpoint=await captureOperationalReportingCheckpoint(targetDate,`${input.actor} · 07:00 operational reporting checkpoint`).catch(error=>({status:"UNAVAILABLE" as const,checkpoint:null,error:error instanceof Error?error.message:"Operational reporting checkpoint failed."}));
  const existing=await readPublishedDailyBrief(targetDate);
- if(existing)return{ok:true,operatingDate:targetDate,...rollover,briefPublished:true,publishedAt:existing.generatedAt,reason:"ALREADY_PUBLISHED" as const};
- if(!briefPublicationWindowOpen())return{ok:true,operatingDate:targetDate,...rollover,briefPublished:false,publishedAt:null,reason:"BRIEF_PUBLICATION_WINDOW_PENDING" as const};
+ if(existing)return{ok:true,operatingDate:targetDate,...rollover,reportingCheckpoint,briefPublished:true,publishedAt:existing.generatedAt,reason:"ALREADY_PUBLISHED" as const};
+ if(!briefPublicationWindowOpen())return{ok:true,operatingDate:targetDate,...rollover,reportingCheckpoint,briefPublished:false,publishedAt:null,reason:"BRIEF_PUBLICATION_WINDOW_PENDING" as const};
  const brief=await publishDailyBrief(targetDate,`${input.actor} · 07:05+ readiness publisher`);
- if(!brief)return{ok:false,operatingDate:targetDate,...rollover,briefPublished:false,publishedAt:null,reason:"BRIEF_SOURCE_NOT_READY" as const};
- return{ok:true,operatingDate:targetDate,...rollover,briefPublished:true,publishedAt:brief.generatedAt,reason:"PUBLISHED" as const};
+ if(!brief)return{ok:false,operatingDate:targetDate,...rollover,reportingCheckpoint,briefPublished:false,publishedAt:null,reason:"BRIEF_SOURCE_NOT_READY" as const};
+ return{ok:true,operatingDate:targetDate,...rollover,reportingCheckpoint,briefPublished:true,publishedAt:brief.generatedAt,reason:"PUBLISHED" as const};
 }
