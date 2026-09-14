@@ -1,5 +1,6 @@
 export type FinancialCompleteness="COMPLETE"|"PARTIAL"|"UNAVAILABLE";
 export type FinancialSourceStatus="LIVE"|"PARTIAL"|"AUTH_REQUIRED"|"UNAVAILABLE";
+export type ParrotFinancialBasis="LIVE_INTRADAY"|"CLOSED_DAY_ARCHIVE"|"UNAVAILABLE";
 
 export interface DailyFinancialFact{
   schemaVersion:1;
@@ -31,7 +32,7 @@ export interface DailyFinancialFact{
   };
   sources:{
     cloudbeds:{status:FinancialSourceStatus;message:string};
-    parrot:{status:FinancialSourceStatus;message:string};
+    parrot:{status:FinancialSourceStatus;message:string;basis:ParrotFinancialBasis};
   };
 }
 
@@ -52,7 +53,11 @@ type BuildDailyFinancialFactInput={
     revpar:number|null;
   };
   cloudbedsError?:string|null;
+  parrotBasis?:ParrotFinancialBasis;
   parrot:null|{
+    status:FinancialSourceStatus;
+    basis:Exclude<ParrotFinancialBasis,"UNAVAILABLE">;
+    message:string;
     revenue:number;
     grossSales:number;
     discounts:number;
@@ -70,9 +75,10 @@ export function buildDailyFinancialFact(input:BuildDailyFinancialFactInput):Dail
   const roomRevenue=input.cloudbeds?.roomRevenue??null;
   const barRevenue=input.parrot?.revenue??null;
   const houseRevenue=roomRevenue!==null&&barRevenue!==null?rounded(roomRevenue+barRevenue):null;
-  const completeness:FinancialCompleteness=roomRevenue!==null&&barRevenue!==null?"COMPLETE":roomRevenue!==null||barRevenue!==null?"PARTIAL":"UNAVAILABLE";
+  const sourcesComplete=input.cloudbeds?.status==="LIVE"&&input.parrot?.status==="LIVE";
+  const completeness:FinancialCompleteness=roomRevenue!==null&&barRevenue!==null&&sourcesComplete?"COMPLETE":roomRevenue!==null||barRevenue!==null?"PARTIAL":"UNAVAILABLE";
   const cloudbedsStatus=input.cloudbeds?.status??"UNAVAILABLE";
-  const parrotStatus:FinancialSourceStatus=input.parrot?"LIVE":"UNAVAILABLE";
+  const parrotStatus:FinancialSourceStatus=input.parrot?.status??"UNAVAILABLE";
   return{
     schemaVersion:1,
     property:input.property,
@@ -96,7 +102,7 @@ export function buildDailyFinancialFact(input:BuildDailyFinancialFactInput):Dail
     costs:{cogs:null,cogsPct:null,grossMargin:null,grossMarginPct:null,status:"DEFERRED",reason:"COGS is intentionally withheld until trustworthy Parrot inventory movement history exists after the corrected physical inventory baseline."},
     sources:{
       cloudbeds:{status:cloudbedsStatus,message:input.cloudbeds?.message||input.cloudbedsError||"Cloudbeds financial reporting unavailable."},
-      parrot:{status:parrotStatus,message:input.parrot?"Parrot POS sales are authoritative for the connected Apapacho registers.":input.parrotError||"Parrot POS reporting unavailable."},
+      parrot:{status:parrotStatus,basis:input.parrot?.basis??input.parrotBasis??"UNAVAILABLE",message:input.parrot?.message||input.parrotError||"Parrot POS reporting unavailable."},
     },
   };
 }
