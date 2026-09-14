@@ -17,6 +17,25 @@ export type OverviewRevenuePeriod={
 };
 
 export type OverviewRevenueSection={available:boolean;reason?:string;periods:OverviewRevenuePeriod[]};
+export type WeeklyRevenueComponent={
+  state:OverviewPaceState;
+  percent:number|null;
+  currentRevenue:number|null;
+  comparisonRevenue:number|null;
+  currentDates:string[];
+  comparisonDates:string[];
+  source:string;
+  basis:string;
+  reason:string;
+};
+export type WeeklyRevenuePerformance={
+  state:OverviewPaceState;
+  reason:string;
+  week:{monday:string;sunday:string;completedThrough:string|null;completedDays:number};
+  bed:WeeklyRevenueComponent;
+  bar:WeeklyRevenueComponent;
+  provisional:{date:string;bedRevenue:number|null;bedState:OverviewSourceState;barRevenue:number|null;barState:OverviewSourceState};
+};
 export type DiscountReviewState="ALERT"|"CLEAR"|"LAST_KNOWN_ALERT"|"LAST_KNOWN_CLEAR"|"UNAVAILABLE";
 export type DiscountReview={
   state:DiscountReviewState;
@@ -36,6 +55,7 @@ export type OverviewFinancialPulse={
   asOf:string;
   bed:OverviewRevenueSection;
   bar:OverviewRevenueSection;
+  weeklyRevenuePerformance:WeeklyRevenuePerformance;
   discountReview:DiscountReview|null;
 };
 
@@ -43,6 +63,33 @@ const round=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
 
 export function unavailablePace(reason:string):OverviewRevenuePeriod["pace"]{
   return{state:"NOT_ESTABLISHED",percent:null,expected:null,variance:null,label:reason};
+}
+
+export function evaluateWeeklyRevenueComponent(input:{
+  current:OverviewSeriesPoint[];
+  comparison:OverviewSeriesPoint[];
+  source:string;
+  basis:string;
+}):WeeklyRevenueComponent{
+  const unavailable=(reason:string):WeeklyRevenueComponent=>({state:"NOT_ESTABLISHED",percent:null,currentRevenue:null,comparisonRevenue:null,currentDates:input.current.map(point=>point.date),comparisonDates:input.comparison.map(point=>point.date),source:input.source,basis:input.basis,reason});
+  if(!input.current.length)return unavailable("No completed service days exist in the current ISO week.");
+  if(input.current.length!==input.comparison.length)return unavailable("Equivalent comparison-date coverage is incomplete.");
+  const eligible=(point:OverviewSeriesPoint)=>point.value!==null&&point.state==="COMPLETE";
+  if(!input.current.every(eligible))return unavailable("One or more current completed service dates are missing or incomplete.");
+  if(!input.comparison.every(eligible))return unavailable("One or more comparison service dates are missing or incomplete.");
+  const currentRevenue=round(input.current.reduce((sum,point)=>sum+(point.value??0),0));
+  const comparisonRevenue=round(input.comparison.reduce((sum,point)=>sum+(point.value??0),0));
+  if(comparisonRevenue<=0)return unavailable("The comparable completed period is zero or invalid.");
+  const rawPercent=currentRevenue/comparisonRevenue*100,percent=Math.round((rawPercent+Number.EPSILON)*1000)/1000;
+  return{state:rawPercent>=100?"ON_PACE":rawPercent>=90?"WATCH":"AT_RISK",percent,currentRevenue,comparisonRevenue,currentDates:input.current.map(point=>point.date),comparisonDates:input.comparison.map(point=>point.date),source:input.source,basis:input.basis,reason:"Complete canonical coverage exists for both equivalent completed-day periods."};
+}
+
+export function combineWeeklyRevenueStates(bed:OverviewPaceState,bar:OverviewPaceState,completedDays:number):{state:OverviewPaceState;reason:string}{
+  if(completedDays===0)return{state:"NOT_ESTABLISHED",reason:"No completed service days exist in the current ISO week; today remains provisional."};
+  if(bed==="NOT_ESTABLISHED"||bar==="NOT_ESTABLISHED")return{state:"NOT_ESTABLISHED",reason:"At least one revenue component lacks complete canonical comparison coverage."};
+  if(bed==="AT_RISK"||bar==="AT_RISK")return{state:"AT_RISK",reason:"At least one independently evaluated revenue component is AT RISK."};
+  if(bed==="WATCH"||bar==="WATCH")return{state:"WATCH",reason:"At least one revenue component is WATCH and neither is AT RISK."};
+  return{state:"ON_PACE",reason:"Bed and Bar revenue are both ON PACE for their approved comparison periods."};
 }
 
 export function evaluateBedRevenueYoYPace(input:{

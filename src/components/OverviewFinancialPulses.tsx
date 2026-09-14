@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useState,type CSSProperties} from "react";
-import type {DiscountReview,OverviewFinancialPulse,OverviewRevenuePeriod,OverviewSeriesPoint} from "@/domain/overview-financial-pulse";
+import type {DiscountReview,OverviewFinancialPulse,OverviewRevenuePeriod,OverviewSeriesPoint,WeeklyRevenueComponent,WeeklyRevenuePerformance} from "@/domain/overview-financial-pulse";
 import styles from "./OverviewFinancialPulses.module.css";
 
 type AttentionReason={label:string;title:string;detail:string;tone:"CRITICAL"|"WATCH"|"CLEAR"|"INFO"};
@@ -42,6 +42,25 @@ function DiscountAttention({review}:{review:DiscountReview}){
   return <article className={`${styles.attentionItem} ${alert?styles.attentionAlert:styles.attentionInfo}`} data-discount-review={review.state}><div><span>{review.state==="UNAVAILABLE"?"Discount review unavailable":alert?"Bar discounts above 10%":"Bar discount review"}</span><b>{review.ratePct===null?"Rate unavailable":`${review.ratePct.toFixed(2)}% of sales before discounts`}</b><small>{review.period} · {review.coverage} · Parrot {review.sourceState}{stale?" · last known":""}</small></div><p>{review.salesBeforeDiscounts===null?"Sales before discounts unavailable":`Sales before discounts ${money.format(review.salesBeforeDiscounts)} · discount amount ${money.format(review.discounts??0)}`}</p><p>{review.reason}</p><div className={styles.owners}><span>Responsible area · Jorge</span><span>Oversight · Deanna</span><span>Mario · visibility only</span></div><a href="/operations/bar">Open supporting Bar detail →</a></article>;
 }
 
+function WeeklyComponent({label,value,comparisonLabel}:{label:"BED"|"BAR";value:WeeklyRevenueComponent;comparisonLabel:string}){
+  const tone=value.state==="ON_PACE"?styles.good:value.state==="WATCH"?styles.watch:value.state==="AT_RISK"?styles.risk:styles.neutral;
+  return <article className={styles.weeklyComponent} data-weekly-revenue-component={label.toLowerCase()}>
+    <div><span>{label}</span><b className={tone}>{value.percent===null?"NOT ESTABLISHED":`${pacePercent(value.percent)}% · ${stateLabel(value.state)}`}</b></div>
+    <p>{value.currentRevenue===null?"Current completed period unavailable":`${money.format(value.currentRevenue)} current`} · {value.comparisonRevenue===null?`${comparisonLabel} unavailable`:`${money.format(value.comparisonRevenue)} ${comparisonLabel}`}</p>
+    <small>{value.basis}</small><small>{value.reason}</small>
+  </article>;
+}
+
+function WeeklyRevenuePerformanceCard({value}:{value:WeeklyRevenuePerformance}){
+  const tone=value.state==="ON_PACE"?styles.good:value.state==="WATCH"?styles.watch:value.state==="AT_RISK"?styles.risk:styles.neutral;
+  return <section className={`card ${styles.weeklyPerformance}`} data-weekly-revenue-performance={value.state}>
+    <div className="cardhead"><h3>Weekly Revenue Performance</h3><span>revenue performance only · ISO Monday–Sunday</span></div>
+    <div className={styles.weeklyHeader}><div><span>Overall</span><b className={tone}>{stateLabel(value.state)}</b><p>{value.reason}</p></div><div><span>Completed service days</span><b>{value.week.completedDays}</b><p>{value.week.monday} → {value.week.sunday}{value.week.completedThrough?` · status through ${value.week.completedThrough}`:" · today remains provisional"}</p></div></div>
+    <div className={styles.weeklyGrid}><WeeklyComponent label="BED" value={value.bed} comparisonLabel="prior-year equivalent weekdays"/><WeeklyComponent label="BAR" value={value.bar} comparisonLabel="previous-week equivalent weekdays"/></div>
+    <div className={styles.provisional}><b>Today live / provisional · excluded from status</b><span>Bed {value.provisional.bedRevenue===null?"unavailable":money.format(value.provisional.bedRevenue)} · {stateLabel(value.provisional.bedState)}</span><span>Bar {value.provisional.barRevenue===null?"unavailable":money.format(value.provisional.barRevenue)} · {stateLabel(value.provisional.barState)}</span></div>
+  </section>;
+}
+
 export function useOverviewFinancialPulse():OverviewFinancialPulseState{
   const [data,setData]=useState<OverviewFinancialPulse|null>(null),[error,setError]=useState("");
   useEffect(()=>{let active=true;const load=()=>fetch("/api/operations/overview-financial-pulse",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Overview financial pulse unavailable.");return body as OverviewFinancialPulse}).then(body=>{if(active){setData(body);setError("")}}).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Overview financial pulse unavailable.")});load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
@@ -69,6 +88,7 @@ export function OverviewHeroRevenuePulses({data,error}:OverviewFinancialPulseSta
 export function OverviewFinancialPulses({attention,data,error}:{attention:AttentionReason[]}&OverviewFinancialPulseState){
   const fallback={available:true,periods:[],reason:error||"Connecting to canonical sources."};
   return <>
+    {data?.weeklyRevenuePerformance&&<WeeklyRevenuePerformanceCard value={data.weeklyRevenuePerformance}/>}
     <RevenuePanel title="Bed Revenue Pulse" meta="Cloudbeds DFR · roomRevenue" kind="BED" {...(data?.bed??fallback)} href="/operations/cloudbeds/finance"/>
     <RevenuePanel title="Bar Pulse" meta="Parrot · current reporting policy" kind="BAR" {...(data?.bar??fallback)} href="/operations/bar"/>
     <section className={`card ${styles.attention}`} data-management-attention="true"><div className="cardhead"><h3>Management attention</h3><span>existing operational truth + review signals</span></div><div className={styles.attentionGrid}>{attention.map(reason=><article className={`${styles.attentionItem} ${reason.tone==="CRITICAL"?styles.attentionCritical:reason.tone==="WATCH"?styles.attentionAlert:styles.attentionInfo}`} key={`${reason.label}-${reason.title}`}><div><span>{reason.label}</span><b>{reason.title}</b></div><p>{reason.detail}</p><a href={attentionHref(reason)}>Open canonical source →</a></article>)}{data?.discountReview&&<DiscountAttention review={data.discountReview}/>}</div>{!attention.length&&!data?.discountReview&&<p className={styles.clear}>No management-review condition is currently established.</p>}<div className={styles.footer}><span>Projection only · canonical owners, blocks and source truth remain unchanged</span><a href="/operations/automation">Open Control Queue →</a></div></section>
