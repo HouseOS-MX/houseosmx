@@ -8,6 +8,7 @@ type AttentionReason={label:string;title:string;detail:string;tone:"CRITICAL"|"W
 export type OverviewFinancialPulseState={data:OverviewFinancialPulse|null;error:string};
 const money=new Intl.NumberFormat("en-US",{style:"currency",currency:"MXN",maximumFractionDigits:0});
 const signedMoney=(value:number)=>`${value>=0?"+":"−"}${money.format(Math.abs(value))}`;
+const pacePercent=(value:number)=>value<100&&value>=99.95?value.toFixed(3):value.toFixed(0);
 const stateLabel=(value:string)=>value.replaceAll("_"," ");
 const pointEligible=(point:OverviewSeriesPoint)=>point.value!==null&&["LIVE","COMPLETE"].includes(point.state);
 const attentionHref=(reason:AttentionReason)=>reason.label.includes("maintenance")?"/tools/maintenance":reason.label==="Event readiness"?"/operations/events":reason.label==="Physical bed truth"||reason.label==="Housekeeping readiness"?"/operations/rooms":reason.label==="Live PMS"?"/operations/cloudbeds":"/operations/automation";
@@ -25,10 +26,10 @@ function PeriodCell({period,kind}:{period:OverviewRevenuePeriod;kind:"BED"|"BAR"
   const visual=Math.max(0,Math.min(100,period.pace.percent??0)),tone=period.pace.state==="ON_PACE"?styles.good:period.pace.state==="WATCH"?styles.watch:period.pace.state==="AT_RISK"?styles.risk:styles.neutral;
   const amount=period.amount===null?"—":money.format(period.amount);
   return <article className={styles.period} data-period={period.key}>
-    <div className={styles.periodTop}><div><span>{period.label}</span><b>{amount}</b><small>{stateLabel(period.state)} · {period.coverage.label}</small></div><div className={`${styles.ring} ${tone}`} style={{"--pulse":`${visual}%`} as CSSProperties}><div><b>{period.pace.percent===null?"—":`${period.pace.percent.toFixed(0)}%`}</b><span>{period.pace.percent===null?"PACE":period.pace.state.replaceAll("_"," ")}</span></div></div></div>
-    <div className={styles.paceCopy}><b>{period.pace.state==="NOT_ESTABLISHED"?"Pace not established":stateLabel(period.pace.state)}</b><span>{period.pace.label}</span>{period.pace.expected!==null&&<span>Expected now {money.format(period.pace.expected)} · {period.pace.variance===null?"variance unavailable":signedMoney(period.pace.variance)}</span>}</div>
+    <div className={styles.periodTop}><div><span>{period.label}</span><b>{amount}</b><small>{stateLabel(period.state)} · {period.coverage.label}</small></div><div className={`${styles.ring} ${tone}`} style={{"--pulse":`${visual}%`} as CSSProperties}><div><b>{period.pace.percent===null?"—":`${pacePercent(period.pace.percent)}%`}</b><span>{period.pace.percent===null?"PACE":period.pace.state.replaceAll("_"," ")}</span></div></div></div>
+    <div className={styles.paceCopy}><b>{period.pace.state==="NOT_ESTABLISHED"?"Pace not established":stateLabel(period.pace.state)}</b><span>{period.pace.label}</span>{period.pace.expected!==null&&<span>{kind==="BED"?"Prior-year comparable":"Expected now"} {money.format(period.pace.expected)} · {period.pace.variance===null?"variance unavailable":signedMoney(period.pace.variance)}</span>}</div>
     <Sparkline points={period.series} label={`${kind==="BED"?"Bed":"Bar"} revenue observations for ${period.label}. Gaps are not connected.`}/>
-    <p>{period.source}</p><p>{period.basis}</p>{period.comparison.value!==null&&<p>{period.comparison.label} · {money.format(period.comparison.value)}</p>}
+    <p>{period.source}</p><p>{period.basis}</p>{period.comparison.value!==null&&<p>{period.comparison.label} · {money.format(period.comparison.value)}</p>}{period.comparison.fullMonthValue!==undefined&&<p>{period.comparison.fullMonthLabel} · {period.comparison.fullMonthValue===null?"unavailable":money.format(period.comparison.fullMonthValue)}</p>}
   </article>;
 }
 
@@ -50,14 +51,15 @@ export function useOverviewFinancialPulse():OverviewFinancialPulseState{
 function HeroPulse({kind,period,reason}:{kind:"BED"|"BAR";period:OverviewRevenuePeriod|null;reason:string}){
   const pace=period?.pace??null,visual=Math.max(0,Math.min(100,pace?.percent??0)),tone=pace?.state==="ON_PACE"?styles.good:pace?.state==="WATCH"?styles.watch:pace?.state==="AT_RISK"?styles.risk:styles.neutral;
   const paceLabel=pace?.state&&pace.state!=="NOT_ESTABLISHED"?stateLabel(pace.state):"PACE NOT ESTABLISHED";
+  const statusCopy=kind==="BED"&&pace?.percent!==null&&pace?.percent!==undefined?`MTD · ${pacePercent(pace.percent)}% OF LY PACE · ${paceLabel}`:period?`${stateLabel(period.state)} · ${paceLabel}`:reason;
   return <article className={styles.heroPulse} data-overview-hero-pulse={kind.toLowerCase()}>
-    <div className={`${styles.heroRing} ${tone}`} style={{"--pulse":`${visual}%`} as CSSProperties}><div><b>{pace?.percent===null||pace?.percent===undefined?"—":`${pace.percent.toFixed(0)}%`}</b><span>PACE</span></div></div>
-    <div className={styles.heroCopy}><span>{kind==="BED"?"Bed Revenue Pulse":"Bar Revenue Pulse"}</span><b>{period?.amount===null||period?.amount===undefined?"—":money.format(period.amount)}</b><small>{period?`${stateLabel(period.state)} · ${paceLabel}`:reason}</small></div>
+    <div className={`${styles.heroRing} ${tone}`} style={{"--pulse":`${visual}%`} as CSSProperties}><div><b>{pace?.percent===null||pace?.percent===undefined?"—":`${pacePercent(pace.percent)}%`}</b><span>PACE</span></div></div>
+    <div className={styles.heroCopy}><span>{kind==="BED"?"Bed Revenue Pulse":"Bar Revenue Pulse"}</span><b>{period?.amount===null||period?.amount===undefined?"—":money.format(period.amount)}</b><small>{statusCopy}</small></div>
   </article>;
 }
 
 export function OverviewHeroRevenuePulses({data,error}:OverviewFinancialPulseState){
-  const bed=data?.bed.periods.find(period=>period.key==="TODAY")??null,bar=data?.bar.periods.find(period=>period.key==="TODAY")??null;
+  const bed=data?.bed.periods.find(period=>period.key==="MONTH")??null,bar=data?.bar.periods.find(period=>period.key==="TODAY")??null;
   return <div className={styles.heroPulses} data-overview-hero-revenue-pulses="true">
     <HeroPulse kind="BED" period={bed} reason={data?.bed.reason||error||"Connecting to canonical Cloudbeds DFR."}/>
     <HeroPulse kind="BAR" period={bar} reason={data?.bar.reason||error||"Connecting to canonical Parrot reporting."}/>

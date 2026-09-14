@@ -1,12 +1,12 @@
 import type {StoredUser} from "@/server/house-store";
 import {userHasPermissionResolved} from "@/server/access-control";
 import {readCanonicalData} from "@/server/canonical-data";
-import {getCloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
+import {getCloudbedsRevenueReporting,type CloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
 import {getFastParrotWeekSnapshot} from "@/server/parrot-week-fast";
 import {getArchivedParrotDays} from "@/server/parrot-history-read";
 import {BAR_DAILY_AVERAGE_TARGET_MXN,BAR_WEEKLY_TARGET_MXN,confirmedBarWeekFacts} from "@/domain/bar-performance";
 import {evaluateBarLivePace} from "@/domain/bar-live-pace";
-import {evaluateDiscountReview,unavailablePace,type OverviewFinancialPulse,type OverviewRevenuePeriod,type OverviewRevenueSection,type OverviewSeriesPoint,type OverviewSourceState} from "@/domain/overview-financial-pulse";
+import {evaluateBedRevenueYoYPace,evaluateDiscountReview,unavailablePace,type OverviewFinancialPulse,type OverviewRevenuePeriod,type OverviewRevenueSection,type OverviewSeriesPoint,type OverviewSourceState} from "@/domain/overview-financial-pulse";
 import type {DailyFinancialFact} from "@/domain/financial";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -17,6 +17,8 @@ const shiftDate=(date:string,days:number)=>{const [y,m,d]=date.split("-").map(Nu
 const dates=(start:string,end:string)=>{const rows:string[]=[];for(let value=start;value<=end;value=shiftDate(value,1))rows.push(value);return rows};
 const local=()=>{const parts=new Intl.DateTimeFormat("en-CA",{timeZone:TZ,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date()),get=(type:Intl.DateTimeFormatPartTypes)=>parts.find(part=>part.type===type)?.value||"00";return{date:`${get("year")}-${get("month")}-${get("day")}`,time:`${get("hour")}:${get("minute")}`}};
 const monday=(date:string)=>{const day=new Date(`${date}T12:00:00Z`).getUTCDay();return shiftDate(date,-((day+6)%7))};
+const previousYearDate=(date:string)=>{const [year,month,day]=date.split("-").map(Number),candidate=new Date(Date.UTC(year-1,month-1,day,12));return candidate.getUTCMonth()===month-1?candidate.toISOString().slice(0,10):`${year-1}-02-28`};
+const monthEnd=(date:string)=>{const [year,month]=date.split("-").map(Number);return new Date(Date.UTC(year,month,0,12)).toISOString().slice(0,10)};
 const restricted=(reason:string):OverviewRevenueSection=>({available:false,reason,periods:[]});
 const stateFromCloudbeds=(status:string,amount:number|null):OverviewSourceState=>amount===null?"UNAVAILABLE":status==="LIVE"?"LIVE":status==="PARTIAL"?"PARTIAL":"UNAVAILABLE";
 
@@ -33,6 +35,24 @@ async function retainedRoomSeries(startDate:string,endDate:string,todayValue:num
   }));
 }
 
+async function retainedCompletedRoomSeries(startDate:string,endDate:string){
+  if(endDate<startDate)return[];
+  return Promise.all(dates(startDate,endDate).map(async date=>{
+    try{
+      const result=await readCanonicalData<DailyFinancialFact>(`financial-daily-${date}`,PROPERTY_ID),value=result?.data.revenue.roomRevenue??null;
+      return{date,value,state:result&&value!==null&&result.data.sources.cloudbeds.status==="LIVE"?"COMPLETE":"MISSING"} satisfies OverviewSeriesPoint;
+    }catch{return{date,value:null,state:"UNAVAILABLE"} satisfies OverviewSeriesPoint}
+  }));
+}
+
+async function priorYearCompletedMonthReference(date:string){
+  const priorEnd=monthEnd(previousYearDate(date));
+  try{
+    const result=await readCanonicalData<CloudbedsRevenueReporting>(`reporting-${priorEnd}`,PROPERTY_ID);
+    return result?.data.status==="LIVE"?result.data.monthToDate.roomRevenue:null;
+  }catch{return null}
+}
+
 function retainedPeriod(key:"WEEK",label:string,series:OverviewSeriesPoint[],basis:string):OverviewRevenuePeriod{
   const eligible=series.filter(point=>point.value!==null&&["COMPLETE","LIVE"].includes(point.state));
   return{key,label,amount:eligible.length?round(eligible.reduce((sum,point)=>sum+(point.value??0),0)):null,currency:"MXN",state:eligible.length===series.length?"LIVE":eligible.length?"PARTIAL":"UNAVAILABLE",source:"Cloudbeds Daily Financial · retained selected-date facts",basis,coverage:{available:eligible.length,required:series.length,label:`${eligible.length}/${series.length} service dates retained`},pace:unavailablePace("Pace not established · no approved intraperiod lodging expectation curve"),comparison:{value:null,label:"Same-period comparison unavailable"},series};
@@ -41,11 +61,20 @@ function retainedPeriod(key:"WEEK",label:string,series:OverviewSeriesPoint[],bas
 async function bedSection():Promise<OverviewRevenueSection>{
   const now=local(),weekStart=monday(now.date),monthStart=`${now.date.slice(0,8)}01`,report=await getCloudbedsRevenueReporting(now.date);
   const todayValue=report.today.roomRevenue,todayState=stateFromCloudbeds(report.status,todayValue);
-  const [weekSeries,monthSeries]=await Promise.all([retainedRoomSeries(weekStart,now.date,todayValue,todayState),retainedRoomSeries(monthStart,now.date,todayValue,todayState)]);
+  const completedEnd=shiftDate(now.date,-1),priorMonthStart=previousYearDate(monthStart),priorCompletedEnd=previousYearDate(completedEnd);
+  const [weekSeries,monthSeries,currentComparable,previousComparable,priorFullMonth]=await Promise.all([
+    retainedRoomSeries(weekStart,now.date,todayValue,todayState),
+    retainedRoomSeries(monthStart,now.date,todayValue,todayState),
+    retainedCompletedRoomSeries(monthStart,completedEnd),
+    retainedCompletedRoomSeries(priorMonthStart,priorCompletedEnd),
+    priorYearCompletedMonthReference(now.date),
+  ]);
   const today:OverviewRevenuePeriod={key:"TODAY",label:"Today",amount:todayValue,currency:"MXN",state:todayState,source:"Cloudbeds Daily Financial Report · roomRevenue",basis:`Selected service date ${now.date} · current-day result is provisional`,coverage:{available:todayValue===null?0:1,required:1,label:todayValue===null?"Selected-date roomRevenue unavailable":"Selected-date roomRevenue available"},pace:unavailablePace("Pace not established · current-day lodging pace is not approved"),comparison:{value:null,label:"Same-date comparison unavailable"},series:[{date:now.date,value:todayValue,state:todayState}]};
   const week=retainedPeriod("WEEK","This week",weekSeries,`Service dates ${weekStart} → ${now.date}; missing retained dates stay missing`);
   const monthValue=report.monthToDate.roomRevenue;
-  const month:OverviewRevenuePeriod={key:"MONTH",label:"This month",amount:monthValue,currency:"MXN",state:stateFromCloudbeds(report.status,monthValue),source:"Cloudbeds Daily Financial Report · month_to_date.room_revenue",basis:`Service dates ${monthStart} → ${now.date} · open month`,coverage:{available:monthSeries.filter(point=>point.value!==null).length,required:monthSeries.length,label:`${monthSeries.filter(point=>point.value!==null).length}/${monthSeries.length} daily facts retained for the sparkline; total is direct Cloudbeds MTD`},pace:unavailablePace("Pace not established · no approved monthly lodging expectation curve"),comparison:{value:null,label:"Same-period comparison unavailable"},series:monthSeries};
+  const pace=evaluateBedRevenueYoYPace({current:currentComparable,previous:previousComparable,currentLabel:`${monthStart} → ${completedEnd}`,previousLabel:`${priorMonthStart} → ${priorCompletedEnd}`});
+  const priorComparableValue=pace.expected;
+  const month:OverviewRevenuePeriod={key:"MONTH",label:"This month",amount:monthValue,currency:"MXN",state:stateFromCloudbeds(report.status,monthValue),source:"Cloudbeds Daily Financial Report · month_to_date.room_revenue",basis:`Displayed MTD includes provisional ${now.date}; YoY pace compares completed service dates ${monthStart} → ${completedEnd} only`,coverage:{available:monthSeries.filter(point=>point.value!==null).length,required:monthSeries.length,label:`${monthSeries.filter(point=>point.value!==null).length}/${monthSeries.length} daily facts retained for the sparkline; total is direct Cloudbeds MTD`},pace,comparison:{value:priorComparableValue,label:`Prior-year comparable completed dates ${priorMonthStart} → ${priorCompletedEnd}`,fullMonthValue:priorFullMonth,fullMonthLabel:`Completed prior-year month through ${monthEnd(priorMonthStart)}`},series:monthSeries};
   return{available:true,periods:[today,week,month]};
 }
 

@@ -12,7 +12,7 @@ export type OverviewRevenuePeriod={
   basis:string;
   coverage:{available:number;required:number;label:string};
   pace:{state:OverviewPaceState;percent:number|null;expected:number|null;variance:number|null;label:string};
-  comparison:{value:number|null;label:string};
+  comparison:{value:number|null;label:string;fullMonthValue?:number|null;fullMonthLabel?:string};
   series:OverviewSeriesPoint[];
 };
 
@@ -43,6 +43,31 @@ const round=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
 
 export function unavailablePace(reason:string):OverviewRevenuePeriod["pace"]{
   return{state:"NOT_ESTABLISHED",percent:null,expected:null,variance:null,label:reason};
+}
+
+export function evaluateBedRevenueYoYPace(input:{
+  current:OverviewSeriesPoint[];
+  previous:OverviewSeriesPoint[];
+  currentLabel:string;
+  previousLabel:string;
+}):OverviewRevenuePeriod["pace"]{
+  const unavailable=(reason:string)=>unavailablePace(`Pace not established · ${reason}`);
+  if(!input.current.length)return unavailable("no completed service dates exist yet this month");
+  if(input.current.length!==input.previous.length)return unavailable("equivalent prior-year date coverage is incomplete");
+  const eligible=(point:OverviewSeriesPoint)=>point.value!==null&&point.state==="COMPLETE";
+  if(!input.current.every(eligible))return unavailable("one or more current completed service dates are missing or unavailable");
+  if(!input.previous.every(eligible))return unavailable("one or more prior-year completed service dates are missing or unavailable");
+  const current=Math.round((input.current.reduce((sum,point)=>sum+(point.value??0),0)+Number.EPSILON)*100)/100;
+  const previous=Math.round((input.previous.reduce((sum,point)=>sum+(point.value??0),0)+Number.EPSILON)*100)/100;
+  if(previous<=0)return unavailable("the prior-year comparable period is zero or invalid");
+  const rawPercent=current/previous*100,percent=Math.round((rawPercent+Number.EPSILON)*1000)/1000;
+  return{
+    state:rawPercent>=100?"ON_PACE":rawPercent>=90?"WATCH":"AT_RISK",
+    percent,
+    expected:previous,
+    variance:Math.round((current-previous+Number.EPSILON)*100)/100,
+    label:`${input.currentLabel} compared with ${input.previousLabel} · completed Cloudbeds service dates only`,
+  };
 }
 
 export function evaluateDiscountReview(input:{
