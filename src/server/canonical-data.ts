@@ -95,3 +95,10 @@ export async function canonicalStatus(domain:string,propertyId:string){
   return{domain,scope,revision:doc?.revision||0,syncedAt:value.syncedAt,serviceDate:value.serviceDate,ageMs:age(value),source:value.source,attempts:value.attempts};
 }
 
+/** Read the last canonical snapshot without refreshing its upstream source. */
+export async function readCanonicalData<T>(domain:string,propertyId:string):Promise<CanonicalResult<T>|null>{
+  const scope=scopeFor(domain,propertyId),document=await getSharedDocument(scope),value=stored<T>(document?.state);
+  if(!value)return null;
+  return{data:value.data,sync:{domain,source:value.source,scope,revision:document?.revision||0,syncedAt:value.syncedAt,serviceDate:value.serviceDate,freshness:"LIVE",ageMs:age(value),attempts:value.attempts}};
+}
+

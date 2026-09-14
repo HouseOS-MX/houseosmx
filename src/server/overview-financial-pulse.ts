@@ -1,0 +1,78 @@
+import type {StoredUser} from "@/server/house-store";
+import {userHasPermissionResolved} from "@/server/access-control";
+import {readCanonicalData} from "@/server/canonical-data";
+import {getCloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
+import {getFastParrotWeekSnapshot} from "@/server/parrot-week-fast";
+import {getArchivedParrotDays} from "@/server/parrot-history-read";
+import {BAR_DAILY_AVERAGE_TARGET_MXN,BAR_WEEKLY_TARGET_MXN,confirmedBarWeekFacts} from "@/domain/bar-performance";
+import {evaluateBarLivePace} from "@/domain/bar-live-pace";
+import {evaluateDiscountReview,unavailablePace,type OverviewFinancialPulse,type OverviewRevenuePeriod,type OverviewRevenueSection,type OverviewSeriesPoint,type OverviewSourceState} from "@/domain/overview-financial-pulse";
+import type {DailyFinancialFact} from "@/domain/financial";
+
+const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
+const PROPERTY_NAME="Apapacho Hostal";
+const TZ="America/Mexico_City";
+const round=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
+const shiftDate=(date:string,days:number)=>{const [y,m,d]=date.split("-").map(Number);return new Date(Date.UTC(y,m-1,d+days,12)).toISOString().slice(0,10)};
+const dates=(start:string,end:string)=>{const rows:string[]=[];for(let value=start;value<=end;value=shiftDate(value,1))rows.push(value);return rows};
+const local=()=>{const parts=new Intl.DateTimeFormat("en-CA",{timeZone:TZ,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date()),get=(type:Intl.DateTimeFormatPartTypes)=>parts.find(part=>part.type===type)?.value||"00";return{date:`${get("year")}-${get("month")}-${get("day")}`,time:`${get("hour")}:${get("minute")}`}};
+const monday=(date:string)=>{const day=new Date(`${date}T12:00:00Z`).getUTCDay();return shiftDate(date,-((day+6)%7))};
+const restricted=(reason:string):OverviewRevenueSection=>({available:false,reason,periods:[]});
+const stateFromCloudbeds=(status:string,amount:number|null):OverviewSourceState=>amount===null?"UNAVAILABLE":status==="LIVE"?"LIVE":status==="PARTIAL"?"PARTIAL":"UNAVAILABLE";
+
+async function retainedRoomSeries(startDate:string,endDate:string,todayValue:number|null,todayState:OverviewSourceState){
+  return Promise.all(dates(startDate,endDate).map(async date=>{
+    if(date===endDate)return{date,value:todayValue,state:todayState} satisfies OverviewSeriesPoint;
+    try{
+      const result=await readCanonicalData<DailyFinancialFact>(`financial-daily-${date}`,PROPERTY_ID),value=result?.data.revenue.roomRevenue??null;
+      const state:OverviewSourceState=!result?"MISSING":value===null?"INCOMPLETE":result.data.sources.cloudbeds.status==="LIVE"?"COMPLETE":"PARTIAL";
+      return{date,value,state} satisfies OverviewSeriesPoint;
+    }catch{
+      return{date,value:null,state:"UNAVAILABLE"} satisfies OverviewSeriesPoint;
+    }
+  }));
+}
+
+function retainedPeriod(key:"WEEK",label:string,series:OverviewSeriesPoint[],basis:string):OverviewRevenuePeriod{
+  const eligible=series.filter(point=>point.value!==null&&["COMPLETE","LIVE"].includes(point.state));
+  return{key,label,amount:eligible.length?round(eligible.reduce((sum,point)=>sum+(point.value??0),0)):null,currency:"MXN",state:eligible.length===series.length?"LIVE":eligible.length?"PARTIAL":"UNAVAILABLE",source:"Cloudbeds Daily Financial · retained selected-date facts",basis,coverage:{available:eligible.length,required:series.length,label:`${eligible.length}/${series.length} service dates retained`},pace:unavailablePace("Pace not established · no approved intraperiod lodging expectation curve"),comparison:{value:null,label:"Same-period comparison unavailable"},series};
+}
+
+async function bedSection():Promise<OverviewRevenueSection>{
+  const now=local(),weekStart=monday(now.date),monthStart=`${now.date.slice(0,8)}01`,report=await getCloudbedsRevenueReporting(now.date);
+  const todayValue=report.today.roomRevenue,todayState=stateFromCloudbeds(report.status,todayValue);
+  const [weekSeries,monthSeries]=await Promise.all([retainedRoomSeries(weekStart,now.date,todayValue,todayState),retainedRoomSeries(monthStart,now.date,todayValue,todayState)]);
+  const today:OverviewRevenuePeriod={key:"TODAY",label:"Today",amount:todayValue,currency:"MXN",state:todayState,source:"Cloudbeds Daily Financial Report · roomRevenue",basis:`Selected service date ${now.date} · current-day result is provisional`,coverage:{available:todayValue===null?0:1,required:1,label:todayValue===null?"Selected-date roomRevenue unavailable":"Selected-date roomRevenue available"},pace:unavailablePace("Pace not established · current-day lodging pace is not approved"),comparison:{value:null,label:"Same-date comparison unavailable"},series:[{date:now.date,value:todayValue,state:todayState}]};
+  const week=retainedPeriod("WEEK","This week",weekSeries,`Service dates ${weekStart} → ${now.date}; missing retained dates stay missing`);
+  const monthValue=report.monthToDate.roomRevenue;
+  const month:OverviewRevenuePeriod={key:"MONTH",label:"This month",amount:monthValue,currency:"MXN",state:stateFromCloudbeds(report.status,monthValue),source:"Cloudbeds Daily Financial Report · month_to_date.room_revenue",basis:`Service dates ${monthStart} → ${now.date} · open month`,coverage:{available:monthSeries.filter(point=>point.value!==null).length,required:monthSeries.length,label:`${monthSeries.filter(point=>point.value!==null).length}/${monthSeries.length} daily facts retained for the sparkline; total is direct Cloudbeds MTD`},pace:unavailablePace("Pace not established · no approved monthly lodging expectation curve"),comparison:{value:null,label:"Same-period comparison unavailable"},series:monthSeries};
+  return{available:true,periods:[today,week,month]};
+}
+
+function barState(value:string):OverviewSourceState{return value==="LIVE"?"LIVE":value==="COMPLETE"?"COMPLETE":value==="STALE"?"STALE":value==="PARTIAL"?"PARTIAL":value==="INCOMPLETE"?"INCOMPLETE":"UNAVAILABLE"}
+
+async function barSection(){
+  const now=local(),monthStart=`${now.date.slice(0,8)}01`,week=await getFastParrotWeekSnapshot(),todayDay=week.days.find(day=>day.date===now.date)??null;
+  const archiveEnd=shiftDate(now.date,-1),monthDates=dates(monthStart,now.date);
+  let archive:Awaited<ReturnType<typeof getArchivedParrotDays>>|null=null;
+  try{archive=await getArchivedParrotDays(monthStart,archiveEnd)}catch{archive=null}
+  const monthSeries:OverviewSeriesPoint[]=monthDates.map(date=>{if(date===now.date)return{date,value:todayDay?.revenue??null,state:todayDay?barState(todayDay.status):"UNAVAILABLE"};if(!archive)return{date,value:null,state:"UNAVAILABLE"};const row=archive.get(date);return{date,value:row?.revenue??null,state:row?"COMPLETE":"MISSING"}});
+  const livePace=todayDay?.status==="LIVE"&&todayDay.revenue!==null?evaluateBarLivePace({revenue:todayDay.revenue,localTime:now.time,dailyTarget:BAR_DAILY_AVERAGE_TARGET_MXN,model:week.paceModel??null}):null;
+  const currentRevenue=todayDay?.revenue??null,pacePercent=livePace?.expectedRevenue&&currentRevenue!==null?round(currentRevenue/livePace.expectedRevenue*100):null;
+  const today:OverviewRevenuePeriod={key:"TODAY",label:"Today",amount:todayDay?.revenue??null,currency:"MXN",state:todayDay?barState(todayDay.status):"UNAVAILABLE",source:"Parrot · finished-order net sales",basis:`Current Bar date ${now.date} · live pace uses the accepted general completed-day curve`,coverage:{available:todayDay&&todayDay.revenue!==null?1:0,required:1,label:todayDay?.sourceStatus||"Current-day Parrot source unavailable"},pace:livePace?{state:livePace.state,percent:pacePercent,expected:livePace.expectedRevenue,variance:livePace.variance,label:livePace.state==="NOT_ESTABLISHED"?"Pace not established":"Actual / expected by this time"}:unavailablePace("Pace not established · current source is not LIVE"),comparison:{value:todayDay?.previousRevenue??null,label:"Same point last week"},series:[]};
+  const confirmed=confirmedBarWeekFacts(week.days),weekEligible=week.days.filter(day=>day.status==="COMPLETE"||day.status==="LIVE").length;
+  const thisWeek:OverviewRevenuePeriod={key:"WEEK",label:"This week",amount:confirmed.revenue,currency:"MXN",state:week.summary.availableElapsedDays===week.summary.elapsedDays?barState(week.freshness):confirmed.days?"PARTIAL":"UNAVAILABLE",source:"Parrot weekly canonical report",basis:`${week.week.monday} → ${week.week.sunday} · MX$${BAR_WEEKLY_TARGET_MXN.toLocaleString("en-US")} target; target progress is not pace`,coverage:{available:weekEligible,required:week.summary.elapsedDays,label:`${weekEligible}/${week.summary.elapsedDays} elapsed days eligible`},pace:unavailablePace("Pace not established · no approved within-week expectation curve"),comparison:{value:week.summary.samePointLastWeekRevenue,label:"Same point last week"},series:week.days.filter(day=>day.date<=now.date).map(day=>({date:day.date,value:day.revenue,state:barState(day.status)}))};
+  const eligibleMonth=monthSeries.filter(point=>point.value!==null&&["COMPLETE","LIVE"].includes(point.state));
+  const month:OverviewRevenuePeriod={key:"MONTH",label:"This month",amount:eligibleMonth.length?round(eligibleMonth.reduce((sum,point)=>sum+(point.value??0),0)):null,currency:"MXN",state:eligibleMonth.length===monthSeries.length?"LIVE":eligibleMonth.length?"PARTIAL":"UNAVAILABLE",source:"Parrot closed-day archive + current live day",basis:`${monthStart} → ${now.date} · partial subtotal retained when gaps exist`,coverage:{available:eligibleMonth.length,required:monthSeries.length,label:`${eligibleMonth.length}/${monthSeries.length} dates eligible`},pace:unavailablePace("Pace not established · no approved monthly Bar expectation curve"),comparison:{value:null,label:"Same-period comparison unavailable"},series:monthSeries};
+  const discountReview=evaluateDiscountReview({propertyId:PROPERTY_ID,period:`${week.week.monday} → ${now.date}`,revenue:week.summary.revenue,salesBeforeDiscounts:week.summary.grossSales,discounts:week.summary.discounts,finishedOrders:week.summary.orders,eligibleDays:week.summary.availableElapsedDays,requiredDays:week.summary.elapsedDays,sourceState:week.freshness==="LIVE"?"LIVE":week.freshness==="STALE"?"STALE":"PARTIAL",truncated:week.coverage.truncated});
+  return{section:{available:true,periods:[today,thisWeek,month]} satisfies OverviewRevenueSection,discountReview};
+}
+
+export async function getOverviewFinancialPulse(user:StoredUser):Promise<OverviewFinancialPulse>{
+  const permissions=await Promise.all(["ROOM_REVENUE_VIEW","FINANCIAL_HISTORY","OWNER_FINANCIAL_PULSE","BAR_VIEW","BAR_PERFORMANCE_VIEW","REPORT_FINANCE_VIEW"].map(permission=>userHasPermissionResolved(user,permission as Parameters<typeof userHasPermissionResolved>[1])));
+  const canBed=permissions.slice(0,3).some(Boolean),canBar=permissions.slice(3).some(Boolean);
+  const [bedResult,barResult]=await Promise.allSettled([canBed?bedSection():Promise.resolve(restricted("Room revenue permission is required.")),canBar?barSection():Promise.resolve(null)]);
+  const bed=bedResult.status==="fulfilled"?bedResult.value:{available:true,reason:bedResult.reason instanceof Error?bedResult.reason.message:"Bed revenue unavailable.",periods:[]};
+  const bar=barResult.status==="fulfilled"&&barResult.value?barResult.value.section:canBar?{available:true,reason:barResult.status==="rejected"&&barResult.reason instanceof Error?barResult.reason.message:"Bar reporting unavailable.",periods:[]}:restricted("Bar reporting permission is required.");
+  return{ok:true,property:{id:PROPERTY_ID,name:PROPERTY_NAME},asOf:new Date().toISOString(),bed,bar,discountReview:barResult.status==="fulfilled"&&barResult.value?barResult.value.discountReview:null};
+}
