@@ -163,4 +163,3 @@ export default function OverviewPage(){
  <div className={styles.sourceNote}><span>Sources · Cloudbeds PMS + Guest Intelligence + Daily Financial + Accounting + 14-day forecast + House OS readiness + House Schedule + House Calendar + Open-Meteo hourly rain + Parrot POS</span><span><a href="/operations/rooms">Rooms</a> · <a href="/operations/housekeeping">Housekeeping</a> · <a href="/operations/events">Events</a> · <a href="/tools/maintenance">Maintenance</a> · <a href="/operations/money">Money</a></span></div>
  </div></div>
 }
-
