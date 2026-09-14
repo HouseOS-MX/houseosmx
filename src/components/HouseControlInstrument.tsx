@@ -1,4 +1,6 @@
-import type {CSSProperties} from "react";
+"use client";
+
+import {useState,type CSSProperties} from "react";
 import {measureHouseControl,type HouseControlInput} from "@/domain/house-control";
 import styles from "./HouseControlInstrument.module.css";
 
@@ -8,9 +10,10 @@ type Props=HouseControlInput&{
 };
 
 const ringTone=(tone:Props["tone"])=>tone==="CRITICAL"?styles.ringCritical:tone==="WATCH"?styles.ringWatch:tone==="CLEAR"?styles.ringClear:styles.ringUnknown;
-const pulseTone=(signalCount:number)=>signalCount===0?styles.pulseQuiet:signalCount<=2?styles.pulseActive:signalCount<=5?styles.pulseElevated:styles.pulseHigh;
+const pulseTone=(tone:Props["tone"],signalCount:number)=>tone==="CRITICAL"?styles.pulseHigh:tone==="INCOMPLETE"?styles.pulseUnavailable:tone==="WATCH"?(signalCount<=2?styles.pulseActive:styles.pulseElevated):styles.pulseQuiet;
 
 export function HouseControlInstrument(props:Props){
+  const [paused,setPaused]=useState(false);
   const measurement=measureHouseControl(props);
   const scoreText=measurement.score===null?"--":String(measurement.score);
   const title=measurement.checks.map(check=>`${check.label}: ${check.level} · ${check.detail}`).join("\n");
@@ -22,11 +25,12 @@ export function HouseControlInstrument(props:Props){
       <span className={styles.tone}>{props.tone}</span>
       <span className={styles.meta}>{measurement.satisfied}/{measurement.total} controls clear</span>
       <div className={styles.pulseRow}>
-        <div className={styles.pulseViewport} aria-hidden="true"><div className={`${styles.pulseTrack} ${pulseTone(props.signalCount)}`}>
+        <div className={styles.pulseViewport} aria-hidden="true"><div className={`${styles.pulseTrack} ${pulseTone(props.tone,props.signalCount)} ${paused?styles.pulsePaused:""}`}>
           <svg viewBox="0 0 66 13" preserveAspectRatio="none"><polyline points="0,7 12,7 18,7 22,3 26,11 30,1 34,9 38,7 50,7 66,7"/></svg>
           <svg viewBox="0 0 66 13" preserveAspectRatio="none"><polyline points="0,7 12,7 18,7 22,3 26,11 30,1 34,9 38,7 50,7 66,7"/></svg>
         </div></div>
         <span className={styles.signalCount}>{props.signalCount} signal{props.signalCount===1?"":"s"}</span>
+        <button className={styles.pause} type="button" aria-pressed={paused} onClick={()=>setPaused(value=>!value)}>{paused?"Play":"Pause"} wave</button>
       </div>
     </div>
   </div>;
