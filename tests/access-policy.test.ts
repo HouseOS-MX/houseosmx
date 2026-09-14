@@ -8,12 +8,20 @@ const profile=(role:keyof typeof rolePermissions):AccessProfile=>({id:`role-${ro
 describe("final access model",()=>{
   it("keeps an explicit full-access profile unrestricted",()=>{expect(hasPermission(masterAccessProfile,"OWNER_FINANCIAL_HEALTH")).toBe(true);expect(hasPermission(masterAccessProfile,"USER_ADMIN")).toBe(true);});
   it("does not grant owner financial data to General Manager by default",()=>{expect(rolePermissions["General Manager"]).not.toContain("OWNER_FINANCIAL_HEALTH");expect(rolePermissions["General Manager"]).not.toContain("GUEST_SENSITIVE_DATA");});
+  it("limits manual reputation writes to designated management authority",()=>{
+    expect(rolePermissions.Owner).toContain("REPUTATION_SNAPSHOT_CREATE");
+    expect(rolePermissions["General Manager"]).toContain("REPUTATION_SNAPSHOT_CREATE");
+    expect(rolePermissions["Operations Manager"]).toContain("REPUTATION_SNAPSHOT_CREATE");
+    expect(rolePermissions["Front Desk Lead"]).not.toContain("REPUTATION_SNAPSHOT_CREATE");
+    expect(rolePermissions.Reception).not.toContain("REPUTATION_SNAPSHOT_CREATE");
+  });
   it("bridges granular user and front-desk capabilities to legacy gates during migration",()=>{const expanded=expandPermissionCompatibility(["USER_VIEW","FRONT_DESK_VIEW"]);expect(expanded).toContain("USER_ADMIN");expect(expanded).toContain("GUEST_VIEW");expect(expanded).toContain("SHIFT_EXECUTION");});
   it("keeps generic shared-scope validity and permissions in one registry",()=>{
     for(const scope of ["house","tools","control","access","bar-inventory-standard","guest-moments","housekeeping-2026-09-05","frontdesk-late-checkout-2026-09-05"])expect(isAllowedSharedScope(scope)).toBe(true);
     expect(isAllowedSharedScope("guest-moment")).toBe(false);
     expect(isAllowedSharedScope("housekeeping-today")).toBe(false);
     expect(isAllowedSharedScope("frontdesk-late-checkout-today")).toBe(false);
+    expect(isAllowedSharedScope("hostelworld-reputation:8335835769864192")).toBe(false);
     expect(scopePermission("guest-moments")).toBe("GUEST_MOMENTS_VIEW");
     expect(scopePermission("bar-inventory-standard","READ")).toBe("BAR_STOCK_VIEW");
     expect(scopePermission("bar-inventory-standard","WRITE")).toBe("BAR_STANDARDS_EDIT");

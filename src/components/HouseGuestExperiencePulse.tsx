@@ -6,7 +6,8 @@ import styles from "./HouseGuestExperiencePulse.module.css";
 
 type Pulse={
   ok:true;
-  hostelworld:{rating:number;scale:number;reviewCount:number;asOf:string;sourceStatus:"SNAPSHOT"};
+  hostelworld:null|{rating:number;scale:number;reviewCount:number;asOf:string;sourceStatus:"CURRENT"|"AGING"|"STALE"};
+  hostelworldStatus:"CURRENT"|"AGING"|"STALE"|"UNAVAILABLE";
   reviews:{connected:boolean;newCount:number|null};
   signals:{active:number;attention:number;strongest:null|{title:string;severity:string;status:string}};
 };
@@ -26,7 +27,7 @@ export function HouseGuestExperiencePulse(){
   return <div className={styles.pulse}>
     <div className={styles.head}><span>Guest experience</span><small>reputation state · evidence · signals</small></div>
     <div className={styles.grid}>
-      <div className={styles.cell}><span>Hostelworld</span><b>{pulse?`${pulse.hostelworld.rating.toFixed(1)} / ${pulse.hostelworld.scale}`:failed?"—":"…"}</b><small>{pulse?`snapshot · ${pulse.hostelworld.asOf} · ${pulse.hostelworld.reviewCount.toLocaleString()} reviews`:failed?"snapshot unavailable":"loading reputation state"}</small></div>
+      <Link className={`${styles.cell} ${styles.link}`} href="/operations/reputation"><span>Hostelworld</span><b>{pulse?.hostelworld?`${pulse.hostelworld.rating.toFixed(1)} / ${pulse.hostelworld.scale}`:failed||pulse?"—":"…"}</b><small>{pulse?.hostelworld?`${pulse.hostelworld.sourceStatus} · ${pulse.hostelworld.asOf} · ${pulse.hostelworld.reviewCount.toLocaleString()} reviews →`:failed||pulse?"NO SNAPSHOT · reputation unavailable →":"loading reputation state"}</small></Link>
       <div className={styles.cell}><span>New reviews</span><b>{pulse?.reviews.connected?String(pulse.reviews.newCount??0):"—"}</b><small>{pulse?.reviews.connected?"since last review sync":"review feed not connected yet"}</small></div>
       <Link className={`${styles.cell} ${styles.link}`} href="/operations/signals"><span>Guest signals</span><b className={pulse?.signals.attention?styles.watch:""}>{pulse?String(pulse.signals.active):failed?"—":"…"}</b><small>{signalMeta} →</small></Link>
     </div>

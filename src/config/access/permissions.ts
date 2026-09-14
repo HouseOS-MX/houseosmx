@@ -1,7 +1,7 @@
 import type {UiRole} from "@/domain/types";
 
 export type Permission=
-  |"HOUSE_OVERVIEW_VIEW"|"HOUSE_STATE_VIEW"|"HOUSE_MAP_VIEW"|"TODAY_CONTEXT_VIEW"|"OPERATIONAL_EXCEPTIONS_VIEW"
+  |"HOUSE_OVERVIEW_VIEW"|"HOUSE_STATE_VIEW"|"HOUSE_MAP_VIEW"|"TODAY_CONTEXT_VIEW"|"OPERATIONAL_EXCEPTIONS_VIEW"|"REPUTATION_SNAPSHOT_CREATE"
   |"LIVING_HOUSE_VIEW"|"ROOM_OCCUPANCY_VIEW"|"BED_DETAIL_VIEW"|"TURNOVER_VIEW"|"BLOCKED_BEDS_VIEW"|"BED_DISCREPANCY_REPORT"|"BED_DISCREPANCY_RECONCILE"|"ROOM_STATE_CHANGE"
   |"LODGING_INVENTORY_CLEARANCE"|"FRONT_DESK_VERIFY"|"FRONT_DESK_VIEW"|"ARRIVALS_VIEW"|"DEPARTURES_VIEW"|"IN_HOUSE_GUEST_VIEW"|"RESERVATION_DETAIL_VIEW"|"GUEST_BALANCE_VIEW"|"GUEST_MOMENTS_VIEW"|"GUEST_ISSUE_LOG"|"GUEST_REQUEST_LOG"|"GUEST_CASE_EDIT"|"GUEST_FOLLOWUP_RESOLVE"|"LATE_CHECKOUT_APPROVE"|"LATE_CHECKOUT_EDIT"|"LATE_CHECKOUT_EXECUTE"|"BELONGINGS_ACTION_EXECUTE"|"EXTRA_NIGHT_ACTION_EXECUTE"|"BED_READY_VERIFY"|"BED_READY_REJECT"|"FRONT_DESK_AUDIT_VIEW"
   |"GUEST_CASE_VIEW"|"GUEST_HISTORY_VIEW"|"GUEST_CASE_CREATE"|"GUEST_CASE_ASSIGN"|"GUEST_CASE_ESCALATE"|"SERVICE_RECOVERY_RECORD"|"GUEST_COMPENSATION_APPROVE"|"GUEST_REFUND_RECORD"|"RECOVERY_VOUCHER_ISSUE"|"GUEST_CASE_CLOSE"|"GUEST_SENSITIVE_DATA"
@@ -21,7 +21,7 @@ export type Permission=
   |"OPERATIONS_VIEW"|"DAILY_BRIEFING"|"SHIFT_EXECUTION"|"GUEST_VIEW"|"MONEY_CONTROL"|"SYSTEM_MEMORY"|"TOOLS"|"USER_ADMIN";
 
 export const permissionGroups={
- "House overview":["HOUSE_OVERVIEW_VIEW","HOUSE_STATE_VIEW","HOUSE_MAP_VIEW","TODAY_CONTEXT_VIEW","OPERATIONAL_EXCEPTIONS_VIEW"],
+ "House overview":["HOUSE_OVERVIEW_VIEW","HOUSE_STATE_VIEW","HOUSE_MAP_VIEW","TODAY_CONTEXT_VIEW","OPERATIONAL_EXCEPTIONS_VIEW","REPUTATION_SNAPSHOT_CREATE"],
  "Living house":["LIVING_HOUSE_VIEW","ROOM_OCCUPANCY_VIEW","BED_DETAIL_VIEW","TURNOVER_VIEW","BLOCKED_BEDS_VIEW","BED_DISCREPANCY_REPORT","BED_DISCREPANCY_RECONCILE","ROOM_STATE_CHANGE"],
  "Front desk":["LODGING_INVENTORY_CLEARANCE","FRONT_DESK_VERIFY","FRONT_DESK_VIEW","ARRIVALS_VIEW","DEPARTURES_VIEW","IN_HOUSE_GUEST_VIEW","RESERVATION_DETAIL_VIEW","GUEST_BALANCE_VIEW","GUEST_MOMENTS_VIEW","GUEST_ISSUE_LOG","GUEST_REQUEST_LOG","GUEST_CASE_EDIT","GUEST_FOLLOWUP_RESOLVE","LATE_CHECKOUT_APPROVE","LATE_CHECKOUT_EDIT","LATE_CHECKOUT_EXECUTE","BELONGINGS_ACTION_EXECUTE","EXTRA_NIGHT_ACTION_EXECUTE","BED_READY_VERIFY","BED_READY_REJECT","FRONT_DESK_AUDIT_VIEW"],
  "Guest care":["GUEST_CASE_VIEW","GUEST_HISTORY_VIEW","GUEST_CASE_CREATE","GUEST_CASE_ASSIGN","GUEST_CASE_ESCALATE","SERVICE_RECOVERY_RECORD","GUEST_COMPENSATION_APPROVE","GUEST_REFUND_RECORD","RECOVERY_VOUCHER_ISSUE","GUEST_CASE_CLOSE","GUEST_SENSITIVE_DATA"],
@@ -41,7 +41,7 @@ export const permissionGroups={
 } as const satisfies Record<string,readonly Permission[]>;
 
 export const permissionLabels:Partial<Record<Permission,string>>={
- HOUSE_OVERVIEW_VIEW:"View House Overview",HOUSE_STATE_VIEW:"View House State",HOUSE_MAP_VIEW:"View House Map",TODAY_CONTEXT_VIEW:"View Today Context",OPERATIONAL_EXCEPTIONS_VIEW:"View operational exceptions",
+ HOUSE_OVERVIEW_VIEW:"View House Overview",HOUSE_STATE_VIEW:"View House State",HOUSE_MAP_VIEW:"View House Map",TODAY_CONTEXT_VIEW:"View Today Context",OPERATIONAL_EXCEPTIONS_VIEW:"View operational exceptions",REPUTATION_SNAPSHOT_CREATE:"Record manual reputation snapshots",
  LIVING_HOUSE_VIEW:"View Living House",ROOM_OCCUPANCY_VIEW:"View room occupancy",BED_DETAIL_VIEW:"View individual beds",TURNOVER_VIEW:"View turnover state",BLOCKED_BEDS_VIEW:"View blocked beds",BED_DISCREPANCY_REPORT:"Report wrong-bed discrepancy",BED_DISCREPANCY_RECONCILE:"Reconcile wrong-bed discrepancy",ROOM_STATE_CHANGE:"Change room / bed operating state",
  LODGING_INVENTORY_CLEARANCE:"Attest no current lodging inventory obligation",FRONT_DESK_VERIFY:"Independently verify Front Desk checklist work",FRONT_DESK_VIEW:"View Front Desk",ARRIVALS_VIEW:"View arrivals",DEPARTURES_VIEW:"View departures",IN_HOUSE_GUEST_VIEW:"View checked-in guests",RESERVATION_DETAIL_VIEW:"View reservation details",GUEST_BALANCE_VIEW:"View guest outstanding balances",GUEST_MOMENTS_VIEW:"View birthdays / guest moments",GUEST_ISSUE_LOG:"Log guest complaint",GUEST_REQUEST_LOG:"Log guest request",GUEST_CASE_EDIT:"Edit guest issue / request",GUEST_FOLLOWUP_RESOLVE:"Resolve guest follow-up",LATE_CHECKOUT_APPROVE:"Approve late checkout",LATE_CHECKOUT_EDIT:"Change approved late-checkout time",LATE_CHECKOUT_EXECUTE:"Execute late-checkout contact action",BELONGINGS_ACTION_EXECUTE:"Execute belongings action",EXTRA_NIGHT_ACTION_EXECUTE:"Execute extra-night action",BED_READY_VERIFY:"Verify bed READY",BED_READY_REJECT:"Reject submitted bed",FRONT_DESK_AUDIT_VIEW:"View Front Desk audit history",
  USER_VIEW:"View users",USER_CREATE:"Create users",USER_EDIT:"Edit user profile",USER_ROLE_CHANGE:"Change position",USER_PROPERTY_CHANGE:"Change property access",USER_PIN_RESET:"Reset PIN",USER_SUSPEND:"Suspend user",USER_REACTIVATE:"Reactivate user",USER_PERMISSION_CHANGE:"Change permissions",USER_PERMISSION_COPY:"Copy permissions from another user",USER_ROLE_DEFAULT_APPLY:"Apply role-default permissions",USER_FULL_ACCESS_GRANT:"Grant full access",USER_ACCESS_HISTORY_VIEW:"View user access history",
@@ -64,8 +64,8 @@ const ownerFinancePermissions:Permission[]=["OWNER_FINANCIAL_HEALTH","OWNER_FINA
 
 export const rolePermissions:Record<Position,Permission[]>={
  Owner:allPermissions,
- "General Manager":[...managers,"FRONT_DESK_VERIFY","LODGING_INVENTORY_CLEARANCE"],
- "Operations Manager":managers.filter(p=>!ownerFinancePermissions.includes(p)),
+ "General Manager":[...managers,"FRONT_DESK_VERIFY","LODGING_INVENTORY_CLEARANCE","REPUTATION_SNAPSHOT_CREATE"],
+ "Operations Manager":[...managers.filter(p=>!ownerFinancePermissions.includes(p)),"REPUTATION_SNAPSHOT_CREATE"],
  "Front Desk Lead":[...new Set<Permission>([...frontDesk,"FRONT_DESK_VERIFY","SCHEDULE_DEPARTMENT_VIEW","SHIFT_ASSIGN","RESPONSIBLE_PERSON_SET","FRONT_DESK_AUDIT_VIEW"])],
  Reception:frontDesk,
  "Cleaning Lead":[...new Set<Permission>([...housekeeping,"HOUSEKEEPING_ASSIGN","HOUSEKEEPING_REASSIGN","HOUSEKEEPING_COVERAGE_MANAGE","HOUSEKEEPING_PERFORMANCE_VIEW"])],
@@ -79,7 +79,7 @@ export const rolePermissions:Record<Position,Permission[]>={
 
 export const rolePermissionDraft=rolePermissions as unknown as Record<UiRole,Permission[]>;
 export const routePermission:Record<string,Permission>={
- "/operations/overview":"HOUSE_OVERVIEW_VIEW","/operations/briefing":"TODAY_CONTEXT_VIEW","/operations/rooms":"LIVING_HOUSE_VIEW","/operations/housekeeping":"HOUSEKEEPING_VIEW","/operations/handover":"HANDOVER_VIEW","/operations/integrations":"INTEGRATION_HEALTH_VIEW","/operations":"HOUSE_OVERVIEW_VIEW","/app":"FRONT_DESK_VIEW","/operations/guest-care":"GUEST_CASE_VIEW","/operations/guest-intelligence":"GUEST_HISTORY_VIEW","/operations/events":"EVENTS_VIEW","/operations/bar":"BAR_VIEW","/owner/history":"FINANCIAL_HISTORY","/owner":"OWNER_FINANCIAL_HEALTH","/operations/cloudbeds/finance":"OWNER_FINANCIAL_PULSE","/operations/money":"GUEST_BALANCE_VIEW","/operations/standards":"STANDARDS_VIEW","/operations/audit":"SYSTEM_AUDIT_VIEW",
+ "/operations/overview":"HOUSE_OVERVIEW_VIEW","/operations/reputation":"HOUSE_OVERVIEW_VIEW","/operations/briefing":"TODAY_CONTEXT_VIEW","/operations/rooms":"LIVING_HOUSE_VIEW","/operations/housekeeping":"HOUSEKEEPING_VIEW","/operations/handover":"HANDOVER_VIEW","/operations/integrations":"INTEGRATION_HEALTH_VIEW","/operations":"HOUSE_OVERVIEW_VIEW","/app":"FRONT_DESK_VIEW","/operations/guest-care":"GUEST_CASE_VIEW","/operations/guest-intelligence":"GUEST_HISTORY_VIEW","/operations/events":"EVENTS_VIEW","/operations/bar":"BAR_VIEW","/owner/history":"FINANCIAL_HISTORY","/owner":"OWNER_FINANCIAL_HEALTH","/operations/cloudbeds/finance":"OWNER_FINANCIAL_PULSE","/operations/money":"GUEST_BALANCE_VIEW","/operations/standards":"STANDARDS_VIEW","/operations/audit":"SYSTEM_AUDIT_VIEW",
  "/tools/users":"USER_VIEW","/tools/maintenance":"MAINTENANCE_VIEW","/tools/training":"TRAINING_ASSIGNED_VIEW","/tools/schedule":"TOOLS_SCHEDULE","/tools/calendar":"TOOLS_CALENDAR","/tools/events":"TOOLS_EVENT_BUILDER","/tools/marketing":"TOOLS_MARKETING","/tools/checklists":"TOOLS_CHECKLIST_BUILDER","/tools/standards":"TOOLS_STANDARD_BUILDER","/tools/reports":"TOOLS_REPORTS","/tools/property":"TOOLS_PROPERTY","/tools/messages":"HANDOVER_VIEW","/tools":"TOOLS"
 };
 export function hasPermission(profile:AccessProfile,permission:Permission){return profile.permissions==="ALL"||profile.permissions.includes(permission)}

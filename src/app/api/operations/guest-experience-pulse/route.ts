@@ -2,7 +2,7 @@ import {cookies} from "next/headers";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
 import {sessionUser} from "@/server/house-store";
 import {getThreeSOverview} from "@/server/three-s-read";
-import {apapachoReputationSnapshot} from "@/config/reputation/apapacho";
+import {readHostelworldReputation} from "@/server/hostelworld-reputation";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -15,13 +15,14 @@ export async function GET(){
   if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401,headers:{"cache-control":"no-store"}});
   if(!await userHasPermissionResolved(user,"HOUSE_OVERVIEW_VIEW"))return permissionDenied("HOUSE_OVERVIEW_VIEW");
   try{
-    const model=await getThreeSOverview();
+    const [model,reputation]=await Promise.all([getThreeSOverview(),readHostelworldReputation().catch(()=>null)]);
     const guestSignals=model.signals.filter(signal=>signal.domain==="GUEST_EXPERIENCE");
     const attention=guestSignals.filter(signal=>signal.severity==="ATTENTION"||signal.severity==="CRITICAL");
     return Response.json({
       ok:true,
-      hostelworld:apapachoReputationSnapshot.hostelworld,
-      reviews:{connected:apapachoReputationSnapshot.reviews.connected,newCount:null},
+      hostelworld:reputation?.latest?{rating:reputation.latest.rating,scale:reputation.latest.scale,reviewCount:reputation.latest.reviewCount,asOf:reputation.latest.observedDate,sourceStatus:reputation.freshness}:null,
+      hostelworldStatus:reputation?.freshness??"UNAVAILABLE",
+      reviews:{connected:false,newCount:null},
       signals:{
         active:guestSignals.length,
         attention:attention.length,
