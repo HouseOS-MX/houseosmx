@@ -1,0 +1,89 @@
+import {beforeEach,describe,expect,it,vi} from "vitest";
+
+const state=vi.hoisted(()=>({
+  archive:new Map<string,any>(),
+  today:null as any,
+  retained:null as any,
+  canonical:vi.fn(async(options:any)=>({data:state.retained?.data,sync:{force:options.force}})),
+}));
+
+vi.mock("@/server/cloudbeds-reporting-revenue",()=>({
+  getCloudbedsRevenueReporting:vi.fn(async()=>({
+    status:"LIVE",message:"Cloudbeds live",
+    today:{roomRevenue:1000,totalRevenue:1100,itemsAndServicesRevenue:100,adjustments:0,occupancyPct:80,adr:250,revpar:200},
+  })),
+}));
+vi.mock("@/server/parrot-history-read",()=>({getArchivedParrotDays:vi.fn(async()=>state.archive)}));
+vi.mock("@/server/parrot-today-fast",()=>({getFastParrotTodaySnapshot:vi.fn(async()=>state.today)}));
+vi.mock("@/server/canonical-data",()=>({
+  readCanonicalData:vi.fn(async()=>state.retained),
+  getCanonicalData:(options:any)=>state.canonical(options),
+}));
+
+import {getDailyFinancialFact,loadDailyFinancialFact} from "@/server/financial-history";
+
+const archived={
+  date:"2026-09-13",revenue:11710,grossSales:16460,discounts:4750,orders:122,itemsSold:223,averageOrder:95.98,
+  customers:0,orderRows:122,itemRows:223,lastSyncAt:"2026-09-14T13:15:00.000Z",hourlyRevenue:[],revenueThrough:()=>0,
+};
+const live={
+  ok:true,source:"parrot",date:"2026-09-14",asOf:"2026-09-14T18:00:00.000Z",freshness:"LIVE",
+  stores:[],summary:{revenue:0,grossSales:0,discounts:0,finishedOrders:0,customers:0,itemsSold:0,averageOrder:0},hourly:[],topItems:[],
+  coverage:{ordersFetched:0,itemsFetched:0,truncated:false,rateLimitRemaining:10},
+};
+
+describe("daily financial Parrot population",()=>{
+  beforeEach(()=>{
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-14T18:00:00.000Z"));
+    state.archive=new Map([[archived.date,archived]]);
+    state.today={...live};
+    state.retained=null;
+  });
+
+  it("uses the complete closed-day archive population for a past date",async()=>{
+    const fact=await loadDailyFinancialFact("2026-09-13");
+    expect(fact.revenue.barRevenue).toBe(11710);
+    expect(fact.bar).toMatchObject({grossSales:16460,discounts:4750,orders:122,itemsSold:223,averageOrder:95.98});
+    expect(fact.sources.parrot).toMatchObject({status:"LIVE",basis:"CLOSED_DAY_ARCHIVE"});
+    expect(fact.completeness).toBe("COMPLETE");
+  });
+
+  it("keeps a past date unavailable when complete archive coverage is absent",async()=>{
+    state.archive=new Map();
+    const fact=await loadDailyFinancialFact("2026-09-13");
+    expect(fact.revenue.barRevenue).toBeNull();
+    expect(fact.bar.orders).toBeNull();
+    expect(fact.sources.parrot).toMatchObject({status:"UNAVAILABLE",basis:"CLOSED_DAY_ARCHIVE"});
+    expect(fact.completeness).toBe("PARTIAL");
+  });
+
+  it("uses the same live snapshot population as the Overview and preserves a confirmed zero",async()=>{
+    const fact=await loadDailyFinancialFact("2026-09-14");
+    expect(fact.revenue.barRevenue).toBe(0);
+    expect(fact.bar).toMatchObject({grossSales:0,discounts:0,orders:0,itemsSold:0,averageOrder:0});
+    expect(fact.sources.parrot).toMatchObject({status:"LIVE",basis:"LIVE_INTRADAY"});
+    expect(fact.completeness).toBe("COMPLETE");
+  });
+
+  it("keeps last-known live values partial instead of certifying them as current",async()=>{
+    state.today={...live,freshness:"STALE",warning:"Parrot refresh failed"};
+    const fact=await loadDailyFinancialFact("2026-09-14");
+    expect(fact.revenue.barRevenue).toBe(0);
+    expect(fact.sources.parrot).toMatchObject({status:"PARTIAL",basis:"LIVE_INTRADAY",message:"Parrot refresh failed"});
+    expect(fact.completeness).toBe("PARTIAL");
+  });
+
+  it("invalidates retained facts created before the canonical Parrot basis was recorded",async()=>{
+    state.retained={data:{sources:{parrot:{status:"LIVE",message:"legacy"}}}};
+    await getDailyFinancialFact("2026-09-13");
+    expect(state.canonical).toHaveBeenCalledWith(expect.objectContaining({force:true}));
+  });
+
+  it("reuses a retained fact after its closed-day basis has been established",async()=>{
+    state.retained={data:{sources:{parrot:{status:"LIVE",message:"archive",basis:"CLOSED_DAY_ARCHIVE"}}}};
+    await getDailyFinancialFact("2026-09-13");
+    expect(state.canonical).toHaveBeenCalledWith(expect.objectContaining({force:false}));
+  });
+});

@@ -1,6 +1,7 @@
-import {getCanonicalData} from "@/server/canonical-data";
+import {getCanonicalData,readCanonicalData} from "@/server/canonical-data";
 import {getCloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
-import {getParrotSalesSnapshot} from "@/server/parrot";
+import {getArchivedParrotDays} from "@/server/parrot-history-read";
+import {getFastParrotTodaySnapshot} from "@/server/parrot-today-fast";
 import {buildDailyFinancialFact,type DailyFinancialFact,type FinancialSourceStatus} from "@/domain/financial";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -13,9 +14,15 @@ function validDate(value:string){return /^\d{4}-\d{2}-\d{2}$/.test(value)}
 export async function loadDailyFinancialFact(date:string):Promise<DailyFinancialFact>{
   if(!validDate(date))throw new Error("Financial service date must be YYYY-MM-DD.");
   if(date>localDate())throw new Error("Financial facts cannot be generated for a future service date.");
-  const [cloudbedsResult,parrotResult]=await Promise.allSettled([getCloudbedsRevenueReporting(date),getParrotSalesSnapshot(date)]);
+  const today=localDate();
+  const [cloudbedsResult,parrotResult]=await Promise.allSettled([
+    getCloudbedsRevenueReporting(date),
+    date===today?getFastParrotTodaySnapshot():getArchivedParrotDays(date,date).then(rows=>rows.get(date)??null),
+  ]);
   const cloudbeds=cloudbedsResult.status==="fulfilled"?cloudbedsResult.value:null;
   const parrot=parrotResult.status==="fulfilled"?parrotResult.value:null;
+  const live=date===today&&parrot&&"summary" in parrot?parrot:null;
+  const archived=date<today&&parrot&&"orders" in parrot?parrot:null;
   return buildDailyFinancialFact({
     property:{id:PROPERTY_ID,name:PROPERTY_NAME},
     date,
@@ -33,28 +40,45 @@ export async function loadDailyFinancialFact(date:string):Promise<DailyFinancial
       revpar:cloudbeds.today.revpar,
     }:null,
     cloudbedsError:cloudbedsResult.status==="rejected"?(cloudbedsResult.reason instanceof Error?cloudbedsResult.reason.message:"Cloudbeds financial reporting failed."):null,
-    parrot:parrot?{
-      revenue:parrot.summary.revenue,
-      grossSales:parrot.summary.grossSales,
-      discounts:parrot.summary.discounts,
-      orders:parrot.summary.finishedOrders,
-      itemsSold:parrot.summary.itemsSold,
-      averageOrder:parrot.summary.averageOrder,
+    parrotBasis:date===today?"LIVE_INTRADAY":"CLOSED_DAY_ARCHIVE",
+    parrot:live?{
+      status:live.freshness==="LIVE"&&!live.coverage.truncated?"LIVE":"PARTIAL",
+      basis:"LIVE_INTRADAY",
+      message:live.freshness==="LIVE"&&!live.coverage.truncated?"Parrot live finished-order sales are authoritative for the current Bar date.":live.warning||"Current Parrot sales are last-known or incomplete.",
+      revenue:live.summary.revenue,
+      grossSales:live.summary.grossSales,
+      discounts:live.summary.discounts,
+      orders:live.summary.finishedOrders,
+      itemsSold:live.summary.itemsSold,
+      averageOrder:live.summary.averageOrder,
+    }:archived?{
+      status:"LIVE",
+      basis:"CLOSED_DAY_ARCHIVE",
+      message:`Complete closed-day Parrot archive · ${date} · ${archived.lastSyncAt||"successful full-day sync"}`,
+      revenue:archived.revenue,
+      grossSales:archived.grossSales,
+      discounts:archived.discounts,
+      orders:archived.orders,
+      itemsSold:archived.itemsSold,
+      averageOrder:archived.averageOrder,
     }:null,
-    parrotError:parrotResult.status==="rejected"?(parrotResult.reason instanceof Error?parrotResult.reason.message:"Parrot POS reporting failed."):null,
+    parrotError:parrotResult.status==="rejected"?(parrotResult.reason instanceof Error?parrotResult.reason.message:"Parrot POS reporting failed."):date<today?`Complete closed-day Parrot archive unavailable for ${date}.`:null,
   });
 }
 
 export async function getDailyFinancialFact(date:string,force=false){
   if(!validDate(date))throw new Error("Financial service date must be YYYY-MM-DD.");
   const today=localDate();
+  const expectedBasis=date===today?"LIVE_INTRADAY":"CLOSED_DAY_ARCHIVE";
+  const retained=await readCanonicalData<DailyFinancialFact>(`financial-daily-${date}`,PROPERTY_ID);
+  const basisChanged=Boolean(retained&&retained.data.sources.parrot.basis!==expectedBasis);
   return getCanonicalData<DailyFinancialFact>({
     domain:`financial-daily-${date}`,
     source:"CLOUDBEDS_DAILY_FINANCIAL+PARROT_POS",
     propertyId:PROPERTY_ID,
     ttlMs:date===today?2*60_000:24*60*60_000,
     staleIfErrorMs:Number.MAX_SAFE_INTEGER,
-    force,
+    force:force||basisChanged,
     serviceDate:value=>value.date,
     loader:()=>loadDailyFinancialFact(date),
   });
