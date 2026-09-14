@@ -5,6 +5,7 @@ import type {DiscountReview,OverviewFinancialPulse,OverviewRevenuePeriod,Overvie
 import styles from "./OverviewFinancialPulses.module.css";
 
 type AttentionReason={label:string;title:string;detail:string;tone:"CRITICAL"|"WATCH"|"CLEAR"|"INFO"};
+export type OverviewFinancialPulseState={data:OverviewFinancialPulse|null;error:string};
 const money=new Intl.NumberFormat("en-US",{style:"currency",currency:"MXN",maximumFractionDigits:0});
 const signedMoney=(value:number)=>`${value>=0?"+":"−"}${money.format(Math.abs(value))}`;
 const stateLabel=(value:string)=>value.replaceAll("_"," ");
@@ -40,9 +41,30 @@ function DiscountAttention({review}:{review:DiscountReview}){
   return <article className={`${styles.attentionItem} ${alert?styles.attentionAlert:styles.attentionInfo}`} data-discount-review={review.state}><div><span>{review.state==="UNAVAILABLE"?"Discount review unavailable":alert?"Bar discounts above 10%":"Bar discount review"}</span><b>{review.ratePct===null?"Rate unavailable":`${review.ratePct.toFixed(2)}% of sales before discounts`}</b><small>{review.period} · {review.coverage} · Parrot {review.sourceState}{stale?" · last known":""}</small></div><p>{review.salesBeforeDiscounts===null?"Sales before discounts unavailable":`Sales before discounts ${money.format(review.salesBeforeDiscounts)} · discount amount ${money.format(review.discounts??0)}`}</p><p>{review.reason}</p><div className={styles.owners}><span>Responsible area · Jorge</span><span>Oversight · Deanna</span><span>Mario · visibility only</span></div><a href="/operations/bar">Open supporting Bar detail →</a></article>;
 }
 
-export function OverviewFinancialPulses({attention}:{attention:AttentionReason[]}){
+export function useOverviewFinancialPulse():OverviewFinancialPulseState{
   const [data,setData]=useState<OverviewFinancialPulse|null>(null),[error,setError]=useState("");
   useEffect(()=>{let active=true;const load=()=>fetch("/api/operations/overview-financial-pulse",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Overview financial pulse unavailable.");return body as OverviewFinancialPulse}).then(body=>{if(active){setData(body);setError("")}}).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Overview financial pulse unavailable.")});load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
+  return{data,error};
+}
+
+function HeroPulse({kind,period,reason}:{kind:"BED"|"BAR";period:OverviewRevenuePeriod|null;reason:string}){
+  const pace=period?.pace??null,visual=Math.max(0,Math.min(100,pace?.percent??0)),tone=pace?.state==="ON_PACE"?styles.good:pace?.state==="WATCH"?styles.watch:pace?.state==="AT_RISK"?styles.risk:styles.neutral;
+  const paceLabel=pace?.state&&pace.state!=="NOT_ESTABLISHED"?stateLabel(pace.state):"PACE NOT ESTABLISHED";
+  return <article className={styles.heroPulse} data-overview-hero-pulse={kind.toLowerCase()}>
+    <div className={`${styles.heroRing} ${tone}`} style={{"--pulse":`${visual}%`} as CSSProperties}><div><b>{pace?.percent===null||pace?.percent===undefined?"—":`${pace.percent.toFixed(0)}%`}</b><span>PACE</span></div></div>
+    <div className={styles.heroCopy}><span>{kind==="BED"?"Bed Revenue Pulse":"Bar Revenue Pulse"}</span><b>{period?.amount===null||period?.amount===undefined?"—":money.format(period.amount)}</b><small>{period?`${stateLabel(period.state)} · ${paceLabel}`:reason}</small></div>
+  </article>;
+}
+
+export function OverviewHeroRevenuePulses({data,error}:OverviewFinancialPulseState){
+  const bed=data?.bed.periods.find(period=>period.key==="TODAY")??null,bar=data?.bar.periods.find(period=>period.key==="TODAY")??null;
+  return <div className={styles.heroPulses} data-overview-hero-revenue-pulses="true">
+    <HeroPulse kind="BED" period={bed} reason={data?.bed.reason||error||"Connecting to canonical Cloudbeds DFR."}/>
+    <HeroPulse kind="BAR" period={bar} reason={data?.bar.reason||error||"Connecting to canonical Parrot reporting."}/>
+  </div>;
+}
+
+export function OverviewFinancialPulses({attention,data,error}:{attention:AttentionReason[]}&OverviewFinancialPulseState){
   const fallback={available:true,periods:[],reason:error||"Connecting to canonical sources."};
   return <>
     <RevenuePanel title="Bed Revenue Pulse" meta="Cloudbeds DFR · roomRevenue" kind="BED" {...(data?.bed??fallback)} href="/operations/cloudbeds/finance"/>
