@@ -78,7 +78,8 @@ function exceptionCandidates(x:OperationalException){return[makeRequirement({sou
 function guestCandidates(x:GuestCase,tools:Partial<ToolsState>){
  const context:Record<string,unknown>={...x};
  const standards=matchingExecutableStandards(tools,"GUEST_CASE",context);
- const base={source:"GUEST" as const,sourceRef:x.id,subjectType:"GUEST_CASE" as const,subjectId:x.id,observation:`${x.category} · ${x.guest} · ${x.detail}`,requiredOutcome:"Guest recovery is explicitly confirmed by follow-up; operational restoration alone is not guest recovery",ownerFunction:x.guestOwner||"Front Desk",priority:priorityFromSeverity(x.severity),deadline:x.followUpDue,roomId:x.roomId,guestCaseId:x.id,createdAt:x.time};
+ const conductOutcome=x.conduct?.policyLevel===null?"Management classifies the unlisted conduct from observable facts before a policy action is recorded":x.conduct?x.conduct.requiredActions.join(" "):null;
+ const base={source:"GUEST" as const,sourceRef:x.id,subjectType:"GUEST_CASE" as const,subjectId:x.id,observation:`${x.category} · ${x.guest} · ${x.detail}`,requiredOutcome:conductOutcome||"Guest recovery is explicitly confirmed by follow-up; operational restoration alone is not guest recovery",ownerFunction:x.conduct?(x.conduct.policyLevel===1?"Front Desk":"Management"):(x.guestOwner||"Front Desk"),priority:priorityFromSeverity(x.severity),deadline:x.followUpDue,roomId:x.roomId,guestCaseId:x.id,createdAt:x.time};
  if(!standards.length){const projection=guestCaseRequirementProjection(x,false);return[makeRequirement({...base,status:projection.status,verification:projection.verification})];}
  return standards.map(standard=>{const projection=guestCaseRequirementProjection(x,Boolean(standard.execution?.checklistId));return makeRequirement({...base,status:projection.status,verification:projection.verification,standard,requiredOutcome:standard.execution!.requiredOutcome,deadline:deadlineFromPolicy(x.followUpDue,x.time,standard,x.id)});});
 }

@@ -1,7 +1,8 @@
 import type {DiscountReview,OverviewRevenuePeriod,OverviewRevenueSection,WeeklyRevenuePerformance} from "@/domain/overview-financial-pulse";
+import type {GuestCase} from "@/domain/types";
 
-export type ManagementAlertSeverity="CRITICAL"|"AT_RISK"|"WATCH"|"INFO";
-export type ManagementAlertSource="REQUIREMENT"|"BED_REVENUE"|"BAR_REVENUE"|"WEEKLY_REVENUE"|"BAR_DISCOUNT"|"HOSTELWORLD_REPUTATION";
+export type ManagementAlertSeverity="CRITICAL"|"HIGH_PRIORITY"|"AT_RISK"|"WATCH"|"INFO";
+export type ManagementAlertSource="REQUIREMENT"|"GUEST_CONDUCT"|"BED_REVENUE"|"BAR_REVENUE"|"WEEKLY_REVENUE"|"BAR_DISCOUNT"|"HOSTELWORLD_REPUTATION";
 export type ManagementAlert={
   id:string;
   source:ManagementAlertSource;
@@ -22,7 +23,7 @@ export type ManagementAlertProjection={
 };
 
 type ReputationInput={propertyId:string;freshness:"CURRENT"|"AGING"|"STALE"|"UNAVAILABLE";observedDate:string|null;rating:number|null;reviewCount:number|null};
-type ControlInput={requirementId:string;priority:"CRITICAL"|"HIGH"|"NORMAL"|"LOW";observation:string;requiredOutcome:string;owner:string;status:string;operatingMode:string;management:{level:string;required:boolean;reason:string}};
+type ControlInput={requirementId:string;sourceRef?:string;priority:"CRITICAL"|"HIGH"|"NORMAL"|"LOW";observation:string;requiredOutcome:string;owner:string;status:string;operatingMode:string;management:{level:string;required:boolean;reason:string}};
 type ProjectionInput={
   asOf:string;
   bed:OverviewRevenueSection;
@@ -31,11 +32,12 @@ type ProjectionInput={
   discountReview:DiscountReview|null;
   reputation:ReputationInput;
   controls:ControlInput[];
+  guestConduct?:GuestCase[];
   visibility:{bed:boolean;bar:boolean;operational:boolean};
 };
 
 export type FinancialManagementAlertInput=Pick<ProjectionInput,"asOf"|"bed"|"bar"|"weekly"|"discountReview">&{visibility:Pick<ProjectionInput["visibility"],"bed"|"bar">};
-export type SecondaryManagementAlertInput=Pick<ProjectionInput,"asOf"|"reputation"|"controls">&{visibility:Pick<ProjectionInput["visibility"],"operational">};
+export type SecondaryManagementAlertInput=Pick<ProjectionInput,"asOf"|"reputation"|"controls"|"guestConduct">&{visibility:Pick<ProjectionInput["visibility"],"operational">};
 
 const money=new Intl.NumberFormat("en-US",{style:"currency",currency:"MXN",maximumFractionDigits:0});
 const state=(value:string)=>value.replaceAll("_"," ");
@@ -48,7 +50,7 @@ const paceAlert=(source:"BED_REVENUE"|"BAR_REVENUE",period:OverviewRevenuePeriod
 const paceCondition=(source:"BED_REVENUE"|"BAR_REVENUE",period:OverviewRevenuePeriod|null):ManagementAlertCondition|null=>period?.pace.state==="NOT_ESTABLISHED"?{id:`${source.toLowerCase()}:not-established`,source,label:`${source==="BED_REVENUE"?"Bed":"Bar"} Revenue pace not established`,reason:period.pace.label,href:source==="BED_REVENUE"?"/operations/cloudbeds/finance":"/operations/bar",freshness:`${state(period.state)} · ${period.coverage.label}`}:null;
 
 const finish=(asOf:string,alerts:ManagementAlert[],conditions:ManagementAlertCondition[]):ManagementAlertProjection=>{
-  const rank:Record<ManagementAlertSeverity,number>={CRITICAL:4,AT_RISK:3,WATCH:2,INFO:1};
+  const rank:Record<ManagementAlertSeverity,number>={CRITICAL:5,HIGH_PRIORITY:4,AT_RISK:3,WATCH:2,INFO:1};
   alerts.sort((a,b)=>rank[b.severity]-rank[a.severity]||a.id.localeCompare(b.id));
   return{asOf,alerts,conditions,policy:{persisted:false,acknowledgement:false,occupancyAlert:false}};
 };
@@ -73,7 +75,15 @@ export function projectSecondaryManagementAlerts(input:SecondaryManagementAlertI
   const alerts:ManagementAlert[]=[],conditions:ManagementAlertCondition[]=[];
   if(input.reputation.freshness==="AGING"||input.reputation.freshness==="STALE")alerts.push({id:`hostelworld-reputation:${input.reputation.propertyId}:freshness`,source:"HOSTELWORLD_REPUTATION",severity:input.reputation.freshness==="STALE"?"WATCH":"INFO",fact:`Hostelworld reputation evidence is ${input.reputation.freshness}.`,impact:input.reputation.rating===null?"No retained rating is available.":`${input.reputation.rating}/10 from ${input.reputation.reviewCount??"an unknown number of"} reviews was last observed ${input.reputation.observedDate??"on an unknown date"}.`,action:"Review the canonical reputation ledger and direct-source sync status.",href:"/operations/reputation",freshness:input.reputation.freshness,owner:"Management"});
   if(input.reputation.freshness==="UNAVAILABLE")conditions.push({id:`hostelworld-reputation:${input.reputation.propertyId}:unavailable`,source:"HOSTELWORLD_REPUTATION",label:"Hostelworld reputation unavailable",reason:"No canonical reputation observation is available; no rating is inferred.",href:"/operations/reputation",freshness:"UNAVAILABLE"});
+  const guestConduct=input.guestConduct??[],conductIds=new Set(guestConduct.filter(row=>row.conduct).map(row=>row.id));
+  if(input.visibility.operational)for(const item of guestConduct){
+    const conduct=item.conduct;if(!conduct||conduct.policyLevel===1)continue;
+    const severity:ManagementAlertSeverity=conduct.policyLevel===4?"CRITICAL":conduct.policyLevel===3?"HIGH_PRIORITY":"WATCH";
+    const level=conduct.policyLevel===null?"MANAGEMENT REVIEW REQUIRED":`LEVEL ${conduct.policyLevel}`;
+    alerts.push({id:`guest-conduct:${item.id}`,source:"GUEST_CONDUCT",severity,fact:`Guest conduct · ${level} · ${conduct.offenseLabel}.`,impact:conduct.policyLevel===null?"The reported facts do not map to a listed offense. The incident remains unclassified until management reviews it.":`${item.guest} · ${item.location||"location not recorded"} · occurred ${conduct.occurredAt}.`,action:conduct.requiredActions.join(" "),href:"/operations/guest-care",freshness:`${conduct.classificationState.replaceAll("_"," ")} · ${conduct.outcome.replaceAll("_"," ")}`,owner:"Management"});
+  }
   if(input.visibility.operational)for(const item of input.controls){
+    if(item.sourceRef&&conductIds.has(item.sourceRef))continue;
     if(item.priority!=="CRITICAL"&&!item.management.required)continue;
     const severity:ManagementAlertSeverity=item.priority==="CRITICAL"||["OWNER","GM"].includes(item.management.level)?"CRITICAL":"WATCH";
     alerts.push({id:`requirement:${item.requirementId}`,source:"REQUIREMENT",severity,fact:item.observation,impact:item.management.required?item.management.reason:`Current CRITICAL Requirement · ${item.status} · ${item.operatingMode} mode does not create staff-accountability enforcement.`,action:item.requiredOutcome,href:`/operations/requirements/${encodeURIComponent(item.requirementId)}`,freshness:`${item.status} · ${item.operatingMode}`,owner:item.owner});

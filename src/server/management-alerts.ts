@@ -20,10 +20,11 @@ export async function getSecondaryManagementAlerts(user:StoredUser){
     asOf:new Date().toISOString(),
     reputation:{propertyId:reputation?.state.propertyId??"8335835769864192",freshness:reputation?.freshness??"UNAVAILABLE",observedDate:reputation?.latest?.observedDate??null,rating:reputation?.latest?.rating??null,reviewCount:reputation?.latest?.reviewCount??null},
     controls:control?.items??[],
+    guestConduct:control?.guestConduct??[],
     visibility:{operational:canOperational},
   });
   if(reputationResult.status==="rejected"){const item=projection.conditions.find(row=>row.source==="HOSTELWORLD_REPUTATION");if(item)item.reason="Canonical reputation storage could not be read; no rating is inferred.";}
-  if(canOperational&&controlResult.status==="rejected")projection.conditions.push({id:"requirements:projection-unavailable",source:"REQUIREMENT",label:"Operational alert projection unavailable",reason:"Retained Control Queue truth could not be read; no operating alert is inferred.",href:"/operations/automation",freshness:"UNAVAILABLE"});
+  if(canOperational&&controlResult.status==="rejected")projection.conditions.push({id:"requirements:projection-unavailable",source:"REQUIREMENT",label:"Operational alert projection unavailable",reason:"Retained Control Queue truth could not be read; no operating alert is inferred.",href:"/operations/automation",freshness:"UNAVAILABLE"},{id:"guest-conduct:projection-unavailable",source:"GUEST_CONDUCT",label:"Guest conduct alert projection unavailable",reason:"Canonical Guest Care truth could not be read; no conduct alert is inferred.",href:"/operations/guest-care",freshness:"UNAVAILABLE"});
   return{ok:true,...projection};
 }
 

@@ -1,0 +1,23 @@
+import {beforeEach,describe,expect,it,vi} from "vitest";
+
+const mocks=vi.hoisted(()=>({session:vi.fn(),profile:vi.fn(),create:vi.fn(),act:vi.fn(),list:vi.fn(),requirements:vi.fn()}));
+vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic"})})}));
+vi.mock("@/server/house-store",()=>({sessionUser:mocks.session}));
+vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:mocks.profile,permissionDenied:(permission:string)=>Response.json({ok:false,error:`Permission required: ${permission}.`},{status:403})}));
+vi.mock("@/server/guest-case-service",()=>({createGuestCase:vi.fn(),actOnGuestCase:vi.fn(),listGuestCases:mocks.list,createGuestConductCase:mocks.create,actOnGuestConductCase:mocks.act}));
+vi.mock("@/server/binding-store",()=>({listRequirements:mocks.requirements}));
+vi.mock("@/server/action-timing",()=>({withActionTiming:(run:()=>unknown)=>run()}));
+
+import {GET,POST} from "@/app/api/guest-care/route";
+const report={action:"CREATE_CONDUCT",guest:"Synthetic Guest",reservationID:"R-1",offense:"AGGRESSION_OR_THREATS",detail:"Guest threatened another person.",occurredAt:"2026-09-15T06:00:00.000Z",roomId:"ROOM-1",location:"Room 01"};
+const post=(body:unknown)=>POST(new Request("http://localhost/api/guest-care",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}));
+const allow=(...permissions:string[])=>mocks.profile.mockResolvedValue({permissions,properties:["8335835769864192"]});
+
+describe("Guest Conduct & Safety route authorization",()=>{
+ beforeEach(()=>{vi.clearAllMocks();mocks.session.mockResolvedValue({id:"U-1",displayName:"Synthetic Operator"});mocks.list.mockResolvedValue([]);mocks.requirements.mockResolvedValue([]);mocks.create.mockResolvedValue({id:"GI-1"});mocks.act.mockResolvedValue({id:"GI-1"});allow("GUEST_CASE_VIEW","GUEST_CONDUCT_REPORT")});
+ it("accepts offense-first reporting without trusting client-selected identity or severity",async()=>{const response=await post(report);expect(response.status).toBe(200);expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({offense:"AGGRESSION_OR_THREATS",reservationID:"R-1"}),expect.objectContaining({id:"U-1"}));expect(mocks.create.mock.calls[0][0]).not.toHaveProperty("severity");expect(mocks.create.mock.calls[0][0]).not.toHaveProperty("guest")});
+ it("rejects attempts to supply a severity or policy level",async()=>{expect((await post({...report,severity:"low"})).status).toBe(400);expect((await post({...report,policyLevel:1})).status).toBe(400);expect(mocks.create).not.toHaveBeenCalled()});
+ it("denies reporting without the bounded conduct permission",async()=>{allow("GUEST_CASE_VIEW","GUEST_CASE_CREATE");expect((await post(report)).status).toBe(403);expect(mocks.create).not.toHaveBeenCalled()});
+ it("keeps classification and blacklist review behind separate management permissions",async()=>{allow("GUEST_CASE_VIEW","GUEST_CONDUCT_REPORT");expect((await post({action:"CLASSIFY",id:"GI-1",level:3,reason:"Policy facts"})).status).toBe(403);expect((await post({action:"REFER_BLACKLIST_REVIEW",id:"GI-1",note:"Review"})).status).toBe(403);allow("GUEST_CASE_VIEW","GUEST_CONDUCT_CLASSIFY","GUEST_CONDUCT_BLACKLIST_REVIEW");expect((await post({action:"CLASSIFY",id:"GI-1",level:3,reason:"Policy facts"})).status).toBe(200);expect((await post({action:"REFER_BLACKLIST_REVIEW",id:"GI-1",note:"Review"})).status).toBe(200)});
+ it("reports exact conduct capabilities to the signed-in role",async()=>{allow("GUEST_CASE_VIEW","GUEST_CONDUCT_REPORT","GUEST_CONDUCT_EVIDENCE_ADD");const response=await GET(),body=await response.json();expect(body.conductCapabilities).toEqual({report:true,evidence:true,level1:false,finalWarning:false,classify:false,removal:false,blacklistReview:false})});
+});
