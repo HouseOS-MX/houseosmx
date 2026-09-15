@@ -22,9 +22,18 @@ beforeEach(()=>{
 afterEach(async()=>{if(renderer)await act(async()=>renderer.unmount());vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks();});
 
 describe("actual shared-state hook provider lifecycle",()=>{
- it.each(["522","network"])("healthy -> %s -> backoff -> recovery preserves last-known timestamp",async kind=>{
+ it("records exact-candidate five-minute polling pressure and recovery without hosted claims",async()=>{
+  vi.setSystemTime(0);await mount();const attempts:number[]=[];let concurrent=0,maxConcurrent=0;
+  fetchMock.mockImplementation(async()=>{attempts.push(Date.now());concurrent++;maxConcurrent=Math.max(maxConcurrent,concurrent);try{return new Response("",{status:522});}finally{concurrent--;}});
+  await advance(300000);const lastOutageStatus=current.sync.status;
+  expect(attempts).toEqual([10000,20000,40000,80000,160000]);expect(maxConcurrent).toBe(1);
+  fetchMock.mockImplementation(async()=>{attempts.push(Date.now());return ok(2,2);});await advance(30000);
+  expect(current.sync.status).toBe("SYNCED");expect(attempts.slice(5)).toEqual([320000,330000]);expect(writes()).toHaveLength(0);
+  console.log(JSON.stringify({evidence:"LOCAL_FAKE_CLOCK_ACTUAL_HOOK",outageSeconds:300,pollAttempts:5,priorFixedPollAttempts:30,reductionPercent:83.3333333333,attemptTimesMs:attempts.slice(0,5),maxConcurrent,lastOutageStatus,recoveryTimesMs:attempts.slice(5),authProviderCalls:"NOT MEASURED — transport mocked",automaticWrites:writes().length}));
+ });
+ it.each(["522","504","503","network"])("healthy -> %s -> backoff -> recovery preserves last-known timestamp",async kind=>{
   await mount();const stamp=current.sync.updatedAt,setter=current.setState;
-  fetchMock.mockImplementation(async()=>{if(kind==="network")throw new TypeError("offline");return new Response("",{status:522});});
+  fetchMock.mockImplementation(async()=>{if(kind==="network")throw new TypeError("offline");return new Response("",{status:Number(kind)});});
   await advance(10000);expect(current.sync.status).toBe("OFFLINE");expect(current.sync.message).toContain("Freshness is not confirmed");expect(current.state.count).toBe(1);expect(current.sync.updatedAt).toBe(stamp);
   await advance(10000);expect(fetchMock).toHaveBeenCalledTimes(3);await advance(10000);expect(fetchMock).toHaveBeenCalledTimes(3);expect(current.sync.status).toBe("OFFLINE");
   fetchMock.mockImplementation(async()=>ok(2,2));await advance(10000);expect(current.sync.status).toBe("SYNCED");expect(current.state.count).toBe(2);expect(current.sync.updatedAt).not.toBe(stamp);expect(current.sync.message).toBeUndefined();
@@ -38,24 +47,29 @@ describe("actual shared-state hook provider lifecycle",()=>{
 });
 
 describe("actual shared-state hook write lifecycle",()=>{
- it.each(["522","network"])("rolls back %s, never replays, then accepts one deliberate fresh mutation",async kind=>{
+ it.each(["522","504","503","network"])("rolls back %s, never replays, then accepts one deliberate fresh mutation",async kind=>{
   await mount();const pending=deferred();fetchMock.mockImplementation((_:string,init?:RequestInit)=>init?.method==="PUT"?pending.promise:Promise.resolve(ok()));
   let failed:Promise<unknown>;await act(async()=>{failed=current.commit(v=>({count:v.count+1})).catch(e=>e);});expect(current.state.count).toBe(2);expect(current.sync.status).toBe("SAVING");
-  await act(async()=>{if(kind==="522")pending.resolve(Response.json({error:"unavailable"},{status:522}));else pending.reject(new TypeError("offline"));await failed;});
+  await act(async()=>{if(kind!=="network")pending.resolve(Response.json({error:"unavailable"},{status:Number(kind)}));else pending.reject(new TypeError("offline"));await failed;});
   expect(current.state.count).toBe(1);expect(current.sync.message).toContain("not saved");expect(current.sync.pendingOffline).toBe(false);
   fetchMock.mockImplementation(async()=>ok(5,5));await advance(60000);expect(current.state.count).toBe(5);expect(writes()).toHaveLength(1);expect(storage.has("synthetic:pending:synthetic")).toBe(false);
   fetchMock.mockImplementation(async()=>ok(6,6));await act(async()=>{await current.commit(v=>({count:v.count+1}));});await advance(1000);
   expect(current.state.count).toBe(6);expect(writes()).toHaveLength(2);expect(JSON.parse(writes()[1][1].body).state.count).toBe(6);expect(JSON.parse(writes()[1][1].body).expectedRevision).toBe(5);
  });
  it("serializes debounced writes against edits and explicit commits, then rolls back without replay",async()=>{
-  await mount();const pending=deferred();fetchMock.mockImplementation((_:string,init?:RequestInit)=>init?.method==="PUT"?pending.promise:Promise.resolve(ok()));
+  await mount();const pending:Array<ReturnType<typeof deferred>>=[];
+  fetchMock.mockImplementation((_:string,init?:RequestInit)=>{if(init?.method!=="PUT")return Promise.resolve(ok());const request=deferred();pending.push(request);return request.promise;});
   await act(async()=>current.setState({count:2}));await advance(300);expect(writes()).toHaveLength(1);
-  expect(()=>current.setState({count:3})).toThrow("already saving");await expect(current.commit(()=>({count:4}))).rejects.toThrow("already saving");
-  await act(async()=>pending.reject(new TypeError("offline")));expect(current.state.count).toBe(1);await advance(30000);expect(writes()).toHaveLength(1);
+  let explicit:Promise<unknown>;await act(async()=>{explicit=current.commit(()=>({count:4})).catch(error=>error);});
+  const simultaneousWrites=pending.length;
+  await act(async()=>{for(const request of pending)request.resolve(Response.json({error:"unavailable"},{status:522}));await explicit;});
+  console.log(JSON.stringify({evidence:"LOCAL_ACTUAL_HOOK_WRITE_ORDER",simultaneousWrites}));
+  expect(simultaneousWrites).toBe(1);expect(current.state.count).toBe(1);await advance(30000);expect(writes()).toHaveLength(1);
  });
- it("rebases only an explicit revision conflict onto the newer canonical value",async()=>{
-  await mount();fetchMock.mockImplementationOnce(async()=>Response.json({current:envelope(10,2)},{status:409})).mockImplementationOnce(async()=>ok(11,3));
-  await act(async()=>{await current.commit(v=>({count:v.count+1}));});expect(writes()).toHaveLength(2);expect(JSON.parse(writes()[1][1].body)).toEqual({state:{count:11},expectedRevision:2});expect(current.state.count).toBe(11);await advance(1000);expect(writes()).toHaveLength(2);
+ it("returns a revision conflict without replaying the mutation",async()=>{
+  await mount();fetchMock.mockImplementationOnce(async()=>Response.json({current:envelope(10,2)},{status:409})).mockImplementation(async()=>ok(10,2));
+  await act(async()=>{await expect(current.commit(v=>({count:v.count+1}))).rejects.toThrow("retry explicitly");});
+  expect(writes()).toHaveLength(1);expect(current.state.count).toBe(10);expect(current.sync.message).toContain("not saved");await advance(1000);expect(writes()).toHaveLength(1);
  });
  it("discarded pending payload is not replayed on remount",async()=>{
   storage.set("synthetic:pending:synthetic",JSON.stringify({count:99}));await mount();await advance(30000);expect(current.state.count).toBe(1);expect(writes()).toHaveLength(0);expect(storage.has("synthetic:pending:synthetic")).toBe(false);

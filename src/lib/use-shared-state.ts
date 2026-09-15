@@ -116,34 +116,26 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   const commit=useCallback(async(updater:(current:T)=>T)=>{
     if(!hydratedRef.current)throw new Error("Shared state is still loading. Try again in a moment.");
     if(committingRef.current)throw new Error("A shared-state update is already saving. Try again in a moment.");
+    const before=stateRef.current;
+    const optimistic=updater(before);
     committingRef.current=true;
     mutationRef.current+=1;
     if(saveTimer.current){clearTimeout(saveTimer.current);saveTimer.current=null;}
-    const before=stateRef.current;
-    const optimistic=updater(before);
     stateRef.current=optimistic;
     setState(optimistic);
     dirtyRef.current=true;
     setSync(s=>({...s,status:"SAVING",message:undefined,pendingOffline:true}));
-    const save=async(base:T,expectedRevision:number)=>{
-      const next=updater(base);
-      const prepared=prepare(next,base);
-      const json=JSON.stringify(prepared);
-      const response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepared,expectedRevision})});
-      return{response,next,json};
-    };
     try{
-      let result={response:await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepare(optimistic,before),expectedRevision:revisionRef.current})}),next:optimistic,json:JSON.stringify(prepare(optimistic))};
+      const result={response:await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepare(optimistic,before),expectedRevision:revisionRef.current})}),next:optimistic};
       if(result.response.status===409){
-        const conflict=await result.response.json() as {current?:Envelope<T>};
-        if(!conflict.current||conflict.current.state===null||conflict.current.state===undefined)throw new RejectedSharedWrite("Shared state changed on another device.");
-        const base=optionsRef.current.normalize(conflict.current.state);
-        result=await save(base,conflict.current.revision);
+        const conflict=await rejectedWrite(result.response);
+        throw new RejectedSharedWrite(`${conflict.message}. Review the current state and retry explicitly.`);
       }
       if(!result.response.ok){
         throw await rejectedWrite(result.response);
       }
       const saved=await result.response.json() as Envelope<T>;
+      if(saved.revision<revisionRef.current)throw new RejectedSharedWrite("Canonical response is older than last known state.");
       const accepted=acceptedState(saved,result.next);
       const acceptedJson=JSON.stringify(prepare(accepted));
       revisionRef.current=saved.revision;
@@ -178,30 +170,8 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
     saveTimer.current=setTimeout(async()=>{
       committingRef.current=true;
       try{
-        let response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepared,expectedRevision:revisionRef.current})});
-        if(response.status===409){
-          const body=await response.json() as {current?:Envelope<T>};
-          if(optionsRef.current.mergeRemote&&body.current?.state!==null&&body.current?.state!==undefined){
-            const merged=optionsRef.current.mergeRemote(body.current.state,stateRef.current);
-            const mergedPrepared=prepare(merged);
-            response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:mergedPrepared,expectedRevision:body.current.revision})});
-            if(response.ok){
-              const saved=await response.json() as Envelope<T>;
-              const accepted=acceptedState(saved,merged);
-              const acceptedJson=JSON.stringify(prepare(accepted));
-              revisionRef.current=saved.revision;
-              lastRemoteRef.current=acceptedJson;
-              dirtyRef.current=false;
-              canonicalRef.current=accepted;stateRef.current=accepted;
-              setState(accepted);
-              persistLocal(accepted);
-              clearPending();
-              setSync({status:"SYNCED",revision:saved.revision,updatedBy:saved.updatedBy||undefined,updatedAt:saved.updatedAt||undefined,pendingOffline:false});
-              return;
-            }
-          }
-          throw await rejectedWrite(response);
-        }
+        const response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepared,expectedRevision:revisionRef.current})});
+        if(response.status===409){const conflict=await rejectedWrite(response);throw new RejectedSharedWrite(`${conflict.message}. Review the current state and retry explicitly.`);}
         if(!response.ok)throw await rejectedWrite(response);
         const saved=await response.json() as Envelope<T>;
         const accepted=acceptedState(saved,stateRef.current);
