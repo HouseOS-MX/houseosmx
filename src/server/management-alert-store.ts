@@ -13,10 +13,12 @@ const normalize=(value:unknown):AlertState=>{const row=value&&typeof value==="ob
 async function mutate(updater:(state:AlertState)=>AlertState,actor:string){for(let attempt=0;attempt<5;attempt++){const doc=await getSharedDocument(SCOPE),state=normalize(doc?.state),next=updater(state),saved=await saveSharedDocument(SCOPE,next,doc?.revision||0,actor);if(saved.ok)return next;}throw new Error("Management alert state changed concurrently.")}
 
 export async function queueManagementAlert(candidate:ManagementAlertCandidate,recipientIds:string[],cooldownMinutes:number):Promise<StoredManagementAlert|null>{
-  const now=new Date(),cutoff=now.getTime()-cooldownMinutes*60_000;let created:StoredManagementAlert|null=null,wasNew=false;
-  await mutate(state=>{const duplicate=state.alerts.find(row=>row.candidate.ruleId===candidate.ruleId&&row.candidate.fingerprint===candidate.fingerprint&&Date.parse(row.createdAt)>=cutoff);if(duplicate){if(duplicate.deliveries.some(row=>row.status==="FAILED"||row.status==="QUEUED"))created=duplicate;return state}wasNew=true;created={id:`MA-${randomUUID()}`,candidate,createdAt:now.toISOString(),status:"QUEUED",deliveries:recipientIds.map(recipientId=>({recipientId,status:"QUEUED",messageId:null,updatedAt:now.toISOString(),errorCode:null}))};return{alerts:[created,...state.alerts].slice(0,2000)}},"SYSTEM · management alerts");
-  if(created)await appendAuditLedger({actor:"SYSTEM · management alerts",action:wasNew?"MANAGEMENT_ALERT_QUEUED":"MANAGEMENT_ALERT_RETRY_QUEUED",scope:SCOPE,target:created.id,changedKeys:["status","deliveries"],source:"SYSTEM",beforeRevision:null,afterRevision:null,note:`${candidate.ruleId} · ${candidate.severity} · ${recipientIds.length} individual recipient(s)`});
-  return created as StoredManagementAlert|null;
+  const now=new Date(),createdAt=now.toISOString(),cutoff=now.getTime()-cooldownMinutes*60_000,id=`MA-${randomUUID()}`;
+  const newAlert:StoredManagementAlert={id,candidate,createdAt,status:"QUEUED",deliveries:recipientIds.map(recipientId=>({recipientId,status:"QUEUED",messageId:null,updatedAt:createdAt,errorCode:null}))};
+  const next=await mutate(state=>{const duplicate=state.alerts.find(row=>row.candidate.ruleId===candidate.ruleId&&row.candidate.fingerprint===candidate.fingerprint&&Date.parse(row.createdAt)>=cutoff);if(duplicate)return state;return{alerts:[newAlert,...state.alerts].slice(0,2000)}},"SYSTEM · management alerts");
+  const selected=next.alerts.find(row=>row.id===id)??next.alerts.find(row=>row.candidate.ruleId===candidate.ruleId&&row.candidate.fingerprint===candidate.fingerprint&&Date.parse(row.createdAt)>=cutoff&&row.deliveries.some(delivery=>delivery.status==="FAILED"||delivery.status==="QUEUED"))??null;
+  if(selected)await appendAuditLedger({actor:"SYSTEM · management alerts",action:selected.id===id?"MANAGEMENT_ALERT_QUEUED":"MANAGEMENT_ALERT_RETRY_QUEUED",scope:SCOPE,target:selected.id,changedKeys:["status","deliveries"],source:"SYSTEM",beforeRevision:null,afterRevision:null,note:`${candidate.ruleId} · ${candidate.severity} · ${recipientIds.length} individual recipient(s)`});
+  return selected;
 }
 
 export async function recordManagementAlertDispatch(alertId:string,recipientId:string,result:{messageId?:string;errorCode?:string}){
