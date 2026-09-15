@@ -73,11 +73,21 @@ function HeroPulse({kind,period,reason}:{kind:"BED"|"BAR";period:OverviewRevenue
   </article>;
 }
 
+function HeroWeeklyPerformance({value,reason}:{value:WeeklyRevenuePerformance|null;reason:string}){
+  const tone=value?.state==="ON_PACE"?styles.good:value?.state==="WATCH"?styles.watch:value?.state==="AT_RISK"?styles.risk:styles.neutral;
+  const componentCopy=(component:WeeklyRevenueComponent)=>component.percent===null?"NOT ESTABLISHED":`${pacePercent(component.percent)}% ${stateLabel(component.state)}`;
+  return <article className={`${styles.heroPulse} ${styles.heroWeekly}`} data-overview-hero-pulse="weekly">
+    <div className={`${styles.heroRing} ${tone}`} style={{"--pulse":value&&value.state!=="NOT_ESTABLISHED"?"100%":"0%"} as CSSProperties}><div><b>{value?.week.completedDays??"—"}</b><span>DAYS</span></div></div>
+    <div className={styles.heroCopy}><span>Weekly Revenue Performance</span><b>{value?stateLabel(value.state):"—"}</b><small>{value?`BED ${componentCopy(value.bed)} · BAR ${componentCopy(value.bar)}`:reason}</small></div>
+  </article>;
+}
+
 export function OverviewHeroRevenuePulses({data,error}:OverviewFinancialPulseState){
   const bed=data?.bed.periods.find(period=>period.key==="MONTH")??null,bar=data?.bar.periods.find(period=>period.key==="TODAY")??null;
   return <div className={styles.heroPulses} data-overview-hero-revenue-pulses="true">
     <HeroPulse kind="BED" period={bed} reason={data?.bed.reason||error||"Connecting to canonical Cloudbeds DFR."}/>
     <HeroPulse kind="BAR" period={bar} reason={data?.bar.reason||error||"Connecting to canonical Parrot reporting."}/>
+    <HeroWeeklyPerformance value={data?.weeklyRevenuePerformance??null} reason={error||"Connecting to canonical weekly revenue performance."}/>
   </div>;
 }
 
