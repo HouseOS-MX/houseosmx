@@ -2,10 +2,12 @@ import {randomUUID} from "node:crypto";
 import {apapachoHostelworldSource} from "@/config/reputation/apapacho";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 
-export const HOSTELWORLD_PROVENANCE="MANUAL_HOSTELWORLD_SNAPSHOT" as const;
+export const HOSTELWORLD_MANUAL_PROVENANCE="MANUAL_HOSTELWORLD_SNAPSHOT" as const;
+export const HOSTELWORLD_AUTOMATED_PROVENANCE="AUTOMATED_HOSTELWORLD_DIRECT_SNAPSHOT" as const;
+export const HOSTELWORLD_PROVENANCE=HOSTELWORLD_MANUAL_PROVENANCE;
 export const hostelworldReputationScope=(propertyId:string)=>`hostelworld-reputation:${propertyId}`;
 export type HostelworldFreshness="CURRENT"|"AGING"|"STALE"|"UNAVAILABLE";
-export type HostelworldSnapshot={id:string;propertyId:string;propertyName:string;hostelworldPropertyId:string;rating:number;scale:10;reviewCount:number;observedDate:string;sourceUrl:string;capturedAt:string;actorId:string;actorName:string;provenance:typeof HOSTELWORLD_PROVENANCE;provenanceNote?:string};
+export type HostelworldSnapshot={id:string;propertyId:string;propertyName:string;hostelworldPropertyId:string;rating:number;scale:10;reviewCount:number;observedDate:string;observedAt?:string;retrievedAt?:string;sourceUrl:string;capturedAt:string;actorId:string;actorName:string;provenance:typeof HOSTELWORLD_MANUAL_PROVENANCE|typeof HOSTELWORLD_AUTOMATED_PROVENANCE;provenanceNote?:string};
 export type HostelworldSnapshotState={schemaVersion:1;propertyId:string;hostelworldPropertyId:string;snapshots:HostelworldSnapshot[]};
 export type CreateHostelworldSnapshotInput={propertyId:unknown;rating:unknown;reviewCount:unknown;observedDate:unknown;sourceUrl:unknown;provenanceNote?:unknown};
 
@@ -34,13 +36,18 @@ export function hostelworldFreshness(snapshot:HostelworldSnapshot|null,now=new D
   const days=Math.floor((Date.UTC(current.year,current.month-1,current.day)-Date.UTC(observed.year,observed.month-1,observed.day))/86400000);if(days<=7)return"CURRENT";if(days<=14)return"AGING";return"STALE";
 }
 export async function readHostelworldReputation(propertyId=apapachoHostelworldSource.propertyId){const document=await getSharedDocument(hostelworldReputationScope(propertyId)),state=normalizeHostelworldState(document?.state),latest=state.snapshots.at(-1)??null,previous=state.snapshots.at(-2)??null;return{revision:document?.revision??0,updatedAt:document?.updatedAt??null,state,latest,previous,freshness:hostelworldFreshness(latest)}}
-export async function appendHostelworldSnapshot(input:CreateHostelworldSnapshotInput,actor:{id:string;name:string}){
+async function appendSnapshot(input:CreateHostelworldSnapshotInput,actor:{id:string;name:string},metadata:{provenance:HostelworldSnapshot["provenance"];observedAt?:string;retrievedAt?:string}){
   const valid=validateHostelworldSnapshot(input);
   for(let attempt=0;attempt<4;attempt++){
     const current=await readHostelworldReputation(valid.propertyId);if(current.state.snapshots.some(row=>duplicateKey(row)===duplicateKey(valid)))return{ok:false as const,code:"DUPLICATE" as const,message:"That exact Hostelworld observation is already retained.",current};
-    const snapshot:HostelworldSnapshot={id:`HW-${randomUUID()}`,propertyId:valid.propertyId,propertyName:apapachoHostelworldSource.propertyName,hostelworldPropertyId:apapachoHostelworldSource.hostelworldPropertyId,rating:valid.rating,scale:10,reviewCount:valid.reviewCount,observedDate:valid.observedDate,sourceUrl:valid.sourceUrl,capturedAt:new Date().toISOString(),actorId:actor.id,actorName:actor.name,provenance:HOSTELWORLD_PROVENANCE,...(valid.provenanceNote?{provenanceNote:valid.provenanceNote}:{})};
+    const capturedAt=new Date().toISOString();
+    const snapshot:HostelworldSnapshot={id:`HW-${randomUUID()}`,propertyId:valid.propertyId,propertyName:apapachoHostelworldSource.propertyName,hostelworldPropertyId:apapachoHostelworldSource.hostelworldPropertyId,rating:valid.rating,scale:10,reviewCount:valid.reviewCount,observedDate:valid.observedDate,sourceUrl:valid.sourceUrl,capturedAt,actorId:actor.id,actorName:actor.name,provenance:metadata.provenance,...(metadata.observedAt?{observedAt:metadata.observedAt}:{}),...(metadata.retrievedAt?{retrievedAt:metadata.retrievedAt}:{}),...(valid.provenanceNote?{provenanceNote:valid.provenanceNote}:{})};
     const next:HostelworldSnapshotState={...current.state,snapshots:[...current.state.snapshots,snapshot].sort((a,b)=>a.observedDate.localeCompare(b.observedDate)||a.capturedAt.localeCompare(b.capturedAt)||a.id.localeCompare(b.id))};
     const saved=await saveSharedDocument(hostelworldReputationScope(valid.propertyId),next,current.revision,actor.name);if(saved.ok)return{ok:true as const,snapshot,record:await readHostelworldReputation(valid.propertyId)};
   }
   throw new Error("Hostelworld snapshot history changed on another device. Refresh and try again.");
 }
+
+export const appendHostelworldSnapshot=(input:CreateHostelworldSnapshotInput,actor:{id:string;name:string})=>appendSnapshot(input,actor,{provenance:HOSTELWORLD_MANUAL_PROVENANCE});
+
+export const appendAutomatedHostelworldSnapshot=(input:CreateHostelworldSnapshotInput,observation:{observedAt:string;retrievedAt:string})=>appendSnapshot(input,{id:"system:hostelworld-weekly-sync",name:"SYSTEM · Hostelworld Weekly Sync"},{provenance:HOSTELWORLD_AUTOMATED_PROVENANCE,...observation});
