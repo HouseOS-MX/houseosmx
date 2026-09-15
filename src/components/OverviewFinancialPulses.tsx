@@ -2,7 +2,7 @@
 
 import {useEffect,useState,type CSSProperties} from "react";
 import type {OverviewFinancialPulse,OverviewRevenuePeriod,OverviewSeriesPoint,WeeklyRevenueComponent,WeeklyRevenuePerformance} from "@/domain/overview-financial-pulse";
-import type {ManagementAlertProjection} from "@/domain/management-alerts";
+import {mergeManagementAlertProjections,projectFinancialManagementAlerts,type ManagementAlertProjection} from "@/domain/management-alerts";
 import styles from "./OverviewFinancialPulses.module.css";
 
 type AttentionReason={label:string;title:string;detail:string;tone:"CRITICAL"|"WATCH"|"CLEAR"|"INFO"};
@@ -59,7 +59,7 @@ function WeeklyRevenuePerformanceCard({value}:{value:WeeklyRevenuePerformance}){
 
 export function useOverviewFinancialPulse():OverviewFinancialPulseState{
   const [data,setData]=useState<OverviewFinancialPulse|null>(null),[error,setError]=useState("");
-  useEffect(()=>{let active=true;const load=()=>fetch("/api/operations/overview-financial-pulse",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Overview financial pulse unavailable.");return body as OverviewFinancialPulse}).then(body=>{if(active){setData(body);setError("")}}).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Overview financial pulse unavailable.")});load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
+  useEffect(()=>{let active=true,inFlight=false;const load=()=>{if(inFlight)return;inFlight=true;fetch("/api/operations/overview-financial-pulse",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Overview financial pulse unavailable.");return body as OverviewFinancialPulse}).then(body=>{if(active){setData(body);setError("")}}).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Overview financial pulse unavailable.")}).finally(()=>{inFlight=false})};load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
   return{data,error};
 }
 
@@ -83,13 +83,14 @@ export function OverviewHeroRevenuePulses({data,error}:OverviewFinancialPulseSta
 
 function useManagementAlerts(){
   const [data,setData]=useState<ManagementAlertProjection|null>(null),[error,setError]=useState("");
-  useEffect(()=>{let active=true;const load=()=>fetch("/api/operations/management-alerts",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Management alert projection unavailable.");return body as ManagementAlertProjection}).then(body=>{if(active){setData(body);setError("")}}).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Management alert projection unavailable.")});load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
+  useEffect(()=>{let active=true,inFlight=false;const load=()=>{if(inFlight)return;inFlight=true;fetch("/api/operations/management-alerts?scope=secondary",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Management alert projection unavailable.");return body as ManagementAlertProjection}).then(body=>{if(active){setData(body);setError("")}}).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Management alert projection unavailable.")}).finally(()=>{inFlight=false})};load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
   return{data,error};
 }
 
-function ManagementAttention({attention}:{attention:AttentionReason[]}){
-  const {data,error}=useManagementAlerts(),facts=(data?.alerts??[]).filter(alert=>alert.source==="REQUIREMENT").map(alert=>alert.fact.toLowerCase());
-  const existing=attention.filter(reason=>!facts.some(fact=>fact.includes(reason.title.toLowerCase()))),alerts=data?.alerts??[],conditions=data?.conditions??[];
+function ManagementAttention({attention,financial}:{attention:AttentionReason[];financial:OverviewFinancialPulse|null}){
+  const {data,error}=useManagementAlerts(),financialProjection=financial?projectFinancialManagementAlerts({asOf:financial.asOf,bed:financial.bed,bar:financial.bar,weekly:financial.weeklyRevenuePerformance,discountReview:financial.discountReview,visibility:{bed:financial.bed.available,bar:financial.bar.available}}):null;
+  const projection=mergeManagementAlertProjections(financial?.asOf??data?.asOf??new Date().toISOString(),[financialProjection,data]),alerts=projection.alerts,conditions=projection.conditions,facts=alerts.filter(alert=>alert.source==="REQUIREMENT").map(alert=>alert.fact.toLowerCase());
+  const existing=attention.filter(reason=>!facts.some(fact=>fact.includes(reason.title.toLowerCase())));
   return <section className={`card ${styles.attention}`} data-management-attention="true"><div className="cardhead"><h3>Management alerts &amp; attention</h3><span>derived projection · no second alert record</span></div>
     <div className={styles.attentionGrid}>
       {alerts.map(alert=><article className={`${styles.attentionItem} ${alert.severity==="CRITICAL"?styles.attentionCritical:alert.severity==="AT_RISK"||alert.severity==="WATCH"?styles.attentionAlert:styles.attentionInfo}`} data-management-alert={alert.id} key={alert.id}><div><span>{alert.severity} · {stateLabel(alert.source)}</span><b>{alert.fact}</b><small>{alert.freshness} · Owner: {alert.owner}</small></div><p><strong>Impact:</strong> {alert.impact}</p><p><strong>Action:</strong> {alert.action}</p><a href={alert.href}>Open canonical source →</a></article>)}
@@ -107,6 +108,6 @@ export function OverviewFinancialPulses({attention,data,error}:{attention:Attent
     {data?.weeklyRevenuePerformance&&<WeeklyRevenuePerformanceCard value={data.weeklyRevenuePerformance}/>}
     <RevenuePanel title="Bed Revenue Pulse" meta="Cloudbeds DFR · roomRevenue" kind="BED" {...(data?.bed??fallback)} href="/operations/cloudbeds/finance"/>
     <RevenuePanel title="Bar Pulse" meta="Parrot · current reporting policy" kind="BAR" {...(data?.bar??fallback)} href="/operations/bar"/>
-    <ManagementAttention attention={attention}/>
+    <ManagementAttention attention={attention} financial={data}/>
   </>;
 }
