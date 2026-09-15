@@ -10,6 +10,7 @@ import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
 import {isAllowedSharedScope,mergeAuthorizedHouseState,projectHouseState,scopePermission} from "@/server/shared-state-policy";
 import {appendAuditLedger,changedTopLevelKeys} from "@/server/audit-ledger";
 import {preserveCanonicalPeopleIdentity} from "@/domain/people-identity-guard";
+import {providerUnavailableResponse} from "@/server/provider-errors";
 export const runtime="nodejs";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const housekeepingScope=/^housekeeping-\d{4}-\d{2}-\d{2}$/;
@@ -32,9 +33,9 @@ const record=(value:unknown)=>value&&typeof value==="object"&&!Array.isArray(val
 function housekeepingTransitionBypass(scope:string,before:unknown,after:unknown){if(!housekeepingScope.test(scope))return null;const previous=normalizeCloudbedsWorkRecord(before),next=normalizeCloudbedsWorkRecord(after);for(const [id,state] of Object.entries(next)){const prior=previous[id]?.status??"OPEN";if(state.status===prior)continue;if(prior==="VERIFIED"&&state.status==="OPEN")continue;return `Housekeeping status transition ${prior} → ${state.status} for ${id} must use the canonical /api/housekeeping/work action path.`;}return null;}
 function guestCaseMutationBypass(scope:string,before:unknown,after:unknown){if(scope!=="house")return null;const previous=record(before),submitted=record(after);if(!submitted||!("guestCases" in submitted))return null;if(JSON.stringify(previous?.guestCases??[])===JSON.stringify(submitted.guestCases??[]))return null;return"Guest case intake, operational restoration and guest recovery outcomes are server-owned. Use /api/guest-care so an operational fix or failed follow-up cannot be rewritten as verified guest recovery.";}
 
-export async function GET(_request:Request,{params}:{params:Promise<{scope:string}>}){const {scope}=await params;if(!isAllowedSharedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});const access=await authorize(scope,"READ");if(access.response||!access.profile)return access.response!;const document=await getSharedDocument(scope);return Response.json(projectedDocument(scope,document,access.profile),{headers:{"cache-control":"no-store"}});}
+export async function GET(_request:Request,{params}:{params:Promise<{scope:string}>}){try{const {scope}=await params;if(!isAllowedSharedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});const access=await authorize(scope,"READ");if(access.response||!access.profile)return access.response!;const document=await getSharedDocument(scope);return Response.json(projectedDocument(scope,document,access.profile),{headers:{"cache-control":"no-store"}});}catch(error){return providerUnavailableResponse(error);}}
 
-export async function PUT(request:Request,{params}:{params:Promise<{scope:string}>}){
+async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
   const {scope}=await params;if(!isAllowedSharedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});const access=await authorize(scope,"WRITE");if(access.response||!access.user||!access.profile)return access.response!;
   if(scope==="access")return Response.json({error:"Access assignments are server-owned. Use /api/auth/users so effective grants and administrator safety are checked."},{status:403});
   const body=await request.json() as {state?:unknown;expectedRevision?:number};if(typeof body.expectedRevision!=="number"||body.state===undefined)return Response.json({error:"state and expectedRevision are required."},{status:400});
@@ -62,3 +63,4 @@ export async function PUT(request:Request,{params}:{params:Promise<{scope:string
   let auditWarning:string|undefined;try{await appendAuditLedger({actor:access.user.displayName,action:"UPDATE_SHARED_STATE",scope,target:scope,changedKeys:changed,source:"HOUSE_OS",beforeRevision:currentRevision,afterRevision:result.document.revision,note:ignored.length?`Preserved unauthorized fields: ${ignored.join(", ")}`:undefined});}catch(error){auditWarning=error instanceof Error?error.message:"Audit append failed";}
   return Response.json({...projectedDocument(scope,result.document,access.profile),ignoredFields:ignored,auditWarning},{headers:{"cache-control":"no-store"}});
 }
+export async function PUT(request:Request,context:{params:Promise<{scope:string}>}){try{return await put(request,context);}catch(error){return providerUnavailableResponse(error);}}
