@@ -21,7 +21,12 @@ export async function queueManagementAlert(candidate:ManagementAlertCandidate,re
 
 export async function recordManagementAlertDispatch(alertId:string,recipientId:string,result:{messageId?:string;errorCode?:string}){
   const at=new Date().toISOString();let final:StoredManagementAlert|null=null;
-  await mutate(state=>({alerts:state.alerts.map(alert=>{if(alert.id!==alertId)return alert;const deliveries=alert.deliveries.map(row=>row.recipientId===recipientId?{...row,status:result.messageId?"ACCEPTED":"FAILED",messageId:result.messageId||null,errorCode:result.errorCode||null,updatedAt:at} as AlertDelivery:row);const accepted=deliveries.filter(row=>row.status!=="FAILED"&&row.status!=="QUEUED").length,failed=deliveries.filter(row=>row.status==="FAILED").length;final={...alert,deliveries,status:accepted===deliveries.length?"SENT":failed===deliveries.length?"FAILED":"PARTIAL"};return final} as StoredManagementAlert)}),"SYSTEM · WhatsApp dispatch");
+  await mutate(state=>({alerts:state.alerts.map(alert=>{
+    if(alert.id!==alertId)return alert;
+    const deliveries=alert.deliveries.map(row=>row.recipientId===recipientId?{...row,status:result.messageId?"ACCEPTED":"FAILED",messageId:result.messageId||null,errorCode:result.errorCode||null,updatedAt:at} as AlertDelivery:row);
+    const accepted=deliveries.filter(row=>row.status!=="FAILED"&&row.status!=="QUEUED").length,failed=deliveries.filter(row=>row.status==="FAILED").length;
+    const next:StoredManagementAlert={...alert,deliveries,status:accepted===deliveries.length?"SENT":failed===deliveries.length?"FAILED":"PARTIAL"};final=next;return next;
+  })}),"SYSTEM · WhatsApp dispatch");
   if(final)await appendAuditLedger({actor:"SYSTEM · WhatsApp dispatch",action:result.messageId?"WHATSAPP_ALERT_ACCEPTED":"WHATSAPP_ALERT_FAILED",scope:SCOPE,target:alertId,changedKeys:["status","deliveries"],source:"SYSTEM",beforeRevision:null,afterRevision:null,note:`Recipient ${recipientId} · ${result.messageId?"Meta message ID recorded":`failure ${result.errorCode||"unknown"}`}`});
   return final;
 }
