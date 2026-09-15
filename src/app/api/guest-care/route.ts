@@ -5,8 +5,9 @@ import {cookies} from "next/headers";
 import {hasPermission,hasPropertyAccess,type Permission} from "@/config/access/permissions";
 import type {GuestRecoveryAction} from "@/domain/guest-recovery";
 import type {GuestCase} from "@/domain/types";
+import {isGuestConductOffense,type GuestConductAction,type GuestConductLevel} from "@/domain/guest-conduct";
 import {permissionDenied,resolvedAccessProfileForUser} from "@/server/access-control";
-import {actOnGuestCase,createGuestCase,listGuestCases,type CreateGuestCaseInput} from "@/server/guest-case-service";
+import {actOnGuestCase,actOnGuestConductCase,createGuestCase,createGuestConductCase,listGuestCases,type CreateGuestCaseInput} from "@/server/guest-case-service";
 import {sessionUser} from "@/server/house-store";
 
 export const runtime="nodejs";export const dynamic="force-dynamic";
@@ -15,7 +16,7 @@ const text=(value:unknown)=>typeof value==="string"?value.trim():"";
 async function auth(){const store=await cookies(),user=await sessionUser(store.get("houseos_session")?.value);if(!user)return{user:null,profile:null,response:Response.json({ok:false,error:"Authentication required."},{status:401})};const profile=await resolvedAccessProfileForUser(user);if(!profile||!hasPropertyAccess(profile,PROPERTY_ID))return{user:null,profile:null,response:Response.json({ok:false,error:"Property access required."},{status:403})};return{user,profile,response:null};}
 const any=(profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>,permissions:Permission[])=>permissions.some(permission=>hasPermission(profile,permission));
 
-export async function GET(){const access=await auth();if(access.response||!access.profile)return access.response!;if(!any(access.profile,["GUEST_CASE_VIEW","GUEST_VIEW"]))return permissionDenied("GUEST_CASE_VIEW");try{const [cases,requirements]=await Promise.all([listGuestCases(),listRequirements({propertyId:PROPERTY_ID,limit:1000})]);return Response.json({ok:true,cases,queue:cases.map(row=>({sourceRef:row.id,...guestCareQueueTreatment(row,requirements.filter(r=>r.sourceRef===row.id||r.guestCaseId===row.id))}))},{headers:{"cache-control":"no-store"}})}catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Guest care unavailable."},{status:503})}}
+export async function GET(){const access=await auth();if(access.response||!access.profile)return access.response!;if(!any(access.profile,["GUEST_CASE_VIEW","GUEST_VIEW"]))return permissionDenied("GUEST_CASE_VIEW");try{const [cases,requirements]=await Promise.all([listGuestCases(),listRequirements({propertyId:PROPERTY_ID,limit:1000})]);return Response.json({ok:true,cases,queue:cases.map(row=>({sourceRef:row.id,...guestCareQueueTreatment(row,requirements.filter(r=>r.sourceRef===row.id||r.guestCaseId===row.id))})),conductCapabilities:{report:hasPermission(access.profile,"GUEST_CONDUCT_REPORT"),evidence:hasPermission(access.profile,"GUEST_CONDUCT_EVIDENCE_ADD"),level1:hasPermission(access.profile,"GUEST_CONDUCT_LEVEL1_ACTION"),finalWarning:hasPermission(access.profile,"GUEST_CONDUCT_FINAL_WARNING"),classify:hasPermission(access.profile,"GUEST_CONDUCT_CLASSIFY"),removal:hasPermission(access.profile,"GUEST_CONDUCT_REMOVAL_OUTCOME"),blacklistReview:hasPermission(access.profile,"GUEST_CONDUCT_BLACKLIST_REVIEW")}},{headers:{"cache-control":"no-store"}})}catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Guest care unavailable."},{status:503})}}
 
 async function postUntimed(request:Request){
  const access=await auth();if(access.response||!access.user||!access.profile)return access.response!;
@@ -25,7 +26,22 @@ async function postUntimed(request:Request){
    if(!any(access.profile,["GUEST_CASE_CREATE","GUEST_ISSUE_LOG","GUEST_REQUEST_LOG"]))return permissionDenied("GUEST_CASE_CREATE");
    const severity=text(row.severity) as GuestCase["severity"];const input:CreateGuestCaseInput={guest:text(row.guest),reservationID:text(row.reservationID),category:text(row.category),severity,detail:text(row.detail),immediateAction:text(row.immediateAction)||undefined,guestOwner:text(row.guestOwner)||"Reception",opsOwner:text(row.opsOwner)||"Reception",containment:Boolean(row.containment),roomId:text(row.roomId)||undefined,location:text(row.location)||undefined,blockedUnitIds:Array.isArray(row.blockedUnitIds)?row.blockedUnitIds.filter((value):value is string=>typeof value==="string"):undefined};const caseRecord=await createGuestCase(input,access.user);return Response.json({ok:true,caseRecord},{headers:{"cache-control":"no-store"}});
   }
+  if(action==="CREATE_CONDUCT"){
+   if(!hasPermission(access.profile,"GUEST_CONDUCT_REPORT"))return permissionDenied("GUEST_CONDUCT_REPORT");
+   if(Object.hasOwn(row,"severity")||Object.hasOwn(row,"policyLevel"))return Response.json({ok:false,error:"Staff report the offense and facts; House OS assigns the policy level."},{status:400});
+   const offense=text(row.offense);if(!isGuestConductOffense(offense))return Response.json({ok:false,error:"A governed conduct offense is required."},{status:400});
+   const qualifiers=row.qualifiers&&typeof row.qualifiers==="object"&&!Array.isArray(row.qualifiers)?Object.fromEntries(Object.entries(row.qualifiers as Record<string,unknown>).filter((entry):entry is [string,string]=>typeof entry[1]==="string")):undefined;
+   const caseRecord=await createGuestConductCase({reservationID:text(row.reservationID),offense,qualifiers,detail:text(row.detail),occurredAt:text(row.occurredAt),roomId:text(row.roomId)||undefined,location:text(row.location)||undefined},access.user);return Response.json({ok:true,caseRecord},{headers:{"cache-control":"no-store"}});
+  }
   const id=text(row.id);if(!id)return Response.json({ok:false,error:"Guest case ID is required."},{status:400});
+  if(["RECORD_VERBAL_WARNING","RECORD_FINAL_WARNING","ADD_EVIDENCE_REFERENCE","ADD_WITNESS_REFERENCE","CLASSIFY","RECORD_REMOVAL_OUTCOME","RECORD_EMERGENCY_RESPONSE","REFER_BLACKLIST_REVIEW","RECORD_BLACKLIST_REVIEW"].includes(action)){
+   const permission:Permission=action==="RECORD_VERBAL_WARNING"?"GUEST_CONDUCT_LEVEL1_ACTION":action==="RECORD_FINAL_WARNING"?"GUEST_CONDUCT_FINAL_WARNING":action==="ADD_EVIDENCE_REFERENCE"||action==="ADD_WITNESS_REFERENCE"?"GUEST_CONDUCT_EVIDENCE_ADD":action==="CLASSIFY"?"GUEST_CONDUCT_CLASSIFY":action==="REFER_BLACKLIST_REVIEW"||action==="RECORD_BLACKLIST_REVIEW"?"GUEST_CONDUCT_BLACKLIST_REVIEW":"GUEST_CONDUCT_REMOVAL_OUTCOME";
+   if(!hasPermission(access.profile,permission))return permissionDenied(permission);
+   let conductAction:GuestConductAction;
+   if(action==="CLASSIFY"){const level=Number(row.level) as GuestConductLevel;if(![1,2,3,4].includes(level))return Response.json({ok:false,error:"Management classification must be Level 1, 2, 3, or 4."},{status:400});conductAction={type:"CLASSIFY",level,reason:text(row.reason)};}
+   else conductAction={type:action as Exclude<GuestConductAction["type"],"CLASSIFY">,note:text(row.note)} as GuestConductAction;
+   const caseRecord=await actOnGuestConductCase(id,conductAction,access.user);return Response.json({ok:true,caseRecord},{headers:{"cache-control":"no-store"}});
+  }
   if(action==="START_CARE"||action==="ROUTE_OPERATIONAL_CAUSE"||action==="MARK_OPERATIONAL_RESTORED"){
    if(!any(access.profile,["GUEST_CASE_EDIT","SHIFT_EXECUTION"]))return permissionDenied("SHIFT_EXECUTION");
    const lifecycleAction:GuestRecoveryAction=action==="START_CARE"?{type:"START_CARE"}:action==="ROUTE_OPERATIONAL_CAUSE"?{type:"ROUTE_OPERATIONAL_CAUSE"}:{type:"MARK_OPERATIONAL_RESTORED",note:text(row.note),followUpDue:text(row.followUpDue)};const caseRecord=await actOnGuestCase(id,lifecycleAction,access.user);return Response.json({ok:true,caseRecord},{headers:{"cache-control":"no-store"}});

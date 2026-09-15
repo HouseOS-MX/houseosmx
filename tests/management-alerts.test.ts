@@ -47,4 +47,9 @@ describe("Management Alerts v1 projection",()=>{
     expect(new Set([...financial.alerts,...secondary.alerts].map(row=>row.id))).toEqual(new Set(combined.alerts.map(row=>row.id)));
     expect(new Set([...financial.conditions,...secondary.conditions].map(row=>row.id))).toEqual(new Set(combined.conditions.map(row=>row.id)));
   });
+  it("projects one management alert from the canonical conduct case and suppresses its duplicate Requirement alert",()=>{
+    const input:any=base();input.guestConduct=[{id:"GI-1",guest:"Synthetic Guest",location:"Room 01",conduct:{policyLevel:3,offenseLabel:"Aggression or threats",occurredAt:"2026-09-16T01:00:00.000Z",classificationState:"POLICY_ASSIGNED",outcome:"OPEN",requiredActions:["Notify management immediately."]}}];input.controls=[{requirementId:"R-GI-1",sourceRef:"GI-1",priority:"HIGH",observation:"Duplicate requirement",requiredOutcome:"Act",owner:"Management",status:"OPEN",operatingMode:"LIVE",management:{level:"GM",required:true,reason:"Intervention"}}];
+    const result=projectManagementAlerts(input),conduct=result.alerts.filter(row=>row.source==="GUEST_CONDUCT");
+    expect(conduct).toHaveLength(1);expect(conduct[0]).toMatchObject({id:"guest-conduct:GI-1",severity:"HIGH_PRIORITY",owner:"Management"});expect(result.alerts.some(row=>row.id==="requirement:R-GI-1")).toBe(false);
+  });
 });
