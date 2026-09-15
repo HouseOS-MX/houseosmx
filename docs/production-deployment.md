@@ -77,3 +77,7 @@ Use two physical devices, not two tabs on one device.
 ## Production boundary
 
 The original Batch 4 boundary has been completed. Every later operator-facing release still follows the same principle: a successful CI build or database connection is insufficient without exact-environment proof and the required hosted operator acceptance.
+
+# Provider outage resilience
+
+External-provider degradation must reduce House OS request pressure rather than increase it. Polling code must prevent overlapping requests, use bounded exponential backoff for provider/network failures, and reset only after a successful canonical read. Server-side provider waits must remain bounded below the hosting timeout. Provider failure must remain distinct from failed authentication or established operational truth, and recovery must not replay stale writes automatically.

@@ -1,5 +1,5 @@
 "use client";
-import {createContext,useContext,useEffect,useState} from "react";
+import {createContext,useContext,useEffect,useRef,useState} from "react";
 import type {UiRole} from "@/domain/types";
 import type {AccessProfile} from "@/config/access/permissions";
 
@@ -10,7 +10,8 @@ export function useAccessSession(){const value=useContext(AccessContext);if(!val
 export function AccessGate({children}:{children:React.ReactNode}){
   const [ready,setReady]=useState(false),[user,setUser]=useState<SessionUser|null>(null),[profile,setProfile]=useState<AccessProfile|null>(null),[needsBootstrap,setNeedsBootstrap]=useState(false);
   const [userCode,setUserCode]=useState(""),[name,setName]=useState(""),[pin,setPin]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
-  const load=async()=>{try{const response=await fetch("/api/auth/status",{cache:"no-store"});const data=await response.json();setUser(data.user||null);setProfile(data.profile||null);setNeedsBootstrap(Boolean(data.needsBootstrap));}catch{setUser(null);setProfile(null);setError("House OS authentication service is unavailable.")}finally{setReady(true)}};
+  const statusInFlight=useRef<Promise<void>|null>(null);
+  const load=()=>{if(statusInFlight.current)return statusInFlight.current;const request=(async()=>{try{const response=await fetch("/api/auth/status",{cache:"no-store"});const data=await response.json().catch(()=>null);if(!response.ok){if(response.status===503&&data?.code==="AUTH_PROVIDER_UNAVAILABLE")throw new Error("HOUSE OS CONNECTIVITY DEGRADED · Authentication provider unavailable. Access was not granted.");throw new Error(data?.error||"House OS authentication service is unavailable.");}setUser(data.user||null);setProfile(data.profile||null);setNeedsBootstrap(Boolean(data.needsBootstrap));setError("");}catch(reason){setUser(null);setProfile(null);setError(reason instanceof Error?reason.message:"House OS authentication service is unavailable.");}finally{setReady(true)}})();statusInFlight.current=request;void request.finally(()=>{if(statusInFlight.current===request)statusInFlight.current=null});return request;};
   useEffect(()=>{void load()},[]);
   const submit=async()=>{if(pin.length!==4||busy||(!needsBootstrap&&userCode.length!==2))return;setBusy(true);setError("");const endpoint=needsBootstrap?"/api/auth/bootstrap":"/api/auth/login";const body=needsBootstrap?{displayName:name,pin}:{userCode,pin};try{const response=await fetch(endpoint,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw new Error(data.error||"Access denied.");setPin("");setUserCode("");await load();}catch(err){setPin("");setError(err instanceof Error?err.message:"Access denied.");}finally{setBusy(false)}};
   const logout=async()=>{await fetch("/api/auth/logout",{method:"POST"});setUser(null);setProfile(null);setPin("");setUserCode("");await load()};
