@@ -1,0 +1,38 @@
+import type {StoredUser} from "@/server/house-store";
+import {userHasPermissionResolved} from "@/server/access-control";
+import {getOverviewFinancialPulse} from "@/server/overview-financial-pulse";
+import {readHostelworldReputation} from "@/server/hostelworld-reputation";
+import {getRetainedControlQueue} from "@/server/control-engine";
+import {projectManagementAlerts} from "@/domain/management-alerts";
+
+export async function getManagementAlerts(user:StoredUser){
+  const permissions=await Promise.all([
+    userHasPermissionResolved(user,"ROOM_REVENUE_VIEW"),
+    userHasPermissionResolved(user,"FINANCIAL_HISTORY"),
+    userHasPermissionResolved(user,"OWNER_FINANCIAL_PULSE"),
+    userHasPermissionResolved(user,"BAR_VIEW"),
+    userHasPermissionResolved(user,"BAR_PERFORMANCE_VIEW"),
+    userHasPermissionResolved(user,"REPORT_FINANCE_VIEW"),
+    userHasPermissionResolved(user,"SYSTEM_AUDIT_VIEW"),
+    userHasPermissionResolved(user,"OPERATIONAL_EXCEPTIONS_VIEW"),
+  ]);
+  const canBed=permissions.slice(0,3).some(Boolean),canBar=permissions.slice(3,6).some(Boolean),canAudit=permissions[6],canExceptions=permissions[7];
+  const canOperational=canAudit||canExceptions;
+  const financial=await getOverviewFinancialPulse(user),[reputationResult,controlResult]=await Promise.allSettled([
+    readHostelworldReputation(),
+    canOperational?getRetainedControlQueue():Promise.resolve(null),
+  ]),reputation=reputationResult.status==="fulfilled"?reputationResult.value:null,control=controlResult.status==="fulfilled"?controlResult.value:null;
+  const projection=projectManagementAlerts({
+    asOf:new Date().toISOString(),
+    bed:financial.bed,
+    bar:financial.bar,
+    weekly:financial.weeklyRevenuePerformance,
+    discountReview:financial.discountReview,
+    reputation:{propertyId:reputation?.state.propertyId??"8335835769864192",freshness:reputation?.freshness??"UNAVAILABLE",observedDate:reputation?.latest?.observedDate??null,rating:reputation?.latest?.rating??null,reviewCount:reputation?.latest?.reviewCount??null},
+    controls:control?.items??[],
+    visibility:{bed:canBed,bar:canBar,operational:canOperational},
+  });
+  if(reputationResult.status==="rejected"){const item=projection.conditions.find(row=>row.source==="HOSTELWORLD_REPUTATION");if(item)item.reason="Canonical reputation storage could not be read; no rating is inferred.";}
+  if(canOperational&&controlResult.status==="rejected")projection.conditions.push({id:"requirements:projection-unavailable",source:"REQUIREMENT",label:"Operational alert projection unavailable",reason:"Retained Control Queue truth could not be read; no operating alert is inferred.",href:"/operations/automation",freshness:"UNAVAILABLE"});
+  return{ok:true,...projection};
+}
