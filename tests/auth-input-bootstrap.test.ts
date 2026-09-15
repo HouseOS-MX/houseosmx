@@ -1,6 +1,6 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 const store=vi.hoisted(()=>({auth:vi.fn(),session:vi.fn(),list:vi.fn(),create:vi.fn()}));
-vi.mock("@/server/house-store",()=>({authenticateSession:store.auth,createSession:store.session,listAllUsers:store.list,createUser:store.create}));
+vi.mock("@/server/house-store",()=>({consumeLoginAttempt:vi.fn(async()=>({allowed:true,retryAfterSeconds:0})),authenticateSession:store.auth,createSession:store.session,listAllUsers:store.list,createUser:store.create}));
 import {POST as login} from "@/app/api/auth/login/route";
 import {POST as bootstrap} from "@/app/api/auth/bootstrap/route";
 const request=(body:string)=>new Request("https://synthetic.invalid/auth",{method:"POST",body});

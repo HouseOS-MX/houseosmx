@@ -1,0 +1,9 @@
+import {afterEach,beforeEach,expect,it,vi} from "vitest";
+import {consumeLoginAttempt} from "@/server/house-store";
+let request:ReturnType<typeof vi.fn>;
+beforeEach(()=>{vi.stubEnv("SUPABASE_URL","https://synthetic.invalid");vi.stubEnv("SUPABASE_SECRET_KEY","SYNTHETIC-NON-CREDENTIAL");vi.spyOn(console,"error").mockImplementation(()=>{});request=vi.fn(async()=>Response.json({allowed:true,retryAfterSeconds:0}));vi.stubGlobal("fetch",request);});
+afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();vi.restoreAllMocks();});
+it("reserves one atomic managed budget without transmitting raw account or address",async()=>{expect(await consumeLoginAttempt("192.0.2.18","91")).toEqual({allowed:true,retryAfterSeconds:0});expect(request).toHaveBeenCalledOnce();expect(request.mock.calls[0][0]).toContain("rpc/houseos_consume_login_attempt_v1");const body=request.mock.calls[0][1].body;expect(body).not.toContain("192.0.2.18");expect(body).not.toContain("SYNTHETIC-NON-CREDENTIAL");expect(Object.keys(JSON.parse(body))).toEqual(["p_source_key","p_pair_key"]);});
+it("preserves a managed throttle denial",async()=>{request.mockResolvedValue(Response.json({allowed:false,retryAfterSeconds:300}));expect(await consumeLoginAttempt("source","91")).toEqual({allowed:false,retryAfterSeconds:300});});
+it("does not retry an uncertain limiter reservation",async()=>{request.mockResolvedValue(new Response("",{status:522}));await expect(consumeLoginAttempt("source","91")).rejects.toMatchObject({code:"SUPABASE_ORIGIN_UNAVAILABLE"});expect(request).toHaveBeenCalledOnce();});
+it.each([null,{allowed:"yes",retryAfterSeconds:0},{allowed:true,retryAfterSeconds:-1}])("fails closed on malformed limiter response %j",async body=>{request.mockResolvedValue(Response.json(body));await expect(consumeLoginAttempt("source","91")).rejects.toThrow("Login protection unavailable");});

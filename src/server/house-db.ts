@@ -1,4 +1,5 @@
 import {authorizationSnapshot,type PreparedUserUpdate} from "./user-update-types";
+import {LOGIN_WINDOW_MS,LOGIN_SOURCE_LIMIT,LOGIN_PAIR_LIMIT,type LoginBudget} from "./login-throttle";
 import {DatabaseSync} from "node:sqlite";
 import {createHash,randomBytes,randomUUID,scryptSync,timingSafeEqual} from "node:crypto";
 import {copyFileSync,existsSync,mkdirSync} from "node:fs";
@@ -38,6 +39,21 @@ function openDatabase(){
 }
 
 const sha256=(value:string)=>createHash("sha256").update(value).digest("hex");
+/** Atomic across local processes. Denials neither extend cooldown nor lock accounts globally. */
+export function consumeLoginAttempt(sourceKey:string,pairKey:string):LoginBudget {
+ const db=openDatabase(),stamp=Date.now();
+ db.exec("CREATE TABLE IF NOT EXISTS login_attempt_buckets(bucket_key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires_at INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS login_attempt_expiry_idx ON login_attempt_buckets(expires_at);");
+ db.exec("BEGIN IMMEDIATE");
+ try {
+  db.prepare("DELETE FROM login_attempt_buckets WHERE bucket_key IN (SELECT bucket_key FROM login_attempt_buckets WHERE expires_at<=? LIMIT 100)").run(stamp);
+  const buckets=[[sourceKey,LOGIN_SOURCE_LIMIT],[pairKey,LOGIN_PAIR_LIMIT]] as const;
+  const rows=buckets.map(([key,limit])=>{const row=db.prepare("SELECT attempts,expires_at FROM login_attempt_buckets WHERE bucket_key=?").get(key) as {attempts:number;expires_at:number}|undefined;return {key,limit,attempts:row&&row.expires_at>stamp?row.attempts:0,expiry:row&&row.expires_at>stamp?row.expires_at:stamp+LOGIN_WINDOW_MS};});
+  const denied=rows.filter(row=>row.attempts>=row.limit);
+  if(denied.length){db.exec("COMMIT");return {allowed:false,retryAfterSeconds:Math.max(...denied.map(row=>Math.ceil((row.expiry-stamp)/1000)))};}
+  for(const row of rows)db.prepare("INSERT INTO login_attempt_buckets(bucket_key,attempts,expires_at) VALUES(?,?,?) ON CONFLICT(bucket_key) DO UPDATE SET attempts=excluded.attempts,expires_at=excluded.expires_at").run(row.key,row.attempts+1,row.expiry);
+  db.exec("COMMIT");return {allowed:true,retryAfterSeconds:0};
+ }catch(error){db.exec("ROLLBACK");throw error;}
+}
 const pinHash=(pin:string,salt:string)=>scryptSync(pin,salt,32).toString("hex");
 const publicUser=(row:UserRow):StoredUser=>({id:row.id,userCode:row.user_code||"",displayName:row.display_name,role:row.role,active:Boolean(row.active),createdAt:row.created_at});
 const validUserCode=(value:string)=>/^\d{2}$/.test(value)&&value!=="00";

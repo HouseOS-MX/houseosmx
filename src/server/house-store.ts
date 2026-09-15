@@ -1,4 +1,5 @@
 import {authorizationSnapshot,type UserUpdateInput,type PreparedUserUpdate} from "@/server/user-update-types";
+import {loginBucketKeys,type LoginBudget} from "@/server/login-throttle";
 import {measureActionPhase} from "@/server/action-timing";
 import {createHash,randomBytes,randomUUID,scryptSync,timingSafeEqual} from "node:crypto";
 import * as sqlite from "@/server/house-db";
@@ -55,11 +56,19 @@ export async function storageHealth():Promise<StorageHealth>{const mode=storageM
 const inFlightSessionReads=new Map<string,Promise<StoredUser|null>>();
 export async function sessionUser(token:string|undefined){if(!token)return measureActionPhase("session",()=>sessionUserUntimed(token));const key=sha256(token),existing=inFlightSessionReads.get(key);if(existing)return existing;const request=measureActionPhase("session",()=>sessionUserUntimed(token));inFlightSessionReads.set(key,request);try{return await request;}finally{if(inFlightSessionReads.get(key)===request)inFlightSessionReads.delete(key);}}
 
+export async function consumeLoginAttempt(source:string,userCode:string):Promise<LoginBudget>{
+ const config=remoteConfig(),keys=loginBucketKeys(source,userCode,config?.key||"houseos-local-login-budget");
+ if(!config)return sqlite.consumeLoginAttempt(keys.sourceKey,keys.pairKey);
+ const result=await remoteRequest<LoginBudget>("rpc/houseos_consume_login_attempt_v1",{method:"POST",body:JSON.stringify({p_source_key:keys.sourceKey,p_pair_key:keys.pairKey})});
+ if(typeof result?.allowed!=="boolean"||!Number.isInteger(result.retryAfterSeconds)||result.retryAfterSeconds<0||result.retryAfterSeconds>900)throw new Error("Login protection unavailable.");
+ return result;
+}
+
 /** Credential evidence is checked under the same database row lock used by account invalidation. */
 export async function authenticateSession(userCode:string,pin:string){
  if(!remoteConfig())return sqlite.authenticateSession(userCode,pin);
  const code=userCode.trim();if(!validUserCode(code)||!/^\d{4}$/.test(pin))return null;
- const row=(await remoteRequest<RemoteUserRow[]>(`houseos_users?select=*&user_code=eq.${encodeURIComponent(code)}&active=eq.true&limit=1`))[0];if(!row)return null;
+ const row=(await remoteRequest<RemoteUserRow[]>(`houseos_users?select=*&user_code=eq.${encodeURIComponent(code)}&active=eq.true&limit=1`))[0];if(!row){pinHash(pin,"houseos-absent-account");return null;}
  const expected=Buffer.from(row.pin_hash,"hex"),actual=Buffer.from(pinHash(pin,row.pin_salt),"hex");if(expected.length!==actual.length||!timingSafeEqual(expected,actual))return null;
  const token=randomBytes(32).toString("base64url"),expiresAt=new Date(Date.now()+7*24*60*60*1000);
  const result=await remoteRequest<{ok:boolean;user?:StoredUser}>("rpc/houseos_create_verified_session_v2",{method:"POST",body:JSON.stringify({p_user_id:row.id,p_expected_pin_hash:row.pin_hash,p_session_id:randomUUID(),p_token_hash:sha256(token),p_expires_at:expiresAt.toISOString()})});

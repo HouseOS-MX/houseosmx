@@ -1,0 +1,11 @@
+import {afterEach,beforeEach,expect,it,vi} from "vitest";
+const store=vi.hoisted(()=>({budget:vi.fn(),auth:vi.fn()}));
+vi.mock("@/server/house-store",()=>({consumeLoginAttempt:store.budget,authenticateSession:store.auth}));
+import {POST} from "@/app/api/auth/login/route";
+const request=(code="01",pin="1234")=>new Request("https://synthetic.invalid/api/auth/login",{method:"POST",headers:{"x-vercel-forwarded-for":"192.0.2.8"},body:JSON.stringify({userCode:code,pin})});
+beforeEach(()=>{vi.clearAllMocks();vi.stubEnv("VERCEL","1");store.budget.mockResolvedValue({allowed:true,retryAfterSeconds:0});store.auth.mockResolvedValue(null);});
+afterEach(()=>vi.unstubAllEnvs());
+it("throttles before account lookup with a generic message and retry time",async()=>{store.budget.mockResolvedValue({allowed:false,retryAfterSeconds:900});const a=await POST(request("01")),b=await POST(request("99"));expect(a.status).toBe(429);expect(await a.json()).toEqual(await b.json());expect(a.headers.get("retry-after")).toBe("900");expect(store.auth).not.toHaveBeenCalled();});
+it("uses identical failed-credential messages for absent accounts and wrong PINs",async()=>{const a=await POST(request("01")),b=await POST(request("99"));expect(a.status).toBe(401);expect(await a.json()).toEqual(await b.json());});
+it("fails closed on limiter storage failure",async()=>{store.budget.mockRejectedValue(new Error("synthetic private storage error"));const r=await POST(request());expect(r.status).toBe(503);expect(store.auth).not.toHaveBeenCalled();expect(JSON.stringify(await r.json())).not.toContain("private storage");});
+it("preserves normal login without resetting other concurrent attempts",async()=>{store.auth.mockResolvedValue({user:{id:"synthetic",role:"Owner"},session:{token:"synthetic-session",expiresAt:new Date(Date.now()+100000)}});const r=await POST(request());expect(r.status).toBe(200);expect(r.headers.get("set-cookie")).toContain("HttpOnly");expect(store.budget).toHaveBeenCalledOnce();expect(store.auth).toHaveBeenCalledOnce();});

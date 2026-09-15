@@ -2,7 +2,7 @@ import {describe,expect,it,vi} from "vitest";
 
 vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic-session"})})}));
 vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:vi.fn()}));
-vi.mock("@/server/house-store",async()=>{const {ProviderUnavailableError}=await import("@/server/provider-errors");const unavailable=()=>{throw new ProviderUnavailableError({code:"SUPABASE_ORIGIN_UNAVAILABLE",message:"private origin response",status:522,requestId:"req-auth",durationMs:8000});};return{sessionUser:unavailable,countUsers:unavailable,listAllUsers:unavailable,authenticateUser:unavailable,authenticateSession:unavailable,createSession:unavailable};});
+vi.mock("@/server/house-store",async()=>{const {ProviderUnavailableError}=await import("@/server/provider-errors");const unavailable=()=>{throw new ProviderUnavailableError({code:"SUPABASE_ORIGIN_UNAVAILABLE",message:"private origin response",status:522,requestId:"req-auth",durationMs:8000});};return{consumeLoginAttempt:unavailable,sessionUser:unavailable,countUsers:unavailable,listAllUsers:unavailable,authenticateUser:unavailable,authenticateSession:unavailable,createSession:unavailable};});
 
 import {GET as status} from "@/app/api/auth/status/route";
 import {POST as login} from "@/app/api/auth/login/route";

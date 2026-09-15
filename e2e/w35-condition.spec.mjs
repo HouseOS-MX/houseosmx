@@ -1,4 +1,4 @@
-import {test,expect} from "@playwright/test";
+import {test,expect} from "./test-fixture.mjs";
 
 const owner={displayName:"E2E Owner",pin:"2468",userCode:"01"};
 async function authenticateOwner(page){
