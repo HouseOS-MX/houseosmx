@@ -1,5 +1,5 @@
 import {createHash,timingSafeEqual} from "node:crypto";
-import {getSharedDocument,saveSharedDocument} from "@/server/house-db";
+import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 
 const API_V13="https://api.cloudbeds.com/api/v1.3";
 const API_V12="https://api.cloudbeds.com/api/v1.2";
@@ -33,16 +33,16 @@ const str=(row:Row|null,keys:string[])=>{if(!row)return null;for(const key of ke
 const normalizeState=(value:unknown):AuditState=>{const row=rec(value),raw=rec(row?.events);const events:Record<string,CloudbedsCheckInAuditEvent>={};if(raw)for(const [key,value] of Object.entries(raw)){const item=rec(value),reservationID=str(item,["reservationID"]),checkedInAt=str(item,["checkedInAt"]),receivedAt=str(item,["receivedAt"]);if(!reservationID||!checkedInAt||!receivedAt)continue;events[key]={reservationID,propertyID:str(item,["propertyID"]),checkedInAt,actorType:str(item,["actorType"]),actorID:str(item,["actorID"]),receivedAt};}return{events};};
 const isoFromWebhookTimestamp=(value:unknown)=>{if(typeof value==="number"&&Number.isFinite(value)){const date=new Date(value*1000);if(!Number.isNaN(date.getTime()))return date.toISOString();}if(typeof value==="string"&&value.trim()){const numeric=Number(value);if(Number.isFinite(numeric)){const date=new Date(numeric*1000);if(!Number.isNaN(date.getTime()))return date.toISOString();}const date=new Date(value);if(!Number.isNaN(date.getTime()))return date.toISOString();}return new Date().toISOString();};
 
-export function recordCloudbedsCheckedInEvent(payload:unknown){
+export async function recordCloudbedsCheckedInEvent(payload:unknown){
  const row=rec(payload);if(!row)return false;
  const event=str(row,["event"]),status=str(row,["status"])?.toLowerCase();
  if(event!=="reservation/status_changed"||status!=="checked_in")return false;
  const reservationID=str(row,["reservationID","reservationId"]);if(!reservationID)return false;
  const actor=rec(row.actor),next:CloudbedsCheckInAuditEvent={reservationID,propertyID:str(row,["propertyID","propertyId","propertyID_str","propertyId_str"]),checkedInAt:isoFromWebhookTimestamp(row.timestamp),actorType:str(actor,["type"]),actorID:str(actor,["id"]),receivedAt:new Date().toISOString()};
  for(let attempt=0;attempt<4;attempt++){
-  const current=getSharedDocument(SCOPE),state=normalizeState(current?.state),existing=state.events[reservationID];
-  if(existing&&existing.checkedInAt>next.checkedInAt)return true;
-  const result=saveSharedDocument(SCOPE,{events:{...state.events,[reservationID]:next}},current?.revision??0,"Cloudbeds webhook");
+  const current=await getSharedDocument(SCOPE),state=normalizeState(current?.state),existing=state.events[reservationID];
+  if(existing&&existing.checkedInAt>=next.checkedInAt)return true;
+  const result=await saveSharedDocument(SCOPE,{events:{...state.events,[reservationID]:next}},current?.revision??0,"Cloudbeds webhook");
   if(result.ok)return true;
  }
  throw new Error("Could not persist Cloudbeds check-in audit event.");
@@ -101,7 +101,7 @@ async function getCloudbedsUserDirectory():Promise<UserDirectory>{
 }
 
 export async function getCloudbedsCheckInActors(reservationIDs:string[]):Promise<Record<string,CloudbedsCheckInActor>>{
- const state=normalizeState(getSharedDocument(SCOPE)?.state),unique=[...new Set(reservationIDs.filter(Boolean))];
+ const state=normalizeState((await getSharedDocument(SCOPE))?.state),unique=[...new Set(reservationIDs.filter(Boolean))];
  const userIds=[...new Set(unique.map(id=>state.events[id]).filter(event=>event?.actorType==="user"&&event.actorID).map(event=>event.actorID as string))];
  let directory=new Map<string,string>();if(userIds.length)try{directory=await getCloudbedsUserDirectory()}catch{}
  const result:Record<string,CloudbedsCheckInActor>={};
