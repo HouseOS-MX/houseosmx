@@ -112,12 +112,15 @@ function ManagementAttention({attention,financial}:{attention:AttentionReason[];
   </section>;
 }
 
-export function OverviewFinancialPulses({attention,data,error}:{attention:AttentionReason[]}&OverviewFinancialPulseState){
+export function OverviewManagementAttention({attention,data}:{attention:AttentionReason[];data:OverviewFinancialPulse|null}){
+  return <ManagementAttention attention={attention} financial={data}/>;
+}
+
+export function OverviewFinancialPulses({data,error}:OverviewFinancialPulseState){
   const fallback={available:true,periods:[],reason:error||"Connecting to canonical sources."};
   return <>
     {data?.weeklyRevenuePerformance&&<WeeklyRevenuePerformanceCard value={data.weeklyRevenuePerformance}/>}
     <RevenuePanel title="Bed Revenue Pulse" meta="Cloudbeds DFR · roomRevenue" kind="BED" {...(data?.bed??fallback)} href="/operations/cloudbeds/finance"/>
     <RevenuePanel title="Bar Pulse" meta="Parrot · current reporting policy" kind="BAR" {...(data?.bar??fallback)} href="/operations/bar"/>
-    <ManagementAttention attention={attention} financial={data}/>
   </>;
 }
