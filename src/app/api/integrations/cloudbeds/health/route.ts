@@ -1,3 +1,4 @@
+import {requireReadPermission} from "@/server/api-read-access";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -57,6 +58,7 @@ function cloudbedsError(payload: unknown, status: number): string {
 }
 
 export async function GET() {
+  const denied=await requireReadPermission("INTEGRATION_HEALTH_VIEW");if(denied)return denied;
   const apiKey = (process.env.CLOUDBEDS_API_KEY || "").trim();
 
   if (!apiKey) {

@@ -8,7 +8,9 @@ export default function setup(){
   const stamp=new Date().toISOString(),date=stamp.slice(0,10),propertyId="8335835769864192";
   const data={ok:true,source:"SYNTHETIC_PREVIEW",property:{id:propertyId,name:"SYNTHETIC CI"},date,asOf:stamp,arrivals:[],departures:[],inHouse:[],rooms:[],housekeeping:[],counts:{arrivals:0,departures:0,arrivalUnits:0,pendingArrivalUnits:0,departureUnits:0,pendingDepartureUnits:0,inHouseReservations:0,inHouseGuests:0,occupiedUnits:0,availableUnits:0,bookedUnits:0,configuredBedCapacity:0,liveRoomUnits:0,occupancyPct:0,occupancyEstimated:false,housekeepingAvailable:true,dirtyUnits:0,vacantDirtyUnits:0}};
   // Seed only current synthetic source truth. Do not forge Requirements or VERIFIED work.
-  const state={schemaVersion:1,domain:"pms-today",source:"SYNTHETIC_CI",propertyId,syncedAt:stamp,serviceDate:date,data,attempts:1};
+  // Simulate the PMS adapter's canonical envelope, including its source identity.
+  // Payload and audit provenance remain explicitly synthetic; this setup rejects hosted/shared databases.
+  const state={schemaVersion:1,domain:"pms-today",source:"CLOUDBEDS_PMS",propertyId,syncedAt:stamp,serviceDate:date,data,attempts:1};
   db.prepare("INSERT INTO shared_documents(scope,revision,state_json,updated_at,updated_by) VALUES(?,1,?,?,?)").run(`canonical:${propertyId}:pms-today`,JSON.stringify(state),stamp,"SYNTHETIC CI source fixture");
   db.close();
 }

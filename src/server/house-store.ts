@@ -1,3 +1,4 @@
+import {authorizationSnapshot,type UserUpdateInput,type PreparedUserUpdate} from "@/server/user-update-types";
 import {measureActionPhase} from "@/server/action-timing";
 import {createHash,randomBytes,randomUUID,scryptSync,timingSafeEqual} from "node:crypto";
 import * as sqlite from "@/server/house-db";
@@ -29,8 +30,8 @@ export async function countUsers(){if(!remoteConfig())return sqlite.countUsers()
 export async function listUsers(){if(!remoteConfig())return sqlite.listUsers();const rows=await remoteRequest<RemoteUserRow[]>("houseos_users?select=*&active=eq.true&order=display_name.asc");return rows.map(publicUser);}
 export async function listAllUsers(){if(!remoteConfig())return sqlite.listAllUsers();const rows=await remoteRequest<RemoteUserRow[]>("houseos_users?select=*&order=active.desc,display_name.asc");return rows.map(publicUser);}
 export async function nextUserCode(){if(!remoteConfig())return sqlite.nextUserCode();const rows=await remoteRequest<Array<{user_code:string|null}>>("houseos_users?select=user_code");const used=new Set(rows.map(row=>row.user_code).filter((value):value is string=>Boolean(value)));for(let i=1;i<=99;i++){const code=String(i).padStart(2,"0");if(!used.has(code))return code;}throw new Error("No House OS user codes remain.");}
-export async function createUser(displayName:string,role:string,pin:string,userCode?:string){
- if(!remoteConfig())return sqlite.createUser(displayName,role,pin,userCode);if(!/^\d{4}$/.test(pin))throw new Error("PIN must contain exactly four digits.");const clean=displayName.trim();if(clean.length<2)throw new Error("Display name is required.");const code=(userCode||await nextUserCode()).trim();if(!validUserCode(code))throw new Error("User code must be 01–99. Code 00 is reserved.");const row={id:randomUUID(),user_code:code,display_name:clean,role,pin_salt:randomBytes(16).toString("hex"),pin_hash:"",active:true,created_at:new Date().toISOString()};row.pin_hash=pinHash(pin,row.pin_salt);
+export async function createUser(displayName:string,role:string,pin:string,userCode?:string,active=true){
+ if(!remoteConfig())return sqlite.createUser(displayName,role,pin,userCode,active);if(!/^\d{4}$/.test(pin))throw new Error("PIN must contain exactly four digits.");const clean=displayName.trim();if(clean.length<2)throw new Error("Display name is required.");const code=(userCode||await nextUserCode()).trim();if(!validUserCode(code))throw new Error("User code must be 01–99. Code 00 is reserved.");const row={id:randomUUID(),user_code:code,display_name:clean,role,pin_salt:randomBytes(16).toString("hex"),pin_hash:"",active,created_at:new Date().toISOString()};row.pin_hash=pinHash(pin,row.pin_salt);
  try{const rows=await remoteRequest<RemoteUserRow[]>("houseos_users",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(row)});return publicUser(rows[0]);}catch(error){if((error as Error&{status?:number}).status===409)throw new Error("That user name or two-digit user code is already assigned.");throw error;}
 }
 export async function authenticateUser(userCode:string,pin:string){if(!remoteConfig())return sqlite.authenticateUser(userCode,pin);const code=userCode.trim();if(!validUserCode(code)||!/^\d{4}$/.test(pin))return null;const rows=await remoteRequest<RemoteUserRow[]>(`houseos_users?select=*&user_code=eq.${encodeURIComponent(code)}&active=eq.true&limit=1`);const row=rows[0];if(!row)return null;const expected=Buffer.from(row.pin_hash,"hex"),actual=Buffer.from(pinHash(pin,row.pin_salt),"hex");if(expected.length!==actual.length||!timingSafeEqual(expected,actual))return null;return publicUser(row);}
@@ -53,3 +54,24 @@ export async function storageHealth():Promise<StorageHealth>{const mode=storageM
 
 const inFlightSessionReads=new Map<string,Promise<StoredUser|null>>();
 export async function sessionUser(token:string|undefined){if(!token)return measureActionPhase("session",()=>sessionUserUntimed(token));const key=sha256(token),existing=inFlightSessionReads.get(key);if(existing)return existing;const request=measureActionPhase("session",()=>sessionUserUntimed(token));inFlightSessionReads.set(key,request);try{return await request;}finally{if(inFlightSessionReads.get(key)===request)inFlightSessionReads.delete(key);}}
+
+/** Credential evidence is checked under the same database row lock used by account invalidation. */
+export async function authenticateSession(userCode:string,pin:string){
+ if(!remoteConfig())return sqlite.authenticateSession(userCode,pin);
+ const code=userCode.trim();if(!validUserCode(code)||!/^\d{4}$/.test(pin))return null;
+ const row=(await remoteRequest<RemoteUserRow[]>(`houseos_users?select=*&user_code=eq.${encodeURIComponent(code)}&active=eq.true&limit=1`))[0];if(!row)return null;
+ const expected=Buffer.from(row.pin_hash,"hex"),actual=Buffer.from(pinHash(pin,row.pin_salt),"hex");if(expected.length!==actual.length||!timingSafeEqual(expected,actual))return null;
+ const token=randomBytes(32).toString("base64url"),expiresAt=new Date(Date.now()+7*24*60*60*1000);
+ const result=await remoteRequest<{ok:boolean;user?:StoredUser}>("rpc/houseos_create_verified_session_v2",{method:"POST",body:JSON.stringify({p_user_id:row.id,p_expected_pin_hash:row.pin_hash,p_session_id:randomUUID(),p_token_hash:sha256(token),p_expires_at:expiresAt.toISOString()})});
+ if(!result.ok)return null;if(!result.user)throw new Error("Verified session returned no user.");return{user:result.user,session:{token,expiresAt}};
+}
+
+export async function commitUserUpdate(input:UserUpdateInput){
+ const profile={...input.profile};if(profile.displayName!==undefined){profile.displayName=profile.displayName.trim();if(profile.displayName.length<2)throw new Error("Display name is required.");}
+ if(input.pin!==undefined&&!/^\d{4}$/.test(input.pin))throw new Error("PIN must contain exactly four digits.");
+ const salt=input.pin!==undefined?randomBytes(16).toString("hex"):undefined;
+ const command:PreparedUserUpdate={expectedUsers:authorizationSnapshot(input.users),accessRevision:input.accessRevision,toolsRevision:input.toolsRevision,actorId:input.actorId,actorName:input.actorName,userId:input.userId,profile,...(salt?{pinSalt:salt,pinHash:pinHash(input.pin!,salt)}:{}),...(input.assignment?{assignment:input.assignment}:{}),audit:{id:randomUUID(),occurredAt:new Date().toISOString(),actor:input.actorName,action:"UPDATE_USER",scope:"users",target:input.userId,changedKeys:[...Object.keys(profile).filter(k=>profile[k as keyof typeof profile]!==undefined),...(input.assignment?["permissions","properties"]:[])],source:"HOUSE_OS",beforeRevision:null,afterRevision:null,note:input.pin!==undefined?"Updated account. PIN reset.":"Updated account."}};
+ if(!remoteConfig())return sqlite.commitUserUpdate(command);
+ const result=await remoteRequest<{ok:boolean;error?:string}>("rpc/houseos_commit_user_update_v1",{method:"POST",body:JSON.stringify(command)});if(!result.ok)throw new Error(result.error||"Account update conflict.");
+ const user=(await listAllUsers()).find(row=>row.id===input.userId);if(!user)throw new Error("Account was saved but fresh retrieval is unavailable.");return user;
+}

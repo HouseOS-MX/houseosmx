@@ -4,7 +4,7 @@ import {isProviderFailureStatus,ProviderPollGate} from "@/lib/provider-polling";
 
 export type SharedSyncState={status:"LOADING"|"SYNCED"|"SAVING"|"CONFLICT"|"OFFLINE"|"RESTRICTED";revision:number;updatedBy?:string;updatedAt?:string;message?:string;pendingOffline?:boolean};
 type Envelope<T>={scope:string;revision:number;state:T|null;updatedAt:string|null;updatedBy:string|null};
-type Options<T>={normalize:(value:unknown)=>T;prepareRemote?:(value:T,previous?:T)=>unknown;mergeRemote?:(remote:unknown,current:T)=>T;mergeLocalOnHydrate?:boolean;};
+type Options<T>={normalize:(value:unknown)=>T;prepareRemote?:(value:T,previous?:T)=>unknown;mergeRemote?:(remote:unknown,current:T)=>T;mergeLocalOnHydrate?:boolean;localKeys?:readonly(keyof T)[];};
 type SharedStateResult<T>={state:T;setState:Dispatch<SetStateAction<T>>;sync:SharedSyncState;acceptCanonical:(envelope:Envelope<T>)=>void;commit:(updater:(current:T)=>T)=>Promise<T>;};
 
 class RejectedSharedWrite extends Error {}
@@ -28,11 +28,16 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   const saveTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const pendingKey=`${storageKey}:pending:${scope}`;
   const prepare=(value:T,previous?:T)=>optionsRef.current.prepareRemote?optionsRef.current.prepareRemote(value,previous):value;
-  const acceptedState=(envelope:Envelope<T>,fallback:T)=>envelope.state!==null&&envelope.state!==undefined?optionsRef.current.normalize(envelope.state):fallback;
+  // Local role/simulation context is not a canonical write and must remain usable while saving.
+  const retainLocal=(canonical:T,local=stateRef.current)=>{if(!optionsRef.current.localKeys?.length)return canonical;const next={...canonical};for(const key of optionsRef.current.localKeys||[])next[key]=local[key];return next;};
+  const withoutLocal=(value:T)=>{const next={...value};for(const key of optionsRef.current.localKeys||[])delete next[key];return next;};
+  const acceptedState=(envelope:Envelope<T>,fallback:T)=>retainLocal(envelope.state!==null&&envelope.state!==undefined?optionsRef.current.normalize(envelope.state):fallback);
   const setLocalState:Dispatch<SetStateAction<T>>=useCallback(updater=>{
-    if(committingRef.current)throw new Error("A shared-state update is already saving. Try again in a moment.");
     const next=typeof updater==="function"?(updater as (value:T)=>T)(stateRef.current):updater;
-    mutationRef.current+=1;stateRef.current=next;setState(next);
+    const localOnly=Boolean(optionsRef.current.localKeys?.length)&&JSON.stringify(withoutLocal(next))===JSON.stringify(withoutLocal(stateRef.current));
+    if(committingRef.current&&!localOnly)throw new Error("A shared-state update is already saving. Try again in a moment.");
+    if(localOnly)canonicalRef.current=retainLocal(canonicalRef.current,next);else mutationRef.current+=1;
+    stateRef.current=next;setState(next);
   },[]);
 
   useEffect(()=>{stateRef.current=state},[state]);

@@ -9,6 +9,10 @@ function fact(input:{date:string;roomRevenue:number;barRevenue:number;occupied:n
 }
 
 describe("financial period aggregation",()=>{
+ it("withholds unknown capacity rather than copying another day's denominator",()=>{
+  const result=aggregateFinancialPeriod([fact({date:"2026-09-01",roomRevenue:1000,barRevenue:100,occupied:2,available:10}),fact({date:"2026-09-02",roomRevenue:0,barRevenue:0,occupied:0,available:0})],"2026-09-01","2026-09-02");
+  expect(result.revenue.roomRevenue).toBe(1000);expect(result.rooms.availableRoomNights).toBeNull();expect(result.rooms.revpar).toBeNull();expect(result.rooms.occupancyPct).toBeNull();expect(result.rooms.denominatorCoverageDays).toBe(1);expect(result.completeness).toBe("PARTIAL");
+ });
  it("weights ADR and RevPAR by room-night denominators instead of averaging daily rates",()=>{
   const result=aggregateFinancialPeriod([
    fact({date:"2026-09-01",roomRevenue:1000,barRevenue:200,occupied:2,available:10}),

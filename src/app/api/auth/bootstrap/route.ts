@@ -1,8 +1,10 @@
 import {NextResponse} from "next/server";
-import {countUsers,createSession,createUser} from "@/server/house-store";
+import {listAllUsers,createSession,createUser} from "@/server/house-store";
 export const runtime="nodejs";
 export async function POST(request:Request){
-  if(await countUsers()>0)return NextResponse.json({error:"House OS already has users."},{status:409});
+  // Build-stage first-owner setup is never a public hosted provisioning path.
+  if(process.env.VERCEL)return new NextResponse(null,{status:404});
+  if((await listAllUsers()).length>0)return NextResponse.json({error:"House OS already has users."},{status:409});
   const body=await request.json() as {displayName?:string;pin?:string};
   try{
     // The first authenticated account is the build-stage master administrator.

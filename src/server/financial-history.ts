@@ -9,7 +9,7 @@ const PROPERTY_NAME="Apapacho Hostal";
 const CURRENCY=(process.env.HOUSEOS_PROPERTY_CURRENCY||"MXN").trim().toUpperCase()||"MXN";
 
 function localDate(now=new Date()){return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(now)}
-function validDate(value:string){return /^\d{4}-\d{2}-\d{2}$/.test(value)}
+function validDate(value:string){return /^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(`${value}T00:00:00Z`))&&new Date(`${value}T00:00:00Z`).toISOString().slice(0,10)===value}
 
 export async function loadDailyFinancialFact(date:string):Promise<DailyFinancialFact>{
   if(!validDate(date))throw new Error("Financial service date must be YYYY-MM-DD.");
@@ -72,7 +72,7 @@ export async function getDailyFinancialFact(date:string,force=false){
   const expectedBasis=date===today?"LIVE_INTRADAY":"CLOSED_DAY_ARCHIVE";
   const retained=await readCanonicalData<DailyFinancialFact>(`financial-daily-${date}`,PROPERTY_ID);
   const basisChanged=Boolean(retained&&retained.data.sources.parrot.basis!==expectedBasis);
-  return getCanonicalData<DailyFinancialFact>({
+  const result=await getCanonicalData<DailyFinancialFact>({
     domain:`financial-daily-${date}`,
     source:"CLOUDBEDS_DAILY_FINANCIAL+PARROT_POS",
     propertyId:PROPERTY_ID,
@@ -82,4 +82,13 @@ export async function getDailyFinancialFact(date:string,force=false){
     serviceDate:value=>value.date,
     loader:()=>loadDailyFinancialFact(date),
   });
+  if(result.sync.freshness!=="STALE")return result;
+  // Consumers can aggregate data without carrying sync metadata. Preserve the
+  // original capture and values, but never let that drop turn stale into LIVE.
+  const fact=result.data;
+  const staleMessage=`Last known financial observation ${fact.asOf}; refresh unavailable, current freshness unconfirmed.`;
+  return{...result,data:{...fact,completeness:fact.completeness==="UNAVAILABLE"?"UNAVAILABLE" as const:"PARTIAL" as const,sources:{
+    cloudbeds:{...fact.sources.cloudbeds,status:fact.sources.cloudbeds.status==="LIVE"?"PARTIAL" as const:fact.sources.cloudbeds.status,message:staleMessage},
+    parrot:fact.sources.parrot.basis==="LIVE_INTRADAY"?{...fact.sources.parrot,status:fact.sources.parrot.status==="LIVE"?"PARTIAL" as const:fact.sources.parrot.status,message:staleMessage}:fact.sources.parrot,
+  }}};
 }

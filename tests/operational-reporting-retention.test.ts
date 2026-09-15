@@ -26,7 +26,7 @@ it("creates one immutable checkpoint and repeated capture is idempotent",async()
 });
 it("concurrent retries converge on one canonical record",async()=>{
  const [first,second]=await Promise.all([captureOperationalReportingCheckpoint(date,"TEST A",at),captureOperationalReportingCheckpoint(date,"TEST B",at)]);
- expect(first.checkpoint).toEqual(second.checkpoint);expect(state.docs.size).toBe(1);expect(state.docs.values().next().value.revision).toBe(1);
+ expect(first.checkpoint).toEqual(second.checkpoint);expect(state.docs.size).toBe(1);expect(state.docs.values().next().value?.revision).toBe(1);
 });
 it("does not let a later source refresh rewrite completed history",async()=>{
  await captureOperationalReportingCheckpoint(date,"TEST",at);state.load.mockResolvedValue(source(snapshot({inHouseGuests:99,occupiedUnits:88})));
@@ -38,7 +38,7 @@ it("records unavailable without false zero, then a safe retry fills the same rec
  const unavailable=await captureOperationalReportingCheckpoint(date,"TEST",at);
  expect(unavailable.checkpoint?.completeness).toBe("UNAVAILABLE");expect(unavailable.checkpoint?.values).toEqual({guestsInHouse:null,arrivals:null,departures:null,occupiedUnits:null});
  const recovered=await captureOperationalReportingCheckpoint(date,"TEST",new Date("2026-09-11T13:10:00Z"));
- expect(recovered.checkpoint?.completeness).toBe("COMPLETE");expect(state.docs.size).toBe(1);expect(state.docs.values().next().value.revision).toBe(2);
+ expect(recovered.checkpoint?.completeness).toBe("COMPLETE");expect(state.docs.size).toBe(1);expect(state.docs.values().next().value?.revision).toBe(2);
 });
 it("rejects stale, wrong-date and pre-boundary source truth",async()=>{
  state.load.mockResolvedValueOnce({...source(),sync:{...source().sync,freshness:"STALE"}});expect((await captureOperationalReportingCheckpoint(date,"TEST",at)).checkpoint?.completeness).toBe("UNAVAILABLE");

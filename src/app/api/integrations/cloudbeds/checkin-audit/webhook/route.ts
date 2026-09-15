@@ -6,8 +6,9 @@ export const dynamic="force-dynamic";
 export async function POST(request:Request){
  const token=new URL(request.url).searchParams.get("token");
  if(!verifyCloudbedsCheckinWebhookToken(token))return Response.json({ok:false,error:"Unauthorized webhook."},{status:401,headers:{"cache-control":"no-store"}});
+ let payload:unknown;
+ try{payload=await request.json();}catch{return Response.json({ok:false,error:"Invalid JSON payload."},{status:400,headers:{"cache-control":"no-store"}});}
  try{
-  const payload=await request.json() as unknown;
   const recorded=await recordCloudbedsCheckedInEvent(payload);
   return Response.json({ok:true,recorded},{status:200,headers:{"cache-control":"no-store"}});
  }catch(error){
@@ -16,8 +17,8 @@ export async function POST(request:Request){
    message:"Cloudbeds check-in audit webhook failed.",
    route:"/api/integrations/cloudbeds/checkin-audit/webhook",
    requestId:request.headers.get("x-vercel-id"),
-   error:error instanceof Error?error.message:"Unknown Cloudbeds webhook failure.",
+   code:"CHECKIN_AUDIT_PERSISTENCE_FAILED",
   }));
-  return Response.json({ok:false,error:error instanceof Error?error.message:"Cloudbeds webhook failed."},{status:500,headers:{"cache-control":"no-store"}});
+  return Response.json({ok:false,error:"Cloudbeds check-in audit could not be persisted."},{status:500,headers:{"cache-control":"no-store"}});
  }
 }

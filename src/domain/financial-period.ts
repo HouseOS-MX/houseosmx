@@ -11,7 +11,6 @@ const round=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
 const pct=(part:number,total:number)=>total>0?round(part/total*100):null;
 const sumComplete=(values:Array<number|null>)=>values.every(value=>value!==null)?round((values as number[]).reduce((sum,value)=>sum+value,0)):null;
 const sourceStatus=(statuses:FinancialSourceStatus[]):FinancialSourceStatus=>statuses.every(status=>status==="LIVE")?"LIVE":statuses.some(status=>status==="LIVE"||status==="PARTIAL")?"PARTIAL":statuses.some(status=>status==="AUTH_REQUIRED")?"AUTH_REQUIRED":"UNAVAILABLE";
-const median=(values:number[])=>{if(!values.length)return null;const sorted=[...values].sort((a,b)=>a-b),middle=Math.floor(sorted.length/2);return sorted.length%2?sorted[middle]:(sorted[middle-1]+sorted[middle])/2};
 
 function roomDenominators(fact:DailyFinancialFact){
  const revenue=fact.revenue.roomRevenue,adr=fact.rooms.adr,revpar=fact.rooms.revpar,occupancy=fact.rooms.occupancyPct;
@@ -29,8 +28,9 @@ export function aggregateFinancialPeriod(facts:DailyFinancialFact[],startDate:st
  const roomRevenue=sumComplete(ordered.map(f=>f.revenue.roomRevenue)),barRevenue=sumComplete(ordered.map(f=>f.revenue.barRevenue));
  const houseRevenue=roomRevenue!==null&&barRevenue!==null?round(roomRevenue+barRevenue):null;
  const grossSales=sumComplete(ordered.map(f=>f.bar.grossSales)),discounts=sumComplete(ordered.map(f=>f.bar.discounts)),orders=sumComplete(ordered.map(f=>f.bar.orders)),itemsSold=sumComplete(ordered.map(f=>f.bar.itemsSold));
- const raw=ordered.map(roomDenominators),baseline=median(raw.map(row=>row.available).filter((value):value is number=>value!==null&&value>0));
- const normalized=raw.map((row,index)=>{const occupancy=ordered[index].rooms.occupancyPct;return{occupied:row.occupied??(occupancy===0?0:null),available:row.available??(occupancy===0&&baseline!==null?baseline:null)}});
+ // An empty day does not establish that day's available capacity. Never fill
+ // its missing denominator from other dates: capacity can change independently.
+ const normalized=ordered.map(roomDenominators);
  const denominatorCoverageDays=normalized.filter(row=>row.occupied!==null&&row.available!==null).length;
  const occupiedRoomNights=denominatorCoverageDays===ordered.length?round(normalized.reduce((sum,row)=>sum+(row.occupied||0),0)):null;
  const availableRoomNights=denominatorCoverageDays===ordered.length?round(normalized.reduce((sum,row)=>sum+(row.available||0),0)):null;

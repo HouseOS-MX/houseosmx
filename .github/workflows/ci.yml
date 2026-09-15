@@ -18,8 +18,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - name: Install Playwright test runner
-        run: npm install --no-save --package-lock=false @playwright/test@1.55.0
+      # Playwright is installed by npm ci from the same lockfile as the build.
+      # A second unlocked install can silently replace Next/React after tests.
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Run browser E2E

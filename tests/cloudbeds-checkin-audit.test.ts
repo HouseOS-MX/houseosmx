@@ -88,6 +88,18 @@ describe("Cloudbeds check-in audit managed persistence",()=>{
   expect(store.save).not.toHaveBeenCalled();
  });
 
+ it.each([undefined,"not-a-date",{}])("does not invent a check-in time from invalid evidence %j",async timestamp=>{
+  expect(await recordCloudbedsCheckedInEvent({...checkedIn,timestamp})).toBe(false);expect(store.get).not.toHaveBeenCalled();expect(store.save).not.toHaveBeenCalled();
+ });
+ it("rejects evidence explicitly belonging to another property",async()=>{
+  expect(await recordCloudbedsCheckedInEvent({...checkedIn,propertyID:"SYNTHETIC-OTHER"})).toBe(false);expect(store.get).not.toHaveBeenCalled();expect(store.save).not.toHaveBeenCalled();
+ });
+
+ it.each([null,"unrecognized"])("does not invent system attribution for unknown actor type %j",async actorType=>{
+  store.get.mockResolvedValue({state:{events:{"SYNTHETIC-RESERVATION":{reservationID:"SYNTHETIC-RESERVATION",checkedInAt:"2026-09-14T22:15:24.000Z",receivedAt:"2026-09-14T22:15:25.000Z",actorType}}}});
+  const result=await getCloudbedsCheckInActors(["SYNTHETIC-RESERVATION"]);expect(result["SYNTHETIC-RESERVATION"].actorName).toBeNull();expect(result["SYNTHETIC-RESERVATION"].attribution).toBe("HISTORY_NOT_CAPTURED");expect(result["SYNTHETIC-RESERVATION"].checkedInAt).toBe("2026-09-14T22:15:24.000Z");
+ });
+
  it("awaits managed persistence before acknowledging a valid webhook",async()=>{
   const token=cloudbedsCheckinWebhookToken();
   expect(token).toBeTruthy();
@@ -109,8 +121,15 @@ describe("Cloudbeds check-in audit managed persistence",()=>{
   });
   const response=await POST(request);
   expect(response.status).toBe(500);
-  expect(diagnostic).toHaveBeenCalledWith(expect.stringContaining("Synthetic managed-store failure."));
+  expect(diagnostic).toHaveBeenCalledWith(expect.stringContaining("CHECKIN_AUDIT_PERSISTENCE_FAILED"));
+  expect(JSON.stringify(diagnostic.mock.calls)).not.toContain("Synthetic managed-store failure.");
+  expect(await response.text()).not.toContain("Synthetic managed-store failure.");
   expect(diagnostic).toHaveBeenCalledWith(expect.stringContaining("synthetic-request"));
   diagnostic.mockRestore();
+ });
+
+ it("rejects authenticated malformed JSON without invoking storage",async()=>{
+  const response=await POST(new Request(`https://synthetic.invalid/api/integrations/cloudbeds/checkin-audit/webhook?token=${cloudbedsCheckinWebhookToken()}`,{method:"POST",body:"{"}));
+  expect(response.status).toBe(400);expect(store.get).not.toHaveBeenCalled();expect(store.save).not.toHaveBeenCalled();
  });
 });

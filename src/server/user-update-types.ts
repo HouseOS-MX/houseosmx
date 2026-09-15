@@ -1,0 +1,4 @@
+import type {StoredUser} from "@/server/house-db";
+export type UserUpdateInput={users:StoredUser[];accessRevision:number;toolsRevision:number;actorId:string;actorName:string;userId:string;profile:{displayName?:string;role?:string;active?:boolean};pin?:string;assignment?:{permissions:unknown;properties:unknown}};
+export const authorizationSnapshot=(users:StoredUser[])=>users.map(({id,userCode,displayName,role,active})=>({id,userCode,displayName,role,active})).sort((a,b)=>a.id.localeCompare(b.id));
+export type PreparedUserUpdate={expectedUsers:ReturnType<typeof authorizationSnapshot>;accessRevision:number;toolsRevision:number;actorId:string;actorName:string;userId:string;profile:UserUpdateInput["profile"];pinSalt?:string;pinHash?:string;assignment?:UserUpdateInput["assignment"];audit:{id:string;occurredAt:string;actor:string;action:string;scope:string;target:string;changedKeys:string[];source:string;beforeRevision:null;afterRevision:null;note:string}};

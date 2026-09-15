@@ -3,14 +3,14 @@ import {createElement} from "react";
 import {act,create,ReactTestRenderer} from "react-test-renderer";
 import {useSharedState} from "@/lib/use-shared-state";
 
-type Value={count:number};
+type Value={count:number;role?:string};
 let current:ReturnType<typeof useSharedState<Value>>,renderer:ReactTestRenderer;
 let fetchMock:ReturnType<typeof vi.fn>,storage:Map<string,string>;
 const envelope=(count=1,revision=1)=>({scope:"synthetic",state:{count},revision,updatedAt:`2026-09-15T00:00:0${revision}Z`,updatedBy:"synthetic"});
 const ok=(count=1,revision=1)=>Response.json(envelope(count,revision));
 const deferred=()=>{let resolve!:(r:Response)=>void,reject!:(e:Error)=>void;const promise=new Promise<Response>((a,b)=>{resolve=a;reject=b});return{promise,resolve,reject};};
-function Probe(){current=useSharedState<Value>("synthetic",{count:0},"synthetic",{normalize:v=>v as Value});return null;}
-async function mount(){await act(async()=>{renderer=create(createElement(Probe));});}
+function Probe({localContext=false}:{localContext?:boolean}){current=useSharedState<Value>("synthetic",{count:0},"synthetic",{normalize:v=>v as Value,...(localContext?{localKeys:["role"] as const,prepareRemote:(v:Value)=>({count:v.count})}:{})});return null;}
+async function mount(localContext=false){await act(async()=>{renderer=create(createElement(Probe,{localContext}));});}
 async function advance(ms:number){await act(async()=>{await vi.advanceTimersByTimeAsync(ms);});}
 const writes=()=>fetchMock.mock.calls.filter(([,init])=>init?.method==="PUT");
 beforeEach(()=>{
@@ -66,5 +66,22 @@ describe("actual shared-state hook write lifecycle",()=>{
   await act(async()=>{await current.commit(v=>({count:v.count+1})).catch(()=>{});});
   expect(current.state.count).toBe(5);expect(current.sync.revision).toBe(5);expect(current.sync.status).toBe("OFFLINE");expect(()=>current.acceptCanonical(envelope(1,1))).toThrow("older");
   await advance(1000);expect(writes()).toHaveLength(1);
+ });
+});
+
+describe("local context during canonical writes",()=>{
+ it.each(["explicit success","explicit failure","debounced success","debounced failure"])("preserves role without another mutation: %s",async scenario=>{
+  await mount(true);await act(async()=>current.setState(v=>({...v,role:"Owner"})));
+  const pending=deferred();fetchMock.mockImplementation((_:string,init?:RequestInit)=>init?.method==="PUT"?pending.promise:Promise.resolve(ok()));
+  let completion:Promise<unknown>|undefined;
+  if(scenario.startsWith("explicit")){await act(async()=>{completion=current.commit(v=>({...v,count:2})).catch(e=>e);});}
+  else{await act(async()=>current.setState(v=>({...v,count:2})));await advance(300);}
+  expect(writes()).toHaveLength(1);
+  await act(async()=>{expect(()=>current.setState(v=>({...v,role:"General Manager"}))).not.toThrow();});
+  expect(current.sync.status).toBe("SAVING");expect(current.state.role).toBe("General Manager");
+  expect(()=>current.setState(v=>({...v,count:99}))).toThrow("already saving");
+  await act(async()=>{if(scenario.endsWith("failure"))pending.reject(new TypeError("offline"));else pending.resolve(ok(2,2));await completion;});
+  expect(current.state.count).toBe(scenario.endsWith("failure")?1:2);expect(current.state.role).toBe("General Manager");
+  await advance(1000);expect(writes()).toHaveLength(1);expect(JSON.parse(writes()[0][1].body).state).toEqual({count:2});
  });
 });

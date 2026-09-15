@@ -43,7 +43,7 @@ const inFlightRefreshes=new Map<string,Promise<CanonicalResult<unknown>>>();
 const stored=<T>(value:unknown):StoredCanonical<T>|null=>{
   if(!value||typeof value!=="object"||Array.isArray(value))return null;
   const row=value as Partial<StoredCanonical<T>>;
-  if(row.schemaVersion!==1||typeof row.domain!=="string"||typeof row.source!=="string"||typeof row.propertyId!=="string"||typeof row.syncedAt!=="string"||!("data" in row))return null;
+  if(row.schemaVersion!==1||typeof row.domain!=="string"||typeof row.source!=="string"||typeof row.propertyId!=="string"||typeof row.syncedAt!=="string"||!Number.isFinite(Date.parse(row.syncedAt))||Date.parse(row.syncedAt)>Date.now()||!("data" in row))return null;
   return row as StoredCanonical<T>;
 };
 const age=(value:StoredCanonical<unknown>)=>Math.max(0,Date.now()-new Date(value.syncedAt).getTime());
@@ -51,12 +51,14 @@ const age=(value:StoredCanonical<unknown>)=>Math.max(0,Date.now()-new Date(value
 export async function getCanonicalData<T>(options:CanonicalOptions<T>):Promise<CanonicalResult<T>>{
   const scope=scopeFor(options.domain,options.propertyId);
   const current=await getSharedDocument(scope);
-  const cached=stored<T>(current?.state);
+  const candidate=stored<T>(current?.state);
+  const cached=candidate&&candidate.domain===options.domain&&candidate.propertyId===options.propertyId&&candidate.source===options.source?candidate:null;
   if(cached&&!options.force&&age(cached)<=options.ttlMs){
     return{data:cached.data,sync:{domain:options.domain,source:options.source,scope,revision:current?.revision||0,syncedAt:cached.syncedAt,serviceDate:cached.serviceDate,freshness:"LIVE",ageMs:age(cached),attempts:cached.attempts}};
   }
 
-  const pending=inFlightRefreshes.get(scope);
+  const refreshKey=JSON.stringify([scope,options.source]);
+  const pending=inFlightRefreshes.get(refreshKey);
   if(pending)return pending as Promise<CanonicalResult<T>>;
 
   const refresh=(async():Promise<CanonicalResult<T>>=>{let attempts=0;
@@ -69,7 +71,7 @@ export async function getCanonicalData<T>(options:CanonicalOptions<T>):Promise<C
     if(!saved.ok){
       const latest=await getSharedDocument(scope);
       const latestValue=stored<T>(latest?.state);
-      if(latestValue&&new Date(latestValue.syncedAt).getTime()>=new Date(syncedAt).getTime()){
+      if(latestValue&&latestValue.domain===options.domain&&latestValue.propertyId===options.propertyId&&latestValue.source===options.source&&new Date(latestValue.syncedAt).getTime()>=new Date(syncedAt).getTime()){
         return{data:latestValue.data,sync:{domain:options.domain,source:options.source,scope,revision:latest?.revision||0,syncedAt:latestValue.syncedAt,serviceDate:latestValue.serviceDate,freshness:"LIVE",ageMs:age(latestValue),attempts:latestValue.attempts}};
       }
       expected=latest?.revision||0;
@@ -85,8 +87,8 @@ export async function getCanonicalData<T>(options:CanonicalOptions<T>):Promise<C
     throw error;
   }
   })();
-  inFlightRefreshes.set(scope,refresh as Promise<CanonicalResult<unknown>>);
-  try{return await refresh;}finally{if(inFlightRefreshes.get(scope)===refresh)inFlightRefreshes.delete(scope);}
+  inFlightRefreshes.set(refreshKey,refresh as Promise<CanonicalResult<unknown>>);
+  try{return await refresh;}finally{if(inFlightRefreshes.get(refreshKey)===refresh)inFlightRefreshes.delete(refreshKey);}
 }
 
 export async function canonicalStatus(domain:string,propertyId:string){
@@ -98,7 +100,8 @@ export async function canonicalStatus(domain:string,propertyId:string){
 /** Read the last canonical snapshot without refreshing its upstream source. */
 export async function readCanonicalData<T>(domain:string,propertyId:string):Promise<CanonicalResult<T>|null>{
   const scope=scopeFor(domain,propertyId),document=await getSharedDocument(scope),value=stored<T>(document?.state);
-  if(!value)return null;
-  return{data:value.data,sync:{domain,source:value.source,scope,revision:document?.revision||0,syncedAt:value.syncedAt,serviceDate:value.serviceDate,freshness:"LIVE",ageMs:age(value),attempts:value.attempts}};
+  if(!value||value.domain!==domain||value.propertyId!==propertyId)return null;
+  // This reader makes no upstream request and has no domain TTL to certify LIVE.
+  return{data:value.data,sync:{domain,source:value.source,scope,revision:document?.revision||0,syncedAt:value.syncedAt,serviceDate:value.serviceDate,freshness:"STALE",ageMs:age(value),attempts:value.attempts,staleReason:"Retained snapshot only; current source freshness has not been assessed."}};
 }
 

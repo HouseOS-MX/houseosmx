@@ -32,13 +32,13 @@ const RuntimeContext=createContext<RuntimeContextValue|null>(null);
 export function HouseRuntimeProvider({children}:{children:React.ReactNode}){
   const {profile}=useAccessSession();
   const [verificationFeedback,setVerificationFeedback]=useState("");
-  const {state,setState,sync,commit,acceptCanonical}=useSharedState<RuntimeState>("house",seedRuntime,STORAGE_KEY,{normalize:value=>normalizeStored((value&&typeof value==="object"?value:{}) as Partial<RuntimeState>),prepareRemote:(value,previous)=>profile?prepareHouseStateForWrite(prepareRemote(value),profile,previous?prepareRemote(previous):undefined):{},mergeRemote,mergeLocalOnHydrate:true});
+  const {state,setState,sync,commit,acceptCanonical}=useSharedState<RuntimeState>("house",seedRuntime,STORAGE_KEY,{normalize:value=>normalizeStored((value&&typeof value==="object"?value:{}) as Partial<RuntimeState>),prepareRemote:(value,previous)=>profile?prepareHouseStateForWrite(prepareRemote(value),profile,previous?prepareRemote(previous):undefined):{},mergeRemote,mergeLocalOnHydrate:true,localKeys:["role","simulation","simulationRoomSignals","simulationEventSignals"]});
   const save=(updater:(current:RuntimeState)=>RuntimeState)=>{void commit(updater).catch(()=>{});};
   useEffect(()=>{if(!state.simulation.playing)return;const timer=window.setInterval(()=>setState(current=>{const minute=Math.min(current.simulation.minute+15,24*60-1);const applied=applySimulationEffects(current,minute,current.simulation.scenario);return minute>=24*60-1?{...applied,simulation:{...applied.simulation,playing:false}}:applied}),1200);return()=>window.clearInterval(timer)},[state.simulation.playing,setState]);
 
   const value=useMemo<RuntimeContextValue>(()=>({state,sync,
     reset:()=>save(current=>({...seedRuntime,role:current.role,simulation:current.simulation,simulationRoomSignals:current.simulationRoomSignals,simulationEventSignals:current.simulationEventSignals,auditTrail:[audit("RESET",current.role,"Shared operating state reset to clean baseline"),...seedRuntime.auditTrail]})),
-    setRole:(role)=>setState(current=>({...current,role})),
+    setRole:(role)=>setState(current=>current.role===role?current:({...current,role})),
 
     /** Publishing a roster records staffing truth only. It does not invent staffing gaps or auto-generate a daily plan. */
     publishRoster:(snapshot)=>save(current=>({...current,publishedRoster:snapshot,auditTrail:[audit("ROSTER",current.role,`Roster published · ${snapshot.assignments.length} assignments`,current.publishedRoster,snapshot),...current.auditTrail].slice(0,250)})),

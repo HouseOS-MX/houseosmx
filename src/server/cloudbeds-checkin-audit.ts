@@ -31,14 +31,16 @@ export type CloudbedsCheckInTracking={status:"ACTIVE"|"SETUP_FAILED"|"UNAVAILABL
 const rec=(value:unknown):Row|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as Row:null;
 const str=(row:Row|null,keys:string[])=>{if(!row)return null;for(const key of keys){const value=row[key];if(typeof value==="string"&&value.trim())return value.trim();if(typeof value==="number"&&Number.isFinite(value))return String(value)}return null};
 const normalizeState=(value:unknown):AuditState=>{const row=rec(value),raw=rec(row?.events);const events:Record<string,CloudbedsCheckInAuditEvent>={};if(raw)for(const [key,value] of Object.entries(raw)){const item=rec(value),reservationID=str(item,["reservationID"]),checkedInAt=str(item,["checkedInAt"]),receivedAt=str(item,["receivedAt"]);if(!reservationID||!checkedInAt||!receivedAt)continue;events[key]={reservationID,propertyID:str(item,["propertyID"]),checkedInAt,actorType:str(item,["actorType"]),actorID:str(item,["actorID"]),receivedAt};}return{events};};
-const isoFromWebhookTimestamp=(value:unknown)=>{if(typeof value==="number"&&Number.isFinite(value)){const date=new Date(value*1000);if(!Number.isNaN(date.getTime()))return date.toISOString();}if(typeof value==="string"&&value.trim()){const numeric=Number(value);if(Number.isFinite(numeric)){const date=new Date(numeric*1000);if(!Number.isNaN(date.getTime()))return date.toISOString();}const date=new Date(value);if(!Number.isNaN(date.getTime()))return date.toISOString();}return new Date().toISOString();};
+const isoFromWebhookTimestamp=(value:unknown)=>{if(typeof value==="number"&&Number.isFinite(value)){const date=new Date(value*1000);if(!Number.isNaN(date.getTime()))return date.toISOString();}if(typeof value==="string"&&value.trim()){const numeric=Number(value);if(Number.isFinite(numeric)){const date=new Date(numeric*1000);if(!Number.isNaN(date.getTime()))return date.toISOString();}const date=new Date(value);if(!Number.isNaN(date.getTime()))return date.toISOString();}return null;};
 
 export async function recordCloudbedsCheckedInEvent(payload:unknown){
  const row=rec(payload);if(!row)return false;
  const event=str(row,["event"]),status=str(row,["status"])?.toLowerCase();
  if(event!=="reservation/status_changed"||status!=="checked_in")return false;
  const reservationID=str(row,["reservationID","reservationId"]);if(!reservationID)return false;
- const actor=rec(row.actor),next:CloudbedsCheckInAuditEvent={reservationID,propertyID:str(row,["propertyID","propertyId","propertyID_str","propertyId_str"]),checkedInAt:isoFromWebhookTimestamp(row.timestamp),actorType:str(actor,["type"]),actorID:str(actor,["id"]),receivedAt:new Date().toISOString()};
+ const propertyID=str(row,["propertyID","propertyId","propertyID_str","propertyId_str"]),checkedInAt=isoFromWebhookTimestamp(row.timestamp);
+ if((propertyID&&propertyID!==PROPERTY_ID)||!checkedInAt)return false;
+ const actor=rec(row.actor),next:CloudbedsCheckInAuditEvent={reservationID,propertyID,checkedInAt,actorType:str(actor,["type"]),actorID:str(actor,["id"]),receivedAt:new Date().toISOString()};
  for(let attempt=0;attempt<4;attempt++){
   const current=await getSharedDocument(SCOPE),state=normalizeState(current?.state),existing=state.events[reservationID];
   if(existing&&existing.checkedInAt>=next.checkedInAt)return true;
@@ -105,6 +107,6 @@ export async function getCloudbedsCheckInActors(reservationIDs:string[]):Promise
  const userIds=[...new Set(unique.map(id=>state.events[id]).filter(event=>event?.actorType==="user"&&event.actorID).map(event=>event.actorID as string))];
  let directory=new Map<string,string>();if(userIds.length)try{directory=await getCloudbedsUserDirectory()}catch{}
  const result:Record<string,CloudbedsCheckInActor>={};
- for(const reservationID of unique){const event=state.events[reservationID];if(!event){result[reservationID]={reservationID,checkedInAt:null,actorType:null,actorID:null,actorName:null,attribution:"HISTORY_NOT_CAPTURED"};continue;}if(event.actorType==="user"){result[reservationID]={reservationID,checkedInAt:event.checkedInAt,actorType:event.actorType,actorID:event.actorID,actorName:event.actorID?(directory.get(event.actorID)||`Cloudbeds user ${event.actorID}`):"Cloudbeds user",attribution:"CAPTURED_USER"};continue;}result[reservationID]={reservationID,checkedInAt:event.checkedInAt,actorType:event.actorType,actorID:event.actorID,actorName:"Cloudbeds system",attribution:"CAPTURED_SYSTEM"};}
+ for(const reservationID of unique){const event=state.events[reservationID];if(!event){result[reservationID]={reservationID,checkedInAt:null,actorType:null,actorID:null,actorName:null,attribution:"HISTORY_NOT_CAPTURED"};continue;}if(event.actorType==="user"){result[reservationID]={reservationID,checkedInAt:event.checkedInAt,actorType:event.actorType,actorID:event.actorID,actorName:event.actorID?(directory.get(event.actorID)||`Cloudbeds user ${event.actorID}`):"Cloudbeds user",attribution:"CAPTURED_USER"};continue;}result[reservationID]={reservationID,checkedInAt:event.checkedInAt,actorType:event.actorType,actorID:event.actorID,actorName:event.actorType==="system"?"Cloudbeds system":null,attribution:event.actorType==="system"?"CAPTURED_SYSTEM":"HISTORY_NOT_CAPTURED"};}
  return result;
 }

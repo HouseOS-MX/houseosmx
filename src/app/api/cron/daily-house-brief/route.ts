@@ -1,9 +1,9 @@
 import {runMorningCycle} from "@/server/morning-cycle";
+import {isAuthorizedCron} from "@/server/cron-authorization";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 
-const EXPECTED_SCHEDULE="5 13 * * *";
 
 /**
  * Independent 07:05 safety path. Supabase owns the primary autonomous morning
@@ -11,7 +11,7 @@ const EXPECTED_SCHEDULE="5 13 * * *";
  * sequence once at 07:05 so the morning is not dependent on one scheduler.
  */
 export async function GET(request:Request){
- if(request.headers.get("x-vercel-cron-schedule")!==EXPECTED_SCHEDULE)return new Response(null,{status:404});
+ if(!isAuthorizedCron(request))return new Response(null,{status:404});
  try{
   const result=await runMorningCycle({actor:"SYSTEM · Vercel Morning Cycle",source:"SYSTEM",note:"Vercel 07:05 Daily Brief safety cycle."});
   return Response.json(result,{status:result.ok?200:503,headers:{"cache-control":"no-store"}});
