@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {projectManagementAlerts} from "@/domain/management-alerts";
+import {projectFinancialManagementAlerts,projectManagementAlerts,projectSecondaryManagementAlerts} from "@/domain/management-alerts";
 import type {OverviewRevenuePeriod,OverviewRevenueSection,WeeklyRevenuePerformance} from "@/domain/overview-financial-pulse";
 
 const period=(key:"TODAY"|"MONTH",pace:"ON_PACE"|"WATCH"|"AT_RISK"|"NOT_ESTABLISHED",state:OverviewRevenuePeriod["state"]="LIVE"):OverviewRevenuePeriod=>({key,label:key==="TODAY"?"Today":"This month",amount:100,currency:"MXN",state,source:"canonical",basis:"approved",coverage:{available:1,required:1,label:"1/1"},pace:{state:pace,percent:pace==="NOT_ESTABLISHED"?null:85,expected:120,variance:-20,label:pace==="NOT_ESTABLISHED"?"Pace not established · missing comparison":"Canonical evaluator"},comparison:{value:null,label:"none"},series:[]});
@@ -36,5 +36,15 @@ describe("Management Alerts v1 projection",()=>{
     const owner=projectManagementAlerts(input);expect(new Set(owner.alerts.map(row=>row.source))).toEqual(new Set(["BED_REVENUE","BAR_REVENUE","HOSTELWORLD_REPUTATION","REQUIREMENT"]));
     input.visibility={bed:false,bar:true,operational:true};const gm=projectManagementAlerts(input);expect(new Set(gm.alerts.map(row=>row.source))).toEqual(new Set(["BAR_REVENUE","HOSTELWORLD_REPUTATION","REQUIREMENT"]));
     input.visibility={bed:false,bar:false,operational:false};const reception=projectManagementAlerts(input);expect(reception.alerts.map(row=>row.source)).toEqual(["HOSTELWORLD_REPUTATION"]);expect(reception.policy).toEqual({persisted:false,acknowledgement:false,occupancyAlert:false});
+  });
+  it("keeps the financial and secondary projections independently composable",()=>{
+    const input=base();input.bed=section(period("MONTH","WATCH"));input.reputation={...input.reputation,freshness:"STALE"};input.controls=[{requirementId:"R1",priority:"CRITICAL",observation:"Critical",requiredOutcome:"Resolve",owner:"Manager",status:"OPEN",operatingMode:"LIVE",management:{level:"GM",required:true,reason:"Published intervention"}}];
+    const combined=projectManagementAlerts(input);
+    const financial=projectFinancialManagementAlerts(input);
+    const secondary=projectSecondaryManagementAlerts(input);
+    expect(financial.alerts.map(row=>row.source)).toEqual(["BED_REVENUE"]);
+    expect(new Set(secondary.alerts.map(row=>row.source))).toEqual(new Set(["HOSTELWORLD_REPUTATION","REQUIREMENT"]));
+    expect(new Set([...financial.alerts,...secondary.alerts].map(row=>row.id))).toEqual(new Set(combined.alerts.map(row=>row.id)));
+    expect(new Set([...financial.conditions,...secondary.conditions].map(row=>row.id))).toEqual(new Set(combined.conditions.map(row=>row.id)));
   });
 });
