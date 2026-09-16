@@ -14,8 +14,10 @@ async function initialize(page){await page.goto("/operations");await expect.poll
 
 test("W3.5 bathroom blocker requires repair plus physical re-verification",async({page})=>{
  await authenticateOwner(page);await initialize(page);
- await page.goto("/operations/housekeeping");
- await page.getByRole("link",{name:"Stayover + bathrooms"}).click();
+ // This scenario verifies the condition-control workflow, not the navigation
+ // link. Navigate directly so a hydration-time shell replacement cannot detach
+ // the link between Playwright's actionability check and click dispatch.
+ await page.goto("/operations/housekeeping/conditions");
  await expect(page.getByRole("heading",{name:"Stayover + Bathroom Condition"})).toBeVisible();
  await expect(page.getByTestId("w35-source-state")).toBeVisible();
 
