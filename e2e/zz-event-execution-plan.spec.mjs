@@ -1,0 +1,44 @@
+import {test,expect} from '@playwright/test';
+
+test('event plan saves shared departmental execution and retains it after refresh; failed save stays explicit',async({page})=>{
+ let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Owner',pin:'2468'}});
+ if(login.status()===409)login=await page.request.post('/api/auth/login',{data:{userCode:'01',pin:'2468'}});
+ expect(login.ok()).toBe(true);
+ const token=login.headers()['set-cookie']?.match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];expect(token).toBeTruthy();
+ await page.context().addCookies([{name:'houseos_session',value:token,url:'http://127.0.0.1:3000',httpOnly:true,sameSite:'Lax'}]);
+ const read=async()=>{const r=await page.request.get('/api/shared/tools');expect(r.ok()).toBe(true);return r.json()};
+ await page.goto('/tools/events');await expect.poll(async()=>Boolean((await read()).state)).toBe(true);
+ const before=await read(),id='EVENT-E2E-MASTER-PLAN';
+ const event={id,title:'Synthetic master plan',type:'EVENT',date:'2026-09-20',start:'19:00',end:'23:00',location:'Synthetic',owner:'Synthetic lead',status:'DRAFT',guestFacing:false};
+ const seeded=await page.request.put('/api/shared/tools',{data:{expectedRevision:before.revision,state:{...before.state,calendarEvents:[...before.state.calendarEvents,event]}}});expect(seeded.ok(),await seeded.text()).toBe(true);
+ await page.reload();await page.locator('.tool-toolbar-left select').selectOption(id);
+ const editor=page.getByRole('region',{name:'Master execution plan'});
+ await editor.getByRole('button',{name:'Add departmental action'}).click();
+ const action=editor.getByRole('article').first();
+ await action.getByLabel('Required outcome').fill('Capture and upload approved event assets');
+ await action.getByLabel('Department',{exact:true}).selectOption('Marketing');
+ await action.getByLabel('Named action owner').fill('Synthetic capture owner');
+ await action.getByLabel('Workstream',{exact:true}).fill('Content capture');
+ await action.getByLabel('Workstream owner',{exact:true}).fill('Synthetic marketing lead');
+ await action.getByLabel('Execution / handover deadline').fill('2026-09-21T10:00');
+ await action.getByLabel('Evidence / asset location').fill('Synthetic asset folder');
+ await editor.getByLabel('Guest experience standards').fill('Every guest can join');
+ await editor.getByLabel('What worked?').fill('Synthetic observation');
+ await page.getByRole('button',{name:'Save draft',exact:true}).click();
+ await expect(page.getByRole('status').filter({hasText:'Event plan saved'})).toBeVisible();
+ const saved=()=>read().then(r=>r.state.eventPlans.find(p=>p.eventId===id));
+ await expect.poll(async()=>(await saved())?.departmentWork?.[0]?.owner).toBe('Synthetic capture owner');
+ await page.reload();await page.locator('.tool-toolbar-left select').selectOption(id);
+ await expect(action.getByLabel('Required outcome')).toHaveValue('Capture and upload approved event assets');
+ await expect(editor.getByLabel('What worked?')).toHaveValue('Synthetic observation');
+ let writes=0;await page.route('**/api/shared/tools',async route=>{if(route.request().method()==='PUT'){writes++;return route.fulfill({status:503,json:{error:'Synthetic unavailable; not saved'}})}return route.continue()});
+ await action.getByLabel('Named action owner').fill('Unsaved owner');
+ await page.getByRole('button',{name:'Save draft',exact:true}).click();
+ await expect(page.locator('.tools-page > [role=alert]').filter({hasText:/Synthetic unavailable/})).toBeVisible();
+ expect(writes).toBe(1);expect((await saved()).departmentWork[0].owner).toBe('Synthetic capture owner');
+ await page.unroute('**/api/shared/tools');
+ await page.reload();await page.locator('.tool-toolbar-left select').selectOption(id);
+ await expect(action.getByLabel('Named action owner')).toHaveValue('Synthetic capture owner');
+ expect((await saved()).departmentWork).toHaveLength(1);
+ // This runner owns a disposable local SQLite database; no hosted data is used.
+});
