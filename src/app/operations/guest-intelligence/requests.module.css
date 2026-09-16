@@ -1,0 +1,11 @@
+.requests .requestRow{grid-template-columns:92px minmax(0,1fr) 92px 74px;align-items:start}
+.requests .requestRow>*{min-width:0;overflow-wrap:anywhere}
+.requests .requestRow :global(.time){font:9px var(--mono);line-height:1.6;color:var(--muted)}
+.requests .requestRow :global(.time)>span{display:block}
+@media(max-width:860px){
+  .requests .requestRow{grid-template-columns:92px minmax(0,1fr) 64px}
+}
+@media(max-width:520px){
+  .requests .requestRow{grid-template-columns:minmax(0,1fr) auto;gap:6px 10px}
+  .requests .requestRow :global(.time){grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 12px}
+}
