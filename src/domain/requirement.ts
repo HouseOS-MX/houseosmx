@@ -7,6 +7,9 @@ export type EscalationLevel="ATTENTION"|"MANAGER"|"GM"|"OWNER";
 
 export interface RequirementEscalationStep{afterMinutes:number;level:EscalationLevel;notify:string[];}
 export interface RequirementPolicySnapshot{
+  guestCaseReopenedAt?:string;
+  guestCaseVersion?:number;
+  guestCaseWorkEpoch?:number;
   creationIssue?:import("./requirement-readiness").RequirementCreationIssue;
   deadlineIssue?:import("./requirement-readiness").RequirementDeadlineIssue;
   source:RequirementPolicySource;
@@ -31,10 +34,14 @@ export function requirementKey(input:{propertyId:string;source:RequirementSource
 export function mergeRequirement(existing:Requirement|undefined,next:Requirement):Requirement{
   if(!existing)return next;
   if(existing.policy.creationIssue)return existing; // Separate audited resolution is required; preserve historical timestamps.
+  const guest=next.source==="GUEST"&&next.subjectType==="GUEST_CASE";
+  if(guest&&(next.policy.guestCaseVersion??0)<(existing.policy.guestCaseVersion??0))return existing;
+  const reassess=guest&&(next.policy.guestCaseWorkEpoch??0)>(existing.policy.guestCaseWorkEpoch??0);
+  if(reassess)return{...existing,...next,id:existing.id,key:existing.key,createdAt:existing.createdAt,policy:{...existing.policy,guestCaseReopenedAt:next.policy.guestCaseReopenedAt,guestCaseVersion:next.policy.guestCaseVersion,guestCaseWorkEpoch:next.policy.guestCaseWorkEpoch},requiredOutcome:existing.policy.source==="PUBLISHED_STANDARD"?existing.requiredOutcome:next.requiredOutcome,ownerFunction:existing.policy.source==="PUBLISHED_STANDARD"?existing.ownerFunction:next.ownerFunction,evidenceIds:[...new Set([...existing.evidenceIds,...next.evidenceIds])],verification:next.verification,satisfiedAt:next.status==="VERIFIED"?next.satisfiedAt:undefined};
   if(terminalRequirementStatuses.has(existing.status)&&next.status!=="VERIFIED")return next.policy.deadlineIssue?{...existing,deadline:undefined,policy:{...existing.policy,deadlineIssue:next.policy.deadlineIssue}}:existing;
   const status=existing.status==="VERIFIED"?"VERIFIED":next.status;
   const issue=next.policy.deadlineIssue;
-  const policy={...existing.policy,deadlineIssue:issue};
+  const policy={...existing.policy,...(guest?{guestCaseVersion:next.policy.guestCaseVersion}:{}),deadlineIssue:issue};
   const deadline=issue?undefined:existing.policy.deadlinePolicy==="SOURCE"?next.deadline:existing.deadline;
   return{...existing,...next,id:existing.id,key:existing.key,createdAt:existing.createdAt,requiredOutcome:existing.requiredOutcome,ownerFunction:existing.ownerFunction,policy,deadline,status,assignedPersonId:existing.assignedPersonId||next.assignedPersonId,evidenceIds:[...new Set([...existing.evidenceIds,...next.evidenceIds])],relatedRequirementIds:[...new Set([...(existing.relatedRequirementIds||[]),...(next.relatedRequirementIds||[])])],verification:next.verification??existing.verification,satisfiedAt:next.satisfiedAt??existing.satisfiedAt,updatedAt:new Date().toISOString()};
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import {useEffect,useMemo,useState} from "react";
+import GuestIssueCapture311 from "./GuestIssueCapture311";
 import {useRouter} from "next/navigation";
 import {apapacho} from "@/config/properties/apapacho";
 import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
@@ -14,7 +15,8 @@ const guestCategories=["Wi-Fi","Cleanliness","Maintenance","Noise","Payment","Be
 const requestCategories=["General request","Extra towel / linen","Room / bed","Cleanliness","Maintenance","Payment","Wi-Fi","Activity / event","Late checkout","Other"] as const;
 const ownerFor=(category:string)=>category==="Wi-Fi"||category==="Maintenance"?"Maintenance":category==="Cleanliness"||category==="Extra towel / linen"?"Cleaning":category==="Noise"?"Bar Manager":category==="Payment"?"Reception Manager":category==="Activity / event"?"Activities":category==="Bed Bugs"||category==="Safety"?"Management":"Reception";
 
-export default function QuickGuestAction311({mode,onCancel,onSaved}:Props){
+export default function QuickGuestAction311(props:Props){return props.mode==="guest"?<GuestIssueCapture311 initialOpen onCancel={props.onCancel} onSaved={props.onSaved}/>:<QuickRequestAction311 {...props}/>;}
+function QuickRequestAction311({mode,onCancel,onSaved}:Props){
  const router=useRouter();
  const [pms,setPms]=useState<CloudbedsTodaySnapshot|null>(null);
  const [pmsError,setPmsError]=useState("");
