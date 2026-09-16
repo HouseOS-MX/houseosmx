@@ -15,7 +15,7 @@ export function usePaymentActions(refreshToken=""){
    if(!data)throw new Error("Load canonical payments before saving.");
    const r=await fetch("/api/money/payments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...body,expectedRevision:data.revision}),signal:AbortSignal.timeout(30000)}),b=await r.json();
    if(!r.ok||!b.ok)throw new Error(b.error||"Payment was not saved.");
-   setData(b);setNotice(body.action==='ADD_EVIDENCE'?`${b.payment.id} · supporting reference saved to shared payments.`:`${b.payment.id} · ${b.payment.status} saved to shared payments.`);onSaved?.(b.payment);return true;
+   setData(b);setNotice(body.action==='CLASSIFY'?`${b.payment.id} · expense classification saved to shared payments.`:body.action==='ADD_EVIDENCE'?`${b.payment.id} · supporting reference saved to shared payments.`:`${b.payment.id} · ${b.payment.status} saved to shared payments.`);onSaved?.(b.payment);return true;
   }catch(e){
    // No optimistic payment is ever stored or queued. Hide stale values until the
    // required canonical reload succeeds; failure must not look like a saved status.
@@ -24,5 +24,5 @@ export function usePaymentActions(refreshToken=""){
    setError(message);return false;
   }finally{inFlight.current=false;setBusy(false)}
  };
- return {data,error,notice,busy,create:(draft:PaymentDraft,onSaved?:(payment:PaymentRecord)=>void)=>act({action:"CREATE",...draft},onSaved),advance:(p:PaymentRecord,verificationConfirmed=false)=>act({action:"ADVANCE",paymentId:p.id,expectedStatus:p.status,verificationConfirmed}),addEvidence:(p:PaymentRecord,evidence:{kind:string;reference:string;note:string})=>act({action:"ADD_EVIDENCE",paymentId:p.id,expectedStatus:p.status,...evidence})};
+ return {data,error,notice,busy,classify:(p:PaymentRecord,category:ExpenseCategory)=>act({action:"CLASSIFY",paymentId:p.id,expectedStatus:p.status,category}),create:(draft:PaymentDraft,onSaved?:(payment:PaymentRecord)=>void)=>act({action:"CREATE",...draft},onSaved),advance:(p:PaymentRecord,verificationConfirmed=false)=>act({action:"ADVANCE",paymentId:p.id,expectedStatus:p.status,verificationConfirmed}),addEvidence:(p:PaymentRecord,evidence:{kind:string;reference:string;note:string})=>act({action:"ADD_EVIDENCE",paymentId:p.id,expectedStatus:p.status,...evidence})};
 }
