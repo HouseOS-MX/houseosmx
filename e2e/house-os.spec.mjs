@@ -166,8 +166,15 @@ test.describe.serial("House OS canonical operating loop",()=>{
     expect(control.items.find(item=>item.requirementId===matched.requirementId)?.status).toBe("WAITING_VERIFICATION");
 
     // Submit through the operator controls. Verification uses a separate authorized identity.
-    await page.goto(`/operations/requirements/${encodeURIComponent(matched.requirementId)}`);
-    await page.getByRole("button",{name:"Start recovery work"}).click();
+    // The fixture above changes canonical House state through API requests while
+    // this requirement page remains mounted. Reload at that boundary so the UI
+    // action starts from the newly retained canonical revision, then prove the
+    // shared-state provider is ready before exercising the operator control.
+    await page.reload();
+    await expect(page.locator(".tool-status").filter({hasText:"HOUSE SHARED"})).toBeVisible();
+    const startRecovery=page.getByRole("button",{name:"Start recovery work"});
+    await expect(startRecovery).toBeEnabled();
+    await startRecovery.click();
     await expect.poll(async()=>(await getShared(page,"house")).state.tasks.find(task=>task.id===requirementTask.id)?.status).toBe("IN_PROGRESS");
     await page.getByLabel("Recovery evidence").fill("E2E-EVIDENCE-1");
     await page.getByRole("button",{name:"Attach evidence"}).click();
