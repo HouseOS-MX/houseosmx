@@ -51,7 +51,11 @@ export function effectiveRequirementOwnerPersonId(requirement:Requirement,contro
 export function applyRequirementLifecycle(requirement:Requirement,control?:RequirementLifecycleControl|null):Requirement{
   if(!control)return requirement;
   const terminal=sourceTerminal(requirement);
-  const status=terminal?requirement.status:(control.statusOverride??requirement.status);
+  // An earlier cancellation cannot hide a new, explicitly audited case reassessment.
+  // Other independent blockers, ownership and deadlines remain governed.
+  const reassessed=requirement.source==="GUEST"&&Boolean(requirement.policy.guestCaseWorkEpoch)&&Date.parse(requirement.policy.guestCaseReopenedAt||"")>Date.parse(control.cancellation?.cancelledAt||control.updatedAt);
+  const override=reassessed&&control.statusOverride==="CANCELLED"?undefined:control.statusOverride;
+  const status=terminal?requirement.status:(override??requirement.status);
   const assignedPersonId=effectiveRequirementOwnerPersonId(requirement,control);
   const deadline=requirement.policy?.deadlineIssue?undefined:control.deadlineOverride?.deadline||requirement.deadline;
   return{...requirement,status,assignedPersonId,deadline,updatedAt:control.updatedAt>requirement.updatedAt?control.updatedAt:requirement.updatedAt};

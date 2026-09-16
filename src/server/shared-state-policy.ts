@@ -63,14 +63,15 @@ export function projectHouseState(value:unknown,profile:AccessProfile){
 /** Client snapshots must not resubmit display defaults for fields they cannot write.
  * Server authorization still validates every submitted field independently. */
 export function prepareHouseStateForWrite(value:unknown,profile:AccessProfile,previous?:unknown){
-  if(profile.permissions==="ALL"){const {payments:_,...rest}=object(value);return rest;}
+  if(profile.permissions==="ALL"){const {payments:_,guestCases:__,...rest}=object(value);return rest;}
   const source=object(value),submitted:Record<string,unknown>={};
   for(const [key,permissions] of Object.entries(writePolicy))if(key in source&&canAny(profile,permissions)&&(previous===undefined||JSON.stringify(source[key])!==JSON.stringify(object(previous)[key])))submitted[key]=source[key];
   return submitted;
 }
 
 export function mergeAuthorizedHouseState(currentValue:unknown,submittedValue:unknown,profile:AccessProfile){
-  if(profile.permissions==="ALL")return{state:{...object(submittedValue),...("payments" in object(currentValue)?{payments:object(currentValue).payments}:{})},changedKeys:changedKeys(currentValue,submittedValue),deniedKeys:[] as string[]};
+  if(profile.permissions==="ALL"&&"guestCases" in object(submittedValue)&&JSON.stringify(object(submittedValue).guestCases)!==JSON.stringify(object(currentValue).guestCases))return{state:object(currentValue),changedKeys:[],deniedKeys:["guestCases"]};
+  if(profile.permissions==="ALL")return{state:{...object(submittedValue),...("guestCases" in object(currentValue)?{guestCases:object(currentValue).guestCases}:{}),...("payments" in object(currentValue)?{payments:object(currentValue).payments}:{})},changedKeys:changedKeys(currentValue,submittedValue),deniedKeys:[] as string[]};
   const current=object(currentValue),submitted=object(submittedValue),next={...current};const accepted:string[]=[];const denied:string[]=[];
   for(const [key,value] of Object.entries(submitted)){
     const permissions=writePolicy[key];

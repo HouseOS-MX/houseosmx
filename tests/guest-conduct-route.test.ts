@@ -10,7 +10,7 @@ vi.mock("@/server/action-timing",()=>({withActionTiming:(run:()=>unknown)=>run()
 
 import {GET,POST} from "@/app/api/guest-care/route";
 const report={action:"CREATE_CONDUCT",guest:"Synthetic Guest",reservationID:"R-1",offense:"AGGRESSION_OR_THREATS",detail:"Guest threatened another person.",occurredAt:"2026-09-15T06:00:00.000Z",roomId:"ROOM-1",location:"Room 01"};
-const post=(body:unknown)=>POST(new Request("http://localhost/api/guest-care",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}));
+const post=(body:unknown)=>POST(new Request("http://localhost/api/guest-care",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({operationId:"test-action",expectedVersion:0,...body as object})}));
 const allow=(...permissions:string[])=>mocks.profile.mockResolvedValue({permissions,properties:["8335835769864192"]});
 
 describe("Guest Conduct & Safety route authorization",()=>{
@@ -20,4 +20,8 @@ describe("Guest Conduct & Safety route authorization",()=>{
  it("denies reporting without the bounded conduct permission",async()=>{allow("GUEST_CASE_VIEW","GUEST_CASE_CREATE");expect((await post(report)).status).toBe(403);expect(mocks.create).not.toHaveBeenCalled()});
  it("keeps classification and blacklist review behind separate management permissions",async()=>{allow("GUEST_CASE_VIEW","GUEST_CONDUCT_REPORT");expect((await post({action:"CLASSIFY",id:"GI-1",level:3,reason:"Policy facts"})).status).toBe(403);expect((await post({action:"REFER_BLACKLIST_REVIEW",id:"GI-1",note:"Review"})).status).toBe(403);allow("GUEST_CASE_VIEW","GUEST_CONDUCT_CLASSIFY","GUEST_CONDUCT_BLACKLIST_REVIEW");expect((await post({action:"CLASSIFY",id:"GI-1",level:3,reason:"Policy facts"})).status).toBe(200);expect((await post({action:"REFER_BLACKLIST_REVIEW",id:"GI-1",note:"Review"})).status).toBe(200)});
  it("reports exact conduct capabilities to the signed-in role",async()=>{allow("GUEST_CASE_VIEW","GUEST_CONDUCT_REPORT","GUEST_CONDUCT_EVIDENCE_ADD");const response=await GET(),body=await response.json();expect(body.conductCapabilities).toEqual({report:true,evidence:true,level1:false,finalWarning:false,classify:false,removal:false,blacklistReview:false})});
+ it("requires management authority for reclassification and reopening",async()=>{allow("GUEST_CONDUCT_LEVEL1_ACTION");for(const action of ["REOPEN_CASE","RECLASSIFY_CASE"])expect((await post({action,id:"GI-1",note:"Reassessment evidence",category:"Safety",reason:"Reviewed facts",evidenceReference:"Ref 123"})).status).toBe(403);allow("GUEST_CONDUCT_CLASSIFY");expect((await post({action:"REOPEN_CASE",id:"GI-1",note:"Reassessment evidence"})).status).toBe(200);});
+ it("uses the current policy level for resolution permission",async()=>{mocks.list.mockResolvedValue([{id:"GI-1",category:"Guest Conduct & Safety",conduct:{policyLevel:3}}]);allow("GUEST_CONDUCT_LEVEL1_ACTION");expect((await post({action:"RESOLVE_CONDUCT",id:"GI-1",note:"Complete response evidence"})).status).toBe(403);allow("GUEST_CONDUCT_REMOVAL_OUTCOME");expect((await post({action:"RESOLVE_CONDUCT",id:"GI-1",note:"Complete response evidence"})).status).toBe(200);});
+ it("rejects lifecycle writes without the observed version",async()=>{allow("GUEST_CONDUCT_CLASSIFY");expect((await post({action:"REOPEN_CASE",id:"GI-1",expectedVersion:null})).status).toBe(400);expect(mocks.act).not.toHaveBeenCalled();});
+
 });

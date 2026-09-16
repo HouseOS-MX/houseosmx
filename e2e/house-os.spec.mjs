@@ -31,6 +31,7 @@ async function queue(page){
   return data;
 }
 async function guestCare(page,data){
+  if(data.id){const response=await page.request.get("/api/guest-care");const row=(await response.json()).cases.find(x=>x.id===data.id);data={...data,operationId:crypto.randomUUID(),expectedVersion:row?.lifecycleVersion??0};}
   const response=await page.request.post("/api/guest-care",{data});
   expect(response.ok(),`guest care ${data.action}`).toBeTruthy();
   const body=await response.json();

@@ -37,6 +37,7 @@ export function guestCaseRequirementStatus(caseRecord:GuestCase):RequirementStat
  * state from disappearing from the active queue before governed work is checked.
  */
 export function guestCaseRequirementProjection(caseRecord:GuestCase,requiresGovernedWork=false):{status:RequirementStatus;verification?:RequirementVerification}{
+ if(caseRecord.conduct&&caseRecord.conductResolution&&caseRecord.status==="RESOLVED"){const r=caseRecord.conductResolution;return{status:requiresGovernedWork?"WAITING_VERIFICATION":"VERIFIED",verification:{result:"VERIFIED",verifiedAt:r.at,verifiedBy:r.actorName,reason:r.note}};}
  const sourceStatus=guestCaseRequirementStatus(caseRecord);
  if(sourceStatus==="VERIFIED"){
   const verification:RequirementVerification={result:"VERIFIED",verifiedAt:caseRecord.guestOutcomeAt||caseRecord.time,verifiedBy:caseRecord.guestOutcomeBy,reason:"Guest explicitly confirmed recovery"};

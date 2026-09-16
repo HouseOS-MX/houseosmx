@@ -1,4 +1,5 @@
-import {randomUUID} from "node:crypto";
+import {createHash,randomUUID} from "node:crypto";
+import {applyCaseTransition,currentConduct,type CaseTransition,type CaseMutation} from "@/domain/guest-case-lifecycle";
 import {guestContainmentRoomUpdate} from "@/domain/guest-containment";
 import {applyGuestRecoveryAction,type GuestRecoveryAction} from "@/domain/guest-recovery";
 import {applyGuestConductAction,guestConductDefinition,guestConductNotification,guestConductOutcome,guestConductOwner,guestConductRequiredActions,guestConductSeverity,isGuestConductOffense,notificationEvent,type GuestConductAction,type GuestConductOffense} from "@/domain/guest-conduct";
@@ -6,7 +7,7 @@ import {operatingDateFor} from "@/domain/operating-day";
 import type {GuestCase,RuntimeState} from "@/domain/types";
 import {appendOperationalEvent} from "@/server/binding-store";
 import {getSharedDocument,saveSharedDocument,type StoredUser} from "@/server/house-store";
-import {reconcileRequirements} from "@/server/requirement-engine";
+import {reconcileRequirements,guestCandidates} from "@/server/requirement-engine";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -63,6 +64,7 @@ function validateCreate(input:CreateGuestCaseInput){
  if(text(input.guest).length<2)throw new Error("Guest name is required.");
  if(!text(input.reservationID))throw new Error("A Cloudbeds reservation ID is required for a guest case.");
  if(!text(input.category)||text(input.detail).length<3)throw new Error("Guest case category and observable detail are required.");
+ if(["Guest Conduct & Safety","Guest behavior"].includes(text(input.category)))throw new Error("Use the governed offense-first conduct reporting control.");
  if(text(input.category)==="No-show")throw new Error("No-show cases are Cloudbeds source-owned and must be created by the canonical Front Desk no-show detector.");
  if(!text(input.guestOwner)||!text(input.opsOwner))throw new Error("Guest owner and operational owner are required.");
  if(!["low","medium","high","critical"].includes(input.severity))throw new Error("Guest case severity is invalid.");
@@ -72,7 +74,7 @@ async function mutateHouse(actor:string,updater:(state:RuntimeState)=>{state:Run
  for(let attempt=0;attempt<5;attempt++){
   const doc=await getSharedDocument("house"),current=stateFrom(doc?.state);
   if(!current)throw new Error("House operating state is unavailable.");
-  const result=updater(current),saved=await saveSharedDocument("house",result.state,doc?.revision||0,actor);
+  const result=updater(current);if(result.state===current)return result.caseRecord;const saved=await saveSharedDocument("house",result.state,doc?.revision||0,actor);
   if(saved.ok)return result.caseRecord;
  }
  throw new Error("Guest care state changed on another device. Try again.");
@@ -110,12 +112,15 @@ export async function createGuestConductCase(input:CreateGuestConductInput,user:
  const source=await getCanonicalCloudbedsToday(),stay=source.data.inHouse.find(row=>row.reservationID===text(input.reservationID)&&row.status.toLowerCase()==="checked_in");
  if(!stay)throw new Error("The conduct incident must be linked to a current canonical Cloudbeds stay.");
  const createdAt=new Date().toISOString(),definition=guestConductDefinition(input.offense),level=definition.level,owner=guestConductOwner(level);
+ let created=false;
  const saved=await mutateHouse(user.displayName,current=>{
   const previousIncidentIds=current.guestCases.filter(row=>row.conduct?.reservationID===text(input.reservationID)).map(row=>row.id);
-  const id=`GI-${randomUUID()}`;
+  const id=`GI-${createHash("sha256").update(JSON.stringify([PROPERTY_ID,text(input.reservationID),input.offense,new Date(input.occurredAt).toISOString(),text(input.detail)])).digest("hex").slice(0,32)}`;
+  const duplicate=current.guestCases.find(row=>row.id===id);if(duplicate){created=false;return{caseRecord:duplicate,state:current};}
   const row:GuestCase={id,time:createdAt,guest:stay.guestName,reservationID:text(input.reservationID),category:"Guest Conduct & Safety",severity:guestConductSeverity(level),detail:text(input.detail),immediateAction:level===null?"MANAGEMENT REVIEW REQUIRED":`POLICY LEVEL ${level} · ${guestConductRequiredActions(level)[0]}`,guestOwner:owner,opsOwner:owner,status:"OPEN",roomId:text(input.roomId)||undefined,location:text(input.location)||undefined,followUpStatus:"NOT_REQUIRED",guestOutcome:"UNKNOWN",operationalOutcome:"UNCONFIRMED",followUpHistory:[],conduct:{propertyId:PROPERTY_ID,reservationID:text(input.reservationID),offense:input.offense,offenseLabel:definition.label,qualifiers:Object.fromEntries(Object.entries(input.qualifiers||{}).map(([key,value])=>[key,text(value)]).filter(([,value])=>Boolean(value))),policyLevel:level,classificationState:level===null?"MANAGEMENT_REVIEW_REQUIRED":"POLICY_ASSIGNED",description:text(input.detail),reportingActor:{id:user.id,displayName:user.displayName},occurredAt:new Date(input.occurredAt).toISOString(),createdAt,managementNotification:guestConductNotification(level),requiredActions:[...guestConductRequiredActions(level)],evidenceReferences:[],witnessReferences:[],actionsTaken:[],outcome:guestConductOutcome(level),previousIncidentIds,blacklistReview:"NOT_REQUIRED",futureManagementNotification:level!==null&&level>=3?notificationEvent():undefined}};
-  return{caseRecord:row,state:{...current,guestCases:[row,...current.guestCases]}};
+  created=true;return{caseRecord:row,state:{...current,guestCases:[row,...current.guestCases]}};
  });
+ if(!created){await reconcileRequirements();return saved;}
  const conduct=saved.conduct;if(!conduct)throw new Error("Guest conduct incident persistence failed.");
  await reconcileRequirements();
  await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:"GUEST_CONDUCT_INCIDENT_CREATED",source:"GUEST_CONDUCT",sourceRef:saved.id,entityType:"GUEST_CASE",entityId:saved.id,personId:user.id,actor:user.displayName,correlationId:saved.id,payload:{guestCaseId:saved.id,reservationID:saved.reservationID,policyLevel:conduct.policyLevel,offense:conduct.offense,occurredAt:conduct.occurredAt,managementNotification:conduct.managementNotification,classificationState:conduct.classificationState}});
@@ -124,30 +129,42 @@ export async function createGuestConductCase(input:CreateGuestConductInput,user:
  return saved;
 }
 
-export async function actOnGuestConductCase(id:string,action:GuestConductAction,user:StoredUser){
+export async function actOnGuestConductCase(id:string,action:CaseTransition,user:StoredUser,mutation:CaseMutation){
  if(!text(id))throw new Error("Guest case ID is required.");
- const at=new Date().toISOString();
+ const at=new Date().toISOString();let changed=false;
+ const tools=action.type==="RECLASSIFY_CASE"?(await getSharedDocument("tools"))?.state:null;
  const saved=await mutateHouse(user.displayName,current=>{
-  const existing=current.guestCases.find(row=>row.id===id);if(!existing?.conduct)throw new Error("Guest conduct incident not found.");
-  const conduct=applyGuestConductAction(existing.conduct,action,{id:user.id,displayName:user.displayName},at),next:GuestCase={...existing,conduct,severity:guestConductSeverity(conduct.policyLevel),guestOwner:guestConductOwner(conduct.policyLevel),opsOwner:guestConductOwner(conduct.policyLevel),immediateAction:conduct.policyLevel===null?"MANAGEMENT REVIEW REQUIRED":`POLICY LEVEL ${conduct.policyLevel} · ${conduct.requiredActions[0]}`};
+  const existing=current.guestCases.find(row=>row.id===id);if(!existing)throw new Error("Guest conduct incident not found.");
+  const next=applyCaseTransition(existing,action,mutation,{id:user.id,displayName:user.displayName},at);
+  if(action.type==="RECLASSIFY_CASE"){
+   const before=guestCandidates(existing,(tools||{}) as import("@/domain/tools").ToolsState).map(x=>x.key).sort();
+   const after=guestCandidates(next,(tools||{}) as import("@/domain/tools").ToolsState).map(x=>x.key).sort();
+   if(JSON.stringify(before)!==JSON.stringify(after))throw new Error("Classification changes the published Standard obligations. Explicit obligation reconciliation is required before this transition; nothing was changed.");
+  }
+  if(next===existing){changed=false;return{caseRecord:existing,state:current};}changed=true;
   return{caseRecord:next,state:{...current,guestCases:current.guestCases.map(row=>row.id===id?next:row)}};
  });
  await reconcileRequirements();
+ if(!changed)return saved;
  await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:`GUEST_CONDUCT_${action.type}`,source:"GUEST_CONDUCT",sourceRef:saved.id,entityType:"GUEST_CASE",entityId:saved.id,personId:user.id,actor:user.displayName,correlationId:saved.id,payload:{guestCaseId:saved.id,reservationID:saved.reservationID,policyLevel:saved.conduct?.policyLevel??null,offense:saved.conduct?.offense,occurredAt:saved.conduct?.occurredAt,outcome:saved.conduct?.outcome,blacklistReview:saved.conduct?.blacklistReview}});
- if(action.type==="CLASSIFY"&&action.level>=3)await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:"GUEST_CONDUCT_MANAGEMENT_NOTIFICATION_REQUIRED",source:"GUEST_CONDUCT",sourceRef:saved.id,entityType:"GUEST_CASE",entityId:saved.id,personId:user.id,actor:user.displayName,correlationId:saved.id,payload:{guestCaseId:saved.id,reservationID:saved.reservationID,policyLevel:action.level,offense:saved.conduct?.offense,occurredAt:saved.conduct?.occurredAt,createdAt:saved.conduct?.createdAt,transport:"UNSPECIFIED"}});
- else if(action.type==="CLASSIFY"&&action.level===2)await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:"GUEST_CONDUCT_MANAGEMENT_REVIEW_REQUIRED",source:"GUEST_CONDUCT",sourceRef:saved.id,entityType:"GUEST_CASE",entityId:saved.id,personId:user.id,actor:user.displayName,correlationId:saved.id,payload:{guestCaseId:saved.id,reservationID:saved.reservationID,policyLevel:action.level,offense:saved.conduct?.offense,occurredAt:saved.conduct?.occurredAt,createdAt:saved.conduct?.createdAt}});
+ if(["CLASSIFY","RECLASSIFY_CASE","REOPEN_CASE"].includes(action.type)&&currentConduct(saved)&&(saved.conduct?.policyLevel??0)>=3)await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:"GUEST_CONDUCT_MANAGEMENT_NOTIFICATION_REQUIRED",source:"GUEST_CONDUCT",sourceRef:saved.id,entityType:"GUEST_CASE",entityId:saved.id,personId:user.id,actor:user.displayName,correlationId:saved.id,payload:{guestCaseId:saved.id,reservationID:saved.reservationID,policyLevel:saved.conduct?.policyLevel,offense:saved.conduct?.offense,occurredAt:saved.conduct?.occurredAt,createdAt:saved.conduct?.createdAt,transport:"UNSPECIFIED"}});
+ else if(["CLASSIFY","RECLASSIFY_CASE","REOPEN_CASE"].includes(action.type)&&currentConduct(saved)&&saved.conduct?.policyLevel===2)await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:"GUEST_CONDUCT_MANAGEMENT_REVIEW_REQUIRED",source:"GUEST_CONDUCT",sourceRef:saved.id,entityType:"GUEST_CASE",entityId:saved.id,personId:user.id,actor:user.displayName,correlationId:saved.id,payload:{guestCaseId:saved.id,reservationID:saved.reservationID,policyLevel:saved.conduct?.policyLevel,offense:saved.conduct?.offense,occurredAt:saved.conduct?.occurredAt,createdAt:saved.conduct?.createdAt}});
  return saved;
 }
 
 const eventFor=(action:GuestRecoveryAction)=>action.type==="START_CARE"?"GUEST_CARE_STARTED":action.type==="ROUTE_OPERATIONAL_CAUSE"?"GUEST_OPERATIONAL_CAUSE_ROUTED":action.type==="MARK_OPERATIONAL_RESTORED"?"GUEST_OPERATIONAL_CAUSE_RESTORED":"GUEST_FOLLOW_UP_RECORDED";
 
-export async function actOnGuestCase(id:string,action:GuestRecoveryAction,user:StoredUser){
+export async function actOnGuestCase(id:string,action:GuestRecoveryAction,user:StoredUser,mutation?:CaseMutation){
  if(!text(id))throw new Error("Guest case ID is required.");
  const at=new Date().toISOString();
  const saved=await mutateHouse(user.displayName,current=>{
   const existing=current.guestCases.find(row=>row.id===id);if(!existing)throw new Error("Guest case not found.");
+  if(currentConduct(existing))throw new Error("Conduct evidence is protected. Use the explicit conduct lifecycle controls.");
   if(existing.category==="No-show")throw new Error("No-show cases use the governed Front Desk no-show resolution control, not the guest-recovery lifecycle.");
-  const next=applyGuestRecoveryAction(existing,action,user.displayName,at);
+  const governed=existing.category==="Safety"||existing.category==="Guest behavior"||Boolean(existing.lifecycleHistory?.length);
+  if(governed&&!mutation)throw new Error("Expected case version is required.");
+  const next=mutation?applyCaseTransition(existing,action,mutation,{id:user.id,displayName:user.displayName},at):applyGuestRecoveryAction(existing,action,user.displayName,at);
+  if(next===existing)return{caseRecord:existing,state:current};
   return{caseRecord:next,state:{...current,guestCases:current.guestCases.map(row=>row.id===id?next:row)}};
  });
  const payload:Record<string,unknown>={action:action.type};

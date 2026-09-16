@@ -24,8 +24,27 @@ describe("canonical guest conduct persistence",()=>{
  it("updates the same case record for management outcomes rather than creating a second issue",async()=>{
   const original=await createGuestConductCase({reservationID:"R-1",offense:"AGGRESSION_OR_THREATS",detail:"Threat observed.",occurredAt:"2026-09-15T06:00:00.000Z"},user);
   mocks.read.mockResolvedValue({revision:3,state:state([original])});
-  const next=await actOnGuestConductCase(original.id,{type:"RECORD_REMOVAL_OUTCOME",note:"Guest left without further incident."},user);
+  const next=await actOnGuestConductCase(original.id,{type:"RECORD_REMOVAL_OUTCOME",note:"Guest left without further incident."},user,{operationId:"outcome-1",expectedVersion:0});
   expect(next.id).toBe(original.id);expect(next.conduct?.outcome).toBe("REMOVAL_OUTCOME_RECORDED");expect(mocks.save.mock.calls.at(-1)?.[1].guestCases).toHaveLength(1);
  });
  it("fails closed when the reservation is not a current canonical Cloudbeds stay",async()=>{mocks.cloudbeds.mockResolvedValue({data:{inHouse:[]},sync:{freshness:"LIVE"}});await expect(createGuestConductCase({reservationID:"R-1",offense:"NOISE_AFTER_QUIET_HOURS",detail:"Noise observed.",occurredAt:"2026-09-15T06:00:00.000Z"},user)).rejects.toThrow(/current canonical Cloudbeds stay/);expect(mocks.save).not.toHaveBeenCalled()});
+ it("commits one of two concurrent case transitions and rejects the stale loser",async()=>{
+  const original=await createGuestConductCase({reservationID:"R-1",offense:"NOISE_AFTER_QUIET_HOURS",detail:"Observed noise",occurredAt:"2026-09-15T06:00:00.000Z"},user);
+  let doc={revision:3,state:state([original])};mocks.read.mockImplementation(async()=>structuredClone(doc));
+  mocks.save.mockImplementation(async(_scope,next,revision)=>{if(revision!==doc.revision)return{ok:false};doc={revision:revision+1,state:next};return{ok:true};});
+  const results=await Promise.allSettled(["a","b"].map(operationId=>actOnGuestConductCase(original.id,{type:"ADD_EVIDENCE_REFERENCE",note:`Evidence reference ${operationId}`},user,{operationId,expectedVersion:0})));
+  expect(results.filter(x=>x.status==="fulfilled")).toHaveLength(1);expect(results.filter(x=>x.status==="rejected")).toHaveLength(1);
+  expect(doc.state.guestCases[0]).toMatchObject({lifecycleVersion:1});
+ });
+ it("deduplicates the same incident submission across concurrent canonical retries",async()=>{
+  let doc={revision:1,state:state()};mocks.read.mockImplementation(async()=>structuredClone(doc));mocks.save.mockImplementation(async(_scope,next,revision)=>{if(revision!==doc.revision)return{ok:false};doc={revision:revision+1,state:next};return{ok:true};});
+  const input={reservationID:"R-1",offense:"NOISE_AFTER_QUIET_HOURS" as const,detail:"Same observed facts",occurredAt:"2026-09-15T06:00:00.000Z"};
+  const [a,b]=await Promise.all([createGuestConductCase(input,user),createGuestConductCase(input,user)]);expect(a.id).toBe(b.id);expect(doc.state.guestCases).toHaveLength(1);
+ });
+ it("does not change canonical state when the managed write fails",async()=>{
+  const original=await createGuestConductCase({reservationID:"R-1",offense:"NOISE_AFTER_QUIET_HOURS",detail:"Observed noise",occurredAt:"2026-09-15T06:00:00.000Z"},user);
+  mocks.read.mockResolvedValue({revision:3,state:state([original])});mocks.save.mockRejectedValue(new Error("provider unavailable"));mocks.event.mockClear();
+  await expect(actOnGuestConductCase(original.id,{type:"ADD_EVIDENCE_REFERENCE",note:"Evidence reference"},user,{operationId:"failed",expectedVersion:0})).rejects.toThrow("provider unavailable");expect(original.lifecycleVersion).toBeUndefined();expect(mocks.event).not.toHaveBeenCalled();
+ });
+
 });

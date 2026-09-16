@@ -1,0 +1,14 @@
+import {describe,it,expect,vi} from "vitest";
+import {mergeRequirement,type Requirement} from "@/domain/requirement";
+import {applyRequirementLifecycle} from "@/domain/requirement-lifecycle";
+vi.mock("@/server/binding-store",()=>({upsertRequirement:vi.fn(async x=>x),appendOperationalEvent:vi.fn()}));
+import {applyWorkProgress} from "@/server/requirement-work";
+import type {TaskInstance} from "@/domain/types";
+const row=(version=1,epoch=0):Requirement=>({id:"R1",key:"stable",propertyId:"8335835769864192",source:"GUEST",sourceRef:"GI1",subjectType:"GUEST_CASE",subjectId:"GI1",observation:"Synthetic case",requiredOutcome:"Current response",priority:"HIGH",status:"OPEN",ownerFunction:"Management",policy:{source:"SOURCE_TRUTH",evidencePolicy:[],verificationPolicy:"SOURCE",independentVerification:false,deadlinePolicy:"SOURCE",escalationPolicy:[],guestCaseVersion:version,guestCaseWorkEpoch:epoch,guestCaseReopenedAt:epoch?"2026-09-16T12:00:00Z":undefined},evidenceIds:[],createdAt:"2026-09-15T12:00:00Z",updatedAt:"2026-09-16T12:00:00Z"});
+describe("canonical case reassessment projections",()=>{
+ it("cannot replace version 5 with version 1",()=>{const newer=row(5,3);expect(mergeRequirement(newer,{...row(1),status:"VERIFIED"})).toBe(newer);});
+ it("restores the same obligation after resolution and retains original age/evidence",()=>{const prior={...row(2),status:"VERIFIED" as const,evidenceIds:["old-evidence"],satisfiedAt:"2026-09-15T13:00:00Z"};const reopened=mergeRequirement(prior,row(3,3));expect(reopened.id).toBe(prior.id);expect(reopened.createdAt).toBe(prior.createdAt);expect(reopened.status).toBe("OPEN");expect(reopened.evidenceIds).toContain("old-evidence");expect(reopened.satisfiedAt).toBeUndefined();});
+ it("retains independent published Standard policy during reassessment",()=>{const prior=row(2);prior.policy.source="PUBLISHED_STANDARD";prior.requiredOutcome="Independent published verification";expect(mergeRequirement(prior,row(3,3)).requiredOutcome).toBe(prior.requiredOutcome);});
+ it("does not apply old verified checklist work to a new case epoch",async()=>{const current=row(3,3),old={id:"requirement:R1:item",requirementId:"R1",status:"VERIFIED",evidence:[]} as unknown as TaskInstance;expect(await applyWorkProgress(current,[old])).toBe(current);});
+ it("old cancellation cannot hide renewed action, but independent blocks remain",()=>{const current=row(3,3),control={requirementId:"R1",statusOverride:"CANCELLED" as const,cancellation:{reason:"Previous cycle",evidence:"Ref",cancelledAt:"2026-09-15T13:00:00Z",cancelledBy:"Manager"},updatedAt:"2026-09-15T13:00:00Z",dependencyIds:[]};expect(applyRequirementLifecycle(current,control).status).toBe("OPEN");expect(applyRequirementLifecycle(current,{...control,statusOverride:"BLOCKED"}).status).toBe("BLOCKED");});
+});

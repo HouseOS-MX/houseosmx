@@ -41,4 +41,6 @@ describe("final access model",()=>{
     expect(result.deniedKeys).toContain("developmentTaskArchive");
   });
   it("preserves unauthorized fields when a scoped user writes",()=>{const current={rooms:{"room-24":"CLEANING"},tasks:[],payments:[{id:"p1",amount:100}]};const submitted={rooms:{"room-24":"READY"},tasks:[],payments:[]};const result=mergeAuthorizedHouseState(current,submitted,profile("Cleaning"));expect((result.state as Record<string,unknown>).payments).toEqual(current.payments);expect((result.state as Record<string,unknown>).rooms).toEqual(current.rooms);expect(result.deniedKeys).toContain("payments");expect(result.deniedKeys).toContain("rooms");expect(result.changedKeys).not.toContain("rooms");});
+ it("even ALL cannot rewrite or remove canonical case history through generic shared state",()=>{const current={guestCases:[{id:"GI-1",lifecycleVersion:5}],rooms:{}};expect(mergeAuthorizedHouseState(current,{guestCases:[]},masterAccessProfile).deniedKeys).toEqual(["guestCases"]);expect(mergeAuthorizedHouseState(current,{rooms:{}},masterAccessProfile).state.guestCases).toEqual(current.guestCases);});
+
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import {createContext,useContext,useEffect,useMemo,useState} from "react";
+import {createContext,useCallback,useContext,useEffect,useMemo,useState} from "react";
 import {seedRuntime} from "@/simulator/seed";
 import type {AuditCheckStatus,CashRequest,EventReadiness,ExpenseCategory,GuestCase,GuestCaseStatus,PaymentStatus,PublishedRosterSnapshot,RoomState,RuntimeState,SimulationScenario,TaskStatus,UiRole} from "@/domain/types";
 import {canTransitionTask} from "@/domain/rules";
@@ -30,15 +30,20 @@ type RuntimeContextValue={state:RuntimeState;sync:SharedSyncState;reset:()=>void
 const RuntimeContext=createContext<RuntimeContextValue|null>(null);
 
 export function HouseRuntimeProvider({children}:{children:React.ReactNode}){
-  const {profile}=useAccessSession();
+  const {profile,user}=useAccessSession();
+  // Acting-role presentation is local, not a canonical mutation. It must not
+  // contend with (or bypass) the shared operational write lock.
+  const [role,setRole]=useState<UiRole>(user.role);
   const [verificationFeedback,setVerificationFeedback]=useState("");
-  const {state,setState,sync,commit,acceptCanonical}=useSharedState<RuntimeState>("house",seedRuntime,STORAGE_KEY,{normalize:value=>normalizeStored((value&&typeof value==="object"?value:{}) as Partial<RuntimeState>),prepareRemote:(value,previous)=>profile?prepareHouseStateForWrite(prepareRemote(value),profile,previous?prepareRemote(previous):undefined):{},mergeRemote,mergeLocalOnHydrate:true});
+  const {state:sharedState,setState,sync,commit:commitShared,acceptCanonical}=useSharedState<RuntimeState>("house",seedRuntime,STORAGE_KEY,{normalize:value=>normalizeStored((value&&typeof value==="object"?value:{}) as Partial<RuntimeState>),prepareRemote:(value,previous)=>profile?prepareHouseStateForWrite(prepareRemote(value),profile,previous?prepareRemote(previous):undefined):{},mergeRemote,mergeLocalOnHydrate:true});
+  const state=useMemo(()=>({...sharedState,role}),[sharedState,role]);
+  const commit=useCallback((updater:(current:RuntimeState)=>RuntimeState)=>commitShared(current=>updater({...current,role})),[commitShared,role]);
   const save=(updater:(current:RuntimeState)=>RuntimeState)=>{void commit(updater).catch(()=>{});};
   useEffect(()=>{if(!state.simulation.playing)return;const timer=window.setInterval(()=>setState(current=>{const minute=Math.min(current.simulation.minute+15,24*60-1);const applied=applySimulationEffects(current,minute,current.simulation.scenario);return minute>=24*60-1?{...applied,simulation:{...applied.simulation,playing:false}}:applied}),1200);return()=>window.clearInterval(timer)},[state.simulation.playing,setState]);
 
   const value=useMemo<RuntimeContextValue>(()=>({state,sync,
     reset:()=>save(current=>({...seedRuntime,role:current.role,simulation:current.simulation,simulationRoomSignals:current.simulationRoomSignals,simulationEventSignals:current.simulationEventSignals,auditTrail:[audit("RESET",current.role,"Shared operating state reset to clean baseline"),...seedRuntime.auditTrail]})),
-    setRole:(role)=>setState(current=>({...current,role})),
+    setRole,
 
     /** Publishing a roster records staffing truth only. It does not invent staffing gaps or auto-generate a daily plan. */
     publishRoster:(snapshot)=>save(current=>({...current,publishedRoster:snapshot,auditTrail:[audit("ROSTER",current.role,`Roster published · ${snapshot.assignments.length} assignments`,current.publishedRoster,snapshot),...current.auditTrail].slice(0,250)})),
