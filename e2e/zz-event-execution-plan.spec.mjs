@@ -31,6 +31,12 @@ test('event plan saves shared departmental execution and retains it after refres
  await page.reload();await page.locator('.tool-toolbar-left select').selectOption(id);
  await expect(action.getByLabel('Required outcome')).toHaveValue('Capture and upload approved event assets');
  await expect(editor.getByLabel('What worked?')).toHaveValue('Synthetic observation');
+ await page.getByRole('button',{name:'Publish event plan',exact:true}).click();
+ await expect(page.getByRole('status').filter({hasText:'Event plan saved'})).toBeVisible();
+ await expect.poll(async()=>(await read()).state.calendarEvents.find(e=>e.id===id)?.status).toBe('PUBLISHED');
+ expect((await saved()).status).toBe('PUBLISHED');
+ await page.reload();await page.locator('.tool-toolbar-left select').selectOption(id);
+ await expect(action.getByLabel('Named action owner')).toHaveValue('Synthetic capture owner');
  let writes=0;await page.route('**/api/shared/tools',async route=>{if(route.request().method()==='PUT'){writes++;return route.fulfill({status:503,json:{error:'Synthetic unavailable; not saved'}})}return route.continue()});
  await action.getByLabel('Named action owner').fill('Unsaved owner');
  await page.getByRole('button',{name:'Save draft',exact:true}).click();

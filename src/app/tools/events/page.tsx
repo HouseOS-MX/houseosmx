@@ -17,6 +17,8 @@ const cloneWork=(rows:ActivityStandardDefinition["departmentWork"])=>(rows||[]).
 export default function EventBuilder(){
  const {state,saveEventPlan,saveEventPlanConfirmed,setEventPlanStatus,generateMarketingForEvent,saveStandard,setStandardStatus,cloneStandardVersion,applyActivityStandardToEvent}=useToolsRuntime();
  const eventChoices=state.calendarEvents.filter(e=>e.type==="EVENT"||e.type==="ACTIVITY"||e.type==="SPECIAL_DATE");
+ const [interactive,setInteractive]=useState(false);
+ useEffect(()=>setInteractive(true),[]);
  const [eventId,setEventId]=useState(eventChoices[0]?.id||"");
  const event=eventChoices.find(e=>e.id===eventId),existing=state.eventPlans.find(p=>p.eventId===eventId);
  const empty=(id:string):EventPlan=>({id:`plan-${id||"new"}`,eventId:id,status:"DRAFT",intention:"",guestPromise:eventChoices.find(e=>e.id===id)?.promise||"",dependencies:[],contingencies:[],contentCapture:[],closeConditions:[],notes:"",performance:{}});
@@ -49,10 +51,10 @@ export default function EventBuilder(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[eventId,effectiveStandard?.id]);
 
- useEffect(()=>{if(!eventId&&eventChoices.length)setEventId(eventChoices[0].id)},[eventId,eventChoices]);
+ useEffect(()=>{if(!eventId&&eventChoices.length)setEventId(current=>current||eventChoices[0].id)},[eventId,eventChoices]);
  const load=(id:string)=>setEventId(id);
- const saveOccurrence=async(next=draft)=>{if(saving)return false;setSaving(true);setSaveError('');setSaveNotice('');try{const error=executionPlanError(next);if(error)throw new Error(error);await saveEventPlanConfirmed(next,basePlan);setBasePlan(next);setDraft(next);setSaveNotice('Event plan saved to shared state. Find it again in Event Command.');return true;}catch(error){setSaveError(error instanceof Error?error.message:'Save failed. Nothing is confirmed saved.');return false;}finally{setSaving(false)}};
- const publishEventPlan=async()=>{const next={...draft,status:"PUBLISHED" as const};if(await saveOccurrence(next))generateMarketingForEvent(next.eventId)};
+ const saveOccurrence=async(next=draft,publishOccurrence=false)=>{if(saving)return false;setSaving(true);setSaveError('');setSaveNotice('');try{const error=executionPlanError(next);if(error)throw new Error(error);await saveEventPlanConfirmed(next,basePlan,publishOccurrence);setBasePlan(next);setDraft(next);setSaveNotice('Event plan saved to shared state. Find it again in Event Command.');return true;}catch(error){setSaveError(error instanceof Error?error.message:'Save failed. Nothing is confirmed saved.');return false;}finally{setSaving(false)}};
+ const publishEventPlan=async()=>{const next={...draft,status:"PUBLISHED" as const};if(await saveOccurrence(next,true))generateMarketingForEvent(next.eventId)};
  const setPerformance=(key:keyof EventPerformance,value:string)=>setDraft(current=>({...current,performance:{...(current.performance||{}),[key]:key==="notes"?value:nullableNumber(value),recordedAt:new Date().toISOString()}}));
  const performance=draft.performance||{};
  const net=performance.eventRevenue!==undefined&&performance.commissionAmount!==undefined?performance.eventRevenue-performance.commissionAmount:undefined;
@@ -74,7 +76,7 @@ export default function EventBuilder(){
  return <div className="page tools-page"><PageHeader eyebrow="Tools / 03" title="Activity + Event Builder" right={<>same operating depth · different change authority<br/>activity = standardized · event = bespoke</>}/><ToolsNav/>
   {saveError&&<p role="alert">{saveError}</p>}{saveNotice&&<p role="status">{saveNotice}</p>}
   <div className="tool-grid">
-   <section className="card tool-main"><div className="tool-toolbar"><div className="tool-toolbar-left"><select value={eventId} onChange={e=>load(e.target.value)}>{eventChoices.map(e=><option key={e.id} value={e.id}>{e.date} · {e.title} · {e.type.replaceAll("_"," ")}</option>)}</select>{event&&<span className={`tool-status ${statusClass(draft.status)}`}>{draft.status.replaceAll("_"," ")}</span>}</div><div className="tool-toolbar-right">
+   <section className="card tool-main"><div className="tool-toolbar"><div className="tool-toolbar-left"><select disabled={!interactive} aria-label="Event occurrence" value={eventId} onChange={e=>load(e.target.value)}>{eventChoices.map(e=><option key={e.id} value={e.id}>{e.date} · {e.title} · {e.type.replaceAll("_"," ")}</option>)}</select>{event&&<span className={`tool-status ${statusClass(draft.status)}`}>{draft.status.replaceAll("_"," ")}</span>}</div><div className="tool-toolbar-right">
     {event?.type==="EVENT"&&<><button className="btn" disabled={saving} onClick={()=>void saveOccurrence()}>Save draft</button><button className="btn" disabled={saving} onClick={()=>void saveOccurrence({...draft,status:"IN_REVIEW"})}>Send to review</button><button className="btn primary" disabled={saving} onClick={()=>void publishEventPlan()}>Publish event plan</button></>}
     {event?.type==="ACTIVITY"&&!effectiveStandard&&<button className="btn primary" onClick={createActivityStandard}>Create activity standard</button>}
     {event?.type==="ACTIVITY"&&workingStandard&&<><button className="btn" onClick={saveActivityStandard}>Save standard draft</button>{workingStandard.status==="DRAFT"&&<button className="btn" onClick={()=>{saveActivityStandard();setStandardStatus(workingStandard.id,"IN_REVIEW")}}>Send standard to review</button>}<button className="btn primary" onClick={publishActivityStandard}>Publish standard v{workingStandard.version}</button></>}
