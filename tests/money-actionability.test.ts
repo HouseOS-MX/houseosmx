@@ -8,7 +8,7 @@ const controller:AccessProfile={...requester,id:"c",permissions:["MONEY_CONTROL"
 const draft={action:"CREATE",vendor:"Synthetic",purpose:"No real purchase",amount:10,due:"2026-09-09",category:expenseTaxonomy[0]};
 describe("Money actionability",()=>{
  it("uses canonical structured taxonomy and preserves it through all six independent stages",()=>{
-  let result=applyPaymentAction({payments:[],auditTrail:[]},draft,requester,"Requester");
+  let result=applyPaymentAction({payments:[],auditTrail:[]},draft,controller,"Controller");
   expect(result.payment.status).toBe("REQUESTED");
   for(const status of paymentStages.slice(1)){
    const action={action:"ADVANCE",paymentId:result.payment.id,expectedStatus:result.payment.status,verificationConfirmed:true};
@@ -18,8 +18,8 @@ describe("Money actionability",()=>{
   }
   expect(result.state.auditTrail).toHaveLength(6);
  });
- it.each(["free text",{level1:"Operations",level2:"invented",level3:"invented"}])("rejects category outside taxonomy",category=>{expect(()=>applyPaymentAction({payments:[]},{...draft,category},requester,"Requester")).toThrow(/category/)});
- it("accepts a category irrespective of JSON property order",()=>{const c=draft.category;expect(applyPaymentAction({payments:[]},{...draft,category:{level3:c.level3,level1:c.level1,level2:c.level2}},requester,"Requester").payment.category).toEqual(c)});
+ it.each(["free text",{level1:"Operations",level2:"invented",level3:"invented"}])("rejects category outside taxonomy",category=>{expect(()=>applyPaymentAction({payments:[]},{...draft,category},controller,"Controller")).toThrow(/category/)});
+ it("accepts a category irrespective of JSON property order",()=>{const c=draft.category;expect(applyPaymentAction({payments:[]},{...draft,category:{level3:c.level3,level1:c.level1,level2:c.level2}},controller,"Controller").payment.category).toEqual(c)});
  it("cash creation retains control permission, zero release and server actor",()=>{
   const body={purpose:"Synthetic only",amount:10,due:"2026-09-09",source:"PETTY_CASH",category:draft.category};
   const state={cashRequests:[],payments:[],auditTrail:[]};

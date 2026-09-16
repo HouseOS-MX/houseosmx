@@ -3,13 +3,13 @@
 import { useMemo, useState } from "react";
 import { expenseLevel1, level2For, level3For } from "@/config/finance/expense-taxonomy";
 
-export function ExpenseCategoryFields(){
-  const [level1,setLevel1]=useState(expenseLevel1[0]);
+export function ExpenseCategoryFields({initial}:{initial?:{level1:string;level2:string;level3:string}}={}){
+  const [level1,setLevel1]=useState(initial?.level1||expenseLevel1[0]);
   const level2Options=useMemo(()=>level2For(level1),[level1]);
-  const [level2,setLevel2]=useState(level2Options[0]);
+  const [level2,setLevel2]=useState(initial?.level2||level2Options[0]);
   const effectiveLevel2=level2Options.includes(level2)?level2:level2Options[0];
   const level3Options=useMemo(()=>level3For(level1,effectiveLevel2),[level1,effectiveLevel2]);
-  const [level3,setLevel3]=useState(level3Options[0]);
+  const [level3,setLevel3]=useState(initial?.level3||level3Options[0]);
   const effectiveLevel3=level3Options.includes(level3)?level3:level3Options[0];
 
   const changeLevel1=(next:string)=>{
