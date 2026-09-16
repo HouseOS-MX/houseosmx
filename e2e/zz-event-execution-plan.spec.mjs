@@ -46,5 +46,11 @@ test('event plan saves shared departmental execution and retains it after refres
  await page.reload();await page.locator('.tool-toolbar-left select').selectOption(id);
  await expect(action.getByLabel('Named action owner')).toHaveValue('Synthetic capture owner');
  expect((await saved()).departmentWork).toHaveLength(1);
+ await page.setViewportSize({width:390,height:844});
+ await expect(page.locator('[data-wave2-host] table tbody tr').first()).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.goto(`/operations/events/${id}`);
+ await expect(page.getByRole('region',{name:'Master execution plan'})).toContainText('Synthetic capture owner');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  // This runner owns a disposable local SQLite database; no hosted data is used.
 });
