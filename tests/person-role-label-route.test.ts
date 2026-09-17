@@ -1,0 +1,12 @@
+import {beforeEach,it,expect,vi} from 'vitest';
+const m=vi.hoisted(()=>({session:vi.fn(),permission:vi.fn(),doc:vi.fn(),users:vi.fn(),assignments:vi.fn()}));
+vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic'})})}));
+vi.mock('@/server/house-store',()=>({sessionUser:m.session,getSharedDocument:m.doc,listAllUsers:m.users}));
+vi.mock('@/server/access-control',()=>({userHasPermissionResolved:m.permission,permissionDenied:()=>Response.json({ok:false},{status:403})}));
+vi.mock('@/server/access-assignments',()=>({listUserAccessAssignments:m.assignments}));
+import {GET} from '@/app/api/people/role-labels/route';
+beforeEach(()=>{vi.resetAllMocks();m.session.mockResolvedValue({id:'actor'});m.permission.mockResolvedValue(true);m.doc.mockResolvedValue({state:{people:[{id:'p',authUserId:'u'}]}});m.users.mockResolvedValue([{id:'u',role:'Reception',active:true,displayName:'PRIVATE',pin_hash:'PRIVATE'}]);m.assignments.mockResolvedValue({});});
+it('rejects anonymous callers without reading the directory',async()=>{m.session.mockResolvedValue(null);expect((await GET()).status).toBe(401);expect(m.users).not.toHaveBeenCalled();});
+it('rejects callers lacking both allowed permissions',async()=>{m.permission.mockResolvedValue(false);expect((await GET()).status).toBe(403);expect(m.users).not.toHaveBeenCalled();});
+it('allows assignment authority and returns only role projection',async()=>{m.permission.mockImplementation(async(_u,p)=>p==='MAINTENANCE_ASSIGN');const response=await GET();expect(response.status).toBe(200);const text=await response.text();expect(text).not.toContain('PRIVATE');expect(JSON.parse(text).roles).toEqual([{personId:'p',role:'Reception',state:'LINKED',customPermissions:false}]);});
+it('keeps failed storage unavailable rather than reporting unlinked',async()=>{m.doc.mockRejectedValue(new Error('private provider details'));const response=await GET();expect(response.status).toBe(503);expect(await response.text()).not.toContain('private provider details');});

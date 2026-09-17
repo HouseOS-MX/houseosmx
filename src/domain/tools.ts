@@ -10,6 +10,7 @@ export interface RosterPerson{
   userCode?:string;
   name:string;
   primaryFunction:ToolFunction;
+  staffType?:"STAFF"|"VOLUNTEER";
   functions:ToolFunction[];
   phone:string;
   photo?:string;
