@@ -11,16 +11,16 @@ async function authenticateOwner(page){
 async function getShared(page,scope){const response=await page.request.get(`/api/shared/${scope}`,{headers:{"cache-control":"no-store"}});expect(response.ok()).toBeTruthy();return response.json()}
 async function initialize(page){await page.goto("/operations");await expect.poll(async()=>Boolean((await getShared(page,"tools")).state),{timeout:15_000}).toBe(true)}
 
-test("W3.10 no-show requires structured consequences before functional-lead verification",async({page})=>{
+for(const explicit of [true,false])test(`W3.10 ${explicit?"explicit no-show":"overdue arrival"} requires structured consequences before functional-lead verification`,async({page})=>{
  await authenticateOwner(page);await initialize(page);
  const reservationID=`E2E-NS-${Date.now()}`;
- const seeded=await page.request.post("/api/system/e2e/no-show",{data:{reservationID,guestName:"No Show E2E",operatingDate:"2026-09-05",checkIn:"2026-09-04",checkOut:"2026-09-06",status:"no_show"}});
+ const seeded=await page.request.post("/api/system/e2e/no-show",{data:{reservationID,guestName:"No Show E2E",operatingDate:"2026-09-05",checkIn:"2026-09-04",checkOut:"2026-09-06",status:explicit?"no_show":"confirmed"}});
  expect(seeded.ok(),"isolated canonical no-show source fixture").toBeTruthy();const fixture=await seeded.json();expect(fixture.ok).toBe(true);expect(fixture.caseRecord.noShow.path).toBe("MULTI_NIGHT");
 
  await page.goto("/app");
- const caseTitle=page.getByText("No Show E2E · No-show").last();await expect(caseTitle).toBeVisible();
- const caseRow=caseTitle.locator("..").locator("..");await caseRow.getByRole("button",{name:"Resolve no-show"}).click();
- const dialog=page.getByRole("dialog",{name:"Resolve no-show"});await expect(dialog).toBeVisible();
+ const caseTitle=page.getByText(explicit?"No Show E2E · Cloudbeds-reported no-show":"No Show E2E · Overdue arrival — review required").last();await expect(caseTitle).toBeVisible();
+ const caseRow=caseTitle.locator("..").locator("..");await caseRow.getByRole("button",{name:explicit?"Resolve no-show":"Review arrival follow-up"}).click();
+ const dialog=page.getByRole("dialog",{name:explicit?"Resolve no-show":"Review arrival follow-up"});await expect(dialog).toBeVisible();
  await expect(dialog.getByText("MULTI NIGHT",{exact:true})).toBeVisible();
  await dialog.getByLabel("Guest contact outcome").selectOption("ATTEMPTED_NO_RESPONSE");
  await dialog.getByLabel("Contact evidence / note").fill("Email and WhatsApp attempted; no response");
@@ -28,12 +28,13 @@ test("W3.10 no-show requires structured consequences before functional-lead veri
  await dialog.getByLabel("Payment / authorization note").fill("No charge action taken by House OS");
  await dialog.getByLabel("Inventory consequence").selectOption("HELD");
  await dialog.getByLabel("Inventory note").fill("Inventory held pending the recorded reservation outcome");
- await dialog.getByLabel("Truthful reservation outcome").selectOption("NO_SHOW_CONFIRMED");
+ await dialog.getByLabel("Truthful reservation outcome").selectOption(explicit?"NO_SHOW_CONFIRMED":"OTHER_TRUTHFUL_STATUS");
  await dialog.getByLabel("Final resolution note").fill("No-show confirmed. Contact, payment and inventory consequences are explicit and no automatic PMS mutation was performed.");
  const responsePromise=page.waitForResponse(response=>response.url().includes("/api/front-desk/no-show")&&response.request().method()==="POST");
- await dialog.getByRole("button",{name:"Submit no-show resolution"}).click();
+ await dialog.getByRole("button",{name:explicit?"Submit no-show resolution":"Submit arrival review"}).click();
  const response=await responsePromise;expect(response.ok()).toBeTruthy();const body=await response.json();expect(body.ok).toBe(true);
  expect(body.caseRecord.status).toBe("RESOLVED");expect(body.caseRecord.guestOutcome).toBe("UNKNOWN");expect(body.caseRecord.noShow.paymentOutcome).toBe("NO_CHARGE");
  expect(body.requirements.some(row=>row.policy?.standardId==="std-frontdesk-noshow"&&row.status==="WAITING_VERIFICATION")).toBe(true);
- await expect(page.getByText(/no-show resolution submitted for functional-lead verification/i)).toBeVisible();
+ await expect(page.getByText(explicit?/no-show resolution submitted for functional-lead verification/i:/arrival follow-up review submitted for functional-lead verification/i)).toBeVisible();
+ const saved=await getShared(page,"house");expect(saved.state.guestCases.find(row=>row.id===body.caseRecord.id).noShow.reservationOutcome).toBe(explicit?"NO_SHOW_CONFIRMED":"OTHER_TRUTHFUL_STATUS");
 });

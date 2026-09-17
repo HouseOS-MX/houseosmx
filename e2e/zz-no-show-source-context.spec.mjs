@@ -6,12 +6,12 @@ test('retained no-show source context stays distinct from live absence after ref
  expect(login.ok()).toBe(true);
  const token=login.headers()['set-cookie']?.match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];expect(token).toBeTruthy();
  await page.context().addCookies([{name:'houseos_session',value:token,url:'http://127.0.0.1:3000',httpOnly:true,sameSite:'Lax'}]);
- const row={id:'BROWSER-ONLY-RETAINED-NOSHOW',guest:'Synthetic retained case',category:'No-show',detail:'Original detection retained',severity:'medium',status:'OPEN',guestOwner:'Front Desk',opsOwner:'Front Desk',noShow:{sourceStatus:'checked_in',lastObservedAt:'2026-09-16T14:40:59.534Z'}};
+ const row={id:'BROWSER-ONLY-RETAINED-NOSHOW',guest:'Synthetic retained case',category:'No-show',detail:'Original detection retained',severity:'medium',status:'OPEN',guestOwner:'Front Desk',opsOwner:'Front Desk',noShow:{detectionKind:'OVERDUE_NON_ARRIVAL',sourceStatus:'checked_in',lastObservedAt:'2026-09-16T14:40:59.534Z'}};
  let writes=0;const errors=[];page.on('pageerror',error=>errors.push(error.message));
  await page.route('**/api/guest-care',route=>{if(route.request().method()!=='GET')writes++;return route.fulfill({json:{ok:true,cases:[row],queue:[{sourceRef:row.id,treatment:'ACTIVE',reason:'Synthetic retained obligation'}]}});});
  await page.goto('/operations/guest-care');
  const context=page.locator('[data-no-show-source-context]');
- await expect(context).toContainText('Retained no-show follow-up');
+ await expect(context).toContainText('Overdue arrival — review required');
  await expect(context).toContainText('Recorded Cloudbeds status: Checked in');
  await expect(context.locator('time')).toHaveAttribute('datetime',row.noShow.lastObservedAt);
  await expect(context).toContainText('Current synchronization is not confirmed');
