@@ -1,4 +1,5 @@
 import {cloudbedsFetch,cloudbedsMalformedResponse} from "@/server/cloudbeds-request";
+import {cloudbedsActivity,type CloudbedsActivity} from "@/domain/cloudbeds-activity";
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
 const V12_API_BASE="https://api.cloudbeds.com/api/v1.2";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -59,6 +60,7 @@ export type CloudbedsTodaySnapshot={
   property:{id:string;name:string};
   date:string;
   asOf:string;
+  activity?:CloudbedsActivity;
   counts:{
     arrivals:number;
     departures:number;
@@ -197,10 +199,10 @@ async function request(endpoint:string,params:Record<string,string|number|boolea
 async function pagedRows(endpoint:string,params:Record<string,string|number|boolean|undefined>){
   const pageSize=100;const rows:JsonRecord[]=[];
   for(let pageNumber=1;pageNumber<=10;pageNumber++){
-    const payload=await request(endpoint,{...params,pageNumber,pageSize});const page=dataArray(payload);rows.push(...page);
-    if(page.length<pageSize)break;
+    const payload=await request(endpoint,{...params,pageNumber,pageSize});const root=record(payload);if(!root||root.success===false||!Array.isArray(root.data)||root.data.some(value=>!record(value)))throw cloudbedsMalformedResponse("Cloudbeds reservation population is incomplete.");const page=dataArray(payload);rows.push(...page);
+    if(page.length<pageSize)return rows;
   }
-  return rows;
+  throw cloudbedsMalformedResponse("Cloudbeds reservation pagination did not complete.");
 }
 
 async function pagedRooms(params:Record<string,string|number|boolean|undefined>){
@@ -260,6 +262,6 @@ export async function getCloudbedsTodaySnapshot():Promise<CloudbedsTodaySnapshot
   const dirtyUnits=housekeeping.filter(x=>x.roomCondition==="dirty").length;
   const vacantDirtyUnits=housekeeping.filter(x=>!x.roomOccupied&&x.roomCondition==="dirty").length;
 
-  return{ok:true,source:"cloudbeds",property:{id:PROPERTY_ID,name:PROPERTY_NAME},date,asOf:new Date().toISOString(),counts:{arrivals:arrivals.length,departures:departures.length,arrivalUnits,pendingArrivalUnits,departureUnits,pendingDepartureUnits,inHouseReservations:inHouse.length,inHouseGuests,occupiedUnits,availableUnits,bookedUnits,configuredBedCapacity:CONFIGURED_BED_CAPACITY,liveRoomUnits:physicalRooms.length,occupancyPct,occupancyEstimated,housekeepingAvailable,dirtyUnits,vacantDirtyUnits},arrivals,departures,inHouse,rooms:physicalRooms,housekeeping};
+  return{ok:true,source:"cloudbeds",property:{id:PROPERTY_ID,name:PROPERTY_NAME},date,asOf:new Date().toISOString(),activity:cloudbedsActivity(date,arrivalsRows,departuresRows,inHouseRows),counts:{arrivals:arrivals.length,departures:departures.length,arrivalUnits,pendingArrivalUnits,departureUnits,pendingDepartureUnits,inHouseReservations:inHouse.length,inHouseGuests,occupiedUnits,availableUnits,bookedUnits,configuredBedCapacity:CONFIGURED_BED_CAPACITY,liveRoomUnits:physicalRooms.length,occupancyPct,occupancyEstimated,housekeepingAvailable,dirtyUnits,vacantDirtyUnits},arrivals,departures,inHouse,rooms:physicalRooms,housekeeping};
 }
 

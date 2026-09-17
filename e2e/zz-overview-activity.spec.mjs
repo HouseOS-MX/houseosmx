@@ -1,0 +1,32 @@
+import {test,expect} from '@playwright/test';
+
+test('Overview activity uses room counts, retains them on refresh, and labels unavailable evidence',async({page})=>{
+ let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Owner',pin:'2468'}});
+ if(login.status()===409)login=await page.request.post('/api/auth/login',{data:{userCode:'01',pin:'2468'}});
+ expect(login.ok()).toBe(true);
+ const token=login.headers()['set-cookie']?.match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];
+ await page.context().addCookies([{name:'houseos_session',value:token,url:'http://127.0.0.1:3000',httpOnly:true,sameSite:'Lax'}]);
+ // Browser-only response evidence: no hosted credentials or operational database writes.
+ let activity={arrivalUnits:34,pendingArrivalUnits:11,departureUnits:57,pendingDepartureUnits:0,inHouseUnits:65,inHouseGuests:78};
+ let freshness='LIVE';let financialRequests=0,alertRequests=0;
+ page.on('request',r=>{if(r.url().includes('/api/operations/overview-financial-pulse'))financialRequests++;if(r.url().includes('/api/operations/management-alerts'))alertRequests++;});
+ await page.route('**/api/integrations/cloudbeds/today',r=>r.fulfill({json:{ok:true,date:'2026-09-16',asOf:'2026-09-17T02:59:52Z',sync:{freshness},activity,counts:{arrivals:28,departures:40,inHouseGuests:84,inHouseReservations:70,pendingArrivalUnits:5,pendingDepartureUnits:6,occupancyPct:75,bookedUnits:87,availableUnits:116,occupiedUnits:76,configuredBedCapacity:122,housekeepingAvailable:false},housekeeping:[]}}));
+ const card=page.locator('section.card').filter({has:page.getByRole('heading',{name:'Today',exact:true})});
+ const metric=label=>card.locator('[class*="metricGrid"] > div').filter({has:page.getByText(label,{exact:true})}).filter({has:page.locator('b')});
+ await page.goto('/operations/overview');
+ await expect(card).toContainText('Rooms/beds · 11 still to check in');
+ await expect(card).toContainText('Rooms/beds · 0 still to check out');
+ await expect(metric('Arrivals today').locator('b')).toHaveText('34');
+ await expect(metric('Departures today').locator('b')).toHaveText('57');
+ await expect(metric('Guests in house').locator('b')).toHaveText('78');
+ await expect.poll(()=>financialRequests).toBe(1);await expect.poll(()=>alertRequests).toBe(1);
+ await page.reload();await expect(metric('Arrivals today').locator('b')).toHaveText('34');
+ const created=await page.request.post('/api/auth/users',{data:{displayName:'E2E activity Reception',userCode:'94',pin:'9753',role:'Reception',permissions:['HOUSE_OVERVIEW_VIEW'],properties:['8335835769864192']}});
+ expect(created.ok(),await created.text()).toBe(true);
+ const reception=await page.request.post('/api/auth/login',{data:{userCode:'94',pin:'9753'}});expect(reception.ok()).toBe(true);
+ const receptionToken=reception.headers()['set-cookie']?.match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];
+ await page.context().addCookies([{name:'houseos_session',value:receptionToken,url:'http://127.0.0.1:3000',httpOnly:true,sameSite:'Lax'}]);
+ await page.reload();await expect(metric('Arrivals today').locator('b')).toHaveText('34');await expect(metric('Guests in house').locator('b')).toHaveText('78');
+ freshness='STALE';await page.reload();await expect(card).toContainText('last-known · freshness unconfirmed');await expect(metric('Arrivals today').locator('b')).toHaveText('34');
+ activity=undefined;await page.reload();await expect(card).toContainText('Room-level arrival evidence unavailable');await expect(metric('Arrivals today').locator('b')).not.toHaveText('28');
+});
