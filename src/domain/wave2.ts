@@ -1,9 +1,9 @@
-import type {CalendarEvent,EventPlan,MarketingItem,StandardTemplateDefinition} from "@/domain/tools";
+import type {CalendarEvent,EventDepartment,EventPlan,MarketingItem,StandardTemplateDefinition} from "@/domain/tools";
 import type {RevenueStrategyConfig} from "@/domain/revenue-strategy";
 
 export type Wave2ConsequenceStatus="COMPLETE"|"UPCOMING"|"DUE"|"OVERDUE"|"BLOCKED";
 export type Wave2ConsequenceKind="REVENUE_CHECKPOINT"|"MARKETING"|"EVENT_BRIEF"|"DEPARTMENT_WORK"|"SCHEDULE"|"RESULTS";
-export type Wave2Department="Management"|"Front Desk"|"Bar"|"Cleaning"|"Maintenance"|"Activities"|"Night"|"Marketing"|"Owners"|"All";
+export type Wave2Department=EventDepartment;
 
 export type Wave2CalendarConsequence={
  id:string;
@@ -80,7 +80,7 @@ export function deriveWave2Consequences(input:{
   }
 
   for(const work of plan?.departmentWork||[]){
-   const dueDate=shiftWave2Date(event.date,-Math.max(0,work.daysBefore||0));
+   const dueDate=work.scheduledAt?.slice(0,10)||shiftWave2Date(event.date,-Math.max(0,work.daysBefore||0));
    rows.push({id:`${event.id}:work:${work.id}`,eventId:event.id,eventTitle:event.title,eventDate:event.date,dueDate,daysBefore:Math.max(0,work.daysBefore||0),kind:"DEPARTMENT_WORK",department:work.department,label:work.task,detail:`${work.owner?`Owner ${work.owner}. `:""}${work.note||"Department deliverable from the Event Plan."}`,status:work.status==="DONE"?"COMPLETE":statusFor(dueDate,false,work.status==="BLOCKED",today),source:"Event Builder · department work"});
   }
 

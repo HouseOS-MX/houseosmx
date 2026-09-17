@@ -1,5 +1,7 @@
 import {hasPermission,type AccessProfile,type Permission} from "@/config/access/permissions";
 import type {StoredUser} from "@/server/house-store";
+import {executionPlanError} from '@/domain/event-execution-plan';
+import type {EventPlan} from '@/domain/tools';
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const collectionPolicy:Record<string,Permission>={scheduleAssignments:"SHIFT_EDIT",people:"USER_EDIT",retiredUserCodes:"USER_EDIT",calendarEvents:"EVENT_EDIT",eventPlans:"EVENT_EDIT",marketingItems:"TOOLS_MARKETING",checklists:"TOOLS_CHECKLIST_BUILDER",standards:"STANDARD_EDIT",trainingPrograms:"TRAINING_EDIT",trainingProgress:"TRAINING_COMPLETE",messageTemplates:"HANDOVER_EDIT_OWN",exportHistory:"REPORT_EXPORT"};
@@ -25,6 +27,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
   if(!Array.isArray(next[key]))return`Invalid Tools collection: ${key}.`;
   const prior=Array.isArray(old[key])?(old[key] as unknown[]).map(object):[],rows=(next[key] as unknown[]).map(object),ids=rows.map(row=>key==="trainingProgress"&&[row.personId,row.programId,row.moduleId].every(v=>typeof v==="string"&&v)?`${row.personId}:${row.programId}:${row.moduleId}`:row.id);
   if(key!=="retiredUserCodes"&&(ids.some(id=>typeof id!=="string"||!id)||new Set(ids).size!==ids.length))return`Invalid or duplicate IDs in ${key}.`;
+  if(key==="people"&&rows.some(row=>row.staffType!==undefined&&!["STAFF","VOLUNTEER"].includes(String(row.staffType))))return "Invalid staff type.";
   if(key==="scheduleAssignments"){
    if(rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("SCHEDULE_PUBLISH");if(no)return no;}
    if(prior.some(row=>row.status==="PUBLISHED"&&rows.find(p=>p.id===row.id)?.status!=="PUBLISHED")){const no=need("SCHEDULE_UNPUBLISH");if(no)return no;}
@@ -33,6 +36,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
    if(rows.some(row=>{const p=prior.find(p=>p.id===row.id);return !p||["personId","person","personName"].some(field=>!equal(p[field],row[field]));})){const no=need("SHIFT_ASSIGN");if(no)return no;}
   }
   if(["calendarEvents","eventPlans"].includes(key)&&rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("EVENT_PUBLISH");if(no)return no;}
+  if(key==='eventPlans')for(const row of rows){if(equal(prior.find(p=>p.id===row.id),row))continue;try{const invalid=executionPlanError(row as unknown as EventPlan);if(invalid)return invalid;}catch{return 'Invalid event execution plan. Nothing was saved.';}}
   if(key==="standards"&&rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("STANDARD_PUBLISH");if(no)return no;}
   if(key==="trainingProgress"&&rows.some(row=>row.status==="CERTIFIED"&&!equal(prior.find(p=>p.personId===row.personId&&p.programId===row.programId&&p.moduleId===row.moduleId),row))){const no=need("TRAINING_CERTIFY");if(no)return no;}
  }

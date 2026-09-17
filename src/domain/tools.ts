@@ -10,6 +10,7 @@ export interface RosterPerson{
   userCode?:string;
   name:string;
   primaryFunction:ToolFunction;
+  staffType?:"STAFF"|"VOLUNTEER";
   functions:ToolFunction[];
   phone:string;
   photo?:string;
@@ -34,7 +35,7 @@ export interface CalendarEvent{
   specialDateKind?:SpecialDateKind; demandLevel?:DemandLevel;
   activityStandardId?:string; activityStandardVersion?:number;
 }
-export type EventDepartment="Management"|"Front Desk"|"Bar"|"Cleaning"|"Maintenance"|"Activities"|"Night"|"Marketing"|"Owners"|"All";
+export type EventDepartment="Management"|"Front Desk"|"Bar"|"Cleaning"|"Maintenance"|"Activities"|"Night"|"Marketing"|"Owners"|"All"|"Operations"|"Security";
 export type EventDepartmentWorkStatus="OPEN"|"DONE"|"BLOCKED";
 export interface EventDepartmentWork{
   id:string;
@@ -44,7 +45,17 @@ export interface EventDepartmentWork{
   daysBefore?:number;
   note?:string;
   status:EventDepartmentWorkStatus;
+  phase?:"BEFORE"|"DURING"|"AFTER";
+  workstream?:string;
+  workstreamOwner?:string;
+  supportingDepartments?:EventDepartment[];
+  scheduledAt?:string;
+  dependencyIds?:string[];
+  dependencyImpact?:string;
+  evidence?:string;
 }
+export interface EventSuccessMeasure{id:string;name:string;unit:string;metric?:"participants"|"eventRevenue"|"participationRate"|"averageGuestSpend"|"manual";target?:number;actual?:number;explanation:string}
+export interface EventDebrief{worked:string;improve:string;surprised:string;nextChange:string;improvementOwner:string;standardRevision:string}
 export interface EventPerformance{
   spotsSold?:number;
   participants?:number;
@@ -60,6 +71,11 @@ export interface EventPlan{
   id:string; eventId:string; status:ToolStatus; intention:string; guestPromise:string;
   dependencies:string[]; contingencies:string[]; contentCapture:string[]; closeConditions:string[]; notes:string;
   departmentWork?:EventDepartmentWork[];
+  experienceStandards?:string[];
+  antiStandards?:string[];
+  decisionRules?:string[];
+  successMeasures?:EventSuccessMeasure[];
+  debrief?:EventDebrief;
   performance?:EventPerformance;
   activityStandardId?:string;
   activityStandardVersion?:number;
