@@ -9,18 +9,26 @@ const emptyDebrief:EventDebrief={worked:'',improve:'',surprised:'',nextChange:''
 const lines=(value:string)=>value.split('\n').map(s=>s.trim()).filter(Boolean);
 export function EventExecutionPlan({plan,onChange}:{plan:EventPlan;onChange?:(plan:EventPlan)=>void}){
  const [department,setDepartment]=useState('All'),[phase,setPhase]=useState('All'),[chronological,setChronological]=useState(false);
+ const [newActionId,setNewActionId]=useState<string|null>(null);
  const rows=plan.departmentWork||[],editable=Boolean(onChange);
+ const addAction=()=>{
+  if(!onChange)return;
+  const id=crypto.randomUUID();
+  // Never create an invisible row behind the current filters.
+  setDepartment('All');setPhase('All');setNewActionId(id);
+  onChange({...plan,departmentWork:[...rows,{id,department:'Operations',task:'',status:'OPEN',phase:'BEFORE'}]});
+ };
  const changeRow=(id:string,patch:Partial<EventDepartmentWork>)=>onChange?.({...plan,departmentWork:rows.map(r=>r.id===id?{...r,...patch}:r)});
  const visible=rows.filter(r=>(department==='All'||r.department===department)&&(phase==='All'||r.phase===phase));
  if(chronological)visible.sort((a,b)=>(a.scheduledAt||'9999').localeCompare(b.scheduledAt||'9999'));
  return <section aria-label="Master execution plan" className="event-execution-plan">
   <h3>Master execution plan</h3><p>One event owner; named responsibility for each workstream and action. Times are Mexico City calendar times. Undated actions remain unscheduled.</p>
   <div className="event-plan-filters"><label>Department view<select value={department} onChange={e=>setDepartment(e.target.value)}><option>All</option>{eventDepartments.filter(d=>d!=='All').map(d=><option key={d}>{d}</option>)}</select></label><label>Phase view<select value={phase} onChange={e=>setPhase(e.target.value)}><option>All</option>{eventPhases.map(p=><option key={p} value={p}>{phases[p]}</option>)}</select></label><label><input type="checkbox" checked={chronological} onChange={e=>setChronological(e.target.checked)}/>Run of show · chronological</label></div>
-  {editable&&<button type="button" className="btn" onClick={()=>onChange?.({...plan,departmentWork:[...rows,{id:crypto.randomUUID(),department:'Operations',task:'New action',status:'OPEN',phase:'BEFORE'}]})}>Add departmental action</button>}
+  {editable&&<><button type="button" className="btn" onClick={addAction}>Add departmental action</button><p className="policy">Edit the action fields below, then save the plan using the controls above. New actions are not saved until you save the plan.</p></>}
   {!visible.length&&<p>No actions in this view. No completion or readiness is inferred.</p>}
   {visible.map(row=>{const pending=unresolvedDependencies(row,rows);return <article className="event-plan-action" key={row.id} aria-label={`Action ${row.task}`}>
    {editable?<div className="event-plan-fields">
-    <label>Required outcome<input value={row.task} onChange={e=>changeRow(row.id,{task:e.target.value})}/></label>
+    <label>Required outcome<input autoFocus={row.id===newActionId} placeholder="Describe the action to complete" value={row.task} onChange={e=>changeRow(row.id,{task:e.target.value})}/></label>
     <label>Department<select aria-label="Department" value={row.department} onChange={e=>changeRow(row.id,{department:e.target.value as EventDepartmentWork['department']})}>{eventDepartments.map(d=><option key={d}>{d}</option>)}</select></label>
     <label>Phase<select aria-label="Phase" value={row.phase||''} onChange={e=>changeRow(row.id,{phase:e.target.value as EventDepartmentWork['phase']||undefined})}><option value="">Not set</option>{eventPhases.map(p=><option key={p} value={p}>{phases[p]}</option>)}</select></label>
     <label>Named action owner<input value={row.owner||''} onChange={e=>changeRow(row.id,{owner:e.target.value})}/></label>
