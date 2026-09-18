@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 
-test('event plan saves shared departmental execution and retains it after refresh; failed save stays explicit',async({page})=>{
+test('event plan saves shared departmental execution and retains it after refresh; failed save stays explicit',async({page,browser})=>{
  let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Owner',pin:'2468'}});
  if(login.status()===409)login=await page.request.post('/api/auth/login',{data:{userCode:'01',pin:'2468'}});
  expect(login.ok()).toBe(true);
@@ -13,8 +13,15 @@ test('event plan saves shared departmental execution and retains it after refres
  const seeded=await page.request.put('/api/shared/tools',{data:{expectedRevision:before.revision,state:{...before.state,calendarEvents:[...before.state.calendarEvents,event]}}});expect(seeded.ok(),await seeded.text()).toBe(true);
  await page.reload();await page.locator('.tool-toolbar-left select').selectOption(id);
  const editor=page.getByRole('region',{name:'Master execution plan'});
+ await editor.getByLabel('Department view').selectOption('Bar');
+ await editor.getByLabel('Phase view').selectOption('DURING');
  await editor.getByRole('button',{name:'Add departmental action'}).click();
  const action=editor.getByRole('article').first();
+ await expect(action.getByLabel('Required outcome')).toBeVisible();
+ await expect(action.getByLabel('Required outcome')).toBeFocused();
+ await page.getByRole('button',{name:'Save draft',exact:true}).click();
+ await expect(page.locator('.tools-page > [role=alert]')).toContainText('required outcome');
+ expect((await read()).state.eventPlans.find(p=>p.eventId===id)).toBeUndefined();
  await action.getByLabel('Required outcome').fill('Capture and upload approved event assets');
  await action.getByLabel('Department',{exact:true}).selectOption('Marketing');
  await action.getByLabel('Named action owner').fill('Synthetic capture owner');
@@ -22,6 +29,11 @@ test('event plan saves shared departmental execution and retains it after refres
  await action.getByLabel('Workstream owner',{exact:true}).fill('Synthetic marketing lead');
  await action.getByLabel('Execution / handover deadline').fill('2026-09-21T10:00');
  await action.getByLabel('Evidence / asset location').fill('Synthetic asset folder');
+ await editor.getByRole('button',{name:'Add departmental action'}).click();
+ const second=editor.getByRole('article').nth(1);
+ await expect(second.getByLabel('Required outcome')).toBeFocused();
+ await second.getByLabel('Required outcome').fill('Review uploaded assets');
+ await second.getByRole('checkbox',{name:/Capture and upload approved event assets/}).check();
  await editor.getByLabel('Guest experience standards').fill('Every guest can join');
  await editor.getByLabel('What worked?').fill('Synthetic observation');
  await page.getByRole('button',{name:'Save draft',exact:true}).click();
@@ -30,6 +42,13 @@ test('event plan saves shared departmental execution and retains it after refres
  await expect.poll(async()=>(await saved())?.departmentWork?.[0]?.owner).toBe('Synthetic capture owner');
  await page.reload();await page.locator('.tool-toolbar-left select').selectOption(id);
  await expect(action.getByLabel('Required outcome')).toHaveValue('Capture and upload approved event assets');
+ await expect(action.getByLabel('Workstream',{exact:true})).toHaveValue('Content capture');
+ await expect(action.getByLabel('Workstream owner',{exact:true})).toHaveValue('Synthetic marketing lead');
+ await expect(action.getByLabel('Execution / handover deadline')).toHaveValue('2026-09-21T10:00');
+ await expect(second.getByRole('checkbox',{name:/Capture and upload approved event assets/})).toBeChecked();
+ await page.setViewportSize({width:1440,height:1000});
+ await action.scrollIntoViewIfNeeded();
+ await page.screenshot({path:'artifacts/ex19-editor-desktop.png'});
  await expect(editor.getByLabel('What worked?')).toHaveValue('Synthetic observation');
  await page.getByRole('button',{name:'Publish event plan',exact:true}).click();
  await expect(page.getByRole('status').filter({hasText:'Event plan saved'})).toBeVisible();
@@ -45,12 +64,30 @@ test('event plan saves shared departmental execution and retains it after refres
  await page.unroute('**/api/shared/tools');
  await page.reload();await page.locator('.tool-toolbar-left select').selectOption(id);
  await expect(action.getByLabel('Named action owner')).toHaveValue('Synthetic capture owner');
- expect((await saved()).departmentWork).toHaveLength(1);
+ expect((await saved()).departmentWork).toHaveLength(2);
  await page.setViewportSize({width:390,height:844});
+ await action.scrollIntoViewIfNeeded();
+ await expect(action.getByLabel('Required outcome')).toBeVisible();
+ await page.screenshot({path:'artifacts/ex19-editor-mobile.png'});
  await expect(page.locator('[data-wave2-host] table tbody tr').first()).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.goto(`/operations/events/${id}`);
  await expect(page.getByRole('region',{name:'Master execution plan'})).toContainText('Synthetic capture owner');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ const user=await page.request.post('/api/auth/users',{data:{displayName:'Synthetic event reader',userCode:'87',pin:'7755',role:'Reception',permissions:['EVENTS_VIEW','HOUSE_OVERVIEW_VIEW'],properties:['8335835769864192']}});
+ expect(user.ok(),await user.text()).toBe(true);
+ const readerContext=await browser.newContext({baseURL:'http://127.0.0.1:3000'});
+ try{
+  const reader=await readerContext.newPage();
+  const signed=await reader.request.post('/api/auth/login',{data:{userCode:'87',pin:'7755'}});expect(signed.ok()).toBe(true);
+  const readerToken=signed.headers()['set-cookie']?.match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];expect(readerToken).toBeTruthy();
+  await readerContext.addCookies([{name:'houseos_session',value:readerToken,url:'http://127.0.0.1:3000',httpOnly:true,sameSite:'Lax'}]);
+  await reader.goto(`/operations/events/${id}`);
+  await expect(reader.getByRole('region',{name:'Master execution plan'})).toContainText('Synthetic capture owner');
+  await expect(reader.getByRole('button',{name:'Add departmental action'})).toHaveCount(0);
+  await reader.reload();
+  await expect(reader.getByRole('region',{name:'Master execution plan'})).toContainText('Review uploaded assets');
+  expect((await reader.request.put('/api/shared/tools',{data:{expectedRevision:(await read()).revision,state:(await read()).state}})).status()).toBe(403);
+ }finally{await readerContext.close()}
  // This runner owns a disposable local SQLite database; no hosted data is used.
 });
