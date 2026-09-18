@@ -49,6 +49,20 @@ test('event plan saves shared departmental execution and retains it after refres
  await page.setViewportSize({width:1440,height:1000});
  await action.scrollIntoViewIfNeeded();
  await page.screenshot({path:'artifacts/ex19-editor-desktop.png'});
+ // Ex20: the editor follows the surrounding Builder controls, without clipping.
+ const reference=page.locator('.builder-section textarea').first();
+ const controlStyle=locator=>locator.evaluate(el=>{const s=getComputedStyle(el);return {border:s.borderRadius,background:s.backgroundColor,padding:s.padding,fontSize:s.fontSize}});
+ expect(await controlStyle(action.getByLabel('Required outcome'))).toEqual(await controlStyle(reference));
+ for(const width of [1440,1024,768,390]){
+  await page.setViewportSize({width,height:1000});
+  await action.scrollIntoViewIfNeeded();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  const bounds=await action.getByLabel('Required outcome').boundingBox();
+  expect(bounds.width).toBeGreaterThan(180);
+  expect(await editor.locator('input[type=checkbox]').first().evaluate(el=>el.getBoundingClientRect().width)).toBe(14);
+  await page.screenshot({path:`artifacts/ex20-editor-${width}.png`});
+ }
+ await page.setViewportSize({width:1440,height:1000});
  await expect(editor.getByLabel('What worked?')).toHaveValue('Synthetic observation');
  await page.getByRole('button',{name:'Publish event plan',exact:true}).click();
  await expect(page.getByRole('status').filter({hasText:'Event plan saved'})).toBeVisible();
