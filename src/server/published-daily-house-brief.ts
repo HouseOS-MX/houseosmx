@@ -140,6 +140,7 @@ async function guestsFor(date:string,base:DailyBriefGuestData|null):Promise<Publ
  // of freezing a morning record that may silently omit a birthday.
  const preview=await readPreviewBirthdayHorizon(date);
  const enriched=preview??await getCloudbedsBirthdayHorizon(date,horizonEnd);
+ if(enriched.diagnostics.complete===false)throw new Error("Cloudbeds birthday horizon is incomplete; immutable brief publication withheld.");
  const birthdays=new Map<string,DailyBriefGuestData["upcomingBirthdays"][number]>();
  for(const guest of base.upcomingBirthdays??[])birthdays.set(birthdayKey(guest),guest);
  for(const guest of enriched.upcomingBirthdays)birthdays.set(birthdayKey(guest),guest);

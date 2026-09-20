@@ -3,6 +3,7 @@
 import {useEffect,useState} from "react";
 import {createPortal} from "react-dom";
 import {usePathname} from "next/navigation";
+import {loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS} from "@/lib/overview-guest-intelligence-client";
 
 type GuestDataCoverage={
  expectedGuests:number;
@@ -168,13 +169,9 @@ export function BirthdayCoverageBridge(){
  useEffect(()=>{
   if(pathname!=="/operations/overview")return;
   let active=true;
-  const load=()=>fetch("/api/integrations/cloudbeds/guest-intelligence",{cache:"no-store"}).then(async response=>{
-   const body=await response.json() as GuestIntelligenceResponse|{ok:false};
-   if(!response.ok||!body.ok)throw new Error("guest-intelligence");
-   return body as GuestIntelligenceResponse;
-  }).then(body=>{if(active){setData(body);setFailed(false);}}).catch(()=>{if(active){setData(null);setFailed(true);}});
+  const load=()=>loadOverviewGuestIntelligence<GuestIntelligenceResponse>().then(body=>{if(active){setData(body);setFailed(false);}}).catch(()=>{if(active)setFailed(true);});
   load();
-  const timer=window.setInterval(load,60000);
+  const timer=window.setInterval(load,OVERVIEW_DOB_REFRESH_MS);
   return()=>{active=false;window.clearInterval(timer);};
  },[pathname]);
 
