@@ -104,9 +104,19 @@ test('event plan saves shared departmental execution and retains it after refres
  await expect(page.locator('[data-wave2-host] table tbody tr').first()).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.goto(`/operations/events/${id}`);
- const context=page.getByRole('region',{name:'Published planning context'});
+ const context=page.getByRole('region',{name:'Event overview'});
+ await expect(context).toContainText('Create a welcoming shared night');
+ await expect(context).toContainText('A generic nightclub');
  await expect(context).toContainText('Hosted with personal Apapacho warmth');
  await expect(context).toContainText('Pause admission at safe capacity');
+ await expect(context).toContainText('Attendance');
+ await expect(context).toContainText('40 guests');
+ await expect(context).toContainText('At least 40');
+ await expect(context).toContainText('Dry weather');
+ await expect(context).toContainText('Every guest can join safely');
+ await expect(context).not.toContainText('Rain reduced walk-ins');
+ await expect(context).not.toContainText('Master execution plan');
+ await expect(context.locator('input,textarea,select,button')).toHaveCount(0);
  await expect(page.getByRole('region',{name:'Master execution plan'})).toContainText('Synthetic capture owner');
  const results=page.getByRole('region',{name:'Event results'});
  await expect(results).toContainText('Attendance');
@@ -130,7 +140,9 @@ test('event plan saves shared departmental execution and retains it after refres
   const readerToken=signed.headers()['set-cookie']?.match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];expect(readerToken).toBeTruthy();
   await readerContext.addCookies([{name:'houseos_session',value:readerToken,url:'http://127.0.0.1:3000',httpOnly:true,sameSite:'Lax'}]);
   await reader.goto(`/operations/events/${id}`);
-  await expect(reader.getByRole('region',{name:'Published planning context'})).toContainText('A generic nightclub');
+  await expect(reader.getByRole('region',{name:'Event overview'})).toContainText('A generic nightclub');
+  await expect(reader.getByRole('region',{name:'Event overview'})).toContainText('40 guests');
+  await expect(reader.getByRole('region',{name:'Event overview'}).locator('input,textarea,select,button')).toHaveCount(0);
   await expect(reader.getByRole('region',{name:'Master execution plan'})).toContainText('Synthetic capture owner');
   await expect(reader.getByRole('region',{name:'Event results'})).toContainText('Rain reduced walk-ins');
   await expect(reader.getByRole('button',{name:'Save event results'})).toHaveCount(0);
@@ -141,3 +153,4 @@ test('event plan saves shared departmental execution and retains it after refres
  }finally{await readerContext.close()}
  // This runner owns a disposable local SQLite database; no hosted data is used.
 });
+
