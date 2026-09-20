@@ -9,6 +9,7 @@ import {cloudbedsVerificationInvalidationReason} from "@/domain/cloudbeds-readin
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
 import {turnoverProgressStats} from "@/domain/turnover-progress";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
+import {requestOverviewSource} from "@/lib/use-overview-source";
 
 type HostMode="overview"|"housekeeping";
 
@@ -25,10 +26,11 @@ export function TurnoverProgressBridge(){
   useEffect(()=>{
     if(pathname!=="/operations/overview"&&pathname!=="/operations/housekeeping"){setQueue(null);return;}
     let active=true;
-    const load=()=>fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"})
+    const load=()=>requestOverviewSource("overview-work-queue",()=>fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"})
       .then(async response=>{const body=await response.json();if(!response.ok||!body.ok)throw new Error("Turnover queue unavailable");return body as CloudbedsWorkQueue})
+    )
       .then(body=>{if(active)setQueue(body)})
-      .catch(()=>{if(active)setQueue(null)});
+      .catch(()=>{});
     load();
     const timer=window.setInterval(load,60000);
     return()=>{active=false;window.clearInterval(timer)};

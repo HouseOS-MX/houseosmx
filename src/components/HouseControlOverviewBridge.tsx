@@ -10,6 +10,7 @@ import {exceptionAffectsHouseState} from "@/domain/exception-lifecycle";
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
 import {workRisk,type CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
+import {requestOverviewSource} from "@/lib/use-overview-source";
 
 type LivePms={ok:true;date:string};
 
@@ -65,8 +66,8 @@ export function HouseControlOverviewBridge(){
   if(pathname!=="/operations/overview")return;
   let active=true;
   const load=()=>{
-   fetch("/api/integrations/cloudbeds/today",{cache:"no-store"}).then(async response=>{const body=await response.json() as LivePms|{ok:false};if(!response.ok||!body.ok)throw new Error("pms");return body as LivePms}).then(body=>{if(active){setPms(body);setPmsFailed(false)}}).catch(()=>{if(active){setPms(null);setPmsFailed(true)}});
-   fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"}).then(async response=>{const body=await response.json() as CloudbedsWorkQueue|{ok:false};if(!response.ok||!body.ok)throw new Error("work");return body as CloudbedsWorkQueue}).then(body=>{if(active)setWorkQueue(body)}).catch(()=>{if(active)setWorkQueue(null)});
+   requestOverviewSource("overview-pms-today",async()=>{const response=await fetch("/api/integrations/cloudbeds/today",{cache:"no-store"}),body=await response.json() as LivePms|{ok:false};if(!response.ok||!body.ok)throw new Error("pms");return body as LivePms}).then(body=>{if(active){setPms(body);setPmsFailed(false)}}).catch(()=>{if(active)setPmsFailed(true)});
+   requestOverviewSource("overview-work-queue",async()=>{const response=await fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"}),body=await response.json() as CloudbedsWorkQueue|{ok:false};if(!response.ok||!body.ok)throw new Error("work");return body as CloudbedsWorkQueue}).then(body=>{if(active)setWorkQueue(body)}).catch(()=>{});
   };
   load();const timer=window.setInterval(load,60000);return()=>{active=false;window.clearInterval(timer)};
  },[pathname]);
