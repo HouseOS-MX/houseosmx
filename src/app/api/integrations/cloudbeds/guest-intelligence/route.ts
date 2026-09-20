@@ -23,7 +23,7 @@ export async function GET(){
  try{
   const result=await getCanonicalCloudbedsGuests();
   if(result.data.source==="SYNTHETIC_PREVIEW"){
-   const guestDataCoverage=calculateGuestDataCoverage({guests:result.data.guests,nationalities:result.data.nationalities,expectedGuests:result.data.guests.length,dobSourceAvailable:true});
+   const guestDataCoverage=calculateGuestDataCoverage({guests:result.data.guests,nationalities:result.data.nationalities,expectedGuests:result.data.guests.length,dobSourceAvailable:true,serviceDate:result.data.date});
    return Response.json({...result.data,birthdayPlanning:{},travelParty:null,dobDiagnostics:null,dobRosterDiagnostics:{source:"synthetic-preview",rows:result.data.guests.length,expectedGuests:result.data.guests.length,shortfall:0},birthdayDobDiagnostics:null,guestDataCoverage,guestDataControl:null,sync:result.sync},{headers:{"cache-control":"no-store"}});
   }
   const [nationality,today,travelParty]=await Promise.all([
@@ -35,7 +35,7 @@ export async function GET(){
   const nationalities=nationality?.data.nationalities??result.data.nationalities;
   const expectedGuests=today?.data.counts.inHouseGuests??nationalities.totalGuests??result.data.guests.length;
   const dobSnapshot=await getCloudbedsDobSnapshot({date:result.data.date,horizonEnd:result.data.birthdayHorizonEnd,fallbackGuests:result.data.guests,expectedGuests});
-  const guestDataCoverage=calculateGuestDataCoverage({guests:dobSnapshot.roster.guests,nationalities,expectedGuests,dobSourceAvailable:dobSnapshot.roster.diagnostics.sourceObserved});
+  const guestDataCoverage=calculateGuestDataCoverage({guests:dobSnapshot.roster.guests,nationalities,expectedGuests,dobSourceAvailable:dobSnapshot.roster.diagnostics.sourceObserved,serviceDate:result.data.date});
   const guestDataControl=today&&nationality?await syncGuestDataCompletenessControl({date:today.data.date,coverage:guestDataCoverage}).catch(()=>null):null;
 
   const dobByGuest=new Map([...dobSnapshot.birthdays.guests,...dobSnapshot.roster.guests].map(guest=>[dobGuestKey(guest),guest] as const));

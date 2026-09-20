@@ -12,6 +12,7 @@ export type GuestDataCoverage={
   expectedGuests:number;
   profileRecords:number;
   profileMissing:number;
+  populationComplete:boolean;
   countryKnown:number;
   countryUnknown:number;
   dobKnown:number;
@@ -28,15 +29,40 @@ export type GuestDataCompletenessControl={
   coverage:GuestDataCoverage;
 };
 
-const currentInHouse=(guest:CloudbedsGuestIntelligence["guests"][number])=>{
+const dateOnly=(value:string|null|undefined)=>value&&/^\d{4}-\d{2}-\d{2}/.test(value)?value.slice(0,10):null;
+
+const currentInHouse=(guest:CloudbedsGuestIntelligence["guests"][number],serviceDate?:string)=>{
   const status=guest.status.trim().toLowerCase().replaceAll("-","_").replaceAll(" ","_");
-  return["checked_in","in_house","inhouse"].includes(status);
+  if(!["checked_in","in_house","inhouse"].includes(status))return false;
+  if(!serviceDate)return true;
+  const checkIn=dateOnly(guest.checkIn),checkOut=dateOnly(guest.checkOut);
+  if(checkIn&&checkIn>serviceDate)return false;
+  // Cloudbeds checkout dates are exclusive for the occupied-stay population.
+  // This also prevents an extension's prior reservation segment from being
+  // counted alongside the segment that begins on the handoff date.
+  if(checkOut&&checkOut<=serviceDate)return false;
+  return true;
 };
 
-export function calculateGuestDataCoverage(input:{guests:CloudbedsGuestIntelligence["guests"];nationalities:GuestNationalitySummary;expectedGuests:number;dobSourceAvailable?:boolean}):GuestDataCoverage{
+function reconcileRelevantGuestProfiles(guests:CloudbedsGuestIntelligence["guests"],serviceDate?:string){
+  const profiles=new Map<string,CloudbedsGuestIntelligence["guests"][number]>();
+  for(const [index,guest] of guests.entries()){
+    if(!currentInHouse(guest,serviceDate))continue;
+    const normalizedName=guest.guestName.trim().toLowerCase().replace(/\s+/g," ");
+    const key=guest.guestID?`g:${guest.guestID}`:`r:${guest.reservationID}:${normalizedName||index}`;
+    const prior=profiles.get(key);
+    // Duplicate source rows represent one guest. Preserve the strongest DOB
+    // evidence instead of allowing a blank duplicate to erase it.
+    profiles.set(key,prior?{...prior,...guest,birthDate:guest.birthDate||prior.birthDate}:guest);
+  }
+  return[...profiles.values()];
+}
+
+export function calculateGuestDataCoverage(input:{guests:CloudbedsGuestIntelligence["guests"];nationalities:GuestNationalitySummary;expectedGuests:number;dobSourceAvailable?:boolean;serviceDate?:string}):GuestDataCoverage{
   const expectedGuests=Math.max(0,Math.round(Number.isFinite(input.expectedGuests)?input.expectedGuests:0));
-  const currentProfiles=input.guests.filter(currentInHouse);
+  const currentProfiles=reconcileRelevantGuestProfiles(input.guests,input.serviceDate);
   const profileRecords=Math.min(expectedGuests,currentProfiles.length);
+  const populationComplete=currentProfiles.length===expectedGuests;
   const countryKnown=Math.min(expectedGuests,Math.max(0,input.nationalities.representedGuests));
   const dobKnown=Math.min(expectedGuests,currentProfiles.filter(guest=>Boolean(guest.birthDate)).length);
   // Reservation lists do not always include DOB. If we can successfully read Cloudbeds guest
@@ -47,12 +73,13 @@ export function calculateGuestDataCoverage(input:{guests:CloudbedsGuestIntellige
     expectedGuests,
     profileRecords,
     profileMissing:Math.max(0,expectedGuests-profileRecords),
+    populationComplete,
     countryKnown,
     countryUnknown:Math.max(0,expectedGuests-countryKnown),
     dobKnown,
     dobUnknown,
     dobCoverageStatus,
-    birthdayAlertsComplete:dobUnknown===null?null:dobUnknown===0,
+    birthdayAlertsComplete:dobUnknown===null?null:populationComplete&&dobUnknown===0,
   };
 }
 
@@ -141,6 +168,6 @@ export async function refreshGuestDataCompletenessControl(force=false):Promise<G
     getCanonicalCloudbedsNationalities(force),
     getCanonicalCloudbedsToday(force),
   ]);
-  const coverage=calculateGuestDataCoverage({guests:guests.data.guests,nationalities:nationality.data.nationalities,expectedGuests:today.data.counts.inHouseGuests});
+  const coverage=calculateGuestDataCoverage({guests:guests.data.guests,nationalities:nationality.data.nationalities,expectedGuests:today.data.counts.inHouseGuests,serviceDate:today.data.date});
   return syncGuestDataCompletenessControl({date:today.data.date,coverage});
 }
