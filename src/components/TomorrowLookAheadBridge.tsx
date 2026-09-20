@@ -4,6 +4,7 @@ import {createPortal} from "react-dom";
 import {useEffect,useMemo,useState} from "react";
 import {usePathname} from "next/navigation";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
+import {loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS} from "@/lib/overview-guest-intelligence-client";
 
 type BirthdayGuest={
  reservationID:string;
@@ -73,12 +74,8 @@ export function TomorrowLookAheadBridge(){
  useEffect(()=>{
   if(pathname!=="/operations/overview")return;
   let active=true;
-  const load=()=>fetch("/api/integrations/cloudbeds/guest-intelligence",{cache:"no-store"}).then(async response=>{
-   const body=await response.json() as GuestIntel|{ok:false};
-   if(!response.ok||!body.ok)throw new Error("guest-intelligence");
-   return body as GuestIntel;
-  }).then(body=>{if(active){setGuestIntel(body);setGuestFailed(false);}}).catch(()=>{if(active){setGuestIntel(null);setGuestFailed(true);}});
-  void load();const timer=window.setInterval(()=>void load(),60000);return()=>{active=false;window.clearInterval(timer);};
+  const load=()=>loadOverviewGuestIntelligence<GuestIntel>().then(body=>{if(active){setGuestIntel(body);setGuestFailed(false);}}).catch(()=>{if(active)setGuestFailed(true)});
+  void load();const timer=window.setInterval(()=>void load(),OVERVIEW_DOB_REFRESH_MS);return()=>{active=false;window.clearInterval(timer);};
  },[pathname]);
 
  const baseDate=guestIntel?.date||mexicoCityDate();
