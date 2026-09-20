@@ -35,7 +35,14 @@ test('event plan saves shared departmental execution and retains it after refres
  await second.getByLabel('Required outcome').fill('Review uploaded assets');
  await second.getByRole('checkbox',{name:/Capture and upload approved event assets/}).check();
  await editor.getByLabel('Guest experience standards').fill('Every guest can join');
- await editor.getByLabel('What worked?').fill('Synthetic observation');
+ const targets=page.getByRole('region',{name:'Event success targets'});
+ await targets.getByRole('button',{name:'Add success target'}).click();
+ await targets.getByLabel('Target name').fill('Attendance');
+ await targets.getByLabel('Target value').fill('40');
+ await targets.getByLabel('Unit').fill('guests');
+ await targets.getByLabel('Success threshold').fill('At least 40');
+ await targets.getByLabel('Planning assumptions').fill('Dry weather');
+ await expect(editor.getByLabel('What worked?')).toHaveCount(0);
  await page.getByRole('button',{name:'Save draft',exact:true}).click();
  await expect(page.getByRole('status').filter({hasText:'Event plan saved'})).toBeVisible();
  const saved=()=>read().then(r=>r.state.eventPlans.find(p=>p.eventId===id));
@@ -63,7 +70,7 @@ test('event plan saves shared departmental execution and retains it after refres
   await page.screenshot({path:`artifacts/ex20-editor-${width}.png`});
  }
  await page.setViewportSize({width:1440,height:1000});
- await expect(editor.getByLabel('What worked?')).toHaveValue('Synthetic observation');
+ await expect(targets.getByLabel('Target value')).toHaveValue('40');
  await page.getByRole('button',{name:'Publish event plan',exact:true}).click();
  await expect(page.getByRole('status').filter({hasText:'Event plan saved'})).toBeVisible();
  await expect.poll(async()=>(await read()).state.calendarEvents.find(e=>e.id===id)?.status).toBe('PUBLISHED');
@@ -87,6 +94,18 @@ test('event plan saves shared departmental execution and retains it after refres
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.goto(`/operations/events/${id}`);
  await expect(page.getByRole('region',{name:'Master execution plan'})).toContainText('Synthetic capture owner');
+ const results=page.getByRole('region',{name:'Event results'});
+ await expect(results).toContainText('Attendance');
+ await results.getByLabel('Actual',{exact:true}).fill('35');
+ await results.getByLabel('Explanation').fill('Rain reduced walk-ins');
+ await results.getByLabel('What worked?').fill('Synthetic observation');
+ await page.getByRole('button',{name:'Save event results'}).click();
+ await expect(page.getByRole('status').filter({hasText:'Results saved'})).toBeVisible();
+ await page.reload();
+ await expect(results.getByLabel('Actual',{exact:true})).toHaveValue('35');
+ await expect(results.getByLabel('Explanation')).toHaveValue('Rain reduced walk-ins');
+ await expect(results.getByLabel('What worked?')).toHaveValue('Synthetic observation');
+ await expect(page.getByRole('region',{name:'Master execution plan'})).toContainText('Target value: 40 guests');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  const user=await page.request.post('/api/auth/users',{data:{displayName:'Synthetic event reader',userCode:'87',pin:'7755',role:'Reception',permissions:['EVENTS_VIEW','HOUSE_OVERVIEW_VIEW'],properties:['8335835769864192']}});
  expect(user.ok(),await user.text()).toBe(true);
@@ -98,6 +117,8 @@ test('event plan saves shared departmental execution and retains it after refres
   await readerContext.addCookies([{name:'houseos_session',value:readerToken,url:'http://127.0.0.1:3000',httpOnly:true,sameSite:'Lax'}]);
   await reader.goto(`/operations/events/${id}`);
   await expect(reader.getByRole('region',{name:'Master execution plan'})).toContainText('Synthetic capture owner');
+  await expect(reader.getByRole('region',{name:'Event results'})).toContainText('Rain reduced walk-ins');
+  await expect(reader.getByRole('button',{name:'Save event results'})).toHaveCount(0);
   await expect(reader.getByRole('button',{name:'Add departmental action'})).toHaveCount(0);
   await reader.reload();
   await expect(reader.getByRole('region',{name:'Master execution plan'})).toContainText('Review uploaded assets');

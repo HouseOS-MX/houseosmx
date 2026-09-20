@@ -29,3 +29,7 @@ export function measureActual(measure:EventSuccessMeasure,performance:EventPerfo
  if(measure.metric==='averageGuestSpend')return performance.eventRevenue!==undefined&&performance.participants!==undefined&&performance.participants>0?performance.eventRevenue/performance.participants:undefined;
  return measure.actual;
 }
+
+export type EventPlanningMeasurePatch=Pick<EventSuccessMeasure,'name'|'unit'|'metric'|'target'|'successThreshold'|'planningAssumptions'>;
+export function updatePlanningMeasure(measure:EventSuccessMeasure,patch:Partial<EventPlanningMeasurePatch>):EventSuccessMeasure{return{...measure,...patch};}
+export function updateResultMeasure(measure:EventSuccessMeasure,patch:Pick<Partial<EventSuccessMeasure>,'actual'|'explanation'>):EventSuccessMeasure{return{...measure,...patch};}
