@@ -328,4 +328,3 @@ test.describe.serial("House OS canonical operating loop",()=>{
     await expect(page.getByRole("region",{name:"Event results"})).toContainText("Planned: 40 guests");
   });
 });
-

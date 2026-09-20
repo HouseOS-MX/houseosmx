@@ -31,4 +31,3 @@ describe("Event Command Event Overview",()=>{
     expect(occurrence).toMatchObject({activityStandardId:v1.id,activityStandardVersion:1});expect(value).toContain("Pinned intention v1");expect(value).toContain("40");expect(value).not.toContain("Pinned intention v2");expect(value).not.toContain("60");
   });
 });
-

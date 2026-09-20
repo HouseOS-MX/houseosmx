@@ -13,4 +13,3 @@
 @media(max-width:780px){.tool-card{grid-column:span 12!important}.foundation-flow{grid-template-columns:1fr}.coverage-strip,.report-kpis,.export-grid{grid-template-columns:1fr 1fr}.calendar-row{grid-template-columns:70px 1fr}.calendar-row>:nth-child(3),.calendar-row>:nth-child(4){display:none}.kanban{grid-template-columns:1fr}.consequence-grid,.event-command-brief{grid-template-columns:1fr}.event-command-targets{grid-column:auto}.event-command-target{grid-template-columns:1fr 1fr}.tools-topline{align-items:flex-start;flex-direction:column}}
 @media(max-width:520px){.event-command-target{grid-template-columns:1fr}}
 @media print{.sidebar,.topbar,.tool-tabs,.no-print,.btn{display:none!important}.app-shell{display:block}.page{padding:0!important;max-width:none}.card{box-shadow:none;break-inside:avoid}.report-print-title{display:block!important}}
-

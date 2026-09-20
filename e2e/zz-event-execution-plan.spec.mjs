@@ -153,4 +153,3 @@ test('event plan saves shared departmental execution and retains it after refres
  }finally{await readerContext.close()}
  // This runner owns a disposable local SQLite database; no hosted data is used.
 });
-

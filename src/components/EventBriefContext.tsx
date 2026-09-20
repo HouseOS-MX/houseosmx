@@ -18,4 +18,3 @@ export function EventBriefContext({plan}:{plan:EventPlan}){
     </div>
   </section>;
 }
-
