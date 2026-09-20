@@ -4,8 +4,6 @@ import type {EventPlan,EventDepartmentWork} from '@/domain/tools';
 import {eventDepartments,eventPhases,unresolvedDependencies,updatePlanningMeasure} from '@/domain/event-execution-plan';
 
 const phases={BEFORE:'Before',DURING:'During',AFTER:'After'};
-const lines=(value:string)=>value.split('\n').map(s=>s.trim()).filter(Boolean);
-
 export function EventPlanningTargets({plan,onChange}:{plan:EventPlan;onChange?:(plan:EventPlan)=>void}){
  const editable=Boolean(onChange),measures=plan.successMeasures||[];
  const change=(id:string,patch:Parameters<typeof updatePlanningMeasure>[1])=>onChange?.({...plan,successMeasures:measures.map(measure=>measure.id===id?updatePlanningMeasure(measure,patch):measure)});
@@ -63,7 +61,5 @@ export function EventExecutionPlan({plan,onChange}:{plan:EventPlan;onChange?:(pl
    {pending.length>0&&<p role="status">Dependency not complete: {pending.map(id=>rows.find(r=>r.id===id)?.task||'Missing action').join('; ')}. {row.status==='DONE'?'Recorded DONE does not establish dependent readiness.':''}</p>}
    {editable&&<button type="button" className="btn" disabled={rows.some(r=>r.dependencyIds?.includes(row.id))} onClick={()=>onChange?.({...plan,departmentWork:rows.filter(r=>r.id!==row.id)})}>Remove action</button>}
   </article>})}
-  {(['experienceStandards','antiStandards','decisionRules'] as const).map((key,i)=><div key={key}><h4>{['Guest experience standards','What this event must not become','Decision rules'][i]}</h4>{editable?<textarea aria-label={['Guest experience standards','What this event must not become','Decision rules'][i]} value={(plan[key]||[]).join('\n')} onChange={e=>onChange?.({...plan,[key]:lines(e.target.value)})}/>:<ul>{(plan[key]||[]).map((s,i)=><li key={i}>{s}</li>)}</ul>}</div>)}
-  <EventPlanningTargets plan={plan} onChange={onChange}/>
  </section>;
 }

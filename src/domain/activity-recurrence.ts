@@ -1,4 +1,5 @@
 import type {ActivityRecurrenceSeries,CalendarEvent,EventDepartmentWork,EventPlan,StandardTemplateDefinition,ToolsState} from "@/domain/tools";
+import {occurrenceMeasures} from "@/domain/event-brief";
 
 export const ACTIVITY_RECURRENCE_HORIZON_DAYS=84;
 
@@ -52,7 +53,7 @@ function planFromStandard(eventId:string,standard:StandardTemplateDefinition,exi
   const definition=standard.activityDefinition!;
   const oldWork=existing?.departmentWork||[];
   const departmentWork:EventDepartmentWork[]=definition.departmentWork.map((row,index)=>{const prior=oldWork.find(item=>item.department===row.department&&item.task===row.task);return{...row,id:prior?.id||`work-${eventId}-${index}-${safeId(row.task)}`,status:prior?.status||"OPEN"};});
-  return{id:existing?.id||`plan-${eventId}`,eventId,status:"PUBLISHED",intention:definition.intention,guestPromise:definition.guestPromise,dependencies:[...definition.dependencies],contingencies:[...definition.contingencies],contentCapture:[...definition.contentCapture],closeConditions:[...definition.closeConditions],notes:definition.notes,departmentWork,performance:{capacity:definition.capacity,ticketPrice:definition.ticketPrice,...(existing?.performance||{})},activityStandardId:standard.id,activityStandardVersion:standard.version};
+  return{id:existing?.id||`plan-${eventId}`,eventId,status:"PUBLISHED",intention:definition.intention,guestPromise:definition.guestPromise,propertyExpression:definition.propertyExpression||"",experienceStandards:[...(definition.experienceStandards||[])],antiStandards:[...(definition.antiStandards||[])],decisionRules:[...(definition.decisionRules||[])],successMeasures:occurrenceMeasures(definition,existing),dependencies:[...definition.dependencies],contingencies:[...definition.contingencies],contentCapture:[...definition.contentCapture],closeConditions:[...definition.closeConditions],notes:definition.notes,departmentWork,performance:{capacity:definition.capacity,ticketPrice:definition.ticketPrice,...(existing?.performance||{})},activityStandardId:standard.id,activityStandardVersion:standard.version};
 }
 
 function eventFromStandard(series:ActivityRecurrenceSeries,date:string,standard:StandardTemplateDefinition,existing?:CalendarEvent):CalendarEvent{

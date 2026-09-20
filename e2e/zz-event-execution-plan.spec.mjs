@@ -12,6 +12,14 @@ test('event plan saves shared departmental execution and retains it after refres
  const event={id,title:'Synthetic master plan',type:'EVENT',date:'2026-09-20',start:'19:00',end:'23:00',location:'Synthetic',owner:'Synthetic lead',status:'DRAFT',guestFacing:false};
  const seeded=await page.request.put('/api/shared/tools',{data:{expectedRevision:before.revision,state:{...before.state,calendarEvents:[...before.state.calendarEvents,event]}}});expect(seeded.ok(),await seeded.text()).toBe(true);
  await page.reload();await page.locator('.tool-toolbar-left select').selectOption(id);
+ const briefHeadings=page.locator('[data-brief-section] > header h3');
+ await expect(briefHeadings).toHaveText(['Intention','What this event must not become','What makes this activity uniquely Apapacho','Decision Rules','Targets','Master Execution Plan']);
+ await page.getByLabel('Intention',{exact:true}).fill('Create a welcoming shared night');
+ await page.getByLabel('Guest promise',{exact:true}).fill('Every guest can join safely');
+ await page.getByLabel('What this event must not become').fill('A generic nightclub');
+ await page.getByLabel('Apapacho expression').fill('Hosted with personal Apapacho warmth');
+ await page.getByLabel('Guest experience standards').fill('Every guest receives a personal introduction');
+ await page.getByLabel('Decision rules').fill('Pause admission at safe capacity');
  const editor=page.getByRole('region',{name:'Master execution plan'});
  await editor.getByLabel('Department view').selectOption('Bar');
  await editor.getByLabel('Phase view').selectOption('DURING');
@@ -34,7 +42,6 @@ test('event plan saves shared departmental execution and retains it after refres
  await expect(second.getByLabel('Required outcome')).toBeFocused();
  await second.getByLabel('Required outcome').fill('Review uploaded assets');
  await second.getByRole('checkbox',{name:/Capture and upload approved event assets/}).check();
- await editor.getByLabel('Guest experience standards').fill('Every guest can join');
  const targets=page.getByRole('region',{name:'Event success targets'});
  await targets.getByRole('button',{name:'Add success target'}).click();
  await targets.getByLabel('Target name').fill('Attendance');
@@ -48,6 +55,10 @@ test('event plan saves shared departmental execution and retains it after refres
  const saved=()=>read().then(r=>r.state.eventPlans.find(p=>p.eventId===id));
  await expect.poll(async()=>(await saved())?.departmentWork?.[0]?.owner).toBe('Synthetic capture owner');
  await page.reload();await page.locator('.tool-toolbar-left select').selectOption(id);
+ await expect(page.getByLabel('Intention',{exact:true})).toHaveValue('Create a welcoming shared night');
+ await expect(page.getByLabel('What this event must not become')).toHaveValue('A generic nightclub');
+ await expect(page.getByLabel('Apapacho expression')).toHaveValue('Hosted with personal Apapacho warmth');
+ await expect(page.getByLabel('Decision rules')).toHaveValue('Pause admission at safe capacity');
  await expect(action.getByLabel('Required outcome')).toHaveValue('Capture and upload approved event assets');
  await expect(action.getByLabel('Workstream',{exact:true})).toHaveValue('Content capture');
  await expect(action.getByLabel('Workstream owner',{exact:true})).toHaveValue('Synthetic marketing lead');
@@ -93,6 +104,9 @@ test('event plan saves shared departmental execution and retains it after refres
  await expect(page.locator('[data-wave2-host] table tbody tr').first()).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.goto(`/operations/events/${id}`);
+ const context=page.getByRole('region',{name:'Published planning context'});
+ await expect(context).toContainText('Hosted with personal Apapacho warmth');
+ await expect(context).toContainText('Pause admission at safe capacity');
  await expect(page.getByRole('region',{name:'Master execution plan'})).toContainText('Synthetic capture owner');
  const results=page.getByRole('region',{name:'Event results'});
  await expect(results).toContainText('Attendance');
@@ -105,7 +119,7 @@ test('event plan saves shared departmental execution and retains it after refres
  await expect(results.getByLabel('Actual',{exact:true})).toHaveValue('35');
  await expect(results.getByLabel('Explanation')).toHaveValue('Rain reduced walk-ins');
  await expect(results.getByLabel('What worked?')).toHaveValue('Synthetic observation');
- await expect(page.getByRole('region',{name:'Master execution plan'})).toContainText('Target value: 40 guests');
+ await expect(results).toContainText('Planned: 40 guests');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  const user=await page.request.post('/api/auth/users',{data:{displayName:'Synthetic event reader',userCode:'87',pin:'7755',role:'Reception',permissions:['EVENTS_VIEW','HOUSE_OVERVIEW_VIEW'],properties:['8335835769864192']}});
  expect(user.ok(),await user.text()).toBe(true);
@@ -116,6 +130,7 @@ test('event plan saves shared departmental execution and retains it after refres
   const readerToken=signed.headers()['set-cookie']?.match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];expect(readerToken).toBeTruthy();
   await readerContext.addCookies([{name:'houseos_session',value:readerToken,url:'http://127.0.0.1:3000',httpOnly:true,sameSite:'Lax'}]);
   await reader.goto(`/operations/events/${id}`);
+  await expect(reader.getByRole('region',{name:'Published planning context'})).toContainText('A generic nightclub');
   await expect(reader.getByRole('region',{name:'Master execution plan'})).toContainText('Synthetic capture owner');
   await expect(reader.getByRole('region',{name:'Event results'})).toContainText('Rain reduced walk-ins');
   await expect(reader.getByRole('button',{name:'Save event results'})).toHaveCount(0);
