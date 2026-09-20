@@ -8,9 +8,12 @@ const LOOKUP_GAP_MS=120;
 
 type Row=Record<string,unknown>;
 type CachedDob={expires:number;birthDate:string|null;sourceObserved:boolean};
-export type DobDiagnostics={candidates:number;profileLookups:number;profileSuccesses:number;datesFound:number;lookupFailures:number;sourceObserved:boolean};
+export type DobEvidence="DOB_PRESENT"|"DOB_ABSENT_CONFIRMED"|"UNCONFIRMED";
+export type DobDiagnostics={candidates:number;profileLookups:number;profileSuccesses:number;datesFound:number;lookupFailures:number;sourceObserved:boolean;unresolved?:number;complete?:boolean};
+export type DobEnrichmentResult={guests:GuestSignal[];diagnostics:DobDiagnostics;evidence:Record<string,DobEvidence>};
 
 const cache=new Map<string,CachedDob>();
+const inFlight=new Map<string,Promise<CachedDob>>();
 const rec=(value:unknown):Row|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as Row:null;
 const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 const normalizeKey=(value:string)=>value.toLowerCase().replaceAll("_","").replaceAll("-","");
@@ -43,7 +46,7 @@ export function extractDobFromPayload(payload:unknown,guestID?:string|null):stri
   for(const nested of Object.values(row))if(nested&&typeof nested==="object"){const found=search(nested,depth+1,preferTarget);if(found)return found}
   return null;
  };
- return search(payload,0,Boolean(target))||search(payload,0,false);
+ return target?search(payload,0,true):search(payload,0,false);
 }
 
 async function request(endpoint:string,params:Record<string,string|number|boolean>){
@@ -61,17 +64,24 @@ async function request(endpoint:string,params:Record<string,string|number|boolea
 }
 
 async function lookupDob(guest:Pick<GuestSignal,"guestID"|"reservationID">):Promise<CachedDob>{
- const cacheKey=guest.guestID?`g:${guest.guestID}`:guest.reservationID?`r:${guest.reservationID}`:"";
+ // A reservation may contain multiple guests. Without a guest id we cannot safely
+ // attribute the first DOB in a reservation payload to a specific person.
+ const cacheKey=guest.guestID?`g:${guest.guestID}`:"";
  if(!cacheKey)return{expires:Date.now()+CACHE_MS,birthDate:null,sourceObserved:false};
  const cached=cache.get(cacheKey);if(cached&&cached.expires>Date.now())return cached;
- let sourceObserved=false,birthDate:string|null=null;
- if(guest.guestID){
-  try{const payload=await request("getGuest",{propertyID:PROPERTY_ID,guestID:guest.guestID,includeGuestRequirements:false});sourceObserved=true;birthDate=extractDobFromPayload(payload,guest.guestID)}catch{}
- }
- if(!birthDate&&guest.reservationID){
-  try{const payload=await request("getReservation",{propertyID:PROPERTY_ID,reservationID:guest.reservationID,includeGuestRequirements:false});sourceObserved=true;birthDate=extractDobFromPayload(payload,guest.guestID)}catch{}
- }
- const value={expires:Date.now()+CACHE_MS,birthDate,sourceObserved};cache.set(cacheKey,value);return value;
+ const pending=inFlight.get(cacheKey);if(pending)return pending;
+ const work=(async()=>{let sourceObserved=false,birthDate:string|null=null;
+  try{const payload=await request("getGuest",{propertyID:PROPERTY_ID,guestID:guest.guestID!,includeGuestRequirements:false});sourceObserved=true;birthDate=extractDobFromPayload(payload,guest.guestID)}catch{}
+  if(!birthDate&&guest.reservationID){
+   try{const payload=await request("getReservation",{propertyID:PROPERTY_ID,reservationID:guest.reservationID,includeGuestRequirements:false});sourceObserved=true;birthDate=extractDobFromPayload(payload,guest.guestID)}catch{}
+  }
+  const value={expires:Date.now()+CACHE_MS,birthDate,sourceObserved};
+  // Cache positive observations and confirmed absence. A failed lookup is not a
+  // confirmed negative and must remain retryable.
+  if(sourceObserved)cache.set(cacheKey,value);
+  return value;
+ })();
+ inFlight.set(cacheKey,work);try{return await work}finally{if(inFlight.get(cacheKey)===work)inFlight.delete(cacheKey)}
 }
 
 async function mapWithConcurrency<T,R>(items:T[],limit:number,fn:(item:T,index:number)=>Promise<R>):Promise<R[]>{
@@ -80,14 +90,22 @@ async function mapWithConcurrency<T,R>(items:T[],limit:number,fn:(item:T,index:n
  await Promise.all(workers);return output;
 }
 
-export async function enrichCloudbedsGuestDobs(guests:GuestSignal[]):Promise<{guests:GuestSignal[];diagnostics:DobDiagnostics}>{
+// Guest id is stable across extensions and split/multi-room reservations. Fall
+// back to reservation + name only where Cloudbeds has supplied no guest id.
+export const dobGuestKey=(guest:Pick<GuestSignal,"reservationID"|"guestID"|"guestName">)=>guest.guestID?`g:${guest.guestID}`:`r:${guest.reservationID}:${guest.guestName.trim().toLowerCase()}`;
+
+export async function enrichCloudbedsGuestDobs(guests:GuestSignal[]):Promise<DobEnrichmentResult>{
  const missing=guests.map((guest,index)=>({guest,index})).filter(({guest})=>!guest.birthDate&&(guest.guestID||guest.reservationID));
  let profileLookups=0,profileSuccesses=0,datesFound=0,lookupFailures=0;
  const patches=await mapWithConcurrency(missing,LOOKUP_CONCURRENCY,async({guest,index})=>{
   profileLookups+=1;
-  try{const result=await lookupDob(guest);if(result.sourceObserved)profileSuccesses+=1;if(result.birthDate)datesFound+=1;return{index,birthDate:result.birthDate}}catch{lookupFailures+=1;return{index,birthDate:null}}
+  try{const result=await lookupDob(guest);if(result.sourceObserved)profileSuccesses+=1;else lookupFailures+=1;if(result.birthDate)datesFound+=1;return{index,birthDate:result.birthDate,sourceObserved:result.sourceObserved}}catch{lookupFailures+=1;return{index,birthDate:null,sourceObserved:false}}
  });
  const enriched=[...guests];
  for(const patch of patches)if(patch.birthDate)enriched[patch.index]={...enriched[patch.index],birthDate:patch.birthDate};
- return{guests:enriched,diagnostics:{candidates:missing.length,profileLookups,profileSuccesses,datesFound,lookupFailures,sourceObserved:profileSuccesses>0||guests.some(guest=>Boolean(guest.birthDate))}};
+ const patchByIndex=new Map(patches.map(patch=>[patch.index,patch]));
+ const evidence:Record<string,DobEvidence>={};
+ enriched.forEach((guest,index)=>{const patch=patchByIndex.get(index);evidence[dobGuestKey(guest)]=guest.birthDate?"DOB_PRESENT":patch?.sourceObserved?"DOB_ABSENT_CONFIRMED":"UNCONFIRMED"});
+ const unresolved=Object.values(evidence).filter(value=>value==="UNCONFIRMED").length;
+ return{guests:enriched,evidence,diagnostics:{candidates:missing.length,profileLookups,profileSuccesses,datesFound,lookupFailures,sourceObserved:profileSuccesses>0||guests.some(guest=>Boolean(guest.birthDate)),unresolved,complete:unresolved===0}};
 }

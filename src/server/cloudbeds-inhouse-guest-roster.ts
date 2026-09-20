@@ -1,4 +1,4 @@
-import {enrichCloudbedsGuestDobs,type DobDiagnostics} from "@/server/cloudbeds-dob";
+import {dobGuestKey,enrichCloudbedsGuestDobs,type DobDiagnostics,type DobEvidence} from "@/server/cloudbeds-dob";
 import type {GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
@@ -13,6 +13,7 @@ export type InHouseGuestRosterDiagnostics={
  dob:DobDiagnostics;
 };
 export type InHouseGuestRosterResult={guests:GuestSignal[];diagnostics:InHouseGuestRosterDiagnostics};
+export type InHouseGuestRosterEvidence=InHouseGuestRosterResult&{evidence:Record<string,DobEvidence>;populationComplete:boolean};
 
 const rec=(value:unknown):Row|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as Row:null;
 const str=(row:Row|null,keys:string[])=>{if(!row)return null;for(const key of keys){const value=row[key];if(typeof value==="string"&&value.trim())return value.trim();if(typeof value==="number"&&Number.isFinite(value))return String(value)}return null};
@@ -41,6 +42,16 @@ async function request(endpoint:string,params:Record<string,string|number|boolea
   }finally{clearTimeout(timer)}
  }
  throw new Error(`Cloudbeds ${endpoint} failed (${lastStatus||"unknown"}).`);
+}
+
+async function requestAllGuests(params:Record<string,string|number|boolean>){
+ const found:Row[]=[];const seen=new Set<string>();
+ for(let pageNumber=1;pageNumber<=5;pageNumber++){
+  const batch=listRows(await request("getGuestsByFilter",{...params,pageNumber,pageSize:100}));let added=0;
+  for(const row of batch){const key=str(row,["guestID","guestId","id"])||`${str(row,["reservationID","reservationId"])||"unknown"}:${guestName(row).toLowerCase()}`;if(seen.has(key))continue;seen.add(key);found.push(row);added++}
+  if(batch.length<100||added===0)break;
+ }
+ return found;
 }
 
 function currentFallbackGuests(guests:GuestSignal[],date:string){
@@ -82,16 +93,17 @@ function mergeWithFallback(roster:GuestSignal[],fallback:GuestSignal[]){
 
 function dedupe(guests:GuestSignal[]){const seen=new Set<string>();return guests.filter((guest,index)=>{const key=guest.guestID?`g:${guest.guestID}`:`r:${guest.reservationID}:${guest.guestName.toLowerCase()}:${index}`;if(seen.has(key))return false;seen.add(key);return true});}
 
-export async function getCloudbedsInHouseGuestRoster(fallbackGuests:GuestSignal[],date:string):Promise<InHouseGuestRosterResult>{
+export async function getCloudbedsInHouseGuestRoster(fallbackGuests:GuestSignal[],date:string,expectedGuests?:number):Promise<InHouseGuestRosterEvidence>{
  const fallback=currentFallbackGuests(fallbackGuests,date);
  let source:InHouseGuestRosterDiagnostics["source"]="canonical-fallback",roster:GuestSignal[]=[];
  try{
-  const payload=await request("getGuestsByFilter",{propertyIDs:PROPERTY_ID,status:"in_house"});
-  const rows=listRows(payload);if(rows.length){source="getGuestsByFilter";roster=rows.map(rowSignal)}
+  const rows=await requestAllGuests({propertyIDs:PROPERTY_ID,status:"in_house"});if(rows.length){source="getGuestsByFilter";roster=rows.map(rowSignal)}
  }catch{}
  if(!roster.length)roster=fallback;
  roster=dedupe(mergeWithFallback(roster,fallback));
- const fallbackDiagnostics:DobDiagnostics={candidates:0,profileLookups:0,profileSuccesses:0,datesFound:0,lookupFailures:0,sourceObserved:roster.some(guest=>Boolean(guest.birthDate))};
- const dob=await enrichCloudbedsGuestDobs(roster).catch(()=>({guests:roster,diagnostics:fallbackDiagnostics}));
- return{guests:dob.guests,diagnostics:{source,rosterRows:roster.length,fallbackRows:fallback.length,mergedRows:dob.guests.length,dob:dob.diagnostics}};
+ const fallbackEvidence=Object.fromEntries(roster.map(guest=>[dobGuestKey(guest),guest.birthDate?"DOB_PRESENT":"UNCONFIRMED"] satisfies [string,DobEvidence]));
+ const fallbackDiagnostics:DobDiagnostics={candidates:0,profileLookups:0,profileSuccesses:0,datesFound:0,lookupFailures:roster.filter(guest=>!guest.birthDate).length,sourceObserved:roster.some(guest=>Boolean(guest.birthDate)),unresolved:roster.filter(guest=>!guest.birthDate).length,complete:roster.every(guest=>Boolean(guest.birthDate))};
+ const dob=await enrichCloudbedsGuestDobs(roster).catch(()=>({guests:roster,diagnostics:fallbackDiagnostics,evidence:fallbackEvidence}));
+ const populationComplete=source==="getGuestsByFilter"&&(expectedGuests===undefined||dob.guests.length===expectedGuests);
+ return{guests:dob.guests,evidence:dob.evidence,populationComplete,diagnostics:{source,rosterRows:roster.length,fallbackRows:fallback.length,mergedRows:dob.guests.length,dob:dob.diagnostics}};
 }

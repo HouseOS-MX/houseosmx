@@ -1,0 +1,50 @@
+import {beforeEach,describe,expect,it,vi} from "vitest";
+import type {GuestSignal} from "@/server/cloudbeds-guest-intelligence";
+
+const mocks=vi.hoisted(()=>({document:null as null|{revision:number;state:any},roster:vi.fn(),horizon:vi.fn(),saves:0}));
+vi.mock("@/server/house-store",()=>({
+ getSharedDocument:vi.fn(async()=>mocks.document),
+ saveSharedDocument:vi.fn(async(_scope:string,state:any,revision:number)=>{if((mocks.document?.revision??0)!==revision)return{ok:false,current:mocks.document};mocks.saves++;mocks.document={revision:revision+1,state};return{ok:true,document:mocks.document}}),
+}));
+vi.mock("@/server/cloudbeds-inhouse-guest-roster",()=>({getCloudbedsInHouseGuestRoster:mocks.roster}));
+vi.mock("@/server/cloudbeds-birthday-horizon",()=>({getCloudbedsBirthdayHorizon:mocks.horizon}));
+
+const mark:GuestSignal={reservationID:"r-mark",guestID:"mark",guestName:"Mark Brandon Mediate",birthDate:"1990-09-20",checkIn:"2026-09-18",checkOut:"2026-09-22",status:"checked_in",birthdayToday:true,birthdayDate:"2026-09-20",birthdayInDays:0,balance:null,currency:null,stayCount:null,returning:null,lastStayDate:null,nationalityCode:null,nationalityName:null};
+const diagnostics={candidates:1,profileLookups:1,profileSuccesses:1,datesFound:1,lookupFailures:0,sourceObserved:true,unresolved:0,complete:true};
+const roster=()=>({guests:[mark],evidence:{"g:mark":"DOB_PRESENT"},populationComplete:true,diagnostics:{source:"getGuestsByFilter",rosterRows:1,fallbackRows:1,mergedRows:1,dob:diagnostics}});
+const horizon=()=>({guests:[mark],upcomingBirthdays:[mark],evidence:{"g:mark":"DOB_PRESENT"},populationComplete:true,diagnostics});
+const input={date:"2026-09-20",horizonEnd:"2026-09-26",fallbackGuests:[mark],expectedGuests:1};
+
+beforeEach(()=>{vi.resetModules();mocks.document=null;mocks.saves=0;mocks.roster.mockReset().mockResolvedValue(roster());mocks.horizon.mockReset().mockResolvedValue(horizon());});
+
+describe("canonical Cloudbeds DOB snapshot",()=>{
+ it("deduplicates simultaneous DOB refreshes",async()=>{
+  const {getCloudbedsDobSnapshot}=await import("@/server/cloudbeds-dob-snapshot");
+  const [a,b,c]=await Promise.all([getCloudbedsDobSnapshot(input),getCloudbedsDobSnapshot(input),getCloudbedsDobSnapshot(input)]);
+  expect([a.status,b.status,c.status]).toEqual(["COMPLETE","COMPLETE","COMPLETE"]);expect(mocks.roster).toHaveBeenCalledTimes(1);expect(mocks.horizon).toHaveBeenCalledTimes(1);expect(mocks.saves).toBe(1);
+ });
+
+ it("preserves persisted last-confirmed truth after timeout or source failure",async()=>{
+  const {getCloudbedsDobSnapshot}=await import("@/server/cloudbeds-dob-snapshot");
+  const confirmed=await getCloudbedsDobSnapshot(input);expect(confirmed.birthdays.upcomingBirthdays).toHaveLength(1);
+  mocks.roster.mockRejectedValue(new Error("timeout"));mocks.horizon.mockRejectedValue(new Error("timeout"));
+  const failed=await getCloudbedsDobSnapshot(input,true);
+  expect(failed.status).toBe("FAILED");expect(failed.birthdays.upcomingBirthdays).toMatchObject([{guestName:"Mark Brandon Mediate"}]);
+ });
+
+ it("rejects an older response when a newer canonical attempt has already won",async()=>{
+  let release!:(value:any)=>void;const gate=new Promise(resolve=>{release=resolve});mocks.roster.mockReturnValue(gate);mocks.horizon.mockReturnValue(gate);
+  const {getCloudbedsDobSnapshot}=await import("@/server/cloudbeds-dob-snapshot");const pending=getCloudbedsDobSnapshot(input,true);
+  await vi.waitFor(()=>expect(mocks.roster).toHaveBeenCalledTimes(1));
+  const newer={schemaVersion:1,date:input.date,horizonEnd:input.horizonEnd,lastAttemptAt:"2999-09-20T12:00:00.000Z",status:"COMPLETE",message:"newer",roster:{guests:[mark],quality:{status:"COMPLETE",expectedPopulation:1,observedPopulation:1,confirmedDobs:1,unresolved:0,populationComplete:true},diagnostics,confirmedAt:"2999-09-20T12:00:00.000Z"},birthdays:{guests:[mark],upcomingBirthdays:[mark],quality:{status:"COMPLETE",expectedPopulation:null,observedPopulation:1,confirmedDobs:1,unresolved:0,populationComplete:true},diagnostics,confirmedAt:"2999-09-20T12:00:00.000Z"}};
+  mocks.document={revision:9,state:newer};release(roster());
+  expect(await pending).toBe(newer);expect(mocks.saves).toBe(0);
+ });
+
+ it("persists recovery and serves it after a fresh module request",async()=>{
+  let module=await import("@/server/cloudbeds-dob-snapshot");await module.getCloudbedsDobSnapshot(input);
+  vi.resetModules();mocks.roster.mockClear();mocks.horizon.mockClear();module=await import("@/server/cloudbeds-dob-snapshot");
+  const recovered=await module.getCloudbedsDobSnapshot(input);
+  expect(recovered.status).toBe("COMPLETE");expect(recovered.birthdays.upcomingBirthdays).toHaveLength(1);expect(mocks.roster).not.toHaveBeenCalled();expect(mocks.horizon).not.toHaveBeenCalled();
+ });
+});

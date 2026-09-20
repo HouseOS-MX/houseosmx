@@ -1,5 +1,5 @@
 import {birthdayDateWithinStay,type GuestSignal} from "@/server/cloudbeds-guest-intelligence";
-import {enrichCloudbedsGuestDobs,type DobDiagnostics} from "@/server/cloudbeds-dob";
+import {dobGuestKey,enrichCloudbedsGuestDobs,type DobDiagnostics,type DobEvidence} from "@/server/cloudbeds-dob";
 
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -9,6 +9,8 @@ export type BirthdayHorizonResult={
  guests:GuestSignal[];
  upcomingBirthdays:GuestSignal[];
  diagnostics:DobDiagnostics;
+ evidence?:Record<string,DobEvidence>;
+ populationComplete?:true;
 };
 
 const rec=(value:unknown):Row|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as Row:null;
@@ -75,7 +77,7 @@ function normalizeReservation(reservation:Row,date:string,horizonEnd:string):Gue
  });
 }
 
-const dedupe=(items:GuestSignal[])=>{const seen=new Set<string>();return items.filter(item=>{const key=`${item.reservationID}:${item.guestID||item.guestName}`;if(seen.has(key))return false;seen.add(key);return true})};
+const dedupe=(items:GuestSignal[])=>{const merged=new Map<string,GuestSignal>();for(const item of items){const key=dobGuestKey(item),prior=merged.get(key);if(!prior){merged.set(key,item);continue}merged.set(key,{...prior,...item,reservationID:prior.reservationID,checkIn:[prior.checkIn,item.checkIn].filter((value):value is string=>Boolean(value)).sort()[0]??null,checkOut:[prior.checkOut,item.checkOut].filter((value):value is string=>Boolean(value)).sort().at(-1)??null,birthDate:item.birthDate||prior.birthDate});}return[...merged.values()]};
 
 async function request(params:Record<string,string|number|boolean>){
  const apiKey=(process.env.CLOUDBEDS_API_KEY||"").trim();
@@ -112,5 +114,5 @@ export async function getCloudbedsBirthdayHorizon(date:string,horizonEnd:string)
   return{...guest,birthdayDate,birthdayToday:birthdayDate===date,birthdayInDays:birthdayDate?daysBetween(date,birthdayDate):null};
  });
  const upcomingBirthdays=guests.filter(guest=>guest.birthdayDate!==null).sort((a,b)=>(a.birthdayDate||"").localeCompare(b.birthdayDate||"")||a.guestName.localeCompare(b.guestName));
- return{guests,upcomingBirthdays,diagnostics:enriched.diagnostics};
+ return{guests,upcomingBirthdays,diagnostics:enriched.diagnostics,evidence:enriched.evidence,populationComplete:true};
 }
