@@ -1,6 +1,8 @@
+import type {BarSourceState} from "@/domain/bar-source-state";
+
 export type FinancialCompleteness="COMPLETE"|"PARTIAL"|"UNAVAILABLE";
 export type FinancialSourceStatus="LIVE"|"PARTIAL"|"AUTH_REQUIRED"|"UNAVAILABLE";
-export type ParrotFinancialBasis="LIVE_INTRADAY"|"CLOSED_DAY_ARCHIVE"|"UNAVAILABLE";
+export type ParrotFinancialBasis="LIVE_INTRADAY"|"RETAINED_PROVISIONAL"|"CLOSED_DAY_ARCHIVE"|"UNAVAILABLE";
 
 export interface DailyFinancialFact{
   schemaVersion:1;
@@ -32,7 +34,7 @@ export interface DailyFinancialFact{
   };
   sources:{
     cloudbeds:{status:FinancialSourceStatus;message:string};
-    parrot:{status:FinancialSourceStatus;message:string;basis:ParrotFinancialBasis};
+    parrot:{status:FinancialSourceStatus;message:string;basis:ParrotFinancialBasis;sourceState?:BarSourceState};
   };
 }
 
@@ -57,6 +59,7 @@ type BuildDailyFinancialFactInput={
   parrot:null|{
     status:FinancialSourceStatus;
     basis:Exclude<ParrotFinancialBasis,"UNAVAILABLE">;
+    sourceState?:BarSourceState;
     message:string;
     revenue:number;
     grossSales:number;
@@ -102,7 +105,7 @@ export function buildDailyFinancialFact(input:BuildDailyFinancialFactInput):Dail
     costs:{cogs:null,cogsPct:null,grossMargin:null,grossMarginPct:null,status:"DEFERRED",reason:"COGS is intentionally withheld until trustworthy Parrot inventory movement history exists after the corrected physical inventory baseline."},
     sources:{
       cloudbeds:{status:cloudbedsStatus,message:input.cloudbeds?.message||input.cloudbedsError||"Cloudbeds financial reporting unavailable."},
-      parrot:{status:parrotStatus,basis:input.parrot?.basis??input.parrotBasis??"UNAVAILABLE",message:input.parrot?.message||input.parrotError||"Parrot POS reporting unavailable."},
+      parrot:{status:parrotStatus,basis:input.parrot?.basis??input.parrotBasis??"UNAVAILABLE",sourceState:input.parrot?.sourceState,message:input.parrot?.message||input.parrotError||"Parrot POS reporting unavailable."},
     },
   };
 }

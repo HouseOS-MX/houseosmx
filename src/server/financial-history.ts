@@ -3,6 +3,7 @@ import {getCloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue
 import {getArchivedParrotDays} from "@/server/parrot-history-read";
 import {getFastParrotTodaySnapshot} from "@/server/parrot-today-fast";
 import {buildDailyFinancialFact,type DailyFinancialFact,type FinancialSourceStatus} from "@/domain/financial";
+import {barSourceStateMessage,type BarSourceState} from "@/domain/bar-source-state";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const PROPERTY_NAME="Apapacho Hostal";
@@ -11,7 +12,14 @@ const CURRENCY=(process.env.HOUSEOS_PROPERTY_CURRENCY||"MXN").trim().toUpperCase
 function localDate(now=new Date()){return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(now)}
 function validDate(value:string){return /^\d{4}-\d{2}-\d{2}$/.test(value)}
 
-export async function loadDailyFinancialFact(date:string):Promise<DailyFinancialFact>{
+function retainedParrot(fact:DailyFinancialFact|null|undefined){
+  if(!fact)return null;
+  const values=[fact.revenue.barRevenue,fact.bar.grossSales,fact.bar.discounts,fact.bar.orders,fact.bar.itemsSold,fact.bar.averageOrder];
+  if(!values.every(value=>typeof value==="number"&&Number.isFinite(value)))return null;
+  return{revenue:fact.revenue.barRevenue!,grossSales:fact.bar.grossSales!,discounts:fact.bar.discounts!,orders:fact.bar.orders!,itemsSold:fact.bar.itemsSold!,averageOrder:fact.bar.averageOrder!};
+}
+
+export async function loadDailyFinancialFact(date:string,retainedFact?:DailyFinancialFact|null):Promise<DailyFinancialFact>{
   if(!validDate(date))throw new Error("Financial service date must be YYYY-MM-DD.");
   if(date>localDate())throw new Error("Financial facts cannot be generated for a future service date.");
   const today=localDate();
@@ -23,6 +31,8 @@ export async function loadDailyFinancialFact(date:string):Promise<DailyFinancial
   const parrot=parrotResult.status==="fulfilled"?parrotResult.value:null;
   const live=date===today&&parrot&&"summary" in parrot?parrot:null;
   const archived=date<today&&parrot&&"orders" in parrot?parrot:null;
+  const retained=retainedParrot(retainedFact);
+  const retainedState:BarSourceState=parrotResult.status==="rejected"||retainedFact?.sources.parrot.sourceState==="CLOSED"?"LAST CONFIRMED":"PROVISIONAL";
   return buildDailyFinancialFact({
     property:{id:PROPERTY_ID,name:PROPERTY_NAME},
     date,
@@ -44,6 +54,7 @@ export async function loadDailyFinancialFact(date:string):Promise<DailyFinancial
     parrot:live?{
       status:live.freshness==="LIVE"&&!live.coverage.truncated?"LIVE":"PARTIAL",
       basis:"LIVE_INTRADAY",
+      sourceState:live.freshness==="LIVE"&&!live.coverage.truncated?"LIVE":"LAST CONFIRMED",
       message:live.freshness==="LIVE"&&!live.coverage.truncated?"Parrot live finished-order sales are authoritative for the current Bar date.":live.warning||"Current Parrot sales are last-known or incomplete.",
       revenue:live.summary.revenue,
       grossSales:live.summary.grossSales,
@@ -54,15 +65,22 @@ export async function loadDailyFinancialFact(date:string):Promise<DailyFinancial
     }:archived?{
       status:"LIVE",
       basis:"CLOSED_DAY_ARCHIVE",
-      message:`Complete closed-day Parrot archive · ${date} · ${archived.lastSyncAt||"successful full-day sync"}`,
+      sourceState:"CLOSED",
+      message:`${barSourceStateMessage("CLOSED",date)} · ${archived.lastSyncAt||"successful full-day sync"}`,
       revenue:archived.revenue,
       grossSales:archived.grossSales,
       discounts:archived.discounts,
       orders:archived.orders,
       itemsSold:archived.itemsSold,
       averageOrder:archived.averageOrder,
+    }:retained?{
+      status:"PARTIAL",
+      basis:"RETAINED_PROVISIONAL",
+      sourceState:retainedState,
+      message:barSourceStateMessage(retainedState,date),
+      ...retained,
     }:null,
-    parrotError:parrotResult.status==="rejected"?(parrotResult.reason instanceof Error?parrotResult.reason.message:"Parrot POS reporting failed."):date<today?`Complete closed-day Parrot archive unavailable for ${date}.`:null,
+    parrotError:parrotResult.status==="rejected"?(parrotResult.reason instanceof Error?parrotResult.reason.message:"Parrot POS reporting failed."):date<today?barSourceStateMessage("INCOMPLETE",date):null,
   });
 }
 
@@ -80,6 +98,6 @@ export async function getDailyFinancialFact(date:string,force=false){
     staleIfErrorMs:Number.MAX_SAFE_INTEGER,
     force:force||basisChanged,
     serviceDate:value=>value.date,
-    loader:()=>loadDailyFinancialFact(date),
+    loader:()=>loadDailyFinancialFact(date,retained?.data),
   });
 }

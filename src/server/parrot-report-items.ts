@@ -4,6 +4,7 @@ import {APAPACHO_PARROT_STORES} from "@/server/parrot";
 import {releaseSharedRefreshLease,tryAcquireSharedRefreshLease,waitForSharedSnapshot} from "@/server/shared-refresh-lease";
 import {beerNamesFromInventoryState,hourlyBeerOther,type BarHourlyDrinkMix} from "@/domain/bar-drink-mix";
 import {isClosedParrotSnapshot} from "@/server/parrot-date-coverage";
+import type {BarSourceState} from "@/domain/bar-source-state";
 
 const API_BASE="https://api.parrot.rest/external";
 const SECRET_NAME="houseos_parrot_api_key";
@@ -15,17 +16,18 @@ const REFRESH_LEASE_MS=90_000;
 const RATE_LIMIT_DEFAULT_MS=10_500;
 const RATE_LIMIT_MAX_MS=20_000;
 const RATE_LIMIT_RETRIES=1;
-const REPORT_SCHEMA_VERSION=2;
+const REPORT_SCHEMA_VERSION=3;
 
 type JsonRecord=Record<string,unknown>;
 export type ParrotSoldItem={name:string;category:string|null;quantity:number;revenue:number};
 export type ParrotSoldItemsReport={
   ok:true;
-  schemaVersion:2;
+  schemaVersion:3;
   source:"parrot";
   date:string;
   asOf:string;
   freshness:"LIVE"|"STALE";
+  sourceState:BarSourceState;
   warning?:string;
   summary:{distinctItems:number;quantity:number;lineRevenue:number};
   items:ParrotSoldItem[];
@@ -106,17 +108,17 @@ export function normalizeParrotSoldItems(input:{date:string;asOf:string;orders:J
   }
   const items=[...aggregate.values()].map(item=>({...item,quantity:round(item.quantity),revenue:round(item.revenue)})).sort((a,b)=>b.quantity-a.quantity||b.revenue-a.revenue||a.name.localeCompare(b.name,"es"));
   const hourlyMix=hourlyBeerOther(hourlyLines,input.inventoryBeerNames||[]);
-  return{ok:true,schemaVersion:2,source:"parrot",date:input.date,asOf:input.asOf,freshness:"LIVE",summary:{distinctItems:items.length,quantity:round(items.reduce((sum,item)=>sum+item.quantity,0)),lineRevenue:round(items.reduce((sum,item)=>sum+item.revenue,0))},items,hourlyMix,coverage:{ordersFetched:input.orders.length,itemsFetched:input.items.length,truncated:input.truncated,rateLimitRemaining:input.rateLimitRemaining}};
+  return{ok:true,schemaVersion:3,source:"parrot",date:input.date,asOf:input.asOf,freshness:"LIVE",sourceState:"LIVE",summary:{distinctItems:items.length,quantity:round(items.reduce((sum,item)=>sum+item.quantity,0)),lineRevenue:round(items.reduce((sum,item)=>sum+item.revenue,0))},items,hourlyMix,coverage:{ordersFetched:input.orders.length,itemsFetched:input.items.length,truncated:input.truncated,rateLimitRemaining:input.rateLimitRemaining}};
 }
 
 export async function getParrotSoldItemsReport(date:string):Promise<ParrotSoldItemsReport>{
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Parrot sold-items date must be YYYY-MM-DD.");
   const now=new Date(),today=mexicoDate(now);if(date>today)throw new Error("Parrot sold items cannot be requested for a future service date.");
   const historical=date<today,scope=`parrot-report-items-${date}`,document=await getSharedDocument(scope),existing=cached(document?.state,date),cacheEligible=!historical||Boolean(existing&&isClosedParrotSnapshot(date,existing.asOf,now)),ttl=historical?HISTORICAL_TTL_MS:TODAY_TTL_MS;
-  if(existing&&cacheEligible&&Date.now()-new Date(existing.asOf).getTime()<ttl)return existing;
+  if(existing&&cacheEligible&&Date.now()-new Date(existing.asOf).getTime()<ttl)return{...existing,sourceState:historical?existing.sourceState||"PROVISIONAL":"LIVE"};
   const lease=await tryAcquireSharedRefreshLease(scope,REFRESH_LEASE_MS);
   if(!lease.acquired){
-    if(existing&&cacheEligible)return{...existing,freshness:"STALE",warning:"Parrot sold-item refresh is already in progress. Showing the last successful House OS snapshot."};
+    if(existing&&cacheEligible)return{...existing,freshness:"STALE",sourceState:"LAST CONFIRMED",warning:"Parrot sold-item refresh is already in progress. Showing the last successful House OS snapshot."};
     const concurrent=await waitForSharedSnapshot(scope,value=>{const next=cached(value,date);return next&&(!historical||isClosedParrotSnapshot(date,next.asOf,now))?next:null});if(concurrent)return concurrent;
     throw new Error("Parrot sold-item initial sync is already in progress. Try again in a moment.");
   }
@@ -125,11 +127,12 @@ export async function getParrotSoldItemsReport(date:string):Promise<ParrotSoldIt
     const inventoryDocument=await getSharedDocument("parrot-inventory-apapacho");
     const inventoryBeerNames=beerNamesFromInventoryState(inventoryDocument?.state);
     const orders=await paged("/v1/orders",startTimestamp,endTimestamp),items=await paged("/v2/order-items",startTimestamp,endTimestamp);
-    const snapshot=normalizeParrotSoldItems({date,asOf:new Date().toISOString(),orders:orders.rows,items:items.rows,truncated:orders.truncated||items.truncated,rateLimitRemaining:items.rateLimitRemaining??orders.rateLimitRemaining,inventoryBeerNames});
+    const normalized=normalizeParrotSoldItems({date,asOf:new Date().toISOString(),orders:orders.rows,items:items.rows,truncated:orders.truncated||items.truncated,rateLimitRemaining:items.rateLimitRemaining??orders.rateLimitRemaining,inventoryBeerNames});
+    const snapshot={...normalized,sourceState:historical?"PROVISIONAL" as const:"LIVE" as const};
     const latest=await getSharedDocument(scope),saved=await saveSharedDocument(scope,snapshot,latest?.revision||0,"SYSTEM · Parrot report items sync");if(saved.ok)return snapshot;
     const concurrent=cached((await getSharedDocument(scope))?.state,date);return concurrent&&(!historical||isClosedParrotSnapshot(date,concurrent.asOf,now))?concurrent:snapshot;
   }catch(error){
-    if(existing&&cacheEligible)return{...existing,freshness:"STALE",warning:`Parrot item refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};
+    if(existing&&cacheEligible)return{...existing,freshness:"STALE",sourceState:"LAST CONFIRMED",warning:`Parrot item refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};
     throw error;
   }finally{await releaseSharedRefreshLease(lease)}
 }

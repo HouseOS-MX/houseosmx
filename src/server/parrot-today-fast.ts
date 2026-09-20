@@ -17,6 +17,15 @@ function rows(payload:unknown){const root=record(payload);return Array.isArray(r
 function next(payload:unknown){const root=record(payload),pagination=record(root?.pagination),value=pagination?.next;const parsed=typeof value==="number"?value:typeof value==="string"?Number(value):NaN;return Number.isFinite(parsed)?parsed:null}
 function cached(value:unknown,date:string):ParrotTodaySnapshot|null{const row=record(value);return row?.ok===true&&row.source==="parrot"&&row.date===date?value as ParrotTodaySnapshot:null}
 
+/** Read a retained date-scoped Parrot snapshot without refreshing the provider. */
+export async function getRetainedParrotDaySnapshot(date:string):Promise<ParrotTodaySnapshot|null>{
+  const document=await getSharedDocument(`parrot-sales-${date}`),snapshot=cached(document?.state,date);
+  if(!snapshot||snapshot.coverage.truncated)return null;
+  const summary=snapshot.summary;
+  const values=[summary.revenue,summary.grossSales,summary.discounts,summary.finishedOrders,summary.itemsSold,summary.averageOrder];
+  return values.every(value=>typeof value==="number"&&Number.isFinite(value))?snapshot:null;
+}
+
 async function request(path:string,query:Array<[string,string|number]>){
   const token=await getIntegrationSecret(SECRET_NAME);const url=new URL(`${API_BASE}${path}`);for(const [key,value] of query)url.searchParams.append(key,String(value));
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12_000);

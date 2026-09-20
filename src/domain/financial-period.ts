@@ -2,9 +2,10 @@ import type {DailyFinancialFact,FinancialCompleteness,FinancialSourceStatus} fro
 import type {FinancialTargetConfig} from "@/domain/financial-targets";
 import {daysInMonth,percentChange,pointTarget,upliftTarget} from "@/domain/financial-targets";
 import {reportingDates} from "@/domain/reporting-period";
+import type {BarSourceState} from "@/domain/bar-source-state";
 
-export type FinancialPeriodDailyRow={date:string;completeness:FinancialCompleteness;roomRevenue:number|null;barRevenue:number|null;houseRevenue:number|null;occupancyPct:number|null;adr:number|null;revpar:number|null;grossSales:number|null;discounts:number|null;orders:number|null;itemsSold:number|null};
-export type FinancialPeriodFact={schemaVersion:1;property:{id:string;name:string};startDate:string;endDate:string;days:number;asOf:string;currency:string;completeness:FinancialCompleteness;revenue:{roomRevenue:number|null;barRevenue:number|null;houseRevenue:number|null;roomSharePct:number|null;barSharePct:number|null};rooms:{occupancyPct:number|null;adr:number|null;revpar:number|null;occupiedRoomNights:number|null;availableRoomNights:number|null;denominatorCoverageDays:number};bar:{grossSales:number|null;discounts:number|null;orders:number|null;itemsSold:number|null;averageOrder:number|null};sources:{cloudbeds:{status:FinancialSourceStatus;days:number;message:string};parrot:{status:FinancialSourceStatus;days:number;message:string}};daily:FinancialPeriodDailyRow[]};
+export type FinancialPeriodDailyRow={date:string;completeness:FinancialCompleteness;barSourceState?:BarSourceState;roomRevenue:number|null;barRevenue:number|null;houseRevenue:number|null;occupancyPct:number|null;adr:number|null;revpar:number|null;grossSales:number|null;discounts:number|null;orders:number|null;itemsSold:number|null};
+export type FinancialPeriodFact={schemaVersion:1;property:{id:string;name:string};startDate:string;endDate:string;days:number;asOf:string;currency:string;completeness:FinancialCompleteness;revenue:{roomRevenue:number|null;barRevenue:number|null;houseRevenue:number|null;roomSharePct:number|null;barSharePct:number|null};rooms:{occupancyPct:number|null;adr:number|null;revpar:number|null;occupiedRoomNights:number|null;availableRoomNights:number|null;denominatorCoverageDays:number};bar:{grossSales:number|null;discounts:number|null;orders:number|null;itemsSold:number|null;averageOrder:number|null};sources:{cloudbeds:{status:FinancialSourceStatus;days:number;message:string};parrot:{status:FinancialSourceStatus;sourceState?:BarSourceState;days:number;message:string}};daily:FinancialPeriodDailyRow[]};
 export type FinancialPeriodTargetRow={key:string;label:string;actual:number|null;lastYear:number|null;changePct:number|null;target:number|null;targetRule:string;kind:"money"|"percent"};
 
 const round=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
@@ -12,6 +13,23 @@ const pct=(part:number,total:number)=>total>0?round(part/total*100):null;
 const sumComplete=(values:Array<number|null>)=>values.every(value=>value!==null)?round((values as number[]).reduce((sum,value)=>sum+value,0)):null;
 const sourceStatus=(statuses:FinancialSourceStatus[]):FinancialSourceStatus=>statuses.every(status=>status==="LIVE")?"LIVE":statuses.some(status=>status==="LIVE"||status==="PARTIAL")?"PARTIAL":statuses.some(status=>status==="AUTH_REQUIRED")?"AUTH_REQUIRED":"UNAVAILABLE";
 const median=(values:number[])=>{if(!values.length)return null;const sorted=[...values].sort((a,b)=>a-b),middle=Math.floor(sorted.length/2);return sorted.length%2?sorted[middle]:(sorted[middle-1]+sorted[middle])/2};
+function periodBarState(states:Array<BarSourceState|undefined>):BarSourceState{
+ const known=states.filter((state):state is BarSourceState=>Boolean(state));
+ if(!known.length)return"UNAVAILABLE";
+ if(known.some(state=>state==="UNAVAILABLE"))return"UNAVAILABLE";
+ if(known.some(state=>state==="INCOMPLETE"))return"INCOMPLETE";
+ if(known.some(state=>state==="LAST CONFIRMED"))return"LAST CONFIRMED";
+ if(known.some(state=>state==="PROVISIONAL"))return"PROVISIONAL";
+ if(known.some(state=>state==="LIVE"))return"LIVE";
+ return"CLOSED";
+}
+function dailyBarState(fact:DailyFinancialFact):BarSourceState{
+ if(fact.sources.parrot.sourceState)return fact.sources.parrot.sourceState;
+ if(fact.sources.parrot.basis==="CLOSED_DAY_ARCHIVE"&&fact.sources.parrot.status==="LIVE")return"CLOSED";
+ if(fact.sources.parrot.basis==="LIVE_INTRADAY"&&fact.sources.parrot.status==="LIVE")return"LIVE";
+ if(fact.sources.parrot.status==="PARTIAL")return"LAST CONFIRMED";
+ return fact.sources.parrot.status==="UNAVAILABLE"?"UNAVAILABLE":"INCOMPLETE";
+}
 
 function roomDenominators(fact:DailyFinancialFact){
  const revenue=fact.revenue.roomRevenue,adr=fact.rooms.adr,revpar=fact.rooms.revpar,occupancy=fact.rooms.occupancyPct;
@@ -39,8 +57,9 @@ export function aggregateFinancialPeriod(facts:DailyFinancialFact[],startDate:st
  const occupancyPct=occupiedRoomNights!==null&&availableRoomNights!==null&&availableRoomNights>0?pct(occupiedRoomNights,availableRoomNights):null;
  const completeness:FinancialCompleteness=ordered.every(f=>f.completeness==="COMPLETE")&&denominatorCoverageDays===ordered.length?"COMPLETE":ordered.some(f=>f.completeness!=="UNAVAILABLE")?"PARTIAL":"UNAVAILABLE";
  const cloudbedsStatuses=ordered.map(f=>f.sources.cloudbeds.status),parrotStatuses=ordered.map(f=>f.sources.parrot.status);
+ const parrotSourceState=periodBarState(ordered.map(dailyBarState));
  const cloudbedsDays=cloudbedsStatuses.filter(s=>s==="LIVE"||s==="PARTIAL").length,parrotDays=parrotStatuses.filter(s=>s==="LIVE"||s==="PARTIAL").length;
- return{schemaVersion:1,property:ordered[0].property,startDate,endDate,days:ordered.length,asOf:new Date().toISOString(),currency:ordered[0].currency,completeness,revenue:{roomRevenue,barRevenue,houseRevenue,roomSharePct:houseRevenue!==null&&roomRevenue!==null?pct(roomRevenue,houseRevenue):null,barSharePct:houseRevenue!==null&&barRevenue!==null?pct(barRevenue,houseRevenue):null},rooms:{occupancyPct,adr,revpar,occupiedRoomNights,availableRoomNights,denominatorCoverageDays},bar:{grossSales,discounts,orders,itemsSold,averageOrder:barRevenue!==null&&orders!==null&&orders>0?round(barRevenue/orders):null},sources:{cloudbeds:{status:sourceStatus(cloudbedsStatuses),days:cloudbedsDays,message:`Cloudbeds Daily Financial facts available for ${cloudbedsDays}/${ordered.length} service days. Period ADR, RevPAR and occupancy use weighted room-night denominators reconstructed from Cloudbeds daily revenue/rate facts; daily percentages are never simply averaged.`},parrot:{status:sourceStatus(parrotStatuses),days:parrotDays,message:`Parrot finished-order sales facts available for ${parrotDays}/${ordered.length} service days.`}},daily:ordered.map(f=>({date:f.date,completeness:f.completeness,roomRevenue:f.revenue.roomRevenue,barRevenue:f.revenue.barRevenue,houseRevenue:f.revenue.houseRevenue,occupancyPct:f.rooms.occupancyPct,adr:f.rooms.adr,revpar:f.rooms.revpar,grossSales:f.bar.grossSales,discounts:f.bar.discounts,orders:f.bar.orders,itemsSold:f.bar.itemsSold}))};
+ return{schemaVersion:1,property:ordered[0].property,startDate,endDate,days:ordered.length,asOf:new Date().toISOString(),currency:ordered[0].currency,completeness,revenue:{roomRevenue,barRevenue,houseRevenue,roomSharePct:houseRevenue!==null&&roomRevenue!==null?pct(roomRevenue,houseRevenue):null,barSharePct:houseRevenue!==null&&barRevenue!==null?pct(barRevenue,houseRevenue):null},rooms:{occupancyPct,adr,revpar,occupiedRoomNights,availableRoomNights,denominatorCoverageDays},bar:{grossSales,discounts,orders,itemsSold,averageOrder:barRevenue!==null&&orders!==null&&orders>0?round(barRevenue/orders):null},sources:{cloudbeds:{status:sourceStatus(cloudbedsStatuses),days:cloudbedsDays,message:`Cloudbeds Daily Financial facts available for ${cloudbedsDays}/${ordered.length} service days. Period ADR, RevPAR and occupancy use weighted room-night denominators reconstructed from Cloudbeds daily revenue/rate facts; daily percentages are never simply averaged.`},parrot:{status:sourceStatus(parrotStatuses),sourceState:parrotSourceState,days:parrotDays,message:`Parrot finished-order sales facts available for ${parrotDays}/${ordered.length} service days · ${parrotSourceState}.`}},daily:ordered.map(f=>({date:f.date,completeness:f.completeness,barSourceState:dailyBarState(f),roomRevenue:f.revenue.roomRevenue,barRevenue:f.revenue.barRevenue,houseRevenue:f.revenue.houseRevenue,occupancyPct:f.rooms.occupancyPct,adr:f.rooms.adr,revpar:f.rooms.revpar,grossSales:f.bar.grossSales,discounts:f.bar.discounts,orders:f.bar.orders,itemsSold:f.bar.itemsSold}))};
 }
 
 function configuredHouseTarget(config:FinancialTargetConfig,startDate:string,endDate:string,lastYear:number|null){

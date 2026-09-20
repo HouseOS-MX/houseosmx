@@ -2,7 +2,7 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {barReportingFixture,expectedDays} from './parrot-reporting-fixture';
 const state=vi.hoisted(()=>({docs:new Map<string,any>(),today:{summary:{revenue:60,grossSales:60,discounts:0,finishedOrders:1,itemsSold:1,averageOrder:60},coverage:{ordersFetched:1,itemsFetched:1,truncated:false,rateLimitRemaining:10},freshness:'LIVE'}}));
 vi.mock('@/server/house-store',()=>({getSharedDocument:vi.fn(async(scope:string)=>state.docs.get(scope)),saveSharedDocument:vi.fn(async(scope:string,value:any)=>{state.docs.set(scope,{state:value,revision:2});return{ok:true}})}));
-vi.mock('@/server/parrot-today-fast',()=>({getFastParrotTodaySnapshot:vi.fn(async()=>state.today)}));
+vi.mock('@/server/parrot-today-fast',()=>({getFastParrotTodaySnapshot:vi.fn(async()=>state.today),getRetainedParrotDaySnapshot:vi.fn(async(date:string)=>{const value=state.docs.get(`parrot-sales-${date}`)?.state;return value?.source==='parrot'&&value?.date===date&&value?.coverage?.truncated===false?value:null})}));
 vi.mock('@/server/shared-refresh-lease',()=>({tryAcquireSharedRefreshLease:vi.fn(async()=>({acquired:true})),releaseSharedRefreshLease:vi.fn(async()=>{}),waitForSharedSnapshot:vi.fn()}));
 import {getArchivedParrotDays} from '@/server/parrot-history-read';
 import {getFastParrotWeekSnapshot} from '@/server/parrot-week-fast';
@@ -36,10 +36,18 @@ it('ignores old COMPLETE cache and intraday daily cache when full-day sync is ab
  expect(result.summary).toMatchObject({closedRevenue:null,closedDaysAvailable:0,revenue:null});expect(result.freshness).toBe('PARTIAL');
  expect(result.days[1]).toMatchObject({status:'LIVE',revenue:60});
 });
+it('keeps a complete retained Sep 19-equivalent snapshot provisional until archive arrival',async()=>{
+ data.syncs=data.syncs.filter(s=>s.sync_date!=='2026-09-07');
+ state.docs.set('parrot-sales-2026-09-07',{state:{ok:true,source:'parrot',date:'2026-09-07',asOf:'2026-09-08T05:55:00Z',freshness:'LIVE',summary:{revenue:600,grossSales:700,discounts:100,finishedOrders:6,itemsSold:10,averageOrder:100},coverage:{ordersFetched:6,itemsFetched:10,truncated:false,rateLimitRemaining:9}}});
+ const result=await getFastParrotWeekSnapshot();
+ expect(result.days[0]).toMatchObject({status:'INCOMPLETE',sourceState:'PROVISIONAL',revenue:600,orders:6,itemsSold:10});
+ expect(result.summary).toMatchObject({revenue:660,closedRevenue:null,closedDaysAvailable:0});
+ expect(result.warning).toContain('await closed-day archive');
+});
 // Intentional full-volume reconciliation coverage can exceed the global 5s budget under CI runner load.
 // This integration-style allowance is scoped to the test and does not relax runtime or product behavior.
 it('reconciles completed coverage on refresh and preserves current-day intraday semantics',async()=>{
- const result=await getFastParrotWeekSnapshot();expect(result.days[0]).toMatchObject({status:'COMPLETE',revenue:10105,orders:115,itemsSold:196});
+ const result=await getFastParrotWeekSnapshot();expect(result.days[0]).toMatchObject({status:'COMPLETE',sourceState:'CLOSED',revenue:10105,orders:115,itemsSold:196});
  expect(result.days[1]).toMatchObject({status:'LIVE',revenue:60});expect(result.summary.closedRevenue).toBe(10105);
  expect(result.paceModel).toMatchObject({basis:'GENERAL_COMPLETED_PARROT_DAYS',sampleDays:8,firstDate:'2026-08-31',lastDate:'2026-09-07'});
  expect(result.summary.lastFullWeekRevenue).toBe(102490);
@@ -48,9 +56,9 @@ it('reconciles completed coverage on refresh and preserves current-day intraday 
 it('does not count a stale intraday zero as a live confirmed zero',async()=>{
  state.today={...state.today,freshness:'STALE'};
  const result=await getFastParrotWeekSnapshot();
- expect(result.days[1]).toMatchObject({status:'INCOMPLETE',sourceStatus:'Cached intraday Parrot · stale',revenue:60});
- expect(result.summary).toMatchObject({revenue:null,availableElapsedDays:1});
- expect(result.freshness).toBe('PARTIAL');
+ expect(result.days[1]).toMatchObject({status:'INCOMPLETE',sourceState:'LAST CONFIRMED',revenue:60});
+ expect(result.summary).toMatchObject({revenue:10165,availableElapsedDays:2});
+ expect(result.freshness).toBe('STALE');
 });
 it('does not certify intraday or mismatched sync runs',async()=>{
  data.orders=data.orders.filter(row=>row.service_date==='2026-09-07');
