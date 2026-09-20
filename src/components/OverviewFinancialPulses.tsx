@@ -2,11 +2,13 @@
 
 import {useEffect,useState,type CSSProperties} from "react";
 import type {OverviewFinancialPulse,OverviewRevenuePeriod,OverviewSeriesPoint,WeeklyRevenueComponent,WeeklyRevenuePerformance} from "@/domain/overview-financial-pulse";
+import {overviewFreshnessLabel,type OverviewSourceResult} from "@/domain/overview-source-result";
 import {mergeManagementAlertProjections,projectFinancialManagementAlerts,type ManagementAlertProjection} from "@/domain/management-alerts";
+import {OVERVIEW_FINANCIAL_REFRESH_MS,useOverviewSource} from "@/lib/use-overview-source";
 import styles from "./OverviewFinancialPulses.module.css";
 
 type AttentionReason={label:string;title:string;detail:string;tone:"CRITICAL"|"WATCH"|"CLEAR"|"INFO"};
-export type OverviewFinancialPulseState={data:OverviewFinancialPulse|null;error:string};
+export type OverviewFinancialPulseState={data:OverviewFinancialPulse|null;error:string;source:OverviewSourceResult<OverviewFinancialPulse>};
 const money=new Intl.NumberFormat("en-US",{style:"currency",currency:"MXN",maximumFractionDigits:0});
 const signedMoney=(value:number)=>`${value>=0?"+":"−"}${money.format(Math.abs(value))}`;
 const pacePercent=(value:number)=>value<100&&value>=99.95?value.toFixed(3):value.toFixed(0);
@@ -58,9 +60,8 @@ function WeeklyRevenuePerformanceCard({value}:{value:WeeklyRevenuePerformance}){
 }
 
 export function useOverviewFinancialPulse():OverviewFinancialPulseState{
-  const [data,setData]=useState<OverviewFinancialPulse|null>(null),[error,setError]=useState("");
-  useEffect(()=>{let active=true,inFlight=false;const load=()=>{if(inFlight)return;inFlight=true;fetch("/api/operations/overview-financial-pulse",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Overview financial pulse unavailable.");return body as OverviewFinancialPulse}).then(body=>{if(active){setData(body);setError("")}}).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Overview financial pulse unavailable.")}).finally(()=>{inFlight=false})};load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
-  return{data,error};
+  const source=useOverviewSource<OverviewFinancialPulse>({key:"overview-financial-pulse",url:"/api/operations/overview-financial-pulse",refreshMs:OVERVIEW_FINANCIAL_REFRESH_MS});
+  return{data:source.value,error:source.error,source};
 }
 
 function HeroPulse({kind,period,reason}:{kind:"BED"|"BAR";period:OverviewRevenuePeriod|null;reason:string}){
@@ -102,9 +103,10 @@ function ManagementAttention({attention,financial}:{attention:AttentionReason[];
   </section>;
 }
 
-export function OverviewFinancialPulses({attention,data,error}:{attention:AttentionReason[]}&OverviewFinancialPulseState){
+export function OverviewFinancialPulses({attention,data,error,source}:{attention:AttentionReason[]}&OverviewFinancialPulseState){
   const fallback={available:true,periods:[],reason:error||"Connecting to canonical sources."};
   return <>
+    <div className={styles.financialFreshness} data-financial-freshness={source.state}><b>{overviewFreshnessLabel(source)}</b><span>Passive financial refresh · 10 minutes</span></div>
     {data?.weeklyRevenuePerformance&&<WeeklyRevenuePerformanceCard value={data.weeklyRevenuePerformance}/>}
     <RevenuePanel title="Bed Revenue Pulse" meta="Cloudbeds DFR · roomRevenue" kind="BED" {...(data?.bed??fallback)} href="/operations/cloudbeds/finance"/>
     <RevenuePanel title="Bar Pulse" meta="Parrot · current reporting policy" kind="BAR" {...(data?.bar??fallback)} href="/operations/bar"/>
