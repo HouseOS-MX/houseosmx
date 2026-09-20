@@ -9,6 +9,7 @@ const date="2026-09-20",horizonEnd="2026-09-26";
 const guest=(id:string,birthDate:string|null="1990-09-20",overrides:Partial<GuestSignal>={}):GuestSignal=>({reservationID:`r-${id}`,guestID:id,guestName:id==="mark"?"Mark Brandon Mediate":`Guest ${id}`,birthDate,checkIn:"2026-09-18",checkOut:"2026-09-22",status:"checked_in",birthdayToday:false,birthdayDate:null,birthdayInDays:null,balance:null,currency:null,stayCount:null,returning:null,lastStayDate:null,nationalityCode:null,nationalityName:null,...overrides});
 const evidence=(guests:GuestSignal[],value:DobEvidence)=>Object.fromEntries(guests.map(row=>[dobGuestKey(row),value]));
 const merge=(prior:GuestSignal[],current:GuestSignal[],values:Record<string,DobEvidence>,populationComplete=true,day=date,end=horizonEnd)=>reconcileDobGuests({prior,current,evidence:values,populationComplete,date:day,horizonEnd:end,mode:"BIRTHDAY"});
+const mergeRoster=(prior:GuestSignal[],current:GuestSignal[],values:Record<string,DobEvidence>,populationComplete=false)=>reconcileDobGuests({prior,current,evidence:values,populationComplete,date,horizonEnd,mode:"ROSTER"});
 
 describe("Cloudbeds DOB and birthday continuity",()=>{
  it("establishes a birthday from a complete authoritative refresh",()=>{
@@ -63,6 +64,14 @@ describe("Cloudbeds DOB and birthday continuity",()=>{
   const prior=merge([], [guest("mark")], evidence([guest("mark")],"DOB_PRESENT"));
   const extension=guest("mark",null,{reservationID:"r-extension",checkOut:"2026-09-24"}),result=merge(prior,[extension],evidence([extension],"UNCONFIRMED"),false);
   expect(result).toHaveLength(1);expect(result[0]).toMatchObject({reservationID:"r-extension",birthDate:"1990-09-20",birthdayDate:"2026-09-20"});
+ });
+
+ it("preserves confirmed DOB across an unambiguous extension handoff with a new guest ID",()=>{
+  const prior=guest("old-id","1990-09-20",{guestName:"Extension Guest",checkIn:"2026-09-18",checkOut:date});
+  const extension=guest("new-id",null,{guestName:"Extension Guest",checkIn:date,checkOut:"2026-09-24"});
+  const result=mergeRoster([prior],[extension],evidence([extension],"UNCONFIRMED"));
+  expect(result).toHaveLength(1);
+  expect(result[0]).toMatchObject({guestID:"new-id",reservationID:"r-new-id",birthDate:"1990-09-20"});
  });
 
  it("uses a ten-minute source cadence while leaving operational polling at sixty seconds",()=>{

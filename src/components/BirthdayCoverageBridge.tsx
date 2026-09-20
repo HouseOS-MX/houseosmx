@@ -10,6 +10,8 @@ type GuestDataCoverage={
  dobKnown:number;
  dobUnknown:number|null;
  dobCoverageStatus:"AVAILABLE"|"UNAVAILABLE";
+ populationComplete:boolean;
+ birthdayAlertsComplete:boolean|null;
 };
 type BirthdayGuest={
  reservationID:string;
@@ -127,7 +129,7 @@ function DobDetailDialog({detail,loading,error,onClose}:{detail:DobDetailRespons
    {loading?<div style={{padding:"28px 4px",font:"10px var(--mono)",textTransform:"uppercase"}}>Reading current Cloudbeds guest profiles…</div>:error?<div style={{padding:"22px 0",color:"var(--red,#b83a32)",fontSize:11}}>{error}</div>:detail?<>
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8,margin:"14px 0"}}>
      <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Captured</span><b style={{display:"block",fontSize:22,marginTop:3}}>{known}/{expected}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{percent}% DOB coverage</small></div>
-     <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Identified gaps</span><b style={{display:"block",fontSize:22,marginTop:3}}>{detail.identifiedMissingCount}</b><small style={{font:"7px var(--mono)",opacity:.55}}>guest profiles listed below</small></div>
+     <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Missing DOBs</span><b style={{display:"block",fontSize:22,marginTop:3}}>{detail.coverage.dobUnknown??"—"}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{detail.identifiedMissingCount} guest profile{detail.identifiedMissingCount===1?"":"s"} identified</small></div>
      <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Check-in attribution</span><b style={{display:"block",fontSize:11,marginTop:7}}>{detail.tracking.status==="ACTIVE"?"ACTIVE":detail.tracking.status.replaceAll("_"," ")}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{detail.tracking.status==="ACTIVE"?"future status changes captured":"actor tracking unavailable"}</small></div>
     </div>
     {detail.unattributedMissingCount>0&&<div style={{borderLeft:"3px solid var(--orange,#f15d36)",padding:"8px 10px",marginBottom:12,fontSize:9,background:"rgba(241,93,54,.06)"}}><b>{detail.unattributedMissingCount} additional in-house DOB gap{detail.unattributedMissingCount===1?"":"s"} cannot yet be tied to an identifiable guest profile.</b> The coverage total remains the source of truth.</div>}
@@ -209,7 +211,7 @@ export function BirthdayCoverageBridge(){
  const available=coverage?.dobCoverageStatus==="AVAILABLE";
  const percent=available&&expected>0?clampPct(known/expected*100):0;
  const primary=failed?"DOB OFFLINE":!coverage?"CHECKING":!available?"DOB UNAVAILABLE":expected===0?"NO GUESTS":`${known}/${expected} DOBs`;
- const secondary=failed?"Guest data":!coverage?"DOB coverage":!available?"Cloudbeds source":expected===0?"No target":percent===100?"100% · COMPLETE":`${percent}% captured`;
+ const secondary=failed?"Guest data":!coverage?"DOB coverage":!available?"Cloudbeds source":expected===0?"No target":coverage?.birthdayAlertsComplete===true?"100% · COMPLETE":`${percent}% · ${coverage?.dobUnknown??0} missing`;
  const title=available&&expected>0?`${known} of ${expected} in-house guest dates of birth are captured (${percent}%). Click to inspect current missing DOB records.`:"DOB completeness is shown only when the Cloudbeds guest profile source is readable.";
  const plan=planningCopy(data);
 

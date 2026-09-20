@@ -59,7 +59,7 @@ function currentFallbackGuests(guests:GuestSignal[],date:string){
   const status=guest.status.trim().toLowerCase().replaceAll("-","_").replaceAll(" ","_");
   if(!["checked_in","in_house","inhouse"].includes(status))return false;
   const checkIn=dateOnly(guest.checkIn),checkOut=dateOnly(guest.checkOut);
-  if(checkIn&&checkIn>date)return false;if(checkOut&&checkOut<date)return false;return true;
+  if(checkIn&&checkIn>date)return false;if(checkOut&&checkOut<=date)return false;return true;
  });
 }
 

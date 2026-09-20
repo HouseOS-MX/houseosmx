@@ -24,9 +24,12 @@ export async function GET(){
   const nationalities=nationality?.data.nationalities??result.data.nationalities;
   const expectedGuests=today?.data.counts.inHouseGuests??nationalities.totalGuests??result.data.guests.length;
   const snapshot=await getCloudbedsDobSnapshot({date:result.data.date,horizonEnd:result.data.birthdayHorizonEnd,fallbackGuests:result.data.guests,expectedGuests});
-  const inHouse=snapshot.roster.guests;
+  const inHouse=snapshot.roster.guests.filter(guest=>{
+   const checkIn=guest.checkIn?.slice(0,10),checkOut=guest.checkOut?.slice(0,10);
+   return(!checkIn||checkIn<=result.data.date)&&(!checkOut||checkOut>result.data.date);
+  });
   const missing=inHouse.filter(guest=>!guest.birthDate).sort((a,b)=>(a.checkIn||"").localeCompare(b.checkIn||"")||a.guestName.localeCompare(b.guestName));
-  const guestDataCoverage=calculateGuestDataCoverage({guests:inHouse,nationalities,expectedGuests,dobSourceAvailable:snapshot.roster.diagnostics.sourceObserved});
+  const guestDataCoverage=calculateGuestDataCoverage({guests:inHouse,nationalities,expectedGuests,dobSourceAvailable:snapshot.roster.diagnostics.sourceObserved,serviceDate:result.data.date});
   const [actors,tracking]=await Promise.all([
    getCloudbedsCheckInActors(missing.map(guest=>guest.reservationID)),
    ensureCloudbedsCheckInTracking(),

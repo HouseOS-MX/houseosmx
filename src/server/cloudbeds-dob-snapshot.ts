@@ -39,7 +39,12 @@ function stored(value:unknown):CloudbedsDobSnapshot|null{
 }
 
 function relevant(guest:GuestSignal,date:string,horizonEnd:string,mode:MergeInput["mode"]){
- if(mode==="ROSTER")return isCurrentInHouseGuest(guest,date);
+ if(mode==="ROSTER"){
+  if(!isCurrentInHouseGuest(guest,date))return false;
+  // The checkout date is not part of the occupied-night population. Excluding
+  // that boundary drops a prior extension segment when its successor begins.
+  return !guest.checkOut||guest.checkOut.slice(0,10)>date;
+ }
  return birthdayDateWithinStay(guest.birthDate,guest.checkIn,guest.checkOut,date,horizonEnd)!==null;
 }
 
@@ -50,9 +55,23 @@ function relevant(guest:GuestSignal,date:string,horizonEnd:string,mode:MergeInpu
  */
 export function reconcileDobGuests(input:MergeInput){
  const prior=new Map(input.prior.map(guest=>[dobGuestKey(guest),guest] as const));
+ const priorExtensions=new Map<string,GuestSignal[]>();
+ if(input.mode==="ROSTER")for(const guest of input.prior){
+  const name=guest.guestName.trim().toLowerCase().replace(/\s+/g," ");
+  const boundary=guest.checkOut?.slice(0,10);
+  if(!name||!boundary)continue;
+  const key=`${name}:${boundary}`,matches=priorExtensions.get(key)??[];
+  matches.push(guest);priorExtensions.set(key,matches);
+ }
  const merged=new Map<string,GuestSignal>();
  for(const observed of input.current){
-  const key=dobGuestKey(observed),previous=prior.get(key),evidence=input.evidence[key]??"UNCONFIRMED";
+  const key=dobGuestKey(observed),direct=prior.get(key);
+  const extensionKey=`${observed.guestName.trim().toLowerCase().replace(/\s+/g," ")}:${observed.checkIn?.slice(0,10)??""}`;
+  const extensionMatches=direct?[]:priorExtensions.get(extensionKey)??[];
+  // Cloudbeds may issue a new reservation-scoped guest ID for an extension.
+  // Transfer confirmed DOB evidence only across an unambiguous same-name,
+  // same-day handoff; ambiguous names remain unresolved.
+  const previous=direct??(extensionMatches.length===1?extensionMatches[0]:undefined),evidence=input.evidence[key]??"UNCONFIRMED";
   const birthDate=evidence==="UNCONFIRMED"&&!observed.birthDate?previous?.birthDate??null:observed.birthDate;
   const birthdayDate=input.mode==="BIRTHDAY"?birthdayDateWithinStay(birthDate,observed.checkIn,observed.checkOut,input.date,input.horizonEnd):null;
   merged.set(key,{...previous,...observed,birthDate,birthdayDate,birthdayToday:birthdayDate===input.date,birthdayInDays:birthdayDate?daysBetween(input.date,birthdayDate):null});
