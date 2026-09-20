@@ -1,11 +1,12 @@
 import {operatingWeek} from "@/domain/operating-week";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {getArchivedParrotDays,type ArchivedParrotDay} from "@/server/parrot-history-read";
-import {getFastParrotTodaySnapshot} from "@/server/parrot-today-fast";
+import {getFastParrotTodaySnapshot,getRetainedParrotDaySnapshot} from "@/server/parrot-today-fast";
 import type {ParrotTodaySnapshot} from "@/server/parrot";
 import type {ParrotWeekDay,ParrotWeekSnapshot} from "@/server/parrot-week";
 import {releaseSharedRefreshLease,tryAcquireSharedRefreshLease,waitForSharedSnapshot} from "@/server/shared-refresh-lease";
 import {deriveBarPaceModel} from "@/domain/bar-live-pace";
+import {barSourceHasUsableValues,barSourceStateMessage,resolveBarSourceState} from "@/domain/bar-source-state";
 
 const CACHE_MS=60_000;
 const LEASE_MS=15_000;
@@ -30,30 +31,33 @@ export async function getFastParrotWeekSnapshot():Promise<ParrotWeekSnapshot>{
     const dayIndex=Math.max(0,Math.min(6,Math.round((new Date(`${local.date}T12:00:00Z`).getTime()-new Date(`${week.monday}T12:00:00Z`).getTime())/86_400_000))),elapsedDays=dayIndex+1;
     const previousMonday=shiftDate(week.monday,-7),previousSunday=shiftDate(week.sunday,-7),previousDates=Array.from({length:7},(_,index)=>shiftDate(previousMonday,index));
     const archiveEnd=shiftDate(local.date,-1);
-    const [archiveResult,todayResult]=await Promise.allSettled([getArchivedParrotDays(previousMonday,archiveEnd),getFastParrotTodaySnapshot()]);
+    const currentClosedDates=Array.from({length:dayIndex},(_,index)=>shiftDate(week.monday,index));
+    const [archiveResult,todayResult,retainedResult]=await Promise.allSettled([getArchivedParrotDays(previousMonday,archiveEnd),getFastParrotTodaySnapshot(),Promise.all(currentClosedDates.map(async date=>[date,await getRetainedParrotDaySnapshot(date)] as const))]);
     const archive=archiveResult.status==="fulfilled"?archiveResult.value:new Map<string,ArchivedParrotDay>();
     const today=todayResult.status==="fulfilled"?todayResult.value:null;
+    const retainedByDate=new Map(retainedResult.status==="fulfilled"?retainedResult.value.filter((row):row is readonly[string,ParrotTodaySnapshot]=>Boolean(row[1])):[]);
     const cachedByDate=new Map((cached?.days??[]).map(day=>[day.date,day]));
 
     const days:ParrotWeekDay[]=Array.from({length:7},(_,index)=>{
       const date=shiftDate(week.monday,index);if(index>dayIndex)return{date,day:weekday(date),status:"FUTURE",revenue:null,grossSales:null,discounts:null,orders:null,itemsSold:null,averageOrder:null,previousRevenue:null,previousVsPct:null};
-      const live=index===dayIndex;
-      const archived=archive.get(date),fallback=live&&cachedByDate.get(date)?.status==="LIVE"?cachedNumbers(cachedByDate.get(date)):null;
-      const numbers=live?(today?liveNumbers(today):fallback):(archived?archivedNumbers(archived):fallback);
-      if(!numbers)return{date,day:weekday(date),status:"INCOMPLETE",sourceStatus:live?"Live source unavailable":"Awaiting complete closed-day archive",revenue:null,grossSales:null,discounts:null,orders:null,itemsSold:null,averageOrder:null,previousRevenue:null,previousVsPct:null};
+      const live=index===dayIndex,archived=archive.get(date),retained=retainedByDate.get(date),cachedDay=cachedByDate.get(date),cachedFallback=cachedNumbers(cachedDay);
+      const retainedNumbers=retained?liveNumbers(retained):null;
+      const latestRefreshSucceeded=live?todayResult.status==="fulfilled"&&today?.freshness==="LIVE":archiveResult.status==="fulfilled";
+      const numbers=live?(today?liveNumbers(today):cachedFallback):(archived?archivedNumbers(archived):retainedNumbers??cachedFallback);
+      const sourceState=resolveBarSourceState({serviceDate:date,today:local.date,hasValues:Boolean(numbers),archiveConfirmed:Boolean(archived),latestRefreshSucceeded,latestRefreshComplete:live?Boolean(today&&today.freshness==="LIVE"&&!today.coverage.truncated):undefined,retainedSnapshot:Boolean(retained),sourceAvailable:archiveResult.status==="rejected"&&todayResult.status==="rejected"?false:undefined});
+      if(!numbers)return{date,day:weekday(date),status:"INCOMPLETE",sourceState,sourceStatus:barSourceStateMessage(sourceState,date),revenue:null,grossSales:null,discounts:null,orders:null,itemsSold:null,averageOrder:null,previousRevenue:null,previousVsPct:null};
       const previousDate=shiftDate(date,-7),previousArchive=archive.get(previousDate),cachedPrevious=null;
       const previousRevenue=previousArchive?(live?previousArchive.revenueThrough(local.time):previousArchive.revenue):cachedPrevious;
       const previousVsPct=previousRevenue!==null&&previousRevenue>0?round((numbers.revenue-previousRevenue)/previousRevenue*100):null;
-      const liveComplete=Boolean(today&&today.freshness==="LIVE"&&!today.coverage.truncated);
-      return{date,day:weekday(date),status:live?(liveComplete?"LIVE":"INCOMPLETE"):"COMPLETE",sourceStatus:live?(today?.coverage.truncated?"Intraday feed truncated":today?.freshness==="LIVE"?"Live intraday Parrot":today?.freshness==="STALE"||fallback?"Cached intraday Parrot · stale":"Live source unavailable"):"Full-day Parrot archive",revenue:numbers.revenue,grossSales:numbers.grossSales,discounts:numbers.discounts,orders:numbers.orders,itemsSold:numbers.itemsSold,averageOrder:numbers.averageOrder,previousRevenue,previousVsPct};
+      return{date,day:weekday(date),status:sourceState==="CLOSED"?"COMPLETE":sourceState==="LIVE"?"LIVE":"INCOMPLETE",sourceState,sourceStatus:barSourceStateMessage(sourceState,date),revenue:numbers.revenue,grossSales:numbers.grossSales,discounts:numbers.discounts,orders:numbers.orders,itemsSold:numbers.itemsSold,averageOrder:numbers.averageOrder,previousRevenue,previousVsPct};
     });
 
-    const elapsed=days.slice(0,elapsedDays),available=elapsed.filter(day=>day.status==="COMPLETE"||day.status==="LIVE"),currentComplete=available.length===elapsedDays;
-    const revenue=currentComplete?round(available.reduce((sum,day)=>sum+(day.revenue??0),0)):null;
-    const grossSales=currentComplete?round(available.reduce((sum,day)=>sum+(day.grossSales??0),0)):null;
-    const discounts=currentComplete?round(available.reduce((sum,day)=>sum+(day.discounts??0),0)):null;
-    const orders=currentComplete?available.reduce((sum,day)=>sum+(day.orders??0),0):null;
-    const itemsSold=currentComplete?available.reduce((sum,day)=>sum+(day.itemsSold??0),0):null;
+    const elapsed=days.slice(0,elapsedDays),available=elapsed.filter(day=>day.sourceState&&barSourceHasUsableValues(day.sourceState)),allElapsedUsable=available.length===elapsedDays;
+    const revenue=allElapsedUsable?round(available.reduce((sum,day)=>sum+(day.revenue??0),0)):null;
+    const grossSales=allElapsedUsable?round(available.reduce((sum,day)=>sum+(day.grossSales??0),0)):null;
+    const discounts=allElapsedUsable?round(available.reduce((sum,day)=>sum+(day.discounts??0),0)):null;
+    const orders=allElapsedUsable?available.reduce((sum,day)=>sum+(day.orders??0),0):null;
+    const itemsSold=allElapsedUsable?available.reduce((sum,day)=>sum+(day.itemsSold??0),0):null;
     const best=[...available].filter(day=>day.revenue!==null).sort((a,b)=>(b.revenue??0)-(a.revenue??0))[0]??null;
     const closedDays=dayIndex,closedRows=days.slice(0,closedDays),closedAvailable=closedRows.filter(day=>day.status==="COMPLETE"),closedDaysAvailable=closedAvailable.length;
     const closedRevenue=closedDays===0?0:closedDaysAvailable===closedDays?round(closedAvailable.reduce((sum,day)=>sum+(day.revenue??0),0)):null;
@@ -65,9 +69,11 @@ export async function getFastParrotWeekSnapshot():Promise<ParrotWeekSnapshot>{
     const currentArchiveDates=Array.from({length:dayIndex},(_,index)=>shiftDate(week.monday,index));
     const currentArchiveOrders=currentArchiveDates.reduce((sum,date)=>sum+(archive.get(date)?.orderRows??0),0),currentArchiveItems=currentArchiveDates.reduce((sum,date)=>sum+(archive.get(date)?.itemRows??0),0);
     
-    const missingCurrent=days.slice(0,dayIndex).filter(day=>day.status==="INCOMPLETE").map(day=>day.date);
-    const freshness:ParrotWeekSnapshot["freshness"]=!currentComplete?"PARTIAL":todayResult.status==="rejected"||today?.freshness==="STALE"?"STALE":"LIVE";
-    const warnings:string[]=[];if(missingCurrent.length)warnings.push(`Closed-day archive missing ${missingCurrent.join(", ")}.`);if(archiveResult.status==="rejected")warnings.push("House OS archive read failed; closed-day totals remain incomplete.");if(todayResult.status==="rejected")warnings.push("Live Parrot today refresh failed; cached live data was used where available.");
+    const missingCurrent=days.slice(0,dayIndex).filter(day=>day.sourceState==="INCOMPLETE"||day.sourceState==="UNAVAILABLE").map(day=>day.date);
+    const provisionalCurrent=days.slice(0,dayIndex).filter(day=>day.sourceState==="PROVISIONAL").map(day=>day.date);
+    const lastConfirmed=elapsed.filter(day=>day.sourceState==="LAST CONFIRMED").map(day=>day.date);
+    const freshness:ParrotWeekSnapshot["freshness"]=missingCurrent.length||provisionalCurrent.length?"PARTIAL":lastConfirmed.length?"STALE":"LIVE";
+    const warnings:string[]=[];if(provisionalCurrent.length)warnings.push(`Provisional retained Parrot values await closed-day archive for ${provisionalCurrent.join(", ")}; they are shown in the running week but excluded from closed-day averages.`);if(missingCurrent.length)warnings.push(`No trustworthy Bar state is available for ${missingCurrent.join(", ")}.`);if(lastConfirmed.length)warnings.push(`Latest refresh failed for ${lastConfirmed.join(", ")}; last-confirmed values remain visible.`);if(archiveResult.status==="rejected")warnings.push("House OS archive read failed; closed-day confirmation is unavailable.");if(todayResult.status==="rejected")warnings.push("Live Parrot today refresh failed; last-confirmed live values were used where available.");
     const paceModel=deriveBarPaceModel([...archive.values()].map(day=>({date:day.date,revenue:day.revenue,hourlyRevenue:day.hourlyRevenue})));
     const snapshot:ParrotWeekSnapshot={ok:true,schemaVersion:4,source:"parrot",asOf:now.toISOString(),freshness,warning:warnings.length?warnings.join(" "):undefined,week,summary:{revenue,grossSales,discounts,orders,itemsSold,averageOrder:revenue!==null&&orders!==null&&orders>0?round(revenue/orders):revenue===0?0:null,bestDay:best?.date??null,bestDayRevenue:best?.revenue??null,samePointLastWeekRevenue,vsSamePointLastWeekPct,lastFullWeekRevenue,elapsedDays,availableElapsedDays:available.length,closedRevenue,closedDays,closedDaysAvailable},days,paceModel,comparison:{monday:previousMonday,sunday:previousSunday,through:shiftDate(previousMonday,dayIndex),label:`Previous week Â· ${previousMonday} â†’ ${previousSunday}`},coverage:{ordersFetched:currentArchiveOrders+(today?.coverage.ordersFetched??0),itemsFetched:currentArchiveItems+(today?.coverage.itemsFetched??0),previousWeekOrdersFetched:previousDates.reduce((sum,date)=>sum+(archive.get(date)?.orderRows??0),0),currentDaysAvailable:available.length,previousDaysAvailable:previousDates.filter(date=>archive.has(date)).length,truncated:today?.coverage.truncated??false,rateLimitRemaining:today?.coverage.rateLimitRemaining??null}};
     const latest=await getSharedDocument(scope),saved=await saveSharedDocument(scope,snapshot,latest?.revision||0,"SYSTEM Â· Archive-first Parrot week");if(saved.ok)return snapshot;return candidate((await getSharedDocument(scope))?.state,week.monday)||snapshot;

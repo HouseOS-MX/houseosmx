@@ -1,3 +1,5 @@
+import {barSourceHasUsableValues,type BarSourceState} from "@/domain/bar-source-state";
+
 export const BAR_DAILY_AVERAGE_TARGET_MXN=17_000;
 export const BAR_WEEKLY_TARGET_MXN=BAR_DAILY_AVERAGE_TARGET_MXN*7;
 
@@ -20,12 +22,13 @@ export type BarWeekGoal={
 
 type EligibleBarDay={
   status:"COMPLETE"|"LIVE"|"FUTURE"|"UNAVAILABLE"|"INCOMPLETE";
+  sourceState?:BarSourceState;
   revenue:number|null;
   orders:number|null;
 };
 
 export function confirmedBarWeekFacts(days:EligibleBarDay[]){
-  const eligible=days.filter(day=>(day.status==="COMPLETE"||day.status==="LIVE")&&day.revenue!==null&&day.orders!==null);
+  const eligible=days.filter(day=>(day.sourceState?barSourceHasUsableValues(day.sourceState):day.status==="COMPLETE"||day.status==="LIVE")&&day.revenue!==null&&day.orders!==null);
   if(!eligible.length)return{revenue:null,orders:null,averageOrder:null,days:0};
   const revenue=eligible.reduce((sum,day)=>sum+(day.revenue??0),0);
   const orders=eligible.reduce((sum,day)=>sum+(day.orders??0),0);

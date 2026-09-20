@@ -2,6 +2,7 @@ import {beforeEach,describe,expect,it,vi} from "vitest";
 
 const state=vi.hoisted(()=>({
   archive:new Map<string,any>(),
+  archiveError:null as Error|null,
   today:null as any,
   retained:null as any,
   canonical:vi.fn(async(options:any)=>({data:state.retained?.data,sync:{force:options.force}})),
@@ -13,7 +14,7 @@ vi.mock("@/server/cloudbeds-reporting-revenue",()=>({
     today:{roomRevenue:1000,totalRevenue:1100,itemsAndServicesRevenue:100,adjustments:0,occupancyPct:80,adr:250,revpar:200},
   })),
 }));
-vi.mock("@/server/parrot-history-read",()=>({getArchivedParrotDays:vi.fn(async()=>state.archive)}));
+vi.mock("@/server/parrot-history-read",()=>({getArchivedParrotDays:vi.fn(async()=>{if(state.archiveError)throw state.archiveError;return state.archive})}));
 vi.mock("@/server/parrot-today-fast",()=>({getFastParrotTodaySnapshot:vi.fn(async()=>state.today)}));
 vi.mock("@/server/canonical-data",()=>({
   readCanonicalData:vi.fn(async()=>state.retained),
@@ -38,6 +39,7 @@ describe("daily financial Parrot population",()=>{
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-14T18:00:00.000Z"));
     state.archive=new Map([[archived.date,archived]]);
+    state.archiveError=null;
     state.today={...live};
     state.retained=null;
   });
@@ -57,6 +59,25 @@ describe("daily financial Parrot population",()=>{
     expect(fact.bar.orders).toBeNull();
     expect(fact.sources.parrot).toMatchObject({status:"UNAVAILABLE",basis:"CLOSED_DAY_ARCHIVE"});
     expect(fact.completeness).toBe("PARTIAL");
+  });
+
+  it("preserves a rollover snapshot as PROVISIONAL while the closed archive is pending",async()=>{
+    const liveFact=await loadDailyFinancialFact("2026-09-14");
+    vi.setSystemTime(new Date("2026-09-15T18:00:00.000Z"));
+    state.archive=new Map();
+    const fact=await loadDailyFinancialFact("2026-09-14",liveFact);
+    expect(fact.revenue.barRevenue).toBe(0);
+    expect(fact.sources.parrot).toMatchObject({status:"PARTIAL",basis:"RETAINED_PROVISIONAL",sourceState:"PROVISIONAL"});
+    expect(fact.sources.parrot.message).toContain("awaiting closed-day archive");
+  });
+
+  it("preserves retained values as LAST CONFIRMED when the archive read fails",async()=>{
+    const liveFact=await loadDailyFinancialFact("2026-09-14");
+    vi.setSystemTime(new Date("2026-09-15T18:00:00.000Z"));
+    state.archiveError=new Error("archive unavailable");
+    const fact=await loadDailyFinancialFact("2026-09-14",liveFact);
+    expect(fact.revenue.barRevenue).toBe(0);
+    expect(fact.sources.parrot).toMatchObject({status:"PARTIAL",basis:"RETAINED_PROVISIONAL",sourceState:"LAST CONFIRMED"});
   });
 
   it("uses the same live snapshot population as the Overview and preserves a confirmed zero",async()=>{
