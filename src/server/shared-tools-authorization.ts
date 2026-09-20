@@ -2,9 +2,10 @@ import {hasPermission,type AccessProfile,type Permission} from "@/config/access/
 import type {StoredUser} from "@/server/house-store";
 import {executionPlanError} from '@/domain/event-execution-plan';
 import type {EventPlan} from '@/domain/tools';
+import {recurrenceError} from '@/domain/activity-recurrence';
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
-const collectionPolicy:Record<string,Permission>={scheduleAssignments:"SHIFT_EDIT",people:"USER_EDIT",retiredUserCodes:"USER_EDIT",calendarEvents:"EVENT_EDIT",eventPlans:"EVENT_EDIT",marketingItems:"TOOLS_MARKETING",checklists:"TOOLS_CHECKLIST_BUILDER",standards:"STANDARD_EDIT",trainingPrograms:"TRAINING_EDIT",trainingProgress:"TRAINING_COMPLETE",messageTemplates:"HANDOVER_EDIT_OWN",exportHistory:"REPORT_EXPORT"};
+const collectionPolicy:Record<string,Permission>={scheduleAssignments:"SHIFT_EDIT",people:"USER_EDIT",retiredUserCodes:"USER_EDIT",calendarEvents:"EVENT_EDIT",activityRecurrenceSeries:"EVENT_PUBLISH",eventPlans:"EVENT_EDIT",marketingItems:"TOOLS_MARKETING",checklists:"TOOLS_CHECKLIST_BUILDER",standards:"STANDARD_EDIT",trainingPrograms:"TRAINING_EDIT",trainingProgress:"TRAINING_COMPLETE",messageTemplates:"HANDOVER_EDIT_OWN",exportHistory:"REPORT_EXPORT"};
 
 /** TOOLS/TOOLS_* navigation compatibility never authorizes another department's writes. */
 export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessProfile,actor:Pick<StoredUser,"id"|"displayName"|"userCode">):string|null{
@@ -28,6 +29,11 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
   const prior=Array.isArray(old[key])?(old[key] as unknown[]).map(object):[],rows=(next[key] as unknown[]).map(object),ids=rows.map(row=>key==="trainingProgress"&&[row.personId,row.programId,row.moduleId].every(v=>typeof v==="string"&&v)?`${row.personId}:${row.programId}:${row.moduleId}`:row.id);
   if(key!=="retiredUserCodes"&&(ids.some(id=>typeof id!=="string"||!id)||new Set(ids).size!==ids.length))return`Invalid or duplicate IDs in ${key}.`;
   if(key==="people"&&rows.some(row=>row.staffType!==undefined&&!["STAFF","VOLUNTEER"].includes(String(row.staffType))))return "Invalid staff type.";
+  if(key==="activityRecurrenceSeries"){
+   if(prior.some(row=>!rows.some(nextRow=>nextRow.id===row.id)))return"Recurring Activity history cannot be deleted; pause the series instead.";
+   const standards=Array.isArray(next.standards)?next.standards.map(object):[];
+   for(const row of rows){const invalid=recurrenceError(row as never);if(invalid)return invalid;const standard=standards.find(item=>item.id===row.activityStandardId&&item.version===row.activityStandardVersion&&item.status==="PUBLISHED");if(!standard||object(standard.activityDefinition).activityKey!==row.activityKey)return"Recurring Activities must pin an available published version of the same Activity Standard.";}
+  }
   if(key==="scheduleAssignments"){
    if(rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("SCHEDULE_PUBLISH");if(no)return no;}
    if(prior.some(row=>row.status==="PUBLISHED"&&rows.find(p=>p.id===row.id)?.status!=="PUBLISHED")){const no=need("SCHEDULE_UNPUBLISH");if(no)return no;}
