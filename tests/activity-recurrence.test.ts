@@ -2,7 +2,7 @@ import {describe,expect,it} from "vitest";
 import {ACTIVITY_RECURRENCE_HORIZON_DAYS,generateRecurringActivities,saveRecurringSeries,upgradeRecurringSeriesStandard,weeklyDates,type RecurrenceClock} from "@/domain/activity-recurrence";
 import type {ActivityRecurrenceSeries,CalendarEvent,StandardTemplateDefinition,ToolsState} from "@/domain/tools";
 import {sharedToolsDenial} from "@/server/shared-tools-authorization";
-import type {AccessProfile} from "@/config/access/permissions";
+import {rolePermissions,type AccessProfile} from "@/config/access/permissions";
 
 const clock:RecurrenceClock={date:"2026-09-21",time:"10:00",iso:"2026-09-21T16:00:00.000Z"};
 const definition=(title:string)=>({activityKey:"mother-funkers",title,start:"20:00",end:"23:00",location:"Rooftop",owner:"Activities",expectedAttendance:40,capacity:50,ticketPrice:100,intention:"Run the weekly social safely.",guestPromise:"A hosted live-music night.",dependencies:["Bar ready"],contingencies:["Indoor fallback"],contentCapture:["One recap"],closeConditions:["House restored"],departmentWork:[{id:"work-template",department:"Activities" as const,task:"Host activity",status:"OPEN" as const}],notes:"Canonical activity instructions."});
@@ -36,5 +36,6 @@ describe("recurrence authorization",()=>{
   const actor={id:"user",displayName:"User",userCode:"01"};
   const profile=(permissions:AccessProfile["permissions"]):AccessProfile=>({id:"p",label:"test",mode:"USER",properties:["8335835769864192"],permissions});
   it("allows Owner/Management policy and denies Reception recurrence changes",()=>{const before=state(),after={...before,activityRecurrenceSeries:[series()]};expect(sharedToolsDenial(before,after,profile("ALL"),actor)).toBeNull();expect(sharedToolsDenial(before,after,profile(["EVENT_EDIT","EVENT_PUBLISH"]),actor)).toBeNull();expect(sharedToolsDenial(before,after,profile(["EVENTS_VIEW"]),actor)).toMatch(/EVENT_PUBLISH/)});
+  it("lets General Managers reach the calendar while Reception remains route-denied",()=>{expect(rolePermissions["General Manager"]).toContain("TOOLS_CALENDAR");expect(rolePermissions.Reception).not.toContain("TOOLS_CALENDAR")});
   it("requires a real published matching Standard and preserves series history",()=>{const before={...state(),activityRecurrenceSeries:[series()]};expect(sharedToolsDenial(before,{...before,activityRecurrenceSeries:[]},profile("ALL"),actor)).toMatch(/cannot be deleted/);expect(sharedToolsDenial(state(),{...state(),activityRecurrenceSeries:[series({activityStandardId:"missing"})]},profile("ALL"),actor)).toMatch(/published version/)});
 });
