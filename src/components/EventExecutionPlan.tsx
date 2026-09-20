@@ -1,12 +1,30 @@
 'use client';
-import {useState} from 'react';
-import type {EventPlan,EventDepartmentWork,EventDebrief} from '@/domain/tools';
-import {eventDepartments,eventPhases,measureActual,measureVariance,unresolvedDependencies} from '@/domain/event-execution-plan';
+import React,{useState} from 'react';
+import type {EventPlan,EventDepartmentWork} from '@/domain/tools';
+import {eventDepartments,eventPhases,unresolvedDependencies,updatePlanningMeasure} from '@/domain/event-execution-plan';
 
 const phases={BEFORE:'Before',DURING:'During',AFTER:'After'};
-const debriefLabels:Record<keyof EventDebrief,string>={worked:'What worked?',improve:'What needs improvement?',surprised:'What surprised us?',nextChange:'What should change next time?',improvementOwner:'Improvement owner',standardRevision:'Does the Standard need revision? Explain.'};
-const emptyDebrief:EventDebrief={worked:'',improve:'',surprised:'',nextChange:'',improvementOwner:'',standardRevision:''};
 const lines=(value:string)=>value.split('\n').map(s=>s.trim()).filter(Boolean);
+
+export function EventPlanningTargets({plan,onChange}:{plan:EventPlan;onChange?:(plan:EventPlan)=>void}){
+ const editable=Boolean(onChange),measures=plan.successMeasures||[];
+ const change=(id:string,patch:Parameters<typeof updatePlanningMeasure>[1])=>onChange?.({...plan,successMeasures:measures.map(measure=>measure.id===id?updatePlanningMeasure(measure,patch):measure)});
+ return <section aria-label="Event success targets" className="event-plan-targets">
+  <h4>Success targets</h4><p>Define success before the event. Actual results and explanations are recorded afterward in Event Command.</p>
+  {editable&&<button type="button" className="btn" onClick={()=>onChange?.({...plan,successMeasures:[...measures,{id:crypto.randomUUID(),name:'New target',unit:'',metric:'manual',explanation:''}]})}>Add success target</button>}
+  {!measures.length&&<p>No success targets have been defined. No result is inferred.</p>}
+  {measures.map(measure=><div className="event-plan-fields" key={measure.id}>
+   {editable?<>
+    <label>Target name<input value={measure.name} onChange={event=>change(measure.id,{name:event.target.value})}/></label>
+    <label>Measure<select value={measure.metric||'manual'} onChange={event=>change(measure.id,{metric:event.target.value as NonNullable<typeof measure.metric>})}><option value="manual">Manual observation</option><option value="participants">Participants</option><option value="eventRevenue">Event revenue</option><option value="participationRate">Participation rate</option><option value="averageGuestSpend">Average guest spend</option></select></label>
+    <label>Target value<input type="number" value={measure.target??''} onChange={event=>change(measure.id,{target:event.target.value===''?undefined:Number(event.target.value)})}/></label>
+    <label>Unit<input value={measure.unit} onChange={event=>change(measure.id,{unit:event.target.value})}/></label>
+    <label>Success threshold<input value={measure.successThreshold||''} onChange={event=>change(measure.id,{successThreshold:event.target.value})} placeholder="What counts as success?"/></label>
+    <label>Planning assumptions<input value={measure.planningAssumptions||''} onChange={event=>change(measure.id,{planningAssumptions:event.target.value})} placeholder="Conditions assumed before execution"/></label>
+   </>:<><p>Target: {measure.name}</p><p>Measure: {(measure.metric||'manual').replaceAll('_',' ')}</p><p>Target value: {measure.target??'Not set'} {measure.unit}</p><p>Success threshold: {measure.successThreshold||'Not set'}</p><p>Planning assumptions: {measure.planningAssumptions||'Not set'}</p></>}
+  </div>)}
+ </section>;
+}
 export function EventExecutionPlan({plan,onChange}:{plan:EventPlan;onChange?:(plan:EventPlan)=>void}){
  const [department,setDepartment]=useState('All'),[phase,setPhase]=useState('All'),[chronological,setChronological]=useState(false);
  const [newActionId,setNewActionId]=useState<string|null>(null);
@@ -46,9 +64,6 @@ export function EventExecutionPlan({plan,onChange}:{plan:EventPlan;onChange?:(pl
    {editable&&<button type="button" className="btn" disabled={rows.some(r=>r.dependencyIds?.includes(row.id))} onClick={()=>onChange?.({...plan,departmentWork:rows.filter(r=>r.id!==row.id)})}>Remove action</button>}
   </article>})}
   {(['experienceStandards','antiStandards','decisionRules'] as const).map((key,i)=><div key={key}><h4>{['Guest experience standards','What this event must not become','Decision rules'][i]}</h4>{editable?<textarea aria-label={['Guest experience standards','What this event must not become','Decision rules'][i]} value={(plan[key]||[]).join('\n')} onChange={e=>onChange?.({...plan,[key]:lines(e.target.value)})}/>:<ul>{(plan[key]||[]).map((s,i)=><li key={i}>{s}</li>)}</ul>}</div>)}
-  <h4>Targets and results</h4><p>Explicit event observations only; no automatic financial attribution. Blank actuals remain unknown. Variance is actual minus target, not a health score.</p>
-  {editable&&<button type="button" className="btn" onClick={()=>onChange?.({...plan,successMeasures:[...(plan.successMeasures||[]),{id:crypto.randomUUID(),name:'New measure',unit:'',metric:'manual',explanation:''}]})}>Add success measure</button>}
-  {(plan.successMeasures||[]).map(m=><div className="event-plan-fields" key={m.id}>{editable&&<label>Actual source<select value={m.metric||"manual"} onChange={e=>onChange?.({...plan,successMeasures:plan.successMeasures?.map(v=>v.id===m.id?{...v,metric:e.target.value as typeof m.metric,actual:undefined}:v)})}><option value="manual">Recorded guest / operational observation</option><option value="participants">Occurrence participants</option><option value="eventRevenue">Occurrence revenue</option><option value="participationRate">Participation % (participants / recorded guests)</option><option value="averageGuestSpend">Revenue / participant</option></select></label>}{(['name','unit','target','actual','explanation'] as const).map(key=>editable?<label key={key}>{key}<input type={key==='target'||key==='actual'?'number':'text'} readOnly={key==='actual'&&m.metric!==undefined&&m.metric!=='manual'} value={(key==='actual'?measureActual(m,plan.performance):m[key])??''} onChange={e=>onChange?.({...plan,successMeasures:plan.successMeasures?.map(v=>v.id===m.id?{...v,[key]:key==='target'||key==='actual'?e.target.value===''?undefined:Number(e.target.value):e.target.value}:v)})}/></label>:<p key={key}>{key}: {(key==='actual'?measureActual(m,plan.performance):m[key])??'Unknown'}</p>)}<p>Variance: {measureVariance(m.target,measureActual(m,plan.performance))??'Unknown'} {m.unit}</p></div>)}
-  <h4>Debrief and next improvement</h4>{(Object.keys(debriefLabels) as (keyof EventDebrief)[]).map(key=><label className="event-plan-debrief" key={key}>{debriefLabels[key]}{editable?<textarea value={plan.debrief?.[key]||''} onChange={e=>onChange?.({...plan,debrief:{...emptyDebrief,...plan.debrief,[key]:e.target.value}})}/>:<p>{plan.debrief?.[key]||'Not recorded'}</p>}</label>)}
+  <EventPlanningTargets plan={plan} onChange={onChange}/>
  </section>;
 }

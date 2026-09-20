@@ -54,7 +54,20 @@ export interface EventDepartmentWork{
   dependencyImpact?:string;
   evidence?:string;
 }
-export interface EventSuccessMeasure{id:string;name:string;unit:string;metric?:"participants"|"eventRevenue"|"participationRate"|"averageGuestSpend"|"manual";target?:number;actual?:number;explanation:string}
+export interface EventSuccessMeasure{
+  id:string;
+  name:string;
+  unit:string;
+  metric?:"participants"|"eventRevenue"|"participationRate"|"averageGuestSpend"|"manual";
+  target?:number;
+  /** Legacy and current manual result. Retained on the canonical event record. */
+  actual?:number;
+  /** Result explanation. Retained for backwards compatibility with saved events. */
+  explanation:string;
+  /** Planning-only context defined before the event. */
+  successThreshold?:string;
+  planningAssumptions?:string;
+}
 export interface EventDebrief{worked:string;improve:string;surprised:string;nextChange:string;improvementOwner:string;standardRevision:string}
 export interface EventPerformance{
   spotsSold?:number;
