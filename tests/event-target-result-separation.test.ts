@@ -11,7 +11,8 @@ const plan:EventPlan={id:'plan',eventId:'event',status:'PUBLISHED',intention:'Te
 const html=(node:React.ReactElement)=>renderToStaticMarkup(node);
 
 describe('Event Builder planning and Event Command results separation',()=>{
- it('shows planning targets in Builder without result entry',()=>{const value=html(createElement(EventExecutionPlan,{plan,onChange:()=>{}}));expect(value).toContain('Success targets');expect(value).not.toContain('Results and learning');expect(value).not.toContain('Structured debrief')});
+ it('shows planning targets in Builder without result entry',()=>{const value=html(createElement(EventPlanningTargets,{plan,onChange:()=>{}}));expect(value).toContain('Success targets');expect(value).not.toContain('Results and learning');expect(value).not.toContain('Structured debrief')});
+ it('keeps Targets outside the Master Execution Plan section',()=>{const value=html(createElement(EventExecutionPlan,{plan,onChange:()=>{}}));expect(value).toContain('Master execution plan');expect(value).not.toContain('Success targets')});
  it('shows target value, unit, threshold and assumptions in Builder',()=>{const value=html(createElement(EventPlanningTargets,{plan,onChange:()=>{}}));for(const label of ['Target value','Unit','Success threshold','Planning assumptions'])expect(value).toContain(label)});
  it('does not expose saved actual or result explanation in Builder',()=>{const value=html(createElement(EventPlanningTargets,{plan,onChange:()=>{}}));expect(value).not.toContain('Rain reduced walk-ins');expect(value).not.toContain('<label>Actual')});
  it('shows approved targets in Command results without duplicate target entry',()=>{const value=html(createElement(EventResultsPanel,{plan,editable:true,onChange:()=>{}}));expect(value).toContain('Target:');expect(value).not.toContain('Add success target')});

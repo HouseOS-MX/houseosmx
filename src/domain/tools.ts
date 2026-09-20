@@ -106,6 +106,8 @@ export interface EventPerformance{
 export interface EventPlan{
   id:string; eventId:string; status:ToolStatus; intention:string; guestPromise:string;
   dependencies:string[]; contingencies:string[]; contentCapture:string[]; closeConditions:string[]; notes:string;
+  /** Property-specific expression; distinct from purpose, guest promise and experience standards. */
+  propertyExpression?:string;
   departmentWork?:EventDepartmentWork[];
   experienceStandards?:string[];
   antiStandards?:string[];
@@ -128,6 +130,11 @@ export interface ActivityStandardDefinition{
   ticketPrice?:number;
   intention:string;
   guestPromise:string;
+  propertyExpression?:string;
+  experienceStandards?:string[];
+  antiStandards?:string[];
+  decisionRules?:string[];
+  successMeasures?:EventSuccessMeasure[];
   dependencies:string[];
   contingencies:string[];
   contentCapture:string[];
