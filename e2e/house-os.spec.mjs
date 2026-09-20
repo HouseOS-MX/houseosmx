@@ -13,6 +13,13 @@ async function bootstrapOwner(page){
   expect(token,"bootstrap session token").toBeTruthy();
   await page.context().addCookies([{name:"houseos_session",value:token,url:"http://127.0.0.1:3000",httpOnly:true,sameSite:"Lax"}]);
 }
+async function loginOwner(page){
+  const response=await page.request.post("/api/auth/login",{data:{userCode:"01",pin:owner.pin}});
+  expect(response.ok(),"existing E2E owner login").toBeTruthy();
+  const token=(response.headers()["set-cookie"]||"").match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];
+  expect(token,"owner session token").toBeTruthy();
+  await page.context().addCookies([{name:"houseos_session",value:token,url:"http://127.0.0.1:3000",httpOnly:true,sameSite:"Lax"}]);
+}
 async function getShared(page,scope){
   const response=await page.request.get(`/api/shared/${scope}`,{headers:{"cache-control":"no-store"}});
   expect(response.ok(),`GET shared ${scope}`).toBeTruthy();
@@ -95,19 +102,20 @@ async function installE2EPolicyAndTruth(page){
       escalation:[],
     },
   };
+  const activityStandard={id:"std-e2e-mother-funkers-v1",title:"E2E Mother Funkers Standard",area:"Activities",version:1,status:"PUBLISHED",owner:"Management",intent:"Prove weekly recurrence through the operator surface.",criteria:["Safe weekly operation"],evidence:"Event Command",verifier:"Management",frequency:"Weekly",failureResponse:"Pause and review.",changeNote:"Browser E2E fixture",activityDefinition:{activityKey:"e2e-mother-funkers",title:"E2E Mother Funkers",start:"20:00",end:"23:00",location:"E2E Rooftop",owner:"Activities",expectedAttendance:40,capacity:50,ticketPrice:100,intention:"Run a controlled weekly social.",guestPromise:"A hosted live-music night.",dependencies:["Bar ready"],contingencies:["Indoor fallback"],contentCapture:["One recap"],closeConditions:["House restored"],departmentWork:[{id:"e2e-activity-work",department:"Activities",task:"Host activity",status:"OPEN"}],notes:"Browser recurrence fixture."}};
   const event={id:"EVT-E2E-COMMAND",title:"E2E Event Command",type:"EVENT",date:"2099-01-02",start:"19:00",end:"21:00",location:"E2E Terrace",owner:"Activities",status:"PUBLISHED",guestFacing:true,promise:"E2E event promise"};
   const plan={id:"PLAN-E2E-COMMAND",eventId:event.id,status:"PUBLISHED",intention:"Prove per-event Command",guestPromise:"E2E event promise",dependencies:["E2E dependency"],contingencies:["E2E contingency"],contentCapture:["E2E capture"],closeConditions:["E2E close"],notes:"Browser E2E fixture"};
   await putShared(page,"tools",toolsEnvelope,{
     ...tools,
     checklists:[...tools.checklists.filter(row=>row.id!==checklist.id),checklist],
-    standards:[...tools.standards.filter(row=>row.id!==standard.id),standard],
+    standards:[...tools.standards.filter(row=>![standard.id,activityStandard.id].includes(row.id)),standard,activityStandard],
     calendarEvents:[...tools.calendarEvents.filter(row=>row.id!==event.id),event],
     eventPlans:[...tools.eventPlans.filter(row=>row.id!==plan.id),plan],
   });
 
   const bedbug=(await guestCare(page,{action:"CREATE",guest:"E2E Bed Bug Guest",reservationID:`E2E-R-BEDBUG-${Date.now()}`,category:"Bed Bugs",severity:"high",detail:"E2E qualifying guest case",immediateAction:"Recorded through canonical Guest Care API",guestOwner:"Reception",opsOwner:"Reception"})).caseRecord;
   const noise=(await guestCare(page,{action:"CREATE",guest:"E2E Noise Guest",reservationID:`E2E-R-NOISE-${Date.now()}`,category:"Noise",severity:"low",detail:"E2E non-qualifying guest case",immediateAction:"Recorded through canonical Guest Care API",guestOwner:"Reception",opsOwner:"Reception"})).caseRecord;
-  return{bedbugId:bedbug.id,noiseId:noise.id};
+  return{bedbugId:bedbug.id,noiseId:noise.id,activityStandardId:activityStandard.id};
 }
 
 test.describe.serial("House OS canonical operating loop",()=>{
@@ -261,7 +269,7 @@ test.describe.serial("House OS canonical operating loop",()=>{
     // Per-event Command is an exact projection of the seeded event instance.
     await page.goto("/operations/events");
     await expect(page.getByText("E2E Event Command")).toBeVisible();
-    await page.locator('a[href="/operations/events/EVT-E2E-COMMAND"]').click();
+    await page.getByRole("link",{name:"Command",exact:true}).click();
     await expect(page.getByRole("heading",{name:"E2E Event Command"})).toBeVisible();
     await expect(page.getByText("E2E dependency")).toBeVisible();
 
@@ -297,5 +305,24 @@ test.describe.serial("House OS canonical operating loop",()=>{
     await page.getByText("More",{exact:true}).last().click();
     await expect(page.getByText("Requirement overview",{exact:true})).toBeVisible();
   });
-});
 
+  test("management creates a recurring Activity and finds its occurrence after refresh",async({page})=>{
+    await loginOwner(page);
+    const today=new Date(),nextFriday=new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth(),today.getUTCDate(),12));
+    const daysUntilFriday=(5-nextFriday.getUTCDay()+7)%7||7;nextFriday.setUTCDate(nextFriday.getUTCDate()+daysUntilFriday);
+    const recurrenceStart=nextFriday.toISOString().slice(0,10);
+    await page.goto("/tools/calendar");
+    await page.getByLabel("Published Activity Standard").selectOption({label:"E2E Mother Funkers · v1"});
+    await page.getByLabel("Start date").last().fill(recurrenceStart);
+    await page.getByRole("button",{name:"Create weekly series"}).click();
+    await expect(page.getByRole("status")).toContainText("Recurring Activity saved");
+    await page.reload();
+    await expect(page.getByText("E2E Mother Funkers",{exact:true}).last()).toBeVisible();
+    const recurrenceState=(await getShared(page,"tools")).state;
+    const occurrence=recurrenceState.calendarEvents.find(row=>row.recurrenceSeriesId&&row.title==="E2E Mother Funkers");
+    expect(occurrence,"generated weekly occurrence").toBeTruthy();
+    await page.goto(`/operations/events/${encodeURIComponent(occurrence.id)}`);
+    await expect(page.getByRole("heading",{name:"E2E Mother Funkers"})).toBeVisible();
+    await expect(page.getByText("Bar ready")).toBeVisible();
+  });
+});

@@ -34,6 +34,29 @@ export interface CalendarEvent{
   revenueManaged?:boolean; revenueSeason?:RevenueSeason;
   specialDateKind?:SpecialDateKind; demandLevel?:DemandLevel;
   activityStandardId?:string; activityStandardVersion?:number;
+  recurrenceSeriesId?:string; recurrenceDate?:string; recurrenceOverride?:boolean;
+}
+export interface ActivityRecurrenceSeries{
+  id:string;
+  activityKey:string;
+  title:string;
+  frequency:"WEEKLY";
+  weekday:number;
+  startDate:string;
+  endDate?:string;
+  active:boolean;
+  skippedDates:string[];
+  activityStandardId:string;
+  activityStandardVersion:number;
+  generatedThrough?:string;
+  createdAt:string;
+  createdBy:string;
+  updatedAt:string;
+  updatedBy:string;
+  lastStandardUpgradeAt?:string;
+  lastStandardUpgradeBy?:string;
+  previousActivityStandardId?:string;
+  previousActivityStandardVersion?:number;
 }
 export type EventDepartment="Management"|"Front Desk"|"Bar"|"Cleaning"|"Maintenance"|"Activities"|"Night"|"Marketing"|"Owners"|"All"|"Operations"|"Security";
 export type EventDepartmentWorkStatus="OPEN"|"DONE"|"BLOCKED";
@@ -189,6 +212,7 @@ export interface ToolsState{
   /** Codes of hard-deleted People remain reserved permanently. */
   retiredUserCodes?:string[];
   calendarEvents:CalendarEvent[];
+  activityRecurrenceSeries?:ActivityRecurrenceSeries[];
   eventPlans:EventPlan[];
   marketingItems:MarketingItem[];
   checklists:ChecklistTemplateDefinition[];
