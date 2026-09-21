@@ -1,15 +1,20 @@
+import React from "react";
 import type {EventPlan} from "@/domain/tools";
+import {activityPlanningMeasures} from "@/domain/event-brief";
 
 const List=({items,empty}:{items?:string[];empty:string})=>items?.length?<ul>{items.map((item,index)=><li key={`${item}-${index}`}>{item}</li>)}</ul>:<p>{empty}</p>;
 
 export function EventBriefContext({plan}:{plan:EventPlan}){
-  return <section className="card" aria-label="Published planning context">
-    <div className="cardhead"><h3>Published planning context</h3><span>brief → execution</span></div>
+  const targets=activityPlanningMeasures(plan);
+  return <section className="card" aria-label="Event overview">
+    <div className="cardhead"><h3>Event overview</h3><span>{plan.status.replaceAll("_"," ")} brief · read only</span></div>
+    <div className="event-command-promise"><span>Guest promise</span><p>{plan.guestPromise||"No guest promise recorded."}</p></div>
     <div className="event-command-brief">
-      <div><span>Intention</span><p>{plan.intention||"No intention recorded."}</p><b>Guest promise</b><p>{plan.guestPromise||"No guest promise recorded."}</p></div>
-      <div><span>Must not become</span><List items={plan.antiStandards} empty="No anti-standard recorded."/></div>
-      <div><span>Uniquely Apapacho</span><p>{plan.propertyExpression||"No property-specific expression recorded."}</p><List items={plan.experienceStandards} empty="No guest experience standards recorded."/></div>
-      <div><span>Decision rules</span><List items={plan.decisionRules} empty="No decision rules recorded."/></div>
+      <article data-overview-section="intention"><span>01 · Intention</span><p>{plan.intention||"No intention recorded."}</p></article>
+      <article data-overview-section="anti-standards"><span>02 · What this event must not become</span><List items={plan.antiStandards} empty="No anti-standard recorded."/></article>
+      <article data-overview-section="property-expression"><span>03 · What makes this activity uniquely Apapacho</span><p>{plan.propertyExpression||"Not recorded for this event."}</p></article>
+      <article data-overview-section="decision-rules"><span>04 · Decision Rules</span><List items={plan.decisionRules} empty="No decision rules recorded."/></article>
+      <article className="event-command-targets" data-overview-section="targets"><span>05 · Targets</span>{targets.length?targets.map(target=><div key={target.id} className="event-command-target"><b>{target.name}</b><p>{target.target??"Not set"} {target.unit||""}</p><small>Threshold: {target.successThreshold||"Not set"}</small><small>Assumptions: {target.planningAssumptions||"Not set"}</small></div>):<p>No approved planning targets recorded.</p>}</article>
     </div>
   </section>;
 }
