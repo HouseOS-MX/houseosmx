@@ -31,4 +31,14 @@ a{color:inherit;text-decoration:none}button,input,select{font:inherit}.mono{font
 .event-plan-dependency { margin:6px 0; }
 .event-execution-plan :is(input,select,textarea,button):focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
 .event-plan-debrief { margin:12px 0; }
+.event-plan-debrief :is(textarea,select),select[aria-label="Improvement owner"] { width:100%; min-width:0; max-width:100%; box-sizing:border-box; }
+.event-standard-review,.event-prior-learning { padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--paper2); }
+.event-standard-review>label:first-child { display:flex; align-items:center; gap:8px; font-weight:700; }
+.event-standard-review input[type="checkbox"] { width:16px; height:16px; }
+.event-prior-learning { margin-top:16px; }
+.event-prior-learning h5 { margin:0 0 4px; }
+.event-prior-learning dl { display:grid; grid-template-columns:minmax(120px,.35fr) minmax(0,1fr); gap:6px 12px; margin:12px 0; }
+.event-prior-learning dt { color:var(--muted); }
+.event-prior-learning dd { margin:0; overflow-wrap:anywhere; }
+@media (max-width:520px){.event-prior-learning dl{grid-template-columns:1fr;}.event-prior-learning dd{margin-bottom:6px;}}
 .tools-page [data-wave2-host] > section > div { min-width:0; }

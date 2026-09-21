@@ -91,7 +91,20 @@ export interface EventSuccessMeasure{
   successThreshold?:string;
   planningAssumptions?:string;
 }
-export interface EventDebrief{worked:string;improve:string;surprised:string;nextChange:string;improvementOwner:string;standardRevision:string}
+export interface EventDebrief{
+  worked:string;
+  improve:string;
+  surprised:string;
+  nextChange:string;
+  /** Human-readable owner retained for backwards compatibility and audit readability. */
+  improvementOwner:string;
+  /** Stable People identity when the follow-up owner is selected from the roster. */
+  improvementOwnerId?:string;
+  /** Explicit Activity Standard review signal. It never changes a Standard by itself. */
+  standardRevisionNeeded?:boolean;
+  /** Optional explanation for the Standard review signal. */
+  standardRevision:string;
+}
 export interface EventPerformance{
   spotsSold?:number;
   participants?:number;
