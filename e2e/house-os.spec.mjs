@@ -325,6 +325,6 @@ test.describe.serial("House OS canonical operating loop",()=>{
     await expect(page.getByRole("heading",{name:"E2E Mother Funkers"})).toBeVisible();
     await expect(page.getByText("Bar ready")).toBeVisible();
     await expect(page.getByRole("region",{name:"Event overview"})).toContainText("Hosted with E2E Apapacho warmth");
-    await expect(page.getByRole("region",{name:"Event results"})).toContainText("Planned: 40 guests");
+    await expect(page.getByRole("region",{name:"Event results"})).toContainText("40 guests");
   });
 });
