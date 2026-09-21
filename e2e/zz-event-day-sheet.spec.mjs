@@ -63,12 +63,12 @@ test('Event Command projects one canonical Day Sheet and preserves role authorit
  await expect(sheet.getByRole('article',{name:/^Day Sheet action Run guest welcome/}).getByLabel(/Update status/)).toHaveValue('DONE');
  await expect(sheet.getByRole('article',{name:'Day Sheet action Publish live recap'}).getByText('Upcoming',{exact:true})).toBeVisible();
 
- const users=[{displayName:'Synthetic Day Sheet Reception',userCode:'97',pin:'7755',role:'Reception',properties:['8335835769864192']}];
+ const users=[{displayName:'Synthetic Day Sheet Reception',userCode:'85',pin:'7755',role:'Reception',properties:['8335835769864192']}];
  for(const user of users){const made=await page.request.post('/api/auth/users',{data:user});expect(made.ok(),await made.text()).toBe(true)}
  const readerContext=await browser.newContext({baseURL:'http://127.0.0.1:3000'});
  try{
   const reader=await readerContext.newPage();
-  const readerLogin=await reader.request.post('/api/auth/login',{data:{userCode:'97',pin:'7755'}});expect(readerLogin.ok()).toBe(true);
+  const readerLogin=await reader.request.post('/api/auth/login',{data:{userCode:'85',pin:'7755'}});expect(readerLogin.ok()).toBe(true);
   await readerContext.addCookies([{name:'houseos_session',value:cookie(readerLogin),url:'http://127.0.0.1:3000',httpOnly:true,sameSite:'Lax'}]);
   await reader.goto(`/operations/events/${id}`);const readerSheet=reader.getByRole('region',{name:'Event Day Sheet'});await expect(readerSheet).toContainText('Prepare quiet-hours handover');await expect(readerSheet.locator('select')).toHaveCount(0);await reader.reload();await expect(readerSheet.getByRole('article',{name:/^Day Sheet action Run guest welcome/})).toContainText('DONE');
   const current=await read(),denied=await reader.request.put('/api/shared/tools',{data:{expectedRevision:current.revision,state:current.state}});expect(denied.status()).toBe(403);
