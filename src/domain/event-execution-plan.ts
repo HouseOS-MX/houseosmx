@@ -30,6 +30,37 @@ export function measureActual(measure:EventSuccessMeasure,performance:EventPerfo
  return measure.actual;
 }
 
+export type EventMeasureResultState='UNKNOWN'|'NOT_COMPARABLE'|'MISSED'|'MET'|'EXCEEDED';
+
+export function measureResultState(target:number|undefined,actual:number|undefined):EventMeasureResultState{
+ if(actual===undefined)return 'UNKNOWN';
+ if(target===undefined)return 'NOT_COMPARABLE';
+ if(actual>target)return 'EXCEEDED';
+ if(actual===target)return 'MET';
+ return 'MISSED';
+}
+
+const currencyUnits=new Set(['mxn','mx$','$','currency','pesos']);
+const percentUnits=new Set(['%','percent','percentage']);
+export function formatMeasureValue(value:number|undefined,unit:string,{signed=false}:{signed?:boolean}={}){
+ if(value===undefined)return 'Unknown';
+ const normalized=unit.trim().toLowerCase(),sign=signed&&value>0?'+':'';
+ if(currencyUnits.has(normalized))return `${sign}${new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',maximumFractionDigits:2}).format(value)}`;
+ if(percentUnits.has(normalized))return `${sign}${new Intl.NumberFormat('en-US',{maximumFractionDigits:1}).format(value)}%`;
+ const formatted=new Intl.NumberFormat('en-US',{maximumFractionDigits:2}).format(value);
+ return `${sign}${formatted}${unit.trim()?` ${unit.trim()}`:''}`;
+}
+
+export function measureSourceDescription(measure:EventSuccessMeasure){
+ switch(measure.metric){
+  case 'participants':return 'Derived from the participant count recorded for this occurrence.';
+  case 'eventRevenue':return 'Derived from revenue explicitly recorded for this occurrence. No date or Bar revenue is attributed automatically.';
+  case 'participationRate':return 'Derived from occurrence participants divided by guests in house.';
+  case 'averageGuestSpend':return 'Derived from explicitly recorded occurrence revenue divided by occurrence participants.';
+  default:return 'Recorded manually for this occurrence.';
+ }
+}
+
 export type EventPlanningMeasurePatch=Pick<EventSuccessMeasure,'name'|'unit'|'metric'|'target'|'successThreshold'|'planningAssumptions'>;
 export function updatePlanningMeasure(measure:EventSuccessMeasure,patch:Partial<EventPlanningMeasurePatch>):EventSuccessMeasure{return{...measure,...patch};}
 export function updateResultMeasure(measure:EventSuccessMeasure,patch:Pick<Partial<EventSuccessMeasure>,'actual'|'explanation'>):EventSuccessMeasure{return{...measure,...patch};}
