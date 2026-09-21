@@ -2,7 +2,6 @@
 import React,{useEffect,useState} from 'react';
 import {useAccessSession} from '@/components/AccessGate';
 import {EventDaySheet} from '@/components/EventDaySheet';
-import {EventExecutionPlan} from '@/components/EventExecutionPlan';
 import {useToolsRuntime} from '@/components/ToolsRuntime';
 import {hasPermission} from '@/config/access/permissions';
 import type {CalendarEvent,EventDepartmentWork,EventPlan} from '@/domain/tools';
@@ -25,6 +24,5 @@ export function EventCommandExecution({event,plan}:{event:CalendarEvent;plan:Eve
  };
  return <>
   <div style={{gridColumn:'1 / -1'}}><EventDaySheet event={event} plan={canonical} canUpdate={canUpdate} onStatusChange={(id,status)=>void updateStatus(id,status)} busyId={busyId}/>{!canUpdate&&<p className="policy">Day Sheet status updates require Event edit authority{canonical.status==='PUBLISHED'?' and Event publish authority':''}.</p>}{notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}</div>
-  <div style={{gridColumn:'1 / -1'}}><EventExecutionPlan plan={canonical}/></div>
  </>;
 }
