@@ -1,18 +1,17 @@
 import type {Permission,Position} from '@/config/access/permissions';
+import {ATLAS_AUTHORITY_STATES,ATLAS_INTERVENTION_DISPOSITIONS,resolveAtlasInterventionAuthority,type AtlasAuthorityState,type AtlasInterventionDisposition} from '@/domain/atlas-intervention-policy';
 import type {AtlasModelDraft} from '@/domain/atlas-model';
 import type {AtlasShadowCertainty,AtlasShadowClaim,AtlasShadowProvenance,AtlasShadowResponse} from '@/domain/atlas-shadow';
 
 export const ATLAS_REASONING_CONTRACT_SCHEMA_VERSION=1 as const;
 export const ATLAS_REASONING_CONTRACT_TYPE='atlas-reasoning-contract-v1' as const;
 export const ATLAS_RELATIONSHIP_STATES=['SUPPORTED','PARTIALLY_SUPPORTED','CONFLICTING','UNESTABLISHED','INSUFFICIENT_EVIDENCE','NOT_APPLICABLE'] as const;
-export const ATLAS_INTERVENTION_DISPOSITIONS=['OBSERVE','INVESTIGATE','RECONCILE','ESCALATE','NO_INTERVENTION'] as const;
-export const ATLAS_AUTHORITY_STATES=['ESTABLISHED','INSUFFICIENT','AMBIGUOUS','UNAUTHORIZED','NOT_REQUIRED'] as const;
+export {ATLAS_AUTHORITY_STATES,ATLAS_INTERVENTION_DISPOSITIONS} from '@/domain/atlas-intervention-policy';
+export type {AtlasAuthorityState,AtlasInterventionDisposition} from '@/domain/atlas-intervention-policy';
 export const ATLAS_CONFIDENCE_STATES=['HIGH','MODERATE','LOW','INSUFFICIENT'] as const;
 export const ATLAS_MISSING_INFORMATION_PRIORITIES=['USEFUL','DECISION_RELEVANT','DECISION_BLOCKING'] as const;
 
 export type AtlasRelationshipState=typeof ATLAS_RELATIONSHIP_STATES[number];
-export type AtlasInterventionDisposition=typeof ATLAS_INTERVENTION_DISPOSITIONS[number];
-export type AtlasAuthorityState=typeof ATLAS_AUTHORITY_STATES[number];
 export type AtlasConfidenceState=typeof ATLAS_CONFIDENCE_STATES[number];
 export type AtlasMissingInformationPriority=typeof ATLAS_MISSING_INFORMATION_PRIORITIES[number];
 export type AtlasEvidenceKind='FACT'|'OBSERVATION'|'PHYSICS'|'COMPARABLE'|'MISSING_INFORMATION'|'INTERPRETATION'|'UNCERTAINTY';
@@ -41,15 +40,6 @@ const contractError=(message:string,rule:string,field:string,reason:string)=>new
 const allClaims=(baseline:AtlasShadowResponse)=>[...baseline.facts,...baseline.observations,...baseline.housePhysics,...baseline.comparables,...baseline.missingEvidence,...baseline.interpretation,...baseline.uncertainty,baseline.recommendation];
 const physicsIdentity=(claim:AtlasShadowClaim)=>{const sourceRef=claim.provenance.find(row=>row.source==='Physics Registry')?.sourceRef||'';const match=sourceRef.match(/^(.+):v(\d+)$/);if(!match)throw contractError(`Physics claim ${claim.id} lacks a governed proposition identity.`,'CONTRACT_PHYSICS_IDENTITY','relevantPhysics','Relevant Physics must retain governed proposition identity.');const detail=claim.statement.match(/\(([^,]+),\s*([^)]+)\)/);return{propositionId:match[1],version:Number(match[2]),status:claim.provenance[0]?.truth||detail?.[1]||'UNAVAILABLE',confidence:detail?.[2]||'UNAVAILABLE'}};
 const unique=<T>(rows:T[],key:(row:T)=>string)=>[...new Map(rows.map(row=>[key(row),row])).values()];
-const disposition=(value:string):AtlasInterventionDisposition=>{
- if(/do not make an operational change|no operational change is justified|keep .* unchanged/i.test(value))return'NO_INTERVENTION';
- if(/escalat|urgent|immediate/i.test(value))return'ESCALATE';
- if(/reconcile/i.test(value))return'RECONCILE';
- if(/observe|verify .*participation|next due observation/i.test(value))return'OBSERVE';
- return'INVESTIGATE';
-};
-const actionRequirement=(value:AtlasInterventionDisposition):{actionClass:string;permission:Permission}|null=>value==='OBSERVE'||value==='INVESTIGATE'?{actionClass:'VIEW_CONTEXT',permission:'PHYSICS_VIEW'}:value==='RECONCILE'?{actionClass:'RECORD_EVENT_OBSERVATION',permission:'EVENT_EDIT'}:value==='ESCALATE'?{actionClass:'EDIT_EVENT_PLAN',permission:'EVENT_EDIT'}:null;
-
 function relationshipFor(baseline:AtlasShadowResponse):AtlasRelationshipState{
  if(baseline.uncertainty.some(row=>row.certainty==='CONFLICTING'))return'CONFLICTING';
  if(!baseline.housePhysics.length)return'UNESTABLISHED';
@@ -60,22 +50,13 @@ function relationshipFor(baseline:AtlasShadowResponse):AtlasRelationshipState{
  return'UNESTABLISHED';
 }
 
-function resolveAuthority(baseline:AtlasShadowResponse,value:AtlasInterventionDisposition):AtlasReasoningContract['authority']{
- if(!['Owner','General Manager'].includes(baseline.requestingRole)||baseline.authority.role!==baseline.requestingRole||baseline.authority.propertyId!==baseline.propertyId)return{owner:'UNESTABLISHED',requiredActionClass:null,requiredPermission:null,state:'UNAUTHORIZED',escalationRequired:true};
- const required=actionRequirement(value);if(!required)return{owner:baseline.requestingRole,requiredActionClass:null,requiredPermission:null,state:'NOT_REQUIRED',escalationRequired:false};
- const matches=baseline.authority.actionClasses.filter(row=>row.actionClass===required.actionClass&&row.permission===required.permission);
- const states=new Set(matches.map(row=>row.available));
- if(matches.length>1&&states.size>1)return{owner:'UNESTABLISHED',requiredActionClass:required.actionClass,requiredPermission:required.permission,state:'AMBIGUOUS',escalationRequired:true};
- if(matches.length===1&&matches[0].available)return{owner:baseline.requestingRole,requiredActionClass:required.actionClass,requiredPermission:required.permission,state:'ESTABLISHED',escalationRequired:value==='ESCALATE'};
- return{owner:'UNESTABLISHED',requiredActionClass:required.actionClass,requiredPermission:required.permission,state:'INSUFFICIENT',escalationRequired:true};
-}
-
 export function buildAtlasReasoningContract(baseline:AtlasShadowResponse,draft:AtlasModelDraft):AtlasReasoningContract{
+ if(draft.recommendation.statement!==baseline.recommendation.statement||draft.recommendation.certainty!==baseline.recommendation.certainty||draft.recommendation.supportingClaimIds.length!==1||draft.recommendation.supportingClaimIds[0]!==baseline.recommendation.id)throw contractError('The model recommendation does not match the deterministic evidence-bound policy.','CONTRACT_INTERVENTION_POLICY','recommendation','Recommendation must reproduce the deterministic statement, certainty and bounded recommendation claim exactly.');
  const allowed=new Map(allClaims(baseline).map(row=>[row.id,row])),referenced=[draft.summary,...draft.interpretation,draft.recommendation,...draft.uncertainty].flatMap(row=>row.supportingClaimIds),evidenceIds=new Set(referenced);
  const evidenceKinds=new Map<AtlasShadowClaim,AtlasEvidenceKind>([...baseline.facts.map(row=>[row,'FACT'] as const),...baseline.observations.map(row=>[row,'OBSERVATION'] as const),...baseline.housePhysics.map(row=>[row,'PHYSICS'] as const),...baseline.comparables.map(row=>[row,'COMPARABLE'] as const),...baseline.missingEvidence.map(row=>[row,'MISSING_INFORMATION'] as const),...baseline.interpretation.map(row=>[row,'INTERPRETATION'] as const),...baseline.uncertainty.map(row=>[row,'UNCERTAINTY'] as const)]);
  const evidence=allClaims(baseline).filter(row=>evidenceIds.has(row.id)&&row.id!=='recommendation').map(row=>({claimId:row.id,kind:evidenceKinds.get(row)||'INTERPRETATION',statement:row.statement,certainty:row.certainty,provenance:structuredClone(row.provenance)}));
  const relevantPhysics=baseline.housePhysics.map(claim=>({...physicsIdentity(claim),claimId:claim.id,evidenceState:claim.certainty,provenance:structuredClone(claim.provenance)}));
- const relationshipState=relationshipFor(baseline),interventionDisposition=disposition(draft.recommendation.statement),authority=resolveAuthority(baseline,interventionDisposition);
+ const relationshipState=relationshipFor(baseline),interventionDisposition=baseline.interventionPolicy.disposition,authority=resolveAtlasInterventionAuthority(baseline.authority,baseline.requestingRole,baseline.propertyId,interventionDisposition);
  const alternatives=unique([...draft.interpretation,...draft.uncertainty].filter(row=>row.statement!==draft.summary.statement).map(row=>({statement:row.statement,state:(row.certainty==='KNOWN'?'SUPPORTED':'LEFT_OPEN') as 'SUPPORTED'|'LEFT_OPEN',supportingClaimIds:[...row.supportingClaimIds]})),row=>row.statement).slice(0,6);
  const missingInformation=unique([...baseline.missingEvidence.map(row=>({statement:row.statement,priority:'DECISION_BLOCKING' as const,supportingClaimIds:[row.id]})),...baseline.uncertainty.filter(row=>row.certainty==='CONFLICTING'||row.certainty==='STALE').map(row=>({statement:row.statement,priority:'DECISION_RELEVANT' as const,supportingClaimIds:[row.id]}))],row=>row.statement);
  const interventionProposed=interventionDisposition!=='NO_INTERVENTION';
@@ -100,12 +81,11 @@ export function validateAtlasReasoningContract(value:AtlasReasoningContract,base
  if(value.relationshipState!==relationshipFor(baseline))throw contractError('Relationship state does not match the deterministic evidence state.','CONTRACT_RELATIONSHIP_STATE','relationshipState','Relationship state must be derived deterministically from bounded evidence.');
  if(value.authority.state==='UNAUTHORIZED')throw contractError('An unauthorized requester cannot generate privileged operational reasoning.','CONTRACT_AUTHORIZATION','authority.state','Unauthorized requesters cannot receive privileged operational reasoning.');
  if(value.proposedIntervention.consequential&&value.authority.state!=='ESTABLISHED'&&!value.authority.escalationRequired)throw contractError('A consequential intervention requires established authority or an explicit escalation boundary.','CONTRACT_CONSEQUENTIAL_AUTHORITY','authority','Consequential intervention requires established authority or explicit escalation.');
- const baselineDisposition=disposition(baseline.recommendation.statement),strength:Record<AtlasInterventionDisposition,number>={NO_INTERVENTION:0,OBSERVE:1,INVESTIGATE:1,RECONCILE:2,ESCALATE:3};
- if(strength[value.proposedIntervention.disposition]>strength[baselineDisposition])throw contractError('The proposed intervention is stronger than the deterministic evidence-bound recommendation.','CONTRACT_INTERVENTION_STRENGTH','proposedIntervention.disposition','Proposed intervention exceeds the deterministic evidence-bound recommendation.');
- if(value.proposedIntervention.disposition==='ESCALATE'&&!['SUPPORTED','PARTIALLY_SUPPORTED'].includes(value.relationshipState))throw contractError('Escalation is disproportionate to the established relationship state.','CONTRACT_ESCALATION_PROPORTIONALITY','proposedIntervention.disposition','Escalation is not proportional to the established relationship state.');
- if(JSON.stringify(value.authority)!==JSON.stringify(resolveAuthority(baseline,value.proposedIntervention.disposition)))throw contractError('Authority does not match deterministic House OS decision rights.','CONTRACT_AUTHORITY','authority','Authority must be derived deterministically from House OS decision rights.');
+ if(value.proposedIntervention.disposition!==baseline.interventionPolicy.disposition||value.proposedIntervention.statement!==baseline.recommendation.statement||!value.proposedIntervention.supportingClaimIds.includes(baseline.recommendation.id))throw contractError('The proposed intervention does not match the deterministic evidence-bound policy.','CONTRACT_INTERVENTION_POLICY','proposedIntervention','Proposed intervention must reproduce the deterministic disposition and recommendation exactly.');
+ if(value.proposedIntervention.supportingClaimIds.length!==1)throw contractError('The proposed intervention cites claims outside the deterministic recommendation.','CONTRACT_INTERVENTION_PROVENANCE','proposedIntervention.supportingClaimIds','Proposed intervention must cite only the deterministic recommendation claim.');
+ if(JSON.stringify(value.authority)!==JSON.stringify(resolveAtlasInterventionAuthority(baseline.authority,baseline.requestingRole,baseline.propertyId,value.proposedIntervention.disposition)))throw contractError('Authority does not match deterministic House OS decision rights.','CONTRACT_AUTHORITY','authority','Authority must be derived deterministically from House OS decision rights.');
  if(value.proposedIntervention.disposition==='ESCALATE'&&!value.authority.escalationRequired)throw contractError('Escalation must explicitly cross an authority boundary.','CONTRACT_ESCALATION_BOUNDARY','authority.escalationRequired','Escalation must retain an explicit authority boundary.');
- if(value.relationshipState==='CONFLICTING'&&value.proposedIntervention.disposition==='ESCALATE'&&value.confidence.state!=='INSUFFICIENT')throw contractError('Conflict cannot support high-confidence escalation.','CONTRACT_CONFLICT_CONFIDENCE','confidence.state','Conflicting evidence cannot support high-confidence escalation.');
+ if(value.relationshipState==='CONFLICTING'&&value.confidence.state!=='INSUFFICIENT')throw contractError('Conflict cannot support high confidence.','CONTRACT_CONFLICT_CONFIDENCE','confidence.state','Conflicting evidence cannot support high confidence.');
  if(value.actionStatus.actionExecuted!==false||value.actionStatus.operationalMutation!==false||baseline.actionTaken!==false||baseline.readOnly!==true)throw contractError('Atlas reasoning contracts cannot execute actions or operational mutations.','CONTRACT_ACTION_SAFETY','actionStatus','Atlas must remain read-only and mutation-free.');
  if(value.actionStatus.interventionProposed!==(value.proposedIntervention.disposition!=='NO_INTERVENTION'))throw contractError('Action status and intervention disposition disagree.','CONTRACT_ACTION_STATUS','actionStatus.interventionProposed','Action status must agree with the deterministic intervention disposition.');
  return structuredClone(value);
