@@ -2,8 +2,11 @@ import type {RosterPerson,ScheduleAssignment,ToolFunction} from "@/domain/tools"
 
 export type ScheduleIssueKind="TIME"|"WEEK"|"PERSON"|"ELIGIBILITY"|"OVERLAP"|"INCOMPLETE";
 export type ScheduleIssue={kind:ScheduleIssueKind;assignmentId?:string;message:string};
+export type ScheduleDepartment="ALL"|ToolFunction;
+export type ScheduleResizeEdge="start"|"end";
 
 export const scheduleFunctions:ToolFunction[]=["Front Desk","Cleaning","Bar","Maintenance","Management","Activities","Night"];
+export const scheduleSnapMinutes=30;
 export const isoDate=(date:Date)=>date.toISOString().slice(0,10);
 export const weekStartForDate=(date:string)=>{const parsed=new Date(`${date}T12:00:00Z`);if(Number.isNaN(parsed.getTime()))return date;const day=parsed.getUTCDay();parsed.setUTCDate(parsed.getUTCDate()-(day===0?6:day-1));return isoDate(parsed);};
 export const monday=(date=new Date())=>weekStartForDate(isoDate(new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate(),12))));
@@ -45,4 +48,16 @@ export function movedScheduleAssignment(row:ScheduleAssignment,date:string,start
  if(duration===null||startValue===null)return{...row,date,start};
  const endValue=startValue+duration;
  return{...row,date,start,end:endValue>=1440?"24:00":minutesTime(endValue),status:"DRAFT"};
+}
+
+export function resizedScheduleAssignment(row:ScheduleAssignment,edge:ScheduleResizeEdge,time:string):ScheduleAssignment{
+ return{...row,[edge]:time,status:"DRAFT"};
+}
+
+export function assignmentsForDepartment(assignments:ScheduleAssignment[],department:ScheduleDepartment){
+ return department==="ALL"?assignments:assignments.filter(row=>row.function===department);
+}
+
+export function peopleForDepartment(people:RosterPerson[],department:ScheduleDepartment){
+ return people.filter(person=>person.active&&(department==="ALL"||person.functions.includes(department)));
 }
