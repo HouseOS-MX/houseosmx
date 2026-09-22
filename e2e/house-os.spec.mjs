@@ -236,23 +236,25 @@ test.describe.serial("House OS canonical operating loop",()=>{
 
     // Weekly roster publication is scoped to the selected week.
     await page.goto("/tools/schedule");
-    await expect(page.getByRole("heading",{name:"Published roster"})).toBeVisible();
-    const weekLabel=(await page.locator(".tool-toolbar-left b").textContent())||"";
-    const weekStart=weekLabel.slice(0,10);
+    await expect(page.getByRole("heading",{name:"Weekly roster"})).toBeVisible();
+    const today=new Date(),mondayDate=new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth(),today.getUTCDate(),12));
+    mondayDate.setUTCDate(mondayDate.getUTCDate()-(mondayDate.getUTCDay()===0?6:mondayDate.getUTCDay()-1));
+    const weekStart=mondayDate.toISOString().slice(0,10);
+    await page.getByRole("button",{name:"Add assignment"}).click();
     await page.getByLabel("Person").selectOption({label:"Jair"});
-    await page.getByRole("button",{name:"Add to week"}).click();
+    await page.getByRole("button",{name:"Save assignment"}).click();
     await expect.poll(async()=>{
       const tools=(await getShared(page,"tools")).state;
       return tools.scheduleAssignments.some(row=>row.person==="Jair"&&row.date>=weekStart);
     }).toBe(true);
     await page.getByRole("button",{name:"Publish this week"}).click();
-    await expect(page.locator(".tool-toolbar-left .tool-status")).toHaveText("PUBLISHED");
+    await expect(page.locator(".schedule-week-nav .tool-status")).toHaveText("PUBLISHED");
     await expect.poll(async()=>{
       const tools=(await getShared(page,"tools")).state;
       return tools.schedulePublications?.[weekStart]?.status;
     }).toBe("PUBLISHED");
     await page.getByRole("button",{name:"Next →"}).click();
-    await expect(page.locator(".tool-toolbar-left .tool-status")).toHaveText("DRAFT");
+    await expect(page.locator(".schedule-week-nav .tool-status")).toHaveText("DRAFT");
     expect((await getShared(page,"tools")).state.schedulePublications?.[weekStart]?.status).toBe("PUBLISHED");
 
     // Canonical Person/access surface resolves the authenticated human.

@@ -1,7 +1,8 @@
 import {hasPermission,type AccessProfile,type Permission} from "@/config/access/permissions";
 import type {StoredUser} from "@/server/house-store";
 import {executionPlanError} from '@/domain/event-execution-plan';
-import type {EventPlan} from '@/domain/tools';
+import type {EventPlan,RosterPerson,ScheduleAssignment} from '@/domain/tools';
+import {validateScheduleCandidate,weekStartForDate} from '@/domain/schedule-roster';
 import {recurrenceError} from '@/domain/activity-recurrence';
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
@@ -35,6 +36,8 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
    for(const row of rows){const invalid=recurrenceError(row as never);if(invalid)return invalid;const standard=standards.find(item=>item.id===row.activityStandardId&&item.version===row.activityStandardVersion&&item.status==="PUBLISHED");if(!standard||object(standard.activityDefinition).activityKey!==row.activityKey)return"Recurring Activities must pin an available published version of the same Activity Standard.";}
   }
   if(key==="scheduleAssignments"){
+   const scheduleRows=rows as unknown as ScheduleAssignment[],people=(Array.isArray(next.people)?next.people:[]) as RosterPerson[];
+   for(const row of scheduleRows){if(equal(prior.find(value=>value.id===row.id),row))continue;const week=weekStartForDate(String(row.date||"")),invalid=validateScheduleCandidate(scheduleRows,people,week,row);if(invalid.length)return`Schedule integrity: ${invalid[0].message}`;}
    if(rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("SCHEDULE_PUBLISH");if(no)return no;}
    if(prior.some(row=>row.status==="PUBLISHED"&&rows.find(p=>p.id===row.id)?.status!=="PUBLISHED")){const no=need("SCHEDULE_UNPUBLISH");if(no)return no;}
    if(rows.some(row=>!prior.some(p=>p.id===row.id))){const no=need("SHIFT_CREATE");if(no)return no;}
