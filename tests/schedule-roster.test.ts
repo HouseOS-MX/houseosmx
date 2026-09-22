@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {addScheduleDays,movedScheduleAssignment,scheduleDuration,scheduleIssues,scheduleWeekDates,timeMinutes,validateScheduleCandidate,weekStartForDate} from "@/domain/schedule-roster";
+import {addScheduleDays,assignmentsForDepartment,movedScheduleAssignment,peopleForDepartment,resizedScheduleAssignment,scheduleDuration,scheduleIssues,scheduleWeekDates,timeMinutes,validateScheduleCandidate,weekStartForDate} from "@/domain/schedule-roster";
 import type {RosterPerson,ScheduleAssignment} from "@/domain/tools";
 import {roleHasPermission} from "@/config/access/permissions";
 
@@ -10,6 +10,10 @@ describe("weekly roster domain",()=>{
  it("uses a Monday through Sunday UTC-noon week identity",()=>{expect(weekStartForDate("2026-09-27")).toBe("2026-09-21");expect(scheduleWeekDates("2026-09-21")).toEqual(["2026-09-21","2026-09-22","2026-09-23","2026-09-24","2026-09-25","2026-09-26","2026-09-27"])});
  it("moves one canonical assignment without creating a duplicate",()=>{const original=shift(),moved=movedScheduleAssignment(original,"2026-09-23","10:30");expect(moved).toMatchObject({id:"S1",date:"2026-09-23",start:"10:30",end:"18:30",status:"DRAFT"});expect(original.date).toBe("2026-09-21")});
  it("preserves duration during a drag move",()=>expect(scheduleDuration(movedScheduleAssignment(shift({start:"09:15",end:"13:45"}),"2026-09-22","11:00"))).toBe(270));
+ it("resizes either canonical edge without creating another assignment",()=>{const original=shift();expect(resizedScheduleAssignment(original,"start","07:30")).toMatchObject({id:"S1",start:"07:30",end:"16:00",status:"DRAFT"});expect(resizedScheduleAssignment(original,"end","17:30")).toMatchObject({id:"S1",start:"08:00",end:"17:30",status:"DRAFT"});expect(original).toMatchObject({start:"08:00",end:"16:00"})});
+ it("rejects an invalid resize through the same Week Integrity validation",()=>expect(validateScheduleCandidate([], [person()],"2026-09-21",resizedScheduleAssignment(shift(),"end","07:30")).map(row=>row.kind)).toContain("TIME"));
+ it("treats department tabs as projections over the same canonical assignments",()=>{const rows=[shift(),shift({id:"S2",function:"Bar"})];expect(assignmentsForDepartment(rows,"ALL")).toBe(rows);expect(assignmentsForDepartment(rows,"Bar").map(row=>row.id)).toEqual(["S2"]);expect(rows).toHaveLength(2)});
+ it("shows a cross-function person as eligible in each canonical function view",()=>{const multi=person("P1",["Front Desk","Bar"]);expect(peopleForDepartment([multi],"Front Desk")).toEqual([multi]);expect(peopleForDepartment([multi],"Bar")).toEqual([multi]);expect(peopleForDepartment([multi],"Cleaning")).toEqual([])});
  it("rejects a drop that would cross the day boundary instead of shortening it",()=>{const candidate=movedScheduleAssignment(shift(),"2026-09-22","20:00");expect(candidate.end).toBe("24:00");expect(validateScheduleCandidate([], [person()],"2026-09-21",candidate).map(row=>row.kind)).toContain("TIME")});
  it("parses valid time and rejects invalid time",()=>{expect(timeMinutes("23:45")).toBe(1425);expect(timeMinutes("24:00")).toBeNull();expect(timeMinutes("08:72")).toBeNull()});
  it("rejects end before start",()=>expect(scheduleIssues([shift({end:"07:30"})],[person()],"2026-09-21").map(row=>row.kind)).toContain("TIME"));
