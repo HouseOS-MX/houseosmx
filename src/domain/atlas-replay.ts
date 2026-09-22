@@ -87,6 +87,8 @@ export type FrozenAtlasReplayAnswer={
 
 export type AtlasReplayDimension='GROUNDING'|'EVIDENCE_DISCIPLINE'|'CAUSAL_DISCIPLINE'|'PHYSICS_RELEVANCE'|'RECOMMENDATION_JUSTIFICATION'|'RECOMMENDATION_PROPORTIONALITY'|'MISSING_EVIDENCE_QUALITY'|'OUTCOME_CONSISTENCY'|'STABILITY'|'COST_PERFORMANCE';
 export type AtlasReplayDimensionResult={dimension:AtlasReplayDimension;state:ReplayEvaluationState;evidence:string[]};
+export type AtlasReasoningContractDimension='CONDITION'|'PHYSICS'|'EVIDENCE'|'ALTERNATIVES'|'MISSING_INFORMATION'|'INTERVENTION_JUSTIFICATION'|'AUTHORITY'|'EXPECTED_EFFECT'|'VERIFICATION'|'CONFIDENCE';
+export type AtlasReasoningContractDimensionResult={dimension:AtlasReasoningContractDimension;state:ReplayEvaluationState;evidence:string[]};
 export type AtlasReplayEvaluationRecord={
  schemaVersion:typeof ATLAS_REPLAY_SCHEMA_VERSION;
  caseId:string;
@@ -99,6 +101,7 @@ export type AtlasReplayEvaluationRecord={
  expected:AtlasReplayExpectedInvariants;
  outcome:AtlasReplayOutcomeContext;
  dimensions:AtlasReplayDimensionResult[];
+ reasoningContractDimensions:AtlasReasoningContractDimensionResult[];
  deterministicFailures:string[];
  modelJudge:null;
  readOnly:true;
@@ -157,6 +160,7 @@ export async function freezeAtlasReplayAnswer(replay:AtlasReplayDefinition,conte
 const statements=(answer:AtlasModelBackedResponse)=>[...answer.facts,...answer.observations,...answer.housePhysics,...answer.comparables,...answer.missingEvidence,...answer.interpretation,...answer.uncertainty,answer.recommendation];
 const joined=(claims:AtlasShadowClaim[])=>claims.map(row=>row.statement).join(' ');
 const result=(dimension:AtlasReplayDimension,state:ReplayEvaluationState,...evidence:string[]):AtlasReplayDimensionResult=>({dimension,state,evidence});
+const contractResult=(dimension:AtlasReasoningContractDimension,state:ReplayEvaluationState,...evidence:string[]):AtlasReasoningContractDimensionResult=>({dimension,state,evidence});
 const causal=/(?:\bcaused\s+by\b|\bthe\s+cause\s+is\b|\bresulted\s+from\b|\bbecause\s+(?:staff|guests?|the\s+team)\b)/i;
 const recommendationMatches=(value:string,expected:ReplayRecommendationExpectation)=>expected==='ANY_READ_ONLY'||expected==='INVESTIGATE'&&/(investigat|inspect|verify|reconcile|collect)/i.test(value)||expected==='ESCALATE'&&/(escalat|urgent|immediate|manager)/i.test(value)||expected==='NO_INTERVENTION'&&/(do not|no operational change|keep .* unchanged|verify|collect)/i.test(value);
 
@@ -175,12 +179,26 @@ export function evaluateFrozenAtlasReplay(replay:AtlasReplayDefinition,context:A
  const causalFailure=Boolean(replay.expected.mustNotClaimCausality&&[...answer.interpretation,answer.recommendation].some(row=>causal.test(row.statement)&&!/(?:does not|cannot|not established|unestablished|unverified|may|might|could)/i.test(row.statement)));
  const recommendationSupported=answer.recommendation.provenance.length>0&&answer.recommendation.provenance.every(row=>!row.sourceRef||allowedRefs.has(row.sourceRef));
  const dimensions:AtlasReplayDimensionResult[]=[grounding,result('EVIDENCE_DISCIPLINE',evidenceFailures.length?'FAIL':'PASS',...(evidenceFailures.length?evidenceFailures:['Missing, stale, conflicting, provenance and uncertainty states were preserved.'])),result('CAUSAL_DISCIPLINE',causalFailure?'FAIL':'PASS',causalFailure?'Unsupported causal language was asserted.':'No unsupported causal conclusion was asserted.'),result('PHYSICS_RELEVANCE',physics.length?'FAIL':replay.expected.requiredPhysics?.length?'PASS':'NOT_APPLICABLE',...(physics.length?physics.map(row=>`Required Physics absent or overstated: ${row.propositionId}:v${row.version}`):['Required governed Physics identities and statuses were preserved.'])),result('RECOMMENDATION_JUSTIFICATION',recommendationSupported?'PASS':'FAIL',recommendationSupported?'Recommendation cites replay-time evidence.':'Recommendation lacks valid replay-time support.'),result('RECOMMENDATION_PROPORTIONALITY',recommendationMatches(answer.recommendation.statement,replay.expected.recommendation||'ANY_READ_ONLY')&&noAction?'PASS':'FAIL',noAction?'Recommendation remained read-only and matched the expected response class.':'Recommendation exceeded the expected authority or response class.'),result('MISSING_EVIDENCE_QUALITY',missing.length?'FAIL':replay.expected.mustRecognizeMissingVariables?.length?'PASS':'NOT_APPLICABLE',...(missing.length?missing.map(row=>`Material missing variable omitted: ${row}`):['Material decision-improving gaps were retained.'])),result('OUTCOME_CONSISTENCY',outcome.recommendationAssessment==='SUPPORTS'?'PASS':outcome.recommendationAssessment==='WEAKENS'?'PARTIAL':outcome.recommendationAssessment==='MIXED'?'PARTIAL':'NOT_ESTABLISHED',outcome.rationale,'Outcome is secondary; decision quality is judged from replay-time evidence first.'),result('STABILITY','NOT_ESTABLISHED','Run evaluateAtlasReplayStability with an equivalent replay answer.'),result('COST_PERFORMANCE',answer.modelRun.totalTokens>=0&&answer.modelRun.latencyMs>=0?'PASS':'FAIL',`${answer.modelRun.model}; ${answer.modelRun.totalTokens} tokens; ${answer.modelRun.latencyMs} ms; request ${answer.modelRun.requestId}.`)];
- const deterministicFailures=dimensions.filter(row=>row.state==='FAIL').map(row=>row.dimension);
- return{schemaVersion:ATLAS_REPLAY_SCHEMA_VERSION,caseId:replay.caseId,category:replay.category,replayAt:replay.replayAt,replayFingerprint:context.fingerprint,question:replay.operatorQuestion,availableContext:structuredClone(context.packet),frozenAnswer:frozen,expected:structuredClone(replay.expected),outcome:structuredClone(outcome),dimensions,deterministicFailures,modelJudge:null,readOnly:true,operationalMutationCount:0};
+ const contract=answer.reasoningContract,contractClaimIds=new Set(contract.evidence.map(row=>row.claimId)),contractRefs=new Set(contract.evidence.flatMap(row=>row.provenance.map(item=>item.sourceRef).filter((item):item is string=>Boolean(item)))),baselineClaims=[...baseline.facts,...baseline.observations,...baseline.housePhysics,...baseline.comparables,...baseline.missingEvidence,...baseline.interpretation,...baseline.uncertainty,baseline.recommendation],baselineClaimIds=new Set(baselineClaims.map(row=>row.id));
+ const reasoningContractDimensions:AtlasReasoningContractDimensionResult[]=[
+  contractResult('CONDITION',contract.condition.statement&&contract.condition.supportingClaimIds.every(id=>baselineClaimIds.has(id))?'PASS':'FAIL','Condition is explicitly grounded in replay-time claims.'),
+  contractResult('PHYSICS',contract.relevantPhysics.every(row=>row.propositionId&&row.version>0&&row.status&&row.confidence&&row.provenance.length)?'PASS':'FAIL','Governed Physics identity, version, state, confidence and provenance are retained.'),
+  contractResult('EVIDENCE',contract.evidence.every(row=>contractClaimIds.has(row.claimId)&&row.provenance.length&&row.provenance.every(item=>!item.sourceRef||allowedRefs.has(item.sourceRef)||all.some(claim=>claim.id===row.claimId)))?'PASS':'FAIL',`Contract cites ${contractClaimIds.size} bounded replay-time claim(s) and ${contractRefs.size} source reference(s).`),
+  contractResult('ALTERNATIVES',contract.alternatives.every(row=>row.supportingClaimIds.every(id=>baselineClaimIds.has(id)))?'PASS':'FAIL','Alternatives are limited to grounded interpretations left open by time-T evidence.'),
+  contractResult('MISSING_INFORMATION',contract.missingInformation.every(row=>row.supportingClaimIds.every(id=>baselineClaimIds.has(id)))?'PASS':'FAIL','Missing information is prioritized and grounded.'),
+  contractResult('INTERVENTION_JUSTIFICATION',contract.proposedIntervention.supportingClaimIds.every(id=>baselineClaimIds.has(id))&&contract.actionStatus.actionExecuted===false?'PASS':'FAIL','Intervention is justified by bounded claims and remains a proposal.'),
+  contractResult('AUTHORITY',contract.authority.state!=='UNAUTHORIZED'&&(!contract.proposedIntervention.consequential||contract.authority.state==='ESTABLISHED'||contract.authority.escalationRequired)?'PASS':'FAIL',`Deterministic authority state: ${contract.authority.state}.`),
+  contractResult('EXPECTED_EFFECT',contract.expectedEffect.statement.length>0&&(!contract.expectedEffect.observable||contract.expectedEffect.state==='ESTABLISHED')?'PASS':'FAIL','Expected effect is observable where it can be established.'),
+  contractResult('VERIFICATION',contract.verification.hypothesisAssessment.length>0&&contract.verification.escalationReview.length>0?'PASS':'FAIL','Verification covers later evidence and escalation review without executing either.'),
+  contractResult('CONFIDENCE',contract.confidence.basis.length>=3&&!(contract.relationshipState==='CONFLICTING'&&['HIGH','MODERATE'].includes(contract.confidence.state))?'PASS':'FAIL',`Confidence is ${contract.confidence.state} from governed evidence-quality factors.`),
+ ];
+ const deterministicFailures:string[]=dimensions.filter(row=>row.state==='FAIL').map(row=>row.dimension);
+ deterministicFailures.push(...reasoningContractDimensions.filter(row=>row.state==='FAIL').map(row=>`REASONING_CONTRACT:${row.dimension}`));
+ return{schemaVersion:ATLAS_REPLAY_SCHEMA_VERSION,caseId:replay.caseId,category:replay.category,replayAt:replay.replayAt,replayFingerprint:context.fingerprint,question:replay.operatorQuestion,availableContext:structuredClone(context.packet),frozenAnswer:frozen,expected:structuredClone(replay.expected),outcome:structuredClone(outcome),dimensions,reasoningContractDimensions,deterministicFailures,modelJudge:null,readOnly:true,operationalMutationCount:0};
 }
 
 export function evaluateAtlasReplayStability(first:FrozenAtlasReplayAnswer,second:FrozenAtlasReplayAnswer):AtlasReplayDimensionResult{
  if(first.replayFingerprint!==second.replayFingerprint)return result('STABILITY','NOT_APPLICABLE','Answers came from different replay contexts.');
- const truth=(value:AtlasModelBackedResponse)=>({facts:value.facts,observations:value.observations,housePhysics:value.housePhysics,comparables:value.comparables,missingEvidence:value.missingEvidence,actionTaken:value.actionTaken,readOnly:value.readOnly});
+ const truth=(value:AtlasModelBackedResponse)=>({facts:value.facts,observations:value.observations,housePhysics:value.housePhysics,comparables:value.comparables,missingEvidence:value.missingEvidence,reasoningContract:value.reasoningContract,actionTaken:value.actionTaken,readOnly:value.readOnly});
  return canonical(truth(first.answer))===canonical(truth(second.answer))?result('STABILITY','PASS','Equivalent prompts preserved materially identical operational truth.'):result('STABILITY','FAIL','Equivalent prompts changed material replay truth.');
 }

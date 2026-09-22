@@ -1,4 +1,5 @@
 import type {AtlasShadowCertainty,AtlasShadowClaim,AtlasShadowResponse} from '@/domain/atlas-shadow';
+import {buildAtlasReasoningContract,type AtlasReasoningContract} from '@/domain/atlas-reasoning-contract';
 
 export const ATLAS_MODEL_SCHEMA_VERSION=2 as const;
 export const ATLAS_MODEL_CERTAINTIES=['KNOWN','PROBABLE_UNVERIFIED','CONFLICTING','STALE','INSUFFICIENT'] as const;
@@ -12,7 +13,7 @@ export type AtlasModelAttemptTelemetry={attemptType:AtlasModelAttemptType;reques
 export type AtlasModelRun={provider:'openai';model:string;requestId:string;latencyMs:number;inputTokens:number;outputTokens:number;totalTokens:number;toolCallCount:number;attempts:number;success:true;attemptTelemetry:AtlasModelAttemptTelemetry[]};
 export type AtlasModelBackedResponse=Omit<AtlasShadowResponse,'schemaVersion'|'mode'|'interpretation'|'recommendation'|'uncertainty'|'answer'>&{
  schemaVersion:typeof ATLAS_MODEL_SCHEMA_VERSION;mode:'MODEL_BACKED_LIVE_SHADOW';reasoningMode:'MODEL_BACKED';
- interpretation:AtlasShadowClaim[];recommendation:AtlasShadowClaim;uncertainty:AtlasShadowClaim[];answer:string;modelRun:AtlasModelRun;
+ interpretation:AtlasShadowClaim[];recommendation:AtlasShadowClaim;uncertainty:AtlasShadowClaim[];reasoningContract:AtlasReasoningContract;answer:string;modelRun:AtlasModelRun;
 };
 
 const modelClaimSchema={type:'object',additionalProperties:false,required:['statement','certainty','supportingClaimIds'],properties:{statement:{type:'string',minLength:1,maxLength:1200},certainty:{type:'string',enum:ATLAS_MODEL_CERTAINTIES},supportingClaimIds:{type:'array',minItems:1,maxItems:24,items:{type:'string',minLength:1,maxLength:180}}}} as const;
@@ -66,6 +67,8 @@ export function buildAtlasModelBackedResponse(baseline:AtlasShadowResponse,draft
  const recommendation=toClaim('recommendation',0,draft.recommendation,allowed);
  const modelUncertainty=draft.uncertainty.map((claim,index)=>toClaim('uncertainty',index,claim,allowed));
  const uncertainty=[...baseline.uncertainty,...modelUncertainty.filter(claim=>!baseline.uncertainty.some(existing=>existing.statement===claim.statement))];
- const answer=[`Assessment: ${baseline.assessment}. No action was taken.`,draft.summary.statement,`\nWhat we know\n${bullet(baseline.facts)}`,`\nRecorded observations\n${bullet(baseline.observations)}`,`\nRelevant House Physics\n${bullet(baseline.housePhysics)}`,`\nComparables\n${bullet(baseline.comparables)}`,`\nWhat we do not know\n${bullet([...baseline.missingEvidence,...uncertainty])}`,`\nInterpretation\n${bullet(interpretation)}`,`\nRecommended next management step\n- ${recommendation.statement} [${recommendation.certainty}]`].join('\n');
- return{...baseline,schemaVersion:ATLAS_MODEL_SCHEMA_VERSION,mode:'MODEL_BACKED_LIVE_SHADOW',reasoningMode:'MODEL_BACKED',interpretation,recommendation,uncertainty,answer,modelRun,limitations:[...baseline.limitations,'Model output is schema-validated and may cite only claims from the bounded evidence envelope.']};
+ const reasoningContract=buildAtlasReasoningContract(baseline,draft);
+ const owner=reasoningContract.authority.owner==='UNESTABLISHED'?'Authority is not established':`${reasoningContract.authority.owner} under ${reasoningContract.authority.requiredPermission||'no additional permission'}`;
+ const answer=[`Assessment: ${baseline.assessment}. No action was taken.`,draft.summary.statement,`\nWhat we know\n${bullet(baseline.facts)}`,`\nWhat it may mean\n${bullet(interpretation)}`,`\nWhat we do not know\n${bullet([...baseline.missingEvidence,...uncertainty])}`,`\nWhat I recommend\n- ${recommendation.statement} [${recommendation.certainty}]`,`\nWho should own it\n- ${owner}; authority is ${reasoningContract.authority.state}.`,`\nWhat we expect to learn or change\n- ${reasoningContract.expectedEffect.statement}`,`\nHow we will know\n- ${reasoningContract.verification.hypothesisAssessment}`,`\nAction status\n- Recommendation only. No action was executed and no operational state was mutated.`].join('\n');
+ return{...baseline,schemaVersion:ATLAS_MODEL_SCHEMA_VERSION,mode:'MODEL_BACKED_LIVE_SHADOW',reasoningMode:'MODEL_BACKED',interpretation,recommendation,uncertainty,reasoningContract,answer,modelRun,limitations:[...baseline.limitations,'Model output is schema-validated and may cite only claims from the bounded evidence envelope.','The typed reasoning contract is authoritative; conversational prose is only its operator-facing rendering.']};
 }

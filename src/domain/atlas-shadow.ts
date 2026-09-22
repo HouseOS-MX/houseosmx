@@ -1,4 +1,4 @@
-import type {AtlasContextPacket,ContextFact} from '@/domain/atlas-context';
+import type {AtlasAuthority,AtlasContextPacket,ContextFact} from '@/domain/atlas-context';
 import type {AtlasToolName,AtlasToolResult} from '@/domain/atlas-tool-layer';
 import type {Position} from '@/config/access/permissions';
 
@@ -13,7 +13,7 @@ export type AtlasShadowResponse={
  schemaVersion:typeof ATLAS_SHADOW_SCHEMA_VERSION;mode:'LIVE_SHADOW';readOnly:true;actionTaken:false;question:string;intent:AtlasShadowIntent;assessment:AtlasShadowAssessment;
  propertyId:string;occurrenceId:string;asOf:string;requestingRole:Position;facts:AtlasShadowClaim[];observations:AtlasShadowClaim[];
  housePhysics:AtlasShadowClaim[];comparables:AtlasShadowClaim[];missingEvidence:AtlasShadowClaim[];interpretation:AtlasShadowClaim[];
- recommendation:AtlasShadowClaim;uncertainty:AtlasShadowClaim[];toolsUsed:AtlasShadowToolTrace[];limitations:string[];stabilityKey:string;answer:string;
+ recommendation:AtlasShadowClaim;uncertainty:AtlasShadowClaim[];authority:AtlasAuthority;toolsUsed:AtlasShadowToolTrace[];limitations:string[];stabilityKey:string;answer:string;
 };
 
 const clean=(value:string)=>value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ').trim();
@@ -81,5 +81,5 @@ export function buildAtlasShadowResponse(input:{question:string;packet:AtlasCont
  const stabilityMaterial=JSON.stringify({intent,occurrenceId:packet.investigation.occurrenceId,facts:facts.map(row=>[row.id,row.statement,row.certainty]),observations:observations.map(row=>[row.id,row.statement,row.certainty]),physics:housePhysics.map(row=>row.id),comparables:comparables.map(row=>row.id),missing:missingEvidence.map(row=>row.id),uncertainty:uncertainty.map(row=>row.id),recommendation:recommendation.statement,tools:toolsUsed.map(row=>[row.toolName,row.ok,row.code])});
  const limitations=[...packet.limitations,'Live Shadow Mode is recommendation-only. It performs no operational mutation.','Interpretation is deterministic and bounded to the supplied typed-tool context.'];
  const answer=[`Assessment: ${assessment}. No action was taken.`,`\nWhat we know\n${bullet(facts)}`,`\nRecorded observations\n${bullet(observations)}`,`\nRelevant House Physics\n${bullet(housePhysics)}`,`\nComparables\n${bullet(comparables)}`,`\nWhat we do not know\n${bullet([...missingEvidence,...uncertainty])}`,`\nInterpretation\n${bullet(interpretation)}`,`\nRecommended next management step\n- ${recommendation.statement} [${recommendation.certainty}]`].join('\n');
- return{schemaVersion:ATLAS_SHADOW_SCHEMA_VERSION,mode:'LIVE_SHADOW',readOnly:true,actionTaken:false,question,intent,assessment,propertyId:packet.property.id,occurrenceId:packet.investigation.occurrenceId,asOf:packet.generatedAt,requestingRole,facts,observations,housePhysics,comparables,missingEvidence,interpretation,recommendation,uncertainty,toolsUsed,limitations,stabilityKey:`atlas-shadow-v1-${hash(stabilityMaterial)}`,answer};
+ return{schemaVersion:ATLAS_SHADOW_SCHEMA_VERSION,mode:'LIVE_SHADOW',readOnly:true,actionTaken:false,question,intent,assessment,propertyId:packet.property.id,occurrenceId:packet.investigation.occurrenceId,asOf:packet.generatedAt,requestingRole,facts,observations,housePhysics,comparables,missingEvidence,interpretation,recommendation,uncertainty,authority:structuredClone(packet.authority),toolsUsed,limitations,stabilityKey:`atlas-shadow-v1-${hash(stabilityMaterial)}`,answer};
 }
