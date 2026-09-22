@@ -42,7 +42,6 @@ test("weekly roster is primary, persists edits, publishes by week, and has a mob
  await resizeEnd.dispatchEvent("dragstart",{dataTransfer:resizeTransfer});
  await frontDeskTrack.dispatchEvent("dragover",resizePoint);
  await frontDeskTrack.dispatchEvent("drop",resizePoint);
- await resizeEnd.dispatchEvent("dragend",{dataTransfer:resizeTransfer});
  await expect(page.getByText(/Resized E2E Scheduler/)).toBeVisible();
  const resizedBar=page.locator('.schedule-tape-shift[aria-label*="08:00 to 17:00"]');
  await expect(resizedBar).toBeVisible();
@@ -51,7 +50,6 @@ test("weekly roster is primary, persists edits, publishes by week, and has a mob
  await resizedBar.dispatchEvent("dragstart",{dataTransfer:moveTransfer});
  await frontDeskTrack.dispatchEvent("dragover",movePoint);
  await frontDeskTrack.dispatchEvent("drop",movePoint);
- await resizedBar.dispatchEvent("dragend",{dataTransfer:moveTransfer});
  await expect(page.getByText(/Moved E2E Scheduler/)).toBeVisible();
  await expect.poll(async()=>{const current=await shared(page);return current.state.scheduleAssignments.find(row=>row.id===assignment.id)?.date}).toBe("2026-09-22");
  await page.getByRole("tab",{name:/Bar/}).click();
@@ -72,8 +70,8 @@ test("weekly roster is primary, persists edits, publishes by week, and has a mob
  await expect(page.getByText("Week sent to review.")).toBeVisible();
  await page.getByRole("button",{name:"Publish this week"}).click();
  await expect(page.getByText("Week published.")).toBeVisible();
- await page.getByRole("button",{name:/09:00–17:00/}).first().click();
- await page.getByLabel("Location").fill("Front Desk");
+ await page.locator('.schedule-tape-shift[aria-label*="09:00 to 17:00"]').click();
+ await page.getByRole("dialog",{name:"Edit assignment"}).getByLabel("Location",{exact:true}).fill("Front Desk");
  await page.getByRole("button",{name:"Save assignment"}).click();
  await expect(page.locator(".schedule-week-nav .tool-status")).toHaveText("DRAFT");
  await page.reload();
