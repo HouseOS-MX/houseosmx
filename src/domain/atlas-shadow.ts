@@ -1,4 +1,5 @@
-import type {AtlasContextPacket,ContextFact} from '@/domain/atlas-context';
+import type {AtlasAuthority,AtlasContextPacket,ContextFact} from '@/domain/atlas-context';
+import {deriveAtlasInterventionPolicy,type AtlasInterventionPolicy} from '@/domain/atlas-intervention-policy';
 import type {AtlasToolName,AtlasToolResult} from '@/domain/atlas-tool-layer';
 import type {Position} from '@/config/access/permissions';
 
@@ -13,7 +14,7 @@ export type AtlasShadowResponse={
  schemaVersion:typeof ATLAS_SHADOW_SCHEMA_VERSION;mode:'LIVE_SHADOW';readOnly:true;actionTaken:false;question:string;intent:AtlasShadowIntent;assessment:AtlasShadowAssessment;
  propertyId:string;occurrenceId:string;asOf:string;requestingRole:Position;facts:AtlasShadowClaim[];observations:AtlasShadowClaim[];
  housePhysics:AtlasShadowClaim[];comparables:AtlasShadowClaim[];missingEvidence:AtlasShadowClaim[];interpretation:AtlasShadowClaim[];
- recommendation:AtlasShadowClaim;uncertainty:AtlasShadowClaim[];toolsUsed:AtlasShadowToolTrace[];limitations:string[];stabilityKey:string;answer:string;
+ recommendation:AtlasShadowClaim;interventionPolicy:AtlasInterventionPolicy;uncertainty:AtlasShadowClaim[];authority:AtlasAuthority;toolsUsed:AtlasShadowToolTrace[];limitations:string[];stabilityKey:string;answer:string;
 };
 
 const clean=(value:string)=>value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ').trim();
@@ -35,17 +36,12 @@ const freshnessCertainty=(freshness?:string):AtlasShadowCertainty=>freshness==='
 const hash=(value:string)=>{let result=2166136261;for(let index=0;index<value.length;index++){result^=value.charCodeAt(index);result=Math.imul(result,16777619)}return(result>>>0).toString(16).padStart(8,'0')};
 const bullet=(items:AtlasShadowClaim[])=>items.length?items.map(item=>`- ${item.statement} [${item.certainty}]`).join('\n'):'- None available.';
 
-function recommendationFor(packet:AtlasContextPacket,intent:AtlasShadowIntent,failedTools:AtlasShadowToolTrace[]):AtlasShadowClaim{
+function recommendationFor(packet:AtlasContextPacket,intent:AtlasShadowIntent,failedTools:AtlasShadowToolTrace[],question:string):{claim:AtlasShadowClaim;policy:AtlasInterventionPolicy}{
  const base={id:'recommendation',certainty:'PROBABLE_UNVERIFIED' as const,provenance:[{source:'ATLAS_DETERMINISTIC_REASONING',sourceRef:`${packet.investigation.occurrenceId}:${packet.generatedAt}`,truth:'DERIVED'}]};
- if(failedTools.length)return{...base,certainty:'INSUFFICIENT',statement:`Do not make an operational change from this answer. Restore or verify ${failedTools.map(row=>row.toolName).join(', ')} and rerun the same question; the bounded evidence path is incomplete.`};
- if(packet.conflicts.length)return{...base,certainty:'CONFLICTING',statement:`Reconcile the conflicting ${packet.conflicts.slice(0,3).map(row=>row.variableId).join(', ')} records with their source owners before attributing a cause or changing the event.`};
- if(packet.missingEvidence.length){const variables=[...new Set(packet.missingEvidence.slice(0,5).map(row=>`${row.checkpoint} ${row.variableId}`))];return{...base,certainty:'INSUFFICIENT',statement:`Collect or verify ${variables.join(', ')} first. Use the result to decide whether a management intervention is justified; do not treat the current gaps as zero.`};}
- if(['UNAVAILABLE','INCOMPLETE','LAST_CONFIRMED','PROVISIONAL','UNKNOWN','MISSING'].includes(packet.barState.overallFreshness)&&intent==='BAR_PERFORMANCE')return{...base,certainty:'STALE',statement:'Verify the current Bar source and timestamp before judging pace. Keep the event unchanged until current Bar decomposition and social participation evidence can be compared.'};
  const blocked=packet.eventState.execution.items.filter(row=>row.status==='BLOCKED');
- if(blocked.length)return{...base,statement:`Management should inspect the blocked planned work first (${blocked.slice(0,3).map(row=>row.task).join('; ')}), then verify the current social and Bar observations before choosing an intervention.`};
  const missed=packet.results.targets.filter(row=>row.state==='MISSED');
- if(missed.length)return{...base,statement:`Investigate the missed recorded measure${missed.length>1?'s':''} (${missed.slice(0,3).map(row=>row.name).join(', ')}) against current participation, host interaction, and Bar decomposition. This supports investigation, not a causal claim.`};
- return{...base,statement:'Continue the current plan while management verifies the next due observation and compares event participation with the freshest available Bar decomposition. No operational change is justified by the current evidence alone.'};
+ const policy=deriveAtlasInterventionPolicy({question,failedTools:failedTools.map(row=>row.toolName),conflictVariables:packet.conflicts.map(row=>row.variableId),missingVariables:packet.missingEvidence.map(row=>`${row.checkpoint} ${row.variableId}`),barStateFreshness:intent==='BAR_PERFORMANCE'?packet.barState.overallFreshness:'CURRENT',blockedWork:blocked.map(row=>({task:row.task})),missedMeasures:missed.map(row=>row.name)});
+ return{claim:{...base,statement:policy.statement,certainty:policy.certainty},policy};
 }
 
 export function buildAtlasShadowResponse(input:{question:string;packet:AtlasContextPacket;requestingRole:Position;toolResults:Array<{toolName:AtlasToolName;result:AtlasToolResult}>}):AtlasShadowResponse{
@@ -76,10 +72,10 @@ export function buildAtlasShadowResponse(input:{question:string;packet:AtlasCont
  ];
  if(!packet.comparables.length)uncertainty.push({id:'no-comparables',statement:'No valid comparable occurrence is available in the bounded context.',certainty:'INSUFFICIENT',provenance:[{source:'Atlas Context Builder',sourceRef:packet.investigation.occurrenceId,truth:'MISSING',freshness:'MISSING'}]});
  if(!packet.physics.length)uncertainty.push({id:'no-physics',statement:'No governed House Physics proposition is available for this context.',certainty:'INSUFFICIENT',provenance:[{source:'Physics Registry',truth:'MISSING',freshness:'MISSING'}]});
- const recommendation=recommendationFor(packet,intent,failedTools);
+ const {claim:recommendation,policy:interventionPolicy}=recommendationFor(packet,intent,failedTools,question);
  const assessment:AtlasShadowAssessment=failedTools.length||packet.conflicts.length?'DEGRADED':facts.length&&observations.length?'SUPPORTED':'INSUFFICIENT';
- const stabilityMaterial=JSON.stringify({intent,occurrenceId:packet.investigation.occurrenceId,facts:facts.map(row=>[row.id,row.statement,row.certainty]),observations:observations.map(row=>[row.id,row.statement,row.certainty]),physics:housePhysics.map(row=>row.id),comparables:comparables.map(row=>row.id),missing:missingEvidence.map(row=>row.id),uncertainty:uncertainty.map(row=>row.id),recommendation:recommendation.statement,tools:toolsUsed.map(row=>[row.toolName,row.ok,row.code])});
+ const stabilityMaterial=JSON.stringify({intent,occurrenceId:packet.investigation.occurrenceId,facts:facts.map(row=>[row.id,row.statement,row.certainty]),observations:observations.map(row=>[row.id,row.statement,row.certainty]),physics:housePhysics.map(row=>row.id),comparables:comparables.map(row=>row.id),missing:missingEvidence.map(row=>row.id),uncertainty:uncertainty.map(row=>row.id),recommendation:recommendation.statement,interventionDisposition:interventionPolicy.disposition,tools:toolsUsed.map(row=>[row.toolName,row.ok,row.code])});
  const limitations=[...packet.limitations,'Live Shadow Mode is recommendation-only. It performs no operational mutation.','Interpretation is deterministic and bounded to the supplied typed-tool context.'];
  const answer=[`Assessment: ${assessment}. No action was taken.`,`\nWhat we know\n${bullet(facts)}`,`\nRecorded observations\n${bullet(observations)}`,`\nRelevant House Physics\n${bullet(housePhysics)}`,`\nComparables\n${bullet(comparables)}`,`\nWhat we do not know\n${bullet([...missingEvidence,...uncertainty])}`,`\nInterpretation\n${bullet(interpretation)}`,`\nRecommended next management step\n- ${recommendation.statement} [${recommendation.certainty}]`].join('\n');
- return{schemaVersion:ATLAS_SHADOW_SCHEMA_VERSION,mode:'LIVE_SHADOW',readOnly:true,actionTaken:false,question,intent,assessment,propertyId:packet.property.id,occurrenceId:packet.investigation.occurrenceId,asOf:packet.generatedAt,requestingRole,facts,observations,housePhysics,comparables,missingEvidence,interpretation,recommendation,uncertainty,toolsUsed,limitations,stabilityKey:`atlas-shadow-v1-${hash(stabilityMaterial)}`,answer};
+ return{schemaVersion:ATLAS_SHADOW_SCHEMA_VERSION,mode:'LIVE_SHADOW',readOnly:true,actionTaken:false,question,intent,assessment,propertyId:packet.property.id,occurrenceId:packet.investigation.occurrenceId,asOf:packet.generatedAt,requestingRole,facts,observations,housePhysics,comparables,missingEvidence,interpretation,recommendation,interventionPolicy,uncertainty,authority:structuredClone(packet.authority),toolsUsed,limitations,stabilityKey:`atlas-shadow-v1-${hash(stabilityMaterial)}`,answer};
 }
