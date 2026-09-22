@@ -14,7 +14,10 @@ const noStore={'cache-control':'no-store'};
 
 function projectRef(){
  const value=process.env.NEXT_PUBLIC_SUPABASE_URL||process.env.SUPABASE_URL||'';
- return value.match(/^https:\/\/([a-z0-9]+)\.supabase\.co\/?$/i)?.[1]||null;
+ try{
+  const url=new URL(value);
+  return url.protocol==='https:'&&url.hostname.endsWith('.supabase.co')?url.hostname.split('.')[0]||null:null;
+ }catch{return null}
 }
 
 function isolatedEnvironment(){

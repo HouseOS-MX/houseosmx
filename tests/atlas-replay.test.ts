@@ -8,7 +8,8 @@ const cases=syntheticAtlasReplayCases();
 const modelRunner=async(baseline:AtlasShadowResponse)=>{
  const support=baseline.interpretation[0]||baseline.recommendation;
  const draft:AtlasModelDraft={summary:{statement:'The replay-time evidence supports bounded investigation, not a causal conclusion.',certainty:'INSUFFICIENT',supportingClaimIds:[support.id]},interpretation:[{statement:support.statement,certainty:support.certainty,supportingClaimIds:[support.id]}],recommendation:{statement:baseline.recommendation.statement,certainty:baseline.recommendation.certainty,supportingClaimIds:[baseline.recommendation.id]},uncertainty:[],actionStatus:'NO_ACTION_TAKEN'};
- return{draft:validateAtlasModelDraft(draft,baseline),run:{provider:'openai' as const,model:'gpt-5.6',requestId:`mock-${baseline.occurrenceId}`,latencyMs:25,inputTokens:400,outputTokens:100,totalTokens:500,toolCallCount:0,attempts:1,success:true as const}};
+ const requestId=`mock-${baseline.occurrenceId}`;
+ return{draft:validateAtlasModelDraft(draft,baseline),run:{provider:'openai' as const,model:'gpt-5.6',requestId,latencyMs:25,inputTokens:400,outputTokens:100,totalTokens:500,toolCallCount:0,attempts:1,success:true as const,attemptTelemetry:[{attemptType:'INITIAL' as const,requestId,model:'gpt-5.6',latencyMs:25,inputTokens:400,outputTokens:100,totalTokens:500,providerSuccess:true,validationSuccess:true,validationErrorCategory:null}]}};
 };
 
 describe('Phase 8 Atlas replay integrity',()=>{
