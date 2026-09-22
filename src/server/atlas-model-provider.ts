@@ -44,6 +44,7 @@ export function atlasModelRepairInstructions(){return `${atlasModelInstructions(
 VALIDATION REPAIR
 - The previous draft failed deterministic House OS validation.
 - Correct only the listed validation defects using the same immutable bounded evidence.
+- If EVIDENCE_DISCIPLINE says the proposed intervention is stronger than the deterministic evidence-bound recommendation, replace the recommendation with evidence.guardrailRecommendation exactly: copy its statement and certainty without paraphrasing and cite only the bounded claim ID recommendation.
 - Return a complete replacement structured response; do not discuss the correction.
 - Do not introduce new facts, numbers, causality, evidence, claim IDs, tools, actions, or conclusions.
 - Preserve uncertainty wherever the supplied evidence is missing, stale, conflicting, or insufficient.
