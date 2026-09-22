@@ -1,4 +1,5 @@
 import {ATLAS_MODEL_OUTPUT_SCHEMA,AtlasModelOutputError,validateAtlasModelDraft,type AtlasModelAttemptTelemetry,type AtlasModelAttemptType,type AtlasModelDraft,type AtlasModelRun,type AtlasModelValidationCategory} from '@/domain/atlas-model';
+import {AtlasReasoningContractError,buildAtlasReasoningContract} from '@/domain/atlas-reasoning-contract';
 import type {AtlasShadowResponse} from '@/domain/atlas-shadow';
 import {getAtlasOpenAIKey} from '@/server/atlas-openai';
 
@@ -66,7 +67,15 @@ async function providerAttempt(apiKey:string,baseline:AtlasShadowResponse,eviden
   const toolCalls=(payload.output||[]).filter(item=>item.type==='function_call');if(toolCalls.length){const telemetry=attemptTelemetry(payload,selectedModel,attemptType,Date.now()-started,true,false,'ACTION_STATUS');throw new AtlasModelProviderError('MODEL_TOOL_VIOLATION','Atlas model requested an unavailable or unauthorized tool; no answer was produced.',502,false,[telemetry])}
   if(payload.status&&payload.status!=='completed'){const telemetry=attemptTelemetry(payload,selectedModel,attemptType,Date.now()-started,false,null,null);throw new AtlasModelProviderError('MODEL_API_FAILURE',`Atlas model response was ${payload.status}; no answer was produced.`,503,payload.status==='failed',[telemetry])}
   const output=responseText(payload);let decoded:unknown=output;try{decoded=JSON.parse(output)}catch{/* Strict validation classifies the complete rejected draft as schema-invalid. */}
-  try{const draft=validateAtlasModelDraft(decoded,baseline);return{kind:'ACCEPTED',draft,telemetry:attemptTelemetry(payload,selectedModel,attemptType,Date.now()-started,true,true,null)}}catch(error){const known=error instanceof AtlasModelOutputError?error:new AtlasModelOutputError(error instanceof Error?error.message:'Atlas model output failed validation.','SCHEMA');const issue={category:known.category,message:known.message};return{kind:'REJECTED',rejectedDraft:decoded,issues:[issue],telemetry:attemptTelemetry(payload,selectedModel,attemptType,Date.now()-started,true,false,known.category)}}
+  try{
+   const draft=validateAtlasModelDraft(decoded,baseline);
+   buildAtlasReasoningContract(baseline,draft);
+   return{kind:'ACCEPTED',draft,telemetry:attemptTelemetry(payload,selectedModel,attemptType,Date.now()-started,true,true,null)};
+  }catch(error){
+   const known=error instanceof AtlasModelOutputError?error:error instanceof AtlasReasoningContractError?new AtlasModelOutputError(error.message,'EVIDENCE_DISCIPLINE'):new AtlasModelOutputError(error instanceof Error?error.message:'Atlas model output failed validation.','SCHEMA');
+   const issue={category:known.category,message:known.message};
+   return{kind:'REJECTED',rejectedDraft:decoded,issues:[issue],telemetry:attemptTelemetry(payload,selectedModel,attemptType,Date.now()-started,true,false,known.category)};
+  }
  }finally{clearTimeout(timer)}
 }
 
