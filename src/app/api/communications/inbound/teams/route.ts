@@ -1,0 +1,3 @@
+import {receiveTeamsInbound} from "@/server/operational-communication-service";
+export const runtime="nodejs";export const dynamic="force-dynamic";const responseHeaders={"cache-control":"no-store"};
+export async function POST(request:Request){try{const result=await receiveTeamsInbound(await request.text(),request.headers);return Response.json({ok:true,accepted:true,correlationStatus:result.event.correlationStatus,replayed:result.replayed},{status:result.replayed?200:202,headers:responseHeaders})}catch(error){const message=error instanceof Error?error.message:"Inbound communication rejected.",status=/authentication|time window/i.test(message)?401:/too large/i.test(message)?413:400;return Response.json({ok:false,error:message},{status,headers:responseHeaders})}}

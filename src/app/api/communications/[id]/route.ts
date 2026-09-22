@@ -1,0 +1,6 @@
+import {cookies} from "next/headers";
+import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
+import {sessionUser} from "@/server/house-store";
+import {transitionOperationalMessage} from "@/server/operational-communication-service";
+export const runtime="nodejs";export const dynamic="force-dynamic";const headers={"cache-control":"no-store"};
+export async function PATCH(request:Request,{params}:{params:Promise<{id:string}>}){const user=await sessionUser((await cookies()).get("houseos_session")?.value);if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401,headers});if(!await userHasPermissionResolved(user,"SYSTEM_CONFIG_EDIT"))return permissionDenied("SYSTEM_CONFIG_EDIT");try{const input=await request.json(),action=input?.action;if(!["VERIFY","RESOLVE","CANCEL"].includes(action))return Response.json({ok:false,error:"A governed transition is required."},{status:400,headers});const {id}=await params;return Response.json({ok:true,message:await transitionOperationalMessage(id,action,user.displayName)},{headers})}catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Communication transition failed."},{status:409,headers})}}
