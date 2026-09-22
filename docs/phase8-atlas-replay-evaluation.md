@@ -12,7 +12,7 @@ Phase 8 adds a local-first, read-only evaluation boundary around the accepted Ph
 6. Only after freezing may `evaluateFrozenAtlasReplay` receive the structurally separate outcome context.
 7. Deterministic evaluators produce an auditable ten-dimension record. No single intelligence score is produced.
 
-The server adapter has no HTTP route and no persistence layer. This keeps the initial candidate local and prevents evaluation writes from becoming operational state.
+The server adapter has no persistence layer. Hosted acceptance uses a narrowly scoped HTTP route that is available only to authorized Owner/GM sessions in the `houseos-isolated-preview` target, selects only built-in synthetic fixtures, and permits only a bounded question override. Production and non-isolated bindings fail closed.
 
 ## Replay case schema
 

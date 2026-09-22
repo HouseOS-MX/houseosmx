@@ -2,7 +2,8 @@ import {evaluateFrozenAtlasReplay,freezeAtlasReplayAnswer,reconstructAtlasReplay
 import {runAtlasModel} from '@/server/atlas-model-provider';
 
 /**
- * Server-only Phase 8 adapter. It deliberately has no route and no persistence.
+ * Server-only Phase 8 adapter. The isolated hosted-acceptance route supplies
+ * only authenticated, built-in synthetic fixtures; this layer has no persistence.
  * The model receives only the reconstructed replay context; outcome data enters
  * the evaluator only after the answer has been frozen.
  */
