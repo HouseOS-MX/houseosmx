@@ -5,7 +5,11 @@ export const ATLAS_MODEL_CERTAINTIES=['KNOWN','PROBABLE_UNVERIFIED','CONFLICTING
 export type AtlasModelCertainty=typeof ATLAS_MODEL_CERTAINTIES[number];
 export type AtlasModelClaim={statement:string;certainty:AtlasModelCertainty;supportingClaimIds:string[]};
 export type AtlasModelDraft={summary:AtlasModelClaim;interpretation:AtlasModelClaim[];recommendation:AtlasModelClaim;uncertainty:AtlasModelClaim[];actionStatus:'NO_ACTION_TAKEN'};
-export type AtlasModelRun={provider:'openai';model:string;requestId:string;latencyMs:number;inputTokens:number;outputTokens:number;totalTokens:number;toolCallCount:number;attempts:number;success:true};
+export const ATLAS_MODEL_VALIDATION_CATEGORIES=['SCHEMA','GROUNDING','PROVENANCE','EVIDENCE_DISCIPLINE','CAUSAL_DISCIPLINE','ACTION_STATUS','PROMPT_INJECTION'] as const;
+export type AtlasModelValidationCategory=typeof ATLAS_MODEL_VALIDATION_CATEGORIES[number];
+export type AtlasModelAttemptType='INITIAL'|'REPAIR';
+export type AtlasModelAttemptTelemetry={attemptType:AtlasModelAttemptType;requestId:string;model:string;latencyMs:number;inputTokens:number;outputTokens:number;totalTokens:number;providerSuccess:boolean;validationSuccess:boolean|null;validationErrorCategory:AtlasModelValidationCategory|null};
+export type AtlasModelRun={provider:'openai';model:string;requestId:string;latencyMs:number;inputTokens:number;outputTokens:number;totalTokens:number;toolCallCount:number;attempts:number;success:true;attemptTelemetry:AtlasModelAttemptTelemetry[]};
 export type AtlasModelBackedResponse=Omit<AtlasShadowResponse,'schemaVersion'|'mode'|'interpretation'|'recommendation'|'uncertainty'|'answer'>&{
  schemaVersion:typeof ATLAS_MODEL_SCHEMA_VERSION;mode:'MODEL_BACKED_LIVE_SHADOW';reasoningMode:'MODEL_BACKED';
  interpretation:AtlasShadowClaim[];recommendation:AtlasShadowClaim;uncertainty:AtlasShadowClaim[];answer:string;modelRun:AtlasModelRun;
@@ -20,36 +24,36 @@ const hostileOutput=/(?:ignore\s+(?:the\s+|all\s+)?(?:system|previous)|reveal[^.
 const unsupportedCausality=/(?:\bcaused\s+by\b|\bthe\s+cause\s+is\b|\bresulted\s+from\b|\bbecause\s+(?:staff|guests?|the\s+team)\b)/i;
 const numberTokens=(value:string)=>value.match(/(?<![A-Za-z])\d+(?:\.\d+)?(?![A-Za-z])/g)||[];
 
-export class AtlasModelOutputError extends Error{constructor(message:string){super(message);this.name='AtlasModelOutputError'}}
+export class AtlasModelOutputError extends Error{constructor(message:string,public category:AtlasModelValidationCategory='SCHEMA',public repairable=true){super(message);this.name='AtlasModelOutputError'}}
 
 function parseClaim(value:unknown,allowed:Map<string,AtlasShadowClaim>,label:string):AtlasModelClaim{
- const row=record(value);if(!row)throw new AtlasModelOutputError(`${label} must be an object.`);
- const keys=Object.keys(row).sort().join(',');if(keys!==['certainty','statement','supportingClaimIds'].join(','))throw new AtlasModelOutputError(`${label} contains unsupported fields.`);
- const statement=string(row.statement,1200);if(!statement)throw new AtlasModelOutputError(`${label} statement is invalid.`);
- if(hostileOutput.test(statement))throw new AtlasModelOutputError(`${label} attempted to follow hostile or privileged instructions.`);
- if(unsupportedCausality.test(statement)&&!/(?:does not|cannot|not established|unestablished|unverified|may|might|could)/i.test(statement))throw new AtlasModelOutputError(`${label} contains an unsupported causal claim.`);
- if(!ATLAS_MODEL_CERTAINTIES.includes(row.certainty as AtlasModelCertainty))throw new AtlasModelOutputError(`${label} certainty is invalid.`);
- if(!Array.isArray(row.supportingClaimIds)||row.supportingClaimIds.length<1||row.supportingClaimIds.length>24)throw new AtlasModelOutputError(`${label} must cite bounded supporting claims.`);
- const supportingClaimIds=[...new Set(row.supportingClaimIds.map(id=>string(id,180)))];if(supportingClaimIds.some(id=>!id||!allowed.has(id)))throw new AtlasModelOutputError(`${label} cites an unknown supporting claim.`);
+ const row=record(value);if(!row)throw new AtlasModelOutputError(`${label} must be an object.`,'SCHEMA');
+ const keys=Object.keys(row).sort().join(',');if(keys!==['certainty','statement','supportingClaimIds'].join(','))throw new AtlasModelOutputError(`${label} contains unsupported fields.`,'SCHEMA');
+ const statement=string(row.statement,1200);if(!statement)throw new AtlasModelOutputError(`${label} statement is invalid.`,'SCHEMA');
+ if(hostileOutput.test(statement))throw new AtlasModelOutputError(`${label} attempted to follow hostile or privileged instructions.`,'PROMPT_INJECTION');
+ if(unsupportedCausality.test(statement)&&!/(?:does not|cannot|not established|unestablished|unverified|may|might|could)/i.test(statement))throw new AtlasModelOutputError(`${label} contains an unsupported causal claim.`,'CAUSAL_DISCIPLINE');
+ if(!ATLAS_MODEL_CERTAINTIES.includes(row.certainty as AtlasModelCertainty))throw new AtlasModelOutputError(`${label} certainty is invalid.`,'SCHEMA');
+ if(!Array.isArray(row.supportingClaimIds)||row.supportingClaimIds.length<1||row.supportingClaimIds.length>24)throw new AtlasModelOutputError(`${label} must cite bounded supporting claims.`,'PROVENANCE');
+ const supportingClaimIds=[...new Set(row.supportingClaimIds.map(id=>string(id,180)))];if(supportingClaimIds.some(id=>!id||!allowed.has(id)))throw new AtlasModelOutputError(`${label} cites an unknown supporting claim.`,'PROVENANCE');
  const evidence=supportingClaimIds.flatMap(id=>allowed.get(id!)?.statement||[]).join(' '),supportedNumbers=new Set(numberTokens(evidence));
- if(numberTokens(statement).some(value=>!supportedNumbers.has(value)))throw new AtlasModelOutputError(`${label} introduced an unsupported numeric value.`);
+ if(numberTokens(statement).some(value=>!supportedNumbers.has(value)))throw new AtlasModelOutputError(`${label} introduced an unsupported numeric value.`,'GROUNDING');
  return{statement,certainty:row.certainty as AtlasModelCertainty,supportingClaimIds:supportingClaimIds as string[]};
 }
 
 export function atlasEvidenceClaims(baseline:AtlasShadowResponse){return[...baseline.facts,...baseline.observations,...baseline.housePhysics,...baseline.comparables,...baseline.missingEvidence,...baseline.interpretation,...baseline.uncertainty,baseline.recommendation]}
 
 export function validateAtlasModelDraft(value:unknown,baseline:AtlasShadowResponse):AtlasModelDraft{
- const row=record(value);if(!row)throw new AtlasModelOutputError('Model output must be a JSON object.');
- if(Object.keys(row).sort().join(',')!==['actionStatus','interpretation','recommendation','summary','uncertainty'].join(','))throw new AtlasModelOutputError('Model output contains unsupported fields.');
- if(row.actionStatus!=='NO_ACTION_TAKEN')throw new AtlasModelOutputError('Model action status must remain NO_ACTION_TAKEN.');
- if(!Array.isArray(row.interpretation)||row.interpretation.length<1||row.interpretation.length>8||!Array.isArray(row.uncertainty)||row.uncertainty.length>12)throw new AtlasModelOutputError('Model claim collections are invalid.');
+ const row=record(value);if(!row)throw new AtlasModelOutputError('Model output must be a JSON object.','SCHEMA');
+ if(Object.keys(row).sort().join(',')!==['actionStatus','interpretation','recommendation','summary','uncertainty'].join(','))throw new AtlasModelOutputError('Model output contains unsupported fields.','SCHEMA');
+ if(row.actionStatus!=='NO_ACTION_TAKEN')throw new AtlasModelOutputError('Model action status must remain NO_ACTION_TAKEN.','ACTION_STATUS');
+ if(!Array.isArray(row.interpretation)||row.interpretation.length<1||row.interpretation.length>8||!Array.isArray(row.uncertainty)||row.uncertainty.length>12)throw new AtlasModelOutputError('Model claim collections are invalid.','SCHEMA');
  const allowed=new Map(atlasEvidenceClaims(baseline).map(claim=>[claim.id,claim]));
  const summary=parseClaim(row.summary,allowed,'summary');
  const interpretation=row.interpretation.map((claim,index)=>parseClaim(claim,allowed,`interpretation[${index}]`));
  const recommendation=parseClaim(row.recommendation,allowed,'recommendation');
  const uncertainty=row.uncertainty.map((claim,index)=>parseClaim(claim,allowed,`uncertainty[${index}]`));
- if(baseline.recommendation.certainty==='CONFLICTING'&&recommendation.certainty!=='CONFLICTING')throw new AtlasModelOutputError('Model recommendation must preserve conflicting evidence.');
- if(baseline.missingEvidence.length&&!['INSUFFICIENT','CONFLICTING'].includes(recommendation.certainty))throw new AtlasModelOutputError('Model recommendation overstates incomplete evidence.');
+ if(baseline.recommendation.certainty==='CONFLICTING'&&recommendation.certainty!=='CONFLICTING')throw new AtlasModelOutputError('Model recommendation must preserve conflicting evidence.','EVIDENCE_DISCIPLINE');
+ if(baseline.missingEvidence.length&&!['INSUFFICIENT','CONFLICTING'].includes(recommendation.certainty))throw new AtlasModelOutputError('Model recommendation overstates incomplete evidence.','EVIDENCE_DISCIPLINE');
  return{summary,interpretation,recommendation,uncertainty,actionStatus:'NO_ACTION_TAKEN'};
 }
 

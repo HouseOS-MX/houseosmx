@@ -4,12 +4,12 @@ import {buildAtlasModelBackedResponse,type AtlasModelBackedResponse} from '@/dom
 import type {AtlasContextPacket} from '@/domain/atlas-context';
 import {atlasAccessAllowed} from '@/server/atlas-store';
 import {executeAtlasTool} from '@/server/atlas-tool-layer';
-import {AtlasModelProviderError,runAtlasModel} from '@/server/atlas-model-provider';
+import {AtlasModelProviderError,runAtlasModel,type AtlasModelFailureCode} from '@/server/atlas-model-provider';
 import type {StoredUser} from '@/server/house-store';
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 const MANAGEMENT_ROLES=new Set(['Owner','General Manager']);
-export class AtlasShadowError extends Error{constructor(public code:'ATLAS_DISABLED'|'FORBIDDEN'|'INVALID_INPUT'|'CONTEXT_UNAVAILABLE'|'MODEL_NOT_CONFIGURED'|'MODEL_TIMEOUT'|'MODEL_API_FAILURE'|'MODEL_MALFORMED_OUTPUT'|'MODEL_TOOL_VIOLATION',message:string,public status:number){super(message)}}
+export class AtlasShadowError extends Error{constructor(public code:'ATLAS_DISABLED'|'FORBIDDEN'|'INVALID_INPUT'|'CONTEXT_UNAVAILABLE'|AtlasModelFailureCode,message:string,public status:number){super(message)}}
 export function atlasShadowGloballyEnabled(){return process.env.HOUSEOS_ATLAS_ENABLED!=='false'&&process.env.ATLAS_SHADOW_MODE_ENABLED!=='false'}
 const string=(value:unknown,limit:number)=>typeof value==='string'?value.trim().slice(0,limit):'';
 
