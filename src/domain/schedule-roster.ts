@@ -8,6 +8,7 @@ export type ScheduleResizeEdge="start"|"end";
 export const scheduleFunctions:ToolFunction[]=["Front Desk","Cleaning","Bar","Maintenance","Management","Activities","Night"];
 export const scheduleSnapMinutes=30;
 export const isoDate=(date:Date)=>date.toISOString().slice(0,10);
+export const scheduleDepartmentViews:ScheduleDepartment[]=["ALL","Front Desk","Bar","Cleaning"];
 export const weekStartForDate=(date:string)=>{const parsed=new Date(`${date}T12:00:00Z`);if(Number.isNaN(parsed.getTime()))return date;const day=parsed.getUTCDay();parsed.setUTCDate(parsed.getUTCDate()-(day===0?6:day-1));return isoDate(parsed);};
 export const monday=(date=new Date())=>weekStartForDate(isoDate(new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate(),12))));
 export const addScheduleDays=(date:string,days:number)=>{const value=new Date(`${date}T12:00:00Z`);value.setUTCDate(value.getUTCDate()+days);return isoDate(value);};

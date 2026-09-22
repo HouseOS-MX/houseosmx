@@ -27,6 +27,10 @@ test("weekly roster is primary, persists edits, publishes by week, and has a mob
  await expect(page.getByText("All House staff tape chart")).toBeVisible();
  await expect(page.getByRole("tab",{name:/Front Desk/})).toBeVisible();
  await expect(page.getByRole("tab",{name:/Bar/})).toBeVisible();
+ await expect(page.getByRole("tab",{name:/Housekeeping 0/})).toBeVisible();
+ await expect(page.getByRole("tab",{name:/Management/})).toHaveCount(0);
+ await expect(page.getByRole("tab",{name:/Activities/})).toHaveCount(0);
+ await expect(page.getByRole("tab")).toHaveCount(4);
  const frontDeskBar=page.locator('.schedule-tape-shift[aria-label^="E2E Scheduler Front Desk"]');
  await expect(frontDeskBar).toBeVisible();
  await expect(page.locator('.schedule-tape-shift[aria-label^="E2E Scheduler Bar"]')).toBeVisible();
