@@ -55,6 +55,10 @@ export type AtlasVerificationState={schemaVersion:typeof ATLAS_VERIFICATION_SCHE
 export type AtlasVerificationResult={ok:true;record:AtlasVerificationRecord;state:AtlasVerificationState;created?:boolean;duplicateSuppressed?:boolean}|{ok:false;code:AtlasVerificationFailureCode;message:string;record?:AtlasVerificationRecord;state:AtlasVerificationState};
 
 const clone=<T>(value:T):T=>structuredClone(value);
+// Verification snapshots cross the managed JSON storage boundary before they are
+// evaluated. Strip optional `undefined` properties before fingerprinting so the
+// stored representation validates identically after that round trip.
+const durableClone=<T>(value:T):T=>JSON.parse(JSON.stringify(value)) as T;
 const time=(value:string)=>{const parsed=Date.parse(value);if(!Number.isFinite(parsed))throw new Error(`Invalid governed timestamp: ${value}`);return parsed};
 const audit=(id:string,type:AtlasVerificationAuditEvent['type'],at:string,actor:string,detail?:string):AtlasVerificationAuditEvent=>({id:`${id}:${type}:${at}`,type,at,actor,detail:detail?.trim()||undefined});
 const replace=(state:AtlasVerificationState,record:AtlasVerificationRecord):AtlasVerificationState=>({...state,records:state.records.map(row=>row.id===record.id?clone(record):row)});
@@ -75,8 +79,8 @@ export function createAtlasVerificationObligation(state:AtlasVerificationState,i
  const idempotencyKey=atlasActionFingerprint({proposalId:proposal.id,receiptId:execution.receiptId,targetId:target.id});
  const existing=state.records.find(row=>row.idempotencyKey===idempotencyKey);
  if(existing)return{ok:true,record:clone(existing),state,created:false,duplicateSuppressed:true};
- const baseline={capturedAt:proposal.createdAt,evidence:clone(input.baseline),fingerprint:''};baseline.fingerprint=atlasActionFingerprint({capturedAt:baseline.capturedAt,evidence:baseline.evidence});
- const expectation={effect:clone(proposal.expectedEffect),method:clone(proposal.verificationPlan.method),dueAt,overdueAt,expiresAt,fingerprint:''};expectation.fingerprint=atlasActionFingerprint({effect:expectation.effect,method:expectation.method,dueAt,overdueAt,expiresAt});
+ const baseline={capturedAt:proposal.createdAt,evidence:durableClone(input.baseline),fingerprint:''};baseline.fingerprint=atlasActionFingerprint({capturedAt:baseline.capturedAt,evidence:baseline.evidence});
+ const expectation={effect:durableClone(proposal.expectedEffect),method:durableClone(proposal.verificationPlan.method),dueAt,overdueAt,expiresAt,fingerprint:''};expectation.fingerprint=atlasActionFingerprint({effect:expectation.effect,method:expectation.method,dueAt,overdueAt,expiresAt});
  const executionSnapshot={receiptId:execution.receiptId,executedAt:execution.completedAt,status:execution.status as 'SUCCEEDED'|'OUTCOME_UNKNOWN',resultingState:execution.resultingState,fingerprint:''};executionSnapshot.fingerprint=atlasActionFingerprint({receiptId:executionSnapshot.receiptId,executedAt:executionSnapshot.executedAt,status:executionSnapshot.status,resultingState:executionSnapshot.resultingState});
  const targetSnapshot={id:target.id,kind:target.kind,version:target.version,state:target.state,fingerprint:atlasActionFingerprint(target)};
  const mode:AtlasVerificationMode=proposal.expectedEffect.observable&&proposal.verificationPlan.method.state==='DEFINED'?'AUTOMATIC':'HUMAN_REQUIRED';

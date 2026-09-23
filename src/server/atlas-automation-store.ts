@@ -1,11 +1,17 @@
-import {emptyAtlasAutomationState,type AtlasAutomationState} from '@/domain/atlas-automation';
+import {emptyAtlasAutomationState,type AtlasAutomationPolicy,type AtlasAutomationState} from '@/domain/atlas-automation';
 import {getSharedDocument,saveSharedDocument} from '@/server/house-store';
 
 const SCOPE='atlas-automation-v1';
 const normalize=(value:unknown):AtlasAutomationState=>{
  if(!value||typeof value!=='object'||Array.isArray(value))return emptyAtlasAutomationState();
  const row=value as Partial<AtlasAutomationState>;
- return row.schemaVersion===1&&Array.isArray(row.policies)&&Array.isArray(row.decisions)&&Array.isArray(row.outcomes)?structuredClone(row as AtlasAutomationState):emptyAtlasAutomationState();
+ if(row.schemaVersion!==1||!Array.isArray(row.policies)||!Array.isArray(row.decisions)||!Array.isArray(row.outcomes))return emptyAtlasAutomationState();
+ const state=structuredClone(row as AtlasAutomationState);
+ // Phase 14 policies were persisted before Phase 15 introduced domain scope.
+ // Preserve their original narrow social-events authority instead of either
+ // widening the policy or throwing while evaluating a disabled legacy row.
+ state.policies=state.policies.map(policy=>({...policy,domainScope:Array.isArray((policy as Partial<AtlasAutomationPolicy>).domainScope)&&(policy as Partial<AtlasAutomationPolicy>).domainScope!.length?[...(policy as AtlasAutomationPolicy).domainScope]:['EVENTS_SOCIAL']}));
+ return state;
 };
 export async function readAtlasAutomationState(){const doc=await getSharedDocument(SCOPE);return{state:normalize(doc?.state),revision:doc?.revision||0};}
 export async function transactAtlasAutomationState(updatedBy:string,update:(state:AtlasAutomationState)=>AtlasAutomationState){
