@@ -28,6 +28,14 @@ export interface ScheduleAssignment{
 export interface SchedulePublication{weekStart:string;status:ToolStatus;publishedAt?:string;publishedBy?:string;}
 export type SpecialDateKind="HOLIDAY"|"CULTURAL"|"LOCAL_EVENT"|"DEMAND_PERIOD";
 export type DemandLevel="ELEVATED"|"HIGH"|"PEAK";
+export type EventBriefArchiveReason="DUPLICATE_CREATED_BY_MISTAKE"|"CANCELLED"|"SUPERSEDED"|"OTHER";
+export interface EventBriefArchive{
+  archivedAt:string;
+  archivedBy:string;
+  archivedByName:string;
+  reason:EventBriefArchiveReason;
+  otherReason?:string;
+}
 export interface CalendarEvent{
   id:string; title:string; type:"ACTIVITY"|"EVENT"|"SPECIAL_DATE"|"DEADLINE"|"MAINTENANCE"|"MARKETING"|"OPERATING";
   date:string; endDate?:string; start:string; end:string; location:string; owner:string; status:ToolStatus; guestFacing:boolean; expectedAttendance?:number; promise?:string;
@@ -35,6 +43,8 @@ export interface CalendarEvent{
   specialDateKind?:SpecialDateKind; demandLevel?:DemandLevel;
   activityStandardId?:string; activityStandardVersion?:number;
   recurrenceSeriesId?:string; recurrenceDate?:string; recurrenceOverride?:boolean;
+  /** Auditable Event Builder archive disposition. This is not an execution result. */
+  briefArchive?:EventBriefArchive;
 }
 export interface ActivityRecurrenceSeries{
   id:string;
