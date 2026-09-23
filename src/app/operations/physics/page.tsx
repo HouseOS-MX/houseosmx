@@ -4,7 +4,7 @@ import {PageHeader} from "@/components/Primitives";
 import type {EvidenceRelation,PhysicsPropositionVersion,PhysicsRegistryState,PhysicsRevisionCandidate} from "@/domain/house-physics-registry";
 import type {HousePhysicsRevisionCandidate} from "@/domain/atlas-physics-learning";
 import type {AtlasPhysicsRevisionAction,AtlasPhysicsRevisionDraft} from "@/domain/atlas-physics-revision";
-import {requireJson} from "@/lib/http-json";
+import {fetchJson} from "@/lib/http-json";
 import styles from "./physics.module.css";
 
 type Summary={proposition:PhysicsPropositionVersion;history:PhysicsPropositionVersion[];evidence:Array<{id:string;evidenceId:string;relation:EvidenceRelation;rationale:string;classifiedAt:string}>;counts:{supports:number;contradicts:number;ambiguous:number;notApplicable:number};candidates:PhysicsRevisionCandidate[]};
@@ -15,7 +15,7 @@ const changeTypes=["REWORD","NARROW_SCOPE","WIDEN_SCOPE","ADD_CONDITION","REMOVE
 
 export default function PhysicsRegistryPage(){
  const [data,setData]=useState<Payload|null>(null),[revisions,setRevisions]=useState<RevisionPayload|null>(null),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[selected,setSelected]=useState("");
- const load=useCallback(async()=>{try{const [registryResponse,revisionResponse]=await Promise.all([fetch("/api/physics/registry",{cache:"no-store"}),fetch("/api/atlas/physics-revisions",{cache:"no-store"})]),[registryJson,revisionJson]=await Promise.all([requireJson<Payload>(registryResponse,"House Physics temporarily unavailable."),requireJson<RevisionPayload>(revisionResponse,"House Physics temporarily unavailable.")]);setData(registryJson);setRevisions(revisionJson);setSelected(value=>value||registryJson.registry.propositionSummaries[0]?.proposition.propositionId||"");setError("")}catch(cause){setData(null);setRevisions(null);setError(cause instanceof Error?cause.message:"House Physics temporarily unavailable.")}},[]);
+ const load=useCallback(async()=>{try{const [registryJson,revisionJson]=await Promise.all([fetchJson<Payload>("/api/physics/registry",{cache:"no-store"},"House Physics temporarily unavailable."),fetchJson<RevisionPayload>("/api/atlas/physics-revisions",{cache:"no-store"},"House Physics temporarily unavailable.")]);setData(registryJson);setRevisions(revisionJson);setSelected(value=>value||registryJson.registry.propositionSummaries[0]?.proposition.propositionId||"");setError("")}catch(cause){setData(null);setRevisions(null);setError(cause instanceof Error?cause.message:"House Physics temporarily unavailable.")}},[]);
  useEffect(()=>{void load()},[load]);
  const summary=useMemo(()=>data?.registry.propositionSummaries.find(row=>row.proposition.propositionId===selected)||null,[data,selected]);
  async function submit(event:FormEvent<HTMLFormElement>,action:string){event.preventDefault();if(!summary)return;const formElement=event.currentTarget;setBusy(true);setError("");const form=new FormData(formElement),body:Record<string,unknown>={action,propositionId:summary.proposition.propositionId};
