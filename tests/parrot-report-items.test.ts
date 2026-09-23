@@ -2,7 +2,7 @@ import {describe,expect,it} from "vitest";
 import {normalizeParrotSoldItems,parrotRetryDelayMs} from "../src/server/parrot-report-items";
 import {beerNamesFromInventoryState,isBeerSoldItem,peakDrinkHour} from "../src/domain/bar-drink-mix";
 
-const order=(uuid:string,status="FINISHED")=>({uuid,status});
+const order=(uuid:string,status="FINISHED",patch:Record<string,unknown>={})=>({uuid,status,...patch});
 const item=(orderUuid:string,itemName:string,quantity:number,total:number,patch:Record<string,unknown>={})=>({orderUuid,itemName,quantity,total,itemStatus:"ACTIVE",categoryName:"Bar",...patch});
 
 describe("Parrot sold items report",()=>{
@@ -21,6 +21,15 @@ describe("Parrot sold items report",()=>{
     const items=[item("FIN","Victoria",2,120),item("CANCELLED","Corona",3,180),item("FIN","Refunded line",1,50,{itemStatus:"CANCELLED"})];
     const report=normalizeParrotSoldItems({date:"2026-09-01",asOf:"2026-09-02T00:00:00Z",orders,items,truncated:false,rateLimitRemaining:null});
     expect(report.items).toEqual([{name:"Victoria",category:"Bar",quantity:2,revenue:120}]);
+  });
+
+  it("derives order totals and sold-item detail from the same finished-order population",()=>{
+    const orders=Array.from({length:84},(_,index)=>order(`O-${index+1}`,"FINISHED",{total:index===83?1630:100,totalPrice:index===0?130:index===83?1630:100,totalDiscounts:index===0?30:0}));
+    const items=orders.map((row,index)=>item(row.uuid,"Bar item",index<64?2:1,index<64?120:60));
+    const report=normalizeParrotSoldItems({date:"2026-09-22",asOf:"2026-09-23T12:00:00Z",orders,items,truncated:false,rateLimitRemaining:8});
+    expect(report.financial).toEqual({netSales:9930,grossSales:9960,discounts:30,finishedOrders:84,itemsSold:148,averageOrder:118.21});
+    expect(report.summary.quantity).toBe(148);
+    expect(report.coverage.ordersFetched).toBe(84);
   });
 
   it("aggregates duplicate item names case-insensitively within the same category",()=>{

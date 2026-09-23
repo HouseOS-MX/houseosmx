@@ -16,19 +16,20 @@ const REFRESH_LEASE_MS=90_000;
 const RATE_LIMIT_DEFAULT_MS=10_500;
 const RATE_LIMIT_MAX_MS=20_000;
 const RATE_LIMIT_RETRIES=1;
-const REPORT_SCHEMA_VERSION=3;
+const REPORT_SCHEMA_VERSION=4;
 
 type JsonRecord=Record<string,unknown>;
 export type ParrotSoldItem={name:string;category:string|null;quantity:number;revenue:number};
 export type ParrotSoldItemsReport={
   ok:true;
-  schemaVersion:3;
+  schemaVersion:4;
   source:"parrot";
   date:string;
   asOf:string;
   freshness:"LIVE"|"STALE";
   sourceState:BarSourceState;
   warning?:string;
+  financial:{netSales:number;grossSales:number;discounts:number;finishedOrders:number;itemsSold:number;averageOrder:number};
   summary:{distinctItems:number;quantity:number;lineRevenue:number};
   items:ParrotSoldItem[];
   hourlyMix:BarHourlyDrinkMix[];
@@ -55,7 +56,8 @@ export function parrotRetryDelayMs(retryAfter:string|null,message:string|null){
 
 function cached(value:unknown,date:string):ParrotSoldItemsReport|null{
   const row=record(value);
-  return row?.ok===true&&row.schemaVersion===REPORT_SCHEMA_VERSION&&row.source==="parrot"&&row.date===date&&Array.isArray(row.items)&&Array.isArray(row.hourlyMix)?value as ParrotSoldItemsReport:null;
+  const financial=record(row?.financial);
+  return row?.ok===true&&row.schemaVersion===REPORT_SCHEMA_VERSION&&row.source==="parrot"&&row.date===date&&Array.isArray(row.items)&&Array.isArray(row.hourlyMix)&&financial&&["netSales","grossSales","discounts","finishedOrders","itemsSold","averageOrder"].every(key=>typeof financial[key]==="number"&&Number.isFinite(financial[key] as number))?value as ParrotSoldItemsReport:null;
 }
 
 async function requestPage(path:string,startTimestamp:string,endTimestamp:string,page:number){
@@ -108,7 +110,11 @@ export function normalizeParrotSoldItems(input:{date:string;asOf:string;orders:J
   }
   const items=[...aggregate.values()].map(item=>({...item,quantity:round(item.quantity),revenue:round(item.revenue)})).sort((a,b)=>b.quantity-a.quantity||b.revenue-a.revenue||a.name.localeCompare(b.name,"es"));
   const hourlyMix=hourlyBeerOther(hourlyLines,input.inventoryBeerNames||[]);
-  return{ok:true,schemaVersion:3,source:"parrot",date:input.date,asOf:input.asOf,freshness:"LIVE",sourceState:"LIVE",summary:{distinctItems:items.length,quantity:round(items.reduce((sum,item)=>sum+item.quantity,0)),lineRevenue:round(items.reduce((sum,item)=>sum+item.revenue,0))},items,hourlyMix,coverage:{ordersFetched:input.orders.length,itemsFetched:input.items.length,truncated:input.truncated,rateLimitRemaining:input.rateLimitRemaining}};
+  const netSales=round(finished.reduce((sum,order)=>sum+numberValue(order,"total"),0));
+  const grossSales=round(finished.reduce((sum,order)=>sum+numberValue(order,"totalPrice"),0));
+  const discounts=round(finished.reduce((sum,order)=>sum+numberValue(order,"totalDiscounts"),0));
+  const itemsSold=round(active.reduce((sum,item)=>sum+numberValue(item,"quantity"),0));
+  return{ok:true,schemaVersion:4,source:"parrot",date:input.date,asOf:input.asOf,freshness:"LIVE",sourceState:"LIVE",financial:{netSales,grossSales,discounts,finishedOrders:finished.length,itemsSold,averageOrder:finished.length?round(netSales/finished.length):0},summary:{distinctItems:items.length,quantity:itemsSold,lineRevenue:round(items.reduce((sum,item)=>sum+item.revenue,0))},items,hourlyMix,coverage:{ordersFetched:input.orders.length,itemsFetched:input.items.length,truncated:input.truncated,rateLimitRemaining:input.rateLimitRemaining}};
 }
 
 export async function getParrotSoldItemsReport(date:string):Promise<ParrotSoldItemsReport>{

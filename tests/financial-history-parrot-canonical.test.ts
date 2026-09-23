@@ -4,6 +4,8 @@ const state=vi.hoisted(()=>({
   archive:new Map<string,any>(),
   archiveError:null as Error|null,
   today:null as any,
+  provisional:null as any,
+  provisionalError:null as Error|null,
   retained:null as any,
   canonical:vi.fn(async(options:any)=>({data:state.retained?.data,sync:{force:options.force}})),
 }));
@@ -16,6 +18,7 @@ vi.mock("@/server/cloudbeds-reporting-revenue",()=>({
 }));
 vi.mock("@/server/parrot-history-read",()=>({getArchivedParrotDays:vi.fn(async()=>{if(state.archiveError)throw state.archiveError;return state.archive})}));
 vi.mock("@/server/parrot-today-fast",()=>({getFastParrotTodaySnapshot:vi.fn(async()=>state.today)}));
+vi.mock("@/server/parrot-report-items",()=>({getParrotSoldItemsReport:vi.fn(async()=>{if(state.provisionalError)throw state.provisionalError;return state.provisional})}));
 vi.mock("@/server/canonical-data",()=>({
   readCanonicalData:vi.fn(async()=>state.retained),
   getCanonicalData:(options:any)=>state.canonical(options),
@@ -41,6 +44,8 @@ describe("daily financial Parrot population",()=>{
     state.archive=new Map([[archived.date,archived]]);
     state.archiveError=null;
     state.today={...live};
+    state.provisional={ok:true,schemaVersion:4,source:"parrot",date:"2026-09-13",asOf:"2026-09-14T01:00:00.000Z",freshness:"LIVE",sourceState:"PROVISIONAL",financial:{netSales:9930,grossSales:9960,discounts:30,finishedOrders:84,itemsSold:148,averageOrder:118.21},summary:{distinctItems:20,quantity:148,lineRevenue:9000},items:[],hourlyMix:[],coverage:{ordersFetched:84,itemsFetched:148,truncated:false,rateLimitRemaining:8}};
+    state.provisionalError=null;
     state.retained=null;
   });
 
@@ -52,12 +57,12 @@ describe("daily financial Parrot population",()=>{
     expect(fact.completeness).toBe("COMPLETE");
   });
 
-  it("keeps a past date unavailable when complete archive coverage is absent",async()=>{
+  it("uses the complete full-day provisional population while the closed archive is absent",async()=>{
     state.archive=new Map();
     const fact=await loadDailyFinancialFact("2026-09-13");
-    expect(fact.revenue.barRevenue).toBeNull();
-    expect(fact.bar.orders).toBeNull();
-    expect(fact.sources.parrot).toMatchObject({status:"UNAVAILABLE",basis:"CLOSED_DAY_ARCHIVE"});
+    expect(fact.revenue.barRevenue).toBe(9930);
+    expect(fact.bar).toMatchObject({grossSales:9960,discounts:30,orders:84,itemsSold:148,averageOrder:118.21});
+    expect(fact.sources.parrot).toMatchObject({status:"PARTIAL",basis:"RETAINED_PROVISIONAL",sourceState:"PROVISIONAL"});
     expect(fact.completeness).toBe("PARTIAL");
   });
 
@@ -65,6 +70,7 @@ describe("daily financial Parrot population",()=>{
     const liveFact=await loadDailyFinancialFact("2026-09-14");
     vi.setSystemTime(new Date("2026-09-15T18:00:00.000Z"));
     state.archive=new Map();
+    state.provisional={...state.provisional,date:"2026-09-14",financial:{netSales:0,grossSales:0,discounts:0,finishedOrders:0,itemsSold:0,averageOrder:0}};
     const fact=await loadDailyFinancialFact("2026-09-14",liveFact);
     expect(fact.revenue.barRevenue).toBe(0);
     expect(fact.sources.parrot).toMatchObject({status:"PARTIAL",basis:"RETAINED_PROVISIONAL",sourceState:"PROVISIONAL"});
