@@ -2,6 +2,7 @@ import {getCanonicalData,readCanonicalData} from "@/server/canonical-data";
 import {getCloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
 import {getArchivedParrotDays} from "@/server/parrot-history-read";
 import {getFastParrotTodaySnapshot} from "@/server/parrot-today-fast";
+import {getParrotSoldItemsReport} from "@/server/parrot-report-items";
 import {buildDailyFinancialFact,type DailyFinancialFact,type FinancialSourceStatus} from "@/domain/financial";
 import {barSourceStateMessage,type BarSourceState} from "@/domain/bar-source-state";
 
@@ -25,12 +26,16 @@ export async function loadDailyFinancialFact(date:string,retainedFact?:DailyFina
   const today=localDate();
   const [cloudbedsResult,parrotResult]=await Promise.allSettled([
     getCloudbedsRevenueReporting(date),
-    date===today?getFastParrotTodaySnapshot():getArchivedParrotDays(date,date).then(rows=>rows.get(date)??null),
+    date===today?getFastParrotTodaySnapshot():getArchivedParrotDays(date,date).then(async rows=>{
+      const archived=rows.get(date);if(archived)return{archived};
+      return{provisional:await getParrotSoldItemsReport(date)};
+    }),
   ]);
   const cloudbeds=cloudbedsResult.status==="fulfilled"?cloudbedsResult.value:null;
   const parrot=parrotResult.status==="fulfilled"?parrotResult.value:null;
   const live=date===today&&parrot&&"summary" in parrot?parrot:null;
-  const archived=date<today&&parrot&&"orders" in parrot?parrot:null;
+  const archived=date<today&&parrot&&"archived" in parrot?parrot.archived:null;
+  const provisional=date<today&&parrot&&"provisional" in parrot?parrot.provisional:null;
   const retained=retainedParrot(retainedFact);
   const retainedState:BarSourceState=parrotResult.status==="rejected"||retainedFact?.sources.parrot.sourceState==="CLOSED"?"LAST CONFIRMED":"PROVISIONAL";
   return buildDailyFinancialFact({
@@ -73,6 +78,17 @@ export async function loadDailyFinancialFact(date:string,retainedFact?:DailyFina
       orders:archived.orders,
       itemsSold:archived.itemsSold,
       averageOrder:archived.averageOrder,
+    }:provisional?{
+      status:"PARTIAL",
+      basis:"RETAINED_PROVISIONAL",
+      sourceState:provisional.freshness==="LIVE"&&!provisional.coverage.truncated?"PROVISIONAL":"LAST CONFIRMED",
+      message:barSourceStateMessage(provisional.freshness==="LIVE"&&!provisional.coverage.truncated?"PROVISIONAL":"LAST CONFIRMED",date),
+      revenue:provisional.financial.netSales,
+      grossSales:provisional.financial.grossSales,
+      discounts:provisional.financial.discounts,
+      orders:provisional.financial.finishedOrders,
+      itemsSold:provisional.financial.itemsSold,
+      averageOrder:provisional.financial.averageOrder,
     }:retained?{
       status:"PARTIAL",
       basis:"RETAINED_PROVISIONAL",
@@ -80,7 +96,7 @@ export async function loadDailyFinancialFact(date:string,retainedFact?:DailyFina
       message:barSourceStateMessage(retainedState,date),
       ...retained,
     }:null,
-    parrotError:parrotResult.status==="rejected"?(parrotResult.reason instanceof Error?parrotResult.reason.message:"Parrot POS reporting failed."):date<today?barSourceStateMessage("INCOMPLETE",date):null,
+    parrotError:parrotResult.status==="rejected"?(parrotResult.reason instanceof Error?parrotResult.reason.message:"Parrot POS reporting failed."):null,
   });
 }
 
