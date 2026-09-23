@@ -55,26 +55,30 @@ async function requireFixture(key:AcceptanceFixtureKey){
 }
 function ephemeralPin(){return String(randomInt(1000,10000))}
 
+async function provisionAcceptanceFixture(key:AcceptanceFixtureKey,all:StoredUser[]){
+  const definition=ACCEPTANCE_FIXTURES[key],matches=all.filter(user=>user.displayName===definition.name);
+  if(matches.length>1)throw new Error("Acceptance fixture identity is ambiguous.");
+  const pin=ephemeralPin();let fixture=matches[0]||null;
+  if(!fixture)fixture=await createUser(definition.name,definition.role,pin,undefined,{active:false});
+  else{
+    await updateUserProfile(fixture.id,{active:false,role:definition.role,displayName:definition.name});
+    await destroyUserSessions(fixture.id);
+    await resetUserPin(fixture.id,pin);
+  }
+  await setUserAccessAssignment(fixture.id,{permissions:"ROLE_DEFAULT",properties:"ALL"},"ISOLATED ACCEPTANCE PROVISIONING");
+  await setAtlasAccessEnabled(fixture.id,false);
+  await destroyUserSessions(fixture.id);
+  await updateUserProfile(fixture.id,{active:false});
+  return{userCode:fixture.userCode,pin};
+}
+
 export async function provisionAcceptanceFixtureSet(){
   if(!await acceptanceProvisioningAvailable())throw new Error("Acceptance provisioning is unavailable.");
   const all=await listAllUsers(),acceptanceNames=new Set<string>(Object.values(ACCEPTANCE_FIXTURES).map(row=>row.name));
   const duplicated=[...acceptanceNames].filter(name=>all.filter(user=>user.displayName===name).length>1);
   if(duplicated.length)throw new Error("Acceptance fixture identity is ambiguous.");
   const credentials=new Map<AcceptanceFixtureKey,{userCode:string;pin:string}>();
-  for(const [key,definition] of Object.entries(ACCEPTANCE_FIXTURES) as Array<[AcceptanceFixtureKey,(typeof ACCEPTANCE_FIXTURES)[AcceptanceFixtureKey]]>){
-    const pin=ephemeralPin();let fixture=all.find(user=>user.displayName===definition.name)||null;
-    if(!fixture)fixture=await createUser(definition.name,definition.role,pin,undefined,{active:false});
-    else{
-      await updateUserProfile(fixture.id,{active:false,role:definition.role,displayName:definition.name});
-      await destroyUserSessions(fixture.id);
-      await resetUserPin(fixture.id,pin);
-    }
-    await setUserAccessAssignment(fixture.id,{permissions:"ROLE_DEFAULT",properties:"ALL"},"ISOLATED ACCEPTANCE PROVISIONING");
-    await setAtlasAccessEnabled(fixture.id,false);
-    await destroyUserSessions(fixture.id);
-    await updateUserProfile(fixture.id,{active:false});
-    credentials.set(key,{userCode:fixture.userCode,pin});
-  }
+  for(const key of Object.keys(ACCEPTANCE_FIXTURES) as AcceptanceFixtureKey[])credentials.set(key,await provisionAcceptanceFixture(key,all));
   return credentials;
 }
 
@@ -90,7 +94,11 @@ export async function activateAcceptanceFixture(userCode:string,pin:string){
 }
 
 export async function provisionAndActivateAcceptanceFixture(key:AcceptanceFixtureKey){
-  const credentials=await provisionAcceptanceFixtureSet(),credential=credentials.get(key);if(!credential)throw new Error("Acceptance fixture was not provisioned.");
+  if(!await acceptanceProvisioningAvailable())throw new Error("Acceptance provisioning is unavailable.");
+  const all=await listAllUsers(),names=Object.values(ACCEPTANCE_FIXTURES).map(row=>row.name);
+  const complete=names.every(name=>all.filter(user=>user.displayName===name).length===1);
+  const credential=complete?await provisionAcceptanceFixture(key,all):(await provisionAcceptanceFixtureSet()).get(key);
+  if(!credential)throw new Error("Acceptance fixture was not provisioned.");
   return activateAcceptanceFixture(credential.userCode,credential.pin);
 }
 

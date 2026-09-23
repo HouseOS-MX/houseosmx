@@ -6,7 +6,7 @@ const mocks=vi.hoisted(()=>({
 vi.mock("@/server/house-store",()=>({authenticateUserAnyState:mocks.authenticate,countUserSessions:mocks.countSessions,createSession:mocks.createSession,createUser:mocks.createUser,destroyUserSessions:mocks.destroySessions,getSharedDocument:mocks.getDocument,listAllUsers:mocks.listUsers,resetUserPin:mocks.resetPin,updateUserProfile:mocks.updateUser}));
 vi.mock("@/server/access-assignments",()=>({getUserAccessAssignment:mocks.getAssignment,setUserAccessAssignment:mocks.setAssignment}));
 vi.mock("@/server/atlas-store",()=>({atlasAccessAllowed:mocks.atlasAllowed,setAtlasAccessEnabled:mocks.setAtlasAccess}));
-import {ACCEPTANCE_FIXTURES,acceptanceFixtureStatus,acceptanceIsolationState,acceptanceProvisioningAvailable,activateAcceptanceFixture,disableAcceptanceFixture,provisionAcceptanceFixtureSet,type AcceptanceFixtureKey} from "@/server/acceptance-auth";
+import {ACCEPTANCE_FIXTURES,acceptanceFixtureStatus,acceptanceIsolationState,acceptanceProvisioningAvailable,activateAcceptanceFixture,disableAcceptanceFixture,provisionAcceptanceFixtureSet,provisionAndActivateAcceptanceFixture,type AcceptanceFixtureKey} from "@/server/acceptance-auth";
 
 const base={createdAt:"2026-09-22T00:00:00.000Z"};
 const row=(key:AcceptanceFixtureKey,active=false)=>({id:`fixture-${key.toLowerCase()}`,userCode:String(91+Object.keys(ACCEPTANCE_FIXTURES).indexOf(key)),displayName:ACCEPTANCE_FIXTURES[key].name,role:ACCEPTANCE_FIXTURES[key].role,active,...base});
@@ -43,6 +43,14 @@ describe("isolated acceptance authentication",()=>{
       const credential=credentials.get(key);expect(credential?.pin).toMatch(/^\d{4}$/);expect(credential?.userCode).toBe("99");
     }
     expect(mocks.setAssignment).toHaveBeenCalledTimes(5);expect(mocks.setAtlasAccess).toHaveBeenCalledTimes(5);expect(mocks.destroySessions).toHaveBeenCalledTimes(5);
+  });
+
+  it("resets only the selected fixture after the permanent set exists so other sessions survive",async()=>{
+    const fixtures=(Object.keys(ACCEPTANCE_FIXTURES) as AcceptanceFixtureKey[]).map(key=>row(key)),gm=fixtures.find(user=>user.displayName===ACCEPTANCE_FIXTURES.GM.name)!;
+    mocks.listUsers.mockResolvedValue(fixtures);mocks.authenticate.mockResolvedValue(gm);mocks.getAssignment.mockResolvedValue({permissions:"ROLE_DEFAULT",properties:"ALL"});mocks.updateUser.mockImplementation(async(id:string,input:Record<string,unknown>)=>({...fixtures.find(user=>user.id===id)!,...input}));mocks.createSession.mockResolvedValue({token:"synthetic-session",expiresAt:new Date("2026-09-29T00:00:00.000Z")});
+    await expect(provisionAndActivateAcceptanceFixture("GM")).resolves.toMatchObject({user:{id:gm.id,active:true}});
+    expect(mocks.createUser).not.toHaveBeenCalled();expect(mocks.resetPin).toHaveBeenCalledTimes(1);expect(mocks.resetPin).toHaveBeenCalledWith(gm.id,expect.stringMatching(/^\d{4}$/));
+    expect(mocks.destroySessions).toHaveBeenCalledTimes(3);expect(mocks.destroySessions).toHaveBeenCalledWith(gm.id);expect(mocks.destroySessions).not.toHaveBeenCalledWith(fixtures.find(user=>user.displayName===ACCEPTANCE_FIXTURES.OWNER.name)!.id);
   });
 
   it.each(["OWNER","GM"] as AcceptanceFixtureKey[])("enables Atlas for the %s fixture only during its session",async key=>{
