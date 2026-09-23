@@ -3,6 +3,7 @@ import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {atlasInterventionRequirement,type AtlasInterventionDisposition} from '@/domain/atlas-intervention-policy';
 import type {ApprovalStatus} from '@/domain/approval';
 import type {AtlasReasoningContract} from '@/domain/atlas-reasoning-contract';
+import type {HouseDomainId} from '@/domain/atlas-domain';
 
 export const ATLAS_ACTION_SCHEMA_VERSION=1 as const;
 export const ATLAS_ACTION_PROPOSAL_TYPE='atlas-action-proposal-v1' as const;
@@ -24,6 +25,7 @@ export type AtlasActionProposal={
  proposalType:typeof ATLAS_ACTION_PROPOSAL_TYPE;
  id:string;
  propertyId:string;
+ domainContext:{primaryDomainId:HouseDomainId;domainIds:HouseDomainId[]};
  idempotencyKey:string;
  reasoningContract:{fingerprint:string;snapshot:AtlasReasoningContract};
  condition:AtlasReasoningContract['condition'];
@@ -71,7 +73,7 @@ export function addSyntheticAtlasTarget(state:AtlasActionState,target:AtlasSynth
  return existing?state:{...state,targets:[...state.targets,clone(target)]};
 }
 
-export function createAtlasActionProposal(state:AtlasActionState,input:{id:string;propertyId:string;contract:AtlasReasoningContract;contractFingerprint:string;targetId:string;requester:AtlasActionActor;now:string;expiresAt:string;verificationDueAt:string}):AtlasActionResult{
+export function createAtlasActionProposal(state:AtlasActionState,input:{id:string;propertyId:string;domainIds?:HouseDomainId[];contract:AtlasReasoningContract;contractFingerprint:string;targetId:string;requester:AtlasActionActor;now:string;expiresAt:string;verificationDueAt:string}):AtlasActionResult{
  const {contract,requester}=input;
  if(!requester.atlasEnabled)return fail(state,'ATLAS_ACCESS_DENIED','Atlas access is disabled for this operator.');
  if(contract.contractType!=='atlas-reasoning-contract-v1'||contract.schemaVersion!==1||contract.actionStatus.actionExecuted||contract.actionStatus.operationalMutation)return fail(state,'INVALID_CONTRACT','Only a validated, mutation-free Phase 9 reasoning contract may create a proposal.');
@@ -87,7 +89,8 @@ export function createAtlasActionProposal(state:AtlasActionState,input:{id:strin
  const idempotencyKey=atlasActionFingerprint({contractFingerprint:input.contractFingerprint,targetId:target.id,actionClass});
  const existing=state.proposals.find(row=>row.idempotencyKey===idempotencyKey);
  if(existing)return{ok:true,proposal:clone(existing),state,created:false,duplicateSuppressed:true};
- const base={id:input.id,schemaVersion:ATLAS_ACTION_SCHEMA_VERSION,proposalType:ATLAS_ACTION_PROPOSAL_TYPE,propertyId:input.propertyId,idempotencyKey,reasoningContract:{fingerprint:input.contractFingerprint,snapshot:clone(contract)},condition:clone(contract.condition),supportingEvidence:clone(contract.evidence),relevantPhysics:clone(contract.relevantPhysics),actionClass,proposedIntervention:clone(contract.proposedIntervention),requiredAuthority:{permission:required.permission,actionClass:required.actionClass,owner:contract.authority.owner},proposedOwner:contract.authority.owner,expectedEffect:clone(contract.expectedEffect),verificationPlan:{method:clone(contract.verification),dueAt:input.verificationDueAt},confidence:clone(contract.confidence),requester:{id:requester.id,name:requester.name,position:requester.position},target:{id:target.id,kind:target.kind,version:target.version,stateFingerprint:atlasActionFingerprint(target)},createdAt:input.now,expiresAt:input.expiresAt} as const;
+ const domainIds=input.domainIds?.length?[...new Set(input.domainIds)]:['EVENTS_SOCIAL' as const];
+ const base={id:input.id,schemaVersion:ATLAS_ACTION_SCHEMA_VERSION,proposalType:ATLAS_ACTION_PROPOSAL_TYPE,propertyId:input.propertyId,domainContext:{primaryDomainId:domainIds[0],domainIds},idempotencyKey,reasoningContract:{fingerprint:input.contractFingerprint,snapshot:clone(contract)},condition:clone(contract.condition),supportingEvidence:clone(contract.evidence),relevantPhysics:clone(contract.relevantPhysics),actionClass,proposedIntervention:clone(contract.proposedIntervention),requiredAuthority:{permission:required.permission,actionClass:required.actionClass,owner:contract.authority.owner},proposedOwner:contract.authority.owner,expectedEffect:clone(contract.expectedEffect),verificationPlan:{method:clone(contract.verification),dueAt:input.verificationDueAt},confidence:clone(contract.confidence),requester:{id:requester.id,name:requester.name,position:requester.position},target:{id:target.id,kind:target.kind,version:target.version,stateFingerprint:atlasActionFingerprint(target)},createdAt:input.now,expiresAt:input.expiresAt} as const;
  const insufficient=contract.authority.state!=='ESTABLISHED';
  const proposal:AtlasActionProposal={...base,approval:{status:insufficient?'ESCALATED':'PENDING',explicitHumanConfirmation:false},execution:{status:'NOT_STARTED'},verification:{status:'NOT_DUE'},audit:[event(input.id,'PROPOSED',requester,input.now),event(input.id,'REQUESTED',requester,input.now,'Approval requested through the governed House OS action lifecycle.'),event(input.id,insufficient?'ESCALATED':'PENDING',requester,input.now,insufficient?'Deterministic authority is insufficient; no execution is permitted.':'Awaiting explicit authorized human approval.')]};
  return{ok:true,proposal:clone(proposal),state:{...state,proposals:[proposal,...state.proposals]},created:true};
