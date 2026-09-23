@@ -15,6 +15,7 @@ export type PhysicsPropositionVersion={
  confounders:string[];operatingContexts:string[];possibleInterventions:string[];verificationVariables:string[];
  status:PhysicsStatus;confidence:PhysicsConfidence;createdBy:PhysicsActor;createdAt:string;replacesVersion?:number;
  supersededByVersion?:number;retiredReason?:string;notes:string[];openQuestions:string[];
+ revisionLineage?:{draftId:string;candidateId:string;evidenceRecordIds:string[];baseVersion:number;baseFingerprint:string;candidateDecisionAt:string;candidateDecisionBy:string;approvedAt:string;approvedBy:string;publishedAt:string;publishedBy:string;rationale:string;evidenceInterpretation:string};
 };
 export type EvidenceSnapshot=Pick<HouseObservation,'id'|'propertyId'|'occurrenceId'|'checkpoint'|'observedAt'|'scheduledCheckpointAt'|'sourceType'|'truth'|'variableId'|'value'|'source'|'sourceRef'|'freshness'|'completeness'|'populationBasis'|'standardId'|'standardVersion'>;
 export type PhysicsEvidenceClassification={id:string;propositionId:string;propositionVersion:number;evidenceId:string;relation:EvidenceRelation;evidence:EvidenceSnapshot;rationale:string;classifiedBy:PhysicsActor;classifiedAt:string;supersedesClassificationId?:string};
