@@ -44,7 +44,7 @@ export default function CalendarTool(){
  const [activityStandardId,setActivityStandardId]=useState("");
  useEffect(()=>{if(!activityStandardId&&publishedActivityStandards[0])setActivityStandardId(publishedActivityStandards[0].id)},[activityStandardId,publishedActivityStandards]);
  useEffect(()=>{const timer=window.setInterval(()=>setNow(new Date()),60_000);return()=>window.clearInterval(timer)},[]);
- const rows=useMemo(()=>state.calendarEvents.filter(e=>filter==="ALL"||e.type===filter).sort((a,b)=>`${a.date}${a.start}`.localeCompare(`${b.date}${b.start}`)),[state.calendarEvents,filter]);
+ const rows=useMemo(()=>state.calendarEvents.filter(e=>!e.briefArchive&&(filter==="ALL"||e.type===filter)).sort((a,b)=>`${a.date}${a.start}`.localeCompare(`${b.date}${b.start}`)),[state.calendarEvents,filter]);
  const weekDays=useMemo(()=>Array.from({length:7},(_,index)=>addDays(weekStart,index)),[weekStart]);
  const selected=state.calendarEvents.find(event=>event.id===selectedId)??null;
  const weekItemCount=useMemo(()=>new Set(weekDays.flatMap(date=>rows.filter(event=>occursOn(event,date)).map(event=>event.id))).size,[weekDays,rows]);

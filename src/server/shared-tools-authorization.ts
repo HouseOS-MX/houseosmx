@@ -30,6 +30,14 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
   const prior=Array.isArray(old[key])?(old[key] as unknown[]).map(object):[],rows=(next[key] as unknown[]).map(object),ids=rows.map(row=>key==="trainingProgress"&&[row.personId,row.programId,row.moduleId].every(v=>typeof v==="string"&&v)?`${row.personId}:${row.programId}:${row.moduleId}`:row.id);
   if(key!=="retiredUserCodes"&&(ids.some(id=>typeof id!=="string"||!id)||new Set(ids).size!==ids.length))return`Invalid or duplicate IDs in ${key}.`;
   if(key==="people"&&rows.some(row=>row.staffType!==undefined&&!["STAFF","VOLUNTEER"].includes(String(row.staffType))))return "Invalid staff type.";
+  if(key==="calendarEvents"){
+   if(prior.some(row=>!rows.some(nextRow=>nextRow.id===row.id)))return"Event and Activity briefs may only be deleted through the governed Delete Draft command.";
+   for(const row of rows){const previous=prior.find(item=>item.id===row.id);if(!previous)continue;
+    if(!equal(previous.briefArchive,row.briefArchive))return"Brief archival metadata is server-owned. Use Archive Brief.";
+    if(previous.briefArchive&&row.status!=="ARCHIVED")return"An archived brief cannot be restored through a generic calendar edit.";
+   }
+  }
+  if(key==="eventPlans"&&prior.some(row=>!rows.some(nextRow=>nextRow.id===row.id)))return"Event Plans may only be deleted through the governed Delete Draft command.";
   if(key==="activityRecurrenceSeries"){
    if(prior.some(row=>!rows.some(nextRow=>nextRow.id===row.id)))return"Recurring Activity history cannot be deleted; pause the series instead.";
    const standards=Array.isArray(next.standards)?next.standards.map(object):[];
