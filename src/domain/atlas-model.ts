@@ -65,8 +65,9 @@ const bullet=(items:AtlasShadowClaim[])=>items.length?items.map(item=>`- ${item.
 
 export function buildAtlasModelBackedResponse(baseline:AtlasShadowResponse,draft:AtlasModelDraft,modelRun:AtlasModelRun):AtlasModelBackedResponse{
  const allowed=new Map(atlasEvidenceClaims(baseline).map(claim=>[claim.id,claim]));
- const interpretation=draft.interpretation.map((claim,index)=>toClaim('interpretation',index,claim,allowed));
- const recommendation=toClaim('recommendation',0,draft.recommendation,allowed);
+ const modelInterpretation=draft.interpretation.map((claim,index)=>toClaim('interpretation',index,claim,allowed));
+ const interpretation=[...baseline.interpretation,...modelInterpretation.filter(claim=>!baseline.interpretation.some(existing=>existing.statement===claim.statement))];
+ const recommendation=structuredClone(baseline.recommendation);
  const modelUncertainty=draft.uncertainty.map((claim,index)=>toClaim('uncertainty',index,claim,allowed));
  const uncertainty=[...baseline.uncertainty,...modelUncertainty.filter(claim=>!baseline.uncertainty.some(existing=>existing.statement===claim.statement))];
  const reasoningContract=buildAtlasReasoningContract(baseline,draft);

@@ -1,17 +1,24 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 
 const mocks=vi.hoisted(()=>({
-  authenticate:vi.fn(),countSessions:vi.fn(),createSession:vi.fn(),createUser:vi.fn(),destroySessions:vi.fn(),listUsers:vi.fn(),resetPin:vi.fn(),updateUser:vi.fn(),getAssignment:vi.fn(),setAssignment:vi.fn(),setAtlasAccess:vi.fn(),atlasAllowed:vi.fn(),
+  authenticate:vi.fn(),countSessions:vi.fn(),createSession:vi.fn(),createUser:vi.fn(),destroySessions:vi.fn(),getDocument:vi.fn(),listUsers:vi.fn(),resetPin:vi.fn(),updateUser:vi.fn(),getAssignment:vi.fn(),setAssignment:vi.fn(),setAtlasAccess:vi.fn(),atlasAllowed:vi.fn(),
 }));
-vi.mock("@/server/house-store",()=>({authenticateUserAnyState:mocks.authenticate,countUserSessions:mocks.countSessions,createSession:mocks.createSession,createUser:mocks.createUser,destroyUserSessions:mocks.destroySessions,listAllUsers:mocks.listUsers,resetUserPin:mocks.resetPin,updateUserProfile:mocks.updateUser}));
+vi.mock("@/server/house-store",()=>({authenticateUserAnyState:mocks.authenticate,countUserSessions:mocks.countSessions,createSession:mocks.createSession,createUser:mocks.createUser,destroyUserSessions:mocks.destroySessions,getSharedDocument:mocks.getDocument,listAllUsers:mocks.listUsers,resetUserPin:mocks.resetPin,updateUserProfile:mocks.updateUser}));
 vi.mock("@/server/access-assignments",()=>({getUserAccessAssignment:mocks.getAssignment,setUserAccessAssignment:mocks.setAssignment}));
 vi.mock("@/server/atlas-store",()=>({atlasAccessAllowed:mocks.atlasAllowed,setAtlasAccessEnabled:mocks.setAtlasAccess}));
-import {ACCEPTANCE_OWNER_NAME,acceptanceFixtureStatus,acceptanceIsolationState,activateAcceptanceOwner,disableAcceptanceOwner,provisionAcceptanceOwner} from "@/server/acceptance-auth";
+import {ACCEPTANCE_FIXTURES,acceptanceFixtureStatus,acceptanceIsolationState,acceptanceProvisioningAvailable,activateAcceptanceFixture,disableAcceptanceFixture,provisionAcceptanceFixtureSet,provisionAndActivateAcceptanceFixture,type AcceptanceFixtureKey} from "@/server/acceptance-auth";
 
-const fixture={id:"acceptance-owner",userCode:"91",displayName:ACCEPTANCE_OWNER_NAME,role:"Owner",active:false,createdAt:"2026-09-22T00:00:00.000Z"};
+const base={createdAt:"2026-09-22T00:00:00.000Z"};
+const row=(key:AcceptanceFixtureKey,active=false)=>({id:`fixture-${key.toLowerCase()}`,userCode:String(91+Object.keys(ACCEPTANCE_FIXTURES).indexOf(key)),displayName:ACCEPTANCE_FIXTURES[key].name,role:ACCEPTANCE_FIXTURES[key].role,active,...base});
 const isolate=()=>{process.env.VERCEL="1";process.env.VERCEL_ENV="preview";process.env.VERCEL_TARGET_ENV="houseos-isolated-preview";process.env.SUPABASE_URL="https://ibpervapzxpkpxhuownv.supabase.co";process.env.HOUSEOS_ACCEPTANCE_PROVISIONING_ENABLED="true"};
 
-beforeEach(()=>{vi.clearAllMocks();isolate();mocks.listUsers.mockResolvedValue([]);mocks.destroySessions.mockResolvedValue(undefined);mocks.updateUser.mockImplementation(async(_id:string,input:Record<string,unknown>)=>({...fixture,...input}));mocks.setAssignment.mockResolvedValue({});mocks.setAtlasAccess.mockResolvedValue(undefined);mocks.atlasAllowed.mockResolvedValue(false);mocks.countSessions.mockResolvedValue(0)});
+beforeEach(()=>{
+  vi.clearAllMocks();isolate();
+  mocks.getDocument.mockResolvedValue({state:{enabled:true}});mocks.listUsers.mockResolvedValue([]);mocks.destroySessions.mockResolvedValue(undefined);
+  mocks.createUser.mockImplementation(async(name:string,role:string,_pin:string)=>({id:`new-${name}`,userCode:"99",displayName:name,role,active:false,...base}));
+  mocks.updateUser.mockImplementation(async(id:string,input:Record<string,unknown>)=>({id,userCode:"99",displayName:"fixture",role:"Owner",active:false,...base,...input}));
+  mocks.setAssignment.mockResolvedValue({});mocks.setAtlasAccess.mockResolvedValue(undefined);mocks.atlasAllowed.mockResolvedValue(false);mocks.countSessions.mockResolvedValue(0);
+});
 afterEach(()=>{for(const key of ["VERCEL","VERCEL_ENV","VERCEL_TARGET_ENV","SUPABASE_URL","NEXT_PUBLIC_SUPABASE_URL","HOUSEOS_ACCEPTANCE_PROVISIONING_ENABLED"])delete process.env[key]});
 
 describe("isolated acceptance authentication",()=>{
@@ -22,37 +29,54 @@ describe("isolated acceptance authentication",()=>{
     process.env.SUPABASE_URL="https://ibpervapzxpkpxhuownv.supabase.co";process.env.VERCEL_TARGET_ENV="preview";expect(acceptanceIsolationState().isolated).toBe(false);
   });
 
-  it("creates the one fixture disabled, assigns Owner defaults, and leaves zero sessions",async()=>{
-    const pin=String(Math.floor(1000+Math.random()*9000));mocks.createUser.mockResolvedValue(fixture);
-    await expect(provisionAcceptanceOwner(fixture.userCode,pin)).resolves.toEqual({created:true});
-    expect(mocks.createUser).toHaveBeenCalledWith(ACCEPTANCE_OWNER_NAME,"Owner",pin,fixture.userCode,{active:false});
-    expect(mocks.setAssignment).toHaveBeenCalledWith(fixture.id,{permissions:"ROLE_DEFAULT",properties:"ALL"},"ISOLATED ACCEPTANCE PROVISIONING");
-    expect(mocks.setAtlasAccess).toHaveBeenCalledWith(fixture.id,false);expect(mocks.destroySessions).toHaveBeenCalledWith(fixture.id);expect(mocks.updateUser).toHaveBeenLastCalledWith(fixture.id,{active:false});
+  it("requires both the build-time capability and the runtime control switch",async()=>{
+    await expect(acceptanceProvisioningAvailable()).resolves.toBe(true);
+    process.env.HOUSEOS_ACCEPTANCE_PROVISIONING_ENABLED="false";await expect(acceptanceProvisioningAvailable()).resolves.toBe(false);
+    process.env.HOUSEOS_ACCEPTANCE_PROVISIONING_ENABLED="true";mocks.getDocument.mockResolvedValue({state:{enabled:false}});await expect(acceptanceProvisioningAvailable()).resolves.toBe(false);
   });
 
-  it("resets only the established identity while disabled",async()=>{
-    const pin=String(Math.floor(1000+Math.random()*9000));mocks.listUsers.mockResolvedValue([fixture]);
-    await expect(provisionAcceptanceOwner(fixture.userCode,pin)).resolves.toEqual({created:false});
-    expect(mocks.resetPin).toHaveBeenCalledWith(fixture.id,pin);expect(mocks.createUser).not.toHaveBeenCalled();expect(mocks.destroySessions).toHaveBeenCalledWith(fixture.id);
+  it("creates exactly the stable five-fixture set disabled with deterministic roles",async()=>{
+    const credentials=await provisionAcceptanceFixtureSet();
+    expect(credentials.size).toBe(5);expect(mocks.createUser).toHaveBeenCalledTimes(5);
+    for(const [key,definition] of Object.entries(ACCEPTANCE_FIXTURES) as Array<[AcceptanceFixtureKey,(typeof ACCEPTANCE_FIXTURES)[AcceptanceFixtureKey]]>){
+      expect(mocks.createUser).toHaveBeenCalledWith(definition.name,definition.role,expect.stringMatching(/^\d{4}$/),undefined,{active:false});
+      const credential=credentials.get(key);expect(credential?.pin).toMatch(/^\d{4}$/);expect(credential?.userCode).toBe("99");
+    }
+    expect(mocks.setAssignment).toHaveBeenCalledTimes(5);expect(mocks.setAtlasAccess).toHaveBeenCalledTimes(5);expect(mocks.destroySessions).toHaveBeenCalledTimes(5);
   });
 
-  it("enables the verified fixture, replaces sessions, and creates one fresh session",async()=>{
-    const pin=String(Math.floor(1000+Math.random()*9000));mocks.authenticate.mockResolvedValue(fixture);mocks.listUsers.mockResolvedValue([fixture]);mocks.getAssignment.mockResolvedValue({permissions:"ROLE_DEFAULT",properties:"ALL"});mocks.createSession.mockResolvedValue({token:"synthetic-session",expiresAt:new Date("2026-09-29T00:00:00.000Z")});
-    const result=await activateAcceptanceOwner(fixture.userCode,pin);
+  it("resets only the selected fixture after the permanent set exists so other sessions survive",async()=>{
+    const fixtures=(Object.keys(ACCEPTANCE_FIXTURES) as AcceptanceFixtureKey[]).map(key=>row(key)),gm=fixtures.find(user=>user.displayName===ACCEPTANCE_FIXTURES.GM.name)!;
+    mocks.listUsers.mockResolvedValue(fixtures);mocks.authenticate.mockResolvedValue(gm);mocks.getAssignment.mockResolvedValue({permissions:"ROLE_DEFAULT",properties:"ALL"});mocks.updateUser.mockImplementation(async(id:string,input:Record<string,unknown>)=>({...fixtures.find(user=>user.id===id)!,...input}));mocks.createSession.mockResolvedValue({token:"synthetic-session",expiresAt:new Date("2026-09-29T00:00:00.000Z")});
+    await expect(provisionAndActivateAcceptanceFixture("GM")).resolves.toMatchObject({user:{id:gm.id,active:true}});
+    expect(mocks.createUser).not.toHaveBeenCalled();expect(mocks.resetPin).toHaveBeenCalledTimes(1);expect(mocks.resetPin).toHaveBeenCalledWith(gm.id,expect.stringMatching(/^\d{4}$/));
+    expect(mocks.destroySessions).toHaveBeenCalledTimes(3);expect(mocks.destroySessions).toHaveBeenCalledWith(gm.id);expect(mocks.destroySessions).not.toHaveBeenCalledWith(fixtures.find(user=>user.displayName===ACCEPTANCE_FIXTURES.OWNER.name)!.id);
+  });
+
+  it.each(["OWNER","GM"] as AcceptanceFixtureKey[])("enables Atlas for the %s fixture only during its session",async key=>{
+    const fixture=row(key);mocks.authenticate.mockResolvedValue(fixture);mocks.listUsers.mockResolvedValue([fixture]);mocks.getAssignment.mockResolvedValue({permissions:"ROLE_DEFAULT",properties:"ALL"});mocks.updateUser.mockResolvedValue({...fixture,active:true});mocks.createSession.mockResolvedValue({token:"synthetic-session",expiresAt:new Date("2026-09-29T00:00:00.000Z")});
+    const result=await activateAcceptanceFixture(fixture.userCode,"0000");
     expect(result?.user.active).toBe(true);expect(mocks.destroySessions).toHaveBeenCalledWith(fixture.id);expect(mocks.setAtlasAccess).toHaveBeenCalledWith(fixture.id,true);expect(mocks.createSession).toHaveBeenCalledWith(fixture.id);
   });
 
-  it("rejects a fixture whose deterministic Owner assignment is missing",async()=>{
-    mocks.authenticate.mockResolvedValue(fixture);mocks.listUsers.mockResolvedValue([fixture]);mocks.getAssignment.mockResolvedValue(null);
-    await expect(activateAcceptanceOwner(fixture.userCode,"0000")).resolves.toBeNull();expect(mocks.updateUser).not.toHaveBeenCalled();expect(mocks.createSession).not.toHaveBeenCalled();
+  it.each(["RECEPTION","DISABLED_OWNER","ORDINARY"] as AcceptanceFixtureKey[])("keeps Atlas disabled for the %s fixture",async key=>{
+    const fixture=row(key);mocks.authenticate.mockResolvedValue(fixture);mocks.listUsers.mockResolvedValue([fixture]);mocks.getAssignment.mockResolvedValue({permissions:"ROLE_DEFAULT",properties:"ALL"});mocks.updateUser.mockResolvedValue({...fixture,active:true});mocks.createSession.mockResolvedValue({token:"synthetic-session",expiresAt:new Date("2026-09-29T00:00:00.000Z")});
+    await activateAcceptanceFixture(fixture.userCode,"0000");expect(mocks.setAtlasAccess).toHaveBeenCalledWith(fixture.id,false);
   });
 
-  it("disables the fixture and revokes every session",async()=>{
-    mocks.listUsers.mockResolvedValue([{...fixture,active:true}]);await expect(disableAcceptanceOwner({...fixture,active:true})).resolves.toBe(true);
+  it("rejects a fixture whose deterministic assignment is missing",async()=>{
+    const fixture=row("OWNER");mocks.authenticate.mockResolvedValue(fixture);mocks.listUsers.mockResolvedValue([fixture]);mocks.getAssignment.mockResolvedValue(null);
+    await expect(activateAcceptanceFixture(fixture.userCode,"0000")).resolves.toBeNull();expect(mocks.updateUser).not.toHaveBeenCalled();expect(mocks.createSession).not.toHaveBeenCalled();
+  });
+
+  it("disables any fixed fixture and revokes every session",async()=>{
+    const fixture=row("GM",true);mocks.listUsers.mockResolvedValue([fixture]);await expect(disableAcceptanceFixture(fixture)).resolves.toBe(true);
     expect(mocks.updateUser).toHaveBeenCalledWith(fixture.id,{active:false});expect(mocks.setAtlasAccess).toHaveBeenCalledWith(fixture.id,false);expect(mocks.destroySessions).toHaveBeenCalledWith(fixture.id);
   });
 
-  it("reports inactive and zero-session cleanup state without credential data",async()=>{
-    mocks.listUsers.mockResolvedValue([fixture]);expect(await acceptanceFixtureStatus()).toEqual({exists:true,unambiguous:true,active:false,atlasEnabled:false,sessions:0});
+  it("reports complete zero-session cleanup without credential data",async()=>{
+    mocks.listUsers.mockResolvedValue((Object.keys(ACCEPTANCE_FIXTURES) as AcceptanceFixtureKey[]).map(key=>row(key)));
+    const status=await acceptanceFixtureStatus();expect(status.complete).toBe(true);expect(status.fixtures).toHaveLength(5);expect(status.totalSessions).toBe(0);
+    expect(JSON.stringify(status)).not.toMatch(/pin|token|userCode/i);
   });
 });
