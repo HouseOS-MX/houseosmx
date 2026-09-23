@@ -1,5 +1,6 @@
 import {atlasActionFingerprint,executeAutomatedAtlasAction,type AtlasActionActor,type AtlasActionClass,type AtlasActionProposal,type AtlasActionResult,type AtlasActionState,type AtlasAutomationAuthorization} from '@/domain/atlas-action';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
+import type {HouseDomainId} from '@/domain/atlas-domain';
 
 export const ATLAS_AUTOMATION_SCHEMA_VERSION=1 as const;
 export const ATLAS_AUTOMATION_POLICY_TYPE='atlas-automation-policy-v1' as const;
@@ -13,6 +14,7 @@ export type AtlasAutomationAuditEvent={id:string;type:'CREATED'|'APPROVED'|'ENAB
 export type AtlasAutomationPolicy={
  schemaVersion:typeof ATLAS_AUTOMATION_SCHEMA_VERSION;policyType:typeof ATLAS_AUTOMATION_POLICY_TYPE;id:string;version:number;name:string;lifecycle:AtlasAutomationLifecycle;
  propertyScope:string[];allowedActionClasses:Array<Exclude<AtlasActionClass,'ESCALATE'>>;allowedTargetTypes:['SYNTHETIC_ACCEPTANCE_FIXTURE'];requiredContract:{type:'atlas-reasoning-contract-v1';version:1;authorityState:'ESTABLISHED'};requiredAuthority:{owners:['Owner'];permissions:['PHYSICS_VIEW','EVENT_EDIT']};
+ domainScope:HouseDomainId[];
  evidence:{minimumFreshness:'CURRENT';requireAllCurrent:true};maximumRisk:'LOW';reversibilityRequired:true;
  limits:{windowMs:number;maximumExecutions:number;maximumConcurrent:number;maximumPerTarget:number};cooldownMs:number;verificationRequired:true;
  suspension:{contraryEffects:number;repeatedNoChange:number};expiresAt:string;
@@ -39,12 +41,12 @@ const proposalFingerprint=(proposal:AtlasActionProposal)=>atlasActionFingerprint
 
 export const emptyAtlasAutomationState=():AtlasAutomationState=>({schemaVersion:ATLAS_AUTOMATION_SCHEMA_VERSION,policies:[],decisions:[],outcomes:[]});
 
-export function createAtlasAutomationPolicy(state:AtlasAutomationState,input:{id:string;name:string;propertyIds:string[];expiresAt:string;now:string;actor:AtlasActionActor;allowedActionClasses?:Array<Exclude<AtlasActionClass,'ESCALATE'>>;cooldownMs?:number;maximumExecutions?:number;maximumConcurrent?:number;maximumPerTarget?:number}):AtlasAutomationResult{
+export function createAtlasAutomationPolicy(state:AtlasAutomationState,input:{id:string;name:string;propertyIds:string[];domainIds?:HouseDomainId[];expiresAt:string;now:string;actor:AtlasActionActor;allowedActionClasses?:Array<Exclude<AtlasActionClass,'ESCALATE'>>;cooldownMs?:number;maximumExecutions?:number;maximumConcurrent?:number;maximumPerTarget?:number}):AtlasAutomationResult{
  if(!canGovern(input.actor,input.propertyIds))return denied(state,'INSUFFICIENT_AUTHORITY','Only an authorized isolated Owner may draft an automation policy.');
  if(!input.id||!input.propertyIds.length||parseTime(input.expiresAt)<=parseTime(input.now))return denied(state,'INVALID_POLICY','A bounded property scope and future expiry are required.');
  if(state.policies.some(row=>row.id===input.id))return denied(state,'POLICY_EXISTS','The automation policy already exists.');
  const allowed=input.allowedActionClasses||['OBSERVE','INVESTIGATE','RECONCILE'];if(!allowed.length||allowed.some(row=>!['OBSERVE','INVESTIGATE','RECONCILE'].includes(row)))return denied(state,'INVALID_POLICY','Phase 14 permits only OBSERVE, INVESTIGATE, and RECONCILE.');
- const policy:AtlasAutomationPolicy={schemaVersion:1,policyType:ATLAS_AUTOMATION_POLICY_TYPE,id:input.id,version:1,name:input.name.trim()||'Atlas limited synthetic automation',lifecycle:'DRAFT',propertyScope:[...new Set(input.propertyIds)],allowedActionClasses:[...new Set(allowed)],allowedTargetTypes:['SYNTHETIC_ACCEPTANCE_FIXTURE'],requiredContract:{type:'atlas-reasoning-contract-v1',version:1,authorityState:'ESTABLISHED'},requiredAuthority:{owners:['Owner'],permissions:['PHYSICS_VIEW','EVENT_EDIT']},evidence:{minimumFreshness:'CURRENT',requireAllCurrent:true},maximumRisk:'LOW',reversibilityRequired:true,limits:{windowMs:60*60_000,maximumExecutions:input.maximumExecutions||5,maximumConcurrent:input.maximumConcurrent||1,maximumPerTarget:input.maximumPerTarget||1},cooldownMs:input.cooldownMs??15*60_000,verificationRequired:true,suspension:{contraryEffects:1,repeatedNoChange:2},expiresAt:input.expiresAt,createdAt:input.now,updatedAt:input.now,audit:[event(input.id,'CREATED',input.actor,input.now,'Bounded Phase 14 draft created; no execution authority granted.')]};
+ const policy:AtlasAutomationPolicy={schemaVersion:1,policyType:ATLAS_AUTOMATION_POLICY_TYPE,id:input.id,version:1,name:input.name.trim()||'Atlas limited synthetic automation',lifecycle:'DRAFT',propertyScope:[...new Set(input.propertyIds)],domainScope:input.domainIds?.length?[...new Set(input.domainIds)]:['EVENTS_SOCIAL'],allowedActionClasses:[...new Set(allowed)],allowedTargetTypes:['SYNTHETIC_ACCEPTANCE_FIXTURE'],requiredContract:{type:'atlas-reasoning-contract-v1',version:1,authorityState:'ESTABLISHED'},requiredAuthority:{owners:['Owner'],permissions:['PHYSICS_VIEW','EVENT_EDIT']},evidence:{minimumFreshness:'CURRENT',requireAllCurrent:true},maximumRisk:'LOW',reversibilityRequired:true,limits:{windowMs:60*60_000,maximumExecutions:input.maximumExecutions||5,maximumConcurrent:input.maximumConcurrent||1,maximumPerTarget:input.maximumPerTarget||1},cooldownMs:input.cooldownMs??15*60_000,verificationRequired:true,suspension:{contraryEffects:1,repeatedNoChange:2},expiresAt:input.expiresAt,createdAt:input.now,updatedAt:input.now,audit:[event(input.id,'CREATED',input.actor,input.now,'Bounded Phase 14 draft created; no execution authority granted.')]};
  return{ok:true,state:{...state,policies:[policy,...state.policies]},policy:clone(policy)};
 }
 
@@ -79,7 +81,7 @@ export function evaluateAtlasAutomation(state:AtlasAutomationState,actionState:A
   check('POLICY_ENABLED',Boolean(input.globalEnabled&&policy?.lifecycle==='ENABLED'),input.globalEnabled?'Policy must be enabled.':'AUTOMATION_ENABLED is false.'),
   check('POLICY_NOT_EXPIRED',Boolean(policy&&now<parseTime(policy.expiresAt)),'Policy expiry has not been reached.'),
   check('PROPERTY_MATCHES',Boolean(policy&&proposal&&policy.propertyScope.includes(proposal.propertyId)),'Proposal property is in scope.'),
-  check('TARGET_TYPE_MATCHES',Boolean(policy&&proposal&&policy.allowedTargetTypes.includes(proposal.target.kind)),'Only the synthetic target type is permitted.'),
+  check('TARGET_TYPE_MATCHES',Boolean(policy&&proposal&&policy.allowedTargetTypes.includes(proposal.target.kind)&&proposal.domainContext.domainIds.every(id=>policy.domainScope.includes(id))), 'The synthetic target type and every proposal domain must be inside policy scope.'),
   check('ACTION_CLASS_ALLOWED',Boolean(policy&&proposal&&policy.allowedActionClasses.includes(proposal.actionClass as Exclude<AtlasActionClass,'ESCALATE'>)),'Action class is explicitly allowed.'),
   check('REASONING_CONTRACT_VALID',Boolean(proposal&&contract?.contractType==='atlas-reasoning-contract-v1'&&contract.schemaVersion===1&&!contract.actionStatus.actionExecuted&&!contract.actionStatus.operationalMutation&&atlasActionFingerprint(contract)===proposal.reasoningContract.fingerprint),'The frozen Phase 9 contract is valid and mutation-free.'),
   check('EVIDENCE_FRESH',Boolean(proposal&&evidence.length&&evidence.every(row=>row.freshness==='CURRENT')),'All supporting evidence must be current.'),
