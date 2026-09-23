@@ -11,11 +11,13 @@ export const ATLAS_VERIFICATION_RESULTS=['EXPECTED_CHANGE_OBSERVED','NO_CHANGE_O
 export type AtlasActionClass=typeof ATLAS_ACTION_CLASSES[number];
 export type AtlasVerificationResult=typeof ATLAS_VERIFICATION_RESULTS[number];
 export type AtlasExecutionStatus='NOT_STARTED'|'IN_PROGRESS'|'SUCCEEDED'|'FAILED'|'OUTCOME_UNKNOWN';
-export type AtlasActionFailureCode='NO_INTERVENTION'|'INVALID_CONTRACT'|'INSUFFICIENT_AUTHORITY'|'EXPLICIT_CONFIRMATION_REQUIRED'|'PROPOSAL_EXPIRED'|'STATE_CHANGED'|'ALREADY_DECIDED'|'NOT_APPROVED'|'EXECUTION_FAILED'|'OUTCOME_UNKNOWN'|'VERIFICATION_NOT_DUE'|'ATLAS_ACCESS_DENIED';
+export type AtlasActionFailureCode='NO_INTERVENTION'|'INVALID_CONTRACT'|'INSUFFICIENT_AUTHORITY'|'EXPLICIT_CONFIRMATION_REQUIRED'|'PROPOSAL_EXPIRED'|'STATE_CHANGED'|'ALREADY_DECIDED'|'NOT_APPROVED'|'AUTOMATION_DENIED'|'EXECUTION_FAILED'|'OUTCOME_UNKNOWN'|'VERIFICATION_NOT_DUE'|'ATLAS_ACCESS_DENIED';
 
 export type AtlasActionActor={id:string;name:string;position:Position;profile:AccessProfile;atlasEnabled:boolean};
 export type AtlasSyntheticTarget={id:string;kind:'SYNTHETIC_ACCEPTANCE_FIXTURE';version:number;state:string;updatedAt:string;actionReceipts:string[]};
-export type AtlasActionAuditEvent={id:string;type:'PROPOSED'|'REQUESTED'|'PENDING'|'APPROVED'|'DECLINED'|'ESCALATED'|'EXECUTION_STARTED'|'EXECUTION_SUCCEEDED'|'EXECUTION_FAILED'|'EXECUTION_OUTCOME_UNKNOWN'|'DUPLICATE_SUPPRESSED'|'VERIFIED';at:string;actorId:string;actorName:string;detail?:string};
+export type AtlasActionAuditEvent={id:string;type:'PROPOSED'|'REQUESTED'|'PENDING'|'APPROVED'|'DECLINED'|'ESCALATED'|'AUTOMATION_AUTHORIZED'|'EXECUTION_STARTED'|'EXECUTION_SUCCEEDED'|'EXECUTION_FAILED'|'EXECUTION_OUTCOME_UNKNOWN'|'DUPLICATE_SUPPRESSED'|'VERIFIED';at:string;actorId:string;actorName:string;detail?:string};
+
+export type AtlasAutomationAuthorization={policyId:string;policyVersion:number;policyFingerprint:string;humanApprover:{id:string;name:string;position:Position};approvedAt:string;eligibilityDecisionId:string;eligibilityFingerprint:string;decidedAt:string;checks:string[]};
 
 export type AtlasActionProposal={
  schemaVersion:typeof ATLAS_ACTION_SCHEMA_VERSION;
@@ -39,6 +41,7 @@ export type AtlasActionProposal={
  createdAt:string;
  expiresAt:string;
  approval:{status:ApprovalStatus;approver?:{id:string;name:string;position:Position};decidedAt?:string;reason?:string;explicitHumanConfirmation:false|true};
+ automationAuthorization?:AtlasAutomationAuthorization;
  execution:{status:AtlasExecutionStatus;executor?:{id:string;name:string};startedAt?:string;completedAt?:string;receiptId?:string;resultingState?:string;failureCode?:AtlasActionFailureCode;detail?:string;verificationDueAt?:string};
  verification:{status:'NOT_DUE'|'PENDING'|'RECORDED';result?:AtlasVerificationResult;recordedAt?:string;recordedBy?:{id:string;name:string};note?:string};
  audit:AtlasActionAuditEvent[];
@@ -114,12 +117,7 @@ export function declineAtlasAction(state:AtlasActionState,id:string,actor:AtlasA
 }
 
 const resultingState:Record<AtlasActionClass,string>={OBSERVE:'OBSERVATION_REQUESTED',INVESTIGATE:'INVESTIGATION_OPENED',RECONCILE:'RECONCILIATION_QUEUED',ESCALATE:'ESCALATION_ROUTED'};
-export function executeAtlasAction(state:AtlasActionState,id:string,input:{executor:{id:string;name:string};currentApprover:AtlasActionActor;now:string;mode?:'SUCCESS'|'FAIL'|'UNKNOWN'}):AtlasActionResult{
- const index=proposalAt(state,id);if(index<0)return fail(state,'INVALID_CONTRACT','Action proposal not found.');const current=state.proposals[index];
- if(current.execution.status!=='NOT_STARTED'){const duplicate={...current,audit:[...current.audit,event(current.id,'DUPLICATE_SUPPRESSED',input.executor,input.now,'Duplicate execution request suppressed; no operational write occurred.')]};return{ok:true,proposal:clone(duplicate),state:replace(state,duplicate),duplicateSuppressed:true}}
- if(current.approval.status!=='APPROVED'||!current.approval.explicitHumanConfirmation)return fail(state,'NOT_APPROVED','Explicit authorized approval is required before execution.',current);
- if(time(input.now)>=time(current.expiresAt))return fail(state,'PROPOSAL_EXPIRED','The approved proposal expired before execution.',current);
- if(!actorAuthorized(current,input.currentApprover)||input.currentApprover.id!==current.approval.approver?.id)return fail(state,'INSUFFICIENT_AUTHORITY','The approving human no longer holds the required authority.',current);
+function executeRegisteredAdapter(state:AtlasActionState,current:AtlasActionProposal,input:{executor:{id:string;name:string};now:string;mode?:'SUCCESS'|'FAIL'|'UNKNOWN'}):AtlasActionResult{
  const target=state.targets.find(row=>row.id===current.target.id);
  if(!target||target.version!==current.target.version||atlasActionFingerprint(target)!==current.target.stateFingerprint)return fail(state,'STATE_CHANGED','The target changed materially after proposal creation; fresh reasoning is required.',current);
  const started={...current,execution:{...current.execution,status:'IN_PROGRESS' as const,executor:clone(input.executor),startedAt:input.now},audit:[...current.audit,event(current.id,'EXECUTION_STARTED',input.executor,input.now)]};
@@ -134,6 +132,24 @@ export function executeAtlasAction(state:AtlasActionState,id:string,input:{execu
  const receiptId=`atlas-action:${current.id}:${current.idempotencyKey}`,targetNext:AtlasSyntheticTarget={...target,version:target.version+1,state:resultingState[current.actionClass],updatedAt:input.now,actionReceipts:[...target.actionReceipts,receiptId]};
  const success:AtlasActionProposal={...started,execution:{...started.execution,status:'SUCCEEDED',completedAt:input.now,receiptId,resultingState:targetNext.state,verificationDueAt:current.verificationPlan.dueAt},verification:{status:'PENDING'},audit:[...started.audit,event(current.id,'EXECUTION_SUCCEEDED',input.executor,input.now,`${target.state} → ${targetNext.state}`)]};
  return{ok:true,proposal:clone(success),state:replace(state,success,state.targets.map(row=>row.id===targetNext.id?targetNext:row))};
+}
+export function executeAtlasAction(state:AtlasActionState,id:string,input:{executor:{id:string;name:string};currentApprover:AtlasActionActor;now:string;mode?:'SUCCESS'|'FAIL'|'UNKNOWN'}):AtlasActionResult{
+ const index=proposalAt(state,id);if(index<0)return fail(state,'INVALID_CONTRACT','Action proposal not found.');const current=state.proposals[index];
+ if(current.execution.status!=='NOT_STARTED'){const duplicate={...current,audit:[...current.audit,event(current.id,'DUPLICATE_SUPPRESSED',input.executor,input.now,'Duplicate execution request suppressed; no operational write occurred.')]};return{ok:true,proposal:clone(duplicate),state:replace(state,duplicate),duplicateSuppressed:true}}
+ if(current.approval.status!=='APPROVED'||!current.approval.explicitHumanConfirmation)return fail(state,'NOT_APPROVED','Explicit authorized approval is required before execution.',current);
+ if(time(input.now)>=time(current.expiresAt))return fail(state,'PROPOSAL_EXPIRED','The approved proposal expired before execution.',current);
+ if(!actorAuthorized(current,input.currentApprover)||input.currentApprover.id!==current.approval.approver?.id)return fail(state,'INSUFFICIENT_AUTHORITY','The approving human no longer holds the required authority.',current);
+ return executeRegisteredAdapter(state,current,input);
+}
+
+export function executeAutomatedAtlasAction(state:AtlasActionState,id:string,input:{executor:{id:string;name:string};authorization:AtlasAutomationAuthorization;now:string;mode?:'SUCCESS'|'FAIL'|'UNKNOWN'}):AtlasActionResult{
+ const index=proposalAt(state,id);if(index<0)return fail(state,'INVALID_CONTRACT','Action proposal not found.');const current=state.proposals[index];
+ if(current.execution.status!=='NOT_STARTED'){const duplicate={...current,audit:[...current.audit,event(current.id,'DUPLICATE_SUPPRESSED',input.executor,input.now,'Duplicate automated execution suppressed; no operational write occurred.')]};return{ok:true,proposal:clone(duplicate),state:replace(state,duplicate),duplicateSuppressed:true}}
+ if(current.approval.status!=='PENDING'||current.approval.explicitHumanConfirmation)return fail(state,'AUTOMATION_DENIED','Only an undecided proposal may use policy pre-authorization.',current);
+ if(time(input.now)>=time(current.expiresAt))return fail(state,'PROPOSAL_EXPIRED','The proposal expired before automated execution.',current);
+ if(!input.authorization.policyId||!input.authorization.humanApprover.id||input.authorization.checks.length!==16)return fail(state,'AUTOMATION_DENIED','A complete human-approved policy authorization is required.',current);
+ const authorized:AtlasActionProposal={...current,automationAuthorization:clone(input.authorization),audit:[...current.audit,event(current.id,'AUTOMATION_AUTHORIZED',input.authorization.humanApprover,input.now,`Pre-authorized by ${input.authorization.policyId} v${input.authorization.policyVersion}; all 16 eligibility checks passed.`)]};
+ return executeRegisteredAdapter(replace(state,authorized),authorized,input);
 }
 
 export function verifyAtlasAction(state:AtlasActionState,id:string,actor:AtlasActionActor,at:string,result:AtlasVerificationResult,note?:string):AtlasActionResult{

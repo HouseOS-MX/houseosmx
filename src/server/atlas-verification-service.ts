@@ -31,5 +31,10 @@ export async function runAtlasVerification(user:StoredUser,input:{id:string;acti
   else{if(!input.fixture||!ATLAS_VERIFICATION_FIXTURES.includes(input.fixture))throw new Error('A supported synthetic verification fixture is required.');const target=actionState.targets.find(row=>row.id===record.target.id);if(!target)throw new Error('Synthetic verification target not found.');result=verifyAtlasOutcome(state,input.id,{now,target,evidence:[fixtureEvidence(input.fixture,target,now)]});}
   return result.state;
  });
- if(!result)throw new Error('Verification command was not evaluated.');return{result:result as AtlasVerificationResult,revision:saved.revision};
+ if(!result)throw new Error('Verification command was not evaluated.');const evaluated=result as AtlasVerificationResult;
+ if(evaluated.ok&&evaluated.record.outcome){
+  const {applyAtlasAutomationVerificationOutcome}=await import('@/server/atlas-automation-service');
+  await applyAtlasAutomationVerificationOutcome(user,{proposalId:evaluated.record.proposalId,verificationId:evaluated.record.id,classification:evaluated.record.outcome.classification,at:now});
+ }
+ return{result:evaluated,revision:saved.revision};
 }
