@@ -8,6 +8,7 @@ import type {AtlasShadowResponse} from '@/domain/atlas-shadow';
 import {assertAtlasActionEnvironment} from '@/server/atlas-action-environment';
 import {readAtlasActionState,transactAtlasActionState} from '@/server/atlas-action-store';
 import {isAcceptanceOwner} from '@/server/acceptance-auth';
+import {ensureAtlasVerificationForProposal} from '@/server/atlas-verification-service';
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 export async function atlasActionActor(user:StoredUser):Promise<AtlasActionActor>{
@@ -34,7 +35,9 @@ export async function decideAtlasAction(user:StoredUser,input:{id:string;action:
   result=input.action==='APPROVE'?approveAtlasAction(state,input.id,actor,now,input.explicitConfirmation===true):input.action==='DECLINE'?declineAtlasAction(state,input.id,actor,now,input.reason||''):input.action==='EXECUTE'?executeAtlasAction(state,input.id,{executor:{id:user.id,name:user.displayName},currentApprover:actor,now,mode:input.executionMode}):verifyAtlasAction(state,input.id,actor,now,input.verificationResult as AtlasVerificationResult,input.note);
   return result.state;
  });
- if(!result)throw new Error('Action command was not evaluated.');return{result:result as AtlasActionResult,revision:saved.revision};
+ if(!result)throw new Error('Action command was not evaluated.');const evaluated=result as AtlasActionResult;
+ if(input.action==='EXECUTE'&&evaluated.ok&&evaluated.proposal.execution.status==='SUCCEEDED')await ensureAtlasVerificationForProposal(user,evaluated.proposal.id,now);
+ return{result:evaluated,revision:saved.revision};
 }
 
 export async function alterAtlasAcceptanceFixture(user:StoredUser,input:{id:string;action:'MUTATE_TARGET'|'EXPIRE'}){
