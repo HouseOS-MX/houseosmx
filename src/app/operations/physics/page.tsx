@@ -4,6 +4,7 @@ import {PageHeader} from "@/components/Primitives";
 import type {EvidenceRelation,PhysicsPropositionVersion,PhysicsRegistryState,PhysicsRevisionCandidate} from "@/domain/house-physics-registry";
 import type {HousePhysicsRevisionCandidate} from "@/domain/atlas-physics-learning";
 import type {AtlasPhysicsRevisionAction,AtlasPhysicsRevisionDraft} from "@/domain/atlas-physics-revision";
+import {requireJson} from "@/lib/http-json";
 import styles from "./physics.module.css";
 
 type Summary={proposition:PhysicsPropositionVersion;history:PhysicsPropositionVersion[];evidence:Array<{id:string;evidenceId:string;relation:EvidenceRelation;rationale:string;classifiedAt:string}>;counts:{supports:number;contradicts:number;ambiguous:number;notApplicable:number};candidates:PhysicsRevisionCandidate[]};
@@ -14,7 +15,7 @@ const changeTypes=["REWORD","NARROW_SCOPE","WIDEN_SCOPE","ADD_CONDITION","REMOVE
 
 export default function PhysicsRegistryPage(){
  const [data,setData]=useState<Payload|null>(null),[revisions,setRevisions]=useState<RevisionPayload|null>(null),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[selected,setSelected]=useState("");
- const load=useCallback(async()=>{try{const [registryResponse,revisionResponse]=await Promise.all([fetch("/api/physics/registry",{cache:"no-store"}),fetch("/api/atlas/physics-revisions",{cache:"no-store"})]),[registryJson,revisionJson]=await Promise.all([registryResponse.json(),revisionResponse.json()]);if(!registryResponse.ok)throw new Error(registryJson.error||"Physics Registry unavailable.");if(!revisionResponse.ok)throw new Error(revisionJson.error||"Physics revision workspace unavailable.");setData(registryJson);setRevisions(revisionJson);setSelected(value=>value||registryJson.registry.propositionSummaries[0]?.proposition.propositionId||"");setError("")}catch(cause){setError(cause instanceof Error?cause.message:"Physics Registry unavailable.")}},[]);
+ const load=useCallback(async()=>{try{const [registryResponse,revisionResponse]=await Promise.all([fetch("/api/physics/registry",{cache:"no-store"}),fetch("/api/atlas/physics-revisions",{cache:"no-store"})]),[registryJson,revisionJson]=await Promise.all([requireJson<Payload>(registryResponse,"House Physics temporarily unavailable."),requireJson<RevisionPayload>(revisionResponse,"House Physics temporarily unavailable.")]);setData(registryJson);setRevisions(revisionJson);setSelected(value=>value||registryJson.registry.propositionSummaries[0]?.proposition.propositionId||"");setError("")}catch(cause){setData(null);setRevisions(null);setError(cause instanceof Error?cause.message:"House Physics temporarily unavailable.")}},[]);
  useEffect(()=>{void load()},[load]);
  const summary=useMemo(()=>data?.registry.propositionSummaries.find(row=>row.proposition.propositionId===selected)||null,[data,selected]);
  async function submit(event:FormEvent<HTMLFormElement>,action:string){event.preventDefault();if(!summary)return;const formElement=event.currentTarget;setBusy(true);setError("");const form=new FormData(formElement),body:Record<string,unknown>={action,propositionId:summary.proposition.propositionId};
@@ -26,7 +27,7 @@ export default function PhysicsRegistryPage(){
  async function governDraft(draftId:string,action:AtlasPhysicsRevisionAction|"PUBLISH_NEW_VERSION"){const noteElement=document.getElementById(`revision-note-${draftId}`) as HTMLTextAreaElement|null,note=noteElement?.value||"";setBusy(true);setError("");setNotice("");try{const response=await fetch("/api/atlas/physics-revisions",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({draftId,action,note})}),json=await response.json();if(!response.ok)throw new Error(json.error?.message||json.error||"Revision governance failed.");setNotice(action==="PUBLISH_NEW_VERSION"?(json.duplicateSuppressed?"Publication retry suppressed; the existing governed version was returned.":`Published ${json.proposition.propositionId}:v${json.proposition.version}. Historical versions remain unchanged.`):`Draft is now ${json.draft.state}.`);await load()}catch(cause){setError(cause instanceof Error?cause.message:"Revision governance failed.")}finally{setBusy(false)}}
  const acceptedCandidates=revisions?.candidates.filter(row=>row.propositionId===selected)||[],governedDrafts=revisions?.drafts.filter(row=>row.propositionId===selected)||[];
  return <div className="page"><PageHeader eyebrow="House Physics · human-governed evidence registry" title="What we currently think may be true" right={<>PROPOSITIONS ARE VERSIONED HYPOTHESES<br/>NO AUTOMATIC CAUSAL CONCLUSIONS</>}/>
-  {error&&<section className="card"><p role="alert" className="policy">{error}</p></section>}
+  {error&&<section className="card"><p role="alert" className="policy">{error}</p><button className="btn" onClick={()=>void load()}>Retry</button></section>}
   {notice&&<section className="card"><p role="status" className="policy">{notice}</p></section>}
   {!data&&!error&&<section className="card"><p className="policy">Reading the canonical Physics Registry…</p></section>}
   {data&&<div className={styles.layout}>
