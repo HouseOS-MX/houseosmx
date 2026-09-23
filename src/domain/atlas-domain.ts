@@ -15,7 +15,7 @@ export type HouseDomainDefinition={
 };
 export type HouseDomainRegistry={schemaVersion:1;domains:Record<HouseDomainId,HouseDomainDefinition>};
 export type HouseDomainEvidence={id:string;domainId:HouseDomainId;propertyId:string;evidenceType:string;measurement:string;statement:string;freshness:HouseDomainFreshness;truth:'OBSERVED'|'RECONSTRUCTED'|'INFERRED'|'MISSING'|'CONFLICTING';observedAt?:string;source:string;sourceRef:string};
-export type HouseDomainPhysics={domainId:HouseDomainId;propositionId:string;version:number;status:string;statement:string;crossDomainScope?:HouseDomainId[]};
+export type HouseDomainPhysics={domainId:HouseDomainId;propositionId:string;version:number;status:string;confidence?:string;statement:string;applicability?:string[];evidenceRelationship?:string;crossDomainScope?:HouseDomainId[]};
 export type HouseDomainAuthority={domainId:HouseDomainId;intervention:string;owner:string;permission:string;state:'ESTABLISHED'|'INSUFFICIENT'|'UNESTABLISHED'};
 export type HouseDomainRoute={question:string;domainIds:HouseDomainId[];matches:Array<{domainId:HouseDomainId;terms:string[]}>;inspectable:true};
 export type AtlasDomainPacket={domain:HouseDomainDefinition;evidence:HouseDomainEvidence[];physics:HouseDomainPhysics[];standards:string[];missingEvidence:string[];conflicts:string[];staleEvidence:string[];authority:HouseDomainAuthority[];verificationCapabilities:string[]};
