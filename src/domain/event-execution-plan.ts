@@ -1,6 +1,11 @@
-import type {EventPlan,EventDepartmentWork,EventSuccessMeasure,EventPerformance} from './tools';
+import type {EventActualFact,EventActualVerification,EventMeasurementScope,EventPlan,EventDepartmentWork,EventSuccessMeasure,EventPerformance,EventPerformanceFactKey,EventPopulationBasis,EventRevenueBasis} from './tools';
 export const eventDepartments=['Front Desk','Marketing','Operations','Bar','Security','Maintenance','Cleaning','Management','Activities','Night','Owners','All'] as const;
 export const eventPhases=['BEFORE','DURING','AFTER'] as const;
+export const eventActualVerifications=['VERIFIED_SOURCE','VERIFIED_MANUAL','UNKNOWN'] as const satisfies readonly EventActualVerification[];
+export const eventMeasurementScopes=['OCCURRENCE','FULL_NIGHT_BAR','EVENT_ATTRIBUTED_BAR'] as const satisfies readonly EventMeasurementScope[];
+export const eventRevenueBases=['FULL_NIGHT_BAR_REVENUE','EVENT_ATTRIBUTED_BAR_REVENUE'] as const satisfies readonly EventRevenueBasis[];
+export const eventPopulationBases=['UNIQUE_EVENT_PARTICIPANTS','AVERAGE_ATTENDANCE','PEAK_ATTENDANCE','GUESTS_IN_HOUSE'] as const satisfies readonly EventPopulationBasis[];
+const eventFactKeys=new Set<EventPerformanceFactKey>([...eventRevenueBases,...eventPopulationBases]);
 export type EventPlanDraftState={draft:EventPlan;baseline:EventPlan;conflict:boolean};
 const samePlan=(left:EventPlan,right:EventPlan)=>JSON.stringify(left)===JSON.stringify(right);
 /** Keep local edits across passive refreshes while retaining the original CAS baseline. */
@@ -29,16 +34,42 @@ export function executionPlanError(plan:EventPlan,previous?:EventPlan):string|nu
  if(new Set(measures.map(m=>m.id)).size!==measures.length||measures.some(m=>!m.id))return 'Success measures need unique IDs.';
  if(measures.some(m=>m.metric&&!['manual','participants','eventRevenue','participationRate','averageGuestSpend'].includes(m.metric)))return 'Invalid success measure source.';
  if(measures.some(m=>!m.name.trim()||[m.target,m.actual].some(n=>n!==undefined&&!Number.isFinite(n))))return 'Success measures need a name and finite values, or leave unknown values blank.';
+ if(measures.some(m=>m.measurementScope&&!eventMeasurementScopes.includes(m.measurementScope)))return 'Invalid success measure scope.';
+ if(measures.some(m=>m.numerator&&!eventRevenueBases.includes(m.numerator)))return 'Invalid success measure revenue basis.';
+ if(measures.some(m=>m.denominator&&!eventPopulationBases.includes(m.denominator)))return 'Invalid success measure population.';
+ if(measures.some(m=>m.actualVerification&&!eventActualVerifications.includes(m.actualVerification)))return 'Invalid manual actual verification state.';
+ const planningDefinition=(m:EventSuccessMeasure)=>JSON.stringify([m.metric||'manual',m.unit,m.measurementScope,m.numerator,m.denominator,m.intendedActualSource]);
+ const completeDefinition=(m:EventSuccessMeasure)=>!m.metric||m.metric==='manual'?true:m.metric==='participants'?Boolean(m.denominator):m.metric==='eventRevenue'?Boolean(m.numerator):m.metric==='participationRate'?Boolean(m.denominator):Boolean(m.numerator&&m.denominator);
+ for(const measure of measures)if(!completeDefinition(measure)){
+  const prior=previous?.successMeasures?.find(row=>row.id===measure.id);
+  if(!prior||planningDefinition(prior)!==planningDefinition(measure))return 'Define the target scope, revenue basis and population before saving this target.';
+ }
+ const facts=Object.entries(plan.performance?.facts||{}) as [EventPerformanceFactKey,EventActualFact][];
+ if(facts.some(([key,fact])=>!eventFactKeys.has(key)||!eventActualVerifications.includes(fact.verification)))return 'Invalid occurrence fact.';
+ if(facts.some(([,fact])=>fact.value!==undefined&&!Number.isFinite(fact.value)))return 'Occurrence facts need finite values, or leave unknown values blank.';
+ if(facts.some(([,fact])=>fact.verification!=='UNKNOWN'&&(fact.value===undefined||!fact.source?.trim()||!fact.recordedAt)))return 'Verified occurrence facts require a value, source and timestamp.';
+ if(facts.some(([,fact])=>fact.verification==='VERIFIED_MANUAL'&&!fact.actor?.trim()))return 'Manually verified occurrence facts require an actor.';
+ if(measures.some(m=>m.actualVerification&&m.actualVerification!=='UNKNOWN'&&(m.actual===undefined||!m.actualSource?.trim()||!m.actualRecordedAt)))return 'Verified manual actuals require a value, source and timestamp.';
+ if(measures.some(m=>m.actualVerification==='VERIFIED_MANUAL'&&!m.actualActor?.trim()))return 'Manually verified actuals require an actor.';
  return null;
 }
 export function unresolvedDependencies(row:EventDepartmentWork,rows:EventDepartmentWork[]){return (row.dependencyIds||[]).filter(id=>rows.find(r=>r.id===id)?.status!=='DONE');}
 export function measureVariance(target:number|undefined,actual:number|undefined){return target===undefined||actual===undefined?null:actual-target;}
 
+export function verifiedFact(performance:EventPerformance,key:EventPerformanceFactKey){const fact=performance.facts?.[key];return fact&&fact.verification!=='UNKNOWN'?fact:undefined;}
 export function measureActual(measure:EventSuccessMeasure,performance:EventPerformance={}){
- if(measure.metric==='participants'||measure.metric==='eventRevenue')return performance[measure.metric];
- if(measure.metric==='participationRate')return performance.participants!==undefined&&performance.guestsInHouse!==undefined&&performance.guestsInHouse>0?100*performance.participants/performance.guestsInHouse:undefined;
- if(measure.metric==='averageGuestSpend')return performance.eventRevenue!==undefined&&performance.participants!==undefined&&performance.participants>0?performance.eventRevenue/performance.participants:undefined;
- return measure.actual;
+ if(measure.metric==='manual')return measure.actualVerification&&measure.actualVerification!=='UNKNOWN'?measure.actual:undefined;
+ if(measure.metric==='participants')return verifiedFact(performance,measure.denominator||'UNIQUE_EVENT_PARTICIPANTS')?.value;
+ if(measure.metric==='eventRevenue')return verifiedFact(performance,measure.numerator||(measure.measurementScope==='FULL_NIGHT_BAR'?'FULL_NIGHT_BAR_REVENUE':'EVENT_ATTRIBUTED_BAR_REVENUE'))?.value;
+ if(measure.metric==='participationRate'){
+  const numerator=verifiedFact(performance,'UNIQUE_EVENT_PARTICIPANTS')?.value,denominator=verifiedFact(performance,measure.denominator||'GUESTS_IN_HOUSE')?.value;
+  return numerator!==undefined&&denominator!==undefined&&denominator>0?100*numerator/denominator:undefined;
+ }
+ if(measure.metric==='averageGuestSpend'){
+  const numerator=measure.numerator&&verifiedFact(performance,measure.numerator)?.value,denominator=measure.denominator&&verifiedFact(performance,measure.denominator)?.value;
+  return numerator!==undefined&&denominator!==undefined&&denominator>0?numerator/denominator:undefined;
+ }
+ return measure.actualVerification&&measure.actualVerification!=='UNKNOWN'?measure.actual:undefined;
 }
 
 export type EventMeasureResultState='UNKNOWN'|'NOT_COMPARABLE'|'MISSED'|'MET'|'EXCEEDED';
@@ -63,15 +94,29 @@ export function formatMeasureValue(value:number|undefined,unit:string,{signed=fa
 }
 
 export function measureSourceDescription(measure:EventSuccessMeasure){
+ const intended=measure.intendedActualSource?.trim()?` Intended source: ${measure.intendedActualSource.trim()}.`:'';
  switch(measure.metric){
-  case 'participants':return 'Derived from the participant count recorded for this occurrence.';
-  case 'eventRevenue':return 'Derived from revenue explicitly recorded for this occurrence. No date or Bar revenue is attributed automatically.';
-  case 'participationRate':return 'Derived from occurrence participants divided by guests in house.';
-  case 'averageGuestSpend':return 'Derived from explicitly recorded occurrence revenue divided by occurrence participants.';
-  default:return 'Recorded manually for this occurrence.';
+  case 'participants':return `Derived from the verified ${labelBasis(measure.denominator||'UNIQUE_EVENT_PARTICIPANTS')} population.${intended}`;
+  case 'eventRevenue':return `Derived from verified ${labelBasis(measure.numerator||(measure.measurementScope==='FULL_NIGHT_BAR'?'FULL_NIGHT_BAR_REVENUE':'EVENT_ATTRIBUTED_BAR_REVENUE'))}. No date or Bar revenue is attributed automatically.${intended}`;
+  case 'participationRate':return `Derived from verified unique event participants divided by verified ${labelBasis(measure.denominator||'GUESTS_IN_HOUSE')}.${intended}`;
+  case 'averageGuestSpend':return measure.numerator&&measure.denominator?`Derived only when verified ${labelBasis(measure.numerator)} and verified ${labelBasis(measure.denominator)} are available.${intended}`:`Unknown until a revenue numerator and participant denominator are defined.${intended}`;
+  default:return `Recorded manually with verification provenance for this occurrence.${intended}`;
  }
 }
+export function labelBasis(value:string){return value.toLowerCase().replaceAll('_',' ');}
+export function measureDefinition(measure:EventSuccessMeasure){return {metric:measure.metric||'manual',unit:measure.unit,scope:measure.measurementScope||'OCCURRENCE',numerator:measure.numerator,denominator:measure.denominator,intendedActualSource:measure.intendedActualSource};}
+export function measureActualFact(measure:EventSuccessMeasure,performance:EventPerformance):EventActualFact|undefined{
+ if(measure.metric==='manual'||!measure.metric)return measure.actualVerification?{value:measure.actual,verification:measure.actualVerification,source:measure.actualSource,actor:measure.actualActor,recordedAt:measure.actualRecordedAt}:undefined;
+ if(measure.metric==='participants')return performance.facts?.[measure.denominator||'UNIQUE_EVENT_PARTICIPANTS'];
+ if(measure.metric==='eventRevenue')return performance.facts?.[measure.numerator||(measure.measurementScope==='FULL_NIGHT_BAR'?'FULL_NIGHT_BAR_REVENUE':'EVENT_ATTRIBUTED_BAR_REVENUE')];
+ const inputs=measure.metric==='participationRate'?[verifiedFact(performance,'UNIQUE_EVENT_PARTICIPANTS'),verifiedFact(performance,measure.denominator||'GUESTS_IN_HOUSE')]:measure.metric==='averageGuestSpend'&&measure.numerator&&measure.denominator?[verifiedFact(performance,measure.numerator),verifiedFact(performance,measure.denominator)]:[];
+ if(inputs.length===2&&inputs.every(Boolean)){
+  const facts=inputs as EventActualFact[],actual=measureActual(measure,performance),timestamps=facts.map(fact=>fact.recordedAt||'').filter(Boolean).sort();
+  return {value:actual,verification:facts.every(fact=>fact.verification==='VERIFIED_SOURCE')?'VERIFIED_SOURCE':'VERIFIED_MANUAL',source:facts.map(fact=>fact.source).filter(Boolean).join(' + '),actor:facts.map(fact=>fact.actor).filter(Boolean).join(' + ')||undefined,recordedAt:timestamps.at(-1)};
+ }
+ return undefined;
+}
 
-export type EventPlanningMeasurePatch=Pick<EventSuccessMeasure,'name'|'unit'|'metric'|'target'|'successThreshold'|'planningAssumptions'>;
+export type EventPlanningMeasurePatch=Pick<EventSuccessMeasure,'name'|'unit'|'metric'|'target'|'successThreshold'|'planningAssumptions'|'measurementScope'|'numerator'|'denominator'|'intendedActualSource'>;
 export function updatePlanningMeasure(measure:EventSuccessMeasure,patch:Partial<EventPlanningMeasurePatch>):EventSuccessMeasure{return{...measure,...patch};}
-export function updateResultMeasure(measure:EventSuccessMeasure,patch:Pick<Partial<EventSuccessMeasure>,'actual'|'explanation'>):EventSuccessMeasure{return{...measure,...patch};}
+export function updateResultMeasure(measure:EventSuccessMeasure,patch:Pick<Partial<EventSuccessMeasure>,'actual'|'explanation'|'actualVerification'|'actualSource'|'actualActor'|'actualRecordedAt'>):EventSuccessMeasure{return{...measure,...patch};}
