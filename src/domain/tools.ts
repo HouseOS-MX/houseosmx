@@ -72,9 +72,14 @@ export type EventDepartment="Management"|"Front Desk"|"Bar"|"Cleaning"|"Maintena
 export type EventDepartmentWorkStatus="OPEN"|"DONE"|"BLOCKED";
 export interface EventDepartmentWork{
   id:string;
+  /** Stable approved-brief identity when this row is projected into an occurrence. */
+  sourceActionId?:string;
   department:EventDepartment;
   task:string;
   owner?:string;
+  /** Undefined is legacy-compatible and means the action is required in live execution. */
+  executionRequired?:boolean;
+  executionExclusionReason?:string;
   daysBefore?:number;
   note?:string;
   status:EventDepartmentWorkStatus;

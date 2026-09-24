@@ -1,5 +1,6 @@
 import type {ActivityRecurrenceSeries,CalendarEvent,EventDepartmentWork,EventPlan,StandardTemplateDefinition,ToolsState} from "@/domain/tools";
 import {occurrenceMeasures} from "@/domain/event-brief";
+import {eventActionKey} from "@/domain/event-action-readiness";
 
 export const ACTIVITY_RECURRENCE_HORIZON_DAYS=84;
 
@@ -52,7 +53,7 @@ function eventStarted(event:CalendarEvent,clock:RecurrenceClock){
 function planFromStandard(eventId:string,standard:StandardTemplateDefinition,existing?:EventPlan):EventPlan{
   const definition=standard.activityDefinition!;
   const oldWork=existing?.departmentWork||[];
-  const departmentWork:EventDepartmentWork[]=definition.departmentWork.map((row,index)=>{const prior=oldWork.find(item=>item.department===row.department&&item.task===row.task);return{...row,id:prior?.id||`work-${eventId}-${index}-${safeId(row.task)}`,status:prior?.status||"OPEN"};});
+  const departmentWork:EventDepartmentWork[]=definition.departmentWork.map((row,index)=>{const sourceActionId=eventActionKey(row),prior=oldWork.find(item=>eventActionKey(item)===sourceActionId)||oldWork.find(item=>!item.sourceActionId&&item.department===row.department&&item.task===row.task);return{...row,id:prior?.id||`work-${eventId}-${index}-${safeId(row.task)}`,sourceActionId,status:prior?.status||"OPEN"};});
   return{id:existing?.id||`plan-${eventId}`,eventId,status:"PUBLISHED",intention:definition.intention,guestPromise:definition.guestPromise,propertyExpression:definition.propertyExpression||"",experienceStandards:[...(definition.experienceStandards||[])],antiStandards:[...(definition.antiStandards||[])],decisionRules:[...(definition.decisionRules||[])],successMeasures:occurrenceMeasures(definition,existing),dependencies:[...definition.dependencies],contingencies:[...definition.contingencies],contentCapture:[...definition.contentCapture],closeConditions:[...definition.closeConditions],notes:definition.notes,departmentWork,performance:{capacity:definition.capacity,ticketPrice:definition.ticketPrice,...(existing?.performance||{})},debrief:existing?.debrief,activityStandardId:standard.id,activityStandardVersion:standard.version};
 }
 

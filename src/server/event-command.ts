@@ -2,6 +2,7 @@ import type {ToolsState} from "@/domain/tools";
 import {getSharedDocument} from "@/server/house-store";
 import {getRequirementQueue} from "@/server/requirement-engine";
 import {listOperationalEvents} from "@/server/binding-store";
+import {approvedEventActions} from "@/domain/event-action-readiness";
 
 const toolsState=(value:unknown):Partial<ToolsState>=>value&&typeof value==="object"&&!Array.isArray(value)?value as Partial<ToolsState>:{};
 
@@ -17,9 +18,11 @@ export async function getEventCommand(eventId:string){
   const requirements=allRequirements?.filter(row=>row.eventId===eventId||(row.subjectType==="EVENT"&&row.subjectId===eventId))??null;
   const history=await listOperationalEvents({entityType:"EVENT",entityId:eventId,limit:250});
   const marketing=(tools.marketingItems||[]).filter(row=>row.eventId===eventId);
+  const approvedActions=plan?approvedEventActions({standards:tools.standards||[]},plan):[];
   return{
     event,
     plan,
+    approvedActions,
     requirements,
     requirementsState:requirements===null?"UNAVAILABLE" as const:"AVAILABLE" as const,
     marketing,
