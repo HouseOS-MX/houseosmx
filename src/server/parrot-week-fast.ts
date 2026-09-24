@@ -22,7 +22,7 @@ const archivedNumbers=(day:ArchivedParrotDay):DayNumbers=>({revenue:day.revenue,
 const liveNumbers=(today:ParrotTodaySnapshot):DayNumbers=>({revenue:today.summary.revenue,grossSales:today.summary.grossSales,discounts:today.summary.discounts,orders:today.summary.finishedOrders,itemsSold:today.summary.itemsSold,averageOrder:today.summary.averageOrder,orderRows:today.coverage.ordersFetched,itemRows:today.coverage.itemsFetched});
 function cachedNumbers(day:ParrotWeekDay|undefined):DayNumbers|null{if(!day||day.revenue===null||day.grossSales===null||day.discounts===null||day.orders===null||day.itemsSold===null||day.averageOrder===null)return null;return{revenue:day.revenue,grossSales:day.grossSales,discounts:day.discounts,orders:day.orders,itemsSold:day.itemsSold,averageOrder:day.averageOrder,orderRows:day.orders,itemRows:day.itemsSold}}
 
-export async function getFastParrotWeekSnapshot():Promise<ParrotWeekSnapshot>{
+export async function getFastParrotWeekSnapshot(options:{archive?:Promise<Map<string,ArchivedParrotDay>>}={}):Promise<ParrotWeekSnapshot>{
   const now=new Date(),local=mexicoParts(now),week=operatingWeek(local.date),scope=`parrot-week-${week.monday}`,document=await getSharedDocument(scope),cached=candidate(document?.state,week.monday);
   if(cached&&Date.now()-new Date(cached.asOf).getTime()<CACHE_MS)return cached;
   const lease=await tryAcquireSharedRefreshLease(scope,LEASE_MS);
@@ -32,7 +32,7 @@ export async function getFastParrotWeekSnapshot():Promise<ParrotWeekSnapshot>{
     const previousMonday=shiftDate(week.monday,-7),previousSunday=shiftDate(week.sunday,-7),previousDates=Array.from({length:7},(_,index)=>shiftDate(previousMonday,index));
     const archiveEnd=shiftDate(local.date,-1);
     const currentClosedDates=Array.from({length:dayIndex},(_,index)=>shiftDate(week.monday,index));
-    const [archiveResult,todayResult,retainedResult]=await Promise.allSettled([getArchivedParrotDays(previousMonday,archiveEnd),getFastParrotTodaySnapshot(),Promise.all(currentClosedDates.map(async date=>[date,await getRetainedParrotDaySnapshot(date)] as const))]);
+    const [archiveResult,todayResult,retainedResult]=await Promise.allSettled([options.archive??getArchivedParrotDays(previousMonday,archiveEnd),getFastParrotTodaySnapshot(),Promise.all(currentClosedDates.map(async date=>[date,await getRetainedParrotDaySnapshot(date)] as const))]);
     const archive=archiveResult.status==="fulfilled"?archiveResult.value:new Map<string,ArchivedParrotDay>();
     const today=todayResult.status==="fulfilled"?todayResult.value:null;
     const retainedByDate=new Map(retainedResult.status==="fulfilled"?retainedResult.value.filter((row):row is readonly[string,ParrotTodaySnapshot]=>Boolean(row[1])):[]);

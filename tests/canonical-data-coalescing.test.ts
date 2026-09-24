@@ -1,12 +1,13 @@
 import {beforeEach,describe,expect,it,vi} from "vitest";
 
 const getSharedDocument=vi.fn();
+const getSharedDocumentsRaw=vi.fn();
 const saveSharedDocument=vi.fn();
-vi.mock("@/server/house-store",()=>({getSharedDocument,saveSharedDocument}));
+vi.mock("@/server/house-store",()=>({getSharedDocument,getSharedDocumentsRaw,saveSharedDocument}));
 
 const deferred=<T>()=>{let resolve!:(value:T)=>void;let reject!:(reason?:unknown)=>void;const promise=new Promise<T>((yes,no)=>{resolve=yes;reject=no});return{promise,resolve,reject}};
 
-beforeEach(()=>{vi.resetModules();getSharedDocument.mockReset();saveSharedDocument.mockReset();});
+beforeEach(()=>{vi.resetModules();getSharedDocument.mockReset();getSharedDocumentsRaw.mockReset();saveSharedDocument.mockReset();});
 
 describe("canonical Cloudbeds refresh coalescing",()=>{
  it("turns concurrent reads for one property/domain into one refresh and one canonical result",async()=>{
@@ -36,5 +37,12 @@ describe("canonical Cloudbeds refresh coalescing",()=>{
   await expect(getCanonicalData({...base,loader:async()=>{throw new Error("outage")}})).rejects.toThrow("outage");
   expect((await getCanonicalData({...base,loader:async()=>({value:9})})).sync.freshness).toBe("LIVE");
  });
+ it("reads a deduplicated retained-data set in one bounded shared-document batch",async()=>{
+  getSharedDocumentsRaw.mockResolvedValue(new Map([["canonical:a:day-1",{scope:"canonical:a:day-1",revision:2,state:{schemaVersion:1,domain:"day-1",source:"test",propertyId:"a",syncedAt:"2026-09-24T18:00:00.000Z",serviceDate:"2026-09-24",data:{value:7},attempts:1}}]]));
+  const {readCanonicalDataMany}=await import("@/server/canonical-data"),rows=await readCanonicalDataMany<{value:number}>(["day-1","day-1","day-2"],"a");
+  expect(getSharedDocumentsRaw).toHaveBeenCalledOnce();expect(getSharedDocumentsRaw).toHaveBeenCalledWith(["canonical:a:day-1","canonical:a:day-2"]);expect(rows.get("day-1")?.data.value).toBe(7);expect(rows.has("day-2")).toBe(false);
+ });
+ it("rejects an unbounded retained-data batch before reading storage",async()=>{
+  const {readCanonicalDataMany}=await import("@/server/canonical-data");await expect(readCanonicalDataMany(Array.from({length:81},(_,index)=>`day-${index}`),"a")).rejects.toThrow("80-domain");expect(getSharedDocumentsRaw).not.toHaveBeenCalled();
+ });
 });
-

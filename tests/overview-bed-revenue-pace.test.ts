@@ -1,8 +1,8 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 
-const state=vi.hoisted(()=>({docs:new Map<string,any>(),report:null as any}));
+const state=vi.hoisted(()=>({docs:new Map<string,any>(),report:null as any,batches:[] as string[][]}));
 vi.mock("@/server/access-control",()=>({userHasPermissionResolved:async(_:unknown,permission:string)=>["ROOM_REVENUE_VIEW","FINANCIAL_HISTORY","OWNER_FINANCIAL_PULSE"].includes(permission)}));
-vi.mock("@/server/canonical-data",()=>({readCanonicalData:async(domain:string)=>state.docs.get(domain)??null}));
+vi.mock("@/server/canonical-data",()=>({readCanonicalDataMany:async(domains:string[])=>{state.batches.push(domains);return new Map(domains.flatMap(domain=>state.docs.has(domain)?[[domain,state.docs.get(domain)]]:[]))}}));
 vi.mock("@/server/cloudbeds-reporting-revenue",()=>({getCloudbedsRevenueReporting:async()=>state.report}));
 vi.mock("@/server/parrot-week-fast",()=>({getFastParrotWeekSnapshot:vi.fn()}));
 vi.mock("@/server/parrot-history-read",()=>({getArchivedParrotDays:vi.fn()}));
@@ -15,7 +15,7 @@ const shift=(date:string,days:number)=>{const [y,m,d]=date.split("-").map(Number
 
 describe("Overview Bed Revenue source and pace integration",()=>{
   beforeEach(()=>{
-    vi.useFakeTimers();vi.setSystemTime(new Date("2026-09-14T18:00:00.000Z"));state.docs.clear();
+    vi.useFakeTimers();vi.setSystemTime(new Date("2026-09-14T18:00:00.000Z"));state.docs.clear();state.batches=[];
     state.report={status:"LIVE",today:{roomRevenue:30000},monthToDate:{roomRevenue:310718.64}};
     for(let day=1;day<=13;day++){
       const current=`2026-09-${String(day).padStart(2,"0")}`,previous=`2025-09-${String(day).padStart(2,"0")}`;
@@ -32,6 +32,9 @@ describe("Overview Bed Revenue source and pace integration",()=>{
     expect(month.basis).toContain("2026-09-01 → 2026-09-13");
     expect(month.comparison).toMatchObject({value:273000,fullMonthValue:695285.51});
     expect(state.docs.has("financial-daily-2026-09-14")).toBe(false);
+    expect(state.batches).toHaveLength(1);
+    expect(new Set(state.batches[0]).size).toBe(state.batches[0].length);
+    expect(state.batches[0].length).toBeLessThanOrEqual(63);
   });
   it("withholds pace when either comparable period has a missing date",async()=>{
     state.docs.delete("financial-daily-2025-09-08");

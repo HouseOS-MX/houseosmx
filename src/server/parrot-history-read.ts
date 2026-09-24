@@ -1,4 +1,4 @@
-type ArchiveOrderRow={service_date:string;parrot_order_uuid:string;status:string;total:number|string|null;total_discounts:number|string|null;customers_count:number|null;finished_at:string|null;created_at:string|null;raw:Record<string,unknown>|null};
+type ArchiveOrderRow={service_date:string;parrot_order_uuid:string;status:string;total:number|string|null;total_discounts:number|string|null;customers_count:number|null;finished_at:string|null;created_at:string|null;gross_total:number|string|null};
 type ArchiveItemRow={service_date:string;parrot_item_uuid:string;parrot_order_uuid:string;item_status:string;quantity:number|string|null;total:number|string|null};
 type ArchiveSyncRow={id:number;sync_date:string;completed_at:string|null;orders_seen:number;items_seen:number};
 
@@ -58,7 +58,7 @@ export async function getArchivedParrotDays(startDate:string,endDate:string):Pro
   const syncRange=`sync_date=gte.${encodeURIComponent(startDate)}&sync_date=lte.${encodeURIComponent(endDate)}`;
   const [syncRows,orders,items]=await Promise.all([
     request<ArchiveSyncRow>(`parrot_history_sync_runs?select=id,sync_date,completed_at,orders_seen,items_seen&${syncRange}&status=eq.SUCCESS&order=sync_date.asc,completed_at.desc,id.desc`),
-    request<ArchiveOrderRow>(`parrot_orders_history?select=service_date,parrot_order_uuid,status,total,total_discounts,customers_count,finished_at,created_at,raw&${range}&order=service_date.asc,parrot_order_uuid.asc`),
+    request<ArchiveOrderRow>(`parrot_orders_history?select=service_date,parrot_order_uuid,status,total,total_discounts,customers_count,finished_at,created_at,gross_total:raw->>totalPrice&${range}&order=service_date.asc,parrot_order_uuid.asc`),
     request<ArchiveItemRow>(`parrot_order_items_history?select=service_date,parrot_item_uuid,parrot_order_uuid,item_status,quantity,total&${range}&order=service_date.asc,parrot_item_uuid.asc`),
   ]);
   const syncFence=await request<ArchiveSyncRow>(`parrot_history_sync_runs?select=id,sync_date,completed_at,orders_seen,items_seen&${syncRange}&status=eq.SUCCESS&order=sync_date.asc,completed_at.desc,id.desc`);
@@ -76,7 +76,7 @@ export async function getArchivedParrotDays(startDate:string,endDate:string):Pro
     const dayItems=allItems.filter(row=>row.item_status==="ACTIVE"&&finishedIds.has(row.parrot_order_uuid));
     const revenue=round(dayOrders.reduce((sum,row)=>sum+numeric(row.total),0));
     const discounts=round(dayOrders.reduce((sum,row)=>sum+numeric(row.total_discounts),0));
-    const grossSales=round(dayOrders.reduce((sum,row)=>{const raw=row.raw&&typeof row.raw==="object"?row.raw:null;const rawGross=raw?.totalPrice;const parsed=typeof rawGross==="number"?rawGross:typeof rawGross==="string"?Number(rawGross):NaN;return sum+(Number.isFinite(parsed)?parsed:numeric(row.total)+numeric(row.total_discounts))},0));
+    const grossSales=round(dayOrders.reduce((sum,row)=>{const parsed=row.gross_total===null?NaN:Number(row.gross_total);return sum+(Number.isFinite(parsed)?parsed:numeric(row.total)+numeric(row.total_discounts))},0));
     const itemsSold=Math.round(dayItems.reduce((sum,row)=>sum+numeric(row.quantity),0));
     const customers=Math.round(dayOrders.reduce((sum,row)=>sum+numeric(row.customers_count),0));
     const hourlyRevenue=Array.from({length:24},(_,hour)=>({hour,revenue:round(dayOrders.filter(row=>mexicoHour(row.finished_at||row.created_at)===hour).reduce((sum,row)=>sum+numeric(row.total),0))}));
