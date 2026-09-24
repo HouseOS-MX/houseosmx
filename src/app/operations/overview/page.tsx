@@ -10,6 +10,7 @@ import {NOT_AVAILABLE_YET} from "@/config/integrations/source-registry";
 import type {CloudbedsActivity} from "@/domain/cloudbeds-activity";
 import {exceptionAffectsHouseState} from "@/domain/exception-lifecycle";
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
+import {physicalOccupancyState} from "@/domain/room-physical-state";
 import {workRisk,type CloudbedsWorkQueue,type CloudbedsWorkItem} from "@/domain/cloudbeds-work";
 import {effectiveCloudbedsWorkStatus} from "@/domain/cloudbeds-readiness";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
@@ -21,7 +22,7 @@ import {OVERVIEW_FINANCIAL_REFRESH_MS,OVERVIEW_OPERATIONAL_REFRESH_MS,useOvervie
 import {overviewFreshnessLabel,type OverviewSourceAttempt,type OverviewSourceResult} from "@/domain/overview-source-result";
 import styles from "./overview.module.css";
 
-type HousekeepingUnit={roomID:string;roomName:string;roomOccupied:boolean;roomCondition:string;roomBlocked:boolean};
+type HousekeepingUnit={roomID:string;roomName:string;roomOccupied:boolean;roomCondition:string;roomBlocked:boolean;occupancyState?:"OCCUPIED"|"VACANT"|"INCOMPLETE"};
 type LivePms={ok:true;date:string;asOf:string;sync?:{freshness:"LIVE"|"STALE"};activity?:CloudbedsActivity;counts:{arrivals:number;departures:number;pendingArrivalUnits:number;pendingDepartureUnits:number;inHouseReservations:number;inHouseGuests:number;occupiedUnits:number;availableUnits:number;bookedUnits:number;configuredBedCapacity:number;occupancyPct:number;housekeepingAvailable:boolean};housekeeping:HousekeepingUnit[]};
 type YesterdayPms={ok:true;date:string;asOf:string;counts:{occupiedUnits:number;occupancyPct:number;arrivals:number;departures:number;inHouse:number}};
 type FinancialPulse={ok:true;date:string;accounting:{status:string;message:string};revenueReporting:{status:string;today:{adr:number|null;revpar:number|null};forecastToday:{roomRevenue:number|null}};financial:null|{currency:string;collected:number;refunds:number;netCollected:number}};
@@ -114,7 +115,8 @@ export default function OverviewPage(){
   const manual=manualRoomStatus(state.roomControls[room.id]?.status);
   const units=(pms?.housekeeping??[]).filter(u=>mapCloudbedsUnit(u.roomID,u.roomName).houseRoomId===room.id);
   const turnover=turnoverUnits.filter(i=>i.houseRoomId===room.id);
-  const occupied=units.filter(u=>u.roomOccupied).length;
+  const occupied=units.filter(u=>physicalOccupancyState(u)==="OCCUPIED").length;
+  const incomplete=units.filter(u=>physicalOccupancyState(u)==="INCOMPLETE").length;
   const empty=Math.max(0,units.length-occupied);
   const blocked=units.filter(u=>blockedUnitIDs.has(u.roomID)||u.roomBlocked).length;
   const turnoverStates=turnover.map(item=>({item,status:effectiveCloudbedsWorkStatus(item,workState[item.id]?.status??"OPEN",Boolean(item.roomID&&blockedUnitIDs.has(item.roomID)))}));
@@ -125,14 +127,15 @@ export default function OverviewPage(){
   let readiness:RoomMapStatus=manual??"UNKNOWN";
   if(!manual){
    if(blocked)readiness="BLOCKED";
+   else if(incomplete)readiness="AT_RISK";
    else if(turnoverStates.some(({item,status})=>status==="REJECTED"||["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,status))))readiness="AT_RISK";
    else if(inspection)readiness="INSPECTION_DUE";
    else if(cleaning)readiness="CLEANING";
    else if(due)readiness="TURNOVER_DUE";
    else if(turnover.length&&verified===turnover.length)readiness="READY";
   }
-  const status:RoomMapStatus=manual??(blocked?"BLOCKED":occupied>0?"OCCUPIED":readiness==="UNKNOWN"&&units.length?"VACANT":readiness);
-  const occupancyLabel=units.length?`${occupied}/${units.length} occupied`:"occupancy unknown";
+  const status:RoomMapStatus=manual??(blocked?"BLOCKED":incomplete?"AT_RISK":occupied>0?"OCCUPIED":readiness==="UNKNOWN"&&units.length?"VACANT":readiness);
+  const occupancyLabel=units.length?(incomplete?`${incomplete} unit${incomplete===1?"":"s"} need occupancy reconciliation`:`${occupied}/${units.length} occupied`):"occupancy unknown";
   const readinessLabel=readiness==="BLOCKED"?`${blocked} blocked unit${blocked===1?"":"s"}`:readiness==="TURNOVER_DUE"?`${due} turnover${due===1?"":"s"} due`:readiness==="CLEANING"?`${cleaning} turnover${cleaning===1?"":"s"} in cleaning`:readiness==="INSPECTION_DUE"?`${inspection} awaiting verification`:readiness==="AT_RISK"?"turnover readiness at risk":readiness==="READY"?`${verified} turnover${verified===1?"":"s"} verified ready`:units.length?(empty?`${empty} empty bed${empty===1?"":"s"} · no turnover due today`:"fully occupied · no turnover due today"):"readiness unknown";
   return{room,status,readiness,occupancyLabel,readinessLabel};
  }),[pms,turnoverUnits,workState,state.roomControls,blockedUnitIDs]);
