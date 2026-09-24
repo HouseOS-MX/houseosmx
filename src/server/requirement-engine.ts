@@ -45,6 +45,7 @@ import {applyWorkProgress,materializeRequirementWork} from "@/server/requirement
 import {getRequirementLifecycleControl,listRequirementLifecycleControls} from "@/server/requirement-lifecycle-store";
 import {getCloudbedsRoomMoveLedger} from "@/server/room-move-store";
 import {supersedeRoomMoveRequirements} from "@/server/room-move-requirements";
+import {autoReconcileCloudbedsRequirementLifecycle} from "@/server/cloudbeds-requirement-lifecycle";
 
 const PROPERTY_ID="8335835769864192";
 const terminalSourceStatus=(status:string)=>status==="VERIFIED"||status==="RESOLVED"||status==="CLOSED";
@@ -128,7 +129,7 @@ async function syncRequirement(candidate:Requirement,known?:Requirement){const o
 
 async function reconcileRequirementsWithReadinessUntimed(){const [houseDoc,toolsDoc]=await Promise.all([getSharedDocument("house"),getSharedDocument("tools")]);const runtime=(houseDoc?.state||null) as RuntimeState|null;const tools=safeTools(toolsDoc?.state);const candidates:Requirement[]=[];const creationIssues:RequirementCreationIssue[]=[];let legacyVerificationDebt:ReturnType<typeof classifyLegacyVerificationDebt>[]=[];
   const collect=(build:()=>Requirement[],rawDeadline?:string)=>{try{candidates.push(...build());}catch(error){if(!(error instanceof RequirementCreationTimeError))throw error;creationIssues.push({code:"UNRESOLVED_CREATION_TIMESTAMP",status:"UNRESOLVED",sourceRef:error.sourceRef,rawCreation:error.rawValue??null,rawDeadline});}};
-let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMoveLedger>>["moves"];items:CloudbedsWorkItem[]}|null=null;
+let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMoveLedger>>["moves"];items:CloudbedsWorkItem[]}|null=null,cloudbedsQueue:Awaited<ReturnType<typeof getCloudbedsOperationsQueue>>|null=null;
   if(runtime){
     for(const task of runtime.tasks)collect(()=>runtimeTaskRequirementCandidates(task,tools),task.dueAt);
     for(const x of runtime.exceptions)collect(()=>exceptionCandidates(x),x.deadline);
@@ -143,6 +144,7 @@ let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMov
   for(const event of tools.calendarEvents||[])collect(()=>calendarEventCandidates(event,tools));
   try{
     const [operations,today]=await Promise.all([getCloudbedsOperationsQueue(),getCanonicalCloudbedsToday()]);
+    cloudbedsQueue=operations;
     // A resolved source is not proof that all financial/inventory/safety obligations cleared.
     // No universal canonical clearance exists for these legacy records; retain review unless
     // affirmative current activity proves the stricter active classification.
@@ -164,6 +166,7 @@ let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMov
   const known=new Map((await listRequirements({propertyId:PROPERTY_ID,limit:1000})).map(row=>[row.key,row]));
   const synced:Requirement[]=[];for(const raw of candidates){const assigned=assignFromPublishedRoster(raw,tools,runtime?.operatingDate);const saved=await syncRequirement(assigned,known.get(assigned.key));synced.push(saved);known.set(saved.key,saved);}
   if(moveContext)await supersedeRoomMoveRequirements(moveContext.date,moveContext.moves,moveContext.items);
+  if(cloudbedsQueue)await autoReconcileCloudbedsRequirementLifecycle(cloudbedsQueue,runtime?.operatingDate||null);
   // Existing canonical chronology is preserved; only an unresolved marker is attached.
   const retained=await listRequirements({propertyId:PROPERTY_ID,limit:1000});
   for(const row of retained){const issue=creationIssues.find(x=>x.sourceRef===row.sourceRef);if(issue&&requirementJson(row.policy.creationIssue)!==requirementJson(issue)){await upsertRequirement({...row,policy:{...row.policy,creationIssue:issue}});}}
