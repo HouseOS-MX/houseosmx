@@ -53,7 +53,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
    if(rows.some(row=>{const p=prior.find(p=>p.id===row.id);return !p||["personId","person","personName"].some(field=>!equal(p[field],row[field]));})){const no=need("SHIFT_ASSIGN");if(no)return no;}
   }
   if(["calendarEvents","eventPlans"].includes(key)&&rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("EVENT_PUBLISH");if(no)return no;}
-  if(key==='eventPlans')for(const row of rows){if(equal(prior.find(p=>p.id===row.id),row))continue;try{const invalid=executionPlanError(row as unknown as EventPlan);if(invalid)return invalid;}catch{return 'Invalid event execution plan. Nothing was saved.';}}
+  if(key==='eventPlans')for(const row of rows){const priorRow=prior.find(p=>p.id===row.id);if(equal(priorRow,row))continue;try{const invalid=executionPlanError(row as unknown as EventPlan,priorRow as unknown as EventPlan|undefined);if(invalid)return invalid;}catch{return 'Invalid event execution plan. Nothing was saved.';}}
   if(key==="standards"&&rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("STANDARD_PUBLISH");if(no)return no;}
   if(key==="trainingProgress"&&rows.some(row=>row.status==="CERTIFIED"&&!equal(prior.find(p=>p.personId===row.personId&&p.programId===row.programId&&p.moduleId===row.moduleId),row))){const no=need("TRAINING_CERTIFY");if(no)return no;}
  }

@@ -1,7 +1,16 @@
 import type {EventPlan,EventDepartmentWork,EventSuccessMeasure,EventPerformance} from './tools';
 export const eventDepartments=['Front Desk','Marketing','Operations','Bar','Security','Maintenance','Cleaning','Management','Activities','Night','Owners','All'] as const;
 export const eventPhases=['BEFORE','DURING','AFTER'] as const;
-export function executionPlanError(plan:EventPlan):string|null{
+export type EventPlanDraftState={draft:EventPlan;baseline:EventPlan;conflict:boolean};
+const samePlan=(left:EventPlan,right:EventPlan)=>JSON.stringify(left)===JSON.stringify(right);
+/** Keep local edits across passive refreshes while retaining the original CAS baseline. */
+export function reconcileEventPlanDraft(current:EventPlanDraftState,incoming:EventPlan):EventPlanDraftState{
+ if(current.baseline.eventId!==incoming.eventId)return {draft:incoming,baseline:incoming,conflict:false};
+ if(samePlan(current.baseline,incoming))return current;
+ if(samePlan(current.draft,current.baseline))return {draft:incoming,baseline:incoming,conflict:false};
+ return {...current,conflict:true};
+}
+export function executionPlanError(plan:EventPlan,previous?:EventPlan):string|null{
  const rows=plan.departmentWork||[],ids=new Set(rows.map(r=>r.id));
  if(ids.size!==rows.length||rows.some(r=>!r.id||!r.task.trim()))return 'Each action needs a unique ID and a required outcome.';
  for(const row of rows){
@@ -10,6 +19,8 @@ export function executionPlanError(plan:EventPlan):string|null{
   if(row.supportingDepartments?.some(d=>!eventDepartments.includes(d)))return 'Invalid supporting department.';
   if(row.scheduledAt&&!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(row.scheduledAt))return 'Use a Mexico City calendar date and time for the action.';
   if(row.dependencyIds?.some(id=>id===row.id||!ids.has(id)))return 'Dependencies must reference another action in this event.';
+  const priorRow=previous?.departmentWork?.find(item=>item.id===row.id);
+  if(row.status==='BLOCKED'&&!row.blockedReason?.trim()&&(!priorRow||JSON.stringify(priorRow)!==JSON.stringify(row)))return 'Blocked actions require a reason.';
  }
  const visiting=new Set<string>(),done=new Set<string>();
  const cycle=(id:string):boolean=>{if(visiting.has(id))return true;if(done.has(id))return false;visiting.add(id);for(const dep of rows.find(r=>r.id===id)?.dependencyIds||[])if(cycle(dep))return true;visiting.delete(id);done.add(id);return false;};

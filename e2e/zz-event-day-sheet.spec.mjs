@@ -55,13 +55,29 @@ test('Event Command projects one canonical Day Sheet and preserves role authorit
  await page.setViewportSize({width:1440,height:900});
  let writeCount=0;page.on('request',request=>{if(request.method()==='PUT'&&request.url().includes('/api/shared/tools'))writeCount++});
  await sheet.getByLabel(/Update status for Run guest welcome/).selectOption('DONE');
- await expect(page.getByRole('status').filter({hasText:'Action status saved'})).toBeVisible();
+ await sheet.getByLabel(/Operational observation for Run guest welcome/).fill('Welcome completed at the live checkpoint.');
+ await sheet.getByRole('article',{name:/^Day Sheet action Run guest welcome/}).getByRole('button',{name:'Save action update'}).click();
+ await expect(page.getByRole('status').filter({hasText:'Action update saved'})).toBeVisible();
  await expect.poll(async()=>((await read()).state.eventPlans.find(x=>x.eventId===id).departmentWork.find(x=>x.id==='day-now').status)).toBe('DONE');
+ expect((await read()).state.eventPlans.find(x=>x.eventId===id).departmentWork.find(x=>x.id==='day-now')).toMatchObject({observation:'Welcome completed at the live checkpoint.',observedBy:'E2E Owner'});
  expect(writeCount).toBe(1);
  expect((await read()).state.eventPlans.find(x=>x.eventId===id).departmentWork).toHaveLength(work.length);
  await page.reload();
  await expect(sheet.getByRole('article',{name:/^Day Sheet action Run guest welcome/}).getByLabel(/Update status/)).toHaveValue('DONE');
+ await expect(sheet.getByRole('article',{name:/^Day Sheet action Run guest welcome/}).getByLabel(/Operational observation/)).toHaveValue('Welcome completed at the live checkpoint.');
  await expect(sheet.getByRole('article',{name:'Day Sheet action Publish live recap'}).getByText('Upcoming',{exact:true})).toBeVisible();
+
+ const blockedAction=sheet.getByRole('article',{name:'Day Sheet action Prepare quiet-hours handover'});
+ await blockedAction.getByLabel(/Update status/).selectOption('BLOCKED');
+ await expect(blockedAction.getByLabel(/Blocked reason/)).toBeVisible();
+ await blockedAction.getByRole('button',{name:'Save action update'}).click();
+ await expect(page.getByText('Blocked actions require a reason.',{exact:true})).toBeVisible();
+ await blockedAction.getByLabel(/Blocked reason/).fill('Night lead has not arrived.');
+ await blockedAction.getByRole('button',{name:'Save action update'}).click();
+ await expect(page.getByRole('status').filter({hasText:'Action update saved'})).toBeVisible();
+ await page.reload();
+ await expect(sheet.getByRole('article',{name:'Day Sheet action Prepare quiet-hours handover'}).getByLabel(/Update status/)).toHaveValue('BLOCKED');
+ await expect(sheet.getByRole('article',{name:'Day Sheet action Prepare quiet-hours handover'}).getByLabel(/Blocked reason/)).toHaveValue('Night lead has not arrived.');
 
  const users=[{displayName:'Synthetic Day Sheet Reception',userCode:'85',pin:'7755',role:'Reception',properties:['8335835769864192']}];
  for(const user of users){const made=await page.request.post('/api/auth/users',{data:user});expect(made.ok(),await made.text()).toBe(true)}
