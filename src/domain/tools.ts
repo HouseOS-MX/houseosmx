@@ -93,6 +93,18 @@ export interface EventDepartmentWork{
   /** Required context while the canonical action status is BLOCKED. */
   blockedReason?:string;
 }
+export type EventActualVerification="VERIFIED_SOURCE"|"VERIFIED_MANUAL"|"UNKNOWN";
+export type EventMeasurementScope="OCCURRENCE"|"FULL_NIGHT_BAR"|"EVENT_ATTRIBUTED_BAR";
+export type EventRevenueBasis="FULL_NIGHT_BAR_REVENUE"|"EVENT_ATTRIBUTED_BAR_REVENUE";
+export type EventPopulationBasis="UNIQUE_EVENT_PARTICIPANTS"|"AVERAGE_ATTENDANCE"|"PEAK_ATTENDANCE"|"GUESTS_IN_HOUSE";
+export type EventPerformanceFactKey=EventRevenueBasis|EventPopulationBasis;
+export interface EventActualFact{
+  value?:number;
+  verification:EventActualVerification;
+  source?:string;
+  actor?:string;
+  recordedAt?:string;
+}
 export interface EventSuccessMeasure{
   id:string;
   name:string;
@@ -106,6 +118,16 @@ export interface EventSuccessMeasure{
   /** Planning-only context defined before the event. */
   successThreshold?:string;
   planningAssumptions?:string;
+  /** Definition pinned with the target/Standard version. */
+  measurementScope?:EventMeasurementScope;
+  numerator?:EventRevenueBasis;
+  denominator?:EventPopulationBasis;
+  intendedActualSource?:string;
+  /** Provenance for a manual target result. */
+  actualVerification?:EventActualVerification;
+  actualSource?:string;
+  actualActor?:string;
+  actualRecordedAt?:string;
 }
 export interface EventDebrief{
   worked:string;
@@ -131,6 +153,8 @@ export interface EventPerformance{
   commissionAmount?:number;
   recordedAt?:string;
   notes?:string;
+  /** Typed occurrence facts; legacy aggregate fields above remain readable. */
+  facts?:Partial<Record<EventPerformanceFactKey,EventActualFact>>;
 }
 export interface EventPlan{
   id:string; eventId:string; status:ToolStatus; intention:string; guestPromise:string;

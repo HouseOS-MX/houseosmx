@@ -28,12 +28,12 @@ export function planBriefFields(definition:ActivityStandardDefinition):Pick<Even
 }
 
 export function activityPlanningMeasures(plan:EventPlan):EventSuccessMeasure[]{
-  return(plan.successMeasures||[]).map(({actual:_actual,explanation:_explanation,...measure})=>({...measure,explanation:""}));
+  return(plan.successMeasures||[]).map(({actual:_actual,actualVerification:_actualVerification,actualSource:_actualSource,actualActor:_actualActor,actualRecordedAt:_actualRecordedAt,explanation:_explanation,...measure})=>({...measure,explanation:""}));
 }
 
 export function occurrenceMeasures(definition:ActivityStandardDefinition,existing?:EventPlan):EventSuccessMeasure[]{
   return(definition.successMeasures||existing?.successMeasures||[]).map(measure=>{
     const result=existing?.successMeasures?.find(row=>row.id===measure.id);
-    return{...measure,actual:result?.actual,explanation:result?.explanation||""};
+    return{...measure,actual:result?.actual,actualVerification:result?.actualVerification,actualSource:result?.actualSource,actualActor:result?.actualActor,actualRecordedAt:result?.actualRecordedAt,explanation:result?.explanation||""};
   });
 }

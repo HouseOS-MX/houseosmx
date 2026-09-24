@@ -1,7 +1,7 @@
 'use client';
 import React,{useState} from 'react';
-import type {EventPlan,EventDepartmentWork} from '@/domain/tools';
-import {eventDepartments,eventPhases,unresolvedDependencies,updatePlanningMeasure} from '@/domain/event-execution-plan';
+import type {EventPlan,EventDepartmentWork,EventMeasurementScope,EventPopulationBasis,EventRevenueBasis} from '@/domain/tools';
+import {eventDepartments,eventPhases,labelBasis,unresolvedDependencies,updatePlanningMeasure} from '@/domain/event-execution-plan';
 
 const phases={BEFORE:'Before',DURING:'During',AFTER:'After'};
 export function EventPlanningTargets({plan,onChange}:{plan:EventPlan;onChange?:(plan:EventPlan)=>void}){
@@ -9,17 +9,21 @@ export function EventPlanningTargets({plan,onChange}:{plan:EventPlan;onChange?:(
  const change=(id:string,patch:Parameters<typeof updatePlanningMeasure>[1])=>onChange?.({...plan,successMeasures:measures.map(measure=>measure.id===id?updatePlanningMeasure(measure,patch):measure)});
  return <section aria-label="Event success targets" className="event-plan-targets">
   <h4>Success targets</h4><p>Define success before the event. Actual results and explanations are recorded afterward in Event Command.</p>
-  {editable&&<button type="button" className="btn" onClick={()=>onChange?.({...plan,successMeasures:[...measures,{id:crypto.randomUUID(),name:'New target',unit:'',metric:'manual',explanation:''}]})}>Add success target</button>}
+  {editable&&<button type="button" className="btn" onClick={()=>onChange?.({...plan,successMeasures:[...measures,{id:crypto.randomUUID(),name:'New target',unit:'',metric:'manual',measurementScope:'OCCURRENCE',actualVerification:'UNKNOWN',explanation:''}]})}>Add success target</button>}
   {!measures.length&&<p>No success targets have been defined. No result is inferred.</p>}
   {measures.map(measure=><div className="event-plan-fields" key={measure.id}>
    {editable?<>
     <label>Target name<input value={measure.name} onChange={event=>change(measure.id,{name:event.target.value})}/></label>
-    <label>Measure<select value={measure.metric||'manual'} onChange={event=>change(measure.id,{metric:event.target.value as NonNullable<typeof measure.metric>})}><option value="manual">Manual observation</option><option value="participants">Participants</option><option value="eventRevenue">Event revenue</option><option value="participationRate">Participation rate</option><option value="averageGuestSpend">Average guest spend</option></select></label>
+    <label>Measure<select aria-label="Measure" value={measure.metric||'manual'} onChange={event=>change(measure.id,{metric:event.target.value as NonNullable<typeof measure.metric>})}><option value="manual">Manual observation</option><option value="participants">Participants</option><option value="eventRevenue">Event revenue</option><option value="participationRate">Participation rate</option><option value="averageGuestSpend">Average guest spend</option></select></label>
+    <label>Measurement scope<select aria-label="Measurement scope" value={measure.measurementScope||'OCCURRENCE'} onChange={event=>change(measure.id,{measurementScope:event.target.value as EventMeasurementScope})}><option value="OCCURRENCE">Event occurrence</option><option value="FULL_NIGHT_BAR">Full-night Bar</option><option value="EVENT_ATTRIBUTED_BAR">Event-attributed Bar</option></select></label>
+    {(measure.metric==='eventRevenue'||measure.metric==='averageGuestSpend')&&<label>Revenue numerator<select value={measure.numerator||''} onChange={event=>change(measure.id,{numerator:(event.target.value||undefined) as EventRevenueBasis|undefined})}><option value="">Definition required</option><option value="FULL_NIGHT_BAR_REVENUE">Full-night Bar revenue</option><option value="EVENT_ATTRIBUTED_BAR_REVENUE">Event-attributed Bar revenue</option></select></label>}
+    {(measure.metric==='participants'||measure.metric==='participationRate'||measure.metric==='averageGuestSpend')&&<label>Population / denominator<select value={measure.denominator||''} onChange={event=>change(measure.id,{denominator:(event.target.value||undefined) as EventPopulationBasis|undefined})}><option value="">Definition required</option><option value="UNIQUE_EVENT_PARTICIPANTS">Unique event participants</option><option value="AVERAGE_ATTENDANCE">Average attendance</option><option value="PEAK_ATTENDANCE">Peak attendance</option><option value="GUESTS_IN_HOUSE">Guests in house</option></select></label>}
+    <label>Intended actual source<input value={measure.intendedActualSource||''} onChange={event=>change(measure.id,{intendedActualSource:event.target.value})} placeholder="Ticket scan, manual count, explicit event ledger…"/></label>
     <label>Target value<input type="number" value={measure.target??''} onChange={event=>change(measure.id,{target:event.target.value===''?undefined:Number(event.target.value)})}/></label>
     <label>Unit<input value={measure.unit} onChange={event=>change(measure.id,{unit:event.target.value})}/></label>
     <label>Success threshold<input value={measure.successThreshold||''} onChange={event=>change(measure.id,{successThreshold:event.target.value})} placeholder="What counts as success?"/></label>
     <label>Planning assumptions<input value={measure.planningAssumptions||''} onChange={event=>change(measure.id,{planningAssumptions:event.target.value})} placeholder="Conditions assumed before execution"/></label>
-   </>:<><p>Target: {measure.name}</p><p>Measure: {(measure.metric||'manual').replaceAll('_',' ')}</p><p>Target value: {measure.target??'Not set'} {measure.unit}</p><p>Success threshold: {measure.successThreshold||'Not set'}</p><p>Planning assumptions: {measure.planningAssumptions||'Not set'}</p></>}
+   </>:<><p>Target: {measure.name}</p><p>Measure: {(measure.metric||'manual').replaceAll('_',' ')}</p><p>Scope: {labelBasis(measure.measurementScope||'OCCURRENCE')}</p>{measure.numerator&&<p>Revenue basis: {labelBasis(measure.numerator)}</p>}{measure.denominator&&<p>Population: {labelBasis(measure.denominator)}</p>}<p>Intended source: {measure.intendedActualSource||'Not set'}</p><p>Target value: {measure.target??'Not set'} {measure.unit}</p><p>Success threshold: {measure.successThreshold||'Not set'}</p><p>Planning assumptions: {measure.planningAssumptions||'Not set'}</p></>}
   </div>)}
  </section>;
 }
