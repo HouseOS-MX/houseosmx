@@ -175,6 +175,8 @@ export interface EventPlan{
   performance?:EventPerformance;
   activityStandardId?:string;
   activityStandardVersion?:number;
+  /** First persisted instant when a completed occurrence had both Results and Debrief complete. */
+  closeoutCompletedAt?:string;
 }
 export interface ActivityStandardDefinition{
   activityKey:string;
