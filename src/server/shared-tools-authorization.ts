@@ -2,7 +2,7 @@ import {hasPermission,type AccessProfile,type Permission} from "@/config/access/
 import type {StoredUser} from "@/server/house-store";
 import {executionPlanError} from '@/domain/event-execution-plan';
 import type {EventPlan,RosterPerson,ScheduleAssignment} from '@/domain/tools';
-import {validateScheduleCandidate,weekStartForDate} from '@/domain/schedule-roster';
+import {defaultSchedulePolicy,publishReadiness,scheduleIssues,validateScheduleCandidate,weekStartForDate} from '@/domain/schedule-roster';
 import {recurrenceError} from '@/domain/activity-recurrence';
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
@@ -23,6 +23,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
    const error=need(draftOnly?"SHIFT_EDIT":"SCHEDULE_PUBLISH");if(error)return error;
    if(Object.entries(previous).some(([id,value])=>object(value).status==="PUBLISHED"&&object(submitted[id]).status!=="PUBLISHED")){const no=need("SCHEDULE_UNPUBLISH");if(no)return no;}
    if(changedRows.some(([,value])=>!["DRAFT","IN_REVIEW","PUBLISHED","ARCHIVED"].includes(String(object(value).status))))return"Invalid schedule publication status.";
+   if(key==="schedulePublications")for(const [,value] of changedRows){const publication=object(value);if(publication.status!=="PUBLISHED")continue;const weekStart=String(publication.weekStart||""),scheduleRows=(Array.isArray(next.scheduleAssignments)?next.scheduleAssignments:[]) as ScheduleAssignment[],people=(Array.isArray(next.people)?next.people:[]) as RosterPerson[],weekRows=scheduleRows.filter(row=>weekStartForDate(row.date)===weekStart),readiness=publishReadiness(scheduleIssues(weekRows,people,weekStart,defaultSchedulePolicy));if(readiness.blockingCount)return`Schedule publish blocked: ${readiness.blockingCount} critical Week Integrity issue${readiness.blockingCount===1?"":"s"} remain.`;if(readiness.warningCount){if(Number(publication.warningCount)!==readiness.warningCount||publication.warningOverrideBy!==actor.displayName||!Number.isFinite(Date.parse(String(publication.warningOverrideAt||""))))return`Schedule publish requires an audited acknowledgement of ${readiness.warningCount} warning${readiness.warningCount===1?"":"s"}.`;}}
    continue;
   }
   const permission=collectionPolicy[key];if(!permission)return`Tools field ${key} has no client mutation authority.`;const error=need(permission);if(error)return error;

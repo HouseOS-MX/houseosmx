@@ -247,6 +247,16 @@ test.describe.serial("House OS canonical operating loop",()=>{
       const tools=(await getShared(page,"tools")).state;
       return tools.scheduleAssignments.some(row=>row.person==="Jair"&&row.date>=weekStart);
     }).toBe(true);
+    await expect(page.getByRole("button",{name:"Publish this week"})).toBeDisabled();
+    const scheduleEnvelope=await getShared(page,"tools"),jair=scheduleEnvelope.state.people.find(row=>row.name==="Jair");
+    expect(jair).toBeTruthy();
+    const coverageRows=Array.from({length:7},(_,day)=>{
+      const date=new Date(`${weekStart}T12:00:00Z`);date.setUTCDate(date.getUTCDate()+day);const value=date.toISOString().slice(0,10);
+      return [{id:`E2E-PUBLISH-AM-${day}`,date:value,function:"Front Desk",position:"Front Desk",person:jair.name,personId:jair.id,start:"07:00",end:"14:00",location:"Front Desk",status:"DRAFT"},{id:`E2E-PUBLISH-PM-${day}`,date:value,function:"Front Desk",position:"Front Desk",person:jair.name,personId:jair.id,start:"14:00",end:"21:00",location:"Front Desk",status:"DRAFT"}];
+    }).flat();
+    await putShared(page,"tools",scheduleEnvelope,{...scheduleEnvelope.state,scheduleAssignments:[...scheduleEnvelope.state.scheduleAssignments.filter(row=>row.date<weekStart||row.date>coverageRows.at(-1).date),...coverageRows],schedulePublications:{...(scheduleEnvelope.state.schedulePublications||{}),[weekStart]:{weekStart,status:"DRAFT"}}});
+    await page.reload();
+    await page.getByLabel(/Acknowledge .* warnings/).check();
     await page.getByRole("button",{name:"Publish this week"}).click();
     await expect(page.locator(".schedule-week-nav .tool-status")).toHaveText("PUBLISHED");
     await expect.poll(async()=>{
