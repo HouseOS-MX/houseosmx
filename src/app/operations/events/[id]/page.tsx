@@ -8,6 +8,7 @@ import {useAccessSession} from '@/components/AccessGate';
 import {useToolsRuntime} from '@/components/ToolsRuntime';
 import {hasPermission} from '@/config/access/permissions';
 import {previousOccurrenceLearning} from '@/domain/event-debrief';
+import {reconcileEventPlanDraft} from '@/domain/event-execution-plan';
 import Link from "next/link";
 import {useEffect,useState} from "react";
 import {useParams} from "next/navigation";
@@ -22,12 +23,14 @@ const block=(title:string,items:string[])=><section className="card"><div classN
 function CommandResults({event,plan}:{event:CalendarEvent;plan:EventPlan}){
  const {state,saveEventPlanConfirmed}=useToolsRuntime(),{profile}=useAccessSession();
  const canonical=state.eventPlans.find(row=>row.eventId===plan.eventId)||plan;
- const [draft,setDraft]=useState(canonical),[saving,setSaving]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
- useEffect(()=>setDraft(canonical),[canonical]);
+ const canonicalFingerprint=JSON.stringify(canonical);
+ const [editor,setEditor]=useState({draft:canonical,baseline:canonical,conflict:false}),[saving,setSaving]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
+ useEffect(()=>setEditor(current=>reconcileEventPlanDraft(current,canonical)),[canonicalFingerprint]);
+ const draft=editor.draft,setDraft=(next:EventPlan)=>setEditor(current=>({...current,draft:next}));
  const canEdit=Boolean(profile&&hasPermission(profile,'EVENT_EDIT')&&(canonical.status!=='PUBLISHED'||hasPermission(profile,'EVENT_PUBLISH')));
  const priorLearning=canEdit?previousOccurrenceLearning(state,event):null;
- const save=async()=>{setSaving(true);setNotice('');setError('');try{await saveEventPlanConfirmed(draft,canonical);setNotice('Results saved. They remain attached to this event after refresh and re-login.');}catch(reason){setError(reason instanceof Error?reason.message:'Results were not saved.');}finally{setSaving(false)}};
- return <div style={{gridColumn:'1 / -1'}}><EventResultsPanel plan={draft} eventType={event.type} people={state.people} priorLearning={priorLearning} onChange={canEdit?setDraft:undefined} editable={canEdit}/>{canEdit?<div className="actions"><button className="btn primary" disabled={saving} onClick={()=>void save()}>{saving?'Saving…':'Save event results'}</button></div>:<p className="policy">You can view recorded results and debrief. Recording or changing them requires Event edit authority{canonical.status==='PUBLISHED'?' and Event publish authority':''}.</p>}{notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}</div>;
+ const save=async()=>{setSaving(true);setNotice('');setError('');try{await saveEventPlanConfirmed(draft,editor.baseline);setEditor({draft,baseline:draft,conflict:false});setNotice('Results saved. They remain attached to this event after refresh and re-login.');}catch(reason){setError(reason instanceof Error?reason.message:'Results were not saved.');}finally{setSaving(false)}};
+ return <div style={{gridColumn:'1 / -1'}}><EventResultsPanel plan={draft} eventType={event.type} people={state.people} priorLearning={priorLearning} onChange={canEdit?setDraft:undefined} editable={canEdit}/>{editor.conflict&&<p role="alert">This event changed elsewhere while you were editing. Your entries remain on screen; save will not overwrite the newer version.</p>}{canEdit?<div className="actions"><button className="btn primary" disabled={saving} onClick={()=>void save()}>{saving?'Saving…':'Save event results'}</button></div>:<p className="policy">You can view recorded results and debrief. Recording or changing them requires Event edit authority{canonical.status==='PUBLISHED'?' and Event publish authority':''}.</p>}{notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}</div>;
 }
 
 export default function EventCommandPage(){

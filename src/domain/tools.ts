@@ -86,6 +86,12 @@ export interface EventDepartmentWork{
   dependencyIds?:string[];
   dependencyImpact?:string;
   evidence?:string;
+  /** Short live-execution observation, separate from planning notes and event results. */
+  observation?:string;
+  observedAt?:string;
+  observedBy?:string;
+  /** Required context while the canonical action status is BLOCKED. */
+  blockedReason?:string;
 }
 export interface EventSuccessMeasure{
   id:string;
