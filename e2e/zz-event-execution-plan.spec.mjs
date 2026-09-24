@@ -9,7 +9,7 @@ test('event plan saves shared departmental execution and retains it after refres
  const read=async()=>{const r=await page.request.get('/api/shared/tools');expect(r.ok()).toBe(true);return r.json()};
  await page.goto('/tools/events');await expect.poll(async()=>Boolean((await read()).state)).toBe(true);
  const before=await read(),id='EVENT-E2E-MASTER-PLAN';
- const event={id,title:'Synthetic master plan',type:'EVENT',date:'2026-09-20',start:'19:00',end:'23:00',location:'Synthetic',owner:'Synthetic lead',status:'DRAFT',guestFacing:false};
+ const event={id,title:'Synthetic master plan',type:'EVENT',date:'2099-09-20',start:'19:00',end:'23:00',location:'Synthetic',owner:'Synthetic lead',status:'DRAFT',guestFacing:false};
  const seeded=await page.request.put('/api/shared/tools',{data:{expectedRevision:before.revision,state:{...before.state,calendarEvents:[...before.state.calendarEvents,event]}}});expect(seeded.ok(),await seeded.text()).toBe(true);
  await page.reload();await page.locator('.tool-toolbar-left select').selectOption(id);
  const briefHeadings=page.locator('[data-brief-section] > header h3');
@@ -35,7 +35,7 @@ test('event plan saves shared departmental execution and retains it after refres
  await action.getByLabel('Named action owner').fill('Synthetic capture owner');
  await action.getByLabel('Workstream',{exact:true}).fill('Content capture');
  await action.getByLabel('Workstream owner',{exact:true}).fill('Synthetic marketing lead');
- await action.getByLabel('Execution / handover deadline').fill('2026-09-21T10:00');
+ await action.getByLabel('Execution / handover deadline').fill('2099-09-20T18:00');
  await action.getByLabel('Evidence / asset location').fill('Synthetic asset folder');
  await editor.getByRole('button',{name:'Add departmental action'}).click();
  const second=editor.getByRole('article').nth(1);
@@ -72,7 +72,7 @@ test('event plan saves shared departmental execution and retains it after refres
  await expect(action.getByLabel('Required outcome')).toHaveValue('Capture and upload approved event assets');
  await expect(action.getByLabel('Workstream',{exact:true})).toHaveValue('Content capture');
  await expect(action.getByLabel('Workstream owner',{exact:true})).toHaveValue('Synthetic marketing lead');
- await expect(action.getByLabel('Execution / handover deadline')).toHaveValue('2026-09-21T10:00');
+ await expect(action.getByLabel('Execution / handover deadline')).toHaveValue('2099-09-20T18:00');
  await expect(second.getByRole('checkbox',{name:/Capture and upload approved event assets/})).toBeChecked();
  await page.setViewportSize({width:1440,height:1000});
  await action.scrollIntoViewIfNeeded();
@@ -114,6 +114,19 @@ test('event plan saves shared departmental execution and retains it after refres
  await expect(page.locator('[data-wave2-host] table tbody tr').first()).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.goto(`/operations/events/${id}`);
+ const readiness=page.getByRole('region',{name:'Execution readiness'}).last();
+ await expect(readiness).toContainText('NOT READY');
+ await expect(readiness).toContainText('Required actions');
+ await expect(readiness).toContainText('Live actions');
+ await expect(readiness).toContainText('Review uploaded assets');
+ const daySheet=page.getByRole('region',{name:'Event Day Sheet'});
+ await daySheet.getByLabel('Action owner for Review uploaded assets').fill('Synthetic review owner');
+ await daySheet.getByRole('button',{name:'Save action update'}).nth(1).click();
+ await expect(page.getByRole('status').filter({hasText:'Action update saved'})).toBeVisible();
+ await expect(readiness).toContainText('READY');
+ await page.reload();
+ await expect(page.getByRole('region',{name:'Execution readiness'}).last()).toContainText('READY');
+ await expect(page.getByRole('region',{name:'Event Day Sheet'}).getByText('Synthetic review owner')).toBeVisible();
  const context=page.getByRole('region',{name:'Event overview'});
  await expect(context).toContainText('Create a welcoming shared night');
  await expect(context).toContainText('A generic nightclub');
@@ -178,6 +191,8 @@ test('event plan saves shared departmental execution and retains it after refres
   await expect(reader.getByRole('region',{name:'Event overview'})).toContainText('40 guests');
   await expect(reader.getByRole('region',{name:'Event overview'}).locator('input,textarea,select,button')).toHaveCount(0);
   await expect(reader.getByRole('region',{name:'Master execution plan'})).toContainText('Synthetic capture owner');
+  await expect(reader.getByRole('region',{name:'Execution readiness'}).last()).toContainText('READY');
+  await expect(reader.getByLabel('Action owner for Review uploaded assets')).toHaveCount(0);
   await expect(reader.getByRole('region',{name:'Event results'})).toContainText('Rain reduced walk-ins');
   await expect(reader.getByRole('button',{name:'Save event results'})).toHaveCount(0);
   await expect(reader.getByRole('button',{name:'Add departmental action'})).toHaveCount(0);

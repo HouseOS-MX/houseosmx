@@ -30,7 +30,7 @@ export function eventLocalBounds(event:Pick<CalendarEvent,'date'|'start'|'end'>)
  return{start,end:`${endDate}T${event.end}`};
 }
 export function buildEventDaySheet(event:Pick<CalendarEvent,'date'|'start'|'end'>,plan:Pick<EventPlan,'departmentWork'>,clock=new Date()):DaySheetModel{
- const actions=plan.departmentWork||[],byId=new Map(actions.map(row=>[row.id,row])),nowLocal=mexicoCityMinute(clock),bounds=eventLocalBounds(event);
+ const actions=(plan.departmentWork||[]).filter(row=>row.executionRequired!==false),byId=new Map(actions.map(row=>[row.id,row])),nowLocal=mexicoCityMinute(clock),bounds=eventLocalBounds(event);
  const scheduled=actions.filter(row=>Boolean(row.scheduledAt&&scheduledPattern.test(row.scheduledAt))).sort((a,b)=>a.scheduledAt!.localeCompare(b.scheduledAt!)||a.id.localeCompare(b.id));
  const unfinishedDue=scheduled.filter(row=>row.status==='OPEN'&&!(row.dependencyIds||[]).some(id=>byId.get(id)?.status!=='DONE')&&row.scheduledAt!<=nowLocal);
  const activeTime=(!bounds||nowLocal<=bounds.end)&&unfinishedDue.length?unfinishedDue[unfinishedDue.length-1].scheduledAt:undefined;

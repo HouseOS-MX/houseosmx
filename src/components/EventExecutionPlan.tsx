@@ -2,6 +2,8 @@
 import React,{useState} from 'react';
 import type {EventPlan,EventDepartmentWork,EventMeasurementScope,EventPopulationBasis,EventRevenueBasis} from '@/domain/tools';
 import {eventDepartments,eventPhases,labelBasis,unresolvedDependencies,updatePlanningMeasure} from '@/domain/event-execution-plan';
+import {eventExecutionReadiness} from '@/domain/event-action-readiness';
+import {EventExecutionReadinessSummary} from '@/components/EventExecutionReadiness';
 
 const phases={BEFORE:'Before',DURING:'During',AFTER:'After'};
 export function EventPlanningTargets({plan,onChange}:{plan:EventPlan;onChange?:(plan:EventPlan)=>void}){
@@ -30,7 +32,7 @@ export function EventPlanningTargets({plan,onChange}:{plan:EventPlan;onChange?:(
 export function EventExecutionPlan({plan,onChange}:{plan:EventPlan;onChange?:(plan:EventPlan)=>void}){
  const [department,setDepartment]=useState('All'),[phase,setPhase]=useState('All'),[chronological,setChronological]=useState(false);
  const [newActionId,setNewActionId]=useState<string|null>(null);
- const rows=plan.departmentWork||[],editable=Boolean(onChange);
+ const rows=plan.departmentWork||[],editable=Boolean(onChange),readiness=eventExecutionReadiness(rows,rows);
  const addAction=()=>{
   if(!onChange)return;
   const id=crypto.randomUUID();
@@ -43,6 +45,7 @@ export function EventExecutionPlan({plan,onChange}:{plan:EventPlan;onChange?:(pl
  if(chronological)visible.sort((a,b)=>(a.scheduledAt||'9999').localeCompare(b.scheduledAt||'9999'));
  return <section aria-label="Master execution plan" className="event-execution-plan">
   <h3>Master execution plan</h3><p>One event owner; named responsibility for each workstream and action. Times are Mexico City calendar times. Undated actions remain unscheduled.</p>
+  <EventExecutionReadinessSummary readiness={readiness}/>
   <div className="event-plan-filters"><label>Department view<select value={department} onChange={e=>setDepartment(e.target.value)}><option>All</option>{eventDepartments.filter(d=>d!=='All').map(d=><option key={d}>{d}</option>)}</select></label><label>Phase view<select value={phase} onChange={e=>setPhase(e.target.value)}><option>All</option>{eventPhases.map(p=><option key={p} value={p}>{phases[p]}</option>)}</select></label><label><input type="checkbox" checked={chronological} onChange={e=>setChronological(e.target.checked)}/>Run of show · chronological</label></div>
   {editable&&<><button type="button" className="btn" onClick={addAction}>Add departmental action</button><p className="policy">Edit the action fields below, then save the plan using the controls above. New actions are not saved until you save the plan.</p></>}
   {!visible.length&&<p>No actions in this view. No completion or readiness is inferred.</p>}
@@ -52,6 +55,8 @@ export function EventExecutionPlan({plan,onChange}:{plan:EventPlan;onChange?:(pl
     <label>Department<select aria-label="Department" value={row.department} onChange={e=>changeRow(row.id,{department:e.target.value as EventDepartmentWork['department']})}>{eventDepartments.map(d=><option key={d}>{d}</option>)}</select></label>
     <label>Phase<select aria-label="Phase" value={row.phase||''} onChange={e=>changeRow(row.id,{phase:e.target.value as EventDepartmentWork['phase']||undefined})}><option value="">Not set</option>{eventPhases.map(p=><option key={p} value={p}>{phases[p]}</option>)}</select></label>
     <label>Named action owner<input value={row.owner||''} onChange={e=>changeRow(row.id,{owner:e.target.value})}/></label>
+    <label><input type="checkbox" checked={row.executionRequired!==false} onChange={e=>changeRow(row.id,{executionRequired:e.target.checked,executionExclusionReason:e.target.checked?undefined:row.executionExclusionReason})}/>Required in live execution</label>
+    {row.executionRequired===false&&<label>Execution exclusion reason<input value={row.executionExclusionReason||''} onChange={e=>changeRow(row.id,{executionExclusionReason:e.target.value})} placeholder="Why is this approved item not executable?"/></label>}
     <label>Workstream<input placeholder="Content capture, closing, suppliers…" value={row.workstream||''} onChange={e=>changeRow(row.id,{workstream:e.target.value})}/></label>
     <label>Workstream owner<input value={row.workstreamOwner||''} onChange={e=>changeRow(row.id,{workstreamOwner:e.target.value})}/></label>
     <label>Execution / handover deadline · CDMX<input type="datetime-local" value={row.scheduledAt||''} onChange={e=>changeRow(row.id,{scheduledAt:e.target.value||undefined})}/></label>
@@ -59,7 +64,7 @@ export function EventExecutionPlan({plan,onChange}:{plan:EventPlan;onChange?:(pl
     <label>Evidence / asset location<input value={row.evidence||''} onChange={e=>changeRow(row.id,{evidence:e.target.value})}/></label>
     <label>Blocker / note<input value={row.note||''} onChange={e=>changeRow(row.id,{note:e.target.value})}/></label>
     <label>Affected work / guest promise<input value={row.dependencyImpact||''} onChange={e=>changeRow(row.id,{dependencyImpact:e.target.value})}/></label>
-   </div>:<><h4>{row.task}</h4><p>{row.department} · {row.phase?phases[row.phase]:'Phase not set'} · {row.status}</p><p>Action owner: {row.owner||'Unassigned'} · Workstream: {row.workstream||'Not set'} · Workstream owner: {row.workstreamOwner||'Unassigned'}</p><p>{row.scheduledAt?`${row.scheduledAt.replace('T',' ')} CDMX`:row.daysBefore!==undefined?`Legacy timing: ${row.daysBefore} days before event`:'Unscheduled'}</p><p>Evidence: {row.evidence||'Not recorded'} · {row.note}</p>{row.dependencyImpact&&<p>Affected work / promise: {row.dependencyImpact}</p>}</>}
+   </div>:<><h4>{row.task}</h4><p>{row.department} · {row.phase?phases[row.phase]:'Phase not set'} · {row.status}</p><p>Action owner: {row.owner||'Unassigned'} · Workstream: {row.workstream||'Not set'} · Workstream owner: {row.workstreamOwner||'Unassigned'}</p><p>{row.executionRequired===false?`Excluded from live execution: ${row.executionExclusionReason||'Reason not recorded'}`:'Required in live execution'}</p><p>{row.scheduledAt?`${row.scheduledAt.replace('T',' ')} CDMX`:row.daysBefore!==undefined?`Legacy timing: ${row.daysBefore} days before event`:'Unscheduled'}</p><p>Evidence: {row.evidence||'Not recorded'} · {row.note}</p>{row.dependencyImpact&&<p>Affected work / guest promise: {row.dependencyImpact}</p>}</>}
    <div><strong>Supporting departments:</strong>{editable?eventDepartments.filter(d=>d!=='All'&&d!==row.department).map(d=><label className="event-plan-dependency" key={d}><input type="checkbox" checked={row.supportingDepartments?.includes(d)||false} onChange={e=>changeRow(row.id,{supportingDepartments:e.target.checked?[...(row.supportingDepartments||[]),d]:(row.supportingDepartments||[]).filter(v=>v!==d)})}/>{d}</label>):<p>{row.supportingDepartments?.join(', ')||'None recorded'}</p>}</div>
    <div><strong>Depends on:</strong>{editable?rows.filter(r=>r.id!==row.id).map(other=><label className="event-plan-dependency" key={other.id}><input type="checkbox" checked={row.dependencyIds?.includes(other.id)||false} onChange={e=>changeRow(row.id,{dependencyIds:e.target.checked?[...(row.dependencyIds||[]),other.id]:(row.dependencyIds||[]).filter(id=>id!==other.id)})}/>{other.task} · {other.owner||'Unassigned'} · {other.status}</label>):<p>{(row.dependencyIds||[]).map(id=>rows.find(r=>r.id===id)?.task||'Missing action').join('; ')||'None recorded'}</p>}</div>
    {pending.length>0&&<p role="status">Dependency not complete: {pending.map(id=>rows.find(r=>r.id===id)?.task||'Missing action').join('; ')}. {row.status==='DONE'?'Recorded DONE does not establish dependent readiness.':''}</p>}
