@@ -105,6 +105,22 @@ export async function terminalizeRequirements(requirements:Requirement[],input:{
  return requirements.map(row=>({...row,status:"VERIFIED" as const,verification,updatedAt:input.closedAt,satisfiedAt:input.closedAt}));
 }
 
+export async function supersedeRequirements(requirements:Requirement[],input:{terminalizedAt:string}){
+ if(!requirements.length)return[] as Requirement[];
+ if(remoteConfig()){
+  const updated:Requirement[]=[];
+  for(let index=0;index<requirements.length;index+=100){
+   const batch=requirements.slice(index,index+100),ids=batch.map(row=>row.id).join(",");
+   const rows=await remoteRequest<RequirementRow[]>(`houseos_requirements?id=in.(${ids})&status=not.in.(VERIFIED,CANCELLED,SUPERSEDED)`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({status:"SUPERSEDED",updated_at:input.terminalizedAt})});
+   updated.push(...rows.map(requirementFromRow));
+  }
+  return updated;
+ }
+ const db=localDb(),update=db.prepare("UPDATE houseos_requirements SET status='SUPERSEDED',updated_at=? WHERE id=? AND status NOT IN ('VERIFIED','CANCELLED','SUPERSEDED')");
+ db.exec("BEGIN IMMEDIATE");try{for(const row of requirements)update.run(input.terminalizedAt,row.id);db.exec("COMMIT")}catch(error){db.exec("ROLLBACK");throw error}
+ return requirements.map(row=>({...row,status:"SUPERSEDED" as const,updatedAt:input.terminalizedAt}));
+}
+
 export async function appendOperationalEvents(inputs:Array<Omit<OperationalEvent,"id"|"occurredAt">&{id?:string;occurredAt?:string}>){
  const events=inputs.map(input=>({id:input.id||randomUUID(),occurredAt:input.occurredAt||new Date().toISOString(),propertyId:input.propertyId,eventType:input.eventType,source:input.source,sourceRef:input.sourceRef,entityType:input.entityType,entityId:input.entityId,requirementId:input.requirementId,personId:input.personId,actor:input.actor,correlationId:input.correlationId,payload:input.payload} satisfies OperationalEvent));
  if(!events.length)return events;
@@ -115,3 +131,4 @@ export async function appendOperationalEvents(inputs:Array<Omit<OperationalEvent
 
 function eventFromRow(row:EventRow):OperationalEvent{return{id:row.id,occurredAt:row.occurred_at,propertyId:row.property_id,eventType:row.event_type,source:row.source,sourceRef:row.source_ref||undefined,entityType:row.entity_type,entityId:row.entity_id,requirementId:row.requirement_id||undefined,personId:row.person_id||undefined,actor:row.actor,correlationId:row.correlation_id||undefined,payload:json(row.payload_json,{})};}
 export async function listOperationalEvents(input:{requirementId?:string;entityType?:string;entityId?:string;personId?:string;limit?:number}={}){const limit=Math.max(1,Math.min(1000,input.limit??250));if(remoteConfig()){const filters=["select=*",input.requirementId?`requirement_id=eq.${encodeURIComponent(input.requirementId)}`:"",input.entityType?`entity_type=eq.${encodeURIComponent(input.entityType)}`:"",input.entityId?`entity_id=eq.${encodeURIComponent(input.entityId)}`:"",input.personId?`person_id=eq.${encodeURIComponent(input.personId)}`:"","order=occurred_at.desc",`limit=${limit}`].filter(Boolean).join("&");return (await remoteRequest<EventRow[]>(`houseos_operational_events?${filters}`)).map(eventFromRow);}const where:string[]=[];const args:string[]=[];for(const [column,value] of [["requirement_id",input.requirementId],["entity_type",input.entityType],["entity_id",input.entityId],["person_id",input.personId]] as const){if(value){where.push(`${column}=?`);args.push(value)}}const rows=localDb().prepare(`SELECT * FROM houseos_operational_events${where.length?` WHERE ${where.join(" AND ")}`:""} ORDER BY occurred_at DESC LIMIT ${limit}`).all(...args) as unknown as EventRow[];return rows.map(eventFromRow);}
+

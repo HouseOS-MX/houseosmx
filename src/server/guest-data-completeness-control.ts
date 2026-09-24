@@ -4,6 +4,7 @@ import {requirementKey} from "@/domain/requirement";
 import type {CloudbedsGuestIntelligence,GuestNationalitySummary} from "@/server/cloudbeds-guest-intelligence";
 import {getCanonicalCloudbedsGuests,getCanonicalCloudbedsNationalities,getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {appendOperationalEvent,getRequirementByKey,upsertRequirement} from "@/server/binding-store";
+import {autoRolloverDatedRequirementControls} from "@/server/dated-requirement-control-rollover";
 
 const PROPERTY_ID="8335835769864192";
 const CONTROL_PREFIX="guest-data-completeness";
@@ -132,7 +133,7 @@ export async function syncGuestDataCompletenessControl(input:{date:string;covera
   const key=requirementKey({propertyId:PROPERTY_ID,source:"SYSTEM",sourceRef,subjectType:"HOUSE",subjectId:sourceRef});
   const existing=await getRequirementByKey(key);
   const next=buildGuestDataCompletenessRequirement(input.date,input.coverage,existing);
-  if(!next)return{active:false,status:"VERIFIED",requirementId:null,targetMissing:0,coverage:input.coverage};
+  if(!next){await autoRolloverDatedRequirementControls({operatingDate:input.date,actor:"SYSTEM · Guest data completeness rollover",successorEvidence:`Authoritative guest-data completeness source state evaluated for ${input.date}; no Requirement was required.`});return{active:false,status:"VERIFIED",requirementId:null,targetMissing:0,coverage:input.coverage};}
   const changed=!existing||existing.status!==next.status||existing.observation!==next.observation||existing.assignedPersonId!==next.assignedPersonId;
   const saved=changed?await upsertRequirement(next):existing;
   if(changed&&saved){
@@ -159,6 +160,7 @@ export async function syncGuestDataCompletenessControl(input:{date:string;covera
       },
     });
   }
+  await autoRolloverDatedRequirementControls({operatingDate:input.date,actor:"SYSTEM · Guest data completeness rollover",successorEvidence:`Current guest-data completeness Requirement ${saved?.id||sourceRef} established for ${input.date}.`});
   return{active:saved?.status!=="VERIFIED",status:saved?.status==="VERIFIED"?"VERIFIED":"OPEN",requirementId:saved?.id||null,targetMissing:0,coverage:input.coverage};
 }
 
@@ -171,3 +173,4 @@ export async function refreshGuestDataCompletenessControl(force=false):Promise<G
   const coverage=calculateGuestDataCoverage({guests:guests.data.guests,nationalities:nationality.data.nationalities,expectedGuests:today.data.counts.inHouseGuests,serviceDate:today.data.date});
   return syncGuestDataCompletenessControl({date:today.data.date,coverage});
 }
+
