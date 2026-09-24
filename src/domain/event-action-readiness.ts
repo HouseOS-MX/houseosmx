@@ -16,6 +16,7 @@ export interface EventExecutionReadiness{
 }
 
 export function eventActionKey(row:Pick<EventDepartmentWork,'id'|'sourceActionId'>){return row.sourceActionId?.trim()||row.id}
+export function legacyEventActionKey(row:Pick<EventDepartmentWork,'department'|'task'>){return `${row.department}\u0000${row.task}`}
 export function approvedEventActions(state:Pick<ToolsState,'standards'>,plan:EventPlan){
  if(plan.activityStandardId&&plan.activityStandardVersion){
   const standard=state.standards.find(row=>row.id===plan.activityStandardId&&row.version===plan.activityStandardVersion&&row.status==='PUBLISHED'&&row.activityDefinition);
@@ -24,10 +25,13 @@ export function approvedEventActions(state:Pick<ToolsState,'standards'>,plan:Eve
  return plan.departmentWork||[];
 }
 export function eventExecutionReadiness(approved:EventDepartmentWork[],live:EventDepartmentWork[]):EventExecutionReadiness{
- const liveRequired=live.filter(row=>row.executionRequired!==false),liveByKey=new Map(liveRequired.map(row=>[eventActionKey(row),row]));
+ const liveRequired=live.filter(row=>row.executionRequired!==false),available=new Set(liveRequired);
  const assessments:EventActionAssessment[]=approved.map(source=>{
   if(source.executionRequired===false)return{source,classification:'EXCLUDED_WITH_REASON' as const,reason:source.executionExclusionReason?.trim()||'No exclusion reason recorded'};
-  const present=liveByKey.get(eventActionKey(source));
+  const sourceActionId=eventActionKey(source);
+  const present=liveRequired.find(row=>available.has(row)&&row.sourceActionId?.trim()===sourceActionId)
+   ||liveRequired.find(row=>available.has(row)&&!row.sourceActionId?.trim()&&legacyEventActionKey(row)===legacyEventActionKey(source));
+  if(present)available.delete(present);
   return present?{source,live:present,classification:'PRESENT' as const}:{source,classification:'MISSING' as const};
  });
  const requiredActions=assessments.filter(row=>row.classification!=='EXCLUDED_WITH_REASON').length;
