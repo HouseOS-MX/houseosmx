@@ -35,6 +35,7 @@ type CanonicalOptions<T>={
   staleIfErrorMs?:number;
   force?:boolean;
   serviceDate?:(value:T)=>string|null;
+  reconcile?:(previous:T|null,next:T)=>T;
   loader:()=>Promise<T>;
 };
 
@@ -61,7 +62,8 @@ export async function getCanonicalData<T>(options:CanonicalOptions<T>):Promise<C
 
   const refresh=(async():Promise<CanonicalResult<T>>=>{let attempts=0;
   try{
-    const value=await withRetry(async()=>{attempts+=1;return options.loader();},{attempts:3,baseDelayMs:180,maxDelayMs:1400});
+    const loaded=await withRetry(async()=>{attempts+=1;return options.loader();},{attempts:3,baseDelayMs:180,maxDelayMs:1400});
+    const value=options.reconcile?options.reconcile(cached?.data??null,loaded):loaded;
     const syncedAt=new Date().toISOString();
     const next:StoredCanonical<T>={schemaVersion:1,domain:options.domain,source:options.source,propertyId:options.propertyId,syncedAt,serviceDate:options.serviceDate?.(value)??null,data:value,attempts};
     let expected=current?.revision||0;
