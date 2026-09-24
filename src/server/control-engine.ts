@@ -39,7 +39,8 @@ const developmentActive=async(input:Requirement[],mode:OperatingMode,operatingDa
     const canonical=await getCanonicalCloudbedsGuests();
     if(canonical.data.date===operatingDate)for(const row of birthdayPreparationCandidates(canonical.data.date,canonical.data))birthdayRefs.add(birthdayPreparationSourceRef(row.birthdayDate,row.reservationID,row.guestID));
   }
-  return currentRequirementProjection(input,mode,operatingDate,new Set(queue&&queue.date===operatingDate?[...queue.turnover,...queue.arrivalReadiness].map(cloudbedsRequirementSourceRef):[]),((house as Partial<import("@/domain/types").RuntimeState>|null)?.guestCases??[]),birthdayRefs);
+  const cloudbedsRefs=queue&&queue.date===operatingDate?new Set([...queue.turnover,...queue.arrivalReadiness].map(cloudbedsRequirementSourceRef)):null;
+  return currentRequirementProjection(input,mode,operatingDate,cloudbedsRefs,((house as Partial<import("@/domain/types").RuntimeState>|null)?.guestCases??[]),birthdayRefs);
 };
 const unconfirmedCoverage=(requirement:Requirement):RequirementCoverage=>({state:"COVERAGE_UNCONFIRMED",reason:`${requirement.ownerFunction} coverage was not evaluated.`,onShiftPersonIds:[],assignedPersonId:requirement.assignedPersonId||null,confirmed:false});
 const safeCloudbedsQueue=async()=>{try{return await getCloudbedsOperationsQueue();}catch{return null;}};

@@ -5,6 +5,8 @@ import {readPreviewBirthdayHorizon,readPreviewGuestConfig} from "@/server/previe
 import {getBirthdayPartyContexts,type BirthdayPartyContext} from "@/server/cloudbeds-travel-party";
 import {getRetainedControlQueue} from "@/server/control-engine";
 import {getThreeSOverview} from "@/server/three-s-read";
+import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
+import {projectDailyBriefExceptions} from "@/domain/daily-brief-exceptions";
 import {normalizeGuestMomentState,type GuestMomentState} from "@/domain/guest-moments";
 import type {CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import type {CalendarEvent,ScheduleAssignment,ToolsState} from "@/domain/tools";
@@ -118,17 +120,13 @@ function coverageFor(date:string,tools:Partial<ToolsState>){
 }
 
 async function exceptionsFor():Promise<PublishedException[]>{
- const [threeS,control]=await Promise.all([getThreeSOverview(),getRetainedControlQueue()]);
- const out:PublishedException[]=[];
- for(const signal of threeS.signals){
-  if(signal.severity!=="ATTENTION"&&signal.severity!=="CRITICAL"&&signal.polarity!=="STRENGTH")continue;
-  out.push({id:signal.id,kind:"SIGNAL",title:signal.title,summary:signal.summary,owner:null,deadline:null});
- }
- for(const item of control.items){
-  if(item.priority!=="CRITICAL"&&item.priority!=="HIGH"&&item.escalation.level==="NONE")continue;
-  out.push({id:item.id,kind:"CONTROL",title:item.observation,summary:item.requiredOutcome||null,owner:item.owner||null,deadline:item.deadline||null});
- }
- return out.slice(0,8);
+ const [threeS,control,cloudbeds]=await Promise.all([getThreeSOverview(),getRetainedControlQueue(),getCloudbedsOperationsQueue()]);
+ return projectDailyBriefExceptions({signals:threeS.signals,controls:control.items,cloudbedsWork:[...cloudbeds.turnover,...cloudbeds.arrivalReadiness]});
+}
+
+export async function withCurrentDailyBriefExceptions(brief:PublishedDailyHouseBrief){
+ const exceptions=await exceptionsFor();
+ return{...brief,data:{...brief.data,exceptions}};
 }
 
 async function guestsFor(date:string,base:DailyBriefGuestData|null):Promise<PublishedGuestData|null>{
