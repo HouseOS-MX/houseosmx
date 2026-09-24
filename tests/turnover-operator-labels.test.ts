@@ -22,6 +22,7 @@ describe('canonical turnover operator labels',()=>{
  });
  it('keeps unresolved reconciliation explicit and does not invent a room',()=>{
   expect(candidate({kind:'RECONCILE',houseRoomId:null,houseRoomNumber:null,houseRoomName:null,bedNumber:null,mappingConfidence:'UNMAPPED'}).observation).toBe('Unmapped Cloudbeds unit · opaque-unit');
+  expect(candidate({kind:'RECONCILE',mappingConfidence:'EXACT_LABEL'}).observation).toBe('Current occupant state unresolved · 03 · Ceiba · Bed 2');
  });
  it('retains room-move provenance and the same canonical requirement key',()=>{
   expect(candidate({readinessReason:'ROOM_MOVE'}).observation).toBe('ROOM MOVE · TURNOVER · 03 · Ceiba · Bed 2');
