@@ -7,7 +7,7 @@ const booking=(rooms:unknown[],extra:Record<string,unknown>={})=>({reservationID
 describe("room-scoped Overview activity",()=>{
  it("counts today's two segments, not four assignments in a split booking",()=>{
   const b=booking([room("old1",{roomCheckIn:"2026-09-14",roomCheckOut:today,roomStatus:"checked_out"}),room("old2",{roomCheckIn:"2026-09-14",roomCheckOut:today,roomStatus:"checked_out"}),room("new1"),room("new2")]);
-  expect(cloudbedsActivity(today,[b],[b],[b])).toEqual({arrivalUnits:2,pendingArrivalUnits:2,departureUnits:2,pendingDepartureUnits:0,inHouseUnits:0,inHouseGuests:0});
+  expect(cloudbedsActivity(today,[b],[b],[b])).toMatchObject({arrivalGuests:2,pendingArrivalGuests:2,departureGuests:2,pendingDepartureGuests:0,arrivalUnits:2,pendingArrivalUnits:2,departureUnits:2,pendingDepartureUnits:0,inHouseUnits:0,inHouseGuests:0});
  });
  it("does not suppress pending rooms when the parent is checked in",()=>{
   const b=booking([room("one",{roomStatus:"in_house"}),room("two")]);
@@ -43,9 +43,42 @@ describe("room-scoped Overview activity",()=>{
   expect(cloudbedsActivity(today,[],[],[booking([room("a",{roomStatus:"in_house",children:undefined})],{numberOfGuests:9})])).toMatchObject({inHouseUnits:1,inHouseGuests:null});
  });
  it("preserves genuine zero and excludes cancelled/no-show bookings",()=>{
-  expect(cloudbedsActivity(today,[booking([room("a")],{status:"no_show"})],[],[])).toEqual({arrivalUnits:0,pendingArrivalUnits:0,departureUnits:0,pendingDepartureUnits:0,inHouseUnits:0,inHouseGuests:0});
+  expect(cloudbedsActivity(today,[booking([room("a")],{status:"no_show"})],[],[])).toMatchObject({arrivalGuests:0,pendingArrivalGuests:0,departureGuests:0,pendingDepartureGuests:0,arrivalUnits:0,pendingArrivalUnits:0,departureUnits:0,pendingDepartureUnits:0,inHouseUnits:0,inHouseGuests:0});
  });
  it("invalid service dates cannot manufacture zero",()=>expect(cloudbedsActivity("bad",[],[],[]).arrivalUnits).toBeNull());
+
+ it("reconciles the reported Sep 23 guest population without mistaking accommodation segments for people",()=>{
+  const serviceDate="2026-09-23";
+  const segment=(id:string,state:string,guests:number,extra:Record<string,unknown>={})=>room(id,{roomCheckIn:serviceDate,roomCheckOut:serviceDate,roomStatus:state,adults:String(guests),children:"0",...extra});
+  const arrivalRows=[
+   booking([segment("ARRIVED-GROUP","in_house",8,{roomCheckOut:"2026-09-24"})],{reservationID:"ARRIVED-GROUP"}),
+   ...Array.from({length:16},(_,index)=>booking([segment(`ARR-PENDING-${index}`,"not_checked_in",1,{roomCheckOut:"2026-09-24"})],{reservationID:`ARR-PENDING-${index}`})),
+  ];
+  const departureRows=[
+   booking([segment("DEP-GROUP","checked_out",6,{roomCheckIn:"2026-09-20"})],{reservationID:"DEP-GROUP"}),
+   booking([segment("DEP-SINGLE-A","checked_out",1,{roomCheckIn:"2026-09-20"})],{reservationID:"DEP-SINGLE-A"}),
+   booking([segment("DEP-SINGLE-B","checked_out",1,{roomCheckIn:"2026-09-20"})],{reservationID:"DEP-SINGLE-B"}),
+   ...Array.from({length:22},(_,index)=>booking([segment(`DEP-PENDING-${index}`,"in_house",1,{roomCheckIn:"2026-09-20"})],{reservationID:`DEP-PENDING-${index}`})),
+  ];
+  const inHouseRows=[
+   ...departureRows.slice(3),
+   booking([segment("EXT-CONTINUATION","in_house",1,{roomID:"DEP-PENDING-0",roomCheckIn:serviceDate,roomCheckOut:"2026-09-24"})],{reservationID:"EXTENSION-NEW-RESERVATION"}),
+  ];
+  const result=cloudbedsActivity(serviceDate,arrivalRows,departureRows,inHouseRows);
+  expect(result).toMatchObject({arrivalGuests:24,pendingArrivalGuests:16,arrivalUnits:17,pendingArrivalUnits:16,departureGuests:30,pendingDepartureGuests:21,departureUnits:25,pendingDepartureUnits:21,extendedDepartureGuests:1,extendedDepartureUnits:1});
+ });
+
+ it("keeps unassigned segments in the population and makes the exception visible",()=>{
+  const result=cloudbedsActivity(today,[booking([room("unassigned",{roomID:null,adults:"2"})])],[],[]);
+  expect(result).toMatchObject({arrivalGuests:2,arrivalUnits:1,diagnostics:{arrivals:{state:"COMPLETE",unassignedUnits:1,unresolvedRecords:0}}});
+ });
+
+ it("makes incomplete guest evidence unavailable and reports the unresolved record",()=>{
+  const result=cloudbedsActivity(today,[booking([room("missing-guests",{adults:undefined})])],[],[]);
+  expect(result.arrivalGuests).toBeNull();
+  expect(result.arrivalUnits).toBe(1);
+  expect(result.diagnostics.arrivals).toMatchObject({state:"INCOMPLETE",unresolvedRecords:1});
+ });
 });
 
 describe("existing Cloudbeds request integration",()=>{
@@ -60,7 +93,7 @@ describe("existing Cloudbeds request integration",()=>{
  it("projects existing responses without extra requests or changing legacy action populations",async()=>{
   const b=booking([room("past",{roomCheckIn:"2026-09-14",roomCheckOut:today,roomStatus:"checked_out"}),room("new")],{startDate:"2026-09-14",endDate:"2026-09-20"});
   const fetch=mockSource({success:true,data:[b]});const result=await getCloudbedsTodaySnapshot();
-  expect(result.activity).toMatchObject({arrivalUnits:1,pendingArrivalUnits:1,departureUnits:1,pendingDepartureUnits:0});
+  expect(result.activity).toMatchObject({arrivalGuests:1,pendingArrivalGuests:1,departureGuests:1,pendingDepartureGuests:0,arrivalUnits:1,pendingArrivalUnits:1,departureUnits:1,pendingDepartureUnits:0});
   expect(result.counts.arrivals).toBe(1);expect(result.counts.arrivalUnits).toBe(2);expect(result.arrivals[0].occupiedUnits).toBe(2);
   expect(fetch).toHaveBeenCalledTimes(6);
   expect(fetch.mock.calls.filter(([url])=>url.pathname.endsWith("getReservations"))).toHaveLength(3);
