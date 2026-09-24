@@ -25,7 +25,10 @@ export interface RosterPerson{
 export interface ScheduleAssignment{
   id:string; date:string; function:ToolFunction; position:string; person:string; personId?:string; start:string; end:string; location:string; activityId?:string; notes?:string; status:ToolStatus;
 }
-export interface SchedulePublication{weekStart:string;status:ToolStatus;publishedAt?:string;publishedBy?:string;}
+export interface SchedulePublication{
+  weekStart:string;status:ToolStatus;publishedAt?:string;publishedBy?:string;
+  warningOverrideAt?:string;warningOverrideBy?:string;warningCount?:number;
+}
 export type SpecialDateKind="HOLIDAY"|"CULTURAL"|"LOCAL_EVENT"|"DEMAND_PERIOD";
 export type DemandLevel="ELEVATED"|"HIGH"|"PEAK";
 export type EventBriefArchiveReason="DUPLICATE_CREATED_BY_MISTAKE"|"CANCELLED"|"SUPERSEDED"|"OTHER";
