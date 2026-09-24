@@ -26,6 +26,7 @@ it('reads every page: Sep 7 10105/115/196, Sep 5 345, previous revenues unchange
  expect(calls.some(u=>u.pathname.endsWith('parrot_orders_history')&&u.searchParams.get('offset')==='1000')).toBe(true);
  expect(calls.some(u=>u.pathname.endsWith('parrot_order_items_history')&&u.searchParams.get('offset')==='1500')).toBe(true);
  expect(calls.every(u=>u.searchParams.get('order')?.includes('uuid')||u.searchParams.get('order')?.includes('id.desc'))).toBe(true);
+ const orderSelect=calls.find(u=>u.pathname.endsWith('parrot_orders_history'))?.searchParams.get('select')||'';expect(orderSelect).toContain('gross_total:raw->>totalPrice');expect(orderSelect.split(',')).not.toContain('raw');
 });
 it('ignores old COMPLETE cache and intraday daily cache when full-day sync is absent',async()=>{
  data.syncs=data.syncs.filter(s=>s.sync_date!=='2026-09-07');

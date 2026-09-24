@@ -28,12 +28,12 @@ describe("Weekly Revenue Performance policy",()=>{
   });
 });
 
-const mocks=vi.hoisted(()=>({docs:new Map<string,any>(),archive:new Map<string,any>(),report:null as any,week:null as any}));
+const mocks=vi.hoisted(()=>({docs:new Map<string,any>(),archive:new Map<string,any>(),report:null as any,reportError:null as Error|null,week:null as any,archiveReads:0}));
 vi.mock("@/server/access-control",()=>({userHasPermissionResolved:async()=>true}));
-vi.mock("@/server/canonical-data",()=>({readCanonicalData:async(domain:string)=>mocks.docs.get(domain)??null}));
-vi.mock("@/server/cloudbeds-reporting-revenue",()=>({getCloudbedsRevenueReporting:async()=>mocks.report}));
+vi.mock("@/server/canonical-data",()=>({readCanonicalDataMany:async(domains:string[])=>new Map(domains.flatMap(domain=>mocks.docs.has(domain)?[[domain,mocks.docs.get(domain)]]:[]))}));
+vi.mock("@/server/cloudbeds-reporting-revenue",()=>({getCloudbedsRevenueReporting:async()=>{if(mocks.reportError)throw mocks.reportError;return mocks.report}}));
 vi.mock("@/server/parrot-week-fast",()=>({getFastParrotWeekSnapshot:async()=>mocks.week}));
-vi.mock("@/server/parrot-history-read",()=>({getArchivedParrotDays:async()=>mocks.archive}));
+vi.mock("@/server/parrot-history-read",()=>({getArchivedParrotDays:async()=>{mocks.archiveReads++;return mocks.archive}}));
 
 import {getOverviewFinancialPulse} from "@/server/overview-financial-pulse";
 
@@ -43,7 +43,7 @@ const weekSnapshot=(today:string)=>({week:{monday:"2026-09-14",sunday:"2026-09-2
 
 describe("Weekly Revenue Performance canonical integration",()=>{
   beforeEach(()=>{
-    vi.useFakeTimers();vi.setSystemTime(new Date("2026-09-16T18:00:00.000Z"));mocks.docs.clear();mocks.archive.clear();
+    vi.useFakeTimers();vi.setSystemTime(new Date("2026-09-16T18:00:00.000Z"));mocks.docs.clear();mocks.archive.clear();mocks.reportError=null;mocks.archiveReads=0;
     mocks.report={status:"LIVE",today:{roomRevenue:3000},monthToDate:{roomRevenue:30_000}};mocks.week=weekSnapshot("2026-09-16");
     mocks.docs.set("financial-daily-2026-09-14",daily("2026-09-14",100));mocks.docs.set("financial-daily-2026-09-15",daily("2026-09-15",100));
     mocks.docs.set("financial-daily-2025-09-15",daily("2025-09-15",80));mocks.docs.set("financial-daily-2025-09-16",daily("2025-09-16",120));
@@ -58,6 +58,7 @@ describe("Weekly Revenue Performance canonical integration",()=>{
     expect(weekly.bar).toMatchObject({state:"WATCH",percent:95,currentRevenue:190,comparisonRevenue:200,currentDates:["2026-09-14","2026-09-15"],comparisonDates:["2026-09-07","2026-09-08"]});
     expect(weekly).toMatchObject({state:"WATCH",provisional:{date:"2026-09-16",bedRevenue:3000,barRevenue:700}});
     expect(weekly.bed.currentDates).not.toContain("2026-09-16");expect(weekly.bar.currentDates).not.toContain("2026-09-16");
+    expect(mocks.archiveReads).toBe(1);
   });
 
   it("withholds overall status when one Parrot archive date is incomplete",async()=>{
@@ -70,6 +71,13 @@ describe("Weekly Revenue Performance canonical integration",()=>{
     vi.setSystemTime(new Date("2026-09-14T18:00:00.000Z"));mocks.week=weekSnapshot("2026-09-14");
     const weekly=(await getOverviewFinancialPulse({} as any)).weeklyRevenuePerformance;
     expect(weekly.week.completedDays).toBe(0);expect(weekly.state).toBe("NOT_ESTABLISHED");expect(weekly.provisional).toMatchObject({bedRevenue:3000,barRevenue:700});
+  });
+
+  it("returns truthful Bar data when the independent Bed section fails",async()=>{
+    mocks.reportError=new Error("Cloudbeds unavailable");const result=await getOverviewFinancialPulse({} as any);
+    expect(result.bed).toMatchObject({available:true,periods:[],reason:"Cloudbeds unavailable"});
+    expect(result.bar.available).toBe(true);expect(result.bar.periods.find(period=>period.key==="TODAY")).toMatchObject({amount:700,state:"LIVE"});
+    expect(result.weeklyRevenuePerformance.provisional).toMatchObject({bedRevenue:null,bedState:"UNAVAILABLE",barRevenue:700});
   });
 
   afterEach(()=>vi.useRealTimers());

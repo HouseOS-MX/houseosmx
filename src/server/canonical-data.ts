@@ -1,4 +1,4 @@
-import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
+import {getSharedDocument,getSharedDocumentsRaw,saveSharedDocument} from "@/server/house-store";
 import {withRetry} from "@/server/retry";
 
 export type CanonicalFreshness="LIVE"|"STALE";
@@ -104,3 +104,17 @@ export async function readCanonicalData<T>(domain:string,propertyId:string):Prom
   return{data:value.data,sync:{domain,source:value.source,scope,revision:document?.revision||0,syncedAt:value.syncedAt,serviceDate:value.serviceDate,freshness:"LIVE",ageMs:age(value),attempts:value.attempts}};
 }
 
+/** Reads a bounded set of retained canonical snapshots with one managed-storage request. */
+export async function readCanonicalDataMany<T>(domains:string[],propertyId:string):Promise<Map<string,CanonicalResult<T>>>{
+  const unique=[...new Set(domains)];
+  if(unique.length>80)throw new Error("Canonical retained-data batch exceeds the 80-domain safety bound.");
+  const scopeByDomain=new Map(unique.map(domain=>[domain,scopeFor(domain,propertyId)]));
+  const documents=await getSharedDocumentsRaw([...scopeByDomain.values()]);
+  const results=new Map<string,CanonicalResult<T>>();
+  for(const [domain,scope] of scopeByDomain){
+    const document=documents.get(scope),value=stored<T>(document?.state);
+    if(!document||!value)continue;
+    results.set(domain,{data:value.data,sync:{domain,source:value.source,scope,revision:document.revision,syncedAt:value.syncedAt,serviceDate:value.serviceDate,freshness:"LIVE",ageMs:age(value),attempts:value.attempts}});
+  }
+  return results;
+}
