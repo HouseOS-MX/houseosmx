@@ -19,6 +19,7 @@ export type CloudbedsStay={
   roomName:string|null;
   assignedRooms:CloudbedsAssignedUnit[];
   status:string;
+  sourceStatus?:string;
   checkIn:string|null;
   checkOut:string|null;
   estimatedArrivalTime:string|null;
@@ -44,6 +45,9 @@ export type CloudbedsHousekeepingUnit={
   doNotDisturb:boolean;
   refusedService:boolean;
   vacantPickup:boolean;
+  occupancyState?:"OCCUPIED"|"VACANT"|"INCOMPLETE";
+  occupancyBasis?:"CURRENT_IN_HOUSE"|"CONFIRMED_CHECKOUT"|"HOUSEKEEPING"|"CONTRADICTORY";
+  currentGuestName?:string|null;
 };
 
 type CloudbedsDashboard={

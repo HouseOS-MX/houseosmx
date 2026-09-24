@@ -138,8 +138,8 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
         units:1,
         priority:"UNASSIGNED",
         ownerFunction:"Front Desk",
-        dueAt:late?`Late checkout ended ${late.checkoutTime} · departure unresolved`:"Departure unresolved",
-        outcome:`The current physical stay state for ${unit?.roomName||`reservation ${departure.reservationID}`} is reconciled with Cloudbeds before the unit is released to Cleaning.`,
+        dueAt:late?`Now · approved checkout ended ${late.checkoutTime}`:"Resolve now",
+        outcome:`Front Desk confirms whether ${departure.guestName} is still occupying ${unit?.roomName||`reservation ${departure.reservationID}`}; only a confirmed checkout releases that physical unit to Cleaning.`,
         evidence:late?`Approved late checkout ${late.checkoutTime}; current Cloudbeds checked-in state reconciled`:"Current Cloudbeds checked-in state reconciled",
         houseRoomId:mapping?.houseRoomId??null,
         houseRoomNumber:mapping?.houseRoomNumber??null,
@@ -191,6 +191,38 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
   // workflow. Vacant + dirty stays informational; confirmed departure or a
   // confirmed in-house assignment move is the authoritative turnover trigger.
   const vacantDirtyGenerated=0;
+  for(const unit of snapshot.housekeeping.filter(row=>row.occupancyState==="INCOMPLETE")){
+    const mapping=mapCloudbedsUnit(unit.roomID,unit.roomName);
+    turnoverByRoom.delete(unit.roomID);
+    for(let index=reconciliationRows.length-1;index>=0;index--)if(reconciliationRows[index].roomID===unit.roomID)reconciliationRows.splice(index,1);
+    const current=snapshot.inHouse.filter(stay=>stay.assignedRooms.some(room=>room.roomID===unit.roomID));
+    reconciliationRows.push({
+      id:`occupancy-reconcile-${snapshot.date}-${unit.roomID}`,
+      kind:"RECONCILE",
+      readinessReason:"OCCUPANCY_CONFLICT",
+      reservationID:current.map(stay=>stay.reservationID).sort().join("+")||`unit-${unit.roomID}`,
+      guestName:current.map(stay=>stay.guestName).join(" / ")||"Multiple current stays",
+      roomID:unit.roomID,
+      roomName:unit.roomName,
+      units:1,
+      priority:"UNASSIGNED",
+      ownerFunction:"Front Desk",
+      dueAt:"Resolve now",
+      outcome:`Front Desk reconciles the conflicting current stays for ${unit.roomName} to one authoritative physical-unit occupant before operational work continues.`,
+      evidence:`${current.length||"Multiple"} current Cloudbeds stays reference the same physical unit.`,
+      houseRoomId:mapping.houseRoomId,
+      houseRoomNumber:mapping.houseRoomNumber,
+      houseRoomName:mapping.houseRoomName,
+      floor:mapping.floor,
+      turnoverRouteOrder:mapping.turnoverRouteOrder,
+      bedNumber:mapping.bedNumber,
+      mappingConfidence:mapping.confidence,
+      roomOccupied:unit.roomOccupied,
+      roomBlocked:unit.roomBlocked,
+      housekeepingCondition:unit.roomCondition,
+      workReleased:false,
+    });
+  }
   const turnover=[...turnoverByRoom.values(),...reconciliationRows];
   const turnoverRoomIDs=new Set(turnover.filter(x=>x.kind==="TURNOVER"&&x.roomID).map(x=>x.roomID as string));
   const arrivalReadiness:CloudbedsWorkItem[]=[];

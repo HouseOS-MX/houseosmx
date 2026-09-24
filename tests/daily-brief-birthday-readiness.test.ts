@@ -7,6 +7,7 @@ vi.mock("@/server/cloudbeds-birthday-horizon",()=>({getCloudbedsBirthdayHorizon:
 vi.mock("@/server/cloudbeds-travel-party",()=>({getBirthdayPartyContexts:async()=>({})}));
 vi.mock("@/server/three-s-read",()=>({getThreeSOverview:async()=>({signals:[]})}));
 vi.mock("@/server/control-engine",()=>({getRetainedControlQueue:async()=>({items:[]})}));
+vi.mock("@/server/cloudbeds-operations",()=>({getCloudbedsOperationsQueue:async()=>({turnover:[],arrivalReadiness:[]})}));
 
 import {tomorrowBirthdayObservationAssignment} from "@/domain/daily-brief-birthday-assignment";
 import {publishDailyBrief} from "@/server/published-daily-house-brief";

@@ -116,6 +116,16 @@ describe("Cloudbeds canonical operations queue",()=>{
     expect(queue.turnover).toHaveLength(0);
   });
 
+  it("creates one Front Desk exception for contradictory current stays on a physical unit",()=>{
+    const snapshot=baseSnapshot();
+    snapshot.inHouse=[stay("R-1","Guest One","checked_in","2026-08-28","2026-08-30"),stay("R-2","Guest Two","checked_in","2026-08-28","2026-08-30")];
+    snapshot.housekeeping=[{roomID:"cb-24-1",roomName:"24 - bed 1",roomTypeID:null,roomTypeName:null,roomOccupied:true,roomCondition:"clean",roomBlocked:false,doNotDisturb:false,refusedService:false,vacantPickup:false,occupancyState:"INCOMPLETE",occupancyBasis:"CONTRADICTORY"}];
+    const queue=buildCloudbedsOperationsQueue(snapshot);
+    expect(queue.turnover).toHaveLength(1);
+    expect(queue.turnover[0]).toMatchObject({kind:"RECONCILE",readinessReason:"OCCUPANCY_CONFLICT",ownerFunction:"Front Desk",mappingConfidence:"EXACT_LABEL"});
+    expect(queue.turnover[0].outcome).toContain("one authoritative physical-unit occupant");
+  });
+
   it("keeps a dirty housekeeping flag informational even when the exact bed has a pending arrival",()=>{
     const snapshot=baseSnapshot();
     snapshot.arrivals=[stay("ARR-1","Next Guest","confirmed","2026-08-29","2026-08-31")];

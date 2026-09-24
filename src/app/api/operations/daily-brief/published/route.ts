@@ -2,7 +2,7 @@ import {cookies} from "next/headers";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
 import {sessionUser} from "@/server/house-store";
 import {mexicoOperatingDate} from "@/server/daily-house-brief-snapshot";
-import {publishDailyBrief,readPublishedDailyBrief} from "@/server/published-daily-house-brief";
+import {publishDailyBrief,readPublishedDailyBrief,withCurrentDailyBriefExceptions} from "@/server/published-daily-house-brief";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -30,5 +30,6 @@ export async function GET(request:Request){
   const canPublish=date<today||(date===today&&mexicoHour()>=7);
   if(canPublish)brief=await publishDailyBrief(date,"SYSTEM · Daily Brief fallback publisher").catch(()=>null);
  }
+ if(brief&&date===mexicoOperatingDate())brief=await withCurrentDailyBriefExceptions(brief).catch(()=>brief);
  return Response.json({ok:true,brief},{headers:{"cache-control":"no-store"}});
 }

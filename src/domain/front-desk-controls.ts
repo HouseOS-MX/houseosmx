@@ -18,7 +18,7 @@ const afterOperatingDate=(value:string|null,operatingDate:string)=>{const date=d
  * reservation continues or is extended.
  */
 export function reconcileDepartureSubjects<T extends DepartureStayLike>(departures:T[],inHouse:T[],operatingDate:string):ReconciledDepartureSubject<T>[] {
- const currentCheckedIn=inHouse.filter(stay=>stay.status.toLowerCase()==="checked_in");
+ const currentCheckedIn=inHouse.filter(stay=>["checked_in","in_house","inhouse"].includes(stay.status.toLowerCase().replaceAll("-","_").replaceAll(" ","_")));
  const currentByUnit=new Map<string,T[]>();
  for(const stay of currentCheckedIn)for(const unit of stay.assignedRooms){const rows=currentByUnit.get(unit.roomID)??[];rows.push(stay);currentByUnit.set(unit.roomID,rows);}
  const currentByReservation=new Map<string,T[]>();
