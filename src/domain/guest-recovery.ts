@@ -38,6 +38,7 @@ export function guestCaseRequirementStatus(caseRecord:GuestCase):RequirementStat
  */
 export function guestCaseRequirementProjection(caseRecord:GuestCase,requiresGovernedWork=false):{status:RequirementStatus;verification?:RequirementVerification}{
  if(caseRecord.conduct&&caseRecord.conductResolution&&caseRecord.status==="RESOLVED"){const r=caseRecord.conductResolution;return{status:requiresGovernedWork?"WAITING_VERIFICATION":"VERIFIED",verification:{result:"VERIFIED",verifiedAt:r.at,verifiedBy:r.actorName,reason:r.note}};}
+ if(requiresGovernedWork&&caseRecord.status==="RESOLVED"&&(caseRecord.category==="No-show"||caseRecord.category==="Late checkout"))return{status:"WAITING_VERIFICATION",verification:{result:"VERIFIED",verifiedAt:caseRecord.noShow?.resolutionSubmittedAt||caseRecord.operationalOutcomeAt||caseRecord.time,verifiedBy:caseRecord.noShow?.resolutionSubmittedBy||caseRecord.operationalOutcomeBy,reason:"Source condition cleared; governed consequence verification remains required"}};
  const sourceStatus=guestCaseRequirementStatus(caseRecord);
  if(sourceStatus==="VERIFIED"){
   const verification:RequirementVerification={result:"VERIFIED",verifiedAt:caseRecord.guestOutcomeAt||caseRecord.time,verifiedBy:caseRecord.guestOutcomeBy,reason:"Guest explicitly confirmed recovery"};

@@ -10,7 +10,8 @@ type QueueItem={
 type Insight={id:string;tone:"critical"|"attention"|"normal";kicker:string;title:string;detail:string;href?:string};
 type Change={id:string;occurredAt:string;title:string;detail:string;href?:string};
 type Pattern={id:string;title:string;detail:string;count:number;href?:string};
-type Model={ok:true;asOf:string;metrics:{needsAttention:number;atRisk:number;awaitingVerification:number;withoutStandard:number};understands:Insight[];doing:Insight[];changes:Change[];patterns:Pattern[];requirementPopulation:{status:"COMPLETE";total:number;visible:number};requirements:QueueItem[]};
+type GuestVerificationItem={requirementId:string;guest:string;reservationID:string|null;kind:"NO_SHOW"|"LATE_CHECKOUT";sourceState:"SOURCE_CLEARED";requirementStatus:string;ownerName:string;ownerPersonId:string|null;consequences:Array<{id:string;label:string;state:"UNKNOWN"|"RECORDED"|"VERIFIED";value:string;evidenceIds:string[]}>;missingCount:number;evidenceCount:number;createdAt:string;deadline:string|null};
+type Model={ok:true;asOf:string;metrics:{needsAttention:number;atRisk:number;awaitingVerification:number;withoutStandard:number};understands:Insight[];doing:Insight[];changes:Change[];patterns:Pattern[];requirementPopulation:{status:"COMPLETE";total:number;visible:number};requirements:QueueItem[];guestConsequenceVerification:{counts:{verificationRequired:number;genuinelyOpen:number;ambiguous:number;unassigned:number};items:GuestVerificationItem[]}};
 type RevenueModel={ok:true;status:string;policy:null|{standardTitle:string;standardVersion:number};upgradeOpportunities:Array<{date:string;occupancyPct:number;fromTier:number;toTier:number;reopenBeds:number;eligibleReservations:Array<{reservationID:string}>;rationale:string}>;eventCheckpoints:Array<{eventId:string;title:string;date:string;daysUntil:number;cumulativeReleaseTargetPct:number;priceIncreasePct:number;rationale:string}>;warnings:string[]};
 
 const readableTime=(value:string)=>{const date=new Date(value);return Number.isNaN(date.getTime())?value:date.toLocaleString([],{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})};
@@ -32,11 +33,14 @@ export default function AutomationPage(){
   const [error,setError]=useState(false);
   const [revenueError,setRevenueError]=useState(false);
   const [loading,setLoading]=useState(true);
+  const [guestFilter,setGuestFilter]=useState("ALL");
   const load=useCallback(async()=>{setLoading(true);try{const response=await fetch("/api/deeper-house",{cache:"no-store"});const data=await readModel(response);setModel(data);setError(false)}catch(reason){console.error("Deeper House refresh failed",reason);setError(true)}finally{setLoading(false)}},[]);
   const loadRevenue=useCallback(async()=>{try{const response=await fetch("/api/revenue/opportunities",{cache:"no-store"}),data=await response.json();if(!response.ok||data?.ok!==true)throw new Error(data?.error||"Revenue intelligence unavailable");setRevenue(data as RevenueModel);setRevenueError(false)}catch(reason){console.error("Revenue intelligence refresh failed",reason);setRevenueError(true)}},[]);
   useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),60_000);return()=>window.clearInterval(timer)},[load]);
   useEffect(()=>{void loadRevenue();const timer=window.setInterval(()=>void loadRevenue(),300_000);return()=>window.clearInterval(timer)},[loadRevenue]);
   const requirements=model?.requirements||[];
+  const guestVerification=model?.guestConsequenceVerification,guestItems=(guestVerification?.items||[]).filter(item=>guestFilter==="ALL"||guestFilter==="UNASSIGNED"&&!item.ownerPersonId||guestFilter==="OVERDUE"&&Boolean(item.deadline&&Date.parse(item.deadline)<Date.now())||guestFilter===item.kind||guestFilter===`OWNER:${item.ownerName}`);
+  const ownerFilters=[...new Set((guestVerification?.items||[]).map(item=>item.ownerName).filter(name=>name!=="UNASSIGNED"))];
 
   return <div className={styles.page}>
     <header className={styles.head}>
@@ -87,7 +91,16 @@ export default function AutomationPage(){
     </section>
 
     <section className={`${styles.panel} ${styles.outcomesPanel}`}>
-      <div className={styles.panelHead}><div><span className={styles.sectionNumber}>06</span><h2>Required outcomes</h2></div><span>{model?`Showing ${model.requirementPopulation.visible} of ${model.requirementPopulation.total} canonical Requirements`:"Canonical Requirements · exact drill-down"}</span></div>
+      <div className={styles.panelHead}><div><span className={styles.sectionNumber}>06</span><h2>Guest consequence verification</h2></div><span>{guestVerification?`${guestVerification.counts.verificationRequired} VERIFICATION REQUIRED · ${guestVerification.counts.unassigned} UNASSIGNED`:"Complete canonical Guest Requirement read"}</span></div>
+      <p className={styles.empty}>A cleared source case is not a completed Requirement. Every published consequence, its evidence, named verifier and timestamp must be verified before terminalization.</p>
+      <div className={styles.meta}>{[["ALL","Verification required"],["UNASSIGNED","Unassigned"],["OVERDUE","Overdue"],["NO_SHOW","No-show"],["LATE_CHECKOUT","Late checkout"],...ownerFilters.map(name=>[`OWNER:${name}`,name])].map(([value,label])=><button className="btn" type="button" key={value} aria-pressed={guestFilter===value} onClick={()=>setGuestFilter(value)}>{label}</button>)}</div>
+      {guestVerification&&<p className={styles.reason}>{guestVerification.counts.genuinelyOpen} genuinely open Guest control{guestVerification.counts.genuinelyOpen===1?"":"s"} remain outside this queue · {guestVerification.counts.ambiguous} ambiguous Guest control{guestVerification.counts.ambiguous===1?"":"s"} remain unchanged.</p>}
+      {guestItems.map(item=><Link className={styles.requirementLink} href={`/operations/requirements/${encodeURIComponent(item.requirementId)}`} key={item.requirementId}><article className={styles.requirement}><div className={styles.row}><div><div className={styles.eyebrow}>{item.kind.replaceAll("_"," ")} · SOURCE CLEARED</div><div className={styles.title}>{item.guest}{item.reservationID?` · ${item.reservationID}`:""}</div></div><span className={`${styles.badge} ${styles.risk}`}>VERIFICATION REQUIRED</span></div><div className={styles.meta}><div><span>Owner</span><b>{item.ownerName}</b></div><div><span>Missing verification</span><b>{item.missingCount}</b></div><div><span>Evidence</span><b>{item.evidenceCount} item{item.evidenceCount===1?"":"s"}</b></div></div><ul className={styles.missing}>{item.consequences.map(row=><li key={row.id}>{row.label}: <strong>{row.state}</strong> · {row.value}</li>)}</ul><div className={styles.openSource}><span>{item.deadline?`Due ${readableTime(item.deadline)}`:"No deadline configured"}</span><b>Open checklist, evidence and ownership →</b></div></article></Link>)}
+      {!guestItems.length&&<div className={styles.empty}>{loading?"Reading Guest consequence verification…":"No Requirement matches this verification filter."}</div>}
+    </section>
+
+    <section className={`${styles.panel} ${styles.outcomesPanel}`}>
+      <div className={styles.panelHead}><div><span className={styles.sectionNumber}>07</span><h2>Required outcomes</h2></div><span>{model?`Showing ${model.requirementPopulation.visible} of ${model.requirementPopulation.total} canonical Requirements`:"Canonical Requirements · exact drill-down"}</span></div>
       {requirements.length?requirements.map(item=><Link className={styles.requirementLink} href={`/operations/requirements/${encodeURIComponent(item.requirementId)}`} key={item.requirementId} aria-label={`Open Requirement ${item.observation}`}>
         <article className={styles.requirement}>
           <div className={styles.row}><div><div className={styles.eyebrow}>{item.source.replaceAll("_"," ")} · {item.policySource.replaceAll("_"," ")}</div><div className={styles.title}>{item.observation}</div></div><span className={`${styles.badge} ${priorityClass(item)}`}>{item.priority.replaceAll("_"," ")} · {item.status.replaceAll("_"," ")}</span></div>
