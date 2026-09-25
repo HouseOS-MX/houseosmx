@@ -8,6 +8,7 @@ import {getBirthdayPartyContexts,getCloudbedsTravelPartySummary} from "@/server/
 import {calculateGuestDataCoverage,syncGuestDataCompletenessControl} from "@/server/guest-data-completeness-control";
 import {previewGuestFixturesAllowed} from "@/server/preview-guest-fixtures";
 import {cloudbedsFailureResponse} from "@/server/cloudbeds-request";
+import {syncDobThreeSIfActivated} from "@/server/dob-three-s";
 
 export const runtime="nodejs";
  export const dynamic="force-dynamic";
@@ -37,6 +38,7 @@ export async function GET(){
   const dobSnapshot=await getCloudbedsDobSnapshot({date:result.data.date,horizonEnd:result.data.birthdayHorizonEnd,fallbackGuests:result.data.guests,expectedGuests});
   const guestDataCoverage=calculateGuestDataCoverage({guests:dobSnapshot.roster.guests,nationalities,expectedGuests,dobSourceAvailable:dobSnapshot.roster.diagnostics.sourceObserved,serviceDate:result.data.date});
   const guestDataControl=today&&nationality?await syncGuestDataCompletenessControl({date:today.data.date,coverage:guestDataCoverage}).catch(()=>null):null;
+  const dobThreeS=await syncDobThreeSIfActivated(dobSnapshot);
 
   const dobByGuest=new Map([...dobSnapshot.birthdays.guests,...dobSnapshot.roster.guests].map(guest=>[dobGuestKey(guest),guest] as const));
   const guests=result.data.guests.map(guest=>{const enriched=dobByGuest.get(dobGuestKey(guest));return enriched?{...guest,birthDate:enriched.birthDate}:guest});
@@ -58,10 +60,10 @@ export async function GET(){
    dobSync:{status:dobSnapshot.status,lastAttemptAt:dobSnapshot.lastAttemptAt,lastConfirmedAt:dobSnapshot.birthdays.confirmedAt,refreshMs:DOB_REFRESH_MS,message:dobSnapshot.message,quality:{roster:dobSnapshot.roster.quality,birthdays:dobSnapshot.birthdays.quality}},
    guestDataCoverage,
    guestDataControl,
+   dobThreeS:dobThreeS?{standardId:"std-frontdesk-dob-capture",standardVersion:1,trigger:"CLOUDBEDS_GUEST_DOB_CAPTURE",evaluation:dobThreeS.evaluation,requirementId:dobThreeS.requirementId}:null,
    sync:result.sync,
   },{headers:{"cache-control":"no-store"}});
  }catch(error){
   return cloudbedsFailureResponse(error,"Guest intelligence unavailable.")!;
  }
 }
-

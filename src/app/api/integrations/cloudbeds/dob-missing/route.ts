@@ -5,6 +5,7 @@ import {getCanonicalCloudbedsGuests,getCanonicalCloudbedsNationalities,getCanoni
 import {getCloudbedsDobSnapshot} from "@/server/cloudbeds-dob-snapshot";
 import {calculateGuestDataCoverage} from "@/server/guest-data-completeness-control";
 import {ensureCloudbedsCheckInTracking,getCloudbedsCheckInActors} from "@/server/cloudbeds-checkin-audit";
+import {syncDobThreeSIfActivated} from "@/server/dob-three-s";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -30,6 +31,7 @@ export async function GET(){
   });
   const missing=inHouse.filter(guest=>!guest.birthDate).sort((a,b)=>(a.checkIn||"").localeCompare(b.checkIn||"")||a.guestName.localeCompare(b.guestName));
   const guestDataCoverage=calculateGuestDataCoverage({guests:inHouse,nationalities,expectedGuests,dobSourceAvailable:snapshot.roster.diagnostics.sourceObserved,serviceDate:result.data.date});
+  const dobThreeS=await syncDobThreeSIfActivated(snapshot);
   const [actors,tracking]=await Promise.all([
    getCloudbedsCheckInActors(missing.map(guest=>guest.reservationID)),
    ensureCloudbedsCheckInTracking(),
@@ -55,6 +57,7 @@ export async function GET(){
    unattributedMissingCount:Math.max(0,expectedMissing-missingGuests.length),
    roster:{source:"canonical-dob-snapshot",rows:inHouse.length,expectedGuests,shortfall:Math.max(0,expectedGuests-inHouse.length),status:snapshot.status,lastAttemptAt:snapshot.lastAttemptAt},
    tracking,
+   governedRequirement:dobThreeS?{id:dobThreeS.requirementId,standardId:"std-frontdesk-dob-capture",standardVersion:1,status:dobThreeS.evaluation.auditResult==="COMPLIANT"?"VERIFIED":"OPEN",auditResult:dobThreeS.evaluation.auditResult,missing:dobThreeS.evaluation.missing,unknown:dobThreeS.evaluation.unknown,freshness:dobThreeS.evaluation.freshness}:null,
   },{headers:{"cache-control":"no-store"}});
  }catch(error){
   return Response.json({ok:false,error:error instanceof Error?error.message:"DOB detail unavailable."},{status:502,headers:{"cache-control":"no-store"}});
