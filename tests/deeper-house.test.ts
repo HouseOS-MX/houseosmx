@@ -31,15 +31,24 @@ describe("Deeper House read model",()=>{
     expect(model.requirementPopulation).toEqual({status:"COMPLETE",total:1,visible:1});
   });
 
-  it("surfaces policy gaps without manufacturing policy",()=>{
+  it("preserves intentional source truth without manufacturing a policy gap",()=>{
     const item=queueItem({requirementId:"req-gap",id:"req-gap",standardId:undefined,standardVersion:undefined,policySource:"SOURCE_TRUTH",priority:"NORMAL",status:"OPEN",requiredOutcome:"Recorded source outcome becomes true"});
     const gap:Requirement={...requirement("req-gap","OPEN"),id:"req-gap",key:"key-gap",policy:{source:"SOURCE_TRUTH",evidencePolicy:[],verificationPolicy:"SOURCE",independentVerification:false,deadlinePolicy:"NONE",escalationPolicy:[]}};
     const queue:ControlQueue={...fixtureQueue(),ok:true,asOf:"2026-09-01T00:12:00.000Z",houseRevision:1,controlRevision:1,items:[item],counts:{...fixtureQueue().counts,open:1,critical:0,high:0,escalated:0,unacknowledged:0}};
     const model=buildDeeperHouseReadModel(queue,[gap],[]);
 
+    expect(model.metrics.withoutStandard).toBe(0);
+    expect(model.understands[0].detail).toContain("not a missing-policy defect");
+    expect(model.doing.some(row=>row.title.includes("governance gap"))).toBe(false);
+  });
+
+  it("distinguishes a genuine legacy governance gap",()=>{
+    const item=queueItem({requirementId:"req-gap",id:"req-gap",standardId:undefined,standardVersion:undefined,policySource:"LEGACY_UNBOUND",priority:"NORMAL",status:"OPEN"});
+    const gap:Requirement={...requirement("req-gap","OPEN"),policy:{source:"LEGACY_UNBOUND",evidencePolicy:[],verificationPolicy:"SOURCE",independentVerification:false,deadlinePolicy:"NONE",escalationPolicy:[]}};
+    const queue:ControlQueue={...fixtureQueue(),items:[item],counts:{...fixtureQueue().counts,open:1}};
+    const model=buildDeeperHouseReadModel(queue,[gap],[]);
     expect(model.metrics.withoutStandard).toBe(1);
-    expect(model.understands[0].detail).toContain("no published Standard is bound");
-    expect(model.doing.some(row=>row.title.includes("operating without a published Standard"))).toBe(true);
+    expect(model.understands[0].detail).toContain("genuine governance gap");
   });
 
   it("can project retained canonical Requirements without running reconciliation",()=>{
@@ -65,3 +74,4 @@ describe("Deeper House read model",()=>{
     expect(model.requirements).toHaveLength(40);
   });
 });
+
