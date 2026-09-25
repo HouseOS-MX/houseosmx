@@ -1,6 +1,6 @@
 import {activeRequirement,type Requirement} from "@/domain/requirement";
 import {applyRequirementLifecycle,type RequirementLifecycleControl} from "@/domain/requirement-lifecycle";
-import {appendOperationalEvent,listRequirements} from "@/server/binding-store";
+import {appendOperationalEvent,listAllRequirements} from "@/server/binding-store";
 import {listRequirementLifecycleControls,updateRequirementLifecycleControl} from "@/server/requirement-lifecycle-store";
 
 const SYSTEM="SYSTEM · Requirement lifecycle";
@@ -8,7 +8,7 @@ const SYSTEM="SYSTEM · Requirement lifecycle";
 export async function reconcileRequirementLifecycleControls(requirements:Requirement[],at=new Date()){
   let controls=await listRequirementLifecycleControls();
   const propertyIds=[...new Set(requirements.map(row=>row.propertyId).filter(Boolean))];
-  const retained=propertyIds.length===1?await listRequirements({propertyId:propertyIds[0],limit:1000}):requirements;
+  const retained=propertyIds.length===1?await listAllRequirements({propertyId:propertyIds[0]}):requirements;
   const baseById=new Map([...retained,...requirements].map(row=>[row.id,row]));
   const effective=(id:string)=>{const base=baseById.get(id);return base?applyRequirementLifecycle(base,controls[id]):null;};
   const changedIds:string[]=[];

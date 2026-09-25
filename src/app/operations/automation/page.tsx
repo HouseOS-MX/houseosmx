@@ -10,7 +10,7 @@ type QueueItem={
 type Insight={id:string;tone:"critical"|"attention"|"normal";kicker:string;title:string;detail:string;href?:string};
 type Change={id:string;occurredAt:string;title:string;detail:string;href?:string};
 type Pattern={id:string;title:string;detail:string;count:number;href?:string};
-type Model={ok:true;asOf:string;metrics:{needsAttention:number;atRisk:number;awaitingVerification:number;withoutStandard:number};understands:Insight[];doing:Insight[];changes:Change[];patterns:Pattern[];requirements:QueueItem[]};
+type Model={ok:true;asOf:string;metrics:{needsAttention:number;atRisk:number;awaitingVerification:number;withoutStandard:number};understands:Insight[];doing:Insight[];changes:Change[];patterns:Pattern[];requirementPopulation:{status:"COMPLETE";total:number;visible:number};requirements:QueueItem[]};
 type RevenueModel={ok:true;status:string;policy:null|{standardTitle:string;standardVersion:number};upgradeOpportunities:Array<{date:string;occupancyPct:number;fromTier:number;toTier:number;reopenBeds:number;eligibleReservations:Array<{reservationID:string}>;rationale:string}>;eventCheckpoints:Array<{eventId:string;title:string;date:string;daysUntil:number;cumulativeReleaseTargetPct:number;priceIncreasePct:number;rationale:string}>;warnings:string[]};
 
 const readableTime=(value:string)=>{const date=new Date(value);return Number.isNaN(date.getTime())?value:date.toLocaleString([],{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})};
@@ -87,8 +87,8 @@ export default function AutomationPage(){
     </section>
 
     <section className={`${styles.panel} ${styles.outcomesPanel}`}>
-      <div className={styles.panelHead}><div><span className={styles.sectionNumber}>06</span><h2>Required outcomes</h2></div><span>Canonical Requirements · exact drill-down</span></div>
-      {requirements.length?requirements.slice(0,40).map(item=><Link className={styles.requirementLink} href={`/operations/requirements/${encodeURIComponent(item.requirementId)}`} key={item.requirementId} aria-label={`Open Requirement ${item.observation}`}>
+      <div className={styles.panelHead}><div><span className={styles.sectionNumber}>06</span><h2>Required outcomes</h2></div><span>{model?`Showing ${model.requirementPopulation.visible} of ${model.requirementPopulation.total} canonical Requirements`:"Canonical Requirements · exact drill-down"}</span></div>
+      {requirements.length?requirements.map(item=><Link className={styles.requirementLink} href={`/operations/requirements/${encodeURIComponent(item.requirementId)}`} key={item.requirementId} aria-label={`Open Requirement ${item.observation}`}>
         <article className={styles.requirement}>
           <div className={styles.row}><div><div className={styles.eyebrow}>{item.source.replaceAll("_"," ")} · {item.policySource.replaceAll("_"," ")}</div><div className={styles.title}>{item.observation}</div></div><span className={`${styles.badge} ${priorityClass(item)}`}>{item.priority.replaceAll("_"," ")} · {item.status.replaceAll("_"," ")}</span></div>
           <div className={styles.meta}><div><span>Owner</span><b>{item.owner||"Unassigned"}</b></div><div><span>Deadline</span><b>{item.deadline||"Not configured"}</b></div><div><span>Verification</span><b>{item.verification?.replaceAll("_"," ")||"Not configured"}</b></div></div>

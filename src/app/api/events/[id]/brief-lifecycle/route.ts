@@ -4,7 +4,7 @@ import {archiveEventBrief,deleteUnusedEventBrief,eventBriefDeleteAssessment} fro
 import type {EventBriefArchiveReason,ToolsState} from "@/domain/tools";
 import {resolvedAccessProfileForUser} from "@/server/access-control";
 import {appendAuditLedger} from "@/server/audit-ledger";
-import {appendOperationalEvent,listOperationalEvents,listRequirements} from "@/server/binding-store";
+import {appendOperationalEvent,listOperationalEvents,listAllRequirements} from "@/server/binding-store";
 import {getSharedDocument,saveSharedDocument,sessionUser} from "@/server/house-store";
 
 export const runtime="nodejs";
@@ -37,7 +37,7 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
     let next:ToolsState;
     if(body.action==="DELETE_DRAFT"){
       let requirements,history;
-      try{[requirements,history]=await Promise.all([listRequirements({propertyId:PROPERTY_ID,eventId,limit:1000}),listOperationalEvents({entityType:"EVENT",entityId:eventId,limit:1000})]);}
+      try{[requirements,history]=await Promise.all([listAllRequirements({propertyId:PROPERTY_ID,eventId}),listOperationalEvents({entityType:"EVENT",entityId:eventId,limit:1000})]);}
       catch{return Response.json({error:"Operational references could not be verified. Nothing was deleted; archive the brief instead."},{status:503});}
       const facts={requirementCount:requirements.filter(row=>row.eventId===eventId||(row.subjectType==="EVENT"&&row.subjectId===eventId)).length,operationalHistoryCount:history.length};
       const assessment=eventBriefDeleteAssessment(state,eventId,facts);

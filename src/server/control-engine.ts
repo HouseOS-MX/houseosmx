@@ -17,7 +17,7 @@ import {evaluateRequirementEscalation,getRequirementQueueWithReadiness} from "@/
 import {activeRequirement,type Requirement,type RequirementStatus} from "@/domain/requirement";
 import {applyRequirementLifecycle,type RequirementLifecycleControl} from "@/domain/requirement-lifecycle";
 import {requirementResponseIntervention,requirementResponseState,type RequirementResponseIntervention,type RequirementResponseState} from "@/domain/requirement-response";
-import {appendOperationalEvent,listRequirements} from "@/server/binding-store";
+import {appendOperationalEvent,listAllRequirements} from "@/server/binding-store";
 import {refreshGuestDataCompletenessControl} from "@/server/guest-data-completeness-control";
 import {getCanonicalCloudbedsGuests} from "@/server/cloudbeds-sync";
 import {birthdayPreparationCandidates,birthdayPreparationSourceRef,refreshBirthdayPreparationControls} from "@/server/guest-birthday-preparation-control";
@@ -63,8 +63,8 @@ export function controlQueueFromRequirements(requirements:Requirement[],input:{h
 }
 const coverageFor=(requirements:Requirement[],tools:Partial<ToolsState>,operatingDate:string|null,at=new Date())=>Object.fromEntries(requirements.map(requirement=>[requirement.id,requirementCoverage(requirement,tools.scheduleAssignments||[],tools.people||[],at,operatingDate)]));
 
-export async function getRetainedControlQueue():Promise<ControlQueue>{
-  const [houseDoc,controlDoc,requirements,lifecycle,modeDoc,toolsDoc,cloudbeds]=await Promise.all([getSharedDocument("house"),getSharedDocument("control"),listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000}),listRequirementLifecycleControls(),readOperatingMode(),getSharedDocument("tools"),safeCloudbedsQueue()]);
+export async function getRetainedControlQueue(input:{requirements?:Requirement[]|Promise<Requirement[]>}={}):Promise<ControlQueue>{
+  const [houseDoc,controlDoc,requirements,lifecycle,modeDoc,toolsDoc,cloudbeds]=await Promise.all([getSharedDocument("house"),getSharedDocument("control"),input.requirements??listAllRequirements({propertyId:PROPERTY_ID,activeOnly:true}),listRequirementLifecycleControls(),readOperatingMode(),getSharedDocument("tools"),safeCloudbedsQueue()]);
   const control=normalizeControl(controlDoc?.state),tools=normalizeTools(toolsDoc?.state),operatingDate=houseDoc?.state&&typeof houseDoc.state==="object"&&!Array.isArray(houseDoc.state)&&typeof (houseDoc.state as Record<string,unknown>).operatingDate==="string"?(houseDoc.state as Record<string,unknown>).operatingDate as string:null,visible=await developmentActive(requirements,modeDoc.state.mode,operatingDate,cloudbeds,houseDoc?.state),effective=visible.map(requirement=>applyRequirementLifecycle(requirement,lifecycle[requirement.id])).filter(activeRequirement),coverageById=coverageFor(effective,tools,operatingDate),arrivalRiskById=arrivalRiskFor(effective,cloudbeds,modeDoc.state.mode);
   return controlQueueFromRequirements(effective,{houseRevision:houseDoc?.revision||0,controlRevision:controlDoc?.revision||0,acknowledgements:control.acknowledgements,lifecycleControls:lifecycle,coverageById,arrivalRiskById,operatingMode:modeDoc.state.mode,guestConduct:((houseDoc?.state as Partial<import("@/domain/types").RuntimeState>|null)?.guestCases??[]).filter(row=>row.conduct)});
 }

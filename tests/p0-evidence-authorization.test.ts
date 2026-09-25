@@ -7,7 +7,7 @@ vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic-sessi
 vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:async()=>s.profile}));
 vi.mock("@/server/house-store",()=>({sessionUser:async()=>s.user,getSharedDocument:async(scope:string)=>s.docs[scope]?{state:s.docs[scope],revision:1}:null,saveSharedDocument:async(scope:string,state:unknown)=>{s.save(scope,state);if(s.saveOk)s.docs[scope]=state;return{ok:s.saveOk}}}));
 vi.mock("@/server/cloudbeds-operations",()=>({getCloudbedsOperationsQueue:async()=>s.queue}));
-vi.mock("@/server/binding-store",()=>({listRequirements:async()=>s.requirements}));
+vi.mock("@/server/binding-store",()=>({listAllRequirements:async()=>s.requirements}));
 vi.mock("@/server/person-model",()=>({canonicalPersonForUser:async()=>s.person}));
 vi.mock("@/server/evidence-store",()=>({validEvidencePath:(path:string)=>/^\d{4}-\d{2}-\d{2}\/[^/]+\/[^/]+$/.test(path)&&!path.includes(".."),storeEvidence:async(input:Record<string,unknown>)=>{s.store(input);return{id:"SYNTHETIC-EVIDENCE",name:"synthetic.txt",path:`${input.date}/${input.workId}/synthetic.txt`}},readEvidence:async(path:string)=>{s.read(path);return{bytes:Buffer.from("synthetic only"),contentType:"text/plain"}}}));
 import {GET,POST} from "@/app/api/evidence/route";

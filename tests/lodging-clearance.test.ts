@@ -9,7 +9,7 @@ describe('lodging capability is domain-only',()=>{
 });
 const mock=vi.hoisted(()=>({get:vi.fn(),requirements:vi.fn(),window:vi.fn(),history:vi.fn()}));
 vi.mock('@/server/house-store',()=>({getSharedDocument:mock.get}));
-vi.mock('@/server/binding-store',()=>({listRequirements:mock.requirements}));
+vi.mock('@/server/binding-store',()=>({listAllRequirements:mock.requirements}));
 vi.mock('@/server/cloudbeds-front-desk-source',()=>({getCloudbedsFrontDeskArrivalWindow:mock.window}));
 vi.mock('@/server/historical-clearance-store',()=>({readHistoricalClearances:mock.history}));
 import {lodgingClearanceAssessment} from '@/server/lodging-clearance';
@@ -28,4 +28,3 @@ describe('current authoritative cancellation and inventory-release adapter',()=>
  it('changed PMS fact changes optimistic fingerprint',async()=>{const first=await lodgingClearanceAssessment('SYNTHETIC',user,profile);mock.window.mockResolvedValue({arrivals:[{reservationID:'SYNTHETIC-RES',status:'checked_in'}]});expect((await lodgingClearanceAssessment('SYNTHETIC',user,profile)).context.sourceFingerprint).not.toBe(first.context.sourceFingerprint);});
  it('Cloudbeds failure is not downgraded into clearance',async()=>{mock.window.mockRejectedValue(new Error('Cloudbeds unavailable'));await expect(lodgingClearanceAssessment('SYNTHETIC',user,profile)).rejects.toThrow('Cloudbeds unavailable');});
 });
-

@@ -2,7 +2,7 @@ import {beforeEach,describe,it,expect,vi} from "vitest";
 import type {Requirement} from "@/domain/requirement";
 const f=vi.hoisted(()=>({rows:new Map<string,Requirement>(),events:[] as unknown[],reads:0,failAt:0,writes:0,house:{} as Record<string,unknown>,revision:1,cloudError:null as Error|null,tools:{} as Record<string,unknown>}));
 vi.mock("@/server/house-store",()=>({sessionUser:async()=>({id:"synthetic-owner"}),getSharedDocument:async(scope:string)=>({revision:f.revision,state:scope==="house"?f.house:f.tools}),saveSharedDocument:async(scope:string,state:Record<string,unknown>,revision:number)=>{if(revision!==f.revision)return{ok:false};if(scope==="house")f.house=state;f.revision++;return{ok:true,document:{state,revision:f.revision}};}}));
-vi.mock("@/server/binding-store",()=>({getRequirementByKey:async(key:string)=>{f.reads++;return f.rows.get(key)},listRequirements:async()=>[...f.rows.values()],upsertRequirement:async(row:Requirement)=>{f.writes++;if(f.writes===f.failAt)throw new Error("Synthetic temporary persistence failure");f.rows.set(row.key,structuredClone(row));return row;},appendOperationalEvent:async(row:unknown)=>{f.events.push(row);}}));
+vi.mock("@/server/binding-store",()=>({getRequirementById:async(id:string)=>[...f.rows.values()].find(row=>row.id===id)||null,getRequirementByKey:async(key:string)=>{f.reads++;return f.rows.get(key)},listAllRequirements:async()=>[...f.rows.values()],upsertRequirement:async(row:Requirement)=>{f.writes++;if(f.writes===f.failAt)throw new Error("Synthetic temporary persistence failure");f.rows.set(row.key,structuredClone(row));return row;},appendOperationalEvent:async(row:unknown)=>{f.events.push(row);}}));
 vi.mock("@/server/cloudbeds-operations",()=>({getCloudbedsOperationsQueue:async()=>{if(f.cloudError)throw f.cloudError;return {date:"2026-09-07",turnover:[],arrivalReadiness:[]};}}));
 vi.mock("@/server/cloudbeds-sync",()=>({getCanonicalCloudbedsToday:async()=>({sync:{freshness:"LIVE"},data:{date:"2026-09-07",inHouse:[],departures:[],housekeeping:[]}})}));
 vi.mock("@/server/requirement-lifecycle-store",()=>({getRequirementLifecycleControl:async()=>null,listRequirementLifecycleControls:async()=>[]}));
@@ -47,14 +47,14 @@ describe('reconciliation read profile',()=>{
  });
  it('falls back to a fresh key read for rows outside the batch window',async()=>{
   await reconcileRequirementsWithReadiness();const ids=[...f.rows.values()].map(x=>x.id);f.reads=0;
-  vi.spyOn(bindingStore,'listRequirements').mockResolvedValueOnce([]);
+  vi.spyOn(bindingStore,'listAllRequirements').mockResolvedValueOnce([]);
   await reconcileRequirementsWithReadiness();expect(f.reads).toBe(2);expect([...f.rows.values()].map(x=>x.id)).toEqual(ids);vi.restoreAllMocks();
  });
  it('preserves duplicate-key source ordering without duplicate rows or events',async()=>{
   f.house.exceptions=[sources()[0],{...sources()[0]}];await reconcileRequirementsWithReadiness();expect(f.rows.size).toBe(1);expect(f.events).toHaveLength(1);
  });
  it('does not downgrade batch storage failure to incomplete readiness',async()=>{
-  vi.spyOn(bindingStore,'listRequirements').mockRejectedValueOnce(new Error('Synthetic batch storage failure'));
+  vi.spyOn(bindingStore,'listAllRequirements').mockRejectedValueOnce(new Error('Synthetic batch storage failure'));
   await expect(reconcileRequirementsWithReadiness()).rejects.toThrow('Synthetic batch storage failure');expect(f.writes).toBe(0);vi.restoreAllMocks();
  });
 });

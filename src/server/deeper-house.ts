@@ -1,7 +1,7 @@
-import type {Requirement} from "@/domain/requirement";
+import {activeRequirement,type Requirement} from "@/domain/requirement";
 import type {ControlQueue,ControlQueueItem} from "@/server/control-engine";
 import {getRetainedControlQueue} from "@/server/control-engine";
-import {listOperationalEvents,listRequirements,type OperationalEvent} from "@/server/binding-store";
+import {listAllRequirements,listOperationalEvents,type OperationalEvent} from "@/server/binding-store";
 
 const PROPERTY_ID="8335835769864192";
 const terminal=new Set<Requirement["status"]>(["VERIFIED","CANCELLED","SUPERSEDED"]);
@@ -27,6 +27,7 @@ export type DeeperHouseReadModel={
   doing:DeeperHouseInsight[];
   changes:DeeperHouseChange[];
   patterns:DeeperHousePattern[];
+  requirementPopulation:{status:"COMPLETE";total:number;visible:number};
   requirements:ControlQueueItem[];
 };
 
@@ -88,7 +89,8 @@ function learningPatterns(history:Requirement[]):DeeperHousePattern[]{
 export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement[],events:OperationalEvent[]):DeeperHouseReadModel{
   const requirementMap=new Map(history.map(requirement=>[requirement.id,requirement]));
   const atRisk=queue.items.filter(item=>item.priority==="CRITICAL"||item.priority==="HIGH"||item.escalation.level!=="NONE"||item.status==="REJECTED").length;
-  return{ok:true,asOf:new Date().toISOString(),metrics:{needsAttention:queue.items.length,atRisk,awaitingVerification:queue.items.filter(item=>item.status==="WAITING_VERIFICATION").length,withoutStandard:queue.items.filter(item=>item.policySource!=="PUBLISHED_STANDARD").length},understands:queue.items.slice(0,6).map(item=>understanding(item,requirementMap.get(item.requirementId))),doing:executionSummary(queue),changes:events.slice(0,10).map(event=>changeFor(event,requirementMap)),patterns:learningPatterns(history),requirements:queue.items};
+  const requirements=queue.items.slice(0,40);
+  return{ok:true,asOf:new Date().toISOString(),metrics:{needsAttention:queue.items.length,atRisk,awaitingVerification:queue.items.filter(item=>item.status==="WAITING_VERIFICATION").length,withoutStandard:queue.items.filter(item=>item.policySource!=="PUBLISHED_STANDARD").length},understands:queue.items.slice(0,6).map(item=>understanding(item,requirementMap.get(item.requirementId))),doing:executionSummary(queue),changes:events.slice(0,10).map(event=>changeFor(event,requirementMap)),patterns:learningPatterns(history),requirementPopulation:{status:"COMPLETE",total:queue.items.length,visible:requirements.length},requirements};
 }
 
 export async function getDeeperHouseReadModel(){
@@ -96,6 +98,7 @@ export async function getDeeperHouseReadModel(){
   // state even when a live source or reconciliation pass is temporarily down.
   // Reconciliation remains the job of the Requirement engine; this page reads
   // the Requirements and Operational Events already committed to history.
-  const [queue,history,events]=await Promise.all([getRetainedControlQueue(),listRequirements({propertyId:PROPERTY_ID,activeOnly:false,limit:500}),listOperationalEvents({limit:40})]);
+  const historyPromise=listAllRequirements({propertyId:PROPERTY_ID,activeOnly:false});
+  const [queue,history,events]=await Promise.all([getRetainedControlQueue({requirements:historyPromise.then(rows=>rows.filter(activeRequirement))}),historyPromise,listOperationalEvents({limit:40})]);
   return buildDeeperHouseReadModel(queue,history,events);
 }

@@ -2,6 +2,7 @@ import {cookies} from "next/headers";
 import {sessionUser} from "@/server/house-store";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
 import {getDeeperHouseReadModel} from "@/server/deeper-house";
+import {RequirementPopulationIncompleteError} from "@/server/binding-store";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -16,6 +17,7 @@ export async function GET(){
   try{return Response.json(await getDeeperHouseReadModel(),{headers:{"cache-control":"no-store"}})}
   catch(error){
     console.error("Deeper House read model failed",error);
+    if(error instanceof RequirementPopulationIncompleteError)return Response.json({ok:false,status:"INCOMPLETE",loadedCount:error.loadedCount,error:"Canonical Requirement population is incomplete. Totals are unavailable until the complete read succeeds."},{status:503,headers:{"cache-control":"no-store"}});
     return Response.json({ok:false,error:"House intelligence temporarily unavailable."},{status:503,headers:{"cache-control":"no-store"}});
   }
 }

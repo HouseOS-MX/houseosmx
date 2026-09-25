@@ -40,7 +40,7 @@ import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import {getSharedDocument} from "@/server/house-store";
 import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
-import {appendOperationalEvent,getRequirementByKey,listRequirements,upsertRequirement} from "@/server/binding-store";
+import {appendOperationalEvent,getRequirementById,getRequirementByKey,listAllRequirements,upsertRequirement} from "@/server/binding-store";
 import {applyWorkProgress,materializeRequirementWork} from "@/server/requirement-work";
 import {getRequirementLifecycleControl,listRequirementLifecycleControls} from "@/server/requirement-lifecycle-store";
 import {getCloudbedsRoomMoveLedger} from "@/server/room-move-store";
@@ -171,14 +171,14 @@ let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMov
   }catch(error){throw error;}
   // Request-local read batch only: unchanged rows require no point read. Changed or missing rows
   // retain the original fresh-read/write path; never write from a stale batch snapshot.
-  const known=new Map((await listRequirements({propertyId:PROPERTY_ID,limit:1000})).map(row=>[row.key,row]));
+  const known=new Map((await listAllRequirements({propertyId:PROPERTY_ID})).map(row=>[row.key,row]));
   const synced:Requirement[]=[];for(const raw of candidates){const assigned=assignFromPublishedRoster(raw,tools,runtime?.operatingDate);const saved=await syncRequirement(assigned,known.get(assigned.key));synced.push(saved);known.set(saved.key,saved);}
   if(moveContext)await supersedeRoomMoveRequirements(moveContext.date,moveContext.moves,moveContext.items);
   if(cloudbedsQueue)await autoReconcileCloudbedsRequirementLifecycle(cloudbedsQueue,runtime?.operatingDate||null);
   // Existing canonical chronology is preserved; only an unresolved marker is attached.
-  const retained=await listRequirements({propertyId:PROPERTY_ID,limit:1000});
+  const retained=await listAllRequirements({propertyId:PROPERTY_ID});
   for(const row of retained){const issue=creationIssues.find(x=>x.sourceRef===row.sourceRef);if(issue&&requirementJson(row.policy.creationIssue)!==requirementJson(issue)){await upsertRequirement({...row,policy:{...row.policy,creationIssue:issue}});}}
-  const active=(await listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000})).filter(row=>!row.policy.creationIssue);const tasks=await materializeRequirementWork(active,tools);const progressed:Requirement[]=[];for(const requirement of active)progressed.push(await applyWorkProgress(requirement,tasks));const issues=[...creationIssues,...retained.flatMap(row=>row.policy.creationIssue&&!creationIssues.some(x=>x.sourceRef===row.sourceRef)?[row.policy.creationIssue]:[]),...synced.flatMap(row=>row.policy.deadlineIssue?[row.policy.deadlineIssue]:[])];return {requirements:progressed,...requirementReadiness(issues),legacyVerificationDebt};
+  const active=(await listAllRequirements({propertyId:PROPERTY_ID,activeOnly:true})).filter(row=>!row.policy.creationIssue);const tasks=await materializeRequirementWork(active,tools);const progressed:Requirement[]=[];for(const requirement of active)progressed.push(await applyWorkProgress(requirement,tasks));const issues=[...creationIssues,...retained.flatMap(row=>row.policy.creationIssue&&!creationIssues.some(x=>x.sourceRef===row.sourceRef)?[row.policy.creationIssue]:[]),...synced.flatMap(row=>row.policy.deadlineIssue?[row.policy.deadlineIssue]:[])];return {requirements:progressed,...requirementReadiness(issues),legacyVerificationDebt};
 }
 
 function mexicoMinute(){const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());return Number(parts.find(p=>p.type==="hour")?.value||0)*60+Number(parts.find(p=>p.type==="minute")?.value||0);}
@@ -187,9 +187,9 @@ export interface RequirementEscalationDecision{level:"NONE"|"ATTENTION"|"MANAGER
 export function evaluateRequirementEscalation(requirement:Requirement,acknowledged=false):RequirementEscalationDecision{if(!activeRequirement(requirement))return{level:"NONE",reason:"Outcome closed",notify:[],overdueMinutes:null,acknowledged};if(requirement.policy.creationIssue)return{level:"NONE",reason:`Creation timestamp unresolved · ${requirement.sourceRef}`,notify:[],overdueMinutes:null,acknowledged};if(requirement.policy.deadlineIssue)return{level:"NONE",reason:`Deadline unresolved · ${requirement.sourceRef}`,notify:[],overdueMinutes:null,acknowledged};const overdue=overdueMinutes(requirement.deadline);const steps=[...requirement.policy.escalationPolicy].sort((a,b)=>a.afterMinutes-b.afterMinutes);if(overdue===null||!steps.length)return{level:"NONE",reason:steps.length?"Waiting for a source deadline that can be evaluated":"No published escalation policy",notify:[],overdueMinutes:overdue,acknowledged};const matched=steps.filter(step=>overdue>=step.afterMinutes).at(-1);if(!matched)return{level:"NONE",reason:"Within published escalation window",notify:[],overdueMinutes:overdue,acknowledged};return{level:matched.level,reason:`Published escalation policy · ${overdue} min overdue`,notify:[...new Set(matched.notify)],overdueMinutes:overdue,acknowledged};}
 
 export async function reconcileRequirements(){return (await reconcileRequirementsWithReadiness()).requirements;}
-export async function getRequirementQueueWithReadiness(){const {requirements:_,...readiness}=await reconcileRequirementsWithReadiness();const [rows,controls]=await Promise.all([listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000}),listRequirementLifecycleControls()]);return {requirements:rows.map(row=>applyRequirementLifecycle(row,controls[row.id])).filter(row=>activeRequirement(row)&&!row.policy.creationIssue),...readiness};}
+export async function getRequirementQueueWithReadiness(){const {requirements:_,...readiness}=await reconcileRequirementsWithReadiness();const [rows,controls]=await Promise.all([listAllRequirements({propertyId:PROPERTY_ID,activeOnly:true}),listRequirementLifecycleControls()]);return {requirements:rows.map(row=>applyRequirementLifecycle(row,controls[row.id])).filter(row=>activeRequirement(row)&&!row.policy.creationIssue),...readiness};}
 export async function getRequirementQueue(){return (await getRequirementQueueWithReadiness()).requirements;}
-export async function getRequirementDetail(id:string){const rows=await listRequirements({propertyId:PROPERTY_ID,limit:1000});const row=rows.find(item=>item.id===id);if(!row)return null;return applyRequirementLifecycle(row,await getRequirementLifecycleControl(id));}
+export async function getRequirementDetail(id:string){const row=await getRequirementById(id);if(!row||row.propertyId!==PROPERTY_ID)return null;return applyRequirementLifecycle(row,await getRequirementLifecycleControl(id));}
 
 
 export async function reconcileRequirementsWithReadiness(){return measureActionPhase("reconciliation",()=>reconcileRequirementsWithReadinessUntimed());}

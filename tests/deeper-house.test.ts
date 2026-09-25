@@ -28,6 +28,7 @@ describe("Deeper House read model",()=>{
     expect(model.changes[0].title).toContain("Work created · Verify guest recovery");
     expect(model.patterns[0].title).toContain("Critical bed bug recovery has governed 2 retained Requirements");
     expect(model.patterns[0].detail).toContain("without inventing a performance threshold");
+    expect(model.requirementPopulation).toEqual({status:"COMPLETE",total:1,visible:1});
   });
 
   it("surfaces policy gaps without manufacturing policy",()=>{
@@ -51,5 +52,16 @@ describe("Deeper House read model",()=>{
     expect(queue.items[0].requirementId).toBe("req-retained");
     expect(model.metrics.needsAttention).toBe(1);
     expect(model.requirements[0].requiredOutcome).toBe("Guest recovery is verified complete");
+  });
+
+  it("calculates from the complete population while returning only the visible subset",()=>{
+    const items=Array.from({length:45},(_,index)=>queueItem({id:`req-${index}`,requirementId:`req-${index}`,status:index===44?"WAITING_VERIFICATION":"OPEN"}));
+    const queue:ControlQueue={...fixtureQueue(),items,counts:{...fixtureQueue().counts,open:45}};
+    const model=buildDeeperHouseReadModel(queue,items.map((_,index)=>requirement(`req-${index}`,index===44?"WAITING_VERIFICATION":"OPEN")),[]);
+
+    expect(model.metrics.needsAttention).toBe(45);
+    expect(model.metrics.awaitingVerification).toBe(1);
+    expect(model.requirementPopulation).toEqual({status:"COMPLETE",total:45,visible:40});
+    expect(model.requirements).toHaveLength(40);
   });
 });

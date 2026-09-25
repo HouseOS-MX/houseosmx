@@ -6,7 +6,7 @@ import {stayoverConditionSources} from "@/domain/stayover-condition";
 import {activeBlockingConditionTickets,bathroomFailureImpact,bathroomRequirement,stayoverManualRequirement,validateBathroomFailure,validateStayoverDisposition,type BathroomFailureClass,type StayoverDisposition} from "@/domain/w35-condition";
 import type {MaintenanceTicket,ToolsState} from "@/domain/tools";
 import type {Requirement} from "@/domain/requirement";
-import {appendOperationalEvent,getRequirementByKey,listRequirements,upsertRequirement} from "@/server/binding-store";
+import {appendOperationalEvent,getRequirementByKey,listAllRequirements,upsertRequirement} from "@/server/binding-store";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {getRequirementDetail,getRequirementQueue} from "@/server/requirement-engine";
@@ -155,4 +155,4 @@ export async function verifyStayoverCondition(input:{requirementId:string;note:s
  return saved;
 }
 
-export async function activeW35Requirements(){await ensureApprovedW35Definitions();return(await listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000})).filter(row=>["std-bathroom","std-stayover-clean"].includes(row.policy.standardId||""));}
+export async function activeW35Requirements(){await ensureApprovedW35Definitions();return(await listAllRequirements({propertyId:PROPERTY_ID,activeOnly:true})).filter(row=>["std-bathroom","std-stayover-clean"].includes(row.policy.standardId||""));}

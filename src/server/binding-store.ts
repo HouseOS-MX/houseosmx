@@ -52,6 +52,7 @@ function requirementFromRow(row:RequirementRow):Requirement{return{id:row.id,key
 function requirementRow(r:Requirement){return{id:r.id,requirement_key:r.key,property_id:r.propertyId,source:r.source,source_ref:r.sourceRef,subject_type:r.subjectType,subject_id:r.subjectId,observation:r.observation,required_outcome:r.requiredOutcome,priority:r.priority,status:r.status,owner_function:r.ownerFunction,assigned_person_id:r.assignedPersonId||null,deadline:r.deadline||null,room_id:r.roomId||null,guest_case_id:r.guestCaseId||null,event_id:r.eventId||null,maintenance_id:r.maintenanceId||null,related_requirement_ids:r.relatedRequirementIds||[],policy_json:r.policy,evidence_ids:r.evidenceIds,verification_json:r.verification||null,created_at:r.createdAt,updated_at:r.updatedAt,satisfied_at:r.satisfiedAt||null};}
 
 export async function getRequirementByKey(key:string){const remote=remoteConfig();if(remote){const rows=await remoteRequest<RequirementRow[]>(`houseos_requirements?select=*&requirement_key=eq.${encodeURIComponent(key)}&limit=1`);return rows[0]?requirementFromRow(rows[0]):null;}const row=localDb().prepare("SELECT * FROM houseos_requirements WHERE requirement_key=? LIMIT 1").get(key) as RequirementRow|undefined;return row?requirementFromRow(row):null;}
+export async function getRequirementById(id:string){const remote=remoteConfig();if(remote){const rows=await remoteRequest<RequirementRow[]>(`houseos_requirements?select=*&id=eq.${encodeURIComponent(id)}&limit=1`);return rows[0]?requirementFromRow(rows[0]):null;}const row=localDb().prepare("SELECT * FROM houseos_requirements WHERE id=? LIMIT 1").get(id) as RequirementRow|undefined;return row?requirementFromRow(row):null;}
 
 // Guest-case projections carry the canonical lifecycle version. Conditional writes
 // prevent a slower reconciler from restoring an older resolved classification.
@@ -72,18 +73,37 @@ export async function upsertRequirement(requirement:Requirement){const row=requi
 
 export async function listRequirements(input:{propertyId?:string;eventId?:string;activeOnly?:boolean;limit?:number}={}){const limit=Math.max(1,Math.min(1000,input.limit??500));if(remoteConfig()){const filters=["select=*",input.propertyId?`property_id=eq.${encodeURIComponent(input.propertyId)}`:"",input.eventId?`event_id=eq.${encodeURIComponent(input.eventId)}`:"",input.activeOnly?"status=not.in.(VERIFIED,CANCELLED,SUPERSEDED)":"","order=updated_at.desc",`limit=${limit}`].filter(Boolean).join("&");return (await remoteRequest<RequirementRow[]>(`houseos_requirements?${filters}`)).map(requirementFromRow);}const where:string[]=[];const args:string[]=[];if(input.propertyId){where.push("property_id=?");args.push(input.propertyId)}if(input.eventId){where.push("event_id=?");args.push(input.eventId)}if(input.activeOnly)where.push("status NOT IN ('VERIFIED','CANCELLED','SUPERSEDED')");const sql=`SELECT * FROM houseos_requirements${where.length?` WHERE ${where.join(" AND ")}`:""} ORDER BY updated_at DESC LIMIT ${limit}`;return (localDb().prepare(sql).all(...args) as unknown as RequirementRow[]).map(requirementFromRow);}
 
-/** Complete canonical read for lifecycle jobs. This deliberately bypasses the
- * operator-facing 1,000-row safety cap without changing UI list behavior. */
-export async function listAllRequirements(input:{propertyId?:string;eventId?:string;activeOnly?:boolean}={}){
- if(remoteConfig()){
-  const pageSize=1000,rows:Requirement[]=[];
-  for(let offset=0;;offset+=pageSize){
-   const filters=["select=*",input.propertyId?`property_id=eq.${encodeURIComponent(input.propertyId)}`:"",input.eventId?`event_id=eq.${encodeURIComponent(input.eventId)}`:"",input.activeOnly?"status=not.in.(VERIFIED,CANCELLED,SUPERSEDED)":"","order=updated_at.desc,id.desc",`limit=${pageSize}`,`offset=${offset}`].filter(Boolean).join("&");
-   const page=(await remoteRequest<RequirementRow[]>(`houseos_requirements?${filters}`)).map(requirementFromRow);rows.push(...page);if(page.length<pageSize)break;
+export class RequirementPopulationIncompleteError extends Error{
+ constructor(public readonly loadedCount:number,public readonly failedPage:number,message="Canonical Requirement population is incomplete."){super(message);this.name="RequirementPopulationIncompleteError";}
+}
+
+type CompleteRequirementInput={propertyId?:string;eventId?:string;activeOnly?:boolean};
+const completeRequirementReads=new Map<string,Promise<Requirement[]>>();
+const COMPLETE_REQUIREMENT_PAGE_SIZE=500;
+const COMPLETE_REQUIREMENT_MAX_PAGES=200;
+
+/** Complete canonical read for counts, reconciliation, lifecycle and policy decisions.
+ * Uses an immutable unique cursor so updates cannot move rows between pages. */
+export async function listAllRequirements(input:CompleteRequirementInput={}){
+ const key=JSON.stringify({propertyId:input.propertyId||"",eventId:input.eventId||"",activeOnly:Boolean(input.activeOnly)}),pending=completeRequirementReads.get(key);
+ if(pending)return pending;
+ const read=(async()=>{
+  if(remoteConfig()){
+   const rows:Requirement[]=[],seen=new Set<string>();let cursor="";
+   for(let pageNumber=1;pageNumber<=COMPLETE_REQUIREMENT_MAX_PAGES;pageNumber++){
+    const filters=["select=*",input.propertyId?`property_id=eq.${encodeURIComponent(input.propertyId)}`:"",input.eventId?`event_id=eq.${encodeURIComponent(input.eventId)}`:"",input.activeOnly?"status=not.in.(VERIFIED,CANCELLED,SUPERSEDED)":"",cursor?`id=gt.${encodeURIComponent(cursor)}`:"","order=id.asc",`limit=${COMPLETE_REQUIREMENT_PAGE_SIZE}`].filter(Boolean).join("&");
+    let page:Requirement[];
+    try{page=(await remoteRequest<RequirementRow[]>(`houseos_requirements?${filters}`)).map(requirementFromRow);}
+    catch(error){throw new RequirementPopulationIncompleteError(rows.length,pageNumber,error instanceof Error?`Canonical Requirement population is incomplete: ${error.message}`:"Canonical Requirement population is incomplete.");}
+    for(const requirement of page){if(seen.has(requirement.id)||cursor&&requirement.id<=cursor)throw new RequirementPopulationIncompleteError(rows.length,pageNumber,"Canonical Requirement pagination returned a duplicate or unstable cursor.");seen.add(requirement.id);rows.push(requirement);}
+    if(page.length<COMPLETE_REQUIREMENT_PAGE_SIZE)return rows;
+    cursor=page.at(-1)?.id||"";if(!cursor)throw new RequirementPopulationIncompleteError(rows.length,pageNumber,"Canonical Requirement pagination did not advance.");
+   }
+   throw new RequirementPopulationIncompleteError(rows.length,COMPLETE_REQUIREMENT_MAX_PAGES+1,"Canonical Requirement population exceeded the pagination safety maximum.");
   }
-  return rows;
- }
- const where:string[]=[];const args:string[]=[];if(input.propertyId){where.push("property_id=?");args.push(input.propertyId)}if(input.eventId){where.push("event_id=?");args.push(input.eventId)}if(input.activeOnly)where.push("status NOT IN ('VERIFIED','CANCELLED','SUPERSEDED')");return(localDb().prepare(`SELECT * FROM houseos_requirements${where.length?` WHERE ${where.join(" AND ")}`:""} ORDER BY updated_at DESC,id DESC`).all(...args) as unknown as RequirementRow[]).map(requirementFromRow);
+  const where:string[]=[];const args:string[]=[];if(input.propertyId){where.push("property_id=?");args.push(input.propertyId)}if(input.eventId){where.push("event_id=?");args.push(input.eventId)}if(input.activeOnly)where.push("status NOT IN ('VERIFIED','CANCELLED','SUPERSEDED')");return(localDb().prepare(`SELECT * FROM houseos_requirements${where.length?` WHERE ${where.join(" AND ")}`:""} ORDER BY id ASC`).all(...args) as unknown as RequirementRow[]).map(requirementFromRow);
+ })();
+ completeRequirementReads.set(key,read);try{return await read}finally{if(completeRequirementReads.get(key)===read)completeRequirementReads.delete(key)}
 }
 
 export async function appendOperationalEvent(input:Omit<OperationalEvent,"id"|"occurredAt">&{id?:string;occurredAt?:string}){const event:OperationalEvent={id:input.id||randomUUID(),occurredAt:input.occurredAt||new Date().toISOString(),propertyId:input.propertyId,eventType:input.eventType,source:input.source,sourceRef:input.sourceRef,entityType:input.entityType,entityId:input.entityId,requirementId:input.requirementId,personId:input.personId,actor:input.actor,correlationId:input.correlationId,payload:input.payload};const row={id:event.id,occurred_at:event.occurredAt,property_id:event.propertyId,event_type:event.eventType,source:event.source,source_ref:event.sourceRef||null,entity_type:event.entityType,entity_id:event.entityId,requirement_id:event.requirementId||null,person_id:event.personId||null,actor:event.actor,correlation_id:event.correlationId||null,payload_json:event.payload};if(remoteConfig()){await remoteRequest("houseos_operational_events",{method:"POST",body:JSON.stringify(row)});return event;}localDb().prepare("INSERT INTO houseos_operational_events(id,occurred_at,property_id,event_type,source,source_ref,entity_type,entity_id,requirement_id,person_id,actor,correlation_id,payload_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)").run(row.id,row.occurred_at,row.property_id,row.event_type,row.source,row.source_ref,row.entity_type,row.entity_id,row.requirement_id,row.person_id,row.actor,row.correlation_id,JSON.stringify(row.payload_json));return event;}

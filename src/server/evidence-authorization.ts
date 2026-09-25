@@ -2,7 +2,7 @@ import {hasPermission,hasPropertyAccess,type AccessProfile} from "@/config/acces
 import {cloudbedsRequirementSourceRef,normalizeCloudbedsWorkRecord} from "@/domain/cloudbeds-work";
 import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
 import {getSharedDocument,saveSharedDocument,type StoredUser} from "@/server/house-store";
-import {listRequirements} from "@/server/binding-store";
+import {listAllRequirements} from "@/server/binding-store";
 import {canonicalPersonForUser} from "@/server/person-model";
 import {applyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 import {getRequirementLifecycleControl} from "@/server/requirement-lifecycle-store";
@@ -19,7 +19,7 @@ export async function authorizeEvidenceUpload(date:string,workId:string,user:Sto
  if(workId.startsWith("frontdesk-closing-"))return null;
  const queue=await getCloudbedsOperationsQueue();if(queue.date!==date)return null;
  const item=queue.turnover.find(item=>item.id===workId&&item.kind==="TURNOVER"&&item.ownerFunction==="Cleaning"&&item.workReleased!==false);if(!item)return null;
- const requirements=await listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000});
+ const requirements=await listAllRequirements({propertyId:PROPERTY_ID,activeOnly:true});
  const candidates=requirements.filter(row=>row.source==="CLOUDBEDS"&&row.sourceRef===cloudbedsRequirementSourceRef(item)&&row.ownerFunction==="Cleaning");
  const matches=(await Promise.all(candidates.map(async row=>applyRequirementLifecycle(row,await getRequirementLifecycleControl(row.id))))).filter(row=>row.assignedPersonId);
  if(matches.length!==1)return null;const requirement=matches[0],person=await canonicalPersonForUser(user.id);
@@ -53,7 +53,7 @@ export async function authorizeEvidenceRead(path:string,user:StoredUser,profile:
  const document=await getSharedDocument(`housekeeping-${date}`),record=normalizeCloudbedsWorkRecord(document?.state);
  const matches=Object.entries(record).filter(([id,state])=>safe(id)===work&&state.evidence.some(evidence=>evidence.path===path));if(matches.length!==1)return false;
  const [id,state]=matches[0],evidenceIds=new Set(state.evidence.filter(evidence=>evidence.path===path).map(evidence=>evidence.id));
- const requirements=await listRequirements({propertyId:PROPERTY_ID,limit:1000});
+ const requirements=await listAllRequirements({propertyId:PROPERTY_ID});
  const requirement=requirements.find(row=>row.source==="CLOUDBEDS"&&row.sourceRef===id&&row.ownerFunction==="Cleaning"&&row.evidenceIds.some(id=>evidenceIds.has(id)));
  return Boolean(requirement&&(canVerify||(person&&requirement.assignedPersonId===person.id)));
 }
