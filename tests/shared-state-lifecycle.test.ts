@@ -28,7 +28,7 @@ describe("actual shared-state hook provider lifecycle",()=>{
   await advance(300000);const lastOutageStatus=current.sync.status;
   expect(attempts).toEqual([10000,20000,40000,80000,160000]);expect(maxConcurrent).toBe(1);
   fetchMock.mockImplementation(async()=>{attempts.push(Date.now());return ok(2,2);});await advance(30000);
-  expect(current.sync.status).toBe("SYNCED");expect(attempts.slice(5)).toEqual([320000,330000]);expect(writes()).toHaveLength(0);
+  expect(current.sync.status).toBe("SYNCED");expect(attempts.slice(5)).toEqual([320000,320000,330000]);expect(writes()).toHaveLength(0);
   console.log(JSON.stringify({evidence:"LOCAL_FAKE_CLOCK_ACTUAL_HOOK",outageSeconds:300,pollAttempts:5,priorFixedPollAttempts:30,reductionPercent:83.3333333333,attemptTimesMs:attempts.slice(0,5),maxConcurrent,lastOutageStatus,recoveryTimesMs:attempts.slice(5),authProviderCalls:"NOT MEASURED — transport mocked",automaticWrites:writes().length}));
  });
  it.each(["522","504","503","network"])("healthy -> %s -> backoff -> recovery preserves last-known timestamp",async kind=>{
@@ -37,7 +37,18 @@ describe("actual shared-state hook provider lifecycle",()=>{
   await advance(10000);expect(current.sync.status).toBe("OFFLINE");expect(current.sync.message).toContain("Freshness is not confirmed");expect(current.state.count).toBe(1);expect(current.sync.updatedAt).toBe(stamp);
   await advance(10000);expect(fetchMock).toHaveBeenCalledTimes(3);await advance(10000);expect(fetchMock).toHaveBeenCalledTimes(3);expect(current.sync.status).toBe("OFFLINE");
   fetchMock.mockImplementation(async()=>ok(2,2));await advance(10000);expect(current.sync.status).toBe("SYNCED");expect(current.state.count).toBe(2);expect(current.sync.updatedAt).not.toBe(stamp);expect(current.sync.message).toBeUndefined();
-  await advance(10000);expect(fetchMock).toHaveBeenCalledTimes(5);expect(writes()).toHaveLength(0);expect(current.setState).toBe(setter);
+  await advance(10000);expect(fetchMock).toHaveBeenCalledTimes(6);expect(writes()).toHaveLength(0);expect(current.setState).toBe(setter);
+ });
+ it("uses revision metadata for unchanged polling and fetches canonical state only after a newer revision",async()=>{
+  await mount();
+  fetchMock.mockClear();
+  fetchMock.mockImplementation(async(url:string)=>String(url).includes("metadata=1")?Response.json({scope:"synthetic",revision:1,updatedAt:"2026-09-15T00:00:01Z",updatedBy:"synthetic"}):ok(2,2));
+  await advance(10000);
+  expect(fetchMock.mock.calls.map(([url])=>url)).toEqual(["/api/shared/synthetic?metadata=1"]);
+  fetchMock.mockImplementation(async(url:string)=>String(url).includes("metadata=1")?Response.json({scope:"synthetic",revision:2,updatedAt:"2026-09-15T00:00:02Z",updatedBy:"synthetic"}):ok(2,2));
+  await advance(10000);
+  expect(fetchMock.mock.calls.slice(1).map(([url])=>url)).toEqual(["/api/shared/synthetic?metadata=1","/api/shared/synthetic"]);
+  expect(current.state.count).toBe(2);expect(current.sync.revision).toBe(2);expect(writes()).toHaveLength(0);
  });
  it("does not overlap pending polls or apply an old read after a completed write",async()=>{
   await mount();const pending=deferred();fetchMock.mockImplementationOnce(()=>pending.promise);await advance(10000);await advance(20000);expect(fetchMock).toHaveBeenCalledTimes(2);
