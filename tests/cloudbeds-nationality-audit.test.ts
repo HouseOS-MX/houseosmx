@@ -1,7 +1,7 @@
 import {describe,expect,it} from "vitest";
 import {readFileSync} from "node:fs";
 import {resolveNationalityRow,resolveResidenceCountryRow,type GuestNationalityTruth,type GuestTruthCounts} from "@/server/cloudbeds-nationalities";
-import {auditOnlyNationalityEvidence,buildNationalityEvidenceAuditView,nationalityCustomFieldMetadata} from "@/server/cloudbeds-nationality-audit";
+import {auditOnlyNationalityEvidence,buildNationalityEvidenceAuditView,nationalityCustomFieldMetadata,requireCurrentNationalityPopulation} from "@/server/cloudbeds-nationality-audit";
 import {permissionForProductionPath} from "@/config/access/production-route-permissions";
 import {rolePermissions} from "@/config/access/permissions";
 
@@ -54,5 +54,8 @@ describe("Cloudbeds nationality audit boundary",()=>{
   expect(resolveNationalityRow({guestCountry:"MX",profileCountry:"US"}).state).toBe("UNKNOWN");
   expect(resolveNationalityRow({guestNationality:"MX",nationality:"US"}).state).toBe("CONFLICT");
   expect(resolveNationalityRow({guestNationality:"MX",guestNationalityCode:"MX"})).toMatchObject({state:"KNOWN",normalizedValue:"MX"});
+ });
+ it("fails closed instead of presenting provider unavailability as a real zero population",()=>{
+  expect(()=>requireCurrentNationalityPopulation({guests:[],nationalities:[],residenceCountries:[],nationalityTruth:counts(0,0),residenceCountryTruth:counts(0,0),diagnostics:{source:"canonical-fallback",candidates:0,directNationalities:0,profileLookups:0,reservationLookups:0,emptyProfiles:0,lookupFailures:0,countryFallbacks:0}})).toThrow(/INCOMPLETE/);
  });
 });
