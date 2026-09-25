@@ -41,7 +41,7 @@ const toneFor=(item:ControlQueueItem):DeeperHouseInsight["tone"]=>item.priority=
 
 function understanding(item:ControlQueueItem,requirement?:Requirement):DeeperHouseInsight{
   const standard=requirement?.policy.standardTitle||requirement?.policy.standardId||item.standardId;
-  const why=standard?`Published Standard ${standard}${item.standardVersion?` · v${item.standardVersion}`:""} applies because ${item.observation}.`:`Source truth recorded ${item.observation}, but no published Standard is bound to this Requirement.`;
+  const why=standard?`Published Standard ${standard}${item.standardVersion?` · v${item.standardVersion}`:""} applies because ${item.observation}.`:item.policySource==="SOURCE_TRUTH"?`Intentional source truth records ${item.observation}; it is not a missing-policy defect.`:`A genuine governance gap records ${item.observation}, but no published Standard or intentional source-truth policy is bound.`;
   const owner=item.owner||"Unassigned";
   const deadline=item.deadline&&item.deadline!=="Not configured"?` Deadline ${item.deadline}.`:" No deadline is configured.";
   return{id:item.requirementId,tone:toneFor(item),kicker:`${statusLabel(item.source)} · ${statusLabel(item.status)}`,title:item.requiredOutcome,detail:`${why} Owner: ${owner}.${deadline}`,href:hrefFor(item.requirementId)};
@@ -56,7 +56,7 @@ function executionSummary(queue:ControlQueue):DeeperHouseInsight[]{
     {id:"verification",count:items.filter(item=>item.status==="WAITING_VERIFICATION").length,title:"awaiting verification",detail:"Work is submitted, but the required outcome is not yet considered true.",tone:"normal"},
     {id:"rejected",count:items.filter(item=>item.status==="REJECTED").length,title:"rejected and requiring recovery",detail:"Verification failed; the Requirement remains active.",tone:"attention"},
     {id:"escalated",count:items.filter(item=>item.escalation.level!=="NONE").length,title:"under explicit escalation",detail:"These escalations come from the Requirement policy snapshot, not from Deeper House.",tone:"attention"},
-    {id:"policy",count:items.filter(item=>item.policySource!=="PUBLISHED_STANDARD").length,title:"operating without a published Standard",detail:"Source truth created an obligation, but policy is not yet governed by a published Standard.",tone:"attention"},
+    {id:"policy",count:items.filter(item=>item.policySource==="LEGACY_UNBOUND").length,title:"genuine governance gap",detail:"These Requirements have neither a published Standard nor an intentional source-truth policy.",tone:"attention"},
   ];
   return groups.filter(group=>group.id==="active"||group.count>0).map(group=>({id:group.id,tone:group.tone,kicker:"House OS is doing",title:group.id==="active"?group.title:`${group.count} ${group.title}`,detail:group.detail}));
 }
@@ -75,18 +75,19 @@ function changeFor(event:OperationalEvent,requirements:Map<string,Requirement>):
 }
 
 function learningPatterns(history:Requirement[]):DeeperHousePattern[]{
-  type Bucket={id:string;label:string;count:number;active:number;verified:number;rejected:number;requirementId?:string;unbound:boolean};
+  type Bucket={id:string;label:string;count:number;active:number;verified:number;rejected:number;requirementId?:string;unbound:boolean;sourceTruth:boolean};
   const buckets=new Map<string,Bucket>();
   for(const requirement of history){
-    const unbound=requirement.policy.source!=="PUBLISHED_STANDARD";
-    const key=unbound?`unbound:${requirement.source}`:`standard:${requirement.policy.standardId||"unknown"}`;
-    const label=unbound?`${statusLabel(requirement.source)} source without a published Standard`:(requirement.policy.standardTitle||requirement.policy.standardId||"Published Standard");
-    const bucket=buckets.get(key)||{id:key,label,count:0,active:0,verified:0,rejected:0,requirementId:requirement.id,unbound};
+    const unbound=requirement.policy.source==="LEGACY_UNBOUND";
+    const sourceTruth=requirement.policy.source==="SOURCE_TRUTH";
+    const key=unbound?`unbound:${requirement.source}`:sourceTruth?`source-truth:${requirement.source}`:`standard:${requirement.policy.standardId||"unknown"}`;
+    const label=unbound?`${statusLabel(requirement.source)} source with a genuine governance gap`:sourceTruth?`${statusLabel(requirement.source)} intentional source truth`:(requirement.policy.standardTitle||requirement.policy.standardId||"Published Standard");
+    const bucket=buckets.get(key)||{id:key,label,count:0,active:0,verified:0,rejected:0,requirementId:requirement.id,unbound,sourceTruth};
     bucket.count+=1;if(!terminal.has(requirement.status))bucket.active+=1;if(requirement.status==="VERIFIED")bucket.verified+=1;if(requirement.status==="REJECTED")bucket.rejected+=1;buckets.set(key,bucket);
   }
   return [...buckets.values()].filter(bucket=>bucket.count>1||bucket.rejected>0).sort((a,b)=>b.rejected-a.rejected||b.count-a.count).slice(0,6).map(bucket=>({
     id:bucket.id,count:bucket.count,href:bucket.requirementId?hrefFor(bucket.requirementId):undefined,
-    title:bucket.unbound?`${bucket.count} retained Requirements share this policy gap`:`${bucket.label} has governed ${bucket.count} retained Requirements`,
+    title:bucket.unbound?`${bucket.count} retained Requirements share this policy gap`:bucket.sourceTruth?`${bucket.label} produced ${bucket.count} retained Requirements`:`${bucket.label} has governed ${bucket.count} retained Requirements`,
     detail:bucket.unbound?`${bucket.label}. This is an observed history count, not an automatic escalation threshold.`:`${bucket.active} active · ${bucket.verified} verified${bucket.rejected?` · ${bucket.rejected} currently rejected`:""}. House OS is surfacing the repetition without inventing a performance threshold.`,
   }));
 }
@@ -96,7 +97,7 @@ export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement
   const atRisk=queue.items.filter(item=>item.priority==="CRITICAL"||item.priority==="HIGH"||item.escalation.level!=="NONE"||item.status==="REJECTED").length;
   const requirements=queue.items.slice(0,40);
   const names=new Map((tools.people||[]).map(person=>[person.id,person.name])),guestConsequence=buildGuestConsequenceVerificationQueue({requirements:history.filter(activeRequirement),guestCases:runtime.guestCases||[],tasks:runtime.tasks||[]});
-  return{ok:true,asOf:new Date().toISOString(),metrics:{needsAttention:queue.items.length,atRisk,awaitingVerification:queue.items.filter(item=>item.status==="WAITING_VERIFICATION").length,withoutStandard:queue.items.filter(item=>item.policySource!=="PUBLISHED_STANDARD").length},understands:queue.items.slice(0,6).map(item=>understanding(item,requirementMap.get(item.requirementId))),doing:executionSummary(queue),changes:events.slice(0,10).map(event=>changeFor(event,requirementMap)),patterns:learningPatterns(history),requirementPopulation:{status:"COMPLETE",total:queue.items.length,visible:requirements.length},requirements,guestConsequenceVerification:{counts:guestConsequence.counts,items:guestConsequence.items.slice(0,40).map(item=>({...item,ownerName:item.ownerPersonId?names.get(item.ownerPersonId)||item.ownerPersonId:"UNASSIGNED"}))}};
+  return{ok:true,asOf:new Date().toISOString(),metrics:{needsAttention:queue.items.length,atRisk,awaitingVerification:queue.items.filter(item=>item.status==="WAITING_VERIFICATION").length,withoutStandard:queue.items.filter(item=>item.policySource==="LEGACY_UNBOUND").length},understands:queue.items.slice(0,6).map(item=>understanding(item,requirementMap.get(item.requirementId))),doing:executionSummary(queue),changes:events.slice(0,10).map(event=>changeFor(event,requirementMap)),patterns:learningPatterns(history),requirementPopulation:{status:"COMPLETE",total:queue.items.length,visible:requirements.length},requirements,guestConsequenceVerification:{counts:guestConsequence.counts,items:guestConsequence.items.slice(0,40).map(item=>({...item,ownerName:item.ownerPersonId?names.get(item.ownerPersonId)||item.ownerPersonId:"UNASSIGNED"}))}};
 }
 
 export async function getDeeperHouseReadModel(){
@@ -108,3 +109,4 @@ export async function getDeeperHouseReadModel(){
   const [queue,history,events,house,tools]=await Promise.all([getRetainedControlQueue({requirements:historyPromise.then(rows=>rows.filter(activeRequirement))}),historyPromise,listOperationalEvents({limit:40}),getSharedDocument("house"),getSharedDocument("tools")]);
   return buildDeeperHouseReadModel(queue,history,events,(house?.state||{}) as Partial<RuntimeState>,(tools?.state||{}) as Partial<ToolsState>);
 }
+
