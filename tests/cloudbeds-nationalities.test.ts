@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {extractCountryForGuest,extractCountryFromPayload,extractNationalityForGuest,extractNationalityFromPayload} from "@/server/cloudbeds-nationalities";
+import {extractCountryForGuest,extractCountryFromPayload,extractNationalityForGuest,extractNationalityFromPayload,resolveNationalityRow,resolveResidenceCountryRow} from "@/server/cloudbeds-nationalities";
 
 describe("Cloudbeds guest country and nationality extraction",()=>{
   it("reads guestNationality from a nested getGuest response",()=>{
@@ -19,8 +19,23 @@ describe("Cloudbeds guest country and nationality extraction",()=>{
     expect(extractNationalityFromPayload({data:{guestID:"3",guestCountry:"US"}})).toBeNull();
   });
 
-  it("reads Cloudbeds profile country as the automatic guest-origin signal",()=>{
+  it("reads Cloudbeds profile country only as residence country",()=>{
     expect(extractCountryFromPayload({data:{guestID:"3",guestCountry:"US"}})).toEqual({code:"US",name:"United States"});
+  });
+
+  it("uses only the approved nationality aliases and records provenance",()=>{
+    const truth=resolveNationalityRow({guestNationality:"MX",guestCountry:"US",countryOfBirth:"CA",passportIssuingCountry:"GB"},"2026-09-25T12:00:00.000Z");
+    expect(truth).toMatchObject({state:"KNOWN",normalizedValue:"MX",sourceField:"guestNationality",sourceType:"CLOUDBEDS_STANDARD_FIELD",freshness:"LIVE"});
+    expect(truth.evidence.map(row=>row.field)).toEqual(["guestNationality"]);
+  });
+
+  it("reports conflicting legitimate nationality aliases instead of choosing one",()=>{
+    expect(resolveNationalityRow({guestNationality:"MX",nationalityCode:"US"})).toMatchObject({state:"CONFLICT",value:null,sourceField:null});
+  });
+
+  it("keeps residence country independent from nationality",()=>{
+    expect(resolveNationalityRow({guestCountry:"US"})).toMatchObject({state:"UNKNOWN",value:null});
+    expect(resolveResidenceCountryRow({guestCountry:"US"})).toMatchObject({state:"KNOWN",normalizedValue:"US",sourceField:"guestCountry"});
   });
 
   it("matches profile country to the exact guest in a multi-guest reservation",()=>{

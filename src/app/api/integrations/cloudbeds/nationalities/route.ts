@@ -12,8 +12,8 @@ export async function GET(){
   if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401,headers:{"cache-control":"no-store"}});
   try{
     const result=await getCanonicalCloudbedsNationalities();
-    return Response.json({ok:true,source:"cloudbeds",basis:"PROFILE_COUNTRY_WITH_NATIONALITY_FALLBACK",date:result.data.date,asOf:result.data.asOf,nationalities:result.data.nationalities,nationalityDiagnostics:result.data.diagnostics,sync:result.sync},{headers:{"cache-control":"no-store"}});
+    return Response.json({ok:true,source:"cloudbeds",nationalityBasis:"EXPLICIT_NATIONALITY_FIELDS_ONLY",residenceCountryBasis:"PROFILE_COUNTRY_FIELDS_ONLY",date:result.data.date,asOf:result.data.asOf,nationalities:result.data.nationalities,residenceCountries:result.data.residenceCountries,nationalityTruth:result.data.nationalityTruth,residenceCountryTruth:result.data.residenceCountryTruth,nationalityDiagnostics:result.data.diagnostics,sync:result.sync},{headers:{"cache-control":"no-store"}});
   }catch(error){
-    return Response.json({ok:false,source:"cloudbeds",error:error instanceof Error?error.message:"Guest country data unavailable."},{status:502,headers:{"cache-control":"no-store"}});
+    return Response.json({ok:false,source:"cloudbeds",error:error instanceof Error?error.message:"Guest nationality data unavailable."},{status:502,headers:{"cache-control":"no-store"}});
   }
 }
