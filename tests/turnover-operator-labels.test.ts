@@ -28,4 +28,7 @@ describe('canonical turnover operator labels',()=>{
   expect(candidate({readinessReason:'ROOM_MOVE'}).observation).toBe('ROOM MOVE · TURNOVER · 03 · Ceiba · Bed 2');
   expect(candidate({roomName:'changed source label'}).key).toBe(candidate().key);
  });
+ it('does not materialize Cleaning work before a continuing stay releases the unit',()=>{
+  expect(cloudbedsCandidates({...item,workReleased:false,releaseState:'LATE_CHECKOUT_HOLD'},{status:'OPEN',evidence:[]},{},false)).toEqual([]);
+ });
 });
