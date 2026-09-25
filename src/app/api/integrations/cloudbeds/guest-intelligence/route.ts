@@ -36,7 +36,7 @@ export async function GET(){
   const nationalities=nationality?.data.nationalities??result.data.nationalities;
   const expectedGuests=today?.data.counts.inHouseGuests??nationalities.totalGuests??result.data.guests.length;
   const dobSnapshot=await getCloudbedsDobSnapshot({date:result.data.date,horizonEnd:result.data.birthdayHorizonEnd,fallbackGuests:result.data.guests,expectedGuests});
-  const guestDataCoverage=calculateGuestDataCoverage({guests:dobSnapshot.roster.guests,nationalities,expectedGuests,dobSourceAvailable:dobSnapshot.roster.diagnostics.sourceObserved,serviceDate:result.data.date});
+  const guestDataCoverage=calculateGuestDataCoverage({guests:dobSnapshot.roster.guests,nationalities,nationalityTruth:nationality?.data.nationalityTruth,residenceCountries:nationality?.data.residenceCountries,expectedGuests,dobSourceAvailable:dobSnapshot.roster.diagnostics.sourceObserved,serviceDate:result.data.date});
   const guestDataControl=today&&nationality?await syncGuestDataCompletenessControl({date:today.data.date,coverage:guestDataCoverage}).catch(()=>null):null;
   const dobThreeS=await syncDobThreeSIfActivated(dobSnapshot);
 
@@ -52,7 +52,7 @@ export async function GET(){
    birthdays,
    upcomingBirthdays,
    birthdayPlanning,
-   ...(nationality?{nationalities:nationality.data.nationalities,nationalityDiagnostics:nationality.data.diagnostics}:{}),
+   ...(nationality?{nationalities:nationality.data.nationalities,residenceCountries:nationality.data.residenceCountries,nationalityTruth:nationality.data.nationalityTruth,residenceCountryTruth:nationality.data.residenceCountryTruth,nationalityDiagnostics:nationality.data.diagnostics}:{}),
    travelParty,
    dobDiagnostics:dobSnapshot.roster.diagnostics,
    dobRosterDiagnostics:{source:"canonical-dob-snapshot",rows:dobSnapshot.roster.quality.observedPopulation,expectedGuests,shortfall:Math.max(0,expectedGuests-dobSnapshot.roster.quality.observedPopulation)},

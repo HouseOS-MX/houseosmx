@@ -3,16 +3,16 @@ import {readPreviewGuestSource} from "@/server/preview-guest-fixtures";
 import {getCloudbedsTodaySnapshot,type CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {mergeCloudbedsTodaySnapshots} from "@/server/cloudbeds-departures";
 import {getCloudbedsFinancialPulse,type CloudbedsFinancialPulse} from "@/server/cloudbeds-finance";
-import {getCloudbedsGuestIntelligence,type CloudbedsGuestIntelligence,type GuestNationalityDiagnostics,type GuestNationalitySummary} from "@/server/cloudbeds-guest-intelligence";
+import {getCloudbedsGuestIntelligence,type CloudbedsGuestIntelligence,type GuestNationalityDiagnostics,type GuestNationalitySummary,type GuestTruthCounts} from "@/server/cloudbeds-guest-intelligence";
 import {getCloudbedsBusinessData,type CloudbedsBusinessData} from "@/server/cloudbeds-business";
 import {getCloudbedsRevenueReporting,type CloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const GUEST_DOMAIN="guests-current-v5";
-const NATIONALITY_DOMAIN="guest-nationalities-current-v5";
+const NATIONALITY_DOMAIN="guest-nationalities-current-v6";
 const serviceDate=(value:{date?:string})=>value.date||null;
 
-type CloudbedsNationalitySnapshot={ok:true;date:string;asOf:string;nationalities:GuestNationalitySummary;diagnostics:GuestNationalityDiagnostics};
+type CloudbedsNationalitySnapshot={ok:true;date:string;asOf:string;nationalities:GuestNationalitySummary;residenceCountries:GuestNationalitySummary;nationalityTruth:GuestTruthCounts;residenceCountryTruth:GuestTruthCounts;diagnostics:GuestNationalityDiagnostics};
 
 export function reconcileNationalityCoverage(summary:GuestNationalitySummary,inHouseGuests:number):GuestNationalitySummary{
   const totalGuests=Math.max(0,Math.round(Number.isFinite(inHouseGuests)?inHouseGuests:summary.totalGuests));
@@ -45,7 +45,12 @@ export async function getCanonicalCloudbedsNationalities(force=false){
   return getCanonicalData<CloudbedsNationalitySnapshot>({domain:NATIONALITY_DOMAIN,source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:2*60_000,staleIfErrorMs:30*60_000,force,serviceDate,loader:async()=>{
     const [guests,today]=await Promise.all([getCanonicalCloudbedsGuests(force),getCanonicalCloudbedsToday(force)]);
     const nationalities=reconcileNationalityCoverage(guests.data.nationalities,today.data.counts.inHouseGuests);
-    return{ok:true,date:guests.data.date,asOf:guests.data.asOf,nationalities,diagnostics:guests.data.nationalityDiagnostics};
+    const residenceCountries=reconcileNationalityCoverage(guests.data.residenceCountries,today.data.counts.inHouseGuests);
+    const unresolved=Math.max(0,today.data.counts.inHouseGuests-guests.data.nationalityTruth.total);
+    const nationalityTruth={...guests.data.nationalityTruth,INCOMPLETE:guests.data.nationalityTruth.INCOMPLETE+unresolved,total:today.data.counts.inHouseGuests};
+    const residenceMissing=Math.max(0,today.data.counts.inHouseGuests-guests.data.residenceCountryTruth.total);
+    const residenceCountryTruth={...guests.data.residenceCountryTruth,INCOMPLETE:guests.data.residenceCountryTruth.INCOMPLETE+residenceMissing,total:today.data.counts.inHouseGuests};
+    return{ok:true,date:guests.data.date,asOf:guests.data.asOf,nationalities,residenceCountries,nationalityTruth,residenceCountryTruth,diagnostics:guests.data.nationalityDiagnostics};
   }});
 }
 

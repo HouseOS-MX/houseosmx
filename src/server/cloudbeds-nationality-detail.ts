@@ -1,6 +1,6 @@
 import type {GuestNationality,GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 import {getCloudbedsInHouseGuestRoster} from "@/server/cloudbeds-inhouse-guest-roster";
-import {extractCountryForGuest,extractCountryFromPayload,extractNationalityForGuest,extractNationalityFromPayload} from "@/server/cloudbeds-nationalities";
+import {extractNationalityForGuest,extractNationalityFromPayload} from "@/server/cloudbeds-nationalities";
 
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -58,14 +58,14 @@ export async function getCloudbedsInHouseNationalityDetails(fallbackGuests:Guest
    if(guest.guestID){
     profileLookups+=1;
     const profile=await request("getGuest",{propertyID:PROPERTY_ID,guestID:guest.guestID,includeGuestRequirements:false});
-    origin=extractCountryForGuest(profile,guest.guestID)||extractCountryFromPayload(profile)||extractNationalityForGuest(profile,guest.guestID)||extractNationalityFromPayload(profile);
+    origin=extractNationalityForGuest(profile,guest.guestID)||extractNationalityFromPayload(profile);
    }
    if(!origin&&guest.reservationID&&guest.reservationID!=="unknown"){
     reservationLookups+=1;
     const reservation=await request("getReservation",{propertyID:PROPERTY_ID,reservationID:guest.reservationID,includeGuestRequirements:false});
-    origin=guest.guestID?(extractCountryForGuest(reservation,guest.guestID)||extractNationalityForGuest(reservation,guest.guestID)):null;
+    origin=guest.guestID?extractNationalityForGuest(reservation,guest.guestID):null;
     const allowAnyReservationGuest=(reservationCounts.get(guest.reservationID)||0)===1;
-    if(!origin&&allowAnyReservationGuest)origin=extractCountryFromPayload(reservation)||extractNationalityFromPayload(reservation);
+    if(!origin&&allowAnyReservationGuest)origin=extractNationalityFromPayload(reservation);
    }
   }catch{lookupFailures+=1}
   return{...guest,origin};

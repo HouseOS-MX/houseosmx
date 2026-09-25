@@ -12,7 +12,7 @@ describe("guest data completeness coverage",()=>{
       guests:[guest("a","1990-01-01"),guest("b",null),guest("c","1992-03-04"),guest("future",null,"confirmed")],
       nationalities:{countries:[{code:"US",name:"United States",count:2},{code:"MX",name:"Mexico",count:1}],representedGuests:3,unknownGuests:0,totalGuests:3},
     });
-    expect(coverage).toEqual({expectedGuests:5,profileRecords:3,profileMissing:2,populationComplete:false,countryKnown:3,countryUnknown:2,dobKnown:2,dobUnknown:3,dobCoverageStatus:"AVAILABLE",birthdayAlertsComplete:false});
+    expect(coverage).toEqual({expectedGuests:5,profileRecords:3,profileMissing:2,populationComplete:false,countryKnown:3,countryUnknown:2,nationalityKnown:3,nationalityUnknown:2,nationalityConflict:0,nationalityIncomplete:0,residenceCountryKnown:3,residenceCountryUnknown:2,dobKnown:2,dobUnknown:3,dobCoverageStatus:"AVAILABLE",birthdayAlertsComplete:false});
   });
 
   it("marks DOB coverage unavailable instead of accusing Front Desk when the feed exposes no DOB values",()=>{
@@ -97,7 +97,8 @@ describe("guest data completeness requirement",()=>{
     expect(requirement?.ownerFunction).toBe("Front Desk");
     expect(requirement?.policy.verificationPolicy).toBe("SYSTEM · CLOUDBEDS");
     expect(requirement?.sourceRef).toBe("guest-data-completeness:2026-09-03");
-    expect(requirement?.observation).toContain("2 unknown countries");
+    expect(requirement?.observation).toContain("2 unknown residence countries");
+    expect(requirement?.observation).toContain("0 unresolved nationalities");
     expect(requirement?.observation).toContain("3 missing DOB");
   });
 

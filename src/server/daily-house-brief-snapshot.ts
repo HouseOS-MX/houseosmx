@@ -18,13 +18,15 @@ export type DailyBriefGuestData={
  ok:true;date:string;birthdayHorizonDays:number;upcomingBirthdays:CloudbedsGuestIntelligence["upcomingBirthdays"];
  returningGuests?:DailyBriefReturningGuest[];returningGuestsStatus?:CloudbedsGuestIntelligence["returningGuestsStatus"];
  nationalities:GuestNationalitySummary;
- guestDataCoverage:{expectedGuests:number;dobKnown:number;dobUnknown:number|null;dobCoverageStatus:"AVAILABLE"|"UNAVAILABLE"};
+ residenceCountries?:GuestNationalitySummary;
+ nationalityTruth?:{KNOWN:number;UNKNOWN:number;CONFLICT:number;INCOMPLETE:number;total:number};
+ guestDataCoverage:{expectedGuests:number;dobKnown:number;dobUnknown:number|null;dobCoverageStatus:"AVAILABLE"|"UNAVAILABLE";nationalityUnresolved?:number;residenceCountryUnknown?:number};
 };
 export type DailyBriefData={today:CloudbedsTodaySnapshot|null;turnover:DailyBriefTurnover|null;guests:DailyBriefGuestData|null};
 export type DailyBriefSnapshot={version:1;date:string;generatedAt:string;refreshedAt:string;data:DailyBriefData};
 
 type StoredCanonical<T>={schemaVersion:1;data:T;syncedAt:string};
-type NationalityCanonical={date?:string;nationalities:GuestNationalitySummary};
+type NationalityCanonical={date?:string;nationalities:GuestNationalitySummary;residenceCountries?:GuestNationalitySummary;nationalityTruth?:{KNOWN:number;UNKNOWN:number;CONFLICT:number;INCOMPLETE:number;total:number}};
 
 export function mexicoOperatingDate(){
  return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
@@ -80,7 +82,9 @@ function compactGuestData(guest:CloudbedsGuestIntelligence,today:CloudbedsTodayS
   returningGuests,
   returningGuestsStatus:guest.returningGuestsStatus,
   nationalities,
-  guestDataCoverage:{expectedGuests,dobKnown,dobUnknown:dobSourceAvailable?Math.max(0,expectedGuests-dobKnown):null,dobCoverageStatus:dobSourceAvailable?"AVAILABLE":"UNAVAILABLE"},
+  residenceCountries:nationalityCanonical?.residenceCountries,
+  nationalityTruth:nationalityCanonical?.nationalityTruth,
+  guestDataCoverage:{expectedGuests,dobKnown,dobUnknown:dobSourceAvailable?Math.max(0,expectedGuests-dobKnown):null,dobCoverageStatus:dobSourceAvailable?"AVAILABLE":"UNAVAILABLE",nationalityUnresolved:nationalityCanonical?.nationalityTruth?(nationalityCanonical.nationalityTruth.UNKNOWN+nationalityCanonical.nationalityTruth.CONFLICT+nationalityCanonical.nationalityTruth.INCOMPLETE):nationalities.unknownGuests,residenceCountryUnknown:nationalityCanonical?.residenceCountries?Math.max(0,expectedGuests-nationalityCanonical.residenceCountries.representedGuests):undefined},
  };
 }
 
@@ -143,7 +147,7 @@ export async function seedDailyBriefSnapshot(date:string,actor="SYSTEM · Daily 
  const [todayRaw,guestRaw,nationalityRaw]=await Promise.all([
   canonicalData<CloudbedsTodaySnapshot>("pms-today"),
   canonicalData<CloudbedsGuestIntelligence>("guests-current-v5"),
-  canonicalData<NationalityCanonical>("guest-nationalities-current-v5"),
+  canonicalData<NationalityCanonical>("guest-nationalities-current-v6"),
  ]);
  const today=todayRaw&&todayRaw.date===date?reconcileCloudbedsTodaySnapshot(todayRaw):null;
  const turnover=todayRaw&&todayRaw.date===date?turnoverFromToday(todayRaw):null;
