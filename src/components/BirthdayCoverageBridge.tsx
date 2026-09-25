@@ -65,6 +65,7 @@ type DobDetailResponse={
  identifiedMissingCount:number;
  unattributedMissingCount:number;
  tracking:{status:"ACTIVE"|"SETUP_FAILED"|"UNAVAILABLE";detail:string};
+ governedRequirement:{id:string;standardId:string;standardVersion:number;status:string;auditResult:string;missing:number;unknown:number;freshness:string}|null;
 };
 
 const clampPct=(value:number)=>Math.max(0,Math.min(100,Math.round(value)));
@@ -127,6 +128,7 @@ function DobDetailDialog({detail,loading,error,onClose}:{detail:DobDetailRespons
     <button type="button" onClick={onClose} aria-label="Close DOB data gaps" style={{border:"1px solid var(--line,#c8c3b9)",background:"transparent",borderRadius:999,width:38,height:38,cursor:"pointer",fontSize:18,color:"inherit"}}>×</button>
    </div>
    {loading?<div style={{padding:"28px 4px",font:"10px var(--mono)",textTransform:"uppercase"}}>Reading current Cloudbeds guest profiles…</div>:error?<div style={{padding:"22px 0",color:"var(--red,#b83a32)",fontSize:11}}>{error}</div>:detail?<>
+    {detail.governedRequirement&&<div style={{borderLeft:"3px solid var(--orange,#f15d36)",padding:"8px 10px",marginTop:12,fontSize:9,background:"rgba(241,93,54,.06)"}}><b>Governed by DOB capture at check-in v{detail.governedRequirement.standardVersion} · {detail.governedRequirement.auditResult}</b><br/>Front Desk · {detail.governedRequirement.status} · {detail.governedRequirement.missing} exact missing · {detail.governedRequirement.unknown} unknown · {detail.governedRequirement.freshness}</div>}
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8,margin:"14px 0"}}>
      <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Captured</span><b style={{display:"block",fontSize:22,marginTop:3}}>{known}/{expected}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{percent}% DOB coverage</small></div>
      <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Missing DOBs</span><b style={{display:"block",fontSize:22,marginTop:3}}>{detail.coverage.dobUnknown??"—"}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{detail.identifiedMissingCount} guest profile{detail.identifiedMissingCount===1?"":"s"} identified</small></div>

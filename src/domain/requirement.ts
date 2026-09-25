@@ -24,6 +24,10 @@ export interface RequirementPolicySnapshot{
   independentVerification:boolean;
   deadlinePolicy:"SOURCE"|"FIXED_OFFSET"|"NONE";
   escalationPolicy:RequirementEscalationStep[];
+  /** Current exact subjects for one governed aggregate obligation. */
+  exceptionSubjects?:Array<{guestRef:string;reservationRefs:string[];state:"MISSING"}>;
+  unknownPopulation?:number;
+  signalKey?:string;
 }
 export interface RequirementVerification{result:"VERIFIED"|"REJECTED";verifiedAt:string;verifiedBy?:string;verifierPersonId?:string;reason?:string;}
 export interface Requirement{

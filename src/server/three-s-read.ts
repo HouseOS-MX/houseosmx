@@ -32,9 +32,10 @@ export type HouseSignal={
 };
 
 type SenseDevice={id:string;zone:string|null;name:string;sense_type:string;status:string;last_heartbeat_at:string|null;last_observation_at:string|null;last_error:string|null};
-type SenseObservation={id:string;device_id:string;occurred_at:string;observation_type:string;numeric_value:number|string|null;text_value:string|null;unit:string|null;confidence:number|string|null};
+type SenseObservation={id:string;device_id:string;occurred_at:string;observation_type:string;numeric_value:number|string|null;text_value:string|null;unit:string|null;confidence:number|string|null;payload_json:Record<string,unknown>};
 type MusicDetection={id:string;detected_at:string;artist:string|null;title:string|null;confidence:number|string|null;level_dbfs:number|string|null};
 type SignalRequirement={id:string;signal_id:string|null;status:string;priority:string;required_outcome:string};
+export type ThreeSStandardAudit={id:string;occurred_at:string;entity_id:string;payload_json:{standardId?:string;standardVersion?:number;auditPopulation?:number;passedPopulation?:number;failedPopulation?:number;unknownPopulation?:number;result?:string;freshness?:string;exceptionGuestRefs?:string[];fingerprint?:string}};
 
 export type ThreeSOverview={
   propertyId:string;
@@ -42,6 +43,7 @@ export type ThreeSOverview={
   signals:HouseSignal[];
   standards:HouseStandard[];
   signalRequirements:SignalRequirement[];
+  standardAudits:ThreeSStandardAudit[];
 };
 
 function config(){
@@ -77,13 +79,14 @@ async function request<T>(path:string):Promise<T>{
 export async function getThreeSOverview():Promise<ThreeSOverview>{
   const pid=propertyId();
   const propertyFilter=`property_id=eq.${encodeURIComponent(pid)}`;
-  const [standards,signals,devices,recentObservations,recentMusic,signalRequirements]=await Promise.all([
+  const [standards,signals,devices,recentObservations,recentMusic,signalRequirements,standardAudits]=await Promise.all([
     request<HouseStandard[]>(`houseos_standards?select=id,standard_key,domain,title,statement,standard_type,verification_policy,owner_function,status&${propertyFilter}&status=eq.ACTIVE&order=domain.asc,title.asc`),
     request<HouseSignal[]>(`houseos_signals?select=id,signal_key,detected_at,signal_type,polarity,domain,title,summary,severity,confidence,status,standard_id,subject_type,subject_id,occurrence_count,evidence_json,source_json,metrics_json&${propertyFilter}&status=in.(WATCHING,ACTIVE)&order=detected_at.desc`),
     request<SenseDevice[]>(`houseos_sense_devices?select=id,zone,name,sense_type,status,last_heartbeat_at,last_observation_at,last_error&${propertyFilter}&order=name.asc`),
-    request<SenseObservation[]>(`houseos_sense_observations?select=id,device_id,occurred_at,observation_type,numeric_value,text_value,unit,confidence&${propertyFilter}&order=occurred_at.desc&limit=24`),
+    request<SenseObservation[]>(`houseos_sense_observations?select=id,device_id,occurred_at,observation_type,numeric_value,text_value,unit,confidence,payload_json&${propertyFilter}&order=occurred_at.desc&limit=100`),
     request<MusicDetection[]>(`houseos_music_detections?select=id,detected_at,artist,title,confidence,level_dbfs&${propertyFilter}&order=detected_at.desc&limit=12`),
     request<SignalRequirement[]>(`houseos_requirements?select=id,signal_id,status,priority,required_outcome&${propertyFilter}&signal_id=not.is.null&order=created_at.desc&limit=50`),
+    request<ThreeSStandardAudit[]>(`houseos_operational_events?select=id,occurred_at,entity_id,payload_json&${propertyFilter}&event_type=eq.STANDARD_AUDIT_RECORDED&order=occurred_at.desc&limit=50`),
   ]);
-  return{propertyId:pid,senses:{devices,recentObservations,recentMusic},signals,standards,signalRequirements};
+  return{propertyId:pid,senses:{devices,recentObservations,recentMusic},signals,standards,signalRequirements,standardAudits};
 }

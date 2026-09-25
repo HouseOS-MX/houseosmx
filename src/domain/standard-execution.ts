@@ -1,6 +1,6 @@
 import type {RequirementEscalationStep} from "@/domain/requirement";
 
-export type StandardTriggerType="CLOUDBEDS_TURNOVER"|"CLOUDBEDS_ARRIVAL_READINESS"|"CLOUDBEDS_STAYOVER"|"CLOUDBEDS_CAPACITY"|"RUNTIME_TASK"|"ROOM_STATE"|"ROSTER_STATE"|"GUEST_CASE"|"MAINTENANCE_TICKET"|"EVENT_INSTANCE"|"HANDOVER"|"STANDARD_AUDIT";
+export type StandardTriggerType="CLOUDBEDS_TURNOVER"|"CLOUDBEDS_ARRIVAL_READINESS"|"CLOUDBEDS_STAYOVER"|"CLOUDBEDS_CAPACITY"|"CLOUDBEDS_GUEST_DOB_CAPTURE"|"RUNTIME_TASK"|"ROOM_STATE"|"ROSTER_STATE"|"GUEST_CASE"|"MAINTENANCE_TICKET"|"EVENT_INSTANCE"|"HANDOVER"|"STANDARD_AUDIT";
 export type StandardConditionOperator="EQ"|"NEQ"|"IN"|"NOT_IN"|"CONTAINS"|"NOT_CONTAINS"|"EXISTS"|"NOT_EXISTS"|"GT"|"GTE"|"LT"|"LTE";
 export interface StandardCondition{field:string;operator:StandardConditionOperator;value?:string;}
 export type StandardDeadlinePolicy={source:"SOURCE"}|{source:"FIXED_OFFSET";offsetMinutes:number}|{source:"NONE"};
@@ -57,7 +57,7 @@ export function executableStandardErrors(standard:ExecutableStandardLike){
   if(standard.status!=="PUBLISHED")errors.push("Standard must be published before it can execute.");
   if(!execution.trigger)errors.push("Execution trigger is required.");
   for(const condition of execution.conditions||[]){if(!condition.field.trim())errors.push("Every rule condition requires a source field.");if(!operators.has(condition.operator))errors.push(`Unsupported rule operator: ${condition.operator}.`);if(!["EXISTS","NOT_EXISTS"].includes(condition.operator)&&!condition.value?.trim())errors.push(`Rule ${condition.field} ${condition.operator} requires a value.`);}
-  if(!execution.checklistId.trim())errors.push("Published checklist is required.");
+  if(!execution.checklistId.trim()&&!execution.verificationPolicy.toUpperCase().startsWith("SYSTEM"))errors.push("Published checklist is required unless authoritative system evidence performs verification.");
   if(!execution.requiredOutcome.trim())errors.push("Required outcome is required.");
   if(!execution.ownerFunction.trim())errors.push("Owner function is required.");
   if(!execution.verificationPolicy.trim())errors.push("Verification policy is required.");
