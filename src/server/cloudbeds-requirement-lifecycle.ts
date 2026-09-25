@@ -10,7 +10,8 @@ const CONTROL_SCOPE="cloudbeds-requirement-lifecycle-v1";
 
 export function currentOperationalCloudbedsSourceRefs(queue:CloudbedsWorkQueue){
  const turnoverSubjects=new Set(queue.turnover.filter(item=>item.kind==="TURNOVER").map(item=>item.houseRoomId||item.reservationID));
- return new Set([...queue.turnover,...queue.arrivalReadiness.filter(item=>!(item.kind==="ARRIVAL_READY"&&turnoverSubjects.has(item.houseRoomId||item.reservationID)))].map(cloudbedsRequirementSourceRef));
+ const turnover=queue.turnover.filter(item=>!(item.kind==="TURNOVER"&&item.ownerFunction==="Cleaning"&&item.workReleased===false));
+ return new Set([...turnover,...queue.arrivalReadiness.filter(item=>!(item.kind==="ARRIVAL_READY"&&turnoverSubjects.has(item.houseRoomId||item.reservationID)))].map(cloudbedsRequirementSourceRef));
 }
 
 function operatingDate(value:unknown){if(!value||typeof value!=="object"||Array.isArray(value))return null;const date=(value as Record<string,unknown>).operatingDate;return typeof date==="string"?date:null;}
