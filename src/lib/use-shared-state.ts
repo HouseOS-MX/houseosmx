@@ -5,6 +5,7 @@ import {requestOverviewSource} from "@/lib/use-overview-source";
 
 export type SharedSyncState={status:"LOADING"|"SYNCED"|"SAVING"|"CONFLICT"|"OFFLINE"|"RESTRICTED";revision:number;updatedBy?:string;updatedAt?:string;message?:string;pendingOffline?:boolean};
 type Envelope<T>={scope:string;revision:number;state:T|null;updatedAt:string|null;updatedBy:string|null};
+type Metadata={scope:string;revision:number;updatedAt:string|null;updatedBy:string|null};
 type Options<T>={normalize:(value:unknown)=>T;prepareRemote?:(value:T,previous?:T)=>unknown;mergeRemote?:(remote:unknown,current:T)=>T;mergeLocalOnHydrate?:boolean;};
 type SharedStateResult<T>={state:T;setState:Dispatch<SetStateAction<T>>;sync:SharedSyncState;acceptCanonical:(envelope:Envelope<T>)=>void;commit:(updater:(current:T)=>T)=>Promise<T>;};
 
@@ -12,6 +13,7 @@ class RejectedSharedWrite extends Error {}
 class SharedReadError extends Error{constructor(message:string,readonly status:number){super(message)}}
 async function rejectedWrite(response:Response){const body=await response.json().catch(()=>null);return new RejectedSharedWrite(body?.error||`Save rejected (${response.status})`);}
 async function sharedRead<T>(scope:string){return requestOverviewSource<Envelope<T>>(`shared:${scope}`,async()=>{const response=await fetch(`/api/shared/${scope}`,{cache:"no-store"});if(!response.ok)throw new SharedReadError(`Shared state unavailable (${response.status})`,response.status);return response.json() as Promise<Envelope<T>>})}
+async function sharedMetadata(scope:string){return requestOverviewSource<Metadata>(`shared-metadata:${scope}`,async()=>{const response=await fetch(`/api/shared/${scope}?metadata=1`,{cache:"no-store"});if(!response.ok)throw new SharedReadError(`Shared state metadata unavailable (${response.status})`,response.status);return response.json() as Promise<Metadata>})}
 
 const ACTIVE_POLL_MS=10_000;
 
@@ -201,6 +203,14 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
       const mutation=mutationRef.current;
       const degraded=()=>setSync(s=>s.status==="SAVING"?s:{...s,status:"OFFLINE",message:"Provider unavailable; showing last-known shared state. Freshness is not confirmed.",pendingOffline:false});
       try{
+        const metadata=await sharedMetadata(scope);
+        if(!active||mutation!==mutationRef.current||dirtyRef.current||committingRef.current)return;
+        if(metadata.revision<revisionRef.current){pollGateRef.current.succeeded();return;}
+        if(metadata.revision===revisionRef.current){
+          setSync(current=>current.status==="SYNCED"&&current.revision===metadata.revision&&current.updatedAt===(metadata.updatedAt||undefined)&&current.updatedBy===(metadata.updatedBy||undefined)?current:{status:"SYNCED",revision:metadata.revision,updatedBy:metadata.updatedBy||undefined,updatedAt:metadata.updatedAt||undefined,pendingOffline:false});
+          pollGateRef.current.succeeded();
+          return;
+        }
         const remote=await sharedRead<T>(scope);
         if(!active||mutation!==mutationRef.current)return;
         if(!active||mutation!==mutationRef.current||dirtyRef.current||committingRef.current)return;

@@ -8,9 +8,11 @@ import {isProviderUnavailableError,ProviderUnavailableError} from "@/server/prov
 
 export type StoredUser=sqlite.StoredUser;
 export type SharedDocument=sqlite.SharedDocument;
+export type SharedDocumentMetadata=Omit<SharedDocument,"state">;
 type RemoteUserRow={id:string;user_code:string|null;display_name:string;role:string;pin_salt:string;pin_hash:string;active:boolean;created_at:string};
 type RemoteSessionRow={user_id?:string;expires_at:string;user?:RemoteUserRow|null};
 type RemoteDocumentRow={scope:string;revision:number;state_json:unknown;updated_at:string;updated_by:string};
+type RemoteDocumentMetadataRow={scope:string;revision:number;updated_at:string;updated_by:string};
 const sha256=(value:string)=>createHash("sha256").update(value).digest("hex");
 const pinHash=(pin:string,salt:string)=>scryptSync(pin,salt,32).toString("hex");
 const publicUser=(row:RemoteUserRow):StoredUser=>({id:row.id,userCode:row.user_code||"",displayName:row.display_name,role:row.role,active:Boolean(row.active),createdAt:row.created_at});
@@ -42,6 +44,20 @@ async function sessionUserUntimed(token:string|undefined){if(!remoteConfig())ret
 const inFlightDocumentReads=new Map<string,Promise<SharedDocument|null>>();
 async function getSharedDocumentRawUntimed(scope:string):Promise<SharedDocument|null>{if(!remoteConfig())return projectSharedDocument(scope,sqlite.getSharedDocument(scope));const rows=await remoteRequest<RemoteDocumentRow[]>(`houseos_shared_documents?select=*&scope=eq.${encodeURIComponent(scope)}&limit=1`);const row=rows[0];if(!row)return null;return projectSharedDocument(scope,{scope:row.scope,revision:Number(row.revision),state:row.state_json,updatedAt:row.updated_at,updatedBy:row.updated_by});}
 export async function getSharedDocumentRaw(scope:string):Promise<SharedDocument|null>{const existing=inFlightDocumentReads.get(scope);if(existing)return existing;const request=getSharedDocumentRawUntimed(scope);inFlightDocumentReads.set(scope,request);try{return await request}finally{if(inFlightDocumentReads.get(scope)===request)inFlightDocumentReads.delete(scope)}}
+export async function getSharedDocumentMetadata(scope:string):Promise<SharedDocumentMetadata|null>{
+ if(!remoteConfig()){
+  const document=scope==="house"?await getSharedDocument(scope):sqlite.getSharedDocument(scope);
+  return document?{scope:document.scope,revision:document.revision,updatedAt:document.updatedAt,updatedBy:document.updatedBy}:null;
+ }
+ // House reads retain the operating-day reconciliation guard. Other scopes can
+ // avoid loading and parsing the canonical state_json when only revision truth is needed.
+ if(scope==="house"){
+  const document=await getSharedDocument(scope);
+  return document?{scope:document.scope,revision:document.revision,updatedAt:document.updatedAt,updatedBy:document.updatedBy}:null;
+ }
+ const rows=await remoteRequest<RemoteDocumentMetadataRow[]>(`houseos_shared_documents?select=scope,revision,updated_at,updated_by&scope=eq.${encodeURIComponent(scope)}&limit=1`),row=rows[0];
+ return row?{scope:row.scope,revision:Number(row.revision),updatedAt:row.updated_at,updatedBy:row.updated_by}:null;
+}
 export async function getSharedDocumentsRaw(scopes:string[]):Promise<Map<string,SharedDocument>>{const unique=[...new Set(scopes.filter(Boolean))];if(!unique.length)return new Map();if(unique.length>80)throw new Error("Managed shared-document batch exceeds the 80-scope safety bound.");if(!remoteConfig()){const rows=await Promise.all(unique.map(scope=>getSharedDocumentRaw(scope)));return new Map(rows.filter((row):row is SharedDocument=>Boolean(row)).map(row=>[row.scope,row]));}const encoded=unique.map(scope=>`\"${scope.replaceAll("\"","\\\"")}\"`).join(","),rows=await remoteRequest<RemoteDocumentRow[]>(`houseos_shared_documents?select=*&scope=in.(${encodeURIComponent(encoded)})`);return new Map(rows.map(row=>[row.scope,projectSharedDocument(row.scope,{scope:row.scope,revision:Number(row.revision),state:row.state_json,updatedAt:row.updated_at,updatedBy:row.updated_by})!]))}
 /** House reads must not expose a previous operating day while rollover is pending. */
 export async function getSharedDocument(scope:string):Promise<SharedDocument|null>{
