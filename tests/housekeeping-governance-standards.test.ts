@@ -9,6 +9,7 @@ import {stayoverConditionSources} from "@/domain/stayover-condition";
 import type {CloudbedsWorkItem} from "@/domain/cloudbeds-work";
 import type {ToolsState} from "@/domain/tools";
 import {assignFromPublishedRoster,cloudbedsCandidates,housekeepingGovernanceMigrationPending,stayoverRequirementCandidates} from "@/server/requirement-engine";
+import {housekeepingGovernanceSourceIssues} from "@/server/housekeeping-governance-migration";
 
 const propertyId="8335835769864192",stamp="2026-09-25T13:00:00.000Z";
 const tools=withApapachoLivePolicy({});
@@ -110,5 +111,47 @@ describe("migration-safe activation",()=>{
  it("uses canonical keys for governed successors",()=>{
   const candidate=cloudbedsCandidates(turnover,{status:"OPEN",evidence:[]},tools,false)[0];
   expect(candidate.key).toBe(requirementKey({propertyId,source:"CLOUDBEDS",sourceRef:candidate.sourceRef,subjectType:candidate.subjectType,subjectId:candidate.subjectId,standardId:"std-cloudbeds-turnover",standardVersion:1}));
+ });
+ it("preserves intentional departure reconciliation SOURCE_TRUTH without demanding a turnover successor",()=>{
+  const reconcileItem:CloudbedsWorkItem={...turnover,id:"departure-reconcile-2026-09-25-RES-1:CB-24-1",kind:"RECONCILE",ownerFunction:"Front Desk",workReleased:false,roomOccupied:true,outcome:"Confirm whether the named guest still occupies this unit"};
+  const sourceTruth=cloudbedsCandidates(reconcileItem,{status:"OPEN",evidence:[]},tools,false)[0];
+  const issues=housekeepingGovernanceSourceIssues({turnoverRows:[sourceTruth],stayoverRows:[],requirements:[sourceTruth]});
+  const plan=planHousekeepingGovernanceMigration({requirements:[sourceTruth],turnoverCandidates:[],stayoverCandidates:[],evidence,sourceIssues:issues});
+  expect(sourceTruth.policy.source).toBe("SOURCE_TRUTH");
+  expect(sourceTruth.policy.standardId).toBeUndefined();
+  expect(issues).toEqual([]);
+  expect(plan.safe).toBe(true);
+  expect(plan.ambiguous).toEqual([]);
+  expect(plan.create).toEqual([]);
+  expect(plan.supersede).toEqual([]);
+  expect(plan.preserved.sourceTruth).toBe(1);
+ });
+ it("keeps unresolved departure and continuing occupancy separate from confirmed turnover generation",()=>{
+  const unresolved=cloudbedsCandidates({...turnover,id:"departure-reconcile-unresolved",kind:"RECONCILE",ownerFunction:"Front Desk",workReleased:false,roomOccupied:true},{status:"OPEN",evidence:[]},tools,false)[0];
+  const continuing=cloudbedsCandidates({...turnover,id:"departure-reconcile-continuing",kind:"RECONCILE",ownerFunction:"Front Desk",workReleased:false,roomOccupied:true},{status:"VERIFIED",evidence:[]},tools,false)[0];
+  const confirmed=cloudbedsCandidates(turnover,{status:"OPEN",evidence:[]},tools,false)[0];
+  expect(unresolved.policy.standardId).toBeUndefined();
+  expect(continuing.policy.standardId).toBeUndefined();
+  expect(confirmed.policy).toMatchObject({source:"PUBLISHED_STANDARD",standardId:"std-cloudbeds-turnover",standardVersion:1});
+  expect(confirmed.sourceRef).not.toBe(unresolved.sourceRef);
+  expect(confirmed.id).not.toBe(unresolved.id);
+ });
+ it("keeps arrival readiness and room-move turnover independent",()=>{
+  const arrival=cloudbedsCandidates({...turnover,id:"arrival-ready-1",kind:"ARRIVAL_READY",readinessReason:undefined},{status:"OPEN",evidence:[]},tools,false)[0];
+  const move=cloudbedsCandidates({...turnover,id:"turnover-room-move-1",kind:"TURNOVER",readinessReason:"ROOM_MOVE",roomOccupied:false,workReleased:true},{status:"OPEN",evidence:[]},tools,false)[0];
+  expect(arrival.sourceRef).not.toBe(move.sourceRef);
+  expect(arrival.policy.standardId).not.toBe("std-cloudbeds-turnover");
+  expect(move.policy.standardId).toBe("std-cloudbeds-turnover");
+ });
+ it("preserves Guest Data Completeness SOURCE_TRUTH independently",()=>{
+  const completeness=baseRequirement({id:"guest-data",key:"guest-data",source:"SYSTEM",sourceRef:"guest-data-completeness:2026-09-25",subjectType:"HOUSE",subjectId:"guest-data-completeness:2026-09-25",ownerFunction:"Front Desk"});
+  const plan=planHousekeepingGovernanceMigration({requirements:[completeness],turnoverCandidates:[],stayoverCandidates:[],evidence});
+  expect(plan.safe).toBe(true);
+  expect(plan.preserved.sourceTruth).toBe(1);
+  expect(plan.create).toEqual([]);
+ });
+ it("keeps the turnover Standard exact-trigger only and stayover unchanged",()=>{
+  expect(cloudbedsTurnoverStandardV1.execution?.trigger).toBe("CLOUDBEDS_TURNOVER");
+  expect(stayoverCleanStandardV2.execution?.trigger).toBe("CLOUDBEDS_STAYOVER");
  });
 });
