@@ -10,6 +10,7 @@ export const productionRoutePermission:Record<string,Permission>={
   "/operations/automation":"OPERATIONS_VIEW",
   "/operations/capacity":"FRONT_DESK_VIEW",
   "/operations/cloudbeds":"CLOUDBEDS_INTEGRATION_VIEW",
+  "/operations/integrations/nationality-evidence":"NATIONALITY_EVIDENCE_AUDIT_VIEW",
   "/operations/inventory":"BAR_STOCK_VIEW",
   "/operations/requirements":"OPERATIONS_VIEW",
   "/operations/senses":"OPERATIONS_VIEW",
