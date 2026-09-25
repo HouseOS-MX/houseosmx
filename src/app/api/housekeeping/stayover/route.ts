@@ -4,7 +4,7 @@ import type {TurnoverDefectClass,TurnoverDefectImpact} from "@/domain/housekeepi
 import type {StayoverDisposition} from "@/domain/w35-condition";
 import {resolvedAccessProfileForUser} from "@/server/access-control";
 import {sessionUser} from "@/server/house-store";
-import {activeW35Requirements,currentStayoverSources,openManualStayoverRequirement,recordStayoverDisposition,reportStayoverDefect,resumeStayoverRequirement,verifyStayoverCondition} from "@/server/w35-condition-service";
+import {activeW35Requirements,currentStayoverSources,openManualStayoverRequirement,recordStayoverDisposition,reportStayoverDefect,resumeStayoverRequirement,submitStayoverCondition,verifyStayoverCondition} from "@/server/w35-condition-service";
 
 export const runtime="nodejs";export const dynamic="force-dynamic";
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
@@ -44,10 +44,14 @@ export async function POST(request:Request){
    if(!["BLOCKING","NON_BLOCKING"].includes(impact)||!defectClasses.has(problemClass))return Response.json({error:"Recognized defect impact and class are required."},{status:400});
    const result=await reportStayoverDefect({requirementId:String(row.requirementId||""),impact,problemClass,detail:String(row.detail||""),actor:{id:user.id,name:user.displayName}});return Response.json({ok:true,...result},{headers:{"cache-control":"no-store"}});
   }
+  if(action==="SUBMIT"){
+   if(!hasPermission(profile,"CLEANING_UPDATE"))return Response.json({error:"Cleaning update authority required."},{status:403});
+   const requirement=await submitStayoverCondition({requirementId:String(row.requirementId||""),note:String(row.note||""),actor:{id:user.id,name:user.displayName}});return Response.json({ok:true,requirement},{headers:{"cache-control":"no-store"}});
+  }
   if(action==="VERIFY"){
    if(!hasPermission(profile,"CLEANING_SUBMIT"))return Response.json({error:"Cleaning submit authority required."},{status:403});
    const requirement=await verifyStayoverCondition({requirementId:String(row.requirementId||""),note:String(row.note||""),actor:{id:user.id,name:user.displayName}});return Response.json({ok:true,requirement},{headers:{"cache-control":"no-store"}});
   }
-  return Response.json({error:"Recognized action required: OPEN, DISPOSITION, RESUME, REPORT_DEFECT or VERIFY."},{status:400});
+  return Response.json({error:"Recognized action required: OPEN, DISPOSITION, RESUME, REPORT_DEFECT, SUBMIT or VERIFY."},{status:400});
  }catch(error){return Response.json({error:error instanceof Error?error.message:"Stayover action failed."},{status:409})}
 }

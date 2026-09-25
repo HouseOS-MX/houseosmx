@@ -19,6 +19,7 @@ test("W3.5 bathroom blocker requires repair plus physical re-verification",async
  // the link between Playwright's actionability check and click dispatch.
  await page.goto("/operations/housekeeping/conditions");
  await expect(page.getByRole("heading",{name:"Stayover + Bathroom Condition"})).toBeVisible();
+ await expect(page.getByText("Due 15:00 · independent verification")).toBeVisible();
  await expect(page.getByTestId("w35-source-state")).toBeVisible();
 
  const observationId=`E2E-W35-${Date.now()}`;

@@ -18,6 +18,7 @@ export interface RequirementPolicySnapshot{
   standardTitle?:string;
   checklistId?:string;
   assignmentCapability?:string;
+  automaticAssignment?:boolean;
   evidencePolicy:string[];
   verificationPolicy:string;
   independentVerification:boolean;

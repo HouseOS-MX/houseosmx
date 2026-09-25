@@ -54,6 +54,13 @@ export function validateStayoverDisposition(input:{disposition:StayoverDispositi
  return{...input,note,blocker,recommendedNext,countsAsStaffFailure:false};
 }
 
+export function validateStayoverIndependentVerification(input:{status:Requirement["status"];evidenceIds:string[];independentVerification:boolean;submittedByUserId?:string;verifierUserId:string}){
+ if(input.status!=="WAITING_VERIFICATION")throw new Error("Stayover checklist work and inspection evidence must be submitted before independent verification.");
+ if(!input.evidenceIds.length)throw new Error("Inspection evidence is required before stayover verification.");
+ if(input.independentVerification&&(!input.submittedByUserId||input.submittedByUserId===input.verifierUserId))throw new Error("Independent verification must be completed by a different authorized person than the person who submitted the stayover work.");
+ return{allowed:true as const};
+}
+
 export const stayoverAcceptancePolicy:RequirementPolicySnapshot={source:"PUBLISHED_STANDARD",standardId:stayoverCleanStandardV1.id,standardVersion:stayoverCleanStandardV1.version,standardTitle:stayoverCleanStandardV1.title,checklistId:"cl-stayover-clean",evidencePolicy:["INSPECTION"],verificationPolicy:"SELF",independentVerification:false,deadlinePolicy:"NONE",escalationPolicy:[]};
 export const bathroomAcceptancePolicy:RequirementPolicySnapshot={source:"PUBLISHED_STANDARD",standardId:bathroomConditionStandardV6.id,standardVersion:bathroomConditionStandardV6.version,standardTitle:bathroomConditionStandardV6.title,checklistId:"cl-bathroom-condition",evidencePolicy:["INSPECTION","FUNCTIONAL_TEST"],verificationPolicy:"SELF",independentVerification:false,deadlinePolicy:"NONE",escalationPolicy:[]};
 
