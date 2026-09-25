@@ -1,4 +1,5 @@
 import {describe,expect,it} from "vitest";
+import {readFileSync} from "node:fs";
 import {cloudbedsTurnoverChecklistV1,cloudbedsTurnoverStandardV1,stayoverCleanChecklistV1,stayoverCleanChecklistV2,stayoverCleanStandardV2,withApprovedW35Definitions} from "@/config/operations/stayover-bathroom";
 import {withApapachoLivePolicy} from "@/config/properties/apapacho-live-policy";
 import {planHousekeepingGovernanceMigration} from "@/domain/housekeeping-governance-migration";
@@ -19,6 +20,10 @@ const turnover:CloudbedsWorkItem={id:"turnover-2026-09-25-CB-24-1",kind:"TURNOVE
 const stay=(operatingDate:string,checkIn="2026-09-24",checkOut="2026-09-27")=>stayoverConditionSources([{reservationID:"RES-STAY",guestName:"Stay Guest",roomID:"CB-24-1",roomName:"24 - bed 1",assignedRooms:[{roomID:"CB-24-1",roomName:"24 - bed 1"}],checkIn,checkOut}],[],operatingDate)[0];
 
 describe("approved Housekeeping governance Standards",()=>{
+ it("renders the canonical stayover trigger in Standard Builder",()=>{
+  const source=readFileSync(new URL("../src/app/tools/standards/page.tsx",import.meta.url),"utf8");
+  expect(source).toContain('"CLOUDBEDS_STAYOVER"');
+ });
  it("publishes stayover v2 while preserving the historical v1 checklist",()=>{
   const projected=withApprovedW35Definitions({standards:[],checklists:[]} as Partial<ToolsState>);
   expect(projected.standards.find(row=>row.id==="std-stayover-clean")?.version).toBe(2);

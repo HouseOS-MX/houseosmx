@@ -12,7 +12,7 @@ import type {EscalationLevel,RequirementEscalationStep} from "@/domain/requireme
 
 const statusClass=(s:ToolStatus)=>s.toLowerCase();
 const lines=(v:string)=>v.split("\n").map(x=>x.trim()).filter(Boolean);
-const triggers:StandardTriggerType[]=["CLOUDBEDS_TURNOVER","CLOUDBEDS_ARRIVAL_READINESS","RUNTIME_TASK","ROOM_STATE","ROSTER_STATE","GUEST_CASE","MAINTENANCE_TICKET","EVENT_INSTANCE","HANDOVER","STANDARD_AUDIT"];
+const triggers:StandardTriggerType[]=["CLOUDBEDS_TURNOVER","CLOUDBEDS_ARRIVAL_READINESS","CLOUDBEDS_STAYOVER","RUNTIME_TASK","ROOM_STATE","ROSTER_STATE","GUEST_CASE","MAINTENANCE_TICKET","EVENT_INSTANCE","HANDOVER","STANDARD_AUDIT"];
 const levels:EscalationLevel[]=["ATTENTION","MANAGER","GM","OWNER"];
 const conditionOperators:StandardConditionOperator[]=["EQ","NEQ","IN","NOT_IN","CONTAINS","NOT_CONTAINS","EXISTS","NOT_EXISTS","GT","GTE","LT","LTE"];
 const defaultExecution=():ExecutableStandardConfig=>({enabled:false,trigger:"RUNTIME_TASK",conditions:[],checklistId:"",requiredOutcome:"",ownerFunction:"",evidencePolicy:[],verificationPolicy:"INDEPENDENT",independentVerification:true,deadline:{source:"SOURCE"},escalation:[]});
