@@ -3,7 +3,7 @@ import {getSharedDocument} from "@/server/house-store";
 import {getRetainedControlQueue} from "@/server/control-engine";
 import {getDeeperHouseReadModel} from "@/server/deeper-house";
 import {getRevenueStrategyReadModel} from "@/server/revenue-strategy";
-import {listOperationalEvents,listRequirements} from "@/server/binding-store";
+import {getRequirementById,listAllRequirements,listOperationalEvents} from "@/server/binding-store";
 import {listAtlasMemories,saveAtlasMemory,type AtlasMemory} from "@/server/atlas-store";
 import {getThreeSOverview} from "@/server/three-s-read";
 
@@ -46,7 +46,7 @@ export async function executeAtlasTool(name:string,args:Record<string,unknown>,o
   }
   if(name==="get_active_requirements")return getRetainedControlQueue();
   if(name==="get_requirement"){
-    const id=clean(args.id);const rows=await listRequirements({propertyId:PROPERTY_ID,limit:1000});const requirement=rows.find(row=>row.id===id)||null;return{requirement,events:requirement?await listOperationalEvents({requirementId:id,limit:60}):[]};
+    const id=clean(args.id),requirement=await getRequirementById(id);return{requirement,events:requirement?await listOperationalEvents({requirementId:id,limit:60}):[]};
   }
   if(name==="get_standard"){
     const query=clean(args.query).toLowerCase();
@@ -56,10 +56,10 @@ export async function executeAtlasTool(name:string,args:Record<string,unknown>,o
     return{enduringStandards:enduring.slice(0,20),configuredStandards:configured.slice(0,20)};
   }
   if(name==="get_room"){
-    const raw=clean(args.room_id),roomId=raw.startsWith("room-")?raw:`room-${raw.replace(/^0+/,"")}`;const runtime=object((await getSharedDocument("house"))?.state);const config=apapacho.rooms.find(row=>row.id===roomId)||null;const requirements=(await listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000})).filter(row=>row.roomId===roomId||row.subjectId===roomId);return{roomId,config,state:object(runtime.rooms)[roomId]||"UNKNOWN",control:object(runtime.roomControls)[roomId]||null,requirements,events:await listOperationalEvents({entityType:"ROOM",entityId:roomId,limit:40})};
+    const raw=clean(args.room_id),roomId=raw.startsWith("room-")?raw:`room-${raw.replace(/^0+/,"")}`;const runtime=object((await getSharedDocument("house"))?.state);const config=apapacho.rooms.find(row=>row.id===roomId)||null;const requirements=(await listAllRequirements({propertyId:PROPERTY_ID,activeOnly:true})).filter(row=>row.roomId===roomId||row.subjectId===roomId);return{roomId,config,state:object(runtime.rooms)[roomId]||"UNKNOWN",control:object(runtime.roomControls)[roomId]||null,requirements,events:await listOperationalEvents({entityType:"ROOM",entityId:roomId,limit:40})};
   }
   if(name==="get_guest_case"){
-    const id=clean(args.id),runtime=object((await getSharedDocument("house"))?.state);const guestCase=capped(runtime.guestCases,500).find((row:any)=>row?.id===id)||null;const requirements=(await listRequirements({propertyId:PROPERTY_ID,limit:1000})).filter(row=>row.guestCaseId===id||row.subjectId===id);return{guestCase,requirements,events:await listOperationalEvents({entityId:id,limit:40})};
+    const id=clean(args.id),runtime=object((await getSharedDocument("house"))?.state);const guestCase=capped(runtime.guestCases,500).find((row:any)=>row?.id===id)||null;const requirements=(await listAllRequirements({propertyId:PROPERTY_ID})).filter(row=>row.guestCaseId===id||row.subjectId===id);return{guestCase,requirements,events:await listOperationalEvents({entityId:id,limit:40})};
   }
   if(name==="get_person"){
     const query=clean(args.query).toLowerCase(),tools=object((await getSharedDocument("tools"))?.state);const people=capped(tools.people,500).filter((row:any)=>clean(row?.id).toLowerCase()===query||clean(row?.name||row?.displayName).toLowerCase().includes(query));const ids=new Set(people.map((row:any)=>row.id));const assignments=capped(tools.scheduleAssignments,2000).filter((row:any)=>ids.has(row?.personId)&&row?.status==="PUBLISHED");return{people:people.slice(0,20),publishedAssignments:assignments.slice(-80)};

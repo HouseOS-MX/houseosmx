@@ -1,7 +1,7 @@
 import {cloudbedsRequirementSourceRef,type CloudbedsWorkItem} from "@/domain/cloudbeds-work";
 import {physicalInHouseRoomMove,type RoomMoveEvent} from "@/domain/room-move";
 import type {Requirement} from "@/domain/requirement";
-import {appendOperationalEvent,listRequirements,upsertRequirement} from "@/server/binding-store";
+import {appendOperationalEvent,listAllRequirements,upsertRequirement} from "@/server/binding-store";
 
 const PROPERTY_ID="8335835769864192";
 
@@ -31,8 +31,8 @@ export function requirementSupersededByRoomMove(requirement:Requirement,move:Roo
 export async function supersedeRoomMoveRequirements(operatingDate:string,moves:RoomMoveEvent[],currentItems:CloudbedsWorkItem[]){
  const relevant=moves.filter(move=>move.operatingDate===operatingDate);
  if(!relevant.length)return[];
- const active=await listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000});
- const allCurrent=await listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000});
+ const active=await listAllRequirements({propertyId:PROPERTY_ID,activeOnly:true});
+ const allCurrent=active;
  const changed:Requirement[]=[];
  for(const requirement of active){
   const move=relevant.find(candidate=>requirementSupersededByRoomMove(requirement,candidate,currentItems));if(!move)continue;

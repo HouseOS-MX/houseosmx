@@ -5,7 +5,7 @@ import type {ToolsState} from '@/domain/tools';
 import {isExecutablePublishedStandard,standardMatchesContext} from '@/domain/standard-execution';
 import {ClearanceDenied,type ClearanceContext,type ClearanceEvidence} from '@/domain/historical-clearance';
 import {getSharedDocument,type StoredUser} from '@/server/house-store';
-import {listRequirements} from '@/server/binding-store';
+import {listAllRequirements} from '@/server/binding-store';
 import {getCloudbedsFrontDeskArrivalWindow} from '@/server/cloudbeds-front-desk-source';
 import {readHistoricalClearances} from '@/server/historical-clearance-store';
 import {recoveryVerificationPolicyDenial} from '@/server/recovery-checklist-verification';
@@ -17,7 +17,7 @@ const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('h
  * assignment and zero financial balance are deliberately NOT release evidence.
  * Unsupported source families remain explicit evidence gaps. */
 export async function lodgingClearanceAssessment(sourceRef:string,user:StoredUser,profile:AccessProfile){
- const [houseDoc,toolsDoc,requirements,history]=await Promise.all([getSharedDocument('house'),getSharedDocument('tools'),listRequirements({propertyId:clearanceProperty,limit:1000}),readHistoricalClearances(clearanceProperty,sourceRef)]);
+ const [houseDoc,toolsDoc,requirements,history]=await Promise.all([getSharedDocument('house'),getSharedDocument('tools'),listAllRequirements({propertyId:clearanceProperty}),readHistoricalClearances(clearanceProperty,sourceRef)]);
  const row=(houseDoc?.state as RuntimeState|undefined)?.guestCases?.find(x=>x.id===sourceRef);
  if(!row)throw new ClearanceDenied('Canonical guest source not found.',404);
  const tools=toolsDoc?.state as Partial<ToolsState>|undefined;

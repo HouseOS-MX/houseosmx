@@ -5,7 +5,7 @@ vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic"})})}
 vi.mock("@/server/house-store",()=>({sessionUser:mocks.session}));
 vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:mocks.profile,permissionDenied:(permission:string)=>Response.json({ok:false,error:`Permission required: ${permission}.`},{status:403})}));
 vi.mock("@/server/guest-case-service",()=>({createGuestCase:vi.fn(),actOnGuestCase:vi.fn(),listGuestCases:mocks.list,createGuestConductCase:mocks.create,actOnGuestConductCase:mocks.act}));
-vi.mock("@/server/binding-store",()=>({listRequirements:mocks.requirements}));
+vi.mock("@/server/binding-store",()=>({listAllRequirements:mocks.requirements}));
 vi.mock("@/server/action-timing",()=>({withActionTiming:(run:()=>unknown)=>run()}));
 
 import {GET,POST} from "@/app/api/guest-care/route";

@@ -7,7 +7,7 @@ import type {ToolsState} from "@/domain/tools";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {getCloudbedsFrontDeskArrivalWindow} from "@/server/cloudbeds-front-desk-source";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
-import {listRequirements} from "@/server/binding-store";
+import {listAllRequirements} from "@/server/binding-store";
 import {reconcileRequirementsWithReadiness} from "@/server/requirement-engine";
 import {closingVariance,currentAssignments,detectRoomMoves,lateCheckoutSignals,type AssignmentRecord,type ClosingReconciliationRecord,type LateCheckoutOverride} from "@/domain/front-desk-live-controls";
 import {mergeNoShowSource,newNoShowCaseControl,noShowSourceObservation,type NoShowCaseControl} from "@/domain/front-desk-no-show";
@@ -83,6 +83,6 @@ export async function runFrontDeskAutomation(){
   const verifiedGuestCases=new Set(progressed.filter(row=>row.status==="VERIFIED"&&row.guestCaseId).map(row=>row.guestCaseId as string));
   if(verifiedGuestCases.size){await saveHouse(state=>{let changed=false;const cases=state.guestCases.map(row=>{if(!caseOpen(row)||row.category==="No-show"||!row.id.startsWith("FD-AUTO-")||!verifiedGuestCases.has(row.id))return row;changed=true;resolved++;return{...row,status:"RESOLVED" as const,followUpStatus:"COMPLETED" as const,followUpNote:"Published Requirement outcome verified.",guestOutcome:"RECOVERED" as const};});return changed?{...state,guestCases:cases,auditTrail:[audit(`${verifiedGuestCases.size} Front Desk automated case outcome(s) verified and closed`),...state.auditTrail].slice(0,250)}:state;});}
 
-  const activeRequirements=await listRequirements({propertyId:PROPERTY_ID,activeOnly:true,limit:1000});
+  const activeRequirements=await listAllRequirements({propertyId:PROPERTY_ID,activeOnly:true});
   return{ok:true,...readiness,date:snapshot.date,lateCheckoutDetected:late.length,noShowDetected:noShowObservations.length,roomMovesDetected:moves.length,moveCasesCreated:moveCreated,closingSubmitted:Boolean(closing),closingReconciled:result?.reconciled??null,created,resolved,activeRequirements:activeRequirements.length};
 }
