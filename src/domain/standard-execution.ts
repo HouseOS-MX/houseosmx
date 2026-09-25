@@ -13,6 +13,8 @@ export interface ExecutableStandardConfig{
   requiredOutcome:string;
   ownerFunction:string;
   assignmentCapability?:string;
+  /** Defaults to true. False keeps accountability at the function level. */
+  automaticAssignment?:boolean;
   evidencePolicy:string[];
   verificationPolicy:string;
   independentVerification:boolean;

@@ -3,13 +3,13 @@ import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import {withApprovedW35Definitions} from "@/config/operations/stayover-bathroom";
 import {validateTurnoverDefect,type TurnoverDefectClass,type TurnoverDefectImpact} from "@/domain/housekeeping-defects";
 import {stayoverConditionSources} from "@/domain/stayover-condition";
-import {activeBlockingConditionTickets,bathroomFailureImpact,bathroomRequirement,stayoverManualRequirement,validateBathroomFailure,validateStayoverDisposition,type BathroomFailureClass,type StayoverDisposition} from "@/domain/w35-condition";
+import {activeBlockingConditionTickets,bathroomFailureImpact,bathroomRequirement,validateBathroomFailure,validateStayoverDisposition,validateStayoverIndependentVerification,type BathroomFailureClass,type StayoverDisposition} from "@/domain/w35-condition";
 import type {MaintenanceTicket,ToolsState} from "@/domain/tools";
 import type {Requirement} from "@/domain/requirement";
-import {appendOperationalEvent,getRequirementByKey,listAllRequirements,upsertRequirement} from "@/server/binding-store";
+import {appendOperationalEvent,getRequirementByKey,listAllRequirements,listOperationalEvents,upsertRequirement} from "@/server/binding-store";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
-import {getRequirementDetail,getRequirementQueue} from "@/server/requirement-engine";
+import {getRequirementDetail,getRequirementQueue,housekeepingGovernanceMigrationPending,stayoverRequirementCandidates} from "@/server/requirement-engine";
 import {applyRequirementLifecycleAction} from "@/server/requirement-lifecycle-service";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -98,14 +98,23 @@ export async function verifyBathroomCondition(input:{requirementId:string;note:s
 }
 
 export async function openManualStayoverRequirement(input:{sourceRef:string;actor:{id:string;name:string}}){
- await toolsState();
+ const tools=await toolsState();
  const snapshot=await currentStayoverSources();
  const source=snapshot.sources.find(row=>row.sourceRef===input.sourceRef);if(!source)throw new Error("Current Cloudbeds stayover source not found. Refresh before acting.");
  const roomId=source.houseRoomId;if(source.mappingConfidence==="UNMAPPED"||!roomId)throw new Error(`Cloudbeds unit ${source.roomName} is not mapped to an exact House OS physical room. Front Desk reconciliation is required before Cleaning work.`);
- const candidate=stayoverManualRequirement({id:randomUUID(),propertyId:PROPERTY_ID,sourceRef:source.sourceRef,roomId,observation:`MANUAL STAYOVER OBLIGATION · ${source.roomName} · ${source.guestName} · Cloudbeds condition ${source.housekeepingCondition}`,createdAt:new Date().toISOString()});
+ const candidate=stayoverRequirementCandidates(source,tools).find(row=>row.policy.standardId==="std-stayover-clean"&&row.policy.standardVersion===2);if(!candidate)throw new Error("This stayover is not eligible under the published daily operating rule.");
+ const requirements=await listAllRequirements({propertyId:PROPERTY_ID});if(housekeepingGovernanceMigrationPending(candidate,requirements))throw new Error("The published stayover policy is awaiting its approved governance migration. No duplicate Requirement was created.");
  const existing=await getRequirementByKey(candidate.key);const requirement=existing||await upsertRequirement(candidate);
- if(!existing)await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:"STAYOVER_REQUIREMENT_OPENED",source:"HOUSE_OS",sourceRef:source.sourceRef,entityType:"ROOM",entityId:requirement.subjectId,requirementId:requirement.id,actor:input.actor.name,correlationId:requirement.key,payload:{manualDue:true,automaticCadence:false,guestName:source.guestName,roomName:source.roomName,housekeepingCondition:source.housekeepingCondition}});
+ if(!existing)await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:"STAYOVER_REQUIREMENT_OPENED",source:"HOUSE_OS",sourceRef:source.sourceRef,entityType:"ROOM",entityId:requirement.subjectId,requirementId:requirement.id,actor:input.actor.name,correlationId:requirement.key,payload:{publishedDailyCadence:true,guestName:source.guestName,roomName:source.roomName,housekeepingCondition:source.housekeepingCondition}});
  return{requirement,source};
+}
+
+export async function submitStayoverCondition(input:{requirementId:string;note:string;actor:{id:string;name:string}}){
+ const requirement=await getRequirementDetail(input.requirementId);if(!requirement||requirement.policy.standardId!=="std-stayover-clean"||requirement.policy.standardVersion!==2)throw new Error("Current governed stayover Requirement not found.");
+ if(requirement.status==="BLOCKED"||requirement.status==="WAITING_DEPENDENCY")throw new Error("Stayover condition remains blocked. Record what changed before submitting completion evidence.");
+ const note=input.note.trim();if(note.length<6)throw new Error("Submitting stayover work requires a specific inspection note.");
+ const stamp=new Date().toISOString(),event=await appendOperationalEvent({propertyId:requirement.propertyId,eventType:"STAYOVER_CONDITION_SUBMITTED",source:"HOUSE_OS",sourceRef:requirement.sourceRef,entityType:requirement.subjectType,entityId:requirement.subjectId,requirementId:requirement.id,actor:input.actor.name,correlationId:requirement.key,payload:{note,submittedByUserId:input.actor.id,inspectionEvidence:true,physicalConditionAsserted:true}});
+ return upsertRequirement({...requirement,status:"WAITING_VERIFICATION",evidenceIds:[...new Set([...requirement.evidenceIds,event.id])],verification:undefined,satisfiedAt:undefined,updatedAt:stamp});
 }
 
 export async function recordStayoverDisposition(input:{requirementId:string;disposition:StayoverDisposition;note:string;actor:{id:string;name:string}}){
@@ -148,6 +157,8 @@ export async function verifyStayoverCondition(input:{requirementId:string;note:s
  const requirement=await getRequirementDetail(input.requirementId);if(!requirement||requirement.policy.standardId!=="std-stayover-clean")throw new Error("Stayover Requirement not found.");
  if(requirement.status==="VERIFIED")return requirement;
  if(requirement.status==="BLOCKED"||requirement.status==="WAITING_DEPENDENCY")throw new Error("Stayover condition is still explicitly limited/blocked. Record what changed before asserting completion.");
+ const submissions=(await listOperationalEvents({requirementId:requirement.id,limit:100})).filter(event=>event.eventType==="STAYOVER_CONDITION_SUBMITTED");const latest=submissions[0],submittedBy=latest?.payload&&typeof latest.payload==="object"&&!Array.isArray(latest.payload)?String((latest.payload as Record<string,unknown>).submittedByUserId||""):"";
+ if(requirement.policy.standardVersion===2)validateStayoverIndependentVerification({status:requirement.status,evidenceIds:requirement.evidenceIds,independentVerification:requirement.policy.independentVerification,submittedByUserId:submittedBy,verifierUserId:input.actor.id});
  const tools=await toolsState();const blockers=activeBlockingConditionTickets(requirement.id,tools.maintenanceTickets);if(blockers.length)throw new Error("Stayover condition has an unresolved blocking Maintenance defect. Repair and verify it, then physically re-check the occupied space.");
  const note=input.note.trim();if(note.length<6)throw new Error("Stayover verification requires a specific condition note.");
  const stamp=new Date().toISOString();const saved=await upsertRequirement({...requirement,status:"VERIFIED",verification:{result:"VERIFIED",verifiedAt:stamp,verifiedBy:input.actor.name},satisfiedAt:stamp,updatedAt:stamp});

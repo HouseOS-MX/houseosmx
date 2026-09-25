@@ -43,6 +43,101 @@ export const stayoverCleanStandardV1:StandardTemplateDefinition={
   changeNote:"Decision 15 codified. Published acceptance Standard only; automatic recurrence remains disabled until cadence is approved.",
 };
 
+export const stayoverCleanChecklistV2:ChecklistTemplateDefinition={
+  id:"cl-stayover-clean-v2",
+  title:"Daily occupied-room stayover condition",
+  area:"Housekeeping",
+  version:2,
+  status:"PUBLISHED",
+  owner:"Cleaning",
+  changeNote:"Adds independent verification for the approved daily stayover operating rule while preserving the v1 checklist for historical Requirements.",
+  items:[
+    {id:"clso2-1",task:"Confirm today's eligible occupied unit",outcome:"The exact current occupied unit is eligible for stayover service today.",criteria:["Guest remains another night","Arrival and departure operating days are excluded","Use current canonical occupancy after any extension or room/bed change"],evidence:"INSPECTION",verification:"SELF"},
+    {id:"clso2-2",task:"Restore the applicable stayover condition",outcome:"Accessible occupied-room areas are visibly cared for without mishandling guest belongings.",criteria:["Remove obvious trash and empty bins","Clean accessible floor and assigned bathroom areas","Replenish required consumables","Record DND, refusal, belongings limits or Maintenance defects truthfully"],evidence:"INSPECTION",verification:"SELF"},
+    {id:"clso2-3",task:"Independently verify the result",outcome:"The exact occupied unit meets the published stayover outcome or remains explicitly incomplete/blocked.",criteria:["Inspect the physical condition independently","Attach inspection evidence","Do not mark exceptions as completed"],evidence:"INSPECTION",verification:"INDEPENDENT"},
+  ],
+};
+
+export const stayoverCleanStandardV2:StandardTemplateDefinition={
+  ...stayoverCleanStandardV1,
+  version:2,
+  owner:"Cleaning",
+  verifier:"Independent physical inspection after the stayover checklist work is complete",
+  frequency:"Every eligible operating day: first eligible day is the first operating day after arrival; arrival and departure days are excluded; continuing stays and extensions follow the same rule.",
+  failureResponse:"Keep the daily obligation incomplete or blocked. Record DND, refusal, guest-belongings limits or Maintenance defects; never convert an exception into completion.",
+  changeNote:"Approved daily stayover cadence, 15:00 deadline, Cleaning function accountability and independent verification. Historical v1 Requirements remain unchanged.",
+  execution:{
+    enabled:true,
+    trigger:"CLOUDBEDS_STAYOVER",
+    conditions:[
+      {field:"daysElapsed",operator:"GTE",value:"1"},
+      {field:"isArrivalDate",operator:"EQ",value:"false"},
+      {field:"isDepartureDate",operator:"EQ",value:"false"},
+      {field:"stayingAnotherNight",operator:"EQ",value:"true"},
+    ],
+    checklistId:"cl-stayover-clean-v2",
+    requiredOutcome:"The eligible occupied unit meets the published daily stayover condition by 15:00, supported by inspection evidence and independent verification; any exception remains explicitly incomplete or blocked.",
+    ownerFunction:"Cleaning",
+    automaticAssignment:false,
+    evidencePolicy:["INSPECTION"],
+    verificationPolicy:"INDEPENDENT",
+    independentVerification:true,
+    deadline:{source:"FIXED_OFFSET",offsetMinutes:480},
+    escalation:[{afterMinutes:0,level:"ATTENTION",notify:["Cleaning"]}],
+  },
+};
+
+export const cloudbedsTurnoverChecklistV1:ChecklistTemplateDefinition={
+  id:"cl-cloudbeds-turnover",
+  title:"Cloudbeds released-unit turnover",
+  area:"Housekeeping",
+  version:1,
+  status:"PUBLISHED",
+  owner:"Cleaning",
+  changeNote:"Canonical checklist for an exact Cloudbeds turnover unit released to Cleaning.",
+  items:[
+    {id:"clct-1",task:"Confirm the exact released turnover unit",outcome:"The work is tied to the current canonical Cloudbeds turnover source and exact physical unit.",criteria:["Source kind is TURNOVER","Work is released to Cleaning","Unit is not currently occupied","Inventory blocks remain independent"],evidence:"INSPECTION",verification:"SELF"},
+    {id:"clct-2",task:"Clean and reset the unit",outcome:"The exact released unit is restored for guest use.",criteria:["Used linen and bed reset","Surfaces and floor cleaned","Required supplies replenished","Any defect or blocker remains explicit"],evidence:"INSPECTION",verification:"SELF"},
+    {id:"clct-3",task:"Independently verify READY",outcome:"The exact unit is VERIFIED READY only after independent physical inspection.",criteria:["Inspect the exact unit independently","Retain inspection evidence","Do not release a blocked, occupied or incomplete unit"],evidence:"INSPECTION",verification:"INDEPENDENT"},
+  ],
+};
+
+export const cloudbedsTurnoverStandardV1:StandardTemplateDefinition={
+  id:"std-cloudbeds-turnover",
+  title:"Cloudbeds released-unit turnover",
+  area:"Rooms",
+  version:1,
+  status:"PUBLISHED",
+  owner:"Cleaning",
+  intent:"Turn each exact confirmed Cloudbeds checkout/released unit into independently verified guest-ready condition without redefining occupancy or inventory truth.",
+  criteria:["Only canonical TURNOVER work released to Cleaning is eligible","Current occupancy excludes turnover work","Exact unit identity is preserved","Inspection evidence and independent verification are required","Inventory blocks remain independent"],
+  evidence:"Physical inspection of the exact released unit",
+  verifier:"Independent physical inspection before VERIFIED READY",
+  frequency:"For each canonical Cloudbeds turnover work item released to Cleaning.",
+  failureResponse:"Keep the unit in Cleaning/unreleased state, record the blocking condition or defect and preserve any inventory block until the exact unit is independently verified ready.",
+  changeNote:"Initial executable canonical Standard for current Cloudbeds turnover Requirements.",
+  execution:{
+    enabled:true,
+    trigger:"CLOUDBEDS_TURNOVER",
+    conditions:[
+      {field:"kind",operator:"EQ",value:"TURNOVER"},
+      {field:"ownerFunction",operator:"EQ",value:"Cleaning"},
+      {field:"workReleased",operator:"EQ",value:"true"},
+      {field:"roomOccupied",operator:"EQ",value:"false"},
+      {field:"houseRoomId",operator:"EXISTS"},
+    ],
+    checklistId:"cl-cloudbeds-turnover",
+    requiredOutcome:"The exact confirmed checkout/released unit is cleaned, reset and independently VERIFIED READY with inspection evidence; occupancy and inventory blocks remain separate source truth.",
+    ownerFunction:"Cleaning",
+    automaticAssignment:false,
+    evidencePolicy:["INSPECTION"],
+    verificationPolicy:"INDEPENDENT",
+    independentVerification:true,
+    deadline:{source:"SOURCE"},
+    escalation:[{afterMinutes:0,level:"ATTENTION",notify:["Cleaning"]}],
+  },
+};
+
 export const bathroomConditionChecklistV6:ChecklistTemplateDefinition={
   id:"cl-bathroom-condition",
   title:"Guest bathroom condition verification",
@@ -98,9 +193,13 @@ function upsertVersioned<T extends {id:string;version:number}>(rows:T[],canonica
 export function withApprovedW35Definitions<T extends Partial<ToolsState>>(tools:T):T&Pick<ToolsState,"standards"|"checklists">{
   let checklists=[...(tools.checklists||[])];
   checklists=upsertVersioned(checklists,stayoverCleanChecklistV1);
+  checklists=upsertVersioned(checklists,stayoverCleanChecklistV2);
+  checklists=upsertVersioned(checklists,cloudbedsTurnoverChecklistV1);
   checklists=upsertVersioned(checklists,bathroomConditionChecklistV6);
   let standards=[...(tools.standards||[])];
   standards=upsertVersioned(standards,stayoverCleanStandardV1);
+  standards=upsertVersioned(standards,stayoverCleanStandardV2);
+  standards=upsertVersioned(standards,cloudbedsTurnoverStandardV1);
   standards=upsertVersioned(standards,bathroomConditionStandardV6);
   return{...tools,checklists,standards} as T&Pick<ToolsState,"standards"|"checklists">;
 }

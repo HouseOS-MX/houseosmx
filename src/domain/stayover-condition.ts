@@ -30,6 +30,7 @@ export interface StayoverConditionSource{
   daysElapsed:number|null;
   isArrivalDate:boolean;
   isDepartureDate:boolean;
+  stayingAnotherNight:boolean;
   housekeepingObserved:boolean;
   roomOccupied:boolean|null;
   housekeepingCondition:string;
@@ -80,6 +81,7 @@ export function stayoverConditionSources(
         daysElapsed:stayDaysElapsed(stay.checkIn,operatingDate),
         isArrivalDate:arrival===operatingDate,
         isDepartureDate:departure===operatingDate,
+        stayingAnotherNight:Boolean(departure&&departure>operatingDate),
         housekeepingObserved:Boolean(condition),
         roomOccupied:condition?.roomOccupied??null,
         housekeepingCondition:condition?.roomCondition?.trim().toLowerCase()||"unknown",
