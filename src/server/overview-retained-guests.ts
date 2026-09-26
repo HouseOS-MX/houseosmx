@@ -16,6 +16,6 @@ export async function readOverviewRetainedGuests(){
  const coverage=snapshot&&expectedGuests!==null&&expectedGuests!==undefined?calculateGuestDataCoverage({guests:snapshot.roster.guests,nationalities:geo?.data.nationalities??{countries:[],representedGuests:0,unknownGuests:expectedGuests,totalGuests:expectedGuests},expectedGuests,dobSourceAvailable:snapshot.roster.diagnostics.sourceObserved,serviceDate:date}):undefined;
  return {ok:true,date,retained:true,
   ...(snapshot?{guests:snapshot.roster.guests,birthdays:snapshot.birthdays.upcomingBirthdays.filter(g=>g.birthdayToday),upcomingBirthdays:snapshot.birthdays.upcomingBirthdays,birthdayHorizonDays:BIRTHDAY_HORIZON_DAYS,birthdayHorizonEnd:snapshot.horizonEnd,guestDataCoverage:coverage,dobSync:{status:snapshot.status,lastAttemptAt:snapshot.lastAttemptAt,lastConfirmedAt:snapshot.birthdays.confirmedAt,refreshMs:600000,message:snapshot.message}}:{}),
-  ...(geo?{nationalities:geo.data.nationalities,nationalityTruth:geo.data.nationalityTruth,residenceCountries:geo.data.residenceCountries,residenceCountryTruth:geo.data.residenceCountryTruth,nationalityConfirmedAt:geo.sync.syncedAt}:{}),
+  ...(geo?{nationalities:geo.data.nationalities,nationalityTruth:geo.data.nationalityTruth,residenceCountries:geo.data.residenceCountries,residenceCountryTruth:geo.data.residenceCountryTruth,guestCountriesRepresented:geo.data.guestCountriesRepresented,nationalityConfirmedAt:geo.sync.syncedAt}:{}),
  };
 }
