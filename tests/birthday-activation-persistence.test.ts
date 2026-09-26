@@ -1,12 +1,15 @@
 import {beforeEach,afterEach,describe,it,expect,vi} from "vitest";
 const h=vi.hoisted(()=>({moments:{} as Record<string,any>,requirements:[] as any[],tables:new Map<string,any[]>(),guest:{reservationID:"r1",guestID:"g1",guestName:"Synthetic birthday",birthdayDate:"2026-09-26",checkIn:"2026-09-22",checkOut:"2026-09-28",status:"checked_in"},sourceCurrent:true}));
 vi.mock("../src/server/cloudbeds-sync",()=>({getCanonicalCloudbedsGuests:async()=>({data:{date:"2026-09-26",asOf:"2026-09-26T16:00:00Z",upcomingBirthdays:[h.guest]},sync:{freshness:h.sourceCurrent?"LIVE":"STALE",revision:1}})}));
-vi.mock("../src/server/house-store",()=>({getSharedDocument:async()=>null}));
+vi.mock("../src/server/house-store",()=>({getSharedDocument:async()=>null,sessionUser:async()=>({id:"synthetic-owner",role:"OWNER"})}));
+vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic-session"})})}));
+vi.mock("../src/server/access-control",()=>({userHasPermissionResolved:async()=>true,permissionDenied:()=>new Response(null,{status:403})}));
 vi.mock("../src/server/cloudbeds-dob-snapshot",()=>({DOB_REFRESH_MS:600000}));
 vi.mock("../src/server/guest-moment-store",()=>({readGuestMoments:async()=>({state:h.moments}),saveGuestMoment:async(r:any)=>{h.moments[r.key]=r;return{record:r};}}));
 vi.mock("../src/server/binding-store",()=>({listAllRequirements:async()=>h.requirements,upsertRequirement:async(r:any)=>{const i=h.requirements.findIndex(x=>x.key===r.key);if(i<0)h.requirements.push(r);else h.requirements[i]=r;return r;}}));
 import {planBirthdayActivation,applyBirthdayActivation,projectBirthdayRequirement,syncBirthdayActivationIfActive} from "../src/server/birthday-activation-three-s";
 import {evaluateBirthdayActivation} from "../src/domain/birthday-activation";
+import {GET} from "../src/app/api/system/three-s-birthday-activation/route";
 
 beforeEach(()=>{
  vi.useFakeTimers();vi.setSystemTime(new Date("2026-09-26T16:00:00Z"));h.moments={};h.requirements=[];h.tables.clear();h.sourceCurrent=true;h.guest.birthdayDate="2026-09-26";
@@ -20,6 +23,39 @@ beforeEach(()=>{
  }));
 });
 afterEach(()=>{vi.useRealTimers();vi.unstubAllEnvs();vi.unstubAllGlobals();});
+describe("Birthday storage environment resolution",()=>{
+ it("authenticated GET with the URL alias returns a plan without bootstrap writes",async()=>{
+  vi.stubEnv("SUPABASE_URL","");vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL","https://isolated.invalid");
+  const response=await GET(new Request("https://houseos.invalid/api/system/three-s-birthday-activation?format=json"));
+  expect(response.status).toBe(200);expect(await response.json()).toMatchObject({mode:"DRY_RUN",activated:false,noGuestDobWrites:true,proposed:{standard:1,senseDevice:1}});
+  expect(vi.mocked(fetch).mock.calls.every(([,init])=>(init?.method||"GET")==="GET")).toBe(true);
+  expect(h.requirements).toHaveLength(0);expect(Object.keys(h.moments)).toHaveLength(0);expect([...h.tables.values()].flat()).toHaveLength(0);
+ });
+ it.each([
+  ["primary URL and preferred credential"," https://primary.invalid/ ","https://fallback.invalid"," sb_secret_primary ","legacy-key","https://primary.invalid/rest/v1/","sb_secret_primary",false],
+  ["fallback URL and legacy credential",""," https://fallback.invalid/ ",""," legacy-key ","https://fallback.invalid/rest/v1/","legacy-key",true],
+ ])("uses normalized %s without dry-run writes",async(_label,url,fallback,key,legacy,expectedUrl,expectedKey,bearer)=>{
+  vi.stubEnv("SUPABASE_URL",url as string);vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL",fallback as string);
+  vi.stubEnv("SUPABASE_SECRET_KEY",key as string);vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY",legacy as string);
+  const p=await planBirthdayActivation();
+  expect(p.proposed).toMatchObject({standard:1,senseDevice:1,senseObservations:1,signals:1,auditEvents:1,requirementsCreate:1});
+  expect(await syncBirthdayActivationIfActive()).toBeNull();
+  for(const [request,init] of vi.mocked(fetch).mock.calls){
+   expect(String(request).startsWith(expectedUrl as string)).toBe(true);
+   expect(init?.method||"GET").toBe("GET");
+   const headers=new Headers(init?.headers);expect(headers.get("apikey")).toBe(expectedKey);
+   expect(headers.get("authorization")).toBe(bearer?`Bearer ${expectedKey}`:null);
+  }
+  expect(h.requirements).toHaveLength(0);expect(Object.keys(h.moments)).toHaveLength(0);
+  expect([...h.tables.values()].flat()).toHaveLength(0);
+ });
+ it.each(["URL","credential"])("fails closed with no %s",async(missing)=>{
+  if(missing==="URL"){vi.stubEnv("SUPABASE_URL","");vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL","");}
+  else{vi.stubEnv("SUPABASE_SECRET_KEY","");vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY","");}
+  await expect(planBirthdayActivation()).rejects.toThrow("Managed Birthday Activation storage is unavailable.");
+  expect(fetch).not.toHaveBeenCalled();expect(await syncBirthdayActivationIfActive()).toBeNull();
+ });
+});
 describe("Birthday Three-S persisted lifecycle",()=>{
  it("dry run has no writes and inactive refresh has no bootstrap side effect",async()=>{const p=await planBirthdayActivation();expect(p.proposed).toMatchObject({standard:1,senseDevice:1,senseObservations:1,signals:1,auditEvents:1,requirementsCreate:1});expect(h.requirements).toHaveLength(0);expect(Object.keys(h.moments)).toHaveLength(0);expect(await syncBirthdayActivationIfActive()).toBeNull();expect([...h.tables.values()].flat()).toHaveLength(0);});
  it("bootstrap and second evaluation preserve exactly one canonical chain",async()=>{const p=await planBirthdayActivation();await applyBirthdayActivation(p.reviewToken);const next=await planBirthdayActivation();expect(next.proposed).toEqual({standard:0,senseDevice:0,senseObservations:0,signals:0,auditEvents:0,requirementsCreate:0,requirementsUpdate:0,requirementsSupersede:0,guestMomentCreate:0,guestMomentUpdate:0});await applyBirthdayActivation();expect(h.requirements).toHaveLength(1);expect(h.tables.get("houseos_signals")).toHaveLength(1);expect(h.tables.get("houseos_sense_observations")).toHaveLength(1);expect(h.requirements[0]).toMatchObject({ownerFunction:"Front Desk",priority:"HIGH",policy:{standardId:"std-guest-birthday-activation",escalationPolicy:[{afterMinutes:0,level:"MANAGER",notify:["Management"]}]}});});
