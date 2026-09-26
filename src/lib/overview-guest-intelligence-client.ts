@@ -7,6 +7,13 @@ let cached:{at:number;value:unknown}|null=null;
 export async function loadOverviewGuestIntelligence<T>():Promise<T>{
  if(cached&&Date.now()-cached.at<OVERVIEW_DOB_REFRESH_MS)return cached.value as T;
  if(inFlight)return inFlight as Promise<T>;
- const request=fetch("/api/integrations/cloudbeds/guest-intelligence",{cache:"no-store"}).then(async response=>{const body=await response.json() as {ok?:boolean};if(!response.ok||!body.ok)throw new Error("Guest intelligence unavailable");cached={at:Date.now(),value:body};return body;});
+ const request=fetch("/api/integrations/cloudbeds/guest-intelligence",{cache:"no-store",signal:AbortSignal.timeout(45000)}).then(async response=>{const body=await response.json() as {ok?:boolean};if(!response.ok||!body.ok)throw new Error("Guest intelligence unavailable");cached={at:Date.now(),value:body};return body;});
  inFlight=request;try{return await request as T}finally{if(inFlight===request)inFlight=null}
+}
+
+let retainedPending:Promise<unknown>|null=null;
+export async function loadRetainedOverviewGuests<T>():Promise<T>{
+ if(retainedPending)return retainedPending as Promise<T>;
+ const work=fetch("/api/integrations/cloudbeds/guest-intelligence?view=retained",{cache:"no-store",signal:AbortSignal.timeout(15000)}).then(async r=>{if(!r.ok)throw new Error("No retained guest truth");return r.json()});
+ retainedPending=work;try{return await work as T}finally{if(retainedPending===work)retainedPending=null}
 }

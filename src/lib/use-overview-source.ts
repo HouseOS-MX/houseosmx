@@ -18,6 +18,7 @@ export async function requestOverviewSource<T>(key:string,loader:()=>Promise<T>)
 type Options<T>={
  key:string;
  url:string;
+ retainedUrl?:string;
  refreshMs:number;
  validate?:(value:unknown)=>T;
  classify?:(value:T,at:string)=>OverviewSourceAttempt<T>;
@@ -25,17 +26,21 @@ type Options<T>={
 
 const defaultValidate=<T,>(value:unknown)=>{if(!value||typeof value!=="object"||(value as {ok?:boolean}).ok===false)throw new Error("Source response is unavailable.");return value as T};
 
-export function useOverviewSource<T>({key,url,refreshMs,validate=defaultValidate<T>,classify}:Options<T>):OverviewSourceResult<T>{
+export function useOverviewSource<T>({key,url,retainedUrl,refreshMs,validate=defaultValidate<T>,classify}:Options<T>):OverviewSourceResult<T>{
  const [result,setResult]=useState<OverviewSourceResult<T>>(()=>emptyOverviewSource<T>());
- useEffect(()=>{let active=true,localInFlight=false;
+ useEffect(()=>{let active=true,localInFlight=false,freshSettled=false,freshError="";
+  if(retainedUrl)void requestOverviewSource(`${key}:retained`,async()=>{const response=await fetch(retainedUrl,{cache:"no-store",signal:AbortSignal.timeout(15000)});if(!response.ok)throw new Error("Retained source unavailable");return validate(await response.json())}).then(value=>{
+   if(active&&!freshSettled){const at=new Date().toISOString(),attempt=classify?.(value,at);if(attempt?.outcome==="FAILED")return;const row=value as {asOf?:string;sync?:{syncedAt?:string}};setResult(previous=>applyOverviewSourceAttempt(previous,{outcome:"PARTIAL",at,value,confirmedAt:attempt?.outcome==="PARTIAL"?attempt.confirmedAt:row.sync?.syncedAt||row.asOf,error:freshError||"Last confirmed · refreshing"}))}
+  }).catch(()=>{/* The independent fresh request reports availability. */});
   const load=async()=>{if(localInFlight)return;localInFlight=true;const at=new Date().toISOString();
    try{
-    const value=await requestOverviewSource(key,async()=>{const response=await fetch(url,{cache:"no-store"}),body=await response.json().catch(()=>null);if(!response.ok)throw new Error(body?.error||`${key} unavailable (${response.status}).`);return validate(body)});
-    if(active)setResult(previous=>applyOverviewSourceAttempt(previous,classify?classify(value,at):{outcome:"SUCCESS",at,value}));
-   }catch(reason){if(active)setResult(previous=>applyOverviewSourceAttempt(previous,{outcome:"FAILED",at,error:reason instanceof Error?reason.message:`${key} unavailable.`}))}
+    const value=await requestOverviewSource(key,async()=>{const response=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(45000)}),body=await response.json().catch(()=>null);if(!response.ok)throw new Error(body?.error||`${key} unavailable (${response.status}).`);return validate(body)});
+    const attempt=classify?classify(value,at):{outcome:"SUCCESS" as const,at,value};freshSettled=attempt.outcome!=="FAILED";freshError=attempt.outcome==="FAILED"?attempt.error:"";
+    if(active)setResult(previous=>applyOverviewSourceAttempt(previous,attempt));
+   }catch(reason){freshError=reason instanceof Error?reason.message:`${key} unavailable.`;if(active)setResult(previous=>applyOverviewSourceAttempt(previous,{outcome:"FAILED",at,error:reason instanceof Error?reason.message:`${key} unavailable.`}))}
    finally{localInFlight=false}
   };
   void load();const timer=window.setInterval(()=>void load(),refreshMs);return()=>{active=false;window.clearInterval(timer)};
- },[key,url,refreshMs,validate,classify]);
+ },[key,url,retainedUrl,refreshMs,validate,classify]);
  return result;
 }

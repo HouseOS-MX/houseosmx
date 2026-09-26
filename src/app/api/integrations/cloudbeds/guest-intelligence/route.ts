@@ -1,4 +1,5 @@
 import {syncBirthdayActivationIfActive} from "@/server/birthday-activation-three-s";
+import {readOverviewRetainedGuests} from "@/server/overview-retained-guests";
 import {cookies} from "next/headers";
 import {sessionUser} from "@/server/house-store";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
@@ -16,7 +17,7 @@ export const runtime="nodejs";
  export const dynamic="force-dynamic";
 const COOKIE="houseos_session";
 
-export async function GET(){
+export async function GET(request:Request){
  const store=await cookies();
  const user=await sessionUser(store.get(COOKIE)?.value);
  if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401,headers:{"cache-control":"no-store"}});
@@ -24,6 +25,10 @@ export async function GET(){
  const canViewPreviewAsBar=previewGuestFixturesAllowed()&&await userHasPermissionResolved(user,"BAR_VIEW");
  if(!canViewGuests&&!canViewPreviewAsBar)return permissionDenied("GUEST_VIEW");
  try{
+  if(request&&new URL(request.url).searchParams.get("view")==="retained"){
+   const retained=await readOverviewRetainedGuests();
+   return Response.json(retained??{ok:false,error:"No confirmed guest snapshot for this date."},{status:retained?200:404,headers:{"cache-control":"no-store"}});
+  }
   const result=await getCanonicalCloudbedsGuests();
   if(result.data.source==="SYNTHETIC_PREVIEW"){
    const guestDataCoverage=calculateGuestDataCoverage({guests:result.data.guests,nationalities:result.data.nationalities,expectedGuests:result.data.guests.length,dobSourceAvailable:true,serviceDate:result.data.date});

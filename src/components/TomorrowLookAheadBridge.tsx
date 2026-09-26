@@ -4,7 +4,7 @@ import {createPortal} from "react-dom";
 import {useEffect,useMemo,useState} from "react";
 import {usePathname} from "next/navigation";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
-import {loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS} from "@/lib/overview-guest-intelligence-client";
+import {loadRetainedOverviewGuests,loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS} from "@/lib/overview-guest-intelligence-client";
 
 type BirthdayGuest={
  reservationID:string;
@@ -26,6 +26,7 @@ type BirthdayPlanning={
  source:"CLOUDBEDS_RESERVATION";
 };
 type GuestIntel={
+ retained?:boolean;
  ok:true;
  date:string;
  upcomingBirthdays?:BirthdayGuest[];
@@ -74,7 +75,9 @@ export function TomorrowLookAheadBridge(){
  useEffect(()=>{
   if(pathname!=="/operations/overview")return;
   let active=true;
-  const load=()=>loadOverviewGuestIntelligence<GuestIntel>().then(body=>{if(active){setGuestIntel(body);setGuestFailed(false);}}).catch(()=>{if(active)setGuestFailed(true)});
+  let freshAccepted=false;
+  void loadRetainedOverviewGuests<GuestIntel>().then(body=>{if(active&&!freshAccepted)setGuestIntel(body)}).catch(()=>{});
+  const load=()=>loadOverviewGuestIntelligence<GuestIntel>().then(body=>{if(active){freshAccepted=true;setGuestIntel(body);setGuestFailed(false);}}).catch(()=>{if(active)setGuestFailed(true)});
   void load();const timer=window.setInterval(()=>void load(),OVERVIEW_DOB_REFRESH_MS);return()=>{active=false;window.clearInterval(timer);};
  },[pathname]);
 
@@ -101,6 +104,6 @@ export function TomorrowLookAheadBridge(){
     <div><b style={{display:"block",fontSize:10,lineHeight:1.25}}>🎂 {guest.guestName}</b><small style={{display:"block",font:"7px/1.4 var(--mono)",opacity:.76}}>{birthdayPartyCopy(guest,planning)}</small></div>
    </div>})}
    {tomorrowItems.length+tomorrowBirthdays.length>6&&<small style={{font:"7px var(--mono)",opacity:.72}}>+{tomorrowItems.length+tomorrowBirthdays.length-6} more tomorrow</small>}
-  </div>:<p style={{margin:0,fontSize:8,lineHeight:1.45,opacity:.72}}>{guestFailed?"No published activity/event tomorrow · birthday feed unavailable":"No published activity/event or birthday stay tomorrow."}</p>}
+  </div>:<p style={{margin:0,fontSize:8,lineHeight:1.45,opacity:.72}}>{!Array.isArray(guestIntel?.upcomingBirthdays)?`No published activity/event tomorrow · birthday feed ${guestFailed?"unavailable":"refreshing"}`:guestIntel?.retained||guestFailed?"No published activity/event tomorrow · last-confirmed birthday snapshot has no stay tomorrow":"No published activity/event or birthday stay tomorrow."}</p>}
  </section>,host);
 }

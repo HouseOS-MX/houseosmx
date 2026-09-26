@@ -1,14 +1,15 @@
 "use client";
 
 import {useEffect,useState,type CSSProperties} from "react";
+import {combineWeeklyRevenueStates} from "@/domain/overview-financial-pulse";
 import type {OverviewFinancialPulse,OverviewRevenuePeriod,OverviewSeriesPoint,WeeklyRevenueComponent,WeeklyRevenuePerformance} from "@/domain/overview-financial-pulse";
-import {overviewFreshnessLabel,type OverviewSourceResult} from "@/domain/overview-source-result";
+import {overviewFreshnessLabel,type OverviewSourceAttempt,type OverviewSourceResult} from "@/domain/overview-source-result";
 import {mergeManagementAlertProjections,projectFinancialManagementAlerts,type ManagementAlertProjection} from "@/domain/management-alerts";
 import {OVERVIEW_FINANCIAL_REFRESH_MS,useOverviewSource} from "@/lib/use-overview-source";
 import styles from "./OverviewFinancialPulses.module.css";
 
 type AttentionReason={label:string;title:string;detail:string;tone:"CRITICAL"|"WATCH"|"CLEAR"|"INFO"};
-export type OverviewFinancialPulseState={data:OverviewFinancialPulse|null;error:string;source:OverviewSourceResult<OverviewFinancialPulse>};
+export type OverviewFinancialPulseState={data:OverviewFinancialPulse|null;error:string;source:OverviewSourceResult<OverviewFinancialPulse>;bedSource?:OverviewSourceResult<OverviewFinancialPulse>;barSource?:OverviewSourceResult<OverviewFinancialPulse>};
 const money=new Intl.NumberFormat("en-US",{style:"currency",currency:"MXN",maximumFractionDigits:0});
 const signedMoney=(value:number)=>`${value>=0?"+":"−"}${money.format(Math.abs(value))}`;
 const pacePercent=(value:number)=>value<100&&value>=99.95?value.toFixed(3):value.toFixed(0);
@@ -59,26 +60,43 @@ function WeeklyRevenuePerformanceCard({value}:{value:WeeklyRevenuePerformance}){
   </section>;
 }
 
+function financialAttempt(kind:"bed"|"bar",value:OverviewFinancialPulse,at:string):OverviewSourceAttempt<OverviewFinancialPulse>{
+ const section=value[kind];
+ if(!section.available)return{outcome:"SUCCESS",at,value};
+ if(!section.periods.some(p=>p.amount!==null))return{outcome:"FAILED",at,error:section.reason||"No confirmed value available."};
+ if(section.periods.some(p=>p.state==="STALE"))return{outcome:"PARTIAL",at,value,confirmedAt:section.confirmedAt,error:"Last confirmed · provider refresh pending or incomplete"};
+ if(section.periods.some(p=>["PARTIAL","INCOMPLETE","UNAVAILABLE"].includes(p.state)))return{outcome:"PARTIAL",at,value,error:"Latest refresh has incomplete financial coverage"};
+ return{outcome:"SUCCESS",at,value};
+}
+const classifyBed=(v:OverviewFinancialPulse,at:string)=>financialAttempt("bed",v,at);
+const classifyBar=(v:OverviewFinancialPulse,at:string)=>financialAttempt("bar",v,at);
 export function useOverviewFinancialPulse():OverviewFinancialPulseState{
-  const source=useOverviewSource<OverviewFinancialPulse>({key:"overview-financial-pulse",url:"/api/operations/overview-financial-pulse",refreshMs:OVERVIEW_FINANCIAL_REFRESH_MS});
-  return{data:source.value,error:source.error,source};
+ const bed=useOverviewSource<OverviewFinancialPulse>({key:"overview-financial-bed",url:"/api/operations/overview-financial-pulse?section=bed",retainedUrl:"/api/operations/overview-financial-pulse?section=bed&view=retained",refreshMs:OVERVIEW_FINANCIAL_REFRESH_MS,classify:classifyBed});
+ const bar=useOverviewSource<OverviewFinancialPulse>({key:"overview-financial-bar",url:"/api/operations/overview-financial-pulse?section=bar",retainedUrl:"/api/operations/overview-financial-pulse?section=bar&view=retained",refreshMs:OVERVIEW_FINANCIAL_REFRESH_MS,classify:classifyBar});
+ const base=bed.value??bar.value;let data=base;
+ if(base){
+  const b=bed.value?.weeklyRevenuePerformance.bed??base.weeklyRevenuePerformance.bed,r=bar.value?.weeklyRevenuePerformance.bar??base.weeklyRevenuePerformance.bar;
+  data={...base,bed:bed.value?.bed??{available:true,periods:[],reason:bed.error||"Refreshing · no confirmed value available"},bar:bar.value?.bar??{available:true,periods:[],reason:bar.error||"Refreshing · no confirmed value available"},discountReview:bar.value?.discountReview??null,weeklyRevenuePerformance:{...base.weeklyRevenuePerformance,...combineWeeklyRevenueStates(b.state,r.state,base.weeklyRevenuePerformance.week.completedDays),bed:b,bar:r,provisional:{...base.weeklyRevenuePerformance.provisional,bedRevenue:bed.value?.weeklyRevenuePerformance.provisional.bedRevenue??null,bedState:bed.value?.weeklyRevenuePerformance.provisional.bedState??"UNAVAILABLE",barRevenue:bar.value?.weeklyRevenuePerformance.provisional.barRevenue??null,barState:bar.value?.weeklyRevenuePerformance.provisional.barState??"UNAVAILABLE"}}};
+ }
+ const source=bed.state!=="CURRENT"?bed:bar;
+ return{data,error:[bed.error,bar.error].filter(Boolean).join(" · "),source,bedSource:bed,barSource:bar};
 }
 
-function HeroPulse({kind,period,reason}:{kind:"BED"|"BAR";period:OverviewRevenuePeriod|null;reason:string}){
+function HeroPulse({kind,period,reason,freshness}:{freshness?:string;kind:"BED"|"BAR";period:OverviewRevenuePeriod|null;reason:string}){
   const pace=period?.pace??null,visual=Math.max(0,Math.min(100,pace?.percent??0)),tone=pace?.state==="ON_PACE"?styles.good:pace?.state==="WATCH"?styles.watch:pace?.state==="AT_RISK"?styles.risk:styles.neutral;
   const paceLabel=pace?.state&&pace.state!=="NOT_ESTABLISHED"?stateLabel(pace.state):"PACE NOT ESTABLISHED";
-  const statusCopy=kind==="BED"&&pace?.percent!==null&&pace?.percent!==undefined?`MTD · ${pacePercent(pace.percent)}% OF LY PACE · ${paceLabel}`:period?`${stateLabel(period.state)} · ${paceLabel}`:reason;
+  const statusCopy=kind==="BED"&&pace?.percent!==null&&pace?.percent!==undefined?`${stateLabel(period!.state)} · MTD · ${pacePercent(pace.percent)}% OF LY PACE · ${paceLabel}`:period?`${stateLabel(period.state)} · ${paceLabel}`:reason;
   return <article className={styles.heroPulse} data-overview-hero-pulse={kind.toLowerCase()}>
     <div className={`${styles.heroRing} ${tone}`} style={{"--pulse":`${visual}%`} as CSSProperties}><div><b>{pace?.percent===null||pace?.percent===undefined?"—":`${pacePercent(pace.percent)}%`}</b><span>PACE</span></div></div>
-    <div className={styles.heroCopy}><span>{kind==="BED"?"Bed Revenue Pulse":"Bar Revenue Pulse"}</span><b>{period?.amount===null||period?.amount===undefined?"—":money.format(period.amount)}</b><small>{statusCopy}</small></div>
+    <div className={styles.heroCopy}><span>{kind==="BED"?"Bed Revenue Pulse":"Bar Revenue Pulse"}</span><b>{period?.amount===null||period?.amount===undefined?"—":money.format(period.amount)}</b><small>{freshness?`${freshness} · `:""}{statusCopy}</small></div>
   </article>;
 }
 
-export function OverviewHeroRevenuePulses({data,error}:OverviewFinancialPulseState){
+export function OverviewHeroRevenuePulses({data,error,bedSource,barSource}:OverviewFinancialPulseState){
   const bed=data?.bed.periods.find(period=>period.key==="MONTH")??null,bar=data?.bar.periods.find(period=>period.key==="TODAY")??null;
   return <div className={styles.heroPulses} data-overview-hero-revenue-pulses="true">
-    <HeroPulse kind="BED" period={bed} reason={data?.bed.reason||error||"Connecting to canonical Cloudbeds DFR."}/>
-    <HeroPulse kind="BAR" period={bar} reason={data?.bar.reason||error||"Connecting to canonical Parrot reporting."}/>
+    <HeroPulse kind="BED" freshness={bedSource?overviewFreshnessLabel(bedSource):undefined} period={bed} reason={data?.bed.reason||error||"Refreshing · no confirmed DFR value available."}/>
+    <HeroPulse kind="BAR" freshness={barSource?overviewFreshnessLabel(barSource):undefined} period={bar} reason={data?.bar.reason||error||"Refreshing · no confirmed Parrot value available."}/>
   </div>;
 }
 
@@ -103,13 +121,13 @@ function ManagementAttention({attention,financial}:{attention:AttentionReason[];
   </section>;
 }
 
-export function OverviewFinancialPulses({attention,data,error,source}:{attention:AttentionReason[]}&OverviewFinancialPulseState){
-  const fallback={available:true,periods:[],reason:error||"Connecting to canonical sources."};
+export function OverviewFinancialPulses({attention,data,error,source,bedSource,barSource}:{attention:AttentionReason[]}&OverviewFinancialPulseState){
+  const fallback={available:true,periods:[],reason:error||"Refreshing · no confirmed value available."};
   return <>
     <div className={styles.financialFreshness} data-financial-freshness={source.state}><b>{overviewFreshnessLabel(source)}</b><span>Passive financial refresh · 10 minutes</span></div>
     {data?.weeklyRevenuePerformance&&<WeeklyRevenuePerformanceCard value={data.weeklyRevenuePerformance}/>}
-    <RevenuePanel title="Bed Revenue Pulse" meta="Cloudbeds DFR · roomRevenue" kind="BED" {...(data?.bed??fallback)} href="/operations/cloudbeds/finance"/>
-    <RevenuePanel title="Bar Pulse" meta="Parrot · current reporting policy" kind="BAR" {...(data?.bar??fallback)} href="/operations/bar"/>
+    <RevenuePanel title="Bed Revenue Pulse" meta={`Cloudbeds DFR · roomRevenue · ${overviewFreshnessLabel(bedSource??source)}`} kind="BED" {...(data?.bed??fallback)} href="/operations/cloudbeds/finance"/>
+    <RevenuePanel title="Bar Pulse" meta={`Parrot · current reporting policy · ${overviewFreshnessLabel(barSource??source)}`} kind="BAR" {...(data?.bar??fallback)} href="/operations/bar"/>
     <ManagementAttention attention={attention} financial={data}/>
   </>;
 }

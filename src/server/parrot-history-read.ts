@@ -49,10 +49,16 @@ async function request<T>(path:string):Promise<T[]>{
 
 const numeric=(value:number|string|null|undefined)=>{const n=Number(value??0);return Number.isFinite(n)?n:0};
 const round=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
-const mexicoTime=(value:string|null)=>{if(!value)return null;const parsed=new Date(value);if(Number.isNaN(parsed.getTime()))return null;return new Intl.DateTimeFormat("en-GB",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(parsed)};
-const mexicoHour=(value:string|null)=>{const time=mexicoTime(value);return time?Number(time.slice(0,2)):null};
+const mexicoFormatter=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false});
+const mexicoTime=(value:string|null)=>{if(!value)return null;const parsed=new Date(value);if(Number.isNaN(parsed.getTime()))return null;return mexicoFormatter.format(parsed)};
 
+const archiveInFlight=new Map<string,Promise<Map<string,ArchivedParrotDay>>>();
 export async function getArchivedParrotDays(startDate:string,endDate:string):Promise<Map<string,ArchivedParrotDay>>{
+ const key=`${startDate}:${endDate}`,existing=archiveInFlight.get(key);if(existing)return existing;
+ const pending=loadArchivedParrotDays(startDate,endDate);archiveInFlight.set(key,pending);
+ try{return await pending}finally{if(archiveInFlight.get(key)===pending)archiveInFlight.delete(key)}
+}
+async function loadArchivedParrotDays(startDate:string,endDate:string):Promise<Map<string,ArchivedParrotDay>>{
   if(startDate>endDate)return new Map();
   const range=`service_date=gte.${encodeURIComponent(startDate)}&service_date=lte.${encodeURIComponent(endDate)}`;
   const syncRange=`sync_date=gte.${encodeURIComponent(startDate)}&sync_date=lte.${encodeURIComponent(endDate)}`;
@@ -79,8 +85,10 @@ export async function getArchivedParrotDays(startDate:string,endDate:string):Pro
     const grossSales=round(dayOrders.reduce((sum,row)=>{const parsed=row.gross_total===null?NaN:Number(row.gross_total);return sum+(Number.isFinite(parsed)?parsed:numeric(row.total)+numeric(row.total_discounts))},0));
     const itemsSold=Math.round(dayItems.reduce((sum,row)=>sum+numeric(row.quantity),0));
     const customers=Math.round(dayOrders.reduce((sum,row)=>sum+numeric(row.customers_count),0));
-    const hourlyRevenue=Array.from({length:24},(_,hour)=>({hour,revenue:round(dayOrders.filter(row=>mexicoHour(row.finished_at||row.created_at)===hour).reduce((sum,row)=>sum+numeric(row.total),0))}));
-    result.set(date,{date,revenue,grossSales,discounts,orders:dayOrders.length,itemsSold,averageOrder:dayOrders.length?round(revenue/dayOrders.length):0,customers,orderRows:dayOrders.length,itemRows:dayItems.length,lastSyncAt,hourlyRevenue,revenueThrough:(localTime:string)=>round(dayOrders.filter(row=>{const time=mexicoTime(row.finished_at||row.created_at);return Boolean(time&&time<=localTime)}).reduce((sum,row)=>sum+numeric(row.total),0))});
+    const timedOrders=dayOrders.map(row=>({time:mexicoTime(row.finished_at||row.created_at),total:numeric(row.total)}));
+    const hourTotals=Array<number>(24).fill(0);for(const row of timedOrders)if(row.time){const hour=Number(row.time.slice(0,2));if(hour>=0&&hour<24)hourTotals[hour]+=row.total;}
+    const hourlyRevenue=hourTotals.map((total,hour)=>({hour,revenue:round(total)}));
+    result.set(date,{date,revenue,grossSales,discounts,orders:dayOrders.length,itemsSold,averageOrder:dayOrders.length?round(revenue/dayOrders.length):0,customers,orderRows:dayOrders.length,itemRows:dayItems.length,lastSyncAt,hourlyRevenue,revenueThrough:(localTime:string)=>round(timedOrders.filter(row=>Boolean(row.time&&row.time<=localTime)).reduce((sum,row)=>sum+row.total,0))});
   }
   return result;
 }

@@ -3,7 +3,7 @@
 import {useEffect,useState} from "react";
 import {createPortal} from "react-dom";
 import {usePathname} from "next/navigation";
-import {loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS} from "@/lib/overview-guest-intelligence-client";
+import {loadRetainedOverviewGuests,loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS} from "@/lib/overview-guest-intelligence-client";
 
 type GuestDataCoverage={
  expectedGuests:number;
@@ -173,7 +173,9 @@ export function BirthdayCoverageBridge(){
  useEffect(()=>{
   if(pathname!=="/operations/overview")return;
   let active=true;
-  const load=()=>loadOverviewGuestIntelligence<GuestIntelligenceResponse>().then(body=>{if(active){setData(body);setFailed(false);}}).catch(()=>{if(active)setFailed(true);});
+  let freshAccepted=false;
+  void loadRetainedOverviewGuests<GuestIntelligenceResponse>().then(body=>{if(active&&!freshAccepted)setData(body)}).catch(()=>{});
+  const load=()=>loadOverviewGuestIntelligence<GuestIntelligenceResponse>().then(body=>{if(active){freshAccepted=true;setData(body);setFailed(false);}}).catch(()=>{if(active)setFailed(true);});
   load();
   const timer=window.setInterval(load,OVERVIEW_DOB_REFRESH_MS);
   return()=>{active=false;window.clearInterval(timer);};
@@ -212,8 +214,8 @@ export function BirthdayCoverageBridge(){
  const known=coverage?.dobKnown??0;
  const available=coverage?.dobCoverageStatus==="AVAILABLE";
  const percent=available&&expected>0?clampPct(known/expected*100):0;
- const primary=failed?"DOB OFFLINE":!coverage?"CHECKING":!available?"DOB UNAVAILABLE":expected===0?"NO GUESTS":`${known}/${expected} DOBs`;
- const secondary=failed?"Guest data":!coverage?"DOB coverage":!available?"Cloudbeds source":expected===0?"No target":coverage?.birthdayAlertsComplete===true?"100% · COMPLETE":`${percent}% · ${coverage?.dobUnknown??0} missing`;
+ const primary=failed&&!coverage?"DOB OFFLINE":!coverage?"CHECKING":!available?"DOB UNAVAILABLE":expected===0?"NO GUESTS":`${known}/${expected} DOBs`;
+ const secondary=failed?"Last confirmed · refresh unavailable":!coverage?"DOB coverage":!available?"Cloudbeds source":expected===0?"No target":coverage?.birthdayAlertsComplete===true?"100% · COMPLETE":`${percent}% of in-house guests · ${coverage?.dobUnknown??0} missing`;
  const title=available&&expected>0?`${known} of ${expected} in-house guest dates of birth are captured (${percent}%). Click to inspect current missing DOB records.`:"DOB completeness is shown only when the Cloudbeds guest profile source is readable.";
  const plan=planningCopy(data);
 

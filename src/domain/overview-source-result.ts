@@ -38,6 +38,7 @@ export function applyOverviewSourceAttempt<T>(previous:OverviewSourceResult<T>,a
 
 export function overviewFreshnessLabel(result:OverviewSourceResult<unknown>){
  if(result.state==="CURRENT")return result.lastConfirmedAt?`Current · confirmed ${formatOverviewTime(result.lastConfirmedAt)}`:"Current";
+ if(result.state==="LAST_CONFIRMED"&&result.error==="Last confirmed · refreshing")return result.lastConfirmedAt?`Last confirmed ${formatOverviewTime(result.lastConfirmedAt)} · refreshing`:"Last confirmed · refreshing";
  if(result.state==="LAST_CONFIRMED")return result.lastConfirmedAt?`Last confirmed ${formatOverviewTime(result.lastConfirmedAt)} · latest refresh failed or incomplete`:"Last confirmed · latest refresh failed or incomplete";
  if(result.state==="PROVISIONAL")return"Provisional · complete source coverage not established";
  if(result.state==="INCOMPLETE")return"Incomplete · no confirmed value available";

@@ -16,7 +16,7 @@ export type OverviewRevenuePeriod={
   series:OverviewSeriesPoint[];
 };
 
-export type OverviewRevenueSection={available:boolean;reason?:string;periods:OverviewRevenuePeriod[]};
+export type OverviewRevenueSection={confirmedAt?:string;available:boolean;reason?:string;periods:OverviewRevenuePeriod[]};
 export type WeeklyRevenueComponent={
   state:OverviewPaceState;
   percent:number|null;

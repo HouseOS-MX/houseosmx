@@ -84,3 +84,13 @@ it('rejects count changes and duplicates across pages',async()=>{
  await expect(getArchivedParrotDays('2026-08-31','2026-09-07')).rejects.toThrow('changed');
  vi.stubGlobal('fetch',original);data.orders[500]={...data.orders[0]};await expect(getArchivedParrotDays('2026-08-31','2026-09-07')).rejects.toThrow('changed');
 });
+
+it('shares identical in-flight archive reads and preserves hourly/through totals',async()=>{
+ const [a,b]=await Promise.all([getArchivedParrotDays('2026-08-31','2026-09-07'),getArchivedParrotDays('2026-08-31','2026-09-07')]);
+ expect(a).toBe(b);const count=calls.length;
+ for(const day of a.values()){
+  expect(Math.round(day.hourlyRevenue.reduce((n,h)=>n+h.revenue,0)*100)/100).toBe(day.revenue);
+  expect(day.revenueThrough('23:59:59')).toBe(day.revenue);
+ }
+ await getArchivedParrotDays('2026-08-31','2026-09-07');expect(calls.length).toBe(count*2);
+});

@@ -131,6 +131,11 @@ async function refresh(input:RefreshInput,prior:CloudbedsDobSnapshot|null,attemp
  return{schemaVersion:1,date:input.date,horizonEnd:input.horizonEnd,lastAttemptAt:attemptAt,status,message:detail,roster,birthdays};
 }
 
+/** Durable read only: never waits for provider enrichment or changes Three-S state. */
+export async function readCloudbedsDobSnapshot(date:string):Promise<CloudbedsDobSnapshot|null>{
+ return stored((await getSharedDocument(scopeFor(date)))?.state);
+}
+
 export async function getCloudbedsDobSnapshot(input:RefreshInput,force=false):Promise<CloudbedsDobSnapshot>{
  const scope=scopeFor(input.date),initial=await getSharedDocument(scope),current=stored(initial?.state);
  if(current&&!force&&age(current.lastAttemptAt)<DOB_REFRESH_MS)return current;

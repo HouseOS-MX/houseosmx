@@ -3,7 +3,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 const state=vi.hoisted(()=>({docs:new Map<string,any>(),report:null as any,batches:[] as string[][]}));
 vi.mock("@/server/access-control",()=>({userHasPermissionResolved:async(_:unknown,permission:string)=>["ROOM_REVENUE_VIEW","FINANCIAL_HISTORY","OWNER_FINANCIAL_PULSE"].includes(permission)}));
 vi.mock("@/server/canonical-data",()=>({readCanonicalDataMany:async(domains:string[])=>{state.batches.push(domains);return new Map(domains.flatMap(domain=>state.docs.has(domain)?[[domain,state.docs.get(domain)]]:[]))}}));
-vi.mock("@/server/cloudbeds-reporting-revenue",()=>({getCloudbedsRevenueReporting:async()=>state.report}));
+vi.mock("@/server/cloudbeds-sync",()=>({getCanonicalCloudbedsReporting:async()=>{return{data:state.report,sync:{freshness:"LIVE",syncedAt:new Date().toISOString()}}}}));
 vi.mock("@/server/parrot-week-fast",()=>({getFastParrotWeekSnapshot:vi.fn()}));
 vi.mock("@/server/parrot-history-read",()=>({getArchivedParrotDays:vi.fn()}));
 
@@ -47,6 +47,17 @@ describe("Overview Bed Revenue source and pace integration",()=>{
     const result=await getOverviewFinancialPulse({} as any),month=result.bed.periods.find(period=>period.key==="MONTH")!;
     expect(month.pace).toMatchObject({state:"NOT_ESTABLISHED",percent:null});
     expect(month.comparison.fullMonthValue).toBe(500000);
+  });
+  it("reads retained finance DFR without a provider refresh and marks it stale",async()=>{
+    state.docs.set("finance-today",{data:{revenueReporting:{...state.report,date:"2026-09-14"}},sync:{syncedAt:"2026-09-14T17:00:00Z"}});
+    const result=await getOverviewFinancialPulse({} as any,{section:"bed",retainedOnly:true});
+    expect(result.bed.periods.find(p=>p.key==="MONTH")).toMatchObject({amount:310718.64,state:"STALE"});
+    expect(result.bed.confirmedAt).toBe("2026-09-14T17:00:00Z");
+  });
+  it("does not substitute yesterday's finance for today's DFR",async()=>{
+    state.docs.set("finance-today",{data:{revenueReporting:{...state.report,date:"2026-09-13"}},sync:{syncedAt:"2026-09-13T17:00:00Z"}});
+    const result=await getOverviewFinancialPulse({} as any,{section:"bed",retainedOnly:true});
+    expect(result.bed.periods).toEqual([]);expect(result.bed.reason).toContain("No confirmed");
   });
   afterEach(()=>vi.useRealTimers());
 });

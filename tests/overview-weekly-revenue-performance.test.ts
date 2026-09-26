@@ -29,9 +29,10 @@ describe("Weekly Revenue Performance policy",()=>{
 });
 
 const mocks=vi.hoisted(()=>({docs:new Map<string,any>(),archive:new Map<string,any>(),report:null as any,reportError:null as Error|null,week:null as any,archiveReads:0}));
+vi.mock("@/server/house-store",()=>({getSharedDocument:async()=>({state:{...mocks.week,ok:true,source:"parrot",schemaVersion:4,asOf:"2026-09-16T17:00:00Z"}})}));
 vi.mock("@/server/access-control",()=>({userHasPermissionResolved:async()=>true}));
 vi.mock("@/server/canonical-data",()=>({readCanonicalDataMany:async(domains:string[])=>new Map(domains.flatMap(domain=>mocks.docs.has(domain)?[[domain,mocks.docs.get(domain)]]:[]))}));
-vi.mock("@/server/cloudbeds-reporting-revenue",()=>({getCloudbedsRevenueReporting:async()=>{if(mocks.reportError)throw mocks.reportError;return mocks.report}}));
+vi.mock("@/server/cloudbeds-sync",()=>({getCanonicalCloudbedsReporting:async()=>{if(mocks.reportError)throw mocks.reportError;return{data:mocks.report,sync:{freshness:"LIVE",syncedAt:new Date().toISOString()}}}}));
 vi.mock("@/server/parrot-week-fast",()=>({getFastParrotWeekSnapshot:async()=>mocks.week}));
 vi.mock("@/server/parrot-history-read",()=>({getArchivedParrotDays:async()=>{mocks.archiveReads++;return mocks.archive}}));
 
@@ -49,6 +50,14 @@ describe("Weekly Revenue Performance canonical integration",()=>{
     mocks.docs.set("financial-daily-2025-09-15",daily("2025-09-15",80));mocks.docs.set("financial-daily-2025-09-16",daily("2025-09-16",120));
     mocks.archive.set("2026-09-14",archive("2026-09-14",90));mocks.archive.set("2026-09-15",archive("2026-09-15",100));
     mocks.archive.set("2026-09-07",archive("2026-09-07",100));mocks.archive.set("2026-09-08",archive("2026-09-08",100));
+  });
+
+  it("returns retained Bar independently without provider or monthly archive work",async()=>{
+    mocks.reportError=new Error("DFR unavailable");
+    const result=await getOverviewFinancialPulse({} as any,{section:"bar",retainedOnly:true});
+    expect(result.bar.periods.find(p=>p.key==="TODAY")).toMatchObject({amount:700,state:"STALE"});
+    expect(result.bar.periods.find(p=>p.key==="MONTH")).toMatchObject({amount:null,state:"UNAVAILABLE"});
+    expect(mocks.archiveReads).toBe(0);
   });
 
   it("uses equivalent completed weekdays and keeps today provisional",async()=>{
