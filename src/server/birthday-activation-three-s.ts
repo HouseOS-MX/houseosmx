@@ -18,9 +18,9 @@ const deviceKey="cloudbeds-birthday-activation";
 const hash=(value:unknown)=>createHash("sha256").update(requirementJson(value)||"").digest("hex");
 const uuid=(value:string)=>{const b=Buffer.from(hash(value).slice(0,32),"hex");b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;const h=b.toString("hex");return`${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;};
 type Row={id:string;status?:string;metrics_json?:Record<string,unknown>};
-const configured=()=>Boolean(process.env.SUPABASE_URL&&(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY));
+const configured=()=>Boolean((process.env.SUPABASE_URL||process.env.NEXT_PUBLIC_SUPABASE_URL||"").trim()&&(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY||"").trim());
 async function remote<T>(path:string,init:RequestInit={}):Promise<T>{
- const url=process.env.SUPABASE_URL?.replace(/\/$/,""),key=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY;
+ const url=(process.env.SUPABASE_URL||process.env.NEXT_PUBLIC_SUPABASE_URL||"").trim().replace(/\/$/,""),key=(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY||"").trim();
  if(!url||!key)throw new Error("Managed Birthday Activation storage is unavailable.");
  const response=await fetch(`${url}/rest/v1/${path}`,{...init,cache:"no-store",signal:AbortSignal.timeout(10000),headers:{apikey:key,...(!key.startsWith("sb_secret_")?{Authorization:`Bearer ${key}`}:{ }),"content-type":"application/json",...(init.headers||{})}});
  if(!response.ok)throw new Error(`Birthday Activation storage request failed (${response.status}).`);
