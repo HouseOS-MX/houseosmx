@@ -67,17 +67,22 @@ export function buildPreviewGuestSource(config:PreviewGuestFixtureConfig,at=new 
    balance:null,currency:null,stayCount:null,returning:null,lastStayDate:null,nationalityCode:null,nationalityName:null,
   };
  };
- const guests=[guest("TODAY",0),guest("TOMORROW",1),guest("NONELIGIBLE",null)];
+ const guests=[
+  {...guest("TODAY",0),nationalityCode:"MX",nationalityName:"Mexico"},
+  guest("TOMORROW",1),
+  guest("NONELIGIBLE",null),
+ ];
  const upcomingBirthdays=guests.filter(row=>row.birthdayInDays!==null);
  const intelligence:CloudbedsGuestIntelligence={
   ok:true,date,asOf,source:"SYNTHETIC_PREVIEW",guestNationalityBasis:"EXPLICIT_NATIONALITY_FIELDS_ONLY",residenceCountryBasis:"PROFILE_COUNTRY_FIELDS_ONLY",
   guests,birthdays:upcomingBirthdays.filter(row=>row.birthdayToday),upcomingBirthdays,birthdayHorizonDays:3,birthdayHorizonEnd:addDays(date,2),
   returningGuests:null,returningGuestsStatus:"UNAVAILABLE",historyEnriched:0,arrivalOutstanding:null,currency:null,
-  nationalities:{countries:[],representedGuests:0,unknownGuests:guests.length,totalGuests:guests.length},
-  residenceCountries:{countries:[],representedGuests:0,unknownGuests:guests.length,totalGuests:guests.length},
-  nationalityTruth:{KNOWN:0,UNKNOWN:guests.length,CONFLICT:0,INCOMPLETE:0,total:guests.length},
-  residenceCountryTruth:{KNOWN:0,UNKNOWN:guests.length,CONFLICT:0,INCOMPLETE:0,total:guests.length},
-  nationalityDiagnostics:{source:"canonical-fallback",candidates:guests.length,directNationalities:0,profileLookups:0,lookupFailures:0},
+  nationalities:{countries:[{code:"MX",name:"Mexico",count:1}],representedGuests:1,unknownGuests:2,totalGuests:guests.length},
+  residenceCountries:{countries:[{code:"US",name:"United States",count:1},{code:"DE",name:"Germany",count:1}],representedGuests:2,unknownGuests:1,totalGuests:guests.length},
+  guestCountriesRepresented:{countries:[{code:"DE",name:"Germany",count:1},{code:"MX",name:"Mexico",count:1}],representedGuests:2,unknownGuests:1,totalGuests:guests.length,uniqueCountries:2,fromExplicitNationality:1,fromResidenceFallback:1},
+  nationalityTruth:{KNOWN:1,UNKNOWN:2,CONFLICT:0,INCOMPLETE:0,total:guests.length},
+  residenceCountryTruth:{KNOWN:2,UNKNOWN:1,CONFLICT:0,INCOMPLETE:0,total:guests.length},
+  nationalityDiagnostics:{source:"canonical-fallback",candidates:guests.length,directNationalities:1,profileLookups:0,lookupFailures:0},
  };
  const inHouse=intelligence.guests.map(row=>({reservationID:row.reservationID,guestName:row.guestName,guestCount:1,guestCountEstimated:false,occupiedUnits:0,roomID:null,roomName:null,assignedRooms:[],status:row.status,checkIn:row.checkIn,checkOut:row.checkOut,estimatedArrivalTime:null}));
  const today:CloudbedsTodaySnapshot={

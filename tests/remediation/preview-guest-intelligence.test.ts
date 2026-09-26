@@ -35,9 +35,12 @@ describe("Preview-only synthetic Guest Intelligence",()=>{
  it("builds clearly synthetic birthday-today, birthday-tomorrow, and noneligible guests",()=>{
   const source=buildPreviewGuestSource(config(),new Date("2026-09-06T15:00:00.000Z"));
   expect(source.intelligence.source).toBe("SYNTHETIC_PREVIEW");
-  expect(source.intelligence.upcomingBirthdays.map(row=>row.birthdayInDays)).toEqual([0,1]);
+ expect(source.intelligence.upcomingBirthdays.map(row=>row.birthdayInDays)).toEqual([0,1]);
   expect(source.intelligence.guests.every(row=>row.reservationID.startsWith("SYNTHETIC-PR65-"))).toBe(true);
   expect(source.intelligence.guests.find(row=>row.guestName.includes("NONELIGIBLE"))?.birthdayDate).toBeNull();
+  expect(source.intelligence.guestCountriesRepresented).toMatchObject({representedGuests:2,unknownGuests:1,uniqueCountries:2,fromExplicitNationality:1,fromResidenceFallback:1});
+  expect(source.intelligence.guestCountriesRepresented?.countries.map(row=>row.name)).toEqual(["Germany","Mexico"]);
+  expect(source.intelligence.nationalities.representedGuests).toBe(1);
  });
 
  it("makes the birthday readiness source required",async()=>{

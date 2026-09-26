@@ -60,7 +60,7 @@ export async function GET(request:Request){
    birthdays,
    upcomingBirthdays,
    birthdayPlanning,
-   ...(nationality?{nationalities:nationality.data.nationalities,residenceCountries:nationality.data.residenceCountries,nationalityTruth:nationality.data.nationalityTruth,residenceCountryTruth:nationality.data.residenceCountryTruth,nationalityDiagnostics:nationality.data.diagnostics}:{}),
+   ...(nationality?{nationalities:nationality.data.nationalities,residenceCountries:nationality.data.residenceCountries,guestCountriesRepresented:nationality.data.guestCountriesRepresented,nationalityTruth:nationality.data.nationalityTruth,residenceCountryTruth:nationality.data.residenceCountryTruth,nationalityDiagnostics:nationality.data.diagnostics}:{}),
    travelParty,
    dobDiagnostics:dobSnapshot.roster.diagnostics,
    dobRosterDiagnostics:{source:"canonical-dob-snapshot",rows:dobSnapshot.roster.quality.observedPopulation,expectedGuests,shortfall:Math.max(0,expectedGuests-dobSnapshot.roster.quality.observedPopulation)},
