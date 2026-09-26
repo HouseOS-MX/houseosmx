@@ -2,7 +2,7 @@ import type {CalendarEvent,EventDepartmentWork,EventPlan,StandardTemplateDefinit
 import {eventLocalBounds,mexicoCityMinute} from './event-day-sheet';
 
 export type EventActionClassification='PRESENT'|'MISSING'|'EXCLUDED_WITH_REASON';
-export type EventExecutionReadinessState='READY'|'NOT_READY';
+export type EventExecutionReadinessState='READY'|'NOT_READY'|'INCOMPLETE';
 export interface EventActionAssessment{source:EventDepartmentWork;live?:EventDepartmentWork;classification:EventActionClassification;reason?:string}
 export interface EventExecutionReadiness{
  state:EventExecutionReadinessState;
@@ -11,6 +11,9 @@ export interface EventExecutionReadiness{
  liveActions:number;
  missing:EventActionAssessment[];
  unassigned:EventDepartmentWork[];
+ blocked:EventDepartmentWork[];
+ unresolvedDependencies:Array<{action:EventDepartmentWork;dependencyIds:string[]}>;
+ incompleteReasons:string[];
  excluded:EventActionAssessment[];
  assessments:EventActionAssessment[];
 }
@@ -38,8 +41,19 @@ export function eventExecutionReadiness(approved:EventDepartmentWork[],live:Even
  const missing=assessments.filter(row=>row.classification==='MISSING');
  const excluded=assessments.filter(row=>row.classification==='EXCLUDED_WITH_REASON');
  const unassigned=liveRequired.filter(row=>!row.owner?.trim());
- const state=missing.length||unassigned.length?'NOT_READY':'READY';
- return{state,level:state==='NOT_READY'?'BLOCKING':excluded.length?'WARNING':'CLEAR',requiredActions,liveActions:liveRequired.length,missing,unassigned,excluded,assessments};
+ const blocked=liveRequired.filter(row=>row.status==='BLOCKED');
+ const byId=new Map(live.map(row=>[row.id,row]));
+ const unresolvedDependencies:Array<{action:EventDepartmentWork;dependencyIds:string[]}>=[];
+ const incompleteReasons:string[]=[];
+ for(const action of liveRequired){
+  const dependencyIds=action.dependencyIds||[];
+  const absent=dependencyIds.filter(id=>!byId.has(id));
+  if(absent.length)incompleteReasons.push(`Action ${action.id} references unavailable dependencies: ${absent.join(', ')}.`);
+  const unresolved=dependencyIds.filter(id=>byId.get(id)?.status!=='DONE');
+  if(unresolved.length)unresolvedDependencies.push({action,dependencyIds:unresolved});
+ }
+ const state=incompleteReasons.length?'INCOMPLETE':missing.length||unassigned.length||blocked.length||unresolvedDependencies.length?'NOT_READY':'READY';
+ return{state,level:state==='READY'?(excluded.length?'WARNING':'CLEAR'):'BLOCKING',requiredActions,liveActions:liveRequired.length,missing,unassigned,blocked,unresolvedDependencies,incompleteReasons,excluded,assessments};
 }
 export function occurrenceActionFromApproved(eventId:string,source:EventDepartmentWork):EventDepartmentWork{
  const sourceActionId=eventActionKey(source),safe=sourceActionId.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'action';
