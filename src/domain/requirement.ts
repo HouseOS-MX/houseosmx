@@ -25,7 +25,8 @@ export interface RequirementPolicySnapshot{
   deadlinePolicy:"SOURCE"|"FIXED_OFFSET"|"NONE";
   escalationPolicy:RequirementEscalationStep[];
   /** Current exact subjects for one governed aggregate obligation. */
-  exceptionSubjects?:Array<{guestRef:string;reservationRefs:string[];state:"MISSING"}>;
+  exceptionSubjects?:Array<{guestRef:string;reservationRefs:string[];state:"MISSING"|"CONFLICT"}>;
+  conflictSubjects?:Array<{guestRef:string;reservationRefs:string[];state:"CONFLICT"}>;
   unknownPopulation?:number;
   signalKey?:string;
 }

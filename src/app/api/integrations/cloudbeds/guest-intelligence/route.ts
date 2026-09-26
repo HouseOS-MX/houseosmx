@@ -9,6 +9,7 @@ import {calculateGuestDataCoverage,syncGuestDataCompletenessControl} from "@/ser
 import {previewGuestFixturesAllowed} from "@/server/preview-guest-fixtures";
 import {cloudbedsFailureResponse} from "@/server/cloudbeds-request";
 import {syncDobThreeSIfActivated} from "@/server/dob-three-s";
+import {syncNationalityThreeSIfActivated} from "@/server/nationality-three-s";
 
 export const runtime="nodejs";
  export const dynamic="force-dynamic";
@@ -38,7 +39,7 @@ export async function GET(){
   const dobSnapshot=await getCloudbedsDobSnapshot({date:result.data.date,horizonEnd:result.data.birthdayHorizonEnd,fallbackGuests:result.data.guests,expectedGuests});
   const guestDataCoverage=calculateGuestDataCoverage({guests:dobSnapshot.roster.guests,nationalities,nationalityTruth:nationality?.data.nationalityTruth,residenceCountries:nationality?.data.residenceCountries,expectedGuests,dobSourceAvailable:dobSnapshot.roster.diagnostics.sourceObserved,serviceDate:result.data.date});
   const guestDataControl=today&&nationality?await syncGuestDataCompletenessControl({date:today.data.date,coverage:guestDataCoverage}).catch(()=>null):null;
-  const dobThreeS=await syncDobThreeSIfActivated(dobSnapshot);
+  const [dobThreeS,nationalityThreeS]=await Promise.all([syncDobThreeSIfActivated(dobSnapshot),syncNationalityThreeSIfActivated()]);
 
   const dobByGuest=new Map([...dobSnapshot.birthdays.guests,...dobSnapshot.roster.guests].map(guest=>[dobGuestKey(guest),guest] as const));
   const guests=result.data.guests.map(guest=>{const enriched=dobByGuest.get(dobGuestKey(guest));return enriched?{...guest,birthDate:enriched.birthDate}:guest});
@@ -61,6 +62,7 @@ export async function GET(){
    guestDataCoverage,
    guestDataControl,
    dobThreeS:dobThreeS?{standardId:"std-frontdesk-dob-capture",standardVersion:1,trigger:"CLOUDBEDS_GUEST_DOB_CAPTURE",evaluation:dobThreeS.evaluation,requirementId:dobThreeS.requirementId}:null,
+   nationalityThreeS:nationalityThreeS?{standardId:"std-frontdesk-nationality-capture",standardVersion:1,trigger:"CLOUDBEDS_GUEST_NATIONALITY_CAPTURE",evaluation:nationalityThreeS.evaluation,requirementId:nationalityThreeS.requirementId}:null,
    sync:result.sync,
   },{headers:{"cache-control":"no-store"}});
  }catch(error){

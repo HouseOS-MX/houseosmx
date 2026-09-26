@@ -24,7 +24,7 @@ export function auditOnlyNationalityEvidence(payload:unknown,guestReference:stri
 
 export function nationalityCustomFieldMetadata(payload:unknown):NationalityFieldMetadata[]{const out:NationalityFieldMetadata[]=[];const visit=(value:unknown,depth:number)=>{if(depth>8||value==null)return;if(Array.isArray(value)){value.forEach(item=>visit(item,depth+1));return}const row=rec(value);if(!row)return;const descriptor=fieldDescriptor(row);if(descriptor.fieldKey&&descriptor.label&&nationalityLike(`${descriptor.fieldKey} ${descriptor.label} ${descriptor.shortcode||""}`))out.push({...descriptor,fieldKey:descriptor.fieldKey.slice(0,100),label:descriptor.label.slice(0,100),shortcode:descriptor.shortcode?.slice(0,100)||null,fieldType:descriptor.fieldType?.slice(0,60)||null,semanticConfidence:/nationality|citizenship/i.test(`${descriptor.fieldKey} ${descriptor.label}`)?"EXPLICIT_NATIONALITY":"POSSIBLE_NATIONALITY",canonicalUse:false});for(const nested of Object.values(row))if(nested&&typeof nested==="object")visit(nested,depth+1)};visit(payload,0);return[...new Map(out.map(item=>[item.fieldKey,item])).values()]}
 
-type ProfileAudit={guestReference:string;evidence:AuditOnlyNationalityEvidence[];status:"READ"|"UNAVAILABLE"|"NOT_ENUMERATED"};
+export type ProfileAudit={guestReference:string;evidence:AuditOnlyNationalityEvidence[];status:"READ"|"UNAVAILABLE"|"NOT_ENUMERATED"};
 const valuesByGuest=(rows:AuditOnlyNationalityEvidence[])=>{const map=new Map<string,Set<string>>();for(const row of rows)if(row.present&&row.identitySafe&&row.normalizedSafeValue){const values=map.get(row.guestReference)||new Set<string>();values.add(row.normalizedSafeValue);map.set(row.guestReference,values)}return map};
 const classification=(scope:NationalityFieldMetadata["scope"],semantic:NationalityFieldMetadata["semanticConfidence"],identitySafe:boolean):AdoptionClassification=>scope==="RESERVATION"?"REJECTED":identitySafe&&scope==="GUEST"&&semantic==="EXPLICIT_NATIONALITY"?"SAFE_CANDIDATE":"AUDIT_ONLY";
 function fieldRows(source:AuditSourceType,evidence:AuditOnlyNationalityEvidence[],metadata:NationalityFieldMetadata[],resolved:number,incomplete:number):NationalityAuditField[]{const metadataByKey=new Map(metadata.map(row=>[row.fieldKey,row])),keys=new Set([...evidence.filter(row=>row.sourceType===source).map(row=>row.fieldKey),...(source==="CUSTOM_FIELD"?metadata.map(row=>row.fieldKey):[])]);return[...keys].map(fieldKey=>{const rows=evidence.filter(row=>row.sourceType===source&&row.fieldKey===fieldKey),meta=metadataByKey.get(fieldKey),first=rows[0],scope=source==="GUEST_INFORMATION_TEMPLATE"?"GUEST" as const:meta?.scope||first?.scope||"UNKNOWN",identitySafe=scope==="GUEST"&&rows.every(row=>row.identitySafe),populatedCurrentGuests=new Set(rows.filter(row=>row.present&&identitySafe).map(row=>row.guestReference)).size,formats=new Set(rows.filter(row=>row.present).map(row=>row.valueFormat)),semantic=meta?.semanticConfidence||"EXPLICIT_NATIONALITY",format:NationalityAuditField["valueFormat"]=formats.size===1?[...formats][0] as "ISO_ALPHA_2"|"TEXT":formats.size>1?"TEXT":"UNKNOWN";return{fieldKey,label:meta?.label||first?.label||fieldKey,shortcode:meta?.shortcode||first?.shortcode||null,scope,fieldType:meta?.fieldType||first?.fieldType||null,active:meta?.active??first?.active??null,valueFormat:format,deterministicGuestAssociation:identitySafe,populatedCurrentGuests,blankCurrentGuests:identitySafe?Math.max(0,resolved-populatedCurrentGuests):0,unusableOrIncomplete:incomplete,canonicalUse:false as const,classification:classification(scope,semantic,identitySafe)}}).sort((a,b)=>a.label.localeCompare(b.label))}
@@ -33,13 +33,14 @@ export function buildNationalityEvidenceAuditView(canonical:{guests:GuestNationa
 
 async function mapLimited<T,R>(values:T[],limit:number,fn:(value:T)=>Promise<R>){const output=new Array<R>(values.length);let next=0;await Promise.all(Array.from({length:Math.min(limit,values.length)},async()=>{while(true){const index=next++;if(index>=values.length)return;output[index]=await fn(values[index])}}));return output}
 export function requireCurrentNationalityPopulation(canonical:CloudbedsNationalityResult){if(canonical.diagnostics.source==="canonical-fallback"&&!canonical.guests.length)throw new Error("Current Cloudbeds guest population is unavailable; nationality evidence audit is INCOMPLETE.");return canonical}
-type AuditPopulation={date:string;expectedGuests:number;guests:GuestSignal[];freshness:"LIVE"|"STALE";asOf:string};
+export type AuditPopulation={date:string;expectedGuests:number;guests:GuestSignal[];freshness:"LIVE"|"STALE";asOf:string};
 type GuestDetail={guestID:string;payload:unknown|null;status:"READ"|"UNAVAILABLE"};
+export type CanonicalNationalityPopulation={population:AuditPopulation;currentEnumerated:number;guests:GuestNationalityTruth[];profiles:ProfileAudit[];nationalityTruth:GuestTruthCounts;residenceCountryTruth:GuestTruthCounts};
 const truthCounts=(truths:GuestGeographyTruth[]):GuestTruthCounts=>truths.reduce((out,truth)=>{out[truth.state]+=1;out.total+=1;return out},{KNOWN:0,UNKNOWN:0,CONFLICT:0,INCOMPLETE:0,total:0} as GuestTruthCounts);
 const resolvedReference=(guestID:string)=>`guest:${guestID}`;
 function uniqueCurrentGuests(guests:GuestSignal[],date:string){const current=currentCloudbedsGuestSignals(guests,date),seen=new Set<string>();return current.filter(guest=>{if(!guest.guestID)return true;if(seen.has(guest.guestID))return false;seen.add(guest.guestID);return true})}
 
-export async function buildNationalityAuditFromCanonicalPopulation(population:AuditPopulation,dependencies:{getGuest?:(guestID:string)=>Promise<unknown>;getCustomFields?:()=>Promise<unknown>}={}):Promise<NationalityEvidenceAuditView>{
+export async function readCanonicalNationalityPopulation(population:AuditPopulation,dependencies:{getGuest?:(guestID:string)=>Promise<unknown>}={}):Promise<CanonicalNationalityPopulation>{
  const current=uniqueCurrentGuests(population.guests,population.date),expected=Math.max(0,Math.round(population.expectedGuests));
  if(current.length>expected||(!current.length&&expected>0))throw new Error("Current Cloudbeds guest population is unavailable; nationality evidence audit is INCOMPLETE.");
  const getGuest=dependencies.getGuest??(guestID=>requestCloudbedsNationalityAudit("getGuest",{propertyID:PROPERTY_ID,guestID,includeGuestRequirements:true}));
@@ -60,10 +61,14 @@ export async function buildNationalityAuditFromCanonicalPopulation(population:Au
   profiles.push({guestReference:reference,evidence:[],status:"UNAVAILABLE"});
   return{guestReference:reference,reservationReference:guest.reservationID?`reservation:${guest.reservationID}`:null,nationality:baseNationality.state==="UNKNOWN"?incompleteGuestGeographyTruth(population.asOf):baseNationality,residenceCountry:incompleteGuestGeographyTruth(population.asOf)};
  });
+ return{population,currentEnumerated:current.length,guests,profiles,nationalityTruth:truthCounts(guests.map(guest=>guest.nationality)),residenceCountryTruth:truthCounts(guests.map(guest=>guest.residenceCountry))};
+}
+
+export async function buildNationalityAuditFromCanonicalPopulation(population:AuditPopulation,dependencies:{getGuest?:(guestID:string)=>Promise<unknown>;getCustomFields?:()=>Promise<unknown>}={}):Promise<NationalityEvidenceAuditView>{
+ const canonical=await readCanonicalNationalityPopulation(population,dependencies);
  let metadata:NationalityFieldMetadata[]=[],metadataStatus:"READ"|"UNAVAILABLE"="UNAVAILABLE";
  try{const payload=dependencies.getCustomFields?await dependencies.getCustomFields():await requestCloudbedsNationalityAudit("getCustomFields",{propertyID:PROPERTY_ID});metadata=nationalityCustomFieldMetadata(payload);metadataStatus="READ"}catch{}
- const canonical={guests,nationalityTruth:truthCounts(guests.map(guest=>guest.nationality)),residenceCountryTruth:truthCounts(guests.map(guest=>guest.residenceCountry))};
- return buildNationalityEvidenceAuditView(canonical,profiles,metadata,metadataStatus,population.asOf,{serviceDate:population.date,freshness:population.freshness,complete:current.length===expected});
+ return buildNationalityEvidenceAuditView(canonical,canonical.profiles,metadata,metadataStatus,population.asOf,{serviceDate:population.date,freshness:population.freshness,complete:canonical.currentEnumerated===Math.max(0,Math.round(population.expectedGuests))});
 }
 
 export async function getCloudbedsNationalityAudit(){
