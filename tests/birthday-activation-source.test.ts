@@ -1,0 +1,20 @@
+import {describe,it,expect} from "vitest";
+import {birthdayMomentForGuest,birthdaySourceInput,evaluateBirthdaySources} from "../src/domain/birthday-activation-source";
+import type {GuestMomentRecord} from "../src/domain/guest-moments";
+const guest={reservationID:"r1",guestID:"g1",guestName:"Fixture",birthdayDate:"2026-09-26",checkIn:"2026-09-22",checkOut:"2026-09-28",status:"checked_in"};
+const record:GuestMomentRecord={...guest,key:"r1:g1",kind:"BIRTHDAY",operatingDate:"2026-09-23",createdAt:"2026-09-23T16:00:00Z",status:"OBSERVING",observations:[],personalizationRetention:"ALLOWED",sourceFacts:{...guest,source:"CLOUDBEDS",birthdayInDays:3,capturedAt:"2026-09-23T16:00:00Z"}};
+const source={current:true,observedAt:"2026-09-26T16:00:00Z",evidenceRef:"snapshot:1"};
+describe("Birthday source identity and provenance",()=>{
+ it("uses earliest recorded canonical birthday evidence, not refresh time",()=>expect(birthdaySourceInput(guest,record,source,source.observedAt).discovery).toMatchObject({firstKnownAt:record.createdAt,firstDiscoveryEstablished:false}));
+ it("does not convert first observed into first ever known",()=>expect(birthdaySourceInput(guest,undefined,source,source.observedAt).discovery?.firstDiscoveryEstablished).toBe(false));
+ it("room move and exact-ID extension keep the prior occurrence identity",()=>{const extension={...guest,reservationID:"r2",checkIn:"2026-09-28",checkOut:"2026-10-01"};expect(birthdayMomentForGuest(extension,[record]).record?.key).toBe(record.key);expect(birthdaySourceInput(extension,record,source,source.observedAt).stayIdentity).toBe("r1");});
+ it("same name with different guest ID is not continuity",()=>expect(birthdayMomentForGuest({...guest,reservationID:"r2",guestID:"g2"},[record]).record).toBeUndefined());
+ it("a separate later stay is not continuity",()=>expect(birthdayMomentForGuest({...guest,reservationID:"r2",checkIn:"2026-10-03",checkOut:"2026-10-08"},[record]).record).toBeUndefined());
+ it("ambiguous exact-ID stays fail closed",()=>expect(birthdayMomentForGuest({...guest,reservationID:"r3"},[record,{...record,key:"r2:g1",reservationID:"r2"}]).ambiguous).toBe(true));
+ it("unknown identity does not generate actionable work",()=>expect(evaluateBirthdaySources([{...guest,guestID:null}],[],source,source.observedAt)[0].evaluation).toMatchObject({state:"INCOMPLETE",requirement:"NONE"}));
+ it("date-only checkout cannot be invented as a timestamp",()=>expect(birthdaySourceInput({...guest,status:"checked_out"},record,source,source.observedAt)).toMatchObject({stayConfirmed:false,checkedOutAt:null}));
+ it("duplicate source rows produce one occurrence",()=>expect(evaluateBirthdaySources([guest,guest],[record],source,source.observedAt)).toHaveLength(1));
+ it("continuous exact-ID source segments produce one new occurrence",()=>expect(evaluateBirthdaySources([guest,{...guest,reservationID:"r2",checkIn:"2026-09-26",checkOut:"2026-09-30"}],[],source,source.observedAt)).toHaveLength(1));
+ it("conflicting duplicate status is incomplete",()=>expect(evaluateBirthdaySources([guest,{...guest,status:"checked_out"}],[record],source,source.observedAt)[0].evaluation.state).toBe("INCOMPLETE"));
+ it("historical absence is not inferred checkout or late discovery",()=>expect(evaluateBirthdaySources([],[record],source,source.observedAt)[0].evaluation.state).toBe("INCOMPLETE"));
+});

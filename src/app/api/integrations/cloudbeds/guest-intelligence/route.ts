@@ -1,3 +1,4 @@
+import {syncBirthdayActivationIfActive} from "@/server/birthday-activation-three-s";
 import {cookies} from "next/headers";
 import {sessionUser} from "@/server/house-store";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
@@ -44,6 +45,7 @@ export async function GET(){
   const dobByGuest=new Map([...dobSnapshot.birthdays.guests,...dobSnapshot.roster.guests].map(guest=>[dobGuestKey(guest),guest] as const));
   const guests=result.data.guests.map(guest=>{const enriched=dobByGuest.get(dobGuestKey(guest));return enriched?{...guest,birthDate:enriched.birthDate}:guest});
   const upcomingBirthdays=dobSnapshot.birthdays.upcomingBirthdays;
+  await syncBirthdayActivationIfActive();
   const birthdays=upcomingBirthdays.filter(guest=>guest.birthdayToday);
   const birthdayPlanning=await getBirthdayPartyContexts(upcomingBirthdays).catch(()=>({}));
 

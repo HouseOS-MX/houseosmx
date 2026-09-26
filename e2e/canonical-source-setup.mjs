@@ -4,6 +4,7 @@ import {basename,dirname} from "node:path";
 export default function setup(){
   const file=process.env.HOUSEOS_DB_PATH;
   if(process.env.VERCEL_ENV||process.env.SUPABASE_URL||process.env.NEXT_PUBLIC_SUPABASE_URL||!file||!basename(dirname(file)).startsWith("houseos-e2e-"))throw new Error("Synthetic source fixture requires the dedicated local E2E database.");
+  process.env.HOUSEOS_E2E_SEEDED_DB=file;
   const db=new DatabaseSync(file);
   const stamp=new Date().toISOString(),date=stamp.slice(0,10),propertyId="8335835769864192";
   const conductStay={reservationID:"E2E-CONDUCT-R1",guestName:"E2E Conduct Guest",guestCount:1,guestCountEstimated:false,occupiedUnits:1,roomID:"unit-24-1",roomName:"24 - bed 1",assignedRooms:[{roomID:"unit-24-1",roomName:"24 - bed 1"}],status:"checked_in",checkIn:date,checkOut:date,estimatedArrivalTime:null};
