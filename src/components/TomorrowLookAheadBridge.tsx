@@ -4,7 +4,7 @@ import {createPortal} from "react-dom";
 import {useEffect,useMemo,useState} from "react";
 import {usePathname} from "next/navigation";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
-import {loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS} from "@/lib/overview-guest-intelligence-client";
+import {loadRetainedOverviewGuests,loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS} from "@/lib/overview-guest-intelligence-client";
 
 type BirthdayGuest={
  reservationID:string;
@@ -74,7 +74,9 @@ export function TomorrowLookAheadBridge(){
  useEffect(()=>{
   if(pathname!=="/operations/overview")return;
   let active=true;
-  const load=()=>loadOverviewGuestIntelligence<GuestIntel>().then(body=>{if(active){setGuestIntel(body);setGuestFailed(false);}}).catch(()=>{if(active)setGuestFailed(true)});
+  let freshAccepted=false;
+  void loadRetainedOverviewGuests<GuestIntel>().then(body=>{if(active&&!freshAccepted)setGuestIntel(body)}).catch(()=>{});
+  const load=()=>loadOverviewGuestIntelligence<GuestIntel>().then(body=>{if(active){freshAccepted=true;setGuestIntel(body);setGuestFailed(false);}}).catch(()=>{if(active)setGuestFailed(true)});
   void load();const timer=window.setInterval(()=>void load(),OVERVIEW_DOB_REFRESH_MS);return()=>{active=false;window.clearInterval(timer);};
  },[pathname]);
 

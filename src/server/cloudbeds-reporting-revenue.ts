@@ -68,7 +68,14 @@ function forecastPeriod(payload:unknown,date:string):CloudbedsRevenuePeriod{
   return{roomRevenue:rounded(numberValue(row.room_revenue)),totalRevenue:null,itemsAndServicesRevenue:null,adjustments:null,adr:rounded(numberValue(row.adr)),revpar:rounded(numberValue(row.revpar)),occupancyPct:rounded(occupancyPct)};
 }
 
+const reportingInFlight=new Map<string,Promise<CloudbedsRevenueReporting>>();
+/** Share identical active DFR reads; do not retain completed provider responses here. */
 export async function getCloudbedsRevenueReporting(date:string):Promise<CloudbedsRevenueReporting>{
+ const existing=reportingInFlight.get(date);if(existing)return existing;
+ const pending=loadCloudbedsRevenueReporting(date);reportingInFlight.set(date,pending);
+ try{return await pending}finally{if(reportingInFlight.get(date)===pending)reportingInFlight.delete(date)}
+}
+async function loadCloudbedsRevenueReporting(date:string):Promise<CloudbedsRevenueReporting>{
   try{
     const [roomResult,statsResult,occupancyResult,forecastResult]=await Promise.allSettled([
       insightsGet("/classic_reports/daily_financial_report/room_revenue",{date}),

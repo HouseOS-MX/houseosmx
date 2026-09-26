@@ -17,6 +17,7 @@ export function TurnoverProgressBridge(){
   const pathname=usePathname();
   const {state}=useHouseRuntime();
   const [queue,setQueue]=useState<CloudbedsWorkQueue|null>(null);
+  const [failed,setFailed]=useState(false);
   const [host,setHost]=useState<HTMLElement|null>(null);
   const [mode,setMode]=useState<HostMode|null>(null);
   const sharedDate=queue?.date||state.operatingDate;
@@ -26,11 +27,11 @@ export function TurnoverProgressBridge(){
   useEffect(()=>{
     if(pathname!=="/operations/overview"&&pathname!=="/operations/housekeeping"){setQueue(null);return;}
     let active=true;
-    const load=()=>requestOverviewSource("overview-work-queue",()=>fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"})
+    const load=()=>requestOverviewSource("overview-work-queue",()=>fetch("/api/integrations/cloudbeds/operations",{cache:"no-store",signal:AbortSignal.timeout(45000)})
       .then(async response=>{const body=await response.json();if(!response.ok||!body.ok)throw new Error("Turnover queue unavailable");return body as CloudbedsWorkQueue})
     )
-      .then(body=>{if(active)setQueue(body)})
-      .catch(()=>{});
+      .then(body=>{if(active){setQueue(body);setFailed(false)}})
+      .catch(()=>{if(active)setFailed(true)});
     load();
     const timer=window.setInterval(load,60000);
     return()=>{active=false;window.clearInterval(timer)};
@@ -81,8 +82,8 @@ export function TurnoverProgressBridge(){
   return createPortal(
     <section className={`card turnover-progress311 ${mode==="housekeeping"?"turnover-progress-expanded311":"turnover-progress-compact311"}`}>
       <div className="turnover-progress-head311">
-        <div><span>Today · turnover progress</span><b>{loading?"Connecting to turnover queue":stats.total?`${stats.ready} / ${stats.total} READY · ${stats.percent}%`:"No confirmed turnovers today"}</b></div>
-        <small>{queue?`${queue.date} · ${sync.status} · Cloudbeds + House OS`:`Cloudbeds + House OS housekeeping queue`}</small>
+        <div><span>Today · turnover progress</span><b>{loading?(failed?"Turnover source unavailable":"Refreshing turnover queue"):stats.total?`${stats.ready} / ${stats.total} READY · ${stats.percent}%`:"No confirmed turnovers today"}</b></div>
+        <small>{queue?`${queue.date} · ${failed?"Last confirmed · refresh unavailable":sync.status} · Cloudbeds + House OS`:`Cloudbeds + House OS housekeeping queue`}</small>
       </div>
       <div className="turnover-progress-track311" role="progressbar" aria-label="Verified turnover progress" aria-valuemin={0} aria-valuemax={stats.total||0} aria-valuenow={stats.ready} aria-valuetext={stats.total?`${stats.ready} of ${stats.total} turnovers verified ready`:"No turnovers loaded"}>
         <div className="turnover-progress-fill311" style={{width:`${stats.percent}%`}}/>
@@ -94,7 +95,7 @@ export function TurnoverProgressBridge(){
         <div className="ready"><span>Ready</span><b>{loading?"—":stats.ready}</b></div>
         {mode==="housekeeping"&&<><div className={`priority ${stats.sameDay?"attention":""}`}><span>Same-day arrivals</span><b>{loading?"—":stats.sameDay}</b></div><div className={`risk ${stats.atRisk?"attention":""}`}><span>At risk</span><b>{loading?"—":stats.atRisk}</b></div></>}
       </div>
-      {mode==="overview"&&<div className="turnover-progress-foot311"><span>{loading?"Loading live turnover state":invalidatedVerified.length?`${invalidatedVerified.length} previous READY state${invalidatedVerified.length===1?"":"s"} invalidated by a current physical block`:stats.atRisk?`${stats.atRisk} at risk · ${stats.sameDay} same-day arrival${stats.sameDay===1?"":"s"}`:`${stats.sameDay} same-day arrival${stats.sameDay===1?"":"s"} · no turnover currently at risk`}</span><a href="/operations/housekeeping">Open Housekeeping →</a></div>}
+      {mode==="overview"&&<div className="turnover-progress-foot311"><span>{loading?(failed?"No confirmed turnover state available":"Waiting for confirmed turnover state"):invalidatedVerified.length?`${invalidatedVerified.length} previous READY state${invalidatedVerified.length===1?"":"s"} invalidated by a current physical block`:stats.atRisk?`${stats.atRisk} at risk · ${stats.sameDay} same-day arrival${stats.sameDay===1?"":"s"}`:`${stats.sameDay} same-day arrival${stats.sameDay===1?"":"s"} · no turnover currently at risk`}</span><a href="/operations/housekeeping">Open Housekeeping →</a></div>}
     </section>,host
   );
 }
