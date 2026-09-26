@@ -31,7 +31,7 @@ export async function getCanonicalCloudbedsFinance(force=false){
     const operational=await getCanonicalCloudbedsToday(force);
     const pulse=await getCloudbedsFinancialPulse();
     const snapshot=operational.data;
-    return{...pulse,date:snapshot.date,property:snapshot.property,operations:{occupancyPct:snapshot.counts.occupancyPct,occupiedUnits:snapshot.counts.occupiedUnits,bookedUnits:snapshot.counts.bookedUnits,availableUnits:snapshot.counts.availableUnits,pendingArrivalUnits:snapshot.counts.pendingArrivalUnits,pendingDepartureUnits:snapshot.counts.pendingDepartureUnits}};
+    return{...pulse,date:snapshot.date,property:snapshot.property,operations:{occupancyPct:snapshot.counts.occupancyPct,occupiedUnits:snapshot.counts.occupiedUnits,bookedUnits:snapshot.counts.bookedUnits,availableUnits:snapshot.counts.availableUnits,configuredBedCapacity:snapshot.counts.configuredBedCapacity,pendingArrivalUnits:snapshot.counts.pendingArrivalUnits,pendingDepartureUnits:snapshot.counts.pendingDepartureUnits}};
   }});
 }
 

@@ -36,7 +36,7 @@ type SenseDevice={id:string;zone:string|null;name:string;sense_type:string;statu
 type SenseObservation={id:string;device_id:string;occurred_at:string;observation_type:string;numeric_value:number|string|null;text_value:string|null;unit:string|null;confidence:number|string|null;payload_json:Record<string,unknown>};
 type MusicDetection={id:string;detected_at:string;artist:string|null;title:string|null;confidence:number|string|null;level_dbfs:number|string|null};
 type SignalRequirement={id:string;signal_id:string|null;status:string;priority:string;required_outcome:string};
-export type ThreeSStandardAudit={id:string;occurred_at:string;entity_id:string;payload_json:{standardId?:string;standardVersion?:number;auditPopulation?:number;passedPopulation?:number;failedPopulation?:number;unknownPopulation?:number;result?:string;freshness?:string;exceptionGuestRefs?:string[];fingerprint?:string;serviceDate?:string;source?:string;sourceTimestamp?:string;revenue?:number|null;target?:number;shortfall?:number|null;paceState?:string}};
+export type ThreeSStandardAudit={id:string;occurred_at:string;entity_id:string;payload_json:{standardId?:string;standardVersion?:number;auditPopulation?:number;passedPopulation?:number;failedPopulation?:number;unknownPopulation?:number;result?:string;freshness?:string;exceptionGuestRefs?:string[];fingerprint?:string;serviceDate?:string;subjectDate?:string;daysUntil?:number;bookedPhysicalUnits?:number|null;livePhysicalUnits?:number|null;configuredCapacity?:number|null;occupancyPct?:number|null;thresholdPct?:number;differencePercentagePoints?:number|null;source?:string;sourceTimestamp?:string;revenue?:number|null;target?:number;shortfall?:number|null;paceState?:string}};
 
 export type ThreeSOverview={
   propertyId:string;

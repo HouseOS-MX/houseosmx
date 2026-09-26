@@ -26,6 +26,7 @@ export type CloudbedsFinancialPulse={
     occupiedUnits:number;
     bookedUnits:number;
     availableUnits:number;
+    configuredBedCapacity:number;
     pendingArrivalUnits:number;
     pendingDepartureUnits:number;
   };
@@ -126,7 +127,7 @@ export async function getCloudbedsFinancialPulse():Promise<CloudbedsFinancialPul
   const snapshot=await getCloudbedsTodaySnapshot();
   const [reporting,revenueReporting]=await Promise.all([getCloudbedsOccupancyInsights(snapshot.date),getCloudbedsRevenueReporting(snapshot.date)]);
   const auth=accountingToken();
-  const base={ok:true as const,source:"cloudbeds" as const,property:snapshot.property,date:snapshot.date,asOf:new Date().toISOString(),reporting,revenueReporting,operations:{occupancyPct:snapshot.counts.occupancyPct,occupiedUnits:snapshot.counts.occupiedUnits,bookedUnits:snapshot.counts.bookedUnits,availableUnits:snapshot.counts.availableUnits,pendingArrivalUnits:snapshot.counts.pendingArrivalUnits,pendingDepartureUnits:snapshot.counts.pendingDepartureUnits}};
+  const base={ok:true as const,source:"cloudbeds" as const,property:snapshot.property,date:snapshot.date,asOf:new Date().toISOString(),reporting,revenueReporting,operations:{occupancyPct:snapshot.counts.occupancyPct,occupiedUnits:snapshot.counts.occupiedUnits,bookedUnits:snapshot.counts.bookedUnits,availableUnits:snapshot.counts.availableUnits,configuredBedCapacity:snapshot.counts.configuredBedCapacity,pendingArrivalUnits:snapshot.counts.pendingArrivalUnits,pendingDepartureUnits:snapshot.counts.pendingDepartureUnits}};
   if(!auth.token)return{...base,accounting:{status:"AUTH_REQUIRED",authSource:null,message:"Cloudbeds operations are live, but Accounting API access requires an OAuth/Bearer token."},financial:null};
 
   try{
