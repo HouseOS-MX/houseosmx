@@ -46,6 +46,7 @@ test('Overview shows retained birthday and nationality before fresh guest work c
  await page.goto('/operations/overview');
  await expect(page.getByText('1 birthday today',{exact:true})).toBeVisible();
  await expect(page.getByText('50/86 DOBs',{exact:true})).toBeVisible();
+ await expect(page.locator('[data-houseos-tomorrow-lookahead]')).toContainText('last-confirmed birthday snapshot');
  const nationality=page.locator('section.card').filter({has:page.getByRole('heading',{name:'Guests in house · nationality',exact:true})});
  await expect(nationality).toContainText('0/86 in-house guests with explicit nationality');
  release();await expect(page.getByText(/Last confirmed · latest refresh unavailable/)).toBeVisible();

@@ -26,6 +26,7 @@ type BirthdayPlanning={
  source:"CLOUDBEDS_RESERVATION";
 };
 type GuestIntel={
+ retained?:boolean;
  ok:true;
  date:string;
  upcomingBirthdays?:BirthdayGuest[];
@@ -103,6 +104,6 @@ export function TomorrowLookAheadBridge(){
     <div><b style={{display:"block",fontSize:10,lineHeight:1.25}}>🎂 {guest.guestName}</b><small style={{display:"block",font:"7px/1.4 var(--mono)",opacity:.76}}>{birthdayPartyCopy(guest,planning)}</small></div>
    </div>})}
    {tomorrowItems.length+tomorrowBirthdays.length>6&&<small style={{font:"7px var(--mono)",opacity:.72}}>+{tomorrowItems.length+tomorrowBirthdays.length-6} more tomorrow</small>}
-  </div>:<p style={{margin:0,fontSize:8,lineHeight:1.45,opacity:.72}}>{guestFailed?"No published activity/event tomorrow · birthday feed unavailable":"No published activity/event or birthday stay tomorrow."}</p>}
+  </div>:<p style={{margin:0,fontSize:8,lineHeight:1.45,opacity:.72}}>{!Array.isArray(guestIntel?.upcomingBirthdays)?`No published activity/event tomorrow · birthday feed ${guestFailed?"unavailable":"refreshing"}`:guestIntel?.retained||guestFailed?"No published activity/event tomorrow · last-confirmed birthday snapshot has no stay tomorrow":"No published activity/event or birthday stay tomorrow."}</p>}
  </section>,host);
 }
