@@ -48,7 +48,7 @@ describe("Atlas governed reasoning contract",()=>{
     {id:"physics-evidence:known",kind:"EVIDENCE",data:{sourceTruth:{kind:"NUMBER",value:20},relation:"SUPPORTS",active:true,causalConclusion:false}},
     {id:"physics-evidence:unknown",kind:"EVIDENCE",data:{sourceTruth:{kind:"UNKNOWN"},relation:"AMBIGUOUS",active:true,causalConclusion:false}},
   ];
-  const valid=(overrides:Record<string,unknown>={})=>({summary:"The governed record is bounded.",claims:[{kind:"GOVERNED_PHYSICS",statement:"The governed threshold is 20.",supportingClaimIds:["physics:prop-1:v1","physics-evidence:known"]}],limitations:[],actionExecuted:false,operationalMutation:false,causalConclusion:false,...overrides});
+  const valid=(overrides:Record<string,unknown>={})=>({summary:"The governed record is bounded.",claims:[{kind:"GOVERNED_PHYSICS",statement:"The governed threshold is 20.",supportingClaimIds:["physics:prop-1:v1","physics-evidence:known"]}],limitations:[],causality:"NON_CAUSAL",actionExecuted:false,operationalMutation:false,causalConclusion:false,...overrides});
   it("accepts a fully bounded governed answer",()=>expect(validateAtlasGovernedReasoning(valid(),bounded).claims).toHaveLength(1));
   it("rejects an unknown claim ID",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",statement:"Known.",supportingClaimIds:["invented"]}]}),bounded)).toThrow("unknown claim ID"));
   it("rejects a material claim without support",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",statement:"Known.",supportingClaimIds:[]}]}),bounded)).toThrow("no bounded support"));
@@ -58,7 +58,10 @@ describe("Atlas governed reasoning contract",()=>{
   it("rejects a hidden ambiguous relationship",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",statement:"The evidence establishes the answer.",supportingClaimIds:["physics-evidence:unknown"]}]}),bounded)).toThrow());
   it("allows ambiguity when made explicit",()=>expect(validateAtlasGovernedReasoning(valid({claims:[{kind:"UNCERTAINTY",statement:"The evidence is ambiguous.",supportingClaimIds:["physics-evidence:unknown"]}]}),bounded).claims).toHaveLength(1));
   it("rejects unsupported causality",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"INFERENCE",statement:"The intervention caused the result.",supportingClaimIds:["physics-evidence:known"]}]}),bounded)).toThrow("unsupported causality"));
-  it("allows unsupported causality to be stated as not established",()=>expect(validateAtlasGovernedReasoning(valid({claims:[{kind:"UNCERTAINTY",statement:"Staff performance caused the result is not established.",supportingClaimIds:["physics-evidence:known"]}]}),bounded).claims[0].kind).toBe("UNCERTAINTY"));
+  it("rejects unsupported causality in summary prose",()=>expect(()=>validateAtlasGovernedReasoning(valid({summary:"The result changed because of staff performance."}),bounded)).toThrow("summary asserts unsupported causality"));
+  it("allows unsupported causality to be stated as not established",()=>expect(validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED",claims:[{kind:"UNCERTAINTY",statement:"Staff performance caused the result is not established.",supportingClaimIds:["physics-evidence:known"]}]}),bounded).claims[0].kind).toBe("UNCERTAINTY"));
+  it("rejects NOT_ESTABLISHED without an explicit causal uncertainty claim",()=>expect(()=>validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED"}),bounded)).toThrow("explicit causal uncertainty"));
+  it("allows established causality only with governed causal evidence",()=>expect(validateAtlasGovernedReasoning(valid({causality:"ESTABLISHED",claims:[{kind:"INFERENCE",statement:"The governed intervention caused the result.",supportingClaimIds:["physics-evidence:causal"]}]}),[...bounded,{id:"physics-evidence:causal",kind:"EVIDENCE",data:{sourceTruth:{kind:"BOOLEAN",value:true},relation:"SUPPORTS",active:true,causalConclusion:true}}]).causality).toBe("ESTABLISHED"));
   it("rejects provider tool-call IDs as durable material support",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",statement:"Known.",supportingClaimIds:["tool:call-1"]}]}),[...bounded,{id:"tool:call-1",kind:"TOOL_RESULT",data:{value:"Known"}}])).toThrow("non-canonical"));
   it("rejects claimed action execution",()=>expect(()=>validateAtlasGovernedReasoning(valid({actionExecuted:true}),bounded)).toThrow("read-only"));
   it("rejects claimed operational mutation",()=>expect(()=>validateAtlasGovernedReasoning(valid({operationalMutation:true}),bounded)).toThrow("read-only"));
@@ -85,6 +88,7 @@ describe("Atlas durable provenance and material replay",()=>{
       {kind:"UNCERTAINTY",statement:"Staff performance caused the result is not established.",supportingClaimIds:["physics:prop-c2:v1","physics-evidence:class-original"]},
     ],
     limitations:["No governed evidence establishes employee causality."],
+    causality:"NOT_ESTABLISHED",
     actionExecuted:false,
     operationalMutation:false,
     causalConclusion:false,

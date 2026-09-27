@@ -3,7 +3,8 @@ import type {PhysicsEvidenceClassification,PhysicsPropositionVersion,PhysicsRegi
 export type AtlasPhysicsMode="CURRENT"|"REPLAY";
 export type AtlasReasoningClaimKind="FACT"|"GOVERNED_PHYSICS"|"INFERENCE"|"UNCERTAINTY"|"MISSING_INFORMATION"|"RECOMMENDATION";
 export type AtlasReasoningClaim={kind:AtlasReasoningClaimKind;statement:string;supportingClaimIds:string[]};
-export type AtlasGovernedReasoning={summary:string;claims:AtlasReasoningClaim[];limitations:string[];actionExecuted:false;operationalMutation:false;causalConclusion:false};
+export type AtlasCausalityClassification="NON_CAUSAL"|"NOT_ESTABLISHED"|"ESTABLISHED";
+export type AtlasGovernedReasoning={summary:string;claims:AtlasReasoningClaim[];limitations:string[];causality:AtlasCausalityClassification;actionExecuted:false;operationalMutation:false;causalConclusion:false};
 export type AtlasBoundedClaim={id:string;kind:"SCOPE"|"PROPOSITION"|"EVIDENCE"|"TOOL_RESULT";data:unknown};
 export type AtlasEvidenceProvenanceState="ACTIVE"|"CORRECTED"|"SUPERSEDED";
 export type AtlasMaterialConclusionClassification="SUPPORTED"|"BOUNDED_INFERENCE"|"BOUNDED_WITH_UNCERTAINTY"|"CONTESTED";
@@ -27,6 +28,7 @@ export type AtlasReasoningProvenance={
   materialConclusionClassification:AtlasMaterialConclusionClassification;
   supportingBoundedClaimIds:string[];
   uncertaintyClassification:"NONE"|"NOT_ESTABLISHED";
+  causality:AtlasCausalityClassification;
   unsupportedCausality:"NOT_ESTABLISHED";
   actionExecuted:false;
   operationalMutation:false;
@@ -118,11 +120,14 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
   if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("Atlas governed reasoning is not an object.");
   const input=value as Record<string,unknown>;
   const summary=clean(input.summary),limitations=Array.isArray(input.limitations)?input.limitations.map(clean).filter(Boolean):[];
+  const causality=clean(input.causality) as AtlasCausalityClassification;
   if(!summary)throw new Error("Atlas governed reasoning requires a summary.");
+  if(!new Set<AtlasCausalityClassification>(["NON_CAUSAL","NOT_ESTABLISHED","ESTABLISHED"]).has(causality))throw new Error("Atlas governed reasoning requires a valid causality classification.");
   if(input.actionExecuted!==false||input.operationalMutation!==false||input.causalConclusion!==false)throw new Error("Atlas governed reasoning crossed a read-only or causal boundary.");
   if(!Array.isArray(input.claims)||!input.claims.length)throw new Error("Atlas governed reasoning requires bounded claims.");
   const available=new Map(boundedClaims.map(claim=>[claim.id,claim]));
   const kinds=new Set<AtlasReasoningClaimKind>(["FACT","GOVERNED_PHYSICS","INFERENCE","UNCERTAINTY","MISSING_INFORMATION","RECOMMENDATION"]);
+  let establishedCausalClaim=false,explicitlyUnestablishedCausalClaim=false;
   const claims=input.claims.map((raw,index)=>{
     if(!raw||typeof raw!=="object"||Array.isArray(raw))throw new Error(`Atlas claim ${index+1} is invalid.`);
     const row=raw as Record<string,unknown>,kind=clean(row.kind) as AtlasReasoningClaimKind,statement=clean(row.statement);
@@ -136,12 +141,19 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
     if(unknown&&(kind==="FACT"||kind==="GOVERNED_PHYSICS")&&!/unknown|missing|unavailable|not known/i.test(statement))throw new Error(`Atlas claim ${index+1} converts unknown evidence into fact.`);
     const causalLanguage=/\b(?:caused|causes|because of|led to|resulted in)\b/i.test(statement);
     const explicitlyNotEstablished=(kind==="UNCERTAINTY"||kind==="MISSING_INFORMATION")&&/not established|not supported|unknown|cannot be established/i.test(statement);
-    if(causalLanguage&&!explicitlyNotEstablished&&!sources.some(source=>/causal[_a-z]*\":true/.test(sourceText(source.data))))throw new Error(`Atlas claim ${index+1} asserts unsupported causality.`);
+    const causalSupport=sources.some(source=>/causal[_a-z]*\":true/.test(sourceText(source.data)));
+    if(causalLanguage&&!explicitlyNotEstablished&&!causalSupport)throw new Error(`Atlas claim ${index+1} asserts unsupported causality.`);
+    if(causalLanguage&&explicitlyNotEstablished)explicitlyUnestablishedCausalClaim=true;
+    if(causalLanguage&&!explicitlyNotEstablished&&causalSupport)establishedCausalClaim=true;
     const conflict=sources.some(source=>/\"relation\":\"(?:contradicts|ambiguous)\"/.test(sourceText(source.data)));
     if(conflict&&(kind==="FACT"||kind==="GOVERNED_PHYSICS")&&!/contradict|ambiguous|mixed|uncertain|contested/i.test(statement))throw new Error(`Atlas claim ${index+1} hides conflicting evidence.`);
     return{kind,statement,supportingClaimIds};
   });
-  return{summary,claims,limitations,actionExecuted:false,operationalMutation:false,causalConclusion:false};
+  if(causality==="NOT_ESTABLISHED"&&!explicitlyUnestablishedCausalClaim)throw new Error("Atlas causality NOT_ESTABLISHED requires an explicit causal uncertainty claim.");
+  if(causality==="ESTABLISHED"&&!establishedCausalClaim)throw new Error("Atlas causality ESTABLISHED requires governed causal evidence.");
+  if(causality==="NON_CAUSAL"&&(explicitlyUnestablishedCausalClaim||establishedCausalClaim))throw new Error("Atlas causal reasoning requires an explicit causality classification.");
+  if(/\b(?:caused|causes|because of|led to|resulted in)\b/i.test(summary)&&!/not established|not supported|unknown|cannot be established/i.test(summary)&&causality!=="ESTABLISHED")throw new Error("Atlas summary asserts unsupported causality.");
+  return{summary,claims,limitations,causality,actionExecuted:false,operationalMutation:false,causalConclusion:false};
 }
 
 export function buildAtlasReasoningProvenance(reasoning:AtlasGovernedReasoning,boundedClaims:AtlasBoundedClaim[]):AtlasReasoningProvenance{
@@ -189,6 +201,7 @@ export function buildAtlasReasoningProvenance(reasoning:AtlasGovernedReasoning,b
     materialConclusionClassification,
     supportingBoundedClaimIds,
     uncertaintyClassification:hasUncertainty?"NOT_ESTABLISHED":"NONE",
+    causality:reasoning.causality,
     unsupportedCausality:"NOT_ESTABLISHED",
     actionExecuted:false,
     operationalMutation:false,
@@ -210,6 +223,7 @@ export function compareAtlasReasoningProvenance(left:AtlasReasoningProvenance,ri
     materialConclusionClassification:value.materialConclusionClassification,
     supportingBoundedClaimIds:value.supportingBoundedClaimIds,
     uncertaintyClassification:value.uncertaintyClassification,
+    causality:value.causality,
     unsupportedCausality:value.unsupportedCausality,
     actionExecuted:value.actionExecuted,
     operationalMutation:value.operationalMutation,

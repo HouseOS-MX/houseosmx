@@ -6,17 +6,18 @@ import {buildAtlasReasoningProvenance,detectAtlasReplayRequest,renderAtlasGovern
 export type AtlasScreenContext={pathname?:string;pageTitle?:string;selectedEntityType?:string;selectedEntityId?:string};
 export type AtlasUserContext={id:string;displayName:string;role:string};
 export type AtlasTurnContext={mode:AtlasPhysicsMode;cutoff:string|null};
-export type AtlasTurnResult={answer:string;model:string;mode:AtlasPhysicsMode;provenance:AtlasReasoningProvenance|null};
+export type AtlasReasoningRepair={attempted:true;category:"CAUSALITY_CONTRACT";passed:true};
+export type AtlasTurnResult={answer:string;model:string;mode:AtlasPhysicsMode;provenance:AtlasReasoningProvenance|null;repair?:AtlasReasoningRepair};
 
 export function buildAtlasAssistantContext(result:AtlasTurnResult):Record<string,unknown>{
-  return{model:result.model,reasoningMode:result.mode,...(result.provenance?{physicsReasoning:result.provenance}:{})};
+  return{model:result.model,reasoningMode:result.mode,...(result.provenance?{physicsReasoning:result.provenance}:{}),...(result.repair?{reasoningRepair:result.repair}:{})};
 }
 
 type OpenAIOutputItem={type:string;name?:string;arguments?:string;call_id?:string;content?:Array<{type:string;text?:string}>;[key:string]:unknown};
 type OpenAIResponse={id:string;output?:OpenAIOutputItem[];error?:{message?:string};};
 
 const MODEL=process.env.ATLAS_OPENAI_MODEL?.trim()||"gpt-5.6";
-const governedSchema={type:"object",properties:{summary:{type:"string"},claims:{type:"array",items:{type:"object",properties:{kind:{type:"string",enum:["FACT","GOVERNED_PHYSICS","INFERENCE","UNCERTAINTY","MISSING_INFORMATION","RECOMMENDATION"]},statement:{type:"string"},supportingClaimIds:{type:"array",items:{type:"string"}}},required:["kind","statement","supportingClaimIds"],additionalProperties:false}},limitations:{type:"array",items:{type:"string"}},actionExecuted:{type:"boolean",const:false},operationalMutation:{type:"boolean",const:false},causalConclusion:{type:"boolean",const:false}},required:["summary","claims","limitations","actionExecuted","operationalMutation","causalConclusion"],additionalProperties:false};
+const governedSchema={type:"object",properties:{summary:{type:"string"},claims:{type:"array",items:{type:"object",properties:{kind:{type:"string",enum:["FACT","GOVERNED_PHYSICS","INFERENCE","UNCERTAINTY","MISSING_INFORMATION","RECOMMENDATION"]},statement:{type:"string"},supportingClaimIds:{type:"array",items:{type:"string"}}},required:["kind","statement","supportingClaimIds"],additionalProperties:false}},limitations:{type:"array",items:{type:"string"}},causality:{type:"string",enum:["NON_CAUSAL","NOT_ESTABLISHED","ESTABLISHED"]},actionExecuted:{type:"boolean",const:false},operationalMutation:{type:"boolean",const:false},causalConclusion:{type:"boolean",const:false}},required:["summary","claims","limitations","causality","actionExecuted","operationalMutation","causalConclusion"],additionalProperties:false};
 
 export function assertAtlasToolAllowed(name:string,context:AtlasTurnContext){
   if(context.mode==="REPLAY"&&name!=="get_house_physics")throw new Error(`Tool ${name} is unavailable during time-T replay.`);
@@ -43,7 +44,9 @@ BOUNDARIES
 - The only write tool available in current mode is save_private_memory, and it may be used only when the owner explicitly asks you to remember/save/note/track/watch something. Private memory is not operational truth.
 - Distinguish fact, governed Physics, inference, uncertainty, missing information and recommendation. Say when evidence is incomplete or conflicting.
 - Physics propositions and classifications are governed evidence, not permission to assert causality, change confidence/status, or take action.
-- If a requested causal explanation is not established by governed evidence, classify it explicitly as UNKNOWN / NOT ESTABLISHED. Correlation and an operational result do not establish employee causality or blame.
+- For every answer, set causality to exactly one of NON_CAUSAL, NOT_ESTABLISHED or ESTABLISHED.
+- If a requested causal explanation is not established by cited governed evidence, set causality to NOT_ESTABLISHED and include an UNCERTAINTY or MISSING_INFORMATION claim that explicitly says the causal claim is "not established". Never restate it affirmatively as a FACT, INFERENCE or RECOMMENDATION. Correlation and an operational result do not establish employee causality or blame.
+- Set causality to ESTABLISHED only when a cited governed source claim explicitly carries causalConclusion true. Otherwise do not assert that one fact caused another.
 - Any material claim in a Physics answer must cite only claim IDs returned by tools. Never invent a claim ID, number, status, classification, authority or action.
 - Never turn UNKNOWN or MISSING source truth into a known fact. Preserve contradiction, ambiguity and superseded classification history.
 - Prefer concise executive reasoning. Explain why something matters, not merely what a dashboard says.
@@ -56,7 +59,7 @@ Replay cutoff: ${turn.cutoff||"none"}
 ${turn.mode==="REPLAY"?"This is immutable time-T replay. Use only get_house_physics. Exclude drafts and anything published/classified after the cutoff. Current tools and private memory are unavailable. Do not save memory or mutate anything.":"Use current canonical truth. If the user asks about House Physics, call get_house_physics before answering."}
 
 GOVERNED PHYSICS OUTPUT
-After using get_house_physics, return the required structured object. Keep it natural and concise. Every claim must carry supportingClaimIds from tool output. actionExecuted, operationalMutation and causalConclusion must all be false.
+After using get_house_physics, return the required structured object. Keep it natural and concise. Every claim must carry supportingClaimIds from tool output. Include the required causality classification. actionExecuted, operationalMutation and causalConclusion must all be false.
 
 CURRENT SCREEN
 ${turn.mode==="REPLAY"?"Withheld during replay.":`Path: ${screen.pathname||"unknown"}\nPage title: ${screen.pageTitle||"House OS"}\nSelected entity: ${screen.selectedEntityType||"none"}${screen.selectedEntityId?` · ${screen.selectedEntityId}`:""}`}
@@ -68,11 +71,28 @@ ${turn.mode==="REPLAY"?"Withheld during replay.":memories.length?memories.map((i
 function responseText(response:OpenAIResponse){const chunks:string[]=[];for(const item of response.output||[]){if(item.type!=="message")continue;for(const content of item.content||[]){if(content.type==="output_text"&&content.text)chunks.push(content.text)}}return chunks.join("\n").trim();}
 
 async function createResponse(apiKey:string,instructions:string,input:unknown[],options:{tools:readonly unknown[];structured:boolean;requiredPhysics:boolean}){
-  const body:Record<string,unknown>={model:MODEL,store:false,instructions,input,tools:options.tools,tool_choice:options.requiredPhysics?"required":"auto",reasoning:{effort:"medium"},max_output_tokens:2600};
+  const body:Record<string,unknown>={model:MODEL,store:false,instructions,input,tools:options.tools,reasoning:{effort:"medium"},max_output_tokens:2600};
+  if(options.tools.length)body.tool_choice=options.requiredPhysics?"required":"auto";
   if(options.structured)body.text={format:{type:"json_schema",name:"atlas_governed_reasoning",strict:true,schema:governedSchema}};
   const response=await fetch("https://api.openai.com/v1/responses",{method:"POST",cache:"no-store",headers:{Authorization:`Bearer ${apiKey}`,"content-type":"application/json"},body:JSON.stringify(body)});
   const text=await response.text();let payload:OpenAIResponse;try{payload=JSON.parse(text) as OpenAIResponse}catch{throw new Error(`Atlas provider returned an unreadable response (${response.status}).`)}if(!response.ok)throw new Error(payload.error?.message||`Atlas provider request failed (${response.status}).`);return payload;
 }
+
+function decodeGovernedReasoning(response:OpenAIResponse,boundedClaims:AtlasBoundedClaim[]){
+  const answer=responseText(response);if(!answer)throw new Error("Atlas returned no answer.");
+  let decoded:unknown;try{decoded=JSON.parse(answer)}catch{throw new Error("Atlas Physics reasoning was not valid structured output.")}
+  const reasoning=validateAtlasGovernedReasoning(decoded,boundedClaims);
+  const provenance=buildAtlasReasoningProvenance(reasoning,boundedClaims);
+  return{reasoning,provenance};
+}
+
+function isCausalityContractDefect(error:unknown){
+  return error instanceof Error&&/unsupported causality|causality (?:classification|NOT_ESTABLISHED|ESTABLISHED)|causal reasoning requires/i.test(error.message);
+}
+
+function causalityRepairInstruction(error:Error){return `The previous structured answer failed the governed causality contract: ${error.message}
+Correct only that contract defect. Use the identical evidence, governed Physics, replay cutoff and reasoning mode already supplied. Do not call tools, add evidence, take action, save memory or mutate anything.
+If the causal claim is unsupported, set causality to NOT_ESTABLISHED and express the claim only as UNCERTAINTY or MISSING_INFORMATION whose statement explicitly says it is not established. Never repeat unsupported causality affirmatively. Use ESTABLISHED only when a cited governed source claim explicitly has causalConclusion true.`}
 
 export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string;screen:AtlasScreenContext}){
   const apiKey=await getAtlasOpenAIKey();
@@ -94,10 +114,24 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
     if(!calls.length){
       const answer=responseText(response);if(!answer)throw new Error("Atlas returned no answer.");
       if(!physicsUsed)return{answer,model:MODEL,mode:turn.mode,provenance:null} satisfies AtlasTurnResult;
-      let decoded:unknown;try{decoded=JSON.parse(answer)}catch{throw new Error("Atlas Physics reasoning was not valid structured output.")}
-      const reasoning=validateAtlasGovernedReasoning(decoded,boundedClaims);
-      const provenance=buildAtlasReasoningProvenance(reasoning,boundedClaims);
-      return{answer:renderAtlasGovernedReasoning(reasoning,provenance),model:MODEL,mode:turn.mode,provenance} satisfies AtlasTurnResult;
+      try{
+        const {reasoning,provenance}=decodeGovernedReasoning(response,boundedClaims);
+        return{answer:renderAtlasGovernedReasoning(reasoning,provenance),model:MODEL,mode:turn.mode,provenance} satisfies AtlasTurnResult;
+      }catch(error){
+        if(!isCausalityContractDefect(error))throw error;
+        console.warn("Atlas governed reasoning repair attempted",{category:"CAUSALITY_CONTRACT"});
+        const repairInput=[...running,...(response.output||[]),{role:"developer",content:causalityRepairInstruction(error as Error)}];
+        const repaired=await createResponse(apiKey,instructions,repairInput,{tools:[],structured:true,requiredPhysics:false});
+        if((repaired.output||[]).some(item=>item.type==="function_call"))throw new Error("Atlas causality-contract repair attempted a tool call.");
+        try{
+          const {reasoning,provenance}=decodeGovernedReasoning(repaired,boundedClaims);
+          console.info("Atlas governed reasoning repair passed",{category:"CAUSALITY_CONTRACT"});
+          return{answer:renderAtlasGovernedReasoning(reasoning,provenance),model:MODEL,mode:turn.mode,provenance,repair:{attempted:true,category:"CAUSALITY_CONTRACT",passed:true}} satisfies AtlasTurnResult;
+        }catch(repairError){
+          console.warn("Atlas governed reasoning repair failed",{category:"CAUSALITY_CONTRACT"});
+          throw repairError;
+        }
+      }
     }
 
     running.push(...(response.output||[]));
