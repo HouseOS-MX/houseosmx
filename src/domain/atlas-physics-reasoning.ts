@@ -5,6 +5,34 @@ export type AtlasReasoningClaimKind="FACT"|"GOVERNED_PHYSICS"|"INFERENCE"|"UNCER
 export type AtlasReasoningClaim={kind:AtlasReasoningClaimKind;statement:string;supportingClaimIds:string[]};
 export type AtlasGovernedReasoning={summary:string;claims:AtlasReasoningClaim[];limitations:string[];actionExecuted:false;operationalMutation:false;causalConclusion:false};
 export type AtlasBoundedClaim={id:string;kind:"SCOPE"|"PROPOSITION"|"EVIDENCE"|"TOOL_RESULT";data:unknown};
+export type AtlasEvidenceProvenanceState="ACTIVE"|"CORRECTED"|"SUPERSEDED";
+export type AtlasMaterialConclusionClassification="SUPPORTED"|"BOUNDED_INFERENCE"|"BOUNDED_WITH_UNCERTAINTY"|"CONTESTED";
+
+export type AtlasReasoningProvenance={
+  schemaVersion:1;
+  reasoningMode:"GOVERNED_PHYSICS";
+  turnMode:AtlasPhysicsMode;
+  replayScopeId:string;
+  effectiveCutoff:string;
+  selectedPropositionIds:string[];
+  selectedVersionIds:string[];
+  evidenceClassifications:Array<{
+    classificationId:string;
+    propositionId:string;
+    propositionVersion:number;
+    relation:PhysicsEvidenceClassification["relation"];
+    state:AtlasEvidenceProvenanceState;
+    supersedesClassificationId:string|null;
+  }>;
+  materialConclusionClassification:AtlasMaterialConclusionClassification;
+  supportingBoundedClaimIds:string[];
+  uncertaintyClassification:"NONE"|"NOT_ESTABLISHED";
+  unsupportedCausality:"NOT_ESTABLISHED";
+  actionExecuted:false;
+  operationalMutation:false;
+  physicsMutation:false;
+  learningMutation:false;
+};
 
 export type AtlasPhysicsEvidenceView={
   classification:PhysicsEvidenceClassification;
@@ -82,6 +110,9 @@ export function projectAtlasPhysicsRegistry(entries:PhysicsRegistryEntry[],optio
 
 function numbers(value:string){return value.match(/-?\d+(?:[.,]\d+)*/g)?.map(item=>item.replace(/,/g,""))||[]}
 function sourceText(value:unknown){return JSON.stringify(value).toLowerCase()}
+function record(value:unknown){return value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null}
+function stringValue(value:unknown){return typeof value==="string"?value:""}
+function numberValue(value:unknown){return typeof value==="number"&&Number.isFinite(value)?value:0}
 
 export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:AtlasBoundedClaim[]):AtlasGovernedReasoning{
   if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("Atlas governed reasoning is not an object.");
@@ -98,12 +129,14 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
     if(!kinds.has(kind)||!statement)throw new Error(`Atlas claim ${index+1} is invalid.`);
     const supportingClaimIds=Array.isArray(row.supportingClaimIds)?row.supportingClaimIds.map(clean).filter(Boolean):[];
     if(!supportingClaimIds.length)throw new Error(`Atlas claim ${index+1} has no bounded support.`);
-    const sources=supportingClaimIds.map(id=>{const claim=available.get(id);if(!claim)throw new Error(`Atlas claim ${index+1} cites unknown claim ID ${id}.`);return claim});
+    const sources=supportingClaimIds.map(id=>{const claim=available.get(id);if(!claim)throw new Error(`Atlas claim ${index+1} cites unknown claim ID ${id}.`);if(claim.kind==="TOOL_RESULT")throw new Error(`Atlas claim ${index+1} cites a non-canonical tool-call claim ID.`);return claim});
     const combined=sources.map(source=>sourceText(source.data)).join(" ");
     for(const number of numbers(statement))if(!combined.includes(number.toLowerCase()))throw new Error(`Atlas claim ${index+1} contains an unsupported number (${number}).`);
     const unknown=sources.some(source=>/\"kind\":\"(?:unknown|missing)\"/.test(sourceText(source.data)));
     if(unknown&&(kind==="FACT"||kind==="GOVERNED_PHYSICS")&&!/unknown|missing|unavailable|not known/i.test(statement))throw new Error(`Atlas claim ${index+1} converts unknown evidence into fact.`);
-    if(/\b(?:caused|causes|because of|led to|resulted in)\b/i.test(statement)&&!sources.some(source=>/causal[_a-z]*\":true/.test(sourceText(source.data))))throw new Error(`Atlas claim ${index+1} asserts unsupported causality.`);
+    const causalLanguage=/\b(?:caused|causes|because of|led to|resulted in)\b/i.test(statement);
+    const explicitlyNotEstablished=(kind==="UNCERTAINTY"||kind==="MISSING_INFORMATION")&&/not established|not supported|unknown|cannot be established/i.test(statement);
+    if(causalLanguage&&!explicitlyNotEstablished&&!sources.some(source=>/causal[_a-z]*\":true/.test(sourceText(source.data))))throw new Error(`Atlas claim ${index+1} asserts unsupported causality.`);
     const conflict=sources.some(source=>/\"relation\":\"(?:contradicts|ambiguous)\"/.test(sourceText(source.data)));
     if(conflict&&(kind==="FACT"||kind==="GOVERNED_PHYSICS")&&!/contradict|ambiguous|mixed|uncertain|contested/i.test(statement))throw new Error(`Atlas claim ${index+1} hides conflicting evidence.`);
     return{kind,statement,supportingClaimIds};
@@ -111,8 +144,93 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
   return{summary,claims,limitations,actionExecuted:false,operationalMutation:false,causalConclusion:false};
 }
 
-export function renderAtlasGovernedReasoning(reasoning:AtlasGovernedReasoning){
-  const body=reasoning.claims.map(claim=>`- ${claim.statement}`).join("\n");
-  const limits=reasoning.limitations.length?`\n\nLimits: ${reasoning.limitations.join(" ")}`:"";
-  return`${reasoning.summary}\n\n${body}${limits}\n\nNo action was taken.`;
+export function buildAtlasReasoningProvenance(reasoning:AtlasGovernedReasoning,boundedClaims:AtlasBoundedClaim[]):AtlasReasoningProvenance{
+  const scope=boundedClaims.find(claim=>claim.kind==="SCOPE");
+  const scopeData=record(scope?.data);
+  const turnMode=scopeData?.mode==="REPLAY"?"REPLAY":"CURRENT";
+  const effectiveCutoff=stringValue(scopeData?.asOf);
+  if(!scope||!effectiveCutoff)throw new Error("Atlas Physics reasoning is missing its bounded replay scope.");
+
+  const supportingBoundedClaimIds=[...new Set(reasoning.claims.flatMap(claim=>claim.supportingClaimIds))].sort();
+  const supportingIds=new Set(supportingBoundedClaimIds);
+  const propositionClaims=boundedClaims.filter(claim=>claim.kind==="PROPOSITION").map(claim=>({claim,data:record(claim.data)})).filter((item):item is {claim:AtlasBoundedClaim;data:Record<string,unknown>}=>Boolean(item.data));
+  const evidenceClaims=boundedClaims.filter(claim=>claim.kind==="EVIDENCE").map(claim=>({claim,data:record(claim.data)})).filter((item):item is {claim:AtlasBoundedClaim;data:Record<string,unknown>}=>Boolean(item.data));
+  const selectedPropositionIds=new Set<string>();
+  for(const item of propositionClaims)if(supportingIds.has(item.claim.id))selectedPropositionIds.add(stringValue(item.data.propositionId));
+  for(const item of evidenceClaims)if(supportingIds.has(item.claim.id))selectedPropositionIds.add(stringValue(item.data.propositionId));
+  const propositions=propositionClaims.filter(item=>selectedPropositionIds.has(stringValue(item.data.propositionId))).map(item=>item.data);
+  const evidence=evidenceClaims.filter(item=>selectedPropositionIds.has(stringValue(item.data.propositionId))).map(item=>item.data);
+  const evidenceClassifications=evidence.map(item=>{
+    const active=item.active===true;
+    const supersedesClassificationId=stringValue(item.supersedesClassificationId)||null;
+    return{
+      classificationId:stringValue(item.id),
+      propositionId:stringValue(item.propositionId),
+      propositionVersion:numberValue(item.propositionVersion),
+      relation:stringValue(item.relation) as PhysicsEvidenceClassification["relation"],
+      state:(!active?"SUPERSEDED":supersedesClassificationId?"CORRECTED":"ACTIVE") as AtlasEvidenceProvenanceState,
+      supersedesClassificationId,
+    };
+  }).filter(item=>item.classificationId).sort((a,b)=>a.classificationId.localeCompare(b.classificationId));
+  const hasContestedActiveEvidence=evidenceClassifications.some(item=>item.state!=="SUPERSEDED"&&(item.relation==="AMBIGUOUS"||item.relation==="CONTRADICTS"));
+  const hasUncertainty=reasoning.claims.some(claim=>claim.kind==="UNCERTAINTY"||claim.kind==="MISSING_INFORMATION");
+  const hasInference=reasoning.claims.some(claim=>claim.kind==="INFERENCE");
+  const materialConclusionClassification:AtlasMaterialConclusionClassification=hasContestedActiveEvidence?"CONTESTED":hasUncertainty?"BOUNDED_WITH_UNCERTAINTY":hasInference?"BOUNDED_INFERENCE":"SUPPORTED";
+
+  return{
+    schemaVersion:1,
+    reasoningMode:"GOVERNED_PHYSICS",
+    turnMode,
+    replayScopeId:scope.id,
+    effectiveCutoff,
+    selectedPropositionIds:[...selectedPropositionIds].filter(Boolean).sort(),
+    selectedVersionIds:[...new Set(propositions.map(item=>stringValue(item.id)).filter(Boolean))].sort(),
+    evidenceClassifications,
+    materialConclusionClassification,
+    supportingBoundedClaimIds,
+    uncertaintyClassification:hasUncertainty?"NOT_ESTABLISHED":"NONE",
+    unsupportedCausality:"NOT_ESTABLISHED",
+    actionExecuted:false,
+    operationalMutation:false,
+    physicsMutation:false,
+    learningMutation:false,
+  };
+}
+
+export function compareAtlasReasoningProvenance(left:AtlasReasoningProvenance,right:AtlasReasoningProvenance){
+  const material=(value:AtlasReasoningProvenance)=>({
+    schemaVersion:value.schemaVersion,
+    reasoningMode:value.reasoningMode,
+    turnMode:value.turnMode,
+    replayScopeId:value.replayScopeId,
+    effectiveCutoff:value.effectiveCutoff,
+    selectedPropositionIds:value.selectedPropositionIds,
+    selectedVersionIds:value.selectedVersionIds,
+    evidenceClassifications:value.evidenceClassifications,
+    materialConclusionClassification:value.materialConclusionClassification,
+    supportingBoundedClaimIds:value.supportingBoundedClaimIds,
+    uncertaintyClassification:value.uncertaintyClassification,
+    unsupportedCausality:value.unsupportedCausality,
+    actionExecuted:value.actionExecuted,
+    operationalMutation:value.operationalMutation,
+    physicsMutation:value.physicsMutation,
+    learningMutation:value.learningMutation,
+  });
+  return JSON.stringify(material(left))===JSON.stringify(material(right));
+}
+
+export function renderAtlasGovernedReasoning(reasoning:AtlasGovernedReasoning,provenance?:AtlasReasoningProvenance){
+  const groups:Array<[string,AtlasReasoningClaimKind[]]>=[
+    ["FACTS",["FACT"]],
+    ["HOUSE PHYSICS",["GOVERNED_PHYSICS"]],
+    ["INFERENCE",["INFERENCE","RECOMMENDATION"]],
+    ["UNKNOWN / NOT ESTABLISHED",["UNCERTAINTY","MISSING_INFORMATION"]],
+  ];
+  const body=groups.map(([label,kinds])=>{
+    const claims=reasoning.claims.filter(claim=>kinds.includes(claim.kind));
+    return claims.length?`${label}\n${claims.map(claim=>`- ${claim.statement}`).join("\n")}`:"";
+  }).filter(Boolean).join("\n\n");
+  const limits=reasoning.limitations.length?`\n\nLIMITS\n${reasoning.limitations.map(item=>`- ${item}`).join("\n")}`:"";
+  const provenanceText=provenance?`\n\nPROVENANCE\n- Scope: ${provenance.replayScopeId}\n- Physics: ${provenance.selectedPropositionIds.join(", ")||"none"}\n- Versions: ${provenance.selectedVersionIds.join(", ")||"none"}\n- Evidence: ${provenance.evidenceClassifications.map(item=>`${item.classificationId} (${item.state})`).join(", ")||"none"}`:"";
+  return`${reasoning.summary}\n\n${body}${limits}${provenanceText}\n\nNo action was taken.`;
 }

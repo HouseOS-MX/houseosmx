@@ -1,7 +1,7 @@
 import {describe,expect,it} from "vitest";
-import {detectAtlasReplayRequest,parseReplayCutoff,projectAtlasPhysicsRegistry,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim} from "@/domain/atlas-physics-reasoning";
+import {buildAtlasReasoningProvenance,compareAtlasReasoningProvenance,detectAtlasReplayRequest,parseReplayCutoff,projectAtlasPhysicsRegistry,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasGovernedReasoning} from "@/domain/atlas-physics-reasoning";
 import type {PhysicsEvidenceClassification,PhysicsPropositionVersion,PhysicsRegistryEntry} from "@/domain/house-physics";
-import {assertAtlasToolAllowed,buildAtlasInstructions,selectAtlasTurnMessages} from "@/server/atlas-agent";
+import {assertAtlasToolAllowed,buildAtlasAssistantContext,buildAtlasInstructions,selectAtlasTurnMessages} from "@/server/atlas-agent";
 import {atlasReplayToolDefinitions,atlasToolDefinitions} from "@/server/atlas-tools";
 
 const version=(number:number,publishedAt:string|null,overrides:Partial<PhysicsPropositionVersion>={}):PhysicsPropositionVersion=>({id:`version-${number}`,propositionId:"prop-1",propositionKey:"PACE-001",propertyId:"property-1",version:number,governanceState:publishedAt?"PUBLISHED":"DRAFT",domain:"BAR",title:"Bar pace",statement:`Version ${number} statement`,intendedState:null,openQuestion:null,conditions:{threshold:20},status:number===1?"TESTING":"SUPPORTED",confidence:number===1?"EMERGING":"SUPPORTED",replacesVersion:number===1?null:number-1,sourceType:"OWNER",sourceRef:null,createdBy:"owner",createdByName:"Owner",createdByRole:"Owner",createdAt:`2026-09-0${number}T10:00:00.000Z`,publishedBy:publishedAt?"owner":null,publishedByName:publishedAt?"Owner":null,publishedAt,retiredReason:null,causalConclusion:false,...overrides});
@@ -58,11 +58,82 @@ describe("Atlas governed reasoning contract",()=>{
   it("rejects a hidden ambiguous relationship",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",statement:"The evidence establishes the answer.",supportingClaimIds:["physics-evidence:unknown"]}]}),bounded)).toThrow());
   it("allows ambiguity when made explicit",()=>expect(validateAtlasGovernedReasoning(valid({claims:[{kind:"UNCERTAINTY",statement:"The evidence is ambiguous.",supportingClaimIds:["physics-evidence:unknown"]}]}),bounded).claims).toHaveLength(1));
   it("rejects unsupported causality",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"INFERENCE",statement:"The intervention caused the result.",supportingClaimIds:["physics-evidence:known"]}]}),bounded)).toThrow("unsupported causality"));
+  it("allows unsupported causality to be stated as not established",()=>expect(validateAtlasGovernedReasoning(valid({claims:[{kind:"UNCERTAINTY",statement:"Staff performance caused the result is not established.",supportingClaimIds:["physics-evidence:known"]}]}),bounded).claims[0].kind).toBe("UNCERTAINTY"));
+  it("rejects provider tool-call IDs as durable material support",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",statement:"Known.",supportingClaimIds:["tool:call-1"]}]}),[...bounded,{id:"tool:call-1",kind:"TOOL_RESULT",data:{value:"Known"}}])).toThrow("non-canonical"));
   it("rejects claimed action execution",()=>expect(()=>validateAtlasGovernedReasoning(valid({actionExecuted:true}),bounded)).toThrow("read-only"));
   it("rejects claimed operational mutation",()=>expect(()=>validateAtlasGovernedReasoning(valid({operationalMutation:true}),bounded)).toThrow("read-only"));
   it("rejects claimed causal conclusion flag",()=>expect(()=>validateAtlasGovernedReasoning(valid({causalConclusion:true}),bounded)).toThrow("causal"));
   it("renders a natural answer with the no-action boundary",()=>expect(renderAtlasGovernedReasoning(validateAtlasGovernedReasoning(valid(),bounded))).toContain("No action was taken."));
   it("renders limitations when supplied",()=>expect(renderAtlasGovernedReasoning(validateAtlasGovernedReasoning(valid({limitations:["Evidence remains incomplete."]}),bounded))).toContain("Evidence remains incomplete."));
+});
+
+describe("Atlas durable provenance and material replay",()=>{
+  const c2Version=version(1,"2026-09-01T10:00:00.000Z",{id:"version-c2-1",propositionId:"prop-c2",propositionKey:"C2-REPLAY-001",title:"Bounded bar pace",statement:"When verified bar pace is below 20, the result is below the governed threshold.",conditions:{threshold:20}});
+  const c2Draft=version(2,null,{id:"version-c2-draft",propositionId:"prop-c2",propositionKey:"C2-REPLAY-001",title:"Draft future interpretation",statement:"Draft material must never enter replay.",conditions:{threshold:10}});
+  const c2Evidence=(id:string,classifiedAt:string,relation:PhysicsEvidenceClassification["relation"],supersedesClassificationId:string|null=null):PhysicsEvidenceClassification=>({...evidence(id,classifiedAt,relation,supersedesClassificationId,{kind:"NUMBER",value:12}),propositionId:"prop-c2",evidenceId:`EV-${id}`,sourceRef:`OBS-${id}`,provenance:{observationId:`OBS-${id}`},value:12});
+  const c2Entry:PhysicsRegistryEntry={propositionId:"prop-c2",propositionKey:"C2-REPLAY-001",current:c2Version,versions:[c2Version,c2Draft],classifications:[c2Evidence("class-original","2026-09-02T10:00:00.000Z","SUPPORTS"),c2Evidence("class-correction","2026-09-04T10:00:00.000Z","AMBIGUOUS","class-original")]};
+  const reasoning=(projection:ReturnType<typeof projectAtlasPhysicsRegistry>,corrected=false):AtlasGovernedReasoning=>validateAtlasGovernedReasoning({
+    summary:corrected?"The governed evidence is now contested.":"The verified result is below the governed threshold.",
+    claims:corrected?[
+      {kind:"GOVERNED_PHYSICS",statement:"The governed threshold is 20.",supportingClaimIds:["physics:prop-c2:v1"]},
+      {kind:"UNCERTAINTY",statement:"The operational evidence is ambiguous.",supportingClaimIds:["physics-evidence:class-correction"]},
+      {kind:"UNCERTAINTY",statement:"Staff performance caused the result is not established.",supportingClaimIds:["physics:prop-c2:v1","physics-evidence:class-correction"]},
+    ]:[
+      {kind:"FACT",statement:"The verified result is 12.",supportingClaimIds:["physics-evidence:class-original"]},
+      {kind:"GOVERNED_PHYSICS",statement:"The governed threshold is 20.",supportingClaimIds:["physics:prop-c2:v1"]},
+      {kind:"INFERENCE",statement:"The verified result is below the governed threshold.",supportingClaimIds:["physics:prop-c2:v1","physics-evidence:class-original"]},
+      {kind:"UNCERTAINTY",statement:"Staff performance caused the result is not established.",supportingClaimIds:["physics:prop-c2:v1","physics-evidence:class-original"]},
+    ],
+    limitations:["No governed evidence establishes employee causality."],
+    actionExecuted:false,
+    operationalMutation:false,
+    causalConclusion:false,
+  },projection.claims);
+
+  const t1=()=>projectAtlasPhysicsRegistry([c2Entry],{mode:"REPLAY",cutoff:"2026-09-03T00:00:00Z"});
+  const t2=()=>projectAtlasPhysicsRegistry([c2Entry],{mode:"REPLAY",cutoff:"2026-09-05T00:00:00Z"});
+
+  it("persists the complete T1 pre-correction material state",()=>{
+    const projection=t1(),provenance=buildAtlasReasoningProvenance(reasoning(projection),projection.claims);
+    expect(provenance).toMatchObject({reasoningMode:"GOVERNED_PHYSICS",turnMode:"REPLAY",effectiveCutoff:"2026-09-03T00:00:00.000Z",selectedPropositionIds:["prop-c2"],selectedVersionIds:["version-c2-1"],evidenceClassifications:[{classificationId:"class-original",state:"ACTIVE"}],materialConclusionClassification:"BOUNDED_WITH_UNCERTAINTY",uncertaintyClassification:"NOT_ESTABLISHED",unsupportedCausality:"NOT_ESTABLISHED",physicsMutation:false,learningMutation:false});
+    expect(provenance.supportingBoundedClaimIds).toEqual(["physics-evidence:class-original","physics:prop-c2:v1"]);
+    const context=buildAtlasAssistantContext({answer:"Bounded answer",model:"test-model",mode:"REPLAY",provenance});
+    expect(JSON.parse(JSON.stringify(context))).toEqual({model:"test-model",reasoningMode:"REPLAY",physicsReasoning:provenance});
+  });
+
+  it("persists the T2 correction and supersession state",()=>{
+    const projection=t2(),provenance=buildAtlasReasoningProvenance(reasoning(projection,true),projection.claims);
+    expect(provenance.evidenceClassifications).toEqual([
+      {classificationId:"class-correction",propositionId:"prop-c2",propositionVersion:1,relation:"AMBIGUOUS",state:"CORRECTED",supersedesClassificationId:"class-original"},
+      {classificationId:"class-original",propositionId:"prop-c2",propositionVersion:1,relation:"SUPPORTS",state:"SUPERSEDED",supersedesClassificationId:null},
+    ]);
+    expect(provenance.materialConclusionClassification).toBe("CONTESTED");
+  });
+
+  it("replays T1 identically after T2 exists without future leakage",()=>{
+    const before=t1(),after=t2(),replayed=t1();
+    const first=buildAtlasReasoningProvenance(reasoning(before),before.claims);
+    const later=buildAtlasReasoningProvenance(reasoning(after,true),after.claims);
+    const again=buildAtlasReasoningProvenance(reasoning(replayed),replayed.claims);
+    expect(compareAtlasReasoningProvenance(first,again)).toBe(true);
+    expect(compareAtlasReasoningProvenance(first,later)).toBe(false);
+    expect(replayed.claims.map(claim=>claim.id).join(" ")).not.toContain("class-correction");
+    expect(replayed.propositions[0].publishedVersions.map(item=>item.id)).toEqual(["version-c2-1"]);
+  });
+
+  it("compares material replay rather than natural-language wording",()=>{
+    const projection=t1(),first=reasoning(projection);
+    const alternate=validateAtlasGovernedReasoning({...first,summary:"Different wording for the same bounded result.",claims:first.claims.map(claim=>({...claim,statement:claim.statement.replace("verified result","governed observation")}))},projection.claims);
+    expect(compareAtlasReasoningProvenance(buildAtlasReasoningProvenance(first,projection.claims),buildAtlasReasoningProvenance(alternate,projection.claims))).toBe(true);
+  });
+
+  it("renders human-inspectable sections and bounded provenance",()=>{
+    const projection=t1(),validated=reasoning(projection),provenance=buildAtlasReasoningProvenance(validated,projection.claims);
+    const answer=renderAtlasGovernedReasoning(validated,provenance);
+    for(const label of ["FACTS","HOUSE PHYSICS","INFERENCE","UNKNOWN / NOT ESTABLISHED","PROVENANCE"])expect(answer).toContain(label);
+    expect(answer).toContain("class-original (ACTIVE)");
+    expect(answer).toContain("Staff performance caused the result is not established.");
+  });
 });
 
 describe("Atlas replay isolation",()=>{

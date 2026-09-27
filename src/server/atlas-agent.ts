@@ -1,11 +1,16 @@
 import {getAtlasOpenAIKey} from "@/server/atlas-openai";
 import {atlasReplayToolDefinitions,atlasToolDefinitions,executeAtlasTool} from "@/server/atlas-tools";
 import {listAtlasMemories,listAtlasMessages,logAtlasTool} from "@/server/atlas-store";
-import {detectAtlasReplayRequest,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasPhysicsMode} from "@/domain/atlas-physics-reasoning";
+import {buildAtlasReasoningProvenance,detectAtlasReplayRequest,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasPhysicsMode,type AtlasReasoningProvenance} from "@/domain/atlas-physics-reasoning";
 
 export type AtlasScreenContext={pathname?:string;pageTitle?:string;selectedEntityType?:string;selectedEntityId?:string};
 export type AtlasUserContext={id:string;displayName:string;role:string};
 export type AtlasTurnContext={mode:AtlasPhysicsMode;cutoff:string|null};
+export type AtlasTurnResult={answer:string;model:string;mode:AtlasPhysicsMode;provenance:AtlasReasoningProvenance|null};
+
+export function buildAtlasAssistantContext(result:AtlasTurnResult):Record<string,unknown>{
+  return{model:result.model,reasoningMode:result.mode,...(result.provenance?{physicsReasoning:result.provenance}:{})};
+}
 
 type OpenAIOutputItem={type:string;name?:string;arguments?:string;call_id?:string;content?:Array<{type:string;text?:string}>;[key:string]:unknown};
 type OpenAIResponse={id:string;output?:OpenAIOutputItem[];error?:{message?:string};};
@@ -38,6 +43,7 @@ BOUNDARIES
 - The only write tool available in current mode is save_private_memory, and it may be used only when the owner explicitly asks you to remember/save/note/track/watch something. Private memory is not operational truth.
 - Distinguish fact, governed Physics, inference, uncertainty, missing information and recommendation. Say when evidence is incomplete or conflicting.
 - Physics propositions and classifications are governed evidence, not permission to assert causality, change confidence/status, or take action.
+- If a requested causal explanation is not established by governed evidence, classify it explicitly as UNKNOWN / NOT ESTABLISHED. Correlation and an operational result do not establish employee causality or blame.
 - Any material claim in a Physics answer must cite only claim IDs returned by tools. Never invent a claim ID, number, status, classification, authority or action.
 - Never turn UNKNOWN or MISSING source truth into a known fact. Preserve contradiction, ambiguity and superseded classification history.
 - Prefer concise executive reasoning. Explain why something matters, not merely what a dashboard says.
@@ -87,9 +93,11 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
     const calls=(response.output||[]).filter(item=>item.type==="function_call"&&item.name&&item.call_id);
     if(!calls.length){
       const answer=responseText(response);if(!answer)throw new Error("Atlas returned no answer.");
-      if(!physicsUsed)return{answer,model:MODEL,mode:turn.mode};
+      if(!physicsUsed)return{answer,model:MODEL,mode:turn.mode,provenance:null} satisfies AtlasTurnResult;
       let decoded:unknown;try{decoded=JSON.parse(answer)}catch{throw new Error("Atlas Physics reasoning was not valid structured output.")}
-      return{answer:renderAtlasGovernedReasoning(validateAtlasGovernedReasoning(decoded,boundedClaims)),model:MODEL,mode:turn.mode};
+      const reasoning=validateAtlasGovernedReasoning(decoded,boundedClaims);
+      const provenance=buildAtlasReasoningProvenance(reasoning,boundedClaims);
+      return{answer:renderAtlasGovernedReasoning(reasoning,provenance),model:MODEL,mode:turn.mode,provenance} satisfies AtlasTurnResult;
     }
 
     running.push(...(response.output||[]));
