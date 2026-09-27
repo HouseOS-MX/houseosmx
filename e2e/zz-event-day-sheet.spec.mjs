@@ -32,6 +32,7 @@ test('Event Command projects one canonical Day Sheet and preserves role authorit
  const plan={id:'PLAN-E2E-DAY-SHEET',eventId:id,status:'PUBLISHED',intention:'Operate a safe hosted event',guestPromise:'A welcoming shared night',propertyExpression:'Personal Apapacho hosting',antiStandards:['A generic nightclub'],decisionRules:['Pause admission at safe capacity'],dependencies:[],contingencies:[],contentCapture:[],closeConditions:[],notes:'',departmentWork:work,successMeasures:[{id:'target',name:'Attendance',unit:'guests',target:40,explanation:'',successThreshold:'At least 40'}]};
  const nextState={...before.state,calendarEvents:[...before.state.calendarEvents.filter(x=>x.id!==id),event],eventPlans:[...before.state.eventPlans.filter(x=>x.eventId!==id),plan]};
  const seeded=await page.request.put('/api/shared/tools',{data:{expectedRevision:before.revision,state:nextState}});expect(seeded.ok(),await seeded.text()).toBe(true);
+ try{
  await page.goto(`/operations/events/${id}`);
  const sheet=page.getByRole('region',{name:'Event Day Sheet'});
  await expect(sheet).toBeVisible();
@@ -89,4 +90,18 @@ test('Event Command projects one canonical Day Sheet and preserves role authorit
   await reader.goto(`/operations/events/${id}`);const readerSheet=reader.getByRole('region',{name:'Event Day Sheet'});await expect(readerSheet).toContainText('Prepare quiet-hours handover');await expect(readerSheet.locator('select')).toHaveCount(0);await reader.reload();await expect(readerSheet.getByRole('article',{name:/^Day Sheet action Run guest welcome/})).toContainText('DONE');
   const current=await read(),denied=await reader.request.put('/api/shared/tools',{data:{expectedRevision:current.revision,state:current.state}});expect(denied.status()).toBe(403);
  }finally{await readerContext.close()}
+ }finally{
+  const current=await read();
+  const cleanupPlan={...plan,status:'DRAFT',departmentWork:work.map(row=>({...row,status:'OPEN',evidence:undefined,observation:undefined,observedBy:undefined,blockedReason:undefined}))};
+  const staged=await page.request.put('/api/shared/tools',{data:{expectedRevision:current.revision,state:{...before.state,calendarEvents:[...before.state.calendarEvents.filter(row=>row.id!==id),{...event,status:'DRAFT'}],eventPlans:[...before.state.eventPlans.filter(row=>row.eventId!==id),cleanupPlan]}}});
+  expect(staged.ok(),await staged.text()).toBe(true);
+  const removed=await page.request.post(`/api/events/${id}/brief-lifecycle`,{data:{action:'DELETE_DRAFT'}});
+  expect(removed.ok(),await removed.text()).toBe(true);
+  const latest=await read();
+  const restored=await page.request.put('/api/shared/tools',{data:{expectedRevision:latest.revision,state:before.state}});
+  expect(restored.ok(),await restored.text()).toBe(true);
+  const after=await read();
+  expect(after.state).toEqual(before.state);
+  expect(after.state.calendarEvents.some(row=>row.id===id||row.title==='Synthetic Day Sheet acceptance')).toBe(false);
+ }
 });
