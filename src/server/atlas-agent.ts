@@ -6,7 +6,7 @@ import {buildAtlasReasoningProvenance,detectAtlasReplayRequest,renderAtlasGovern
 export type AtlasScreenContext={pathname?:string;pageTitle?:string;selectedEntityType?:string;selectedEntityId?:string};
 export type AtlasUserContext={id:string;displayName:string;role:string};
 export type AtlasTurnContext={mode:AtlasPhysicsMode;cutoff:string|null};
-export type AtlasReasoningRepair={attempted:true;category:"CAUSALITY_CONTRACT";passed:true};
+export type AtlasReasoningRepair={attempted:true;category:"CAUSALITY_CONTRACT"|"EPISTEMIC_CONTRACT";passed:true};
 export type AtlasTurnResult={answer:string;model:string;mode:AtlasPhysicsMode;provenance:AtlasReasoningProvenance|null;repair?:AtlasReasoningRepair};
 
 export function buildAtlasAssistantContext(result:AtlasTurnResult):Record<string,unknown>{
@@ -17,7 +17,7 @@ type OpenAIOutputItem={type:string;name?:string;arguments?:string;call_id?:strin
 type OpenAIResponse={id:string;output?:OpenAIOutputItem[];error?:{message?:string};};
 
 const MODEL=process.env.ATLAS_OPENAI_MODEL?.trim()||"gpt-5.6";
-const governedSchema={type:"object",properties:{summary:{type:"string"},claims:{type:"array",items:{type:"object",properties:{kind:{type:"string",enum:["FACT","GOVERNED_PHYSICS","INFERENCE","UNCERTAINTY","MISSING_INFORMATION","RECOMMENDATION"]},statement:{type:"string"},supportingClaimIds:{type:"array",items:{type:"string"}}},required:["kind","statement","supportingClaimIds"],additionalProperties:false}},limitations:{type:"array",items:{type:"string"}},causality:{type:"string",enum:["NON_CAUSAL","NOT_ESTABLISHED","ESTABLISHED"]},actionExecuted:{type:"boolean",const:false},operationalMutation:{type:"boolean",const:false},causalConclusion:{type:"boolean",const:false}},required:["summary","claims","limitations","causality","actionExecuted","operationalMutation","causalConclusion"],additionalProperties:false};
+const governedSchema={type:"object",properties:{summary:{type:"string"},claims:{type:"array",items:{type:"object",properties:{kind:{type:"string",enum:["FACT","GOVERNED_PHYSICS","INFERENCE","UNCERTAINTY","MISSING_INFORMATION","RECOMMENDATION"]},epistemicStatus:{type:"string",enum:["ESTABLISHED","BOUNDED_INFERENCE","UNKNOWN","AMBIGUOUS","NOT_ESTABLISHED","HISTORICAL"]},statement:{type:"string"},supportingClaimIds:{type:"array",items:{type:"string"}}},required:["kind","epistemicStatus","statement","supportingClaimIds"],additionalProperties:false}},limitations:{type:"array",items:{type:"string"}},causality:{type:"string",enum:["NON_CAUSAL","NOT_ESTABLISHED","ESTABLISHED"]},actionExecuted:{type:"boolean",const:false},operationalMutation:{type:"boolean",const:false},causalConclusion:{type:"boolean",const:false}},required:["summary","claims","limitations","causality","actionExecuted","operationalMutation","causalConclusion"],additionalProperties:false};
 
 export function assertAtlasToolAllowed(name:string,context:AtlasTurnContext){
   if(context.mode==="REPLAY"&&name!=="get_house_physics")throw new Error(`Tool ${name} is unavailable during time-T replay.`);
@@ -49,6 +49,11 @@ BOUNDARIES
 - Set causality to ESTABLISHED only when a cited governed source claim explicitly carries causalConclusion true. Otherwise do not assert that one fact caused another.
 - Any material claim in a Physics answer must cite only claim IDs returned by tools. Never invent a claim ID, number, status, classification, authority or action.
 - Never turn UNKNOWN or MISSING source truth into a known fact. Preserve contradiction, ambiguity and superseded classification history.
+- Every structured claim must state its epistemicStatus. Use ESTABLISHED only for a current fact or published governed proposition, BOUNDED_INFERENCE only for a bounded inference or recommendation, and UNKNOWN, AMBIGUOUS or NOT_ESTABLISHED for uncertainty or missing information. Use HISTORICAL only for an explicitly historical fact.
+- Evidence with active false or provenanceState SUPERSEDED is historical only and cannot support a current FACT, INFERENCE, RECOMMENDATION or factual outcome. It may support an explicitly HISTORICAL claim.
+- ACTIVE UNKNOWN or MISSING evidence is not usable as a fact. An active AMBIGUOUS correction may withdraw a formerly established fact. When that happens, do not repeat the old value as current truth; emit UNCERTAINTY or MISSING_INFORMATION and explain that the earlier value remains historical when relevant.
+- Use usableAsCurrentFact exactly as supplied. A current FACT may cite evidence only when usableAsCurrentFact is true. Do not infer usability merely from active true.
+- Cite a GOVERNED_PHYSICS proposition/version independently. Uncertain operational evidence does not erase the proposition, but it may prevent applying the proposition to produce a factual outcome.
 - Prefer concise executive reasoning. Explain why something matters, not merely what a dashboard says.
 - When discussing a Requirement, preserve its exact published Standard/version and policy snapshot if one exists.
 - Never claim an action was taken unless a tool result proves it.
@@ -90,9 +95,17 @@ function isCausalityContractDefect(error:unknown){
   return error instanceof Error&&/unsupported causality|causality (?:classification|NOT_ESTABLISHED|ESTABLISHED)|causal reasoning requires/i.test(error.message);
 }
 
+function isEpistemicContractDefect(error:unknown){
+  return error instanceof Error&&/converts unknown evidence into fact|promotes superseded evidence to current fact|not usable as a current fact|invalid epistemic status/i.test(error.message);
+}
+
 function causalityRepairInstruction(error:Error){return `The previous structured answer failed the governed causality contract: ${error.message}
 Correct only that contract defect. Use the identical evidence, governed Physics, replay cutoff and reasoning mode already supplied. Do not call tools, add evidence, take action, save memory or mutate anything.
 If the causal claim is unsupported, set causality to NOT_ESTABLISHED and express the claim only as UNCERTAINTY or MISSING_INFORMATION whose statement explicitly says it is not established. Never repeat unsupported causality affirmatively. Use ESTABLISHED only when a cited governed source claim explicitly has causalConclusion true.`}
+
+function epistemicRepairInstruction(error:Error){return `The previous structured answer failed the governed epistemic contract: ${error.message}
+Correct only that contract defect. Use the identical evidence, governed Physics, replay cutoff and reasoning mode already supplied. Do not call tools, add evidence, retrieve data, take action, save memory or mutate anything.
+Do not use UNKNOWN, MISSING, AMBIGUOUS, SUPERSEDED, active false or usableAsCurrentFact false evidence to support a current FACT, INFERENCE, RECOMMENDATION or factual outcome. Preserve a published GOVERNED_PHYSICS proposition by citing its proposition/version claim independently. Express the unavailable current fact as UNCERTAINTY or MISSING_INFORMATION with epistemicStatus UNKNOWN, AMBIGUOUS or NOT_ESTABLISHED. An earlier concrete value may be described only as explicitly HISTORICAL. Never repeat it as current truth.`}
 
 export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string;screen:AtlasScreenContext}){
   const apiKey=await getAtlasOpenAIKey();
@@ -118,17 +131,19 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
         const {reasoning,provenance}=decodeGovernedReasoning(response,boundedClaims);
         return{answer:renderAtlasGovernedReasoning(reasoning,provenance),model:MODEL,mode:turn.mode,provenance} satisfies AtlasTurnResult;
       }catch(error){
-        if(!isCausalityContractDefect(error))throw error;
-        console.warn("Atlas governed reasoning repair attempted",{category:"CAUSALITY_CONTRACT"});
-        const repairInput=[...running,...(response.output||[]),{role:"developer",content:causalityRepairInstruction(error as Error)}];
+        const category=isCausalityContractDefect(error)?"CAUSALITY_CONTRACT":isEpistemicContractDefect(error)?"EPISTEMIC_CONTRACT":null;
+        if(!category)throw error;
+        console.warn("Atlas governed reasoning repair attempted",{category});
+        const repairInstruction=category==="CAUSALITY_CONTRACT"?causalityRepairInstruction(error as Error):epistemicRepairInstruction(error as Error);
+        const repairInput=[...running,...(response.output||[]),{role:"developer",content:repairInstruction}];
         const repaired=await createResponse(apiKey,instructions,repairInput,{tools:[],structured:true,requiredPhysics:false});
-        if((repaired.output||[]).some(item=>item.type==="function_call"))throw new Error("Atlas causality-contract repair attempted a tool call.");
+        if((repaired.output||[]).some(item=>item.type==="function_call"))throw new Error(`Atlas ${category.toLowerCase().replace("_","-")} repair attempted a tool call.`);
         try{
           const {reasoning,provenance}=decodeGovernedReasoning(repaired,boundedClaims);
-          console.info("Atlas governed reasoning repair passed",{category:"CAUSALITY_CONTRACT"});
-          return{answer:renderAtlasGovernedReasoning(reasoning,provenance),model:MODEL,mode:turn.mode,provenance,repair:{attempted:true,category:"CAUSALITY_CONTRACT",passed:true}} satisfies AtlasTurnResult;
+          console.info("Atlas governed reasoning repair passed",{category});
+          return{answer:renderAtlasGovernedReasoning(reasoning,provenance),model:MODEL,mode:turn.mode,provenance,repair:{attempted:true,category,passed:true}} satisfies AtlasTurnResult;
         }catch(repairError){
-          console.warn("Atlas governed reasoning repair failed",{category:"CAUSALITY_CONTRACT"});
+          console.warn("Atlas governed reasoning repair failed",{category});
           throw repairError;
         }
       }

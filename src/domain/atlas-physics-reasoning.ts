@@ -2,7 +2,8 @@ import type {PhysicsEvidenceClassification,PhysicsPropositionVersion,PhysicsRegi
 
 export type AtlasPhysicsMode="CURRENT"|"REPLAY";
 export type AtlasReasoningClaimKind="FACT"|"GOVERNED_PHYSICS"|"INFERENCE"|"UNCERTAINTY"|"MISSING_INFORMATION"|"RECOMMENDATION";
-export type AtlasReasoningClaim={kind:AtlasReasoningClaimKind;statement:string;supportingClaimIds:string[]};
+export type AtlasClaimEpistemicStatus="ESTABLISHED"|"BOUNDED_INFERENCE"|"UNKNOWN"|"AMBIGUOUS"|"NOT_ESTABLISHED"|"HISTORICAL";
+export type AtlasReasoningClaim={kind:AtlasReasoningClaimKind;epistemicStatus:AtlasClaimEpistemicStatus;statement:string;supportingClaimIds:string[]};
 export type AtlasCausalityClassification="NON_CAUSAL"|"NOT_ESTABLISHED"|"ESTABLISHED";
 export type AtlasGovernedReasoning={summary:string;claims:AtlasReasoningClaim[];limitations:string[];causality:AtlasCausalityClassification;actionExecuted:false;operationalMutation:false;causalConclusion:false};
 export type AtlasBoundedClaim={id:string;kind:"SCOPE"|"PROPOSITION"|"EVIDENCE"|"TOOL_RESULT";data:unknown};
@@ -23,6 +24,7 @@ export type AtlasReasoningProvenance={
     propositionVersion:number;
     relation:PhysicsEvidenceClassification["relation"];
     state:AtlasEvidenceProvenanceState;
+    usableAsCurrentFact:boolean;
     supersedesClassificationId:string|null;
   }>;
   materialConclusionClassification:AtlasMaterialConclusionClassification;
@@ -39,6 +41,8 @@ export type AtlasReasoningProvenance={
 export type AtlasPhysicsEvidenceView={
   classification:PhysicsEvidenceClassification;
   active:boolean;
+  provenanceState:AtlasEvidenceProvenanceState;
+  usableAsCurrentFact:boolean;
   claimId:string;
 };
 
@@ -81,7 +85,13 @@ export function detectAtlasReplayRequest(message:string){
 function evidenceAt(classifications:PhysicsEvidenceClassification[],cutoffMs:number){
   const available=classifications.filter(item=>time(item.classifiedAt)<=cutoffMs).sort((a,b)=>time(a.classifiedAt)-time(b.classifiedAt));
   const superseded=new Set(available.map(item=>item.supersedesClassificationId).filter((id):id is string=>Boolean(id)));
-  return available.map(classification=>({classification,active:!superseded.has(classification.id),claimId:`physics-evidence:${classification.id}`}));
+  return available.map(classification=>{
+    const active=!superseded.has(classification.id);
+    const provenanceState:AtlasEvidenceProvenanceState=!active?"SUPERSEDED":classification.supersedesClassificationId?"CORRECTED":"ACTIVE";
+    const concrete=classification.sourceTruth.kind!=="UNKNOWN"&&classification.sourceTruth.kind!=="MISSING";
+    const usableAsCurrentFact=active&&concrete&&(classification.relation==="SUPPORTS"||classification.relation==="CONTRADICTS");
+    return{classification,active,provenanceState,usableAsCurrentFact,claimId:`physics-evidence:${classification.id}`};
+  });
 }
 
 export function projectAtlasPhysicsRegistry(entries:PhysicsRegistryEntry[],options:{mode:AtlasPhysicsMode;cutoff?:string|null;now?:string;query?:string}):AtlasPhysicsProjection{
@@ -105,7 +115,7 @@ export function projectAtlasPhysicsRegistry(entries:PhysicsRegistryEntry[],optio
   const claims:AtlasBoundedClaim[]=[scope];
   for(const proposition of propositions){
     claims.push({id:proposition.claimId,kind:"PROPOSITION",data:proposition.selectedVersion});
-    for(const evidence of proposition.evidenceHistory)claims.push({id:evidence.claimId,kind:"EVIDENCE",data:{...evidence.classification,active:evidence.active}});
+    for(const evidence of proposition.evidenceHistory)claims.push({id:evidence.claimId,kind:"EVIDENCE",data:{...evidence.classification,active:evidence.active,provenanceState:evidence.provenanceState,usableAsCurrentFact:evidence.usableAsCurrentFact}});
   }
   return{mode:options.mode,asOf,replayCutoff:cutoff,propositions,claims,draftsExcluded:true,causalConclusion:false};
 }
@@ -127,18 +137,29 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
   if(!Array.isArray(input.claims)||!input.claims.length)throw new Error("Atlas governed reasoning requires bounded claims.");
   const available=new Map(boundedClaims.map(claim=>[claim.id,claim]));
   const kinds=new Set<AtlasReasoningClaimKind>(["FACT","GOVERNED_PHYSICS","INFERENCE","UNCERTAINTY","MISSING_INFORMATION","RECOMMENDATION"]);
+  const epistemicStatuses=new Set<AtlasClaimEpistemicStatus>(["ESTABLISHED","BOUNDED_INFERENCE","UNKNOWN","AMBIGUOUS","NOT_ESTABLISHED","HISTORICAL"]);
   let establishedCausalClaim=false,explicitlyUnestablishedCausalClaim=false;
   const claims=input.claims.map((raw,index)=>{
     if(!raw||typeof raw!=="object"||Array.isArray(raw))throw new Error(`Atlas claim ${index+1} is invalid.`);
-    const row=raw as Record<string,unknown>,kind=clean(row.kind) as AtlasReasoningClaimKind,statement=clean(row.statement);
-    if(!kinds.has(kind)||!statement)throw new Error(`Atlas claim ${index+1} is invalid.`);
+    const row=raw as Record<string,unknown>,kind=clean(row.kind) as AtlasReasoningClaimKind,epistemicStatus=clean(row.epistemicStatus) as AtlasClaimEpistemicStatus,statement=clean(row.statement);
+    if(!kinds.has(kind)||!epistemicStatuses.has(epistemicStatus)||!statement)throw new Error(`Atlas claim ${index+1} is invalid.`);
+    if((kind==="FACT"||kind==="GOVERNED_PHYSICS")&&!new Set<AtlasClaimEpistemicStatus>(["ESTABLISHED","HISTORICAL"]).has(epistemicStatus))throw new Error(`Atlas claim ${index+1} has an invalid epistemic status for ${kind}.`);
+    if((kind==="INFERENCE"||kind==="RECOMMENDATION")&&epistemicStatus!=="BOUNDED_INFERENCE")throw new Error(`Atlas claim ${index+1} has an invalid epistemic status for ${kind}.`);
+    if((kind==="UNCERTAINTY"||kind==="MISSING_INFORMATION")&&!new Set<AtlasClaimEpistemicStatus>(["UNKNOWN","AMBIGUOUS","NOT_ESTABLISHED","HISTORICAL"]).has(epistemicStatus))throw new Error(`Atlas claim ${index+1} has an invalid epistemic status for ${kind}.`);
     const supportingClaimIds=Array.isArray(row.supportingClaimIds)?row.supportingClaimIds.map(clean).filter(Boolean):[];
     if(!supportingClaimIds.length)throw new Error(`Atlas claim ${index+1} has no bounded support.`);
     const sources=supportingClaimIds.map(id=>{const claim=available.get(id);if(!claim)throw new Error(`Atlas claim ${index+1} cites unknown claim ID ${id}.`);if(claim.kind==="TOOL_RESULT")throw new Error(`Atlas claim ${index+1} cites a non-canonical tool-call claim ID.`);return claim});
     const combined=sources.map(source=>sourceText(source.data)).join(" ");
     for(const number of numbers(statement))if(!combined.includes(number.toLowerCase()))throw new Error(`Atlas claim ${index+1} contains an unsupported number (${number}).`);
-    const unknown=sources.some(source=>/\"kind\":\"(?:unknown|missing)\"/.test(sourceText(source.data)));
-    if(unknown&&(kind==="FACT"||kind==="GOVERNED_PHYSICS")&&!/unknown|missing|unavailable|not known/i.test(statement))throw new Error(`Atlas claim ${index+1} converts unknown evidence into fact.`);
+    const evidenceSources=sources.filter(source=>source.kind==="EVIDENCE").map(source=>record(source.data)).filter((source):source is Record<string,unknown>=>Boolean(source));
+    const unknown=evidenceSources.some(source=>/\"kind\":\"(?:unknown|missing)\"/.test(sourceText(source)));
+    const superseded=evidenceSources.some(source=>source.active===false||source.provenanceState==="SUPERSEDED");
+    const unusable=evidenceSources.some(source=>source.usableAsCurrentFact===false||source.active===false||/\"kind\":\"(?:unknown|missing)\"/.test(sourceText(source))||source.relation==="AMBIGUOUS"||source.relation==="NOT_APPLICABLE");
+    const historical=epistemicStatus==="HISTORICAL"&&/historical|previously|formerly|at that time|as of/i.test(statement)&&superseded&&!unknown;
+    const currentMaterial=kind==="FACT"||kind==="INFERENCE"||kind==="RECOMMENDATION"||kind==="GOVERNED_PHYSICS";
+    if(unknown&&currentMaterial)throw new Error(`Atlas claim ${index+1} converts unknown evidence into fact.`);
+    if(superseded&&currentMaterial&&!historical)throw new Error(`Atlas claim ${index+1} promotes superseded evidence to current fact.`);
+    if(unusable&&currentMaterial&&!historical)throw new Error(`Atlas claim ${index+1} uses evidence that is not usable as a current fact.`);
     const causalLanguage=/\b(?:caused|causes|because of|led to|resulted in)\b/i.test(statement);
     const explicitlyNotEstablished=(kind==="UNCERTAINTY"||kind==="MISSING_INFORMATION")&&/not established|not supported|unknown|cannot be established/i.test(statement);
     const causalSupport=sources.some(source=>/causal[_a-z]*\":true/.test(sourceText(source.data)));
@@ -147,7 +168,7 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
     if(causalLanguage&&!explicitlyNotEstablished&&causalSupport)establishedCausalClaim=true;
     const conflict=sources.some(source=>/\"relation\":\"(?:contradicts|ambiguous)\"/.test(sourceText(source.data)));
     if(conflict&&(kind==="FACT"||kind==="GOVERNED_PHYSICS")&&!/contradict|ambiguous|mixed|uncertain|contested/i.test(statement))throw new Error(`Atlas claim ${index+1} hides conflicting evidence.`);
-    return{kind,statement,supportingClaimIds};
+    return{kind,epistemicStatus,statement,supportingClaimIds};
   });
   if(causality==="NOT_ESTABLISHED"&&!explicitlyUnestablishedCausalClaim)throw new Error("Atlas causality NOT_ESTABLISHED requires an explicit causal uncertainty claim.");
   if(causality==="ESTABLISHED"&&!establishedCausalClaim)throw new Error("Atlas causality ESTABLISHED requires governed causal evidence.");
@@ -175,12 +196,14 @@ export function buildAtlasReasoningProvenance(reasoning:AtlasGovernedReasoning,b
   const evidenceClassifications=evidence.map(item=>{
     const active=item.active===true;
     const supersedesClassificationId=stringValue(item.supersedesClassificationId)||null;
+    const state=(stringValue(item.provenanceState)||(!active?"SUPERSEDED":supersedesClassificationId?"CORRECTED":"ACTIVE")) as AtlasEvidenceProvenanceState;
     return{
       classificationId:stringValue(item.id),
       propositionId:stringValue(item.propositionId),
       propositionVersion:numberValue(item.propositionVersion),
       relation:stringValue(item.relation) as PhysicsEvidenceClassification["relation"],
-      state:(!active?"SUPERSEDED":supersedesClassificationId?"CORRECTED":"ACTIVE") as AtlasEvidenceProvenanceState,
+      state,
+      usableAsCurrentFact:item.usableAsCurrentFact===true,
       supersedesClassificationId,
     };
   }).filter(item=>item.classificationId).sort((a,b)=>a.classificationId.localeCompare(b.classificationId));

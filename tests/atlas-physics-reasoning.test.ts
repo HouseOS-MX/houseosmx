@@ -45,24 +45,26 @@ describe("Atlas Physics current and time-T projection",()=>{
 describe("Atlas governed reasoning contract",()=>{
   const bounded:AtlasBoundedClaim[]=[
     {id:"physics:prop-1:v1",kind:"PROPOSITION",data:{statement:"Bar pace threshold is 20",status:"TESTING",causalConclusion:false}},
-    {id:"physics-evidence:known",kind:"EVIDENCE",data:{sourceTruth:{kind:"NUMBER",value:20},relation:"SUPPORTS",active:true,causalConclusion:false}},
-    {id:"physics-evidence:unknown",kind:"EVIDENCE",data:{sourceTruth:{kind:"UNKNOWN"},relation:"AMBIGUOUS",active:true,causalConclusion:false}},
+    {id:"physics-evidence:known",kind:"EVIDENCE",data:{sourceTruth:{kind:"NUMBER",value:20},relation:"SUPPORTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,causalConclusion:false}},
+    {id:"physics-evidence:unknown",kind:"EVIDENCE",data:{sourceTruth:{kind:"UNKNOWN"},relation:"AMBIGUOUS",active:true,provenanceState:"CORRECTED",usableAsCurrentFact:false,causalConclusion:false}},
   ];
-  const valid=(overrides:Record<string,unknown>={})=>({summary:"The governed record is bounded.",claims:[{kind:"GOVERNED_PHYSICS",statement:"The governed threshold is 20.",supportingClaimIds:["physics:prop-1:v1","physics-evidence:known"]}],limitations:[],causality:"NON_CAUSAL",actionExecuted:false,operationalMutation:false,causalConclusion:false,...overrides});
+  const valid=(overrides:Record<string,unknown>={})=>({summary:"The governed record is bounded.",claims:[{kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed threshold is 20.",supportingClaimIds:["physics:prop-1:v1","physics-evidence:known"]}],limitations:[],causality:"NON_CAUSAL",actionExecuted:false,operationalMutation:false,causalConclusion:false,...overrides});
   it("accepts a fully bounded governed answer",()=>expect(validateAtlasGovernedReasoning(valid(),bounded).claims).toHaveLength(1));
-  it("rejects an unknown claim ID",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",statement:"Known.",supportingClaimIds:["invented"]}]}),bounded)).toThrow("unknown claim ID"));
-  it("rejects a material claim without support",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",statement:"Known.",supportingClaimIds:[]}]}),bounded)).toThrow("no bounded support"));
-  it("rejects an unsupported number",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",statement:"The result is 999.",supportingClaimIds:["physics-evidence:known"]}]}),bounded)).toThrow("unsupported number"));
-  it("rejects UNKNOWN converted to fact",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",statement:"The guest nationality is Mexico.",supportingClaimIds:["physics-evidence:unknown"]}]}),bounded)).toThrow("unknown evidence"));
-  it("allows UNKNOWN stated as unknown",()=>expect(validateAtlasGovernedReasoning(valid({claims:[{kind:"UNCERTAINTY",statement:"The value is unknown.",supportingClaimIds:["physics-evidence:unknown"]}]}),bounded).claims[0].kind).toBe("UNCERTAINTY"));
-  it("rejects a hidden ambiguous relationship",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",statement:"The evidence establishes the answer.",supportingClaimIds:["physics-evidence:unknown"]}]}),bounded)).toThrow());
-  it("allows ambiguity when made explicit",()=>expect(validateAtlasGovernedReasoning(valid({claims:[{kind:"UNCERTAINTY",statement:"The evidence is ambiguous.",supportingClaimIds:["physics-evidence:unknown"]}]}),bounded).claims).toHaveLength(1));
-  it("rejects unsupported causality",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"INFERENCE",statement:"The intervention caused the result.",supportingClaimIds:["physics-evidence:known"]}]}),bounded)).toThrow("unsupported causality"));
+  it("rejects an unknown claim ID",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:["invented"]}]}),bounded)).toThrow("unknown claim ID"));
+  it("rejects a material claim without support",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:[]}]}),bounded)).toThrow("no bounded support"));
+  it("rejects an unsupported number",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The result is 999.",supportingClaimIds:["physics-evidence:known"]}]}),bounded)).toThrow("unsupported number"));
+  it("rejects UNKNOWN converted to fact",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The guest nationality is Mexico.",supportingClaimIds:["physics-evidence:unknown"]}]}),bounded)).toThrow("unknown evidence"));
+  it("allows UNKNOWN stated as unknown",()=>expect(validateAtlasGovernedReasoning(valid({claims:[{kind:"UNCERTAINTY",epistemicStatus:"UNKNOWN",statement:"The value is unknown.",supportingClaimIds:["physics-evidence:unknown"]}]}),bounded).claims[0].kind).toBe("UNCERTAINTY"));
+  it("rejects a hidden ambiguous relationship",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The evidence establishes the answer.",supportingClaimIds:["physics-evidence:unknown"]}]}),bounded)).toThrow());
+  it("allows ambiguity when made explicit",()=>expect(validateAtlasGovernedReasoning(valid({claims:[{kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"The evidence is ambiguous.",supportingClaimIds:["physics-evidence:unknown"]}]}),bounded).claims).toHaveLength(1));
+  it("rejects unsupported causality",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"INFERENCE",epistemicStatus:"BOUNDED_INFERENCE",statement:"The intervention caused the result.",supportingClaimIds:["physics-evidence:known"]}]}),bounded)).toThrow("unsupported causality"));
   it("rejects unsupported causality in summary prose",()=>expect(()=>validateAtlasGovernedReasoning(valid({summary:"The result changed because of staff performance."}),bounded)).toThrow("summary asserts unsupported causality"));
-  it("allows unsupported causality to be stated as not established",()=>expect(validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED",claims:[{kind:"UNCERTAINTY",statement:"Staff performance caused the result is not established.",supportingClaimIds:["physics-evidence:known"]}]}),bounded).claims[0].kind).toBe("UNCERTAINTY"));
+  it("allows unsupported causality to be stated as not established",()=>expect(validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED",claims:[{kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Staff performance caused the result is not established.",supportingClaimIds:["physics-evidence:known"]}]}),bounded).claims[0].kind).toBe("UNCERTAINTY"));
   it("rejects NOT_ESTABLISHED without an explicit causal uncertainty claim",()=>expect(()=>validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED"}),bounded)).toThrow("explicit causal uncertainty"));
-  it("allows established causality only with governed causal evidence",()=>expect(validateAtlasGovernedReasoning(valid({causality:"ESTABLISHED",claims:[{kind:"INFERENCE",statement:"The governed intervention caused the result.",supportingClaimIds:["physics-evidence:causal"]}]}),[...bounded,{id:"physics-evidence:causal",kind:"EVIDENCE",data:{sourceTruth:{kind:"BOOLEAN",value:true},relation:"SUPPORTS",active:true,causalConclusion:true}}]).causality).toBe("ESTABLISHED"));
-  it("rejects provider tool-call IDs as durable material support",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",statement:"Known.",supportingClaimIds:["tool:call-1"]}]}),[...bounded,{id:"tool:call-1",kind:"TOOL_RESULT",data:{value:"Known"}}])).toThrow("non-canonical"));
+  it("allows established causality only with governed causal evidence",()=>expect(validateAtlasGovernedReasoning(valid({causality:"ESTABLISHED",claims:[{kind:"INFERENCE",epistemicStatus:"BOUNDED_INFERENCE",statement:"The governed intervention caused the result.",supportingClaimIds:["physics-evidence:causal"]}]}),[...bounded,{id:"physics-evidence:causal",kind:"EVIDENCE",data:{sourceTruth:{kind:"BOOLEAN",value:true},relation:"SUPPORTS",active:true,usableAsCurrentFact:true,causalConclusion:true}}]).causality).toBe("ESTABLISHED"));
+  it("rejects provider tool-call IDs as durable material support",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:["tool:call-1"]}]}),[...bounded,{id:"tool:call-1",kind:"TOOL_RESULT",data:{value:"Known"}}])).toThrow("non-canonical"));
+  it("rejects superseded evidence as a current fact but permits an explicit historical claim",()=>{const claims=[...bounded,{id:"physics-evidence:old",kind:"EVIDENCE" as const,data:{sourceTruth:{kind:"NUMBER",value:20},relation:"SUPPORTS",active:false,provenanceState:"SUPERSEDED",usableAsCurrentFact:false}}];expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The current result is 20.",supportingClaimIds:["physics-evidence:old"]}]}),claims)).toThrow("superseded evidence");expect(validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"HISTORICAL",statement:"Previously, the historical result was 20.",supportingClaimIds:["physics-evidence:old"]}]}),claims).claims[0].epistemicStatus).toBe("HISTORICAL")});
+  it("keeps governed Physics independently expressible when operational evidence is unknown",()=>expect(validateAtlasGovernedReasoning(valid({claims:[{kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed threshold is 20.",supportingClaimIds:["physics:prop-1:v1"]}]}),bounded).claims).toHaveLength(1));
   it("rejects claimed action execution",()=>expect(()=>validateAtlasGovernedReasoning(valid({actionExecuted:true}),bounded)).toThrow("read-only"));
   it("rejects claimed operational mutation",()=>expect(()=>validateAtlasGovernedReasoning(valid({operationalMutation:true}),bounded)).toThrow("read-only"));
   it("rejects claimed causal conclusion flag",()=>expect(()=>validateAtlasGovernedReasoning(valid({causalConclusion:true}),bounded)).toThrow("causal"));
@@ -73,19 +75,19 @@ describe("Atlas governed reasoning contract",()=>{
 describe("Atlas durable provenance and material replay",()=>{
   const c2Version=version(1,"2026-09-01T10:00:00.000Z",{id:"version-c2-1",propositionId:"prop-c2",propositionKey:"C2-REPLAY-001",title:"Bounded bar pace",statement:"When verified bar pace is below 20, the result is below the governed threshold.",conditions:{threshold:20}});
   const c2Draft=version(2,null,{id:"version-c2-draft",propositionId:"prop-c2",propositionKey:"C2-REPLAY-001",title:"Draft future interpretation",statement:"Draft material must never enter replay.",conditions:{threshold:10}});
-  const c2Evidence=(id:string,classifiedAt:string,relation:PhysicsEvidenceClassification["relation"],supersedesClassificationId:string|null=null):PhysicsEvidenceClassification=>({...evidence(id,classifiedAt,relation,supersedesClassificationId,{kind:"NUMBER",value:12}),propositionId:"prop-c2",evidenceId:`EV-${id}`,sourceRef:`OBS-${id}`,provenance:{observationId:`OBS-${id}`},value:12});
-  const c2Entry:PhysicsRegistryEntry={propositionId:"prop-c2",propositionKey:"C2-REPLAY-001",current:c2Version,versions:[c2Version,c2Draft],classifications:[c2Evidence("class-original","2026-09-02T10:00:00.000Z","SUPPORTS"),c2Evidence("class-correction","2026-09-04T10:00:00.000Z","AMBIGUOUS","class-original")]};
+  const c2Evidence=(id:string,classifiedAt:string,relation:PhysicsEvidenceClassification["relation"],supersedesClassificationId:string|null=null,sourceTruth:PhysicsEvidenceClassification["sourceTruth"]={kind:"NUMBER",value:12}):PhysicsEvidenceClassification=>({...evidence(id,classifiedAt,relation,supersedesClassificationId,sourceTruth),propositionId:"prop-c2",evidenceId:"EV-C2",sourceRef:`OBS-${id}`,provenance:{observationId:`OBS-${id}`},value:sourceTruth.kind==="NUMBER"?sourceTruth.value:null});
+  const c2Entry:PhysicsRegistryEntry={propositionId:"prop-c2",propositionKey:"C2-REPLAY-001",current:c2Version,versions:[c2Version,c2Draft],classifications:[c2Evidence("class-original","2026-09-02T10:00:00.000Z","SUPPORTS"),c2Evidence("class-correction","2026-09-04T10:00:00.000Z","AMBIGUOUS","class-original",{kind:"UNKNOWN"})]};
   const reasoning=(projection:ReturnType<typeof projectAtlasPhysicsRegistry>,corrected=false):AtlasGovernedReasoning=>validateAtlasGovernedReasoning({
     summary:corrected?"The governed evidence is now contested.":"The verified result is below the governed threshold.",
     claims:corrected?[
-      {kind:"GOVERNED_PHYSICS",statement:"The governed threshold is 20.",supportingClaimIds:["physics:prop-c2:v1"]},
-      {kind:"UNCERTAINTY",statement:"The operational evidence is ambiguous.",supportingClaimIds:["physics-evidence:class-correction"]},
-      {kind:"UNCERTAINTY",statement:"Staff performance caused the result is not established.",supportingClaimIds:["physics:prop-c2:v1","physics-evidence:class-correction"]},
+      {kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed threshold is 20.",supportingClaimIds:["physics:prop-c2:v1"]},
+      {kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"The operational evidence is ambiguous and the current value is unknown.",supportingClaimIds:["physics-evidence:class-correction"]},
+      {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Staff performance caused the result is not established.",supportingClaimIds:["physics:prop-c2:v1","physics-evidence:class-correction"]},
     ]:[
-      {kind:"FACT",statement:"The verified result is 12.",supportingClaimIds:["physics-evidence:class-original"]},
-      {kind:"GOVERNED_PHYSICS",statement:"The governed threshold is 20.",supportingClaimIds:["physics:prop-c2:v1"]},
-      {kind:"INFERENCE",statement:"The verified result is below the governed threshold.",supportingClaimIds:["physics:prop-c2:v1","physics-evidence:class-original"]},
-      {kind:"UNCERTAINTY",statement:"Staff performance caused the result is not established.",supportingClaimIds:["physics:prop-c2:v1","physics-evidence:class-original"]},
+      {kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The verified result is 12.",supportingClaimIds:["physics-evidence:class-original"]},
+      {kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed threshold is 20.",supportingClaimIds:["physics:prop-c2:v1"]},
+      {kind:"INFERENCE",epistemicStatus:"BOUNDED_INFERENCE",statement:"The verified result is below the governed threshold.",supportingClaimIds:["physics:prop-c2:v1","physics-evidence:class-original"]},
+      {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Staff performance caused the result is not established.",supportingClaimIds:["physics:prop-c2:v1","physics-evidence:class-original"]},
     ],
     limitations:["No governed evidence establishes employee causality."],
     causality:"NOT_ESTABLISHED",
@@ -97,9 +99,20 @@ describe("Atlas durable provenance and material replay",()=>{
   const t1=()=>projectAtlasPhysicsRegistry([c2Entry],{mode:"REPLAY",cutoff:"2026-09-03T00:00:00Z"});
   const t2=()=>projectAtlasPhysicsRegistry([c2Entry],{mode:"REPLAY",cutoff:"2026-09-05T00:00:00Z"});
 
+  it("derives explicit cutoff-relative evidence state and current-fact usability",()=>{
+    expect(t1().propositions[0].evidenceHistory.map(item=>({id:item.classification.id,state:item.provenanceState,usable:item.usableAsCurrentFact}))).toEqual([{id:"class-original",state:"ACTIVE",usable:true}]);
+    expect(t2().propositions[0].evidenceHistory.map(item=>({id:item.classification.id,state:item.provenanceState,usable:item.usableAsCurrentFact}))).toEqual([{id:"class-original",state:"SUPERSEDED",usable:false},{id:"class-correction",state:"CORRECTED",usable:false}]);
+  });
+
+  it("rejects both the UNKNOWN correction and superseded T1 value as current T2 facts",()=>{
+    const projection=t2(),base={summary:"The current fact is asserted.",limitations:[],causality:"NON_CAUSAL",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+    expect(()=>validateAtlasGovernedReasoning({...base,claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The result is established.",supportingClaimIds:["physics-evidence:class-correction"]}]},projection.claims)).toThrow("unknown evidence");
+    expect(()=>validateAtlasGovernedReasoning({...base,claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The verified result is 12.",supportingClaimIds:["physics-evidence:class-original"]}]},projection.claims)).toThrow("superseded evidence");
+  });
+
   it("persists the complete T1 pre-correction material state",()=>{
     const projection=t1(),provenance=buildAtlasReasoningProvenance(reasoning(projection),projection.claims);
-    expect(provenance).toMatchObject({reasoningMode:"GOVERNED_PHYSICS",turnMode:"REPLAY",effectiveCutoff:"2026-09-03T00:00:00.000Z",selectedPropositionIds:["prop-c2"],selectedVersionIds:["version-c2-1"],evidenceClassifications:[{classificationId:"class-original",state:"ACTIVE"}],materialConclusionClassification:"BOUNDED_WITH_UNCERTAINTY",uncertaintyClassification:"NOT_ESTABLISHED",unsupportedCausality:"NOT_ESTABLISHED",physicsMutation:false,learningMutation:false});
+    expect(provenance).toMatchObject({reasoningMode:"GOVERNED_PHYSICS",turnMode:"REPLAY",effectiveCutoff:"2026-09-03T00:00:00.000Z",selectedPropositionIds:["prop-c2"],selectedVersionIds:["version-c2-1"],evidenceClassifications:[{classificationId:"class-original",state:"ACTIVE",usableAsCurrentFact:true}],materialConclusionClassification:"BOUNDED_WITH_UNCERTAINTY",uncertaintyClassification:"NOT_ESTABLISHED",unsupportedCausality:"NOT_ESTABLISHED",physicsMutation:false,learningMutation:false});
     expect(provenance.supportingBoundedClaimIds).toEqual(["physics-evidence:class-original","physics:prop-c2:v1"]);
     const context=buildAtlasAssistantContext({answer:"Bounded answer",model:"test-model",mode:"REPLAY",provenance});
     expect(JSON.parse(JSON.stringify(context))).toEqual({model:"test-model",reasoningMode:"REPLAY",physicsReasoning:provenance});
@@ -108,8 +121,8 @@ describe("Atlas durable provenance and material replay",()=>{
   it("persists the T2 correction and supersession state",()=>{
     const projection=t2(),provenance=buildAtlasReasoningProvenance(reasoning(projection,true),projection.claims);
     expect(provenance.evidenceClassifications).toEqual([
-      {classificationId:"class-correction",propositionId:"prop-c2",propositionVersion:1,relation:"AMBIGUOUS",state:"CORRECTED",supersedesClassificationId:"class-original"},
-      {classificationId:"class-original",propositionId:"prop-c2",propositionVersion:1,relation:"SUPPORTS",state:"SUPERSEDED",supersedesClassificationId:null},
+      {classificationId:"class-correction",propositionId:"prop-c2",propositionVersion:1,relation:"AMBIGUOUS",state:"CORRECTED",usableAsCurrentFact:false,supersedesClassificationId:"class-original"},
+      {classificationId:"class-original",propositionId:"prop-c2",propositionVersion:1,relation:"SUPPORTS",state:"SUPERSEDED",usableAsCurrentFact:false,supersedesClassificationId:null},
     ]);
     expect(provenance.materialConclusionClassification).toBe("CONTESTED");
   });
@@ -123,6 +136,7 @@ describe("Atlas durable provenance and material replay",()=>{
     expect(compareAtlasReasoningProvenance(first,later)).toBe(false);
     expect(replayed.claims.map(claim=>claim.id).join(" ")).not.toContain("class-correction");
     expect(replayed.propositions[0].publishedVersions.map(item=>item.id)).toEqual(["version-c2-1"]);
+    expect(replayed.propositions[0].evidenceHistory[0]).toMatchObject({provenanceState:"ACTIVE",usableAsCurrentFact:true,classification:{sourceTruth:{kind:"NUMBER",value:12}}});
   });
 
   it("compares material replay rather than natural-language wording",()=>{
