@@ -1,16 +1,29 @@
 import {getAtlasOpenAIKey} from "@/server/atlas-openai";
-import {atlasToolDefinitions,executeAtlasTool} from "@/server/atlas-tools";
+import {atlasReplayToolDefinitions,atlasToolDefinitions,executeAtlasTool} from "@/server/atlas-tools";
 import {listAtlasMemories,listAtlasMessages,logAtlasTool} from "@/server/atlas-store";
+import {detectAtlasReplayRequest,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasPhysicsMode} from "@/domain/atlas-physics-reasoning";
 
 export type AtlasScreenContext={pathname?:string;pageTitle?:string;selectedEntityType?:string;selectedEntityId?:string};
 export type AtlasUserContext={id:string;displayName:string;role:string};
+export type AtlasTurnContext={mode:AtlasPhysicsMode;cutoff:string|null};
 
 type OpenAIOutputItem={type:string;name?:string;arguments?:string;call_id?:string;content?:Array<{type:string;text?:string}>;[key:string]:unknown};
 type OpenAIResponse={id:string;output?:OpenAIOutputItem[];error?:{message?:string};};
 
 const MODEL=process.env.ATLAS_OPENAI_MODEL?.trim()||"gpt-5.6";
+const governedSchema={type:"object",properties:{summary:{type:"string"},claims:{type:"array",items:{type:"object",properties:{kind:{type:"string",enum:["FACT","GOVERNED_PHYSICS","INFERENCE","UNCERTAINTY","MISSING_INFORMATION","RECOMMENDATION"]},statement:{type:"string"},supportingClaimIds:{type:"array",items:{type:"string"}}},required:["kind","statement","supportingClaimIds"],additionalProperties:false}},limitations:{type:"array",items:{type:"string"}},actionExecuted:{type:"boolean",const:false},operationalMutation:{type:"boolean",const:false},causalConclusion:{type:"boolean",const:false}},required:["summary","claims","limitations","actionExecuted","operationalMutation","causalConclusion"],additionalProperties:false};
 
-export function buildAtlasInstructions(user:AtlasUserContext,screen:AtlasScreenContext,memories:string[]){return `You are Atlas, the private owner intelligence layer inside House OS.
+export function assertAtlasToolAllowed(name:string,context:AtlasTurnContext){
+  if(context.mode==="REPLAY"&&name!=="get_house_physics")throw new Error(`Tool ${name} is unavailable during time-T replay.`);
+}
+
+export function selectAtlasTurnMessages(messages:Array<{role:"user"|"assistant";content:string}>,turn:AtlasTurnContext){
+  if(turn.mode==="CURRENT")return messages.map(message=>({role:message.role,content:message.content}));
+  const current=[...messages].reverse().find(message=>message.role==="user");
+  return current?[{role:"user" as const,content:current.content}]:[];
+}
+
+export function buildAtlasInstructions(user:AtlasUserContext,screen:AtlasScreenContext,memories:string[],turn:AtlasTurnContext={mode:"CURRENT",cutoff:null}){return `You are Atlas, the private owner intelligence layer inside House OS.
 
 You are speaking only to ${user.displayName}, authenticated as ${user.role}. Treat this conversation as private owner reasoning, not a staff-facing record.
 
@@ -22,43 +35,76 @@ BOUNDARIES
 - Use the House OS tools whenever the answer depends on current state. Do not guess from conversation history when a tool can establish the fact.
 - Deeper House is an intelligence/read layer over canonical Requirements and history. Do not create a second policy or task engine in your reasoning.
 - You are read-only with respect to canonical House OS in this release. You cannot assign, acknowledge, verify, open cases, change Standards or mutate operations.
-- The only write tool available is save_private_memory, and it may be used only when the owner explicitly asks you to remember/save/note/track/watch something. Private memory is not operational truth.
-- Distinguish fact, inference and recommendation. Say when evidence is incomplete.
+- The only write tool available in current mode is save_private_memory, and it may be used only when the owner explicitly asks you to remember/save/note/track/watch something. Private memory is not operational truth.
+- Distinguish fact, governed Physics, inference, uncertainty, missing information and recommendation. Say when evidence is incomplete or conflicting.
+- Physics propositions and classifications are governed evidence, not permission to assert causality, change confidence/status, or take action.
+- Any material claim in a Physics answer must cite only claim IDs returned by tools. Never invent a claim ID, number, status, classification, authority or action.
+- Never turn UNKNOWN or MISSING source truth into a known fact. Preserve contradiction, ambiguity and superseded classification history.
 - Prefer concise executive reasoning. Explain why something matters, not merely what a dashboard says.
 - When discussing a Requirement, preserve its exact published Standard/version and policy snapshot if one exists.
 - Never claim an action was taken unless a tool result proves it.
 
+TURN MODE
+Mode: ${turn.mode}
+Replay cutoff: ${turn.cutoff||"none"}
+${turn.mode==="REPLAY"?"This is immutable time-T replay. Use only get_house_physics. Exclude drafts and anything published/classified after the cutoff. Current tools and private memory are unavailable. Do not save memory or mutate anything.":"Use current canonical truth. If the user asks about House Physics, call get_house_physics before answering."}
+
+GOVERNED PHYSICS OUTPUT
+After using get_house_physics, return the required structured object. Keep it natural and concise. Every claim must carry supportingClaimIds from tool output. actionExecuted, operationalMutation and causalConclusion must all be false.
+
 CURRENT SCREEN
-Path: ${screen.pathname||"unknown"}
-Page title: ${screen.pageTitle||"House OS"}
-Selected entity: ${screen.selectedEntityType||"none"}${screen.selectedEntityId?` · ${screen.selectedEntityId}`:""}
+${turn.mode==="REPLAY"?"Withheld during replay.":`Path: ${screen.pathname||"unknown"}\nPage title: ${screen.pageTitle||"House OS"}\nSelected entity: ${screen.selectedEntityType||"none"}${screen.selectedEntityId?` · ${screen.selectedEntityId}`:""}`}
 
 PRIVATE ATLAS MEMORY
-${memories.length?memories.map((item,index)=>`${index+1}. ${item}`).join("\n"):"No private memories have been saved yet."}
+${turn.mode==="REPLAY"?"Withheld during replay.":memories.length?memories.map((item,index)=>`${index+1}. ${item}`).join("\n"):"No private memories have been saved yet."}
 `}
 
 function responseText(response:OpenAIResponse){const chunks:string[]=[];for(const item of response.output||[]){if(item.type!=="message")continue;for(const content of item.content||[]){if(content.type==="output_text"&&content.text)chunks.push(content.text)}}return chunks.join("\n").trim();}
 
-async function createResponse(apiKey:string,instructions:string,input:unknown[]){const response=await fetch("https://api.openai.com/v1/responses",{method:"POST",cache:"no-store",headers:{Authorization:`Bearer ${apiKey}`,"content-type":"application/json"},body:JSON.stringify({model:MODEL,store:false,instructions,input,tools:atlasToolDefinitions,tool_choice:"auto",reasoning:{effort:"medium"},max_output_tokens:2200})});const text=await response.text();let payload:OpenAIResponse;try{payload=JSON.parse(text) as OpenAIResponse}catch{throw new Error(`Atlas provider returned an unreadable response (${response.status}).`)}if(!response.ok)throw new Error(payload.error?.message||`Atlas provider request failed (${response.status}).`);return payload;}
+async function createResponse(apiKey:string,instructions:string,input:unknown[],options:{tools:readonly unknown[];structured:boolean;requiredPhysics:boolean}){
+  const body:Record<string,unknown>={model:MODEL,store:false,instructions,input,tools:options.tools,tool_choice:options.requiredPhysics?"required":"auto",reasoning:{effort:"medium"},max_output_tokens:2600};
+  if(options.structured)body.text={format:{type:"json_schema",name:"atlas_governed_reasoning",strict:true,schema:governedSchema}};
+  const response=await fetch("https://api.openai.com/v1/responses",{method:"POST",cache:"no-store",headers:{Authorization:`Bearer ${apiKey}`,"content-type":"application/json"},body:JSON.stringify(body)});
+  const text=await response.text();let payload:OpenAIResponse;try{payload=JSON.parse(text) as OpenAIResponse}catch{throw new Error(`Atlas provider returned an unreadable response (${response.status}).`)}if(!response.ok)throw new Error(payload.error?.message||`Atlas provider request failed (${response.status}).`);return payload;
+}
 
 export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string;screen:AtlasScreenContext}){
   const apiKey=await getAtlasOpenAIKey();
-  const [messages,memories]=await Promise.all([listAtlasMessages(input.owner.id,input.threadId,28),listAtlasMemories(input.owner.id,24)]);
-  const instructions=buildAtlasInstructions(input.owner,input.screen,memories.map(memory=>`[${memory.kind}] ${memory.content}`));
-  const running:unknown[]=messages.map(message=>({role:message.role,content:message.content}));
+  const messages=await listAtlasMessages(input.owner.id,input.threadId,28);
+  const latestUser=[...messages].reverse().find(message=>message.role==="user")?.content||"";
+  const turn=detectAtlasReplayRequest(latestUser);
+  const memories=turn.mode==="CURRENT"?await listAtlasMemories(input.owner.id,24):[];
+  const instructions=buildAtlasInstructions(input.owner,input.screen,memories.map(memory=>`[${memory.kind}] ${memory.content}`),turn);
+  const running:unknown[]=selectAtlasTurnMessages(messages,turn);
+  const boundedClaims:AtlasBoundedClaim[]=[];
+  const physicsIntent=turn.mode==="REPLAY"||/\b(?:house physics|physics proposition|physics evidence|physics registry)\b/i.test(latestUser);
+  let physicsUsed=false;
 
   for(let pass=0;pass<6;pass++){
-    const response=await createResponse(apiKey,instructions,running);
+    const firstRequired=physicsIntent&&!physicsUsed;
+    const tools=turn.mode==="REPLAY"||firstRequired?atlasReplayToolDefinitions:atlasToolDefinitions;
+    const response=await createResponse(apiKey,instructions,running,{tools,structured:physicsUsed,requiredPhysics:firstRequired});
     const calls=(response.output||[]).filter(item=>item.type==="function_call"&&item.name&&item.call_id);
-    if(!calls.length){const answer=responseText(response);if(!answer)throw new Error("Atlas returned no answer.");return{answer,model:MODEL};}
+    if(!calls.length){
+      const answer=responseText(response);if(!answer)throw new Error("Atlas returned no answer.");
+      if(!physicsUsed)return{answer,model:MODEL,mode:turn.mode};
+      let decoded:unknown;try{decoded=JSON.parse(answer)}catch{throw new Error("Atlas Physics reasoning was not valid structured output.")}
+      return{answer:renderAtlasGovernedReasoning(validateAtlasGovernedReasoning(decoded,boundedClaims)),model:MODEL,mode:turn.mode};
+    }
 
     running.push(...(response.output||[]));
     for(const call of calls){
       let args:Record<string,unknown>={};try{args=call.arguments?JSON.parse(call.arguments) as Record<string,unknown>:{};}catch{args={}}
       try{
-        const result=await executeAtlasTool(call.name!,args,input.owner.id);
+        assertAtlasToolAllowed(call.name!,turn);
+        const result=await executeAtlasTool(call.name!,args,input.owner.id,turn);
+        if(call.name==="get_house_physics")physicsUsed=true;
+        const row=result&&typeof result==="object"&&!Array.isArray(result)?result as Record<string,unknown>:null;
+        const claims=Array.isArray(row?.claims)?row.claims as AtlasBoundedClaim[]:[];
+        for(const claim of claims)if(claim&&typeof claim.id==="string"&&!boundedClaims.some(current=>current.id===claim.id))boundedClaims.push(claim);
+        const wrapperId=`tool:${call.call_id}`;boundedClaims.push({id:wrapperId,kind:"TOOL_RESULT",data:result});
         await logAtlasTool(input.owner.id,input.threadId,call.name!,args,"OK");
-        running.push({type:"function_call_output",call_id:call.call_id,output:JSON.stringify(result)});
+        running.push({type:"function_call_output",call_id:call.call_id,output:JSON.stringify({claimId:wrapperId,data:result})});
       }catch(error){
         const message=error instanceof Error?error.message:"Atlas tool failed.";
         await logAtlasTool(input.owner.id,input.threadId,call.name!,args,`ERROR · ${message}`);

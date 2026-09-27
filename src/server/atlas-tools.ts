@@ -6,6 +6,7 @@ import {getRevenueStrategyReadModel} from "@/server/revenue-strategy";
 import {getRequirementById,listAllRequirements,listOperationalEvents} from "@/server/binding-store";
 import {listAtlasMemories,saveAtlasMemory,type AtlasMemory} from "@/server/atlas-store";
 import {getThreeSOverview} from "@/server/three-s-read";
+import {parseReplayCutoff,projectAtlasPhysicsRegistry,type AtlasPhysicsMode} from "@/domain/atlas-physics-reasoning";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const object=(value:unknown)=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,any>:{};
@@ -13,6 +14,7 @@ const clean=(value:unknown)=>String(value||"").trim();
 const capped=(value:unknown,limit=80)=>Array.isArray(value)?value.slice(0,limit):[];
 
 export const atlasToolDefinitions=[
+  {type:"function",name:"get_house_physics",description:"Read governed House Physics propositions, immutable published versions, and evidence-classification history. Supply as_of only for an explicit historical replay request and use an ISO 8601 timestamp with timezone.",parameters:{type:"object",properties:{query:{type:"string"},as_of:{type:["string","null"]}},required:["query","as_of"],additionalProperties:false},strict:true},
   {type:"function",name:"get_house_state",description:"Read the current canonical house state: operating date, room states, exceptions, guest cases, handovers and current runtime work. Use for questions about what is happening now.",parameters:{type:"object",properties:{},required:[],additionalProperties:false},strict:true},
   {type:"function",name:"get_deeper_house",description:"Read Deeper House interpretation: what House OS understands, what it is doing, recent changes, patterns and active required outcomes.",parameters:{type:"object",properties:{},required:[],additionalProperties:false},strict:true},
   {type:"function",name:"get_three_s",description:"Read the House OS Three S intelligence model: raw Senses, active Signals, enduring Standards, and Requirements linked to Signals. Use when explaining what the house perceives, what evidence currently matters, why it matters, or what expectation governs it.",parameters:{type:"object",properties:{},required:[],additionalProperties:false},strict:true},
@@ -33,8 +35,22 @@ export const atlasToolDefinitions=[
 ] as const;
 
 export const ATLAS_HOUSE_OS_TOOL_NAMES=atlasToolDefinitions.map(tool=>tool.name).filter(name=>name!=="save_private_memory");
+export const atlasReplayToolDefinitions=atlasToolDefinitions.filter(tool=>tool.name==="get_house_physics");
 
-export async function executeAtlasTool(name:string,args:Record<string,unknown>,ownerUserId:string){
+export type AtlasToolExecutionContext={mode?:AtlasPhysicsMode;cutoff?:string|null};
+
+export async function executeAtlasTool(name:string,args:Record<string,unknown>,ownerUserId:string,context:AtlasToolExecutionContext={}){
+  if(name==="get_house_physics"){
+    const {listPhysicsRegistry}=await import("@/server/house-physics-store");
+    const mode=context.mode||"CURRENT",requested=args.as_of;
+    if(mode==="REPLAY"){
+      const cutoff=parseReplayCutoff(context.cutoff);
+      if(requested!==null&&requested!==undefined&&parseReplayCutoff(requested)!==cutoff)throw new Error("Replay tool cutoff does not match the explicit turn cutoff.");
+      return projectAtlasPhysicsRegistry(await listPhysicsRegistry(PROPERTY_ID),{mode,cutoff,query:clean(args.query)});
+    }
+    if(requested!==null&&requested!==undefined&&clean(requested))throw new Error("Historical Physics reads require an explicit replay request in the user message.");
+    return projectAtlasPhysicsRegistry(await listPhysicsRegistry(PROPERTY_ID),{mode:"CURRENT",query:clean(args.query)});
+  }
   if(name==="get_house_state"){
     const runtime=object((await getSharedDocument("house"))?.state);const rooms=object(runtime.rooms);const roomCounts=Object.values(rooms).reduce<Record<string,number>>((acc,value)=>{const key=clean(value)||"UNKNOWN";acc[key]=(acc[key]||0)+1;return acc},{});
     return{property:{id:PROPERTY_ID,name:apapacho.name,bedCount:apapacho.bedCount,privateRoomCount:apapacho.privateRoomCount},operatingDate:runtime.operatingDate||null,roomCounts,exceptions:capped(runtime.exceptions).filter((row:any)=>row?.status!=="RESOLVED"),guestCases:capped(runtime.guestCases).filter((row:any)=>row?.status!=="RESOLVED"),handovers:capped(runtime.handovers,10),runtimeTasks:capped(runtime.tasks).filter((row:any)=>!row?.status||!["VERIFIED"].includes(row.status))};
