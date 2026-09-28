@@ -9,6 +9,21 @@ export type AtlasGovernedReasoning={summary:string;claims:AtlasReasoningClaim[];
 export type AtlasBoundedClaim={id:string;kind:"SCOPE"|"PROPOSITION"|"EVIDENCE"|"TOOL_RESULT";data:unknown};
 export type AtlasDisclosureObligations={contradictingClaimIds:string[];ambiguousClaimIds:string[]};
 export type AtlasEvidenceProvenanceState="ACTIVE"|"CORRECTED"|"SUPERSEDED";
+export type AtlasEpistemicObligation="CURRENT_FACT_ALLOWED"|"NOT_CURRENT_FACT"|"UNCERTAINTY_REQUIRED"|"MISSING_INFORMATION_REQUIRED"|"HISTORICAL_ONLY";
+export type AtlasClaimSupportUse={kind:AtlasReasoningClaimKind;epistemicStatuses:AtlasClaimEpistemicStatus[]};
+export type AtlasClaimSupportEligibility={
+  claimId:string;
+  claimKind:"PROPOSITION"|"EVIDENCE";
+  propertyId:string|null;
+  active:boolean|null;
+  provenanceState:AtlasEvidenceProvenanceState|null;
+  relation:PhysicsEvidenceClassification["relation"]|null;
+  sourceTruthKind:string|null;
+  usableAsCurrentFact:boolean;
+  cutoffValid:boolean;
+  obligations:AtlasEpistemicObligation[];
+  allowedUses:AtlasClaimSupportUse[];
+};
 export type AtlasMaterialConclusionClassification="SUPPORTED"|"BOUNDED_INFERENCE"|"BOUNDED_WITH_UNCERTAINTY"|"CONTESTED";
 
 export type AtlasReasoningProvenance={
@@ -45,6 +60,10 @@ export type AtlasPhysicsEvidenceView={
   provenanceState:AtlasEvidenceProvenanceState;
   usableAsCurrentFact:boolean;
   claimId:string;
+  cutoffValid:true;
+  propertyId:string;
+  obligations:AtlasEpistemicObligation[];
+  allowedUses:AtlasClaimSupportUse[];
 };
 
 export type AtlasPhysicsPropositionView={
@@ -62,6 +81,7 @@ export type AtlasPhysicsProjection={
   replayCutoff:string|null;
   propositions:AtlasPhysicsPropositionView[];
   claims:AtlasBoundedClaim[];
+  claimSupportEligibility:AtlasClaimSupportEligibility[];
   draftsExcluded:true;
   causalConclusion:false;
 };
@@ -84,7 +104,35 @@ export function detectAtlasReplayRequest(message:string){
   return{mode:"REPLAY" as const,cutoff:parseReplayCutoff(timestamp)};
 }
 
-function evidenceAt(classifications:PhysicsEvidenceClassification[],cutoffMs:number){
+function evidenceAllowedUses(input:{active:boolean;concrete:boolean;usableAsCurrentFact:boolean}){
+  if(!input.active)return[
+    ...(input.concrete?[{kind:"FACT" as const,epistemicStatuses:["HISTORICAL" as const]}]:[]),
+    {kind:"UNCERTAINTY" as const,epistemicStatuses:["HISTORICAL" as const]},
+    {kind:"MISSING_INFORMATION" as const,epistemicStatuses:["HISTORICAL" as const]},
+  ];
+  if(input.usableAsCurrentFact)return[
+    {kind:"FACT" as const,epistemicStatuses:["ESTABLISHED" as const]},
+    {kind:"INFERENCE" as const,epistemicStatuses:["BOUNDED_INFERENCE" as const]},
+    {kind:"UNCERTAINTY" as const,epistemicStatuses:["UNKNOWN" as const,"AMBIGUOUS" as const,"NOT_ESTABLISHED" as const]},
+    {kind:"MISSING_INFORMATION" as const,epistemicStatuses:["UNKNOWN" as const,"AMBIGUOUS" as const,"NOT_ESTABLISHED" as const]},
+    {kind:"RECOMMENDATION" as const,epistemicStatuses:["BOUNDED_INFERENCE" as const]},
+  ];
+  return[
+    {kind:"UNCERTAINTY" as const,epistemicStatuses:["UNKNOWN" as const,"AMBIGUOUS" as const,"NOT_ESTABLISHED" as const]},
+    {kind:"MISSING_INFORMATION" as const,epistemicStatuses:["UNKNOWN" as const,"AMBIGUOUS" as const,"NOT_ESTABLISHED" as const]},
+  ];
+}
+
+function evidenceObligations(classification:PhysicsEvidenceClassification,active:boolean,usableAsCurrentFact:boolean):AtlasEpistemicObligation[]{
+  if(!active)return["HISTORICAL_ONLY","NOT_CURRENT_FACT"];
+  if(usableAsCurrentFact)return["CURRENT_FACT_ALLOWED"];
+  const obligations:AtlasEpistemicObligation[]=["NOT_CURRENT_FACT"];
+  if(classification.sourceTruth.kind==="MISSING")obligations.push("MISSING_INFORMATION_REQUIRED");
+  if(classification.sourceTruth.kind==="UNKNOWN"||classification.relation==="AMBIGUOUS")obligations.push("UNCERTAINTY_REQUIRED");
+  return obligations;
+}
+
+export function projectAtlasEvidenceState(classifications:PhysicsEvidenceClassification[],cutoffMs:number){
   const available=classifications.filter(item=>time(item.classifiedAt)<=cutoffMs).sort((a,b)=>time(a.classifiedAt)-time(b.classifiedAt));
   const superseded=new Set(available.map(item=>item.supersedesClassificationId).filter((id):id is string=>Boolean(id)));
   return available.map(classification=>{
@@ -92,8 +140,34 @@ function evidenceAt(classifications:PhysicsEvidenceClassification[],cutoffMs:num
     const provenanceState:AtlasEvidenceProvenanceState=!active?"SUPERSEDED":classification.supersedesClassificationId?"CORRECTED":"ACTIVE";
     const concrete=classification.sourceTruth.kind!=="UNKNOWN"&&classification.sourceTruth.kind!=="MISSING";
     const usableAsCurrentFact=active&&concrete&&(classification.relation==="SUPPORTS"||classification.relation==="CONTRADICTS");
-    return{classification,active,provenanceState,usableAsCurrentFact,claimId:`physics-evidence:${classification.id}`};
+    return{classification,active,provenanceState,usableAsCurrentFact,claimId:`physics-evidence:${classification.id}`,cutoffValid:true as const,propertyId:classification.propertyId,obligations:evidenceObligations(classification,active,usableAsCurrentFact),allowedUses:evidenceAllowedUses({active,concrete,usableAsCurrentFact})};
   });
+}
+
+const propositionAllowedUses:AtlasClaimSupportUse[]=[
+  {kind:"GOVERNED_PHYSICS",epistemicStatuses:["ESTABLISHED","HISTORICAL"]},
+  {kind:"INFERENCE",epistemicStatuses:["BOUNDED_INFERENCE"]},
+  {kind:"UNCERTAINTY",epistemicStatuses:["UNKNOWN","AMBIGUOUS","NOT_ESTABLISHED","HISTORICAL"]},
+  {kind:"MISSING_INFORMATION",epistemicStatuses:["UNKNOWN","AMBIGUOUS","NOT_ESTABLISHED","HISTORICAL"]},
+  {kind:"RECOMMENDATION",epistemicStatuses:["BOUNDED_INFERENCE"]},
+];
+
+export function deriveAtlasClaimSupportEligibility(boundedClaims:AtlasBoundedClaim[]):AtlasClaimSupportEligibility[]{
+  const eligibility:AtlasClaimSupportEligibility[]=[];
+  for(const claim of boundedClaims){
+    const data=record(claim.data);
+    if(claim.kind==="PROPOSITION"){
+      eligibility.push({claimId:claim.id,claimKind:"PROPOSITION",propertyId:stringValue(data?.propertyId)||null,active:null,provenanceState:null,relation:null,sourceTruthKind:null,usableAsCurrentFact:false,cutoffValid:true,obligations:["NOT_CURRENT_FACT"],allowedUses:propositionAllowedUses});
+      continue;
+    }
+    if(claim.kind!=="EVIDENCE"||!data)continue;
+    const active=data.active!==false,provenanceState=(stringValue(data.provenanceState)||(!active?"SUPERSEDED":stringValue(data.supersedesClassificationId)?"CORRECTED":"ACTIVE")) as AtlasEvidenceProvenanceState;
+    const relation=stringValue(data.relation) as PhysicsEvidenceClassification["relation"],sourceTruth=record(data.sourceTruth),sourceTruthKind=stringValue(sourceTruth?.kind),concrete=new Set(["BOOLEAN","NUMBER","TEXT"]).has(sourceTruthKind);
+    const usableAsCurrentFact=data.usableAsCurrentFact===true&&active&&concrete&&(relation==="SUPPORTS"||relation==="CONTRADICTS");
+    const classification={...data,relation,sourceTruth:sourceTruth||{kind:"UNKNOWN"}} as unknown as PhysicsEvidenceClassification;
+    eligibility.push({claimId:claim.id,claimKind:"EVIDENCE",propertyId:stringValue(data.propertyId)||null,active,provenanceState,relation,sourceTruthKind:sourceTruthKind||null,usableAsCurrentFact,cutoffValid:data.cutoffValid!==false,obligations:evidenceObligations(classification,active,usableAsCurrentFact),allowedUses:evidenceAllowedUses({active,concrete,usableAsCurrentFact})});
+  }
+  return eligibility.sort((a,b)=>a.claimId.localeCompare(b.claimId));
 }
 
 export function projectAtlasPhysicsRegistry(entries:PhysicsRegistryEntry[],options:{mode:AtlasPhysicsMode;cutoff?:string|null;now?:string;query?:string}):AtlasPhysicsProjection{
@@ -109,7 +183,7 @@ export function projectAtlasPhysicsRegistry(entries:PhysicsRegistryEntry[],optio
     const selectedVersion=published.at(-1);
     if(!selectedVersion)continue;
     if(query&&!`${entry.propositionId} ${entry.propositionKey} ${selectedVersion.domain} ${selectedVersion.title} ${selectedVersion.statement}`.toLowerCase().includes(query))continue;
-    const evidenceHistory=evidenceAt(entry.classifications.filter(item=>published.some(version=>version.version===item.propositionVersion)),cutoffMs);
+    const evidenceHistory=projectAtlasEvidenceState(entry.classifications.filter(item=>published.some(version=>version.version===item.propositionVersion)),cutoffMs);
     propositions.push({propositionId:entry.propositionId,propositionKey:entry.propositionKey,selectedVersion,publishedVersions:published,evidenceHistory,claimId:`physics:${entry.propositionId}:v${selectedVersion.version}`});
   }
   propositions.sort((a,b)=>a.selectedVersion.title.localeCompare(b.selectedVersion.title));
@@ -117,9 +191,9 @@ export function projectAtlasPhysicsRegistry(entries:PhysicsRegistryEntry[],optio
   const claims:AtlasBoundedClaim[]=[scope];
   for(const proposition of propositions){
     claims.push({id:proposition.claimId,kind:"PROPOSITION",data:proposition.selectedVersion});
-    for(const evidence of proposition.evidenceHistory)claims.push({id:evidence.claimId,kind:"EVIDENCE",data:{...evidence.classification,active:evidence.active,provenanceState:evidence.provenanceState,usableAsCurrentFact:evidence.usableAsCurrentFact}});
+    for(const evidence of proposition.evidenceHistory)claims.push({id:evidence.claimId,kind:"EVIDENCE",data:{...evidence.classification,active:evidence.active,provenanceState:evidence.provenanceState,usableAsCurrentFact:evidence.usableAsCurrentFact,cutoffValid:evidence.cutoffValid}});
   }
-  return{mode:options.mode,asOf,replayCutoff:cutoff,propositions,claims,draftsExcluded:true,causalConclusion:false};
+  return{mode:options.mode,asOf,replayCutoff:cutoff,propositions,claims,claimSupportEligibility:deriveAtlasClaimSupportEligibility(claims),draftsExcluded:true,causalConclusion:false};
 }
 
 function numbers(value:string){return value.match(/-?\d+(?:[.,]\d+)*/g)?.map(item=>item.replace(/,/g,""))||[]}
@@ -154,6 +228,7 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
   if(input.actionExecuted!==false||input.operationalMutation!==false||input.causalConclusion!==false)throw new Error("Atlas governed reasoning crossed a read-only or causal boundary.");
   if(!Array.isArray(input.claims)||!input.claims.length)throw new Error("Atlas governed reasoning requires bounded claims.");
   const available=new Map(boundedClaims.map(claim=>[claim.id,claim]));
+  const supportEligibility=new Map(deriveAtlasClaimSupportEligibility(boundedClaims).map(item=>[item.claimId,item]));
   const kinds=new Set<AtlasReasoningClaimKind>(["FACT","GOVERNED_PHYSICS","INFERENCE","UNCERTAINTY","MISSING_INFORMATION","RECOMMENDATION"]);
   const epistemicStatuses=new Set<AtlasClaimEpistemicStatus>(["ESTABLISHED","BOUNDED_INFERENCE","UNKNOWN","AMBIGUOUS","NOT_ESTABLISHED","HISTORICAL"]);
   let establishedCausalClaim=false,explicitlyUnestablishedCausalClaim=false;
@@ -175,9 +250,15 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
     const unusable=evidenceSources.some(source=>source.usableAsCurrentFact===false||source.active===false||/\"kind\":\"(?:unknown|missing)\"/.test(sourceText(source))||source.relation==="AMBIGUOUS"||source.relation==="NOT_APPLICABLE");
     const historical=epistemicStatus==="HISTORICAL"&&/historical|previously|formerly|at that time|as of/i.test(statement)&&superseded&&!unknown;
     const currentMaterial=kind==="FACT"||kind==="INFERENCE"||kind==="RECOMMENDATION"||kind==="GOVERNED_PHYSICS";
-    if(unknown&&currentMaterial)throw new Error(`Atlas claim ${index+1} converts unknown evidence into fact.`);
-    if(superseded&&currentMaterial&&!historical)throw new Error(`Atlas claim ${index+1} promotes superseded evidence to current fact.`);
-    if(unusable&&currentMaterial&&!historical)throw new Error(`Atlas claim ${index+1} uses evidence that is not usable as a current fact.`);
+    if(unknown&&currentMaterial)throw new Error(`Atlas claim ${index+1} converts unknown evidence into fact; epistemic support eligibility rejects this use.`);
+    if(superseded&&currentMaterial&&!historical)throw new Error(`Atlas claim ${index+1} promotes superseded evidence to current fact; epistemic support eligibility rejects this use.`);
+    if(unusable&&currentMaterial&&!historical)throw new Error(`Atlas claim ${index+1} uses evidence that is not usable as a current fact; epistemic support eligibility rejects this use.`);
+    if(kind==="GOVERNED_PHYSICS"&&!sources.some(source=>source.kind==="PROPOSITION"))throw new Error(`Atlas claim ${index+1} uses GOVERNED_PHYSICS without proposition/version support.`);
+    for(const source of sources){
+      const eligibility=supportEligibility.get(source.id);
+      if(!eligibility)throw new Error(`Atlas claim ${index+1} has no support-eligibility contract for ${source.id}.`);
+      if(!eligibility.allowedUses.some(use=>use.kind===kind&&use.epistemicStatuses.includes(epistemicStatus)))throw new Error(`Atlas claim ${index+1} uses ${source.id} outside its epistemic support eligibility for ${kind}/${epistemicStatus}.`);
+    }
     const causalLanguage=/\b(?:caused|causes|because of|led to|resulted in)\b/i.test(statement);
     const explicitlyNotEstablished=(kind==="UNCERTAINTY"||kind==="MISSING_INFORMATION")&&/not established|not supported|unknown|cannot be established/i.test(statement);
     const causalSupport=sources.some(source=>/causal[_a-z]*\":true/.test(sourceText(source.data)));

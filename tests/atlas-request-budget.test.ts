@@ -33,6 +33,7 @@ const projection={propertyId:"preview-property",propositions:[{duplicate:"omitte
 const causal={kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the result is not established.",supportingClaimIds:[proposition,support]};
 const invalid={summary:"The pattern is supported.",claims:[{kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The proposition applies.",supportingClaimIds:[proposition]},{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The observation is 12.",supportingClaimIds:[support]},causal],limitations:[],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
 const corrected={...invalid,summary:"Support, contradiction and ambiguity keep the pattern unsettled.",claims:[...invalid.claims,{kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"A counterexample contradicts the pattern.",supportingClaimIds:[contradiction]},{kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"Another observation is ambiguous.",supportingClaimIds:[ambiguity]}]};
+const epistemicInvalid={...invalid,claims:[...invalid.claims,{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The ambiguous observation establishes the current condition.",supportingClaimIds:[ambiguity]}]};
 
 function providerResponse(output:unknown[],id="resp",usage?:Record<string,number>){return new Response(JSON.stringify({id,status:"completed",output,usage}),{status:200,headers:{"content-type":"application/json"}})}
 function tool(name:string,id:string){return providerResponse([{type:"function_call",name,arguments:"{}",call_id:id}],`resp-${id}`,{input_tokens:10,output_tokens:2,total_tokens:12})}
@@ -76,6 +77,22 @@ describe("Atlas request budget",()=>{
     expect(mocks.appendMessage).not.toHaveBeenCalledWith("owner","thread-d2","assistant",expect.anything(),expect.anything());
   });
 
+  it("denies repair below twenty seconds for the exact UNKNOWN-as-current-FACT defect",async()=>{
+    let now=0;vi.spyOn(Date,"now").mockImplementation(()=>now);
+    const provider=vi.fn()
+      .mockImplementationOnce(async()=>{now+=1_000;return tool("inspect_learning_candidate_context","inspect")})
+      .mockImplementationOnce(async()=>{now+=1_000;return tool("get_house_physics","physics")})
+      .mockImplementationOnce(async()=>{now+=34_000;return structured(epistemicInvalid,"initial-epistemic")});
+    vi.stubGlobal("fetch",provider);
+
+    const response=await POST(new Request("https://preview.example/api/atlas",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({threadId:"thread-d2",message:prompt})}));
+    const body=await response.json();
+    expect(response.status).toBe(503);
+    expect(body.code).toBe("ATLAS_REPAIR_BUDGET_UNAVAILABLE");
+    expect(provider).toHaveBeenCalledTimes(3);
+    expect((console.warn as ReturnType<typeof vi.fn>).mock.calls.some(call=>call[1]?.validatorCategory==="EPISTEMIC_CONTRACT"&&/epistemic support eligibility/.test(call[1]?.diagnostic||"")&&call[1]?.repairable===true)).toBe(true);
+  });
+
   it("admits exactly one repair on a faster path and records bounded telemetry",async()=>{
     let now=10_000;vi.spyOn(Date,"now").mockImplementation(()=>now);
     const provider=vi.fn()
@@ -92,6 +109,7 @@ describe("Atlas request budget",()=>{
     expect(repair.tools).toEqual([]);expect(repair).not.toHaveProperty("tool_choice");expect(repair.max_output_tokens).toBe(1_800);expect(repair.input).toHaveLength(1);
     expect(JSON.stringify(repair.input).match(/canonicalClaims/g)).toHaveLength(1);
     expect(JSON.stringify(repair.input).match(/disclosureObligations/g)).toHaveLength(1);
+    expect(JSON.stringify(repair.input).match(/claimSupportEligibility/g)).toHaveLength(1);
     expect(JSON.stringify(repair.input).match(/Are we learning something about Comparable night pace/g)).toHaveLength(1);
     expect(JSON.stringify(repair.input)).not.toMatch(/call_id|function_call_output|inspect|physics-provider|private memory|CURRENT SCREEN/i);
     const telemetry=(console.info as ReturnType<typeof vi.fn>).mock.calls.filter(call=>call[0]==="Atlas provider telemetry").map(call=>call[1]);

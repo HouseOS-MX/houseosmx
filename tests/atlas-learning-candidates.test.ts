@@ -63,9 +63,9 @@ describe("Atlas D2 intent and read-only inspection",()=>{
   ])expect(hasExplicitLearningCandidatePersistenceIntent(message),message).toBe(true);
  });
 
- it("resolves exact canonical selectors and retrieves governed support, contradiction, and ambiguity",async()=>{
-  await seedGovernedPhysics();
-  const result=await inspectLearningCandidateContext({query:"comparable",target_proposition_id:propositionId,target_version_id:versionId});
+  it("resolves exact canonical selectors and retrieves governed support, contradiction, and ambiguity",async()=>{
+   const entry=await seedGovernedPhysics();
+   const result=await inspectLearningCandidateContext({query:"comparable",target_proposition_id:propositionId,target_version_id:versionId});
   expect(result).toMatchObject({matchStatus:"MATCHED",resolvedPropositionId:propositionId,resolvedVersionId:versionId,evidencePackageComplete:true,persistenceEligible:true});
   expect(result.publishedPhysics).toHaveLength(1);
   expect(result.publishedPhysics[0].evidence.map(item=>item.classificationId)).toEqual(["classification-support","classification-contradict","classification-ambiguous"]);
@@ -80,9 +80,14 @@ describe("Atlas D2 intent and read-only inspection",()=>{
   expect(result.evidencePolicy).toEqual(expect.objectContaining({privateMemoryAllowed:false,conversationStatementsAllowed:false,atlasStatementsAllowed:false}));
   expect(result.sourceFingerprint).toMatch(/^[a-f0-9]{64}$/);
   expect(result.causalityAllowed).toEqual(["NON_CAUSAL","NOT_ESTABLISHED"]);
-  expect(result.independencePolicy).toContain("not independent");
-  expect(await listLearningCandidates(propertyId)).toEqual([]);
- });
+   expect(result.independencePolicy).toContain("not independent");
+   const c2Projection=projectAtlasPhysicsRegistry([entry],{mode:"CURRENT",now:result.sourceCutoff});
+   const c2Evidence=c2Projection.propositions[0].evidenceHistory.map(item=>({id:item.classification.id,active:item.active,provenanceState:item.provenanceState,usableAsCurrentFact:item.usableAsCurrentFact}));
+   const d2Evidence=result.publishedPhysics[0].evidence.map(item=>({id:item.classificationId,active:item.active,provenanceState:item.provenanceState,usableAsCurrentFact:item.usableAsCurrentFact}));
+   expect(d2Evidence).toEqual(c2Evidence);
+   expect(result.claimSupportEligibility.filter(item=>item.claimKind==="EVIDENCE")).toEqual(c2Projection.claimSupportEligibility.filter(item=>item.claimKind==="EVIDENCE"));
+   expect(await listLearningCandidates(propertyId)).toEqual([]);
+  });
 
  it("resolves a unique exact title inside a long generated query",async()=>{
   await seedGovernedPhysics();

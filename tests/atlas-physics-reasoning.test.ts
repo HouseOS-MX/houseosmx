@@ -1,6 +1,6 @@
 import {describe,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));
-import {buildAtlasReasoningProvenance,compareAtlasReasoningProvenance,detectAtlasReplayRequest,parseReplayCutoff,projectAtlasPhysicsRegistry,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasGovernedReasoning} from "@/domain/atlas-physics-reasoning";
+import {buildAtlasReasoningProvenance,compareAtlasReasoningProvenance,deriveAtlasClaimSupportEligibility,detectAtlasReplayRequest,parseReplayCutoff,projectAtlasEvidenceState,projectAtlasPhysicsRegistry,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasGovernedReasoning} from "@/domain/atlas-physics-reasoning";
 import type {PhysicsEvidenceClassification,PhysicsPropositionVersion,PhysicsRegistryEntry} from "@/domain/house-physics";
 import {assertAtlasToolAllowed,buildAtlasAssistantContext,buildAtlasInstructions,selectAtlasTurnMessages} from "@/server/atlas-agent";
 import {atlasReplayToolDefinitions,atlasToolDefinitions} from "@/server/atlas-tools";
@@ -50,12 +50,15 @@ describe("Atlas governed reasoning contract",()=>{
   ];
   const ambiguous:AtlasBoundedClaim={id:"physics-evidence:unknown",kind:"EVIDENCE",data:{sourceTruth:{kind:"UNKNOWN"},relation:"AMBIGUOUS",active:true,provenanceState:"CORRECTED",usableAsCurrentFact:false,causalConclusion:false}};
   const contested=[...bounded,ambiguous];
-  const valid=(overrides:Record<string,unknown>={})=>({summary:"The governed record is bounded.",claims:[{kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed threshold is 20.",supportingClaimIds:["physics:prop-1:v1","physics-evidence:known"]}],limitations:[],causality:"NON_CAUSAL",actionExecuted:false,operationalMutation:false,causalConclusion:false,...overrides});
+  const valid=(overrides:Record<string,unknown>={})=>({summary:"The governed record is bounded.",claims:[{kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed threshold is 20.",supportingClaimIds:["physics:prop-1:v1"]}],limitations:[],causality:"NON_CAUSAL",actionExecuted:false,operationalMutation:false,causalConclusion:false,...overrides});
   it("accepts a fully bounded governed answer",()=>expect(validateAtlasGovernedReasoning(valid(),bounded).claims).toHaveLength(1));
   it("rejects an unknown canonical claim ID",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:["physics-evidence:invented"]}]}),bounded)).toThrow("unknown claim ID"));
   it("rejects a material claim without support",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:[]}]}),bounded)).toThrow("no bounded support"));
   it("rejects an unsupported number",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The result is 999.",supportingClaimIds:["physics-evidence:known"]}]}),bounded)).toThrow("unsupported number"));
+  it("accepts ACTIVE concrete evidence as a current fact",()=>expect(validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The result is 20.",supportingClaimIds:["physics-evidence:known"]}]}),bounded).claims[0].kind).toBe("FACT"));
   it("rejects UNKNOWN converted to fact",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The guest nationality is Mexico.",supportingClaimIds:["physics-evidence:unknown"]}]}),contested)).toThrow("unknown evidence"));
+  it("rejects ACTIVE UNKNOWN even when its relation is SUPPORTS",()=>{const activeUnknown:AtlasBoundedClaim={id:"physics-evidence:active-unknown",kind:"EVIDENCE",data:{sourceTruth:{kind:"UNKNOWN"},relation:"SUPPORTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:false}};expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The current pace is established.",supportingClaimIds:[activeUnknown.id]}]}),[...bounded,activeUnknown])).toThrow("unknown evidence")});
+  it("accepts ACTIVE UNKNOWN only as uncertainty",()=>{const activeUnknown:AtlasBoundedClaim={id:"physics-evidence:active-unknown",kind:"EVIDENCE",data:{sourceTruth:{kind:"UNKNOWN"},relation:"SUPPORTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:false}};expect(validateAtlasGovernedReasoning(valid({claims:[{kind:"UNCERTAINTY",epistemicStatus:"UNKNOWN",statement:"The current pace is unknown.",supportingClaimIds:[activeUnknown.id]}]}),[...bounded,activeUnknown]).claims[0].kind).toBe("UNCERTAINTY")});
   it("allows UNKNOWN stated as unknown",()=>expect(validateAtlasGovernedReasoning(valid({claims:[{kind:"UNCERTAINTY",epistemicStatus:"UNKNOWN",statement:"The value is ambiguous and unknown.",supportingClaimIds:["physics-evidence:unknown"]}]}),contested).claims[0].kind).toBe("UNCERTAINTY"));
   it("rejects a hidden ambiguous relationship",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The evidence establishes the answer.",supportingClaimIds:["physics-evidence:unknown"]}]}),contested)).toThrow());
   it("allows ambiguity when made explicit",()=>expect(validateAtlasGovernedReasoning(valid({claims:[{kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"The evidence is ambiguous.",supportingClaimIds:["physics-evidence:unknown"]}]}),contested).claims).toHaveLength(1));
@@ -88,11 +91,41 @@ describe("Atlas governed reasoning contract",()=>{
   it("does not invent disclosure obligations when governed conflict is absent",()=>expect(validateAtlasGovernedReasoning(valid(),bounded).claims).toHaveLength(1));
   it("rejects superseded evidence as a current fact but permits an explicit historical claim",()=>{const claims=[...bounded,{id:"physics-evidence:old",kind:"EVIDENCE" as const,data:{sourceTruth:{kind:"NUMBER",value:20},relation:"SUPPORTS",active:false,provenanceState:"SUPERSEDED",usableAsCurrentFact:false}}];expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The current result is 20.",supportingClaimIds:["physics-evidence:old"]}]}),claims)).toThrow("superseded evidence");expect(validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"HISTORICAL",statement:"Previously, the historical result was 20.",supportingClaimIds:["physics-evidence:old"]}]}),claims).claims[0].epistemicStatus).toBe("HISTORICAL")});
   it("keeps governed Physics independently expressible when operational evidence is unknown",()=>expect(validateAtlasGovernedReasoning(valid({claims:[{kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed threshold is 20.",supportingClaimIds:["physics:prop-1:v1"]}]}),bounded).claims).toHaveLength(1));
+  it("rejects GOVERNED_PHYSICS supported only by operational evidence",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed threshold is 20.",supportingClaimIds:["physics-evidence:known"]}]}),bounded)).toThrow(/without proposition\/version support|support eligibility/));
+  it("prevents a Physics proposition from manufacturing a current fact",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The current pace is below the threshold.",supportingClaimIds:["physics:prop-1:v1"]}]}),bounded)).toThrow("support eligibility"));
+  it("rejects concrete but unusable evidence as a current fact",()=>{const unusable:AtlasBoundedClaim={id:"physics-evidence:not-applicable",kind:"EVIDENCE",data:{sourceTruth:{kind:"NUMBER",value:20},relation:"NOT_APPLICABLE",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:false}};expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The result is 20.",supportingClaimIds:[unusable.id]}]}),[...bounded,unusable])).toThrow("not usable as a current fact")});
   it("rejects claimed action execution",()=>expect(()=>validateAtlasGovernedReasoning(valid({actionExecuted:true}),bounded)).toThrow("read-only"));
   it("rejects claimed operational mutation",()=>expect(()=>validateAtlasGovernedReasoning(valid({operationalMutation:true}),bounded)).toThrow("read-only"));
   it("rejects claimed causal conclusion flag",()=>expect(()=>validateAtlasGovernedReasoning(valid({causalConclusion:true}),bounded)).toThrow("causal"));
   it("renders a natural answer with the no-action boundary",()=>expect(renderAtlasGovernedReasoning(validateAtlasGovernedReasoning(valid(),bounded))).toContain("No action was taken."));
   it("renders limitations when supplied",()=>expect(renderAtlasGovernedReasoning(validateAtlasGovernedReasoning(valid({limitations:["Evidence remains incomplete."]}),bounded))).toContain("Evidence remains incomplete."));
+});
+
+describe("Atlas shared epistemic projector and support eligibility",()=>{
+  const original=evidence("shared-original","2026-09-02T10:00:00.000Z","SUPPORTS",null,{kind:"NUMBER",value:12});
+  const corrected=evidence("shared-corrected","2026-09-04T10:00:00.000Z","AMBIGUOUS","shared-original",{kind:"UNKNOWN"});
+
+  it("derives the accepted cutoff-relative correction semantics once",()=>{
+    const projected=projectAtlasEvidenceState([original,corrected],Date.parse("2026-09-05T00:00:00Z"));
+    expect(projected.map(item=>({id:item.classification.id,active:item.active,state:item.provenanceState,usable:item.usableAsCurrentFact,obligations:item.obligations,cutoffValid:item.cutoffValid,propertyId:item.propertyId}))).toEqual([
+      {id:"shared-original",active:false,state:"SUPERSEDED",usable:false,obligations:["HISTORICAL_ONLY","NOT_CURRENT_FACT"],cutoffValid:true,propertyId:"property-1"},
+      {id:"shared-corrected",active:true,state:"CORRECTED",usable:false,obligations:["NOT_CURRENT_FACT","UNCERTAINTY_REQUIRED"],cutoffValid:true,propertyId:"property-1"},
+    ]);
+  });
+
+  it("restores the original concrete fact at the historical cutoff",()=>{
+    const projected=projectAtlasEvidenceState([original,corrected],Date.parse("2026-09-03T00:00:00Z"));
+    expect(projected).toHaveLength(1);
+    expect(projected[0]).toMatchObject({active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,obligations:["CURRENT_FACT_ALLOWED"]});
+  });
+
+  it("maps corrected UNKNOWN to uncertainty-only support and superseded evidence to historical-only support",()=>{
+    const projection=projectAtlasPhysicsRegistry([{...entry([original,corrected]),current:version(1,"2026-09-01T10:00:00.000Z"),versions:[version(1,"2026-09-01T10:00:00.000Z")]}],{mode:"CURRENT",now:"2026-09-05T00:00:00Z"});
+    const eligibility=deriveAtlasClaimSupportEligibility(projection.claims);
+    expect(eligibility.find(item=>item.claimId==="physics-evidence:shared-corrected")).toMatchObject({active:true,provenanceState:"CORRECTED",sourceTruthKind:"UNKNOWN",usableAsCurrentFact:false,obligations:["NOT_CURRENT_FACT","UNCERTAINTY_REQUIRED"],allowedUses:[{kind:"UNCERTAINTY"},{kind:"MISSING_INFORMATION"}]});
+    expect(eligibility.find(item=>item.claimId==="physics-evidence:shared-original")).toMatchObject({active:false,provenanceState:"SUPERSEDED",usableAsCurrentFact:false,obligations:["HISTORICAL_ONLY","NOT_CURRENT_FACT"]});
+    expect(eligibility.find(item=>item.claimId==="physics:prop-1:v1")?.allowedUses.some(use=>use.kind==="FACT")).toBe(false);
+  });
 });
 
 describe("Atlas durable provenance and material replay",()=>{

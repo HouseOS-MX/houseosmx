@@ -16,6 +16,7 @@ vi.mock("@/server/atlas-tools",()=>({
 }));
 
 import {ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,runAtlasTurn} from "@/server/atlas-agent";
+import {deriveAtlasClaimSupportEligibility,type AtlasBoundedClaim} from "@/domain/atlas-physics-reasoning";
 
 function response(output:unknown[]){return new Response(JSON.stringify({id:crypto.randomUUID(),status:"completed",output}),{status:200,headers:{"content-type":"application/json"}})}
 function call(name:string,id:string,args:Record<string,unknown>={}){return response([{type:"function_call",name,arguments:JSON.stringify(args),call_id:id}])}
@@ -177,9 +178,10 @@ describe("Atlas D2 conversational gate",()=>{
    {id:activeAmbiguity,kind:"EVIDENCE",data:{id:"ambiguity-current",propositionId:"prop-max",propositionVersion:2,relation:"AMBIGUOUS",active:true,provenanceState:"CORRECTED",usableAsCurrentFact:false,sourceTruth:{kind:"UNKNOWN"}}},
    {id:historicalAmbiguity,kind:"EVIDENCE",data:{id:"ambiguity-history",propositionId:"prop-max",propositionVersion:2,relation:"AMBIGUOUS",active:false,provenanceState:"SUPERSEDED",usableAsCurrentFact:false,sourceTruth:{kind:"NUMBER",value:10}}},
   ];
+  const claimSupportEligibility=deriveAtlasClaimSupportEligibility(claims);
   const scope={id:"physics-scope:current:2026-09-28T12:00:00.000Z",kind:"SCOPE",data:{mode:"CURRENT",asOf:"2026-09-28T12:00:00.000Z"}};
-  const inspection={propertyId:"8335835769864192",matchStatus:"MATCHED",resolvedPropositionId:"prop-max",resolvedVersionId:"version-max",evidencePackageComplete:true,persistenceEligible:true,sourceCutoff:"2026-09-28T12:00:00.000Z",sourceFingerprint:"maximum-d2",causalityAllowed:["NON_CAUSAL","NOT_ESTABLISHED"],independencePolicy:"Independence is not established.",claims};
-  const projection={propertyId:"8335835769864192",claims:[scope,...claims]};
+  const inspection={propertyId:"8335835769864192",matchStatus:"MATCHED",resolvedPropositionId:"prop-max",resolvedVersionId:"version-max",evidencePackageComplete:true,persistenceEligible:true,sourceCutoff:"2026-09-28T12:00:00.000Z",sourceFingerprint:"maximum-d2",causalityAllowed:["NON_CAUSAL","NOT_ESTABLISHED"],independencePolicy:"Independence is not established.",claims,claimSupportEligibility};
+  const projection={propertyId:"8335835769864192",claims:[scope,...claims],claimSupportEligibility};
   const compact={summary:"Governed support exists, but contradiction and ambiguity keep the pattern unsettled.",claims:[
    {kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed proposition warrants bounded review.",supportingClaimIds:[proposition]},
    {kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Two governed observations support the pattern.",supportingClaimIds:[support1,support2]},
@@ -201,6 +203,7 @@ describe("Atlas D2 conversational gate",()=>{
 
   const result=await runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
 
+  expect(result.repair).toBeUndefined();
   expect(result.provenance?.supportingBoundedClaimIds).toEqual(expect.arrayContaining([proposition,support1,support2,contradiction,activeAmbiguity,historicalAmbiguity]));
   expect(result.answer).toContain("One active correction remains ambiguous");
   expect(result.answer).toContain("previous ambiguous observation remains historical");
@@ -209,6 +212,51 @@ describe("Atlas D2 conversational gate",()=>{
   expect(result.answer).toContain("Observation independence is not established");
   expect(result.answer).toContain("Whether staff performance caused the pattern is not established");
   expect(requestBodies(provider)[2].max_output_tokens).toBe(ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS);
+  expect(JSON.stringify(requestBodies(provider)[2].input)).toContain("claimSupportEligibility");
   expect(conservativeTokenEstimate).toBeLessThanOrEqual(Math.floor(ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS*.65));
+ });
+
+ it("rejects hosted claim 5 as FACT, then repairs it from the frozen shared eligibility map",async()=>{
+  const prompt="Analyze Comparable night pace with support, contradiction, the corrected ambiguity, history, and the causal boundary. Do not persist or take action.";
+  const proposition="physics:d2000000-0000-4000-8000-000000000012:v1",support1="physics-evidence:d2000000-0000-4000-8000-000000000021",support2="physics-evidence:d2000000-0000-4000-8000-000000000022",contradiction="physics-evidence:d2000000-0000-4000-8000-000000000023",historical="physics-evidence:d2000000-0000-4000-8000-000000000024",correctedUnknown="physics-evidence:d2000000-0000-4000-8000-000000000025";
+  const claims:AtlasBoundedClaim[]=[
+   {id:proposition,kind:"PROPOSITION",data:{id:"d2000000-0000-4000-8000-000000000011",propertyId:"8335835769864192",propositionId:"d2000000-0000-4000-8000-000000000012",version:1,statement:"Comparable verified low-pace nights warrant bounded review.",causalConclusion:false}},
+   {id:support1,kind:"EVIDENCE",data:{id:"d2000000-0000-4000-8000-000000000021",propertyId:"8335835769864192",propositionId:"d2000000-0000-4000-8000-000000000012",propositionVersion:1,relation:"SUPPORTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:12}}},
+   {id:support2,kind:"EVIDENCE",data:{id:"d2000000-0000-4000-8000-000000000022",propertyId:"8335835769864192",propositionId:"d2000000-0000-4000-8000-000000000012",propositionVersion:1,relation:"SUPPORTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:14}}},
+   {id:contradiction,kind:"EVIDENCE",data:{id:"d2000000-0000-4000-8000-000000000023",propertyId:"8335835769864192",propositionId:"d2000000-0000-4000-8000-000000000012",propositionVersion:1,relation:"CONTRADICTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:8}}},
+   {id:historical,kind:"EVIDENCE",data:{id:"d2000000-0000-4000-8000-000000000024",propertyId:"8335835769864192",propositionId:"d2000000-0000-4000-8000-000000000012",propositionVersion:1,relation:"AMBIGUOUS",active:false,provenanceState:"SUPERSEDED",usableAsCurrentFact:false,sourceTruth:{kind:"TEXT",value:"initially treated as comparable"}}},
+   {id:correctedUnknown,kind:"EVIDENCE",data:{id:"d2000000-0000-4000-8000-000000000025",propertyId:"8335835769864192",propositionId:"d2000000-0000-4000-8000-000000000012",propositionVersion:1,relation:"AMBIGUOUS",active:true,provenanceState:"CORRECTED",usableAsCurrentFact:false,supersedesClassificationId:"d2000000-0000-4000-8000-000000000024",sourceTruth:{kind:"UNKNOWN"}}},
+  ];
+  const claimSupportEligibility=deriveAtlasClaimSupportEligibility(claims),scope={id:"physics-scope:current:2026-09-28T18:05:00.000Z",kind:"SCOPE",data:{mode:"CURRENT",asOf:"2026-09-28T18:05:00.000Z"}};
+  const inspection={propertyId:"8335835769864192",matchStatus:"MATCHED",resolvedPropositionId:"d2000000-0000-4000-8000-000000000012",resolvedVersionId:"d2000000-0000-4000-8000-000000000011",evidencePackageComplete:true,persistenceEligible:true,sourceCutoff:"2026-09-28T18:05:00.000Z",sourceFingerprint:"hosted-claim-5",causalityAllowed:["NON_CAUSAL","NOT_ESTABLISHED"],independencePolicy:"Independence is not established.",claims,claimSupportEligibility};
+  const projection={propertyId:"8335835769864192",claims:[scope,...claims],claimSupportEligibility};
+  const common=[
+   {kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed proposition warrants bounded review.",supportingClaimIds:[proposition]},
+   {kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Two governed observations are 12 and 14.",supportingClaimIds:[support1,support2]},
+   {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"A governed counterexample of 8 contradicts the possible pattern.",supportingClaimIds:[contradiction]},
+  ];
+  const ending=[
+   {kind:"UNCERTAINTY",epistemicStatus:"HISTORICAL",statement:"The previous ambiguous classification remains historical.",supportingClaimIds:[historical]},
+   {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the pattern is not established.",supportingClaimIds:[proposition,support1]},
+  ];
+  const invalid={summary:"Support exists, but the governed pattern remains contested.",claims:[...common,{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The corrected observation establishes the current condition.",supportingClaimIds:[correctedUnknown]},...ending],limitations:["The corrected source truth is unknown."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+  const corrected={...invalid,claims:[...common,{kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"The active corrected observation is ambiguous and its current truth is unknown.",supportingClaimIds:[correctedUnknown]},...ending]};
+  mocks.listMessages.mockResolvedValue([{role:"user",content:prompt}]);
+  mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?inspection:projection);
+  const warning=vi.spyOn(console,"warn").mockImplementation(()=>undefined);
+  const provider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-claim-5")).mockResolvedValueOnce(call("get_house_physics","physics-claim-5")).mockResolvedValueOnce(structured(invalid)).mockResolvedValueOnce(structured(corrected));
+  vi.stubGlobal("fetch",provider);
+
+  const result=await runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
+
+  expect(result.repair).toEqual({attempted:true,category:"EPISTEMIC_CONTRACT",passed:true});
+  expect(provider).toHaveBeenCalledTimes(4);
+  expect(result.answer).toContain("active corrected observation is ambiguous");
+  const bodies=requestBodies(provider),initialInput=JSON.stringify(bodies[2].input),repairBasis=String(bodies[3].input[0].content);
+  expect(initialInput).toContain("claimSupportEligibility");
+  expect(initialInput).toContain(correctedUnknown);
+  expect(repairBasis).toContain('"obligations":["NOT_CURRENT_FACT","UNCERTAINTY_REQUIRED"]');
+  expect(repairBasis).toContain('"allowedUses":[{"kind":"UNCERTAINTY"');
+  expect(warning.mock.calls.some(call=>call[1]?.validatorCategory==="EPISTEMIC_CONTRACT"&&/epistemic support eligibility/.test(call[1]?.diagnostic||""))).toBe(true);
  });
 });

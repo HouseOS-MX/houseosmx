@@ -1,7 +1,7 @@
 import {getAtlasOpenAIKey} from "@/server/atlas-openai";
 import {atlasLearningCandidatePersistenceToolDefinitions,atlasReplayToolDefinitions,atlasToolDefinitions,executeAtlasTool} from "@/server/atlas-tools";
 import {listAtlasMemories,listAtlasMessages,logAtlasTool} from "@/server/atlas-store";
-import {buildAtlasReasoningProvenance,deriveAtlasDisclosureObligations,detectAtlasReplayRequest,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasPhysicsMode,type AtlasReasoningProvenance} from "@/domain/atlas-physics-reasoning";
+import {buildAtlasReasoningProvenance,deriveAtlasClaimSupportEligibility,deriveAtlasDisclosureObligations,detectAtlasReplayRequest,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasPhysicsMode,type AtlasReasoningProvenance} from "@/domain/atlas-physics-reasoning";
 import {hasExplicitLearningCandidatePersistenceIntent,isLearningCandidateRequest} from "@/server/atlas-learning-candidates";
 
 export type AtlasScreenContext={pathname?:string;pageTitle?:string;selectedEntityType?:string;selectedEntityId?:string};
@@ -65,7 +65,7 @@ const reasoningClaimKinds=["FACT","GOVERNED_PHYSICS","INFERENCE","UNCERTAINTY","
 const reasoningEpistemicStatuses=["ESTABLISHED","BOUNDED_INFERENCE","UNKNOWN","AMBIGUOUS","NOT_ESTABLISHED","HISTORICAL"] as const;
 const reasoningCausality=["NON_CAUSAL","NOT_ESTABLISHED","ESTABLISHED"] as const;
 const canonicalSupportPattern=/^(?:physics:[^\s:]+:v\d+|physics-evidence:[^\s:]+)$/;
-const governedSchema={type:"object",properties:{summary:{type:"string"},claims:{type:"array",items:{type:"object",properties:{kind:{type:"string",enum:reasoningClaimKinds},epistemicStatus:{type:"string",enum:reasoningEpistemicStatuses},statement:{type:"string"},supportingClaimIds:{type:"array",items:{type:"string",pattern:canonicalSupportPattern.source}}},required:["kind","epistemicStatus","statement","supportingClaimIds"],additionalProperties:false}},limitations:{type:"array",items:{type:"string"}},causality:{type:"string",enum:reasoningCausality},actionExecuted:{type:"boolean",const:false},operationalMutation:{type:"boolean",const:false},causalConclusion:{type:"boolean",const:false}},required:["summary","claims","limitations","causality","actionExecuted","operationalMutation","causalConclusion"],additionalProperties:false};
+const governedSchema={type:"object",properties:{summary:{type:"string"},claims:{type:"array",items:{type:"object",properties:{kind:{type:"string",enum:reasoningClaimKinds,description:"Reasoning role; every support ID must allow this role in claimSupportEligibility."},epistemicStatus:{type:"string",enum:reasoningEpistemicStatuses,description:"Epistemic status allowed by every cited support ID."},statement:{type:"string"},supportingClaimIds:{type:"array",description:"Canonical IDs whose allowedUses permit this claim kind and epistemic status.",items:{type:"string",pattern:canonicalSupportPattern.source}}},required:["kind","epistemicStatus","statement","supportingClaimIds"],additionalProperties:false}},limitations:{type:"array",items:{type:"string"}},causality:{type:"string",enum:reasoningCausality},actionExecuted:{type:"boolean",const:false},operationalMutation:{type:"boolean",const:false},causalConclusion:{type:"boolean",const:false}},required:["summary","claims","limitations","causality","actionExecuted","operationalMutation","causalConclusion"],additionalProperties:false};
 
 export function assertAtlasToolAllowed(name:string,context:AtlasTurnContext){
   if(context.mode==="REPLAY"&&name!=="get_house_physics")throw new Error(`Tool ${name} is unavailable during time-T replay.`);
@@ -102,6 +102,7 @@ BOUNDARIES
 - ACTIVE UNKNOWN or MISSING evidence is not usable as a fact. An active AMBIGUOUS correction may withdraw a formerly established fact. When that happens, do not repeat the old value as current truth; emit UNCERTAINTY or MISSING_INFORMATION and explain that the earlier value remains historical when relevant.
 - Use usableAsCurrentFact exactly as supplied. A current FACT may cite evidence only when usableAsCurrentFact is true. Do not infer usability merely from active true.
 - Cite a GOVERNED_PHYSICS proposition/version independently. Uncertain operational evidence does not erase the proposition, but it may prevent applying the proposition to produce a factual outcome.
+- Follow claimSupportEligibility from tool output before generation. Use each support ID only for a listed allowedUse and obey its obligations; NOT_CURRENT_FACT and HISTORICAL_ONLY prohibit current FACT, while UNCERTAINTY_REQUIRED or MISSING_INFORMATION_REQUIRED must remain explicit. Physics conditions never substitute for missing current facts.
 - Prefer concise executive reasoning. Explain why something matters, not merely what a dashboard says.
 - When discussing a Requirement, preserve its exact published Standard/version and policy snapshot if one exists.
 - Never claim an action was taken unless a tool result proves it.
@@ -123,7 +124,7 @@ ${turn.mode==="REPLAY"?"This is immutable time-T replay. Use only get_house_phys
 
 GOVERNED PHYSICS OUTPUT
 After using get_house_physics, return the required structured object. Optimize for precision, completeness and compactness rather than prose quality. Use one concise sentence per material claim and one concise summary sentence. Combine evidence that supports the same obligation when its canonical IDs remain cited, but preserve separate material contradiction, active ambiguity, superseded history, missing-information, counterexample, alternative-explanation, confounder/bias, independence, causality and recommendation obligations. Do not repeat the same narrative across summary, claims, recommendation and limitations. Canonical IDs and the claim graph carry provenance, so do not restate evidence descriptions unnecessarily. Every claim must carry supportingClaimIds from tool output. Include the required causality classification. actionExecuted, operationalMutation and causalConclusion must all be false.
-Before returning, apply this checklist: use FACT only for ACTIVE evidence whose usableAsCurrentFact is true; never use UNKNOWN, MISSING, AMBIGUOUS, SUPERSEDED or inactive evidence as a current FACT; disclose every contradiction and ambiguity; keep unavailable current truth explicit as uncertainty; and cite only canonical physics:*:vN or physics-evidence:* support IDs returned by the tools.
+Before returning, apply this checklist: obey claimSupportEligibility for every supportingClaimId; use FACT only for ACTIVE evidence whose usableAsCurrentFact is true; use GOVERNED_PHYSICS only with proposition/version support; never use UNKNOWN, MISSING, AMBIGUOUS, SUPERSEDED or inactive evidence as a current FACT; disclose every contradiction and ambiguity; keep unavailable current truth explicit as uncertainty; and cite only canonical physics:*:vN or physics-evidence:* support IDs returned by the tools.
 
 CURRENT SCREEN
 ${turn.mode==="REPLAY"?"Withheld during replay.":`Path: ${screen.pathname||"unknown"}\nPage title: ${screen.pageTitle||"House OS"}\nSelected entity: ${screen.selectedEntityType||"none"}${screen.selectedEntityId?` · ${screen.selectedEntityId}`:""}`}
@@ -240,7 +241,7 @@ function isCausalityContractDefect(error:unknown){
 }
 
 function isEpistemicContractDefect(error:unknown){
-  return error instanceof Error&&/converts unknown evidence into fact|promotes superseded evidence to current fact|not usable as a current fact|invalid epistemic status/i.test(error.message);
+  return error instanceof Error&&/converts unknown evidence into fact|promotes superseded evidence to current fact|not usable as a current fact|invalid epistemic status|epistemic support eligibility|without proposition\/version support|support-eligibility contract/i.test(error.message);
 }
 
 function isConflictDisclosureDefect(error:unknown){
@@ -311,6 +312,7 @@ function canonicalRepairBasis(input:{userRequest:string;turn:AtlasTurnContext;cl
     causalityBoundary:learning?.causalityAllowed||["NON_CAUSAL","NOT_ESTABLISHED","ESTABLISHED"],
     independenceBoundary:learning?.independencePolicy||null,
     disclosureObligations:deriveAtlasDisclosureObligations(claims),
+    claimSupportEligibility:deriveAtlasClaimSupportEligibility(claims),
     canonicalClaims:claims,
   }));
 }
@@ -319,7 +321,7 @@ function canonicalRepairSystemInstructions(){return `You are repairing one rejec
 Use only the frozen canonical reasoning basis in the request. It is the complete evidentiary boundary.
 Do not use private memory, screen context, conversation history, provider metadata or prior tool transcripts as evidence.
 Do not call tools, retrieve data, persist anything, take action or mutate operations.
-Return only the required structured governed-reasoning object. Preserve the supplied property, cutoff, proposition, version, evidence set, source fingerprint, causality boundary and disclosure obligations.`}
+Return only the required structured governed-reasoning object. Preserve the supplied property, cutoff, proposition, version, evidence set, source fingerprint, causality boundary, disclosure obligations and claim-support eligibility map.`}
 
 function compactToolResult(name:string,result:unknown,previousClaimIds:Set<string>){
   const row=object(result);if(!row)return result;
@@ -329,8 +331,9 @@ function compactToolResult(name:string,result:unknown,previousClaimIds:Set<strin
   }
   if(name==="get_house_physics"){
     const claims=Array.isArray(row.claims)?row.claims as AtlasBoundedClaim[]:[];
-    const {propositions:_propositions,...compact}=row;
-    return{...compact,canonicalClaimIds:claims.map(claim=>claim.id),claims:claims.filter(claim=>!previousClaimIds.has(claim.id))};
+    const eligibility=Array.isArray(row.claimSupportEligibility)?row.claimSupportEligibility.filter(item=>{const value=object(item);return typeof value?.claimId==="string"&&!previousClaimIds.has(value.claimId)}):[];
+    const {propositions:_propositions,claimSupportEligibility:_claimSupportEligibility,...compact}=row;
+    return{...compact,canonicalClaimIds:claims.map(claim=>claim.id),claims:claims.filter(claim=>!previousClaimIds.has(claim.id)),claimSupportEligibility:eligibility};
   }
   return result;
 }
