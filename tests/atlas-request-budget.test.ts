@@ -17,8 +17,8 @@ vi.mock("@/server/atlas-tools",()=>(
   }
 ));
 
-import {ATLAS_FINAL_RESPONSE_RESERVE_MS,ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,ATLAS_MIN_SAFE_REPAIR_BUDGET_MS,AtlasDeadlineError,createAtlasRequestBudget,runAtlasTurn} from "@/server/atlas-agent";
-import {POST} from "@/app/api/atlas/route";
+import {ATLAS_FINAL_RESPONSE_RESERVE_MS,ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,ATLAS_INTERNAL_REQUEST_BUDGET_MS,ATLAS_MIN_SAFE_REPAIR_BUDGET_MS,ATLAS_PLATFORM_CEILING_MS,ATLAS_PROVIDER_RETURN_RESERVE_MS,ATLAS_REPAIR_MAX_OUTPUT_TOKENS,AtlasDeadlineError,createAtlasRequestBudget,runAtlasTurn} from "@/server/atlas-agent";
+import {POST,maxDuration} from "@/app/api/atlas/route";
 
 const prompt="Are we learning something about Comparable night pace, and what argues against it? Do not save, submit, persist, record, create, or propose a Learning Candidate.";
 const proposition="physics:prop-d2:v1",support="physics-evidence:support-1",contradiction="physics-evidence:contradict-1",ambiguity="physics-evidence:ambiguous-1";
@@ -51,19 +51,25 @@ beforeEach(()=>{
 afterEach(()=>vi.useRealTimers());
 
 describe("Atlas request budget",()=>{
-  it("reserves five seconds below the platform ceiling",()=>{
+  it("derives an eighty-five second deadline with both response reserves intact",()=>{
     const budget=createAtlasRequestBudget(1_000,"invocation-budget");
+    expect(maxDuration).toBe(90);
+    expect(ATLAS_PLATFORM_CEILING_MS).toBe(90_000);
+    expect(ATLAS_INTERNAL_REQUEST_BUDGET_MS).toBe(85_000);
     expect(ATLAS_FINAL_RESPONSE_RESERVE_MS).toBe(5_000);
-    expect(budget.deadlineAtMs).toBe(56_000);
+    expect(ATLAS_PROVIDER_RETURN_RESERVE_MS).toBe(1_000);
+    expect(budget.deadlineAtMs).toBe(86_000);
     expect(ATLAS_MIN_SAFE_REPAIR_BUDGET_MS).toBe(20_000);
+    expect(ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS).toBe(3_400);
+    expect(ATLAS_REPAIR_MAX_OUTPUT_TOKENS).toBe(1_800);
   });
 
-  it("refuses the unsafe fourth call and returns a governed error instead of a platform 504",async()=>{
+  it("refuses a pathological fourth call and returns a governed error instead of a platform 504",async()=>{
     let now=0;vi.spyOn(Date,"now").mockImplementation(()=>now);
     const provider=vi.fn()
       .mockImplementationOnce(async()=>{now+=3_500;return tool("inspect_learning_candidate_context","inspect")})
       .mockImplementationOnce(async()=>{now+=2_600;return tool("get_house_physics","physics")})
-      .mockImplementationOnce(async()=>{now+=32_000;return structured(invalid,"initial")})
+      .mockImplementationOnce(async()=>{now+=60_000;return structured(invalid,"initial")})
       .mockImplementationOnce(async()=>{now+=16_000;return structured(corrected,"repair")});
     vi.stubGlobal("fetch",provider);
 
@@ -77,12 +83,28 @@ describe("Atlas request budget",()=>{
     expect(mocks.appendMessage).not.toHaveBeenCalledWith("owner","thread-d2","assistant",expect.anything(),expect.anything());
   });
 
+  it("fits the observed hosted timeline plus one bounded repair inside the new envelope",async()=>{
+    let now=4_000;vi.spyOn(Date,"now").mockImplementation(()=>now);
+    const provider=vi.fn()
+      .mockImplementationOnce(async()=>{now+=3_883;return tool("inspect_learning_candidate_context","inspect")})
+      .mockImplementationOnce(async()=>{now+=1_945;return tool("get_house_physics","physics")})
+      .mockImplementationOnce(async()=>{now+=25_281;return structured(invalid,"initial")})
+      .mockImplementationOnce(async()=>{now+=25_000;return structured(corrected,"repair")});
+    vi.stubGlobal("fetch",provider);
+
+    const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},requestBudget:createAtlasRequestBudget(0,"invocation-observed")});
+    expect(result.repair).toEqual({attempted:true,category:"CONFLICT_DISCLOSURE",passed:true});
+    expect(provider).toHaveBeenCalledTimes(4);
+    expect(now).toBe(60_109);
+    expect(ATLAS_INTERNAL_REQUEST_BUDGET_MS-now).toBe(24_891);
+  });
+
   it("denies repair below twenty seconds for the exact UNKNOWN-as-current-FACT defect",async()=>{
     let now=0;vi.spyOn(Date,"now").mockImplementation(()=>now);
     const provider=vi.fn()
       .mockImplementationOnce(async()=>{now+=1_000;return tool("inspect_learning_candidate_context","inspect")})
       .mockImplementationOnce(async()=>{now+=1_000;return tool("get_house_physics","physics")})
-      .mockImplementationOnce(async()=>{now+=34_000;return structured(epistemicInvalid,"initial-epistemic")});
+      .mockImplementationOnce(async()=>{now+=64_000;return structured(epistemicInvalid,"initial-epistemic")});
     vi.stubGlobal("fetch",provider);
 
     const response=await POST(new Request("https://preview.example/api/atlas",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({threadId:"thread-d2",message:prompt})}));

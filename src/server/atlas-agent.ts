@@ -12,7 +12,7 @@ export type AtlasReasoningRepair={attempted:true;category:AtlasRepairCategory;pa
 export type AtlasTurnResult={answer:string;model:string;mode:AtlasPhysicsMode;provenance:AtlasReasoningProvenance|null;repair?:AtlasReasoningRepair};
 export type AtlasRequestBudget={invocationId:string;startedAtMs:number;deadlineAtMs:number;finalResponseReserveMs:number};
 
-export const ATLAS_PLATFORM_CEILING_MS=60_000;
+export const ATLAS_PLATFORM_CEILING_MS=90_000;
 export const ATLAS_FINAL_RESPONSE_RESERVE_MS=5_000;
 export const ATLAS_INTERNAL_REQUEST_BUDGET_MS=ATLAS_PLATFORM_CEILING_MS-ATLAS_FINAL_RESPONSE_RESERVE_MS;
 export const ATLAS_PROVIDER_RETURN_RESERVE_MS=1_000;

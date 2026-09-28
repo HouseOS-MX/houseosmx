@@ -5,7 +5,7 @@ import {AtlasDeadlineError,AtlasProviderOutputError,AtlasStructuredOutputError,b
 import {userHasPermissionResolved} from "@/server/access-control";
 
 export const runtime="nodejs";
-export const maxDuration=60;
+export const maxDuration=90;
 
 const text=(value:unknown,limit:number)=>typeof value==="string"?value.trim().slice(0,limit):"";
 const safeScreen=(value:unknown):AtlasScreenContext=>{const row=value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{};return{pathname:text(row.pathname,300),pageTitle:text(row.pageTitle,200),selectedEntityType:text(row.selectedEntityType,80),selectedEntityId:text(row.selectedEntityId,200)}};
