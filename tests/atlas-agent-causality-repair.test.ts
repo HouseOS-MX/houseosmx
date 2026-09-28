@@ -1,4 +1,5 @@
 import {beforeEach,describe,expect,it,vi} from "vitest";
+vi.mock("server-only",()=>({}));
 
 const mocks=vi.hoisted(()=>({
   getKey:vi.fn(),
@@ -16,10 +17,12 @@ const mocks=vi.hoisted(()=>({
 
 vi.mock("@/server/atlas-openai",()=>({getAtlasOpenAIKey:mocks.getKey,atlasProviderConfigured:mocks.providerConfigured}));
 vi.mock("@/server/atlas-auth",()=>({currentAtlasUser:mocks.currentUser,atlasUnauthorized:()=>Response.json({ok:false},{status:401})}));
+vi.mock("@/server/access-control",()=>({userHasPermissionResolved:async()=>true}));
 vi.mock("@/server/atlas-store",()=>({listAtlasMessages:mocks.listMessages,listAtlasMemories:mocks.listMemories,logAtlasTool:mocks.logTool,appendAtlasMessage:mocks.appendMessage,createAtlasThread:mocks.createThread,getAtlasThread:mocks.getThread,listAtlasThreads:mocks.listThreads}));
 vi.mock("@/server/atlas-tools",()=>({
   atlasReplayToolDefinitions:[{type:"function",name:"get_house_physics",description:"Read governed Physics",parameters:{type:"object",properties:{},additionalProperties:true}}],
   atlasToolDefinitions:[{type:"function",name:"get_house_physics",description:"Read governed Physics",parameters:{type:"object",properties:{},additionalProperties:true}}],
+  atlasLearningCandidatePersistenceToolDefinitions:[{type:"function",name:"propose_physics_learning_candidate",description:"Propose candidate",parameters:{type:"object",properties:{},additionalProperties:true}}],
   executeAtlasTool:mocks.executeTool,
 }));
 

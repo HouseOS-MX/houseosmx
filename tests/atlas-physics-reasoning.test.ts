@@ -1,4 +1,5 @@
-import {describe,expect,it} from "vitest";
+import {describe,expect,it,vi} from "vitest";
+vi.mock("server-only",()=>({}));
 import {buildAtlasReasoningProvenance,compareAtlasReasoningProvenance,detectAtlasReplayRequest,parseReplayCutoff,projectAtlasPhysicsRegistry,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasGovernedReasoning} from "@/domain/atlas-physics-reasoning";
 import type {PhysicsEvidenceClassification,PhysicsPropositionVersion,PhysicsRegistryEntry} from "@/domain/house-physics";
 import {assertAtlasToolAllowed,buildAtlasAssistantContext,buildAtlasInstructions,selectAtlasTurnMessages} from "@/server/atlas-agent";

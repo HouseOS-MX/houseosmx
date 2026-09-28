@@ -7,6 +7,7 @@ import {getRequirementById,listAllRequirements,listOperationalEvents} from "@/se
 import {listAtlasMemories,saveAtlasMemory,type AtlasMemory} from "@/server/atlas-store";
 import {getThreeSOverview} from "@/server/three-s-read";
 import {parseReplayCutoff,projectAtlasPhysicsRegistry,type AtlasPhysicsMode} from "@/domain/atlas-physics-reasoning";
+import {inspectLearningCandidateContext,proposePhysicsLearningCandidateFromAtlas,type AtlasLearningCandidateContext} from "@/server/atlas-learning-candidates";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const object=(value:unknown)=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,any>:{};
@@ -15,6 +16,7 @@ const capped=(value:unknown,limit=80)=>Array.isArray(value)?value.slice(0,limit)
 
 export const atlasToolDefinitions=[
   {type:"function",name:"get_house_physics",description:"Read governed House Physics propositions, immutable published versions, and evidence-classification history. Supply as_of only for an explicit historical replay request and use an ISO 8601 timestamp with timezone.",parameters:{type:"object",properties:{query:{type:"string"},as_of:{type:["string","null"]}},required:["query","as_of"],additionalProperties:false},strict:true},
+  {type:"function",name:"inspect_learning_candidate_context",description:"Read published governed Physics, canonical evidence classifications, and equivalent open Learning Candidates for one bounded hypothesis. This never creates a candidate or changes Physics.",parameters:{type:"object",properties:{query:{type:"string"},target_proposition_id:{type:["string","null"]},target_version_id:{type:["string","null"]}},required:["query","target_proposition_id","target_version_id"],additionalProperties:false},strict:true},
   {type:"function",name:"get_house_state",description:"Read the current canonical house state: operating date, room states, exceptions, guest cases, handovers and current runtime work. Use for questions about what is happening now.",parameters:{type:"object",properties:{},required:[],additionalProperties:false},strict:true},
   {type:"function",name:"get_deeper_house",description:"Read Deeper House interpretation: what House OS understands, what it is doing, recent changes, patterns and active required outcomes.",parameters:{type:"object",properties:{},required:[],additionalProperties:false},strict:true},
   {type:"function",name:"get_three_s",description:"Read the House OS Three S intelligence model: raw Senses, active Signals, enduring Standards, and Requirements linked to Signals. Use when explaining what the house perceives, what evidence currently matters, why it matters, or what expectation governs it.",parameters:{type:"object",properties:{},required:[],additionalProperties:false},strict:true},
@@ -34,10 +36,20 @@ export const atlasToolDefinitions=[
   {type:"function",name:"save_private_memory",description:"Save a private Atlas memory. Use ONLY when the owner explicitly asks Atlas to remember, save, note, track or watch something. This never changes canonical House OS state.",parameters:{type:"object",properties:{kind:{type:"string",enum:["NOTE","PRINCIPLE","DECISION","WATCH"]},content:{type:"string"}},required:["kind","content"],additionalProperties:false},strict:true},
 ] as const;
 
+export const atlasLearningCandidatePersistenceToolDefinitions=[
+ {type:"function",name:"propose_physics_learning_candidate",description:"Persist one governed Learning Candidate only after explicit user instruction and a completed context inspection. This creates review metadata only; it cannot draft, publish, revise, retire, reclassify evidence, establish causality, or mutate operations.",parameters:{type:"object",properties:{
+  proposed_action:{type:"string",enum:["NEW","REVISE","CHALLENGE","RETIRE","NO_CHANGE"]},target_proposition_id:{type:["string","null"]},target_version_id:{type:["string","null"]},proposed_statement:{type:["string","null"]},proposed_conditions:{type:"object",additionalProperties:true},proposed_confidence:{type:["string","null"],enum:["UNESTABLISHED","EMERGING","SUPPORTED","STRONG",null]},proposed_status:{type:["string","null"],enum:["PROPOSED","TESTING","SUPPORTED","CONTESTED","RETIRED",null]},
+  source_cutoff:{type:"string"},source_fingerprint:{type:"string"},observation_window:{type:"object",properties:{from:{type:"string"},to:{type:"string"}},required:["from","to"],additionalProperties:false},pattern_classification:{type:"string",enum:["ONE_EVENT","REPEATED_PATTERN","ROBUST_OPERATIONAL_RELATIONSHIP"]},
+  supporting_evidence_classification_ids:{type:"array",items:{type:"string"}},contradicting_evidence_classification_ids:{type:"array",items:{type:"string"}},ambiguous_evidence_classification_ids:{type:"array",items:{type:"string"}},missing_evidence:{type:"array",items:{type:"string"}},
+  contradiction_review:{type:"string"},ambiguity_review:{type:"string"},counterexample_review:{type:"string"},alternative_explanations:{type:"array",items:{type:"string"}},confounders:{type:"array",items:{type:"string"}},missing_variables:{type:"array",items:{type:"string"}},selection_bias_review:{type:"string"},survivorship_bias_review:{type:"string"},temporal_stability_review:{type:"string"},source_completeness_review:{type:"string"},independence_review:{type:"string"},
+  causal_state:{type:"string",enum:["NON_CAUSAL","NOT_ESTABLISHED"]},proposal_reason:{type:"string"},atlas_analysis:{type:"string"},atlas_critique:{type:"string"},
+ },required:["proposed_action","target_proposition_id","target_version_id","proposed_statement","proposed_conditions","proposed_confidence","proposed_status","source_cutoff","source_fingerprint","observation_window","pattern_classification","supporting_evidence_classification_ids","contradicting_evidence_classification_ids","ambiguous_evidence_classification_ids","missing_evidence","contradiction_review","ambiguity_review","counterexample_review","alternative_explanations","confounders","missing_variables","selection_bias_review","survivorship_bias_review","temporal_stability_review","source_completeness_review","independence_review","causal_state","proposal_reason","atlas_analysis","atlas_critique"],additionalProperties:false},strict:false},
+] as const;
+
 export const ATLAS_HOUSE_OS_TOOL_NAMES=atlasToolDefinitions.map(tool=>tool.name).filter(name=>name!=="save_private_memory");
 export const atlasReplayToolDefinitions=atlasToolDefinitions.filter(tool=>tool.name==="get_house_physics");
 
-export type AtlasToolExecutionContext={mode?:AtlasPhysicsMode;cutoff?:string|null};
+export type AtlasToolExecutionContext={mode?:AtlasPhysicsMode;cutoff?:string|null;learningCandidate?:AtlasLearningCandidateContext};
 
 export async function executeAtlasTool(name:string,args:Record<string,unknown>,ownerUserId:string,context:AtlasToolExecutionContext={}){
   if(name==="get_house_physics"){
@@ -50,6 +62,11 @@ export async function executeAtlasTool(name:string,args:Record<string,unknown>,o
     }
     if(requested!==null&&requested!==undefined&&clean(requested))throw new Error("Historical Physics reads require an explicit replay request in the user message.");
     return projectAtlasPhysicsRegistry(await listPhysicsRegistry(PROPERTY_ID),{mode:"CURRENT",query:clean(args.query)});
+  }
+  if(name==="inspect_learning_candidate_context")return inspectLearningCandidateContext(args);
+  if(name==="propose_physics_learning_candidate"){
+    if(!context.learningCandidate)throw new Error("Learning Candidate authority context is unavailable.");
+    return proposePhysicsLearningCandidateFromAtlas(args,context.learningCandidate);
   }
   if(name==="get_house_state"){
     const runtime=object((await getSharedDocument("house"))?.state);const rooms=object(runtime.rooms);const roomCounts=Object.values(rooms).reduce<Record<string,number>>((acc,value)=>{const key=clean(value)||"UNKNOWN";acc[key]=(acc[key]||0)+1;return acc},{});

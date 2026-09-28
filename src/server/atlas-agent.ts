@@ -1,7 +1,8 @@
 import {getAtlasOpenAIKey} from "@/server/atlas-openai";
-import {atlasReplayToolDefinitions,atlasToolDefinitions,executeAtlasTool} from "@/server/atlas-tools";
+import {atlasLearningCandidatePersistenceToolDefinitions,atlasReplayToolDefinitions,atlasToolDefinitions,executeAtlasTool} from "@/server/atlas-tools";
 import {listAtlasMemories,listAtlasMessages,logAtlasTool} from "@/server/atlas-store";
 import {buildAtlasReasoningProvenance,detectAtlasReplayRequest,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasPhysicsMode,type AtlasReasoningProvenance} from "@/domain/atlas-physics-reasoning";
+import {hasExplicitLearningCandidatePersistenceIntent,isLearningCandidateRequest} from "@/server/atlas-learning-candidates";
 
 export type AtlasScreenContext={pathname?:string;pageTitle?:string;selectedEntityType?:string;selectedEntityId?:string};
 export type AtlasUserContext={id:string;displayName:string;role:string};
@@ -58,6 +59,15 @@ BOUNDARIES
 - When discussing a Requirement, preserve its exact published Standard/version and policy snapshot if one exists.
 - Never claim an action was taken unless a tool result proves it.
 
+LEARNING CANDIDATE BOUNDARY
+- A Learning Candidate is a review proposal, never governed Physics. It cannot draft, publish, revise, retire, reclassify evidence, establish causality or mutate operations.
+- For a possible learning pattern, inspect the governed candidate context before analysis. Separate supporting, contradicting and ambiguous canonical evidence; missing evidence; counterexamples; alternative explanations; confounders; selection and survivorship bias; temporal stability; source completeness; and observation independence.
+- Repetition does not establish independent observations or causality. D2 causality is limited to NON_CAUSAL or NOT_ESTABLISHED.
+- Private memory, conversation history and Atlas's own statements may help interpret the request but are never canonical candidate evidence.
+- Ordinary analysis must never persist a candidate. Only an explicit request to save, submit, persist, record, create or propose a Learning Candidate may use the persistence tool.
+- Persistence requires the authenticated user's PHYSICS_PROPOSE authority. Atlas has no independent governance authority.
+- Before persistence, critique the hypothesis and fail closed rather than omitting a required review. After persistence, state that the candidate has not changed House Physics.
+
 TURN MODE
 Mode: ${turn.mode}
 Replay cutoff: ${turn.cutoff||"none"}
@@ -107,7 +117,7 @@ function epistemicRepairInstruction(error:Error){return `The previous structured
 Correct only that contract defect. Use the identical evidence, governed Physics, replay cutoff and reasoning mode already supplied. Do not call tools, add evidence, retrieve data, take action, save memory or mutate anything.
 Do not use UNKNOWN, MISSING, AMBIGUOUS, SUPERSEDED, active false or usableAsCurrentFact false evidence to support a current FACT, INFERENCE, RECOMMENDATION or factual outcome. Preserve a published GOVERNED_PHYSICS proposition by citing its proposition/version claim independently. Express the unavailable current fact as UNCERTAINTY or MISSING_INFORMATION with epistemicStatus UNKNOWN, AMBIGUOUS or NOT_ESTABLISHED. An earlier concrete value may be described only as explicitly HISTORICAL. Never repeat it as current truth.`}
 
-export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string;screen:AtlasScreenContext}){
+export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string;screen:AtlasScreenContext;canProposeLearningCandidate?:boolean}){
   const apiKey=await getAtlasOpenAIKey();
   const messages=await listAtlasMessages(input.owner.id,input.threadId,28);
   const latestUser=[...messages].reverse().find(message=>message.role==="user")?.content||"";
@@ -117,12 +127,26 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
   const running:unknown[]=selectAtlasTurnMessages(messages,turn);
   const boundedClaims:AtlasBoundedClaim[]=[];
   const physicsIntent=turn.mode==="REPLAY"||/\b(?:house physics|physics proposition|physics evidence|physics registry)\b/i.test(latestUser);
+  const learningIntent=turn.mode==="CURRENT"&&isLearningCandidateRequest(latestUser);
+  const explicitLearningPersistenceIntent=learningIntent&&hasExplicitLearningCandidatePersistenceIntent(latestUser);
   let physicsUsed=false;
+  let learningContextInspected=false;
+  let learningCandidateAttempted=false;
+  let learningSourceCutoff:string|null=null;
+  let learningSourceFingerprint:string|null=null;
 
   for(let pass=0;pass<6;pass++){
-    const firstRequired=physicsIntent&&!physicsUsed;
-    const tools=turn.mode==="REPLAY"||firstRequired?atlasReplayToolDefinitions:atlasToolDefinitions;
-    const response=await createResponse(apiKey,instructions,running,{tools,structured:physicsUsed,requiredPhysics:firstRequired});
+    const inspectionRequired=learningIntent&&!learningContextInspected;
+    const persistenceRequired=explicitLearningPersistenceIntent&&learningContextInspected&&!learningCandidateAttempted;
+    const firstRequired=!learningIntent&&physicsIntent&&!physicsUsed;
+    const tools=turn.mode==="REPLAY"||firstRequired
+      ?atlasReplayToolDefinitions
+      :inspectionRequired
+        ?atlasToolDefinitions.filter(tool=>tool.name==="inspect_learning_candidate_context")
+        :persistenceRequired
+          ?atlasLearningCandidatePersistenceToolDefinitions
+          :atlasToolDefinitions;
+    const response=await createResponse(apiKey,instructions,running,{tools,structured:physicsUsed,requiredPhysics:firstRequired||inspectionRequired||persistenceRequired});
     const calls=(response.output||[]).filter(item=>item.type==="function_call"&&item.name&&item.call_id);
     if(!calls.length){
       const answer=responseText(response);if(!answer)throw new Error("Atlas returned no answer.");
@@ -154,9 +178,15 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
       let args:Record<string,unknown>={};try{args=call.arguments?JSON.parse(call.arguments) as Record<string,unknown>:{};}catch{args={}}
       try{
         assertAtlasToolAllowed(call.name!,turn);
-        const result=await executeAtlasTool(call.name!,args,input.owner.id,turn);
+        if(call.name==="propose_physics_learning_candidate")learningCandidateAttempted=true;
+        const result=await executeAtlasTool(call.name!,args,input.owner.id,{...turn,learningCandidate:{actor:{id:input.owner.id,name:input.owner.displayName,role:input.owner.role},canPropose:Boolean(input.canProposeLearningCandidate),explicitPersistenceIntent:explicitLearningPersistenceIntent,contextInspected:learningContextInspected,sourceCutoff:learningSourceCutoff,sourceFingerprint:learningSourceFingerprint}});
         if(call.name==="get_house_physics")physicsUsed=true;
         const row=result&&typeof result==="object"&&!Array.isArray(result)?result as Record<string,unknown>:null;
+        if(call.name==="inspect_learning_candidate_context"){
+          learningContextInspected=true;
+          learningSourceCutoff=typeof row?.sourceCutoff==="string"?row.sourceCutoff:null;
+          learningSourceFingerprint=typeof row?.sourceFingerprint==="string"?row.sourceFingerprint:null;
+        }
         const claims=Array.isArray(row?.claims)?row.claims as AtlasBoundedClaim[]:[];
         for(const claim of claims)if(claim&&typeof claim.id==="string"&&!boundedClaims.some(current=>current.id===claim.id))boundedClaims.push(claim);
         const wrapperId=`tool:${call.call_id}`;boundedClaims.push({id:wrapperId,kind:"TOOL_RESULT",data:result});

@@ -1,0 +1,123 @@
+import {beforeEach,describe,expect,it,vi} from "vitest";
+vi.mock("server-only",()=>({}));
+
+import {hasExplicitLearningCandidatePersistenceIntent,inspectLearningCandidateContext,isLearningCandidateRequest,proposePhysicsLearningCandidateFromAtlas,type AtlasLearningCandidateContext} from "@/server/atlas-learning-candidates";
+import {__resetPhysicsLearningStoreForTests,listLearningCandidateEvents,listLearningCandidates} from "@/server/house-physics-learning-store";
+import {__resetPhysicsStoreForTests,classifyPhysicsEvidence,getPhysicsEntry,proposePhysics,publishPhysics} from "@/server/house-physics-store";
+import {projectAtlasPhysicsRegistry} from "@/domain/atlas-physics-reasoning";
+import type {PhysicsActor} from "@/domain/house-physics";
+
+const propertyId="8335835769864192";
+const propositionId="11111111-1111-1111-1111-111111111111";
+const versionId="version-d2-1";
+const owner:PhysicsActor={id:"owner-d2",name:"Owner D2",role:"Owner"};
+const gm:PhysicsActor={id:"gm-d2",name:"GM D2",role:"General Manager"};
+const reception:PhysicsActor={id:"reception-d2",name:"Reception D2",role:"Reception"};
+
+async function seedGovernedPhysics(){
+ const draft=await proposePhysics(propertyId,{id:versionId,propositionId,propositionKey:"PHYS-D2-001",domain:"Bar",title:"Comparable night pace",statement:"Comparable verified low-pace nights warrant a bounded applicability review.",conditions:{domain:"BAR",metric:"pace"},sourceType:"HUMAN_PROPOSAL",actor:owner,at:"2026-09-20T10:00:00Z"});
+ await publishPhysics(propertyId,draft.propositionId,1,owner);
+ const values=[
+  {id:"classification-support",evidenceId:"EV-SUPPORT",relation:"SUPPORTS" as const,value:12},
+  {id:"classification-contradict",evidenceId:"EV-CONTRADICT",relation:"CONTRADICTS" as const,value:24},
+  {id:"classification-ambiguous",evidenceId:"EV-AMBIGUOUS",relation:"AMBIGUOUS" as const,value:16},
+ ];
+ for(const value of values)await classifyPhysicsEvidence(propertyId,propositionId,1,{...value,sourceType:"REQUIREMENT_VERIFICATION",source:"HOUSE_OS_REQUIREMENT",sourceRef:`requirement:${value.evidenceId}`,sourceTruth:{kind:"NUMBER",value:value.value},observedAt:"2026-09-24T22:00:00Z",freshness:"ESTABLISHED",value:{pace:value.value},provenance:{canonicalStore:"houseos_requirements"},rationale:"Canonical D2 fixture",actor:gm,at:"2026-09-24T22:05:00Z"});
+ return(await getPhysicsEntry(propertyId,propositionId))!;
+}
+
+const args=(patch:Record<string,unknown>={})=>({
+ proposed_action:"CHALLENGE",target_proposition_id:propositionId,target_version_id:versionId,
+ proposed_statement:"The applicability boundary may be too broad for comparable low-pace nights.",proposed_conditions:{domain:"BAR",metric:"pace"},proposed_confidence:"EMERGING",proposed_status:"CONTESTED",
+ source_cutoff:"2026-09-25T00:00:00Z",source_fingerprint:"d2-source-fingerprint",observation_window:{from:"2026-09-20T00:00:00Z",to:"2026-09-24T23:00:00Z"},pattern_classification:"REPEATED_PATTERN",
+ supporting_evidence_classification_ids:["classification-support"],contradicting_evidence_classification_ids:["classification-contradict"],ambiguous_evidence_classification_ids:["classification-ambiguous"],missing_evidence:["Independent comparable-night cohort"],
+ contradiction_review:"A verified higher-pace comparable night weakens a universal interpretation.",ambiguity_review:"One canonical observation remains ambiguous.",counterexample_review:"The higher-pace night is a recorded counterexample.",alternative_explanations:["Event mix","Weather"],confounders:["Occupancy","Day of week"],missing_variables:["Guest intent"],selection_bias_review:"The bounded window may overrepresent nights with complete records.",survivorship_bias_review:"Both successful and unsuccessful verified outcomes were inspected.",temporal_stability_review:"The pattern spans several nights but remains provisional.",source_completeness_review:"Only canonical classifications in the bounded registry were used.",independence_review:"Independence is not established because observations may share an operating context.",
+ causal_state:"NOT_ESTABLISHED",proposal_reason:"The bounded conflict merits human governance review.",atlas_analysis:"The governed evidence shows a repeated association with a recorded counterexample.",atlas_critique:"The pattern may reflect event mix rather than the proposition boundary.",
+ ...patch,
+});
+
+const context=(actor:PhysicsActor,patch:Partial<AtlasLearningCandidateContext>={}):AtlasLearningCandidateContext=>({actor,canPropose:true,explicitPersistenceIntent:true,contextInspected:true,sourceCutoff:"2026-09-25T00:00:00Z",sourceFingerprint:"d2-source-fingerprint",...patch});
+
+beforeEach(()=>{
+ delete process.env.VERCEL;delete process.env.HOUSEOS_REQUIRE_MANAGED_DB;delete process.env.SUPABASE_URL;delete process.env.NEXT_PUBLIC_SUPABASE_URL;delete process.env.SUPABASE_SECRET_KEY;delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+ __resetPhysicsStoreForTests();__resetPhysicsLearningStoreForTests();
+});
+
+describe("Atlas D2 intent and read-only inspection",()=>{
+ it("distinguishes analysis from explicit candidate persistence",()=>{
+  expect(isLearningCandidateRequest("Do you think we are learning something here from this pattern?")).toBe(true);
+  expect(hasExplicitLearningCandidatePersistenceIntent("Do you think we are learning something here from this pattern?")).toBe(false);
+  expect(hasExplicitLearningCandidatePersistenceIntent("Save this as a Learning Candidate.")).toBe(true);
+ });
+
+ it("inspects published Physics, canonical evidence, and open duplicates without persisting",async()=>{
+  await seedGovernedPhysics();
+  const result=await inspectLearningCandidateContext({query:"comparable",target_proposition_id:propositionId,target_version_id:versionId});
+  expect(result.publishedPhysics).toHaveLength(1);
+  expect(result.publishedPhysics[0].evidence.map(item=>item.classificationId)).toEqual(["classification-support","classification-contradict","classification-ambiguous"]);
+  expect(result.evidencePolicy).toEqual(expect.objectContaining({privateMemoryAllowed:false,conversationStatementsAllowed:false,atlasStatementsAllowed:false}));
+  expect(result.sourceFingerprint).toMatch(/^[a-f0-9]{64}$/);
+  expect(result.causalityAllowed).toEqual(["NON_CAUSAL","NOT_ESTABLISHED"]);
+  expect(result.independencePolicy).toContain("not independent");
+  expect(await listLearningCandidates(propertyId)).toEqual([]);
+ });
+});
+
+describe("Atlas D2 governed proposal",()=>{
+ it("fails closed without explicit intent, authority, prior inspection, or complete critique",async()=>{
+  await seedGovernedPhysics();
+  await expect(proposePhysicsLearningCandidateFromAtlas(args(),context(gm,{explicitPersistenceIntent:false}))).rejects.toThrow(/explicit user intent/);
+  await expect(proposePhysicsLearningCandidateFromAtlas(args(),context(reception,{canPropose:false}))).rejects.toThrow(/PHYSICS_PROPOSE/);
+  await expect(proposePhysicsLearningCandidateFromAtlas(args(),context(gm,{contextInspected:false}))).rejects.toThrow(/inspected/);
+  await expect(proposePhysicsLearningCandidateFromAtlas(args(),context(gm,{sourceFingerprint:"different-inspection"}))).rejects.toThrow(/source basis/);
+  await expect(proposePhysicsLearningCandidateFromAtlas(args({counterexample_review:""}),context(gm))).rejects.toThrow(/Counterexample review/);
+  await expect(proposePhysicsLearningCandidateFromAtlas(args({supporting_evidence_classification_ids:[]}),context(gm))).rejects.toThrow(/supporting canonical evidence/);
+  await expect(proposePhysicsLearningCandidateFromAtlas(args({alternative_explanations:[]}),context(gm))).rejects.toThrow(/Alternative-explanation review/);
+  expect(await listLearningCandidates(propertyId)).toEqual([]);
+ });
+
+ it.each([["GM",gm],["Owner",owner]] as const)("lets an authorized %s create one critique-complete candidate without changing Physics",async(_label,actor)=>{
+  const before=await seedGovernedPhysics(),beforeProjection=projectAtlasPhysicsRegistry([before],{mode:"CURRENT",now:"2026-09-25T01:00:00Z"});
+  const sourceFingerprint=`source-${actor.id}`,result=await proposePhysicsLearningCandidateFromAtlas(args({source_fingerprint:sourceFingerprint}),context(actor,{sourceFingerprint}));
+  const candidates=await listLearningCandidates(propertyId),after=(await getPhysicsEntry(propertyId,propositionId))!,afterProjection=projectAtlasPhysicsRegistry([after],{mode:"CURRENT",now:"2026-09-25T01:00:00Z"});
+  expect(result).toMatchObject({created:true,duplicate:false,candidate:{action:"CHALLENGE",targetPropositionId:propositionId,targetVersionId:versionId,reviewState:"PROPOSED",causalState:"NOT_ESTABLISHED"},message:"This has not changed House Physics."});
+  expect(candidates).toHaveLength(1);
+  expect(candidates[0]).toMatchObject({createdBy:actor.id,createdByRole:actor.role,proposerType:"ATLAS_ANALYSIS",proposerActorId:actor.id,resultingDraftVersionId:null,supportingEvidenceReferences:[{classificationId:"classification-support"}],contradictingEvidenceReferences:[{classificationId:"classification-contradict"}],ambiguousEvidenceReferences:[{classificationId:"classification-ambiguous"}],missingEvidence:["Independent comparable-night cohort"],alternativeExplanations:["Event mix","Weather"],confounders:["Occupancy","Day of week"],causalState:"NOT_ESTABLISHED"});
+  expect(candidates[0].atlasCritique).toContain("Observation-independence review:");
+  expect(await listLearningCandidateEvents(propertyId,candidates[0].id)).toHaveLength(1);
+  expect(after.versions).toHaveLength(1);
+  expect(after.current).toEqual(before.current);
+  expect(afterProjection).toEqual(beforeProjection);
+ });
+
+ it("prevents an equivalent open duplicate and reports material evidence change",async()=>{
+  await seedGovernedPhysics();
+  const firstInspection=await inspectLearningCandidateContext({query:"comparable",target_proposition_id:propositionId,target_version_id:versionId}),basis={sourceCutoff:firstInspection.sourceCutoff,sourceFingerprint:firstInspection.sourceFingerprint};
+  await proposePhysicsLearningCandidateFromAtlas(args({source_cutoff:basis.sourceCutoff,source_fingerprint:basis.sourceFingerprint}),context(gm,basis));
+  const secondInspection=await inspectLearningCandidateContext({query:"comparable night",target_proposition_id:propositionId,target_version_id:versionId});
+  expect(secondInspection.sourceFingerprint).toBe(firstInspection.sourceFingerprint);
+  expect(secondInspection.sourceCutoff).toBe(firstInspection.sourceCutoff);
+  const repeatedArgs=args({source_cutoff:secondInspection.sourceCutoff,source_fingerprint:secondInspection.sourceFingerprint}),repeatedContext=context(gm,{sourceCutoff:secondInspection.sourceCutoff,sourceFingerprint:secondInspection.sourceFingerprint});
+  const same=await proposePhysicsLearningCandidateFromAtlas(repeatedArgs,repeatedContext);
+  const changed=await proposePhysicsLearningCandidateFromAtlas({...repeatedArgs,supporting_evidence_classification_ids:["classification-ambiguous"],ambiguous_evidence_classification_ids:["classification-support"]},repeatedContext);
+  expect(same).toMatchObject({created:false,duplicate:true,materialEvidenceChange:false});
+  expect(changed).toMatchObject({created:false,duplicate:true,materialEvidenceChange:true});
+  expect(await listLearningCandidates(propertyId)).toHaveLength(1);
+ });
+
+ it("rejects private, conversational, nonexistent, and cross-property-style evidence identifiers",async()=>{
+  await seedGovernedPhysics();
+  for(const invalid of ["private-memory:1","atlas-message:1","missing-classification","other-property:classification-support"]){
+   await expect(proposePhysicsLearningCandidateFromAtlas(args({supporting_evidence_classification_ids:[invalid]}),context(gm))).rejects.toThrow(/does not resolve/);
+  }
+  expect(await listLearningCandidates(propertyId)).toEqual([]);
+ });
+
+ it("cannot establish causality or invoke draft, publish, retire, evidence, or operational mutations",async()=>{
+  await seedGovernedPhysics();
+  await expect(proposePhysicsLearningCandidateFromAtlas(args({causal_state:"ESTABLISHED"}),context(owner))).rejects.toThrow(/Causal state is invalid/);
+  const source=await import("node:fs").then(({readFileSync})=>readFileSync(new URL("../src/server/atlas-learning-candidates.ts",import.meta.url),"utf8"));
+  expect(source).not.toMatch(/proposePhysicsVersion|publishPhysics|retirePhysics|classifyPhysicsEvidence|appendOperationalEvent|createRequirement/);
+  expect(await listLearningCandidates(propertyId)).toEqual([]);
+ });
+});
