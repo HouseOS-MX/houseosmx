@@ -15,7 +15,7 @@ vi.mock("@/server/atlas-tools",()=>({
  executeAtlasTool:mocks.executeTool,
 }));
 
-import {ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,runAtlasTurn} from "@/server/atlas-agent";
+import {ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,ATLAS_REPAIR_MAX_OUTPUT_TOKENS,runAtlasTurn} from "@/server/atlas-agent";
 import {deriveAtlasClaimSupportEligibility,type AtlasBoundedClaim} from "@/domain/atlas-physics-reasoning";
 
 function response(output:unknown[]){return new Response(JSON.stringify({id:crypto.randomUUID(),status:"completed",output}),{status:200,headers:{"content-type":"application/json"}})}
@@ -152,6 +152,8 @@ describe("Atlas D2 conversational gate",()=>{
   expect(physicsOutput).not.toHaveProperty("propositions");
   expect(physicsOutput.claims.map((claim:any)=>claim.id)).toEqual(["physics-scope:current:2026-09-27T20:09:00.000Z"]);
   expect(physicsOutput.canonicalClaimIds).toEqual(["physics-scope:current:2026-09-27T20:09:00.000Z",proposition,support1,support2,contradiction,ambiguity]);
+  expect(inspectionOutput.causalDisclosureObligation).toMatchObject({obligation:"CAUSAL_UNCERTAINTY_REQUIRED",causality:"NOT_ESTABLISHED"});
+  expect(physicsOutput.causalDisclosureObligation).toEqual(inspectionOutput.causalDisclosureObligation);
   expect(bodies.flatMap(body=>(body.tools||[]).map((tool:any)=>tool.name))).not.toContain("propose_physics_learning_candidate");
   expect(repair.tools).toEqual([]);
   expect(repair.input).toHaveLength(1);
@@ -214,6 +216,7 @@ describe("Atlas D2 conversational gate",()=>{
   expect(requestBodies(provider)[2].max_output_tokens).toBe(ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS);
   expect(JSON.stringify(requestBodies(provider)[2].input)).toContain("claimSupportEligibility");
   expect(conservativeTokenEstimate).toBeLessThanOrEqual(Math.floor(ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS*.65));
+  expect(conservativeTokenEstimate).toBeLessThanOrEqual(Math.floor(ATLAS_REPAIR_MAX_OUTPUT_TOKENS*.65));
  });
 
  it("rejects hosted claim 5 as FACT, then repairs it from the frozen shared eligibility map",async()=>{

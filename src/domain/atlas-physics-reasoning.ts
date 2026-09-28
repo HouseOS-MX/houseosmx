@@ -8,6 +8,25 @@ export type AtlasCausalityClassification="NON_CAUSAL"|"NOT_ESTABLISHED"|"ESTABLI
 export type AtlasGovernedReasoning={summary:string;claims:AtlasReasoningClaim[];limitations:string[];causality:AtlasCausalityClassification;actionExecuted:false;operationalMutation:false;causalConclusion:false};
 export type AtlasBoundedClaim={id:string;kind:"SCOPE"|"PROPOSITION"|"EVIDENCE"|"TOOL_RESULT";data:unknown};
 export type AtlasDisclosureObligations={contradictingClaimIds:string[];ambiguousClaimIds:string[]};
+export const atlasCausalDisclosureContract={
+  obligation:"CAUSAL_UNCERTAINTY_REQUIRED",
+  triggerCausality:"NOT_ESTABLISHED",
+  requiredClaimKinds:["UNCERTAINTY","MISSING_INFORMATION"],
+  requiredEpistemicStatus:"NOT_ESTABLISHED",
+  requiredSemantics:["NOT_ESTABLISHED","NOT_SUPPORTED","UNKNOWN","CANNOT_BE_ESTABLISHED"],
+  canonicalSupportOnly:true,
+} as const;
+export type AtlasCausalDisclosureObligation={
+  obligation:typeof atlasCausalDisclosureContract.obligation;
+  triggerCausality:typeof atlasCausalDisclosureContract.triggerCausality;
+  causality:"NOT_ESTABLISHED";
+  materialCausalHypothesis:string;
+  requiredClaimKinds:Array<"UNCERTAINTY"|"MISSING_INFORMATION">;
+  requiredEpistemicStatus:"NOT_ESTABLISHED";
+  requiredSemantics:Array<"NOT_ESTABLISHED"|"NOT_SUPPORTED"|"UNKNOWN"|"CANNOT_BE_ESTABLISHED">;
+  canonicalSupportOnly:true;
+  canonicalSupportClaimIds:string[];
+};
 export type AtlasEvidenceProvenanceState="ACTIVE"|"CORRECTED"|"SUPERSEDED";
 export type AtlasEpistemicObligation="CURRENT_FACT_ALLOWED"|"NOT_CURRENT_FACT"|"UNCERTAINTY_REQUIRED"|"MISSING_INFORMATION_REQUIRED"|"HISTORICAL_ONLY";
 export type AtlasClaimSupportUse={kind:AtlasReasoningClaimKind;epistemicStatuses:AtlasClaimEpistemicStatus[]};
@@ -82,12 +101,14 @@ export type AtlasPhysicsProjection={
   propositions:AtlasPhysicsPropositionView[];
   claims:AtlasBoundedClaim[];
   claimSupportEligibility:AtlasClaimSupportEligibility[];
+  causalDisclosureContract:typeof atlasCausalDisclosureContract;
   draftsExcluded:true;
   causalConclusion:false;
 };
 
 const isoWithZone=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 const canonicalSupportId=/^(?:physics:[^\s:]+:v\d+|physics-evidence:[^\s:]+)$/;
+const materialCausalLanguage=/\b(?:caus(?:e|ed|es|al|ality)|because of|led to|resulted in)\b/i;
 const clean=(value:unknown)=>typeof value==="string"?value.trim():"";
 const time=(value:string|null|undefined)=>value?Date.parse(value):Number.NaN;
 
@@ -102,6 +123,31 @@ export function detectAtlasReplayRequest(message:string){
   if(!replayIntent)return{mode:"CURRENT" as const,cutoff:null};
   const timestamp=message.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})/)?.[0];
   return{mode:"REPLAY" as const,cutoff:parseReplayCutoff(timestamp)};
+}
+
+export function extractAtlasMaterialCausalHypothesis(request:string){
+  const quoted=[...request.matchAll(/["“‘']([^"”’']+)["”’']/g)].map(match=>clean(match[1])).find(value=>materialCausalLanguage.test(value));
+  if(quoted)return quoted.slice(0,400);
+  const clause=request.split(/(?<=[.!?])\s+|[\r\n]+/).map(clean).find(value=>materialCausalLanguage.test(value));
+  return clause?.slice(0,400)||null;
+}
+
+export function deriveAtlasCausalDisclosureObligation(request:string,boundedClaims:AtlasBoundedClaim[]):AtlasCausalDisclosureObligation|null{
+  const materialCausalHypothesis=extractAtlasMaterialCausalHypothesis(request);
+  if(!materialCausalHypothesis)return null;
+  const hasGovernedCausalSupport=boundedClaims.some(claim=>canonicalSupportId.test(claim.id)&&/causal[_a-z]*":true/i.test(JSON.stringify(claim.data)));
+  if(hasGovernedCausalSupport)return null;
+  return{
+    obligation:atlasCausalDisclosureContract.obligation,
+    triggerCausality:atlasCausalDisclosureContract.triggerCausality,
+    causality:"NOT_ESTABLISHED",
+    materialCausalHypothesis,
+    requiredClaimKinds:[...atlasCausalDisclosureContract.requiredClaimKinds],
+    requiredEpistemicStatus:atlasCausalDisclosureContract.requiredEpistemicStatus,
+    requiredSemantics:[...atlasCausalDisclosureContract.requiredSemantics],
+    canonicalSupportOnly:true,
+    canonicalSupportClaimIds:boundedClaims.filter(claim=>canonicalSupportId.test(claim.id)&&claim.kind!=="TOOL_RESULT").map(claim=>claim.id).sort(),
+  };
 }
 
 function evidenceAllowedUses(input:{active:boolean;concrete:boolean;usableAsCurrentFact:boolean}){
@@ -193,7 +239,7 @@ export function projectAtlasPhysicsRegistry(entries:PhysicsRegistryEntry[],optio
     claims.push({id:proposition.claimId,kind:"PROPOSITION",data:proposition.selectedVersion});
     for(const evidence of proposition.evidenceHistory)claims.push({id:evidence.claimId,kind:"EVIDENCE",data:{...evidence.classification,active:evidence.active,provenanceState:evidence.provenanceState,usableAsCurrentFact:evidence.usableAsCurrentFact,cutoffValid:evidence.cutoffValid}});
   }
-  return{mode:options.mode,asOf,replayCutoff:cutoff,propositions,claims,claimSupportEligibility:deriveAtlasClaimSupportEligibility(claims),draftsExcluded:true,causalConclusion:false};
+  return{mode:options.mode,asOf,replayCutoff:cutoff,propositions,claims,claimSupportEligibility:deriveAtlasClaimSupportEligibility(claims),causalDisclosureContract:atlasCausalDisclosureContract,draftsExcluded:true,causalConclusion:false};
 }
 
 function numbers(value:string){return value.match(/-?\d+(?:[.,]\d+)*/g)?.map(item=>item.replace(/,/g,""))||[]}

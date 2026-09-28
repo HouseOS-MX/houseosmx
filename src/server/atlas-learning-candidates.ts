@@ -4,7 +4,7 @@ import {openPhysicsLearningStates,stablePhysicsLearningValue,type PhysicsLearnin
 import type {PhysicsActor,PhysicsConfidence,PhysicsStatus} from "@/domain/house-physics";
 import {createLearningCandidate,listLearningCandidates,physicsLearningCandidateFingerprint,type NewPhysicsLearningCandidateInput} from "@/server/house-physics-learning-store";
 import {listPhysicsRegistry} from "@/server/house-physics-store";
-import {deriveAtlasClaimSupportEligibility,deriveAtlasDisclosureObligations,projectAtlasEvidenceState,type AtlasBoundedClaim} from "@/domain/atlas-physics-reasoning";
+import {atlasCausalDisclosureContract,deriveAtlasClaimSupportEligibility,deriveAtlasDisclosureObligations,projectAtlasEvidenceState,type AtlasBoundedClaim} from "@/domain/atlas-physics-reasoning";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const clean=(value:unknown)=>typeof value==="string"?value.trim():"";
@@ -80,7 +80,7 @@ export async function inspectLearningCandidateContext(args:Record<string,unknown
   ...entry.evidence.map(item=>({id:`physics-evidence:${item.classificationId}`,kind:"EVIDENCE" as const,data:{...item,propertyId:PROPERTY_ID,cutoffValid:true}})),
  ]),disclosureObligations=deriveAtlasDisclosureObligations(claims),claimSupportEligibility=deriveAtlasClaimSupportEligibility(claims);
  return{
-  propertyId:PROPERTY_ID,matchStatus,resolvedPropositionId,resolvedVersionId,evidencePackageComplete,persistenceEligible,sourceCutoff,sourceFingerprint,publishedPhysics,claims,disclosureObligations,claimSupportEligibility,openCandidates,
+  propertyId:PROPERTY_ID,matchStatus,resolvedPropositionId,resolvedVersionId,evidencePackageComplete,persistenceEligible,sourceCutoff,sourceFingerprint,publishedPhysics,claims,disclosureObligations,claimSupportEligibility,causalDisclosureContract:atlasCausalDisclosureContract,openCandidates,
   evidencePolicy:{canonicalType:"PHYSICS_EVIDENCE_CLASSIFICATION",privateMemoryAllowed:false,conversationStatementsAllowed:false,atlasStatementsAllowed:false},
   causalityAllowed:["NON_CAUSAL","NOT_ESTABLISHED"],
   independencePolicy:"Repeated observations are not independent unless canonical provenance establishes independence.",

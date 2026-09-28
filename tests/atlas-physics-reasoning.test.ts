@@ -1,6 +1,6 @@
 import {describe,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));
-import {buildAtlasReasoningProvenance,compareAtlasReasoningProvenance,deriveAtlasClaimSupportEligibility,detectAtlasReplayRequest,parseReplayCutoff,projectAtlasEvidenceState,projectAtlasPhysicsRegistry,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasGovernedReasoning} from "@/domain/atlas-physics-reasoning";
+import {atlasCausalDisclosureContract,buildAtlasReasoningProvenance,compareAtlasReasoningProvenance,deriveAtlasCausalDisclosureObligation,deriveAtlasClaimSupportEligibility,detectAtlasReplayRequest,extractAtlasMaterialCausalHypothesis,parseReplayCutoff,projectAtlasEvidenceState,projectAtlasPhysicsRegistry,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasGovernedReasoning} from "@/domain/atlas-physics-reasoning";
 import type {PhysicsEvidenceClassification,PhysicsPropositionVersion,PhysicsRegistryEntry} from "@/domain/house-physics";
 import {assertAtlasToolAllowed,buildAtlasAssistantContext,buildAtlasInstructions,selectAtlasTurnMessages} from "@/server/atlas-agent";
 import {atlasReplayToolDefinitions,atlasToolDefinitions} from "@/server/atlas-tools";
@@ -66,6 +66,12 @@ describe("Atlas governed reasoning contract",()=>{
   it("rejects unsupported causality in summary prose",()=>expect(()=>validateAtlasGovernedReasoning(valid({summary:"The result changed because of staff performance."}),bounded)).toThrow("summary asserts unsupported causality"));
   it("allows unsupported causality to be stated as not established",()=>expect(validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED",claims:[{kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Staff performance caused the result is not established.",supportingClaimIds:["physics-evidence:known"]}]}),bounded).claims[0].kind).toBe("UNCERTAINTY"));
   it("rejects NOT_ESTABLISHED without an explicit causal uncertainty claim",()=>expect(()=>validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED"}),bounded)).toThrow("explicit causal uncertainty"));
+  it("derives one machine-readable causal disclosure obligation from the shared canonical basis",()=>{
+    const request='Evaluate the claim: "Staff performance caused the result."';
+    expect(extractAtlasMaterialCausalHypothesis(request)).toBe("Staff performance caused the result.");
+    expect(deriveAtlasCausalDisclosureObligation(request,bounded)).toEqual({...atlasCausalDisclosureContract,causality:"NOT_ESTABLISHED",materialCausalHypothesis:"Staff performance caused the result.",canonicalSupportClaimIds:["physics-evidence:known","physics:prop-1:v1"]});
+  });
+  it("does not invent a causal obligation when no material causal hypothesis is requested",()=>expect(deriveAtlasCausalDisclosureObligation("Summarize the governed threshold.",bounded)).toBeNull());
   it("allows established causality only with governed causal evidence",()=>expect(validateAtlasGovernedReasoning(valid({causality:"ESTABLISHED",claims:[{kind:"INFERENCE",epistemicStatus:"BOUNDED_INFERENCE",statement:"The governed intervention caused the result.",supportingClaimIds:["physics-evidence:causal"]}]}),[...bounded,{id:"physics-evidence:causal",kind:"EVIDENCE",data:{sourceTruth:{kind:"BOOLEAN",value:true},relation:"SUPPORTS",active:true,usableAsCurrentFact:true,causalConclusion:true}}]).causality).toBe("ESTABLISHED"));
   it("rejects provider tool-call IDs as durable material support",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:["tool:call-1"]}]}),[...bounded,{id:"tool:call-1",kind:"TOOL_RESULT",data:{value:"Known"}}])).toThrow("non-canonical"));
   it.each(["tool-log:log-1","request:req-1","thread:thread-1","message:message-1","call_123","classification-raw"])('rejects transient or raw support namespace %s',id=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:[id]}]}),bounded)).toThrow("non-canonical"));

@@ -4,7 +4,7 @@ vi.mock("server-only",()=>({}));
 import {hasExplicitLearningCandidatePersistenceIntent,inspectLearningCandidateContext,isLearningCandidateRequest,proposePhysicsLearningCandidateFromAtlas,type AtlasLearningCandidateContext} from "@/server/atlas-learning-candidates";
 import {__resetPhysicsLearningStoreForTests,listLearningCandidateEvents,listLearningCandidates} from "@/server/house-physics-learning-store";
 import {__resetPhysicsStoreForTests,classifyPhysicsEvidence,getPhysicsEntry,proposePhysics,publishPhysics} from "@/server/house-physics-store";
-import {projectAtlasPhysicsRegistry} from "@/domain/atlas-physics-reasoning";
+import {atlasCausalDisclosureContract,projectAtlasPhysicsRegistry} from "@/domain/atlas-physics-reasoning";
 import type {PhysicsActor} from "@/domain/house-physics";
 
 const propertyId="8335835769864192";
@@ -80,12 +80,14 @@ describe("Atlas D2 intent and read-only inspection",()=>{
   expect(result.evidencePolicy).toEqual(expect.objectContaining({privateMemoryAllowed:false,conversationStatementsAllowed:false,atlasStatementsAllowed:false}));
   expect(result.sourceFingerprint).toMatch(/^[a-f0-9]{64}$/);
   expect(result.causalityAllowed).toEqual(["NON_CAUSAL","NOT_ESTABLISHED"]);
+   expect(result.causalDisclosureContract).toEqual(atlasCausalDisclosureContract);
    expect(result.independencePolicy).toContain("not independent");
    const c2Projection=projectAtlasPhysicsRegistry([entry],{mode:"CURRENT",now:result.sourceCutoff});
    const c2Evidence=c2Projection.propositions[0].evidenceHistory.map(item=>({id:item.classification.id,active:item.active,provenanceState:item.provenanceState,usableAsCurrentFact:item.usableAsCurrentFact}));
    const d2Evidence=result.publishedPhysics[0].evidence.map(item=>({id:item.classificationId,active:item.active,provenanceState:item.provenanceState,usableAsCurrentFact:item.usableAsCurrentFact}));
    expect(d2Evidence).toEqual(c2Evidence);
    expect(result.claimSupportEligibility.filter(item=>item.claimKind==="EVIDENCE")).toEqual(c2Projection.claimSupportEligibility.filter(item=>item.claimKind==="EVIDENCE"));
+   expect(result.causalDisclosureContract).toEqual(c2Projection.causalDisclosureContract);
    expect(await listLearningCandidates(propertyId)).toEqual([]);
   });
 

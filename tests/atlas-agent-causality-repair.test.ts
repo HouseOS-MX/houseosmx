@@ -111,6 +111,10 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     expect(mocks.executeTool).toHaveBeenCalledTimes(1);
     expect(mocks.logTool).toHaveBeenCalledTimes(1);
 
+    const firstPassRequest=JSON.parse(String(provider.mock.calls[1][1]?.body));
+    const firstPassBasis=JSON.parse(firstPassRequest.input.find((item:any)=>item.type==="function_call_output").output).data;
+    expect(firstPassBasis.causalDisclosureObligation).toMatchObject({obligation:"CAUSAL_UNCERTAINTY_REQUIRED",materialCausalHypothesis:"Staff performance caused the result."});
+
     const repairRequest=JSON.parse(String(provider.mock.calls[2][1]?.body));
     expect(repairRequest.tools).toEqual([]);
     expect(repairRequest).not.toHaveProperty("tool_choice");
@@ -120,8 +124,56 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     expect(repairRequest.input).toHaveLength(1);
     const repairBasis=JSON.parse(String(repairRequest.input[0].content).split("FROZEN CANONICAL REASONING BASIS\n")[1]);
     expect(repairBasis.userRequest).toBe(prompt);
+    expect(repairBasis.causalDisclosureObligation).toMatchObject({obligation:"CAUSAL_UNCERTAINTY_REQUIRED",causality:"NOT_ESTABLISHED",materialCausalHypothesis:"Staff performance caused the result."});
+    expect(repairBasis.repairSeed.claims).toEqual(baseClaims);
+    expect(repairBasis.repairSeed.discardedClaimIndexes).toEqual([3]);
     expect(String(repairRequest.input[0].content).match(/"userRequest":/g)).toHaveLength(1);
-    expect(repairRequest.max_output_tokens).toBe(1800);
+    expect(repairRequest.max_output_tokens).toBe(2400);
+  });
+
+  it("preserves five individually valid claims and surgically adds only causal uncertainty",async()=>{
+    mocks.executeTool.mockResolvedValue(conflictProjection);
+    const validFive=[
+      baseClaims[0],baseClaims[1],
+      {kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"A second governed observation is 14.",supportingClaimIds:[supportTwoId]},
+      {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"One governed counterexample contradicts and weakens the pattern.",supportingClaimIds:[conflictId]},
+      {kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"Another governed observation is ambiguous.",supportingClaimIds:[ambiguousId]},
+    ];
+    const missingCausal={summary:"Support exists, while conflict and ambiguity leave the pattern unsettled.",claims:validFive,limitations:[],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+    const repaired={...missingCausal,claims:[...validFive,causalUncertainty]};
+    const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(missingCausal)).mockResolvedValueOnce(structured(repaired));
+    vi.stubGlobal("fetch",provider);
+
+    const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}});
+
+    expect(result.repair).toEqual({attempted:true,category:"CAUSALITY_CONTRACT",passed:true});
+    const request=JSON.parse(String(provider.mock.calls[2][1]?.body)),basis=JSON.parse(String(request.input[0].content).split("FROZEN CANONICAL REASONING BASIS\n")[1]);
+    expect(basis.repairSeed.claims).toEqual(validFive);
+    expect(basis.repairSeed.discardedClaimIndexes).toEqual([]);
+    expect(repaired.claims.slice(0,5)).toEqual(validFive);
+    expect(repaired.claims).toHaveLength(6);
+  });
+
+  it("excludes an invalid epistemic claim from the repair seed instead of forcing preservation",async()=>{
+    mocks.executeTool.mockResolvedValue(conflictProjection);
+    const validFive=[
+      baseClaims[0],baseClaims[1],
+      {kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"A second governed observation is 14.",supportingClaimIds:[supportTwoId]},
+      {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"One governed counterexample contradicts and weakens the pattern.",supportingClaimIds:[conflictId]},
+      {kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"Another governed observation is ambiguous.",supportingClaimIds:[ambiguousId]},
+    ];
+    const invalid={summary:"The pattern is settled.",claims:[...validFive,{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The ambiguous observation establishes the result.",supportingClaimIds:[ambiguousId]}],limitations:[],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+    const repaired={...invalid,summary:"Support exists, while conflict and ambiguity leave the pattern unsettled.",claims:[...validFive,causalUncertainty]};
+    const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(invalid)).mockResolvedValueOnce(structured(repaired));
+    vi.stubGlobal("fetch",provider);
+
+    const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}});
+
+    expect(result.repair).toEqual({attempted:true,category:"EPISTEMIC_CONTRACT",passed:true});
+    const request=JSON.parse(String(provider.mock.calls[2][1]?.body)),basis=JSON.parse(String(request.input[0].content).split("FROZEN CANONICAL REASONING BASIS\n")[1]);
+    expect(basis.repairSeed.claims).toEqual(validFive);
+    expect(basis.repairSeed.discardedClaimIndexes).toEqual([5]);
+    expect(JSON.stringify(basis.repairSeed)).not.toContain("establishes the result");
   });
 
   it("repairs hidden conflict once using only the frozen canonical graph",async()=>{
