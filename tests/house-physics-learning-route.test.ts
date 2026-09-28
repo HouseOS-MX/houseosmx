@@ -1,0 +1,24 @@
+import {beforeEach,describe,expect,it,vi} from "vitest";
+import {rolePermissions,type AccessProfile} from "@/config/access/permissions";
+
+const mocks=vi.hoisted(()=>({user:vi.fn(),profile:vi.fn(),create:vi.fn(),get:vi.fn(),list:vi.fn(),events:vi.fn(),transition:vi.fn()}));
+vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic-session"})}),headers:async()=>new Headers({host:"house.test"})}));
+vi.mock("@/server/house-store",()=>({sessionUser:mocks.user}));
+vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:mocks.profile,permissionDenied:(permission:string)=>Response.json({ok:false,error:`Permission required: ${permission}.`},{status:403})}));
+vi.mock("@/server/house-physics-learning-store",()=>({createLearningCandidate:mocks.create,getLearningCandidate:mocks.get,listLearningCandidates:mocks.list,listLearningCandidateEvents:mocks.events,transitionLearningCandidate:mocks.transition}));
+import {GET,POST} from "@/app/api/physics/learning-candidates/route";
+
+const propertyId="8335835769864192",profile=(permissions:AccessProfile["permissions"]):AccessProfile=>({id:"test",label:"Test",mode:"USER",properties:[propertyId],permissions});
+const candidate={id:"candidate-1",propertyId,createdBy:"u1",reviewState:"PROPOSED"};
+const post=(body:unknown)=>POST(new Request("https://house.test/api/physics/learning-candidates",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}));
+const createBody={action:"CREATE",proposedAction:"NEW",proposedStatement:"Statement",proposedConditions:{},sourceCutoff:"2026-09-27T18:00:00Z",sourceFingerprint:"source-a",observationWindow:{from:"2026-09-20T00:00:00Z",to:"2026-09-27T17:00:00Z"},patternClassification:"REPEATED_PATTERN",supportingEvidenceReferences:[{classificationId:"evidence-1",propertyId}],counterexampleReview:"Reviewed",selectionBiasReview:"Reviewed",survivorshipBiasReview:"Reviewed",temporalStabilityReview:"Reviewed",sourceCompletenessReview:"Reviewed",causalState:"NOT_ESTABLISHED",proposalReason:"Review",proposerType:"HUMAN"};
+
+describe("Physics learning candidate authorization",()=>{
+ beforeEach(()=>{vi.clearAllMocks();mocks.user.mockResolvedValue({id:"u1",displayName:"Owner",role:"Owner"});mocks.profile.mockResolvedValue(profile(rolePermissions.Owner));mocks.create.mockResolvedValue(candidate);mocks.get.mockResolvedValue(candidate);mocks.list.mockResolvedValue([candidate]);mocks.events.mockResolvedValue([]);mocks.transition.mockResolvedValue(candidate)});
+ it("requires authentication",async()=>{mocks.user.mockResolvedValue(null);expect((await GET(new Request("https://house.test/api/physics/learning-candidates"))).status).toBe(401);expect(mocks.list).not.toHaveBeenCalled()});
+ it("denies Reception reads and proposals",async()=>{mocks.profile.mockResolvedValue(profile(rolePermissions.Reception));expect((await GET(new Request("https://house.test/api/physics/learning-candidates"))).status).toBe(403);expect((await post(createBody)).status).toBe(403);expect(mocks.create).not.toHaveBeenCalled()});
+ it("allows GM read, proposal and review start",async()=>{mocks.user.mockResolvedValue({id:"gm",displayName:"GM",role:"General Manager"});mocks.profile.mockResolvedValue(profile(rolePermissions["General Manager"]));expect((await GET(new Request("https://house.test/api/physics/learning-candidates"))).status).toBe(200);expect((await post(createBody)).status).toBe(201);expect((await post({action:"START_REVIEW",id:"candidate-1",rationale:"Review it"})).status).toBe(201);expect(mocks.transition).toHaveBeenCalledWith(propertyId,"candidate-1","UNDER_REVIEW",{id:"gm",name:"GM",role:"General Manager"},"Review it")});
+ it("denies GM approval and rejection before persistence",async()=>{mocks.user.mockResolvedValue({id:"gm",displayName:"GM",role:"General Manager"});mocks.profile.mockResolvedValue(profile(rolePermissions["General Manager"]));expect((await post({action:"APPROVE_FOR_DRAFT",id:"candidate-1",rationale:"Approve"})).status).toBe(403);expect((await post({action:"REJECT",id:"candidate-1",rationale:"Reject"})).status).toBe(403);expect(mocks.transition).not.toHaveBeenCalled()});
+ it("allows Owner governance review without creating a Physics draft",async()=>{expect((await post({action:"APPROVE_FOR_DRAFT",id:"candidate-1",rationale:"Eligible for later draft creation"})).status).toBe(201);expect(mocks.transition).toHaveBeenCalledWith(propertyId,"candidate-1","APPROVED_FOR_DRAFT",{id:"u1",name:"Owner",role:"Owner"},"Eligible for later draft creation");expect(mocks.create).not.toHaveBeenCalled()});
+ it("does not expose publish, retire, confidence, evidence-classification or draft-conversion actions",async()=>{for(const action of ["PUBLISH","RETIRE","CHANGE_CONFIDENCE","CLASSIFY_EVIDENCE","CREATE_DRAFT"]){mocks.get.mockResolvedValue(candidate);const response=await post({action,id:"candidate-1"});expect(response.status).toBe(400)}expect(mocks.transition).not.toHaveBeenCalled()});
+});
