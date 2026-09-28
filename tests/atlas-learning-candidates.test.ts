@@ -69,6 +69,14 @@ describe("Atlas D2 intent and read-only inspection",()=>{
   expect(result).toMatchObject({matchStatus:"MATCHED",resolvedPropositionId:propositionId,resolvedVersionId:versionId,evidencePackageComplete:true,persistenceEligible:true});
   expect(result.publishedPhysics).toHaveLength(1);
   expect(result.publishedPhysics[0].evidence.map(item=>item.classificationId)).toEqual(["classification-support","classification-contradict","classification-ambiguous"]);
+  expect(result.claims.map(item=>item.id)).toEqual([
+   `physics:${propositionId}:v1`,
+   "physics-evidence:classification-support",
+   "physics-evidence:classification-contradict",
+   "physics-evidence:classification-ambiguous",
+  ]);
+  expect(result.disclosureObligations).toEqual({contradictingClaimIds:["physics-evidence:classification-contradict"],ambiguousClaimIds:["physics-evidence:classification-ambiguous"]});
+  expect(result.claims.some(item=>item.kind==="TOOL_RESULT"||item.id.startsWith("tool:"))).toBe(false);
   expect(result.evidencePolicy).toEqual(expect.objectContaining({privateMemoryAllowed:false,conversationStatementsAllowed:false,atlasStatementsAllowed:false}));
   expect(result.sourceFingerprint).toMatch(/^[a-f0-9]{64}$/);
   expect(result.causalityAllowed).toEqual(["NON_CAUSAL","NOT_ESTABLISHED"]);

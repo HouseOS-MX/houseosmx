@@ -58,10 +58,10 @@ export async function executeAtlasTool(name:string,args:Record<string,unknown>,o
     if(mode==="REPLAY"){
       const cutoff=parseReplayCutoff(context.cutoff);
       if(requested!==null&&requested!==undefined&&parseReplayCutoff(requested)!==cutoff)throw new Error("Replay tool cutoff does not match the explicit turn cutoff.");
-      return projectAtlasPhysicsRegistry(await listPhysicsRegistry(PROPERTY_ID),{mode,cutoff,query:clean(args.query)});
+      return{propertyId:PROPERTY_ID,...projectAtlasPhysicsRegistry(await listPhysicsRegistry(PROPERTY_ID),{mode,cutoff,query:clean(args.query)})};
     }
     if(requested!==null&&requested!==undefined&&clean(requested))throw new Error("Historical Physics reads require an explicit replay request in the user message.");
-    return projectAtlasPhysicsRegistry(await listPhysicsRegistry(PROPERTY_ID),{mode:"CURRENT",query:clean(args.query)});
+    return{propertyId:PROPERTY_ID,...projectAtlasPhysicsRegistry(await listPhysicsRegistry(PROPERTY_ID),{mode:"CURRENT",query:clean(args.query)})};
   }
   if(name==="inspect_learning_candidate_context")return inspectLearningCandidateContext(args);
   if(name==="propose_physics_learning_candidate"){

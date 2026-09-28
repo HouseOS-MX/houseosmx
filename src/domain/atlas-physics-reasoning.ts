@@ -7,6 +7,7 @@ export type AtlasReasoningClaim={kind:AtlasReasoningClaimKind;epistemicStatus:At
 export type AtlasCausalityClassification="NON_CAUSAL"|"NOT_ESTABLISHED"|"ESTABLISHED";
 export type AtlasGovernedReasoning={summary:string;claims:AtlasReasoningClaim[];limitations:string[];causality:AtlasCausalityClassification;actionExecuted:false;operationalMutation:false;causalConclusion:false};
 export type AtlasBoundedClaim={id:string;kind:"SCOPE"|"PROPOSITION"|"EVIDENCE"|"TOOL_RESULT";data:unknown};
+export type AtlasDisclosureObligations={contradictingClaimIds:string[];ambiguousClaimIds:string[]};
 export type AtlasEvidenceProvenanceState="ACTIVE"|"CORRECTED"|"SUPERSEDED";
 export type AtlasMaterialConclusionClassification="SUPPORTED"|"BOUNDED_INFERENCE"|"BOUNDED_WITH_UNCERTAINTY"|"CONTESTED";
 
@@ -66,6 +67,7 @@ export type AtlasPhysicsProjection={
 };
 
 const isoWithZone=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+const canonicalSupportId=/^(?:physics:[^\s:]+:v\d+|physics-evidence:[^\s:]+)$/;
 const clean=(value:unknown)=>typeof value==="string"?value.trim():"";
 const time=(value:string|null|undefined)=>value?Date.parse(value):Number.NaN;
 
@@ -126,6 +128,22 @@ function record(value:unknown){return value&&typeof value==="object"&&!Array.isA
 function stringValue(value:unknown){return typeof value==="string"?value:""}
 function numberValue(value:unknown){return typeof value==="number"&&Number.isFinite(value)?value:0}
 
+export function deriveAtlasDisclosureObligations(boundedClaims:AtlasBoundedClaim[]):AtlasDisclosureObligations{
+  const relevant=boundedClaims.filter(claim=>{
+    if(claim.kind!=="EVIDENCE")return false;
+    const data=record(claim.data);
+    return Boolean(data)&&data!.active!==false&&data!.provenanceState!=="SUPERSEDED";
+  });
+  const ids=(relation:"CONTRADICTS"|"AMBIGUOUS")=>[...new Set(relevant.filter(claim=>record(claim.data)?.relation===relation).map(claim=>claim.id))].sort();
+  return{contradictingClaimIds:ids("CONTRADICTS"),ambiguousClaimIds:ids("AMBIGUOUS")};
+}
+
+function validatesDisclosure(claim:AtlasReasoningClaim,id:string,relation:"CONTRADICTS"|"AMBIGUOUS"){
+  if(!claim.supportingClaimIds.includes(id))return false;
+  if(relation==="CONTRADICTS")return /contradict|conflict|counterexample|weakens|argues against|contested/i.test(claim.statement);
+  return(claim.kind==="UNCERTAINTY"||claim.kind==="MISSING_INFORMATION")&&/ambiguous|uncertain|mixed|unsettled|not established|unknown/i.test(claim.statement);
+}
+
 export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:AtlasBoundedClaim[]):AtlasGovernedReasoning{
   if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("Atlas governed reasoning is not an object.");
   const input=value as Record<string,unknown>;
@@ -148,7 +166,7 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
     if((kind==="UNCERTAINTY"||kind==="MISSING_INFORMATION")&&!new Set<AtlasClaimEpistemicStatus>(["UNKNOWN","AMBIGUOUS","NOT_ESTABLISHED","HISTORICAL"]).has(epistemicStatus))throw new Error(`Atlas claim ${index+1} has an invalid epistemic status for ${kind}.`);
     const supportingClaimIds=Array.isArray(row.supportingClaimIds)?row.supportingClaimIds.map(clean).filter(Boolean):[];
     if(!supportingClaimIds.length)throw new Error(`Atlas claim ${index+1} has no bounded support.`);
-    const sources=supportingClaimIds.map(id=>{const claim=available.get(id);if(!claim)throw new Error(`Atlas claim ${index+1} cites unknown claim ID ${id}.`);if(claim.kind==="TOOL_RESULT")throw new Error(`Atlas claim ${index+1} cites a non-canonical tool-call claim ID.`);return claim});
+    const sources=supportingClaimIds.map(id=>{if(!canonicalSupportId.test(id))throw new Error(`Atlas claim ${index+1} cites a non-canonical support claim ID.`);const claim=available.get(id);if(!claim)throw new Error(`Atlas claim ${index+1} cites unknown claim ID ${id}.`);if(claim.kind==="TOOL_RESULT")throw new Error(`Atlas claim ${index+1} cites a non-canonical tool-call claim ID.`);return claim});
     const combined=sources.map(source=>sourceText(source.data)).join(" ");
     for(const number of numbers(statement))if(!combined.includes(number.toLowerCase()))throw new Error(`Atlas claim ${index+1} contains an unsupported number (${number}).`);
     const evidenceSources=sources.filter(source=>source.kind==="EVIDENCE").map(source=>record(source.data)).filter((source):source is Record<string,unknown>=>Boolean(source));
@@ -170,6 +188,9 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
     if(conflict&&(kind==="FACT"||kind==="GOVERNED_PHYSICS")&&!/contradict|ambiguous|mixed|uncertain|contested/i.test(statement))throw new Error(`Atlas claim ${index+1} hides conflicting evidence.`);
     return{kind,epistemicStatus,statement,supportingClaimIds};
   });
+  const obligations=deriveAtlasDisclosureObligations(boundedClaims);
+  for(const id of obligations.contradictingClaimIds)if(!claims.some(claim=>validatesDisclosure(claim,id,"CONTRADICTS")))throw new Error(`Atlas reasoning fails required CONTRADICTS disclosure for ${id}.`);
+  for(const id of obligations.ambiguousClaimIds)if(!claims.some(claim=>validatesDisclosure(claim,id,"AMBIGUOUS")))throw new Error(`Atlas reasoning fails required AMBIGUOUS disclosure for ${id}.`);
   if(causality==="NOT_ESTABLISHED"&&!explicitlyUnestablishedCausalClaim)throw new Error("Atlas causality NOT_ESTABLISHED requires an explicit causal uncertainty claim.");
   if(causality==="ESTABLISHED"&&!establishedCausalClaim)throw new Error("Atlas causality ESTABLISHED requires governed causal evidence.");
   if(causality==="NON_CAUSAL"&&(explicitlyUnestablishedCausalClaim||establishedCausalClaim))throw new Error("Atlas causal reasoning requires an explicit causality classification.");

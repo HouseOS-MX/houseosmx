@@ -20,6 +20,7 @@ import {runAtlasTurn} from "@/server/atlas-agent";
 function response(output:unknown[]){return new Response(JSON.stringify({id:crypto.randomUUID(),output}),{status:200,headers:{"content-type":"application/json"}})}
 function call(name:string,id:string,args:Record<string,unknown>={}){return response([{type:"function_call",name,arguments:JSON.stringify(args),call_id:id}])}
 function answer(text:string){return response([{type:"message",content:[{type:"output_text",text}]}])}
+function structured(value:unknown){return answer(JSON.stringify(value))}
 function requestBodies(provider:ReturnType<typeof vi.fn>){return provider.mock.calls.map(call=>JSON.parse(String(call[1]?.body)) as Record<string,any>)}
 
 beforeEach(()=>{
@@ -46,6 +47,10 @@ describe("Atlas D2 conversational gate",()=>{
   expect(bodies[0].tool_choice).toBe("required");
   expect(bodies[1].tools.map((tool:any)=>tool.name)).not.toContain("propose_physics_learning_candidate");
   expect(bodies[1].instructions).toContain("Ordinary analysis must never persist a candidate");
+  const inspectionOutput=bodies[1].input.find((item:any)=>item.type==="function_call_output");
+  expect(JSON.parse(inspectionOutput.output)).toEqual({data:expect.objectContaining({matchStatus:"MATCHED"})});
+  expect(inspectionOutput.output).not.toContain("claimId");
+  expect(inspectionOutput.output).not.toContain("tool:inspect-1");
  });
 
  it("requires inspection before exposing exactly one persistence attempt for explicit intent",async()=>{
@@ -101,6 +106,57 @@ describe("Atlas D2 conversational gate",()=>{
   expect(result.answer).toContain("PHYSICS_PROPOSE");
   expect(mocks.executeTool).toHaveBeenCalledTimes(2);
   expect(mocks.logTool).toHaveBeenCalledWith("reception-d2","thread-d2","propose_physics_learning_candidate",expect.any(Object),expect.stringContaining("Permission required"));
-  expect(provider).toHaveBeenCalledTimes(3);
+ expect(provider).toHaveBeenCalledTimes(3);
+ });
+
+ it("repairs the exact negated D2 analysis from one frozen canonical basis with no persistence tool",async()=>{
+  const prompt="Are we learning something here about the published House Physics ‘Comparable night pace’, and what argues against that conclusion? Analyze the repeated pattern, supporting evidence, contradiction, ambiguity, missing information, counterexamples, plausible alternative explanations, confounders or bias, whether the observations are truly independent, and the causal boundary. Do not save, submit, persist, record, create, or propose a Learning Candidate. Do not take action.";
+  const proposition="physics:prop-d2:v1",support1="physics-evidence:support-1",support2="physics-evidence:support-2",contradiction="physics-evidence:contradict-1",ambiguity="physics-evidence:ambiguous-1";
+  const claims=[
+   {id:proposition,kind:"PROPOSITION",data:{id:"version-d2",propositionId:"prop-d2",version:1,statement:"Comparable verified low-pace nights warrant bounded review.",causalConclusion:false}},
+   {id:support1,kind:"EVIDENCE",data:{id:"support-1",propositionId:"prop-d2",propositionVersion:1,relation:"SUPPORTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:12}}},
+   {id:support2,kind:"EVIDENCE",data:{id:"support-2",propositionId:"prop-d2",propositionVersion:1,relation:"SUPPORTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:14}}},
+   {id:contradiction,kind:"EVIDENCE",data:{id:"contradict-1",propositionId:"prop-d2",propositionVersion:1,relation:"CONTRADICTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:28}}},
+   {id:ambiguity,kind:"EVIDENCE",data:{id:"ambiguous-1",propositionId:"prop-d2",propositionVersion:1,relation:"AMBIGUOUS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:false,sourceTruth:{kind:"UNKNOWN"}}},
+  ];
+  const inspection={propertyId:"8335835769864192",matchStatus:"MATCHED",resolvedPropositionId:"prop-d2",resolvedVersionId:"version-d2",evidencePackageComplete:true,persistenceEligible:true,sourceCutoff:"2026-09-27T20:09:00.000Z",sourceFingerprint:"frozen-source-d2",causalityAllowed:["NON_CAUSAL","NOT_ESTABLISHED"],independencePolicy:"Independence is not established.",claims};
+  const projection={propertyId:"8335835769864192",claims:[{id:"physics-scope:current:2026-09-27T20:09:00.000Z",kind:"SCOPE",data:{mode:"CURRENT",asOf:"2026-09-27T20:09:00.000Z"}},...claims]};
+  mocks.listMessages.mockResolvedValue([{role:"user",content:prompt}]);
+  mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?inspection:projection);
+  const causalUncertainty={kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the observations is not established.",supportingClaimIds:[proposition,support1]};
+  const hidden={summary:"The repeated observations support bounded review.",claims:[
+   {kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed proposition warrants bounded review.",supportingClaimIds:[proposition]},
+   {kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Two observations support the possible pattern.",supportingClaimIds:[support1,support2]},causalUncertainty,
+  ],limitations:["Observation independence is not established."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+  const corrected={...hidden,summary:"Support exists, while contradiction and ambiguity leave the pattern unsettled.",claims:[...hidden.claims,
+   {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"A governed counterexample contradicts and weakens the possible pattern.",supportingClaimIds:[contradiction]},
+   {kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"Another governed observation is ambiguous, so the pattern remains uncertain.",supportingClaimIds:[ambiguity]},
+  ]};
+  const provider=vi.fn()
+   .mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-provider-id",{query:"Comparable night pace",target_proposition_id:null,target_version_id:null}))
+   .mockResolvedValueOnce(call("get_house_physics","physics-provider-id",{query:"Comparable night pace",as_of:null}))
+   .mockResolvedValueOnce(structured(hidden))
+   .mockResolvedValueOnce(structured(corrected));
+  vi.stubGlobal("fetch",provider);
+
+  const result=await runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
+
+  expect(result.repair).toEqual({attempted:true,category:"CONFLICT_DISCLOSURE",passed:true});
+  expect(mocks.executeTool.mock.calls.map(call=>call[0])).toEqual(["inspect_learning_candidate_context","get_house_physics"]);
+  expect(provider).toHaveBeenCalledTimes(4);
+  const bodies=requestBodies(provider),repair=bodies[3],basis=String(repair.input[1].content);
+  expect(bodies.flatMap(body=>(body.tools||[]).map((tool:any)=>tool.name))).not.toContain("propose_physics_learning_candidate");
+  expect(repair.tools).toEqual([]);
+  expect(repair.input).toHaveLength(2);
+  expect(basis).toContain('"propertyId":"8335835769864192"');
+  expect(basis).toContain('"cutoff":"2026-09-27T20:09:00.000Z"');
+  expect(basis).toContain('"sourceFingerprint":"frozen-source-d2"');
+  expect(basis).toContain('"propositionId":"prop-d2"');
+  expect(basis).toContain('"versionId":"version-d2"');
+  for(const id of[proposition,support1,support2,contradiction,ambiguity])expect(basis).toContain(id);
+  expect(basis).not.toContain("inspect-provider-id");
+  expect(basis).not.toContain("physics-provider-id");
+  expect(result.answer).toContain("counterexample contradicts");
+  expect(result.answer).toContain("observation is ambiguous");
  });
 });

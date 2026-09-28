@@ -62,6 +62,19 @@ const invalidAnswer={summary:"The result is below threshold because of staff per
 const repairedAnswer={summary:"The verified result is below the governed threshold; its cause is not established.",claims:[...baseClaims,{kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the result is not established.",supportingClaimIds:[propositionId,evidenceId]}],limitations:["No governed evidence establishes staff causality."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
 const invalidT2Answer={summary:"The result remains established.",claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The current C2 test pace is established.",supportingClaimIds:[correctionId]},{kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the result is not established.",supportingClaimIds:[propositionId,correctionId]}],limitations:[],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
 const repairedT2Answer={summary:"The current operational value is not established; the governed proposition remains published.",claims:[{kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed threshold is 20.",supportingClaimIds:[propositionId]},{kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"The prior value is superseded and the current operational value is ambiguous and unknown.",supportingClaimIds:[correctionId]},{kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the result is not established.",supportingClaimIds:[propositionId,correctionId]}],limitations:["The prior value remains historical only."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+const conflictId="physics-evidence:conflict-d2",ambiguousId="physics-evidence:ambiguous-d2",supportTwoId="physics-evidence:support-d2-2";
+const conflictProjection={claims:[...projection.claims,
+  {id:supportTwoId,kind:"EVIDENCE",data:{id:"support-d2-2",propositionId:"e3cc6a6f-51be-4c80-aa7d-756030ed9ef4",propositionVersion:1,relation:"SUPPORTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:14}}},
+  {id:conflictId,kind:"EVIDENCE",data:{id:"conflict-d2",propositionId:"e3cc6a6f-51be-4c80-aa7d-756030ed9ef4",propositionVersion:1,relation:"CONTRADICTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:28}}},
+  {id:ambiguousId,kind:"EVIDENCE",data:{id:"ambiguous-d2",propositionId:"e3cc6a6f-51be-4c80-aa7d-756030ed9ef4",propositionVersion:1,relation:"AMBIGUOUS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:false,sourceTruth:{kind:"UNKNOWN"}}},
+]};
+const causalUncertainty={kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the result is not established.",supportingClaimIds:[propositionId,evidenceId]};
+const hiddenConflictAnswer={summary:"Two observations support a bounded pattern.",claims:[...baseClaims,causalUncertainty],limitations:["Causality is not established."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+const disclosedConflictAnswer={summary:"Support exists, while governed conflict and ambiguity leave the pattern unsettled.",claims:[...baseClaims,
+  {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"One governed counterexample contradicts and weakens the pattern.",supportingClaimIds:[conflictId]},
+  {kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"Another governed observation is ambiguous, so the pattern remains uncertain.",supportingClaimIds:[ambiguousId]},
+  causalUncertainty,
+],limitations:["Causality and observation independence are not established."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
 
 function providerResponse(output:unknown[]){return new Response(JSON.stringify({id:crypto.randomUUID(),output}),{status:200,headers:{"content-type":"application/json"}})}
 function toolCall(asOf="2026-09-21T12:00:00Z"){return providerResponse([{type:"function_call",name:"get_house_physics",arguments:JSON.stringify({query:"C2-HOSTED-ACCEPTANCE",as_of:asOf}),call_id:"call-physics"}])}
@@ -101,9 +114,56 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     const repairRequest=JSON.parse(String(provider.mock.calls[2][1]?.body));
     expect(repairRequest.tools).toEqual([]);
     expect(repairRequest).not.toHaveProperty("tool_choice");
-    expect(repairRequest.input).toContainEqual(expect.objectContaining({type:"function_call_output",call_id:"call-physics"}));
     expect(repairRequest.input).toContainEqual(expect.objectContaining({role:"developer",content:expect.stringContaining("Atlas claim 4 asserts unsupported causality.")}));
+    expect(repairRequest.input).toContainEqual(expect.objectContaining({role:"developer",content:expect.stringContaining(evidenceId)}));
+    expect(JSON.stringify(repairRequest.input)).not.toContain("call-physics");
+    expect(repairRequest.input).toHaveLength(2);
     expect(repairRequest.input[0]).toEqual({role:"user",content:prompt});
+  });
+
+  it("repairs hidden conflict once using only the frozen canonical graph",async()=>{
+    mocks.executeTool.mockResolvedValue(conflictProjection);
+    const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(hiddenConflictAnswer)).mockResolvedValueOnce(structured(disclosedConflictAnswer));
+    vi.stubGlobal("fetch",provider);
+
+    const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}});
+
+    expect(result.repair).toEqual({attempted:true,category:"CONFLICT_DISCLOSURE",passed:true});
+    expect(result.answer).toContain("counterexample contradicts");
+    expect(result.answer).toContain("observation is ambiguous");
+    expect(provider).toHaveBeenCalledTimes(3);
+    expect(mocks.executeTool).toHaveBeenCalledTimes(1);
+    const repairRequest=JSON.parse(String(provider.mock.calls[2][1]?.body));
+    expect(repairRequest.tools).toEqual([]);
+    expect(repairRequest.input).toHaveLength(2);
+    const basis=String(repairRequest.input[1].content);
+    for(const id of[propositionId,evidenceId,supportTwoId,conflictId,ambiguousId])expect(basis).toContain(id);
+    expect(basis).toContain('"contradictingClaimIds":["physics-evidence:conflict-d2"]');
+    expect(basis).toContain('"ambiguousClaimIds":["physics-evidence:ambiguous-d2"]');
+    expect(basis).not.toContain("call-physics");
+  });
+
+  it("fails closed after one conflict repair remains incomplete",async()=>{
+    mocks.executeTool.mockResolvedValue(conflictProjection);
+    const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(hiddenConflictAnswer)).mockResolvedValueOnce(structured(hiddenConflictAnswer));
+    vi.stubGlobal("fetch",provider);
+
+    await expect(runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}})).rejects.toThrow("CONTRADICTS disclosure");
+    expect(provider).toHaveBeenCalledTimes(3);
+    expect(mocks.executeTool).toHaveBeenCalledTimes(1);
+  });
+
+  it("repairs a provider tool citation without exposing that transient ID to repair",async()=>{
+    const invalid={...repairedAnswer,claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:["tool:provider-call-1"]}]};
+    const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(invalid)).mockResolvedValueOnce(structured(repairedAnswer));
+    vi.stubGlobal("fetch",provider);
+
+    const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}});
+    expect(result.repair).toEqual({attempted:true,category:"PROVENANCE_CONTRACT",passed:true});
+    const repairRequest=JSON.parse(String(provider.mock.calls[2][1]?.body));
+    expect(JSON.stringify(repairRequest.input)).not.toContain("provider-call-1");
+    expect(repairRequest.tools).toEqual([]);
+    expect(mocks.executeTool).toHaveBeenCalledTimes(1);
   });
 
   it("fails closed after the single repair remains causally invalid",async()=>{
@@ -116,14 +176,20 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     expect(mocks.logTool).toHaveBeenCalledTimes(1);
   });
 
-  it("does not repair a non-causality validation defect",async()=>{
-    const unknownClaim={...repairedAnswer,claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:["invented"]}]};
-    const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(unknownClaim));
+  it("repairs one provenance defect against the frozen canonical basis",async()=>{
+    const unknownClaim={...repairedAnswer,claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:["physics-evidence:invented"]}]};
+    const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(unknownClaim)).mockResolvedValueOnce(structured(repairedAnswer));
     vi.stubGlobal("fetch",provider);
 
-    await expect(runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}})).rejects.toThrow("unknown claim ID");
-    expect(provider).toHaveBeenCalledTimes(2);
+    const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}});
+    expect(result.repair).toEqual({attempted:true,category:"PROVENANCE_CONTRACT",passed:true});
+    expect(provider).toHaveBeenCalledTimes(3);
     expect(mocks.executeTool).toHaveBeenCalledTimes(1);
+    const repairRequest=JSON.parse(String(provider.mock.calls[2][1]?.body));
+    expect(repairRequest.tools).toEqual([]);
+    expect(JSON.stringify(repairRequest.input).match(/physics-evidence:invented/g)).toHaveLength(1);
+    expect(String(repairRequest.input[1].content).split("FROZEN CANONICAL REASONING BASIS")[1]).not.toContain("physics-evidence:invented");
+    expect(JSON.stringify(repairRequest.input)).not.toContain("call-physics");
   });
 
   it("rejects a tool call from the tool-disabled repair",async()=>{
@@ -168,8 +234,10 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     const repairRequest=JSON.parse(String(provider.mock.calls[2][1]?.body));
     expect(repairRequest.tools).toEqual([]);
     expect(repairRequest).not.toHaveProperty("tool_choice");
-    expect(repairRequest.input).toContainEqual(expect.objectContaining({type:"function_call_output",call_id:"call-physics",output:expect.stringContaining("44920678-4867-4be3-9156-34f0016bccd9")}));
+    expect(repairRequest.input).toContainEqual(expect.objectContaining({role:"developer",content:expect.stringContaining("44920678-4867-4be3-9156-34f0016bccd9")}));
     expect(repairRequest.input).toContainEqual(expect.objectContaining({role:"developer",content:expect.stringContaining("identical evidence, governed Physics, replay cutoff and reasoning mode")}));
+    expect(JSON.stringify(repairRequest.input)).not.toContain("call-physics");
+    expect(repairRequest.input).toHaveLength(2);
     expect(repairRequest.input[0]).toEqual({role:"user",content:t2Prompt});
   });
 
