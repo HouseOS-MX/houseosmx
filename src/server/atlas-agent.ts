@@ -66,6 +66,7 @@ LEARNING CANDIDATE BOUNDARY
 - Private memory, conversation history and Atlas's own statements may help interpret the request but are never canonical candidate evidence.
 - Ordinary analysis must never persist a candidate. Only an explicit request to save, submit, persist, record, create or propose a Learning Candidate may use the persistence tool.
 - Persistence requires the authenticated user's PHYSICS_PROPOSE authority. Atlas has no independent governance authority.
+- If inspected candidate context is unmatched, ambiguous, or persistence-ineligible, explain that governed evidence is insufficient and do not attempt persistence.
 - Before persistence, critique the hypothesis and fail closed rather than omitting a required review. After persistence, state that the candidate has not changed House Physics.
 
 TURN MODE
@@ -131,13 +132,14 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
   const explicitLearningPersistenceIntent=learningIntent&&hasExplicitLearningCandidatePersistenceIntent(latestUser);
   let physicsUsed=false;
   let learningContextInspected=false;
+  let learningContextPersistenceEligible=false;
   let learningCandidateAttempted=false;
   let learningSourceCutoff:string|null=null;
   let learningSourceFingerprint:string|null=null;
 
   for(let pass=0;pass<6;pass++){
     const inspectionRequired=learningIntent&&!learningContextInspected;
-    const persistenceRequired=explicitLearningPersistenceIntent&&learningContextInspected&&!learningCandidateAttempted;
+    const persistenceRequired=explicitLearningPersistenceIntent&&learningContextInspected&&learningContextPersistenceEligible&&!learningCandidateAttempted;
     const firstRequired=!learningIntent&&physicsIntent&&!physicsUsed;
     const tools=turn.mode==="REPLAY"||firstRequired
       ?atlasReplayToolDefinitions
@@ -147,6 +149,7 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
           ?atlasLearningCandidatePersistenceToolDefinitions
           :atlasToolDefinitions;
     const response=await createResponse(apiKey,instructions,running,{tools,structured:physicsUsed,requiredPhysics:firstRequired||inspectionRequired||persistenceRequired});
+    const exposedToolNames=new Set<string>(tools.map(tool=>tool.name));
     const calls=(response.output||[]).filter(item=>item.type==="function_call"&&item.name&&item.call_id);
     if(!calls.length){
       const answer=responseText(response);if(!answer)throw new Error("Atlas returned no answer.");
@@ -177,13 +180,15 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
     for(const call of calls){
       let args:Record<string,unknown>={};try{args=call.arguments?JSON.parse(call.arguments) as Record<string,unknown>:{};}catch{args={}}
       try{
+        if(!exposedToolNames.has(call.name!))throw new Error(`Tool ${call.name} was not exposed for this Atlas pass.`);
         assertAtlasToolAllowed(call.name!,turn);
         if(call.name==="propose_physics_learning_candidate")learningCandidateAttempted=true;
-        const result=await executeAtlasTool(call.name!,args,input.owner.id,{...turn,learningCandidate:{actor:{id:input.owner.id,name:input.owner.displayName,role:input.owner.role},canPropose:Boolean(input.canProposeLearningCandidate),explicitPersistenceIntent:explicitLearningPersistenceIntent,contextInspected:learningContextInspected,sourceCutoff:learningSourceCutoff,sourceFingerprint:learningSourceFingerprint}});
+        const result=await executeAtlasTool(call.name!,args,input.owner.id,{...turn,learningCandidate:{actor:{id:input.owner.id,name:input.owner.displayName,role:input.owner.role},canPropose:Boolean(input.canProposeLearningCandidate),explicitPersistenceIntent:explicitLearningPersistenceIntent,contextInspected:learningContextInspected,governedContextPersistenceEligible:learningContextPersistenceEligible,sourceCutoff:learningSourceCutoff,sourceFingerprint:learningSourceFingerprint}});
         if(call.name==="get_house_physics")physicsUsed=true;
         const row=result&&typeof result==="object"&&!Array.isArray(result)?result as Record<string,unknown>:null;
         if(call.name==="inspect_learning_candidate_context"){
           learningContextInspected=true;
+          learningContextPersistenceEligible=row?.persistenceEligible===true;
           learningSourceCutoff=typeof row?.sourceCutoff==="string"?row.sourceCutoff:null;
           learningSourceFingerprint=typeof row?.sourceFingerprint==="string"?row.sourceFingerprint:null;
         }

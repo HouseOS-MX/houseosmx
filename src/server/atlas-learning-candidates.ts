@@ -18,33 +18,60 @@ const causalStates=["NON_CAUSAL","NOT_ESTABLISHED"] as const;
 const confidence=["UNESTABLISHED","EMERGING","SUPPORTED","STRONG"] as const;
 const statuses=["PROPOSED","TESTING","SUPPORTED","CONTESTED","RETIRED"] as const;
 
-export type AtlasLearningCandidateContext={actor:PhysicsActor;canPropose:boolean;explicitPersistenceIntent:boolean;contextInspected:boolean;sourceCutoff?:string|null;sourceFingerprint?:string|null};
+export type AtlasLearningCandidateContext={actor:PhysicsActor;canPropose:boolean;explicitPersistenceIntent:boolean;contextInspected:boolean;governedContextPersistenceEligible:boolean;sourceCutoff?:string|null;sourceFingerprint?:string|null};
+export type AtlasLearningCandidateMatchStatus="MATCHED"|"NO_MATCH"|"AMBIGUOUS";
 
-export function isLearningCandidateRequest(message:string){return /\b(?:learning candidate|learn(?:ing)? something|pattern|challenge (?:the )?(?:house )?physics|physics applicability)\b/i.test(message)}
+const normalizeSearch=(value:unknown)=>clean(value).toLowerCase().replace(/[‘’]/g,"'").replace(/[^a-z0-9]+/g," ").trim();
+const phraseIn=(text:string,phrase:string)=>Boolean(phrase)&&` ${text} `.includes(` ${phrase} `);
+
+export function isLearningCandidateRequest(message:string){return /\b(?:learning candidate|learn(?:ing)? something|pattern|challenge (?:the )?(?:house )?physics|physics applicability)\b/i.test(message)||/\b(?:save|submit|create|propose)\s+(?:this\s+)?candidate(?:\s+for\s+review)?\b/i.test(message)}
 export function hasExplicitLearningCandidatePersistenceIntent(message:string){
- return /\b(?:save|submit|persist|record|create|propose)\b[\s\S]{0,100}\b(?:physics\s+)?learning candidate\b/i.test(message)
-  ||/\b(?:physics\s+)?learning candidate\b[\s\S]{0,100}\b(?:save|submit|persist|record|create|propose)\b/i.test(message);
+ const normalized=message.replace(/\s+/g," ").trim();
+ const action="(?:save|submit|persist|record|create|propose)";
+ const candidate="(?:(?:physics\\s+)?learning\\s+candidate|candidate\\s+for\\s+review)";
+ if(new RegExp(`\\b(?:do\\s+not|don't|dont|never|without)\\b[^.!?]{0,160}\\b${action}\\b[^.!?]{0,160}\\b${candidate}\\b`,"i").test(normalized))return false;
+ if(new RegExp(`\\b(?:do\\s+not|don't|dont|never|without)\\b[^.!?]{0,160}\\b${candidate}\\b[^.!?]{0,160}\\b${action}\\b`,"i").test(normalized))return false;
+ if(new RegExp(`^\\s*(?:should|could|would|can|may|might|what|whether|are|is|do|does)\\b[^?]{0,240}\\b(?:${action}|${candidate}|become)\\b[^?]*\\?`,"i").test(normalized))return false;
+ return new RegExp(`\\b${action}\\b[^.!?]{0,120}\\b${candidate}\\b`,"i").test(normalized)
+  ||new RegExp(`\\b${candidate}\\b[^.!?]{0,120}\\b${action}\\b`,"i").test(normalized);
 }
 
 export async function inspectLearningCandidateContext(args:Record<string,unknown>){
- const query=clean(args.query).toLowerCase(),targetPropositionId=clean(args.target_proposition_id),targetVersionId=clean(args.target_version_id);
+ const query=normalizeSearch(args.query),targetPropositionId=clean(args.target_proposition_id),targetVersionId=clean(args.target_version_id);
  const [registry,candidates]=await Promise.all([listPhysicsRegistry(PROPERTY_ID),listLearningCandidates(PROPERTY_ID)]);
- const relevant=registry.filter(entry=>{
-  if(targetPropositionId&&entry.propositionId===targetPropositionId)return true;
-  if(targetVersionId&&entry.versions.some(version=>version.id===targetVersionId))return true;
-  if(!query)return true;
-  return[entry.propositionId,entry.propositionKey,entry.current.title,entry.current.statement].some(value=>value.toLowerCase().includes(query));
- });
+ let matches:typeof registry;
+ if(targetPropositionId&&targetVersionId){
+  matches=registry.filter(entry=>entry.propositionId===targetPropositionId&&entry.versions.some(version=>version.id===targetVersionId&&version.propositionId===targetPropositionId));
+ }else if(targetPropositionId){
+  matches=registry.filter(entry=>entry.propositionId===targetPropositionId);
+ }else if(targetVersionId){
+  matches=registry.filter(entry=>entry.versions.some(version=>version.id===targetVersionId));
+ }else if(query){
+  const keyMatches=registry.filter(entry=>phraseIn(query,normalizeSearch(entry.propositionKey)));
+  if(keyMatches.length)matches=keyMatches;
+  else{
+   const titleMatches=registry.filter(entry=>phraseIn(query,normalizeSearch(entry.current.title)));
+   if(titleMatches.length)matches=titleMatches;
+   else matches=registry.filter(entry=>[entry.propositionId,entry.propositionKey,entry.current.title,entry.current.statement].some(value=>normalizeSearch(value).includes(query)));
+  }
+ }else matches=[];
+ const matchStatus:AtlasLearningCandidateMatchStatus=matches.length===1?"MATCHED":matches.length?"AMBIGUOUS":"NO_MATCH";
+ const resolved=matchStatus==="MATCHED"?matches[0]:null;
+ const resolvedVersion=resolved?(targetVersionId?resolved.versions.find(version=>version.id===targetVersionId)||null:resolved.current):null;
+ const relevant=resolved&&resolvedVersion?.governanceState==="PUBLISHED"?[resolved]:[];
  const publishedPhysics=relevant.map(entry=>({
    propositionId:entry.propositionId,propositionKey:entry.propositionKey,
-   current:{id:entry.current.id,version:entry.current.version,governanceState:entry.current.governanceState,status:entry.current.status,confidence:entry.current.confidence,statement:entry.current.statement,conditions:entry.current.conditions,publishedAt:entry.current.publishedAt,causalConclusion:false},
-   evidence:entry.classifications.map(item=>({classificationId:item.id,evidenceId:item.evidenceId,relation:item.relation,sourceType:item.sourceType,sourceRef:item.sourceRef,sourceTruth:item.sourceTruth,freshness:item.freshness,classifiedAt:item.classifiedAt,supersedesClassificationId:item.supersedesClassificationId,causalConclusion:false})),
+   current:{id:resolvedVersion!.id,version:resolvedVersion!.version,governanceState:resolvedVersion!.governanceState,title:resolvedVersion!.title,status:resolvedVersion!.status,confidence:resolvedVersion!.confidence,statement:resolvedVersion!.statement,conditions:resolvedVersion!.conditions,publishedAt:resolvedVersion!.publishedAt,causalConclusion:false},
+   evidence:entry.classifications.filter(item=>item.propositionVersion===resolvedVersion!.version).map(item=>({classificationId:item.id,evidenceId:item.evidenceId,relation:item.relation,sourceType:item.sourceType,sourceRef:item.sourceRef,sourceTruth:item.sourceTruth,freshness:item.freshness,classifiedAt:item.classifiedAt,supersedesClassificationId:item.supersedesClassificationId,causalConclusion:false})),
   })),openCandidates=candidates.filter(candidate=>openPhysicsLearningStates.has(candidate.reviewState)).map(candidate=>({id:candidate.id,reviewState:candidate.reviewState,proposedAction:candidate.proposedAction,targetPropositionId:candidate.targetPropositionId,targetVersionId:candidate.targetVersionId,sourceFingerprint:candidate.sourceFingerprint,candidateFingerprint:candidate.candidateFingerprint,evidenceClassificationIds:[...candidate.supportingEvidenceReferences,...candidate.contradictingEvidenceReferences,...candidate.ambiguousEvidenceReferences].map(item=>item.classificationId)}));
+ const evidencePackageComplete=publishedPhysics.length===1&&publishedPhysics[0].evidence.some(item=>item.relation==="SUPPORTS");
+ const persistenceEligible=matchStatus==="MATCHED"&&resolvedVersion?.governanceState==="PUBLISHED"&&evidencePackageComplete;
  const sourceTimes=publishedPhysics.flatMap(entry=>[entry.current.publishedAt,...entry.evidence.map(item=>item.classifiedAt)]).filter((value):value is string=>typeof value==="string"&&Number.isFinite(Date.parse(value)));
  const sourceCutoff=sourceTimes.length?new Date(Math.max(...sourceTimes.map(value=>Date.parse(value)))).toISOString():new Date().toISOString();
- const sourceFingerprint=createHash("sha256").update(stablePhysicsLearningValue({propertyId:PROPERTY_ID,targetPropositionId,targetVersionId,publishedPhysics})).digest("hex");
+ const resolvedPropositionId=resolved?.propositionId||null,resolvedVersionId=resolvedVersion?.id||null;
+ const sourceFingerprint=createHash("sha256").update(stablePhysicsLearningValue({propertyId:PROPERTY_ID,targetPropositionId:resolvedPropositionId,targetVersionId:resolvedVersionId,publishedPhysics})).digest("hex");
  return{
-  propertyId:PROPERTY_ID,sourceCutoff,sourceFingerprint,publishedPhysics,openCandidates,
+  propertyId:PROPERTY_ID,matchStatus,resolvedPropositionId,resolvedVersionId,evidencePackageComplete,persistenceEligible,sourceCutoff,sourceFingerprint,publishedPhysics,openCandidates,
   evidencePolicy:{canonicalType:"PHYSICS_EVIDENCE_CLASSIFICATION",privateMemoryAllowed:false,conversationStatementsAllowed:false,atlasStatementsAllowed:false},
   causalityAllowed:["NON_CAUSAL","NOT_ESTABLISHED"],
   independencePolicy:"Repeated observations are not independent unless canonical provenance establishes independence.",
@@ -59,6 +86,7 @@ function materiallyDifferentEvidence(candidate:{supportingEvidenceReferences:Phy
 
 export async function proposePhysicsLearningCandidateFromAtlas(args:Record<string,unknown>,context:AtlasLearningCandidateContext){
  if(!context.explicitPersistenceIntent)throw new Error("Learning Candidate persistence requires explicit user intent.");
+ if(!context.governedContextPersistenceEligible)throw new Error("Learning Candidate persistence requires a complete governed evidence context.");
  if(!context.canPropose)throw new Error("Permission required: PHYSICS_PROPOSE.");
  if(!context.contextInspected)throw new Error("Learning Candidate context must be inspected before persistence.");
  const inspectedSourceCutoff=required(context.sourceCutoff,"Inspected source cutoff"),inspectedSourceFingerprint=required(context.sourceFingerprint,"Inspected source fingerprint");

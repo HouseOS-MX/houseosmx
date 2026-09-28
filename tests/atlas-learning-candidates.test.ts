@@ -36,7 +36,7 @@ const args=(patch:Record<string,unknown>={})=>({
  ...patch,
 });
 
-const context=(actor:PhysicsActor,patch:Partial<AtlasLearningCandidateContext>={}):AtlasLearningCandidateContext=>({actor,canPropose:true,explicitPersistenceIntent:true,contextInspected:true,sourceCutoff:"2026-09-25T00:00:00Z",sourceFingerprint:"d2-source-fingerprint",...patch});
+const context=(actor:PhysicsActor,patch:Partial<AtlasLearningCandidateContext>={}):AtlasLearningCandidateContext=>({actor,canPropose:true,explicitPersistenceIntent:true,contextInspected:true,governedContextPersistenceEligible:true,sourceCutoff:"2026-09-25T00:00:00Z",sourceFingerprint:"d2-source-fingerprint",...patch});
 
 beforeEach(()=>{
  delete process.env.VERCEL;delete process.env.HOUSEOS_REQUIRE_MANAGED_DB;delete process.env.SUPABASE_URL;delete process.env.NEXT_PUBLIC_SUPABASE_URL;delete process.env.SUPABASE_SECRET_KEY;delete process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -46,13 +46,27 @@ beforeEach(()=>{
 describe("Atlas D2 intent and read-only inspection",()=>{
  it("distinguishes analysis from explicit candidate persistence",()=>{
   expect(isLearningCandidateRequest("Do you think we are learning something here from this pattern?")).toBe(true);
-  expect(hasExplicitLearningCandidatePersistenceIntent("Do you think we are learning something here from this pattern?")).toBe(false);
-  expect(hasExplicitLearningCandidatePersistenceIntent("Save this as a Learning Candidate.")).toBe(true);
+  for(const message of[
+   "Do not save this.",
+   "Do not propose a Learning Candidate.",
+   "Should we save this?",
+   "Could this become a Learning Candidate?",
+   "Are we learning something here?",
+   "What would a candidate look like?",
+   "Are we learning something here about the published House Physics ‘Comparable night pace’? Do not save, submit, persist, record, create, or propose a Learning Candidate.",
+  ])expect(hasExplicitLearningCandidatePersistenceIntent(message),message).toBe(false);
+  for(const message of[
+   "Save this as a Learning Candidate.",
+   "Create the Learning Candidate.",
+   "Submit this candidate for review.",
+   "Propose this as a Learning Candidate.",
+  ])expect(hasExplicitLearningCandidatePersistenceIntent(message),message).toBe(true);
  });
 
- it("inspects published Physics, canonical evidence, and open duplicates without persisting",async()=>{
+ it("resolves exact canonical selectors and retrieves governed support, contradiction, and ambiguity",async()=>{
   await seedGovernedPhysics();
   const result=await inspectLearningCandidateContext({query:"comparable",target_proposition_id:propositionId,target_version_id:versionId});
+  expect(result).toMatchObject({matchStatus:"MATCHED",resolvedPropositionId:propositionId,resolvedVersionId:versionId,evidencePackageComplete:true,persistenceEligible:true});
   expect(result.publishedPhysics).toHaveLength(1);
   expect(result.publishedPhysics[0].evidence.map(item=>item.classificationId)).toEqual(["classification-support","classification-contradict","classification-ambiguous"]);
   expect(result.evidencePolicy).toEqual(expect.objectContaining({privateMemoryAllowed:false,conversationStatementsAllowed:false,atlasStatementsAllowed:false}));
@@ -61,12 +75,42 @@ describe("Atlas D2 intent and read-only inspection",()=>{
   expect(result.independencePolicy).toContain("not independent");
   expect(await listLearningCandidates(propertyId)).toEqual([]);
  });
+
+ it("resolves a unique exact title inside a long generated query",async()=>{
+  await seedGovernedPhysics();
+  const result=await inspectLearningCandidateContext({query:"Analyze whether repeated observations support the published House Physics proposition 'Comparable night pace', including counterexamples and ambiguity.",target_proposition_id:null,target_version_id:null});
+  expect(result).toMatchObject({matchStatus:"MATCHED",resolvedPropositionId:propositionId,resolvedVersionId:versionId,evidencePackageComplete:true,persistenceEligible:true});
+  expect(result.publishedPhysics[0].evidence.map(item=>item.relation)).toEqual(["SUPPORTS","CONTRADICTS","AMBIGUOUS"]);
+  const byKey=await inspectLearningCandidateContext({query:"Review PHYS-D2-001 for a bounded candidate.",target_proposition_id:null,target_version_id:null});
+  expect(byKey).toMatchObject({matchStatus:"MATCHED",resolvedPropositionId:propositionId,resolvedVersionId:versionId,persistenceEligible:true});
+ });
+
+ it("returns NO_MATCH for mismatched canonical pairs and incomplete evidence",async()=>{
+  await seedGovernedPhysics();
+  const mismatch=await inspectLearningCandidateContext({query:"comparable",target_proposition_id:propositionId,target_version_id:"wrong-version"});
+  expect(mismatch).toMatchObject({matchStatus:"NO_MATCH",resolvedPropositionId:null,resolvedVersionId:null,evidencePackageComplete:false,persistenceEligible:false});
+
+  const empty=await proposePhysics(propertyId,{id:"version-empty",propositionId:"22222222-2222-4222-8222-222222222222",propositionKey:"PHYS-D2-EMPTY",domain:"Bar",title:"Unclassified pace",statement:"This published proposition has no canonical support yet.",conditions:{domain:"BAR"},sourceType:"HUMAN_PROPOSAL",actor:owner,at:"2026-09-20T10:00:00Z"});
+  await publishPhysics(propertyId,empty.propositionId,1,owner);
+  const incomplete=await inspectLearningCandidateContext({query:"unclassified pace",target_proposition_id:empty.propositionId,target_version_id:empty.id});
+  expect(incomplete).toMatchObject({matchStatus:"MATCHED",resolvedPropositionId:empty.propositionId,resolvedVersionId:empty.id,evidencePackageComplete:false,persistenceEligible:false});
+ });
+
+ it("returns AMBIGUOUS instead of guessing between duplicate normalized titles",async()=>{
+  for(const [index,id] of["33333333-3333-4333-8333-333333333333","44444444-4444-4444-8444-444444444444"].entries()){
+   const draft=await proposePhysics(propertyId,{id:`version-ambiguous-${index}`,propositionId:id,propositionKey:`PHYS-D2-AMBIGUOUS-${index}`,domain:"Bar",title:"Repeated pace signal",statement:`Bounded statement ${index}.`,conditions:{domain:"BAR"},sourceType:"HUMAN_PROPOSAL",actor:owner,at:"2026-09-20T10:00:00Z"});
+   await publishPhysics(propertyId,draft.propositionId,1,owner);
+  }
+  const result=await inspectLearningCandidateContext({query:"What does the repeated pace signal show?",target_proposition_id:null,target_version_id:null});
+  expect(result).toMatchObject({matchStatus:"AMBIGUOUS",resolvedPropositionId:null,resolvedVersionId:null,evidencePackageComplete:false,persistenceEligible:false});
+ });
 });
 
 describe("Atlas D2 governed proposal",()=>{
  it("fails closed without explicit intent, authority, prior inspection, or complete critique",async()=>{
   await seedGovernedPhysics();
   await expect(proposePhysicsLearningCandidateFromAtlas(args(),context(gm,{explicitPersistenceIntent:false}))).rejects.toThrow(/explicit user intent/);
+  await expect(proposePhysicsLearningCandidateFromAtlas(args(),context(gm,{governedContextPersistenceEligible:false}))).rejects.toThrow(/complete governed evidence context/);
   await expect(proposePhysicsLearningCandidateFromAtlas(args(),context(reception,{canPropose:false}))).rejects.toThrow(/PHYSICS_PROPOSE/);
   await expect(proposePhysicsLearningCandidateFromAtlas(args(),context(gm,{contextInspected:false}))).rejects.toThrow(/inspected/);
   await expect(proposePhysicsLearningCandidateFromAtlas(args(),context(gm,{sourceFingerprint:"different-inspection"}))).rejects.toThrow(/source basis/);

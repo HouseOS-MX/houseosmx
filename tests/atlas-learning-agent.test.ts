@@ -27,20 +27,20 @@ beforeEach(()=>{
  mocks.getKey.mockResolvedValue("test-key");
  mocks.listMemories.mockResolvedValue([]);
  mocks.logTool.mockResolvedValue(undefined);
- mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?{sourceCutoff:"2026-09-25T00:00:00Z",sourceFingerprint:"source-d2",publishedPhysics:[],openCandidates:[],evidencePolicy:{privateMemoryAllowed:false}}:{created:true,candidate:{id:"candidate-d2",reviewState:"PROPOSED"},message:"This has not changed House Physics."});
+ mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?{matchStatus:"MATCHED",persistenceEligible:true,sourceCutoff:"2026-09-25T00:00:00Z",sourceFingerprint:"source-d2",publishedPhysics:[{propositionId:"physics-d2"}],openCandidates:[],evidencePolicy:{privateMemoryAllowed:false}}:{created:true,candidate:{id:"candidate-d2",reviewState:"PROPOSED"},message:"This has not changed House Physics."});
 });
 
 describe("Atlas D2 conversational gate",()=>{
- it("analyzes a possible lesson after read-only inspection without exposing persistence",async()=>{
-  mocks.listMessages.mockResolvedValue([{role:"user",content:"Do you think we are learning something here from this repeated pattern?"}]);
-  const provider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-1",{query:"repeated pattern",target_proposition_id:null,target_version_id:null})).mockResolvedValueOnce(answer("The pattern may justify review, but the evidence is incomplete and nothing was saved."));
+ it("keeps the proposal tool absent for the exact negated hosted-failure prompt",async()=>{
+  mocks.listMessages.mockResolvedValue([{role:"user",content:"Are we learning something here about the published House Physics ‘Comparable night pace’, and what argues against that conclusion? Do not save, submit, persist, record, create, or propose a Learning Candidate."}]);
+  const provider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-1",{query:"Comparable night pace",target_proposition_id:null,target_version_id:null})).mockResolvedValueOnce(answer("The governed evidence supports analysis, but nothing was saved."));
   vi.stubGlobal("fetch",provider);
 
   const result=await runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
 
   expect(result.answer).toContain("nothing was saved");
   expect(mocks.executeTool).toHaveBeenCalledTimes(1);
-  expect(mocks.executeTool).toHaveBeenCalledWith("inspect_learning_candidate_context",expect.any(Object),"gm-d2",expect.objectContaining({learningCandidate:expect.objectContaining({explicitPersistenceIntent:false,contextInspected:false,canPropose:true})}));
+  expect(mocks.executeTool).toHaveBeenCalledWith("inspect_learning_candidate_context",expect.any(Object),"gm-d2",expect.objectContaining({learningCandidate:expect.objectContaining({explicitPersistenceIntent:false,contextInspected:false,governedContextPersistenceEligible:false,canPropose:true})}));
   const bodies=requestBodies(provider);
   expect(bodies[0].tools.map((tool:any)=>tool.name)).toEqual(["inspect_learning_candidate_context"]);
   expect(bodies[0].tool_choice).toBe("required");
@@ -60,7 +60,7 @@ describe("Atlas D2 conversational gate",()=>{
 
   expect(result.answer).toContain("has not changed House Physics");
   expect(mocks.executeTool).toHaveBeenNthCalledWith(1,"inspect_learning_candidate_context",expect.any(Object),"owner-d2",expect.objectContaining({learningCandidate:expect.objectContaining({contextInspected:false,explicitPersistenceIntent:true})}));
-  expect(mocks.executeTool).toHaveBeenNthCalledWith(2,"propose_physics_learning_candidate",expect.any(Object),"owner-d2",expect.objectContaining({learningCandidate:expect.objectContaining({contextInspected:true,explicitPersistenceIntent:true,canPropose:true,actor:{id:"owner-d2",name:"Owner",role:"Owner"}})}));
+  expect(mocks.executeTool).toHaveBeenNthCalledWith(2,"propose_physics_learning_candidate",expect.any(Object),"owner-d2",expect.objectContaining({learningCandidate:expect.objectContaining({contextInspected:true,governedContextPersistenceEligible:true,explicitPersistenceIntent:true,canPropose:true,actor:{id:"owner-d2",name:"Owner",role:"Owner"}})}));
   const bodies=requestBodies(provider);
   expect(bodies[0].tools.map((tool:any)=>tool.name)).toEqual(["inspect_learning_candidate_context"]);
   expect(bodies[1].tools.map((tool:any)=>tool.name)).toEqual(["propose_physics_learning_candidate"]);
@@ -69,10 +69,27 @@ describe("Atlas D2 conversational gate",()=>{
   expect(bodies[2].tools.map((tool:any)=>tool.name)).not.toContain("propose_physics_learning_candidate");
  });
 
+ it("does not expose persistence after an explicit save request when governed context is incomplete",async()=>{
+  mocks.listMessages.mockResolvedValue([{role:"user",content:"Save this as a Learning Candidate."}]);
+  mocks.executeTool.mockResolvedValueOnce({matchStatus:"NO_MATCH",persistenceEligible:false,sourceCutoff:"2026-09-25T00:00:00Z",sourceFingerprint:"empty-source",publishedPhysics:[]});
+  const provider=vi.fn()
+   .mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-1",{query:"candidate",target_proposition_id:null,target_version_id:null}))
+   .mockResolvedValueOnce(answer("I don't have enough governed evidence to propose this Learning Candidate yet."));
+  vi.stubGlobal("fetch",provider);
+
+  const result=await runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
+
+  expect(result.answer).toContain("enough governed evidence");
+  expect(mocks.executeTool).toHaveBeenCalledTimes(1);
+  const bodies=requestBodies(provider);
+  expect(bodies[0].tools.map((tool:any)=>tool.name)).toEqual(["inspect_learning_candidate_context"]);
+  expect(bodies[1].tools.map((tool:any)=>tool.name)).not.toContain("propose_physics_learning_candidate");
+ });
+
  it("passes a denied authenticated authority decision to the persistence boundary",async()=>{
   mocks.listMessages.mockResolvedValue([{role:"user",content:"Propose this as a Learning Candidate."}]);
   mocks.executeTool.mockImplementation(async(name:string,_args:unknown,_owner:string,context:any)=>{
-   if(name==="inspect_learning_candidate_context")return{sourceCutoff:"2026-09-25T00:00:00Z",sourceFingerprint:"source-d2",publishedPhysics:[]};
+   if(name==="inspect_learning_candidate_context")return{matchStatus:"MATCHED",persistenceEligible:true,sourceCutoff:"2026-09-25T00:00:00Z",sourceFingerprint:"source-d2",publishedPhysics:[{propositionId:"physics-d2"}]};
    if(!context.learningCandidate.canPropose)throw new Error("Permission required: PHYSICS_PROPOSE.");
    return{};
   });
