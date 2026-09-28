@@ -7,7 +7,7 @@ import {hasExplicitLearningCandidatePersistenceIntent,isLearningCandidateRequest
 export type AtlasScreenContext={pathname?:string;pageTitle?:string;selectedEntityType?:string;selectedEntityId?:string};
 export type AtlasUserContext={id:string;displayName:string;role:string};
 export type AtlasTurnContext={mode:AtlasPhysicsMode;cutoff:string|null};
-export type AtlasRepairCategory="CAUSALITY_CONTRACT"|"EPISTEMIC_CONTRACT"|"CONFLICT_DISCLOSURE"|"PROVENANCE_CONTRACT";
+export type AtlasRepairCategory="CAUSALITY_CONTRACT"|"EPISTEMIC_CONTRACT"|"CONFLICT_DISCLOSURE"|"PROVENANCE_CONTRACT"|"STRUCTURED_JSON"|"STRUCTURED_SCHEMA";
 export type AtlasReasoningRepair={attempted:true;category:AtlasRepairCategory;passed:true};
 export type AtlasTurnResult={answer:string;model:string;mode:AtlasPhysicsMode;provenance:AtlasReasoningProvenance|null;repair?:AtlasReasoningRepair};
 export type AtlasRequestBudget={invocationId:string;startedAtMs:number;deadlineAtMs:number;finalResponseReserveMs:number};
@@ -20,6 +20,11 @@ export const ATLAS_PROVIDER_RETURN_RESERVE_MS=1_000;
 // seconds for provider variance plus deterministic validation and rendering.
 export const ATLAS_MIN_SAFE_REPAIR_BUDGET_MS=20_000;
 export const ATLAS_NORMAL_MAX_OUTPUT_TOKENS=2_600;
+// Hosted D2 exhausted the former 2,600-token ceiling on the corrected seven-claim
+// graph. Keep tool-selection calls at 2,600, but give the one structured initial
+// reasoning pass a measured 800-token margin. The provider timeout and 55-second
+// request deadline remain authoritative if generation runs long.
+export const ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS=3_400;
 // The accepted structured contract fits inside 1,800 tokens; repair receives no
 // tools or transcript, so the normal 2,600-token ceiling is unnecessary.
 export const ATLAS_REPAIR_MAX_OUTPUT_TOKENS=1_800;
@@ -27,6 +32,16 @@ export const ATLAS_REPAIR_MAX_OUTPUT_TOKENS=1_800;
 export type AtlasDeadlineCode="ATLAS_DEADLINE_EXHAUSTED"|"ATLAS_PROVIDER_TIME_BUDGET_EXCEEDED"|"ATLAS_REPAIR_BUDGET_UNAVAILABLE";
 export class AtlasDeadlineError extends Error{
   constructor(public readonly code:AtlasDeadlineCode,message:string){super(message);this.name="AtlasDeadlineError"}
+}
+
+export type AtlasProviderOutputCode="ATLAS_PROVIDER_OUTPUT_INCOMPLETE"|"ATLAS_PROVIDER_OUTPUT_FAILED"|"ATLAS_PROVIDER_OUTPUT_CANCELLED"|"ATLAS_PROVIDER_OUTPUT_REFUSED"|"ATLAS_PROVIDER_OUTPUT_NOT_COMPLETE";
+export class AtlasProviderOutputError extends Error{
+  constructor(public readonly code:AtlasProviderOutputCode,public readonly status:string,public readonly reason:string|null,message:string){super(message);this.name="AtlasProviderOutputError"}
+}
+
+export type AtlasStructuredOutputCode="ATLAS_STRUCTURED_JSON_INVALID"|"ATLAS_STRUCTURED_SCHEMA_INVALID";
+export class AtlasStructuredOutputError extends Error{
+  constructor(public readonly code:AtlasStructuredOutputCode,public readonly path:string,public readonly repairable:boolean,message:string){super(message);this.name="AtlasStructuredOutputError"}
 }
 
 export function createAtlasRequestBudget(startedAtMs=Date.now(),invocationId=crypto.randomUUID()):AtlasRequestBudget{
@@ -41,11 +56,16 @@ export function buildAtlasAssistantContext(result:AtlasTurnResult):Record<string
   return{model:result.model,reasoningMode:result.mode,...(result.provenance?{physicsReasoning:result.provenance}:{}),...(result.repair?{reasoningRepair:result.repair}:{})};
 }
 
-type OpenAIOutputItem={type:string;name?:string;arguments?:string;call_id?:string;content?:Array<{type:string;text?:string}>;[key:string]:unknown};
-type OpenAIResponse={id:string;output?:OpenAIOutputItem[];error?:{message?:string};usage?:{input_tokens?:number;output_tokens?:number;total_tokens?:number};};
+type OpenAIContentItem={type:string;text?:string;refusal?:string;parsed?:unknown;[key:string]:unknown};
+type OpenAIOutputItem={type:string;name?:string;arguments?:string;call_id?:string;content?:OpenAIContentItem[];[key:string]:unknown};
+type OpenAIResponse={id:string;status?:string;incomplete_details?:{reason?:string}|null;output?:OpenAIOutputItem[];output_parsed?:unknown;error?:{message?:string};usage?:{input_tokens?:number;output_tokens?:number;total_tokens?:number;output_tokens_details?:{reasoning_tokens?:number}};[key:string]:unknown};
 
 const MODEL=process.env.ATLAS_OPENAI_MODEL?.trim()||"gpt-5.6";
-const governedSchema={type:"object",properties:{summary:{type:"string"},claims:{type:"array",items:{type:"object",properties:{kind:{type:"string",enum:["FACT","GOVERNED_PHYSICS","INFERENCE","UNCERTAINTY","MISSING_INFORMATION","RECOMMENDATION"]},epistemicStatus:{type:"string",enum:["ESTABLISHED","BOUNDED_INFERENCE","UNKNOWN","AMBIGUOUS","NOT_ESTABLISHED","HISTORICAL"]},statement:{type:"string"},supportingClaimIds:{type:"array",items:{type:"string",pattern:"^(?:physics:[^\\s:]+:v\\d+|physics-evidence:[^\\s:]+)$"}}},required:["kind","epistemicStatus","statement","supportingClaimIds"],additionalProperties:false}},limitations:{type:"array",items:{type:"string"}},causality:{type:"string",enum:["NON_CAUSAL","NOT_ESTABLISHED","ESTABLISHED"]},actionExecuted:{type:"boolean",const:false},operationalMutation:{type:"boolean",const:false},causalConclusion:{type:"boolean",const:false}},required:["summary","claims","limitations","causality","actionExecuted","operationalMutation","causalConclusion"],additionalProperties:false};
+const reasoningClaimKinds=["FACT","GOVERNED_PHYSICS","INFERENCE","UNCERTAINTY","MISSING_INFORMATION","RECOMMENDATION"] as const;
+const reasoningEpistemicStatuses=["ESTABLISHED","BOUNDED_INFERENCE","UNKNOWN","AMBIGUOUS","NOT_ESTABLISHED","HISTORICAL"] as const;
+const reasoningCausality=["NON_CAUSAL","NOT_ESTABLISHED","ESTABLISHED"] as const;
+const canonicalSupportPattern=/^(?:physics:[^\s:]+:v\d+|physics-evidence:[^\s:]+)$/;
+const governedSchema={type:"object",properties:{summary:{type:"string"},claims:{type:"array",items:{type:"object",properties:{kind:{type:"string",enum:reasoningClaimKinds},epistemicStatus:{type:"string",enum:reasoningEpistemicStatuses},statement:{type:"string"},supportingClaimIds:{type:"array",items:{type:"string",pattern:canonicalSupportPattern.source}}},required:["kind","epistemicStatus","statement","supportingClaimIds"],additionalProperties:false}},limitations:{type:"array",items:{type:"string"}},causality:{type:"string",enum:reasoningCausality},actionExecuted:{type:"boolean",const:false},operationalMutation:{type:"boolean",const:false},causalConclusion:{type:"boolean",const:false}},required:["summary","claims","limitations","causality","actionExecuted","operationalMutation","causalConclusion"],additionalProperties:false};
 
 export function assertAtlasToolAllowed(name:string,context:AtlasTurnContext){
   if(context.mode==="REPLAY"&&name!=="get_house_physics")throw new Error(`Tool ${name} is unavailable during time-T replay.`);
@@ -102,7 +122,7 @@ Replay cutoff: ${turn.cutoff||"none"}
 ${turn.mode==="REPLAY"?"This is immutable time-T replay. Use only get_house_physics. Exclude drafts and anything published/classified after the cutoff. Current tools and private memory are unavailable. Do not save memory or mutate anything.":"Use current canonical truth. If the user asks about House Physics, call get_house_physics before answering."}
 
 GOVERNED PHYSICS OUTPUT
-After using get_house_physics, return the required structured object. Keep it natural and concise. Every claim must carry supportingClaimIds from tool output. Include the required causality classification. actionExecuted, operationalMutation and causalConclusion must all be false.
+After using get_house_physics, return the required structured object. Optimize for precision, completeness and compactness rather than prose quality. Use one concise sentence per material claim and one concise summary sentence. Combine evidence that supports the same obligation when its canonical IDs remain cited, but preserve separate material contradiction, active ambiguity, superseded history, missing-information, counterexample, alternative-explanation, confounder/bias, independence, causality and recommendation obligations. Do not repeat the same narrative across summary, claims, recommendation and limitations. Canonical IDs and the claim graph carry provenance, so do not restate evidence descriptions unnecessarily. Every claim must carry supportingClaimIds from tool output. Include the required causality classification. actionExecuted, operationalMutation and causalConclusion must all be false.
 Before returning, apply this checklist: use FACT only for ACTIVE evidence whose usableAsCurrentFact is true; never use UNKNOWN, MISSING, AMBIGUOUS, SUPERSEDED or inactive evidence as a current FACT; disclose every contradiction and ambiguity; keep unavailable current truth explicit as uncertainty; and cite only canonical physics:*:vN or physics-evidence:* support IDs returned by the tools.
 
 CURRENT SCREEN
@@ -119,8 +139,33 @@ type AtlasProviderOptions={tools:readonly unknown[];structured:boolean;requiredP
 
 function emitProviderTelemetry(payload:Record<string,unknown>){console.info("Atlas provider telemetry",payload)}
 
+function providerStatus(response:OpenAIResponse){return typeof response.status==="string"&&response.status.trim()?response.status.trim().toUpperCase():"UNKNOWN"}
+function providerIncompleteReason(response:OpenAIResponse){const reason=response.incomplete_details?.reason;return typeof reason==="string"&&/^[a-z0-9_ -]{1,80}$/i.test(reason)?reason.trim().replace(/[ -]+/g,"_").toUpperCase():null}
+function providerShape(response:OpenAIResponse){
+  const output=response.output||[],content=output.flatMap(item=>item.content||[]);
+  return{
+    responseObjectType:typeof response.object==="string"?response.object:null,
+    outputItemTypes:[...new Set(output.map(item=>item.type))],
+    messageContentTypes:[...new Set(content.map(item=>item.type))],
+    functionCallCount:output.filter(item=>item.type==="function_call").length,
+    outputTextPresent:content.some(item=>item.type==="output_text"&&typeof item.text==="string"&&item.text.length>0),
+    parsedOutputPresent:response.output_parsed!==undefined||content.some(item=>item.parsed!==undefined),
+    refusalPresent:content.some(item=>item.type==="refusal"||typeof item.refusal==="string"),
+  };
+}
+
+function assertProviderResponseComplete(response:OpenAIResponse){
+  const status=providerStatus(response),reason=providerIncompleteReason(response),shape=providerShape(response);
+  if(shape.refusalPresent)throw new AtlasProviderOutputError("ATLAS_PROVIDER_OUTPUT_REFUSED",status,reason,"Atlas provider refused the governed response.");
+  if(status==="COMPLETED")return;
+  if(status==="INCOMPLETE")throw new AtlasProviderOutputError("ATLAS_PROVIDER_OUTPUT_INCOMPLETE",status,reason,"Atlas provider output was incomplete.");
+  if(status==="FAILED")throw new AtlasProviderOutputError("ATLAS_PROVIDER_OUTPUT_FAILED",status,reason,"Atlas provider could not complete the response.");
+  if(status==="CANCELLED"||status==="CANCELED"||status==="ABORTED")throw new AtlasProviderOutputError("ATLAS_PROVIDER_OUTPUT_CANCELLED",status,reason,"Atlas provider response was cancelled.");
+  throw new AtlasProviderOutputError("ATLAS_PROVIDER_OUTPUT_NOT_COMPLETE",status,reason,"Atlas provider response did not reach a completed state.");
+}
+
 async function createResponse(apiKey:string,instructions:string,input:unknown[],options:AtlasProviderOptions){
-  const maxOutputTokens=options.maxOutputTokens??ATLAS_NORMAL_MAX_OUTPUT_TOKENS;
+  const maxOutputTokens=options.maxOutputTokens??(options.purpose==="INITIAL_REASONING"?ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS:ATLAS_NORMAL_MAX_OUTPUT_TOKENS);
   const body:Record<string,unknown>={model:MODEL,store:false,instructions,input,tools:options.tools,reasoning:{effort:"medium"},max_output_tokens:maxOutputTokens};
   if(options.tools.length)body.tool_choice=options.requiredPhysics?"required":"auto";
   if(options.structured)body.text={format:{type:"json_schema",name:"atlas_governed_reasoning",strict:true,schema:governedSchema}};
@@ -135,8 +180,10 @@ async function createResponse(apiKey:string,instructions:string,input:unknown[],
       emitProviderTelemetry({...baseTelemetry,providerRequestId:null,inputTokens:null,outputTokens:null,totalTokens:null,endedAt:new Date().toISOString(),latencyMs:Date.now()-startedAtMs,completionStatus:"UNREADABLE_RESPONSE",abortReason:null});
       throw new Error(`Atlas provider returned an unreadable response (${response.status}).`);
     }
-    emitProviderTelemetry({...baseTelemetry,providerRequestId:payload.id||null,inputTokens:payload.usage?.input_tokens??null,outputTokens:payload.usage?.output_tokens??null,totalTokens:payload.usage?.total_tokens??null,endedAt:new Date().toISOString(),latencyMs:Date.now()-startedAtMs,completionStatus:response.ok?"COMPLETED":"PROVIDER_ERROR",abortReason:null});
+    const semanticStatus=providerStatus(payload),incompleteReason=providerIncompleteReason(payload),shape=providerShape(payload);
+    emitProviderTelemetry({...baseTelemetry,providerRequestId:payload.id||null,inputTokens:payload.usage?.input_tokens??null,outputTokens:payload.usage?.output_tokens??null,totalTokens:payload.usage?.total_tokens??null,reasoningTokens:payload.usage?.output_tokens_details?.reasoning_tokens??null,endedAt:new Date().toISOString(),latencyMs:Date.now()-startedAtMs,completionStatus:response.ok?semanticStatus:"PROVIDER_ERROR",providerSemanticStatus:semanticStatus,incompleteReason,...shape,abortReason:null});
     if(!response.ok)throw new Error(payload.error?.message||`Atlas provider request failed (${response.status}).`);
+    assertProviderResponseComplete(payload);
     return payload;
   }catch(error){
     if(controller.signal.aborted){
@@ -147,9 +194,42 @@ async function createResponse(apiKey:string,instructions:string,input:unknown[],
   }finally{clearTimeout(timer)}
 }
 
+const structuredTopLevelKeys=["summary","claims","limitations","causality","actionExecuted","operationalMutation","causalConclusion"] as const;
+const structuredClaimKeys=["kind","epistemicStatus","statement","supportingClaimIds"] as const;
+const MAX_REPAIRABLE_STRUCTURED_BYTES=16_000;
+
+function structuredSchemaError(path:string,message:string):never{throw new AtlasStructuredOutputError("ATLAS_STRUCTURED_SCHEMA_INVALID",path,true,`Atlas structured output failed schema validation at ${path}: ${message}`)}
+function exactKeys(row:Record<string,unknown>,allowed:readonly string[],path:string){const unexpected=Object.keys(row).find(key=>!allowed.includes(key));if(unexpected)structuredSchemaError(`${path}.${unexpected}`,"unexpected field")}
+function assertGovernedStructuredShape(value:unknown){
+  const row=object(value);if(!row)structuredSchemaError("$","expected object");
+  exactKeys(row,structuredTopLevelKeys,"$");
+  if(typeof row.summary!=="string")structuredSchemaError("$.summary","expected string");
+  if(!Array.isArray(row.claims))structuredSchemaError("$.claims","expected array");
+  row.claims.forEach((value,index)=>{
+    const path=`$.claims[${index}]`,claim=object(value);if(!claim)structuredSchemaError(path,"expected object");
+    exactKeys(claim,structuredClaimKeys,path);
+    if(typeof claim.kind!=="string"||!reasoningClaimKinds.includes(claim.kind as typeof reasoningClaimKinds[number]))structuredSchemaError(`${path}.kind`,"invalid claim kind");
+    if(typeof claim.epistemicStatus!=="string"||!reasoningEpistemicStatuses.includes(claim.epistemicStatus as typeof reasoningEpistemicStatuses[number]))structuredSchemaError(`${path}.epistemicStatus`,"invalid epistemic status");
+    if(typeof claim.statement!=="string")structuredSchemaError(`${path}.statement`,"expected string");
+    if(!Array.isArray(claim.supportingClaimIds))structuredSchemaError(`${path}.supportingClaimIds`,"expected array");
+    claim.supportingClaimIds.forEach((id,idIndex)=>{if(typeof id!=="string")structuredSchemaError(`${path}.supportingClaimIds[${idIndex}]`,"expected string")});
+  });
+  if(!Array.isArray(row.limitations))structuredSchemaError("$.limitations","expected array");
+  row.limitations.forEach((item,index)=>{if(typeof item!=="string")structuredSchemaError(`$.limitations[${index}]`,"expected string")});
+  if(typeof row.causality!=="string"||!reasoningCausality.includes(row.causality as typeof reasoningCausality[number]))structuredSchemaError("$.causality","invalid causality");
+  for(const field of ["actionExecuted","operationalMutation","causalConclusion"] as const)if(row[field]!==false)structuredSchemaError(`$.${field}`,"expected false");
+}
+
 function decodeGovernedReasoning(response:OpenAIResponse,boundedClaims:AtlasBoundedClaim[]){
   const answer=responseText(response);if(!answer)throw new Error("Atlas returned no answer.");
-  let decoded:unknown;try{decoded=JSON.parse(answer)}catch{throw new Error("Atlas Physics reasoning was not valid structured output.")}
+  let decoded:unknown;try{decoded=JSON.parse(answer)}catch{
+    const bytes=new TextEncoder().encode(answer).byteLength,trimmed=answer.trim(),repairable=bytes<=MAX_REPAIRABLE_STRUCTURED_BYTES&&trimmed.startsWith("{")&&trimmed.endsWith("}");
+    throw new AtlasStructuredOutputError("ATLAS_STRUCTURED_JSON_INVALID","$",repairable,"Atlas structured output was invalid JSON.");
+  }
+  try{assertGovernedStructuredShape(decoded)}catch(error){
+    if(error instanceof AtlasStructuredOutputError){const repairable=new TextEncoder().encode(answer).byteLength<=MAX_REPAIRABLE_STRUCTURED_BYTES;throw new AtlasStructuredOutputError(error.code,error.path,repairable,error.message)}
+    throw error;
+  }
   const reasoning=validateAtlasGovernedReasoning(decoded,boundedClaims);
   const provenance=buildAtlasReasoningProvenance(reasoning,boundedClaims);
   return{reasoning,provenance};
@@ -187,7 +267,11 @@ function provenanceRepairInstruction(error:Error){return `The previous structure
 Correct only that defect from the frozen canonical basis supplied below. Do not call tools, add evidence, retrieve data, take action, save memory or mutate anything.
 Every supportingClaimId must be copied exactly from the canonical claims in the supplied basis. Never cite provider calls, tool executions, logs, requests, threads, messages or telemetry identifiers.`}
 
+function structuredRepairInstruction(error:AtlasStructuredOutputError){return `The previous completed provider response failed the structured-output contract at ${error.path}: ${error.message}
+Correct only its JSON serialization or required schema shape. Return one complete compact object with every required field and no additional fields. Use the identical frozen evidence, governed Physics, replay cutoff and reasoning mode supplied below. Do not call tools, add evidence, retrieve data, change any material conclusion, take action, save memory or mutate anything.`}
+
 function repairCategory(error:unknown):AtlasRepairCategory|null{
+  if(error instanceof AtlasStructuredOutputError&&error.repairable)return error.code==="ATLAS_STRUCTURED_JSON_INVALID"?"STRUCTURED_JSON":"STRUCTURED_SCHEMA";
   if(isCausalityContractDefect(error))return"CAUSALITY_CONTRACT";
   if(isEpistemicContractDefect(error))return"EPISTEMIC_CONTRACT";
   if(isConflictDisclosureDefect(error))return"CONFLICT_DISCLOSURE";
@@ -196,6 +280,7 @@ function repairCategory(error:unknown):AtlasRepairCategory|null{
 }
 
 function repairInstruction(category:AtlasRepairCategory,error:Error){
+  if((category==="STRUCTURED_JSON"||category==="STRUCTURED_SCHEMA")&&error instanceof AtlasStructuredOutputError)return structuredRepairInstruction(error);
   if(category==="CAUSALITY_CONTRACT")return causalityRepairInstruction(error);
   if(category==="EPISTEMIC_CONTRACT")return epistemicRepairInstruction(error);
   if(category==="CONFLICT_DISCLOSURE")return conflictRepairInstruction(error);
@@ -205,7 +290,7 @@ function repairInstruction(category:AtlasRepairCategory,error:Error){
 function validationClaimIndex(message:string){const match=/claim\s+(\d+)/i.exec(message);return match?Number(match[1]):null}
 function safeValidationDiagnostic(error:Error){return error.message.replace(/[\r\n\t]+/g," ").slice(0,300)}
 function emitValidationTelemetry(input:{budget:AtlasRequestBudget;category:AtlasRepairCategory|null;error:Error;repairable:boolean}){
-  console.warn("Atlas governed reasoning validation",{event:"atlas_reasoning_validation_failed",invocationId:input.budget.invocationId,validatorCategory:input.category||"NON_REPAIRABLE",diagnostic:safeValidationDiagnostic(input.error),claimIndex:validationClaimIndex(input.error.message),repairable:input.repairable});
+  console.warn("Atlas governed reasoning validation",{event:"atlas_reasoning_validation_failed",invocationId:input.budget.invocationId,validatorCategory:input.category||"NON_REPAIRABLE",structuredCode:input.error instanceof AtlasStructuredOutputError?input.error.code:null,fieldPath:input.error instanceof AtlasStructuredOutputError?input.error.path:null,diagnostic:safeValidationDiagnostic(input.error),claimIndex:validationClaimIndex(input.error.message),repairable:input.repairable});
 }
 
 function object(value:unknown){return value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null}

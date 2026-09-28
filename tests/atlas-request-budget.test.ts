@@ -17,7 +17,7 @@ vi.mock("@/server/atlas-tools",()=>(
   }
 ));
 
-import {ATLAS_FINAL_RESPONSE_RESERVE_MS,ATLAS_MIN_SAFE_REPAIR_BUDGET_MS,AtlasDeadlineError,createAtlasRequestBudget,runAtlasTurn} from "@/server/atlas-agent";
+import {ATLAS_FINAL_RESPONSE_RESERVE_MS,ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,ATLAS_MIN_SAFE_REPAIR_BUDGET_MS,AtlasDeadlineError,createAtlasRequestBudget,runAtlasTurn} from "@/server/atlas-agent";
 import {POST} from "@/app/api/atlas/route";
 
 const prompt="Are we learning something about Comparable night pace, and what argues against it? Do not save, submit, persist, record, create, or propose a Learning Candidate.";
@@ -34,9 +34,11 @@ const causal={kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Wh
 const invalid={summary:"The pattern is supported.",claims:[{kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The proposition applies.",supportingClaimIds:[proposition]},{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The observation is 12.",supportingClaimIds:[support]},causal],limitations:[],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
 const corrected={...invalid,summary:"Support, contradiction and ambiguity keep the pattern unsettled.",claims:[...invalid.claims,{kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"A counterexample contradicts the pattern.",supportingClaimIds:[contradiction]},{kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"Another observation is ambiguous.",supportingClaimIds:[ambiguity]}]};
 
-function providerResponse(output:unknown[],id="resp",usage?:Record<string,number>){return new Response(JSON.stringify({id,output,usage}),{status:200,headers:{"content-type":"application/json"}})}
+function providerResponse(output:unknown[],id="resp",usage?:Record<string,number>){return new Response(JSON.stringify({id,status:"completed",output,usage}),{status:200,headers:{"content-type":"application/json"}})}
 function tool(name:string,id:string){return providerResponse([{type:"function_call",name,arguments:"{}",call_id:id}],`resp-${id}`,{input_tokens:10,output_tokens:2,total_tokens:12})}
 function structured(value:unknown,id:string){return providerResponse([{type:"message",content:[{type:"output_text",text:JSON.stringify(value)}]}],id,{input_tokens:100,output_tokens:50,total_tokens:150})}
+function structuredText(value:string,id:string){return providerResponse([{type:"message",content:[{type:"output_text",text:value}]}],id,{input_tokens:100,output_tokens:50,total_tokens:150})}
+function incomplete(value:string){return new Response(JSON.stringify({id:"resp-incomplete",status:"incomplete",incomplete_details:{reason:"max_output_tokens"},output:[{type:"message",content:[{type:"output_text",text:value}]}],usage:{input_tokens:4_414,output_tokens:3_400,total_tokens:7_814,output_tokens_details:{reasoning_tokens:900}}}),{status:200,headers:{"content-type":"application/json"}})}
 
 beforeEach(()=>{
   vi.restoreAllMocks();vi.useRealTimers();
@@ -97,6 +99,73 @@ describe("Atlas request budget",()=>{
     expect(telemetry[0]).toMatchObject({invocationId:"invocation-fast",purpose:"INSPECT_LEARNING_CONTEXT",providerRequestId:"resp-inspect",inputTokens:10,outputTokens:2,totalTokens:12,completionStatus:"COMPLETED"});
     expect(telemetry[3]).toMatchObject({purpose:"BOUNDED_REPAIR",toolCount:0,maxOutputTokens:1_800,payloadBytes:expect.any(Number),latencyMs:3_000});
     expect((console.warn as ReturnType<typeof vi.fn>).mock.calls.some(call=>call[1]?.validatorCategory==="CONFLICT_DISCLOSURE"&&call[1]?.diagnostic==="Atlas reasoning fails required CONTRADICTS disclosure for physics-evidence:contradict-1."&&call[1]?.repairable===true)).toBe(true);
+  });
+
+  it("uses the measured initial ceiling and fails semantic max-output truncation before parse or repair",async()=>{
+    const provider=vi.fn().mockResolvedValueOnce(tool("inspect_learning_candidate_context","inspect")).mockResolvedValueOnce(tool("get_house_physics","physics")).mockResolvedValueOnce(incomplete('{"summary":"partial","claims":['));
+    vi.stubGlobal("fetch",provider);
+    const response=await POST(new Request("https://preview.example/api/atlas",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({threadId:"thread-d2",message:prompt})}));
+    const body=await response.json();
+    expect(response.status).toBe(503);
+    expect(body).toMatchObject({ok:false,code:"ATLAS_PROVIDER_OUTPUT_INCOMPLETE",reason:"MAX_OUTPUT_TOKENS"});
+    expect(provider).toHaveBeenCalledTimes(3);
+    const initial=JSON.parse(String(provider.mock.calls[2][1]?.body));
+    expect(ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS).toBe(3_400);
+    expect(initial.max_output_tokens).toBe(3_400);
+    expect(mocks.executeTool.mock.calls.map(call=>call[0])).toEqual(["inspect_learning_candidate_context","get_house_physics"]);
+    expect(mocks.appendMessage).toHaveBeenCalledTimes(1);
+    expect((console.warn as ReturnType<typeof vi.fn>).mock.calls.some(call=>call[0]==="Atlas governed reasoning validation")).toBe(false);
+    const telemetry=(console.info as ReturnType<typeof vi.fn>).mock.calls.find(call=>call[0]==="Atlas provider telemetry"&&call[1]?.purpose==="INITIAL_REASONING")?.[1];
+    expect(telemetry).toMatchObject({completionStatus:"INCOMPLETE",providerSemanticStatus:"INCOMPLETE",incompleteReason:"MAX_OUTPUT_TOKENS",outputTokens:3_400,maxOutputTokens:3_400,outputTextPresent:true,parsedOutputPresent:false,messageContentTypes:["output_text"]});
+  });
+
+  it.each([
+    ["failed",[],"ATLAS_PROVIDER_OUTPUT_FAILED"],
+    ["cancelled",[],"ATLAS_PROVIDER_OUTPUT_CANCELLED"],
+    ["completed",[{type:"message",content:[{type:"refusal",refusal:"declined"}]}],"ATLAS_PROVIDER_OUTPUT_REFUSED"],
+  ])("distinguishes the provider %s semantic state",async(status,output,code)=>{
+    const provider=vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({id:`resp-${status}`,status,output}),{status:200,headers:{"content-type":"application/json"}}));
+    vi.stubGlobal("fetch",provider);
+    const response=await POST(new Request("https://preview.example/api/atlas",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({threadId:"thread-d2",message:prompt})}));
+    const body=await response.json();
+    expect(response.status).toBe(503);
+    expect(body.code).toBe(code);
+    expect(provider).toHaveBeenCalledTimes(1);
+    expect(mocks.executeTool).not.toHaveBeenCalled();
+    expect(mocks.appendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not repair completed JSON that lacks a complete object envelope",async()=>{
+    const provider=vi.fn().mockResolvedValueOnce(tool("inspect_learning_candidate_context","inspect")).mockResolvedValueOnce(tool("get_house_physics","physics")).mockResolvedValueOnce(structuredText('{"summary":"truncated","claims":[',"invalid-json"));
+    vi.stubGlobal("fetch",provider);
+    const response=await POST(new Request("https://preview.example/api/atlas",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({threadId:"thread-d2",message:prompt})}));
+    const body=await response.json();
+    expect(response.status).toBe(500);
+    expect(body).toMatchObject({ok:false,code:"ATLAS_STRUCTURED_JSON_INVALID",path:"$"});
+    expect(provider).toHaveBeenCalledTimes(3);
+    expect((console.warn as ReturnType<typeof vi.fn>).mock.calls.some(call=>call[1]?.structuredCode==="ATLAS_STRUCTURED_JSON_INVALID"&&call[1]?.repairable===false)).toBe(true);
+  });
+
+  it("permits one zero-tool repair for a small completed JSON serialization defect",async()=>{
+    const provider=vi.fn().mockResolvedValueOnce(tool("inspect_learning_candidate_context","inspect")).mockResolvedValueOnce(tool("get_house_physics","physics")).mockResolvedValueOnce(structuredText('{"summary":"broken",}',"invalid-json")).mockResolvedValueOnce(structured(corrected,"repair"));
+    vi.stubGlobal("fetch",provider);
+    const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},requestBudget:createAtlasRequestBudget()});
+    expect(result.repair).toEqual({attempted:true,category:"STRUCTURED_JSON",passed:true});
+    expect(provider).toHaveBeenCalledTimes(4);
+    const repair=JSON.parse(String(provider.mock.calls[3][1]?.body));
+    expect(repair.tools).toEqual([]);
+    expect(repair.max_output_tokens).toBe(1_800);
+    expect((console.warn as ReturnType<typeof vi.fn>).mock.calls.some(call=>call[1]?.structuredCode==="ATLAS_STRUCTURED_JSON_INVALID"&&call[1]?.fieldPath==="$"&&call[1]?.repairable===true)).toBe(true);
+  });
+
+  it("reports the exact schema path and permits one bounded repair for a completed shape defect",async()=>{
+    const schemaInvalid={summary:"Missing claims.",limitations:[],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+    const provider=vi.fn().mockResolvedValueOnce(tool("inspect_learning_candidate_context","inspect")).mockResolvedValueOnce(tool("get_house_physics","physics")).mockResolvedValueOnce(structured(schemaInvalid,"invalid-schema")).mockResolvedValueOnce(structured(corrected,"repair"));
+    vi.stubGlobal("fetch",provider);
+    const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},requestBudget:createAtlasRequestBudget()});
+    expect(result.repair).toEqual({attempted:true,category:"STRUCTURED_SCHEMA",passed:true});
+    expect(provider).toHaveBeenCalledTimes(4);
+    expect((console.warn as ReturnType<typeof vi.fn>).mock.calls.some(call=>call[1]?.structuredCode==="ATLAS_STRUCTURED_SCHEMA_INVALID"&&call[1]?.fieldPath==="$.claims"&&call[1]?.repairable===true)).toBe(true);
   });
 
   it("aborts a provider overrun before the internal deadline",async()=>{

@@ -76,7 +76,7 @@ const disclosedConflictAnswer={summary:"Support exists, while governed conflict 
   causalUncertainty,
 ],limitations:["Causality and observation independence are not established."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
 
-function providerResponse(output:unknown[]){return new Response(JSON.stringify({id:crypto.randomUUID(),output}),{status:200,headers:{"content-type":"application/json"}})}
+function providerResponse(output:unknown[]){return new Response(JSON.stringify({id:crypto.randomUUID(),status:"completed",output}),{status:200,headers:{"content-type":"application/json"}})}
 function toolCall(asOf="2026-09-21T12:00:00Z"){return providerResponse([{type:"function_call",name:"get_house_physics",arguments:JSON.stringify({query:"C2-HOSTED-ACCEPTANCE",as_of:asOf}),call_id:"call-physics"}])}
 function structured(value:unknown){return providerResponse([{type:"message",content:[{type:"output_text",text:JSON.stringify(value)}]}])}
 

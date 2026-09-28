@@ -15,9 +15,9 @@ vi.mock("@/server/atlas-tools",()=>({
  executeAtlasTool:mocks.executeTool,
 }));
 
-import {runAtlasTurn} from "@/server/atlas-agent";
+import {ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,runAtlasTurn} from "@/server/atlas-agent";
 
-function response(output:unknown[]){return new Response(JSON.stringify({id:crypto.randomUUID(),output}),{status:200,headers:{"content-type":"application/json"}})}
+function response(output:unknown[]){return new Response(JSON.stringify({id:crypto.randomUUID(),status:"completed",output}),{status:200,headers:{"content-type":"application/json"}})}
 function call(name:string,id:string,args:Record<string,unknown>={}){return response([{type:"function_call",name,arguments:JSON.stringify(args),call_id:id}])}
 function answer(text:string){return response([{type:"message",content:[{type:"output_text",text}]}])}
 function structured(value:unknown){return answer(JSON.stringify(value))}
@@ -164,5 +164,51 @@ describe("Atlas D2 conversational gate",()=>{
   expect(basis).not.toContain("physics-provider-id");
   expect(result.answer).toContain("counterexample contradicts");
   expect(result.answer).toContain("observation is ambiguous");
+ });
+
+ it("accepts a compact worst-case D2 response over the corrected seven-claim canonical graph with margin",async()=>{
+  const prompt="Analyze the governed Comparable night pace pattern, including support, contradiction, ambiguity, missing information, counterexamples, alternatives, confounders, independence, causality, and a recommendation. Do not persist a Learning Candidate or take action.";
+  const proposition="physics:prop-max:v2",support1="physics-evidence:support-max-1",support2="physics-evidence:support-max-2",contradiction="physics-evidence:contradict-max",activeAmbiguity="physics-evidence:ambiguity-current",historicalAmbiguity="physics-evidence:ambiguity-history";
+  const claims=[
+   {id:proposition,kind:"PROPOSITION",data:{id:"version-max",propositionId:"prop-max",version:2,statement:"Comparable verified low-pace nights warrant review.",causalConclusion:false}},
+   {id:support1,kind:"EVIDENCE",data:{id:"support-max-1",propositionId:"prop-max",propositionVersion:2,relation:"SUPPORTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:12}}},
+   {id:support2,kind:"EVIDENCE",data:{id:"support-max-2",propositionId:"prop-max",propositionVersion:2,relation:"SUPPORTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:14}}},
+   {id:contradiction,kind:"EVIDENCE",data:{id:"contradict-max",propositionId:"prop-max",propositionVersion:2,relation:"CONTRADICTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:28}}},
+   {id:activeAmbiguity,kind:"EVIDENCE",data:{id:"ambiguity-current",propositionId:"prop-max",propositionVersion:2,relation:"AMBIGUOUS",active:true,provenanceState:"CORRECTED",usableAsCurrentFact:false,sourceTruth:{kind:"UNKNOWN"}}},
+   {id:historicalAmbiguity,kind:"EVIDENCE",data:{id:"ambiguity-history",propositionId:"prop-max",propositionVersion:2,relation:"AMBIGUOUS",active:false,provenanceState:"SUPERSEDED",usableAsCurrentFact:false,sourceTruth:{kind:"NUMBER",value:10}}},
+  ];
+  const scope={id:"physics-scope:current:2026-09-28T12:00:00.000Z",kind:"SCOPE",data:{mode:"CURRENT",asOf:"2026-09-28T12:00:00.000Z"}};
+  const inspection={propertyId:"8335835769864192",matchStatus:"MATCHED",resolvedPropositionId:"prop-max",resolvedVersionId:"version-max",evidencePackageComplete:true,persistenceEligible:true,sourceCutoff:"2026-09-28T12:00:00.000Z",sourceFingerprint:"maximum-d2",causalityAllowed:["NON_CAUSAL","NOT_ESTABLISHED"],independencePolicy:"Independence is not established.",claims};
+  const projection={propertyId:"8335835769864192",claims:[scope,...claims]};
+  const compact={summary:"Governed support exists, but contradiction and ambiguity keep the pattern unsettled.",claims:[
+   {kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed proposition warrants bounded review.",supportingClaimIds:[proposition]},
+   {kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Two governed observations support the pattern.",supportingClaimIds:[support1,support2]},
+   {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"One governed counterexample contradicts and weakens the pattern.",supportingClaimIds:[contradiction]},
+   {kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"One active correction remains ambiguous.",supportingClaimIds:[activeAmbiguity]},
+   {kind:"UNCERTAINTY",epistemicStatus:"HISTORICAL",statement:"A previous ambiguous observation remains historical.",supportingClaimIds:[historicalAmbiguity]},
+   {kind:"MISSING_INFORMATION",epistemicStatus:"UNKNOWN",statement:"The evidence does not establish complete operational context.",supportingClaimIds:[proposition]},
+   {kind:"INFERENCE",epistemicStatus:"BOUNDED_INFERENCE",statement:"Alternative explanations remain plausible.",supportingClaimIds:[proposition,support1,contradiction]},
+   {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Confounders and selection bias are not established.",supportingClaimIds:[proposition,support1,support2]},
+   {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Observation independence is not established.",supportingClaimIds:[support1,support2]},
+   {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the pattern is not established.",supportingClaimIds:[proposition,support1]},
+   {kind:"RECOMMENDATION",epistemicStatus:"BOUNDED_INFERENCE",statement:"Investigate comparable conditions before proposing any learning change.",supportingClaimIds:[proposition,support1,support2]},
+  ],limitations:["Current ambiguity prevents a settled operational conclusion."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+  const serialized=JSON.stringify(compact),conservativeTokenEstimate=Math.ceil(new TextEncoder().encode(serialized).byteLength/2);
+  mocks.listMessages.mockResolvedValue([{role:"user",content:prompt}]);
+  mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?inspection:projection);
+  const provider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-max")).mockResolvedValueOnce(call("get_house_physics","physics-max")).mockResolvedValueOnce(structured(compact));
+  vi.stubGlobal("fetch",provider);
+
+  const result=await runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
+
+  expect(result.provenance?.supportingBoundedClaimIds).toEqual(expect.arrayContaining([proposition,support1,support2,contradiction,activeAmbiguity,historicalAmbiguity]));
+  expect(result.answer).toContain("One active correction remains ambiguous");
+  expect(result.answer).toContain("previous ambiguous observation remains historical");
+  expect(result.answer).toContain("Alternative explanations remain plausible");
+  expect(result.answer).toContain("Confounders and selection bias are not established");
+  expect(result.answer).toContain("Observation independence is not established");
+  expect(result.answer).toContain("Whether staff performance caused the pattern is not established");
+  expect(requestBodies(provider)[2].max_output_tokens).toBe(ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS);
+  expect(conservativeTokenEstimate).toBeLessThanOrEqual(Math.floor(ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS*.65));
  });
 });
