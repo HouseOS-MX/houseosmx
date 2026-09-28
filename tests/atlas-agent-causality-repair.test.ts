@@ -117,8 +117,11 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     expect(repairRequest.input).toContainEqual(expect.objectContaining({role:"developer",content:expect.stringContaining("Atlas claim 4 asserts unsupported causality.")}));
     expect(repairRequest.input).toContainEqual(expect.objectContaining({role:"developer",content:expect.stringContaining(evidenceId)}));
     expect(JSON.stringify(repairRequest.input)).not.toContain("call-physics");
-    expect(repairRequest.input).toHaveLength(2);
-    expect(repairRequest.input[0]).toEqual({role:"user",content:prompt});
+    expect(repairRequest.input).toHaveLength(1);
+    const repairBasis=JSON.parse(String(repairRequest.input[0].content).split("FROZEN CANONICAL REASONING BASIS\n")[1]);
+    expect(repairBasis.userRequest).toBe(prompt);
+    expect(String(repairRequest.input[0].content).match(/"userRequest":/g)).toHaveLength(1);
+    expect(repairRequest.max_output_tokens).toBe(1800);
   });
 
   it("repairs hidden conflict once using only the frozen canonical graph",async()=>{
@@ -135,8 +138,8 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     expect(mocks.executeTool).toHaveBeenCalledTimes(1);
     const repairRequest=JSON.parse(String(provider.mock.calls[2][1]?.body));
     expect(repairRequest.tools).toEqual([]);
-    expect(repairRequest.input).toHaveLength(2);
-    const basis=String(repairRequest.input[1].content);
+    expect(repairRequest.input).toHaveLength(1);
+    const basis=String(repairRequest.input[0].content);
     for(const id of[propositionId,evidenceId,supportTwoId,conflictId,ambiguousId])expect(basis).toContain(id);
     expect(basis).toContain('"contradictingClaimIds":["physics-evidence:conflict-d2"]');
     expect(basis).toContain('"ambiguousClaimIds":["physics-evidence:ambiguous-d2"]');
@@ -188,7 +191,7 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     const repairRequest=JSON.parse(String(provider.mock.calls[2][1]?.body));
     expect(repairRequest.tools).toEqual([]);
     expect(JSON.stringify(repairRequest.input).match(/physics-evidence:invented/g)).toHaveLength(1);
-    expect(String(repairRequest.input[1].content).split("FROZEN CANONICAL REASONING BASIS")[1]).not.toContain("physics-evidence:invented");
+    expect(String(repairRequest.input[0].content).split("FROZEN CANONICAL REASONING BASIS")[1]).not.toContain("physics-evidence:invented");
     expect(JSON.stringify(repairRequest.input)).not.toContain("call-physics");
   });
 
@@ -237,8 +240,10 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     expect(repairRequest.input).toContainEqual(expect.objectContaining({role:"developer",content:expect.stringContaining("44920678-4867-4be3-9156-34f0016bccd9")}));
     expect(repairRequest.input).toContainEqual(expect.objectContaining({role:"developer",content:expect.stringContaining("identical evidence, governed Physics, replay cutoff and reasoning mode")}));
     expect(JSON.stringify(repairRequest.input)).not.toContain("call-physics");
-    expect(repairRequest.input).toHaveLength(2);
-    expect(repairRequest.input[0]).toEqual({role:"user",content:t2Prompt});
+    expect(repairRequest.input).toHaveLength(1);
+    const repairBasis=JSON.parse(String(repairRequest.input[0].content).split("FROZEN CANONICAL REASONING BASIS\n")[1]);
+    expect(repairBasis.userRequest).toBe(t2Prompt);
+    expect(String(repairRequest.input[0].content).match(/"userRequest":/g)).toHaveLength(1);
   });
 
   it("fails closed after the single epistemic repair remains invalid",async()=>{

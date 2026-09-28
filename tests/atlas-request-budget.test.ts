@@ -1,0 +1,117 @@
+import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
+vi.mock("server-only",()=>({}));
+
+const mocks=vi.hoisted(()=>(
+  {getKey:vi.fn(),listMessages:vi.fn(),listMemories:vi.fn(),logTool:vi.fn(),executeTool:vi.fn(),providerConfigured:vi.fn(),currentUser:vi.fn(),appendMessage:vi.fn(),createThread:vi.fn(),getThread:vi.fn(),listThreads:vi.fn()}
+));
+vi.mock("@/server/atlas-openai",()=>({getAtlasOpenAIKey:mocks.getKey,atlasProviderConfigured:mocks.providerConfigured}));
+vi.mock("@/server/atlas-auth",()=>({currentAtlasUser:mocks.currentUser,atlasUnauthorized:()=>Response.json({ok:false},{status:401})}));
+vi.mock("@/server/access-control",()=>({userHasPermissionResolved:async()=>true}));
+vi.mock("@/server/atlas-store",()=>({listAtlasMessages:mocks.listMessages,listAtlasMemories:mocks.listMemories,logAtlasTool:mocks.logTool,appendAtlasMessage:mocks.appendMessage,createAtlasThread:mocks.createThread,getAtlasThread:mocks.getThread,listAtlasThreads:mocks.listThreads}));
+vi.mock("@/server/atlas-tools",()=>(
+  {
+    atlasReplayToolDefinitions:[{type:"function",name:"get_house_physics",parameters:{type:"object",properties:{}}}],
+    atlasToolDefinitions:[{type:"function",name:"get_house_physics",parameters:{type:"object",properties:{}}},{type:"function",name:"inspect_learning_candidate_context",parameters:{type:"object",properties:{}}}],
+    atlasLearningCandidatePersistenceToolDefinitions:[{type:"function",name:"propose_physics_learning_candidate",parameters:{type:"object",properties:{}}}],
+    executeAtlasTool:mocks.executeTool,
+  }
+));
+
+import {ATLAS_FINAL_RESPONSE_RESERVE_MS,ATLAS_MIN_SAFE_REPAIR_BUDGET_MS,AtlasDeadlineError,createAtlasRequestBudget,runAtlasTurn} from "@/server/atlas-agent";
+import {POST} from "@/app/api/atlas/route";
+
+const prompt="Are we learning something about Comparable night pace, and what argues against it? Do not save, submit, persist, record, create, or propose a Learning Candidate.";
+const proposition="physics:prop-d2:v1",support="physics-evidence:support-1",contradiction="physics-evidence:contradict-1",ambiguity="physics-evidence:ambiguous-1";
+const claims=[
+  {id:proposition,kind:"PROPOSITION",data:{id:"version-d2",propositionId:"prop-d2",version:1,statement:"Comparable nights warrant bounded review.",causalConclusion:false}},
+  {id:support,kind:"EVIDENCE",data:{relation:"SUPPORTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:12}}},
+  {id:contradiction,kind:"EVIDENCE",data:{relation:"CONTRADICTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:28}}},
+  {id:ambiguity,kind:"EVIDENCE",data:{relation:"AMBIGUOUS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:false,sourceTruth:{kind:"UNKNOWN"}}},
+];
+const inspection={propertyId:"preview-property",matchStatus:"MATCHED",resolvedPropositionId:"prop-d2",resolvedVersionId:"version-d2",evidencePackageComplete:true,persistenceEligible:true,sourceCutoff:"2026-09-27T20:09:00.000Z",sourceFingerprint:"source-d2",causalityAllowed:["NON_CAUSAL","NOT_ESTABLISHED"],independencePolicy:"Not established.",publishedPhysics:[{duplicate:"omitted"}],claims};
+const projection={propertyId:"preview-property",propositions:[{duplicate:"omitted"}],claims:[{id:"physics-scope:current:2026-09-27T20:09:00.000Z",kind:"SCOPE",data:{mode:"CURRENT",asOf:"2026-09-27T20:09:00.000Z"}},...claims]};
+const causal={kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the result is not established.",supportingClaimIds:[proposition,support]};
+const invalid={summary:"The pattern is supported.",claims:[{kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The proposition applies.",supportingClaimIds:[proposition]},{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The observation is 12.",supportingClaimIds:[support]},causal],limitations:[],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+const corrected={...invalid,summary:"Support, contradiction and ambiguity keep the pattern unsettled.",claims:[...invalid.claims,{kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"A counterexample contradicts the pattern.",supportingClaimIds:[contradiction]},{kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"Another observation is ambiguous.",supportingClaimIds:[ambiguity]}]};
+
+function providerResponse(output:unknown[],id="resp",usage?:Record<string,number>){return new Response(JSON.stringify({id,output,usage}),{status:200,headers:{"content-type":"application/json"}})}
+function tool(name:string,id:string){return providerResponse([{type:"function_call",name,arguments:"{}",call_id:id}],`resp-${id}`,{input_tokens:10,output_tokens:2,total_tokens:12})}
+function structured(value:unknown,id:string){return providerResponse([{type:"message",content:[{type:"output_text",text:JSON.stringify(value)}]}],id,{input_tokens:100,output_tokens:50,total_tokens:150})}
+
+beforeEach(()=>{
+  vi.restoreAllMocks();vi.useRealTimers();
+  mocks.getKey.mockResolvedValue("test-key");mocks.listMessages.mockResolvedValue([{role:"user",content:prompt}]);mocks.listMemories.mockResolvedValue([]);mocks.logTool.mockResolvedValue(undefined);
+  mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?inspection:projection);
+  mocks.providerConfigured.mockResolvedValue(true);mocks.currentUser.mockResolvedValue({id:"owner",displayName:"Owner",role:"Owner"});mocks.getThread.mockResolvedValue({id:"thread-d2"});mocks.createThread.mockResolvedValue({id:"thread-d2"});mocks.appendMessage.mockResolvedValue({id:"message"});mocks.listThreads.mockResolvedValue([]);
+  vi.spyOn(console,"warn").mockImplementation(()=>undefined);vi.spyOn(console,"info").mockImplementation(()=>undefined);
+});
+afterEach(()=>vi.useRealTimers());
+
+describe("Atlas request budget",()=>{
+  it("reserves five seconds below the platform ceiling",()=>{
+    const budget=createAtlasRequestBudget(1_000,"invocation-budget");
+    expect(ATLAS_FINAL_RESPONSE_RESERVE_MS).toBe(5_000);
+    expect(budget.deadlineAtMs).toBe(56_000);
+    expect(ATLAS_MIN_SAFE_REPAIR_BUDGET_MS).toBe(20_000);
+  });
+
+  it("refuses the unsafe fourth call and returns a governed error instead of a platform 504",async()=>{
+    let now=0;vi.spyOn(Date,"now").mockImplementation(()=>now);
+    const provider=vi.fn()
+      .mockImplementationOnce(async()=>{now+=3_500;return tool("inspect_learning_candidate_context","inspect")})
+      .mockImplementationOnce(async()=>{now+=2_600;return tool("get_house_physics","physics")})
+      .mockImplementationOnce(async()=>{now+=32_000;return structured(invalid,"initial")})
+      .mockImplementationOnce(async()=>{now+=16_000;return structured(corrected,"repair")});
+    vi.stubGlobal("fetch",provider);
+
+    const response=await POST(new Request("https://preview.example/api/atlas",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({threadId:"thread-d2",message:prompt})}));
+    const body=await response.json();
+    expect(response.status).toBe(503);
+    expect(body.code).toBe("ATLAS_REPAIR_BUDGET_UNAVAILABLE");
+    expect(provider).toHaveBeenCalledTimes(3);
+    expect(mocks.executeTool.mock.calls.map(call=>call[0])).toEqual(["inspect_learning_candidate_context","get_house_physics"]);
+    expect(mocks.appendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.appendMessage).not.toHaveBeenCalledWith("owner","thread-d2","assistant",expect.anything(),expect.anything());
+  });
+
+  it("admits exactly one repair on a faster path and records bounded telemetry",async()=>{
+    let now=10_000;vi.spyOn(Date,"now").mockImplementation(()=>now);
+    const provider=vi.fn()
+      .mockImplementationOnce(async()=>{now+=1_000;return tool("inspect_learning_candidate_context","inspect")})
+      .mockImplementationOnce(async()=>{now+=1_000;return tool("get_house_physics","physics")})
+      .mockImplementationOnce(async()=>{now+=5_000;return structured(invalid,"initial")})
+      .mockImplementationOnce(async()=>{now+=3_000;return structured(corrected,"repair")});
+    vi.stubGlobal("fetch",provider);
+
+    const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},requestBudget:createAtlasRequestBudget(10_000,"invocation-fast")});
+    expect(result.repair).toEqual({attempted:true,category:"CONFLICT_DISCLOSURE",passed:true});
+    expect(provider).toHaveBeenCalledTimes(4);
+    const repair=JSON.parse(String(provider.mock.calls[3][1]?.body));
+    expect(repair.tools).toEqual([]);expect(repair).not.toHaveProperty("tool_choice");expect(repair.max_output_tokens).toBe(1_800);expect(repair.input).toHaveLength(1);
+    expect(JSON.stringify(repair.input).match(/canonicalClaims/g)).toHaveLength(1);
+    expect(JSON.stringify(repair.input).match(/disclosureObligations/g)).toHaveLength(1);
+    expect(JSON.stringify(repair.input).match(/Are we learning something about Comparable night pace/g)).toHaveLength(1);
+    expect(JSON.stringify(repair.input)).not.toMatch(/call_id|function_call_output|inspect|physics-provider|private memory|CURRENT SCREEN/i);
+    const telemetry=(console.info as ReturnType<typeof vi.fn>).mock.calls.filter(call=>call[0]==="Atlas provider telemetry").map(call=>call[1]);
+    expect(telemetry).toHaveLength(4);
+    expect(telemetry[0]).toMatchObject({invocationId:"invocation-fast",purpose:"INSPECT_LEARNING_CONTEXT",providerRequestId:"resp-inspect",inputTokens:10,outputTokens:2,totalTokens:12,completionStatus:"COMPLETED"});
+    expect(telemetry[3]).toMatchObject({purpose:"BOUNDED_REPAIR",toolCount:0,maxOutputTokens:1_800,payloadBytes:expect.any(Number),latencyMs:3_000});
+    expect((console.warn as ReturnType<typeof vi.fn>).mock.calls.some(call=>call[1]?.validatorCategory==="CONFLICT_DISCLOSURE"&&call[1]?.diagnostic==="Atlas reasoning fails required CONTRADICTS disclosure for physics-evidence:contradict-1."&&call[1]?.repairable===true)).toBe(true);
+  });
+
+  it("aborts a provider overrun before the internal deadline",async()=>{
+    vi.useFakeTimers();vi.setSystemTime(0);
+    const provider=vi.fn((_url:unknown,init?:RequestInit)=>new Promise<Response>((_resolve,reject)=>{
+      init?.signal?.addEventListener("abort",()=>reject(new DOMException("Aborted","AbortError")),{once:true});
+    }));
+    vi.stubGlobal("fetch",provider);
+    const budget={invocationId:"invocation-abort",startedAtMs:0,deadlineAtMs:2_500,finalResponseReserveMs:5_000};
+    const pending=runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},requestBudget:budget});
+    for(let i=0;i<8;i++)await Promise.resolve();
+    expect(provider).toHaveBeenCalledTimes(1);
+    const rejected=expect(pending).rejects.toMatchObject({code:"ATLAS_PROVIDER_TIME_BUDGET_EXCEEDED"} satisfies Partial<AtlasDeadlineError>);
+    await vi.advanceTimersByTimeAsync(1_500);
+    await rejected;
+    expect((console.info as ReturnType<typeof vi.fn>).mock.calls.some(call=>call[1]?.completionStatus==="ABORTED"&&call[1]?.abortReason==="PROVIDER_BUDGET_EXCEEDED")).toBe(true);
+  });
+});

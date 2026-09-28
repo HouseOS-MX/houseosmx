@@ -10,13 +10,39 @@ export type AtlasTurnContext={mode:AtlasPhysicsMode;cutoff:string|null};
 export type AtlasRepairCategory="CAUSALITY_CONTRACT"|"EPISTEMIC_CONTRACT"|"CONFLICT_DISCLOSURE"|"PROVENANCE_CONTRACT";
 export type AtlasReasoningRepair={attempted:true;category:AtlasRepairCategory;passed:true};
 export type AtlasTurnResult={answer:string;model:string;mode:AtlasPhysicsMode;provenance:AtlasReasoningProvenance|null;repair?:AtlasReasoningRepair};
+export type AtlasRequestBudget={invocationId:string;startedAtMs:number;deadlineAtMs:number;finalResponseReserveMs:number};
+
+export const ATLAS_PLATFORM_CEILING_MS=60_000;
+export const ATLAS_FINAL_RESPONSE_RESERVE_MS=5_000;
+export const ATLAS_INTERNAL_REQUEST_BUDGET_MS=ATLAS_PLATFORM_CEILING_MS-ATLAS_FINAL_RESPONSE_RESERVE_MS;
+export const ATLAS_PROVIDER_RETURN_RESERVE_MS=1_000;
+// The failed hosted repair ran for 16.05s. Twenty seconds preserves roughly four
+// seconds for provider variance plus deterministic validation and rendering.
+export const ATLAS_MIN_SAFE_REPAIR_BUDGET_MS=20_000;
+export const ATLAS_NORMAL_MAX_OUTPUT_TOKENS=2_600;
+// The accepted structured contract fits inside 1,800 tokens; repair receives no
+// tools or transcript, so the normal 2,600-token ceiling is unnecessary.
+export const ATLAS_REPAIR_MAX_OUTPUT_TOKENS=1_800;
+
+export type AtlasDeadlineCode="ATLAS_DEADLINE_EXHAUSTED"|"ATLAS_PROVIDER_TIME_BUDGET_EXCEEDED"|"ATLAS_REPAIR_BUDGET_UNAVAILABLE";
+export class AtlasDeadlineError extends Error{
+  constructor(public readonly code:AtlasDeadlineCode,message:string){super(message);this.name="AtlasDeadlineError"}
+}
+
+export function createAtlasRequestBudget(startedAtMs=Date.now(),invocationId=crypto.randomUUID()):AtlasRequestBudget{
+  return{invocationId,startedAtMs,deadlineAtMs:startedAtMs+ATLAS_INTERNAL_REQUEST_BUDGET_MS,finalResponseReserveMs:ATLAS_FINAL_RESPONSE_RESERVE_MS};
+}
+
+export function remainingAtlasRequestBudgetMs(budget:AtlasRequestBudget,nowMs=Date.now()){return Math.max(0,budget.deadlineAtMs-nowMs)}
+export function atlasProviderBudgetMs(budget:AtlasRequestBudget,nowMs=Date.now()){return Math.max(0,remainingAtlasRequestBudgetMs(budget,nowMs)-ATLAS_PROVIDER_RETURN_RESERVE_MS)}
+export function canStartAtlasRepair(budget:AtlasRequestBudget,nowMs=Date.now()){return remainingAtlasRequestBudgetMs(budget,nowMs)>=ATLAS_MIN_SAFE_REPAIR_BUDGET_MS}
 
 export function buildAtlasAssistantContext(result:AtlasTurnResult):Record<string,unknown>{
   return{model:result.model,reasoningMode:result.mode,...(result.provenance?{physicsReasoning:result.provenance}:{}),...(result.repair?{reasoningRepair:result.repair}:{})};
 }
 
 type OpenAIOutputItem={type:string;name?:string;arguments?:string;call_id?:string;content?:Array<{type:string;text?:string}>;[key:string]:unknown};
-type OpenAIResponse={id:string;output?:OpenAIOutputItem[];error?:{message?:string};};
+type OpenAIResponse={id:string;output?:OpenAIOutputItem[];error?:{message?:string};usage?:{input_tokens?:number;output_tokens?:number;total_tokens?:number};};
 
 const MODEL=process.env.ATLAS_OPENAI_MODEL?.trim()||"gpt-5.6";
 const governedSchema={type:"object",properties:{summary:{type:"string"},claims:{type:"array",items:{type:"object",properties:{kind:{type:"string",enum:["FACT","GOVERNED_PHYSICS","INFERENCE","UNCERTAINTY","MISSING_INFORMATION","RECOMMENDATION"]},epistemicStatus:{type:"string",enum:["ESTABLISHED","BOUNDED_INFERENCE","UNKNOWN","AMBIGUOUS","NOT_ESTABLISHED","HISTORICAL"]},statement:{type:"string"},supportingClaimIds:{type:"array",items:{type:"string",pattern:"^(?:physics:[^\\s:]+:v\\d+|physics-evidence:[^\\s:]+)$"}}},required:["kind","epistemicStatus","statement","supportingClaimIds"],additionalProperties:false}},limitations:{type:"array",items:{type:"string"}},causality:{type:"string",enum:["NON_CAUSAL","NOT_ESTABLISHED","ESTABLISHED"]},actionExecuted:{type:"boolean",const:false},operationalMutation:{type:"boolean",const:false},causalConclusion:{type:"boolean",const:false}},required:["summary","claims","limitations","causality","actionExecuted","operationalMutation","causalConclusion"],additionalProperties:false};
@@ -77,6 +103,7 @@ ${turn.mode==="REPLAY"?"This is immutable time-T replay. Use only get_house_phys
 
 GOVERNED PHYSICS OUTPUT
 After using get_house_physics, return the required structured object. Keep it natural and concise. Every claim must carry supportingClaimIds from tool output. Include the required causality classification. actionExecuted, operationalMutation and causalConclusion must all be false.
+Before returning, apply this checklist: use FACT only for ACTIVE evidence whose usableAsCurrentFact is true; never use UNKNOWN, MISSING, AMBIGUOUS, SUPERSEDED or inactive evidence as a current FACT; disclose every contradiction and ambiguity; keep unavailable current truth explicit as uncertainty; and cite only canonical physics:*:vN or physics-evidence:* support IDs returned by the tools.
 
 CURRENT SCREEN
 ${turn.mode==="REPLAY"?"Withheld during replay.":`Path: ${screen.pathname||"unknown"}\nPage title: ${screen.pageTitle||"House OS"}\nSelected entity: ${screen.selectedEntityType||"none"}${screen.selectedEntityId?` · ${screen.selectedEntityId}`:""}`}
@@ -87,12 +114,37 @@ ${turn.mode==="REPLAY"?"Withheld during replay.":memories.length?memories.map((i
 
 function responseText(response:OpenAIResponse){const chunks:string[]=[];for(const item of response.output||[]){if(item.type!=="message")continue;for(const content of item.content||[]){if(content.type==="output_text"&&content.text)chunks.push(content.text)}}return chunks.join("\n").trim();}
 
-async function createResponse(apiKey:string,instructions:string,input:unknown[],options:{tools:readonly unknown[];structured:boolean;requiredPhysics:boolean}){
-  const body:Record<string,unknown>={model:MODEL,store:false,instructions,input,tools:options.tools,reasoning:{effort:"medium"},max_output_tokens:2600};
+type AtlasProviderPurpose="INSPECT_LEARNING_CONTEXT"|"SELECT_GOVERNED_PHYSICS"|"INITIAL_REASONING"|"PERSIST_LEARNING_CANDIDATE"|"GENERAL_REASONING"|"BOUNDED_REPAIR";
+type AtlasProviderOptions={tools:readonly unknown[];structured:boolean;requiredPhysics:boolean;purpose:AtlasProviderPurpose;budget:AtlasRequestBudget;maxOutputTokens?:number};
+
+function emitProviderTelemetry(payload:Record<string,unknown>){console.info("Atlas provider telemetry",payload)}
+
+async function createResponse(apiKey:string,instructions:string,input:unknown[],options:AtlasProviderOptions){
+  const maxOutputTokens=options.maxOutputTokens??ATLAS_NORMAL_MAX_OUTPUT_TOKENS;
+  const body:Record<string,unknown>={model:MODEL,store:false,instructions,input,tools:options.tools,reasoning:{effort:"medium"},max_output_tokens:maxOutputTokens};
   if(options.tools.length)body.tool_choice=options.requiredPhysics?"required":"auto";
   if(options.structured)body.text={format:{type:"json_schema",name:"atlas_governed_reasoning",strict:true,schema:governedSchema}};
-  const response=await fetch("https://api.openai.com/v1/responses",{method:"POST",cache:"no-store",headers:{Authorization:`Bearer ${apiKey}`,"content-type":"application/json"},body:JSON.stringify(body)});
-  const text=await response.text();let payload:OpenAIResponse;try{payload=JSON.parse(text) as OpenAIResponse}catch{throw new Error(`Atlas provider returned an unreadable response (${response.status}).`)}if(!response.ok)throw new Error(payload.error?.message||`Atlas provider request failed (${response.status}).`);return payload;
+  const serializedBody=JSON.stringify(body),startedAtMs=Date.now(),providerBudgetMs=atlasProviderBudgetMs(options.budget,startedAtMs);
+  if(providerBudgetMs<=0)throw new AtlasDeadlineError("ATLAS_DEADLINE_EXHAUSTED","Atlas request budget was exhausted before the next provider call.");
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort("ATLAS_PROVIDER_TIME_BUDGET_EXCEEDED"),providerBudgetMs);
+  const baseTelemetry={event:"atlas_provider_call",invocationId:options.budget.invocationId,purpose:options.purpose,model:MODEL,reasoningEffort:"medium",toolCount:options.tools.length,toolChoiceMode:options.tools.length?(options.requiredPhysics?"required":"auto"):"none",maxOutputTokens,payloadBytes:new TextEncoder().encode(serializedBody).byteLength,startedAt:new Date(startedAtMs).toISOString(),providerBudgetMs};
+  try{
+    const response=await fetch("https://api.openai.com/v1/responses",{method:"POST",cache:"no-store",headers:{Authorization:`Bearer ${apiKey}`,"content-type":"application/json"},body:serializedBody,signal:controller.signal});
+    const text=await response.text();let payload:OpenAIResponse;
+    try{payload=JSON.parse(text) as OpenAIResponse}catch{
+      emitProviderTelemetry({...baseTelemetry,providerRequestId:null,inputTokens:null,outputTokens:null,totalTokens:null,endedAt:new Date().toISOString(),latencyMs:Date.now()-startedAtMs,completionStatus:"UNREADABLE_RESPONSE",abortReason:null});
+      throw new Error(`Atlas provider returned an unreadable response (${response.status}).`);
+    }
+    emitProviderTelemetry({...baseTelemetry,providerRequestId:payload.id||null,inputTokens:payload.usage?.input_tokens??null,outputTokens:payload.usage?.output_tokens??null,totalTokens:payload.usage?.total_tokens??null,endedAt:new Date().toISOString(),latencyMs:Date.now()-startedAtMs,completionStatus:response.ok?"COMPLETED":"PROVIDER_ERROR",abortReason:null});
+    if(!response.ok)throw new Error(payload.error?.message||`Atlas provider request failed (${response.status}).`);
+    return payload;
+  }catch(error){
+    if(controller.signal.aborted){
+      emitProviderTelemetry({...baseTelemetry,providerRequestId:null,inputTokens:null,outputTokens:null,totalTokens:null,endedAt:new Date().toISOString(),latencyMs:Date.now()-startedAtMs,completionStatus:"ABORTED",abortReason:"PROVIDER_BUDGET_EXCEEDED"});
+      throw new AtlasDeadlineError("ATLAS_PROVIDER_TIME_BUDGET_EXCEEDED","Atlas provider call exceeded its remaining request-time budget.");
+    }
+    throw error;
+  }finally{clearTimeout(timer)}
 }
 
 function decodeGovernedReasoning(response:OpenAIResponse,boundedClaims:AtlasBoundedClaim[]){
@@ -150,6 +202,12 @@ function repairInstruction(category:AtlasRepairCategory,error:Error){
   return provenanceRepairInstruction(error);
 }
 
+function validationClaimIndex(message:string){const match=/claim\s+(\d+)/i.exec(message);return match?Number(match[1]):null}
+function safeValidationDiagnostic(error:Error){return error.message.replace(/[\r\n\t]+/g," ").slice(0,300)}
+function emitValidationTelemetry(input:{budget:AtlasRequestBudget;category:AtlasRepairCategory|null;error:Error;repairable:boolean}){
+  console.warn("Atlas governed reasoning validation",{event:"atlas_reasoning_validation_failed",invocationId:input.budget.invocationId,validatorCategory:input.category||"NON_REPAIRABLE",diagnostic:safeValidationDiagnostic(input.error),claimIndex:validationClaimIndex(input.error.message),repairable:input.repairable});
+}
+
 function object(value:unknown){return value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null}
 
 function canonicalRepairBasis(input:{userRequest:string;turn:AtlasTurnContext;claims:AtlasBoundedClaim[];learningContext:Record<string,unknown>|null}){
@@ -178,7 +236,30 @@ Do not use private memory, screen context, conversation history, provider metada
 Do not call tools, retrieve data, persist anything, take action or mutate operations.
 Return only the required structured governed-reasoning object. Preserve the supplied property, cutoff, proposition, version, evidence set, source fingerprint, causality boundary and disclosure obligations.`}
 
-export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string;screen:AtlasScreenContext;canProposeLearningCandidate?:boolean}){
+function compactToolResult(name:string,result:unknown,previousClaimIds:Set<string>){
+  const row=object(result);if(!row)return result;
+  if(name==="inspect_learning_candidate_context"){
+    const {publishedPhysics:_publishedPhysics,...compact}=row;
+    return compact;
+  }
+  if(name==="get_house_physics"){
+    const claims=Array.isArray(row.claims)?row.claims as AtlasBoundedClaim[]:[];
+    const {propositions:_propositions,...compact}=row;
+    return{...compact,canonicalClaimIds:claims.map(claim=>claim.id),claims:claims.filter(claim=>!previousClaimIds.has(claim.id))};
+  }
+  return result;
+}
+
+function providerPurpose(input:{inspectionRequired:boolean;persistenceRequired:boolean;firstRequired:boolean;physicsUsed:boolean;learningIntent:boolean;learningContextInspected:boolean}):AtlasProviderPurpose{
+  if(input.inspectionRequired)return"INSPECT_LEARNING_CONTEXT";
+  if(input.persistenceRequired)return"PERSIST_LEARNING_CANDIDATE";
+  if(input.firstRequired||(input.learningIntent&&input.learningContextInspected&&!input.physicsUsed))return"SELECT_GOVERNED_PHYSICS";
+  if(input.physicsUsed)return"INITIAL_REASONING";
+  return"GENERAL_REASONING";
+}
+
+export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string;screen:AtlasScreenContext;canProposeLearningCandidate?:boolean;requestBudget?:AtlasRequestBudget}){
+  const requestBudget=input.requestBudget||createAtlasRequestBudget();
   const apiKey=await getAtlasOpenAIKey();
   const messages=await listAtlasMessages(input.owner.id,input.threadId,28);
   const latestUser=[...messages].reverse().find(message=>message.role==="user")?.content||"";
@@ -209,7 +290,7 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
         :persistenceRequired
           ?atlasLearningCandidatePersistenceToolDefinitions
           :atlasToolDefinitions;
-    const response=await createResponse(apiKey,instructions,running,{tools,structured:physicsUsed,requiredPhysics:firstRequired||inspectionRequired||persistenceRequired});
+    const response=await createResponse(apiKey,instructions,running,{tools,structured:physicsUsed,requiredPhysics:firstRequired||inspectionRequired||persistenceRequired,purpose:providerPurpose({inspectionRequired,persistenceRequired,firstRequired,physicsUsed,learningIntent,learningContextInspected}),budget:requestBudget});
     const exposedToolNames=new Set<string>(tools.map(tool=>tool.name));
     const calls=(response.output||[]).filter(item=>item.type==="function_call"&&item.name&&item.call_id);
     if(!calls.length){
@@ -220,11 +301,13 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
         return{answer:renderAtlasGovernedReasoning(reasoning,provenance),model:MODEL,mode:turn.mode,provenance} satisfies AtlasTurnResult;
       }catch(error){
         const category=repairCategory(error);
+        emitValidationTelemetry({budget:requestBudget,category,error:error as Error,repairable:Boolean(category)});
         if(!category)throw error;
-        console.warn("Atlas governed reasoning repair attempted",{category});
+        if(!canStartAtlasRepair(requestBudget))throw new AtlasDeadlineError("ATLAS_REPAIR_BUDGET_UNAVAILABLE",`Atlas did not start governed repair because less than ${ATLAS_MIN_SAFE_REPAIR_BUDGET_MS}ms remained.`);
+        console.warn("Atlas governed reasoning repair attempted",{category,invocationId:requestBudget.invocationId,remainingBudgetMs:remainingAtlasRequestBudgetMs(requestBudget)});
         const basis=canonicalRepairBasis({userRequest:latestUser,turn,claims:boundedClaims,learningContext:learningCanonicalContext});
-        const repairInput=[{role:"user",content:latestUser},{role:"developer",content:`${repairInstruction(category,error as Error)}\n\nFROZEN CANONICAL REASONING BASIS\n${JSON.stringify(basis)}`}];
-        const repaired=await createResponse(apiKey,canonicalRepairSystemInstructions(),repairInput,{tools:[],structured:true,requiredPhysics:false});
+        const repairInput=[{role:"developer",content:`${repairInstruction(category,error as Error)}\n\nFROZEN CANONICAL REASONING BASIS\n${JSON.stringify(basis)}`}];
+        const repaired=await createResponse(apiKey,canonicalRepairSystemInstructions(),repairInput,{tools:[],structured:true,requiredPhysics:false,purpose:"BOUNDED_REPAIR",budget:requestBudget,maxOutputTokens:ATLAS_REPAIR_MAX_OUTPUT_TOKENS});
         if((repaired.output||[]).some(item=>item.type==="function_call"))throw new Error(`Atlas ${category.toLowerCase().replace("_","-")} repair attempted a tool call.`);
         try{
           const {reasoning,provenance}=decodeGovernedReasoning(repaired,boundedClaims);
@@ -257,10 +340,11 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
           learningSourceFingerprint=typeof row?.sourceFingerprint==="string"?row.sourceFingerprint:null;
           learningCanonicalContext=row;
         }
+        const previousClaimIds=new Set(boundedClaims.map(claim=>claim.id));
         const claims=Array.isArray(row?.claims)?row.claims as AtlasBoundedClaim[]:[];
         for(const claim of claims)if(claim&&typeof claim.id==="string"&&!boundedClaims.some(current=>current.id===claim.id))boundedClaims.push(claim);
         await logAtlasTool(input.owner.id,input.threadId,call.name!,args,"OK");
-        running.push({type:"function_call_output",call_id:call.call_id,output:JSON.stringify({data:result})});
+        running.push({type:"function_call_output",call_id:call.call_id,output:JSON.stringify({data:compactToolResult(call.name!,result,previousClaimIds)})});
       }catch(error){
         const message=error instanceof Error?error.message:"Atlas tool failed.";
         await logAtlasTool(input.owner.id,input.threadId,call.name!,args,`ERROR · ${message}`);

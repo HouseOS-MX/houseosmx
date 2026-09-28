@@ -144,10 +144,16 @@ describe("Atlas D2 conversational gate",()=>{
   expect(result.repair).toEqual({attempted:true,category:"CONFLICT_DISCLOSURE",passed:true});
   expect(mocks.executeTool.mock.calls.map(call=>call[0])).toEqual(["inspect_learning_candidate_context","get_house_physics"]);
   expect(provider).toHaveBeenCalledTimes(4);
-  const bodies=requestBodies(provider),repair=bodies[3],basis=String(repair.input[1].content);
+  const bodies=requestBodies(provider),repair=bodies[3],basis=String(repair.input[0].content);
+  const inspectionOutput=JSON.parse(bodies[1].input.find((item:any)=>item.type==="function_call_output").output).data;
+  const physicsOutput=JSON.parse(bodies[2].input.filter((item:any)=>item.type==="function_call_output").at(-1).output).data;
+  expect(inspectionOutput).not.toHaveProperty("publishedPhysics");
+  expect(physicsOutput).not.toHaveProperty("propositions");
+  expect(physicsOutput.claims.map((claim:any)=>claim.id)).toEqual(["physics-scope:current:2026-09-27T20:09:00.000Z"]);
+  expect(physicsOutput.canonicalClaimIds).toEqual(["physics-scope:current:2026-09-27T20:09:00.000Z",proposition,support1,support2,contradiction,ambiguity]);
   expect(bodies.flatMap(body=>(body.tools||[]).map((tool:any)=>tool.name))).not.toContain("propose_physics_learning_candidate");
   expect(repair.tools).toEqual([]);
-  expect(repair.input).toHaveLength(2);
+  expect(repair.input).toHaveLength(1);
   expect(basis).toContain('"propertyId":"8335835769864192"');
   expect(basis).toContain('"cutoff":"2026-09-27T20:09:00.000Z"');
   expect(basis).toContain('"sourceFingerprint":"frozen-source-d2"');

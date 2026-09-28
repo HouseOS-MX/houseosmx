@@ -20,5 +20,9 @@ describe("Atlas private owner boundary",()=>{
     expect(instructions).toContain("read-only with respect to canonical House OS");
     expect(instructions).toContain("Private memory is not operational truth");
     expect(instructions).toContain("Standards define policy");
+    expect(instructions).toContain("use FACT only for ACTIVE evidence whose usableAsCurrentFact is true");
+    expect(instructions).toContain("never use UNKNOWN, MISSING, AMBIGUOUS, SUPERSEDED or inactive evidence as a current FACT");
+    expect(instructions).toContain("disclose every contradiction and ambiguity");
+    expect(instructions).toContain("cite only canonical physics:*:vN or physics-evidence:*");
   });
 });
