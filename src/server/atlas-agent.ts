@@ -1,11 +1,12 @@
 import {getAtlasOpenAIKey} from "@/server/atlas-openai";
-import {atlasReplayToolDefinitions,atlasToolDefinitions,buildAtlasLearningCandidatePersistenceToolDefinitions,executeAtlasTool,hasExplicitPrivateMemoryIntent} from "@/server/atlas-tools";
+import {atlasReplayToolDefinitions,atlasToolDefinitions,buildAtlasLearningCandidatePersistenceToolDefinitions,executeAtlasTool,hasExplicitPrivateMemoryIntent,reloadGovernedPhysicsSnapshot} from "@/server/atlas-tools";
 import {listAtlasMemories,listAtlasMessages,logAtlasTool} from "@/server/atlas-store";
 import {atlasOrdinaryClaimDisclosurePolicy,buildAtlasReasoningProvenance,deriveAtlasCausalDisclosureObligation,deriveAtlasClaimSupportEligibility,deriveAtlasDisclosureObligations,deriveAtlasRequiredFindings,detectAtlasReplayRequest,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasCausalDisclosureObligation,type AtlasGovernedReasoning,type AtlasPhysicsMode,type AtlasReasoningClaim,type AtlasReasoningProvenance,type AtlasRequiredFinding} from "@/domain/atlas-physics-reasoning";
 import {assertFrozenCandidatePackageCurrent,deriveCandidateActionEligibility,deriveRecommendedCandidateAction,hasExplicitLearningCandidateAbandonIntent,hasExplicitLearningCandidatePersistenceIntent,isLearningCandidateRequest,parseFrozenCandidatePackage,parseFrozenCandidatePackageLifecycle,type AtlasFrozenCandidatePackage,type AtlasFrozenCandidatePackageLifecycle} from "@/server/atlas-learning-candidates";
 import {transitionAtlasD2State,type AtlasD2State} from "@/server/atlas-d2-state-machine";
 import {applyAtlasReasoningPatch,buildAtlasReasoningPatchPlan,buildAtlasReasoningPatchSchema,decodeAtlasReasoningPatch} from "@/server/atlas-reasoning-patch";
 import {atlasMaterialFailureDiagnostic} from "@/server/atlas-material-diagnostics";
+import {governedPhysicsReasoningBasis,type GovernedPhysicsSnapshot} from "@/server/governed-physics-snapshot";
 
 export type AtlasScreenContext={pathname?:string;pageTitle?:string;selectedEntityType?:string;selectedEntityId?:string};
 export type AtlasUserContext={id:string;displayName:string;role:string};
@@ -512,8 +513,26 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
   let learningSourceCutoff:string|null=priorFrozenPackage?.sourceCutoff||null;
   let learningSourceFingerprint:string|null=priorFrozenPackage?.sourceFingerprint||null;
   let learningCanonicalContext:Record<string,unknown>|null=priorFrozenPackage?{propertyId:priorFrozenPackage.propertyId,resolvedPropositionId:priorFrozenPackage.targetPropositionId,resolvedVersionId:priorFrozenPackage.targetVersionId,persistenceEligible:true,sourceCutoff:priorFrozenPackage.sourceCutoff,sourceFingerprint:priorFrozenPackage.sourceFingerprint}:null;
+  let governedSnapshot:GovernedPhysicsSnapshot|null=null;
 
   for(let pass=0;pass<6;pass++){
+    if(d2State==="GOVERNED_PHYSICS_RESOLUTION"&&learningCanonicalContext?.matchStatus==="MATCHED"){
+      d2State=transitionAtlasD2State(d2State,"CANONICAL_EVIDENCE_RESOLUTION");
+      try{
+        if(!learningCanonicalContext)throw new Error("Governed Physics inspection context is missing.");
+        governedSnapshot=await reloadGovernedPhysicsSnapshot(learningCanonicalContext,latestUser);
+        boundedClaims.splice(0,boundedClaims.length,...governedSnapshot.canonicalClaims);
+        physicsUsed=true;
+        d2State=transitionAtlasD2State(d2State,"REASONING_READY");
+        await logAtlasTool(input.owner.id,input.threadId,"retrieve_governed_physics_snapshot",{propertyId:governedSnapshot.propertyId,propositionId:governedSnapshot.propositionId,versionRowId:governedSnapshot.versionRowId,versionNumber:governedSnapshot.versionNumber,cutoff:governedSnapshot.cutoff,sourceFingerprint:governedSnapshot.sourceFingerprint},"OK");
+        d2State=transitionAtlasD2State(d2State,"STRUCTURED_REASONING");
+      }catch(error){
+        if(d2State==="CANONICAL_EVIDENCE_RESOLUTION")d2State=transitionAtlasD2State(d2State,"RETRIEVAL_FAILED");
+        const message=error instanceof Error?error.message:"Governed Physics canonical reload failed.";
+        await logAtlasTool(input.owner.id,input.threadId,"retrieve_governed_physics_snapshot",{},`ERROR · ${message}`);
+        throw error;
+      }
+    }
     const inspectionRequired=d2State==="CONTEXT_INSPECTION";
     const physicsRequired=d2State==="GOVERNED_PHYSICS_RESOLUTION";
     const persistenceRequired=d2State==="BOUNDED_PERSISTENCE";
@@ -530,10 +549,11 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
           :structuredRequired
             ?[]
           :generalTools;
-    const requiredFindings=structuredRequired?deriveAtlasRequiredFindings(latestUser,boundedClaims):[];
-    const providerInput=persistenceRequired?[...running,{role:"developer",content:`FROZEN LEARNING CANDIDATE PACKAGE\n${JSON.stringify(priorFrozenPackage)}\nUse this package exactly. Do not change its target, action, evidence, cutoff, fingerprint, causality, or authority context.`}]:running;
+    const requiredFindings=structuredRequired?(governedSnapshot?.requiredFindings||deriveAtlasRequiredFindings(latestUser,boundedClaims)):[];
+    const providerInput=persistenceRequired?[...running,{role:"developer",content:`FROZEN LEARNING CANDIDATE PACKAGE\n${JSON.stringify(priorFrozenPackage)}\nUse this package exactly. Do not change its target, action, evidence, cutoff, fingerprint, causality, or authority context.`}]:structuredRequired&&governedSnapshot?[{role:"user",content:latestUser},{role:"developer",content:`VALIDATED GOVERNED PHYSICS SNAPSHOT\n${JSON.stringify({...governedPhysicsReasoningBasis(governedSnapshot),causalDisclosureObligation:deriveAtlasCausalDisclosureObligation(latestUser,boundedClaims),requiredFindings:providerRequiredFindingBasis(requiredFindings),ordinaryClaimDisclosurePolicy:providerConflictDisclosureBasis(requiredFindings)})}`}]:running;
     const purpose:AtlasProviderPurpose=inspectionRequired?"INSPECT_LEARNING_CONTEXT":physicsRequired?"SELECT_GOVERNED_PHYSICS":persistenceRequired?"PERSIST_LEARNING_CANDIDATE":structuredRequired?"INITIAL_REASONING":"GENERAL_REASONING";
-    const response=await createResponse(apiKey,instructions,providerInput,{tools,structured:structuredRequired,requiredPhysics:inspectionRequired||physicsRequired||persistenceRequired,purpose,budget:requestBudget,requiredFindings});
+    const providerInstructions=structuredRequired&&governedSnapshot?`${buildAtlasInstructions(input.owner,{},[],turn)}\nSERVER-VALIDATED GOVERNED SNAPSHOT\nCanonical Physics retrieval has already completed server-side. Use only the supplied validated snapshot reasoning basis. Do not rediscover Physics or call tools. Screen state, private memory and prior conversation are not evidence. Preserve the exact supplied identity, cutoff and fingerprint.`:instructions;
+    const response=await createResponse(apiKey,providerInstructions,providerInput,{tools,structured:structuredRequired,requiredPhysics:inspectionRequired||physicsRequired||persistenceRequired,purpose,budget:requestBudget,requiredFindings});
     const exposedToolNames=new Set<string>(tools.map(tool=>tool.name));
     const calls=(response.output||[]).filter(item=>item.type==="function_call"&&item.name&&item.call_id);
     if(!calls.length){
@@ -620,7 +640,8 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
         }
         const previousClaimIds=new Set(boundedClaims.map(claim=>claim.id));
         const claims=Array.isArray(row?.claims)?row.claims as AtlasBoundedClaim[]:[];
-        for(const claim of claims)if(claim&&typeof claim.id==="string"&&!boundedClaims.some(current=>current.id===claim.id))boundedClaims.push(claim);
+        // Inspection identifies scope; only independently reloaded claims enter D2 reasoning.
+        if(call.name!=="inspect_learning_candidate_context")for(const claim of claims)if(claim&&typeof claim.id==="string"&&!boundedClaims.some(current=>current.id===claim.id))boundedClaims.push(claim);
         if(call.name==="inspect_learning_candidate_context"){
           if(row?.matchStatus!=="MATCHED"||typeof row.resolvedPropositionId!=="string"||typeof row.resolvedVersionId!=="string"||row.evidencePackageComplete!==true){d2State=transitionAtlasD2State(d2State,"CONTEXT_REJECTED");throw new Error("Atlas D2 context inspection did not resolve one complete governed proposition/version evidence package.")}
           d2State=transitionAtlasD2State(d2State,"GOVERNED_PHYSICS_RESOLUTION");
@@ -635,7 +656,7 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
           d2State=transitionAtlasD2State(d2State,"REASONING_READY");d2State=transitionAtlasD2State(d2State,"STRUCTURED_REASONING");
         }
         await logAtlasTool(input.owner.id,input.threadId,call.name!,args,"OK");
-        const causalDisclosureObligation=deriveAtlasCausalDisclosureObligation(latestUser,boundedClaims),requiredFindings=deriveAtlasRequiredFindings(latestUser,boundedClaims);
+        const causalDisclosureObligation=call.name==="inspect_learning_candidate_context"?null:deriveAtlasCausalDisclosureObligation(latestUser,boundedClaims),requiredFindings=call.name==="inspect_learning_candidate_context"?[]:deriveAtlasRequiredFindings(latestUser,boundedClaims);
         running.push({type:"function_call_output",call_id:call.call_id,output:JSON.stringify({data:compactToolResult(call.name!,result,previousClaimIds,causalDisclosureObligation,requiredFindings)})});
       }catch(error){
         const message=error instanceof Error?error.message:"Atlas tool failed.";

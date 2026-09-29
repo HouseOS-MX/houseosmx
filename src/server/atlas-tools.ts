@@ -8,6 +8,7 @@ import {listAtlasMemories,saveAtlasMemory,type AtlasMemory} from "@/server/atlas
 import {getThreeSOverview} from "@/server/three-s-read";
 import {parseReplayCutoff,projectAtlasPhysicsRegistry,type AtlasPhysicsMode} from "@/domain/atlas-physics-reasoning";
 import {inspectLearningCandidateContext,proposePhysicsLearningCandidateFromAtlas,type AtlasLearningCandidateContext} from "@/server/atlas-learning-candidates";
+import {buildGovernedPhysicsSnapshot,governedPhysicsSelectorFromInspection} from "@/server/governed-physics-snapshot";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const object=(value:unknown)=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,any>:{};
@@ -63,6 +64,13 @@ export const ATLAS_HOUSE_OS_TOOL_NAMES=atlasToolDefinitions.map(tool=>tool.name)
 export const atlasReplayToolDefinitions=atlasToolDefinitions.filter(tool=>tool.name==="get_house_physics");
 
 export type AtlasToolExecutionContext={mode?:AtlasPhysicsMode;cutoff?:string|null;explicitPrivateMemoryIntent?:boolean;learningCandidate?:AtlasLearningCandidateContext&{frozenPackage?:import("@/server/atlas-learning-candidates").AtlasFrozenCandidatePackage|null}};
+
+// Internal server retrieval, deliberately absent from the model's tool schema.
+export async function reloadGovernedPhysicsSnapshot(inspection:Record<string,unknown>,userRequest:string){
+ const selector=governedPhysicsSelectorFromInspection(inspection,PROPERTY_ID);
+ const {listPhysicsRegistry}=await import("@/server/house-physics-store");
+ return buildGovernedPhysicsSnapshot(await listPhysicsRegistry(selector.propertyId),selector,userRequest);
+}
 
 export async function executeAtlasTool(name:string,args:Record<string,unknown>,ownerUserId:string,context:AtlasToolExecutionContext={}){
   if(name==="get_house_physics"){

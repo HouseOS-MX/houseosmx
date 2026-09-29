@@ -1,8 +1,9 @@
+import {atlasSnapshotDouble} from "./helpers/atlas-snapshot-double";
 import {asAtlasPatchProviderResponse} from "./helpers/atlas-patch-provider";
 import {beforeEach,describe,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));
 
-const mocks=vi.hoisted(()=>({getKey:vi.fn(),listMessages:vi.fn(),listMemories:vi.fn(),logTool:vi.fn(),executeTool:vi.fn()}));
+const mocks=vi.hoisted(()=>({getKey:vi.fn(),listMessages:vi.fn(),listMemories:vi.fn(),logTool:vi.fn(),executeTool:vi.fn(),reloadSnapshot:vi.fn()}));
 vi.mock("@/server/atlas-openai",()=>({getAtlasOpenAIKey:mocks.getKey}));
 vi.mock("@/server/atlas-store",()=>({listAtlasMessages:mocks.listMessages,listAtlasMemories:mocks.listMemories,logAtlasTool:mocks.logTool}));
 vi.mock("@/server/atlas-tools",()=>({
@@ -17,6 +18,7 @@ vi.mock("@/server/atlas-tools",()=>({
  buildAtlasLearningCandidatePersistenceToolDefinitions:(actions:string[])=>[{type:"function",name:"propose_physics_learning_candidate",parameters:{type:"object",properties:{proposed_action:{type:"string",enum:actions}},additionalProperties:false}}],
  hasExplicitPrivateMemoryIntent:(message:string)=>/private memory|remember this for me/i.test(message),
  executeAtlasTool:mocks.executeTool,
+ reloadGovernedPhysicsSnapshot:mocks.reloadSnapshot,
 }));
 
 import {ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,ATLAS_REPAIR_MAX_OUTPUT_TOKENS,assertAtlasRepairPreservesSeed,findActiveFrozenCandidatePackage,prepareAtlasRepairSeed,runAtlasTurn} from "@/server/atlas-agent";
@@ -37,6 +39,7 @@ const frozenPackage=(action="CHALLENGE",actor={id:"owner-d2",role:"Owner"},patch
 beforeEach(()=>{
  vi.restoreAllMocks();
  mocks.getKey.mockResolvedValue("test-key");
+ mocks.reloadSnapshot.mockImplementation(async(context:Record<string,unknown>,request:string)=>atlasSnapshotDouble(context,request));
  mocks.listMemories.mockResolvedValue([]);
  mocks.logTool.mockResolvedValue(undefined);
  mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?{propertyId:"8335835769864192",matchStatus:"MATCHED",resolvedPropositionId:"physics-d2",resolvedVersionId:"version-d2",evidencePackageComplete:true,persistenceEligible:true,sourceCutoff:"2026-09-25T00:00:00Z",sourceFingerprint:"source-d2",publishedPhysics:[{propositionId:"physics-d2",evidence:[{classificationId:"support-1",relation:"SUPPORTS"},{classificationId:"contradict-1",relation:"CONTRADICTS"},{classificationId:"ambiguous-1",relation:"AMBIGUOUS"}]}],openCandidates:[],evidencePolicy:{privateMemoryAllowed:false}}:{created:true,candidate:{id:"candidate-d2",reviewState:"PROPOSED"},message:"This has not changed House Physics."});
@@ -57,35 +60,29 @@ describe("Atlas D2 conversational gate",()=>{
   const summarySeed=prepareAtlasRepairSeed(rejected,[support],new Error("Atlas summary contains an unsupported numeric literal 99"))!;
   expect(()=>assertAtlasRepairPreservesSeed(summarySeed,{...repaired,summary:"Corrected summary."})).not.toThrow();
  });
- it("rejects the exact hosted failure when inspection is followed by an early final response",async()=>{
+ it("stops before a second provider call when inspection cannot produce a reloaded snapshot",async()=>{
   mocks.listMessages.mockResolvedValue([{role:"user",content:"Are we learning something here about the published House Physics ‘Comparable night pace’, and what argues against that conclusion? Do not save, submit, persist, record, create, or propose a Learning Candidate."}]);
   const provider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-1",{query:"Comparable night pace",target_proposition_id:null,target_version_id:null})).mockResolvedValueOnce(answer("The governed evidence supports analysis, but nothing was saved."));
   vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
-  await expect(runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true})).rejects.toThrow("GOVERNED_PHYSICS_RESOLUTION rejected an early final response");
+  await expect(runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true})).rejects.toThrow("Required governed snapshot is missing.");
   expect(mocks.executeTool).toHaveBeenCalledTimes(1);
   expect(mocks.executeTool).toHaveBeenCalledWith("inspect_learning_candidate_context",expect.any(Object),"gm-d2",expect.objectContaining({learningCandidate:expect.objectContaining({explicitPersistenceIntent:false,contextInspected:false,governedContextPersistenceEligible:false,canPropose:true})}));
   const bodies=requestBodies(provider);
   expect(bodies[0].tools.map((tool:any)=>tool.name)).toEqual(["inspect_learning_candidate_context"]);
   expect(bodies[0].tool_choice).toBe("required");
-  expect(bodies[1].tools.map((tool:any)=>tool.name)).toEqual(["get_house_physics"]);
-  expect(bodies[1].tool_choice).toBe("required");
-  expect(bodies[1]).not.toHaveProperty("text");
-  expect(bodies[1].instructions).toContain("Ordinary analysis must never persist a candidate");
-  const inspectionOutput=bodies[1].input.find((item:any)=>item.type==="function_call_output");
-  expect(JSON.parse(inspectionOutput.output)).toEqual({data:expect.objectContaining({matchStatus:"MATCHED"})});
-  expect(inspectionOutput.output).not.toContain("claimId");
-  expect(inspectionOutput.output).not.toContain("tool:inspect-1");
+  expect(bodies).toHaveLength(1);
+  expect(mocks.reloadSnapshot).toHaveBeenCalledTimes(1);
  });
 
- it("keeps ambiguous save language non-persistent and rejects an early final before Physics",async()=>{
+ it("keeps ambiguous save language non-persistent when canonical reload fails",async()=>{
   mocks.listMessages.mockResolvedValue([{role:"user",content:"Should we save this as a Learning Candidate?"}]);
   const provider=vi.fn()
    .mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-ambiguous",{query:"Learning Candidate",target_proposition_id:null,target_version_id:null}))
    .mockResolvedValueOnce(answer("I can analyze whether it qualifies, but I have not saved a Learning Candidate."));
   vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
-  await expect(runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true})).rejects.toThrow("GOVERNED_PHYSICS_RESOLUTION rejected an early final response");
+  await expect(runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true})).rejects.toThrow("Required governed snapshot is missing.");
   expect(mocks.executeTool.mock.calls.map(entry=>entry[0])).toEqual(["inspect_learning_candidate_context"]);
   expect(requestBodies(provider).flatMap(body=>(body.tools||[]).map((tool:any)=>tool.name))).not.toContain("propose_physics_learning_candidate");
  });
@@ -255,7 +252,6 @@ describe("Atlas D2 conversational gate",()=>{
   const corrected={...hidden,requiredFindings:required.map(findingOutput)};
   const provider=vi.fn()
    .mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-provider-id",{query:"Comparable night pace",target_proposition_id:null,target_version_id:null}))
-   .mockResolvedValueOnce(call("get_house_physics","physics-provider-id",{query:"Comparable night pace",as_of:null}))
    .mockResolvedValueOnce(structured(hidden))
    .mockResolvedValueOnce(structured(corrected));
   vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
@@ -264,18 +260,14 @@ describe("Atlas D2 conversational gate",()=>{
 
   expect(result.repair).toEqual({attempted:true,category:"CONFLICT_DISCLOSURE",passed:true});
   expect(result.learningCandidatePackage).toMatchObject({targetPropositionId:"prop-d2",targetVersionId:"version-d2",recommendedCandidateAction:"CHALLENGE",allowedCandidateActions:["REVISE","CHALLENGE","RETIRE","NO_CHANGE"],supportingEvidenceClassificationIds:["support-1","support-2"],contradictingEvidenceClassificationIds:["contradict-1"],ambiguousEvidenceClassificationIds:["ambiguous-1"],sourceFingerprint:"frozen-source-d2"});
-  expect(mocks.executeTool.mock.calls.map(call=>call[0])).toEqual(["inspect_learning_candidate_context","get_house_physics"]);
-  expect(provider).toHaveBeenCalledTimes(4);
-  const bodies=requestBodies(provider),repair=bodies[3],basis=String(repair.input[0].content);
-  const inspectionOutput=JSON.parse(bodies[1].input.find((item:any)=>item.type==="function_call_output").output).data;
-  const physicsOutput=JSON.parse(bodies[2].input.filter((item:any)=>item.type==="function_call_output").at(-1).output).data;
-  expect(inspectionOutput).not.toHaveProperty("publishedPhysics");
+  expect(mocks.executeTool.mock.calls.map(call=>call[0])).toEqual(["inspect_learning_candidate_context"]);
+  expect(provider).toHaveBeenCalledTimes(3);
+  const bodies=requestBodies(provider),repair=bodies[2],basis=String(repair.input[0].content);
+  const physicsOutput=JSON.parse(String(bodies[1].input[1].content).split("VALIDATED GOVERNED PHYSICS SNAPSHOT\n")[1]);
   expect(physicsOutput).not.toHaveProperty("propositions");
-  expect(physicsOutput.claims.map((claim:any)=>claim.id)).toEqual(["physics-scope:current:2026-09-27T20:09:00.000Z"]);
-  expect(physicsOutput.canonicalClaimIds).toEqual(["physics-scope:current:2026-09-27T20:09:00.000Z",proposition,support1,support2,contradiction,ambiguity]);
-  expect(inspectionOutput.causalDisclosureObligation).toMatchObject({obligation:"CAUSAL_UNCERTAINTY_REQUIRED",causality:"NOT_ESTABLISHED"});
-  expect(physicsOutput.causalDisclosureObligation).toEqual(inspectionOutput.causalDisclosureObligation);
-  const initialContradiction=inspectionOutput.requiredFindings.find((finding:any)=>finding.obligationType==="CONTRADICTION_DISCLOSURE");
+  expect(physicsOutput.claims.map((claim:any)=>claim.id)).toEqual(["physics-scope:current:2026-09-27T20:09:00.000Z",proposition,support1,support2,contradiction,ambiguity]);
+  expect(physicsOutput.causalDisclosureObligation).toMatchObject({obligation:"CAUSAL_UNCERTAINTY_REQUIRED",causality:"NOT_ESTABLISHED"});
+  const initialContradiction=physicsOutput.requiredFindings.find((finding:any)=>finding.obligationType==="CONTRADICTION_DISCLOSURE");
   expect(initialContradiction).toMatchObject({eligibleSupportIds:[contradiction],allowedNumericLiterals:["8"],explicitDerivedNumericFacts:[]});
   expect(bodies.flatMap(body=>(body.tools||[]).map((tool:any)=>tool.name))).not.toContain("propose_physics_learning_candidate");
   expect(repair.tools).toEqual([]);
@@ -313,24 +305,24 @@ describe("Atlas D2 conversational gate",()=>{
   mocks.listMessages.mockResolvedValue([{role:"user",content:prompt}]);
   mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?inspection:projection);
   const warning=vi.spyOn(console,"warn").mockImplementation(()=>undefined);
-  const failingProvider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-numeric")).mockResolvedValueOnce(call("get_house_physics","physics-numeric")).mockResolvedValueOnce(structured(reasoning("The contradiction measured 14."))).mockResolvedValueOnce(structured(reasoning("The contradiction measured 18.")));
+  const failingProvider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-numeric")).mockResolvedValueOnce(structured(reasoning("The contradiction measured 14."))).mockResolvedValueOnce(structured(reasoning("The contradiction measured 18.")));
   vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await failingProvider(...args),args[1]));
 
   await expect(runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true})).rejects.toThrow("unsupported numeric literal 18");
   const repairWarning=warning.mock.calls.find(call=>call[1]?.phase==="REPAIR");
   expect(repairWarning?.[1]).toMatchObject({validatorCategory:"CONFLICT_DISCLOSURE",providerRequestId:expect.any(String),repairable:false});
   expect(repairWarning?.[1]?.diagnostic).toContain(`Atlas required finding ${contradictionContract.obligationId} contains unsupported numeric literal 18. Allowed numeric literals: 8. Eligible support IDs: ${contradiction}.`);
-  const failedBasis=String(requestBodies(failingProvider)[3].input[0].content);
+  const failedBasis=String(requestBodies(failingProvider)[2].input[0].content);
   expect(failedBasis).toContain(`"eligibleSupportIds":["${contradiction}"]`);
   expect(failedBasis).toContain('"allowedNumericLiterals":["8"]');
 
   mocks.executeTool.mockClear();warning.mockClear();
-  const passingProvider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-numeric-2")).mockResolvedValueOnce(call("get_house_physics","physics-numeric-2")).mockResolvedValueOnce(structured(reasoning("The contradiction measured 14."))).mockResolvedValueOnce(structured(reasoning("The governed counterexample contradicts and weakens the pattern.")));
+  const passingProvider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-numeric-2")).mockResolvedValueOnce(structured(reasoning("The contradiction measured 14."))).mockResolvedValueOnce(structured(reasoning("The governed counterexample contradicts and weakens the pattern.")));
   vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await passingProvider(...args),args[1]));
   const result=await runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2-2",screen:{},canProposeLearningCandidate:true});
   expect(result.repair).toEqual({attempted:true,category:"CONFLICT_DISCLOSURE",passed:true});
   expect(result.answer).toContain("counterexample contradicts");
-  expect(requestBodies(passingProvider)[3].tools).toEqual([]);
+  expect(requestBodies(passingProvider)[2].tools).toEqual([]);
  });
 
  it("accepts a compact worst-case D2 response over the corrected seven-claim canonical graph with margin",async()=>{
@@ -364,7 +356,7 @@ describe("Atlas D2 conversational gate",()=>{
   const serialized=JSON.stringify(compact),conservativeTokenEstimate=Math.ceil(new TextEncoder().encode(serialized).byteLength/2);
   mocks.listMessages.mockResolvedValue([{role:"user",content:prompt}]);
   mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?inspection:projection);
-  const provider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-max")).mockResolvedValueOnce(call("get_house_physics","physics-max")).mockResolvedValueOnce(structured(compact));
+  const provider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-max")).mockResolvedValueOnce(structured(compact));
   vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
   const result=await runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
@@ -377,8 +369,8 @@ describe("Atlas D2 conversational gate",()=>{
   expect(result.answer).toContain("Confounders and selection bias are not established");
   expect(result.answer).toContain("Observation independence is not established");
   expect(result.answer).toContain("Whether staff performance caused the pattern is not established");
-  expect(requestBodies(provider)[2].max_output_tokens).toBe(ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS);
-  expect(JSON.stringify(requestBodies(provider)[2].input)).toContain("claimSupportEligibility");
+  expect(requestBodies(provider)[1].max_output_tokens).toBe(ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS);
+  expect(JSON.stringify(requestBodies(provider)[1].input)).toContain("claimSupportEligibility");
   expect(conservativeTokenEstimate).toBeLessThanOrEqual(Math.floor(ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS*.65));
   expect(conservativeTokenEstimate).toBeLessThanOrEqual(Math.floor(ATLAS_REPAIR_MAX_OUTPUT_TOKENS*.75));
  });
@@ -416,15 +408,15 @@ describe("Atlas D2 conversational gate",()=>{
   mocks.listMessages.mockResolvedValue([{role:"user",content:prompt}]);
   mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?inspection:projection);
   const warning=vi.spyOn(console,"warn").mockImplementation(()=>undefined);
-  const provider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-claim-5")).mockResolvedValueOnce(call("get_house_physics","physics-claim-5")).mockResolvedValueOnce(structured(invalid)).mockResolvedValueOnce(structured(corrected));
+  const provider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-claim-5")).mockResolvedValueOnce(structured(invalid)).mockResolvedValueOnce(structured(corrected));
   vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
   const result=await runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
 
   expect(result.repair).toEqual({attempted:true,category:"EPISTEMIC_CONTRACT",passed:true});
-  expect(provider).toHaveBeenCalledTimes(4);
+  expect(provider).toHaveBeenCalledTimes(3);
   expect(result.answer).toContain("active corrected observation is ambiguous");
-  const bodies=requestBodies(provider),initialInput=JSON.stringify(bodies[2].input),repairBasis=String(bodies[3].input[0].content);
+  const bodies=requestBodies(provider),initialInput=JSON.stringify(bodies[1].input),repairBasis=String(bodies[2].input[0].content);
   expect(initialInput).toContain("claimSupportEligibility");
   expect(initialInput).toContain(correctedUnknown);
   expect(repairBasis).toContain('"obligations":["NOT_CURRENT_FACT","UNCERTAINTY_REQUIRED"]');
@@ -432,11 +424,11 @@ describe("Atlas D2 conversational gate",()=>{
   expect(repairBasis).toContain(`"contextualVisibleIds":[${causalContract.contextualVisibleIds.map(id=>`"${id}"`).join(",")}]`);
   expect(repairBasis).toContain(`"eligibleSupportIds":[${causalContract.eligibleSupportIds.map(id=>`"${id}"`).join(",")}]`);
   const causalSchema=(body:any)=>{const items=body.text.format.schema.properties.requiredFindings.items;return(items.anyOf||[items]).find((item:any)=>item.properties.obligationId.const===causalContract.obligationId)};
-  expect(causalSchema(bodies[2]).properties.supportIds.items.enum).toEqual(causalContract.eligibleSupportIds);
-  const frozenBasis=JSON.parse(String(bodies[3].input[0].content).split("FROZEN CANONICAL REASONING BASIS\n")[1]);
+  expect(causalSchema(bodies[1]).properties.supportIds.items.enum).toEqual(causalContract.eligibleSupportIds);
+  const frozenBasis=JSON.parse(String(bodies[2].input[0].content).split("FROZEN CANONICAL REASONING BASIS\n")[1]);
   expect(frozenBasis.requiredFindings.find((item:any)=>item.obligationId===causalContract.obligationId).eligibleSupportIds).toEqual(causalContract.eligibleSupportIds);
-  expect(Object.keys(bodies[3].text.format.schema.properties.patches.properties)).toEqual(["claims[3].statement","claims[3].kind","claims[3].epistemicStatus"]);
-  expect(causalSchema(bodies[2]).properties.supportIds.items.enum).not.toContain(historical);
+  expect(Object.keys(bodies[2].text.format.schema.properties.patches.properties)).toEqual(["claims[3].statement","claims[3].kind","claims[3].epistemicStatus"]);
+  expect(causalSchema(bodies[1]).properties.supportIds.items.enum).not.toContain(historical);
   expect(warning.mock.calls.some(call=>call[1]?.validatorCategory==="EPISTEMIC_CONTRACT"&&/epistemic support eligibility/.test(call[1]?.diagnostic||""))).toBe(true);
  });
 });

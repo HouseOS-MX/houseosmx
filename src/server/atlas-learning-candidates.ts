@@ -1,10 +1,10 @@
 import "server-only";
-import {createHash} from "node:crypto";
-import {openPhysicsLearningStates,stablePhysicsLearningValue,type PhysicsLearningAction,type PhysicsLearningCausalState,type PhysicsLearningEvidenceReference,type PhysicsLearningPatternClass} from "@/domain/house-physics-learning";
+import {openPhysicsLearningStates,type PhysicsLearningAction,type PhysicsLearningCausalState,type PhysicsLearningEvidenceReference,type PhysicsLearningPatternClass} from "@/domain/house-physics-learning";
 import type {PhysicsActor,PhysicsConfidence,PhysicsStatus} from "@/domain/house-physics";
 import {createLearningCandidate,listLearningCandidates,physicsLearningCandidateFingerprint,type NewPhysicsLearningCandidateInput} from "@/server/house-physics-learning-store";
 import {listPhysicsRegistry} from "@/server/house-physics-store";
-import {atlasCausalDisclosureContract,deriveAtlasClaimSupportEligibility,deriveAtlasDisclosureObligations,projectAtlasEvidenceState,type AtlasBoundedClaim} from "@/domain/atlas-physics-reasoning";
+import {atlasCausalDisclosureContract,deriveAtlasClaimSupportEligibility,deriveAtlasDisclosureObligations,type AtlasBoundedClaim} from "@/domain/atlas-physics-reasoning";
+import {governedPhysicsSourceView,governedPhysicsSourceFingerprint} from "@/server/governed-physics-snapshot";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const clean=(value:unknown)=>typeof value==="string"?value.trim():"";
@@ -135,18 +135,11 @@ export async function inspectLearningCandidateContext(args:Record<string,unknown
   const rawClassifications=relevant.flatMap(entry=>entry.classifications.filter(item=>item.propositionVersion===resolvedVersion!.version));
   const sourceTimes=[resolvedVersion?.publishedAt,...rawClassifications.map(item=>item.classifiedAt)].filter((value):value is string=>typeof value==="string"&&Number.isFinite(Date.parse(value)));
   const sourceCutoff=sourceTimes.length?new Date(Math.max(...sourceTimes.map(value=>Date.parse(value)))).toISOString():new Date().toISOString();
-  const publishedPhysics=relevant.map(entry=>{
-    const evidenceState=projectAtlasEvidenceState(entry.classifications.filter(item=>item.propositionVersion===resolvedVersion!.version),Date.parse(sourceCutoff));
-    return{
-     propositionId:entry.propositionId,propositionKey:entry.propositionKey,
-     current:{id:resolvedVersion!.id,propositionId:entry.propositionId,propositionKey:entry.propositionKey,version:resolvedVersion!.version,governanceState:resolvedVersion!.governanceState,title:resolvedVersion!.title,status:resolvedVersion!.status,confidence:resolvedVersion!.confidence,statement:resolvedVersion!.statement,conditions:resolvedVersion!.conditions,publishedAt:resolvedVersion!.publishedAt,causalConclusion:false},
-     evidence:evidenceState.map(item=>({id:item.classification.id,classificationId:item.classification.id,propositionId:entry.propositionId,propositionVersion:resolvedVersion!.version,evidenceId:item.classification.evidenceId,relation:item.classification.relation,sourceType:item.classification.sourceType,sourceRef:item.classification.sourceRef,sourceTruth:item.classification.sourceTruth,freshness:item.classification.freshness,classifiedAt:item.classification.classifiedAt,supersedesClassificationId:item.classification.supersedesClassificationId,active:item.active,provenanceState:item.provenanceState,usableAsCurrentFact:item.usableAsCurrentFact,causalConclusion:false})),
-    };
-   }),openCandidates=candidates.filter(candidate=>openPhysicsLearningStates.has(candidate.reviewState)).map(candidate=>({id:candidate.id,reviewState:candidate.reviewState,proposedAction:candidate.proposedAction,targetPropositionId:candidate.targetPropositionId,targetVersionId:candidate.targetVersionId,sourceFingerprint:candidate.sourceFingerprint,candidateFingerprint:candidate.candidateFingerprint,evidenceClassificationIds:[...candidate.supportingEvidenceReferences,...candidate.contradictingEvidenceReferences,...candidate.ambiguousEvidenceReferences].map(item=>item.classificationId)}));
+  const publishedPhysics=relevant.map(entry=>governedPhysicsSourceView(entry,resolvedVersion!,sourceCutoff)),openCandidates=candidates.filter(candidate=>openPhysicsLearningStates.has(candidate.reviewState)).map(candidate=>({id:candidate.id,reviewState:candidate.reviewState,proposedAction:candidate.proposedAction,targetPropositionId:candidate.targetPropositionId,targetVersionId:candidate.targetVersionId,sourceFingerprint:candidate.sourceFingerprint,candidateFingerprint:candidate.candidateFingerprint,evidenceClassificationIds:[...candidate.supportingEvidenceReferences,...candidate.contradictingEvidenceReferences,...candidate.ambiguousEvidenceReferences].map(item=>item.classificationId)}));
  const evidencePackageComplete=publishedPhysics.length===1&&publishedPhysics[0].evidence.some(item=>item.relation==="SUPPORTS");
  const persistenceEligible=matchStatus==="MATCHED"&&resolvedVersion?.governanceState==="PUBLISHED"&&evidencePackageComplete;
   const resolvedPropositionId=resolved?.propositionId||null,resolvedVersionId=resolvedVersion?.id||null;
- const sourceFingerprint=createHash("sha256").update(stablePhysicsLearningValue({propertyId:PROPERTY_ID,targetPropositionId:resolvedPropositionId,targetVersionId:resolvedVersionId,publishedPhysics})).digest("hex");
+ const sourceFingerprint=governedPhysicsSourceFingerprint(PROPERTY_ID,resolvedPropositionId,resolvedVersionId,publishedPhysics);
  const claims:AtlasBoundedClaim[]=publishedPhysics.flatMap(entry=>[
   {id:`physics:${entry.propositionId}:v${entry.current.version}`,kind:"PROPOSITION" as const,data:entry.current},
   ...entry.evidence.map(item=>({id:`physics-evidence:${item.classificationId}`,kind:"EVIDENCE" as const,data:{...item,propertyId:PROPERTY_ID,cutoffValid:true}})),
