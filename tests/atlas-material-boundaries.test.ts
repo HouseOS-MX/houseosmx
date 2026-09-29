@@ -29,11 +29,11 @@ describe("bounded material failure diagnostics",()=>{
 });
 
 describe("numeric occurrences have lexical provenance",()=>{
-  it.each([evidence,"UUID d2000000-0000-4000-8000-000000000021","claim-21","evidence ID 21","version reference 21","fixture:run21","As of 2026-09-21T12:00:00Z"])("structural: %s",text=>{
+  it.each([evidence,"UUID d2000000-0000-4000-8000-000000000021","claim-21","evidence ID 21","evidence record 0021","version reference 21","fixture:run21","As of 2026-09-21T12:00:00Z"])("structural: %s",text=>{
     expect(classifyAtlasNumericOccurrences(text).filter(item=>item.literal==="21").every(item=>item.classification==="STRUCTURAL_REFERENCE")).toBe(true);
     expect(extractAtlasSemanticNumericLiterals(text)).toEqual([]);
   });
-  it.each(["the value is 21","pace reached 21","21%","MX$21","there were 21 observations","evidence 21 observations","21observations"])("material: %s",statement=>{
+  it.each(["the value is 21","pace reached 21","21%","MX$21","there were 21 observations","evidence 21 observations","evidence record 21 observations","21observations"])("material: %s",statement=>{
     expect(classifyAtlasNumericOccurrences(statement).every(item=>item.classification==="MATERIAL_QUANTITATIVE")).toBe(true);
     expect(()=>validateAtlasGovernedReasoning({...original,claims:[{...original.claims[0],statement},...original.claims.slice(1)]},basis,[])).toThrow("unsupported numeric literal");
   });
@@ -45,6 +45,11 @@ describe("numeric occurrences have lexical provenance",()=>{
   it("historical referenced evidence can describe the supported quantity 12",()=>{
     const statement=`Evidence reference 21 (${evidence}) supports the value 12.`;
     expect(()=>validateAtlasGovernedReasoning({...original,claims:[{...original.claims[0],statement},...original.claims.slice(1)]},basis,[])).not.toThrow();
+  });
+  it("classifies the exact captured provider limitation as a structural evidence label",()=>{
+    const limitation="Superseded evidence record 0024 is historical and was not used as current support.";
+    expect(classifyAtlasNumericOccurrences(limitation)).toMatchObject([{literal:"24",classification:"STRUCTURAL_REFERENCE",referenceKind:"EVIDENCE_LABEL"}]);
+    expect(()=>validateAtlasGovernedReasoning({...original,limitations:[limitation]},basis,[])).not.toThrow();
   });
 });
 

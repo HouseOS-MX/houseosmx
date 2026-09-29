@@ -298,7 +298,7 @@ const canonicalReference=/\b(?:physics-evidence|physics|physics-scope|required|o
 const uuidReference=/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 // Reference labels identify records, not quantities. A unit/currency/percent
 // immediately following the number keeps the occurrence material and fail-closed.
-const labeledReference=/\b(?:evidence|claim|version|obligation|reference|ref|line|fixture)(?:\s+(?:id|identifier|suffix|reference))?\s*(?:[:#]\s*|\s+)(?:\.\.\.|…)?\d+\b(?![\d.%]|\s*(?:guests?|orders?|sales|items?|beds?|rooms?|percent|pace|observations?|units?|dollars?|pesos?|MXN|USD)\b)/gi;
+const labeledReference=/\b(?:evidence|claim|version|obligation|reference|ref|line|fixture)(?:\s+(?:id|identifier|suffix|reference|record))?\s*(?:[:#]\s*|\s+)(?:\.\.\.|…)?\d+\b(?![\d.%]|\s*(?:guests?|orders?|sales|items?|beds?|rooms?|percent|pace|observations?|units?|dollars?|pesos?|MXN|USD)\b)/gi;
 const semanticNumber=/(?:MX\$|US\$|USD\s*|MXN\s*|\$|€|£)?[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?/gi;
 
 export function normalizeAtlasNumericLiteral(value:string){
