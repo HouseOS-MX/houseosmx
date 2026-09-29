@@ -18,7 +18,7 @@ vi.mock("@/server/atlas-tools",()=>({
  executeAtlasTool:mocks.executeTool,
 }));
 
-import {ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,ATLAS_REPAIR_MAX_OUTPUT_TOKENS,findActiveFrozenCandidatePackage,runAtlasTurn} from "@/server/atlas-agent";
+import {ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,ATLAS_REPAIR_MAX_OUTPUT_TOKENS,assertAtlasRepairPreservesSeed,findActiveFrozenCandidatePackage,prepareAtlasRepairSeed,runAtlasTurn} from "@/server/atlas-agent";
 import {deriveAtlasClaimSupportEligibility,deriveAtlasRequiredFindings,type AtlasBoundedClaim,type AtlasRequiredFinding} from "@/domain/atlas-physics-reasoning";
 
 function response(output:unknown[]){return new Response(JSON.stringify({id:crypto.randomUUID(),status:"completed",output}),{status:200,headers:{"content-type":"application/json"}})}
@@ -38,24 +38,38 @@ beforeEach(()=>{
  mocks.getKey.mockResolvedValue("test-key");
  mocks.listMemories.mockResolvedValue([]);
  mocks.logTool.mockResolvedValue(undefined);
- mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?{propertyId:"8335835769864192",matchStatus:"MATCHED",resolvedPropositionId:"physics-d2",resolvedVersionId:"version-d2",persistenceEligible:true,sourceCutoff:"2026-09-25T00:00:00Z",sourceFingerprint:"source-d2",publishedPhysics:[{propositionId:"physics-d2",evidence:[{classificationId:"support-1",relation:"SUPPORTS"},{classificationId:"contradict-1",relation:"CONTRADICTS"},{classificationId:"ambiguous-1",relation:"AMBIGUOUS"}]}],openCandidates:[],evidencePolicy:{privateMemoryAllowed:false}}:{created:true,candidate:{id:"candidate-d2",reviewState:"PROPOSED"},message:"This has not changed House Physics."});
+ mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?{propertyId:"8335835769864192",matchStatus:"MATCHED",resolvedPropositionId:"physics-d2",resolvedVersionId:"version-d2",evidencePackageComplete:true,persistenceEligible:true,sourceCutoff:"2026-09-25T00:00:00Z",sourceFingerprint:"source-d2",publishedPhysics:[{propositionId:"physics-d2",evidence:[{classificationId:"support-1",relation:"SUPPORTS"},{classificationId:"contradict-1",relation:"CONTRADICTS"},{classificationId:"ambiguous-1",relation:"AMBIGUOUS"}]}],openCandidates:[],evidencePolicy:{privateMemoryAllowed:false}}:{created:true,candidate:{id:"candidate-d2",reviewState:"PROPOSED"},message:"This has not changed House Physics."});
 });
 
 describe("Atlas D2 conversational gate",()=>{
- it("keeps the proposal tool absent for the exact negated hosted-failure prompt",async()=>{
+ it("keeps bounded repair surgical across claims, summary, limitations, and support",()=>{
+  const support={id:"physics:repair:v1",kind:"PROPOSITION" as const,data:{propositionId:"repair",version:1,statement:"Bounded."}};
+  const claim={kind:"GOVERNED_PHYSICS" as const,epistemicStatus:"ESTABLISHED" as const,statement:"The governed proposition remains bounded.",supportingClaimIds:[support.id]};
+  const rejected={summary:"Stable summary.",claims:[claim],requiredFindings:[],limitations:["Stable limitation."],causality:"NON_CAUSAL",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+  const seed=prepareAtlasRepairSeed(rejected,[support],new Error("missing required obligation"))!;
+  const repaired={...rejected,claims:[claim],requiredFindings:[]} as any;
+  expect(()=>assertAtlasRepairPreservesSeed(seed,repaired)).not.toThrow();
+  expect(()=>assertAtlasRepairPreservesSeed(seed,{...repaired,claims:[...repaired.claims,claim]})).toThrow("claim set size");
+  expect(()=>assertAtlasRepairPreservesSeed(seed,{...repaired,claims:[{...claim,supportingClaimIds:["physics:other:v1"]}]})).toThrow("rewrote or removed");
+  expect(()=>assertAtlasRepairPreservesSeed(seed,{...repaired,summary:"Rewritten."})).toThrow("frozen summary");
+  expect(()=>assertAtlasRepairPreservesSeed(seed,{...repaired,limitations:["Rewritten."]})).toThrow("frozen limitations");
+  const summarySeed=prepareAtlasRepairSeed(rejected,[support],new Error("Atlas summary contains an unsupported numeric literal 99"))!;
+  expect(()=>assertAtlasRepairPreservesSeed(summarySeed,{...repaired,summary:"Corrected summary."})).not.toThrow();
+ });
+ it("rejects the exact hosted failure when inspection is followed by an early final response",async()=>{
   mocks.listMessages.mockResolvedValue([{role:"user",content:"Are we learning something here about the published House Physics ‘Comparable night pace’, and what argues against that conclusion? Do not save, submit, persist, record, create, or propose a Learning Candidate."}]);
   const provider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-1",{query:"Comparable night pace",target_proposition_id:null,target_version_id:null})).mockResolvedValueOnce(answer("The governed evidence supports analysis, but nothing was saved."));
   vi.stubGlobal("fetch",provider);
 
-  const result=await runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
-
-  expect(result.answer).toContain("nothing was saved");
+  await expect(runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true})).rejects.toThrow("GOVERNED_PHYSICS_RESOLUTION rejected an early final response");
   expect(mocks.executeTool).toHaveBeenCalledTimes(1);
   expect(mocks.executeTool).toHaveBeenCalledWith("inspect_learning_candidate_context",expect.any(Object),"gm-d2",expect.objectContaining({learningCandidate:expect.objectContaining({explicitPersistenceIntent:false,contextInspected:false,governedContextPersistenceEligible:false,canPropose:true})}));
   const bodies=requestBodies(provider);
   expect(bodies[0].tools.map((tool:any)=>tool.name)).toEqual(["inspect_learning_candidate_context"]);
   expect(bodies[0].tool_choice).toBe("required");
-  expect(bodies[1].tools.map((tool:any)=>tool.name)).not.toContain("propose_physics_learning_candidate");
+  expect(bodies[1].tools.map((tool:any)=>tool.name)).toEqual(["get_house_physics"]);
+  expect(bodies[1].tool_choice).toBe("required");
+  expect(bodies[1]).not.toHaveProperty("text");
   expect(bodies[1].instructions).toContain("Ordinary analysis must never persist a candidate");
   const inspectionOutput=bodies[1].input.find((item:any)=>item.type==="function_call_output");
   expect(JSON.parse(inspectionOutput.output)).toEqual({data:expect.objectContaining({matchStatus:"MATCHED"})});
@@ -63,16 +77,14 @@ describe("Atlas D2 conversational gate",()=>{
   expect(inspectionOutput.output).not.toContain("tool:inspect-1");
  });
 
- it("keeps ambiguous save language analytical and creates no candidate",async()=>{
+ it("keeps ambiguous save language non-persistent and rejects an early final before Physics",async()=>{
   mocks.listMessages.mockResolvedValue([{role:"user",content:"Should we save this as a Learning Candidate?"}]);
   const provider=vi.fn()
    .mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-ambiguous",{query:"Learning Candidate",target_proposition_id:null,target_version_id:null}))
    .mockResolvedValueOnce(answer("I can analyze whether it qualifies, but I have not saved a Learning Candidate."));
   vi.stubGlobal("fetch",provider);
 
-  const result=await runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
-
-  expect(result.answer).toContain("not saved");
+  await expect(runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true})).rejects.toThrow("GOVERNED_PHYSICS_RESOLUTION rejected an early final response");
   expect(mocks.executeTool.mock.calls.map(entry=>entry[0])).toEqual(["inspect_learning_candidate_context"]);
   expect(requestBodies(provider).flatMap(body=>(body.tools||[]).map((tool:any)=>tool.name))).not.toContain("propose_physics_learning_candidate");
  });
@@ -239,10 +251,7 @@ describe("Atlas D2 conversational gate",()=>{
    {kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed proposition warrants bounded review.",supportingClaimIds:[proposition]},
    {kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Two observations support the possible pattern.",supportingClaimIds:[support1,support2]},causalUncertainty,
   ],requiredFindings:required.filter(item=>item.obligationType==="CAUSAL_UNCERTAINTY").map(findingOutput),limitations:["Observation independence is not established."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
-  const corrected={...hidden,summary:"Support exists, while contradiction and ambiguity leave the pattern unsettled.",claims:[...hidden.claims,
-   {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"A governed counterexample contradicts and weakens the possible pattern.",supportingClaimIds:[contradiction]},
-   {kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"Another governed observation is ambiguous, so the pattern remains uncertain.",supportingClaimIds:[ambiguity]},
-  ],requiredFindings:required.map(findingOutput)};
+  const corrected={...hidden,requiredFindings:required.map(findingOutput)};
   const provider=vi.fn()
    .mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-provider-id",{query:"Comparable night pace",target_proposition_id:null,target_version_id:null}))
    .mockResolvedValueOnce(call("get_house_physics","physics-provider-id",{query:"Comparable night pace",as_of:null}))

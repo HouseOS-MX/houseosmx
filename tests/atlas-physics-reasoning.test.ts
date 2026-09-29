@@ -56,6 +56,12 @@ describe("Atlas governed reasoning contract",()=>{
   it("rejects a material claim without support",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:[]}]}),bounded)).toThrow("no bounded support"));
   it("rejects duplicate canonical support IDs in an ordinary claim",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed threshold is 20.",supportingClaimIds:["physics:prop-1:v1","physics:prop-1:v1"]}]}),bounded)).toThrow("duplicate support claim IDs"));
   it("rejects an unsupported number",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The result is 999.",supportingClaimIds:["physics-evidence:known"]}]}),bounded)).toThrow("unsupported numeric literal"));
+  it("validates numbers in every material summary and limitation field",()=>{
+    const supported=valid({summary:"The governed threshold is 20.",limitations:["The threshold of 20 remains bounded."]});
+    expect(validateAtlasGovernedReasoning(supported,bounded).summary).toContain("20");
+    expect(()=>validateAtlasGovernedReasoning(valid({summary:"The governed threshold is 999."}),bounded)).toThrow("summary contains an unsupported numeric literal 999");
+    expect(()=>validateAtlasGovernedReasoning(valid({limitations:["An unrelated cohort measured 999."]}),bounded)).toThrow("limitation 1 contains an unsupported numeric literal 999");
+  });
   it.each([
     [{value:140},"The result is 14."],
     [{value:18},"The result is 8."],

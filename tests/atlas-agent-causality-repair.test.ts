@@ -62,9 +62,9 @@ const baseClaims=[
   {kind:"INFERENCE",epistemicStatus:"BOUNDED_INFERENCE",statement:"The verified result is below the governed threshold.",supportingClaimIds:[propositionId,evidenceId]},
 ];
 const invalidAnswer={summary:"The result is below threshold because of staff performance.",claims:[...baseClaims,{kind:"INFERENCE",epistemicStatus:"BOUNDED_INFERENCE",statement:"Staff performance caused the result.",supportingClaimIds:[propositionId,evidenceId]}],limitations:["No causal evidence is available."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
-const repairedAnswer={summary:"The verified result is below the governed threshold; its cause is not established.",claims:[...baseClaims,{kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the result is not established.",supportingClaimIds:[propositionId,evidenceId]}],limitations:["No governed evidence establishes staff causality."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+const repairedAnswer={summary:"The verified result is below the governed threshold; its cause is not established.",claims:[...baseClaims,{kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the result is not established.",supportingClaimIds:[propositionId,evidenceId]}],limitations:invalidAnswer.limitations,causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
 const invalidT2Answer={summary:"The result remains established.",claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The current C2 test pace is established.",supportingClaimIds:[correctionId]},{kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the result is not established.",supportingClaimIds:[propositionId,correctionId]}],limitations:[],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
-const repairedT2Answer={summary:"The current operational value is not established; the governed proposition remains published.",claims:[{kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed threshold is 20.",supportingClaimIds:[propositionId]},{kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"The prior value is superseded and the current operational value is ambiguous and unknown.",supportingClaimIds:[correctionId]},{kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the result is not established.",supportingClaimIds:[propositionId,correctionId]}],limitations:["The prior value remains historical only."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+const repairedT2Answer={...invalidT2Answer,claims:[{kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"The prior value is superseded and the current operational value is ambiguous and unknown.",supportingClaimIds:[correctionId]},invalidT2Answer.claims[1]]};
 const conflictId="physics-evidence:conflict-d2",ambiguousId="physics-evidence:ambiguous-d2",supportTwoId="physics-evidence:support-d2-2";
 const conflictProjection={claims:[...projection.claims,
   {id:supportTwoId,kind:"EVIDENCE",data:{id:"support-d2-2",propositionId:"e3cc6a6f-51be-4c80-aa7d-756030ed9ef4",propositionVersion:1,relation:"SUPPORTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:14}}},
@@ -73,11 +73,7 @@ const conflictProjection={claims:[...projection.claims,
 ]};
 const causalUncertainty={kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the result is not established.",supportingClaimIds:[propositionId,evidenceId]};
 const hiddenConflictAnswer={summary:"Two observations support a bounded pattern.",claims:[...baseClaims,causalUncertainty],limitations:["Causality is not established."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
-const disclosedConflictAnswer={summary:"Support exists, while governed conflict and ambiguity leave the pattern unsettled.",claims:[...baseClaims,
-  {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"One governed counterexample contradicts and weakens the pattern.",supportingClaimIds:[conflictId]},
-  {kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"Another governed observation is ambiguous, so the pattern remains uncertain.",supportingClaimIds:[ambiguousId]},
-  causalUncertainty,
-],limitations:["Causality and observation independence are not established."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+const disclosedConflictAnswer={...hiddenConflictAnswer};
 
 function providerResponse(output:unknown[]){return new Response(JSON.stringify({id:crypto.randomUUID(),status:"completed",output}),{status:200,headers:{"content-type":"application/json"}})}
 function toolCall(asOf="2026-09-21T12:00:00Z"){return providerResponse([{type:"function_call",name:"get_house_physics",arguments:JSON.stringify({query:"C2-HOSTED-ACCEPTANCE",as_of:asOf}),call_id:"call-physics"}])}
@@ -146,7 +142,7 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     expect(repairRequest.max_output_tokens).toBe(2400);
   });
 
-  it("preserves five individually valid claims and surgically adds only causal uncertainty",async()=>{
+  it("preserves five individually valid claims and repairs only the missing causal finding",async()=>{
     mocks.executeTool.mockResolvedValue(conflictProjection);
     const validFive=[
       baseClaims[0],baseClaims[1],
@@ -156,7 +152,7 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     ];
     const allRequired=deriveAtlasRequiredFindings(prompt,conflictProjection.claims as AtlasBoundedClaim[]);
     const missingCausal={summary:"Support exists, while conflict and ambiguity leave the pattern unsettled.",claims:validFive,requiredFindings:allRequired.filter(item=>item.obligationType!=="CAUSAL_UNCERTAINTY").map(findingOutput),limitations:[],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
-    const repaired={...missingCausal,claims:[...validFive,causalUncertainty],requiredFindings:allRequired.map(findingOutput)};
+    const repaired={...missingCausal,requiredFindings:allRequired.map(findingOutput)};
     const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(missingCausal,prompt,conflictProjection.claims as AtlasBoundedClaim[])).mockResolvedValueOnce(structured(repaired,prompt,conflictProjection.claims as AtlasBoundedClaim[]));
     vi.stubGlobal("fetch",provider);
 
@@ -167,7 +163,7 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     expect(basis.repairSeed.claims).toEqual(validFive);
     expect(basis.repairSeed.discardedClaimIndexes).toEqual([]);
     expect(repaired.claims.slice(0,5)).toEqual(validFive);
-    expect(repaired.claims).toHaveLength(6);
+    expect(repaired.claims).toHaveLength(5);
   });
 
   it("excludes an invalid epistemic claim from the repair seed instead of forcing preservation",async()=>{
@@ -179,7 +175,7 @@ describe("Atlas hosted-equivalent causality repair",()=>{
       {kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"Another governed observation is ambiguous.",supportingClaimIds:[ambiguousId]},
     ];
     const invalid={summary:"The pattern is settled.",claims:[...validFive,{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The ambiguous observation establishes the result.",supportingClaimIds:[ambiguousId]}],limitations:[],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
-    const repaired={...invalid,summary:"Support exists, while conflict and ambiguity leave the pattern unsettled.",claims:[...validFive,causalUncertainty]};
+    const repaired={...invalid,claims:[...validFive,causalUncertainty]};
     const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(invalid,prompt,conflictProjection.claims as AtlasBoundedClaim[])).mockResolvedValueOnce(structured(repaired,prompt,conflictProjection.claims as AtlasBoundedClaim[]));
     vi.stubGlobal("fetch",provider);
 
@@ -230,7 +226,8 @@ describe("Atlas hosted-equivalent causality repair",()=>{
 
   it("repairs a provider tool citation without exposing that transient ID to repair",async()=>{
     const invalid={...repairedAnswer,claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:["tool:provider-call-1"]}]};
-    const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(invalid)).mockResolvedValueOnce(structured(repairedAnswer));
+    const repaired={...repairedAnswer,claims:[baseClaims[0]]};
+    const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(invalid)).mockResolvedValueOnce(structured(repaired));
     vi.stubGlobal("fetch",provider);
 
     const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}});
@@ -253,7 +250,8 @@ describe("Atlas hosted-equivalent causality repair",()=>{
 
   it("repairs one provenance defect against the frozen canonical basis",async()=>{
     const unknownClaim={...repairedAnswer,claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:["physics-evidence:invented"]}]};
-    const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(unknownClaim)).mockResolvedValueOnce(structured(repairedAnswer));
+    const repaired={...repairedAnswer,claims:[baseClaims[0]]};
+    const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(unknownClaim)).mockResolvedValueOnce(structured(repaired));
     vi.stubGlobal("fetch",provider);
 
     const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}});

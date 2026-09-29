@@ -422,6 +422,9 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
   if(causality==="ESTABLISHED"&&!establishedCausalClaim)throw new Error("Atlas causality ESTABLISHED requires governed causal evidence.");
   if(causality==="NON_CAUSAL"&&(explicitlyUnestablishedCausalClaim||establishedCausalClaim))throw new Error("Atlas causal reasoning requires an explicit causality classification.");
   if(/\b(?:caused|causes|because of|led to|resulted in)\b/i.test(summary)&&!/not established|not supported|unknown|cannot be established/i.test(summary)&&causality!=="ESTABLISHED")throw new Error("Atlas summary asserts unsupported causality.");
+  const materialNumbers=new Set([...claims.flatMap(claim=>extractAtlasSemanticNumericLiterals(claim.statement)),...requiredFindings.flatMap(finding=>extractAtlasSemanticNumericLiterals(finding.statement))]);
+  for(const number of extractAtlasSemanticNumericLiterals(summary))if(!materialNumbers.has(number))throw new Error(`Atlas summary contains an unsupported numeric literal ${number}. Material governed numeric literals: ${[...materialNumbers].join(", ")||"none"}.`);
+  limitations.forEach((limitation,index)=>{for(const number of extractAtlasSemanticNumericLiterals(limitation))if(!materialNumbers.has(number))throw new Error(`Atlas limitation ${index+1} contains an unsupported numeric literal ${number}. Material governed numeric literals: ${[...materialNumbers].join(", ")||"none"}.`)});
   return{summary,claims,requiredFindings,limitations,causality,actionExecuted:false,operationalMutation:false,causalConclusion:false};
 }
 

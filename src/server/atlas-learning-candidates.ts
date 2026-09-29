@@ -40,11 +40,16 @@ export function deriveCandidateActionEligibility(resolvedPropositionId:unknown,r
 
 export function deriveRecommendedCandidateAction(input:{eligibility:AtlasCandidateActionEligibility;userRequest:string;hasContradiction:boolean;hasAmbiguity:boolean}):PhysicsLearningAction{
  const {allowedCandidateActions}=input.eligibility,request=normalizeSearch(input.userRequest);
+ const positive=(pattern:RegExp)=>{
+  const match=pattern.exec(request);if(!match)return false;
+  const prefix=request.slice(Math.max(0,match.index-36),match.index);
+  return !/(?:do not|don t|dont|never|should not|shouldn t|not a|without)\s+(?:\w+\s+){0,4}$/.test(prefix);
+ };
  const preferred:PhysicsLearningAction=input.eligibility.targetExists
-  ?/\bretir(?:e|ement|ing)\b/.test(request)?"RETIRE"
-  :/\b(?:revise|revision|update|change)\b/.test(request)?"REVISE"
+  ?positive(/\bretir(?:e|ement|ing)\b/)?"RETIRE"
+  :positive(/\b(?:revise|revision|update|change)\b/)?"REVISE"
   :/\bno change\b/.test(request)?"NO_CHANGE"
-  :input.hasContradiction||input.hasAmbiguity||/\b(?:challenge|contradict|counterexample|argues against)\b/.test(request)?"CHALLENGE"
+  :input.hasContradiction||input.hasAmbiguity||positive(/\b(?:challenge|contradict|counterexample|argues against)\b/)?"CHALLENGE"
   :"NO_CHANGE"
   :"NEW";
  if(!allowedCandidateActions.includes(preferred))throw new Error("The recommended Learning Candidate action is not eligible for the resolved target state.");

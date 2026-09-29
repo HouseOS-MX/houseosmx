@@ -49,7 +49,13 @@ describe("Atlas D2 intent and read-only inspection",()=>{
   expect(deriveCandidateActionEligibility(null,null)).toMatchObject({targetExists:false,allowedCandidateActions:["NEW"]});
   expect(deriveRecommendedCandidateAction({eligibility:deriveCandidateActionEligibility(propositionId,versionId),userRequest:"What argues against this conclusion?",hasContradiction:true,hasAmbiguity:true})).toBe("CHALLENGE");
   expect(deriveRecommendedCandidateAction({eligibility:deriveCandidateActionEligibility(propositionId,versionId),userRequest:"Revise the existing boundary.",hasContradiction:false,hasAmbiguity:false})).toBe("REVISE");
-  expect(deriveRecommendedCandidateAction({eligibility:deriveCandidateActionEligibility(null,null),userRequest:"Propose a new bounded proposition.",hasContradiction:false,hasAmbiguity:false})).toBe("NEW");
+ expect(deriveRecommendedCandidateAction({eligibility:deriveCandidateActionEligibility(null,null),userRequest:"Propose a new bounded proposition.",hasContradiction:false,hasAmbiguity:false})).toBe("NEW");
+ });
+ it("does not turn negated action language into positive candidate intent",()=>{
+  const eligibility=deriveCandidateActionEligibility(propositionId,versionId);
+  for(const request of["Do not revise this.","Do not retire this.","Do not challenge this.","We should not change this."])expect(deriveRecommendedCandidateAction({eligibility,userRequest:request,hasContradiction:false,hasAmbiguity:false})).toBe("NO_CHANGE");
+  expect(deriveRecommendedCandidateAction({eligibility,userRequest:"Save this as a challenge.",hasContradiction:false,hasAmbiguity:false})).toBe("CHALLENGE");
+  expect(deriveRecommendedCandidateAction({eligibility,userRequest:"Revise this candidate.",hasContradiction:false,hasAmbiguity:false})).toBe("REVISE");
  });
  it("accepts a structurally complete no-target NEW package",()=>{
   expect(parseFrozenCandidatePackage({packageId:"package-new",ownerUserId:owner.id,threadId:"thread-new",createdAt:"2026-09-25T00:01:00Z",lifecycleState:"ACTIVE",propertyId,targetPropositionId:null,targetVersionId:null,recommendedCandidateAction:"NEW",allowedCandidateActions:["NEW"],supportingEvidenceClassificationIds:["classification-support"],contradictingEvidenceClassificationIds:[],ambiguousEvidenceClassificationIds:[],missingInformation:["Independent cohort"],counterexampleReview:"None in the bounded set.",alternativeExplanations:["Other conditions"],confounders:["Unknown context"],biasReview:"Bounded.",independenceReview:"Not established.",causalState:"NOT_ESTABLISHED",sourceCutoff:"2026-09-25T00:00:00Z",sourceFingerprint:"source-new",requiredFindingsFulfilled:["causality"],proposerActorId:owner.id,proposerRole:owner.role})).toMatchObject({recommendedCandidateAction:"NEW",targetPropositionId:null,targetVersionId:null});
