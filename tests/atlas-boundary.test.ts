@@ -1,9 +1,16 @@
 import {describe,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));
-import {atlasToolDefinitions,ATLAS_HOUSE_OS_TOOL_NAMES} from "@/server/atlas-tools";
+import {atlasToolDefinitions,ATLAS_HOUSE_OS_TOOL_NAMES,buildAtlasLearningCandidatePersistenceToolDefinitions,executeAtlasTool,hasExplicitPrivateMemoryIntent} from "@/server/atlas-tools";
 import {buildAtlasInstructions} from "@/server/atlas-agent";
 
 describe("Atlas private owner boundary",()=>{
+  it("narrows candidate action schemas and enforces private-memory intent in the handler",async()=>{
+    const tool=buildAtlasLearningCandidatePersistenceToolDefinitions(["CHALLENGE"])[0];
+    expect(tool.parameters.properties.proposed_action.enum).toEqual(["CHALLENGE"]);
+    expect(hasExplicitPrivateMemoryIntent("Save this as a Learning Candidate for review.")).toBe(false);
+    expect(hasExplicitPrivateMemoryIntent("Remember this for me in private memory.")).toBe(true);
+    await expect(executeAtlasTool("save_private_memory",{kind:"NOTE",content:"placeholder"},"owner-1",{explicitPrivateMemoryIntent:false})).rejects.toThrow(/explicit user memory intent/);
+  });
   it("exposes no canonical House OS or revenue mutation tools",()=>{
     const names=atlasToolDefinitions.map(tool=>tool.name);
     expect(names).toContain("save_private_memory");

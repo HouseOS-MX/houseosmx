@@ -46,10 +46,23 @@ export const atlasLearningCandidatePersistenceToolDefinitions=[
  },required:["proposed_action","target_proposition_id","target_version_id","proposed_statement","proposed_conditions","proposed_confidence","proposed_status","source_cutoff","source_fingerprint","observation_window","pattern_classification","supporting_evidence_classification_ids","contradicting_evidence_classification_ids","ambiguous_evidence_classification_ids","missing_evidence","contradiction_review","ambiguity_review","counterexample_review","alternative_explanations","confounders","missing_variables","selection_bias_review","survivorship_bias_review","temporal_stability_review","source_completeness_review","independence_review","causal_state","proposal_reason","atlas_analysis","atlas_critique"],additionalProperties:false},strict:false},
 ] as const;
 
+export function buildAtlasLearningCandidatePersistenceToolDefinitions(allowedCandidateActions:readonly string[]){
+ if(!allowedCandidateActions.length)throw new Error("At least one eligible Learning Candidate action is required.");
+ const tool=atlasLearningCandidatePersistenceToolDefinitions[0];
+ return[{...tool,parameters:{...tool.parameters,properties:{...tool.parameters.properties,proposed_action:{...tool.parameters.properties.proposed_action,enum:[...allowedCandidateActions]}}}}];
+}
+
+export function hasExplicitPrivateMemoryIntent(message:string){
+ const normalized=message.replace(/\s+/g," ").trim();
+ if(/\b(?:learning candidate|physics|evidence)\b/i.test(normalized)&&!/\bprivate memory\b/i.test(normalized))return false;
+ return /\b(?:remember|save|note|track|watch)\b[^.!?]{0,120}\b(?:for me|private memory|memory|for later|in the future)\b/i.test(normalized)
+  ||/\b(?:private memory|memory)\b[^.!?]{0,120}\b(?:remember|save|note|track|watch)\b/i.test(normalized);
+}
+
 export const ATLAS_HOUSE_OS_TOOL_NAMES=atlasToolDefinitions.map(tool=>tool.name).filter(name=>name!=="save_private_memory");
 export const atlasReplayToolDefinitions=atlasToolDefinitions.filter(tool=>tool.name==="get_house_physics");
 
-export type AtlasToolExecutionContext={mode?:AtlasPhysicsMode;cutoff?:string|null;learningCandidate?:AtlasLearningCandidateContext};
+export type AtlasToolExecutionContext={mode?:AtlasPhysicsMode;cutoff?:string|null;explicitPrivateMemoryIntent?:boolean;learningCandidate?:AtlasLearningCandidateContext&{frozenPackage?:import("@/server/atlas-learning-candidates").AtlasFrozenCandidatePackage|null}};
 
 export async function executeAtlasTool(name:string,args:Record<string,unknown>,ownerUserId:string,context:AtlasToolExecutionContext={}){
   if(name==="get_house_physics"){
@@ -110,6 +123,9 @@ export async function executeAtlasTool(name:string,args:Record<string,unknown>,o
   if(name==="get_learning_patterns"){const model=await getDeeperHouseReadModel();return model.patterns;}
   if(name==="get_revenue_opportunities")return getRevenueStrategyReadModel();
   if(name==="get_private_memories")return listAtlasMemories(ownerUserId,50);
-  if(name==="save_private_memory")return saveAtlasMemory(ownerUserId,clean(args.kind) as AtlasMemory["kind"],clean(args.content));
+  if(name==="save_private_memory"){
+    if(context.explicitPrivateMemoryIntent!==true)throw new Error("Private memory persistence requires explicit user memory intent.");
+    return saveAtlasMemory(ownerUserId,clean(args.kind) as AtlasMemory["kind"],clean(args.content));
+  }
   throw new Error(`Atlas tool is not available: ${name}`);
 }

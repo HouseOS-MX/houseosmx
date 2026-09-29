@@ -23,6 +23,8 @@ vi.mock("@/server/atlas-tools",()=>({
   atlasReplayToolDefinitions:[{type:"function",name:"get_house_physics",description:"Read governed Physics",parameters:{type:"object",properties:{},additionalProperties:true}}],
   atlasToolDefinitions:[{type:"function",name:"get_house_physics",description:"Read governed Physics",parameters:{type:"object",properties:{},additionalProperties:true}}],
   atlasLearningCandidatePersistenceToolDefinitions:[{type:"function",name:"propose_physics_learning_candidate",description:"Propose candidate",parameters:{type:"object",properties:{},additionalProperties:true}}],
+  buildAtlasLearningCandidatePersistenceToolDefinitions:(actions:string[])=>[{type:"function",name:"propose_physics_learning_candidate",description:"Propose candidate",parameters:{type:"object",properties:{proposed_action:{type:"string",enum:actions}},additionalProperties:true}}],
+  hasExplicitPrivateMemoryIntent:(message:string)=>/private memory|remember this for me/i.test(message),
   executeAtlasTool:mocks.executeTool,
 }));
 

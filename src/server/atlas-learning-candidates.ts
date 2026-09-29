@@ -21,6 +21,32 @@ const statuses=["PROPOSED","TESTING","SUPPORTED","CONTESTED","RETIRED"] as const
 
 export type AtlasLearningCandidateContext={actor:PhysicsActor;canPropose:boolean;explicitPersistenceIntent:boolean;contextInspected:boolean;governedContextPersistenceEligible:boolean;sourceCutoff?:string|null;sourceFingerprint?:string|null};
 export type AtlasLearningCandidateMatchStatus="MATCHED"|"NO_MATCH"|"AMBIGUOUS";
+export type AtlasCandidateActionEligibility={targetExists:boolean;resolvedPropositionId:string|null;resolvedVersionId:string|null;allowedCandidateActions:PhysicsLearningAction[];forbiddenCandidateActions:Array<{action:PhysicsLearningAction;reason:string}>};
+export type AtlasFrozenCandidatePackage={
+ propertyId:string;targetPropositionId:string|null;targetVersionId:string|null;recommendedCandidateAction:PhysicsLearningAction;allowedCandidateActions:PhysicsLearningAction[];
+ supportingEvidenceClassificationIds:string[];contradictingEvidenceClassificationIds:string[];ambiguousEvidenceClassificationIds:string[];
+ missingInformation:string[];counterexampleReview:string;alternativeExplanations:string[];confounders:string[];biasReview:string;independenceReview:string;
+ causalState:PhysicsLearningCausalState;sourceCutoff:string;sourceFingerprint:string;requiredFindingsFulfilled:string[];proposerActorId:string;proposerRole:string;
+};
+
+export function deriveCandidateActionEligibility(resolvedPropositionId:unknown,resolvedVersionId:unknown):AtlasCandidateActionEligibility{
+ const propositionId=clean(resolvedPropositionId)||null,versionId=clean(resolvedVersionId)||null,targetExists=Boolean(propositionId&&versionId);
+ const allowedCandidateActions:PhysicsLearningAction[]=targetExists?["REVISE","CHALLENGE","RETIRE","NO_CHANGE"]:["NEW"];
+ return{targetExists,resolvedPropositionId:propositionId,resolvedVersionId:versionId,allowedCandidateActions,forbiddenCandidateActions:actions.filter(action=>!allowedCandidateActions.includes(action)).map(action=>({action,reason:targetExists?`${action} is not eligible because an exact governed proposition/version already exists.`:`${action} requires an exact governed proposition/version target.`}))};
+}
+
+export function deriveRecommendedCandidateAction(input:{eligibility:AtlasCandidateActionEligibility;userRequest:string;hasContradiction:boolean;hasAmbiguity:boolean}):PhysicsLearningAction{
+ const {allowedCandidateActions}=input.eligibility,request=normalizeSearch(input.userRequest);
+ const preferred:PhysicsLearningAction=input.eligibility.targetExists
+  ?/\bretir(?:e|ement|ing)\b/.test(request)?"RETIRE"
+  :/\b(?:revise|revision|update|change)\b/.test(request)?"REVISE"
+  :/\bno change\b/.test(request)?"NO_CHANGE"
+  :input.hasContradiction||input.hasAmbiguity||/\b(?:challenge|contradict|counterexample|argues against)\b/.test(request)?"CHALLENGE"
+  :"NO_CHANGE"
+  :"NEW";
+ if(!allowedCandidateActions.includes(preferred))throw new Error("The recommended Learning Candidate action is not eligible for the resolved target state.");
+ return preferred;
+}
 
 const normalizeSearch=(value:unknown)=>clean(value).toLowerCase().replace(/[‘’]/g,"'").replace(/[^a-z0-9]+/g," ").trim();
 const phraseIn=(text:string,phrase:string)=>Boolean(phrase)&&` ${text} `.includes(` ${phrase} `);
@@ -79,8 +105,10 @@ export async function inspectLearningCandidateContext(args:Record<string,unknown
   {id:`physics:${entry.propositionId}:v${entry.current.version}`,kind:"PROPOSITION" as const,data:entry.current},
   ...entry.evidence.map(item=>({id:`physics-evidence:${item.classificationId}`,kind:"EVIDENCE" as const,data:{...item,propertyId:PROPERTY_ID,cutoffValid:true}})),
  ]),disclosureObligations=deriveAtlasDisclosureObligations(claims),claimSupportEligibility=deriveAtlasClaimSupportEligibility(claims);
+ const actionEligibility=deriveCandidateActionEligibility(resolvedPropositionId,resolvedVersionId);
  return{
-  propertyId:PROPERTY_ID,matchStatus,resolvedPropositionId,resolvedVersionId,evidencePackageComplete,persistenceEligible,sourceCutoff,sourceFingerprint,publishedPhysics,claims,disclosureObligations,claimSupportEligibility,causalDisclosureContract:atlasCausalDisclosureContract,openCandidates,
+  propertyId:PROPERTY_ID,matchStatus,evidencePackageComplete,persistenceEligible,sourceCutoff,sourceFingerprint,publishedPhysics,claims,disclosureObligations,claimSupportEligibility,causalDisclosureContract:atlasCausalDisclosureContract,openCandidates,
+  ...actionEligibility,
   evidencePolicy:{canonicalType:"PHYSICS_EVIDENCE_CLASSIFICATION",privateMemoryAllowed:false,conversationStatementsAllowed:false,atlasStatementsAllowed:false},
   causalityAllowed:["NON_CAUSAL","NOT_ESTABLISHED"],
   independencePolicy:"Repeated observations are not independent unless canonical provenance establishes independence.",
@@ -109,8 +137,18 @@ export async function proposePhysicsLearningCandidateFromAtlas(args:Record<strin
  if(!alternativeExplanations.length)throw new Error("Alternative-explanation review must record at least one finding or an explicit none-found result.");
  if(!confounders.length)throw new Error("Confounder review must record at least one finding or an explicit none-found result.");
  if(!missingVariables.length)throw new Error("Missing-variable review must record at least one finding or an explicit none-found result.");
+ const frozen=context as AtlasLearningCandidateContext&{frozenPackage?:AtlasFrozenCandidatePackage|null};
+ const proposedAction=enumValue(args.proposed_action,actions,"Proposed action") as PhysicsLearningAction;
+ if(frozen.frozenPackage){
+  if(!frozen.frozenPackage.allowedCandidateActions.includes(proposedAction))throw new Error(`Proposed action ${proposedAction} is not eligible for the resolved governed target.`);
+  if(proposedAction!==frozen.frozenPackage.recommendedCandidateAction)throw new Error(`Explicit Save must preserve the validated ${frozen.frozenPackage.recommendedCandidateAction} action.`);
+  if(optional(args.target_proposition_id)!==frozen.frozenPackage.targetPropositionId||optional(args.target_version_id)!==frozen.frozenPackage.targetVersionId)throw new Error("Learning Candidate target does not match the frozen governed analysis.");
+  const sameIds=(value:unknown,expected:string[])=>strings(value).sort().join("|")===expected.slice().sort().join("|");
+  if(!sameIds(args.supporting_evidence_classification_ids,frozen.frozenPackage.supportingEvidenceClassificationIds)||!sameIds(args.contradicting_evidence_classification_ids,frozen.frozenPackage.contradictingEvidenceClassificationIds)||!sameIds(args.ambiguous_evidence_classification_ids,frozen.frozenPackage.ambiguousEvidenceClassificationIds))throw new Error("Learning Candidate evidence does not match the frozen governed analysis.");
+  if(context.actor.id!==frozen.frozenPackage.proposerActorId||context.actor.role!==frozen.frozenPackage.proposerRole)throw new Error("Learning Candidate authority does not match the frozen governed analysis.");
+ }
  const input:NewPhysicsLearningCandidateInput={
-  propertyId:PROPERTY_ID,proposedAction:enumValue(args.proposed_action,actions,"Proposed action") as PhysicsLearningAction,
+  propertyId:PROPERTY_ID,proposedAction,
   targetPropositionId:optional(args.target_proposition_id),targetVersionId:optional(args.target_version_id),proposedStatement:optional(args.proposed_statement),proposedConditions:conditions,
   proposedConfidence:args.proposed_confidence?enumValue(args.proposed_confidence,confidence,"Proposed confidence") as PhysicsConfidence:null,
   proposedStatus:args.proposed_status?enumValue(args.proposed_status,statuses,"Proposed status") as PhysicsStatus:null,

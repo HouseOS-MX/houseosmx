@@ -1,7 +1,7 @@
 import {beforeEach,describe,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));
 
-import {hasExplicitLearningCandidatePersistenceIntent,inspectLearningCandidateContext,isLearningCandidateRequest,proposePhysicsLearningCandidateFromAtlas,type AtlasLearningCandidateContext} from "@/server/atlas-learning-candidates";
+import {deriveCandidateActionEligibility,deriveRecommendedCandidateAction,hasExplicitLearningCandidatePersistenceIntent,inspectLearningCandidateContext,isLearningCandidateRequest,proposePhysicsLearningCandidateFromAtlas,type AtlasFrozenCandidatePackage,type AtlasLearningCandidateContext} from "@/server/atlas-learning-candidates";
 import {__resetPhysicsLearningStoreForTests,listLearningCandidateEvents,listLearningCandidates} from "@/server/house-physics-learning-store";
 import {__resetPhysicsStoreForTests,classifyPhysicsEvidence,getPhysicsEntry,proposePhysics,publishPhysics} from "@/server/house-physics-store";
 import {atlasCausalDisclosureContract,projectAtlasPhysicsRegistry} from "@/domain/atlas-physics-reasoning";
@@ -44,6 +44,13 @@ beforeEach(()=>{
 });
 
 describe("Atlas D2 intent and read-only inspection",()=>{
+ it("derives target-dependent candidate action eligibility",()=>{
+  expect(deriveCandidateActionEligibility(propositionId,versionId)).toMatchObject({targetExists:true,allowedCandidateActions:["REVISE","CHALLENGE","RETIRE","NO_CHANGE"]});
+  expect(deriveCandidateActionEligibility(null,null)).toMatchObject({targetExists:false,allowedCandidateActions:["NEW"]});
+  expect(deriveRecommendedCandidateAction({eligibility:deriveCandidateActionEligibility(propositionId,versionId),userRequest:"What argues against this conclusion?",hasContradiction:true,hasAmbiguity:true})).toBe("CHALLENGE");
+  expect(deriveRecommendedCandidateAction({eligibility:deriveCandidateActionEligibility(propositionId,versionId),userRequest:"Revise the existing boundary.",hasContradiction:false,hasAmbiguity:false})).toBe("REVISE");
+  expect(deriveRecommendedCandidateAction({eligibility:deriveCandidateActionEligibility(null,null),userRequest:"Propose a new bounded proposition.",hasContradiction:false,hasAmbiguity:false})).toBe("NEW");
+ });
  it("distinguishes analysis from explicit candidate persistence",()=>{
   expect(isLearningCandidateRequest("Do you think we are learning something here from this pattern?")).toBe(true);
   for(const message of[
@@ -122,6 +129,17 @@ describe("Atlas D2 intent and read-only inspection",()=>{
 });
 
 describe("Atlas D2 governed proposal",()=>{
+ it("preserves the frozen action, target, evidence, fingerprint, and authority",async()=>{
+  await seedGovernedPhysics();
+  const frozen:AtlasFrozenCandidatePackage={propertyId,targetPropositionId:propositionId,targetVersionId:versionId,recommendedCandidateAction:"CHALLENGE",allowedCandidateActions:["REVISE","CHALLENGE","RETIRE","NO_CHANGE"],supportingEvidenceClassificationIds:["classification-support"],contradictingEvidenceClassificationIds:["classification-contradict"],ambiguousEvidenceClassificationIds:["classification-ambiguous"],missingInformation:["Independent cohort"],counterexampleReview:"Counterexample retained.",alternativeExplanations:["Event mix"],confounders:["Occupancy"],biasReview:"Bias bounded.",independenceReview:"Not established.",causalState:"NOT_ESTABLISHED",sourceCutoff:"2026-09-25T00:00:00Z",sourceFingerprint:"d2-source-fingerprint",requiredFindingsFulfilled:["conflict"],proposerActorId:gm.id,proposerRole:gm.role};
+  const frozenContext=context(gm) as AtlasLearningCandidateContext&{frozenPackage:AtlasFrozenCandidatePackage};frozenContext.frozenPackage=frozen;
+  await expect(proposePhysicsLearningCandidateFromAtlas(args({proposed_action:"NEW"}),frozenContext)).rejects.toThrow(/not eligible/);
+  await expect(proposePhysicsLearningCandidateFromAtlas(args({proposed_action:"REVISE"}),frozenContext)).rejects.toThrow(/preserve the validated CHALLENGE/);
+  await expect(proposePhysicsLearningCandidateFromAtlas(args({target_version_id:"other"}),frozenContext)).rejects.toThrow(/target does not match/);
+  await expect(proposePhysicsLearningCandidateFromAtlas(args({supporting_evidence_classification_ids:["other"]}),frozenContext)).rejects.toThrow(/evidence does not match/);
+  const result=await proposePhysicsLearningCandidateFromAtlas(args(),frozenContext);
+  expect(result).toMatchObject({created:true,candidate:{action:"CHALLENGE",targetPropositionId:propositionId,targetVersionId:versionId}});
+ });
  it("fails closed without explicit intent, authority, prior inspection, or complete critique",async()=>{
   await seedGovernedPhysics();
   await expect(proposePhysicsLearningCandidateFromAtlas(args(),context(gm,{explicitPersistenceIntent:false}))).rejects.toThrow(/explicit user intent/);
