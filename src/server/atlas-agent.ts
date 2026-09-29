@@ -109,7 +109,8 @@ BOUNDARIES
 - Cite a GOVERNED_PHYSICS proposition/version independently. Uncertain operational evidence does not erase the proposition, but it may prevent applying the proposition to produce a factual outcome.
 - Follow claimSupportEligibility from tool output before generation. Use each support ID only for a listed allowedUse and obey its obligations; NOT_CURRENT_FACT and HISTORICAL_ONLY prohibit current FACT, while UNCERTAINTY_REQUIRED or MISSING_INFORMATION_REQUIRED must remain explicit. Physics conditions never substitute for missing current facts.
 - Follow causalDisclosureObligation when present. Its CAUSAL_UNCERTAINTY_REQUIRED state means causality must be NOT_ESTABLISHED and one concise UNCERTAINTY or MISSING_INFORMATION claim must explicitly address the material causal hypothesis as not established, using canonical support IDs only. The causality enum alone does not satisfy this obligation.
-- Populate every server-derived requiredFindings slot exactly once in requiredFindings. Preserve its obligationId, use only its allowed claim kind and required epistemic status, and cite only its canonicalSupportIds. Required findings are mandatory governed disclosures; do not duplicate them in free-form claims.
+- Populate every server-derived requiredFindings slot exactly once in requiredFindings. Preserve its obligationId, use only its allowed claim kind and required epistemic status, and cite only its allowedSupportIds. Required findings are mandatory governed disclosures; do not duplicate them in free-form claims.
+- For each required finding, do not introduce a numeric value unless its exact normalized literal is listed in that obligation's allowedNumericLiterals or explicitDerivedNumericFacts. Numeric allowances are obligation-scoped; never copy a number from another claim or calculate a count, average, difference, percentage, ratio or total yourself. A qualitative finding is preferred when no number is required.
 - Prefer concise executive reasoning. Explain why something matters, not merely what a dashboard says.
 - When discussing a Requirement, preserve its exact published Standard/version and policy snapshot if one exists.
 - Never claim an action was taken unless a tool result proves it.
@@ -270,11 +271,11 @@ function isEpistemicContractDefect(error:unknown){
 }
 
 function isConflictDisclosureDefect(error:unknown){
-  return error instanceof Error&&/hides conflicting evidence|fails required (?:CONTRADICTS|AMBIGUOUS) disclosure/i.test(error.message);
+  return error instanceof Error&&/hides conflicting evidence|fails required (?:CONTRADICTS|AMBIGUOUS) disclosure|Atlas required finding .*unsupported numeric literal/i.test(error.message);
 }
 
 function isProvenanceContractDefect(error:unknown){
-  return error instanceof Error&&/non-canonical (?:tool-call|support) claim ID|unknown claim ID/i.test(error.message);
+  return error instanceof Error&&/non-canonical (?:tool-call|support) claim ID|unknown claim ID|Atlas claim \d+ contains an unsupported numeric literal/i.test(error.message);
 }
 
 function causalityRepairInstruction(error:Error){return `The previous structured answer failed the governed causality contract: ${error.message}
@@ -287,7 +288,8 @@ Do not use UNKNOWN, MISSING, AMBIGUOUS, SUPERSEDED, active false or usableAsCurr
 
 function conflictRepairInstruction(error:Error){return `The previous structured answer failed the governed conflict-disclosure contract: ${error.message}
 Correct only that defect from the frozen canonical basis supplied below. Do not call tools, add evidence, retrieve data, take action, save memory or mutate anything.
-Materially disclose every listed contradiction and ambiguity obligation. Cite its canonical physics-evidence claim ID. Use explicit uncertainty or missing-information language for ambiguity. Do not invent conflict or require false balance when no obligation exists. Preserve NOT_ESTABLISHED causality.`}
+Materially disclose every listed contradiction and ambiguity obligation. Cite its canonical physics-evidence claim ID. Use explicit uncertainty or missing-information language for ambiguity. Do not invent conflict or require false balance when no obligation exists. Preserve NOT_ESTABLISHED causality.
+For each finding, use only numeric literals listed in that obligation's allowedNumericLiterals or explicitDerivedNumericFacts. Never copy a number from another obligation or calculate one. Prefer a qualitative correction when no number is needed.`}
 
 function provenanceRepairInstruction(error:Error){return `The previous structured answer failed the governed provenance contract: ${error.message}
 Correct only that defect from the frozen canonical basis supplied below. Do not call tools, add evidence, retrieve data, take action, save memory or mutate anything.
@@ -318,8 +320,8 @@ function repairInstruction(category:AtlasRepairCategory,error:Error){
 
 function validationClaimIndex(message:string){const match=/claim\s+(\d+)/i.exec(message);return match?Number(match[1]):null}
 function safeValidationDiagnostic(error:Error){return error.message.replace(/[\r\n\t]+/g," ").slice(0,300)}
-function emitValidationTelemetry(input:{budget:AtlasRequestBudget;category:AtlasRepairCategory|null;error:Error;repairable:boolean}){
-  console.warn("Atlas governed reasoning validation",{event:"atlas_reasoning_validation_failed",invocationId:input.budget.invocationId,validatorCategory:input.category||"NON_REPAIRABLE",structuredCode:input.error instanceof AtlasStructuredOutputError?input.error.code:null,fieldPath:input.error instanceof AtlasStructuredOutputError?input.error.path:null,diagnostic:safeValidationDiagnostic(input.error),claimIndex:validationClaimIndex(input.error.message),repairable:input.repairable});
+function emitValidationTelemetry(input:{budget:AtlasRequestBudget;category:AtlasRepairCategory|null;error:Error;repairable:boolean;phase:"INITIAL"|"REPAIR";providerRequestId:string|null}){
+  console.warn("Atlas governed reasoning validation",{event:"atlas_reasoning_validation_failed",invocationId:input.budget.invocationId,providerRequestId:input.providerRequestId,phase:input.phase,validatorCategory:input.category||"NON_REPAIRABLE",structuredCode:input.error instanceof AtlasStructuredOutputError?input.error.code:null,fieldPath:input.error instanceof AtlasStructuredOutputError?input.error.path:null,diagnostic:safeValidationDiagnostic(input.error),claimIndex:validationClaimIndex(input.error.message),repairable:input.repairable});
 }
 
 function object(value:unknown){return value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null}
@@ -356,6 +358,20 @@ function assertAtlasRepairPreservesSeed(seed:AtlasRepairSeed|null,reasoning:Atla
   for(const claim of seed.claims)if(!repaired.has(JSON.stringify(claim)))throw new Error("Atlas bounded repair rewrote or removed an individually valid seeded claim.");
 }
 
+function providerRequiredFindingBasis(requiredFindings:AtlasRequiredFinding[]){
+  return requiredFindings.map(finding=>({
+    obligationId:finding.obligationId,
+    obligationType:finding.obligationType,
+    target:finding.target,
+    allowedClaimKinds:finding.allowedClaimKinds,
+    requiredEpistemicStatus:finding.requiredEpistemicStatus,
+    allowedSupportIds:finding.canonicalSupportIds,
+    allowedNumericLiterals:finding.allowedNumericLiterals,
+    explicitDerivedNumericFacts:finding.explicitDerivedNumericFacts,
+    materiality:finding.materiality,
+  }));
+}
+
 function canonicalRepairBasis(input:{userRequest:string;turn:AtlasTurnContext;claims:AtlasBoundedClaim[];learningContext:Record<string,unknown>|null;rejectedObject:unknown;requiredFindings:AtlasRequiredFinding[]}){
   const claims=input.claims.filter(claim=>claim.kind!=="TOOL_RESULT").map(claim=>({id:claim.id,kind:claim.kind,data:claim.data}));
   const scope=claims.find(claim=>claim.kind==="SCOPE"),scopeData=object(scope?.data),proposition=claims.find(claim=>claim.kind==="PROPOSITION"),propositionData=object(proposition?.data),learning=input.learningContext,causalDisclosureObligation=deriveAtlasCausalDisclosureObligation(input.userRequest,claims),repairSeed=prepareAtlasRepairSeed(input.rejectedObject,claims);
@@ -371,7 +387,7 @@ function canonicalRepairBasis(input:{userRequest:string;turn:AtlasTurnContext;cl
     versionId:learning?.resolvedVersionId||propositionData?.id||null,
     causalityBoundary:learning?.causalityAllowed||["NON_CAUSAL","NOT_ESTABLISHED","ESTABLISHED"],
     causalDisclosureObligation,
-    requiredFindings:input.requiredFindings,
+    requiredFindings:providerRequiredFindingBasis(input.requiredFindings),
     independenceBoundary:learning?.independencePolicy||null,
     disclosureObligations:deriveAtlasDisclosureObligations(claims),
     claimSupportEligibility:deriveAtlasClaimSupportEligibility(claims),
@@ -386,19 +402,20 @@ Do not use private memory, screen context, conversation history, provider metada
 Do not call tools, retrieve data, persist anything, take action or mutate operations.
 The repairSeed is non-authoritative convenience data. Preserve every seeded claim exactly; discarded claims failed individual validation and must not be restored unless corrected from the canonical basis.
 Correct the identified validator defect and populate every deterministic requiredFindings slot in the frozen basis. The repaired object must satisfy the complete mandatory finding set, including defects that validation had not reached before the first failure. Do not reinterpret evidence, rewrite valid claims, expand recommendations, repeat evidence descriptions, duplicate limitations or add free-form claims except those required by the failed obligation. Use one concise sentence per finding or claim.
+For each required finding, use a numeric value only when its exact normalized literal is listed in that obligation's allowedNumericLiterals or explicitDerivedNumericFacts. These allowances are obligation-scoped. Never borrow a number from another claim or calculate a new numeric value. Use a qualitative finding when no number is necessary.
 Return only one complete compact structured governed-reasoning object. Preserve the supplied property, cutoff, proposition, version, evidence set, source fingerprint, causal state, disclosure obligations and claim-support eligibility map.`}
 
 function compactToolResult(name:string,result:unknown,previousClaimIds:Set<string>,causalDisclosureObligation:AtlasCausalDisclosureObligation|null,requiredFindings:AtlasRequiredFinding[]){
   const row=object(result);if(!row)return result;
   if(name==="inspect_learning_candidate_context"){
     const {publishedPhysics:_publishedPhysics,...compact}=row;
-    return{...compact,causalDisclosureObligation,requiredFindings};
+    return{...compact,causalDisclosureObligation,requiredFindings:providerRequiredFindingBasis(requiredFindings)};
   }
   if(name==="get_house_physics"){
     const claims=Array.isArray(row.claims)?row.claims as AtlasBoundedClaim[]:[];
     const eligibility=Array.isArray(row.claimSupportEligibility)?row.claimSupportEligibility.filter(item=>{const value=object(item);return typeof value?.claimId==="string"&&!previousClaimIds.has(value.claimId)}):[];
     const {propositions:_propositions,claimSupportEligibility:_claimSupportEligibility,...compact}=row;
-    return{...compact,canonicalClaimIds:claims.map(claim=>claim.id),claims:claims.filter(claim=>!previousClaimIds.has(claim.id)),claimSupportEligibility:eligibility,causalDisclosureObligation,requiredFindings};
+    return{...compact,canonicalClaimIds:claims.map(claim=>claim.id),claims:claims.filter(claim=>!previousClaimIds.has(claim.id)),claimSupportEligibility:eligibility,causalDisclosureObligation,requiredFindings:providerRequiredFindingBasis(requiredFindings)};
   }
   return result;
 }
@@ -506,7 +523,7 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
         return{answer:renderAtlasGovernedReasoning(reasoning,provenance),model:MODEL,mode:turn.mode,provenance,...(learningCandidatePackage?{learningCandidatePackage}:{})} satisfies AtlasTurnResult;
       }catch(error){
         const category=repairCategory(error);
-        emitValidationTelemetry({budget:requestBudget,category,error:error as Error,repairable:Boolean(category)});
+        emitValidationTelemetry({budget:requestBudget,category,error:error as Error,repairable:Boolean(category),phase:"INITIAL",providerRequestId:response.id||null});
         if(!category)throw error;
         if(!canStartAtlasRepair(requestBudget))throw new AtlasDeadlineError("ATLAS_REPAIR_BUDGET_UNAVAILABLE",`Atlas did not start governed repair because less than ${ATLAS_MIN_SAFE_REPAIR_BUDGET_MS}ms remained.`);
         console.warn("Atlas governed reasoning repair attempted",{category,invocationId:requestBudget.invocationId,remainingBudgetMs:remainingAtlasRequestBudgetMs(requestBudget)});
@@ -522,6 +539,7 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
           const learningCandidatePackage=learningIntent&&!explicitLearningPersistenceIntent&&!priorFrozenPackage?buildFrozenCandidatePackage({context:learningCanonicalContext,reasoning,requiredFindings,userRequest:latestUser,actor:input.owner,threadId:input.threadId}):undefined;
           return{answer:renderAtlasGovernedReasoning(reasoning,provenance),model:MODEL,mode:turn.mode,provenance,repair:{attempted:true,category,passed:true},...(learningCandidatePackage?{learningCandidatePackage}:{})} satisfies AtlasTurnResult;
         }catch(repairError){
+          emitValidationTelemetry({budget:requestBudget,category:repairCategory(repairError),error:repairError as Error,repairable:false,phase:"REPAIR",providerRequestId:repaired.id||null});
           console.warn("Atlas governed reasoning repair failed",{category});
           throw repairError;
         }

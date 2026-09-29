@@ -226,7 +226,7 @@ describe("Atlas D2 conversational gate",()=>{
    {id:proposition,kind:"PROPOSITION",data:{id:"version-d2",propositionId:"prop-d2",version:1,statement:"Comparable verified low-pace nights warrant bounded review.",causalConclusion:false}},
    {id:support1,kind:"EVIDENCE",data:{id:"support-1",propositionId:"prop-d2",propositionVersion:1,relation:"SUPPORTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:12}}},
    {id:support2,kind:"EVIDENCE",data:{id:"support-2",propositionId:"prop-d2",propositionVersion:1,relation:"SUPPORTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:14}}},
-   {id:contradiction,kind:"EVIDENCE",data:{id:"contradict-1",propositionId:"prop-d2",propositionVersion:1,relation:"CONTRADICTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:28}}},
+   {id:contradiction,kind:"EVIDENCE",data:{id:"contradict-1",propositionId:"prop-d2",propositionVersion:1,relation:"CONTRADICTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:8}}},
    {id:ambiguity,kind:"EVIDENCE",data:{id:"ambiguous-1",propositionId:"prop-d2",propositionVersion:1,relation:"AMBIGUOUS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:false,sourceTruth:{kind:"UNKNOWN"}}},
   ];
   const inspection={propertyId:"8335835769864192",matchStatus:"MATCHED",resolvedPropositionId:"prop-d2",resolvedVersionId:"version-d2",evidencePackageComplete:true,persistenceEligible:true,sourceCutoff:"2026-09-27T20:09:00.000Z",sourceFingerprint:"frozen-source-d2",causalityAllowed:["NON_CAUSAL","NOT_ESTABLISHED"],independencePolicy:"Independence is not established.",claims};
@@ -265,6 +265,8 @@ describe("Atlas D2 conversational gate",()=>{
   expect(physicsOutput.canonicalClaimIds).toEqual(["physics-scope:current:2026-09-27T20:09:00.000Z",proposition,support1,support2,contradiction,ambiguity]);
   expect(inspectionOutput.causalDisclosureObligation).toMatchObject({obligation:"CAUSAL_UNCERTAINTY_REQUIRED",causality:"NOT_ESTABLISHED"});
   expect(physicsOutput.causalDisclosureObligation).toEqual(inspectionOutput.causalDisclosureObligation);
+  const initialContradiction=inspectionOutput.requiredFindings.find((finding:any)=>finding.obligationType==="CONTRADICTION_DISCLOSURE");
+  expect(initialContradiction).toMatchObject({allowedSupportIds:[contradiction],allowedNumericLiterals:["8"],explicitDerivedNumericFacts:[]});
   expect(bodies.flatMap(body=>(body.tools||[]).map((tool:any)=>tool.name))).not.toContain("propose_physics_learning_candidate");
   expect(repair.tools).toEqual([]);
   expect(repair.input).toHaveLength(1);
@@ -274,10 +276,51 @@ describe("Atlas D2 conversational gate",()=>{
   expect(basis).toContain('"propositionId":"prop-d2"');
   expect(basis).toContain('"versionId":"version-d2"');
   for(const id of[proposition,support1,support2,contradiction,ambiguity])expect(basis).toContain(id);
+  expect(basis).toContain(`"allowedSupportIds":["${contradiction}"]`);
+  expect(basis).toContain('"allowedNumericLiterals":["8"]');
+  expect(basis).toContain('"explicitDerivedNumericFacts":[]');
   expect(basis).not.toContain("inspect-provider-id");
   expect(basis).not.toContain("physics-provider-id");
   expect(result.answer).toContain("counterexample contradicts");
   expect(result.answer).toContain("observation is ambiguous");
+ });
+
+ it("rejects a repair that copies an unrelated number and accepts the same repair when it removes the number",async()=>{
+  const prompt='Evaluate whether staff performance caused the governed result and disclose what argues against it. Do not save or take action.';
+  const proposition="physics:prop-numeric:v1",support="physics-evidence:support-14",contradiction="physics-evidence:contradiction-8";
+  const claims:AtlasBoundedClaim[]=[
+   {id:proposition,kind:"PROPOSITION",data:{id:"version-numeric",propositionId:"prop-numeric",version:1,statement:"The governed pattern warrants bounded review.",causalConclusion:false}},
+   {id:support,kind:"EVIDENCE",data:{id:"support-14",propositionId:"prop-numeric",propositionVersion:1,relation:"SUPPORTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:14}}},
+   {id:contradiction,kind:"EVIDENCE",data:{id:"contradiction-8",propositionId:"prop-numeric",propositionVersion:1,relation:"CONTRADICTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true,sourceTruth:{kind:"NUMBER",value:8}}},
+  ];
+  const inspection={propertyId:"8335835769864192",matchStatus:"MATCHED",resolvedPropositionId:"prop-numeric",resolvedVersionId:"version-numeric",evidencePackageComplete:true,persistenceEligible:true,sourceCutoff:"2026-09-29T12:00:00.000Z",sourceFingerprint:"numeric-repair",causalityAllowed:["NON_CAUSAL","NOT_ESTABLISHED"],independencePolicy:"Independence is not established.",claims};
+  const projection={propertyId:"8335835769864192",claims:[{id:"physics-scope:current:2026-09-29T12:00:00.000Z",kind:"SCOPE",data:{mode:"CURRENT",asOf:"2026-09-29T12:00:00.000Z"}},...claims]};
+  const contracts=deriveAtlasRequiredFindings(prompt,projection.claims as AtlasBoundedClaim[]),contradictionContract=contracts.find(item=>item.obligationType==="CONTRADICTION_DISCLOSURE")!;
+  const reasoning=(statement:string)=>({summary:"The governed record remains bounded.",claims:[
+   {kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed proposition warrants bounded review.",supportingClaimIds:[proposition]},
+   {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the result is not established.",supportingClaimIds:[proposition,support]},
+  ],requiredFindings:contracts.map(item=>item.obligationId===contradictionContract.obligationId?{...findingOutput(item),statement}:findingOutput(item)),limitations:[],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false});
+  mocks.listMessages.mockResolvedValue([{role:"user",content:prompt}]);
+  mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?inspection:projection);
+  const warning=vi.spyOn(console,"warn").mockImplementation(()=>undefined);
+  const failingProvider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-numeric")).mockResolvedValueOnce(call("get_house_physics","physics-numeric")).mockResolvedValueOnce(structured(reasoning("The contradiction measured 14."))).mockResolvedValueOnce(structured(reasoning("The contradiction measured 18.")));
+  vi.stubGlobal("fetch",failingProvider);
+
+  await expect(runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true})).rejects.toThrow("unsupported numeric literal 18");
+  const repairWarning=warning.mock.calls.find(call=>call[1]?.phase==="REPAIR");
+  expect(repairWarning?.[1]).toMatchObject({validatorCategory:"CONFLICT_DISCLOSURE",providerRequestId:expect.any(String),repairable:false});
+  expect(repairWarning?.[1]?.diagnostic).toContain(`Atlas required finding ${contradictionContract.obligationId} contains unsupported numeric literal 18. Allowed numeric literals: 8. Allowed support IDs: ${contradiction}.`);
+  const failedBasis=String(requestBodies(failingProvider)[3].input[0].content);
+  expect(failedBasis).toContain(`"allowedSupportIds":["${contradiction}"]`);
+  expect(failedBasis).toContain('"allowedNumericLiterals":["8"]');
+
+  mocks.executeTool.mockClear();warning.mockClear();
+  const passingProvider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-numeric-2")).mockResolvedValueOnce(call("get_house_physics","physics-numeric-2")).mockResolvedValueOnce(structured(reasoning("The contradiction measured 14."))).mockResolvedValueOnce(structured(reasoning("The governed counterexample contradicts and weakens the pattern.")));
+  vi.stubGlobal("fetch",passingProvider);
+  const result=await runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2-2",screen:{},canProposeLearningCandidate:true});
+  expect(result.repair).toEqual({attempted:true,category:"CONFLICT_DISCLOSURE",passed:true});
+  expect(result.answer).toContain("counterexample contradicts");
+  expect(requestBodies(passingProvider)[3].tools).toEqual([]);
  });
 
  it("accepts a compact worst-case D2 response over the corrected seven-claim canonical graph with margin",async()=>{

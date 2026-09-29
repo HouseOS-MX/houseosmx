@@ -6,7 +6,8 @@ export type AtlasClaimEpistemicStatus="ESTABLISHED"|"BOUNDED_INFERENCE"|"UNKNOWN
 export type AtlasReasoningClaim={kind:AtlasReasoningClaimKind;epistemicStatus:AtlasClaimEpistemicStatus;statement:string;supportingClaimIds:string[]};
 export type AtlasCausalityClassification="NON_CAUSAL"|"NOT_ESTABLISHED"|"ESTABLISHED";
 export type AtlasRequiredFindingType="CONTRADICTION_DISCLOSURE"|"AMBIGUITY_DISCLOSURE"|"CAUSAL_UNCERTAINTY";
-export type AtlasRequiredFinding={obligationId:string;obligationType:AtlasRequiredFindingType;target:string;allowedClaimKinds:Array<"UNCERTAINTY"|"MISSING_INFORMATION">;requiredEpistemicStatus:"NOT_ESTABLISHED";canonicalSupportIds:string[];materiality:"MATERIAL"};
+export type AtlasDerivedNumericFact={factId:string;literal:string;provenanceSupportIds:string[]};
+export type AtlasRequiredFinding={obligationId:string;obligationType:AtlasRequiredFindingType;target:string;allowedClaimKinds:Array<"UNCERTAINTY"|"MISSING_INFORMATION">;requiredEpistemicStatus:"NOT_ESTABLISHED";canonicalSupportIds:string[];allowedNumericLiterals:string[];explicitDerivedNumericFacts:AtlasDerivedNumericFact[];materiality:"MATERIAL"};
 export type AtlasRequiredFindingOutput={obligationId:string;kind:"UNCERTAINTY"|"MISSING_INFORMATION";statement:string;epistemicStatus:"NOT_ESTABLISHED";supportIds:string[]};
 export type AtlasGovernedReasoning={summary:string;claims:AtlasReasoningClaim[];requiredFindings:AtlasRequiredFindingOutput[];limitations:string[];causality:AtlasCausalityClassification;actionExecuted:false;operationalMutation:false;causalConclusion:false};
 export type AtlasBoundedClaim={id:string;kind:"SCOPE"|"PROPOSITION"|"EVIDENCE"|"TOOL_RESULT";data:unknown};
@@ -159,12 +160,21 @@ function stableFindingHash(value:string){
   return(hash>>>0).toString(16).padStart(8,"0");
 }
 
-export function deriveAtlasRequiredFindings(request:string,boundedClaims:AtlasBoundedClaim[]):AtlasRequiredFinding[]{
+export function deriveAtlasRequiredFindings(request:string,boundedClaims:AtlasBoundedClaim[],derivedFacts:Record<string,AtlasDerivedNumericFact[]>={}):AtlasRequiredFinding[]{
   const obligations=deriveAtlasDisclosureObligations(boundedClaims),required:AtlasRequiredFinding[]=[];
-  for(const id of obligations.contradictingClaimIds)required.push({obligationId:`CONTRADICTION_DISCLOSURE:${id}`,obligationType:"CONTRADICTION_DISCLOSURE",target:`Disclose the material contradiction carried by ${id}.`,allowedClaimKinds:["UNCERTAINTY","MISSING_INFORMATION"],requiredEpistemicStatus:"NOT_ESTABLISHED",canonicalSupportIds:[id],materiality:"MATERIAL"});
-  for(const id of obligations.ambiguousClaimIds)required.push({obligationId:`AMBIGUITY_DISCLOSURE:${id}`,obligationType:"AMBIGUITY_DISCLOSURE",target:`Disclose the material ambiguity carried by ${id}.`,allowedClaimKinds:["UNCERTAINTY","MISSING_INFORMATION"],requiredEpistemicStatus:"NOT_ESTABLISHED",canonicalSupportIds:[id],materiality:"MATERIAL"});
+  const finding=(obligationId:string,obligationType:AtlasRequiredFindingType,target:string,canonicalSupportIds:string[]):AtlasRequiredFinding=>{
+    const explicitDerivedNumericFacts=(derivedFacts[obligationId]||[]).map(fact=>{
+      const literals=extractAtlasSemanticNumericLiterals(fact.literal);
+      if(!fact.factId||literals.length!==1)throw new Error(`Atlas derived numeric fact ${fact.factId||"unknown"} must contain exactly one semantic numeric literal.`);
+      if(!fact.provenanceSupportIds.length||fact.provenanceSupportIds.some(id=>!canonicalSupportIds.includes(id)))throw new Error(`Atlas derived numeric fact ${fact.factId} cites support outside obligation ${obligationId}.`);
+      return{...fact,literal:literals[0],provenanceSupportIds:[...new Set(fact.provenanceSupportIds)].sort()};
+    });
+    return{obligationId,obligationType,target,allowedClaimKinds:["UNCERTAINTY","MISSING_INFORMATION"],requiredEpistemicStatus:"NOT_ESTABLISHED",canonicalSupportIds,allowedNumericLiterals:deriveAtlasAllowedNumericLiterals(canonicalSupportIds.map(id=>boundedClaims.find(claim=>claim.id===id)?.data)),explicitDerivedNumericFacts,materiality:"MATERIAL"};
+  };
+  for(const id of obligations.contradictingClaimIds){const obligationId=`CONTRADICTION_DISCLOSURE:${id}`;required.push(finding(obligationId,"CONTRADICTION_DISCLOSURE",`Disclose the material contradiction carried by ${id}.`,[id]))}
+  for(const id of obligations.ambiguousClaimIds){const obligationId=`AMBIGUITY_DISCLOSURE:${id}`;required.push(finding(obligationId,"AMBIGUITY_DISCLOSURE",`Disclose the material ambiguity carried by ${id}.`,[id]))}
   const causal=deriveAtlasCausalDisclosureObligation(request,boundedClaims);
-  if(causal)required.push({obligationId:`CAUSAL_UNCERTAINTY:${stableFindingHash(`${causal.materialCausalHypothesis}\n${causal.canonicalSupportClaimIds.join("\n")}`)}`,obligationType:"CAUSAL_UNCERTAINTY",target:causal.materialCausalHypothesis,allowedClaimKinds:[...causal.requiredClaimKinds],requiredEpistemicStatus:causal.requiredEpistemicStatus,canonicalSupportIds:[...causal.canonicalSupportClaimIds],materiality:"MATERIAL"});
+  if(causal){const obligationId=`CAUSAL_UNCERTAINTY:${stableFindingHash(`${causal.materialCausalHypothesis}\n${causal.canonicalSupportClaimIds.join("\n")}`)}`;required.push(finding(obligationId,"CAUSAL_UNCERTAINTY",causal.materialCausalHypothesis,[...causal.canonicalSupportClaimIds]))}
   return required.sort((left,right)=>left.obligationId.localeCompare(right.obligationId));
 }
 
@@ -260,7 +270,36 @@ export function projectAtlasPhysicsRegistry(entries:PhysicsRegistryEntry[],optio
   return{mode:options.mode,asOf,replayCutoff:cutoff,propositions,claims,claimSupportEligibility:deriveAtlasClaimSupportEligibility(claims),causalDisclosureContract:atlasCausalDisclosureContract,draftsExcluded:true,causalConclusion:false};
 }
 
-function numbers(value:string){return value.match(/-?\d+(?:[.,]\d+)*/g)?.map(item=>item.replace(/,/g,""))||[]}
+const structuralNumericKey=/(?:^|_)(?:id|ids|key|keys|ref|refs|at|date|time|timestamp|version|versions|year|month|day)$/i;
+const dateOrTime=/\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?\b/g;
+const alphaNumericIdentifier=/\b(?=[A-Za-z0-9_-]*[A-Za-z])(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]+\b/g;
+const semanticNumber=/(?:MX\$|US\$|USD\s*|MXN\s*|\$|€|£)?[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?/gi;
+
+export function normalizeAtlasNumericLiteral(value:string){
+  const compact=value.trim().replace(/\s+/g,"");
+  const prefix=/^(MX\$|US\$|USD|MXN|\$|€|£)/i.exec(compact)?.[1]?.toUpperCase()||"";
+  const percent=compact.endsWith("%"),body=compact.slice(prefix.length,percent?-1:undefined).replace(/,/g,"");
+  const numeric=Number(body);if(!Number.isFinite(numeric))return compact.toLowerCase();
+  const normalized=Object.is(numeric,-0)?"0":String(numeric);
+  return`${prefix}${normalized}${percent?"%":""}`;
+}
+
+export function extractAtlasSemanticNumericLiterals(value:string){
+  const scrubbed=value.replace(dateOrTime," ").replace(alphaNumericIdentifier," ");
+  return[...new Set((scrubbed.match(semanticNumber)||[]).map(normalizeAtlasNumericLiteral))];
+}
+
+function collectAtlasSemanticNumericLiterals(value:unknown,key="",output:string[]=[]):string[]{
+  const normalizedKey=key.replace(/([a-z])([A-Z])/g,"$1_$2").toLowerCase();
+  if(structuralNumericKey.test(normalizedKey))return output;
+  if(typeof value==="number"&&Number.isFinite(value)){output.push(normalizeAtlasNumericLiteral(String(value)));return output}
+  if(typeof value==="string"){output.push(...extractAtlasSemanticNumericLiterals(value));return output}
+  if(Array.isArray(value)){for(const item of value)collectAtlasSemanticNumericLiterals(item,key,output);return output}
+  if(value&&typeof value==="object")for(const [childKey,childValue] of Object.entries(value))collectAtlasSemanticNumericLiterals(childValue,childKey,output);
+  return output;
+}
+
+export function deriveAtlasAllowedNumericLiterals(values:unknown[]){return[...new Set(values.flatMap(value=>collectAtlasSemanticNumericLiterals(value)))].sort()}
 function sourceText(value:unknown){return JSON.stringify(value).toLowerCase()}
 function record(value:unknown){return value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null}
 function stringValue(value:unknown){return typeof value==="string"?value:""}
@@ -307,8 +346,8 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
     if(!supportingClaimIds.length)throw new Error(`Atlas claim ${index+1} has no bounded support.`);
     if(new Set(supportingClaimIds).size!==supportingClaimIds.length)throw new Error(`Atlas claim ${index+1} cites duplicate support claim IDs.`);
     const sources=supportingClaimIds.map(id=>{if(!canonicalSupportId.test(id))throw new Error(`Atlas claim ${index+1} cites a non-canonical support claim ID.`);const claim=available.get(id);if(!claim)throw new Error(`Atlas claim ${index+1} cites unknown claim ID ${id}.`);if(claim.kind==="TOOL_RESULT")throw new Error(`Atlas claim ${index+1} cites a non-canonical tool-call claim ID.`);return claim});
-    const combined=sources.map(source=>sourceText(source.data)).join(" ");
-    for(const number of numbers(statement))if(!combined.includes(number.toLowerCase()))throw new Error(`Atlas claim ${index+1} contains an unsupported number (${number}).`);
+    const allowedNumbers=new Set(deriveAtlasAllowedNumericLiterals(sources.map(source=>source.data)));
+    for(const number of extractAtlasSemanticNumericLiterals(statement))if(!allowedNumbers.has(number))throw new Error(`Atlas claim ${index+1} contains an unsupported numeric literal ${number}. Allowed numeric literals: ${[...allowedNumbers].join(", ")||"none"}. Allowed support IDs: ${supportingClaimIds.join(", ")}.`);
     const evidenceSources=sources.filter(source=>source.kind==="EVIDENCE").map(source=>record(source.data)).filter((source):source is Record<string,unknown>=>Boolean(source));
     const unknown=evidenceSources.some(source=>/\"kind\":\"(?:unknown|missing)\"/.test(sourceText(source)));
     const superseded=evidenceSources.some(source=>source.active===false||source.provenanceState==="SUPERSEDED");
@@ -348,7 +387,8 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
     if(!supportIds.length)throw new Error(`Atlas required finding ${obligationId} has no bounded support.`);
     if(new Set(supportIds).size!==supportIds.length)throw new Error(`Atlas required finding ${obligationId} cites duplicate support claim IDs.`);
     const sources=supportIds.map(id=>{if(!canonicalSupportId.test(id))throw new Error(`Atlas required finding ${obligationId} cites a non-canonical support claim ID.`);const claim=available.get(id);if(!claim)throw new Error(`Atlas required finding ${obligationId} cites unknown claim ID ${id}.`);if(claim.kind==="TOOL_RESULT")throw new Error(`Atlas required finding ${obligationId} cites a non-canonical tool-call claim ID.`);return claim});
-    for(const number of numbers(statement))if(!sources.map(source=>sourceText(source.data)).join(" ").includes(number.toLowerCase()))throw new Error(`Atlas required finding ${obligationId} contains an unsupported number (${number}).`);
+    const allowedNumbers=new Set(contract?[...contract.allowedNumericLiterals,...contract.explicitDerivedNumericFacts.map(fact=>fact.literal)]:deriveAtlasAllowedNumericLiterals(sources.map(source=>source.data)));
+    for(const number of extractAtlasSemanticNumericLiterals(statement))if(!allowedNumbers.has(number))throw new Error(`Atlas required finding ${obligationId} contains unsupported numeric literal ${number}. Allowed numeric literals: ${[...allowedNumbers].join(", ")||"none"}. Allowed support IDs: ${(contract?.canonicalSupportIds||supportIds).join(", ")}.`);
     for(const source of sources){const eligibility=supportEligibility.get(source.id);if(!eligibility?.allowedUses.some(use=>use.kind===kind&&use.epistemicStatuses.includes(epistemicStatus)))throw new Error(`Atlas required finding ${obligationId} uses ${source.id} outside its epistemic support eligibility.`)}
     if(contract){
       if(!contract.allowedClaimKinds.includes(kind))throw new Error(`Atlas required finding ${obligationId} uses the wrong claim kind.`);
