@@ -1,8 +1,8 @@
-import {deriveAtlasAllowedNumericLiterals,deriveAtlasClaimSupportEligibility,extractAtlasSemanticNumericLiterals,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasRequiredFinding} from "@/domain/atlas-physics-reasoning";
+import {atlasHasEstablishedCausalAssertion,atlasMaterialCausalLanguageContract,deriveAtlasAllowedNumericLiterals,deriveAtlasClaimSupportEligibility,extractAtlasSemanticNumericLiterals,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasRequiredFinding} from "@/domain/atlas-physics-reasoning";
 
 type Row=Record<string,unknown>;
 type Target={targetId:string;section:"summary"|"limitations"|"causality"|"claims"|"requiredFindings";index:number|null;field:string|null;obligationId?:string;valueSchema:Row};
-export type AtlasReasoningPatchPlan={original:Row;targets:Target[];requiredFindings:AtlasRequiredFinding[]};
+export type AtlasReasoningPatchPlan={original:Row;targets:Target[];requiredFindings:AtlasRequiredFinding[];materialTextContract:{frozenCausalityState:unknown;language:typeof atlasMaterialCausalLanguageContract}};
 const clone=<T>(value:T):T=>JSON.parse(JSON.stringify(value));
 const row=(value:unknown)=>value&&typeof value==="object"&&!Array.isArray(value)?value as Row:null;
 const kinds=["FACT","GOVERNED_PHYSICS","INFERENCE","UNCERTAINTY","MISSING_INFORMATION","RECOMMENDATION"];
@@ -116,10 +116,11 @@ export function buildAtlasReasoningPatchPlan(value:unknown,boundedClaims:AtlasBo
     }),
   ]);
   if(typeof original.summary==="string"&&extractAtlasSemanticNumericLiterals(original.summary).some(number=>!materialNumbers.has(number)))add("summary",null,null);
-  if(typeof original.summary==="string"&&/\b(?:caused|causes|because of|led to|resulted in)\b/i.test(original.summary)&&!/not established|not supported|unknown|cannot be established/i.test(original.summary)&&original.causality!=="ESTABLISHED")add("summary",null,null);
+  if(typeof original.summary==="string"&&original.causality!=="ESTABLISHED"&&atlasHasEstablishedCausalAssertion(original.summary))add("summary",null,null);
   (original.limitations as unknown[]).forEach((value,index)=>{if(typeof value==="string"&&extractAtlasSemanticNumericLiterals(value).some(number=>!materialNumbers.has(number)))add("limitations",index,null)});
   if(!targets.size)throw new Error("Atlas patch has no authorized repair targets.");
-  return{original,targets:[...targets.values()],requiredFindings:clone(requiredFindings)};
+  (original.limitations as unknown[]).forEach((value,index)=>{if(typeof value==="string"&&original.causality!=="ESTABLISHED"&&atlasHasEstablishedCausalAssertion(value))add("limitations",index,null)});
+  return{original,targets:[...targets.values()],requiredFindings:clone(requiredFindings),materialTextContract:{frozenCausalityState:original.causality,language:atlasMaterialCausalLanguageContract}};
 }
 
 export function buildAtlasReasoningPatchSchema(plan:AtlasReasoningPatchPlan){

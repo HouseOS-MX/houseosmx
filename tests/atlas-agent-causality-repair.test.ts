@@ -130,6 +130,8 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     const slotIds=(request:any)=>{const items=request.text.format.schema.properties.requiredFindings.items;return(items.anyOf||[items]).map((item:any)=>item.properties.obligationId.const)};
     const initialSlots=slotIds(firstPassRequest);
     const frozenBasis=JSON.parse(String(repairRequest.input[0].content).split("FROZEN CANONICAL REASONING BASIS\n")[1]);
+    expect(frozenBasis.materialTextContract).toMatchObject({frozenCausalityState:expect.any(String),language:{scope:"SUMMARY_AND_LIMITATIONS",prohibited:expect.arrayContaining(["causes","drives","attributable to"])}});
+    expect(repairRequest.instructions).toContain("materialTextContract.frozenCausalityState");
     expect(frozenBasis.requiredFindings.map((item:any)=>item.obligationId)).toEqual(initialSlots);
     expect(repairRequest.text.format.name).toBe("atlas_bounded_reasoning_patch");
     expect(repairRequest.text.format.schema.properties).not.toHaveProperty("claims");

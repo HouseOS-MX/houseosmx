@@ -298,7 +298,7 @@ const canonicalReference=/\b(?:physics-evidence|physics|physics-scope|required|o
 const uuidReference=/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 // Reference labels identify records, not quantities. A unit/currency/percent
 // immediately following the number keeps the occurrence material and fail-closed.
-const labeledReference=/\b(?:evidence|claim|version|obligation|reference|ref|line|fixture)(?:\s+(?:id|identifier|suffix|reference))?\s*(?:[:#]\s*|\s+)(?:\.\.\.|…)?\d+\b(?![\d.%]|\s*(?:guests?|orders?|sales|items?|beds?|rooms?|percent|pace|MXN|USD)\b)/gi;
+const labeledReference=/\b(?:evidence|claim|version|obligation|reference|ref|line|fixture)(?:\s+(?:id|identifier|suffix|reference))?\s*(?:[:#]\s*|\s+)(?:\.\.\.|…)?\d+\b(?![\d.%]|\s*(?:guests?|orders?|sales|items?|beds?|rooms?|percent|pace|observations?|units?|dollars?|pesos?|MXN|USD)\b)/gi;
 const semanticNumber=/(?:MX\$|US\$|USD\s*|MXN\s*|\$|€|£)?[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?/gi;
 
 export function normalizeAtlasNumericLiteral(value:string){
@@ -310,12 +310,41 @@ export function normalizeAtlasNumericLiteral(value:string){
   return`${prefix}${normalized}${percent?"%":""}`;
 }
 
-export function extractAtlasSemanticNumericLiterals(value:string){
-  // Only explicitly labeled temporal metadata is structural. An unqualified
-  // factual date remains subject to provenance instead of being silently ignored.
+export type AtlasNumericOccurrence={literal:string;start:number;end:number;classification:"MATERIAL_QUANTITATIVE"|"STRUCTURAL_REFERENCE";referenceKind:"CANONICAL_ID"|"UUID"|"EVIDENCE_LABEL"|"VERSION_REFERENCE"|"DATE_REFERENCE"|"ENCODED_IDENTIFIER"|"ORDINARY_PROSE"};
+export function classifyAtlasNumericOccurrences(value:string):AtlasNumericOccurrence[]{
+  const spans:Array<{start:number;end:number;referenceKind:AtlasNumericOccurrence["referenceKind"]}>=[];
   const structuralDates=new RegExp(`\\b(?:as of|cutoff|timestamp|reference time)\\s*:?\\s*${dateOrTime.source}`,"gi");
-  const scrubbed=value.replace(structuralDates," ").replace(canonicalReference," ").replace(uuidReference," ").replace(labeledReference," ").replace(alphaNumericIdentifier," ");
-  return[...new Set((scrubbed.match(semanticNumber)||[]).map(normalizeAtlasNumericLiteral))];
+  const patterns:Array<[RegExp,AtlasNumericOccurrence["referenceKind"]]>=[[canonicalReference,"CANONICAL_ID"],[uuidReference,"UUID"],[structuralDates,"DATE_REFERENCE"],[labeledReference,"VERSION_REFERENCE"],[alphaNumericIdentifier,"ENCODED_IDENTIFIER"]];
+  for(const [pattern,kind] of patterns)for(const match of value.matchAll(new RegExp(pattern.source,pattern.flags))){
+    const start=match.index!,end=start+match[0].length;
+    if(spans.some(span=>start<span.end&&end>span.start))continue;
+    // An ID must be lexically encoded; a quantity stuck to a measurement word
+    // must not become a reference simply because it is alphanumeric.
+    if(kind==="ENCODED_IDENTIFIER"&&/^\d+(?:observations?|guests?|orders?|items?|units?|percent)$/i.test(match[0]))continue;
+    spans.push({start,end,referenceKind:kind==="VERSION_REFERENCE"&&/^evidence\b/i.test(match[0])?"EVIDENCE_LABEL":kind});
+  }
+  const masked=value.split("");
+  const occurrences:AtlasNumericOccurrence[]=[];
+  for(const span of spans){
+    for(const match of value.slice(span.start,span.end).matchAll(/\d+/g))occurrences.push({literal:normalizeAtlasNumericLiteral(match[0]),start:span.start+match.index!,end:span.start+match.index!+match[0].length,classification:"STRUCTURAL_REFERENCE",referenceKind:span.referenceKind});
+    for(let index=span.start;index<span.end;index++)masked[index]=" ";
+  }
+  for(const match of masked.join("").matchAll(new RegExp(semanticNumber.source,semanticNumber.flags)))occurrences.push({literal:normalizeAtlasNumericLiteral(match[0]),start:match.index!,end:match.index!+match[0].length,classification:"MATERIAL_QUANTITATIVE",referenceKind:"ORDINARY_PROSE"});
+  return occurrences.sort((a,b)=>a.start-b.start);
+}
+export function extractAtlasSemanticNumericLiterals(value:string){return[...new Set(classifyAtlasNumericOccurrences(value).filter(item=>item.classification==="MATERIAL_QUANTITATIVE").map(item=>item.literal))]}
+
+export const atlasMaterialCausalLanguageContract={permitted:["SUPPORTED_ASSOCIATION","CONTRADICTION","UNCERTAINTY","CAUSALITY_NOT_ESTABLISHED"],prohibited:["caused","causes","leads to","drives","results in","because of","attributable to","led to","resulted in","triggers","produces"],scope:"SUMMARY_AND_LIMITATIONS"} as const;
+/** Clause-local framing: a denial elsewhere cannot sanitize an affirmative cause. */
+export function atlasHasEstablishedCausalAssertion(text:string){
+  const causal=/\b(?:caused|causes|cause|leads? to|led to|drives?|drove|results? in|resulted in|because of|attributable to|triggers?|triggered|produces?|produced|brings? about|brought about|responsible for)\b/gi;
+  return text.split(/[.!?;\n]|\b(?:but|however|yet)\b/i).some(clause=>[...clause.matchAll(causal)].some(match=>{
+    const before=clause.slice(0,match.index),after=clause.slice(match.index!+match[0].length);
+    if(/\b(?:may|might|could|can potentially|possibly|potentially)\s+(?:\w+\s+){0,2}$|\b(?:does not|did not|do not|cannot|can't|is not|was not|not)\s*$/i.test(before))return false;
+    if(/^\s*(?:is|was|has been)?\s*not\b/i.test(after))return false;
+    if(/\b(?:whether|if|hypothesis|claim|question|possibility|assertion)\b/i.test(before)&&/\b(?:not established|not supported|unknown|cannot be established|unproven|unverified)\b/i.test(clause))return false;
+    return true;
+  }));
 }
 
 function collectAtlasSemanticNumericLiterals(value:unknown,key="",output:string[]=[]):string[]{
@@ -459,7 +488,8 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
   if(causality==="NOT_ESTABLISHED"&&!explicitlyUnestablishedCausalClaim)throw new Error("Atlas causality NOT_ESTABLISHED requires an explicit causal uncertainty claim.");
   if(causality==="ESTABLISHED"&&!establishedCausalClaim)throw new Error("Atlas causality ESTABLISHED requires governed causal evidence.");
   if(causality==="NON_CAUSAL"&&(explicitlyUnestablishedCausalClaim||establishedCausalClaim))throw new Error("Atlas causal reasoning requires an explicit causality classification.");
-  if(/\b(?:caused|causes|because of|led to|resulted in)\b/i.test(summary)&&!/not established|not supported|unknown|cannot be established/i.test(summary)&&causality!=="ESTABLISHED")throw new Error("Atlas summary asserts unsupported causality.");
+  if(causality!=="ESTABLISHED"&&atlasHasEstablishedCausalAssertion(summary))throw new Error("Atlas summary asserts unsupported causality.");
+  limitations.forEach((limitation,index)=>{if(causality!=="ESTABLISHED"&&atlasHasEstablishedCausalAssertion(limitation))throw new Error(`Atlas limitation ${index+1} asserts unsupported causality.`)});
   const materialNumbers=new Set([...claims.flatMap(claim=>extractAtlasSemanticNumericLiterals(claim.statement)),...requiredFindings.flatMap(finding=>extractAtlasSemanticNumericLiterals(finding.statement))]);
   for(const number of extractAtlasSemanticNumericLiterals(summary))if(!materialNumbers.has(number))throw new Error(`Atlas summary contains an unsupported numeric literal ${number}. Material governed numeric literals: ${[...materialNumbers].join(", ")||"none"}.`);
   limitations.forEach((limitation,index)=>{for(const number of extractAtlasSemanticNumericLiterals(limitation))if(!materialNumbers.has(number))throw new Error(`Atlas limitation ${index+1} contains an unsupported numeric literal ${number}. Material governed numeric literals: ${[...materialNumbers].join(", ")||"none"}.`)});
