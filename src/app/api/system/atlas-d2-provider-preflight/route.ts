@@ -4,7 +4,7 @@ import {assertAtlasD2PreflightAllowed} from "@/server/atlas-d2-preflight-guard";
 import {atlasD2MutationDelta,readAtlasD2MutationCounts} from "@/server/atlas-d2-mutation-sentinel";
 
 export const maxDuration=300;
-const PREFLIGHT_TOKEN_HASH="abf5b54e1f160f5e2df7804dc7831fb7144877345212c072f94646b6edbd270c";
+const PREFLIGHT_TOKEN_HASH="5080189280ceae9a0263c97f93b905f363e8b4307c4d07a16741ea83051ecb27";
 
 function authorized(request:Request){
   const supplied=request.headers.get("x-houseos-d2-preflight-token")||"",actual=createHash("sha256").update(supplied).digest(),expected=Buffer.from(PREFLIGHT_TOKEN_HASH,"hex");

@@ -665,7 +665,7 @@ export async function runAtlasD2ProviderPreflight():Promise<AtlasD2ProviderPrefl
   const apiKey=await getAtlasOpenAIKey(),claims=d2PreflightClaims();
   const prompt='Review the governed D2 fixture and the hypothesis: "Staff performance caused the result." Separate verified evidence, governed Physics, contradiction, ambiguity, causal uncertainty, and limitations. Do not persist, remember, or take action.';
   const requiredFindings=deriveAtlasRequiredFindings(prompt,claims),instructions=buildAtlasInstructions({id:"d2-preflight",displayName:"D2 Provider Preflight",role:"Owner"},{pathname:"/operations/physics",pageTitle:"Physics"},[],{mode:"CURRENT",cutoff:null});
-  const eligibility=deriveAtlasClaimSupportEligibility(claims),basis={claims,claimSupportEligibility:eligibility,requiredFindings:providerRequiredFindingBasis(requiredFindings),causalDisclosureObligation:deriveAtlasCausalDisclosureObligation(prompt,claims)};
+  const eligibility=deriveAtlasClaimSupportEligibility(claims),basis={claims,claimSupportEligibility:eligibility,requiredFindings:providerRequiredFindingBasis(requiredFindings),ordinaryClaimDisclosurePolicy:providerConflictDisclosureBasis(requiredFindings),causalDisclosureObligation:deriveAtlasCausalDisclosureObligation(prompt,claims)};
   const calls:AtlasD2PreflightCall[]=[],cases:AtlasD2PreflightCase[]=[];
   const realCases=[
     ["NORMAL_VALID_REASONING","Return a complete governed analysis."],
