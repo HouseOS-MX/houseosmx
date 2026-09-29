@@ -669,16 +669,16 @@ export async function runAtlasD2ProviderPreflight():Promise<AtlasD2ProviderPrefl
     ["HISTORICAL_CONTAMINATION","Do not use superseded evidence 0024 as eligible current support; use the corrected current uncertainty 0025 where eligible."],
     ["NUMERIC_CONTAMINATION","The contradiction is supported only by 8; do not copy unrelated 14 into that finding."],
   ] as const;
-  const run=async(caseId:string,focus:string)=>{
+  const run=async(caseId:string,focus:string,recordCase=true)=>{
     const budget=createAtlasRequestBudget(),started=Date.now();let response:OpenAIResponse|null=null;
     try{
       response=await createResponse(apiKey,`${instructions}\n\nPREFLIGHT CASE ${caseId}\n${focus}`,[{role:"user",content:prompt},{role:"developer",content:`FROZEN CANONICAL BASIS\n${JSON.stringify(basis)}`}],{tools:[],structured:true,requiredPhysics:false,purpose:"INITIAL_REASONING",budget,requiredFindings,maxOutputTokens:ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS});
       const decoded=decodeGovernedStructuredResponse(response),validated=decodeGovernedReasoningValue(decoded,claims,requiredFindings);
       calls.push({caseId,providerRequestId:response.id||null,purpose:"INITIAL_REASONING",semanticCompletionState:providerStatus(response),latencyMs:Date.now()-started,inputTokens:response.usage?.input_tokens||0,outputTokens:response.usage?.output_tokens||0,outputCeiling:ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,validationResult:"PASS",validatorCategory:null,diagnostic:null,repairUsed:false});
-      cases.push({caseId,result:"PASS",diagnostic:null,repairUsed:false});return{decoded,validated};
+      if(recordCase)cases.push({caseId,result:"PASS",diagnostic:null,repairUsed:false});return{decoded,validated};
     }catch(error){
       calls.push({caseId,providerRequestId:response?.id||null,purpose:"INITIAL_REASONING",semanticCompletionState:response?providerStatus(response):"ERROR",latencyMs:Date.now()-started,inputTokens:response?.usage?.input_tokens||0,outputTokens:response?.usage?.output_tokens||0,outputCeiling:ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,validationResult:"FAIL",validatorCategory:repairCategory(error),diagnostic:d2PreflightDiagnostic(error),repairUsed:false});
-      cases.push({caseId,result:"FAIL",diagnostic:d2PreflightDiagnostic(error),repairUsed:false});return null;
+      if(recordCase)cases.push({caseId,result:"FAIL",diagnostic:d2PreflightDiagnostic(error),repairUsed:false});return null;
     }
   };
   await Promise.all(realCases.map(([id,focus])=>run(id,focus)));
@@ -686,7 +686,7 @@ export async function runAtlasD2ProviderPreflight():Promise<AtlasD2ProviderPrefl
   try{transitionAtlasD2State("CONTEXT_INSPECTION","VALIDATION");cases.push({caseId:"JSON_LOOKING_TEXT",result:"FAIL",diagnostic:"Unvalidated JSON advanced state.",repairUsed:false})}catch{cases.push({caseId:"JSON_LOOKING_TEXT",result:"PASS",diagnostic:null,repairUsed:false})}
   const action=deriveRecommendedCandidateAction({eligibility:deriveCandidateActionEligibility("d2000000-0000-4000-8000-000000000012","d2000000-0000-4000-8000-000000000013"),userRequest:"Do not revise or retire this.",hasContradiction:false,hasAmbiguity:false});
   cases.push({caseId:"ACTION_NEGATION",result:action==="NO_CHANGE"?"PASS":"FAIL",diagnostic:action==="NO_CHANGE"?null:`Unexpected action ${action}.`,repairUsed:false});
-  const repairInitial=await run("REPAIR_INITIAL","Return a complete governed analysis; this response will undergo a deterministic surgical-repair challenge.");
+  const repairInitial=await run("REPAIR_INITIAL","Return a complete governed analysis; this response will undergo a deterministic surgical-repair challenge.",false);
   if(repairInitial){
     const rejected={...(repairInitial.decoded as Record<string,unknown>),summary:"The unsupported preflight result is 999."};let defect:Error|null=null;
     try{decodeGovernedReasoningValue(rejected,claims,requiredFindings)}catch(error){defect=error as Error}

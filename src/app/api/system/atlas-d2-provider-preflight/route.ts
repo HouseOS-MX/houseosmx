@@ -13,3 +13,5 @@ export async function POST(){
     return Response.json({ok:unchanged&&preflight.cases.every(item=>item.result==="PASS"),preflight,mutationSentinel:{before,after,delta,unchanged}},{status:unchanged?200:409,headers:{"cache-control":"no-store"}});
   }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"D2 provider preflight failed."},{status:503,headers:{"cache-control":"no-store"}})}
 }
+
+export const GET=POST;
