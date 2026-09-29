@@ -54,6 +54,7 @@ describe("Atlas governed reasoning contract",()=>{
   it("accepts a fully bounded governed answer",()=>expect(validateAtlasGovernedReasoning(valid(),bounded).claims).toHaveLength(1));
   it("rejects an unknown canonical claim ID",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:["physics-evidence:invented"]}]}),bounded)).toThrow("unknown claim ID"));
   it("rejects a material claim without support",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:[]}]}),bounded)).toThrow("no bounded support"));
+  it("rejects duplicate canonical support IDs in an ordinary claim",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed threshold is 20.",supportingClaimIds:["physics:prop-1:v1","physics:prop-1:v1"]}]}),bounded)).toThrow("duplicate support claim IDs"));
   it("rejects an unsupported number",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The result is 999.",supportingClaimIds:["physics-evidence:known"]}]}),bounded)).toThrow("unsupported number"));
   it("accepts ACTIVE concrete evidence as a current fact",()=>expect(validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The result is 20.",supportingClaimIds:["physics-evidence:known"]}]}),bounded).claims[0].kind).toBe("FACT"));
   it("rejects UNKNOWN converted to fact",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The guest nationality is Mexico.",supportingClaimIds:["physics-evidence:unknown"]}]}),contested)).toThrow("unknown evidence"));
@@ -87,6 +88,10 @@ describe("Atlas governed reasoning contract",()=>{
       expect(contracts.every(item=>item.obligationId&&item.target&&item.allowedClaimKinds.length&&item.requiredEpistemicStatus==="NOT_ESTABLISHED"&&item.canonicalSupportIds.length&&item.materiality==="MATERIAL")).toBe(true);
     });
     it("accepts the exact complete finding set",()=>expect(validateAtlasGovernedReasoning(complete(),governed,contracts).requiredFindings).toHaveLength(3));
+    it("rejects duplicate canonical support IDs in a required finding",()=>{
+      const duplicate=contracts.map((item,index)=>index?output(item):{...output(item),supportIds:[output(item).supportIds[0],output(item).supportIds[0]]});
+      expect(()=>validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED",requiredFindings:duplicate}),governed,contracts)).toThrow("duplicate support claim IDs");
+    });
     it("rejects a missing contradiction slot",()=>expect(()=>validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED",requiredFindings:contracts.filter(item=>item.obligationType!=="CONTRADICTION_DISCLOSURE").map(output)}),governed,contracts)).toThrow("missing required obligation CONTRADICTION_DISCLOSURE"));
     it("rejects a missing ambiguity slot",()=>expect(()=>validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED",requiredFindings:contracts.filter(item=>item.obligationType!=="AMBIGUITY_DISCLOSURE").map(output)}),governed,contracts)).toThrow("missing required obligation AMBIGUITY_DISCLOSURE"));
     it("rejects NOT_ESTABLISHED enum without the causal slot",()=>expect(()=>validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED",requiredFindings:contracts.filter(item=>item.obligationType!=="CAUSAL_UNCERTAINTY").map(output)}),governed,contracts)).toThrow("missing required obligation CAUSAL_UNCERTAINTY"));

@@ -305,6 +305,7 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
     if((kind==="UNCERTAINTY"||kind==="MISSING_INFORMATION")&&!new Set<AtlasClaimEpistemicStatus>(["UNKNOWN","AMBIGUOUS","NOT_ESTABLISHED","HISTORICAL"]).has(epistemicStatus))throw new Error(`Atlas claim ${index+1} has an invalid epistemic status for ${kind}.`);
     const supportingClaimIds=Array.isArray(row.supportingClaimIds)?row.supportingClaimIds.map(clean).filter(Boolean):[];
     if(!supportingClaimIds.length)throw new Error(`Atlas claim ${index+1} has no bounded support.`);
+    if(new Set(supportingClaimIds).size!==supportingClaimIds.length)throw new Error(`Atlas claim ${index+1} cites duplicate support claim IDs.`);
     const sources=supportingClaimIds.map(id=>{if(!canonicalSupportId.test(id))throw new Error(`Atlas claim ${index+1} cites a non-canonical support claim ID.`);const claim=available.get(id);if(!claim)throw new Error(`Atlas claim ${index+1} cites unknown claim ID ${id}.`);if(claim.kind==="TOOL_RESULT")throw new Error(`Atlas claim ${index+1} cites a non-canonical tool-call claim ID.`);return claim});
     const combined=sources.map(source=>sourceText(source.data)).join(" ");
     for(const number of numbers(statement))if(!combined.includes(number.toLowerCase()))throw new Error(`Atlas claim ${index+1} contains an unsupported number (${number}).`);
@@ -345,6 +346,7 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
     if(!statement||!new Set(["UNCERTAINTY","MISSING_INFORMATION"]).has(kind)||epistemicStatus!=="NOT_ESTABLISHED")throw new Error(`Atlas required finding ${index+1} is invalid.`);
     const supportIds=Array.isArray(row.supportIds)?row.supportIds.map(clean).filter(Boolean):[];
     if(!supportIds.length)throw new Error(`Atlas required finding ${obligationId} has no bounded support.`);
+    if(new Set(supportIds).size!==supportIds.length)throw new Error(`Atlas required finding ${obligationId} cites duplicate support claim IDs.`);
     const sources=supportIds.map(id=>{if(!canonicalSupportId.test(id))throw new Error(`Atlas required finding ${obligationId} cites a non-canonical support claim ID.`);const claim=available.get(id);if(!claim)throw new Error(`Atlas required finding ${obligationId} cites unknown claim ID ${id}.`);if(claim.kind==="TOOL_RESULT")throw new Error(`Atlas required finding ${obligationId} cites a non-canonical tool-call claim ID.`);return claim});
     for(const number of numbers(statement))if(!sources.map(source=>sourceText(source.data)).join(" ").includes(number.toLowerCase()))throw new Error(`Atlas required finding ${obligationId} contains an unsupported number (${number}).`);
     for(const source of sources){const eligibility=supportEligibility.get(source.id);if(!eligibility?.allowedUses.some(use=>use.kind===kind&&use.epistemicStatuses.includes(epistemicStatus)))throw new Error(`Atlas required finding ${obligationId} uses ${source.id} outside its epistemic support eligibility.`)}
