@@ -22,7 +22,10 @@ const statuses=["PROPOSED","TESTING","SUPPORTED","CONTESTED","RETIRED"] as const
 export type AtlasLearningCandidateContext={actor:PhysicsActor;canPropose:boolean;explicitPersistenceIntent:boolean;contextInspected:boolean;governedContextPersistenceEligible:boolean;sourceCutoff?:string|null;sourceFingerprint?:string|null};
 export type AtlasLearningCandidateMatchStatus="MATCHED"|"NO_MATCH"|"AMBIGUOUS";
 export type AtlasCandidateActionEligibility={targetExists:boolean;resolvedPropositionId:string|null;resolvedVersionId:string|null;allowedCandidateActions:PhysicsLearningAction[];forbiddenCandidateActions:Array<{action:PhysicsLearningAction;reason:string}>};
+export type AtlasFrozenCandidatePackageLifecycleState="ACTIVE"|"CONSUMED"|"ABANDONED";
+export type AtlasFrozenCandidatePackageLifecycle={packageId:string;state:Exclude<AtlasFrozenCandidatePackageLifecycleState,"ACTIVE">;at:string;reason:string};
 export type AtlasFrozenCandidatePackage={
+ packageId:string;ownerUserId:string;threadId:string;createdAt:string;lifecycleState:"ACTIVE";
  propertyId:string;targetPropositionId:string|null;targetVersionId:string|null;recommendedCandidateAction:PhysicsLearningAction;allowedCandidateActions:PhysicsLearningAction[];
  supportingEvidenceClassificationIds:string[];contradictingEvidenceClassificationIds:string[];ambiguousEvidenceClassificationIds:string[];
  missingInformation:string[];counterexampleReview:string;alternativeExplanations:string[];confounders:string[];biasReview:string;independenceReview:string;
@@ -61,6 +64,44 @@ export function hasExplicitLearningCandidatePersistenceIntent(message:string){
  if(new RegExp(`^\\s*(?:should|could|would|can|may|might|what|whether|are|is|do|does)\\b[^?]{0,240}\\b(?:${action}|${candidate}|become)\\b[^?]*\\?`,"i").test(normalized))return false;
  return new RegExp(`\\b${action}\\b[^.!?]{0,120}\\b${candidate}\\b`,"i").test(normalized)
   ||new RegExp(`\\b${candidate}\\b[^.!?]{0,120}\\b${action}\\b`,"i").test(normalized);
+}
+
+export function hasExplicitLearningCandidateAbandonIntent(message:string){
+ const normalized=message.replace(/\s+/g," ").trim();
+ return /^(?:please\s+)?(?:forget|discard|abandon)\s+(?:this|the)\s+(?:analysis|candidate|learning candidate)\b[.!]?$/i.test(normalized)
+  ||/^(?:please\s+)?(?:do not|don't|dont)\s+save\s+(?:this|the)\s*(?:analysis|candidate|learning candidate)?\b[.!]?$/i.test(normalized)
+  ||/^(?:please\s+)?start\s+over\s+(?:on|with)\s+(?:this|the)\s+(?:analysis|candidate)\b[.!]?$/i.test(normalized);
+}
+
+export function parseFrozenCandidatePackage(value:unknown):AtlasFrozenCandidatePackage|null{
+ const row=object(value),nullable=(value:unknown)=>value===null||typeof value==="string",stringArray=(value:unknown)=>Array.isArray(value)&&value.every(item=>typeof item==="string"&&Boolean(item.trim()));
+ if(!row||typeof row.packageId!=="string"||typeof row.ownerUserId!=="string"||typeof row.threadId!=="string"||typeof row.createdAt!=="string"||!Number.isFinite(Date.parse(row.createdAt))||row.lifecycleState!=="ACTIVE")return null;
+ if(typeof row.propertyId!=="string"||!nullable(row.targetPropositionId)||!nullable(row.targetVersionId)||Boolean(row.targetPropositionId)!==Boolean(row.targetVersionId))return null;
+ if(!actions.includes(row.recommendedCandidateAction as PhysicsLearningAction)||!Array.isArray(row.allowedCandidateActions)||!row.allowedCandidateActions.every(item=>actions.includes(item as PhysicsLearningAction)))return null;
+ const eligibility=deriveCandidateActionEligibility(row.targetPropositionId,row.targetVersionId);
+ if(row.allowedCandidateActions.join("|")!==eligibility.allowedCandidateActions.join("|")||!eligibility.allowedCandidateActions.includes(row.recommendedCandidateAction as PhysicsLearningAction))return null;
+ for(const field of["supportingEvidenceClassificationIds","contradictingEvidenceClassificationIds","ambiguousEvidenceClassificationIds","missingInformation","alternativeExplanations","confounders","requiredFindingsFulfilled"] as const)if(!stringArray(row[field]))return null;
+ for(const field of["counterexampleReview","biasReview","independenceReview","sourceCutoff","sourceFingerprint","proposerActorId","proposerRole"] as const)if(typeof row[field]!=="string"||!row[field].trim())return null;
+ if(!causalStates.includes(row.causalState as PhysicsLearningCausalState)||!Number.isFinite(Date.parse(row.sourceCutoff as string)))return null;
+ return row as unknown as AtlasFrozenCandidatePackage;
+}
+
+export function parseFrozenCandidatePackageLifecycle(value:unknown):AtlasFrozenCandidatePackageLifecycle|null{
+ const row=object(value);
+ if(typeof row.packageId!=="string"||(row.state!=="CONSUMED"&&row.state!=="ABANDONED")||typeof row.at!=="string"||!Number.isFinite(Date.parse(row.at))||typeof row.reason!=="string"||!row.reason.trim())return null;
+ return row as unknown as AtlasFrozenCandidatePackageLifecycle;
+}
+
+export function assertFrozenCandidatePackageCurrent(input:{package:AtlasFrozenCandidatePackage;ownerUserId:string;threadId:string;actor:PhysicsActor;canPropose:boolean;inspected:Record<string,unknown>}){
+ const frozen=input.package,current=input.inspected;
+ if(frozen.ownerUserId!==input.ownerUserId||frozen.threadId!==input.threadId||frozen.proposerActorId!==input.actor.id||frozen.proposerRole!==input.actor.role)throw new Error("Learning Candidate package scope or authority changed; a fresh governed analysis is required.");
+ if(!input.canPropose)throw new Error("Permission required: PHYSICS_PROPOSE.");
+ const eligibility=deriveCandidateActionEligibility(current.resolvedPropositionId,current.resolvedVersionId);
+ const same=(left:unknown,right:unknown)=>left===right;
+ const evidenceRows=Array.isArray(current.publishedPhysics)?current.publishedPhysics.flatMap(entry=>{const row=object(entry);return Array.isArray(row.evidence)?row.evidence.map(object):[]}):[];
+ const ids=(relation:string)=>evidenceRows.filter(row=>row.relation===relation&&typeof row.classificationId==="string").map(row=>String(row.classificationId)).sort();
+ const sameIds=(left:string[],right:string[])=>left.slice().sort().join("|")===right.slice().sort().join("|");
+ if(current.matchStatus!=="MATCHED"||current.persistenceEligible!==true||!same(current.propertyId,frozen.propertyId)||!same(eligibility.resolvedPropositionId,frozen.targetPropositionId)||!same(eligibility.resolvedVersionId,frozen.targetVersionId)||!same(current.sourceCutoff,frozen.sourceCutoff)||!same(current.sourceFingerprint,frozen.sourceFingerprint)||eligibility.allowedCandidateActions.join("|")!==frozen.allowedCandidateActions.join("|")||!eligibility.allowedCandidateActions.includes(frozen.recommendedCandidateAction)||!sameIds(ids("SUPPORTS"),frozen.supportingEvidenceClassificationIds)||!sameIds(ids("CONTRADICTS"),frozen.contradictingEvidenceClassificationIds)||!sameIds(ids("AMBIGUOUS"),frozen.ambiguousEvidenceClassificationIds))throw new Error("Learning Candidate source identity changed; a fresh governed analysis is required.");
 }
 
 export async function inspectLearningCandidateContext(args:Record<string,unknown>){

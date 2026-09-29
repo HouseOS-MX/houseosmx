@@ -18,7 +18,7 @@ vi.mock("@/server/atlas-tools",()=>({
  executeAtlasTool:mocks.executeTool,
 }));
 
-import {ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,ATLAS_REPAIR_MAX_OUTPUT_TOKENS,runAtlasTurn} from "@/server/atlas-agent";
+import {ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,ATLAS_REPAIR_MAX_OUTPUT_TOKENS,findActiveFrozenCandidatePackage,runAtlasTurn} from "@/server/atlas-agent";
 import {deriveAtlasClaimSupportEligibility,deriveAtlasRequiredFindings,type AtlasBoundedClaim,type AtlasRequiredFinding} from "@/domain/atlas-physics-reasoning";
 
 function response(output:unknown[]){return new Response(JSON.stringify({id:crypto.randomUUID(),status:"completed",output}),{status:200,headers:{"content-type":"application/json"}})}
@@ -31,14 +31,14 @@ function findingOutput(finding:AtlasRequiredFinding){
  const supportId=finding.obligationType==="CAUSAL_UNCERTAINTY"?(finding.canonicalSupportIds.find(id=>id.startsWith("physics:"))||finding.canonicalSupportIds[0]):finding.canonicalSupportIds[0];
  return{obligationId:finding.obligationId,kind:finding.allowedClaimKinds[0],statement,epistemicStatus:finding.requiredEpistemicStatus,supportIds:[supportId]};
 }
-const frozenPackage=(action="CHALLENGE",actor={id:"owner-d2",role:"Owner"})=>({propertyId:"8335835769864192",targetPropositionId:"physics-d2",targetVersionId:"version-d2",recommendedCandidateAction:action,allowedCandidateActions:["REVISE","CHALLENGE","RETIRE","NO_CHANGE"],supportingEvidenceClassificationIds:["support-1"],contradictingEvidenceClassificationIds:["contradict-1"],ambiguousEvidenceClassificationIds:["ambiguous-1"],missingInformation:["Independence is not established."],counterexampleReview:"Contradiction retained.",alternativeExplanations:["Other conditions may explain the observation."],confounders:["Staffing context is unknown."],biasReview:"Bias remains bounded.",independenceReview:"Independence is not established.",causalState:"NOT_ESTABLISHED",sourceCutoff:"2026-09-25T00:00:00Z",sourceFingerprint:"source-d2",requiredFindingsFulfilled:["contradiction","ambiguity","causality"],proposerActorId:actor.id,proposerRole:actor.role});
+const frozenPackage=(action="CHALLENGE",actor={id:"owner-d2",role:"Owner"},patch:Record<string,unknown>={})=>({packageId:"package-d2",ownerUserId:actor.id,threadId:"thread-d2",createdAt:"2026-09-25T00:01:00Z",lifecycleState:"ACTIVE",propertyId:"8335835769864192",targetPropositionId:"physics-d2",targetVersionId:"version-d2",recommendedCandidateAction:action,allowedCandidateActions:["REVISE","CHALLENGE","RETIRE","NO_CHANGE"],supportingEvidenceClassificationIds:["support-1"],contradictingEvidenceClassificationIds:["contradict-1"],ambiguousEvidenceClassificationIds:["ambiguous-1"],missingInformation:["Independence is not established."],counterexampleReview:"Contradiction retained.",alternativeExplanations:["Other conditions may explain the observation."],confounders:["Staffing context is unknown."],biasReview:"Bias remains bounded.",independenceReview:"Independence is not established.",causalState:"NOT_ESTABLISHED",sourceCutoff:"2026-09-25T00:00:00Z",sourceFingerprint:"source-d2",requiredFindingsFulfilled:["contradiction","ambiguity","causality"],proposerActorId:actor.id,proposerRole:actor.role,...patch});
 
 beforeEach(()=>{
  vi.restoreAllMocks();
  mocks.getKey.mockResolvedValue("test-key");
  mocks.listMemories.mockResolvedValue([]);
  mocks.logTool.mockResolvedValue(undefined);
- mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?{matchStatus:"MATCHED",persistenceEligible:true,sourceCutoff:"2026-09-25T00:00:00Z",sourceFingerprint:"source-d2",publishedPhysics:[{propositionId:"physics-d2"}],openCandidates:[],evidencePolicy:{privateMemoryAllowed:false}}:{created:true,candidate:{id:"candidate-d2",reviewState:"PROPOSED"},message:"This has not changed House Physics."});
+ mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?{propertyId:"8335835769864192",matchStatus:"MATCHED",resolvedPropositionId:"physics-d2",resolvedVersionId:"version-d2",persistenceEligible:true,sourceCutoff:"2026-09-25T00:00:00Z",sourceFingerprint:"source-d2",publishedPhysics:[{propositionId:"physics-d2",evidence:[{classificationId:"support-1",relation:"SUPPORTS"},{classificationId:"contradict-1",relation:"CONTRADICTS"},{classificationId:"ambiguous-1",relation:"AMBIGUOUS"}]}],openCandidates:[],evidencePolicy:{privateMemoryAllowed:false}}:{created:true,candidate:{id:"candidate-d2",reviewState:"PROPOSED"},message:"This has not changed House Physics."});
 });
 
 describe("Atlas D2 conversational gate",()=>{
@@ -87,7 +87,7 @@ describe("Atlas D2 conversational gate",()=>{
   const result=await runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
 
   expect(result.answer).toContain("has not changed House Physics");
-  expect(mocks.executeTool).toHaveBeenCalledTimes(1);
+  expect(mocks.executeTool).toHaveBeenCalledTimes(2);
   expect(mocks.executeTool).toHaveBeenCalledWith("propose_physics_learning_candidate",expect.objectContaining({proposed_action:"CHALLENGE"}),"owner-d2",expect.objectContaining({learningCandidate:expect.objectContaining({contextInspected:true,governedContextPersistenceEligible:true,explicitPersistenceIntent:true,canPropose:true,actor:{id:"owner-d2",name:"Owner",role:"Owner"},frozenPackage:expect.objectContaining({recommendedCandidateAction:"CHALLENGE",sourceFingerprint:"source-d2"})})}));
   const bodies=requestBodies(provider);
   expect(bodies[0].tools.map((tool:any)=>tool.name)).toEqual(["propose_physics_learning_candidate"]);
@@ -125,21 +125,76 @@ describe("Atlas D2 conversational gate",()=>{
   const provider=vi.fn().mockResolvedValueOnce(call("propose_physics_learning_candidate","propose-1",{proposed_action:"CHALLENGE"}));
   vi.stubGlobal("fetch",provider);
 
-  await expect(runAtlasTurn({owner:{id:"reception-d2",displayName:"Reception",role:"Reception"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:false})).rejects.toThrow("failed closed");
+  await expect(runAtlasTurn({owner:{id:"reception-d2",displayName:"Reception",role:"Reception"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:false})).rejects.toThrow("Permission required: PHYSICS_PROPOSE");
   expect(mocks.executeTool).toHaveBeenCalledTimes(1);
-  expect(mocks.logTool).toHaveBeenCalledWith("reception-d2","thread-d2","propose_physics_learning_candidate",expect.any(Object),expect.stringContaining("Permission required"));
-  expect(provider).toHaveBeenCalledTimes(1);
+  expect(provider).not.toHaveBeenCalled();
  });
 
  it("fails closed on a forcibly injected forbidden NEW without restoring general or memory tools",async()=>{
   mocks.listMessages.mockResolvedValue([{role:"assistant",content:"The governed analysis supports a challenge.",context:{learningCandidatePackage:frozenPackage()}},{role:"user",content:"Save this as a Learning Candidate for review.",context:{}}]);
-  mocks.executeTool.mockRejectedValueOnce(new Error("Proposed action NEW is not eligible for the resolved governed target."));
+  const inspected=await mocks.executeTool("inspect_learning_candidate_context");mocks.executeTool.mockReset().mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?inspected:Promise.reject(new Error("Proposed action NEW is not eligible for the resolved governed target.")));
   const provider=vi.fn().mockResolvedValueOnce(call("propose_physics_learning_candidate","propose-invalid",{proposed_action:"NEW"}));
   vi.stubGlobal("fetch",provider);
   await expect(runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true})).rejects.toThrow("failed closed");
   expect(provider).toHaveBeenCalledTimes(1);
-  expect(mocks.executeTool).toHaveBeenCalledTimes(1);
+  expect(mocks.executeTool).toHaveBeenCalledTimes(2);
   expect(requestBodies(provider)[0].tools.map((tool:any)=>tool.name)).toEqual(["propose_physics_learning_candidate"]);
+ });
+
+ it("finds the same active package after an ambiguous save question and multiple harmless turns",async()=>{
+  const pkg=frozenPackage();
+  mocks.listMessages.mockResolvedValue([
+   {role:"assistant",content:"Validated analysis.",context:{learningCandidatePackage:pkg}},
+   {role:"user",content:"Should we save this as a Learning Candidate?",context:{}},
+   {role:"assistant",content:"It is eligible, but nothing was saved.",context:{}},
+   {role:"user",content:"What would saving this mean?",context:{}},
+   {role:"assistant",content:"It would create a governed review proposal.",context:{}},
+   {role:"user",content:"Are you sure?",context:{}},
+   {role:"assistant",content:"Yes, within the stated evidence limits.",context:{}},
+   {role:"user",content:"Save this as a Learning Candidate for review.",context:{}},
+  ]);
+  const provider=vi.fn().mockResolvedValueOnce(call("propose_physics_learning_candidate","save-after-chat",{proposed_action:"CHALLENGE"})).mockResolvedValueOnce(answer("Candidate saved."));
+  vi.stubGlobal("fetch",provider);
+  const result=await runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
+  expect(result.learningCandidatePackageLifecycle).toMatchObject({packageId:"package-d2",state:"CONSUMED"});
+  expect(requestBodies(provider)[0].tools.map((tool:any)=>tool.name)).toEqual(["propose_physics_learning_candidate"]);
+ });
+
+ it("keeps an active package through an ambiguous save question without replacing or consuming it",async()=>{
+  const pkg=frozenPackage();
+  mocks.listMessages.mockResolvedValue([{role:"assistant",content:"Validated analysis.",context:{learningCandidatePackage:pkg}},{role:"user",content:"Should we save this as a Learning Candidate?",context:{}}]);
+  const provider=vi.fn().mockResolvedValueOnce(answer("It is eligible, but nothing was saved."));vi.stubGlobal("fetch",provider);
+  const result=await runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
+  expect(result.learningCandidatePackage).toBeUndefined();expect(result.learningCandidatePackageLifecycle).toBeUndefined();
+  expect(mocks.executeTool).not.toHaveBeenCalled();
+ });
+
+ it("abandons a package explicitly without provider or persistence access",async()=>{
+  mocks.listMessages.mockResolvedValue([{role:"assistant",content:"Validated analysis.",context:{learningCandidatePackage:frozenPackage()}},{role:"user",content:"Forget this candidate.",context:{}}]);
+  const provider=vi.fn();vi.stubGlobal("fetch",provider);
+  const result=await runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
+  expect(result.learningCandidatePackageLifecycle).toMatchObject({packageId:"package-d2",state:"ABANDONED"});
+  expect(provider).not.toHaveBeenCalled();expect(mocks.executeTool).not.toHaveBeenCalled();
+ });
+
+ it("rejects a stale package before provider access or candidate persistence",async()=>{
+  mocks.listMessages.mockResolvedValue([{role:"assistant",content:"Validated analysis.",context:{learningCandidatePackage:frozenPackage()}},{role:"user",content:"Save this as a Learning Candidate.",context:{}}]);
+  const current=await mocks.executeTool("inspect_learning_candidate_context");mocks.executeTool.mockReset().mockResolvedValue({...current,sourceFingerprint:"changed-source"});
+  const provider=vi.fn();vi.stubGlobal("fetch",provider);
+  const result=await runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
+  expect(result.answer).toContain("fresh governed analysis");expect(result.learningCandidatePackageLifecycle).toMatchObject({packageId:"package-d2",state:"ABANDONED"});
+  expect(provider).not.toHaveBeenCalled();expect(mocks.executeTool).toHaveBeenCalledTimes(1);
+ });
+
+ it("does not reuse consumed, abandoned, malformed, cross-owner, or cross-thread packages",()=>{
+  const pkg=frozenPackage(),newer=frozenPackage("REVISE",{id:"owner-d2",role:"Owner"},{packageId:"package-new",createdAt:"2026-09-25T00:02:00Z"});
+  expect(findActiveFrozenCandidatePackage([{role:"assistant",context:{learningCandidatePackage:pkg}},{role:"assistant",context:{learningCandidatePackageLifecycle:{packageId:"package-d2",state:"CONSUMED",at:"2026-09-25T00:03:00Z",reason:"saved"}}}],"owner-d2","thread-d2")).toBeNull();
+  expect(findActiveFrozenCandidatePackage([{role:"assistant",context:{learningCandidatePackage:pkg}},{role:"assistant",context:{learningCandidatePackage:newer}},{role:"assistant",context:{learningCandidatePackageLifecycle:{packageId:"package-new",state:"ABANDONED",at:"2026-09-25T00:03:00Z",reason:"reset"}}}],"owner-d2","thread-d2")).toBeNull();
+  expect(findActiveFrozenCandidatePackage([{role:"assistant",context:{learningCandidatePackage:{...pkg,sourceCutoff:"invalid"}}}],"owner-d2","thread-d2")).toBeNull();
+  expect(findActiveFrozenCandidatePackage([{role:"assistant",context:{learningCandidatePackage:pkg}}],"other-owner","thread-d2")).toBeNull();
+  expect(findActiveFrozenCandidatePackage([{role:"assistant",context:{learningCandidatePackage:pkg}}],"owner-d2","other-thread")).toBeNull();
+  expect(findActiveFrozenCandidatePackage([{role:"assistant",context:{learningCandidatePackage:pkg}},{role:"assistant",context:{learningCandidatePackage:newer}}],"owner-d2","thread-d2")).toMatchObject({packageId:"package-new",recommendedCandidateAction:"REVISE"});
+  expect(findActiveFrozenCandidatePackage([{role:"assistant",content:"Save the previous analysis.",context:{}},{role:"user",content:"The package had source-d2.",context:{learningCandidatePackage:pkg} as any}],"owner-d2","thread-d2")).toBeNull();
  });
 
  it("keeps private memory absent from candidate Save but available for explicit memory intent",async()=>{
