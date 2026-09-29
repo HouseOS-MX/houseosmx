@@ -12,6 +12,20 @@ export type AtlasRequiredFindingOutput={obligationId:string;kind:"UNCERTAINTY"|"
 export type AtlasGovernedReasoning={summary:string;claims:AtlasReasoningClaim[];requiredFindings:AtlasRequiredFindingOutput[];limitations:string[];causality:AtlasCausalityClassification;actionExecuted:false;operationalMutation:false;causalConclusion:false};
 export type AtlasBoundedClaim={id:string;kind:"SCOPE"|"PROPOSITION"|"EVIDENCE"|"TOOL_RESULT";data:unknown};
 export type AtlasDisclosureObligations={contradictingClaimIds:string[];ambiguousClaimIds:string[]};
+export type AtlasOrdinaryClaimDisclosurePolicy={
+  globalDisclosureSatisfiedBy:"REQUIRED_FINDINGS";
+  narrowEvidenceReportsMayRelyOnRequiredFindings:true;
+  broadConclusionRule:"QUALIFY_WHEN_MATERIAL_CONTRADICTION_EXISTS";
+  affectedClaimKinds:Array<"FACT"|"GOVERNED_PHYSICS"|"INFERENCE"|"RECOMMENDATION">;
+  requiredQualificationSemantics:string[];
+};
+export const atlasOrdinaryClaimDisclosurePolicy:AtlasOrdinaryClaimDisclosurePolicy={
+  globalDisclosureSatisfiedBy:"REQUIRED_FINDINGS",
+  narrowEvidenceReportsMayRelyOnRequiredFindings:true,
+  broadConclusionRule:"QUALIFY_WHEN_MATERIAL_CONTRADICTION_EXISTS",
+  affectedClaimKinds:["FACT","GOVERNED_PHYSICS","INFERENCE","RECOMMENDATION"],
+  requiredQualificationSemantics:["CONTRADICTED","CONTESTED","BOUNDED","UNCERTAIN","NOT_ESTABLISHED"],
+};
 export const atlasCausalDisclosureContract={
   obligation:"CAUSAL_UNCERTAINTY_REQUIRED",
   triggerCausality:"NOT_ESTABLISHED",
@@ -328,6 +342,19 @@ function validatesDisclosure(claim:AtlasReasoningClaim,id:string,relation:"CONTR
   return(claim.kind==="UNCERTAINTY"||claim.kind==="MISSING_INFORMATION")&&/ambiguous|uncertain|mixed|unsettled|not established|unknown/i.test(claim.statement);
 }
 
+const conflictQualification=/contradict|conflict|counterexample|weakens|argues against|contested|bounded|uncertain|not established/i;
+const broadConclusion=/\b(?:establish(?:es|ed)?|prov(?:e|es|ed)|demonstrat(?:e|es|ed)|confirm(?:s|ed)?|always|universally|inevitably|necessarily|increase[sd]?|decrease[sd]?|predict(?:s|ed)?|determin(?:e|es|ed)|guarantee(?:s|d)?|pattern (?:holds|applies))\b/i;
+function propositionIdentity(claim:AtlasBoundedClaim){const data=record(claim.data);return clean(data?.propositionId)||clean(data?.id)}
+function hasMaterialContradictionForSources(sources:AtlasBoundedClaim[],boundedClaims:AtlasBoundedClaim[]){
+  const propositionIds=new Set(sources.map(propositionIdentity).filter(Boolean));
+  if(!propositionIds.size)return false;
+  return boundedClaims.some(claim=>{
+    if(claim.kind!=="EVIDENCE")return false;
+    const data=record(claim.data);
+    return Boolean(data)&&data!.active!==false&&data!.provenanceState!=="SUPERSEDED"&&data!.relation==="CONTRADICTS"&&propositionIds.has(clean(data!.propositionId));
+  });
+}
+
 export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:AtlasBoundedClaim[],requiredFindingContract?:AtlasRequiredFinding[]):AtlasGovernedReasoning{
   if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("Atlas governed reasoning is not an object.");
   const input=value as Record<string,unknown>;
@@ -337,6 +364,8 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
   if(!new Set<AtlasCausalityClassification>(["NON_CAUSAL","NOT_ESTABLISHED","ESTABLISHED"]).has(causality))throw new Error("Atlas governed reasoning requires a valid causality classification.");
   if(input.actionExecuted!==false||input.operationalMutation!==false||input.causalConclusion!==false)throw new Error("Atlas governed reasoning crossed a read-only or causal boundary.");
   if(!Array.isArray(input.claims)||!input.claims.length)throw new Error("Atlas governed reasoning requires bounded claims.");
+  const expected=requiredFindingContract?[...requiredFindingContract].sort((a,b)=>a.obligationId.localeCompare(b.obligationId)):null;
+  const hasRequiredContradiction=Boolean(expected?.some(item=>item.obligationType==="CONTRADICTION_DISCLOSURE"));
   const available=new Map(boundedClaims.map(claim=>[claim.id,claim]));
   const supportEligibility=new Map(deriveAtlasClaimSupportEligibility(boundedClaims).map(item=>[item.claimId,item]));
   const kinds=new Set<AtlasReasoningClaimKind>(["FACT","GOVERNED_PHYSICS","INFERENCE","UNCERTAINTY","MISSING_INFORMATION","RECOMMENDATION"]);
@@ -377,10 +406,11 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
     if(causalLanguage&&explicitlyNotEstablished)explicitlyUnestablishedCausalClaim=true;
     if(causalLanguage&&!explicitlyNotEstablished&&causalSupport)establishedCausalClaim=true;
     const conflict=sources.some(source=>/\"relation\":\"(?:contradicts|ambiguous)\"/.test(sourceText(source.data)));
-    if(conflict&&(kind==="FACT"||kind==="GOVERNED_PHYSICS")&&!/contradict|ambiguous|mixed|uncertain|contested/i.test(statement))throw new Error(`Atlas claim ${index+1} hides conflicting evidence.`);
+    if(!hasRequiredContradiction&&conflict&&(kind==="FACT"||kind==="GOVERNED_PHYSICS")&&!/contradict|ambiguous|mixed|uncertain|contested/i.test(statement))throw new Error(`Atlas claim ${index+1} hides conflicting evidence.`);
+    const materialKind=atlasOrdinaryClaimDisclosurePolicy.affectedClaimKinds.includes(kind as typeof atlasOrdinaryClaimDisclosurePolicy.affectedClaimKinds[number]);
+    if(hasRequiredContradiction&&materialKind&&broadConclusion.test(statement)&&hasMaterialContradictionForSources(sources,boundedClaims)&&!conflictQualification.test(statement))throw new Error(`Atlas claim ${index+1} hides conflicting evidence in a broad conclusion.`);
     return{kind,epistemicStatus,statement,supportingClaimIds};
   });
-  const expected=requiredFindingContract?[...requiredFindingContract].sort((a,b)=>a.obligationId.localeCompare(b.obligationId)):null;
   const rawFindings=Array.isArray(input.requiredFindings)?input.requiredFindings:[];
   if(expected&&!Array.isArray(input.requiredFindings))throw new Error("Atlas governed reasoning requires the deterministic required findings array.");
   const expectedById=new Map(expected?.map(item=>[item.obligationId,item])||[]),seen=new Set<string>();

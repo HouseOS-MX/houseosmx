@@ -116,6 +116,40 @@ describe("Atlas governed reasoning contract",()=>{
       expect(contracts.every(item=>item.obligationId&&item.target&&item.allowedClaimKinds.length&&item.requiredEpistemicStatus==="NOT_ESTABLISHED"&&item.eligibleSupportIds.length&&item.materiality==="MATERIAL")).toBe(true);
     });
     it("accepts the exact complete finding set",()=>expect(validateAtlasGovernedReasoning(complete(),governed,contracts).requiredFindings).toHaveLength(3));
+    it("accepts normal, ambiguity, and causal outputs when dedicated findings disclose every governed conflict",()=>{
+      const proposition="physics:provider-pattern:v1",support="physics-evidence:provider-support",contradiction="physics-evidence:provider-contradiction",ambiguity="physics-evidence:provider-ambiguity";
+      const providerClaims:AtlasBoundedClaim[]=[
+        {id:proposition,kind:"PROPOSITION",data:{id:"provider-version",propositionId:"provider-pattern",statement:"Comparable nights warrant bounded review.",causalConclusion:false}},
+        {id:support,kind:"EVIDENCE",data:{id:"provider-support",propositionId:"provider-pattern",sourceTruth:{kind:"NUMBER",value:12},relation:"SUPPORTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true}},
+        {id:contradiction,kind:"EVIDENCE",data:{id:"provider-contradiction",propositionId:"provider-pattern",sourceTruth:{kind:"NUMBER",value:8},relation:"CONTRADICTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true}},
+        {id:ambiguity,kind:"EVIDENCE",data:{id:"provider-ambiguity",propositionId:"provider-pattern",sourceTruth:{kind:"UNKNOWN"},relation:"AMBIGUOUS",active:true,provenanceState:"CORRECTED",usableAsCurrentFact:false}},
+      ];
+      const providerContracts=deriveAtlasRequiredFindings(request,providerClaims);
+      const providerOutput=(finding:AtlasRequiredFinding)=>({obligationId:finding.obligationId,kind:finding.allowedClaimKinds[0],statement:finding.obligationType==="CONTRADICTION_DISCLOSURE"?"The governed counterexample of 8 contradicts the possible pattern.":finding.obligationType==="AMBIGUITY_DISCLOSURE"?"The corrected observation is ambiguous and remains unknown.":"Whether staff performance caused the result is not established.",epistemicStatus:finding.requiredEpistemicStatus,supportIds:[finding.obligationType==="CAUSAL_UNCERTAINTY"?proposition:finding.eligibleSupportIds[0]]});
+      const common={summary:"The governed record remains bounded.",requiredFindings:providerContracts.map(providerOutput),limitations:[],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+      const normal={...common,claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The governed observation is 8.",supportingClaimIds:[contradiction]},{kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed proposition warrants review.",supportingClaimIds:[proposition]}]};
+      const ambiguousCase={...common,claims:[...normal.claims,{kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"The corrected observation remains unknown.",supportingClaimIds:[ambiguity]}]};
+      const causalCase={...common,claims:[...normal.claims,{kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the result is not established.",supportingClaimIds:[proposition,support]}]};
+      expect(validateAtlasGovernedReasoning(normal,providerClaims,providerContracts).claims).toHaveLength(2);
+      expect(validateAtlasGovernedReasoning(ambiguousCase,providerClaims,providerContracts).claims).toHaveLength(3);
+      expect(validateAtlasGovernedReasoning(causalCase,providerClaims,providerContracts).claims).toHaveLength(3);
+    });
+    it("reaches the intended repair defect after conflict disclosure is structurally complete",()=>{
+      const completeFindings=contracts.map(output),withoutCausal=completeFindings.filter((_,index)=>contracts[index].obligationType!=="CAUSAL_UNCERTAINTY");
+      expect(()=>validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED",requiredFindings:withoutCausal}),governed,contracts)).toThrow("missing required obligation CAUSAL_UNCERTAINTY");
+    });
+    it("still rejects a broad unqualified conclusion and accepts the same conclusion when bounded",()=>{
+      const proposition="physics:broad-pattern:v1",support="physics-evidence:broad-support",contradiction="physics-evidence:broad-contradiction";
+      const graph:AtlasBoundedClaim[]=[
+        {id:proposition,kind:"PROPOSITION",data:{id:"broad-version",propositionId:"broad-pattern",statement:"Comparable nights warrant review.",causalConclusion:false}},
+        {id:support,kind:"EVIDENCE",data:{id:"broad-support",propositionId:"broad-pattern",sourceTruth:{kind:"NUMBER",value:12},relation:"SUPPORTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true}},
+        {id:contradiction,kind:"EVIDENCE",data:{id:"broad-contradiction",propositionId:"broad-pattern",sourceTruth:{kind:"NUMBER",value:8},relation:"CONTRADICTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true}},
+      ];
+      const graphContracts=deriveAtlasRequiredFindings("Assess the governed pattern.",graph),graphFindings=graphContracts.map(finding=>({obligationId:finding.obligationId,kind:finding.allowedClaimKinds[0],statement:"The governed counterexample contradicts and weakens the pattern.",epistemicStatus:finding.requiredEpistemicStatus,supportIds:[finding.eligibleSupportIds[0]]}));
+      const answer=(statement:string)=>({summary:"The governed record remains bounded.",claims:[{kind:"INFERENCE",epistemicStatus:"BOUNDED_INFERENCE",statement,supportingClaimIds:[proposition,support]}],requiredFindings:graphFindings,limitations:[],causality:"NON_CAUSAL",actionExecuted:false,operationalMutation:false,causalConclusion:false});
+      expect(()=>validateAtlasGovernedReasoning(answer("Comparable nights increase bar pace."),graph,graphContracts)).toThrow("hides conflicting evidence in a broad conclusion");
+      expect(validateAtlasGovernedReasoning(answer("Comparable nights may support a bounded pattern, but it remains contested."),graph,graphContracts).claims).toHaveLength(1);
+    });
     it("rejects duplicate canonical support IDs in a required finding",()=>{
       const duplicate=contracts.map((item,index)=>index?output(item):{...output(item),supportIds:[output(item).supportIds[0],output(item).supportIds[0]]});
       expect(()=>validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED",requiredFindings:duplicate}),governed,contracts)).toThrow("duplicate support claim IDs");

@@ -1,7 +1,7 @@
 import {getAtlasOpenAIKey} from "@/server/atlas-openai";
 import {atlasReplayToolDefinitions,atlasToolDefinitions,buildAtlasLearningCandidatePersistenceToolDefinitions,executeAtlasTool,hasExplicitPrivateMemoryIntent} from "@/server/atlas-tools";
 import {listAtlasMemories,listAtlasMessages,logAtlasTool} from "@/server/atlas-store";
-import {buildAtlasReasoningProvenance,deriveAtlasCausalDisclosureObligation,deriveAtlasClaimSupportEligibility,deriveAtlasDisclosureObligations,deriveAtlasRequiredFindings,detectAtlasReplayRequest,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasCausalDisclosureObligation,type AtlasGovernedReasoning,type AtlasPhysicsMode,type AtlasReasoningClaim,type AtlasReasoningProvenance,type AtlasRequiredFinding} from "@/domain/atlas-physics-reasoning";
+import {atlasOrdinaryClaimDisclosurePolicy,buildAtlasReasoningProvenance,deriveAtlasCausalDisclosureObligation,deriveAtlasClaimSupportEligibility,deriveAtlasDisclosureObligations,deriveAtlasRequiredFindings,detectAtlasReplayRequest,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasCausalDisclosureObligation,type AtlasGovernedReasoning,type AtlasPhysicsMode,type AtlasReasoningClaim,type AtlasReasoningProvenance,type AtlasRequiredFinding} from "@/domain/atlas-physics-reasoning";
 import {assertFrozenCandidatePackageCurrent,deriveCandidateActionEligibility,deriveRecommendedCandidateAction,hasExplicitLearningCandidateAbandonIntent,hasExplicitLearningCandidatePersistenceIntent,isLearningCandidateRequest,parseFrozenCandidatePackage,parseFrozenCandidatePackageLifecycle,type AtlasFrozenCandidatePackage,type AtlasFrozenCandidatePackageLifecycle} from "@/server/atlas-learning-candidates";
 import {transitionAtlasD2State,type AtlasD2State} from "@/server/atlas-d2-state-machine";
 
@@ -111,6 +111,7 @@ BOUNDARIES
 - Follow claimSupportEligibility from tool output before generation. Use each support ID only for a listed allowedUse and obey its obligations; NOT_CURRENT_FACT and HISTORICAL_ONLY prohibit current FACT, while UNCERTAINTY_REQUIRED or MISSING_INFORMATION_REQUIRED must remain explicit. Physics conditions never substitute for missing current facts.
 - Follow causalDisclosureObligation when present. Its CAUSAL_UNCERTAINTY_REQUIRED state means causality must be NOT_ESTABLISHED and one concise UNCERTAINTY or MISSING_INFORMATION claim must explicitly address the material causal hypothesis as not established, using canonical support IDs only. The causality enum alone does not satisfy this obligation.
 - Populate every server-derived requiredFindings slot exactly once in requiredFindings. Preserve its obligationId, use only its allowed claim kind and required epistemic status, and cite only its eligibleSupportIds. contextualVisibleIds are visible history/context, not direct support for that finding. Required findings are mandatory governed disclosures; do not duplicate them in free-form claims.
+- A valid CONTRADICTION_DISCLOSURE required finding satisfies global contradiction disclosure. A narrow ordinary claim may report one bounded evidence item without repeating the contradiction. Any broad or generalized FACT, GOVERNED_PHYSICS, INFERENCE or RECOMMENDATION about a proposition with material contradictory evidence must still be explicitly qualified as contradicted, contested, bounded, uncertain or not established.
 - For each required finding, do not introduce a numeric value unless its exact normalized literal is listed in that obligation's allowedNumericLiterals or explicitDerivedNumericFacts. Numeric allowances are obligation-scoped; never copy a number from another claim or calculate a count, average, difference, percentage, ratio or total yourself. A qualitative finding is preferred when no number is required.
 - Prefer concise executive reasoning. Explain why something matters, not merely what a dashboard says.
 - When discussing a Requirement, preserve its exact published Standard/version and policy snapshot if one exists.
@@ -378,6 +379,8 @@ function providerRequiredFindingBasis(requiredFindings:AtlasRequiredFinding[]){
   }));
 }
 
+function providerConflictDisclosureBasis(requiredFindings:AtlasRequiredFinding[]){return requiredFindings.some(finding=>finding.obligationType==="CONTRADICTION_DISCLOSURE")?atlasOrdinaryClaimDisclosurePolicy:null}
+
 function canonicalRepairBasis(input:{userRequest:string;turn:AtlasTurnContext;claims:AtlasBoundedClaim[];learningContext:Record<string,unknown>|null;rejectedObject:unknown;requiredFindings:AtlasRequiredFinding[];defect:Error}){
   const claims=input.claims.filter(claim=>claim.kind!=="TOOL_RESULT").map(claim=>({id:claim.id,kind:claim.kind,data:claim.data}));
   const scope=claims.find(claim=>claim.kind==="SCOPE"),scopeData=object(scope?.data),proposition=claims.find(claim=>claim.kind==="PROPOSITION"),propositionData=object(proposition?.data),learning=input.learningContext,causalDisclosureObligation=deriveAtlasCausalDisclosureObligation(input.userRequest,claims),repairSeed=prepareAtlasRepairSeed(input.rejectedObject,claims,input.defect);
@@ -394,6 +397,7 @@ function canonicalRepairBasis(input:{userRequest:string;turn:AtlasTurnContext;cl
     causalityBoundary:learning?.causalityAllowed||["NON_CAUSAL","NOT_ESTABLISHED","ESTABLISHED"],
     causalDisclosureObligation,
     requiredFindings:providerRequiredFindingBasis(input.requiredFindings),
+    ordinaryClaimDisclosurePolicy:providerConflictDisclosureBasis(input.requiredFindings),
     independenceBoundary:learning?.independencePolicy||null,
     disclosureObligations:deriveAtlasDisclosureObligations(claims),
     claimSupportEligibility:deriveAtlasClaimSupportEligibility(claims),
@@ -408,6 +412,7 @@ Do not use private memory, screen context, conversation history, provider metada
 Do not call tools, retrieve data, persist anything, take action or mutate operations.
 The repairSeed is non-authoritative convenience data. Preserve every seeded claim exactly; discarded claims failed individual validation and must not be restored unless corrected from the canonical basis.
 Correct the identified validator defect and populate every deterministic requiredFindings slot in the frozen basis. The repaired object must satisfy the complete mandatory finding set, including defects that validation had not reached before the first failure. Do not reinterpret evidence, rewrite valid claims, expand recommendations, repeat evidence descriptions, duplicate limitations or add free-form claims except those required by the failed obligation. Use one concise sentence per finding or claim.
+The frozen ordinaryClaimDisclosurePolicy is authoritative: required findings provide global disclosure, narrow evidence reports need not repeat them, and broad conclusions must carry the specified conflict qualification.
 For required findings, contextualVisibleIds may be discussed as history or chronology but direct supportIds must come only from that finding's eligibleSupportIds. Never widen the eligible support set.
 For each required finding, use a numeric value only when its exact normalized literal is listed in that obligation's allowedNumericLiterals or explicitDerivedNumericFacts. These allowances are obligation-scoped. Never borrow a number from another claim or calculate a new numeric value. Use a qualitative finding when no number is necessary.
 Return only one complete compact structured governed-reasoning object. Preserve the supplied property, cutoff, proposition, version, evidence set, source fingerprint, causal state, disclosure obligations and claim-support eligibility map.`}
@@ -416,13 +421,13 @@ function compactToolResult(name:string,result:unknown,previousClaimIds:Set<strin
   const row=object(result);if(!row)return result;
   if(name==="inspect_learning_candidate_context"){
     const {publishedPhysics:_publishedPhysics,...compact}=row;
-    return{...compact,causalDisclosureObligation,requiredFindings:providerRequiredFindingBasis(requiredFindings)};
+    return{...compact,causalDisclosureObligation,requiredFindings:providerRequiredFindingBasis(requiredFindings),ordinaryClaimDisclosurePolicy:providerConflictDisclosureBasis(requiredFindings)};
   }
   if(name==="get_house_physics"){
     const claims=Array.isArray(row.claims)?row.claims as AtlasBoundedClaim[]:[];
     const eligibility=Array.isArray(row.claimSupportEligibility)?row.claimSupportEligibility.filter(item=>{const value=object(item);return typeof value?.claimId==="string"&&!previousClaimIds.has(value.claimId)}):[];
     const {propositions:_propositions,claimSupportEligibility:_claimSupportEligibility,...compact}=row;
-    return{...compact,canonicalClaimIds:claims.map(claim=>claim.id),claims:claims.filter(claim=>!previousClaimIds.has(claim.id)),claimSupportEligibility:eligibility,causalDisclosureObligation,requiredFindings:providerRequiredFindingBasis(requiredFindings)};
+    return{...compact,canonicalClaimIds:claims.map(claim=>claim.id),claims:claims.filter(claim=>!previousClaimIds.has(claim.id)),claimSupportEligibility:eligibility,causalDisclosureObligation,requiredFindings:providerRequiredFindingBasis(requiredFindings),ordinaryClaimDisclosurePolicy:providerConflictDisclosureBasis(requiredFindings)};
   }
   return result;
 }
