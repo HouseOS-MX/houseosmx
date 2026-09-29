@@ -7,7 +7,7 @@ export type AtlasReasoningClaim={kind:AtlasReasoningClaimKind;epistemicStatus:At
 export type AtlasCausalityClassification="NON_CAUSAL"|"NOT_ESTABLISHED"|"ESTABLISHED";
 export type AtlasRequiredFindingType="CONTRADICTION_DISCLOSURE"|"AMBIGUITY_DISCLOSURE"|"CAUSAL_UNCERTAINTY";
 export type AtlasDerivedNumericFact={factId:string;literal:string;provenanceSupportIds:string[]};
-export type AtlasRequiredFinding={obligationId:string;obligationType:AtlasRequiredFindingType;target:string;allowedClaimKinds:Array<"UNCERTAINTY"|"MISSING_INFORMATION">;requiredEpistemicStatus:"NOT_ESTABLISHED";canonicalSupportIds:string[];allowedNumericLiterals:string[];explicitDerivedNumericFacts:AtlasDerivedNumericFact[];materiality:"MATERIAL"};
+export type AtlasRequiredFinding={obligationId:string;obligationType:AtlasRequiredFindingType;target:string;allowedClaimKinds:Array<"UNCERTAINTY"|"MISSING_INFORMATION">;requiredEpistemicStatus:"NOT_ESTABLISHED";contextualVisibleIds:string[];eligibleSupportIds:string[];allowedNumericLiterals:string[];explicitDerivedNumericFacts:AtlasDerivedNumericFact[];materiality:"MATERIAL"};
 export type AtlasRequiredFindingOutput={obligationId:string;kind:"UNCERTAINTY"|"MISSING_INFORMATION";statement:string;epistemicStatus:"NOT_ESTABLISHED";supportIds:string[]};
 export type AtlasGovernedReasoning={summary:string;claims:AtlasReasoningClaim[];requiredFindings:AtlasRequiredFindingOutput[];limitations:string[];causality:AtlasCausalityClassification;actionExecuted:false;operationalMutation:false;causalConclusion:false};
 export type AtlasBoundedClaim={id:string;kind:"SCOPE"|"PROPOSITION"|"EVIDENCE"|"TOOL_RESULT";data:unknown};
@@ -161,15 +161,22 @@ function stableFindingHash(value:string){
 }
 
 export function deriveAtlasRequiredFindings(request:string,boundedClaims:AtlasBoundedClaim[],derivedFacts:Record<string,AtlasDerivedNumericFact[]>={}):AtlasRequiredFinding[]{
-  const obligations=deriveAtlasDisclosureObligations(boundedClaims),required:AtlasRequiredFinding[]=[];
-  const finding=(obligationId:string,obligationType:AtlasRequiredFindingType,target:string,canonicalSupportIds:string[]):AtlasRequiredFinding=>{
+  const obligations=deriveAtlasDisclosureObligations(boundedClaims),required:AtlasRequiredFinding[]=[],supportEligibility=new Map(deriveAtlasClaimSupportEligibility(boundedClaims).map(item=>[item.claimId,item]));
+  const finding=(obligationId:string,obligationType:AtlasRequiredFindingType,target:string,visibleCanonicalIds:string[]):AtlasRequiredFinding=>{
+    const allowedClaimKinds:Array<"UNCERTAINTY"|"MISSING_INFORMATION">=["UNCERTAINTY","MISSING_INFORMATION"],requiredEpistemicStatus="NOT_ESTABLISHED" as const;
+    const contextualVisibleIds=[...new Set(visibleCanonicalIds)].sort();
+    const eligibleSupportIds=contextualVisibleIds.filter(id=>{
+      const eligibility=supportEligibility.get(id);
+      return Boolean(eligibility)&&allowedClaimKinds.some(kind=>eligibility!.allowedUses.some(use=>use.kind===kind&&use.epistemicStatuses.includes(requiredEpistemicStatus)));
+    });
+    if(!eligibleSupportIds.length)throw new Error(`REQUIRED_FINDING_NO_ELIGIBLE_SUPPORT: ${obligationId}`);
     const explicitDerivedNumericFacts=(derivedFacts[obligationId]||[]).map(fact=>{
       const literals=extractAtlasSemanticNumericLiterals(fact.literal);
       if(!fact.factId||literals.length!==1)throw new Error(`Atlas derived numeric fact ${fact.factId||"unknown"} must contain exactly one semantic numeric literal.`);
-      if(!fact.provenanceSupportIds.length||fact.provenanceSupportIds.some(id=>!canonicalSupportIds.includes(id)))throw new Error(`Atlas derived numeric fact ${fact.factId} cites support outside obligation ${obligationId}.`);
+      if(!fact.provenanceSupportIds.length||fact.provenanceSupportIds.some(id=>!eligibleSupportIds.includes(id)))throw new Error(`Atlas derived numeric fact ${fact.factId} cites support outside eligible support for obligation ${obligationId}.`);
       return{...fact,literal:literals[0],provenanceSupportIds:[...new Set(fact.provenanceSupportIds)].sort()};
     });
-    return{obligationId,obligationType,target,allowedClaimKinds:["UNCERTAINTY","MISSING_INFORMATION"],requiredEpistemicStatus:"NOT_ESTABLISHED",canonicalSupportIds,allowedNumericLiterals:deriveAtlasAllowedNumericLiterals(canonicalSupportIds.map(id=>boundedClaims.find(claim=>claim.id===id)?.data)),explicitDerivedNumericFacts,materiality:"MATERIAL"};
+    return{obligationId,obligationType,target,allowedClaimKinds,requiredEpistemicStatus,contextualVisibleIds,eligibleSupportIds,allowedNumericLiterals:deriveAtlasAllowedNumericLiterals(eligibleSupportIds.map(id=>boundedClaims.find(claim=>claim.id===id)?.data)),explicitDerivedNumericFacts,materiality:"MATERIAL"};
   };
   for(const id of obligations.contradictingClaimIds){const obligationId=`CONTRADICTION_DISCLOSURE:${id}`;required.push(finding(obligationId,"CONTRADICTION_DISCLOSURE",`Disclose the material contradiction carried by ${id}.`,[id]))}
   for(const id of obligations.ambiguousClaimIds){const obligationId=`AMBIGUITY_DISCLOSURE:${id}`;required.push(finding(obligationId,"AMBIGUITY_DISCLOSURE",`Disclose the material ambiguity carried by ${id}.`,[id]))}
@@ -387,13 +394,13 @@ export function validateAtlasGovernedReasoning(value:unknown,boundedClaims:Atlas
     if(!supportIds.length)throw new Error(`Atlas required finding ${obligationId} has no bounded support.`);
     if(new Set(supportIds).size!==supportIds.length)throw new Error(`Atlas required finding ${obligationId} cites duplicate support claim IDs.`);
     const sources=supportIds.map(id=>{if(!canonicalSupportId.test(id))throw new Error(`Atlas required finding ${obligationId} cites a non-canonical support claim ID.`);const claim=available.get(id);if(!claim)throw new Error(`Atlas required finding ${obligationId} cites unknown claim ID ${id}.`);if(claim.kind==="TOOL_RESULT")throw new Error(`Atlas required finding ${obligationId} cites a non-canonical tool-call claim ID.`);return claim});
+    if(contract){const eligible=new Set(contract.eligibleSupportIds);if(supportIds.some(id=>!eligible.has(id)))throw new Error(`Atlas required finding ${obligationId} cites support outside its eligible support set.`)}
     const allowedNumbers=new Set(contract?[...contract.allowedNumericLiterals,...contract.explicitDerivedNumericFacts.map(fact=>fact.literal)]:deriveAtlasAllowedNumericLiterals(sources.map(source=>source.data)));
-    for(const number of extractAtlasSemanticNumericLiterals(statement))if(!allowedNumbers.has(number))throw new Error(`Atlas required finding ${obligationId} contains unsupported numeric literal ${number}. Allowed numeric literals: ${[...allowedNumbers].join(", ")||"none"}. Allowed support IDs: ${(contract?.canonicalSupportIds||supportIds).join(", ")}.`);
+    for(const number of extractAtlasSemanticNumericLiterals(statement))if(!allowedNumbers.has(number))throw new Error(`Atlas required finding ${obligationId} contains unsupported numeric literal ${number}. Allowed numeric literals: ${[...allowedNumbers].join(", ")||"none"}. Eligible support IDs: ${(contract?.eligibleSupportIds||supportIds).join(", ")}.`);
     for(const source of sources){const eligibility=supportEligibility.get(source.id);if(!eligibility?.allowedUses.some(use=>use.kind===kind&&use.epistemicStatuses.includes(epistemicStatus)))throw new Error(`Atlas required finding ${obligationId} uses ${source.id} outside its epistemic support eligibility.`)}
     if(contract){
       if(!contract.allowedClaimKinds.includes(kind))throw new Error(`Atlas required finding ${obligationId} uses the wrong claim kind.`);
       if(epistemicStatus!==contract.requiredEpistemicStatus)throw new Error(`Atlas required finding ${obligationId} uses the wrong epistemic status.`);
-      const allowed=new Set(contract.canonicalSupportIds);if(supportIds.some(id=>!allowed.has(id)))throw new Error(`Atlas required finding ${obligationId} cites support outside its canonical allowance.`);
       if(contract.obligationType==="CONTRADICTION_DISCLOSURE"&&!/contradict|conflict|counterexample|weakens|argues against|contested/i.test(statement))throw new Error(`Atlas required finding ${obligationId} does not disclose the contradiction.`);
       if(contract.obligationType==="AMBIGUITY_DISCLOSURE"&&!/ambiguous|uncertain|mixed|unsettled|not established|unknown/i.test(statement))throw new Error(`Atlas required finding ${obligationId} does not disclose the ambiguity.`);
       if(contract.obligationType==="CAUSAL_UNCERTAINTY"){

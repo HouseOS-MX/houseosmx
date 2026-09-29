@@ -83,7 +83,7 @@ function providerResponse(output:unknown[]){return new Response(JSON.stringify({
 function toolCall(asOf="2026-09-21T12:00:00Z"){return providerResponse([{type:"function_call",name:"get_house_physics",arguments:JSON.stringify({query:"C2-HOSTED-ACCEPTANCE",as_of:asOf}),call_id:"call-physics"}])}
 function findingOutput(finding:AtlasRequiredFinding){
   const statement=finding.obligationType==="CONTRADICTION_DISCLOSURE"?"The governed counterexample contradicts and weakens the pattern.":finding.obligationType==="AMBIGUITY_DISCLOSURE"?"The governed observation is ambiguous and remains uncertain.":"Whether staff performance caused the result is not established.";
-  const supportId=finding.obligationType==="CAUSAL_UNCERTAINTY"?(finding.canonicalSupportIds.find(id=>id.startsWith("physics:"))||finding.canonicalSupportIds[0]):finding.canonicalSupportIds[0];
+  const supportId=finding.obligationType==="CAUSAL_UNCERTAINTY"?(finding.eligibleSupportIds.find(id=>id.startsWith("physics:"))||finding.eligibleSupportIds[0]):finding.eligibleSupportIds[0];
   return{obligationId:finding.obligationId,kind:finding.allowedClaimKinds[0],statement,epistemicStatus:finding.requiredEpistemicStatus,supportIds:[supportId]};
 }
 function complete(value:unknown,request=prompt,boundedClaims:AtlasBoundedClaim[]=projection.claims as AtlasBoundedClaim[]){

@@ -28,7 +28,7 @@ function structured(value:unknown){return answer(JSON.stringify(value))}
 function requestBodies(provider:ReturnType<typeof vi.fn>){return provider.mock.calls.map(call=>JSON.parse(String(call[1]?.body)) as Record<string,any>)}
 function findingOutput(finding:AtlasRequiredFinding){
  const statement=finding.obligationType==="CONTRADICTION_DISCLOSURE"?"A governed counterexample contradicts and weakens the possible pattern.":finding.obligationType==="AMBIGUITY_DISCLOSURE"?"A governed observation is ambiguous, so the pattern remains uncertain.":"Whether staff performance caused the pattern is not established.";
- const supportId=finding.obligationType==="CAUSAL_UNCERTAINTY"?(finding.canonicalSupportIds.find(id=>id.startsWith("physics:"))||finding.canonicalSupportIds[0]):finding.canonicalSupportIds[0];
+ const supportId=finding.obligationType==="CAUSAL_UNCERTAINTY"?(finding.eligibleSupportIds.find(id=>id.startsWith("physics:"))||finding.eligibleSupportIds[0]):finding.eligibleSupportIds[0];
  return{obligationId:finding.obligationId,kind:finding.allowedClaimKinds[0],statement,epistemicStatus:finding.requiredEpistemicStatus,supportIds:[supportId]};
 }
 const frozenPackage=(action="CHALLENGE",actor={id:"owner-d2",role:"Owner"},patch:Record<string,unknown>={})=>({packageId:"package-d2",ownerUserId:actor.id,threadId:"thread-d2",createdAt:"2026-09-25T00:01:00Z",lifecycleState:"ACTIVE",propertyId:"8335835769864192",targetPropositionId:"physics-d2",targetVersionId:"version-d2",recommendedCandidateAction:action,allowedCandidateActions:["REVISE","CHALLENGE","RETIRE","NO_CHANGE"],supportingEvidenceClassificationIds:["support-1"],contradictingEvidenceClassificationIds:["contradict-1"],ambiguousEvidenceClassificationIds:["ambiguous-1"],missingInformation:["Independence is not established."],counterexampleReview:"Contradiction retained.",alternativeExplanations:["Other conditions may explain the observation."],confounders:["Staffing context is unknown."],biasReview:"Bias remains bounded.",independenceReview:"Independence is not established.",causalState:"NOT_ESTABLISHED",sourceCutoff:"2026-09-25T00:00:00Z",sourceFingerprint:"source-d2",requiredFindingsFulfilled:["contradiction","ambiguity","causality"],proposerActorId:actor.id,proposerRole:actor.role,...patch});
@@ -266,7 +266,7 @@ describe("Atlas D2 conversational gate",()=>{
   expect(inspectionOutput.causalDisclosureObligation).toMatchObject({obligation:"CAUSAL_UNCERTAINTY_REQUIRED",causality:"NOT_ESTABLISHED"});
   expect(physicsOutput.causalDisclosureObligation).toEqual(inspectionOutput.causalDisclosureObligation);
   const initialContradiction=inspectionOutput.requiredFindings.find((finding:any)=>finding.obligationType==="CONTRADICTION_DISCLOSURE");
-  expect(initialContradiction).toMatchObject({allowedSupportIds:[contradiction],allowedNumericLiterals:["8"],explicitDerivedNumericFacts:[]});
+  expect(initialContradiction).toMatchObject({eligibleSupportIds:[contradiction],allowedNumericLiterals:["8"],explicitDerivedNumericFacts:[]});
   expect(bodies.flatMap(body=>(body.tools||[]).map((tool:any)=>tool.name))).not.toContain("propose_physics_learning_candidate");
   expect(repair.tools).toEqual([]);
   expect(repair.input).toHaveLength(1);
@@ -276,7 +276,7 @@ describe("Atlas D2 conversational gate",()=>{
   expect(basis).toContain('"propositionId":"prop-d2"');
   expect(basis).toContain('"versionId":"version-d2"');
   for(const id of[proposition,support1,support2,contradiction,ambiguity])expect(basis).toContain(id);
-  expect(basis).toContain(`"allowedSupportIds":["${contradiction}"]`);
+  expect(basis).toContain(`"eligibleSupportIds":["${contradiction}"]`);
   expect(basis).toContain('"allowedNumericLiterals":["8"]');
   expect(basis).toContain('"explicitDerivedNumericFacts":[]');
   expect(basis).not.toContain("inspect-provider-id");
@@ -309,9 +309,9 @@ describe("Atlas D2 conversational gate",()=>{
   await expect(runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true})).rejects.toThrow("unsupported numeric literal 18");
   const repairWarning=warning.mock.calls.find(call=>call[1]?.phase==="REPAIR");
   expect(repairWarning?.[1]).toMatchObject({validatorCategory:"CONFLICT_DISCLOSURE",providerRequestId:expect.any(String),repairable:false});
-  expect(repairWarning?.[1]?.diagnostic).toContain(`Atlas required finding ${contradictionContract.obligationId} contains unsupported numeric literal 18. Allowed numeric literals: 8. Allowed support IDs: ${contradiction}.`);
+  expect(repairWarning?.[1]?.diagnostic).toContain(`Atlas required finding ${contradictionContract.obligationId} contains unsupported numeric literal 18. Allowed numeric literals: 8. Eligible support IDs: ${contradiction}.`);
   const failedBasis=String(requestBodies(failingProvider)[3].input[0].content);
-  expect(failedBasis).toContain(`"allowedSupportIds":["${contradiction}"]`);
+  expect(failedBasis).toContain(`"eligibleSupportIds":["${contradiction}"]`);
   expect(failedBasis).toContain('"allowedNumericLiterals":["8"]');
 
   mocks.executeTool.mockClear();warning.mockClear();
@@ -396,7 +396,11 @@ describe("Atlas D2 conversational gate",()=>{
    {kind:"UNCERTAINTY",epistemicStatus:"HISTORICAL",statement:"The previous ambiguous classification remains historical.",supportingClaimIds:[historical]},
    {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the pattern is not established.",supportingClaimIds:[proposition,support1]},
   ];
-  const required=deriveAtlasRequiredFindings(prompt,projection.claims as AtlasBoundedClaim[]).map(findingOutput);
+  const requiredContracts=deriveAtlasRequiredFindings(prompt,projection.claims as AtlasBoundedClaim[]),causalContract=requiredContracts.find(item=>item.obligationType==="CAUSAL_UNCERTAINTY")!;
+  expect(causalContract.contextualVisibleIds).toContain(historical);
+  expect(causalContract.eligibleSupportIds).not.toContain(historical);
+  expect(causalContract.eligibleSupportIds).toContain(correctedUnknown);
+  const required=requiredContracts.map(findingOutput);
   const invalid={summary:"Support exists, but the governed pattern remains contested.",claims:[...common,{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The corrected observation establishes the current condition.",supportingClaimIds:[correctedUnknown]},...ending],requiredFindings:required,limitations:["The corrected source truth is unknown."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
   const corrected={...invalid,claims:[...common,{kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"The active corrected observation is ambiguous and its current truth is unknown.",supportingClaimIds:[correctedUnknown]},...ending]};
   mocks.listMessages.mockResolvedValue([{role:"user",content:prompt}]);
@@ -415,6 +419,12 @@ describe("Atlas D2 conversational gate",()=>{
   expect(initialInput).toContain(correctedUnknown);
   expect(repairBasis).toContain('"obligations":["NOT_CURRENT_FACT","UNCERTAINTY_REQUIRED"]');
   expect(repairBasis).toContain('"allowedUses":[{"kind":"UNCERTAINTY"');
+  expect(repairBasis).toContain(`"contextualVisibleIds":[${causalContract.contextualVisibleIds.map(id=>`"${id}"`).join(",")}]`);
+  expect(repairBasis).toContain(`"eligibleSupportIds":[${causalContract.eligibleSupportIds.map(id=>`"${id}"`).join(",")}]`);
+  const causalSchema=(body:any)=>{const items=body.text.format.schema.properties.requiredFindings.items;return(items.anyOf||[items]).find((item:any)=>item.properties.obligationId.const===causalContract.obligationId)};
+  expect(causalSchema(bodies[2]).properties.supportIds.items.enum).toEqual(causalContract.eligibleSupportIds);
+  expect(causalSchema(bodies[3]).properties.supportIds.items.enum).toEqual(causalContract.eligibleSupportIds);
+  expect(causalSchema(bodies[2]).properties.supportIds.items.enum).not.toContain(historical);
   expect(warning.mock.calls.some(call=>call[1]?.validatorCategory==="EPISTEMIC_CONTRACT"&&/epistemic support eligibility/.test(call[1]?.diagnostic||""))).toBe(true);
  });
 });

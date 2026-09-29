@@ -67,7 +67,7 @@ const reasoningEpistemicStatuses=["ESTABLISHED","BOUNDED_INFERENCE","UNKNOWN","A
 const reasoningCausality=["NON_CAUSAL","NOT_ESTABLISHED","ESTABLISHED"] as const;
 const canonicalSupportPattern=/^(?:physics:[^\s:]+:v\d+|physics-evidence:[^\s:]+)$/;
 export function buildAtlasGovernedResponseSchema(requiredFindings:AtlasRequiredFinding[]){
-  const findingVariants=requiredFindings.map(finding=>({type:"object",properties:{obligationId:{type:"string",const:finding.obligationId},kind:{type:"string",enum:finding.allowedClaimKinds},statement:{type:"string"},epistemicStatus:{type:"string",const:finding.requiredEpistemicStatus},supportIds:{type:"array",minItems:1,items:{type:"string",enum:finding.canonicalSupportIds}}},required:["obligationId","kind","statement","epistemicStatus","supportIds"],additionalProperties:false}));
+  const findingVariants=requiredFindings.map(finding=>({type:"object",properties:{obligationId:{type:"string",const:finding.obligationId},kind:{type:"string",enum:finding.allowedClaimKinds},statement:{type:"string"},epistemicStatus:{type:"string",const:finding.requiredEpistemicStatus},supportIds:{type:"array",minItems:1,items:{type:"string",enum:finding.eligibleSupportIds}}},required:["obligationId","kind","statement","epistemicStatus","supportIds"],additionalProperties:false}));
   const findingItems=findingVariants.length===1?findingVariants[0]:findingVariants.length?{anyOf:findingVariants}:{type:"object",properties:{},additionalProperties:false};
   return{type:"object",properties:{summary:{type:"string"},claims:{type:"array",items:{type:"object",properties:{kind:{type:"string",enum:reasoningClaimKinds,description:"Reasoning role; every support ID must allow this role in claimSupportEligibility."},epistemicStatus:{type:"string",enum:reasoningEpistemicStatuses,description:"Epistemic status allowed by every cited support ID."},statement:{type:"string"},supportingClaimIds:{type:"array",description:"Canonical IDs whose allowedUses permit this claim kind and epistemic status.",items:{type:"string",pattern:canonicalSupportPattern.source}}},required:["kind","epistemicStatus","statement","supportingClaimIds"],additionalProperties:false}},requiredFindings:{type:"array",description:"Populate every deterministic governed finding exactly once. Do not duplicate these findings in claims.",minItems:requiredFindings.length,maxItems:requiredFindings.length,items:findingItems},limitations:{type:"array",items:{type:"string"}},causality:{type:"string",enum:reasoningCausality},actionExecuted:{type:"boolean",const:false},operationalMutation:{type:"boolean",const:false},causalConclusion:{type:"boolean",const:false}},required:["summary","claims","requiredFindings","limitations","causality","actionExecuted","operationalMutation","causalConclusion"],additionalProperties:false};
 }
@@ -109,7 +109,7 @@ BOUNDARIES
 - Cite a GOVERNED_PHYSICS proposition/version independently. Uncertain operational evidence does not erase the proposition, but it may prevent applying the proposition to produce a factual outcome.
 - Follow claimSupportEligibility from tool output before generation. Use each support ID only for a listed allowedUse and obey its obligations; NOT_CURRENT_FACT and HISTORICAL_ONLY prohibit current FACT, while UNCERTAINTY_REQUIRED or MISSING_INFORMATION_REQUIRED must remain explicit. Physics conditions never substitute for missing current facts.
 - Follow causalDisclosureObligation when present. Its CAUSAL_UNCERTAINTY_REQUIRED state means causality must be NOT_ESTABLISHED and one concise UNCERTAINTY or MISSING_INFORMATION claim must explicitly address the material causal hypothesis as not established, using canonical support IDs only. The causality enum alone does not satisfy this obligation.
-- Populate every server-derived requiredFindings slot exactly once in requiredFindings. Preserve its obligationId, use only its allowed claim kind and required epistemic status, and cite only its allowedSupportIds. Required findings are mandatory governed disclosures; do not duplicate them in free-form claims.
+- Populate every server-derived requiredFindings slot exactly once in requiredFindings. Preserve its obligationId, use only its allowed claim kind and required epistemic status, and cite only its eligibleSupportIds. contextualVisibleIds are visible history/context, not direct support for that finding. Required findings are mandatory governed disclosures; do not duplicate them in free-form claims.
 - For each required finding, do not introduce a numeric value unless its exact normalized literal is listed in that obligation's allowedNumericLiterals or explicitDerivedNumericFacts. Numeric allowances are obligation-scoped; never copy a number from another claim or calculate a count, average, difference, percentage, ratio or total yourself. A qualitative finding is preferred when no number is required.
 - Prefer concise executive reasoning. Explain why something matters, not merely what a dashboard says.
 - When discussing a Requirement, preserve its exact published Standard/version and policy snapshot if one exists.
@@ -365,7 +365,8 @@ function providerRequiredFindingBasis(requiredFindings:AtlasRequiredFinding[]){
     target:finding.target,
     allowedClaimKinds:finding.allowedClaimKinds,
     requiredEpistemicStatus:finding.requiredEpistemicStatus,
-    allowedSupportIds:finding.canonicalSupportIds,
+    contextualVisibleIds:finding.contextualVisibleIds,
+    eligibleSupportIds:finding.eligibleSupportIds,
     allowedNumericLiterals:finding.allowedNumericLiterals,
     explicitDerivedNumericFacts:finding.explicitDerivedNumericFacts,
     materiality:finding.materiality,
@@ -402,6 +403,7 @@ Do not use private memory, screen context, conversation history, provider metada
 Do not call tools, retrieve data, persist anything, take action or mutate operations.
 The repairSeed is non-authoritative convenience data. Preserve every seeded claim exactly; discarded claims failed individual validation and must not be restored unless corrected from the canonical basis.
 Correct the identified validator defect and populate every deterministic requiredFindings slot in the frozen basis. The repaired object must satisfy the complete mandatory finding set, including defects that validation had not reached before the first failure. Do not reinterpret evidence, rewrite valid claims, expand recommendations, repeat evidence descriptions, duplicate limitations or add free-form claims except those required by the failed obligation. Use one concise sentence per finding or claim.
+For required findings, contextualVisibleIds may be discussed as history or chronology but direct supportIds must come only from that finding's eligibleSupportIds. Never widen the eligible support set.
 For each required finding, use a numeric value only when its exact normalized literal is listed in that obligation's allowedNumericLiterals or explicitDerivedNumericFacts. These allowances are obligation-scoped. Never borrow a number from another claim or calculate a new numeric value. Use a qualitative finding when no number is necessary.
 Return only one complete compact structured governed-reasoning object. Preserve the supplied property, cutoff, proposition, version, evidence set, source fingerprint, causal state, disclosure obligations and claim-support eligibility map.`}
 
@@ -507,7 +509,7 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
         :persistenceRequired
           ?buildAtlasLearningCandidatePersistenceToolDefinitions([priorFrozenPackage!.recommendedCandidateAction])
           :generalTools;
-    const requiredFindings=deriveAtlasRequiredFindings(latestUser,boundedClaims);
+    const requiredFindings=physicsUsed?deriveAtlasRequiredFindings(latestUser,boundedClaims):[];
     const providerInput=persistenceRequired?[...running,{role:"developer",content:`FROZEN LEARNING CANDIDATE PACKAGE\n${JSON.stringify(priorFrozenPackage)}\nUse this package exactly. Do not change its target, action, evidence, cutoff, fingerprint, causality, or authority context.`}]:running;
     const response=await createResponse(apiKey,instructions,providerInput,{tools,structured:physicsUsed,requiredPhysics:firstRequired||inspectionRequired||persistenceRequired,purpose:providerPurpose({inspectionRequired,persistenceRequired,firstRequired,physicsUsed,learningIntent:learningIntent&&!learningCandidateAttempted,learningContextInspected}),budget:requestBudget,requiredFindings});
     const exposedToolNames=new Set<string>(tools.map(tool=>tool.name));

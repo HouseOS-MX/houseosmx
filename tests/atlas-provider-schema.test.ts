@@ -4,9 +4,9 @@ import {buildAtlasGovernedResponseSchema} from "@/server/atlas-agent";
 import type {AtlasRequiredFinding} from "@/domain/atlas-physics-reasoning";
 
 const findings:AtlasRequiredFinding[]=[
-  {obligationId:"required:contradiction",obligationType:"CONTRADICTION_DISCLOSURE",target:"physics-evidence:contradiction",allowedClaimKinds:["UNCERTAINTY"],requiredEpistemicStatus:"NOT_ESTABLISHED",canonicalSupportIds:["physics-evidence:contradiction"],materiality:"MATERIAL"},
-  {obligationId:"required:ambiguity",obligationType:"AMBIGUITY_DISCLOSURE",target:"physics-evidence:ambiguous",allowedClaimKinds:["UNCERTAINTY","MISSING_INFORMATION"],requiredEpistemicStatus:"NOT_ESTABLISHED",canonicalSupportIds:["physics-evidence:ambiguous"],materiality:"MATERIAL"},
-  {obligationId:"required:causality",obligationType:"CAUSAL_UNCERTAINTY",target:"Staff performance caused the result.",allowedClaimKinds:["UNCERTAINTY","MISSING_INFORMATION"],requiredEpistemicStatus:"NOT_ESTABLISHED",canonicalSupportIds:["physics:prop-1:v1","physics-evidence:support"],materiality:"MATERIAL"},
+  {obligationId:"required:contradiction",obligationType:"CONTRADICTION_DISCLOSURE",target:"physics-evidence:contradiction",allowedClaimKinds:["UNCERTAINTY"],requiredEpistemicStatus:"NOT_ESTABLISHED",contextualVisibleIds:["physics-evidence:contradiction"],eligibleSupportIds:["physics-evidence:contradiction"],allowedNumericLiterals:[],explicitDerivedNumericFacts:[],materiality:"MATERIAL"},
+  {obligationId:"required:ambiguity",obligationType:"AMBIGUITY_DISCLOSURE",target:"physics-evidence:ambiguous",allowedClaimKinds:["UNCERTAINTY","MISSING_INFORMATION"],requiredEpistemicStatus:"NOT_ESTABLISHED",contextualVisibleIds:["physics-evidence:ambiguous"],eligibleSupportIds:["physics-evidence:ambiguous"],allowedNumericLiterals:[],explicitDerivedNumericFacts:[],materiality:"MATERIAL"},
+  {obligationId:"required:causality",obligationType:"CAUSAL_UNCERTAINTY",target:"Staff performance caused the result.",allowedClaimKinds:["UNCERTAINTY","MISSING_INFORMATION"],requiredEpistemicStatus:"NOT_ESTABLISHED",contextualVisibleIds:["physics:prop-1:v1","physics-evidence:historical","physics-evidence:support"],eligibleSupportIds:["physics:prop-1:v1","physics-evidence:support"],allowedNumericLiterals:[],explicitDerivedNumericFacts:[],materiality:"MATERIAL"},
 ];
 
 function schemaKeywords(value:unknown,keys=new Set<string>()){
@@ -33,10 +33,11 @@ describe("Atlas provider-facing structured-output schema",()=>{
     ]);
   });
 
-  it("keeps all deterministic required-finding slots and canonical support enums",()=>{
+  it("keeps all deterministic required-finding slots and eligible support enums",()=>{
     const schema=buildAtlasGovernedResponseSchema(findings) as any;
     const variants=schema.properties.requiredFindings.items.anyOf;
     expect(variants.map((variant:any)=>variant.properties.obligationId.const)).toEqual(findings.map(item=>item.obligationId));
-    expect(variants.map((variant:any)=>variant.properties.supportIds.items.enum)).toEqual(findings.map(item=>item.canonicalSupportIds));
+    expect(variants.map((variant:any)=>variant.properties.supportIds.items.enum)).toEqual(findings.map(item=>item.eligibleSupportIds));
+    expect(variants[2].properties.supportIds.items.enum).not.toContain("physics-evidence:historical");
   });
 });
