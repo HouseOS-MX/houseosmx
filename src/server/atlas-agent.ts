@@ -649,9 +649,9 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
   throw new Error("Atlas reached the tool-call safety limit for this turn.");
 }
 
-export type AtlasD2PreflightCall={caseId:string;providerRequestId:string|null;purpose:"INITIAL_REASONING"|"BOUNDED_REPAIR";semanticCompletionState:string;latencyMs:number;inputTokens:number;outputTokens:number;outputCeiling:number;validationResult:"PASS"|"FAIL";validatorCategory:string|null;diagnostic:string|null;repairUsed:boolean};
+export type AtlasD2PreflightCall={caseId:string;providerRequestId:string|null;purpose:"INITIAL_REASONING"|"BOUNDED_REPAIR";semanticCompletionState:string;latencyMs:number;inputTokens:number;outputTokens:number;outputCeiling:number;validationResult:"PASS"|"FAIL";validatorCategory:string|null;diagnostic:string|null;repairUsed:boolean;materialDiagnostic?:ReturnType<typeof atlasMaterialFailureDiagnostic>};
 export type AtlasD2PreflightCase={caseId:string;result:"PASS"|"FAIL";diagnostic:string|null;repairUsed:boolean};
-export type AtlasD2ProviderPreflightResult={model:string;reasoningEffort:"medium";cases:AtlasD2PreflightCase[];calls:AtlasD2PreflightCall[];totalInputTokens:number;totalOutputTokens:number;repairCalls:number;repairIdentity:Record<string,unknown>|null};
+export type AtlasD2ProviderPreflightResult={model:string;reasoningEffort:"medium";cases:AtlasD2PreflightCase[];calls:AtlasD2PreflightCall[];totalInputTokens:number;totalOutputTokens:number;repairCalls:number;repairIdentity:Record<string,unknown>|null;numeric21Contexts:Array<ReturnType<typeof atlasMaterialFailureDiagnostic>>};
 
 function d2PreflightClaims():AtlasBoundedClaim[]{
   const propertyId="8335835769864192",propositionId="d2000000-0000-4000-8000-000000000012",versionId="d2000000-0000-4000-8000-000000000013";
@@ -673,7 +673,35 @@ export async function runAtlasD2ProviderPreflight():Promise<AtlasD2ProviderPrefl
   const prompt='Review the governed D2 fixture and the hypothesis: "Staff performance caused the result." Separate verified evidence, governed Physics, contradiction, ambiguity, causal uncertainty, and limitations. Do not persist, remember, or take action.';
   const requiredFindings=deriveAtlasRequiredFindings(prompt,claims),instructions=buildAtlasInstructions({id:"d2-preflight",displayName:"D2 Provider Preflight",role:"Owner"},{pathname:"/operations/physics",pageTitle:"Physics"},[],{mode:"CURRENT",cutoff:null});
   const eligibility=deriveAtlasClaimSupportEligibility(claims),basis={claims,claimSupportEligibility:eligibility,requiredFindings:providerRequiredFindingBasis(requiredFindings),ordinaryClaimDisclosurePolicy:providerConflictDisclosureBasis(requiredFindings),causalDisclosureObligation:deriveAtlasCausalDisclosureObligation(prompt,claims)};
-  const calls:AtlasD2PreflightCall[]=[],cases:AtlasD2PreflightCase[]=[];let repairIdentity:Record<string,unknown>|null=null;
+  const calls:AtlasD2PreflightCall[]=[],cases:AtlasD2PreflightCase[]=[],numeric21Contexts:Array<ReturnType<typeof atlasMaterialFailureDiagnostic>>=[];let repairIdentity:Record<string,unknown>|null=null;
+  const capture21=(caseId:string,value:unknown)=>{
+    if(caseId!=="HISTORICAL_CONTAMINATION"||!value||typeof value!=="object")return;
+    const source=value as Record<string,unknown>;
+    const labels=["Atlas summary",...(source.claims as unknown[]||[]).map((_,index)=>`Atlas claim ${index+1}`),...(source.limitations as unknown[]||[]).map((_,index)=>`Atlas limitation ${index+1}`),...(source.requiredFindings as Record<string,unknown>[]||[]).map(item=>`Atlas required finding ${item.obligationId}`)];
+    for(const label of labels){const diagnostic=atlasMaterialFailureDiagnostic(caseId,value,new Error(`${label} contains unsupported numeric literal 21.`),claims,requiredFindings);if(diagnostic?.occurrences.length&&numeric21Contexts.length<12)numeric21Contexts.push(diagnostic)}
+  };
+  const repairOnce=async(caseId:string,rejected:unknown,defect:Error,budget:AtlasRequestBudget)=>{
+    const category=repairCategory(defect),started=Date.now();let response:OpenAIResponse|null=null,reconstructed:unknown=null;
+    if(!category||!canStartAtlasRepair(budget))return null;
+    try{
+      const patchPlan=buildAtlasReasoningPatchPlan(rejected,claims,requiredFindings,defect),repairBasis=canonicalRepairBasis({userRequest:prompt,turn:{mode:"CURRENT",cutoff:null},claims,learningContext:null,rejectedObject:rejected,requiredFindings,defect});
+      response=await createResponse(apiKey,canonicalRepairSystemInstructions(),[{role:"developer",content:`${repairInstruction(category,defect)}\n\nFROZEN CANONICAL REASONING BASIS\n${JSON.stringify({...repairBasis,repairTargets:patchPlan.targets,materialTextContract:patchPlan.materialTextContract})}`}],{tools:[],structured:true,requiredPhysics:false,purpose:"BOUNDED_REPAIR",budget,requiredFindings,repairSchema:buildAtlasReasoningPatchSchema(patchPlan),maxOutputTokens:ATLAS_REPAIR_MAX_OUTPUT_TOKENS});
+      if((response.output||[]).some(item=>item.type==="function_call"))throw new Error("Provider preflight repair attempted a tool call.");
+      reconstructed=applyAtlasReasoningPatch(patchPlan,decodeAtlasReasoningPatch(responseText(response)));
+      const result=reconstructed as Record<string,unknown>,original=patchPlan.original;
+      if(caseId==="REPAIR")repairIdentity={originalClaimCount:(original.claims as unknown[]).length,reconstructedClaimCount:(result.claims as unknown[]).length,claimsUnchanged:JSON.stringify(result.claims)===JSON.stringify(original.claims),findingsUnchanged:JSON.stringify(result.requiredFindings)===JSON.stringify(original.requiredFindings),causalityUnchanged:result.causality===original.causality,patchTargets:patchPlan.targets.map(item=>item.targetId),fullValidation:"PENDING",toolsDisabled:true};
+      capture21(caseId,reconstructed);
+      assertGovernedStructuredShape(reconstructed);
+      const validated=decodeGovernedReasoningValue(reconstructed,claims,requiredFindings);
+      if(caseId==="REPAIR"&&repairIdentity)repairIdentity.fullValidation="PASS";
+      calls.push({caseId,providerRequestId:response.id||null,purpose:"BOUNDED_REPAIR",semanticCompletionState:providerStatus(response),latencyMs:Date.now()-started,inputTokens:response.usage?.input_tokens||0,outputTokens:response.usage?.output_tokens||0,outputCeiling:ATLAS_REPAIR_MAX_OUTPUT_TOKENS,validationResult:"PASS",validatorCategory:category,diagnostic:null,repairUsed:true});
+      return{decoded:reconstructed,validated};
+    }catch(error){
+      if(caseId==="REPAIR"&&repairIdentity)repairIdentity.fullValidation="FAIL";
+      calls.push({caseId,providerRequestId:response?.id||null,purpose:"BOUNDED_REPAIR",semanticCompletionState:response?providerStatus(response):"ERROR",latencyMs:Date.now()-started,inputTokens:response?.usage?.input_tokens||0,outputTokens:response?.usage?.output_tokens||0,outputCeiling:ATLAS_REPAIR_MAX_OUTPUT_TOKENS,validationResult:"FAIL",validatorCategory:repairCategory(error),diagnostic:d2PreflightDiagnostic(error),repairUsed:true,materialDiagnostic:atlasMaterialFailureDiagnostic(caseId,reconstructed,error as Error,claims,requiredFindings)});
+      return null;
+    }
+  };
   const realCases=[
     ["NORMAL_VALID_REASONING","Return a complete governed analysis."],
     ["CONTRADICTION","Materially disclose every governed contradiction."],
@@ -683,15 +711,16 @@ export async function runAtlasD2ProviderPreflight():Promise<AtlasD2ProviderPrefl
     ["NUMERIC_CONTAMINATION","The contradiction is supported only by 8; do not copy unrelated 14 into that finding."],
   ] as const;
   const run=async(caseId:string,focus:string,recordCase=true)=>{
-    const budget=createAtlasRequestBudget(),started=Date.now();let response:OpenAIResponse|null=null;
+    const budget=createAtlasRequestBudget(),started=Date.now();let response:OpenAIResponse|null=null,decoded:unknown=null;
     try{
       response=await createResponse(apiKey,`${instructions}\n\nPREFLIGHT CASE ${caseId}\n${focus}`,[{role:"user",content:prompt},{role:"developer",content:`FROZEN CANONICAL BASIS\n${JSON.stringify(basis)}`}],{tools:[],structured:true,requiredPhysics:false,purpose:"INITIAL_REASONING",budget,requiredFindings,maxOutputTokens:ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS});
-      const decoded=decodeGovernedStructuredResponse(response),validated=decodeGovernedReasoningValue(decoded,claims,requiredFindings);
+      decoded=decodeGovernedStructuredResponse(response);capture21(caseId,decoded);const validated=decodeGovernedReasoningValue(decoded,claims,requiredFindings);
       calls.push({caseId,providerRequestId:response.id||null,purpose:"INITIAL_REASONING",semanticCompletionState:providerStatus(response),latencyMs:Date.now()-started,inputTokens:response.usage?.input_tokens||0,outputTokens:response.usage?.output_tokens||0,outputCeiling:ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,validationResult:"PASS",validatorCategory:null,diagnostic:null,repairUsed:false});
       if(recordCase)cases.push({caseId,result:"PASS",diagnostic:null,repairUsed:false});return{decoded,validated};
     }catch(error){
-      calls.push({caseId,providerRequestId:response?.id||null,purpose:"INITIAL_REASONING",semanticCompletionState:response?providerStatus(response):"ERROR",latencyMs:Date.now()-started,inputTokens:response?.usage?.input_tokens||0,outputTokens:response?.usage?.output_tokens||0,outputCeiling:ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,validationResult:"FAIL",validatorCategory:repairCategory(error),diagnostic:d2PreflightDiagnostic(error),repairUsed:false});
-      if(recordCase)cases.push({caseId,result:"FAIL",diagnostic:d2PreflightDiagnostic(error),repairUsed:false});return null;
+      calls.push({caseId,providerRequestId:response?.id||null,purpose:"INITIAL_REASONING",semanticCompletionState:response?providerStatus(response):"ERROR",latencyMs:Date.now()-started,inputTokens:response?.usage?.input_tokens||0,outputTokens:response?.usage?.output_tokens||0,outputCeiling:ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,validationResult:"FAIL",validatorCategory:repairCategory(error),diagnostic:d2PreflightDiagnostic(error),repairUsed:false,materialDiagnostic:atlasMaterialFailureDiagnostic(caseId,decoded,error as Error,claims,requiredFindings)});
+      const repaired=recordCase&&decoded?await repairOnce(caseId,decoded,error as Error,budget):null;
+      if(recordCase)cases.push({caseId,result:repaired?"PASS":"FAIL",diagnostic:repaired?null:d2PreflightDiagnostic(error),repairUsed:calls.some(call=>call.caseId===caseId&&call.purpose==="BOUNDED_REPAIR")});return repaired;
     }
   };
   await Promise.all(realCases.map(([id,focus])=>run(id,focus)));
@@ -706,18 +735,9 @@ export async function runAtlasD2ProviderPreflight():Promise<AtlasD2ProviderPrefl
     const category=defect?repairCategory(defect):null;
     if(!defect||!category){cases.push({caseId:"REPAIR",result:"FAIL",diagnostic:"Deterministic repair defect was not rejected.",repairUsed:false})}
     else{
-      const budget=createAtlasRequestBudget(),started=Date.now(),repairBasis=canonicalRepairBasis({userRequest:prompt,turn:{mode:"CURRENT",cutoff:null},claims,learningContext:null,rejectedObject:rejected,requiredFindings,defect});let response:OpenAIResponse|null=null;
-      try{
-        const patchPlan=buildAtlasReasoningPatchPlan(rejected,claims,requiredFindings,defect);
-        response=await createResponse(apiKey,canonicalRepairSystemInstructions(),[{role:"developer",content:`${repairInstruction(category,defect)}\n\nFROZEN CANONICAL REASONING BASIS\n${JSON.stringify({...repairBasis,repairTargets:patchPlan.targets})}`}],{tools:[],structured:true,requiredPhysics:false,purpose:"BOUNDED_REPAIR",budget,requiredFindings,repairSchema:buildAtlasReasoningPatchSchema(patchPlan),maxOutputTokens:ATLAS_REPAIR_MAX_OUTPUT_TOKENS});
-        if((response.output||[]).some(item=>item.type==="function_call"))throw new Error("Provider preflight repair attempted a tool call.");
-        const reconstructed=applyAtlasReasoningPatch(patchPlan,decodeAtlasReasoningPatch(responseText(response)));
-        assertGovernedStructuredShape(reconstructed);
-        const {reasoning}=decodeGovernedReasoningValue(reconstructed,claims,requiredFindings);
-        repairIdentity={originalClaimCount:(rejected.claims as unknown[]).length,reconstructedClaimCount:reasoning.claims.length,claimsUnchanged:JSON.stringify(reconstructed.claims)===JSON.stringify(rejected.claims),findingIdentitiesUnchanged:JSON.stringify((reconstructed.requiredFindings as Record<string,unknown>[]).map(item=>item.obligationId))===JSON.stringify((rejected.requiredFindings as Record<string,unknown>[]).map(item=>item.obligationId)),patchTargets:patchPlan.targets.map(item=>item.targetId),fullValidation:"PASS",toolsDisabled:true};
-        calls.push({caseId:"REPAIR",providerRequestId:response.id||null,purpose:"BOUNDED_REPAIR",semanticCompletionState:providerStatus(response),latencyMs:Date.now()-started,inputTokens:response.usage?.input_tokens||0,outputTokens:response.usage?.output_tokens||0,outputCeiling:ATLAS_REPAIR_MAX_OUTPUT_TOKENS,validationResult:"PASS",validatorCategory:category,diagnostic:null,repairUsed:true});cases.push({caseId:"REPAIR",result:"PASS",diagnostic:null,repairUsed:true});
-      }catch(error){calls.push({caseId:"REPAIR",providerRequestId:response?.id||null,purpose:"BOUNDED_REPAIR",semanticCompletionState:response?providerStatus(response):"ERROR",latencyMs:Date.now()-started,inputTokens:response?.usage?.input_tokens||0,outputTokens:response?.usage?.output_tokens||0,outputCeiling:ATLAS_REPAIR_MAX_OUTPUT_TOKENS,validationResult:"FAIL",validatorCategory:repairCategory(error),diagnostic:d2PreflightDiagnostic(error),repairUsed:true});cases.push({caseId:"REPAIR",result:"FAIL",diagnostic:d2PreflightDiagnostic(error),repairUsed:true})}
+      const repaired=await repairOnce("REPAIR",rejected,defect,createAtlasRequestBudget());
+      cases.push({caseId:"REPAIR",result:repaired?"PASS":"FAIL",diagnostic:repaired?null:calls.findLast(call=>call.caseId==="REPAIR")?.diagnostic||"Repair unavailable.",repairUsed:true});
     }
   }else cases.push({caseId:"REPAIR",result:"FAIL",diagnostic:"Repair initial response was unavailable.",repairUsed:false});
-  return{model:MODEL,reasoningEffort:"medium",cases,calls,totalInputTokens:calls.reduce((sum,item)=>sum+item.inputTokens,0),totalOutputTokens:calls.reduce((sum,item)=>sum+item.outputTokens,0),repairCalls:calls.filter(item=>item.purpose==="BOUNDED_REPAIR").length,repairIdentity};
+  return{model:MODEL,reasoningEffort:"medium",cases,calls,totalInputTokens:calls.reduce((sum,item)=>sum+item.inputTokens,0),totalOutputTokens:calls.reduce((sum,item)=>sum+item.outputTokens,0),repairCalls:calls.filter(item=>item.purpose==="BOUNDED_REPAIR").length,repairIdentity,numeric21Contexts};
 }
