@@ -1,3 +1,4 @@
+import {asAtlasPatchProviderResponse} from "./helpers/atlas-patch-provider";
 import {beforeEach,describe,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));
 
@@ -108,7 +109,7 @@ beforeEach(()=>{
 describe("Atlas hosted-equivalent causality repair",()=>{
   it("rejects an affirmative unsupported cause and accepts one bounded NOT_ESTABLISHED repair",async()=>{
     const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(invalidAnswer)).mockResolvedValueOnce(structured(repairedAnswer));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
     const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}});
 
@@ -127,8 +128,11 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     expect(repairRequest.tools).toEqual([]);
     expect(repairRequest).not.toHaveProperty("tool_choice");
     const slotIds=(request:any)=>{const items=request.text.format.schema.properties.requiredFindings.items;return(items.anyOf||[items]).map((item:any)=>item.properties.obligationId.const)};
-    const initialSlots=slotIds(firstPassRequest),repairSlots=slotIds(repairRequest);
-    expect(repairSlots).toEqual(initialSlots);
+    const initialSlots=slotIds(firstPassRequest);
+    const frozenBasis=JSON.parse(String(repairRequest.input[0].content).split("FROZEN CANONICAL REASONING BASIS\n")[1]);
+    expect(frozenBasis.requiredFindings.map((item:any)=>item.obligationId)).toEqual(initialSlots);
+    expect(repairRequest.text.format.name).toBe("atlas_bounded_reasoning_patch");
+    expect(repairRequest.text.format.schema.properties).not.toHaveProperty("claims");
     expect(repairRequest.input).toContainEqual(expect.objectContaining({role:"developer",content:expect.stringContaining("Atlas claim 4 asserts unsupported causality.")}));
     expect(repairRequest.input).toContainEqual(expect.objectContaining({role:"developer",content:expect.stringContaining(evidenceId)}));
     expect(JSON.stringify(repairRequest.input)).not.toContain("call-physics");
@@ -154,7 +158,7 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     const missingCausal={summary:"Support exists, while conflict and ambiguity leave the pattern unsettled.",claims:validFive,requiredFindings:allRequired.filter(item=>item.obligationType!=="CAUSAL_UNCERTAINTY").map(findingOutput),limitations:[],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
     const repaired={...missingCausal,requiredFindings:allRequired.map(findingOutput)};
     const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(missingCausal,prompt,conflictProjection.claims as AtlasBoundedClaim[])).mockResolvedValueOnce(structured(repaired,prompt,conflictProjection.claims as AtlasBoundedClaim[]));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
     const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}});
 
@@ -177,7 +181,7 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     const invalid={summary:"The pattern is settled.",claims:[...validFive,{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The ambiguous observation establishes the result.",supportingClaimIds:[ambiguousId]}],limitations:[],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
     const repaired={...invalid,claims:[...validFive,causalUncertainty]};
     const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(invalid,prompt,conflictProjection.claims as AtlasBoundedClaim[])).mockResolvedValueOnce(structured(repaired,prompt,conflictProjection.claims as AtlasBoundedClaim[]));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
     const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}});
 
@@ -193,7 +197,7 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     const required=deriveAtlasRequiredFindings(prompt,conflictProjection.claims as AtlasBoundedClaim[]);
     const hidden={...hiddenConflictAnswer,requiredFindings:required.filter(item=>item.obligationType==="CAUSAL_UNCERTAINTY").map(findingOutput)};
     const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(hidden,prompt,conflictProjection.claims as AtlasBoundedClaim[])).mockResolvedValueOnce(structured(disclosedConflictAnswer,prompt,conflictProjection.claims as AtlasBoundedClaim[]));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
     const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}});
 
@@ -217,9 +221,9 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     const required=deriveAtlasRequiredFindings(prompt,conflictProjection.claims as AtlasBoundedClaim[]);
     const hidden={...hiddenConflictAnswer,requiredFindings:required.filter(item=>item.obligationType==="CAUSAL_UNCERTAINTY").map(findingOutput)};
     const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(hidden,prompt,conflictProjection.claims as AtlasBoundedClaim[])).mockResolvedValueOnce(structured(hidden,prompt,conflictProjection.claims as AtlasBoundedClaim[]));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
-    await expect(runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}})).rejects.toThrow("missing required obligation");
+    await expect(runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}})).rejects.toThrow("missing");
     expect(provider).toHaveBeenCalledTimes(3);
     expect(mocks.executeTool).toHaveBeenCalledTimes(1);
   });
@@ -228,7 +232,7 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     const invalid={...repairedAnswer,claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:["tool:provider-call-1"]}]};
     const repaired={...repairedAnswer,claims:[baseClaims[0]]};
     const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(invalid)).mockResolvedValueOnce(structured(repaired));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
     const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}});
     expect(result.repair).toEqual({attempted:true,category:"PROVENANCE_CONTRACT",passed:true});
@@ -240,7 +244,7 @@ describe("Atlas hosted-equivalent causality repair",()=>{
 
   it("fails closed after the single repair remains causally invalid",async()=>{
     const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(invalidAnswer)).mockResolvedValueOnce(structured(invalidAnswer));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
     await expect(runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}})).rejects.toThrow("unsupported causality");
     expect(provider).toHaveBeenCalledTimes(3);
@@ -252,7 +256,7 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     const unknownClaim={...repairedAnswer,claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:["physics-evidence:invented"]}]};
     const repaired={...repairedAnswer,claims:[baseClaims[0]]};
     const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(unknownClaim)).mockResolvedValueOnce(structured(repaired));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
     const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}});
     expect(result.repair).toEqual({attempted:true,category:"PROVENANCE_CONTRACT",passed:true});
@@ -267,7 +271,7 @@ describe("Atlas hosted-equivalent causality repair",()=>{
 
   it("rejects a tool call from the tool-disabled repair",async()=>{
     const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(invalidAnswer)).mockResolvedValueOnce(providerResponse([{type:"function_call",name:"get_house_physics",arguments:"{}",call_id:"forbidden"}]));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
     await expect(runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}})).rejects.toThrow("repair attempted a tool call");
     expect(mocks.executeTool).toHaveBeenCalledTimes(1);
@@ -275,7 +279,7 @@ describe("Atlas hosted-equivalent causality repair",()=>{
 
   it("does not persist an assistant message before repaired reasoning passes validation",async()=>{
     const provider=vi.fn().mockResolvedValueOnce(toolCall()).mockResolvedValueOnce(structured(invalidAnswer)).mockResolvedValueOnce(structured(invalidAnswer));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
     const response=await POST(new Request("https://preview.example/api/atlas",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({threadId:"thread-c2",message:prompt})}));
 
@@ -289,7 +293,7 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     mocks.listMessages.mockResolvedValue([{role:"user",content:t2Prompt}]);
     mocks.executeTool.mockResolvedValue(t2Projection);
     const provider=vi.fn().mockResolvedValueOnce(toolCall("2026-09-23T12:00:00Z")).mockResolvedValueOnce(structured(invalidT2Answer,t2Prompt,t2Projection.claims as AtlasBoundedClaim[])).mockResolvedValueOnce(structured(repairedT2Answer,t2Prompt,t2Projection.claims as AtlasBoundedClaim[]));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
     const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}});
 
@@ -320,7 +324,7 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     mocks.listMessages.mockResolvedValue([{role:"user",content:t2Prompt}]);
     mocks.executeTool.mockResolvedValue(t2Projection);
     const provider=vi.fn().mockResolvedValueOnce(toolCall("2026-09-23T12:00:00Z")).mockResolvedValueOnce(structured(invalidT2Answer,t2Prompt,t2Projection.claims as AtlasBoundedClaim[])).mockResolvedValueOnce(structured(invalidT2Answer,t2Prompt,t2Projection.claims as AtlasBoundedClaim[]));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
     await expect(runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-c2",screen:{}})).rejects.toThrow("unknown evidence");
     expect(provider).toHaveBeenCalledTimes(3);
@@ -331,7 +335,7 @@ describe("Atlas hosted-equivalent causality repair",()=>{
     mocks.listMessages.mockResolvedValue([{role:"user",content:t2Prompt}]);
     mocks.executeTool.mockResolvedValue(t2Projection);
     const provider=vi.fn().mockResolvedValueOnce(toolCall("2026-09-23T12:00:00Z")).mockResolvedValueOnce(structured(invalidT2Answer,t2Prompt,t2Projection.claims as AtlasBoundedClaim[])).mockResolvedValueOnce(structured(invalidT2Answer,t2Prompt,t2Projection.claims as AtlasBoundedClaim[]));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
     const response=await POST(new Request("https://preview.example/api/atlas",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({threadId:"thread-c2",message:t2Prompt})}));
 

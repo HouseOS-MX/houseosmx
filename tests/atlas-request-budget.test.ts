@@ -1,3 +1,4 @@
+import {asAtlasPatchProviderResponse} from "./helpers/atlas-patch-provider";
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));
 
@@ -77,7 +78,7 @@ describe("Atlas request budget",()=>{
       .mockImplementationOnce(async()=>{now+=2_600;return tool("get_house_physics","physics")})
       .mockImplementationOnce(async()=>{now+=60_000;return structured(invalid,"initial")})
       .mockImplementationOnce(async()=>{now+=16_000;return structured(corrected,"repair")});
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
     const response=await POST(new Request("https://preview.example/api/atlas",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({threadId:"thread-d2",message:prompt})}));
     const body=await response.json();
@@ -96,7 +97,7 @@ describe("Atlas request budget",()=>{
       .mockImplementationOnce(async()=>{now+=1_945;return tool("get_house_physics","physics")})
       .mockImplementationOnce(async()=>{now+=25_281;return structured(invalid,"initial")})
       .mockImplementationOnce(async()=>{now+=25_000;return structured(corrected,"repair")});
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
     const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},requestBudget:createAtlasRequestBudget(0,"invocation-observed")});
     expect(result.repair).toEqual({attempted:true,category:"CONFLICT_DISCLOSURE",passed:true});
@@ -112,7 +113,7 @@ describe("Atlas request budget",()=>{
       .mockImplementationOnce(async()=>{now+=2_200;return tool("get_house_physics","physics")})
       .mockImplementationOnce(async()=>{now+=42_686;return structured(invalid,"initial")})
       .mockImplementationOnce(async()=>{now+=26_300;return structured(corrected,"repair")});
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
     const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},requestBudget:createAtlasRequestBudget(0,"invocation-hosted-window")});
 
@@ -128,7 +129,7 @@ describe("Atlas request budget",()=>{
       .mockImplementationOnce(async()=>{now+=1_000;return tool("inspect_learning_candidate_context","inspect")})
       .mockImplementationOnce(async()=>{now+=1_000;return tool("get_house_physics","physics")})
       .mockImplementationOnce(async()=>{now+=64_000;return structured(epistemicInvalid,"initial-epistemic")});
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
     const response=await POST(new Request("https://preview.example/api/atlas",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({threadId:"thread-d2",message:prompt})}));
     const body=await response.json();
@@ -145,7 +146,7 @@ describe("Atlas request budget",()=>{
       .mockImplementationOnce(async()=>{now+=1_000;return tool("get_house_physics","physics")})
       .mockImplementationOnce(async()=>{now+=5_000;return structured(invalid,"initial")})
       .mockImplementationOnce(async()=>{now+=3_000;return structured(corrected,"repair")});
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
     const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},requestBudget:createAtlasRequestBudget(10_000,"invocation-fast")});
     expect(result.repair).toEqual({attempted:true,category:"CONFLICT_DISCLOSURE",passed:true});
@@ -166,7 +167,7 @@ describe("Atlas request budget",()=>{
 
   it("uses the measured initial ceiling and fails semantic max-output truncation before parse or repair",async()=>{
     const provider=vi.fn().mockResolvedValueOnce(tool("inspect_learning_candidate_context","inspect")).mockResolvedValueOnce(tool("get_house_physics","physics")).mockResolvedValueOnce(incomplete('{"summary":"partial","claims":['));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
     const response=await POST(new Request("https://preview.example/api/atlas",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({threadId:"thread-d2",message:prompt})}));
     const body=await response.json();
     expect(response.status).toBe(503);
@@ -184,7 +185,7 @@ describe("Atlas request budget",()=>{
 
   it("fails closed when the single 2,400-token repair is provider-incomplete",async()=>{
     const provider=vi.fn().mockResolvedValueOnce(tool("inspect_learning_candidate_context","inspect")).mockResolvedValueOnce(tool("get_house_physics","physics")).mockResolvedValueOnce(structured(invalid,"initial")).mockResolvedValueOnce(incompleteRepair('{"summary":"partial repair"'));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
     const response=await POST(new Request("https://preview.example/api/atlas",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({threadId:"thread-d2",message:prompt})}));
     const body=await response.json();
     expect(response.status).toBe(503);
@@ -200,7 +201,7 @@ describe("Atlas request budget",()=>{
     ["completed",[{type:"message",content:[{type:"refusal",refusal:"declined"}]}],"ATLAS_PROVIDER_OUTPUT_REFUSED"],
   ])("distinguishes the provider %s semantic state",async(status,output,code)=>{
     const provider=vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({id:`resp-${status}`,status,output}),{status:200,headers:{"content-type":"application/json"}}));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
     const response=await POST(new Request("https://preview.example/api/atlas",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({threadId:"thread-d2",message:prompt})}));
     const body=await response.json();
     expect(response.status).toBe(503);
@@ -212,7 +213,7 @@ describe("Atlas request budget",()=>{
 
   it("does not repair completed JSON that lacks a complete object envelope",async()=>{
     const provider=vi.fn().mockResolvedValueOnce(tool("inspect_learning_candidate_context","inspect")).mockResolvedValueOnce(tool("get_house_physics","physics")).mockResolvedValueOnce(structuredText('{"summary":"truncated","claims":[',"invalid-json"));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
     const response=await POST(new Request("https://preview.example/api/atlas",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({threadId:"thread-d2",message:prompt})}));
     const body=await response.json();
     expect(response.status).toBe(500);
@@ -221,26 +222,22 @@ describe("Atlas request budget",()=>{
     expect((console.warn as ReturnType<typeof vi.fn>).mock.calls.some(call=>call[1]?.structuredCode==="ATLAS_STRUCTURED_JSON_INVALID"&&call[1]?.repairable===false)).toBe(true);
   });
 
-  it("permits one zero-tool repair for a small completed JSON serialization defect",async()=>{
+  it("fails closed when invalid JSON cannot supply an immutable claim identity for a patch",async()=>{
     const provider=vi.fn().mockResolvedValueOnce(tool("inspect_learning_candidate_context","inspect")).mockResolvedValueOnce(tool("get_house_physics","physics")).mockResolvedValueOnce(structuredText('{"summary":"broken",}',"invalid-json")).mockResolvedValueOnce(structured(corrected,"repair"));
-    vi.stubGlobal("fetch",provider);
-    const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},requestBudget:createAtlasRequestBudget()});
-    expect(result.repair).toEqual({attempted:true,category:"STRUCTURED_JSON",passed:true});
-    expect(provider).toHaveBeenCalledTimes(4);
-    const repair=JSON.parse(String(provider.mock.calls[3][1]?.body));
-    expect(repair.tools).toEqual([]);
-    expect(repair.max_output_tokens).toBe(2_400);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
+    await expect(runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},requestBudget:createAtlasRequestBudget()})).rejects.toMatchObject({code:"ATLAS_STRUCTURED_JSON_INVALID"});
+    expect(provider).toHaveBeenCalledTimes(3);
     expect((console.warn as ReturnType<typeof vi.fn>).mock.calls.some(call=>call[1]?.structuredCode==="ATLAS_STRUCTURED_JSON_INVALID"&&call[1]?.fieldPath==="$"&&call[1]?.repairable===true)).toBe(true);
   });
 
-  it("reports the exact schema path and permits one bounded repair for a completed shape defect",async()=>{
-    const schemaInvalid={summary:"Missing claims.",limitations:[],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+  it("reports the exact schema path and patches only a defective scalar in a completed object",async()=>{
+    const schemaInvalid={...corrected,summary:42};
     const provider=vi.fn().mockResolvedValueOnce(tool("inspect_learning_candidate_context","inspect")).mockResolvedValueOnce(tool("get_house_physics","physics")).mockResolvedValueOnce(structured(schemaInvalid,"invalid-schema")).mockResolvedValueOnce(structured(corrected,"repair"));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
     const result=await runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},requestBudget:createAtlasRequestBudget()});
     expect(result.repair).toEqual({attempted:true,category:"STRUCTURED_SCHEMA",passed:true});
     expect(provider).toHaveBeenCalledTimes(4);
-    expect((console.warn as ReturnType<typeof vi.fn>).mock.calls.some(call=>call[1]?.structuredCode==="ATLAS_STRUCTURED_SCHEMA_INVALID"&&call[1]?.fieldPath==="$.claims"&&call[1]?.repairable===true)).toBe(true);
+    expect((console.warn as ReturnType<typeof vi.fn>).mock.calls.some(call=>call[1]?.structuredCode==="ATLAS_STRUCTURED_SCHEMA_INVALID"&&call[1]?.fieldPath==="$.summary"&&call[1]?.repairable===true)).toBe(true);
   });
 
   it("aborts a provider overrun before the internal deadline",async()=>{
@@ -248,7 +245,7 @@ describe("Atlas request budget",()=>{
     const provider=vi.fn((_url:unknown,init?:RequestInit)=>new Promise<Response>((_resolve,reject)=>{
       init?.signal?.addEventListener("abort",()=>reject(new DOMException("Aborted","AbortError")),{once:true});
     }));
-    vi.stubGlobal("fetch",provider);
+    vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
     const budget={invocationId:"invocation-abort",startedAtMs:0,deadlineAtMs:2_500,finalResponseReserveMs:5_000};
     const pending=runAtlasTurn({owner:{id:"owner",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},requestBudget:budget});
     for(let i=0;i<8;i++)await Promise.resolve();

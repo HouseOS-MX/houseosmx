@@ -4,6 +4,7 @@ import {listAtlasMemories,listAtlasMessages,logAtlasTool} from "@/server/atlas-s
 import {atlasOrdinaryClaimDisclosurePolicy,buildAtlasReasoningProvenance,deriveAtlasCausalDisclosureObligation,deriveAtlasClaimSupportEligibility,deriveAtlasDisclosureObligations,deriveAtlasRequiredFindings,detectAtlasReplayRequest,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasCausalDisclosureObligation,type AtlasGovernedReasoning,type AtlasPhysicsMode,type AtlasReasoningClaim,type AtlasReasoningProvenance,type AtlasRequiredFinding} from "@/domain/atlas-physics-reasoning";
 import {assertFrozenCandidatePackageCurrent,deriveCandidateActionEligibility,deriveRecommendedCandidateAction,hasExplicitLearningCandidateAbandonIntent,hasExplicitLearningCandidatePersistenceIntent,isLearningCandidateRequest,parseFrozenCandidatePackage,parseFrozenCandidatePackageLifecycle,type AtlasFrozenCandidatePackage,type AtlasFrozenCandidatePackageLifecycle} from "@/server/atlas-learning-candidates";
 import {transitionAtlasD2State,type AtlasD2State} from "@/server/atlas-d2-state-machine";
+import {applyAtlasReasoningPatch,buildAtlasReasoningPatchPlan,buildAtlasReasoningPatchSchema,decodeAtlasReasoningPatch} from "@/server/atlas-reasoning-patch";
 
 export type AtlasScreenContext={pathname?:string;pageTitle?:string;selectedEntityType?:string;selectedEntityId?:string};
 export type AtlasUserContext={id:string;displayName:string;role:string};
@@ -102,6 +103,7 @@ BOUNDARIES
 - If a requested causal explanation is not established by cited governed evidence, set causality to NOT_ESTABLISHED and include an UNCERTAINTY or MISSING_INFORMATION claim that explicitly says the causal claim is "not established". Never restate it affirmatively as a FACT, INFERENCE or RECOMMENDATION. Correlation and an operational result do not establish employee causality or blame.
 - Set causality to ESTABLISHED only when a cited governed source claim explicitly carries causalConclusion true. Otherwise do not assert that one fact caused another.
 - Any material claim in a Physics answer must cite only claim IDs returned by tools. Never invent a claim ID, number, status, classification, authority or action.
+- Canonical evidence/proposition/version IDs, UUIDs, and explicit evidence/claim/version/reference labels identify records, not business quantities. Keep those references explicitly labeled. A separate value, rate, percentage, currency amount or quantity remains material even when a record ID appears in the same sentence. Dates are structural only when explicitly labeled as cutoff/as-of/timestamp metadata; do not invent factual dates.
 - Never turn UNKNOWN or MISSING source truth into a known fact. Preserve contradiction, ambiguity and superseded classification history.
 - Every structured claim must state its epistemicStatus. Use ESTABLISHED only for a current fact or published governed proposition, BOUNDED_INFERENCE only for a bounded inference or recommendation, and UNKNOWN, AMBIGUOUS or NOT_ESTABLISHED for uncertainty or missing information. Use HISTORICAL only for an explicitly historical fact.
 - Evidence with active false or provenanceState SUPERSEDED is historical only and cannot support a current FACT, INFERENCE, RECOMMENDATION or factual outcome. It may support an explicitly HISTORICAL claim.
@@ -146,7 +148,7 @@ ${turn.mode==="REPLAY"?"Withheld during replay.":memories.length?memories.map((i
 function responseText(response:OpenAIResponse){const chunks:string[]=[];for(const item of response.output||[]){if(item.type!=="message")continue;for(const content of item.content||[]){if(content.type==="output_text"&&content.text)chunks.push(content.text)}}return chunks.join("\n").trim();}
 
 type AtlasProviderPurpose="INSPECT_LEARNING_CONTEXT"|"SELECT_GOVERNED_PHYSICS"|"INITIAL_REASONING"|"PERSIST_LEARNING_CANDIDATE"|"GENERAL_REASONING"|"BOUNDED_REPAIR";
-type AtlasProviderOptions={tools:readonly unknown[];structured:boolean;requiredPhysics:boolean;purpose:AtlasProviderPurpose;budget:AtlasRequestBudget;requiredFindings?:AtlasRequiredFinding[];maxOutputTokens?:number};
+type AtlasProviderOptions={tools:readonly unknown[];structured:boolean;requiredPhysics:boolean;purpose:AtlasProviderPurpose;budget:AtlasRequestBudget;requiredFindings?:AtlasRequiredFinding[];maxOutputTokens?:number;repairSchema?:unknown};
 
 function emitProviderTelemetry(payload:Record<string,unknown>){console.info("Atlas provider telemetry",payload)}
 
@@ -179,7 +181,7 @@ async function createResponse(apiKey:string,instructions:string,input:unknown[],
   const maxOutputTokens=options.maxOutputTokens??(options.purpose==="INITIAL_REASONING"?ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS:ATLAS_NORMAL_MAX_OUTPUT_TOKENS);
   const body:Record<string,unknown>={model:MODEL,store:false,instructions,input,tools:options.tools,reasoning:{effort:"medium"},max_output_tokens:maxOutputTokens};
   if(options.tools.length)body.tool_choice=options.requiredPhysics?"required":"auto";
-  if(options.structured)body.text={format:{type:"json_schema",name:"atlas_governed_reasoning",strict:true,schema:buildAtlasGovernedResponseSchema(options.requiredFindings||[])}};
+  if(options.structured)body.text={format:{type:"json_schema",name:options.repairSchema?"atlas_bounded_reasoning_patch":"atlas_governed_reasoning",strict:true,schema:options.repairSchema||buildAtlasGovernedResponseSchema(options.requiredFindings||[])}};
   const serializedBody=JSON.stringify(body),startedAtMs=Date.now(),providerBudgetMs=atlasProviderBudgetMs(options.budget,startedAtMs);
   if(providerBudgetMs<=0)throw new AtlasDeadlineError("ATLAS_DEADLINE_EXHAUSTED","Atlas request budget was exhausted before the next provider call.");
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort("ATLAS_PROVIDER_TIME_BUDGET_EXCEEDED"),providerBudgetMs);
@@ -415,7 +417,7 @@ Correct the identified validator defect and populate every deterministic require
 The frozen ordinaryClaimDisclosurePolicy is authoritative: required findings provide global disclosure, narrow evidence reports need not repeat them, and broad conclusions must carry the specified conflict qualification.
 For required findings, contextualVisibleIds may be discussed as history or chronology but direct supportIds must come only from that finding's eligibleSupportIds. Never widen the eligible support set.
 For each required finding, use a numeric value only when its exact normalized literal is listed in that obligation's allowedNumericLiterals or explicitDerivedNumericFacts. These allowances are obligation-scoped. Never borrow a number from another claim or calculate a new numeric value. Use a qualitative finding when no number is necessary.
-Return only one complete compact structured governed-reasoning object. Preserve the supplied property, cutoff, proposition, version, evidence set, source fingerprint, causal state, disclosure obligations and claim-support eligibility map.`}
+Return only the bounded PATCH object prescribed by the dynamic schema. The server owns the original response and every claim/finding identity. Never return or regenerate claims, requiredFindings, limitations, or any other full response array. Supply every authorized patch target exactly once and only its corrected value. All untouched fields, count, ordering, identities, kinds, epistemic statuses and support remain frozen server-side. Missing required findings have server-owned obligation identities; supply only their authorized fields. Preserve the supplied property, cutoff, proposition, version, evidence set, source fingerprint, causal state, disclosure obligations and claim-support eligibility map.`}
 
 function compactToolResult(name:string,result:unknown,previousClaimIds:Set<string>,causalDisclosureObligation:AtlasCausalDisclosureObligation|null,requiredFindings:AtlasRequiredFinding[]){
   const row=object(result);if(!row)return result;
@@ -553,17 +555,21 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
         const category=repairCategory(error);
         emitValidationTelemetry({budget:requestBudget,category,error:error as Error,repairable:Boolean(category),phase:"INITIAL",providerRequestId:response.id||null});
         if(!category){d2State=transitionAtlasD2State(d2State,"VALIDATION_FAILED");throw error}
+        // A schema defect can leave the parsed original recoverable even when
+        // shape validation failed. Invalid JSON has no safe immutable patch base.
+        if(!rejectedObject){try{rejectedObject=JSON.parse(responseText(response))}catch{throw error}}
+        const patchPlan=buildAtlasReasoningPatchPlan(rejectedObject,boundedClaims,requiredFindings,error as Error);
         d2State=transitionAtlasD2State(d2State,"OPTIONAL_SINGLE_REPAIR");
         if(!canStartAtlasRepair(requestBudget))throw new AtlasDeadlineError("ATLAS_REPAIR_BUDGET_UNAVAILABLE",`Atlas did not start governed repair because less than ${ATLAS_MIN_SAFE_REPAIR_BUDGET_MS}ms remained.`);
         console.warn("Atlas governed reasoning repair attempted",{category,invocationId:requestBudget.invocationId,remainingBudgetMs:remainingAtlasRequestBudgetMs(requestBudget)});
         const basis=canonicalRepairBasis({userRequest:latestUser,turn,claims:boundedClaims,learningContext:learningCanonicalContext,rejectedObject,requiredFindings,defect:error as Error});
-        const repairSeed=object(basis)?.repairSeed as AtlasRepairSeed|null;
-        const repairInput=[{role:"developer",content:`${repairInstruction(category,error as Error)}\n\nFROZEN CANONICAL REASONING BASIS\n${JSON.stringify(basis)}`}];
-        const repaired=await createResponse(apiKey,canonicalRepairSystemInstructions(),repairInput,{tools:[],structured:true,requiredPhysics:false,purpose:"BOUNDED_REPAIR",budget:requestBudget,requiredFindings,maxOutputTokens:ATLAS_REPAIR_MAX_OUTPUT_TOKENS});
+        const repairInput=[{role:"developer",content:`${repairInstruction(category,error as Error)}\n\nFROZEN CANONICAL REASONING BASIS\n${JSON.stringify({...basis,repairTargets:patchPlan.targets})}`}];
+        const repaired=await createResponse(apiKey,canonicalRepairSystemInstructions(),repairInput,{tools:[],structured:true,requiredPhysics:false,purpose:"BOUNDED_REPAIR",budget:requestBudget,requiredFindings,repairSchema:buildAtlasReasoningPatchSchema(patchPlan),maxOutputTokens:ATLAS_REPAIR_MAX_OUTPUT_TOKENS});
         if((repaired.output||[]).some(item=>item.type==="function_call"))throw new Error(`Atlas ${category.toLowerCase().replace("_","-")} repair attempted a tool call.`);
         try{
-          const {reasoning,provenance}=decodeGovernedReasoning(repaired,boundedClaims,requiredFindings);
-          assertAtlasRepairPreservesSeed(repairSeed,reasoning);
+          const reconstructed=applyAtlasReasoningPatch(patchPlan,decodeAtlasReasoningPatch(responseText(repaired)));
+          assertGovernedStructuredShape(reconstructed);
+          const {reasoning,provenance}=decodeGovernedReasoningValue(reconstructed,boundedClaims,requiredFindings);
           console.info("Atlas governed reasoning repair passed",{category});
           const learningCandidatePackage=learningIntent&&!explicitLearningPersistenceIntent&&!priorFrozenPackage?buildFrozenCandidatePackage({context:learningCanonicalContext,reasoning,requiredFindings,userRequest:latestUser,actor:input.owner,threadId:input.threadId}):undefined;
           if(learningIntent&&!explicitLearningPersistenceIntent&&!learningCandidatePackage)throw new Error("Atlas D2 repaired analysis could not create its frozen package.");

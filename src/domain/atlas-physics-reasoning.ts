@@ -294,6 +294,11 @@ export function projectAtlasPhysicsRegistry(entries:PhysicsRegistryEntry[],optio
 const structuralNumericKey=/(?:^|_)(?:id|ids|key|keys|ref|refs|at|date|time|timestamp|version|versions|year|month|day)$/i;
 const dateOrTime=/\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?\b/g;
 const alphaNumericIdentifier=/\b(?=[A-Za-z0-9_-]*[A-Za-z])(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]+\b/g;
+const canonicalReference=/\b(?:physics-evidence|physics|physics-scope|required|obligation|claim|proposition|version|fixture):[A-Za-z0-9_.:-]+/gi;
+const uuidReference=/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+// Reference labels identify records, not quantities. A unit/currency/percent
+// immediately following the number keeps the occurrence material and fail-closed.
+const labeledReference=/\b(?:evidence|claim|version|obligation|reference|ref|line|fixture)(?:\s+(?:id|identifier|suffix|reference))?\s*(?:[:#]\s*|\s+)(?:\.\.\.|…)?\d+\b(?![\d.%]|\s*(?:guests?|orders?|sales|items?|beds?|rooms?|percent|pace|MXN|USD)\b)/gi;
 const semanticNumber=/(?:MX\$|US\$|USD\s*|MXN\s*|\$|€|£)?[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?/gi;
 
 export function normalizeAtlasNumericLiteral(value:string){
@@ -306,7 +311,10 @@ export function normalizeAtlasNumericLiteral(value:string){
 }
 
 export function extractAtlasSemanticNumericLiterals(value:string){
-  const scrubbed=value.replace(dateOrTime," ").replace(alphaNumericIdentifier," ");
+  // Only explicitly labeled temporal metadata is structural. An unqualified
+  // factual date remains subject to provenance instead of being silently ignored.
+  const structuralDates=new RegExp(`\\b(?:as of|cutoff|timestamp|reference time)\\s*:?\\s*${dateOrTime.source}`,"gi");
+  const scrubbed=value.replace(structuralDates," ").replace(canonicalReference," ").replace(uuidReference," ").replace(labeledReference," ").replace(alphaNumericIdentifier," ");
   return[...new Set((scrubbed.match(semanticNumber)||[]).map(normalizeAtlasNumericLiteral))];
 }
 

@@ -1,3 +1,4 @@
+import {asAtlasPatchProviderResponse} from "./helpers/atlas-patch-provider";
 import {beforeEach,describe,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));
 
@@ -59,7 +60,7 @@ describe("Atlas D2 conversational gate",()=>{
  it("rejects the exact hosted failure when inspection is followed by an early final response",async()=>{
   mocks.listMessages.mockResolvedValue([{role:"user",content:"Are we learning something here about the published House Physics ‘Comparable night pace’, and what argues against that conclusion? Do not save, submit, persist, record, create, or propose a Learning Candidate."}]);
   const provider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-1",{query:"Comparable night pace",target_proposition_id:null,target_version_id:null})).mockResolvedValueOnce(answer("The governed evidence supports analysis, but nothing was saved."));
-  vi.stubGlobal("fetch",provider);
+  vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
   await expect(runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true})).rejects.toThrow("GOVERNED_PHYSICS_RESOLUTION rejected an early final response");
   expect(mocks.executeTool).toHaveBeenCalledTimes(1);
@@ -82,7 +83,7 @@ describe("Atlas D2 conversational gate",()=>{
   const provider=vi.fn()
    .mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-ambiguous",{query:"Learning Candidate",target_proposition_id:null,target_version_id:null}))
    .mockResolvedValueOnce(answer("I can analyze whether it qualifies, but I have not saved a Learning Candidate."));
-  vi.stubGlobal("fetch",provider);
+  vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
   await expect(runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true})).rejects.toThrow("GOVERNED_PHYSICS_RESOLUTION rejected an early final response");
   expect(mocks.executeTool.mock.calls.map(entry=>entry[0])).toEqual(["inspect_learning_candidate_context"]);
@@ -94,7 +95,7 @@ describe("Atlas D2 conversational gate",()=>{
   const provider=vi.fn()
    .mockResolvedValueOnce(call("propose_physics_learning_candidate","propose-1",{proposed_action:"CHALLENGE"}))
    .mockResolvedValueOnce(answer("Candidate candidate-d2 is proposed for review. This has not changed House Physics."));
-  vi.stubGlobal("fetch",provider);
+  vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
   const result=await runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
 
@@ -112,7 +113,7 @@ describe("Atlas D2 conversational gate",()=>{
  it("preserves a validated REVISE action through explicit Save",async()=>{
   mocks.listMessages.mockResolvedValue([{role:"assistant",content:"The governed analysis supports a revision.",context:{learningCandidatePackage:frozenPackage("REVISE")}},{role:"user",content:"Save this as a Learning Candidate for review.",context:{}}]);
   const provider=vi.fn().mockResolvedValueOnce(call("propose_physics_learning_candidate","propose-revise",{proposed_action:"REVISE"})).mockResolvedValueOnce(answer("Revision candidate proposed."));
-  vi.stubGlobal("fetch",provider);
+  vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
   await runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
   expect(requestBodies(provider)[0].tools[0].parameters.properties.proposed_action.enum).toEqual(["REVISE"]);
   expect(mocks.executeTool).toHaveBeenCalledWith("propose_physics_learning_candidate",expect.objectContaining({proposed_action:"REVISE"}),"owner-d2",expect.any(Object));
@@ -121,7 +122,7 @@ describe("Atlas D2 conversational gate",()=>{
  it("fails before provider access when explicit save has no frozen governed package",async()=>{
   mocks.listMessages.mockResolvedValue([{role:"user",content:"Save this as a Learning Candidate."}]);
   const provider=vi.fn();
-  vi.stubGlobal("fetch",provider);
+  vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
   await expect(runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true})).rejects.toThrow("preceding validated governed analysis package");
   expect(provider).not.toHaveBeenCalled();
   expect(mocks.executeTool).not.toHaveBeenCalled();
@@ -135,7 +136,7 @@ describe("Atlas D2 conversational gate",()=>{
    return{};
   });
   const provider=vi.fn().mockResolvedValueOnce(call("propose_physics_learning_candidate","propose-1",{proposed_action:"CHALLENGE"}));
-  vi.stubGlobal("fetch",provider);
+  vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
   await expect(runAtlasTurn({owner:{id:"reception-d2",displayName:"Reception",role:"Reception"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:false})).rejects.toThrow("Permission required: PHYSICS_PROPOSE");
   expect(mocks.executeTool).toHaveBeenCalledTimes(1);
@@ -146,7 +147,7 @@ describe("Atlas D2 conversational gate",()=>{
   mocks.listMessages.mockResolvedValue([{role:"assistant",content:"The governed analysis supports a challenge.",context:{learningCandidatePackage:frozenPackage()}},{role:"user",content:"Save this as a Learning Candidate for review.",context:{}}]);
   const inspected=await mocks.executeTool("inspect_learning_candidate_context");mocks.executeTool.mockReset().mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?inspected:Promise.reject(new Error("Proposed action NEW is not eligible for the resolved governed target.")));
   const provider=vi.fn().mockResolvedValueOnce(call("propose_physics_learning_candidate","propose-invalid",{proposed_action:"NEW"}));
-  vi.stubGlobal("fetch",provider);
+  vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
   await expect(runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true})).rejects.toThrow("failed closed");
   expect(provider).toHaveBeenCalledTimes(1);
   expect(mocks.executeTool).toHaveBeenCalledTimes(2);
@@ -166,7 +167,7 @@ describe("Atlas D2 conversational gate",()=>{
    {role:"user",content:"Save this as a Learning Candidate for review.",context:{}},
   ]);
   const provider=vi.fn().mockResolvedValueOnce(call("propose_physics_learning_candidate","save-after-chat",{proposed_action:"CHALLENGE"})).mockResolvedValueOnce(answer("Candidate saved."));
-  vi.stubGlobal("fetch",provider);
+  vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
   const result=await runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
   expect(result.learningCandidatePackageLifecycle).toMatchObject({packageId:"package-d2",state:"CONSUMED"});
   expect(requestBodies(provider)[0].tools.map((tool:any)=>tool.name)).toEqual(["propose_physics_learning_candidate"]);
@@ -175,7 +176,7 @@ describe("Atlas D2 conversational gate",()=>{
  it("keeps an active package through an ambiguous save question without replacing or consuming it",async()=>{
   const pkg=frozenPackage();
   mocks.listMessages.mockResolvedValue([{role:"assistant",content:"Validated analysis.",context:{learningCandidatePackage:pkg}},{role:"user",content:"Should we save this as a Learning Candidate?",context:{}}]);
-  const provider=vi.fn().mockResolvedValueOnce(answer("It is eligible, but nothing was saved."));vi.stubGlobal("fetch",provider);
+  const provider=vi.fn().mockResolvedValueOnce(answer("It is eligible, but nothing was saved."));vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
   const result=await runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
   expect(result.learningCandidatePackage).toBeUndefined();expect(result.learningCandidatePackageLifecycle).toBeUndefined();
   expect(mocks.executeTool).not.toHaveBeenCalled();
@@ -183,7 +184,7 @@ describe("Atlas D2 conversational gate",()=>{
 
  it("abandons a package explicitly without provider or persistence access",async()=>{
   mocks.listMessages.mockResolvedValue([{role:"assistant",content:"Validated analysis.",context:{learningCandidatePackage:frozenPackage()}},{role:"user",content:"Forget this candidate.",context:{}}]);
-  const provider=vi.fn();vi.stubGlobal("fetch",provider);
+  const provider=vi.fn();vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
   const result=await runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
   expect(result.learningCandidatePackageLifecycle).toMatchObject({packageId:"package-d2",state:"ABANDONED"});
   expect(provider).not.toHaveBeenCalled();expect(mocks.executeTool).not.toHaveBeenCalled();
@@ -192,7 +193,7 @@ describe("Atlas D2 conversational gate",()=>{
  it("rejects a stale package before provider access or candidate persistence",async()=>{
   mocks.listMessages.mockResolvedValue([{role:"assistant",content:"Validated analysis.",context:{learningCandidatePackage:frozenPackage()}},{role:"user",content:"Save this as a Learning Candidate.",context:{}}]);
   const current=await mocks.executeTool("inspect_learning_candidate_context");mocks.executeTool.mockReset().mockResolvedValue({...current,sourceFingerprint:"changed-source"});
-  const provider=vi.fn();vi.stubGlobal("fetch",provider);
+  const provider=vi.fn();vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
   const result=await runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
   expect(result.answer).toContain("fresh governed analysis");expect(result.learningCandidatePackageLifecycle).toMatchObject({packageId:"package-d2",state:"ABANDONED"});
   expect(provider).not.toHaveBeenCalled();expect(mocks.executeTool).toHaveBeenCalledTimes(1);
@@ -212,7 +213,7 @@ describe("Atlas D2 conversational gate",()=>{
  it("keeps private memory absent from candidate Save but available for explicit memory intent",async()=>{
   mocks.listMessages.mockResolvedValue([{role:"user",content:"Remember this for me in private memory.",context:{}}]);
   const provider=vi.fn().mockResolvedValueOnce(call("save_private_memory","memory-1",{kind:"NOTE",content:"Bounded note"})).mockResolvedValueOnce(answer("Remembered."));
-  vi.stubGlobal("fetch",provider);
+  vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
   const result=await runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
   expect(result.answer).toBe("Remembered.");
   expect(requestBodies(provider)[0].tools.map((tool:any)=>tool.name)).toContain("save_private_memory");
@@ -224,7 +225,7 @@ describe("Atlas D2 conversational gate",()=>{
   mocks.executeTool.mockResolvedValue({ok:true});
   const provider=vi.fn();
   for(let index=0;index<6;index+=1)provider.mockResolvedValueOnce(call("get_house_state",`state-${index}`));
-  vi.stubGlobal("fetch",provider);
+  vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
   await expect(runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true})).rejects.toThrow("tool-call safety limit");
   expect(provider).toHaveBeenCalledTimes(6);
@@ -257,7 +258,7 @@ describe("Atlas D2 conversational gate",()=>{
    .mockResolvedValueOnce(call("get_house_physics","physics-provider-id",{query:"Comparable night pace",as_of:null}))
    .mockResolvedValueOnce(structured(hidden))
    .mockResolvedValueOnce(structured(corrected));
-  vi.stubGlobal("fetch",provider);
+  vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
   const result=await runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
 
@@ -313,7 +314,7 @@ describe("Atlas D2 conversational gate",()=>{
   mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?inspection:projection);
   const warning=vi.spyOn(console,"warn").mockImplementation(()=>undefined);
   const failingProvider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-numeric")).mockResolvedValueOnce(call("get_house_physics","physics-numeric")).mockResolvedValueOnce(structured(reasoning("The contradiction measured 14."))).mockResolvedValueOnce(structured(reasoning("The contradiction measured 18.")));
-  vi.stubGlobal("fetch",failingProvider);
+  vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await failingProvider(...args),args[1]));
 
   await expect(runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true})).rejects.toThrow("unsupported numeric literal 18");
   const repairWarning=warning.mock.calls.find(call=>call[1]?.phase==="REPAIR");
@@ -325,7 +326,7 @@ describe("Atlas D2 conversational gate",()=>{
 
   mocks.executeTool.mockClear();warning.mockClear();
   const passingProvider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-numeric-2")).mockResolvedValueOnce(call("get_house_physics","physics-numeric-2")).mockResolvedValueOnce(structured(reasoning("The contradiction measured 14."))).mockResolvedValueOnce(structured(reasoning("The governed counterexample contradicts and weakens the pattern.")));
-  vi.stubGlobal("fetch",passingProvider);
+  vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await passingProvider(...args),args[1]));
   const result=await runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2-2",screen:{},canProposeLearningCandidate:true});
   expect(result.repair).toEqual({attempted:true,category:"CONFLICT_DISCLOSURE",passed:true});
   expect(result.answer).toContain("counterexample contradicts");
@@ -364,7 +365,7 @@ describe("Atlas D2 conversational gate",()=>{
   mocks.listMessages.mockResolvedValue([{role:"user",content:prompt}]);
   mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?inspection:projection);
   const provider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-max")).mockResolvedValueOnce(call("get_house_physics","physics-max")).mockResolvedValueOnce(structured(compact));
-  vi.stubGlobal("fetch",provider);
+  vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
   const result=await runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
 
@@ -416,7 +417,7 @@ describe("Atlas D2 conversational gate",()=>{
   mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?inspection:projection);
   const warning=vi.spyOn(console,"warn").mockImplementation(()=>undefined);
   const provider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-claim-5")).mockResolvedValueOnce(call("get_house_physics","physics-claim-5")).mockResolvedValueOnce(structured(invalid)).mockResolvedValueOnce(structured(corrected));
-  vi.stubGlobal("fetch",provider);
+  vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
 
   const result=await runAtlasTurn({owner:{id:"gm-d2",displayName:"GM",role:"General Manager"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
 
@@ -432,7 +433,9 @@ describe("Atlas D2 conversational gate",()=>{
   expect(repairBasis).toContain(`"eligibleSupportIds":[${causalContract.eligibleSupportIds.map(id=>`"${id}"`).join(",")}]`);
   const causalSchema=(body:any)=>{const items=body.text.format.schema.properties.requiredFindings.items;return(items.anyOf||[items]).find((item:any)=>item.properties.obligationId.const===causalContract.obligationId)};
   expect(causalSchema(bodies[2]).properties.supportIds.items.enum).toEqual(causalContract.eligibleSupportIds);
-  expect(causalSchema(bodies[3]).properties.supportIds.items.enum).toEqual(causalContract.eligibleSupportIds);
+  const frozenBasis=JSON.parse(String(bodies[3].input[0].content).split("FROZEN CANONICAL REASONING BASIS\n")[1]);
+  expect(frozenBasis.requiredFindings.find((item:any)=>item.obligationId===causalContract.obligationId).eligibleSupportIds).toEqual(causalContract.eligibleSupportIds);
+  expect(Object.keys(bodies[3].text.format.schema.properties.patches.properties)).toEqual(["claims[3].statement","claims[3].kind","claims[3].epistemicStatus"]);
   expect(causalSchema(bodies[2]).properties.supportIds.items.enum).not.toContain(historical);
   expect(warning.mock.calls.some(call=>call[1]?.validatorCategory==="EPISTEMIC_CONTRACT"&&/epistemic support eligibility/.test(call[1]?.diagnostic||""))).toBe(true);
  });

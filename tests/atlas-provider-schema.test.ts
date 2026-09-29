@@ -1,6 +1,7 @@
 import {describe,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));
 import {buildAtlasGovernedResponseSchema} from "@/server/atlas-agent";
+import {buildAtlasReasoningPatchPlan,buildAtlasReasoningPatchSchema} from "@/server/atlas-reasoning-patch";
 import type {AtlasRequiredFinding} from "@/domain/atlas-physics-reasoning";
 
 const findings:AtlasRequiredFinding[]=[
@@ -21,6 +22,14 @@ function schemaKeywords(value:unknown,keys=new Set<string>()){
 }
 
 describe("Atlas provider-facing structured-output schema",()=>{
+  it("uses only supported keywords for a dynamic summary patch with no replacement arrays",()=>{
+    const original={summary:"Unsupported 999.",claims:[{kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"Governed.",supportingClaimIds:["physics:prop-1:v1"]}],requiredFindings:[],limitations:[],causality:"NON_CAUSAL",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+    const plan=buildAtlasReasoningPatchPlan(original,[{id:"physics:prop-1:v1",kind:"PROPOSITION",data:{statement:"Governed."}}],[],new Error("Atlas summary contains an unsupported numeric literal 999."));
+    const schema=buildAtlasReasoningPatchSchema(plan);
+    expect([...schemaKeywords(schema)].sort()).toEqual(["additionalProperties","properties","required","type"]);
+    expect(schema.properties.patches.required).toEqual(["summary"]);
+    expect(schema.properties).not.toHaveProperty("claims");
+  });
   it("omits provider-unsupported uniqueItems from every generated path",()=>{
     const schema=buildAtlasGovernedResponseSchema(findings);
     expect(JSON.stringify(schema)).not.toContain('"uniqueItems"');
