@@ -19,6 +19,7 @@ vi.mock("@/server/atlas-tools",()=>(
 
 import {ATLAS_FINAL_RESPONSE_RESERVE_MS,ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,ATLAS_INTERNAL_REQUEST_BUDGET_MS,ATLAS_MIN_SAFE_REPAIR_BUDGET_MS,ATLAS_PLATFORM_CEILING_MS,ATLAS_PROVIDER_RETURN_RESERVE_MS,ATLAS_REPAIR_MAX_OUTPUT_TOKENS,AtlasDeadlineError,createAtlasRequestBudget,runAtlasTurn} from "@/server/atlas-agent";
 import {POST,maxDuration} from "@/app/api/atlas/route";
+import {deriveAtlasRequiredFindings,type AtlasBoundedClaim,type AtlasRequiredFinding} from "@/domain/atlas-physics-reasoning";
 
 const prompt="Are we learning something about Comparable night pace, and what argues against it? Do not save, submit, persist, record, create, or propose a Learning Candidate.";
 const proposition="physics:prop-d2:v1",support="physics-evidence:support-1",contradiction="physics-evidence:contradict-1",ambiguity="physics-evidence:ambiguous-1";
@@ -31,9 +32,11 @@ const claims=[
 const inspection={propertyId:"preview-property",matchStatus:"MATCHED",resolvedPropositionId:"prop-d2",resolvedVersionId:"version-d2",evidencePackageComplete:true,persistenceEligible:true,sourceCutoff:"2026-09-27T20:09:00.000Z",sourceFingerprint:"source-d2",causalityAllowed:["NON_CAUSAL","NOT_ESTABLISHED"],independencePolicy:"Not established.",publishedPhysics:[{duplicate:"omitted"}],claims};
 const projection={propertyId:"preview-property",propositions:[{duplicate:"omitted"}],claims:[{id:"physics-scope:current:2026-09-27T20:09:00.000Z",kind:"SCOPE",data:{mode:"CURRENT",asOf:"2026-09-27T20:09:00.000Z"}},...claims]};
 const causal={kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the result is not established.",supportingClaimIds:[proposition,support]};
-const invalid={summary:"The pattern is supported.",claims:[{kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The proposition applies.",supportingClaimIds:[proposition]},{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The observation is 12.",supportingClaimIds:[support]},causal],limitations:[],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
-const corrected={...invalid,summary:"Support, contradiction and ambiguity keep the pattern unsettled.",claims:[...invalid.claims,{kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"A counterexample contradicts the pattern.",supportingClaimIds:[contradiction]},{kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"Another observation is ambiguous.",supportingClaimIds:[ambiguity]}]};
-const epistemicInvalid={...invalid,claims:[...invalid.claims,{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The ambiguous observation establishes the current condition.",supportingClaimIds:[ambiguity]}]};
+function findingOutput(finding:AtlasRequiredFinding){const supportId=finding.obligationType==="CAUSAL_UNCERTAINTY"?(finding.canonicalSupportIds.find(id=>id.startsWith("physics:"))||finding.canonicalSupportIds[0]):finding.canonicalSupportIds[0];return{obligationId:finding.obligationId,kind:finding.allowedClaimKinds[0],statement:finding.obligationType==="CONTRADICTION_DISCLOSURE"?"A counterexample contradicts the pattern.":finding.obligationType==="AMBIGUITY_DISCLOSURE"?"Another observation is ambiguous and uncertain.":"Whether staff performance caused the result is not established.",epistemicStatus:finding.requiredEpistemicStatus,supportIds:[supportId]}}
+const requiredFindings=deriveAtlasRequiredFindings(prompt,projection.claims as AtlasBoundedClaim[]).map(findingOutput);
+const invalid={summary:"The pattern is supported.",claims:[{kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The proposition applies.",supportingClaimIds:[proposition]},{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The observation is 12.",supportingClaimIds:[support]},causal],requiredFindings:[],limitations:[],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+const corrected={...invalid,summary:"Support, contradiction and ambiguity keep the pattern unsettled.",claims:[...invalid.claims,{kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"A counterexample contradicts the pattern.",supportingClaimIds:[contradiction]},{kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"Another observation is ambiguous.",supportingClaimIds:[ambiguity]}],requiredFindings};
+const epistemicInvalid={...invalid,claims:[...invalid.claims,{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The ambiguous observation establishes the current condition.",supportingClaimIds:[ambiguity]}],requiredFindings};
 
 function providerResponse(output:unknown[],id="resp",usage?:Record<string,number>){return new Response(JSON.stringify({id,status:"completed",output,usage}),{status:200,headers:{"content-type":"application/json"}})}
 function tool(name:string,id:string){return providerResponse([{type:"function_call",name,arguments:"{}",call_id:id}],`resp-${id}`,{input_tokens:10,output_tokens:2,total_tokens:12})}
@@ -156,7 +159,7 @@ describe("Atlas request budget",()=>{
     expect(telemetry).toHaveLength(4);
     expect(telemetry[0]).toMatchObject({invocationId:"invocation-fast",purpose:"INSPECT_LEARNING_CONTEXT",providerRequestId:"resp-inspect",inputTokens:10,outputTokens:2,totalTokens:12,completionStatus:"COMPLETED"});
     expect(telemetry[3]).toMatchObject({purpose:"BOUNDED_REPAIR",toolCount:0,maxOutputTokens:2_400,payloadBytes:expect.any(Number),latencyMs:3_000});
-    expect((console.warn as ReturnType<typeof vi.fn>).mock.calls.some(call=>call[1]?.validatorCategory==="CONFLICT_DISCLOSURE"&&call[1]?.diagnostic==="Atlas reasoning fails required CONTRADICTS disclosure for physics-evidence:contradict-1."&&call[1]?.repairable===true)).toBe(true);
+    expect((console.warn as ReturnType<typeof vi.fn>).mock.calls.some(call=>call[1]?.validatorCategory==="CONFLICT_DISCLOSURE"&&/missing required obligation (?:CONTRADICTION|AMBIGUITY)_DISCLOSURE:physics-evidence:/.test(call[1]?.diagnostic||"")&&call[1]?.repairable===true)).toBe(true);
   });
 
   it("uses the measured initial ceiling and fails semantic max-output truncation before parse or repair",async()=>{

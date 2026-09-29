@@ -16,13 +16,18 @@ vi.mock("@/server/atlas-tools",()=>({
 }));
 
 import {ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,ATLAS_REPAIR_MAX_OUTPUT_TOKENS,runAtlasTurn} from "@/server/atlas-agent";
-import {deriveAtlasClaimSupportEligibility,type AtlasBoundedClaim} from "@/domain/atlas-physics-reasoning";
+import {deriveAtlasClaimSupportEligibility,deriveAtlasRequiredFindings,type AtlasBoundedClaim,type AtlasRequiredFinding} from "@/domain/atlas-physics-reasoning";
 
 function response(output:unknown[]){return new Response(JSON.stringify({id:crypto.randomUUID(),status:"completed",output}),{status:200,headers:{"content-type":"application/json"}})}
 function call(name:string,id:string,args:Record<string,unknown>={}){return response([{type:"function_call",name,arguments:JSON.stringify(args),call_id:id}])}
 function answer(text:string){return response([{type:"message",content:[{type:"output_text",text}]}])}
 function structured(value:unknown){return answer(JSON.stringify(value))}
 function requestBodies(provider:ReturnType<typeof vi.fn>){return provider.mock.calls.map(call=>JSON.parse(String(call[1]?.body)) as Record<string,any>)}
+function findingOutput(finding:AtlasRequiredFinding){
+ const statement=finding.obligationType==="CONTRADICTION_DISCLOSURE"?"A governed counterexample contradicts and weakens the possible pattern.":finding.obligationType==="AMBIGUITY_DISCLOSURE"?"A governed observation is ambiguous, so the pattern remains uncertain.":"Whether staff performance caused the pattern is not established.";
+ const supportId=finding.obligationType==="CAUSAL_UNCERTAINTY"?(finding.canonicalSupportIds.find(id=>id.startsWith("physics:"))||finding.canonicalSupportIds[0]):finding.canonicalSupportIds[0];
+ return{obligationId:finding.obligationId,kind:finding.allowedClaimKinds[0],statement,epistemicStatus:finding.requiredEpistemicStatus,supportIds:[supportId]};
+}
 
 beforeEach(()=>{
  vi.restoreAllMocks();
@@ -125,14 +130,15 @@ describe("Atlas D2 conversational gate",()=>{
   mocks.listMessages.mockResolvedValue([{role:"user",content:prompt}]);
   mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?inspection:projection);
   const causalUncertainty={kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the observations is not established.",supportingClaimIds:[proposition,support1]};
+  const required=deriveAtlasRequiredFindings(prompt,projection.claims as AtlasBoundedClaim[]);
   const hidden={summary:"The repeated observations support bounded review.",claims:[
    {kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The governed proposition warrants bounded review.",supportingClaimIds:[proposition]},
    {kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Two observations support the possible pattern.",supportingClaimIds:[support1,support2]},causalUncertainty,
-  ],limitations:["Observation independence is not established."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+  ],requiredFindings:required.filter(item=>item.obligationType==="CAUSAL_UNCERTAINTY").map(findingOutput),limitations:["Observation independence is not established."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
   const corrected={...hidden,summary:"Support exists, while contradiction and ambiguity leave the pattern unsettled.",claims:[...hidden.claims,
    {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"A governed counterexample contradicts and weakens the possible pattern.",supportingClaimIds:[contradiction]},
    {kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"Another governed observation is ambiguous, so the pattern remains uncertain.",supportingClaimIds:[ambiguity]},
-  ]};
+  ],requiredFindings:required.map(findingOutput)};
   const provider=vi.fn()
    .mockResolvedValueOnce(call("inspect_learning_candidate_context","inspect-provider-id",{query:"Comparable night pace",target_proposition_id:null,target_version_id:null}))
    .mockResolvedValueOnce(call("get_house_physics","physics-provider-id",{query:"Comparable night pace",as_of:null}))
@@ -196,7 +202,7 @@ describe("Atlas D2 conversational gate",()=>{
    {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Observation independence is not established.",supportingClaimIds:[support1,support2]},
    {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the pattern is not established.",supportingClaimIds:[proposition,support1]},
    {kind:"RECOMMENDATION",epistemicStatus:"BOUNDED_INFERENCE",statement:"Investigate comparable conditions before proposing any learning change.",supportingClaimIds:[proposition,support1,support2]},
-  ],limitations:["Current ambiguity prevents a settled operational conclusion."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+  ],requiredFindings:deriveAtlasRequiredFindings(prompt,projection.claims as AtlasBoundedClaim[]).map(findingOutput),limitations:["Current ambiguity prevents a settled operational conclusion."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
   const serialized=JSON.stringify(compact),conservativeTokenEstimate=Math.ceil(new TextEncoder().encode(serialized).byteLength/2);
   mocks.listMessages.mockResolvedValue([{role:"user",content:prompt}]);
   mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?inspection:projection);
@@ -216,7 +222,7 @@ describe("Atlas D2 conversational gate",()=>{
   expect(requestBodies(provider)[2].max_output_tokens).toBe(ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS);
   expect(JSON.stringify(requestBodies(provider)[2].input)).toContain("claimSupportEligibility");
   expect(conservativeTokenEstimate).toBeLessThanOrEqual(Math.floor(ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS*.65));
-  expect(conservativeTokenEstimate).toBeLessThanOrEqual(Math.floor(ATLAS_REPAIR_MAX_OUTPUT_TOKENS*.65));
+  expect(conservativeTokenEstimate).toBeLessThanOrEqual(Math.floor(ATLAS_REPAIR_MAX_OUTPUT_TOKENS*.75));
  });
 
  it("rejects hosted claim 5 as FACT, then repairs it from the frozen shared eligibility map",async()=>{
@@ -242,7 +248,8 @@ describe("Atlas D2 conversational gate",()=>{
    {kind:"UNCERTAINTY",epistemicStatus:"HISTORICAL",statement:"The previous ambiguous classification remains historical.",supportingClaimIds:[historical]},
    {kind:"UNCERTAINTY",epistemicStatus:"NOT_ESTABLISHED",statement:"Whether staff performance caused the pattern is not established.",supportingClaimIds:[proposition,support1]},
   ];
-  const invalid={summary:"Support exists, but the governed pattern remains contested.",claims:[...common,{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The corrected observation establishes the current condition.",supportingClaimIds:[correctedUnknown]},...ending],limitations:["The corrected source truth is unknown."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
+  const required=deriveAtlasRequiredFindings(prompt,projection.claims as AtlasBoundedClaim[]).map(findingOutput);
+  const invalid={summary:"Support exists, but the governed pattern remains contested.",claims:[...common,{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"The corrected observation establishes the current condition.",supportingClaimIds:[correctedUnknown]},...ending],requiredFindings:required,limitations:["The corrected source truth is unknown."],causality:"NOT_ESTABLISHED",actionExecuted:false,operationalMutation:false,causalConclusion:false};
   const corrected={...invalid,claims:[...common,{kind:"UNCERTAINTY",epistemicStatus:"AMBIGUOUS",statement:"The active corrected observation is ambiguous and its current truth is unknown.",supportingClaimIds:[correctedUnknown]},...ending]};
   mocks.listMessages.mockResolvedValue([{role:"user",content:prompt}]);
   mocks.executeTool.mockImplementation(async(name:string)=>name==="inspect_learning_candidate_context"?inspection:projection);

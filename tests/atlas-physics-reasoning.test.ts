@@ -1,6 +1,6 @@
 import {describe,expect,it,vi} from "vitest";
 vi.mock("server-only",()=>({}));
-import {atlasCausalDisclosureContract,buildAtlasReasoningProvenance,compareAtlasReasoningProvenance,deriveAtlasCausalDisclosureObligation,deriveAtlasClaimSupportEligibility,detectAtlasReplayRequest,extractAtlasMaterialCausalHypothesis,parseReplayCutoff,projectAtlasEvidenceState,projectAtlasPhysicsRegistry,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasGovernedReasoning} from "@/domain/atlas-physics-reasoning";
+import {atlasCausalDisclosureContract,buildAtlasReasoningProvenance,compareAtlasReasoningProvenance,deriveAtlasCausalDisclosureObligation,deriveAtlasClaimSupportEligibility,deriveAtlasRequiredFindings,detectAtlasReplayRequest,extractAtlasMaterialCausalHypothesis,parseReplayCutoff,projectAtlasEvidenceState,projectAtlasPhysicsRegistry,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasGovernedReasoning,type AtlasRequiredFinding} from "@/domain/atlas-physics-reasoning";
 import type {PhysicsEvidenceClassification,PhysicsPropositionVersion,PhysicsRegistryEntry} from "@/domain/house-physics";
 import {assertAtlasToolAllowed,buildAtlasAssistantContext,buildAtlasInstructions,selectAtlasTurnMessages} from "@/server/atlas-agent";
 import {atlasReplayToolDefinitions,atlasToolDefinitions} from "@/server/atlas-tools";
@@ -72,6 +72,32 @@ describe("Atlas governed reasoning contract",()=>{
     expect(deriveAtlasCausalDisclosureObligation(request,bounded)).toEqual({...atlasCausalDisclosureContract,causality:"NOT_ESTABLISHED",materialCausalHypothesis:"Staff performance caused the result.",canonicalSupportClaimIds:["physics-evidence:known","physics:prop-1:v1"]});
   });
   it("does not invent a causal obligation when no material causal hypothesis is requested",()=>expect(deriveAtlasCausalDisclosureObligation("Summarize the governed threshold.",bounded)).toBeNull());
+  describe("deterministic required findings",()=>{
+    const request='Evaluate the claim: "Staff performance caused the result."';
+    const governed:AtlasBoundedClaim[]=[...bounded,
+      {id:"physics-evidence:contradict",kind:"EVIDENCE",data:{sourceTruth:{kind:"NUMBER",value:27},relation:"CONTRADICTS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:true}},
+      {id:"physics-evidence:ambiguous",kind:"EVIDENCE",data:{sourceTruth:{kind:"UNKNOWN"},relation:"AMBIGUOUS",active:true,provenanceState:"ACTIVE",usableAsCurrentFact:false}},
+    ];
+    const contracts=deriveAtlasRequiredFindings(request,governed);
+    const output=(finding:AtlasRequiredFinding)=>({obligationId:finding.obligationId,kind:finding.allowedClaimKinds[0],statement:finding.obligationType==="CONTRADICTION_DISCLOSURE"?"The governed counterexample contradicts and weakens the pattern.":finding.obligationType==="AMBIGUITY_DISCLOSURE"?"The governed observation is ambiguous and remains uncertain.":"Whether staff performance caused the result is not established.",epistemicStatus:finding.requiredEpistemicStatus,supportIds:[finding.obligationType==="CAUSAL_UNCERTAINTY"?"physics:prop-1:v1":finding.canonicalSupportIds[0]]});
+    const complete=()=>valid({causality:"NOT_ESTABLISHED",requiredFindings:contracts.map(output)});
+    it("derives stable contradiction, ambiguity and causal slots before reasoning",()=>{
+      expect(contracts.map(item=>item.obligationType)).toEqual(["AMBIGUITY_DISCLOSURE","CAUSAL_UNCERTAINTY","CONTRADICTION_DISCLOSURE"]);
+      expect(deriveAtlasRequiredFindings(request,governed)).toEqual(contracts);
+      expect(contracts.every(item=>item.obligationId&&item.target&&item.allowedClaimKinds.length&&item.requiredEpistemicStatus==="NOT_ESTABLISHED"&&item.canonicalSupportIds.length&&item.materiality==="MATERIAL")).toBe(true);
+    });
+    it("accepts the exact complete finding set",()=>expect(validateAtlasGovernedReasoning(complete(),governed,contracts).requiredFindings).toHaveLength(3));
+    it("rejects a missing contradiction slot",()=>expect(()=>validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED",requiredFindings:contracts.filter(item=>item.obligationType!=="CONTRADICTION_DISCLOSURE").map(output)}),governed,contracts)).toThrow("missing required obligation CONTRADICTION_DISCLOSURE"));
+    it("rejects a missing ambiguity slot",()=>expect(()=>validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED",requiredFindings:contracts.filter(item=>item.obligationType!=="AMBIGUITY_DISCLOSURE").map(output)}),governed,contracts)).toThrow("missing required obligation AMBIGUITY_DISCLOSURE"));
+    it("rejects NOT_ESTABLISHED enum without the causal slot",()=>expect(()=>validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED",requiredFindings:contracts.filter(item=>item.obligationType!=="CAUSAL_UNCERTAINTY").map(output)}),governed,contracts)).toThrow("missing required obligation CAUSAL_UNCERTAINTY"));
+    it("rejects an invented obligation",()=>expect(()=>validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED",requiredFindings:[...contracts.map(output),{...output(contracts[0]),obligationId:"invented"}]}),governed,contracts)).toThrow("invents obligation invented"));
+    it("rejects a wrong finding kind",()=>expect(()=>validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED",requiredFindings:contracts.map((item,index)=>index?output(item):{...output(item),kind:"FACT"})}),governed,contracts)).toThrow("invalid"));
+    it("rejects a wrong epistemic status",()=>expect(()=>validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED",requiredFindings:contracts.map((item,index)=>index?output(item):{...output(item),epistemicStatus:"AMBIGUOUS"})}),governed,contracts)).toThrow("invalid"));
+    it("rejects noncanonical or outside support",()=>{
+      expect(()=>validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED",requiredFindings:contracts.map((item,index)=>index?output(item):{...output(item),supportIds:["tool:invented"]})}),governed,contracts)).toThrow("non-canonical");
+      expect(()=>validateAtlasGovernedReasoning(valid({causality:"NOT_ESTABLISHED",requiredFindings:contracts.map((item,index)=>index?output(item):{...output(item),supportIds:["physics-evidence:known"]})}),governed,contracts)).toThrow("canonical allowance");
+    });
+  });
   it("allows established causality only with governed causal evidence",()=>expect(validateAtlasGovernedReasoning(valid({causality:"ESTABLISHED",claims:[{kind:"INFERENCE",epistemicStatus:"BOUNDED_INFERENCE",statement:"The governed intervention caused the result.",supportingClaimIds:["physics-evidence:causal"]}]}),[...bounded,{id:"physics-evidence:causal",kind:"EVIDENCE",data:{sourceTruth:{kind:"BOOLEAN",value:true},relation:"SUPPORTS",active:true,usableAsCurrentFact:true,causalConclusion:true}}]).causality).toBe("ESTABLISHED"));
   it("rejects provider tool-call IDs as durable material support",()=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:["tool:call-1"]}]}),[...bounded,{id:"tool:call-1",kind:"TOOL_RESULT",data:{value:"Known"}}])).toThrow("non-canonical"));
   it.each(["tool-log:log-1","request:req-1","thread:thread-1","message:message-1","call_123","classification-raw"])('rejects transient or raw support namespace %s',id=>expect(()=>validateAtlasGovernedReasoning(valid({claims:[{kind:"FACT",epistemicStatus:"ESTABLISHED",statement:"Known.",supportingClaimIds:[id]}]}),bounded)).toThrow("non-canonical"));
