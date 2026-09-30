@@ -2,7 +2,7 @@ import {hasPermission,type AccessProfile,type Permission} from "@/config/access/
 import type {StoredUser} from "@/server/house-store";
 import {executionPlanError} from '@/domain/event-execution-plan';
 import type {EventPlan,RosterPerson,ScheduleAssignment} from '@/domain/tools';
-import {validateScheduleCandidate,weekStartForDate} from '@/domain/schedule-roster';
+import {validateScheduleCandidate,validateScheduleWeek,weekStartForDate} from '@/domain/schedule-roster';
 import {recurrenceError} from '@/domain/activity-recurrence';
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
@@ -57,6 +57,19 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
   if(key==="standards"&&rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("STANDARD_PUBLISH");if(no)return no;}
   if(key==="trainingProgress"&&rows.some(row=>row.status==="CERTIFIED"&&!equal(prior.find(p=>p.personId===row.personId&&p.programId===row.programId&&p.moduleId===row.moduleId),row))){const no=need("TRAINING_CERTIFY");if(no)return no;}
  }
+ // Publication metadata is a mutation path too: validate stored, unchanged rows.
+ const scheduleRows=(Array.isArray(next.scheduleAssignments)?next.scheduleAssignments:[]) as ScheduleAssignment[];
+ const people=(Array.isArray(next.people)?next.people:[]) as RosterPerson[],publishedWeeks=new Set<string>();
+ for(const [week,value] of Object.entries(object(next.schedulePublications))){
+  if(object(value).status==="PUBLISHED"&&!equal(object(old.schedulePublications)[week],value)){
+   if(weekStartForDate(week)!==week||object(value).weekStart!==undefined&&object(value).weekStart!==week)return "Invalid schedule publication week.";
+   publishedWeeks.add(week);
+  }
+ }
+ for(const row of scheduleRows)if(row.status==="PUBLISHED"&&!equal((Array.isArray(old.scheduleAssignments)?old.scheduleAssignments:[]).map(object).find(prior=>prior.id===row.id),row))publishedWeeks.add(weekStartForDate(row.date));
+ if(next.scheduleStatus==="PUBLISHED"&&old.scheduleStatus!=="PUBLISHED"&&!publishedWeeks.size)for(const row of scheduleRows)publishedWeeks.add(weekStartForDate(row.date));
+ if(next.scheduleStatus==="PUBLISHED"&&old.scheduleStatus!=="PUBLISHED"&&!scheduleRows.length)return "Schedule integrity: there are no assignments to publish.";
+ for(const week of publishedWeeks){const validation=validateScheduleWeek(scheduleRows,people,week);if(validation.blockers.length)return `Schedule integrity: ${validation.blockers.map(issue=>issue.message).join("; ")}`;}
  return null;
 }
 

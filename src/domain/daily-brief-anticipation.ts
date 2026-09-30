@@ -1,7 +1,8 @@
+import {scheduleTouchesDate} from "@/domain/schedule-roster";
 export const DAILY_BRIEF_COVERAGE_FUNCTIONS=["Front Desk","Cleaning","Activities","Bar","Night"] as const;
 
 export type DailyBriefCoverageFunction=(typeof DAILY_BRIEF_COVERAGE_FUNCTIONS)[number];
-export type BriefAssignmentLike={date:string;status:string;function:string};
+export type BriefAssignmentLike={date:string;status:string;function:string;start?:string;end?:string;endDate?:string};
 
 export const nextOperatingDate=(date:string)=>{
  const [year,month,day]=date.split("-").map(Number);
@@ -16,7 +17,7 @@ export const dateValue=(value:string|null|undefined)=>{
 
 export function tomorrowCoverage(assignments:readonly BriefAssignmentLike[],operatingDate:string){
  const date=nextOperatingDate(operatingDate);
- const published=assignments.filter(row=>row.date===date&&row.status==="PUBLISHED");
+ const published=assignments.filter(row=>row.status==="PUBLISHED"&&(row.start&&row.end?scheduleTouchesDate({...row,start:row.start,end:row.end},date):row.date===date));
  const missingFunctions=DAILY_BRIEF_COVERAGE_FUNCTIONS.filter(fn=>!published.some(row=>row.function===fn));
  return{date,publishedCount:published.length,schedulePublished:published.length>0,missingFunctions};
 }

@@ -1,4 +1,5 @@
 "use client";
+import {scheduleTouchesDate,scheduleActiveAt} from "@/domain/schedule-roster";
 
 import {useEffect,useMemo,useState} from "react";
 import {createPortal} from "react-dom";
@@ -35,10 +36,10 @@ export function HousekeepingCoverageBridge(){
   },[pathname]);
 
   const operatingDate=state.operatingDate;
-  const cleaningAssignments=useMemo(()=>tools.scheduleAssignments.filter(assignment=>assignment.date===operatingDate&&assignment.status==="PUBLISHED"&&assignment.function==="Cleaning").sort((a,b)=>a.start.localeCompare(b.start)),[tools.scheduleAssignments,operatingDate]);
+  const cleaningAssignments=useMemo(()=>tools.scheduleAssignments.filter(assignment=>scheduleTouchesDate(assignment,operatingDate)&&assignment.status==="PUBLISHED"&&assignment.function==="Cleaning").sort((a,b)=>a.start.localeCompare(b.start)),[tools.scheduleAssignments,operatingDate]);
   const nowParts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
   const nowMinutes=(Number(nowParts.find(part=>part.type==="hour")?.value||0)*60)+Number(nowParts.find(part=>part.type==="minute")?.value||0);
-  const assignmentIsActive=(assignment:(typeof cleaningAssignments)[number])=>{const start=timeMinutes(assignment.start);const end=timeMinutes(assignment.end);return end>start?nowMinutes>=start&&nowMinutes<end:nowMinutes>=start||nowMinutes<end};
+  const assignmentIsActive=(assignment:(typeof cleaningAssignments)[number])=>scheduleActiveAt(assignment,operatingDate,nowMinutes);
   const activeAssignments=cleaningAssignments.filter(assignmentIsActive);
   const leadAssignments=cleaningAssignments.filter(assignment=>/(lead|supervisor|manager|head)/i.test(assignment.position));
   const activeLead=leadAssignments.find(assignmentIsActive);

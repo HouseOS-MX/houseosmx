@@ -23,7 +23,7 @@ export interface RosterPerson{
 }
 
 export interface ScheduleAssignment{
-  id:string; date:string; function:ToolFunction; position:string; person:string; personId?:string; start:string; end:string; location:string; activityId?:string; notes?:string; status:ToolStatus;
+  id:string; date:string; function:ToolFunction; position:string; person:string; personId?:string; start:string; end:string; endDate?:string; location:string; activityId?:string; notes?:string; status:ToolStatus;
 }
 export interface SchedulePublication{weekStart:string;status:ToolStatus;publishedAt?:string;publishedBy?:string;}
 export type SpecialDateKind="HOLIDAY"|"CULTURAL"|"LOCAL_EVENT"|"DEMAND_PERIOD";

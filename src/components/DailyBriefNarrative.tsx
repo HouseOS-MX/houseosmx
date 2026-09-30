@@ -1,4 +1,5 @@
 "use client";
+import {scheduleTimeLabel} from "@/domain/schedule-roster";
 
 import {useEffect,useMemo,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
@@ -87,7 +88,7 @@ export function DailyBriefNarrative({mode="page",onClose}:{mode?:"page"|"modal";
  const coverageFunctions=["Front Desk","Cleaning","Activities","Bar","Night"] as const;
  const houseLead=roster.find(item=>item.function==="Management"||/house lead|manager on duty|house manager|\bmod\b/i.test(item.position));
  const rowsFor=(fn:string)=>roster.filter(item=>item.function===fn);
- const coverageText=(fn:string)=>rowsFor(fn).map(item=>`${item.person} · ${item.start}–${item.end}`).join(" / ");
+ const coverageText=(fn:string)=>rowsFor(fn).map(item=>`${item.person} · ${scheduleTimeLabel(item)}`).join(" / ");
  const missingCoverage=coverageFunctions.filter(fn=>rowsFor(fn).length===0);
  const commitments:Array<{label:string;owner:string;by:string}>=[];
  for(const guest of birthdayMoments){

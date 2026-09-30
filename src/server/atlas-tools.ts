@@ -1,3 +1,4 @@
+import {scheduleTouchesDate} from "@/domain/schedule-roster";
 import {apapacho} from "@/config/properties/apapacho";
 import {getSharedDocument} from "@/server/house-store";
 import {getRetainedControlQueue} from "@/server/control-engine";
@@ -122,7 +123,7 @@ export async function executeAtlasTool(name:string,args:Record<string,unknown>,o
     const query=clean(args.query).toLowerCase(),tools=object((await getSharedDocument("tools"))?.state),runtime=object((await getSharedDocument("house"))?.state);const calendar=capped(tools.calendarEvents,500).filter((row:any)=>clean(row?.id).toLowerCase()===query||clean(row?.title).toLowerCase().includes(query));const readiness=capped(runtime.eventItems,500).filter((row:any)=>clean(row?.id).toLowerCase()===query||clean(row?.title).toLowerCase().includes(query));return{calendar:calendar.slice(0,20),readiness:readiness.slice(0,30)};
   }
   if(name==="get_schedule"){
-    const date=clean(args.date),tools=object((await getSharedDocument("tools"))?.state);return capped(tools.scheduleAssignments,3000).filter((row:any)=>row?.date===date&&row?.status==="PUBLISHED");
+    const date=clean(args.date),tools=object((await getSharedDocument("tools"))?.state);return capped(tools.scheduleAssignments,3000).filter((row:any)=>row?.status==="PUBLISHED"&&scheduleTouchesDate(row,date));
   }
   if(name==="get_operational_history"){
     const entityType=clean(args.entity_type),entityId=clean(args.entity_id),limit=Math.max(1,Math.min(Number(args.limit)||40,100));return listOperationalEvents({entityType:entityType||undefined,entityId:entityId||undefined,limit});

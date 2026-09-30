@@ -1,4 +1,5 @@
 "use client";
+import {scheduleTouchesDate,scheduleActiveAt,scheduleHoursOnDate,scheduleTimeLabel} from "@/domain/schedule-roster";
 
 import {useEffect,useMemo,useState} from "react";
 import {Card,PageHeader} from "@/components/Primitives";
@@ -123,9 +124,9 @@ export default function OverviewPage(){
  if(!requirementSummary)houseReasons.push({label:"Requirement truth",title:"Canonical Requirement summary unavailable",detail:"House OS cannot establish the overall condition without the complete active Requirement population.",tone:"INFO"});
  if(!houseReasons.length)houseReasons.push({label:"Why the house is clear",title:"No material operating exception recorded",detail:"Connected House OS sources currently report no critical or watch condition requiring management intervention.",tone:"CLEAR"});
 
- const todayAssignments=tools.scheduleAssignments.filter(a=>a.date===operatingDate&&a.status==="PUBLISHED").sort((a,b)=>a.start.localeCompare(b.start));
+ const todayAssignments=tools.scheduleAssignments.filter(a=>scheduleTouchesDate(a,operatingDate)&&a.status==="PUBLISHED").sort((a,b)=>a.start.localeCompare(b.start));
  const nowParts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date()),nowMinutes=Number(nowParts.find(p=>p.type==="hour")?.value||0)*60+Number(nowParts.find(p=>p.type==="minute")?.value||0);
- const assignmentIsActive=(a:(typeof todayAssignments)[number])=>{const start=timeMinutes(a.start),end=timeMinutes(a.end);return end>start?nowMinutes>=start&&nowMinutes<end:nowMinutes>=start||nowMinutes<end};
+ const assignmentIsActive=(a:(typeof todayAssignments)[number])=>scheduleActiveAt(a,operatingDate,nowMinutes);
  const leadAssignments=todayAssignments.filter(a=>a.function==="Management"||/(manager on duty|duty manager|house lead|house manager)/i.test(a.position)),houseLead=leadAssignments.find(assignmentIsActive)||leadAssignments[0],coverageRows=coverageFunctions.map(fn=>{const rows=todayAssignments.filter(a=>a.function===fn);return{fn,rows,active:rows.filter(assignmentIsActive)}});
 
  const roomMap=useMemo(()=>apapacho.rooms.map(room=>{
@@ -188,4 +189,3 @@ export default function OverviewPage(){
  <div className={styles.sourceNote}><span>Sources · Cloudbeds PMS + Guest Intelligence + Daily Financial + Accounting + 14-day forecast + House OS readiness + House Schedule + House Calendar + Open-Meteo hourly rain + Parrot POS</span><span><a href="/operations/rooms">Rooms</a> · <a href="/operations/housekeeping">Housekeeping</a> · <a href="/operations/events">Events</a> · <a href="/tools/maintenance">Maintenance</a> · <a href="/operations/money">Money</a></span></div>
  </div></div>
 }
-

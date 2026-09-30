@@ -1,3 +1,4 @@
+import {scheduleTouchesDate} from "@/domain/schedule-roster";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {readDailyBriefSnapshot,refreshDailyBriefSnapshotFromFreshSources,type DailyBriefGuestData,type DailyBriefTurnover} from "@/server/daily-house-brief-snapshot";
 import {getCloudbedsBirthdayHorizon} from "@/server/cloudbeds-birthday-horizon";
@@ -99,7 +100,7 @@ function toolsState(value:unknown):Partial<ToolsState>{
 }
 
 function programmingFor(date:string,tools:Partial<ToolsState>):PublishedProgrammingItem[]{
- const events=(tools.calendarEvents??[]).filter((item:CalendarEvent)=>item.date===date&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start));
+ const events=(tools.calendarEvents??[]).filter((item:CalendarEvent)=>scheduleTouchesDate(item,date)&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start));
  const standards=tools.standards??[];
  return events.map(event=>{
   const standard=standards.find(row=>row.id===event.activityStandardId&&row.status==="PUBLISHED");
@@ -116,7 +117,7 @@ function programmingFor(date:string,tools:Partial<ToolsState>):PublishedProgramm
 }
 
 function coverageFor(date:string,tools:Partial<ToolsState>){
- return (tools.scheduleAssignments??[]).filter((item:ScheduleAssignment)=>item.date===date&&item.status==="PUBLISHED").sort((a,b)=>a.start.localeCompare(b.start)||a.function.localeCompare(b.function));
+ return (tools.scheduleAssignments??[]).filter((item:ScheduleAssignment)=>scheduleTouchesDate(item,date)&&item.status==="PUBLISHED").sort((a,b)=>a.start.localeCompare(b.start)||a.function.localeCompare(b.function));
 }
 
 async function exceptionsFor():Promise<PublishedException[]>{

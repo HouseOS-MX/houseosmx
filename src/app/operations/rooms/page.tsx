@@ -1,4 +1,5 @@
 "use client";
+import {scheduleTouchesDate,scheduleActiveAt,scheduleHoursOnDate,scheduleTimeLabel} from "@/domain/schedule-roster";
 
 import Link from "next/link";
 import {Fragment,useEffect,useMemo,useState} from "react";
@@ -42,10 +43,10 @@ export default function RoomsPage(){
   const blockedUnitIDs=useMemo(()=>openBedBlockUnitIds(state.guestCases),[state.guestCases]);
   const nowMinute=mexicoCityMinuteNow();
   const rosterDate=pms?.date||workQueue?.date||state.operatingDate;
-  const todayRoster=state.publishedRoster?.assignments.filter(a=>a.date===rosterDate)??[];
-  const activeNow=(a:(typeof todayRoster)[number])=>{const start=timeToMinute(a.start),end=timeToMinute(a.end);return start!==null&&end!==null&&nowMinute>=start&&nowMinute<end};
+  const todayRoster=state.publishedRoster?.assignments.filter(a=>scheduleTouchesDate(a,rosterDate))??[];
+  const activeNow=(a:(typeof todayRoster)[number])=>scheduleActiveAt(a,rosterDate,nowMinute);
   const activeBy=(fn:string)=>todayRoster.filter(a=>a.function===fn&&activeNow(a)).length;
-  const scheduledHours=(fn:string)=>todayRoster.filter(a=>a.function===fn).reduce((sum,a)=>{const start=timeToMinute(a.start),end=timeToMinute(a.end);return start!==null&&end!==null&&end>start?sum+(end-start)/60:sum},0);
+  const scheduledHours=(fn:string)=>todayRoster.filter(a=>a.function===fn).reduce((sum,a)=>sum+scheduleHoursOnDate(a,rosterDate),0);
 
   const turnoverItems=workQueue?.turnover??[];
   const arrivalItems=workQueue?.arrivalReadiness??[];
@@ -152,7 +153,7 @@ export default function RoomsPage(){
       </Card>
 
       <Card title="Published roster / operating truth" meta={state.publishedRoster?`published ${new Date(state.publishedRoster.publishedAt).toLocaleString()}`:"N/A · not published"} className="staffing-reference-card">
-        {todayRoster.length?<><table className="table"><thead><tr><th>Function</th><th>Window</th><th>Assigned</th></tr></thead><tbody>{todayRoster.map(a=><tr key={a.id}><td>{a.function}<br/><small>{a.position}</small></td><td>{a.start}–{a.end}</td><td>{a.person}</td></tr>)}</tbody></table><p className="policy">Roster values are House OS published data for {rosterDate}; they are not Cloudbeds data.</p></>:<p className="policy"><b>N/A — no published assignments for {rosterDate}.</b> House OS will not display a hard-coded staffing schedule.</p>}
+        {todayRoster.length?<><table className="table"><thead><tr><th>Function</th><th>Window</th><th>Assigned</th></tr></thead><tbody>{todayRoster.map(a=><tr key={a.id}><td>{a.function}<br/><small>{a.position}</small></td><td>{scheduleTimeLabel(a)}</td><td>{a.person}</td></tr>)}</tbody></table><p className="policy">Roster values are House OS published data for {rosterDate}; they are not Cloudbeds data.</p></>:<p className="policy"><b>N/A — no published assignments for {rosterDate}.</b> House OS will not display a hard-coded staffing schedule.</p>}
       </Card>
 
       <Card title="Room + bed truth" meta={pms?.counts.housekeepingAvailable?`${mappedUnits}/${pms.housekeeping.length} Cloudbeds units mapped · ${unmappedUnits} unresolved · ${blockedUnitIDs.size} physically blocked`:`N/A · Cloudbeds housekeeping required`} className="rooms-card">

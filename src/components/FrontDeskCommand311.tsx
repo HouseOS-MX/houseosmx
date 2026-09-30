@@ -1,4 +1,5 @@
 "use client";
+import {scheduleTouchesDate,scheduleActiveAt,scheduleHoursOnDate,scheduleTimeLabel} from "@/domain/schedule-roster";
 import {guestCaseEvidenceLabel} from "@/domain/no-show-presentation";
 
 import NoShowSourceContext from "@/components/NoShowSourceContext";
@@ -73,8 +74,8 @@ export default function FrontDeskCommand311(){
  useEffect(()=>{const c=new AbortController();fetch("https://api.open-meteo.com/v1/forecast?latitude=19.4326&longitude=-99.1332&current=temperature_2m,weather_code&daily=precipitation_probability_max,temperature_2m_max,temperature_2m_min&timezone=America%2FMexico_City&forecast_days=1",{signal:c.signal}).then(r=>{if(!r.ok)throw new Error("weather");return r.json()}).then(setWeather).catch(()=>{});return()=>c.abort()},[]);
 
  const nowMinute=currentMexicoMinute();
- const frontDeskAssignments=useMemo(()=>tools.scheduleAssignments.filter(a=>a.date===state.operatingDate&&a.status==="PUBLISHED"&&a.function==="Front Desk").sort((a,b)=>a.start.localeCompare(b.start)),[tools.scheduleAssignments,state.operatingDate]);
- const isActive=(a:(typeof frontDeskAssignments)[number])=>{const start=timeMinutes(a.start),end=timeMinutes(a.end);return end>start?nowMinute>=start&&nowMinute<end:nowMinute>=start||nowMinute<end};
+ const frontDeskAssignments=useMemo(()=>tools.scheduleAssignments.filter(a=>scheduleTouchesDate(a,state.operatingDate)&&a.status==="PUBLISHED"&&a.function==="Front Desk").sort((a,b)=>a.start.localeCompare(b.start)),[tools.scheduleAssignments,state.operatingDate]);
+ const isActive=(a:(typeof frontDeskAssignments)[number])=>scheduleActiveAt(a,state.operatingDate,nowMinute);
  const activeAssignments=frontDeskAssignments.filter(isActive);
  const leadAssignments=frontDeskAssignments.filter(a=>/(lead|manager|supervisor|head)/i.test(a.position));
  const deskLead=leadAssignments.find(isActive)||activeAssignments[0]||leadAssignments[0]||frontDeskAssignments[0]||null;
