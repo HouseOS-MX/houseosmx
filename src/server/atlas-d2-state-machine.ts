@@ -8,6 +8,21 @@ export type AtlasD2State=typeof atlasD2States[number];
 // Turn routing does not replace the persisted frozen-package lifecycle.
 export type AtlasD2PackageTurnMode="DISCUSSION"|"SAVE"|"ABANDON"|"NEW_ANALYSIS"|"OTHER";
 
+// Recognize only questions about saving the existing package, not new analysis
+// commands or unrelated uses of "save". Lifecycle/explicit-intent routing wins.
+export function isAtlasSaveReadyDiscussion(message:string):boolean{
+  const request=message.replace(/[‘’]/g,"'").replace(/\s+/g," ").trim();
+  const target="(?:this|it|this (?:analysis|package|candidate))";
+  const candidate="(?: as a learning candidate)?(?: for review)?";
+  return new RegExp(`^(?:please\\s+)?(?:`+
+    `(?:should|could|can) (?:we|I) save ${target}${candidate}|`+
+    `(?:can|could) ${target} be saved${candidate}|`+
+    `is ${target} ready to (?:be saved|save)${candidate}|`+
+    `what happens if (?:we|I) save ${target}${candidate}|`+
+    `what would saving ${target}${candidate} mean`+
+    `)[?.!]*$`,"i").test(request);
+}
+
 export function routeAtlasD2PackageTurn(input:{message:string;hasActivePackage:boolean;current:boolean;explicitSave:boolean;explicitAbandon:boolean;explicitPrivateMemory:boolean}):AtlasD2PackageTurnMode{
   if(!input.current)return "OTHER";
   if(input.explicitAbandon&&input.hasActivePackage)return "ABANDON";

@@ -5,7 +5,7 @@ import {atlasReplayToolDefinitions,atlasToolDefinitions,buildAtlasLearningCandid
 import {listAtlasMemories,listAtlasMessages,logAtlasTool} from "@/server/atlas-store";
 import {atlasOrdinaryClaimDisclosurePolicy,buildAtlasReasoningProvenance,deriveAtlasCausalDisclosureObligation,deriveAtlasClaimSupportEligibility,deriveAtlasDisclosureObligations,deriveAtlasRequiredFindings,detectAtlasReplayRequest,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasCausalDisclosureObligation,type AtlasGovernedReasoning,type AtlasPhysicsMode,type AtlasReasoningClaim,type AtlasReasoningProvenance,type AtlasRequiredFinding} from "@/domain/atlas-physics-reasoning";
 import {assertFrozenCandidatePackageCurrent,deriveCandidateActionEligibility,deriveRecommendedCandidateAction,hasExplicitLearningCandidateAbandonIntent,hasExplicitLearningCandidatePersistenceIntent,isLearningCandidateRequest,parseFrozenCandidatePackage,parseFrozenCandidatePackageLifecycle,type AtlasFrozenCandidatePackage,type AtlasFrozenCandidatePackageLifecycle} from "@/server/atlas-learning-candidates";
-import {routeAtlasD2PackageTurn,transitionAtlasD2State,type AtlasD2State} from "@/server/atlas-d2-state-machine";
+import {isAtlasSaveReadyDiscussion,routeAtlasD2PackageTurn,transitionAtlasD2State,type AtlasD2State} from "@/server/atlas-d2-state-machine";
 import {applyAtlasReasoningPatch,buildAtlasReasoningPatchPlan,buildAtlasReasoningPatchSchema,decodeAtlasReasoningPatch} from "@/server/atlas-reasoning-patch";
 import {atlasMaterialFailureDiagnostic} from "@/server/atlas-material-diagnostics";
 import {governedPhysicsReasoningBasis,type GovernedPhysicsSnapshot} from "@/server/governed-physics-snapshot";
@@ -501,6 +501,10 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
   let d2State:AtlasD2State=explicitLearningPersistenceIntent?"EXPLICIT_SAVE_INTENT":learningIntent?"CONTEXT_INSPECTION":physicsIntent?"GOVERNED_PHYSICS_RESOLUTION":"START";
   if(packageTurnMode==="DISCUSSION")d2State="FROZEN_PACKAGE_ACTIVE";
   if(packageTurnMode==="ABANDON"&&priorFrozenPackage)return{answer:"The validated Learning Candidate package was abandoned. Nothing was saved.",model:MODEL,mode:turn.mode,provenance:null,learningCandidatePackageLifecycle:{packageId:priorFrozenPackage.packageId,state:"ABANDONED",at:new Date().toISOString(),reason:"Explicit user abandonment"}} satisfies AtlasTurnResult;
+  if(packageTurnMode==="DISCUSSION"&&!explicitLearningPersistenceIntent&&priorFrozenPackage?.readiness==="SAVE_READY"&&isAtlasSaveReadyDiscussion(latestUser)){
+   assertSaveReadyPackage(priorFrozenPackage);
+   return{answer:`This analysis is ready to save as a ${priorFrozenPackage.recommendedCandidateAction} Learning Candidate. Nothing has been saved yet. To persist it for review, explicitly ask me to save it.`,model:MODEL,mode:turn.mode,provenance:null,learningCandidatePackage:priorFrozenPackage} satisfies AtlasTurnResult;
+  }
   if(explicitLearningPersistenceIntent&&!priorFrozenPackage)throw new Error("Learning Candidate persistence requires a preceding validated governed analysis package.");
   if(explicitLearningPersistenceIntent&&priorFrozenPackage){
    assertSaveReadyPackage(priorFrozenPackage);

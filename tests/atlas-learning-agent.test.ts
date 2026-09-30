@@ -174,8 +174,7 @@ describe("Atlas D2 conversational gate",()=>{
   expect(result.learningCandidatePackage).toEqual(pkg);expect(result.learningCandidatePackageLifecycle).toBeUndefined();
   expect(mocks.executeTool).not.toHaveBeenCalled();
   expect(mocks.reloadSnapshot).not.toHaveBeenCalled();
-  expect(requestBodies(provider)[0].tools).toEqual([]);
-  expect(requestBodies(provider)[0]).not.toHaveProperty("tool_choice");
+  expect(provider).not.toHaveBeenCalled();expect(mocks.getKey).not.toHaveBeenCalled();
  });
 
  it("runs the exact hosted ambiguous-turn regression and multi-turn discussion before saving the unchanged package",async()=>{
@@ -189,6 +188,7 @@ describe("Atlas D2 conversational gate",()=>{
    expect(result.learningCandidatePackage).toEqual(pkg);expect(result.learningCandidatePackageLifecycle).toBeUndefined();
    messages.push({role:"assistant",content:result.answer,context:buildAtlasAssistantContext(result)});
    expect(findActiveFrozenCandidatePackage(messages,"owner-d2","thread-d2")).toEqual(pkg);
+   if(question.startsWith("Should we save")||question==="What would saving this mean?")continue;
    const body=requestBodies(provider).at(-1)!;
    expect(body.tools).toEqual([]);expect(body).not.toHaveProperty("tool_choice");
    const packageInput=body.input.at(-1).content;
@@ -204,14 +204,14 @@ describe("Atlas D2 conversational gate",()=>{
   expect(mocks.executeTool.mock.calls[0][1]).toEqual({query:"",target_proposition_id:pkg.targetPropositionId,target_version_id:pkg.targetVersionId});
   expect(mocks.executeTool.mock.calls[1][3].learningCandidate.frozenPackage).toEqual(pkg);
   expect(mocks.reloadSnapshot).not.toHaveBeenCalled();
-  expect(provider).toHaveBeenCalledTimes(6);
+  expect(provider).toHaveBeenCalledTimes(3);
   messages.push({role:"assistant",content:saved.answer,context:buildAtlasAssistantContext(saved)},{role:"user",content:"Save this as a Learning Candidate for review.",context:{}});
   await expect(runAtlasTurn(input)).rejects.toThrow("preceding validated governed analysis package");
-  expect(provider).toHaveBeenCalledTimes(6);expect(mocks.executeTool).toHaveBeenCalledTimes(2);
+  expect(provider).toHaveBeenCalledTimes(3);expect(mocks.executeTool).toHaveBeenCalledTimes(2);
  });
 
  it("rejects the hosted model's inspection call during active-package discussion before any retrieval",async()=>{
-  mocks.listMessages.mockResolvedValue([{role:"assistant",content:"Validated analysis.",context:{learningCandidatePackage:frozenPackage()}},{role:"user",content:"Should we save this as a Learning Candidate?",context:{}}]);
+  mocks.listMessages.mockResolvedValue([{role:"assistant",content:"Validated analysis.",context:{learningCandidatePackage:frozenPackage()}},{role:"user",content:"Why would this be a challenge?",context:{}}]);
   const provider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","hosted-illegal-reentry",{query:"Comparable night pace"}));
   vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
   await expect(runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true})).rejects.toThrow("was not exposed");
