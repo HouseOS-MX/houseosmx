@@ -19,3 +19,16 @@ it("shows complete publish blockers and disables publish on persisted invalid da
 it("disables empty-week publish while explaining the missing coverage policy",()=>{expect(button("Publish this week").props.disabled).toBe(true);expect(text(view.root.findByProps({"aria-label":"Publish validation"}))).toMatch(/Coverage standard required from Mario/)});
 it("does not expose write actions without scheduling authority",async()=>{mocks.permissions=["TOOLS_SCHEDULE"];await act(async()=>view.update(createElement(SchedulePage)));expect(button("FD AM").props.disabled).toBe(true);expect(button("Copy previous week").props.disabled).toBe(true);expect(button("Publish this week")).toBeUndefined()});
 it("opens an overnight carry-in in its source week for editing",async()=>{mocks.rows=[{id:"carry",date:"2026-09-20",endDate:"2026-09-21",function:"Front Desk",position:"Reception",person:"Test Worker",personId:"p1",start:"21:00",end:"07:00",location:"Apapacho",status:"PUBLISHED"}];await act(async()=>view.update(createElement(SchedulePage)));const bar=view.root.findAllByProps({role:"button"})[0];expect(bar.props["aria-label"]).toMatch(/\+1 day/);await act(async()=>bar.props.onClick());const date=view.root.findAllByType("input").find(node=>node.props.type==="date")!;expect(date.props.min).toBe("2026-09-14");expect(date.props.value).toBe("2026-09-20");expect(view.root.findAllByProps({role:"alert"}).map(text).join(" ")).not.toMatch(/outside the selected week/)});
+it("does not report a successful optimistic creation as self-overlap while saving",async()=>{
+ let finishSave!:()=>void;const pendingSave=new Promise<void>(resolve=>{finishSave=resolve});
+ mocks.add.mockImplementation(row=>{mocks.rows=[{...row,id:"canonical-new"}];return pendingSave});
+ await act(async()=>button("+ Add assignment").props.onClick());
+ const dialog=view.root.findByProps({role:"dialog"});
+ await act(async()=>dialog.findAllByType("select")[1].props.onChange({target:{value:"p1"}}));
+ await act(async()=>{button("Save assignment").props.onClick();await Promise.resolve();view.update(createElement(SchedulePage))});
+ expect(button("Saving…").props.disabled).toBe(true);
+ expect(view.root.findAllByProps({role:"alert"}).map(text).join(" ")).not.toMatch(/overlaps/);
+ await act(async()=>{finishSave();await pendingSave});
+ expect(view.root.findAllByProps({role:"dialog"})).toHaveLength(0);
+ expect(view.root.findAllByProps({role:"status"}).map(text).join(" ")).toMatch(/Assignment added/);
+});

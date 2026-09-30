@@ -56,7 +56,7 @@ export default function SchedulePage(){
  const publication=state.schedulePublications?.[weekStart];
  const derivedStatus:ToolStatus=publication?.status||(assignments.length&&assignments.every(row=>row.status==="PUBLISHED")?"PUBLISHED":"DRAFT");
  const validation=useMemo(()=>validateScheduleWeek(state.scheduleAssignments,state.people,weekStart),[state.scheduleAssignments,state.people,weekStart]);
- const integrity=validation.blockers,editorIssues=editor?validateScheduleCandidate(state.scheduleAssignments,state.people,weekStart,canonicalScheduleAssignment(editor)):[];
+ const integrity=validation.blockers,editorIssues=editor&&!busy?validateScheduleCandidate(state.scheduleAssignments,state.people,weekStart,canonicalScheduleAssignment(editor)):[];
  const frontDeskPeople=peopleForDepartment(state.people,"Front Desk");
  const canEdit=Boolean(profile&&hasPermission(profile,"SHIFT_EDIT")),canCreate=Boolean(profile&&hasPermission(profile,"SHIFT_CREATE")),canDelete=Boolean(profile&&hasPermission(profile,"SHIFT_DELETE")),canPublish=Boolean(profile&&hasPermission(profile,"SCHEDULE_PUBLISH"));
  const changeWeek=(days:number)=>{setWeekStart(addScheduleDays(weekStart,days));setQuickDate(addScheduleDays(weekStart,days));setEditor(null);setNotice("");setPreview(null);};
