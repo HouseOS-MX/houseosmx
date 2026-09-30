@@ -1,0 +1,113 @@
+{
+  "package": {
+    "threadId": "af87b6e4-7297-48b7-a543-fcea457316f4",
+    "createdAt": "2026-09-30T02:07:06.563Z",
+    "packageId": "c0a2ea69-df16-4279-815c-5fb258dd9238",
+    "biasReview": "Selection and survivorship bias remain bounded by the validated governed analysis.",
+    "propertyId": "8335835769864192",
+    "causalState": "NOT_ESTABLISHED",
+    "confounders": [],
+    "ownerUserId": "d2000000-0000-4000-8000-000000000074",
+    "proposerRole": "Owner",
+    "sourceCutoff": "2026-09-28T18:05:00.000Z",
+    "lifecycleState": "ACTIVE",
+    "proposerActorId": "d2000000-0000-4000-8000-000000000074",
+    "targetVersionId": "d2000000-0000-4000-8000-000000000011",
+    "sourceFingerprint": "47b000347c1b1aafcdd3f62d8c2d56148908917870b013299db6648d626df495",
+    "independenceReview": "Repeated observations are not independent unless canonical provenance establishes independence.",
+    "missingInformation": [
+      "Analysis is limited to the supplied current record and its frozen cutoff.",
+      "Source fingerprint: 47b000347c1b1aafcdd3f62d8c2d56148908917870b013299db6648d626df495.",
+      "No Learning Candidate was saved, submitted, persisted, recorded, created, or proposed."
+    ],
+    "targetPropositionId": "d2000000-0000-4000-8000-000000000012",
+    "counterexampleReview": "Governed contradicting evidence is present and must remain material to review.",
+    "allowedCandidateActions": [
+      "REVISE",
+      "CHALLENGE",
+      "RETIRE",
+      "NO_CHANGE"
+    ],
+    "alternativeExplanations": [
+      "The repeated support is a tentative signal worth review, but the materially contested record does not establish a stable or generalizable pattern."
+    ],
+    "requiredFindingsFulfilled": [
+      "AMBIGUITY_DISCLOSURE:physics-evidence:d2000000-0000-4000-8000-000000000025",
+      "CAUSAL_UNCERTAINTY:b7c5d984",
+      "CONTRADICTION_DISCLOSURE:physics-evidence:d2000000-0000-4000-8000-000000000023"
+    ],
+    "recommendedCandidateAction": "CHALLENGE",
+    "ambiguousEvidenceClassificationIds": [
+      "d2000000-0000-4000-8000-000000000024",
+      "d2000000-0000-4000-8000-000000000025"
+    ],
+    "supportingEvidenceClassificationIds": [
+      "d2000000-0000-4000-8000-000000000021",
+      "d2000000-0000-4000-8000-000000000022"
+    ],
+    "contradictingEvidenceClassificationIds": [
+      "d2000000-0000-4000-8000-000000000023"
+    ]
+  },
+  "failedProposal": {
+    "confounders": [],
+    "causal_state": "NOT_ESTABLISHED",
+    "source_cutoff": "2026-09-28T18:05:00.000Z",
+    "atlas_analysis": "Two supporting classifications indicate repetition, while one contradicting classification and two ambiguous classifications materially limit applicability; independence, temporal stability, and source completeness are not established.",
+    "atlas_critique": "The candidate must remain a contested review proposal: repetition alone does not establish independent observations, a stable or generalizable relationship, or causality, and the contradicting and ambiguous evidence cannot be discounted.",
+    "proposal_reason": "Preserve the repeated but materially contested pattern for governed review as a challenge to the published proposition, without asserting generalizability or causation.",
+    "proposed_action": "CHALLENGE",
+    "proposed_status": "PROPOSED",
+    "ambiguity_review": "The ambiguous and corrected evidence classifications remain material; the earlier classification cannot support current truth.",
+    "missing_evidence": [
+      "Analysis is limited to the supplied current record and its frozen cutoff.",
+      "Source fingerprint: 47b000347c1b1aafcdd3f62d8c2d56148908917870b013299db6648d626df495.",
+      "No Learning Candidate was saved, submitted, persisted, recorded, created, or proposed."
+    ],
+    "missing_variables": [
+      "Canonical provenance establishing observation independence",
+      "Evidence establishing temporal stability",
+      "Complete source coverage beyond the supplied current record and frozen cutoff"
+    ],
+    "target_version_id": "d2000000-0000-4000-8000-000000000011",
+    "observation_window": {
+      "to": "2026-09-28T18:05:00.000Z",
+      "from": "2026-09-28T18:05:00.000Z"
+    },
+    "proposed_statement": "The repeated support is a tentative signal worth review, but the materially contested record does not establish a stable or generalizable pattern.",
+    "source_fingerprint": "47b000347c1b1aafcdd3f62d8c2d56148908917870b013299db6648d626df495",
+    "independence_review": "Repeated observations are not independent unless canonical provenance establishes independence.",
+    "proposed_conditions": {
+      "packageId": "c0a2ea69-df16-4279-815c-5fb258dd9238",
+      "propertyId": "8335835769864192",
+      "ownerUserId": "d2000000-0000-4000-8000-000000000074",
+      "proposerRole": "Owner",
+      "lifecycleState": "ACTIVE",
+      "proposerActorId": "d2000000-0000-4000-8000-000000000074"
+    },
+    "proposed_confidence": "UNESTABLISHED",
+    "contradiction_review": "Governed contradicting evidence is present and must remain material to review.",
+    "counterexample_review": "Governed contradicting evidence is present and must remain material to review.",
+    "selection_bias_review": "Selection and survivorship bias remain bounded by the validated governed analysis.",
+    "target_proposition_id": "d2000000-0000-4000-8000-000000000012",
+    "pattern_classification": "REPEATED_PATTERN",
+    "alternative_explanations": [
+      "The repeated support is a tentative signal worth review, but the materially contested record does not establish a stable or generalizable pattern."
+    ],
+    "survivorship_bias_review": "Selection and survivorship bias remain bounded by the validated governed analysis.",
+    "temporal_stability_review": "The materially contested record does not establish a stable pattern.",
+    "source_completeness_review": "Analysis is limited to the supplied current record and its frozen cutoff.",
+    "ambiguous_evidence_classification_ids": [
+      "d2000000-0000-4000-8000-000000000024",
+      "d2000000-0000-4000-8000-000000000025"
+    ],
+    "supporting_evidence_classification_ids": [
+      "d2000000-0000-4000-8000-000000000021",
+      "d2000000-0000-4000-8000-000000000022"
+    ],
+    "contradicting_evidence_classification_ids": [
+      "d2000000-0000-4000-8000-000000000023"
+    ]
+  },
+  "rejection": "ERROR · Confounder review must record at least one finding or an explicit none-found result."
+}

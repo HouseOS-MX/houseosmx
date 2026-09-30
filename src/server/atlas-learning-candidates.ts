@@ -1,9 +1,10 @@
 import "server-only";
-import {openPhysicsLearningStates,type PhysicsLearningAction,type PhysicsLearningCausalState,type PhysicsLearningEvidenceReference,type PhysicsLearningPatternClass} from "@/domain/house-physics-learning";
+import {assertPersistableCandidate,candidateToPersistableInput,normalizeCandidateReviews,sealPersistableCandidate,type PersistableLearningCandidate} from "@/server/atlas-candidate-contract";
+import {openPhysicsLearningStates,stablePhysicsLearningValue,type PhysicsLearningAction,type PhysicsLearningCausalState,type PhysicsLearningEvidenceReference,type PhysicsLearningPatternClass} from "@/domain/house-physics-learning";
 import type {PhysicsActor,PhysicsConfidence,PhysicsStatus} from "@/domain/house-physics";
-import {createLearningCandidate,listLearningCandidates,physicsLearningCandidateFingerprint,type NewPhysicsLearningCandidateInput} from "@/server/house-physics-learning-store";
+import {createLearningCandidate,listLearningCandidates,physicsLearningCandidateFingerprint,validateLearningCandidateForPersistence,type NewPhysicsLearningCandidateInput} from "@/server/house-physics-learning-store";
 import {listPhysicsRegistry} from "@/server/house-physics-store";
-import {atlasCausalDisclosureContract,deriveAtlasClaimSupportEligibility,deriveAtlasDisclosureObligations,type AtlasBoundedClaim} from "@/domain/atlas-physics-reasoning";
+import {atlasCausalDisclosureContract,deriveAtlasClaimSupportEligibility,deriveAtlasDisclosureObligations,type AtlasBoundedClaim,type AtlasGovernedReasoning} from "@/domain/atlas-physics-reasoning";
 import {governedPhysicsSourceView,governedPhysicsSourceFingerprint} from "@/server/governed-physics-snapshot";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -26,6 +27,7 @@ export type AtlasFrozenCandidatePackageLifecycleState="ACTIVE"|"CONSUMED"|"ABAND
 export type AtlasFrozenCandidatePackageLifecycle={packageId:string;state:Exclude<AtlasFrozenCandidatePackageLifecycleState,"ACTIVE">;at:string;reason:string};
 export type AtlasFrozenCandidatePackage={
  packageId:string;ownerUserId:string;threadId:string;createdAt:string;lifecycleState:"ACTIVE";
+ readiness?:"ANALYSIS_ACTIVE"|"SAVE_READY";saveBlockedReason?:string;persistableCandidate?:PersistableLearningCandidate;
  propertyId:string;targetPropositionId:string|null;targetVersionId:string|null;recommendedCandidateAction:PhysicsLearningAction;allowedCandidateActions:PhysicsLearningAction[];
  supportingEvidenceClassificationIds:string[];contradictingEvidenceClassificationIds:string[];ambiguousEvidenceClassificationIds:string[];
  missingInformation:string[];counterexampleReview:string;alternativeExplanations:string[];confounders:string[];biasReview:string;independenceReview:string;
@@ -88,6 +90,8 @@ export function parseFrozenCandidatePackage(value:unknown):AtlasFrozenCandidateP
  for(const field of["supportingEvidenceClassificationIds","contradictingEvidenceClassificationIds","ambiguousEvidenceClassificationIds","missingInformation","alternativeExplanations","confounders","requiredFindingsFulfilled"] as const)if(!stringArray(row[field]))return null;
  for(const field of["counterexampleReview","biasReview","independenceReview","sourceCutoff","sourceFingerprint","proposerActorId","proposerRole"] as const)if(typeof row[field]!=="string"||!row[field].trim())return null;
  if(!causalStates.includes(row.causalState as PhysicsLearningCausalState)||!Number.isFinite(Date.parse(row.sourceCutoff as string)))return null;
+ if(row.readiness!==undefined&&row.readiness!=="ANALYSIS_ACTIVE"&&row.readiness!=="SAVE_READY")return null;
+ if(row.readiness==="SAVE_READY"){try{assertSaveReadyPackage(row as unknown as AtlasFrozenCandidatePackage)}catch{return null}}
  return row as unknown as AtlasFrozenCandidatePackage;
 }
 
@@ -160,7 +164,7 @@ function materiallyDifferentEvidence(candidate:{supportingEvidenceReferences:Phy
  return ids(candidate.supportingEvidenceReferences)!==ids(input.supportingEvidenceReferences)||ids(candidate.contradictingEvidenceReferences)!==ids(input.contradictingEvidenceReferences)||ids(candidate.ambiguousEvidenceReferences)!==ids(input.ambiguousEvidenceReferences);
 }
 
-export async function proposePhysicsLearningCandidateFromAtlas(args:Record<string,unknown>,context:AtlasLearningCandidateContext){
+export function buildAtlasLearningCandidateInput(args:Record<string,unknown>,context:AtlasLearningCandidateContext):NewPhysicsLearningCandidateInput{
  if(!context.explicitPersistenceIntent)throw new Error("Learning Candidate persistence requires explicit user intent.");
  if(!context.governedContextPersistenceEligible)throw new Error("Learning Candidate persistence requires a complete governed evidence context.");
  if(!context.canPropose)throw new Error("Permission required: PHYSICS_PROPOSE.");
@@ -201,6 +205,66 @@ export async function proposePhysicsLearningCandidateFromAtlas(args:Record<strin
   causalState:enumValue(args.causal_state,causalStates,"Causal state") as PhysicsLearningCausalState,proposalReason:required(args.proposal_reason,"Proposal reason"),proposerType:"ATLAS_ANALYSIS",proposerActorId:context.actor.id,
   atlasAnalysis,atlasCritique:[critic,`Contradiction review: ${contradictionReview}`,`Ambiguity review: ${ambiguityReview}`,`Observation-independence review: ${independenceReview}`].join("\n"),reviewState:"PROPOSED",actor:context.actor,
  };
+ return input;
+}
+
+export function assertSaveReadyPackage(frozen:AtlasFrozenCandidatePackage){
+ if(frozen.readiness!=="SAVE_READY")throw new Error("Learning Candidate analysis is not SAVE_READY; required reviews must be completed before Save.");
+ assertPersistableCandidate(frozen.persistableCandidate);
+ const candidate=frozen.persistableCandidate.candidate;
+ if(frozen.requiredFindingsFulfilled.slice().sort().join("|")!==frozen.persistableCandidate.validatedAnalysis.requiredFindings.map(finding=>finding.obligationId).sort().join("|"))throw new Error("Learning Candidate SAVE_READY finding provenance changed.");
+ if(candidate.propertyId!==frozen.propertyId||candidate.proposedAction!==frozen.recommendedCandidateAction||!frozen.allowedCandidateActions.includes(candidate.proposedAction)||candidate.targetPropositionId!==frozen.targetPropositionId||candidate.targetVersionId!==frozen.targetVersionId||candidate.sourceCutoff!==frozen.sourceCutoff||candidate.sourceFingerprint!==frozen.sourceFingerprint||candidate.createdBy!==frozen.proposerActorId||candidate.createdByRole!==frozen.proposerRole||candidate.causalState!==frozen.causalState)throw new Error("Learning Candidate SAVE_READY scope changed.");
+ const same=(refs:PhysicsLearningEvidenceReference[],ids:string[])=>refs.map(ref=>ref.classificationId).sort().join("|")===ids.slice().sort().join("|");
+ if(!same(candidate.supportingEvidenceReferences,frozen.supportingEvidenceClassificationIds)||!same(candidate.contradictingEvidenceReferences,frozen.contradictingEvidenceClassificationIds)||!same(candidate.ambiguousEvidenceReferences,frozen.ambiguousEvidenceClassificationIds))throw new Error("Learning Candidate SAVE_READY evidence changed.");
+}
+
+export async function prepareSaveReadyPackage(frozen:AtlasFrozenCandidatePackage,reasoning:AtlasGovernedReasoning,reviewValue:unknown,context:Record<string,unknown>,actor:PhysicsActor,onDryValidation?:()=>void):Promise<AtlasFrozenCandidatePackage>{
+ try{
+  required(actor.id,"Proposer identity");required(actor.name,"Proposer name");required(actor.role,"Proposer role");
+  if(reasoning.causality==="ESTABLISHED")throw new Error("Learning Candidate causality cannot be established.");
+  if(reasoning.causality!==frozen.causalState||context.propertyId!==frozen.propertyId||context.resolvedPropositionId!==frozen.targetPropositionId||context.resolvedVersionId!==frozen.targetVersionId||context.sourceCutoff!==frozen.sourceCutoff||context.sourceFingerprint!==frozen.sourceFingerprint)throw new Error("Candidate normalization source binding changed.");
+  const {reviews,text}=normalizeCandidateReviews(reviewValue,reasoning);
+  if(frozen.contradictingEvidenceClassificationIds.length&&reviews.counterexamples.status==="NONE_FOUND")throw new Error("Counterexample review cannot report NONE_FOUND while governed contradiction is present.");
+  const rows=Array.isArray(context.publishedPhysics)?context.publishedPhysics.map(object):[],current=object(rows[0]?.current);
+  const evidenceRows=rows.flatMap(row=>Array.isArray(row.evidence)?row.evidence.map(object):[]);
+  const dates=evidenceRows.map(item=>item.classifiedAt).filter((date):date is string=>typeof date==="string"&&Number.isFinite(Date.parse(date)));
+  const supportingSources=new Set(evidenceRows.filter(item=>item.relation==="SUPPORTS"&&item.active===true&&item.usableAsCurrentFact===true&&typeof item.evidenceId==="string").map(item=>item.evidenceId));
+  if(!dates.length)throw new Error("Canonical evidence observation window is unavailable.");
+  const review=(domain:keyof typeof text)=>text[domain].join("\n");
+  const finding=(type:string)=>reasoning.requiredFindings.filter(item=>item.obligationId.includes(type)).map(item=>item.statement).join("\n")||`No ${type} obligation exists in the bounded governed input.`;
+  const payload:Record<string,unknown>={proposed_action:frozen.recommendedCandidateAction,target_proposition_id:frozen.targetPropositionId,target_version_id:frozen.targetVersionId,
+   proposed_statement:reasoning.summary,proposed_conditions:object(current.conditions),proposed_confidence:null,proposed_status:null,
+   source_cutoff:frozen.sourceCutoff,source_fingerprint:frozen.sourceFingerprint,
+   // This is the canonical classification window, not an assertion of independent operational observations.
+   observation_window:{from:new Date(Math.min(...dates.map(date=>Date.parse(date)))).toISOString(),to:new Date(Math.max(...dates.map(date=>Date.parse(date)))).toISOString()},pattern_classification:supportingSources.size>1?"REPEATED_PATTERN":"ONE_EVENT",
+   supporting_evidence_classification_ids:frozen.supportingEvidenceClassificationIds,contradicting_evidence_classification_ids:frozen.contradictingEvidenceClassificationIds,ambiguous_evidence_classification_ids:frozen.ambiguousEvidenceClassificationIds,
+   missing_evidence:text.missingEvidence,alternative_explanations:text.alternatives,confounders:text.confounders,missing_variables:text.missingVariables,
+   counterexample_review:review("counterexamples"),selection_bias_review:review("selectionBias"),survivorship_bias_review:review("survivorshipBias"),temporal_stability_review:review("temporalStability"),source_completeness_review:review("sourceCompleteness"),independence_review:review("independence"),
+   contradiction_review:finding("CONTRADICTION_DISCLOSURE"),ambiguity_review:finding("AMBIGUITY_DISCLOSURE"),causal_state:frozen.causalState,proposal_reason:reasoning.summary,atlas_analysis:reasoning.summary,atlas_critique:reasoning.requiredFindings.map(item=>item.statement).concat(reasoning.limitations).join("\n")||reasoning.summary};
+  const input=buildAtlasLearningCandidateInput(payload,{actor,canPropose:true,explicitPersistenceIntent:true,contextInspected:true,governedContextPersistenceEligible:true,sourceCutoff:frozen.sourceCutoff,sourceFingerprint:frozen.sourceFingerprint});
+  input.id=crypto.randomUUID();input.at=frozen.createdAt;
+  onDryValidation?.();
+  const candidate=await validateLearningCandidateForPersistence(input);
+  const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+  for(const id of [candidate.id,candidate.targetPropositionId,candidate.targetVersionId,...candidate.supportingEvidenceReferences.map(ref=>ref.classificationId),...candidate.contradictingEvidenceReferences.map(ref=>ref.classificationId),...candidate.ambiguousEvidenceReferences.map(ref=>ref.classificationId)].filter((id):id is string=>id!==null))if(!uuid.test(id))throw new Error("Candidate canonical identifiers must satisfy the persisted UUID type.");
+  const ready={...frozen,missingInformation:candidate.missingEvidence,alternativeExplanations:candidate.alternativeExplanations,confounders:candidate.confounders,counterexampleReview:candidate.counterexampleReview,biasReview:[candidate.selectionBiasReview,candidate.survivorshipBiasReview].join("\n"),independenceReview:review("independence"),readiness:"SAVE_READY" as const,persistableCandidate:sealPersistableCandidate({input:candidateToPersistableInput(candidate),candidate,proposalPayload:payload,reviews,validatedAnalysis:reasoning})};
+  assertSaveReadyPackage(ready);
+  return ready;
+ }catch(error){return{...frozen,readiness:"ANALYSIS_ACTIVE",saveBlockedReason:error instanceof Error?error.message:"Candidate dry validation failed."}}
+}
+
+export async function proposePhysicsLearningCandidateFromAtlas(args:Record<string,unknown>,context:AtlasLearningCandidateContext){
+ const frozen=(context as AtlasLearningCandidateContext&{frozenPackage?:AtlasFrozenCandidatePackage|null}).frozenPackage;
+ let input:NewPhysicsLearningCandidateInput;
+ if(frozen?.readiness==="SAVE_READY"){
+  assertSaveReadyPackage(frozen);
+  const ready=frozen.persistableCandidate!;
+  if(!context.explicitPersistenceIntent||!context.canPropose||!context.contextInspected||!context.governedContextPersistenceEligible)throw new Error("Learning Candidate persistence authority/context is unavailable.");
+  if(context.sourceCutoff!==frozen.sourceCutoff||context.sourceFingerprint!==frozen.sourceFingerprint||context.actor.id!==ready.input.actor.id||context.actor.name!==ready.input.actor.name||context.actor.role!==ready.input.actor.role||stablePhysicsLearningValue(args)!==stablePhysicsLearningValue(ready.proposalPayload))throw new Error("Learning Candidate frozen persistence payload or authority changed.");
+  input=ready.input;
+  const checked=await validateLearningCandidateForPersistence(input);
+  if(stablePhysicsLearningValue(checked)!==stablePhysicsLearningValue(ready.candidate))throw new Error("Learning Candidate D1 validation changed the frozen payload.");
+ }else if(frozen){throw new Error("Learning Candidate analysis is not SAVE_READY.")}else input=buildAtlasLearningCandidateInput(args,context);
  const candidateFingerprint=physicsLearningCandidateFingerprint((({actor:_,...value})=>value)(input));
  const existing=(await listLearningCandidates(PROPERTY_ID)).find(candidate=>candidate.candidateFingerprint===candidateFingerprint&&openPhysicsLearningStates.has(candidate.reviewState));
  if(existing)return{created:false,duplicate:true,existingCandidate:{id:existing.id,reviewState:existing.reviewState,proposedAction:existing.proposedAction,targetPropositionId:existing.targetPropositionId,targetVersionId:existing.targetVersionId},materialEvidenceChange:materiallyDifferentEvidence(existing,{supportingEvidenceReferences:input.supportingEvidenceReferences||[],contradictingEvidenceReferences:input.contradictingEvidenceReferences||[],ambiguousEvidenceReferences:input.ambiguousEvidenceReferences||[]}),message:"An equivalent open Learning Candidate already exists. House Physics is unchanged."};

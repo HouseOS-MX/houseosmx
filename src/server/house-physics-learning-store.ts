@@ -40,10 +40,15 @@ async function validateTarget(propertyId:string,input:Pick<CreatePhysicsLearning
 function memoryEvent(candidate:PhysicsLearningCandidate,prior:PhysicsLearningState|null,actor:PhysicsActor,rationale:string):PhysicsLearningCandidateEvent{return{id:crypto.randomUUID(),candidateId:candidate.id,propertyId:candidate.propertyId,eventType:candidateEventType(prior,candidate.reviewState),priorState:prior,resultingState:candidate.reviewState,actorId:actor.id,actorName:actor.name,actorRole:actor.role,occurredAt:prior?candidate.reviewedAt!:candidate.createdAt,rationale,metadata:{sourceCutoff:candidate.sourceCutoff,sourceFingerprint:candidate.sourceFingerprint,targetPropositionId:candidate.targetPropositionId,targetVersionId:candidate.targetVersionId}}}
 
 export type NewPhysicsLearningCandidateInput=Omit<CreatePhysicsLearningCandidateInput,"candidateFingerprint">;
-export async function createLearningCandidate(input:NewPhysicsLearningCandidateInput){
+// Read-only business-contract validation. Persistence uses this exact path too.
+export async function validateLearningCandidateForPersistence(input:NewPhysicsLearningCandidateInput){
  const {actor,...identityInput}=input,candidateFingerprint=physicsLearningCandidateFingerprint(identityInput),candidate=createPhysicsLearningCandidate({...input,candidateFingerprint});
  await validateTarget(candidate.propertyId,input);
  await validateCanonicalReferences(candidate.propertyId,[...candidate.supportingEvidenceReferences,...candidate.contradictingEvidenceReferences,...candidate.ambiguousEvidenceReferences]);
+ return candidate;
+}
+export async function createLearningCandidate(input:NewPhysicsLearningCandidateInput){
+ const candidate=await validateLearningCandidateForPersistence(input),actor=input.actor;
  if(!config()){
   if(memory().candidates.some(item=>item.propertyId===candidate.propertyId&&item.candidateFingerprint===candidate.candidateFingerprint&&openPhysicsLearningStates.has(item.reviewState)))throw new Error("An equivalent open learning candidate already exists.");
   memory().candidates.push(candidate);memory().events.push(memoryEvent(candidate,null,actor,candidate.proposalReason));return candidate;
