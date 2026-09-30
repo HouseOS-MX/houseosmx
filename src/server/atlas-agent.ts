@@ -3,7 +3,7 @@ import {atlasReplayToolDefinitions,atlasToolDefinitions,buildAtlasLearningCandid
 import {listAtlasMemories,listAtlasMessages,logAtlasTool} from "@/server/atlas-store";
 import {atlasOrdinaryClaimDisclosurePolicy,buildAtlasReasoningProvenance,deriveAtlasCausalDisclosureObligation,deriveAtlasClaimSupportEligibility,deriveAtlasDisclosureObligations,deriveAtlasRequiredFindings,detectAtlasReplayRequest,renderAtlasGovernedReasoning,validateAtlasGovernedReasoning,type AtlasBoundedClaim,type AtlasCausalDisclosureObligation,type AtlasGovernedReasoning,type AtlasPhysicsMode,type AtlasReasoningClaim,type AtlasReasoningProvenance,type AtlasRequiredFinding} from "@/domain/atlas-physics-reasoning";
 import {assertFrozenCandidatePackageCurrent,deriveCandidateActionEligibility,deriveRecommendedCandidateAction,hasExplicitLearningCandidateAbandonIntent,hasExplicitLearningCandidatePersistenceIntent,isLearningCandidateRequest,parseFrozenCandidatePackage,parseFrozenCandidatePackageLifecycle,type AtlasFrozenCandidatePackage,type AtlasFrozenCandidatePackageLifecycle} from "@/server/atlas-learning-candidates";
-import {transitionAtlasD2State,type AtlasD2State} from "@/server/atlas-d2-state-machine";
+import {routeAtlasD2PackageTurn,transitionAtlasD2State,type AtlasD2State} from "@/server/atlas-d2-state-machine";
 import {applyAtlasReasoningPatch,buildAtlasReasoningPatchPlan,buildAtlasReasoningPatchSchema,decodeAtlasReasoningPatch} from "@/server/atlas-reasoning-patch";
 import {atlasMaterialFailureDiagnostic} from "@/server/atlas-material-diagnostics";
 import {governedPhysicsReasoningBasis,type GovernedPhysicsSnapshot} from "@/server/governed-physics-snapshot";
@@ -485,14 +485,18 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
   const running:unknown[]=selectAtlasTurnMessages(messages,turn);
   const boundedClaims:AtlasBoundedClaim[]=[];
   const physicsIntent=turn.mode==="REPLAY"||/\b(?:house physics|physics proposition|physics evidence|physics registry)\b/i.test(latestUser);
-  const learningIntent=turn.mode==="CURRENT"&&isLearningCandidateRequest(latestUser);
-  const explicitLearningPersistenceIntent=learningIntent&&hasExplicitLearningCandidatePersistenceIntent(latestUser);
+  const initialLearningIntent=turn.mode==="CURRENT"&&isLearningCandidateRequest(latestUser);
+  const explicitLearningPersistenceIntent=initialLearningIntent&&hasExplicitLearningCandidatePersistenceIntent(latestUser);
   const explicitLearningAbandonIntent=turn.mode==="CURRENT"&&hasExplicitLearningCandidateAbandonIntent(latestUser);
   const explicitPrivateMemoryIntent=turn.mode==="CURRENT"&&hasExplicitPrivateMemoryIntent(latestUser);
   const priorFrozenPackage=findActiveFrozenCandidatePackage(threadMessages,input.owner.id,input.threadId);
+  const packageTurnMode=routeAtlasD2PackageTurn({message:latestUser,hasActivePackage:Boolean(priorFrozenPackage),current:turn.mode==="CURRENT",explicitSave:explicitLearningPersistenceIntent,explicitAbandon:explicitLearningAbandonIntent,explicitPrivateMemory:explicitPrivateMemoryIntent});
+  const learningIntent=initialLearningIntent||packageTurnMode==="NEW_ANALYSIS";
+  const savePackage=explicitLearningPersistenceIntent?priorFrozenPackage:null;
+  const supersededPackageLifecycle=():AtlasFrozenCandidatePackageLifecycle|undefined=>packageTurnMode==="NEW_ANALYSIS"&&priorFrozenPackage?{packageId:priorFrozenPackage.packageId,state:"SUPERSEDED",at:new Date().toISOString(),reason:"New governed analysis validated"}:undefined;
   let d2State:AtlasD2State=explicitLearningPersistenceIntent?"EXPLICIT_SAVE_INTENT":learningIntent?"CONTEXT_INSPECTION":physicsIntent?"GOVERNED_PHYSICS_RESOLUTION":"START";
-  if(!explicitLearningPersistenceIntent&&learningIntent&&priorFrozenPackage)d2State="AMBIGUOUS_CONVERSATION";
-  if(explicitLearningAbandonIntent&&priorFrozenPackage)return{answer:"The validated Learning Candidate package was abandoned. Nothing was saved.",model:MODEL,mode:turn.mode,provenance:null,learningCandidatePackageLifecycle:{packageId:priorFrozenPackage.packageId,state:"ABANDONED",at:new Date().toISOString(),reason:"Explicit user abandonment"}} satisfies AtlasTurnResult;
+  if(packageTurnMode==="DISCUSSION")d2State="FROZEN_PACKAGE_ACTIVE";
+  if(packageTurnMode==="ABANDON"&&priorFrozenPackage)return{answer:"The validated Learning Candidate package was abandoned. Nothing was saved.",model:MODEL,mode:turn.mode,provenance:null,learningCandidatePackageLifecycle:{packageId:priorFrozenPackage.packageId,state:"ABANDONED",at:new Date().toISOString(),reason:"Explicit user abandonment"}} satisfies AtlasTurnResult;
   if(explicitLearningPersistenceIntent&&!priorFrozenPackage)throw new Error("Learning Candidate persistence requires a preceding validated governed analysis package.");
   if(explicitLearningPersistenceIntent&&priorFrozenPackage){
    d2State=transitionAtlasD2State(d2State,"PACKAGE_REVALIDATION");
@@ -506,13 +510,13 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
   }
   const apiKey=await getAtlasOpenAIKey();
   let physicsUsed=false;
-  let learningContextInspected=Boolean(priorFrozenPackage);
-  let learningContextPersistenceEligible=Boolean(priorFrozenPackage);
+  let learningContextInspected=Boolean(savePackage);
+  let learningContextPersistenceEligible=Boolean(savePackage);
   let learningCandidateAttempted=false;
   let learningCandidatePackageLifecycle:AtlasFrozenCandidatePackageLifecycle|undefined;
-  let learningSourceCutoff:string|null=priorFrozenPackage?.sourceCutoff||null;
-  let learningSourceFingerprint:string|null=priorFrozenPackage?.sourceFingerprint||null;
-  let learningCanonicalContext:Record<string,unknown>|null=priorFrozenPackage?{propertyId:priorFrozenPackage.propertyId,resolvedPropositionId:priorFrozenPackage.targetPropositionId,resolvedVersionId:priorFrozenPackage.targetVersionId,persistenceEligible:true,sourceCutoff:priorFrozenPackage.sourceCutoff,sourceFingerprint:priorFrozenPackage.sourceFingerprint}:null;
+  let learningSourceCutoff:string|null=savePackage?.sourceCutoff||null;
+  let learningSourceFingerprint:string|null=savePackage?.sourceFingerprint||null;
+  let learningCanonicalContext:Record<string,unknown>|null=savePackage?{propertyId:savePackage.propertyId,resolvedPropositionId:savePackage.targetPropositionId,resolvedVersionId:savePackage.targetVersionId,persistenceEligible:true,sourceCutoff:savePackage.sourceCutoff,sourceFingerprint:savePackage.sourceFingerprint}:null;
   let governedSnapshot:GovernedPhysicsSnapshot|null=null;
 
   for(let pass=0;pass<6;pass++){
@@ -538,7 +542,7 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
     const persistenceRequired=d2State==="BOUNDED_PERSISTENCE";
     const structuredRequired=d2State==="STRUCTURED_REASONING";
     const generalTools=atlasToolDefinitions.filter(tool=>tool.name!=="save_private_memory"||explicitPrivateMemoryIntent);
-    const tools=d2State==="PACKAGE_CONSUMED"
+    const tools=d2State==="PACKAGE_CONSUMED"||packageTurnMode==="DISCUSSION"
       ?[]
       :physicsRequired
       ?atlasReplayToolDefinitions
@@ -550,7 +554,7 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
             ?[]
           :generalTools;
     const requiredFindings=structuredRequired?(governedSnapshot?.requiredFindings||deriveAtlasRequiredFindings(latestUser,boundedClaims)):[];
-    const providerInput=persistenceRequired?[...running,{role:"developer",content:`FROZEN LEARNING CANDIDATE PACKAGE\n${JSON.stringify(priorFrozenPackage)}\nUse this package exactly. Do not change its target, action, evidence, cutoff, fingerprint, causality, or authority context.`}]:structuredRequired&&governedSnapshot?[{role:"user",content:latestUser},{role:"developer",content:`VALIDATED GOVERNED PHYSICS SNAPSHOT\n${JSON.stringify({...governedPhysicsReasoningBasis(governedSnapshot),causalDisclosureObligation:deriveAtlasCausalDisclosureObligation(latestUser,boundedClaims),requiredFindings:providerRequiredFindingBasis(requiredFindings),ordinaryClaimDisclosurePolicy:providerConflictDisclosureBasis(requiredFindings)})}`}]:running;
+    const providerInput=packageTurnMode==="DISCUSSION"?[...running,{role:"developer",content:`ACTIVE FROZEN LEARNING CANDIDATE PACKAGE\n${JSON.stringify(priorFrozenPackage)}\nDiscuss this existing analysis only. Nothing has been saved. This turn does not revalidate current source truth or authorize new analysis, retrieval, memory writes, or persistence. Preserve its identity and evidence limits.`}]:persistenceRequired?[...running,{role:"developer",content:`FROZEN LEARNING CANDIDATE PACKAGE\n${JSON.stringify(priorFrozenPackage)}\nUse this package exactly. Do not change its target, action, evidence, cutoff, fingerprint, causality, or authority context.`}]:structuredRequired&&governedSnapshot?[{role:"user",content:latestUser},{role:"developer",content:`VALIDATED GOVERNED PHYSICS SNAPSHOT\n${JSON.stringify({...governedPhysicsReasoningBasis(governedSnapshot),causalDisclosureObligation:deriveAtlasCausalDisclosureObligation(latestUser,boundedClaims),requiredFindings:providerRequiredFindingBasis(requiredFindings),ordinaryClaimDisclosurePolicy:providerConflictDisclosureBasis(requiredFindings)})}`}]:running;
     const purpose:AtlasProviderPurpose=inspectionRequired?"INSPECT_LEARNING_CONTEXT":physicsRequired?"SELECT_GOVERNED_PHYSICS":persistenceRequired?"PERSIST_LEARNING_CANDIDATE":structuredRequired?"INITIAL_REASONING":"GENERAL_REASONING";
     const providerInstructions=structuredRequired&&governedSnapshot?`${buildAtlasInstructions(input.owner,{},[],turn)}\nSERVER-VALIDATED GOVERNED SNAPSHOT\nCanonical Physics retrieval has already completed server-side. Use only the supplied validated snapshot reasoning basis. Do not rediscover Physics or call tools. Screen state, private memory and prior conversation are not evidence. Preserve the exact supplied identity, cutoff and fingerprint.`:instructions;
     const response=await createResponse(apiKey,providerInstructions,providerInput,{tools,structured:structuredRequired,requiredPhysics:inspectionRequired||physicsRequired||persistenceRequired,purpose,budget:requestBudget,requiredFindings});
@@ -561,18 +565,18 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
       if(inspectionRequired||physicsRequired||persistenceRequired)throw new Error(`Atlas D2 ${d2State} rejected an early final response; the required tool transition did not occur.`);
       if(d2State==="PACKAGE_CONSUMED"){d2State=transitionAtlasD2State(d2State,"CONSUMED");return{answer,model:MODEL,mode:turn.mode,provenance:null,...(learningCandidatePackageLifecycle?{learningCandidatePackageLifecycle}:{})} satisfies AtlasTurnResult}
       if(d2State==="START")return{answer,model:MODEL,mode:turn.mode,provenance:null} satisfies AtlasTurnResult;
-      if(d2State==="AMBIGUOUS_CONVERSATION")return{answer,model:MODEL,mode:turn.mode,provenance:null} satisfies AtlasTurnResult;
+      if(packageTurnMode==="DISCUSSION")return{answer,model:MODEL,mode:turn.mode,provenance:null,learningCandidatePackage:priorFrozenPackage!} satisfies AtlasTurnResult;
       if(!structuredRequired)throw new Error(`Atlas D2 ${d2State} rejected a final response before structured reasoning.`);
       d2State=transitionAtlasD2State(d2State,"VALIDATION");
       let rejectedObject:unknown=null;
       try{
         rejectedObject=decodeGovernedStructuredResponse(response);
         const {reasoning,provenance}=decodeGovernedReasoningValue(rejectedObject,boundedClaims,requiredFindings);
-        const learningCandidatePackage=learningIntent&&!explicitLearningPersistenceIntent&&!priorFrozenPackage?buildFrozenCandidatePackage({context:learningCanonicalContext,reasoning,requiredFindings,userRequest:latestUser,actor:input.owner,threadId:input.threadId}):undefined;
+        const learningCandidatePackage=learningIntent&&!explicitLearningPersistenceIntent?buildFrozenCandidatePackage({context:learningCanonicalContext,reasoning,requiredFindings,userRequest:latestUser,actor:input.owner,threadId:input.threadId}):undefined;
         if(learningIntent&&!explicitLearningPersistenceIntent&&!learningCandidatePackage)throw new Error("Atlas D2 validated analysis could not create its frozen package.");
         d2State=transitionAtlasD2State(d2State,"VALIDATED_ANALYSIS");
         if(learningIntent&&!explicitLearningPersistenceIntent)d2State=transitionAtlasD2State(d2State,"FROZEN_PACKAGE_ACTIVE");
-        return{answer:renderAtlasGovernedReasoning(reasoning,provenance),model:MODEL,mode:turn.mode,provenance,...(learningCandidatePackage?{learningCandidatePackage}:{})} satisfies AtlasTurnResult;
+        return{answer:renderAtlasGovernedReasoning(reasoning,provenance),model:MODEL,mode:turn.mode,provenance,...(learningCandidatePackage?{learningCandidatePackage,learningCandidatePackageLifecycle:supersededPackageLifecycle()}:{})} satisfies AtlasTurnResult;
       }catch(error){
         const category=repairCategory(error);
         const materialDiagnostic=atlasMaterialFailureDiagnostic(requestBudget.invocationId,rejectedObject,error as Error,boundedClaims,requiredFindings);
@@ -596,11 +600,11 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
           assertGovernedStructuredShape(reconstructed);
           const {reasoning,provenance}=decodeGovernedReasoningValue(reconstructed,boundedClaims,requiredFindings);
           console.info("Atlas governed reasoning repair passed",{category});
-          const learningCandidatePackage=learningIntent&&!explicitLearningPersistenceIntent&&!priorFrozenPackage?buildFrozenCandidatePackage({context:learningCanonicalContext,reasoning,requiredFindings,userRequest:latestUser,actor:input.owner,threadId:input.threadId}):undefined;
+          const learningCandidatePackage=learningIntent&&!explicitLearningPersistenceIntent?buildFrozenCandidatePackage({context:learningCanonicalContext,reasoning,requiredFindings,userRequest:latestUser,actor:input.owner,threadId:input.threadId}):undefined;
           if(learningIntent&&!explicitLearningPersistenceIntent&&!learningCandidatePackage)throw new Error("Atlas D2 repaired analysis could not create its frozen package.");
           d2State=transitionAtlasD2State(d2State,"VALIDATED_ANALYSIS");
           if(learningIntent&&!explicitLearningPersistenceIntent)d2State=transitionAtlasD2State(d2State,"FROZEN_PACKAGE_ACTIVE");
-          return{answer:renderAtlasGovernedReasoning(reasoning,provenance),model:MODEL,mode:turn.mode,provenance,repair:{attempted:true,category,passed:true},...(learningCandidatePackage?{learningCandidatePackage}:{})} satisfies AtlasTurnResult;
+          return{answer:renderAtlasGovernedReasoning(reasoning,provenance),model:MODEL,mode:turn.mode,provenance,repair:{attempted:true,category,passed:true},...(learningCandidatePackage?{learningCandidatePackage,learningCandidatePackageLifecycle:supersededPackageLifecycle()}:{})} satisfies AtlasTurnResult;
         }catch(repairError){
           const materialDiagnostic=atlasMaterialFailureDiagnostic(requestBudget.invocationId,reconstructed,repairError as Error,boundedClaims,requiredFindings);
           if(materialDiagnostic)console.warn("Atlas bounded material diagnostic",materialDiagnostic);
@@ -621,7 +625,7 @@ export async function runAtlasTurn(input:{owner:AtlasUserContext;threadId:string
         if(!exposedToolNames.has(call.name!))throw new Error(`Tool ${call.name} was not exposed for this Atlas pass.`);
         assertAtlasToolAllowed(call.name!,turn);
         if(call.name==="propose_physics_learning_candidate")learningCandidateAttempted=true;
-        const result=await executeAtlasTool(call.name!,args,input.owner.id,{...turn,explicitPrivateMemoryIntent,learningCandidate:{actor:{id:input.owner.id,name:input.owner.displayName,role:input.owner.role},canPropose:Boolean(input.canProposeLearningCandidate),explicitPersistenceIntent:explicitLearningPersistenceIntent,contextInspected:learningContextInspected,governedContextPersistenceEligible:learningContextPersistenceEligible,sourceCutoff:learningSourceCutoff,sourceFingerprint:learningSourceFingerprint,frozenPackage:priorFrozenPackage}});
+        const result=await executeAtlasTool(call.name!,args,input.owner.id,{...turn,explicitPrivateMemoryIntent,learningCandidate:{actor:{id:input.owner.id,name:input.owner.displayName,role:input.owner.role},canPropose:Boolean(input.canProposeLearningCandidate),explicitPersistenceIntent:explicitLearningPersistenceIntent,contextInspected:learningContextInspected,governedContextPersistenceEligible:learningContextPersistenceEligible,sourceCutoff:learningSourceCutoff,sourceFingerprint:learningSourceFingerprint,frozenPackage:savePackage}});
         if(call.name==="propose_physics_learning_candidate"){
           const persisted=object(result);
           if(persisted&&(persisted.created===true||persisted.duplicate===true)){learningCandidatePackageLifecycle={packageId:priorFrozenPackage!.packageId,state:"CONSUMED",at:new Date().toISOString(),reason:persisted.created===true?"Learning Candidate created":"Equivalent open Learning Candidate already exists"};d2State=transitionAtlasD2State(d2State,"CANDIDATE_CREATED");d2State=transitionAtlasD2State(d2State,"PACKAGE_CONSUMED")}

@@ -22,7 +22,7 @@ const statuses=["PROPOSED","TESTING","SUPPORTED","CONTESTED","RETIRED"] as const
 export type AtlasLearningCandidateContext={actor:PhysicsActor;canPropose:boolean;explicitPersistenceIntent:boolean;contextInspected:boolean;governedContextPersistenceEligible:boolean;sourceCutoff?:string|null;sourceFingerprint?:string|null};
 export type AtlasLearningCandidateMatchStatus="MATCHED"|"NO_MATCH"|"AMBIGUOUS";
 export type AtlasCandidateActionEligibility={targetExists:boolean;resolvedPropositionId:string|null;resolvedVersionId:string|null;allowedCandidateActions:PhysicsLearningAction[];forbiddenCandidateActions:Array<{action:PhysicsLearningAction;reason:string}>};
-export type AtlasFrozenCandidatePackageLifecycleState="ACTIVE"|"CONSUMED"|"ABANDONED";
+export type AtlasFrozenCandidatePackageLifecycleState="ACTIVE"|"CONSUMED"|"ABANDONED"|"SUPERSEDED";
 export type AtlasFrozenCandidatePackageLifecycle={packageId:string;state:Exclude<AtlasFrozenCandidatePackageLifecycleState,"ACTIVE">;at:string;reason:string};
 export type AtlasFrozenCandidatePackage={
  packageId:string;ownerUserId:string;threadId:string;createdAt:string;lifecycleState:"ACTIVE";
@@ -72,10 +72,10 @@ export function hasExplicitLearningCandidatePersistenceIntent(message:string){
 }
 
 export function hasExplicitLearningCandidateAbandonIntent(message:string){
- const normalized=message.replace(/\s+/g," ").trim();
+ const normalized=message.replace(/[‘’]/g,"'").replace(/\s+/g," ").trim();
  return /^(?:please\s+)?(?:forget|discard|abandon)\s+(?:this|the)\s+(?:analysis|candidate|learning candidate)\b[.!]?$/i.test(normalized)
   ||/^(?:please\s+)?(?:do not|don't|dont)\s+save\s+(?:this|the)\s*(?:analysis|candidate|learning candidate)?\b[.!]?$/i.test(normalized)
-  ||/^(?:please\s+)?start\s+over\s+(?:on|with)\s+(?:this|the)\s+(?:analysis|candidate)\b[.!]?$/i.test(normalized);
+  ||/^(?:please\s+)?start\s+over(?:\s+(?:on|with)\s+(?:this|the)\s+(?:analysis|candidate))?[.!]?$/i.test(normalized);
 }
 
 export function parseFrozenCandidatePackage(value:unknown):AtlasFrozenCandidatePackage|null{
@@ -93,7 +93,7 @@ export function parseFrozenCandidatePackage(value:unknown):AtlasFrozenCandidateP
 
 export function parseFrozenCandidatePackageLifecycle(value:unknown):AtlasFrozenCandidatePackageLifecycle|null{
  const row=object(value);
- if(typeof row.packageId!=="string"||(row.state!=="CONSUMED"&&row.state!=="ABANDONED")||typeof row.at!=="string"||!Number.isFinite(Date.parse(row.at))||typeof row.reason!=="string"||!row.reason.trim())return null;
+ if(typeof row.packageId!=="string"||(row.state!=="CONSUMED"&&row.state!=="ABANDONED"&&row.state!=="SUPERSEDED")||typeof row.at!=="string"||!Number.isFinite(Date.parse(row.at))||typeof row.reason!=="string"||!row.reason.trim())return null;
  return row as unknown as AtlasFrozenCandidatePackageLifecycle;
 }
 

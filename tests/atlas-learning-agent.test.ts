@@ -21,7 +21,7 @@ vi.mock("@/server/atlas-tools",()=>({
  reloadGovernedPhysicsSnapshot:mocks.reloadSnapshot,
 }));
 
-import {ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,ATLAS_REPAIR_MAX_OUTPUT_TOKENS,assertAtlasRepairPreservesSeed,findActiveFrozenCandidatePackage,prepareAtlasRepairSeed,runAtlasTurn} from "@/server/atlas-agent";
+import {ATLAS_INITIAL_REASONING_MAX_OUTPUT_TOKENS,ATLAS_REPAIR_MAX_OUTPUT_TOKENS,assertAtlasRepairPreservesSeed,buildAtlasAssistantContext,findActiveFrozenCandidatePackage,prepareAtlasRepairSeed,runAtlasTurn} from "@/server/atlas-agent";
 import {deriveAtlasClaimSupportEligibility,deriveAtlasRequiredFindings,type AtlasBoundedClaim,type AtlasRequiredFinding} from "@/domain/atlas-physics-reasoning";
 
 function response(output:unknown[]){return new Response(JSON.stringify({id:crypto.randomUUID(),status:"completed",output}),{status:200,headers:{"content-type":"application/json"}})}
@@ -175,8 +175,65 @@ describe("Atlas D2 conversational gate",()=>{
   mocks.listMessages.mockResolvedValue([{role:"assistant",content:"Validated analysis.",context:{learningCandidatePackage:pkg}},{role:"user",content:"Should we save this as a Learning Candidate?",context:{}}]);
   const provider=vi.fn().mockResolvedValueOnce(answer("It is eligible, but nothing was saved."));vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
   const result=await runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
-  expect(result.learningCandidatePackage).toBeUndefined();expect(result.learningCandidatePackageLifecycle).toBeUndefined();
+  expect(result.learningCandidatePackage).toEqual(pkg);expect(result.learningCandidatePackageLifecycle).toBeUndefined();
   expect(mocks.executeTool).not.toHaveBeenCalled();
+  expect(mocks.reloadSnapshot).not.toHaveBeenCalled();
+  expect(requestBodies(provider)[0].tools).toEqual([]);
+  expect(requestBodies(provider)[0]).not.toHaveProperty("tool_choice");
+ });
+
+ it("runs the exact hosted ambiguous-turn regression and multi-turn discussion before saving the unchanged package",async()=>{
+  const pkg=frozenPackage(),messages:any[]=[{role:"assistant",content:"Validated analysis.",context:{learningCandidatePackage:pkg}}];
+  mocks.listMessages.mockImplementation(async()=>messages);
+  const provider=vi.fn();vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
+  const input={owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true};
+  for(const question of["Should we save this as a Learning Candidate?","Should we save this?","What would saving this mean?","Why would this be a challenge?","Why is this a challenge?","Are you sure?"]){
+   messages.push({role:"user",content:question,context:{}});provider.mockResolvedValueOnce(answer("We can discuss the bounded analysis. Nothing was saved."));
+   const result=await runAtlasTurn(input);
+   expect(result.learningCandidatePackage).toEqual(pkg);expect(result.learningCandidatePackageLifecycle).toBeUndefined();
+   messages.push({role:"assistant",content:result.answer,context:buildAtlasAssistantContext(result)});
+   expect(findActiveFrozenCandidatePackage(messages,"owner-d2","thread-d2")).toEqual(pkg);
+   const body=requestBodies(provider).at(-1)!;
+   expect(body.tools).toEqual([]);expect(body).not.toHaveProperty("tool_choice");
+   const packageInput=body.input.at(-1).content;
+   expect(JSON.parse(packageInput.split("ACTIVE FROZEN LEARNING CANDIDATE PACKAGE\n")[1].split("\nDiscuss")[0])).toEqual(pkg);
+  }
+  // Discussion never reaches any store-facing tool, including candidate/event persistence.
+  expect(mocks.executeTool).not.toHaveBeenCalled();expect(mocks.reloadSnapshot).not.toHaveBeenCalled();
+  messages.push({role:"user",content:"Save this as a Learning Candidate for review.",context:{}});
+  provider.mockResolvedValueOnce(call("propose_physics_learning_candidate","save-after-discussion",{proposed_action:"CHALLENGE"})).mockResolvedValueOnce(answer("Candidate saved."));
+  const saved=await runAtlasTurn(input);
+  expect(saved.learningCandidatePackageLifecycle).toMatchObject({packageId:pkg.packageId,state:"CONSUMED"});
+  expect(mocks.executeTool.mock.calls.map(entry=>entry[0])).toEqual(["inspect_learning_candidate_context","propose_physics_learning_candidate"]);
+  expect(mocks.executeTool.mock.calls[0][1]).toEqual({query:"",target_proposition_id:pkg.targetPropositionId,target_version_id:pkg.targetVersionId});
+  expect(mocks.executeTool.mock.calls[1][3].learningCandidate.frozenPackage).toEqual(pkg);
+  expect(mocks.reloadSnapshot).not.toHaveBeenCalled();
+  expect(requestBodies(provider).at(-2)!.tools.map((tool:any)=>tool.name)).toEqual(["propose_physics_learning_candidate"]);
+  expect(requestBodies(provider).at(-2)!.text?.format).toBeUndefined();
+  messages.push({role:"assistant",content:saved.answer,context:buildAtlasAssistantContext(saved)},{role:"user",content:"Save this as a Learning Candidate for review.",context:{}});
+  await expect(runAtlasTurn(input)).rejects.toThrow("preceding validated governed analysis package");
+  expect(provider).toHaveBeenCalledTimes(8);expect(mocks.executeTool).toHaveBeenCalledTimes(2);
+ });
+
+ it("rejects the hosted model's inspection call during active-package discussion before any retrieval",async()=>{
+  mocks.listMessages.mockResolvedValue([{role:"assistant",content:"Validated analysis.",context:{learningCandidatePackage:frozenPackage()}},{role:"user",content:"Should we save this as a Learning Candidate?",context:{}}]);
+  const provider=vi.fn().mockResolvedValueOnce(call("inspect_learning_candidate_context","hosted-illegal-reentry",{query:"Comparable night pace"}));
+  vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
+  await expect(runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true})).rejects.toThrow("was not exposed");
+  expect(mocks.executeTool).not.toHaveBeenCalled();expect(mocks.reloadSnapshot).not.toHaveBeenCalled();
+  expect(requestBodies(provider)[0].tools).toEqual([]);
+ });
+
+ it.each(["Don’t save this.","Forget this candidate.","Start over."])("abandons on %s and cannot save afterward",async(message)=>{
+  const messages:any[]=[{role:"assistant",content:"Validated analysis.",context:{learningCandidatePackage:frozenPackage()}},{role:"user",content:message,context:{}}];
+  mocks.listMessages.mockImplementation(async()=>messages);
+  const provider=vi.fn();vi.stubGlobal("fetch",provider);
+  const input={owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true};
+  const result=await runAtlasTurn(input);
+  expect(result.learningCandidatePackageLifecycle).toMatchObject({packageId:"package-d2",state:"ABANDONED"});
+  messages.push({role:"assistant",content:result.answer,context:buildAtlasAssistantContext(result)},{role:"user",content:"Save this as a Learning Candidate for review.",context:{}});
+  await expect(runAtlasTurn(input)).rejects.toThrow("preceding validated governed analysis package");
+  expect(provider).not.toHaveBeenCalled();expect(mocks.executeTool).not.toHaveBeenCalled();expect(mocks.reloadSnapshot).not.toHaveBeenCalled();
  });
 
  it("abandons a package explicitly without provider or persistence access",async()=>{
@@ -207,14 +264,30 @@ describe("Atlas D2 conversational gate",()=>{
   expect(findActiveFrozenCandidatePackage([{role:"assistant",content:"Save the previous analysis.",context:{}},{role:"user",content:"The package had source-d2.",context:{learningCandidatePackage:pkg} as any}],"owner-d2","thread-d2")).toBeNull();
  });
 
- it("keeps private memory absent from candidate Save but available for explicit memory intent",async()=>{
-  mocks.listMessages.mockResolvedValue([{role:"user",content:"Remember this for me in private memory.",context:{}}]);
+ it.each([false,true])("preserves explicit private-memory routing with an active package: %s",async(active)=>{
+  mocks.listMessages.mockResolvedValue([...(active?[{role:"assistant",content:"Validated analysis.",context:{learningCandidatePackage:frozenPackage()}}]:[]),{role:"user",content:"Remember this for me in private memory.",context:{}}]);
   const provider=vi.fn().mockResolvedValueOnce(call("save_private_memory","memory-1",{kind:"NOTE",content:"Bounded note"})).mockResolvedValueOnce(answer("Remembered."));
   vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
   const result=await runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
   expect(result.answer).toBe("Remembered.");
   expect(requestBodies(provider)[0].tools.map((tool:any)=>tool.name)).toContain("save_private_memory");
   expect(mocks.executeTool).toHaveBeenCalledWith("save_private_memory",expect.any(Object),"owner-d2",expect.objectContaining({explicitPrivateMemoryIntent:true}));
+  expect(result.learningCandidatePackageLifecycle).toBeUndefined();
+ });
+
+ it("keeps C2 historical replay isolated from an active current D2 package",async()=>{
+  const pkg=frozenPackage(),prompt="Replay House Physics as-of 2026-09-21T12:00:00Z.";
+  mocks.listMessages.mockResolvedValue([{role:"assistant",content:"Validated current analysis.",context:{learningCandidatePackage:pkg}},{role:"user",content:prompt,context:{}}]);
+  const claimId="physics:historical:v1";
+  mocks.executeTool.mockResolvedValue({propertyId:pkg.propertyId,claims:[{id:"physics-scope:REPLAY:2026-09-21T12:00:00.000Z",kind:"SCOPE",data:{mode:"REPLAY",asOf:"2026-09-21T12:00:00.000Z"}},{id:claimId,kind:"PROPOSITION",data:{id:"historical-version",propositionId:"historical",version:1,statement:"The historical governed proposition remains bounded."}}]});
+  const provider=vi.fn().mockResolvedValueOnce(call("get_house_physics","historical",{as_of:"2026-09-21T12:00:00Z"})).mockResolvedValueOnce(structured({summary:"Historical governed Physics only.",claims:[{kind:"GOVERNED_PHYSICS",epistemicStatus:"ESTABLISHED",statement:"The historical governed proposition remains bounded.",supportingClaimIds:[claimId]}],requiredFindings:[],limitations:["No new operational conclusion."],causality:"NON_CAUSAL",actionExecuted:false,operationalMutation:false,causalConclusion:false}));
+  vi.stubGlobal("fetch",async (...args:Parameters<typeof fetch>)=>asAtlasPatchProviderResponse(await provider(...args),args[1]));
+  const result=await runAtlasTurn({owner:{id:"owner-d2",displayName:"Owner",role:"Owner"},threadId:"thread-d2",screen:{},canProposeLearningCandidate:true});
+  expect(result.mode).toBe("REPLAY");expect(result.provenance?.supportingBoundedClaimIds).toContain(claimId);
+  expect(result.learningCandidatePackage).toBeUndefined();expect(result.learningCandidatePackageLifecycle).toBeUndefined();
+  expect(mocks.executeTool).toHaveBeenCalledWith("get_house_physics",expect.any(Object),"owner-d2",expect.objectContaining({mode:"REPLAY",learningCandidate:expect.objectContaining({frozenPackage:null,sourceCutoff:null,sourceFingerprint:null})}));
+  expect(requestBodies(provider)[0].tools.map((tool:any)=>tool.name)).toEqual(["get_house_physics"]);
+  expect(mocks.reloadSnapshot).not.toHaveBeenCalled();
  });
 
  it("retains the six-call general tool safety limit",async()=>{

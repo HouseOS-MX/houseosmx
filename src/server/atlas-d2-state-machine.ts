@@ -1,9 +1,24 @@
 export const atlasD2States=[
-  "START","CONTEXT_INSPECTION","GOVERNED_PHYSICS_RESOLUTION","CANONICAL_EVIDENCE_RESOLUTION","REASONING_READY","STRUCTURED_REASONING","VALIDATION","OPTIONAL_SINGLE_REPAIR","VALIDATED_ANALYSIS","FROZEN_PACKAGE_ACTIVE","AMBIGUOUS_CONVERSATION","EXPLICIT_SAVE_INTENT","PACKAGE_REVALIDATION","BOUNDED_PERSISTENCE","CANDIDATE_CREATED","PACKAGE_CONSUMED",
+  "START","CONTEXT_INSPECTION","GOVERNED_PHYSICS_RESOLUTION","CANONICAL_EVIDENCE_RESOLUTION","REASONING_READY","STRUCTURED_REASONING","VALIDATION","OPTIONAL_SINGLE_REPAIR","VALIDATED_ANALYSIS","FROZEN_PACKAGE_ACTIVE","EXPLICIT_SAVE_INTENT","PACKAGE_REVALIDATION","BOUNDED_PERSISTENCE","CANDIDATE_CREATED","PACKAGE_CONSUMED",
   "CONTEXT_REJECTED","RETRIEVAL_FAILED","VALIDATION_FAILED","REPAIR_FAILED","PACKAGE_INVALID","PERSISTENCE_REJECTED","CONSUMED",
 ] as const;
 
 export type AtlasD2State=typeof atlasD2States[number];
+
+// Turn routing does not replace the persisted frozen-package lifecycle.
+export type AtlasD2PackageTurnMode="DISCUSSION"|"SAVE"|"ABANDON"|"NEW_ANALYSIS"|"OTHER";
+
+export function routeAtlasD2PackageTurn(input:{message:string;hasActivePackage:boolean;current:boolean;explicitSave:boolean;explicitAbandon:boolean;explicitPrivateMemory:boolean}):AtlasD2PackageTurnMode{
+  if(!input.current)return "OTHER";
+  if(input.explicitAbandon&&input.hasActivePackage)return "ABANDON";
+  if(input.explicitSave)return "SAVE";
+  if(!input.hasActivePackage||input.explicitPrivateMemory)return "OTHER";
+  const request=input.message.replace(/[‘’]/g,"'").replace(/\s+/g," ").trim();
+  const physicsSubject=/\b(?:house physics|governed physics|physics proposition|physics evidence|physics applicability|learning candidate|repeated pattern)\b/i.test(request);
+  const analysisCommand=/(?:^|[.!?]\s+)(?:please\s+)?(?:analy[sz]e|reanaly[sz]e|re-analy[sz]e|evaluate|assess|investigate|review)\b/i.test(request)
+    ||/^(?:please\s+)?(?:start|run|begin)\s+(?:(?:a|another|new|fresh|governed|physics)\s+)*analysis\b/i.test(request);
+  return physicsSubject&&analysisCommand?"NEW_ANALYSIS":"DISCUSSION";
+}
 
 const terminal=new Set<AtlasD2State>(["CONTEXT_REJECTED","RETRIEVAL_FAILED","VALIDATION_FAILED","REPAIR_FAILED","PACKAGE_INVALID","PERSISTENCE_REJECTED","CONSUMED"]);
 
@@ -17,8 +32,7 @@ export const atlasD2Transitions:Readonly<Record<AtlasD2State,readonly AtlasD2Sta
   VALIDATION:["OPTIONAL_SINGLE_REPAIR","VALIDATED_ANALYSIS","VALIDATION_FAILED"],
   OPTIONAL_SINGLE_REPAIR:["VALIDATED_ANALYSIS","REPAIR_FAILED"],
   VALIDATED_ANALYSIS:["FROZEN_PACKAGE_ACTIVE"],
-  FROZEN_PACKAGE_ACTIVE:["AMBIGUOUS_CONVERSATION","EXPLICIT_SAVE_INTENT","CONSUMED"],
-  AMBIGUOUS_CONVERSATION:["EXPLICIT_SAVE_INTENT","CONSUMED"],
+  FROZEN_PACKAGE_ACTIVE:["EXPLICIT_SAVE_INTENT","CONSUMED"],
   EXPLICIT_SAVE_INTENT:["PACKAGE_REVALIDATION","PACKAGE_INVALID"],
   PACKAGE_REVALIDATION:["BOUNDED_PERSISTENCE","PACKAGE_INVALID"],
   BOUNDED_PERSISTENCE:["CANDIDATE_CREATED","PERSISTENCE_REJECTED"],

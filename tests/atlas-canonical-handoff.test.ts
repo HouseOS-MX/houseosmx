@@ -5,7 +5,7 @@ vi.mock("@/server/house-physics-store",()=>({listPhysicsRegistry:mocks.registry}
 vi.mock("@/server/house-physics-learning-store",()=>({listLearningCandidates:mocks.candidates}));
 vi.mock("@/server/atlas-openai",()=>({getAtlasOpenAIKey:async()=>"test-key"}));
 vi.mock("@/server/atlas-store",()=>({listAtlasMessages:mocks.messages,listAtlasMemories:async()=>[{kind:"PRIVATE",content:"PRIVATE_MEMORY_NOT_CANONICAL"}],logAtlasTool:mocks.log}));
-import {runAtlasTurn} from "@/server/atlas-agent";
+import {buildAtlasAssistantContext,findActiveFrozenCandidatePackage,runAtlasTurn} from "@/server/atlas-agent";
 import {inspectLearningCandidateContext} from "@/server/atlas-learning-candidates";
 import {reloadGovernedPhysicsSnapshot} from "@/server/atlas-tools";
 import {d2Property,d2Proposition,d2Version,d2Cutoff,d2Prompt,governedPhysicsFixture} from "./helpers/governed-physics-fixture";
@@ -43,6 +43,28 @@ describe("D2 exact hosted failure through the real canonical handoff",()=>{
   expect(result.provenance?.evidenceClassifications).toHaveLength(5);
   expect(mocks.log.mock.calls.map(call=>call[2])).toEqual(["inspect_learning_candidate_context","retrieve_governed_physics_snapshot"]);
   expect(mocks.log.mock.calls[1][3]).not.toHaveProperty("query");
+
+  // A clearly requested fresh analysis starts the normal canonical path, even
+  // with an active package. Supersession is emitted only after validation.
+  const messages:any[]=[{role:"user",content:d2Prompt},{role:"assistant",content:result.answer,context:buildAtlasAssistantContext(result)},{role:"user",content:d2Prompt}];
+  mocks.messages.mockImplementation(async()=>messages);
+  provider.mockResolvedValueOnce(inspectionCall()).mockResolvedValueOnce(structured(reasoning));
+  const newer=await runAtlasTurn({owner,threadId:"thread",screen:{},canProposeLearningCandidate:true});
+  expect(newer.learningCandidatePackage?.packageId).not.toBe(result.learningCandidatePackage!.packageId);
+  expect(newer.learningCandidatePackage).toMatchObject({lifecycleState:"ACTIVE",targetPropositionId:d2Proposition,targetVersionId:d2Version});
+  expect(newer.learningCandidatePackageLifecycle).toMatchObject({packageId:result.learningCandidatePackage!.packageId,state:"SUPERSEDED"});
+  expect(mocks.registry).toHaveBeenCalledTimes(4);
+  expect(JSON.parse(String(provider.mock.calls[2][1]?.body)).tools.map((tool:any)=>tool.name)).toEqual(["inspect_learning_candidate_context"]);
+  messages.push({role:"assistant",content:newer.answer,context:buildAtlasAssistantContext(newer)});
+  expect(findActiveFrozenCandidatePackage(messages,owner.id,"thread")).toEqual(newer.learningCandidatePackage);
+
+  // A failed replacement cannot supersede the last valid analysis.
+  messages.push({role:"user",content:"Run a fresh governed analysis of House Physics."});
+  provider.mockResolvedValueOnce(inspectionCall()).mockResolvedValueOnce(structured({})).mockResolvedValueOnce(structured({}));
+  await expect(runAtlasTurn({owner,threadId:"thread",screen:{},canProposeLearningCandidate:true})).rejects.toThrow();
+  expect(findActiveFrozenCandidatePackage(messages,owner.id,"thread")).toEqual(newer.learningCandidatePackage);
+  expect(mocks.registry).toHaveBeenCalledTimes(6);
+  expect(mocks.candidates.mock.calls.length).toBe(3); // inspections only, no proposals
  });
  it.each(["missing proposition","wrong property","wrong version","unpublished","missing evidence","changed fingerprint","changed cutoff"])("prevents initial reasoning on %s at independent reload",async(change)=>{
   const initial=governedPhysicsFixture(),changed=governedPhysicsFixture();
