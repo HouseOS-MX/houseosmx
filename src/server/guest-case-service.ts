@@ -2,6 +2,7 @@ import {createHash,randomUUID} from "node:crypto";
 import {applyCaseTransition,currentConduct,type CaseTransition,type CaseMutation} from "@/domain/guest-case-lifecycle";
 import {guestContainmentRoomUpdate} from "@/domain/guest-containment";
 import {applyGuestRecoveryAction,type GuestRecoveryAction} from "@/domain/guest-recovery";
+import {LATE_CHECKOUT_STANDARD_ID} from "@/domain/late-checkout-workflow";
 import {applyGuestConductAction,guestConductDefinition,guestConductNotification,guestConductOutcome,guestConductOwner,guestConductRequiredActions,guestConductSeverity,isGuestConductOffense,notificationEvent,type GuestConductAction,type GuestConductOffense} from "@/domain/guest-conduct";
 import {operatingDateFor} from "@/domain/operating-day";
 import type {GuestCase,RuntimeState} from "@/domain/types";
@@ -82,7 +83,7 @@ async function mutateHouse(actor:string,updater:(state:RuntimeState)=>{state:Run
 
 async function reconcileAndRecord(caseRecord:GuestCase,eventType:string,user:StoredUser,payload:Record<string,unknown>){
  await reconcileRequirements();
- await appendOperationalEvent({propertyId:PROPERTY_ID,eventType,source:"GUEST_RECOVERY",sourceRef:caseRecord.id,entityType:"GUEST_CASE",entityId:caseRecord.id,actor:user.displayName,correlationId:caseRecord.id,payload:{reservationID:caseRecord.reservationID||null,guest:caseRecord.guest,status:caseRecord.status,guestOutcome:caseRecord.guestOutcome||"UNKNOWN",operationalOutcome:caseRecord.operationalOutcome||"UNCONFIRMED",...payload}});
+ await appendOperationalEvent({propertyId:PROPERTY_ID,eventType,source:"GUEST_RECOVERY",sourceRef:caseRecord.id,entityType:"GUEST_CASE",entityId:caseRecord.id,actor:user.displayName,correlationId:caseRecord.id,payload:{reservationID:caseRecord.reservationID||null,guest:caseRecord.guest,status:caseRecord.status,guestOutcome:caseRecord.guestOutcome||"UNKNOWN",operationalOutcome:caseRecord.operationalOutcome||"UNCONFIRMED",...(caseRecord.category==="Late checkout"?{standardId:LATE_CHECKOUT_STANDARD_ID}:{}),...payload}});
 }
 
 export async function listGuestCases(){

@@ -10,6 +10,7 @@ import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import {activeBedDiscrepancies,openBedBlockUnitIds} from "@/domain/front-desk-controls";
 import type {LateCheckoutControlRecord} from "@/domain/late-checkout";
 import type {GuestCase} from "@/domain/types";
+import {routineLateCheckout} from "@/domain/late-checkout-workflow";
 import type {CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
 import type {CloudbedsStay,CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
@@ -43,6 +44,10 @@ export default function FrontDeskExceptionControls311({mode="embedded"}:{mode?:F
  const [busy,setBusy]=useState("");
  const [notice,setNotice]=useState("");
  const [error,setError]=useState("");
+ const [savedLateCases,setSavedLateCases]=useState<Record<string,GuestCase>>({});
+ const guestCases=useMemo(()=>state.guestCases.map(row=>{
+  const saved=savedLateCases[row.id];return saved&&(saved.lifecycleVersion??0)>(row.lifecycleVersion??0)?saved:row;
+ }),[state.guestCases,savedLateCases]);
  const [lateModal,setLateModal]=useState<CloudbedsStay|null>(null);
  const [noShowModal,setNoShowModal]=useState<GuestCase|null>(null);
  const [lateTime,setLateTime]=useState("");
@@ -92,7 +97,7 @@ export default function FrontDeskExceptionControls311({mode="embedded"}:{mode?:F
   try{
    const result=await actDeparture({action:"APPROVE",reservationID,checkoutTime:lateTime,note});
    const row=result.state[reservationID];
-   for(const item of state.guestCases.filter(item=>item.status!=="RESOLVED"&&item.category==="Late checkout"&&item.reservationID===reservationID))completeGuestFollowUp(item.id,"RECOVERED",`Late checkout explicitly approved until ${row?.checkoutTime||lateTime} by ${operator}`);
+   for(const item of guestCases.filter(item=>item.status!=="RESOLVED"&&routineLateCheckout(item)&&item.reservationID===reservationID))await saveLateOutcome(item,`Late checkout explicitly approved until ${row?.checkoutTime||lateTime} by ${operator}`);
    addAudit("LATE_CHECKOUT_APPROVED",`${guestName} · reservation ${reservationID} · explicitly approved until ${row?.checkoutTime||lateTime}${note?` · ${note}`:""} · turnover held until Cloudbeds confirms departure`,operator);
    setNotice(`${guestName} · late checkout approved until ${row?.checkoutTime||lateTime} · turnover hold active`);setLateModal(null);
   }catch(e){setError(e instanceof Error?e.message:"Could not approve late checkout.")}
@@ -127,8 +132,21 @@ export default function FrontDeskExceptionControls311({mode="embedded"}:{mode?:F
   finally{setBusy("")}
  };
 
- const resolveCase=(id:string,label:string)=>{
+ const saveLateOutcome=async(item:GuestCase,note:string)=>{
+  const response=await fetch("/api/guest-care",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:item.id,action:"COMPLETE_FOLLOW_UP",outcome:"RECOVERED",note,operationId:crypto.randomUUID(),expectedVersion:item.lifecycleVersion??0})});
+  const body=await response.json();if(!response.ok||!body.ok||body.caseRecord?.status!=="RESOLVED")throw new Error(body.error||"Late checkout outcome could not be saved.");
+  setSavedLateCases(current=>({...current,[item.id]:body.caseRecord}));
+ };
+ const resolveCase=async(id:string,label:string)=>{
   const note=window.prompt("What confirms this is resolved?","Resolved and verified by Front Desk");if(note===null)return;
+  const item=guestCases.find(row=>row.id===id);
+  if(item?.category==="Late checkout"){
+   setBusy(id);setError("");setNotice("");
+   try{await saveLateOutcome(item,note.trim());setNotice(`${label} · outcome saved · case closed`);}
+   catch(e){setError(e instanceof Error?e.message:"Late checkout could not be resolved.");}
+   finally{setBusy("");}
+   return;
+  }
   completeGuestFollowUp(id,"RECOVERED",note.trim()||"Resolved and verified by Front Desk");
   addAudit("FRONT_DESK_FOLLOWUP",`${label} · resolved · ${note.trim()||"Front Desk verified resolution"}`,operator);
   setNotice(`${label} · resolved`);
@@ -141,7 +159,7 @@ export default function FrontDeskExceptionControls311({mode="embedded"}:{mode?:F
    const stateLabel:QueueState=record?.checkoutMinute!==undefined?(nowMinute>=record.checkoutMinute?"OVERDUE":"WAITING"):"DEPARTURE OPEN";
    rows.push({kind:"departure",key:`departure-${stay.reservationID}`,priority:stateLabel==="OVERDUE"?0:1,state:stateLabel,stay,record});
   }
-  for(const item of state.guestCases){
+  for(const item of guestCases){
    if(item.status==="RESOLVED")continue;
    if(item.category==="Late checkout"&&item.reservationID&&liveDepartureIds.has(item.reservationID))continue;
    const blocking=(item.blockedUnitIds?.length??0)>0;
@@ -149,12 +167,12 @@ export default function FrontDeskExceptionControls311({mode="embedded"}:{mode?:F
    rows.push({kind:"case",key:`case-${item.id}`,priority:blocking?2:item.followUpStatus==="DUE"?3:4,state:stateLabel,item});
   }
   return rows.sort((a,b)=>a.priority-b.priority||a.key.localeCompare(b.key));
- },[lateDepartures,departureRecords,nowMinute,state.guestCases,liveDepartureIds]);
+ },[lateDepartures,departureRecords,nowMinute,guestCases,liveDepartureIds]);
 
  return <>
   {mode==="embedded"?<FrontDeskReturningGuests embedded/>:<section className={`card ${styles.openActions}`}><div className="cardhead"><h3>Open Guest Actions</h3><span>{openActions.length} OPEN · SOURCE TRUTH + EXPLICIT OVERRIDES</span></div><p className="policy">One Front Desk queue for recorded exceptions and follow-up. No-show consequences are resolved through a structured source-owned control; payment, reservation and inventory mutations remain explicit human actions.</p>{sourceError&&<p className={styles.error}>{sourceError}</p>}{error&&!lateModal&&!noShowModal&&<p className={styles.error}>{error}</p>}{notice&&<p className={styles.notice}>{notice}</p>}<div className={styles.list}>{openActions.slice(0,20).map(row=>{
    if(row.kind==="case"){const isNoShow=row.item.category==="No-show",control=row.item.noShow;return <div className={`${styles.row} ${row.state==="BLOCKING OPERATION"?styles.blocked:""}`} key={row.key}><div><span className={`${styles.queueState} ${styles[`state${row.priority}`]}`}>{row.state}</span><b>{row.item.guest} · {guestCaseEvidenceLabel(row.item)}</b><p>{row.item.detail}</p><small>{isNoShow&&control?`${control.path.replaceAll("_"," ")} · ${control.nights??"?"} NIGHT${control.nights===1?"":"S"} · CLOUDBEDS ${control.sourceStatus}`:`${row.item.location||"location not recorded"} · ${row.item.followUpDue||row.item.status.replaceAll("_"," ")}`}</small></div><button type="button" className="btn" onClick={()=>isNoShow?setNoShowModal(row.item):resolveCase(row.item.id,`${row.item.guest} · ${row.item.category}`)}>{isNoShow?(control?.detectionKind==="EXPLICIT_NO_SHOW"?"Resolve no-show":"Review arrival follow-up"):"Confirm resolved"}</button></div>}
-   const stay=row.stay,record=row.record,openLateCase=state.guestCases.find(item=>item.status!=="RESOLVED"&&item.category==="Late checkout"&&item.reservationID===stay.reservationID);
+   const stay=row.stay,record=row.record,openLateCase=guestCases.find(item=>item.status!=="RESOLVED"&&item.category==="Late checkout"&&item.reservationID===stay.reservationID);
    return <div className={`${styles.row} ${row.state==="OVERDUE"?styles.overdue:""}`} key={row.key}><div><span className={`${styles.queueState} ${styles[`state${row.priority}`]}`}>{row.state}</span><b>{stay.guestName} · {record?.checkoutTime?`LATE CHECKOUT ${record.checkoutTime}`:"Departure exception"}</b><p>Reservation {stay.reservationID} · {departureLocation(stay).location}</p><small>{record?.checkoutMinute!==undefined?`EXPLICITLY APPROVED BY ${record.approvedBy||"Front Desk"} · ${remainingLabel(nowMinute,record.checkoutMinute)}`:"SCHEDULED DEPARTURE TODAY · NO HOUSE OS TIME POLICY APPLIED"} · STILL CHECKED IN IN CLOUDBEDS{record?.checkoutTime?" · CLEANING HOLD ACTIVE":""}{record?.contactAt?` · CONTACT RECORDED BY ${record.contactBy||"Front Desk"}`:""}</small></div><div className={styles.actions}><button className="btn" onClick={()=>openLateApproval(stay)}>{record?.checkoutTime?`Edit late checkout · ${record.checkoutTime}`:"Approve late checkout"}</button><button className="btn" onClick={()=>void recordContact(stay)}>{record?.contactAt?"Update contact record":"Record contact"}</button>{openLateCase&&<button className="btn" onClick={()=>resolveCase(openLateCase.id,`${stay.guestName} · late checkout`)}>Confirm resolved</button>}</div></div>;
   })}{!openActions.length&&pms&&<p className="fd-empty311">No open guest action currently requires Front Desk attention.</p>}{!pms&&!sourceError&&<p className="fd-empty311">Reading guest actions…</p>}</div><small className={styles.sync}>Guest actions · {sync.status} · server-owned departure/no-show controls · {departureSync.status}</small></section>}
 

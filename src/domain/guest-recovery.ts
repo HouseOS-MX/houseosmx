@@ -1,5 +1,6 @@
 import type {GuestCase,GuestCaseStatus,GuestOperationalOutcome,GuestOutcome} from "@/domain/types";
 import type {RequirementStatus,RequirementVerification} from "@/domain/requirement";
+import {closeRoutineLateCheckout,routineLateCheckout} from "./late-checkout-workflow";
 
 export type GuestRecoveryAction=
  |{type:"START_CARE"}
@@ -57,7 +58,7 @@ export function assertGuestRecoveryAction(caseRecord:GuestCase,action:GuestRecov
   if(!preciseIso(action.followUpDue))throw new Error("Guest follow-up requires a precise ISO deadline. Do not invent or use an ambiguous time.");
  }
  if(action.type==="COMPLETE_FOLLOW_UP"){
-  if(caseRecord.status!=="FOLLOW_UP_PENDING")throw new Error("Guest outcome can be recorded only from FOLLOW_UP_PENDING.");
+  if(caseRecord.status!=="FOLLOW_UP_PENDING"&&!(routineLateCheckout(caseRecord)&&action.outcome==="RECOVERED"&&caseRecord.status!=="RESOLVED"))throw new Error("Guest outcome can be recorded only from FOLLOW_UP_PENDING.");
   if(action.outcome!=="RECOVERED"&&action.outcome!=="NOT_RECOVERED")throw new Error("Follow-up must explicitly record RECOVERED or NOT_RECOVERED.");
   if(text(action.note).length<5)throw new Error("Guest follow-up requires a concrete note describing what the guest confirmed.");
   if(action.outcome==="NOT_RECOVERED"&&!preciseIso(action.nextFollowUpDue))throw new Error("A NOT_RECOVERED outcome must carry a precise next follow-up deadline. Failure cannot silently close the guest outcome.");
@@ -66,6 +67,7 @@ export function assertGuestRecoveryAction(caseRecord:GuestCase,action:GuestRecov
 
 export function applyGuestRecoveryAction(caseRecord:GuestCase,action:GuestRecoveryAction,actor:string,at:string):GuestCase{
  assertGuestRecoveryAction(caseRecord,action);
+ if(action.type==="COMPLETE_FOLLOW_UP"&&action.outcome==="RECOVERED"&&routineLateCheckout(caseRecord))return closeRoutineLateCheckout(caseRecord,action.note,actor,at);
  if(action.type==="START_CARE")return{...caseRecord,status:"RECOVERY_IN_PROGRESS",guestOutcome:caseRecord.guestOutcome||"UNKNOWN"};
  if(action.type==="ROUTE_OPERATIONAL_CAUSE")return{...caseRecord,status:"WAITING_OPS",operationalOutcome:"UNCONFIRMED"};
  if(action.type==="MARK_OPERATIONAL_RESTORED")return{...caseRecord,status:"FOLLOW_UP_PENDING",operationalOutcome:"RESTORED",operationalOutcomeNote:text(action.note),operationalOutcomeAt:at,operationalOutcomeBy:actor,followUpStatus:"DUE",followUpDue:action.followUpDue,guestOutcome:"UNKNOWN"};

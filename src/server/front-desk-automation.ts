@@ -1,4 +1,5 @@
 import {guestCaseEvidenceLabel} from "@/domain/no-show-presentation";
+import {closeRoutineLateCheckout,routineLateCheckout,LATE_CHECKOUT_STANDARD_ID} from "@/domain/late-checkout-workflow";
 import {CloudbedsUnavailableError} from "@/server/cloudbeds-request";
 import {apapacho} from "@/config/properties/apapacho";
 import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
@@ -7,7 +8,7 @@ import type {ToolsState} from "@/domain/tools";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {getCloudbedsFrontDeskArrivalWindow} from "@/server/cloudbeds-front-desk-source";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
-import {listAllRequirements} from "@/server/binding-store";
+import {listAllRequirements,appendOperationalEvent} from "@/server/binding-store";
 import {reconcileRequirementsWithReadiness} from "@/server/requirement-engine";
 import {closingVariance,currentAssignments,detectRoomMoves,lateCheckoutSignals,type AssignmentRecord,type ClosingReconciliationRecord,type LateCheckoutOverride} from "@/domain/front-desk-live-controls";
 import {mergeNoShowSource,newNoShowCaseControl,noShowSourceObservation,type NoShowCaseControl} from "@/domain/front-desk-no-show";
@@ -56,9 +57,18 @@ export async function runFrontDeskAutomation(){
   const result=closing?closingVariance(closing):null;
 
   let created=0,resolved=0,moveCreated=0,closingChanged=false;
+  let lateEvents:Array<{row:GuestCase;eventType:string}>=[];
   await saveHouse(state=>{
+    lateEvents=[];
     let changed=false;const cases=[...state.guestCases];const tasks=[...state.tasks];const audits=[] as ReturnType<typeof audit>[];
-    const ensure=(row:GuestCase)=>{const index=cases.findIndex(item=>item.id===row.id);if(index<0){cases.unshift(row);created++;changed=true;audits.push(audit(`${row.category} · ${row.guest} · source condition detected`));}else if(cases[index].status==="RESOLVED"){cases[index]={...cases[index],...row,status:"OPEN"};changed=true;audits.push(audit(`${row.category} · ${row.guest} · source condition reopened`));}};
+    const ensure=(row:GuestCase)=>{const index=cases.findIndex(item=>item.id===row.id);if(index<0){cases.unshift(row);created++;changed=true;audits.push(audit(`${row.category} · ${row.guest} · source condition detected`));if(row.category==="Late checkout")lateEvents.push({row,eventType:"LATE_CHECKOUT_DETECTED"});}else if(cases[index].status==="RESOLVED"){
+      // Do not overwrite material flags or operator evidence with detector defaults.
+      if(row.category==="Late checkout"){
+        if(!routineLateCheckout(cases[index]))return;
+        cases[index]={...cases[index],status:"OPEN",followUpStatus:"NOT_REQUIRED",guestOutcome:"UNKNOWN",followUpNote:undefined,guestOutcomeAt:undefined,guestOutcomeBy:undefined,lifecycleVersion:(cases[index].lifecycleVersion??0)+1};
+        lateEvents.push({row:cases[index],eventType:"LATE_CHECKOUT_REOPENED"});
+      }else cases[index]={...cases[index],...row,status:"OPEN"};
+      changed=true;audits.push(audit(`${row.category} · ${row.guest} · source condition reopened`));}};
     for(const subject of late){const stay=subject.current||subject.departure;const unit=stay.assignedRooms[0];const mapped=unit?mapCloudbedsUnit(unit.roomID,unit.roomName):null;const id=`${latePrefix}${snapshot.date}-${subject.key}`;ensure(autoCase({id,guest:stay.guestName,category:"Late checkout",reservationID:stay.reservationID,roomId:mapped?.houseRoomId||undefined,location:mapped?.houseRoomNumber?`Room ${String(mapped.houseRoomNumber).padStart(2,"0")}${mapped.bedNumber?` · Bed ${mapped.bedNumber}`:""}`:unit?.roomName,opsOwner:"Reception",detail:`Cloudbeds shows the scheduled departure still checked in after the effective checkout time. Confirm extension/override truth, contact the guest, and protect physical turnover before release.`}));}
     for(const {stay,observation} of noShowObservations){
       const unit=stay.assignedRooms[0],mapped=unit?mapCloudbedsUnit(unit.roomID,unit.roomName):null,id=`${noShowPrefix}${stay.reservationID}`,index=cases.findIndex(item=>item.id===id),existing=index>=0?cases[index]:undefined;
@@ -72,12 +82,13 @@ export async function runFrontDeskAutomation(){
     for(const move of moves){const mapped=mapCloudbedsUnit(move.oldUnit.roomID,move.oldUnit.roomName);if(!mapped.houseRoomId)continue;const newLabel=move.newUnits.map(unit=>unit.roomName).join(", ");const id=`${movePrefix}${move.reservationID}-${move.oldUnit.roomID}-${snapshot.date}`;const row=autoCase({id,guest:move.guestName,category:"Room move turnover",reservationID:move.reservationID,roomId:mapped.houseRoomId,location:`Room ${String(mapped.houseRoomNumber).padStart(2,"0")}${mapped.bedNumber?` · Bed ${mapped.bedNumber}`:""}`,opsOwner:"Cleaning",blockedUnitIds:[move.oldUnit.roomID],detail:`Cloudbeds assignment moved from ${move.oldUnit.roomName} to ${newLabel}. The vacated physical unit is no longer VERIFIED READY and remains blocked until Cleaning completes the published turnover/re-verification outcome.`});const before=cases.length;ensure(row);if(cases.length>before)moveCreated++;}
     for(let i=0;i<cases.length;i++){
       const row=cases[i];if(!caseOpen(row))continue;
-      if(row.id.startsWith(latePrefix)&&!lateIds.has(row.id)){cases[i]={...row,status:"RESOLVED",followUpStatus:"COMPLETED",followUpNote:"Cloudbeds no longer reports the overdue departure condition.",guestOutcome:"UNKNOWN"};resolved++;changed=true;audits.push(audit(`${row.category} · ${row.guest} · source condition cleared`));}
+      if(lateStandard&&row.id.startsWith(latePrefix)&&!lateIds.has(row.id)&&routineLateCheckout(row)){cases[i]=closeRoutineLateCheckout(row,"Live departure/approved expectation no longer reports this overdue condition; physical turnover remains governed by Cloudbeds departure truth.","SYSTEM · Front Desk controls",snapshot.asOf);resolved++;changed=true;lateEvents.push({row:cases[i],eventType:"LATE_CHECKOUT_RESOLVED"});audits.push(audit(`${row.category} · ${row.guest} · routine outcome recorded and closed`));}
       if(row.id.startsWith(noShowPrefix)&&!noShowIds.has(row.id)&&row.reservationID&&row.noShow){const current=arrivalByReservation.get(row.reservationID);if(current&&current.status!==row.noShow.sourceStatus){cases[i]={...row,noShow:{...row.noShow,sourceStatus:current.status,lastObservedAt:arrivalWindow.asOf}};changed=true;audits.push(audit(`${guestCaseEvidenceLabel(row)} · ${row.guest} · Cloudbeds source changed to ${current.status} · governed case remains open until consequences are explicitly resolved`));}}
     }
     if(closingStandard&&closing&&result){const id=closingTaskId(closing.date);const existing=tasks.find(task=>task.id===id);const status=result.reconciled?"VERIFIED" as const:"OPEN" as const;const source:TaskInstance={id,title:`Front Desk closing source · ${closing.date}`,role:"RECEPTION",desiredOutcome:"Front Desk card and cash closing variances are zero or an explicitly governed resolution remains open.",acceptanceCriteria:["Terminal total equals Cloudbeds card payments","Counted cash equals expected cash","Any mismatch remains visible until corrected"],evidencePolicy:"NONE",verificationPolicy:"SYSTEM",status,owner:"Front Desk",dueAt:"",source:"MANUAL",sourceRef:`frontdesk-closing-source:${closing.date}`,evidence:[`Cloudbeds card ${closing.cloudbedsCardTotal}; terminal ${closing.terminalTotal}; expected cash ${closing.expectedCash}; counted cash ${closing.countedCash}; card variance ${result.cardVariance}; cash variance ${result.cashVariance}`]};if(!existing||existing.status!==source.status||existing.evidence?.[0]!==source.evidence?.[0]){const index=tasks.findIndex(task=>task.id===id);if(index>=0)tasks[index]={...existing,...source};else tasks.push(source);closingChanged=true;changed=true;audits.push(audit(`Closing ${closing.date} · card variance ${result.cardVariance} · cash variance ${result.cashVariance} · ${result.reconciled?"reconciled":"exception open"}`));}}
     if(!changed)return state;return{...state,guestCases:cases,tasks,auditTrail:[...audits,...state.auditTrail].slice(0,250)};
   });
+  for(const event of lateEvents)await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:event.eventType,source:"FRONT_DESK",sourceRef:event.row.id,entityType:"GUEST_CASE",entityId:event.row.id,actor:"SYSTEM · Front Desk controls",correlationId:event.row.id,payload:{standardId:LATE_CHECKOUT_STANDARD_ID,reservationID:event.row.reservationID,status:event.row.status,note:event.row.followUpNote||null,sourceAsOf:snapshot.asOf}});
 
   const {requirements:progressed,...readiness}=await reconcileRequirementsWithReadiness();
   const verifiedGuestCases=new Set(progressed.filter(row=>row.status==="VERIFIED"&&row.guestCaseId).map(row=>row.guestCaseId as string));

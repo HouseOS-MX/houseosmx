@@ -11,7 +11,40 @@ import {applyRequirementLifecycle,emptyRequirementLifecycle} from "@/domain/requ
 
 import {applyRequirementLifecycleAction} from "@/server/requirement-lifecycle-service";
 import * as bindingStore from '@/server/binding-store';
+import {apapachoFrontDeskLiveStandards} from '@/config/properties/apapacho-front-desk-live-standards';
+import {activeRequirement} from '@/domain/requirement';
 beforeEach(()=>{f.cloudError=null;f.rows.clear();f.events=[];f.failAt=0;f.writes=0;f.revision=1;f.house={operatingDate:"2026-09-07",tasks:[],exceptions:[1,2].map((n)=>({id:`EX-GUEST-gi-${Date.parse(`2026-09-07T19:3${n}:00Z`)}`,kind:"GUEST",sourceRef:`SYNTHETIC-${n}`,title:"Synthetic case",detail:"Synthetic only",outcome:"Resolve",owner:"Front Desk",status:"OPEN",createdAt:`01:3${n} PM`})),guestCases:[],auditTrail:[],handovers:[],eventItems:[],rooms:{},roomControls:{},standardAudits:[]};f.tools={standards:[],checklists:[]};});
+describe('late checkout routine reconciliation',()=>{
+ const incident=()=>({id:'FD-AUTO-LATE-2026-09-07-LOCAL:UNIT',time:'2026-09-07T19:31:00Z',guest:'Synthetic local case',category:'Late checkout',severity:'medium',detail:'Synthetic overdue departure',guestOwner:'Reception',opsOwner:'Reception',status:'OPEN',followUpStatus:'NOT_REQUIRED',guestOutcome:'UNKNOWN'});
+ it('retires existing routine work once, preserving all rows, tasks and evidence after reload',async()=>{
+  f.house.exceptions=[];f.tools.standards=apapachoFrontDeskLiveStandards;
+  // Build the previous governed requirement, then return the case to routine.
+  f.house.guestCases=[{...incident(),severity:'high'}];await reconcileRequirementsWithReadiness();
+  const original=[...f.rows.values()][0];original.priority='NORMAL';original.evidenceIds=['prior-evidence'];
+  f.house.tasks=[{id:'old-task',requirementId:original.id,status:'OPEN',evidence:['prior-task-evidence']}];
+  f.house.guestCases=[{...incident(),status:'RESOLVED',followUpStatus:'COMPLETED',followUpNote:'Cloudbeds no longer reports the overdue departure condition.'}];
+  const taskHistory=JSON.stringify(f.house.tasks),eventCount=f.events.length;
+  const read=vi.spyOn(bindingStore,'listAllRequirements').mockImplementation(async(input={})=>[...f.rows.values()].filter(row=>!input.activeOnly||activeRequirement(row)));
+  await reconcileRequirementsWithReadiness();expect(f.rows.size).toBe(1);expect(f.rows.get(original.key)?.status).toBe('SUPERSEDED');expect(f.rows.get(original.key)?.evidenceIds).toEqual(['prior-evidence']);expect(JSON.stringify(f.house.tasks)).toBe(taskHistory);expect(f.events.length).toBe(eventCount+1);
+  const writes=f.writes;await reconcileRequirementsWithReadiness();expect(f.writes).toBe(writes);expect(f.rows.size).toBe(1);read.mockRestore();
+ });
+ it('creates no new requirement/checklist for routine events, but retains material work',async()=>{
+  f.house.exceptions=[];f.tools.standards=apapachoFrontDeskLiveStandards;f.house.guestCases=[incident()];
+  await reconcileRequirementsWithReadiness();expect(f.rows.size).toBe(0);expect(f.house.tasks).toEqual([]);
+  f.house.guestCases=[{...incident(),containment:true}];await reconcileRequirementsWithReadiness();expect(f.rows.size).toBe(1);expect(activeRequirement([...f.rows.values()][0])).toBe(true);
+ });
+ it('does not retire a requirement that gained a material obligation after the batch read',async()=>{
+  f.house.exceptions=[];f.tools.standards=apapachoFrontDeskLiveStandards;
+  f.house.guestCases=[{...incident(),severity:'high'}];await reconcileRequirementsWithReadiness();
+  const row=[...f.rows.values()][0];row.priority='NORMAL';
+  f.house.guestCases=[{...incident(),status:'RESOLVED',followUpStatus:'COMPLETED',followUpNote:'Cloudbeds no longer reports the overdue departure condition.'}];
+  const read=vi.spyOn(bindingStore,'getRequirementByKey').mockImplementationOnce(async key=>{
+   const current=f.rows.get(key)!;current.priority='HIGH';current.relatedRequirementIds=['unresolved-turnover'];return current;
+  });
+  await reconcileRequirementsWithReadiness();expect(activeRequirement(f.rows.get(row.key)!)).toBe(true);
+  expect(f.rows.get(row.key)?.relatedRequirementIds).toEqual(['unresolved-turnover']);read.mockRestore();
+ });
+});
 describe("partial reconciliation retries",()=>{
  it("preserves earlier writes and creates no duplicate Requirements/events on stale retries",async()=>{f.failAt=2;await expect(reconcileRequirements()).rejects.toThrow("Synthetic temporary");expect(f.rows.size).toBe(1);const first=[...f.rows.values()][0];first.policy.checklistId="SYNTHETIC-CHECKLIST";f.tools.checklists=[{id:"SYNTHETIC-CHECKLIST",status:"PUBLISHED",items:[{id:"SYNTHETIC-ITEM",task:"Synthetic task",outcome:"Synthetic result",criteria:[],evidence:"NONE",verification:"INDEPENDENT"}]}];f.failAt=0;await reconcileRequirements();expect(f.house.tasks).toHaveLength(1);const events=f.events.length;expect(f.rows.size).toBe(2);expect(f.rows.get(first.key)?.id).toBe(first.id);f.house.operatingDate="2026-09-09";await reconcileRequirements();expect(f.rows.size).toBe(2);expect(f.events.length).toBe(events);expect(f.house.tasks).toHaveLength(1);expect(f.rows.get(first.key)?.createdAt).toBe("2026-09-07T19:31:00.000Z");});
  it("fails before the invalid Requirement write without storing display times",async()=>{(f.house.exceptions as Array<Record<string,unknown>>)[1].createdAt="invalid";expect((await reconcileRequirementsWithReadiness()).issues[0].code).toBe("UNRESOLVED_CREATION_TIMESTAMP");expect(f.rows.size).toBe(1);});
