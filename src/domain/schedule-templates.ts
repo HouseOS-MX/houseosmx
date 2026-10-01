@@ -1,7 +1,7 @@
 import type {RosterPerson,ScheduleAssignment,ToolFunction,ToolsState} from "./tools";
 import type {ScheduleCoverageRule} from "@/config/operations/schedule-coverage";
 import {governedScheduleCoverageRules} from "@/config/operations/schedule-coverage";
-import {canonicalScheduleAssignment,scheduleDuration,scheduleFunctions,scheduleWeekDates,validateScheduleCandidate,weekStartForDate} from "./schedule-roster";
+import {canonicalScheduleAssignment,scheduleDraftSummary,scheduleDuration,scheduleFunctions,scheduleWeekDates,validateScheduleCandidate,weekStartForDate} from "./schedule-roster";
 
 // The existing House OS property; authority still comes from the server profile.
 export const schedulePropertyId="8335835769864192";
@@ -75,7 +75,7 @@ export function applyScheduleTemplate(state:ToolsState,templateId:string,weekSta
  if(previous?.published||state.schedulePublications?.[weekStart]?.status==="PUBLISHED"||state.scheduleAssignments.some(row=>weekStartForDate(row.date)===weekStart&&row.status==="PUBLISHED"))throw new Error("Published template history cannot be reapplied.");
  const snapshot:ScheduleTemplateWeek={id:previous?.id??nextId(),propertyId,weekStart,templateId:source.id,templateVersion:source.version,templateName:source.name,slots:structuredClone(source.slots),overrides:{},published:false};
  // Reapplying replaces expectations only. Existing shifts remain canonical, with no stale slot linkage.
- return {...state,scheduleStatus:"DRAFT",schedulePublications:{...state.schedulePublications,[weekStart]:{weekStart,status:"DRAFT"}},scheduleTemplateWeeks:[...(state.scheduleTemplateWeeks??[]).filter(row=>row.id!==previous?.id),snapshot],scheduleAssignments:state.scheduleAssignments.map(row=>weekStartForDate(row.date)===weekStart?{...row,status:"DRAFT",...(row.templateWeekId===previous?.id?{templateWeekId:undefined,templateSlotId:undefined,templateSeat:undefined}:{})}:row)};
+ return {...state,scheduleStatus:scheduleDraftSummary(state,new Set([weekStart])),schedulePublications:{...state.schedulePublications,[weekStart]:{weekStart,status:"DRAFT"}},scheduleTemplateWeeks:[...(state.scheduleTemplateWeeks??[]).filter(row=>row.id!==previous?.id),snapshot],scheduleAssignments:state.scheduleAssignments.map(row=>weekStartForDate(row.date)===weekStart?{...row,status:"DRAFT",...(row.templateWeekId===previous?.id?{templateWeekId:undefined,templateSlotId:undefined,templateSeat:undefined}:{})}:row)};
 }
 export function slotOnDate(snapshot:ScheduleTemplateWeek,slot:ScheduleTemplateSlot,date:string){
  return {...slot,...snapshot.overrides[slotDayKey(slot.id,date)]};
@@ -102,7 +102,7 @@ export function overrideTemplateSlot(state:ToolsState,snapshotId:string,slotId:s
  if(!slot||!scheduleWeekDates(snapshot.weekStart).includes(date)||!slot.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay())||scheduleDuration({start,end})===null)throw new Error("Choose valid slot times and an active date.");
  const assignments=state.scheduleAssignments.map(row=>row.templateWeekId===snapshotId&&row.templateSlotId===slotId&&row.date===date?canonicalScheduleAssignment({...row,start,end,status:"DRAFT" as const}):row);
  for(const row of assignments.filter(row=>row.templateWeekId===snapshotId&&row.templateSlotId===slotId&&row.date===date)){const errors=validateScheduleCandidate(assignments,state.people,snapshot.weekStart,row);if(errors.length)throw new Error(errors.map(issue=>issue.message).join("\n"));}
- return {...state,scheduleStatus:"DRAFT",scheduleAssignments:assignments,schedulePublications:{...state.schedulePublications,[snapshot.weekStart]:{weekStart:snapshot.weekStart,status:"DRAFT"}},scheduleTemplateWeeks:state.scheduleTemplateWeeks?.map(row=>row.id===snapshotId?{...row,overrides:{...row.overrides,[slotDayKey(slotId,date)]:{start,end}}}:row)};
+ return {...state,scheduleStatus:scheduleDraftSummary(state,new Set([snapshot.weekStart])),scheduleAssignments:assignments,schedulePublications:{...state.schedulePublications,[snapshot.weekStart]:{weekStart:snapshot.weekStart,status:"DRAFT"}},scheduleTemplateWeeks:state.scheduleTemplateWeeks?.map(row=>row.id===snapshotId?{...row,overrides:{...row.overrides,[slotDayKey(slotId,date)]:{start,end}}}:row)};
 }
 /** Adapter into the existing continuous coverage engine, shared by browser and server. */
 export function scheduleCoverageForWeek(state:Pick<ToolsState,"scheduleTemplateWeeks">,weekStart:string,propertyId=schedulePropertyId):readonly ScheduleCoverageRule[]{

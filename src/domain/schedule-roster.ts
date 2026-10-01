@@ -1,4 +1,4 @@
-import type {RosterPerson,ScheduleAssignment,ToolFunction} from "@/domain/tools";
+import type {RosterPerson,ScheduleAssignment,ToolFunction,ToolsState} from "@/domain/tools";
 import {governedScheduleCoverageRules,type ScheduleCoverageRule} from "@/config/operations/schedule-coverage";
 
 export type ScheduleIssueKind="TIME"|"WEEK"|"PERSON"|"ELIGIBILITY"|"OVERLAP"|"INCOMPLETE"|"COVERAGE"|"POLICY";
@@ -12,6 +12,13 @@ export const isoDate=(date:Date)=>date.toISOString().slice(0,10);
 export const scheduleDepartmentViews:ScheduleDepartment[]=["ALL","Front Desk","Bar","Cleaning","Maintenance","Night"];
 const validDate=(date:string)=>/^\d{4}-\d{2}-\d{2}$/.test(date)&&!Number.isNaN(Date.parse(`${date}T12:00:00Z`))&&isoDate(new Date(`${date}T12:00:00Z`))===date;
 export const weekStartForDate=(date:string)=>{if(!validDate(date))return date;const parsed=new Date(`${date}T12:00:00Z`),day=parsed.getUTCDay();parsed.setUTCDate(parsed.getUTCDate()-(day===0?6:day-1));return isoDate(parsed);};
+/** Drafting another week must not withdraw a published week through the legacy summary flag. */
+export function scheduleDraftSummary(state:Pick<ToolsState,"scheduleStatus"|"schedulePublications"|"scheduleAssignments">,affectedWeeks:ReadonlySet<string>){
+ const publications=state.schedulePublications??{};
+ const affectsPublished=[...affectedWeeks].some(week=>publications[week]?.status==="PUBLISHED"||state.scheduleAssignments.some(row=>weekStartForDate(row.date)===week&&row.status==="PUBLISHED"));
+ const retainsPublished=Object.entries(publications).some(([week,row])=>!affectedWeeks.has(week)&&row.status==="PUBLISHED");
+ return state.scheduleStatus==="PUBLISHED"&&!affectsPublished&&retainsPublished?"PUBLISHED" as const:"DRAFT" as const;
+}
 // Roster clocks are property wall times; UTC-noon arithmetic preserves calendar dates.
 export const monday=(date=new Date())=>weekStartForDate(new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(date));
 export const addScheduleDays=(date:string,days:number)=>{const value=new Date(`${date}T12:00:00Z`);value.setUTCDate(value.getUTCDate()+days);return isoDate(value);};

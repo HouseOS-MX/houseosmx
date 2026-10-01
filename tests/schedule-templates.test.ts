@@ -2,7 +2,7 @@ import {describe,expect,it} from "vitest";
 import type {RosterPerson,ToolsState} from "@/domain/tools";
 import {editedScheduleAssignment,applyScheduleTemplate,overrideTemplateSlot,personEligibleForSlot,saveScheduleTemplate,scheduleCoverageForWeek,schedulePropertyId,scheduleTemplateError,templateEqual,templateSlotAssignment,templateWeekFor,type ScheduleTemplate,type ScheduleTemplateSlot} from "@/domain/schedule-templates";
 import {appendScheduleAssignments,publishScheduleWeek} from "@/domain/schedule-commands";
-import {copiedScheduleAssignments,frontDeskPreset,validateScheduleWeek} from "@/domain/schedule-roster";
+import {copiedScheduleAssignments,frontDeskPreset,scheduleDraftSummary,validateScheduleWeek} from "@/domain/schedule-roster";
 import {sharedToolsDenial} from "@/server/shared-tools-authorization";
 import {hasPermission,positions,rolePermissions,type AccessProfile,type Permission} from "@/config/access/permissions";
 import {expandPermissionCompatibility} from "@/config/access/permission-compat";
@@ -41,6 +41,33 @@ describe("reusable template contract",()=>{
  it("survives canonical JSON persistence/reload",()=>{const current=assign(applied());const reloaded=JSON.parse(JSON.stringify(current)) as ToolsState;expect(templateEqual(current,reloaded)).toBe(true);expect(publishScheduleWeek(reloaded,week,"PUBLISHED","Manager").scheduleTemplateWeeks![0].published).toBe(true);});
 });
 describe("independent template/roster authority",()=>{
+ it("applies, overrides and assigns a future draft without withdrawing a published week",()=>{
+  const published=publishScheduleWeek(assign(applied()),week,"PUBLISHED","Manager"),future="2026-09-28",editor=profile(["SHIFT_EDIT","SHIFT_CREATE","SHIFT_ASSIGN"]);
+  const instantiated=applyScheduleTemplate(published,"template1",future,schedulePropertyId,()=>"future-snapshot");
+  expect(denied(published,instantiated,profile(["SHIFT_EDIT"]))).toBeNull();
+  const overridden=overrideTemplateSlot(instantiated,"future-snapshot","slot1",future,"08:00","15:00");
+  expect(denied(instantiated,overridden,profile(["SHIFT_EDIT"]))).toBeNull();
+  const assigned=appendScheduleAssignments(overridden,[templateSlotAssignment(overridden,"future-snapshot","slot1",future,0,"p1")],()=>"future-shift");
+  expect(denied(overridden,assigned,editor)).toBeNull();
+  expect(assigned.schedulePublications![week]).toEqual(published.schedulePublications![week]);
+  expect(assigned.scheduleAssignments[0]).toEqual(published.scheduleAssignments[0]);
+  expect(assigned.scheduleTemplateWeeks![0]).toEqual(published.scheduleTemplateWeeks![0]);
+  expect(assigned.schedulePublications![future].status).toBe("DRAFT");
+ });
+ it("preserves a published week when copying its assignments into a future draft",()=>{
+  const published=publishScheduleWeek(assign(applied()),week,"PUBLISHED","Manager"),copied=appendScheduleAssignments(published,copiedScheduleAssignments(published.scheduleAssignments,7),()=>"future-copy");
+  expect(denied(published,copied,profile(["SHIFT_EDIT","SHIFT_CREATE","SHIFT_ASSIGN"]))).toBeNull();
+  expect(copied.scheduleAssignments[0]).toEqual(published.scheduleAssignments[0]);
+ });
+ it("still requires unpublish when a shift in the published week is changed",()=>{
+  const published=publishScheduleWeek(assign(applied()),week,"PUBLISHED","Manager"),changed=appendScheduleAssignments(published,[frontDeskPreset(people[0],week,"PM")],()=>"extra");
+  expect(changed.scheduleStatus).toBe("DRAFT");
+  expect(denied(published,changed,profile(["SHIFT_EDIT","SHIFT_CREATE","SHIFT_ASSIGN"]))).toMatch(/SCHEDULE_UNPUBLISH/);
+ });
+ it("does not infer a published legacy summary when no explicit untouched published week exists",()=>{
+  const current={...state(),scheduleStatus:"PUBLISHED" as const};
+  expect(scheduleDraftSummary(current,new Set([week]))).toBe("DRAFT");
+ });
  it("assigns the new default to precisely Owner, GM and Operations Manager",()=>expect(positions.filter(position=>rolePermissions[position].includes("SCHEDULE_TEMPLATE_MANAGE"))).toEqual(["Owner","General Manager","Operations Manager"]));
  it("does not let the new permission imply any other authority",()=>{const access=profile(["SCHEDULE_TEMPLATE_MANAGE"]);for(const permission of ["SHIFT_EDIT","SHIFT_CREATE","SHIFT_ASSIGN","SCHEDULE_PUBLISH","PHYSICS_GOVERN","USER_EDIT","OWNER_FINANCIAL_HEALTH"] as const)expect(hasPermission(access,permission)).toBe(false);expect(expandPermissionCompatibility(["SCHEDULE_TEMPLATE_MANAGE"])).toEqual(["SCHEDULE_TEMPLATE_MANAGE"]);});
  it("rejects template administration with only weekly-edit authority",()=>expect(denied(state(),saveScheduleTemplate(state(),template()),profile(["SHIFT_EDIT"]))).toMatch(/SCHEDULE_TEMPLATE_MANAGE/));
