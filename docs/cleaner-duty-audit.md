@@ -40,6 +40,13 @@ bounded to 200 retained records; direct Requirement detail and event history
 remain available. No new status writes, cleanup migration, permissions or grants
 are introduced by this projection.
 
+Release review also checks complete current source obligations against current
+canonical Requirements, including stayovers. Missing backing blocks the shadow
+and release gates even if every stored-row classification is otherwise safe.
+An automatically terminalized source record is not independent READY proof.
+The diagnostic reports the exact missing source references and never reopens,
+creates, closes or verifies a Production Requirement to make coverage pass.
+
 Adding a source/type requires an explicit policy in
 `src/domain/requirement-lifecycle-policy.ts`. An unmatched source/type stays
 CURRENT with `UNKNOWN / NEEDS POLICY`; history requires actual canonical terminal

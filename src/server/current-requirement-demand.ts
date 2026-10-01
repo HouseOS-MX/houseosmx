@@ -14,6 +14,7 @@ import {getSharedDocument} from '@/server/house-store';
 import {listAllRequirements,getRequirementById} from '@/server/binding-store';
 import {listRequirementLifecycleControls} from '@/server/requirement-lifecycle-store';
 import {mapCloudbedsUnit} from '@/config/integrations/cloudbeds-apapacho';
+import {currentOperationalCloudbedsSourceRefs} from '@/server/cloudbeds-requirement-lifecycle';
 
 const PROPERTY_ID='8335835769864192';
 export function requirementCurrentContextFromSources(input:{runtime:Partial<RuntimeState>;tools:Partial<ToolsState>;queue:CloudbedsWorkQueue|null;today:CanonicalResult<CloudbedsTodaySnapshot>|null;controls?:Record<string,RequirementLifecycleControl>;at?:string}):RequirementCurrentContext{
@@ -27,6 +28,7 @@ export function requirementCurrentContextFromSources(input:{runtime:Partial<Runt
    freshness:queue.sourceFreshness==='LIVE'&&today.sync.freshness==='LIVE'?'LIVE':'UNAVAILABLE',authoritative:coherent,
    complete:coherent&&queue.housekeepingAvailable===true&&today.data.counts?.housekeepingAvailable===true,
    currentSourceRefs:new Set([...queue.turnover,...queue.arrivalReadiness].map(cloudbedsRequirementSourceRef)),currentStayoverRefs:stayoverRefs,
+   requiredCanonicalSourceRefs:currentOperationalCloudbedsSourceRefs(queue),
    physicalUnits:Object.fromEntries((today.data.housekeeping||[]).map(unit=>{const mapping=mapCloudbedsUnit(unit.roomID,unit.roomName);return[unit.roomID,{houseRoomId:mapping.houseRoomId,mappingConfidence:mapping.confidence}];})),
    turnoverSuccessorRefs:new Set(queue.turnover.filter(item=>item.kind==='TURNOVER'&&item.workReleased!==false&&item.roomOccupied!==true&&['DEPARTURE','ROOM_MOVE'].includes(item.readinessReason||'')).map(cloudbedsRequirementSourceRef))}:null};
 }

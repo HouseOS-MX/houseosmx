@@ -9,6 +9,9 @@ export type RequirementSourceEvidence={
  propertyId:string; operatingDate:string; serviceDate:string; refreshedAt:string;
  freshness:'LIVE'|'STALE'|'UNAVAILABLE'|'PARTIAL'|'UNKNOWN'; complete:boolean; authoritative:boolean;
  currentSourceRefs:ReadonlySet<string>; currentStayoverRefs:ReadonlySet<string>;
+ /** Canonical creation population. Arrival readiness covered by a turnover
+  * has no separate Requirement; retain the broader refs above for protection. */
+ requiredCanonicalSourceRefs?:ReadonlySet<string>;
  /** A confirmed new departure/move, rather than a newly dated vacant-dirty row. */
  turnoverSuccessorRefs?:ReadonlySet<string>;
  /** Exact physical mapping from the same authoritative PMS snapshot. This does

@@ -48,4 +48,36 @@ describe('read-only Cleaner Duty',()=>{
   const ctx=context({source:null}),old=row('arrival-ready-2026-09-25-R-U'),report=auditCurrentRequirements([old],ctx);
   expect(report.suspiciouslyOldCurrent.map(r=>r.id)).toContain(old.id);expect(report.totals.current).toBe(1);
  });
+ it('withholds release when a complete source reports current cleaning without a canonical Requirement',()=>{
+  const ctx=context();ctx.source!.currentSourceRefs=new Set(['turnover-2026-10-01-U']);
+  const report=auditCurrentRequirements([],ctx);
+  expect(report.sourceCoverage).toMatchObject({sourceEstablished:true,expectedCount:1,representedCount:0,missingCurrentSourceRefs:['turnover-2026-10-01-U'],passed:false});
+  expect(report.shadowReview.passed).toBe(false);expect(report.releaseReview.eligible).toBe(false);
+ });
+ it('does not treat automatic source retirement as independent READY proof when cleaning returns',()=>{
+  const ref='turnover-2026-10-01-U',ctx=context();ctx.source!.currentSourceRefs=new Set([ref]);
+  const retired=row(ref,{status:'VERIFIED',verification:{result:'VERIFIED',verifiedBy:'SYSTEM · Cloudbeds requirement lifecycle',verifiedAt:ctx.at!,reason:'SOURCE_CONDITION_RESOLVED'}}),before=JSON.stringify(retired);
+  const report=auditCurrentRequirements([retired],ctx);
+  expect(report.sourceCoverage.missingCurrentSourceRefs).toEqual([ref]);expect(report.releaseReview.eligible).toBe(false);
+  expect(report.totals).toMatchObject({storedTerminal:1,current:0,historical:1});expect(JSON.stringify(retired)).toBe(before);
+ });
+ it('accepts current source coverage only for canonical work in the same property',()=>{
+  const ref='turnover-2026-10-01-U',ctx=context();ctx.source!.currentSourceRefs=new Set([ref]);
+  const active=row(ref),covered=auditCurrentRequirements([active],ctx);
+  expect(covered.sourceCoverage.passed).toBe(true);expect(covered.releaseReview.eligible).toBe(true);
+  const foreign=auditCurrentRequirements([row(ref,{propertyId:'other-property'})],ctx);
+  expect(foreign.sourceCoverage.missingCurrentSourceRefs).toEqual([ref]);expect(foreign.releaseReview.eligible).toBe(false);
+ });
+ it('includes stayover source obligations and withholds release on source failure even with no stored rows',()=>{
+  const ctx=context();ctx.source!.currentStayoverRefs=new Set(['stayover:R:U:2026-10-01']);
+  expect(auditCurrentRequirements([],ctx).sourceCoverage.missingCurrentSourceRefs).toEqual(['stayover:R:U:2026-10-01']);
+  expect(auditCurrentRequirements([],context({source:null})).releaseReview.eligible).toBe(false);
+ });
+ it('allows an arrival to share its canonical turnover while still auditing that turnover backing',()=>{
+  const turnover='turnover-2026-10-01-U',ctx=context();
+  ctx.source!.currentSourceRefs=new Set([turnover,'arrival-ready-2026-10-01-R-U']);
+  ctx.source!.requiredCanonicalSourceRefs=new Set([turnover]);
+  expect(auditCurrentRequirements([row(turnover)],ctx).sourceCoverage.passed).toBe(true);
+  expect(auditCurrentRequirements([],ctx).sourceCoverage.missingCurrentSourceRefs).toEqual([turnover]);
+ });
 });
