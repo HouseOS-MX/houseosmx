@@ -24,25 +24,28 @@ export function useBarInventoryStandard(propertyId?:string){
       if(!response.ok){ready.current=false;setPermissions(noPermissions);if(response.status===401||response.status===403)setState(emptyBarInventoryStandardState);throw new Error(body?.error||"The saved inventory standard is unavailable.");}
       accept(body);
     }catch(error){if(currentGeneration===generation.current){ready.current=false;setSync(current=>({...current,status:"OFFLINE",message:error instanceof Error?error.message:"The saved inventory standard is unavailable."}));}}
-    finally{reading.current=false;}
+    finally{if(currentGeneration===generation.current)reading.current=false;}
   },[endpoint,accept]);
   useEffect(()=>{
-    generation.current+=1;ready.current=false;revision.current=0;setState(emptyBarInventoryStandardState);setPermissions(noPermissions);setSync({status:"LOADING",revision:0});
+    generation.current+=1;ready.current=false;saving.current=false;reading.current=false;revision.current=0;setState(emptyBarInventoryStandardState);setPermissions(noPermissions);setSync({status:"LOADING",revision:0});
     void refresh();const onFocus=()=>{if(document.visibilityState==="visible")void refresh();};
     const timer=window.setInterval(onFocus,10_000);window.addEventListener("focus",onFocus);
     return()=>{generation.current+=1;window.clearInterval(timer);window.removeEventListener("focus",onFocus);};
   },[refresh]);
   const change=useCallback(async(action:string,input:Record<string,unknown>={}):Promise<Result>=>{
     if(!ready.current||saving.current||reading.current)return {ok:false,error:"Wait for the saved shared standard to load before changing it."};
-    saving.current=true;generation.current+=1;setSync(current=>({...current,status:"SAVING",message:undefined}));
+    saving.current=true;generation.current+=1;const currentGeneration=generation.current;setSync(current=>({...current,status:"SAVING",message:undefined}));
     try{
       const response=await fetch(endpoint,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action,expectedRevision:revision.current,...input})}),body=await response.json();
+      if(currentGeneration!==generation.current)return {ok:false,error:"Property changed while saving. Reload the original property's thresholds to check the result."};
       if(!response.ok)throw new Error(body?.error||"Inventory standard save failed.");
       accept(body);return {ok:true};
     }catch(error){
-      const message=error instanceof Error?error.message:"Inventory standard save failed.";saving.current=false;
+      const message=error instanceof Error?error.message:"Inventory standard save failed.";
+      if(currentGeneration!==generation.current)return {ok:false,error:message};
+      saving.current=false;
       await refresh();setSync(current=>({...current,message:`Changes were not saved: ${message}`}));return {ok:false,error:message};
-    }finally{saving.current=false;}
+    }finally{if(currentGeneration===generation.current)saving.current=false;}
   },[endpoint,accept,refresh]);
-  return {state,sync,permissions,beginDraft:()=>change("BEGIN"),saveThreshold:(input:BarInventoryThresholdInput)=>change("SAVE",{supplyUuid:input.supplyUuid,minimum:input.minimum,ideal:input.ideal}),clearThreshold:(supplyUuid:string)=>change("CLEAR",{supplyUuid}),discardDraft:()=>change("DISCARD"),publish:()=>change("PUBLISH")};
+  return {state,sync,permissions,saveThreshold:(input:BarInventoryThresholdInput)=>change("SAVE",{supplyUuid:input.supplyUuid,minimum:input.minimum,ideal:input.ideal})};
 }

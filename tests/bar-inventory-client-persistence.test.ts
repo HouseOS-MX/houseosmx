@@ -4,52 +4,67 @@ import * as React from "react";
 import {act,create,type ReactTestRenderer} from "react-test-renderer";
 import {useBarInventoryStandard} from "@/lib/use-bar-inventory-standard";
 import {BarInventoryThresholdPanel} from "@/components/BarInventoryThresholdPanel";
-import {beginBarInventoryDraft,emptyBarInventoryStandardState} from "@/domain/bar-inventory-standard";
+import InventoryPage from "@/app/operations/inventory/page";
+import {emptyBarInventoryStandardState,type BarInventoryStandardState} from "@/domain/bar-inventory-standard";
+vi.mock("next/link",()=>({default:({children,href}:{children:React.ReactNode;href:string})=>createElement("a",{href},children)}));
 let hook:ReturnType<typeof useBarInventoryStandard>,renderer:ReactTestRenderer|undefined,fetchMock:ReturnType<typeof vi.fn>;
-const state=()=>beginBarInventoryDraft(emptyBarInventoryStandardState,"now");
-const envelope=(draft=state(),revision=1,edit=true,publish=true)=>({state:draft,revision,permissions:{read:true,edit,publish},updatedBy:"other user",updatedAt:"now"});
-function Probe({propertyId="8335835769864192"}:{propertyId?:string}){hook=useBarInventoryStandard(propertyId);return null;}
+const item={uuid:"X",supplyId:"X",name:"Item X",category:null,currentCountPresentation:6,presentationName:"case",presentationUnit:null};
+const threshold=(minimum=4,ideal=12)=>({supplyUuid:item.uuid,supplyId:item.supplyId,name:item.name,unitLabel:"case",minimum,ideal,updatedAt:"now"});
+const state=(minimum=4,ideal=12):BarInventoryStandardState=>({published:{version:1,status:"PUBLISHED",thresholds:[threshold(minimum,ideal)],createdAt:"now",updatedAt:"now"},draft:null,history:[]});
+const envelope=(saved=state(),revision=1,edit=true)=>({state:saved,revision,permissions:{read:true,edit,publish:false},updatedBy:"other user",updatedAt:"now"});
+function Probe({propertyId="8335835769864192",panel=false}:{propertyId?:string;panel?:boolean}){hook=useBarInventoryStandard(propertyId);return panel?createElement(BarInventoryThresholdPanel,{standard:hook,items:[item]}):null;}
 beforeEach(()=>{
   vi.useFakeTimers();vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);const win=new EventTarget();Object.assign(win,{setInterval,clearInterval,localStorage:{getItem:()=>{throw new Error("Must not load personal cached thresholds")}}});vi.stubGlobal("window",win);vi.stubGlobal("document",Object.assign(new EventTarget(),{visibilityState:"visible"}));
-  fetchMock=vi.fn().mockResolvedValue(Response.json(envelope()));vi.stubGlobal("fetch",fetchMock);
+  fetchMock=vi.fn().mockImplementation(async()=>Response.json(envelope()));vi.stubGlobal("fetch",fetchMock);
 });
 afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks();});
-async function mount(){await act(async()=>{renderer=create(createElement(Probe));});}
-describe("inventory saved-state client boundary",()=>{
-  it("loads shared state using the property endpoint without a browser cache or initialization write",async()=>{
-    await mount();expect(hook.sync.status).toBe("SYNCED");expect(fetchMock).toHaveBeenCalledWith("/api/bar/inventory-standard?propertyId=8335835769864192",{cache:"no-store"});expect(fetchMock.mock.calls.every(([,init])=>!init.method)).toBe(true);
+async function mount(panel=false){await act(async()=>{renderer=create(createElement(Probe,{panel}));});}
+const rendered=()=>JSON.stringify(renderer!.toJSON());
+const numbers=()=>renderer!.root.findAllByType("input").filter(input=>input.props.type==="number");
+const saveButton=()=>renderer!.root.findByType("button");
+describe("inventory canonical save client",()=>{
+  it("loads property state without a cache or initialization write",async()=>{await mount();expect(hook.sync.status).toBe("SYNCED");expect(fetchMock).toHaveBeenCalledWith("/api/bar/inventory-standard?propertyId=8335835769864192",{cache:"no-store"});expect(fetchMock.mock.calls.every(([,init])=>!init.method)).toBe(true);});
+  it("renders read-only canonical values with no numeric inputs or actions",async()=>{fetchMock.mockImplementation(async()=>Response.json(envelope(state(),3,false)));await mount(true);expect(renderer!.root.findAllByType("button")).toHaveLength(0);expect(numbers()).toHaveLength(0);expect(rendered()).toContain("4 / 12");expect(rendered()).toContain("Read-only");});
+  it("sends one bounded Save and immediately renders confirmed thresholds and live status",async()=>{
+    await mount(true);expect(rendered()).toContain("BELOW PAR");
+    await act(async()=>numbers()[0].props.onChange({target:{value:"8"}}));await act(async()=>numbers()[1].props.onChange({target:{value:"24"}}));
+    expect(rendered()).toContain("Unsaved input");fetchMock.mockResolvedValueOnce(Response.json(envelope(state(8,24),2)));
+    await act(async()=>saveButton().props.onClick());
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({action:"SAVE",expectedRevision:1,supplyUuid:"X",minimum:8,ideal:24});
+    expect(hook.state.published?.thresholds[0].minimum).toBe(8);expect(rendered()).toContain("8 / 24");expect(rendered()).toContain("BELOW MIN");expect(rendered()).toContain("MIN/PAR saved");expect(rendered()).not.toContain("Unsaved input");
+    expect(rendered()).not.toMatch(/Start threshold draft|Publish v|Discard draft|Draft threshold/);expect(fetchMock.mock.calls.filter(([,init])=>init.method)).toHaveLength(1);
   });
-  it("renders view-only shared values with no edit or publish controls",async()=>{
-    const draft=state();draft.draft!.thresholds=[{supplyUuid:"X",supplyId:"X",name:"Item X",unitLabel:"case",minimum:4,ideal:12,updatedAt:"now"}];fetchMock.mockResolvedValue(Response.json(envelope(draft,3,false,false)));
-    await act(async()=>{renderer=create(createElement(BarInventoryThresholdPanel,{propertyId:"8335835769864192",items:[{uuid:"X",supplyId:"X",name:"Item X",category:null,currentCountPresentation:3,presentationName:"case",presentationUnit:null}]}));});
-    const buttons=renderer!.root.findAllByType("button");expect(buttons).toHaveLength(0);expect(JSON.stringify(renderer!.toJSON())).toContain("4 / 12");expect(JSON.stringify(renderer!.toJSON())).toContain("Read-only");
+  it("a failed save preserves input, reloads saved truth, and displays failure",async()=>{
+    await mount(true);await act(async()=>numbers()[0].props.onChange({target:{value:"8"}}));
+    fetchMock.mockResolvedValueOnce(Response.json({error:"Permission required"},{status:403})).mockImplementation(async()=>Response.json(envelope(state(),2)));
+    await act(async()=>saveButton().props.onClick());
+    expect(hook.state.published?.thresholds[0].minimum).toBe(4);expect(numbers()[0].props.value).toBe("8");expect(rendered()).toContain("not saved");expect(rendered()).toContain("BELOW PAR");
   });
-  it("sends only a bounded save command and displays server-confirmed canonical values",async()=>{
-    await mount();const draft=state();draft.draft!.thresholds=[{supplyUuid:"X",supplyId:"X",name:"Item X",unitLabel:"case",minimum:4,ideal:12,updatedAt:"now"}];fetchMock.mockResolvedValueOnce(Response.json(envelope(draft,2)));
-    await act(async()=>{expect(await hook.saveThreshold({...draft.draft!.thresholds[0]})).toEqual({ok:true});});
-    const body=JSON.parse(fetchMock.mock.calls[1][1].body);expect(body).toEqual({action:"SAVE",expectedRevision:1,supplyUuid:"X",minimum:4,ideal:12});expect(hook.state.draft?.thresholds[0].minimum).toBe(4);
+  it("another user's update is retrieved on focus and survives remount",async()=>{
+    await mount();fetchMock.mockImplementation(async()=>Response.json(envelope(state(5,14),2)));await act(async()=>{window.dispatchEvent(new Event("focus"));});expect(hook.state.published?.thresholds[0]).toMatchObject({minimum:5,ideal:14});await act(async()=>renderer!.unmount());await mount();expect(hook.state.published?.thresholds[0].ideal).toBe(14);
   });
-  it("rejected save restores the server values and reports failure instead of retaining optimistic local truth",async()=>{
-    await mount();fetchMock.mockResolvedValueOnce(Response.json({error:"Permission required"},{status:403})).mockResolvedValue(Response.json(envelope(state(),2)));
-    await act(async()=>{expect((await hook.saveThreshold({supplyUuid:"X",supplyId:"X",name:"X",unitLabel:"case",minimum:4,ideal:12})).ok).toBe(false);});
-    expect(hook.state.draft?.thresholds).toEqual([]);expect(hook.sync.message).toContain("not saved");expect(fetchMock.mock.calls.filter(([,init])=>init.method)).toHaveLength(1);
+  it("an already open session picks up canonical changes at the managed refresh",async()=>{await mount();fetchMock.mockImplementation(async()=>Response.json(envelope(state(8,24),2)));await act(async()=>{await vi.advanceTimersByTimeAsync(10_000);});expect(hook.state.published?.thresholds[0].minimum).toBe(8);});
+  it("expired authentication clears values and disables mutation",async()=>{await mount();fetchMock.mockImplementation(async()=>Response.json({error:"Session expired"},{status:401}));await act(async()=>{window.dispatchEvent(new Event("focus"));});expect(hook.permissions.read).toBe(false);expect(hook.state).toEqual(emptyBarInventoryStandardState);expect(hook.sync.message).toBe("Session expired");await act(async()=>{expect((await hook.saveThreshold(threshold())).ok).toBe(false);});expect(fetchMock.mock.calls.every(([,init])=>!init.method)).toBe(true);});
+  it("reads an empty property without writing cached values",async()=>{fetchMock.mockImplementation(async()=>Response.json(envelope(emptyBarInventoryStandardState,0,false)));await mount();expect(hook.state.published).toBeNull();expect(fetchMock).toHaveBeenCalledTimes(1);});
+  it("rejects blank MIN/PAR before sending a request",async()=>{await mount(true);await act(async()=>numbers()[0].props.onChange({target:{value:""}}));await act(async()=>saveButton().props.onClick());expect(rendered()).toContain("enter both MIN and PAR");expect(fetchMock.mock.calls.every(([,init])=>!init.method)).toBe(true);});
+  it("does not apply a late save response to another property's state",async()=>{
+    await mount();let resolve!:(response:Response)=>void;fetchMock.mockImplementationOnce(()=>new Promise<Response>(done=>{resolve=done;}));let saving!:ReturnType<typeof hook.saveThreshold>;
+    await act(async()=>{saving=hook.saveThreshold(threshold(8,24));});
+    fetchMock.mockImplementation(async()=>Response.json(envelope(emptyBarInventoryStandardState,0,false)));await act(async()=>renderer!.update(createElement(Probe,{propertyId:"Tonalli"})));
+    await act(async()=>{resolve(Response.json(envelope(state(8,24),2)));expect((await saving).ok).toBe(false);});expect(hook.state).toEqual(emptyBarInventoryStandardState);expect(hook.permissions.edit).toBe(false);
   });
-  it("another user's saved update is retrieved on focus and survives remount",async()=>{
-    await mount();const draft=state();draft.draft!.thresholds=[{supplyUuid:"X",supplyId:"X",name:"X",unitLabel:"case",minimum:5,ideal:14,updatedAt:"later"}];fetchMock.mockImplementation(async()=>Response.json(envelope(draft,2)));
-    await act(async()=>{window.dispatchEvent(new Event("focus"));});expect(hook.state.draft?.thresholds[0]).toMatchObject({minimum:5,ideal:14});await act(async()=>renderer!.unmount());await mount();expect(hook.state.draft?.thresholds[0].ideal).toBe(14);
-  });
-  it("expired authentication clears values and disables mutation",async()=>{
-    await mount();fetchMock.mockResolvedValue(Response.json({error:"Session expired"},{status:401}));await act(async()=>window.dispatchEvent(new Event("focus")));
-    expect(hook.permissions.read).toBe(false);expect(hook.state).toEqual(emptyBarInventoryStandardState);expect(hook.sync.message).toBe("Session expired");await act(async()=>{expect((await hook.publish()).ok).toBe(false);});expect(fetchMock.mock.calls.every(([,init])=>!init.method)).toBe(true);
-  });
-  it("reads an empty property without accidentally writing another browser's cached draft",async()=>{
-    fetchMock.mockResolvedValue(Response.json(envelope(emptyBarInventoryStandardState,0,false,false)));await mount();expect(hook.state.draft).toBeNull();expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-  it("labels local input unsaved and blocks publishing while values have not been saved",async()=>{
-    const draft=state();draft.draft!.thresholds=[{supplyUuid:"X",supplyId:"X",name:"X",unitLabel:"case",minimum:4,ideal:12,updatedAt:"now"}];fetchMock.mockImplementation(async()=>Response.json(envelope(draft)));
-    await act(async()=>{renderer=create(createElement(BarInventoryThresholdPanel,{items:[{uuid:"X",supplyId:"X",name:"X",category:null,currentCountPresentation:3,presentationName:"case",presentationUnit:null}]}));});
-    const numeric=renderer!.root.findAllByType("input").filter(input=>input.props.type==="number");await act(async()=>numeric[0].props.onChange({target:{value:"5"}}));
-    expect(JSON.stringify(renderer!.toJSON())).toContain("Unsaved input");expect(renderer!.root.findAllByType("button").find(button=>String(button.props.children).startsWith("Publish"))!.props.disabled).toBe(true);
-    expect(fetchMock.mock.calls.every(([,init])=>!init.method)).toBe(true);
+  it("updates the full live ledger as well as the edit panel immediately after Save",async()=>{
+    let saved=state(),revision=1;
+    const snapshot={ok:true,source:"parrot",propertyId:"8335835769864192",asOf:"2026-10-01T12:00:00Z",freshness:"LIVE",trust:{status:"CONTROLLED",message:"Fixture"},standard:{publishedVersion:1},summary:{supplies:1,counted:1,negativeStock:0,categories:1,suppliers:0,minConfigured:1,idealConfigured:1,priceConfigured:0,positiveInventoryValue:0,lastPhysicalCountAt:null},items:[{...item,currentCountRecipe:6,houseMinimum:4,houseIdeal:12,status:"BELOW_IDEAL",minCount:0,idealCount:0,price:null,lastCountDate:"2026-10-01",recordedValue:0}]};
+    fetchMock.mockImplementation(async(url:string,init:RequestInit)=>{
+      if(url.includes("/integrations/parrot/inventory"))return Response.json(snapshot);
+      if(init?.method){saved=state(8,24);revision++;}return Response.json(envelope(saved,revision));
+    });
+    await act(async()=>{renderer=create(createElement(InventoryPage));});
+    await act(async()=>numbers()[0].props.onChange({target:{value:"8"}}));await act(async()=>numbers()[1].props.onChange({target:{value:"24"}}));
+    const button=renderer!.root.findAllByType("button").find(button=>button.props.children==="SAVE")!;await act(async()=>button.props.onClick());
+    expect(rendered().match(/"BELOW MIN"/g)).toHaveLength(2);
+    expect(renderer!.root.findAllByType("table")).toHaveLength(2);
+    expect(fetchMock.mock.calls.filter(([url])=>url.includes("/integrations/parrot/inventory"))).toHaveLength(1);
   });
 });

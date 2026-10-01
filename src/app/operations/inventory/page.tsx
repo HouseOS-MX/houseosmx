@@ -3,6 +3,8 @@
 import {useEffect,useMemo,useState} from "react";
 import Link from "next/link";
 import {BarInventoryThresholdPanel} from "@/components/BarInventoryThresholdPanel";
+import {useBarInventoryStandard} from "@/lib/use-bar-inventory-standard";
+import {barInventoryThresholdMap,evaluateBarInventoryStatus} from "@/domain/bar-inventory-standard";
 import styles from "./inventory.module.css";
 
 type InventoryStatus="NEGATIVE"|"OUT"|"BELOW_MIN"|"BELOW_IDEAL"|"THRESHOLDS_NOT_SET"|"OK";
@@ -36,7 +38,15 @@ function shortDate(value:string|null){if(!value)return"Never";const date=new Dat
 function statusClass(status:InventoryStatus){return status==="NEGATIVE"||status==="OUT"?styles.statusCritical:status==="BELOW_MIN"||status==="BELOW_IDEAL"?styles.statusWatch:status==="OK"?styles.statusOk:styles.statusUnknown}
 
 export default function InventoryPage(){
- const [data,setData]=useState<InventorySnapshot|null>(null),[error,setError]=useState("");
+ const [snapshot,setData]=useState<InventorySnapshot|null>(null),[error,setError]=useState("");
+ const standard=useBarInventoryStandard(snapshot?.propertyId);
+ const data=useMemo(()=>{
+  if(!snapshot)return null;
+  const thresholds=barInventoryThresholdMap(standard.state.published);
+  const items=snapshot.items.map(item=>{const threshold=thresholds.get(item.uuid);return{...item,houseMinimum:threshold?.minimum??null,houseIdeal:threshold?.ideal??null,status:evaluateBarInventoryStatus(item.currentCountPresentation,threshold)};});
+  const configured=items.filter(item=>item.houseMinimum!==null).length;
+  return{...snapshot,items,summary:{...snapshot.summary,minConfigured:configured,idealConfigured:configured}};
+ },[snapshot,standard.state.published]);
  const [filter,setFilter]=useState<Filter>("ALL"),[search,setSearch]=useState(""),[category,setCategory]=useState("ALL");
  useEffect(()=>{let active=true;const load=()=>fetch("/api/integrations/parrot/inventory",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Parrot inventory unavailable.");if(active){setData(payload as InventorySnapshot);setError("")}}).catch(e=>{if(active)setError(e instanceof Error?e.message:"Parrot inventory unavailable.")});load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
  const categories=useMemo(()=>[...new Set((data?.items??[]).map(item=>item.category).filter((value):value is string=>Boolean(value)))].sort(),[data]);
@@ -53,7 +63,7 @@ export default function InventoryPage(){
  const s=data?.summary;
  const baseline=data?.trust.status==="BASELINE_REQUIRED";
  return <div className={`page ${styles.page}`}>
-  <div className="pagehead"><div><div className="eyebrow">Parrot physical inventory · House OS stock standard</div><h1>Inventory</h1></div><div className="right">{data?`PARROT ${data.freshness} · ${localStamp(data.asOf)}`:error?"PARROT UNAVAILABLE":"CONNECTING TO PARROT"}<br/>{data?.standard.publishedVersion?`HOUSE OS STANDARD v${data.standard.publishedVersion}`:"NO PUBLISHED HOUSE OS STANDARD"}</div></div>
+  <div className="pagehead"><div><div className="eyebrow">Parrot physical inventory · House OS stock thresholds</div><h1>Inventory</h1></div><div className="right">{data?`PARROT ${data.freshness} · ${localStamp(data.asOf)}`:error?"PARROT UNAVAILABLE":"CONNECTING TO PARROT"}<br/>HOUSE OS MIN / PAR · {standard.sync.status}</div></div>
   <div className="grid">
    <section className={`card ${styles.trustCard} ${baseline?styles.trustCritical:data?.trust.status==="WATCH"?styles.trustWatch:styles.trustControlled}`}>
     <div><span>PHYSICAL INVENTORY TRUST</span><h2>{data?.trust.status.replaceAll("_"," ")||"CONNECTING"}</h2><p>{data?.trust.message||error||"Reading current inventory from Parrot."}</p></div>
@@ -64,8 +74,8 @@ export default function InventoryPage(){
     <div><span>Tracked supplies</span><b>{s?.supplies??"—"}</b><small>Apapacho storage center</small></div>
     <div><span>Negative stock</span><b>{s?.negativeStock??"—"}</b><small>must be reconciled by physical count</small></div>
     <div><span>Physical counts</span><b>{s?`${s.counted}/${s.supplies}`:"—"}</b><small>{s?.lastPhysicalCountAt?`last ${shortDate(s.lastPhysicalCountAt)}`:"no completed count date"}</small></div>
-    <div><span>House OS minimums</span><b>{s?`${s.minConfigured}/${s.supplies}`:"—"}</b><small>published intervention thresholds</small></div>
-    <div><span>House OS PAR levels</span><b>{s?`${s.idealConfigured}/${s.supplies}`:"—"}</b><small>published replenishment targets</small></div>
+    <div><span>House OS minimums</span><b>{s?`${s.minConfigured}/${s.supplies}`:"—"}</b><small>saved intervention thresholds</small></div>
+    <div><span>House OS PAR levels</span><b>{s?`${s.idealConfigured}/${s.supplies}`:"—"}</b><small>saved replenishment targets</small></div>
     <div><span>Positive on-hand value</span><b>{s?money.format(s.positiveInventoryValue):"—"}</b><small>positive Parrot counts only · recorded cost</small></div>
    </section>
 
@@ -83,7 +93,7 @@ export default function InventoryPage(){
     <p className={styles.truthRule}><strong>COGS remains intentionally disabled.</strong> Live cost prices are available, but actual COGS is not trustworthy until the physical baseline is completed and inventory movements are consistently recorded.</p>
    </section>
 
-   <BarInventoryThresholdPanel items={data?.items??[]} propertyId={data?.propertyId}/>
+   <BarInventoryThresholdPanel key={snapshot?.propertyId??"loading"} items={data?.items??[]} standard={standard}/>
 
    <section className={`card ${styles.inventoryTableCard}`}>
     <div className={styles.tableHead}><div><h3>Live supply ledger</h3><p>{data?`${visible.length} of ${data.items.length} supplies shown · ${data.summary.categories} categories · ${data.summary.suppliers} suppliers`:"Connecting to Parrot"}</p></div><Link href="/operations/bar">← Bar dashboard</Link></div>
@@ -99,11 +109,11 @@ export default function InventoryPage(){
      <td><b>{qty.format(item.currentCountRecipe)}</b><small>{item.recipeUnit||"recipe units"}{item.presentationToRecipeMultiplier?` · ×${qty.format(item.presentationToRecipeMultiplier)}`:""}</small></td>
      <td><b>{item.price===null?"—":moneyExact.format(item.price)}</b><small>per Parrot presentation</small></td>
      <td><b>{item.currentCountPresentation>0?moneyExact.format(item.recordedValue):"—"}</b><small>{item.currentCountPresentation>0?"positive count × cost":"not valued while ≤ 0"}</small></td>
-     <td><b>{item.houseMinimum===null?"—":qty.format(item.houseMinimum)} / {item.houseIdeal===null?"—":qty.format(item.houseIdeal)}</b><small>{item.houseMinimum===null?"not published":`House OS v${data?.standard.publishedVersion??"—"}`} · Parrot source {item.minCount===null?"—":qty.format(item.minCount)} / {item.idealCount===null?"—":qty.format(item.idealCount)}</small></td>
+     <td><b>{item.houseMinimum===null?"—":qty.format(item.houseMinimum)} / {item.houseIdeal===null?"—":qty.format(item.houseIdeal)}</b><small>{item.houseMinimum===null?"not configured":"House OS saved thresholds"} · Parrot source {item.minCount===null?"—":qty.format(item.minCount)} / {item.idealCount===null?"—":qty.format(item.idealCount)}</small></td>
      <td><b>{shortDate(item.lastCountDate)}</b><small>purchase: {shortDate(item.lastPurchaseAt)}</small></td>
      <td><b>{item.supplier||"—"}</b><small>{item.supplyId||"Parrot supply"}</small></td>
     </tr>)}{data&&visible.length===0&&<tr><td colSpan={9} className={styles.empty}>No supplies match the current filters.</td></tr>}</tbody></table></div>
-    <div className={styles.footer}><span>Current stock source · Parrot `/v1/supplies` · 60 second managed refresh</span><span>Low-stock policy source · published House OS Bar Inventory Standard</span></div>
+    <div className={styles.footer}><span>Current stock source · Parrot `/v1/supplies` · 60 second managed refresh</span><span>Low-stock policy source · saved House OS MIN/PAR</span></div>
    </section>
   </div>
  </div>;

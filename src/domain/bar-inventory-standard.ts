@@ -18,6 +18,20 @@ export interface BarInventoryStandardVersion{
   updatedAt:string;
   publishedAt?:string;
   publishedBy?:string;
+  thresholdChange?:BarInventoryThresholdChange;
+}
+
+export interface BarInventoryThresholdChange{
+  propertyId:string;
+  supplyUuid:string;
+  supplyId:string|null;
+  name:string;
+  previousMinimum:number|null;
+  previousIdeal:number|null;
+  minimum:number;
+  ideal:number;
+  actor:string;
+  timestamp:string;
 }
 
 export interface BarInventoryStandardState{
@@ -44,12 +58,14 @@ function normalizeThreshold(value:unknown):BarInventoryThreshold|null{
 function normalizeVersion(value:unknown,expectedStatus:"DRAFT"|"PUBLISHED"):BarInventoryStandardVersion|null{
   const row=object(value);const version=Number(row.version);if(!Number.isInteger(version)||version<1)return null;
   const thresholds=Array.isArray(row.thresholds)?row.thresholds.map(normalizeThreshold).filter((item):item is BarInventoryThreshold=>Boolean(item)):[];
-  return{version,status:expectedStatus,thresholds,createdAt:typeof row.createdAt==="string"?row.createdAt:"",updatedAt:typeof row.updatedAt==="string"?row.updatedAt:"",publishedAt:typeof row.publishedAt==="string"?row.publishedAt:undefined,publishedBy:typeof row.publishedBy==="string"?row.publishedBy:undefined};
+  const change=object(row.thresholdChange);
+  const thresholdChange=typeof change.propertyId==="string"&&typeof change.supplyUuid==="string"&&typeof change.name==="string"&&typeof change.actor==="string"&&typeof change.timestamp==="string"&&finite(change.minimum)&&finite(change.ideal)&&(change.previousMinimum===null||finite(change.previousMinimum))&&(change.previousIdeal===null||finite(change.previousIdeal))?{propertyId:change.propertyId,supplyUuid:change.supplyUuid,supplyId:typeof change.supplyId==="string"?change.supplyId:null,name:change.name,previousMinimum:change.previousMinimum as number|null,previousIdeal:change.previousIdeal as number|null,minimum:Number(change.minimum),ideal:Number(change.ideal),actor:change.actor,timestamp:change.timestamp}:undefined;
+  return{version,status:expectedStatus,thresholds,createdAt:typeof row.createdAt==="string"?row.createdAt:"",updatedAt:typeof row.updatedAt==="string"?row.updatedAt:"",publishedAt:typeof row.publishedAt==="string"?row.publishedAt:undefined,publishedBy:typeof row.publishedBy==="string"?row.publishedBy:undefined,...(thresholdChange?{thresholdChange}:{})};
 }
 
 export function normalizeBarInventoryStandard(value:unknown):BarInventoryStandardState{
   const row=object(value);const published=normalizeVersion(row.published,"PUBLISHED"),draft=normalizeVersion(row.draft,"DRAFT");
-  const history=Array.isArray(row.history)?row.history.map(item=>normalizeVersion(item,"PUBLISHED")).filter((item):item is BarInventoryStandardVersion=>Boolean(item)).slice(0,20):[];
+  const history=Array.isArray(row.history)?row.history.map(item=>normalizeVersion(item,"PUBLISHED")).filter((item):item is BarInventoryStandardVersion=>Boolean(item)):[];
   return{published,draft,history};
 }
 
@@ -74,6 +90,20 @@ export function validateBarInventoryThreshold(input:BarInventoryThresholdInput):
   if(!Number.isFinite(input.ideal)||input.ideal<0)return"PAR / ideal must be zero or greater.";
   if(input.ideal<input.minimum)return"PAR / ideal cannot be below the minimum.";
   return null;
+}
+
+export function saveBarInventoryThreshold(state:BarInventoryStandardState,input:BarInventoryThresholdInput,propertyId:string,actor:string,now:string):BarInventoryStandardResult{
+  const error=validateBarInventoryThreshold(input);if(error)return{ok:false,error,state};
+  const next:BarInventoryThreshold={...input,supplyUuid:input.supplyUuid.trim(),name:input.name.trim(),unitLabel:input.unitLabel.trim(),updatedAt:now};
+  const previous=state.published?.thresholds.find(item=>item.supplyUuid===next.supplyUuid);
+  if(previous&&previous.minimum===next.minimum&&previous.ideal===next.ideal)return{ok:true,state};
+  // Change only this canonical supply. A retained legacy draft must never be
+  // silently published or lost when an operator saves one threshold.
+  const thresholds=(state.published?.thresholds??[]).filter(item=>item.supplyUuid!==next.supplyUuid).map(item=>({...item}));
+  thresholds.push(next);thresholds.sort((a,b)=>a.name.localeCompare(b.name));
+  const published:BarInventoryStandardVersion={version:(state.published?.version??0)+1,status:"PUBLISHED",thresholds,createdAt:now,updatedAt:now,publishedAt:now,publishedBy:actor,thresholdChange:{propertyId,supplyUuid:next.supplyUuid,supplyId:next.supplyId,name:next.name,previousMinimum:previous?.minimum??null,previousIdeal:previous?.ideal??null,minimum:next.minimum,ideal:next.ideal,actor,timestamp:now}};
+  const history=state.published?[{...state.published,thresholds:state.published.thresholds.map(item=>({...item}))},...state.history]:state.history;
+  return{ok:true,state:{...state,published,history}};
 }
 
 export function beginBarInventoryDraft(state:BarInventoryStandardState,now:string):BarInventoryStandardState{
@@ -105,7 +135,7 @@ export function validateBarInventoryDraftForPublish(draft:BarInventoryStandardVe
 export function publishBarInventoryDraft(state:BarInventoryStandardState,actor:string,now:string):BarInventoryStandardResult{
   const error=validateBarInventoryDraftForPublish(state.draft);if(error)return{ok:false,error,state};
   const draft=state.draft!;const published:BarInventoryStandardVersion={...draft,status:"PUBLISHED",thresholds:draft.thresholds.map(item=>({...item})),updatedAt:now,publishedAt:now,publishedBy:actor.trim()||"House OS user"};
-  const history=state.published?[{...state.published,thresholds:state.published.thresholds.map(item=>({...item}))},...state.history].slice(0,20):state.history;
+  const history=state.published?[{...state.published,thresholds:state.published.thresholds.map(item=>({...item}))},...state.history]:state.history;
   return{ok:true,state:{published,draft:null,history}};
 }
 
