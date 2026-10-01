@@ -121,6 +121,13 @@ it("a client cannot forge an operating snapshot without the matching authorized 
   after.scheduleTemplateWeeks![0].slots.push({...after.scheduleTemplateWeeks![0].slots[0],id:"invented",department:"Bar",name:"Invented",eligibleFunctions:["Bar"]});
   expect(denied(before,after)).toMatch(/canonical active template/);
 });
+it("reordering unchanged configuration fields cannot confer permission to rewrite a published snapshot",()=>{
+  const before=add();const snapshot=operatingWeek(before,week);snapshot.templateId="old-definition";snapshot.templateName="Previous operating definition";snapshot.published=true;before.scheduleTemplateWeeks=[snapshot];
+  const after=structuredClone(before),definition=after.scheduleResponsibilityDefinitions![0];
+  after.scheduleResponsibilityDefinitions=[{slot:definition.slot,...Object.fromEntries(Object.entries(definition).filter(([key])=>key!=="slot"))} as any];
+  after.scheduleTemplateWeeks![0]={...operatingWeek({...before,scheduleTemplateWeeks:[]},week),id:snapshot.id,published:true};
+  expect(denied(before,after,profile([]))).toMatch(/history is immutable/);
+});
 it("recurring setup cannot overwrite occurrence exceptions or previous published snapshots",()=>{
   const prior=ensureOperatingWeek(seed(),"2026-09-28");prior.scheduleTemplateWeeks![0].overrides={"FD-STAFF-AM:2026-10-02":{start:"08:00",end:"14:00"}};
   prior.scheduleTemplateWeeks![0].published=true;prior.schedulePublications={"2026-09-28":{weekStart:"2026-09-28",status:"PUBLISHED"}};

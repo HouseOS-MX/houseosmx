@@ -6,7 +6,7 @@ import {monday,validateScheduleCandidate,validateScheduleWeek,weekStartForDate} 
 import {recurrenceError} from '@/domain/activity-recurrence';
 import {scheduleTemplateDenial} from './schedule-template-authorization';
 import {scheduleResponsibilityDenial} from './schedule-responsibility-authorization';
-import {scheduleCoverageForWeek,schedulePropertyId,type ScheduleTemplateWeek} from '@/domain/schedule-templates';
+import {scheduleCoverageForWeek,schedulePropertyId,templateEqual,type ScheduleTemplateWeek} from '@/domain/schedule-templates';
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const collectionPolicy:Record<string,Permission>={scheduleAssignments:"SHIFT_EDIT",people:"USER_EDIT",retiredUserCodes:"USER_EDIT",calendarEvents:"EVENT_EDIT",activityRecurrenceSeries:"EVENT_PUBLISH",eventPlans:"EVENT_EDIT",marketingItems:"TOOLS_MARKETING",checklists:"TOOLS_CHECKLIST_BUILDER",standards:"STANDARD_EDIT",trainingPrograms:"TRAINING_EDIT",trainingProgress:"TRAINING_COMPLETE",messageTemplates:"HANDOVER_EDIT_OWN",exportHistory:"REPORT_EXPORT"};
@@ -18,7 +18,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
  // A full document may not silently erase a department's collection.
  if(Object.keys(old).some(key=>!(key in next)))return"Tools collections may not be omitted or removed.";
  const responsibilityError=scheduleResponsibilityDenial(old,next,profile,propertyId);if(responsibilityError)return responsibilityError;
- const configurationSave=changed.includes("scheduleResponsibilityDefinitions");
+ const configurationSave=!templateEqual(old.scheduleResponsibilityDefinitions,next.scheduleResponsibilityDefinitions);
  const templateError=scheduleTemplateDenial(old,next,profile,propertyId,configurationSave);if(templateError)return templateError;
  for(const key of changed){
   if(key==="scheduleTemplates"||key==="scheduleTemplateWeeks"||key==="scheduleResponsibilityDefinitions")continue;
