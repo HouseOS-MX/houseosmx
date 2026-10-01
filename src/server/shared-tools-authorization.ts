@@ -111,7 +111,9 @@ function maintenanceDenial(old:Record<string,unknown>,next:Record<string,unknown
     if(fields.some(key=>!["status","verification"].includes(key)))return"Verification cannot simultaneously rewrite the submitted work.";
    }else{
     if(fields.includes("verification"))return"Verification text is server-guarded with the verification transition.";
-    const no=need(row.status==="SUBMITTED"?"MAINTENANCE_COMPLETE":p.status==="VERIFIED"||p.status==="CLOSED"?"MAINTENANCE_REOPEN":"MAINTENANCE_UPDATE");if(no)return no;
+    // A return from verified/closed work is a reopen, even when its target is SUBMITTED.
+    // VERIFIED -> CLOSED stays in the verification/forward-closure branch above.
+    const no=need(p.status==="VERIFIED"||p.status==="CLOSED"?"MAINTENANCE_REOPEN":row.status==="SUBMITTED"?"MAINTENANCE_COMPLETE":"MAINTENANCE_UPDATE");if(no)return no;
    }
   }
  }
