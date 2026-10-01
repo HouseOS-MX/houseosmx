@@ -3,6 +3,7 @@ import {activeRequirement,type Requirement} from './requirement';
 import {applyRequirementLifecycle,type RequirementLifecycleControl} from './requirement-lifecycle';
 import type {GuestCase,TaskInstance} from './types';
 import {routineLateCheckoutRequirementRetirement,LATE_CHECKOUT_STANDARD_ID} from './late-checkout-workflow';
+import {roomMoveCurrentProof} from './room-move-current-proof';
 
 export type RequirementSourceEvidence={
  propertyId:string; operatingDate:string; serviceDate:string; refreshedAt:string;
@@ -10,6 +11,9 @@ export type RequirementSourceEvidence={
  currentSourceRefs:ReadonlySet<string>; currentStayoverRefs:ReadonlySet<string>;
  /** A confirmed new departure/move, rather than a newly dated vacant-dirty row. */
  turnoverSuccessorRefs?:ReadonlySet<string>;
+ /** Exact physical mapping from the same authoritative PMS snapshot. This does
+  * not certify READY and cannot retire a standing blocked-unit obligation. */
+ physicalUnits?:Record<string,{houseRoomId:string|null;mappingConfidence:string}>;
 };
 export type RequirementCurrentContext={
  operatingDate:string|null; source:RequirementSourceEvidence|null; guestCases:GuestCase[];
@@ -107,6 +111,10 @@ export function planCurrentRequirementDemand(rows:Requirement[],context:Requirem
   if(!guestCase)return result('UNCERTAIN','Canonical guest case is unavailable.');
   if((row.policy.guestCaseVersion??0)>(guestCase.lifecycleVersion??0))return result('UNCERTAIN','Guest case version predates the Requirement projection.');
   const represented=(kind:string)=>rows.some(other=>other.propertyId===row.propertyId&&other.sourceRef===`guest-consequence:${kind}:${guestCase.id}`&&activeRequirement(other));
+  if(category==='ROOM_MOVE_PHYSICAL'){
+   const proof=roomMoveCurrentProof(row,context);
+   return result(proof.established?'CURRENT':'UNCERTAIN',proof.reason,proof.established?'ACTIVE_BLOCK':'PERSISTENT_CONSEQUENCE');
+  }
   const material=guestCase.containment||guestCase.blockedUnitIds?.length||guestCase.conduct||guestCase.guestOutcome==='NOT_RECOVERED'
    ||guestCase.followUpStatus==='DUE'||['high','critical'].includes(guestCase.severity)
    ||guestCase.noShow?.paymentOutcome==='APPROVED_CHARGE_FAILED'&&!represented('payment')||guestCase.noShow?.inventoryOutcome==='HELD'&&!represented('inventory');
@@ -115,7 +123,6 @@ export function planCurrentRequirementDemand(rows:Requirement[],context:Requirem
   const missingLink=(row.relatedRequirementIds||[]).some(id=>!byId.has(id));
   if(material||missingLink)return result('UNCERTAIN','An inline material consequence or missing linked object needs explicit current-consequence representation; retain protection.',guestCase.followUpStatus==='DUE'?'FOLLOW_UP_DUE':'PERSISTENT_CONSEQUENCE');
   if(category==='LATE_CHECKOUT')return result(routineLateCheckoutRequirementRetirement({propertyId:row.propertyId,requirement:row,caseRecord:guestCase,tasks:context.tasks||[],control:context.controls?.[row.id]})?'HISTORICAL':'CURRENT','Existing routine late-checkout resolution rule is preserved.');
-  if(category==='ROOM_MOVE_PHYSICAL')return result('UNCERTAIN','Vacated unit remains blocked until the physical turnover/independent Front Desk verification proves READY.');
   const observation=guestCase.noShow;
   if(guestCase.status==='RESOLVED'&&guestCase.followUpStatus==='COMPLETED')return result('HISTORICAL','Canonical no-show event resolved; incomplete historical checklist fields do not create new current demand.');
   if(!observation||!datePattern.test(observation.checkIn||''))return result('UNCERTAIN','No authoritative no-show arrival-date identity is retained.');

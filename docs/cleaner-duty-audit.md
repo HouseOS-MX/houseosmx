@@ -23,8 +23,14 @@ current work; the record remains queryable.
 `shadowReview` checks unknown fail-safe behavior, unfinished physical work,
 explicit owner controls, blocked/safety rooms, guest follow-up, financial and
 inventory consequences, and input immutability. `releaseReview` additionally
-withholds eligibility when physical identity/READY truth or current lifecycle
-policy remains unresolved. Tests, protected regressions, build and operator
+withholds eligibility when exact physical identity / standing-block truth or
+current lifecycle policy remains unresolved. A Cloudbeds bed ID is mapped using
+the established exact unit mapping, rather than indexed into the House room map.
+A matching unresolved canonical blocked-unit case is CURRENT: missing READY
+evidence is the outstanding obligation, not permission to declare completion.
+Room-move history is never inferred from age, later occupancy, a PMS clean label,
+or a source-absence terminalized turnover. The report retains exact per-case
+identity evidence and missing-evidence reasons. Tests, protected regressions, build and operator
 acceptance are separate gates; the diagnostic alone never authorizes release.
 
 Normal current consumers share `getCurrentRequirementPopulation`. They load
