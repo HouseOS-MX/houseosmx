@@ -33,25 +33,34 @@ export function ensureOperatingWeek(state: ToolsState, weekStart: string): Tools
       ? {...row, templateWeekId: undefined, templateSlotId: undefined, templateSeat: undefined} : row)};
 }
 
-/** Legacy rows project into the same board without rewriting their historical fields. */
-export function responsibilityAssignments(state: Pick<ToolsState, "scheduleAssignments">, snapshot: ScheduleTemplateWeek, slot: ScheduleTemplateSlot, date: string) {
-  const time = slotOnDate(snapshot, slot, date);
-  return state.scheduleAssignments.filter(row => row.date === date && (
-    row.templateWeekId === snapshot.id && row.templateSlotId === slot.id ||
-    !row.templateWeekId && row.function === slot.department &&
-      (row.position === slot.name || ["Shift", "Reception"].includes(row.position)) &&
-      row.start === time.start && row.end === time.end
-  ));
+export function responsibilityAppliesOnDate(snapshot: ScheduleTemplateWeek, slot: ScheduleTemplateSlot, date: string): boolean {
+  return !slot.archived && scheduleWeekDates(snapshot.weekStart).includes(date) &&
+    slot.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay());
 }
 
-/** Display the same responsibility used by coverage, without changing a legacy record. */
-export function assignmentResponsibilityName(state: Pick<ToolsState, "scheduleAssignments" | "scheduleTemplateWeeks">, row: ScheduleAssignment): string {
-  if (row.date >= operatingScheduleCutover) {
-    const snapshot = operatingWeek(state, weekStartForDate(row.date));
-    const slot = snapshot.slots.find(slot => responsibilityAssignments(state, snapshot, slot, row.date).some(value => value.id === row.id));
-    if (slot) return slot.name;
-  }
-  return ["Shift", "Reception"].includes(row.position) ? "Recorded duty" : row.position;
+/** Match defined operating truth only; an assignment cannot introduce a responsibility. */
+export function responsibilityForAssignment(snapshot: ScheduleTemplateWeek, row: Omit<ScheduleAssignment, "id">): ScheduleTemplateSlot | undefined {
+  if (row.location !== (snapshot.propertyId === "8335835769864192" ? "Apapacho" : snapshot.propertyId)) return undefined;
+  return snapshot.slots.find(slot => {
+    if (!responsibilityAppliesOnDate(snapshot, slot, row.date) || row.function !== slot.department) return false;
+    if (row.templateWeekId) return row.templateWeekId === snapshot.id && row.templateSlotId === slot.id;
+    const time = slotOnDate(snapshot, slot, row.date);
+    const approvedLegacyAlias = snapshot.templateId === operatingScheduleId &&
+      operatingResponsibilities.some(approved => approved.id === slot.id && approved.department === slot.department) &&
+      ["Shift", "Reception"].includes(row.position);
+    return (row.position === slot.name || approvedLegacyAlias) && row.start === time.start && row.end === time.end;
+  });
+}
+
+/** Exact legacy matches project without rewriting their stored historical fields. */
+export function responsibilityAssignments(state: Pick<ToolsState, "scheduleAssignments">, snapshot: ScheduleTemplateWeek, slot: ScheduleTemplateSlot, date: string) {
+  return state.scheduleAssignments.filter(row => row.date === date && responsibilityForAssignment(snapshot, row)?.id === slot.id);
+}
+
+/** No fallback label for unmapped rows in the current operating schedule. */
+export function assignmentResponsibilityName(state: Pick<ToolsState, "scheduleTemplateWeeks">, row: ScheduleAssignment): string | null {
+  if (row.date < operatingScheduleCutover) return null;
+  return responsibilityForAssignment(operatingWeek(state, weekStartForDate(row.date)), row)?.name ?? null;
 }
 
 export function draftOperatingWeek(state: ToolsState, weekStart: string): ToolsState {

@@ -36,14 +36,13 @@
 .responsibility-schedule .live-uncovered{background:#fff2ed}
 .responsibility-schedule .live-warning{display:block;color:#993d23;margin-bottom:8px}
 .responsibility-schedule .responsibility-fields{display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px;margin:14px 0}
-.responsibility-schedule .responsibility-assignment-editor,.responsibility-schedule .responsibility-exception{padding:20px;margin-top:14px}
+.responsibility-schedule .responsibility-assignment-editor{padding:20px;margin-top:14px}
 .responsibility-schedule .responsibility-assignment-editor header{display:flex;align-items:center;justify-content:space-between}
 .responsibility-schedule .responsibility-secondary,.responsibility-schedule .responsibility-publish-check{margin:16px 0;padding:12px 16px;background:#f5f7f4;border-radius:7px;font-size:13px;color:#536459}
 .responsibility-schedule summary{cursor:pointer}
 .responsibility-schedule .schedule-release-state{color:#607367;font-size:12px}
 .responsibility-schedule .responsibility-person:disabled,.responsibility-schedule .responsibility-time:disabled,.responsibility-schedule .responsibility-open:disabled{opacity:1}
 .responsibility-schedule .responsibility-person:hover:not(:disabled),.responsibility-schedule .responsibility-open:hover:not(:disabled){border-color:#6b927b;background:#e5efe7}
-.responsibility-schedule .recorded-duty{background:#fafbf9}
 @media(max-width:700px){
  .responsibility-schedule .responsibility-board{padding:10px}
  .responsibility-schedule .responsibility-scroll{overflow:visible;max-height:none}
@@ -54,7 +53,7 @@
  .responsibility-schedule .responsibility-table td{display:block;min-width:0;border-right:0;padding:12px}
  .responsibility-schedule .by-responsibility td:before{content:attr(data-department) " · " attr(data-responsibility);display:block;color:#20382e;font-size:13px;font-weight:650;margin-bottom:8px}
  .responsibility-schedule .by-person td:before{content:attr(data-date);display:block;color:#53685b;font-size:12px;margin-bottom:8px}
- .responsibility-schedule .responsibility-table td.empty-recorded-duty,.responsibility-schedule .responsibility-table td.empty-person-day{display:none}
+ .responsibility-schedule .responsibility-table td.empty-person-day{display:none}
  .responsibility-schedule .responsibility-time{min-height:36px;font-size:12px}
  .responsibility-schedule .responsibility-person,.responsibility-schedule .responsibility-open{min-height:42px;padding:10px}
  .responsibility-schedule .schedule-week-nav{flex-wrap:wrap}

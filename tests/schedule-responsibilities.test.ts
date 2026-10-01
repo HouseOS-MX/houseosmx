@@ -1,5 +1,5 @@
 import {afterEach,expect,it,vi} from "vitest";
-import {assignResponsibility,changeResponsibilityTimes,ensureOperatingWeek,operatingWeek,responsibilityAssignments,responsibilityEligibility} from "@/domain/schedule-responsibilities";
+import {assignResponsibility,assignmentResponsibilityName,changeResponsibilityTimes,ensureOperatingWeek,operatingWeek,responsibilityAssignments,responsibilityEligibility,responsibilityForAssignment} from "@/domain/schedule-responsibilities";
 import {operatingResponsibilities} from "@/config/operations/schedule-responsibilities";
 import {appendScheduleAssignments,publishScheduleWeek} from "@/domain/schedule-commands";
 import {scheduleEditedState} from "@/domain/schedule-roster";
@@ -47,4 +47,32 @@ it("shared future edits still enforce permissions, overlap and historical protec
  const added=assignResponsibility(before,future,"FD-STAFF-AM",future,"one",()=>"future-row");expect(denied(before,added,profile(["SHIFT_CREATE","SHIFT_EDIT","SHIFT_ASSIGN"]))).toMatch(/SCHEDULE_PUBLISH|New snapshots must start unpublished/);
  expect(()=>assignResponsibility(added,future,"FD-VOLUNTEER-AM",future,"one",()=>"overlap")).toThrow(/overlaps/);
  vi.setSystemTime(new Date("2026-10-12T16:00:00Z"));const changed=structuredClone(added);changed.scheduleTemplateWeeks![0].overrides["FD-STAFF-AM:"+future]={start:"08:00",end:"14:00"};expect(denied(added,changed)).toMatch(/immutable/);
+});
+
+it("unmapped records have no operating label but still block overlapping assignments",()=>{
+ const s=seed();s.scheduleAssignments=[{id:"legacy",date:week,function:"Front Desk",position:"Shift",person:"One",personId:"one",start:"08:00",end:"16:00",location:"Apapacho",status:"DRAFT"}];
+ const before=structuredClone(s);
+ expect(assignmentResponsibilityName(s,s.scheduleAssignments[0])).toBeNull();
+ expect(()=>assign(s)).toThrow(/overlaps/);
+ expect(s).toEqual(before);
+});
+it("matching uses exact property, department and occurrence times without altering stored rows",()=>{
+ const s=seed(),snapshot=operatingWeek(s,week),slot=snapshot.slots[0];
+ const row={id:"legacy",date:week,function:"Front Desk" as const,position:"Shift",person:"One",personId:"one",start:"07:00",end:"14:00",location:"Apapacho",status:"DRAFT" as const};
+ s.scheduleAssignments=[row];
+ expect(assignmentResponsibilityName(s,row)).toBe("FD Staff AM");
+ for(const patch of [{location:"Other property"},{function:"Bar" as const},{start:"08:00"},{position:"An old named duty"}])expect(responsibilityForAssignment(snapshot,{...row,...patch})).toBeUndefined();
+ expect(responsibilityAssignments(s,snapshot,slot,week)).toEqual([row]);
+ expect(row.position).toBe("Shift");
+});
+it("the same definition mapping respects non-FD recurrence and archived definitions",()=>{
+ const s=seed(),snapshot=operatingWeek(s,week);
+ const slot={...snapshot.slots[0],id:"local-definition",department:"Bar" as const,name:"Defined responsibility",start:"18:00",end:"23:00",weekdays:[5],eligibleFunctions:["Bar" as const]};
+ snapshot.slots=[slot];
+ const row={date:"2026-10-02",function:"Bar" as const,position:slot.name,person:"Bar",personId:"bar",start:"18:00",end:"23:00",location:"Apapacho",status:"DRAFT" as const};
+ expect(responsibilityForAssignment(snapshot,row)).toBe(slot);
+ expect(responsibilityForAssignment(snapshot,{...row,date:"2026-10-01"})).toBeUndefined();
+ expect(responsibilityForAssignment(snapshot,{...row,position:"Shift"})).toBeUndefined();
+ expect(responsibilityForAssignment(snapshot,{...row,date:"2026-10-09",templateWeekId:snapshot.id,templateSlotId:slot.id})).toBeUndefined();
+ slot.archived=true;expect(responsibilityForAssignment(snapshot,row)).toBeUndefined();
 });
