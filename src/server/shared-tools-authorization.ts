@@ -2,7 +2,7 @@ import {hasPermission,type AccessProfile,type Permission} from "@/config/access/
 import type {StoredUser} from "@/server/house-store";
 import {executionPlanError} from '@/domain/event-execution-plan';
 import type {EventPlan,RosterPerson,ScheduleAssignment} from '@/domain/tools';
-import {validateScheduleCandidate,validateScheduleWeek,weekStartForDate} from '@/domain/schedule-roster';
+import {monday,validateScheduleCandidate,validateScheduleWeek,weekStartForDate} from '@/domain/schedule-roster';
 import {recurrenceError} from '@/domain/activity-recurrence';
 import {scheduleTemplateDenial} from './schedule-template-authorization';
 import {scheduleCoverageForWeek,schedulePropertyId,type ScheduleTemplateWeek} from '@/domain/schedule-templates';
@@ -73,7 +73,10 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
  for(const row of scheduleRows)if(row.status==="PUBLISHED"&&!equal((Array.isArray(old.scheduleAssignments)?old.scheduleAssignments:[]).map(object).find(prior=>prior.id===row.id),row))publishedWeeks.add(weekStartForDate(row.date));
  if(next.scheduleStatus==="PUBLISHED"&&old.scheduleStatus!=="PUBLISHED"&&!publishedWeeks.size)for(const row of scheduleRows)publishedWeeks.add(weekStartForDate(row.date));
  if(next.scheduleStatus==="PUBLISHED"&&old.scheduleStatus!=="PUBLISHED"&&!scheduleRows.length)return "Schedule integrity: there are no assignments to publish.";
- for(const week of publishedWeeks){const validation=validateScheduleWeek(scheduleRows,people,week,scheduleCoverageForWeek({scheduleTemplateWeeks:next.scheduleTemplateWeeks as ScheduleTemplateWeek[]|undefined},week,propertyId));if(validation.blockers.length)return `Schedule integrity: ${validation.blockers.map(issue=>issue.message).join("; ")}`;
+ for(const week of publishedWeeks){
+  // Assignment integrity/permissions above still apply. Live edits do not release the whole week again.
+  if(week===monday()&&object(object(old.schedulePublications)[week]).status==="PUBLISHED"&&equal(object(old.schedulePublications)[week],object(next.schedulePublications)[week]))continue;
+  const validation=validateScheduleWeek(scheduleRows,people,week,scheduleCoverageForWeek({scheduleTemplateWeeks:next.scheduleTemplateWeeks as ScheduleTemplateWeek[]|undefined},week,propertyId));if(validation.blockers.length)return `Schedule integrity: ${validation.blockers.map(issue=>issue.message).join("; ")}`;
   if((next.scheduleTemplateWeeks as ScheduleTemplateWeek[]|undefined)?.some(snapshot=>snapshot.propertyId===propertyId&&snapshot.weekStart===week&&!snapshot.published))return "Published schedule must freeze its template snapshot.";
  }
  return null;

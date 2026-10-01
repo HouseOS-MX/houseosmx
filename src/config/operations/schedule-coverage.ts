@@ -9,5 +9,7 @@ export interface ScheduleCoverageRule {
  severity:"BLOCKER"|"WARNING"|"INFORM";
  eligibleFunctions?:readonly ToolFunction[];
  eligibleStaffType?:"STAFF"|"VOLUNTEER";
+ /** Exact-time legacy rows remain visible/covering without rewriting their fields. */
+ allowLegacyTimeMatch?:boolean;
 }
 export const governedScheduleCoverageRules:readonly ScheduleCoverageRule[]=[];

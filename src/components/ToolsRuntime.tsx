@@ -10,8 +10,9 @@ import {occurrenceMeasures} from "@/domain/event-brief";
 import type {RevenueStrategyConfig} from "@/domain/revenue-strategy";
 import {assignMaintenanceTicket as applyMaintenanceAssignment,maintenanceCanSubmit,type MaintenanceAssignmentInput,validateMaintenanceAssignment} from "@/domain/maintenance-assignment";
 import {useSharedState,type SharedSyncState} from "@/lib/use-shared-state";
-import {scheduleDraftSummary} from "@/domain/schedule-roster";
+import {scheduleEditedState} from "@/domain/schedule-roster";
 import {appendScheduleAssignments,publishScheduleWeek} from "@/domain/schedule-commands";
+import {assignResponsibility,changeResponsibilityTimes} from "@/domain/schedule-responsibilities";
 import {addScheduleTemplateSlot,editTemplateOccurrenceTimes,editedScheduleAssignment,applyScheduleTemplate,saveScheduleTemplate,templateSlotAssignment,type ScheduleTemplate,type ScheduleTemplateSlot} from "@/domain/schedule-templates";
 
 const STORAGE_KEY="houseos-tools-v3";
@@ -54,6 +55,8 @@ const seed:ToolsState={scheduleStatus:"DRAFT",scheduleAssignments:[],schedulePub
 const normalizeTools=(value:unknown):ToolsState=>{const parsed=value&&typeof value==="object"&&!Array.isArray(value)?value as Partial<ToolsState>:{};return{...seed,...parsed,people:parsed.people??seed.people,scheduleAssignments:parsed.scheduleAssignments??seed.scheduleAssignments,schedulePublications:parsed.schedulePublications??seed.schedulePublications,calendarEvents:parsed.calendarEvents??seed.calendarEvents,activityRecurrenceSeries:parsed.activityRecurrenceSeries??[],eventPlans:parsed.eventPlans??seed.eventPlans,marketingItems:parsed.marketingItems??seed.marketingItems,checklists:parsed.checklists??seed.checklists,standards:parsed.standards??seed.standards,trainingPrograms:parsed.trainingPrograms??seed.trainingPrograms,trainingProgress:parsed.trainingProgress??seed.trainingProgress,messageTemplates:parsed.messageTemplates??seed.messageTemplates,maintenanceTickets:parsed.maintenanceTickets??seed.maintenanceTickets,exportHistory:parsed.exportHistory??seed.exportHistory};};
 
 interface ToolsContextValue{
+  assignResponsibility:(weekStart:string,slotId:string,date:string,personId:string,rowId?:string)=>Promise<void>;
+  changeResponsibilityTimes:(weekStart:string,slotId:string,date:string,start:string,end:string)=>Promise<void>;
   saveScheduleTemplate:(template:ScheduleTemplate)=>Promise<void>;
   applyScheduleTemplate:(templateId:string,weekStart:string,propertyId:string)=>Promise<void>;
   overrideTemplateSlot:(snapshotId:string,slotId:string,date:string,start:string,end:string)=>Promise<void>;
@@ -82,6 +85,8 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
   const lifecycle=async(eventId:string,body:Record<string,unknown>)=>{const response=await fetch(`/api/events/${encodeURIComponent(eventId)}/brief-lifecycle`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});const result=await response.json();if(!response.ok)throw new Error(result.error||"Brief lifecycle change was not saved.");if(!acceptCanonical)throw new Error("Canonical refresh is unavailable.");acceptCanonical(result);return Array.isArray(result.warnings)?result.warnings as string[]:[];};
   const value=useMemo<ToolsContextValue>(()=>({
     state,sync,
+    assignResponsibility:async(weekStart,slotId,date,personId,rowId)=>{await commit(s=>assignResponsibility(s,weekStart,slotId,date,personId,()=>id("SCH"),rowId));},
+    changeResponsibilityTimes:async(weekStart,slotId,date,start,end)=>{await commit(s=>changeResponsibilityTimes(s,weekStart,slotId,date,start,end));},
     saveScheduleTemplate:async(template)=>{await commit(s=>saveScheduleTemplate(s,template));},
     applyScheduleTemplate:async(templateId,weekStart,propertyId)=>{await commit(s=>applyScheduleTemplate(s,templateId,weekStart,propertyId,()=>id("STW")));},
     overrideTemplateSlot:async(snapshotId,slotId,date,start,end)=>{await commit(s=>editTemplateOccurrenceTimes(s,snapshotId,slotId,date,start,end));},
@@ -91,8 +96,8 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     setScheduleWeekStatus:async(weekStart,status,actor="House OS user")=>{await commit(s=>publishScheduleWeek(s,weekStart,status,actor));},
     addScheduleAssignment:async(row)=>{await commit(s=>appendScheduleAssignments(s,[row],()=>id("SCH")));},
     addScheduleAssignments:async(rows)=>{await commit(s=>appendScheduleAssignments(s,rows,()=>id("SCH")));},
-    updateScheduleAssignment:async(assignmentId,patch)=>{await commit(s=>{const existing=s.scheduleAssignments.find(a=>a.id===assignmentId);const originalWeek=existing?weekStartForDate(existing.date):"";const changedDate=String(patch.date||existing?.date||"");const week=changedDate?weekStartForDate(changedDate):"";const affectedWeeks=new Set([originalWeek,week].filter(Boolean));const publications={...(s.schedulePublications||{})};for(const affectedWeek of affectedWeeks)publications[affectedWeek]={weekStart:affectedWeek,status:"DRAFT"};return{...s,scheduleStatus:scheduleDraftSummary(s,affectedWeeks),scheduleAssignments:s.scheduleAssignments.map(a=>{const updated=a.id===assignmentId?editedScheduleAssignment(s,a,patch):a;return affectedWeeks.has(weekStartForDate(updated.date))?{...updated,status:"DRAFT" as const}:updated;}),schedulePublications:publications};});},
-    removeScheduleAssignment:async(assignmentId)=>{await commit(s=>{const existing=s.scheduleAssignments.find(a=>a.id===assignmentId);const week=existing?weekStartForDate(existing.date):"";return{...s,scheduleStatus:scheduleDraftSummary(s,new Set([week])),scheduleAssignments:s.scheduleAssignments.filter(a=>a.id!==assignmentId).map(a=>week&&weekStartForDate(a.date)===week?{...a,status:"DRAFT" as const}:a),schedulePublications:week?{...(s.schedulePublications||{}),[week]:{weekStart:week,status:"DRAFT"}}:s.schedulePublications};});},
+    updateScheduleAssignment:async(assignmentId,patch)=>{await commit(s=>{const existing=s.scheduleAssignments.find(a=>a.id===assignmentId);if(!existing)throw new Error("Assignment changed. Refresh first.");const updated=editedScheduleAssignment(s,existing,patch);return scheduleEditedState(s,s.scheduleAssignments.map(row=>row.id===assignmentId?updated:row),new Set([weekStartForDate(existing.date),weekStartForDate(updated.date)]));});},
+    removeScheduleAssignment:async(assignmentId)=>{await commit(s=>{const existing=s.scheduleAssignments.find(a=>a.id===assignmentId);if(!existing)throw new Error("Assignment changed. Refresh first.");return scheduleEditedState(s,s.scheduleAssignments.filter(row=>row.id!==assignmentId),new Set([weekStartForDate(existing.date)]));});},
     addPerson:(row)=>save(s=>({...s,people:[...s.people,{...row,id:id("PERSON")}]})),
     updatePerson:async(personId,patch)=>{await commit(s=>({...s,people:s.people.map(p=>p.id===personId?{...p,...patch}:p),scheduleAssignments:patch.name?s.scheduleAssignments.map(a=>a.personId===personId?{...a,person:String(patch.name)}:a):s.scheduleAssignments}));},
     addCalendarEvent:(row)=>save(s=>({...s,calendarEvents:[...s.calendarEvents,{...row,id:id("EVT")}]})),

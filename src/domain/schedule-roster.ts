@@ -21,6 +21,15 @@ export function scheduleDraftSummary(state:Pick<ToolsState,"scheduleStatus"|"sch
 }
 // Roster clocks are property wall times; UTC-noon arithmetic preserves calendar dates.
 export const monday=(date=new Date())=>weekStartForDate(new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(date));
+/** Live edits stay shared; future edits remain drafts until explicitly released. */
+export function scheduleEditedState(state:ToolsState,assignments:ScheduleAssignment[],affected:ReadonlySet<string>):ToolsState{
+ const live=monday(),publications={...state.schedulePublications};
+ const remainsLive=affected.has(live)&&state.schedulePublications?.[live]?.status==="PUBLISHED";
+ for(const week of affected)if(!(week===live&&remainsLive))publications[week]={weekStart:week,status:"DRAFT"};
+ return {...state,scheduleStatus:remainsLive?state.scheduleStatus:scheduleDraftSummary(state,affected),
+  schedulePublications:publications,scheduleAssignments:assignments.map(row=>affected.has(weekStartForDate(row.date))
+   ?{...row,status:weekStartForDate(row.date)===live&&remainsLive?"PUBLISHED":"DRAFT"}:row)};
+}
 export const addScheduleDays=(date:string,days:number)=>{const value=new Date(`${date}T12:00:00Z`);value.setUTCDate(value.getUTCDate()+days);return isoDate(value);};
 export const scheduleWeekDates=(weekStart:string)=>validDate(weekStart)?Array.from({length:7},(_,index)=>addScheduleDays(weekStart,index)):[];
 export const timeMinutes=(value:string)=>{const match=typeof value==="string"?value.match(/^(\d{1,2}):(\d{2})$/):null;if(!match)return null;return Number(match[1])<24&&Number(match[2])<60?Number(match[1])*60+Number(match[2]):null;};
@@ -70,7 +79,7 @@ export function validateScheduleWeek(assignments:ScheduleAssignment[],people:Ros
   if(!rule.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay()))continue;
   const target=scheduleInterval({date,start:rule.start,end:rule.end});
   if(!target||!Number.isInteger(rule.minimumPeople)||rule.minimumPeople<0||!rule.source.trim()||!["BLOCKER","WARNING","INFORM"].includes(rule.severity)){issues.push({kind:"POLICY",severity:"BLOCKER",message:`Coverage rule ${rule.id} is invalid; correct its governed configuration.`});continue;}
-  const eligible=assignments.filter(row=>row.function===rule.department&&(!rule.requiredPosition||row.position===rule.requiredPosition)&&people.some(p=>p.id===row.personId&&p.active&&p.functions.includes(row.function)&&(!rule.eligibleFunctions?.length||rule.eligibleFunctions.some(fn=>p.functions.includes(fn)))&&(!rule.eligibleStaffType||p.staffType===rule.eligibleStaffType))).flatMap(row=>{const interval=scheduleInterval(row);return interval&&interval.start<target.end&&interval.end>target.start?[{...interval,personId:row.personId}]:[];});
+  const eligible=assignments.filter(row=>row.function===rule.department&&(!rule.requiredPosition||row.position===rule.requiredPosition||rule.allowLegacyTimeMatch&&!row.templateWeekId&&["Shift","Reception"].includes(row.position)&&row.start===rule.start&&row.end===rule.end)&&people.some(p=>p.id===row.personId&&p.active&&p.functions.includes(row.function)&&(!rule.eligibleFunctions?.length||rule.eligibleFunctions.some(fn=>p.functions.includes(fn)))&&(!rule.eligibleStaffType||p.staffType===rule.eligibleStaffType))).flatMap(row=>{const interval=scheduleInterval(row);return interval&&interval.start<target.end&&interval.end>target.start?[{...interval,personId:row.personId}]:[];});
   const points=[...new Set([target.start,target.end,...eligible.flatMap(row=>[Math.max(row.start,target.start),Math.min(row.end,target.end)])])].sort((a,b)=>a-b);
   const gaps=points.slice(0,-1).filter((point,index)=>point<points[index+1]&&new Set(eligible.filter(row=>row.start<=point&&row.end>=points[index+1]).map(row=>row.personId)).size<rule.minimumPeople);
   if(gaps.length)issues.push({kind:"COVERAGE",severity:rule.severity,message:`${date} · ${rule.department} · ${rule.start}–${rule.end}: requires ${rule.minimumPeople} people${rule.requiredPosition?` in ${rule.requiredPosition}`:""} throughout this daypart (${rule.source}).`});

@@ -2,6 +2,7 @@ import type {RosterPerson,ScheduleAssignment,ToolFunction,ToolsState} from "./to
 import type {ScheduleCoverageRule} from "@/config/operations/schedule-coverage";
 import {governedScheduleCoverageRules} from "@/config/operations/schedule-coverage";
 import {canonicalScheduleAssignment,scheduleDraftSummary,scheduleDuration,scheduleFunctions,scheduleWeekDates,validateScheduleCandidate,weekStartForDate} from "./schedule-roster";
+import {operatingScheduleId} from "@/config/operations/schedule-responsibilities";
 
 // The existing House OS property; authority still comes from the server profile.
 export const schedulePropertyId="8335835769864192";
@@ -142,7 +143,7 @@ export function scheduleCoverageForWeek(state:Pick<ToolsState,"scheduleTemplateW
  const snapshot=templateWeekFor(state,weekStart,propertyId);if(!snapshot)return governedScheduleCoverageRules;
  return [...governedScheduleCoverageRules,...snapshot.slots.filter(slot=>!slot.archived).flatMap(slot=>scheduleWeekDates(weekStart).filter(date=>slot.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay())).map(date=>{
   const time=slotOnDate(snapshot,slot,date);
-  return {id:slotDayKey(slot.id,date),source:`${snapshot.templateName} v${snapshot.templateVersion} · ${slot.name}`,department:slot.department,weekdays:[new Date(`${date}T12:00:00Z`).getUTCDay()],start:time.start,end:time.end,minimumPeople:slot.headcount,requiredPosition:slot.name,eligibleFunctions:slot.eligibleFunctions,eligibleStaffType:slot.eligibleStaffType,severity:slot.required?slot.severity==="BLOCK"?"BLOCKER":slot.severity==="WARN"?"WARNING":"INFORM":"INFORM"} as ScheduleCoverageRule;
+  return {id:slotDayKey(slot.id,date),source:`${snapshot.templateName} v${snapshot.templateVersion} · ${slot.name}`,department:slot.department,weekdays:[new Date(`${date}T12:00:00Z`).getUTCDay()],start:time.start,end:time.end,minimumPeople:slot.headcount,requiredPosition:slot.name,allowLegacyTimeMatch:snapshot.templateId===operatingScheduleId,eligibleFunctions:slot.eligibleFunctions,eligibleStaffType:slot.eligibleStaffType,severity:slot.required?slot.severity==="BLOCK"?"BLOCKER":slot.severity==="WARN"?"WARNING":"INFORM":"INFORM"} as ScheduleCoverageRule;
  }))];
 }
 export function templateWeekError(snapshot:ScheduleTemplateWeek):string|null {
