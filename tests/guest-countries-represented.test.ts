@@ -1,7 +1,8 @@
 import {readFileSync} from "node:fs";
 import {describe,expect,it} from "vitest";
-import {resolveNationalityRow,resolveResidenceCountryRow,summarizeGuestCountriesRepresented,type GuestNationalityTruth} from "@/server/cloudbeds-nationalities";
+import {currentCloudbedsGuestSignals,resolveNationalityRow,resolveResidenceCountryRow,summarizeGuestCountriesRepresented,type GuestNationalityTruth} from "@/server/cloudbeds-nationalities";
 import {normalizeGuestCountry} from "@/server/cloudbeds-guest-intelligence";
+import type {GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 import type {CanonicalNationalityPopulation} from "@/server/cloudbeds-nationality-audit";
 import {evaluateNationalityThreeS} from "@/server/nationality-three-s";
 
@@ -24,6 +25,25 @@ describe("Guest countries represented projection",()=>{
   expect(summarizeGuestCountriesRepresented([guest("1",{guestNationality:"MX"},{})])).toMatchObject({representedGuests:1,fromExplicitNationality:1,fromResidenceFallback:0,countries:[{code:"MX",name:"Mexico",count:1}]});
  });
 
+ it("counts a guest once when nationality and residence name the same country",()=>{
+  expect(summarizeGuestCountriesRepresented([guest("1",{guestNationality:"US"},{guestCountry:"USA"})])).toMatchObject({representedGuests:1,totalGuests:1,uniqueCountries:1,fromExplicitNationality:1,fromResidenceFallback:0,countries:[{code:"US",name:"United States",count:1}]});
+ });
+
+ it("keeps checked-out, future and past stays out of current country context",()=>{
+  const signal=(id:string,status:string,checkIn:string,checkOut:string):GuestSignal=>({reservationID:`r-${id}`,guestID:id,guestName:id,status,checkIn,checkOut,birthDate:null,birthdayToday:false,birthdayDate:null,birthdayInDays:null,balance:null,currency:"MXN",stayCount:null,returning:null,lastStayDate:null,nationalityCode:"MX",nationalityName:"Mexico"});
+  const current=currentCloudbedsGuestSignals([
+   signal("current","checked_in","2026-09-30","2026-10-02"),
+   signal("departure-today","checked_in","2026-09-30","2026-10-01"),
+   signal("in-house","in house","2026-10-01","2026-10-02"),
+   signal("checked-out","checked_out","2026-09-30","2026-10-01"),
+   signal("future","checked_in","2026-10-02","2026-10-03"),
+   signal("past","checked_in","2026-09-29","2026-09-30"),
+   signal("arrival","confirmed","2026-10-01","2026-10-02"),
+  ],"2026-10-01");
+  expect(current.map(row=>row.guestID)).toEqual(["current","departure-today","in-house"]);
+  expect(summarizeGuestCountriesRepresented(current.map(row=>guest(row.guestID!,{guestNationality:row.nationalityCode},{})))).toMatchObject({representedGuests:3,totalGuests:3,uniqueCountries:1,countries:[{code:"MX",name:"Mexico",count:3}]});
+ });
+
  it("falls back to residence only when explicit nationality is not known",()=>{
   expect(summarizeGuestCountriesRepresented([guest("1",{},{guestCountry:"FR"})])).toMatchObject({representedGuests:1,fromExplicitNationality:0,fromResidenceFallback:1,countries:[{code:"FR",name:"France",count:1}]});
  });
@@ -44,6 +64,7 @@ describe("Guest countries represented projection",()=>{
   expect(result.countries.reduce((sum,row)=>sum+row.count,0)).toBe(result.representedGuests);
   expect(result.uniqueCountries).toBe(result.countries.length);
   expect(result.fromExplicitNationality+result.fromResidenceFallback).toBe(result.representedGuests);
+  expect(result.representedGuests+result.unknownGuests).toBe(result.totalGuests);
  });
 
  it("does not let residence fallback change Nationality Three-S coverage",()=>{
