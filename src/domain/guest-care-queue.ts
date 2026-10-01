@@ -1,8 +1,9 @@
 import {safetyReview} from './guest-case-lifecycle';
+import {LATE_CHECKOUT_STANDARD_ID,resolvedRoutineLateCheckout} from './late-checkout-workflow';
 import type {Requirement} from './requirement';
 import type {GuestCase} from './types';
 
-export type GuestCareQueueTreatment='ACTIVE'|'NEEDS_OBLIGATION_REVIEW';
+export type GuestCareQueueTreatment='ACTIVE'|'NEEDS_OBLIGATION_REVIEW'|'CLOSED';
 /** Projection only: UNKNOWN never becomes cleared, and source status is immutable.
  * Review remains visible and does not affect Requirement or domain protection. */
 export function guestCareQueueTreatment(row:GuestCase,linked:Requirement[]=[]):{treatment:GuestCareQueueTreatment;reason:string}{
@@ -13,5 +14,13 @@ export function guestCareQueueTreatment(row:GuestCase,linked:Requirement[]=[]):{
  if(row.noShow?.paymentOutcome==='APPROVED_CHARGE_FAILED')return{treatment:'ACTIVE',reason:'Failed no-show payment remains a financial obligation.'};
  if(row.noShow?.inventoryOutcome==='HELD')return{treatment:'ACTIVE',reason:'No-show inventory remains held.'};
  if(safetyReview(row))return{treatment:'NEEDS_OBLIGATION_REVIEW',reason:'Safety classification remains subject to management evidence review; no certainty is inferred from legacy wording.'};
+ // A proven routine Late Checkout outcome belongs in history. This does not
+ // rewrite UNKNOWN outcomes or clear any independent/current obligation.
+ if(resolvedRoutineLateCheckout(row)&&linked.every(requirement=>
+  requirement.policy.standardId===LATE_CHECKOUT_STANDARD_ID
+  &&['VERIFIED','SUPERSEDED'].includes(requirement.status)
+  &&!requirement.policy.independentVerification&&!requirement.relatedRequirementIds?.length
+  &&!['HIGH','CRITICAL'].includes(requirement.priority)))
+  return{treatment:'CLOSED',reason:'Routine late checkout resolved under the existing Front Desk policy. Outcome and original history retained; no further routine verification is required.'};
  return{treatment:'NEEDS_OBLIGATION_REVIEW',reason:'Source is resolved; complete current-obligation clearance is not established. Original verification and domain protections remain unchanged.'};
 }

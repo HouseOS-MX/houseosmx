@@ -6,6 +6,7 @@ import {routineLateCheckout,resolvedRoutineLateCheckout,routineLateCheckoutRequi
 import {applyGuestRecoveryAction} from "@/domain/guest-recovery";
 import {applyCaseTransition} from "@/domain/guest-case-lifecycle";
 import {buildGuestConsequenceVerificationQueue} from "@/domain/guest-consequence-verification";
+import {guestCareQueueTreatment} from "@/domain/guest-care-queue";
 import {guestCandidates,evaluateRequirementEscalation} from "@/server/requirement-engine";
 import {apapachoFrontDeskLiveStandards as frontDeskLiveStandards} from "@/config/properties/apapacho-front-desk-live-standards";
 
@@ -13,6 +14,15 @@ const propertyId="8335835769864192",at="2026-10-01T18:00:00Z";
 const incident=():GuestCase=>({id:"FD-AUTO-LATE-2026-10-01-SYNTHETIC:UNIT",time:at,guest:"Synthetic local case",category:"Late checkout",severity:"medium",detail:"Overdue departure",reservationID:"SYNTHETIC",guestOwner:"Reception",opsOwner:"Reception",status:"OPEN",containment:false,followUpStatus:"NOT_REQUIRED",guestOutcome:"UNKNOWN"});
 const closed=()=>applyGuestRecoveryAction(incident(),{type:"COMPLETE_FOLLOW_UP",outcome:"RECOVERED",note:"Approved extension recorded by Front Desk"},"Front Desk",at);
 const legacy=():Requirement=>({id:"R1",key:"legacy",propertyId,source:"GUEST",sourceRef:incident().id,subjectType:"GUEST_CASE",subjectId:incident().id,guestCaseId:incident().id,observation:"Late checkout",requiredOutcome:"Published late checkout outcome",priority:"NORMAL",status:"WAITING_VERIFICATION",ownerFunction:"Reception",policy:{source:"PUBLISHED_STANDARD",standardId:"std-frontdesk-late-checkout",standardVersion:2,checklistId:"cl-frontdesk-late-checkout-resolution",independentVerification:false,evidencePolicy:["INSPECTION"],verificationPolicy:"FUNCTIONAL_LEAD",deadlinePolicy:"FIXED_OFFSET",escalationPolicy:[{afterMinutes:0,level:"ATTENTION",notify:["Front Desk"]}]},evidenceIds:["historical-evidence"],deadline:at,createdAt:at,updatedAt:at});
+
+describe('routine Late Checkout Guest Care projection',()=>{
+ it('keeps a recorded Front Desk resolution in history without review work',()=>expect(guestCareQueueTreatment(closed()).treatment).toBe('CLOSED'));
+ it('keeps proven legacy source-clear history without rewriting UNKNOWN',()=>{const row={...incident(),status:'RESOLVED',followUpStatus:'COMPLETED',followUpNote:LEGACY_LATE_CHECKOUT_CLEAR_NOTE} as GuestCase;const before=JSON.stringify(row);expect(guestCareQueueTreatment(row,[{...legacy(),status:'SUPERSEDED'}]).treatment).toBe('CLOSED');expect(JSON.stringify(row)).toBe(before);expect(row.guestOutcome).toBe('UNKNOWN')});
+ it('does not close unexplained resolved history',()=>expect(guestCareQueueTreatment({...incident(),status:'RESOLVED',followUpStatus:'COMPLETED'}).treatment).toBe('NEEDS_OBLIGATION_REVIEW'));
+ it.each(['OPEN','WAITING_VERIFICATION','WAITING_EVIDENCE','BLOCKED','REJECTED'] as const)('preserves a linked %s obligation',status=>expect(guestCareQueueTreatment(closed(),[{...legacy(),status}]).treatment).not.toBe('CLOSED'));
+ it.each([{priority:'HIGH'},{policy:{...legacy().policy,standardId:'independent-standard'}},{policy:{...legacy().policy,independentVerification:true}},{relatedRequirementIds:['independent-obligation']}])('preserves an independent material obligation %j',patch=>expect(guestCareQueueTreatment(closed(),[{...legacy(),status:'SUPERSEDED',...patch} as Requirement]).treatment).not.toBe('CLOSED'));
+ it('preserves unresolved routine and material cases in active work',()=>{expect(guestCareQueueTreatment(incident()).treatment).toBe('ACTIVE');expect(guestCareQueueTreatment({...closed(),blockedUnitIds:['UNIT']}).treatment).toBe('ACTIVE')});
+});
 const retire=(requirement=legacy(),caseRecord=closed(),tasks:TaskInstance[]=[])=>routineLateCheckoutRequirementRetirement({propertyId,requirement,caseRecord,tasks});
 describe("routine late checkout is a Front Desk event",()=>{
  it("keeps a detected incident open without creating a per-guest requirement",()=>{const row=incident();expect(routineLateCheckout(row)).toBe(true);expect(row.status).toBe("OPEN");expect(guestCandidates(row,{standards:frontDeskLiveStandards})).toEqual([]);});
