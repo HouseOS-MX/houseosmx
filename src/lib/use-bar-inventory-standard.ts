@@ -33,8 +33,10 @@ export function useBarInventoryStandard(propertyId?:string){
     return()=>{generation.current+=1;window.clearInterval(timer);window.removeEventListener("focus",onFocus);};
   },[refresh]);
   const change=useCallback(async(action:string,input:Record<string,unknown>={}):Promise<Result>=>{
-    if(!ready.current||saving.current||reading.current)return {ok:false,error:"Wait for the saved shared standard to load before changing it."};
-    saving.current=true;generation.current+=1;const currentGeneration=generation.current;setSync(current=>({...current,status:"SAVING",message:undefined}));
+    if(!ready.current||saving.current)return {ok:false,error:"Wait for the saved shared standard to load before changing it."};
+    // Save may start during a background read. Invalidate that read so its late
+    // response cannot overwrite the committed values or keep future reads blocked.
+    saving.current=true;reading.current=false;generation.current+=1;const currentGeneration=generation.current;setSync(current=>({...current,status:"SAVING",message:undefined}));
     try{
       const response=await fetch(endpoint,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action,expectedRevision:revision.current,...input})}),body=await response.json();
       if(currentGeneration!==generation.current)return {ok:false,error:"Property changed while saving. Reload the original property's thresholds to check the result."};

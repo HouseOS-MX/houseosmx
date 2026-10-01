@@ -34,6 +34,21 @@ describe("inventory canonical save client",()=>{
     expect(hook.state.published?.thresholds[0].minimum).toBe(8);expect(rendered()).toContain("8 / 24");expect(rendered()).toContain("BELOW MIN");expect(rendered()).toContain("MIN/PAR saved");expect(rendered()).not.toContain("Unsaved input");
     expect(rendered()).not.toMatch(/Start threshold draft|Publish v|Discard draft|Draft threshold/);expect(fetchMock.mock.calls.filter(([,init])=>init.method)).toHaveLength(1);
   });
+  it("saves on the first click during a background refresh and ignores its stale response",async()=>{
+    await mount(true);
+    await act(async()=>numbers()[0].props.onChange({target:{value:"8"}}));await act(async()=>numbers()[1].props.onChange({target:{value:"24"}}));
+    let resolveRead!:(response:Response)=>void;
+    fetchMock.mockImplementationOnce(()=>new Promise<Response>(done=>{resolveRead=done;}));
+    await act(async()=>{window.dispatchEvent(new Event("focus"));});
+    fetchMock.mockResolvedValueOnce(Response.json(envelope(state(8,24),2)));
+    await act(async()=>saveButton().props.onClick());
+    expect(rendered()).toContain("MIN/PAR saved");expect(hook.state.published?.thresholds[0].minimum).toBe(8);
+    await act(async()=>{resolveRead(Response.json(envelope(state(),1)));});
+    expect(hook.sync.revision).toBe(2);expect(hook.state.published?.thresholds[0].minimum).toBe(8);
+    fetchMock.mockImplementation(async()=>Response.json(envelope(state(8,24),2)));
+    await act(async()=>{window.dispatchEvent(new Event("focus"));});
+    expect(fetchMock).toHaveBeenCalledTimes(4);expect(fetchMock.mock.calls.filter(([,init])=>init.method)).toHaveLength(1);
+  });
   it("a failed save preserves input, reloads saved truth, and displays failure",async()=>{
     await mount(true);await act(async()=>numbers()[0].props.onChange({target:{value:"8"}}));
     fetchMock.mockResolvedValueOnce(Response.json({error:"Permission required"},{status:403})).mockImplementation(async()=>Response.json(envelope(state(),2)));
