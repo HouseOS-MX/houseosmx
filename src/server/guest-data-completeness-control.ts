@@ -5,6 +5,7 @@ import type {CloudbedsGuestIntelligence,GuestNationalitySummary,GuestTruthCounts
 import {getCanonicalCloudbedsGuests,getCanonicalCloudbedsNationalities,getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {appendOperationalEvent,getRequirementByKey,upsertRequirement} from "@/server/binding-store";
 import {autoRolloverDatedRequirementControls} from "@/server/dated-requirement-control-rollover";
+import {reconcileCurrentDobProfiles} from "@/server/cloudbeds-dob-population";
 
 const PROPERTY_ID="8335835769864192";
 const CONTROL_PREFIX="guest-data-completeness";
@@ -36,38 +37,9 @@ export type GuestDataCompletenessControl={
   coverage:GuestDataCoverage;
 };
 
-const dateOnly=(value:string|null|undefined)=>value&&/^\d{4}-\d{2}-\d{2}/.test(value)?value.slice(0,10):null;
-
-const currentInHouse=(guest:CloudbedsGuestIntelligence["guests"][number],serviceDate?:string)=>{
-  const status=guest.status.trim().toLowerCase().replaceAll("-","_").replaceAll(" ","_");
-  if(!["checked_in","in_house","inhouse"].includes(status))return false;
-  if(!serviceDate)return true;
-  const checkIn=dateOnly(guest.checkIn),checkOut=dateOnly(guest.checkOut);
-  if(checkIn&&checkIn>serviceDate)return false;
-  // Cloudbeds checkout dates are exclusive for the occupied-stay population.
-  // This also prevents an extension's prior reservation segment from being
-  // counted alongside the segment that begins on the handoff date.
-  if(checkOut&&checkOut<=serviceDate)return false;
-  return true;
-};
-
-function reconcileRelevantGuestProfiles(guests:CloudbedsGuestIntelligence["guests"],serviceDate?:string){
-  const profiles=new Map<string,CloudbedsGuestIntelligence["guests"][number]>();
-  for(const [index,guest] of guests.entries()){
-    if(!currentInHouse(guest,serviceDate))continue;
-    const normalizedName=guest.guestName.trim().toLowerCase().replace(/\s+/g," ");
-    const key=guest.guestID?`g:${guest.guestID}`:`r:${guest.reservationID}:${normalizedName||index}`;
-    const prior=profiles.get(key);
-    // Duplicate source rows represent one guest. Preserve the strongest DOB
-    // evidence instead of allowing a blank duplicate to erase it.
-    profiles.set(key,prior?{...prior,...guest,birthDate:guest.birthDate||prior.birthDate}:guest);
-  }
-  return[...profiles.values()];
-}
-
 export function calculateGuestDataCoverage(input:{guests:CloudbedsGuestIntelligence["guests"];nationalities:GuestNationalitySummary;nationalityTruth?:GuestTruthCounts;residenceCountries?:GuestNationalitySummary;expectedGuests:number;dobSourceAvailable?:boolean;serviceDate?:string}):GuestDataCoverage{
   const expectedGuests=Math.max(0,Math.round(Number.isFinite(input.expectedGuests)?input.expectedGuests:0));
-  const currentProfiles=reconcileRelevantGuestProfiles(input.guests,input.serviceDate);
+  const currentProfiles=reconcileCurrentDobProfiles(input.guests);
   const profileRecords=Math.min(expectedGuests,currentProfiles.length);
   const populationComplete=currentProfiles.length===expectedGuests;
   const nationalityKnown=Math.min(expectedGuests,Math.max(0,input.nationalityTruth?.KNOWN??input.nationalities.representedGuests));

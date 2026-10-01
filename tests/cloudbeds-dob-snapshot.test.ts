@@ -18,6 +18,33 @@ const input={date:"2026-09-20",horizonEnd:"2026-09-26",fallbackGuests:[mark],exp
 beforeEach(()=>{vi.resetModules();mocks.document=null;mocks.saves=0;mocks.roster.mockReset().mockResolvedValue(roster());mocks.horizon.mockReset().mockResolvedValue(horizon());});
 
 describe("canonical Cloudbeds DOB snapshot",()=>{
+ it("removes a known departure during a partial roster refresh without losing other confirmed facts",async()=>{
+  const {getCloudbedsDobSnapshot}=await import("@/server/cloudbeds-dob-snapshot");
+  await getCloudbedsDobSnapshot(input);
+  mocks.roster.mockResolvedValue({...roster(),guests:[],evidence:{},populationComplete:false,departedGuestKeys:["g:mark"]});
+  const partial=await getCloudbedsDobSnapshot(input,true);
+  expect(partial.status).toBe("PARTIAL");expect(partial.roster.guests).toEqual([]);expect(partial.roster.quality.populationComplete).toBe(false);
+ });
+ it("retains a checkout-today guest and labels a shortened latest source partial",async()=>{
+  const {getCloudbedsDobSnapshot}=await import("@/server/cloudbeds-dob-snapshot");
+  const today={...mark,checkOut:input.date};
+  mocks.roster.mockResolvedValue({...roster(),guests:[today]});
+  await getCloudbedsDobSnapshot(input);
+  mocks.roster.mockResolvedValue({...roster(),guests:[],evidence:{},populationComplete:false});
+  const partial=await getCloudbedsDobSnapshot(input,true);
+  expect(partial.roster.guests).toMatchObject([{checkOut:input.date,birthDate:mark.birthDate}]);
+  expect(partial.roster.quality).toMatchObject({status:"PARTIAL",observedPopulation:0,populationComplete:false});expect(partial.status).toBe("PARTIAL");
+ });
+ it("does not resurrect an explicit checkout when a partial refresh encounters a snapshot revision conflict",async()=>{
+  const {getCloudbedsDobSnapshot}=await import("@/server/cloudbeds-dob-snapshot");
+  await getCloudbedsDobSnapshot(input);
+  mocks.roster.mockImplementation(async()=>{
+   mocks.document={...mocks.document!,revision:mocks.document!.revision+1};
+   return {...roster(),guests:[],evidence:{},populationComplete:false,departedGuestKeys:["g:mark"]};
+  });
+  const partial=await getCloudbedsDobSnapshot(input,true);
+  expect(partial.roster.guests).toEqual([]);expect(partial.roster.departedGuestKeys).toEqual(["g:mark"]);
+ });
  it("deduplicates simultaneous DOB refreshes",async()=>{
   const {getCloudbedsDobSnapshot}=await import("@/server/cloudbeds-dob-snapshot");
   const [a,b,c]=await Promise.all([getCloudbedsDobSnapshot(input),getCloudbedsDobSnapshot(input),getCloudbedsDobSnapshot(input)]);

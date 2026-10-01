@@ -1,5 +1,6 @@
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
-import {birthdayDateWithinStay,isCurrentInHouseGuest,type GuestSignal} from "@/server/cloudbeds-guest-intelligence";
+import {birthdayDateWithinStay,type GuestSignal} from "@/server/cloudbeds-guest-intelligence";
+import {isCurrentDobGuest,reconcileCurrentDobProfiles} from "@/server/cloudbeds-dob-population";
 import {dobGuestKey,type DobDiagnostics,type DobEvidence} from "@/server/cloudbeds-dob";
 import {getCloudbedsBirthdayHorizon} from "@/server/cloudbeds-birthday-horizon";
 import {getCloudbedsInHouseGuestRoster} from "@/server/cloudbeds-inhouse-guest-roster";
@@ -10,7 +11,7 @@ const dayMs=86_400_000;
 
 export type DobRefreshStatus="COMPLETE"|"PARTIAL"|"FAILED";
 export type DobQuality={status:"COMPLETE"|"PARTIAL";expectedPopulation:number|null;observedPopulation:number;confirmedDobs:number;unresolved:number;populationComplete:boolean};
-export type DobSlice={guests:GuestSignal[];quality:DobQuality;diagnostics:DobDiagnostics;confirmedAt:string|null};
+export type DobSlice={guests:GuestSignal[];quality:DobQuality;diagnostics:DobDiagnostics;confirmedAt:string|null;departedGuestKeys?:string[]};
 export type BirthdaySlice=DobSlice&{upcomingBirthdays:GuestSignal[]};
 export type CloudbedsDobSnapshot={
  schemaVersion:1;
@@ -24,7 +25,7 @@ export type CloudbedsDobSnapshot={
 };
 
 type RefreshInput={date:string;horizonEnd:string;fallbackGuests:GuestSignal[];expectedGuests:number};
-type MergeInput={prior:GuestSignal[];current:GuestSignal[];evidence:Record<string,DobEvidence>;populationComplete:boolean;date:string;horizonEnd:string;mode:"ROSTER"|"BIRTHDAY"};
+type MergeInput={prior:GuestSignal[];current:GuestSignal[];evidence:Record<string,DobEvidence>;populationComplete:boolean;date:string;horizonEnd:string;mode:"ROSTER"|"BIRTHDAY";departedGuestKeys?:string[]};
 
 const inFlight=new Map<string,Promise<CloudbedsDobSnapshot>>();
 const daysBetween=(from:string,to:string)=>Math.round((new Date(`${to}T00:00:00Z`).getTime()-new Date(`${from}T00:00:00Z`).getTime())/dayMs);
@@ -39,12 +40,7 @@ function stored(value:unknown):CloudbedsDobSnapshot|null{
 }
 
 function relevant(guest:GuestSignal,date:string,horizonEnd:string,mode:MergeInput["mode"]){
- if(mode==="ROSTER"){
-  if(!isCurrentInHouseGuest(guest,date))return false;
-  // The checkout date is not part of the occupied-night population. Excluding
-  // that boundary drops a prior extension segment when its successor begins.
-  return !guest.checkOut||guest.checkOut.slice(0,10)>date;
- }
+ if(mode==="ROSTER")return isCurrentDobGuest(guest);
  return birthdayDateWithinStay(guest.birthDate,guest.checkIn,guest.checkOut,date,horizonEnd)!==null;
 }
 
@@ -64,7 +60,11 @@ export function reconcileDobGuests(input:MergeInput){
   matches.push(guest);priorExtensions.set(key,matches);
  }
  const merged=new Map<string,GuestSignal>();
- for(const observed of input.current){
+ const supersededPrior=new Set<string>();
+ const current=input.mode==="ROSTER"?reconcileCurrentDobProfiles(input.current):input.current;
+ // An explicit current checkout is authoritative even in a partial refresh.
+ const departed=new Set(input.mode==="ROSTER"?[...(input.departedGuestKeys??[]),...input.current.filter(guest=>!isCurrentDobGuest(guest)).map(dobGuestKey)]:[]);
+ for(const observed of current){
   const key=dobGuestKey(observed),direct=prior.get(key);
   const extensionKey=`${observed.guestName.trim().toLowerCase().replace(/\s+/g," ")}:${observed.checkIn?.slice(0,10)??""}`;
   const extensionMatches=direct?[]:priorExtensions.get(extensionKey)??[];
@@ -72,14 +72,15 @@ export function reconcileDobGuests(input:MergeInput){
   // Transfer confirmed DOB evidence only across an unambiguous same-name,
   // same-day handoff; ambiguous names remain unresolved.
   const previous=direct??(extensionMatches.length===1?extensionMatches[0]:undefined),evidence=input.evidence[key]??"UNCONFIRMED";
+  if(input.mode==="ROSTER"&&previous&&dobGuestKey(previous)!==key)supersededPrior.add(dobGuestKey(previous));
   const birthDate=evidence==="UNCONFIRMED"&&!observed.birthDate?previous?.birthDate??null:observed.birthDate;
   const birthdayDate=input.mode==="BIRTHDAY"?birthdayDateWithinStay(birthDate,observed.checkIn,observed.checkOut,input.date,input.horizonEnd):null;
   merged.set(key,{...previous,...observed,birthDate,birthdayDate,birthdayToday:birthdayDate===input.date,birthdayInDays:birthdayDate?daysBetween(input.date,birthdayDate):null});
  }
  if(!input.populationComplete){
-  for(const previous of input.prior){const key=dobGuestKey(previous);if(!merged.has(key)&&relevant(previous,input.date,input.horizonEnd,input.mode))merged.set(key,previous)}
+  for(const previous of input.prior){const key=dobGuestKey(previous);if(!merged.has(key)&&!departed.has(key)&&!supersededPrior.has(key)&&relevant(previous,input.date,input.horizonEnd,input.mode))merged.set(key,previous)}
  }
- return[...merged.values()];
+ return input.mode==="ROSTER"?reconcileCurrentDobProfiles([...merged.values()]):[...merged.values()];
 }
 
 function quality(guests:GuestSignal[],expectedPopulation:number|null,populationComplete:boolean,evidence:Record<string,DobEvidence>):DobQuality{
@@ -93,7 +94,7 @@ function upcoming(guests:GuestSignal[],date:string,horizonEnd:string){return gue
 function mergeAfterConflict(latest:CloudbedsDobSnapshot,candidate:CloudbedsDobSnapshot){
  const rosterEvidence=Object.fromEntries(candidate.roster.guests.map(guest=>[dobGuestKey(guest),guest.birthDate?"DOB_PRESENT":"UNCONFIRMED"] satisfies [string,DobEvidence]));
  const birthdayEvidence=Object.fromEntries(candidate.birthdays.guests.map(guest=>[dobGuestKey(guest),guest.birthDate?"DOB_PRESENT":"UNCONFIRMED"] satisfies [string,DobEvidence]));
- const rosterGuests=reconcileDobGuests({prior:latest.roster.guests,current:candidate.roster.guests,evidence:rosterEvidence,populationComplete:candidate.roster.quality.status==="COMPLETE",date:candidate.date,horizonEnd:candidate.horizonEnd,mode:"ROSTER"});
+ const rosterGuests=reconcileDobGuests({prior:latest.roster.guests,current:candidate.roster.guests,evidence:rosterEvidence,populationComplete:candidate.roster.quality.status==="COMPLETE",departedGuestKeys:candidate.roster.departedGuestKeys,date:candidate.date,horizonEnd:candidate.horizonEnd,mode:"ROSTER"});
  const birthdayGuests=reconcileDobGuests({prior:latest.birthdays.guests,current:candidate.birthdays.guests,evidence:birthdayEvidence,populationComplete:candidate.birthdays.quality.status==="COMPLETE",date:candidate.date,horizonEnd:candidate.horizonEnd,mode:"BIRTHDAY"});
  return{...candidate,roster:{...candidate.roster,guests:rosterGuests,confirmedAt:candidate.roster.confirmedAt||latest.roster.confirmedAt},birthdays:{...candidate.birthdays,guests:birthdayGuests,upcomingBirthdays:upcoming(birthdayGuests,candidate.date,candidate.horizonEnd),confirmedAt:candidate.birthdays.confirmedAt||latest.birthdays.confirmedAt}};
 }
@@ -108,9 +109,9 @@ async function refresh(input:RefreshInput,prior:CloudbedsDobSnapshot|null,attemp
  let roster=prior?.roster;
  if(rosterResult.status==="fulfilled"){
   const source=rosterResult.value,populationComplete=source.populationComplete;
-  const guests=reconcileDobGuests({prior:prior?.roster.guests??[],current:source.guests,evidence:source.evidence,populationComplete,date:input.date,horizonEnd:input.horizonEnd,mode:"ROSTER"});
+  const guests=reconcileDobGuests({prior:prior?.roster.guests??[],current:source.guests,evidence:source.evidence,populationComplete,departedGuestKeys:source.departedGuestKeys,date:input.date,horizonEnd:input.horizonEnd,mode:"ROSTER"});
   const currentQuality=quality(source.guests,input.expectedGuests,populationComplete,source.evidence);
-  roster={guests,quality:currentQuality,diagnostics:source.diagnostics.dob,confirmedAt:currentQuality.status==="COMPLETE"?attemptAt:prior?.roster.confirmedAt??null};
+  roster={guests,quality:currentQuality,diagnostics:source.diagnostics.dob,confirmedAt:currentQuality.status==="COMPLETE"?attemptAt:prior?.roster.confirmedAt??null,departedGuestKeys:source.departedGuestKeys};
  }
  if(!roster)roster={guests:[],quality:{status:"PARTIAL",expectedPopulation:input.expectedGuests,observedPopulation:0,confirmedDobs:0,unresolved:input.expectedGuests,populationComplete:false},diagnostics:emptyDiagnostics(),confirmedAt:null};
 

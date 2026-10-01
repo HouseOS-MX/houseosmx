@@ -56,8 +56,8 @@ describe("guest data completeness coverage",()=>{
     expect(coverage).toMatchObject({profileRecords:2,populationComplete:true,dobKnown:1,dobUnknown:1});
   });
 
-  it("excludes an extension's prior checkout segment on the service-date handoff",()=>{
-    const prior={...guest("old-segment","1990-01-01"),guestName:"Same Guest",reservationID:"old",checkOut:"2026-09-20"};
+  it("excludes an extension's authoritatively checked-out prior segment on handoff",()=>{
+    const prior={...guest("old-segment","1990-01-01","checked_out"),guestName:"Same Guest",reservationID:"old",checkOut:"2026-09-20"};
     const current={...guest("new-segment","1990-01-01"),guestName:"Same Guest",reservationID:"new",checkIn:"2026-09-20",checkOut:"2026-09-25"};
     const coverage=calculateGuestDataCoverage({expectedGuests:1,guests:[prior,current],nationalities:nationalities(1),dobSourceAvailable:true,serviceDate:"2026-09-20"});
     expect(coverage).toMatchObject({profileRecords:1,populationComplete:true,dobKnown:1,dobUnknown:0,birthdayAlertsComplete:true});
@@ -69,8 +69,8 @@ describe("guest data completeness coverage",()=>{
       ...Array.from({length:14},(_,index)=>({...guest(`active-missing-${index}`,null),checkOut:"2026-09-25"})),
     ];
     const priorSegments=[
-      ...Array.from({length:31},(_,index)=>({...guest(`prior-known-${index}`,"1990-01-01"),checkOut:"2026-09-20"})),
-      ...Array.from({length:5},(_,index)=>({...guest(`prior-missing-${index}`,null),checkOut:"2026-09-20"})),
+      ...Array.from({length:31},(_,index)=>({...guest(`prior-known-${index}`,"1990-01-01","checked_out"),checkOut:"2026-09-20"})),
+      ...Array.from({length:5},(_,index)=>({...guest(`prior-missing-${index}`,null,"checked_out"),checkOut:"2026-09-20"})),
     ];
     const coverage=calculateGuestDataCoverage({expectedGuests:69,guests:[...active,...priorSegments],nationalities:nationalities(69),dobSourceAvailable:true,serviceDate:"2026-09-20"});
     expect(coverage).toMatchObject({expectedGuests:69,profileRecords:59,profileMissing:10,populationComplete:false,dobKnown:45,dobUnknown:24,birthdayAlertsComplete:false});
