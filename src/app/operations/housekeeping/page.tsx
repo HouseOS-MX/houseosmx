@@ -29,13 +29,21 @@ export default function HousekeepingPage(){
   const blockedUnitIDs=useMemo(()=>openBedBlockUnitIds(state.guestCases),[state.guestCases]);
 
   useEffect(()=>{
-    let active=true;
-    const load=()=>fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"})
-      .then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Cloudbeds housekeeping queue unavailable");return j as CloudbedsWorkQueue})
+    let active=true,pending=false;
+    setQueue(null);
+    const load=()=>{
+      if(pending)return;pending=true;
+      return fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"})
+      .then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Cloudbeds housekeeping queue unavailable");
+        if(j.date!==state.operatingDate||!Number.isFinite(Date.parse(j.asOf))||!Array.isArray(j.turnover)||!Array.isArray(j.arrivalReadiness)||!j.counts||!Number.isFinite(j.counts.turnoverItems))throw new Error("Current Housekeeping source is incomplete. Work availability is unknown.");
+        if(j.sourceFreshness!=="LIVE"||j.housekeepingAvailable!==true)throw new Error("Current Housekeeping source is stale or incomplete. Work availability is unknown.");
+        return j as CloudbedsWorkQueue;})
       .then(j=>{if(active){setQueue(j);setError("")}})
-      .catch(e=>{if(active)setError(e instanceof Error?e.message:"Cloudbeds unavailable")});
+      .catch(e=>{if(active){setQueue(null);setError(e instanceof Error?e.message:"Cloudbeds unavailable")}})
+      .finally(()=>{pending=false});
+    };
     load();const timer=window.setInterval(load,60000);return()=>{active=false;window.clearInterval(timer)};
-  },[]);
+  },[state.operatingDate]);
 
   const cleaning=useMemo(()=>queue?.turnover.filter(x=>x.ownerFunction==="Cleaning"&&x.kind==="TURNOVER")??[],[queue]);
   const sorted=(rows:CloudbedsWorkItem[])=>[...rows].sort(compareCloudbedsWork);
@@ -71,6 +79,8 @@ export default function HousekeepingPage(){
 
   const roomGroups=makeGroups(actionable);
   const inspectionGroups=makeGroups(submitted);
+  const sourceKnown=Boolean(queue&&queue.date===state.operatingDate);
+  const quantity=(value:number)=>sourceKnown?value:"N/A";
   const resetMessages=()=>{setActionError("");setActionNotice("")};
   const jumpTo=(stage:Stage)=>{setMobileStage(stage);window.setTimeout(()=>document.getElementById(stage==="cleaning"?"hk-cleaning":"hk-inspection")?.scrollIntoView({behavior:"smooth",block:"start"}),20)};
   const canonicalAction=async(item:CloudbedsWorkItem,action:"START"|"SUBMIT")=>{
@@ -154,16 +164,16 @@ export default function HousekeepingPage(){
 
   return <div className="page housekeeping311">
     <div className="pagehead"><div><div className="eyebrow">Cloudbeds demand → departure release → Requirement → room route → cleaning → Front Desk verification</div><h1>Housekeeping</h1></div><div className="right">Live accommodation-unit workbench · auto-refresh 60s<br/>{queue?`PMS refreshed ${new Date(queue.asOf).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}`:"Connecting to Cloudbeds"} · WORK STATE {sync.status}</div></div>
-    {error&&<section className="card"><div className="cardhead"><h3>Cloudbeds unavailable</h3><span>PMS OFFLINE</span></div><p className="policy">{error}</p></section>}
+    {error&&<section className="card"><div className="cardhead"><h3>Housekeeping source unavailable</h3><span>SOURCE UNAVAILABLE</span></div><p className="policy">{error} Current turnover demand and verification counts are unknown.</p></section>}
     {actionError&&<section className="card hk-action-message311 error"><div className="cardhead"><h3>Housekeeping action failed</h3><span>NOT SAVED</span></div><p className="policy">{actionError}</p></section>}
     {actionNotice&&<section className="card hk-action-message311 success"><div className="cardhead"><h3>Housekeeping updated</h3><span>{sync.status}</span></div><p className="policy">{actionNotice}</p></section>}
 
-    <div className="hk-kpis311"><div className="hk-kpi311"><span>Turnovers</span><b>{cleaning.length}</b></div><div className="hk-kpi311"><span>Release holds</span><b>{held.length}</b></div><div className="hk-kpi311"><span>Rooms on route</span><b>{roomGroups.length}</b></div><div className="hk-kpi311"><span>Same-day priority</span><b>{pendingSameDay.length}</b></div><div className="hk-kpi311"><span>At risk ≤90m</span><b>{riskRows.length}</b></div><div className="hk-kpi311"><span>Verification due</span><b>{submitted.length}</b></div><div className="hk-kpi311"><span>Verified ready</span><b>{verified.length}</b></div></div>
+    <div className="hk-kpis311"><div className="hk-kpi311"><span>Turnovers</span><b>{quantity(cleaning.length)}</b></div><div className="hk-kpi311"><span>Release holds</span><b>{quantity(held.length)}</b></div><div className="hk-kpi311"><span>Rooms on route</span><b>{quantity(roomGroups.length)}</b></div><div className="hk-kpi311"><span>Same-day priority</span><b>{quantity(pendingSameDay.length)}</b></div><div className="hk-kpi311"><span>At risk ≤90m</span><b>{quantity(riskRows.length)}</b></div><div className="hk-kpi311"><span>Verification due</span><b>{quantity(submitted.length)}</b></div><div className="hk-kpi311"><span>Verified ready</span><b>{quantity(verified.length)}</b></div></div>
 
     <div className="hk-stage-switch311" aria-label="Housekeeping workflow stages">
-      <button type="button" className={mobileStage==="cleaning"?"active":""} onClick={()=>jumpTo("cleaning")}><span>01 · Cleaning</span><b>{roomGroups.length} rooms</b><small>{held.length?`${held.length} turnover hold${held.length===1?"":"s"} outside route`:"Do the work"}</small></button>
-      <button type="button" className={`${mobileStage==="inspection"?"active":""} ${submitted.length?"attention":""}`} onClick={()=>jumpTo("inspection")}><span>02 · Verification</span><b>{submitted.length} due</b><small>{submitted.length?"Front Desk action":"Nothing waiting"}</small></button>
-      <div className="hk-stage-ready311"><span>03 · Ready</span><b>{verified.length}</b><small>Released by Front Desk / management</small></div>
+      <button type="button" className={mobileStage==="cleaning"?"active":""} onClick={()=>jumpTo("cleaning")}><span>01 · Cleaning</span><b>{sourceKnown?`${roomGroups.length} rooms`:"N/A"}</b><small>{!sourceKnown?"Source unavailable":held.length?`${held.length} turnover hold${held.length===1?"":"s"} outside route`:"Do the work"}</small></button>
+      <button type="button" className={`${mobileStage==="inspection"?"active":""} ${submitted.length?"attention":""}`} onClick={()=>jumpTo("inspection")}><span>02 · Verification</span><b>{sourceKnown?`${submitted.length} due`:"N/A"}</b><small>{!sourceKnown?"Verification demand unknown":submitted.length?"Front Desk action":"Nothing waiting"}</small></button>
+      <div className="hk-stage-ready311"><span>03 · Ready</span><b>{quantity(verified.length)}</b><small>Released by Front Desk / management</small></div>
     </div>
 
     <section className="card hk-priority-rule311"><div className="cardhead"><h3>Room-first route</h3><span>{sync.status} · revision {sync.revision}</span></div><p className="policy"><strong>House OS prioritizes the room, then keeps all executable turnover units in that room together.</strong> Arrival risk uses the approved thresholds: ATTENTION at 3 hours, AT RISK at 90 minutes, CRITICAL at 30 minutes. An approved late checkout compresses the usable turnover window from the approved release time to the next arrival, but it never releases Cleaning early. Cloudbeds departure confirmation remains the physical release trigger.</p></section>
@@ -171,8 +181,8 @@ export default function HousekeepingPage(){
     {held.length>0&&<section className="card" style={{marginTop:10}}><div className="cardhead"><h3>Turnovers planned · not released to Cleaning</h3><span>{held.length} HOLD{held.length===1?"":"S"}</span></div><p className="policy">These beds already have stable turnover identities so House OS can see the next-arrival consequence. They are deliberately outside the Cleaning route until Cloudbeds confirms departure.</p><div className="hk-room-items311">{held.map(item=>card(item,"route"))}</div></section>}
 
     <div className="hk-workbench311">
-      <section id="hk-cleaning" className={`card hk-route311 hk-stage-panel311 ${mobileStage==="cleaning"?"mobile-active":""}`}><div className="hk-zone-head311 cleaning"><div><span>01</span><div><div className="eyebrow">Doing the work</div><h3>Cleaning route</h3></div></div><b>{roomGroups.length} rooms · released work only · highest operational urgency first</b></div>{roomGroups.length?roomGroups.map((room,index)=>group(room,index,"route")):<div className="hk-empty311">{!queue?"Current turnover demand has not loaded; work availability is unknown.":error?"Source refresh failed; current work availability is unconfirmed.":queue.housekeepingAvailable===false?"PMS housekeeping conditions are unavailable; an empty turnover list is not proof that no room work exists.":releasedCleaning.length?`No cleaning actions remain on this route. ${submitted.length} turnover unit(s) await Front Desk verification; ${verified.length} are verified ready. See the verification section below.`:`No released turnover work in the ${queue.date} source snapshot. Source ${queue.sourceFreshness||"freshness unconfirmed"}, observed ${new Date(queue.asOf).toLocaleString("en-US",{timeZone:"America/Mexico_City"})}. Check release holds and Stayover + bathrooms separately.`}</div>}</section>
-      <section id="hk-inspection" className={`card hk-inspection311 hk-stage-panel311 ${mobileStage==="inspection"?"mobile-active":""}`}><div className="hk-zone-head311 inspection"><div><span>02</span><div><div className="eyebrow">Waiting for release authority</div><h3>Front Desk verification due</h3></div></div><b>Reception / General Manager / Owner verify by individual bed</b></div>{inspectionGroups.length?inspectionGroups.map((room,index)=>group(room,index,"inspection")):<div className="hk-empty311">Nothing is waiting for Front Desk verification.</div>}
+      <section id="hk-cleaning" className={`card hk-route311 hk-stage-panel311 ${mobileStage==="cleaning"?"mobile-active":""}`}><div className="hk-zone-head311 cleaning"><div><span>01</span><div><div className="eyebrow">Doing the work</div><h3>Cleaning route</h3></div></div><b>{sourceKnown?`${roomGroups.length} rooms · released work only · highest operational urgency first`:"N/A · current route unavailable"}</b></div>{sourceKnown&&roomGroups.length?roomGroups.map((room,index)=>group(room,index,"route")):<div className="hk-empty311">{!sourceKnown?"Current turnover demand has not loaded; work availability is unknown.":releasedCleaning.length?`No cleaning actions remain on this route. ${submitted.length} turnover unit(s) await Front Desk verification; ${verified.length} are verified ready. See the verification section below.`:`No released turnover work in the ${queue!.date} source snapshot. Source ${queue!.sourceFreshness||"freshness unconfirmed"}, observed ${new Date(queue!.asOf).toLocaleString("en-US",{timeZone:"America/Mexico_City"})}. Check release holds and Stayover + bathrooms separately.`}</div>}</section>
+      <section id="hk-inspection" className={`card hk-inspection311 hk-stage-panel311 ${mobileStage==="inspection"?"mobile-active":""}`}><div className="hk-zone-head311 inspection"><div><span>02</span><div><div className="eyebrow">Waiting for release authority</div><h3>Front Desk verification due</h3></div></div><b>Reception / General Manager / Owner verify by individual bed</b></div>{sourceKnown&&inspectionGroups.length?inspectionGroups.map((room,index)=>group(room,index,"inspection")):<div className="hk-empty311">{sourceKnown?"Nothing is waiting for Front Desk verification.":"Current verification demand is unknown until the Housekeeping source is available."}</div>}
         {verified.length>0&&<div className="hk-verified311"><div className="hk-zone-head311 ready"><div><span>03</span><div><div className="eyebrow">Accepted outcome</div><h3>Verified ready today</h3></div></div><b>{verified.length} released</b></div>{verified.map(item=><div className="hk-ready-row311" key={item.id}><div><strong>✓</strong><div><b>{workTitle(item)}</b><span>{workLocation(item)}</span></div></div><em>READY</em></div>)}</div>}
       </section>
     </div>

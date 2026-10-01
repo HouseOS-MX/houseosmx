@@ -1,0 +1,47 @@
+import React,{createElement} from "react";
+import {act,create,type ReactTestRenderer} from "react-test-renderer";
+import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
+import HousekeepingPage from "@/app/operations/housekeeping/page";
+import type {CloudbedsWorkItem,CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
+
+const mocks=vi.hoisted(()=>({date:"2026-10-01",work:{} as any,poll:null as null|(()=>Promise<unknown>)}));
+vi.mock("@/components/HouseRuntime",()=>({useHouseRuntime:()=>({state:{operatingDate:mocks.date,guestCases:[],scheduleAssignments:[]},addAudit:vi.fn()})}));
+vi.mock("@/lib/use-cloudbeds-work-state",()=>({useCloudbedsWorkState:()=>({work:mocks.work,sync:{status:"SYNCED",revision:3}})}));
+const item=(id:string,patch:Partial<CloudbedsWorkItem>={}):CloudbedsWorkItem=>({id,kind:"TURNOVER",reservationID:`synthetic-${id}`,guestName:"Synthetic guest",roomID:`unit-${id}`,roomName:"24 - bed 1",houseRoomId:"room-24",houseRoomNumber:24,houseRoomName:"El Sunburn",mappingConfidence:"EXACT_LABEL",floor:3,bedNumber:1,units:1,priority:"STANDARD",ownerFunction:"Cleaning",dueAt:"Today",outcome:"Verified ready",evidence:"Confirmed departure",workReleased:true,...patch});
+const queue=(turnover:CloudbedsWorkItem[]=[],patch:Partial<CloudbedsWorkQueue>={}):CloudbedsWorkQueue=>({ok:true,date:mocks.date,asOf:"2026-10-01T18:00:00Z",sourceFreshness:"LIVE",housekeepingAvailable:true,counts:{turnoverItems:turnover.length,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover,arrivalReadiness:[],...patch});
+let view:ReactTestRenderer|undefined;
+const text=(node:any):string=>typeof node==="string"?node:(node?.children??[]).map(text).join("");
+const mount=async()=>{await act(async()=>{view=create(createElement(HousekeepingPage))})};
+const values=()=>view!.root.findAll(node=>node.props.className==="hk-kpi311").map(node=>text({children:node.findByType("b").children}));
+const output=()=>text(view!.toJSON());
+beforeEach(()=>{
+ vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+ mocks.date="2026-10-01";mocks.work={};mocks.poll=null;
+ vi.stubGlobal("window",{setInterval:vi.fn(fn=>{mocks.poll=fn;return 1}),clearInterval:vi.fn()});
+ vi.stubGlobal("fetch",vi.fn(async()=>Response.json(queue())));
+});
+afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals()});
+describe("Housekeeping known zero versus unavailable demand",()=>{
+ it("renders authoritative zero only from a valid complete current queue",async()=>{await mount();expect(values()).toEqual(Array(7).fill("0"));expect(output()).toContain("No released turnover work in the 2026-10-01 source snapshot");expect(output()).not.toContain("SOURCE UNAVAILABLE")});
+ it("loads real demand without a Cleaning assignment and preserves submitted/ready sections",async()=>{
+  mocks.work={open:{status:"IN_PROGRESS",evidence:[]},submitted:{status:"SUBMITTED",evidence:[]},verified:{status:"VERIFIED",evidence:[]}};
+  vi.stubGlobal("fetch",vi.fn(async()=>Response.json(queue([item("open"),item("held",{workReleased:false}),item("submitted"),item("verified")]))));
+  await mount();expect(values()).toEqual(["4","1","1","0","0","1","1"]);expect(output()).toContain("Submit for verification");expect(output()).toContain("Verified ready today");expect(output()).not.toContain("SOURCE UNAVAILABLE");
+ });
+ it("uses N/A while the initial source request is still pending",async()=>{vi.stubGlobal("fetch",vi.fn(()=>new Promise(()=>{})));await mount();expect(values()).toEqual(Array(7).fill("N/A"));expect(output()).not.toContain("Nothing waiting")});
+ it.each([502,503,504,401])("fails HTTP %s closed without false zero or empty verification claims",async status=>{vi.stubGlobal("fetch",vi.fn(async()=>Response.json({ok:false,error:"Queue unavailable"},{status})));await mount();expect(values()).toEqual(Array(7).fill("N/A"));expect(output()).toContain("SOURCE UNAVAILABLE");expect(output()).not.toMatch(/Nothing waiting|Nothing is waiting for Front Desk verification|0 rooms|0 due/)});
+ it.each([{sourceFreshness:"STALE"},{sourceFreshness:"UNAVAILABLE"},{housekeepingAvailable:false},{date:"2026-09-30"},{asOf:"invalid"},{turnover:null},{counts:null}])("rejects stale, partial or malformed successful data %j",async patch=>{vi.stubGlobal("fetch",vi.fn(async()=>Response.json({...queue(),...patch})));await mount();expect(values()).toEqual(Array(7).fill("N/A"));expect(output()).toContain("SOURCE UNAVAILABLE")});
+ it("does not present an in-memory prior queue as fresh after a failed refresh; recovers next time",async()=>{
+  const request=vi.fn().mockResolvedValueOnce(Response.json(queue([item("open")]))).mockRejectedValueOnce(new Error("Network failed")).mockResolvedValueOnce(Response.json(queue()));vi.stubGlobal("fetch",request);
+  await mount();expect(values()[0]).toBe("1");await act(async()=>{await mocks.poll!()});expect(values()).toEqual(Array(7).fill("N/A"));expect(output()).not.toContain("Start cleaning");
+  await act(async()=>{await mocks.poll!()});expect(values()).toEqual(Array(7).fill("0"));expect(output()).not.toContain("SOURCE UNAVAILABLE");expect(request.mock.calls.every(([,init])=>!init.method)).toBe(true);
+ });
+ it("keeps source failure as N/A after a full page remount",async()=>{vi.stubGlobal("fetch",vi.fn(async()=>Response.json({ok:false,error:"Unavailable"},{status:502})));await mount();await act(async()=>view!.unmount());view=undefined;await mount();expect(values()).toEqual(Array(7).fill("N/A"))});
+ it("keeps Start → Submit on the canonical action endpoint and exposes the verification result",async()=>{
+  const request=vi.fn(async(url:string,init:any)=>url.endsWith("/operations")?Response.json(queue([item("open")])):Response.json({ok:true,workState:{status:JSON.parse(init.body).action==="START"?"IN_PROGRESS":"SUBMITTED",evidence:[]}}));vi.stubGlobal("fetch",request);
+  await mount();const button=(label:string)=>view!.root.findAllByType("button").find(node=>text({children:node.children})===label)!;
+  await act(async()=>{await button("Start").props.onClick()});expect(output()).toContain("cleaning started");
+  await act(async()=>{await button("Submit for verification").props.onClick()});expect(output()).toContain("Waiting for Front Desk verification");expect(values()[5]).toBe("1");expect(values()[6]).toBe("0");
+  expect(request.mock.calls.filter(([url])=>url==="/api/housekeeping/work").map(([,init])=>JSON.parse(init.body).action)).toEqual(["START","SUBMIT"]);
+ });
+});
