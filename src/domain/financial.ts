@@ -1,4 +1,5 @@
 import type {BarSourceState} from "@/domain/bar-source-state";
+import type {AccommodationPerformance} from "@/domain/accommodation-performance";
 
 export type FinancialCompleteness="COMPLETE"|"PARTIAL"|"UNAVAILABLE";
 export type FinancialSourceStatus="LIVE"|"PARTIAL"|"AUTH_REQUIRED"|"UNAVAILABLE";
@@ -22,7 +23,8 @@ export interface DailyFinancialFact{
     cloudbedsAdjustments:number|null;
     combinationRule:string;
   };
-  rooms:{occupancyPct:number|null;adr:number|null;revpar:number|null};
+  rooms:{occupancyPct:number|null;adr:number|null;revpar:number|null;soldRoomNights?:number|null;availableRoomNights?:number|null};
+  accommodation?:AccommodationPerformance;
   bar:{grossSales:number|null;discounts:number|null;orders:number|null;itemsSold:number|null;averageOrder:number|null};
   costs:{
     cogs:null;
