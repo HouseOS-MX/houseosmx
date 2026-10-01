@@ -85,7 +85,7 @@ export function personEligibleForSlot(person:RosterPerson,slot:ScheduleTemplateS
 }
 export function templateSlotAssignment(state:ToolsState,snapshotId:string,slotId:string,date:string,seat:number,personId:string):Omit<ScheduleAssignment,"id"> {
  const snapshot=state.scheduleTemplateWeeks?.find(row=>row.id===snapshotId),slot=snapshot?.slots.find(row=>row.id===slotId&&!row.archived);
- if(!snapshot||!slot||!scheduleWeekDates(snapshot.weekStart).includes(date)||!slot.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay())||!Number.isInteger(seat)||seat<0||seat>=slot.headcount)throw new Error("This template position is unavailable.");
+ if(!snapshot||!slot||!scheduleWeekDates(snapshot.weekStart).includes(date)||!slot.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay())||!Number.isSafeInteger(seat)||seat<0)throw new Error("This template position is unavailable.");
  const person=state.people.find(row=>row.id===personId);if(!person||!personEligibleForSlot(person,slot))throw new Error("Select an active, eligible canonical Person.");
  const time=slotOnDate(snapshot,slot,date);
  return canonicalScheduleAssignment({date,function:slot.department,position:slot.name,person:person.name,personId:person.id,start:time.start,end:time.end,location:snapshot.propertyId===schedulePropertyId?"Apapacho":snapshot.propertyId,status:"DRAFT",templateWeekId:snapshot.id,templateSlotId:slot.id,templateSeat:seat});
@@ -100,9 +100,42 @@ export function overrideTemplateSlot(state:ToolsState,snapshotId:string,slotId:s
  const snapshot=state.scheduleTemplateWeeks?.find(row=>row.id===snapshotId),slot=snapshot?.slots.find(row=>row.id===slotId&&!row.archived);
  if(!snapshot||snapshot.published||state.schedulePublications?.[snapshot.weekStart]?.status==="PUBLISHED")throw new Error("Published template history cannot be overridden.");
  if(!slot||!scheduleWeekDates(snapshot.weekStart).includes(date)||!slot.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay())||scheduleDuration({start,end})===null)throw new Error("Choose valid slot times and an active date.");
- const assignments=state.scheduleAssignments.map(row=>row.templateWeekId===snapshotId&&row.templateSlotId===slotId&&row.date===date?canonicalScheduleAssignment({...row,start,end,status:"DRAFT" as const}):row);
- for(const row of assignments.filter(row=>row.templateWeekId===snapshotId&&row.templateSlotId===slotId&&row.date===date)){const errors=validateScheduleCandidate(assignments,state.people,snapshot.weekStart,row);if(errors.length)throw new Error(errors.map(issue=>issue.message).join("\n"));}
+ const affectedIds=new Set(assignmentsForTemplateSlot(state.scheduleAssignments,snapshot,slot,date).map(row=>row.id));
+ const assignments=state.scheduleAssignments.map(row=>affectedIds.has(row.id)?canonicalScheduleAssignment({...row,start,end,status:"DRAFT" as const}):row);
+ for(const row of assignments.filter(row=>affectedIds.has(row.id))){const errors=validateScheduleCandidate(assignments,state.people,snapshot.weekStart,row);if(errors.length)throw new Error(errors.map(issue=>issue.message).join("\n"));}
  return {...state,scheduleStatus:scheduleDraftSummary(state,new Set([snapshot.weekStart])),scheduleAssignments:assignments,schedulePublications:{...state.schedulePublications,[snapshot.weekStart]:{weekStart:snapshot.weekStart,status:"DRAFT"}},scheduleTemplateWeeks:state.scheduleTemplateWeeks?.map(row=>row.id===snapshotId?{...row,overrides:{...row.overrides,[slotDayKey(slotId,date)]:{start,end}}}:row)};
+}
+/** A projection over canonical shifts, including exact copied/custom occurrences. */
+export function assignmentsForTemplateSlot(assignments:ScheduleAssignment[],snapshot:ScheduleTemplateWeek,slot:ScheduleTemplateSlot,date:string){
+ const time=slotOnDate(snapshot,slot,date);
+ return assignments.filter(row=>row.date===date&&((row.templateWeekId===snapshot.id&&row.templateSlotId===slot.id)||(!row.templateWeekId&&row.function===slot.department&&row.position===slot.name&&row.start===time.start&&row.end===time.end))).sort((a,b)=>(a.templateSeat??999)-(b.templateSeat??999)||a.id.localeCompare(b.id));
+}
+export function nextTemplateSeat(rows:ScheduleAssignment[]){
+ const used=new Set(rows.map(row=>row.templateSeat).filter(seat=>seat!==undefined));
+ let seat=0;while(used.has(seat))seat++;return seat;
+}
+/** Published definitions stay frozen; shift edits follow existing unpublish authority. */
+export function editTemplateOccurrenceTimes(state:ToolsState,snapshotId:string,slotId:string,date:string,start:string,end:string):ToolsState{
+ const snapshot=state.scheduleTemplateWeeks?.find(row=>row.id===snapshotId);
+ if(!snapshot?.published)return overrideTemplateSlot(state,snapshotId,slotId,date,start,end);
+ const slot=snapshot.slots.find(row=>row.id===slotId&&!row.archived);
+ if(!slot||!scheduleWeekDates(snapshot.weekStart).includes(date)||!slot.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay())||scheduleDuration({start,end})===null)throw new Error("Choose valid slot times and an active date.");
+ const affectedIds=new Set(assignmentsForTemplateSlot(state.scheduleAssignments,snapshot,slot,date).map(row=>row.id));
+ if(!affectedIds.size)throw new Error("Assign a person before editing a published occurrence.");
+ const assignments=state.scheduleAssignments.map(row=>affectedIds.has(row.id)?canonicalScheduleAssignment({...row,start,end,status:"DRAFT" as const}):row);
+ for(const row of assignments.filter(row=>affectedIds.has(row.id))){const issues=validateScheduleCandidate(assignments,state.people,snapshot.weekStart,row);if(issues.length)throw new Error(issues.map(issue=>issue.message).join("\n"));}
+ return {...state,scheduleAssignments:assignments.map(row=>weekStartForDate(row.date)===snapshot.weekStart?{...row,status:"DRAFT"}:row),scheduleStatus:scheduleDraftSummary(state,new Set([snapshot.weekStart])),schedulePublications:{...state.schedulePublications,[snapshot.weekStart]:{weekStart:snapshot.weekStart,status:"DRAFT"}}};
+}
+/** Add one canonical template slot and explicitly include it in this draft, atomically. */
+export function addScheduleTemplateSlot(state:ToolsState,snapshotId:string,slot:ScheduleTemplateSlot):ToolsState{
+ const snapshot=state.scheduleTemplateWeeks?.find(row=>row.id===snapshotId);
+ if(!snapshot||snapshot.published||state.schedulePublications?.[snapshot.weekStart]?.status==="PUBLISHED")throw new Error("Published template history cannot be changed.");
+ const source=state.scheduleTemplates?.find(row=>row.id===snapshot.templateId&&!row.archived);
+ if(!source||!snapshotMatchesTemplate(snapshot,source))throw new Error("The template has changed. Explicitly reapply it before adding a slot to this week.");
+ if(source.slots.some(row=>row.id===slot.id))throw new Error("Use a new slot ID.");
+ const next=saveScheduleTemplate(state,{...source,slots:[...source.slots,slot]});
+ const saved=next.scheduleTemplates!.find(row=>row.id===source.id)!;
+ return {...next,scheduleStatus:scheduleDraftSummary(state,new Set([snapshot.weekStart])),schedulePublications:{...state.schedulePublications,[snapshot.weekStart]:{weekStart:snapshot.weekStart,status:"DRAFT"}},scheduleAssignments:state.scheduleAssignments.map(row=>weekStartForDate(row.date)===snapshot.weekStart?{...row,status:"DRAFT"}:row),scheduleTemplateWeeks:state.scheduleTemplateWeeks!.map(row=>row.id===snapshot.id?{...row,templateVersion:saved.version,slots:structuredClone(saved.slots)}:row)};
 }
 /** Adapter into the existing continuous coverage engine, shared by browser and server. */
 export function scheduleCoverageForWeek(state:Pick<ToolsState,"scheduleTemplateWeeks">,weekStart:string,propertyId=schedulePropertyId):readonly ScheduleCoverageRule[]{

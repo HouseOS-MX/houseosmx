@@ -12,7 +12,7 @@ import {assignMaintenanceTicket as applyMaintenanceAssignment,maintenanceCanSubm
 import {useSharedState,type SharedSyncState} from "@/lib/use-shared-state";
 import {scheduleDraftSummary} from "@/domain/schedule-roster";
 import {appendScheduleAssignments,publishScheduleWeek} from "@/domain/schedule-commands";
-import {editedScheduleAssignment,applyScheduleTemplate,overrideTemplateSlot,saveScheduleTemplate,templateSlotAssignment,type ScheduleTemplate} from "@/domain/schedule-templates";
+import {addScheduleTemplateSlot,editTemplateOccurrenceTimes,editedScheduleAssignment,applyScheduleTemplate,saveScheduleTemplate,templateSlotAssignment,type ScheduleTemplate,type ScheduleTemplateSlot} from "@/domain/schedule-templates";
 
 const STORAGE_KEY="houseos-tools-v3";
 const id=(prefix:string)=>`${prefix}-${Date.now()}-${Math.random().toString(36).slice(2,6)}`;
@@ -57,6 +57,7 @@ interface ToolsContextValue{
   saveScheduleTemplate:(template:ScheduleTemplate)=>Promise<void>;
   applyScheduleTemplate:(templateId:string,weekStart:string,propertyId:string)=>Promise<void>;
   overrideTemplateSlot:(snapshotId:string,slotId:string,date:string,start:string,end:string)=>Promise<void>;
+  addScheduleTemplateSlot:(snapshotId:string,slot:ScheduleTemplateSlot)=>Promise<void>;
   state:ToolsState;sync:SharedSyncState;resetTools:()=>void;setScheduleStatus:(status:ToolStatus)=>void;setScheduleWeekStatus:(weekStart:string,status:ToolStatus,actor?:string)=>Promise<void>;addScheduleAssignment:(row:Omit<ScheduleAssignment,"id">)=>Promise<void>;addScheduleAssignments:(rows:Omit<ScheduleAssignment,"id">[])=>Promise<void>;updateScheduleAssignment:(assignmentId:string,patch:Partial<Omit<ScheduleAssignment,"id">>)=>Promise<void>;removeScheduleAssignment:(assignmentId:string)=>Promise<void>;addPerson:(row:Omit<RosterPerson,"id">)=>void;updatePerson:(personId:string,patch:Partial<Omit<RosterPerson,"id">>)=>Promise<void>;addCalendarEvent:(row:Omit<CalendarEvent,"id">)=>void;updateCalendarEvent:(id:string,patch:Partial<Omit<CalendarEvent,"id">>)=>void;setCalendarEventStatus:(id:string,status:ToolStatus)=>void;deleteEventBrief:(id:string)=>Promise<string[]>;archiveEventBrief:(id:string,reason:EventBriefArchiveReason,otherReason?:string)=>Promise<string[]>;saveActivityRecurrence:(row:ActivityRecurrenceSeries)=>Promise<{created:number;updated:number;archived:number}>;refreshActivityRecurrence:(id:string)=>Promise<{created:number;updated:number;archived:number}>;upgradeActivityRecurrence:(id:string,standardId:string)=>Promise<{created:number;updated:number;archived:number}>;saveEventPlan:(plan:EventPlan)=>void;saveEventPlanConfirmed:(plan:EventPlan,expected:EventPlan|undefined,publishOccurrence?:boolean)=>Promise<void>;setEventPlanStatus:(id:string,status:ToolStatus)=>void;applyActivityStandardToEvent:(eventId:string,standardId:string)=>Promise<void>;generateMarketingForEvent:(eventId:string)=>void;setMarketingStage:(id:string,stage:MarketingStage)=>void;setMarketingPromiseStatus:(id:string,status:MarketingItem["promiseStatus"])=>void;saveChecklist:(template:ChecklistTemplateDefinition)=>void;cloneChecklistVersion:(id:string)=>void;setChecklistStatus:(id:string,status:ToolStatus)=>void;saveStandard:(template:StandardTemplateDefinition)=>void;saveStandardConfirmed:(template:StandardTemplateDefinition,expected:StandardTemplateDefinition|undefined)=>Promise<void>;cloneStandardVersion:(id:string)=>void;setStandardStatus:(id:string,status:ToolStatus)=>void;setTrainingProgress:(personId:string,programId:string,moduleId:string,status:TrainingProgressStatus,verifiedBy?:string)=>void;setMessageTemplateStatus:(id:string,status:MessageTemplate["status"])=>void;addMaintenanceTicket:(row:Omit<MaintenanceTicket,"id">)=>void;assignMaintenanceTicket:(id:string,input:MaintenanceAssignmentInput)=>Promise<{ok:boolean;error?:string}>;setMaintenanceStatus:(id:string,status:MaintenanceStatus,verification?:string)=>void;addMaintenanceEvidence:(id:string,evidence:string)=>void;recordExport:(row:Omit<ExportRecord,"id"|"generatedAt">)=>void;
 }
 const ToolsContext=createContext<ToolsContextValue|null>(null);
@@ -83,7 +84,8 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     state,sync,
     saveScheduleTemplate:async(template)=>{await commit(s=>saveScheduleTemplate(s,template));},
     applyScheduleTemplate:async(templateId,weekStart,propertyId)=>{await commit(s=>applyScheduleTemplate(s,templateId,weekStart,propertyId,()=>id("STW")));},
-    overrideTemplateSlot:async(snapshotId,slotId,date,start,end)=>{await commit(s=>overrideTemplateSlot(s,snapshotId,slotId,date,start,end));},
+    overrideTemplateSlot:async(snapshotId,slotId,date,start,end)=>{await commit(s=>editTemplateOccurrenceTimes(s,snapshotId,slotId,date,start,end));},
+    addScheduleTemplateSlot:async(snapshotId,slot)=>{await commit(s=>addScheduleTemplateSlot(s,snapshotId,slot));},
     resetTools:()=>save(()=>seed),
     setScheduleStatus:(scheduleStatus)=>save(s=>({...s,scheduleStatus,scheduleAssignments:s.scheduleAssignments.map(a=>({...a,status:scheduleStatus}))})),
     setScheduleWeekStatus:async(weekStart,status,actor="House OS user")=>{await commit(s=>publishScheduleWeek(s,weekStart,status,actor));},

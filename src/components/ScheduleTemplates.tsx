@@ -4,60 +4,67 @@ import {useState} from "react";
 import {useAccessSession} from "./AccessGate";
 import {useToolsRuntime} from "./ToolsRuntime";
 import {hasPermission} from "@/config/access/permissions";
-import {scheduleFunctions,scheduleWeekDates,scheduleDuration} from "@/domain/schedule-roster";
-import {personEligibleForSlot,schedulePropertyId,scheduleTemplateError,slotOnDate,templateSlotAssignment,templateWeekFor,type ScheduleTemplate,type ScheduleTemplateSlot} from "@/domain/schedule-templates";
-import type {ScheduleAssignment} from "@/domain/tools";
+import {ScheduleInlineRoster} from "./ScheduleInlineRoster";
+import {scheduleFunctions,scheduleDuration,type ScheduleDepartment} from "@/domain/schedule-roster";
+import {schedulePropertyId,scheduleTemplateError,templateSlotError,templateWeekFor,type ScheduleTemplate,type ScheduleTemplateSlot} from "@/domain/schedule-templates";
 
 const weekdays=[{id:1,name:"Mon"},{id:2,name:"Tue"},{id:3,name:"Wed"},{id:4,name:"Thu"},{id:5,name:"Fri"},{id:6,name:"Sat"},{id:0,name:"Sun"}];
 const newId=(prefix:string)=>`${prefix}-${crypto.randomUUID()}`;
 const emptySlot=(order:number):ScheduleTemplateSlot=>({id:newId("SLOT"),department:"Front Desk",name:"",start:"08:00",end:"16:00",weekdays:[1,2,3,4,5],headcount:1,eligibleFunctions:["Front Desk"],required:true,severity:"BLOCK",order,archived:false});
 const canAccessProperty=(properties:"ALL"|string[]|undefined)=>properties==="ALL"||properties?.includes(schedulePropertyId);
 
-export function ScheduleTemplates({weekStart}:{weekStart:string}){
+export function ScheduleTemplates({weekStart,department="ALL",showRoster=true}:{weekStart:string;department?:ScheduleDepartment;showRoster?:boolean}){
  const runtime=useToolsRuntime(),{state}=runtime,{profile}=useAccessSession();
  const permitted=(permission:Parameters<typeof hasPermission>[1])=>!!profile&&!!canAccessProperty(profile.properties)&&hasPermission(profile,permission);
  const canManage=permitted("SCHEDULE_TEMPLATE_MANAGE"),canApply=permitted("SHIFT_EDIT");
- const [selection,setSelection]=useState(""),[editor,setEditor]=useState<ScheduleTemplate|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState("");
+ const [selection,setSelection]=useState<string|null>(null),[editor,setEditor]=useState<ScheduleTemplate|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState("");
  const templates=(state.scheduleTemplates??[]).filter(row=>row.propertyId===schedulePropertyId),snapshot=templateWeekFor(state,weekStart);
- const [override,setOverride]=useState<{slotId:string;date:string;start:string;end:string}|null>(null);
+ const [newSlot,setNewSlot]=useState<ScheduleTemplateSlot|null>(null);
+ const selectedId=selection??snapshot?.templateId??"";
  const run=async(action:()=>Promise<void>,feedback:string)=>{if(busy)return;setBusy(true);try{await action();setError("");setMessage(feedback);}catch(reason){setError(reason instanceof Error?reason.message:"Nothing was saved. Please retry.");setMessage("");}finally{setBusy(false);}};
  const newTemplate=()=>{setEditor({id:newId("TEMPLATE"),propertyId:schedulePropertyId,name:"",description:"",archived:false,version:1,slots:[]});setError("");};
- const selected=templates.find(row=>row.id===selection);
+ const selected=templates.find(row=>row.id===selectedId);
+ const slotTemplate=snapshot?templates.find(row=>row.id===snapshot.templateId):selected;
  const patchSlot=(slotId:string,patch:Partial<ScheduleTemplateSlot>)=>setEditor(current=>current?{...current,slots:current.slots.map(slot=>slot.id===slotId?{...slot,...patch}:slot)}:null);
  const ordered=(editor?.slots??[]).filter(slot=>!slot.archived).sort((left,right)=>left.order-right.order);
  const reorder=(slotId:string,direction:number)=>{if(!editor)return;const index=ordered.findIndex(slot=>slot.id===slotId),other=ordered[index+direction];if(!other)return;const ids=ordered.map(slot=>slot.id);[ids[index],ids[index+direction]]=[ids[index+direction],ids[index]];setEditor({...editor,slots:editor.slots.map(slot=>({...slot,order:ids.includes(slot.id)?ids.indexOf(slot.id):slot.order}))});};
  const save=()=>run(async()=>{if(!editor)return;const invalid=scheduleTemplateError(editor);if(invalid)throw new Error(invalid);await runtime.saveScheduleTemplate(editor);setSelection(editor.id);setEditor(null);},"Template saved. Existing weeks keep their applied version.");
- const canAssign=permitted("SHIFT_EDIT")&&permitted("SHIFT_ASSIGN"),canCreate=permitted("SHIFT_CREATE"),canDelete=permitted("SHIFT_DELETE");
- const slots=(snapshot?.slots??[]).filter(slot=>!slot.archived).sort((left,right)=>left.order-right.order);
- const assignmentsFor=(slot:ScheduleTemplateSlot,date:string)=>{
-  if(!snapshot)return [];
-  const time=slotOnDate(snapshot,slot,date);
-  // Copied/custom canonical shifts with exactly this slot/time can also staff the grid.
-  return state.scheduleAssignments.filter(row=>row.date===date&&((row.templateWeekId===snapshot.id&&row.templateSlotId===slot.id)||(!row.templateWeekId&&row.function===slot.department&&row.position===slot.name&&row.start===time.start&&row.end===time.end))).sort((left,right)=>(left.templateSeat??999)-(right.templateSeat??999)||left.id.localeCompare(right.id));
- };
- const positionRow=(rows:ScheduleAssignment[],seat:number)=>rows.find(row=>row.templateSeat===seat)??rows.filter(row=>row.templateSeat===undefined)[seat-rows.filter(row=>row.templateSeat!==undefined&&row.templateSeat<seat).length];
- const assign=async(slot:ScheduleTemplateSlot,date:string,seat:number,personId:string,row?:ScheduleAssignment)=>{
-  if(!snapshot)return;
-  await run(async()=>{
-   if(!personId){if(row)await runtime.removeScheduleAssignment(row.id);return;}
-   const canonical=templateSlotAssignment(state,snapshot.id,slot.id,date,seat,personId);
-   if(row)await runtime.updateScheduleAssignment(row.id,{...canonical,start:row.start,end:row.end,endDate:row.endDate,location:row.location});else await runtime.addScheduleAssignment(canonical);
-  },personId?"Person assigned. Canonical shift saved; week is DRAFT.":"Assignment removed; week is DRAFT.");
- };
+ const saveNewSlot=()=>run(async()=>{
+  if(!newSlot||!slotTemplate)throw new Error("Choose a template first.");
+  const invalid=templateSlotError(newSlot);if(invalid)throw new Error(invalid);
+  if(snapshot&&canApply)await runtime.addScheduleTemplateSlot(snapshot.id,newSlot);
+  else await runtime.saveScheduleTemplate({...slotTemplate,slots:[...slotTemplate.slots,newSlot]});
+  setNewSlot(null);
+ },"Responsibility slot saved. Existing assignments and historical weeks preserved.");
  return <section className="schedule-template-section card" aria-label="Schedule templates">
-  <header className="schedule-template-toolbar"><div><h2>Templates & weekly roster</h2><p>A template defines slots. Assigning a person saves a real shift.</p></div>{canManage&&<button className="btn" disabled={busy} onClick={newTemplate}>+ Create template</button>}</header>
-  <div className="schedule-template-toolbar"><label>Template<select aria-label="Schedule template" value={selection} onChange={event=>setSelection(event.target.value)}><option value="">Choose a template</option>{templates.map(template=><option key={template.id} value={template.id} disabled={template.archived}>{template.name} · v{template.version}{template.archived?" · archived":""}</option>)}</select></label>
-   {canApply&&<button className="btn primary" disabled={busy||!selected||selected.archived||snapshot?.published||state.schedulePublications?.[weekStart]?.status==="PUBLISHED"} onClick={()=>void run(()=>runtime.applyScheduleTemplate(selection,weekStart,schedulePropertyId),snapshot?"Template explicitly reapplied. Existing shifts retained; expectations updated.":"Template applied. Empty positions are ready for people.")}>{snapshot?"Reapply template to this draft":"Apply template"}</button>}
+  <header className="schedule-template-toolbar"><div><h2>Responsibility roster</h2><p>Day × responsibility × person. Changes save to the canonical schedule.</p></div>{canManage&&<button className="btn" disabled={busy} onClick={newTemplate}>+ Create template</button>}</header>
+  <div className="schedule-template-toolbar"><label>Template<select aria-label="Schedule template" value={selectedId} onChange={event=>setSelection(event.target.value)}><option value="">Choose a template</option>{templates.map(template=><option key={template.id} value={template.id} disabled={template.archived}>{template.name} · v{template.version}{template.archived?" · archived":""}</option>)}</select></label>
+   {canApply&&<button className="btn primary" disabled={busy||!selected||selected.archived||snapshot?.published||state.schedulePublications?.[weekStart]?.status==="PUBLISHED"} onClick={()=>void run(()=>runtime.applyScheduleTemplate(selectedId,weekStart,schedulePropertyId),snapshot?"Template explicitly reapplied. Existing shifts retained; expectations updated.":"Template applied. Empty positions are ready for people.")}>{snapshot?"Reapply template to this draft":"Apply template"}</button>}
    {canManage&&selected&&<><button className="btn" disabled={busy} onClick={()=>{setEditor(structuredClone(selected));setError("");}}>Edit template</button><button className="btn" disabled={busy} onClick={()=>{setEditor({...structuredClone(selected),id:newId("TEMPLATE"),name:`${selected.name} copy`,version:1,archived:false,slots:selected.slots.map(slot=>({...slot,id:newId("SLOT")}))});setError("");}}>Duplicate template</button><button className="btn" disabled={busy||selected.archived} onClick={()=>void run(()=>runtime.saveScheduleTemplate({...selected,archived:true}),"Template archived. Applied weeks and history remain available.")}>Archive template</button></>}
   </div>
   {error&&<div className="schedule-blockers" role="alert"><b>Change rejected · nothing saved</b><p>{error}</p></div>}
   {message&&!error&&<p className="schedule-notice" role="status">{message}</p>}
   {!snapshot&&<p>No template applied to this week. Custom shifts and Copy previous week remain available.</p>}
+  {canManage&&slotTemplate&&!slotTemplate.archived&&<button className="btn inline-add-slot" disabled={busy||!!snapshot?.published} onClick={()=>{setNewSlot(emptySlot(slotTemplate.slots.length));setError("");}}>+ Add slot</button>}
+  {newSlot&&slotTemplate&&<form className="inline-new-slot" aria-label="Add responsibility slot" onSubmit={event=>{event.preventDefault();void saveNewSlot();}}>
+   <h3>Add slot to {slotTemplate.name}{snapshot&&canApply?" and this draft week":" for future weeks"}</h3>
+   <p>Existing weeks keep their structure. This adds a reusable responsibility, not another shift system.</p>
+   <div className="formgrid">
+    <label>Slot name<input aria-label="New slot name" value={newSlot.name} onChange={event=>setNewSlot({...newSlot,name:event.target.value})}/></label>
+    <label>Department / function<select aria-label="New slot department" value={newSlot.department} onChange={event=>setNewSlot({...newSlot,department:event.target.value as ScheduleTemplateSlot["department"],eligibleFunctions:[event.target.value as ScheduleTemplateSlot["department"]]})}>{scheduleFunctions.map(fn=><option key={fn}>{fn}</option>)}</select></label>
+    <label>Start<input aria-label="New slot start" type="time" value={newSlot.start} onChange={event=>setNewSlot({...newSlot,start:event.target.value})}/></label>
+    <label>End<input aria-label="New slot end" type="time" value={newSlot.end} onChange={event=>setNewSlot({...newSlot,end:event.target.value})}/></label>
+    <label>Required headcount<input aria-label="New slot headcount" type="number" min="1" step="1" value={newSlot.headcount} onChange={event=>setNewSlot({...newSlot,headcount:Number(event.target.value)})}/></label>
+    <label>Staff / volunteer<select aria-label="New slot staff eligibility" value={newSlot.eligibleStaffType??""} onChange={event=>setNewSlot({...newSlot,eligibleStaffType:event.target.value?event.target.value as "STAFF"|"VOLUNTEER":undefined})}><option value="">Staff or volunteer</option><option value="STAFF">Staff only</option><option value="VOLUNTEER">Volunteer only</option></select></label>
+    <label>Coverage severity<select aria-label="New slot severity" value={newSlot.severity} onChange={event=>setNewSlot({...newSlot,severity:event.target.value as ScheduleTemplateSlot["severity"]})}><option value="BLOCK">BLOCK</option><option value="WARN">WARN</option><option value="INFORM">INFORM</option></select></label>
+    <label><input type="checkbox" checked={newSlot.required} onChange={event=>setNewSlot({...newSlot,required:event.target.checked})}/>Required responsibility</label>
+   </div>
+   <fieldset className="schedule-template-choices"><legend>Days active</legend>{weekdays.map(day=><label key={day.id}><input aria-label={`New slot ${day.name}`} type="checkbox" checked={newSlot.weekdays.includes(day.id)} onChange={event=>setNewSlot({...newSlot,weekdays:event.target.checked?[...newSlot.weekdays,day.id]:newSlot.weekdays.filter(id=>id!==day.id)})}/>{day.name}</label>)}</fieldset>
+   <fieldset className="schedule-template-choices"><legend>Eligible functions</legend>{scheduleFunctions.map(fn=><label key={fn}><input aria-label={`New slot eligible ${fn}`} type="checkbox" checked={newSlot.eligibleFunctions.includes(fn)} onChange={event=>setNewSlot({...newSlot,eligibleFunctions:event.target.checked?[...newSlot.eligibleFunctions,fn]:newSlot.eligibleFunctions.filter(value=>value!==fn)})}/>{fn}</label>)}</fieldset>
+   <div className="actions"><button className="btn" type="button" disabled={busy} onClick={()=>setNewSlot(null)}>Cancel slot</button><button className="btn primary" type="submit" disabled={busy}>Save responsibility slot</button></div>
+  </form>}
   {snapshot&&<><p><b>Applied: {snapshot.templateName} · v{snapshot.templateVersion}</b> · {snapshot.published?"Frozen published structure":"Week snapshot"}{snapshot.templateVersion!==templates.find(row=>row.id===snapshot.templateId)?.version?" · source has since changed":""}</p>
-   <div className="schedule-roster-matrix-scroll"><table className="schedule-roster-matrix"><caption>Week of {weekStart}. Empty positions show the configured coverage severity.</caption><thead><tr><th>Slot</th>{scheduleWeekDates(weekStart).map((date,index)=><th key={date}>{weekdays[index].name}<small>{date.slice(5)}</small></th>)}</tr></thead><tbody>{slots.map(slot=><tr key={slot.id}><th scope="row"><b>{slot.name}</b><small>{slot.department} · {slot.start}–{slot.end}{slot.end<slot.start?" +1 day":""}</small><small>{slot.headcount} position{slot.headcount===1?"":"s"} · {slot.required?slot.severity:"Optional / INFORM"}</small></th>
-    {scheduleWeekDates(weekStart).map(date=>{const active=slot.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay()),rows=assignmentsFor(slot,date),time=slotOnDate(snapshot,slot,date);return <td key={date}>{active?<><small>{time.start}–{time.end}{time.end<time.start?" +1 day":""}{time.start!==slot.start||time.end!==slot.end?" · week override":""}</small>{Array.from({length:slot.headcount},(_,seat)=>{const row=positionRow(rows,seat),eligible=state.people.filter(person=>personEligibleForSlot(person,slot));return <label className={row?"staffed":`empty severity-${slot.required?slot.severity:"INFORM"}`} key={seat}><span>Position {seat+1} · {row?"staffed":slot.required?slot.severity:"optional"}</span><select aria-label={`${slot.name} ${date} position ${seat+1}`} value={row?.personId??""} disabled={busy||!canAssign||(!row&&!canCreate)} onChange={event=>void assign(slot,date,seat,event.target.value,row)}><option value="" disabled={!!row&&!canDelete}>Select person</option>{row&&!eligible.some(person=>person.id===row.personId)&&<option value={row.personId}>{row.person} · ineligible</option>}{eligible.map(person=><option key={person.id} value={person.id}>{person.name}</option>)}</select>{row&&(row.start!==time.start||row.end!==time.end)&&<small>Shift override: {row.start}–{row.end}</small>}</label>})}{canApply&&!snapshot.published&&<button className="schedule-slot-override" disabled={busy} onClick={()=>setOverride({slotId:slot.id,date,start:time.start,end:time.end})}>Edit times for this day</button>}</>:<span aria-label="Slot not active">—</span>}</td>})}
-   </tr>)}</tbody></table></div></>}
-  {override&&snapshot&&<div className="schedule-editor-scrim"><section className="schedule-editor" role="dialog" aria-modal="true" aria-label="Week slot override"><h2>Times for {override.date} only</h2><p>Updates this day’s slot and linked shifts. The reusable template stays unchanged.</p><div className="formgrid"><label>Week slot start<input type="time" value={override.start} onChange={event=>setOverride({...override,start:event.target.value})}/></label><label>Week slot end<input type="time" value={override.end} onChange={event=>setOverride({...override,end:event.target.value})}/></label></div>{error&&<p role="alert">{error}</p>}<div className="actions"><button className="btn" onClick={()=>setOverride(null)}>Cancel override</button><button className="btn primary" disabled={busy} onClick={()=>void run(async()=>{await runtime.overrideTemplateSlot(snapshot.id,override.slotId,override.date,override.start,override.end);setOverride(null);},"Week slot times saved. Template unchanged.")}>Save week times</button></div></section></div>}
+   {showRoster&&<ScheduleInlineRoster key={snapshot.id} snapshot={snapshot} department={department}/>}</>}
   {editor&&canManage&&<div className="schedule-editor-scrim"><section className="schedule-editor schedule-template-editor" role="dialog" aria-modal="true" aria-label="Schedule template builder">
    <div className="drawerhead"><h2>Schedule template builder</h2><button className="close" aria-label="Close template builder" disabled={busy} onClick={()=>setEditor(null)}>×</button></div>
    <div className="formgrid"><label>Template name<input aria-label="Template name" value={editor.name} onChange={event=>setEditor({...editor,name:event.target.value})}/></label><label>Property<select aria-label="Template property" value={editor.propertyId} disabled><option value={schedulePropertyId}>Apapacho</option></select></label><label className="wide">Description<textarea aria-label="Template description" value={editor.description} onChange={event=>setEditor({...editor,description:event.target.value})}/></label><label><input type="checkbox" checked={editor.archived} onChange={event=>setEditor({...editor,archived:event.target.checked})}/>Archived template</label></div>

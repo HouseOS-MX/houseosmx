@@ -1,5 +1,5 @@
 import {hasPermission,hasPropertyAccess,type AccessProfile} from "@/config/access/permissions";
-import {personEligibleForSlot,schedulePropertyId,scheduleTemplateError,snapshotMatchesTemplate,templateEqual,templateSlotAssignment,templateWeekError,type ScheduleTemplate,type ScheduleTemplateWeek} from "@/domain/schedule-templates";
+import {nextTemplateSeat,personEligibleForSlot,schedulePropertyId,scheduleTemplateError,snapshotMatchesTemplate,templateEqual,templateSlotAssignment,templateWeekError,type ScheduleTemplate,type ScheduleTemplateWeek} from "@/domain/schedule-templates";
 import type {ToolsState} from "@/domain/tools";
 const equal=templateEqual;
 const rows=<T>(value:unknown)=>Array.isArray(value)?value as T[]:[];
@@ -43,7 +43,8 @@ export function scheduleTemplateDenial(old:Record<string,unknown>,next:Record<st
    if(prior&&prior.weekStart!==snapshot.weekStart)return "Applied template week cannot be transferred.";
    if(!sameDefinition){
     const source=templates.find(row=>row.id===snapshot.templateId&&!row.archived);
-    if(!source||!snapshotMatchesTemplate(snapshot,source)||Object.keys(snapshot.overrides).length)return "Applied slots must exactly match the canonical active template.";
+    const appended=!!prior&&snapshot.slots.length===prior.slots.length+1&&prior.slots.every((slot,index)=>equal(slot,snapshot.slots[index]))&&snapshot.templateId===prior.templateId&&snapshot.templateVersion===prior.templateVersion+1&&snapshot.templateName===prior.templateName&&equal(prior.overrides,snapshot.overrides);
+    if(!source||!snapshotMatchesTemplate(snapshot,source)||Object.keys(snapshot.overrides).length&&!appended)return "Applied slots must exactly match the canonical active template.";
    }
   }
  }
@@ -58,6 +59,7 @@ export function scheduleTemplateDenial(old:Record<string,unknown>,next:Record<st
   const key=`${snapshot.id}:${slot.id}:${row.date}:${row.templateSeat}`;if(seats.has(key))return "A template position already has a canonical shift.";seats.add(key);
   if(equal(previous,row))continue;
   if(!authority(snapshot.propertyId))return "Template shift property access required.";
+  if(!previous&&row.templateSeat!>=slot.headcount&&row.templateSeat!==nextTemplateSeat(priorAssignments.filter(prior=>prior.templateWeekId===snapshot.id&&prior.templateSlotId===slot.id&&prior.date===row.date)))return "Add the next available canonical position.";
   const canonical=templateSlotAssignment(state,snapshot.id,slot.id,row.date,row.templateSeat!,row.personId!);
   const person=state.people.find(person=>person.id===row.personId);
   if(!person||!personEligibleForSlot(person,slot)||row.person!==person.name||row.function!==canonical.function||row.position!==canonical.position)return "Template shift must use the canonical eligible Person, department and slot.";
