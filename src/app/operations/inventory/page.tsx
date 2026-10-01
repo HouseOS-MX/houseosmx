@@ -14,7 +14,7 @@ type InventoryItem={
  sourceStatus:InventoryStatus;houseMinimum:number|null;houseIdeal:number|null;status:InventoryStatus;recordedValue:number;
 };
 type InventorySnapshot={
- ok:true;source:"parrot";asOf:string;freshness:"LIVE"|"STALE";warning?:string;
+ ok:true;source:"parrot";propertyId:string;asOf:string;freshness:"LIVE"|"STALE";warning?:string;
  supplyCenter:{uuid:string;name:string};
  trust:{status:"BASELINE_REQUIRED"|"WATCH"|"CONTROLLED";message:string};
  summary:{supplies:number;negativeStock:number;zeroStock:number;positiveStock:number;counted:number;neverCounted:number;minConfigured:number;idealConfigured:number;priceConfigured:number;positiveInventoryValue:number;categories:number;suppliers:number;lastPhysicalCountAt:string|null};
@@ -83,7 +83,7 @@ export default function InventoryPage(){
     <p className={styles.truthRule}><strong>COGS remains intentionally disabled.</strong> Live cost prices are available, but actual COGS is not trustworthy until the physical baseline is completed and inventory movements are consistently recorded.</p>
    </section>
 
-   <BarInventoryThresholdPanel items={data?.items??[]}/>
+   <BarInventoryThresholdPanel items={data?.items??[]} propertyId={data?.propertyId}/>
 
    <section className={`card ${styles.inventoryTableCard}`}>
     <div className={styles.tableHead}><div><h3>Live supply ledger</h3><p>{data?`${visible.length} of ${data.items.length} supplies shown · ${data.summary.categories} categories · ${data.summary.suppliers} suppliers`:"Connecting to Parrot"}</p></div><Link href="/operations/bar">← Bar dashboard</Link></div>

@@ -37,7 +37,8 @@ const writePolicy:Record<string,Permission[]>={
   developmentTaskArchive:[],
 };
 
-const fixedSharedScopes=new Set(["house","tools","control","access","bar-inventory-standard","guest-moments"]);
+// Inventory uses property-scoped actions with independent edit/publish checks.
+const fixedSharedScopes=new Set(["house","tools","control","access","guest-moments"]);
 const housekeepingScope=/^housekeeping-\d{4}-\d{2}-\d{2}$/;
 const frontDeskLateCheckoutScope=/^frontdesk-late-checkout-\d{4}-\d{2}-\d{2}$/;
 

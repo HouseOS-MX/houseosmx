@@ -17,7 +17,9 @@ describe("final access model",()=>{
   });
   it("bridges granular user and front-desk capabilities to legacy gates during migration",()=>{const expanded=expandPermissionCompatibility(["USER_VIEW","FRONT_DESK_VIEW"]);expect(expanded).toContain("USER_ADMIN");expect(expanded).toContain("GUEST_VIEW");expect(expanded).toContain("SHIFT_EXECUTION");});
   it("keeps generic shared-scope validity and permissions in one registry",()=>{
-    for(const scope of ["house","tools","control","access","bar-inventory-standard","guest-moments","housekeeping-2026-09-05","frontdesk-late-checkout-2026-09-05"])expect(isAllowedSharedScope(scope)).toBe(true);
+    for(const scope of ["house","tools","control","access","guest-moments","housekeeping-2026-09-05","frontdesk-late-checkout-2026-09-05"])expect(isAllowedSharedScope(scope)).toBe(true);
+    expect(isAllowedSharedScope("bar-inventory-standard")).toBe(false);
+    expect(isAllowedSharedScope("bar-inventory-standard:8335835769864192")).toBe(false);
     expect(isAllowedSharedScope("guest-moment")).toBe(false);
     expect(isAllowedSharedScope("housekeeping-today")).toBe(false);
     expect(isAllowedSharedScope("frontdesk-late-checkout-today")).toBe(false);

@@ -1,21 +1,48 @@
 "use client";
 
-import {useCallback} from "react";
-import {beginBarInventoryDraft,discardBarInventoryDraft,emptyBarInventoryStandardState,normalizeBarInventoryStandard,publishBarInventoryDraft,removeBarInventoryDraftThreshold,setBarInventoryDraftThreshold,validateBarInventoryDraftForPublish,validateBarInventoryThreshold,type BarInventoryThresholdInput} from "@/domain/bar-inventory-standard";
-import {useSharedState} from "@/lib/use-shared-state";
-
-const SCOPE="bar-inventory-standard";
-const STORAGE_KEY="houseos-bar-inventory-standard-v1";
+import {useCallback,useEffect,useRef,useState} from "react";
+import {emptyBarInventoryStandardState,normalizeBarInventoryStandard,type BarInventoryThresholdInput} from "@/domain/bar-inventory-standard";
+import type {SharedSyncState} from "@/lib/use-shared-state";
 
 type Result={ok:true}|{ok:false;error:string};
 
-export function useBarInventoryStandard(){
-  const {state,sync,commit}=useSharedState(SCOPE,emptyBarInventoryStandardState,STORAGE_KEY,{normalize:normalizeBarInventoryStandard});
-  const safeCommit=useCallback(async(updater:Parameters<typeof commit>[0]):Promise<Result>=>{try{await commit(updater);return{ok:true};}catch(error){return{ok:false,error:error instanceof Error?error.message:"Inventory standard save failed."};}},[commit]);
-  const beginDraft=useCallback(()=>safeCommit(current=>beginBarInventoryDraft(current,new Date().toISOString())),[safeCommit]);
-  const saveThreshold=useCallback(async(input:BarInventoryThresholdInput):Promise<Result>=>{const error=validateBarInventoryThreshold(input);if(error)return{ok:false,error};return safeCommit(current=>{const result=setBarInventoryDraftThreshold(current,input,new Date().toISOString());return result.ok?result.state:current;});},[safeCommit]);
-  const clearThreshold=useCallback((supplyUuid:string)=>safeCommit(current=>removeBarInventoryDraftThreshold(current,supplyUuid,new Date().toISOString())),[safeCommit]);
-  const discardDraft=useCallback(()=>safeCommit(current=>discardBarInventoryDraft(current)),[safeCommit]);
-  const publish=useCallback(async(actor="House OS user"):Promise<Result>=>{const error=validateBarInventoryDraftForPublish(state.draft);if(error)return{ok:false,error};return safeCommit(current=>{const result=publishBarInventoryDraft(current,actor,new Date().toISOString());return result.ok?result.state:current;});},[safeCommit,state.draft]);
-  return{state,sync,beginDraft,saveThreshold,clearThreshold,discardDraft,publish};
+type Envelope={state:unknown;revision:number;updatedBy:string|null;updatedAt:string|null;permissions:{read:boolean;edit:boolean;publish:boolean}};
+const noPermissions={read:false,edit:false,publish:false};
+export function useBarInventoryStandard(propertyId?:string){
+  const endpoint=`/api/bar/inventory-standard${propertyId?`?propertyId=${encodeURIComponent(propertyId)}`:""}`;
+  const [state,setState]=useState(emptyBarInventoryStandardState),[sync,setSync]=useState<SharedSyncState>({status:"LOADING",revision:0}),[permissions,setPermissions]=useState(noPermissions);
+  const revision=useRef(0),saving=useRef(false),reading=useRef(false),generation=useRef(0),ready=useRef(false);
+  const accept=useCallback((value:Envelope)=>{
+    revision.current=value.revision;setState(normalizeBarInventoryStandard(value.state));setPermissions(value.permissions);ready.current=true;
+    setSync({status:"SYNCED",revision:value.revision,updatedBy:value.updatedBy||undefined,updatedAt:value.updatedAt||undefined});
+  },[]);
+  const refresh=useCallback(async()=>{
+    if(saving.current||reading.current)return;reading.current=true;const currentGeneration=generation.current;
+    try{
+      const response=await fetch(endpoint,{cache:"no-store"}),body=await response.json();
+      if(currentGeneration!==generation.current)return;
+      if(!response.ok){ready.current=false;setPermissions(noPermissions);if(response.status===401||response.status===403)setState(emptyBarInventoryStandardState);throw new Error(body?.error||"The saved inventory standard is unavailable.");}
+      accept(body);
+    }catch(error){if(currentGeneration===generation.current){ready.current=false;setSync(current=>({...current,status:"OFFLINE",message:error instanceof Error?error.message:"The saved inventory standard is unavailable."}));}}
+    finally{reading.current=false;}
+  },[endpoint,accept]);
+  useEffect(()=>{
+    generation.current+=1;ready.current=false;revision.current=0;setState(emptyBarInventoryStandardState);setPermissions(noPermissions);setSync({status:"LOADING",revision:0});
+    void refresh();const onFocus=()=>{if(document.visibilityState==="visible")void refresh();};
+    const timer=window.setInterval(onFocus,10_000);window.addEventListener("focus",onFocus);
+    return()=>{generation.current+=1;window.clearInterval(timer);window.removeEventListener("focus",onFocus);};
+  },[refresh]);
+  const change=useCallback(async(action:string,input:Record<string,unknown>={}):Promise<Result>=>{
+    if(!ready.current||saving.current||reading.current)return {ok:false,error:"Wait for the saved shared standard to load before changing it."};
+    saving.current=true;generation.current+=1;setSync(current=>({...current,status:"SAVING",message:undefined}));
+    try{
+      const response=await fetch(endpoint,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action,expectedRevision:revision.current,...input})}),body=await response.json();
+      if(!response.ok)throw new Error(body?.error||"Inventory standard save failed.");
+      accept(body);return {ok:true};
+    }catch(error){
+      const message=error instanceof Error?error.message:"Inventory standard save failed.";saving.current=false;
+      await refresh();setSync(current=>({...current,message:`Changes were not saved: ${message}`}));return {ok:false,error:message};
+    }finally{saving.current=false;}
+  },[endpoint,accept,refresh]);
+  return {state,sync,permissions,beginDraft:()=>change("BEGIN"),saveThreshold:(input:BarInventoryThresholdInput)=>change("SAVE",{supplyUuid:input.supplyUuid,minimum:input.minimum,ideal:input.ideal}),clearThreshold:(supplyUuid:string)=>change("CLEAR",{supplyUuid}),discardDraft:()=>change("DISCARD"),publish:()=>change("PUBLISH")};
 }
