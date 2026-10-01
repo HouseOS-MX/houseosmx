@@ -8,25 +8,28 @@
 .schedule-quick{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin-bottom:12px;padding:16px}.schedule-quick h2{font-size:16px;margin:0}.schedule-quick p{font-size:12px;margin:5px 0}.schedule-quick label{display:grid;gap:5px;font-size:12px}.schedule-quick select{min-width:150px}.schedule-validation{border:2px solid #52764b;border-radius:8px;padding:14px;margin-bottom:12px;background:#f2f7ef;font-size:13px}.schedule-validation>b,.schedule-validation>span{display:block;margin-bottom:5px}.schedule-validation.blocked,.schedule-blockers{border:2px solid #ac3425;background:#fff0ec;color:#75251c}.schedule-blockers{border-radius:8px;padding:14px;margin-bottom:12px;font-size:14px}.schedule-blockers p{white-space:pre-line;margin:7px 0}.schedule-copy{margin-top:16px;border:1px solid var(--line);padding:12px;display:flex;flex-wrap:wrap;gap:10px}.schedule-copy label{display:flex;align-items:center;gap:5px;font-size:12px}.schedule-copy input{width:auto}.schedule-tape-track{overflow:hidden}
 .inline-roster-scroll{overflow:auto}.inline-roster-table{border-collapse:separate;border-spacing:0;min-width:720px;width:100%;font-size:13px}.inline-roster-table caption{text-align:left;padding:10px 0;color:var(--muted)}.inline-roster-table th,.inline-roster-table td{border-bottom:1px solid var(--line);border-right:1px solid var(--line);padding:10px;vertical-align:top;text-align:left}.inline-roster-table thead th{position:sticky;top:0;z-index:2;background:var(--paper2);min-width:180px}.inline-roster-table th:first-child{min-width:115px;position:sticky;left:0;background:var(--paper2);z-index:1}.inline-roster-table th b,.inline-roster-table th span,.inline-roster-table small{display:block}.inline-roster-table th small,.inline-roster-table td small{color:var(--muted);font-size:11px;margin:3px 0}.inline-cell{min-width:180px;background:#fffdf8}.inline-cell.severity-BLOCK{background:#fff1ee}.inline-cell.severity-WARN{background:#fff7e8}.inline-cell.severity-INFORM{background:#eef5fa}.inline-cell.severity-complete{background:#f2f8f0}.inline-cell.inactive{color:var(--muted);background:var(--paper2)}.inline-coverage{display:block;font-size:11px;font-weight:650;margin-bottom:5px}.inline-slot-time,.inline-person,.inline-add-person{display:block;border:0;background:transparent;text-align:left;cursor:pointer;padding:5px 0;font:inherit;color:var(--ink);width:100%}.inline-slot-time{font-size:12px;color:var(--muted)}.inline-person{font-weight:650;border-radius:4px}.inline-person:hover:not(:disabled){background:#e5eadf}.inline-add-person{color:var(--orange);font-size:12px;border-top:1px dashed var(--line);margin-top:8px}.inline-cell button:disabled{cursor:default;opacity:.65}.inline-person-editor label,.inline-time-editor label{display:grid;gap:4px;font-size:12px;margin:6px 0}.inline-person-editor select,.inline-time-editor input{width:100%;min-height:36px;border:1px solid var(--line);border-radius:6px;padding:6px;background:var(--paper2)}.inline-person-editor .btn,.inline-time-editor .btn{margin:4px 4px 0 0}.inline-cell-error{color:#922f24;font-size:12px;line-height:1.4}.inline-new-slot{margin:14px 0;padding:18px;border:1px solid var(--line);border-radius:8px;background:var(--paper2)}.inline-add-slot{margin-bottom:10px}.inline-existing-days{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}.inline-existing-days section{border-top:1px solid var(--line);padding:8px}.inline-existing-days h3{font-size:13px}.inline-existing-days p{font-size:12px;color:var(--muted)}.inline-existing-days button{display:grid;width:100%;text-align:left;padding:10px;background:var(--paper2);border:1px solid var(--line);border-radius:6px;margin-bottom:6px}.schedule-secondary-actions{margin:12px 0}.schedule-secondary-actions summary{cursor:pointer;padding:12px;border:1px solid var(--line);border-radius:6px;font-size:13px}.inline-custom-week{margin:14px 0;padding:18px}
 @media(max-width:700px){.inline-roster-scroll{overflow:visible}.inline-roster-table,.inline-roster-table tbody{display:block;min-width:0;width:100%}.inline-roster-table thead{display:none}.inline-roster-table tr{display:block;margin-bottom:16px;border:1px solid var(--line);border-radius:8px;overflow:hidden}.inline-roster-table th:first-child{display:block;position:static;min-width:0;padding:12px;font-size:15px}.inline-roster-table td{display:block;min-width:0;border-right:0;padding:12px}.inline-roster-table td:before{content:attr(data-slot);display:block;font-size:14px;font-weight:700;margin-bottom:6px}.inline-roster-table td.inactive{display:none}.inline-roster-table caption{display:block}.inline-person,.inline-add-person,.inline-slot-time{min-height:36px}.inline-existing-days{grid-template-columns:1fr}.schedule-template-toolbar label{min-width:0;width:100%}}
-.responsibility-schedule .responsibility-board{padding:18px;margin-top:14px}
-.responsibility-schedule .responsibility-hint{color:#61716e;font-size:13px;margin:0 0 14px}
+.responsibility-schedule .responsibility-board{padding:14px;margin-top:14px}
+.responsibility-schedule .responsibility-hint{color:#61716e;font-size:12px;margin:0 0 12px}
 .responsibility-schedule .responsibility-scroll{overflow:auto;max-height:75vh}
 .responsibility-schedule .responsibility-table{border-collapse:separate;border-spacing:0;width:100%;min-width:800px;font-size:13px}
-.responsibility-schedule .responsibility-table th,.responsibility-schedule .responsibility-table td{border-right:1px solid #dfe7e3;border-bottom:1px solid #dfe7e3;padding:12px;vertical-align:top;min-width:155px}
+.responsibility-schedule .responsibility-table th,.responsibility-schedule .responsibility-table td{border-right:1px solid #dfe7e3;border-bottom:1px solid #dfe7e3;padding:8px;vertical-align:top;min-width:135px}
 .responsibility-schedule .responsibility-table th{background:#f2f6f3;text-align:left;color:#20382e}
 .responsibility-schedule .responsibility-table thead th{position:sticky;top:0;z-index:2}
-.responsibility-schedule .responsibility-table th:first-child{position:sticky;left:0;min-width:100px;z-index:1}
-.responsibility-schedule .responsibility-table thead th:first-child{z-index:3}
+.responsibility-schedule .responsibility-table tbody th,.responsibility-schedule .responsibility-table thead th[rowspan],.responsibility-schedule .by-person thead th:first-child{position:sticky;left:0;min-width:105px;z-index:1}
+.responsibility-schedule .responsibility-table thead th[rowspan],.responsibility-schedule .by-person thead th:first-child{z-index:4}
+.responsibility-schedule .responsibility-departments th{background:#dce8df;font-size:12px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;height:34px}
+.responsibility-schedule .responsibility-headings th{top:34px!important;font-size:12px;height:55px}
+.responsibility-schedule .responsibility-departments th[scope=colgroup]{border-right:2px solid #bbcfc2}
 .responsibility-schedule .responsibility-table th span{display:block;font-weight:400;font-size:11px;margin-top:5px}
-.responsibility-schedule .responsibility-person{display:flex;flex-direction:column;width:100%;gap:4px;text-align:left;border:1px solid #cbdacf;background:#f2f8f3;color:#20382e;border-radius:7px;padding:10px;margin-bottom:7px;cursor:pointer}
+.responsibility-schedule .responsibility-person{display:flex;flex-direction:column;width:100%;gap:3px;text-align:left;border:1px solid #cbdacf;background:#eff6ef;color:#20382e;border-radius:4px;padding:7px 8px;margin-bottom:4px;min-height:36px;cursor:pointer}
 .responsibility-schedule .responsibility-person span,.responsibility-schedule .responsibility-person small{font-size:11px;font-weight:400;color:#52685c}
-.responsibility-schedule .responsibility-open{display:block;width:100%;border:1px dashed #bacac0;background:#fff;color:#6a7c70;padding:14px 10px;border-radius:7px;text-align:left;cursor:pointer;font-size:12px}
-.responsibility-schedule .responsibility-time{border:0;background:transparent;color:#66766c;font-size:11px;padding:8px 0;cursor:pointer}
+.responsibility-schedule .responsibility-open{display:block;width:100%;border:1px dashed #bacac0;background:#fff;color:#6a7c70;padding:9px 8px;border-radius:4px;text-align:left;cursor:pointer;font-size:12px;min-height:36px}
+.responsibility-schedule .responsibility-time{border:0;background:transparent;color:#53685b;font-size:11px;padding:5px 0;cursor:pointer}
 .responsibility-schedule button:disabled{cursor:default;opacity:.55}
 .responsibility-schedule .responsibility-cell-editor{display:flex;flex-direction:column;gap:8px}
 .responsibility-schedule .responsibility-cell-editor label,.responsibility-schedule .responsibility-fields label,.responsibility-schedule .responsibility-times label{display:flex;flex-direction:column;gap:5px;font-size:12px}
 .responsibility-schedule select,.responsibility-schedule input{min-width:0;max-width:100%;padding:9px;border:1px solid #b7c7bd;background:#fff;color:#20382e;border-radius:5px}
-.responsibility-schedule .responsibility-cell-editor select{width:210px}
+.responsibility-schedule .responsibility-cell-editor select{width:100%;min-height:36px}
 .responsibility-schedule .responsibility-times{display:grid;gap:8px}
 .responsibility-schedule .responsibility-times small{font-size:10px;color:#66766c}
 .responsibility-schedule .responsibility-unscheduled{color:#a0aaa4}
@@ -38,3 +41,24 @@
 .responsibility-schedule .responsibility-secondary,.responsibility-schedule .responsibility-publish-check{margin:16px 0;padding:12px 16px;background:#f5f7f4;border-radius:7px;font-size:13px;color:#536459}
 .responsibility-schedule summary{cursor:pointer}
 .responsibility-schedule .schedule-release-state{color:#607367;font-size:12px}
+.responsibility-schedule .responsibility-person:disabled,.responsibility-schedule .responsibility-time:disabled,.responsibility-schedule .responsibility-open:disabled{opacity:1}
+.responsibility-schedule .responsibility-person:hover:not(:disabled),.responsibility-schedule .responsibility-open:hover:not(:disabled){border-color:#6b927b;background:#e5efe7}
+.responsibility-schedule .recorded-duty{background:#fafbf9}
+@media(max-width:700px){
+ .responsibility-schedule .responsibility-board{padding:10px}
+ .responsibility-schedule .responsibility-scroll{overflow:visible;max-height:none}
+ .responsibility-schedule .responsibility-table,.responsibility-schedule .responsibility-table tbody{display:block;min-width:0;width:100%}
+ .responsibility-schedule .responsibility-table thead{display:none}
+ .responsibility-schedule .responsibility-table tr{display:block;border:1px solid #dfe7e3;border-radius:5px;margin-bottom:14px;overflow:hidden}
+ .responsibility-schedule .responsibility-table tbody th{display:block;position:static;min-width:0;border-right:0;padding:12px;font-size:15px}
+ .responsibility-schedule .responsibility-table td{display:block;min-width:0;border-right:0;padding:12px}
+ .responsibility-schedule .by-responsibility td:before{content:attr(data-department) " · " attr(data-responsibility);display:block;color:#20382e;font-size:13px;font-weight:650;margin-bottom:8px}
+ .responsibility-schedule .by-person td:before{content:attr(data-date);display:block;color:#53685b;font-size:12px;margin-bottom:8px}
+ .responsibility-schedule .responsibility-table td.empty-recorded-duty,.responsibility-schedule .responsibility-table td.empty-person-day{display:none}
+ .responsibility-schedule .responsibility-time{min-height:36px;font-size:12px}
+ .responsibility-schedule .responsibility-person,.responsibility-schedule .responsibility-open{min-height:42px;padding:10px}
+ .responsibility-schedule .schedule-week-nav{flex-wrap:wrap}
+ .responsibility-schedule .schedule-actions{flex-wrap:wrap}
+ .responsibility-schedule .responsibility-fields label{width:100%}
+ .responsibility-schedule .responsibility-fields select,.responsibility-schedule .responsibility-fields input{width:100%}
+}

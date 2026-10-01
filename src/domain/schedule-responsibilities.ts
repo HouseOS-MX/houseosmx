@@ -3,14 +3,14 @@ import {operatingResponsibilities, operatingScheduleCutover, operatingScheduleId
 import {canonicalScheduleAssignment, scheduleDuration, scheduleEditedState, scheduleWeekDates, validateScheduleCandidate, weekStartForDate} from "./schedule-roster";
 import {slotDayKey, slotOnDate, templateEqual, templateSlotAssignment, templateWeekFor, type ScheduleTemplateSlot, type ScheduleTemplateWeek} from "./schedule-templates";
 
-export function operatingWeek(state: Pick<ToolsState, "scheduleTemplateWeeks">, weekStart: string, propertyId = "8335835769864192"): ScheduleTemplateWeek {
+export function operatingWeek(state: Pick<ToolsState, "scheduleTemplateWeeks"> & Partial<Pick<ToolsState, "schedulePublications">>, weekStart: string, propertyId = "8335835769864192"): ScheduleTemplateWeek {
   const previous = templateWeekFor(state, weekStart, propertyId);
   if (previous?.templateId === operatingScheduleId) return previous;
   return {
     id: previous && !previous.published ? previous.id : `OPERATING-${propertyId}-${weekStart}`,
     propertyId, weekStart, templateId: operatingScheduleId, templateVersion: 1,
     templateName: "Apapacho operating schedule", slots: structuredClone([...operatingResponsibilities]),
-    overrides: {}, published: false,
+    overrides: {}, published: state.schedulePublications?.[weekStart]?.status === "PUBLISHED",
   };
 }
 
@@ -42,6 +42,16 @@ export function responsibilityAssignments(state: Pick<ToolsState, "scheduleAssig
       (row.position === slot.name || ["Shift", "Reception"].includes(row.position)) &&
       row.start === time.start && row.end === time.end
   ));
+}
+
+/** Display the same responsibility used by coverage, without changing a legacy record. */
+export function assignmentResponsibilityName(state: Pick<ToolsState, "scheduleAssignments" | "scheduleTemplateWeeks">, row: ScheduleAssignment): string {
+  if (row.date >= operatingScheduleCutover) {
+    const snapshot = operatingWeek(state, weekStartForDate(row.date));
+    const slot = snapshot.slots.find(slot => responsibilityAssignments(state, snapshot, slot, row.date).some(value => value.id === row.id));
+    if (slot) return slot.name;
+  }
+  return ["Shift", "Reception"].includes(row.position) ? "Recorded duty" : row.position;
 }
 
 export function draftOperatingWeek(state: ToolsState, weekStart: string): ToolsState {

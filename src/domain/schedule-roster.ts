@@ -21,14 +21,14 @@ export function scheduleDraftSummary(state:Pick<ToolsState,"scheduleStatus"|"sch
 }
 // Roster clocks are property wall times; UTC-noon arithmetic preserves calendar dates.
 export const monday=(date=new Date())=>weekStartForDate(new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(date));
-/** Live edits stay shared; future edits remain drafts until explicitly released. */
+/** Edits to an already shared current/future week stay shared. New weeks remain drafts. */
 export function scheduleEditedState(state:ToolsState,assignments:ScheduleAssignment[],affected:ReadonlySet<string>):ToolsState{
  const live=monday(),publications={...state.schedulePublications};
- const remainsLive=affected.has(live)&&state.schedulePublications?.[live]?.status==="PUBLISHED";
- for(const week of affected)if(!(week===live&&remainsLive))publications[week]={weekStart:week,status:"DRAFT"};
- return {...state,scheduleStatus:remainsLive?state.scheduleStatus:scheduleDraftSummary(state,affected),
+ const remainsShared=new Set([...affected].filter(week=>week>=live&&state.schedulePublications?.[week]?.status==="PUBLISHED"));
+ for(const week of affected)if(!remainsShared.has(week))publications[week]={weekStart:week,status:"DRAFT"};
+ return {...state,scheduleStatus:remainsShared.size?state.scheduleStatus:scheduleDraftSummary(state,affected),
   schedulePublications:publications,scheduleAssignments:assignments.map(row=>affected.has(weekStartForDate(row.date))
-   ?{...row,status:weekStartForDate(row.date)===live&&remainsLive?"PUBLISHED":"DRAFT"}:row)};
+   ?{...row,status:remainsShared.has(weekStartForDate(row.date))?"PUBLISHED":"DRAFT"}:row)};
 }
 export const addScheduleDays=(date:string,days:number)=>{const value=new Date(`${date}T12:00:00Z`);value.setUTCDate(value.getUTCDate()+days);return isoDate(value);};
 export const scheduleWeekDates=(weekStart:string)=>validDate(weekStart)?Array.from({length:7},(_,index)=>addScheduleDays(weekStart,index)):[];

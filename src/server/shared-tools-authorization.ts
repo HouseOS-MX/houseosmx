@@ -74,8 +74,8 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
  if(next.scheduleStatus==="PUBLISHED"&&old.scheduleStatus!=="PUBLISHED"&&!publishedWeeks.size)for(const row of scheduleRows)publishedWeeks.add(weekStartForDate(row.date));
  if(next.scheduleStatus==="PUBLISHED"&&old.scheduleStatus!=="PUBLISHED"&&!scheduleRows.length)return "Schedule integrity: there are no assignments to publish.";
  for(const week of publishedWeeks){
-  // Assignment integrity/permissions above still apply. Live edits do not release the whole week again.
-  if(week===monday()&&object(object(old.schedulePublications)[week]).status==="PUBLISHED"&&equal(object(old.schedulePublications)[week],object(next.schedulePublications)[week]))continue;
+  // Assignment integrity/permissions above still apply. Already shared weeks are not released again.
+  if(week>=monday()&&object(object(old.schedulePublications)[week]).status==="PUBLISHED"&&equal(object(old.schedulePublications)[week],object(next.schedulePublications)[week]))continue;
   const validation=validateScheduleWeek(scheduleRows,people,week,scheduleCoverageForWeek({scheduleTemplateWeeks:next.scheduleTemplateWeeks as ScheduleTemplateWeek[]|undefined},week,propertyId));if(validation.blockers.length)return `Schedule integrity: ${validation.blockers.map(issue=>issue.message).join("; ")}`;
   if((next.scheduleTemplateWeeks as ScheduleTemplateWeek[]|undefined)?.some(snapshot=>snapshot.propertyId===propertyId&&snapshot.weekStart===week&&!snapshot.published))return "Published schedule must freeze its template snapshot.";
  }

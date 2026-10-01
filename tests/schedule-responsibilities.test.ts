@@ -32,3 +32,19 @@ it("future assignment changes remain draft; live published changes stay shared w
 it("future release requires all approved coverage and freezes the same canonical schedule",()=>{const s=seed();expect(()=>publishScheduleWeek(assign(s),week,"PUBLISHED","Manager")).toThrow(/requires/);for(let index=0;index<7;index++){const date=new Date("2026-09-28T12:00:00Z");date.setUTCDate(date.getUTCDate()+index);for(const [slot,person] of [["FD-STAFF-AM","one"],["FD-STAFF-PM","one"],["FD-VOLUNTEER-AM","two"],["FD-VOLUNTEER-PM","two"]]){const next=assign(s,slot,person,date.toISOString().slice(0,10));Object.assign(s,next);}}const published=publishScheduleWeek(s,week,"PUBLISHED","Manager");expect(denied(s,published)).toBeNull();expect(published.scheduleAssignments.map(row=>row.id)).toEqual(s.scheduleAssignments.map(row=>row.id));expect(published.scheduleTemplateWeeks![0].published).toBe(true);});
 
 it("live occurrence overrides preserve release state and fixed definitions, with no new publish",()=>{vi.useFakeTimers();vi.setSystemTime(new Date("2026-10-01T16:00:00Z"));const s=assign(seed(),"FD-STAFF-PM","one","2026-10-02");s.schedulePublications={[week]:{weekStart:week,status:"PUBLISHED",publishedBy:"Manager"}};s.scheduleAssignments[0].status="PUBLISHED";s.scheduleTemplateWeeks![0].published=true;const changed=changeResponsibilityTimes(s,week,"FD-STAFF-PM","2026-10-02","15:00","21:00");expect(denied(s,changed)).toBeNull();expect(changed.schedulePublications).toEqual(s.schedulePublications);expect(changed.scheduleTemplateWeeks![0].slots).toEqual(s.scheduleTemplateWeeks![0].slots);expect(changed.scheduleAssignments[0]).toMatchObject({start:"15:00",status:"PUBLISHED"});vi.setSystemTime(new Date("2026-10-12T16:00:00Z"));expect(denied(s,changed)).toMatch(/immutable/);});
+
+it("already shared future assignment, replacement, time change and removal stay shared",()=>{
+ vi.useFakeTimers();vi.setSystemTime(new Date("2026-10-01T16:00:00Z"));const future="2026-10-05",before=seed();before.schedulePublications={[future]:{weekStart:future,status:"PUBLISHED",publishedBy:"Manager"}};
+ const added=assignResponsibility(before,future,"FD-STAFF-AM",future,"one",()=>"future-row");expect(denied(before,added)).toBeNull();expect(added.scheduleTemplateWeeks![0].published).toBe(true);
+ const replaced=assignResponsibility(added,future,"FD-STAFF-AM",future,"two",()=>"unused","future-row");expect(denied(added,replaced)).toBeNull();
+ const changed=changeResponsibilityTimes(replaced,future,"FD-STAFF-AM",future,"08:00","14:00");expect(denied(replaced,changed)).toBeNull();
+ const removed=scheduleEditedState(changed,[],new Set([future]));expect(denied(changed,removed)).toBeNull();
+ for(const state of [added,replaced,changed,removed]){expect(state.schedulePublications).toEqual(before.schedulePublications);expect(state.scheduleTemplateWeeks![0].published).toBe(true);expect(state.scheduleAssignments.every(row=>row.status==="PUBLISHED")).toBe(true);}
+ expect(changed.scheduleTemplateWeeks![0].slots).toEqual(operatingResponsibilities);
+});
+it("shared future edits still enforce permissions, overlap and historical protection",()=>{
+ vi.useFakeTimers();vi.setSystemTime(new Date("2026-10-01T16:00:00Z"));const future="2026-10-05",before=seed();before.schedulePublications={[future]:{weekStart:future,status:"PUBLISHED"}};
+ const added=assignResponsibility(before,future,"FD-STAFF-AM",future,"one",()=>"future-row");expect(denied(before,added,profile(["SHIFT_CREATE","SHIFT_EDIT","SHIFT_ASSIGN"]))).toMatch(/SCHEDULE_PUBLISH|New snapshots must start unpublished/);
+ expect(()=>assignResponsibility(added,future,"FD-VOLUNTEER-AM",future,"one",()=>"overlap")).toThrow(/overlaps/);
+ vi.setSystemTime(new Date("2026-10-12T16:00:00Z"));const changed=structuredClone(added);changed.scheduleTemplateWeeks![0].overrides["FD-STAFF-AM:"+future]={start:"08:00",end:"14:00"};expect(denied(added,changed)).toMatch(/immutable/);
+});
