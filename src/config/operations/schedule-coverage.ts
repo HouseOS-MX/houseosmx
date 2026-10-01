@@ -6,6 +6,8 @@ import type {ToolFunction} from "@/domain/tools";
 export interface ScheduleCoverageRule {
  id:string; source:string; department:ToolFunction; weekdays:readonly number[];
  start:string; end:string; minimumPeople:number; requiredPosition?:string;
- severity:"BLOCKER"|"WARNING";
+ severity:"BLOCKER"|"WARNING"|"INFORM";
+ eligibleFunctions?:readonly ToolFunction[];
+ eligibleStaffType?:"STAFF"|"VOLUNTEER";
 }
 export const governedScheduleCoverageRules:readonly ScheduleCoverageRule[]=[];

@@ -2,7 +2,7 @@ import type {RosterPerson,ScheduleAssignment,ToolFunction} from "@/domain/tools"
 import {governedScheduleCoverageRules,type ScheduleCoverageRule} from "@/config/operations/schedule-coverage";
 
 export type ScheduleIssueKind="TIME"|"WEEK"|"PERSON"|"ELIGIBILITY"|"OVERLAP"|"INCOMPLETE"|"COVERAGE"|"POLICY";
-export type ScheduleIssue={kind:ScheduleIssueKind;severity:"BLOCKER"|"WARNING";assignmentId?:string;relatedAssignmentIds?:string[];message:string};
+export type ScheduleIssue={kind:ScheduleIssueKind;severity:"BLOCKER"|"WARNING"|"INFORM";assignmentId?:string;relatedAssignmentIds?:string[];message:string};
 export type ScheduleDepartment="ALL"|ToolFunction;
 export type ScheduleResizeEdge="start"|"end";
 type ShiftTime=Pick<ScheduleAssignment,"date"|"start"|"end"|"endDate">;
@@ -62,20 +62,20 @@ export function validateScheduleWeek(assignments:ScheduleAssignment[],people:Ros
  for(const rule of rules)for(const date of scheduleWeekDates(weekStart)){
   if(!rule.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay()))continue;
   const target=scheduleInterval({date,start:rule.start,end:rule.end});
-  if(!target||!Number.isInteger(rule.minimumPeople)||rule.minimumPeople<0||!rule.source.trim()||!["BLOCKER","WARNING"].includes(rule.severity)){issues.push({kind:"POLICY",severity:"BLOCKER",message:`Coverage rule ${rule.id} is invalid; correct its governed configuration.`});continue;}
-  const eligible=assignments.filter(row=>row.function===rule.department&&(!rule.requiredPosition||row.position===rule.requiredPosition)&&people.some(p=>p.id===row.personId&&p.active&&p.functions.includes(row.function))).flatMap(row=>{const interval=scheduleInterval(row);return interval&&interval.start<target.end&&interval.end>target.start?[{...interval,personId:row.personId}]:[];});
+  if(!target||!Number.isInteger(rule.minimumPeople)||rule.minimumPeople<0||!rule.source.trim()||!["BLOCKER","WARNING","INFORM"].includes(rule.severity)){issues.push({kind:"POLICY",severity:"BLOCKER",message:`Coverage rule ${rule.id} is invalid; correct its governed configuration.`});continue;}
+  const eligible=assignments.filter(row=>row.function===rule.department&&(!rule.requiredPosition||row.position===rule.requiredPosition)&&people.some(p=>p.id===row.personId&&p.active&&p.functions.includes(row.function)&&(!rule.eligibleFunctions?.length||rule.eligibleFunctions.some(fn=>p.functions.includes(fn)))&&(!rule.eligibleStaffType||p.staffType===rule.eligibleStaffType))).flatMap(row=>{const interval=scheduleInterval(row);return interval&&interval.start<target.end&&interval.end>target.start?[{...interval,personId:row.personId}]:[];});
   const points=[...new Set([target.start,target.end,...eligible.flatMap(row=>[Math.max(row.start,target.start),Math.min(row.end,target.end)])])].sort((a,b)=>a-b);
   const gaps=points.slice(0,-1).filter((point,index)=>point<points[index+1]&&new Set(eligible.filter(row=>row.start<=point&&row.end>=points[index+1]).map(row=>row.personId)).size<rule.minimumPeople);
   if(gaps.length)issues.push({kind:"COVERAGE",severity:rule.severity,message:`${date} · ${rule.department} · ${rule.start}–${rule.end}: requires ${rule.minimumPeople} people${rule.requiredPosition?` in ${rule.requiredPosition}`:""} throughout this daypart (${rule.source}).`});
  }
- return {issues,blockers:issues.filter(row=>row.severity==="BLOCKER"),warnings:issues.filter(row=>row.severity==="WARNING"),valid:rows.filter(row=>!issues.some(issue=>issue.assignmentId===row.id||issue.relatedAssignmentIds?.includes(row.id))).length};
+ return {issues,blockers:issues.filter(row=>row.severity==="BLOCKER"),warnings:issues.filter(row=>row.severity==="WARNING"),information:issues.filter(row=>row.severity==="INFORM"),valid:rows.filter(row=>!issues.some(issue=>issue.assignmentId===row.id||issue.relatedAssignmentIds?.includes(row.id))).length};
 }
 export function movedScheduleAssignment(row:ScheduleAssignment,date:string,start:string):ScheduleAssignment{
  const duration=scheduleDuration(row),startValue=timeMinutes(start);if(duration===null||startValue===null)return{...row,date,start};
  return canonicalScheduleAssignment({...row,date,start,end:minutesTime(startValue+duration),status:"DRAFT"});
 }
 export function resizedScheduleAssignment(row:ScheduleAssignment,edge:ScheduleResizeEdge,time:string):ScheduleAssignment{return canonicalScheduleAssignment({...row,[edge]:time,status:"DRAFT"});}
-export function copiedScheduleAssignments(rows:ScheduleAssignment[],days:number):Omit<ScheduleAssignment,"id">[]{return rows.map(({id:_,...row})=>canonicalScheduleAssignment({...row,date:addScheduleDays(row.date,days),status:"DRAFT"}));}
+export function copiedScheduleAssignments(rows:ScheduleAssignment[],days:number):Omit<ScheduleAssignment,"id">[]{return rows.map(({id:_,templateWeekId:_week,templateSlotId:_slot,templateSeat:_seat,...row})=>canonicalScheduleAssignment({...row,date:addScheduleDays(row.date,days),status:"DRAFT"}));}
 export const frontDeskPresets={AM:{start:"07:00",end:"14:00"},PM:{start:"14:00",end:"21:00"}} as const;
 export function frontDeskPreset(person:RosterPerson,date:string,preset:keyof typeof frontDeskPresets):Omit<ScheduleAssignment,"id">{return canonicalScheduleAssignment({date,function:"Front Desk",position:"Reception",person:person.name,personId:person.id,...frontDeskPresets[preset],location:"Apapacho",status:"DRAFT"});}
 export function assignmentsForDepartment(assignments:ScheduleAssignment[],department:ScheduleDepartment){return department==="ALL"?assignments:assignments.filter(row=>row.function===department);}

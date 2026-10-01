@@ -4,17 +4,21 @@ import {executionPlanError} from '@/domain/event-execution-plan';
 import type {EventPlan,RosterPerson,ScheduleAssignment} from '@/domain/tools';
 import {validateScheduleCandidate,validateScheduleWeek,weekStartForDate} from '@/domain/schedule-roster';
 import {recurrenceError} from '@/domain/activity-recurrence';
+import {scheduleTemplateDenial} from './schedule-template-authorization';
+import {scheduleCoverageForWeek,schedulePropertyId,type ScheduleTemplateWeek} from '@/domain/schedule-templates';
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const collectionPolicy:Record<string,Permission>={scheduleAssignments:"SHIFT_EDIT",people:"USER_EDIT",retiredUserCodes:"USER_EDIT",calendarEvents:"EVENT_EDIT",activityRecurrenceSeries:"EVENT_PUBLISH",eventPlans:"EVENT_EDIT",marketingItems:"TOOLS_MARKETING",checklists:"TOOLS_CHECKLIST_BUILDER",standards:"STANDARD_EDIT",trainingPrograms:"TRAINING_EDIT",trainingProgress:"TRAINING_COMPLETE",messageTemplates:"HANDOVER_EDIT_OWN",exportHistory:"REPORT_EXPORT"};
 
 /** TOOLS/TOOLS_* navigation compatibility never authorizes another department's writes. */
-export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessProfile,actor:Pick<StoredUser,"id"|"displayName"|"userCode">):string|null{
+export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessProfile,actor:Pick<StoredUser,"id"|"displayName"|"userCode">,propertyId=schedulePropertyId):string|null{
  const old=object(before),next=object(after),need=(permission:Permission)=>hasPermission(profile,permission)?null:`Permission required: ${permission}.`;
  const changed=Object.keys(next).filter(key=>!equal(old[key],next[key]));
  // A full document may not silently erase a department's collection.
  if(Object.keys(old).some(key=>!(key in next)))return"Tools collections may not be omitted or removed.";
+ const templateError=scheduleTemplateDenial(old,next,profile,propertyId);if(templateError)return templateError;
  for(const key of changed){
+  if(key==="scheduleTemplates"||key==="scheduleTemplateWeeks")continue;
   if(key==="maintenanceTickets"){const error=maintenanceDenial(old,next,need,actor);if(error)return error;continue;}
   if(key==="scheduleStatus"||key==="schedulePublications"){
    const previous=key==="scheduleStatus"?{current:{status:old[key]}}:object(old[key]),submitted=key==="scheduleStatus"?{current:{status:next[key]}}:object(next[key]);
@@ -69,7 +73,9 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
  for(const row of scheduleRows)if(row.status==="PUBLISHED"&&!equal((Array.isArray(old.scheduleAssignments)?old.scheduleAssignments:[]).map(object).find(prior=>prior.id===row.id),row))publishedWeeks.add(weekStartForDate(row.date));
  if(next.scheduleStatus==="PUBLISHED"&&old.scheduleStatus!=="PUBLISHED"&&!publishedWeeks.size)for(const row of scheduleRows)publishedWeeks.add(weekStartForDate(row.date));
  if(next.scheduleStatus==="PUBLISHED"&&old.scheduleStatus!=="PUBLISHED"&&!scheduleRows.length)return "Schedule integrity: there are no assignments to publish.";
- for(const week of publishedWeeks){const validation=validateScheduleWeek(scheduleRows,people,week);if(validation.blockers.length)return `Schedule integrity: ${validation.blockers.map(issue=>issue.message).join("; ")}`;}
+ for(const week of publishedWeeks){const validation=validateScheduleWeek(scheduleRows,people,week,scheduleCoverageForWeek({scheduleTemplateWeeks:next.scheduleTemplateWeeks as ScheduleTemplateWeek[]|undefined},week,propertyId));if(validation.blockers.length)return `Schedule integrity: ${validation.blockers.map(issue=>issue.message).join("; ")}`;
+  if((next.scheduleTemplateWeeks as ScheduleTemplateWeek[]|undefined)?.some(snapshot=>snapshot.propertyId===propertyId&&snapshot.weekStart===week&&!snapshot.published))return "Published schedule must freeze its template snapshot.";
+ }
  return null;
 }
 

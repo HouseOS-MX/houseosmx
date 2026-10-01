@@ -23,6 +23,8 @@ export interface RosterPerson{
 }
 
 export interface ScheduleAssignment{
+  /** Optional provenance; these remain canonical shifts, not a second roster. */
+  templateWeekId?:string; templateSlotId?:string; templateSeat?:number;
   id:string; date:string; function:ToolFunction; position:string; person:string; personId?:string; start:string; end:string; endDate?:string; location:string; activityId?:string; notes?:string; status:ToolStatus;
 }
 export interface SchedulePublication{weekStart:string;status:ToolStatus;publishedAt?:string;publishedBy?:string;}
@@ -272,6 +274,8 @@ export interface ExportRecord{
   id:string; reportType:ReportType; period:string; format:string; generatedAt:string; generatedBy:string; dataStatus:string;
 }
 export interface ToolsState{
+  scheduleTemplates?:import("./schedule-templates").ScheduleTemplate[];
+  scheduleTemplateWeeks?:import("./schedule-templates").ScheduleTemplateWeek[];
   scheduleStatus:ToolStatus;
   scheduleAssignments:ScheduleAssignment[];
   schedulePublications?:Record<string,SchedulePublication>;

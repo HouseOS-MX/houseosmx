@@ -22,7 +22,7 @@ it("opens an overnight carry-in in its source week for editing",async()=>{mocks.
 it("does not report a successful optimistic creation as self-overlap while saving",async()=>{
  let finishSave!:()=>void;const pendingSave=new Promise<void>(resolve=>{finishSave=resolve});
  mocks.add.mockImplementation(row=>{mocks.rows=[{...row,id:"canonical-new"}];return pendingSave});
- await act(async()=>button("+ Add assignment").props.onClick());
+ await act(async()=>button("+ Custom shift").props.onClick());
  const dialog=view.root.findByProps({role:"dialog"});
  await act(async()=>dialog.findAllByType("select")[1].props.onChange({target:{value:"p1"}}));
  await act(async()=>{button("Save assignment").props.onClick();await Promise.resolve();view.update(createElement(SchedulePage))});
