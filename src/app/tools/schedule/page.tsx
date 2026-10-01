@@ -3,6 +3,7 @@
 import {useState} from "react";
 import {PageHeader} from "@/components/Primitives";
 import {ToolsNav} from "@/components/ToolsNav";
+import {ScheduleResponsibilitySetup} from "@/components/ScheduleResponsibilitySetup";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
 import {useAccessSession} from "@/components/AccessGate";
 import {hasPermission,hasPropertyAccess,type Permission} from "@/config/access/permissions";
@@ -78,6 +79,8 @@ export default function SchedulePage(){
   {failure&&<div className="schedule-blockers" role="alert"><b>Not saved</b><p>{failure}</p><button className="btn" onClick={()=>setFailure("")}>Dismiss</button></div>}
   {notice&&<p className="schedule-notice" role="status">{notice}</p>}
   {sync.message&&<p role="status">{sync.message}</p>}
+  {!historical&&department!=="ALL"&&<ScheduleResponsibilitySetup key={department} department={department} weekStart={weekStart} today={today} canManage={allowed("SCHEDULE_TEMPLATE_MANAGE")} canOneDay={canCreate} canEditOneDay={canEdit} canRemoveOneDay={canRemove} writable={writable} onSaved={(week,message)=>{setWeekStart(week);setNotice(message);setFailure("");setPersonEdit(null);setTimeEdit(null);setRowEdit(null);}}/>}
+  {!historical&&department==="ALL"&&allowed("SCHEDULE_TEMPLATE_MANAGE")&&<p className="responsibility-hint">Choose a department to add or edit its responsibilities.</p>}
   <section className="card responsibility-board" aria-label={historical?"Historical assignments":peopleView?"People schedule":"Responsibility schedule"}>
    <p className="responsibility-hint">Apapacho{historical?" · Historical assignments · read only":canEdit?" · Click a cell to edit. Changes save automatically.":" · Your responsibilities, times and location"}</p>
    {(peopleView||boardColumns.length>0)&&<div className="responsibility-scroll"><table className={"responsibility-table "+(peopleView?"by-person":"by-responsibility")}>

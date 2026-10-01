@@ -13,6 +13,7 @@ import {useSharedState,type SharedSyncState} from "@/lib/use-shared-state";
 import {scheduleEditedState} from "@/domain/schedule-roster";
 import {appendScheduleAssignments,publishScheduleWeek} from "@/domain/schedule-commands";
 import {assignResponsibility,changeResponsibilityTimes} from "@/domain/schedule-responsibilities";
+import {saveResponsibilityDefinition,type ResponsibilityInput} from "@/domain/schedule-responsibility-definitions";
 import {addScheduleTemplateSlot,editTemplateOccurrenceTimes,editedScheduleAssignment,applyScheduleTemplate,saveScheduleTemplate,templateSlotAssignment,type ScheduleTemplate,type ScheduleTemplateSlot} from "@/domain/schedule-templates";
 
 const STORAGE_KEY="houseos-tools-v3";
@@ -55,6 +56,7 @@ const seed:ToolsState={scheduleStatus:"DRAFT",scheduleAssignments:[],schedulePub
 const normalizeTools=(value:unknown):ToolsState=>{const parsed=value&&typeof value==="object"&&!Array.isArray(value)?value as Partial<ToolsState>:{};return{...seed,...parsed,people:parsed.people??seed.people,scheduleAssignments:parsed.scheduleAssignments??seed.scheduleAssignments,schedulePublications:parsed.schedulePublications??seed.schedulePublications,calendarEvents:parsed.calendarEvents??seed.calendarEvents,activityRecurrenceSeries:parsed.activityRecurrenceSeries??[],eventPlans:parsed.eventPlans??seed.eventPlans,marketingItems:parsed.marketingItems??seed.marketingItems,checklists:parsed.checklists??seed.checklists,standards:parsed.standards??seed.standards,trainingPrograms:parsed.trainingPrograms??seed.trainingPrograms,trainingProgress:parsed.trainingProgress??seed.trainingProgress,messageTemplates:parsed.messageTemplates??seed.messageTemplates,maintenanceTickets:parsed.maintenanceTickets??seed.maintenanceTickets,exportHistory:parsed.exportHistory??seed.exportHistory};};
 
 interface ToolsContextValue{
+  saveResponsibilityDefinition:(input:ResponsibilityInput)=>Promise<void>;
   assignResponsibility:(weekStart:string,slotId:string,date:string,personId:string,rowId?:string)=>Promise<void>;
   changeResponsibilityTimes:(weekStart:string,slotId:string,date:string,start:string,end:string)=>Promise<void>;
   saveScheduleTemplate:(template:ScheduleTemplate)=>Promise<void>;
@@ -85,6 +87,7 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
   const lifecycle=async(eventId:string,body:Record<string,unknown>)=>{const response=await fetch(`/api/events/${encodeURIComponent(eventId)}/brief-lifecycle`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});const result=await response.json();if(!response.ok)throw new Error(result.error||"Brief lifecycle change was not saved.");if(!acceptCanonical)throw new Error("Canonical refresh is unavailable.");acceptCanonical(result);return Array.isArray(result.warnings)?result.warnings as string[]:[];};
   const value=useMemo<ToolsContextValue>(()=>({
     state,sync,
+    saveResponsibilityDefinition:async(input)=>{const responsibilityId=id("RSP");await commit(s=>saveResponsibilityDefinition(s,input,()=>responsibilityId));},
     assignResponsibility:async(weekStart,slotId,date,personId,rowId)=>{await commit(s=>assignResponsibility(s,weekStart,slotId,date,personId,()=>id("SCH"),rowId));},
     changeResponsibilityTimes:async(weekStart,slotId,date,start,end)=>{await commit(s=>changeResponsibilityTimes(s,weekStart,slotId,date,start,end));},
     saveScheduleTemplate:async(template)=>{await commit(s=>saveScheduleTemplate(s,template));},

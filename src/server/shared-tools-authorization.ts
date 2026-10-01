@@ -5,6 +5,7 @@ import type {EventPlan,RosterPerson,ScheduleAssignment} from '@/domain/tools';
 import {monday,validateScheduleCandidate,validateScheduleWeek,weekStartForDate} from '@/domain/schedule-roster';
 import {recurrenceError} from '@/domain/activity-recurrence';
 import {scheduleTemplateDenial} from './schedule-template-authorization';
+import {scheduleResponsibilityDenial} from './schedule-responsibility-authorization';
 import {scheduleCoverageForWeek,schedulePropertyId,type ScheduleTemplateWeek} from '@/domain/schedule-templates';
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
@@ -16,9 +17,11 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
  const changed=Object.keys(next).filter(key=>!equal(old[key],next[key]));
  // A full document may not silently erase a department's collection.
  if(Object.keys(old).some(key=>!(key in next)))return"Tools collections may not be omitted or removed.";
- const templateError=scheduleTemplateDenial(old,next,profile,propertyId);if(templateError)return templateError;
+ const responsibilityError=scheduleResponsibilityDenial(old,next,profile,propertyId);if(responsibilityError)return responsibilityError;
+ const configurationSave=changed.includes("scheduleResponsibilityDefinitions");
+ const templateError=scheduleTemplateDenial(old,next,profile,propertyId,configurationSave);if(templateError)return templateError;
  for(const key of changed){
-  if(key==="scheduleTemplates"||key==="scheduleTemplateWeeks")continue;
+  if(key==="scheduleTemplates"||key==="scheduleTemplateWeeks"||key==="scheduleResponsibilityDefinitions")continue;
   if(key==="maintenanceTickets"){const error=maintenanceDenial(old,next,need,actor);if(error)return error;continue;}
   if(key==="scheduleStatus"||key==="schedulePublications"){
    const previous=key==="scheduleStatus"?{current:{status:old[key]}}:object(old[key]),submitted=key==="scheduleStatus"?{current:{status:next[key]}}:object(next[key]);

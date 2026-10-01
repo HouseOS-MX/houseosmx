@@ -274,6 +274,7 @@ export interface ExportRecord{
   id:string; reportType:ReportType; period:string; format:string; generatedAt:string; generatedBy:string; dataStatus:string;
 }
 export interface ToolsState{
+  scheduleResponsibilityDefinitions?:import("./schedule-responsibility-definitions").ScheduleResponsibilityDefinition[];
   scheduleTemplates?:import("./schedule-templates").ScheduleTemplate[];
   scheduleTemplateWeeks?:import("./schedule-templates").ScheduleTemplateWeek[];
   scheduleStatus:ToolStatus;

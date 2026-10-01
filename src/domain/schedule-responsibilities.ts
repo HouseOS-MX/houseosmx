@@ -2,23 +2,24 @@ import type {RosterPerson, ScheduleAssignment, ToolsState} from "./tools";
 import {operatingResponsibilities, operatingScheduleCutover, operatingScheduleId} from "@/config/operations/schedule-responsibilities";
 import {canonicalScheduleAssignment, scheduleDuration, scheduleEditedState, scheduleWeekDates, validateScheduleCandidate, weekStartForDate} from "./schedule-roster";
 import {slotDayKey, slotOnDate, templateEqual, templateSlotAssignment, templateWeekFor, type ScheduleTemplateSlot, type ScheduleTemplateWeek} from "./schedule-templates";
+import {responsibilitySlotsForWeek, type DefinitionState} from "./schedule-responsibility-definitions";
 
-export function operatingWeek(state: Pick<ToolsState, "scheduleTemplateWeeks"> & Partial<Pick<ToolsState, "schedulePublications">>, weekStart: string, propertyId = "8335835769864192"): ScheduleTemplateWeek {
+export function operatingWeek(state: DefinitionState, weekStart: string, propertyId = "8335835769864192"): ScheduleTemplateWeek {
   const previous = templateWeekFor(state, weekStart, propertyId);
   if (previous?.templateId === operatingScheduleId) return previous;
   return {
     id: previous && !previous.published ? previous.id : `OPERATING-${propertyId}-${weekStart}`,
     propertyId, weekStart, templateId: operatingScheduleId, templateVersion: 1,
-    templateName: "Apapacho operating schedule", slots: structuredClone([...operatingResponsibilities]),
+    templateName: "Apapacho operating schedule", slots: responsibilitySlotsForWeek(state, weekStart),
     overrides: {}, published: state.schedulePublications?.[weekStart]?.status === "PUBLISHED",
   };
 }
 
 /** Server-checkable background configuration, never a client-defined staffing policy. */
-export function isOperatingWeek(snapshot: ScheduleTemplateWeek): boolean {
+export function isOperatingWeek(snapshot: ScheduleTemplateWeek, state: DefinitionState = {}): boolean {
   return snapshot.templateId === operatingScheduleId && snapshot.templateVersion === 1 &&
     snapshot.propertyId === "8335835769864192" && snapshot.weekStart >= operatingScheduleCutover &&
-    snapshot.templateName === "Apapacho operating schedule" && templateEqual(snapshot.slots, operatingResponsibilities);
+    snapshot.templateName === "Apapacho operating schedule" && templateEqual(snapshot.slots, responsibilitySlotsForWeek(state, snapshot.weekStart));
 }
 
 export function ensureOperatingWeek(state: ToolsState, weekStart: string): ToolsState {
@@ -58,7 +59,7 @@ export function responsibilityAssignments(state: Pick<ToolsState, "scheduleAssig
 }
 
 /** No fallback label for unmapped rows in the current operating schedule. */
-export function assignmentResponsibilityName(state: Pick<ToolsState, "scheduleTemplateWeeks">, row: ScheduleAssignment): string | null {
+export function assignmentResponsibilityName(state: DefinitionState, row: ScheduleAssignment): string | null {
   if (row.date < operatingScheduleCutover) return null;
   return responsibilityForAssignment(operatingWeek(state, weekStartForDate(row.date)), row)?.name ?? null;
 }

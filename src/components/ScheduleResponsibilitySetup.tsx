@@ -1,0 +1,70 @@
+"use client";
+
+import {useState} from "react";
+import {useToolsRuntime} from "./ToolsRuntime";
+import {earliestResponsibilityWeek, latestResponsibilities, type ResponsibilityInput, type ScheduleResponsibilityDefinition} from "@/domain/schedule-responsibility-definitions";
+import {weekStartForDate} from "@/domain/schedule-roster";
+import type {ToolFunction} from "@/domain/tools";
+
+const days = [[1,"Mon"],[2,"Tue"],[3,"Wed"],[4,"Thu"],[5,"Fri"],[6,"Sat"],[0,"Sun"]] as const;
+export function ScheduleResponsibilitySetup({department, weekStart, today, canManage, canOneDay, canEditOneDay, canRemoveOneDay, writable, onSaved}: {
+  department: ToolFunction; weekStart: string; today: string; canManage: boolean; canOneDay: boolean;
+  canEditOneDay: boolean; canRemoveOneDay: boolean; writable: boolean; onSaved: (week: string, message: string) => void;
+}) {
+  const runtime = useToolsRuntime();
+  const [open,setOpen] = useState(false), [form,setForm] = useState<ResponsibilityInput|null>(null);
+  const [saving,setSaving] = useState(false), [error,setError] = useState("");
+  const definitions = latestResponsibilities(runtime.state).filter(row => row.slot.department === department);
+  const recurring = definitions.filter(row => !row.oneDay);
+  const oneDays = definitions.filter(row => row.oneDay && row.effectiveFrom >= today && weekStartForDate(row.effectiveFrom) === weekStart);
+  const minimum = earliestResponsibilityWeek(runtime.state, form?.responsibilityId);
+  const edit = (prior?: ScheduleResponsibilityDefinition, oneDay = false, deactivate = false) => {
+    const effective = oneDay ? prior?.effectiveFrom ?? (weekStart > today ? weekStart : today) : [weekStart, earliestResponsibilityWeek(runtime.state, prior?.responsibilityId)].sort().at(-1)!;
+    setError(""); setOpen(true); setForm({responsibilityId: prior?.responsibilityId, expectedRevision: prior?.revision,
+      department, name: prior?.slot.name ?? "", start: prior?.slot.start ?? "", end: prior?.slot.end ?? "",
+      weekdays: prior?.slot.weekdays ?? [0,1,2,3,4,5,6], effectiveFrom: effective, oneDay, active: !deactivate});
+  };
+  const save = async () => {
+    if (!form || saving || !writable) return;
+    setSaving(true); setError("");
+    try {
+      await runtime.saveResponsibilityDefinition(form);
+      const message = `${form.name} ${form.active ? "saved" : "deactivated"} · ${form.oneDay ? "for" : "from"} ${form.effectiveFrom}.`;
+      onSaved(weekStartForDate(form.effectiveFrom), message); setForm(null); setOpen(false);
+    } catch (failure) {setError(failure instanceof Error ? failure.message : "Not saved. Please retry.");}
+    finally {setSaving(false);}
+  };
+  const ready = writable && !saving;
+  if (!canManage && !canOneDay && !canEditOneDay) return null;
+  return <section className="responsibility-setup" aria-label="Responsibility setup">
+    <div className="responsibility-setup-actions">
+      {canManage && <button className="btn" disabled={!ready} onClick={() => recurring.length ? (setOpen(!open),setForm(null),setError("")) : edit()}>{recurring.length ? "Edit responsibilities" : "+ Add responsibility"}</button>}
+      {canOneDay && <button className="btn" disabled={!ready} onClick={() => edit(undefined,true)}>+ One-day responsibility</button>}
+      {!open && oneDays.filter(row => row.active).map(row => <button className="btn" disabled={!canEditOneDay || !ready} key={row.id} onClick={() => edit(row,true)}>Edit {row.slot.name} · {row.effectiveFrom}</button>)}
+    </div>
+    {open && !form && <div className="responsibility-setup-list">
+      <p>Recurring responsibilities · already scheduled weeks keep their saved definitions.</p>
+      {recurring.map(row => <div key={row.id}><span><b>{row.slot.name}</b> · {row.slot.start}–{row.slot.end} · {row.active ? `from ${row.effectiveFrom}` : `inactive from ${row.effectiveFrom}`}</span>
+        <button className="btn" disabled={!ready} onClick={() => edit(row)}>Edit {row.slot.name}</button>
+        {row.active && <button className="btn" disabled={!ready} onClick={() => edit(row,false,true)}>Deactivate {row.slot.name}</button>}
+      </div>)}
+      <button className="btn" disabled={!ready} onClick={() => edit()}>+ Add responsibility</button>
+      <button className="btn" onClick={() => setOpen(false)}>Close</button>
+    </div>}
+    {form && <form aria-label={form.oneDay ? "One-day responsibility" : "Edit responsibility"} onSubmit={event => {event.preventDefault(); void save();}}>
+      <h2>{!form.active ? "Deactivate responsibility" : form.oneDay ? "One-day responsibility" : form.responsibilityId ? "Edit responsibility" : "Add responsibility"}</h2>
+      <div className="responsibility-fields">
+        <label>Responsibility name<input required maxLength={120} aria-label="Responsibility name" value={form.name} disabled={!ready || !form.active} onChange={event => setForm({...form,name:event.target.value})}/></label>
+        <label>Start time<input required type="time" aria-label="Responsibility start" value={form.start} disabled={!ready || !form.active} onChange={event => setForm({...form,start:event.target.value})}/></label>
+        <label>End time<input required type="time" aria-label="Responsibility end" value={form.end} disabled={!ready || !form.active} onChange={event => setForm({...form,end:event.target.value})}/></label>
+        <label>{form.oneDay ? "Date" : "Effective from"}<input required type="date" aria-label="Responsibility effective from" min={form.oneDay ? today : minimum} value={form.effectiveFrom} disabled={!ready || form.oneDay && !!form.responsibilityId} onChange={event => setForm({...form,effectiveFrom:event.target.value})}/></label>
+      </div>
+      {!form.oneDay && <fieldset><legend>Days it applies</legend>{days.map(([day,label]) => <label key={day}><input type="checkbox" checked={form.weekdays.includes(day)} disabled={!ready || !form.active} onChange={event => setForm({...form,weekdays:event.target.checked ? [...form.weekdays,day] : form.weekdays.filter(value => value !== day)})}/>{label}</label>)}</fieldset>}
+      <p>{form.oneDay ? "This date only. It does not change recurring responsibilities." : `Choose a Monday on or after ${minimum}. Earlier and already scheduled weeks stay unchanged.`}</p>
+      {error && <p role="alert">Not saved · {error}</p>}
+      <button className="btn primary" type="submit" disabled={!ready}>{saving ? "Saving…" : "Save"}</button>
+      {form.oneDay && form.responsibilityId && canRemoveOneDay && form.active && <button className="btn" type="button" disabled={!ready} onClick={() => setForm({...form,active:false})}>Deactivate this day</button>}
+      <button className="btn" type="button" disabled={saving} onClick={() => {setForm(null);setOpen(false);setError("");}}>Cancel</button>
+    </form>}
+  </section>;
+}

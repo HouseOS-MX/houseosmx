@@ -7,7 +7,7 @@ const equal=templateEqual;
 const rows=<T>(value:unknown)=>Array.isArray(value)?value as T[]:[];
 
 /** The generic Tools write still requires all existing roster permissions separately. */
-export function scheduleTemplateDenial(old:Record<string,unknown>,next:Record<string,unknown>,profile:AccessProfile,propertyId=schedulePropertyId):string|null {
+export function scheduleTemplateDenial(old:Record<string,unknown>,next:Record<string,unknown>,profile:AccessProfile,propertyId=schedulePropertyId,configurationSave=false):string|null {
  try {
  const templates=rows<ScheduleTemplate>(next.scheduleTemplates),previousTemplates=rows<ScheduleTemplate>(old.scheduleTemplates);
  const weeks=rows<ScheduleTemplateWeek>(next.scheduleTemplateWeeks),previousWeeks=rows<ScheduleTemplateWeek>(old.scheduleTemplateWeeks);
@@ -34,8 +34,10 @@ export function scheduleTemplateDenial(old:Record<string,unknown>,next:Record<st
   const {overrides:_oldOverrides,published:_oldPublished,...oldDefinition}=prior??{};
   const {overrides:_overrides,published:_published,...definition}=snapshot;
   const sameDefinition=!!prior&&equal(oldDefinition,definition);
-  const operating=isOperatingWeek(snapshot);
-  const liveOccurrenceEdit=!!prior?.published&&operating&&isOperatingWeek(prior)&&sameDefinition&&snapshot.published&&snapshot.weekStart>=monday()&&hasPermission(profile,"SHIFT_EDIT");
+  const operating=isOperatingWeek(snapshot,next as unknown as ToolsState);
+  // The shared Tools gate has already reconstructed and authorized this exact setup Save.
+  if(configurationSave&&operating&&prior&&snapshot.published===prior.published)continue;
+  const liveOccurrenceEdit=!!prior?.published&&operating&&isOperatingWeek(prior,old as unknown as ToolsState)&&sameDefinition&&snapshot.published&&snapshot.weekStart>=monday()&&hasPermission(profile,"SHIFT_EDIT");
   if(prior?.published&&!liveOccurrenceEdit)return "Published template history is immutable.";
   const publishing=!!prior&&!prior.published&&snapshot.published;
   if(publishing){
@@ -64,7 +66,7 @@ export function scheduleTemplateDenial(old:Record<string,unknown>,next:Record<st
   const key=`${snapshot.id}:${slot.id}:${row.date}:${row.templateSeat}`;if(seats.has(key))return "A template position already has a canonical shift.";seats.add(key);
   if(equal(previous,row))continue;
   if(!authority(snapshot.propertyId))return "Template shift property access required.";
-  if(isOperatingWeek(snapshot)&&(!Number.isSafeInteger(row.templateSeat)||row.templateSeat!<0||row.templateSeat!>=slot.headcount))return "Responsibility headcount is already covered.";
+  if(isOperatingWeek(snapshot,state)&&(!Number.isSafeInteger(row.templateSeat)||row.templateSeat!<0||row.templateSeat!>=slot.headcount))return "Responsibility headcount is already covered.";
   if(!previous&&row.templateSeat!>=slot.headcount&&row.templateSeat!==nextTemplateSeat(priorAssignments.filter(prior=>prior.templateWeekId===snapshot.id&&prior.templateSlotId===slot.id&&prior.date===row.date)))return "Add the next available canonical position.";
   const canonical=templateSlotAssignment(state,snapshot.id,slot.id,row.date,row.templateSeat!,row.personId!);
   const person=state.people.find(person=>person.id===row.personId);

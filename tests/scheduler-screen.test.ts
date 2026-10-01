@@ -2,17 +2,55 @@ import React,{createElement} from "react";
 import {act,create,type ReactTestRenderer} from "react-test-renderer";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import SchedulePage from "@/app/tools/schedule/page";
+import {saveResponsibilityDefinition} from "@/domain/schedule-responsibility-definitions";
 import {operatingWeek} from "@/domain/schedule-responsibilities";
-const mocks=vi.hoisted(()=>({assign:vi.fn(),times:vi.fn(),add:vi.fn(),batch:vi.fn(),publish:vi.fn(),update:vi.fn(),remove:vi.fn(),permissions:"ALL" as string|string[],rows:[] as any[],publications:{} as Record<string,any>,weeks:[] as any[]}));
+const mocks=vi.hoisted(()=>({saveDefinition:vi.fn(),definitions:[] as any[],assign:vi.fn(),times:vi.fn(),add:vi.fn(),batch:vi.fn(),publish:vi.fn(),update:vi.fn(),remove:vi.fn(),permissions:"ALL" as string|string[],rows:[] as any[],publications:{} as Record<string,any>,weeks:[] as any[]}));
 vi.mock("@/components/ToolsNav",()=>({ToolsNav:()=>null}));
 vi.mock("@/components/Primitives",()=>({PageHeader:()=>null}));
 vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:{permissions:mocks.permissions,properties:["8335835769864192"]},user:{displayName:"Test"}})}));
-vi.mock("@/components/ToolsRuntime",()=>({useToolsRuntime:()=>({state:{scheduleAssignments:mocks.rows,schedulePublications:mocks.publications,scheduleTemplateWeeks:mocks.weeks,people:[{id:"p1",name:"Real Worker",phone:"",active:true,functions:["Front Desk"],primaryFunction:"Front Desk"},{id:"bar",name:"Bar Worker",phone:"",active:true,functions:["Bar"],primaryFunction:"Bar"}]},sync:{revision:1,status:"SYNCED"},assignResponsibility:mocks.assign,changeResponsibilityTimes:mocks.times,addScheduleAssignment:mocks.add,addScheduleAssignments:mocks.batch,setScheduleWeekStatus:mocks.publish,updateScheduleAssignment:mocks.update,removeScheduleAssignment:mocks.remove})}));
+vi.mock("@/components/ToolsRuntime",()=>({useToolsRuntime:()=>({state:{scheduleResponsibilityDefinitions:mocks.definitions,scheduleAssignments:mocks.rows,schedulePublications:mocks.publications,scheduleTemplateWeeks:mocks.weeks,people:[{id:"p1",name:"Real Worker",phone:"",active:true,functions:["Front Desk"],primaryFunction:"Front Desk"},{id:"bar",name:"Bar Worker",phone:"",active:true,functions:["Bar"],primaryFunction:"Bar"}]},sync:{revision:1,status:"SYNCED"},saveResponsibilityDefinition:mocks.saveDefinition,assignResponsibility:mocks.assign,changeResponsibilityTimes:mocks.times,addScheduleAssignment:mocks.add,addScheduleAssignments:mocks.batch,setScheduleWeekStatus:mocks.publish,updateScheduleAssignment:mocks.update,removeScheduleAssignment:mocks.remove})}));
 let view:ReactTestRenderer;
 const text=(node:any):string=>typeof node==="string"?node:(node?.children??[]).map(text).join("");
 const button=(label:string)=>view.root.findAllByType("button").find(node=>text(node).includes(label))!;
-beforeEach(async()=>{mocks.rows=[];mocks.publications={};mocks.weeks=[];mocks.permissions="ALL";for(const fn of [mocks.assign,mocks.times,mocks.add,mocks.batch,mocks.publish,mocks.update,mocks.remove])fn.mockReset().mockResolvedValue(undefined);vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);vi.useFakeTimers();vi.setSystemTime(new Date("2026-10-01T18:00:00Z"));await act(async()=>{view=create(createElement(SchedulePage))});});
+beforeEach(async()=>{mocks.rows=[];mocks.definitions=[];mocks.publications={};mocks.weeks=[];mocks.permissions="ALL";for(const fn of [mocks.saveDefinition,mocks.assign,mocks.times,mocks.add,mocks.batch,mocks.publish,mocks.update,mocks.remove])fn.mockReset().mockResolvedValue(undefined);vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);vi.useFakeTimers();vi.setSystemTime(new Date("2026-10-01T18:00:00Z"));await act(async()=>{view=create(createElement(SchedulePage))});});
 afterEach(async()=>{await act(async()=>view.unmount());vi.useRealTimers();vi.unstubAllGlobals()});
+it("an empty department offers minimal setup; one Save shows its OPEN column in the effective week and after reload",async()=>{
+ await act(async()=>button("Bar").props.onClick());
+ expect(button("+ Add responsibility")).toBeTruthy();await act(async()=>button("+ Add responsibility").props.onClick());
+ expect(view.root.findAllByType("select")).toHaveLength(0);expect(text(view.root)).not.toMatch(/Headcount|Apply|Reapply|Version/);
+ for(const [label,value] of [["Responsibility name","Real operating definition"],["Responsibility start","18:00"],["Responsibility end","23:00"]])await act(async()=>view.root.findByProps({"aria-label":label}).props.onChange({target:{value}}));
+ expect(view.root.findByProps({"aria-label":"Responsibility effective from"}).props.value).toBe("2026-10-05");
+ mocks.saveDefinition.mockImplementation(async input=>{const next=saveResponsibilityDefinition({scheduleAssignments:mocks.rows,scheduleTemplateWeeks:mocks.weeks,schedulePublications:mocks.publications,scheduleResponsibilityDefinitions:mocks.definitions} as any,input,()=>"RSP-ui");mocks.definitions=JSON.parse(JSON.stringify(next.scheduleResponsibilityDefinitions));mocks.weeks=next.scheduleTemplateWeeks??[];});
+ await act(async()=>view.root.findByType("form").props.onSubmit({preventDefault(){}}));
+ expect(mocks.saveDefinition).toHaveBeenCalledTimes(1);expect(text(view.root)).toMatch(/Real operating definition saved · from 2026-10-05/);
+ expect(view.root.findAllByProps({"aria-label":"Assign Real operating definition 2026-10-05"})).toHaveLength(1);expect(view.root.findAllByProps({className:"responsibility-open"})).toHaveLength(7);
+ await act(async()=>view.root.findByProps({"aria-label":"Assign Real operating definition 2026-10-05"}).props.onClick());await act(async()=>view.root.findByProps({"aria-label":"Real operating definition 2026-10-05 person"}).props.onChange({target:{value:"bar"}}));
+ expect(mocks.assign).toHaveBeenCalledWith("2026-10-05","RSP-ui","2026-10-05","bar",undefined);expect(mocks.publish).not.toHaveBeenCalled();
+ await act(async()=>{view.unmount();view=create(createElement(SchedulePage))});await act(async()=>button("Next →").props.onClick());await act(async()=>button("Bar").props.onClick());
+ expect(view.root.findAllByProps({"aria-label":"Assign Real operating definition 2026-10-05"})).toHaveLength(1);
+});
+it("recurring setup uses separate permission from assignment editing and is hidden from ordinary staff",async()=>{
+ mocks.permissions=["TOOLS_SCHEDULE","SHIFT_EDIT","SHIFT_CREATE","SHIFT_ASSIGN"];await act(async()=>view.update(createElement(SchedulePage)));await act(async()=>button("Bar").props.onClick());
+ expect(button("+ Add responsibility")).toBeUndefined();expect(button("+ One-day responsibility")).toBeTruthy();
+ mocks.permissions=["TOOLS_SCHEDULE"];await act(async()=>view.update(createElement(SchedulePage)));expect(view.root.findAllByProps({"aria-label":"Responsibility setup"})).toHaveLength(0);
+ mocks.permissions=["TOOLS_SCHEDULE","SCHEDULE_TEMPLATE_MANAGE"];await act(async()=>view.update(createElement(SchedulePage)));expect(button("+ Add responsibility")).toBeTruthy();expect(button("+ One-day responsibility")).toBeUndefined();
+});
+it("Front Desk Edit and Deactivate share a simple effective-date form without changing approved times on open",async()=>{
+ await act(async()=>button("Front Desk").props.onClick());await act(async()=>button("Edit responsibilities").props.onClick());await act(async()=>button("Edit FD Staff AM").props.onClick());
+ expect(view.root.findByProps({"aria-label":"Responsibility start"}).props.value).toBe("07:00");expect(view.root.findByProps({"aria-label":"Responsibility end"}).props.value).toBe("14:00");expect(mocks.saveDefinition).not.toHaveBeenCalled();
+ await act(async()=>button("Cancel").props.onClick());await act(async()=>button("Edit responsibilities").props.onClick());await act(async()=>button("Deactivate FD Staff AM").props.onClick());await act(async()=>view.root.findByType("form").props.onSubmit({preventDefault(){}}));
+ expect(mocks.saveDefinition).toHaveBeenCalledWith(expect.objectContaining({responsibilityId:"FD-STAFF-AM",expectedRevision:1,active:false,effectiveFrom:"2026-10-05"}));
+});
+it("failed configuration persists visibly with the entered form intact and no success claim",async()=>{
+ await act(async()=>button("Bar").props.onClick());await act(async()=>button("+ Add responsibility").props.onClick());
+ mocks.saveDefinition.mockRejectedValueOnce(new Error("Conflict: refresh before saving"));await act(async()=>view.root.findByType("form").props.onSubmit({preventDefault(){}}));
+ expect(view.root.findByType("form")).toBeTruthy();expect(view.root.findAllByProps({role:"alert"}).map(text).join(" ")).toMatch(/Not saved · Conflict/);expect(view.root.findAllByProps({role:"status"})).toHaveLength(0);
+});
+it("one-day setup has a date and no weekday recurrence, then saves once",async()=>{
+ await act(async()=>button("Bar").props.onClick());await act(async()=>button("+ One-day responsibility").props.onClick());expect(view.root.findAllByType("fieldset")).toHaveLength(0);
+ for(const [label,value] of [["Responsibility name","One day only"],["Responsibility start","22:00"],["Responsibility end","06:00"]])await act(async()=>view.root.findByProps({"aria-label":label}).props.onChange({target:{value}}));
+ await act(async()=>view.root.findByType("form").props.onSubmit({preventDefault(){}}));expect(mocks.saveDefinition).toHaveBeenCalledWith(expect.objectContaining({oneDay:true,effectiveFrom:"2026-10-01",name:"One day only"}));expect(mocks.publish).not.toHaveBeenCalled();
+});
 it("opens one board with the four correct responsibilities and no template administration",()=>{expect(view.root.findAllByType("table")).toHaveLength(1);expect(text(view.root)).toMatch(/FD Staff AM07:00–14:00.*FD Volunteer AM11:00–16:00.*FD Staff PM14:00–21:00.*FD Volunteer PM16:00–21:00/);expect(text(view.root)).not.toMatch(/Apply template|Reapply|Duplicate template|Archive template|Custom & other shifts/);expect(view.root.findAllByProps({role:"alert"})).toHaveLength(0);expect(view.root.findAllByProps({className:"responsibility-open"})).toHaveLength(28);});
 it("choosing a real person immediately calls the canonical assignment command with no Save",async()=>{await act(async()=>view.root.findByProps({"aria-label":"Assign FD Volunteer AM 2026-10-02"}).props.onClick());const select=view.root.findByProps({"aria-label":"FD Volunteer AM 2026-10-02 person"});expect(select.findAllByType("option").find(row=>row.props.value==="p1")!.props.disabled).toBe(false);expect(select.findAllByType("option").find(row=>row.props.value==="bar")!.props.disabled).toBe(true);await act(async()=>select.props.onChange({target:{value:"p1"}}));expect(mocks.assign).toHaveBeenCalledWith("2026-09-28","FD-VOLUNTEER-AM","2026-10-02","p1",undefined);expect(view.root.findAllByProps({role:"status"}).map(text).join(" ")).toMatch(/saved to the shared schedule/);expect(button("Save")).toBeUndefined();expect(mocks.publish).not.toHaveBeenCalled();});
 it("keeps failed persistence visible and does not claim success",async()=>{mocks.assign.mockRejectedValueOnce(new Error("Overlap: nothing saved"));await act(async()=>view.root.findByProps({"aria-label":"Assign FD Staff AM 2026-10-02"}).props.onClick());await act(async()=>view.root.findByProps({"aria-label":"FD Staff AM 2026-10-02 person"}).props.onChange({target:{value:"p1"}}));expect(view.root.findAllByProps({role:"alert"}).map(text).join(" ")).toMatch(/Not saved.*Overlap/);expect(view.root.findAllByProps({role:"status"})).toHaveLength(0);});
