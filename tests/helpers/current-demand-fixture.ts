@@ -1,0 +1,5 @@
+import type {Requirement} from '@/domain/requirement';
+import type {RequirementCurrentContext} from '@/domain/requirement-current-demand';
+const date='2026-10-01',at='2026-10-01T16:00:00Z';
+export const row=(ref:string,patch:Partial<Requirement>={}):Requirement=>({id:ref,key:`K:${ref}`,propertyId:'8335835769864192',source:'CLOUDBEDS',sourceRef:ref,subjectType:'ROOM',subjectId:'U1',roomId:'room-1',observation:'Original observed condition',requiredOutcome:'Original required outcome',priority:'NORMAL',status:'OPEN',ownerFunction:'Cleaning',policy:{source:'SOURCE_TRUTH',evidencePolicy:[],verificationPolicy:'INDEPENDENT',independentVerification:true,deadlinePolicy:'NONE',escalationPolicy:[]},evidenceIds:['retained-evidence'],createdAt:'2026-09-25T13:00:00Z',updatedAt:'2026-09-25T13:00:00Z',...patch});
+export const context=(patch:Partial<RequirementCurrentContext>={}):RequirementCurrentContext=>({operatingDate:date,at,guestCases:[],source:{propertyId:'8335835769864192',operatingDate:date,serviceDate:date,refreshedAt:at,freshness:'LIVE',authoritative:true,complete:true,currentSourceRefs:new Set(),currentStayoverRefs:new Set()},...patch});

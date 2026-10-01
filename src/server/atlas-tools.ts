@@ -1,7 +1,10 @@
 import {scheduleTouchesDate} from "@/domain/schedule-roster";
+import {planCurrentRequirementDemand} from "@/domain/requirement-current-demand";
+import type {Requirement} from "@/domain/requirement";
 import {apapacho} from "@/config/properties/apapacho";
 import {getSharedDocument} from "@/server/house-store";
 import {getRetainedControlQueue} from "@/server/control-engine";
+import {getCurrentRequirementPopulation} from "@/server/current-requirement-demand";
 import {getDeeperHouseReadModel} from "@/server/deeper-house";
 import {getRevenueStrategyReadModel} from "@/server/revenue-strategy";
 import {getRequirementById,listAllRequirements,listOperationalEvents} from "@/server/binding-store";
@@ -15,6 +18,10 @@ const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const object=(value:unknown)=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,any>:{};
 const clean=(value:unknown)=>String(value||"").trim();
 const capped=(value:unknown,limit=80)=>Array.isArray(value)?value.slice(0,limit):[];
+function currentRelevance(requirement:Requirement,population:Awaited<ReturnType<typeof getCurrentRequirementPopulation>>){
+ const decision=population.decisions.find(row=>row.requirement.id===requirement.id)||planCurrentRequirementDemand([...population.current,requirement],population.context).decisions.find(row=>row.requirement.id===requirement.id)!;
+ return{disposition:decision.disposition,classification:decision.classification,category:decision.category,reasonCode:decision.reasonCode,reason:decision.reason,actionable:decision.actionable};
+}
 
 export const atlasToolDefinitions=[
   {type:"function",name:"get_accommodation_performance",description:"Read the same canonical Cloudbeds filtered report as Overview and Financial Reports for a current or completed YYYY-MM-DD date range. Distinguishes Dorm ABR, Dorm Occupancy, Private ADR and Private Occupancy. Blended property ADR is not Dorm ABR. Includes freshness and incomplete facts. Does not change forecasts or no-show treatment.",parameters:{type:"object",properties:{start_date:{type:"string"},end_date:{type:"string"}},required:["start_date","end_date"],additionalProperties:false},strict:true},
@@ -96,17 +103,17 @@ export async function executeAtlasTool(name:string,args:Record<string,unknown>,o
     return proposePhysicsLearningCandidateFromAtlas(args,context.learningCandidate);
   }
   if(name==="get_house_state"){
-    const runtime=object((await getSharedDocument("house"))?.state);const rooms=object(runtime.rooms);const roomCounts=Object.values(rooms).reduce<Record<string,number>>((acc,value)=>{const key=clean(value)||"UNKNOWN";acc[key]=(acc[key]||0)+1;return acc},{});
-    return{property:{id:PROPERTY_ID,name:apapacho.name,bedCount:apapacho.bedCount,privateRoomCount:apapacho.privateRoomCount},operatingDate:runtime.operatingDate||null,roomCounts,exceptions:capped(runtime.exceptions).filter((row:any)=>row?.status!=="RESOLVED"),guestCases:capped(runtime.guestCases).filter((row:any)=>row?.status!=="RESOLVED"),handovers:capped(runtime.handovers,10),runtimeTasks:capped(runtime.tasks).filter((row:any)=>!row?.status||!["VERIFIED"].includes(row.status))};
+    const runtime=object((await getSharedDocument("house"))?.state),population=await getCurrentRequirementPopulation({runtime}),currentIds=new Set(population.current.map(row=>row.id)),currentCaseIds=new Set(population.current.flatMap(row=>row.guestCaseId?[row.guestCaseId]:[]));const rooms=object(runtime.rooms);const roomCounts=Object.values(rooms).reduce<Record<string,number>>((acc,value)=>{const key=clean(value)||"UNKNOWN";acc[key]=(acc[key]||0)+1;return acc},{});
+    return{property:{id:PROPERTY_ID,name:apapacho.name,bedCount:apapacho.bedCount,privateRoomCount:apapacho.privateRoomCount},operatingDate:runtime.operatingDate||null,roomCounts,exceptions:capped(runtime.exceptions).filter((row:any)=>row?.status!=="RESOLVED"),guestCases:capped((Array.isArray(runtime.guestCases)?runtime.guestCases:[]).filter((row:any)=>row?.status!=="RESOLVED"&&(!/^FD-AUTO-(NOSHOW|LATE|MOVE)-/.test(row.id)||currentCaseIds.has(row.id)))),handovers:capped(runtime.handovers,10),currentRelevance:{status:population.sourceEstablished?"ESTABLISHED":"INCOMPLETE",uncertain:population.uncertain.length},runtimeTasks:capped((Array.isArray(runtime.tasks)?runtime.tasks:[]).filter((row:any)=>(!row?.status||!["VERIFIED"].includes(row.status))&&(row?.source!=="REQUIREMENT"||currentIds.has(row.requirementId))))};
   }
-  if(name==="get_deeper_house"){const model=await getDeeperHouseReadModel();return{asOf:model.asOf,metrics:model.metrics,understands:model.understands,doing:model.doing,changes:model.changes,patterns:model.patterns,requirements:model.requirements.slice(0,30)};}
+  if(name==="get_deeper_house"){const model=await getDeeperHouseReadModel();return{asOf:model.asOf,currentRelevance:model.currentRelevance,metrics:model.metrics,understands:model.understands,doing:model.doing,changes:model.changes,patterns:model.patterns,requirements:model.requirements.slice(0,30)};}
   if(name==="get_three_s"){
     const model=await getThreeSOverview();
     return{senses:model.senses,signals:model.signals,standards:model.standards,signalRequirements:model.signalRequirements};
   }
   if(name==="get_active_requirements")return getRetainedControlQueue();
   if(name==="get_requirement"){
-    const id=clean(args.id),requirement=await getRequirementById(id);return{requirement,events:requirement?await listOperationalEvents({requirementId:id,limit:60}):[]};
+    const id=clean(args.id),requirement=await getRequirementById(id);const population=requirement?await getCurrentRequirementPopulation():null;return{requirement,currentRelevance:requirement&&population?currentRelevance(requirement,population):null,events:requirement?await listOperationalEvents({requirementId:id,limit:60}):[]};
   }
   if(name==="get_standard"){
     const query=clean(args.query).toLowerCase();
@@ -116,10 +123,10 @@ export async function executeAtlasTool(name:string,args:Record<string,unknown>,o
     return{enduringStandards:enduring.slice(0,20),configuredStandards:configured.slice(0,20)};
   }
   if(name==="get_room"){
-    const raw=clean(args.room_id),roomId=raw.startsWith("room-")?raw:`room-${raw.replace(/^0+/,"")}`;const runtime=object((await getSharedDocument("house"))?.state);const config=apapacho.rooms.find(row=>row.id===roomId)||null;const requirements=(await listAllRequirements({propertyId:PROPERTY_ID,activeOnly:true})).filter(row=>row.roomId===roomId||row.subjectId===roomId);return{roomId,config,state:object(runtime.rooms)[roomId]||"UNKNOWN",control:object(runtime.roomControls)[roomId]||null,requirements,events:await listOperationalEvents({entityType:"ROOM",entityId:roomId,limit:40})};
+    const raw=clean(args.room_id),roomId=raw.startsWith("room-")?raw:`room-${raw.replace(/^0+/,"")}`;const runtime=object((await getSharedDocument("house"))?.state);const config=apapacho.rooms.find(row=>row.id===roomId)||null;const requirements=(await getCurrentRequirementPopulation()).current.filter(row=>row.roomId===roomId||row.subjectId===roomId);return{roomId,config,state:object(runtime.rooms)[roomId]||"UNKNOWN",control:object(runtime.roomControls)[roomId]||null,requirements,events:await listOperationalEvents({entityType:"ROOM",entityId:roomId,limit:40})};
   }
   if(name==="get_guest_case"){
-    const id=clean(args.id),runtime=object((await getSharedDocument("house"))?.state);const guestCase=capped(runtime.guestCases,500).find((row:any)=>row?.id===id)||null;const requirements=(await listAllRequirements({propertyId:PROPERTY_ID})).filter(row=>row.guestCaseId===id||row.subjectId===id);return{guestCase,requirements,events:await listOperationalEvents({entityId:id,limit:40})};
+    const id=clean(args.id),runtime=object((await getSharedDocument("house"))?.state);const guestCase=capped(runtime.guestCases,500).find((row:any)=>row?.id===id)||null;const requirements=(await listAllRequirements({propertyId:PROPERTY_ID})).filter(row=>row.guestCaseId===id||row.subjectId===id);const population=await getCurrentRequirementPopulation({runtime});return{guestCase,requirements,requirementRelevance:requirements.map(row=>({id:row.id,...currentRelevance(row,population)})),events:await listOperationalEvents({entityId:id,limit:40})};
   }
   if(name==="get_person"){
     const query=clean(args.query).toLowerCase(),tools=object((await getSharedDocument("tools"))?.state);const people=capped(tools.people,500).filter((row:any)=>clean(row?.id).toLowerCase()===query||clean(row?.name||row?.displayName).toLowerCase().includes(query));const ids=new Set(people.map((row:any)=>row.id));const assignments=capped(tools.scheduleAssignments,2000).filter((row:any)=>ids.has(row?.personId)&&row?.status==="PUBLISHED");return{people:people.slice(0,20),publishedAssignments:assignments.slice(-80)};

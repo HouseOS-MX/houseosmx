@@ -1,8 +1,9 @@
 import {activeRequirement,type Requirement} from "@/domain/requirement";
 import type {ControlQueue,ControlQueueItem} from "@/server/control-engine";
 import {getRetainedControlQueue} from "@/server/control-engine";
-import {listAllRequirements,listOperationalEvents,type OperationalEvent} from "@/server/binding-store";
+import {listRequirements,listOperationalEvents,type OperationalEvent} from "@/server/binding-store";
 import {getSharedDocument} from "@/server/house-store";
+import {getCurrentRequirementPopulation} from '@/server/current-requirement-demand';
 import {buildGuestConsequenceVerificationQueue,type GuestConsequenceQueueItem} from "@/domain/guest-consequence-verification";
 import type {RuntimeState} from "@/domain/types";
 import type {ToolsState} from "@/domain/tools";
@@ -88,16 +89,16 @@ function learningPatterns(history:Requirement[]):DeeperHousePattern[]{
   return [...buckets.values()].filter(bucket=>bucket.count>1||bucket.rejected>0).sort((a,b)=>b.rejected-a.rejected||b.count-a.count).slice(0,6).map(bucket=>({
     id:bucket.id,count:bucket.count,href:bucket.requirementId?hrefFor(bucket.requirementId):undefined,
     title:bucket.unbound?`${bucket.count} retained Requirements share this policy gap`:bucket.sourceTruth?`${bucket.label} produced ${bucket.count} retained Requirements`:`${bucket.label} has governed ${bucket.count} retained Requirements`,
-    detail:bucket.unbound?`${bucket.label}. This is an observed history count, not an automatic escalation threshold.`:`${bucket.active} active · ${bucket.verified} verified${bucket.rejected?` · ${bucket.rejected} currently rejected`:""}. House OS is surfacing the repetition without inventing a performance threshold.`,
+    detail:bucket.unbound?`${bucket.label}. This is an observed history count, not an automatic escalation threshold.`:`${bucket.active} stored non-terminal · ${bucket.verified} verified${bucket.rejected?` · ${bucket.rejected} rejected in this history sample`:""}. House OS is surfacing the repetition without inventing a performance threshold.`,
   }));
 }
 
-export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement[],events:OperationalEvent[],runtime:Partial<RuntimeState>={},tools:Partial<ToolsState>={}):DeeperHouseReadModel{
-  const requirementMap=new Map(history.map(requirement=>[requirement.id,requirement]));
+export function buildDeeperHouseReadModel(queue:ControlQueue,history:Requirement[],events:OperationalEvent[],runtime:Partial<RuntimeState>={},tools:Partial<ToolsState>={},currentRequirements:Requirement[]=[]):DeeperHouseReadModel{
+  const requirementMap=new Map([...history,...currentRequirements].map(requirement=>[requirement.id,requirement]));
   const atRisk=queue.items.filter(item=>item.priority==="CRITICAL"||item.priority==="HIGH"||item.escalation.level!=="NONE"||item.status==="REJECTED").length;
   const requirements=queue.items.slice(0,40);
-  const names=new Map((tools.people||[]).map(person=>[person.id,person.name])),guestConsequence=buildGuestConsequenceVerificationQueue({requirements:history.filter(activeRequirement),guestCases:runtime.guestCases||[],tasks:runtime.tasks||[]});
-  return{ok:true,asOf:new Date().toISOString(),metrics:{needsAttention:queue.items.length,atRisk,awaitingVerification:queue.items.filter(item=>item.status==="WAITING_VERIFICATION").length,withoutStandard:queue.items.filter(item=>item.policySource==="LEGACY_UNBOUND").length},understands:queue.items.slice(0,6).map(item=>understanding(item,requirementMap.get(item.requirementId))),doing:executionSummary(queue),changes:events.slice(0,10).map(event=>changeFor(event,requirementMap)),patterns:learningPatterns(history),requirementPopulation:{status:"COMPLETE",total:queue.items.length,visible:requirements.length},requirements,guestConsequenceVerification:{counts:guestConsequence.counts,items:guestConsequence.items.slice(0,40).map(item=>({...item,ownerName:item.ownerPersonId?names.get(item.ownerPersonId)||item.ownerPersonId:"UNASSIGNED"}))}};
+  const names=new Map((tools.people||[]).map(person=>[person.id,person.name])),guestConsequence=buildGuestConsequenceVerificationQueue({requirements:[...requirementMap.values()].filter(row=>queue.items.some(item=>item.requirementId===row.id)),guestCases:runtime.guestCases||[],tasks:runtime.tasks||[]});
+  return{ok:true,asOf:new Date().toISOString(),metrics:{needsAttention:queue.items.filter(item=>item.actionableNow!==false).length,atRisk,awaitingVerification:queue.items.filter(item=>item.status==="WAITING_VERIFICATION").length,withoutStandard:queue.items.filter(item=>item.policySource==="LEGACY_UNBOUND").length},understands:queue.items.slice(0,6).map(item=>understanding(item,requirementMap.get(item.requirementId))),doing:executionSummary(queue),changes:events.slice(0,10).map(event=>changeFor(event,requirementMap)),patterns:learningPatterns(history),requirementPopulation:{status:"COMPLETE",total:queue.items.length,visible:requirements.length},requirements,guestConsequenceVerification:{counts:guestConsequence.counts,items:guestConsequence.items.slice(0,40).map(item=>({...item,ownerName:item.ownerPersonId?names.get(item.ownerPersonId)||item.ownerPersonId:"UNASSIGNED"}))}};
 }
 
 export async function getDeeperHouseReadModel(){
@@ -105,8 +106,10 @@ export async function getDeeperHouseReadModel(){
   // state even when a live source or reconciliation pass is temporarily down.
   // Reconciliation remains the job of the Requirement engine; this page reads
   // the Requirements and Operational Events already committed to history.
-  const historyPromise=listAllRequirements({propertyId:PROPERTY_ID,activeOnly:false});
-  const [queue,history,events,house,tools]=await Promise.all([getRetainedControlQueue({requirements:historyPromise.then(rows=>rows.filter(activeRequirement))}),historyPromise,listOperationalEvents({limit:40}),getSharedDocument("house"),getSharedDocument("tools")]);
-  return buildDeeperHouseReadModel(queue,history,events,(house?.state||{}) as Partial<RuntimeState>,(tools?.state||{}) as Partial<ToolsState>);
+  const historyPromise=listRequirements({propertyId:PROPERTY_ID,activeOnly:false,limit:200});
+  const populationPromise=getCurrentRequirementPopulation();
+  const [queue,history,events,house,tools,population]=await Promise.all([populationPromise.then(population=>getRetainedControlQueue({population})),historyPromise,listOperationalEvents({limit:40}),getSharedDocument("house"),getSharedDocument("tools"),populationPromise]);
+  const model=buildDeeperHouseReadModel(queue,history,events,(house?.state||{}) as Partial<RuntimeState>,(tools?.state||{}) as Partial<ToolsState>,population.current);
+  return {...model,currentRelevance:{status:population.sourceEstablished?'ESTABLISHED' as const:'INCOMPLETE' as const,uncertain:population.uncertain.length},patterns:model.patterns.map(row=>({...row,title:`Recent retained history · ${row.title}`,detail:`Recent retained history sample (up to 200 records). ${row.detail}`})),historyCoverage:{scope:"RECENT" as const,limit:200}};
 }
 

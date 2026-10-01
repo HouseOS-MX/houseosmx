@@ -1,4 +1,5 @@
 import {randomUUID} from "node:crypto";
+import {getCurrentRequirementPopulation} from '@/server/current-requirement-demand';
 import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import {withApprovedW35Definitions} from "@/config/operations/stayover-bathroom";
 import {validateTurnoverDefect,type TurnoverDefectClass,type TurnoverDefectImpact} from "@/domain/housekeeping-defects";
@@ -103,7 +104,7 @@ export async function openManualStayoverRequirement(input:{sourceRef:string;acto
  const source=snapshot.sources.find(row=>row.sourceRef===input.sourceRef);if(!source)throw new Error("Current Cloudbeds stayover source not found. Refresh before acting.");
  const roomId=source.houseRoomId;if(source.mappingConfidence==="UNMAPPED"||!roomId)throw new Error(`Cloudbeds unit ${source.roomName} is not mapped to an exact House OS physical room. Front Desk reconciliation is required before Cleaning work.`);
  const candidate=stayoverRequirementCandidates(source,tools).find(row=>row.policy.standardId==="std-stayover-clean"&&row.policy.standardVersion===2);if(!candidate)throw new Error("This stayover is not eligible under the published daily operating rule.");
- const requirements=await listAllRequirements({propertyId:PROPERTY_ID});if(housekeepingGovernanceMigrationPending(candidate,requirements))throw new Error("The published stayover policy is awaiting its approved governance migration. No duplicate Requirement was created.");
+ const requirements=await listAllRequirements({propertyId:PROPERTY_ID,activeOnly:true});if(housekeepingGovernanceMigrationPending(candidate,requirements))throw new Error("The published stayover policy is awaiting its approved governance migration. No duplicate Requirement was created.");
  const existing=await getRequirementByKey(candidate.key);const requirement=existing||await upsertRequirement(candidate);
  if(!existing)await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:"STAYOVER_REQUIREMENT_OPENED",source:"HOUSE_OS",sourceRef:source.sourceRef,entityType:"ROOM",entityId:requirement.subjectId,requirementId:requirement.id,actor:input.actor.name,correlationId:requirement.key,payload:{publishedDailyCadence:true,guestName:source.guestName,roomName:source.roomName,housekeepingCondition:source.housekeepingCondition}});
  return{requirement,source};
@@ -166,4 +167,4 @@ export async function verifyStayoverCondition(input:{requirementId:string;note:s
  return saved;
 }
 
-export async function activeW35Requirements(){await ensureApprovedW35Definitions();return(await listAllRequirements({propertyId:PROPERTY_ID,activeOnly:true})).filter(row=>["std-bathroom","std-stayover-clean"].includes(row.policy.standardId||""));}
+export async function activeW35Requirements(){await ensureApprovedW35Definitions();return(await getCurrentRequirementPopulation()).current.filter(row=>["std-bathroom","std-stayover-clean"].includes(row.policy.standardId||""));}

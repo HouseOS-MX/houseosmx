@@ -1,0 +1,131 @@
+import {lifecyclePolicyFor,requirementServiceDate} from './requirement-lifecycle-policy';
+import {activeRequirement,type Requirement} from './requirement';
+import {applyRequirementLifecycle,type RequirementLifecycleControl} from './requirement-lifecycle';
+import type {GuestCase,TaskInstance} from './types';
+import {routineLateCheckoutRequirementRetirement,LATE_CHECKOUT_STANDARD_ID} from './late-checkout-workflow';
+
+export type RequirementSourceEvidence={
+ propertyId:string; operatingDate:string; serviceDate:string; refreshedAt:string;
+ freshness:'LIVE'|'STALE'|'UNAVAILABLE'|'PARTIAL'|'UNKNOWN'; complete:boolean; authoritative:boolean;
+ currentSourceRefs:ReadonlySet<string>; currentStayoverRefs:ReadonlySet<string>;
+ /** A confirmed new departure/move, rather than a newly dated vacant-dirty row. */
+ turnoverSuccessorRefs?:ReadonlySet<string>;
+};
+export type RequirementCurrentContext={
+ operatingDate:string|null; source:RequirementSourceEvidence|null; guestCases:GuestCase[];
+ controls?:Record<string,RequirementLifecycleControl>; at?:string;
+ tasks?:TaskInstance[]; rooms?:Record<string,string>;
+ linkedRequirements?:Requirement[];
+};
+export type RequirementRelevance={requirement:Requirement;category:string;disposition:'CURRENT'|'HISTORICAL'|'UNCERTAIN'|'HISTORY'|'SCHEDULED';reason:string;reasonCode:string;classification:'CLASSIFIED'|'UNKNOWN / NEEDS POLICY';policyId:string;actionable:boolean};
+const datePattern=/^\d{4}-\d{2}-\d{2}$/;
+const physicalUnit=(ref:string)=>/^turnover-\d{4}-\d{2}-\d{2}-(.+?)(?::move:|$)/.exec(ref)?.[1]??null;
+
+export const requirementLifecycleCategory=(row:Requirement)=>lifecyclePolicyFor(row).id;
+
+/** Due/current execution is distinct from retained future scheduling or waiting
+ * for a prerequisite. No history or elapsed-time heuristic is used here. */
+export function requirementNeedsAttention(row:Requirement,context:Pick<RequirementCurrentContext,'operatingDate'|'controls'|'at'>={operatingDate:null}){
+ if(!activeRequirement(row)||row.policy.creationIssue)return false;
+ if(row.status==='WAITING_DEPENDENCY')return false;
+ if(row.status==='DEFERRED'){
+  const scheduled=context.controls?.[row.id]?.deferral?.scheduledAt;
+  return Boolean(scheduled&&Date.parse(scheduled)<=Date.parse(context.at||new Date().toISOString()));
+ }
+ const future=/^future-occupancy:(\d{4}-\d{2}-\d{2})$/.exec(row.sourceRef)?.[1]
+  ||/^stayover:[^:]+:[^:]+:(\d{4}-\d{2}-\d{2})$/.exec(row.sourceRef)?.[1]
+  ||/^(?:turnover|arrival-ready|departure-reconcile|occupancy-reconcile)-(\d{4}-\d{2}-\d{2})-/.exec(row.sourceRef)?.[1]
+  ||/^guest-data-completeness:(\d{4}-\d{2}-\d{2})$/.exec(row.sourceRef)?.[1];
+ return !(future&&context.operatingDate&&future>context.operatingDate);
+}
+
+export function requirementSourceEstablished(context:RequirementCurrentContext,propertyId:string){
+ const source=context.source;
+ return Boolean(source&&source.propertyId===propertyId&&source.freshness==='LIVE'&&source.authoritative&&source.complete
+  &&context.operatingDate&&datePattern.test(context.operatingDate)&&source.serviceDate===context.operatingDate&&source.operatingDate===context.operatingDate);
+}
+
+function humanProtection(row:Requirement,context:RequirementCurrentContext){
+ const control=context.controls?.[row.id];
+ return Boolean(row.policy.creationIssue||control?.block||control?.dispute||control?.deferral||control?.dependencyIds?.length
+  ||['BLOCKED','DISPUTED','DEFERRED','WAITING_DEPENDENCY'].includes(row.status));
+}
+
+/** One canonical source/lifecycle decision for stored active work and every
+ * current consumer. HISTORICAL never means that work was completed or verified. */
+export function planCurrentRequirementDemand(rows:Requirement[],context:RequirementCurrentContext){
+ const cases=new Map(context.guestCases.map(row=>[row.id,row]));
+ const byId=new Map([...rows,...(context.linkedRequirements||[])].map(row=>[row.id,row]));
+ const physicalSuccessors=new Map<string,string[]>();
+ for(const row of rows){const unit=physicalUnit(row.sourceRef);if(row.source==='CLOUDBEDS'&&unit&&context.source?.turnoverSuccessorRefs?.has(row.sourceRef)){
+  const refs=physicalSuccessors.get(unit)||[];refs.push(row.sourceRef);physicalSuccessors.set(unit,refs);
+ }}
+ const decisions=rows.map(stored=>{
+  const row=applyRequirementLifecycle(stored,context.controls?.[stored.id]),category=requirementLifecycleCategory(row);
+  const result=(disposition:RequirementRelevance['disposition'],reason:string,reasonCode=disposition==='HISTORY'?'TERMINAL':disposition==='HISTORICAL'?'SERVICE_WINDOW_COMPLETE':category==='UNKNOWN_LIFECYCLE_POLICY'?'UNKNOWN_LIFECYCLE_POLICY':['IN_PROGRESS','WAITING_VERIFICATION','REJECTED'].includes(row.status)?'AWAITING_VERIFICATION':['MAINTENANCE','PAYMENT_CONSEQUENCE','INVENTORY_CONSEQUENCE','ROOM_MOVE_PHYSICAL'].includes(category)?'PERSISTENT_CONSEQUENCE':'CURRENT_SERVICE_DATE'):RequirementRelevance=>({requirement:row,category,disposition,reason,reasonCode,policyId:category,classification:category==='UNKNOWN_LIFECYCLE_POLICY'?'UNKNOWN / NEEDS POLICY':'CLASSIFIED',actionable:(disposition==='CURRENT'||disposition==='UNCERTAIN')&&requirementNeedsAttention(row,context)});
+  if(!activeRequirement(row))return result('HISTORY','Canonical terminal lifecycle; history retained.');
+  if(category==='UNKNOWN_LIFECYCLE_POLICY')return result('CURRENT','UNKNOWN / NEEDS POLICY: no registered source/type lifecycle; keep visible.');
+  const futureServiceDate=requirementServiceDate(row);
+  if(futureServiceDate&&context.operatingDate&&futureServiceDate>context.operatingDate&&requirementSourceEstablished(context,row.propertyId)&&!humanProtection(row,context)&&!['IN_PROGRESS','WAITING_EVIDENCE','WAITING_VERIFICATION','REJECTED'].includes(row.status)&&!(row.roomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(context.rooms?.[row.roomId]||''))&&!(context.tasks||[]).some(task=>task.requirementId===row.id&&['IN_PROGRESS','SUBMITTED','REJECTED'].includes(task.status)))return result('SCHEDULED','Future canonical service is retained outside current attention and history.','FUTURE_SERVICE_DATE');
+  if(category==='MAINTENANCE')return result('CURRENT','Explicit unresolved Maintenance consequence remains governed.');
+  if(!['STAYOVER','TURNOVER','ARRIVAL','DEPARTURE','OCCUPANCY_SAFETY','NO_SHOW','LATE_CHECKOUT','ROOM_MOVE_PHYSICAL','DATED_GUEST_DATA'].includes(category))return result('CURRENT','No routine retirement rule applies; preserve the governed obligation.');
+  if(!requirementSourceEstablished(context,row.propertyId))return result('UNCERTAIN','Complete live authoritative source for this House operating date is unavailable; preserve work.','SOURCE_UNAVAILABLE');
+  const source=context.source!;
+  if(['STAYOVER','TURNOVER','ARRIVAL','DEPARTURE'].includes(category)&&(['IN_PROGRESS','WAITING_EVIDENCE','WAITING_VERIFICATION','REJECTED'].includes(row.status)||(context.tasks||[]).some(task=>task.requirementId===row.id&&['IN_PROGRESS','SUBMITTED','REJECTED'].includes(task.status))))return result('CURRENT','Unfinished physical work or independent Front Desk inspection remains current across service dates.','AWAITING_VERIFICATION');
+  if(row.roomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(context.rooms?.[row.roomId]||''))return result('UNCERTAIN','Canonical room block or safety consequence remains current.','ACTIVE_BLOCK');
+  if(row.eventId||row.maintenanceId||!['NO_SHOW','LATE_CHECKOUT'].includes(category)&&(row.relatedRequirementIds||[]).some(id=>!byId.has(id)||activeRequirement(byId.get(id)!)))return result('UNCERTAIN','Attached unresolved or unavailable downstream obligation remains governed.','PERSISTENT_CONSEQUENCE');
+  if(humanProtection(row,context))return result('UNCERTAIN','Explicit human lifecycle control or unresolved provenance needs separate reconciliation.');
+  if(category==='STAYOVER'){
+   const match=/^stayover:[^:]+:[^:]+:(\d{4}-\d{2}-\d{2})$/.exec(row.sourceRef);
+   if(!match)return result('UNCERTAIN','Stayover service-date identity is malformed.');
+   if(match[1]<source.operatingDate)return result('HISTORICAL','Prior daily service obligation replaced by authoritative current-day stayover truth; completion remains unverified.');
+   if(match[1]>source.operatingDate)return result('CURRENT','Future service obligation is retained.');
+   if(source.currentStayoverRefs.has(row.sourceRef))return result('CURRENT','Current source and published stayover conditions still require service.');
+   if(['IN_PROGRESS','WAITING_VERIFICATION','REJECTED'].includes(row.status))return result('UNCERTAIN','Current-day service work has started or awaits inspection; absence alone cannot resolve it.');
+   return result('HISTORICAL','Complete current stay/condition source no longer supports this daily service obligation.');
+  }
+  if(['TURNOVER','ARRIVAL','DEPARTURE','OCCUPANCY_SAFETY'].includes(category)){
+   if(source.currentSourceRefs.has(row.sourceRef))return result('CURRENT','Current authoritative physical/event obligation remains active, including submitted inspection work.');
+   const serviceDate=/^(?:turnover|arrival-ready|departure-reconcile|occupancy-reconcile)-(\d{4}-\d{2}-\d{2})-/.exec(row.sourceRef)?.[1];
+   if(!serviceDate)return result('UNCERTAIN','Operational source identity has no canonical service date.');
+   if(serviceDate>source.operatingDate)return result('CURRENT','Future dated operational obligation is retained.');
+   if(category==='TURNOVER'){
+    const unit=physicalUnit(row.sourceRef),successors=unit?physicalSuccessors.get(unit)||[]:[];
+    if(serviceDate<source.operatingDate&&successors.some(ref=>ref!==row.sourceRef))return result('HISTORICAL','A confirmed new departure/move and canonical turnover cycle on the same physical unit replace this old cycle; independent inspection remains on its successor.');
+    return result('UNCERTAIN','No current physical successor or independent READY verification proves this turnover has moved on.');
+   }
+   if(category==='OCCUPANCY_SAFETY'||serviceDate===source.operatingDate&&['IN_PROGRESS','WAITING_VERIFICATION','REJECTED'].includes(row.status))return result('UNCERTAIN','Unresolved physical safety or current inspection work cannot retire from absence alone.');
+   return result('HISTORICAL','Complete current source proves the dated arrival/departure event is no longer operative; explicit consequences remain separate.');
+  }
+  if(category==='DATED_GUEST_DATA'){
+   const serviceDate=row.sourceRef.slice('guest-data-completeness:'.length);
+   const successor=rows.some(other=>other.propertyId===row.propertyId&&other.source==='SYSTEM'&&other.sourceRef===`guest-data-completeness:${source.operatingDate}`&&!other.policy.creationIssue);
+   if(serviceDate<source.operatingDate&&successor&&row.policy.source==='SOURCE_TRUTH'&&!row.maintenanceId&&!row.eventId&&!row.guestCaseId&&!row.roomId)return result('HISTORICAL','Canonical current-date guest-data control replaces the prior source snapshot.');
+   return result(serviceDate<source.operatingDate?'UNCERTAIN':'CURRENT',serviceDate<source.operatingDate?'Current-date successor is not established or a downstream object needs review.':'Current dated source control.');
+  }
+  const guestCase=cases.get(row.guestCaseId||row.sourceRef);
+  if(!guestCase)return result('UNCERTAIN','Canonical guest case is unavailable.');
+  if((row.policy.guestCaseVersion??0)>(guestCase.lifecycleVersion??0))return result('UNCERTAIN','Guest case version predates the Requirement projection.');
+  const represented=(kind:string)=>rows.some(other=>other.propertyId===row.propertyId&&other.sourceRef===`guest-consequence:${kind}:${guestCase.id}`&&activeRequirement(other));
+  const material=guestCase.containment||guestCase.blockedUnitIds?.length||guestCase.conduct||guestCase.guestOutcome==='NOT_RECOVERED'
+   ||guestCase.followUpStatus==='DUE'||['high','critical'].includes(guestCase.severity)
+   ||guestCase.noShow?.paymentOutcome==='APPROVED_CHARGE_FAILED'&&!represented('payment')||guestCase.noShow?.inventoryOutcome==='HELD'&&!represented('inventory');
+  // A separately represented consequence is evaluated independently, never
+  // closed with its originating event. Missing linked objects are uncertainty.
+  const missingLink=(row.relatedRequirementIds||[]).some(id=>!byId.has(id));
+  if(material||missingLink)return result('UNCERTAIN','An inline material consequence or missing linked object needs explicit current-consequence representation; retain protection.',guestCase.followUpStatus==='DUE'?'FOLLOW_UP_DUE':'PERSISTENT_CONSEQUENCE');
+  if(category==='LATE_CHECKOUT')return result(routineLateCheckoutRequirementRetirement({propertyId:row.propertyId,requirement:row,caseRecord:guestCase,tasks:context.tasks||[],control:context.controls?.[row.id]})?'HISTORICAL':'CURRENT','Existing routine late-checkout resolution rule is preserved.');
+  if(category==='ROOM_MOVE_PHYSICAL')return result('UNCERTAIN','Vacated unit remains blocked until the physical turnover/independent Front Desk verification proves READY.');
+  const observation=guestCase.noShow;
+  if(guestCase.status==='RESOLVED'&&guestCase.followUpStatus==='COMPLETED')return result('HISTORICAL','Canonical no-show event resolved; incomplete historical checklist fields do not create new current demand.');
+  if(!observation||!datePattern.test(observation.checkIn||''))return result('UNCERTAIN','No authoritative no-show arrival-date identity is retained.');
+  const status=observation.sourceStatus.toLowerCase().replace(/\s+/g,'_');
+  const ended=['no_show','no-show','noshow','checked_in','checked_out','cancelled','canceled'].includes(status)
+   ||Boolean(observation.checkOut&&datePattern.test(observation.checkOut)&&observation.checkOut<source.operatingDate);
+  if(observation.checkIn!<source.operatingDate&&ended)return result('HISTORICAL','Prior no-show arrival event is historical under authoritative source/case dates and status; retain original observation and outcome.');
+  return result('CURRENT','Arrival/reservation condition remains actionable or its event has not authoritatively ended.');
+ });
+ return{decisions,unclassified:decisions.filter(row=>row.classification==='UNKNOWN / NEEDS POLICY'),scheduled:decisions.filter(row=>row.disposition==='SCHEDULED').map(row=>row.requirement),current:decisions.filter(row=>row.disposition==='CURRENT'||row.disposition==='UNCERTAIN').map(row=>row.requirement),
+  historical:decisions.filter(row=>row.disposition==='HISTORICAL'),uncertain:decisions.filter(row=>row.disposition==='UNCERTAIN'),
+  attention:decisions.filter(row=>row.actionable).map(row=>row.requirement),history:decisions.filter(row=>row.disposition==='HISTORY'||row.disposition==='HISTORICAL').map(row=>row.requirement)};
+}
