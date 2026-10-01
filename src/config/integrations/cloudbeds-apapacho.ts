@@ -1,5 +1,13 @@
 import {apapacho} from "@/config/properties/apapacho";
 
+// Exact Cloudbeds Room Type labels verified 2026-10-01. The dormant Aquamelon
+// type remains PRIVATE; volunteer accommodation is excluded. New sellable types
+// must be classified here, without weighting by room size.
+export const cloudbedsAccommodationTypeGroups={
+ DORM:["4 bed dorm","6 bed dorm","8 bed dorm"],
+ PRIVATE:["1 PR el aqua melon f1","Double Bed Private Ensuite","Superior Double Bed Private Ensuite"],
+} as const;
+
 export type CloudbedsMappingConfidence="EXACT_ID"|"EXACT_LABEL"|"UNMAPPED";
 export type CloudbedsUnitMapping={
   cloudbedsRoomID:string;

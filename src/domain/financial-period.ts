@@ -52,7 +52,7 @@ export function aggregateFinancialPeriod(facts:DailyFinancialFact[],startDate:st
  const occupancyPct=single?single.rooms.occupancyPct:occupiedRoomNights!==null&&availableRoomNights!==null&&availableRoomNights>0?pct(occupiedRoomNights,availableRoomNights):null;
  // Financial total completeness remains independent of accommodation/rate coverage.
  const completeness:FinancialCompleteness=ordered.every(f=>f.completeness==="COMPLETE")?"COMPLETE":ordered.some(f=>f.completeness!=="UNAVAILABLE")?"PARTIAL":"UNAVAILABLE";
- const accommodation=aggregateAccommodationPeriod(ordered.map(f=>f.accommodation??unavailableAccommodation({propertyId:f.property.id,date:f.date,currency:f.currency,roomRevenue:f.revenue.roomRevenue,asOf:f.asOf,freshness:"LAST_CONFIRMED"},"CLOSED","No exact category evidence accompanies this retained daily financial fact.")),startDate,endDate);
+ const accommodation=aggregateAccommodationPeriod(ordered.map(f=>f.accommodation??unavailableAccommodation({propertyId:f.property.id,startDate:f.date,endDate:f.date,currency:f.currency},"CLOSED","No filtered category report accompanies this daily financial fact.")),startDate,endDate);
  const cloudbedsStatuses=ordered.map(f=>f.sources.cloudbeds.status),parrotStatuses=ordered.map(f=>f.sources.parrot.status);
  const parrotSourceState=periodBarState(ordered.map(dailyBarState));
  const cloudbedsDays=cloudbedsStatuses.filter(s=>s==="LIVE"||s==="PARTIAL").length,parrotDays=parrotStatuses.filter(s=>s==="LIVE"||s==="PARTIAL").length;
