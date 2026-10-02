@@ -1,0 +1,43 @@
+import React,{createElement} from 'react';
+import TestRenderer,{act} from 'react-test-renderer';
+import {beforeEach,describe,expect,it,vi} from 'vitest';
+import {renderToStaticMarkup} from 'react-dom/server';
+import type {AccessProfile} from '@/config/access/permissions';
+import {rolePermissions} from '@/config/access/permissions';
+import {expandPermissionCompatibility} from '@/config/access/permission-compat';
+import type {EventPlan,RosterPerson} from '@/domain/tools';
+const fixture=vi.hoisted(()=>({profile:null as AccessProfile|null,confirmed:vi.fn(),fetch:vi.fn(),pathname:'/operations/events/synthetic'}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'lead',displayName:'Synthetic Lead',userCode:'21'},profile:fixture.profile})}));
+vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{eventPlans:[],people:[],calendarEvents:[]},saveEventPlanConfirmed:fixture.confirmed})}));
+vi.mock('next/navigation',()=>({useParams:()=>({id:'synthetic'}),usePathname:()=>fixture.pathname}));
+vi.mock('next/link',()=>({default:({children,...props}:React.AnchorHTMLAttributes<HTMLAnchorElement>)=>createElement('a',props,children)}));
+vi.mock('@/components/EventCommandExecution',()=>({EventCommandExecution:()=>null}));
+import EventCommandPage from '@/app/operations/events/[id]/page';
+import {RouteAccessBoundary} from '@/components/RouteAccessBoundary';
+const person:RosterPerson={id:'person',name:'Synthetic Lead',active:true,primaryFunction:'Activities',functions:[],phone:''};
+const plan:EventPlan={id:'plan',eventId:'synthetic',status:'PUBLISHED',intention:'',guestPromise:'',dependencies:[],contingencies:[],contentCapture:[],closeConditions:[],notes:'',successMeasures:[{id:'target',name:'Attendance',unit:'people',metric:'manual',target:40,explanation:''}]};
+const payload=(canEditDebrief=true,value=plan)=>({ok:true,event:{id:'synthetic',title:'Synthetic Event',type:'EVENT',owner:person.name,status:'PUBLISHED',date:'2026-09-25',start:'20:00',end:'22:00',location:'Test'},plan:value,canEditDebrief,debriefPeople:[person],approvedActions:[],requirements:[],requirementsState:'AVAILABLE',history:[],marketing:[],requirementCounts:{open:0,critical:0,high:0,waitingVerification:0}});
+let renderer:TestRenderer.ReactTestRenderer;
+const text=()=>JSON.stringify(renderer.toJSON());
+const button=()=>renderer.root.findAllByType('button').find(row=>['Save event debrief','Save event results'].includes(row.props.children));
+async function mount(){await act(async()=>{renderer=TestRenderer.create(createElement(EventCommandPage))})}
+beforeEach(()=>{vi.clearAllMocks();fixture.profile={id:'lead',label:'lead',mode:'USER',permissions:[],properties:['8335835769864192']};fixture.pathname='/operations/events/synthetic';fixture.fetch.mockResolvedValue(Response.json(payload()));vi.stubGlobal('fetch',fixture.fetch)});
+
+describe('C assigned lead Event Command controls and feedback',()=>{
+ it('allows the specific command through the boundary without granting Events navigation',()=>{const content=createElement(RouteAccessBoundary,null,createElement('p',null,'Command'));expect(renderToStaticMarkup(content)).toContain('Command');fixture.pathname='/operations/events';expect(renderToStaticMarkup(content)).toContain('Access restricted')});
+ it('keeps property denial in the page boundary',()=>{fixture.profile!.properties=[];expect(renderToStaticMarkup(createElement(RouteAccessBoundary,null,'Command'))).toContain('Access restricted')});
+ it('allows debrief fields but leaves target Results read only',async()=>{await mount();expect(renderer.root.findByProps({'aria-label':'What worked?'}).type).toBe('textarea');expect(renderer.root.findAllByProps({'aria-label':'Attendance actual'})).toHaveLength(0);expect(button()?.props.children).toBe('Save event debrief');act(()=>renderer.unmount())});
+ it('saves to the event command API and renders the returned canonical plan',async()=>{
+  await mount();act(()=>renderer.root.findByProps({'aria-label':'What worked?'}).props.onChange({target:{value:'Saved learning'}}));
+  const debrief=renderer.root.findByProps({'aria-label':'What worked?'}).props.value;
+  const saved={...plan,debrief:{worked:debrief,improve:'',surprised:'',nextChange:'',improvementOwner:'',standardRevision:''}};
+  fixture.fetch.mockResolvedValueOnce(Response.json({ok:true,plan:saved}));await act(async()=>{await button()!.props.onClick()});
+  expect(fixture.confirmed).not.toHaveBeenCalled();expect(fixture.fetch.mock.lastCall?.[0]).toBe('/api/events/synthetic/command');
+  const request=fixture.fetch.mock.lastCall?.[1];expect(request.method).toBe('PATCH');expect(JSON.parse(request.body)).toMatchObject({debrief:{worked:'Saved learning'},expectedPlan:plan});
+  expect(text()).toContain('Debrief saved.');expect(renderer.root.findByProps({'aria-label':'What worked?'}).props.value).toBe('Saved learning');
+  act(()=>renderer.unmount());fixture.fetch.mockResolvedValueOnce(Response.json(payload(true,saved)));await mount();expect(renderer.root.findByProps({'aria-label':'What worked?'}).props.value).toBe('Saved learning');act(()=>renderer.unmount());
+ });
+ it.each([403,409,503])('shows a rejected %s save and retains the entered debrief without success feedback',async status=>{await mount();act(()=>renderer.root.findByProps({'aria-label':'What worked?'}).props.onChange({target:{value:'Keep my entry'}}));fixture.fetch.mockResolvedValueOnce(Response.json({ok:false,error:'Nothing was saved.'},{status}));await act(async()=>{await button()!.props.onClick()});expect(text()).toContain('Nothing was saved.');expect(text()).not.toContain('Debrief saved.');expect(renderer.root.findByProps({'aria-label':'What worked?'}).props.value).toBe('Keep my entry');act(()=>renderer.unmount())});
+ it('keeps an equivalent unassigned viewer read only',async()=>{fixture.fetch.mockResolvedValueOnce(Response.json(payload(false)));await mount();expect(button()).toBeUndefined();expect(renderer.root.findAllByProps({'aria-label':'What worked?'})).toHaveLength(0);act(()=>renderer.unmount())});
+ it('retains the existing Owner Results save hook',async()=>{fixture.profile!.permissions=expandPermissionCompatibility(rolePermissions.Owner);await mount();expect(button()?.props.children).toBe('Save event results');await act(async()=>{await button()!.props.onClick()});expect(fixture.confirmed).toHaveBeenCalledWith(plan,plan);expect(fixture.fetch).toHaveBeenCalledTimes(1);act(()=>renderer.unmount())});
+});
