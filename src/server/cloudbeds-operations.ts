@@ -270,8 +270,10 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
   };
 }
 
-export async function getCloudbedsOperationsQueue(force=false):Promise<CloudbedsOperationsQueue>{
+export async function getCloudbedsOperationsContext(force=false){
   const snapshot=await getCanonicalCloudbedsToday(force);
   const [lateCheckout,roomMoveState]=await Promise.all([getSharedDocument(lateCheckoutScope(snapshot.data.date)),reconcileCloudbedsRoomMoves(snapshot.data)]);
-  return {...buildCloudbedsOperationsQueue(snapshot.data,{lateCheckoutState:lateCheckout?.state,roomMoves:roomMoveState.moves}),sourceFreshness:snapshot.sync.freshness};
+  const queue:CloudbedsOperationsQueue={...buildCloudbedsOperationsQueue(snapshot.data,{lateCheckoutState:lateCheckout?.state,roomMoves:roomMoveState.moves}),sourceFreshness:snapshot.sync.freshness};
+  return {queue,today:snapshot};
 }
+export async function getCloudbedsOperationsQueue(force=false):Promise<CloudbedsOperationsQueue>{return (await getCloudbedsOperationsContext(force)).queue;}

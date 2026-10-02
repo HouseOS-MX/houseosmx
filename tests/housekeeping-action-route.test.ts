@@ -18,23 +18,24 @@ vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:async()=>{m
 vi.mock("@/server/house-store",()=>({
  sessionUser:async()=>mock.user,
  getSharedDocument:async(scope:string)=>({scope,revision:mock.revision,state:structuredClone(scope==="house"?mock.house:scope==="tools"?mock.tools:mock.work)}),
+ getSharedDocumentsRaw:async(scopes:string[])=>new Map(scopes.map(scope=>[scope,{scope,revision:mock.revision,state:structuredClone(scope==="tools"?mock.tools:scope==="requirement-lifecycle-v1"?{controls:mock.controls}:mock.work)}])),
  saveSharedDocument:async(scope:string,state:Record<string,CloudbedsWorkState>,revision:number)=>{
   mock.save(scope,state,revision);await Promise.resolve();
   if(mock.alwaysConflict||revision!==mock.revision){mock.conflicts++;return{ok:false,current:{scope,state:structuredClone(mock.work),revision:mock.revision}}}
   mock.work=structuredClone(state);mock.revision++;return{ok:true,document:{scope,state:structuredClone(state),revision:mock.revision}};
  },
 }));
-vi.mock("@/server/cloudbeds-operations",()=>({getCloudbedsOperationsQueue:async()=>mock.queue}));
+vi.mock("@/server/cloudbeds-operations",()=>({getCloudbedsOperationsContext:async()=>({queue:mock.queue,today:null})}));
 vi.mock("@/server/binding-store",()=>({listAllRequirements:async()=>mock.rows,appendOperationalEvent:async(input:unknown)=>mock.events(input)}));
 vi.mock("@/server/current-requirement-demand",()=>({getCurrentRequirementPopulation:async(input:any)=>{
  mock.projectionRead(input);
  const rows=mock.rows.filter(row=>input.sourceRefs.includes(row.sourceRef)).map(row=>row.currentDemand?{...row,status:mock.work[input.queue.turnover.find((item:CloudbedsWorkItem)=>cloudbedsRequirementSourceRef(item)===row.sourceRef)!.id]?.status==='SUBMITTED'?'WAITING_VERIFICATION' as const:'OPEN' as const}:row);
- return{current:rows.map(row=>applyRequirementLifecycle(row,mock.controls[row.id])).filter(activeRequirement),sourceEstablished:!mock.projectionIncomplete,controls:mock.controls};
+ return{current:rows.map(row=>applyRequirementLifecycle(row,mock.controls[row.id])).filter(activeRequirement),sourceEstablished:!mock.projectionIncomplete,controls:mock.controls,retainedRequirements:mock.rows};
 }}));
-vi.mock("@/server/requirement-lifecycle-store",()=>({getRequirementLifecycleControl:async(id:string)=>mock.controls[id]??null}));
+vi.mock("@/server/requirement-lifecycle-store",()=>({getRequirementLifecycleControl:async(id:string)=>mock.controls[id]??null,REQUIREMENT_LIFECYCLE_SCOPE:'requirement-lifecycle-v1',controlsFromLifecycleDocument:(doc:any)=>doc?.state?.controls||{}}));
 vi.mock("@/server/requirement-lifecycle-service",()=>({applyRequirementLifecycleAction:async(id:string,action:{type:string})=>{
  mock.lifecycle(id,action);if(mock.lifecycleFailure)throw Error("Lifecycle storage unavailable");
- const control={...mock.controls[id],requirementId:id,dependencyIds:[],updatedAt:"2026-10-01T18:01:00Z",...(action.type==="ACKNOWLEDGE"?{firstAcknowledgedAt:"2026-10-01T18:01:00Z"}:{firstActionAt:"2026-10-01T18:01:01Z"})};mock.controls[id]=control;return{control,requirement:mock.rows.find(row=>row.id===id)};
+ const control={...mock.controls[id],requirementId:id,dependencyIds:[],updatedAt:"2026-10-01T18:01:00Z",...(action.type==="ACKNOWLEDGE"?{firstAcknowledgedAt:"2026-10-01T18:01:00Z"}:{firstActionAt:"2026-10-01T18:01:01Z"})};mock.controls[id]=control;return{control,requirement:mock.rows.find(row=>row.id===id),document:{scope:'requirement-lifecycle-v1',revision:1,state:{controls:mock.controls}}};
 }}));
 vi.mock("@/server/requirement-engine",()=>({
  getRequirementQueue:()=>{throw Error("Full-house reconciliation is forbidden on the action path")},

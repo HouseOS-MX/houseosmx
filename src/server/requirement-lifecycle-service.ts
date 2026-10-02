@@ -4,6 +4,9 @@ import {applyRequirementLifecycle,effectiveRequirementOwnerPersonId,emptyRequire
 import {appendOperationalEvent} from "@/server/binding-store";
 import {getRequirementDetail} from "@/server/requirement-engine";
 import {getRequirementLifecycleControl,updateRequirementLifecycleControl} from "@/server/requirement-lifecycle-store";
+import {controlsFromLifecycleDocument} from "@/server/requirement-lifecycle-store";
+import type {SharedDocument} from "@/server/house-store";
+import {measureActionPhase} from "@/server/action-timing";
 
 export type RequirementActor={id:string;name:string};
 export type RequirementLifecycleAction=
@@ -85,13 +88,15 @@ function mutate(requirement:Requirement,current:RequirementLifecycleControl,acti
 
 const eventType=(action:RequirementLifecycleAction)=>`REQUIREMENT_${action.type}`;
 
-export async function applyRequirementLifecycleAction(requirementId:string,action:RequirementLifecycleAction,actor:RequirementActor){
-  const requirement=await getRequirementDetail(requirementId,{currentDemand:false});if(!requirement)throw new Error("Requirement not found.");
+export async function applyRequirementLifecycleAction(requirementId:string,action:RequirementLifecycleAction,actor:RequirementActor,context?:{retainedRequirement:Requirement;document:SharedDocument|null}){
+  if(context&&context.retainedRequirement.id!==requirementId)throw new Error("Requirement context does not match.");
+  const requirement=context?applyRequirementLifecycle(context.retainedRequirement,controlsFromLifecycleDocument(context.document)[requirementId]):await getRequirementDetail(requirementId,{currentDemand:false});if(!requirement)throw new Error("Requirement not found.");
   validate(requirement,action);const at=new Date().toISOString();
-  const beforeControl=(await getRequirementLifecycleControl(requirementId))||emptyRequirementLifecycle(requirementId,requirement.createdAt);
+  const beforeControl=(context?controlsFromLifecycleDocument(context.document)[requirementId]:await getRequirementLifecycleControl(requirementId))||emptyRequirementLifecycle(requirementId,requirement.createdAt);
   const previousEffective=applyRequirementLifecycle(requirement,beforeControl);
-  const result=await updateRequirementLifecycleControl(requirementId,actor.name,current=>mutate(requirement,current,action,actor,at));
+  const result=await updateRequirementLifecycleControl(requirementId,actor.name,current=>mutate(requirement,current,action,actor,at),context?.document);
   const effective=applyRequirementLifecycle(requirement,result.control);
-  if(result.changed){const eventPersonId=action.type==="REASSIGN"||action.type==="ACCEPT_TRANSFER"?result.control.transfer?.nextPersonId:effective.assignedPersonId;await appendOperationalEvent({propertyId:requirement.propertyId,eventType:eventType(action),source:"HOUSE_OS",sourceRef:requirement.sourceRef,entityType:requirement.subjectType,entityId:requirement.subjectId,requirementId:requirement.id,personId:eventPersonId,actor:actor.name,correlationId:requirement.key,payload:{actionType:action.type,action,previousEffectiveStatus:previousEffective.status,effectiveStatus:effective.status,previousOwnerPersonId:previousEffective.assignedPersonId||null,effectiveOwnerPersonId:effective.assignedPersonId||null,originalCreatedAt:requirement.createdAt,originalDeadline:beforeControl.deadlineOverride?.originalDeadline??requirement.deadline??null,currentDeadline:effective.deadline??null,currentControl:result.control}});}
-  return{requirement:effective,control:result.control};
+  if(result.changed){const eventPersonId=action.type==="REASSIGN"||action.type==="ACCEPT_TRANSFER"?result.control.transfer?.nextPersonId:effective.assignedPersonId;await measureActionPhase("lifecycle_audit",()=>appendOperationalEvent({propertyId:requirement.propertyId,eventType:eventType(action),source:"HOUSE_OS",sourceRef:requirement.sourceRef,entityType:requirement.subjectType,entityId:requirement.subjectId,requirementId:requirement.id,personId:eventPersonId,actor:actor.name,correlationId:requirement.key,payload:{actionType:action.type,action,previousEffectiveStatus:previousEffective.status,effectiveStatus:effective.status,previousOwnerPersonId:previousEffective.assignedPersonId||null,effectiveOwnerPersonId:effective.assignedPersonId||null,originalCreatedAt:requirement.createdAt,originalDeadline:beforeControl.deadlineOverride?.originalDeadline??requirement.deadline??null,currentDeadline:effective.deadline??null,currentControl:result.control}}));}
+  // Internal CAS seed only: ordinary lifecycle API responses keep their existing shape.
+  return{requirement:effective,control:result.control,...(context?{document:result.document}:{})};
 }

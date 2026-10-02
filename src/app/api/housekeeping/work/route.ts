@@ -13,11 +13,12 @@ import {applyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 import {permissionDenied,resolvedAccessProfileForUser} from "@/server/access-control";
 import {appendOperationalEvent} from "@/server/binding-store";
 import {getCurrentRequirementPopulation} from "@/server/current-requirement-demand";
-import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
-import {getSharedDocument,saveSharedDocument,sessionUser} from "@/server/house-store";
+import {getCloudbedsOperationsContext} from "@/server/cloudbeds-operations";
+import {getSharedDocument,getSharedDocumentsRaw,saveSharedDocument,sessionUser,type SharedDocument} from "@/server/house-store";
 import {syncCloudbedsHousekeepingCandidates} from "@/server/requirement-engine";
 import {applyRequirementLifecycleAction} from "@/server/requirement-lifecycle-service";
-import {getRequirementLifecycleControl} from "@/server/requirement-lifecycle-store";
+import {getRequirementLifecycleControl,controlsFromLifecycleDocument,REQUIREMENT_LIFECYCLE_SCOPE} from "@/server/requirement-lifecycle-store";
+import {setHousekeepingAction} from "@/server/action-timing";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -27,14 +28,18 @@ const actionPermission=(action:Action)=>action==="START"?"CLEANING_START" as con
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
 
-async function commitWorkState(date:string,item:CloudbedsWorkItem,action:Action,actorName:string,reason?:string,acceptanceCriteria?:readonly TurnoverAcceptanceCriterionId[]){
+async function commitWorkState(date:string,item:CloudbedsWorkItem,action:Action,actorName:string,reason?:string,acceptanceCriteria?:readonly TurnoverAcceptanceCriterionId[],initialDocument?:SharedDocument|null){
  const scope=cloudbedsWorkScope(date),workId=item.id;
  for(let attempt=0;attempt<3;attempt++){
-  const currentDoc=await measureActionPhase("work_read",()=>getSharedDocument(scope)),record=normalizeCloudbedsWorkRecord(currentDoc?.state),stored=record[workId]??{status:"OPEN",evidence:[]};
+  const currentDoc=attempt===0&&initialDocument!==undefined?initialDocument:await measureActionPhase("work_read",()=>getSharedDocument(scope)),record=normalizeCloudbedsWorkRecord(currentDoc?.state),stored=record[workId]??{status:"OPEN",evidence:[]};
   const current=effectiveCloudbedsWorkState(item,stored);
   // A retry can finish Requirement confirmation after a durable Cleaning save.
   // Keep the original actor/timestamp and all canonical guards; never repeat VERIFY.
-  if(current.updatedBy===actorName&&((action==="START"&&current.status==="IN_PROGRESS")||(action==="SUBMIT"&&current.status==="SUBMITTED")))return{previous:current,next:current,revision:currentDoc?.revision||0};
+  if(current.updatedBy===actorName&&((action==="START"&&current.status==="IN_PROGRESS")||(action==="SUBMIT"&&current.status==="SUBMITTED"))){
+   // An idempotent response has no CAS to validate a seed; confirm it with a fresh read.
+   if(attempt===0&&initialDocument!==undefined){initialDocument=undefined;attempt--;continue;}
+   return{previous:current,next:current,revision:currentDoc?.revision||0};
+  }
   const next=applyHousekeepingWorkAction(current,action,actorName,reason,new Date().toISOString(),acceptanceCriteria);
   const saved=await measureActionPhase("work_cas",()=>saveSharedDocument(scope,{...record,[workId]:next},currentDoc?.revision||0,actorName));
   if(saved.ok)return{previous:current,next,revision:saved.document.revision};
@@ -48,6 +53,7 @@ async function postUntimed(request:Request){
  const row=body as Record<string,unknown>,date=typeof row.date==="string"?row.date.trim():"",workId=typeof row.workId==="string"?row.workId.trim():"",rawAction=typeof row.action==="string"?row.action:"",reason=typeof row.reason==="string"?row.reason.trim():undefined;
  const action:Action|null=rawAction==="START"||rawAction==="SUBMIT"||rawAction==="VERIFY"||rawAction==="REJECT"?rawAction:null;
  if(!date||!workId||!action)return Response.json({error:"date, workId and START, SUBMIT, VERIFY or REJECT action are required."},{status:400});
+ setHousekeepingAction(action);
  if(action==="REJECT"&&!reason)return Response.json({error:"REJECT requires the failed acceptance criterion or reason."},{status:400});
  const acceptanceCriteria=action==="VERIFY"?normalizeTurnoverAcceptanceCriteria(row.acceptanceCriteria):undefined;
  if(action==="VERIFY"){
@@ -57,11 +63,13 @@ async function postUntimed(request:Request){
  const permission=actionPermission(action),profile=await resolvedAccessProfileForUser(user);
  if(!profile||!hasPermission(profile,permission)||!hasPropertyAccess(profile,PROPERTY_ID))return permissionDenied(permission);
  // Read canonical bindings without reconciling unrelated house work on every tap.
- const [queue,houseDoc,toolsDoc]=await Promise.all([
-  measureActionPhase("cloudbeds_queue",getCloudbedsOperationsQueue),
+ const [operations,houseDoc,documents]=await Promise.all([
+  measureActionPhase("cloudbeds_queue",getCloudbedsOperationsContext),
   measureActionPhase("house_controls",()=>getSharedDocument("house")),
-  measureActionPhase("person_tools",()=>getSharedDocument("tools")),
+  measureActionPhase("person_tools_work_lifecycle",()=>getSharedDocumentsRaw(["tools",cloudbedsWorkScope(date),REQUIREMENT_LIFECYCLE_SCOPE])),
  ]);
+ const {queue,today}=operations,toolsDoc=documents.get("tools"),workDocument=documents.get(cloudbedsWorkScope(date))||null;
+ let lifecycleDocument=documents.get(REQUIREMENT_LIFECYCLE_SCOPE)||null;
  if(queue.sourceFreshness!=="LIVE"||queue.housekeepingAvailable!==true)return Response.json({error:"Current Cloudbeds Housekeeping source is unavailable. Refresh before acting."},{status:409});
  if(queue.date!==date)return Response.json({error:`Housekeeping action is for operating date ${date}, but current Cloudbeds work is ${queue.date}. Refresh before acting.`},{status:409});
  const item=[...queue.turnover,...queue.arrivalReadiness].find(candidate=>candidate.id===workId);if(!item||item.kind!=="TURNOVER"||item.ownerFunction!=="Cleaning")return Response.json({error:"This Cloudbeds record is not an active Cleaning turnover."},{status:404});
@@ -73,12 +81,14 @@ async function postUntimed(request:Request){
  const blocked=openBedBlockUnitIds(guestCases);if(item.roomBlocked||item.roomID&&blocked.has(item.roomID))return Response.json({error:"This physical unit is blocked and cannot enter the cleaning/ready workflow until Front Desk reconciles the room block or bed-assignment discrepancy."},{status:409});
  const requirementSourceRef=cloudbedsRequirementSourceRef(item);
  const tools=toolsDoc?.state&&typeof toolsDoc.state==="object"&&!Array.isArray(toolsDoc.state)?toolsDoc.state as Partial<ToolsState>:{};
- const population=await measureActionPhase("requirement_read",()=>getCurrentRequirementPopulation({sourceRefs:[requirementSourceRef],queue,runtime:(houseDoc?.state||{}) as Partial<import("@/domain/types").RuntimeState>,tools}));
+ const population=await measureActionPhase("requirement_read",()=>getCurrentRequirementPopulation({sourceRefs:[requirementSourceRef],queue,today,workDocument,controls:controlsFromLifecycleDocument(lifecycleDocument),runtime:(houseDoc?.state||{}) as Partial<import("@/domain/types").RuntimeState>,tools}));
  if(!population.sourceEstablished)return Response.json({error:"Current turnover demand cannot be established from the canonical source and work state. Refresh before acting."},{status:409});
  const bound=population.current.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===requirementSourceRef&&!candidate.policy.creationIssue);
  if(!bound)return Response.json({error:"Canonical Requirement binding is unavailable for this turnover. House OS will not execute work outside the Requirement engine."},{status:409});
  let control=population.controls[bound.id]||null;
  const requirement=applyRequirementLifecycle(bound,control);
+ const retainedRequirement=population.retainedRequirements.find(candidate=>candidate.id===bound.id);
+ if(!retainedRequirement)return Response.json({error:"Canonical retained Requirement backing is unavailable."},{status:409});
  if(!activeRequirement(requirement))return Response.json({error:"The canonical Requirement is closed. Refresh before acting."},{status:409});
  const personId=(tools.people||[]).find(person=>person.userCode===user.userCode)?.id||null;
  const cleaningAction=action==="START"||action==="SUBMIT";
@@ -90,12 +100,12 @@ async function postUntimed(request:Request){
 
  if(action==="START"){
   try{
-   if(!control?.firstAcknowledgedAt)control=(await measureActionPhase("lifecycle_acknowledge",()=>applyRequirementLifecycleAction(requirement.id,{type:"ACKNOWLEDGE"},{id:user.id,name:user.displayName}))).control;
-   if(!control?.firstActionAt)control=(await measureActionPhase("lifecycle_start",()=>applyRequirementLifecycleAction(requirement.id,{type:"START_ACTION",action:`Housekeeping started physical turnover work · ${item.houseRoomName||item.roomName||item.roomID||item.id}`},{id:user.id,name:user.displayName}))).control;
+   if(!control?.firstAcknowledgedAt){const result=await measureActionPhase("lifecycle_acknowledge",()=>applyRequirementLifecycleAction(requirement.id,{type:"ACKNOWLEDGE"},{id:user.id,name:user.displayName},{retainedRequirement,document:lifecycleDocument}));control=result.control;lifecycleDocument=result.document??null;}
+   if(!control?.firstActionAt){const result=await measureActionPhase("lifecycle_start",()=>applyRequirementLifecycleAction(requirement.id,{type:"START_ACTION",action:`Housekeeping started physical turnover work · ${item.houseRoomName||item.roomName||item.roomID||item.id}`},{id:user.id,name:user.displayName},{retainedRequirement,document:lifecycleDocument}));control=result.control;lifecycleDocument=result.document??null;}
   }catch(error){return Response.json({error:error instanceof Error?error.message:"Requirement action could not be recorded."},{status:503})}
  }
  let transition:{previous:CloudbedsWorkState;next:CloudbedsWorkState;revision:number};
- try{transition=await commitWorkState(date,item,action,user.displayName,reason,acceptanceCriteria)}catch(error){return Response.json({error:error instanceof Error?error.message:"Housekeeping transition failed."},{status:409})}
+ try{transition=await commitWorkState(date,item,action,user.displayName,reason,acceptanceCriteria,workDocument)}catch(error){return Response.json({error:error instanceof Error?error.message:"Housekeeping transition failed."},{status:409})}
  try{
   // Complete the existing engine's projection for this turnover before success.
   // Reread after CAS so a later action on this item is never intentionally projected from the earlier state.

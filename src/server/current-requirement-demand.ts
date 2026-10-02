@@ -13,7 +13,7 @@ import type {CloudbedsTodaySnapshot} from '@/server/cloudbeds';
 import type {CanonicalResult} from '@/server/canonical-data';
 import {getCanonicalCloudbedsToday} from '@/server/cloudbeds-sync';
 import {getCloudbedsOperationsQueue} from '@/server/cloudbeds-operations';
-import {getSharedDocument} from '@/server/house-store';
+import {getSharedDocument,type SharedDocument} from '@/server/house-store';
 import {listAllRequirements,getRequirementById} from '@/server/binding-store';
 import {listRequirementLifecycleControls} from '@/server/requirement-lifecycle-store';
 import {mapCloudbedsUnit} from '@/config/integrations/cloudbeds-apapacho';
@@ -45,16 +45,16 @@ export function requirementCurrentContextFromSources(input:{runtime:Partial<Runt
 /** Normal reads load active work plus only the exact current turnover references
  * needed to check retained terminal status against C2's physical work state.
  * Source failure is explicit uncertainty, never authoritative zero. No writes. */
-export async function getCurrentRequirementPopulation(input:{requirements?:Requirement[]|Promise<Requirement[]>;sourceRefs?:string[];runtime?:Partial<RuntimeState>;tools?:Partial<ToolsState>;queue?:CloudbedsWorkQueue|null;controls?:Record<string,RequirementLifecycleControl>}={}){
+export async function getCurrentRequirementPopulation(input:{requirements?:Requirement[]|Promise<Requirement[]>;sourceRefs?:string[];runtime?:Partial<RuntimeState>;tools?:Partial<ToolsState>;queue?:CloudbedsWorkQueue|null;controls?:Record<string,RequirementLifecycleControl>;today?:CanonicalResult<CloudbedsTodaySnapshot>|null;workDocument?:SharedDocument|null}={}){
  const [requirements,house,tools,controls,sources]=await Promise.all([
   input.requirements??listAllRequirements(input.sourceRefs?{propertyId:PROPERTY_ID,source:'CLOUDBEDS',sourceRefs:input.sourceRefs}:{propertyId:PROPERTY_ID,activeOnly:true}),
   input.runtime?Promise.resolve({state:input.runtime}):getSharedDocument('house'),
   input.tools?Promise.resolve({state:input.tools}):getSharedDocument('tools'),
   input.controls??listRequirementLifecycleControls(),
-  Promise.allSettled([input.queue===undefined?getCloudbedsOperationsQueue():Promise.resolve(input.queue),getCanonicalCloudbedsToday()]),
+  Promise.allSettled([input.queue===undefined?getCloudbedsOperationsQueue():Promise.resolve(input.queue),input.today===undefined?getCanonicalCloudbedsToday():Promise.resolve(input.today)]),
  ]);
  const queue=sources[0].status==='fulfilled'?sources[0].value:null,today=sources[1].status==='fulfilled'?sources[1].value:null;
- const workResult=queue?await Promise.allSettled([getSharedDocument(cloudbedsWorkScope(queue.date))]):[];
+ const workResult=queue?await Promise.allSettled([input.workDocument===undefined?getSharedDocument(cloudbedsWorkScope(queue.date)):Promise.resolve(input.workDocument)]):[];
  const context=requirementCurrentContextFromSources({runtime:(house?.state||{}) as Partial<RuntimeState>,tools:(tools?.state||{}) as Partial<ToolsState>,queue,today,controls,workState:workResult[0]?.status==='fulfilled'?workResult[0].value?.state||{}:undefined});
  if(context.source&&workResult[0]?.status==='rejected')context.source.complete=false;
  // Selected actions use the same classifier on one complete exact-source read.
@@ -69,5 +69,5 @@ export async function getCurrentRequirementPopulation(input:{requirements?:Requi
  const linked:Requirement[]=[];
  for(let i=0;i<missing.length;i+=8){const results=await Promise.allSettled(missing.slice(i,i+8).map(getRequirementById));for(const result of results)if(result.status==='fulfilled'&&result.value?.propertyId===PROPERTY_ID)linked.push(result.value);}
  context.linkedRequirements=linked;
- return{...planCurrentRequirementDemand(population,context),sourceEstablished:requirementSourceEstablished(context,PROPERTY_ID),context,queue,controls};
+ return{...planCurrentRequirementDemand(population,context),sourceEstablished:requirementSourceEstablished(context,PROPERTY_ID),context,queue,controls,retainedRequirements:population};
 }
