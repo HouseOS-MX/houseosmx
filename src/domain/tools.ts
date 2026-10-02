@@ -111,6 +111,8 @@ export interface EventActualFact{
   source?:string;
   actor?:string;
   recordedAt?:string;
+  /** Explicit sales definition; absent historical facts are not silently relabeled as net. */
+  revenueSalesBasis?:"NET_FINISHED_ORDER_SALES"|"GROSS_BEFORE_DISCOUNTS";
 }
 export interface EventSuccessMeasure{
   id:string;

@@ -3,6 +3,7 @@ import {getSharedDocument} from "@/server/house-store";
 import {getRequirementQueue} from "@/server/requirement-engine";
 import {listOperationalEvents} from "@/server/binding-store";
 import {approvedEventActions} from "@/domain/event-action-readiness";
+import {getEventNightBarRevenue} from '@/server/event-night-bar-revenue';
 
 const toolsState=(value:unknown):Partial<ToolsState>=>value&&typeof value==="object"&&!Array.isArray(value)?value as Partial<ToolsState>:{};
 
@@ -12,6 +13,7 @@ export async function getEventCommand(eventId:string){
   const event=(tools.calendarEvents||[]).find(row=>row.id===eventId);
   if(!event)return null;
   const plan=(tools.eventPlans||[]).find(row=>row.eventId===eventId)||null;
+  const nightBarRevenuePromise=getEventNightBarRevenue(event);
   // A failed requirements source must not hide the independently persisted event plan.
   // Null preserves unavailable truth; it must not become a successful empty queue.
   const allRequirements=await getRequirementQueue().catch(()=>null);
@@ -22,6 +24,7 @@ export async function getEventCommand(eventId:string){
   return{
     event,
     plan,
+    nightBarRevenue:await nightBarRevenuePromise,
     approvedActions,
     requirements,
     requirementsState:requirements===null?"UNAVAILABLE" as const:"AVAILABLE" as const,
