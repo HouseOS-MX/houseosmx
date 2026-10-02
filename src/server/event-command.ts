@@ -25,6 +25,7 @@ export async function getEventCommand(eventId:string){
     event,
     plan,
     nightBarRevenue:await nightBarRevenuePromise,
+    people:tools.people||[],
     approvedActions,
     requirements,
     requirementsState:requirements===null?"UNAVAILABLE" as const:"AVAILABLE" as const,
