@@ -13,9 +13,11 @@ export function buildNationalityReport(read:NationalityReportSource,generatedAt=
   const {totalGuests,representedGuests,unknownGuests,uniqueCountries,countries}=context;
   if(representedGuests+unknownGuests!==totalGuests||countries.reduce((sum,row)=>sum+row.count,0)!==representedGuests||uniqueCountries!==countries.length)throw new Error("Canonical country context does not reconcile.");
   const enumeratedGuests=read.data.diagnostics.candidates;
-  const populationComplete=enumeratedGuests===totalGuests;
+  const identity=read.data.countryContextGaps;
+  const populationComplete=enumeratedGuests===totalGuests&&(identity?.identifiableGuests??enumeratedGuests)===totalGuests&&identity?.identitySourceConfirmed!==false;
   const limitations=[
     !populationComplete?`POPULATION PARTIAL · ${enumeratedGuests} of ${totalGuests} current guest positions enumerated; coverage withheld.`:null,
+    identity?.identitySourceConfirmed===false?"Current roster membership could not be fully refreshed; confirmed identity is retained.":null,
     read.data.diagnostics.lookupFailures?"Some country evidence could not be refreshed; unresolved context is retained.":null,
     read.sync.freshness==="STALE"?"Last confirmed current-day source; latest refresh is incomplete.":null,
   ].filter(Boolean);
@@ -27,7 +29,7 @@ export function buildNationalityReport(read:NationalityReportSource,generatedAt=
 }
 export async function getCurrentCountryContextSource(){
   let source=await getCanonicalCloudbedsNationalities();
-  if(source.data.date!==currentDate())source=await getCanonicalCloudbedsNationalities(true);
+  if(source.data.date!==currentDate()||(source.data.countryContextGaps&&source.data.countryContextGaps.rosterSource!=="CANONICAL_DOB_ROSTER"))source=await getCanonicalCloudbedsNationalities(true);
   if(source.data.date!==currentDate())throw new Error("Current-day canonical country context is unavailable.");
   return source;
 }

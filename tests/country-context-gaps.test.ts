@@ -33,7 +33,7 @@ describe("Canonical country-context gap population",()=>{
   expect(result.guests[0]).toMatchObject({nationality:"UNAVAILABLE",residenceCountry:"UNAVAILABLE"});
  });
  it("does not invent rows for source positions, nameless guests or placeholder identities",()=>{
-  expect(projectCountryContextGaps([{...seed("1"),guestName:null},{...seed("2"),guestID:null},{...seed("3"),guestName:"Guest 3"}]).guests).toEqual([]);
+  expect(projectCountryContextGaps([{...seed("1"),guestName:null},{...seed("2"),reservationID:null},{...seed("3"),guestName:"Guest 3"}]).guests).toEqual([]);
  });
  it("joins minimal identity metadata from the same current guest generation",async()=>{
   vi.stubGlobal("fetch",vi.fn(async(url:URL)=>Response.json(String(url).includes("getGuestsByFilter")?{data:[{guestID:"join"}]}:{data:{}})));

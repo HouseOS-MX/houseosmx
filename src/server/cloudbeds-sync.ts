@@ -1,3 +1,4 @@
+import {getDobRosterCountryContext} from "./country-context-roster";
 import {getCanonicalData,canonicalStatus} from "@/server/canonical-data";
 import {readPreviewGuestSource} from "@/server/preview-guest-fixtures";
 import {getCloudbedsTodaySnapshot,type CloudbedsTodaySnapshot} from "@/server/cloudbeds";
@@ -52,12 +53,14 @@ export async function getCanonicalCloudbedsNationalities(force=false){
     const [guests,today]=await Promise.all([getCanonicalCloudbedsGuests(force),getCanonicalCloudbedsToday(force)]);
     const nationalities=reconcileNationalityCoverage(guests.data.nationalities,today.data.counts.inHouseGuests);
     const residenceCountries=reconcileNationalityCoverage(guests.data.residenceCountries,today.data.counts.inHouseGuests);
-    const guestCountriesRepresented=reconcileGuestCountriesRepresented(guests.data.guestCountriesRepresented??{...nationalities,uniqueCountries:nationalities.countries.length,fromExplicitNationality:nationalities.representedGuests,fromResidenceFallback:0},today.data.counts.inHouseGuests);
+    const countrySource=await getDobRosterCountryContext(guests.data.guests,guests.data.date,today.data.counts.inHouseGuests,guests.data.countryContextEvidence);
+    if(guests.sync.freshness==="STALE")countrySource.countryContextGaps.identitySourceConfirmed=false;
+    const guestCountriesRepresented=reconcileGuestCountriesRepresented(countrySource.guestCountriesRepresented,today.data.counts.inHouseGuests);
     const unresolved=Math.max(0,today.data.counts.inHouseGuests-guests.data.nationalityTruth.total);
     const nationalityTruth={...guests.data.nationalityTruth,INCOMPLETE:guests.data.nationalityTruth.INCOMPLETE+unresolved,total:today.data.counts.inHouseGuests};
     const residenceMissing=Math.max(0,today.data.counts.inHouseGuests-guests.data.residenceCountryTruth.total);
     const residenceCountryTruth={...guests.data.residenceCountryTruth,INCOMPLETE:guests.data.residenceCountryTruth.INCOMPLETE+residenceMissing,total:today.data.counts.inHouseGuests};
-    return{ok:true,date:guests.data.date,asOf:guests.data.asOf,nationalities,residenceCountries,guestCountriesRepresented,nationalityTruth,residenceCountryTruth,diagnostics:guests.data.nationalityDiagnostics,...(guests.data.countryContextGaps?{countryContextGaps:guests.data.countryContextGaps}:{})};
+    return{ok:true,date:guests.data.date,asOf:new Date().toISOString(),nationalities,residenceCountries,guestCountriesRepresented,nationalityTruth,residenceCountryTruth,diagnostics:countrySource.diagnostics,countryContextGaps:countrySource.countryContextGaps};
   }});
 }
 

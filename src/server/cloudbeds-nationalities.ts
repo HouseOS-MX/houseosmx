@@ -1,3 +1,5 @@
+import {dobGuestKey} from "./cloudbeds-dob";
+import {reconcileCurrentDobProfiles} from "./cloudbeds-dob-population";
 import {normalizeGuestCountry,summarizeGuestNationalities,type GuestCountriesRepresented,type GuestNationality,type GuestNationalitySummary,type GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
@@ -13,7 +15,7 @@ export type GuestGeographyEvidence={field:string;value:GuestNationality;normaliz
 export type GuestGeographyTruth={state:GuestTruthState;value:GuestNationality|null;normalizedValue:string|null;sourceField:string|null;sourceType:GuestGeographyEvidence["sourceType"]|null;observedAt:string;freshness:"LIVE"|"INCOMPLETE";evidence:GuestGeographyEvidence[]};
 export type GuestNationalityTruth={guestReference:string;reservationReference:string|null;nationality:GuestGeographyTruth;residenceCountry:GuestGeographyTruth};
 export type GuestTruthCounts={KNOWN:number;UNKNOWN:number;CONFLICT:number;INCOMPLETE:number;total:number};
-export type CanonicalCountryContextGaps={enumeratedGuests:number;representedGuests:number;guests:Array<{guestName:string;reservationID:string;checkIn:string|null;checkOut:string|null;nationality:"MISSING"|"UNAVAILABLE";residenceCountry:"MISSING"|"UNAVAILABLE"}>};
+export type CanonicalCountryContextGaps={rosterSource?:"CANONICAL_DOB_ROSTER";identitySourceConfirmed?:boolean;identifiableGuests?:number;enumeratedGuests:number;representedGuests:number;guests:Array<{guestName:string;reservationID:string;checkIn:string|null;checkOut:string|null;nationality:"MISSING"|"UNAVAILABLE";residenceCountry:"MISSING"|"UNAVAILABLE"}>};
 type CandidateGuest={guestName:string|null;checkIn:string|null;checkOut:string|null;guestID:string|null;reservationID:string|null;nationality:GuestGeographyTruth;residenceCountry:GuestGeographyTruth};
 
 export type CloudbedsNationalityDiagnostics={source:"getGuestsByFilter"|"canonical-fallback"|"reservation-details-only";candidates:number;directNationalities:number;profileLookups:number;reservationLookups:number;emptyProfiles:number;lookupFailures:number;countryFallbacks:number;};
@@ -68,7 +70,7 @@ const summary=(guests:CandidateGuest[],key:"nationality"|"residenceCountry")=>su
 export function selectGuestCountryContext(guest:Pick<GuestNationalityTruth,"nationality"|"residenceCountry">){return guest.nationality.state==="KNOWN"&&guest.nationality.value?{country:guest.nationality.value,basis:"NATIONALITY" as const}:guest.residenceCountry.state==="KNOWN"&&guest.residenceCountry.value?{country:guest.residenceCountry.value,basis:"RESIDENCE" as const}:null}
 export function projectCountryContextGaps(guests:CandidateGuest[]):CanonicalCountryContextGaps{
  const missing=(truth:GuestGeographyTruth)=>truth.state==="UNKNOWN"?"MISSING" as const:"UNAVAILABLE" as const;
- return{enumeratedGuests:guests.length,representedGuests:guests.filter(guest=>selectGuestCountryContext(guest)).length,guests:guests.filter(guest=>!selectGuestCountryContext(guest)&&guest.guestID&&guest.reservationID&&guest.guestName&&guest.guestName.toLowerCase()!=="guest"&&guest.guestName!==`Guest ${guest.guestID}`&&!guest.guestName.includes("@")).map(guest=>({guestName:guest.guestName!,reservationID:guest.reservationID!,checkIn:guest.checkIn,checkOut:guest.checkOut,nationality:missing(guest.nationality),residenceCountry:missing(guest.residenceCountry)})).sort((a,b)=>(a.checkIn||"").localeCompare(b.checkIn||"")||a.guestName.localeCompare(b.guestName))};
+ return{identifiableGuests:guests.filter(guest=>guest.guestName&&guest.guestName.toLowerCase()!=="guest"&&guest.guestName!==`Guest ${guest.guestID}`&&guest.reservationID&&guest.reservationID!=="unknown"&&!guest.guestName.includes("@")).length,enumeratedGuests:guests.length,representedGuests:guests.filter(guest=>selectGuestCountryContext(guest)).length,guests:guests.filter(guest=>!selectGuestCountryContext(guest)&&guest.reservationID&&guest.reservationID!=="unknown"&&guest.guestName&&guest.guestName.toLowerCase()!=="guest"&&guest.guestName!==`Guest ${guest.guestID}`&&!guest.guestName.includes("@")).map(guest=>({guestName:guest.guestName!,reservationID:guest.reservationID!,checkIn:guest.checkIn,checkOut:guest.checkOut,nationality:missing(guest.nationality),residenceCountry:missing(guest.residenceCountry)})).sort((a,b)=>(a.checkIn||"").localeCompare(b.checkIn||"")||a.guestName.localeCompare(b.guestName))};
 }
 export function summarizeGuestCountriesRepresented(guests:Array<Pick<GuestNationalityTruth,"nationality"|"residenceCountry">>):GuestCountriesRepresented{
  let fromExplicitNationality=0,fromResidenceFallback=0;
@@ -78,3 +80,37 @@ export function summarizeGuestCountriesRepresented(guests:Array<Pick<GuestNation
 }
 
 export async function getCloudbedsInHouseNationalitySummary(fallbackGuests:GuestSignal[]=[],date:string):Promise<CloudbedsNationalityResult&{countryContextGaps:CanonicalCountryContextGaps}>{let source:CloudbedsNationalityDiagnostics["source"]="canonical-fallback",candidates:CandidateGuest[]=[];try{const payload=await requestCloudbedsNationalityAudit("getGuestsByFilter",{propertyIDs:PROPERTY_ID,status:"in_house"});const rows=listRows(payload);if(rows.length){source="getGuestsByFilter";candidates=rows.filter(row=>isCurrentCountryGuest({status:str(row,["status","reservationStatus","guestStatus"])||"in_house",checkIn:str(row,["checkIn","startDate","checkInDate"]),checkOut:str(row,["checkOut","endDate","checkOutDate"])},date)).map(candidateFromRow)}}catch{}if(source==="canonical-fallback")candidates=currentFallbackGuests(fallbackGuests,date);candidates=dedupeCandidates(candidates);const currentByID=new Map(currentCloudbedsGuestSignals(fallbackGuests,date).filter(guest=>guest.guestID).map(guest=>[guest.guestID,guest]));candidates=candidates.map(guest=>{const signal=guest.guestID?currentByID.get(guest.guestID):null;return{...guest,guestName:guest.guestName||signal?.guestName||null,reservationID:guest.reservationID||signal?.reservationID||null,checkIn:guest.checkIn||dateOnly(signal?.checkIn),checkOut:guest.checkOut||dateOnly(signal?.checkOut)}});const reservationCounts=new Map<string,number>();for(const guest of candidates)if(guest.reservationID)reservationCounts.set(guest.reservationID,(reservationCounts.get(guest.reservationID)||0)+1);const directNationalities=candidates.filter(guest=>guest.nationality.state==="KNOWN").length;let profileLookups=0,reservationLookups=0,emptyProfiles=0,lookupFailures=0;const results=await mapWithConcurrency(candidates,LOOKUP_CONCURRENCY,async guest=>enrichCandidate(guest,Boolean(guest.reservationID&&reservationCounts.get(guest.reservationID)===1)));const enriched=results.map(result=>{if(result.attempted)profileLookups++;if(result.reservationLookup)reservationLookups++;if(result.failed)lookupFailures++;if(result.guest.nationality.state==="UNKNOWN")emptyProfiles++;return result.guest});const guests=enriched.map((guest,index)=>({guestReference:guest.guestID?`guest:${guest.guestID}`:`guest-unresolved:${index+1}`,reservationReference:guest.reservationID?`reservation:${guest.reservationID}`:null,nationality:guest.nationality,residenceCountry:guest.residenceCountry}));return{nationalities:summary(enriched,"nationality"),residenceCountries:summary(enriched,"residenceCountry"),guestCountriesRepresented:summarizeGuestCountriesRepresented(guests),nationalityTruth:counts(enriched.map(guest=>guest.nationality)),residenceCountryTruth:counts(enriched.map(guest=>guest.residenceCountry)),guests,countryContextGaps:projectCountryContextGaps(enriched),diagnostics:{source,candidates:enriched.length,directNationalities,profileLookups,reservationLookups,emptyProfiles,lookupFailures,countryFallbacks:0}}}
+
+
+// DOB identity is retained during partial refreshes. Only an explicit provider
+// departure removes a retained row; unavailable status is a source limitation.
+function reservationCurrentStatus(payload:unknown,guestID:string|null):boolean|null{
+ const root=rec(payload),data=rec(root?.data)??root;
+ const departed=(status:string|null)=>status&&["checked_out","checkedout","canceled","cancelled","no_show"].includes(status.trim().toLowerCase().replaceAll("-","_").replaceAll(" ","_"));
+ let guestStatus:string|null=null;
+ const visit=(value:unknown,depth:number)=>{if(depth>8||!value)return;if(Array.isArray(value)){value.forEach(item=>visit(item,depth+1));return}const row=rec(value);if(!row)return;if(guestID&&str(row,["guestID","guestId"])===guestID)guestStatus=str(row,["guestStatus","status"])||guestStatus;for(const nested of Object.values(row))if(nested&&typeof nested==="object")visit(nested,depth+1)};
+ visit(data,0);const status=guestStatus||str(data,["status","reservationStatus"]);
+ if(departed(status))return false;
+ return status&&["checked_in","in_house","inhouse"].includes(status.trim().toLowerCase().replaceAll("-","_").replaceAll(" ","_"))?true:null;
+}
+export async function getCloudbedsCountryContextForRoster(roster:GuestSignal[],currentGuestKeys:Set<string>,evidence:GuestNationalityTruth[]=[]){
+ const signals=reconcileCurrentDobProfiles(roster),candidates=signals.map(guest=>candidateFromRow({guestID:guest.guestID,reservationID:guest.reservationID,guestName:guest.guestName,checkIn:guest.checkIn,checkOut:guest.checkOut,guestNationality:null}));
+ const evidenceByID=new Map(evidence.map(guest=>[`${guest.guestReference}:${guest.reservationReference}`,guest]));
+ const reservationCounts=new Map<string,number>();for(const guest of candidates)if(guest.reservationID)reservationCounts.set(guest.reservationID,(reservationCounts.get(guest.reservationID)||0)+1);
+ let identitySourceConfirmed=true,profileLookups=0,reservationLookups=0,lookupFailures=0;
+ const results=await mapWithConcurrency(candidates,LOOKUP_CONCURRENCY,async(guest,index)=>{
+  const cached=guest.guestID?evidenceByID.get(`guest:${guest.guestID}:reservation:${guest.reservationID}`):undefined;
+  if(cached&&currentGuestKeys.has(dobGuestKey(signals[index]))){if(cached.nationality.state==="INCOMPLETE"||cached.residenceCountry.state==="INCOMPLETE")lookupFailures++;return{...guest,nationality:cached.nationality,residenceCountry:cached.residenceCountry}}
+  // The current reservation feed supplies fresh membership for its exact IDs.
+  // Retained DOB-only identities require a fresh reservation-status read.
+  if(!currentGuestKeys.has(dobGuestKey(signals[index]))){
+   try{reservationLookups++;const payload=await requestCloudbedsNationalityAudit("getReservation",{propertyID:PROPERTY_ID,reservationID:guest.reservationID!,includeGuestRequirements:false});const status=reservationCurrentStatus(payload,guest.guestID);if(status===false)return null;if(status===null)identitySourceConfirmed=false;
+    guest={...guest,nationality:combine(guest.nationality,truthsInPayload(payload,NATIONALITY_FIELDS,guest.guestID||"__no_unambiguous_guest__")),residenceCountry:combine(guest.residenceCountry,truthsInPayload(payload,RESIDENCE_COUNTRY_FIELDS,guest.guestID||"__no_unambiguous_guest__"))};
+   }catch{identitySourceConfirmed=false;lookupFailures++}
+  }
+  const result=await enrichCandidate(guest,Boolean(guest.guestID&&guest.reservationID&&reservationCounts.get(guest.reservationID)===1));if(!guest.guestID){if(result.guest.nationality.state==="UNKNOWN")result.guest.nationality=incomplete(result.guest.nationality.observedAt);if(result.guest.residenceCountry.state==="UNKNOWN")result.guest.residenceCountry=incomplete(result.guest.residenceCountry.observedAt)}if(result.attempted)profileLookups++;if(result.reservationLookup)reservationLookups++;if(result.failed)lookupFailures++;return result.guest;
+ });
+ const enriched=results.filter((guest):guest is CandidateGuest=>Boolean(guest)),context=summarizeGuestCountriesRepresented(enriched),countryContextGaps=projectCountryContextGaps(enriched);
+ countryContextGaps.identitySourceConfirmed=identitySourceConfirmed;
+ return{guestCountriesRepresented:context,countryContextGaps,identitySourceConfirmed,diagnostics:{source:"canonical-fallback" as const,candidates:enriched.length,directNationalities:candidates.filter(guest=>guest.nationality.state==="KNOWN").length,profileLookups,reservationLookups,emptyProfiles:enriched.filter(guest=>guest.nationality.state==="UNKNOWN").length,lookupFailures,countryFallbacks:0}};
+}

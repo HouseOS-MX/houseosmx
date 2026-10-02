@@ -31,7 +31,7 @@ export async function GET(request:Request){
   }
   const result=await getCanonicalCloudbedsGuests();
   // Gap identities are exposed only by the permission-gated operational detail route.
-  const {countryContextGaps:_privateGaps,...publicData}=result.data;
+  const {countryContextGaps:_privateGaps,countryContextEvidence:_privateCountryEvidence,...publicData}=result.data;
   if(result.data.source==="SYNTHETIC_PREVIEW"){
    const guestDataCoverage=calculateGuestDataCoverage({guests:result.data.guests,nationalities:result.data.nationalities,expectedGuests:result.data.guests.length,dobSourceAvailable:true,serviceDate:result.data.date});
    return Response.json({...publicData,birthdayPlanning:{},travelParty:null,dobDiagnostics:null,dobRosterDiagnostics:{source:"synthetic-preview",rows:result.data.guests.length,expectedGuests:result.data.guests.length,shortfall:0},birthdayDobDiagnostics:null,guestDataCoverage,guestDataControl:null,sync:result.sync},{headers:{"cache-control":"no-store"}});
