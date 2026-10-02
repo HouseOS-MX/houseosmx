@@ -16,6 +16,7 @@ export async function getDobRosterCountryContext(guests:GuestSignal[],date:strin
   const identities=reconcileDobGuests({prior:[...seed.values()],current:roster.guests,evidence:roster.evidence,populationComplete:roster.populationComplete,departedGuestKeys:roster.departedGuestKeys,date,horizonEnd:snapshot?.horizonEnd??date,mode:"ROSTER"});
   const result=await getCloudbedsCountryContextForRoster(identities,new Set(current.map(dobGuestKey)),evidence);
   result.countryContextGaps.rosterSource="CANONICAL_DOB_ROSTER";
+  result.countryContextGaps.populationAuthority="DOB_CONTINUITY";
   result.countryContextGaps.identitySourceConfirmed=roster.populationComplete||result.identitySourceConfirmed;
   return result;
 }

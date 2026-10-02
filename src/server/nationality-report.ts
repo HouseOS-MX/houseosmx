@@ -29,8 +29,10 @@ export function buildNationalityReport(read:NationalityReportSource,generatedAt=
 }
 export async function getCurrentCountryContextSource(){
   let source=await getCanonicalCloudbedsNationalities();
-  if(source.data.date!==currentDate()||(source.data.countryContextGaps&&source.data.countryContextGaps.rosterSource!=="CANONICAL_DOB_ROSTER"))source=await getCanonicalCloudbedsNationalities(true);
+  const upgraded=()=>!source.data.countryContextGaps||(source.data.countryContextGaps.rosterSource==="CANONICAL_DOB_ROSTER"&&source.data.countryContextGaps.populationAuthority==="DOB_CONTINUITY");
+  if(source.data.date!==currentDate()||!upgraded())source=await getCanonicalCloudbedsNationalities(true);
   if(source.data.date!==currentDate())throw new Error("Current-day canonical country context is unavailable.");
+  if(!upgraded())throw new Error("Current DOB-roster country context could not be refreshed.");
   return source;
 }
 export async function getNationalityReport(){

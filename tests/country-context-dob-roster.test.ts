@@ -28,13 +28,13 @@ describe("Country context from DOB-quality guest identity",()=>{
   const one=guest("one",{guestName:"Same Name",nationalityName:"Mexico"}),other=guest("other",{guestName:"Same Name"});
   const result=await getCloudbedsCountryContextForRoster([one,other],new Set());expect(result.countryContextGaps.guests).toHaveLength(2);
  });
- it("removes explicitly departed retained identities using current reservation status",async()=>{
+ it("retains DOB-current guest identity when a geography response carries reservation-level checkout status",async()=>{
   vi.stubGlobal("fetch",vi.fn(async()=>Response.json({data:{status:"checked_out"}})));
-  const result=await getCloudbedsCountryContextForRoster([guest("departed"),guest("out",{status:"checked_out"})],new Set());expect(result.countryContextGaps.enumeratedGuests).toBe(0);expect(result.countryContextGaps.guests).toEqual([]);
+  const result=await getCloudbedsCountryContextForRoster([guest("current"),guest("out",{status:"checked_out"})],new Set());expect(result.countryContextGaps.enumeratedGuests).toBe(1);expect(result.countryContextGaps.guests[0].guestName).toBe("Alex current");
  });
- it("retains an identified guest with unavailable membership confirmation and labels population uncertainty",async()=>{
+ it("does not remove a canonical DOB identity when country fields are unavailable",async()=>{
   vi.stubGlobal("fetch",request());const result=await getCloudbedsCountryContextForRoster([guest("retained")],new Set());expect(result.countryContextGaps.guests).toHaveLength(1);
-  vi.stubGlobal("fetch",vi.fn(async()=>Response.json({data:{}})));const partial=await getCloudbedsCountryContextForRoster([guest("retained")],new Set());expect(partial.countryContextGaps).toMatchObject({identifiableGuests:1,identitySourceConfirmed:false});
+  vi.stubGlobal("fetch",vi.fn(async()=>Response.json({data:{}})));const missing=await getCloudbedsCountryContextForRoster([guest("retained")],new Set());expect(missing.countryContextGaps).toMatchObject({identifiableGuests:1,identitySourceConfirmed:true,guests:[{guestName:"Alex retained",nationality:"MISSING",residenceCountry:"MISSING"}]});
  });
  it("marks missing ID country evidence unavailable without borrowing reservation geography",async()=>{
   const result=await getCloudbedsCountryContextForRoster([guest("idless",{guestID:null})],new Set());expect(result.countryContextGaps.guests[0]).toMatchObject({guestName:"Alex idless",nationality:"UNAVAILABLE",residenceCountry:"UNAVAILABLE"});
