@@ -27,6 +27,7 @@ function Sparkline({points,label}:{points:OverviewSeriesPoint[];label:string}){
 }
 
 function PeriodCell({period,kind}:{period:OverviewRevenuePeriod;kind:"BED"|"BAR"}){
+  if(kind==="BAR"&&period.key==="MONTH"&&period.barMonthlyPace)return <BarMonthCell period={period}/>;
   const visual=Math.max(0,Math.min(100,period.pace.percent??0)),tone=period.pace.state==="ON_PACE"?styles.good:period.pace.state==="WATCH"?styles.watch:period.pace.state==="AT_RISK"?styles.risk:styles.neutral;
   const amount=period.amount===null?"—":money.format(period.amount);
   return <article className={styles.period} data-period={period.key}>
@@ -34,6 +35,24 @@ function PeriodCell({period,kind}:{period:OverviewRevenuePeriod;kind:"BED"|"BAR"
     <div className={styles.paceCopy}><b>{period.pace.state==="NOT_ESTABLISHED"?"Pace not established":stateLabel(period.pace.state)}</b><span>{period.pace.label}</span>{period.pace.expected!==null&&<span>{kind==="BED"?"Prior-year comparable":"Expected now"} {money.format(period.pace.expected)} · {period.pace.variance===null?"variance unavailable":signedMoney(period.pace.variance)}</span>}</div>
     <Sparkline points={period.series} label={`${kind==="BED"?"Bed":"Bar"} revenue observations for ${period.label}. Gaps are not connected.`}/>
     <p>{period.source}</p><p>{period.basis}</p>{period.comparison.value!==null&&<p>{period.comparison.label} · {money.format(period.comparison.value)}</p>}{period.comparison.fullMonthValue!==undefined&&<p>{period.comparison.fullMonthLabel} · {period.comparison.fullMonthValue===null?"unavailable":money.format(period.comparison.fullMonthValue)}</p>}
+  </article>;
+}
+
+function BarMonthCell({period}:{period:OverviewRevenuePeriod}){
+  const pace=period.barMonthlyPace!,format=(value:number|null)=>value===null?"N/A":`MX$${new Intl.NumberFormat("en-US",{maximumFractionDigits:2}).format(value)}`;
+  const tone=pace.status==="ABOVE_TARGET"||pace.status==="ON_TARGET"?styles.good:pace.status==="BELOW_TARGET"?styles.risk:styles.neutral;
+  return <article className={styles.period} data-period="MONTH" data-bar-monthly-pace="true">
+    <div className={styles.periodTop}><div><span>THIS MONTH</span><b>{format(period.amount)}</b><small>{stateLabel(period.state)} · {period.coverage.label}</small></div></div>
+    <dl className={styles.monthlyFacts}>
+      <div><dt>COMPLETED DAYS</dt><dd>{pace.completedDays}</dd></div>
+      <div><dt>AVG / DAY</dt><dd>{format(pace.averagePerDay)}</dd></div>
+      <div><dt>TARGET / DAY</dt><dd>{format(pace.targetPerDay)}</dd></div>
+      <div><dt>PACE</dt><dd>{pace.percent===null?"N/A":`${pace.percent.toFixed(1)}%`}</dd></div>
+      <div><dt>STATUS</dt><dd className={tone}>{pace.status?stateLabel(pace.status):"N/A"}</dd></div>
+    </dl>
+    <p>PACE SOURCE {pace.sourceState}{pace.missingCompletedDays>0?` · ${pace.missingCompletedDays} missing completed day${pace.missingCompletedDays===1?"":"s"} excluded`:pace.completedDays===0?" · no accepted completed days yet":""}. Today excluded from pace.</p>
+    {period.amount===null&&<p>N/A · month-to-date source unavailable.</p>}
+    <p>{period.source}</p><p>{period.basis}</p>
   </article>;
 }
 

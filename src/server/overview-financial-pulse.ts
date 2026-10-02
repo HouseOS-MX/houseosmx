@@ -10,6 +10,7 @@ import {getFastParrotWeekSnapshot} from "@/server/parrot-week-fast";
 import {getArchivedParrotDays} from "@/server/parrot-history-read";
 import {BAR_DAILY_AVERAGE_TARGET_MXN,BAR_WEEKLY_TARGET_MXN,confirmedBarWeekFacts} from "@/domain/bar-performance";
 import {evaluateBarLivePace} from "@/domain/bar-live-pace";
+import {evaluateBarMonthlyPace} from "@/domain/bar-monthly-pace";
 import {combineWeeklyRevenueStates,evaluateBedRevenueYoYPace,evaluateDiscountReview,evaluateWeeklyRevenueComponent,unavailablePace,type OverviewFinancialPulse,type OverviewRevenuePeriod,type OverviewRevenueSection,type OverviewSeriesPoint,type OverviewSourceState,type WeeklyRevenueComponent} from "@/domain/overview-financial-pulse";
 import {operatingWeek} from "@/domain/operating-week";
 import type {DailyFinancialFact} from "@/domain/financial";
@@ -95,25 +96,35 @@ async function bedSection(retainedOnly=false){
 
 function barState(value:string):OverviewSourceState{return value==="LIVE"?"LIVE":value==="COMPLETE"||value==="CLOSED"?"COMPLETE":value==="STALE"||value==="LAST CONFIRMED"?"STALE":value==="PARTIAL"||value==="PROVISIONAL"?"PARTIAL":value==="INCOMPLETE"?"INCOMPLETE":"UNAVAILABLE"}
 
+function barMonthPeriod(date:string,series:OverviewSeriesPoint[]):OverviewRevenuePeriod{
+  const eligible=series.filter(point=>point.value!==null&&["COMPLETE","LIVE"].includes(point.state));
+  const monthlyPace=evaluateBarMonthlyPace(series,date);
+  return{key:"MONTH",label:"This month",amount:eligible.length?round(eligible.reduce((sum,point)=>sum+(point.value??0),0)):null,currency:"MXN",state:eligible.length===series.length?"LIVE":eligible.length?"PARTIAL":"UNAVAILABLE",source:"Parrot closed-day archive + current live day",basis:`${date.slice(0,8)}01 → ${date} · partial subtotal retained when gaps exist`,coverage:{available:eligible.length,required:series.length,label:`${eligible.length}/${series.length} dates eligible`},pace:{state:monthlyPace.status??"NOT_ESTABLISHED",percent:monthlyPace.percent,expected:monthlyPace.targetPerDay,variance:monthlyPace.averagePerDay===null?null:monthlyPace.averagePerDay-monthlyPace.targetPerDay,label:"Accepted completed-day average versus MX$17,000/day · today excluded"},barMonthlyPace:monthlyPace,comparison:{value:null,label:"Same-period comparison unavailable"},series};
+}
+
 async function barSection(retainedOnly=false){
   const now=local(),monthStart=`${now.date.slice(0,8)}01`,currentWeek=operatingWeek(now.date),previousMonday=shiftDate(currentWeek.monday,-7),archiveEnd=shiftDate(now.date,-1),archiveStart=monthStart<previousMonday?monthStart:previousMonday;
   const archiveRequest=retainedOnly?Promise.resolve(new Map<string,import("@/server/parrot-history-read").ArchivedParrotDay>()):getArchivedParrotDays(archiveStart,archiveEnd);
-  const [archiveResult,weekResult]=await Promise.allSettled([archiveRequest,retainedOnly?readRetainedWeek(currentWeek.monday):getFastParrotWeekSnapshot({archive:archiveRequest})]);
-  if(weekResult.status==="rejected")throw weekResult.reason;
-  const week=weekResult.value,todayDay=week.days.find(day=>day.date===now.date)??null,monthDates=boundedFinancialDates(monthStart,now.date);
+  // The month stays readable when a broader weekly comparison refresh fails.
+  const monthArchiveRequest=!retainedOnly&&archiveStart===monthStart?archiveRequest:getArchivedParrotDays(monthStart,archiveEnd);
+  const [archiveResult,weekResult,monthArchiveResult]=await Promise.allSettled([archiveRequest,retainedOnly?readRetainedWeek(currentWeek.monday):getFastParrotWeekSnapshot({archive:archiveRequest}),monthArchiveRequest]);
+  const monthDates=boundedFinancialDates(monthStart,now.date),monthArchive=monthArchiveResult.status==="fulfilled"?monthArchiveResult.value:null;
+  const archivedMonthPoint=(date:string):OverviewSeriesPoint=>{const row=date<now.date?monthArchive?.get(date):null;return{date,value:row?.revenue??null,state:row?"COMPLETE":monthArchive?"MISSING":"UNAVAILABLE"}};
+  if(weekResult.status==="rejected")return{section:{available:true,periods:[barMonthPeriod(now.date,monthDates.map(archivedMonthPoint))],reason:"Daily / weekly source unavailable; monthly closed-day facts remain independent."} satisfies OverviewRevenueSection,discountReview:null,weekly:unavailableWeekly("Parrot weekly canonical report","Daily / weekly source unavailable.")};
+  const week=weekResult.value,todayDay=week.days.find(day=>day.date===now.date)??null;
   const completedDates=archiveEnd>=week.week.monday?boundedFinancialDates(week.week.monday,archiveEnd,7):[],comparisonDates=completedDates.map((_,index)=>shiftDate(previousMonday,index));
   const archive=archiveResult.status==="fulfilled"?archiveResult.value:null;
-  const monthSeries:OverviewSeriesPoint[]=monthDates.map(date=>{if(date===now.date)return{date,value:todayDay?.revenue??null,state:todayDay?barState(todayDay.status):"UNAVAILABLE"};if(!archive)return{date,value:null,state:"UNAVAILABLE"};const row=archive.get(date);return{date,value:row?.revenue??null,state:row?"COMPLETE":"MISSING"}});
+  const monthSeries:OverviewSeriesPoint[]=monthDates.map(date=>date===now.date?{date,value:todayDay?.revenue??null,state:todayDay?barState(todayDay.status):"UNAVAILABLE"}:archivedMonthPoint(date));
   const livePace=!retainedOnly&&todayDay?.status==="LIVE"&&todayDay.revenue!==null?evaluateBarLivePace({revenue:todayDay.revenue,localTime:now.time,dailyTarget:BAR_DAILY_AVERAGE_TARGET_MXN,model:week.paceModel??null}):null;
   const currentRevenue=todayDay?.revenue??null,pacePercent=livePace?.expectedRevenue&&currentRevenue!==null?round(currentRevenue/livePace.expectedRevenue*100):null;
   const today:OverviewRevenuePeriod={key:"TODAY",label:"Today",amount:todayDay?.revenue??null,currency:"MXN",state:todayDay?(retainedOnly?"STALE":barState(todayDay.sourceState||todayDay.status)):"UNAVAILABLE",source:"Parrot · finished-order net sales",basis:`Current Bar date ${now.date} · live pace uses the accepted general completed-day curve`,coverage:{available:todayDay&&todayDay.revenue!==null?1:0,required:1,label:todayDay?.sourceStatus||"Current-day Parrot source unavailable"},pace:livePace?{state:livePace.state,percent:pacePercent,expected:livePace.expectedRevenue,variance:livePace.variance,label:livePace.state==="NOT_ESTABLISHED"?"Pace not established":"Actual / expected by this time"}:unavailablePace("Pace not established · current source is not LIVE"),comparison:{value:todayDay?.previousRevenue??null,label:"Same point last week"},series:[]};
   const confirmed=confirmedBarWeekFacts(week.days),weekEligible=confirmed.days;
   const thisWeek:OverviewRevenuePeriod={key:"WEEK",label:"This week",amount:confirmed.revenue,currency:"MXN",state:week.summary.availableElapsedDays===week.summary.elapsedDays?barState(week.freshness):confirmed.days?"PARTIAL":"UNAVAILABLE",source:"Parrot weekly canonical report",basis:`${week.week.monday} → ${week.week.sunday} · MX$${BAR_WEEKLY_TARGET_MXN.toLocaleString("en-US")} target; target progress is not pace`,coverage:{available:weekEligible,required:week.summary.elapsedDays,label:`${weekEligible}/${week.summary.elapsedDays} elapsed days with usable source state`},pace:unavailablePace("Pace not established · no approved within-week expectation curve"),comparison:{value:week.summary.samePointLastWeekRevenue,label:"Same point last week"},series:week.days.filter(day=>day.date<=now.date).map(day=>({date:day.date,value:day.revenue,state:barState(day.sourceState||day.status)}))};
-  const eligibleMonth=monthSeries.filter(point=>point.value!==null&&["COMPLETE","LIVE"].includes(point.state));
-  const month:OverviewRevenuePeriod={key:"MONTH",label:"This month",amount:eligibleMonth.length?round(eligibleMonth.reduce((sum,point)=>sum+(point.value??0),0)):null,currency:"MXN",state:eligibleMonth.length===monthSeries.length?"LIVE":eligibleMonth.length?"PARTIAL":"UNAVAILABLE",source:"Parrot closed-day archive + current live day",basis:`${monthStart} → ${now.date} · partial subtotal retained when gaps exist`,coverage:{available:eligibleMonth.length,required:monthSeries.length,label:`${eligibleMonth.length}/${monthSeries.length} dates eligible`},pace:unavailablePace("Pace not established · no approved monthly Bar expectation curve"),comparison:{value:null,label:"Same-period comparison unavailable"},series:monthSeries};
+  const month=barMonthPeriod(now.date,monthSeries);
+  if(retainedOnly&&month.amount!==null&&monthSeries.some(point=>point.date===now.date&&point.state==="LIVE"))month.state="STALE";
   const discountReview=evaluateDiscountReview({propertyId:PROPERTY_ID,period:`${week.week.monday} → ${now.date}`,revenue:week.summary.revenue,salesBeforeDiscounts:week.summary.grossSales,discounts:week.summary.discounts,finishedOrders:week.summary.orders,eligibleDays:week.summary.availableElapsedDays,requiredDays:week.summary.elapsedDays,sourceState:week.freshness==="LIVE"?"LIVE":week.freshness==="STALE"?"STALE":"PARTIAL",truncated:week.coverage.truncated});
   const archivedPoint=(date:string):OverviewSeriesPoint=>{const row=archive?.get(date);return{date,value:row?.revenue??null,state:row?"COMPLETE":archive?"MISSING":"UNAVAILABLE"}};
-  if(retainedOnly){if(thisWeek.amount!==null)thisWeek.state="STALE";month.amount=null;month.state="UNAVAILABLE";month.coverage={available:0,required:monthDates.length,label:"Closed-day archive refresh pending"};}
+  if(retainedOnly&&thisWeek.amount!==null)thisWeek.state="STALE";
   const weekly=evaluateWeeklyRevenueComponent({current:completedDates.map(archivedPoint),comparison:comparisonDates.map(archivedPoint),source:"Parrot complete closed-day archive · finished-order net sales",basis:`ISO week completed weekdays ${completedDates[0]??"none"} → ${completedDates.at(-1)??"none"} versus previous week equivalent weekdays ${comparisonDates[0]??"none"} → ${comparisonDates.at(-1)??"none"}`});
   return{section:{available:true,periods:[today,thisWeek,month],confirmedAt:week.asOf} satisfies OverviewRevenueSection,discountReview,weekly};
 }

@@ -52,12 +52,12 @@ describe("Weekly Revenue Performance canonical integration",()=>{
     mocks.archive.set("2026-09-07",archive("2026-09-07",100));mocks.archive.set("2026-09-08",archive("2026-09-08",100));
   });
 
-  it("returns retained Bar independently without provider or monthly archive work",async()=>{
+  it("keeps retained daily and weekly truth while reading the canonical month archive",async()=>{
     mocks.reportError=new Error("DFR unavailable");
     const result=await getOverviewFinancialPulse({} as any,{section:"bar",retainedOnly:true});
     expect(result.bar.periods.find(p=>p.key==="TODAY")).toMatchObject({amount:700,state:"STALE"});
-    expect(result.bar.periods.find(p=>p.key==="MONTH")).toMatchObject({amount:null,state:"UNAVAILABLE"});
-    expect(mocks.archiveReads).toBe(0);
+    expect(result.bar.periods.find(p=>p.key==="MONTH")).toMatchObject({amount:1090,state:"STALE",barMonthlyPace:{completedDays:4,completedRevenue:390,sourceState:"PARTIAL"}});
+    expect(mocks.archiveReads).toBe(1);
   });
 
   it("uses equivalent completed weekdays and keeps today provisional",async()=>{
