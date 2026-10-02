@@ -15,6 +15,7 @@ export type OverviewRevenuePeriod={
   coverage:{available:number;required:number;label:string};
   pace:{state:OverviewPaceState|BarMonthlyPaceStatus;percent:number|null;expected:number|null;variance:number|null;label:string};
   barMonthlyPace?:BarMonthlyPace;
+  barWeeklyPace?:BarMonthlyPace;
   comparison:{value:number|null;label:string;fullMonthValue?:number|null;fullMonthLabel?:string};
   series:OverviewSeriesPoint[];
 };

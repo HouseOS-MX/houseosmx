@@ -36,4 +36,26 @@ describe("Canonical Bar MTD and monthly pace integration",()=>{
   it("keeps confirmed monthly facts when the weekly source is unavailable",async()=>{mocks.week=null;expect(await month()).toMatchObject({amount:26430,state:"PARTIAL",barMonthlyPace:{completedRevenue:26430,completedDays:1,status:"ABOVE_TARGET"}})});
   it("resets MTD in Mexico City rather than at UTC midnight",async()=>{vi.setSystemTime("2026-10-02T04:00:00Z");mocks.week.days=[{date:"2026-10-01",status:"LIVE",revenue:100,orders:1}];expect(await month()).toMatchObject({amount:100,barMonthlyPace:{completedDays:0,averagePerDay:null}})});
   it("preserves daily, weekly, comparison and discount source facts",async()=>{const r=await getOverviewFinancialPulse({} as any,{section:"bar"});expect(r.bar.periods.find(p=>p.key==="TODAY")).toMatchObject({amount:40,state:"LIVE",comparison:{value:210}});expect(r.bar.periods.find(p=>p.key==="WEEK")).toMatchObject({amount:40,comparison:{value:210}});expect(r.discountReview).toMatchObject({salesBeforeDiscounts:40,discounts:0,ratePct:0})});
+  it("keeps canonical WTD and MTD totals while weekly and monthly pace exclude today",async()=>{
+    const closed=[["2026-09-28",14000],["2026-09-29",15000],["2026-09-30",12615],["2026-10-01",26430]] as const;
+    mocks.archive.clear();for(const [date,revenue] of closed)mocks.archive.set(date,{revenue});
+    mocks.week.days=[...closed.map(([date,revenue])=>({date,revenue,orders:1,status:"COMPLETE",sourceState:"CLOSED"})),...mocks.week.days];
+    mocks.week.summary={...mocks.week.summary,revenue:68085,grossSales:68085,orders:5};
+    const result=await getOverviewFinancialPulse({} as any,{section:"bar"});
+    expect(result.bar.periods.find(p=>p.key==="WEEK")).toMatchObject({amount:68085,comparison:{value:210},barWeeklyPace:{completedDays:4,completedRevenue:68045,averagePerDay:17011.25,status:"ABOVE_TARGET"}});
+    expect(result.bar.periods.find(p=>p.key==="MONTH")).toMatchObject({amount:26470,barMonthlyPace:{completedDays:1,completedRevenue:26430,averagePerDay:26430}});
+    expect(result.bar.periods.find(p=>p.key==="TODAY")).toMatchObject({amount:40,pace:{state:"NOT_ESTABLISHED"}});
+    expect(result.discountReview).toMatchObject({salesBeforeDiscounts:68085,ratePct:0});
+  });
+  it("derives retained weekly pace from accepted CLOSED states without a new source read",async()=>{
+    mocks.week.days.unshift({date:"2026-10-01",revenue:26430,orders:1,status:"COMPLETE",sourceState:"CLOSED"});
+    const result=await getOverviewFinancialPulse({} as any,{section:"bar",retainedOnly:true});
+    expect(result.bar.periods.find(p=>p.key==="WEEK")).toMatchObject({amount:26470,state:"STALE",barWeeklyPace:{completedDays:1,requiredCompletedDays:4,missingCompletedDays:3,completedRevenue:26430,sourceState:"PARTIAL"}});
+    expect(mocks.refreshes).toBe(0);expect(mocks.reads).toEqual([["2026-10-01","2026-10-01"]]);
+  });
+  it("keeps usable provisional revenue in canonical WTD while excluding it from accepted pace",async()=>{
+    mocks.week.days.unshift({date:"2026-09-28",revenue:999,orders:1,status:"INCOMPLETE",sourceState:"PROVISIONAL"});
+    const result=await getOverviewFinancialPulse({} as any,{section:"bar"});
+    expect(result.bar.periods.find(p=>p.key==="WEEK")).toMatchObject({amount:1039,barWeeklyPace:{completedDays:0,averagePerDay:null,sourceState:"PARTIAL"}});
+  });
 });

@@ -17,8 +17,13 @@ export type BarMonthlyPace={
 // Input is the existing canonical month series. Only accepted closed days enter pace.
 export function evaluateBarMonthlyPace(series:OverviewSeriesPoint[],today:string):BarMonthlyPace{
   const monthStart=`${today.slice(0,8)}01`;
-  const requiredCompletedDays=Number(today.slice(8,10))-1;
-  const byDate=new Map(series.filter(point=>point.date>=monthStart&&point.date<today).map(point=>[point.date,point]));
+  return evaluateBarCompletedDayPace(series,today,monthStart);
+}
+
+// Week and month share acceptance, currency precision and strict target status.
+export function evaluateBarCompletedDayPace(series:OverviewSeriesPoint[],today:string,start:string):BarMonthlyPace{
+  const requiredCompletedDays=Math.max(0,Math.round((Date.parse(`${today}T12:00:00Z`)-Date.parse(`${start}T12:00:00Z`))/86_400_000));
+  const byDate=new Map(series.filter(point=>point.date>=start&&point.date<today).map(point=>[point.date,point]));
   const accepted=[...byDate.values()].filter(point=>point.state==="COMPLETE"&&point.value!==null&&Number.isFinite(point.value));
   const completedDays=accepted.length,missingCompletedDays=requiredCompletedDays-completedDays;
   // Compare integer cents to the target for every accepted day: no status tolerance.
