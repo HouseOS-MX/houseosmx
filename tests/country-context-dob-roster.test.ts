@@ -49,8 +49,8 @@ describe("Country context from DOB-quality guest identity",()=>{
   const result=await getCloudbedsCountryContextForRoster([guest("gap")],new Set()),source=canonicalNationality([nationalityGuest("gap",{},{})]);source.data.countryContextGaps=result.countryContextGaps;
   const detail=buildCountryContextGaps(source,null,{status:"ACTIVE"});expect(detail).toMatchObject({population:{status:"COMPLETE",identifiableGuests:1,expectedGuests:1},countryContextCompleteness:"PARTIAL",report:{metadata:{sourceStatus:"LIVE",populationCompleteness:"COMPLETE"}}});
  });
- it("fails detail reconciliation honestly when retained identities exceed the aggregate",async()=>{
-  const result=await getCloudbedsCountryContextForRoster([guest("one"),guest("two")],new Set()),source=canonicalNationality([nationalityGuest("one",{},{})]);source.data.diagnostics.candidates=2;source.data.countryContextGaps=result.countryContextGaps;
+ it.each(["Alex two","Guest"])("fails detail reconciliation honestly when retained identities exceed the aggregate (%s)",async guestName=>{
+  const result=await getCloudbedsCountryContextForRoster([guest("one"),guest("two",{guestName})],new Set()),source=canonicalNationality([nationalityGuest("one",{},{})]);source.data.diagnostics.candidates=2;source.data.countryContextGaps=result.countryContextGaps;
   expect(buildCountryContextGaps(source,null,{status:"ACTIVE"})).toMatchObject({detailStatus:"UNAVAILABLE",identifiableUnresolved:null,shortfall:null,population:{status:"PARTIAL",limitation:expect.stringContaining("more identities")}});
  });
 });
