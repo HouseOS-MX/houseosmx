@@ -30,9 +30,11 @@ export async function GET(request:Request){
    return Response.json(retained??{ok:false,error:"No confirmed guest snapshot for this date."},{status:retained?200:404,headers:{"cache-control":"no-store"}});
   }
   const result=await getCanonicalCloudbedsGuests();
+  // Gap identities are exposed only by the permission-gated operational detail route.
+  const {countryContextGaps:_privateGaps,...publicData}=result.data;
   if(result.data.source==="SYNTHETIC_PREVIEW"){
    const guestDataCoverage=calculateGuestDataCoverage({guests:result.data.guests,nationalities:result.data.nationalities,expectedGuests:result.data.guests.length,dobSourceAvailable:true,serviceDate:result.data.date});
-   return Response.json({...result.data,birthdayPlanning:{},travelParty:null,dobDiagnostics:null,dobRosterDiagnostics:{source:"synthetic-preview",rows:result.data.guests.length,expectedGuests:result.data.guests.length,shortfall:0},birthdayDobDiagnostics:null,guestDataCoverage,guestDataControl:null,sync:result.sync},{headers:{"cache-control":"no-store"}});
+   return Response.json({...publicData,birthdayPlanning:{},travelParty:null,dobDiagnostics:null,dobRosterDiagnostics:{source:"synthetic-preview",rows:result.data.guests.length,expectedGuests:result.data.guests.length,shortfall:0},birthdayDobDiagnostics:null,guestDataCoverage,guestDataControl:null,sync:result.sync},{headers:{"cache-control":"no-store"}});
   }
   const [nationality,today,travelParty]=await Promise.all([
    getCanonicalCloudbedsNationalities().catch(()=>null),
@@ -55,12 +57,12 @@ export async function GET(request:Request){
   const birthdayPlanning=await getBirthdayPartyContexts(upcomingBirthdays).catch(()=>({}));
 
   return Response.json({
-   ...result.data,
+   ...publicData,
    guests,
    birthdays,
    upcomingBirthdays,
    birthdayPlanning,
-   ...(nationality?{nationalities:nationality.data.nationalities,residenceCountries:nationality.data.residenceCountries,guestCountriesRepresented:nationality.data.guestCountriesRepresented,nationalityTruth:nationality.data.nationalityTruth,residenceCountryTruth:nationality.data.residenceCountryTruth,nationalityDiagnostics:nationality.data.diagnostics}:{}),
+   ...(nationality?{nationalities:nationality.data.nationalities,residenceCountries:nationality.data.residenceCountries,guestCountriesRepresented:nationality.data.guestCountriesRepresented,nationalityConfirmedAt:nationality.sync.syncedAt,nationalityTruth:nationality.data.nationalityTruth,residenceCountryTruth:nationality.data.residenceCountryTruth,nationalityDiagnostics:nationality.data.diagnostics}:{}),
    travelParty,
    dobDiagnostics:dobSnapshot.roster.diagnostics,
    dobRosterDiagnostics:{source:"canonical-dob-snapshot",rows:dobSnapshot.roster.quality.observedPopulation,expectedGuests,shortfall:Math.max(0,expectedGuests-dobSnapshot.roster.quality.observedPopulation)},

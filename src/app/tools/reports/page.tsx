@@ -1,5 +1,6 @@
 "use client";
 
+import {COUNTRY_CONTEXT_CONFIRMED,type CountryContextGaps} from "@/domain/country-context-gaps";
 import {useEffect,useMemo,useState} from "react";
 import {PageHeader} from "@/components/Primitives";
 import {ToolsNav} from "@/components/ToolsNav";
@@ -49,11 +50,12 @@ export default function ReportsTool(){
  const selectedDays=periodDays(startDate,endDate),period=usesPeriod?reportingPeriodLabel(startDate,endDate):isNationality?nationality?.metadata.operatingDate??today:state.operatingDate;
  const actual=financial?.actual,currency=actual?.currency||"MXN",barFinancial=barDetail?.financial;
  const exportBlocked=isNationality&&(!nationality||nationalityLoading);
+ useEffect(()=>{if(typeof window.addEventListener!=="function")return;const confirmed=(event:Event)=>{setNationality((event as CustomEvent<Pick<CountryContextGaps,"report"|"context">>).detail.report);setNationalityError("")};window.addEventListener(COUNTRY_CONTEXT_CONFIRMED,confirmed);return()=>window.removeEventListener(COUNTRY_CONTEXT_CONFIRMED,confirmed)},[]);
  const selectReport=(type:ReportType)=>{setReportType(type);setExportFeedback("");const url=new URL(window.location.href);if(type==="NATIONALITY")url.searchParams.set("report","NATIONALITY");else url.searchParams.delete("report");window.history.replaceState(window.history.state,"",url)};
  useEffect(()=>{if(new URL(window.location.href).searchParams.get("report")==="NATIONALITY")setReportType("NATIONALITY")},[]);
  useEffect(()=>{
    if(!isNationality)return;let cancelled=false;setNationality(null);setNationalityLoading(true);setNationalityError("");
-   fetch("/api/reports/nationality",{cache:"no-store"}).then(async response=>{const body=await response.json().catch(()=>null) as {ok:boolean;report?:NationalityReport;error?:string}|null;if(!response.ok||!body?.ok||!body.report)throw new Error(body?.error||"NATIONALITY SOURCE UNAVAILABLE");if(!cancelled)setNationality(body.report)}).catch(error=>{if(!cancelled){setNationality(null);setNationalityError(error instanceof Error?error.message:"NATIONALITY SOURCE UNAVAILABLE")}}).finally(()=>{if(!cancelled)setNationalityLoading(false)});
+   fetch("/api/reports/nationality",{cache:"no-store"}).then(async response=>{const body=await response.json().catch(()=>null) as {ok:boolean;report?:NationalityReport;error?:string}|null;if(!response.ok||!body?.ok||!body.report)throw new Error(body?.error||"NATIONALITY SOURCE UNAVAILABLE");if(!cancelled)setNationality(previous=>previous&&previous.metadata.operatingDate===body.report!.metadata.operatingDate&&previous.metadata.sourceConfirmedAt>body.report!.metadata.sourceConfirmedAt?previous:body.report!)}).catch(error=>{if(!cancelled){setNationality(null);setNationalityError(error instanceof Error?error.message:"NATIONALITY SOURCE UNAVAILABLE")}}).finally(()=>{if(!cancelled)setNationalityLoading(false)});
    return()=>{cancelled=true};
  },[isNationality,today]);
 

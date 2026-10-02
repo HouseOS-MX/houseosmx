@@ -7,12 +7,13 @@ import {getCloudbedsGuestIntelligence,type CloudbedsGuestIntelligence,type Guest
 import {getCloudbedsBusinessData,type CloudbedsBusinessData} from "@/server/cloudbeds-business";
 import {getCloudbedsRevenueReporting,type CloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
 
+import type {CanonicalCountryContextGaps} from "./cloudbeds-nationalities";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const GUEST_DOMAIN="guests-current-v5";
 const NATIONALITY_DOMAIN="guest-nationalities-current-v6";
 const serviceDate=(value:{date?:string})=>value.date||null;
 
-type CloudbedsNationalitySnapshot={ok:true;date:string;asOf:string;nationalities:GuestNationalitySummary;residenceCountries:GuestNationalitySummary;guestCountriesRepresented:GuestCountriesRepresented;nationalityTruth:GuestTruthCounts;residenceCountryTruth:GuestTruthCounts;diagnostics:GuestNationalityDiagnostics};
+type CloudbedsNationalitySnapshot={ok:true;date:string;asOf:string;nationalities:GuestNationalitySummary;residenceCountries:GuestNationalitySummary;guestCountriesRepresented:GuestCountriesRepresented;nationalityTruth:GuestTruthCounts;residenceCountryTruth:GuestTruthCounts;diagnostics:GuestNationalityDiagnostics;countryContextGaps?:CanonicalCountryContextGaps};
 
 export function reconcileNationalityCoverage(summary:GuestNationalitySummary,inHouseGuests:number):GuestNationalitySummary{
   const totalGuests=Math.max(0,Math.round(Number.isFinite(inHouseGuests)?inHouseGuests:summary.totalGuests));
@@ -56,7 +57,7 @@ export async function getCanonicalCloudbedsNationalities(force=false){
     const nationalityTruth={...guests.data.nationalityTruth,INCOMPLETE:guests.data.nationalityTruth.INCOMPLETE+unresolved,total:today.data.counts.inHouseGuests};
     const residenceMissing=Math.max(0,today.data.counts.inHouseGuests-guests.data.residenceCountryTruth.total);
     const residenceCountryTruth={...guests.data.residenceCountryTruth,INCOMPLETE:guests.data.residenceCountryTruth.INCOMPLETE+residenceMissing,total:today.data.counts.inHouseGuests};
-    return{ok:true,date:guests.data.date,asOf:guests.data.asOf,nationalities,residenceCountries,guestCountriesRepresented,nationalityTruth,residenceCountryTruth,diagnostics:guests.data.nationalityDiagnostics};
+    return{ok:true,date:guests.data.date,asOf:guests.data.asOf,nationalities,residenceCountries,guestCountriesRepresented,nationalityTruth,residenceCountryTruth,diagnostics:guests.data.nationalityDiagnostics,...(guests.data.countryContextGaps?{countryContextGaps:guests.data.countryContextGaps}:{})};
   }});
 }
 

@@ -72,6 +72,16 @@ async function webhookRequest(base:string,endpoint:string,init?:RequestInit){
 async function webhookRequestWithFallback(endpoint:string,init?:RequestInit){try{return await webhookRequest(API_V13,endpoint,init)}catch(error){if((error as {status?:number}).status!==404)throw error;return webhookRequest(API_V12,endpoint,init)}}
 function dataRows(payload:unknown){const root=rec(payload);const data=root?.data;if(Array.isArray(data))return data.map(rec).filter(Boolean) as Row[];const nested=rec(data);for(const key of ["webhooks","users","results"]){const value=nested?.[key];if(Array.isArray(value))return value.map(rec).filter(Boolean) as Row[];}return[];}
 
+// Read-only status for country-context detail. This never posts a subscription.
+export async function readCloudbedsCheckInTracking():Promise<{status:"ACTIVE"|"UNAVAILABLE"}>{
+ const endpointUrl=cloudbedsCheckinWebhookUrl();if(!endpointUrl)return{status:"UNAVAILABLE"};
+ try{
+  const existing=await webhookRequestWithFallback(`getWebhooks?propertyID=${encodeURIComponent(PROPERTY_ID)}`,{signal:AbortSignal.timeout(12_000)});
+  const found=dataRows(existing).some(row=>{const event=rec(row.event),subscriptionData=rec(row.subscriptionData);return str(event,["entity","object"])==="reservation"&&str(event,["action"])==="status_changed"&&str(subscriptionData,["url","endpointUrl","endpointURL"])===endpointUrl});
+  return{status:found?"ACTIVE":"UNAVAILABLE"};
+ }catch{return{status:"UNAVAILABLE"}}
+}
+
 let setupCache:{expires:number;value:CloudbedsCheckInTracking}|null=null;
 export async function ensureCloudbedsCheckInTracking():Promise<CloudbedsCheckInTracking>{
  if(setupCache&&setupCache.expires>Date.now())return setupCache.value;

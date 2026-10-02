@@ -1,6 +1,7 @@
 import React,{createElement,type ComponentProps} from "react";
 import {act,create,type ReactTestRenderer} from "react-test-renderer";
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
+import {COUNTRY_CONTEXT_GAPS_OPEN,COUNTRY_CONTEXT_CONFIRMED} from "@/domain/country-context-gaps";
 import OverviewPage from "@/app/operations/overview/page";
 import GuestIntelligencePage from "@/app/operations/guest-intelligence/page";
 import {DailyBriefNarrative} from "@/components/DailyBriefNarrative";
@@ -41,6 +42,16 @@ beforeEach(()=>{
 afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals()});
 
 describe("One operational country context",()=>{
+ it("opens country gaps from the Overview count and adopts the confirmed modal country population",async()=>{
+  const events=new EventTarget();Object.assign(events,{setInterval:vi.fn(()=>1),clearInterval:vi.fn()});vi.stubGlobal("window",events);
+  const opened=vi.fn();events.addEventListener(COUNTRY_CONTEXT_GAPS_OPEN,opened);await mount(OverviewPage);
+  const trigger=countryCard().findByProps({"aria-label":"Open country context gaps: 2 unresolved"});await act(async()=>trigger.props.onClick());
+  expect(opened.mock.calls[0][0].detail).toEqual(makeup);
+  const read=canonicalNationality(truths,13),report=buildNationalityReport(read);
+  await act(async()=>{events.dispatchEvent(new CustomEvent(COUNTRY_CONTEXT_CONFIRMED,{detail:{report,context:read.data.guestCountriesRepresented}}))});
+  expect(text(countryCard())).toContain("4 unresolved");
+  expect(countryCard().findByProps({"aria-label":"Open country context gaps: 4 unresolved"})).toBeTruthy();
+ });
  it("renders exactly equal Overview and Nationality Report metrics and country rows from one source state",async()=>{
   const source=canonicalNationality(truths),report=buildNationalityReport(source);
   mocks.guestData.guestCountriesRepresented=source.data.guestCountriesRepresented;

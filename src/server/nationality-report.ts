@@ -25,9 +25,12 @@ export function buildNationalityReport(read:NationalityReportSource,generatedAt=
     countries:countries.map(row=>({code:row.code,name:row.name,count:row.count,percentOfRepresented:row.count/representedGuests*100})),
   };
 }
-export async function getNationalityReport(){
+export async function getCurrentCountryContextSource(){
   let source=await getCanonicalCloudbedsNationalities();
   if(source.data.date!==currentDate())source=await getCanonicalCloudbedsNationalities(true);
   if(source.data.date!==currentDate())throw new Error("Current-day canonical country context is unavailable.");
-  return buildNationalityReport(source);
+  return source;
+}
+export async function getNationalityReport(){
+  return buildNationalityReport(await getCurrentCountryContextSource());
 }

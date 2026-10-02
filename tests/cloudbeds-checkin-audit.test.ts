@@ -10,7 +10,7 @@ vi.mock("@/server/house-store",()=>({
  saveSharedDocument:store.save,
 }));
 
-import {cloudbedsCheckinWebhookToken,getCloudbedsCheckInActors,recordCloudbedsCheckedInEvent} from "@/server/cloudbeds-checkin-audit";
+import {cloudbedsCheckinWebhookToken,cloudbedsCheckinWebhookUrl,getCloudbedsCheckInActors,readCloudbedsCheckInTracking,recordCloudbedsCheckedInEvent} from "@/server/cloudbeds-checkin-audit";
 import {POST} from "@/app/api/integrations/cloudbeds/checkin-audit/webhook/route";
 
 const checkedIn={
@@ -112,5 +112,20 @@ describe("Cloudbeds check-in audit managed persistence",()=>{
   expect(diagnostic).toHaveBeenCalledWith(expect.stringContaining("Synthetic managed-store failure."));
   expect(diagnostic).toHaveBeenCalledWith(expect.stringContaining("synthetic-request"));
   diagnostic.mockRestore();
+ });
+});
+
+
+describe("Read-only check-in tracking status",()=>{
+ it.each([true,false])("reads existing subscription without writes (active=%s)",async active=>{
+  process.env.CLOUDBEDS_API_KEY="unit-test-only";
+  const request=vi.spyOn(globalThis,"fetch").mockResolvedValue(Response.json({data:active?[{event:{entity:"reservation",action:"status_changed"},subscriptionData:{url:cloudbedsCheckinWebhookUrl()}}]:[]}));
+  store.save.mockClear();
+  expect(await readCloudbedsCheckInTracking()).toEqual({status:active?"ACTIVE":"UNAVAILABLE"});
+  expect(request).toHaveBeenCalledTimes(1);expect(String(request.mock.calls[0][0])).toContain("getWebhooks");expect(request.mock.calls[0][1]?.method).toBeUndefined();expect(store.save).not.toHaveBeenCalled();request.mockRestore();
+ });
+ it("shows unavailable on provider failure without creating a webhook",async()=>{
+  process.env.CLOUDBEDS_API_KEY="unit-test-only";const request=vi.spyOn(globalThis,"fetch").mockRejectedValue(new Error("offline"));
+  expect(await readCloudbedsCheckInTracking()).toEqual({status:"UNAVAILABLE"});expect(request).toHaveBeenCalledTimes(1);request.mockRestore();
  });
 });
