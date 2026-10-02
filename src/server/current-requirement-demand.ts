@@ -45,9 +45,9 @@ export function requirementCurrentContextFromSources(input:{runtime:Partial<Runt
 /** Normal reads load active work plus only the exact current turnover references
  * needed to check retained terminal status against C2's physical work state.
  * Source failure is explicit uncertainty, never authoritative zero. No writes. */
-export async function getCurrentRequirementPopulation(input:{requirements?:Requirement[]|Promise<Requirement[]>;runtime?:Partial<RuntimeState>;tools?:Partial<ToolsState>;queue?:CloudbedsWorkQueue|null;controls?:Record<string,RequirementLifecycleControl>}={}){
+export async function getCurrentRequirementPopulation(input:{requirements?:Requirement[]|Promise<Requirement[]>;sourceRefs?:string[];runtime?:Partial<RuntimeState>;tools?:Partial<ToolsState>;queue?:CloudbedsWorkQueue|null;controls?:Record<string,RequirementLifecycleControl>}={}){
  const [requirements,house,tools,controls,sources]=await Promise.all([
-  input.requirements??listAllRequirements({propertyId:PROPERTY_ID,activeOnly:true}),
+  input.requirements??listAllRequirements(input.sourceRefs?{propertyId:PROPERTY_ID,source:'CLOUDBEDS',sourceRefs:input.sourceRefs}:{propertyId:PROPERTY_ID,activeOnly:true}),
   input.runtime?Promise.resolve({state:input.runtime}):getSharedDocument('house'),
   input.tools?Promise.resolve({state:input.tools}):getSharedDocument('tools'),
   input.controls??listRequirementLifecycleControls(),
@@ -57,7 +57,9 @@ export async function getCurrentRequirementPopulation(input:{requirements?:Requi
  const workResult=queue?await Promise.allSettled([getSharedDocument(cloudbedsWorkScope(queue.date))]):[];
  const context=requirementCurrentContextFromSources({runtime:(house?.state||{}) as Partial<RuntimeState>,tools:(tools?.state||{}) as Partial<ToolsState>,queue,today,controls,workState:workResult[0]?.status==='fulfilled'?workResult[0].value?.state||{}:undefined});
  if(context.source&&workResult[0]?.status==='rejected')context.source.complete=false;
- const sourceRefs=Object.keys(context.source?.currentTurnovers||{}),currentSourceRows:Requirement[]=[];
+ // Selected actions use the same classifier on one complete exact-source read.
+ // Normal current consumers still load the whole active + current-source population.
+ const sourceRefs=input.sourceRefs?[]:Object.keys(context.source?.currentTurnovers||{}),currentSourceRows:Requirement[]=[];
  for(let i=0;i<sourceRefs.length;i+=80)currentSourceRows.push(...await listAllRequirements({propertyId:PROPERTY_ID,source:'CLOUDBEDS',sourceRefs:sourceRefs.slice(i,i+80)}));
  const population=[...new Map([...requirements,...currentSourceRows].map(row=>[row.id,row])).values()];
  // Bounded linked-object reads allow a terminal consequence to be distinguished

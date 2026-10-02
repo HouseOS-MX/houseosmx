@@ -4,12 +4,14 @@ import type {Requirement} from "@/domain/requirement";
 import type {RequirementLifecycleControl} from "@/domain/requirement-lifecycle";
 import {cloudbedsRequirementSourceRef,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import {TURNOVER_ACCEPTANCE_CRITERIA} from "@/domain/turnover-acceptance";
+import {activeRequirement} from "@/domain/requirement";
+import {applyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 
 const mock=vi.hoisted(()=>({
  user:{id:"synthetic-cleaner",displayName:"Synthetic Cleaner",userCode:"98"} as {id:string;displayName:string;userCode:string}|null,
  profile:null as AccessProfile|null,queue:{} as CloudbedsWorkQueue,rows:[] as Requirement[],controls:{} as Record<string,RequirementLifecycleControl>,
  work:{} as Record<string,CloudbedsWorkState>,revision:10,house:{guestCases:[]} as any,tools:{people:[],maintenanceTickets:[]} as any,
- save:vi.fn(),sync:vi.fn(),events:vi.fn(),lifecycle:vi.fn(),profileRead:vi.fn(),conflicts:0,alwaysConflict:false,refreshFailure:false,lifecycleFailure:false,
+ save:vi.fn(),sync:vi.fn(),events:vi.fn(),lifecycle:vi.fn(),profileRead:vi.fn(),projectionRead:vi.fn(),projectionIncomplete:false,conflicts:0,alwaysConflict:false,refreshFailure:false,lifecycleFailure:false,
 }));
 vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic-session"})})}));
 vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:async()=>{mock.profileRead();return mock.profile},permissionDenied:(permission:string)=>Response.json({error:`Permission required: ${permission}.`},{status:403})}));
@@ -24,6 +26,11 @@ vi.mock("@/server/house-store",()=>({
 }));
 vi.mock("@/server/cloudbeds-operations",()=>({getCloudbedsOperationsQueue:async()=>mock.queue}));
 vi.mock("@/server/binding-store",()=>({listAllRequirements:async()=>mock.rows,appendOperationalEvent:async(input:unknown)=>mock.events(input)}));
+vi.mock("@/server/current-requirement-demand",()=>({getCurrentRequirementPopulation:async(input:any)=>{
+ mock.projectionRead(input);
+ const rows=mock.rows.filter(row=>input.sourceRefs.includes(row.sourceRef)).map(row=>row.currentDemand?{...row,status:mock.work[input.queue.turnover.find((item:CloudbedsWorkItem)=>cloudbedsRequirementSourceRef(item)===row.sourceRef)!.id]?.status==='SUBMITTED'?'WAITING_VERIFICATION' as const:'OPEN' as const}:row);
+ return{current:rows.map(row=>applyRequirementLifecycle(row,mock.controls[row.id])).filter(activeRequirement),sourceEstablished:!mock.projectionIncomplete,controls:mock.controls};
+}}));
 vi.mock("@/server/requirement-lifecycle-store",()=>({getRequirementLifecycleControl:async(id:string)=>mock.controls[id]??null}));
 vi.mock("@/server/requirement-lifecycle-service",()=>({applyRequirementLifecycleAction:async(id:string,action:{type:string})=>{
  mock.lifecycle(id,action);if(mock.lifecycleFailure)throw Error("Lifecycle storage unavailable");
@@ -45,10 +52,19 @@ const acceptanceCriteria=TURNOVER_ACCEPTANCE_CRITERIA.map(row=>row.id);
 beforeEach(()=>{
  vi.clearAllMocks();mock.user={id:"synthetic-cleaner",displayName:"Synthetic Cleaner",userCode:"98"};mock.profile={id:"synthetic",label:"Synthetic",mode:"USER",properties:["8335835769864192"],permissions:"ALL"};
  mock.queue={ok:true,date,asOf:"2026-10-01T18:00:00Z",sourceFreshness:"LIVE",housekeepingAvailable:true,counts:{turnoverItems:3,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[item("A"),item("B"),item("C")],arrivalReadiness:[]};
- mock.rows=mock.queue.turnover.map(requirement);mock.controls={};mock.work={};mock.revision=10;mock.house={guestCases:[]};mock.tools={people:[{id:"cleaner-person",userCode:"98"}],maintenanceTickets:[]};mock.conflicts=0;mock.alwaysConflict=false;mock.refreshFailure=false;mock.lifecycleFailure=false;
+ mock.rows=mock.queue.turnover.map(requirement);mock.controls={};mock.work={};mock.revision=10;mock.house={guestCases:[]};mock.tools={people:[{id:"cleaner-person",userCode:"98"}],maintenanceTickets:[]};mock.conflicts=0;mock.alwaysConflict=false;mock.refreshFailure=false;mock.lifecycleFailure=false;mock.projectionIncomplete=false;
 });
 
 describe("canonical Housekeeping action route and CAS",()=>{
+ it("inherits canonical source-current backing for an auto-verified stored turnover without a full-house refresh",async()=>{
+  mock.rows[0]={...mock.rows[0],status:'OPEN',currentDemand:{projectionOnly:true,storedStatus:'VERIFIED',sourceRef:'A',unitId:'synthetic-unit-A',workStatus:'OPEN',reason:'Canonical current physical work'}};
+  const response=await post();expect(response.status).toBe(200);expect(mock.work.A.status).toBe('IN_PROGRESS');
+  expect(mock.projectionRead.mock.calls[0][0]).toMatchObject({sourceRefs:['A'],queue:mock.queue});
+  expect(mock.sync.mock.calls[0][0].items.map((row:CloudbedsWorkItem)=>row.id)).toEqual(['A']);
+ });
+ it("does not save work when the canonical current projection is incomplete",async()=>{
+  mock.projectionIncomplete=true;expect((await post()).status).toBe(409);expect(mock.save).not.toHaveBeenCalled();
+ });
  it("concurrent START A+B rebases conflicts and preserves both work IDs",async()=>{const responses=await Promise.all([post("A"),post("B")]);expect(responses.map(r=>r.status)).toEqual([200,200]);expect(mock.conflicts).toBeGreaterThan(0);expect(mock.work).toMatchObject({A:{status:"IN_PROGRESS"},B:{status:"IN_PROGRESS"}});expect(mock.revision).toBe(12)});
  it("concurrent START A+B+C preserves all three independent writes",async()=>{expect((await Promise.all([post("A"),post("B"),post("C")])).map(r=>r.status)).toEqual([200,200,200]);expect(Object.values(mock.work).map(row=>row.status)).toEqual(["IN_PROGRESS","IN_PROGRESS","IN_PROGRESS"]);expect(mock.conflicts).toBeGreaterThan(0)});
  it("SUBMIT A+START B preserves both canonical outcomes through a revision conflict",async()=>{mock.work.A={status:"IN_PROGRESS",evidence:[],updatedBy:"Synthetic Cleaner"};expect((await Promise.all([post("A","SUBMIT"),post("B")])).map(r=>r.status)).toEqual([200,200]);expect(mock.work).toMatchObject({A:{status:"SUBMITTED"},B:{status:"IN_PROGRESS"}});expect(mock.rows[0].status).toBe("WAITING_VERIFICATION")});

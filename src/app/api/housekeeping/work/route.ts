@@ -11,7 +11,8 @@ import type {ToolsState} from "@/domain/tools";
 import {activeRequirement} from "@/domain/requirement";
 import {applyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 import {permissionDenied,resolvedAccessProfileForUser} from "@/server/access-control";
-import {appendOperationalEvent,listAllRequirements} from "@/server/binding-store";
+import {appendOperationalEvent} from "@/server/binding-store";
+import {getCurrentRequirementPopulation} from "@/server/current-requirement-demand";
 import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
 import {getSharedDocument,saveSharedDocument,sessionUser} from "@/server/house-store";
 import {syncCloudbedsHousekeepingCandidates} from "@/server/requirement-engine";
@@ -56,10 +57,9 @@ async function postUntimed(request:Request){
  const permission=actionPermission(action),profile=await resolvedAccessProfileForUser(user);
  if(!profile||!hasPermission(profile,permission)||!hasPropertyAccess(profile,PROPERTY_ID))return permissionDenied(permission);
  // Read canonical bindings without reconciling unrelated house work on every tap.
- const [queue,houseDoc,requirements,toolsDoc]=await Promise.all([
+ const [queue,houseDoc,toolsDoc]=await Promise.all([
   measureActionPhase("cloudbeds_queue",getCloudbedsOperationsQueue),
   measureActionPhase("house_controls",()=>getSharedDocument("house")),
-  measureActionPhase("requirement_read",()=>listAllRequirements({propertyId:PROPERTY_ID,activeOnly:true})),
   measureActionPhase("person_tools",()=>getSharedDocument("tools")),
  ]);
  if(queue.sourceFreshness!=="LIVE"||queue.housekeepingAvailable!==true)return Response.json({error:"Current Cloudbeds Housekeeping source is unavailable. Refresh before acting."},{status:409});
@@ -72,12 +72,14 @@ async function postUntimed(request:Request){
  const guestCases=houseDoc?.state&&typeof houseDoc.state==="object"&&!Array.isArray(houseDoc.state)&&Array.isArray((houseDoc.state as Record<string,unknown>).guestCases)?(houseDoc.state as {guestCases:Parameters<typeof openBedBlockUnitIds>[0]}).guestCases:[];
  const blocked=openBedBlockUnitIds(guestCases);if(item.roomBlocked||item.roomID&&blocked.has(item.roomID))return Response.json({error:"This physical unit is blocked and cannot enter the cleaning/ready workflow until Front Desk reconciles the room block or bed-assignment discrepancy."},{status:409});
  const requirementSourceRef=cloudbedsRequirementSourceRef(item);
- const bound=requirements.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===requirementSourceRef&&!candidate.policy.creationIssue);
+ const tools=toolsDoc?.state&&typeof toolsDoc.state==="object"&&!Array.isArray(toolsDoc.state)?toolsDoc.state as Partial<ToolsState>:{};
+ const population=await measureActionPhase("requirement_read",()=>getCurrentRequirementPopulation({sourceRefs:[requirementSourceRef],queue,runtime:(houseDoc?.state||{}) as Partial<import("@/domain/types").RuntimeState>,tools}));
+ if(!population.sourceEstablished)return Response.json({error:"Current turnover demand cannot be established from the canonical source and work state. Refresh before acting."},{status:409});
+ const bound=population.current.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===requirementSourceRef&&!candidate.policy.creationIssue);
  if(!bound)return Response.json({error:"Canonical Requirement binding is unavailable for this turnover. House OS will not execute work outside the Requirement engine."},{status:409});
- let control=await measureActionPhase("lifecycle_read",()=>getRequirementLifecycleControl(bound.id));
+ let control=population.controls[bound.id]||null;
  const requirement=applyRequirementLifecycle(bound,control);
  if(!activeRequirement(requirement))return Response.json({error:"The canonical Requirement is closed. Refresh before acting."},{status:409});
- const tools=toolsDoc?.state&&typeof toolsDoc.state==="object"&&!Array.isArray(toolsDoc.state)?toolsDoc.state as Partial<ToolsState>:{};
  const personId=(tools.people||[]).find(person=>person.userCode===user.userCode)?.id||null;
  const cleaningAction=action==="START"||action==="SUBMIT";
  if(cleaningAction&&requirement.assignedPersonId&&personId!==requirement.assignedPersonId&&!(profile&&hasPermission(profile,"HOUSEKEEPING_REASSIGN")))return Response.json({error:"This turnover is assigned to another person."},{status:403});

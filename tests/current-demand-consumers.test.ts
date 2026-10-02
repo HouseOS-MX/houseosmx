@@ -49,6 +49,12 @@ describe('one current population across operating consumers',()=>{
   f.scopedUnavailable=false;f.workUnavailable=true;
   const overview=await getOverviewRequirementTruth();expect(overview.summary.population).toBe('INCOMPLETE');
  });
+ it('a selected action uses one exact-source read, including its stored terminal row, and reuses the supplied queue',async()=>{
+  const eight=eightCurrent(),sourceRef=eight[0].sourceRef;
+  const population=await getCurrentRequirementPopulation({sourceRefs:[sourceRef],queue:f.queue,runtime:f.house,tools:f.tools});
+  expect(population.current.map(row=>row.id)).toEqual([eight[0].id]);expect(population.current[0].currentDemand?.storedStatus).toBe('VERIFIED');
+  expect(f.reads).toEqual([{propertyId:'8335835769864192',source:'CLOUDBEDS',sourceRefs:[sourceRef]}]);
+ });
  it('Overview and Deeper House agree while recent historical learning stays separate',async()=>{
   const [overview,deeper]=await Promise.all([getOverviewRequirementTruth(),getDeeperHouseReadModel()]);
   expect(overview.summary.active).toBe(1);expect(deeper.requirementPopulation.total).toBe(1);expect(deeper.metrics.needsAttention).toBe(1);

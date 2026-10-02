@@ -86,7 +86,7 @@ function mutate(requirement:Requirement,current:RequirementLifecycleControl,acti
 const eventType=(action:RequirementLifecycleAction)=>`REQUIREMENT_${action.type}`;
 
 export async function applyRequirementLifecycleAction(requirementId:string,action:RequirementLifecycleAction,actor:RequirementActor){
-  const requirement=await getRequirementDetail(requirementId);if(!requirement)throw new Error("Requirement not found.");
+  const requirement=await getRequirementDetail(requirementId,{currentDemand:false});if(!requirement)throw new Error("Requirement not found.");
   validate(requirement,action);const at=new Date().toISOString();
   const beforeControl=(await getRequirementLifecycleControl(requirementId))||emptyRequirementLifecycle(requirementId,requirement.createdAt);
   const previousEffective=applyRequirementLifecycle(requirement,beforeControl);
