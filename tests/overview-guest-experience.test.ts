@@ -14,7 +14,10 @@ vi.mock("@/components/Primitives",async importOriginal=>{
 vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:null,user:{id:"overview-reader"}})}));
 vi.mock("@/components/HouseRuntime",()=>({useHouseRuntime:()=>({state:{operatingDate:"2026-10-01",exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}}})}));
 vi.mock("@/components/ToolsRuntime",()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[],scheduleStatus:"DRAFT"}})}));
-vi.mock("@/lib/use-overview-source",()=>({OVERVIEW_OPERATIONAL_REFRESH_MS:60000,OVERVIEW_FINANCIAL_REFRESH_MS:600000,useOverviewSource:()=>({value:null,state:"UNAVAILABLE",latestAttempt:null})}));
+vi.mock("@/lib/use-overview-source",async importOriginal=>{
+  const actual=await importOriginal<typeof import("@/lib/use-overview-source")>();
+  return {...actual,useOverviewSource:(options:any)=>options.key.startsWith("overview-guest-")?actual.useOverviewSource(options):{value:null,state:"UNAVAILABLE",latestAttempt:null}};
+});
 vi.mock("@/lib/use-cloudbeds-work-state",()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:"UNAVAILABLE"}})}));
 vi.mock("@/components/OverviewFinancialPulses",()=>({useOverviewFinancialPulse:()=>({}),OverviewHeroRevenuePulses:()=>null,OverviewFinancialPulses:()=>null}));
 vi.mock("next/link",()=>({default:({children,...props}:ComponentProps<"a">)=>createElement("a",props,children)}));
@@ -43,17 +46,19 @@ describe("Overview Guest Experience composition",()=>{
   });
 
   it.each(["CURRENT","AGING","STALE"] as const)("renders the existing rating, review count and %s status without refreshing the source",async sourceStatus=>{
-    const fetchMock=vi.fn().mockResolvedValue(Response.json({ok:true,hostelworld:{rating:9.4,scale:10,reviewCount:1252,asOf:"2026-09-28",sourceStatus},hostelworldStatus:sourceStatus,reviews:{connected:false,newCount:null},signals:{active:0,attention:0,strongest:null}}));
+    const fetchMock=vi.fn().mockImplementation(async()=>Response.json({ok:true,hostelworld:{rating:9.4,scale:10,reviewCount:1252,asOf:"2026-09-28",sourceStatus},hostelworldStatus:sourceStatus,hostelworldReadState:"AVAILABLE",reviews:{connected:false,newCount:null},signals:{sourceStatus:"CURRENT",active:0,attention:0,strongest:null}}));
     vi.stubGlobal("fetch",fetchMock);
     vi.stubGlobal("window",{setInterval:vi.fn(()=>1),clearInterval:vi.fn()});
     await act(async()=>{view=create(createElement(HouseGuestExperiencePulse))});
     expect(text(view!.toJSON())).toContain("9.4 / 10");
     expect(text(view!.toJSON())).toContain(`${sourceStatus} · 2026-09-28 · 1,252 reviews`);
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/operations/guest-experience-pulse",{cache:"no-store"});
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledWith("/api/operations/guest-experience-pulse?section=hostelworld",{cache:"no-store",signal:expect.any(AbortSignal)});
+    expect(fetchMock).toHaveBeenCalledWith("/api/operations/guest-experience-pulse?section=signals",{cache:"no-store",signal:expect.any(AbortSignal)});
   });
 
   it("honestly shows unavailable when no snapshot exists",async()=>{
-    vi.stubGlobal("fetch",vi.fn().mockResolvedValue(Response.json({ok:true,hostelworld:null,hostelworldStatus:"UNAVAILABLE",reviews:{connected:false,newCount:null},signals:{active:0,attention:0,strongest:null}})));
+    vi.stubGlobal("fetch",vi.fn().mockImplementation(async()=>Response.json({ok:true,hostelworld:null,hostelworldStatus:"UNAVAILABLE",hostelworldReadState:"NO_SNAPSHOT",reviews:{connected:false,newCount:null},signals:{sourceStatus:"CURRENT",active:0,attention:0,strongest:null}})));
     vi.stubGlobal("window",{setInterval:vi.fn(()=>1),clearInterval:vi.fn()});
     await act(async()=>{view=create(createElement(HouseGuestExperiencePulse))});
     expect(text(view!.toJSON())).toContain("NO SNAPSHOT · reputation unavailable");

@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useState,type CSSProperties} from "react";
+import {useEffect,useState,type CSSProperties,type ReactNode} from "react";
 import {combineWeeklyRevenueStates} from "@/domain/overview-financial-pulse";
 import {BAR_DAILY_AVERAGE_TARGET_MXN,BAR_WEEKLY_TARGET_MXN} from "@/domain/bar-performance";
 import type {OverviewFinancialPulse,OverviewRevenuePeriod,OverviewSeriesPoint,WeeklyRevenueComponent,WeeklyRevenuePerformance} from "@/domain/overview-financial-pulse";
@@ -12,8 +12,9 @@ import styles from "./OverviewFinancialPulses.module.css";
 type AttentionReason={label:string;title:string;detail:string;tone:"CRITICAL"|"WATCH"|"CLEAR"|"INFO"};
 export type OverviewFinancialPulseState={data:OverviewFinancialPulse|null;error:string;source:OverviewSourceResult<OverviewFinancialPulse>;bedSource?:OverviewSourceResult<OverviewFinancialPulse>;barSource?:OverviewSourceResult<OverviewFinancialPulse>};
 const money=new Intl.NumberFormat("en-US",{style:"currency",currency:"MXN",maximumFractionDigits:0});
-const signedMoney=(value:number)=>`${value>=0?"+":"−"}${money.format(Math.abs(value))}`;
 const pacePercent=(value:number)=>value<100&&value>=99.95?value.toFixed(3):value.toFixed(0);
+const compactPacePercent=(value:number)=>value<100&&value>=99.95?value.toFixed(3):value.toFixed(1);
+const revenueMoney=(value:number|null)=>value===null?"N/A":`MX$${new Intl.NumberFormat("en-US",{maximumFractionDigits:2}).format(value)}`;
 const stateLabel=(value:string)=>value.replaceAll("_"," ");
 const pointEligible=(point:OverviewSeriesPoint)=>point.value!==null&&["LIVE","COMPLETE"].includes(point.state);
 const attentionHref=(reason:AttentionReason)=>reason.label.includes("maintenance")?"/tools/maintenance":reason.label==="Event readiness"?"/operations/events":reason.label==="Physical bed truth"||reason.label==="Housekeeping readiness"?"/operations/rooms":reason.label==="Live PMS"?"/operations/cloudbeds":"/operations/automation";
@@ -27,25 +28,46 @@ function Sparkline({points,label}:{points:OverviewSeriesPoint[];label:string}){
   return <svg className={styles.spark} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label}>{segments.map((segment,index)=><polyline key={index} points={segment.map(point=>`${point.x},${point.y}`).join(" ")}/>)}</svg>;
 }
 
-function PeriodCell({period,kind}:{period:OverviewRevenuePeriod;kind:"BED"|"BAR"}){
-  if(kind==="BAR")return <BarPeriodCell period={period}/>;
-  const visual=Math.max(0,Math.min(100,period.pace.percent??0)),tone=period.pace.state==="ON_PACE"?styles.good:period.pace.state==="WATCH"?styles.watch:period.pace.state==="AT_RISK"?styles.risk:styles.neutral;
-  const amount=period.amount===null?"—":money.format(period.amount);
-  return <article className={styles.period} data-period={period.key}>
-    <div className={styles.periodTop}><div><span>{period.label}</span><b>{amount}</b><small>{stateLabel(period.state)} · {period.coverage.label}</small></div><div className={`${styles.ring} ${tone}`} style={{"--pulse":`${visual}%`} as CSSProperties}><div><b>{period.pace.percent===null?"—":`${pacePercent(period.pace.percent)}%`}</b><span>{period.pace.percent===null?"PACE":period.pace.state.replaceAll("_"," ")}</span></div></div></div>
-    <div className={styles.paceCopy}><b>{period.pace.state==="NOT_ESTABLISHED"?"Pace not established":stateLabel(period.pace.state)}</b><span>{period.pace.label}</span>{period.pace.expected!==null&&<span>{kind==="BED"?"Prior-year comparable":"Expected now"} {money.format(period.pace.expected)} · {period.pace.variance===null?"variance unavailable":signedMoney(period.pace.variance)}</span>}</div>
-    <Sparkline points={period.series} label={`${kind==="BED"?"Bed":"Bar"} revenue observations for ${period.label}. Gaps are not connected.`}/>
-    <p>{period.source}</p><p>{period.basis}</p>{period.comparison.value!==null&&<p>{period.comparison.label} · {money.format(period.comparison.value)}</p>}{period.comparison.fullMonthValue!==undefined&&<p>{period.comparison.fullMonthLabel} · {period.comparison.fullMonthValue===null?"unavailable":money.format(period.comparison.fullMonthValue)}</p>}
+function PeriodFrame({period,kind,facts,children}:{period:OverviewRevenuePeriod;kind:"BED"|"BAR";facts:ReactNode;children:ReactNode}){
+  return <article className={`${styles.period} ${styles.revenuePeriod}`} data-period={period.key} data-bar-period={kind==="BAR"?"true":undefined} data-bar-monthly-pace={kind==="BAR"&&period.key==="MONTH"?"true":undefined}>
+    <div className={styles.periodTop}><div><span>{stateLabel(period.label.toUpperCase())}</span><b>{revenueMoney(period.amount)}</b><small>{kind==="BED"?"Cloudbeds DFR":"Parrot"} · {stateLabel(period.state)}{period.state!=="LIVE"&&period.state!=="COMPLETE"?` · ${period.coverage.label}`:""}</small></div></div>
+    <dl className={styles.periodFacts}>{facts}</dl>
+    <div className={styles.periodContext}>{children}</div>
   </article>;
+}
+
+function BedPeriodCell({period,weekly}:{period:OverviewRevenuePeriod;weekly?:WeeklyRevenueComponent}){
+  const today=period.key==="TODAY",week=period.key==="WEEK";
+  // Weekly and monthly judgments come from their existing, distinct canonical evaluators.
+  const percent=week?weekly?.percent??null:period.pace.percent;
+  const state=week?weekly?.state??"NOT_ESTABLISHED":period.pace.state;
+  const comparable=week?weekly?.comparisonRevenue??null:period.pace.expected;
+  const completedDays=week?weekly?.currentDates.length??null:period.series.filter(point=>point.state==="COMPLETE"&&point.value!==null).length;
+  const tone=state==="ON_PACE"?styles.good:state==="WATCH"?styles.watch:state==="AT_RISK"?styles.risk:styles.neutral;
+  return <PeriodFrame period={period} kind="BED" facts={<>
+    {today?<div><dt>CURRENT ROOM REVENUE</dt><dd>{revenueMoney(period.amount)}</dd></div>:<>
+      <div><dt>COMPLETED DAYS</dt><dd>{completedDays??"N/A"}</dd></div>
+      {week&&<div><dt>CURRENT COMPLETED-DAY REVENUE</dt><dd>{revenueMoney(weekly?.currentRevenue??null)}</dd></div>}
+      <div><dt>PRIOR-YEAR COMPARABLE</dt><dd>{revenueMoney(comparable)}</dd></div>
+      <div><dt>PACE</dt><dd>{percent===null?"N/A":`${compactPacePercent(percent)}%`}</dd></div>
+    </>}
+    <div><dt>STATUS</dt><dd className={today?styles.neutral:tone}>{today?period.amount===null?"SOURCE UNAVAILABLE":"LIVE DAY":stateLabel(state)}</dd></div>
+  </>}>
+    {period.series.length>0&&<Sparkline points={period.series} label={`Bed daily revenue for ${period.label}. Gaps are not connected.`}/>}
+    <p>{today?"Current room revenue · unfinished day":`${week?"WTD":"MTD"} total${period.series.some(point=>point.state==="LIVE"&&point.value!==null)?" includes today":""} · pace uses completed days only`}</p>
+    <p>{period.source}</p>
+    <p>{week?weekly?.basis??period.basis:period.basis}</p>
+    <p>{week?weekly?.reason??period.pace.label:period.pace.label}</p>
+    {period.state!=="LIVE"&&period.state!=="COMPLETE"&&<p>{period.coverage.label} · source gaps remain gaps.</p>}
+    {period.comparison.fullMonthValue!==undefined&&<p>{period.comparison.fullMonthLabel} · {revenueMoney(period.comparison.fullMonthValue)}</p>}
+  </PeriodFrame>;
 }
 
 function BarPeriodCell({period}:{period:OverviewRevenuePeriod}){
   const today=period.key==="TODAY",pace=period.key==="WEEK"?period.barWeeklyPace:period.barMonthlyPace;
-  const format=(value:number|null)=>value===null?"N/A":`MX$${new Intl.NumberFormat("en-US",{maximumFractionDigits:2}).format(value)}`;
+  const format=revenueMoney;
   const tone=pace?.status==="ABOVE_TARGET"||pace?.status==="ON_TARGET"?styles.good:pace?.status==="BELOW_TARGET"?styles.risk:styles.neutral;
-  return <article className={`${styles.period} ${styles.barPeriod}`} data-period={period.key} data-bar-period="true" data-bar-monthly-pace={period.key==="MONTH"?"true":undefined}>
-    <div className={styles.periodTop}><div><span>{stateLabel(period.label.toUpperCase())}</span><b>{format(period.amount)}</b><small>Parrot · {stateLabel(period.state)}{period.state!=="LIVE"&&period.state!=="COMPLETE"?` · ${period.coverage.label}`:""}</small></div></div>
-    <dl className={styles.barFacts}>
+  return <PeriodFrame period={period} kind="BAR" facts={<>
       {today?<div><dt>CURRENT SALES</dt><dd>{format(period.amount)}</dd></div>:<>
         <div><dt>COMPLETED DAYS</dt><dd>{pace?.completedDays??"N/A"}</dd></div>
         <div><dt>AVG / DAY</dt><dd>{format(pace?.averagePerDay??null)}</dd></div>
@@ -54,23 +76,21 @@ function BarPeriodCell({period}:{period:OverviewRevenuePeriod}){
       {period.key==="WEEK"&&<div><dt>TARGET THROUGH COMPLETED DAYS</dt><dd>{format(pace?pace.completedDays*pace.targetPerDay:null)}</dd></div>}
       {!today&&<div><dt>PACE</dt><dd>{pace?.percent===null||pace?.percent===undefined?"N/A":`${pace.percent.toFixed(1)}%`}</dd></div>}
       <div><dt>STATUS</dt><dd className={today?styles.neutral:tone}>{today?"LIVE DAY":pace?.status?stateLabel(pace.status):"N/A"}</dd></div>
-    </dl>
-    <div className={styles.barContext}>
+    </>}>
+      {period.series.length>0&&<Sparkline points={period.series} label={`Bar daily revenue for ${period.label}. Gaps are not connected.`}/>}
       {today?<p>Current sales · unfinished day</p>:<>
         <p>{period.key==="MONTH"?"MTD":"WTD"} total{period.series.some(point=>point.state==="LIVE"&&point.value!==null)?" includes today":""} · pace uses completed days only</p>
         <p>PACE SOURCE {pace?.sourceState??"UNAVAILABLE"}{pace&&pace.missingCompletedDays>0?` · ${pace.completedDays} of ${pace.requiredCompletedDays} completed days confirmed · ${pace.missingCompletedDays} missing completed day${pace.missingCompletedDays===1?"":"s"} excluded`:pace?.completedDays===0?" · no accepted completed days yet":""}. Today excluded from pace.</p>
       </>}
       {period.amount===null&&<p>N/A · {period.key==="MONTH"?"month-to-date":period.key==="WEEK"?"week-to-date":"current-day"} source unavailable.</p>}
-      {period.series.length>0&&<Sparkline points={period.series} label={`Bar daily revenue for ${period.label}. Gaps are not connected.`}/>}
       {period.key==="WEEK"&&<p>FULL WEEK TARGET · {format(BAR_WEEKLY_TARGET_MXN)}</p>}
       {period.comparison.value!==null&&<p>{period.comparison.label} · {format(period.comparison.value)}</p>}
       <p>{period.source}</p>
-    </div>
-  </article>;
+  </PeriodFrame>;
 }
 
-function RevenuePanel({title,meta,kind,available,reason,periods,href}:{title:string;meta:string;kind:"BED"|"BAR";available:boolean;reason?:string;periods:OverviewRevenuePeriod[];href:string}){
-  return <section className={`card ${styles.pulseCard}`} data-overview-pulse={kind.toLowerCase()}><div className="cardhead"><h3>{title}</h3><span>{meta}</span></div>{!available||!periods.length?<div className={styles.unavailable}><b>{available?"Source unavailable":"Restricted"}</b><span>{reason||"No canonical period data is available."}</span></div>:<div className={styles.periodGrid}>{periods.map(period=><PeriodCell key={period.key} period={period} kind={kind}/>)}</div>}<div className={styles.footer}><span>{kind==="BED"?"DFR roomRevenue only · no collections, DRR, total revenue or House Revenue":"Parrot finished-order facts · open and completed dates remain distinct"}</span>{available&&<a href={href}>Open canonical source →</a>}</div></section>;
+function RevenuePanel({title,meta,kind,available,reason,periods,href,weekly}:{title:string;meta:string;kind:"BED"|"BAR";available:boolean;reason?:string;periods:OverviewRevenuePeriod[];href:string;weekly?:WeeklyRevenueComponent}){
+  return <section className={`card ${styles.pulseCard}`} data-overview-pulse={kind.toLowerCase()}><div className="cardhead"><h3>{title}</h3><span>{meta}</span></div>{!available||!periods.length?<div className={styles.unavailable}><b>{available?"Source unavailable":"Restricted"}</b><span>{reason||"No canonical period data is available."}</span></div>:<div className={styles.periodGrid}>{periods.map(period=>kind==="BED"?<BedPeriodCell key={period.key} period={period} weekly={weekly}/>:<BarPeriodCell key={period.key} period={period}/>)}</div>}<div className={styles.footer}><span>{kind==="BED"?"DFR roomRevenue only · no collections, DRR, total revenue or House Revenue":"Parrot finished-order facts · open and completed dates remain distinct"}</span>{available&&<a href={href}>Open canonical source →</a>}</div></section>;
 }
 
 function WeeklyComponent({label,value,comparisonLabel}:{label:"BED"|"BAR";value:WeeklyRevenueComponent;comparisonLabel:string}){
@@ -115,17 +135,20 @@ export function useOverviewFinancialPulse():OverviewFinancialPulseState{
 }
 
 function HeroPulse({kind,period,reason,freshness}:{freshness?:string;kind:"BED"|"BAR";period:OverviewRevenuePeriod|null;reason:string}){
-  const pace=period?.pace??null,visual=Math.max(0,Math.min(100,pace?.percent??0)),tone=pace?.state==="ON_PACE"?styles.good:pace?.state==="WATCH"?styles.watch:pace?.state==="AT_RISK"?styles.risk:styles.neutral;
-  const paceLabel=pace?.state&&pace.state!=="NOT_ESTABLISHED"?stateLabel(pace.state):"PACE NOT ESTABLISHED";
-  const statusCopy=kind==="BED"&&pace?.percent!==null&&pace?.percent!==undefined?`${stateLabel(period!.state)} · MTD · ${pacePercent(pace.percent)}% OF LY PACE · ${paceLabel}`:period?`${stateLabel(period.state)} · ${paceLabel}`:reason;
-  return <article className={styles.heroPulse} data-overview-hero-pulse={kind.toLowerCase()}>
-    <div className={`${styles.heroRing} ${tone}`} style={{"--pulse":`${visual}%`} as CSSProperties}><div><b>{pace?.percent===null||pace?.percent===undefined?"—":`${pacePercent(pace.percent)}%`}</b><span>PACE</span></div></div>
-    <div className={styles.heroCopy}><span>{kind==="BED"?"Bed Revenue Pulse":"Bar Revenue Pulse"}</span><b>{period?.amount===null||period?.amount===undefined?"—":money.format(period.amount)}</b><small>{freshness?`${freshness} · `:""}{statusCopy}</small></div>
+  const percent=kind==="BAR"?period?.barMonthlyPace?.percent??null:period?.pace.percent??null;
+  const state=kind==="BAR"?period?.barMonthlyPace?.status??"NOT_ESTABLISHED":period?.pace.state??"NOT_ESTABLISHED";
+  const visual=Math.max(0,Math.min(100,percent??0)),tone=["ON_PACE","ABOVE_TARGET","ON_TARGET"].includes(state)?styles.good:state==="WATCH"?styles.watch:["AT_RISK","BELOW_TARGET"].includes(state)?styles.risk:styles.neutral;
+  const paceLabel=state!=="NOT_ESTABLISHED"?stateLabel(state):"PACE NOT ESTABLISHED";
+  const formattedPercent=percent===null?"—":`${kind==="BAR"?percent.toFixed(1):compactPacePercent(percent)}%`;
+  const statusCopy=period?`${stateLabel(period.state)} · MONTH · ${percent===null?paceLabel:`${formattedPercent} ${kind==="BED"?"OF LY PACE":"COMPLETED-DAY PACE"} · ${paceLabel}`}${kind==="BAR"?` · PACE SOURCE ${period.barMonthlyPace?.sourceState??"UNAVAILABLE"}`:""}`:reason;
+  return <article className={styles.heroPulse} data-overview-hero-pulse={kind.toLowerCase()} data-period="MONTH">
+    <div className={`${styles.heroRing} ${tone}`} style={{"--pulse":`${visual}%`} as CSSProperties}><div><b>{formattedPercent}</b><span>PACE</span></div></div>
+    <div className={styles.heroCopy}><span>{kind==="BED"?"Bed Revenue Pulse":"Bar Revenue Pulse"} · MONTH</span><b>{period?revenueMoney(period.amount):"—"}</b><small>{freshness?`${freshness} · `:""}{statusCopy}</small></div>
   </article>;
 }
 
 export function OverviewHeroRevenuePulses({data,error,bedSource,barSource}:OverviewFinancialPulseState){
-  const bed=data?.bed.periods.find(period=>period.key==="MONTH")??null,bar=data?.bar.periods.find(period=>period.key==="TODAY")??null;
+  const bed=data?.bed.periods.find(period=>period.key==="MONTH")??null,bar=data?.bar.periods.find(period=>period.key==="MONTH")??null;
   return <div className={styles.heroPulses} data-overview-hero-revenue-pulses="true">
     <HeroPulse kind="BED" freshness={bedSource?overviewFreshnessLabel(bedSource):undefined} period={bed} reason={data?.bed.reason||error||"Refreshing · no confirmed DFR value available."}/>
     <HeroPulse kind="BAR" freshness={barSource?overviewFreshnessLabel(barSource):undefined} period={bar} reason={data?.bar.reason||error||"Refreshing · no confirmed Parrot value available."}/>
@@ -158,7 +181,7 @@ export function OverviewFinancialPulses({attention,data,error,source,bedSource,b
   return <>
     <div className={styles.financialFreshness} data-financial-freshness={source.state}><b>{overviewFreshnessLabel(source)}</b><span>Passive financial refresh · 10 minutes</span></div>
     {data?.weeklyRevenuePerformance&&<WeeklyRevenuePerformanceCard value={data.weeklyRevenuePerformance}/>}
-    <RevenuePanel title="Bed Revenue Pulse" meta={`Cloudbeds DFR · roomRevenue · ${overviewFreshnessLabel(bedSource??source)}`} kind="BED" {...(data?.bed??fallback)} href="/operations/cloudbeds/finance"/>
+    <RevenuePanel title="Bed Revenue Pulse" meta={`Cloudbeds DFR · roomRevenue · ${overviewFreshnessLabel(bedSource??source)}`} kind="BED" {...(data?.bed??fallback)} weekly={data?.weeklyRevenuePerformance?.bed} href="/operations/cloudbeds/finance"/>
     <RevenuePanel title="Bar Pulse" meta={`Parrot · current reporting policy · ${overviewFreshnessLabel(barSource??source)}`} kind="BAR" {...(data?.bar??fallback)} href="/operations/bar"/>
     <ManagementAttention attention={attention} financial={data}/>
   </>;

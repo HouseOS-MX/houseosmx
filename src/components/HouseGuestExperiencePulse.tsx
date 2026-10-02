@@ -1,35 +1,32 @@
 "use client";
 
 import Link from "next/link";
-import {useEffect,useState} from "react";
+import type {GuestReputationPulse,GuestSignalsPulse} from "@/domain/guest-experience-pulse";
+import type {OverviewSourceAttempt} from "@/domain/overview-source-result";
+import {OVERVIEW_OPERATIONAL_REFRESH_MS,useOverviewSource} from "@/lib/use-overview-source";
 import styles from "./HouseGuestExperiencePulse.module.css";
 
-type Pulse={
-  ok:true;
-  hostelworld:null|{rating:number;scale:number;reviewCount:number;asOf:string;sourceStatus:"CURRENT"|"AGING"|"STALE"};
-  hostelworldStatus:"CURRENT"|"AGING"|"STALE"|"UNAVAILABLE";
-  reviews:{connected:boolean;newCount:number|null};
-  signals:{active:number;attention:number;strongest:null|{title:string;severity:string;status:string}};
-};
+const classifyReputation=(value:GuestReputationPulse,at:string):OverviewSourceAttempt<GuestReputationPulse>=>value.hostelworldReadState==="UNAVAILABLE"
+  ?{outcome:"FAILED",at,error:"Reputation source unavailable."}:{outcome:"SUCCESS",at,value};
+const classifySignals=(value:GuestSignalsPulse,at:string):OverviewSourceAttempt<GuestSignalsPulse>=>value.signals.sourceStatus==="UNAVAILABLE"
+  ?{outcome:"FAILED",at,error:"Guest Signals source unavailable."}:{outcome:"SUCCESS",at,value};
 
 export function HouseGuestExperiencePulse(){
-  const [pulse,setPulse]=useState<Pulse|null>(null);
-  const [failed,setFailed]=useState(false);
-  useEffect(()=>{
-    let active=true;
-    const load=()=>fetch("/api/operations/guest-experience-pulse",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||!body.ok)throw new Error("pulse");return body as Pulse}).then(data=>{if(active){setPulse(data);setFailed(false)}}).catch(()=>{if(active)setFailed(true)});
-    void load();
-    const timer=window.setInterval(()=>void load(),60000);
-    return()=>{active=false;window.clearInterval(timer)};
-  },[]);
-
-  const signalMeta=pulse?.signals.strongest?`${pulse.signals.strongest.severity} · ${pulse.signals.strongest.title}`:pulse?"No active Guest Experience signal":"Reading Signals";
-  return <div className={styles.pulse}>
+  const reputation=useOverviewSource<GuestReputationPulse>({key:"overview-guest-reputation",url:"/api/operations/guest-experience-pulse?section=hostelworld",refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,classify:classifyReputation});
+  const signals=useOverviewSource<GuestSignalsPulse>({key:"overview-guest-signals",url:"/api/operations/guest-experience-pulse?section=signals",refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,classify:classifySignals});
+  const snapshot=reputation.value?.hostelworld;
+  const noSnapshot=reputation.state==="CURRENT"&&reputation.value?.hostelworldReadState==="NO_SNAPSHOT";
+  const reputationPending=!reputation.latestAttempt;
+  const signalPending=!signals.latestAttempt;
+  const signalUnavailable=signals.state!=="CURRENT"&&!signalPending;
+  const signal=signals.value?.signals;
+  const signalMeta=signalUnavailable?"Canonical Guest Experience signals unavailable":signal?.strongest?`${signal.strongest.severity} · ${signal.strongest.title}`:signal?"No active Guest Experience signal":"Reading Signals";
+  return <div className={styles.pulse} data-guest-experience-pulse="true">
     <div className={styles.head}><span>Guest experience</span><small>reputation state · evidence · signals</small></div>
     <div className={styles.grid}>
-      <Link className={`${styles.cell} ${styles.link}`} href="/operations/reputation"><span>Hostelworld</span><b>{pulse?.hostelworld?`${pulse.hostelworld.rating.toFixed(1)} / ${pulse.hostelworld.scale}`:failed||pulse?"—":"…"}</b><small>{pulse?.hostelworld?`${pulse.hostelworld.sourceStatus} · ${pulse.hostelworld.asOf} · ${pulse.hostelworld.reviewCount.toLocaleString()} reviews →`:failed||pulse?"NO SNAPSHOT · reputation unavailable →":"loading reputation state"}</small></Link>
-      <div className={styles.cell}><span>New reviews</span><b>{pulse?.reviews.connected?String(pulse.reviews.newCount??0):"—"}</b><small>{pulse?.reviews.connected?"since last review sync":"review feed not connected yet"}</small></div>
-      <Link className={`${styles.cell} ${styles.link}`} href="/operations/signals"><span>Guest signals</span><b className={pulse?.signals.attention?styles.watch:""}>{pulse?String(pulse.signals.active):failed?"—":"…"}</b><small>{signalMeta} →</small></Link>
+      <Link className={`${styles.cell} ${styles.link}`} href="/operations/reputation"><span>Hostelworld</span><b className={!snapshot?styles.sourceState:undefined}>{snapshot?`${snapshot.rating.toFixed(1)} / ${snapshot.scale}`:reputationPending?"…":noSnapshot?"NO SNAPSHOT":"SOURCE UNAVAILABLE"}</b><small>{snapshot?`${reputation.state==="LAST_CONFIRMED"?"LAST CONFIRMED · ":""}${snapshot.sourceStatus} · ${snapshot.asOf} · ${snapshot.reviewCount.toLocaleString()} reviews →`:reputationPending?"Loading reputation state":noSnapshot?"NO SNAPSHOT · reputation unavailable →":"Canonical reputation read unavailable →"}</small></Link>
+      <div className={styles.cell}><span>New reviews</span><b className={styles.sourceState}>NOT CONNECTED</b><small>review feed integration not connected</small></div>
+      <Link className={`${styles.cell} ${styles.link}`} href="/operations/signals"><span>Guest signals</span><b className={signalUnavailable?styles.sourceState:signal?.attention?styles.watch:undefined}>{signalPending?"…":signalUnavailable?"SOURCE UNAVAILABLE":signal?.active===null||signal?.active===undefined?"SOURCE UNAVAILABLE":String(signal.active)}</b><small>{signalMeta} →</small></Link>
     </div>
   </div>;
 }
