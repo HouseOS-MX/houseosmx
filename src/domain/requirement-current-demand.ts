@@ -4,6 +4,8 @@ import {applyRequirementLifecycle,type RequirementLifecycleControl} from './requ
 import type {GuestCase,TaskInstance} from './types';
 import {routineLateCheckoutRequirementRetirement,LATE_CHECKOUT_STANDARD_ID} from './late-checkout-workflow';
 import {roomMoveCurrentProof} from './room-move-current-proof';
+import {retainedRequirement,turnoverCurrentDemand} from './turnover-current-demand';
+import type {CloudbedsWorkState} from './cloudbeds-work';
 
 export type RequirementSourceEvidence={
  propertyId:string; operatingDate:string; serviceDate:string; refreshedAt:string;
@@ -12,6 +14,9 @@ export type RequirementSourceEvidence={
  /** Canonical creation population. Arrival readiness covered by a turnover
   * has no separate Requirement; retain the broader refs above for protection. */
  requiredCanonicalSourceRefs?:ReadonlySet<string>;
+ /** Exact released, unoccupied current occurrences from C2, with normalized
+  * work/acceptance from the same operating date. No staffing dependency. */
+ currentTurnovers?:Record<string,{unitId:string;houseRoomId:string;workStatus:CloudbedsWorkState['status'];verifiedReady:boolean;blocked:boolean}>;
  /** A confirmed new departure/move, rather than a newly dated vacant-dirty row. */
  turnoverSuccessorRefs?:ReadonlySet<string>;
  /** Exact physical mapping from the same authoritative PMS snapshot. This does
@@ -67,10 +72,14 @@ export function planCurrentRequirementDemand(rows:Requirement[],context:Requirem
  for(const row of rows){const unit=physicalUnit(row.sourceRef);if(row.source==='CLOUDBEDS'&&unit&&context.source?.turnoverSuccessorRefs?.has(row.sourceRef)){
   const refs=physicalSuccessors.get(unit)||[];refs.push(row.sourceRef);physicalSuccessors.set(unit,refs);
  }}
- const decisions=rows.map(stored=>{
-  const row=applyRequirementLifecycle(stored,context.controls?.[stored.id]),category=requirementLifecycleCategory(row);
+ const decisions=rows.map(input=>{
+  const stored=retainedRequirement(input),category=requirementLifecycleCategory(stored);
+  const qualified=requirementSourceEstablished(context,stored.propertyId)?turnoverCurrentDemand(stored,context,byId):null;
+  const row=applyRequirementLifecycle(qualified?.requirement||stored,context.controls?.[stored.id]);
   const result=(disposition:RequirementRelevance['disposition'],reason:string,reasonCode=disposition==='HISTORY'?'TERMINAL':disposition==='HISTORICAL'?'SERVICE_WINDOW_COMPLETE':category==='UNKNOWN_LIFECYCLE_POLICY'?'UNKNOWN_LIFECYCLE_POLICY':['IN_PROGRESS','WAITING_VERIFICATION','REJECTED'].includes(row.status)?'AWAITING_VERIFICATION':['MAINTENANCE','PAYMENT_CONSEQUENCE','INVENTORY_CONSEQUENCE','ROOM_MOVE_PHYSICAL'].includes(category)?'PERSISTENT_CONSEQUENCE':'CURRENT_SERVICE_DATE'):RequirementRelevance=>({requirement:row,category,disposition,reason,reasonCode,policyId:category,classification:category==='UNKNOWN_LIFECYCLE_POLICY'?'UNKNOWN / NEEDS POLICY':'CLASSIFIED',actionable:(disposition==='CURRENT'||disposition==='UNCERTAIN')&&requirementNeedsAttention(row,context)});
+  if(qualified?.completed)return result(activeRequirement(stored)?'HISTORICAL':'HISTORY',qualified.reason,'INDEPENDENT_READY');
   if(!activeRequirement(row))return result('HISTORY','Canonical terminal lifecycle; history retained.');
+  if(qualified)return result('CURRENT',qualified.reason,'SOURCE_CURRENT_TURNOVER');
   if(category==='UNKNOWN_LIFECYCLE_POLICY')return result('CURRENT','UNKNOWN / NEEDS POLICY: no registered source/type lifecycle; keep visible.');
   const futureServiceDate=requirementServiceDate(row);
   if(futureServiceDate&&context.operatingDate&&futureServiceDate>context.operatingDate&&requirementSourceEstablished(context,row.propertyId)&&!humanProtection(row,context)&&!['IN_PROGRESS','WAITING_EVIDENCE','WAITING_VERIFICATION','REJECTED'].includes(row.status)&&!(row.roomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(context.rooms?.[row.roomId]||''))&&!(context.tasks||[]).some(task=>task.requirementId===row.id&&['IN_PROGRESS','SUBMITTED','REJECTED'].includes(task.status)))return result('SCHEDULED','Future canonical service is retained outside current attention and history.','FUTURE_SERVICE_DATE');

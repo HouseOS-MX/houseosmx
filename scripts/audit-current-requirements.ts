@@ -21,8 +21,8 @@ for(const key of ['arrivals','departures','inHouse'])pms[key]=(pms[key]||[]).map
 const freshness=input.sourceAgeMs<=30_000?'LIVE':'STALE';
 const queue={...buildCloudbedsOperationsQueue(pms,{lateCheckoutState:input.lateCheckout,roomMoves:input.roomMoves||[]}),sourceFreshness:freshness};
 const cases=(input.cases||[]).map((row:any)=>({...row,guest:'Redacted',detail:'Redacted',conduct:row.hasConduct?{policyLevel:null}:undefined}));
-const context=requirementCurrentContextFromSources({runtime:{operatingDate:input.operatingDate,guestCases:cases,rooms:input.rooms||{},tasks:input.tasks||[]},tools:{standards:input.stayoverStandards||[]},queue,
- today:{data:pms,sync:{...input.sourceMetadata,freshness}},controls:input.controls,at:input.capturedAt} as any);
+const context=requirementCurrentContextFromSources({runtime:{operatingDate:input.operatingDate,guestCases:cases,rooms:input.rooms||{},tasks:input.tasks||[]},tools:{standards:input.stayoverStandards||[],maintenanceTickets:input.maintenanceTickets||[]},queue,
+ today:{data:pms,sync:{...input.sourceMetadata,freshness}},workState:input.housekeepingWorkState,controls:input.controls,at:input.capturedAt} as any);
 const started=performance.now(),report=auditCurrentRequirements(rows,context);
 const result={evidence:'RECONSTRUCTED_FROM_OBSERVED_READ_ONLY_SNAPSHOT',capturedAt:input.capturedAt,sourceRevision:input.sourceRevision,houseRevision:input.houseRevision,sourceAgeMs:input.sourceAgeMs,sourceAuthoritative:context.source?.authoritative,sourceComplete:context.source?.complete,classificationMs:performance.now()-started,productionWrites:0,deployments:0,...report};
 writeFileSync(process.argv[3],JSON.stringify(result,null,2));

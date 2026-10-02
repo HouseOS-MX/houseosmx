@@ -68,7 +68,7 @@ async function upsertGuestRequirement(requirement:Requirement,row:RequirementRow
  }
  throw new Error("Guest Requirement changed during reconciliation. Refresh to confirm current truth.");
 }
-export async function upsertRequirement(requirement:Requirement){const row=requirementRow(requirement);if(remoteConfig()){
+export async function upsertRequirement(requirement:Requirement){if(requirement.currentDemand)throw new Error("Current-demand projections cannot be persisted as retained Requirement truth.");const row=requirementRow(requirement);if(remoteConfig()){
  if(requirement.source==="GUEST"&&requirement.subjectType==="GUEST_CASE")return upsertGuestRequirement(requirement,row);const rows=await remoteRequest<RequirementRow[]>("houseos_requirements?on_conflict=requirement_key",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=representation"},body:JSON.stringify(row)});return requirementFromRow(rows[0]);}const db=localDb();db.prepare(`INSERT INTO houseos_requirements(id,requirement_key,property_id,source,source_ref,subject_type,subject_id,observation,required_outcome,priority,status,owner_function,assigned_person_id,deadline,room_id,guest_case_id,event_id,maintenance_id,related_requirement_ids,policy_json,evidence_ids,verification_json,created_at,updated_at,satisfied_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(requirement_key) DO UPDATE SET observation=excluded.observation,required_outcome=excluded.required_outcome,priority=excluded.priority,status=excluded.status,owner_function=excluded.owner_function,assigned_person_id=excluded.assigned_person_id,deadline=excluded.deadline,room_id=excluded.room_id,guest_case_id=excluded.guest_case_id,event_id=excluded.event_id,maintenance_id=excluded.maintenance_id,related_requirement_ids=excluded.related_requirement_ids,policy_json=excluded.policy_json,evidence_ids=excluded.evidence_ids,verification_json=excluded.verification_json,updated_at=excluded.updated_at,satisfied_at=excluded.satisfied_at WHERE excluded.source!='GUEST' OR excluded.subject_type!='GUEST_CASE' OR COALESCE(json_extract(excluded.policy_json,'$.guestCaseVersion'),0)>=COALESCE(json_extract(houseos_requirements.policy_json,'$.guestCaseVersion'),0)`).run(row.id,row.requirement_key,row.property_id,row.source,row.source_ref,row.subject_type,row.subject_id,row.observation,row.required_outcome,row.priority,row.status,row.owner_function,row.assigned_person_id,row.deadline,row.room_id,row.guest_case_id,row.event_id,row.maintenance_id,JSON.stringify(row.related_requirement_ids),JSON.stringify(row.policy_json),JSON.stringify(row.evidence_ids),row.verification_json?JSON.stringify(row.verification_json):null,row.created_at,row.updated_at,row.satisfied_at);return (await getRequirementByKey(requirement.key))!;}
 
 export async function listRequirements(input:{propertyId?:string;eventId?:string;activeOnly?:boolean;limit?:number}={}){const limit=Math.max(1,Math.min(1000,input.limit??500));if(remoteConfig()){const filters=["select=*",input.propertyId?`property_id=eq.${encodeURIComponent(input.propertyId)}`:"",input.eventId?`event_id=eq.${encodeURIComponent(input.eventId)}`:"",input.activeOnly?"status=not.in.(VERIFIED,CANCELLED,SUPERSEDED)":"","order=updated_at.desc",`limit=${limit}`].filter(Boolean).join("&");return (await remoteRequest<RequirementRow[]>(`houseos_requirements?${filters}`)).map(requirementFromRow);}const where:string[]=[];const args:string[]=[];if(input.propertyId){where.push("property_id=?");args.push(input.propertyId)}if(input.eventId){where.push("event_id=?");args.push(input.eventId)}if(input.activeOnly)where.push("status NOT IN ('VERIFIED','CANCELLED','SUPERSEDED')");const sql=`SELECT * FROM houseos_requirements${where.length?` WHERE ${where.join(" AND ")}`:""} ORDER BY updated_at DESC LIMIT ${limit}`;return (localDb().prepare(sql).all(...args) as unknown as RequirementRow[]).map(requirementFromRow);}
@@ -77,7 +77,7 @@ export class RequirementPopulationIncompleteError extends Error{
  constructor(public readonly loadedCount:number,public readonly failedPage:number,message="Canonical Requirement population is incomplete."){super(message);this.name="RequirementPopulationIncompleteError";}
 }
 
-type CompleteRequirementInput={propertyId?:string;eventId?:string;activeOnly?:boolean};
+type CompleteRequirementInput={propertyId?:string;eventId?:string;activeOnly?:boolean;source?:Requirement['source'];sourceRefs?:string[]};
 const completeRequirementReads=new Map<string,Promise<Requirement[]>>();
 const COMPLETE_REQUIREMENT_PAGE_SIZE=500;
 const COMPLETE_REQUIREMENT_MAX_PAGES=200;
@@ -85,13 +85,16 @@ const COMPLETE_REQUIREMENT_MAX_PAGES=200;
 /** Complete canonical read for counts, reconciliation, lifecycle and policy decisions.
  * Uses an immutable unique cursor so updates cannot move rows between pages. */
 export async function listAllRequirements(input:CompleteRequirementInput={}){
- const key=JSON.stringify({propertyId:input.propertyId||"",eventId:input.eventId||"",activeOnly:Boolean(input.activeOnly)}),pending=completeRequirementReads.get(key);
+ const refs=input.sourceRefs?[...new Set(input.sourceRefs)].sort():undefined;
+ if(refs?.length===0)return[];
+ if(refs&&refs.length>80)throw new RequirementPopulationIncompleteError(0,1,'Scoped Requirement read exceeds its source-reference bound.');
+ const key=JSON.stringify({propertyId:input.propertyId||"",eventId:input.eventId||"",activeOnly:Boolean(input.activeOnly),source:input.source||'',sourceRefs:refs}),pending=completeRequirementReads.get(key);
  if(pending)return pending;
  const read=(async()=>{
   if(remoteConfig()){
    const rows:Requirement[]=[],seen=new Set<string>();let cursor="";
    for(let pageNumber=1;pageNumber<=COMPLETE_REQUIREMENT_MAX_PAGES;pageNumber++){
-    const filters=["select=*",input.propertyId?`property_id=eq.${encodeURIComponent(input.propertyId)}`:"",input.eventId?`event_id=eq.${encodeURIComponent(input.eventId)}`:"",input.activeOnly?"status=not.in.(VERIFIED,CANCELLED,SUPERSEDED)":"",cursor?`id=gt.${encodeURIComponent(cursor)}`:"","order=id.asc",`limit=${COMPLETE_REQUIREMENT_PAGE_SIZE}`].filter(Boolean).join("&");
+    const filters=["select=*",input.propertyId?`property_id=eq.${encodeURIComponent(input.propertyId)}`:"",input.eventId?`event_id=eq.${encodeURIComponent(input.eventId)}`:"",input.activeOnly?"status=not.in.(VERIFIED,CANCELLED,SUPERSEDED)":"",input.source?`source=eq.${encodeURIComponent(input.source)}`:'',refs?`source_ref=in.${encodeURIComponent('('+refs.map(ref=>JSON.stringify(ref)).join(',')+')')}`:'',cursor?`id=gt.${encodeURIComponent(cursor)}`:"","order=id.asc",`limit=${COMPLETE_REQUIREMENT_PAGE_SIZE}`].filter(Boolean).join("&");
     let page:Requirement[];
     try{page=(await remoteRequest<RequirementRow[]>(`houseos_requirements?${filters}`)).map(requirementFromRow);}
     catch(error){throw new RequirementPopulationIncompleteError(rows.length,pageNumber,error instanceof Error?`Canonical Requirement population is incomplete: ${error.message}`:"Canonical Requirement population is incomplete.");}
@@ -101,7 +104,7 @@ export async function listAllRequirements(input:CompleteRequirementInput={}){
    }
    throw new RequirementPopulationIncompleteError(rows.length,COMPLETE_REQUIREMENT_MAX_PAGES+1,"Canonical Requirement population exceeded the pagination safety maximum.");
   }
-  const where:string[]=[];const args:string[]=[];if(input.propertyId){where.push("property_id=?");args.push(input.propertyId)}if(input.eventId){where.push("event_id=?");args.push(input.eventId)}if(input.activeOnly)where.push("status NOT IN ('VERIFIED','CANCELLED','SUPERSEDED')");return(localDb().prepare(`SELECT * FROM houseos_requirements${where.length?` WHERE ${where.join(" AND ")}`:""} ORDER BY id ASC`).all(...args) as unknown as RequirementRow[]).map(requirementFromRow);
+  const where:string[]=[];const args:string[]=[];if(input.propertyId){where.push("property_id=?");args.push(input.propertyId)}if(input.eventId){where.push("event_id=?");args.push(input.eventId)}if(input.activeOnly)where.push("status NOT IN ('VERIFIED','CANCELLED','SUPERSEDED')");if(input.source){where.push('source=?');args.push(input.source)}if(refs){where.push(`source_ref IN (${refs.map(()=>'?').join(',')})`);args.push(...refs)}return(localDb().prepare(`SELECT * FROM houseos_requirements${where.length?` WHERE ${where.join(" AND ")}`:""} ORDER BY id ASC`).all(...args) as unknown as RequirementRow[]).map(requirementFromRow);
  })();
  completeRequirementReads.set(key,read);try{return await read}finally{if(completeRequirementReads.get(key)===read)completeRequirementReads.delete(key)}
 }

@@ -1,13 +1,13 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import type {Requirement} from '@/domain/requirement';
 import {stayoverCleanStandardV2} from '@/config/operations/stayover-bathroom';
-const f=vi.hoisted(()=>({rows:[] as Requirement[],house:{} as any,tools:{} as any,today:{} as any,queue:{} as any,unavailable:false,reads:[] as any[]}));
+const f=vi.hoisted(()=>({rows:[] as Requirement[],house:{} as any,tools:{} as any,today:{} as any,queue:{} as any,work:{} as any,unavailable:false,workUnavailable:false,scopedUnavailable:false,reads:[] as any[]}));
 vi.mock('@/server/binding-store',()=>({
- listAllRequirements:async(input:any={})=>{f.reads.push(input);return f.rows.filter(row=>!input.activeOnly||!['VERIFIED','SUPERSEDED','CANCELLED'].includes(row.status));},
+ listAllRequirements:async(input:any={})=>{f.reads.push(input);if(input.sourceRefs&&f.scopedUnavailable)throw new Error('Scoped canonical read unavailable');return f.rows.filter(row=>(!input.activeOnly||!['VERIFIED','SUPERSEDED','CANCELLED'].includes(row.status))&&(!input.source||row.source===input.source)&&(!input.sourceRefs||input.sourceRefs.includes(row.sourceRef)));},
  listRequirements:async(input:any)=>f.rows.slice(0,input.limit),listOperationalEvents:async()=>[],getRequirementById:async(id:string)=>f.rows.find(row=>row.id===id),
  appendOperationalEvent:vi.fn(),appendOperationalEvents:vi.fn(),supersedeRequirementsGuarded:vi.fn(),
 }));
-vi.mock('@/server/house-store',()=>({getSharedDocument:async(scope:string)=>({revision:1,state:scope==='house'?f.house:scope==='tools'?f.tools:{}}),saveSharedDocument:async(_scope:string,state:any)=>({ok:true,document:{revision:2,state}})}));
+vi.mock('@/server/house-store',()=>({getSharedDocument:async(scope:string)=>{if(scope.startsWith('housekeeping-')&&f.workUnavailable)throw new Error('Canonical work unavailable');return{revision:1,state:scope==='house'?f.house:scope==='tools'?f.tools:scope.startsWith('housekeeping-')?f.work:{}}},saveSharedDocument:async(_scope:string,state:any)=>({ok:true,document:{revision:2,state}})}));
 vi.mock('@/server/cloudbeds-operations',()=>({getCloudbedsOperationsQueue:async()=>{if(f.unavailable)throw new Error('Source unavailable');return f.queue;}}));
 vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsToday:async()=>{if(f.unavailable)throw new Error('Source unavailable');return f.today;}}));
 vi.mock('@/server/requirement-lifecycle-store',()=>({listRequirementLifecycleControls:async()=>({})}));
@@ -19,16 +19,36 @@ import {getOverviewRequirementTruth} from '@/server/overview-requirement-truth';
 import {getDeeperHouseReadModel} from '@/server/deeper-house';
 import {executeAtlasTool} from '@/server/atlas-tools';
 import {activeW35Requirements} from '@/server/w35-condition-service';
+import {getRetainedControlQueue} from '@/server/control-engine';
 
 const requirement=(id:string,ref:string,status:Requirement['status']='OPEN'):Requirement=>({id,key:id,propertyId:'8335835769864192',source:'CLOUDBEDS',sourceRef:ref,subjectType:'ROOM',subjectId:'U',roomId:'room-1',observation:'Fixture condition',requiredOutcome:'Daily service',priority:'NORMAL',status,ownerFunction:'Cleaning',policy:{source:'PUBLISHED_STANDARD',standardId:'std-stayover-clean',evidencePolicy:[],verificationPolicy:'INDEPENDENT',independentVerification:true,deadlinePolicy:'NONE',escalationPolicy:[]},evidenceIds:[],createdAt:'2026-09-25T13:00:00Z',updatedAt:'2026-09-25T13:00:00Z'});
 beforeEach(()=>{
- const date='2026-10-01',asOf='2026-10-01T16:00:00Z';f.unavailable=false;f.reads=[];
+ const date='2026-10-01',asOf='2026-10-01T16:00:00Z';f.unavailable=false;f.workUnavailable=false;f.scopedUnavailable=false;f.work={};f.reads=[];
  f.rows=[requirement('old','stayover:R:U:2026-09-25'),requirement('current',`stayover:R:U:${date}`),...Array.from({length:2000},(_,i)=>requirement(`history-${i}`,`history-${i}`,'SUPERSEDED'))];
  f.house={operatingDate:date,guestCases:[],tasks:[],rooms:{},handovers:[]};f.tools={standards:[stayoverCleanStandardV2],checklists:[],people:[],scheduleAssignments:[]};
  const data={ok:true,date,asOf,property:{id:'8335835769864192'},counts:{housekeepingAvailable:true},inHouse:[{reservationID:'R',guestName:'Fixture',checkIn:'2026-09-20',checkOut:'2026-10-04',assignedRooms:[{roomID:'U',roomName:'Bed'}]}],housekeeping:[{roomID:'U',roomName:'Bed',roomOccupied:true,roomCondition:'dirty',roomBlocked:false,doNotDisturb:false,refusedService:false}]};
  f.today={data,sync:{freshness:'LIVE',syncedAt:asOf}};f.queue={date,asOf,sourceFreshness:'LIVE',housekeepingAvailable:true,turnover:[],arrivalReadiness:[]};
 });
 describe('one current population across operating consumers',()=>{
+ const eightCurrent=()=>{
+  const eight=Array.from({length:8},(_,i)=>({...requirement('terminal-current-'+i,'turnover-2026-10-01-UNIT-'+i,'VERIFIED'),subjectId:'room-1',policy:{...requirement('x','x').policy,standardId:'std-cloudbeds-turnover',standardVersion:1}}));
+  f.rows.push(...eight);f.queue.turnover=eight.map((r,i)=>({id:r.sourceRef,roomID:'UNIT-'+i,houseRoomId:'room-1',kind:'TURNOVER',ownerFunction:'Cleaning',workReleased:true,roomOccupied:false,mappingConfidence:'EXACT_ID'}));
+  return eight;
+ };
+ it('Overview, Deeper House, Atlas and Handover control backing all inherit eight exact terminal source recoveries',async()=>{
+  const eight=eightCurrent(),before=JSON.stringify(f.rows);
+  const [overview,deeper,atlas,handover]=await Promise.all([getOverviewRequirementTruth(),getDeeperHouseReadModel(),executeAtlasTool('get_active_requirements',{},'authorized-actor'),getRetainedControlQueue()]);
+  expect(overview.summary.active).toBe(9);expect(deeper.requirementPopulation.total).toBe(9);
+  for(const id of eight.map(r=>r.id)){expect(deeper.requirements.some(r=>r.requirementId===id)).toBe(true);expect((atlas as any).items.some((r:any)=>r.requirementId===id)).toBe(true);expect(handover.items.some(r=>r.requirementId===id&&r.status==='OPEN')).toBe(true);}
+  expect(JSON.stringify(f.rows)).toBe(before);
+  const scoped=f.reads.filter(input=>input.sourceRefs);expect(scoped.length).toBeGreaterThan(0);expect(scoped.every(input=>input.source==='CLOUDBEDS'&&input.sourceRefs.length===8&&!input.activeOnly)).toBe(true);
+  expect(f.reads.every(input=>input.activeOnly||input.sourceRefs)).toBe(true);
+ });
+ it('scoped canonical failure rejects the population and missing physical work state marks consumers incomplete',async()=>{
+  eightCurrent();f.scopedUnavailable=true;await expect(getCurrentRequirementPopulation()).rejects.toThrow('Scoped canonical');
+  f.scopedUnavailable=false;f.workUnavailable=true;
+  const overview=await getOverviewRequirementTruth();expect(overview.summary.population).toBe('INCOMPLETE');
+ });
  it('Overview and Deeper House agree while recent historical learning stays separate',async()=>{
   const [overview,deeper]=await Promise.all([getOverviewRequirementTruth(),getDeeperHouseReadModel()]);
   expect(overview.summary.active).toBe(1);expect(deeper.requirementPopulation.total).toBe(1);expect(deeper.metrics.needsAttention).toBe(1);

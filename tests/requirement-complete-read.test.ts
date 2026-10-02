@@ -17,7 +17,17 @@ function remoteRows(count:number,options:{failPage?:number;delay?:boolean}={}){
 
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals()});
 
-describe("complete canonical Requirement reads",()=>{
+describe("complete canonical Requirement reads",()=>{ it("bounds exact current-source lookups and includes retained terminal rows",async()=>{
+  vi.stubEnv("SUPABASE_URL","https://synthetic.invalid");vi.stubEnv("SUPABASE_SECRET_KEY","sb_secret_synthetic");
+  const ref='turnover-2026-10-01-U:move:M:from>to';const stored={...row(1),status:'VERIFIED',source_ref:ref};
+  const fetch=vi.fn(async(_input:string|URL)=>Response.json([stored]));vi.stubGlobal('fetch',fetch);
+  const result=await listAllRequirements({propertyId:'P',source:'CLOUDBEDS',sourceRefs:[ref,ref]});
+  const url=new URL(String(fetch.mock.calls[0][0]));
+  expect(result[0].status).toBe('VERIFIED');expect(url.searchParams.get('source')).toBe('eq.CLOUDBEDS');
+  expect(url.searchParams.get('source_ref')).toBe('in.("'+ref+'")');expect(url.searchParams.has('status')).toBe(false);
+  await expect(listAllRequirements({propertyId:'P',sourceRefs:Array.from({length:81},(_,i)=>'ref-'+i)})).rejects.toThrow();
+  expect(await listAllRequirements({propertyId:'P',sourceRefs:[]})).toEqual([]);expect(fetch).toHaveBeenCalledTimes(1);
+ });
  it.each([[999,2],[1000,3],[1001,3],[1648,4]])("reads all %i rows in deterministic pages",async(count,requests)=>{
   vi.stubEnv("SUPABASE_URL","https://synthetic.invalid");vi.stubEnv("SUPABASE_SECRET_KEY","sb_secret_synthetic");
   const {rows,fetch}=remoteRows(count);const result=await listAllRequirements({propertyId:"P",activeOnly:true});
