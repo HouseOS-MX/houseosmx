@@ -1,6 +1,9 @@
 "use client";
 import {FormEvent,useEffect,useMemo,useState} from "react";
 import Link from "next/link";
+import {useSearchParams} from "next/navigation";
+import {useAccessSession} from "@/components/AccessGate";
+import {hasPermission} from "@/config/access/permissions";
 import {PageHeader} from "@/components/Primitives";
 import {ToolsNav} from "@/components/ToolsNav";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
@@ -32,17 +35,26 @@ const occursOn=(event:CalendarEvent,date:string)=>event.date<=date&&(event.endDa
 const typeTone=(type:CalendarEvent["type"])=>type==="EVENT"?"event":type==="ACTIVITY"?"activity":type==="SPECIAL_DATE"?"special":type==="MAINTENANCE"?"maintenance":"operating";
 
 export default function CalendarTool(){
+ const query=useSearchParams();
+ const {profile}=useAccessSession();
+ const canAuthorStandard=Boolean(profile&&hasPermission(profile,"TOOLS")&&hasPermission(profile,"TOOLS_EVENT_BUILDER")&&hasPermission(profile,"STANDARD_EDIT"));
  const {state,addCalendarEvent,updateCalendarEvent,setCalendarEventStatus,generateMarketingForEvent}=useToolsRuntime();
  const today=mexicoCityToday();
+ const requestedDate=query.get("date")||"";
+ const returnDate=/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)&&!Number.isNaN(Date.parse(`${requestedDate}T12:00:00Z`))?requestedDate:today;
  const [filter,setFilter]=useState("ALL"),[now,setNow]=useState(()=>new Date());
  const [view,setView]=useState<"WEEK"|"LIST">("WEEK");
- const [weekStart,setWeekStart]=useState(()=>mondayFor(today));
+ const [weekStart,setWeekStart]=useState(()=>mondayFor(returnDate));
  const [selectedId,setSelectedId]=useState<string|null>(null);
- const [formDate,setFormDate]=useState(today);
+ const [formDate,setFormDate]=useState(returnDate);
  const [formType,setFormType]=useState<CalendarEvent["type"]>("ACTIVITY");
  const publishedActivityStandards=useMemo(()=>state.standards.filter(row=>row.area==="Activities"&&row.status==="PUBLISHED"&&row.activityDefinition).sort((a,b)=>a.title.localeCompare(b.title)),[state.standards]);
  const [activityStandardId,setActivityStandardId]=useState("");
- useEffect(()=>{if(!activityStandardId&&publishedActivityStandards[0])setActivityStandardId(publishedActivityStandards[0].id)},[activityStandardId,publishedActivityStandards]);
+ const [pendingReturnedStandard,setPendingReturnedStandard]=useState(query.get("standard"));
+ useEffect(()=>{
+  if(pendingReturnedStandard&&publishedActivityStandards.some(row=>row.id===pendingReturnedStandard)){setActivityStandardId(pendingReturnedStandard);setPendingReturnedStandard(null);}
+  else if(!activityStandardId&&publishedActivityStandards[0])setActivityStandardId(publishedActivityStandards[0].id);
+ },[activityStandardId,pendingReturnedStandard,publishedActivityStandards]);
  useEffect(()=>{const timer=window.setInterval(()=>setNow(new Date()),60_000);return()=>window.clearInterval(timer)},[]);
  const rows=useMemo(()=>state.calendarEvents.filter(e=>!e.briefArchive&&(filter==="ALL"||e.type===filter)).sort((a,b)=>`${a.date}${a.start}`.localeCompare(`${b.date}${b.start}`)),[state.calendarEvents,filter]);
  const weekDays=useMemo(()=>Array.from({length:7},(_,index)=>addDays(weekStart,index)),[weekStart]);
@@ -64,7 +76,8 @@ export default function CalendarTool(){
 
    <section className={`card tool-side ${view==="WEEK"&&selected?"":"calendar-create-wide"}`} id="calendar-create"><div className="cardhead"><h3>Create calendar object</h3><span>{formDate} · draft first</span></div><form onSubmit={submit}><div className="formgrid"><div className="field"><label>Type</label><select value={formType} onChange={event=>setFormType(event.target.value as CalendarEvent["type"])}><option>ACTIVITY</option><option>EVENT</option><option>SPECIAL_DATE</option><option>OPERATING</option><option>MAINTENANCE</option><option>MARKETING</option><option>DEADLINE</option></select></div><div className="field"><label>Start date</label><input name="date" type="date" required value={formDate} onChange={event=>setFormDate(event.target.value)}/></div></div>
     {formType==="ACTIVITY"&&publishedActivityStandards.length>0&&<><div className="field"><label>Activity Standard</label><select value={activityStandardId} onChange={event=>setActivityStandardId(event.target.value)}>{publishedActivityStandards.map(row=><option value={row.id} key={row.id}>{row.activityDefinition?.title||row.title} · v{row.version}</option>)}</select></div>{selectedActivityStandard?.activityDefinition&&<div className="rule"><strong>{selectedActivityStandard.activityDefinition.title} · STANDARD v{selectedActivityStandard.version}</strong><br/><br/>{selectedActivityStandard.activityDefinition.start}–{selectedActivityStandard.activityDefinition.end} · {selectedActivityStandard.activityDefinition.location} · owner {selectedActivityStandard.activityDefinition.owner}{selectedActivityStandard.activityDefinition.capacity?` · capacity ${selectedActivityStandard.activityDefinition.capacity}`:""}<br/><br/>The standard controls this occurrence. Only the date and occurrence results vary.</div>}</>}
-    {formType==="ACTIVITY"&&!publishedActivityStandards.length&&<div className="rule"><strong>NO PUBLISHED ACTIVITY STANDARD.</strong><br/><br/>Create the first standardized Activity in Activity + Event Builder. Until then, an Activity can be drafted manually but it is not yet standard-controlled.</div>}
+    {formType==="ACTIVITY"&&!publishedActivityStandards.length&&<div className="rule"><strong>NO PUBLISHED ACTIVITY STANDARDS</strong><br/><br/>Publish an Activity Standard before scheduling its occurrences or recurring series.</div>}
+    {formType==="ACTIVITY"&&<div className="buttonrow" style={{marginBlock:12}}>{canAuthorStandard?<Link className="btn primary" href={`/tools/events?create=activity-standard&from=calendar&date=${encodeURIComponent(formDate)}`}>+ CREATE NEW ACTIVITY STANDARD</Link>:<p className="policy">No suitable published Activity Standard? Ask an authorized manager to create one.</p>}</div>}
     {(formType!=="ACTIVITY"||!selectedActivityStandard)&&<><div className="field"><label>Title</label><input name="title" required placeholder={formType==="EVENT"?"Friday Party · DJ / Band":"Beer Pong"}/></div><div className="field"><label>End date · optional</label><input name="endDate" type="date"/></div><div className="formgrid"><div className="field"><label>Start</label><input name="start" type="time"/></div><div className="field"><label>End</label><input name="end" type="time"/></div></div><div className="field"><label>Location</label><input name="location" required placeholder="Rooftop Bar"/></div><div className="field"><label>Owner</label><input name="owner" required placeholder={formType==="ACTIVITY"?"Activities":"Management"}/></div><div className="field"><label>Expected attendance</label><input name="attendance" type="number" min="0"/></div><div className="field"><label>Guest promise</label><textarea name="promise" placeholder="Only enter a promise the house has accepted."/></div></>}
     {formType==="SPECIAL_DATE"&&<><div className="formgrid"><div className="field"><label>Special date kind</label><select name="specialDateKind">{specialKinds.map(x=><option key={x}>{x}</option>)}</select></div><div className="field"><label>Demand level</label><select name="demandLevel">{demandLevels.map(x=><option key={x}>{x}</option>)}</select></div></div></>}
     {formType!=="ACTIVITY"&&<label style={{fontSize:9,display:"flex",gap:7,alignItems:"center",marginBottom:8}}><input name="guestFacing" type="checkbox"/> Guest-facing object</label>}
