@@ -1,9 +1,9 @@
 "use client";
 
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
-import {compareCloudbedsWork,defaultCloudbedsWorkState,mergeCloudbedsWorkRecords,workLocation,workRisk,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
+import {compareCloudbedsWork,defaultCloudbedsWorkState,mergeCloudbedsWorkRecords,normalizeCloudbedsWorkState,workLocation,workRisk,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 
 const riskLabel=(risk:ReturnType<typeof workRisk>)=>risk==="OVERDUE"?"OVERDUE":risk==="CRITICAL"?"≤30 MIN":risk==="AT_RISK"?"≤90 MIN":risk==="ATTENTION"?"≤3 H":risk==="ON_TRACK"?">3 H · ON TRACK":"NO ARRIVAL DEADLINE";
@@ -11,6 +11,7 @@ const riskOrder={OVERDUE:0,CRITICAL:1,AT_RISK:2,ATTENTION:3,ON_TRACK:4,NO_DEADLI
 
 type RoomGroup={key:string;floor:number|null;roomNumber:number|null;roomName:string;items:CloudbedsWorkItem[];sameDay:number};
 type Stage="cleaning"|"inspection";
+type ItemAction={action:"START"|"SUBMIT";busy:boolean;optimistic?:CloudbedsWorkState;error?:string;notice?:string;committed?:boolean};
 const groupKey=(item:CloudbedsWorkItem)=>item.houseRoomId||`${item.floor??"x"}-${item.houseRoomNumber??item.roomID??item.id}`;
 const roomName=(item:CloudbedsWorkItem)=>item.houseRoomName||item.roomName||"Unmapped room";
 
@@ -18,19 +19,22 @@ export default function HousekeepingPage(){
   const {state,addAudit}=useHouseRuntime();
   const [queue,setQueue]=useState<CloudbedsWorkQueue|null>(null);
   const [error,setError]=useState("");
-  const [transitioning,setTransitioning]=useState<string|null>(null);
-  const [actionError,setActionError]=useState("");
-  const [actionNotice,setActionNotice]=useState("");
+  const [itemActions,setItemActions]=useState<Record<string,ItemAction>>({});
+  const pendingActions=useRef(new Set<string>());
+  const actionDate=useRef(state.operatingDate);actionDate.current=state.operatingDate;
   const [mobileStage,setMobileStage]=useState<Stage>("cleaning");
   const [serverWork,setServerWork]=useState<Record<string,CloudbedsWorkState>>({});
+  const [serverRevisions,setServerRevisions]=useState<Record<string,number>>({});
   const sharedDate=queue?.date||state.operatingDate;
   const {work:remoteWork,sync}=useCloudbedsWorkState(sharedDate);
-  const work=useMemo(()=>mergeCloudbedsWorkRecords(remoteWork,serverWork),[remoteWork,serverWork]);
+  const canonicalWork=useMemo(()=>mergeCloudbedsWorkRecords(remoteWork,serverWork,{remoteRevision:sync.revision,revisions:serverRevisions}),[remoteWork,serverWork,serverRevisions,sync.revision]);
+  const work=useMemo(()=>{const next={...canonicalWork};for(const [id,pending] of Object.entries(itemActions))if(pending.busy&&pending.optimistic)next[id]=pending.optimistic;return next;},[canonicalWork,itemActions]);
   const blockedUnitIDs=useMemo(()=>openBedBlockUnitIds(state.guestCases),[state.guestCases]);
 
   useEffect(()=>{
     let active=true,pending=false;
     setQueue(null);
+    setServerWork({});setServerRevisions({});setItemActions({});pendingActions.current.clear();
     const load=()=>{
       if(pending)return;pending=true;
       return fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"})
@@ -81,48 +85,47 @@ export default function HousekeepingPage(){
   const inspectionGroups=makeGroups(submitted);
   const sourceKnown=Boolean(queue&&queue.date===state.operatingDate);
   const quantity=(value:number)=>sourceKnown?value:"N/A";
-  const resetMessages=()=>{setActionError("");setActionNotice("")};
   const jumpTo=(stage:Stage)=>{setMobileStage(stage);window.setTimeout(()=>document.getElementById(stage==="cleaning"?"hk-cleaning":"hk-inspection")?.scrollIntoView({behavior:"smooth",block:"start"}),20)};
   const canonicalAction=async(item:CloudbedsWorkItem,action:"START"|"SUBMIT")=>{
-    const response=await fetch("/api/housekeeping/work",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({date:sharedDate,workId:item.id,action})});
-    const body=await response.json();if(!response.ok||!body?.ok)throw new Error(body?.error||"Canonical Housekeeping action failed.");
-    setServerWork(current=>({...current,[item.id]:body.workState as CloudbedsWorkState}));
-    return body;
-  };
-
-  const start=async(item:CloudbedsWorkItem)=>{
-    resetMessages();setTransitioning(item.id);
+    if(pendingActions.current.has(item.id))return;
+    const date=sharedDate,started=performance.now();let committed=false;
     try{
-      if(item.workReleased===false)throw new Error(item.releaseState==="LATE_CHECKOUT_HOLD"?`${workTitle(item)} is held by an approved late checkout until ${item.departureReleaseTime||"the approved release time"}. Wait for Cloudbeds to confirm departure.`:`${workTitle(item)} still requires Front Desk departure confirmation in Cloudbeds before Cleaning starts.`);
-      if(item.roomID&&blockedUnitIDs.has(item.roomID))throw new Error(`${workTitle(item)} is blocked by a wrong-bed discrepancy. Front Desk must reconcile the physical assignment first.`);
-      await canonicalAction(item,"START");
-      setActionNotice(`${workTitle(item)} · cleaning started · Requirement acknowledged and action clock started`);
-      addAudit("CLOUDBEDS_WORK",`Housekeeping started turnover through canonical Requirement · ${workTitle(item)}`);
-    }catch(err){setActionError(err instanceof Error?err.message:"Could not start turnover.")}
-    finally{setTransitioning(null)}
-  };
-
-  const submitForInspection=async(item:CloudbedsWorkItem)=>{
-    resetMessages();setTransitioning(item.id);
-    try{
+      if(!sourceKnown)throw new Error("Current turnover source is unavailable. Refresh before acting.");
       if(item.workReleased===false)throw new Error(`${workTitle(item)} has not been released by confirmed Cloudbeds departure.`);
       if(item.roomID&&blockedUnitIDs.has(item.roomID))throw new Error(`${workTitle(item)} is blocked by a wrong-bed discrepancy. Front Desk must reconcile the physical assignment first.`);
-      await canonicalAction(item,"SUBMIT");
-      setActionNotice(`${workTitle(item)} · submitted for independent Front Desk verification · Requirement remains open until verified`);
-      addAudit("CLOUDBEDS_WORK",`Housekeeping submitted canonical Requirement for Front Desk verification · ${workTitle(item)}`);
-    }catch(err){setActionError(err instanceof Error?err.message:"Could not submit turnover for verification.")}
-    finally{setTransitioning(null)}
+      const previous=canonicalWork[item.id]??defaultCloudbedsWorkState();
+      pendingActions.current.add(item.id);
+      setItemActions(current=>({...current,[item.id]:{action,busy:true,optimistic:{...previous,status:action==="START"?"IN_PROGRESS":"SUBMITTED",rejectionReason:undefined,verifier:undefined,acceptance:undefined}}}));
+      window.requestAnimationFrame?.(()=>console.info(JSON.stringify({event:"housekeeping_action_client",action,phase:"visual_pending",durationMs:Number((performance.now()-started).toFixed(1))})));
+      const response=await fetch("/api/housekeeping/work",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({date,workId:item.id,action})});
+      const body=await response.json().catch(()=>null);
+      if(date!==actionDate.current)return;
+      const hasState=body?.workState&&["OPEN","IN_PROGRESS","SUBMITTED","VERIFIED","REJECTED"].includes(body.workState.status)&&Array.isArray(body.workState.evidence);
+      committed=Boolean(hasState&&(body?.committed===true||(response.ok&&body?.ok)));
+      if(committed){
+        setServerWork(current=>({...current,[item.id]:normalizeCloudbedsWorkState(body.workState)}));
+        if(Number.isFinite(body.workRevision))setServerRevisions(current=>({...current,[item.id]:body.workRevision}));
+      }
+      if(!response.ok||!body?.ok||!hasState)throw new Error(body?.error||"Save confirmation unavailable. Refresh this turnover and retry.");
+      const notice=action==="START"?"cleaning started · Requirement acknowledged and action clock started":"submitted for independent Front Desk verification · Requirement remains open until verified";
+      setItemActions(current=>({...current,[item.id]:{action,busy:false,notice,committed:true}}));
+      addAudit("CLOUDBEDS_WORK",`Housekeeping ${action==="START"?"started":"submitted"} turnover through canonical Requirement · ${workTitle(item)}`);
+      console.info(JSON.stringify({event:"housekeeping_action_client",action,phase:"confirmed",durationMs:Number((performance.now()-started).toFixed(1))}));
+    }catch(err){
+      if(date===actionDate.current)setItemActions(current=>({...current,[item.id]:{action,busy:false,committed,error:err instanceof Error?err.message:"Housekeeping action failed."}}));
+    }finally{pendingActions.current.delete(item.id)}
   };
 
   const card=(item:CloudbedsWorkItem,mode:"route"|"inspection")=>{
     const s=work[item.id]??defaultCloudbedsWorkState();
     const risk=workRisk(item,s.status);
     const arrivalText=item.priority==="SAME_DAY_ARRIVAL"?(item.etaKnown&&item.nextArrivalTime?`NEXT ARRIVAL · ${item.nextArrivalTime}`:`NEXT ARRIVAL · ETA UNKNOWN · OPERATING DEADLINE ${item.arrivalDeadline||"14:00"}`):null;
-    const busy=transitioning===item.id;
+    const feedback=itemActions[item.id],busy=Boolean(feedback?.busy);
     const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID));
     const releaseHold=item.workReleased===false;
-    const stateLabel=blocked?"BLOCKED":releaseHold?(item.releaseState==="LATE_CHECKOUT_HOLD"?"LATE CHECKOUT HOLD":"DEPARTURE CONFIRMATION"):busy?"SAVING":s.status.replaceAll("_"," ");
-    return <div className={`hk-work311 hk-work-${mode}311 ${item.priority==="SAME_DAY_ARRIVAL"?"priority":""} ${s.status.toLowerCase()} risk-${risk.toLowerCase().replaceAll("_","-")}`} key={item.id}>
+    const statusLabel=s.status==="IN_PROGRESS"?"CLEANING":s.status.replaceAll("_"," ");
+    const stateLabel=blocked?"BLOCKED":releaseHold?(item.releaseState==="LATE_CHECKOUT_HOLD"?"LATE CHECKOUT HOLD":"DEPARTURE CONFIRMATION"):`${statusLabel}${busy?" · SAVING":feedback?.error?" · ERROR":feedback?.notice?" · SAVED":""}`;
+    return <div className={`hk-work311 hk-work-${mode}311 ${item.priority==="SAME_DAY_ARRIVAL"?"priority":""} ${s.status.toLowerCase()} risk-${risk.toLowerCase().replaceAll("_","-")}`} key={item.id} data-work-id={item.id} aria-busy={busy}>
       <div className="hk-head311"><div><b>{workTitle(item)}</b><small className="hk-location311">{workLocation(item)}</small></div><span className="hk-item-state311">{stateLabel}</span></div>
       {arrivalText&&<div className={`hk-arrival311 ${risk.toLowerCase().replaceAll("_","-")}`}><b>{arrivalText}</b><span>{riskLabel(risk)}</span></div>}
       <p className="hk-outcome311">{item.outcome}</p>
@@ -130,10 +133,13 @@ export default function HousekeepingPage(){
       {releaseHold&&<p className="hk-rejection311"><strong>{item.releaseState==="LATE_CHECKOUT_HOLD"?"Not released to Cleaning:":"Front Desk confirmation required:"}</strong> {item.releaseState==="LATE_CHECKOUT_HOLD"?`House OS honors the approved late checkout through ${item.departureReleaseTime||"the approved time"}; the usable turnover window is already reflected in arrival risk.`:`The approved time ${item.departureReleaseTime||""} has passed but Cloudbeds still shows the guest checked in. Cleaning remains locked until departure is reconciled.`}</p>}
       {!releaseHold&&blocked&&<p className="hk-rejection311"><strong>Front Desk block:</strong> wrong-bed / physical assignment discrepancy must be reconciled before turnover work or READY release.</p>}
       {!releaseHold&&!blocked&&s.rejectionReason&&<p className="hk-rejection311"><strong>Returned:</strong> {s.rejectionReason}</p>}
+      {feedback?.error&&<p className="hk-rejection311" role="alert"><strong>{workTitle(item)} · {feedback.action==="START"?"Start":"Submit"} {feedback.committed?"confirmation incomplete":"failed"}:</strong> {feedback.error}</p>}
+      {feedback?.notice&&<p className="policy" role="status">{workTitle(item)} · {feedback.notice}</p>}
       <div className="hk-actions311">
         {releaseHold?<span className="btn hk-awaiting311">{item.releaseState==="LATE_CHECKOUT_HOLD"?"Waiting for confirmed departure":"Front Desk departure reconciliation required"}</span>:blocked?<span className="btn hk-awaiting311">Front Desk reconciliation required</span>:<>
-          {["OPEN","REJECTED"].includes(s.status)&&<button type="button" className="btn primary" disabled={busy} onClick={()=>void start(item)}>{busy?"Starting…":"Start"}</button>}
-          {s.status==="IN_PROGRESS"&&<button type="button" className="btn primary" disabled={busy} onClick={()=>void submitForInspection(item)}>{busy?"Submitting…":"Submit for verification"}</button>}
+          {["OPEN","REJECTED"].includes(s.status)&&<button type="button" className="btn primary" disabled={busy} onClick={()=>void canonicalAction(item,"START")}>Start</button>}
+          {s.status==="IN_PROGRESS"&&<button type="button" className="btn primary" disabled={busy} onClick={()=>void canonicalAction(item,"SUBMIT")}>{busy?(feedback?.action==="START"?"Starting…":"Submitting…"):"Submit for verification"}</button>}
+          {feedback?.committed&&feedback.error&&<button type="button" className="btn" disabled={busy} onClick={()=>void canonicalAction(item,feedback.action)}>Retry confirmation</button>}
           {s.status==="SUBMITTED"&&<span className="btn hk-awaiting311">Waiting for Front Desk verification</span>}
           {s.status==="VERIFIED"&&<span className="btn hk-ready-btn311">✓ Verified ready</span>}
         </>}
@@ -165,8 +171,6 @@ export default function HousekeepingPage(){
   return <div className="page housekeeping311">
     <div className="pagehead"><div><div className="eyebrow">Cloudbeds demand → departure release → Requirement → room route → cleaning → Front Desk verification</div><h1>Housekeeping</h1></div><div className="right">Live accommodation-unit workbench · auto-refresh 60s<br/>{queue?`PMS refreshed ${new Date(queue.asOf).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}`:"Connecting to Cloudbeds"} · WORK STATE {sync.status}</div></div>
     {error&&<section className="card"><div className="cardhead"><h3>Housekeeping source unavailable</h3><span>SOURCE UNAVAILABLE</span></div><p className="policy">{error} Current turnover demand and verification counts are unknown.</p></section>}
-    {actionError&&<section className="card hk-action-message311 error"><div className="cardhead"><h3>Housekeeping action failed</h3><span>NOT SAVED</span></div><p className="policy">{actionError}</p></section>}
-    {actionNotice&&<section className="card hk-action-message311 success"><div className="cardhead"><h3>Housekeeping updated</h3><span>{sync.status}</span></div><p className="policy">{actionNotice}</p></section>}
 
     <div className="hk-kpis311"><div className="hk-kpi311"><span>Turnovers</span><b>{quantity(cleaning.length)}</b></div><div className="hk-kpi311"><span>Release holds</span><b>{quantity(held.length)}</b></div><div className="hk-kpi311"><span>Rooms on route</span><b>{quantity(roomGroups.length)}</b></div><div className="hk-kpi311"><span>Same-day priority</span><b>{quantity(pendingSameDay.length)}</b></div><div className="hk-kpi311"><span>At risk ≤90m</span><b>{quantity(riskRows.length)}</b></div><div className="hk-kpi311"><span>Verification due</span><b>{quantity(submitted.length)}</b></div><div className="hk-kpi311"><span>Verified ready</span><b>{quantity(verified.length)}</b></div></div>
 

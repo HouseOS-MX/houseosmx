@@ -34,7 +34,20 @@ export const cloudbedsRequirementSourceRef=(item:CloudbedsWorkItem)=>item.requir
 export function normalizeCloudbedsEvidence(value:unknown,index=0):CloudbedsEvidence|null{if(typeof value==="string"&&value.trim())return{id:`legacy-${index}-${value}`,name:value,path:null,contentType:null,size:null,uploadedAt:null,uploadedBy:null,legacy:true};const row=record(value);if(!row)return null;const name=text(row.name);if(!name)return null;return{id:text(row.id)||`evidence-${index}-${name}`,name,path:text(row.path),contentType:text(row.contentType),size:number(row.size),uploadedAt:text(row.uploadedAt),uploadedBy:text(row.uploadedBy),legacy:Boolean(row.legacy)};}
 export function normalizeCloudbedsWorkState(value:unknown):CloudbedsWorkState{const row=record(value);if(!row)return defaultCloudbedsWorkState();const rawStatus=text(row.status) as TaskStatus|null;const evidence=Array.isArray(row.evidence)?row.evidence.map((item,index)=>normalizeCloudbedsEvidence(item,index)).filter(Boolean) as CloudbedsEvidence[]:[];const acceptance=turnoverAcceptanceRecord(row.acceptance)||undefined;return{status:rawStatus&&statuses.has(rawStatus)?rawStatus:"OPEN",evidence,rejectionReason:text(row.rejectionReason)||undefined,verifier:text(row.verifier)||undefined,acceptance,updatedAt:text(row.updatedAt)||undefined,updatedBy:text(row.updatedBy)||undefined};}
 export function normalizeCloudbedsWorkRecord(value:unknown):Record<string,CloudbedsWorkState>{const row=record(value);if(!row)return{};const out:Record<string,CloudbedsWorkState>={};for(const [id,state] of Object.entries(row))out[id]=normalizeCloudbedsWorkState(state);return out;}
-export function mergeCloudbedsWorkRecords(remoteValue:unknown,currentValue:Record<string,CloudbedsWorkState>){const remote=normalizeCloudbedsWorkRecord(remoteValue);const current=normalizeCloudbedsWorkRecord(currentValue);const out:Record<string,CloudbedsWorkState>={...remote};for(const [id,local] of Object.entries(current)){const server=remote[id];if(!server){out[id]=local;continue}const serverTime=server.updatedAt?Date.parse(server.updatedAt):0;const localTime=local.updatedAt?Date.parse(local.updatedAt):0;if(localTime>serverTime)out[id]=local;}return out;}
+export function mergeCloudbedsWorkRecords(remoteValue:unknown,currentValue:Record<string,CloudbedsWorkState>,confirmed?:{remoteRevision:number;revisions:Record<string,number>}){
+ const remote=normalizeCloudbedsWorkRecord(remoteValue),current=normalizeCloudbedsWorkRecord(currentValue),out:Record<string,CloudbedsWorkState>={...remote};
+ const time=(value?:string)=>{const parsed=value?Date.parse(value):0;return Number.isFinite(parsed)?parsed:0};
+ for(const [id,local] of Object.entries(current)){
+  const revision=confirmed?.revisions[id];
+  // Older polls cannot undo a canonical POST acknowledgement. A newer shared
+  // revision can still carry an independent verification or source invalidation.
+  if(revision!==undefined){if(confirmed!.remoteRevision<=revision)out[id]=local;continue;}
+  const server=remote[id];if(!server){out[id]=local;continue;}
+  const localTime=time(local.updatedAt),serverTime=time(server.updatedAt);
+  if(localTime>serverTime||(confirmed&&localTime===serverTime))out[id]=local;
+ }
+ return out;
+}
 export function evidenceUrl(evidence:CloudbedsEvidence){return evidence.path?`/api/evidence?path=${encodeURIComponent(evidence.path)}`:null}
 export function parseClockMinutes(value?:string|null){if(!value)return null;const match=value.match(/(\d{1,2}):(\d{2})/);if(!match)return null;const hour=Number(match[1]),minute=Number(match[2]);if(hour<0||hour>23||minute<0||minute>59)return null;return hour*60+minute;}
 export function mexicoCityMinuteNow(){const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());const hour=Number(parts.find(x=>x.type==="hour")?.value||0);const minute=Number(parts.find(x=>x.type==="minute")?.value||0);return hour*60+minute;}
