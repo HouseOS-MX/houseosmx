@@ -9,7 +9,8 @@ import type {ExportRecord} from "@/domain/tools";
 import {aggregateFinancialPeriod} from "@/domain/financial-period";
 import {calculateAlcoholEconomics} from "@/domain/bar-alcohol";
 import {financial} from "./helpers/financial-health-category-fixture";
-import {nationalityDate,nationalityStamp} from "./helpers/nationality-report-fixture";
+import {buildNationalityReport} from "@/server/nationality-report";
+import {nationalityFixture,nationalityDate,nationalityStamp} from "./helpers/nationality-report-fixture";
 
 vi.mock("@/components/Primitives",()=>({PageHeader:({title}:{title:string})=>createElement("h1",null,title)}));
 vi.mock("@/components/ToolsNav",()=>({ToolsNav:()=>null}));
@@ -22,7 +23,7 @@ const recordExport=vi.fn((row:Omit<ExportRecord,"id"|"generatedAt">)=>{tools.exp
 const readText=(value:unknown):string=>Array.isArray(value)?value.map(readText).join(""):value&&typeof value==="object"?readText((value as {children?:unknown}).children):value==null?"":String(value);
 let renderer:ReactTestRenderer,report:NationalityReport,status:number,downloads:Blob[],anchors:Array<{download:string;href:string;click:()=>void}>,location:{href:string};
 const fetcher=vi.fn(),clipboard=vi.fn(),print=vi.fn();
-const reportFixture=():NationalityReport=>({metadata:{reportType:"NATIONALITY",property:{id:"8335835769864192",name:"Apapacho"},operatingDate:nationalityDate,generatedAt:nationalityStamp,sourceTimestamp:nationalityStamp,sourceStatus:"LIVE",populationCompleteness:"COMPLETE",limitation:null},summary:{totalGuests:7,knownNationality:4,unresolvedNationality:3,coveragePct:4/7*100,uniqueNationalities:3},nationalities:[{code:"MX",name:"Mexico",count:2,percentOfKnown:50},{code:"DE",name:"Germany",count:1,percentOfKnown:25},{code:"GB",name:"United Kingdom",count:1,percentOfKnown:25}]});
+const reportFixture=():NationalityReport=>buildNationalityReport(nationalityFixture(),nationalityStamp);
 const actual=aggregateFinancialPeriod([financial(nationalityDate)],nationalityDate,nationalityDate);
 const financialPayload={ok:true,startDate:nationalityDate,endDate:nationalityDate,days:1,actual,lastYear:actual,lastYearStartDate:"2025-10-02",lastYearEndDate:"2025-10-02",targets:[]};
 const barFinancial={netSales:600,grossSales:650,discounts:50,finishedOrders:6,itemsSold:6,averageOrder:100};
@@ -55,15 +56,15 @@ describe("Reports Nationality operator flow",()=>{
     expect(fetcher.mock.calls.map(([url])=>url)).toEqual(["/api/reports/nationality"]);
     expect(renderer.root.findAllByType("input")).toHaveLength(0);
     expect(text()).toContain("Operating date: 2026-10-02");
-    expect(text()).toContain("Current in-house nationality snapshot");
-    expect(text()).toContain("Coverage57.1%");
-    expect(text()).toContain("Mexico250.0%");
-    expect(text()).toContain("UNRESOLVED NATIONALITY3—");
+    expect(text()).toContain("Current in-house country context");
+    expect(text()).toContain("Coverage85.7%");
+    expect(text()).toContain("Mexico233.3%");
+    expect(text()).toContain("UNRESOLVED COUNTRY CONTEXT1—");
     expect(text()).not.toMatch(/Private Guest|private@/);
   });
   it("copies the factual summary, gives feedback and records the correct history label",async()=>{
     await select("NATIONALITY");await act(async()=>button("Copy summary").props.onClick());
-    expect(clipboard).toHaveBeenCalledWith(expect.stringContaining("Guests in house: 7\nNationality known: 4"));
+    expect(clipboard).toHaveBeenCalledWith(expect.stringContaining("Guests in house: 7\nCountry context known: 6"));
     expect(text()).toContain("Nationality summary copied.");
     expect(recordExport).toHaveBeenCalledWith(expect.objectContaining({reportType:"NATIONALITY",format:"CLIPBOARD",period:nationalityDate}));
     expect(text()).toContain("Nationality Report2026-10-02CLIPBOARD");
@@ -76,8 +77,8 @@ describe("Reports Nationality operator flow",()=>{
     await select("NATIONALITY");await act(async()=>button("Download CSV").props.onClick());
     const csv=await downloads[0].text();
     expect(anchors[0].download).toBe("house-os-nationality-2026-10-02.csv");
-    expect(csv).toContain('"Nationality","Guests","Percent of known"');
-    expect(csv).toContain('"Mexico","2","50.0%"');
+    expect(csv).toContain('"Country","Guests","Percent of represented"');
+    expect(csv).toContain('"Mexico","2","33.3%"');
     expect(csv).not.toMatch(/Private Guest|private@|guestID|birthDate/);
     expect(text()).toContain("Nationality CSV download requested.");
     expect(recordExport).toHaveBeenCalledWith(expect.objectContaining({format:"CSV",reportType:"NATIONALITY"}));
@@ -87,7 +88,7 @@ describe("Reports Nationality operator flow",()=>{
     const json=await downloads[0].text(),data=JSON.parse(json);
     expect(anchors[0].download).toBe("house-os-nationality-2026-10-02.json");
     expect(data.metadata).toMatchObject({reportType:"NATIONALITY",generatedBy:"Owner",operatingDate:nationalityDate});
-    expect(data.summary.knownNationality).toBe(4);expect(data.nationalities[0].percentOfKnown).toBe(50);
+    expect(data.summary.representedGuests).toBe(6);expect(data.countries[0].percentOfRepresented).toBe(2/6*100);
     expect(json).not.toMatch(/sourceData|guestCases|Private Guest|private@|passport|email|phone|guestID/);
     expect(text()).toContain("Nationality JSON download requested.");
   });
@@ -109,14 +110,14 @@ describe("Reports Nationality operator flow",()=>{
     const hero=renderer.root.find(node=>node.props["data-nationality-summary"]);
     expect(hero.findAllByType("b").map(node=>readText(node.children))).toEqual(["N/A","N/A","N/A","N/A","N/A"]);
     expect(text()).toContain("NATIONALITY SOURCE UNAVAILABLE");
-    expect(text()).not.toContain("UNRESOLVED NATIONALITY0");
+    expect(text()).not.toContain("UNRESOLVED COUNTRY CONTEXT0");
     for(const name of ["Copy summary","Print / Save PDF","Download CSV","Download JSON"])expect(button(name).props.disabled).toBe(true);
   });
   it("surfaces partial population and withholds coverage while preserving facts",async()=>{
     report.metadata.sourceStatus="PARTIAL";report.metadata.populationCompleteness="PARTIAL";report.metadata.limitation="POPULATION PARTIAL · 5 of 7 positions enumerated.";report.summary.coveragePct=null;
     await select("NATIONALITY");
     expect(text()).toContain("POPULATION PARTIAL");
-    expect(text()).toContain("Guests in house7");expect(text()).toContain("Nationality known4");expect(text()).toContain("CoverageN/A");
+    expect(text()).toContain("Guests in house7");expect(text()).toContain("Country context known6");expect(text()).toContain("CoverageN/A");
   });
   it("retains existing Financial period requests, date controls, totals and export payload",async()=>{
     await select("FINANCIAL");
@@ -138,7 +139,7 @@ describe("Reports Nationality operator flow",()=>{
     expect(fetcher).not.toHaveBeenCalled();
   });
   it("renders valid-code flags and never fabricates flags for free text or invalid codes",()=>{
-    const flagged={...report,nationalities:[...report.nationalities,{code:null,name:"Free nationality",count:1,percentOfKnown:10},{code:"AA",name:"Unknown code",count:1,percentOfKnown:10},{code:"ZZ",name:"Unknown region",count:1,percentOfKnown:10}]};
+    const flagged={...report,countries:[...report.countries,{code:null,name:"Free nationality",count:1,percentOfRepresented:10},{code:"AA",name:"Unknown code",count:1,percentOfRepresented:10},{code:"ZZ",name:"Unknown region",count:1,percentOfRepresented:10}]};
     const html=renderToStaticMarkup(createElement(NationalityReportBody,{report:flagged,loading:false,error:"",operatingDate:nationalityDate}));
     expect(html).toContain("🇲🇽 Mexico");expect(html).toContain("🇬🇧 United Kingdom");expect(html).toContain("Free nationality");expect(html).not.toMatch(/🇦🇦|🇿🇿/);
     expect(renderToStaticMarkup(createElement(NationalityReportHero,{report:null}))).not.toContain(">0<");

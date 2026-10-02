@@ -9,30 +9,30 @@ export function NationalityReportHero({report}:{report:NationalityReport|null}){
   const s=report?.summary;
   return <section className="card report-hero" data-nationality-summary="true">
     <div><span>Guests in house</span><b>{count(s?.totalGuests)}</b><small>current canonical population</small></div>
-    <div><span>Nationality known</span><b>{count(s?.knownNationality)}</b><small>explicit nationality only</small></div>
-    <div><span>Unresolved</span><b>{count(s?.unresolvedNationality)}</b><small>no country assigned</small></div>
-    <div><span>Coverage</span><b>{nationalityPercent(s?.coveragePct??null)}</b><small>{report?.metadata.populationCompleteness==="PARTIAL"?"POPULATION PARTIAL":"known / guests in house"}</small></div>
-    <div><span>Nationalities represented</span><b>{count(s?.uniqueNationalities)}</b><small>distinct known nationalities</small></div>
+    <div><span>Country context known</span><b>{count(s?.representedGuests)}</b><small>nationality → residence fallback</small></div>
+    <div><span>Unresolved</span><b>{count(s?.unresolvedGuests)}</b><small>country context unavailable</small></div>
+    <div><span>Coverage</span><b>{nationalityPercent(s?.coveragePct??null)}</b><small>{report?.metadata.populationCompleteness==="PARTIAL"?"POPULATION PARTIAL":"represented / guests in house"}</small></div>
+    <div><span>Countries represented</span><b>{count(s?.uniqueCountries)}</b><small>distinct represented countries</small></div>
   </section>;
 }
 export function NationalityReportBody({report,loading,error,operatingDate}:{report:NationalityReport|null;loading:boolean;error:string;operatingDate:string}){
   const m=report?.metadata,s=report?.summary;
   return <section className="card tool-main" data-nationality-report="true">
     <div className="cardhead"><h3>Nationality Report</h3><span>Apapacho · {m?.operatingDate??operatingDate}</span></div>
-    <div className="report-section"><h4>Current in-house nationality snapshot</h4><p className="policy">Operating date: {m?.operatingDate??operatingDate}</p>
-      {!report?<p role={error?"alert":"status"}>{loading?"Reading canonical current-in-house nationality…":"NATIONALITY SOURCE UNAVAILABLE"}</p>:<>
-        <div style={{overflowX:"auto"}}><table className="table"><thead><tr><th>Nationality</th><th>Guests</th><th>% of known</th></tr></thead><tbody>
-          {report.nationalities.map(row=><tr key={row.code||row.name}><td><b>{flag(row.code)} {row.name}</b></td><td>{row.count}</td><td>{nationalityPercent(row.percentOfKnown)}</td></tr>)}
-          <tr><td><b>UNRESOLVED NATIONALITY</b></td><td>{s!.unresolvedNationality}</td><td>—</td></tr>
+    <div className="report-section"><h4>Current in-house country context</h4><p className="policy">Operating date: {m?.operatingDate??operatingDate}</p>
+      {!report?<p role={error?"alert":"status"}>{loading?"Reading canonical current-in-house country context…":"NATIONALITY SOURCE UNAVAILABLE"}</p>:<>
+        <div style={{overflowX:"auto"}}><table className="table"><thead><tr><th>Country</th><th>Guests</th><th>% of represented</th></tr></thead><tbody>
+          {report.countries.map(row=><tr key={row.code||row.name}><td><b>{flag(row.code)} {row.name}</b></td><td>{row.count}</td><td>{nationalityPercent(row.percentOfRepresented)}</td></tr>)}
+          <tr><td><b>UNRESOLVED COUNTRY CONTEXT</b></td><td>{s!.unresolvedGuests}</td><td>—</td></tr>
         </tbody></table></div>
-        <p className="policy" style={{marginTop:10}}>Nationality shares use known-nationality guests only.</p>
+        <p className="policy" style={{marginTop:10}}>Country shares use represented guests only.</p>
       </>}
     </div>
     <div className="report-section"><h4>Source integrity</h4><div className="rows">
-      <div className="row"><div><b>CLOUDBEDS NATIONALITY</b><p>{m?.limitation??(report?"Canonical current-in-house population · explicit nationality evidence":"No confirmed current nationality snapshot is available.")}</p></div><span className="mini-tag">{m?.sourceStatus??"UNAVAILABLE"}</span></div>
+      <div className="row"><div><b>CLOUDBEDS COUNTRY CONTEXT</b><p>{m?.limitation??(report?"Canonical current-in-house country context · shared with Overview":"No confirmed current country context is available.")}</p></div><span className="mini-tag">{m?.sourceStatus??"UNAVAILABLE"}</span></div>
       <div className="row"><b>CURRENT IN-HOUSE POPULATION</b><span>{count(s?.totalGuests)} guests{m?.populationCompleteness==="PARTIAL"?" · POPULATION PARTIAL":""}</span></div>
-      <div className="row"><b>EXPLICIT NATIONALITY</b><span>{count(s?.knownNationality)} resolved</span></div>
-      <div className="row"><b>UNRESOLVED</b><span>{count(s?.unresolvedNationality)}</span></div>
+      <div className="row"><b>COUNTRY CONTEXT KNOWN</b><span>{count(s?.representedGuests)} represented</span></div>
+      <div className="row"><b>UNRESOLVED</b><span>{count(s?.unresolvedGuests)}</span></div>
     </div><p className="policy" style={{marginTop:10}}>{NATIONALITY_REPORT_POLICY}</p>{m&&<p className="policy">Source confirmed: {m.sourceTimestamp}</p>}</div>
   </section>;
 }
