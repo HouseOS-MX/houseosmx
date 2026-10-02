@@ -2,6 +2,7 @@ import {cookies} from "next/headers";
 import {getSharedDocument,saveSharedDocument,sessionUser} from "@/server/house-store";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
 import {getDailyFinancialFact} from "@/server/financial-history";
+import {getAccommodationPerformance} from "@/server/accommodation-performance";
 import {defaultFinancialTargetConfig,financialTargetRows,normalizeFinancialTargetConfig,previousYearDate,targetPace} from "@/domain/financial-targets";
 
 export const runtime="nodejs";export const dynamic="force-dynamic";
@@ -13,9 +14,10 @@ export async function GET(request:Request){
  if(!await userHasPermissionResolved(user,"FINANCIAL_HISTORY"))return permissionDenied("FINANCIAL_HISTORY");
  const date=new URL(request.url).searchParams.get("date");if(!validDate(date))return Response.json({ok:false,error:"A YYYY-MM-DD service date is required."},{status:400});
  const lyDate=previousYearDate(date!);try{
-  const [actualResult,lastYearResult,doc]=await Promise.all([getDailyFinancialFact(date!),getDailyFinancialFact(lyDate),getSharedDocument(SCOPE)]);
+  const [actualResult,lastYearResult,doc,actualAccommodation,lastYearAccommodation]=await Promise.all([getDailyFinancialFact(date!),getDailyFinancialFact(lyDate),getSharedDocument(SCOPE),getAccommodationPerformance(date!),getAccommodationPerformance(lyDate)]);
+  const actual={...actualResult.data,accommodation:actualAccommodation},lastYear={...lastYearResult.data,accommodation:lastYearAccommodation};
   const config=normalizeFinancialTargetConfig(doc?.state??defaultFinancialTargetConfig);
-  return Response.json({ok:true,date,lastYearDate:lyDate,actual:actualResult.data,lastYear:lastYearResult.data,config,rows:financialTargetRows(actualResult.data,lastYearResult.data,config),pace:targetPace(config,date!),revision:doc?.revision||0},{headers:{"cache-control":"no-store"}});
+  return Response.json({ok:true,date,lastYearDate:lyDate,actual,lastYear,config,rows:financialTargetRows(actual,lastYear,config),pace:targetPace(config,date!),revision:doc?.revision||0},{headers:{"cache-control":"no-store"}});
  }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Financial target comparison failed."},{status:502,headers:{"cache-control":"no-store"}})}
 }
 export async function PUT(request:Request){

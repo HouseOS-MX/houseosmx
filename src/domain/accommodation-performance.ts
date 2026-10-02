@@ -17,6 +17,18 @@ export type AccommodationPerformance=AccommodationScope&{
 };
 export const roundAccommodation=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
 const finite=(value:unknown):value is number=>typeof value==="number"&&Number.isFinite(value);
+/** Read-only projection of the same filtered category facts used by every consumer. */
+export function accommodationPerformanceValues(model:AccommodationPerformance|null|undefined){
+ const availableRevenue=(revenue:number|null|undefined,capacity:number|null|undefined)=>finite(revenue)&&finite(capacity)&&capacity>0?roundAccommodation(revenue/capacity):null;
+ return{
+  dormAbr:model?.dorm.abr??null,
+  dormRevPab:availableRevenue(model?.dorm.revenue,model?.dorm.sourceCapacity),
+  dormOccupancy:model?.dorm.occupancyPct??null,
+  privateAdr:model?.private.adr??null,
+  privateRevpar:availableRevenue(model?.private.revenue,model?.private.sourceCapacity),
+  privateOccupancy:model?.private.occupancyPct??null,
+ };
+}
 const total=(values:Array<number|null>)=>values.every(finite)?roundAccommodation(values.reduce<number>((sum,value)=>sum+(value??0),0)):null;
 const empty=():FilteredAccommodationFacts=>({revenue:null,soldAccommodations:null,rate:null,occupancyPct:null,sourceCapacity:null});
 

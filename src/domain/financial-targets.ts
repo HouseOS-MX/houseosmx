@@ -1,4 +1,5 @@
 import type {DailyFinancialFact} from "@/domain/financial";
+import {ACCOMMODATION_SOURCE_BASIS,accommodationPerformanceValues} from "@/domain/accommodation-performance";
 
 export type FinancialTargetConfig={
   schemaVersion:1;
@@ -68,10 +69,26 @@ export function targetPace(config:FinancialTargetConfig,date:string){
   };
 }
 export function financialTargetRows(actual:DailyFinancialFact,lastYear:DailyFinancialFact,config:FinancialTargetConfig){
+  const scoped=(fact:DailyFinancialFact)=>{
+    const model=fact.accommodation;
+    return model?.schemaVersion===2&&model.reportId===110&&model.sourceBasis===ACCOMMODATION_SOURCE_BASIS&&model.propertyId===fact.property.id&&model.currency===fact.currency&&model.startDate===fact.date&&model.endDate===fact.date&&model.freshness!=="UNAVAILABLE"?model:null;
+  };
+  const current=scoped(actual),historical=scoped(lastYear);
+  const comparable=lastYear.date===previousYearDate(actual.date)&&lastYear.property.id===actual.property.id&&lastYear.currency===actual.currency&&historical?.serviceState==="CLOSED"&&historical.asOf?historical:null;
+  const values=accommodationPerformanceValues(current),prior=accommodationPerformanceValues(comparable);
+  const categoryRows=[
+    {key:"dormAbr",label:"Dorm ABR",kind:"money" as const,uplift:config.adrUpliftPct},
+    {key:"dormRevPab",label:"Dorm RevPAB",kind:"money" as const,uplift:config.revparUpliftPct},
+    {key:"dormOccupancy",label:"Dorm Occupancy",kind:"percent" as const,uplift:config.occupancyUpliftPts},
+    {key:"privateAdr",label:"Private ADR",kind:"money" as const,uplift:config.adrUpliftPct},
+    {key:"privateRevpar",label:"Private RevPAR",kind:"money" as const,uplift:config.revparUpliftPct},
+    {key:"privateOccupancy",label:"Private Occupancy",kind:"percent" as const,uplift:config.occupancyUpliftPts},
+  ].map(row=>{
+    const key=row.key as keyof typeof values,baseline=prior[key];
+    return{key:row.key,label:row.label,actual:values[key],lastYear:baseline,changePct:percentChange(values[key],baseline),target:row.kind==="percent"?pointTarget(baseline,row.uplift):upliftTarget(baseline,row.uplift),targetRule:baseline===null?"same-basis category history unavailable":`category LY ${row.uplift>=0?"+":""}${row.uplift}${row.kind==="percent"?" pts":"%"}`,kind:row.kind};
+  });
   return[
-    {key:"adr",label:"ADR",actual:actual.rooms.adr,lastYear:lastYear.rooms.adr,changePct:percentChange(actual.rooms.adr,lastYear.rooms.adr),target:upliftTarget(lastYear.rooms.adr,config.adrUpliftPct),targetRule:`LY +${config.adrUpliftPct}%`,kind:"money" as const},
-    {key:"revpar",label:"RevPAR",actual:actual.rooms.revpar,lastYear:lastYear.rooms.revpar,changePct:percentChange(actual.rooms.revpar,lastYear.rooms.revpar),target:upliftTarget(lastYear.rooms.revpar,config.revparUpliftPct),targetRule:`LY +${config.revparUpliftPct}%`,kind:"money" as const},
-    {key:"occupancy",label:"Occupancy",actual:actual.rooms.occupancyPct,lastYear:lastYear.rooms.occupancyPct,changePct:percentChange(actual.rooms.occupancyPct,lastYear.rooms.occupancyPct),target:pointTarget(lastYear.rooms.occupancyPct,config.occupancyUpliftPts),targetRule:`LY ${config.occupancyUpliftPts>=0?"+":""}${config.occupancyUpliftPts} pts`,kind:"percent" as const},
+    ...categoryRows,
     {key:"roomRevenue",label:"Room revenue",actual:actual.revenue.roomRevenue,lastYear:lastYear.revenue.roomRevenue,changePct:percentChange(actual.revenue.roomRevenue,lastYear.revenue.roomRevenue),target:upliftTarget(lastYear.revenue.roomRevenue,config.roomRevenueUpliftPct),targetRule:`LY +${config.roomRevenueUpliftPct}%`,kind:"money" as const},
     {key:"houseRevenue",label:"House revenue",actual:actual.revenue.houseRevenue,lastYear:lastYear.revenue.houseRevenue,changePct:percentChange(actual.revenue.houseRevenue,lastYear.revenue.houseRevenue),target:upliftTarget(lastYear.revenue.houseRevenue,config.houseRevenueUpliftPct),targetRule:`LY +${config.houseRevenueUpliftPct}%`,kind:"money" as const},
   ];
