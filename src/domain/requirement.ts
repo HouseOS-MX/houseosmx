@@ -33,7 +33,7 @@ export interface RequirementPolicySnapshot{
 export interface RequirementVerification{result:"VERIFIED"|"REJECTED";verifiedAt:string;verifiedBy?:string;verifierPersonId?:string;reason?:string;}
 export interface Requirement{
   /** Read-model evidence only. Never persist a current-demand projection. */
-  currentDemand?:{projectionOnly:true;storedStatus:RequirementStatus;sourceRef:string;unitId:string;workStatus:string;reason:string};
+  currentDemand?:{projectionOnly:true;storedStatus:RequirementStatus;sourceRef:string;unitId:string;workStatus:string;physicalExecutionBlocked:boolean;reason:string};
   id:string;key:string;propertyId:string;source:RequirementSource;sourceRef:string;subjectType:RequirementSubjectType;subjectId:string;observation:string;requiredOutcome:string;priority:RequirementPriority;status:RequirementStatus;ownerFunction:string;assignedPersonId?:string;deadline?:string;roomId?:string;guestCaseId?:string;eventId?:string;maintenanceId?:string;relatedRequirementIds?:string[];policy:RequirementPolicySnapshot;evidenceIds:string[];verification?:RequirementVerification;createdAt:string;updatedAt:string;satisfiedAt?:string;
 }
 export const terminalRequirementStatuses=new Set<RequirementStatus>(["VERIFIED","CANCELLED","SUPERSEDED"]);

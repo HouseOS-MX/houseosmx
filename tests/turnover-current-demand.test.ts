@@ -38,6 +38,7 @@ describe('exact authoritative turnover occurrence overrides retained source clos
  it('keeps blocked physical work current and rejects an apparent READY state',()=>{
   const plan=planCurrentRequirementDemand([stored()],current('OPEN',{blocked:true,verifiedReady:false}));
   expect(plan.current[0].status).toBe('BLOCKED');expect(plan.attention).toHaveLength(1);
+  expect(plan.current[0].currentDemand?.physicalExecutionBlocked).toBe(true);
  });
  it.each(['VERIFIED','IN_PROGRESS','WAITING_VERIFICATION'] as const)('permits complete independent READY to leave demand from retained %s without writing completion',(status)=>{
   const rows=[stored(ref,{status})],before=JSON.stringify(rows),c=current('VERIFIED',{verifiedReady:true});

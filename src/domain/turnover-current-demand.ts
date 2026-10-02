@@ -14,7 +14,7 @@ export function turnoverCurrentDemand(stored:Requirement,context:RequirementCurr
  if(evidence.verifiedReady&&!protectedWork)return{completed:true,requirement:stored,reason:'The exact current turnover has complete independent physical READY acceptance; its retained Requirement stays available in history.'};
  const status:Requirement['status']=evidence.blocked?'BLOCKED':evidence.workStatus==='SUBMITTED'?'WAITING_VERIFICATION':evidence.workStatus==='VERIFIED'?'WAITING_VERIFICATION':evidence.workStatus;
  const reason=evidence.blocked?'The exact current physical unit remains blocked; READY cannot be inferred.':evidence.workStatus==='VERIFIED'?'Recorded work lacks complete independent READY acceptance; inspection remains required.':'The exact authoritative current turnover still requires cleaning or independent inspection; a retained terminal source status is not physical READY proof.';
- return{completed:false,requirement:{...stored,status,currentDemand:{projectionOnly:true as const,storedStatus:stored.status,sourceRef:ref,unitId:evidence.unitId,workStatus:evidence.workStatus,reason}},reason};
+ return{completed:false,requirement:{...stored,status,currentDemand:{projectionOnly:true as const,storedStatus:stored.status,sourceRef:ref,unitId:evidence.unitId,workStatus:evidence.workStatus,physicalExecutionBlocked:evidence.blocked,reason}},reason};
 }
 
 export function retainedRequirement(row:Requirement):Requirement{

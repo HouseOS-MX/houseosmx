@@ -44,6 +44,16 @@ describe('one current population across operating consumers',()=>{
   const scoped=f.reads.filter(input=>input.sourceRefs);expect(scoped.length).toBeGreaterThan(0);expect(scoped.every(input=>input.source==='CLOUDBEDS'&&input.sourceRefs.length===8&&!input.activeOnly)).toBe(true);
   expect(f.reads.every(input=>input.activeOnly||input.sourceRefs)).toBe(true);
  });
+ it('current readers preserve physical execution blocks separately from retained source closure and attention',async()=>{
+  const eight=eightCurrent(),row=eight[0],before=JSON.stringify(f.rows);
+  f.queue.turnover[0].roomBlocked=true;
+  const [population,control,detail,room]=await Promise.all([getCurrentRequirementPopulation(),getRetainedControlQueue(),executeAtlasTool('get_requirement',{id:row.id},'authorized-actor'),executeAtlasTool('get_room',{room_id:'1'},'authorized-actor')]);
+  const projected=population.current.find(x=>x.id===row.id)!;
+  expect(projected.status).toBe('BLOCKED');expect(projected.currentDemand?.physicalExecutionBlocked).toBe(true);expect(population.attention.some(x=>x.id===row.id)).toBe(true);
+  expect(control.items.find(x=>x.requirementId===row.id)).toMatchObject({requirementStatus:'BLOCKED',physicalExecutionBlocked:true,actionableNow:true,actionableNowMeaning:'CURRENT_ATTENTION_ONLY'});
+  expect((detail as any).requirement).toMatchObject({status:'BLOCKED',currentDemand:{physicalExecutionBlocked:true}});expect((detail as any).retainedRequirement.status).toBe('VERIFIED');
+  expect((room as any).requirements.find((x:any)=>x.id===row.id).currentDemand.physicalExecutionBlocked).toBe(true);expect(JSON.stringify(f.rows)).toBe(before);
+ });
  it('scoped canonical failure rejects the population and missing physical work state marks consumers incomplete',async()=>{
   eightCurrent();f.scopedUnavailable=true;await expect(getCurrentRequirementPopulation()).rejects.toThrow('Scoped canonical');
   f.scopedUnavailable=false;f.workUnavailable=true;

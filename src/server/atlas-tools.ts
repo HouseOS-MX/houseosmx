@@ -113,7 +113,7 @@ export async function executeAtlasTool(name:string,args:Record<string,unknown>,o
   }
   if(name==="get_active_requirements")return getRetainedControlQueue();
   if(name==="get_requirement"){
-    const id=clean(args.id),requirement=await getRequirementById(id);const population=requirement?await getCurrentRequirementPopulation():null;return{requirement,currentRelevance:requirement&&population?currentRelevance(requirement,population):null,events:requirement?await listOperationalEvents({requirementId:id,limit:60}):[]};
+    const id=clean(args.id),retained=await getRequirementById(id);const population=retained?await getCurrentRequirementPopulation():null,requirement=population?.current.find(row=>row.id===id)||retained;return{requirement,retainedRequirement:retained,currentRelevance:requirement&&population?currentRelevance(requirement,population):null,events:requirement?await listOperationalEvents({requirementId:id,limit:60}):[]};
   }
   if(name==="get_standard"){
     const query=clean(args.query).toLowerCase();

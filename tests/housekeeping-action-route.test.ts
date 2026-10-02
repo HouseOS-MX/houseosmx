@@ -57,7 +57,7 @@ beforeEach(()=>{
 
 describe("canonical Housekeeping action route and CAS",()=>{
  it("inherits canonical source-current backing for an auto-verified stored turnover without a full-house refresh",async()=>{
-  mock.rows[0]={...mock.rows[0],status:'OPEN',currentDemand:{projectionOnly:true,storedStatus:'VERIFIED',sourceRef:'A',unitId:'synthetic-unit-A',workStatus:'OPEN',reason:'Canonical current physical work'}};
+  mock.rows[0]={...mock.rows[0],status:'OPEN',currentDemand:{projectionOnly:true,storedStatus:'VERIFIED',sourceRef:'A',unitId:'synthetic-unit-A',workStatus:'OPEN',physicalExecutionBlocked:false,reason:'Canonical current physical work'}};
   const response=await post();expect(response.status).toBe(200);expect(mock.work.A.status).toBe('IN_PROGRESS');
   expect(mock.projectionRead.mock.calls[0][0]).toMatchObject({sourceRefs:['A'],queue:mock.queue});
   expect(mock.sync.mock.calls[0][0].items.map((row:CloudbedsWorkItem)=>row.id)).toEqual(['A']);
