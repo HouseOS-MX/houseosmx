@@ -79,7 +79,8 @@ describe("inventory canonical save client",()=>{
     await act(async()=>numbers()[0].props.onChange({target:{value:"8"}}));await act(async()=>numbers()[1].props.onChange({target:{value:"24"}}));
     const button=renderer!.root.findAllByType("button").find(button=>button.props.children==="SAVE")!;await act(async()=>button.props.onClick());
     expect(rendered().match(/"BELOW MIN"/g)).toHaveLength(2);
-    expect(renderer!.root.findAllByType("table")).toHaveLength(2);
+    expect(renderer!.root.findAllByType("table")).toHaveLength(3);
+    expect(rendered()).toContain("Alcohol purchasing");
     expect(fetchMock.mock.calls.filter(([url])=>url.includes("/integrations/parrot/inventory"))).toHaveLength(1);
   });
 });

@@ -8,10 +8,10 @@ vi.mock('@/server/house-store',()=>({sessionUser:mocks.session,getSharedDocument
 import {GET,POST} from '@/app/api/money/payments/route';
 const propertyId='8335835769864192',category=expenseTaxonomy[0];
 const profile=(permissions:Permission[]|'ALL'=['MONEY_CONTROL'],properties:AccessProfile['properties']=[propertyId]):AccessProfile=>({id:'local',label:'Owner-looking label',mode:'USER',permissions,properties});
-const payment={id:'p',propertyId,amount:100,vendor:'Local test',purpose:'No purchase',due:'2026-10-10',owner:'Requester',category,status:'REQUESTED'};
-const budget={id:'b',propertyId,period:'2026-10',category,amount:200,revision:1,history:[]};
+const payment={id:'p',propertyId,amount:100,vendor:'Local test',purpose:'No purchase',due:'2026-10-10',owner:'Requester',category,budgetBucket:'HOSTEL_OPERATING',allocationMonth:'2026-10',status:'REQUESTED'};
+const budget={id:'b',propertyId,period:'2026-10',bucket:'HOSTEL_OPERATING',amount:200,revision:1,history:[]};
 const approve={action:'APPROVE',paymentId:'p',expectedStatus:'REQUESTED',period:'2026-10',expectedRevision:4};
-const setBudget={action:'SET_BUDGET',category,period:'2026-10',amount:200,reason:'Owner monthly plan',expectedRevision:4};
+const setBudget={action:'SET_BUDGET',bucket:'HOSTEL_OPERATING',period:'2026-10',amount:200,reason:'Owner monthly plan',expectedRevision:4};
 const post=(body:unknown)=>POST(new Request('http://localhost/api/money/payments',{method:'POST',body:JSON.stringify(body)}));
 beforeEach(()=>{vi.clearAllMocks();mocks.session.mockResolvedValue({id:'real-session-actor',displayName:'Local actor',role:'General Manager'});mocks.profile.mockResolvedValue(profile());mocks.read.mockResolvedValue({scope:'house',revision:4,state:{payments:[payment],paymentBudgets:[budget],tasks:[{id:'preserved'}],auditTrail:[]}});mocks.save.mockImplementation(async(_scope,state)=>({ok:true,document:{state,revision:5}}));});
 describe('A6 route verifies trusted role and commits the inspected budget atomically',()=>{

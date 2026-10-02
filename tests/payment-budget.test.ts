@@ -13,8 +13,8 @@ const propertyId='8335835769864192',period='2026-10',category=expenseTaxonomy[0]
 const controller:AccessProfile={id:'c',label:'Owner-looking label',mode:'USER',properties:[propertyId],permissions:['MONEY_CONTROL']};
 const requester:AccessProfile={...controller,id:'r',permissions:['PAYMENT_REQUEST_CREATE']};
 const context={propertyId,isOwner:false},owner={propertyId,isOwner:true};
-const row=(id='request',amount=23000,status:PaymentRecord['status']='REQUESTED'):PaymentRecord=>({id,amount,status,vendor:'Local unit test',purpose:'No purchase',due:'2026-10-20',owner:'Requester',propertyId,category});
-const budget=(amount=50000):PaymentBudget=>({id:'budget',propertyId,period,category,amount,revision:1,history:[]});
+const row=(id='request',amount=23000,status:PaymentRecord['status']='REQUESTED'):PaymentRecord=>({id,amount,status,vendor:'Local unit test',purpose:'No purchase',due:'2026-10-20',owner:'Requester',propertyId,category,budgetBucket:'HOSTEL_OPERATING',allocationMonth:period});
+const budget=(amount=50000):PaymentBudget=>({id:'budget',propertyId,period,bucket:'HOSTEL_OPERATING',amount,revision:1,history:[]});
 const approved=(id:string,amount:number,status:PaymentRecord['status']='APPROVED')=>{const payment=row(id,amount,status);return {...payment,approval:{at:'2026-10-01T12:00:00Z',actor:{id:'c',name:'Approver'},policyVersion:'test',position:paymentBudgetPosition([], [budget()],payment,propertyId,period,propertyId)}};};
 const position=(payments:PaymentRecord[],budgets=[budget()],request=row())=>paymentBudgetPosition(payments,budgets,request,propertyId,period,propertyId);
 const approve=(state:Record<string,unknown>,p:PaymentRecord,extra:Record<string,unknown>={},isOwner=false,profile=controller)=>applyPaymentAction(state,{action:'APPROVE',paymentId:p.id,expectedStatus:p.status,period,...extra},profile,'Approver',profile.id,{propertyId,isOwner});
@@ -30,12 +30,12 @@ describe('A6 budget arithmetic and period truth',()=>{
  it.each(['APPROVED','SCHEDULED'] as const)('%s contributes committed spend',status=>expect(position([approved('a',8000,status)])).toMatchObject({actual:0,committed:8000,projected:31000}));
  it.each(['PAID','VERIFIED'] as const)('%s contributes only actual paid amount, never another commitment',status=>expect(position([{...approved('paid',8000,status),paidAmount:7500,paidAt:'2026-10-03'}])).toMatchObject({actual:7500,committed:0,projected:30500}));
  it('excludes this request from other commitments to prevent self double-counting',()=>expect(position([approved('request',23000)])).toMatchObject({committed:0,projected:23000}));
- it('isolates other properties, categories and allocation months',()=>{
+ it('isolates other properties, buckets and allocation months',()=>{
   const otherMonth=approved('month',100);otherMonth.approval.position.period='2026-11';
-  expect(position([{...approved('property',500),propertyId:'other'}, {...approved('category',600),category:expenseTaxonomy[1]},otherMonth])).toMatchObject({actual:0,committed:0});
+  expect(position([{...approved('property',500),propertyId:'other'}, {...approved('category',600),approval:{...approved('category',600).approval,position:{...approved('category',600).approval.position,bucket:'BAR_FIXED'}}},otherMonth])).toMatchObject({actual:0,committed:0});
   expect(position([], [{...budget(),propertyId:'other'}])).toMatchObject({budget:null,result:'NO_BUDGET_DEFINED'});
  });
- it('does not invent a budget from historical paid totals',()=>expect(position([{...row('legacy',20000,'PAID'),paidAt:'2026-10-03'}],[])).toMatchObject({budget:null,actual:20000,remainingBefore:null,result:'NO_BUDGET_DEFINED'}));
+ it('does not invent a budget from historical paid totals',()=>expect(position([{...row('legacy',20000,'PAID'),paidAt:'2026-10-03'}],[])).toMatchObject({budget:null,actual:0,remainingBefore:null,result:'NO_BUDGET_DEFINED'}));
  it('treats explicit zero budget as zero, not missing',()=>expect(position([],[budget(0)])).toMatchObject({budget:0,overage:23000,result:'OVER_BUDGET'}));
  it('does not guess a legacy committed allocation from due date',()=>expect(position([row('legacy',100,'APPROVED')])).toMatchObject({result:'INCOMPLETE_HISTORY',incompletePaymentIds:['legacy']}));
  it('discloses unclassified historical spending and unknown paid dates',()=>expect(position([{...row('unknown',10,'PAID'),category:undefined},row('undated',20,'VERIFIED')])).toMatchObject({result:'INCOMPLETE_HISTORY',incompletePaymentIds:['unknown','undated']}));
@@ -83,14 +83,14 @@ describe('A6 spending authority and immutable decision history',()=>{
   expect(approve({payments,paymentBudgets:[budget()]},row(),{exceptionConfirmed:true,exceptionReason:'Owner accepts disclosed legacy uncertainty'},true).payment.approval?.position.incompletePaymentIds).toEqual(['legacy']);
  });
  it('Owner alone establishes/revises budget with permanent actor/time/reason history',()=>{
-  const body={action:'SET_BUDGET',period,category,amount:50000,reason:'Monthly plan'},state={payments:[],tasks:[{id:'unchanged'}]};
+  const body={action:'SET_BUDGET',period,bucket:'HOSTEL_OPERATING',amount:50000,reason:'Monthly plan'},state={payments:[],tasks:[{id:'unchanged'}]};
   expect(()=>applyPaymentBudgetAction(state,body,controller,'C','c',context)).toThrow(/authority/);
   const first=applyPaymentBudgetAction(state,body,controller,'Owner','c',owner),next=applyPaymentBudgetAction(first.state,{...body,amount:60000,reason:'Updated plan'},controller,'Owner','c',owner);
   expect(next.budget).toMatchObject({revision:2,amount:60000});expect(next.budget.history).toHaveLength(2);expect(next.state.tasks).toEqual(state.tasks);expect(first.budget.amount).toBe(50000);
  });
  it('later budget changes cannot reinterpret an approved position',()=>{
   const result=approve({payments:[row()],paymentBudgets:[budget()]},row()),snapshot=structuredClone(result.payment.approval);
-  const next=applyPaymentBudgetAction(result.state,{action:'SET_BUDGET',period,category,amount:10,reason:'New plan'},controller,'Owner','c',owner);
+  const next=applyPaymentBudgetAction(result.state,{action:'SET_BUDGET',period,bucket:'HOSTEL_OPERATING',amount:10,reason:'New plan'},controller,'Owner','c',owner);
   expect((next.state.payments as PaymentRecord[])[0].approval).toEqual(snapshot);
  });
  it.each(['APPROVED','SCHEDULED','PAID','VERIFIED'] as const)('does not reclassify historical %s decisions',status=>expect(()=>applyPaymentAction({payments:[row('request',10,status)]},{action:'CLASSIFY',paymentId:'request',expectedStatus:status,category:expenseTaxonomy[1]},controller,'C')).toThrow(/frozen/));
@@ -99,7 +99,7 @@ describe('A6 spending authority and immutable decision history',()=>{
  });
  it('legacy approvals stay readable and Owner can append allocation without rewriting original history',()=>{
   const payment=row('legacy',100,'APPROVED'),history:PaymentHistoryEntry[]=[{id:'old',action:'ADVANCE',to:'APPROVED',at:'2026-09-01',actor:{id:'old',name:'Old'},policyVersion:'old',evidenceIds:[]}];
-  const legacy:PaymentRecord={...payment,history:[...history]},result=approve({payments:[legacy],paymentBudgets:[budget()]},legacy,{},true);
+  const legacy:PaymentRecord={...payment,history:[...history]},result=approve({payments:[legacy],paymentBudgets:[budget()]},legacy,{bucket:'HOSTEL_OPERATING',legacyAllocationReason:'Confirmed current Owner allocation'},true);
   expect(result.payment.status).toBe('APPROVED');expect(result.payment.history?.[0]).toEqual(history[0]);expect(result.payment.approval?.position.period).toBe(period);expect(legacy.approval).toBeUndefined();
  });
  it('generic shared saves cannot inject budgets even with ALL',()=>{

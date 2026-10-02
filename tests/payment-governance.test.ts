@@ -15,8 +15,8 @@ describe('durable financial governance',()=>{
   vi.useFakeTimers();vi.setSystemTime(new Date('2026-09-08T16:00:00Z'));
   let result=applyPaymentAction({payments:[],auditTrail:[]},draft,requester,'Requester','r-id');
   const original=result.payment;
-  result=applyPaymentAction(result.state,{action:'CLASSIFY',paymentId:original.id,expectedStatus:'REQUESTED',category:expenseTaxonomy[0]},controller,'Controller','c-id');
-  result=applyPaymentAction({...result.state,paymentBudgets:[{id:'budget',propertyId:'8335835769864192',period:'2026-09',category:expenseTaxonomy[0],amount:100,revision:1,history:[]}]},{action:'APPROVE',paymentId:original.id,expectedStatus:'REQUESTED',period:'2026-09'},controller,'Controller','c-id');
+  result=applyPaymentAction(result.state,{action:'CLASSIFY',paymentId:original.id,expectedStatus:'REQUESTED',category:expenseTaxonomy[0],bucket:'HOSTEL_OPERATING'},controller,'Controller','c-id');
+  result=applyPaymentAction({...result.state,paymentBudgets:[{id:'budget',propertyId:'8335835769864192',period:'2026-09',bucket:'HOSTEL_OPERATING',amount:100,revision:1,history:[]}]},{action:'APPROVE',paymentId:original.id,expectedStatus:'REQUESTED',period:'2026-09'},controller,'Controller','c-id');
   result=applyPaymentAction(result.state,{action:'RECORD_PAYMENT',paymentId:original.id,expectedStatus:'APPROVED',paidAmount:10.25,paidDate:'2026-09-08'},controller,'Controller','c-id');
   result=applyPaymentAction(result.state,advance(result.payment),controller,'Controller','c-id');
   expect(result.payment).toMatchObject({createdAt:original.createdAt,requester:{id:'r-id'},vendor:original.vendor,amount:original.amount,paidAt:'2026-09-08',verification:{actor:{id:'c-id'},bankReconciled:false,independentVerifierRequired:false,policyVersion:paymentPolicy.version}});

@@ -1,0 +1,47 @@
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import * as React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {PaymentBudgetReview} from '@/components/PaymentBudgetReview';
+import {paymentAuthority} from '@/domain/payment-authority';
+import type {PaymentRecord} from '@/domain/types';
+import {expenseTaxonomy} from '@/config/finance/expense-taxonomy';
+import type {AccessProfile} from '@/config/access/permissions';
+const propertyId='8335835769864192',period='2026-10';
+const profile:AccessProfile={id:'owner',label:'Owner',mode:'USER',properties:[propertyId],permissions:['MONEY_CONTROL']};
+const base:PaymentRecord={id:'request',budgetControlVersion:2,propertyId,amount:100,status:'REQUESTED',vendor:'Payee',purpose:'Purpose',owner:'Requester',due:'2026-10-20'};
+let renderer:ReactTestRenderer|undefined;
+const actions={busy:false,classify:vi.fn(async()=>true),approve:vi.fn(async()=>true),recordPayment:vi.fn(async()=>true)};
+const props=(payment:PaymentRecord)=>({payment,payments:[payment],propertyId,budgets:[{id:'bar',propertyId,period,bucket:'BAR_FIXED' as const,amount:1000,revision:1,history:[]}],authority:paymentAuthority(profile,true),actions});
+const element=(payment:PaymentRecord)=>React.createElement(PaymentBudgetReview,{...props(payment),key:JSON.stringify([payment.id,payment.category,payment.budgetBucket,payment.allocationMonth,payment.approval?.at])});
+beforeEach(()=>{vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('FormData',class {constructor(private values:Record<string,string>){}get(key:string){return this.values[key]??null}});});
+afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;vi.clearAllMocks();vi.unstubAllGlobals();});
+const select=(name:string)=>renderer!.root.findAllByType('select').find(node=>node.props.name===name)!;
+const form=(label:string)=>renderer!.root.findAllByType('form').find(node=>node.props['aria-label']===label)!;
+const bucketSelect=()=>renderer!.root.findAllByType('select').find(node=>node.props.value===''||['HOSTEL_OPERATING','BAR_FIXED','BAR_ALCOHOL_DYNAMIC'].includes(node.props.value))!;
+describe('A6 monthly review interaction',()=>{
+ it('uses the new canonical category tuple, saves review once, and enables approval after canonical reload',async()=>{
+  await act(async()=>{renderer=create(element(base));});
+  await act(async()=>select('expenseLevel1').props.onChange({target:{value:'Operations'}}));
+  await act(async()=>select('expenseLevel2').props.onChange({target:{value:'Bar'}}));
+  await act(async()=>select('expenseLevel3').props.onChange({target:{value:'DJ'}}));
+  await act(async()=>bucketSelect().props.onChange({target:{value:'BAR_FIXED'}}));
+  expect(form('Approve request').findByType('button').props.disabled).toBe(true);
+  const category=expenseTaxonomy.find(item=>item.level3==='DJ')!;
+  await act(async()=>form('Classify request').props.onSubmit({preventDefault(){},currentTarget:{expenseLevel1:category.level1,expenseLevel2:category.level2,expenseLevel3:category.level3}}));
+  expect(actions.classify).toHaveBeenCalledOnce();expect(actions.classify).toHaveBeenCalledWith(base,category,{bucket:'BAR_FIXED',period});
+  const saved={...base,category,budgetBucket:'BAR_FIXED' as const,allocationMonth:period};
+  await act(async()=>renderer!.update(element(saved)));
+  expect(form('Approve request').findByType('button').props.disabled).toBe(false);
+  await act(async()=>form('Approve request').props.onSubmit({preventDefault(){},currentTarget:{}}));
+  expect(actions.approve).toHaveBeenCalledWith(saved,period,undefined,undefined);
+ });
+ it('Owner reviews the legacy Beer allocation explicitly without editing its original category or status',async()=>{
+  const category=expenseTaxonomy.find(item=>item.level3==='Beer')!,legacy={...base,budgetControlVersion:undefined,status:'APPROVED' as const,category};
+  await act(async()=>{renderer=create(element(legacy));});
+  await act(async()=>bucketSelect().props.onChange({target:{value:'BAR_ALCOHOL_DYNAMIC'}}));
+  expect(form('Allocate legacy request').findByType('button').props.disabled).toBe(false);
+  await act(async()=>form('Allocate legacy request').props.onSubmit({preventDefault(){},currentTarget:{expenseLevel1:category.level1,expenseLevel2:category.level2,expenseLevel3:category.level3,legacyAllocationReason:'Owner reviewed original invoice'}}));
+  expect(actions.approve).toHaveBeenCalledWith(legacy,period,undefined,{bucket:'BAR_ALCOHOL_DYNAMIC',category,legacyAllocationReason:'Owner reviewed original invoice'});
+  expect(legacy.status).toBe('APPROVED');expect(legacy.category).toEqual(category);
+ });
+});

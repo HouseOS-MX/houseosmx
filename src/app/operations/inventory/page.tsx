@@ -3,6 +3,7 @@
 import {useEffect,useMemo,useState} from "react";
 import Link from "next/link";
 import {BarInventoryThresholdPanel} from "@/components/BarInventoryThresholdPanel";
+import {BarAlcoholDynamicCost} from '@/components/BarAlcoholDynamicCost';
 import {useBarInventoryStandard} from "@/lib/use-bar-inventory-standard";
 import {barInventoryThresholdMap,evaluateBarInventoryStatus} from "@/domain/bar-inventory-standard";
 import styles from "./inventory.module.css";
@@ -93,6 +94,7 @@ export default function InventoryPage(){
     <p className={styles.truthRule}><strong>COGS remains intentionally disabled.</strong> Live cost prices are available, but actual COGS is not trustworthy until the physical baseline is completed and inventory movements are consistently recorded.</p>
    </section>
 
+   <BarAlcoholDynamicCost items={data?.items??[]} thresholds={standard.sync.status==='SYNCED'?(standard.state.published?.thresholds??[]):[]} freshness={error?'UNAVAILABLE':data?.freshness??'UNAVAILABLE'} truncated={data?.coverage?.truncated??true}/>
    <BarInventoryThresholdPanel key={snapshot?.propertyId??"loading"} items={data?.items??[]} standard={standard}/>
 
    <section className={`card ${styles.inventoryTableCard}`}>

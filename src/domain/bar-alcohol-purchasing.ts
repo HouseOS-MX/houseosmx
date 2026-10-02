@@ -1,0 +1,32 @@
+import type {BarInventoryThreshold} from './bar-inventory-standard';
+export type AlcoholReplenishmentSupply={uuid:string;name:string;category:string|null;currentCountPresentation:number;presentationName:string|null;presentationUnit:string|null;price:number|null;priceWithTaxes:number|null;lastCountDate:string|null};
+export type AlcoholReplenishmentRow={uuid:string;name:string;unit:string|null;current:number;par:number|null;quantity:number|null;unitCost:number|null;estimatedAmount:number|null;reason:string|null};
+export type PurchasingFact={amount:number|null;period:string;status:'COMPLETE'|'PARTIAL'|'UNAVAILABLE';source:'PARROT_PURCHASES'|'PARROT_SALES'|'NONE';reason:string};
+const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+const alcoholCategories=new Set(['cerveza','beer','gin','liquor','liqueur','licor','mezcal','rum','ron','tequila','vodka','whisky','whiskey','wine','vino']);
+const round=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
+export const unavailableAlcoholPurchases=(period:string):PurchasingFact=>({amount:null,period,status:'UNAVAILABLE',source:'NONE',reason:'No complete authoritative alcohol-purchase ledger is connected. Payment requests, payments, inventory depletion and sales are not added to purchasing totals.'});
+/** Consume supply UUIDs, presentation quantities/prices and saved PAR only.
+ * No name matching, pack-size guessing, policy mutation or inventory writes. */
+export function alcoholParReplenishment(items:AlcoholReplenishmentSupply[],thresholds:BarInventoryThreshold[],freshness:'LIVE'|'STALE'|'UNAVAILABLE',truncated=false){
+ const rows:AlcoholReplenishmentRow[]=items.filter(item=>alcoholCategories.has(normalize(item.category||''))).map(item=>{
+  const matches=thresholds.filter(t=>t.supplyUuid===item.uuid),threshold=matches.length===1?matches[0]:undefined;
+  const unit=item.presentationName||item.presentationUnit,par=threshold?.ideal??null;
+  const price=item.priceWithTaxes!==null?item.priceWithTaxes:item.price;
+  const unitCost=typeof price==='number'&&Number.isFinite(price)&&price>0?price:null;
+  const unitMatches=Boolean(unit&&threshold&&(normalize(threshold.unitLabel)===normalize(item.presentationName||'')||normalize(threshold.unitLabel)===normalize(item.presentationUnit||'')));
+  let reason:string|null=freshness!=='LIVE'?'Current inventory/cost source unavailable or stale':matches.length>1?'Conflicting canonical PAR':!threshold?'PAR not defined':!unitMatches?'PAR presentation unit unconfirmed':!item.lastCountDate||!Number.isFinite(Date.parse(item.lastCountDate))?'Physical count required':!Number.isFinite(item.currentCountPresentation)||item.currentCountPresentation<0?'Usable current stock unconfirmed':!Number.isFinite(par)||par!<0?'PAR invalid':null;
+  const quantity=reason===null?Math.max(0,par!-item.currentCountPresentation):null;
+  if(!reason&&quantity!>0&&unitCost===null)reason='Canonical presentation cost unavailable';
+  const amount=quantity===null?null:quantity===0?0:unitCost===null?null:quantity*unitCost;
+  if(amount!==null&&(!Number.isFinite(amount)||!Number.isSafeInteger(Math.round(amount*100))))reason='Estimated amount exceeds supported range';
+  return {uuid:item.uuid,name:item.name,unit,current:item.currentCountPresentation,par,quantity,unitCost,estimatedAmount:reason===null&&amount!==null?round(amount):null,reason};
+ });
+ const known=rows.filter(row=>row.estimatedAmount!==null),knownSubtotal=round(known.reduce((sum,row)=>sum+row.estimatedAmount!,0));
+ const complete=freshness==='LIVE'&&!truncated&&rows.length>0&&known.length===rows.length&&Number.isSafeInteger(Math.round(knownSubtotal*100));
+ return {rows,total:complete?knownSubtotal:null,knownSubtotal:known.length?knownSubtotal:null,status:complete?'COMPLETE' as const:known.length?'PARTIAL' as const:'UNAVAILABLE' as const,truncated};
+}
+export function alcoholPurchaseRatio(purchases:PurchasingFact,sales:PurchasingFact):number|null{
+ if(purchases.source!=='PARROT_PURCHASES'||sales.source!=='PARROT_SALES'||purchases.status!=='COMPLETE'||sales.status!=='COMPLETE'||purchases.period!==sales.period||purchases.amount===null||sales.amount===null||!Number.isFinite(purchases.amount)||purchases.amount<0||!Number.isFinite(sales.amount)||sales.amount<=0)return null;
+ const ratio=purchases.amount/sales.amount*100;return Number.isFinite(ratio)?round(ratio):null;
+}
