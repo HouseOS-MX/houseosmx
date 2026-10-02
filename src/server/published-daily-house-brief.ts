@@ -7,7 +7,7 @@ import {getBirthdayPartyContexts,type BirthdayPartyContext} from "@/server/cloud
 import {getRetainedControlQueue} from "@/server/control-engine";
 import {getThreeSOverview} from "@/server/three-s-read";
 import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
-import {projectDailyBriefExceptions} from "@/domain/daily-brief-exceptions";
+import {projectDailyBriefExceptions,selectDailyBriefExceptions} from "@/domain/daily-brief-exceptions";
 import {normalizeGuestMomentState,type GuestMomentState} from "@/domain/guest-moments";
 import type {CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import type {CalendarEvent,ScheduleAssignment,ToolsState} from "@/domain/tools";
@@ -80,7 +80,7 @@ function parsedPublished(value:unknown,date:string):PublishedDailyHouseBrief|nul
    guestMoments:normalizeGuestMomentState(data.guestMoments),
    programming:Array.isArray(data.programming)?data.programming:[],
    coverage:Array.isArray(data.coverage)?data.coverage:[],
-   exceptions:Array.isArray(data.exceptions)?data.exceptions:[],
+   exceptions:selectDailyBriefExceptions(Array.isArray(data.exceptions)?data.exceptions:[]),
   },
  };
 }

@@ -14,6 +14,14 @@ type ControlLike={id:string;source:string;observation:string;requiredOutcome:str
 
 const realDeadline=(value:string|null|undefined)=>value&&value.trim()&&value.trim().toLowerCase()!=="not configured"?value:null;
 
+/** guestCandidates serializes the canonical category before the first ` · `.
+ * Select Brief attention only; never mutate the underlying operational records.
+ * Also applies to retained publications, including reads without fresh sources.
+ */
+export function selectDailyBriefExceptions<T extends {title:string}>(rows:T[]):T[]{
+ return rows.filter(row=>row.title.split(" · ",1)[0].trim().toLowerCase()!=="room move turnover");
+}
+
 export function cloudbedsReconciliationTitle(item:CloudbedsWorkItem){
  const location=item.mappingConfidence==="UNMAPPED"?item.roomName||item.roomID||item.reservationID:workTitle(item);
  if(item.mappingConfidence==="UNMAPPED")return `Unmapped Cloudbeds unit · ${location}`;
@@ -38,5 +46,5 @@ export function projectDailyBriefExceptions(input:{signals:SignalLike[];controls
   rows.push({id:`cloudbeds:${item.id}`,kind:"CONTROL",title:cloudbedsReconciliationTitle(item),summary:item.outcome||null,owner:item.ownerFunction||null,deadline:realDeadline(item.arrivalDeadline||item.dueAt)});
  }
  const seen=new Set<string>();
- return rows.filter(row=>{const key=`${row.kind}:${row.id}`;if(seen.has(key))return false;seen.add(key);return true;});
+ return selectDailyBriefExceptions(rows.filter(row=>{const key=`${row.kind}:${row.id}`;if(seen.has(key))return false;seen.add(key);return true;}));
 }
