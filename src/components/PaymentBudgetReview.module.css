@@ -1,0 +1,12 @@
+.review { border-top:1px solid var(--line); margin-top:12px; padding-top:12px; min-width:0; }
+.review h4 { margin:10px 0; }
+.review dl { display:grid; grid-template-columns:minmax(135px,1fr) minmax(90px,1fr); gap:7px 14px; padding:12px; background:var(--paper3); border-radius:8px; }
+.review dd { margin:0; font-weight:600; }
+.review label { display:grid; gap:5px; margin:10px 0; }
+.review :is(input,textarea) { max-width:100%; min-width:0; padding:8px; background:#fffef9; color:var(--ink); border:1px solid var(--line); border-radius:6px; font:inherit; box-sizing:border-box; }
+.review textarea { min-height:65px; resize:vertical; }
+.review :is(button,input,textarea):focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+.review button { padding:8px 12px; cursor:pointer; }
+.review button:disabled { opacity:.55; cursor:default; }
+.review p { line-height:1.5; }
+@media(max-width:480px){.review dl{grid-template-columns:1fr;}.review dd{margin-bottom:5px;}}

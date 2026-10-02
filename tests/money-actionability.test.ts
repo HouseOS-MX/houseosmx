@@ -5,27 +5,26 @@ import {expenseTaxonomy} from "@/config/finance/expense-taxonomy";
 import type {AccessProfile} from "@/config/access/permissions";
 const requester:AccessProfile={id:"r",label:"Synthetic requester",mode:"USER",properties:["8335835769864192"],permissions:["PAYMENT_REQUEST_CREATE"]};
 const controller:AccessProfile={...requester,id:"c",permissions:["MONEY_CONTROL"]};
-const draft={action:"CREATE",vendor:"Synthetic",purpose:"No real purchase",amount:10,due:"2026-09-09",category:expenseTaxonomy[0]};
+const draft={action:"CREATE",vendor:"Synthetic",purpose:"No real purchase",amount:10,due:"2026-09-09"};
 describe("Money actionability",()=>{
- it("uses canonical structured taxonomy and preserves it through all six independent stages",()=>{
+ it("uses canonical taxonomy and preserves it through budget approval and payment",()=>{
   let result=applyPaymentAction({payments:[],auditTrail:[]},draft,controller,"Controller");
   expect(result.payment.status).toBe("REQUESTED");
-  for(const status of paymentStages.slice(1)){
-   const action={action:"ADVANCE",paymentId:result.payment.id,expectedStatus:result.payment.status,verificationConfirmed:true};
-   expect(()=>applyPaymentAction(result.state,action,requester,"Requester")).toThrow(/MONEY_CONTROL/);
-   result=applyPaymentAction(result.state,action,controller,"Controller");
-   expect(result.payment.status).toBe(status);expect(result.payment.category).toEqual(draft.category);
-  }
-  expect(result.state.auditTrail).toHaveLength(6);
+  result=applyPaymentAction(result.state,{action:'CLASSIFY',paymentId:result.payment.id,expectedStatus:'REQUESTED',category:expenseTaxonomy[0]},controller,'Controller');
+  const approve={action:'APPROVE',paymentId:result.payment.id,expectedStatus:'REQUESTED',period:'2026-09'};
+  expect(()=>applyPaymentAction(result.state,approve,requester,'R')).toThrow(/MONEY_CONTROL/);
+  result=applyPaymentAction({...result.state,paymentBudgets:[{id:'budget',propertyId:'8335835769864192',period:'2026-09',category:expenseTaxonomy[0],amount:100,revision:1,history:[]}]},approve,controller,'Controller');
+  result=applyPaymentAction(result.state,{action:'RECORD_PAYMENT',paymentId:result.payment.id,expectedStatus:'APPROVED',paidAmount:10,paidDate:'2026-09-09'},controller,'Controller');
+  expect(result.payment.status).toBe('PAID');expect(result.payment.category).toEqual(expenseTaxonomy[0]);expect(result.state.auditTrail).toHaveLength(4);
  });
- it.each(["free text",{level1:"Operations",level2:"invented",level3:"invented"}])("rejects category outside taxonomy",category=>{expect(()=>applyPaymentAction({payments:[]},{...draft,category},controller,"Controller")).toThrow(/category/)});
- it("accepts a category irrespective of JSON property order",()=>{const c=draft.category;expect(applyPaymentAction({payments:[]},{...draft,category:{level3:c.level3,level1:c.level1,level2:c.level2}},controller,"Controller").payment.category).toEqual(c)});
+ it.each(["free text",{level1:"Operations",level2:"invented",level3:"invented"}])("rejects category outside taxonomy",category=>{const result=applyPaymentAction({payments:[]},draft,controller,'C');expect(()=>applyPaymentAction(result.state,{action:'CLASSIFY',paymentId:result.payment.id,expectedStatus:'REQUESTED',category},controller,"Controller")).toThrow(/category/)});
+ it("accepts a review category irrespective of JSON property order",()=>{const c=expenseTaxonomy[0],result=applyPaymentAction({payments:[]},draft,controller,'C');expect(applyPaymentAction(result.state,{action:'CLASSIFY',paymentId:result.payment.id,expectedStatus:'REQUESTED',category:{level3:c.level3,level1:c.level1,level2:c.level2}},controller,"Controller").payment.category).toEqual(c)});
  it("cash creation retains control permission, zero release and server actor",()=>{
-  const body={purpose:"Synthetic only",amount:10,due:"2026-09-09",source:"PETTY_CASH",category:draft.category};
+  const body={purpose:"Synthetic only",amount:10,due:"2026-09-09",source:"PETTY_CASH",category:expenseTaxonomy[0]};
   const state={cashRequests:[],payments:[],auditTrail:[]};
   expect(()=>applyCashRequest(state,body,requester,"Requester")).toThrow(/MONEY_CONTROL/);
   const result=applyCashRequest(state,body,controller,"Controller");
-  expect(result.cashRequest).toMatchObject({status:"REQUESTED",requestor:"Controller",cashReleased:0,category:draft.category});expect(state.cashRequests).toEqual([]);
+  expect(result.cashRequest).toMatchObject({status:"REQUESTED",requestor:"Controller",cashReleased:0,category:expenseTaxonomy[0]});expect(state.cashRequests).toEqual([]);
   expect(()=>applyCashRequest(state,{...body,status:"PAID"},controller,"Controller")).toThrow();
  });
 });

@@ -24,7 +24,7 @@ export function paymentReport(payments:PaymentRecord[],filter:PaymentReportFilte
  const date=(p:PaymentRecord)=>financialCalendarDate((filter.basis==='PAID'?p.paidAt:p.createdAt)??'');
  const unknownDateCount=eligible.filter(p=>!date(p)).length;
  const rows=eligible.filter(p=>filter.period==='ALL'||Boolean(date(p)&&date(p)!>=from&&date(p)!<=to)).sort((a,b)=>(date(b)??'').localeCompare(date(a)??'')||a.id.localeCompare(b.id));
- const cents=(n:number)=>Math.round(n*100),sum=(list:PaymentRecord[])=>list.reduce((n,p)=>n+cents(p.amount),0)/100;
- const categories=Array.from(new Set(rows.map(paymentCategoryKey))).sort().map(category=>{const group=rows.filter(p=>paymentCategoryKey(p)===category);return{category,requests:sum(group),recordedPaid:sum(group.filter(paid)),count:group.length}});
- return{rows,from,to,today,timezone:financialTimezone,unknownDateCount,requestsTotal:sum(rows),recordedPaidTotal:sum(rows.filter(paid)),unpaidTotal:sum(rows.filter(p=>!paid(p))),categories};
+ const cents=(n:number)=>Math.round(n*100),sum=(list:PaymentRecord[],actual=false)=>list.reduce((n,p)=>n+cents(actual?(p.paidAmount??p.amount):p.amount),0)/100;
+ const categories=Array.from(new Set(rows.map(paymentCategoryKey))).sort().map(category=>{const group=rows.filter(p=>paymentCategoryKey(p)===category);return{category,requests:sum(group),recordedPaid:sum(group.filter(paid),true),count:group.length}});
+ return{rows,from,to,today,timezone:financialTimezone,unknownDateCount,requestsTotal:sum(rows),recordedPaidTotal:sum(rows.filter(paid),true),unpaidTotal:sum(rows.filter(p=>!paid(p))),categories};
 }

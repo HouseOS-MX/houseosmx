@@ -2,7 +2,7 @@ import type {PaymentRecord,PaymentStatus} from './types';
 export const paymentStages:PaymentStatus[]=['REQUESTED','REVIEWED','APPROVED','SCHEDULED','PAID','VERIFIED'];
 export type PaymentActor={id:string;name:string};
 export type PaymentEvidence={id:string;kind:'INVOICE'|'RECEIPT'|'PAYMENT_PROOF'|'OTHER';reference:string;note:string;recordedAt:string;actor:PaymentActor;provenance:'OPERATOR_REFERENCE'};
-export type PaymentHistoryEntry={id:string;action:'CREATE'|'ADVANCE'|'ADD_EVIDENCE'|'CLASSIFY';from?:PaymentStatus;to:PaymentStatus;at:string;actor:PaymentActor;policyVersion:string;evidenceIds:string[];categoryBefore?:PaymentRecord["category"];categoryAfter?:PaymentRecord["category"]};
+export type PaymentHistoryEntry={id:string;action:'CREATE'|'ADVANCE'|'ADD_EVIDENCE'|'CLASSIFY'|'APPROVE'|'RECORD_PAYMENT';from?:PaymentStatus;to:PaymentStatus;at:string;actor:PaymentActor;policyVersion:string;evidenceIds:string[];categoryBefore?:PaymentRecord["category"];categoryAfter?:PaymentRecord["category"];approval?:import('./payment-budget').PaymentApproval;paidAmount?:number;paidAt?:string};
 export type PaymentVerification={at:string;actor:PaymentActor;policyVersion:string;statement:string;evidenceIds:string[];legacyProofReferences:string[];bankReconciled:false;independentVerifierRequired:false};
 /** Future published Standards supply a new rule version here, never reinterpret old facts.
  * This version establishes no thresholds or mandatory evidence types. */

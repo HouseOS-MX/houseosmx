@@ -1,8 +1,11 @@
 "use client";
 import {useCallback,useEffect,useRef,useState} from "react";
 import type {PaymentRecord,ExpenseCategory} from "@/domain/types";
-export type PaymentDraft={vendor:string;purpose:string;amount:number;due:string;category?:ExpenseCategory};
-type Snapshot={revision:number;payments:PaymentRecord[]};
+import type {PaymentBudget} from '@/domain/payment-budget';
+import type {paymentAuthority} from '@/domain/payment-authority';
+export type PaymentDraft={vendor:string;purpose:string;amount:number;due:string};
+type Snapshot={revision:number;payments:PaymentRecord[];budgets:PaymentBudget[];propertyId:string;authority:ReturnType<typeof paymentAuthority>};
+export type PaymentSettlement={paidAmount:number;paidDate:string;reference:string;note:string};
 export function usePaymentActions(refreshToken=""){
  const [data,setData]=useState<Snapshot|null>(null),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false);
  const inFlight=useRef(false);
@@ -15,7 +18,7 @@ export function usePaymentActions(refreshToken=""){
    if(!data)throw new Error("Load canonical payments before saving.");
    const r=await fetch("/api/money/payments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...body,expectedRevision:data.revision}),signal:AbortSignal.timeout(30000)}),b=await r.json();
    if(!r.ok||!b.ok)throw new Error(b.error||"Payment was not saved.");
-   setData(b);setNotice(body.action==='CLASSIFY'?`${b.payment.id} · expense classification saved to shared payments.`:body.action==='ADD_EVIDENCE'?`${b.payment.id} · supporting reference saved to shared payments.`:`${b.payment.id} · ${b.payment.status} saved to shared payments.`);onSaved?.(b.payment);return true;
+   setData(b);setNotice(body.action==='SET_BUDGET'?`${b.budget.period} · budget saved.`:body.action==='CLASSIFY'?`${b.payment.id} · expense classification saved to shared payments.`:body.action==='ADD_EVIDENCE'?`${b.payment.id} · supporting reference saved to shared payments.`:`${b.payment.id} · ${b.payment.status} saved to shared payments.`);if(b.payment)onSaved?.(b.payment);return true;
   }catch(e){
    // No optimistic payment is ever stored or queued. Hide stale values until the
    // required canonical reload succeeds; failure must not look like a saved status.
@@ -24,5 +27,5 @@ export function usePaymentActions(refreshToken=""){
    setError(message);return false;
   }finally{inFlight.current=false;setBusy(false)}
  };
- return {data,error,notice,busy,classify:(p:PaymentRecord,category:ExpenseCategory)=>act({action:"CLASSIFY",paymentId:p.id,expectedStatus:p.status,category}),create:(draft:PaymentDraft,onSaved?:(payment:PaymentRecord)=>void)=>act({action:"CREATE",...draft},onSaved),advance:(p:PaymentRecord,verificationConfirmed=false)=>act({action:"ADVANCE",paymentId:p.id,expectedStatus:p.status,verificationConfirmed}),addEvidence:(p:PaymentRecord,evidence:{kind:string;reference:string;note:string})=>act({action:"ADD_EVIDENCE",paymentId:p.id,expectedStatus:p.status,...evidence})};
+ return {data,error,notice,busy,classify:(p:PaymentRecord,category:ExpenseCategory)=>act({action:"CLASSIFY",paymentId:p.id,expectedStatus:p.status,category}),create:(draft:PaymentDraft,onSaved?:(payment:PaymentRecord)=>void)=>act({action:"CREATE",...draft},onSaved),approve:(p:PaymentRecord,period:string,exceptionReason?:string)=>act({action:'APPROVE',paymentId:p.id,expectedStatus:p.status,period,...(exceptionReason!==undefined?{exceptionConfirmed:true,exceptionReason}:{})}),recordPayment:(p:PaymentRecord,settlement:PaymentSettlement)=>act({action:'RECORD_PAYMENT',paymentId:p.id,expectedStatus:p.status,...settlement}),setBudget:(period:string,category:ExpenseCategory,amount:number,reason:string)=>act({action:'SET_BUDGET',period,category,amount,reason}),addEvidence:(p:PaymentRecord,evidence:{kind:string;reference:string;note:string})=>act({action:"ADD_EVIDENCE",paymentId:p.id,expectedStatus:p.status,...evidence})};
 }
