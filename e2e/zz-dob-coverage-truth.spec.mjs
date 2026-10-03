@@ -9,8 +9,8 @@ async function owner(page){
  await page.context().addCookies([{name:'houseos_session',value:token,url:'http://127.0.0.1:3000',httpOnly:true,sameSite:'Lax'}]);
 }
 function coverage(expected=103,complete=false,stamp='2026-10-03T13:00:00Z'){
- const known=complete?expected-1:86,missing=complete?1:3,unresolved=complete?0:expected-known-missing;
- const model={expectedGuests:expected,populationAvailable:true,populationComplete:complete,profileRecords:expected-unresolved,profileMissing:unresolved,dobKnown:known,dobUnknown:complete?missing:null,dobIdentifiedMissing:missing,dobUnresolved:unresolved,dobCoverageStatus:complete?'AVAILABLE':'PARTIAL',coveragePct:complete?known/expected*100:null,birthdayAlertsComplete:false,sourceStatus:complete?'COMPLETE':'PARTIAL',populationAsOf:stamp,dobEvidenceAsOf:stamp,dobAttemptAsOf:stamp,reconciliation:'CURRENT_PMS_MEMBERSHIP_WITH_RETAINED_DOB_EVIDENCE'};
+ const known=complete?expected-1:86,missing=expected-known;
+ const model={expectedGuests:expected,populationAvailable:true,populationComplete:true,profileRecords:expected,profileMissing:0,dobKnown:known,dobUnknown:missing,dobIdentifiedMissing:missing,dobUnresolved:0,dobCoverageStatus:'AVAILABLE',coveragePct:known/expected*100,birthdayAlertsComplete:false,sourceStatus:complete?'COMPLETE':'PARTIAL',populationAsOf:stamp,dobEvidenceAsOf:stamp,dobAttemptAsOf:stamp,reconciliation:'CURRENT_PMS_MEMBERSHIP_WITH_RETAINED_DOB_EVIDENCE'};
  return{...model,dobCoverage:model};
 }
 function detail(value){return{ok:true,date:'2026-10-03',asOf:value.dobCoverage.populationAsOf,coverage:value,identifiedMissingCount:value.dobIdentifiedMissing,unresolvedDobCount:value.dobUnresolved,unattributedMissingCount:0,missingGuests:Array.from({length:value.dobIdentifiedMissing},(_,i)=>({guestID:`missing-${i}`,reservationID:`r-${i}`,guestName:`Synthetic current guest ${i+1}`,checkIn:'2026-10-03',checkOut:'2026-10-05',dobStatus:'MISSING',checkInAudit:{attribution:'HISTORY_NOT_CAPTURED'}})),tracking:{status:'ACTIVE'},governedRequirement:null};}
@@ -20,14 +20,13 @@ test('Partial DOB coverage agrees across cake and detail, converges 103 to 102 a
  await page.route('**/api/integrations/cloudbeds/guest-intelligence*',route=>route.fulfill({json:{ok:true,guestDataCoverage:value,birthdays:[],upcomingBirthdays:[]}}));
  await page.route('**/api/integrations/cloudbeds/dob-missing',route=>{reads++;return route.fulfill({json:detail(value)});});
  await page.goto('/operations/overview');const cake=page.locator('[data-houseos-dob-cake]');
- await expect(cake).toContainText('86 confirmed DOBs');await expect(cake).toContainText('Current population 103');await expect(cake).not.toContainText('%');await expect(cake).not.toContainText('17 missing');
+ await expect(cake).toContainText('86/103 DOBs');await expect(cake).toContainText('83% of in-house guests');await expect(cake).toContainText('17 missing');await expect(cake).not.toContainText(/PARTIAL|unresolved|identified|proven|SOURCE/i);
  await cake.click();const dialog=page.getByRole('dialog',{name:'DOB data gaps'});
- await expect(dialog).toContainText('3');await expect(dialog).toContainText('Identified missing DOBs');await expect(dialog).toContainText('14');await expect(dialog).toContainText('Unresolved DOB state');await expect(dialog).toContainText('Current population 103');
- await expect(dialog.getByText(/^Synthetic current guest/)).toHaveCount(3);
+ await expect(dialog).toContainText('86/103');await expect(dialog).toContainText('Missing DOBs');await expect(dialog.getByText(/^Synthetic current guest/)).toHaveCount(17);
  value=coverage(102,false,'2026-10-03T13:01:00Z');
  await dialog.getByRole('button',{name:'Refresh DOB details'}).click();
- await expect(dialog).toContainText('Current population 102');await expect(dialog).toContainText('13');await expect(cake).toContainText('Current population 102');await expect(cake).toContainText('13 unresolved');expect(reads).toBe(2);
- await dialog.getByRole('button',{name:'Close DOB data gaps'}).click();await page.reload();await expect(cake).toContainText('Current population 102');await cake.click();await expect(dialog).toContainText('Current population 102');await expect(dialog).not.toContainText('16 missing');
+ await expect(dialog).toContainText('86/102');await expect(dialog.getByText(/^Synthetic current guest/)).toHaveCount(16);await expect(cake).toContainText('86/102 DOBs');await expect(cake).toContainText('16 missing');expect(reads).toBe(2);
+ await dialog.getByRole('button',{name:'Close DOB data gaps'}).click();await page.reload();await expect(cake).toContainText('86/102 DOBs');await cake.click();await expect(dialog).toContainText('86/102');await expect(dialog.getByText(/^Synthetic current guest/)).toHaveCount(16);
 });
 
 test('Complete same-population coverage permits exact math and rejects an older detail response',async({page})=>{
@@ -36,8 +35,16 @@ test('Complete same-population coverage permits exact math and rejects an older 
  await page.route('**/api/integrations/cloudbeds/dob-missing',route=>route.fulfill({json:response}));
  await page.goto('/operations/overview');const cake=page.locator('[data-houseos-dob-cake]');
  await expect(cake).toContainText('101/102 DOBs');await expect(cake).toContainText('99%');await expect(cake).toContainText('1 missing');await cake.click();const dialog=page.getByRole('dialog',{name:'DOB data gaps'});
- await expect(dialog).toContainText('101/102');await expect(dialog).toContainText('99% DOB coverage');
+ await expect(dialog).toContainText('101/102');await expect(dialog).toContainText('99% DOB capture rate');
  response=detail(coverage(103,false,'2026-10-03T13:00:00Z'));await dialog.getByRole('button',{name:'Refresh DOB details'}).click();
  await expect(dialog).toContainText('Current DOB truth changed while reading');await expect(cake).toContainText('101/102 DOBs');
  response=detail(value);await dialog.getByRole('button',{name:'Refresh DOB details'}).click();await expect(dialog).toContainText('101/102');await expect(dialog).not.toContainText('changed while reading');
+});
+
+test('An unreconciled named roster blocks DOB arithmetic and click-through without diagnostic KPI semantics',async({page})=>{
+ await owner(page);const value=coverage();value.populationComplete=false;value.dobCoverageStatus='PARTIAL';value.dobUnknown=null;value.dobCoverage={...value.dobCoverage,populationComplete:false,dobCoverageStatus:'PARTIAL',dobUnknown:null};
+ await page.route('**/api/integrations/cloudbeds/guest-intelligence*',route=>route.fulfill({json:{ok:true,guestDataCoverage:value,birthdays:[],upcomingBirthdays:[]}}));
+ await page.route('**/api/integrations/cloudbeds/dob-missing',route=>route.fulfill({status:502,json:{ok:false,error:'Current in-house roster could not be reconciled. Missing guest list unavailable.'}}));
+ await page.goto('/operations/overview');const cake=page.locator('[data-houseos-dob-cake]');await expect(cake).toContainText('DOB UNAVAILABLE');await expect(cake).not.toContainText(/PARTIAL|unresolved|identified|proven|SOURCE|%|\d+ missing/i);
+ await cake.click();const dialog=page.getByRole('dialog',{name:'DOB data gaps'});await expect(dialog).toContainText('roster could not be reconciled');await expect(dialog.getByText('DOB MISSING',{exact:true})).toHaveCount(0);
 });

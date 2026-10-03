@@ -6,6 +6,18 @@ const rows=(start:number,count:number)=>Array.from({length:count},(_,offset)=>({
 beforeEach(()=>{vi.resetModules();vi.unstubAllGlobals();vi.stubEnv("CLOUDBEDS_API_KEY","synthetic");});
 
 describe("Cloudbeds in-house DOB source population",()=>{
+ it('reconciles named companions from object-shaped reservation guest lists before accepting headcount',async()=>{
+  const primary=rows(0,1)[0];primary.reservationID='shared';
+  vi.stubGlobal('fetch',vi.fn(async(input:URL)=>{const url=new URL(String(input));if(url.pathname.endsWith('getGuestsByFilter'))return Response.json({data:[primary]});if(url.pathname.endsWith('getReservations'))return Response.json({success:true,data:[{reservationID:'shared',status:'checked_in',adults:2,children:0,guestList:{first:primary,second:{guestID:'companion',guestFirstName:'Synthetic',guestLastName:'Companion',birthDate:'1990-01-01'}}}]});throw new Error('Unexpected source request');}));
+  const {getCloudbedsInHouseGuestRoster}=await import('@/server/cloudbeds-inhouse-guest-roster');const result=await getCloudbedsInHouseGuestRoster([],'2026-09-20',2);
+  expect(result.populationComplete).toBe(true);expect(result.guests.map(g=>g.guestID)).toEqual(['guest-0','companion']);expect(result.diagnostics.identitySource).toBe('CURRENT_RESERVATION_GUEST_LISTS');
+ });
+ it('does not fabricate anonymous companions when the raw reservation guest list still cannot reconcile',async()=>{
+  const primary=rows(0,1)[0];primary.reservationID='shared';
+  vi.stubGlobal('fetch',vi.fn(async(input:URL)=>{const url=new URL(String(input));if(url.pathname.endsWith('getGuestsByFilter'))return Response.json({data:[primary]});const reservation={reservationID:'shared',status:'checked_in',adults:2,children:0,guestList:{first:primary,anonymous:{guestID:'unnamed'}}};return Response.json({success:true,data:url.pathname.endsWith('getReservations')?[reservation]:reservation});}));
+  const {getCloudbedsInHouseGuestRoster}=await import('@/server/cloudbeds-inhouse-guest-roster');const result=await getCloudbedsInHouseGuestRoster([],'2026-09-20',2);
+  expect(result.populationComplete).toBe(false);expect(result.guests).toHaveLength(1);expect(result.guests[0].guestName).toBe('Synthetic 0');
+ });
  it("keeps checkout-today fallback profiles and remains partial when the roster source is unavailable",async()=>{
   const fallback:GuestSignal={guestID:"today",reservationID:"r-today",guestName:"Synthetic",birthDate:"1990-09-20",checkIn:"2026-09-18",checkOut:"2026-09-20",status:"checked_in",birthdayToday:false,birthdayDate:null,birthdayInDays:null,balance:null,currency:null,stayCount:null,returning:null,lastStayDate:null,nationalityCode:null,nationalityName:null};
   vi.stubGlobal("fetch",vi.fn(async()=>{throw new Error("Synthetic provider unavailable")}));

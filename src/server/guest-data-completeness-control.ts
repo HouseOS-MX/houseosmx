@@ -93,10 +93,10 @@ export function buildGuestDataCompletenessRequirement(date:string,coverage:Guest
   const sourceRef=`${CONTROL_PREFIX}:${date}`;
   const key=requirementKey({propertyId:PROPERTY_ID,source:"SYSTEM",sourceRef,subjectType:"HOUSE",subjectId:sourceRef});
   const status=gap?"OPEN":coverage.dobCoverage&&coverage.dobCoverageStatus!=='AVAILABLE'?"WAITING_DEPENDENCY":"VERIFIED";
-  const dobObservation=coverage.dobCoverage?`${coverage.dobCoverage.dobKnown} confirmed DOB · ${coverage.dobCoverage.dobIdentifiedMissing} identified missing DOB · ${coverage.dobCoverage.dobUnresolved??'unknown'} unresolved DOB state · source ${coverage.dobCoverage.sourceStatus.toLowerCase()}`:coverage.dobUnknown===null?"DOB coverage partial or unavailable":`${coverage.dobUnknown} identified missing DOB`;
+  const dobObservation=coverage.dobCoverageStatus==='AVAILABLE'?`${coverage.dobKnown}/${coverage.expectedGuests} current guests have DOB · ${coverage.dobUnknown??0} missing DOB`:"Current in-house DOB roster could not be reconciled; coverage unavailable";
   const residenceUnknown=coverage.residenceCountryUnknown??coverage.countryUnknown,unresolvedNationality=(coverage.nationalityUnknown??0)+(coverage.nationalityConflict??0)+(coverage.nationalityIncomplete??0);
   const observation=`Guest data completeness · ${coverage.expectedGuests} guests · ${coverage.profileMissing} unresolved profile position${coverage.profileMissing===1?"":"s"} · ${residenceUnknown} unknown residence countr${residenceUnknown===1?"y":"ies"} · ${unresolvedNationality} unresolved nationalit${unresolvedNationality===1?"y":"ies"} · ${dobObservation}`;
-  const requiredOutcome="Resolve proven current guest country/context gaps and identified missing DOBs. Unobserved provider profile positions and unresolved DOB state require source reconciliation; they are not a Front Desk capture failure.";
+  const requiredOutcome="Capture DOB for current in-house guests without DOB and resolve existing guest country/context gaps. An incomplete guest roster requires source reconciliation; anonymous headcount differences are not Front Desk capture work.";
   return{
     id:existing?.id||randomUUID(),
     key:existing?.key||key,
