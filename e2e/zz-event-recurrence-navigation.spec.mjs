@@ -18,7 +18,9 @@ test("recurring Builder groups dates, opens their exact Command and never writes
   const save=await page.request.put("/api/shared/tools",{data:{expectedRevision:before.revision,state:seeded}});expect(save.ok(),await save.text()).toBe(true);
   const persisted=await read(),dates=persisted.state.calendarEvents.filter(row=>row.recurrenceSeriesId===series.id);
   expect(dates.length).toBe(12);
-  let writes=0;page.on("request",request=>{if(["PUT","POST","PATCH","DELETE"].includes(request.method())&&request.url().includes("/api/"))writes++;});
+  // Global Front Desk/housekeeping reconciliation is existing behavior on all pages.
+  // Count operational Activity/Standard/occurrence writes, then compare all Tools truth.
+  let writes=0;page.on("request",request=>{const path=new URL(request.url()).pathname;if(["PUT","POST","PATCH","DELETE"].includes(request.method())&&(path==="/api/shared/tools"||path.startsWith("/api/events/")))writes++;});
   await page.reload();
   const selector=page.getByRole("combobox",{name:"Event occurrence",exact:true});
   await selector.selectOption("series:"+series.id);
