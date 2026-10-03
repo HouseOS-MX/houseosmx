@@ -1,7 +1,8 @@
 import {hasPermission,type AccessProfile,type Permission} from "@/config/access/permissions";
 import type {StoredUser} from "@/server/house-store";
 import {executionPlanError} from '@/domain/event-execution-plan';
-import type {EventPlan,RosterPerson,ScheduleAssignment,ToolsState} from '@/domain/tools';
+import type {EventPlan,RosterPerson,ScheduleAssignment,StandardTemplateDefinition,ToolsState} from '@/domain/tools';
+import {averageGuestSpendOccurrenceDenial,averageGuestSpendStandardDenial} from './event-average-guest-spend-governance';
 import {activityDefinitionFromEvent} from '@/domain/event-to-activity';
 import {monday,validateScheduleCandidate,validateScheduleWeek,weekStartForDate} from '@/domain/schedule-roster';
 import {occurrenceId,recurrenceError,recurringEventFromStandard,recurringPlanFromStandard} from '@/domain/activity-recurrence';
@@ -43,6 +44,8 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
    for(const row of rows){const previous=prior.find(item=>item.id===row.id);if(!previous)continue;
     if(!equal(previous.briefArchive,row.briefArchive))return"Brief archival metadata is server-owned. Use Archive Brief.";
     if(previous.briefArchive&&row.status!=="ARCHIVED")return"An archived brief cannot be restored through a generic calendar edit.";
+    const storedPlan=(Array.isArray(old.eventPlans)?old.eventPlans:[]).map(object).find(plan=>plan.eventId===row.id),submittedPlan=(Array.isArray(next.eventPlans)?next.eventPlans:[]).map(object).find(plan=>plan.eventId===row.id);
+    if(storedPlan&&submittedPlan){try{const denied=averageGuestSpendOccurrenceDenial(submittedPlan as unknown as EventPlan,storedPlan as unknown as EventPlan,next as unknown as ToolsState,undefined,old as unknown as ToolsState);if(denied)return denied;}catch{return 'Invalid Average Guest Spend occurrence definition. Nothing was saved.';}}
    }
   }
   if(key==="eventPlans"&&prior.some(row=>!rows.some(nextRow=>nextRow.id===row.id)))return"Event Plans may only be deleted through the governed Delete Draft command.";
@@ -61,7 +64,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
    if(rows.some(row=>{const p=prior.find(p=>p.id===row.id);return !p||["personId","person","personName"].some(field=>!equal(p[field],row[field]));})){const no=need("SHIFT_ASSIGN");if(no)return no;}
   }
   if(["calendarEvents","eventPlans"].includes(key)&&rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("EVENT_PUBLISH");if(no)return no;}
-  if(key==='eventPlans')for(const row of rows){const priorRow=prior.find(p=>p.id===row.id);if(equal(priorRow,row))continue;try{const plan=row as unknown as EventPlan,previous=priorRow as unknown as EventPlan|undefined;const inherited=canonicalRecurringPlan(old,next,plan,previous);const invalid=executionPlanError(plan,inherited||previous);if(invalid)return invalid;}catch{return 'Invalid event execution plan. Nothing was saved.';}}
+  if(key==='eventPlans')for(const row of rows){const priorRow=prior.find(p=>p.id===row.id);if(equal(priorRow,row))continue;try{const plan=row as unknown as EventPlan,previous=priorRow as unknown as EventPlan|undefined;const inherited=canonicalRecurringPlan(old,next,plan,previous);const invalid=executionPlanError(plan,inherited||previous)||averageGuestSpendOccurrenceDenial(plan,previous,next as unknown as ToolsState,undefined,old as unknown as ToolsState);if(invalid)return invalid;}catch{return 'Invalid event execution plan. Nothing was saved.';}}
   if(key==='standards')for(const row of rows){
    const previous=prior.find(item=>item.id===row.id);if(equal(previous,row))continue;
    const source=object(object(row.activityDefinition).sourceEvent),previousSource=object(object(previous?.activityDefinition).sourceEvent);
@@ -78,6 +81,8 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
    }catch{return 'Source Event or saved brief is unavailable. No Activity Standard was created.';}
   }
   if(key==="standards"&&rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("STANDARD_PUBLISH");if(no)return no;}
+  if(key==='standards'&&prior.some(row=>['PUBLISHED','ARCHIVED'].includes(String(row.status))&&(row as unknown as StandardTemplateDefinition).activityDefinition?.successMeasures?.some(measure=>measure.metric==='averageGuestSpend')&&!rows.some(item=>item.id===row.id)))return 'Published Average Guest Spend Standard history cannot be removed.';
+  if(key==='standards')for(const row of rows){const previous=prior.find(p=>p.id===row.id);if(equal(previous,row))continue;try{const invalid=averageGuestSpendStandardDenial(row as unknown as StandardTemplateDefinition,previous as unknown as StandardTemplateDefinition|undefined);if(invalid)return invalid;}catch{return 'Invalid Average Guest Spend Standard definition. Nothing was saved.';}}
   if(key==="trainingProgress"&&rows.some(row=>row.status==="CERTIFIED"&&!equal(prior.find(p=>p.personId===row.personId&&p.programId===row.programId&&p.moduleId===row.moduleId),row))){const no=need("TRAINING_CERTIFY");if(no)return no;}
  }
  const recurrenceState=next as unknown as Partial<ToolsState>,previousEvents=(old as unknown as Partial<ToolsState>).calendarEvents||[];

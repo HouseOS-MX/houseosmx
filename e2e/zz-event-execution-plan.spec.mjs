@@ -53,12 +53,13 @@ test('event plan saves shared departmental execution and retains it after refres
  const spendTarget=targets.locator('.event-plan-fields').nth(1);
  await spendTarget.getByLabel('Target name').fill('Average spend');
  await spendTarget.getByLabel('Measure',{exact:true}).selectOption('averageGuestSpend');
- await spendTarget.getByLabel('Measurement scope').selectOption('EVENT_ATTRIBUTED_BAR');
- await spendTarget.getByLabel('Revenue numerator').selectOption('EVENT_ATTRIBUTED_BAR_REVENUE');
- await spendTarget.getByLabel('Population / denominator').selectOption('UNIQUE_EVENT_PARTICIPANTS');
+ await expect(spendTarget).toContainText('Measurement scope: event attributed bar');
+ await expect(spendTarget).toContainText('Revenue numerator: event attributed bar revenue');
+ await expect(spendTarget).toContainText('Population / denominator: unique event participants');
  await spendTarget.getByLabel('Intended actual source').fill('Event ledger and door count');
  await spendTarget.getByLabel('Target value').fill('300');
- await spendTarget.getByLabel('Unit').fill('MXN');
+ await expect(spendTarget.getByLabel('Unit')).toHaveValue('MXN per participant');
+ await expect(spendTarget.getByLabel('Unit')).toHaveAttribute('readonly','');
  await expect(editor.getByLabel('What worked?')).toHaveCount(0);
  await page.getByRole('button',{name:'Save draft',exact:true}).click();
  await expect(page.getByRole('status').filter({hasText:'Event plan saved'})).toBeVisible();
@@ -171,6 +172,8 @@ test('event plan saves shared departmental execution and retains it after refres
  await expect(page.getByRole('status').filter({hasText:'Results saved'})).toBeVisible();
  await page.reload();
  await expect(results.getByLabel('Attendance actual',{exact:true})).toHaveValue('35');
+ await expect(spendResult).toContainText('Actual');
+ await expect(spendResult).toContainText('$300.00 MXN per participant');
  await expect(attendanceResult.getByLabel('Explanation')).toHaveValue('Rain reduced walk-ins');
  await expect(results.getByLabel('What worked?')).toHaveValue('Synthetic observation');
  await expect(results.getByLabel('What needs improvement?')).toHaveValue('Earlier setup');

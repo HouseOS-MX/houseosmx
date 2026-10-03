@@ -1,4 +1,5 @@
 import type {EventActualFact,EventActualVerification,EventMeasurementScope,EventPlan,EventDepartmentWork,EventSuccessMeasure,EventPerformance,EventPerformanceFactKey,EventPopulationBasis,EventRevenueBasis} from './tools';
+import {AVERAGE_GUEST_SPEND_DEFINITION,averageGuestSpendActual,averageGuestSpendDefinitionError,hasAverageGuestSpendBasis} from './event-average-guest-spend';
 export const eventDepartments=['Front Desk','Marketing','Operations','Bar','Security','Maintenance','Cleaning','Management','Activities','Night','Owners','All'] as const;
 export const eventPhases=['BEFORE','DURING','AFTER'] as const;
 export const eventActualVerifications=['VERIFIED_SOURCE','VERIFIED_MANUAL','UNKNOWN'] as const satisfies readonly EventActualVerification[];
@@ -48,6 +49,7 @@ export function executionPlanError(plan:EventPlan,previous?:EventPlan):string|nu
   const prior=previous?.successMeasures?.find(row=>row.id===measure.id);
   if(!prior||planningDefinition(prior)!==planningDefinition(measure))return 'Define the target scope, revenue basis and population before saving this target.';
  }
+ for(const measure of measures){const invalid=averageGuestSpendDefinitionError(measure),prior=previous?.successMeasures?.find(row=>row.id===measure.id);if(invalid&&(!prior||planningDefinition(prior)!==planningDefinition(measure)))return invalid;}
  const facts=Object.entries(plan.performance?.facts||{}) as [EventPerformanceFactKey,EventActualFact][];
  if(facts.some(([key,fact])=>!eventFactKeys.has(key)||!eventActualVerifications.includes(fact.verification)))return 'Invalid occurrence fact.';
  if(facts.some(([,fact])=>fact.value!==undefined&&!Number.isFinite(fact.value)))return 'Occurrence facts need finite values, or leave unknown values blank.';
@@ -70,8 +72,7 @@ export function measureActual(measure:EventSuccessMeasure,performance:EventPerfo
   return numerator!==undefined&&denominator!==undefined&&denominator>0?100*numerator/denominator:undefined;
  }
  if(measure.metric==='averageGuestSpend'){
-  const numerator=measure.numerator&&verifiedFact(performance,measure.numerator)?.value,denominator=measure.denominator&&verifiedFact(performance,measure.denominator)?.value;
-  return numerator!==undefined&&denominator!==undefined&&denominator>0?numerator/denominator:undefined;
+  return averageGuestSpendActual(measure,performance);
  }
  return measure.actualVerification&&measure.actualVerification!=='UNKNOWN'?measure.actual:undefined;
 }
@@ -91,6 +92,7 @@ const percentUnits=new Set(['%','percent','percentage']);
 export function formatMeasureValue(value:number|undefined,unit:string,{signed=false}:{signed?:boolean}={}){
  if(value===undefined)return 'Unknown';
  const normalized=unit.trim().toLowerCase(),sign=signed&&value>0?'+':'';
+ if(normalized==='mxn per participant')return `${sign}${new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',maximumFractionDigits:2}).format(value)} MXN per participant`;
  if(currencyUnits.has(normalized))return `${sign}${new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',maximumFractionDigits:2}).format(value)}`;
  if(percentUnits.has(normalized))return `${sign}${new Intl.NumberFormat('en-US',{maximumFractionDigits:1}).format(value)}%`;
  const formatted=new Intl.NumberFormat('en-US',{maximumFractionDigits:2}).format(value);
@@ -103,7 +105,7 @@ export function measureSourceDescription(measure:EventSuccessMeasure){
   case 'participants':return `Derived from the verified ${labelBasis(measure.denominator||'UNIQUE_EVENT_PARTICIPANTS')} population.${intended}`;
   case 'eventRevenue':return `Derived from verified ${labelBasis(measure.numerator||(measure.measurementScope==='FULL_NIGHT_BAR'?'FULL_NIGHT_BAR_REVENUE':'EVENT_ATTRIBUTED_BAR_REVENUE'))}. No date or Bar revenue is attributed automatically.${intended}`;
   case 'participationRate':return `Derived from verified unique event participants divided by verified ${labelBasis(measure.denominator||'GUESTS_IN_HOUSE')}.${intended}`;
-  case 'averageGuestSpend':return measure.numerator&&measure.denominator?`Derived only when verified ${labelBasis(measure.numerator)} and verified ${labelBasis(measure.denominator)} are available.${intended}`:`Unknown until a revenue numerator and participant denominator are defined.${intended}`;
+  case 'averageGuestSpend':return hasAverageGuestSpendBasis(measure)?`Average Guest Spend = verified event-attributed Bar revenue / verified unique event participants. Full-night Bar revenue and attendance observations are excluded.${intended}`:`Unknown: the saved target does not contain the approved Average Guest Spend definition. Its original definition is preserved; revise through Event Builder and Activity Standard governance.${intended}`;
   default:return `Recorded manually with verification provenance for this occurrence.${intended}`;
  }
 }
@@ -113,6 +115,7 @@ export function measureActualFact(measure:EventSuccessMeasure,performance:EventP
  if(measure.metric==='manual'||!measure.metric)return measure.actualVerification?{value:measure.actual,verification:measure.actualVerification,source:measure.actualSource,actor:measure.actualActor,recordedAt:measure.actualRecordedAt}:undefined;
  if(measure.metric==='participants')return performance.facts?.[measure.denominator||'UNIQUE_EVENT_PARTICIPANTS'];
  if(measure.metric==='eventRevenue')return performance.facts?.[measure.numerator||(measure.measurementScope==='FULL_NIGHT_BAR'?'FULL_NIGHT_BAR_REVENUE':'EVENT_ATTRIBUTED_BAR_REVENUE')];
+ if(measure.metric==='averageGuestSpend'&&averageGuestSpendActual(measure,performance)===undefined)return undefined;
  const inputs=measure.metric==='participationRate'?[verifiedFact(performance,'UNIQUE_EVENT_PARTICIPANTS'),verifiedFact(performance,measure.denominator||'GUESTS_IN_HOUSE')]:measure.metric==='averageGuestSpend'&&measure.numerator&&measure.denominator?[verifiedFact(performance,measure.numerator),verifiedFact(performance,measure.denominator)]:[];
  if(inputs.length===2&&inputs.every(Boolean)){
   const facts=inputs as EventActualFact[],actual=measureActual(measure,performance),timestamps=facts.map(fact=>fact.recordedAt||'').filter(Boolean).sort();
@@ -122,5 +125,5 @@ export function measureActualFact(measure:EventSuccessMeasure,performance:EventP
 }
 
 export type EventPlanningMeasurePatch=Pick<EventSuccessMeasure,'name'|'unit'|'metric'|'target'|'successThreshold'|'planningAssumptions'|'measurementScope'|'numerator'|'denominator'|'intendedActualSource'>;
-export function updatePlanningMeasure(measure:EventSuccessMeasure,patch:Partial<EventPlanningMeasurePatch>):EventSuccessMeasure{return{...measure,...patch};}
+export function updatePlanningMeasure(measure:EventSuccessMeasure,patch:Partial<EventPlanningMeasurePatch>):EventSuccessMeasure{return{...measure,...patch,...(patch.metric==='averageGuestSpend'?AVERAGE_GUEST_SPEND_DEFINITION:{})};}
 export function updateResultMeasure(measure:EventSuccessMeasure,patch:Pick<Partial<EventSuccessMeasure>,'actual'|'explanation'|'actualVerification'|'actualSource'|'actualActor'|'actualRecordedAt'>):EventSuccessMeasure{return{...measure,...patch};}
