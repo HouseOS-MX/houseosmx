@@ -1,15 +1,19 @@
 "use client";
 
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {usePathname} from "next/navigation";
-import {loadRetainedOverviewGuests,loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS} from "@/lib/overview-guest-intelligence-client";
+import {loadRetainedOverviewGuests,loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS,OVERVIEW_DOB_POPULATION_REFRESH_MS,chooseDobCoverage} from "@/lib/overview-guest-intelligence-client";
+import type {CurrentDobCoverage} from '@/server/cloudbeds-dob-population';
 
 type GuestDataCoverage={
  expectedGuests:number;
  dobKnown:number;
  dobUnknown:number|null;
- dobCoverageStatus:"AVAILABLE"|"UNAVAILABLE";
+ dobCoverageStatus:"AVAILABLE"|"PARTIAL"|"UNAVAILABLE";
+ dobCoverage?:CurrentDobCoverage;
+ dobIdentifiedMissing?:number;
+ dobUnresolved?:number|null;
  populationComplete:boolean;
  birthdayAlertsComplete:boolean|null;
 };
@@ -64,6 +68,7 @@ type DobDetailResponse={
  missingGuests:MissingDobGuest[];
  identifiedMissingCount:number;
  unattributedMissingCount:number;
+ unresolvedDobCount?:number|null;
  tracking:{status:"ACTIVE"|"SETUP_FAILED"|"UNAVAILABLE";detail:string};
  governedRequirement:{id:string;standardId:string;standardVersion:number;status:string;auditResult:string;missing:number;unknown:number;freshness:string}|null;
 };
@@ -117,25 +122,28 @@ function planningCopy(data:GuestIntelligenceResponse|null){
  return{timing,partyText,contactText};
 }
 
-function DobDetailDialog({detail,loading,error,onClose}:{detail:DobDetailResponse|null;loading:boolean;error:string|null;onClose:()=>void}){
+function DobDetailDialog({detail,loading,error,onClose,onRefresh}:{detail:DobDetailResponse|null;loading:boolean;error:string|null;onClose:()=>void;onRefresh:()=>void}){
  const missing=detail?.missingGuests??[];
  const expected=detail?.coverage.expectedGuests??0,known=detail?.coverage.dobKnown??0;
  const percent=expected>0?clampPct(known/expected*100):0;
+ const exact=detail?.coverage.dobCoverageStatus==='AVAILABLE',unresolved=detail?.unresolvedDobCount??detail?.coverage.dobUnresolved;
  return createPortal(<div role="presentation" onMouseDown={event=>{if(event.currentTarget===event.target)onClose()}} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(20,20,17,.42)",display:"grid",placeItems:"center",padding:16}}>
   <section role="dialog" aria-modal="true" aria-labelledby="dob-gap-title" style={{width:"min(920px,100%)",maxHeight:"82vh",overflow:"auto",background:"var(--paper,#f6f3ed)",color:"var(--ink,#191915)",border:"1px solid var(--line,#c8c3b9)",borderRadius:18,padding:18,boxShadow:"0 18px 60px rgba(0,0,0,.18)"}}>
    <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:16,borderBottom:"1px solid var(--line,#c8c3b9)",paddingBottom:13}}>
     <div><div style={{font:"8px var(--mono)",letterSpacing:".11em",textTransform:"uppercase",opacity:.6}}>GUEST DATA · CLOUDBEDS · IN HOUSE</div><h2 id="dob-gap-title" style={{fontSize:25,letterSpacing:"-.035em",margin:"5px 0 3px"}}>DOB data gaps</h2><p style={{fontSize:10,margin:0,opacity:.65}}>Current in-house guests only · click-through from the DOB cake</p></div>
-    <button type="button" onClick={onClose} aria-label="Close DOB data gaps" style={{border:"1px solid var(--line,#c8c3b9)",background:"transparent",borderRadius:999,width:38,height:38,cursor:"pointer",fontSize:18,color:"inherit"}}>×</button>
+    <div><button type="button" onClick={onRefresh} disabled={loading}>Refresh DOB details</button><button type="button" onClick={onClose} aria-label="Close DOB data gaps" style={{border:"1px solid var(--line,#c8c3b9)",background:"transparent",borderRadius:999,width:38,height:38,cursor:"pointer",fontSize:18,color:"inherit"}}>×</button></div>
    </div>
    {loading?<div style={{padding:"28px 4px",font:"10px var(--mono)",textTransform:"uppercase"}}>Reading current Cloudbeds guest profiles…</div>:error?<div style={{padding:"22px 0",color:"var(--red,#b83a32)",fontSize:11}}>{error}</div>:detail?<>
     {detail.governedRequirement&&<div style={{borderLeft:"3px solid var(--orange,#f15d36)",padding:"8px 10px",marginTop:12,fontSize:9,background:"rgba(241,93,54,.06)"}}><b>Governed by DOB capture at check-in v{detail.governedRequirement.standardVersion} · {detail.governedRequirement.auditResult}</b><br/>Front Desk · {detail.governedRequirement.status} · {detail.governedRequirement.missing} exact missing · {detail.governedRequirement.unknown} unknown · {detail.governedRequirement.freshness}</div>}
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8,margin:"14px 0"}}>
-     <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Captured</span><b style={{display:"block",fontSize:22,marginTop:3}}>{known}/{expected}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{percent}% DOB coverage</small></div>
-     <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Missing DOBs</span><b style={{display:"block",fontSize:22,marginTop:3}}>{detail.coverage.dobUnknown??"—"}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{detail.identifiedMissingCount} guest profile{detail.identifiedMissingCount===1?"":"s"} identified</small></div>
+     <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Confirmed DOBs</span><b style={{display:"block",fontSize:22,marginTop:3}}>{exact?`${known}/${expected}`:known}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{exact?`${percent}% DOB coverage`:`Current population ${detail.coverage.dobCoverage?.populationAvailable===false?'unavailable':expected} · SOURCE ${detail.coverage.dobCoverage?.sourceStatus??'PARTIAL'}`}</small></div>
+     <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Identified missing DOBs</span><b style={{display:"block",fontSize:22,marginTop:3}}>{detail.identifiedMissingCount}</b><small style={{font:"7px var(--mono)",opacity:.55}}>Proven current guest profiles</small></div>
+     <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Unresolved DOB state</span><b style={{display:"block",fontSize:22,marginTop:3}}>{unresolved??'—'}</b><small style={{font:"7px var(--mono)",opacity:.55}}>Source reconciliation · not proven missing</small></div>
      <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Check-in attribution</span><b style={{display:"block",fontSize:11,marginTop:7}}>{detail.tracking.status==="ACTIVE"?"ACTIVE":detail.tracking.status.replaceAll("_"," ")}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{detail.tracking.status==="ACTIVE"?"future status changes captured":"actor tracking unavailable"}</small></div>
     </div>
-    {detail.unattributedMissingCount>0&&<div style={{borderLeft:"3px solid var(--orange,#f15d36)",padding:"8px 10px",marginBottom:12,fontSize:9,background:"rgba(241,93,54,.06)"}}><b>{detail.unattributedMissingCount} additional in-house DOB gap{detail.unattributedMissingCount===1?"":"s"} cannot yet be tied to an identifiable guest profile.</b> The coverage total remains the source of truth.</div>}
-    {!missing.length?<div style={{padding:"28px 0",fontSize:12}}><b>No identifiable in-house guests are missing a DOB.</b></div>:<div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:12,overflow:"hidden"}}>
+    {!exact&&<p style={{fontSize:10}}>DOB coverage is partial. Unobserved profiles are unresolved; no exact total missing count or percentage is established. Front Desk capture work below covers only proven missing profiles.</p>}
+    {detail.coverage.dobCoverage&&<p style={{fontSize:9}}>Current population as of {checkedInAt(detail.coverage.dobCoverage.populationAsOf)} · DOB evidence as of {checkedInAt(detail.coverage.dobCoverage.dobEvidenceAsOf)} · latest attempt {checkedInAt(detail.coverage.dobCoverage.dobAttemptAsOf)}. Retained evidence is reconciled with current in-house membership.</p>}
+    {!missing.length?<div style={{padding:"28px 0",fontSize:12}}><b>No current guest profiles with proven missing DOB are available.</b></div>:<div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:12,overflow:"hidden"}}>
      <div style={{display:"grid",gridTemplateColumns:"minmax(170px,1.3fr) minmax(115px,.8fr) minmax(150px,1fr) minmax(170px,1.1fr)",gap:10,padding:"9px 11px",background:"rgba(0,0,0,.035)",font:"7px var(--mono)",textTransform:"uppercase",letterSpacing:".05em",opacity:.65,minWidth:680}}><span>Guest / DOB</span><span>Reservation</span><span>Stay</span><span>Checked in by</span></div>
      <div style={{minWidth:680}}>{missing.map((guest,index)=>{const audit=guest.checkInAudit,captured=audit.attribution!=="HISTORY_NOT_CAPTURED";return <div key={`${guest.reservationID}:${guest.guestID||guest.guestName}`} style={{display:"grid",gridTemplateColumns:"minmax(170px,1.3fr) minmax(115px,.8fr) minmax(150px,1fr) minmax(170px,1.1fr)",gap:10,padding:"11px",borderTop:index?"1px solid var(--line,#c8c3b9)":"0",alignItems:"center"}}>
       <div><b style={{fontSize:10}}>{guest.guestName}</b><span style={{display:"block",font:"7px var(--mono)",color:"var(--red,#b83a32)",marginTop:3}}>DOB MISSING</span></div>
@@ -159,6 +167,10 @@ export function BirthdayCoverageBridge(){
  const [detail,setDetail]=useState<DobDetailResponse|null>(null);
  const [detailLoading,setDetailLoading]=useState(false);
  const [detailError,setDetailError]=useState<string|null>(null);
+ const [detailRefresh,setDetailRefresh]=useState(0);
+ const coverageRef=useRef<GuestDataCoverage|undefined>(undefined);
+ const detailOpenRef=useRef(false);
+ detailOpenRef.current=detailOpen;
 
  useEffect(()=>{
   if(pathname!=="/operations/overview"){setTarget(null);setDetailOpen(false);return;}
@@ -174,19 +186,21 @@ export function BirthdayCoverageBridge(){
   if(pathname!=="/operations/overview")return;
   let active=true;
   let freshAccepted=false;
-  void loadRetainedOverviewGuests<GuestIntelligenceResponse>().then(body=>{if(active&&!freshAccepted)setData(body)}).catch(()=>{});
-  const load=()=>loadOverviewGuestIntelligence<GuestIntelligenceResponse>().then(body=>{if(active){freshAccepted=true;setData(body);setFailed(false);}}).catch(()=>{if(active)setFailed(true);});
+  const accept=(body:GuestIntelligenceResponse)=>{const coverage=detailOpenRef.current?coverageRef.current:body.guestDataCoverage?chooseDobCoverage(coverageRef.current,body.guestDataCoverage):coverageRef.current;coverageRef.current=coverage;setData({...body,guestDataCoverage:coverage});};
+  void loadRetainedOverviewGuests<GuestIntelligenceResponse>().then(body=>{if(active&&!freshAccepted)accept(body)}).catch(()=>{});
+  const load=()=>loadOverviewGuestIntelligence<GuestIntelligenceResponse>().then(body=>{if(active){freshAccepted=true;accept(body);setFailed(false);}}).catch(()=>{if(active)setFailed(true);});
   load();
   const timer=window.setInterval(load,OVERVIEW_DOB_REFRESH_MS);
-  return()=>{active=false;window.clearInterval(timer);};
+  const populationTimer=window.setInterval(()=>{if(detailOpenRef.current){setDetailRefresh(value=>value+1);return;}void loadRetainedOverviewGuests<GuestIntelligenceResponse>().then(body=>{if(active&&body.guestDataCoverage&&!detailOpenRef.current){const coverage=chooseDobCoverage(coverageRef.current,body.guestDataCoverage);coverageRef.current=coverage;setData(current=>({...current,ok:true,guestDataCoverage:coverage}));}}).catch(()=>{});},OVERVIEW_DOB_POPULATION_REFRESH_MS);
+  return()=>{active=false;window.clearInterval(timer);window.clearInterval(populationTimer);};
  },[pathname]);
 
  useEffect(()=>{
   if(!detailOpen)return;
   let active=true;setDetailLoading(true);setDetailError(null);
-  fetch("/api/integrations/cloudbeds/dob-missing",{cache:"no-store"}).then(async response=>{const body=await response.json() as DobDetailResponse|{ok:false;error?:string};if(!response.ok||!body.ok)throw new Error("error" in body&&body.error?body.error:"DOB detail unavailable.");return body as DobDetailResponse;}).then(body=>{if(active)setDetail(body)}).catch(error=>{if(active)setDetailError(error instanceof Error?error.message:"DOB detail unavailable.")}).finally(()=>{if(active)setDetailLoading(false)});
+  fetch("/api/integrations/cloudbeds/dob-missing",{cache:"no-store"}).then(async response=>{const body=await response.json() as DobDetailResponse|{ok:false;error?:string};if(!response.ok||!body.ok)throw new Error("error" in body&&body.error?body.error:"DOB detail unavailable.");return body as DobDetailResponse;}).then(body=>{if(active){if(chooseDobCoverage(coverageRef.current,body.coverage)!==body.coverage)throw new Error('Current DOB truth changed while reading. Refresh DOB details to retrieve the newer population.');coverageRef.current=body.coverage;setDetail(body);setData(current=>({...current,ok:true,guestDataCoverage:body.coverage}));}}).catch(error=>{if(active)setDetailError(error instanceof Error?error.message:"DOB detail unavailable.")}).finally(()=>{if(active)setDetailLoading(false)});
   return()=>{active=false};
- },[detailOpen]);
+ },[detailOpen,detailRefresh]);
 
  useEffect(()=>{if(!detailOpen)return;const onKey=(event:KeyboardEvent)=>{if(event.key==="Escape")setDetailOpen(false)};window.addEventListener("keydown",onKey);return()=>window.removeEventListener("keydown",onKey)},[detailOpen]);
 
@@ -214,9 +228,10 @@ export function BirthdayCoverageBridge(){
  const known=coverage?.dobKnown??0;
  const available=coverage?.dobCoverageStatus==="AVAILABLE";
  const percent=available&&expected>0?clampPct(known/expected*100):0;
- const primary=failed&&!coverage?"DOB OFFLINE":!coverage?"CHECKING":!available?"DOB UNAVAILABLE":expected===0?"NO GUESTS":`${known}/${expected} DOBs`;
- const secondary=failed?"Last confirmed · refresh unavailable":!coverage?"DOB coverage":!available?"Cloudbeds source":expected===0?"No target":coverage?.birthdayAlertsComplete===true?"100% · COMPLETE":`${percent}% of in-house guests · ${coverage?.dobUnknown??0} missing`;
- const title=available&&expected>0?`${known} of ${expected} in-house guest dates of birth are captured (${percent}%). Click to inspect current missing DOB records.`:"DOB completeness is shown only when the Cloudbeds guest profile source is readable.";
+ const partial=coverage?.dobCoverageStatus==='PARTIAL';
+ const primary=failed&&!coverage?"DOB OFFLINE":!coverage?"CHECKING":partial?`${known} confirmed DOBs`:!available?"DOB UNAVAILABLE":expected===0?"NO GUESTS":`${known}/${expected} DOBs`;
+ const secondary=!coverage?failed?"Refresh unavailable":"DOB coverage":partial?`Current population ${expected} · SOURCE ${coverage?.dobCoverage?.sourceStatus??'PARTIAL'} · ${coverage?.dobUnresolved??'unknown'} unresolved`:failed?"Last confirmed · refresh unavailable":!available?"Cloudbeds source":expected===0?"No target":coverage?.birthdayAlertsComplete===true?"100% · COMPLETE":`${percent}% of in-house guests · ${coverage?.dobUnknown??0} missing`;
+ const title=available&&expected>0?`${known} of ${expected} in-house guest dates of birth are captured (${percent}%). Click to inspect current missing DOB records.`:partial?'Confirmed DOB evidence is reconciled with current in-house membership. Source coverage is partial; open details for identified missing and unresolved DOB states.':"Current DOB coverage is unavailable.";
  const plan=planningCopy(data);
 
  return createPortal(<>
@@ -229,6 +244,6 @@ export function BirthdayCoverageBridge(){
    <strong style={{display:"block",fontSize:7.5,lineHeight:1.35,fontWeight:650,color:"var(--ink, #191915)"}}>{plan.timing} · {plan.partyText}</strong>
    <span style={{display:"block",fontSize:6.8,lineHeight:1.35,color:"var(--muted, #77746b)"}}>{plan.contactText}</span>
   </div>}
-  {detailOpen&&<DobDetailDialog detail={detail} loading={detailLoading} error={detailError} onClose={()=>setDetailOpen(false)}/>} 
+  {detailOpen&&<DobDetailDialog detail={detail} loading={detailLoading} error={detailError} onClose={()=>setDetailOpen(false)} onRefresh={()=>setDetailRefresh(value=>value+1)}/>}
  </>,target);
 }

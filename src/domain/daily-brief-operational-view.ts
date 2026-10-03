@@ -79,7 +79,8 @@ export function composeDailyBrief(brief:PublishedDailyHouseBrief):DailyBriefOper
   }
   const returning=(guests.returningGuests??[]).filter(row=>(!row.checkIn||row.checkIn.slice(0,10)<=brief.date)&&(!row.checkOut||row.checkOut.slice(0,10)>=brief.date));
   if(returning.length)intelligence.push(`${returning.length} returning guest${returning.length===1?' is':'s are'} positively identified${returning.length<=3?`: ${returning.map(row=>briefHumanText(row.guestName)||'name unavailable').join(', ')}`:''}. Use that history to make the welcome personal and learn what matters on this visit.${guests.returningGuestsStatus==='PARTIAL'?' History coverage is partial; this is not a complete returning-guest list.':''}`);
-  if(guests.guestDataCoverage.dobCoverageStatus==='UNAVAILABLE')intelligence.push('The date-of-birth coverage count is unavailable; there is no reliable missing-DOB total to announce. Use confirmed Guest Moments for birthday action.');
+  if(guests.guestDataCoverage.dobCoverageStatus==='PARTIAL')intelligence.push(`DOB coverage is currently partial: ${guests.guestDataCoverage.dobKnown} confirmed DOBs, ${guests.guestDataCoverage.dobIdentifiedMissing??0} identified missing, and ${guests.guestDataCoverage.dobUnresolved??'an unresolved number of'} unresolved DOB states. The exact total missing count is not established; unobserved profiles are a source condition, not a Front Desk capture failure.`);
+  else if(guests.guestDataCoverage.dobCoverageStatus==='UNAVAILABLE')intelligence.push('The date-of-birth coverage count is unavailable; there is no reliable missing-DOB total to announce. Use confirmed Guest Moments for birthday action.');
  }else intelligence.push('Guest intelligence is unavailable in this publication. Keep normal hospitality going; do not treat missing source coverage as proof that no guest moments exist.');
  section('Guest intelligence and opportunities.',intelligence);
 

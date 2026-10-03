@@ -11,7 +11,7 @@ const dayMs=86_400_000;
 
 export type DobRefreshStatus="COMPLETE"|"PARTIAL"|"FAILED";
 export type DobQuality={status:"COMPLETE"|"PARTIAL";expectedPopulation:number|null;observedPopulation:number;confirmedDobs:number;unresolved:number;populationComplete:boolean};
-export type DobSlice={guests:GuestSignal[];quality:DobQuality;diagnostics:DobDiagnostics;confirmedAt:string|null;departedGuestKeys?:string[]};
+export type DobSlice={guests:GuestSignal[];quality:DobQuality;diagnostics:DobDiagnostics;confirmedAt:string|null;departedGuestKeys?:string[];evidence?:Record<string,DobEvidence>;attemptEvidence?:Record<string,DobEvidence>;attemptStatus?:DobRefreshStatus;observedAt?:string};
 export type BirthdaySlice=DobSlice&{upcomingBirthdays:GuestSignal[]};
 export type CloudbedsDobSnapshot={
  schemaVersion:1;
@@ -91,12 +91,19 @@ function quality(guests:GuestSignal[],expectedPopulation:number|null,populationC
 
 function upcoming(guests:GuestSignal[],date:string,horizonEnd:string){return guests.map(guest=>{const birthdayDate=birthdayDateWithinStay(guest.birthDate,guest.checkIn,guest.checkOut,date,horizonEnd);return{...guest,birthdayDate,birthdayToday:birthdayDate===date,birthdayInDays:birthdayDate?daysBetween(date,birthdayDate):null}}).filter(guest=>guest.birthdayDate!==null).sort((a,b)=>(a.birthdayDate||"").localeCompare(b.birthdayDate||"")||a.guestName.localeCompare(b.guestName));}
 
+function retainedEvidence(guests:GuestSignal[],prior:Record<string,DobEvidence>|undefined,current:Record<string,DobEvidence>){
+ return Object.fromEntries(guests.map(guest=>{const key=dobGuestKey(guest),observed=current[key];return[key,guest.birthDate?'DOB_PRESENT':observed&&observed!=='UNCONFIRMED'?observed:prior?.[key]??'UNCONFIRMED'] satisfies [string,DobEvidence]}));
+}
+
 function mergeAfterConflict(latest:CloudbedsDobSnapshot,candidate:CloudbedsDobSnapshot){
- const rosterEvidence=Object.fromEntries(candidate.roster.guests.map(guest=>[dobGuestKey(guest),guest.birthDate?"DOB_PRESENT":"UNCONFIRMED"] satisfies [string,DobEvidence]));
+ const rosterEvidence=candidate.roster.attemptEvidence??candidate.roster.evidence??Object.fromEntries(candidate.roster.guests.map(guest=>[dobGuestKey(guest),guest.birthDate?"DOB_PRESENT":"UNCONFIRMED"] satisfies [string,DobEvidence]));
+ // A retained candidate positive is not a new source observation. Rebase it on
+ // the accepted evidence when another writer corrected the DOB during this read.
+ const candidateGuests=candidate.roster.guests.map(guest=>candidate.roster.attemptEvidence&&(rosterEvidence[dobGuestKey(guest)]??'UNCONFIRMED')==='UNCONFIRMED'&&latest.roster.evidence?.[dobGuestKey(guest)]==='DOB_ABSENT_CONFIRMED'?{...guest,birthDate:null}:guest);
  const birthdayEvidence=Object.fromEntries(candidate.birthdays.guests.map(guest=>[dobGuestKey(guest),guest.birthDate?"DOB_PRESENT":"UNCONFIRMED"] satisfies [string,DobEvidence]));
- const rosterGuests=reconcileDobGuests({prior:latest.roster.guests,current:candidate.roster.guests,evidence:rosterEvidence,populationComplete:candidate.roster.quality.status==="COMPLETE",departedGuestKeys:candidate.roster.departedGuestKeys,date:candidate.date,horizonEnd:candidate.horizonEnd,mode:"ROSTER"});
+ const rosterGuests=reconcileDobGuests({prior:latest.roster.guests,current:candidateGuests,evidence:rosterEvidence,populationComplete:candidate.roster.attemptStatus==='COMPLETE'||!candidate.roster.attemptStatus&&candidate.status!=='FAILED'&&candidate.roster.quality.status==='COMPLETE',departedGuestKeys:candidate.roster.departedGuestKeys,date:candidate.date,horizonEnd:candidate.horizonEnd,mode:"ROSTER"});
  const birthdayGuests=reconcileDobGuests({prior:latest.birthdays.guests,current:candidate.birthdays.guests,evidence:birthdayEvidence,populationComplete:candidate.birthdays.quality.status==="COMPLETE",date:candidate.date,horizonEnd:candidate.horizonEnd,mode:"BIRTHDAY"});
- return{...candidate,roster:{...candidate.roster,guests:rosterGuests,confirmedAt:candidate.roster.confirmedAt||latest.roster.confirmedAt},birthdays:{...candidate.birthdays,guests:birthdayGuests,upcomingBirthdays:upcoming(birthdayGuests,candidate.date,candidate.horizonEnd),confirmedAt:candidate.birthdays.confirmedAt||latest.birthdays.confirmedAt}};
+ return{...candidate,roster:{...candidate.roster,guests:rosterGuests,evidence:retainedEvidence(rosterGuests,latest.roster.evidence,rosterEvidence),confirmedAt:candidate.roster.confirmedAt||latest.roster.confirmedAt},birthdays:{...candidate.birthdays,guests:birthdayGuests,upcomingBirthdays:upcoming(birthdayGuests,candidate.date,candidate.horizonEnd),confirmedAt:candidate.birthdays.confirmedAt||latest.birthdays.confirmedAt}};
 }
 
 async function refresh(input:RefreshInput,prior:CloudbedsDobSnapshot|null,attemptAt:string):Promise<CloudbedsDobSnapshot>{
@@ -111,8 +118,9 @@ async function refresh(input:RefreshInput,prior:CloudbedsDobSnapshot|null,attemp
   const source=rosterResult.value,populationComplete=source.populationComplete;
   const guests=reconcileDobGuests({prior:prior?.roster.guests??[],current:source.guests,evidence:source.evidence,populationComplete,departedGuestKeys:source.departedGuestKeys,date:input.date,horizonEnd:input.horizonEnd,mode:"ROSTER"});
   const currentQuality=quality(source.guests,input.expectedGuests,populationComplete,source.evidence);
-  roster={guests,quality:currentQuality,diagnostics:source.diagnostics.dob,confirmedAt:currentQuality.status==="COMPLETE"?attemptAt:prior?.roster.confirmedAt??null,departedGuestKeys:source.departedGuestKeys};
+  roster={guests,quality:currentQuality,evidence:retainedEvidence(guests,prior?.roster.evidence,source.evidence),attemptEvidence:source.evidence,attemptStatus:currentQuality.status,observedAt:attemptAt,diagnostics:source.diagnostics.dob,confirmedAt:currentQuality.status==="COMPLETE"?attemptAt:prior?.roster.confirmedAt??null,departedGuestKeys:source.departedGuestKeys};
  }
+ else if(roster)roster={...roster,attemptStatus:'FAILED',attemptEvidence:{}};
  if(!roster)roster={guests:[],quality:{status:"PARTIAL",expectedPopulation:input.expectedGuests,observedPopulation:0,confirmedDobs:0,unresolved:input.expectedGuests,populationComplete:false},diagnostics:emptyDiagnostics(),confirmedAt:null};
 
  let birthdays=prior?.birthdays;

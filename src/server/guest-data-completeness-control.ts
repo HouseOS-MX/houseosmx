@@ -6,6 +6,8 @@ import {getCanonicalCloudbedsGuests,getCanonicalCloudbedsNationalities,getCanoni
 import {appendOperationalEvent,getRequirementByKey,upsertRequirement} from "@/server/binding-store";
 import {autoRolloverDatedRequirementControls} from "@/server/dated-requirement-control-rollover";
 import {reconcileCurrentDobProfiles} from "@/server/cloudbeds-dob-population";
+import type {CurrentDobCoverage} from '@/server/cloudbeds-dob-population';
+import {readCurrentDobCoverage} from '@/server/cloudbeds-dob-coverage';
 
 const PROPERTY_ID="8335835769864192";
 const CONTROL_PREFIX="guest-data-completeness";
@@ -25,19 +27,22 @@ export type GuestDataCoverage={
   residenceCountryUnknown?:number;
   dobKnown:number;
   dobUnknown:number|null;
-  dobCoverageStatus:"AVAILABLE"|"UNAVAILABLE";
+  dobCoverageStatus:"AVAILABLE"|"PARTIAL"|"UNAVAILABLE";
+  dobIdentifiedMissing?:number;
+  dobUnresolved?:number|null;
+  dobCoverage?:CurrentDobCoverage;
   birthdayAlertsComplete:boolean|null;
 };
 
 export type GuestDataCompletenessControl={
   active:boolean;
-  status:"OPEN"|"VERIFIED";
+  status:"OPEN"|"WAITING_DEPENDENCY"|"VERIFIED";
   requirementId:string|null;
   targetMissing:number;
   coverage:GuestDataCoverage;
 };
 
-export function calculateGuestDataCoverage(input:{guests:CloudbedsGuestIntelligence["guests"];nationalities:GuestNationalitySummary;nationalityTruth?:GuestTruthCounts;residenceCountries?:GuestNationalitySummary;expectedGuests:number;dobSourceAvailable?:boolean;serviceDate?:string}):GuestDataCoverage{
+export function calculateGuestDataCoverage(input:{guests:CloudbedsGuestIntelligence["guests"];nationalities:GuestNationalitySummary;nationalityTruth?:GuestTruthCounts;residenceCountries?:GuestNationalitySummary;expectedGuests:number;dobSourceAvailable?:boolean;serviceDate?:string;dobCoverage?:CurrentDobCoverage}):GuestDataCoverage{
   const expectedGuests=Math.max(0,Math.round(Number.isFinite(input.expectedGuests)?input.expectedGuests:0));
   const currentProfiles=reconcileCurrentDobProfiles(input.guests);
   const profileRecords=Math.min(expectedGuests,currentProfiles.length);
@@ -52,24 +57,25 @@ export function calculateGuestDataCoverage(input:{guests:CloudbedsGuestIntellige
   // Reservation lists do not always include DOB. If we can successfully read Cloudbeds guest
   // profiles, zero DOB values means real 0% capture rather than an unavailable integration.
   const dobCoverageStatus=expectedGuests===0||dobKnown>0||input.dobSourceAvailable===true?"AVAILABLE":"UNAVAILABLE";
-  const dobUnknown=dobCoverageStatus==="AVAILABLE"?Math.max(0,expectedGuests-dobKnown):null;
+  const dobUnknown=dobCoverageStatus==="AVAILABLE"&&populationComplete?currentProfiles.filter(guest=>!guest.birthDate).length:null;
   return{
     expectedGuests,
     profileRecords,
     profileMissing:Math.max(0,expectedGuests-profileRecords),
-    populationComplete,
+    populationComplete:input.dobCoverage?.populationComplete??populationComplete,
     countryKnown:residenceCountryKnown,
     countryUnknown:residenceCountryUnknown,
     nationalityKnown,nationalityUnknown,nationalityConflict,nationalityIncomplete,
     residenceCountryKnown,residenceCountryUnknown,
-    dobKnown,
-    dobUnknown,
-    dobCoverageStatus,
-    birthdayAlertsComplete:dobUnknown===null?null:populationComplete&&dobUnknown===0,
+    dobKnown:input.dobCoverage?.dobKnown??dobKnown,
+    dobUnknown:input.dobCoverage?input.dobCoverage.dobUnknown:dobUnknown,
+    dobCoverageStatus:input.dobCoverage?.dobCoverageStatus??(dobCoverageStatus==='AVAILABLE'&&!populationComplete?'PARTIAL':dobCoverageStatus),
+    birthdayAlertsComplete:input.dobCoverage?input.dobCoverage.birthdayAlertsComplete:dobCoverageStatus==='UNAVAILABLE'?null:populationComplete&&dobUnknown===0,
+    ...(input.dobCoverage?{dobCoverage:input.dobCoverage,dobIdentifiedMissing:input.dobCoverage.dobIdentifiedMissing,dobUnresolved:input.dobCoverage.dobUnresolved}:{}),
   };
 }
 
-export function guestDataHasGap(coverage:GuestDataCoverage){return coverage.profileMissing>0||(coverage.residenceCountryUnknown??coverage.countryUnknown)>0||(coverage.nationalityUnknown??0)>0||(coverage.nationalityConflict??0)>0||(coverage.nationalityIncomplete??0)>0||(coverage.dobUnknown??0)>0;}
+export function guestDataHasGap(coverage:GuestDataCoverage){return (!coverage.dobCoverage&&coverage.profileMissing>0)||(coverage.residenceCountryUnknown??coverage.countryUnknown)>0||(coverage.nationalityUnknown??0)>0||(coverage.nationalityConflict??0)>0||(coverage.nationalityIncomplete??0)>0||(coverage.dobIdentifiedMissing??coverage.dobUnknown??0)>0;}
 
 const policy:Requirement["policy"]={
   source:"SOURCE_TRUTH",
@@ -86,11 +92,11 @@ export function buildGuestDataCompletenessRequirement(date:string,coverage:Guest
   const stamp=new Date().toISOString();
   const sourceRef=`${CONTROL_PREFIX}:${date}`;
   const key=requirementKey({propertyId:PROPERTY_ID,source:"SYSTEM",sourceRef,subjectType:"HOUSE",subjectId:sourceRef});
-  const status=gap?"OPEN":"VERIFIED";
-  const dobObservation=coverage.dobUnknown===null?"DOB coverage unavailable":`${coverage.dobUnknown} missing DOB`;
+  const status=gap?"OPEN":coverage.dobCoverage&&coverage.dobCoverageStatus!=='AVAILABLE'?"WAITING_DEPENDENCY":"VERIFIED";
+  const dobObservation=coverage.dobCoverage?`${coverage.dobCoverage.dobKnown} confirmed DOB · ${coverage.dobCoverage.dobIdentifiedMissing} identified missing DOB · ${coverage.dobCoverage.dobUnresolved??'unknown'} unresolved DOB state · source ${coverage.dobCoverage.sourceStatus.toLowerCase()}`:coverage.dobUnknown===null?"DOB coverage partial or unavailable":`${coverage.dobUnknown} identified missing DOB`;
   const residenceUnknown=coverage.residenceCountryUnknown??coverage.countryUnknown,unresolvedNationality=(coverage.nationalityUnknown??0)+(coverage.nationalityConflict??0)+(coverage.nationalityIncomplete??0);
-  const observation=`Guest data completeness · ${coverage.expectedGuests} guests · ${coverage.profileMissing} missing profile${coverage.profileMissing===1?"":"s"} · ${residenceUnknown} unknown residence countr${residenceUnknown===1?"y":"ies"} · ${unresolvedNationality} unresolved nationalit${unresolvedNationality===1?"y":"ies"} · ${dobObservation}`;
-  const requiredOutcome="Current in-house guest data reaches zero missing profiles, zero unknown residence countries, and zero unresolved nationalities; DOB must also reach zero missing once Cloudbeds DOB coverage is confirmed available.";
+  const observation=`Guest data completeness · ${coverage.expectedGuests} guests · ${coverage.profileMissing} unresolved profile position${coverage.profileMissing===1?"":"s"} · ${residenceUnknown} unknown residence countr${residenceUnknown===1?"y":"ies"} · ${unresolvedNationality} unresolved nationalit${unresolvedNationality===1?"y":"ies"} · ${dobObservation}`;
+  const requiredOutcome="Resolve proven current guest country/context gaps and identified missing DOBs. Unobserved provider profile positions and unresolved DOB state require source reconciliation; they are not a Front Desk capture failure.";
   return{
     id:existing?.id||randomUUID(),
     key:existing?.key||key,
@@ -100,7 +106,7 @@ export function buildGuestDataCompletenessRequirement(date:string,coverage:Guest
     subjectType:"HOUSE",
     subjectId:sourceRef,
     observation,
-    requiredOutcome:existing?.requiredOutcome||requiredOutcome,
+    requiredOutcome,
     priority:"NORMAL",
     status,
     ownerFunction:"Front Desk",
@@ -120,7 +126,7 @@ export async function syncGuestDataCompletenessControl(input:{date:string;covera
   const existing=await getRequirementByKey(key);
   const next=buildGuestDataCompletenessRequirement(input.date,input.coverage,existing);
   if(!next){await autoRolloverDatedRequirementControls({operatingDate:input.date,actor:"SYSTEM · Guest data completeness rollover",successorEvidence:`Authoritative guest-data completeness source state evaluated for ${input.date}; no Requirement was required.`});return{active:false,status:"VERIFIED",requirementId:null,targetMissing:0,coverage:input.coverage};}
-  const changed=!existing||existing.status!==next.status||existing.observation!==next.observation||existing.assignedPersonId!==next.assignedPersonId;
+  const changed=!existing||existing.status!==next.status||existing.observation!==next.observation||existing.requiredOutcome!==next.requiredOutcome||existing.assignedPersonId!==next.assignedPersonId;
   const saved=changed?await upsertRequirement(next):existing;
   if(changed&&saved){
     await appendOperationalEvent({
@@ -150,7 +156,7 @@ export async function syncGuestDataCompletenessControl(input:{date:string;covera
     });
   }
   await autoRolloverDatedRequirementControls({operatingDate:input.date,actor:"SYSTEM · Guest data completeness rollover",successorEvidence:`Current guest-data completeness Requirement ${saved?.id||sourceRef} established for ${input.date}.`});
-  return{active:saved?.status!=="VERIFIED",status:saved?.status==="VERIFIED"?"VERIFIED":"OPEN",requirementId:saved?.id||null,targetMissing:0,coverage:input.coverage};
+  return{active:saved?.status!=="VERIFIED",status:saved?.status==="VERIFIED"?"VERIFIED":saved?.status==='WAITING_DEPENDENCY'?'WAITING_DEPENDENCY':"OPEN",requirementId:saved?.id||null,targetMissing:0,coverage:input.coverage};
 }
 
 export async function refreshGuestDataCompletenessControl(force=false):Promise<GuestDataCompletenessControl>{
@@ -159,7 +165,8 @@ export async function refreshGuestDataCompletenessControl(force=false):Promise<G
     getCanonicalCloudbedsNationalities(force),
     getCanonicalCloudbedsToday(force),
   ]);
-  const coverage=calculateGuestDataCoverage({guests:guests.data.guests,nationalities:nationality.data.nationalities,nationalityTruth:nationality.data.nationalityTruth,residenceCountries:nationality.data.residenceCountries,expectedGuests:today.data.counts.inHouseGuests,serviceDate:today.data.date});
+  const dob=await readCurrentDobCoverage(today.data.date);
+  const coverage=calculateGuestDataCoverage({guests:dob.guests,nationalities:nationality.data.nationalities,nationalityTruth:nationality.data.nationalityTruth,residenceCountries:nationality.data.residenceCountries,expectedGuests:dob.coverage.expectedGuests,serviceDate:today.data.date,dobCoverage:dob.coverage});
   return syncGuestDataCompletenessControl({date:today.data.date,coverage});
 }
 

@@ -12,6 +12,7 @@ import {previewGuestFixturesAllowed} from "@/server/preview-guest-fixtures";
 import {cloudbedsFailureResponse} from "@/server/cloudbeds-request";
 import {syncDobThreeSIfActivated} from "@/server/dob-three-s";
 import {syncNationalityThreeSIfActivated} from "@/server/nationality-three-s";
+import {readCurrentDobCoverage} from '@/server/cloudbeds-dob-coverage';
 
 export const runtime="nodejs";
  export const dynamic="force-dynamic";
@@ -45,9 +46,10 @@ export async function GET(request:Request){
   const nationalities=nationality?.data.nationalities??result.data.nationalities;
   const expectedGuests=today?.data.counts.inHouseGuests??nationalities.totalGuests??result.data.guests.length;
   const dobSnapshot=await getCloudbedsDobSnapshot({date:result.data.date,horizonEnd:result.data.birthdayHorizonEnd,fallbackGuests:result.data.guests,expectedGuests});
-  const guestDataCoverage=calculateGuestDataCoverage({guests:dobSnapshot.roster.guests,nationalities,nationalityTruth:nationality?.data.nationalityTruth,residenceCountries:nationality?.data.residenceCountries,expectedGuests,dobSourceAvailable:dobSnapshot.roster.diagnostics.sourceObserved,serviceDate:result.data.date});
+  const dobProjection=await readCurrentDobCoverage(result.data.date);
+  const guestDataCoverage=calculateGuestDataCoverage({guests:dobProjection.guests,nationalities,nationalityTruth:nationality?.data.nationalityTruth,residenceCountries:nationality?.data.residenceCountries,expectedGuests:dobProjection.coverage.expectedGuests,serviceDate:result.data.date,dobCoverage:dobProjection.coverage});
   const guestDataControl=today&&nationality?await syncGuestDataCompletenessControl({date:today.data.date,coverage:guestDataCoverage}).catch(()=>null):null;
-  const [dobThreeS,nationalityThreeS]=await Promise.all([syncDobThreeSIfActivated(dobSnapshot),syncNationalityThreeSIfActivated()]);
+  const [dobThreeS,nationalityThreeS]=await Promise.all([syncDobThreeSIfActivated(dobSnapshot,dobProjection),syncNationalityThreeSIfActivated()]);
 
   const dobByGuest=new Map([...dobSnapshot.birthdays.guests,...dobSnapshot.roster.guests].map(guest=>[dobGuestKey(guest),guest] as const));
   const guests=result.data.guests.map(guest=>{const enriched=dobByGuest.get(dobGuestKey(guest));return enriched?{...guest,birthDate:enriched.birthDate}:guest});
@@ -65,7 +67,7 @@ export async function GET(request:Request){
    ...(nationality?{nationalities:nationality.data.nationalities,residenceCountries:nationality.data.residenceCountries,guestCountriesRepresented:nationality.data.guestCountriesRepresented,nationalityConfirmedAt:nationality.sync.syncedAt,nationalityTruth:nationality.data.nationalityTruth,residenceCountryTruth:nationality.data.residenceCountryTruth,nationalityDiagnostics:nationality.data.diagnostics}:{}),
    travelParty,
    dobDiagnostics:dobSnapshot.roster.diagnostics,
-   dobRosterDiagnostics:{source:"canonical-dob-snapshot",rows:dobSnapshot.roster.quality.observedPopulation,expectedGuests,shortfall:Math.max(0,expectedGuests-dobSnapshot.roster.quality.observedPopulation)},
+   dobRosterDiagnostics:{source:"canonical-dob-snapshot",rows:dobProjection.coverage.sourceObservedPopulation,expectedGuests:dobProjection.coverage.expectedGuests,shortfall:dobProjection.coverage.profileMissing},
    birthdayDobDiagnostics:dobSnapshot.birthdays.diagnostics,
    dobSync:{status:dobSnapshot.status,lastAttemptAt:dobSnapshot.lastAttemptAt,lastConfirmedAt:dobSnapshot.birthdays.confirmedAt,refreshMs:DOB_REFRESH_MS,message:dobSnapshot.message,quality:{roster:dobSnapshot.roster.quality,birthdays:dobSnapshot.birthdays.quality}},
    guestDataCoverage,

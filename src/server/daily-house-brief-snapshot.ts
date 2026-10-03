@@ -4,6 +4,9 @@ import {getCanonicalCloudbedsGuests,getCanonicalCloudbedsToday} from "@/server/c
 import {birthdayHorizonEnd,mergeBirthdayContinuity} from "@/lib/guest-birthday-continuity";
 import type {CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import type {CloudbedsGuestIntelligence,GuestCountriesRepresented,GuestNationalitySummary} from "@/server/cloudbeds-guest-intelligence";
+import {readCloudbedsDobSnapshot} from '@/server/cloudbeds-dob-snapshot';
+import {projectCurrentDobCoverage} from '@/server/cloudbeds-dob-coverage';
+import type {CurrentDobCoverage} from '@/server/cloudbeds-dob-population';
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const MAX_SNAPSHOT_BYTES=350_000;
@@ -21,7 +24,7 @@ export type DailyBriefGuestData={
  residenceCountries?:GuestNationalitySummary;
  guestCountriesRepresented?:GuestCountriesRepresented;
  nationalityTruth?:{KNOWN:number;UNKNOWN:number;CONFLICT:number;INCOMPLETE:number;total:number};
- guestDataCoverage:{expectedGuests:number;dobKnown:number;dobUnknown:number|null;dobCoverageStatus:"AVAILABLE"|"UNAVAILABLE";nationalityUnresolved?:number;residenceCountryUnknown?:number};
+ guestDataCoverage:{expectedGuests:number;dobKnown:number;dobUnknown:number|null;dobCoverageStatus:"AVAILABLE"|"PARTIAL"|"UNAVAILABLE";dobIdentifiedMissing?:number;dobUnresolved?:number|null;dobCoverage?:CurrentDobCoverage;nationalityUnresolved?:number;residenceCountryUnknown?:number};
 };
 export type DailyBriefData={today:CloudbedsTodaySnapshot|null;turnover:DailyBriefTurnover|null;guests:DailyBriefGuestData|null};
 export type DailyBriefSnapshot={version:1;date:string;generatedAt:string;refreshedAt:string;data:DailyBriefData};
@@ -66,7 +69,7 @@ function turnoverFromToday(today:CloudbedsTodaySnapshot):DailyBriefTurnover{
  return{ok:true,date:today.date,scheduledUnits,plannedUnits:Math.max(0,scheduledUnits-extendedUnits),releasedUnits,pendingDepartureUnits,extendedUnits};
 }
 
-function compactGuestData(guest:CloudbedsGuestIntelligence,today:CloudbedsTodaySnapshot|null,nationalityCanonical:NationalityCanonical|null):DailyBriefGuestData{
+function compactGuestData(guest:CloudbedsGuestIntelligence,today:CloudbedsTodaySnapshot|null,nationalityCanonical:NationalityCanonical|null,dob:CurrentDobCoverage):DailyBriefGuestData{
  const expectedGuests=Math.max(0,today?.counts.inHouseGuests??guest.nationalities.totalGuests??guest.guests.length);
  const sourceNationalities=nationalityCanonical?.nationalities??guest.nationalities;
  const representedGuests=Math.min(expectedGuests,Math.max(0,sourceNationalities.representedGuests));
@@ -75,9 +78,6 @@ function compactGuestData(guest:CloudbedsGuestIntelligence,today:CloudbedsTodayS
  const countryRepresented=Math.min(expectedGuests,Math.max(0,sourceGuestCountries?.representedGuests??0));
  const explicit=Math.min(countryRepresented,sourceGuestCountries?.fromExplicitNationality??0);
  const guestCountriesRepresented=sourceGuestCountries?{...sourceGuestCountries,representedGuests:countryRepresented,totalGuests:expectedGuests,unknownGuests:Math.max(0,expectedGuests-countryRepresented),uniqueCountries:sourceGuestCountries.countries.length,fromExplicitNationality:explicit,fromResidenceFallback:Math.min(Math.max(0,countryRepresented-explicit),sourceGuestCountries.fromResidenceFallback)}:undefined;
- const inHouseProfiles=guest.guests.filter(row=>row.status.trim().toLowerCase().replaceAll("-","_").replaceAll(" ","_")==="checked_in");
- const dobKnown=Math.min(expectedGuests,inHouseProfiles.filter(row=>Boolean(row.birthDate)).length);
- const dobSourceAvailable=dobKnown>0;
  const returningGuests=guest.guests.filter(row=>row.returning===true).map(row=>({reservationID:row.reservationID,guestID:row.guestID,guestName:row.guestName,checkIn:row.checkIn,checkOut:row.checkOut,stayCount:row.stayCount,lastStayDate:row.lastStayDate})).sort((a,b)=>(a.checkIn||"").localeCompare(b.checkIn||"")||a.guestName.localeCompare(b.guestName)).slice(0,8);
  return{
   ok:true,
@@ -90,7 +90,7 @@ function compactGuestData(guest:CloudbedsGuestIntelligence,today:CloudbedsTodayS
   residenceCountries:nationalityCanonical?.residenceCountries,
   guestCountriesRepresented,
   nationalityTruth:nationalityCanonical?.nationalityTruth,
-  guestDataCoverage:{expectedGuests,dobKnown,dobUnknown:dobSourceAvailable?Math.max(0,expectedGuests-dobKnown):null,dobCoverageStatus:dobSourceAvailable?"AVAILABLE":"UNAVAILABLE",nationalityUnresolved:nationalityCanonical?.nationalityTruth?(nationalityCanonical.nationalityTruth.UNKNOWN+nationalityCanonical.nationalityTruth.CONFLICT+nationalityCanonical.nationalityTruth.INCOMPLETE):nationalities.unknownGuests,residenceCountryUnknown:nationalityCanonical?.residenceCountries?Math.max(0,expectedGuests-nationalityCanonical.residenceCountries.representedGuests):undefined},
+  guestDataCoverage:{expectedGuests:dob.expectedGuests,dobKnown:dob.dobKnown,dobUnknown:dob.dobUnknown,dobCoverageStatus:dob.dobCoverageStatus,dobCoverage:dob,dobIdentifiedMissing:dob.dobIdentifiedMissing,dobUnresolved:dob.dobUnresolved,nationalityUnresolved:nationalityCanonical?.nationalityTruth?(nationalityCanonical.nationalityTruth.UNKNOWN+nationalityCanonical.nationalityTruth.CONFLICT+nationalityCanonical.nationalityTruth.INCOMPLETE):nationalities.unknownGuests,residenceCountryUnknown:nationalityCanonical?.residenceCountries?Math.max(0,expectedGuests-nationalityCanonical.residenceCountries.representedGuests):undefined},
  };
 }
 
@@ -131,7 +131,8 @@ export async function refreshDailyBriefSnapshotFromFreshSources(date:string,acto
 
  const today=reconcileCloudbedsTodaySnapshot(todayResult.data);
  const turnover=turnoverFromToday(today);
- const guests=compactGuestData(guestResult.data,today,null);
+ const dob=projectCurrentDobCoverage(today,await readCloudbedsDobSnapshot(date),guestResult.data.guests,guestResult.sync.syncedAt).coverage;
+ const guests=compactGuestData(guestResult.data,today,null,dob);
  guests.upcomingBirthdays=mergeBirthdayContinuity({
   liveBirthdays:guests.upcomingBirthdays,
   liveGuests:guestResult.data.guests,
@@ -158,6 +159,6 @@ export async function seedDailyBriefSnapshot(date:string,actor="SYSTEM · Daily 
  const today=todayRaw&&todayRaw.date===date?reconcileCloudbedsTodaySnapshot(todayRaw):null;
  const turnover=todayRaw&&todayRaw.date===date?turnoverFromToday(todayRaw):null;
  const currentNationality=nationalityRaw&&(!nationalityRaw.date||nationalityRaw.date===date)?nationalityRaw:null;
- const guests=guestRaw&&guestRaw.date===date?compactGuestData(guestRaw,today,currentNationality):null;
+ const guests=guestRaw&&guestRaw.date===date?compactGuestData(guestRaw,today,currentNationality,projectCurrentDobCoverage(today,await readCloudbedsDobSnapshot(date),guestRaw.guests).coverage):null;
  return saveDailyBriefSnapshot(date,{today,turnover,guests},actor);
 }
