@@ -1,7 +1,8 @@
 import {hasPermission,type AccessProfile,type Permission} from "@/config/access/permissions";
 import type {StoredUser} from "@/server/house-store";
 import {executionPlanError} from '@/domain/event-execution-plan';
-import type {EventPlan,RosterPerson,ScheduleAssignment} from '@/domain/tools';
+import type {EventPlan,RosterPerson,ScheduleAssignment,ToolsState} from '@/domain/tools';
+import {activityDefinitionFromEvent} from '@/domain/event-to-activity';
 import {monday,validateScheduleCandidate,validateScheduleWeek,weekStartForDate} from '@/domain/schedule-roster';
 import {recurrenceError} from '@/domain/activity-recurrence';
 import {scheduleTemplateDenial} from './schedule-template-authorization';
@@ -61,6 +62,21 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
   }
   if(["calendarEvents","eventPlans"].includes(key)&&rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("EVENT_PUBLISH");if(no)return no;}
   if(key==='eventPlans')for(const row of rows){const priorRow=prior.find(p=>p.id===row.id);if(equal(priorRow,row))continue;try{const invalid=executionPlanError(row as unknown as EventPlan,priorRow as unknown as EventPlan|undefined);if(invalid)return invalid;}catch{return 'Invalid event execution plan. Nothing was saved.';}}
+  if(key==='standards')for(const row of rows){
+   const previous=prior.find(item=>item.id===row.id);if(equal(previous,row))continue;
+   const source=object(object(row.activityDefinition).sourceEvent),previousSource=object(object(previous?.activityDefinition).sourceEvent);
+   if(previous&&Object.keys(previousSource).length&&!equal(previousSource,source))return 'Activity Standard source Event linkage cannot be changed or removed.';
+   if(!Object.keys(source).length||previous&&equal(previousSource,source))continue;
+   try{
+    const sourceState={calendarEvents:old.calendarEvents,eventPlans:old.eventPlans} as Pick<ToolsState,'calendarEvents'|'eventPlans'>;
+    // A revision retains its original provenance even if the historical Event was later archived.
+    const familyVersion=prior.find(item=>item.area==='Activities'&&object(item.activityDefinition).activityKey===object(row.activityDefinition).activityKey&&equal(object(object(item.activityDefinition).sourceEvent),source));
+    const canonical=familyVersion?object(object(familyVersion.activityDefinition).sourceEvent):activityDefinitionFromEvent(sourceState,String(source.eventId)).sourceEvent;
+    if(row.area!=='Activities'||!canonical||Object.keys(source).length!==4||Object.entries(canonical).some(([key,value])=>source[key]!==value))return 'Activity Standard must reference the exact saved source Event and brief.';
+    const sourceEvent=(old.calendarEvents as Array<Record<string,unknown>>).find(item=>item.id===source.eventId),sourcePlan=(old.eventPlans as Array<Record<string,unknown>>).find(item=>item.id===source.eventPlanId);
+    if(!sourceEvent||!sourcePlan||!equal(sourceEvent,(next.calendarEvents as Array<Record<string,unknown>>).find(item=>item.id===source.eventId))||!equal(sourcePlan,(next.eventPlans as Array<Record<string,unknown>>).find(item=>item.id===source.eventPlanId)))return 'Recreating an Activity must preserve its source Event and brief unchanged.';
+   }catch{return 'Source Event or saved brief is unavailable. No Activity Standard was created.';}
+  }
   if(key==="standards"&&rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("STANDARD_PUBLISH");if(no)return no;}
   if(key==="trainingProgress"&&rows.some(row=>row.status==="CERTIFIED"&&!equal(prior.find(p=>p.personId===row.personId&&p.programId===row.programId&&p.moduleId===row.moduleId),row))){const no=need("TRAINING_CERTIFY");if(no)return no;}
  }
