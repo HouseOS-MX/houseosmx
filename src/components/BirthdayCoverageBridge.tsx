@@ -124,7 +124,7 @@ function planningCopy(data:GuestIntelligenceResponse|null){
 
 function DobDetailDialog({detail,loading,error,onClose,onRefresh}:{detail:DobDetailResponse|null;loading:boolean;error:string|null;onClose:()=>void;onRefresh:()=>void}){
  const missing=detail?.missingGuests??[];
- const expected=detail?.coverage.expectedGuests??0,known=detail?.coverage.dobKnown??0;
+ const expected=detail?.coverage.expectedGuests??0,known=detail?.coverage.dobKnown??0,notCaptured=detail?.coverage.dobUnknown??0,unresolved=detail?.unattributedMissingCount??0;
  const percent=expected>0?clampPct(known/expected*100):0;
  return createPortal(<div role="presentation" onMouseDown={event=>{if(event.currentTarget===event.target)onClose()}} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(20,20,17,.42)",display:"grid",placeItems:"center",padding:16}}>
   <section role="dialog" aria-modal="true" aria-labelledby="dob-gap-title" style={{width:"min(920px,100%)",maxHeight:"82vh",overflow:"auto",background:"var(--paper,#f6f3ed)",color:"var(--ink,#191915)",border:"1px solid var(--line,#c8c3b9)",borderRadius:18,padding:18,boxShadow:"0 18px 60px rgba(0,0,0,.18)"}}>
@@ -136,11 +136,12 @@ function DobDetailDialog({detail,loading,error,onClose,onRefresh}:{detail:DobDet
     {detail.governedRequirement&&<div style={{borderLeft:"3px solid var(--orange,#f15d36)",padding:"8px 10px",marginTop:12,fontSize:9,background:"rgba(241,93,54,.06)"}}><b>Governed by DOB capture at check-in v{detail.governedRequirement.standardVersion} · {detail.governedRequirement.auditResult}</b><br/>Front Desk · {detail.governedRequirement.status} · {detail.governedRequirement.missing} missing</div>}
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8,margin:"14px 0"}}>
      <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>DOBs captured</span><b style={{display:"block",fontSize:22,marginTop:3}}>{known}/{expected}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{percent}% DOB capture rate</small></div>
-     <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Missing DOBs</span><b style={{display:"block",fontSize:22,marginTop:3}}>{missing.length}</b><small style={{font:"7px var(--mono)",opacity:.55}}>Current in-house guests without DOB</small></div>
+     <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>DOBs not captured</span><b style={{display:"block",fontSize:22,marginTop:3}}>{notCaptured}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{missing.length} identified guests without DOB{unresolved>0?` · ${unresolved} unresolved positions`:''}</small></div>
      <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Check-in attribution</span><b style={{display:"block",fontSize:11,marginTop:7}}>{detail.tracking.status==="ACTIVE"?"ACTIVE":detail.tracking.status.replaceAll("_"," ")}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{detail.tracking.status==="ACTIVE"?"future status changes captured":"actor tracking unavailable"}</small></div>
     </div>
     {detail.coverage.dobCoverage&&<p style={{fontSize:9}}>Current in-house roster as of {checkedInAt(detail.coverage.dobCoverage.populationAsOf)}.</p>}
-    {!missing.length?<div style={{padding:"28px 0",fontSize:12}}><b>Every current in-house guest has a DOB.</b></div>:<div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:12,overflow:"hidden"}}>
+    {unresolved>0&&<p style={{fontSize:10}}>{unresolved} current in-house positions have unresolved identities and count as DOB not captured. Only identified guests without DOB are listed below.</p>}
+    {!missing.length?<div style={{padding:"28px 0",fontSize:12}}><b>{notCaptured===0?'Every current in-house guest has a DOB.':'No identified current guest is missing DOB; unresolved positions remain not captured.'}</b></div>:<div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:12,overflow:"hidden"}}>
      <div style={{display:"grid",gridTemplateColumns:"minmax(170px,1.3fr) minmax(115px,.8fr) minmax(150px,1fr) minmax(170px,1.1fr)",gap:10,padding:"9px 11px",background:"rgba(0,0,0,.035)",font:"7px var(--mono)",textTransform:"uppercase",letterSpacing:".05em",opacity:.65,minWidth:680}}><span>Guest / DOB</span><span>Reservation</span><span>Stay</span><span>Checked in by</span></div>
      <div style={{minWidth:680}}>{missing.map((guest,index)=>{const audit=guest.checkInAudit,captured=audit.attribution!=="HISTORY_NOT_CAPTURED";return <div key={`${guest.reservationID}:${guest.guestID||guest.guestName}`} style={{display:"grid",gridTemplateColumns:"minmax(170px,1.3fr) minmax(115px,.8fr) minmax(150px,1fr) minmax(170px,1.1fr)",gap:10,padding:"11px",borderTop:index?"1px solid var(--line,#c8c3b9)":"0",alignItems:"center"}}>
       <div><b style={{fontSize:10}}>{guest.guestName}</b><span style={{display:"block",font:"7px var(--mono)",color:"var(--red,#b83a32)",marginTop:3}}>DOB MISSING</span></div>
@@ -227,8 +228,8 @@ export function BirthdayCoverageBridge(){
  const fillPercent=available&&expected>0?Math.max(0,Math.min(100,known/expected*100)):0;
  const percent=clampPct(fillPercent);
  const primary=failed&&!coverage?"DOB OFFLINE":!coverage?"CHECKING":!available?"DOB UNAVAILABLE":`${known}/${expected} DOBs`;
- const secondary=!coverage?failed?"Refresh unavailable":"DOB coverage":!available?"Current guest roster unavailable":`${percent}% of in-house guests · ${coverage?.dobUnknown??0} missing`;
- const title=available?`${known} of ${expected} current in-house guests have a DOB (${percent}%). Click to see the ${coverage?.dobUnknown??0} guests without DOB.`:"Current in-house roster could not be reconciled. DOB coverage is unavailable.";
+ const secondary=!coverage?failed?"Refresh unavailable":"DOB coverage":!available?"Current PMS population unavailable":`${percent}% of in-house guests · ${coverage?.dobUnknown??0} not captured`;
+ const title=available?`${known} of ${expected} current in-house guests have a DOB (${percent}%). ${coverage?.dobUnknown??0} DOBs not captured. Click for identified guests without DOB and unresolved positions.`:"Authoritative current in-house PMS population unavailable. DOB coverage is unavailable.";
  const plan=planningCopy(data);
 
  return createPortal(<>

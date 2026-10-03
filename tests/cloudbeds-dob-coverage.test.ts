@@ -7,15 +7,15 @@ import {chooseDobCoverage} from '@/lib/overview-guest-intelligence-client';
 import {dobGuest,dobSnapshot,dobToday,date,at} from './fixtures/dob-population';
 
 describe('One reconciled current DOB population',()=>{
- it('allows exact math only for complete, identifiable current population',()=>{
+ it('uses authoritative PMS count for current capture math',()=>{
   const rows=[dobGuest('a'),dobGuest('b',null)],projection=projectCurrentDobCoverage(dobToday(rows),dobSnapshot(rows));
   expect(projection.coverage).toMatchObject({expectedGuests:2,dobKnown:1,dobUnknown:1,dobIdentifiedMissing:1,dobUnresolved:0,coveragePct:50,dobCoverageStatus:'AVAILABLE'});
   expect(projection.missingGuests.map(row=>row.guestID)).toEqual(['b']);
  });
- it('retains confirmed positives on partial omission and never subtracts unresolved slots as missing',()=>{
+ it('retains confirmed positives and counts unresolved positions as not captured',()=>{
   const rows=[dobGuest('a'),dobGuest('b')],snapshot=dobSnapshot(rows,{complete:false,observed:1});
   const projection=projectCurrentDobCoverage(dobToday(rows,1),snapshot,[dobGuest('a',null)]);
-  expect(projection.coverage).toMatchObject({expectedGuests:3,dobKnown:2,dobIdentifiedMissing:0,dobUnresolved:1,dobUnknown:null,coveragePct:null,dobCoverageStatus:'PARTIAL'});
+  expect(projection.coverage).toMatchObject({expectedGuests:3,dobKnown:2,dobIdentifiedMissing:0,dobUnresolved:1,dobUnknown:1,dobCoverageStatus:'AVAILABLE'});expect(projection.coverage.coveragePct).toBeCloseTo(2/3*100);
  });
  it('converges from stale 103 to current 102 across coverage and governed audit consumers',()=>{
   const old=Array.from({length:103},(_,i)=>dobGuest(String(i))),snapshot=dobSnapshot(old,{expected:103,complete:false});
@@ -69,7 +69,7 @@ describe('One reconciled current DOB population',()=>{
   const rows=[dobGuest('known'),dobGuest('missing',null)],snapshot=dobSnapshot(rows,{complete:false,evidence:{'g:missing':'DOB_ABSENT_CONFIRMED'}}),projection=projectCurrentDobCoverage(dobToday(rows,2),snapshot);
   const coverage=calculateGuestDataCoverage({guests:projection.guests,expectedGuests:4,nationalities:{countries:[],representedGuests:4,unknownGuests:0,totalGuests:4},dobCoverage:projection.coverage});
   const requirement=buildGuestDataCompletenessRequirement(date,coverage);
-  expect(requirement).toMatchObject({status:'OPEN',ownerFunction:'Front Desk'});expect(requirement?.observation).toContain('roster could not be reconciled');
+  expect(requirement).toMatchObject({status:'OPEN',ownerFunction:'Front Desk'});expect(requirement?.observation).toContain('3 DOBs not captured');
   expect(requirement?.requiredOutcome).toContain('not Front Desk capture work');
  });
  it('rejects older population or evidence pairs rather than fluctuating on refresh races',()=>{
@@ -82,9 +82,9 @@ describe('One reconciled current DOB population',()=>{
   const merged=reconcileDobGuests({prior:rows,current:initial.roster.guests,evidence:initial.roster.evidence!,populationComplete:false,date,horizonEnd:initial.horizonEnd,mode:'ROSTER'});
   expect(projectCurrentDobCoverage(population,{...initial,roster:{...initial.roster,guests:merged}}).coverage.dobKnown).toBe(70);
  });
- it('exposes both source vintages and forbids exact metrics from a partial provider snapshot',()=>{
+ it('exposes both source vintages while keeping authoritative capture metrics available',()=>{
   const rows=[dobGuest('known')],projection=projectCurrentDobCoverage(dobToday(rows,1,'2026-10-03T13:20:00Z'),dobSnapshot(rows,{complete:false,stamp:at}));
-  expect(projection.coverage).toMatchObject({populationAsOf:'2026-10-03T13:20:00Z',dobEvidenceAsOf:at,dobAttemptAsOf:at,reconciliation:'CURRENT_PMS_MEMBERSHIP_WITH_RETAINED_DOB_EVIDENCE',dobUnknown:null,coveragePct:null});
+  expect(projection.coverage).toMatchObject({populationAsOf:'2026-10-03T13:20:00Z',dobEvidenceAsOf:at,dobAttemptAsOf:at,reconciliation:'CURRENT_PMS_MEMBERSHIP_WITH_RETAINED_DOB_EVIDENCE',dobUnknown:1,coveragePct:50});
  });
  it('fails closed when current PMS population is unavailable rather than adopting stale snapshot counts',()=>{
   const projection=projectCurrentDobCoverage(null,dobSnapshot([dobGuest('known')],{expected:103}));
@@ -93,7 +93,7 @@ describe('One reconciled current DOB population',()=>{
  it('keeps overfull reservation identities unresolved rather than selecting or clamping retained positives',()=>{
   const a=dobGuest('a'),b=dobGuest('b',undefined,{reservationID:a.reservationID});
   const projection=projectCurrentDobCoverage(dobToday([a]),dobSnapshot([a,b],{complete:false}));
-  expect(projection.coverage).toMatchObject({dobKnown:0,dobIdentifiedMissing:0,dobUnresolved:1,coveragePct:null});
+  expect(projection.coverage).toMatchObject({dobKnown:0,dobIdentifiedMissing:0,dobUnresolved:1,dobUnknown:1,coveragePct:0});
  });
  it('does not resurrect an authoritative DOB removal from an older general guest response',()=>{
   const blank=dobGuest('corrected',null),snapshot=dobSnapshot([blank],{stamp:'2026-10-03T13:10:00Z'});

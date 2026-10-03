@@ -23,12 +23,12 @@ describe("DOB detail population boundary",()=>{
   const overview=await readOverviewRetainedGuests();
   expect(overview).toMatchObject({guestDataCoverage:{expectedGuests:3,profileRecords:2,profileMissing:1,populationComplete:false,dobKnown:1,birthdayAlertsComplete:false},dobSync:{status:"PARTIAL"},birthdays:[]});
   const {GET}=await import('@/app/api/integrations/cloudbeds/dob-missing/route');
-  const response=await GET(),body=await response.json();expect(response.status).toBe(502);expect(body.error).toContain('roster could not be reconciled');expect(body.missingGuests).toBeUndefined();
+  const response=await GET(),body=await response.json();expect(response.status).toBe(200);expect(body.coverage).toMatchObject({expectedGuests:3,dobKnown:1,dobUnknown:2,populationComplete:false});expect(body).toMatchObject({identifiedMissingCount:1,unattributedMissingCount:1,unresolvedDobCount:1});expect(body.missingGuests.map((g:GuestSignal)=>g.guestID)).toEqual(['today']);
  });
  it("includes checkout-today identities, excludes departed guests, and exposes unread positions as a shortfall",async()=>{
   mocks.snapshot.mockResolvedValue(dobSnapshot([guest('today'),guest('today'),guest('known','checked_in','1990-01-01'),guest('departed','checked_out')],{complete:false,stamp:'2026-10-01T12:00:00Z',serviceDate:'2026-10-01',evidence:{'g:today':'DOB_ABSENT_CONFIRMED'}}));
   const {GET}=await import("@/app/api/integrations/cloudbeds/dob-missing/route");
   const response=await GET(),body=await response.json();
-  expect(response.status).toBe(502);expect(body.error).toContain('every current guest can be identified');expect(body.missingGuests).toBeUndefined();
+  expect(response.status).toBe(200);expect(body).toMatchObject({identifiedMissingCount:1,unattributedMissingCount:1,unresolvedDobCount:1});expect(body.missingGuests.map((g:GuestSignal)=>g.guestID)).toEqual(['today']);expect(body.coverage.dobCoverage.coveragePct).toBeCloseTo(100/3);
  });
 });

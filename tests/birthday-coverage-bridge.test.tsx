@@ -1,0 +1,45 @@
+import React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {BirthdayCoverageBridge} from '@/components/BirthdayCoverageBridge';
+import {projectCurrentDobCoverage} from '@/server/cloudbeds-dob-coverage';
+import {dobGuest,dobSnapshot,dobToday} from './fixtures/dob-population';
+const state=vi.hoisted(()=>({coverage:null as any,detail:null as any}));
+vi.mock('next/navigation',()=>({usePathname:()=>'/operations/overview'}));
+vi.mock('react-dom',()=>({createPortal:(node:unknown)=>node}));
+vi.mock('@/lib/overview-guest-intelligence-client',async original=>({...await original<any>(),loadRetainedOverviewGuests:async()=>({ok:true,guestDataCoverage:state.coverage}),loadOverviewGuestIntelligence:async()=>({ok:true,guestDataCoverage:state.coverage})}));
+const text=(node:any):string=>Array.isArray(node)?node.map(text).join(''):typeof node==='string'?node:(node?.children??[]).map(text).join('');
+let view:ReactTestRenderer|undefined;
+beforeEach(()=>{
+ vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+ class Cell{style:any={};querySelector(){return{style:{},textContent:'No birthday'}}}
+ const cell=new Cell();vi.stubGlobal('HTMLElement',Cell);vi.stubGlobal('document',{body:{},querySelectorAll:()=>[{textContent:'Birthday alert',parentElement:cell}]});
+ const events=new EventTarget();Object.assign(events,{setInterval:vi.fn(()=>1),clearInterval:vi.fn()});vi.stubGlobal('window',events);
+ vi.stubGlobal('requestAnimationFrame',(callback:()=>void)=>{callback();return 1});vi.stubGlobal('cancelAnimationFrame',vi.fn());vi.stubGlobal('MutationObserver',class{observe(){}disconnect(){}});
+ const guests=Array.from({length:85},(_,i)=>dobGuest(String(i),i<83?'1990-01-01':null)),projection=projectCurrentDobCoverage(dobToday(guests,9),dobSnapshot(guests,{complete:false}));
+ state.coverage={...projection.coverage,dobCoverage:projection.coverage};
+ state.detail={ok:true,coverage:state.coverage,missingGuests:projection.missingGuests.map(g=>({...g,checkInAudit:{attribution:'HISTORY_NOT_CAPTURED'}})),identifiedMissingCount:2,unattributedMissingCount:9,tracking:{status:'UNAVAILABLE'},governedRequirement:null};
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json(state.detail)));
+});
+afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals()});
+const mount=async()=>{await act(async()=>{view=create(<BirthdayCoverageBridge/>)});};
+const open=async()=>{await act(async()=>view!.root.findByProps({'data-houseos-dob-cake':'true'}).props.onClick());};
+describe('DOB cake with unresolved current positions',()=>{
+ it('shows numerator/denominator and capture percentage despite incomplete identities',async()=>{
+  await mount();const cake=view!.root.findByProps({'data-houseos-dob-cake':'true'});
+  expect(cake.props.title).toContain('83 of 94');expect(text(view!.toJSON())).toContain('83/94 DOBs');expect(text(view!.toJSON())).toContain('88% of in-house guests · 11 not captured');expect(text(view!.toJSON())).not.toContain('DOB UNAVAILABLE');
+ });
+ it('opens named missing rows and explains why not-captured positions exceed row count',async()=>{
+  await mount();await open();expect(view!.root.findAllByProps({role:'dialog'})).toHaveLength(1);
+  const rendered=text(view!.toJSON());expect(rendered).toContain('2 identified guests without DOB · 9 unresolved positions');expect(rendered).toContain('Only identified guests without DOB are listed below.');expect(rendered).toContain('Synthetic 83');expect(rendered).toContain('Synthetic 84');expect(rendered).not.toContain('Every current in-house guest has a DOB.');
+ });
+ it('does not claim all guests captured when all uncaptured positions lack identities',async()=>{
+  state.detail.missingGuests=[];state.detail.unattributedMissingCount=11;
+  await mount();await open();const rendered=text(view!.toJSON());expect(rendered).toContain('unresolved positions remain not captured');expect(rendered).not.toContain('Every current in-house guest has a DOB.');
+ });
+ it('keeps the same coverage and named list on detail refresh and full remount',async()=>{
+  await mount();await open();await act(async()=>view!.root.findAllByType('button').find(b=>b.children.includes('Refresh DOB details'))!.props.onClick());
+  expect(fetch).toHaveBeenCalledTimes(2);expect(text(view!.toJSON())).toContain('83/94 DOBs');expect(text(view!.toJSON())).toContain('Synthetic 84');
+  await act(async()=>view!.unmount());view=undefined;await mount();expect(text(view!.toJSON())).toContain('83/94 DOBs');
+ });
+});

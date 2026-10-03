@@ -35,12 +35,12 @@ describe('Simple DOB operator model over one current roster',()=>{
   const projection=projectCurrentDobCoverage(dobToday(guests),dobSnapshot([...guests,...extra],{complete:false}),extra);
   expect(projection.coverage).toMatchObject({expectedGuests:100,dobKnown:95,dobUnknown:5});expect(projection.guests).toHaveLength(100);
  });
- it('blocks exact arithmetic for anonymous headcount instead of inventing missing guest names',()=>{
+ it('includes unresolved headcount as not captured without inventing guest names',()=>{
   const guests=rows().slice(0,99),projection=projectCurrentDobCoverage(dobToday(guests,1),dobSnapshot(guests,{complete:false}));
-  expect(projection.coverage).toMatchObject({expectedGuests:100,populationComplete:false,dobUnknown:null,coveragePct:null});expect(projection.guests).toHaveLength(99);
+  expect(projection.coverage).toMatchObject({expectedGuests:100,populationComplete:false,dobKnown:95,dobUnknown:5,coveragePct:95});expect(projection.guests).toHaveLength(99);expect(projection.missingGuests).toHaveLength(4);
  });
- it('keeps the same 100/95 identity set across the actual Mexico City midnight boundary and process reload',async()=>{
-  const guests=rows(),prior=dobSnapshot(guests,{serviceDate:'2026-10-02',stamp:'2026-10-03T05:55:00Z',complete:false});
+ it.each([0,9])('keeps capture coverage across actual Mexico City midnight and process reload with %i unresolved positions',async extra=>{
+  const guests=rows(),prior=dobSnapshot(guests,{serviceDate:'2026-10-02',stamp:'2026-10-03T05:55:00Z',complete:false,expected:100+extra});
   state.documents.set('canonical:8335835769864192:guest-dob-birthdays-2026-10-02-v1',{state:prior,revision:7});
   vi.useFakeTimers();vi.setSystemTime(new Date('2026-10-03T05:59:59Z'));
   const module=await import('@/server/cloudbeds-dob-snapshot');
@@ -48,16 +48,17 @@ describe('Simple DOB operator model over one current roster',()=>{
   vi.setSystemTime(new Date('2026-10-03T06:00:01Z'));
   expect(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City'}).format(new Date())).toBe('2026-10-03');
   const after=await module.readCloudbedsDobSnapshot(date);
-  expect(projectCurrentDobCoverage(dobToday(guests),after).coverage.dobKnown).toBe(projectCurrentDobCoverage(dobToday(guests,0,at,'2026-10-02'),before).coverage.dobKnown);
+  const beforeCoverage=projectCurrentDobCoverage(dobToday(guests,extra,at,'2026-10-02'),before).coverage,afterCoverage=projectCurrentDobCoverage(dobToday(guests,extra),after).coverage;
+  expect(afterCoverage).toMatchObject({expectedGuests:100+extra,dobKnown:95,dobUnknown:5+extra,dobCoverageStatus:'AVAILABLE'});expect(afterCoverage.coveragePct).toBe(beforeCoverage.coveragePct);
   const diagnostics=prior.roster.diagnostics;
   state.roster.mockResolvedValue({guests:guests.slice(0,33).map(g=>({...g,birthDate:null})),evidence:{},populationComplete:false,diagnostics:{dob:diagnostics}});
   state.birthdays.mockResolvedValue({guests:[],diagnostics,populationComplete:false});
-  const saved=await module.getCloudbedsDobSnapshot({date,horizonEnd:'2026-10-09',fallbackGuests:guests,expectedGuests:100});
+  const saved=await module.getCloudbedsDobSnapshot({date,horizonEnd:'2026-10-09',fallbackGuests:guests,expectedGuests:100+extra});
   expect(saved.roster.guests.filter(g=>g.birthDate)).toHaveLength(95);
   expect(state.documents.has('canonical:8335835769864192:guest-dob-current-v1')).toBe(true);
   vi.resetModules();const reloaded=await import('@/server/cloudbeds-dob-snapshot');
   const next=await reloaded.readCloudbedsDobSnapshot('2026-10-04');
-  expect(projectCurrentDobCoverage(dobToday(guests,0,at,'2026-10-04'),next).coverage).toMatchObject({expectedGuests:100,dobKnown:95,dobUnknown:5});
+  expect(projectCurrentDobCoverage(dobToday(guests,extra,at,'2026-10-04'),next).coverage).toMatchObject({expectedGuests:100+extra,dobKnown:95,dobUnknown:5+extra,coveragePct:95/(100+extra)*100});
  });
  it('parses named object-shaped reservation guestList and excludes explicit future/check-out guest states',()=>{
   const result=reservationGuestSignals({reservationID:'r',status:'checked_in',startDate:'2026-10-02',endDate:'2026-10-06',guestList:{one:{guestID:'one',guestFirstName:'Synthetic',guestLastName:'One'},two:{guestID:'two',guestFirstName:'Synthetic',guestLastName:'Two'},out:{guestID:'out',guestFirstName:'Synthetic',status:'checked_out'},future:{guestID:'future',guestFirstName:'Synthetic',status:'not_checked_in'},anonymous:{guestID:'no-name'}}});
