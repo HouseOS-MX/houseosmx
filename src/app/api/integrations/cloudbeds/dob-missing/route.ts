@@ -4,7 +4,7 @@ import {permissionDenied,userHasPermissionResolved} from "@/server/access-contro
 import {getCanonicalCloudbedsGuests,getCanonicalCloudbedsNationalities,getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {getCloudbedsDobSnapshot} from "@/server/cloudbeds-dob-snapshot";
 import {calculateGuestDataCoverage} from "@/server/guest-data-completeness-control";
-import {reconcileCurrentDobProfiles} from "@/server/cloudbeds-dob-population";
+import {readCurrentDobCoverage} from '@/server/cloudbeds-dob-coverage';
 import {ensureCloudbedsCheckInTracking,getCloudbedsCheckInActors} from "@/server/cloudbeds-checkin-audit";
 import {syncDobThreeSIfActivated} from "@/server/dob-three-s";
 
@@ -26,10 +26,10 @@ export async function GET(){
   const nationalities=nationality?.data.nationalities??result.data.nationalities;
   const expectedGuests=today?.data.counts.inHouseGuests??nationalities.totalGuests??result.data.guests.length;
   const snapshot=await getCloudbedsDobSnapshot({date:result.data.date,horizonEnd:result.data.birthdayHorizonEnd,fallbackGuests:result.data.guests,expectedGuests});
-  const inHouse=reconcileCurrentDobProfiles(snapshot.roster.guests);
-  const missing=inHouse.filter(guest=>!guest.birthDate).sort((a,b)=>(a.checkIn||"").localeCompare(b.checkIn||"")||a.guestName.localeCompare(b.guestName));
-  const guestDataCoverage=calculateGuestDataCoverage({guests:inHouse,nationalities,expectedGuests,dobSourceAvailable:snapshot.roster.diagnostics.sourceObserved,serviceDate:result.data.date});
-  const dobThreeS=await syncDobThreeSIfActivated(snapshot);
+  const dobProjection=await readCurrentDobCoverage(result.data.date),inHouse=dobProjection.guests;
+  const missing=[...dobProjection.missingGuests].sort((a,b)=>(a.checkIn||"").localeCompare(b.checkIn||"")||a.guestName.localeCompare(b.guestName));
+  const guestDataCoverage=calculateGuestDataCoverage({guests:inHouse,nationalities,expectedGuests:dobProjection.coverage.expectedGuests,serviceDate:result.data.date,dobCoverage:dobProjection.coverage});
+  const dobThreeS=await syncDobThreeSIfActivated(snapshot,dobProjection);
   const [actors,tracking]=await Promise.all([
    getCloudbedsCheckInActors(missing.map(guest=>guest.reservationID)),
    ensureCloudbedsCheckInTracking(),
@@ -43,7 +43,6 @@ export async function GET(){
    dobStatus:"MISSING" as const,
    checkInAudit:actors[guest.reservationID]??{reservationID:guest.reservationID,checkedInAt:null,actorType:null,actorID:null,actorName:null,attribution:"HISTORY_NOT_CAPTURED" as const},
   }));
-  const expectedMissing=guestDataCoverage.dobUnknown??missingGuests.length;
   return Response.json({
    ok:true,
    date:result.data.date,
@@ -52,10 +51,11 @@ export async function GET(){
    coverage:guestDataCoverage,
    missingGuests,
    identifiedMissingCount:missingGuests.length,
-   unattributedMissingCount:Math.max(0,expectedMissing-missingGuests.length),
-   roster:{source:"canonical-dob-snapshot",rows:inHouse.length,expectedGuests,shortfall:Math.max(0,expectedGuests-inHouse.length),status:snapshot.status,lastAttemptAt:snapshot.lastAttemptAt},
+   unattributedMissingCount:0,
+   unresolvedDobCount:dobProjection.coverage.dobUnresolved,
+   roster:{source:"canonical-dob-snapshot",rows:inHouse.length,expectedGuests:dobProjection.coverage.expectedGuests,shortfall:dobProjection.coverage.profileMissing,status:dobProjection.coverage.sourceStatus,lastAttemptAt:dobProjection.coverage.dobAttemptAsOf},
    tracking,
-   governedRequirement:dobThreeS?{id:dobThreeS.requirementId,standardId:"std-frontdesk-dob-capture",standardVersion:1,status:dobThreeS.evaluation.auditResult==="COMPLIANT"?"VERIFIED":"OPEN",auditResult:dobThreeS.evaluation.auditResult,missing:dobThreeS.evaluation.missing,unknown:dobThreeS.evaluation.unknown,freshness:dobThreeS.evaluation.freshness}:null,
+   governedRequirement:dobThreeS?{id:dobThreeS.requirementId,standardId:"std-frontdesk-dob-capture",standardVersion:1,status:dobThreeS.requirementStatus,auditResult:dobThreeS.evaluation.auditResult,missing:dobThreeS.evaluation.missing,unknown:dobThreeS.evaluation.unknown,freshness:dobThreeS.evaluation.freshness}:null,
   },{headers:{"cache-control":"no-store"}});
  }catch(error){
   return Response.json({ok:false,error:error instanceof Error?error.message:"DOB detail unavailable."},{status:502,headers:{"cache-control":"no-store"}});

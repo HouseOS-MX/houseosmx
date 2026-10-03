@@ -1,5 +1,7 @@
 import {dobGuestKey} from "@/server/cloudbeds-dob";
 import type {GuestSignal} from "@/server/cloudbeds-guest-intelligence";
+import type {CloudbedsTodaySnapshot} from '@/server/cloudbeds';
+import type {DobEvidence} from '@/server/cloudbeds-dob';
 
 /** DOB capture follows authoritative guest state, not scheduled stay boundaries. */
 export function isCurrentDobGuest(guest:Pick<GuestSignal,"status">){
@@ -19,4 +21,64 @@ export function reconcileCurrentDobProfiles(guests:GuestSignal[]):GuestSignal[]{
   profiles.set(key,{...current,birthDate:current.birthDate||guest.birthDate||prior.birthDate});
  }
  return [...profiles.values()];
+}
+
+export type DobPopulation={date:string;asOf:string;expectedGuests:number;authoritative:boolean;stays:Array<{reservationID:string;guestCount:number}>};
+export type CurrentDobCoverage={
+ expectedGuests:number;populationAvailable:boolean;populationComplete:boolean;profileRecords:number;profileMissing:number;
+ dobKnown:number;dobUnknown:number|null;dobIdentifiedMissing:number;dobUnresolved:number|null;
+ dobCoverageStatus:'AVAILABLE'|'PARTIAL'|'UNAVAILABLE';coveragePct:number|null;birthdayAlertsComplete:boolean|null;
+ sourceStatus:'COMPLETE'|'PARTIAL'|'UNAVAILABLE';populationAsOf:string|null;dobEvidenceAsOf:string|null;dobAttemptAsOf:string|null;
+ sourceObservedPopulation:number|null;reconciliation:'CURRENT_PMS_MEMBERSHIP_WITH_RETAINED_DOB_EVIDENCE';
+};
+export type CurrentDobProjection={coverage:CurrentDobCoverage;guests:GuestSignal[];missingGuests:GuestSignal[];states:Record<string,'PRESENT'|'MISSING'|'UNKNOWN'>};
+
+/** The PMS current reservation population supplies the only live denominator.
+ * Profile omission is not departure evidence; a complete PMS membership set is. */
+export function dobPopulationFromToday(today:CloudbedsTodaySnapshot|null|undefined):DobPopulation|null{
+ if(!today||!Array.isArray(today.inHouse)||!Number.isFinite(today.counts?.inHouseGuests)||!today.asOf)return null;
+ const stays=today.inHouse.filter(row=>isCurrentDobGuest(row));
+ const ids=new Set(stays.map(row=>row.reservationID));
+ const expectedGuests=Math.max(0,today.counts.inHouseGuests);
+ const authoritative=ids.size===stays.length&&stays.every(row=>row.reservationID&&row.reservationID!=='unknown'&&!row.guestCountEstimated)&&stays.reduce((sum,row)=>sum+row.guestCount,0)===expectedGuests;
+ return{date:today.date,asOf:today.asOf,expectedGuests,authoritative,stays:stays.map(row=>({reservationID:row.reservationID,guestCount:row.guestCount}))};
+}
+
+/** Reconcile durable presence/absence evidence with one current identity set.
+ * Unidentified slots and unread profiles stay UNKNOWN, never subtraction-based MISSING. */
+export function reconcileCurrentDobCoverage(input:{population:DobPopulation|null;guests:GuestSignal[];evidence?:Record<string,DobEvidence>;source?:{status:'COMPLETE'|'PARTIAL'|'UNAVAILABLE';populationComplete:boolean;observedPopulation:number|null;lastAttemptAt:string;evidenceAsOf?:string|null}}):CurrentDobProjection{
+ const {population,source}=input;
+ const expectedGuests=population?.expectedGuests??0;
+ const sourceStatus=source?.status??'UNAVAILABLE';
+ const coverage:CurrentDobCoverage={expectedGuests,populationAvailable:Boolean(population),populationComplete:false,profileRecords:0,profileMissing:expectedGuests,dobKnown:0,dobUnknown:null,dobIdentifiedMissing:0,dobUnresolved:population?expectedGuests:null,dobCoverageStatus:population?'PARTIAL':'UNAVAILABLE',coveragePct:null,birthdayAlertsComplete:null,sourceStatus,populationAsOf:population?.asOf??null,dobEvidenceAsOf:source?.evidenceAsOf??source?.lastAttemptAt??null,dobAttemptAsOf:source?.lastAttemptAt??null,sourceObservedPopulation:source?.observedPopulation??null,reconciliation:'CURRENT_PMS_MEMBERSHIP_WITH_RETAINED_DOB_EVIDENCE'};
+ if(!population)return{coverage,guests:[],missingGuests:[],states:{}};
+ const memberships=new Map(population.stays.map(stay=>[stay.reservationID,stay.guestCount]));
+ const candidates=reconcileCurrentDobProfiles(input.guests).filter(guest=>memberships.has(guest.reservationID));
+ const byReservation=new Map<string,GuestSignal[]>();
+ for(const guest of candidates){const rows=byReservation.get(guest.reservationID)??[];rows.push(guest);byReservation.set(guest.reservationID,rows);}
+ // An overfull reservation does not establish which retained identities remain.
+ // Keep its slots unresolved rather than arbitrarily choosing people or clamping a numerator.
+ const guests=candidates.filter(guest=>(byReservation.get(guest.reservationID)?.length??0)<=(memberships.get(guest.reservationID)??0));
+ const states:CurrentDobProjection['states']={};
+ const missingGuests:GuestSignal[]=[];
+ const legacyComplete=population.authoritative&&sourceStatus==='COMPLETE'&&source?.populationComplete===true&&guests.length===expectedGuests;
+ for(const guest of guests){
+  const key=dobGuestKey(guest),evidence=input.evidence?.[key];
+  const identifiable=Boolean(guest.guestID)||Boolean(guest.reservationID&&guest.guestName.trim()&&guest.guestName!=='Guest');
+  const state=guest.birthDate?'PRESENT':identifiable&&(evidence==='DOB_ABSENT_CONFIRMED'||legacyComplete)?'MISSING':'UNKNOWN';
+  states[key]=state;
+  if(state==='PRESENT')coverage.dobKnown++;
+  if(state==='MISSING')missingGuests.push(guest);
+ }
+ coverage.profileRecords=guests.length;
+ coverage.profileMissing=Math.max(0,expectedGuests-guests.length);
+ coverage.dobIdentifiedMissing=missingGuests.length;
+ coverage.dobUnresolved=Math.max(0,expectedGuests-coverage.dobKnown-missingGuests.length);
+ coverage.populationComplete=population.authoritative&&guests.length===expectedGuests;
+ const complete=coverage.populationComplete&&sourceStatus==='COMPLETE'&&coverage.dobUnresolved===0;
+ coverage.dobCoverageStatus=complete?'AVAILABLE':'PARTIAL';
+ coverage.dobUnknown=complete?missingGuests.length:null;
+ coverage.coveragePct=complete?(expectedGuests?coverage.dobKnown/expectedGuests*100:0):null;
+ coverage.birthdayAlertsComplete=complete?missingGuests.length===0:false;
+ return{coverage,guests,missingGuests,states};
 }

@@ -12,7 +12,7 @@ describe("guest data completeness coverage",()=>{
       guests:[guest("a","1990-01-01"),guest("b",null),guest("c","1992-03-04"),guest("future",null,"confirmed")],
       nationalities:{countries:[{code:"US",name:"United States",count:2},{code:"MX",name:"Mexico",count:1}],representedGuests:3,unknownGuests:0,totalGuests:3},
     });
-    expect(coverage).toEqual({expectedGuests:5,profileRecords:3,profileMissing:2,populationComplete:false,countryKnown:3,countryUnknown:2,nationalityKnown:3,nationalityUnknown:2,nationalityConflict:0,nationalityIncomplete:0,residenceCountryKnown:3,residenceCountryUnknown:2,dobKnown:2,dobUnknown:3,dobCoverageStatus:"AVAILABLE",birthdayAlertsComplete:false});
+    expect(coverage).toEqual({expectedGuests:5,profileRecords:3,profileMissing:2,populationComplete:false,countryKnown:3,countryUnknown:2,nationalityKnown:3,nationalityUnknown:2,nationalityConflict:0,nationalityIncomplete:0,residenceCountryKnown:3,residenceCountryUnknown:2,dobKnown:2,dobUnknown:null,dobCoverageStatus:"PARTIAL",birthdayAlertsComplete:false});
   });
 
   it("marks DOB coverage unavailable instead of accusing Front Desk when the feed exposes no DOB values",()=>{
@@ -45,7 +45,7 @@ describe("guest data completeness coverage",()=>{
     const completePopulation=calculateGuestDataCoverage({expectedGuests:3,guests:[guest("a","1990-01-01"),guest("b",null),guest("c",null)],nationalities:nationalities(3),dobSourceAvailable:true});
     const incompletePopulation=calculateGuestDataCoverage({expectedGuests:3,guests:[guest("a","1990-01-01"),guest("b","1991-01-01")],nationalities:nationalities(3),dobSourceAvailable:true});
     expect(completePopulation).toMatchObject({populationComplete:true,profileRecords:3,dobKnown:1,dobUnknown:2,birthdayAlertsComplete:false});
-    expect(incompletePopulation).toMatchObject({populationComplete:false,profileRecords:2,profileMissing:1,dobKnown:2,dobUnknown:1,birthdayAlertsComplete:false});
+    expect(incompletePopulation).toMatchObject({populationComplete:false,profileRecords:2,profileMissing:1,dobKnown:2,dobUnknown:null,dobCoverageStatus:"PARTIAL",birthdayAlertsComplete:false});
   });
 
   it("counts companion guests separately while deduplicating duplicate profile rows",()=>{
@@ -73,7 +73,7 @@ describe("guest data completeness coverage",()=>{
       ...Array.from({length:5},(_,index)=>({...guest(`prior-missing-${index}`,null,"checked_out"),checkOut:"2026-09-20"})),
     ];
     const coverage=calculateGuestDataCoverage({expectedGuests:69,guests:[...active,...priorSegments],nationalities:nationalities(69),dobSourceAvailable:true,serviceDate:"2026-09-20"});
-    expect(coverage).toMatchObject({expectedGuests:69,profileRecords:59,profileMissing:10,populationComplete:false,dobKnown:45,dobUnknown:24,birthdayAlertsComplete:false});
+    expect(coverage).toMatchObject({expectedGuests:69,profileRecords:59,profileMissing:10,populationComplete:false,dobKnown:45,dobUnknown:null,dobCoverageStatus:"PARTIAL",birthdayAlertsComplete:false});
     expect(Math.round(coverage.dobKnown/coverage.expectedGuests*100)).toBe(65);
   });
 
@@ -83,7 +83,7 @@ describe("guest data completeness coverage",()=>{
       ...Array.from({length:19},(_,index)=>guest(`missing-${index}`,null)),
     ];
     const coverage=calculateGuestDataCoverage({expectedGuests:69,guests,nationalities:nationalities(69),dobSourceAvailable:true});
-    expect(coverage).toMatchObject({profileRecords:69,populationComplete:false,dobKnown:69,dobUnknown:0,birthdayAlertsComplete:false});
+    expect(coverage).toMatchObject({profileRecords:69,populationComplete:false,dobKnown:69,dobUnknown:null,dobCoverageStatus:"PARTIAL",birthdayAlertsComplete:false});
   });
 });
 
@@ -99,7 +99,7 @@ describe("guest data completeness requirement",()=>{
     expect(requirement?.sourceRef).toBe("guest-data-completeness:2026-09-03");
     expect(requirement?.observation).toContain("2 unknown residence countries");
     expect(requirement?.observation).toContain("0 unresolved nationalities");
-    expect(requirement?.observation).toContain("3 missing DOB");
+    expect(requirement?.observation).toContain("3 identified missing DOB");
   });
 
   it("does not create noise on a clean day when no requirement existed",()=>{

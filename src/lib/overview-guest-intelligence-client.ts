@@ -1,4 +1,15 @@
 export const OVERVIEW_DOB_REFRESH_MS=10*60*1000;
+export const OVERVIEW_DOB_POPULATION_REFRESH_MS=60*1000;
+
+/** A late response must not replace a newer reconciled population/evidence pair. */
+export function chooseDobCoverage<T extends {dobCoverage?:{populationAsOf:string|null;dobEvidenceAsOf:string|null;dobAttemptAsOf?:string|null}}>(current:T|undefined,incoming:T):T{
+ if(!current)return incoming;
+ for(const key of ['populationAsOf','dobEvidenceAsOf','dobAttemptAsOf'] as const){
+  const prior=Date.parse(current.dobCoverage?.[key]??''),next=Date.parse(incoming.dobCoverage?.[key]??'');
+  if(Number.isFinite(prior)&&(!Number.isFinite(next)||next<prior))return current;
+ }
+ return incoming;
+}
 
 let inFlight:Promise<unknown>|null=null;
 let cached:{at:number;value:unknown}|null=null;

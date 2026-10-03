@@ -6,6 +6,9 @@ import {evaluateDobThreeS,buildDobCaptureRequirement} from "@/server/dob-three-s
 import {dobGuestKey,type DobEvidence} from "@/server/cloudbeds-dob";
 import {birthdayDateWithinStay,type GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 
+import {projectCurrentDobCoverage} from "@/server/cloudbeds-dob-coverage";
+import {dobToday} from "./fixtures/dob-population";
+
 const date="2026-10-01",horizonEnd="2026-10-07";
 const guest=(overrides:Partial<GuestSignal>={}):GuestSignal=>({guestID:"g-1",reservationID:"r-1",guestName:"Synthetic Guest",birthDate:"1990-10-01",checkIn:"2026-09-28",checkOut:date,status:"checked_in",birthdayToday:false,birthdayDate:null,birthdayInDays:null,balance:null,currency:null,stayCount:null,returning:null,lastStayDate:null,nationalityCode:null,nationalityName:null,...overrides});
 const coverage=(guests:GuestSignal[],expectedGuests=guests.length,serviceDate=date)=>calculateGuestDataCoverage({guests,expectedGuests,serviceDate,dobSourceAvailable:true,nationalities:{countries:[],representedGuests:expectedGuests,unknownGuests:0,totalGuests:expectedGuests}});
@@ -44,10 +47,10 @@ describe("DOB authoritative current population",()=>{
   const rows=[guest(),guest({guestID:"g-2",birthDate:null})],diagnostics={candidates:1,profileLookups:1,profileSuccesses:0,datesFound:0,lookupFailures:1,sourceObserved:true,unresolved:1,complete:false};
   const snapshot:CloudbedsDobSnapshot={schemaVersion:1,date,horizonEnd,lastAttemptAt:"2026-10-01T12:00:00Z",status:"PARTIAL",message:"Synthetic partial source",roster:{guests:rows,quality:{status:"PARTIAL",expectedPopulation:3,observedPopulation:2,confirmedDobs:1,unresolved:1,populationComplete:false},diagnostics,confirmedAt:null},birthdays:{guests:[],upcomingBirthdays:[],quality:{status:"PARTIAL",expectedPopulation:null,observedPopulation:0,confirmedDobs:0,unresolved:0,populationComplete:false},diagnostics,confirmedAt:null}};
   expect(coverage(rows,3)).toMatchObject({profileRecords:2,profileMissing:1,populationComplete:false,dobKnown:1,birthdayAlertsComplete:false});
-  const result=evaluateDobThreeS(snapshot);
+  const result=evaluateDobThreeS(snapshot,undefined,projectCurrentDobCoverage(dobToday(rows,1,snapshot.lastAttemptAt,date),snapshot));
   expect(result).toMatchObject({eligibleGuests:3,present:1,missing:0,unknown:2,auditResult:"INCOMPLETE",sourceComplete:false});
   expect(result.subjects).toHaveLength(2);
-  expect(buildDobCaptureRequirement(result).status).toBe("OPEN");
+  expect(buildDobCaptureRequirement(result).status).toBe("WAITING_DEPENDENCY");
   expect(JSON.stringify(result)).not.toContain("1990-10-01");
  });
  it("retains checkout-today confirmed DOB evidence when a partial refresh omits or weakens it",()=>{

@@ -18,6 +18,30 @@ const input={date:"2026-09-20",horizonEnd:"2026-09-26",fallbackGuests:[mark],exp
 beforeEach(()=>{vi.resetModules();mocks.document=null;mocks.saves=0;mocks.roster.mockReset().mockResolvedValue(roster());mocks.horizon.mockReset().mockResolvedValue(horizon());});
 
 describe("canonical Cloudbeds DOB snapshot",()=>{
+ it('does not resurrect a retained positive when an accepted concurrent writer has confirmed DOB removal',async()=>{
+  const {getCloudbedsDobSnapshot}=await import('@/server/cloudbeds-dob-snapshot');
+  const first=await getCloudbedsDobSnapshot(input);
+  mocks.roster.mockImplementation(async()=>{mocks.document={revision:mocks.document!.revision+1,state:{...first,roster:{...first.roster,guests:[{...mark,birthDate:null}],evidence:{'g:mark':'DOB_ABSENT_CONFIRMED'}}}};return{...roster(),guests:[],evidence:{},populationComplete:false};});
+  const partial=await getCloudbedsDobSnapshot(input,true);
+  expect(partial.roster.guests[0].birthDate).toBeNull();expect(partial.roster.evidence).toEqual({'g:mark':'DOB_ABSENT_CONFIRMED'});
+ });
+ it('persists explicit negative evidence across a partial omission and revision conflict',async()=>{
+  const {getCloudbedsDobSnapshot}=await import('@/server/cloudbeds-dob-snapshot');
+  await getCloudbedsDobSnapshot(input);
+  mocks.roster.mockImplementation(async()=>{mocks.document={...mocks.document!,revision:mocks.document!.revision+1};return{...roster(),guests:[{...mark,birthDate:null}],evidence:{'g:mark':'DOB_ABSENT_CONFIRMED'},populationComplete:false};});
+  const corrected=await getCloudbedsDobSnapshot(input,true);
+  expect(corrected.roster.guests[0].birthDate).toBeNull();expect(corrected.roster.evidence).toEqual({'g:mark':'DOB_ABSENT_CONFIRMED'});
+  mocks.roster.mockResolvedValue({...roster(),guests:[],evidence:{},populationComplete:false});
+  const omitted=await getCloudbedsDobSnapshot(input,true);
+  expect(omitted.roster.guests[0].birthDate).toBeNull();expect(omitted.roster.evidence).toEqual(corrected.roster.evidence);
+ });
+ it('keeps last observed evidence but records a failed roster attempt even if the birthday lookup succeeds',async()=>{
+  const {getCloudbedsDobSnapshot}=await import('@/server/cloudbeds-dob-snapshot');
+  const first=await getCloudbedsDobSnapshot(input);
+  mocks.roster.mockRejectedValue(new Error('Synthetic provider failure'));
+  const failed=await getCloudbedsDobSnapshot(input,true);
+  expect(failed.status).toBe('PARTIAL');expect(failed.roster.attemptStatus).toBe('FAILED');expect(failed.roster.observedAt).toBe(first.roster.observedAt);expect(failed.roster.guests).toEqual(first.roster.guests);
+ });
  it("removes a known departure during a partial roster refresh without losing other confirmed facts",async()=>{
   const {getCloudbedsDobSnapshot}=await import("@/server/cloudbeds-dob-snapshot");
   await getCloudbedsDobSnapshot(input);
