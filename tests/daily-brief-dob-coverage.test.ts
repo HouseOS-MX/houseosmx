@@ -33,7 +33,7 @@ describe('Daily Brief inherits reconciled DOB truth',()=>{
   const snapshot=state.documents.get(`canonical:8335835769864192:guest-dob-birthdays-${date}-v1`).state;
   const expected=projectCurrentDobCoverage(state.today,snapshot,state.guests.guests,at).coverage;
   const brief=mode==='seed'?await seedDailyBriefSnapshot(date):await refreshDailyBriefSnapshotFromFreshSources(date);
-  expect(brief?.data.guests?.guestDataCoverage).toMatchObject({expectedGuests:4,dobKnown:1,dobUnknown:null,dobCoverageStatus:'PARTIAL',dobIdentifiedMissing:1,dobUnresolved:2,dobCoverage:expected});
+  expect(brief?.data.guests?.guestDataCoverage).toMatchObject({expectedGuests:4,dobKnown:1,dobUnknown:3,dobCoverageStatus:'AVAILABLE',dobIdentifiedMissing:1,dobUnresolved:2,dobCoverage:expected});
   expect(snapshot.roster.guests).toHaveLength(2);
  });
 });

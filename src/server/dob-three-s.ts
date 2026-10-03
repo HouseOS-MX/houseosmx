@@ -64,7 +64,7 @@ export function evaluateDobThreeS(snapshot:CloudbedsDobSnapshot,calculatedAt=new
   subjects.sort((a,b)=>a.guestRef.localeCompare(b.guestRef));
   const present=subjects.filter(row=>row.state==="PRESENT").length,missing=subjects.filter(row=>row.state==="MISSING").length,unknown=Math.max(0,expected-present-missing),determinable=present+missing;
   const sourceComplete=projection.coverage.dobCoverageStatus==='AVAILABLE'&&unknown===0,freshness:DobFreshness=projection.coverage.sourceStatus==='UNAVAILABLE'?"LAST_CONFIRMED":sourceComplete?"CURRENT":"INCOMPLETE";
-  const auditResult:DobAuditResult=missing>0?"NON_COMPLIANT":sourceComplete?"COMPLIANT":"INCOMPLETE",coverage=sourceComplete?(expected?present/expected:0):null;
+  const auditResult:DobAuditResult=missing>0?"NON_COMPLIANT":sourceComplete?"COMPLIANT":"INCOMPLETE",coverage=projection.coverage.coveragePct===null?null:projection.coverage.coveragePct/100;
   const core={operatingDate:snapshot.date,source:"CLOUDBEDS_PMS" as const,sourceTimestamp:projection.coverage.dobAttemptAsOf??snapshot.lastAttemptAt,populationTimestamp:projection.coverage.populationAsOf,dobEvidenceTimestamp:projection.coverage.dobEvidenceAsOf,freshness,sourceComplete,eligibleGuests:expected,determinableGuests:determinable,present,missing,unknown,coverage,auditResult,subjects,missingSubjects:subjects.filter((row):row is DobPresenceSubject&{state:"MISSING"}=>row.state==="MISSING")};
   return{...core,calculatedAt,fingerprint:fingerprint(core)};
 }

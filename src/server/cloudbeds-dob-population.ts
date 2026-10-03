@@ -44,8 +44,8 @@ export function dobPopulationFromToday(today:CloudbedsTodaySnapshot|null|undefin
  return{date:today.date,asOf:today.asOf,expectedGuests,authoritative,stays:stays.map(row=>({reservationID:row.reservationID,guestCount:row.guestCount}))};
 }
 
-/** Reconcile durable presence/absence evidence with one current identity set.
- * Unidentified slots and unread profiles stay UNKNOWN, never subtraction-based MISSING. */
+/** Reconcile durable DOB evidence against authoritative current PMS membership.
+ * Unresolved positions are not captured, but never become invented guest rows. */
 export function reconcileCurrentDobCoverage(input:{population:DobPopulation|null;guests:GuestSignal[];evidence?:Record<string,DobEvidence>;source?:{status:'COMPLETE'|'PARTIAL'|'UNAVAILABLE';populationComplete:boolean;observedPopulation:number|null;lastAttemptAt:string;evidenceAsOf?:string|null}}):CurrentDobProjection{
  const {population,source}=input;
  const expectedGuests=population?.expectedGuests??0;
@@ -76,10 +76,9 @@ export function reconcileCurrentDobCoverage(input:{population:DobPopulation|null
  coverage.dobIdentifiedMissing=missingGuests.length;
  coverage.dobUnresolved=Math.max(0,expectedGuests-coverage.dobKnown-missingGuests.length);
  coverage.populationComplete=population.authoritative&&guests.length===expectedGuests&&guests.every(guest=>guest.guestName.trim()&&guest.guestName!=='Guest'&&!/^Guest \d+$/.test(guest.guestName));
- const complete=coverage.populationComplete&&coverage.dobUnresolved===0;
- coverage.dobCoverageStatus=complete?'AVAILABLE':'PARTIAL';
- coverage.dobUnknown=complete?missingGuests.length:null;
- coverage.coveragePct=complete?(expectedGuests?coverage.dobKnown/expectedGuests*100:0):null;
- coverage.birthdayAlertsComplete=complete?missingGuests.length===0:false;
+ coverage.dobCoverageStatus=population.authoritative?'AVAILABLE':'PARTIAL';
+ coverage.dobUnknown=population.authoritative?expectedGuests-coverage.dobKnown:null;
+ coverage.coveragePct=population.authoritative?(expectedGuests?coverage.dobKnown/expectedGuests*100:0):null;
+ coverage.birthdayAlertsComplete=coverage.populationComplete&&coverage.dobUnresolved===0?missingGuests.length===0:false;
  return{coverage,guests,missingGuests,states};
 }

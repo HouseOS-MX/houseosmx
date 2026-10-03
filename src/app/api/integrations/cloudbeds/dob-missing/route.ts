@@ -27,7 +27,7 @@ export async function GET(){
   const expectedGuests=today?.data.counts.inHouseGuests??nationalities.totalGuests??result.data.guests.length;
   const snapshot=await getCloudbedsDobSnapshot({date:result.data.date,horizonEnd:result.data.birthdayHorizonEnd,fallbackGuests:result.data.guests,expectedGuests});
   const dobProjection=await readCurrentDobCoverage(result.data.date),inHouse=dobProjection.guests;
-  if(dobProjection.coverage.dobCoverageStatus!=='AVAILABLE')throw new Error('Current in-house roster could not be reconciled. DOB coverage and the missing guest list are unavailable until every current guest can be identified.');
+  if(dobProjection.coverage.dobCoverageStatus!=='AVAILABLE')throw new Error('Authoritative current in-house PMS population unavailable. DOB coverage and current guest details cannot be established.');
   const missing=[...dobProjection.missingGuests].sort((a,b)=>(a.checkIn||"").localeCompare(b.checkIn||"")||a.guestName.localeCompare(b.guestName));
   const guestDataCoverage=calculateGuestDataCoverage({guests:inHouse,nationalities,expectedGuests:dobProjection.coverage.expectedGuests,serviceDate:result.data.date,dobCoverage:dobProjection.coverage});
   const dobThreeS=await syncDobThreeSIfActivated(snapshot,dobProjection);
@@ -52,7 +52,7 @@ export async function GET(){
    coverage:guestDataCoverage,
    missingGuests,
    identifiedMissingCount:missingGuests.length,
-   unattributedMissingCount:0,
+   unattributedMissingCount:dobProjection.coverage.dobUnresolved??0,
    unresolvedDobCount:dobProjection.coverage.dobUnresolved,
    roster:{source:"canonical-dob-snapshot",rows:inHouse.length,expectedGuests:dobProjection.coverage.expectedGuests,shortfall:dobProjection.coverage.profileMissing,status:dobProjection.coverage.sourceStatus,lastAttemptAt:dobProjection.coverage.dobAttemptAsOf},
    tracking,
