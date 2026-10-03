@@ -9,7 +9,7 @@ import {generateRecurringActivities,saveRecurringSeries,upgradeRecurringSeriesSt
 import {occurrenceMeasures} from "@/domain/event-brief";
 import type {RevenueStrategyConfig} from "@/domain/revenue-strategy";
 import {assignMaintenanceTicket as applyMaintenanceAssignment,maintenanceCanSubmit,type MaintenanceAssignmentInput,validateMaintenanceAssignment} from "@/domain/maintenance-assignment";
-import {useSharedState,type SharedSyncState} from "@/lib/use-shared-state";
+import {useSharedState,type SharedCommitOptions,type SharedSyncState} from "@/lib/use-shared-state";
 import {scheduleEditedState} from "@/domain/schedule-roster";
 import {appendScheduleAssignments,publishScheduleWeek} from "@/domain/schedule-commands";
 import {assignResponsibility,changeResponsibilityTimes} from "@/domain/schedule-responsibilities";
@@ -81,7 +81,7 @@ function ConnectedToolsRuntime({children}:{children:React.ReactNode}){
   const {state,sync,commit,acceptCanonical}=useSharedState<ToolsState>("tools",seed,STORAGE_KEY,{normalize:normalizeTools});
   return <ToolsRuntimeValue state={state} sync={sync} commit={commit} acceptCanonical={acceptCanonical}>{children}</ToolsRuntimeValue>;
 }
-function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{children:React.ReactNode;state:ToolsState;sync:SharedSyncState;commit:(updater:(current:ToolsState)=>ToolsState)=>Promise<ToolsState>;acceptCanonical?:(envelope:{scope:string;revision:number;state:ToolsState|null;updatedAt:string|null;updatedBy:string|null})=>void}){
+function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{children:React.ReactNode;state:ToolsState;sync:SharedSyncState;commit:(updater:(current:ToolsState)=>ToolsState,options?:SharedCommitOptions)=>Promise<ToolsState>;acceptCanonical?:(envelope:{scope:string;revision:number;state:ToolsState|null;updatedAt:string|null;updatedBy:string|null})=>void}){
   const {user}=useAccessSession();
   const save=(updater:(current:ToolsState)=>ToolsState)=>{void commit(updater);};
   const lifecycle=async(eventId:string,body:Record<string,unknown>)=>{const response=await fetch(`/api/events/${encodeURIComponent(eventId)}/brief-lifecycle`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});const result=await response.json();if(!response.ok)throw new Error(result.error||"Brief lifecycle change was not saved.");if(!acceptCanonical)throw new Error("Canonical refresh is unavailable.");acceptCanonical(result);return Array.isArray(result.warnings)?result.warnings as string[]:[];};
@@ -108,9 +108,9 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     setCalendarEventStatus:(eventId,status)=>save(s=>({...s,calendarEvents:s.calendarEvents.map(e=>e.id===eventId?{...e,status}:e)})),
     deleteEventBrief:async(eventId)=>lifecycle(eventId,{action:"DELETE_DRAFT"}),
     archiveEventBrief:async(eventId,reason,otherReason)=>lifecycle(eventId,{action:"ARCHIVE",reason,otherReason}),
-    saveActivityRecurrence:async(row)=>{let result={created:0,updated:0,archived:0};await commit(s=>{const next=saveRecurringSeries(s,row);result={created:next.created,updated:next.updated,archived:next.archived};return next.state});return result;},
-    refreshActivityRecurrence:async(seriesId)=>{let result={created:0,updated:0,archived:0};await commit(s=>{const next=generateRecurringActivities(s,seriesId);result={created:next.created,updated:next.updated,archived:next.archived};return next.state});return result;},
-    upgradeActivityRecurrence:async(seriesId,standardId)=>{let result={created:0,updated:0,archived:0};await commit(s=>{const next=upgradeRecurringSeriesStandard(s,seriesId,standardId,user.displayName);result={created:next.created,updated:next.updated,archived:next.archived};return next.state});return result;},
+    saveActivityRecurrence:async(row)=>{let result={created:0,updated:0,archived:0};await commit(s=>{const next=saveRecurringSeries(s,row);result={created:next.created,updated:next.updated,archived:next.archived};return next.state},{optimistic:false});return result;},
+    refreshActivityRecurrence:async(seriesId)=>{let result={created:0,updated:0,archived:0};await commit(s=>{const next=generateRecurringActivities(s,seriesId);result={created:next.created,updated:next.updated,archived:next.archived};return next.state},{optimistic:false});return result;},
+    upgradeActivityRecurrence:async(seriesId,standardId)=>{let result={created:0,updated:0,archived:0};await commit(s=>{const next=upgradeRecurringSeriesStandard(s,seriesId,standardId,user.displayName);result={created:next.created,updated:next.updated,archived:next.archived};return next.state},{optimistic:false});return result;},
     saveEventPlanConfirmed:async(plan,expected,publishOccurrence=false)=>{await commit(s=>{const current=s.eventPlans.find(p=>p.eventId===plan.eventId);if(JSON.stringify(current)!==JSON.stringify(expected))throw new Error("Event plan changed. Reload and review before saving; nothing was overwritten.");return {...s,eventPlans:current?s.eventPlans.map(p=>p.id===current.id?plan:p):[...s.eventPlans,plan],calendarEvents:publishOccurrence?s.calendarEvents.map(e=>e.id===plan.eventId?{...e,status:"PUBLISHED" as const}:e):s.calendarEvents};});},
     saveEventPlan:(plan)=>save(s=>({...s,eventPlans:s.eventPlans.some(x=>x.id===plan.id)?s.eventPlans.map(x=>x.id===plan.id?plan:x):[...s.eventPlans,plan]})),
     setEventPlanStatus:(planId,status)=>save(s=>({...s,eventPlans:s.eventPlans.map(p=>p.id===planId?{...p,status}:p),calendarEvents:s.calendarEvents.map(e=>s.eventPlans.find(p=>p.id===planId)?.eventId===e.id?{...e,status}:e)})),
