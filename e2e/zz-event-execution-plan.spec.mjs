@@ -172,7 +172,7 @@ test('event plan saves shared departmental execution and retains it after refres
  await expect(page.getByRole('status').filter({hasText:'Results saved'})).toBeVisible();
  await page.reload();
  await expect(results.getByLabel('Attendance actual',{exact:true})).toHaveValue('35');
- await expect(spendResult).toContainText('ACTUAL');
+ await expect(spendResult).toContainText('Actual');
  await expect(spendResult).toContainText('$300.00 MXN per participant');
  await expect(attendanceResult.getByLabel('Explanation')).toHaveValue('Rain reduced walk-ins');
  await expect(results.getByLabel('What worked?')).toHaveValue('Synthetic observation');
