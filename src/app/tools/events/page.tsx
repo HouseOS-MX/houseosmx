@@ -7,6 +7,7 @@ import {hasPermission} from "@/config/access/permissions";
 import {EventExecutionPlan,EventPlanningTargets} from '@/components/EventExecutionPlan';
 import {Wave2EventControlsBridge} from '@/components/Wave2EventControlsBridge';
 import {executionPlanError} from '@/domain/event-execution-plan';
+import {AVERAGE_GUEST_SPEND_CHANGE_NOTE,averageGuestSpendDefinition} from '@/domain/event-average-guest-spend';
 import {eventActionKey} from '@/domain/event-action-readiness';
 import {activityBriefFields,activityPlanningMeasures,EVENT_BRIEF_SECTION_ORDER,occurrenceMeasures,planBriefFields} from '@/domain/event-brief';
 import {EVENT_BRIEF_ARCHIVE_REASONS,eventBriefDeleteAssessment} from "@/domain/event-brief-cleanup";
@@ -80,6 +81,7 @@ export default function EventBuilder(){
    if(standalone&&!basics.title.trim())throw new Error("Enter an Activity title before saving the Standard.");
    if(standalone&&authoredStandardId&&!effectiveStandard)throw new Error("Saved Activity Standard is unavailable. Reload before saving; no new Standard was created.");
    const standard:StandardTemplateDefinition=expected?{...expected,status,title:(basics.title||event?.title)+" Activity Standard",owner:basics.owner||expected.owner,intent:draft.intention,activityDefinition:makeDefinition()}:{id:standalone?"std-activity-"+activityKey(basics.title)+"-"+crypto.randomUUID():"std-activity-"+activityKey(event?.title||basics.title)+"-"+Date.now(),title:(basics.title||event?.title)+" Activity Standard",area:"Activities",version:Math.max(0,...standardsForActivity.map(row=>row.version))+1,status,owner:basics.owner||event?.owner||"Activities",intent:draft.intention,criteria:[],evidence:"Occurrence execution + verification + activity results",verifier:"Management",frequency:"Every occurrence",failureResponse:"Do not vary the occurrence silently. Revise and publish a new Activity Standard before changing the operating definition.",changeNote:standardsForActivity.length?"Revised standardized activity definition":"Initial standardized activity definition",activityDefinition:makeDefinition()};
+   if(standard.activityDefinition?.successMeasures?.some(measure=>measure.metric==='averageGuestSpend'&&averageGuestSpendDefinition(measure)!==averageGuestSpendDefinition(expected?.activityDefinition?.successMeasures?.find(row=>row.id===measure.id)||{id:'',name:'',unit:'',explanation:''})))standard.changeNote=`${standard.changeNote} ${AVERAGE_GUEST_SPEND_CHANGE_NOTE}`;
    await saveStandardConfirmed(standard,expected||undefined);
    if(standalone){
     setAuthoredStandardId(standard.id);
