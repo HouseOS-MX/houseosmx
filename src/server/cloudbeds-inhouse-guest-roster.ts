@@ -148,3 +148,59 @@ export async function getCloudbedsInHouseGuestRoster(fallbackGuests:GuestSignal[
  const populationComplete=(source==="getGuestsByFilter"||identitySource==='CURRENT_RESERVATION_GUEST_LISTS')&&(expectedGuests===undefined||dob.guests.length===expectedGuests)&&dob.guests.every(guest=>guest.guestName!=='Guest'&&Boolean(guest.guestID));
  return{guests:dob.guests,evidence:dob.evidence,populationComplete,departedGuestKeys,diagnostics:{source,identitySource,rosterRows:roster.length,fallbackRows:fallback.length,mergedRows:dob.guests.length,dob:dob.diagnostics}};
 }
+
+export type CurrentRosterGap={reservationID:string;pmsGuests:number;identifiedGuests:number};
+type RosterSourceIdentity={path:string;mapKey:string|null;guestID:string|null;sourceId:string|null;guestName:string|null;reservationID:string|null;status:string|null;fields:string[]};
+
+/** Evidence only: retain dictionary keys and source membership without applying
+ * the roster parser or exposing DOB, contacts, documents, notes, or credentials. */
+export function rosterSourceIdentities(payload:unknown):RosterSourceIdentity[]{
+ const output:RosterSourceIdentity[]=[];let visited=0;
+ const walk=(value:unknown,path:string,depth:number,mapKey:string|null=null)=>{
+  if(depth>8||++visited>10_000)throw new Error('Roster source structure exceeds the audit safety bound.');
+  if(Array.isArray(value)){value.forEach((item,index)=>walk(item,`${path}[${index}]`,depth+1));return;}
+  const row=rec(value);if(!row)return;
+  const name=guestName(row),id=str(row,['guestID','guestId']);
+  if(id||name!=='Guest')output.push({path,mapKey,guestID:id,sourceId:str(row,['id']),guestName:name==='Guest'?null:name,reservationID:str(row,['reservationID','reservationId']),status:str(row,['status','guestStatus','reservationStatus']),fields:Object.keys(row).sort()});
+  // Traverse only source containers that may carry reservation/guest identities.
+  for(const key of ['data','reservations','reservation','guests','items','guestList','guest','primaryGuest','guestDetails','rooms','assigned','unassigned']){
+   const child=row[key];if(!child||typeof child!=='object')continue;
+   const dictionary=rec(child);
+   if(['guestList','guests'].includes(key)&&dictionary&&!str(dictionary,['guestID','guestId','guestName','guestFirstName','firstName'])){
+    for(const [entry,item] of Object.entries(dictionary))if(rec(item))walk(item,`${path}.${key}[${entry}]`,depth+1,entry);
+   }else walk(child,`${path}.${key}`,depth+1);
+  }
+ };
+ walk(payload,'$',0);return output;
+}
+
+/** Uses the same Cloudbeds requests as the current-roster path. GET only; no
+ * canonical refresh, DOB enrichment, operational action, or persistence. */
+export async function getCloudbedsCurrentRosterAudit(gaps:CurrentRosterGap[]){
+ if(gaps.length>5||new Set(gaps.map(gap=>gap.reservationID)).size!==gaps.length||gaps.some(gap=>!gap.reservationID||gap.pmsGuests<=gap.identifiedGuests))throw new Error('Roster audit requires at most five distinct current reservation gaps.');
+ const readPages=async(endpoint:'getGuestsByFilter'|'getReservations',params:Record<string,string|number|boolean>,limit:number)=>{
+  const found:Row[]=[];const pages:Array<{pageNumber:number;rows:number;rootFields:string[]}>=[];
+  for(let pageNumber=1;pageNumber<=limit;pageNumber++){
+   const payload=await request(endpoint,{...params,pageNumber,pageSize:100}),root=rec(payload);
+   if(root?.success===false)throw new Error(`Cloudbeds ${endpoint} reported source failure.`);
+   const batch=listRows(payload);found.push(...batch);pages.push({pageNumber,rows:batch.length,rootFields:Object.keys(root??{}).sort()});
+   if(batch.length<100)return{rows:found,pages};
+  }
+  throw new Error(`Cloudbeds ${endpoint} audit pagination did not complete.`);
+ };
+ const [filter,reservations]=await Promise.all([
+  readPages('getGuestsByFilter',{propertyIDs:PROPERTY_ID,status:'in_house'},5),
+  readPages('getReservations',{propertyID:PROPERTY_ID,status:'checked_in',includeGuestsDetails:true,includeAllRooms:true},10),
+ ]);
+ const audits=await Promise.all(gaps.map(async gap=>{
+  const matches=reservations.rows.filter(row=>str(row,['reservationID','reservationId'])===gap.reservationID);
+  const filtered=filter.rows.filter(row=>str(row,['reservationID','reservationId'])===gap.reservationID);
+  let detail:unknown=null,detailStatus:'READ'|'UNAVAILABLE'='READ';
+  try{detail=await request('getReservation',{propertyID:PROPERTY_ID,reservationID:gap.reservationID,includeGuestRequirements:false});if(rec(detail)?.success===false)detailStatus='UNAVAILABLE';}catch{detailStatus='UNAVAILABLE';}
+  const detailIdentities=detailStatus==='READ'?rosterSourceIdentities(detail):[],reservationIdentities=rosterSourceIdentities(matches);
+  const guestIDs=new Set([...detailIdentities,...reservationIdentities].flatMap(row=>[row.guestID,row.mapKey].filter((id):id is string=>Boolean(id))));
+  const relatedMemberships=filter.rows.filter(row=>str(row,['reservationID','reservationId'])!==gap.reservationID&&guestIDs.has(str(row,['guestID','guestId','id'])??''));
+  return{...gap,getGuestsByFilter:{status:'READ' as const,identities:rosterSourceIdentities(filtered),sameGuestOtherMemberships:rosterSourceIdentities(relatedMemberships)},getReservations:{status:'READ' as const,identities:reservationIdentities,reservations:matches.map(row=>({status:str(row,['status','reservationStatus']),fields:Object.keys(row).sort(),counts:Object.fromEntries(['numberOfGuests','guestCount','guestsCount','totalGuests','adults','children','adultCount','childrenCount','numberOfAdults','numberOfChildren'].filter(key=>typeof row[key]==='number'||typeof row[key]==='string'&&/^\d+$/.test(String(row[key]))).map(key=>[key,row[key]]))}))},getReservation:{status:detailStatus,identities:detailIdentities,rootFields:Object.keys(rec(detail)??{}).sort()}};
+ }));
+ return{ok:true,mode:'READ_ONLY',propertyID:PROPERTY_ID,asOf:new Date().toISOString(),pagination:{getGuestsByFilter:filter.pages,getReservations:reservations.pages},reservations:audits,guarantees:{providerWrites:false,houseOsWrites:false,rosterBehaviorChanged:false,dateOfBirthExposed:false,contactDataExposed:false,credentialsExposed:false,rawProviderPayloadExposed:false}};
+}
