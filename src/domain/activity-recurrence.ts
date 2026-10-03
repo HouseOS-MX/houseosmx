@@ -8,7 +8,7 @@ const dateAtNoon=(date:string)=>new Date(`${date}T12:00:00Z`);
 const addDays=(date:string,days:number)=>{const value=dateAtNoon(date);value.setUTCDate(value.getUTCDate()+days);return value.toISOString().slice(0,10);};
 const validDate=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(dateAtNoon(value).getTime());
 const safeId=(value:string)=>value.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
-const occurrenceId=(seriesId:string,date:string)=>`ACT-${safeId(seriesId)}-${date}`;
+export const occurrenceId=(seriesId:string,date:string)=>`ACT-${safeId(seriesId)}-${date}`;
 
 export type RecurrenceClock={date:string;time:string;iso:string};
 export type RecurrenceResult={state:ToolsState;created:number;updated:number;archived:number};
@@ -50,14 +50,16 @@ function eventStarted(event:CalendarEvent,clock:RecurrenceClock){
   return event.date<clock.date||event.date===clock.date&&(event.start||"00:00")<=clock.time;
 }
 
-function planFromStandard(eventId:string,standard:StandardTemplateDefinition,existing?:EventPlan):EventPlan{
+export function recurringPlanFromStandard(eventId:string,standard:StandardTemplateDefinition,existing?:EventPlan):EventPlan{
   const definition=standard.activityDefinition!;
   const oldWork=existing?.departmentWork||[];
-  const departmentWork:EventDepartmentWork[]=definition.departmentWork.map((row,index)=>{const sourceActionId=eventActionKey(row),prior=oldWork.find(item=>eventActionKey(item)===sourceActionId)||oldWork.find(item=>!item.sourceActionId&&item.department===row.department&&item.task===row.task);return{...row,id:prior?.id||`work-${eventId}-${index}-${safeId(row.task)}`,sourceActionId,status:prior?.status||"OPEN"};});
+  const departmentWork:EventDepartmentWork[]=definition.departmentWork.map((row,index)=>{const sourceActionId=eventActionKey(row),prior=oldWork.find(item=>eventActionKey(item)===sourceActionId)||oldWork.find(item=>!item.sourceActionId&&item.department===row.department&&item.task===row.task);const {observation:_observation,observedAt:_observedAt,observedBy:_observedBy,blockedReason:_blockedReason,...planning}=row;return{...planning,id:prior?.id||`work-${eventId}-${index}-${safeId(row.task)}`,sourceActionId,status:prior?.status||"OPEN",...(prior?{observation:prior.observation,observedAt:prior.observedAt,observedBy:prior.observedBy,blockedReason:prior.blockedReason}:{})};});
+  const actionIds=new Map(definition.departmentWork.flatMap((row,index)=>[[row.id,departmentWork[index].id],[eventActionKey(row),departmentWork[index].id]]));
+  for(const row of departmentWork)if(row.dependencyIds)row.dependencyIds=row.dependencyIds.map(id=>actionIds.get(id)||id);
   return{id:existing?.id||`plan-${eventId}`,eventId,status:"PUBLISHED",intention:definition.intention,guestPromise:definition.guestPromise,propertyExpression:definition.propertyExpression||"",experienceStandards:[...(definition.experienceStandards||[])],antiStandards:[...(definition.antiStandards||[])],decisionRules:[...(definition.decisionRules||[])],successMeasures:occurrenceMeasures(definition,existing),dependencies:[...definition.dependencies],contingencies:[...definition.contingencies],contentCapture:[...definition.contentCapture],closeConditions:[...definition.closeConditions],notes:definition.notes,departmentWork,performance:{capacity:definition.capacity,ticketPrice:definition.ticketPrice,...(existing?.performance||{})},debrief:existing?.debrief,activityStandardId:standard.id,activityStandardVersion:standard.version};
 }
 
-function eventFromStandard(series:ActivityRecurrenceSeries,date:string,standard:StandardTemplateDefinition,existing?:CalendarEvent):CalendarEvent{
+export function recurringEventFromStandard(series:ActivityRecurrenceSeries,date:string,standard:StandardTemplateDefinition,existing?:CalendarEvent):CalendarEvent{
   const definition=standard.activityDefinition!;
   return{...(existing||{}),id:existing?.id||occurrenceId(series.id,date),title:definition.title,type:"ACTIVITY",date,start:definition.start,end:definition.end,location:definition.location,owner:definition.owner,status:"PUBLISHED",guestFacing:true,expectedAttendance:definition.expectedAttendance,promise:definition.guestPromise,activityStandardId:standard.id,activityStandardVersion:standard.version,recurrenceSeriesId:series.id,recurrenceDate:date,recurrenceOverride:false};
 }
@@ -73,12 +75,21 @@ export function generateRecurringActivities(state:ToolsState,seriesId:string,clo
   for(let index=0;index<events.length;index++){
     const event=events[index];
     if(event.recurrenceSeriesId!==series.id||eventStarted(event,clock)||event.recurrenceOverride)continue;
-    if(!desired.has(event.recurrenceDate||event.date)&&event.status!=="ARCHIVED"){events[index]={...event,status:"ARCHIVED"};archived++;}
+    if(!desired.has(event.recurrenceDate||event.date)&&event.status!=="ARCHIVED"){events[index]={...event,status:"ARCHIVED",recurrenceArchived:true};archived++;}
   }
   for(const date of dates){
     const found=events.find(row=>row.recurrenceSeriesId===series.id&&(row.recurrenceDate||row.date)===date);
-    if(found)continue;
-    const event=eventFromStandard(series,date,standard);events.push(event);plans.push(planFromStandard(event.id,standard));created++;
+    if(found){if(found.status==="ARCHIVED"&&found.recurrenceArchived&&!found.recurrenceOverride&&!eventStarted(found,clock)){events[events.indexOf(found)]={...found,status:"PUBLISHED",recurrenceArchived:false};updated++;}continue;}
+    const event=recurringEventFromStandard(series,date,standard);
+    if(events.some(row=>row.id===event.id))throw new Error("Recurring occurrence identity conflicts with an existing calendar object. Nothing was saved.");
+    events.push(event);plans.push(recurringPlanFromStandard(event.id,standard));created++;
+  }
+  // Recover missing backing plans from each occurrence's own pinned version, including history.
+  for(const event of events){
+    if(event.recurrenceSeriesId!==series.id||event.status==="ARCHIVED"||event.recurrenceOverride||plans.some(row=>row.eventId===event.id))continue;
+    const pinned=state.standards.find(row=>row.id===event.activityStandardId&&row.version===event.activityStandardVersion&&row.status==="PUBLISHED"&&row.activityDefinition?.activityKey===series.activityKey);
+    if(!pinned)throw new Error("The occurrence's pinned Activity Standard is unavailable; its Event Plan cannot be recovered.");
+    plans.push(recurringPlanFromStandard(event.id,pinned));updated++;
   }
   const nextSeries={...series,generatedThrough:through,updatedAt:clock.iso};
   return{state:{...state,calendarEvents:events,eventPlans:plans,activityRecurrenceSeries:(state.activityRecurrenceSeries||[]).map(row=>row.id===series.id?nextSeries:row)},created,updated,archived};
@@ -101,7 +112,7 @@ export function upgradeRecurringSeriesStandard(state:ToolsState,seriesId:string,
   const plans=[...state.eventPlans];
   const events=state.calendarEvents.map(event=>{
     if(event.recurrenceSeriesId!==seriesId||eventStarted(event,clock)||event.status==="ARCHIVED"||event.recurrenceOverride)return event;
-    const next=eventFromStandard(nextSeries,event.recurrenceDate||event.date,target,event);const planIndex=plans.findIndex(row=>row.eventId===event.id);const plan=planFromStandard(event.id,target,planIndex>=0?plans[planIndex]:undefined);if(planIndex>=0)plans[planIndex]=plan;else plans.push(plan);updated++;return next;
+    const next=recurringEventFromStandard(nextSeries,event.recurrenceDate||event.date,target,event);const planIndex=plans.findIndex(row=>row.eventId===event.id);const plan=recurringPlanFromStandard(event.id,target,planIndex>=0?plans[planIndex]:undefined);if(planIndex>=0)plans[planIndex]=plan;else plans.push(plan);updated++;return next;
   });
   const base={...state,calendarEvents:events,eventPlans:plans,activityRecurrenceSeries:(state.activityRecurrenceSeries||[]).map(row=>row.id===seriesId?nextSeries:row)};
   const generated=generateRecurringActivities(base,seriesId,clock);
