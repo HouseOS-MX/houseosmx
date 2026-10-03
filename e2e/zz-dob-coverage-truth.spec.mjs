@@ -20,12 +20,12 @@ test('Partial DOB coverage agrees across cake and detail, converges 103 to 102 a
  await page.route('**/api/integrations/cloudbeds/guest-intelligence*',route=>route.fulfill({json:{ok:true,guestDataCoverage:value,birthdays:[],upcomingBirthdays:[]}}));
  await page.route('**/api/integrations/cloudbeds/dob-missing',route=>{reads++;return route.fulfill({json:detail(value)});});
  await page.goto('/operations/overview');const cake=page.locator('[data-houseos-dob-cake]');
- await expect(cake).toContainText('86/103 DOBs');await expect(cake).toContainText('83% of in-house guests');await expect(cake).toContainText('17 missing');await expect(cake).not.toContainText(/PARTIAL|unresolved|identified|proven|SOURCE/i);
+ await expect(cake).toContainText('86/103 DOBs');await expect(cake).toContainText('83% of in-house guests');await expect(cake).toContainText('17 not captured');await expect(cake).not.toContainText(/PARTIAL|unresolved|identified|proven|SOURCE/i);
  await cake.click();const dialog=page.getByRole('dialog',{name:'DOB data gaps'});
- await expect(dialog).toContainText('86/103');await expect(dialog).toContainText('Missing DOBs');await expect(dialog.getByText(/^Synthetic current guest/)).toHaveCount(17);
+ await expect(dialog).toContainText('86/103');await expect(dialog).toContainText('DOBs not captured');await expect(dialog.getByText(/^Synthetic current guest/)).toHaveCount(17);
  value=coverage(102,false,'2026-10-03T13:01:00Z');
  await dialog.getByRole('button',{name:'Refresh DOB details'}).click();
- await expect(dialog).toContainText('86/102');await expect(dialog.getByText(/^Synthetic current guest/)).toHaveCount(16);await expect(cake).toContainText('86/102 DOBs');await expect(cake).toContainText('16 missing');expect(reads).toBe(2);
+ await expect(dialog).toContainText('86/102');await expect(dialog.getByText(/^Synthetic current guest/)).toHaveCount(16);await expect(cake).toContainText('86/102 DOBs');await expect(cake).toContainText('16 not captured');expect(reads).toBe(2);
  await dialog.getByRole('button',{name:'Close DOB data gaps'}).click();await page.reload();await expect(cake).toContainText('86/102 DOBs');await cake.click();await expect(dialog).toContainText('86/102');await expect(dialog.getByText(/^Synthetic current guest/)).toHaveCount(16);
 });
 
@@ -34,17 +34,17 @@ test('Complete same-population coverage permits exact math and rejects an older 
  await page.route('**/api/integrations/cloudbeds/guest-intelligence*',route=>route.fulfill({json:{ok:true,guestDataCoverage:value,birthdays:[],upcomingBirthdays:[]}}));
  await page.route('**/api/integrations/cloudbeds/dob-missing',route=>route.fulfill({json:response}));
  await page.goto('/operations/overview');const cake=page.locator('[data-houseos-dob-cake]');
- await expect(cake).toContainText('101/102 DOBs');await expect(cake).toContainText('99%');await expect(cake).toContainText('1 missing');await cake.click();const dialog=page.getByRole('dialog',{name:'DOB data gaps'});
+ await expect(cake).toContainText('101/102 DOBs');await expect(cake).toContainText('99%');await expect(cake).toContainText('1 not captured');await cake.click();const dialog=page.getByRole('dialog',{name:'DOB data gaps'});
  await expect(dialog).toContainText('101/102');await expect(dialog).toContainText('99% DOB capture rate');
  response=detail(coverage(103,false,'2026-10-03T13:00:00Z'));await dialog.getByRole('button',{name:'Refresh DOB details'}).click();
  await expect(dialog).toContainText('Current DOB truth changed while reading');await expect(cake).toContainText('101/102 DOBs');
  response=detail(value);await dialog.getByRole('button',{name:'Refresh DOB details'}).click();await expect(dialog).toContainText('101/102');await expect(dialog).not.toContainText('changed while reading');
 });
 
-test('An unreconciled named roster blocks DOB arithmetic and click-through without diagnostic KPI semantics',async({page})=>{
- await owner(page);const value=coverage();value.populationComplete=false;value.dobCoverageStatus='PARTIAL';value.dobUnknown=null;value.dobCoverage={...value.dobCoverage,populationComplete:false,dobCoverageStatus:'PARTIAL',dobUnknown:null};
+test('Unavailable current PMS population blocks DOB arithmetic and click-through',async({page})=>{
+ await owner(page);const value=coverage();value.populationAvailable=false;value.populationComplete=false;value.dobCoverageStatus='UNAVAILABLE';value.dobUnknown=null;value.dobCoverage={...value.dobCoverage,populationAvailable:false,populationComplete:false,dobCoverageStatus:'UNAVAILABLE',dobUnknown:null,coveragePct:null};
  await page.route('**/api/integrations/cloudbeds/guest-intelligence*',route=>route.fulfill({json:{ok:true,guestDataCoverage:value,birthdays:[],upcomingBirthdays:[]}}));
- await page.route('**/api/integrations/cloudbeds/dob-missing',route=>route.fulfill({status:502,json:{ok:false,error:'Current in-house roster could not be reconciled. Missing guest list unavailable.'}}));
+ await page.route('**/api/integrations/cloudbeds/dob-missing',route=>route.fulfill({status:502,json:{ok:false,error:'Authoritative current in-house PMS population unavailable.'}}));
  await page.goto('/operations/overview');const cake=page.locator('[data-houseos-dob-cake]');await expect(cake).toContainText('DOB UNAVAILABLE');await expect(cake).not.toContainText(/PARTIAL|unresolved|identified|proven|SOURCE|%|\d+ missing/i);
- await cake.click();const dialog=page.getByRole('dialog',{name:'DOB data gaps'});await expect(dialog).toContainText('roster could not be reconciled');await expect(dialog.getByText('DOB MISSING',{exact:true})).toHaveCount(0);
+ await cake.click();const dialog=page.getByRole('dialog',{name:'DOB data gaps'});await expect(dialog).toContainText('PMS population unavailable');await expect(dialog.getByText('DOB MISSING',{exact:true})).toHaveCount(0);
 });
