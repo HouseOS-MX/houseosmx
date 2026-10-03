@@ -1,5 +1,7 @@
 import {describe,expect,it} from "vitest";
-import {cloudbedsReconciliationTitle,projectDailyBriefExceptions} from "@/domain/daily-brief-exceptions";
+import {cloudbedsReconciliationTitle,projectDailyBriefExceptions,selectDailyBriefExceptions} from "@/domain/daily-brief-exceptions";
+import {applyCaseTransition} from "@/domain/guest-case-lifecycle";
+import type {GuestCase} from "@/domain/types";
 import type {CloudbedsWorkItem} from "@/domain/cloudbeds-work";
 import {currentRequirementProjection} from "@/domain/current-requirement-projection";
 import type {Requirement} from "@/domain/requirement";
@@ -10,6 +12,40 @@ const signal=(patch:Record<string,unknown>={})=>({id:"signal-1",title:"Current s
 const requirement=(patch:Partial<Requirement>={}):Requirement=>({id:"req-1",key:"req-1",propertyId:"8335835769864192",source:"CLOUDBEDS",sourceRef:"departure-reconcile-1",subjectType:"ROOM",subjectId:"bed-10-2",observation:"Current occupant state unresolved",requiredOutcome:"Confirm occupant",priority:"HIGH",status:"OPEN",ownerFunction:"Front Desk",policy:{source:"PUBLISHED_STANDARD",evidencePolicy:[],verificationPolicy:"INDEPENDENT",independentVerification:true,deadlinePolicy:"SOURCE",escalationPolicy:[]},evidenceIds:[],createdAt:"2026-09-24T10:00:00Z",updatedAt:"2026-09-24T10:00:00Z",...patch});
 
 describe("Daily Brief actionable exception truth",()=>{
+ it.each(["historical","overdue","yesterday","today","unresolved","recent"])("excludes %s Room Move Turnover without a replacement count",label=>{
+  const controls=[control({id:label,observation:"Room move turnover · Synthetic guest · Assignment moved",priority:"CRITICAL",escalation:{level:"CRITICAL"}})];
+  const before=JSON.stringify(controls);
+  expect(projectDailyBriefExceptions({signals:[],controls,cloudbedsWork:[]})).toEqual([]);
+  expect(JSON.stringify(controls)).toBe(before);
+ });
+ it("preserves each Occupancy Threshold verbatim, No-show, conflicting occupancy and unrelated exceptions",()=>{
+  const thresholds=[
+   signal({id:"threshold-5",title:"Occupancy Threshold · 2026-10-05",summary:"2026-10-05 · 65/116 physical units · 56.03% · BELOW_THRESHOLD."}),
+   signal({id:"threshold-4",title:"Occupancy Threshold · 2026-10-04",summary:"2026-10-04 · 75/116 physical units · 64.66% · BELOW_THRESHOLD."}),
+   signal({id:"threshold-6",title:"Occupancy Threshold · 2026-10-06",summary:"2026-10-06 · 58/116 physical units · 50% · BELOW_THRESHOLD."}),
+  ];
+  const input={signals:thresholds,controls:[control({observation:"No-show · Synthetic guest · Source status unchanged"}),control({id:"other",observation:"Guest follow-up unresolved"})],cloudbedsWork:[work({readinessReason:"OCCUPANCY_CONFLICT"})]};
+  const expected=projectDailyBriefExceptions(input);
+  const withMove=projectDailyBriefExceptions({...input,controls:[...input.controls,control({id:"move",observation:"Room move turnover · Another guest · Assignment moved"})]});
+  expect(withMove).toEqual(expected);
+  expect(withMove).toHaveLength(6);
+  expect(withMove.slice(0,3).map(({title,summary})=>({title,summary}))).toEqual(thresholds.map(({title,summary})=>({title,summary})));
+  expect(withMove.some(row=>row.title.startsWith("No-show · "))).toBe(true);
+  expect(withMove.some(row=>row.title.startsWith("Conflicting current occupancy · "))).toBe(true);
+ });
+ it("selects the exact category rather than words in another exception's guest or detail",()=>{
+  const retained={title:"No-show · Room move turnover · Detail mentions Room move turnover"};
+  expect(selectDailyBriefExceptions([retained,{title:"Room Move Turnover · Synthetic guest"},{title:"Room move turnover"}])).toEqual([retained]);
+ });
+ it("leaves Room Move Turnover canonical records actionable through their normal lifecycle",()=>{
+  const guest:GuestCase={id:"synthetic-move",time:"2026-10-02T13:00:00Z",guest:"Synthetic guest",category:"Room move turnover",severity:"high",detail:"Assignment moved",guestOwner:"Front Desk",opsOwner:"Cleaning",status:"OPEN",blockedUnitIds:["synthetic-unit"]};
+  const before=JSON.stringify(guest);
+  expect(projectDailyBriefExceptions({signals:[],controls:[control({observation:`${guest.category} · ${guest.guest} · ${guest.detail}`})],cloudbedsWork:[]})).toEqual([]);
+  expect(JSON.stringify(guest)).toBe(before);
+  const progressed=applyCaseTransition(guest,{type:"START_CARE"},{operationId:"start-care",expectedVersion:0},{id:"synthetic-operator",displayName:"Synthetic operator"},"2026-10-02T14:00:00Z");
+  expect(progressed).toMatchObject({id:guest.id,category:guest.category,status:"RECOVERY_IN_PROGRESS",opsOwner:"Cleaning",blockedUnitIds:guest.blockedUnitIds});
+  expect(progressed.lifecycleVersion).toBe(1);
+ });
  it("labels only genuinely unmapped work as unmapped",()=>{
   expect(cloudbedsReconciliationTitle(work({mappingConfidence:"UNMAPPED",houseRoomId:null}))).toBe("Unmapped Cloudbeds unit · 10 - bed 2");
   expect(cloudbedsReconciliationTitle(work())).toBe("Current occupant state unresolved · 10 · Room 10 · Bed 2");
