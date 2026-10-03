@@ -3,8 +3,9 @@ import type {StoredUser} from "@/server/house-store";
 import {executionPlanError} from '@/domain/event-execution-plan';
 import type {EventPlan,RosterPerson,ScheduleAssignment,StandardTemplateDefinition,ToolsState} from '@/domain/tools';
 import {averageGuestSpendOccurrenceDenial,averageGuestSpendStandardDenial} from './event-average-guest-spend-governance';
+import {activityDefinitionFromEvent} from '@/domain/event-to-activity';
 import {monday,validateScheduleCandidate,validateScheduleWeek,weekStartForDate} from '@/domain/schedule-roster';
-import {recurrenceError} from '@/domain/activity-recurrence';
+import {occurrenceId,recurrenceError,recurringEventFromStandard,recurringPlanFromStandard} from '@/domain/activity-recurrence';
 import {scheduleTemplateDenial} from './schedule-template-authorization';
 import {scheduleResponsibilityDenial} from './schedule-responsibility-authorization';
 import {scheduleCoverageForWeek,schedulePropertyId,templateEqual,type ScheduleTemplateWeek} from '@/domain/schedule-templates';
@@ -63,11 +64,32 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
    if(rows.some(row=>{const p=prior.find(p=>p.id===row.id);return !p||["personId","person","personName"].some(field=>!equal(p[field],row[field]));})){const no=need("SHIFT_ASSIGN");if(no)return no;}
   }
   if(["calendarEvents","eventPlans"].includes(key)&&rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("EVENT_PUBLISH");if(no)return no;}
-  if(key==='eventPlans')for(const row of rows){const priorRow=prior.find(p=>p.id===row.id);if(equal(priorRow,row))continue;try{const plan=row as unknown as EventPlan,previous=priorRow as unknown as EventPlan|undefined,invalid=executionPlanError(plan,previous)||averageGuestSpendOccurrenceDenial(plan,previous,next as unknown as ToolsState,undefined,old as unknown as ToolsState);if(invalid)return invalid;}catch{return 'Invalid event execution plan. Nothing was saved.';}}
+  if(key==='eventPlans')for(const row of rows){const priorRow=prior.find(p=>p.id===row.id);if(equal(priorRow,row))continue;try{const plan=row as unknown as EventPlan,previous=priorRow as unknown as EventPlan|undefined;const inherited=canonicalRecurringPlan(old,next,plan,previous);const invalid=executionPlanError(plan,inherited||previous)||averageGuestSpendOccurrenceDenial(plan,previous,next as unknown as ToolsState,undefined,old as unknown as ToolsState);if(invalid)return invalid;}catch{return 'Invalid event execution plan. Nothing was saved.';}}
+  if(key==='standards')for(const row of rows){
+   const previous=prior.find(item=>item.id===row.id);if(equal(previous,row))continue;
+   const source=object(object(row.activityDefinition).sourceEvent),previousSource=object(object(previous?.activityDefinition).sourceEvent);
+   if(previous&&Object.keys(previousSource).length&&!equal(previousSource,source))return 'Activity Standard source Event linkage cannot be changed or removed.';
+   if(!Object.keys(source).length||previous&&equal(previousSource,source))continue;
+   try{
+    const sourceState={calendarEvents:old.calendarEvents,eventPlans:old.eventPlans} as Pick<ToolsState,'calendarEvents'|'eventPlans'>;
+    // A revision retains its original provenance even if the historical Event was later archived.
+    const familyVersion=prior.find(item=>item.area==='Activities'&&object(item.activityDefinition).activityKey===object(row.activityDefinition).activityKey&&equal(object(object(item.activityDefinition).sourceEvent),source));
+    const canonical=familyVersion?object(object(familyVersion.activityDefinition).sourceEvent):activityDefinitionFromEvent(sourceState,String(source.eventId)).sourceEvent;
+    if(row.area!=='Activities'||!canonical||Object.keys(source).length!==4||Object.entries(canonical).some(([key,value])=>source[key]!==value))return 'Activity Standard must reference the exact saved source Event and brief.';
+    const sourceEvent=(old.calendarEvents as Array<Record<string,unknown>>).find(item=>item.id===source.eventId),sourcePlan=(old.eventPlans as Array<Record<string,unknown>>).find(item=>item.id===source.eventPlanId);
+    if(!sourceEvent||!sourcePlan||!equal(sourceEvent,(next.calendarEvents as Array<Record<string,unknown>>).find(item=>item.id===source.eventId))||!equal(sourcePlan,(next.eventPlans as Array<Record<string,unknown>>).find(item=>item.id===source.eventPlanId)))return 'Recreating an Activity must preserve its source Event and brief unchanged.';
+   }catch{return 'Source Event or saved brief is unavailable. No Activity Standard was created.';}
+  }
   if(key==="standards"&&rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("STANDARD_PUBLISH");if(no)return no;}
   if(key==='standards'&&prior.some(row=>['PUBLISHED','ARCHIVED'].includes(String(row.status))&&(row as unknown as StandardTemplateDefinition).activityDefinition?.successMeasures?.some(measure=>measure.metric==='averageGuestSpend')&&!rows.some(item=>item.id===row.id)))return 'Published Average Guest Spend Standard history cannot be removed.';
   if(key==='standards')for(const row of rows){const previous=prior.find(p=>p.id===row.id);if(equal(previous,row))continue;try{const invalid=averageGuestSpendStandardDenial(row as unknown as StandardTemplateDefinition,previous as unknown as StandardTemplateDefinition|undefined);if(invalid)return invalid;}catch{return 'Invalid Average Guest Spend Standard definition. Nothing was saved.';}}
   if(key==="trainingProgress"&&rows.some(row=>row.status==="CERTIFIED"&&!equal(prior.find(p=>p.personId===row.personId&&p.programId===row.programId&&p.moduleId===row.moduleId),row))){const no=need("TRAINING_CERTIFY");if(no)return no;}
+ }
+ const recurrenceState=next as unknown as Partial<ToolsState>,previousEvents=(old as unknown as Partial<ToolsState>).calendarEvents||[];
+ for(const event of recurrenceState.calendarEvents||[]){
+  if(!event.recurrenceSeriesId||event.status==='ARCHIVED'||equal(event,previousEvents.find(row=>row.id===event.id)))continue;
+  const series=recurrenceState.activityRecurrenceSeries?.find(row=>row.id===event.recurrenceSeriesId),plan=recurrenceState.eventPlans?.find(row=>row.eventId===event.id);
+  if(!series||event.type!=='ACTIVITY'||event.id!==occurrenceId(series.id,event.recurrenceDate||event.date)||!event.recurrenceDate||!plan||plan.activityStandardId!==event.activityStandardId||plan.activityStandardVersion!==event.activityStandardVersion)return 'A recurring Activity requires its stable occurrence identity and matching canonical Event Plan.';
  }
  // Publication metadata is a mutation path too: validate stored, unchanged rows.
  const scheduleRows=(Array.isArray(next.scheduleAssignments)?next.scheduleAssignments:[]) as ScheduleAssignment[];
@@ -88,6 +110,21 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
   if((next.scheduleTemplateWeeks as ScheduleTemplateWeek[]|undefined)?.some(snapshot=>snapshot.propertyId===propertyId&&snapshot.weekStart===week&&!snapshot.published))return "Published schedule must freeze its template snapshot.";
  }
  return null;
+}
+
+/** Only an exact derivation from an already persisted published Standard may inherit legacy definitions. */
+function canonicalRecurringPlan(old:Record<string,unknown>,next:Record<string,unknown>,plan:EventPlan,previous?:EventPlan):EventPlan|undefined{
+ const before=old as unknown as Partial<ToolsState>,after=next as unknown as Partial<ToolsState>;
+ const event=after.calendarEvents?.find(row=>row.id===plan.eventId&&row.type==='ACTIVITY'&&row.recurrenceSeriesId&&!row.recurrenceOverride);
+ const series=after.activityRecurrenceSeries?.find(row=>row.id===event?.recurrenceSeriesId);
+ if(!event||!series||event.id!==occurrenceId(series.id,event.recurrenceDate||event.date)||event.recurrenceDate!==event.date)return;
+ const standard=before.standards?.find(row=>row.id===event.activityStandardId&&row.version===event.activityStandardVersion&&row.status==='PUBLISHED'&&row.activityDefinition?.activityKey===series.activityKey);
+ if(!standard||plan.activityStandardId!==standard.id||plan.activityStandardVersion!==standard.version)return;
+ const oldEvent=before.calendarEvents?.find(row=>row.id===event.id);
+ const expectedEvent={...recurringEventFromStandard(series,event.date,standard,oldEvent),recurrenceArchived:event.recurrenceArchived};
+ if(!equal(event,oldEvent)&&(!equal(event,expectedEvent)||series.activityStandardId!==standard.id||series.activityStandardVersion!==standard.version))return;
+ const inherited=recurringPlanFromStandard(event.id,standard,previous);
+ return equal(plan,inherited)?inherited:undefined;
 }
 
 function maintenanceDenial(old:Record<string,unknown>,next:Record<string,unknown>,need:(p:Permission)=>string|null,actor:Pick<StoredUser,"id"|"displayName"|"userCode">){

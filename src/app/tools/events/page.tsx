@@ -11,10 +11,11 @@ import {AVERAGE_GUEST_SPEND_CHANGE_NOTE,averageGuestSpendDefinition} from '@/dom
 import {eventActionKey} from '@/domain/event-action-readiness';
 import {activityBriefFields,activityPlanningMeasures,EVENT_BRIEF_SECTION_ORDER,occurrenceMeasures,planBriefFields} from '@/domain/event-brief';
 import {EVENT_BRIEF_ARCHIVE_REASONS,eventBriefDeleteAssessment} from "@/domain/event-brief-cleanup";
+import {activityDefinitionFromEvent,activityDraftFromDefinition} from '@/domain/event-to-activity';
 import {PageHeader} from "@/components/Primitives";
 import {ToolsNav} from "@/components/ToolsNav";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
-import type {ActivityStandardDefinition,EventBriefArchiveReason,EventPlan,StandardTemplateDefinition,ToolStatus} from "@/domain/tools";
+import type {ActivityStandardDefinition,CalendarEvent,EventBriefArchiveReason,EventPlan,StandardTemplateDefinition,ToolStatus} from "@/domain/tools";
 
 const statusClass=(s:ToolStatus)=>s.toLowerCase();
 const lines=(value:string)=>value.split("\n").map(x=>x.trim()).filter(Boolean);
@@ -25,6 +26,7 @@ const cloneWork=(rows:ActivityStandardDefinition["departmentWork"])=>(rows||[]).
 export default function EventBuilder(){
  const query=useSearchParams(),router=useRouter();
  const standalone=query.get("create")==="activity-standard";
+ const sourceEventId=standalone?query.get("sourceEvent")||"":"";
  const [authoredStandardId,setAuthoredStandardId]=useState(query.get("standard")||"");
  const {profile}=useAccessSession();
  const canAuthorStandard=Boolean(profile&&hasPermission(profile,"TOOLS")&&hasPermission(profile,"TOOLS_EVENT_BUILDER")&&hasPermission(profile,"STANDARD_EDIT"));
@@ -34,7 +36,7 @@ export default function EventBuilder(){
  const archivedBriefs=useMemo(()=>state.calendarEvents.filter(e=>Boolean(e.briefArchive)&&(e.type==="EVENT"||e.type==="ACTIVITY"||e.type==="SPECIAL_DATE")),[state.calendarEvents]);
  const [interactive,setInteractive]=useState(false);
  useEffect(()=>setInteractive(true),[]);
- const [eventId,setEventId]=useState(eventChoices[0]?.id||"");
+ const [eventId,setEventId]=useState(query.get('event')||eventChoices[0]?.id||"");
  const event=standalone?undefined:eventChoices.find(e=>e.id===eventId),existing=standalone?undefined:state.eventPlans.find(p=>p.eventId===eventId);
  const empty=(id:string):EventPlan=>({id:`plan-${id||"new"}`,eventId:id,status:"DRAFT",intention:"",guestPromise:eventChoices.find(e=>e.id===id)?.promise||"",propertyExpression:"",experienceStandards:[],antiStandards:[],decisionRules:[],dependencies:[],contingencies:[],contentCapture:[],closeConditions:[],notes:"",performance:{}});
  const pinnedStandard=event?.type==="ACTIVITY"?state.standards.find(row=>row.id===event.activityStandardId||row.id===existing?.activityStandardId):undefined;
@@ -51,6 +53,14 @@ export default function EventBuilder(){
  const isActivity=standalone||event?.type==="ACTIVITY";
  const standardEditable=Boolean(isActivity&&(!publishedStandard||workingStandard));
  const definition=effectiveStandard?.activityDefinition;
+ const sourceSeed=useMemo(()=>{if(!sourceEventId)return null;try{return{definition:activityDefinitionFromEvent(state,sourceEventId),error:''}}catch(error){return{definition:null,error:error instanceof Error?error.message:'Source brief is unavailable.'}}},[sourceEventId,state.calendarEvents,state.eventPlans]);
+ const [loadedSourceId,setLoadedSourceId]=useState('');
+ const [sourceBaseline,setSourceBaseline]=useState<{event:CalendarEvent;plan:EventPlan}|undefined>();
+ useEffect(()=>{
+  if(!sourceSeed?.definition||effectiveStandard||authoredStandardId||loadedSourceId===sourceEventId)return;
+  const definition=sourceSeed.definition;setDraft(activityDraftFromDefinition(definition));setSourceBaseline({event:state.calendarEvents.find(row=>row.id===sourceEventId)!,plan:state.eventPlans.find(row=>row.eventId===sourceEventId)!});
+  setBasics({title:definition.title,start:definition.start,end:definition.end,location:definition.location,owner:definition.owner,expectedAttendance:definition.expectedAttendance,capacity:definition.capacity,ticketPrice:definition.ticketPrice});setLoadedSourceId(sourceEventId);
+ },[sourceSeed,sourceEventId,effectiveStandard,authoredStandardId,loadedSourceId,state.calendarEvents,state.eventPlans]);
 
  useEffect(()=>{
   if(!event&&!effectiveStandard)return;
@@ -69,20 +79,21 @@ export default function EventBuilder(){
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[eventId,effectiveStandard?.id,standalone]);
 
- useEffect(()=>setEventId(current=>eventChoices.some(row=>row.id===current)?current:(eventChoices[0]?.id||"")),[eventChoices]);
+ useEffect(()=>setEventId(current=>eventChoices.some(row=>row.id===current)?current:(eventChoices.some(row=>row.id===query.get('event'))?query.get('event')!:eventChoices[0]?.id||"")),[eventChoices,query]);
  const load=(id:string)=>setEventId(id);
  const saveOccurrence=async(next=draft,publishOccurrence=false)=>{if(saving||standalone)return false;setSaving(true);setSaveError('');setSaveNotice('');try{const error=executionPlanError(next,basePlan);if(error)throw new Error(error);await saveEventPlanConfirmed(next,basePlan,publishOccurrence);setBasePlan(next);setDraft(next);setSaveNotice('Event plan saved to shared state. Find it again in Event Command.');return true;}catch(error){setSaveError(error instanceof Error?error.message:'Save failed. Nothing is confirmed saved.');return false;}finally{setSaving(false)}};
  const publishEventPlan=async()=>{const next={...draft,status:"PUBLISHED" as const};if(await saveOccurrence(next,true))generateMarketingForEvent(next.eventId)};
- const makeDefinition=():ActivityStandardDefinition=>({activityKey:effectiveStandard?.activityDefinition?.activityKey||activityKey(event?.title||basics.title||"activity"),title:basics.title||event?.title||"Activity",start:basics.start||"TBD",end:basics.end||"TBD",location:basics.location||event?.location||"",owner:basics.owner||event?.owner||"Activities",expectedAttendance:basics.expectedAttendance,capacity:basics.capacity,ticketPrice:basics.ticketPrice,intention:draft.intention,guestPromise:draft.guestPromise,...activityBriefFields(draft),successMeasures:activityPlanningMeasures(draft),dependencies:[...draft.dependencies],contingencies:[...draft.contingencies],contentCapture:[...draft.contentCapture],closeConditions:[...draft.closeConditions],departmentWork:(draft.departmentWork||[]).map(row=>({...row,sourceActionId:row.sourceActionId||row.id,status:"OPEN"})),notes:draft.notes});
+ const makeDefinition=():ActivityStandardDefinition=>({sourceEvent:effectiveStandard?.activityDefinition?.sourceEvent||sourceSeed?.definition?.sourceEvent,activityKey:effectiveStandard?.activityDefinition?.activityKey||activityKey(event?.title||basics.title||"activity"),title:basics.title||event?.title||"Activity",start:basics.start||"TBD",end:basics.end||"TBD",location:basics.location||event?.location||"",owner:basics.owner||event?.owner||"Activities",expectedAttendance:basics.expectedAttendance,capacity:basics.capacity,ticketPrice:basics.ticketPrice,intention:draft.intention,guestPromise:draft.guestPromise,...activityBriefFields(draft),successMeasures:activityPlanningMeasures(draft),dependencies:[...draft.dependencies],contingencies:[...draft.contingencies],contentCapture:[...draft.contentCapture],closeConditions:[...draft.closeConditions],departmentWork:(draft.departmentWork||[]).map(row=>({...row,sourceActionId:row.sourceActionId||row.id,status:"OPEN"})),notes:draft.notes});
  const persistActivityStandard=async(status:ToolStatus,expected=workingStandard)=>{
   if(!isActivity||saving||!canAuthorStandard||(status==="PUBLISHED"&&!canPublishStandard))return false;
   setSaving(true);setSaveError("");setSaveNotice("");
   try{
    if(standalone&&!basics.title.trim())throw new Error("Enter an Activity title before saving the Standard.");
+   if(sourceEventId&&!effectiveStandard&&(!sourceSeed?.definition||loadedSourceId!==sourceEventId))throw new Error(sourceSeed?.error||'Source brief has not loaded. No Activity Standard was created.');
    if(standalone&&authoredStandardId&&!effectiveStandard)throw new Error("Saved Activity Standard is unavailable. Reload before saving; no new Standard was created.");
    const standard:StandardTemplateDefinition=expected?{...expected,status,title:(basics.title||event?.title)+" Activity Standard",owner:basics.owner||expected.owner,intent:draft.intention,activityDefinition:makeDefinition()}:{id:standalone?"std-activity-"+activityKey(basics.title)+"-"+crypto.randomUUID():"std-activity-"+activityKey(event?.title||basics.title)+"-"+Date.now(),title:(basics.title||event?.title)+" Activity Standard",area:"Activities",version:Math.max(0,...standardsForActivity.map(row=>row.version))+1,status,owner:basics.owner||event?.owner||"Activities",intent:draft.intention,criteria:[],evidence:"Occurrence execution + verification + activity results",verifier:"Management",frequency:"Every occurrence",failureResponse:"Do not vary the occurrence silently. Revise and publish a new Activity Standard before changing the operating definition.",changeNote:standardsForActivity.length?"Revised standardized activity definition":"Initial standardized activity definition",activityDefinition:makeDefinition()};
    if(standard.activityDefinition?.successMeasures?.some(measure=>measure.metric==='averageGuestSpend'&&averageGuestSpendDefinition(measure)!==averageGuestSpendDefinition(expected?.activityDefinition?.successMeasures?.find(row=>row.id===measure.id)||{id:'',name:'',unit:'',explanation:''})))standard.changeNote=`${standard.changeNote} ${AVERAGE_GUEST_SPEND_CHANGE_NOTE}`;
-   await saveStandardConfirmed(standard,expected||undefined);
+   await saveStandardConfirmed(standard,expected||undefined,!expected&&sourceEventId?sourceBaseline:undefined);
    if(standalone){
     setAuthoredStandardId(standard.id);
     const nextQuery=new URLSearchParams(query.toString());nextQuery.set("standard",standard.id);
@@ -109,14 +120,20 @@ export default function EventBuilder(){
  if(query.get("date"))calendarReturnQuery.set("date",query.get("date")!);
  if(publishedStandard)calendarReturnQuery.set("standard",publishedStandard.id);
  const calendarReturnHref="/tools/calendar?"+calendarReturnQuery+"#calendar-create";
+ const origin=definition?.sourceEvent||sourceSeed?.definition?.sourceEvent;
+ const sourceCopyHref=event?'/tools/events?create=activity-standard&sourceEvent='+encodeURIComponent(event.id)+'&date='+new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()):'';
+ const priorRecreations=state.standards.filter(row=>row.activityDefinition?.sourceEvent?.eventId===(event?.id||sourceEventId));
  return <div className="page tools-page"><PageHeader eyebrow="Tools / 03" title="Activity + Event Builder" right={<>same operating depth · different change authority<br/>activity = standardized · event = bespoke</>}/><ToolsNav/>
   {standalone&&<section className="rule" style={{marginBottom:14}}><strong>CREATE NEW ACTIVITY STANDARD</strong><p>Create the reusable operating model here. Save a draft, review and publish it before scheduling. No Calendar occurrence or recurring series is created by this builder.</p><Link className="btn" href={calendarReturnHref}>RETURN TO HOUSE CALENDAR</Link></section>}
+  {!standalone&&event?.type==='EVENT'&&<section className="rule" style={{marginBottom:14}} aria-label="Recreate Event as Activity"><strong>MAKE THIS A RECURRING ACTIVITY</strong><p>Use the saved brief to create a new governed Activity Standard. The original Event, execution and results stay in history. Save any brief edits first.</p>{canAuthorStandard&&existing?<Link className="btn" href={sourceCopyHref}>Recreate as Activity Standard</Link>:!canAuthorStandard?<p>Ask an authorized manager to recreate this Event as an Activity Standard.</p>:null}{!existing&&<p>Save the Event brief before recreating it.</p>}{priorRecreations.map(row=><p key={row.id}><Link href={'/tools/events?create=activity-standard&standard='+encodeURIComponent(row.id)}>Open existing {row.title} · v{row.version} · {row.status.replaceAll('_',' ')}</Link></p>)}</section>}
+  {standalone&&origin&&<section className="rule" aria-label="Source Event"><strong>BRIEF CARRIED FORWARD FROM {origin.title}</strong><p>Historical Event dated {origin.date} remains unchanged. Planning content is copied; actual results, execution evidence and debrief stay with the source. Occurrence-specific deadlines require review.</p><Link href={'/tools/events?event='+encodeURIComponent(origin.eventId)}>View source Event brief</Link></section>}
+  {standalone&&sourceEventId&&!effectiveStandard&&sourceSeed?.error&&<p role="alert">{sourceSeed.error}</p>}
   {standalone&&authoredStandardId&&!effectiveStandard&&<p role="status">Saved Activity Standard is not available yet. Reload to load its canonical state. Creating a replacement is disabled.</p>}
   {saveError&&<p role="alert">{saveError}</p>}{saveNotice&&<p role="status">{saveNotice}</p>}
   <div className="tool-grid">
    <section className="card tool-main"><div className="tool-toolbar"><div className="tool-toolbar-left">{!standalone&&<select disabled={!interactive} aria-label="Event occurrence" value={eventId} onChange={e=>load(e.target.value)}>{eventChoices.map(e=><option key={e.id} value={e.id}>{e.date} · {e.title} · {e.type.replaceAll("_"," ")}</option>)}</select>}{(event||effectiveStandard)&&<span className={`tool-status ${statusClass(standalone?effectiveStandard!.status:draft.status)}`}>{(standalone?effectiveStandard!.status:draft.status).replaceAll("_"," ")}</span>}</div><div className="tool-toolbar-right">
     {event?.type==="EVENT"&&<><button className="btn" disabled={saving} onClick={()=>void saveOccurrence()}>Save draft</button><button className="btn" disabled={saving} onClick={()=>void saveOccurrence({...draft,status:"IN_REVIEW"})}>Send to review</button><button className="btn primary" disabled={saving} onClick={()=>void publishEventPlan()}>Publish event plan</button></>}
-    {isActivity&&!effectiveStandard&&canAuthorStandard&&<button className="btn primary" disabled={saving||Boolean(standalone&&authoredStandardId)} onClick={createActivityStandard}>Create activity standard</button>}
+    {isActivity&&!effectiveStandard&&canAuthorStandard&&<button className="btn primary" disabled={saving||Boolean(standalone&&authoredStandardId)||Boolean(sourceEventId&&(!sourceSeed?.definition||loadedSourceId!==sourceEventId))} onClick={createActivityStandard}>Create activity standard</button>}
     {isActivity&&workingStandard&&canAuthorStandard&&<><button className="btn" disabled={saving} onClick={saveActivityStandard}>Save standard draft</button>{workingStandard.status==="DRAFT"&&<button className="btn" disabled={saving} onClick={()=>void persistActivityStandard("IN_REVIEW")}>Send standard to review</button>}<button className="btn primary" disabled={saving||!canPublishStandard} onClick={publishActivityStandard}>Publish standard v{workingStandard.version}</button></>}
     {event?.type==="ACTIVITY"&&publishedStandard&&!workingStandard&&<><button className="btn primary" disabled={saving} onClick={()=>void applyPublishedStandard()}>Apply standard v{publishedStandard.version}</button><button className="btn" disabled={saving} onClick={()=>cloneStandardVersion(publishedStandard.id)}>Create v{publishedStandard.version+1} revision</button></>}
     {event?.type==="SPECIAL_DATE"&&<><button className="btn" disabled={saving} onClick={()=>void saveOccurrence()}>Save plan</button><button className="btn primary" onClick={publishEventPlan}>Publish plan</button></>}

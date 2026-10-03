@@ -1,0 +1,74 @@
+import * as React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {ToolsRuntimeProvider,useToolsRuntime} from '@/components/ToolsRuntime';
+import {sharedToolsDenial} from '@/server/shared-tools-authorization';
+import {occurrenceId} from '@/domain/activity-recurrence';
+import {recurrenceSeries,recurrenceState} from './fixtures/recurring-activity';
+import type {ToolsState} from '@/domain/tools';
+
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{id:'owner',label:'Owner',mode:'USER',properties:['8335835769864192'],permissions:'ALL'},user:{id:'operator',displayName:'Owner',userCode:'01'}})}));
+const sources=vi.hoisted(()=>({document:vi.fn(),requirements:vi.fn(),history:vi.fn()}));
+vi.mock('@/server/house-store',()=>({getSharedDocument:sources.document}));
+vi.mock('@/server/requirement-engine',()=>({getRequirementQueue:sources.requirements}));
+vi.mock('@/server/binding-store',()=>({listOperationalEvents:sources.history}));
+vi.mock('@/server/event-night-bar-revenue',()=>({getEventNightBarRevenue:vi.fn().mockResolvedValue({state:'UNKNOWN'})}));
+import {getEventCommand} from '@/server/event-command';
+
+let current:ReturnType<typeof useToolsRuntime>,renderer:ReactTestRenderer|undefined,canonical:ToolsState,revision:number,fetchMock:ReturnType<typeof vi.fn>;
+const clone=<T,>(value:T):T=>JSON.parse(JSON.stringify(value));
+const envelope=()=>({scope:'tools',state:clone(canonical),revision,updatedAt:'2026-10-02T23:00:00Z',updatedBy:'Owner'});
+function Probe(){current=useToolsRuntime();return null}
+async function mount(){await act(async()=>{renderer=create(React.createElement(ToolsRuntimeProvider,null,React.createElement(Probe)))});}
+async function tick(ms:number){await act(async()=>{await vi.advanceTimersByTimeAsync(ms)})}
+async function transport(url:string,init?:RequestInit){
+ if(init?.method==='PUT'){
+  const body=JSON.parse(String(init.body));
+  if(body.expectedRevision!==revision)return Response.json({error:'Conflict',current:envelope()},{status:409});
+  const error=sharedToolsDenial(canonical,body.state,{id:'owner',label:'Owner',mode:'USER',properties:['8335835769864192'],permissions:'ALL'},{id:'operator',displayName:'Owner',userCode:'01'});
+  if(error)return Response.json({error},{status:403});
+  canonical=clone(body.state);revision++;return Response.json(envelope());
+ }
+ return Response.json(url.includes('metadata=1')?{...envelope(),state:undefined}:envelope());
+}
+beforeEach(()=>{
+ vi.useFakeTimers();vi.setSystemTime(new Date('2026-10-03T05:59:59Z'));vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+ const storage=new Map<string,string>(),win=new EventTarget();Object.assign(win,{setInterval,clearInterval,localStorage:{getItem:(key:string)=>storage.get(key)??null,setItem:(key:string,value:string)=>storage.set(key,value),removeItem:(key:string)=>storage.delete(key)}});
+ vi.stubGlobal('window',win);vi.stubGlobal('document',Object.assign(new EventTarget(),{visibilityState:'visible'}));
+ canonical=recurrenceState();revision=1;fetchMock=vi.fn(transport);vi.stubGlobal('fetch',fetchMock);
+ canonical.standards[0].activityDefinition!.departmentWork.push({id:'blank',sourceActionId:'blank',department:'Operations',task:'',phase:'BEFORE',status:'OPEN'});
+ sources.document.mockImplementation(async()=>({state:clone(canonical),revision}));sources.requirements.mockResolvedValue([]);sources.history.mockResolvedValue([]);
+});
+afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;vi.useRealTimers();vi.unstubAllGlobals();vi.clearAllMocks()});
+
+describe('actual recurring Activity runtime and canonical read lifecycle',()=>{
+ it('confirms save before exposing dates, then survives polls, re-fetch and a fresh session',async()=>{
+  await mount();let resolve!:(r:Response)=>void;const pending=new Promise<Response>(r=>resolve=r);
+  fetchMock.mockImplementationOnce(()=>pending);
+  let saved!:Promise<unknown>;await act(async()=>{saved=current.saveActivityRecurrence(recurrenceSeries())});
+  expect(current.sync.status).toBe('SAVING');expect(current.state.calendarEvents).toHaveLength(0);expect(current.state.activityRecurrenceSeries).toHaveLength(0);
+  const put=fetchMock.mock.calls.find(([,init])=>init?.method==='PUT')!;
+  await act(async()=>{resolve(await transport(String(put[0]),put[1]));await saved});
+  const id=occurrenceId(recurrenceSeries().id,'2026-10-03');expect(current.sync.status).toBe('SYNCED');expect(current.state.calendarEvents.find(row=>row.id===id)?.status).toBe('PUBLISHED');
+  await tick(10000);expect(current.state.calendarEvents.some(row=>row.id===id)).toBe(true);
+  revision++;canonical.marketingItems.push({id:'unrelated',title:'Unrelated update',eventId:'other',status:'DRAFT'} as never);
+  await tick(10000);expect(fetchMock.mock.calls.some(([url])=>url==='/api/shared/tools')).toBe(true);expect(current.state.calendarEvents.find(row=>row.id===id)?.activityStandardId).toBe('standard-v3');
+  await act(async()=>renderer!.unmount());await mount();expect(current.state.calendarEvents.some(row=>row.id===id)).toBe(true);expect(current.state.eventPlans.find(row=>row.eventId===id)).toMatchObject({activityStandardId:'standard-v3',activityStandardVersion:3});
+  await act(async()=>{await current.refreshActivityRecurrence(recurrenceSeries().id)});expect(current.state.calendarEvents.filter(row=>row.date==='2026-10-03')).toHaveLength(1);
+ });
+ it('opens the exact persisted date in Event Command with its own plan and approved Standard',async()=>{
+  await mount();await act(async()=>{await current.saveActivityRecurrence(recurrenceSeries())});
+  const id=occurrenceId(recurrenceSeries().id,'2026-10-03'),result=await getEventCommand(id),later=await getEventCommand(occurrenceId(recurrenceSeries().id,'2026-10-10'));
+  expect(result?.event.date).toBe('2026-10-03');expect(result?.plan).toMatchObject({eventId:id,id:`plan-${id}`,activityStandardId:'standard-v3',activityStandardVersion:3});expect(result?.approvedActions).toEqual(canonical.standards[0].activityDefinition!.departmentWork);expect(later?.plan?.id).not.toBe(result?.plan?.id);
+ });
+ it('never exposes a transient actionable occurrence or retries a rejected save',async()=>{
+  await mount();fetchMock.mockImplementationOnce(async()=>Response.json({error:'Permission required: EVENT_PUBLISH.'},{status:403}));
+  await act(async()=>{await expect(current.saveActivityRecurrence(recurrenceSeries())).rejects.toThrow('EVENT_PUBLISH')});
+  expect(current.state.calendarEvents).toHaveLength(0);expect(current.sync.message).toContain('not saved');await tick(30000);expect(fetchMock.mock.calls.filter(([,init])=>init?.method==='PUT')).toHaveLength(1);
+ });
+ it('keeps published recurrence dates when a competing canonical revision rejects an edit',async()=>{
+  await mount();await act(async()=>{await current.saveActivityRecurrence(recurrenceSeries())});revision++;
+  await act(async()=>{await expect(current.saveActivityRecurrence({...recurrenceSeries(),skippedDates:['2026-10-03']})).rejects.toThrow('retry explicitly')});
+  expect(current.state.calendarEvents.find(row=>row.date==='2026-10-03')?.status).toBe('PUBLISHED');expect(current.sync.message).toContain('not saved');
+ });
+});

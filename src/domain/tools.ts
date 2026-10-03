@@ -44,7 +44,7 @@ export interface CalendarEvent{
   revenueManaged?:boolean; revenueSeason?:RevenueSeason;
   specialDateKind?:SpecialDateKind; demandLevel?:DemandLevel;
   activityStandardId?:string; activityStandardVersion?:number;
-  recurrenceSeriesId?:string; recurrenceDate?:string; recurrenceOverride?:boolean;
+  recurrenceSeriesId?:string; recurrenceDate?:string; recurrenceOverride?:boolean; recurrenceArchived?:boolean;
   /** Auditable Event Builder archive disposition. This is not an execution result. */
   briefArchive?:EventBriefArchive;
 }
@@ -183,6 +183,8 @@ export interface EventPlan{
   closeoutCompletedAt?:string;
 }
 export interface ActivityStandardDefinition{
+  /** Historical Event used as planning source; the Event itself is never converted. */
+  sourceEvent?:{eventId:string;eventPlanId:string;title:string;date:string};
   activityKey:string;
   title:string;
   start:string;

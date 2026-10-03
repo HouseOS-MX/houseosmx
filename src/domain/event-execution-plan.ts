@@ -18,16 +18,18 @@ export function reconcileEventPlanDraft(current:EventPlanDraftState,incoming:Eve
 }
 export function executionPlanError(plan:EventPlan,previous?:EventPlan):string|null{
  const rows=plan.departmentWork||[],ids=new Set(rows.map(r=>r.id));
- if(ids.size!==rows.length||rows.some(r=>!r.id||!r.task.trim()))return 'Each action needs a unique ID and a required outcome.';
+ if(ids.size!==rows.length||rows.some(r=>!r.id))return 'Each action needs a unique ID and a required outcome.';
  for(const row of rows){
+  const priorRow=previous?.departmentWork?.find(item=>item.id===row.id);
+  if(!row.task.trim()&&(!priorRow||JSON.stringify(priorRow)!==JSON.stringify(row)))return 'Each action needs a unique ID and a required outcome.';
   if(!eventDepartments.includes(row.department)||!['OPEN','BLOCKED','DONE'].includes(row.status))return 'Invalid action department or status.';
   if(row.phase&&!eventPhases.includes(row.phase))return 'Invalid event phase.';
   if(row.supportingDepartments?.some(d=>!eventDepartments.includes(d)))return 'Invalid supporting department.';
   if(row.scheduledAt&&!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(row.scheduledAt))return 'Use a Mexico City calendar date and time for the action.';
   if(row.dependencyIds?.some(id=>id===row.id||!ids.has(id)))return 'Dependencies must reference another action in this event.';
-  if(row.executionRequired===false&&!row.executionExclusionReason?.trim())return 'Non-execution actions require an explicit exclusion reason.';
+  // Retain an unchanged legacy exclusion; any new or edited exclusion still needs a reason.
+  if(row.executionRequired===false&&!row.executionExclusionReason?.trim()&&(!priorRow||JSON.stringify(priorRow)!==JSON.stringify(row)))return 'Non-execution actions require an explicit exclusion reason.';
   if(row.executionRequired!==false&&row.executionExclusionReason?.trim())return 'Only excluded actions may have an execution exclusion reason.';
-  const priorRow=previous?.departmentWork?.find(item=>item.id===row.id);
   if(row.status==='BLOCKED'&&!row.blockedReason?.trim()&&(!priorRow||JSON.stringify(priorRow)!==JSON.stringify(row)))return 'Blocked actions require a reason.';
  }
  const visiting=new Set<string>(),done=new Set<string>();
@@ -43,11 +45,11 @@ export function executionPlanError(plan:EventPlan,previous?:EventPlan):string|nu
  if(measures.some(m=>m.actualVerification&&!eventActualVerifications.includes(m.actualVerification)))return 'Invalid manual actual verification state.';
  const planningDefinition=(m:EventSuccessMeasure)=>JSON.stringify([m.metric||'manual',m.unit,m.measurementScope,m.numerator,m.denominator,m.intendedActualSource]);
  const completeDefinition=(m:EventSuccessMeasure)=>!m.metric||m.metric==='manual'?true:m.metric==='participants'?Boolean(m.denominator):m.metric==='eventRevenue'?Boolean(m.numerator):m.metric==='participationRate'?Boolean(m.denominator):Boolean(m.numerator&&m.denominator);
- for(const measure of measures){const invalid=averageGuestSpendDefinitionError(measure),prior=previous?.successMeasures?.find(row=>row.id===measure.id);if(invalid&&(!prior||planningDefinition(prior)!==planningDefinition(measure)))return invalid;}
  for(const measure of measures)if(!completeDefinition(measure)){
   const prior=previous?.successMeasures?.find(row=>row.id===measure.id);
   if(!prior||planningDefinition(prior)!==planningDefinition(measure))return 'Define the target scope, revenue basis and population before saving this target.';
  }
+ for(const measure of measures){const invalid=averageGuestSpendDefinitionError(measure),prior=previous?.successMeasures?.find(row=>row.id===measure.id);if(invalid&&(!prior||planningDefinition(prior)!==planningDefinition(measure)))return invalid;}
  const facts=Object.entries(plan.performance?.facts||{}) as [EventPerformanceFactKey,EventActualFact][];
  if(facts.some(([key,fact])=>!eventFactKeys.has(key)||!eventActualVerifications.includes(fact.verification)))return 'Invalid occurrence fact.';
  if(facts.some(([,fact])=>fact.value!==undefined&&!Number.isFinite(fact.value)))return 'Occurrence facts need finite values, or leave unknown values blank.';

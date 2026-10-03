@@ -18,7 +18,7 @@ Publication alone does not repin any occurrence. Management must explicitly use 
 
 ## Pending canonical data changes at integration
 
-This PR contains code and tests only. It does not execute a Production migration, publish a Standard, upgrade a series, merge, or deploy.
+This PR contains code and tests. Central integration, code merge/deployment and bounded canonical Standard activation were explicitly authorized on 2026-10-02. Re-read Production after code deployment; the snapshot and version proposals below are evidence of the earlier definition gate, not current mutation instructions.
 
 Read-only inspection of Production Supabase `ovpcjlrafcvqiholopfd`, Tools revision 516, found seven incomplete saved occurrence targets:
 
@@ -41,3 +41,9 @@ Re-read canonical state before applying any proposed revision. Allocate fresh ID
 ## Technical validation
 
 Focused tests cover the 9,000/30 = 300 example, excluded facts, missing/zero/unverified facts, sufficient provenance, currency/denominator labels, no duplicate Actual, readback, preserved Bar metrics, and historical links. Governance tests exercise the seven-occurrence shape: explicit upgrade changes four future targets while retaining all three historical records. An isolated SQLite test uses real authenticated shared Tools saves and Event Command reads across a fresh session. It performs no Production writes.
+
+## Central integration validation
+
+Reconciled with release `house-os-3-11-parity` at `23987f4a07c297b99342b83bf081000c25619912`, retaining A source Event provenance/CAS checks and B stable occurrence IDs, exact canonical inheritance, INCOMPLETE readiness and strict rejection of newly invalid actions. The shared authorization path applies both existing canonical inheritance and Average Guest Spend governance. Focused fixtures use canonical recurrence identities. A combined regression covers a governed metric upgrade with an inherited blank action and denial of a newly introduced blank action.
+
+Integrated full regressions: 3,391 passed, 48 existing Postgres tests skipped. Production build passed. Type diagnostics: 42 on the exact base and candidate, zero new. Production Standard activation must use an authenticated confirmed save/review/publish and explicit eligible occurrence upgrade, with each mutation recorded separately.
