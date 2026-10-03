@@ -28,7 +28,7 @@ const hasExecution=(plan:EventPlan|null)=>Boolean(plan?.departmentWork?.some(row
 ));
 
 /** One canonical, deterministic answer shared by UI hints, tests and the server command. */
-export function eventBriefDeleteAssessment(state:Pick<ToolsState,"calendarEvents"|"eventPlans"|"scheduleAssignments"|"marketingItems"|"activityRecurrenceSeries">,eventId:string,facts:EventBriefReferenceFacts={}):EventBriefDeleteAssessment{
+export function eventBriefDeleteAssessment(state:Pick<ToolsState,"calendarEvents"|"eventPlans"|"scheduleAssignments"|"marketingItems"|"activityRecurrenceSeries">&Partial<Pick<ToolsState,"standards">>,eventId:string,facts:EventBriefReferenceFacts={}):EventBriefDeleteAssessment{
   const event=state.calendarEvents.find(row=>row.id===eventId)||null;
   const plan=state.eventPlans.find(row=>row.eventId===eventId)||null;
   const reasons:string[]=[];
@@ -36,6 +36,7 @@ export function eventBriefDeleteAssessment(state:Pick<ToolsState,"calendarEvents
   if(event.status!=="DRAFT"||plan&&plan.status!=="DRAFT")reasons.push("Only a Draft that has never been published can be permanently deleted.");
   if(event.briefArchive)reasons.push("This brief is already archived and must remain in history.");
   if(event.recurrenceSeriesId||event.activityStandardId||plan?.activityStandardId)reasons.push("An Activity Standard or recurrence reference exists.");
+  if((state.standards||[]).some(row=>row.activityDefinition?.sourceEvent?.eventId===eventId))reasons.push("An Activity Standard carries forward this source Event brief; preserve its history.");
   if((state.activityRecurrenceSeries||[]).some(row=>row.id===event.recurrenceSeriesId))reasons.push("A recurring Activity series references this brief.");
   if(state.scheduleAssignments.some(row=>row.activityId===eventId))reasons.push("A Schedule assignment references this brief.");
   if(state.marketingItems.some(row=>row.eventId===eventId))reasons.push("Downstream event work references this brief.");
