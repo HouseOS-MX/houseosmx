@@ -27,6 +27,7 @@ export async function GET(){
   const expectedGuests=today?.data.counts.inHouseGuests??nationalities.totalGuests??result.data.guests.length;
   const snapshot=await getCloudbedsDobSnapshot({date:result.data.date,horizonEnd:result.data.birthdayHorizonEnd,fallbackGuests:result.data.guests,expectedGuests});
   const dobProjection=await readCurrentDobCoverage(result.data.date),inHouse=dobProjection.guests;
+  if(dobProjection.coverage.dobCoverageStatus!=='AVAILABLE')throw new Error('Current in-house roster could not be reconciled. DOB coverage and the missing guest list are unavailable until every current guest can be identified.');
   const missing=[...dobProjection.missingGuests].sort((a,b)=>(a.checkIn||"").localeCompare(b.checkIn||"")||a.guestName.localeCompare(b.guestName));
   const guestDataCoverage=calculateGuestDataCoverage({guests:inHouse,nationalities,expectedGuests:dobProjection.coverage.expectedGuests,serviceDate:result.data.date,dobCoverage:dobProjection.coverage});
   const dobThreeS=await syncDobThreeSIfActivated(snapshot,dobProjection);

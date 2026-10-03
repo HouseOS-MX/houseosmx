@@ -19,6 +19,16 @@ beforeEach(()=>{
 });
 
 describe('Daily Brief inherits reconciled DOB truth',()=>{
+ it.each(['seed','fresh'])('uses the identical 100/95 current roster for %s even when retained DOB evidence predates midnight',async mode=>{
+  const guests=Array.from({length:100},(_,i)=>dobGuest(String(i),i<95?'1990-01-01':null,{checkIn:'2026-10-02'}));
+  state.today=dobToday(guests);state.today.inHouse=state.today.inHouse.map((row:any)=>({...row,assignedRooms:[]}));
+  state.guests={...state.guests,guests,nationalities:{countries:[],representedGuests:100,unknownGuests:0,totalGuests:100}};
+  state.documents.set('canonical:8335835769864192:guest-dob-current-v1',{state:dobSnapshot(guests,{complete:false,serviceDate:'2026-10-02',stamp:'2026-10-03T05:55:00Z'}),revision:8});
+  state.documents.set('canonical:8335835769864192:pms-today',{state:{schemaVersion:1,data:state.today,syncedAt:at},revision:2});
+  state.documents.set('canonical:8335835769864192:guests-current-v5',{state:{schemaVersion:1,data:state.guests,syncedAt:at},revision:2});
+  const brief=mode==='seed'?await seedDailyBriefSnapshot(date):await refreshDailyBriefSnapshotFromFreshSources(date);
+  expect(brief?.data.guests?.guestDataCoverage).toMatchObject({expectedGuests:100,dobKnown:95,dobUnknown:5,dobCoverageStatus:'AVAILABLE'});
+ });
  it.each(['seed','fresh'])('uses the same current projection for %s publication without inventing missing DOBs',async mode=>{
   const snapshot=state.documents.get(`canonical:8335835769864192:guest-dob-birthdays-${date}-v1`).state;
   const expected=projectCurrentDobCoverage(state.today,snapshot,state.guests.guests,at).coverage;

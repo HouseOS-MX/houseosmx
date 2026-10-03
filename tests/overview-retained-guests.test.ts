@@ -6,7 +6,7 @@ vi.mock("@/server/cloudbeds-dob-snapshot",async importOriginal=>({...await impor
 import {readOverviewRetainedGuests} from "@/server/overview-retained-guests";
 const date="2026-09-26",at="2026-09-26T17:00:00Z";
 const nationality=()=>({data:{date,nationalities:{countries:[],representedGuests:0,unknownGuests:86,totalGuests:86},nationalityTruth:{KNOWN:0,UNKNOWN:59,CONFLICT:0,INCOMPLETE:27,total:86}},sync:{syncedAt:at}});
-const dob=()=>{const snapshot=dobSnapshot([dobGuest('known',undefined,{guestName:'Synthetic guest'})],{serviceDate:date,stamp:at,complete:false,expected:86});snapshot.birthdays.confirmedAt=at;snapshot.birthdays.upcomingBirthdays=[{...dobGuest('known'),guestName:'Synthetic guest',birthdayToday:true}];return snapshot;};
+const dob=()=>{const snapshot=dobSnapshot([dobGuest('known',undefined,{guestName:'Synthetic guest',checkIn:'2026-09-25'})],{serviceDate:date,stamp:at,complete:false,expected:86});snapshot.birthdays.confirmedAt=at;snapshot.birthdays.upcomingBirthdays=[{...dobGuest('known'),guestName:'Synthetic guest',birthdayToday:true}];return snapshot;};
 describe("Overview independent retained guest truth",()=>{
  beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date("2026-09-26T18:00:00Z"));state.dob=null;state.docs.clear()});
  afterEach(()=>vi.useRealTimers());
