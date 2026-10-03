@@ -36,6 +36,7 @@ beforeEach(()=>{
  const storage=new Map<string,string>(),win=new EventTarget();Object.assign(win,{setInterval,clearInterval,localStorage:{getItem:(key:string)=>storage.get(key)??null,setItem:(key:string,value:string)=>storage.set(key,value),removeItem:(key:string)=>storage.delete(key)}});
  vi.stubGlobal('window',win);vi.stubGlobal('document',Object.assign(new EventTarget(),{visibilityState:'visible'}));
  canonical=recurrenceState();revision=1;fetchMock=vi.fn(transport);vi.stubGlobal('fetch',fetchMock);
+ canonical.standards[0].activityDefinition!.departmentWork.push({id:'blank',sourceActionId:'blank',department:'Operations',task:'',phase:'BEFORE',status:'OPEN'});
  sources.document.mockImplementation(async()=>({state:clone(canonical),revision}));sources.requirements.mockResolvedValue([]);sources.history.mockResolvedValue([]);
 });
 afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;vi.useRealTimers();vi.unstubAllGlobals();vi.clearAllMocks()});

@@ -1,6 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {generateRecurringActivities,mexicoCityClock,occurrenceId,saveRecurringSeries,upgradeRecurringSeriesStandard} from '@/domain/activity-recurrence';
 import {executionPlanError} from '@/domain/event-execution-plan';
+import {eventExecutionReadiness} from '@/domain/event-action-readiness';
 import {sharedToolsDenial} from '@/server/shared-tools-authorization';
 import type {AccessProfile} from '@/config/access/permissions';
 import {boundaryClock,recurrenceSeries,recurrenceStandard,recurrenceState} from './fixtures/recurring-activity';
@@ -10,6 +11,8 @@ const saved=()=>saveRecurringSeries(recurrenceState(),recurrenceSeries(),boundar
 const transport=<T,>(value:T):T=>JSON.parse(JSON.stringify(value));
 describe('canonical recurring Activity lifecycle',()=>{
  it('reconstructs both save blockers before canonical Standard inheritance',()=>{const plan=saved().eventPlans[0];expect(executionPlanError(plan)).toContain('exclusion reason');expect(executionPlanError({...plan,departmentWork:plan.departmentWork!.filter(row=>row.executionRequired!==false).map(row=>({...row,dependencyIds:[]}))})).toContain('target scope');});
+ it('inherits the observed blank published action without inventing an outcome or claiming readiness',()=>{const before=recurrenceState();before.standards[0].activityDefinition!.departmentWork.push({id:'blank',sourceActionId:'blank',department:'Operations',task:'',phase:'BEFORE',status:'OPEN'});const after=saveRecurringSeries(before,recurrenceSeries(),boundaryClock()).state;expect(sharedToolsDenial(transport(before),transport(after),profile,actor)).toBeNull();const plan=after.eventPlans[0];expect(plan.departmentWork?.find(row=>row.sourceActionId==='blank')?.task).toBe('');expect(eventExecutionReadiness(before.standards[0].activityDefinition!.departmentWork,plan.departmentWork!)).toMatchObject({state:'INCOMPLETE',incompleteReasons:expect.arrayContaining([expect.stringContaining('no required outcome')])});expect(sharedToolsDenial(transport(after),transport({...after,eventPlans:after.eventPlans.map((row,index)=>index===0?{...row,performance:{participants:20}}:row)}),profile,actor)).toBeNull()});
+ it('requires outcomes for arbitrary new or edited actions and always rejects duplicate IDs',()=>{const plan=saved().eventPlans[0],work=plan.departmentWork!,blank={...work[1],task:''};expect(executionPlanError({...plan,departmentWork:[blank]})).toContain('required outcome');expect(executionPlanError({...plan,departmentWork:[blank]},plan)).toContain('required outcome');expect(executionPlanError({...plan,departmentWork:[work[1],work[1]]},plan)).toContain('unique ID')});
  it('admits exact legacy planning definitions from the persisted pinned Standard',()=>{expect(sharedToolsDenial(transport(recurrenceState()),transport(saved()),profile,actor)).toBeNull()});
  it('does not invent measurement bases or exclusion reasons',()=>{const plan=saved().eventPlans[0];expect(plan.departmentWork![0].executionExclusionReason).toBeUndefined();expect(plan.successMeasures?.map(row=>[row.numerator,row.denominator])).toEqual([[undefined,undefined],[undefined,undefined],[undefined,undefined]])});
  it('does not trust a Standard introduced in the same client write',()=>{expect(sharedToolsDenial({...recurrenceState(),standards:[]},saved(),profile,actor)).toContain('exclusion reason')});

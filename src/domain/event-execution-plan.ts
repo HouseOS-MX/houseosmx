@@ -17,14 +17,15 @@ export function reconcileEventPlanDraft(current:EventPlanDraftState,incoming:Eve
 }
 export function executionPlanError(plan:EventPlan,previous?:EventPlan):string|null{
  const rows=plan.departmentWork||[],ids=new Set(rows.map(r=>r.id));
- if(ids.size!==rows.length||rows.some(r=>!r.id||!r.task.trim()))return 'Each action needs a unique ID and a required outcome.';
+ if(ids.size!==rows.length||rows.some(r=>!r.id))return 'Each action needs a unique ID and a required outcome.';
  for(const row of rows){
+  const priorRow=previous?.departmentWork?.find(item=>item.id===row.id);
+  if(!row.task.trim()&&(!priorRow||JSON.stringify(priorRow)!==JSON.stringify(row)))return 'Each action needs a unique ID and a required outcome.';
   if(!eventDepartments.includes(row.department)||!['OPEN','BLOCKED','DONE'].includes(row.status))return 'Invalid action department or status.';
   if(row.phase&&!eventPhases.includes(row.phase))return 'Invalid event phase.';
   if(row.supportingDepartments?.some(d=>!eventDepartments.includes(d)))return 'Invalid supporting department.';
   if(row.scheduledAt&&!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(row.scheduledAt))return 'Use a Mexico City calendar date and time for the action.';
   if(row.dependencyIds?.some(id=>id===row.id||!ids.has(id)))return 'Dependencies must reference another action in this event.';
-  const priorRow=previous?.departmentWork?.find(item=>item.id===row.id);
   // Retain an unchanged legacy exclusion; any new or edited exclusion still needs a reason.
   if(row.executionRequired===false&&!row.executionExclusionReason?.trim()&&(!priorRow||JSON.stringify(priorRow)!==JSON.stringify(row)))return 'Non-execution actions require an explicit exclusion reason.';
   if(row.executionRequired!==false&&row.executionExclusionReason?.trim())return 'Only excluded actions may have an execution exclusion reason.';
