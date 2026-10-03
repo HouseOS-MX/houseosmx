@@ -183,6 +183,8 @@ export interface EventPlan{
   closeoutCompletedAt?:string;
 }
 export interface ActivityStandardDefinition{
+  /** Historical Event used as planning source; the Event itself is never converted. */
+  sourceEvent?:{eventId:string;eventPlanId:string;title:string;date:string};
   activityKey:string;
   title:string;
   start:string;
