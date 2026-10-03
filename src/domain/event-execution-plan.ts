@@ -24,9 +24,10 @@ export function executionPlanError(plan:EventPlan,previous?:EventPlan):string|nu
   if(row.supportingDepartments?.some(d=>!eventDepartments.includes(d)))return 'Invalid supporting department.';
   if(row.scheduledAt&&!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(row.scheduledAt))return 'Use a Mexico City calendar date and time for the action.';
   if(row.dependencyIds?.some(id=>id===row.id||!ids.has(id)))return 'Dependencies must reference another action in this event.';
-  if(row.executionRequired===false&&!row.executionExclusionReason?.trim())return 'Non-execution actions require an explicit exclusion reason.';
-  if(row.executionRequired!==false&&row.executionExclusionReason?.trim())return 'Only excluded actions may have an execution exclusion reason.';
   const priorRow=previous?.departmentWork?.find(item=>item.id===row.id);
+  // Retain an unchanged legacy exclusion; any new or edited exclusion still needs a reason.
+  if(row.executionRequired===false&&!row.executionExclusionReason?.trim()&&(!priorRow||JSON.stringify(priorRow)!==JSON.stringify(row)))return 'Non-execution actions require an explicit exclusion reason.';
+  if(row.executionRequired!==false&&row.executionExclusionReason?.trim())return 'Only excluded actions may have an execution exclusion reason.';
   if(row.status==='BLOCKED'&&!row.blockedReason?.trim()&&(!priorRow||JSON.stringify(priorRow)!==JSON.stringify(row)))return 'Blocked actions require a reason.';
  }
  const visiting=new Set<string>(),done=new Set<string>();

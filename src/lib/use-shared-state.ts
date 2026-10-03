@@ -7,7 +7,8 @@ export type SharedSyncState={status:"LOADING"|"SYNCED"|"SAVING"|"CONFLICT"|"OFFL
 type Envelope<T>={scope:string;revision:number;state:T|null;updatedAt:string|null;updatedBy:string|null};
 type Metadata={scope:string;revision:number;updatedAt:string|null;updatedBy:string|null};
 type Options<T>={normalize:(value:unknown)=>T;prepareRemote?:(value:T,previous?:T)=>unknown;mergeRemote?:(remote:unknown,current:T)=>T;mergeLocalOnHydrate?:boolean;};
-type SharedStateResult<T>={state:T;setState:Dispatch<SetStateAction<T>>;sync:SharedSyncState;acceptCanonical:(envelope:Envelope<T>)=>void;commit:(updater:(current:T)=>T)=>Promise<T>;};
+export type SharedCommitOptions={optimistic?:boolean};
+type SharedStateResult<T>={state:T;setState:Dispatch<SetStateAction<T>>;sync:SharedSyncState;acceptCanonical:(envelope:Envelope<T>)=>void;commit:(updater:(current:T)=>T,options?:SharedCommitOptions)=>Promise<T>;};
 
 class RejectedSharedWrite extends Error {}
 class SharedReadError extends Error{constructor(message:string,readonly status:number){super(message)}}
@@ -114,7 +115,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[scope,storageKey]);
 
-  const commit=useCallback(async(updater:(current:T)=>T)=>{
+  const commit=useCallback(async(updater:(current:T)=>T,options:SharedCommitOptions={})=>{
     if(!hydratedRef.current)throw new Error("Shared state is still loading. Try again in a moment.");
     if(committingRef.current)throw new Error("A shared-state update is already saving. Try again in a moment.");
     const before=stateRef.current;
@@ -122,8 +123,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
     committingRef.current=true;
     mutationRef.current+=1;
     if(saveTimer.current){clearTimeout(saveTimer.current);saveTimer.current=null;}
-    stateRef.current=optimistic;
-    setState(optimistic);
+    if(options.optimistic!==false){stateRef.current=optimistic;setState(optimistic);}
     dirtyRef.current=true;
     setSync(s=>({...s,status:"SAVING",message:undefined,pendingOffline:true}));
     try{

@@ -44,7 +44,7 @@ export interface CalendarEvent{
   revenueManaged?:boolean; revenueSeason?:RevenueSeason;
   specialDateKind?:SpecialDateKind; demandLevel?:DemandLevel;
   activityStandardId?:string; activityStandardVersion?:number;
-  recurrenceSeriesId?:string; recurrenceDate?:string; recurrenceOverride?:boolean;
+  recurrenceSeriesId?:string; recurrenceDate?:string; recurrenceOverride?:boolean; recurrenceArchived?:boolean;
   /** Auditable Event Builder archive disposition. This is not an execution result. */
   briefArchive?:EventBriefArchive;
 }
