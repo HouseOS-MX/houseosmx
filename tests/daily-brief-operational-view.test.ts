@@ -21,4 +21,3 @@ describe('Daily Brief operational synthesis',()=>{
  it('does not reactivate completed or opted-out Guest Moments',()=>{const b=brief();b.data.guestMoments['stay:guest']={key:'stay:guest',kind:'BIRTHDAY',reservationID:'stay',guestID:'guest',guestName:'Ana Example',birthdayDate:'2026-10-04',status:'PREFERS_NO_ATTENTION',observations:[]} as any;expect(composeDailyBrief(b).commitments.some(row=>row.source==='BIRTHDAY_OBSERVATION_POLICY')).toBe(false);expect(spoken(b)).not.toContain('observation and recommendation day');});
  it('keeps a previous-day governed deadline visible instead of conflating it with today',()=>{const b=brief();b.data.programming[0].readiness!.readyBy='2026-10-03T04:00:00Z';expect(composeDailyBrief(b).commitments.find(row=>row.source==='EVENT_READINESS')?.deadline).toBe('2026-10-02 22:00');});
 });
-
