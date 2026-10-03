@@ -4,9 +4,11 @@ import {readDailyBriefSnapshot,refreshDailyBriefSnapshotFromFreshSources,type Da
 import {getCloudbedsBirthdayHorizon} from "@/server/cloudbeds-birthday-horizon";
 import {readPreviewBirthdayHorizon,readPreviewGuestConfig} from "@/server/preview-guest-fixtures";
 import {getBirthdayPartyContexts,type BirthdayPartyContext} from "@/server/cloudbeds-travel-party";
-import {getRetainedControlQueue} from "@/server/control-engine";
-import {getThreeSOverview} from "@/server/three-s-read";
-import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
+import {readDailyBriefSources} from '@/server/daily-brief-source-read';
+import {evaluateEventReadiness} from '@/domain/event-readiness-three-s';
+import {composeDailyBrief,currentBriefNoShows,briefHumanText,type BriefReadiness,type BriefOperationalSources,type DailyBriefOperationalView} from '@/domain/daily-brief-operational-view';
+import {scheduleIssues,validateScheduleWeek,weekStartForDate} from '@/domain/schedule-roster';
+import type {GuestCase} from '@/domain/types';
 import {projectDailyBriefExceptions,selectDailyBriefExceptions} from "@/domain/daily-brief-exceptions";
 import {normalizeGuestMomentState,type GuestMomentState} from "@/domain/guest-moments";
 import type {CloudbedsTodaySnapshot} from "@/server/cloudbeds";
@@ -25,6 +27,7 @@ export type PublishedProgrammingItem={
  owner:string;
  standardTitle:string|null;
  departmentWork:Array<{department:string;task:string}>;
+ readiness?:BriefReadiness;
 };
 
 export type PublishedException={
@@ -46,6 +49,8 @@ export type PublishedDailyHouseBrief={
  briefTime:"07:00";
  generatedAt:string;
  sourceSnapshotGeneratedAt:string;
+ operationalView?:DailyBriefOperationalView;
+ publicationHistory?:Array<{revision:number;republishedAt:string;republishedBy:string;brief:Omit<PublishedDailyHouseBrief,'publicationHistory'>}>;
  data:{
   today:CloudbedsTodaySnapshot|null;
   turnover:DailyBriefTurnover|null;
@@ -54,6 +59,7 @@ export type PublishedDailyHouseBrief={
   programming:PublishedProgrammingItem[];
   coverage:ScheduleAssignment[];
   exceptions:PublishedException[];
+  operationalSources?:BriefOperationalSources;
  };
 };
 
@@ -73,6 +79,8 @@ function parsedPublished(value:unknown,date:string):PublishedDailyHouseBrief|nul
   briefTime:"07:00",
   generatedAt:row.generatedAt,
   sourceSnapshotGeneratedAt:row.sourceSnapshotGeneratedAt,
+  operationalView:row.operationalView?.version===1?row.operationalView:undefined,
+  publicationHistory:Array.isArray(row.publicationHistory)?row.publicationHistory:undefined,
   data:{
    today:data.today??null,
    turnover:data.turnover??null,
@@ -81,6 +89,7 @@ function parsedPublished(value:unknown,date:string):PublishedDailyHouseBrief|nul
    programming:Array.isArray(data.programming)?data.programming:[],
    coverage:Array.isArray(data.coverage)?data.coverage:[],
    exceptions:selectDailyBriefExceptions(Array.isArray(data.exceptions)?data.exceptions:[]),
+   operationalSources:data.operationalSources,
   },
  };
 }
@@ -103,7 +112,10 @@ function programmingFor(date:string,tools:Partial<ToolsState>):PublishedProgramm
  const events=(tools.calendarEvents??[]).filter((item:CalendarEvent)=>scheduleTouchesDate(item,date)&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start));
  const standards=tools.standards??[];
  return events.map(event=>{
-  const standard=standards.find(row=>row.id===event.activityStandardId&&row.status==="PUBLISHED");
+  const plan=(tools.eventPlans??[]).find(row=>row.eventId===event.id)??null;
+  const e=evaluateEventReadiness({event,plan,standards});
+  const standard=e.authorityType==='PINNED_ACTIVITY_STANDARD'?standards.find(row=>row.id===e.authorityId&&row.version===e.standardVersion):null;
+  const incompleteOutcomes=e.incompleteReasons.filter(reason=>reason.includes('no required outcome')).length;
   return{
    id:event.id,
    title:event.title,
@@ -111,7 +123,8 @@ function programmingFor(date:string,tools:Partial<ToolsState>):PublishedProgramm
    location:event.location,
    owner:event.owner,
    standardTitle:standard?.title??null,
-   departmentWork:(standard?.activityDefinition?.departmentWork??[]).filter(row=>["Activities","Bar","Front Desk","Marketing"].includes(row.department)).map(row=>({department:row.department,task:row.task})),
+   departmentWork:[],
+   readiness:{state:e.readiness,required:e.requiredActions,gaps:e.missingActionIds.length+e.unassignedActionIds.length+e.blockedActionIds.length+e.unresolvedBlockingDependencies.length+e.incompleteReasons.length,unassigned:e.unassignedActionIds.length,missing:e.missingActionIds.length,blocked:e.blockedActionIds.length,dependencies:e.unresolvedBlockingDependencies.length,incompleteOutcomes,otherIncomplete:e.incompleteReasons.length-incompleteOutcomes,readyBy:e.readyBy,standardVersion:e.standardVersion,authority:e.authorityType},
   };
  });
 }
@@ -121,11 +134,12 @@ function coverageFor(date:string,tools:Partial<ToolsState>){
 }
 
 async function exceptionsFor():Promise<PublishedException[]>{
- const [threeS,control,cloudbeds]=await Promise.all([getThreeSOverview(),getRetainedControlQueue(),getCloudbedsOperationsQueue()]);
- return projectDailyBriefExceptions({signals:threeS.signals,controls:control.items,cloudbedsWork:[...cloudbeds.turnover,...cloudbeds.arrivalReadiness]});
+ const {threeS,control,queue}=await readDailyBriefSources();
+ return projectDailyBriefExceptions({signals:threeS.signals,controls:control.items,cloudbedsWork:[...queue.turnover,...queue.arrivalReadiness]});
 }
 
 export async function withCurrentDailyBriefExceptions(brief:PublishedDailyHouseBrief){
+ if(brief.operationalView)return brief;
  const exceptions=await exceptionsFor();
  return{...brief,data:{...brief.data,exceptions}};
 }
@@ -163,26 +177,31 @@ function coreMorningPictureReady(date:string,core:Awaited<ReturnType<typeof read
  * domains and rejects pre-07:00 or stale fallback data. Shared operational
  * sources must also be readable before the record is frozen.
  */
-async function publishAtScope(date:string,actor:string,scope:string){
- const existing=await readPublishedAtScope(scope,date);
- if(existing)return existing;
+async function publishAtScope(date:string,actor:string,scope:string,republish?:{expectedGeneratedAt:string}){
+ const startingDocument=await getSharedDocument(scope);
+ const existing=parsedPublished(startingDocument?.state,date);
+ if(existing&&!republish)return existing;
+ if(republish&&(!existing||existing.generatedAt!==republish.expectedGeneratedAt))throw new Error('The published Brief changed. Refresh before republishing.');
 
  const core=await refreshDailyBriefSnapshotFromFreshSources(date,"SYSTEM · Daily House Brief post-07:00 source snapshot");
  if(!coreMorningPictureReady(date,core))return null;
 
  const priorPlanning=(core.data.guests as DailyBriefGuestData&{birthdayPlanning?:Record<string,BirthdayPartyContext>}).birthdayPlanning??{};
- let toolsDocument,guestMomentsDocument,exceptions:PublishedException[],guests:PublishedGuestData|null;
+ let toolsDocument,guestMomentsDocument,houseDocument,sources:Awaited<ReturnType<typeof readDailyBriefSources>>,guests:PublishedGuestData|null;
  try{
-  [toolsDocument,guestMomentsDocument,exceptions,guests]=await Promise.all([
+  [toolsDocument,guestMomentsDocument,houseDocument,sources,guests]=await Promise.all([
    getSharedDocument("tools"),
    getSharedDocument("guest-moments"),
-   exceptionsFor(),
+   getSharedDocument('house'),
+   readDailyBriefSources(),
    guestsFor(date,core.data.guests),
   ]);
  }catch{
   return null;
  }
  if(!guests)return null;
+ if(!toolsDocument||!houseDocument)return null;
+ if(sources.queue.date!==date||sources.queue.asOf!==core.data.today.asOf)throw new Error('Current operational sources do not match the Brief date or source snapshot. No Brief was published.');
 
  const tools=toolsState(toolsDocument?.state);
  const published:PublishedDailyHouseBrief={
@@ -198,22 +217,52 @@ async function publishAtScope(date:string,actor:string,scope:string){
    guestMoments:normalizeGuestMomentState(guestMomentsDocument?.state),
    programming:programmingFor(date,tools),
    coverage:coverageFor(date,tools),
-   exceptions,
+   exceptions:projectDailyBriefExceptions({signals:sources.threeS.signals,controls:sources.control.items,cloudbedsWork:[...sources.queue.turnover,...sources.queue.arrivalReadiness]}),
+   operationalSources:{
+    unresolvedOccupants:sources.queue.turnover.filter(row=>row.kind==='RECONCILE'&&row.readinessReason==='DEPARTURE'&&row.mappingConfidence!=='UNMAPPED').length,
+    unmappedUnits:sources.queue.turnover.filter(row=>row.kind==='RECONCILE'&&row.mappingConfidence==='UNMAPPED').reduce((sum,row)=>sum+row.units,0),
+    conflictingBeds:[...new Set(sources.queue.turnover.filter(row=>row.readinessReason==='OCCUPANCY_CONFLICT').map(row=>row.houseRoomNumber&&row.bedNumber?`${Number(row.houseRoomNumber)}-${row.bedNumber}`:briefHumanText(row.roomName)||'Location unavailable'))],
+    currentNoShows:currentBriefNoShows((houseDocument?.state as {guestCases?:GuestCase[]}|null)?.guestCases??[],date,[...(core.data.today.arrivals??[]),...(core.data.today.departures??[]),...(core.data.today.inHouse??[])]),
+    coverageIssues:coverageIssuesFor(date,tools),
+   },
   },
  };
+ published.operationalView=composeDailyBrief(published);
+ if(republish&&startingDocument&&existing){
+  const {publicationHistory:history,...prior}=startingDocument.state as PublishedDailyHouseBrief;
+  published.publicationHistory=[...(Array.isArray(history)?history:[]),{revision:startingDocument.revision,republishedAt:published.generatedAt,republishedBy:actor,brief:prior}];
+ }
 
  for(let attempt=0;attempt<3;attempt++){
   const current=await getSharedDocument(scope);
   const prior=parsedPublished(current?.state,date);
-  if(prior)return prior;
+  if(prior&&!republish)return prior;
+  if(republish&&current?.revision!==startingDocument?.revision)throw new Error('The published Brief changed during regeneration. Refresh before republishing.');
   const saved=await saveSharedDocument(scope,published,current?.revision||0,actor);
-  if(saved.ok)return published;
+  if(saved.ok){
+   const retained=await readPublishedAtScope(scope,date);
+   if(!retained||retained.generatedAt!==published.generatedAt)throw new Error('The new Brief could not be confirmed after publication. Refresh to check the retained result.');
+   return retained;
+  }
  }
+ if(republish)throw new Error('The Brief was not republished because its retained revision changed. Refresh and try again.');
  return readPublishedAtScope(scope,date);
+}
+
+function coverageIssuesFor(date:string,tools:Partial<ToolsState>){
+ const roster=coverageFor(date,tools);
+ if(!roster.length)return[];
+ const issues=[...scheduleIssues(roster,tools.people??[],weekStartForDate(date),roster),...validateScheduleWeek(roster,tools.people??[],weekStartForDate(date)).issues.filter(row=>row.kind==='COVERAGE'&&row.message.startsWith(date))];
+ return[...new Set(issues.filter(row=>row.kind!=='POLICY').map(row=>briefHumanText(row.message)).filter((row):row is string=>Boolean(row)))].slice(0,3);
 }
 
 export async function publishDailyBrief(date:string,actor="SYSTEM · 07:05+ Daily House Brief"){
  return publishAtScope(date,actor,scopeFor(date));
+}
+
+/** Explicit authorized same-day edition; ordinary scheduled publication remains immutable. */
+export async function republishDailyBrief(date:string,actor:string,expectedGeneratedAt:string){
+ return publishAtScope(date,actor,scopeFor(date),{expectedGeneratedAt});
 }
 
 const previewBriefScope=(runTag:string,date:string)=>`preview-rehearsal:daily-brief:${runTag}:${date}`;

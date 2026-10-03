@@ -2,7 +2,7 @@ import {cookies} from "next/headers";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
 import {sessionUser} from "@/server/house-store";
 import {mexicoOperatingDate} from "@/server/daily-house-brief-snapshot";
-import {publishDailyBrief,readPublishedDailyBrief,withCurrentDailyBriefExceptions} from "@/server/published-daily-house-brief";
+import {publishDailyBrief,republishDailyBrief,readPublishedDailyBrief,withCurrentDailyBriefExceptions} from "@/server/published-daily-house-brief";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -31,5 +31,23 @@ export async function GET(request:Request){
   if(canPublish)brief=await publishDailyBrief(date,"SYSTEM · Daily Brief fallback publisher").catch(()=>null);
  }
  if(brief&&date===mexicoOperatingDate())brief=await withCurrentDailyBriefExceptions(brief).catch(()=>brief);
- return Response.json({ok:true,brief},{headers:{"cache-control":"no-store"}});
+ return Response.json({ok:true,brief,canRepublish:user.role==='Owner'&&date===mexicoOperatingDate()&&mexicoHour()>=7},{headers:{"cache-control":"no-store"}});
+}
+
+export async function POST(request:Request){
+ const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{'cache-control':'no-store'}});
+ const store=await cookies(),user=await sessionUser(store.get(COOKIE)?.value);
+ if(!user)return json({ok:false,error:'Authentication required.'},401);
+ if(user.role!=='Owner'||!await userHasPermissionResolved(user,'DAILY_BRIEFING'))return json({ok:false,error:'Only an authorized Owner can republish the shared Daily Brief.'},403);
+ const origin=request.headers.get('origin');
+ if(origin&&origin!==new URL(request.url).origin)return json({ok:false,error:'Publication must be requested from House OS.'},403);
+ let body:{date?:string;expectedGeneratedAt?:string};
+ try{body=await request.json();}catch{return json({ok:false,error:'A valid publication request is required.'},400);}
+ if(!body||body.date!==mexicoOperatingDate()||mexicoHour()<7)return json({ok:false,error:'Only today’s published Brief can be regenerated, after 07:00 Mexico City.'},409);
+ if(typeof body.expectedGeneratedAt!=='string'||!Number.isFinite(Date.parse(body.expectedGeneratedAt)))return json({ok:false,error:'Refresh the current Brief before republishing.'},400);
+ try{
+  const brief=await republishDailyBrief(body.date,user.displayName,body.expectedGeneratedAt);
+  if(!brief)return json({ok:false,error:'Required current sources could not be established. Today’s Brief was not republished.'},409);
+  return json({ok:true,brief,message:'Today’s Brief was regenerated and republished. The previous edition is retained in Brief record.'});
+ }catch(error){return json({ok:false,error:error instanceof Error?error.message:'Today’s Brief was not republished.'},409);}
 }

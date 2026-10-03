@@ -8,6 +8,7 @@
 .meta{font:8px var(--mono);text-transform:uppercase;opacity:.48;}
 .close{border:1px solid var(--line,#c8c3b9);background:transparent;border-radius:999px;width:38px;height:38px;font-size:18px;cursor:pointer;color:inherit;flex:0 0 auto;}
 .content{padding:0 30px 30px;}
+.publication{padding:20px 0 0}.publication button{border:1px solid var(--line,#c8c3b9);border-radius:8px;background:transparent;color:inherit;padding:10px 14px;cursor:pointer;font:inherit}.publication button:disabled{opacity:.55;cursor:wait}.publication p{font-size:11px;line-height:1.5;opacity:.65}.feedback{font-size:14px;line-height:1.5;padding:12px;border:1px solid var(--line,#c8c3b9);border-radius:8px}.sectionBody ol{padding-left:22px}.sectionBody li{margin:0 0 10px}
 .intro{padding:24px 0 22px;font-size:16px;line-height:1.68;max-width:690px;}
 .intro p{margin:0 0 10px;}.intro p:last-child{margin:0;}
 .section{padding:22px 0;border-top:1px solid var(--line,#d2cdc4);}

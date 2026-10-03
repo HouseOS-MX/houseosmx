@@ -8,6 +8,7 @@ vi.mock("@/server/cloudbeds-travel-party",()=>({getBirthdayPartyContexts:async()
 vi.mock("@/server/three-s-read",()=>({getThreeSOverview:async()=>({signals:[]})}));
 vi.mock("@/server/control-engine",()=>({getRetainedControlQueue:mocks.controls}));
 vi.mock("@/server/cloudbeds-operations",()=>({getCloudbedsOperationsQueue:async()=>({turnover:[],arrivalReadiness:[]})}));
+vi.mock('@/server/daily-brief-source-read',()=>({readDailyBriefSources:async()=>({threeS:{signals:[]},control:await mocks.controls(),queue:{date:'2026-09-06',asOf:'2026-09-06T13:05:00.000Z',turnover:[],arrivalReadiness:[]}})}));
 
 import {tomorrowBirthdayObservationAssignment} from "@/domain/daily-brief-birthday-assignment";
 import {publishDailyBrief,readPublishedDailyBrief,withCurrentDailyBriefExceptions} from "@/server/published-daily-house-brief";
@@ -20,8 +21,9 @@ function freshCore(){return{version:1,date,generatedAt:"2026-09-06T13:05:00.000Z
 
 beforeEach(()=>{
  vi.clearAllMocks();
- mocks.read.mockImplementation(async(scope:string)=>scope==="tools"||scope==="guest-moments"?{scope,revision:1,state:{}}:null);
- mocks.save.mockImplementation(async(scope:string,state:unknown)=>({ok:true,document:{scope,revision:1,state}}));
+ const documents=new Map<string,unknown>();
+ mocks.read.mockImplementation(async(scope:string)=>documents.has(scope)?{scope,revision:1,state:documents.get(scope)}:['tools','guest-moments','house'].includes(scope)?{scope,revision:1,state:{}}:null);
+ mocks.save.mockImplementation(async(scope:string,state:unknown)=>{documents.set(scope,state);return{ok:true,document:{scope,revision:1,state}}});
  mocks.refresh.mockResolvedValue(freshCore());
  mocks.controls.mockResolvedValue({items:[]});
 });
