@@ -45,6 +45,8 @@ export function eventExecutionReadiness(approved:EventDepartmentWork[],live:Even
  const byId=new Map(live.map(row=>[row.id,row]));
  const unresolvedDependencies:Array<{action:EventDepartmentWork;dependencyIds:string[]}>=[];
  const incompleteReasons:string[]=[];
+ for(const action of approved)if(!action.task.trim())incompleteReasons.push(`Approved action ${action.id} has no required outcome in the pinned definition.`);
+ for(const action of live)if(!action.task.trim())incompleteReasons.push(`Live action ${action.id} has no required outcome.`);
  for(const action of liveRequired){
   const dependencyIds=action.dependencyIds||[];
   const absent=dependencyIds.filter(id=>!byId.has(id));
