@@ -1,4 +1,6 @@
 import {getDobRosterCountryContext} from "./country-context-roster";
+import {dobPopulationFromToday} from "./cloudbeds-dob-population";
+import {dobGuestKey} from "./cloudbeds-dob";
 import {getCanonicalData,canonicalStatus} from "@/server/canonical-data";
 import {readPreviewGuestSource} from "@/server/preview-guest-fixtures";
 import {getCloudbedsTodaySnapshot,type CloudbedsTodaySnapshot} from "@/server/cloudbeds";
@@ -14,17 +16,18 @@ const GUEST_DOMAIN="guests-current-v5";
 const NATIONALITY_DOMAIN="guest-nationalities-current-v6";
 const serviceDate=(value:{date?:string})=>value.date||null;
 
-type CloudbedsNationalitySnapshot={ok:true;date:string;asOf:string;nationalities:GuestNationalitySummary;residenceCountries:GuestNationalitySummary;guestCountriesRepresented:GuestCountriesRepresented;nationalityTruth:GuestTruthCounts;residenceCountryTruth:GuestTruthCounts;diagnostics:GuestNationalityDiagnostics;countryContextGaps?:CanonicalCountryContextGaps};
+type CloudbedsNationalitySnapshot={ok:true;date:string;asOf:string;currentMembershipKey?:string;nationalities:GuestNationalitySummary;residenceCountries:GuestNationalitySummary;guestCountriesRepresented:GuestCountriesRepresented;nationalityTruth:GuestTruthCounts;residenceCountryTruth:GuestTruthCounts;diagnostics:GuestNationalityDiagnostics;countryContextGaps?:CanonicalCountryContextGaps};
 
 export function reconcileNationalityCoverage(summary:GuestNationalitySummary,inHouseGuests:number):GuestNationalitySummary{
-  const totalGuests=Math.max(0,Math.round(Number.isFinite(inHouseGuests)?inHouseGuests:summary.totalGuests));
-  const representedGuests=Math.min(totalGuests,Math.max(0,summary.representedGuests));
-  return{...summary,representedGuests,totalGuests,unknownGuests:Math.max(0,totalGuests-representedGuests)};
+  const totalGuests=inHouseGuests,representedGuests=summary.countries.reduce((sum,row)=>sum+row.count,0);
+  if(!Number.isInteger(totalGuests)||totalGuests<0||summary.countries.some(row=>!Number.isInteger(row.count)||row.count<=0)||representedGuests>totalGuests||summary.totalGuests>totalGuests||representedGuests!==summary.representedGuests)throw new Error("Country rows do not reconcile with current PMS membership.");
+  return{...summary,representedGuests,totalGuests,unknownGuests:totalGuests-representedGuests};
 }
 
 export function reconcileGuestCountriesRepresented(summary:GuestCountriesRepresented,inHouseGuests:number):GuestCountriesRepresented{
-  const base=reconcileNationalityCoverage(summary,inHouseGuests),fromExplicitNationality=Math.min(base.representedGuests,summary.fromExplicitNationality),fromResidenceFallback=Math.min(Math.max(0,base.representedGuests-fromExplicitNationality),summary.fromResidenceFallback);
-  return{...summary,...base,uniqueCountries:base.countries.length,fromExplicitNationality,fromResidenceFallback};
+  const base=reconcileNationalityCoverage(summary,inHouseGuests);
+  if(summary.fromExplicitNationality+summary.fromResidenceFallback!==base.representedGuests)throw new Error("Current country assignment provenance does not reconcile.");
+  return{...summary,...base,uniqueCountries:base.countries.length};
 }
 
 export async function getCanonicalCloudbedsToday(force=false){
@@ -49,19 +52,32 @@ export async function getCanonicalCloudbedsGuests(force=false){
 }
 
 export async function getCanonicalCloudbedsNationalities(force=false){
-  return getCanonicalData<CloudbedsNationalitySnapshot>({domain:NATIONALITY_DOMAIN,source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:2*60_000,staleIfErrorMs:30*60_000,force,serviceDate,loader:async()=>{
-    const [guests,today]=await Promise.all([getCanonicalCloudbedsGuests(force),getCanonicalCloudbedsToday(force)]);
-    const nationalities=reconcileNationalityCoverage(guests.data.nationalities,today.data.counts.inHouseGuests);
-    const residenceCountries=reconcileNationalityCoverage(guests.data.residenceCountries,today.data.counts.inHouseGuests);
-    const countrySource=await getDobRosterCountryContext(guests.data.guests,guests.data.date,today.data.counts.inHouseGuests,guests.data.countryContextEvidence);
+  const [guests,today]=await Promise.all([getCanonicalCloudbedsGuests(force),getCanonicalCloudbedsToday(force)]);
+  const population=dobPopulationFromToday(today.data);
+  if(!population?.authoritative||guests.data.date!==population.date)throw new Error("Authoritative current PMS country population unavailable.");
+  const currentMembershipKey=JSON.stringify([population.date,population.stays.map(stay=>[stay.reservationID,stay.guestCount]).sort(),[...new Set(guests.data.guests.map(guest=>JSON.stringify([dobGuestKey(guest),guest.reservationID,guest.status,guest.checkIn])))].sort()]);
+  const read=(refresh:boolean)=>getCanonicalData<CloudbedsNationalitySnapshot>({domain:NATIONALITY_DOMAIN,source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:2*60_000,staleIfErrorMs:30*60_000,force:refresh,serviceDate,loader:async()=>{
+    const countrySource=await getDobRosterCountryContext(guests.data.guests,guests.data.date,population,guests.data.countryContextEvidence);
+    const nationalities=reconcileNationalityCoverage(countrySource.nationalities,population.expectedGuests);
+    const residenceCountries=reconcileNationalityCoverage(countrySource.residenceCountries,population.expectedGuests);
     if(guests.sync.freshness==="STALE")countrySource.countryContextGaps.identitySourceConfirmed=false;
     const guestCountriesRepresented=reconcileGuestCountriesRepresented(countrySource.guestCountriesRepresented,today.data.counts.inHouseGuests);
-    const unresolved=Math.max(0,today.data.counts.inHouseGuests-guests.data.nationalityTruth.total);
-    const nationalityTruth={...guests.data.nationalityTruth,INCOMPLETE:guests.data.nationalityTruth.INCOMPLETE+unresolved,total:today.data.counts.inHouseGuests};
-    const residenceMissing=Math.max(0,today.data.counts.inHouseGuests-guests.data.residenceCountryTruth.total);
-    const residenceCountryTruth={...guests.data.residenceCountryTruth,INCOMPLETE:guests.data.residenceCountryTruth.INCOMPLETE+residenceMissing,total:today.data.counts.inHouseGuests};
-    return{ok:true,date:guests.data.date,asOf:new Date().toISOString(),nationalities,residenceCountries,guestCountriesRepresented,nationalityTruth,residenceCountryTruth,diagnostics:countrySource.diagnostics,countryContextGaps:countrySource.countryContextGaps};
+    const unresolved=population.expectedGuests-countrySource.nationalityTruth.total;
+    const nationalityTruth={...countrySource.nationalityTruth,INCOMPLETE:countrySource.nationalityTruth.INCOMPLETE+unresolved,total:population.expectedGuests};
+    const residenceMissing=population.expectedGuests-countrySource.residenceCountryTruth.total;
+    const residenceCountryTruth={...countrySource.residenceCountryTruth,INCOMPLETE:countrySource.residenceCountryTruth.INCOMPLETE+residenceMissing,total:population.expectedGuests};
+    return{ok:true,date:guests.data.date,asOf:new Date().toISOString(),currentMembershipKey,nationalities,residenceCountries,guestCountriesRepresented,nationalityTruth,residenceCountryTruth,diagnostics:countrySource.diagnostics,countryContextGaps:countrySource.countryContextGaps};
   }});
+  const compatible=(value:CloudbedsNationalitySnapshot)=>{
+    if(value.currentMembershipKey!==currentMembershipKey)return false;
+    try{const context=reconcileGuestCountriesRepresented(value.guestCountriesRepresented,population.expectedGuests);return context.totalGuests===value.guestCountriesRepresented.totalGuests&&context.unknownGuests===value.guestCountriesRepresented.unknownGuests}catch{return false}
+  };
+  let result=await read(force);
+  // Upgrade the existing canonical document; never serve a historical or
+  // headline-clamped cache as the current report, even after a failed refresh.
+  if(!compatible(result.data)&&!force)result=await read(true);
+  if(!compatible(result.data))throw new Error("Current PMS country context could not be reconciled.");
+  return result;
 }
 
 export async function getCanonicalCloudbedsBusiness(force=false){
