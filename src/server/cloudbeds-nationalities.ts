@@ -85,7 +85,7 @@ export async function getCloudbedsInHouseNationalitySummary(fallbackGuests:Guest
 // Current membership and departure evidence belong to the canonical DOB roster.
 // A geography lookup must not replace that population with reservation-level status.
 export async function getCloudbedsCountryContextForRoster(roster:GuestSignal[],currentGuestKeys:Set<string>,evidence:GuestNationalityTruth[]=[]){
- const signals=reconcileCurrentDobProfiles(roster),candidates=signals.map(guest=>candidateFromRow({guestID:guest.guestID,reservationID:guest.reservationID,guestName:guest.guestName,checkIn:guest.checkIn,checkOut:guest.checkOut,guestNationality:null}));
+ const signals=reconcileCurrentDobProfiles(roster).filter(guest=>currentGuestKeys.has(dobGuestKey(guest))),candidates=signals.map(guest=>candidateFromRow({guestID:guest.guestID,reservationID:guest.reservationID,guestName:guest.guestName,checkIn:guest.checkIn,checkOut:guest.checkOut,guestNationality:null}));
  const evidenceByID=new Map(evidence.map(guest=>[`${guest.guestReference}:${guest.reservationReference}`,guest]));
  const reservationCounts=new Map<string,number>();for(const guest of candidates)if(guest.reservationID)reservationCounts.set(guest.reservationID,(reservationCounts.get(guest.reservationID)||0)+1);
  let identitySourceConfirmed=true,profileLookups=0,reservationLookups=0,lookupFailures=0;
@@ -96,5 +96,5 @@ export async function getCloudbedsCountryContextForRoster(roster:GuestSignal[],c
  });
  const enriched=results.filter((guest):guest is CandidateGuest=>Boolean(guest)),context=summarizeGuestCountriesRepresented(enriched),countryContextGaps=projectCountryContextGaps(enriched);
  countryContextGaps.identitySourceConfirmed=identitySourceConfirmed;
- return{guestCountriesRepresented:context,countryContextGaps,identitySourceConfirmed,diagnostics:{source:"canonical-fallback" as const,candidates:enriched.length,directNationalities:candidates.filter(guest=>guest.nationality.state==="KNOWN").length,profileLookups,reservationLookups,emptyProfiles:enriched.filter(guest=>guest.nationality.state==="UNKNOWN").length,lookupFailures,countryFallbacks:0}};
+ return{nationalities:summary(enriched,"nationality"),residenceCountries:summary(enriched,"residenceCountry"),nationalityTruth:counts(enriched.map(guest=>guest.nationality)),residenceCountryTruth:counts(enriched.map(guest=>guest.residenceCountry)),guestCountriesRepresented:context,countryContextGaps,identitySourceConfirmed,diagnostics:{source:"canonical-fallback" as const,candidates:enriched.length,directNationalities:candidates.filter(guest=>guest.nationality.state==="KNOWN").length,profileLookups,reservationLookups,emptyProfiles:enriched.filter(guest=>guest.nationality.state==="UNKNOWN").length,lookupFailures,countryFallbacks:0}};
 }
