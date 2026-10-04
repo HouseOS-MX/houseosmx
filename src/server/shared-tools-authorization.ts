@@ -64,7 +64,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
    if(rows.some(row=>{const p=prior.find(p=>p.id===row.id);return !p||["personId","person","personName"].some(field=>!equal(p[field],row[field]));})){const no=need("SHIFT_ASSIGN");if(no)return no;}
   }
   if(["calendarEvents","eventPlans"].includes(key)&&rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("EVENT_PUBLISH");if(no)return no;}
-  if(key==='eventPlans')for(const row of rows){const priorRow=prior.find(p=>p.id===row.id);if(equal(priorRow,row))continue;try{const plan=row as unknown as EventPlan,previous=priorRow as unknown as EventPlan|undefined;const inherited=canonicalRecurringPlan(old,next,plan,previous);const invalid=executionPlanError(plan,inherited||previous)||averageGuestSpendOccurrenceDenial(plan,previous,next as unknown as ToolsState,undefined,old as unknown as ToolsState);if(invalid)return invalid;}catch{return 'Invalid event execution plan. Nothing was saved.';}}
+  if(key==='eventPlans')for(const row of rows){const priorRow=prior.find(p=>p.id===row.id);if(equal(priorRow,row))continue;try{const plan=row as unknown as EventPlan,previous=priorRow as unknown as EventPlan|undefined;const inherited=canonicalRecurringPlan(old,next,plan,previous)||canonicalAppliedStandardPlan(old,next,plan,previous);const invalid=executionPlanError(plan,inherited||previous)||averageGuestSpendOccurrenceDenial(plan,previous,next as unknown as ToolsState,undefined,old as unknown as ToolsState);if(invalid)return invalid;}catch{return 'Invalid event execution plan. Nothing was saved.';}}
   if(key==='standards')for(const row of rows){
    const previous=prior.find(item=>item.id===row.id);if(equal(previous,row))continue;
    const source=object(object(row.activityDefinition).sourceEvent),previousSource=object(object(previous?.activityDefinition).sourceEvent);
@@ -123,6 +123,24 @@ function canonicalRecurringPlan(old:Record<string,unknown>,next:Record<string,un
  const oldEvent=before.calendarEvents?.find(row=>row.id===event.id);
  const expectedEvent={...recurringEventFromStandard(series,event.date,standard,oldEvent),recurrenceArchived:event.recurrenceArchived};
  if(!equal(event,oldEvent)&&(!equal(event,expectedEvent)||series.activityStandardId!==standard.id||series.activityStandardVersion!==standard.version))return;
+ const inherited=recurringPlanFromStandard(event.id,standard,previous);
+ return equal(plan,inherited)?inherited:undefined;
+}
+
+/** Applying a stored published Standard is inheritance, not authoring new legacy exceptions. */
+function canonicalAppliedStandardPlan(old:Record<string,unknown>,next:Record<string,unknown>,plan:EventPlan,previous?:EventPlan):EventPlan|undefined{
+ const before=old as unknown as Partial<ToolsState>,after=next as unknown as Partial<ToolsState>;
+ const oldEvent=before.calendarEvents?.find(row=>row.id===plan.eventId&&row.type==='ACTIVITY'&&!row.recurrenceSeriesId&&!row.briefArchive);
+ const event=after.calendarEvents?.find(row=>row.id===oldEvent?.id);
+ const standard=before.standards?.find(row=>row.id===plan.activityStandardId&&row.version===plan.activityStandardVersion&&row.area==='Activities'&&row.status==='PUBLISHED'&&row.activityDefinition);
+ if(!oldEvent||!event||!standard||!equal(standard,after.standards?.find(row=>row.id===standard.id)))return;
+ if(!equal(previous,before.eventPlans?.find(row=>row.eventId===event.id)))return;
+ const pinned=before.standards?.find(row=>row.id===(oldEvent.activityStandardId||previous?.activityStandardId));
+ const activityIdentity=pinned?.activityDefinition?.activityKey||oldEvent.title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+ const definition=standard.activityDefinition!;
+ if(definition.activityKey!==activityIdentity)return;
+ const expectedEvent={...oldEvent,title:definition.title,start:definition.start,end:definition.end,location:definition.location,owner:definition.owner,expectedAttendance:definition.expectedAttendance,promise:definition.guestPromise,guestFacing:true,status:'PUBLISHED',activityStandardId:standard.id,activityStandardVersion:standard.version};
+ if(!equal(event,expectedEvent))return;
  const inherited=recurringPlanFromStandard(event.id,standard,previous);
  return equal(plan,inherited)?inherited:undefined;
 }
