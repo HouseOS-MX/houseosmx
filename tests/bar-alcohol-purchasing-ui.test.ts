@@ -3,8 +3,16 @@ import * as React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {BarAlcoholDynamicCost,salesFactFromOverview} from '@/components/BarAlcoholDynamicCost';
 import type {OverviewRevenuePeriod} from '@/domain/overview-financial-pulse';
+import type {AlcoholReplenishmentSupply} from '@/domain/bar-alcohol-purchasing';
+import type {BarInventoryThreshold} from '@/domain/bar-inventory-standard';
 vi.stubGlobal('React',React);
 describe('A6 Bar purchasing UI keeps truth and accounting boundaries',()=>{
+ const supply:AlcoholReplenishmentSupply={uuid:'tequila',name:'Don Julio Blanco',category:'Tequila',currentCountPresentation:4.83,presentationName:null,presentationUnit:'MILLILITER',price:500,priceWithTaxes:580,lastCountDate:null};
+ const target:BarInventoryThreshold={supplyUuid:'tequila',supplyId:'canonical',name:supply.name,unitLabel:'MILLILITER',minimum:2,ideal:12,updatedAt:'2026-10-01'};
+ const render=(patch:Partial<AlcoholReplenishmentSupply>={},par=12)=>renderToStaticMarkup(React.createElement(BarAlcoholDynamicCost,{items:[{...supply,...patch}],thresholds:[{...target,ideal:par}],freshness:'LIVE',truncated:false}));
+ it('labels presentation stock correctly and shows fractional demand alongside the count warning and canonical tax-inclusive cost',()=>{const html=render();for(const value of ['4.83 presentations','7.17 presentations','PHYSICAL COUNT REQUIRED','Parrot presentation/unit: MILLILITER','$580.00','$4,158.60'])expect(html).toContain(value);expect(html.replace(/<[^>]*>/g,' ')).not.toMatch(/4\.83\s+MILLILITER/);});
+ it('shows negative raw stock, the clamped purchase quantity and both trust warnings',()=>{const html=render({name:'Bohemia Cristal',currentCountPresentation:-.08},14);for(const value of ['-0.08 presentations','14 presentations','NEGATIVE STOCK · PHYSICAL COUNT REQUIRED'])expect(html).toContain(value);expect(html).not.toContain('14.08 presentations');});
+ it('missing cost never hides known purchasing quantity',()=>{const html=render({price:null,priceWithTaxes:null});expect(html).toContain('7.17 presentations');expect(html).toContain('PHYSICAL COUNT REQUIRED');expect(html).toContain('Canonical presentation cost unavailable');expect(html).toContain('<td>Unavailable</td><td>Unavailable</td>');});
  it('shows purchasing and ratio unavailable, the Monday PAR workflow, and never a COGS metric',()=>{
   const html=renderToStaticMarkup(React.createElement(BarAlcoholDynamicCost,{items:[],thresholds:[],freshness:'UNAVAILABLE',truncated:true}));
   for(const label of ['Alcohol purchased this month','Bar sales this month','Alcohol purchases / Bar sales','Next PAR replenishment','Monday review','separate from Bar Fixed','Unavailable','not accounting COGS'])expect(html).toContain(label);
