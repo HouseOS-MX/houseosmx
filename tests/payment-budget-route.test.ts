@@ -8,13 +8,36 @@ vi.mock('@/server/house-store',()=>({sessionUser:mocks.session,getSharedDocument
 import {GET,POST} from '@/app/api/money/payments/route';
 const propertyId='8335835769864192',category=expenseTaxonomy[0];
 const profile=(permissions:Permission[]|'ALL'=['MONEY_CONTROL'],properties:AccessProfile['properties']=[propertyId]):AccessProfile=>({id:'local',label:'Owner-looking label',mode:'USER',permissions,properties});
-const payment={id:'p',propertyId,amount:100,vendor:'Local test',purpose:'No purchase',due:'2026-10-10',owner:'Requester',category,budgetBucket:'HOSTEL_OPERATING',allocationMonth:'2026-10',status:'REQUESTED'};
+const payment={id:'p',propertyId,amount:100,vendor:'Local test',purpose:'No purchase',due:'2026-10-10',owner:'Requester',requester:{id:'original-requester',name:'Requester'},category,budgetBucket:'HOSTEL_OPERATING',allocationMonth:'2026-10',status:'REVIEWED'};
 const budget={id:'b',propertyId,period:'2026-10',bucket:'HOSTEL_OPERATING',amount:200,revision:1,history:[]};
-const approve={action:'APPROVE',paymentId:'p',expectedStatus:'REQUESTED',period:'2026-10',expectedRevision:4};
+const approve={action:'APPROVE',paymentId:'p',expectedStatus:'REVIEWED',period:'2026-10',expectedRevision:4};
 const setBudget={action:'SET_BUDGET',bucket:'HOSTEL_OPERATING',period:'2026-10',amount:200,reason:'Owner monthly plan',expectedRevision:4};
 const post=(body:unknown)=>POST(new Request('http://localhost/api/money/payments',{method:'POST',body:JSON.stringify(body)}));
 beforeEach(()=>{vi.clearAllMocks();mocks.session.mockResolvedValue({id:'real-session-actor',displayName:'Local actor',role:'General Manager'});mocks.profile.mockResolvedValue(profile());mocks.read.mockResolvedValue({scope:'house',revision:4,state:{payments:[payment],paymentBudgets:[budget],tasks:[{id:'preserved'}],auditTrail:[]}});mocks.save.mockImplementation(async(_scope,state)=>({ok:true,document:{state,revision:5}}));});
 describe('A6 route verifies trusted role and commits the inspected budget atomically',()=>{
+ it('prospective review rejection never calls persistence or partially saves classification',async()=>{
+  const original={...payment,status:'REQUESTED',category:undefined,budgetBucket:undefined,allocationMonth:undefined};
+  const doc={revision:4,state:{payments:[original],paymentBudgets:[budget],auditTrail:[]}},before=structuredClone(doc);mocks.read.mockResolvedValue(doc);
+  const response=await post({action:'ADVANCE',paymentId:'p',expectedStatus:'REQUESTED',expectedRevision:4});
+  expect(response.status).toBe(400);expect((await response.json()).error).toMatch(/expense category, operating budget bucket, allocation month/);expect(mocks.save).not.toHaveBeenCalled();expect(doc).toEqual(before);
+ });
+ it.each(['Owner','General Manager','Operations Manager'])('session identity blocks self approval even acting as %s',async role=>{
+  mocks.session.mockResolvedValue({id:'original-requester',displayName:'Changed name',role});
+  const response=await post(approve);expect(response.status).toBe(403);expect((await response.json()).error).toMatch(/own payment/);expect(mocks.save).not.toHaveBeenCalled();
+ });
+ it('scheduling date and actor survive canonical save/readback without overloading due',async()=>{
+  const approvedPayment={...payment,status:'APPROVED',approval:{actor:{id:'other',name:'Approver'},at:'2026-10-01',policyVersion:'old',position:{period:'2026-10',bucket:'HOSTEL_OPERATING'}}};
+  mocks.read.mockResolvedValue({revision:4,state:{payments:[approvedPayment]}});
+  const response=await post({action:'SCHEDULE',paymentId:'p',expectedStatus:'APPROVED',expectedRevision:4,scheduledPaymentDate:'2026-10-09'});expect(response.status).toBe(200);
+  const payload=await response.json();expect(payload.payment).toMatchObject({status:'SCHEDULED',due:payment.due,scheduledPaymentDate:'2026-10-09',scheduledBy:{id:'real-session-actor'}});
+  mocks.read.mockResolvedValue({revision:5,state:mocks.save.mock.calls[0][1]});const readback=await (await GET()).json();expect(readback.payments[0]).toEqual(payload.payment);expect(readback.actorId).toBe('real-session-actor');
+ });
+ it('zero supporting evidence cannot reach PAID or the canonical write',async()=>{
+  const scheduled={...payment,status:'SCHEDULED',scheduledPaymentDate:'2026-10-05',approval:{at:'old'},evidence:[]};
+  mocks.read.mockResolvedValue({revision:4,state:{payments:[scheduled]}});const before=structuredClone(scheduled);
+  const response=await post({action:'RECORD_PAYMENT',paymentId:'p',expectedStatus:'SCHEDULED',expectedRevision:4,paidAmount:100,paidDate:'2026-10-05'});
+  expect(response.status).toBe(400);expect(mocks.save).not.toHaveBeenCalled();expect(scheduled).toEqual(before);
+ });
  it('normal approval freezes budget context and actor from the session',async()=>{const response=await post(approve);expect(response.status).toBe(200);expect((await response.json()).payment).toMatchObject({status:'APPROVED',approval:{actor:{id:'real-session-actor'},position:{budget:200,projected:100}}});expect(mocks.save).toHaveBeenCalledWith('house',expect.objectContaining({tasks:[{id:'preserved'}]}),4,'Local actor');});
  it('rejects request-only approval before reading canonical data',async()=>{mocks.profile.mockResolvedValue(profile(['PAYMENT_REQUEST_CREATE']));expect((await post(approve)).status).toBe(403);expect(mocks.read).not.toHaveBeenCalled();expect(mocks.save).not.toHaveBeenCalled();});
  it('a broad manager ALL grant cannot create Owner budget or exceptions',async()=>{mocks.profile.mockResolvedValue(profile('ALL'));expect((await post(setBudget)).status).toBe(403);mocks.read.mockResolvedValue({revision:4,state:{payments:[payment]}});expect((await post({...approve,exceptionConfirmed:true,exceptionReason:'Wanted'})).status).toBe(403);expect(mocks.save).not.toHaveBeenCalled();});

@@ -8,17 +8,19 @@ const controller:AccessProfile={...requester,id:"c",permissions:["MONEY_CONTROL"
 const draft={action:"CREATE",vendor:"Synthetic",purpose:"No real purchase",amount:10,due:"2026-09-09"};
 describe("Money actionability",()=>{
  it("uses canonical taxonomy and preserves it through budget approval and payment",()=>{
-  let result=applyPaymentAction({payments:[],auditTrail:[]},draft,controller,"Controller");
+  let result=applyPaymentAction({payments:[],auditTrail:[]},draft,requester,"Requester");
   expect(result.payment.status).toBe("REQUESTED");
   result=applyPaymentAction(result.state,{action:'CLASSIFY',paymentId:result.payment.id,expectedStatus:'REQUESTED',category:expenseTaxonomy[0],bucket:'HOSTEL_OPERATING'},controller,'Controller');
-  const approve={action:'APPROVE',paymentId:result.payment.id,expectedStatus:'REQUESTED',period:'2026-09'};
+  const approve={action:'APPROVE',paymentId:result.payment.id,expectedStatus:'REVIEWED',period:'2026-09'};
   expect(()=>applyPaymentAction(result.state,approve,requester,'R')).toThrow(/MONEY_CONTROL/);
   result=applyPaymentAction({...result.state,paymentBudgets:[{id:'budget',propertyId:'8335835769864192',period:'2026-09',bucket:'HOSTEL_OPERATING',amount:100,revision:1,history:[]}]},approve,controller,'Controller');
-  result=applyPaymentAction(result.state,{action:'RECORD_PAYMENT',paymentId:result.payment.id,expectedStatus:'APPROVED',paidAmount:10,paidDate:'2026-09-09'},controller,'Controller');
-  expect(result.payment.status).toBe('PAID');expect(result.payment.category).toEqual(expenseTaxonomy[0]);expect(result.state.auditTrail).toHaveLength(4);
+  result=applyPaymentAction(result.state,{action:'SCHEDULE',paymentId:result.payment.id,expectedStatus:'APPROVED',scheduledPaymentDate:'2026-09-09'},controller,'Controller');
+  result=applyPaymentAction(result.state,{action:'ADD_EVIDENCE',paymentId:result.payment.id,expectedStatus:'SCHEDULED',kind:'INVOICE',reference:'Invoice 001',note:''},controller,'Controller');
+  result=applyPaymentAction(result.state,{action:'RECORD_PAYMENT',paymentId:result.payment.id,expectedStatus:'SCHEDULED',paidAmount:10,paidDate:'2026-09-09'},controller,'Controller');
+  expect(result.payment.status).toBe('PAID');expect(result.payment.category).toEqual(expenseTaxonomy[0]);expect(result.state.auditTrail).toHaveLength(6);
  });
  it.each(["free text",{level1:"Operations",level2:"invented",level3:"invented"}])("rejects category outside taxonomy",category=>{const result=applyPaymentAction({payments:[]},draft,controller,'C');expect(()=>applyPaymentAction(result.state,{action:'CLASSIFY',paymentId:result.payment.id,expectedStatus:'REQUESTED',category},controller,"Controller")).toThrow(/category/)});
- it("accepts a review category irrespective of JSON property order",()=>{const c=expenseTaxonomy[0],result=applyPaymentAction({payments:[]},draft,controller,'C');expect(applyPaymentAction(result.state,{action:'CLASSIFY',paymentId:result.payment.id,expectedStatus:'REQUESTED',category:{level3:c.level3,level1:c.level1,level2:c.level2}},controller,"Controller").payment.category).toEqual(c)});
+ it("accepts a review category irrespective of JSON property order",()=>{const c=expenseTaxonomy[0],result=applyPaymentAction({payments:[]},draft,controller,'C');expect(applyPaymentAction(result.state,{action:'CLASSIFY',paymentId:result.payment.id,expectedStatus:'REQUESTED',category:{level3:c.level3,level1:c.level1,level2:c.level2},bucket:'HOSTEL_OPERATING'},controller,"Controller").payment.category).toEqual(c)});
  it("cash creation retains control permission, zero release and server actor",()=>{
   const body={purpose:"Synthetic only",amount:10,due:"2026-09-09",source:"PETTY_CASH",category:expenseTaxonomy[0]};
   const state={cashRequests:[],payments:[],auditTrail:[]};

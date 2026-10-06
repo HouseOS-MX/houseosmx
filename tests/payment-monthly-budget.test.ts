@@ -7,7 +7,7 @@ import type {PaymentRecord} from '@/domain/types';
 const propertyId='8335835769864192',period='2026-10',category=expenseTaxonomy[0],barCategory=expenseTaxonomy.find(c=>c.level3==='DJ')!;
 const profile:AccessProfile={id:'actor',label:'Manager with ALL',mode:'USER',properties:[propertyId],permissions:'ALL'};
 const owner={propertyId,isOwner:true},manager={propertyId,isOwner:false};
-const row=(id='request',bucket:PaymentBucket='HOSTEL_OPERATING',amount=23000):PaymentRecord=>({id,propertyId,budgetControlVersion:2,budgetBucket:bucket,allocationMonth:period,category:bucket==='BAR_FIXED'?barCategory:category,amount,owner:'Requester',vendor:'Payee',purpose:'Expense',due:'2026-10-20',status:'REQUESTED'});
+const row=(id='request',bucket:PaymentBucket='HOSTEL_OPERATING',amount=23000):PaymentRecord=>({id,propertyId,budgetControlVersion:2,budgetBucket:bucket,allocationMonth:period,category:bucket==='BAR_FIXED'?barCategory:category,amount,owner:'Requester',vendor:'Payee',purpose:'Expense',due:'2026-10-20',status:'REVIEWED',requester:{id:'requester',name:'Requester'}});
 const budget=(bucket:'HOSTEL_OPERATING'|'BAR_FIXED',amount=300000)=>({id:bucket,propertyId,period,bucket,amount,revision:1,history:[]});
 const approved=(id:string,bucket:PaymentBucket,amount:number,status:PaymentRecord['status']='APPROVED')=>{const p=row(id,bucket,amount);return {...p,status,approval:{actor:{id:'actor',name:'Actor'},at:'2026-10-01',policyVersion:'monthly-v2',position:paymentBudgetPosition([], [budget('HOSTEL_OPERATING'),budget('BAR_FIXED')],p,propertyId,period,propertyId)}};};
 const act=(p:PaymentRecord,body:Record<string,unknown>,isOwner=false,others:PaymentRecord[]=[])=>applyPaymentAction({payments:[p,...others],paymentBudgets:[budget('HOSTEL_OPERATING'),budget('BAR_FIXED')]},{paymentId:p.id,expectedStatus:p.status,...body},profile,'Actor','actor',{propertyId,isOwner});
@@ -24,7 +24,7 @@ describe('A6 approved two-budget monthly model',()=>{
   const p={...row(),budgetBucket:undefined,allocationMonth:undefined,category:undefined};
   expect(defaultAllocationMonth(p)).toBe('2026-10');
   const first=act(p,{action:'CLASSIFY',category,bucket:'HOSTEL_OPERATING'}).payment;
-  expect(first).toMatchObject({category,budgetBucket:'HOSTEL_OPERATING',allocationMonth:'2026-10',status:'REQUESTED'});
+  expect(first).toMatchObject({category,budgetBucket:'HOSTEL_OPERATING',allocationMonth:'2026-10',status:'REVIEWED',requester:{id:'requester',name:'Requester'}});
   const second=act(first,{action:'CLASSIFY',category,bucket:'BAR_FIXED',period:'2026-11'}).payment;
   expect(second).toMatchObject({budgetBucket:'BAR_FIXED',allocationMonth:'2026-11'});expect(second.history?.at(-1)).toMatchObject({budgetBucket:'BAR_FIXED',allocationMonth:'2026-11',actor:{id:'actor'}});
  });
@@ -52,7 +52,7 @@ describe('A6 approved two-budget monthly model',()=>{
  it('approval freezes allocation and a late payment stays in the original bucket/month',()=>{
   const p=act(row(),{action:'APPROVE',period}).payment;
   expect(()=>act(p,{action:'CLASSIFY',category,bucket:'BAR_FIXED',period:'2026-11'})).toThrow(/frozen/);
-  expect(()=>act(p,{action:'APPROVE',period:'2026-11'})).toThrow(/unapproved/);
+  expect(()=>act(p,{action:'APPROVE',period:'2026-11'})).toThrow(/REVIEWED/);
   const paid={...p,status:'PAID' as const,paidAmount:22000,paidAt:'2026-11-20'};
   expect(monthlyBudgetPosition([paid],[budget('HOSTEL_OPERATING')],propertyId,period,'HOSTEL_OPERATING')).toMatchObject({actual:22000,committed:0});
   expect(monthlyBudgetPosition([paid],[budget('HOSTEL_OPERATING')],propertyId,'2026-11','HOSTEL_OPERATING').actual).toBe(0);
