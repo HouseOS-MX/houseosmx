@@ -19,16 +19,16 @@ async function access(){
  return {user,profile};
 }
 const failed=(error:unknown)=>reply({ok:false,error:error instanceof PaymentActionError?error.message:"Payment persistence could not be confirmed. Refresh before retrying."},error instanceof PaymentActionError?error.status:503);
-function snapshot(state:Record<string,unknown>,profile:Awaited<ReturnType<typeof access>>['profile'],isOwner:boolean){
+function snapshot(state:Record<string,unknown>,profile:Awaited<ReturnType<typeof access>>['profile'],isOwner:boolean,actorId:string){
  const authority=paymentAuthority(profile,isOwner);
- return {propertyId,authority,payments:(state.payments as PaymentRecord[]).filter(p=>paymentBelongsTo(p,propertyId,propertyId)),budgets:authority.classify||authority.approve||authority.pay?paymentBudgets(state).filter(b=>b.propertyId===propertyId):[]};
+ return {propertyId,actorId,authority,payments:(state.payments as PaymentRecord[]).filter(p=>paymentBelongsTo(p,propertyId,propertyId)),budgets:authority.classify||authority.approve||authority.pay?paymentBudgets(state).filter(b=>b.propertyId===propertyId):[]};
 }
 export async function GET(){try{
  const {profile,user}=await access();
  if(!(["MONEY_CONTROL","PAYMENT_REQUEST_CREATE","PAYMENT_REQUEST_EDIT","PAYMENT_REQUEST_APPROVE","PAYMENT_RESOLUTION_RECORD","GUEST_BALANCE_VIEW"] as Permission[]).some(p=>hasPermission(profile,p)))throw new PaymentActionError("Payment view permission required.",403);
  const doc=await getSharedDocument("house"),state=doc?.state as Record<string,unknown>|undefined;
  if(!doc||!Array.isArray(state?.payments))throw new PaymentActionError("Canonical payments are unavailable.",409);
- return reply({ok:true,revision:doc.revision,...snapshot(state!,profile,user.role==='Owner')});
+ return reply({ok:true,revision:doc.revision,...snapshot(state!,profile,user.role==='Owner',user.id)});
 }catch(error){return failed(error)}}
 async function postUntimed(request:Request){try{
  const {user,profile}=await access(),body=await request.json().catch(()=>null);
@@ -41,7 +41,7 @@ async function postUntimed(request:Request){try{
  const result=(body.action==='SET_BUDGET'?applyPaymentBudgetAction:applyPaymentAction)(doc.state as Record<string,unknown>,body,profile,user.displayName,user.id,context);
  const saved=await saveSharedDocument("house",result.state,doc.revision,user.displayName);
  if(!saved.ok)throw new PaymentActionError("Shared state changed. Nothing was saved. Refresh and review before retrying.",409);
- return reply({ok:true,revision:saved.document.revision,...snapshot(result.state,profile,context.isOwner),payment:result.payment,budget:result.budget});
+ return reply({ok:true,revision:saved.document.revision,...snapshot(result.state,profile,context.isOwner,user.id),payment:result.payment,budget:result.budget});
 }catch(error){return failed(error)}}
 
 export async function POST(request:Request){return withActionTiming(()=>postUntimed(request));}

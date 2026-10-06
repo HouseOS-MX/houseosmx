@@ -13,7 +13,7 @@ const propertyId='8335835769864192',period='2026-10',category=expenseTaxonomy[0]
 const controller:AccessProfile={id:'c',label:'Owner-looking label',mode:'USER',properties:[propertyId],permissions:['MONEY_CONTROL']};
 const requester:AccessProfile={...controller,id:'r',permissions:['PAYMENT_REQUEST_CREATE']};
 const context={propertyId,isOwner:false},owner={propertyId,isOwner:true};
-const row=(id='request',amount=23000,status:PaymentRecord['status']='REQUESTED'):PaymentRecord=>({id,amount,status,vendor:'Local unit test',purpose:'No purchase',due:'2026-10-20',owner:'Requester',propertyId,category,budgetBucket:'HOSTEL_OPERATING',allocationMonth:period});
+const row=(id='request',amount=23000,status:PaymentRecord['status']='REVIEWED'):PaymentRecord=>({id,amount,status,vendor:'Local unit test',purpose:'No purchase',due:'2026-10-20',owner:'Requester',requester:{id:'r',name:'Requester'},propertyId,category,budgetBucket:'HOSTEL_OPERATING',allocationMonth:period});
 const budget=(amount=50000):PaymentBudget=>({id:'budget',propertyId,period,bucket:'HOSTEL_OPERATING',amount,revision:1,history:[]});
 const approved=(id:string,amount:number,status:PaymentRecord['status']='APPROVED')=>{const payment=row(id,amount,status);return {...payment,approval:{at:'2026-10-01T12:00:00Z',actor:{id:'c',name:'Approver'},policyVersion:'test',position:paymentBudgetPosition([], [budget()],payment,propertyId,period,propertyId)}};};
 const position=(payments:PaymentRecord[],budgets=[budget()],request=row())=>paymentBudgetPosition(payments,budgets,request,propertyId,period,propertyId);
@@ -55,9 +55,9 @@ describe('A6 spending authority and immutable decision history',()=>{
  it.each(['status','approval','paidAmount','propertyId','requester'])('requester cannot inject %s',key=>expect(()=>applyPaymentAction({payments:[]},{...create,[key]:'injected'},requester,'R')).toThrow(/Unsupported/));
  it.each([requester,controller])('neither requester nor controller chooses category during creation',profile=>expect(()=>applyPaymentAction({payments:[]},{...create,category},profile,'Actor')).toThrow(/Money Control review/));
  it('only review authority can assign the canonical taxonomy before approval',()=>{
-  const payment={...row(),category:undefined},body={action:'CLASSIFY',paymentId:payment.id,expectedStatus:payment.status,category};
+  const payment={...row(),category:undefined},body={action:'CLASSIFY',paymentId:payment.id,expectedStatus:payment.status,category,bucket:'HOSTEL_OPERATING',period};
   expect(()=>applyPaymentAction({payments:[payment]},body,requester,'R')).toThrow(/MONEY_CONTROL/);
-  expect(applyPaymentAction({payments:[payment]},body,controller,'C').payment).toMatchObject({category,status:'REQUESTED'});
+  expect(applyPaymentAction({payments:[payment]},body,controller,'C').payment).toMatchObject({category,status:'REVIEWED'});
  });
  it('within-budget approval freezes the server-calculated position and is not payment',()=>{
   const payment=row(),state={payments:[payment],paymentBudgets:[budget()]},before=structuredClone(state),result=approve(state,payment);
@@ -110,15 +110,15 @@ describe('A6 spending authority and immutable decision history',()=>{
  it('uses existing Owner defaults without a new permission or role hierarchy',()=>expect(paymentAuthority({...controller,permissions:rolePermissions.Owner},true)).toMatchObject({create:true,classify:true,approve:true,pay:true,manageBudget:true,ownerException:true}));
 });
 describe('A6 record completed payment, proof and compatibility',()=>{
- const payment=approved('request',100),state={payments:[payment],paymentBudgets:[budget()]};
- const command={action:'RECORD_PAYMENT',paymentId:payment.id,expectedStatus:'APPROVED',paidAmount:90,paidDate:'2026-10-20',reference:'Bank reference',note:'Final settlement discount'};
+ const payment={...approved('request',100),status:'SCHEDULED' as const,scheduledPaymentDate:'2026-10-19',evidence:[{id:'existing-invoice',kind:'INVOICE' as const,reference:'Invoice 001',note:'Local only',actor:{id:'r',name:'R'},recordedAt:'2026-10-01T16:00:00Z',provenance:'OPERATOR_REFERENCE' as const}]},state={payments:[payment],paymentBudgets:[budget()]};
+ const command={action:'RECORD_PAYMENT',paymentId:payment.id,expectedStatus:'SCHEDULED',paidAmount:90,paidDate:'2026-10-20',reference:'Bank reference',note:'Final settlement discount'};
  it('moves the recorded paid amount into actual and releases commitment without a verifier',()=>{
   const result=applyPaymentAction(state,command,controller,'Recorder','c');
   expect(result.payment).toMatchObject({status:'PAID',paidAmount:90,paidAt:'2026-10-20',paymentRecordedBy:{id:'c'},paymentRecordedAt:'2026-10-25T18:00:00.000Z'});
-  expect(result.payment.verification).toBeUndefined();expect(result.payment.evidence?.[0]).toMatchObject({kind:'PAYMENT_PROOF',reference:'Bank reference',actor:{id:'c'}});
+  expect(result.payment.verification).toBeUndefined();expect(result.payment.evidence?.[1]).toMatchObject({kind:'PAYMENT_PROOF',reference:'Bank reference',actor:{id:'c'}});
   expect(position([result.payment],[budget()],row('another',10))).toMatchObject({actual:90,committed:0,projected:100});
  });
- it('proof is optional where not applicable and does not create a separate approval stage',()=>expect(applyPaymentAction(state,{...command,reference:'',note:''},controller,'Recorder').payment).toMatchObject({status:'PAID',evidence:[]}));
+ it('additional settlement proof is optional when valid supporting evidence is already recorded',()=>expect(applyPaymentAction(state,{...command,reference:'',note:''},controller,'Recorder').payment).toMatchObject({status:'PAID',evidence:payment.evidence}));
  it.each([0,-1,100.01,1.001,NaN,Infinity])('rejects invalid or above-authorized paid amount %s',paidAmount=>expect(()=>applyPaymentAction(state,{...command,paidAmount},controller,'C')).toThrow(/paid amount/));
  it.each(['2026-02-30','2026-11-01','Today'])('rejects invalid/future paid date %s',paidDate=>expect(()=>applyPaymentAction(state,{...command,paidDate},controller,'C')).toThrow(/paid date/));
  it('granular payment recorder can pay but cannot approve or set budgets',()=>{
@@ -127,8 +127,8 @@ describe('A6 record completed payment, proof and compatibility',()=>{
  });
  it('request-only identity cannot record payment',()=>expect(()=>applyPaymentAction(state,command,requester,'R')).toThrow(/authority/));
  it('cannot pay unapproved or legacy budgetless approvals through stale clients',()=>{
-  const unapproved=row();expect(()=>applyPaymentAction({payments:[unapproved]},{...command,expectedStatus:'REQUESTED'},controller,'C')).toThrow(/approved unpaid/);
-  expect(()=>applyPaymentAction({payments:[row('request',100,'APPROVED')]},command,controller,'C')).toThrow(/Legacy approval/);
+  const unapproved=row();expect(()=>applyPaymentAction({payments:[unapproved]},{...command,expectedStatus:unapproved.status},controller,'C')).toThrow(/SCHEDULED/);
+  expect(()=>applyPaymentAction({payments:[{...row('request',100,'SCHEDULED'),scheduledPaymentDate:'2026-10-19'}]},command,controller,'C')).toThrow(/Legacy approval/);
  });
  it('cannot record the same payment twice or pay foreign-property data',()=>{
   const result=applyPaymentAction(state,command,controller,'C');expect(()=>applyPaymentAction(result.state,command,controller,'C')).toThrow(/changed/);

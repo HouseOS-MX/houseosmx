@@ -16,11 +16,13 @@ describe('durable financial governance',()=>{
   let result=applyPaymentAction({payments:[],auditTrail:[]},draft,requester,'Requester','r-id');
   const original=result.payment;
   result=applyPaymentAction(result.state,{action:'CLASSIFY',paymentId:original.id,expectedStatus:'REQUESTED',category:expenseTaxonomy[0],bucket:'HOSTEL_OPERATING'},controller,'Controller','c-id');
-  result=applyPaymentAction({...result.state,paymentBudgets:[{id:'budget',propertyId:'8335835769864192',period:'2026-09',bucket:'HOSTEL_OPERATING',amount:100,revision:1,history:[]}]},{action:'APPROVE',paymentId:original.id,expectedStatus:'REQUESTED',period:'2026-09'},controller,'Controller','c-id');
-  result=applyPaymentAction(result.state,{action:'RECORD_PAYMENT',paymentId:original.id,expectedStatus:'APPROVED',paidAmount:10.25,paidDate:'2026-09-08'},controller,'Controller','c-id');
+  result=applyPaymentAction({...result.state,paymentBudgets:[{id:'budget',propertyId:'8335835769864192',period:'2026-09',bucket:'HOSTEL_OPERATING',amount:100,revision:1,history:[]}]},{action:'APPROVE',paymentId:original.id,expectedStatus:'REVIEWED',period:'2026-09'},controller,'Controller','c-id');
+  result=applyPaymentAction(result.state,{action:'SCHEDULE',paymentId:original.id,expectedStatus:'APPROVED',scheduledPaymentDate:'2026-09-08'},controller,'Controller','c-id');
+  result=applyPaymentAction(result.state,{action:'ADD_EVIDENCE',paymentId:original.id,expectedStatus:'SCHEDULED',kind:'INVOICE',reference:'Invoice 001',note:''},controller,'Controller','c-id');
+  result=applyPaymentAction(result.state,{action:'RECORD_PAYMENT',paymentId:original.id,expectedStatus:'SCHEDULED',paidAmount:10.25,paidDate:'2026-09-08'},controller,'Controller','c-id');
   result=applyPaymentAction(result.state,advance(result.payment),controller,'Controller','c-id');
   expect(result.payment).toMatchObject({createdAt:original.createdAt,requester:{id:'r-id'},vendor:original.vendor,amount:original.amount,paidAt:'2026-09-08',verification:{actor:{id:'c-id'},bankReconciled:false,independentVerifierRequired:false,policyVersion:paymentPolicy.version}});
-  expect(result.payment.history).toHaveLength(5);
+  expect(result.payment.history).toHaveLength(7);
   expect(original.status).toBe('REQUESTED');
  });
  it('requires explicit verification confirmation and cannot skip stages',()=>{
@@ -40,7 +42,7 @@ describe('durable financial governance',()=>{
  });
  it('payment history survives the general audit cap',()=>{
   const p=applyPaymentAction({payments:[],auditTrail:Array.from({length:250},()=>({}))},draft,requester,'R');
-  const r=applyPaymentAction(p.state,advance(p.payment),controller,'C');
+  const r=applyPaymentAction(p.state,{action:'CLASSIFY',paymentId:p.payment.id,expectedStatus:'REQUESTED',category:expenseTaxonomy[0],bucket:'HOSTEL_OPERATING'},controller,'C');
   expect(r.state.auditTrail).toHaveLength(250);expect(r.payment.history).toHaveLength(2);
  });
  it('generic shared writes cannot rewrite facts or bypass transition history, even for controller',()=>{
