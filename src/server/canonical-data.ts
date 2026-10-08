@@ -34,6 +34,8 @@ type CanonicalOptions<T>={
   ttlMs:number;
   staleIfErrorMs?:number;
   force?:boolean;
+  /** Retain an established historical fact independently of refresh age. */
+  preserve?:(value:T)=>boolean;
   serviceDate?:(value:T)=>string|null;
   reconcile?:(previous:T|null,next:T)=>T;
   loader:()=>Promise<T>;
@@ -53,7 +55,7 @@ export async function getCanonicalData<T>(options:CanonicalOptions<T>):Promise<C
   const scope=scopeFor(options.domain,options.propertyId);
   const current=await getSharedDocument(scope);
   const cached=stored<T>(current?.state);
-  if(cached&&!options.force&&age(cached)<=options.ttlMs){
+  if(cached&&(options.preserve?.(cached.data)||(!options.force&&age(cached)<=options.ttlMs))){
     return{data:cached.data,sync:{domain:options.domain,source:options.source,scope,revision:current?.revision||0,syncedAt:cached.syncedAt,serviceDate:cached.serviceDate,freshness:"LIVE",ageMs:age(cached),attempts:cached.attempts}};
   }
 
@@ -63,7 +65,7 @@ export async function getCanonicalData<T>(options:CanonicalOptions<T>):Promise<C
   const refresh=(async():Promise<CanonicalResult<T>>=>{let attempts=0;
   try{
     const loaded=await withRetry(async()=>{attempts+=1;return options.loader();},{attempts:3,baseDelayMs:180,maxDelayMs:1400});
-    const value=options.reconcile?options.reconcile(cached?.data??null,loaded):loaded;
+    let value=options.reconcile?options.reconcile(cached?.data??null,loaded):loaded;
     const syncedAt=new Date().toISOString();
     const next:StoredCanonical<T>={schemaVersion:1,domain:options.domain,source:options.source,propertyId:options.propertyId,syncedAt,serviceDate:options.serviceDate?.(value)??null,data:value,attempts};
     let expected=current?.revision||0;
@@ -71,9 +73,10 @@ export async function getCanonicalData<T>(options:CanonicalOptions<T>):Promise<C
     if(!saved.ok){
       const latest=await getSharedDocument(scope);
       const latestValue=stored<T>(latest?.state);
-      if(latestValue&&new Date(latestValue.syncedAt).getTime()>=new Date(syncedAt).getTime()){
+      if(latestValue&&(options.preserve?.(latestValue.data)||new Date(latestValue.syncedAt).getTime()>=new Date(syncedAt).getTime())){
         return{data:latestValue.data,sync:{domain:options.domain,source:options.source,scope,revision:latest?.revision||0,syncedAt:latestValue.syncedAt,serviceDate:latestValue.serviceDate,freshness:"LIVE",ageMs:age(latestValue),attempts:latestValue.attempts}};
       }
+      if(options.preserve&&options.reconcile){value=options.reconcile(latestValue?.data??null,loaded);next.data=value;}
       expected=latest?.revision||0;
       saved=await saveSharedDocument(scope,next,expected,"SYSTEM · canonical sync");
       if(!saved.ok)throw new Error(`Canonical ${options.domain} state changed during synchronization.`);

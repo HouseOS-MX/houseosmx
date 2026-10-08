@@ -1,5 +1,6 @@
-import {getCanonicalData,readCanonicalData} from "@/server/canonical-data";
-import {getCloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
+import {getCanonicalData,readCanonicalData,readCanonicalDataMany,type CanonicalResult} from "@/server/canonical-data";
+import {getCloudbedsRevenueReporting,type CloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
+import {getCanonicalCloudbedsReporting} from "@/server/cloudbeds-sync";
 import {getArchivedParrotDays} from "@/server/parrot-history-read";
 import {getFastParrotTodaySnapshot} from "@/server/parrot-today-fast";
 import {getParrotSoldItemsReport} from "@/server/parrot-report-items";
@@ -116,4 +117,67 @@ export async function getDailyFinancialFact(date:string,force=false){
     serviceDate:value=>value.date,
     loader:()=>loadDailyFinancialFact(date,retained?.data),
   });
+}
+
+// Two completed month windows plus prior-year ISO weekdays outside those months.
+const MAX_COMPLETED_BED_DATES=68;
+const MAX_BED_SOURCE_REFRESHES=4;
+const BED_RETENTION_CONCURRENCY=4;
+const finite=(value:unknown):value is number=>typeof value==="number"&&Number.isFinite(value);
+const realDate=(date:string)=>validDate(date)&&Number.isFinite(Date.parse(`${date}T12:00:00Z`))&&new Date(`${date}T12:00:00Z`).toISOString().slice(0,10)===date;
+
+function establishedBedFact(fact:DailyFinancialFact|undefined,date:string){
+  return Boolean(fact?.date===date&&fact.property?.id===PROPERTY_ID&&fact.currency===CURRENCY&&fact.sources?.cloudbeds.status==="LIVE"&&finite(fact.revenue?.roomRevenue));
+}
+
+function completedBedReport(result:CanonicalResult<CloudbedsRevenueReporting>|undefined,date:string){
+  const report=result?.data;
+  // Apapacho service dates close at midnight Mexico City (UTC-06).
+  const closeAt=Date.parse(`${date}T00:00:00-06:00`)+24*60*60_000;
+  return Boolean(report?.date===date&&report.source==="CLOUDBEDS_DAILY_FINANCIAL"&&report.status==="LIVE"&&finite(report.today?.roomRevenue)&&finite(report.today?.totalRevenue)&&Date.parse(result!.sync.syncedAt)>=closeAt&&Date.parse(result!.sync.syncedAt)<=Date.now());
+}
+
+/** The existing daily fact shape; Bed recovery never refreshes or reclassifies Parrot. */
+function completedBedFact(date:string,report:CloudbedsRevenueReporting,previous:DailyFinancialFact|null){
+  if(previous&&(previous.date!==date||previous.property.id!==PROPERTY_ID||previous.currency!==CURRENCY))throw new Error("Retained financial fact identity does not match the completed service date.");
+  const fact=buildDailyFinancialFact({property:{id:PROPERTY_ID,name:PROPERTY_NAME},date,asOf:new Date().toISOString(),currency:CURRENCY,
+    cloudbeds:{status:"LIVE",message:report.message,...report.today},parrot:null});
+  if(!previous)return fact;
+  const houseRevenue=finite(previous.revenue.barRevenue)?Math.round((report.today.roomRevenue!+previous.revenue.barRevenue+Number.EPSILON)*100)/100:null;
+  return{...previous,asOf:fact.asOf,completeness:houseRevenue!==null&&previous.sources.parrot.status==="LIVE"?"COMPLETE" as const:"PARTIAL" as const,
+    revenue:{...previous.revenue,roomRevenue:fact.revenue.roomRevenue,cloudbedsReportedTotalRevenue:fact.revenue.cloudbedsReportedTotalRevenue,cloudbedsItemsAndServicesRevenue:fact.revenue.cloudbedsItemsAndServicesRevenue,cloudbedsAdjustments:fact.revenue.cloudbedsAdjustments,
+      houseRevenue,roomSharePct:houseRevenue!==null&&houseRevenue>0?Math.round(report.today.roomRevenue!/houseRevenue*10000)/100:null,barSharePct:houseRevenue!==null&&houseRevenue>0?Math.round(previous.revenue.barRevenue!/houseRevenue*10000)/100:null},
+    rooms:{...previous.rooms,...fact.rooms},sources:{...previous.sources,cloudbeds:fact.sources.cloudbeds}} satisfies DailyFinancialFact;
+}
+
+/** Bounded self-healing for completed Bed comparisons, using canonical history only. */
+export async function ensureCompletedBedFinancialFacts(dates:string[],retained:Map<string,CanonicalResult<unknown>>){
+  const unique=[...new Set(dates)],today=localDate();
+  if(unique.length>MAX_COMPLETED_BED_DATES)throw new Error("Completed Bed retention exceeds the 68-service-date safety bound.");
+  if(unique.some(date=>!realDate(date)||date>=today))throw new Error("Bed retention accepts completed service dates only.");
+  const missing=unique.filter(date=>!establishedBedFact((retained.get(`financial-daily-${date}`)?.data as DailyFinancialFact|undefined),date));
+  if(!missing.length)return retained;
+  for(const date of missing)retained.delete(`financial-daily-${date}`);
+  const reports=await readCanonicalDataMany<CloudbedsRevenueReporting>(missing.map(date=>`reporting-${date}`),PROPERTY_ID);
+  // Recently failed reports consume no new provider budget, so one unavailable date cannot starve other gaps.
+  let refreshes=0;
+  const jobs=missing.map(date=>{const report=reports.get(`reporting-${date}`);
+    const recentFailure=report?.data.date===date&&report.data.source==="CLOUDBEDS_DAILY_FINANCIAL"&&report.data.status!=="LIVE"&&report.sync.ageMs<6*60*60_000;
+    const refresh=!completedBedReport(report,date)&&!recentFailure&&refreshes<MAX_BED_SOURCE_REFRESHES;
+    if(refresh)refreshes+=1;return{date,report,refresh};});
+  let index=0;
+  await Promise.all(Array.from({length:Math.min(BED_RETENTION_CONCURRENCY,jobs.length)},async()=>{
+    for(let job=jobs[index++];job;job=jobs[index++]){
+      try{
+        const report=job.refresh?await getCanonicalCloudbedsReporting(job.date,true):job.report;
+        if(!completedBedReport(report,job.date))continue;
+        const date=job.date,result=await getCanonicalData<DailyFinancialFact>({domain:`financial-daily-${date}`,source:"CLOUDBEDS_DAILY_FINANCIAL+PARROT_POS",propertyId:PROPERTY_ID,
+          ttlMs:24*60*60_000,force:true,staleIfErrorMs:Number.MAX_SAFE_INTEGER,serviceDate:value=>value.date,preserve:value=>establishedBedFact(value,date),
+          reconcile:(previous,next)=>previous?completedBedFact(date,report!.data,previous):next,
+          loader:async()=>completedBedFact(date,report!.data,null)});
+        if(establishedBedFact(result.data,date))retained.set(`financial-daily-${date}`,result);
+      }catch{/* Source/storage failure leaves the required date missing; comparison remains fail-closed. */}
+    }
+  }));
+  return retained;
 }

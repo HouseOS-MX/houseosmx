@@ -10,6 +10,23 @@ const deferred=<T>()=>{let resolve!:(value:T)=>void;let reject!:(reason?:unknown
 beforeEach(()=>{vi.resetModules();getSharedDocument.mockReset();getSharedDocumentsRaw.mockReset();saveSharedDocument.mockReset();});
 
 describe("canonical Cloudbeds refresh coalescing",()=>{
+ it("preserves an established historical value independently of TTL and force",async()=>{
+  const state={schemaVersion:1,domain:"day",source:"cloudbeds",propertyId:"a",syncedAt:"2020-01-01T00:00:00Z",serviceDate:"2020-01-01",data:{complete:true,value:7},attempts:1};getSharedDocument.mockResolvedValue({revision:8,state});
+  const loader=vi.fn(async()=>({complete:true,value:9})),{getCanonicalData}=await import("@/server/canonical-data");
+  const result=await getCanonicalData({domain:"day",source:"cloudbeds",propertyId:"a",ttlMs:1,force:true,preserve:value=>value.complete,loader});
+  expect(result.data.value).toBe(7);expect(result.sync.revision).toBe(8);expect(loader).not.toHaveBeenCalled();expect(saveSharedDocument).not.toHaveBeenCalled();
+ });
+ it("does not overwrite a concurrently established historical fact after a CAS conflict",async()=>{
+  const winner={schemaVersion:1,domain:"day",source:"cloudbeds",propertyId:"a",syncedAt:"2020-01-01T00:00:00Z",serviceDate:"2020-01-01",data:{complete:true,value:7},attempts:1};getSharedDocument.mockResolvedValueOnce(null).mockResolvedValueOnce({revision:8,state:winner});saveSharedDocument.mockResolvedValue({ok:false});
+  const {getCanonicalData}=await import("@/server/canonical-data"),result=await getCanonicalData({domain:"day",source:"cloudbeds",propertyId:"a",ttlMs:1,force:true,preserve:value=>value.complete,loader:async()=>({complete:true,value:9})});
+  expect(result.data.value).toBe(7);expect(result.sync.revision).toBe(8);expect(saveSharedDocument).toHaveBeenCalledOnce();
+ });
+ it("reconciles against the latest partial history after a CAS conflict, preserving other source fields",async()=>{
+  const partial=(bar:number)=>({schemaVersion:1,domain:"day",source:"cloudbeds",propertyId:"a",syncedAt:"2020-01-01T00:00:00Z",serviceDate:"2020-01-01",data:{complete:false,room:0,bar},attempts:1});getSharedDocument.mockResolvedValueOnce({revision:1,state:partial(5)}).mockResolvedValueOnce({revision:2,state:partial(8)});
+  saveSharedDocument.mockResolvedValueOnce({ok:false}).mockResolvedValueOnce({ok:true,document:{revision:3}});
+  const {getCanonicalData}=await import("@/server/canonical-data"),result=await getCanonicalData({domain:"day",source:"cloudbeds",propertyId:"a",ttlMs:1,force:true,preserve:value=>value.complete,reconcile:(previous,next)=>({...next,bar:previous?.bar??next.bar}),loader:async()=>({complete:true,room:100,bar:0})});
+  expect(result.data).toEqual({complete:true,room:100,bar:8});expect(saveSharedDocument).toHaveBeenCalledTimes(2);
+ });
  it("turns concurrent reads for one property/domain into one refresh and one canonical result",async()=>{
   getSharedDocument.mockResolvedValue(null);saveSharedDocument.mockImplementation(async(_:string,state:unknown)=>({ok:true,document:{revision:1,state}}));
   const gate=deferred<{value:number}>();const loader=vi.fn(()=>gate.promise);const {getCanonicalData}=await import("@/server/canonical-data");
