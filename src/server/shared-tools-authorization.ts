@@ -8,6 +8,7 @@ import {monday,validateScheduleCandidate,validateScheduleWeek,weekStartForDate} 
 import {occurrenceId,recurrenceError,recurringEventFromStandard,recurringPlanFromStandard} from '@/domain/activity-recurrence';
 import {scheduleTemplateDenial} from './schedule-template-authorization';
 import {scheduleResponsibilityDenial} from './schedule-responsibility-authorization';
+import {explicitPersonForAuthUser} from '@/domain/person-auth-binding';
 import {scheduleCoverageForWeek,schedulePropertyId,templateEqual,type ScheduleTemplateWeek} from '@/domain/schedule-templates';
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
@@ -39,9 +40,21 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
   const prior=Array.isArray(old[key])?(old[key] as unknown[]).map(object):[],rows=(next[key] as unknown[]).map(object),ids=rows.map(row=>key==="trainingProgress"&&[row.personId,row.programId,row.moduleId].every(v=>typeof v==="string"&&v)?`${row.personId}:${row.programId}:${row.moduleId}`:row.id);
   if(key!=="retiredUserCodes"&&(ids.some(id=>typeof id!=="string"||!id)||new Set(ids).size!==ids.length))return`Invalid or duplicate IDs in ${key}.`;
   if(key==="people"&&rows.some(row=>row.staffType!==undefined&&!["STAFF","VOLUNTEER"].includes(String(row.staffType))))return "Invalid staff type.";
+  if(key==="people"){
+   if(prior.some(person=>!rows.some(row=>row.id===person.id)))return "Person removal must use /api/people so attached access and history are protected.";
+   for(const person of rows){const previous=prior.find(row=>row.id===person.id);
+    if(previous&&!equal(previous.active,person.active))return "Person active-state changes must use the governed People lifecycle action.";
+    if(!equal(previous?.authUserId,person.authUserId))return "Login bindings are server-owned. Use the explicit People binding action.";
+   }
+  }
   if(key==="calendarEvents"){
    if(prior.some(row=>!rows.some(nextRow=>nextRow.id===row.id)))return"Event and Activity briefs may only be deleted through the governed Delete Draft command.";
-   for(const row of rows){const previous=prior.find(item=>item.id===row.id);if(!previous)continue;
+   for(const row of rows){const previous=prior.find(item=>item.id===row.id);
+    if(!equal(previous?.eventLeadPersonId,row.eventLeadPersonId)&&row.eventLeadPersonId!==undefined){
+     const people=(Array.isArray(old.people)?old.people:[]) as RosterPerson[],person=people.find(person=>person.id===row.eventLeadPersonId);
+     if(!['EVENT','ACTIVITY'].includes(String(row.type))||!person?.authUserId||explicitPersonForAuthUser(people,person.authUserId)?.id!==person.id)return 'Event Lead requires one active Person with an explicit login binding.';
+    }
+    if(!previous)continue;
     if(!equal(previous.briefArchive,row.briefArchive))return"Brief archival metadata is server-owned. Use Archive Brief.";
     if(previous.briefArchive&&row.status!=="ARCHIVED")return"An archived brief cannot be restored through a generic calendar edit.";
     const storedPlan=(Array.isArray(old.eventPlans)?old.eventPlans:[]).map(object).find(plan=>plan.eventId===row.id),submittedPlan=(Array.isArray(next.eventPlans)?next.eventPlans:[]).map(object).find(plan=>plan.eventId===row.id);
@@ -150,7 +163,7 @@ function maintenanceDenial(old:Record<string,unknown>,next:Record<string,unknown
  const prior=Array.isArray(old.maintenanceTickets)?old.maintenanceTickets.map(object):[],rows=next.maintenanceTickets.map(object),ids=rows.map(row=>row.id);
  if(ids.some(id=>typeof id!=="string"||!id)||new Set(ids).size!==ids.length)return"Maintenance IDs must be unique.";
  if(prior.some(row=>!rows.some(next=>next.id===row.id)))return"Maintenance history cannot be deleted through shared state.";
- const person=(Array.isArray(old.people)?old.people:[]).map(object).find(p=>p.userCode===actor.userCode);
+ const person=explicitPersonForAuthUser((Array.isArray(old.people)?old.people:[]) as RosterPerson[],actor.id,actor.userCode);
  for(const row of rows){
   const p=prior.find(p=>p.id===row.id);if(equal(p,row))continue;
   if(!["OPEN","DIAGNOSING","ASSIGNED","SUBMITTED","VERIFIED","CLOSED"].includes(String(row.status)))return"Invalid maintenance status.";
@@ -166,7 +179,7 @@ function maintenanceDenial(old:Record<string,unknown>,next:Record<string,unknown
    if(row.status==="VERIFIED"||row.status==="CLOSED"){
     const no=need("MAINTENANCE_VERIFY");if(no)return no;
     if(!((p.status==="SUBMITTED"&&row.status==="VERIFIED")||(p.status==="VERIFIED"&&row.status==="CLOSED")))return"Maintenance verification requires submitted work before verification and verification before closure.";
-    if(!p.assignedPersonId||!p.assignedPersonName||p.assignedPersonId===person?.id||String(p.assignedPersonName).trim().toLowerCase()===actor.displayName.trim().toLowerCase())return"An independent verifier and a named maintenance assignee are required.";
+    if(!person||!p.assignedPersonId||!p.assignedPersonName||p.assignedPersonId===person.id)return"An explicitly bound independent verifier and a named maintenance assignee are required.";
     if(!Array.isArray(p.evidence)||!p.evidence.length||typeof row.verification!=="string"||!row.verification.trim())return"Stored evidence and a verification result are required.";
     if(fields.some(key=>!["status","verification"].includes(key)))return"Verification cannot simultaneously rewrite the submitted work.";
    }else{

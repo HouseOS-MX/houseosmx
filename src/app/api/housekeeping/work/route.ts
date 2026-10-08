@@ -8,6 +8,7 @@ import {effectiveCloudbedsWorkState} from "@/domain/cloudbeds-readiness";
 import {cloudbedsRequirementSourceRef,cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkItem,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import {missingTurnoverAcceptanceCriteria,normalizeTurnoverAcceptanceCriteria,TURNOVER_ACCEPTANCE_CRITERIA,TURNOVER_VERIFIED_READY_STANDARD,type TurnoverAcceptanceCriterionId} from "@/domain/turnover-acceptance";
 import type {ToolsState} from "@/domain/tools";
+import {explicitPersonForAuthUser} from "@/domain/person-auth-binding";
 import {activeRequirement} from "@/domain/requirement";
 import {applyRequirementLifecycle} from "@/domain/requirement-lifecycle";
 import {permissionDenied,resolvedAccessProfileForUser} from "@/server/access-control";
@@ -90,7 +91,7 @@ async function postUntimed(request:Request){
  const retainedRequirement=population.retainedRequirements.find(candidate=>candidate.id===bound.id);
  if(!retainedRequirement)return Response.json({error:"Canonical retained Requirement backing is unavailable."},{status:409});
  if(!activeRequirement(requirement))return Response.json({error:"The canonical Requirement is closed. Refresh before acting."},{status:409});
- const personId=(tools.people||[]).find(person=>person.userCode===user.userCode)?.id||null;
+ const personId=explicitPersonForAuthUser(tools.people||[],user.id,user.userCode)?.id||null;
  const cleaningAction=action==="START"||action==="SUBMIT";
  if(cleaningAction&&requirement.assignedPersonId&&personId!==requirement.assignedPersonId&&!(profile&&hasPermission(profile,"HOUSEKEEPING_REASSIGN")))return Response.json({error:"This turnover is assigned to another person."},{status:403});
  if(action==="VERIFY"){

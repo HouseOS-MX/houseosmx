@@ -5,6 +5,12 @@ export type SystemAuditEntry={
   id:string;
   occurredAt:string;
   actor:string;
+  actorUserId?:string;
+  actorPersonId?:string;
+  actorUserCode?:string;
+  actorRole?:string;
+  targetUserId?:string;
+  targetPersonId?:string;
   action:string;
   scope:string;
   target:string;

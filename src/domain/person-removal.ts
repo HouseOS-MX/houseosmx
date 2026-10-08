@@ -14,5 +14,5 @@ export function personHasOperationalHistory(state:Pick<ToolsState,"people"|"sche
 }
 
 export function personRemovalMode(state:Parameters<typeof personHasOperationalHistory>[0],personId:string):PersonRemovalMode{
- return personHasOperationalHistory(state,personId)?"DEACTIVATE":"DELETE";
+ return state.people.find(person=>person.id===personId)?.authUserId||personHasOperationalHistory(state,personId)?"DEACTIVATE":"DELETE";
 }

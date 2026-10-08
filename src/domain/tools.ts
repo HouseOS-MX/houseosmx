@@ -44,6 +44,8 @@ export interface CalendarEvent{
   revenueManaged?:boolean; revenueSeason?:RevenueSeason;
   specialDateKind?:SpecialDateKind; demandLevel?:DemandLevel;
   activityStandardId?:string; activityStandardVersion?:number;
+  /** Explicit operational Event Lead; owner remains display/functional text. */
+  eventLeadPersonId?:string;
   recurrenceSeriesId?:string; recurrenceDate?:string; recurrenceOverride?:boolean; recurrenceArchived?:boolean;
   /** Auditable Event Builder archive disposition. This is not an execution result. */
   briefArchive?:EventBriefArchive;
