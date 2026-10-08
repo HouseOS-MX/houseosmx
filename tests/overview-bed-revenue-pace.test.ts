@@ -6,6 +6,7 @@ vi.mock("@/server/canonical-data",()=>({readCanonicalDataMany:async(domains:stri
 vi.mock("@/server/cloudbeds-sync",()=>({getCanonicalCloudbedsReporting:async()=>{return{data:state.report,sync:{freshness:"LIVE",syncedAt:new Date().toISOString()}}}}));
 vi.mock("@/server/parrot-week-fast",()=>({getFastParrotWeekSnapshot:vi.fn()}));
 vi.mock("@/server/parrot-history-read",()=>({getArchivedParrotDays:vi.fn()}));
+vi.mock("@/server/financial-history",()=>({ensureCompletedBedFinancialFacts:async(_:string[],retained:unknown)=>retained}));
 
 import {getOverviewFinancialPulse} from "@/server/overview-financial-pulse";
 

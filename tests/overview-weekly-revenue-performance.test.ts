@@ -35,6 +35,7 @@ vi.mock("@/server/canonical-data",()=>({readCanonicalDataMany:async(domains:stri
 vi.mock("@/server/cloudbeds-sync",()=>({getCanonicalCloudbedsReporting:async()=>{if(mocks.reportError)throw mocks.reportError;return{data:mocks.report,sync:{freshness:"LIVE",syncedAt:new Date().toISOString()}}}}));
 vi.mock("@/server/parrot-week-fast",()=>({getFastParrotWeekSnapshot:async()=>mocks.week}));
 vi.mock("@/server/parrot-history-read",()=>({getArchivedParrotDays:async()=>{mocks.archiveReads++;return mocks.archive}}));
+vi.mock("@/server/financial-history",()=>({ensureCompletedBedFinancialFacts:async(_:string[],retained:unknown)=>retained}));
 
 import {getOverviewFinancialPulse} from "@/server/overview-financial-pulse";
 

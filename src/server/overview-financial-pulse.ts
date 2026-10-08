@@ -15,6 +15,7 @@ import {evaluateBarWeeklyPace} from "@/domain/bar-weekly-pace";
 import {combineWeeklyRevenueStates,evaluateBedRevenueYoYPace,evaluateDiscountReview,evaluateWeeklyRevenueComponent,unavailablePace,type OverviewFinancialPulse,type OverviewRevenuePeriod,type OverviewRevenueSection,type OverviewSeriesPoint,type OverviewSourceState,type WeeklyRevenueComponent} from "@/domain/overview-financial-pulse";
 import {operatingWeek} from "@/domain/operating-week";
 import type {DailyFinancialFact} from "@/domain/financial";
+import {ensureCompletedBedFinancialFacts} from "@/server/financial-history";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const PROPERTY_NAME="Apapacho Hostal";
@@ -82,6 +83,7 @@ async function bedSection(retainedOnly=false){
   ])];
   const priorReportDomain=`reporting-${monthEnd(previousYearDate(now.date))}`;
   const retained=await readCanonicalDataMany<unknown>([...retainedDates.map(date=>`financial-daily-${date}`),priorReportDomain],PROPERTY_ID) as RetainedFinancialMap;
+  if(!retainedOnly)await ensureCompletedBedFinancialFacts([...new Set([...weeklyCurrentDates,...weeklyComparisonDates,...retainedDates.filter(date=>date<now.date)])],retained);
   const weekSeries=retainedRoomSeries(retained,weekStart,now.date,todayValue,todayState),monthSeries=retainedRoomSeries(retained,monthStart,now.date,todayValue,todayState);
   const currentComparable=completedEnd>=monthStart?retainedCompletedRoomSeries(retained,monthStart,completedEnd):[],previousComparable=priorCompletedEnd>=priorMonthStart?retainedCompletedRoomSeries(retained,priorMonthStart,priorCompletedEnd):[];
   const priorFullMonth=priorYearCompletedMonthReference(retained,now.date),weeklyCurrent=weeklyCurrentDates.length?retainedCompletedRoomSeries(retained,weeklyCurrentDates[0],weeklyCurrentDates.at(-1)!):[],weeklyComparison=weeklyComparisonDates.length?retainedCompletedRoomSeries(retained,weeklyComparisonDates[0],weeklyComparisonDates.at(-1)!):[];
