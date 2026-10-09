@@ -70,7 +70,7 @@ const managers:Permission[]=[...new Set<Permission>([...frontDesk,...housekeepin
 const ownerFinancePermissions:Permission[]=["OWNER_FINANCIAL_HEALTH","OWNER_FINANCIAL_PULSE","FINANCIAL_HISTORY","FINANCIAL_EXPORT","REPORT_FINANCE_VIEW"];
 
 export const rolePermissions:Record<Position,Permission[]>={
- Owner:allPermissions,
+ Owner:[...allPermissions,"MONEY_CONTROL"],
  "General Manager":[...managers,"SCHEDULE_TEMPLATE_MANAGE","GUEST_CONDUCT_BLACKLIST_REVIEW","FRONT_DESK_VERIFY","LODGING_INVENTORY_CLEARANCE","REPUTATION_SNAPSHOT_CREATE"],
  "Operations Manager":[...managers.filter(p=>!ownerFinancePermissions.includes(p)),"SCHEDULE_TEMPLATE_MANAGE","REPUTATION_SNAPSHOT_CREATE"],
  "Front Desk Lead":[...new Set<Permission>([...frontDesk,"GUEST_CONDUCT_FINAL_WARNING","FRONT_DESK_VERIFY","SCHEDULE_DEPARTMENT_VIEW","SHIFT_ASSIGN","RESPONSIBLE_PERSON_SET","FRONT_DESK_AUDIT_VIEW"])],
@@ -86,7 +86,7 @@ export const rolePermissions:Record<Position,Permission[]>={
 
 export const rolePermissionDraft=rolePermissions as unknown as Record<UiRole,Permission[]>;
 export const routePermission:Record<string,Permission>={
- "/operations/overview":"HOUSE_OVERVIEW_VIEW","/operations/reputation":"HOUSE_OVERVIEW_VIEW","/operations/briefing":"TODAY_CONTEXT_VIEW","/operations/rooms":"LIVING_HOUSE_VIEW","/operations/housekeeping":"HOUSEKEEPING_VIEW","/operations/handover":"HANDOVER_VIEW","/operations/integrations":"INTEGRATION_HEALTH_VIEW","/operations":"HOUSE_OVERVIEW_VIEW","/app":"FRONT_DESK_VIEW","/operations/guest-care":"GUEST_CASE_VIEW","/operations/guest-intelligence":"GUEST_HISTORY_VIEW","/operations/events":"EVENTS_VIEW","/operations/bar":"BAR_VIEW","/owner/history":"FINANCIAL_HISTORY","/owner":"OWNER_FINANCIAL_HEALTH","/operations/cloudbeds/finance":"OWNER_FINANCIAL_PULSE","/operations/money":"GUEST_BALANCE_VIEW","/operations/standards":"STANDARDS_VIEW","/operations/audit":"SYSTEM_AUDIT_VIEW",
+ "/operations/overview":"HOUSE_OVERVIEW_VIEW","/operations/reputation":"HOUSE_OVERVIEW_VIEW","/operations/briefing":"TODAY_CONTEXT_VIEW","/operations/rooms":"LIVING_HOUSE_VIEW","/operations/housekeeping":"HOUSEKEEPING_VIEW","/operations/handover":"HANDOVER_VIEW","/operations/integrations":"INTEGRATION_HEALTH_VIEW","/operations":"HOUSE_OVERVIEW_VIEW","/app":"FRONT_DESK_VIEW","/operations/guest-care":"GUEST_CASE_VIEW","/operations/guest-intelligence":"GUEST_HISTORY_VIEW","/operations/events":"EVENTS_VIEW","/operations/bar":"BAR_VIEW","/owner/history":"FINANCIAL_HISTORY","/owner":"OWNER_FINANCIAL_HEALTH","/operations/cloudbeds/finance":"OWNER_FINANCIAL_PULSE","/operations/money":"MONEY_CONTROL","/operations/standards":"STANDARDS_VIEW","/operations/audit":"SYSTEM_AUDIT_VIEW",
  "/tools/users":"USER_VIEW","/tools/maintenance":"MAINTENANCE_VIEW","/tools/training":"TRAINING_ASSIGNED_VIEW","/tools/schedule":"TOOLS_SCHEDULE","/tools/calendar":"TOOLS_CALENDAR","/tools/events":"TOOLS_EVENT_BUILDER","/tools/marketing":"TOOLS_MARKETING","/tools/checklists":"TOOLS_CHECKLIST_BUILDER","/tools/standards":"TOOLS_STANDARD_BUILDER","/tools/reports":"TOOLS_REPORTS","/tools/property":"TOOLS_PROPERTY","/tools/messages":"HANDOVER_VIEW","/tools":"TOOLS"
 };
 export function hasPermission(profile:AccessProfile,permission:Permission){return profile.permissions==="ALL"||profile.permissions.includes(permission)}

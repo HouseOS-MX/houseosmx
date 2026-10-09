@@ -1,5 +1,7 @@
 "use client";
 
+import {useAccessSession} from '@/components/AccessGate';
+import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {useEffect,useState} from "react";
 import type {RequirementReadiness} from '@/domain/requirement-readiness';
 import {RequirementReadinessNotice} from './RequirementReadinessNotice';
@@ -10,9 +12,12 @@ import {RequirementReadinessNotice} from './RequirementReadinessNotice';
  * reconciliation and never writes Cloudbeds.
  */
 export function FrontDeskAutomationBridge(){
+  const {profile}=useAccessSession();
+  const allowed=Boolean(profile&&hasPermission(profile,'FRONT_DESK_VIEW')&&hasPropertyAccess(profile,'8335835769864192'));
   const [error,setError]=useState("");
   const [notice,setNotice]=useState<RequirementReadiness|null>(null);
   useEffect(()=>{
+    if(!allowed)return;
     let active=true;
     let running=false,nextRun=0;
     const run=async()=>{
@@ -32,6 +37,6 @@ export function FrontDeskAutomationBridge(){
     const onVisible=()=>{if(document.visibilityState==="visible")void run()};
     document.addEventListener("visibilitychange",onVisible);
     return()=>{active=false;window.clearInterval(timer);document.removeEventListener("visibilitychange",onVisible)};
-  },[]);
-  return error?<div role="alert" aria-label="Front Desk automation unavailable" className="policy">Front Desk automation incomplete: {error}</div>:notice?<RequirementReadinessNotice message={notice.message} issues={notice.issues} legacyVerificationDebt={notice.legacyVerificationDebt}/>:null;
+  },[allowed]);
+  return allowed&&error?<div role="alert" aria-label="Front Desk automation unavailable" className="policy">Front Desk automation incomplete: {error}</div>:allowed&&notice?<RequirementReadinessNotice message={notice.message} issues={notice.issues} legacyVerificationDebt={notice.legacyVerificationDebt}/>:null;
 }

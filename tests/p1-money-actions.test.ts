@@ -24,6 +24,6 @@ describe("Money action permissions and canonical persistence",()=>{
  it("rejects changed payment status before any write",async()=>{expect((await post({...advance,expectedStatus:"SCHEDULED"})).status).toBe(409);expect(mocks.save).not.toHaveBeenCalled();});
  it("does not retry or report success after a concurrent CAS loss",async()=>{mocks.save.mockResolvedValue({ok:false,current:{revision:5}});const r=await post(advance);expect(r.status).toBe(409);expect(await r.json()).toMatchObject({ok:false});expect(mocks.save).toHaveBeenCalledOnce();});
  it("reports failed persistence without success",async()=>{mocks.save.mockRejectedValue(new Error("storage unavailable"));expect((await post(advance)).status).toBe(503);});
- it("returns canonical payments to an authorized reader",async()=>{mocks.profile.mockResolvedValue(profile(["GUEST_BALANCE_VIEW"]));expect((await GET()).status).toBe(200);});
+ it("denies a guest-balance-only reader before the property payment read",async()=>{mocks.profile.mockResolvedValue(profile(["GUEST_BALANCE_VIEW"]));expect((await GET()).status).toBe(403);expect(mocks.read).not.toHaveBeenCalled();});
  it("rejected pure transformations cannot mutate input",()=>{const s=state(),before=structuredClone(s);expect(()=>applyPaymentAction(s,advance,profile(["PAYMENT_REQUEST_CREATE"]),"requester")).toThrow(/MONEY_CONTROL/);expect(s).toEqual(before);});
 });

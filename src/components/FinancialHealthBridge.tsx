@@ -3,6 +3,8 @@
 import {useEffect,useMemo,useState} from "react";
 import {createPortal} from "react-dom";
 import {usePathname} from "next/navigation";
+import {useAccessSession} from '@/components/AccessGate';
+import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 
 type State="ON_TARGET"|"AHEAD"|"BEHIND"|"NOT_CONFIGURED"|"UNAVAILABLE";
 type PrivateRule={daysBefore:number;maxBookedPct:number;priceChangePct:number};
@@ -34,6 +36,8 @@ function assessmentTone(label:string){return label.includes("AT RISK")?"var(--da
 
 export function FinancialHealthBridge(){
   const pathname=usePathname();
+  const {profile}=useAccessSession();
+  const allowed=Boolean(profile&&hasPermission(profile,'OWNER_FINANCIAL_HEALTH')&&hasPropertyAccess(profile,'8335835769864192'));
   const [host,setHost]=useState<HTMLElement|null>(null);
   const [model,setModel]=useState<Model|null>(null);
   const [draft,setDraft]=useState<Policy|null>(null);
@@ -42,19 +46,19 @@ export function FinancialHealthBridge(){
   const [open,setOpen]=useState(false);
 
   useEffect(()=>{
-    if(pathname!=="/operations/money"){setHost(null);return;}
+    if(pathname!=="/operations/money"||!allowed){setHost(null);return;}
     let mounted=true,frame=0;
     const locate=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{if(!mounted)return;const anchor=findHostAnchor();if(!anchor)return;let node=document.querySelector<HTMLElement>("[data-financial-health-v2-host]");if(!node){node=document.createElement("div");node.dataset.financialHealthV2Host="true";anchor.insertAdjacentElement("afterend",node);}setHost(node);});};
     locate();const observer=new MutationObserver(locate);observer.observe(document.body,{childList:true,subtree:true});
     return()=>{mounted=false;cancelAnimationFrame(frame);observer.disconnect();document.querySelector("[data-financial-health-v2-host]")?.remove();};
-  },[pathname]);
+  },[pathname,allowed]);
 
   const load=()=>fetch("/api/commercial/financial-health",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Financial Health unavailable");return body as Model;}).then(body=>{setModel(body);setDraft(body.policy);setError("");}).catch(e=>setError(e instanceof Error?e.message:"Financial Health unavailable"));
-  useEffect(()=>{if(pathname!=="/operations/money")return;load();const timer=window.setInterval(load,300_000);return()=>window.clearInterval(timer);},[pathname]);
+  useEffect(()=>{if(pathname!=="/operations/money"||!allowed)return;load();const timer=window.setInterval(load,300_000);return()=>window.clearInterval(timer);},[pathname,allowed]);
 
   const save=async(publish:boolean)=>{if(!draft||!model)return;setSaving(true);try{const response=await fetch("/api/commercial/financial-health",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({policy:draft,expectedRevision:model.policyRevision,publish})});const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Could not save targets");await load();setOpen(false);}catch(e){setError(e instanceof Error?e.message:"Could not save targets");}finally{setSaving(false);}};
   const privateSignals=useMemo(()=>model?.demand.privateRoomDays.filter(row=>row.recommendation).slice(0,6)||[],[model]);
-  if(pathname!=="/operations/money"||!host)return null;
+  if(pathname!=="/operations/money"||!host||!allowed)return null;
 
   const h=model?.bedHealth,currency=h?.currency||"MXN";
   const governingNote=h?.governingReason==="GROWTH"?`10%+ style growth ambition currently governs`:h?.governingReason==="FLOOR"?"economic floor currently governs":h?.governingReason==="BOTH"?"floor and growth target are equal":"set floor / growth target";

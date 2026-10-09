@@ -1,10 +1,11 @@
 import {withHumanAttribution} from '@/server/human-attribution-context';
 import {withActionTiming} from "@/server/action-timing";
 import {cookies} from "next/headers";
-import {hasPermission,hasPropertyAccess,type Permission} from "@/config/access/permissions";
+import {hasPropertyAccess} from "@/config/access/permissions";
 import {resolvedAccessProfileForUser} from "@/server/access-control";
 import {getSharedDocument,saveSharedDocument,sessionUser} from "@/server/house-store";
 import {applyPaymentAction,applyPaymentBudgetAction,authorizePaymentAction,paymentBudgets,PaymentActionError} from "@/server/payment-action";
+import {canReadMoneyData,projectPayments} from '@/domain/money-data-access';
 import {paymentAuthority} from '@/domain/payment-authority';
 import {paymentBelongsTo} from '@/domain/payment-budget';
 import type {PaymentRecord} from '@/domain/types';
@@ -22,11 +23,11 @@ async function access(){
 const failed=(error:unknown)=>reply({ok:false,error:error instanceof PaymentActionError?error.message:"Payment persistence could not be confirmed. Refresh before retrying."},error instanceof PaymentActionError?error.status:503);
 function snapshot(state:Record<string,unknown>,profile:Awaited<ReturnType<typeof access>>['profile'],isOwner:boolean,actorId:string){
  const authority=paymentAuthority(profile,isOwner);
- return {propertyId,actorId,authority,payments:(state.payments as PaymentRecord[]).filter(p=>paymentBelongsTo(p,propertyId,propertyId)),budgets:authority.classify||authority.approve||authority.pay?paymentBudgets(state).filter(b=>b.propertyId===propertyId):[]};
+ return {propertyId,actorId,authority,payments:projectPayments((state.payments as PaymentRecord[]).filter(p=>paymentBelongsTo(p,propertyId,propertyId)),profile,actorId),budgets:authority.classify||authority.approve||authority.pay?paymentBudgets(state).filter(b=>b.propertyId===propertyId):[]};
 }
 export async function GET(){try{
  const {profile,user}=await access();
- if(!(["MONEY_CONTROL","PAYMENT_REQUEST_CREATE","PAYMENT_REQUEST_EDIT","PAYMENT_REQUEST_APPROVE","PAYMENT_RESOLUTION_RECORD","GUEST_BALANCE_VIEW"] as Permission[]).some(p=>hasPermission(profile,p)))throw new PaymentActionError("Payment view permission required.",403);
+ if(!canReadMoneyData(profile))throw new PaymentActionError("Payment view permission required.",403);
  const doc=await getSharedDocument("house"),state=doc?.state as Record<string,unknown>|undefined;
  if(!doc||!Array.isArray(state?.payments))throw new PaymentActionError("Canonical payments are unavailable.",409);
  return reply({ok:true,revision:doc.revision,...snapshot(state!,profile,user.role==='Owner',user.id)});
