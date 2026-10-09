@@ -11,7 +11,7 @@ vi.mock("@/server/audit-ledger",()=>({appendAuditLedger:async()=>{},changedTopLe
 import {POST,PATCH} from "@/app/api/auth/users/route";
 import {PUT} from "@/app/api/shared/[scope]/route";
 const allow=(permissions:Permission[]|"ALL")=>s.profile={id:"synthetic",label:"Synthetic",mode:"USER",properties:"ALL",permissions:permissions==="ALL"?"ALL":expandPermissionCompatibility(permissions)};
-const create=(body:object)=>POST(new Request("https://synthetic.invalid/api/auth/users",{method:"POST",body:JSON.stringify({displayName:"Synthetic Staff",role:"Reception",userCode:"98",pin:"9876",...body})}));
+const create=(body:object)=>POST(new Request("https://synthetic.invalid/api/auth/users",{method:"POST",body:JSON.stringify({displayName:"Synthetic Staff",role:"Reception",userCode:"99",pin:"9876",...body})}));
 const patch=(body:object)=>PATCH(new Request("https://synthetic.invalid/api/auth/users",{method:"PATCH",body:JSON.stringify({userId:s.target.id,...body})}));
 const noWrites=()=>{expect(s.create).not.toHaveBeenCalled();expect(s.update).not.toHaveBeenCalled();expect(s.pin).not.toHaveBeenCalled();expect(s.assign).not.toHaveBeenCalled();expect(s.save).not.toHaveBeenCalled();};
 beforeEach(()=>{vi.clearAllMocks();allow(["USER_CREATE"]);s.target.role="Reception";s.assignment={permissions:["HOUSE_OVERVIEW_VIEW"],properties:["8335835769864192"]};});

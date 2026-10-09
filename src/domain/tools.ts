@@ -7,7 +7,7 @@ export type ToolFunction="Front Desk"|"Cleaning"|"Bar"|"Maintenance"|"Management
 
 export interface RosterPerson extends HumanAttributed{
   id:string;
-  /** Permanent House OS identity code. It is not a PIN and is never reused. */
+  /** Latest/last readable code snapshot; identity is id/authUserId. */
   userCode?:string;
   name:string;
   primaryFunction:ToolFunction;
@@ -290,6 +290,10 @@ export interface ToolsState{
   people:RosterPerson[];
   /** Codes of hard-deleted People remain reserved permanently. */
   retiredUserCodes?:string[];
+  /** Server-certified eligibility, not availability. May include assigned codes. */
+  recyclableUserCodes?:string[];
+  /** Server-owned quarantine; incomplete release takes precedence over certification. */
+  pendingUserCodeReleases?:string[];
   calendarEvents:CalendarEvent[];
   activityRecurrenceSeries?:ActivityRecurrenceSeries[];
   eventPlans:EventPlan[];

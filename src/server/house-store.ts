@@ -8,6 +8,8 @@ import {isProviderUnavailableError,ProviderUnavailableError} from "@/server/prov
 import {SessionIssuanceError,createSessionToken,matchesVerifiedCredential,recordVerifiedCredential,sessionTokenMatchesCredential} from './session-token';
 import {captureAuthenticatedActor,currentHumanAttribution,isSystemAuthor} from './human-attribution-context';
 import {attributeHumanWrite,humanWriteScope,preserveHumanAttribution} from './human-attribution-writer';
+import {nextAvailableUserCode} from '@/domain/user-code-policy';
+import type {ToolsState} from '@/domain/tools';
 
 export type StoredUser=sqlite.StoredUser;
 export type SharedDocument=sqlite.SharedDocument;
@@ -33,9 +35,9 @@ async function remoteRequest<T>(path:string,init:RequestInit={}){const config=re
 export async function countUsers(){if(!remoteConfig())return sqlite.countUsers();const rows=await remoteRequest<Array<{id:string}>>("houseos_users?select=id&active=eq.true");return rows.length;}
 export async function listUsers(){if(!remoteConfig())return sqlite.listUsers();const rows=await remoteRequest<RemoteUserRow[]>("houseos_users?select=*&active=eq.true&order=display_name.asc");return rows.map(publicUser);}
 export async function listAllUsers(){if(!remoteConfig())return sqlite.listAllUsers();const rows=await remoteRequest<RemoteUserRow[]>("houseos_users?select=*&order=active.desc,display_name.asc");return rows.map(publicUser);}
-export async function nextUserCode(){if(!remoteConfig())return sqlite.nextUserCode();const rows=await remoteRequest<Array<{user_code:string|null}>>("houseos_users?select=user_code");const used=new Set(rows.map(row=>row.user_code).filter((value):value is string=>Boolean(value)));for(let i=1;i<=99;i++){const code=String(i).padStart(2,"0");if(!used.has(code))return code;}throw new Error("No House OS user codes remain.");}
-export async function createUser(displayName:string,role:string,pin:string,userCode?:string){
- if(!remoteConfig())return sqlite.createUser(displayName,role,pin,userCode);if(!/^\d{4}$/.test(pin))throw new Error("PIN must contain exactly four digits.");const clean=displayName.trim();if(clean.length<2)throw new Error("Display name is required.");const code=(userCode||await nextUserCode()).trim();if(!validUserCode(code))throw new Error("User code must be 01–99. Code 00 is reserved.");const row={id:randomUUID(),user_code:code,display_name:clean,role,pin_salt:randomBytes(16).toString("hex"),pin_hash:"",active:true,created_at:new Date().toISOString()};row.pin_hash=pinHash(pin,row.pin_salt);
+export async function nextUserCode(){if(!remoteConfig())return sqlite.nextUserCode();const [users,document]=await Promise.all([listAllUsers(),getSharedDocumentRaw('tools')]);const state=(document?.state||{}) as Partial<ToolsState>;return nextAvailableUserCode({users,people:state.people||[],retiredUserCodes:state.retiredUserCodes,recyclableUserCodes:state.recyclableUserCodes,pendingUserCodeReleases:state.pendingUserCodeReleases});}
+export async function createUser(displayName:string,role:string,pin:string,userCode?:string,active=true){
+ if(!remoteConfig())return sqlite.createUser(displayName,role,pin,userCode,active);if(!/^\d{4}$/.test(pin))throw new Error("PIN must contain exactly four digits.");const clean=displayName.trim();if(clean.length<2)throw new Error("Display name is required.");const code=(userCode||await nextUserCode()).trim();if(!validUserCode(code))throw new Error("User code must be 01–99. Code 00 is reserved.");const row={id:randomUUID(),user_code:code,display_name:clean,role,pin_salt:randomBytes(16).toString("hex"),pin_hash:"",active,created_at:new Date().toISOString()};row.pin_hash=pinHash(pin,row.pin_salt);
  try{const rows=await remoteRequest<RemoteUserRow[]>("houseos_users",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(row)});return publicUser(rows[0]);}catch(error){if((error as Error&{status?:number}).status===409)throw new Error("That user name or two-digit user code is already assigned.");throw error;}
 }
 export async function authenticateUser(userCode:string,pin:string){if(!remoteConfig())return sqlite.authenticateUser(userCode,pin);const code=userCode.trim();if(!validUserCode(code)||!/^\d{4}$/.test(pin))return null;const rows=await remoteRequest<RemoteUserRow[]>(`houseos_users?select=*&user_code=eq.${encodeURIComponent(code)}&active=eq.true&limit=1`);const row=rows[0];if(!row)return null;const expected=Buffer.from(row.pin_hash,"hex"),actual=Buffer.from(pinHash(pin,row.pin_salt),"hex");if(expected.length!==actual.length||!timingSafeEqual(expected,actual))return null;return recordVerifiedCredential(publicUser(row),row.pin_hash);}
@@ -56,8 +58,9 @@ export async function updateUserProfile(userId:string,input:{displayName?:string
  if(input.active!==undefined)body.active=input.active;
  if(!Object.keys(body).length)return publicUser(current);
  // Reactivation must never make surviving historical tokens usable again.
+ if(input.active===true&&!current.user_code)throw new Error('Assign a current access code before reactivating this login.');
  if(input.active===true&&!current.active)await revokeUserSessions(userId);
- const rows=await remoteRequest<RemoteUserRow[]>(`houseos_users?id=eq.${encodeURIComponent(userId)}`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify(body)});
+ const rows=await remoteRequest<RemoteUserRow[]>(`houseos_users?id=eq.${encodeURIComponent(userId)}${input.active===true?`&user_code=eq.${encodeURIComponent(current.user_code!)}`:''}`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify(body)});
  if(!rows[0])throw new Error("User update was not persisted.");
  if(input.active===false){try{await revokeUserSessions(userId);}catch{throw new Error("Access is suspended, but session revocation failed. The user remains inactive. Retry suspension before reactivation.");}}
  return publicUser(rows[0]);
@@ -71,18 +74,25 @@ export async function resetUserPin(userId:string,pin:string){
  const rows=await remoteRequest<RemoteUserRow[]>(`houseos_users?id=eq.${encodeURIComponent(userId)}`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({pin_salt:salt,pin_hash:pinHash(pin,salt)})});
  if(!rows[0])throw new Error("User not found. PIN was not reset.");
 }
+export async function changeInactiveUserCode(userId:string,expectedCode:string|null,code:string|null){
+ if(code!==null&&!validUserCode(code))throw new Error('Access code must be 01–99.');
+ if(!remoteConfig())return sqlite.changeInactiveUserCode(userId,expectedCode,code);
+ const filter=expectedCode===null?'is.null':`eq.${encodeURIComponent(expectedCode)}`;
+ const rows=await remoteRequest<RemoteUserRow[]>(`houseos_users?id=eq.${encodeURIComponent(userId)}&active=eq.false&user_code=${filter}`,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({user_code:code})});
+ if(!rows[0])throw new Error('Current access changed. Refresh and retry.');return publicUser(rows[0]);
+}
 export async function createSession(userId:string,verifiedUser?:StoredUser){
  if(!remoteConfig())return sqlite.createSession(userId,verifiedUser);
- const active=()=>remoteRequest<Array<{id:string;pin_hash:string}>>(`houseos_users?select=id,pin_hash&id=eq.${encodeURIComponent(userId)}&active=eq.true&limit=1`);
- const initial=(await active())[0];if(!initial)throw new SessionIssuanceError("Active login access is required to issue a session.");
+ const active=()=>remoteRequest<Array<{id:string;pin_hash:string;user_code:string|null}>>(`houseos_users?select=id,pin_hash,user_code&id=eq.${encodeURIComponent(userId)}&active=eq.true&limit=1`);
+ const initial=(await active())[0];if(!initial?.user_code)throw new SessionIssuanceError("Active login access is required to issue a session.");
  if(verifiedUser&&(verifiedUser.id!==userId||!matchesVerifiedCredential(verifiedUser,initial.pin_hash)))throw new SessionIssuanceError('Credentials changed after authentication. Sign in again.');
  await remoteRequest("houseos_sessions?expires_at=lte."+encodeURIComponent(new Date().toISOString()),{method:"DELETE"});const token=createSessionToken(userId,initial.pin_hash),createdAt=new Date(),expiresAt=new Date(createdAt.getTime()+7*24*60*60*1000);
  await remoteRequest("houseos_sessions",{method:"POST",body:JSON.stringify({id:randomUUID(),token_hash:sha256(token),user_id:userId,expires_at:expiresAt.toISOString(),created_at:createdAt.toISOString()})});
- const current=(await active())[0];if(!current||current.pin_hash!==initial.pin_hash){await destroySession(token);throw new SessionIssuanceError("Access or credentials changed while the session was being issued. Authenticate again.");}
+ const current=(await active())[0];if(!current?.user_code||current.pin_hash!==initial.pin_hash||current.user_code!==initial.user_code){await destroySession(token);throw new SessionIssuanceError("Access or credentials changed while the session was being issued. Authenticate again.");}
  return{token,expiresAt};
 }
 export async function destroySession(token:string|undefined){if(!remoteConfig()){sqlite.destroySession(token);return;}if(!token)return;await remoteRequest(`houseos_sessions?token_hash=eq.${encodeURIComponent(sha256(token))}`,{method:"DELETE"});}
-async function sessionUserUntimed(token:string|undefined){if(!remoteConfig())return sqlite.sessionUser(token);if(!token)return null;const tokenHash=sha256(token),now=new Date().toISOString();const select="expires_at,user:houseos_users!houseos_sessions_user_id_fkey(id,user_code,display_name,role,pin_salt,pin_hash,active,created_at)";const sessions=await remoteRequest<RemoteSessionRow[]>(`houseos_sessions?select=${encodeURIComponent(select)}&token_hash=eq.${encodeURIComponent(tokenHash)}&limit=1`);const session=sessions[0];if(!session)return null;if(session.expires_at<=now){await remoteRequest(`houseos_sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`,{method:"DELETE"});return null;}return session.user?.active&&sessionTokenMatchesCredential(token,session.user.id,session.user.pin_hash)?publicUser(session.user):null;}
+async function sessionUserUntimed(token:string|undefined){if(!remoteConfig())return sqlite.sessionUser(token);if(!token)return null;const tokenHash=sha256(token),now=new Date().toISOString();const select="expires_at,user:houseos_users!houseos_sessions_user_id_fkey(id,user_code,display_name,role,pin_salt,pin_hash,active,created_at)";const sessions=await remoteRequest<RemoteSessionRow[]>(`houseos_sessions?select=${encodeURIComponent(select)}&token_hash=eq.${encodeURIComponent(tokenHash)}&limit=1`);const session=sessions[0];if(!session)return null;if(session.expires_at<=now){await remoteRequest(`houseos_sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`,{method:"DELETE"});return null;}return session.user?.active&&session.user.user_code&&sessionTokenMatchesCredential(token,session.user.id,session.user.pin_hash)?publicUser(session.user):null;}
 const inFlightDocumentReads=new Map<string,Promise<SharedDocument|null>>();
 async function getSharedDocumentRawUntimed(scope:string):Promise<SharedDocument|null>{if(!remoteConfig())return projectSharedDocument(scope,sqlite.getSharedDocument(scope));const rows=await remoteRequest<RemoteDocumentRow[]>(`houseos_shared_documents?select=*&scope=eq.${encodeURIComponent(scope)}&limit=1`);const row=rows[0];if(!row)return null;return projectSharedDocument(scope,{scope:row.scope,revision:Number(row.revision),state:row.state_json,updatedAt:row.updated_at,updatedBy:row.updated_by});}
 export async function getSharedDocumentRaw(scope:string):Promise<SharedDocument|null>{const existing=inFlightDocumentReads.get(scope);if(existing)return existing;const request=getSharedDocumentRawUntimed(scope);inFlightDocumentReads.set(scope,request);try{return await request}finally{if(inFlightDocumentReads.get(scope)===request)inFlightDocumentReads.delete(scope)}}
