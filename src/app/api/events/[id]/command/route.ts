@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
 import {sessionUser,type StoredUser} from "@/server/house-store";
 import {resolvedAccessProfileForUser} from "@/server/access-control";
@@ -22,8 +23,10 @@ export async function GET(_:Request,{params}:{params:Promise<{id:string}>}){try{
  if(!hasPermission(auth.profile,'OPERATIONS_VIEW')&&!hasPermission(auth.profile,'EVENTS_VIEW')&&!isAssignedEventLead(auth.user,command.event,people))return Response.json({error:'Event access required.'},{status:403});
  return Response.json({ok:true,...command,canEditDebrief:Boolean(command.plan&&canEditEventDebrief(auth.profile,auth.user,command.event,command.plan,people,PROPERTY_ID)),debriefPeople:people.map(({id,name,primaryFunction,active})=>({id,name,primaryFunction,active,functions:[],phone:''}))},{headers:{'cache-control':'no-store'}});
 }catch(error){return providerUnavailableResponse(error);}}
-export async function PATCH(request:Request,{params}:{params:Promise<{id:string}>}){try{
+async function patchHandler(request:Request,{params}:{params:Promise<{id:string}>}){try{
  const auth=await access();if('response' in auth)return auth.response;
  const {id}=await params;let body:unknown;try{body=await request.json()}catch{return Response.json({error:'Invalid debrief request.'},{status:400})}
  return await saveEventDebrief(id,body,auth.user,auth.profile,PROPERTY_ID);
 }catch(error){return providerUnavailableResponse(error);}}
+
+export const PATCH=withHumanAttribution(patchHandler);

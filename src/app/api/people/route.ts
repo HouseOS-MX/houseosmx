@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {randomUUID} from "node:crypto";
 import {cookies} from "next/headers";
 import {sessionUser,getSharedDocument,listAllUsers,saveSharedDocument} from "@/server/house-store";
@@ -14,7 +15,7 @@ async function actor(){const store=await cookies();return sessionUser(store.get(
 const stateOf=(value:unknown)=>value&&typeof value==="object"&&!Array.isArray(value)?value as Partial<ToolsState>:{};
 const nextPermanentCode=(people:RosterPerson[],retired:string[],authCodes:string[])=>{const numbers=[...people.map(row=>row.userCode),...retired,...authCodes].filter((value):value is string=>Boolean(value)&&/^\d{2}$/.test(value!)).map(Number).filter(value=>value>0&&value<=99);const next=(numbers.length?Math.max(...numbers):0)+1;if(next>99)throw new Error("No House OS user codes remain.");return String(next).padStart(2,"0")};
 export async function GET(){const user=await actor();if(!user)return Response.json({error:"Unauthorized"},{status:401});if(!await userHasPermissionResolved(user,"USER_VIEW"))return permissionDenied("USER_VIEW");return Response.json({ok:true,people:await listCanonicalPeople()},{headers:{"cache-control":"no-store"}})}
-export async function POST(request:Request){
+async function postHandler(request:Request){
  const user=await actor();if(!user)return Response.json({error:"Unauthorized"},{status:401});if(!await userHasPermissionResolved(user,"USER_EDIT"))return permissionDenied("USER_EDIT");
  const identity=await identityAuditFields(user);
  const body=await request.json() as {action?:"CREATE";userId?:string;personId?:string;person?:Partial<Omit<RosterPerson,"id"|"userCode">>};
@@ -27,7 +28,7 @@ export async function POST(request:Request){
  }
  if(!body.userId||!body.personId)return Response.json({error:"userId and personId are required."},{status:400});try{const person=await bindUserToPerson(body.userId,body.personId,user.displayName);try{await appendOperationalEvent({propertyId:"8335835769864192",eventType:"PERSON_AUTH_BOUND",source:"HOUSE_OS",entityType:"PERSON",entityId:body.personId,personId:body.personId,actor:user.displayName,payload:{...identity,authUserId:body.userId,name:person?.displayName,userCode:person?.userCode}});}catch{return Response.json({ok:false,bindingSaved:true,personId:body.personId,error:"Explicit binding was saved, but its audit event could not be recorded. Refresh before retrying."},{status:409});}return Response.json({ok:true,person});}catch(error){return Response.json({error:error instanceof Error?error.message:"Could not bind person."},{status:409})}
 }
-export async function DELETE(request:Request){
+async function deleteHandler(request:Request){
  const user=await actor();if(!user)return Response.json({error:"Unauthorized"},{status:401});if(!await userHasPermissionResolved(user,"USER_EDIT"))return permissionDenied("USER_EDIT");
  const body=await request.json().catch(()=>null) as {personId?:string}|null,personId=body?.personId;if(!personId)return Response.json({error:"personId is required."},{status:400});
  const identity=await identityAuditFields(user);let accessStopped=false;
@@ -47,7 +48,7 @@ export async function DELETE(request:Request){
 
 /** Reactivates the operational Person only. Login reactivation is a separate,
  * explicitly authorized action that revokes surviving sessions first. */
-export async function PATCH(request:Request){
+async function patchHandler(request:Request){
  const user=await actor();if(!user)return Response.json({error:"Unauthorized"},{status:401});if(!await userHasPermissionResolved(user,"USER_EDIT"))return permissionDenied("USER_EDIT");
  const body=await request.json().catch(()=>null) as {personId?:string;action?:string}|null;if(!body?.personId||body.action!=="REACTIVATE")return Response.json({error:"personId and REACTIVATE action are required."},{status:400});
  const identity=await identityAuditFields(user);
@@ -59,3 +60,7 @@ export async function PATCH(request:Request){
  }
  return Response.json({error:"People state changed on another device. Try again."},{status:409});
 }
+
+export const POST=withHumanAttribution(postHandler);
+export const DELETE=withHumanAttribution(deleteHandler);
+export const PATCH=withHumanAttribution(patchHandler);

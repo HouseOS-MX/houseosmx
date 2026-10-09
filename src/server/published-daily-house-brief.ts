@@ -1,3 +1,4 @@
+import {humanAttributionOf,type HumanAttributed} from '@/domain/human-attribution';
 import {scheduleTouchesDate} from "@/domain/schedule-roster";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {readDailyBriefSnapshot,refreshDailyBriefSnapshotFromFreshSources,type DailyBriefGuestData,type DailyBriefTurnover} from "@/server/daily-house-brief-snapshot";
@@ -43,14 +44,14 @@ export type PublishedGuestData=DailyBriefGuestData&{
  birthdayPlanning:Record<string,BirthdayPartyContext>;
 };
 
-export type PublishedDailyHouseBrief={
+export type PublishedDailyHouseBrief=HumanAttributed&{
  version:1;
  date:string;
  briefTime:"07:00";
  generatedAt:string;
  sourceSnapshotGeneratedAt:string;
  operationalView?:DailyBriefOperationalView;
- publicationHistory?:Array<{revision:number;republishedAt:string;republishedBy:string;brief:Omit<PublishedDailyHouseBrief,'publicationHistory'>}>;
+ publicationHistory?:Array<HumanAttributed&{revision:number;republishedAt:string;republishedBy:string;brief:Omit<PublishedDailyHouseBrief,'publicationHistory'>}>;
  data:{
   today:CloudbedsTodaySnapshot|null;
   turnover:DailyBriefTurnover|null;
@@ -74,6 +75,7 @@ function parsedPublished(value:unknown,date:string):PublishedDailyHouseBrief|nul
  if(!row.data||typeof row.data!=="object"||Array.isArray(row.data))return null;
  const data=row.data as PublishedDailyHouseBrief["data"];
  return{
+  ...humanAttributionOf(row),
   version:1,
   date,
   briefTime:"07:00",

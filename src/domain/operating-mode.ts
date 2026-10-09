@@ -1,7 +1,8 @@
+import {humanAttributionOf,type HumanAttributed} from '@/domain/human-attribution';
 export const operatingModes=["DEVELOPMENT","PILOT","LIVE"] as const;
 export type OperatingMode=(typeof operatingModes)[number];
 
-export interface OperatingModeHistoryEntry{
+export interface OperatingModeHistoryEntry extends HumanAttributed{
   from:OperatingMode|null;
   to:OperatingMode;
   changedAt:string;
@@ -9,7 +10,7 @@ export interface OperatingModeHistoryEntry{
   reason:string;
 }
 
-export interface OperatingModeState{
+export interface OperatingModeState extends HumanAttributed{
   propertyId:string;
   mode:OperatingMode;
   changedAt:string|null;
@@ -34,6 +35,7 @@ export function normalizeOperatingModeState(value:unknown,propertyId:string):Ope
     return(item.from===null||isOperatingMode(item.from))&&isOperatingMode(item.to)&&typeof item.changedAt==="string"&&typeof item.changedBy==="string"&&typeof item.reason==="string";
   }):[];
   return{
+    ...humanAttributionOf(row),
     propertyId:typeof row.propertyId==="string"&&row.propertyId?row.propertyId:propertyId,
     mode,
     changedAt:typeof row.changedAt==="string"?row.changedAt:null,

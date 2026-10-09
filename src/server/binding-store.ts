@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import type {Requirement} from "@/domain/requirement";
 import {withRetry} from "@/server/retry";
+import {attributedOperationalEvent,humanVerificationAttribution,isSystemAuthor} from './human-attribution-context';
 
 export interface OperationalEvent{
   id:string;
@@ -109,12 +110,12 @@ export async function listAllRequirements(input:CompleteRequirementInput={}){
  completeRequirementReads.set(key,read);try{return await read}finally{if(completeRequirementReads.get(key)===read)completeRequirementReads.delete(key)}
 }
 
-export async function appendOperationalEvent(input:Parameters<typeof appendOperationalEventUntimed>[0]){return measureActionPhase("event_audit",()=>appendOperationalEventUntimed(input));}
+export async function appendOperationalEvent(input:Parameters<typeof appendOperationalEventUntimed>[0]){return measureActionPhase("event_audit",async()=>appendOperationalEventUntimed(await attributedOperationalEvent(input)));}
 async function appendOperationalEventUntimed(input:Omit<OperationalEvent,"id"|"occurredAt">&{id?:string;occurredAt?:string}){const event:OperationalEvent={id:input.id||randomUUID(),occurredAt:input.occurredAt||new Date().toISOString(),propertyId:input.propertyId,eventType:input.eventType,source:input.source,sourceRef:input.sourceRef,entityType:input.entityType,entityId:input.entityId,requirementId:input.requirementId,personId:input.personId,actor:input.actor,correlationId:input.correlationId,payload:input.payload};const row={id:event.id,occurred_at:event.occurredAt,property_id:event.propertyId,event_type:event.eventType,source:event.source,source_ref:event.sourceRef||null,entity_type:event.entityType,entity_id:event.entityId,requirement_id:event.requirementId||null,person_id:event.personId||null,actor:event.actor,correlation_id:event.correlationId||null,payload_json:event.payload};if(remoteConfig()){await remoteRequest("houseos_operational_events",{method:"POST",body:JSON.stringify(row)});return event;}localDb().prepare("INSERT INTO houseos_operational_events(id,occurred_at,property_id,event_type,source,source_ref,entity_type,entity_id,requirement_id,person_id,actor,correlation_id,payload_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)").run(row.id,row.occurred_at,row.property_id,row.event_type,row.source,row.source_ref,row.entity_type,row.entity_id,row.requirement_id,row.person_id,row.actor,row.correlation_id,JSON.stringify(row.payload_json));return event;}
 
 export async function terminalizeRequirements(requirements:Requirement[],input:{closedAt:string;verifiedBy:string;reason:string}){
  if(!requirements.length)return[] as Requirement[];
- const verification={result:"VERIFIED" as const,verifiedAt:input.closedAt,verifiedBy:input.verifiedBy,reason:input.reason};
+ const verification={result:"VERIFIED" as const,verifiedAt:input.closedAt,verifiedBy:input.verifiedBy,reason:input.reason,...(isSystemAuthor(input.verifiedBy)?{}:await humanVerificationAttribution())};
  if(remoteConfig()){
   const updated:Requirement[]=[];
   for(let index=0;index<requirements.length;index+=100){
@@ -146,6 +147,7 @@ export async function supersedeRequirements(requirements:Requirement[],input:{te
 }
 
 export async function appendOperationalEvents(inputs:Array<Omit<OperationalEvent,"id"|"occurredAt">&{id?:string;occurredAt?:string}>){
+ inputs=await Promise.all(inputs.map(input=>attributedOperationalEvent(input)));
  const events=inputs.map(input=>({id:input.id||randomUUID(),occurredAt:input.occurredAt||new Date().toISOString(),propertyId:input.propertyId,eventType:input.eventType,source:input.source,sourceRef:input.sourceRef,entityType:input.entityType,entityId:input.entityId,requirementId:input.requirementId,personId:input.personId,actor:input.actor,correlationId:input.correlationId,payload:input.payload} satisfies OperationalEvent));
  if(!events.length)return events;
  const rows=events.map(event=>({id:event.id,occurred_at:event.occurredAt,property_id:event.propertyId,event_type:event.eventType,source:event.source,source_ref:event.sourceRef||null,entity_type:event.entityType,entity_id:event.entityId,requirement_id:event.requirementId||null,person_id:event.personId||null,actor:event.actor,correlation_id:event.correlationId||null,payload_json:event.payload}));
@@ -155,4 +157,3 @@ export async function appendOperationalEvents(inputs:Array<Omit<OperationalEvent
 
 function eventFromRow(row:EventRow):OperationalEvent{return{id:row.id,occurredAt:row.occurred_at,propertyId:row.property_id,eventType:row.event_type,source:row.source,sourceRef:row.source_ref||undefined,entityType:row.entity_type,entityId:row.entity_id,requirementId:row.requirement_id||undefined,personId:row.person_id||undefined,actor:row.actor,correlationId:row.correlation_id||undefined,payload:json(row.payload_json,{})};}
 export async function listOperationalEvents(input:{requirementId?:string;entityType?:string;entityId?:string;personId?:string;limit?:number}={}){const limit=Math.max(1,Math.min(1000,input.limit??250));if(remoteConfig()){const filters=["select=*",input.requirementId?`requirement_id=eq.${encodeURIComponent(input.requirementId)}`:"",input.entityType?`entity_type=eq.${encodeURIComponent(input.entityType)}`:"",input.entityId?`entity_id=eq.${encodeURIComponent(input.entityId)}`:"",input.personId?`person_id=eq.${encodeURIComponent(input.personId)}`:"","order=occurred_at.desc",`limit=${limit}`].filter(Boolean).join("&");return (await remoteRequest<EventRow[]>(`houseos_operational_events?${filters}`)).map(eventFromRow);}const where:string[]=[];const args:string[]=[];for(const [column,value] of [["requirement_id",input.requirementId],["entity_type",input.entityType],["entity_id",input.entityId],["person_id",input.personId]] as const){if(value){where.push(`${column}=?`);args.push(value)}}const rows=localDb().prepare(`SELECT * FROM houseos_operational_events${where.length?` WHERE ${where.join(" AND ")}`:""} ORDER BY occurred_at DESC LIMIT ${limit}`).all(...args) as unknown as EventRow[];return rows.map(eventFromRow);}
-

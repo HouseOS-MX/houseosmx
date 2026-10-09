@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {measureActionPhase,withHousekeepingActionTiming} from "@/server/action-timing";
 import {cookies} from "next/headers";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
@@ -124,4 +125,6 @@ async function postUntimed(request:Request){
  }
 }
 
-export async function POST(request:Request){return withHousekeepingActionTiming(()=>postUntimed(request));}
+async function postHandler(request:Request){return withHousekeepingActionTiming(()=>postUntimed(request));}
+
+export const POST=withHumanAttribution(postHandler);

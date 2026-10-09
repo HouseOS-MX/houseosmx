@@ -1,3 +1,4 @@
+import {humanAttributionOf,type HumanAttributed} from '@/domain/human-attribution';
 export type BarInventoryOperationalStatus="NEGATIVE"|"OUT"|"BELOW_MIN"|"BELOW_IDEAL"|"THRESHOLDS_NOT_SET"|"OK";
 
 export interface BarInventoryThreshold{
@@ -10,7 +11,7 @@ export interface BarInventoryThreshold{
   updatedAt:string;
 }
 
-export interface BarInventoryStandardVersion{
+export interface BarInventoryStandardVersion extends HumanAttributed{
   version:number;
   status:"DRAFT"|"PUBLISHED";
   thresholds:BarInventoryThreshold[];
@@ -21,7 +22,7 @@ export interface BarInventoryStandardVersion{
   thresholdChange?:BarInventoryThresholdChange;
 }
 
-export interface BarInventoryThresholdChange{
+export interface BarInventoryThresholdChange extends HumanAttributed{
   propertyId:string;
   supplyUuid:string;
   supplyId:string|null;
@@ -34,7 +35,7 @@ export interface BarInventoryThresholdChange{
   timestamp:string;
 }
 
-export interface BarInventoryStandardState{
+export interface BarInventoryStandardState extends HumanAttributed{
   published:BarInventoryStandardVersion|null;
   draft:BarInventoryStandardVersion|null;
   history:BarInventoryStandardVersion[];
@@ -59,14 +60,14 @@ function normalizeVersion(value:unknown,expectedStatus:"DRAFT"|"PUBLISHED"):BarI
   const row=object(value);const version=Number(row.version);if(!Number.isInteger(version)||version<1)return null;
   const thresholds=Array.isArray(row.thresholds)?row.thresholds.map(normalizeThreshold).filter((item):item is BarInventoryThreshold=>Boolean(item)):[];
   const change=object(row.thresholdChange);
-  const thresholdChange=typeof change.propertyId==="string"&&typeof change.supplyUuid==="string"&&typeof change.name==="string"&&typeof change.actor==="string"&&typeof change.timestamp==="string"&&finite(change.minimum)&&finite(change.ideal)&&(change.previousMinimum===null||finite(change.previousMinimum))&&(change.previousIdeal===null||finite(change.previousIdeal))?{propertyId:change.propertyId,supplyUuid:change.supplyUuid,supplyId:typeof change.supplyId==="string"?change.supplyId:null,name:change.name,previousMinimum:change.previousMinimum as number|null,previousIdeal:change.previousIdeal as number|null,minimum:Number(change.minimum),ideal:Number(change.ideal),actor:change.actor,timestamp:change.timestamp}:undefined;
-  return{version,status:expectedStatus,thresholds,createdAt:typeof row.createdAt==="string"?row.createdAt:"",updatedAt:typeof row.updatedAt==="string"?row.updatedAt:"",publishedAt:typeof row.publishedAt==="string"?row.publishedAt:undefined,publishedBy:typeof row.publishedBy==="string"?row.publishedBy:undefined,...(thresholdChange?{thresholdChange}:{})};
+  const thresholdChange=typeof change.propertyId==="string"&&typeof change.supplyUuid==="string"&&typeof change.name==="string"&&typeof change.actor==="string"&&typeof change.timestamp==="string"&&finite(change.minimum)&&finite(change.ideal)&&(change.previousMinimum===null||finite(change.previousMinimum))&&(change.previousIdeal===null||finite(change.previousIdeal))?{...humanAttributionOf(change),propertyId:change.propertyId,supplyUuid:change.supplyUuid,supplyId:typeof change.supplyId==="string"?change.supplyId:null,name:change.name,previousMinimum:change.previousMinimum as number|null,previousIdeal:change.previousIdeal as number|null,minimum:Number(change.minimum),ideal:Number(change.ideal),actor:change.actor,timestamp:change.timestamp}:undefined;
+  return{...humanAttributionOf(row),version,status:expectedStatus,thresholds,createdAt:typeof row.createdAt==="string"?row.createdAt:"",updatedAt:typeof row.updatedAt==="string"?row.updatedAt:"",publishedAt:typeof row.publishedAt==="string"?row.publishedAt:undefined,publishedBy:typeof row.publishedBy==="string"?row.publishedBy:undefined,...(thresholdChange?{thresholdChange}:{})};
 }
 
 export function normalizeBarInventoryStandard(value:unknown):BarInventoryStandardState{
   const row=object(value);const published=normalizeVersion(row.published,"PUBLISHED"),draft=normalizeVersion(row.draft,"DRAFT");
   const history=Array.isArray(row.history)?row.history.map(item=>normalizeVersion(item,"PUBLISHED")).filter((item):item is BarInventoryStandardVersion=>Boolean(item)):[];
-  return{published,draft,history};
+  return{...humanAttributionOf(row),published,draft,history};
 }
 
 export function barInventoryThresholdMap(version:BarInventoryStandardVersion|null|undefined){

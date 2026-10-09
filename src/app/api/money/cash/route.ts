@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {applyCashRequest} from "@/server/cash-request-action";
 import {cookies} from "next/headers";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
@@ -15,7 +16,7 @@ async function access(){
  return {user,profile};
 }
 const failed=(error:unknown)=>reply({ok:false,error:error instanceof PaymentActionError?error.message:"Cash persistence could not be confirmed. Refresh before retrying."},error instanceof PaymentActionError?error.status:503);
-export async function POST(request:Request){try{
+async function postHandler(request:Request){try{
  const {user,profile}=await access(),body=await request.json().catch(()=>null);
  if(!body||typeof body!=="object"||Array.isArray(body)||!Number.isInteger(body.expectedRevision)||body.expectedRevision<0)throw new PaymentActionError("A valid expected revision is required.",400);
  // Cash requests retain their existing MONEY_CONTROL boundary.
@@ -27,3 +28,5 @@ export async function POST(request:Request){try{
  if(!saved.ok)throw new PaymentActionError("Shared state changed. Nothing was saved. Refresh and review before retrying.",409);
  return reply({ok:true,revision:saved.document.revision,cashRequest:result.cashRequest});
 }catch(error){return failed(error)}}
+
+export const POST=withHumanAttribution(postHandler);

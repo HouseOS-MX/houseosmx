@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
 import {hasPermission} from "@/config/access/permissions";
 import type {TurnoverDefectClass,TurnoverDefectImpact} from "@/domain/housekeeping-defects";
@@ -20,7 +21,7 @@ export async function GET(){
  }catch(error){return Response.json({ok:false,source:{status:"UNAVAILABLE"},error:error instanceof Error?error.message:"Stayover source unavailable."},{status:503,headers:{"cache-control":"no-store"}})}
 }
 
-export async function POST(request:Request){
+async function postHandler(request:Request){
  const {user,profile}=await access();if(!user)return Response.json({error:"Authentication required."},{status:401});if(!profile)return Response.json({error:"Access profile unavailable."},{status:403});
  if(!hasPermission(profile,"CLEANING_UPDATE")&&!hasPermission(profile,"CLEANING_SUBMIT")&&!hasPermission(profile,"MAINTENANCE_CREATE"))return Response.json({error:"Cleaning or Maintenance action authority required."},{status:403});
  const body=await request.json().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return Response.json({error:"Stayover action body is required."},{status:400});const row=body as Record<string,unknown>;const action=String(row.action||"");
@@ -55,3 +56,5 @@ export async function POST(request:Request){
   return Response.json({error:"Recognized action required: OPEN, DISPOSITION, RESUME, REPORT_DEFECT, SUBMIT or VERIFY."},{status:400});
  }catch(error){return Response.json({error:error instanceof Error?error.message:"Stayover action failed."},{status:409})}
 }
+
+export const POST=withHumanAttribution(postHandler);

@@ -1,3 +1,4 @@
+import {humanAttributionOf,type HumanAttributed} from '@/domain/human-attribution';
 export const TURNOVER_VERIFIED_READY_STANDARD="TURNOVER_VERIFIED_READY_V1" as const;
 
 export const TURNOVER_ACCEPTANCE_CRITERIA=[
@@ -16,7 +17,7 @@ export const TURNOVER_ACCEPTANCE_CRITERIA=[
 ] as const;
 
 export type TurnoverAcceptanceCriterionId=(typeof TURNOVER_ACCEPTANCE_CRITERIA)[number]["id"];
-export type TurnoverAcceptanceRecord={standard:typeof TURNOVER_VERIFIED_READY_STANDARD;criteria:TurnoverAcceptanceCriterionId[];verifiedAt:string;verifiedBy:string;};
+export type TurnoverAcceptanceRecord=HumanAttributed&{standard:typeof TURNOVER_VERIFIED_READY_STANDARD;criteria:TurnoverAcceptanceCriterionId[];verifiedAt:string;verifiedBy:string;};
 
 const allowed=new Set<string>(TURNOVER_ACCEPTANCE_CRITERIA.map(item=>item.id));
 const record=(value:unknown):Record<string,unknown>|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null;
@@ -44,7 +45,7 @@ export function turnoverAcceptanceRecord(value:unknown):TurnoverAcceptanceRecord
  const row=record(value);if(!row||row.standard!==TURNOVER_VERIFIED_READY_STANDARD)return null;
  const verifiedAt=text(row.verifiedAt),verifiedBy=text(row.verifiedBy);if(!verifiedAt||!verifiedBy)return null;
  const criteria=normalizeTurnoverAcceptanceCriteria(row.criteria);if(missingTurnoverAcceptanceCriteria(criteria).length)return null;
- return{standard:TURNOVER_VERIFIED_READY_STANDARD,criteria,verifiedAt,verifiedBy};
+ return{...humanAttributionOf(row),standard:TURNOVER_VERIFIED_READY_STANDARD,criteria,verifiedAt,verifiedBy};
 }
 
 export function createTurnoverAcceptanceRecord(criteria:unknown,verifiedBy:string,verifiedAt:string):TurnoverAcceptanceRecord{

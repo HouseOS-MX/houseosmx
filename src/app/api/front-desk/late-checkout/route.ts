@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
 import {formatLateCheckoutMinute,lateCheckoutScope,mexicoCityClock,normalizeLateCheckoutControlState,parseLateCheckoutMinute,type LateCheckoutControlState} from "@/domain/late-checkout";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
@@ -23,7 +24,7 @@ async function saveControlState(scope:string,updatedBy:string,updater:(current:L
   throw new Error("Late-checkout state changed on another device. Try again.");
 }
 
-export async function POST(request:Request){
+async function postHandler(request:Request){
   const user=await actor();if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401});
   const body=await request.json().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return Response.json({ok:false,error:"Late-checkout action body is required."},{status:400});
   const row=body as Record<string,unknown>;
@@ -79,3 +80,5 @@ export async function POST(request:Request){
   await appendAuditLedger({actor:user.displayName,action:"DEPARTURE_CONTACT",scope,target:reservationID,changedKeys:["contactAt","contactBy","contactNote"],source:"HOUSE_OS",beforeRevision:saved.beforeRevision,afterRevision:saved.afterRevision,note:`${stay.guestName} · ${contactNote}`});
   return Response.json({ok:true,action,state:saved.state,record:saved.state[reservationID]},{headers:{"cache-control":"no-store"}});
 }
+
+export const POST=withHumanAttribution(postHandler);

@@ -11,7 +11,7 @@ describe("managed house-store resilience",()=>{
   it("returns the same projected Tools state after a save that a fresh read would return",async()=>{
     const raw={scheduleAssignments:[],schedulePublications:{},standards:[],checklists:[]};
     const document={scope:"tools",revision:8,state:raw,updatedAt:"2026-09-21T18:00:00.000Z",updatedBy:"Synthetic GM"};
-    vi.stubGlobal("fetch",vi.fn(async()=>Response.json({ok:true,document})));
+    vi.stubGlobal("fetch",vi.fn(async(input:string|URL|Request)=>String(input).includes('/rpc/')?Response.json({ok:true,document}):Response.json([{scope:'tools',revision:7,state_json:raw,updated_at:document.updatedAt,updated_by:'SYSTEM · fixture'}])));
     const {saveSharedDocument}=await import("@/server/house-store");
     const saved=await saveSharedDocument("tools",raw,7,"Synthetic GM");
     expect(saved.ok).toBe(true);

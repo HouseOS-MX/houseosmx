@@ -6,6 +6,8 @@ import {withApapachoLivePolicy} from "@/config/properties/apapacho-live-policy";
 import {withRuntimeStateCollections} from "@/domain/runtime-state-compat";
 import {isProviderUnavailableError,ProviderUnavailableError} from "@/server/provider-errors";
 import {SessionIssuanceError,createSessionToken,matchesVerifiedCredential,recordVerifiedCredential,sessionTokenMatchesCredential} from './session-token';
+import {captureAuthenticatedActor,currentHumanAttribution,isSystemAuthor} from './human-attribution-context';
+import {attributeHumanWrite,humanWriteScope,preserveHumanAttribution} from './human-attribution-writer';
 
 export type StoredUser=sqlite.StoredUser;
 export type SharedDocument=sqlite.SharedDocument;
@@ -106,9 +108,17 @@ export async function getSharedDocument(scope:string):Promise<SharedDocument|nul
  const {ensureCurrentOperatingDay}=await import("@/server/operating-day-store");
  return(await ensureCurrentOperatingDay(undefined,document)).document;
 }
-export async function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string){if(!remoteConfig())return sqlite.saveSharedDocument(scope,state,expectedRevision,updatedBy);const result=await remoteRequest<{ok:boolean;current?:SharedDocument|null;document?:SharedDocument}>("rpc/houseos_save_shared_document",{method:"POST",body:JSON.stringify({p_scope:scope,p_state:state,p_expected_revision:expectedRevision,p_updated_by:updatedBy})});if(!result.ok)return{ok:false as const,current:result.current??null};if(!result.document)throw new Error("Managed database returned no shared document.");return{ok:true as const,document:projectSharedDocument(scope,result.document)!};}
+export async function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string){
+ if(humanWriteScope(scope)){
+  const current=await getSharedDocumentRaw(scope);
+  if((current?.revision||0)!==expectedRevision)return{ok:false as const,current};
+  const actor=isSystemAuthor(updatedBy)?undefined:await currentHumanAttribution();
+  state=actor?attributeHumanWrite(scope,current?.state,state,actor):preserveHumanAttribution(current?.state,state);
+  if(scope.startsWith('housekeeping-')||scope.startsWith('frontdesk-closing-'))state=await(await import('./evidence-attribution')).hydrateEvidenceUploaders(scope,state);
+ }
+ if(!remoteConfig())return sqlite.saveSharedDocument(scope,state,expectedRevision,updatedBy);const result=await remoteRequest<{ok:boolean;current?:SharedDocument|null;document?:SharedDocument}>("rpc/houseos_save_shared_document",{method:"POST",body:JSON.stringify({p_scope:scope,p_state:state,p_expected_revision:expectedRevision,p_updated_by:updatedBy})});if(!result.ok)return{ok:false as const,current:result.current??null};if(!result.document)throw new Error("Managed database returned no shared document.");return{ok:true as const,document:projectSharedDocument(scope,result.document)!};}
 export type StorageHealth={ok:boolean;mode:string;latencyMs:number;managed:boolean;error?:string;code?:import("@/server/provider-errors").ProviderErrorCode;requestId?:string};
 export async function storageHealth():Promise<StorageHealth>{const mode=storageMode(),started=Date.now();try{await countUsers();return{ok:true,mode,latencyMs:Date.now()-started,managed:mode==="supabase"};}catch(error){return{ok:false,mode,latencyMs:Date.now()-started,managed:mode==="supabase",error:error instanceof Error?error.message:"Storage unavailable",...(isProviderUnavailableError(error)?{code:error.code,requestId:error.requestId}: {})};}}
 
 const inFlightSessionReads=new Map<string,Promise<StoredUser|null>>();
-export async function sessionUser(token:string|undefined){if(!token)return measureActionPhase("session",()=>sessionUserUntimed(token));const key=sha256(token),existing=inFlightSessionReads.get(key);if(existing)return existing;const request=measureActionPhase("session",()=>sessionUserUntimed(token));inFlightSessionReads.set(key,request);try{return await request;}finally{if(inFlightSessionReads.get(key)===request)inFlightSessionReads.delete(key);}}
+export async function sessionUser(token:string|undefined){if(!token)return captureAuthenticatedActor(await measureActionPhase("session",()=>sessionUserUntimed(token)));const key=sha256(token),existing=inFlightSessionReads.get(key);if(existing)return captureAuthenticatedActor(await existing);const request=measureActionPhase("session",()=>sessionUserUntimed(token));inFlightSessionReads.set(key,request);try{return captureAuthenticatedActor(await request);}finally{if(inFlightSessionReads.get(key)===request)inFlightSessionReads.delete(key);}}

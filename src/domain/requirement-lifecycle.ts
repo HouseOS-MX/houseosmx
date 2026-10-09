@@ -1,15 +1,16 @@
+import type {HumanAttributed} from './human-attribution';
 import type {Requirement,RequirementStatus} from "@/domain/requirement";
 
 export type FailureAttribution="OWNER_EXECUTION"|"DEPENDENCY_FAILURE"|"RESOURCE_STAFFING_CONSTRAINT"|"EXTERNAL_VENDOR"|"GUEST_UNAVAILABLE"|"SOURCE_SYSTEM_ERROR"|"HIGHER_PRIORITY_WORK"|"OPERATING_RULE_FAILURE"|"CAUSE_UNCONFIRMED";
 
-export type RequirementBlock={blocker:string;impact:string;attemptedActions:string[];recommendedNext:string;neededUnblocker:string;recordedAt:string;recordedBy:string};
-export type RequirementDeferral={reason:string;scheduledAt:string;operationalImpact:string;guestEffect:string;temporaryControl?:string;recordedAt:string;recordedBy:string};
-export type RequirementDispute={reason:string;evidence:string;recommendedCorrection:string;recordedAt:string;recordedBy:string};
-export type RequirementDeadlineOverride={originalDeadline:string|null;deadline:string;reason:string;approvedAt:string;approvedBy:string;wasAlreadyLate:boolean};
-export type RequirementTransfer={previousPersonId?:string;previousOwnerAcceptedAt?:string;nextPersonId:string;reason:string;transferredAt:string;transferredBy:string;acceptedAt?:string;acceptedBy?:string};
-export type RequirementAttribution={cause:FailureAttribution;reason:string;evidence:string;recordedAt:string;recordedBy:string};
+export type RequirementBlock=HumanAttributed&{blocker:string;impact:string;attemptedActions:string[];recommendedNext:string;neededUnblocker:string;recordedAt:string;recordedBy:string};
+export type RequirementDeferral=HumanAttributed&{reason:string;scheduledAt:string;operationalImpact:string;guestEffect:string;temporaryControl?:string;recordedAt:string;recordedBy:string};
+export type RequirementDispute=HumanAttributed&{reason:string;evidence:string;recommendedCorrection:string;recordedAt:string;recordedBy:string};
+export type RequirementDeadlineOverride=HumanAttributed&{originalDeadline:string|null;deadline:string;reason:string;approvedAt:string;approvedBy:string;wasAlreadyLate:boolean};
+export type RequirementTransfer=HumanAttributed&{previousPersonId?:string;previousOwnerAcceptedAt?:string;nextPersonId:string;reason:string;transferredAt:string;transferredBy:string;acceptedAt?:string;acceptedBy?:string};
+export type RequirementAttribution=HumanAttributed&{cause:FailureAttribution;reason:string;evidence:string;recordedAt:string;recordedBy:string};
 
-export interface RequirementLifecycleControl{
+export interface RequirementLifecycleControl extends HumanAttributed{
   requirementId:string;
   firstAcknowledgedAt?:string;
   firstAcknowledgedBy?:string;

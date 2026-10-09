@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cloudbedsFailureResponse} from "@/server/cloudbeds-request";
 import {cookies} from "next/headers";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
@@ -14,7 +15,7 @@ export async function GET(){
  try{return Response.json({ok:true,...await getFrontDeskClosingState()},{headers:{"cache-control":"no-store"}})}catch(error){const unavailable=cloudbedsFailureResponse(error);if(unavailable)return unavailable;return Response.json({ok:false,error:error instanceof Error?error.message:"Closing source unavailable."},{status:502,headers:{"cache-control":"no-store"}})}
 }
 
-export async function POST(request:Request){
+async function postHandler(request:Request){
  const user=await actor();if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401});
  if(!await userHasPermissionResolved(user,"FRONT_DESK_VIEW"))return permissionDenied("FRONT_DESK_VIEW");
  try{
@@ -25,3 +26,5 @@ export async function POST(request:Request){
   return Response.json({ok:true,...result,automation},{status:201,headers:{"cache-control":"no-store"}});
  }catch(error){const unavailable=cloudbedsFailureResponse(error);if(unavailable)return unavailable;const message=error instanceof Error?error.message:"Closing submission failed.";const status=/source truth is not LIVE|photo|valid non-negative|required/i.test(message)?409:500;return Response.json({ok:false,error:message},{status,headers:{"cache-control":"no-store"}})}
 }
+
+export const POST=withHumanAttribution(postHandler);

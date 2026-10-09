@@ -1,10 +1,11 @@
+import type {HumanAttributed} from '@/domain/human-attribution';
 import type {ExecutableStandardConfig} from "@/domain/standard-execution";
 import type {RevenueSeason,RevenueStrategyConfig} from "@/domain/revenue-strategy";
 
 export type ToolStatus="DRAFT"|"IN_REVIEW"|"PUBLISHED"|"ARCHIVED";
 export type ToolFunction="Front Desk"|"Cleaning"|"Bar"|"Maintenance"|"Management"|"Activities"|"Night";
 
-export interface RosterPerson{
+export interface RosterPerson extends HumanAttributed{
   id:string;
   /** Permanent House OS identity code. It is not a PIN and is never reused. */
   userCode?:string;
@@ -22,12 +23,12 @@ export interface RosterPerson{
   capabilities?:string[];
 }
 
-export interface ScheduleAssignment{
+export interface ScheduleAssignment extends HumanAttributed{
   /** Optional provenance; these remain canonical shifts, not a second roster. */
   templateWeekId?:string; templateSlotId?:string; templateSeat?:number;
   id:string; date:string; function:ToolFunction; position:string; person:string; personId?:string; start:string; end:string; endDate?:string; location:string; activityId?:string; notes?:string; status:ToolStatus;
 }
-export interface SchedulePublication{weekStart:string;status:ToolStatus;publishedAt?:string;publishedBy?:string;}
+export interface SchedulePublication extends HumanAttributed{weekStart:string;status:ToolStatus;publishedAt?:string;publishedBy?:string;}
 export type SpecialDateKind="HOLIDAY"|"CULTURAL"|"LOCAL_EVENT"|"DEMAND_PERIOD";
 export type DemandLevel="ELEVATED"|"HIGH"|"PEAK";
 export type EventBriefArchiveReason="DUPLICATE_CREATED_BY_MISTAKE"|"CANCELLED"|"SUPERSEDED"|"OTHER";
@@ -38,7 +39,7 @@ export interface EventBriefArchive{
   reason:EventBriefArchiveReason;
   otherReason?:string;
 }
-export interface CalendarEvent{
+export interface CalendarEvent extends HumanAttributed{
   id:string; title:string; type:"ACTIVITY"|"EVENT"|"SPECIAL_DATE"|"DEADLINE"|"MAINTENANCE"|"MARKETING"|"OPERATING";
   date:string; endDate?:string; start:string; end:string; location:string; owner:string; status:ToolStatus; guestFacing:boolean; expectedAttendance?:number; promise?:string;
   revenueManaged?:boolean; revenueSeason?:RevenueSeason;
@@ -50,7 +51,7 @@ export interface CalendarEvent{
   /** Auditable Event Builder archive disposition. This is not an execution result. */
   briefArchive?:EventBriefArchive;
 }
-export interface ActivityRecurrenceSeries{
+export interface ActivityRecurrenceSeries extends HumanAttributed{
   id:string;
   activityKey:string;
   title:string;
@@ -74,7 +75,7 @@ export interface ActivityRecurrenceSeries{
 }
 export type EventDepartment="Management"|"Front Desk"|"Bar"|"Cleaning"|"Maintenance"|"Activities"|"Night"|"Marketing"|"Owners"|"All"|"Operations"|"Security";
 export type EventDepartmentWorkStatus="OPEN"|"DONE"|"BLOCKED";
-export interface EventDepartmentWork{
+export interface EventDepartmentWork extends HumanAttributed{
   id:string;
   /** Stable approved-brief identity when this row is projected into an occurrence. */
   sourceActionId?:string;
@@ -107,7 +108,7 @@ export type EventMeasurementScope="OCCURRENCE"|"FULL_NIGHT_BAR"|"EVENT_ATTRIBUTE
 export type EventRevenueBasis="FULL_NIGHT_BAR_REVENUE"|"EVENT_ATTRIBUTED_BAR_REVENUE";
 export type EventPopulationBasis="UNIQUE_EVENT_PARTICIPANTS"|"AVERAGE_ATTENDANCE"|"PEAK_ATTENDANCE"|"GUESTS_IN_HOUSE";
 export type EventPerformanceFactKey=EventRevenueBasis|EventPopulationBasis;
-export interface EventActualFact{
+export interface EventActualFact extends HumanAttributed{
   value?:number;
   verification:EventActualVerification;
   source?:string;
@@ -116,7 +117,7 @@ export interface EventActualFact{
   /** Explicit sales definition; absent historical facts are not silently relabeled as net. */
   revenueSalesBasis?:"NET_FINISHED_ORDER_SALES"|"GROSS_BEFORE_DISCOUNTS";
 }
-export interface EventSuccessMeasure{
+export interface EventSuccessMeasure extends HumanAttributed{
   id:string;
   name:string;
   unit:string;
@@ -140,7 +141,7 @@ export interface EventSuccessMeasure{
   actualActor?:string;
   actualRecordedAt?:string;
 }
-export interface EventDebrief{
+export interface EventDebrief extends HumanAttributed{
   worked:string;
   improve:string;
   surprised:string;
@@ -167,7 +168,7 @@ export interface EventPerformance{
   /** Typed occurrence facts; legacy aggregate fields above remain readable. */
   facts?:Partial<Record<EventPerformanceFactKey,EventActualFact>>;
 }
-export interface EventPlan{
+export interface EventPlan extends HumanAttributed{
   id:string; eventId:string; status:ToolStatus; intention:string; guestPromise:string;
   dependencies:string[]; contingencies:string[]; contentCapture:string[]; closeConditions:string[]; notes:string;
   /** Property-specific expression; distinct from purpose, guest promise and experience standards. */
@@ -211,7 +212,7 @@ export interface ActivityStandardDefinition{
   notes:string;
 }
 export type MarketingStage="BRIEF"|"CREATIVE"|"APPROVED"|"SCHEDULED"|"PUBLISHED"|"CAPTURED"|"RESULTS";
-export interface MarketingItem{
+export interface MarketingItem extends HumanAttributed{
   id:string; eventId?:string; title:string; owner:string; due:string; channel:string; deliverable:string; stage:MarketingStage;
   operationalPromise?:string; promiseStatus:"NONE"|"PENDING"|"ACCEPTED"|"REJECTED"; status:ToolStatus;
 }
@@ -219,10 +220,10 @@ export interface ChecklistItemDefinition{
   id:string; task:string; outcome:string; criteria:string[]; evidence:"NONE"|"PHOTO"|"VIDEO"|"FUNCTIONAL_TEST"|"INSPECTION";
   verification:"SELF"|"PEER"|"MANAGER"|"INDEPENDENT"|"SYSTEM"; condition?:string;
 }
-export interface ChecklistTemplateDefinition{
+export interface ChecklistTemplateDefinition extends HumanAttributed{
   id:string; title:string; area:string; version:number; status:ToolStatus; owner:string; items:ChecklistItemDefinition[]; changeNote:string;
 }
-export interface StandardTemplateDefinition{
+export interface StandardTemplateDefinition extends HumanAttributed{
   id:string; title:string; area:string; version:number; status:ToolStatus; owner:string; intent:string; criteria:string[];
   evidence:string; verifier:string; frequency:string; failureResponse:string; changeNote:string;
   execution?:ExecutableStandardConfig;
@@ -233,11 +234,11 @@ export interface StandardTemplateDefinition{
 export interface TrainingModule{
   id:string; title:string; outcome:string; content:string[]; evidence:string; assessment:string; source:string;
 }
-export interface TrainingProgram{
+export interface TrainingProgram extends HumanAttributed{
   id:string; title:string; audience:string; status:ToolStatus; owner:string; modules:TrainingModule[];
 }
 export type TrainingProgressStatus="NOT_STARTED"|"IN_PROGRESS"|"OBSERVED"|"CERTIFIED";
-export interface TrainingProgress{
+export interface TrainingProgress extends HumanAttributed{
   id:string; personId:string; programId:string; moduleId:string; status:TrainingProgressStatus; completedAt?:string; verifiedBy?:string;
 }
 
@@ -248,7 +249,7 @@ export interface MessageTemplate{
 
 export type MaintenanceSeverity="CRITICAL"|"URGENT"|"NORMAL"|"PREVENTIVE";
 export type MaintenanceStatus="OPEN"|"DIAGNOSING"|"ASSIGNED"|"SUBMITTED"|"VERIFIED"|"CLOSED";
-export interface MaintenanceTicket{
+export interface MaintenanceTicket extends HumanAttributed{
   id:string;
   title:string;
   area:string;
@@ -276,7 +277,7 @@ export interface MaintenanceTicket{
 }
 
 export type ReportType="DAILY_HOUSE"|"WEEKLY_HOUSE"|"FINANCIAL"|"BAR"|"NATIONALITY"|"EVENT"|"STAFFING"|"GUEST_CARE"|"MONEY"|"STANDARDS"|"LEARNING";
-export interface ExportRecord{
+export interface ExportRecord extends HumanAttributed{
   id:string; reportType:ReportType; period:string; format:string; generatedAt:string; generatedBy:string; dataStatus:string;
 }
 export interface ToolsState{

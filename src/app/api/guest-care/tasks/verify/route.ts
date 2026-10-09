@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
 import {getSharedDocument,saveSharedDocument,sessionUser} from "@/server/house-store";
 import {resolvedAccessProfileForUser} from "@/server/access-control";
@@ -8,7 +9,7 @@ import {projectHouseState} from "@/server/shared-state-policy";
 import type {RuntimeState} from "@/domain/types";
 export const runtime="nodejs";
 
-export async function POST(request:Request){
+async function postHandler(request:Request){
  const user=await sessionUser((await cookies()).get("houseos_session")?.value);
  if(!user)return Response.json({error:"Authentication required."},{status:401});
  const propertyId=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192",profile=await resolvedAccessProfileForUser(user);
@@ -34,3 +35,5 @@ export async function POST(request:Request){
  if(!saved.ok)return Response.json({error:"Shared state changed. Nothing was verified. Refresh and review again."},{status:409});
  return Response.json({...saved.document,state:projectHouseState(saved.document.state,profile)},{headers:{"cache-control":"no-store"}});
 }
+
+export const POST=withHumanAttribution(postHandler);

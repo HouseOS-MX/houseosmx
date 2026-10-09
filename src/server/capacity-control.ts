@@ -1,3 +1,5 @@
+import type {HumanAttributed} from '@/domain/human-attribution';
+import {verificationAttribution} from '@/domain/verification-attribution';
 import {randomUUID} from "node:crypto";
 import {capacityResolutionCoverage,validateCapacityResolution,type CapacityResolutionItem,type CapacitySignal} from "@/domain/capacity-exception";
 import {requirementKey,type Requirement,type RequirementPolicySnapshot} from "@/domain/requirement";
@@ -11,7 +13,7 @@ const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const LEDGER_SCOPE="capacity-control-ledger-v1";
 export type CapacityControlStatus="OPEN"|"WAITING_VERIFICATION"|"VERIFIED";
 export type CapacityReservationUniverse={reservationID:string;guestName:string;maxResolvableUnits:number;};
-export type CapacityControlRecord={
+export type CapacityControlRecord=HumanAttributed&{
  id:string;signalId:string;cycle:number;requirementSourceRef:string;status:CapacityControlStatus;
  createdAt:string;updatedAt:string;firstSignal:CapacitySignal;latestSignal:CapacitySignal;
  requiredResolutionUnits:number;reservationUniverse:CapacityReservationUniverse[];
@@ -37,7 +39,7 @@ function observation(record:CapacityControlRecord){const signal=record.latestSig
 async function ensureRequirement(record:CapacityControlRecord,standard:StandardTemplateDefinition){
  const policy=policyFromStandard(standard),key=requirementKey({propertyId:PROPERTY_ID,source:"CLOUDBEDS",sourceRef:record.requirementSourceRef,subjectType:"HOUSE",subjectId:`capacity:${record.latestSignal.date}`,standardId:policy.standardId,standardVersion:policy.standardVersion}),existing=await getRequirementByKey(key),stamp=new Date().toISOString();
  const status:Requirement["status"]=record.status==="VERIFIED"?"VERIFIED":record.status==="WAITING_VERIFICATION"?"WAITING_VERIFICATION":"OPEN";
- const candidate:Requirement={id:existing?.id||randomUUID(),key,propertyId:PROPERTY_ID,source:"CLOUDBEDS",sourceRef:record.requirementSourceRef,subjectType:"HOUSE",subjectId:`capacity:${record.latestSignal.date}`,observation:observation(record),requiredOutcome:standard.execution!.requiredOutcome,priority:"HIGH",status,ownerFunction:standard.execution!.ownerFunction,policy,evidenceIds:[],verification:record.status==="VERIFIED"&&record.verifiedAt?{result:"VERIFIED",verifiedAt:record.verifiedAt,verifiedBy:record.verifiedBy}:undefined,createdAt:existing?.createdAt||record.createdAt,updatedAt:stamp,satisfiedAt:record.status==="VERIFIED"?record.verifiedAt:undefined};
+ const candidate:Requirement={id:existing?.id||randomUUID(),key,propertyId:PROPERTY_ID,source:"CLOUDBEDS",sourceRef:record.requirementSourceRef,subjectType:"HOUSE",subjectId:`capacity:${record.latestSignal.date}`,observation:observation(record),requiredOutcome:standard.execution!.requiredOutcome,priority:"HIGH",status,ownerFunction:standard.execution!.ownerFunction,policy,evidenceIds:[],verification:record.status==="VERIFIED"&&record.verifiedAt?{result:"VERIFIED",verifiedAt:record.verifiedAt,verifiedBy:record.verifiedBy,...verificationAttribution(record,record.verifiedById,'verifiedBy')}:undefined,createdAt:existing?.createdAt||record.createdAt,updatedAt:stamp,satisfiedAt:record.status==="VERIFIED"?record.verifiedAt:undefined};
  const changed=!existing||existing.status!==candidate.status||existing.observation!==candidate.observation||JSON.stringify(existing.policy)!==JSON.stringify(candidate.policy)||JSON.stringify(existing.verification)!==JSON.stringify(candidate.verification);if(!changed)return existing!;const saved=await upsertRequirement(candidate);await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:existing?existing.status!==saved.status?"REQUIREMENT_STATUS_CHANGED":"REQUIREMENT_UPDATED":"REQUIREMENT_CREATED",source:"CLOUDBEDS",sourceRef:record.signalId,entityType:"HOUSE",entityId:`capacity:${record.latestSignal.date}`,requirementId:saved.id,actor:"SYSTEM · Capacity control",correlationId:record.requirementSourceRef,payload:{status:saved.status,previousStatus:existing?.status||null,signalId:record.signalId,cycle:record.cycle,date:record.latestSignal.date,scope:record.latestSignal.scope,capacity:record.latestSignal.capacity,demandUnits:record.latestSignal.demandUnits,requiredResolutionUnits:record.requiredResolutionUnits,sourceActive:record.sourceActive}});return saved;
 }
 

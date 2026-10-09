@@ -1,3 +1,4 @@
+import {humanVerificationAttribution} from './human-attribution-context';
 import {randomUUID} from "node:crypto";
 import {getCurrentRequirementPopulation} from '@/server/current-requirement-demand';
 import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
@@ -93,7 +94,7 @@ export async function verifyBathroomCondition(input:{requirementId:string;note:s
  if(blockers.length)throw new Error(`Bathroom acceptance is blocked by ${blockers.length} unresolved Maintenance defect(s). Repair must be VERIFIED/CLOSED, then the bathroom must be physically re-checked.`);
  const note=input.note.trim();if(note.length<6)throw new Error("Physical bathroom re-verification requires a specific inspection note.");
  const stamp=new Date().toISOString();
- const saved=await upsertRequirement({...detail,status:"VERIFIED",verification:{result:"VERIFIED",verifiedAt:stamp,verifiedBy:input.actor.name},satisfiedAt:stamp,updatedAt:stamp});
+ const saved=await upsertRequirement({...detail,status:"VERIFIED",verification:{result:"VERIFIED",verifiedAt:stamp,verifiedBy:input.actor.name,verifiedByUserId:input.actor.id,...await humanVerificationAttribution()},satisfiedAt:stamp,updatedAt:stamp});
  await appendOperationalEvent({propertyId:saved.propertyId,eventType:"BATHROOM_CONDITION_VERIFIED",source:"HOUSE_OS",sourceRef:saved.sourceRef,entityType:saved.subjectType,entityId:saved.subjectId,requirementId:saved.id,personId:saved.assignedPersonId,actor:input.actor.name,correlationId:saved.key,payload:{note,physicalRecheck:true,blockingMaintenanceRemaining:0}});
  return saved;
 }
@@ -162,7 +163,7 @@ export async function verifyStayoverCondition(input:{requirementId:string;note:s
  if(requirement.policy.standardVersion===2)validateStayoverIndependentVerification({status:requirement.status,evidenceIds:requirement.evidenceIds,independentVerification:requirement.policy.independentVerification,submittedByUserId:submittedBy,verifierUserId:input.actor.id});
  const tools=await toolsState();const blockers=activeBlockingConditionTickets(requirement.id,tools.maintenanceTickets);if(blockers.length)throw new Error("Stayover condition has an unresolved blocking Maintenance defect. Repair and verify it, then physically re-check the occupied space.");
  const note=input.note.trim();if(note.length<6)throw new Error("Stayover verification requires a specific condition note.");
- const stamp=new Date().toISOString();const saved=await upsertRequirement({...requirement,status:"VERIFIED",verification:{result:"VERIFIED",verifiedAt:stamp,verifiedBy:input.actor.name},satisfiedAt:stamp,updatedAt:stamp});
+ const stamp=new Date().toISOString();const saved=await upsertRequirement({...requirement,status:"VERIFIED",verification:{result:"VERIFIED",verifiedAt:stamp,verifiedBy:input.actor.name,verifiedByUserId:input.actor.id,...await humanVerificationAttribution()},satisfiedAt:stamp,updatedAt:stamp});
  await appendOperationalEvent({propertyId:saved.propertyId,eventType:"STAYOVER_CONDITION_VERIFIED",source:"HOUSE_OS",sourceRef:saved.sourceRef,entityType:saved.subjectType,entityId:saved.subjectId,requirementId:saved.id,personId:saved.assignedPersonId,actor:input.actor.name,correlationId:saved.key,payload:{note,physicalConditionAsserted:true}});
  return saved;
 }

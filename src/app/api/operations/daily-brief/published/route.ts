@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
 import {sessionUser} from "@/server/house-store";
@@ -34,7 +35,7 @@ export async function GET(request:Request){
  return Response.json({ok:true,brief,canRepublish:user.role==='Owner'&&date===mexicoOperatingDate()&&mexicoHour()>=7},{headers:{"cache-control":"no-store"}});
 }
 
-export async function POST(request:Request){
+async function postHandler(request:Request){
  const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{'cache-control':'no-store'}});
  const store=await cookies(),user=await sessionUser(store.get(COOKIE)?.value);
  if(!user)return json({ok:false,error:'Authentication required.'},401);
@@ -51,3 +52,5 @@ export async function POST(request:Request){
   return json({ok:true,brief,message:'Today’s Brief was regenerated and republished. The previous edition is retained in Brief record.'});
  }catch(error){return json({ok:false,error:error instanceof Error?error.message:'Today’s Brief was not republished.'},409);}
 }
+
+export const POST=withHumanAttribution(postHandler);

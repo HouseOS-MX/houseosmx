@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
 import {commercialPolicyErrors,normalizeCommercialWave1Policy,type CommercialWave1Policy} from "@/domain/commercial-wave1";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
@@ -22,7 +23,7 @@ export async function GET(){
   catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Financial Health unavailable."},{status:502,headers:{"cache-control":"no-store"}})}
 }
 
-export async function PUT(request:Request){
+async function putHandler(request:Request){
   const auth=await owner();if("error" in auth)return auth.error;
   try{
     const body=await request.json() as {policy?:CommercialWave1Policy;expectedRevision?:number;publish?:boolean};
@@ -36,3 +37,5 @@ export async function PUT(request:Request){
     return Response.json({ok:true,policy:saved.policy,revision:saved.document.revision},{headers:{"cache-control":"no-store"}});
   }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Could not save Financial Health policy."},{status:500,headers:{"cache-control":"no-store"}})}
 }
+
+export const PUT=withHumanAttribution(putHandler);

@@ -12,7 +12,7 @@ function validDebrief(value:unknown):value is EventDebrief{
  return textFields.every(key=>typeof row[key]==='string')&&
   (row.improvementOwnerId===undefined||typeof row.improvementOwnerId==='string')&&
   (row.standardRevisionNeeded===undefined||typeof row.standardRevisionNeeded==='boolean')&&
-  Object.keys(row).every(key=>[...textFields,'improvementOwnerId','standardRevisionNeeded'].includes(key));
+  Object.keys(row).every(key=>[...textFields,'improvementOwnerId','standardRevisionNeeded','humanAttribution'].includes(key));
 }
 const response=(status:number,error:string)=>Response.json({ok:false,error},{status,headers:{'cache-control':'no-store'}});
 
@@ -28,7 +28,7 @@ export async function saveEventDebrief(eventId:string,input:unknown,user:StoredU
   const event=events[0],plan=plans[0],people=state?.people||[];
   if(!canEditEventDebrief(profile,user,event,plan,people,propertyId))return response(403,'Only the assigned Event Lead or an authorized Event editor may save this debrief.');
   if(JSON.stringify(plan)!==JSON.stringify(body.expectedPlan))return response(409,'This event changed while you were editing. Reload and review before saving; nothing was overwritten.');
-  const debrief={...body.debrief};
+  const {humanAttribution:_,...debrief}=body.debrief; // server-owned, never accepted from the client
   if(debrief.improvementOwnerId){
    const owners=people.filter(person=>person.id===debrief.improvementOwnerId);
    if(owners.length!==1||(!owners[0].active&&plan.debrief?.improvementOwnerId!==owners[0].id))return response(400,'Select an available improvement owner. Nothing was saved.');

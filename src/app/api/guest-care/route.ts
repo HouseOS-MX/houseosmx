@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {CONDUCT_CATEGORY,currentConduct,type CaseTransition} from "@/domain/guest-case-lifecycle";
 import {withActionTiming} from "@/server/action-timing";
 import {listAllRequirements} from '@/server/binding-store';
@@ -59,4 +60,6 @@ async function postUntimed(request:Request){
  }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Guest Care action failed."},{status:409});}
 }
 
-export async function POST(request:Request){return withActionTiming(()=>postUntimed(request));}
+async function postHandler(request:Request){return withActionTiming(()=>postUntimed(request));}
+
+export const POST=withHumanAttribution(postHandler);
