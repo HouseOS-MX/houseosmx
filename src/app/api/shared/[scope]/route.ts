@@ -10,6 +10,7 @@ import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
 import {isAllowedSharedScope,mergeAuthorizedHouseState,projectHouseState,scopePermission} from "@/server/shared-state-policy";
 import {appendAuditLedger,changedTopLevelKeys} from "@/server/audit-ledger";
 import {preserveCanonicalPeopleIdentity} from "@/domain/people-identity-guard";
+import {identityAuditFields} from "@/server/identity-audit";
 import {providerUnavailableResponse} from "@/server/provider-errors";
 import {after} from "next/server";
 import {syncEventReadinessThreeSIfActivated} from "@/server/event-readiness-three-s";
@@ -61,8 +62,8 @@ async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
       const performers=Array.isArray(previous?.performedByUserIds)?previous.performedByUserIds:[];
       return {...row,performedByUserIds:[...new Set([...performers,access.user!.id])],...(row.status==="SUBMITTED"?{submittedByUserId:access.user!.id}:{})};
     });changed=merged.changedKeys;ignored=merged.deniedKeys;if(!changed.length&&ignored.length)return Response.json({error:"No authorized House OS fields were changed.",ignoredFields:ignored},{status:403});}
-  if(!changed.length)return Response.json(projectedDocument(scope,current,access.profile),{headers:{"cache-control":"no-store"}});const result=await saveSharedDocument(scope,nextState,currentRevision,access.user.displayName);if(!result.ok)return Response.json({error:"Shared state changed on another device.",current:projectedDocument(scope,result.current,access.profile)},{status:409});
-  let auditWarning:string|undefined;try{await appendAuditLedger({actor:access.user.displayName,action:"UPDATE_SHARED_STATE",scope,target:scope,changedKeys:changed,source:"HOUSE_OS",beforeRevision:currentRevision,afterRevision:result.document.revision,note:ignored.length?`Preserved unauthorized fields: ${ignored.join(", ")}`:undefined});}catch(error){auditWarning=error instanceof Error?error.message:"Audit append failed";}
+  if(!changed.length)return Response.json(projectedDocument(scope,current,access.profile),{headers:{"cache-control":"no-store"}});const identity=scope==="tools"&&(changed.includes("people")||changed.includes("calendarEvents"))?await identityAuditFields(access.user):{};const result=await saveSharedDocument(scope,nextState,currentRevision,access.user.displayName);if(!result.ok)return Response.json({error:"Shared state changed on another device.",current:projectedDocument(scope,result.current,access.profile)},{status:409});
+  let auditWarning:string|undefined;try{await appendAuditLedger({actor:access.user.displayName,...identity,action:"UPDATE_SHARED_STATE",scope,target:scope,changedKeys:changed,source:"HOUSE_OS",beforeRevision:currentRevision,afterRevision:result.document.revision,note:ignored.length?`Preserved unauthorized fields: ${ignored.join(", ")}`:undefined});}catch(error){auditWarning=error instanceof Error?error.message:"Audit append failed";}
   if(scope==="tools"&&(changed.includes("calendarEvents")||changed.includes("eventPlans")||changed.includes("standards")))after(async()=>{try{await syncEventReadinessThreeSIfActivated()}catch(error){console.error("Event Readiness Three-S background sync failed",error)}});
   return Response.json({...projectedDocument(scope,result.document,access.profile),ignoredFields:ignored,auditWarning},{headers:{"cache-control":"no-store"}});
 }

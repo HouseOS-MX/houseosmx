@@ -30,7 +30,7 @@ const transition=(status:MaintenanceStatus,patch:Record<string,unknown>={})=>{
  const prior=(fixture.document.state.maintenanceTickets as typeof ticket[])[0];
  return PUT(new Request('https://synthetic.invalid/api/shared/tools',{method:'PUT',body:JSON.stringify({expectedRevision:fixture.document.revision,state:{...fixture.document.state,maintenanceTickets:[{...prior,status,...patch}]}})}),{params:Promise.resolve({scope:'tools'})});
 };
-beforeEach(()=>{fixture.save.mockClear();allow([]);fixture.document.revision=1;fixture.document.state={people:[{id:'worker',name:'Worker',userCode:'01',active:true},{id:'verifier',name:'Independent Verifier',userCode:'02',active:true}],maintenanceTickets:[{...ticket}]};});
+beforeEach(()=>{fixture.save.mockClear();allow([]);fixture.document.revision=1;fixture.document.state={people:[{id:'worker',name:'Worker',userCode:'01',active:true},{id:'verifier',name:'Independent Verifier',userCode:'02',authUserId:fixture.actor.id,active:true}],maintenanceTickets:[{...ticket}]};});
 
 describe('canonical maintenance lifecycle authority',()=>{
  it('allows OPEN to DIAGNOSING under update authority',async()=>{stored('OPEN',{verification:undefined});allow(['MAINTENANCE_UPDATE']);expect((await transition('DIAGNOSING')).status).toBe(200);});
