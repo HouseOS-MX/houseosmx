@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {randomUUID} from "node:crypto";
 import {cookies} from "next/headers";
 import {hasPermission} from "@/config/access/permissions";
@@ -29,7 +30,7 @@ async function saveTicket(ticket:MaintenanceTicket){
  throw new Error("Maintenance state changed on another device. Try again.");
 }
 
-export async function POST(request:Request){
+async function postHandler(request:Request){
  const user=await actor();if(!user)return Response.json({error:"Authentication required."},{status:401});
  const profile=await resolvedAccessProfileForUser(user);
  if(!profile||(!hasPermission(profile,"BED_READY_REJECT")&&!hasPermission(profile,"MAINTENANCE_CREATE")))return Response.json({error:"Turnover defect reporting requires Front Desk verification or Maintenance creation authority."},{status:403});
@@ -76,3 +77,5 @@ export async function POST(request:Request){
  await appendOperationalEvent({propertyId:turnoverRequirement.propertyId,eventType:"TURNOVER_DEFECT_REPORTED",source:"HOUSE_OS",sourceRef:workId,entityType:turnoverRequirement.subjectType,entityId:turnoverRequirement.subjectId,requirementId:turnoverRequirement.id,personId:turnoverRequirement.assignedPersonId,actor:user.displayName,correlationId:turnoverRequirement.key,payload:{impact:defect.impact,problemClass:defect.problemClass,severity:defect.severity,detail:defect.detail,maintenanceTicketId:savedTicket.id,maintenanceRequirementId:maintenanceRequirement?.id||null,turnoverRequirementId:turnoverRequirement.id,roomID:item.roomID,deadline:turnoverRequirement.deadline||null}});
  return Response.json({ok:true,ticket:savedTicket,maintenanceRequirement,turnoverRequirement,readyAllowed:defect.impact==="NON_BLOCKING"},{headers:{"cache-control":"no-store"}});
 }
+
+export const POST=withHumanAttribution(postHandler);

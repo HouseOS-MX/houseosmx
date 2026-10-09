@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
 import {sessionUser} from "@/server/house-store";
@@ -26,7 +27,7 @@ export async function GET(request:Request){
  return Response.json({ok:true,snapshot},{headers:{"cache-control":"no-store"}});
 }
 
-export async function PUT(request:Request){
+async function putHandler(request:Request){
  const access=await authorizedUser();if(access.response||!access.user)return access.response!;
  let body:unknown;try{body=await request.json()}catch{return Response.json({ok:false,error:"Invalid JSON body."},{status:400,headers:{"cache-control":"no-store"}})}
  if(!body||typeof body!=="object"||Array.isArray(body))return Response.json({ok:false,error:"Invalid Daily Brief snapshot."},{status:400,headers:{"cache-control":"no-store"}});
@@ -45,3 +46,5 @@ export async function PUT(request:Request){
   return Response.json({ok:false,error:error instanceof Error?error.message:"Daily Brief could not be saved."},{status:500,headers:{"cache-control":"no-store"}});
  }
 }
+
+export const PUT=withHumanAttribution(putHandler);

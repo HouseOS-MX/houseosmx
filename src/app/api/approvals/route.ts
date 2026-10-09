@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {randomUUID} from "node:crypto";
 import {cookies} from "next/headers";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
@@ -32,7 +33,7 @@ export async function GET(){
   return Response.json({ok:true,approvals},{headers:{"cache-control":"no-store"}});
 }
 
-export async function POST(request:Request){
+async function postHandler(request:Request){
   const auth=await access();if(auth.response||!auth.user||!auth.profile)return auth.response!;
   const body=await request.json().catch(()=>null) as Record<string,unknown>|null;
   if(!body)return Response.json({ok:false,error:"Approval request body is required."},{status:400});
@@ -57,7 +58,7 @@ export async function POST(request:Request){
   return Response.json({ok:true,created:true,approval:finalApproval},{headers:{"cache-control":"no-store"}});
 }
 
-export async function PATCH(request:Request){
+async function patchHandler(request:Request){
   const auth=await access();if(auth.response||!auth.user||!auth.profile)return auth.response!;
   const body=await request.json().catch(()=>null) as Record<string,unknown>|null;
   const id=text(body?.id),action=text(body?.action),note=text(body?.note),nextDueAt=text(body?.nextDueAt);
@@ -71,3 +72,6 @@ export async function PATCH(request:Request){
   await appendAuditLedger({actor:auth.user.displayName,action:`APPROVAL_${action}`,scope:"approvals-v1",target:id,changedKeys:["status","authorityIndex"],source:"HOUSE_OS",beforeRevision:null,afterRevision:updated.revision,note:note||undefined});
   return Response.json({ok:true,approval:updated.approval},{headers:{"cache-control":"no-store"}});
 }
+
+export const POST=withHumanAttribution(postHandler);
+export const PATCH=withHumanAttribution(patchHandler);

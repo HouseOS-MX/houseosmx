@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {isProgrammingScope,programmingWriteError} from "@/domain/frontdesk-programming";
 import {sharedVerificationDenial} from "@/server/shared-verification-authorization";
 import {sharedToolsDenial} from "@/server/shared-tools-authorization";
@@ -14,6 +15,7 @@ import {identityAuditFields} from "@/server/identity-audit";
 import {providerUnavailableResponse} from "@/server/provider-errors";
 import {after} from "next/server";
 import {syncEventReadinessThreeSIfActivated} from "@/server/event-readiness-three-s";
+import {preserveHumanAttribution} from '@/server/human-attribution-writer';
 export const runtime="nodejs";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const housekeepingScope=/^housekeeping-\d{4}-\d{2}-\d{2}$/;
@@ -43,6 +45,7 @@ async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
   if(scope==="access")return Response.json({error:"Access assignments are server-owned. Use /api/auth/users so effective grants and administrator safety are checked."},{status:403});
   const body=await request.json() as {state?:unknown;expectedRevision?:number};if(typeof body.expectedRevision!=="number"||body.state===undefined)return Response.json({error:"state and expectedRevision are required."},{status:400});
   const current=await getSharedDocument(scope),currentRevision=current?.revision||0;if(currentRevision!==body.expectedRevision)return Response.json({error:"Shared state changed on another device.",current:projectedDocument(scope,current,access.profile)},{status:409});
+  body.state=preserveHumanAttribution(current?.state,body.state);
   if(isProgrammingScope(scope)){const tools=await getSharedDocument("tools");const error=programmingWriteError(scope,current?.state,body.state,record(tools?.state)?.calendarEvents);if(error)return Response.json({error},{status:400});}
   if(scope==="house"){const denied=sharedMoneyDenial(current?.state,body.state,access.profile);if(denied)return Response.json({error:denied},{status:403});}
   if(scope==="tools"){const denied=sharedToolsDenial(current?.state,body.state,access.profile,access.user,PROPERTY_ID);if(denied)return Response.json({error:denied},{status:403});}
@@ -62,9 +65,11 @@ async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
       const performers=Array.isArray(previous?.performedByUserIds)?previous.performedByUserIds:[];
       return {...row,performedByUserIds:[...new Set([...performers,access.user!.id])],...(row.status==="SUBMITTED"?{submittedByUserId:access.user!.id}:{})};
     });changed=merged.changedKeys;ignored=merged.deniedKeys;if(!changed.length&&ignored.length)return Response.json({error:"No authorized House OS fields were changed.",ignoredFields:ignored},{status:403});}
-  if(!changed.length)return Response.json(projectedDocument(scope,current,access.profile),{headers:{"cache-control":"no-store"}});const identity=scope==="tools"&&(changed.includes("people")||changed.includes("calendarEvents"))?await identityAuditFields(access.user):{};const result=await saveSharedDocument(scope,nextState,currentRevision,access.user.displayName);if(!result.ok)return Response.json({error:"Shared state changed on another device.",current:projectedDocument(scope,result.current,access.profile)},{status:409});
+  if(!changed.length)return Response.json(projectedDocument(scope,current,access.profile),{headers:{"cache-control":"no-store"}});const identity=await identityAuditFields(access.user);const result=await saveSharedDocument(scope,nextState,currentRevision,access.user.displayName);if(!result.ok)return Response.json({error:"Shared state changed on another device.",current:projectedDocument(scope,result.current,access.profile)},{status:409});
   let auditWarning:string|undefined;try{await appendAuditLedger({actor:access.user.displayName,...identity,action:"UPDATE_SHARED_STATE",scope,target:scope,changedKeys:changed,source:"HOUSE_OS",beforeRevision:currentRevision,afterRevision:result.document.revision,note:ignored.length?`Preserved unauthorized fields: ${ignored.join(", ")}`:undefined});}catch(error){auditWarning=error instanceof Error?error.message:"Audit append failed";}
   if(scope==="tools"&&(changed.includes("calendarEvents")||changed.includes("eventPlans")||changed.includes("standards")))after(async()=>{try{await syncEventReadinessThreeSIfActivated()}catch(error){console.error("Event Readiness Three-S background sync failed",error)}});
   return Response.json({...projectedDocument(scope,result.document,access.profile),ignoredFields:ignored,auditWarning},{headers:{"cache-control":"no-store"}});
 }
-export async function PUT(request:Request,context:{params:Promise<{scope:string}>}){try{return await put(request,context);}catch(error){return providerUnavailableResponse(error);}}
+async function putHandler(request:Request,context:{params:Promise<{scope:string}>}){try{return await put(request,context);}catch(error){return providerUnavailableResponse(error);}}
+
+export const PUT=withHumanAttribution(putHandler);

@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
 import {archiveEventBrief,deleteUnusedEventBrief,eventBriefDeleteAssessment} from "@/domain/event-brief-cleanup";
@@ -21,7 +22,7 @@ async function access(){
   return{user,profile,response:null};
 }
 
-export async function POST(request:Request,{params}:{params:Promise<{id:string}>}){
+async function postHandler(request:Request,{params}:{params:Promise<{id:string}>}){
   const actor=await access();if(actor.response||!actor.user||!actor.profile)return actor.response!;
   const {id:eventId}=await params;
   const body=await request.json().catch(()=>null) as {action?:"DELETE_DRAFT"|"ARCHIVE";reason?:EventBriefArchiveReason;otherReason?:string}|null;
@@ -57,3 +58,5 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
   }
   return Response.json({error:"Event state changed on another device. Refresh and try again."},{status:409});
 }
+
+export const POST=withHumanAttribution(postHandler);

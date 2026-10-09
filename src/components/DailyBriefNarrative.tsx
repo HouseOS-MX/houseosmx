@@ -1,4 +1,5 @@
 "use client";
+import {ActorSnapshot} from '@/components/ActorSnapshot';
 import {useEffect,useState} from 'react';
 import {useHouseRuntime} from '@/components/HouseRuntime';
 import {composeDailyBrief,type DailyBriefOperationalView} from '@/domain/daily-brief-operational-view';
@@ -44,7 +45,7 @@ export function DailyBriefNarrative({mode='page',onClose}:{mode?:'page'|'modal';
    {feedback&&<p role="status" className={styles.feedback}>{feedback}</p>}{error&&<p role="alert" className={styles.feedback}>{error}</p>}
    {!loaded?<div className={styles.intro}><p>Opening the published Brief…</p></div>:!brief?<div className={styles.intro}><p><strong>Today’s 07:00 Brief has not been published yet.</strong></p><p>The shared morning picture requires current canonical sources. Until it is published, use the live House Overview.</p></div>:view&&<>
     <BriefView view={view}/>
-    <details className={styles.evidence}><summary>Brief record</summary><div><p>Shared Daily Brief for {brief.date}. Published at {fmtPublished(brief.generatedAt)} Mexico City; sources refreshed at {fmtPublished(brief.sourceSnapshotGeneratedAt)}.</p><p>Refresh retrieves this retained edition. Explicit republishing creates a new edition and keeps the previous publication below.</p>{brief.publicationHistory?.map((entry,index)=><details key={`${entry.revision}-${index}`}><summary>Previous edition · {fmtPublished(entry.brief.generatedAt)} · revision {entry.revision}</summary><p>Retained when {entry.republishedBy} republished at {fmtPublished(entry.republishedAt)}. Original source picture is preserved in the canonical Brief record.</p><BriefView view={entry.brief.operationalView??composeDailyBrief(entry.brief)}/></details>)}</div></details>
+    <details className={styles.evidence}><summary>Brief record</summary><div><p>Shared Daily Brief for {brief.date}. Published at {fmtPublished(brief.generatedAt)} Mexico City; sources refreshed at {fmtPublished(brief.sourceSnapshotGeneratedAt)}.</p><p>Refresh retrieves this retained edition. Explicit republishing creates a new edition and keeps the previous publication below.</p>{brief.publicationHistory?.map((entry,index)=><details key={`${entry.revision}-${index}`}><summary>Previous edition · {fmtPublished(entry.brief.generatedAt)} · revision {entry.revision}</summary><p>Retained when <ActorSnapshot actor={entry.humanAttribution?.republishedBy} name={entry.republishedBy}/> republished at {fmtPublished(entry.republishedAt)}. Original source picture is preserved in the canonical Brief record.</p><BriefView view={entry.brief.operationalView??composeDailyBrief(entry.brief)}/></details>)}</div></details>
    </>}
   </div>
  </article>;

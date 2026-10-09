@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
 import {cloudbedsFailureResponse} from "@/server/cloudbeds-request";
@@ -34,9 +35,11 @@ export async function GET(){
  try{const result=await reconcileCloudbedsRequirementLifecycle("DRY_RUN",`${user.displayName} · Cloudbeds requirement lifecycle`),canApply=await userHasPermissionResolved(user,"SYSTEM_CONFIG_EDIT");return new Response(reviewPage(result,canApply),{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store"}})}catch(error){const unavailable=cloudbedsFailureResponse(error);if(unavailable)return unavailable;return Response.json({ok:false,error:error instanceof Error?error.message:"Cloudbeds Requirement lifecycle reconciliation failed."},{status:503,headers:{"cache-control":"no-store"}})}
 }
 
-export async function POST(request:Request){
+async function postHandler(request:Request){
  const user=await authenticatedUser();if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401});
  const contentType=request.headers.get("content-type")||"",body=contentType.includes("application/x-www-form-urlencoded")?Object.fromEntries(await request.formData()):await request.json().catch(()=>({})) as {mode?:string};const mode=body.mode==="APPLY"?"APPLY":"DRY_RUN";
  const permission=mode==="APPLY"?"SYSTEM_CONFIG_EDIT":"SYSTEM_MEMORY";if(!await userHasPermissionResolved(user,permission))return permissionDenied(permission);
  try{const result=await reconcileCloudbedsRequirementLifecycle(mode,`${user.displayName} · Cloudbeds requirement lifecycle`);return Response.json({ok:true,...summary(result)},{headers:{"cache-control":"no-store"}})}catch(error){const unavailable=cloudbedsFailureResponse(error);if(unavailable)return unavailable;return Response.json({ok:false,error:error instanceof Error?error.message:"Cloudbeds Requirement lifecycle reconciliation failed."},{status:503,headers:{"cache-control":"no-store"}})}
 }
+
+export const POST=withHumanAttribution(postHandler);

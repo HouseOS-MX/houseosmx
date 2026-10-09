@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
 import {getSharedDocument,saveSharedDocument,sessionUser} from "@/server/house-store";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
@@ -20,7 +21,7 @@ export async function GET(request:Request){
   return Response.json({ok:true,date,lastYearDate:lyDate,actual,lastYear,config,rows:financialTargetRows(actual,lastYear,config),pace:targetPace(config,date!),revision:doc?.revision||0},{headers:{"cache-control":"no-store"}});
  }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Financial target comparison failed."},{status:502,headers:{"cache-control":"no-store"}})}
 }
-export async function PUT(request:Request){
+async function putHandler(request:Request){
  const user=await actor();if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401});
  if(!await userHasPermissionResolved(user,"OWNER_FINANCIAL_HEALTH"))return permissionDenied("OWNER_FINANCIAL_HEALTH");
  const body=await request.json().catch(()=>null) as {config?:unknown}|null;if(!body?.config)return Response.json({ok:false,error:"config is required."},{status:400});
@@ -28,3 +29,5 @@ export async function PUT(request:Request){
  for(let attempt=0;attempt<4;attempt++){const doc=await getSharedDocument(SCOPE);const saved=await saveSharedDocument(SCOPE,config,doc?.revision||0,user.displayName);if(saved.ok)return Response.json({ok:true,config,revision:saved.document.revision},{headers:{"cache-control":"no-store"}})}
  return Response.json({ok:false,error:"Financial targets changed on another device. Try again."},{status:409});
 }
+
+export const PUT=withHumanAttribution(putHandler);

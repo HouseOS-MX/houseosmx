@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {withActionTiming} from "@/server/action-timing";
 import {cookies} from "next/headers";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
@@ -20,4 +21,6 @@ async function postUntimed(request:Request){
  }catch(error){const message=error instanceof Error?error.message:"No-show resolution failed.";return Response.json({ok:false,error:message},{status:409,headers:{"cache-control":"no-store"}})}
 }
 
-export async function POST(request:Request){return withActionTiming(()=>postUntimed(request));}
+async function postHandler(request:Request){return withActionTiming(()=>postUntimed(request));}
+
+export const POST=withHumanAttribution(postHandler);

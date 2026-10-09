@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {historicalImportAccess,assertReviewedHistory} from '@/server/historical-import-permit';
 import {cookies} from 'next/headers';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
@@ -20,7 +21,7 @@ export async function GET(request:Request){try{const{profile,user}=await access(
  let benchmark;try{benchmark=historicalBenchmark(source,q.get('asOf')||today,q.get('period')||'TODAY',q.get('method')||'PRIOR_YEAR',(q.get('metric')||'receptionCollections') as HistoricalMetric,q.get('from')??undefined,q.get('to')??undefined)}catch(e){throw new HistoryError(e instanceof Error?e.message:'Invalid comparison.',400)}
  return json({ok:true,revision:loaded.revision,canImport:hasPermission(profile,'MONEY_CONTROL')&&!!historicalImportAccess(user.id,property()),canDownload:hasPermission(profile,'MONEY_CONTROL'),imports:loaded.state.imports.map(s=>({id:s.id,filename:s.filename,hash:s.sourceHash,days:s.days.length,importedAt:s.importedAt})),benchmark,warnings:source?.warnings??[],expenseRows:source?.expenses.length??0,sourceDays:source?.days??[]});
  }catch(e){return failure(e)}}
-export async function POST(request:Request){try{const{profile,user}=await access();if(!hasPermission(profile,'MONEY_CONTROL'))throw new HistoryError('MONEY_CONTROL required. Nothing imported.',403);const permit=historicalImportAccess(user.id,property());if(!permit)throw new HistoryError('Historical import is disabled or this actor has no active bounded import permit. Nothing imported.',403);
+async function postHandler(request:Request){try{const{profile,user}=await access();if(!hasPermission(profile,'MONEY_CONTROL'))throw new HistoryError('MONEY_CONTROL required. Nothing imported.',403);const permit=historicalImportAccess(user.id,property());if(!permit)throw new HistoryError('Historical import is disabled or this actor has no active bounded import permit. Nothing imported.',403);
  const text=await request.text();if(text.length>400_000)throw new HistoryError('Source request too large.',413);let body;try{body=JSON.parse(text)}catch{throw new HistoryError('Invalid import request.',400)}
  if(!body||typeof body.rawBase64!=='string'||typeof body.filename!=='string'||!Number.isInteger(body.expectedRevision)||body.expectedRevision<0||body.year!==2025||body.currency!=='MXN'||body.confirmedMetadata!==true||Object.keys(body).some(k=>!['rawBase64','filename','expectedRevision','year','currency','confirmedMetadata'].includes(k)))throw new HistoryError('Confirm the reviewed 2025 / MXN source metadata and provide an expected revision.',400);
  let source;try{source=normalizeHistoricalImport({...body,propertyId:property(),actor:{id:user.id,name:user.displayName}},new Date().toISOString())}catch(e){throw new HistoryError(e instanceof Error?e.message:'Invalid source.',400)}
@@ -34,3 +35,5 @@ export async function POST(request:Request){try{const{profile,user}=await access
  return json({ok:true,alreadyImported:false,id:source.id,revision:saved.document.revision,message:'Historical reference imported. Current financial records were not changed.'});
  }catch(e){return failure(e)}}
 
+
+export const POST=withHumanAttribution(postHandler);

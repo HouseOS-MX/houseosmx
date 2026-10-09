@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
 import {readEvidence,storeEvidence,validEvidencePath} from "@/server/evidence-store";
 import {sessionUser} from "@/server/house-store";
@@ -9,7 +10,7 @@ export const dynamic="force-dynamic";
 const COOKIE="houseos_session";
 async function actor(){const store=await cookies();return sessionUser(store.get(COOKIE)?.value)}
 
-export async function POST(request:Request){
+async function postHandler(request:Request){
   const user=await actor();if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401});
   const profile=await resolvedAccessProfileForUser(user);if(!evidencePropertyAllowed(profile))return Response.json({ok:false,error:"Property access required."},{status:403});
   try{
@@ -32,3 +33,5 @@ export async function GET(request:Request){
     return new Response(body,{status:200,headers:{"content-type":evidence.contentType,"content-disposition":`inline; filename*=UTF-8''${encodeURIComponent(filename)}`,"cache-control":"private, no-store"}});
   }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Evidence unavailable."},{status:404,headers:{"cache-control":"no-store"}})}
 }
+
+export const POST=withHumanAttribution(postHandler);

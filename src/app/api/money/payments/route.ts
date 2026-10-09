@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {withActionTiming} from "@/server/action-timing";
 import {cookies} from "next/headers";
 import {hasPermission,hasPropertyAccess,type Permission} from "@/config/access/permissions";
@@ -44,4 +45,6 @@ async function postUntimed(request:Request){try{
  return reply({ok:true,revision:saved.document.revision,...snapshot(result.state,profile,context.isOwner,user.id),payment:result.payment,budget:result.budget});
 }catch(error){return failed(error)}}
 
-export async function POST(request:Request){return withActionTiming(()=>postUntimed(request));}
+async function postHandler(request:Request){return withActionTiming(()=>postUntimed(request));}
+
+export const POST=withHumanAttribution(postHandler);

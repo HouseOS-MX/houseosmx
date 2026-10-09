@@ -28,7 +28,9 @@ export async function authorizeEvidenceUpload(date:string,workId:string,user:Sto
 }
 
 export async function retainEvidenceGrant(path:string,grant:EvidenceGrant){
- const saved=await saveSharedDocument(scope(path),grant,0,"SYSTEM · evidence authorization");
+ const current=await getSharedDocument(scope(path)),manifest=current?.state as {kind?:string;uploadedByUserId?:string;humanAttribution?:unknown}|undefined;
+ if(current&&(manifest?.kind!=='ACTOR_ONLY'||manifest.uploadedByUserId!==grant.uploadedByUserId))throw new Error('Evidence authorization conflicts with its stored uploader.');
+ const saved=await saveSharedDocument(scope(path),{...grant,...(manifest?.humanAttribution?{humanAttribution:manifest.humanAttribution}:{})},current?.revision||0,"SYSTEM · evidence authorization");
  if(!saved.ok)throw new Error("Evidence authorization could not be retained.");
 }
 

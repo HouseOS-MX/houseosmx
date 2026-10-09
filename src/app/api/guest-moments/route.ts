@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
 import type {GuestMomentActualContext,GuestMomentCompletionDisposition,GuestMomentFunction,GuestMomentRecord,GuestMomentSocialContext,GuestMomentWork} from "@/domain/guest-moments";
@@ -17,7 +18,7 @@ const projectState=(state:Record<string,GuestMomentRecord>,profile:NonNullable<A
 
 export async function GET(){const auth=await access();if(auth.response||!auth.profile)return auth.response!;let warning:string|undefined,state:Record<string,GuestMomentRecord>;try{state=await reconcileGuestMomentApprovals();}catch(error){warning=error instanceof Error?error.message:"Guest Moment source refresh is unavailable.";state=(await readGuestMoments()).state;}return Response.json({ok:true,state:projectState(state,auth.profile),warning},{headers:{"cache-control":"no-store"}});}
 
-export async function POST(request:Request){const auth=await access();if(auth.response||!auth.user||!auth.profile)return auth.response!;const body=await request.json().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return Response.json({ok:false,error:"Guest Moment action body is required."},{status:400});const row=body as Record<string,unknown>,action=text(row.action),key=text(row.key);if(!key)return Response.json({ok:false,error:"Guest Moment key is required."},{status:400});const canManage=hasPermission(auth.profile,"GUEST_MOMENTS_VIEW");
+async function postHandler(request:Request){const auth=await access();if(auth.response||!auth.user||!auth.profile)return auth.response!;const body=await request.json().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return Response.json({ok:false,error:"Guest Moment action body is required."},{status:400});const row=body as Record<string,unknown>,action=text(row.action),key=text(row.key);if(!key)return Response.json({ok:false,error:"Guest Moment key is required."},{status:400});const canManage=hasPermission(auth.profile,"GUEST_MOMENTS_VIEW");
  try{
   if(action==="OBSERVE"){
    if(!canManage){const record=(await readGuestMoments()).state[key];if(!record||!barEligible(record))return Response.json({ok:false,error:"Bar may add hospitality observations only for checked-in Guest Moments occurring today or tomorrow."},{status:403});}
@@ -34,3 +35,5 @@ export async function POST(request:Request){const auth=await access();if(auth.re
   return Response.json({ok:false,error:"Unknown Guest Moment action."},{status:400});
  }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Guest Moment action failed."},{status:409});}
 }
+
+export const POST=withHumanAttribution(postHandler);

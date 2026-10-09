@@ -3,10 +3,12 @@ import {mkdir,readFile,writeFile} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type {CloudbedsEvidence} from "@/domain/cloudbeds-work";
+import {currentHumanAttribution,isSystemAuthor} from './human-attribution-context';
+import {retainEvidenceUploader} from './evidence-attribution';
 
 const DEFAULT_BUCKET="houseos-evidence";
 const MAX_BYTES=15*1024*1024;
-const localRoot=path.join(os.homedir(),".houseos","evidence");
+const localRoot=path.resolve(process.env.HOUSEOS_EVIDENCE_PATH||path.join(os.homedir(),".houseos","evidence"));
 
 type Config={url:string;key:string;opaque:boolean;bucket:string}|null;
 function config():Config{
@@ -32,6 +34,7 @@ export async function storeEvidence(input:{date:string;workId:string;name:string
   if(!/^\d{4}-\d{2}-\d{2}$/.test(input.date))throw new Error("Invalid operating date.");
   if(input.bytes.byteLength<=0||input.bytes.byteLength>MAX_BYTES)throw new Error("Evidence must be between 1 byte and 15 MB.");
   if(!/^(image|video)\//.test(input.contentType))throw new Error("Evidence must be an image or video.");
+  const actor=isSystemAuthor(input.uploadedBy)?undefined:await currentHumanAttribution();
   const objectPath=`${input.date}/${safe(input.workId)}/${randomUUID()}-${safe(input.name)}`;const c=config();
   if(c){
     await ensureBucket(c);const upload=await fetch(`${c.url}/storage/v1/object/${encodeURIComponent(c.bucket)}/${encodeObjectPath(objectPath)}`,{method:"POST",headers:{...authHeaders(c),"content-type":input.contentType,"x-upsert":"false"},body:Buffer.from(input.bytes)});
@@ -39,7 +42,8 @@ export async function storeEvidence(input:{date:string;workId:string;name:string
   }else{
     const target=path.join(localRoot,...objectPath.split("/"));await mkdir(path.dirname(target),{recursive:true});await writeFile(target,Buffer.from(input.bytes));
   }
-  return{id:randomUUID(),name:input.name,path:objectPath,contentType:input.contentType,size:input.bytes.byteLength,uploadedAt:new Date().toISOString(),uploadedBy:input.uploadedBy};
+  if(actor)await retainEvidenceUploader(objectPath);
+  return{id:randomUUID(),name:input.name,path:objectPath,contentType:input.contentType,size:input.bytes.byteLength,uploadedAt:new Date().toISOString(),uploadedBy:actor?.actorName||input.uploadedBy,...(actor?{uploadedByUserId:actor.actorUserId,humanAttribution:{uploadedBy:actor}}:{})};
 }
 
 export async function readEvidence(objectPath:string):Promise<{bytes:Uint8Array;contentType:string}>{

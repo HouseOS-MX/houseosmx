@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
 import {hasPropertyAccess} from "@/config/access/permissions";
 import {isOperatingMode} from "@/domain/operating-mode";
@@ -24,7 +25,7 @@ export async function GET(){
   return Response.json({ok:true,...await readOperatingMode()},{headers:{"cache-control":"no-store"}});
 }
 
-export async function PUT(request:Request){
+async function putHandler(request:Request){
   const access=await actor();
   if(access.response||!access.user)return access.response!;
   if(!await userHasPermissionResolved(access.user,"SYSTEM_CONFIG_EDIT",PROPERTY_ID))return permissionDenied("SYSTEM_CONFIG_EDIT");
@@ -36,3 +37,5 @@ export async function PUT(request:Request){
   if(!result.ok)return Response.json({ok:false,error:"Operating mode changed on another session.",current:result.current},{status:409,headers:{"cache-control":"no-store"}});
   return Response.json({ok:true,...result.document,auditWarning:result.auditWarning},{headers:{"cache-control":"no-store"}});
 }
+
+export const PUT=withHumanAttribution(putHandler);

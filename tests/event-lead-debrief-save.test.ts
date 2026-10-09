@@ -53,10 +53,10 @@ describe('C authenticated assigned-lead canonical persistence',()=>{
  it('writes and reads back the same canonical Event Plan through a fresh session',async()=>{
   const original=await doc(),response=await patch(original.state.eventPlans[0]);expect(response.status).toBe(200);
   const result=await response.json(),stored=await doc();expect(stored.revision).toBe(original.revision+1);
-  expect(result.plan.debrief).toEqual({...debrief,improvementOwner:people[0].name});expect(stored.state.eventPlans[0]).toEqual(result.plan);
+  const {humanAttribution:debriefActor,...savedDebrief}=result.plan.debrief;expect(savedDebrief).toEqual({...debrief,improvementOwner:people[0].name});expect(debriefActor.created).toMatchObject({actorUserId:lead.id,actorPersonId:'person-lead',actorName:lead.displayName,actorUserCode:'21'});expect(stored.state.eventPlans[0]).toEqual(result.plan);
   expect(stored.state.eventPlans[0].closeoutCompletedAt).toBeTruthy();
-  expect({...stored.state.eventPlans[0],debrief:undefined,closeoutCompletedAt:undefined}).toEqual({...original.state.eventPlans[0],debrief:undefined,closeoutCompletedAt:undefined});
-  expect({...stored.state,eventPlans:original.state.eventPlans}).toEqual(original.state);
+  expect({...stored.state.eventPlans[0],humanAttribution:undefined,debrief:undefined,closeoutCompletedAt:undefined}).toEqual({...original.state.eventPlans[0],humanAttribution:undefined,debrief:undefined,closeoutCompletedAt:undefined});
+  expect({...stored.state,humanAttribution:undefined,eventPlans:original.state.eventPlans}).toEqual({...original.state,humanAttribution:undefined});
   await signIn(lead);expect(await (await read()).json()).toMatchObject({plan:result.plan});
   const audit=await getSharedDocument('audit-ledger');expect(JSON.stringify(audit?.state)).toContain('UPDATE_EVENT_DEBRIEF');
  });

@@ -1,3 +1,4 @@
+import type {HumanAttributed} from '@/domain/human-attribution';
 import {randomUUID} from "node:crypto";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 
@@ -7,7 +8,7 @@ const SCOPE=`staff-files:${PROPERTY_ID}`;
 export type StaffRecordType="EMPLOYMENT_START"|"EMPLOYMENT_END"|"WARNING"|"FINAL_WARNING"|"RAISE"|"RAISE_REQUEST"|"REVIEW"|"PERFORMANCE_PLAN"|"PROMOTION"|"ROLE_CHANGE"|"COMMENDATION"|"MANAGER_NOTE";
 export type StaffRecordStatus="ACTIVE"|"RESOLVED"|"APPROVED"|"DECLINED"|"VOIDED";
 export type StaffRecordBasis="FACT"|"MANAGER_ASSESSMENT";
-export type StaffRecord={
+export type StaffRecord=HumanAttributed&{
  id:string;
  personId:string;
  type:StaffRecordType;
@@ -34,14 +35,14 @@ export async function addStaffRecord(input:{personId:string;type:StaffRecordType
  const amount=typeof input.amount==="number"&&Number.isFinite(input.amount)&&input.amount>=0?input.amount:undefined;
  for(let attempt=0;attempt<2;attempt++){
   const {store,revision}=await readStore();const record:StaffRecord={id:`HR-${randomUUID()}`,personId,type:input.type,effectiveDate:input.effectiveDate,title,detail,status:input.status||"ACTIVE",basis:input.basis||"FACT",amount,currency:amount===undefined?undefined:"MXN",createdAt:new Date().toISOString(),createdBy:actor};
-  const next:StaffFileStore={schemaVersion:1,records:[record,...store.records].slice(0,5000)};const saved=await saveSharedDocument(SCOPE,next,revision,actor);if(saved.ok)return{ok:true as const,record};
+  const next:StaffFileStore={schemaVersion:1,records:[record,...store.records].slice(0,5000)};const saved=await saveSharedDocument(SCOPE,next,revision,actor);if(saved.ok)return{ok:true as const,record:(saved.document.state as StaffFileStore).records.find(row=>row.id===record.id)!};
  }
  throw new Error("Staff file changed during save. Please retry.");
 }
 
 export async function updateStaffRecordStatus(id:string,status:StaffRecordStatus,actor:string){
  for(let attempt=0;attempt<2;attempt++){
-  const {store,revision}=await readStore();const current=store.records.find(row=>row.id===id);if(!current)throw new Error("Staff record not found.");const now=new Date().toISOString();const next:StaffFileStore={schemaVersion:1,records:store.records.map(row=>row.id===id?{...row,status,updatedAt:now,updatedBy:actor}:row)};const saved=await saveSharedDocument(SCOPE,next,revision,actor);if(saved.ok)return{ok:true as const,record:next.records.find(row=>row.id===id)!};
+  const {store,revision}=await readStore();const current=store.records.find(row=>row.id===id);if(!current)throw new Error("Staff record not found.");const now=new Date().toISOString();const next:StaffFileStore={schemaVersion:1,records:store.records.map(row=>row.id===id?{...row,status,updatedAt:now,updatedBy:actor}:row)};const saved=await saveSharedDocument(SCOPE,next,revision,actor);if(saved.ok)return{ok:true as const,record:(saved.document.state as StaffFileStore).records.find(row=>row.id===id)!};
  }
  throw new Error("Staff file changed while updating. Please retry.");
 }

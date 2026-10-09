@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
 import {sessionUser} from "@/server/house-store";
 import {resolvedAccessProfileForUser} from "@/server/access-control";
@@ -20,9 +21,11 @@ export async function GET(request:Request){try{
   const actor=await access(request);if(actor.response)return actor.response;
   return Response.json({...await readBarInventoryStandard(actor.propertyId!),permissions:actor.permissions},{headers});
 }catch(error){return providerUnavailableResponse(error);}}
-export async function POST(request:Request){try{
+async function postHandler(request:Request){try{
   const actor=await access(request);if(actor.response)return actor.response;
   const body=await request.json().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return Response.json({error:"Inventory action is required."},{status:400,headers});
   const result=await changeBarInventoryStandard(actor.propertyId!,actor.profile!,actor.user!.displayName,body);
   return Response.json(result.status===200?{...result.document,permissions:actor.permissions}:result,{status:result.status,headers});
 }catch(error){return providerUnavailableResponse(error);}}
+
+export const POST=withHumanAttribution(postHandler);

@@ -1,3 +1,4 @@
+import type {HumanAttributed} from './human-attribution';
 export type RequirementSource="TASK"|"EXCEPTION"|"GUEST"|"HOUSEKEEPING"|"EVENT"|"MAINTENANCE"|"HANDOVER"|"STANDARD"|"SYSTEM"|"CLOUDBEDS";
 export type RequirementPriority="CRITICAL"|"HIGH"|"NORMAL"|"LOW";
 export type RequirementStatus="OPEN"|"ASSIGNED"|"IN_PROGRESS"|"WAITING_EVIDENCE"|"WAITING_VERIFICATION"|"WAITING_DEPENDENCY"|"VERIFIED"|"REJECTED"|"BLOCKED"|"DEFERRED"|"DISPUTED"|"CANCELLED"|"SUPERSEDED";
@@ -30,7 +31,7 @@ export interface RequirementPolicySnapshot{
   unknownPopulation?:number;
   signalKey?:string;
 }
-export interface RequirementVerification{result:"VERIFIED"|"REJECTED";verifiedAt:string;verifiedBy?:string;verifierPersonId?:string;reason?:string;}
+export interface RequirementVerification extends HumanAttributed{result:"VERIFIED"|"REJECTED";verifiedAt:string;verifiedBy?:string;verifiedByUserId?:string;verifierPersonId?:string;reason?:string;}
 export interface Requirement{
   /** Read-model evidence only. Never persist a current-demand projection. */
   currentDemand?:{projectionOnly:true;storedStatus:RequirementStatus;sourceRef:string;unitId:string;workStatus:string;physicalExecutionBlocked:boolean;reason:string};

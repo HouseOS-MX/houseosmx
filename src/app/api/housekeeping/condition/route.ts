@@ -1,3 +1,4 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
 import {hasPermission} from "@/config/access/permissions";
 import type {BathroomFailureClass} from "@/domain/w35-condition";
@@ -12,7 +13,7 @@ const failureClasses=new Set<BathroomFailureClass>(["CLEANLINESS","SUPPLIES","FL
 
 export async function GET(){const {user,profile}=await access();if(!user)return Response.json({error:"Authentication required."},{status:401});if(!profile||!hasPermission(profile,"HOUSEKEEPING_VIEW"))return Response.json({error:"Housekeeping access required."},{status:403});try{await ensureApprovedW35Definitions();const requirements=await activeW35Requirements();return Response.json({ok:true,requirements:requirements.filter(row=>row.policy.standardId==="std-bathroom")},{headers:{"cache-control":"no-store"}})}catch(error){return Response.json({error:error instanceof Error?error.message:"Bathroom condition unavailable."},{status:503})}}
 
-export async function POST(request:Request){
+async function postHandler(request:Request){
  const {user,profile}=await access();if(!user)return Response.json({error:"Authentication required."},{status:401});
  if(!profile)return Response.json({error:"Access profile unavailable."},{status:403});
  const body=await request.json().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return Response.json({error:"Condition action body is required."},{status:400});const row=body as Record<string,unknown>;const action=String(row.action||"");
@@ -29,3 +30,5 @@ export async function POST(request:Request){
   return Response.json({error:"Recognized action required: REPORT_FAILURE or VERIFY."},{status:400});
  }catch(error){return Response.json({error:error instanceof Error?error.message:"Bathroom condition action failed."},{status:409})}
 }
+
+export const POST=withHumanAttribution(postHandler);

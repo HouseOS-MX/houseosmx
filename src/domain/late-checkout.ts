@@ -1,4 +1,5 @@
-export type LateCheckoutControlRecord={
+import {humanAttributionOf,type HumanAttributed} from './human-attribution';
+export type LateCheckoutControlRecord=HumanAttributed&{
   reservationID:string;
   guestName:string;
   checkoutMinute?:number;
@@ -45,6 +46,7 @@ export function normalizeLateCheckoutControlRecord(value:unknown,reservationID?:
   if(!id||!guestName)return null;
   const checkoutMinute=parseLateCheckoutMinute(row.checkoutMinute)??parseLateCheckoutMinute(row.checkoutTime);
   return{
+    ...humanAttributionOf(row),
     reservationID:id,
     guestName,
     checkoutMinute:checkoutMinute??undefined,
