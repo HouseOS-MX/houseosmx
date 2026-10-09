@@ -1,3 +1,4 @@
+vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:async()=>({id:"synthetic",label:"Synthetic operational actor",mode:"USER",permissions:["FRONT_DESK_VIEW","HOUSEKEEPING_VIEW"],properties:["8335835769864192"]})}));
 import {beforeEach,describe,expect,it,vi} from "vitest";
 import {CloudbedsSourceError} from "@/server/cloudbeds-request";
 
@@ -10,7 +11,7 @@ import {GET} from "@/app/api/integrations/cloudbeds/operations/route";
 
 describe("Cloudbeds route failure transport",()=>{
  beforeEach(()=>{state.error=null;});
- it("preserves an identifiable upstream failure category",async()=>{state.error=new CloudbedsSourceError("CLOUDBEDS_TIMEOUT","TIMEOUT","Cloudbeds timed out.",504);const response=await GET();expect(response.status).toBe(504);expect(await response.json()).toMatchObject({ok:false,source:"cloudbeds",sourceStatus:"TIMEOUT",code:"CLOUDBEDS_TIMEOUT"});});
- it("keeps an unclassified failure explicitly unknown",async()=>{state.error=new Error("unexpected");const response=await GET();expect(response.status).toBe(502);expect(await response.json()).toMatchObject({ok:false,source:"cloudbeds",sourceStatus:"UNKNOWN",code:"CLOUDBEDS_UNKNOWN_FAILURE"});});
+ it("preserves an identifiable upstream failure category",async()=>{state.error=new CloudbedsSourceError("CLOUDBEDS_TIMEOUT","TIMEOUT","Cloudbeds timed out.",504);const response=await GET();expect(response.status).toBe(503);expect(await response.json()).toMatchObject({ok:false,source:"cloudbeds",sourceStatus:"TIMEOUT",code:"CLOUDBEDS_TIMEOUT"});});
+ it("keeps an unclassified failure explicitly unknown",async()=>{state.error=new Error("unexpected");const response=await GET();expect(response.status).toBe(503);expect(await response.json()).toMatchObject({ok:false,source:"cloudbeds",sourceStatus:"UNKNOWN",code:"CLOUDBEDS_UNKNOWN_FAILURE"});});
 });
 

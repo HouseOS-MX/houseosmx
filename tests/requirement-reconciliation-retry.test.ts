@@ -160,7 +160,7 @@ vi.mock("@/server/guest-data-completeness-control",()=>({refreshGuestDataComplet
 vi.mock("@/server/guest-birthday-preparation-control",()=>({refreshBirthdayPreparationControls:async()=>{}}));
 vi.mock("@/server/operating-mode",()=>({readOperatingMode:async()=>({state:{mode:"LIVE"}})}));
 vi.mock("@/server/requirement-lifecycle-reconciler",()=>({reconcileRequirementLifecycleControls:async()=>({controls:{}})}));
-vi.mock("@/server/access-control",()=>({userHasPermissionResolved:async()=>true}));
+vi.mock("@/server/access-control",()=>({userHasPermissionResolved:async()=>true,resolvedAccessProfileForUser:async()=>({id:"synthetic",label:"Synthetic Front Desk",mode:"USER",permissions:["FRONT_DESK_VIEW"],properties:["8335835769864192"]})}));
 import {POST as automate} from "@/app/api/front-desk/automation/route";
 import {GET as controlQueue} from "@/app/api/control/queue/route";
 describe("real readiness orchestration through HTTP with synthetic stores",()=>{
@@ -185,7 +185,7 @@ describe("real readiness orchestration through HTTP with synthetic stores",()=>{
  });
  it("retains storage failure and recovers safely on retry",async()=>{
   sources()[0].deadline="Today";f.failAt=2;
-  expect((await automate()).status).toBe(502);expect(f.rows.size).toBe(1);
+  expect((await automate()).status).toBe(503);expect(f.rows.size).toBe(1);
   f.failAt=0;const response=await automate();expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ok:true,readiness:"INCOMPLETE"});expect(f.rows.size).toBe(2);
  });
@@ -224,8 +224,7 @@ describe("creation-time quarantine",()=>{
  });
  it("does not disguise real external failure as incomplete success",async()=>{
   sources()[0].createdAt="invalid";f.cloudError=new Error("Synthetic external failure");
-  expect((await automate()).status).toBe(502);expect((await controlQueue()).status).toBe(503);
+  expect((await automate()).status).toBe(503);expect((await controlQueue()).status).toBe(503);
  });
 });
-
 

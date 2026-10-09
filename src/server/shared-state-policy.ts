@@ -1,6 +1,9 @@
 import {isProgrammingScope} from "@/domain/frontdesk-programming";
 import {hasPermission,type AccessProfile,type Permission} from "@/config/access/permissions";
 
+import {projectPayments} from '@/domain/money-data-access';
+import {projectAssignedTasks} from '@/server/assigned-task-access';
+import type {PaymentRecord} from '@/domain/types';
 const readPolicy:Record<string,Permission[]>={
   operatingDate:["OPERATIONS_VIEW","SHIFT_EXECUTION"],
   publishedRoster:["OPERATIONS_VIEW","SHIFT_EXECUTION"],
@@ -11,9 +14,9 @@ const readPolicy:Record<string,Permission[]>={
   tasks:["SHIFT_EXECUTION"],
   eventItems:["EVENTS_VIEW"],
   eventPreflight:["EVENTS_VIEW"],
-  cashRequests:["MONEY_CONTROL","GUEST_BALANCE_VIEW","OWNER_FINANCIAL_PULSE"],
-  cashSources:["MONEY_CONTROL","GUEST_BALANCE_VIEW","OWNER_FINANCIAL_PULSE"],
-  payments:["MONEY_CONTROL","GUEST_BALANCE_VIEW","OWNER_FINANCIAL_PULSE","PAYMENT_REQUEST_CREATE"],
+  cashRequests:["MONEY_CONTROL"],
+  cashSources:["MONEY_CONTROL"],
+  payments:["MONEY_CONTROL","PAYMENT_REQUEST_CREATE","PAYMENT_REQUEST_EDIT","PAYMENT_REQUEST_APPROVE","PAYMENT_REQUEST_REJECT","PAYMENT_RESOLUTION_RECORD"],
   paymentBudgets:["MONEY_CONTROL","PAYMENT_REQUEST_EDIT","PAYMENT_REQUEST_APPROVE","PAYMENT_RESOLUTION_RECORD"],
   guestCases:["GUEST_VIEW"],
   auditTrail:["SYSTEM_MEMORY"],
@@ -56,10 +59,12 @@ export function isAllowedSharedScope(scope:string){
   return isProgrammingScope(scope)||fixedSharedScopes.has(scope)||housekeepingScope.test(scope)||frontDeskLateCheckoutScope.test(scope);
 }
 
-export function projectHouseState(value:unknown,profile:AccessProfile){
+export function projectHouseState(value:unknown,profile:AccessProfile,actor?:{id:string;personId?:string|null}){
   if(profile.permissions==="ALL")return value;
   const source=object(value),projected:Record<string,unknown>={};
   for(const [key,permissions] of Object.entries(readPolicy))if(key in source&&canAny(profile,permissions))projected[key]=source[key];
+  if(Array.isArray(projected.tasks))projected.tasks=projectAssignedTasks(projected.tasks,profile,actor?.personId);
+  if(Array.isArray(projected.payments))projected.payments=projectPayments(projected.payments as PaymentRecord[],profile,actor?.id);
   return projected;
 }
 

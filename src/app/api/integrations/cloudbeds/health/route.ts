@@ -1,3 +1,4 @@
+import {authorizeDataAccess} from '@/server/data-access';
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -38,25 +39,8 @@ function firstString(record: JsonRecord | null, keys: string[]): string | null {
   return null;
 }
 
-function cloudbedsError(payload: unknown, status: number): string {
-  const record = asRecord(payload);
-  const candidates = [
-    record?.message,
-    record?.error,
-    record?.error_description,
-    record?.detail,
-  ];
-
-  for (const candidate of candidates) {
-    if (typeof candidate === "string" && candidate.trim()) {
-      return candidate.trim().slice(0, 300);
-    }
-  }
-
-  return `Cloudbeds request failed (${status}).`;
-}
-
 export async function GET() {
+ const auth=await authorizeDataAccess(['INTEGRATION_HEALTH_VIEW']);if('response' in auth)return auth.response;
   const apiKey = (process.env.CLOUDBEDS_API_KEY || "").trim();
 
   if (!apiKey) {
@@ -97,14 +81,15 @@ export async function GET() {
           ok: false,
           cloudbeds: "error",
           upstreamStatus: response.status,
-          error: cloudbedsError(payload, response.status),
+          error: "Cloudbeds provider unavailable.",
         },
-        { status: 502 },
+        { status: 503 },
       );
     }
 
     const hotels = hotelList(payload);
-    const firstHotel = hotels[0] ?? null;
+    const firstHotel = hotels.find(hotel=>firstString(hotel,["propertyID","propertyId","id"])===(process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192')) ?? null;
+    if(!firstHotel)return Response.json({ok:false,cloudbeds:'unavailable',error:'Configured property connectivity could not be confirmed.'},{status:503,headers:{'cache-control':'no-store'}});
     const property = firstString(firstHotel, ["propertyName", "name", "hotelName"]);
     const propertyID = firstString(firstHotel, ["propertyID", "propertyId", "id"]);
 
@@ -127,9 +112,9 @@ export async function GET() {
       {
         ok: false,
         cloudbeds: "unreachable",
-        error: error instanceof Error ? error.message : "Cloudbeds request failed.",
+        error:"Cloudbeds provider unavailable.",
       },
-      { status: 502 },
+      { status: 503 },
     );
   }
 }

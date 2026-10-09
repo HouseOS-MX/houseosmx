@@ -39,7 +39,7 @@ const productionRoutes:Record<string,string>={
  "/operations/signals":"OPERATIONS_VIEW",
  "/owner":"OWNER_FINANCIAL_HEALTH",
  "/owner/history":"FINANCIAL_HISTORY",
- "/operations/money":"GUEST_BALANCE_VIEW",
+ "/operations/money":"MONEY_CONTROL",
  "/operations/audit":"SYSTEM_AUDIT_VIEW",
  "/operations/integrations":"INTEGRATION_HEALTH_VIEW",
  "/tools/users":"USER_VIEW",

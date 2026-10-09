@@ -10,6 +10,7 @@ import {QuickPaymentRequest} from "@/components/PaymentRequestForm";
 import QuickGuestAction311 from "@/components/QuickGuestAction311";
 import type {CashRequest,ExpenseCategory,UiRole} from "@/domain/types";
 import {hasPermission,hasPropertyAccess,type AccessProfile,type Permission} from "@/config/access/permissions";
+import {canReadMoneyData} from '@/domain/money-data-access';
 import {permissionForProductionPath} from "@/config/access/production-route-permissions";
 import {requestOverviewSource} from "@/lib/use-overview-source";
 
@@ -37,7 +38,7 @@ export function Shell({children}:{children:React.ReactNode}){
   useEffect(()=>{let active=true;requestOverviewSource("auth-access",()=>fetch("/api/auth/access",{cache:"no-store"}).then(r=>r.json())).then(j=>{if(!active||!j.ok)return;setProfile(j.profile||null);if(roles.includes(j.user?.role as UiRole)){setAuthenticatedRole(j.user.role as UiRole);if(j.profile?.permissions!=="ALL")setRole(j.user.role as UiRole);}}).catch(()=>{});return()=>{active=false}},[setRole]);
   useEffect(()=>{const open=()=>{if(profile&&hasPermission(profile,"MONEY_CONTROL")&&hasPropertyAccess(profile,PROPERTY_ID))setAction("cash")};window.addEventListener("houseos:open-cash-request",open);return()=>window.removeEventListener("houseos:open-cash-request",open)},[profile]);
   const canPermission=(permission:Permission)=>!profile||hasPermission(profile,permission)&&hasPropertyAccess(profile,PROPERTY_ID);
-  const canSee=(href:string)=>{if(!profile)return true;const permission=permissionForProductionPath(href);return !permission||canPermission(permission)};
+  const canSee=(href:string)=>{if(!profile)return true;const permission=permissionForProductionPath(href);return !permission||(permission==='MONEY_CONTROL'?canReadMoneyData(profile)&&hasPropertyAccess(profile,PROPERTY_ID):canPermission(permission))};
   const master=profile?.permissions==="ALL";
   const flash=(message:string)=>{setToast(message);window.setTimeout(()=>setToast(""),2200)};
   const changeRole=(next:UiRole)=>{if(!master)return;setRole(next);flash(`Acting as ${next}`);router.push(roleRoutes[next])};

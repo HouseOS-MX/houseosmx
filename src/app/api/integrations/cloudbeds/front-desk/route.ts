@@ -1,11 +1,9 @@
-import {cookies} from "next/headers";
-import {sessionUser} from "@/server/house-store";
-import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
+import {authorizeDataAccess,revenueStrategyReadPermissions} from '@/server/data-access';
+import {hasPermission} from '@/config/access/permissions';
 import {getCanonicalCloudbedsFinance,getCanonicalCloudbedsGuests} from "@/server/cloudbeds-sync";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
-const COOKIE="houseos_session";
 
 const checkedInStatus=(value:string)=>{
   const normalized=value.toLowerCase().replaceAll("-","_").replaceAll(" ","_");
@@ -13,13 +11,10 @@ const checkedInStatus=(value:string)=>{
 };
 
 export async function GET(){
-  const store=await cookies();
-  const user=await sessionUser(store.get(COOKIE)?.value);
-  if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401,headers:{"cache-control":"no-store"}});
-  if(!await userHasPermissionResolved(user,"GUEST_VIEW"))return permissionDenied("GUEST_VIEW");
-
-  const [financeResult,guestResult]=await Promise.allSettled([getCanonicalCloudbedsFinance(),getCanonicalCloudbedsGuests()]);
-  const finance=financeResult.status==="fulfilled"?financeResult.value.data:null;
+  const auth=await authorizeDataAccess(['GUEST_BALANCE_VIEW','FRONT_DESK_VIEW']);if('response' in auth)return auth.response;
+  const financeAllowed=revenueStrategyReadPermissions.some(p=>hasPermission(auth.profile,p));
+  const [financeResult,guestResult]=await Promise.allSettled([financeAllowed?getCanonicalCloudbedsFinance():Promise.resolve(null),getCanonicalCloudbedsGuests()]);
+  const finance=financeResult.status==="fulfilled"?financeResult.value?.data??null:null;
   const guests=guestResult.status==="fulfilled"?guestResult.value.data:null;
   const reservations=new Map<string,{reservationID:string;guestName:string;balance:number;currency:string|null;checkOut:string|null}>();
 
@@ -33,10 +28,10 @@ export async function GET(){
   const currency=finance?.financial?.currency||pendingInHouse.find(row=>row.currency)?.currency||guests?.currency||"MXN";
   const expectedRoomRevenue=finance?.revenueReporting.forecastToday.roomRevenue??null;
   const collectedToday=finance?.financial?.collected??null;
-  const status=finance&&guests?"LIVE":finance||guests?"PARTIAL":"UNAVAILABLE";
+  const status=guests&&(!financeAllowed||finance)?"LIVE":finance||guests?"PARTIAL":"UNAVAILABLE";
 
   return Response.json({
-    ok:true,
+    ok:Boolean(guests),
     status,
     date:finance?.date||guests?.date||null,
     asOf:new Date().toISOString(),
@@ -44,11 +39,11 @@ export async function GET(){
     currency,
     expectedRoomRevenue,
     collectedToday,
-    accountingStatus:finance?.accounting.status??"UNAVAILABLE",
+    accountingStatus:financeAllowed?finance?.accounting.status??"UNAVAILABLE":"NOT_AUTHORIZED",
     inHouseOutstanding:guests?inHouseOutstanding:null,
     pendingInHouseCount:guests?pendingInHouse.length:null,
     pendingInHouse:guests?pendingInHouse:[],
     financeAvailable:Boolean(finance),
     guestBalancesAvailable:Boolean(guests),
-  },{status:200,headers:{"cache-control":"no-store"}});
+  },{status:guests?200:503,headers:{"cache-control":"no-store"}});
 }
