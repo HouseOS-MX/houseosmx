@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {availableUserCodes,validAccessCode} from '@/domain/user-code-policy';
 import type {RosterPerson,ToolsState} from '@/domain/tools';
 import type {Permission,Position,PropertyScope} from '@/config/access/permissions';
@@ -8,7 +9,7 @@ import {userGrantDenial} from './user-grant-policy';
 import {wouldRemoveLastAdministrator} from './admin-safety';
 import {identityAuditFields} from './identity-audit';
 import {appendAuditLedger} from './audit-ledger';
-import {appendOperationalEvent,listOperationalEvents} from './binding-store';
+import {appendOperationalEvent,listOperationalEvents,type OperationalEvent} from './binding-store';
 
 export class UserCodeLifecycleError extends Error{constructor(message:string,readonly status=409,readonly code='ACCESS_CODE_CONFLICT'){super(message);}}
 const stateOf=(value:unknown)=>(value&&typeof value==='object'&&!Array.isArray(value)?value:{}) as Partial<ToolsState>;
@@ -21,38 +22,84 @@ async function authority(actor:StoredUser,target:StoredUser,permissions:Permissi
  return grant;
 }
 function attachedPerson(state:Partial<ToolsState>,userId:string){const matches=(state.people||[]).filter(person=>person.authUserId===userId);if(matches.length!==1)throw new UserCodeLifecycleError('One explicit Person binding is required before code lifecycle changes. Reconcile the binding first.');return matches[0];}
-async function evidence(actor:StoredUser,user:StoredUser,person:RosterPerson,eventType:'USER_CODE_RELEASED'|'USER_CODE_ASSIGNED',details:Record<string,unknown>){
+async function evidence(actor:StoredUser,user:StoredUser,person:RosterPerson,eventType:'USER_CODE_RELEASED'|'USER_CODE_ASSIGNED',details:Record<string,unknown>,eventIdentity?:{id:string;occurredAt:string}){
  const identity=await identityAuditFields(actor),payload={...identity,...details,authUserId:user.id,personId:person.id};
  await appendAuditLedger({actor:actor.displayName,...identity,targetUserId:user.id,targetPersonId:person.id,action:eventType,scope:'users',target:user.id,changedKeys:['userCode'],source:'HOUSE_OS',beforeRevision:null,afterRevision:null,note:`${person.name}: access code ${details.code} ${eventType==='USER_CODE_RELEASED'?'released for reuse':'assigned'}. Permanent identity retained.`,details:payload});
- await appendOperationalEvent({propertyId:process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192',eventType,source:'HOUSE_OS',entityType:'AUTH_USER',entityId:user.id,personId:person.id,actor:actor.displayName,payload});
+ let occurredAt=eventIdentity?.occurredAt;
+ if(eventType==='USER_CODE_ASSIGNED'){const prior=await listOperationalEvents({entityType:'AUTH_USER',entityId:user.id,limit:1000});const latest=Math.max(0,...prior.map(event=>Date.parse(event.occurredAt)));if(!Number.isFinite(latest))throw new Error('Assignment history has an invalid timestamp.');occurredAt=new Date(Math.max(Date.now(),latest+1)).toISOString();}
+ await appendOperationalEvent({...eventIdentity,occurredAt,propertyId:process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192',eventType,source:'HOUSE_OS',entityType:'AUTH_USER',entityId:user.id,personId:person.id,actor:actor.displayName,payload});
+}
+async function releaseCycle(userId:string,code:string,personId:string){
+ const events=await listOperationalEvents({entityType:'AUTH_USER',entityId:userId,limit:1000});
+ const relevant=events.filter(event=>event.payload.code===code).sort((a,b)=>b.occurredAt.localeCompare(a.occurredAt)||b.id.localeCompare(a.id));
+ const assignment=relevant.find(event=>event.eventType==='USER_CODE_ASSIGNED');
+ const release=relevant.find(event=>event.eventType==='USER_CODE_RELEASED'&&event.payload.personId===personId&&(!assignment||event.occurredAt>assignment.occurredAt)&&
+  (event.payload.releaseAssignmentEventId===undefined||event.payload.releaseAssignmentEventId===(assignment?.id||null)));
+ return{assignment,release};
+}
+function releaseEventIdentity(userId:string,code:string,assignment?:OperationalEvent){
+ const hash=createHash('sha256').update(JSON.stringify(['USER_CODE_RELEASED',userId,code,assignment?.id||null])).digest('hex');
+ const id=hash.slice(0,8)+'-'+hash.slice(8,12)+'-5'+hash.slice(13,16)+'-a'+hash.slice(17,20)+'-'+hash.slice(20,32);
+ const assignedAt=assignment?Date.parse(assignment.occurredAt):0;if(!Number.isFinite(assignedAt))throw new Error('Assignment evidence has an invalid timestamp.');
+ return{id,occurredAt:new Date(Math.max(Date.now(),assignedAt+1)).toISOString()};
+}
+function checkedReleaseState(state:Partial<ToolsState>,users:StoredUser[],userId:string,code:string){
+ availableUserCodes({users,people:state.people||[],retiredUserCodes:state.retiredUserCodes,recyclableUserCodes:state.recyclableUserCodes,pendingUserCodeReleases:state.pendingUserCodeReleases});
+ const person=attachedPerson(state,userId),user=users.find(row=>row.id===userId);
+ if(!user||user.active||person.active||person.userCode!==code||user.userCode&&user.userCode!==code)throw new Error('Inactive release state changed. Reconcile the Person/Auth binding.');
+ if((state.retiredUserCodes||[]).includes(code))throw new Error('Code is permanently retired.');
+ return{user,person};
 }
 export async function releaseUserCode(actor:StoredUser,userId:string,expectedCode:string){
  if(!validAccessCode(expectedCode))throw new UserCodeLifecycleError('Expected access code must be 01–99.',400);
  const users=await listAllUsers(),target=users.find(user=>user.id===userId);if(!target)throw new UserCodeLifecycleError('Authentication user not found.',404);
  const grant=await authority(actor,target,['USER_EDIT','USER_SUSPEND']);
  const initial=stateOf((await getSharedDocumentRaw('tools'))?.state),person=attachedPerson(initial,userId);
- availableUserCodes({users,people:initial.people||[],retiredUserCodes:initial.retiredUserCodes,recyclableUserCodes:initial.recyclableUserCodes});
+ availableUserCodes({users,people:initial.people||[],retiredUserCodes:initial.retiredUserCodes,recyclableUserCodes:initial.recyclableUserCodes,pendingUserCodeReleases:initial.pendingUserCodeReleases});
  if(target.active||person.active)throw new UserCodeLifecycleError('Deactivate the Person and suspend the attached login before releasing its code.');
  if(target.userCode&&target.userCode!==expectedCode||person.userCode!==expectedCode)throw new UserCodeLifecycleError('Expected current/last code changed. Reconcile the Person/Auth binding before release.');
  if((initial.retiredUserCodes||[]).includes(expectedCode))throw new UserCodeLifecycleError('This code is permanently retired and cannot be released for reuse.');
- if(!target.userCode&&(initial.recyclableUserCodes||[]).includes(expectedCode)){const events=await listOperationalEvents({entityType:'AUTH_USER',entityId:userId,limit:1000}),release=events.find(event=>event.eventType==='USER_CODE_RELEASED'&&event.payload.code===expectedCode),assignment=events.find(event=>event.eventType==='USER_CODE_ASSIGNED');if(release&&(!assignment||release.occurredAt>=assignment.occurredAt)){await revokeUserSessions(userId);return{ok:true as const,user:target,personId:person.id,code:expectedCode,released:true};}}
  const safety=await Promise.all(users.map(async user=>({id:user.id,active:user.active,profile:await resolvedAccessProfileForUser(user)})));
  if(wouldRemoveLastAdministrator({users:safety,targetId:userId,nextActive:false,nextPermissions:grant.permissions==='ALL'?'ALL':[],nextProperties:grant.properties}))throw new UserCodeLifecycleError('The last Full Access administrator must remain available.');
- await revokeUserSessions(userId); // includes a zero-session verification in both stores
- let released=target;
- if(target.userCode)released=await changeInactiveUserCode(userId,expectedCode,null);
+ await revokeUserSessions(userId); // both stores verify zero sessions before quarantine
+ const cycle=await releaseCycle(userId,expectedCode,person.id);
+ if(!target.userCode&&!initial.pendingUserCodeReleases?.includes(expectedCode)&&initial.recyclableUserCodes?.includes(expectedCode)&&cycle.release)return{ok:true as const,user:target,personId:person.id,code:expectedCode,released:true};
+ let quarantined=false;
  try{
+  // Persist quarantine before clearing Auth, even if an older certification exists.
   for(let attempt=0;attempt<4;attempt++){
-   const doc=await getSharedDocumentRaw('tools'),state=stateOf(doc?.state),currentPerson=attachedPerson(state,userId),current=(await listAllUsers()).find(user=>user.id===userId);
-   if(!current||current.active||current.userCode||currentPerson.active||currentPerson.userCode!==expectedCode)throw new Error('Inactive release state changed.');
-   if((state.retiredUserCodes||[]).includes(expectedCode))throw new Error('Code became permanently retired.');
-   const recyclable=[...new Set([...(state.recyclableUserCodes||[]),expectedCode])];
-   const saved=await saveSharedDocument('tools',{...state,recyclableUserCodes:recyclable},doc?.revision||0,actor.displayName);if(!saved.ok)continue;
-   await evidence(actor,released,currentPerson,'USER_CODE_RELEASED',{code:expectedCode,releasedAt:new Date().toISOString(),priorActiveState:false,priorPersonActiveState:false,sessionsRevoked:true});
-   return{ok:true as const,user:released,personId:person.id,code:expectedCode,released:true};
+   const doc=await getSharedDocumentRaw('tools'),state=stateOf(doc?.state);
+   checkedReleaseState(state,await listAllUsers(),userId,expectedCode);
+   if(state.pendingUserCodeReleases?.includes(expectedCode)){quarantined=true;break;}
+   const saved=await saveSharedDocument('tools',{...state,pendingUserCodeReleases:[...(state.pendingUserCodeReleases||[]),expectedCode]},doc?.revision||0,actor.displayName);
+   if(saved.ok){quarantined=true;break;}
   }
-  throw new Error('Code certification conflicted.');
- }catch(error){throw new UserCodeLifecycleError(`Login remains inactive with no current code. Release certification/history is incomplete; refresh and retry release ${expectedCode}. ${error instanceof Error?error.message:''}`,409,'RECONCILIATION_REQUIRED');}
+  if(!quarantined)throw new Error('Release quarantine conflicted.');
+  const beforeClear=checkedReleaseState(stateOf((await getSharedDocumentRaw('tools'))?.state),await listAllUsers(),userId,expectedCode);
+  if(beforeClear.user.userCode)await changeInactiveUserCode(userId,expectedCode,null);
+  const released=checkedReleaseState(stateOf((await getSharedDocumentRaw('tools'))?.state),await listAllUsers(),userId,expectedCode);
+  if(released.user.userCode)throw new Error('Auth code was not cleared.');
+  const currentCycle=await releaseCycle(userId,expectedCode,person.id);
+  if((currentCycle.assignment?.id||null)!==(cycle.assignment?.id||null))throw new Error('Current assignment cycle changed.');
+  if(!currentCycle.release){
+   const eventIdentity=releaseEventIdentity(userId,expectedCode,currentCycle.assignment);
+   try{await evidence(actor,released.user,released.person,'USER_CODE_RELEASED',{code:expectedCode,releasedAt:eventIdentity.occurredAt,releaseAssignmentEventId:currentCycle.assignment?.id||null,priorActiveState:false,priorPersonActiveState:false,sessionsRevoked:true},eventIdentity);}
+   catch(error){const confirmed=await releaseCycle(userId,expectedCode,person.id);if(confirmed.release?.id!==eventIdentity.id)throw error;}
+  }
+  // Evidence must succeed before one final Tools commit clears quarantine.
+  for(let attempt=0;attempt<4;attempt++){
+   const doc=await getSharedDocumentRaw('tools'),state=stateOf(doc?.state);
+   const current=checkedReleaseState(state,await listAllUsers(),userId,expectedCode);
+   if(current.user.userCode)throw new Error('Auth code is no longer NULL.');
+   const confirmed=await releaseCycle(userId,expectedCode,person.id);
+   if(!confirmed.release||(confirmed.assignment?.id||null)!==(cycle.assignment?.id||null))throw new Error('Current release evidence is incomplete.');
+   if(!state.pendingUserCodeReleases?.includes(expectedCode)&&state.recyclableUserCodes?.includes(expectedCode))return{ok:true as const,user:current.user,personId:person.id,code:expectedCode,released:true};
+   if(!state.pendingUserCodeReleases?.includes(expectedCode))throw new Error('Release quarantine is missing.');
+   const saved=await saveSharedDocument('tools',{...state,recyclableUserCodes:[...new Set([...(state.recyclableUserCodes||[]),expectedCode])],pendingUserCodeReleases:state.pendingUserCodeReleases.filter(code=>code!==expectedCode)},doc?.revision||0,actor.displayName);
+   if(saved.ok)return{ok:true as const,user:current.user,personId:person.id,code:expectedCode,released:true};
+  }
+  throw new Error('Release finalization conflicted.');
+ }catch(error){throw new UserCodeLifecycleError('Release incomplete. '+(quarantined?'The login is suspended and the code is quarantined. Complete release before this code can be reused. ':'Quarantine was not confirmed; the current code has not been cleared by this attempt. ')+(error instanceof Error?error.message:''),409,'RECONCILIATION_REQUIRED');}
 }
 async function savePersonAssignment(actor:StoredUser,personId:string,user:StoredUser){
  for(let attempt=0;attempt<4;attempt++){
@@ -73,8 +120,9 @@ export async function assignReturningUserCode(actor:StoredUser,userId:string,req
  const state=stateOf((await getSharedDocumentRaw('tools'))?.state),person=attachedPerson(state,userId);
  if(!person.active||target.active)throw new UserCodeLifecycleError('Person must be explicitly active and login suspended before restoring access.');
  if(target.userCode&&person.userCode&&target.userCode!==person.userCode)throw new UserCodeLifecycleError('Current Person/Auth codes conflict. Reconcile the binding before restoring access.');
+ if((state.pendingUserCodeReleases||[]).some(code=>code===target.userCode||code===person.userCode))throw new UserCodeLifecycleError('Complete the pending release before restoring access.');
  if(!target.userCode&&person.userCode&&!(state.recyclableUserCodes||[]).includes(person.userCode))throw new UserCodeLifecycleError('Complete the prior release certification before assigning returning access.');
- const available=availableUserCodes({users,people:state.people||[],retiredUserCodes:state.retiredUserCodes,recyclableUserCodes:state.recyclableUserCodes});
+ const available=availableUserCodes({users,people:state.people||[],retiredUserCodes:state.retiredUserCodes,recyclableUserCodes:state.recyclableUserCodes,pendingUserCodeReleases:state.pendingUserCodeReleases});
  const code=target.userCode||requestedCode||available[0];
  if(!validAccessCode(code)||requestedCode&&requestedCode!==code||!target.userCode&&!available.includes(code))throw new UserCodeLifecycleError('That code is no longer available. Refresh and retry.');
  await revokeUserSessions(userId);
@@ -90,7 +138,7 @@ export async function createPersonAccess(actor:StoredUser,input:{personId:string
  if(input.permissions==='ALL'&&!await userHasPermissionResolved(actor,'USER_FULL_ACCESS_GRANT')||Array.isArray(input.permissions)&&!await userHasPermissionResolved(actor,'USER_PERMISSION_CHANGE')||!await userHasPermissionResolved(actor,'USER_PROPERTY_CHANGE'))throw new UserCodeLifecycleError('Permission required to grant this access assignment.',403);
  const state=stateOf((await getSharedDocumentRaw('tools'))?.state),person=(state.people||[]).find(row=>row.id===input.personId),users=await listAllUsers();
  if(!person?.active||person.authUserId)throw new UserCodeLifecycleError('An active Person without an existing login binding is required.');
- const available=availableUserCodes({users,people:state.people||[],retiredUserCodes:state.retiredUserCodes,recyclableUserCodes:state.recyclableUserCodes}),code=input.userCode||available[0];
+ const available=availableUserCodes({users,people:state.people||[],retiredUserCodes:state.retiredUserCodes,recyclableUserCodes:state.recyclableUserCodes,pendingUserCodeReleases:state.pendingUserCodeReleases}),code=input.userCode||available[0];
  if(!validAccessCode(code)||!available.includes(code))throw new UserCodeLifecycleError('That access code is not eligible or is already assigned. Refresh and retry.');
  let user:StoredUser|undefined;
  try{

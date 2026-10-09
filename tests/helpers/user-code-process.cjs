@@ -9,6 +9,7 @@ require.extensions['.ts']=function(module,filename){module._compile(ts.transpile
 const store=require('../../src/server/house-db.ts');
 async function main(){
  const [command,name,code,gate]=process.argv.slice(2);
+ if(command==='policy'){process.stdout.write(JSON.stringify({nextCode:store.nextUserCode(),state:store.getSharedDocument('tools').state}));return;}
  if(command==='list'){process.stdout.write(JSON.stringify(store.listAllUsers()));return;}
  if(command==='claim'){
   if(gate){fs.writeFileSync(gate+'.'+name,'ready');while(!fs.existsSync(gate))await new Promise(resolve=>setTimeout(resolve,10));}

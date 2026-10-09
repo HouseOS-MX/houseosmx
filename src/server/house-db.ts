@@ -43,7 +43,7 @@ const sha256=(value:string)=>createHash("sha256").update(value).digest("hex");
 const pinHash=(pin:string,salt:string)=>scryptSync(pin,salt,32).toString("hex");
 const publicUser=(row:UserRow):StoredUser=>({id:row.id,userCode:row.user_code||"",displayName:row.display_name,role:row.role,active:Boolean(row.active),createdAt:row.created_at});
 const validUserCode=(value:string)=>/^\d{2}$/.test(value)&&value!=="00";
-export function nextUserCode(){const state=(getSharedDocument('tools')?.state||{}) as Partial<ToolsState>;return nextAvailableUserCode({users:listAllUsers(),people:state.people||[],retiredUserCodes:state.retiredUserCodes,recyclableUserCodes:state.recyclableUserCodes});}
+export function nextUserCode(){const state=(getSharedDocument('tools')?.state||{}) as Partial<ToolsState>;return nextAvailableUserCode({users:listAllUsers(),people:state.people||[],retiredUserCodes:state.retiredUserCodes,recyclableUserCodes:state.recyclableUserCodes,pendingUserCodeReleases:state.pendingUserCodeReleases});}
 export function countUsers(){const row=openDatabase().prepare("SELECT COUNT(*) AS count FROM users WHERE active=1").get() as {count:number};return Number(row.count||0);}
 export function listUsers(){const rows=openDatabase().prepare("SELECT * FROM users WHERE active=1 ORDER BY display_name").all() as unknown as UserRow[];return rows.map(publicUser);}
 export function listAllUsers(){const rows=openDatabase().prepare("SELECT * FROM users ORDER BY active DESC,display_name").all() as unknown as UserRow[];return rows.map(publicUser);}

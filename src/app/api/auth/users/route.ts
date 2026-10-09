@@ -41,7 +41,7 @@ async function postHandler(request:Request){
  }
  if(selectedPerson){try{const result=await createPersonAccess(actor,{personId:selectedPerson.id,displayName,role:body.role!,pin:body.pin||'',userCode:requestedCode,permissions:grant.permissions,properties:grant.properties});return Response.json({...result,profile:await resolvedAccessProfileForUser(result.user)});}catch(error){return Response.json({error:error instanceof Error?error.message:'Access setup failed.',code:error instanceof UserCodeLifecycleError?error.code:undefined},{status:error instanceof UserCodeLifecycleError?error.status:409});}}
  const raw=(await getSharedDocument('tools'))?.state as Partial<ToolsState>|undefined;
- const eligible=availableUserCodes({users:await listAllUsers(),people:raw?.people||[],retiredUserCodes:raw?.retiredUserCodes,recyclableUserCodes:raw?.recyclableUserCodes});
+ const eligible=availableUserCodes({users:await listAllUsers(),people:raw?.people||[],retiredUserCodes:raw?.retiredUserCodes,recyclableUserCodes:raw?.recyclableUserCodes,pendingUserCodeReleases:raw?.pendingUserCodeReleases});
  if(requestedCode&&(!eligible.includes(requestedCode)||(raw?.recyclableUserCodes||[]).includes(requestedCode)))return Response.json({error:'This code requires an eligible current assignment through an explicit Person.'},{status:409});
  if(!requestedCode&&!eligible.some(code=>!(raw?.recyclableUserCodes||[]).includes(code)))return Response.json({error:'Enable access through an explicit Person to assign a released code.'},{status:409});
  const identity=await identityAuditFields(actor);let created:Awaited<ReturnType<typeof createUser>>|undefined;

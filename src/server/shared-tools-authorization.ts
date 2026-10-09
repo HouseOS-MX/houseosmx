@@ -24,7 +24,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
  const configurationSave=!templateEqual(old.scheduleResponsibilityDefinitions,next.scheduleResponsibilityDefinitions);
  const templateError=scheduleTemplateDenial(old,next,profile,propertyId,configurationSave);if(templateError)return templateError;
  for(const key of changed){
-  if(key==='retiredUserCodes'||key==='recyclableUserCodes')return 'Code lifecycle classifications are server-owned. Use the governed access-code action.';
+  if(key==='retiredUserCodes'||key==='recyclableUserCodes'||key==='pendingUserCodeReleases')return 'Code lifecycle classifications are server-owned. Use the governed access-code action.';
   if(key==="scheduleTemplates"||key==="scheduleTemplateWeeks"||key==="scheduleResponsibilityDefinitions")continue;
   if(key==="maintenanceTickets"){const error=maintenanceDenial(old,next,need,actor);if(error)return error;continue;}
   if(key==="scheduleStatus"||key==="schedulePublications"){

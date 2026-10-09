@@ -23,5 +23,6 @@ export function preserveCanonicalPeopleIdentity(currentValue:unknown,nextValue:u
  });
  const result:JsonRow={...next,people,retiredUserCodes:retired};
  if(current?.recyclableUserCodes!==undefined)result.recyclableUserCodes=current.recyclableUserCodes;else delete result.recyclableUserCodes;
+ if(current?.pendingUserCodeReleases!==undefined)result.pendingUserCodeReleases=current.pendingUserCodeReleases;else delete result.pendingUserCodeReleases;
  return result;
 }

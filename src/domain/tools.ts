@@ -292,6 +292,8 @@ export interface ToolsState{
   retiredUserCodes?:string[];
   /** Server-certified eligibility, not availability. May include assigned codes. */
   recyclableUserCodes?:string[];
+  /** Server-owned quarantine; incomplete release takes precedence over certification. */
+  pendingUserCodeReleases?:string[];
   calendarEvents:CalendarEvent[];
   activityRecurrenceSeries?:ActivityRecurrenceSeries[];
   eventPlans:EventPlan[];
