@@ -12,22 +12,22 @@ describe("People shared-state identity guard",()=>{
   const incoming={people:[{id:"p1",name:"Kath",userCode:"21",phone:"2",active:true}],retiredUserCodes:[]};
   expect(preserveCanonicalPeopleIdentity(current,incoming)).toEqual({people:[{id:"p1",name:"Kath",userCode:"11",phone:"2",active:true}],retiredUserCodes:[]});
  });
- it("allocates distinct permanent codes to code-less existing and newly-added People",()=>{
+ it("does not allocate login codes to code-less existing or newly-added People",()=>{
   const current={people:[{id:"p04",name:"Jair",userCode:"04"},{id:"p20",name:"Nils",userCode:"20"},{id:"jorge",name:"Jorge"}],retiredUserCodes:["19"]};
   const incoming={people:[{id:"p04",name:"Jair",userCode:"04"},{id:"p20",name:"Nils",userCode:"20"},{id:"jorge",name:"Jorge"},{id:"valentin",name:"Valentin"}],retiredUserCodes:["19"]};
   const guarded=preserveCanonicalPeopleIdentity(current,incoming,{reservedUserCodes:["01","02","03"]}) as typeof incoming;
-  expect(guarded.people.find(person=>person.id==="jorge")?.userCode).toBe("21");
-  expect(guarded.people.find(person=>person.id==="valentin")?.userCode).toBe("22");
+  expect(guarded.people.find(person=>person.id==="jorge")?.userCode).toBeUndefined();
+  expect(guarded.people.find(person=>person.id==="valentin")?.userCode).toBeUndefined();
  });
- it("ignores a code supplied by a legacy client for a brand-new Person and assigns the next canonical code",()=>{
+ it("ignores a manufactured code supplied for a brand-new Person",()=>{
   const current={people:[{id:"p20",name:"Nils",userCode:"20"}],retiredUserCodes:[]};
   const incoming={people:[{id:"p20",name:"Nils",userCode:"20"},{id:"new",name:"Michael",userCode:"99"}],retiredUserCodes:[]};
   const guarded=preserveCanonicalPeopleIdentity(current,incoming,{reservedUserCodes:["01","02","03"]}) as typeof incoming;
-  expect(guarded.people.find(person=>person.id==="new")?.userCode).toBe("21");
+  expect(guarded.people.find(person=>person.id==="new")?.userCode).toBeUndefined();
  });
  it("never drops previously retired codes",()=>{
   const current={people:[],retiredUserCodes:["07","08"]};
   const incoming={people:[],retiredUserCodes:["09"]};
-  expect(preserveCanonicalPeopleIdentity(current,incoming)).toEqual({people:[],retiredUserCodes:["07","08","09"]});
+  expect(preserveCanonicalPeopleIdentity(current,incoming)).toEqual({people:[],retiredUserCodes:["07","08"]});
  });
 });

@@ -11,7 +11,7 @@ export interface CanonicalPerson{
   functions:string[];
   capabilities:string[];
   auth?:{userId:string;userCode:string;role:string;active:boolean};
-  bindingIssue?:"AUTH_NOT_FOUND"|"DUPLICATE_AUTH_BINDING"|"CODE_MISMATCH";
+  bindingIssue?:"AUTH_NOT_FOUND"|"DUPLICATE_AUTH_BINDING"|"CODE_MISMATCH"|"ACTIVE_WITHOUT_CODE";
   scheduleAssignmentIds:string[];
   trainingProgressIds:string[];
 }
@@ -22,7 +22,8 @@ function bindingIssue(person:RosterPerson,people:RosterPerson[],users:StoredUser
  const user=users.find(row=>row.id===person.authUserId);
  if(!user)return "AUTH_NOT_FOUND";
  if(people.filter(row=>row.authUserId===person.authUserId).length!==1)return "DUPLICATE_AUTH_BINDING";
- if(person.userCode&&person.userCode!==user.userCode)return "CODE_MISMATCH";
+ if(user.active&&!user.userCode)return "ACTIVE_WITHOUT_CODE";
+ if(person.userCode&&user.userCode&&person.userCode!==user.userCode)return "CODE_MISMATCH";
  return undefined;
 }
 
@@ -38,7 +39,7 @@ export async function bindUserToPerson(userId:string,personId:string,actor:strin
   if(target.authUserId&&target.authUserId!==userId)throw new Error("Operational person already has a different login.");
   const auth=(await listAllUsers()).find(row=>row.id===userId);if(!auth)throw new Error("Authentication user not found.");
   if(!target.active&&auth.active)throw new Error("An inactive Person cannot be bound to active login access. Reactivate the Person explicitly or suspend the login first.");
-  if(target.userCode&&auth.userCode!==target.userCode)throw new Error(`User code mismatch. Person ${target.userCode} cannot be bound to login ${auth.userCode}.`);
+  if(target.userCode&&auth.userCode&&auth.userCode!==target.userCode)throw new Error(`User code mismatch. Person ${target.userCode} cannot be bound to login ${auth.userCode}.`);
   const next={...state,people:people.map(person=>person.id===personId?{...person,userCode:person.userCode||auth.userCode,authUserId:userId}:person)};
   const saved=await saveSharedDocument("tools",next,doc?.revision||0,actor);
   if(saved.ok)return(await listCanonicalPeople()).find(person=>person.id===personId)||null;

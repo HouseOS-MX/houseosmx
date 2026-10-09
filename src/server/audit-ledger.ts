@@ -21,6 +21,8 @@ export type SystemAuditEntry={
   beforeRevision:number|null;
   afterRevision:number|null;
   note?:string;
+  /** Non-secret immutable lifecycle evidence. Never contains PIN material. */
+  details?:Record<string,unknown>;
 };
 type AuditState={entries:SystemAuditEntry[]};
 const normalize=(value:unknown):AuditState=>{if(!value||typeof value!=="object"||Array.isArray(value))return{entries:[]};const row=value as Record<string,unknown>;return{entries:Array.isArray(row.entries)?row.entries as SystemAuditEntry[]:[]};};
