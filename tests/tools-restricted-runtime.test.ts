@@ -1,8 +1,8 @@
 import * as React from 'react';
 import {renderToString} from 'react-dom/server';
 import {afterEach,expect,it,vi} from 'vitest';
-const mocks=vi.hoisted(()=>({profile:{permissions:[] as string[]|string},shared:vi.fn()}));
-vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:mocks.profile})}));
+const mocks=vi.hoisted(()=>({profile:{properties:['8335835769864192'],permissions:[] as string[]|string},shared:vi.fn()}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:"synthetic",role:"Owner",displayName:"Synthetic"},profile:mocks.profile})}));
 vi.mock('@/lib/use-shared-state',()=>({useSharedState:mocks.shared}));
 import {ToolsRuntimeProvider,useToolsRuntime} from '@/components/ToolsRuntime';
 function Probe(){const {sync,state}=useToolsRuntime();return React.createElement('span',null,`${sync.status}:${state.people.length}:${state.standards.length}`)}

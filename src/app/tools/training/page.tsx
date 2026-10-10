@@ -1,29 +1,35 @@
 "use client";
+import {useEffect,useState} from 'react';
 import {ActorSnapshot} from '@/components/ActorSnapshot';
-import {useMemo,useState} from "react";
-import {PageHeader} from "@/components/Primitives";
-import {ToolsNav} from "@/components/ToolsNav";
-import {useToolsRuntime} from "@/components/ToolsRuntime";
-import type {TrainingProgressStatus} from "@/domain/tools";
+import {PageHeader} from '@/components/Primitives';
+import {ToolsNav} from '@/components/ToolsNav';
+import {useToolsRuntime} from '@/components/ToolsRuntime';
+import {useAccessSession} from '@/components/AccessGate';
+import {hasPermission} from '@/config/access/permissions';
+import {explicitPersonForAuthUser} from '@/domain/person-auth-binding';
+import type {TrainingProgressStatus} from '@/domain/tools';
 
-const statuses:TrainingProgressStatus[]=["NOT_STARTED","IN_PROGRESS","OBSERVED","CERTIFIED"];
-const label=(s:string)=>s.replaceAll("_"," ");
 export default function TrainingPage(){
-  const {state,sync,setTrainingProgress}=useToolsRuntime();
-  const [personId,setPersonId]=useState(state.people[0]?.id||"");
-  const [programId,setProgramId]=useState(state.trainingPrograms[0]?.id||"");
-  const person=state.people.find(p=>p.id===personId);
-  const program=state.trainingPrograms.find(p=>p.id===programId);
-  const progressFor=(moduleId:string)=>state.trainingProgress.find(x=>x.personId===personId&&x.programId===programId&&x.moduleId===moduleId)?.status||"NOT_STARTED";
-  const certified=program?.modules.filter(m=>progressFor(m.id)==="CERTIFIED").length||0;
-  const pct=program?.modules.length?Math.round(certified/program.modules.length*100):0;
-  const suggestedPrograms=useMemo(()=>state.trainingPrograms.filter(p=>!person||p.audience.toLowerCase().includes(person.primaryFunction.toLowerCase().replace("front desk","reception"))||person.functions.some(fn=>p.audience.toLowerCase().includes(fn.toLowerCase().replace("front desk","reception")))),[state.trainingPrograms,person]);
-  return <div className="page tools-page"><PageHeader eyebrow="Tools / 08 · intake priority #1" title="Training Center" right={<>knowledge → scenario → observed shift → certification<br/>training is evidence, not attendance</>}/><ToolsNav/>
-    <div className="tool-grid">
-      <section className="card tool-full"><div className="tool-toolbar"><div className="tool-toolbar-left"><label className="field-inline"><span>Person</span><select value={personId} onChange={e=>setPersonId(e.target.value)}>{state.people.filter(p=>p.active).map(p=><option key={p.id} value={p.id}>{p.name} · {p.primaryFunction}</option>)}</select></label><label className="field-inline"><span>Program</span><select value={programId} onChange={e=>setProgramId(e.target.value)}>{state.trainingPrograms.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label></div><span className={`tool-status ${pct===100?"published":"in_review"}`}>{pct}% certified</span></div>
-      {person&&<div className="training-person"><div className="person-avatar large">{person.photo?<img src={person.photo} alt=""/>:person.name.split(/\s+/).map(x=>x[0]).join("").slice(0,2)}</div><div><h2>{person.name}</h2><p>{person.primaryFunction} · can cover {person.functions.join(" / ")}</p><small>{person.phone?"Phone / WhatsApp on file":"Phone / WhatsApp missing"} · {person.email||"email missing"}</small></div></div>}</section>
-      <section className="card tool-main"><div className="cardhead"><h3>{program?.title||"Training program"}</h3><span>{program?.audience} · owner {program?.owner}</span></div>{program?.modules.map((m,i)=>{const status=progressFor(m.id),progress=state.trainingProgress.find(x=>x.personId===personId&&x.programId===programId&&x.moduleId===m.id);return <div className="training-module" key={m.id}><div className="training-no">{String(i+1).padStart(2,"0")}</div><div><b>{m.title}</b><p>{m.outcome}</p><div className="training-content">{m.content.map(x=><span key={x}>{x}</span>)}</div><small>Evidence: {m.evidence} · Assessment: {m.assessment}<br/>Source: {m.source}</small>{progress?.verifiedBy&&<small>{sync.status==='SAVING'?'Saving certification…':<>Certified by <ActorSnapshot actor={progress.humanAttribution?.verifiedBy} name={progress.verifiedBy}/></>}</small>}</div><select value={status} onChange={e=>setTrainingProgress(personId,programId,m.id,e.target.value as TrainingProgressStatus,e.target.value==="CERTIFIED"?"Manager":undefined)}>{statuses.map(s=><option key={s} value={s}>{label(s)}</option>)}</select></div>})}</section>
-      <section className="card tool-side"><div className="cardhead"><h3>Role readiness</h3><span>what this system protects</span></div><div className="report-kpis single"><div className="report-kpi"><b>{certified}/{program?.modules.length||0}</b><span>modules certified</span></div></div><p className="policy">A person is not considered trained because a document was shared. Certification should require observable competence, evidence, and manager sign-off.</p><div className="divider"/><h4 className="mini-head">Suggested for this person</h4>{suggestedPrograms.map(p=><button className="template-row compact" key={p.id} onClick={()=>setProgramId(p.id)}><div><b>{p.title}</b><p>{p.modules.length} modules · {p.audience}</p></div></button>)}</section>
-    </div>
-  </div>;
+ const {state,sync,setTrainingProgress}=useToolsRuntime(),{profile,user}=useAccessSession();
+ const allowed=(permission:Parameters<typeof hasPermission>[1])=>!!profile&&hasPermission(profile,permission);
+ const team=allowed('TRAINING_TEAM_COMPETENCY_VIEW')||allowed('TRAINING_ASSIGN')||allowed('TRAINING_COMPETENCY_VERIFY')||allowed('TRAINING_CERTIFY');
+ const self=explicitPersonForAuthUser(state.people,user.id);
+ const people=state.people.filter(person=>person.active&&(team||person.id===self?.id));
+ const [personId,setPersonId]=useState(''),[programId,setProgramId]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
+ const programs=state.trainingPrograms.filter(program=>team||state.trainingProgress.some(row=>row.personId===self?.id&&row.programId===program.id));
+ useEffect(()=>{if(!people.some(person=>person.id===personId))setPersonId(people[0]?.id||'');if(!programs.some(program=>program.id===programId))setProgramId(programs[0]?.id||'');},[state,personId,programId]);
+ const person=people.find(person=>person.id===personId),program=programs.find(program=>program.id===programId);
+ const progressFor=(moduleId:string)=>state.trainingProgress.find(row=>row.personId===personId&&row.programId===programId&&row.moduleId===moduleId);
+ const modules=program?.modules.filter(module=>team||Boolean(progressFor(module.id)))||[];
+ const run=async(action:()=>Promise<void>,message:string)=>{if(busy)return;setBusy(true);setNotice('');setError('');try{await action();setNotice(message);}catch(reason){setError(reason instanceof Error?reason.message:'Training was not saved.');}finally{setBusy(false);}};
+ const statuses:TrainingProgressStatus[]=['NOT_STARTED','IN_PROGRESS','COMPLETED',...(allowed('TRAINING_COMPETENCY_VERIFY')?['OBSERVED' as const]:[]),...(allowed('TRAINING_CERTIFY')?['CERTIFIED' as const]:[])];
+ return <div className="page tools-page"><PageHeader eyebrow="Training" title="Training Center" right={team?'Assigned learning and governed competency':'Your assigned training'}/><ToolsNav/>
+ {sync.message&&<p role="alert">{sync.message}</p>}{notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
+ <section className="card"><div className="tool-toolbar"><label className="field-inline"><span>Person</span><select aria-label="Training person" value={personId} onChange={event=>setPersonId(event.target.value)}>{people.map(person=><option key={person.id} value={person.id}>{person.name}</option>)}</select></label><label className="field-inline"><span>Program</span><select aria-label="Training program" value={programId} onChange={event=>setProgramId(event.target.value)}>{programs.map(program=><option key={program.id} value={program.id}>{program.title}</option>)}</select></label></div>
+ {person&&<p>{person.name} · {person.primaryFunction}</p>}{sync.status==='LOADING'?<p>Loading assigned training…</p>:!program?<p>No training is explicitly assigned to you. Program audience labels do not establish assignment.</p>:null}
+ {allowed('TRAINING_ASSIGN')&&person&&program&&<button className="btn" disabled={busy||sync.status!=='SYNCED'} onClick={()=>void run(async()=>{for(const module of program.modules)if(!progressFor(module.id))await setTrainingProgress(person.id,program.id,module.id,'NOT_STARTED');},'Training assignment saved. The assigned person can find it in Training after refresh.')}>Assign program</button>}
+ </section>
+ {program&&<section className="card"><h3>{program.title}</h3>{modules.map(module=>{const progress=progressFor(module.id),status=progress?.status||'NOT_STARTED',canComplete=Boolean(progress&&allowed('TRAINING_COMPLETE')&&personId===self?.id&&!['OBSERVED','CERTIFIED'].includes(status));const canVerify=Boolean(progress&&(allowed('TRAINING_COMPETENCY_VERIFY')||allowed('TRAINING_CERTIFY')));return <div className="training-module" style={{gridTemplateColumns:'minmax(0,1fr)'}} key={module.id}><div><b>{module.title}</b><p>{module.outcome}</p><div className="training-content">{module.content.map(content=><span key={content}>{content}</span>)}</div><small>Evidence: {module.evidence} · Assessment: {module.assessment}<br/>Source: {module.source}</small>{progress?.verifiedBy&&<p>Certified by <ActorSnapshot actor={progress.humanAttribution?.verifiedBy} name={progress.verifiedBy}/></p>}</div><div><span>{status.replaceAll('_',' ')}</span>{canComplete||canVerify?<select aria-label={`${module.title} progress`} disabled={busy||sync.status!=='SYNCED'} value={status} onChange={event=>void run(()=>setTrainingProgress(personId,program.id,module.id,event.target.value as TrainingProgressStatus,event.target.value==='CERTIFIED'?user.displayName:undefined),'Training progress saved. It remains attached to this assignment after refresh.')}>
+ {[...new Set([...statuses,status])].map(value=><option key={value} value={value}>{value.replaceAll('_',' ')}</option>)}</select>:null}</div></div>;})}</section>}
+ <p className="policy">Completion records your own work. Competency observation and certification require their separate governed permissions.</p></div>;
 }

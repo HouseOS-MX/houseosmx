@@ -1,4 +1,5 @@
-import {routePermission,type Permission} from "@/config/access/permissions";
+import {routePermission,hasPermission,hasPropertyAccess,type Permission,type AccessProfile} from "@/config/access/permissions";
+import {canReadMoneyData} from '@/domain/money-data-access';
 
 /**
  * Production page permissions that were added after the original navigation
@@ -36,4 +37,19 @@ export function permissionForProductionPath(pathname:string):Permission|null{
     .sort((a,b)=>b[0].length-a[0].length)
     .find(([path])=>pathname.startsWith(`${path}/`));
   return match?.[1]??null;
+}
+
+/** Shared effective-profile predicate for links and manually entered module routes. */
+export function canAccessProductionPath(profile:AccessProfile|null,pathname:string,propertyId='8335835769864192'){
+ if(!profile||!hasPropertyAccess(profile,propertyId))return false;
+ const module=pathname.split('/').slice(0,3).join('/');
+ const narrow:Record<string,readonly Permission[]>={
+  '/tools/schedule':['TOOLS_SCHEDULE','SCHEDULE_OWN_VIEW','SCHEDULE_DEPARTMENT_VIEW','SCHEDULE_PROPERTY_VIEW'],
+  '/tools/training':['TRAINING_ASSIGNED_VIEW','TRAINING_COMPLETE','TRAINING_OWN_COMPETENCY_VIEW','TRAINING_TEAM_COMPETENCY_VIEW','TRAINING_ASSIGN','TRAINING_COMPETENCY_VERIFY','TRAINING_CERTIFY','TRAINING_CREATE','TRAINING_EDIT'],
+  '/tools/maintenance':['MAINTENANCE_VIEW','MAINTENANCE_CREATE','MAINTENANCE_ASSIGN','MAINTENANCE_VERIFY','MAINTENANCE_HISTORY_VIEW'],
+  '/tools/events':['TOOLS_EVENT_BUILDER','EVENT_CREATE','EVENT_EDIT'],
+ };
+ if(narrow[module])return narrow[module].some(permission=>hasPermission(profile,permission));
+ const permission=permissionForProductionPath(pathname);
+ return !permission||(permission==='MONEY_CONTROL'?canReadMoneyData(profile):hasPermission(profile,permission));
 }

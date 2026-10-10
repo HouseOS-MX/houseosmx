@@ -11,8 +11,8 @@ import QuickGuestAction311 from "@/components/QuickGuestAction311";
 import type {CashRequest,ExpenseCategory,UiRole} from "@/domain/types";
 import {hasPermission,hasPropertyAccess,type AccessProfile,type Permission} from "@/config/access/permissions";
 import {canReadMoneyData} from '@/domain/money-data-access';
-import {permissionForProductionPath} from "@/config/access/production-route-permissions";
-import {requestOverviewSource} from "@/lib/use-overview-source";
+import {permissionForProductionPath,canAccessProductionPath} from "@/config/access/production-route-permissions";
+import {useAccessSession} from "@/components/AccessGate";
 
 const PROPERTY_ID="8335835769864192";
 const operateLinks=[["/operations/overview","House overview","01"],["/operations/rooms","Living house","02"],["/operations/housekeeping","Housekeeping","03"],["/app","Front Desk","04"],["/operations/capacity","Capacity control","C1"],["/operations/handover","Handover","05"],["/operations","Command center","06"],["/operations/automation","Deeper House","07"],["/operations/guest-care","Guest care","08"],["/operations/guest-intelligence","Guest intelligence","09"],["/operations/events","Event command","10"],["/operations/bar","Bar dashboard","11"]] as const;
@@ -33,12 +33,12 @@ type ActionType="search"|"cash"|"payment"|"request"|"guest"|"exception"|null;
 export function Shell({children}:{children:React.ReactNode}){
   const pathname=usePathname(),router=useRouter();
   const {state,sync,setRole,addGuestCase,createCashRequest,addAudit}=useHouseRuntime();const role=state.role;
-  const [profile,setProfile]=useState<AccessProfile|null>(null);const [authenticatedRole,setAuthenticatedRole]=useState<UiRole|null>(null);
+  const {profile,user}=useAccessSession();const authenticatedRole=user.role as UiRole;
   const [action,setAction]=useState<ActionType>(null),[search,setSearch]=useState(""),[toast,setToast]=useState("");
-  useEffect(()=>{let active=true;requestOverviewSource("auth-access",()=>fetch("/api/auth/access",{cache:"no-store"}).then(r=>r.json())).then(j=>{if(!active||!j.ok)return;setProfile(j.profile||null);if(roles.includes(j.user?.role as UiRole)){setAuthenticatedRole(j.user.role as UiRole);if(j.profile?.permissions!=="ALL")setRole(j.user.role as UiRole);}}).catch(()=>{});return()=>{active=false}},[setRole]);
+  useEffect(()=>{if(profile?.permissions!=="ALL"&&roles.includes(user.role as UiRole))setRole(user.role as UiRole)},[profile,user.role,setRole]);
   useEffect(()=>{const open=()=>{if(profile&&hasPermission(profile,"MONEY_CONTROL")&&hasPropertyAccess(profile,PROPERTY_ID))setAction("cash")};window.addEventListener("houseos:open-cash-request",open);return()=>window.removeEventListener("houseos:open-cash-request",open)},[profile]);
-  const canPermission=(permission:Permission)=>!profile||hasPermission(profile,permission)&&hasPropertyAccess(profile,PROPERTY_ID);
-  const canSee=(href:string)=>{if(!profile)return true;const permission=permissionForProductionPath(href);return !permission||(permission==='MONEY_CONTROL'?canReadMoneyData(profile)&&hasPropertyAccess(profile,PROPERTY_ID):canPermission(permission))};
+  const canPermission=(permission:Permission)=>!!profile&&hasPermission(profile,permission)&&hasPropertyAccess(profile,PROPERTY_ID);
+  const canSee=(href:string)=>canAccessProductionPath(profile,href,PROPERTY_ID);
   const master=profile?.permissions==="ALL";
   const flash=(message:string)=>{setToast(message);window.setTimeout(()=>setToast(""),2200)};
   const changeRole=(next:UiRole)=>{if(!master)return;setRole(next);flash(`Acting as ${next}`);router.push(roleRoutes[next])};

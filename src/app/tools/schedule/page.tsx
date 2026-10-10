@@ -12,12 +12,31 @@ import {assignmentResponsibilityName,operatingWeek,responsibilityAppliesOnDate,r
 import {scheduleCoverageForWeek,slotOnDate,type ScheduleTemplateSlot} from "@/domain/schedule-templates";
 import {addScheduleDays,assignmentsForDepartment,canonicalScheduleAssignment,copiedScheduleAssignments,monday,scheduleActiveAt,scheduleDepartmentViews,scheduleFunctions,scheduleTimeLabel,scheduleTouchesDate,scheduleWeekDates,validateScheduleCandidate,validateScheduleWeek,weekStartForDate,type ScheduleDepartment} from "@/domain/schedule-roster";
 import type {ScheduleAssignment} from "@/domain/tools";
+import {explicitPersonForAuthUser} from '@/domain/person-auth-binding';
 
 const dayLabel=(date:string)=>new Intl.DateTimeFormat("en",{weekday:"short",month:"short",day:"numeric",timeZone:"UTC"}).format(new Date(date+"T12:00:00Z"));
 const departmentLabel=(department:string)=>department==="Cleaning"?"Housekeeping":department;
 
 export default function SchedulePage(){
+ const {profile}=useAccessSession();
+ const broad=Boolean(profile&&(['TOOLS_SCHEDULE','SCHEDULE_PROPERTY_VIEW','SCHEDULE_DEPARTMENT_VIEW'] as const).some(p=>hasPermission(profile,p)));
+ return broad?<ManagedSchedulePage/>:<OwnSchedulePage/>;
+}
+
+function OwnSchedulePage(){
+ const {state,sync}=useToolsRuntime(),{user}=useAccessSession();
+ const [week,setWeek]=useState(()=>monday());
+ const person=explicitPersonForAuthUser(state.people,user.id);
+ const dates=scheduleWeekDates(week),assignments=person?state.scheduleAssignments.filter(row=>row.personId===person.id&&dates.some(date=>scheduleTouchesDate(row,date))):[];
+ return <div className="page tools-page"><PageHeader eyebrow="Schedule" title="Your schedule" right="READ ONLY"/><ToolsNav/>
+ <section className="card"><div className="actions"><button className="btn" onClick={()=>setWeek(addScheduleDays(week,-7))}>Previous week</button><button className="btn" onClick={()=>setWeek(monday())}>This week</button><button className="btn" onClick={()=>setWeek(addScheduleDays(week,7))}>Next week</button></div><h3>{dayLabel(week)} – {dayLabel(addScheduleDays(week,6))}</h3>
+ {sync.message&&<p role="alert">{sync.message}</p>}{sync.status==='LOADING'?<p>Loading your schedule…</p>:!person?<p role="alert">Your explicit Person binding is unavailable. Schedule access cannot be inferred from your name or code.</p>:assignments.length?<div className="rows">{assignments.map(row=><div className="row" key={row.id}><div><b>{dayLabel(row.date)} · {row.start}–{row.end}</b><p>{row.position} · {row.function} · {row.location}<br/>{row.status==='PUBLISHED'?'Published':row.status.replaceAll('_',' ')}{row.notes&&<><br/>{row.notes}</>}</p></div></div>)}</div>:<p>No shifts are assigned to you for this week.</p>}</section></div>;
+}
+
+function ManagedSchedulePage(){
  const runtime=useToolsRuntime(),{state,sync}=runtime,{profile,user}=useAccessSession();
+ const propertyScope=Boolean(profile&&(['TOOLS_SCHEDULE','SCHEDULE_PROPERTY_VIEW'] as const).some(p=>hasPermission(profile,p)));
+ const self=explicitPersonForAuthUser(state.people,user.id),departments=[...new Set(self?[self.primaryFunction,...self.functions]:[])];
  const [weekStart,setWeekStart]=useState(()=>monday()),[department,setDepartment]=useState<ScheduleDepartment>("ALL");
  const [view,setView]=useState<"RESPONSIBILITY"|"PEOPLE">("RESPONSIBILITY"),[personEdit,setPersonEdit]=useState<{slotId:string;date:string;rowId?:string}|null>(null);
  const [timeEdit,setTimeEdit]=useState<{slotId:string;date:string;start:string;end:string}|null>(null);
@@ -26,13 +45,13 @@ export default function SchedulePage(){
  const dates=scheduleWeekDates(weekStart),historical=weekStart<monday()||weekStart<operatingScheduleCutover,snapshot=operatingWeek(state,weekStart);
  const publication=state.schedulePublications?.[weekStart],published=publication?.status==="PUBLISHED";
  const allowed=(permission:Permission)=>!historical&&!!profile&&hasPropertyAccess(profile,snapshot.propertyId)&&hasPermission(profile,permission);
- const canEdit=allowed("SHIFT_EDIT"),canAssign=canEdit&&allowed("SHIFT_ASSIGN"),canCreate=canAssign&&allowed("SHIFT_CREATE"),canRemove=canEdit&&allowed("SHIFT_DELETE");
+ const canEdit=allowed("SHIFT_EDIT"),canAssign=allowed("SHIFT_ASSIGN"),canCreate=canAssign&&allowed("SHIFT_CREATE"),canRemove=allowed("SHIFT_DELETE");
  const writable=!busy&&sync.status==="SYNCED";
  const assignments=state.scheduleAssignments.filter(row=>dates.some(date=>scheduleTouchesDate(row,date))||dates.includes(row.date));
  const responsibilityName=(row:ScheduleAssignment)=>historical?row.position:assignmentResponsibilityName(state,row);
  const visible=assignmentsForDepartment(assignments,department).filter(row=>historical||responsibilityName(row)!==null);
  const peopleView=historical||view==="PEOPLE";
- const slots=historical?[]:snapshot.slots.filter(slot=>!slot.archived&&(department==="ALL"||slot.department===department)).sort((a,b)=>a.order-b.order);
+ const slots=historical?[]:snapshot.slots.filter(slot=>!slot.archived&&(propertyScope||departments.includes(slot.department))&&(department==="ALL"||slot.department===department)).sort((a,b)=>a.order-b.order);
  const columns=slots.map(slot=>({key:slot.id,name:slot.name,department:slot.department,slot}));
  const groups=scheduleFunctions.map(department=>({department,columns:columns.filter(column=>column.department===department)})).filter(group=>group.columns.length);
  const boardColumns=groups.flatMap(group=>group.columns);
@@ -74,11 +93,13 @@ export default function SchedulePage(){
   </div><div className="schedule-actions">
    {allowed("SCHEDULE_PUBLISH")&&!published&&<button className="btn primary" disabled={!writable} onClick={()=>{setShowCoverage(true);if(!validation.blockers.length)void run(()=>runtime.setScheduleWeekStatus(weekStart,"PUBLISHED",user.displayName),"Schedule shared with team.");}}>Share with team</button>}
   </div></section>
-  <nav className="schedule-department-tabs" aria-label="Schedule departments">{[...scheduleDepartmentViews,"Activities" as const,"Management" as const].map(value=><button key={value} aria-pressed={department===value} className={department===value?"active":""} onClick={()=>{setDepartment(value);setPersonEdit(null);setTimeEdit(null);setRowEdit(null);}}>{value==="ALL"?"All House":value==="Cleaning"?"Housekeeping":value}</button>)}</nav>
+  <nav className="schedule-department-tabs" aria-label="Schedule departments">{[...scheduleDepartmentViews,"Activities" as const,"Management" as const].filter(value=>propertyScope||value!=='ALL'&&departments.includes(value)).map(value=><button key={value} aria-pressed={department===value} className={department===value?"active":""} onClick={()=>{setDepartment(value);setPersonEdit(null);setTimeEdit(null);setRowEdit(null);}}>{value==="ALL"?"All House":value==="Cleaning"?"Housekeeping":value}</button>)}</nav>
+  {!propertyScope&&!departments.length&&<p role="alert">Canonical department membership is unavailable. Department scope cannot be inferred from your role label.</p>}
   {!historical&&<nav className="schedule-view-tabs" aria-label="Schedule layout"><button aria-pressed={view==="RESPONSIBILITY"} className={view==="RESPONSIBILITY"?"active":""} onClick={()=>setView("RESPONSIBILITY")}>By responsibility</button><button aria-pressed={view==="PEOPLE"} className={view==="PEOPLE"?"active":""} onClick={()=>setView("PEOPLE")}>By person</button></nav>}
   {failure&&<div className="schedule-blockers" role="alert"><b>Not saved</b><p>{failure}</p><button className="btn" onClick={()=>setFailure("")}>Dismiss</button></div>}
   {notice&&<p className="schedule-notice" role="status">{notice}</p>}
   {sync.message&&<p role="status">{sync.message}</p>}
+  {!historical&&assignmentsForDepartment(assignments,department).some(row=>responsibilityName(row)===null)&&<section className="card" aria-label="Other saved assignments"><h3>Other saved assignments</h3><p>These saved shifts remain visible while their current responsibility linkage is unresolved.</p>{assignmentsForDepartment(assignments,department).filter(row=>responsibilityName(row)===null).map(row=><div className="row" key={row.id}><div><b>{row.person} · {dayLabel(row.date)} · {row.start}–{row.end}</b><p>{row.position} · {row.function} · {row.location} · {row.status.replaceAll('_',' ')}</p></div></div>)}</section>}
   {!historical&&department!=="ALL"&&<ScheduleResponsibilitySetup key={department} department={department} weekStart={weekStart} today={today} canManage={allowed("SCHEDULE_TEMPLATE_MANAGE")} canOneDay={canCreate} canEditOneDay={canEdit} canRemoveOneDay={canRemove} writable={writable} onSaved={(week,message)=>{setWeekStart(week);setNotice(message);setFailure("");setPersonEdit(null);setTimeEdit(null);setRowEdit(null);}}/>}
   {!historical&&department==="ALL"&&allowed("SCHEDULE_TEMPLATE_MANAGE")&&<p className="responsibility-hint">Choose a department to add or edit its responsibilities.</p>}
   <section className="card responsibility-board" aria-label={historical?"Historical assignments":peopleView?"People schedule":"Responsibility schedule"}>

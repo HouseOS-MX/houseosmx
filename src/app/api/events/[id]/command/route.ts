@@ -27,7 +27,7 @@ export async function GET(_:Request,{params}:{params:Promise<{id:string}>}){try{
  const source=await getEventCommand(id);if(!source)return Response.json({error:'Event not found.'},{status:404});
  const {people,...command}=source;
  if(!(['EVENTS_VIEW','EVENT_EDIT','EVENT_PUBLISH','EVENT_PERFORMANCE_VIEW'] as const).some(p=>hasPermission(auth.profile,p))&&!isAssignedEventLead(auth.user,command.event,people))return Response.json({error:'Event access required.'},{status:403});
- return Response.json({ok:true,...command,canEditDebrief:Boolean(command.plan&&canEditEventDebrief(auth.profile,auth.user,command.event,command.plan,people,PROPERTY_ID)),debriefPeople:people.map(({id,name,primaryFunction,active})=>({id,name,primaryFunction,active,functions:[],phone:''}))},{headers:{'cache-control':'no-store'}});
+ return Response.json({ok:true,...command,canExecuteAssignedActions:hasPermission(auth.profile,'EVENT_CHECKLIST_EXECUTE')&&isAssignedEventLead(auth.user,command.event,people),canEditDebrief:Boolean(command.plan&&canEditEventDebrief(auth.profile,auth.user,command.event,command.plan,people,PROPERTY_ID)),debriefPeople:people.map(({id,name,primaryFunction,active})=>({id,name,primaryFunction,active,functions:[],phone:''}))},{headers:{'cache-control':'no-store'}});
 }catch(error){return providerUnavailableResponse(error);}}
 async function patchHandler(request:Request,{params}:{params:Promise<{id:string}>}){try{
  const auth=await access();if('response' in auth)return auth.response;
