@@ -9,6 +9,7 @@ import {occurrenceId,recurrenceError,recurringEventFromStandard,recurringPlanFro
 import {scheduleTemplateDenial} from './schedule-template-authorization';
 import {scheduleResponsibilityDenial} from './schedule-responsibility-authorization';
 import {explicitPersonForAuthUser} from '@/domain/person-auth-binding';
+import {maintenanceCanSubmit} from '@/domain/maintenance-assignment';
 import {scheduleCoverageForWeek,schedulePropertyId,templateEqual,type ScheduleTemplateWeek} from '@/domain/schedule-templates';
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
@@ -36,7 +37,15 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
    if(changedRows.some(([,value])=>!["DRAFT","IN_REVIEW","PUBLISHED","ARCHIVED"].includes(String(object(value).status))))return"Invalid schedule publication status.";
    continue;
   }
-  const permission=collectionPolicy[key];if(!permission)return`Tools field ${key} has no client mutation authority.`;const error=need(permission);if(error)return error;
+  const permission=collectionPolicy[key];if(!permission)return`Tools field ${key} has no client mutation authority.`;
+  const special=['scheduleAssignments','trainingPrograms','trainingProgress','calendarEvents','eventPlans'].includes(key);
+  if(!special){const error=need(permission);if(error)return error;}
+  if(key==='trainingProgress'&&!(['TRAINING_COMPLETE','TRAINING_ASSIGN','TRAINING_COMPETENCY_VERIFY','TRAINING_CERTIFY'] as const).some(p=>hasPermission(profile,p)))return 'Training progress authority required.';
+  if(key==='trainingPrograms'){
+   const previous=Array.isArray(old[key])?(old[key] as unknown[]).map(object):[],submitted=Array.isArray(next[key])?(next[key] as unknown[]).map(object):[];
+   if(previous.some(row=>!submitted.some(nextRow=>nextRow.id===row.id))){const denied=need('TRAINING_EDIT');if(denied)return denied;}
+   for(const row of submitted){const prior=previous.find(prior=>prior.id===row.id);if(equal(prior,row))continue;const denied=need(prior||!hasPermission(profile,'TRAINING_CREATE')?'TRAINING_EDIT':'TRAINING_CREATE');if(denied)return denied;}
+  }
   if(!Array.isArray(next[key]))return`Invalid Tools collection: ${key}.`;
   const prior=Array.isArray(old[key])?(old[key] as unknown[]).map(object):[],rows=(next[key] as unknown[]).map(object),ids=rows.map(row=>key==="trainingProgress"&&[row.personId,row.programId,row.moduleId].every(v=>typeof v==="string"&&v)?`${row.personId}:${row.programId}:${row.moduleId}`:row.id);
   if(key!=="retiredUserCodes"&&(ids.some(id=>typeof id!=="string"||!id)||new Set(ids).size!==ids.length))return`Invalid or duplicate IDs in ${key}.`;
@@ -70,6 +79,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
    for(const row of rows){const invalid=recurrenceError(row as never);if(invalid)return invalid;const standard=standards.find(item=>item.id===row.activityStandardId&&item.version===row.activityStandardVersion&&item.status==="PUBLISHED");if(!standard||object(standard.activityDefinition).activityKey!==row.activityKey)return"Recurring Activities must pin an available published version of the same Activity Standard.";}
   }
   if(key==="scheduleAssignments"){
+   for(const row of rows){const previous=prior.find(p=>p.id===row.id);if(!previous)continue;const fields=Object.keys({...previous,...row}).filter(field=>!equal(previous[field],row[field]));if(fields.some(field=>!['personId','person','personName','humanAttribution'].includes(field))){const error=need('SHIFT_EDIT');if(error)return error;}}
    const scheduleRows=rows as unknown as ScheduleAssignment[],people=(Array.isArray(next.people)?next.people:[]) as RosterPerson[];
    for(const row of scheduleRows){if(equal(prior.find(value=>value.id===row.id),row))continue;const week=weekStartForDate(String(row.date||"")),invalid=validateScheduleCandidate(scheduleRows,people,week,row);if(invalid.length)return`Schedule integrity: ${invalid[0].message}`;}
    if(rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("SCHEDULE_PUBLISH");if(no)return no;}
@@ -78,7 +88,9 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
    if(prior.some(row=>!rows.some(p=>p.id===row.id))){const no=need("SHIFT_DELETE");if(no)return no;}
    if(rows.some(row=>{const p=prior.find(p=>p.id===row.id);return !p||["personId","person","personName"].some(field=>!equal(p[field],row[field]));})){const no=need("SHIFT_ASSIGN");if(no)return no;}
   }
+  if(key==='eventPlans'){const denied=need('EVENT_EDIT');if(denied)return denied;}
   if(["calendarEvents","eventPlans"].includes(key)&&rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("EVENT_PUBLISH");if(no)return no;}
+  if(['calendarEvents','eventPlans'].includes(key))for(const row of rows){const previous=prior.find(p=>p.id===row.id);if(equal(previous,row))continue;const denied=need(key==='eventPlans'||previous?'EVENT_EDIT':'EVENT_CREATE');if(denied)return denied;}
   if(key==='eventPlans')for(const row of rows){const priorRow=prior.find(p=>p.id===row.id);if(equal(priorRow,row))continue;try{const plan=row as unknown as EventPlan,previous=priorRow as unknown as EventPlan|undefined;const inherited=canonicalRecurringPlan(old,next,plan,previous)||canonicalAppliedStandardPlan(old,next,plan,previous);const invalid=executionPlanError(plan,inherited||previous)||averageGuestSpendOccurrenceDenial(plan,previous,next as unknown as ToolsState,undefined,old as unknown as ToolsState);if(invalid)return invalid;}catch{return 'Invalid event execution plan. Nothing was saved.';}}
   if(key==='standards')for(const row of rows){
    const previous=prior.find(item=>item.id===row.id);if(equal(previous,row))continue;
@@ -174,10 +186,11 @@ function maintenanceDenial(old:Record<string,unknown>,next:Record<string,unknown
   const fields=Object.keys({...p,...row}).filter(key=>!equal(p[key],row[key]));
   if((p.status==="VERIFIED"||p.status==="CLOSED")&&fields.some(key=>!["status","verification"].includes(key)))return"Verified maintenance evidence and outcome are immutable until an authorized reopen.";
   if(fields.some(key=>["assignedPersonId","assignedPersonName","requiredOutcome","assignmentDue","assignedAt","owner"].includes(key))){const no=need("MAINTENANCE_ASSIGN");if(no)return no;}
-  if(fields.includes("evidence")){const no=need("MAINTENANCE_EVIDENCE_ADD");if(no)return no;}
+  if(fields.includes("evidence")){const no=need("MAINTENANCE_EVIDENCE_ADD");if(no)return no;const evidence=row.evidence;if(!Array.isArray(evidence)||!Array.isArray(p.evidence)||p.evidence.some((entry,index)=>evidence[index]!==entry))return 'Existing Maintenance evidence cannot be erased or rewritten.';}
   if(fields.includes("defectImpact")){const no=need("MAINTENANCE_VERIFY");if(no)return no;return"Defect impact cannot be downgraded through a generic maintenance edit.";}
   if(fields.some(key=>!["status","verification","evidence","assignedPersonId","assignedPersonName","requiredOutcome","assignmentDue","assignedAt","owner"].includes(key))){const no=need("MAINTENANCE_UPDATE");if(no)return no;}
   if(fields.includes("verification")||fields.includes("status")){
+   if(row.status==='SUBMITTED'&&['ASSIGNED','DIAGNOSING'].includes(String(p.status))&&!maintenanceCanSubmit(p as unknown as import('@/domain/tools').MaintenanceTicket))return 'A named assignment, required outcome and due commitment are required before submission.';
    if(row.status==="VERIFIED"||row.status==="CLOSED"){
     const no=need("MAINTENANCE_VERIFY");if(no)return no;
     if(!((p.status==="SUBMITTED"&&row.status==="VERIFIED")||(p.status==="VERIFIED"&&row.status==="CLOSED")))return"Maintenance verification requires submitted work before verification and verification before closure.";
@@ -188,7 +201,7 @@ function maintenanceDenial(old:Record<string,unknown>,next:Record<string,unknown
     if(fields.includes("verification"))return"Verification text is server-guarded with the verification transition.";
     // A return from verified/closed work is a reopen, even when its target is SUBMITTED.
     // VERIFIED -> CLOSED stays in the verification/forward-closure branch above.
-    const no=need(p.status==="VERIFIED"||p.status==="CLOSED"?"MAINTENANCE_REOPEN":row.status==="SUBMITTED"?"MAINTENANCE_COMPLETE":"MAINTENANCE_UPDATE");if(no)return no;
+    const no=need(p.status==="VERIFIED"||p.status==="CLOSED"?"MAINTENANCE_REOPEN":row.status==="SUBMITTED"?"MAINTENANCE_COMPLETE":p.status==='ASSIGNED'&&row.status==='DIAGNOSING'?'MAINTENANCE_ACCEPT':"MAINTENANCE_UPDATE");if(no)return no;
    }
   }
  }

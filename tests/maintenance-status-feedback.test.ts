@@ -2,10 +2,11 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import React,{createElement} from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import MaintenancePage from '@/app/tools/maintenance/page';
-const fixture=vi.hoisted(()=>({setStatus:vi.fn(),ticket:{id:'ticket',title:'Synthetic',status:'VERIFIED',severity:'NORMAL',verification:'Observed repair',evidence:['Stored proof']}}));
+const fixture=vi.hoisted(()=>({profile:{permissions:'ALL',properties:['8335835769864192']},setStatus:vi.fn(),ticket:{id:'ticket',title:'Synthetic',assignedPersonId:'worker-person',status:'VERIFIED',severity:'NORMAL',verification:'Observed repair',evidence:['Stored proof']}}));
 vi.mock('@/components/PageHeader',()=>({PageHeader:()=>null}));
 vi.mock('@/components/ToolsNav',()=>({ToolsNav:()=>null}));
-vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{people:[],maintenanceTickets:[fixture.ticket]},setMaintenanceStatus:fixture.setStatus})}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'verifier',role:'Owner'},profile:fixture.profile})}));
+vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{people:[{id:'verifier-person',authUserId:'verifier',active:true,name:'Verifier',functions:[]}],maintenanceTickets:[fixture.ticket]},setMaintenanceStatus:fixture.setStatus})}));
 let renderer:ReactTestRenderer;
 const closeAction=()=>renderer.root.findAllByType('button').find(button=>button.children.join('')==='→ CLOSED')!;
 const text=()=>{

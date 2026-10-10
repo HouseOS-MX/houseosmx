@@ -1,0 +1,24 @@
+import React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {afterEach,expect,it,vi} from 'vitest';
+const fixture=vi.hoisted(()=>({plan:{id:'plan',eventId:'event',status:'PUBLISHED',intention:'Synthetic',dependencies:[],contingencies:[],contentCapture:[],closeConditions:[],notes:'',departmentWork:[{id:'action',task:'Prepare',department:'Bar',owner:'Lead',status:'OPEN'}]}}));
+vi.mock('next/navigation',()=>({useParams:()=>({id:'event'})}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'lead',role:'Bar',displayName:'Lead'},profile:{permissions:['EVENT_CHECKLIST_EXECUTE'],properties:['8335835769864192']}})}));
+vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{eventPlans:[fixture.plan],calendarEvents:[]},saveEventPlanConfirmed:vi.fn()})}));
+vi.mock('@/components/EventDaySheet',()=>({EventDaySheet:({onActionSave}:any)=><button onClick={()=>onActionSave('action',{status:'DONE',observation:'Prepared'})}>Execute assigned action</button>}));
+vi.mock('@/components/EventResultsPanel',()=>({EventResultsPanel:({plan,onChange,debriefEditable}:any)=><button disabled={!debriefEditable} onClick={()=>onChange({...plan,debrief:{worked:'Prepared',improve:'Earlier',surprised:'Attendance',nextChange:'Start earlier',improvementOwner:'',standardRevision:''}})}>Enter debrief</button>}));
+import EventCommandPage from '@/app/operations/events/[id]/page';
+afterEach(()=>vi.unstubAllGlobals());
+it('uses the newly saved canonical execution revision for a subsequent assigned-lead debrief save',async()=>{
+ vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+ let canonical:any=structuredClone(fixture.plan);const event={id:'event',title:'Synthetic',type:'EVENT',date:'2026-10-09',start:'19:00',end:'22:00',location:'Bar',owner:'Lead',status:'PUBLISHED',guestFacing:false};
+ const payload=()=>({ok:true,event,plan:canonical,canEditDebrief:true,canExecuteAssignedActions:true,debriefPeople:[],approvedActions:fixture.plan.departmentWork,requirements:null,requirementsState:'UNAVAILABLE',requirementCounts:null,marketing:[],history:[],planPublished:true});
+ const requests:any[]=[];
+ vi.stubGlobal('fetch',async(url:string,options?:RequestInit)=>{if(!options?.method)return Response.json(payload());const body=JSON.parse(options.body as string);requests.push({url,body});if(url.endsWith('/execution')){canonical={...canonical,departmentWork:[{...canonical.departmentWork[0],status:'DONE',observation:'Prepared'}],humanAttribution:{updated:{actorUserId:'lead'}}};return Response.json({ok:true,plan:canonical});}expect(body.expectedPlan).toEqual(canonical);canonical={...canonical,debrief:body.debrief};return Response.json({ok:true,plan:canonical});});
+ let renderer!:ReactTestRenderer;await act(async()=>{renderer=create(<EventCommandPage/>)});
+ const button=(label:string)=>renderer.root.findAllByType('button').find(node=>node.children.join('')===label)!;
+ await act(async()=>button('Execute assigned action').props.onClick());
+ await act(async()=>button('Enter debrief').props.onClick());
+ await act(async()=>button('Save event debrief').props.onClick());
+ expect(requests.map(row=>row.url)).toEqual(['/api/events/event/execution','/api/events/event/command']);expect(canonical.debrief.worked).toBe('Prepared');expect(JSON.stringify(renderer.toJSON())).toContain('Debrief saved.');await act(async()=>renderer.unmount());
+});

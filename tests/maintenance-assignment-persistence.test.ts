@@ -3,7 +3,7 @@ import React,{createElement} from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {ToolsRuntimeProvider,useToolsRuntime} from '@/components/ToolsRuntime';
 const mocks=vi.hoisted(()=>({commit:vi.fn()}));
-vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{permissions:'ALL'}})}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-actor',displayName:'Synthetic',role:'Owner'},profile:{properties:['8335835769864192'],permissions:'ALL'}})}));
 vi.mock('@/lib/use-shared-state',()=>({useSharedState:(_:string,seed:object)=>({state:{...seed,people:[{id:'person',name:'Synthetic Person',active:true}],maintenanceTickets:[{id:'ticket',status:'DIAGNOSING',evidence:[]}]},sync:{status:'SYNCED'},commit:mocks.commit})}));
 let runtime:ReturnType<typeof useToolsRuntime>,renderer:ReactTestRenderer;
 function Probe(){runtime=useToolsRuntime();return null;}

@@ -13,7 +13,7 @@ const seedState={
  people:[{id:"person-cassius",name:"Cassius",active:true,functions:["Front Desk" as const],primaryFunction:"Front Desk" as const}],calendarEvents:[],activityRecurrenceSeries:[],eventPlans:[],marketingItems:[],checklists:[],standards:[],trainingPrograms:[],trainingProgress:[],messageTemplates:[],maintenanceTickets:[],exportHistory:[]
 } satisfies ToolsState;
 
-vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:{permissions:"ALL"}})}));
+vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({user:{id:'synthetic-actor',displayName:'Synthetic',role:'Owner'},profile:{properties:['8335835769864192'],permissions:"ALL"}})}));
 vi.mock("@/lib/use-shared-state",()=>({useSharedState:()=>({state:seedState,sync:{status:"SYNCED"},commit:mocks.commit})}));
 let runtime:ReturnType<typeof useToolsRuntime>,renderer:ReactTestRenderer;
 function Probe(){runtime=useToolsRuntime();return null;}

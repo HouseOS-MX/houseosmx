@@ -237,7 +237,7 @@ export interface TrainingModule{
 export interface TrainingProgram extends HumanAttributed{
   id:string; title:string; audience:string; status:ToolStatus; owner:string; modules:TrainingModule[];
 }
-export type TrainingProgressStatus="NOT_STARTED"|"IN_PROGRESS"|"OBSERVED"|"CERTIFIED";
+export type TrainingProgressStatus="NOT_STARTED"|"IN_PROGRESS"|"COMPLETED"|"OBSERVED"|"CERTIFIED";
 export interface TrainingProgress extends HumanAttributed{
   id:string; personId:string; programId:string; moduleId:string; status:TrainingProgressStatus; completedAt?:string; verifiedBy?:string;
 }

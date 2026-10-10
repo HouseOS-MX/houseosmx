@@ -1,0 +1,39 @@
+import {authorizeDataAccess} from '@/server/data-access';
+import {isAssignedEventLead} from '@/domain/event-debrief-access';
+import {getSharedDocument,saveSharedDocument} from '@/server/house-store';
+import {withHumanAttribution} from '@/server/human-attribution-context';
+import {providerUnavailableResponse} from '@/server/provider-errors';
+import type {EventDepartmentWork,ToolsState} from '@/domain/tools';
+export const runtime='nodejs';
+const error=(status:number,message:string)=>Response.json({ok:false,error:message},{status,headers:{'cache-control':'no-store'}});
+
+/** Assigned Event Lead execution only; never Event authoring, Results or Debrief. */
+async function patch(request:Request,{params}:{params:Promise<{id:string}>}){try{
+ const access=await authorizeDataAccess(['EVENT_CHECKLIST_EXECUTE']);if('response' in access)return access.response;
+ const {id}=await params,body=await request.json().catch(()=>null);
+ if(!body||!body.expectedAction||typeof body.actionId!=='string'||!body.patch||typeof body.patch!=='object'||Array.isArray(body.patch)||Object.keys(body).some(key=>!['actionId','expectedAction','patch'].includes(key)))return error(400,'An existing action and its original canonical state are required.');
+ const patch=body.patch as Partial<EventDepartmentWork>;
+ if(Object.keys(patch).some(key=>!['status','observation','blockedReason'].includes(key))||patch.status!==undefined&&!['OPEN','DONE','BLOCKED'].includes(patch.status)||['observation','blockedReason'].some(key=>patch[key as keyof typeof patch]!==undefined&&typeof patch[key as keyof typeof patch]!=='string'))return error(400,'Only execution status, observation and blocked reason may be updated.');
+ for(let attempt=0;attempt<3;attempt++){
+  const document=await getSharedDocument('tools'),state=document?.state as ToolsState|undefined;
+  const events=state?.calendarEvents.filter(event=>event.id===id)||[],plans=state?.eventPlans.filter(plan=>plan.eventId===id)||[];
+  if(!document||events.length!==1||plans.length!==1)return error(404,'A unique canonical event and plan are required.');
+  const event=events[0],plan=plans[0];
+  if(!isAssignedEventLead(access.user,event,state!.people))return error(403,'Only this event\'s explicitly assigned Event Lead may execute this action. Display owners do not grant access.');
+  if(event.briefArchive||event.status==='ARCHIVED'||plan.status==='ARCHIVED')return error(409,'Archived event execution is preserved.');
+  const actions=plan.departmentWork?.filter(action=>action.id===body.actionId)||[];
+  if(actions.length!==1)return error(404,'A unique canonical execution action is required.');
+  const action=actions[0];if(JSON.stringify(action)!==JSON.stringify(body.expectedAction))return error(409,'This action changed elsewhere. Refresh and review before saving.');
+  const nextAction={...action,...patch,observation:patch.observation?.trim()??action.observation,blockedReason:patch.blockedReason?.trim()??action.blockedReason};
+  if(nextAction.status==='BLOCKED'&&!nextAction.blockedReason?.trim())return error(400,'Blocked actions require a reason.');
+  if(nextAction.observation!==action.observation){nextAction.observedAt=new Date().toISOString();nextAction.observedBy=access.user.displayName;}
+  const nextPlan={...plan,departmentWork:plan.departmentWork!.map(row=>row.id===action.id?nextAction:row)};
+  const result=await saveSharedDocument('tools',{...state,eventPlans:state!.eventPlans.map(row=>row.id===plan.id?nextPlan:row)},document.revision,access.user.displayName);
+  if(!result.ok)continue;
+  const persisted=(result.document.state as ToolsState).eventPlans.find(row=>row.id===plan.id);
+  if(!persisted)throw new Error('Canonical storage returned no saved execution plan.');
+  return Response.json({ok:true,plan:persisted},{headers:{'cache-control':'no-store'}});
+ }
+ return error(409,'Tools changed during execution save. Refresh and retry explicitly.');
+}catch(reason){return providerUnavailableResponse(reason);}}
+export const PATCH=withHumanAttribution(patch);

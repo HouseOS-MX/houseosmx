@@ -80,7 +80,9 @@ it("named old assignments cannot become department columns and no unbacked excep
  mocks.rows=[{id:"bar",date:"2026-10-02",function:"Bar",position:"Evening bar",person:"Bar Worker",personId:"bar",start:"18:00",end:"23:00",location:"Apapacho",status:"DRAFT"}];
  await act(async()=>view.update(createElement(SchedulePage)));
  expect(view.root.findAllByProps({scope:"colgroup"}).map(text)).toEqual(["Front Desk"]);
- expect(text(view.root)).not.toMatch(/Evening bar|Exception responsibility|Add responsibility|Smoothie/);
+ expect(text(view.root)).not.toMatch(/Exception responsibility|Add responsibility|Smoothie/);
+ expect(text(view.root.findByProps({'aria-label':'Other saved assignments'}))).toContain('Evening bar');
+ expect(view.root.findByProps({'aria-label':'Other saved assignments'}).findAllByType('button')).toHaveLength(0);
 });
 it("uses the same renderer and immediate assignment command for a supplied department definition, respecting its recurrence",async()=>{
  // Local renderer fixture only: no new operating definition is added to Production configuration.
