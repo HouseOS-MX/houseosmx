@@ -118,12 +118,16 @@ export async function getSharedDocument(scope:string):Promise<SharedDocument|nul
  const {ensureCurrentOperatingDay}=await import("@/server/operating-day-store");
  return(await ensureCurrentOperatingDay(undefined,document)).document;
 }
-export async function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string){
+export async function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string,preserveCanonicalRecords?:(before:unknown,submitted:unknown,attributed:unknown)=>unknown){
  if(humanWriteScope(scope)){
   const current=await getSharedDocumentRaw(scope);
   if((current?.revision||0)!==expectedRevision)return{ok:false as const,current};
   const actor=isSystemAuthor(updatedBy)?undefined:await currentHumanAttribution();
+  const submitted=state;
   state=actor?attributeHumanWrite(scope,current?.state,state,actor):preserveHumanAttribution(current?.state,state);
+  // A reviewed domain writer can retain untouched canonical records exactly,
+  // after server-owned attribution and before the same revision-checked CAS.
+  if(preserveCanonicalRecords)state=preserveCanonicalRecords(current?.state,submitted,state);
   if(scope.startsWith('housekeeping-')||scope.startsWith('frontdesk-closing-'))state=await(await import('./evidence-attribution')).hydrateEvidenceUploaders(scope,state);
  }
  if(!remoteConfig())return sqlite.saveSharedDocument(scope,state,expectedRevision,updatedBy);const result=await remoteRequest<{ok:boolean;current?:SharedDocument|null;document?:SharedDocument}>("rpc/houseos_save_shared_document",{method:"POST",body:JSON.stringify({p_scope:scope,p_state:state,p_expected_revision:expectedRevision,p_updated_by:updatedBy})});if(!result.ok)return{ok:false as const,current:result.current??null};if(!result.document)throw new Error("Managed database returned no shared document.");return{ok:true as const,document:projectSharedDocument(scope,result.document)!};}

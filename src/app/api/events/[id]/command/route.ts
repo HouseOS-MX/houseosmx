@@ -6,6 +6,7 @@ import {getEventCommand} from "@/server/event-command";
 import {hasPermission,hasPropertyAccess,type AccessProfile} from '@/config/access/permissions';
 import {canEditEventDebrief,isAssignedEventLead} from '@/domain/event-debrief-access';
 import {saveEventDebrief} from '@/server/event-debrief-save';
+import {saveEventResults} from '@/server/event-results-save';
 import {providerUnavailableResponse} from '@/server/provider-errors';
 import type {ToolsState} from '@/domain/tools';
 export const runtime="nodejs";export const dynamic="force-dynamic";
@@ -32,6 +33,7 @@ export async function GET(_:Request,{params}:{params:Promise<{id:string}>}){try{
 async function patchHandler(request:Request,{params}:{params:Promise<{id:string}>}){try{
  const auth=await access();if('response' in auth)return auth.response;
  const {id}=await params;let body:unknown;try{body=await request.json()}catch{return Response.json({error:'Invalid debrief request.'},{status:400})}
+ if(body&&typeof body==='object'&&!Array.isArray(body)&&'results' in body)return await saveEventResults(id,body,auth.user,auth.profile);
  return await saveEventDebrief(id,body,auth.user,auth.profile,PROPERTY_ID);
 }catch(error){return providerUnavailableResponse(error);}}
 

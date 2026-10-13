@@ -50,6 +50,13 @@ export function executionPlanError(plan:EventPlan,previous?:EventPlan):string|nu
   if(!prior||planningDefinition(prior)!==planningDefinition(measure))return 'Define the target scope, revenue basis and population before saving this target.';
  }
  for(const measure of measures){const invalid=averageGuestSpendDefinitionError(measure),prior=previous?.successMeasures?.find(row=>row.id===measure.id);if(invalid&&(!prior||planningDefinition(prior)!==planningDefinition(measure)))return invalid;}
+ return eventResultsError(plan);
+}
+/** Results validation is independent of unrelated action and planning validation. */
+export function eventResultsError(plan:Pick<EventPlan,'performance'|'successMeasures'>):string|null{
+ const measures=plan.successMeasures||[];
+ if(measures.some(m=>m.actual!==undefined&&!Number.isFinite(m.actual)))return 'Success measures need a name and finite values, or leave unknown values blank.';
+ if(measures.some(m=>m.actualVerification&&!eventActualVerifications.includes(m.actualVerification)))return 'Invalid manual actual verification state.';
  const facts=Object.entries(plan.performance?.facts||{}) as [EventPerformanceFactKey,EventActualFact][];
  if(facts.some(([key,fact])=>!eventFactKeys.has(key)||!eventActualVerifications.includes(fact.verification)))return 'Invalid occurrence fact.';
  if(facts.some(([,fact])=>fact.value!==undefined&&!Number.isFinite(fact.value)))return 'Occurrence facts need finite values, or leave unknown values blank.';

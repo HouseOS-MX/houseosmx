@@ -7,7 +7,7 @@ import {getSharedDocument,saveSharedDocument,type StoredUser} from '@/server/hou
 
 const record=(value:unknown):Record<string,unknown>|null=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null;
 const textFields=['worked','improve','surprised','nextChange','improvementOwner','standardRevision'] as const;
-function validDebrief(value:unknown):value is EventDebrief{
+export function validDebrief(value:unknown):value is EventDebrief{
  const row=record(value);if(!row)return false;
  return textFields.every(key=>typeof row[key]==='string')&&
   (row.improvementOwnerId===undefined||typeof row.improvementOwnerId==='string')&&
