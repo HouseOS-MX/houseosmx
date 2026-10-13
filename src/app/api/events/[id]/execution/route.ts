@@ -1,5 +1,6 @@
 import {authorizeDataAccess} from '@/server/data-access';
 import {isAssignedEventLead} from '@/domain/event-debrief-access';
+import {hasPermission} from '@/config/access/permissions';
 import {getSharedDocument,saveSharedDocument} from '@/server/house-store';
 import {withHumanAttribution} from '@/server/human-attribution-context';
 import {providerUnavailableResponse} from '@/server/provider-errors';
@@ -7,9 +8,9 @@ import type {EventDepartmentWork,ToolsState} from '@/domain/tools';
 export const runtime='nodejs';
 const error=(status:number,message:string)=>Response.json({ok:false,error:message},{status,headers:{'cache-control':'no-store'}});
 
-/** Assigned Event Lead execution only; never Event authoring, Results or Debrief. */
+/** Execution only: existing planner authority or an explicitly assigned Event Lead. */
 async function patch(request:Request,{params}:{params:Promise<{id:string}>}){try{
- const access=await authorizeDataAccess(['EVENT_CHECKLIST_EXECUTE']);if('response' in access)return access.response;
+ const access=await authorizeDataAccess(['EVENT_EDIT','EVENT_CHECKLIST_EXECUTE']);if('response' in access)return access.response;
  const {id}=await params,body=await request.json().catch(()=>null);
  if(!body||!body.expectedAction||typeof body.actionId!=='string'||!body.patch||typeof body.patch!=='object'||Array.isArray(body.patch)||Object.keys(body).some(key=>!['actionId','expectedAction','patch'].includes(key)))return error(400,'An existing action and its original canonical state are required.');
  const patch=body.patch as Partial<EventDepartmentWork>;
@@ -19,7 +20,9 @@ async function patch(request:Request,{params}:{params:Promise<{id:string}>}){try
   const events=state?.calendarEvents.filter(event=>event.id===id)||[],plans=state?.eventPlans.filter(plan=>plan.eventId===id)||[];
   if(!document||events.length!==1||plans.length!==1)return error(404,'A unique canonical event and plan are required.');
   const event=events[0],plan=plans[0];
-  if(!isAssignedEventLead(access.user,event,state!.people))return error(403,'Only this event\'s explicitly assigned Event Lead may execute this action. Display owners do not grant access.');
+  const planner=hasPermission(access.profile,'EVENT_EDIT')&&(plan.status!=='PUBLISHED'||hasPermission(access.profile,'EVENT_PUBLISH'));
+  const assignedLead=hasPermission(access.profile,'EVENT_CHECKLIST_EXECUTE')&&isAssignedEventLead(access.user,event,state!.people);
+  if(!planner&&!assignedLead)return error(403,'Execution requires existing Event planning authority or this event\'s explicitly assigned Event Lead with checklist permission. Display owners do not grant access.');
   if(event.briefArchive||event.status==='ARCHIVED'||plan.status==='ARCHIVED')return error(409,'Archived event execution is preserved.');
   const actions=plan.departmentWork?.filter(action=>action.id===body.actionId)||[];
   if(actions.length!==1)return error(404,'A unique canonical execution action is required.');
