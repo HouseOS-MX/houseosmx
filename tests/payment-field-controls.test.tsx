@@ -23,7 +23,7 @@ const scheduled=():PaymentRecord=>({...approved(),status:'SCHEDULED',scheduledPa
 const state=(payment:PaymentRecord)=>({payments:[payment],paymentBudgets:[budget],tasks:[{id:'protected'}],cashRequests:[{id:'cash'}],auditTrail:[]});
 const command=(p:PaymentRecord,action:string,extra:Record<string,unknown>={})=>({action,paymentId:p.id,expectedStatus:p.status,...extra});
 const act=(p:PaymentRecord,action:string,extra:Record<string,unknown>={},actorId='approver-user')=>applyPaymentAction(state(p),command(p,action,extra),profile,'Same display name',actorId,{propertyId,isOwner:false});
-const settlement={paidAmount:90,paidDate:'2026-10-06',reference:'',note:''};
+const settlement={paidAmount:100,paidDate:'2026-10-06',reference:'',note:''};
 const actions={busy:false,classify:vi.fn(async()=>true),approve:vi.fn(async()=>true),schedule:vi.fn(async()=>true),recordPayment:vi.fn(async()=>true)};
 const ui=(payment:PaymentRecord,actorId='approver-user')=>renderToStaticMarkup(<PaymentBudgetReview payment={payment} payments={[payment]} budgets={[budget]} propertyId={propertyId} authority={paymentAuthority(profile)} actorId={actorId} actions={actions}/>);
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date('2026-10-06T16:00:00Z'));});
@@ -50,9 +50,9 @@ describe('Michael field payment controls apply only to new transitions',()=>{
   const p={...row(),category:undefined},s=state(p),before=structuredClone(s);
   expect(()=>applyPaymentAction(s,command(p,'CLASSIFY',{category,bucket:'invalid',period}),profile,'Actor')).toThrow();expect(s).toEqual(before);
  });
- it('6 requester cannot approve their own request, including Owner exception',()=>{
+ it('6 requester cannot approve their own request, including trusted Owner context',()=>{
   const p=row('REVIEWED');expect(()=>act(p,'APPROVE',{period},'requester-user')).toThrow(/own payment/);
-  expect(()=>applyPaymentAction({...state(p),paymentBudgets:[]},command(p,'APPROVE',{period,exceptionConfirmed:true,exceptionReason:'Owner decision'}),profile,'Owner','requester-user',{propertyId,isOwner:true})).toThrow(/own payment/);
+  expect(()=>applyPaymentAction({...state(p),paymentBudgets:[]},command(p,'APPROVE',{period}),profile,'Owner','requester-user',{propertyId,isOwner:true})).toThrow(/own payment/);
  });
  it('7 role/profile/name switching cannot bypass the immutable session-user ID',()=>{
   const p=row('REVIEWED');for(const label of ['Owner','Executive','Different Name']){
@@ -69,21 +69,14 @@ describe('Michael field payment controls apply only to new transitions',()=>{
   const p={...row('REVIEWED'),requester:undefined,history:[{id:'h',action:'CREATE' as const,to:'REQUESTED' as const,at:'2026-09-01',actor:{id:'original-requester',name:'Old'},policyVersion:'old',evidenceIds:[]}]};
   expect(paymentRequesterId(p)).toBe('original-requester');expect(act(p,'APPROVE',{period}).payment.requester).toBeUndefined();
  });
- it('9 APPROVED cannot be paid directly or advanced by compatibility scheduling',()=>{
-  expect(()=>act(approved(),'RECORD_PAYMENT',settlement)).toThrow(/SCHEDULED/);
-  expect(()=>act(approved(),'ADVANCE')).toThrow(/scheduled payment date/);
-  expect(ui(approved())).toContain('Schedule payment');expect(ui(approved())).not.toContain('Record paid');
- });
+ it('9 APPROVED can be recorded paid directly but compatibility advance cannot record payment',()=>{expect(act(approved(),'RECORD_PAYMENT',{...settlement,reference:'Inline proof'}).payment.status).toBe('PAID');expect(()=>act(approved(),'ADVANCE')).toThrow(/Schedule payment/);});
  it.each([undefined,'','2026-02-30','2026-13-01','Today','2026-10-06T16:00:00Z'])('10 rejects missing/non-calendar scheduled date %s',date=>expect(()=>act(approved(),'SCHEDULE',{scheduledPaymentDate:date})).toThrow(/valid scheduled/));
  it('11–13 scheduling persists its own date, actor and timestamp through JSON readback without changing due',()=>{
   const r=act(approved(),'SCHEDULE',{scheduledPaymentDate:'2026-10-19'}),restored=JSON.parse(JSON.stringify(r.state)).payments[0];
   expect(restored).toMatchObject({status:'SCHEDULED',due:'2026-10-20',scheduledPaymentDate:'2026-10-19',scheduledAt:'2026-10-06T16:00:00.000Z',scheduledBy:{id:'approver-user'}});
   expect(restored.history.at(-1)).toMatchObject({action:'SCHEDULE',from:'APPROVED',to:'SCHEDULED',scheduledPaymentDate:'2026-10-19'});expect(ui(restored)).toContain('2026-10-19');
  });
- it('14 no evidence blocks PAID, even if proof is supplied only during the payment call',()=>{
-  expect(()=>act(scheduled(),'RECORD_PAYMENT',{...settlement,reference:'New reference'})).toThrow(/supporting/);
-  expect(ui(scheduled())).toContain('disabled="">Record paid');
- });
+ it('14 valid evidence may be saved atomically with actual payment',()=>{expect(()=>act(scheduled(),'RECORD_PAYMENT',settlement)).toThrow(/supporting/);expect(act(scheduled(),'RECORD_PAYMENT',{...settlement,reference:'New reference'}).payment.status).toBe('PAID');});
  it.each(['INVOICE','RECEIPT','PAYMENT_PROOF','OTHER'] as const)('15 allows PAID with existing valid %s reference',kind=>expect(act({...scheduled(),evidence:[{...evidence,kind}]},'RECORD_PAYMENT',settlement).payment.status).toBe('PAID'));
  it.each([{}, {...evidence,reference:' '},{...evidence,kind:'FAKE'},{...evidence,provenance:'UPLOADED_FILE'},{...evidence,actor:{id:'',name:'Unknown'}},{...evidence,recordedAt:'unknown'}])('rejects invalid evidence without claiming a file upload %j',record=>{
   expect(validPaymentEvidence(record)).toBe(false);expect(()=>act({...scheduled(),evidence:[record as PaymentEvidence]},'RECORD_PAYMENT',settlement)).toThrow(/supporting/);
@@ -106,14 +99,10 @@ describe('Michael field payment controls apply only to new transitions',()=>{
   const rows=['REVIEWED','APPROVED','PAID','VERIFIED'].map(status=>({...row(status as PaymentRecord['status']),category:undefined,budgetBucket:undefined,allocationMonth:undefined,requester:undefined})),before=structuredClone(rows);
   paymentReport(rows,{period:'ALL',basis:'PAID',status:'ALL',category:''},'2026-10-06');for(const p of rows)ui(p);expect(rows).toEqual(before);
  });
- it('20–21 missing budgets still require an explicit Owner exception by a different user',()=>{
-  const p=row('REVIEWED'),s={...state(p),paymentBudgets:[]},body=command(p,'APPROVE',{period,exceptionConfirmed:true,exceptionReason:'One current approval'});
-  expect(()=>applyPaymentAction(s,body,profile,'Manager','approver-user',{propertyId,isOwner:false})).toThrow(/Owner/);
-  expect(applyPaymentAction(s,body,profile,'Owner','approver-user',{propertyId,isOwner:true}).payment.approval?.exception?.authority).toBe('OWNER');
- });
+ it('20–21 ordinary different-user approval needs no budget exception',()=>{const p=row('REVIEWED'),s={...state(p),paymentBudgets:[]},body=command(p,'APPROVE',{period});const result=applyPaymentAction(s,body,profile,'Manager','approver-user',{propertyId,isOwner:false});expect(result.payment.status).toBe('APPROVED');expect(result.payment.approval?.exception).toBeUndefined();expect(result.payment.approval?.position).toBeUndefined();});
  it('22 reports reconcile paid amount and preserve original requested amount',()=>{
   const p=act({...scheduled(),evidence:[evidence]},'RECORD_PAYMENT',settlement).payment;
-  expect(paymentReport([p],{period:'ALL',basis:'PAID',status:'ALL',category:''},'2026-10-06')).toMatchObject({requestsTotal:100,recordedPaidTotal:90,unpaidTotal:0});
+  expect(paymentReport([p],{period:'ALL',basis:'PAID',status:'ALL',category:''},'2026-10-06')).toMatchObject({requestsTotal:100,recordedPaidTotal:100,unpaidTotal:0});
  });
  it('23 payment transitions preserve cash workflow and every unrelated canonical value',()=>{
   const p={...scheduled(),evidence:[evidence]},s=state(p),r=applyPaymentAction(s,command(p,'RECORD_PAYMENT',settlement),profile,'Actor');const canonical=r.state as Record<string,unknown>;expect(canonical.cashRequests).toEqual(s.cashRequests);expect(canonical.tasks).toEqual(s.tasks);

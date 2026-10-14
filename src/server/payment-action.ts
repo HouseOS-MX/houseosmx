@@ -4,7 +4,7 @@ import {hasPermission,hasPropertyAccess,type AccessProfile} from '@/config/acces
 import type {ExpenseCategory,PaymentRecord} from '@/domain/types';
 import {paymentPolicy,paymentPolicyError,paymentTransitionPolicy,paymentReviewError,paymentRequesterId,validPaymentEvidence,type PaymentActor,type PaymentEvidence,type PaymentHistoryEntry} from '@/domain/payment-governance';
 import {paymentAuthority} from '@/domain/payment-authority';
-import {paymentBudgetPosition,paymentBelongsTo,sameExpenseCategory,validMoney,validBudgetPeriod,validPaymentBucket,fixedBudgetBucket,bucketClassificationError,requiresOwnerException,defaultAllocationMonth,type PaymentBudget} from '@/domain/payment-budget';
+import {paymentBelongsTo,sameExpenseCategory,validMoney,validBudgetPeriod,validPaymentBucket,fixedBudgetBucket,bucketClassificationError,defaultAllocationMonth,type PaymentBudget} from '@/domain/payment-budget';
 import {financialCalendarDate} from '@/domain/payment-reporting';
 export {paymentStages} from '@/domain/payment-governance';
 export class PaymentActionError extends Error {constructor(message:string,public status:number){super(message)}}
@@ -45,9 +45,9 @@ export function applyPaymentBudgetAction(state:Record<string,unknown>,body:Recor
 export function applyPaymentAction(state:Record<string,unknown>,body:Record<string,unknown>,profile:AccessProfile,actorName:string,actorId=profile.id,context:PaymentContext={propertyId:'8335835769864192',isOwner:false}){
  authorizePaymentAction(body.action,profile,context);
  if(!Array.isArray(state.payments))throw new PaymentActionError('Canonical payments are unavailable. Nothing was saved.',409);
- const payments=state.payments as PaymentRecord[],budgets=paymentBudgets(state),now=new Date().toISOString(),actor:PaymentActor={id:actorId,name:actorName};
+ const payments=state.payments as PaymentRecord[],now=new Date().toISOString(),actor:PaymentActor={id:actorId,name:actorName};
  const auditTrail=(record:Record<string,unknown>)=>[record,...(Array.isArray(state.auditTrail)?state.auditTrail:[])].slice(0,250);
- let payment:PaymentRecord,previous:PaymentRecord['status']|undefined;
+ let payment:PaymentRecord,previous:PaymentRecord['status']|undefined,reviewEntry:PaymentHistoryEntry|undefined;
  if(body.action==='CREATE'){
   if(body.category!==undefined)throw new PaymentActionError('Expense classification belongs to Money Control review. Submit the request without a category.',403);
   rejectFields(body,['action','expectedRevision','vendor','purpose','amount','due']);
@@ -58,43 +58,36 @@ export function applyPaymentAction(state:Record<string,unknown>,body:Record<stri
   if(!current||current.status!==body.expectedStatus||!paymentBelongsTo(current,context.propertyId,context.propertyId))throw new PaymentActionError('Payment changed or belongs to another property. Refresh before retrying.',409);
   previous=current.status;
   if(body.action==='APPROVE'){
-   rejectFields(body,['action','expectedRevision','paymentId','expectedStatus','period','exceptionConfirmed','exceptionReason','bucket','category','legacyAllocationReason']);
-   const legacyAllocation=['APPROVED','SCHEDULED'].includes(current.status)&&!current.approval;
-   if(legacyAllocation&&!paymentAuthority(profile,context.isOwner).ownerException)throw new PaymentActionError('Owner authority is required to record legacy budget allocation.',403);
-   if(current.status!=='REVIEWED'&&!legacyAllocation)throw new PaymentActionError('Only a REVIEWED request or unresolved legacy approval can be approved. Save its complete review first.',409);
-   if(!legacyAllocation){
-    const reviewError=paymentReviewError(current);if(reviewError)throw new PaymentActionError(reviewError,400);
-    const requesterId=paymentRequesterId(current);
-    if(!requesterId)throw new PaymentActionError('Original requester identity is unavailable or conflicting. Approval is blocked; historical facts are unchanged.',409);
-    if(requesterId===actor.id)throw new PaymentActionError('The requester cannot approve their own payment, even in another role. A different authorized user must approve. Nothing was saved.',403);
-    if(body.period!==undefined&&body.period!==current.allocationMonth)throw new PaymentActionError('Save the allocation month during review before approving. Nothing was saved.',400);
+   rejectFields(body,['action','expectedRevision','paymentId','expectedStatus','period','bucket','category']);
+   if(!['REQUESTED','REVIEWED'].includes(current.status))throw new PaymentActionError('Only REQUESTED or REVIEWED payments can be approved. Existing approvals are preserved.',409);
+   const requesterId=paymentRequesterId(current);
+   if(!requesterId)throw new PaymentActionError('Original requester identity is unavailable or conflicting. Approval is blocked; historical facts are unchanged.',409);
+   if(requesterId===actor.id)throw new PaymentActionError('The requester cannot approve their own payment, even in another role. A different authorized user must approve. Nothing was saved.',403);
+   const category=categoryFor(body.category??current.category),bucket=body.bucket??current.budgetBucket,period=body.period??current.allocationMonth;
+   const reviewed={...current,category,budgetBucket:bucket as PaymentRecord['budgetBucket'],allocationMonth:period as string};
+   const reviewError=paymentReviewError(reviewed);if(reviewError)throw new PaymentActionError(reviewError,400);
+   const changed=current.status==='REQUESTED'||!sameExpenseCategory(current.category,category)||current.budgetBucket!==bucket||current.allocationMonth!==period;
+   if(changed){
+    authorizePaymentAction('CLASSIFY',profile,context);
+    reviewEntry={id:`PH-${randomUUID()}`,action:'CLASSIFY',from:current.status,to:'REVIEWED',at:now,actor,policyVersion:paymentTransitionPolicy,evidenceIds:(current.evidence||[]).map(e=>e.id),categoryBefore:current.category,categoryAfter:category,budgetBucket:reviewed.budgetBucket,allocationMonth:reviewed.allocationMonth};
    }
-   if(!legacyAllocation&&(body.bucket!==undefined||body.category!==undefined||body.legacyAllocationReason!==undefined))throw new PaymentActionError('Save classification before approving the request.',400);
-   if(legacyAllocation&&(!validPaymentBucket(body.bucket)||typeof body.legacyAllocationReason!=='string'||!body.legacyAllocationReason.trim()||body.legacyAllocationReason.length>2000))throw new PaymentActionError('Owner must explicitly confirm the legacy bucket, month, category and allocation reason.',400);
-   const reviewed:PaymentRecord=legacyAllocation?{...current,category:categoryFor(body.category??current.category),budgetBucket:body.bucket as PaymentRecord['budgetBucket']}:current;
-   if(!reviewed.category)throw new PaymentActionError('Classify the request before approval.',400);
-   categoryFor(reviewed.category);
-   let position;try{position=paymentBudgetPosition(payments,budgets,reviewed,context.propertyId,String(body.period??defaultAllocationMonth(current)),context.propertyId)}catch(error){throw new PaymentActionError(error instanceof Error?error.message:'Budget position unavailable.',409)}
-   const exception=requiresOwnerException(position);
-   if(exception&&(!paymentAuthority(profile,context.isOwner).ownerException||body.exceptionConfirmed!==true||typeof body.exceptionReason!=='string'||!body.exceptionReason.trim()||body.exceptionReason.length>2000))throw new PaymentActionError(`${position.result.replaceAll('_',' ')}. Explicit Owner exception and reason required. Nothing was saved.`,403);
-   if(!exception&&(body.exceptionConfirmed===true||body.exceptionReason))throw new PaymentActionError('This request is within budget; use normal approval.',400);
-   payment={...current,...(!legacyAllocation?{allocationMonth:position.period,budgetBucket:position.bucket}:{}),status:legacyAllocation?current.status:'APPROVED',approval:{at:now,actor,policyVersion:paymentBudgetPolicy,position,...(legacyAllocation?{legacyAllocationReason:String(body.legacyAllocationReason).trim()}:{}),...(exception?{exception:{authority:'OWNER' as const,reason:String(body.exceptionReason).trim()}}:{})}};
+   // Allocation is an explicit reporting classification, never a fabricated budget snapshot.
+   // Both review and approval enter the one canonical CAS save below.
+   payment={...reviewed,status:'APPROVED',approval:{at:now,actor,policyVersion:paymentTransitionPolicy,allocation:{propertyId:context.propertyId,period:reviewed.allocationMonth!,bucket:reviewed.budgetBucket!,category,currency:'MXN'}}};
   }else if(body.action==='SCHEDULE'){
    rejectFields(body,['action','expectedRevision','paymentId','expectedStatus','scheduledPaymentDate']);
-   if(current.status!=='APPROVED')throw new PaymentActionError('Only an APPROVED request can be scheduled.',409);
-   if(!current.approval)throw new PaymentActionError('Legacy approval has no budget context. Owner must resolve its allocation before scheduling; historical facts are unchanged.',409);
+   if(!['APPROVED','SCHEDULED'].includes(current.status))throw new PaymentActionError('Only a payment pending request can have an intended payment date.',409);
    if(typeof body.scheduledPaymentDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(body.scheduledPaymentDate)||!financialCalendarDate(body.scheduledPaymentDate))throw new PaymentActionError('A valid scheduled payment date is required. Due date is unchanged. Nothing was saved.',400);
    payment={...current,status:'SCHEDULED',scheduledPaymentDate:body.scheduledPaymentDate,scheduledAt:now,scheduledBy:actor};
   }else if(body.action==='RECORD_PAYMENT'){
    rejectFields(body,['action','expectedRevision','paymentId','expectedStatus','paidAmount','paidDate','reference','note']);
-   if(current.status!=='SCHEDULED')throw new PaymentActionError('Only a SCHEDULED request can be recorded paid. Schedule the approved payment first.',409);
-   if(!current.approval)throw new PaymentActionError('Legacy approval has no budget context. Owner must resolve its allocation before payment; the historical approval is unchanged.',409);
-   if(typeof current.scheduledPaymentDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(current.scheduledPaymentDate)||!financialCalendarDate(current.scheduledPaymentDate))throw new PaymentActionError('Legacy SCHEDULED record has no valid scheduled payment date. Payment is blocked; no date is inferred.',409);
-   if(!current.evidence?.some(validPaymentEvidence))throw new PaymentActionError('Add at least one valid supporting document/reference before recording PAID. Nothing was saved.',400);
-   if(!validMoney(body.paidAmount)||Math.round(body.paidAmount*100)>Math.round(current.amount*100)||typeof body.paidDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(body.paidDate)||!financialCalendarDate(body.paidDate)||body.paidDate>financialCalendarDate(now)!)throw new PaymentActionError('Record a valid paid date and positive final paid amount no greater than the approved request.',400);
+   if(!['APPROVED','SCHEDULED'].includes(current.status))throw new PaymentActionError('Only an APPROVED or SCHEDULED payment pending request can be recorded paid.',409);
+   if(!validMoney(current.amount)||!validMoney(body.paidAmount)||Math.round(body.paidAmount*100)!==Math.round(current.amount*100))throw new PaymentActionError('Record a valid paid amount equal to the full approved amount to close this obligation. Partial or excess settlement cannot be marked PAID / CLOSED. Nothing was saved.',400);
+   if(typeof body.paidDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(body.paidDate)||!financialCalendarDate(body.paidDate)||body.paidDate>financialCalendarDate(now)!)throw new PaymentActionError('Record a valid actual paid date, not a future date. Nothing was saved.',400);
    if((body.reference!==undefined&&(typeof body.reference!=='string'||body.reference.length>2000))||(body.note!==undefined&&(typeof body.note!=='string'||body.note.length>2000)))throw new PaymentActionError('Payment reference and note must be text.',400);
    const evidence:PaymentEvidence[]=[...(current.evidence||[])];
    if(typeof body.reference==='string'&&body.reference.trim())evidence.push({id:`PE-${randomUUID()}`,kind:'PAYMENT_PROOF',reference:body.reference.trim(),note:String(body.note||'').trim(),recordedAt:now,actor,provenance:'OPERATOR_REFERENCE'});
+   if(!evidence.some(validPaymentEvidence))throw new PaymentActionError('Enter a valid supporting reference with Record Paid or use an existing valid reference. Nothing was saved.',400);
    payment={...current,status:'PAID',paidAmount:body.paidAmount,paidAt:body.paidDate,paymentRecordedAt:now,paymentRecordedBy:actor,evidence};
   }else if(body.action==='ADVANCE'){
    // Compatibility only: old clients cannot bypass the budget/pay commands.
@@ -124,11 +117,11 @@ export function applyPaymentAction(state:Record<string,unknown>,body:Record<stri
    payment={...current,evidence:[...(current.evidence??[]),evidence]};
   }else throw new PaymentActionError('Unknown payment action.',400);
  }
- const entry:PaymentHistoryEntry={id:`PH-${randomUUID()}`,action:body.action as PaymentHistoryEntry['action'],from:previous,to:payment.status,at:now,actor,policyVersion:body.action==='ADVANCE'&&payment.status==='VERIFIED'?paymentPolicy.version:paymentTransitionPolicy,evidenceIds:(payment.evidence||[]).map(e=>e.id)};
+ const entry:PaymentHistoryEntry={id:`PH-${randomUUID()}`,action:body.action as PaymentHistoryEntry['action'],from:reviewEntry?'REVIEWED':previous,to:payment.status,at:now,actor,policyVersion:body.action==='ADVANCE'&&payment.status==='VERIFIED'?paymentPolicy.version:paymentTransitionPolicy,evidenceIds:(payment.evidence||[]).map(e=>e.id)};
  if(body.action==='CLASSIFY'){entry.categoryBefore=payments.find(p=>p.id===payment.id)?.category;entry.categoryAfter=payment.category;entry.budgetBucket=payment.budgetBucket;entry.allocationMonth=payment.allocationMonth;}
  if(body.action==='APPROVE')entry.approval=payment.approval;
  if(body.action==='SCHEDULE')entry.scheduledPaymentDate=payment.scheduledPaymentDate;
  if(body.action==='RECORD_PAYMENT'){entry.paidAmount=payment.paidAmount;entry.paidAt=payment.paidAt;}
- payment={...payment,history:[...(payment.history||[]),entry]};
+ payment={...payment,history:[...(payment.history||[]),...(reviewEntry?[reviewEntry]:[]),entry]};
  return {payment,budget:undefined,state:{...state,payments:body.action==='CREATE'?[payment,...payments]:payments.map(p=>p.id===payment.id?payment:p),auditTrail:auditTrail({id:`AUD-${randomUUID()}`,time:now,occurredAt:now,type:'PAYMENT',actor:actorName,actorId,source:'HOUSE_OS',entityType:'PAYMENT',entityId:payment.id,record:`${payment.id} ${body.action} · ${payment.status}`,before:previous,after:payment.status})}};
 }
