@@ -29,12 +29,14 @@ test('provider outage preserves the Event draft, fails closed and separates real
   db.prepare('INSERT INTO shared_documents(scope,revision,state_json,updated_at,updated_by) VALUES(?,?,?,?,?) ON CONFLICT(scope) DO UPDATE SET revision=excluded.revision,state_json=excluded.state_json').run('tools',(row?.revision||0)+1,JSON.stringify(state),new Date().toISOString(),'B3 synthetic fixture');
   await page.goto('/tools/events?event=B3-E2E-EVENT');await signIn(page);
   const intention=page.getByRole('textbox',{name:'Intention',exact:true}),warning=page.getByRole('alert',{name:'Session verification unavailable',exact:true}),draft='Unsaved B3 Event intention';await intention.fill(draft);
-  for(const status of [503,520,521]){
-   await page.route('**/api/auth/status',route=>route.fulfill({status,contentType:'application/json',body:JSON.stringify({code:'AUTH_PROVIDER_UNAVAILABLE'})}));
+  for(const status of [401,403,503,520,521]){
+   const infrastructure=status===401||status===403;
+   await page.route('**/api/auth/status',route=>route.fulfill({status,contentType:infrastructure?'text/html':'application/json',body:infrastructure?'<h1>Infrastructure access denied</h1>':JSON.stringify({code:'AUTH_PROVIDER_UNAVAILABLE'})}));
    await focus(page);await expect(warning).toBeVisible();await expect(page.getByRole('heading',{name:'Enter the house.',exact:true})).toHaveCount(0);
    expect(await page.getByPlaceholder('Why are we doing this?').inputValue()).toBe(draft);
    expect(await page.getByPlaceholder('Why are we doing this?').evaluate(el=>Boolean(el.closest('[inert]')))).toBe(true);
    const blocked=await page.evaluate(()=>fetch('/api/shared/tools',{method:'PUT',body:'{}'}).then(r=>String(r.status)).catch(e=>e.message));expect(blocked).toContain('not saved');
+   if(status===401)await page.screenshot({path:test.info().outputPath('infrastructure-401-paused.png')});
    await page.unroute('**/api/auth/status');await page.getByRole('button',{name:'Retry verification',exact:true}).click();await expect(warning).toHaveCount(0);await expect(intention).toHaveValue(draft);
   }
   await page.route('**/api/auth/status',()=>{});await focus(page);await expect(warning).toBeVisible({timeout:15_000});expect(await page.getByPlaceholder('Why are we doing this?').inputValue()).toBe(draft);

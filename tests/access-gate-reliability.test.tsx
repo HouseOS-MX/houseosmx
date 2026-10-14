@@ -43,19 +43,43 @@ describe('AccessGate verification reliability',()=>{
   await act(async()=>{listeners.focus();listeners.pageshow();poll();});expect(calls).toBe(1);
   await act(async()=>resolve(authenticated()));expect(text()).toContain('synthetic-owner');
  });
- it.each([401,403])('clears the draft on confirmed HTTP %i denial after uncertainty',async code=>{
-  await edit();status=async()=>new Response('upstream unavailable',{status:521});await act(async()=>poll());
-  status=async()=>Response.json({error:'Unauthorized'},{status:code});await act(async()=>poll());expect(text()).toContain('Your session has ended');expect(text()).not.toContain('Operational draft');
+ it.each([401,403])('preserves and pauses the editor for infrastructure HTTP %i, then recovers safely',async code=>{
+  await edit();status=async()=>Response.json({error:'Infrastructure access check failed'},{status:code});await act(async()=>listeners.focus());
+  expect(text()).not.toContain('Enter the house.');expect(text()).not.toContain('Your session has ended');expect(text()).toContain('verification temporarily unavailable');
+  expect(view!.root.findByProps({className:'session-work-paused'}).props.inert).toBe(true);expect(view!.root.findByProps({'aria-label':'Operational draft'}).props.value).toBe('Unsaved operational work');
+  await expect(fetch('/api/shared/tools',{method:'PUT',body:'{}'})).rejects.toThrow('not saved');
+  status=async()=>authenticated();await act(async()=>poll());expect(text()).not.toContain('verification temporarily unavailable');expect(view!.root.findByProps({'aria-label':'Operational draft'}).props.value).toBe('Unsaved operational work');
+ });
+ it.each([401,403])('does not trust an HTML proxy HTTP %i response as a session verdict',async code=>{
+  await edit();status=async()=>new Response('<h1>Proxy access denied</h1>',{status:code,headers:{'content-type':'text/html'}});await act(async()=>listeners.pageshow());
+  expect(text()).toContain('verification temporarily unavailable');expect(text()).not.toContain('Your session has ended');expect(view!.root.findByProps({'aria-label':'Operational draft'}).props.value).toBe('Unsaved operational work');
+ });
+ it.each([401,403,503])('does not trust an unauthenticated-shaped payload on non-canonical HTTP %i',async code=>{
+  await edit();status=async()=>Response.json({authenticated:false,user:null,profile:null,needsBootstrap:false},{status:code});await act(async()=>poll());
+  expect(text()).toContain('verification temporarily unavailable');expect(text()).not.toContain('Your session has ended');expect(view!.root.findByProps({'aria-label':'Operational draft'}).props.value).toBe('Unsaved operational work');
  });
  it('requires sign-in when the server confirms expiry/revocation and never restores an earlier user draft',async()=>{
-  await edit();status=async()=>Response.json({authenticated:false,user:null,needsBootstrap:false});await act(async()=>poll());expect(text()).toContain('Your session has ended');
-  status=async()=>Response.json({authenticated:true,user:{...owner,id:'another-immutable-auth-id'},profile:null});await act(async()=>poll());expect(view!.root.findByProps({'aria-label':'Operational draft'}).props.value).toBe('');
+  await edit();status=async()=>Response.json({error:'Proxy access denied'},{status:401});await act(async()=>poll());expect(text()).toContain('verification temporarily unavailable');
+  status=async()=>Response.json({authenticated:false,user:null,profile:null,needsBootstrap:false});await act(async()=>poll());expect(text()).toContain('Your session has ended');
+  status=async()=>Response.json({authenticated:true,user:{...owner,id:'another-immutable-auth-id'},profile:null,needsBootstrap:false});await act(async()=>poll());expect(view!.root.findByProps({'aria-label':'Operational draft'}).props.value).toBe('');
  });
  it('remounts account-owned state when another valid user appears without an intervening null response',async()=>{
-  await edit();status=async()=>Response.json({authenticated:true,user:{...owner,id:'other-user'},profile:null});await act(async()=>listeners.focus());expect(view!.root.findByProps({'aria-label':'Operational draft'}).props.value).toBe('');
+  await edit();status=async()=>Response.json({authenticated:true,user:{...owner,id:'other-user'},profile:null,needsBootstrap:false});await act(async()=>listeners.focus());expect(view!.root.findByProps({'aria-label':'Operational draft'}).props.value).toBe('');
  });
  it('treats malformed success as unavailable, never as logout or authentication',async()=>{
   await edit();status=async()=>Response.json({});await act(async()=>poll());expect(text()).toContain('verification temporarily unavailable');expect(text()).not.toContain('Enter the house.');
+ });
+ it.each([
+  {authenticated:false},
+  {authenticated:false,user:owner,profile:null,needsBootstrap:false},
+  {authenticated:false,user:null,profile:{id:'stale-profile'},needsBootstrap:false},
+  {authenticated:false,user:null,profile:null},
+  {authenticated:true,user:owner,profile:null},
+ ])('retains paused work for contradictory or incomplete HTTP 200 status: %j',async payload=>{
+  await edit();status=async()=>Response.json(payload);await act(async()=>poll());expect(text()).toContain('verification temporarily unavailable');expect(text()).not.toContain('Your session has ended');expect(view!.root.findByProps({'aria-label':'Operational draft'}).props.value).toBe('Unsaved operational work');
+ });
+ it('rejects a complete JSON-looking verdict served as a non-JSON response',async()=>{
+  await edit();status=async()=>new Response(JSON.stringify({authenticated:false,user:null,profile:null,needsBootstrap:false}),{headers:{'content-type':'text/html'}});await act(async()=>poll());expect(text()).toContain('verification temporarily unavailable');expect(text()).not.toContain('Your session has ended');
  });
  it('does not grant initial access or claim logout when initial verification fails',async()=>{
   status=async()=>Response.json({code:'AUTH_PROVIDER_UNAVAILABLE'},{status:503});await act(async()=>{view=create(<AccessGate><Draft/></AccessGate>)});expect(text()).not.toContain('Operational draft');expect(text()).not.toContain('Enter the house.');expect(text()).toContain('Access has not been granted');
@@ -66,7 +90,8 @@ describe('AccessGate verification reliability',()=>{
   expect(text()).toContain('Enter the house.');expect(text()).not.toContain('Operational draft');await act(async()=>poll());expect(text()).not.toContain('Operational draft');
  });
  it('failed logout locks access, reports failure and never silently restores the session',async()=>{
-  await edit();const original=fetch;vi.stubGlobal('fetch',vi.fn((input:RequestInfo|URL,init?:RequestInit)=>String(input).includes('/api/auth/logout')?Promise.resolve(new Response(null,{status:503})):original(input,init)));
+  await edit();const original=fetch;let failLogout=true;vi.stubGlobal('fetch',vi.fn((input:RequestInfo|URL,init?:RequestInit)=>failLogout&&String(input).includes('/api/auth/logout')?Promise.resolve(new Response(null,{status:503})):original(input,init)));
   await act(async()=>view!.root.findAllByType('button').find(row=>row.children.includes('Logout'))!.props.onClick());expect(text()).toContain('Sign-out could not be confirmed');expect(text()).not.toContain('Operational draft');await act(async()=>poll());expect(text()).not.toContain('Operational draft');
+  failLogout=false;await act(async()=>view!.root.findAllByType('button').find(row=>row.children.includes('Retry sign out'))!.props.onClick());expect(text()).not.toContain('Sign-out could not be confirmed');expect(text()).toContain('Enter the house.');expect(text()).not.toContain('Operational draft');
  });
 });

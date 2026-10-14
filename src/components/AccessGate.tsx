@@ -31,15 +31,20 @@ export function AccessGate({children}:{children:React.ReactNode}){
      const response=await fetch('/api/auth/status',{cache:'no-store',signal:abort.signal});
      const data=await response.json().catch(()=>null);
      if(generation!==epoch.current)return;
-     const denied=response.status===401||response.status===403;
-     if(!denied&&(!response.ok||!data||typeof data.authenticated!=='boolean'||(data.authenticated&&(!data.user?.id||!data.user.active))))throw new Error('Verification unavailable');
-     if(!denied&&data.authenticated){
+     // Only this route's successful, complete JSON contract is a session verdict.
+     // Infrastructure 401/403 (even JSON-looking ones) cannot revoke an editor.
+     const json=response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()==='application/json';
+     const currentUser=data?.authenticated===true&&typeof data.user?.id==='string'&&data.user.id.length>0&&data.user.active===true&&data.needsBootstrap===false;
+     const profileShape=data?.profile===null||(typeof data?.profile==='object'&&data.profile!==null&&!Array.isArray(data.profile));
+     const statusShape=data&&!Array.isArray(data)&&typeof data.authenticated==='boolean'&&typeof data.needsBootstrap==='boolean'&&(data.authenticated?currentUser&&profileShape:data.user===null&&data.profile===null);
+     if(response.status!==200||response.redirected||!json||!statusShape)throw new Error('Verification unavailable');
+     if(data.authenticated){
       sessionEnded.current=false;previouslyAuthenticated.current=true;
       setUser(data.user);setProfile(data.profile||null);setNeedsBootstrap(false);setError('');verify('AUTHENTICATED');
      }else{
       if(previouslyAuthenticated.current)sessionEnded.current=true;
       previouslyAuthenticated.current=false;setUser(null);setProfile(null);setPin('');setUserCode('');
-      setNeedsBootstrap(!denied&&Boolean(data.needsBootstrap));verify('CONFIRMED_UNAUTHENTICATED');
+      setNeedsBootstrap(data.needsBootstrap);verify('CONFIRMED_UNAUTHENTICATED');
       setError(sessionEnded.current?'Your session has ended. Sign in again with your current code and PIN.':'');
      }
     }catch{
