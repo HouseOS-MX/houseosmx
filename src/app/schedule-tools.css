@@ -71,3 +71,7 @@
  .responsibility-schedule .responsibility-fields label{width:100%}
  .responsibility-schedule .responsibility-fields select,.responsibility-schedule .responsibility-fields input{width:100%}
 }
+.schedule-activity-item{padding:6px 0}
+.schedule-activity-item+.schedule-activity-item{border-top:1px solid #d9e2dc;margin-top:6px}
+.schedule-activity-item> b,.schedule-activity-item> small{display:block;line-height:1.5}
+.schedule-activity-item> small{font-size:11px;margin:3px 0 6px}

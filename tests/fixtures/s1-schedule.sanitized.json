@@ -1,0 +1,4676 @@
+{
+  "scheduleStatus": "PUBLISHED",
+  "scheduleAssignments": [
+    {
+      "id": "2026-08-10-front-desk-7-2-0",
+      "end": "14:00",
+      "date": "2026-08-10",
+      "start": "07:00",
+      "person": "Synthetic roster 001",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-001",
+      "position": "Front Desk 7–2"
+    },
+    {
+      "id": "2026-08-10-front-desk-11-4-0",
+      "end": "16:00",
+      "date": "2026-08-10",
+      "start": "11:00",
+      "person": "Synthetic roster 002",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-002",
+      "position": "Front Desk 11–4"
+    },
+    {
+      "id": "2026-08-10-front-desk-2-9-0",
+      "end": "21:00",
+      "date": "2026-08-10",
+      "start": "14:00",
+      "person": "Synthetic roster 003",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-003",
+      "position": "Front Desk 2–9"
+    },
+    {
+      "id": "2026-08-10-front-desk-4-9-0",
+      "end": "21:00",
+      "date": "2026-08-10",
+      "start": "16:00",
+      "person": "Synthetic roster 004",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-004",
+      "position": "Front Desk 4–9"
+    },
+    {
+      "id": "2026-08-10-bar-1-6-0",
+      "end": "18:00",
+      "date": "2026-08-10",
+      "notes": "Sanitized notes",
+      "start": "13:00",
+      "person": "Synthetic roster 008",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-008",
+      "position": "Bar 1–6"
+    },
+    {
+      "id": "2026-08-10-bar-additional-coverage-0",
+      "end": "23:00",
+      "date": "2026-08-10",
+      "notes": "Sanitized notes",
+      "start": "16:00",
+      "person": "Synthetic roster 009",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-009",
+      "position": "Bar additional coverage"
+    },
+    {
+      "id": "2026-08-10-bar-6-11-0",
+      "end": "23:00",
+      "date": "2026-08-10",
+      "notes": "Sanitized notes",
+      "start": "18:00",
+      "person": "Synthetic roster 012",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-012",
+      "position": "Bar 6–11"
+    },
+    {
+      "id": "2026-08-10-activity",
+      "end": "TBD",
+      "date": "2026-08-10",
+      "start": "TBD",
+      "person": "Synthetic roster 007",
+      "status": "PUBLISHED",
+      "function": "Activities",
+      "location": "Guest activity",
+      "personId": "s1-person-007",
+      "position": "Trivia"
+    },
+    {
+      "id": "2026-08-11-front-desk-7-2-0",
+      "end": "14:00",
+      "date": "2026-08-11",
+      "start": "07:00",
+      "person": "Synthetic roster 001",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-001",
+      "position": "Front Desk 7–2"
+    },
+    {
+      "id": "2026-08-11-front-desk-11-4-0",
+      "end": "16:00",
+      "date": "2026-08-11",
+      "start": "11:00",
+      "person": "Synthetic roster 006",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-006",
+      "position": "Front Desk 11–4"
+    },
+    {
+      "id": "2026-08-11-front-desk-2-9-0",
+      "end": "21:00",
+      "date": "2026-08-11",
+      "start": "14:00",
+      "person": "Synthetic roster 005",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-005",
+      "position": "Front Desk 2–9"
+    },
+    {
+      "id": "2026-08-11-front-desk-4-9-0",
+      "end": "21:00",
+      "date": "2026-08-11",
+      "start": "16:00",
+      "person": "Synthetic roster 002",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-002",
+      "position": "Front Desk 4–9"
+    },
+    {
+      "id": "2026-08-11-bar-1-6-0",
+      "end": "18:00",
+      "date": "2026-08-11",
+      "notes": "Sanitized notes",
+      "start": "13:00",
+      "person": "Synthetic roster 009",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-009",
+      "position": "Bar 1–6"
+    },
+    {
+      "id": "2026-08-11-bar-additional-coverage-0",
+      "end": "24:00",
+      "date": "2026-08-11",
+      "notes": "Sanitized notes",
+      "start": "17:00",
+      "person": "Synthetic roster 011",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-011",
+      "position": "Bar additional coverage"
+    },
+    {
+      "id": "2026-08-11-bar-6-11-0",
+      "end": "23:00",
+      "date": "2026-08-11",
+      "notes": "Sanitized notes",
+      "start": "18:00",
+      "person": "Synthetic roster 012",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-012",
+      "position": "Bar 6–11"
+    },
+    {
+      "id": "2026-08-11-activity",
+      "end": "TBD",
+      "date": "2026-08-11",
+      "start": "TBD",
+      "person": "Synthetic roster 004",
+      "status": "PUBLISHED",
+      "function": "Activities",
+      "location": "Guest activity",
+      "personId": "s1-person-004",
+      "position": "Lucha Libre"
+    },
+    {
+      "id": "2026-08-12-front-desk-7-2-0",
+      "end": "14:00",
+      "date": "2026-08-12",
+      "start": "07:00",
+      "person": "Synthetic roster 003",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-003",
+      "position": "Front Desk 7–2"
+    },
+    {
+      "id": "2026-08-12-front-desk-11-4-0",
+      "end": "16:00",
+      "date": "2026-08-12",
+      "start": "11:00",
+      "person": "Synthetic roster 014",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-014",
+      "position": "Front Desk 11–4"
+    },
+    {
+      "id": "2026-08-12-front-desk-2-9-0",
+      "end": "21:00",
+      "date": "2026-08-12",
+      "start": "14:00",
+      "person": "Synthetic roster 005",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-005",
+      "position": "Front Desk 2–9"
+    },
+    {
+      "id": "2026-08-12-front-desk-4-9-0",
+      "end": "21:00",
+      "date": "2026-08-12",
+      "start": "16:00",
+      "person": "Synthetic roster 006",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-006",
+      "position": "Front Desk 4–9"
+    },
+    {
+      "id": "2026-08-12-bar-1-6-0",
+      "end": "18:00",
+      "date": "2026-08-12",
+      "notes": "Sanitized notes",
+      "start": "13:00",
+      "person": "Synthetic roster 008",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-008",
+      "position": "Bar 1–6"
+    },
+    {
+      "id": "2026-08-12-bar-additional-coverage-0",
+      "end": "23:00",
+      "date": "2026-08-12",
+      "notes": "Sanitized notes",
+      "start": "16:00",
+      "person": "Synthetic roster 009",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-009",
+      "position": "Bar additional coverage"
+    },
+    {
+      "id": "2026-08-12-bar-6-11-0",
+      "end": "23:00",
+      "date": "2026-08-12",
+      "notes": "Sanitized notes",
+      "start": "18:00",
+      "person": "Synthetic roster 002",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-002",
+      "position": "Bar 6–11"
+    },
+    {
+      "id": "2026-08-12-activity",
+      "end": "11",
+      "date": "2026-08-12",
+      "start": "7:45",
+      "person": "Synthetic roster 007",
+      "status": "PUBLISHED",
+      "function": "Activities",
+      "location": "Guest activity",
+      "personId": "s1-person-007",
+      "position": "Karaoke (7:45–11)"
+    },
+    {
+      "id": "2026-08-13-front-desk-7-2-0",
+      "end": "14:00",
+      "date": "2026-08-13",
+      "start": "07:00",
+      "person": "Synthetic roster 013",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-013",
+      "position": "Front Desk 7–2"
+    },
+    {
+      "id": "2026-08-13-front-desk-11-4-0",
+      "end": "16:00",
+      "date": "2026-08-13",
+      "start": "11:00",
+      "person": "Synthetic roster 012",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-012",
+      "position": "Front Desk 11–4"
+    },
+    {
+      "id": "2026-08-13-front-desk-2-9-0",
+      "end": "21:00",
+      "date": "2026-08-13",
+      "start": "14:00",
+      "person": "Synthetic roster 001",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-001",
+      "position": "Front Desk 2–9"
+    },
+    {
+      "id": "2026-08-13-bar-1-6-0",
+      "end": "18:00",
+      "date": "2026-08-13",
+      "notes": "Sanitized notes",
+      "start": "13:00",
+      "person": "Synthetic roster 009",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-009",
+      "position": "Bar 1–6"
+    },
+    {
+      "id": "2026-08-13-bar-additional-coverage-0",
+      "end": "24:00",
+      "date": "2026-08-13",
+      "notes": "Sanitized notes",
+      "start": "17:00",
+      "person": "Synthetic roster 011",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-011",
+      "position": "Bar additional coverage"
+    },
+    {
+      "id": "2026-08-13-bar-6-11-0",
+      "end": "23:00",
+      "date": "2026-08-13",
+      "notes": "Sanitized notes",
+      "start": "18:00",
+      "person": "Synthetic roster 002",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-002",
+      "position": "Bar 6–11"
+    },
+    {
+      "id": "2026-08-13-activity",
+      "end": "11",
+      "date": "2026-08-13",
+      "start": "7:30",
+      "person": "Synthetic roster 005",
+      "status": "PUBLISHED",
+      "function": "Activities",
+      "location": "Guest activity",
+      "personId": "s1-person-005",
+      "position": "Beerpong Ref (7:30–11)"
+    },
+    {
+      "id": "2026-08-14-front-desk-7-2-0",
+      "end": "14:00",
+      "date": "2026-08-14",
+      "start": "07:00",
+      "person": "Synthetic roster 001",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-001",
+      "position": "Front Desk 7–2"
+    },
+    {
+      "id": "2026-08-14-front-desk-11-4-0",
+      "end": "16:00",
+      "date": "2026-08-14",
+      "start": "11:00",
+      "person": "Synthetic roster 013",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-013",
+      "position": "Front Desk 11–4"
+    },
+    {
+      "id": "2026-08-14-front-desk-2-9-0",
+      "end": "21:00",
+      "date": "2026-08-14",
+      "start": "14:00",
+      "person": "Synthetic roster 003",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-003",
+      "position": "Front Desk 2–9"
+    },
+    {
+      "id": "2026-08-14-front-desk-4-9-0",
+      "end": "21:00",
+      "date": "2026-08-14",
+      "start": "16:00",
+      "person": "Synthetic roster 006",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-006",
+      "position": "Front Desk 4–9"
+    },
+    {
+      "id": "2026-08-14-bar-1-6-0",
+      "end": "18:00",
+      "date": "2026-08-14",
+      "notes": "Sanitized notes",
+      "start": "13:00",
+      "person": "Synthetic roster 009",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-009",
+      "position": "Bar 1–6"
+    },
+    {
+      "id": "2026-08-14-bar-additional-coverage-0",
+      "end": "24:00",
+      "date": "2026-08-14",
+      "notes": "Sanitized notes",
+      "start": "16:00",
+      "person": "Synthetic roster 010",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-010",
+      "position": "Bar additional coverage"
+    },
+    {
+      "id": "2026-08-14-bar-additional-coverage-1",
+      "end": "24:00",
+      "date": "2026-08-14",
+      "notes": "Sanitized notes",
+      "start": "16:00",
+      "person": "Synthetic roster 011",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-011",
+      "position": "Bar additional coverage"
+    },
+    {
+      "id": "2026-08-14-bar-6-11-0",
+      "end": "23:00",
+      "date": "2026-08-14",
+      "notes": "Sanitized notes",
+      "start": "18:00",
+      "person": "Synthetic roster 004",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-004",
+      "position": "Bar 6–11"
+    },
+    {
+      "id": "2026-08-14-activity",
+      "end": "TBD",
+      "date": "2026-08-14",
+      "start": "TBD",
+      "person": "Synthetic roster 002",
+      "status": "PUBLISHED",
+      "function": "Activities",
+      "location": "Guest activity",
+      "personId": "s1-person-002",
+      "position": "Mercado"
+    },
+    {
+      "id": "2026-08-15-front-desk-7-2-0",
+      "end": "14:00",
+      "date": "2026-08-15",
+      "start": "07:00",
+      "person": "Synthetic roster 003",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-003",
+      "position": "Front Desk 7–2"
+    },
+    {
+      "id": "2026-08-15-front-desk-11-4-0",
+      "end": "16:00",
+      "date": "2026-08-15",
+      "start": "11:00",
+      "person": "Synthetic roster 013",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-013",
+      "position": "Front Desk 11–4"
+    },
+    {
+      "id": "2026-08-15-front-desk-2-9-0",
+      "end": "21:00",
+      "date": "2026-08-15",
+      "start": "14:00",
+      "person": "Synthetic roster 001",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-001",
+      "position": "Front Desk 2–9"
+    },
+    {
+      "id": "2026-08-15-front-desk-4-9-0",
+      "end": "21:00",
+      "date": "2026-08-15",
+      "start": "16:00",
+      "person": "Synthetic roster 006",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-006",
+      "position": "Front Desk 4–9"
+    },
+    {
+      "id": "2026-08-15-bar-1-6-0",
+      "end": "18:00",
+      "date": "2026-08-15",
+      "notes": "Sanitized notes",
+      "start": "13:00",
+      "person": "Synthetic roster 011",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-011",
+      "position": "Bar 1–6"
+    },
+    {
+      "id": "2026-08-15-bar-additional-coverage-0",
+      "end": "24:00",
+      "date": "2026-08-15",
+      "notes": "Sanitized notes",
+      "start": "17:00",
+      "person": "Synthetic roster 008",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-008",
+      "position": "Bar additional coverage"
+    },
+    {
+      "id": "2026-08-15-bar-6-11-0",
+      "end": "23:00",
+      "date": "2026-08-15",
+      "notes": "Sanitized notes",
+      "start": "18:00",
+      "person": "Synthetic roster 012",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-012",
+      "position": "Bar 6–11"
+    },
+    {
+      "id": "2026-08-15-activity",
+      "end": "6pm",
+      "date": "2026-08-15",
+      "start": "10am",
+      "person": "Synthetic roster 015",
+      "status": "PUBLISHED",
+      "function": "Activities",
+      "location": "Guest activity",
+      "personId": "s1-person-015",
+      "position": "Xochimilco (10am–6pm)"
+    },
+    {
+      "id": "2026-08-16-front-desk-7-2-0",
+      "end": "14:00",
+      "date": "2026-08-16",
+      "start": "07:00",
+      "person": "Synthetic roster 016",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-016",
+      "position": "Front Desk 7–2"
+    },
+    {
+      "id": "2026-08-16-front-desk-11-4-0",
+      "end": "16:00",
+      "date": "2026-08-16",
+      "start": "11:00",
+      "person": "Synthetic roster 006",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-006",
+      "position": "Front Desk 11–4"
+    },
+    {
+      "id": "2026-08-16-front-desk-2-9-0",
+      "end": "21:00",
+      "date": "2026-08-16",
+      "start": "14:00",
+      "person": "Synthetic roster 003",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-003",
+      "position": "Front Desk 2–9"
+    },
+    {
+      "id": "2026-08-16-front-desk-4-9-0",
+      "end": "21:00",
+      "date": "2026-08-16",
+      "start": "16:00",
+      "person": "Synthetic roster 017",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Reception",
+      "personId": "s1-person-017",
+      "position": "Front Desk 4–9"
+    },
+    {
+      "id": "2026-08-16-bar-1-6-0",
+      "end": "18:00",
+      "date": "2026-08-16",
+      "notes": "Sanitized notes",
+      "start": "13:00",
+      "person": "Synthetic roster 008",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-008",
+      "position": "Bar 1–6"
+    },
+    {
+      "id": "2026-08-16-bar-additional-coverage-0",
+      "end": "23:00",
+      "date": "2026-08-16",
+      "notes": "Sanitized notes",
+      "start": "16:00",
+      "person": "Synthetic roster 011",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-011",
+      "position": "Bar additional coverage"
+    },
+    {
+      "id": "2026-08-16-bar-6-11-0",
+      "end": "23:00",
+      "date": "2026-08-16",
+      "notes": "Sanitized notes",
+      "start": "18:00",
+      "person": "Synthetic roster 012",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Bar",
+      "personId": "s1-person-012",
+      "position": "Bar 6–11"
+    },
+    {
+      "id": "2026-08-16-activity",
+      "end": "TBD",
+      "date": "2026-08-16",
+      "start": "TBD",
+      "person": "Synthetic roster 013",
+      "status": "PUBLISHED",
+      "function": "Activities",
+      "location": "Guest activity",
+      "personId": "s1-person-013",
+      "position": "La Lagunilla"
+    },
+    {
+      "id": "SCH-1790180205120-a7yh",
+      "end": "14:00",
+      "date": "2026-10-01",
+      "notes": "",
+      "start": "07:00",
+      "person": "Synthetic roster 001",
+      "status": "DRAFT",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790180239136-tkdb",
+      "end": "11:30",
+      "date": "2026-10-03",
+      "notes": "",
+      "start": "04:30",
+      "person": "Synthetic roster 003",
+      "status": "DRAFT",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-003",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790180578260-9sae",
+      "end": "23:59",
+      "date": "2026-09-21",
+      "notes": "",
+      "start": "17:00",
+      "person": "Synthetic roster 011",
+      "status": "DRAFT",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-011",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790180815477-6ktq",
+      "end": "20:00",
+      "date": "2026-10-01",
+      "notes": "",
+      "start": "13:00",
+      "person": "Synthetic roster 008",
+      "status": "DRAFT",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-008",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790180848946-hleh",
+      "end": "23:59",
+      "date": "2026-10-01",
+      "notes": "Sanitized notes",
+      "start": "20:00",
+      "person": "Synthetic roster 009",
+      "status": "DRAFT",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-009",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790180981955-2u8t",
+      "end": "11:30",
+      "date": "2026-09-30",
+      "notes": "",
+      "start": "04:30",
+      "person": "Synthetic roster 003",
+      "status": "DRAFT",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-003",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790181339940-2bky",
+      "end": "14:30",
+      "date": "2026-09-28",
+      "notes": "",
+      "start": "07:30",
+      "person": "Synthetic roster 022",
+      "status": "DRAFT",
+      "function": "Management",
+      "location": "Apapacho",
+      "personId": "s1-person-022",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790183879318-zvok",
+      "end": "16:00",
+      "date": "2026-09-29",
+      "notes": "",
+      "start": "08:00",
+      "person": "Synthetic roster 001",
+      "status": "DRAFT",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790183893136-qqhp",
+      "end": "16:00",
+      "date": "2026-09-30",
+      "notes": "",
+      "start": "08:00",
+      "person": "Synthetic roster 001",
+      "status": "DRAFT",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790183920223-y6dn",
+      "end": "22:00",
+      "date": "2026-10-01",
+      "notes": "",
+      "start": "21:00",
+      "person": "Synthetic roster 001",
+      "status": "DRAFT",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790183981812-dv79",
+      "end": "16:00",
+      "date": "2026-10-02",
+      "notes": "",
+      "start": "08:00",
+      "person": "Synthetic roster 001",
+      "status": "DRAFT",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790183995762-8kav",
+      "end": "16:00",
+      "date": "2026-10-04",
+      "notes": "",
+      "start": "08:00",
+      "person": "Synthetic roster 001",
+      "status": "DRAFT",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790615981233-3rc0",
+      "end": "14:00",
+      "date": "2026-10-05",
+      "notes": "",
+      "start": "07:00",
+      "person": "Synthetic roster 001",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790616020066-urjx",
+      "end": "21:00",
+      "date": "2026-10-05",
+      "notes": "",
+      "start": "14:00",
+      "person": "Synthetic roster 003",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-003",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790616069756-x3h0",
+      "end": "14:00",
+      "date": "2026-10-06",
+      "notes": "",
+      "start": "07:00",
+      "person": "Synthetic roster 005",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-005",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790616111729-99od",
+      "end": "21:00",
+      "date": "2026-10-06",
+      "notes": "",
+      "start": "14:00",
+      "person": "Synthetic roster 013",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-013",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790616328313-01bf",
+      "end": "14:00",
+      "date": "2026-10-08",
+      "notes": "",
+      "start": "07:00",
+      "person": "Synthetic roster 005",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-005",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790616346932-wept",
+      "end": "14:00",
+      "date": "2026-10-07",
+      "notes": "",
+      "start": "07:00",
+      "person": "Synthetic roster 001",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790616418087-yguf",
+      "end": "21:00",
+      "date": "2026-10-07",
+      "notes": "",
+      "start": "14:00",
+      "person": "Synthetic roster 003",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-003",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790616462192-ytd8",
+      "end": "21:00",
+      "date": "2026-10-09",
+      "notes": "",
+      "start": "14:00",
+      "person": "Synthetic roster 001",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790616561635-0nv1",
+      "end": "21:00",
+      "date": "2026-10-08",
+      "notes": "",
+      "start": "14:00",
+      "person": "Synthetic roster 005",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-005",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790616599189-75xt",
+      "end": "14:00",
+      "date": "2026-10-09",
+      "notes": "",
+      "start": "07:00",
+      "person": "Synthetic roster 003",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-003",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790616619873-cl2g",
+      "end": "21:00",
+      "date": "2026-10-10",
+      "notes": "",
+      "start": "07:00",
+      "person": "Synthetic roster 001",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790616639990-1qbt",
+      "end": "14:00",
+      "date": "2026-10-11",
+      "notes": "",
+      "start": "07:00",
+      "person": "Synthetic roster 013",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-013",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790616658258-rgnb",
+      "end": "21:00",
+      "date": "2026-10-11",
+      "notes": "",
+      "start": "14:00",
+      "person": "Synthetic roster 006",
+      "status": "PUBLISHED",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-006",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790616798262-og7v",
+      "end": "23:59",
+      "date": "2026-10-05",
+      "notes": "",
+      "start": "17:00",
+      "person": "Synthetic roster 009",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-009",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790616856734-9hkt",
+      "end": "23:00",
+      "date": "2026-10-06",
+      "notes": "",
+      "start": "17:00",
+      "person": "Synthetic roster 008",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-008",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790616895959-uvje",
+      "end": "23:59",
+      "date": "2026-10-07",
+      "notes": "",
+      "start": "18:00",
+      "person": "Synthetic roster 009",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-009",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790616993999-wbib",
+      "end": "20:00",
+      "date": "2026-10-08",
+      "notes": "",
+      "start": "13:00",
+      "person": "Synthetic roster 011",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-011",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790617034283-ejt5",
+      "end": "23:59",
+      "date": "2026-10-08",
+      "notes": "",
+      "start": "18:00",
+      "person": "Synthetic roster 010",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-010",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790617092475-ahx9",
+      "end": "16:00",
+      "date": "2026-10-10",
+      "notes": "",
+      "start": "08:00",
+      "person": "Synthetic roster 005",
+      "status": "PUBLISHED",
+      "function": "Maintenance",
+      "location": "Apapacho",
+      "personId": "s1-person-005",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790617153832-und0",
+      "end": "23:00",
+      "date": "2026-10-09",
+      "notes": "",
+      "start": "14:00",
+      "person": "Synthetic roster 002",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790617189751-mjjb",
+      "end": "16:00",
+      "date": "2026-10-11",
+      "notes": "",
+      "start": "08:00",
+      "person": "Synthetic roster 005",
+      "status": "PUBLISHED",
+      "function": "Maintenance",
+      "location": "Apapacho",
+      "personId": "s1-person-005",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790617207220-0efz",
+      "end": "21:00",
+      "date": "2026-10-10",
+      "notes": "",
+      "start": "02:00",
+      "person": "Synthetic roster 008",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-008",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790617240040-9srv",
+      "end": "23:00",
+      "date": "2026-10-10",
+      "notes": "",
+      "start": "04:00",
+      "person": "Synthetic roster 004",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-004",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790617260458-a4rz",
+      "end": "23:59",
+      "date": "2026-10-09",
+      "notes": "",
+      "start": "05:00",
+      "person": "Synthetic roster 011",
+      "status": "PUBLISHED",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-011",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790809969899-3c3k",
+      "end": "18:00",
+      "date": "2026-10-03",
+      "notes": "",
+      "start": "10:00",
+      "person": "Synthetic roster 020",
+      "status": "DRAFT",
+      "function": "Management",
+      "location": "Apapacho",
+      "personId": "s1-person-020",
+      "position": "Shift"
+    },
+    {
+      "id": "SCH-1790957068042-80a5",
+      "end": "14:00",
+      "date": "2026-10-12",
+      "start": "07:00",
+      "person": "Synthetic roster 001",
+      "status": "DRAFT",
+      "endDate": "2026-10-12",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Staff AM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-STAFF-AM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-12"
+    },
+    {
+      "id": "SCH-1790957109390-gqis",
+      "end": "16:00",
+      "date": "2026-10-12",
+      "start": "11:00",
+      "person": "Synthetic roster 002",
+      "status": "DRAFT",
+      "endDate": "2026-10-12",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "FD Volunteer AM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-VOLUNTEER-AM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-12"
+    },
+    {
+      "id": "SCH-1790957117438-g46l",
+      "end": "21:00",
+      "date": "2026-10-12",
+      "start": "14:00",
+      "person": "Synthetic roster 003",
+      "status": "DRAFT",
+      "endDate": "2026-10-12",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-003",
+      "position": "FD Staff PM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-STAFF-PM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-12"
+    },
+    {
+      "id": "SCH-1790957126191-d9yj",
+      "end": "21:00",
+      "date": "2026-10-12",
+      "start": "16:00",
+      "person": "Synthetic roster 004",
+      "status": "DRAFT",
+      "endDate": "2026-10-12",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-004",
+      "position": "FD Volunteer PM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-VOLUNTEER-PM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-12"
+    },
+    {
+      "id": "SCH-1790957167977-s6lx",
+      "end": "09:49",
+      "date": "2026-10-12",
+      "start": "10:50",
+      "person": "Synthetic roster 008",
+      "status": "DRAFT",
+      "endDate": "2026-10-13",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-008",
+      "position": "tesst opening",
+      "templateSeat": 0,
+      "templateSlotId": "RSP-1790866113376-ljxs",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-12"
+    },
+    {
+      "id": "SCH-1790957182317-l807",
+      "end": "14:00",
+      "date": "2026-10-13",
+      "start": "07:00",
+      "person": "Synthetic roster 003",
+      "status": "DRAFT",
+      "endDate": "2026-10-13",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-003",
+      "position": "FD Staff AM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-STAFF-AM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-12"
+    },
+    {
+      "id": "SCH-1790957190735-fvhi",
+      "end": "16:00",
+      "date": "2026-10-13",
+      "start": "11:00",
+      "person": "Synthetic roster 005",
+      "status": "DRAFT",
+      "endDate": "2026-10-13",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-005",
+      "position": "FD Volunteer AM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-VOLUNTEER-AM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-12"
+    },
+    {
+      "id": "SCH-1790957198252-5wow",
+      "end": "14:00",
+      "date": "2026-10-14",
+      "start": "07:00",
+      "person": "Synthetic roster 002",
+      "status": "DRAFT",
+      "endDate": "2026-10-14",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "FD Staff AM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-STAFF-AM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-12"
+    },
+    {
+      "id": "SCH-1790957203964-oyoc",
+      "end": "16:00",
+      "date": "2026-10-15",
+      "start": "11:00",
+      "person": "Synthetic roster 001",
+      "status": "DRAFT",
+      "endDate": "2026-10-15",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Volunteer AM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-VOLUNTEER-AM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-12"
+    },
+    {
+      "id": "SCH-1790957243707-pild",
+      "end": "14:00",
+      "date": "2026-10-19",
+      "start": "07:00",
+      "person": "Synthetic roster 001",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-19",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Staff AM"
+    },
+    {
+      "id": "SCH-1790957243707-dmpa",
+      "end": "16:00",
+      "date": "2026-10-19",
+      "start": "11:00",
+      "person": "Synthetic roster 002",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-19",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "FD Volunteer AM"
+    },
+    {
+      "id": "SCH-1790957243707-h43k",
+      "end": "21:00",
+      "date": "2026-10-19",
+      "start": "14:00",
+      "person": "Synthetic roster 003",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-19",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-003",
+      "position": "FD Staff PM"
+    },
+    {
+      "id": "SCH-1790957243707-8tkp",
+      "end": "21:00",
+      "date": "2026-10-19",
+      "start": "16:00",
+      "person": "Synthetic roster 004",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-19",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-004",
+      "position": "FD Volunteer PM"
+    },
+    {
+      "id": "SCH-1790957243707-excb",
+      "end": "09:49",
+      "date": "2026-10-19",
+      "start": "10:50",
+      "person": "Synthetic roster 008",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-20",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-008",
+      "position": "tesst opening"
+    },
+    {
+      "id": "SCH-1790957243707-tsy8",
+      "end": "14:00",
+      "date": "2026-10-20",
+      "start": "07:00",
+      "person": "Synthetic roster 003",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-20",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-003",
+      "position": "FD Staff AM"
+    },
+    {
+      "id": "SCH-1790957243707-dv4g",
+      "end": "16:00",
+      "date": "2026-10-20",
+      "start": "11:00",
+      "person": "Synthetic roster 005",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-20",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-005",
+      "position": "FD Volunteer AM"
+    },
+    {
+      "id": "SCH-1790957243707-e8sl",
+      "end": "14:00",
+      "date": "2026-10-21",
+      "start": "07:00",
+      "person": "Synthetic roster 002",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-21",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "FD Staff AM"
+    },
+    {
+      "id": "SCH-1790957243707-nbwr",
+      "end": "16:00",
+      "date": "2026-10-22",
+      "start": "11:00",
+      "person": "Synthetic roster 001",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-22",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Volunteer AM"
+    },
+    {
+      "id": "SCH-1790957250289-xegr",
+      "end": "21:00",
+      "date": "2026-10-20",
+      "start": "14:00",
+      "person": "Synthetic roster 002",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-20",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "FD Staff PM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-STAFF-PM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957257974-zz0k",
+      "end": "21:00",
+      "date": "2026-10-20",
+      "start": "16:00",
+      "person": "Synthetic roster 006",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-20",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-006",
+      "position": "FD Volunteer PM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-VOLUNTEER-PM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957265273-k6vi",
+      "end": "16:00",
+      "date": "2026-10-21",
+      "start": "11:00",
+      "person": "Synthetic roster 001",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-21",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Volunteer AM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-VOLUNTEER-AM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957271658-un4u",
+      "end": "21:00",
+      "date": "2026-10-21",
+      "start": "14:00",
+      "person": "Synthetic roster 002",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-21",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "FD Staff PM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-STAFF-PM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957278140-db4w",
+      "end": "21:00",
+      "date": "2026-10-21",
+      "start": "16:00",
+      "person": "Synthetic roster 003",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-21",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-003",
+      "position": "FD Volunteer PM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-VOLUNTEER-PM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957284258-ndm9",
+      "end": "09:49",
+      "date": "2026-10-20",
+      "start": "10:50",
+      "person": "Synthetic roster 008",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-21",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-008",
+      "position": "tesst opening",
+      "templateSeat": 0,
+      "templateSlotId": "RSP-1790866113376-ljxs",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957291321-o29s",
+      "end": "09:49",
+      "date": "2026-10-21",
+      "start": "10:50",
+      "person": "Synthetic roster 004",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-22",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-004",
+      "position": "tesst opening",
+      "templateSeat": 0,
+      "templateSlotId": "RSP-1790866113376-ljxs",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957298256-ujg0",
+      "end": "14:00",
+      "date": "2026-10-22",
+      "start": "07:00",
+      "person": "Synthetic roster 002",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-22",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "FD Staff AM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-STAFF-AM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957304921-hok1",
+      "end": "14:00",
+      "date": "2026-10-23",
+      "start": "07:00",
+      "person": "Synthetic roster 001",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-23",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Staff AM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-STAFF-AM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957314173-ja9y",
+      "end": "14:00",
+      "date": "2026-10-24",
+      "start": "07:00",
+      "person": "Synthetic roster 001",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-24",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Staff AM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-STAFF-AM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957320905-vahv",
+      "end": "14:00",
+      "date": "2026-10-25",
+      "start": "07:00",
+      "person": "Synthetic roster 024",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-25",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-024",
+      "position": "FD Staff AM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-STAFF-AM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957327106-82fp",
+      "end": "16:00",
+      "date": "2026-10-24",
+      "start": "11:00",
+      "person": "Synthetic roster 012",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-24",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-012",
+      "position": "FD Volunteer AM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-VOLUNTEER-AM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957332459-inbn",
+      "end": "16:00",
+      "date": "2026-10-23",
+      "start": "11:00",
+      "person": "Synthetic roster 002",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-23",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "FD Volunteer AM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-VOLUNTEER-AM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957338306-yk5v",
+      "end": "16:00",
+      "date": "2026-10-25",
+      "start": "11:00",
+      "person": "Synthetic roster 001",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-25",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Volunteer AM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-VOLUNTEER-AM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957343641-o36e",
+      "end": "21:00",
+      "date": "2026-10-22",
+      "start": "14:00",
+      "person": "Synthetic roster 002",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-22",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "FD Staff PM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-STAFF-PM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957429515-dpvq",
+      "end": "21:00",
+      "date": "2026-10-23",
+      "start": "14:00",
+      "person": "Synthetic roster 006",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-23",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-006",
+      "position": "FD Staff PM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-STAFF-PM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957435967-b884",
+      "end": "21:00",
+      "date": "2026-10-24",
+      "start": "14:00",
+      "person": "Synthetic roster 001",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-24",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Staff PM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-STAFF-PM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957444050-erpx",
+      "end": "21:00",
+      "date": "2026-10-25",
+      "start": "14:00",
+      "person": "Synthetic roster 004",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-25",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-004",
+      "position": "FD Staff PM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-STAFF-PM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957454065-khi0",
+      "end": "21:00",
+      "date": "2026-10-24",
+      "start": "16:00",
+      "person": "Synthetic roster 016",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-24",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-016",
+      "position": "FD Volunteer PM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-VOLUNTEER-PM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957460918-t7p3",
+      "end": "21:00",
+      "date": "2026-10-22",
+      "start": "16:00",
+      "person": "Synthetic roster 012",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-22",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-012",
+      "position": "FD Volunteer PM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-VOLUNTEER-PM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957468168-iri5",
+      "end": "21:00",
+      "date": "2026-10-23",
+      "start": "16:00",
+      "person": "Synthetic roster 001",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-23",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Volunteer PM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-VOLUNTEER-PM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957481150-bepg",
+      "end": "21:00",
+      "date": "2026-10-25",
+      "start": "16:00",
+      "person": "Synthetic roster 001",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-25",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Volunteer PM",
+      "templateSeat": 0,
+      "templateSlotId": "FD-VOLUNTEER-PM",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957489523-rcf0",
+      "end": "09:49",
+      "date": "2026-10-22",
+      "start": "10:50",
+      "person": "Synthetic roster 004",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-23",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-004",
+      "position": "tesst opening",
+      "templateSeat": 0,
+      "templateSlotId": "RSP-1790866113376-ljxs",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957541422-r0qz",
+      "end": "09:49",
+      "date": "2026-10-23",
+      "start": "10:50",
+      "person": "Synthetic roster 004",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-24",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-004",
+      "position": "tesst opening",
+      "templateSeat": 0,
+      "templateSlotId": "RSP-1790866113376-ljxs",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957547658-dltg",
+      "end": "09:49",
+      "date": "2026-10-24",
+      "start": "10:50",
+      "person": "Synthetic roster 002",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-25",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "tesst opening",
+      "templateSeat": 0,
+      "templateSlotId": "RSP-1790866113376-ljxs",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957555506-zglk",
+      "end": "09:49",
+      "date": "2026-10-25",
+      "start": "10:50",
+      "person": "Synthetic roster 012",
+      "status": "PUBLISHED",
+      "endDate": "2026-10-26",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-012",
+      "position": "tesst opening",
+      "templateSeat": 0,
+      "templateSlotId": "RSP-1790866113376-ljxs",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-19"
+    },
+    {
+      "id": "SCH-1790957575694-mfjx",
+      "end": "14:00",
+      "date": "2026-10-26",
+      "start": "07:00",
+      "person": "Synthetic roster 001",
+      "status": "DRAFT",
+      "endDate": "2026-10-26",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Staff AM"
+    },
+    {
+      "id": "SCH-1790957575694-1xf1",
+      "end": "16:00",
+      "date": "2026-10-26",
+      "start": "11:00",
+      "person": "Synthetic roster 002",
+      "status": "DRAFT",
+      "endDate": "2026-10-26",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "FD Volunteer AM"
+    },
+    {
+      "id": "SCH-1790957575694-7d04",
+      "end": "21:00",
+      "date": "2026-10-26",
+      "start": "14:00",
+      "person": "Synthetic roster 003",
+      "status": "DRAFT",
+      "endDate": "2026-10-26",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-003",
+      "position": "FD Staff PM"
+    },
+    {
+      "id": "SCH-1790957575694-nt42",
+      "end": "21:00",
+      "date": "2026-10-26",
+      "start": "16:00",
+      "person": "Synthetic roster 004",
+      "status": "DRAFT",
+      "endDate": "2026-10-26",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-004",
+      "position": "FD Volunteer PM"
+    },
+    {
+      "id": "SCH-1790957575694-yav0",
+      "end": "09:49",
+      "date": "2026-10-26",
+      "start": "10:50",
+      "person": "Synthetic roster 008",
+      "status": "DRAFT",
+      "endDate": "2026-10-27",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-008",
+      "position": "tesst opening"
+    },
+    {
+      "id": "SCH-1790957575694-2a61",
+      "end": "14:00",
+      "date": "2026-10-27",
+      "start": "07:00",
+      "person": "Synthetic roster 003",
+      "status": "DRAFT",
+      "endDate": "2026-10-27",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-003",
+      "position": "FD Staff AM"
+    },
+    {
+      "id": "SCH-1790957575694-5ppw",
+      "end": "16:00",
+      "date": "2026-10-27",
+      "start": "11:00",
+      "person": "Synthetic roster 005",
+      "status": "DRAFT",
+      "endDate": "2026-10-27",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-005",
+      "position": "FD Volunteer AM"
+    },
+    {
+      "id": "SCH-1790957575694-hhn3",
+      "end": "14:00",
+      "date": "2026-10-28",
+      "start": "07:00",
+      "person": "Synthetic roster 002",
+      "status": "DRAFT",
+      "endDate": "2026-10-28",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "FD Staff AM"
+    },
+    {
+      "id": "SCH-1790957575694-w63m",
+      "end": "16:00",
+      "date": "2026-10-29",
+      "start": "11:00",
+      "person": "Synthetic roster 001",
+      "status": "DRAFT",
+      "endDate": "2026-10-29",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Volunteer AM"
+    },
+    {
+      "id": "SCH-1790957575694-iwzb",
+      "end": "21:00",
+      "date": "2026-10-27",
+      "start": "14:00",
+      "person": "Synthetic roster 002",
+      "status": "DRAFT",
+      "endDate": "2026-10-27",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "FD Staff PM"
+    },
+    {
+      "id": "SCH-1790957575694-zc5f",
+      "end": "21:00",
+      "date": "2026-10-27",
+      "start": "16:00",
+      "person": "Synthetic roster 006",
+      "status": "DRAFT",
+      "endDate": "2026-10-27",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-006",
+      "position": "FD Volunteer PM"
+    },
+    {
+      "id": "SCH-1790957575694-0wwv",
+      "end": "16:00",
+      "date": "2026-10-28",
+      "start": "11:00",
+      "person": "Synthetic roster 001",
+      "status": "DRAFT",
+      "endDate": "2026-10-28",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Volunteer AM"
+    },
+    {
+      "id": "SCH-1790957575694-htq1",
+      "end": "21:00",
+      "date": "2026-10-28",
+      "start": "14:00",
+      "person": "Synthetic roster 002",
+      "status": "DRAFT",
+      "endDate": "2026-10-28",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "FD Staff PM"
+    },
+    {
+      "id": "SCH-1790957575694-x08m",
+      "end": "21:00",
+      "date": "2026-10-28",
+      "start": "16:00",
+      "person": "Synthetic roster 003",
+      "status": "DRAFT",
+      "endDate": "2026-10-28",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-003",
+      "position": "FD Volunteer PM"
+    },
+    {
+      "id": "SCH-1790957575694-eg8p",
+      "end": "09:49",
+      "date": "2026-10-27",
+      "start": "10:50",
+      "person": "Synthetic roster 008",
+      "status": "DRAFT",
+      "endDate": "2026-10-28",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-008",
+      "position": "tesst opening"
+    },
+    {
+      "id": "SCH-1790957575694-8zjl",
+      "end": "09:49",
+      "date": "2026-10-28",
+      "start": "10:50",
+      "person": "Synthetic roster 004",
+      "status": "DRAFT",
+      "endDate": "2026-10-29",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-004",
+      "position": "tesst opening"
+    },
+    {
+      "id": "SCH-1790957575694-n56n",
+      "end": "14:00",
+      "date": "2026-10-29",
+      "start": "07:00",
+      "person": "Synthetic roster 002",
+      "status": "DRAFT",
+      "endDate": "2026-10-29",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "FD Staff AM"
+    },
+    {
+      "id": "SCH-1790957575694-dxme",
+      "end": "14:00",
+      "date": "2026-10-30",
+      "start": "07:00",
+      "person": "Synthetic roster 001",
+      "status": "DRAFT",
+      "endDate": "2026-10-30",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Staff AM"
+    },
+    {
+      "id": "SCH-1790957575694-j682",
+      "end": "14:00",
+      "date": "2026-10-31",
+      "start": "07:00",
+      "person": "Synthetic roster 001",
+      "status": "DRAFT",
+      "endDate": "2026-10-31",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Staff AM"
+    },
+    {
+      "id": "SCH-1790957575694-y8fw",
+      "end": "14:00",
+      "date": "2026-11-01",
+      "start": "07:00",
+      "person": "Synthetic roster 024",
+      "status": "DRAFT",
+      "endDate": "2026-11-01",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-024",
+      "position": "FD Staff AM"
+    },
+    {
+      "id": "SCH-1790957575694-ichg",
+      "end": "16:00",
+      "date": "2026-10-31",
+      "start": "11:00",
+      "person": "Synthetic roster 012",
+      "status": "DRAFT",
+      "endDate": "2026-10-31",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-012",
+      "position": "FD Volunteer AM"
+    },
+    {
+      "id": "SCH-1790957575694-7bci",
+      "end": "16:00",
+      "date": "2026-10-30",
+      "start": "11:00",
+      "person": "Synthetic roster 002",
+      "status": "DRAFT",
+      "endDate": "2026-10-30",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "FD Volunteer AM"
+    },
+    {
+      "id": "SCH-1790957575694-urbc",
+      "end": "16:00",
+      "date": "2026-11-01",
+      "start": "11:00",
+      "person": "Synthetic roster 001",
+      "status": "DRAFT",
+      "endDate": "2026-11-01",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Volunteer AM"
+    },
+    {
+      "id": "SCH-1790957575694-6clp",
+      "end": "21:00",
+      "date": "2026-10-29",
+      "start": "14:00",
+      "person": "Synthetic roster 002",
+      "status": "DRAFT",
+      "endDate": "2026-10-29",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "FD Staff PM"
+    },
+    {
+      "id": "SCH-1790957575694-jk5w",
+      "end": "21:00",
+      "date": "2026-10-30",
+      "start": "14:00",
+      "person": "Synthetic roster 006",
+      "status": "DRAFT",
+      "endDate": "2026-10-30",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-006",
+      "position": "FD Staff PM"
+    },
+    {
+      "id": "SCH-1790957575694-p7bb",
+      "end": "21:00",
+      "date": "2026-10-31",
+      "start": "14:00",
+      "person": "Synthetic roster 001",
+      "status": "DRAFT",
+      "endDate": "2026-10-31",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Staff PM"
+    },
+    {
+      "id": "SCH-1790957575694-syx9",
+      "end": "21:00",
+      "date": "2026-11-01",
+      "start": "14:00",
+      "person": "Synthetic roster 004",
+      "status": "DRAFT",
+      "endDate": "2026-11-01",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-004",
+      "position": "FD Staff PM"
+    },
+    {
+      "id": "SCH-1790957575694-vjqb",
+      "end": "21:00",
+      "date": "2026-10-31",
+      "start": "16:00",
+      "person": "Synthetic roster 016",
+      "status": "DRAFT",
+      "endDate": "2026-10-31",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-016",
+      "position": "FD Volunteer PM"
+    },
+    {
+      "id": "SCH-1790957575694-jeo1",
+      "end": "21:00",
+      "date": "2026-10-29",
+      "start": "16:00",
+      "person": "Synthetic roster 012",
+      "status": "DRAFT",
+      "endDate": "2026-10-29",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-012",
+      "position": "FD Volunteer PM"
+    },
+    {
+      "id": "SCH-1790957575694-kqqb",
+      "end": "21:00",
+      "date": "2026-10-30",
+      "start": "16:00",
+      "person": "Synthetic roster 001",
+      "status": "DRAFT",
+      "endDate": "2026-10-30",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Volunteer PM"
+    },
+    {
+      "id": "SCH-1790957575694-o2tf",
+      "end": "21:00",
+      "date": "2026-11-01",
+      "start": "16:00",
+      "person": "Synthetic roster 001",
+      "status": "DRAFT",
+      "endDate": "2026-11-01",
+      "function": "Front Desk",
+      "location": "Apapacho",
+      "personId": "s1-person-001",
+      "position": "FD Volunteer PM"
+    },
+    {
+      "id": "SCH-1790957575694-nxxe",
+      "end": "09:49",
+      "date": "2026-10-29",
+      "start": "10:50",
+      "person": "Synthetic roster 004",
+      "status": "DRAFT",
+      "endDate": "2026-10-30",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-004",
+      "position": "tesst opening"
+    },
+    {
+      "id": "SCH-1790957575694-qnr7",
+      "end": "09:49",
+      "date": "2026-10-30",
+      "start": "10:50",
+      "person": "Synthetic roster 004",
+      "status": "DRAFT",
+      "endDate": "2026-10-31",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-004",
+      "position": "tesst opening"
+    },
+    {
+      "id": "SCH-1790957575694-5ifv",
+      "end": "09:49",
+      "date": "2026-10-31",
+      "start": "10:50",
+      "person": "Synthetic roster 002",
+      "status": "DRAFT",
+      "endDate": "2026-11-01",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-002",
+      "position": "tesst opening"
+    },
+    {
+      "id": "SCH-1790957575694-njuf",
+      "end": "09:49",
+      "date": "2026-11-01",
+      "start": "10:50",
+      "person": "Synthetic roster 012",
+      "status": "DRAFT",
+      "endDate": "2026-11-02",
+      "function": "Bar",
+      "location": "Apapacho",
+      "personId": "s1-person-012",
+      "position": "tesst opening"
+    },
+    {
+      "id": "SCH-1790957687156-os5v",
+      "end": "00:00",
+      "date": "2026-10-28",
+      "start": "19:00",
+      "person": "Synthetic roster 007",
+      "status": "DRAFT",
+      "endDate": "2026-10-29",
+      "function": "Activities",
+      "location": "Apapacho",
+      "personId": "s1-person-007",
+      "position": "Karaoke",
+      "templateSeat": 0,
+      "templateSlotId": "RSP-1790957668803-8ggq",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-26"
+    },
+    {
+      "id": "SCH-1790957755240-v4uu",
+      "end": "12:00",
+      "date": "2026-10-29",
+      "start": "19:00",
+      "person": "Synthetic roster 005",
+      "status": "DRAFT",
+      "endDate": "2026-10-30",
+      "function": "Activities",
+      "location": "Apapacho",
+      "personId": "s1-person-005",
+      "position": "Beer Pong",
+      "templateSeat": 0,
+      "templateSlotId": "RSP-1790957748358-ph3o",
+      "templateWeekId": "OPERATING-8335835769864192-2026-10-26"
+    }
+  ],
+  "schedulePublications": {
+    "2026-09-21": {
+      "status": "DRAFT",
+      "weekStart": "2026-09-21"
+    },
+    "2026-09-28": {
+      "status": "DRAFT",
+      "weekStart": "2026-09-28"
+    },
+    "2026-10-05": {
+      "status": "PUBLISHED",
+      "weekStart": "2026-10-05",
+      "publishedAt": "2026-09-28T17:41:44.196Z",
+      "publishedBy": "Synthetic actor"
+    },
+    "2026-10-12": {
+      "status": "DRAFT",
+      "weekStart": "2026-10-12"
+    },
+    "2026-10-19": {
+      "status": "PUBLISHED",
+      "weekStart": "2026-10-19",
+      "publishedAt": "2026-10-02T16:12:40.757Z",
+      "publishedBy": "Synthetic actor"
+    },
+    "2026-10-26": {
+      "status": "DRAFT",
+      "weekStart": "2026-10-26"
+    }
+  },
+  "scheduleTemplateWeeks": [
+    {
+      "id": "STW-1790828296544-8rk0",
+      "slots": [
+        {
+          "id": "FD-STAFF-AM",
+          "end": "14:00",
+          "name": "FD Staff AM",
+          "order": 0,
+          "start": "07:00",
+          "archived": false,
+          "required": true,
+          "severity": "BLOCK",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Front Desk",
+          "eligibleFunctions": [
+            "Front Desk"
+          ]
+        },
+        {
+          "id": "FD-VOLUNTEER-AM",
+          "end": "16:00",
+          "name": "FD Volunteer AM",
+          "order": 1,
+          "start": "11:00",
+          "archived": false,
+          "required": true,
+          "severity": "BLOCK",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Front Desk",
+          "eligibleFunctions": [
+            "Front Desk"
+          ]
+        },
+        {
+          "id": "FD-STAFF-PM",
+          "end": "21:00",
+          "name": "FD Staff PM",
+          "order": 2,
+          "start": "14:00",
+          "archived": false,
+          "required": true,
+          "severity": "BLOCK",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Front Desk",
+          "eligibleFunctions": [
+            "Front Desk"
+          ]
+        },
+        {
+          "id": "FD-VOLUNTEER-PM",
+          "end": "21:00",
+          "name": "FD Volunteer PM",
+          "order": 3,
+          "start": "16:00",
+          "archived": false,
+          "required": true,
+          "severity": "BLOCK",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Front Desk",
+          "eligibleFunctions": [
+            "Front Desk"
+          ]
+        }
+      ],
+      "overrides": {
+        "FD-VOLUNTEER-AM:2026-10-02": {
+          "end": "16:00",
+          "start": "11:00"
+        }
+      },
+      "published": false,
+      "weekStart": "2026-09-28",
+      "propertyId": "8335835769864192",
+      "templateId": "APAPACHO-OPERATING-RESPONSIBILITIES",
+      "templateName": "Apapacho operating schedule",
+      "templateVersion": 1
+    },
+    {
+      "id": "OPERATING-8335835769864192-2026-10-12",
+      "slots": [
+        {
+          "id": "FD-STAFF-AM",
+          "end": "14:00",
+          "name": "FD Staff AM",
+          "order": 0,
+          "start": "07:00",
+          "archived": false,
+          "required": true,
+          "severity": "BLOCK",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Front Desk",
+          "eligibleFunctions": [
+            "Front Desk"
+          ]
+        },
+        {
+          "id": "FD-VOLUNTEER-AM",
+          "end": "16:00",
+          "name": "FD Volunteer AM",
+          "order": 1,
+          "start": "11:00",
+          "archived": false,
+          "required": true,
+          "severity": "BLOCK",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Front Desk",
+          "eligibleFunctions": [
+            "Front Desk"
+          ]
+        },
+        {
+          "id": "FD-STAFF-PM",
+          "end": "21:00",
+          "name": "FD Staff PM",
+          "order": 2,
+          "start": "14:00",
+          "archived": false,
+          "required": true,
+          "severity": "BLOCK",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Front Desk",
+          "eligibleFunctions": [
+            "Front Desk"
+          ]
+        },
+        {
+          "id": "FD-VOLUNTEER-PM",
+          "end": "21:00",
+          "name": "FD Volunteer PM",
+          "order": 3,
+          "start": "16:00",
+          "archived": false,
+          "required": true,
+          "severity": "BLOCK",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Front Desk",
+          "eligibleFunctions": [
+            "Front Desk"
+          ]
+        },
+        {
+          "id": "RSP-1790866113376-ljxs",
+          "end": "09:49",
+          "name": "tesst opening",
+          "order": 4,
+          "start": "10:50",
+          "archived": false,
+          "required": false,
+          "severity": "INFORM",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Bar",
+          "eligibleFunctions": [
+            "Bar"
+          ]
+        }
+      ],
+      "overrides": {},
+      "published": false,
+      "weekStart": "2026-10-12",
+      "propertyId": "8335835769864192",
+      "templateId": "APAPACHO-OPERATING-RESPONSIBILITIES",
+      "templateName": "Apapacho operating schedule",
+      "templateVersion": 1
+    },
+    {
+      "id": "OPERATING-8335835769864192-2026-10-19",
+      "slots": [
+        {
+          "id": "FD-STAFF-AM",
+          "end": "14:00",
+          "name": "FD Staff AM",
+          "order": 0,
+          "start": "07:00",
+          "archived": false,
+          "required": true,
+          "severity": "BLOCK",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Front Desk",
+          "eligibleFunctions": [
+            "Front Desk"
+          ]
+        },
+        {
+          "id": "FD-VOLUNTEER-AM",
+          "end": "16:00",
+          "name": "FD Volunteer AM",
+          "order": 1,
+          "start": "11:00",
+          "archived": false,
+          "required": true,
+          "severity": "BLOCK",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Front Desk",
+          "eligibleFunctions": [
+            "Front Desk"
+          ]
+        },
+        {
+          "id": "FD-STAFF-PM",
+          "end": "21:00",
+          "name": "FD Staff PM",
+          "order": 2,
+          "start": "14:00",
+          "archived": false,
+          "required": true,
+          "severity": "BLOCK",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Front Desk",
+          "eligibleFunctions": [
+            "Front Desk"
+          ]
+        },
+        {
+          "id": "FD-VOLUNTEER-PM",
+          "end": "21:00",
+          "name": "FD Volunteer PM",
+          "order": 3,
+          "start": "16:00",
+          "archived": false,
+          "required": true,
+          "severity": "BLOCK",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Front Desk",
+          "eligibleFunctions": [
+            "Front Desk"
+          ]
+        },
+        {
+          "id": "RSP-1790866113376-ljxs",
+          "end": "09:49",
+          "name": "tesst opening",
+          "order": 4,
+          "start": "10:50",
+          "archived": false,
+          "required": false,
+          "severity": "INFORM",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Bar",
+          "eligibleFunctions": [
+            "Bar"
+          ]
+        }
+      ],
+      "overrides": {},
+      "published": true,
+      "weekStart": "2026-10-19",
+      "propertyId": "8335835769864192",
+      "templateId": "APAPACHO-OPERATING-RESPONSIBILITIES",
+      "templateName": "Apapacho operating schedule",
+      "templateVersion": 1
+    },
+    {
+      "id": "OPERATING-8335835769864192-2026-10-26",
+      "slots": [
+        {
+          "id": "FD-STAFF-AM",
+          "end": "14:00",
+          "name": "FD Staff AM",
+          "order": 0,
+          "start": "07:00",
+          "archived": false,
+          "required": true,
+          "severity": "BLOCK",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Front Desk",
+          "eligibleFunctions": [
+            "Front Desk"
+          ]
+        },
+        {
+          "id": "FD-VOLUNTEER-AM",
+          "end": "16:00",
+          "name": "FD Volunteer AM",
+          "order": 1,
+          "start": "11:00",
+          "archived": false,
+          "required": true,
+          "severity": "BLOCK",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Front Desk",
+          "eligibleFunctions": [
+            "Front Desk"
+          ]
+        },
+        {
+          "id": "FD-STAFF-PM",
+          "end": "21:00",
+          "name": "FD Staff PM",
+          "order": 2,
+          "start": "14:00",
+          "archived": false,
+          "required": true,
+          "severity": "BLOCK",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Front Desk",
+          "eligibleFunctions": [
+            "Front Desk"
+          ]
+        },
+        {
+          "id": "FD-VOLUNTEER-PM",
+          "end": "21:00",
+          "name": "FD Volunteer PM",
+          "order": 3,
+          "start": "16:00",
+          "archived": false,
+          "required": true,
+          "severity": "BLOCK",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Front Desk",
+          "eligibleFunctions": [
+            "Front Desk"
+          ]
+        },
+        {
+          "id": "RSP-1790866113376-ljxs",
+          "end": "09:49",
+          "name": "tesst opening",
+          "order": 4,
+          "start": "10:50",
+          "archived": false,
+          "required": false,
+          "severity": "INFORM",
+          "weekdays": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "headcount": 1,
+          "department": "Bar",
+          "eligibleFunctions": [
+            "Bar"
+          ]
+        },
+        {
+          "id": "RSP-1790957668803-8ggq",
+          "end": "00:00",
+          "name": "Karaoke",
+          "order": 5,
+          "start": "19:00",
+          "archived": false,
+          "required": false,
+          "severity": "INFORM",
+          "weekdays": [
+            3
+          ],
+          "headcount": 1,
+          "department": "Activities",
+          "eligibleFunctions": [
+            "Activities"
+          ]
+        },
+        {
+          "id": "RSP-1790957748358-ph3o",
+          "end": "12:00",
+          "name": "Beer Pong",
+          "order": 6,
+          "start": "19:00",
+          "archived": false,
+          "required": false,
+          "severity": "INFORM",
+          "weekdays": [
+            4
+          ],
+          "headcount": 1,
+          "department": "Activities",
+          "eligibleFunctions": [
+            "Activities"
+          ]
+        }
+      ],
+      "overrides": {},
+      "published": false,
+      "weekStart": "2026-10-26",
+      "propertyId": "8335835769864192",
+      "templateId": "APAPACHO-OPERATING-RESPONSIBILITIES",
+      "templateName": "Apapacho operating schedule",
+      "templateVersion": 1
+    }
+  ],
+  "scheduleResponsibilityDefinitions": [
+    {
+      "id": "RSP-1790866113376-ljxs@1",
+      "slot": {
+        "id": "RSP-1790866113376-ljxs",
+        "end": "09:49",
+        "name": "tesst opening",
+        "order": 4,
+        "start": "10:50",
+        "archived": false,
+        "required": false,
+        "severity": "INFORM",
+        "weekdays": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "headcount": 1,
+        "department": "Bar",
+        "eligibleFunctions": [
+          "Bar"
+        ]
+      },
+      "active": true,
+      "oneDay": false,
+      "revision": 1,
+      "propertyId": "8335835769864192",
+      "effectiveFrom": "2026-10-12",
+      "responsibilityId": "RSP-1790866113376-ljxs"
+    },
+    {
+      "id": "RSP-1790957668803-8ggq@1",
+      "slot": {
+        "id": "RSP-1790957668803-8ggq",
+        "end": "00:00",
+        "name": "Karaoke",
+        "order": 5,
+        "start": "19:00",
+        "archived": false,
+        "required": false,
+        "severity": "INFORM",
+        "weekdays": [
+          3
+        ],
+        "headcount": 1,
+        "department": "Activities",
+        "eligibleFunctions": [
+          "Activities"
+        ]
+      },
+      "active": true,
+      "oneDay": false,
+      "revision": 1,
+      "propertyId": "8335835769864192",
+      "effectiveFrom": "2026-10-26",
+      "responsibilityId": "RSP-1790957668803-8ggq"
+    },
+    {
+      "id": "RSP-1790957748358-ph3o@1",
+      "slot": {
+        "id": "RSP-1790957748358-ph3o",
+        "end": "12:00",
+        "name": "Beer Pong",
+        "order": 6,
+        "start": "19:00",
+        "archived": false,
+        "required": false,
+        "severity": "INFORM",
+        "weekdays": [
+          4
+        ],
+        "headcount": 1,
+        "department": "Activities",
+        "eligibleFunctions": [
+          "Activities"
+        ]
+      },
+      "active": true,
+      "oneDay": false,
+      "revision": 1,
+      "propertyId": "8335835769864192",
+      "effectiveFrom": "2026-10-26",
+      "responsibilityId": "RSP-1790957748358-ph3o"
+    }
+  ],
+  "people": [
+    {
+      "id": "s1-person-001",
+      "name": "Synthetic roster 001",
+      "active": false,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-002",
+      "name": "Synthetic roster 002",
+      "active": false,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk",
+        "Activities",
+        "Bar"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-003",
+      "name": "Synthetic roster 003",
+      "active": false,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-004",
+      "name": "Synthetic roster 004",
+      "active": false,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk",
+        "Activities",
+        "Bar"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-005",
+      "name": "Synthetic roster 005",
+      "active": false,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk",
+        "Activities",
+        "Maintenance",
+        "Cleaning"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-006",
+      "name": "Synthetic roster 006",
+      "active": false,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-007",
+      "name": "Synthetic roster 007",
+      "active": false,
+      "primaryFunction": "Activities",
+      "functions": [
+        "Activities"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-008",
+      "name": "Synthetic roster 008",
+      "active": false,
+      "primaryFunction": "Bar",
+      "functions": [
+        "Bar"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-009",
+      "name": "Synthetic roster 009",
+      "active": false,
+      "primaryFunction": "Bar",
+      "functions": [
+        "Bar"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-010",
+      "name": "Synthetic roster 010",
+      "active": false,
+      "primaryFunction": "Bar",
+      "functions": [
+        "Bar"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-011",
+      "name": "Synthetic roster 011",
+      "active": false,
+      "primaryFunction": "Bar",
+      "functions": [
+        "Bar"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-012",
+      "name": "Synthetic roster 012",
+      "active": false,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk",
+        "Bar"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-013",
+      "name": "Synthetic roster 013",
+      "active": true,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk",
+        "Activities"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-014",
+      "name": "Synthetic roster 014",
+      "active": false,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-015",
+      "name": "Synthetic roster 015",
+      "active": false,
+      "primaryFunction": "Activities",
+      "functions": [
+        "Activities"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-016",
+      "name": "Synthetic roster 016",
+      "active": false,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-017",
+      "name": "Synthetic roster 017",
+      "active": false,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-018",
+      "name": "Synthetic roster 018",
+      "active": true,
+      "primaryFunction": "Management",
+      "functions": [
+        "Management"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-019",
+      "name": "Synthetic roster 019",
+      "active": true,
+      "primaryFunction": "Management",
+      "functions": [
+        "Management"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-020",
+      "name": "Synthetic roster 020",
+      "active": true,
+      "primaryFunction": "Management",
+      "functions": [
+        "Management"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-021",
+      "name": "Synthetic roster 021",
+      "active": true,
+      "primaryFunction": "Management",
+      "functions": [
+        "Management"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-022",
+      "name": "Synthetic roster 022",
+      "active": true,
+      "primaryFunction": "Management",
+      "functions": [
+        "Management"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-023",
+      "name": "Synthetic roster 023",
+      "active": true,
+      "primaryFunction": "Management",
+      "functions": [
+        "Management"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-024",
+      "name": "Synthetic roster 024",
+      "active": true,
+      "primaryFunction": "Activities",
+      "functions": [
+        "Front Desk",
+        "Bar",
+        "Activities"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-025",
+      "name": "Synthetic roster 025",
+      "active": true,
+      "primaryFunction": "Bar",
+      "functions": [
+        "Bar",
+        "Activities",
+        "Night"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-026",
+      "name": "Synthetic roster 026",
+      "active": true,
+      "primaryFunction": "Bar",
+      "functions": [
+        "Bar",
+        "Activities",
+        "Night"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-027",
+      "name": "Synthetic roster 027",
+      "active": true,
+      "primaryFunction": "Bar",
+      "functions": [
+        "Bar",
+        "Activities",
+        "Night"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-028",
+      "name": "Synthetic roster 028",
+      "active": true,
+      "primaryFunction": "Cleaning",
+      "functions": [
+        "Cleaning",
+        "Maintenance",
+        "Night"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-029",
+      "name": "Synthetic roster 029",
+      "active": true,
+      "primaryFunction": "Cleaning",
+      "functions": [
+        "Cleaning"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-030",
+      "name": "Synthetic roster 030",
+      "active": true,
+      "primaryFunction": "Cleaning",
+      "functions": [
+        "Cleaning"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-031",
+      "name": "Synthetic roster 031",
+      "active": true,
+      "primaryFunction": "Cleaning",
+      "functions": [
+        "Cleaning"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-032",
+      "name": "Synthetic roster 032",
+      "active": true,
+      "primaryFunction": "Management",
+      "functions": [
+        "Management",
+        "Front Desk",
+        "Cleaning",
+        "Bar",
+        "Maintenance",
+        "Activities",
+        "Night"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-033",
+      "name": "Synthetic roster 033",
+      "active": true,
+      "primaryFunction": "Cleaning",
+      "functions": [
+        "Cleaning"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-034",
+      "name": "Synthetic roster 034",
+      "active": true,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk",
+        "Activities"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-035",
+      "name": "Synthetic roster 035",
+      "active": true,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk",
+        "Activities"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-036",
+      "name": "Synthetic roster 036",
+      "active": true,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk",
+        "Maintenance",
+        "Cleaning",
+        "Activities"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-037",
+      "name": "Synthetic roster 037",
+      "active": true,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk",
+        "Cleaning",
+        "Maintenance",
+        "Activities"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-038",
+      "name": "Synthetic roster 038",
+      "active": true,
+      "primaryFunction": "Night",
+      "functions": [
+        "Night"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-039",
+      "name": "Synthetic roster 039",
+      "active": true,
+      "primaryFunction": "Night",
+      "functions": [
+        "Night"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-040",
+      "name": "Synthetic roster 040",
+      "active": true,
+      "primaryFunction": "Night",
+      "functions": [
+        "Cleaning",
+        "Night"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-041",
+      "name": "Synthetic roster 041",
+      "active": true,
+      "primaryFunction": "Night",
+      "functions": [
+        "Night"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-042",
+      "name": "Synthetic roster 042",
+      "active": true,
+      "primaryFunction": "Management",
+      "functions": [
+        "Front Desk",
+        "Management",
+        "Activities"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-043",
+      "name": "Synthetic roster 043",
+      "active": true,
+      "primaryFunction": "Activities",
+      "functions": [
+        "Activities"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-044",
+      "name": "Synthetic roster 044",
+      "active": true,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk",
+        "Activities"
+      ],
+      "phone": ""
+    },
+    {
+      "id": "s1-person-045",
+      "name": "Synthetic roster 045",
+      "active": true,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk",
+        "Activities"
+      ],
+      "staffType": "VOLUNTEER",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-046",
+      "name": "Synthetic roster 046",
+      "active": true,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk",
+        "Bar",
+        "Activities"
+      ],
+      "staffType": "VOLUNTEER",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-047",
+      "name": "Synthetic roster 047",
+      "active": true,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk",
+        "Bar",
+        "Activities"
+      ],
+      "staffType": "VOLUNTEER",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-048",
+      "name": "Synthetic roster 048",
+      "active": true,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk",
+        "Bar",
+        "Activities"
+      ],
+      "staffType": "VOLUNTEER",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-049",
+      "name": "Synthetic roster 049",
+      "active": true,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk",
+        "Bar",
+        "Activities"
+      ],
+      "staffType": "VOLUNTEER",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-050",
+      "name": "Synthetic roster 050",
+      "active": true,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk",
+        "Bar",
+        "Activities"
+      ],
+      "staffType": "VOLUNTEER",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-051",
+      "name": "Synthetic roster 051",
+      "active": true,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk",
+        "Bar",
+        "Activities"
+      ],
+      "staffType": "VOLUNTEER",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-052",
+      "name": "Synthetic roster 052",
+      "active": true,
+      "primaryFunction": "Front Desk",
+      "functions": [
+        "Front Desk"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    },
+    {
+      "id": "s1-person-053",
+      "name": "Synthetic roster 053",
+      "active": true,
+      "primaryFunction": "Bar",
+      "functions": [
+        "Bar"
+      ],
+      "staffType": "STAFF",
+      "phone": ""
+    }
+  ],
+  "calendarEvents": [
+    {
+      "id": "ACT-rec-1790726460953-2026-10-14",
+      "title": "Karaoke",
+      "type": "ACTIVITY",
+      "date": "2026-10-14",
+      "start": "18:00",
+      "end": "23:00",
+      "location": "Apapacho",
+      "status": "PUBLISHED",
+      "owner": "Activities",
+      "guestFacing": true
+    },
+    {
+      "id": "ACT-rec-1790726460953-2026-10-21",
+      "title": "Karaoke",
+      "type": "ACTIVITY",
+      "date": "2026-10-21",
+      "start": "18:00",
+      "end": "23:00",
+      "location": "Apapacho",
+      "status": "PUBLISHED",
+      "owner": "Activities",
+      "guestFacing": true
+    },
+    {
+      "id": "ACT-rec-1790726460953-2026-10-28",
+      "title": "Karaoke",
+      "type": "ACTIVITY",
+      "date": "2026-10-28",
+      "start": "18:00",
+      "end": "23:00",
+      "location": "Apapacho",
+      "status": "PUBLISHED",
+      "owner": "Activities",
+      "guestFacing": true
+    },
+    {
+      "id": "ACT-rec-1790894441032-2026-10-15",
+      "title": "Beerpong Ref (7:30-11)",
+      "type": "ACTIVITY",
+      "date": "2026-10-15",
+      "start": "19:30",
+      "end": "23:00",
+      "location": "Apapacho",
+      "status": "PUBLISHED",
+      "owner": "Activities",
+      "guestFacing": true
+    },
+    {
+      "id": "ACT-rec-1790894441032-2026-10-22",
+      "title": "Beerpong Ref (7:30-11)",
+      "type": "ACTIVITY",
+      "date": "2026-10-22",
+      "start": "19:30",
+      "end": "23:00",
+      "location": "Apapacho",
+      "status": "PUBLISHED",
+      "owner": "Activities",
+      "guestFacing": true
+    },
+    {
+      "id": "ACT-rec-1790894441032-2026-10-29",
+      "title": "Beerpong Ref (7:30-11)",
+      "type": "ACTIVITY",
+      "date": "2026-10-29",
+      "start": "19:30",
+      "end": "23:00",
+      "location": "Apapacho",
+      "status": "PUBLISHED",
+      "owner": "Activities",
+      "guestFacing": true
+    },
+    {
+      "id": "ACT-rec-1790989468592-2026-10-17",
+      "title": "Mother Funkers TEST OS",
+      "type": "ACTIVITY",
+      "date": "2026-10-17",
+      "start": "20:00",
+      "end": "23:00",
+      "location": "Apapacho",
+      "status": "PUBLISHED",
+      "owner": "Activities",
+      "guestFacing": true
+    },
+    {
+      "id": "ACT-rec-1790989468592-2026-10-24",
+      "title": "Mother Funkers TEST OS",
+      "type": "ACTIVITY",
+      "date": "2026-10-24",
+      "start": "20:00",
+      "end": "23:00",
+      "location": "Apapacho",
+      "status": "PUBLISHED",
+      "owner": "Activities",
+      "guestFacing": true
+    },
+    {
+      "id": "ACT-rec-1790989468592-2026-10-31",
+      "title": "Mother Funkers TEST OS",
+      "type": "ACTIVITY",
+      "date": "2026-10-31",
+      "start": "20:00",
+      "end": "23:00",
+      "location": "Apapacho",
+      "status": "PUBLISHED",
+      "owner": "Activities",
+      "guestFacing": true
+    },
+    {
+      "id": "ACT-rec-1790989468592-2026-11-07",
+      "title": "Mother Funkers TEST OS",
+      "type": "ACTIVITY",
+      "date": "2026-11-07",
+      "start": "20:00",
+      "end": "23:00",
+      "location": "Apapacho",
+      "status": "PUBLISHED",
+      "owner": "Activities",
+      "guestFacing": true
+    },
+    {
+      "id": "ACT-rec-1791018424412-2026-10-12",
+      "title": "Trivia",
+      "type": "ACTIVITY",
+      "date": "2026-10-12",
+      "start": "20:00",
+      "end": "23:00",
+      "location": "Apapacho",
+      "status": "PUBLISHED",
+      "owner": "Activities",
+      "guestFacing": true
+    },
+    {
+      "id": "ACT-rec-1791018424412-2026-10-19",
+      "title": "Trivia",
+      "type": "ACTIVITY",
+      "date": "2026-10-19",
+      "start": "20:00",
+      "end": "23:00",
+      "location": "Apapacho",
+      "status": "PUBLISHED",
+      "owner": "Activities",
+      "guestFacing": true
+    },
+    {
+      "id": "ACT-rec-1791018424412-2026-10-26",
+      "title": "Trivia",
+      "type": "ACTIVITY",
+      "date": "2026-10-26",
+      "start": "20:00",
+      "end": "23:00",
+      "location": "Apapacho",
+      "status": "PUBLISHED",
+      "owner": "Activities",
+      "guestFacing": true
+    },
+    {
+      "id": "ACT-rec-1791018454554-2026-10-13",
+      "title": "Lucha Libre",
+      "type": "ACTIVITY",
+      "date": "2026-10-13",
+      "start": "TBD",
+      "end": "00:00",
+      "location": "Apapacho",
+      "status": "PUBLISHED",
+      "owner": "Activities",
+      "guestFacing": true
+    },
+    {
+      "id": "ACT-rec-1791018454554-2026-10-20",
+      "title": "Lucha Libre",
+      "type": "ACTIVITY",
+      "date": "2026-10-20",
+      "start": "TBD",
+      "end": "00:00",
+      "location": "Apapacho",
+      "status": "PUBLISHED",
+      "owner": "Activities",
+      "guestFacing": true
+    },
+    {
+      "id": "ACT-rec-1791018454554-2026-10-27",
+      "title": "Lucha Libre",
+      "type": "ACTIVITY",
+      "date": "2026-10-27",
+      "start": "TBD",
+      "end": "00:00",
+      "location": "Apapacho",
+      "status": "PUBLISHED",
+      "owner": "Activities",
+      "guestFacing": true
+    }
+  ],
+  "eventPlans": [
+    {
+      "id": "plan-ACT-rec-1790989468592-2026-10-10",
+      "notes": "",
+      "status": "PUBLISHED",
+      "eventId": "ACT-rec-1790989468592-2026-10-10",
+      "intention": "This is not simply a band playing while guests sit around drinking. The band is the centre of a shared Friday night experience where people who arrived alone, in couples, or in different groups end up singing the same songs together. ",
+      "performance": {
+        "capacity": 180,
+        "ticketPrice": 0
+      },
+      "dependencies": [
+        "If participation is low:",
+        "- Bring staff / volunteers into the room",
+        "- Encourage group singing",
+        "- Use familiar songs",
+        "- Create a reason for people to move closer"
+      ],
+      "guestPromise": "Friday Tribute Rock Band should feel like the whole hostel accidentally became a rock concert. ",
+      "antiStandards": [
+        "A normal bar gig where everyone watches passively",
+        "Background music with a band",
+        "An event guests only discover when they happen to walk upstairs",
+        "So loud or uncontrolled that it negatively affects the rest of the hostel"
+      ],
+      "contingencies": [
+        "Too loud - Lower master volume: Bar",
+        "Guest too drunk - Stop service, offer water, escalate if needed: Bar",
+        "Raining - Turn of neons: Event Lead"
+      ],
+      "decisionRules": [
+        "Make the band feel like an event. Don't allow the band to become background entertainment. If the room feels passive, find a way to bring energy back.",
+        "Create participation without forcing it. Invite people into the experience. Don't make guests feel embarrassed or pressured to dance, sing or participate.",
+        "Make the guest feel seen. If someone requested a song, recognise them when it is played. Small personal moments make a large event feel intimate.",
+        "Protect the house. The rooftop can be energetic, but the rest of the hostel still exists. Noise, cleanliness, safety and other guests matter.",
+        "Fix small problems early. A dead microphone, empty bar, badly positioned speaker or empty dance floor becomes much harder to solve once the band is playing.",
+        "The band should never look like it is waiting for us.",
+        "Everything should be ready before they start: stage, sound, lights, microphones, instruments, cables, power, water and communication."
+      ],
+      "contentCapture": [
+        "Capture:",
+        "- real guest participation",
+        "- people meeting / joining each other",
+        "- solo guests becoming part of the group",
+        "- staff / volunteers participating",
+        "- atmosphere",
+        "- bar / social energy",
+        "- small unexpected moments",
+        "- before / during / after moments",
+        "- Mexico City / surroundings when relevant",
+        "- Get some wide shots",
+        "- Get some close human moments",
+        "- Get some imperfect / spontaneous content",
+        "**Ask permission where appropriate"
+      ],
+      "departmentWork": [
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-0-replace-the-event-poster-at-front-desk-making-sure-the-correct-current-poster-is-visible-and-easy-to-see",
+          "task": "Sanitized task",
+          "owner": "Front desk",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Front Desk",
+          "workstream": "Visual promotion",
+          "scheduledAt": "2026-10-02T11:00",
+          "sourceActionId": "b1dd27fb-b02b-4f70-aa0d-3350b60761c6",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-1-start-telling-every-check-in-about-the-tribute-rock-band",
+          "task": "Sanitized task",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Front Desk",
+          "workstream": "Verbal promotion",
+          "scheduledAt": "2026-09-22T14:00",
+          "sourceActionId": "c8c87f82-14bf-48e7-83e2-cf9f06a88034",
+          "workstreamOwner": "",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-7-prepare-the-practical-information-list-for-the-motherfunckers-check-guests-in-the-house-and-what-nationalities-they-have-cloudbeds-reports-production-reservations-by-country-today",
+          "task": "Sanitized task",
+          "owner": "Front desk",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Front Desk",
+          "scheduledAt": "2026-10-02T11:00",
+          "sourceActionId": "0fefa2d2-b4fa-4a29-b16f-d72393fe2009",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-8-continue-inviting-guests-who-may-be-interested-including-late-arrivals-and-guests-who-haven-t-heard-about-it",
+          "task": "Sanitized task",
+          "owner": "Front desk",
+          "phase": "DURING",
+          "status": "OPEN",
+          "department": "Front Desk",
+          "scheduledAt": "2026-10-02T20:00",
+          "sourceActionId": "181019f6-4cf3-4154-bbf3-b7b36f3a01d1",
+          "executionRequired": true
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-10-social-content-and-event-info-published-ig-story-or-any-relevant-digital-channel",
+          "task": "Sanitized task",
+          "owner": "Marketing",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Marketing",
+          "workstream": "Promotion ",
+          "scheduledAt": "2026-10-02T11:00",
+          "sourceActionId": "3c746d5d-dd18-4c88-9ca1-863eb35fc507",
+          "workstreamOwner": "",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-12-capture-atmosphere-participation-groups-solo-guests-joining-bar-social-energy",
+          "task": "Sanitized task",
+          "owner": "Marketing",
+          "phase": "DURING",
+          "status": "OPEN",
+          "department": "Marketing",
+          "scheduledAt": "2026-10-02T20:00",
+          "sourceActionId": "01ecbf5a-2f17-43f0-af45-1501c0e838dc"
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-14-publish-appropriate-event-content-after-saving-the-best-assets-and-identifying-content-that-can-be-used-for-future-events",
+          "task": "Sanitized task",
+          "owner": "Marketing",
+          "phase": "AFTER",
+          "status": "OPEN",
+          "department": "Marketing",
+          "workstream": "Promotion",
+          "scheduledAt": "2026-10-03T11:00",
+          "sourceActionId": "ac4b4082-c64e-476e-8209-2206d2abc387",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-15-confirm-front-desk-is-collecting-requests",
+          "task": "Sanitized task",
+          "owner": "Event lead",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Activities",
+          "scheduledAt": "2026-10-02T12:00",
+          "sourceActionId": "6fd75619-a433-4915-8d0f-3e4c6d0ece75",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          },
+          "executionRequired": false
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-16-confirm-band-arrival-time-band-members-and-contact-details-set-time-and-expected-duration-all-technical-requirements-stage-location-and-layout",
+          "task": "Sanitized task",
+          "owner": "Event lead",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Activities",
+          "scheduledAt": "2026-10-02T16:00",
+          "sourceActionId": "e3bffb60-92a2-4601-9fc0-5184fb962997",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          },
+          "executionRequired": false
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-17-confirm-marketing-posters-and-tv-content-are-live",
+          "task": "Sanitized task",
+          "owner": "Event lead",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Activities",
+          "scheduledAt": "2026-10-02T16:00",
+          "sourceActionId": "71bca1af-b667-4d37-8562-d40913f9bf80",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-18-stage-is-fully-set-up-before-the-band-performs-check-microphones-microphone-stands-speakers-lighting-mixer-power-cables-instruments-monitors-if-required-drum-setup-backup-equipment-where-relevant-water-at-every-band-member-station",
+          "task": "Sanitized task",
+          "owner": "Event lead",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Activities",
+          "scheduledAt": "2026-10-02T18:00",
+          "sourceActionId": "683528ee-81d2-475a-be9e-69b0b6440dc0",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-19-complete-sound-check-and-make-sure-the-sound-is-appropriate-for-the-rooftop-and-the-rest-of-the-house",
+          "task": "Sanitized task",
+          "owner": "Event lead",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Activities",
+          "scheduledAt": "2026-10-02T18:00",
+          "sourceActionId": "2ca786a2-b423-40b7-a1dd-045846c069d3",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          },
+          "executionRequired": false
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-20-give-the-band-the-favorite-song-list-and-identify-which-requested-songs-can-realistically-be-played",
+          "task": "Sanitized task",
+          "owner": "Event lead",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Activities",
+          "scheduledAt": "2026-10-02T11:00",
+          "sourceActionId": "ea71f700-3346-4aac-adbd-a1785084f418",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-24-introduce-the-band-explain-the-experience-briefly-and-create-participation",
+          "task": "Sanitized task",
+          "owner": "Alejandro",
+          "phase": "DURING",
+          "status": "OPEN",
+          "department": "Activities",
+          "scheduledAt": "2026-10-02T19:00",
+          "sourceActionId": "2dc36ff2-4939-453e-8251-a8cec835170b",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-25-mention-guest-song-requests-if-appropriate-and-make-sure-the-band-starts-with-energy",
+          "task": "Sanitized task",
+          "owner": "Event lead",
+          "phase": "DURING",
+          "status": "OPEN",
+          "department": "Activities",
+          "scheduledAt": "2026-10-02T20:00",
+          "sourceActionId": "8cec24e5-9871-4cc8-a0e2-1ab0ed1eddd7",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-27-if-participation-is-high-keep-the-room-comfortable-prevent-one-group-dominates-make-space-for-new-guests-give-the-band-requests-dedication-at-appropriate-timing",
+          "task": "Sanitized task",
+          "owner": "Event lead",
+          "phase": "DURING",
+          "status": "OPEN",
+          "department": "Activities",
+          "scheduledAt": "2026-10-02T20:00",
+          "sourceActionId": "8e89d16f-79a8-4d03-863b-75fe44a94ee4"
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-28-keep-an-eye-on-the-bar-and-communicate-if-service-is-becoming-slow-or-chaotic",
+          "task": "Sanitized task",
+          "owner": "Event lead",
+          "phase": "DURING",
+          "status": "OPEN",
+          "department": "Activities",
+          "scheduledAt": "2026-10-02T20:00",
+          "sourceActionId": "5e604187-55fb-4a92-a768-2375ca5fc762",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-29-monitor-volume-and-the-effect-on-the-rest-of-the-hostel",
+          "task": "Sanitized task",
+          "owner": "Event lead",
+          "phase": "DURING",
+          "status": "OPEN",
+          "department": "Activities",
+          "scheduledAt": "2026-10-02T20:00",
+          "sourceActionId": "e2d1f46f-b6f2-4947-8ed5-a948c9c88d98"
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-31-coordinate-with-the-band-around-timing-and-final-songs-build-toward-a-final-song-that-everyone-knows",
+          "task": "Sanitized task",
+          "owner": "Event lead",
+          "phase": "DURING",
+          "status": "OPEN",
+          "department": "Activities",
+          "scheduledAt": "2026-10-02T20:00",
+          "sourceActionId": "33a993db-0114-49d8-bb27-f8213e2d31cd",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-32-make-sure-the-ending-feels-intentional-rather-than-simply-stopping",
+          "task": "Sanitized task",
+          "owner": "Event lead",
+          "phase": "DURING",
+          "status": "OPEN",
+          "department": "Activities",
+          "scheduledAt": "2026-10-02T22:30",
+          "sourceActionId": "95b3d0a7-35d8-4763-861e-a93acbf12dcf",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-33-final-songs-announced-guests-thanked-last-call-completed-service-stopped-guests-leave-safely",
+          "task": "Sanitized task",
+          "owner": "Event lead",
+          "phase": "AFTER",
+          "status": "OPEN",
+          "department": "Activities",
+          "scheduledAt": "2026-10-02T23:50",
+          "sourceActionId": "0d406276-2000-4d1d-ac60-1b7795a4d443",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-38-record-participation-bar-revenue-average-guest-spend-useful-guest-feedback",
+          "task": "Sanitized task",
+          "owner": "Event lead",
+          "phase": "AFTER",
+          "status": "OPEN",
+          "department": "Activities",
+          "scheduledAt": "2026-10-02T23:00",
+          "sourceActionId": "5c472121-b4b0-432f-9b33-e59dca40f5f9"
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-39-tvs-on-and-showing-band-posters-and-videos",
+          "task": "Sanitized task",
+          "owner": "Bar",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Bar",
+          "scheduledAt": "2026-10-02T11:00",
+          "sourceActionId": "90f53980-f9d2-4d63-92a7-d8353384c06e"
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-40-staff-know-event-timing-last-call-time-service-boundaries",
+          "task": "Sanitized task",
+          "owner": "Bar",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Bar",
+          "scheduledAt": "2026-10-02T11:00",
+          "sourceActionId": "f3f7e617-3e1f-405b-b0b9-782bfb3a1853"
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-41-make-sure-the-playlist-is-actually-audible-and-appropriate-for-the-afternoon-atmosphere",
+          "task": "Sanitized task",
+          "owner": "BAR",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Bar",
+          "scheduledAt": "2026-10-02T11:00",
+          "sourceActionId": "0ec78bee-1284-46c2-afd8-e21a12ec55dc"
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-43-promote-mother-funckers-to-every-new-guest-coming-into-the-bar-you-know-we-ve-got-mother-funckers-tonight-it-s-not-just-a-tribute-playing-band-we-ve-got-live-funk-big-energy-and-the-whole-hostel-coming-together-for-the-night-what-do-you-want-to-drink-to-get-in-the-mood-this-is-one-of-those-apapacho-nights-you-dat-want-to-miss",
+          "task": "Sanitized task",
+          "owner": "Bar",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Bar",
+          "scheduledAt": "2026-10-02T11:00",
+          "sourceActionId": "751575f2-952a-4247-be4c-1bbb6cbb3556",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-44-",
+          "task": "",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Operations",
+          "sourceActionId": "19d53e8e-dbb6-46a9-bba9-a52e8d61897d"
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-45-rooftop-venue-inspected-furniture-layout-completed-general-cleanliness-checked",
+          "task": "Sanitized task",
+          "owner": "Bar",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Bar",
+          "scheduledAt": "2026-10-02T11:00",
+          "sourceActionId": "6c60b538-e847-49a7-b2c7-d89060e045a7"
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-46-serve-proactively-while-monitoring-guest-consumption-noise-physical-condition-of-space",
+          "task": "Sanitized task",
+          "owner": "Bar",
+          "phase": "DURING",
+          "status": "OPEN",
+          "department": "Bar",
+          "scheduledAt": "2026-10-02T20:00",
+          "sourceActionId": "5ae57c20-0aff-468b-98f6-065f5a117691"
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-47-keep-bar-and-all-areas-clean",
+          "task": "Sanitized task",
+          "owner": "Bar",
+          "phase": "DURING",
+          "status": "OPEN",
+          "department": "Bar",
+          "scheduledAt": "2026-10-02T20:00",
+          "sourceActionId": "470832b4-e55e-4f63-8d42-533313d6f340",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-48-last-call-is-announced-and-service-stopped-at-agreed-time",
+          "task": "Sanitized task",
+          "owner": "Bar",
+          "phase": "AFTER",
+          "status": "OPEN",
+          "department": "Bar",
+          "scheduledAt": "2026-10-02T23:00",
+          "sourceActionId": "bbf18e70-2912-4224-a1d1-a13fce89f2bb"
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-49-bar-and-area-cleaned-inventory-secured-waste-removed-furniture-reset",
+          "task": "Sanitized task",
+          "owner": "Bar",
+          "phase": "AFTER",
+          "status": "OPEN",
+          "department": "Bar",
+          "scheduledAt": "2026-10-02T23:00",
+          "sourceActionId": "f183987f-b7b5-469e-90d5-8e0a83c16033"
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-50-record-damages-revenue-any-maintenance-issue",
+          "task": "Sanitized task",
+          "owner": "Bar",
+          "phase": "AFTER",
+          "status": "OPEN",
+          "department": "Bar",
+          "scheduledAt": "2026-10-02T23:00",
+          "sourceActionId": "c1ae00a8-cc02-4c56-bb84-97929a45b9e6",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-52-all-bathrooms-receive-a-full-clean-clean-and-dry-toilets-sinks-tabs-mirrors-floors-high-visibility-areas-of-the-house",
+          "task": "Sanitized task",
+          "owner": "Maintenance",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Maintenance",
+          "scheduledAt": "2026-10-02T11:00",
+          "sourceActionId": "67cf8b73-1659-4738-86b6-bcb0629be2c4"
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-53-stock-toilet-paper-hand-soap-paper-towels-hand-drying-supplies",
+          "task": "Sanitized task",
+          "owner": "Maintenance",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Maintenance",
+          "scheduledAt": "2026-10-02T11:00",
+          "sourceActionId": "505dc6c9-d09b-4f32-a36b-9211ccbb11a1"
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-54-bins-are-emptied-and-liners-replace-be-aware-of-any-unpleasant-smell",
+          "task": "Sanitized task",
+          "owner": "Maintenance",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Maintenance",
+          "scheduledAt": "2026-10-02T11:00",
+          "sourceActionId": "4f06c0f2-58ca-40f0-824e-d39da8651b32"
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-56-every-20-minutes-clean-toilet-sink-mirror-floor-bin-not-overflowing-toilet-paper-soap-hand-drying-supplies-are-stocked-no-bad-smells-nothing-damaged-or-out-of-place-bathrooms-ready-for-the-next-guest",
+          "task": "Sanitized task",
+          "owner": "Maintenance",
+          "phase": "DURING",
+          "status": "OPEN",
+          "department": "Maintenance",
+          "scheduledAt": "2026-10-02T20:00",
+          "sourceActionId": "a586fbbb-af30-4735-b3ce-d32dd770e0c5",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-58-final-bathroom-check-completed-all-bathrooms-fully-cleaned-supplies-restocked-bins-emptied-shared-areas-reset-any-maintenance-damage-issues-reported-any-recurring-cleaning-problem-communicated-to-the-cleaning-manager-cleaning-team-confirms-the-house-is-ready-to-return-to-normal-operating-rhythm",
+          "task": "Sanitized task",
+          "owner": "Maintenance",
+          "phase": "AFTER",
+          "status": "OPEN",
+          "department": "Maintenance",
+          "scheduledAt": "2026-10-02T23:00",
+          "sourceActionId": "9e776206-e5aa-400e-9d1e-b5da30db088d",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-38-brief-volunteer-to-take-content-making-sure-they-know-where-the-camera-is-and-if-it-is-charged",
+          "task": "Sanitized task",
+          "owner": "Marketing",
+          "phase": "BEFORE",
+          "status": "OPEN",
+          "department": "Marketing",
+          "workstream": "Promotion",
+          "scheduledAt": "2026-10-02T11:00",
+          "sourceActionId": "1837348f-d809-4ee3-98dd-43986e531bad",
+          "humanAttribution": {
+            "created": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            },
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-39-check-bar-moves-people-to-the-dance-floor-and-coordinate-the-props",
+          "task": "Sanitized task",
+          "owner": "Event lead",
+          "phase": "DURING",
+          "status": "OPEN",
+          "department": "Activities",
+          "scheduledAt": "2026-10-02T20:00",
+          "sourceActionId": "b86df0f3-1b48-4d0e-b3b9-52452ec48c5e",
+          "humanAttribution": {
+            "created": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            },
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-40-prepare-concert-ending-volunteer-closing-we-want-more-moment-call-last-round-go-around-with-tips-promote-going-out-place",
+          "task": "Sanitized task",
+          "owner": "Event lead",
+          "phase": "DURING",
+          "status": "OPEN",
+          "department": "Activities",
+          "scheduledAt": "2026-10-02T23:50",
+          "sourceActionId": "54f11dfc-ba4d-4b35-a990-29fa98c5ce05",
+          "humanAttribution": {
+            "created": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            },
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          },
+          "executionRequired": false
+        },
+        {
+          "id": "work-ACT-rec-1790989468592-2026-10-10-41-debrief-with-alejandro-any-comments-bar-closing-need-help-with-something",
+          "task": "Sanitized task",
+          "owner": "Event lead",
+          "phase": "AFTER",
+          "status": "OPEN",
+          "department": "Activities",
+          "scheduledAt": "2026-10-02T23:50",
+          "sourceActionId": "8ce6927f-9717-4d47-9048-ebd9927a551b",
+          "humanAttribution": {
+            "created": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            },
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          }
+        }
+      ],
+      "closeConditions": [
+        "Last call announced",
+        "Service stopped at agreed time",
+        "Bar cleaned",
+        "Inventory secured",
+        "Waste removed",
+        "Revenue recorded",
+        "Furniture reset",
+        "Area cleaned",
+        "Waste removed",
+        "Damage checked",
+        "Any maintenance issues documented",
+        "Venue returned to normal operating condition",
+        "Neons turned off"
+      ],
+      "successMeasures": [
+        {
+          "id": "452bc36f-1725-4530-a37e-6f31490d6add",
+          "name": "Participation Rate",
+          "unit": "percentage",
+          "metric": "participationRate",
+          "target": 50,
+          "denominator": "UNIQUE_EVENT_PARTICIPANTS",
+          "explanation": "",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          },
+          "measurementScope": "FULL_NIGHT_BAR",
+          "successThreshold": "50% of total capacity"
+        },
+        {
+          "id": "9eed7b25-7b39-4483-8f83-72ff639005d7",
+          "name": "Bar Revenue",
+          "unit": "mexican pesos",
+          "metric": "eventRevenue",
+          "target": 17000,
+          "numerator": "FULL_NIGHT_BAR_REVENUE",
+          "explanation": "",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          },
+          "measurementScope": "FULL_NIGHT_BAR",
+          "successThreshold": "even or higher participation"
+        },
+        {
+          "id": "855a01cc-8a73-431e-958e-f06963fafa2f",
+          "name": "Average guest spend",
+          "unit": "MXN per participant",
+          "metric": "manual",
+          "target": 300,
+          "numerator": "EVENT_ATTRIBUTED_BAR_REVENUE",
+          "denominator": "UNIQUE_EVENT_PARTICIPANTS",
+          "explanation": "",
+          "humanAttribution": {
+            "updated": {
+              "actorName": "Synthetic actor",
+              "actorRole": "Owner",
+              "actorUserId": "synthetic-auth",
+              "actorPersonId": "s1-person-021",
+              "actorUserCode": "90"
+            }
+          },
+          "measurementScope": "FULL_NIGHT_BAR",
+          "successThreshold": "even or higher participation"
+        },
+        {
+          "id": "c69ebf0f-21a6-41e1-9f99-b83a105b7d44",
+          "name": "Overall Score",
+          "unit": "1/5",
+          "metric": "manual",
+          "target": 5,
+          "explanation": "",
+          "successThreshold": "Guest success   Guests know about the event before it starts.   New arrivals understand that they are welcome.   Guests request songs.   Guests sing along rather than only watch.   The audience feels involved with the band.   Guests leave talking about the experience.   Operational success   Promotion is visible from 11am.   TVs show band content.   Stage is ready before the band arrives.   Soundcheck is completed.   Event starts on time.   The Event Lead introduces the band.   Technical problems are handled without becoming guest-facing problems.   Noise remains within an acceptable level = 95 dB "
+        }
+      ],
+      "humanAttribution": {
+        "updated": {
+          "actorName": "Synthetic actor",
+          "actorRole": "General Manager",
+          "actorUserId": "synthetic-auth",
+          "actorPersonId": "s1-person-018",
+          "actorUserCode": "90"
+        }
+      },
+      "activityStandardId": "STD-1791564330517-iehi",
+      "propertyExpression": "We want the band to feel like the soundtrack to a night that guests are actively participating in, not something happening in front of them. That means we start creating the experience from 1pm, when the bar opens and the same music genre begins playing, so the event is already present in the hostel hours before the first note.  \nThe band's videos should play on the TVs at the bar and reception throughout the day. \nThe event should build anticipation throughout the day. At 11am, the event poster changes at Front Desk and Rooftop, the event goes onto Instagram Stories, and the activity group chat receives a direct invitation.  \nFront Desk should not simply tell guests that \"there is a band tonight\"; they should sell the experience and ask guests what song they would want to hear.\nBefore the band starts, the Event Lead introduces them properly and tells the room what makes tonight special. “These are the Mother Funkers…….!” \nThe stage should look and feel like a real show. We can add small details that make the event recognisable: stage carpets, Mother Funkers sign, appropriate lighting, a microphone, water bottles at every band member station.",
+      "experienceStandards": [
+        "→ The team should actively create the audience. Staff and volunteers should not stand behind the bar watching an empty dance floor develop by itself. If the first songs are quiet, staff and volunteers should be among the first people singing, moving and creating energy. If guests are watching from the side, help them find an easy way into the room.",
+        "→ The Encore Don't let the final song simply be the last song on the setlist. Make the audience ask for one more.The band should build towards a final song that everyone knows, and the Event Lead should make sure the room understands that this is the final moment rather than letting the event slowly disappear. If there is an appropriate after-party or continuation of the night, it should be communicated before people start leaving. We want Sunday Rock to finish with the entire room singing together, and asking for one more.There should be a\"we want more\" moment."
+      ],
+      "activityStandardVersion": 11
+    }
+  ],
+  "standards": [],
+  "activityRecurrenceSeries": [],
+  "marketingItems": [],
+  "checklists": [],
+  "trainingPrograms": [],
+  "trainingProgress": [],
+  "messageTemplates": [],
+  "maintenanceTickets": [],
+  "exportHistory": []
+}

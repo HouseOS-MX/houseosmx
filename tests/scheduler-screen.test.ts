@@ -12,7 +12,7 @@ vi.mock("@/components/ToolsRuntime",()=>({useToolsRuntime:()=>({state:{scheduleR
 let view:ReactTestRenderer;
 const text=(node:any):string=>typeof node==="string"?node:(node?.children??[]).map(text).join("");
 const button=(label:string)=>view.root.findAllByType("button").find(node=>text(node).includes(label))!;
-beforeEach(async()=>{mocks.rows=[];mocks.definitions=[];mocks.publications={};mocks.weeks=[];mocks.permissions="ALL";for(const fn of [mocks.saveDefinition,mocks.assign,mocks.times,mocks.add,mocks.batch,mocks.publish,mocks.update,mocks.remove])fn.mockReset().mockResolvedValue(undefined);vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);vi.useFakeTimers();vi.setSystemTime(new Date("2026-10-01T18:00:00Z"));await act(async()=>{view=create(createElement(SchedulePage))});});
+beforeEach(async()=>{mocks.rows=[];mocks.definitions=[];mocks.publications={};mocks.weeks=[];mocks.permissions="ALL";for(const fn of [mocks.saveDefinition,mocks.assign,mocks.times,mocks.add,mocks.batch,mocks.publish,mocks.update,mocks.remove])fn.mockReset().mockResolvedValue(undefined);vi.stubGlobal('fetch',vi.fn(async()=>Response.json({events:[]})));vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);vi.useFakeTimers();vi.setSystemTime(new Date("2026-10-01T18:00:00Z"));await act(async()=>{view=create(createElement(SchedulePage))});});
 afterEach(async()=>{await act(async()=>view.unmount());vi.useRealTimers();vi.unstubAllGlobals()});
 it("an empty department offers minimal setup; one Save shows its OPEN column in the effective week and after reload",async()=>{
  await act(async()=>button("Bar").props.onClick());
@@ -68,18 +68,18 @@ it.each(["All House","Front Desk","Bar","Housekeeping","Night","Activities","Mai
  const before=JSON.stringify(mocks.rows);
  await act(async()=>view.update(createElement(SchedulePage)));
  await act(async()=>button(department).props.onClick());
- expect(text(view.root.findByProps({"aria-label":"Responsibility schedule"}))).not.toMatch(/Recorded duty|Named legacy duty|Legacy person|08:00–16:00/);
- expect(view.root.findAllByProps({scope:"colgroup"}).map(text)).toEqual(["All House","Front Desk"].includes(department)?["Front Desk"]:[]);
- if(!["All House","Front Desk"].includes(department))expect(text(view.root)).toMatch(/No operating responsibilities defined/);
+ if(!["All House","Activities"].includes(department))expect(text(view.root.findByProps({"aria-label":"Responsibility schedule"}))).not.toMatch(/Recorded duty|Named legacy duty|Legacy person|08:00–16:00/);
+ expect(view.root.findAllByProps({scope:"colgroup"}).map(text)).toEqual(department==="All House"?["Front Desk","Activities"]:department==="Front Desk"?["Front Desk"]:department==="Activities"?["Activities"]:[]);
+ if(!["All House","Front Desk","Activities"].includes(department))expect(text(view.root)).toMatch(/No operating responsibilities defined/);
  await act(async()=>button("By person").props.onClick());
- expect(text(view.root.findByProps({"aria-label":"People schedule"}))).not.toMatch(/Recorded duty|Named legacy duty|Legacy person/);
+ if(!["All House","Activities"].includes(department))expect(text(view.root.findByProps({"aria-label":"People schedule"}))).not.toMatch(/Recorded duty|Named legacy duty|Legacy person/);
  expect(JSON.stringify(mocks.rows)).toBe(before);
  expect(mocks.update).not.toHaveBeenCalled();expect(mocks.remove).not.toHaveBeenCalled();
 });
 it("named old assignments cannot become department columns and no unbacked exception can be created",async()=>{
  mocks.rows=[{id:"bar",date:"2026-10-02",function:"Bar",position:"Evening bar",person:"Bar Worker",personId:"bar",start:"18:00",end:"23:00",location:"Apapacho",status:"DRAFT"}];
  await act(async()=>view.update(createElement(SchedulePage)));
- expect(view.root.findAllByProps({scope:"colgroup"}).map(text)).toEqual(["Front Desk"]);
+ expect(view.root.findAllByProps({scope:"colgroup"}).map(text)).toEqual(["Front Desk","Activities"]);
  expect(text(view.root)).not.toMatch(/Exception responsibility|Add responsibility|Smoothie/);
  expect(text(view.root.findByProps({'aria-label':'Other saved assignments'}))).toContain('Evening bar');
  expect(view.root.findByProps({'aria-label':'Other saved assignments'}).findAllByType('button')).toHaveLength(0);
@@ -90,8 +90,8 @@ it("uses the same renderer and immediate assignment command for a supplied depar
  snapshot.slots.push({...snapshot.slots[0],id:"defined-bar",department:"Bar",name:"Defined responsibility",start:"18:00",end:"23:00",weekdays:[5],headcount:2,eligibleFunctions:["Bar"],order:4});
  mocks.weeks=[snapshot];
  await act(async()=>view.update(createElement(SchedulePage)));
- expect(view.root.findAllByProps({scope:"colgroup"}).map(text)).toEqual(["Front Desk","Bar"]);
- expect(view.root.findAllByProps({scope:"colgroup"}).map(row=>row.props.colSpan)).toEqual([4,1]);
+ expect(view.root.findAllByProps({scope:"colgroup"}).map(text)).toEqual(["Front Desk","Bar","Activities"]);
+ expect(view.root.findAllByProps({scope:"colgroup"}).map(row=>row.props.colSpan)).toEqual([4,1,1]);
  expect(view.root.findAllByProps({"aria-label":"Assign Defined responsibility 2026-10-01"})).toHaveLength(0);
  await act(async()=>view.root.findByProps({"aria-label":"Assign Defined responsibility 2026-10-02"}).props.onClick());
  await act(async()=>view.root.findByProps({"aria-label":"Defined responsibility 2026-10-02 person"}).props.onChange({target:{value:"bar"}}));
