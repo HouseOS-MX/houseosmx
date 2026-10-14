@@ -4,8 +4,8 @@ import {AccessGate} from '@/components/AccessGate';
 let view:ReactTestRenderer,refresh:()=>void,listeners:Record<string,()=>void>,authenticated:boolean;
 beforeEach(()=>{
  authenticated=true;listeners={};vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
- vi.stubGlobal('window',{setInterval:vi.fn((callback:()=>void)=>{refresh=callback;return 1}),clearInterval:vi.fn(),addEventListener:vi.fn((name:string,callback:()=>void)=>listeners[name]=callback),removeEventListener:vi.fn()});
- vi.stubGlobal('fetch',vi.fn(async()=>Response.json({user:authenticated?{id:'synthetic-owner',userCode:'01',displayName:'Synthetic Owner',role:'Owner',active:true}:null,profile:null,needsBootstrap:false})));
+ vi.stubGlobal('window',{location:{origin:'http://house.test'},setInterval:vi.fn((callback:()=>void)=>{refresh=callback;return 1}),clearInterval:vi.fn(),addEventListener:vi.fn((name:string,callback:()=>void)=>listeners[name]=callback),removeEventListener:vi.fn()});
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json({authenticated,user:authenticated?{id:'synthetic-owner',userCode:'01',displayName:'Synthetic Owner',role:'Owner',active:true}:null,profile:null,needsBootstrap:false})));
 });
 afterEach(async()=>{if(view)await act(async()=>view.unmount());vi.unstubAllGlobals();});
 const text=()=>JSON.stringify(view.toJSON());
