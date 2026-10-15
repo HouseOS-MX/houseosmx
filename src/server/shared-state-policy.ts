@@ -1,3 +1,4 @@
+import {operationalHouseState} from "@/domain/house-transport";
 import {isProgrammingScope} from "@/domain/frontdesk-programming";
 import {hasPermission,type AccessProfile,type Permission} from "@/config/access/permissions";
 
@@ -60,9 +61,9 @@ export function isAllowedSharedScope(scope:string){
 }
 
 export function projectHouseState(value:unknown,profile:AccessProfile,actor?:{id:string;personId?:string|null}){
-  if(profile.permissions==="ALL")return value;
+  if(profile.permissions==="ALL")return operationalHouseState(value);
   const source=object(value),projected:Record<string,unknown>={};
-  for(const [key,permissions] of Object.entries(readPolicy))if(key in source&&canAny(profile,permissions))projected[key]=source[key];
+  for(const [key,permissions] of Object.entries(readPolicy))if(key!=="developmentTaskArchive"&&key in source&&canAny(profile,permissions))projected[key]=source[key];
   if(Array.isArray(projected.tasks))projected.tasks=projectAssignedTasks(projected.tasks,profile,actor?.personId);
   if(Array.isArray(projected.payments))projected.payments=projectPayments(projected.payments as PaymentRecord[],profile,actor?.id);
   return projected;
@@ -71,7 +72,7 @@ export function projectHouseState(value:unknown,profile:AccessProfile,actor?:{id
 /** Client snapshots must not resubmit display defaults for fields they cannot write.
  * Server authorization still validates every submitted field independently. */
 export function prepareHouseStateForWrite(value:unknown,profile:AccessProfile,previous?:unknown){
-  if(profile.permissions==="ALL"){const {payments:_,guestCases:__,paymentBudgets:___,...rest}=object(value);return rest;}
+  if(profile.permissions==="ALL"){const {payments:_,guestCases:__,paymentBudgets:___,developmentTaskArchive:____,...rest}=object(value);return rest;}
   const source=object(value),submitted:Record<string,unknown>={};
   for(const [key,permissions] of Object.entries(writePolicy))if(key in source&&canAny(profile,permissions)&&(previous===undefined||JSON.stringify(source[key])!==JSON.stringify(object(previous)[key])))submitted[key]=source[key];
   return submitted;
@@ -79,7 +80,7 @@ export function prepareHouseStateForWrite(value:unknown,profile:AccessProfile,pr
 
 export function mergeAuthorizedHouseState(currentValue:unknown,submittedValue:unknown,profile:AccessProfile){
   if(profile.permissions==="ALL"&&"guestCases" in object(submittedValue)&&JSON.stringify(object(submittedValue).guestCases)!==JSON.stringify(object(currentValue).guestCases))return{state:object(currentValue),changedKeys:[],deniedKeys:["guestCases"]};
-  if(profile.permissions==="ALL")return{state:{...object(submittedValue),...("guestCases" in object(currentValue)?{guestCases:object(currentValue).guestCases}:{}),...("payments" in object(currentValue)?{payments:object(currentValue).payments}:{}),...("paymentBudgets" in object(currentValue)?{paymentBudgets:object(currentValue).paymentBudgets}:{})},changedKeys:changedKeys(currentValue,submittedValue),deniedKeys:[] as string[]};
+  if(profile.permissions==="ALL")return{state:{...object(operationalHouseState(submittedValue)),...("developmentTaskArchive" in object(currentValue)?{developmentTaskArchive:object(currentValue).developmentTaskArchive}:{}),...("guestCases" in object(currentValue)?{guestCases:object(currentValue).guestCases}:{}),...("payments" in object(currentValue)?{payments:object(currentValue).payments}:{}),...("paymentBudgets" in object(currentValue)?{paymentBudgets:object(currentValue).paymentBudgets}:{})},changedKeys:changedKeys(operationalHouseState(currentValue),operationalHouseState(submittedValue)),deniedKeys:[] as string[]};
   const current=object(currentValue),submitted=object(submittedValue),next={...current};const accepted:string[]=[];const denied:string[]=[];
   for(const [key,value] of Object.entries(submitted)){
     const permissions=writePolicy[key];

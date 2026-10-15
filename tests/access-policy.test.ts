@@ -34,10 +34,10 @@ describe("final access model",()=>{
   it("uses the Guest Moments permission for the central guest-moments scope",()=>{expect(scopePermission("guest-moments")).toBe("GUEST_MOMENTS_VIEW");expect(hasPermission(profile("Reception"),"GUEST_MOMENTS_VIEW")).toBe(true);});
   it("keeps late-checkout state central and permissioned",()=>{expect(hasPermission(profile("Reception"),"DEPARTURES_VIEW")).toBe(true);expect(hasPermission(profile("Reception"),"LATE_CHECKOUT_APPROVE")).toBe(true);expect(hasPermission(profile("Cleaning"),"LATE_CHECKOUT_APPROVE")).toBe(false);});
   it("projects house state by role",()=>{const state={rooms:{"room-24":"READY"},tasks:[{id:"1"}],guestCases:[{id:"g1"}],payments:[{id:"p1"}],auditTrail:[{id:"a1"}],developmentTaskArchive:[{operatingDate:"2026-09-04",tasks:[]}]};const visible=projectHouseState(state,profile("Cleaning")) as Record<string,unknown>;expect(visible.rooms).toBeDefined();expect(visible.tasks).toBeDefined();expect(visible.guestCases).toBeUndefined();expect(visible.payments).toBeUndefined();expect(visible.auditTrail).toBeUndefined();expect(visible.developmentTaskArchive).toBeUndefined();});
-  it("allows SYSTEM_MEMORY to read development archive but keeps archive server-owned",()=>{
+  it("keeps development archive off ordinary SYSTEM_MEMORY transport and server-owned",()=>{
     const memoryProfile:AccessProfile={id:"memory",label:"memory",mode:"USER",permissions:["SYSTEM_MEMORY"],properties:["8335835769864192"]};
     const current={developmentTaskArchive:[{operatingDate:"2026-09-04",tasks:[{id:"old"}]}],auditTrail:[]};
-    expect((projectHouseState(current,memoryProfile) as Record<string,unknown>).developmentTaskArchive).toEqual(current.developmentTaskArchive);
+    expect((projectHouseState(current,memoryProfile) as Record<string,unknown>).developmentTaskArchive).toBeUndefined();
     const result=mergeAuthorizedHouseState(current,{developmentTaskArchive:[]},memoryProfile);
     expect((result.state as Record<string,unknown>).developmentTaskArchive).toEqual(current.developmentTaskArchive);
     expect(result.deniedKeys).toContain("developmentTaskArchive");
