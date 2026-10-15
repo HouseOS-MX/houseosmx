@@ -1,14 +1,14 @@
-import {afterEach,describe,expect,it,vi} from 'vitest';
+import {afterEach,describe,it,expect,vi} from 'vitest';
 import * as React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {MonthlyPaymentBudgets} from '@/components/MonthlyPaymentBudgets';
 import {PaymentBudgetReview} from '@/components/PaymentBudgetReview';
-import {PaymentRecordDetails} from '@/components/PaymentRecordDetails';
+import {MonthlyPaymentBudgets} from '@/components/MonthlyPaymentBudgets';
 import {PaymentRequestForm} from '@/components/PaymentRequestForm';
+import {PaymentRecordDetails} from '@/components/PaymentRecordDetails';
 import {paymentAuthority} from '@/domain/payment-authority';
+import {expenseTaxonomy} from '@/config/finance/expense-taxonomy';
 import {paymentBudgetPosition} from '@/domain/payment-budget';
 import type {PaymentRecord} from '@/domain/types';
-import {expenseTaxonomy} from '@/config/finance/expense-taxonomy';
 import type {AccessProfile} from '@/config/access/permissions';
 const propertyId='8335835769864192',period='2026-10',category=expenseTaxonomy[0];
 const profile:AccessProfile={id:'c',label:'C',mode:'USER',properties:[propertyId],permissions:['MONEY_CONTROL']};
@@ -17,27 +17,50 @@ const budget={id:'b',propertyId,period,bucket:'HOSTEL_OPERATING' as const,amount
 const actions={busy:false,classify:vi.fn(async()=>true),approve:vi.fn(async()=>true),setBudget:vi.fn(async()=>true),schedule:vi.fn(async()=>true),recordPayment:vi.fn(async()=>true)};
 vi.stubGlobal('React',React);
 afterEach(()=>vi.clearAllMocks());
-const render=(isOwner=false,p=payment,budgets=[budget])=>renderToStaticMarkup(React.createElement(PaymentBudgetReview,{payment:p,payments:[p],propertyId,budgets,authority:paymentAuthority(profile,isOwner),actions}));
-describe('A6 simple operating UI',()=>{
- it('shows the requested budget numbers before any approval',()=>{const html=render();for(const label of ['Budget','Actual paid','Approved but unpaid','Current request','Remaining before request','Projected after approval','Remaining after approval','OVER BUDGET BY'])expect(html).toContain(label);expect(actions.approve).not.toHaveBeenCalled();});
- it('non-Owner sees an escalation, never an enabled exception form',()=>{const html=render();expect(html).toContain('Owner exception required');expect(html).not.toContain('name="exceptionReason"');expect(html).toMatch(/button[^>]*disabled/);});
- it('Owner receives one explicit exception action with required reason',()=>{const html=render(true);expect(html).toContain('Owner exception reason');expect(html).toContain('name="exceptionReason" required');expect(html).toContain('Approve Owner exception');});
- it('no budget stays visibly undefined rather than zero or within budget',()=>{const html=render(false,payment,[]);expect(html).toContain('NO BUDGET DEFINED');expect(html).not.toContain('WITHIN BUDGET');});
- it('only Owner is offered two monthly budget amounts outside payment rows',()=>{const monthly=(owner:boolean)=>renderToStaticMarkup(React.createElement(MonthlyPaymentBudgets,{payments:[payment],budgets:[budget],propertyId,authority:paymentAuthority(profile,owner),actions}));expect(monthly(true)).toContain('Save monthly budget');expect(monthly(false)).not.toContain('Save monthly budget');expect((monthly(true).match(/name="amount"/g)||[]).length).toBe(2);expect(render(true)).not.toContain('Save monthly budget');});
- it('within-budget approval is the normal direct action',()=>{const html=render(false,payment,[{...budget,amount:50000}]);expect(html).toContain('WITHIN BUDGET');expect(html).toContain('>Approve</button>');expect(html).not.toContain('name="exceptionReason"');});
- it('approval is unpaid and requires explicit paid amount/date recording',()=>{const p={...payment,status:'APPROVED' as const,approval:{actor:{id:'c',name:'C'},at:'2026-10-01',policyVersion:'test',position:paymentBudgetPosition([], [{...budget,amount:50000}],payment,propertyId,period,propertyId)}};const approvedHtml=render(false,p);expect(approvedHtml).toContain('Schedule payment');expect(approvedHtml).not.toContain('Record paid');const html=render(false,{...p,status:'SCHEDULED',scheduledPaymentDate:'2026-10-19'});expect(html).toContain('Record completed payment');expect(html).toContain('name="paidAmount"');expect(html).toContain('name="paidDate"');expect(html).not.toContain('Review verification');});
- it('PAID has no extra verifier and VERIFIED history still renders',()=>{
-  const paid={...payment,status:'PAID' as const,paidAmount:22000,paidAt:'2026-10-20',paymentRecordedBy:{id:'c',name:'Recorder'}};
-  expect(render(false,paid)).toContain('No additional verification stage is required');
+const render=(isOwner=false,p=payment,budgets=[budget])=>renderToStaticMarkup(React.createElement(PaymentBudgetReview,{payment:p,payments:[p],propertyId,budgets,authority:paymentAuthority(profile,isOwner),actorId:'c',actions}));
+const monthly=(owner:boolean,budgets=[budget])=>renderToStaticMarkup(React.createElement(MonthlyPaymentBudgets,{payments:[payment],budgets,propertyId,authority:paymentAuthority(profile,owner),actions}));
+
+describe('D-M1 simple payment operating UI',()=>{
+ it('retains the historical budget snapshot and its financial audit fields',()=>{
+  const position=paymentBudgetPosition([], [budget],payment,propertyId,period,propertyId);
+  const p={...payment,status:'APPROVED' as const,approval:{actor:{id:'historical',name:'Historical approver'},at:'2026-10-01',policyVersion:'historical',position}},before=structuredClone(p);
+  const html=render(false,p);for(const label of ['Historical budget decision','Actual paid','Committed','Projected','Overage'])expect(html).toContain(label);expect(p).toEqual(before);
+ });
+ it('has one review and approve form, with payee, amount, purpose and due date',()=>{
+  const html=render();for(const value of ['CFE','October bill','2026-10-20','Review &amp; approve','Category level 1','Expense reporting bucket'])expect(html).toContain(value);
+  expect((html.match(/<form/g)||[]).length).toBe(1);expect(html).not.toContain('Save review');expect(actions.approve).not.toHaveBeenCalled();
+ });
+ it.each([false,true])('Owner and ordinary approvers need no budget exception form (Owner=%s)',owner=>{
+  const html=render(owner);expect(html).not.toContain('name="exceptionReason"');expect(html).not.toContain('Approve Owner exception');expect(html).toContain('does not block payment approval');expect(html).not.toMatch(/button[^>]*disabled/);
+ });
+ it('missing budget comparison is unavailable rather than a fictional zero',()=>{
+  const html=monthly(false,[]);expect(html).toContain('BUDGET COMPARISON UNAVAILABLE');expect(html).toContain('NO BUDGET DEFINED');expect(render(false,payment,[])).not.toMatch(/button[^>]*disabled/);
+ });
+ it('only Owner is offered the two monthly budget amounts outside payment rows',()=>{
+  expect(monthly(true)).toContain('Save monthly budget');expect(monthly(false)).not.toContain('Save monthly budget');
+  expect((monthly(true).match(/name="amount"/g)||[]).length).toBe(2);expect(render(true)).not.toContain('Save monthly budget');expect(monthly(false)).toContain('Budget variance / overage');
+ });
+ it('approval UI is identical for within-budget and over-budget records',()=>{
+  expect(render(false,payment,[{...budget,amount:50000}])).toBe(render(false,payment,[budget]));
+ });
+ it.each(['APPROVED','SCHEDULED'] as const)('%s is immediately payable without another date or evidence-save step',status=>{
+  const html=render(false,{...payment,status});
+  expect(html).toContain('Payment pending');expect(html).toContain('Record paid');expect(html).toContain('Set or update intended payment date (optional)');
+  for(const field of ['paidAmount','paidDate','reference','note'])expect(html).toContain('name="'+field+'"');
+  expect(html).not.toContain('Add a supporting reference in Payment history first');expect(html).toContain('does not initiate a bank transfer');
+ });
+ it('PAID closes without another verifier and VERIFIED history still renders',()=>{
+  const paid={...payment,status:'PAID' as const,paidAmount:23000,paidAt:'2026-10-20',paymentRecordedBy:{id:'c',name:'Recorder'}};
+  expect(render(false,paid)).toContain('PAID / CLOSED');expect(render(false,paid)).toContain('No additional verification stage is required');
   const html=renderToStaticMarkup(React.createElement(PaymentRecordDetails,{payment:{...paid,status:'VERIFIED'},busy:false}));expect(html).toContain('Legacy VERIFIED status');expect(html).not.toContain('Confirm verification');
  });
- it('request form contains only payee, amount, due date and purpose',()=>{const html=renderToStaticMarkup(React.createElement(PaymentRequestForm,{busy:false,save:async()=>true,onCancel:()=>{}}));expect((html.match(/name="/g)||[]).length).toBe(4);expect(html).not.toContain('Category level');});
- it('a request-only account has no hidden evidence or classification write form',()=>{const html=renderToStaticMarkup(React.createElement(PaymentRecordDetails,{payment,busy:false}));expect(html).not.toContain('<form');});
- it('request-only users do not see restricted budgets described as missing or a review they cannot perform',()=>{
-  const requester=paymentAuthority({...profile,permissions:['PAYMENT_REQUEST_CREATE']});
-  const monthly=renderToStaticMarkup(React.createElement(MonthlyPaymentBudgets,{payments:[payment],budgets:[],propertyId,authority:requester,actions}));
-  expect(monthly).toBe('');
-  const review=renderToStaticMarkup(React.createElement(PaymentBudgetReview,{payment,payments:[payment],budgets:[],propertyId,authority:requester,actions}));
-  expect(review).not.toContain('NO BUDGET DEFINED');expect(review).not.toContain('Budget before approval');expect(review).not.toContain('<form');
+ it('request form contains only payee, amount, due date and purpose',()=>{
+  const html=renderToStaticMarkup(React.createElement(PaymentRequestForm,{busy:false,save:async()=>true,onCancel:()=>{}}));expect((html.match(/name="/g)||[]).length).toBe(4);expect(html).not.toContain('Category level');
+ });
+ it('request-only users receive no hidden review, budget or evidence-write form',()=>{
+  const authority=paymentAuthority({...profile,permissions:['PAYMENT_REQUEST_CREATE']});
+  expect(renderToStaticMarkup(React.createElement(MonthlyPaymentBudgets,{payments:[payment],budgets:[],propertyId,authority,actions}))).toBe('');
+  const review=renderToStaticMarkup(React.createElement(PaymentBudgetReview,{payment,payments:[payment],budgets:[],propertyId,authority,actorId:'requester',actions}));
+  expect(review).not.toContain('<form');expect(renderToStaticMarkup(React.createElement(PaymentRecordDetails,{payment,busy:false}))).not.toContain('<form');
  });
 });

@@ -12,12 +12,13 @@ export type BudgetPosition={
  budgetId:string|null;budgetRevision:number|null;budget:number|null;actual:number;committed:number;request:number;remainingBefore:number|null;projected:number;remainingAfter:number|null;overage:number|null;
  result:'WITHIN_BUDGET'|'OVER_BUDGET'|'NO_BUDGET_DEFINED'|'INCOMPLETE_HISTORY'|'DYNAMIC_COST'|'OUTSIDE_NORMAL';incompletePaymentIds:string[];
 };
-export type PaymentApproval={at:string;actor:PaymentActor;policyVersion:string;position:BudgetPosition;legacyAllocationReason?:string;exception?:{reason:string;authority:'OWNER'}};
+export type PaymentAllocation={propertyId:string;period:string;bucket:PaymentBucket;category:ExpenseCategory;currency:'MXN'};
+export type PaymentApproval={at:string;actor:PaymentActor;policyVersion:string;allocation?:PaymentAllocation;position?:BudgetPosition;legacyAllocationReason?:string;exception?:{reason:string;authority:'OWNER'}};
 export const validBudgetPeriod=(period:unknown):period is string=>typeof period==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(period);
 export const sameExpenseCategory=(a:ExpenseCategory|undefined,b:ExpenseCategory|undefined)=>Boolean(a&&b&&a.level1===b.level1&&a.level2===b.level2&&a.level3===b.level3);
 export const validMoney=(value:unknown,zero=false):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>=(zero?0:0.01)&&Number.isSafeInteger(Math.round(value*100))&&Math.abs(value*100-Math.round(value*100))<0.00001;
 export const paymentBelongsTo=(payment:PaymentRecord,propertyId:string,legacyPropertyId:string)=>(payment.propertyId||legacyPropertyId)===propertyId;
-export const defaultAllocationMonth=(payment:PaymentRecord)=>payment.approval?.position.period||payment.allocationMonth||payment.due.slice(0,7);
+export const defaultAllocationMonth=(payment:PaymentRecord)=>payment.approval?.allocation?.period||payment.approval?.position?.period||payment.allocationMonth||payment.due.slice(0,7);
 export const requiresOwnerException=(position:BudgetPosition)=>!['WITHIN_BUDGET','DYNAMIC_COST'].includes(position.result);
 export function bucketClassificationError(category:ExpenseCategory,bucket:PaymentBucket):string|null{
  if(category.level1==='Capital Expenditures'&&bucket!=='OUTSIDE_NORMAL')return 'CAPEX belongs outside the normal operating budgets.';
@@ -27,15 +28,15 @@ export function bucketClassificationError(category:ExpenseCategory,bucket:Paymen
 function calculatePosition(payments:PaymentRecord[],budgets:PaymentBudget[],propertyId:string,period:string,bucket:PaymentBucket,legacyPropertyId:string,requestAmount=0,excludedId?:string,category?:ExpenseCategory):BudgetPosition{
  if(!validBudgetPeriod(period)||!validPaymentBucket(bucket)||!validMoney(requestAmount,true))throw new Error('A valid bucket, month and request amount are required.');
  const matches=budgets.filter(b=>b.propertyId===propertyId&&b.period===period&&b.bucket===bucket);
- if(matches.length>1)throw new Error('Conflicting canonical budgets. Approval is unavailable.');
+ if(matches.length>1)throw new Error('Conflicting canonical budgets. Budget comparison is unavailable.');
  const budget=fixedBudgetBucket(bucket)?matches[0]:undefined;
- if(budget&&(!validMoney(budget.amount,true)||!Number.isInteger(budget.revision)||budget.revision<1))throw new Error('Canonical budget is invalid. Approval is unavailable.');
+ if(budget&&(!validMoney(budget.amount,true)||!Number.isInteger(budget.revision)||budget.revision<1))throw new Error('Canonical budget is invalid. Budget comparison is unavailable.');
  let actual=0,committed=0;const incompletePaymentIds:string[]=[];
  for(const payment of payments){
   if(payment.id===excludedId||!paymentBelongsTo(payment,propertyId,legacyPropertyId)||!['APPROVED','SCHEDULED','PAID','VERIFIED'].includes(payment.status))continue;
   // Only explicit frozen allocation consumes budget. Never infer legacy months
   // or buckets from due dates, paid dates, taxonomy or stock depletion.
-  const allocation=payment.approval?.position;
+  const allocation=payment.approval?.allocation??payment.approval?.position;
   if(!allocation||!validPaymentBucket(allocation.bucket)||!validBudgetPeriod(allocation.period)||allocation.propertyId!==propertyId){incompletePaymentIds.push(payment.id);continue;}
   if(allocation.bucket!==bucket||allocation.period!==period)continue;
   const paid=['PAID','VERIFIED'].includes(payment.status),amount=paid?(payment.paidAmount??payment.amount):payment.amount;
@@ -43,7 +44,7 @@ function calculatePosition(payments:PaymentRecord[],budgets:PaymentBudget[],prop
   if(paid)actual+=Math.round(amount*100);else committed+=Math.round(amount*100);
  }
  const requestCents=Math.round(requestAmount*100);
- if(!Number.isSafeInteger(actual)||!Number.isSafeInteger(committed)||!Number.isSafeInteger(actual+committed+requestCents))throw new Error('Budget totals exceed the supported currency range. Approval is unavailable.');
+ if(!Number.isSafeInteger(actual)||!Number.isSafeInteger(committed)||!Number.isSafeInteger(actual+committed+requestCents))throw new Error('Budget totals exceed the supported currency range. Budget comparison is unavailable.');
  const projected=(actual+committed+requestCents)/100,amount=budget?.amount??null;
  const difference=(left:number,right:number)=>(Math.round(left*100)-Math.round(right*100))/100;
  return {propertyId,period,bucket,category:category?{...category}:undefined,currency:'MXN',budgetId:budget?.id??null,budgetRevision:budget?.revision??null,budget:amount,

@@ -1,11 +1,16 @@
 import type {PaymentRecord,PaymentStatus} from './types';
 import {expenseTaxonomy} from '@/config/finance/expense-taxonomy';
-import {sameExpenseCategory,validBudgetPeriod,validPaymentBucket,bucketClassificationError} from './payment-budget';
+import {sameExpenseCategory,validBudgetPeriod,validPaymentBucket,bucketClassificationError,validMoney} from './payment-budget';
 export const paymentStages:PaymentStatus[]=['REQUESTED','REVIEWED','APPROVED','SCHEDULED','PAID','VERIFIED'];
 export type PaymentActor={id:string;name:string};
 export type PaymentEvidence={id:string;kind:'INVOICE'|'RECEIPT'|'PAYMENT_PROOF'|'OTHER';reference:string;note:string;recordedAt:string;actor:PaymentActor;provenance:'OPERATOR_REFERENCE'};
 export type PaymentHistoryEntry={id:string;action:'CREATE'|'ADVANCE'|'ADD_EVIDENCE'|'CLASSIFY'|'APPROVE'|'SCHEDULE'|'RECORD_PAYMENT';from?:PaymentStatus;to:PaymentStatus;at:string;actor:PaymentActor;policyVersion:string;evidenceIds:string[];categoryBefore?:PaymentRecord["category"];categoryAfter?:PaymentRecord["category"];budgetBucket?:import('./payment-budget').PaymentBucket;allocationMonth?:string;approval?:import('./payment-budget').PaymentApproval;scheduledPaymentDate?:string;paidAmount?:number;paidAt?:string};
-export const paymentTransitionPolicy='payment-governed-transitions-v3';
+export const paymentTransitionPolicy='payment-governed-transitions-v4';
+export function paymentStatusLabel(payment:Pick<PaymentRecord,'status'|'amount'|'paidAmount'>):string{
+ if(payment.status==='APPROVED'||payment.status==='SCHEDULED')return 'PAYMENT PENDING';
+ if(payment.status==='PAID'||payment.status==='VERIFIED')return validMoney(payment.amount)&&validMoney(payment.paidAmount)&&Math.round(payment.amount*100)===Math.round(payment.paidAmount*100)?'PAID / CLOSED':`${payment.status} · historical settlement unconfirmed`;
+ return payment.status;
+}
 export function paymentReviewError(payment:PaymentRecord):string|null{
  const missing:string[]=[];
  if(!expenseTaxonomy.some(category=>sameExpenseCategory(category,payment.category)))missing.push('expense category');

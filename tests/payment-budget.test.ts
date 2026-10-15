@@ -59,29 +59,17 @@ describe('A6 spending authority and immutable decision history',()=>{
   expect(()=>applyPaymentAction({payments:[payment]},body,requester,'R')).toThrow(/MONEY_CONTROL/);
   expect(applyPaymentAction({payments:[payment]},body,controller,'C').payment).toMatchObject({category,status:'REVIEWED'});
  });
- it('within-budget approval freezes the server-calculated position and is not payment',()=>{
-  const payment=row(),state={payments:[payment],paymentBudgets:[budget()]},before=structuredClone(state),result=approve(state,payment);
-  expect(result.payment).toMatchObject({status:'APPROVED',approval:{actor:{id:'c'},position:{budget:50000,projected:23000}}});expect(result.payment.paidAt).toBeUndefined();expect(result.payment.history?.at(-1)?.approval).toEqual(result.payment.approval);expect(state).toEqual(before);
- });
+ it('approval freezes explicit allocation without inventing a budget snapshot',()=>{const payment=row(),state={payments:[payment],paymentBudgets:[budget()]},before=structuredClone(state),result=approve(state,payment);expect(result.payment).toMatchObject({status:'APPROVED',approval:{actor:{id:'c'},allocation:{propertyId,period,bucket:'HOSTEL_OPERATING',category}}});expect(result.payment.approval?.position).toBeUndefined();expect(result.payment.paidAt).toBeUndefined();expect(result.payment.history?.at(-1)?.approval).toEqual(result.payment.approval);expect(state).toEqual(before);});
  it('request creation authority cannot approve even within budget',()=>expect(()=>approve({payments:[row()],paymentBudgets:[budget()]},row(),{},false,requester)).toThrow(/authority/));
  it('granular approver can approve without receiving unrelated Money Control powers',()=>{
   const profile={...controller,permissions:['PAYMENT_REQUEST_APPROVE']} as AccessProfile;
   expect(approve({payments:[row()],paymentBudgets:[budget()]},row(),{},false,profile).payment.status).toBe('APPROVED');expect(paymentAuthority(profile)).toMatchObject({approve:true,classify:false,pay:false,manageBudget:false});
  });
- it('ALL grant and Owner-looking profile labels are not Owner exception authority',()=>{
-  const all={...controller,permissions:'ALL'} as AccessProfile;
-  expect(()=>approve({payments:[row()],paymentBudgets:[budget(10)]},row(),{exceptionConfirmed:true,exceptionReason:'Needed'},false,all)).toThrow(/Owner/);
- });
- it.each([{}, {exceptionConfirmed:true}, {exceptionConfirmed:true,exceptionReason:' '}])('Owner exception requires explicit action and reason %j',extra=>expect(()=>approve({payments:[row()],paymentBudgets:[budget(10)]},row(),extra,true)).toThrow(/Owner/));
- it('records over-budget amount, reason, Owner actor and timestamp',()=>expect(approve({payments:[row()],paymentBudgets:[budget(20000)]},row(),{exceptionConfirmed:true,exceptionReason:'Required utility bill'},true).payment.approval).toMatchObject({at:'2026-10-25T18:00:00.000Z',actor:{id:'c'},position:{budget:20000,projected:23000,overage:3000},exception:{authority:'OWNER',reason:'Required utility bill'}}));
- it('missing budget requires explicit Owner exception; no fake zero is frozen',()=>{
-  expect(()=>approve({payments:[row()]},row())).toThrow(/NO BUDGET DEFINED/);
-  expect(approve({payments:[row()]},row(),{exceptionConfirmed:true,exceptionReason:'Approved once without budget'},true).payment.approval?.position.budget).toBeNull();
- });
- it('unresolved history cannot be silently approved as within budget',()=>{
-  const payments=[row(),row('legacy',10,'APPROVED')];expect(()=>approve({payments,paymentBudgets:[budget()]},row())).toThrow(/INCOMPLETE HISTORY/);
-  expect(approve({payments,paymentBudgets:[budget()]},row(),{exceptionConfirmed:true,exceptionReason:'Owner accepts disclosed legacy uncertainty'},true).payment.approval?.position.incompletePaymentIds).toEqual(['legacy']);
- });
+ it('ALL cannot administer Owner budgets but ordinary approval is independent of budget limits',()=>{const all={...controller,permissions:'ALL'} as AccessProfile;expect(paymentAuthority(all).manageBudget).toBe(false);expect(approve({payments:[row()],paymentBudgets:[budget(10)]},row(),{},false,all).payment.status).toBe('APPROVED');});
+ it.each([{exceptionConfirmed:true}, {exceptionConfirmed:true,exceptionReason:' '}])('obsolete exception fields are rejected %j',extra=>expect(()=>approve({payments:[row()],paymentBudgets:[budget(10)]},row(),extra,true)).toThrow(/Unsupported/));
+ it('over-budget approval records actor and timestamp without an exception',()=>expect(approve({payments:[row()],paymentBudgets:[budget(20000)]},row()).payment.approval).toMatchObject({at:'2026-10-25T18:00:00.000Z',actor:{id:'c'},allocation:{propertyId,period,bucket:'HOSTEL_OPERATING'}}));
+ it('missing budget permits approval without a fake zero or snapshot',()=>{const p=approve({payments:[row()]},row()).payment;expect(p.status).toBe('APPROVED');expect(p.approval?.position).toBeUndefined();expect(p.approval?.exception).toBeUndefined();});
+ it('unresolved history is disclosed separately and cannot block approval',()=>{const payments=[row(),row('legacy',10,'APPROVED')],result=approve({payments,paymentBudgets:[budget()]},row());expect(result.payment.status).toBe('APPROVED');expect(result.payment.approval?.position).toBeUndefined();expect(position(payments)).toMatchObject({result:'INCOMPLETE_HISTORY',incompletePaymentIds:['legacy']});});
  it('Owner alone establishes/revises budget with permanent actor/time/reason history',()=>{
   const body={action:'SET_BUDGET',period,bucket:'HOSTEL_OPERATING',amount:50000,reason:'Monthly plan'},state={payments:[],tasks:[{id:'unchanged'}]};
   expect(()=>applyPaymentBudgetAction(state,body,controller,'C','c',context)).toThrow(/authority/);
@@ -97,11 +85,7 @@ describe('A6 spending authority and immutable decision history',()=>{
  it('old ADVANCE cannot bypass budget approval or paid-amount recording',()=>{
   for(const status of ['REVIEWED','SCHEDULED'] as const)expect(()=>applyPaymentAction({payments:[row('request',10,status)]},{action:'ADVANCE',paymentId:'request',expectedStatus:status},controller,'C')).toThrow(/cannot bypass/);
  });
- it('legacy approvals stay readable and Owner can append allocation without rewriting original history',()=>{
-  const payment=row('legacy',100,'APPROVED'),history:PaymentHistoryEntry[]=[{id:'old',action:'ADVANCE',to:'APPROVED',at:'2026-09-01',actor:{id:'old',name:'Old'},policyVersion:'old',evidenceIds:[]}];
-  const legacy:PaymentRecord={...payment,history:[...history]},result=approve({payments:[legacy],paymentBudgets:[budget()]},legacy,{bucket:'HOSTEL_OPERATING',legacyAllocationReason:'Confirmed current Owner allocation'},true);
-  expect(result.payment.status).toBe('APPROVED');expect(result.payment.history?.[0]).toEqual(history[0]);expect(result.payment.approval?.position.period).toBe(period);expect(legacy.approval).toBeUndefined();
- });
+ it('legacy approvals cannot be reapproved to fabricate budget evidence',()=>{const payment=row('legacy',100,'APPROVED'),history:PaymentHistoryEntry[]=[{id:'old',action:'ADVANCE',to:'APPROVED',at:'2026-09-01',actor:{id:'old',name:'Old'},policyVersion:'old',evidenceIds:[]}];const legacy:PaymentRecord={...payment,history:[...history]},before=structuredClone(legacy);expect(()=>approve({payments:[legacy]},legacy)).toThrow(/Existing approvals/);expect(legacy).toEqual(before);expect(legacy.approval).toBeUndefined();});
  it('generic shared saves cannot inject budgets even with ALL',()=>{
   const state={payments:[row()],paymentBudgets:[budget()]},all={...controller,permissions:'ALL'} as AccessProfile;
   expect(sharedMoneyDenial(state,{paymentBudgets:[budget(90000)]},all)).toMatch(/governed/);
@@ -111,12 +95,12 @@ describe('A6 spending authority and immutable decision history',()=>{
 });
 describe('A6 record completed payment, proof and compatibility',()=>{
  const payment={...approved('request',100),status:'SCHEDULED' as const,scheduledPaymentDate:'2026-10-19',evidence:[{id:'existing-invoice',kind:'INVOICE' as const,reference:'Invoice 001',note:'Local only',actor:{id:'r',name:'R'},recordedAt:'2026-10-01T16:00:00Z',provenance:'OPERATOR_REFERENCE' as const}]},state={payments:[payment],paymentBudgets:[budget()]};
- const command={action:'RECORD_PAYMENT',paymentId:payment.id,expectedStatus:'SCHEDULED',paidAmount:90,paidDate:'2026-10-20',reference:'Bank reference',note:'Final settlement discount'};
+ const command={action:'RECORD_PAYMENT',paymentId:payment.id,expectedStatus:'SCHEDULED',paidAmount:100,paidDate:'2026-10-20',reference:'Bank reference',note:'Full settlement'};
  it('moves the recorded paid amount into actual and releases commitment without a verifier',()=>{
   const result=applyPaymentAction(state,command,controller,'Recorder','c');
-  expect(result.payment).toMatchObject({status:'PAID',paidAmount:90,paidAt:'2026-10-20',paymentRecordedBy:{id:'c'},paymentRecordedAt:'2026-10-25T18:00:00.000Z'});
+  expect(result.payment).toMatchObject({status:'PAID',paidAmount:100,paidAt:'2026-10-20',paymentRecordedBy:{id:'c'},paymentRecordedAt:'2026-10-25T18:00:00.000Z'});
   expect(result.payment.verification).toBeUndefined();expect(result.payment.evidence?.[1]).toMatchObject({kind:'PAYMENT_PROOF',reference:'Bank reference',actor:{id:'c'}});
-  expect(position([result.payment],[budget()],row('another',10))).toMatchObject({actual:90,committed:0,projected:100});
+  expect(position([result.payment],[budget()],row('another',10))).toMatchObject({actual:100,committed:0,projected:110});
  });
  it('additional settlement proof is optional when valid supporting evidence is already recorded',()=>expect(applyPaymentAction(state,{...command,reference:'',note:''},controller,'Recorder').payment).toMatchObject({status:'PAID',evidence:payment.evidence}));
  it.each([0,-1,100.01,1.001,NaN,Infinity])('rejects invalid or above-authorized paid amount %s',paidAmount=>expect(()=>applyPaymentAction(state,{...command,paidAmount},controller,'C')).toThrow(/paid amount/));
@@ -126,17 +110,14 @@ describe('A6 record completed payment, proof and compatibility',()=>{
   expect(applyPaymentAction(state,command,profile,'Payer').payment.status).toBe('PAID');expect(()=>approve(state,payment,{},true,profile)).toThrow(/authority/);
  });
  it('request-only identity cannot record payment',()=>expect(()=>applyPaymentAction(state,command,requester,'R')).toThrow(/authority/));
- it('cannot pay unapproved or legacy budgetless approvals through stale clients',()=>{
-  const unapproved=row();expect(()=>applyPaymentAction({payments:[unapproved]},{...command,expectedStatus:unapproved.status},controller,'C')).toThrow(/SCHEDULED/);
-  expect(()=>applyPaymentAction({payments:[{...row('request',100,'SCHEDULED'),scheduledPaymentDate:'2026-10-19'}]},command,controller,'C')).toThrow(/Legacy approval/);
- });
+ it('cannot pay unapproved requests; legacy approvals need no invented budget',()=>{const unapproved=row();expect(()=>applyPaymentAction({payments:[unapproved]},{...command,expectedStatus:unapproved.status},controller,'C')).toThrow(/SCHEDULED/);expect(applyPaymentAction({payments:[{...row('request',100,'SCHEDULED'),scheduledPaymentDate:'2026-10-19'}]},command,controller,'C').payment.status).toBe('PAID');});
  it('cannot record the same payment twice or pay foreign-property data',()=>{
   const result=applyPaymentAction(state,command,controller,'C');expect(()=>applyPaymentAction(result.state,command,controller,'C')).toThrow(/changed/);
   expect(()=>applyPaymentAction({payments:[{...payment,propertyId:'other'}]},command,controller,'C')).toThrow(/another property/);
  });
  it('calendar reporting uses actual paid amount while preserving original requested amount',()=>{
   const paid=applyPaymentAction(state,command,controller,'C').payment;
-  const report=paymentReport([paid],{period:'ALL',basis:'PAID',status:'ALL',category:''},'2026-10-25');expect(report).toMatchObject({requestsTotal:100,recordedPaidTotal:90,unpaidTotal:0});
+  const report=paymentReport([paid],{period:'ALL',basis:'PAID',status:'ALL',category:''},'2026-10-25');expect(report).toMatchObject({requestsTotal:100,recordedPaidTotal:100,unpaidTotal:0});
  });
  it('legacy VERIFIED facts remain readable without fabricated approval or recorder',()=>{
   const legacy=row('legacy',25,'VERIFIED'),before=structuredClone(legacy);expect(paymentReport([legacy],{period:'ALL',basis:'PAID',status:'ALL',category:''},'2026-10-25').recordedPaidTotal).toBe(25);expect(legacy).toEqual(before);

@@ -40,14 +40,13 @@ describe('A6 approved two-budget monthly model',()=>{
  });
  it('dynamic alcohol uses normal permitted approval without pretending a fixed budget exists',()=>{
   const p={...row('beer','BAR_ALCOHOL_DYNAMIC',100),category:expenseTaxonomy.find(c=>c.level3==='Beer')!},result=act(p,{action:'APPROVE',period});
-  expect(result.payment).toMatchObject({status:'APPROVED',approval:{position:{result:'DYNAMIC_COST',budget:null,bucket:'BAR_ALCOHOL_DYNAMIC'}}});expect(result.payment.approval?.exception).toBeUndefined();
+  expect(result.payment).toMatchObject({status:'APPROVED',approval:{allocation:{bucket:'BAR_ALCOHOL_DYNAMIC'}}});expect(result.payment.approval?.exception).toBeUndefined();
  });
- it('alcohol cannot be smuggled into Bar Fixed; CAPEX stays outside operating budgets and needs Owner exception',()=>{
+ it('alcohol and CAPEX retain taxonomy boundaries without budget exceptions',()=>{
   expect(()=>act(row(),{action:'CLASSIFY',category:expenseTaxonomy.find(c=>c.level3==='Beer'),bucket:'BAR_FIXED',period})).toThrow(/Alcohol/);
   const capex=expenseTaxonomy.find(c=>c.level1==='Capital Expenditures')!;
   expect(()=>act(row(),{action:'CLASSIFY',category:capex,bucket:'HOSTEL_OPERATING',period})).toThrow(/CAPEX/);
-  const p={...row('capex','OUTSIDE_NORMAL'),category:capex};expect(()=>act(p,{action:'APPROVE',period,exceptionConfirmed:true,exceptionReason:'Approved renovation'})).toThrow(/Owner/);
-  expect(act(p,{action:'APPROVE',period,exceptionConfirmed:true,exceptionReason:'Approved renovation'},true).payment.approval?.position.result).toBe('OUTSIDE_NORMAL');
+  const p={...row('capex','OUTSIDE_NORMAL'),category:capex};expect(act(p,{action:'APPROVE',period}).payment.approval?.allocation?.bucket).toBe('OUTSIDE_NORMAL');
  });
  it('approval freezes allocation and a late payment stays in the original bucket/month',()=>{
   const p=act(row(),{action:'APPROVE',period}).payment;
@@ -62,10 +61,5 @@ describe('A6 approved two-budget monthly model',()=>{
   const result=monthlyBudgetPosition(records,[budget('HOSTEL_OPERATING')],propertyId,period,'HOSTEL_OPERATING');
   expect(result).toMatchObject({actual:0,committed:0,incompletePaymentIds:['legacy-2']});expect(records).toEqual(before);
  });
- it('Owner can explicitly allocate an existing approved legacy record without rewriting original fields or its old history',()=>{
-  const p={...row('legacy'),budgetBucket:undefined,allocationMonth:undefined,budgetControlVersion:undefined,status:'APPROVED' as const},before=structuredClone(p);
-  expect(()=>act(p,{action:'APPROVE',period,bucket:'BAR_ALCOHOL_DYNAMIC',category:barCategory,legacyAllocationReason:'Evidence reviewed'})).toThrow(/Owner/);
-  const result=act(p,{action:'APPROVE',period,bucket:'BAR_ALCOHOL_DYNAMIC',category:barCategory,legacyAllocationReason:'Evidence reviewed'},true).payment;
-  expect(result.approval).toMatchObject({legacyAllocationReason:'Evidence reviewed',position:{bucket:'BAR_ALCOHOL_DYNAMIC',period,category:barCategory}});for(const [key,value] of Object.entries(before))expect(result[key as keyof PaymentRecord]).toEqual(value);
- });
+ it('legacy approved records are preserved without retrospective allocation',()=>{const p={...row('legacy'),budgetBucket:undefined,allocationMonth:undefined,budgetControlVersion:undefined,status:'APPROVED' as const},before=structuredClone(p);expect(()=>act(p,{action:'APPROVE',period})).toThrow(/Existing approvals/);expect(p).toEqual(before);});
 });

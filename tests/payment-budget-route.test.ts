@@ -38,11 +38,11 @@ describe('A6 route verifies trusted role and commits the inspected budget atomic
   const response=await post({action:'RECORD_PAYMENT',paymentId:'p',expectedStatus:'SCHEDULED',expectedRevision:4,paidAmount:100,paidDate:'2026-10-05'});
   expect(response.status).toBe(400);expect(mocks.save).not.toHaveBeenCalled();expect(scheduled).toEqual(before);
  });
- it('normal approval freezes budget context and actor from the session',async()=>{const response=await post(approve);expect(response.status).toBe(200);expect((await response.json()).payment).toMatchObject({status:'APPROVED',approval:{actor:{id:'real-session-actor'},position:{budget:200,projected:100}}});expect(mocks.save).toHaveBeenCalledWith('house',expect.objectContaining({tasks:[{id:'preserved'}]}),4,'Local actor');});
+ it('normal approval freezes explicit allocation and actor independently of budgets',async()=>{const response=await post(approve);expect(response.status).toBe(200);expect((await response.json()).payment).toMatchObject({status:'APPROVED',approval:{actor:{id:'real-session-actor'},allocation:{propertyId,period:'2026-10',bucket:'HOSTEL_OPERATING'}}});expect(mocks.save).toHaveBeenCalledWith('house',expect.objectContaining({tasks:[{id:'preserved'}]}),4,'Local actor');});
  it('rejects request-only approval before reading canonical data',async()=>{mocks.profile.mockResolvedValue(profile(['PAYMENT_REQUEST_CREATE']));expect((await post(approve)).status).toBe(403);expect(mocks.read).not.toHaveBeenCalled();expect(mocks.save).not.toHaveBeenCalled();});
- it('a broad manager ALL grant cannot create Owner budget or exceptions',async()=>{mocks.profile.mockResolvedValue(profile('ALL'));expect((await post(setBudget)).status).toBe(403);mocks.read.mockResolvedValue({revision:4,state:{payments:[payment]}});expect((await post({...approve,exceptionConfirmed:true,exceptionReason:'Wanted'})).status).toBe(403);expect(mocks.save).not.toHaveBeenCalled();});
+ it('a broad manager ALL grant cannot create Owner budget or exceptions',async()=>{mocks.profile.mockResolvedValue(profile('ALL'));expect((await post(setBudget)).status).toBe(403);mocks.read.mockResolvedValue({revision:4,state:{payments:[payment]}});expect((await post({...approve,exceptionConfirmed:true,exceptionReason:'Wanted'})).status).toBe(400);expect(mocks.save).not.toHaveBeenCalled();});
  it('trusted Owner can establish a budget in the same canonical document',async()=>{mocks.session.mockResolvedValue({id:'owner',displayName:'Owner',role:'Owner'});const response=await post(setBudget);expect(response.status).toBe(200);expect((await response.json()).budget.history.at(-1)).toMatchObject({actor:{id:'owner',name:'Owner'},reason:'Owner monthly plan'});expect(mocks.save.mock.calls[0][1].payments).toEqual([payment]);});
- it('trusted Owner can explicitly approve an unbudgeted request without paid effects',async()=>{mocks.session.mockResolvedValue({id:'owner',displayName:'Owner',role:'Owner'});mocks.read.mockResolvedValue({revision:4,state:{payments:[payment]}});const response=await post({...approve,exceptionConfirmed:true,exceptionReason:'Needed before budget approved'});expect(response.status).toBe(200);expect((await response.json()).payment).toMatchObject({status:'APPROVED',approval:{position:{budget:null},exception:{authority:'OWNER'}}});});
+ it('an authorized user can approve an unbudgeted request without paid effects',async()=>{mocks.session.mockResolvedValue({id:'owner',displayName:'Owner',role:'Owner'});mocks.read.mockResolvedValue({revision:4,state:{payments:[payment]}});const response=await post(approve);expect(response.status).toBe(200);const payload=await response.json();expect(payload.payment).toMatchObject({status:'APPROVED',approval:{allocation:{propertyId,period:'2026-10'}}});expect(payload.payment.approval.position).toBeUndefined();});
  it.each(['role','isOwner','position','actor','approval'])('cannot forge server authority or budget snapshot with %s',key=>{return post({...approve,[key]:'forged'}).then(response=>{expect(response.status).toBe(400);expect(mocks.save).not.toHaveBeenCalled();});});
  it('another property cannot approve/read the property document',async()=>{mocks.profile.mockResolvedValue(profile(['MONEY_CONTROL'],['other']));expect((await post(approve)).status).toBe(403);expect((await GET()).status).toBe(403);expect(mocks.read).not.toHaveBeenCalled();});
  it('filters explicitly foreign payments/budgets from the canonical response',async()=>{mocks.read.mockResolvedValue({revision:4,state:{payments:[payment,{...payment,id:'other',propertyId:'other'}],paymentBudgets:[budget,{...budget,id:'foreign',propertyId:'other'}]}});const response=await GET(),payload=await response.json();expect(payload.payments).toEqual([payment]);expect(payload.budgets).toEqual([budget]);});
@@ -52,4 +52,42 @@ describe('A6 route verifies trusted role and commits the inspected budget atomic
  it('storage failure cannot return an approved success',async()=>{mocks.save.mockRejectedValue(new Error('Unavailable'));const response=await post(approve);expect(response.status).toBe(503);expect(await response.json()).toMatchObject({ok:false});});
  it('wrong payment status and malformed revisions are rejected without writing',async()=>{expect((await post({...approve,expectedStatus:'APPROVED'})).status).toBe(409);expect((await post({...approve,expectedRevision:-1})).status).toBe(400);expect(mocks.save).not.toHaveBeenCalled();});
  it('unauthenticated requests do not inspect money data',async()=>{mocks.session.mockResolvedValue(null);expect((await GET()).status).toBe(401);expect((await post(approve)).status).toBe(401);expect(mocks.read).not.toHaveBeenCalled();});
+});
+
+describe('D-M1 atomic request command persistence',()=>{
+ it('commits review and approval together with one CAS save and preserves unrelated state',async()=>{
+  const original={...payment,status:'REQUESTED',category:undefined,budgetBucket:undefined,allocationMonth:undefined};
+  const state={payments:[original],tasks:[{id:'unchanged'}]},before=structuredClone(state);
+  mocks.read.mockResolvedValue({revision:4,state});
+  const response=await post({...approve,expectedStatus:'REQUESTED',category,bucket:'HOSTEL_OPERATING'});
+  expect(response.status).toBe(200);expect(mocks.save).toHaveBeenCalledTimes(1);expect(mocks.save.mock.calls[0][2]).toBe(4);
+  const saved=mocks.save.mock.calls[0][1];expect(saved.payments[0].status).toBe('APPROVED');
+  expect(saved.payments[0].history.map((entry:{action:string})=>entry.action)).toEqual(['CLASSIFY','APPROVE']);expect(saved.tasks).toEqual(state.tasks);expect(state).toEqual(before);
+ });
+ it('a rejected classification cannot leave a partial review in storage',async()=>{
+  mocks.read.mockResolvedValue({revision:4,state:{payments:[{...payment,status:'REQUESTED',category:undefined}]}});
+  const response=await post({...approve,expectedStatus:'REQUESTED',category:{level1:'invalid'},bucket:'HOSTEL_OPERATING'});
+  expect(response.status).toBe(400);expect(mocks.save).not.toHaveBeenCalled();
+ });
+ it('classification authority is still required in addition to approval for a new request',async()=>{
+  mocks.profile.mockResolvedValue(profile(['PAYMENT_REQUEST_APPROVE']));
+  mocks.read.mockResolvedValue({revision:4,state:{payments:[{...payment,status:'REQUESTED',category:undefined}]}});
+  const response=await post({...approve,expectedStatus:'REQUESTED',category,bucket:'HOSTEL_OPERATING'});
+  expect(response.status).toBe(403);expect(mocks.save).not.toHaveBeenCalled();
+ });
+ it('budget availability errors do not block canonical approval or masquerade as zero budget',async()=>{
+  mocks.read.mockResolvedValue({revision:4,state:{payments:[payment],paymentBudgets:'corrupted'}});
+  const response=await post(approve),body=await response.json();expect(response.status).toBe(200);expect(body.payment.status).toBe('APPROVED');expect(body.budgetError).toMatch(/comparison unavailable/);expect(body.payment.approval.position).toBeUndefined();
+ });
+ it('a second authenticated user reads the same canonical approval after reload',async()=>{
+  const result=await post(approve);expect(result.status).toBe(200);
+  mocks.read.mockResolvedValue({revision:5,state:mocks.save.mock.calls[0][1]});
+  mocks.session.mockResolvedValue({id:'second-actor',displayName:'Second manager',role:'Operations Manager'});
+  const reloaded=await (await GET()).json();expect(reloaded.actorId).toBe('second-actor');expect(reloaded.payments[0]).toEqual((await result.json()).payment);
+ });
+ it('inline payment reference and paid status are persisted together without a schedule',async()=>{
+  mocks.read.mockResolvedValue({revision:4,state:{payments:[{...payment,status:'APPROVED'}]}});
+  const response=await post({action:'RECORD_PAYMENT',paymentId:'p',expectedStatus:'APPROVED',expectedRevision:4,paidAmount:100,paidDate:'2026-10-01',reference:'LOCAL-REFERENCE',note:'No transfer'});
+  const body=await response.json();expect(response.status).toBe(200);expect(mocks.save).toHaveBeenCalledTimes(1);expect(body.payment.status).toBe('PAID');expect(body.payment.evidence[0].reference).toBe('LOCAL-REFERENCE');
+ });
 });

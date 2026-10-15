@@ -23,7 +23,9 @@ async function access(){
 const failed=(error:unknown)=>reply({ok:false,error:error instanceof PaymentActionError?error.message:"Payment persistence could not be confirmed. Refresh before retrying."},error instanceof PaymentActionError?error.status:503);
 function snapshot(state:Record<string,unknown>,profile:Awaited<ReturnType<typeof access>>['profile'],isOwner:boolean,actorId:string){
  const authority=paymentAuthority(profile,isOwner);
- return {propertyId,actorId,authority,payments:projectPayments((state.payments as PaymentRecord[]).filter(p=>paymentBelongsTo(p,propertyId,propertyId)),profile,actorId),budgets:authority.classify||authority.approve||authority.pay?paymentBudgets(state).filter(b=>b.propertyId===propertyId):[]};
+ let budgets:ReturnType<typeof paymentBudgets>=[],budgetError:string|undefined;
+ if(authority.classify||authority.approve||authority.pay){try{budgets=paymentBudgets(state).filter(b=>b.propertyId===propertyId)}catch{budgetError='Budget comparison unavailable: canonical budget records could not be read.'}}
+ return {propertyId,actorId,authority,payments:projectPayments((state.payments as PaymentRecord[]).filter(p=>paymentBelongsTo(p,propertyId,propertyId)),profile,actorId),budgets,...(budgetError?{budgetError}:{})};
 }
 export async function GET(){try{
  const {profile,user}=await access();
