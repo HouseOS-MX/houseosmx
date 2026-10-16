@@ -1,0 +1,95 @@
+// Real PostgreSQL integration contract; requires a dedicated disposable local cluster.
+// No environment-derived remote host, URL, credential or Production fixture is accepted.
+import {spawn} from 'node:child_process';
+import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {strict as assert} from 'node:assert';
+import {createHash} from 'node:crypto';
+const bin=process.env.H1B_PSQL;
+if(!bin||process.env.H1B_DISPOSABLE_POSTGRES!=='127.0.0.1:55471')throw Error('Explicit disposable local PostgreSQL required');
+const out=resolve(process.env.H1B_EVIDENCE_DIR||'../../outputs/core-h1b');mkdirSync(out,{recursive:true});
+const db='h1b_archive_contract_'+Date.now();
+function run(sql,database=db){return new Promise((ok,no)=>{const env={...process.env,PGHOST:'127.0.0.1',PGPORT:'55471',PGCLIENTENCODING:'UTF8'};for(const key of ['PGPASSWORD','PGSERVICE','PGSERVICEFILE','PGOPTIONS'])delete env[key];const p=spawn(bin,['-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p','55471','-U','h1b_test','-d',database],{windowsHide:true,env});let s='',e='';p.stdout.on('data',b=>s+=b);p.stderr.on('data',b=>e+=b);p.on('close',c=>c?no(Error(e)):ok(s.trim()));p.stdin.end(sql);});}
+const json=async sql=>JSON.parse(await run(sql));
+const literal=x=>"'"+JSON.stringify(x).replaceAll("'","''")+"'::jsonb";
+const report={database:'disposable loopback PostgreSQL 17',databaseName:db,checks:[],measurements:{}};
+const check=(name,fn)=>{assert(fn,name);report.checks.push(name);};
+// Unique database prevents reruns from deleting even previous synthetic evidence.
+await run(`create database ${db};`,'postgres');
+await run(`do $$ begin if not exists(select 1 from pg_roles where rolname='anon') then create role anon; create role authenticated; create role service_role;end if;end;$$;
+ create schema private; create schema extensions;
+ create function extensions.gen_random_uuid() returns uuid language sql as 'select pg_catalog.gen_random_uuid()';
+ create table public.houseos_shared_documents(scope text primary key,revision bigint not null,state_json jsonb not null,updated_at timestamptz not null default now(),updated_by text not null);
+ create table public.houseos_operational_events(id uuid primary key,occurred_at timestamptz,property_id text,event_type text,source text,source_ref text,entity_type text,entity_id text,requirement_id uuid,person_id text,actor text,correlation_id text,payload_json jsonb);
+ alter table public.houseos_shared_documents enable row level security;
+ grant select,insert,update,delete on public.houseos_shared_documents to service_role;`);
+const baseline=readFileSync('tests/fixtures/house-transport/baseline-commit.sql','utf8');await run(baseline);
+await run(`revoke all on function public.houseos_commit_shared_documents(jsonb,jsonb,text) from public,anon,authenticated; grant execute on function public.houseos_commit_shared_documents(jsonb,jsonb,text) to service_role;
+ `);
+await run(readFileSync('tests/fixtures/house-transport/baseline-save.sql','utf8'));
+await run(`revoke all on function public.houseos_save_shared_document(text,jsonb,bigint,text) from public,anon,authenticated;grant execute on function public.houseos_save_shared_document(text,jsonb,bigint,text) to service_role;`);
+const today=await run("select to_char(timezone('America/Mexico_City',clock_timestamp())-interval '7 hours','YYYY-MM-DD');");
+const archive=Array.from({length:37},(_,d)=>({operatingDate:new Date(Date.parse(today)-86400000*(d+1)).toISOString().slice(0,10),archivedAt:'2026-09-01T13:00:00.000Z',tasks:Array.from({length:d<11?449:448},(_,i)=>({id:'SYNTHETIC-'+((d*449+i)%1068),title:'Synthetic repeated daily snapshot',status:'OPEN'}))}));
+const state={operatingDate:today,tasks:Array.from({length:453},(_,i)=>({id:'CURRENT-'+i,status:'OPEN',title:'Synthetic Requirement task',dueAt:'12:00'})),auditTrail:[],guestCases:[{id:'synthetic-protected-case'}],payments:[{id:'synthetic-protected-payment'}],fixturePadding:''};
+state.fixturePadding='o'.repeat(983990-Buffer.byteLength(JSON.stringify(state)));
+const full={...state,developmentTaskArchive:archive};archive[0].fixturePadding='h'.repeat(14920763-Buffer.byteLength(JSON.stringify({...full,developmentTaskArchive:archive.map((x,i)=>i?x:{...x,fixturePadding:''})})));
+await run(`insert into public.houseos_shared_documents values ('house',1,${literal(full)},now(),'fixture'),('tools',1,'{"protected":true}',now(),'fixture'),('operating-mode',1,'{"mode":"DEVELOPMENT"}',now(),'fixture');`);
+const fp=()=>json(`select jsonb_build_object('digest',md5((state_json->'developmentTaskArchive')::text),'days',jsonb_array_length(state_json->'developmentTaskArchive'),'snapshots',(select sum(jsonb_array_length(x->'tasks')) from jsonb_array_elements(state_json->'developmentTaskArchive') x),'distinctIds',(select count(distinct t->>'id') from jsonb_array_elements(state_json->'developmentTaskArchive') d cross join lateral jsonb_array_elements(d->'tasks') t)) from public.houseos_shared_documents where scope='house';`);
+report.before=await fp();check('37 entries / 16,587 snapshots / 1,068 distinct task IDs',report.before.days===37&&report.before.snapshots===16587&&report.before.distinctIds===1068);
+report.measurements.baselineRead=Buffer.byteLength(await run("select jsonb_build_object('state',state_json)::text from houseos_shared_documents where scope='house';"));
+report.measurements.baselineSaveRequest=Buffer.byteLength(JSON.stringify({p_scope:'house',p_state:full,p_expected_revision:1,p_updated_by:'SYSTEM'}));
+const baselineSave=await json(`select public.houseos_save_shared_document('house',${literal(full)},1,'SYSTEM');`);
+report.measurements.baselineSaveResponse=Buffer.byteLength(JSON.stringify(baselineSave));
+const baselineConflict=await json(`select public.houseos_save_shared_document('house',${literal(full)},1,'SYSTEM');`);
+report.measurements.baselineConflictResponse=Buffer.byteLength(JSON.stringify(baselineConflict));
+const acl=await run("select proacl::text from pg_proc where oid='public.houseos_commit_shared_documents(jsonb,jsonb,text)'::regprocedure;");
+await run(readFileSync('database/migrations/0024_house_operational_transport.sql','utf8'));
+check('Migration makes no canonical data rewrite',(await fp()).digest===report.before.digest);
+check('Existing transaction ACL unchanged',acl===await run("select proacl::text from pg_proc where oid='public.houseos_commit_shared_documents(jsonb,jsonb,text)'::regprocedure;"));
+const read=()=>json('set role service_role; select public.houseos_get_operational_house();');
+const save=async(s,rev)=>json(`set role service_role;select public.houseos_save_shared_document('house',${literal(s)},${rev},'SYSTEM');`);
+let doc=await read();check('Database operational read excludes archive',!('developmentTaskArchive' in doc.state));report.measurements.compactRead=Buffer.byteLength(JSON.stringify(doc));
+for(const attempted of [undefined,[],[{fake:'replacement'}],archive]){
+ const submitted={...doc.state,fixtureEdit:'ordinary',...(attempted===undefined?{}:{developmentTaskArchive:attempted})};
+ const saved=await save(submitted,doc.revision);report.measurements.compactSaveResponse=Buffer.byteLength(JSON.stringify(saved));check('Ordinary/old-client save '+String(attempted?.length??'omission'),saved.ok&&!('developmentTaskArchive' in saved.document.state));doc=saved.document;
+ check('Complete content and order retained '+doc.revision,(await fp()).digest===report.before.digest);
+}
+report.measurements.saveRequest=Buffer.byteLength(JSON.stringify({p_scope:'house',p_state:doc.state,p_expected_revision:doc.revision,p_updated_by:'SYSTEM'}));
+const stale=await save({...state,developmentTaskArchive:[]},1);check('Stale client conflict compact and no mutation',!stale.ok&&!('developmentTaskArchive' in stale.current.state)&&(await fp()).digest===report.before.digest);report.measurements.conflictResponse=Buffer.byteLength(JSON.stringify(stale));
+const race=await Promise.all([save({...doc.state,race:'A'},doc.revision),save({...doc.state,race:'B'},doc.revision)]);
+check('Independent concurrent connections: one success / one CAS conflict',race.filter(x=>x.ok).length===1&&race.filter(x=>!x.ok).length===1);doc=await read();
+const retry=await save({...doc.state,retried:true},doc.revision);check('CAS retry preserves complete archive',retry.ok&&(await fp()).digest===report.before.digest);doc=retry.document;
+const atomic=await json(`set role service_role;select public.houseos_commit_shared_documents(${literal([{scope:'house',state:{...doc.state,developmentTaskArchive:[]},expectedRevision:doc.revision},{scope:'tools',state:{protected:true,atomic:true},expectedRevision:1}])},'[]','SYSTEM');`);
+check('Multi-document write remains atomic and archive safe',atomic.ok&&(await fp()).digest===report.before.digest);doc=await read();
+const beforeConflict=doc.revision;
+const conflict=await json(`select public.houseos_commit_shared_documents(${literal([{scope:'house',state:{wrong:true},expectedRevision:doc.revision},{scope:'tools',state:{wrong:true},expectedRevision:1}])},'[]','SYSTEM');`);
+check('Other-scope conflict commits neither House nor Tools',!conflict.ok&&(await read()).revision===beforeConflict);
+await assert.rejects(()=>json(`select public.houseos_commit_shared_documents(${literal([{scope:'house',state:doc.state,expectedRevision:doc.revision}])},'[{}]','SYSTEM');`));
+check('Durable-event failure rolls back all shared writes',(await read()).revision===beforeConflict);
+for(const role of ['anon','authenticated'])for(const fn of ['houseos_get_operational_house()','houseos_get_development_archive(0,0,25)',`houseos_save_shared_document('house','{}',0,'test')`])await assert.rejects(()=>run(`set role ${role};select public.${fn};`));
+check('Anon/authenticated denied reads and writes',true);
+const page=await json('set role service_role;select houseos_get_development_archive(0,0,25);');check('Bounded ordered history read',page.tasks.length===25&&page.taskCount===449&&page.entryCount===37&&JSON.stringify(page.tasks)===JSON.stringify(archive[0].tasks.slice(0,25)));report.measurements.archivePage=Buffer.byteLength(JSON.stringify(page));
+await assert.rejects(()=>run('select houseos_get_development_archive(0,0,26);'));check('Archive limit fails closed',true);
+await assert.rejects(()=>run("begin;update houseos_shared_documents set state_json=jsonb_set(state_json,'{developmentTaskArchive,0,tasks,0,padding}',to_jsonb(repeat('x',270000))) where scope='house';select houseos_get_development_archive(0,0,1);rollback;"));check('Oversized individual historical page fails closed without mutating history',(await fp()).digest===report.before.digest);
+report.afterOrdinary=await fp();check('All original snapshots and ordering unchanged after races/atomic failures',report.afterOrdinary.digest===report.before.digest);
+// Exercise the actual application-style compact rollover through the same RPC.
+await run(`update houseos_shared_documents set state_json=jsonb_set(state_json,'{operatingDate}',to_jsonb((date '${today}'-1)::text)) where scope='house';`);
+doc=await read();const sourceTasks=doc.state.tasks;const rolled=await save({...doc.state,operatingDate:today,tasks:[]},doc.revision);check('Compact application rollover succeeds',rolled.ok);
+const originalTail=await run("select md5(((state_json->'developmentTaskArchive')-0)::text) from houseos_shared_documents where scope='house';");
+const addition=await json('select houseos_get_development_archive(0,0,25);');check('Rollover prepends exactly one canonical source-task snapshot',addition.entryCount===38&&addition.taskCount===453&&JSON.stringify(addition.tasks)===JSON.stringify(sourceTasks.slice(0,25))&&originalTail===report.before.digest);
+await save({...rolled.document.state,developmentTaskArchive:[]},rolled.document.revision);check('Same-day retry does not duplicate rollover',(await fp()).days===38);
+// Run the established autonomous SQL rollover, not a replacement simulation.
+let rollover=readFileSync('database/migrations/0015_houseos_operating_modes.sql','utf8');rollover=rollover.slice(rollover.indexOf('create or replace function private.houseos_operating_day_rollover()'));
+await run(rollover);
+await run(`update houseos_shared_documents set state_json=jsonb_set(jsonb_set(state_json,'{operatingDate}',to_jsonb((date '${today}'-1)::text)),'{tasks}','[{"id":"NEXT-DAY-SYNTHETIC"}]') where scope='house';`);
+check('Established SQL rollover appends once',await run('select private.houseos_operating_day_rollover();')==='t');
+check('Repeated SQL rollover is idempotent',await run('select private.houseos_operating_day_rollover();')==='f');
+report.afterRollovers=await fp();check('Both future additions retained with all 16,587 old snapshots',report.afterRollovers.days===39&&report.afterRollovers.snapshots===16587+453+1);
+const tail=await run("select md5(((state_json->'developmentTaskArchive')-0-0)::text) from houseos_shared_documents where scope='house';");check('Original 37 entries remain byte-equivalent in PostgreSQL canonical order',tail===report.before.digest);
+await run(`update houseos_shared_documents set state_json=jsonb_set(jsonb_set(state_json,'{operatingDate}',to_jsonb((date '${today}'-1)::text)),'{tasks}','[{"id":"RACING-ROLLOVER-SYNTHETIC"}]') where scope='house';`);
+doc=await read();
+const [sqlRace,appRace]=await Promise.all([run('select private.houseos_operating_day_rollover();'),save({...doc.state,operatingDate:today,tasks:[]},doc.revision)]);
+check('Concurrent autonomous SQL and application rollover append once',Number(sqlRace==='t')+Number(appRace.ok)===1&&(await fp()).days===40);
+check('Concurrent rollover retains all original ordered content',await run("select md5(((state_json->'developmentTaskArchive')-0-0-0)::text) from houseos_shared_documents where scope='house';")===report.before.digest);
+report.afterRacingRollovers=await fp();
+report.status='PASS';writeFileSync(resolve(out,'postgres-contract.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));

@@ -1,5 +1,6 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {currentRequirementProjection} from '@/domain/current-requirement-projection';
+import {preserveDevelopmentArchive} from '@/domain/house-transport';
 import type {Requirement} from '@/domain/requirement';
 const db=vi.hoisted(()=>({doc:null as any,saves:0,conflicts:0,fail:false}));
 vi.mock('@/server/house-db',()=>({
@@ -7,7 +8,7 @@ vi.mock('@/server/house-db',()=>({
  saveSharedDocument:(scope:string,state:unknown,revision:number)=>{
   if(db.fail)throw new Error('storage unavailable');
   if(db.conflicts-->0||revision!==db.doc.revision)return{ok:false,current:db.doc};
-  db.saves++;db.doc={...db.doc,state:structuredClone(state),revision:revision+1};return{ok:true,document:structuredClone(db.doc)};
+  db.saves++;db.doc={...db.doc,state:preserveDevelopmentArchive(db.doc.state,state,'DEVELOPMENT'),revision:revision+1};return{ok:true,document:structuredClone(db.doc)};
  }
 }));
 vi.mock('@/server/operating-mode',()=>({readOperatingMode:async()=>({state:{mode:'DEVELOPMENT'}})}));
@@ -26,7 +27,7 @@ it('first read at 07:00 completes rollover without waiting for a scheduler',asyn
 });
 it('07:02 read preserves history/protected cases and exposes current work, not yesterday',async()=>{
  const before=structuredClone(db.doc.state);const doc=await getSharedDocument('house');const state=doc!.state as any;
- expect(state.developmentTaskArchive[0].tasks).toEqual(before.tasks);expect(state.auditTrail[1]).toEqual(before.auditTrail[0]);expect(state.guestCases).toEqual(before.guestCases);
+ expect(db.doc.state.developmentTaskArchive[0].tasks).toEqual(before.tasks);expect(state.auditTrail[1]).toEqual(before.auditTrail[0]);expect(state.guestCases).toEqual(before.guestCases);
  const rows=[['current','2026-09-08T12:50:00Z'],['old','2026-09-07T15:00:00Z'],['new','2026-09-08T13:01:00Z']].map(([id,createdAt])=>({id,source:'CLOUDBEDS',sourceRef:id,createdAt,policy:{}} as Requirement));
  expect(currentRequirementProjection(rows,'DEVELOPMENT',state.operatingDate,new Set(['current','new'])).map(r=>r.id)).toEqual(['current','new']);
 });

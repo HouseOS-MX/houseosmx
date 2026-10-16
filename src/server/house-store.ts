@@ -1,3 +1,4 @@
+import {operationalHouseState} from "@/domain/house-transport";
 import {measureActionPhase} from "@/server/action-timing";
 import {createHash,randomBytes,randomUUID,scryptSync,timingSafeEqual} from "node:crypto";
 import * as sqlite from "@/server/house-db";
@@ -14,6 +15,16 @@ import type {ToolsState} from '@/domain/tools';
 export type StoredUser=sqlite.StoredUser;
 export type SharedDocument=sqlite.SharedDocument;
 export type SharedDocumentMetadata=Omit<SharedDocument,"state">;
+export type DevelopmentArchivePage={revision:number;entryCount:number;entryIndex:number;operatingDate:string|null;archivedAt:string|null;taskCount:number;offset:number;tasks:unknown[]};
+/** Read-only history, never an operating-day write/read barrier. Authorization belongs to the route. */
+export async function getDevelopmentArchivePage(entry:number,offset:number,limit:number):Promise<DevelopmentArchivePage>{
+ if(![entry,offset,limit].every(Number.isSafeInteger)||entry<0||offset<0||entry>2147483647||offset>2147483647||limit<1||limit>25)throw new Error('Invalid archive page');
+ if(remoteConfig())return remoteRequest<DevelopmentArchivePage>('rpc/houseos_get_development_archive',{method:'POST',body:JSON.stringify({p_entry:entry,p_offset:offset,p_limit:limit})});
+ const doc=sqlite.getSharedDocument('house'),archive=(doc?.state as {developmentTaskArchive?:Array<{operatingDate:string;archivedAt:string;tasks:unknown[]}>}|undefined)?.developmentTaskArchive??[],day=archive[entry];
+ const page={revision:doc?.revision??0,entryCount:archive.length,entryIndex:entry,operatingDate:day?.operatingDate??null,archivedAt:day?.archivedAt??null,taskCount:day?.tasks.length??0,offset,tasks:day?.tasks.slice(offset,offset+limit)??[]};
+ if(Buffer.byteLength(JSON.stringify(page))>262144)throw new Error('Archive page exceeds 256 KiB; request fewer tasks');
+ return page;
+}
 type RemoteUserRow={id:string;user_code:string|null;display_name:string;role:string;pin_salt:string;pin_hash:string;active:boolean;created_at:string};
 type RemoteSessionRow={user_id?:string;expires_at:string;user?:RemoteUserRow|null};
 type RemoteDocumentRow={scope:string;revision:number;state_json:unknown;updated_at:string;updated_by:string};
@@ -26,7 +37,7 @@ const SUPABASE_REQUEST_TIMEOUT_MS=8_000;
 const projectSharedDocument=(scope:string,document:SharedDocument|null):SharedDocument|null=>{
  if(!document)return null;
  if(scope==="tools")return{...document,state:withApapachoLivePolicy(document.state)};
- if(scope==="house")return{...document,state:withRuntimeStateCollections(document.state)};
+ if(scope==="house")return{...document,state:operationalHouseState(withRuntimeStateCollections(document.state))};
  return document;
 };
 function remoteConfig(){const url=(process.env.SUPABASE_URL||process.env.NEXT_PUBLIC_SUPABASE_URL||"").trim().replace(/\/$/,"");const key=(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY||"").trim();const requireManaged=process.env.HOUSEOS_REQUIRE_MANAGED_DB==="true"||Boolean(process.env.VERCEL);if(Boolean(url)!==Boolean(key))throw new Error("Supabase production storage is partially configured. Set SUPABASE_URL with SUPABASE_SECRET_KEY (preferred) or SUPABASE_SERVICE_ROLE_KEY (legacy).");if(!url&&!key&&requireManaged)throw new Error("Managed Supabase storage is required on this hosted House OS deployment.");return url&&key?{url,key,opaque:key.startsWith("sb_secret_")}:null;}
@@ -94,7 +105,7 @@ export async function createSession(userId:string,verifiedUser?:StoredUser){
 export async function destroySession(token:string|undefined){if(!remoteConfig()){sqlite.destroySession(token);return;}if(!token)return;await remoteRequest(`houseos_sessions?token_hash=eq.${encodeURIComponent(sha256(token))}`,{method:"DELETE"});}
 async function sessionUserUntimed(token:string|undefined){if(!remoteConfig())return sqlite.sessionUser(token);if(!token)return null;const tokenHash=sha256(token),now=new Date().toISOString();const select="expires_at,user:houseos_users!houseos_sessions_user_id_fkey(id,user_code,display_name,role,pin_salt,pin_hash,active,created_at)";const sessions=await remoteRequest<RemoteSessionRow[]>(`houseos_sessions?select=${encodeURIComponent(select)}&token_hash=eq.${encodeURIComponent(tokenHash)}&limit=1`);const session=sessions[0];if(!session)return null;if(session.expires_at<=now){await remoteRequest(`houseos_sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`,{method:"DELETE"});return null;}return session.user?.active&&session.user.user_code&&sessionTokenMatchesCredential(token,session.user.id,session.user.pin_hash)?publicUser(session.user):null;}
 const inFlightDocumentReads=new Map<string,Promise<SharedDocument|null>>();
-async function getSharedDocumentRawUntimed(scope:string):Promise<SharedDocument|null>{if(!remoteConfig())return projectSharedDocument(scope,sqlite.getSharedDocument(scope));const rows=await remoteRequest<RemoteDocumentRow[]>(`houseos_shared_documents?select=*&scope=eq.${encodeURIComponent(scope)}&limit=1`);const row=rows[0];if(!row)return null;return projectSharedDocument(scope,{scope:row.scope,revision:Number(row.revision),state:row.state_json,updatedAt:row.updated_at,updatedBy:row.updated_by});}
+async function getSharedDocumentRawUntimed(scope:string):Promise<SharedDocument|null>{if(!remoteConfig())return projectSharedDocument(scope,sqlite.getSharedDocument(scope));if(scope==="house")return projectSharedDocument(scope,await remoteRequest<SharedDocument|null>("rpc/houseos_get_operational_house"));const rows=await remoteRequest<RemoteDocumentRow[]>(`houseos_shared_documents?select=*&scope=eq.${encodeURIComponent(scope)}&limit=1`);const row=rows[0];if(!row)return null;return projectSharedDocument(scope,{scope:row.scope,revision:Number(row.revision),state:row.state_json,updatedAt:row.updated_at,updatedBy:row.updated_by});}
 export async function getSharedDocumentRaw(scope:string):Promise<SharedDocument|null>{const existing=inFlightDocumentReads.get(scope);if(existing)return existing;const request=getSharedDocumentRawUntimed(scope);inFlightDocumentReads.set(scope,request);try{return await request}finally{if(inFlightDocumentReads.get(scope)===request)inFlightDocumentReads.delete(scope)}}
 export async function getSharedDocumentMetadata(scope:string):Promise<SharedDocumentMetadata|null>{
  if(!remoteConfig()){
@@ -110,7 +121,7 @@ export async function getSharedDocumentMetadata(scope:string):Promise<SharedDocu
  const rows=await remoteRequest<RemoteDocumentMetadataRow[]>(`houseos_shared_documents?select=scope,revision,updated_at,updated_by&scope=eq.${encodeURIComponent(scope)}&limit=1`),row=rows[0];
  return row?{scope:row.scope,revision:Number(row.revision),updatedAt:row.updated_at,updatedBy:row.updated_by}:null;
 }
-export async function getSharedDocumentsRaw(scopes:string[]):Promise<Map<string,SharedDocument>>{const unique=[...new Set(scopes.filter(Boolean))];if(!unique.length)return new Map();if(unique.length>80)throw new Error("Managed shared-document batch exceeds the 80-scope safety bound.");if(!remoteConfig()){const rows=await Promise.all(unique.map(scope=>getSharedDocumentRaw(scope)));return new Map(rows.filter((row):row is SharedDocument=>Boolean(row)).map(row=>[row.scope,row]));}const encoded=unique.map(scope=>`\"${scope.replaceAll("\"","\\\"")}\"`).join(","),rows=await remoteRequest<RemoteDocumentRow[]>(`houseos_shared_documents?select=*&scope=in.(${encodeURIComponent(encoded)})`);return new Map(rows.map(row=>[row.scope,projectSharedDocument(row.scope,{scope:row.scope,revision:Number(row.revision),state:row.state_json,updatedAt:row.updated_at,updatedBy:row.updated_by})!]))}
+export async function getSharedDocumentsRaw(scopes:string[]):Promise<Map<string,SharedDocument>>{const unique=[...new Set(scopes.filter(Boolean))];if(!unique.length)return new Map();if(unique.length>80)throw new Error("Managed shared-document batch exceeds the 80-scope safety bound.");if(!remoteConfig()){const rows=await Promise.all(unique.map(scope=>getSharedDocumentRaw(scope)));return new Map(rows.filter((row):row is SharedDocument=>Boolean(row)).map(row=>[row.scope,row]));}if(unique.includes("house")){const [house,rest]=await Promise.all([getSharedDocumentRaw("house"),getSharedDocumentsRaw(unique.filter(scope=>scope!=="house"))]);if(house)rest.set("house",house);return rest;}const encoded=unique.map(scope=>`\"${scope.replaceAll("\"","\\\"")}\"`).join(","),rows=await remoteRequest<RemoteDocumentRow[]>(`houseos_shared_documents?select=*&scope=in.(${encodeURIComponent(encoded)})`);return new Map(rows.map(row=>[row.scope,projectSharedDocument(row.scope,{scope:row.scope,revision:Number(row.revision),state:row.state_json,updatedAt:row.updated_at,updatedBy:row.updated_by})!]))}
 /** House reads must not expose a previous operating day while rollover is pending. */
 export async function getSharedDocument(scope:string):Promise<SharedDocument|null>{
  const document=await getSharedDocumentRaw(scope);
@@ -130,7 +141,7 @@ export async function saveSharedDocument(scope:string,state:unknown,expectedRevi
   if(preserveCanonicalRecords)state=preserveCanonicalRecords(current?.state,submitted,state);
   if(scope.startsWith('housekeeping-')||scope.startsWith('frontdesk-closing-'))state=await(await import('./evidence-attribution')).hydrateEvidenceUploaders(scope,state);
  }
- if(!remoteConfig())return sqlite.saveSharedDocument(scope,state,expectedRevision,updatedBy);const result=await remoteRequest<{ok:boolean;current?:SharedDocument|null;document?:SharedDocument}>("rpc/houseos_save_shared_document",{method:"POST",body:JSON.stringify({p_scope:scope,p_state:state,p_expected_revision:expectedRevision,p_updated_by:updatedBy})});if(!result.ok)return{ok:false as const,current:result.current??null};if(!result.document)throw new Error("Managed database returned no shared document.");return{ok:true as const,document:projectSharedDocument(scope,result.document)!};}
+ if(scope==="house")state=operationalHouseState(state);if(!remoteConfig()){const saved=sqlite.saveSharedDocument(scope,state,expectedRevision,updatedBy);if(scope!=="house")return saved;return saved.ok?{...saved,document:projectSharedDocument(scope,saved.document)!}:{...saved,current:projectSharedDocument(scope,saved.current)};}const result=await remoteRequest<{ok:boolean;current?:SharedDocument|null;document?:SharedDocument}>("rpc/houseos_save_shared_document",{method:"POST",body:JSON.stringify({p_scope:scope,p_state:state,p_expected_revision:expectedRevision,p_updated_by:updatedBy})});if(!result.ok)return{ok:false as const,current:scope==="house"?projectSharedDocument(scope,result.current??null):result.current??null};if(!result.document)throw new Error("Managed database returned no shared document.");return{ok:true as const,document:projectSharedDocument(scope,result.document)!};}
 export type StorageHealth={ok:boolean;mode:string;latencyMs:number;managed:boolean;error?:string;code?:import("@/server/provider-errors").ProviderErrorCode;requestId?:string};
 export async function storageHealth():Promise<StorageHealth>{const mode=storageMode(),started=Date.now();try{await countUsers();return{ok:true,mode,latencyMs:Date.now()-started,managed:mode==="supabase"};}catch(error){return{ok:false,mode,latencyMs:Date.now()-started,managed:mode==="supabase",error:error instanceof Error?error.message:"Storage unavailable",...(isProviderUnavailableError(error)?{code:error.code,requestId:error.requestId}: {})};}}
 
