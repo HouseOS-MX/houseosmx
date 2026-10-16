@@ -45,7 +45,9 @@ beforeAll(async()=>{
  await setUserAccessAssignment(editor.id,{permissions:'ALL',properties:[property]},'Synthetic fixture');await setUserAccessAssignment(second.id,{permissions:[...scopedPermissions],properties:[property]},'Synthetic fixture');await setUserAccessAssignment(viewer.id,{permissions:['SCHEDULE_PROPERTY_VIEW'],properties:[property]},'Synthetic fixture');
 });
 beforeEach(async()=>{const d=await read();seed('tools',initial,d.revision,'Synthetic fixture');session.interleave=null;await setUserAccessAssignment(editor.id,{permissions:'ALL',properties:[property]},'Synthetic fixture');await signIn(editor)});
-afterAll(async()=>{if(process.env.HOUSEOS_S1_E2E_DB){const browser=structuredClone(initial);const event=browser.calendarEvents.find(e=>e.date==='2026-10-28')!;browser.calendarEvents.push({...event,id:'s1-second-calendar-activity',title:'Synthetic Music Circle',start:'16:00',end:'17:00'});await replace(browser);await setUserAccessAssignment(editor.id,{permissions:'ALL',properties:[property]},'Synthetic fixture');}});
+afterAll(async()=>{if(process.env.HOUSEOS_S1_E2E_DB){const browser=structuredClone(initial);const event=browser.calendarEvents.find(e=>e.date==='2026-10-28')!;browser.calendarEvents.push({...event,id:'s1-second-calendar-activity',title:'Synthetic Music Circle',start:'16:00',end:'17:00'});await replace(browser);
+ // Initialize the existing canonical policy projection before taking browser integrity fingerprints.
+ await replace((await read()).state);await setUserAccessAssignment(editor.id,{permissions:'ALL',properties:[property]},'Synthetic fixture');await setUserAccessAssignment(second.id,{permissions:[...scopedPermissions],properties:[property]},'Synthetic fixture');}});
 it('captures the baseline whole-Tools removal response on the sanitized current roster',async()=>{
  const before=await read(),row=before.state.scheduleAssignments.find(r=>r.date==='2026-10-20')!;
  expect(row).toBeDefined();const next=scheduleEditedState(before.state,before.state.scheduleAssignments.filter(r=>r.id!==row.id),new Set([weekStartForDate(row.date)]));
@@ -65,7 +67,7 @@ it('protects same-record conflicts while merging an independent Event save',asyn
 it('retries a document CAS while preserving concurrent D1 observations',async()=>{const before=(await read()).state;session.interleave=async()=>{const current=(await read()).state;current.eventPlans[0].departmentWork![0].observation='CAS preserved';await replace(current)};expect((await edit(remove(before))).status).toBe(200);expect((await read()).state.eventPlans[0].departmentWork![0].observation).toBe('CAS preserved')});
 it('rechecks grants on CAS retry',async()=>{const before=(await read()).state;session.interleave=async()=>{await setUserAccessAssignment(editor.id,{permissions:['SCHEDULE_PROPERTY_VIEW'],properties:[property]},'Synthetic fixture');await replace((await read()).state)};expect((await edit(remove(before))).status).toBe(403);expect((await read()).state.scheduleAssignments).toEqual(before.scheduleAssignments)});
 it('shows exact draft clear impact; cancellation requires no write; confirmation clears only selected week',async()=>{const before=await read(),preview=clearWeekPreview(before.state,week);expect(preview).toMatchObject({property:'Apapacho',from:week,to:'2026-11-01',assignments:37,departments:['Front Desk','Bar','Activities'],denial:null});expect(preview.coverageGaps.length).toBeGreaterThan(0);expect(await read()).toEqual(before);const response=await send({mode:'CLEAR',week,expectedWeek:scheduleWeekSnapshot(before.state,week)});expect(response.status).toBe(200);const after=(await read()).state;expect(after.scheduleAssignments.filter(r=>weekStartForDate(r.date)===week)).toHaveLength(0);assertUnrelated(before.state,after);expect(after.scheduleTemplateWeeks).toEqual(before.state.scheduleTemplateWeeks)});
-it.each(['2026-10-19','2026-10-05','2026-10-12'])('denies published/historical clear for %s',async selected=>{const before=await read();expect((await send({mode:'CLEAR',week:selected,expectedWeek:scheduleWeekSnapshot(before.state,selected)})).ok).toBe(false);expect(await read()).toEqual(before)});
+it.each(['2026-10-05','2026-10-12'])('denies historical clear for %s',async selected=>{vi.setSystemTime(new Date('2026-10-19T18:00:00Z'));try{await signIn(editor);const before=await read();expect((await send({mode:'CLEAR',week:selected,expectedWeek:scheduleWeekSnapshot(before.state,selected)})).status).toBe(400);expect(await read()).toEqual(before);}finally{vi.useRealTimers()}});
 it('rejects a stale clear confirmation',async()=>{const before=(await read()).state,current=structuredClone(before);current.scheduleAssignments.find(r=>r.id==='s1-future-shift')!.notes='New manager update';await replace(current);expect((await send({mode:'CLEAR',week,expectedWeek:scheduleWeekSnapshot(before,week)})).status).toBe(409);expect((await read()).state).toEqual(current)});
 it('starts a clean new week from applicable definitions with no copied people',async()=>{const before=(await read()).state,selected='2026-11-02';expect((await send({mode:'NEW',week:selected,expectedWeek:scheduleWeekSnapshot(before,selected)})).status).toBe(200);const after=(await read()).state;expect(after.scheduleAssignments).toEqual(before.scheduleAssignments);expect(after.scheduleTemplateWeeks!.find(w=>w.weekStart===selected)?.slots.length).toBeGreaterThan(0);expect(after.schedulePublications?.[selected].status).toBe('DRAFT');expect((await send({mode:'NEW',week,expectedWeek:scheduleWeekSnapshot(after,week)})).ok).toBe(false)});
 it('rejects malicious unrelated fields and oversized commands truthfully without mutation',async()=>{const before=await read();expect((await send({mode:'EDIT',changes:[{key:'eventPlans',id:'any',before:null,next:{}}]})).status).toBe(400);const response=await send({mode:'EDIT',changes:[],padding:'x'.repeat(260_000)});expect(response.status).toBe(413);expect((await response.json()).error).toContain('nothing was saved');expect(await read()).toEqual(before)});
@@ -76,3 +78,57 @@ it('provides only dated Schedule Activity context to a second Schedule manager',
 it('denies client-forged attribution even for a view-only operator',async()=>{const before=await read();await signIn(viewer);const next={...before.state,scheduleAssignments:before.state.scheduleAssignments.map(row=>row.id==='s1-future-shift'?{...row,humanAttribution:{updated:{actorUserId:'forged',actorName:'Forged'}}}:row)} as ToolsState;expect((await edit(next)).status).toBe(400);expect(await read()).toEqual(before)});
 it('prevents bulk clear through the ordinary edit command even with all grants',async()=>{const before=await read();const next={...before.state,scheduleAssignments:before.state.scheduleAssignments.filter(row=>!['s1-future-shift','s1-inactive-shift'].includes(row.id))};expect((await edit(next)).status).toBe(400);expect(await read()).toEqual(before)});
 it('repairs the reported Oct 20 single removal with existing ALL authority while preserving published governance',async()=>{const before=(await read()).state,row=before.scheduleAssignments.find(r=>r.date==='2026-10-20')!,next=scheduleEditedState(before,before.scheduleAssignments.filter(r=>r.id!==row.id),new Set(['2026-10-19']));expect((await edit(next)).status).toBe(200);const after=(await read()).state;expect(after.schedulePublications?.['2026-10-19']).toEqual(before.schedulePublications?.['2026-10-19']);expect(after.scheduleAssignments).toEqual(before.scheduleAssignments.filter(r=>r.id!==row.id));for(const [key,value] of Object.entries(before))if(!key.startsWith('schedule'))expect(JSON.stringify(after[key as keyof ToolsState])).toBe(JSON.stringify(value));});
+
+async function publishedResetFixture(){
+ const state=(await read()).state;
+ state.scheduleAssignments=state.scheduleAssignments.map(row=>weekStartForDate(row.date)===week?{...row,status:'PUBLISHED'}:row);
+ state.schedulePublications={...state.schedulePublications,[week]:{weekStart:week,status:'PUBLISHED',publishedBy:'Synthetic prior publisher',publishedAt:'2026-10-01T18:00:00Z'}};
+ state.scheduleTemplateWeeks=state.scheduleTemplateWeeks?.map(row=>row.weekStart===week?{...row,published:true}:row);
+ await replace(state);return (await read()).state;
+}
+it('resets a published future week with existing property-manager grants and persists after fresh reads',async()=>{
+ const before=await publishedResetFixture();await signIn(second);
+ const preview=clearWeekPreview(before,week);
+ expect(preview.denial).toBeNull();expect(preview.assignments).toBe(before.scheduleAssignments.filter(row=>weekStartForDate(row.date)===week).length);
+ const response=await send({mode:'CLEAR',week,expectedWeek:scheduleWeekSnapshot(before,week)});
+ console.log(JSON.stringify({case:'Published future-week reset',status:response.status,body:await response.clone().json()}));expect(response.status).toBe(200);
+ expect((await response.json()).ok).toBe(true);const after=await read();
+ expect(after.state.scheduleAssignments.filter(row=>weekStartForDate(row.date)===week)).toHaveLength(0);
+ expect(after.state.schedulePublications?.[week].status).toBe('DRAFT');expect(after.updatedBy).toBe(second.displayName);
+ expect(after.state.scheduleTemplateWeeks).toEqual(before.scheduleTemplateWeeks);expect(after.state.scheduleTemplates).toEqual(before.scheduleTemplates);assertUnrelated(before,after.state);
+ for(const user of [second,editor]){await signIn(user);const fresh=await GET(new Request('https://isolated.invalid/'),{params:Promise.resolve({scope:'tools'})});expect(fresh.status).toBe(200);const canonical=(await fresh.json()).state;expect(canonical.scheduleAssignments.filter((row:any)=>weekStartForDate(row.date)===week)).toHaveLength(0);expect(canonical.schedulePublications[week].status).toBe('DRAFT');}
+ const audit=(await getSharedDocument('audit-ledger'))?.state as {entries:{action:string;target:string;actorUserId?:string}[]};expect(audit.entries[0]).toMatchObject({action:'UPDATE_SCHEDULE',target:week,actorUserId:second.id});
+});
+it('clears only today and later staffing in the current published week, preserving past and archived assignments',async()=>{
+ const before=await publishedResetFixture();const archived=before.scheduleAssignments.find(row=>row.date==='2026-10-31')!;archived.status='ARCHIVED';await replace(before);
+ vi.setSystemTime(new Date('2026-10-28T18:00:00Z'));
+ try{await signIn(editor);const protectedRows=before.scheduleAssignments.filter(row=>weekStartForDate(row.date)===week&&(row.date<'2026-10-28'||row.status==='ARCHIVED'));
+ const preview=clearWeekPreview(before,week);expect(preview.denial).toBeNull();expect(preview.assignments).toBe(before.scheduleAssignments.filter(row=>weekStartForDate(row.date)===week&&!protectedRows.some(prior=>prior.id===row.id)).length);
+ expect((await send({mode:'CLEAR',week,expectedWeek:scheduleWeekSnapshot(before,week)})).status).toBe(200);
+ const after=(await read()).state;expect(after.scheduleAssignments.filter(row=>weekStartForDate(row.date)===week)).toEqual(protectedRows);expect(after.schedulePublications?.[week].status).toBe('DRAFT');assertUnrelated(before,after);expect(after.scheduleTemplateWeeks).toEqual(before.scheduleTemplateWeeks);
+ }finally{vi.useRealTimers()}
+});
+it('keeps New Schedule and generic unpublish authority unchanged for a published week',async()=>{
+ const before=await publishedResetFixture();await signIn(second);
+ expect((await send({mode:'NEW',week,expectedWeek:scheduleWeekSnapshot(before,week)})).ok).toBe(false);
+ const next={...before,schedulePublications:{...before.schedulePublications,[week]:{weekStart:week,status:'DRAFT'}}};
+ const generic=await PUT(new Request('https://isolated.invalid/',{method:'PUT',body:JSON.stringify({state:{schedulePublications:next.schedulePublications},expectedRevision:(await read()).revision})}),{params:Promise.resolve({scope:'tools'})});
+ expect(generic.status).toBe(403);expect((await generic.json()).error).toContain('SCHEDULE_UNPUBLISH');expect((await read()).state).toEqual(before);
+});
+it('retains explicit confirmation, property/delete authority and stale-preview protection for published reset',async()=>{
+ const before=await publishedResetFixture();expect((await send({mode:'CLEAR',week})).status).toBe(400);
+ await signIn(viewer);expect((await send({mode:'CLEAR',week,expectedWeek:scheduleWeekSnapshot(before,week)})).status).toBe(403);
+ await setUserAccessAssignment(second.id,{permissions:scopedPermissions.filter(p=>p!=='SHIFT_DELETE'),properties:[property]},'Synthetic fixture');await signIn(second);expect((await send({mode:'CLEAR',week,expectedWeek:scheduleWeekSnapshot(before,week)})).status).toBe(403);
+ await signIn(editor);const current=structuredClone(before);current.scheduleAssignments.find(row=>weekStartForDate(row.date)===week)!.notes='Newer manager edit';await replace(current);
+ expect((await send({mode:'CLEAR',week,expectedWeek:scheduleWeekSnapshot(before,week)})).status).toBe(409);expect((await read()).state).toEqual(current);
+});
+it('rechecks the published reset snapshot on CAS retry and preserves concurrent D1 work',async()=>{
+ const before=await publishedResetFixture();session.interleave=async()=>{const current=(await read()).state;current.eventPlans[0].departmentWork![0].observation='Preserved during published reset';await replace(current)};
+ expect((await send({mode:'CLEAR',week,expectedWeek:scheduleWeekSnapshot(before,week)})).status).toBe(200);expect((await read()).state.eventPlans[0].departmentWork![0].observation).toBe('Preserved during published reset');
+});
+it('leaves canonical House tasks, archives and payments untouched by the published reset',async()=>{
+ const before=await publishedResetFixture(),houseBefore={tasks:[{id:'synthetic-operational-task',title:'Keep this task',status:'OPEN'}],developmentTaskArchive:[{id:'synthetic-archived-task',title:'Keep archive'}],cashRequests:[{id:'synthetic-payment',amount:123,status:'PAYMENT_PENDING'}]};
+ const existing=await getSharedDocument('house');expect(seed('house',houseBefore,existing?.revision??0,'Synthetic fixture').ok).toBe(true);const storedHouse=await getSharedDocument('house');
+ expect((await send({mode:'CLEAR',week,expectedWeek:scheduleWeekSnapshot(before,week)})).status).toBe(200);
+ expect(await getSharedDocument('house')).toEqual(storedHouse);
+});

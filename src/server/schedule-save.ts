@@ -3,7 +3,7 @@ import type {ScheduleAssignment,ToolsState} from '@/domain/tools';
 import {applyScheduleChanges,scheduleWriteKeys} from '@/domain/schedule-write';
 import {cleanScheduleWeek,scheduleWeekSnapshot,propertyToday} from '@/domain/schedule-week-reset';
 import {monday,weekStartForDate} from '@/domain/schedule-roster';
-import {templateEqual} from '@/domain/schedule-templates';
+import {schedulePropertyId,templateEqual} from '@/domain/schedule-templates';
 import {authorizeDataAccess} from './data-access';
 import {getSharedDocument,saveSharedDocument} from './house-store';
 import {prepareScopedToolsWrite,projectToolsState,scheduleReadPermissions,toolsActorScope} from './scoped-tools-access';
@@ -59,7 +59,7 @@ export async function saveSchedule(input:unknown){
    if(Object.keys(row).some(k=>!['id','date','function','position','person','personId','start','end','endDate','location','activityId','notes','status','templateWeekId','templateSlotId','templateSeat','humanAttribution'].includes(k)))return fail(400,'Invalid Schedule assignment fields.');
    if(row.activityId&&!templateEqual(row,prior)){const event=state.calendarEvents.find(e=>e.id===row.activityId&&e.type==='ACTIVITY'&&e.status!=='ARCHIVED'&&!e.briefArchive&&e.date===row.date);if(!event||row.function!=='Activities'||row.position!==event.title||!prior&&(row.start!==event.start||row.end!==event.end))return fail(400,'Activity assignment requires the exact dated canonical Calendar context and times.');}
   }
-  const denial=sharedToolsDenial(state,next,profile,user);if(denial)return fail(403,denial);
+  const denial=sharedToolsDenial(state,next,profile,user,schedulePropertyId,body.mode==='CLEAR'?body.week as string:undefined);if(denial)return fail(403,denial);
   if(templateEqual(state,next))return Response.json({ok:true,revision:doc!.revision},{headers:{'cache-control':'no-store'}});
   const saved=await saveSharedDocument('tools',next,doc!.revision,user.displayName,preserveSchedule);if(!saved.ok)continue;
   let auditWarning:string|undefined;try{await appendAuditLedger({actor:user.displayName,action:'UPDATE_SCHEDULE',scope:'tools',target:typeof body.week==='string'?body.week:'assignments',changedKeys:scheduleWriteKeys.filter(key=>!templateEqual(state[key],next[key])),source:'HOUSE_OS',beforeRevision:doc!.revision,afterRevision:saved.document.revision});}catch{auditWarning='Schedule saved; audit history is temporarily unavailable.';}

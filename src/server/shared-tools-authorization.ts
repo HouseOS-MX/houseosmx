@@ -16,7 +16,7 @@ const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const collectionPolicy:Record<string,Permission>={scheduleAssignments:"SHIFT_EDIT",people:"USER_EDIT",retiredUserCodes:"USER_EDIT",calendarEvents:"EVENT_EDIT",activityRecurrenceSeries:"EVENT_PUBLISH",eventPlans:"EVENT_EDIT",marketingItems:"TOOLS_MARKETING",checklists:"TOOLS_CHECKLIST_BUILDER",standards:"STANDARD_EDIT",trainingPrograms:"TRAINING_EDIT",trainingProgress:"TRAINING_COMPLETE",messageTemplates:"HANDOVER_EDIT_OWN",exportHistory:"REPORT_EXPORT"};
 
 /** TOOLS/TOOLS_* navigation compatibility never authorizes another department's writes. */
-export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessProfile,actor:Pick<StoredUser,"id"|"displayName"|"userCode">,propertyId=schedulePropertyId):string|null{
+export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessProfile,actor:Pick<StoredUser,"id"|"displayName"|"userCode">,propertyId=schedulePropertyId,confirmedScheduleResetWeek?:string):string|null{
  const old=object(before),next=object(after),need=(permission:Permission)=>hasPermission(profile,permission)?null:`Permission required: ${permission}.`;
  const changed=Object.keys(next).filter(key=>!equal(old[key],next[key]));
  // A full document may not silently erase a department's collection.
@@ -33,7 +33,9 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
    const changedRows=Object.entries(submitted).filter(([id,value])=>!equal(previous[id],value));
    const draftOnly=changedRows.every(([,value])=>["DRAFT","IN_REVIEW"].includes(String(object(value).status))&&Object.keys(object(value)).every(field=>["weekStart","status"].includes(field)));
    const error=need(draftOnly?"SHIFT_EDIT":"SCHEDULE_PUBLISH");if(error)return error;
-   if(Object.entries(previous).some(([id,value])=>object(value).status==="PUBLISHED"&&object(submitted[id]).status!=="PUBLISHED")){const no=need("SCHEDULE_UNPUBLISH");if(no)return no;}
+   // Only the server-constructed, confirmed weekly CLEAR command uses existing property/shift authority.
+   // Generic unpublish and every other week retain their separate permission requirement.
+   if(Object.entries(previous).some(([id,value])=>object(value).status==="PUBLISHED"&&object(submitted[id]).status!=="PUBLISHED"&&!(key==='schedulePublications'&&id===confirmedScheduleResetWeek&&object(submitted[id]).status==='DRAFT'))){const no=need("SCHEDULE_UNPUBLISH");if(no)return no;}
    if(changedRows.some(([,value])=>!["DRAFT","IN_REVIEW","PUBLISHED","ARCHIVED"].includes(String(object(value).status))))return"Invalid schedule publication status.";
    continue;
   }
@@ -83,7 +85,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
    const scheduleRows=rows as unknown as ScheduleAssignment[],people=(Array.isArray(next.people)?next.people:[]) as RosterPerson[];
    for(const row of scheduleRows){if(equal(prior.find(value=>value.id===row.id),row))continue;const week=weekStartForDate(String(row.date||"")),invalid=validateScheduleCandidate(scheduleRows,people,week,row);if(invalid.length)return`Schedule integrity: ${invalid[0].message}`;}
    if(rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("SCHEDULE_PUBLISH");if(no)return no;}
-   if(prior.some(row=>row.status==="PUBLISHED"&&rows.find(p=>p.id===row.id)?.status!=="PUBLISHED")){const no=need("SCHEDULE_UNPUBLISH");if(no)return no;}
+   if(prior.some(row=>row.status==="PUBLISHED"&&rows.find(p=>p.id===row.id)?.status!=="PUBLISHED"&&!(confirmedScheduleResetWeek&&weekStartForDate(String(row.date))===confirmedScheduleResetWeek&&!rows.some(p=>p.id===row.id)))){const no=need("SCHEDULE_UNPUBLISH");if(no)return no;}
    if(rows.some(row=>!prior.some(p=>p.id===row.id))){const no=need("SHIFT_CREATE");if(no)return no;}
    if(prior.some(row=>!rows.some(p=>p.id===row.id))){const no=need("SHIFT_DELETE");if(no)return no;}
    if(rows.some(row=>{const p=prior.find(p=>p.id===row.id);return !p||["personId","person","personName"].some(field=>!equal(p[field],row[field]));})){const no=need("SHIFT_ASSIGN");if(no)return no;}
