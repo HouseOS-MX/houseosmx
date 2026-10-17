@@ -50,10 +50,26 @@ function eventStarted(event:CalendarEvent,clock:RecurrenceClock){
   return event.date<clock.date||event.date===clock.date&&(event.start||"00:00")<=clock.time;
 }
 
-export function recurringPlanFromStandard(eventId:string,standard:StandardTemplateDefinition,existing?:EventPlan):EventPlan{
+type OccurrenceDates={occurrenceDate:string;referenceDate:string};
+/** Source Event dates define offsets; legacy Standards use their first canonical
+ * occurrence, or the first scheduled date when the Standard has no occurrences.
+ * Never derive an anchor from the earliest action, which may be pre-event work. */
+export function recurringPlanDates(series:ActivityRecurrenceSeries,standard:StandardTemplateDefinition,date:string,state?:Pick<ToolsState,'calendarEvents'>):OccurrenceDates{
+ const first=state?.calendarEvents.filter(event=>event.type==='ACTIVITY'&&event.activityStandardId===standard.id&&event.activityStandardVersion===standard.version&&!event.recurrenceOverride).map(event=>event.date).sort()[0];
+ if(!validDate(series.startDate)||!Number.isInteger(series.weekday)||series.weekday<0||series.weekday>6)throw Error('Recurring action dates require a valid series start and weekday.');
+ const firstScheduled=addDays(series.startDate,(series.weekday-dateAtNoon(series.startDate).getUTCDay()+7)%7);
+ return {occurrenceDate:date,referenceDate:standard.activityDefinition?.sourceEvent?.date||first||firstScheduled};
+}
+function occurrenceDeadline(value:string|undefined,dates?:OccurrenceDates){
+ if(!value||!dates||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value))return value;
+ if(!validDate(dates.referenceDate)||!validDate(dates.occurrenceDate))throw Error('Recurring action dates require a valid occurrence and reference date.');
+ const offset=Math.round((dateAtNoon(value.slice(0,10)).getTime()-dateAtNoon(dates.referenceDate).getTime())/86400000);
+ return `${addDays(dates.occurrenceDate,offset)}${value.slice(10)}`;
+}
+export function recurringPlanFromStandard(eventId:string,standard:StandardTemplateDefinition,existing?:EventPlan,dates?:OccurrenceDates):EventPlan{
   const definition=standard.activityDefinition!;
   const oldWork=existing?.departmentWork||[];
-  const departmentWork:EventDepartmentWork[]=definition.departmentWork.map((row,index)=>{const sourceActionId=eventActionKey(row),prior=oldWork.find(item=>eventActionKey(item)===sourceActionId)||oldWork.find(item=>!item.sourceActionId&&item.department===row.department&&item.task===row.task);const {observation:_observation,observedAt:_observedAt,observedBy:_observedBy,blockedReason:_blockedReason,...planning}=row;return{...planning,id:prior?.id||`work-${eventId}-${index}-${safeId(row.task)}`,sourceActionId,status:prior?.status||"OPEN",...(prior?{observation:prior.observation,observedAt:prior.observedAt,observedBy:prior.observedBy,blockedReason:prior.blockedReason}:{})};});
+  const departmentWork:EventDepartmentWork[]=definition.departmentWork.map((row,index)=>{const sourceActionId=eventActionKey(row),prior=oldWork.find(item=>eventActionKey(item)===sourceActionId)||oldWork.find(item=>!item.sourceActionId&&item.department===row.department&&item.task===row.task);const {observation:_observation,observedAt:_observedAt,observedBy:_observedBy,blockedReason:_blockedReason,...planning}=row;return{...planning,...(row.scheduledAt?{scheduledAt:occurrenceDeadline(row.scheduledAt,dates)}:{}),id:prior?.id||`work-${eventId}-${index}-${safeId(row.task)}`,sourceActionId,status:prior?.status||"OPEN",...(prior?{observation:prior.observation,observedAt:prior.observedAt,observedBy:prior.observedBy,blockedReason:prior.blockedReason}:{})};});
   const actionIds=new Map(definition.departmentWork.flatMap((row,index)=>[[row.id,departmentWork[index].id],[eventActionKey(row),departmentWork[index].id]]));
   for(const row of departmentWork)if(row.dependencyIds)row.dependencyIds=row.dependencyIds.map(id=>actionIds.get(id)||id);
   return{id:existing?.id||`plan-${eventId}`,eventId,status:"PUBLISHED",intention:definition.intention,guestPromise:definition.guestPromise,propertyExpression:definition.propertyExpression||"",experienceStandards:[...(definition.experienceStandards||[])],antiStandards:[...(definition.antiStandards||[])],decisionRules:[...(definition.decisionRules||[])],successMeasures:occurrenceMeasures(definition,existing),dependencies:[...definition.dependencies],contingencies:[...definition.contingencies],contentCapture:[...definition.contentCapture],closeConditions:[...definition.closeConditions],notes:definition.notes,departmentWork,performance:{capacity:definition.capacity,ticketPrice:definition.ticketPrice,...(existing?.performance||{})},debrief:existing?.debrief,activityStandardId:standard.id,activityStandardVersion:standard.version};
@@ -82,14 +98,14 @@ export function generateRecurringActivities(state:ToolsState,seriesId:string,clo
     if(found){if(found.status==="ARCHIVED"&&found.recurrenceArchived&&!found.recurrenceOverride&&!eventStarted(found,clock)){events[events.indexOf(found)]={...found,status:"PUBLISHED",recurrenceArchived:false};updated++;}continue;}
     const event=recurringEventFromStandard(series,date,standard);
     if(events.some(row=>row.id===event.id))throw new Error("Recurring occurrence identity conflicts with an existing calendar object. Nothing was saved.");
-    events.push(event);plans.push(recurringPlanFromStandard(event.id,standard));created++;
+    events.push(event);plans.push(recurringPlanFromStandard(event.id,standard,undefined,recurringPlanDates(series,standard,event.date,state)));created++;
   }
   // Recover missing backing plans from each occurrence's own pinned version, including history.
   for(const event of events){
     if(event.recurrenceSeriesId!==series.id||event.status==="ARCHIVED"||event.recurrenceOverride||plans.some(row=>row.eventId===event.id))continue;
     const pinned=state.standards.find(row=>row.id===event.activityStandardId&&row.version===event.activityStandardVersion&&row.status==="PUBLISHED"&&row.activityDefinition?.activityKey===series.activityKey);
     if(!pinned)throw new Error("The occurrence's pinned Activity Standard is unavailable; its Event Plan cannot be recovered.");
-    plans.push(recurringPlanFromStandard(event.id,pinned));updated++;
+    plans.push(recurringPlanFromStandard(event.id,pinned,undefined,recurringPlanDates(series,pinned,event.date,state)));updated++;
   }
   const nextSeries={...series,generatedThrough:through,updatedAt:clock.iso};
   return{state:{...state,calendarEvents:events,eventPlans:plans,activityRecurrenceSeries:(state.activityRecurrenceSeries||[]).map(row=>row.id===series.id?nextSeries:row)},created,updated,archived};
@@ -112,7 +128,7 @@ export function upgradeRecurringSeriesStandard(state:ToolsState,seriesId:string,
   const plans=[...state.eventPlans];
   const events=state.calendarEvents.map(event=>{
     if(event.recurrenceSeriesId!==seriesId||eventStarted(event,clock)||event.status==="ARCHIVED"||event.recurrenceOverride)return event;
-    const next=recurringEventFromStandard(nextSeries,event.recurrenceDate||event.date,target,event);const planIndex=plans.findIndex(row=>row.eventId===event.id);const plan=recurringPlanFromStandard(event.id,target,planIndex>=0?plans[planIndex]:undefined);if(planIndex>=0)plans[planIndex]=plan;else plans.push(plan);updated++;return next;
+    const next=recurringEventFromStandard(nextSeries,event.recurrenceDate||event.date,target,event);const planIndex=plans.findIndex(row=>row.eventId===event.id);const plan=recurringPlanFromStandard(event.id,target,planIndex>=0?plans[planIndex]:undefined,recurringPlanDates(nextSeries,target,event.date,state));if(planIndex>=0)plans[planIndex]=plan;else plans.push(plan);updated++;return next;
   });
   const base={...state,calendarEvents:events,eventPlans:plans,activityRecurrenceSeries:(state.activityRecurrenceSeries||[]).map(row=>row.id===seriesId?nextSeries:row)};
   const generated=generateRecurringActivities(base,seriesId,clock);
