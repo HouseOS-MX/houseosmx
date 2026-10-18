@@ -9,7 +9,7 @@ import {useAccessSession} from '@/components/AccessGate';
 import {useToolsRuntime} from '@/components/ToolsRuntime';
 import {hasPermission} from '@/config/access/permissions';
 import {previousOccurrenceLearning} from '@/domain/event-debrief';
-import {acknowledgeEventResultsSave,eventResultsSnapshot,reconcileEventResultsDraft,sameEventResults} from '@/domain/event-results-draft';
+import {acknowledgeEventResultsSave,eventResultsSnapshot,reconcileEventResultsDraft,reviewEventResultsDraft,resolveEventResultsConflict,eventResultsConflictText,eventResultsConflictValue,sameEventResults,type EventResultsEditorState} from '@/domain/event-results-draft';
 import {eventNightPerformance,type EventNightBarRevenue} from '@/domain/event-night-bar-revenue';
 import Link from "next/link";
 import {useEffect,useRef,useState} from "react";
@@ -27,31 +27,41 @@ const block=(title:string,items:string[])=><section className="card"><div classN
 function CommandResults({event,plan,nightBarRevenue,canEditDebrief,people,onSaved}:{event:CalendarEvent;plan:EventPlan;nightBarRevenue?:EventNightBarRevenue;canEditDebrief:boolean;people:RosterPerson[];onSaved:(plan:EventPlan)=>void}){
  const {state,refreshToolsConfirmed}=useToolsRuntime(),{profile,user}=useAccessSession();
  const canEdit=Boolean(profile&&hasPermission(profile,'EVENT_EDIT')&&(plan.status!=='PUBLISHED'||hasPermission(profile,'EVENT_PUBLISH')));
- const canonical=(canEdit?state.eventPlans.find(row=>row.eventId===event.id&&row.id===plan.id):null)||plan;
+ // The occurrence readback is authoritative; the broader Tools cache can lag it.
+ const canonical=plan;
  const canonicalFingerprint=JSON.stringify(canonical);
- const [editor,setEditor]=useState({draft:canonical,baseline:canonical,conflict:false}),[saving,setSaving]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
+ const [editor,setEditor]=useState<EventResultsEditorState>({draft:canonical,baseline:canonical,conflict:false}),[saving,setSaving]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
  const [draftLoaded,setDraftLoaded]=useState(false),draftKey=`houseos:event-results-draft:v1:${user.id}:${event.id}`;
  const [recoveryWarning,setRecoveryWarning]=useState('');
  const inFlight=useRef(false),mounted=useRef(true),editVersion=useRef(0);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
  useEffect(()=>{
   try{const raw=window.sessionStorage.getItem(draftKey),cached=raw?JSON.parse(raw):null;
-   if(cached&&cached.planId===plan.id&&Date.now()-cached.savedAt<24*60*60*1000&&cached.baseline&&cached.draft&&(canEdit||canEditDebrief)){
+   if(cached&&cached.planId===plan.id&&cached.baseline&&cached.draft&&(canEdit||canEditDebrief)){
     const baseline=canEdit?cached.baseline:{debrief:cached.baseline.debrief},draft=canEdit?cached.draft:{debrief:cached.draft.debrief};
-    setEditor(reconcileEventResultsDraft({baseline:{...canonical,...baseline},draft:{...canonical,...draft},conflict:false},canonical));
+    setEditor(reconcileEventResultsDraft({baseline:{...canonical,...baseline},draft:{...canonical,...draft},conflict:false,conflicts:Array.isArray(cached.conflicts)?cached.conflicts:undefined},canonical));
     setNotice('Recovered your unsaved entries for this occurrence. Review before saving.');
    }
   }catch{setRecoveryWarning('Draft recovery is unavailable in this browser. Keep this page open until the save succeeds.')}finally{setDraftLoaded(true)}
  },[draftKey]);
  useEffect(()=>{if(!draftLoaded||!(canEdit||canEditDebrief))return;try{
   const baseline=canEdit?eventResultsSnapshot(editor.baseline):{debrief:editor.baseline.debrief},draft=canEdit?eventResultsSnapshot(editor.draft):{debrief:editor.draft.debrief};
-  if(sameEventResults(baseline,draft))window.sessionStorage.removeItem(draftKey);
-  else window.sessionStorage.setItem(draftKey,JSON.stringify({planId:plan.id,savedAt:Date.now(),baseline,draft}));
+  if(sameEventResults(baseline,draft)&&!editor.conflicts?.length)window.sessionStorage.removeItem(draftKey);
+  else window.sessionStorage.setItem(draftKey,JSON.stringify({planId:plan.id,savedAt:Date.now(),baseline,draft,conflicts:editor.conflicts}));
  }catch{setRecoveryWarning('Draft recovery is unavailable in this browser. Keep this page open until the save succeeds.')}},[editor,draftLoaded,draftKey,canEdit,canEditDebrief,plan.id]);
  useEffect(()=>setEditor(current=>reconcileEventResultsDraft(current,canonical)),[canonicalFingerprint]);
  const draft=editor.draft,setDraft=(next:EventPlan)=>{editVersion.current++;setEditor(current=>({...current,draft:next}))};
  const priorLearning=canEdit?previousOccurrenceLearning(state,event):null;
- const save=async()=>{if(inFlight.current)return;inFlight.current=true;const submitted=draft,version=editVersion.current;setSaving(true);setNotice('');setError('');let accepted=false;try{
+ const compareLatest=async()=>{
+  const response=await fetch(`/api/events/${encodeURIComponent(event.id)}/command`,{cache:'no-store'}),latest=await response.json();
+  if(!response.ok||!latest.ok||latest.event?.id!==event.id||latest.plan?.eventId!==event.id||latest.plan?.id!==plan.id)throw Error('Latest saved results could not be read. Your draft is retained; retry comparison when available.');
+  if(latest.event.briefArchive||latest.event.status==='ARCHIVED'||latest.plan.status==='ARCHIVED')throw Error('This occurrence is archived. Your draft is retained; saving remains unavailable.');
+  if(!mounted.current)return;
+  setEditor(current=>reviewEventResultsDraft(current,latest.plan));onSaved(latest.plan);
+  setNotice('Latest saved results loaded. Your edits are retained and separate fields are combined. Review any choices below, then Save again. Nothing was saved by this comparison.');
+ };
+ const review=async()=>{if(inFlight.current)return;inFlight.current=true;setSaving(true);try{await compareLatest()}catch(reason){if(mounted.current)setError(reason instanceof Error?reason.message:'Comparison unavailable. Your draft is retained.')}finally{inFlight.current=false;if(mounted.current)setSaving(false)}};
+ const save=async()=>{if(inFlight.current||editor.conflict)return;inFlight.current=true;const submitted=draft,version=editVersion.current;setSaving(true);setNotice('');setError('');let accepted=false;try{
   if(submitted.eventId!==event.id||editor.baseline.eventId!==event.id||submitted.id!==plan.id)throw Error('Occurrence changed. Reopen the selected date before saving. Your entries remain in this tab.');
   let saved:EventPlan,warning='';
   {
@@ -59,7 +69,8 @@ function CommandResults({event,plan,nightBarRevenue,canEditDebrief,people,onSave
    if(nightBarRevenue?.state==='VERIFIED_SOURCE')results.performance=eventNightPerformance(draft.performance||{},nightBarRevenue);
    const input=canEdit?{results,expectedResults:eventResultsSnapshot(editor.baseline)}:{debrief:draft.debrief,expectedPlan:editor.baseline};
    const response=await fetch(`/api/events/${encodeURIComponent(event.id)}/command`,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify(input)});
-   const result=await response.json();if(!response.ok||!result.ok||!result.plan)throw new Error(result.error||'Results or debrief were not saved.');
+   const result=await response.json();if(response.status===409){setEditor(current=>({...current,conflict:true}));const conflictError=result.error||'The saved occurrence changed. Nothing was saved.';setError(conflictError);try{await compareLatest()}catch(reason){throw Error(`${conflictError} ${reason instanceof Error?reason.message:'Comparison unavailable. Your draft is retained.'}`)}return;}
+   if(!response.ok||!result.ok||!result.plan)throw new Error(result.error||'Results or debrief were not saved.');
    saved=result.plan;accepted=true;warning=result.auditWarning||'';
    if(saved.eventId!==event.id||saved.id!==plan.id)throw Error('The save response identifies a different occurrence.');
    const readback=await fetch(`/api/events/${encodeURIComponent(event.id)}/command`,{cache:'no-store'});
@@ -73,7 +84,22 @@ function CommandResults({event,plan,nightBarRevenue,canEditDebrief,people,onSave
   setEditor(current=>acknowledgeEventResultsSave(current,submitted,saved));onSaved(saved);
   setNotice(`${canEdit?'Results':'Debrief'} saved. Canonical readback confirmed for ${event.date}.${version!==editVersion.current?' Newer edits remain unsaved in this form.':''}${warning?` ${warning}`:''}`);
  }catch(reason){if(mounted.current)setError(`${accepted?'Save accepted, but persistence confirmation is incomplete. Your entries remain in this tab. ':''}${reason instanceof Error?reason.message:'Debrief was not saved.'}`);}finally{inFlight.current=false;if(mounted.current)setSaving(false)}};
- return <div style={{gridColumn:'1 / -1'}}>{recoveryWarning&&<p role='status'>{recoveryWarning}</p>}{editor.conflict&&(canEdit||canEditDebrief)&&<button className='btn' onClick={()=>{setEditor({draft:canonical,baseline:canonical,conflict:false});setError('');setNotice('Showing the latest saved results. Previous unsaved entries were discarded from this form.');}}>Use latest saved results</button>}<EventCloseoutStatus event={event} plan={draft}/><EventResultsPanel plan={draft} nightBarRevenue={nightBarRevenue} eventType={event.type} people={people} priorLearning={priorLearning} actorName={user.displayName} onChange={canEdit||canEditDebrief?setDraft:undefined} editable={canEdit} debriefEditable={canEdit||canEditDebrief}/>{editor.conflict&&<p role="alert">This event changed elsewhere while you were editing. Your entries remain on screen; save will not overwrite the newer version.</p>}{canEdit||canEditDebrief?<div className="actions"><button className="btn primary" disabled={saving} onClick={()=>void save()}>{saving?'Saving…':canEdit?'Save event results':'Save event debrief'}</button></div>:<p className="policy">You can view recorded results and debrief. Saving the debrief requires assignment as this event’s lead or existing Event edit authority.</p>}{notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}</div>;
+ return <div style={{gridColumn:'1 / -1'}}>
+  {recoveryWarning&&<p role='status'>{recoveryWarning}</p>}
+  {editor.conflict&&(canEdit||canEditDebrief)&&<section aria-label='Review changed results'>
+   <p role='alert'>Newer results exist for {event.date}. Your entries remain below. Compare before saving; nothing will be overwritten automatically.</p>
+   <button className='btn' disabled={saving} onClick={()=>void review()}>Compare with latest saved results</button>
+   {editor.conflicts?.map(item=><section className='card' key={item.key} aria-label={'Resolve '+item.label}>
+    <h4>{item.label}</h4><p>Your entry: {eventResultsConflictText(item.key.startsWith('removed.')?item.local:eventResultsConflictValue(draft,item.key))}</p><p>Latest saved: {eventResultsConflictText(item.saved)}</p>
+    {!item.allowLocal&&<p>The target definition changed or was removed. Retain the latest definition and review its actual before entering a value.</p>}
+    <div className='actions'>{item.allowLocal&&<button className='btn' disabled={saving} onClick={()=>{editVersion.current++;setEditor(current=>resolveEventResultsConflict(current,item.key,'local'))}}>Keep my entry for {item.label}</button>}
+    <button className='btn' disabled={saving} onClick={()=>{editVersion.current++;setEditor(current=>resolveEventResultsConflict(current,item.key,'saved'))}}>Use saved value for {item.label}</button></div>
+   </section>)}
+  </section>}
+  <EventCloseoutStatus event={event} plan={draft}/><EventResultsPanel plan={draft} nightBarRevenue={nightBarRevenue} eventType={event.type} people={people} priorLearning={priorLearning} actorName={user.displayName} onChange={canEdit||canEditDebrief?setDraft:undefined} editable={canEdit} debriefEditable={canEdit||canEditDebrief}/>
+  {canEdit||canEditDebrief?<div className='actions'><button className='btn primary' disabled={saving||editor.conflict} onClick={()=>void save()}>{saving?'Saving…':canEdit?'Save event results':'Save event debrief'}</button></div>:<p className='policy'>You can view recorded results and debrief. Saving the debrief requires assignment as this event’s lead or existing Event edit authority.</p>}
+  {notice&&<p role='status'>{notice}</p>}{error&&<p role='alert'>{error}</p>}
+ </div>;
 }
 
 export default function EventCommandPage(){

@@ -14,7 +14,7 @@ vi.mock('@/server/binding-store',()=>({listOperationalEvents:async()=>[]}));
 vi.mock('@/server/event-night-bar-revenue',()=>({getEventNightBarRevenue:async()=>({state:'UNKNOWN',serviceDate:null,basis:'NET_FINISHED_ORDER_SALES',explanation:'Synthetic fixture has no provider source'})}));
 import {GET,PATCH} from '@/app/api/events/[id]/command/route';
 import {PATCH as execution} from '@/app/api/events/[id]/execution/route';
-import {eventResultsSnapshot} from '@/domain/event-results-draft';
+import {eventResultsSnapshot,reviewEventResultsDraft,resolveEventResultsConflict} from '@/domain/event-results-draft';
 import {eventResultsError} from '@/domain/event-execution-plan';
 import {authenticateUser,createSession,createUser,getSharedDocument,storageMode} from '@/server/house-store';
 import {saveSharedDocument as seed} from '@/server/house-db';
@@ -64,4 +64,24 @@ describe('recurring results canonical metadata compatibility',()=>{
  it('denies unauthorized facts edits without changing records',async()=>{await login(viewer);const d=await read(),p=plan(d.state),response=await patch(p,p);expect(response.status).toBe(403);expect((await response.json()).error).toContain('EVENT_EDIT');expect(await read()).toEqual(d)});
  it('keeps D1 task saving independent and preserves unsaved results against the task revision',async()=>{const d=await read(),p=plan(d.state),action=p.departmentWork![0];const task=await execution(new Request('https://isolated.invalid/',{method:'PATCH',body:JSON.stringify({actionId:action.id,expectedAction:action,patch:{status:'DONE',observation:'Synthetic task completed'}})}),context());expect(task.status).toBe(200);const next=structuredClone(p);next.performance!.facts!.AVERAGE_ATTENDANCE!.value=25;expect((await patch(next,p)).status).toBe(200);expect(plan((await read()).state).departmentWork![0]).toMatchObject({status:'DONE',observation:'Synthetic task completed'})});
  it('does not overwrite a newer canonical results edit',async()=>{const p=plan((await read()).state),a=structuredClone(p);a.debrief!.worked='First synthetic save';expect((await patch(a,p)).status).toBe(200);const before=await read();expect((await patch(p,p)).status).toBe(409);expect(await read()).toEqual(before)});
+ it('reconciles two legitimate operators after 409, confirms canonical persistence and preserves their separate work',async()=>{
+  const original=await read(),p=plan(original.state),first=structuredClone(p),second=structuredClone(p);
+  first.debrief!.worked='Synthetic first operator learning';expect((await patch(first,p)).status).toBe(200);
+  second.performance!.facts!.AVERAGE_ATTENDANCE!.value=26;second.debrief!.improve='Synthetic second operator improvement';
+  await login(owner);expect((await patch(second,p)).status).toBe(409);
+  const latest=plan((await read()).state),review=reviewEventResultsDraft({baseline:p,draft:second,conflict:true},latest);
+  expect(review.conflicts).toEqual([]);expect((await patch(review.draft,review.baseline)).status).toBe(200);
+  const saved=plan((await read()).state);expect(saved.debrief).toMatchObject({worked:first.debrief!.worked,improve:second.debrief!.improve});
+  expect(saved.performance!.facts!.AVERAGE_ATTENDANCE).toMatchObject({value:26,actor:owner.displayName,source:'Synthetic historical count'});
+  await login(manager);expect((await (await GET(new Request('https://isolated.invalid/'),context())).json()).plan).toEqual(saved);
+  expect((await read()).state.eventPlans[0]).toEqual(original.state.eventPlans[0]);expect(saved.departmentWork).toEqual(p.departmentWork);
+ });
+ it('retains CAS after an explicit same-field choice when a third update arrives before retry',async()=>{
+  const p=plan((await read()).state),first=structuredClone(p),second=structuredClone(p);first.debrief!.worked='First operator';second.debrief!.worked='Second operator';
+  expect((await patch(first,p)).status).toBe(200);expect((await patch(second,p)).status).toBe(409);
+  const latest=plan((await read()).state),review=reviewEventResultsDraft({baseline:p,draft:second,conflict:true},latest);
+  expect(review.conflicts?.map(row=>row.key)).toEqual(['debrief.worked']);
+  const chosen=resolveEventResultsConflict(review,'debrief.worked','local'),third=structuredClone(latest);third.debrief!.worked='Third operator';expect((await patch(third,latest)).status).toBe(200);
+  const before=await read();expect((await patch(chosen.draft,chosen.baseline)).status).toBe(409);expect(await read()).toEqual(before);
+ });
 });
