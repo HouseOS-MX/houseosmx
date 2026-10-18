@@ -57,7 +57,8 @@ export function eventResultsError(plan:Pick<EventPlan,'performance'|'successMeas
  const measures=plan.successMeasures||[];
  if(measures.some(m=>m.actual!==undefined&&!Number.isFinite(m.actual)))return 'Success measures need a name and finite values, or leave unknown values blank.';
  if(measures.some(m=>m.actualVerification&&!eventActualVerifications.includes(m.actualVerification)))return 'Invalid manual actual verification state.';
- const facts=Object.entries(plan.performance?.facts||{}) as [EventPerformanceFactKey,EventActualFact][];
+ // The canonical dictionary can carry server-owned attribution alongside its facts.
+ const facts=Object.entries(plan.performance?.facts||{}).filter(([key])=>key!=='humanAttribution') as [EventPerformanceFactKey,EventActualFact][];
  if(facts.some(([key,fact])=>!eventFactKeys.has(key)||!eventActualVerifications.includes(fact.verification)))return 'Invalid occurrence fact.';
  if(facts.some(([,fact])=>fact.value!==undefined&&!Number.isFinite(fact.value)))return 'Occurrence facts need finite values, or leave unknown values blank.';
  if(facts.some(([,fact])=>fact.verification!=='UNKNOWN'&&(fact.value===undefined||!fact.source?.trim()||!fact.recordedAt)))return 'Verified occurrence facts require a value, source and timestamp.';

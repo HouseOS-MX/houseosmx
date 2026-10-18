@@ -8,6 +8,7 @@ import {appendAuditLedger} from './audit-ledger';
 import {getSharedDocument,saveSharedDocument,type StoredUser} from './house-store';
 import {getEventNightBarRevenue} from './event-night-bar-revenue';
 import {authorizeDataAccess} from './data-access';
+import {humanAttributionOf} from '@/domain/human-attribution';
 const record=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null;
 const fail=(status:number,error:string)=>Response.json({ok:false,error},{status,headers:{'cache-control':'no-store'}});
 const actualFields=new Set(['actual','actualVerification','actualSource','actualActor','actualRecordedAt','explanation','humanAttribution']);
@@ -22,7 +23,7 @@ function preserveResultsBoundary(planId:string,before:unknown,submitted:unknown,
   return {...saved,departmentWork:plan.departmentWork,
    successMeasures:plan.successMeasures?.map(prior=>sameEventResults(prior,next.successMeasures?.find(m=>m.id===prior.id))?prior:saved.successMeasures!.find(m=>m.id===prior.id)!),
    debrief:sameEventResults(plan.debrief,next.debrief)?plan.debrief:saved.debrief,
-   performance:saved.performance&&{...saved.performance,...(facts?{facts:Object.fromEntries(Object.entries(facts).map(([key,fact])=>[key,sameEventResults(fact,plan.performance?.facts?.[key as EventPerformanceFactKey])?plan.performance!.facts![key as EventPerformanceFactKey]:saved.performance!.facts![key as EventPerformanceFactKey]]))}:{} )}};
+   performance:saved.performance&&{...saved.performance,...(facts?{facts:{...Object.fromEntries(Object.entries(facts).filter(([key])=>key!=='humanAttribution').map(([key,fact])=>[key,sameEventResults(fact,plan.performance?.facts?.[key as EventPerformanceFactKey])?plan.performance!.facts![key as EventPerformanceFactKey]:saved.performance!.facts![key as EventPerformanceFactKey]])),...humanAttributionOf(plan.performance?.facts)}}:{} )}};
  })};
 }
 function validateResults(value:unknown,plan:EventPlan):string|null{
@@ -31,8 +32,11 @@ function validateResults(value:unknown,plan:EventPlan):string|null{
   if(Object.entries(p).some(([k,v])=>!['facts','notes','recordedAt'].includes(k)&&v!==undefined&&(typeof v!=='number'||!Number.isFinite(v))))return 'Occurrence performance requires finite numeric values.';
   if(p.notes!==undefined&&typeof p.notes!=='string'||p.recordedAt!==undefined&&typeof p.recordedAt!=='string')return 'Invalid occurrence performance text.';
   for(const key of ['participants','eventRevenue','guestsInHouse'])if(!sameEventResults(p[key],(plan.performance as unknown as Record<string,unknown>|undefined)?.[key]))return 'Legacy occurrence totals must remain unchanged.';
-  if(p.facts!==undefined){const facts=record(p.facts);if(!facts||Object.values(facts).some(f=>!record(f)||Object.keys(record(f)!).some(k=>!['value','verification','source','actor','recordedAt','revenueSalesBasis','humanAttribution'].includes(k))))return 'Invalid occurrence facts.';
-   for(const f of Object.values(facts)){const fact=record(f)!;if(['source','actor','recordedAt'].some(k=>fact[k]!==undefined&&typeof fact[k]!=='string'))return 'Invalid occurrence fact provenance.';if(fact.revenueSalesBasis!==undefined&&!['NET_FINISHED_ORDER_SALES','GROSS_BEFORE_DISCOUNTS'].includes(String(fact.revenueSalesBasis)))return 'Invalid nightly Bar sales basis.';}
+  if(p.facts!==undefined){const facts=record(p.facts);if(!facts)return 'Invalid occurrence facts.';
+   if('humanAttribution' in facts&&!sameEventResults(facts.humanAttribution,humanAttributionOf(plan.performance?.facts).humanAttribution))return 'Occurrence fact attribution is server-owned.';
+   const entries=Object.entries(facts).filter(([key])=>key!=='humanAttribution');
+   if(entries.some(([,f])=>!record(f)||Object.keys(record(f)!).some(k=>!['value','verification','source','actor','recordedAt','revenueSalesBasis','humanAttribution'].includes(k))))return 'Invalid occurrence facts.';
+   for(const [,f] of entries){const fact=record(f)!;if(['source','actor','recordedAt'].some(k=>fact[k]!==undefined&&typeof fact[k]!=='string'))return 'Invalid occurrence fact provenance.';if(fact.revenueSalesBasis!==undefined&&!['NET_FINISHED_ORDER_SALES','GROSS_BEFORE_DISCOUNTS'].includes(String(fact.revenueSalesBasis)))return 'Invalid nightly Bar sales basis.';}
   }
  }
  if(r.successMeasures!==undefined&&(!Array.isArray(r.successMeasures)||r.successMeasures.some(m=>!record(m))))return 'Invalid occurrence target results.';
@@ -68,7 +72,7 @@ export async function saveEventResults(eventId:string,input:unknown,user:StoredU
    if(night.state==='VERIFIED_SOURCE'&&night.fact){if(suppliedNight.verification!=='VERIFIED_SOURCE'||suppliedNight.value!==night.fact.value||suppliedNight.source!==night.fact.source)return fail(400,'Full-night Bar revenue must use the canonical net Parrot report displayed for this occurrence.');performance!.facts!.FULL_NIGHT_BAR_REVENUE={...night.fact};canonicalNight=true;}
    else if(suppliedNight.verification==='VERIFIED_SOURCE')return fail(503,'The canonical full-night Bar source could not be verified. Your entries were not saved; retry when the source is available or record an explicitly verified manual net fact.');
   }
-  for(const [key,fact] of Object.entries(performance?.facts??{})){if(canonicalNight&&key==='FULL_NIGHT_BAR_REVENUE'||fact.verification==='UNKNOWN'||sameEventResults(fact,plan.performance?.facts?.[key as EventPerformanceFactKey]))continue;fact.actor=user.displayName;fact.recordedAt=new Date().toISOString();}
+  for(const [key,fact] of Object.entries(performance?.facts??{})){if(key==='humanAttribution'||canonicalNight&&key==='FULL_NIGHT_BAR_REVENUE'||fact.verification==='UNKNOWN'||sameEventResults(fact,plan.performance?.facts?.[key as EventPerformanceFactKey]))continue;fact.actor=user.displayName;fact.recordedAt=new Date().toISOString();}
   const successMeasures=plan.successMeasures?.map(prior=>{const submitted=results.successMeasures?.find(m=>m.id===prior.id)!;return {...prior,...Object.fromEntries(Object.entries(submitted).filter(([k])=>actualFields.has(k)&&k!=='humanAttribution'))};});
   const savedPlan=preserveEventCloseoutCompletion(event,{...plan,...results,performance,successMeasures});
   const saved=await saveSharedDocument('tools',{...state,eventPlans:state!.eventPlans!.map(p=>p.id===plan.id?savedPlan:p)},doc!.revision,user.displayName,(before,submitted,attributed)=>preserveResultsBoundary(plan.id,before,submitted,attributed));if(!saved.ok)continue;
