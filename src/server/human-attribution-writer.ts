@@ -1,4 +1,5 @@
 import type {HumanActorAttribution} from '@/domain/human-attribution';
+import {isDeepStrictEqual} from 'node:util';
 
 type Row=Record<string,unknown>;
 const object=(value:unknown):Row|undefined=>value&&typeof value==='object'&&!Array.isArray(value)?value as Row:undefined;
@@ -32,7 +33,9 @@ export function preserveHumanAttribution(before:unknown,submitted:unknown):unkno
   const prior=candidate&&(!key||!identityKey(candidate)||key===identityKey(candidate))?candidate:canonical.get(key),out:Row={};
   for(const [key,value] of Object.entries(next))if(key!=='humanAttribution')out[key]=visit(prior?.[key],value);
   if(prior?.humanAttribution)out.humanAttribution=prior.humanAttribution;
-  return out;
+  // Retain the canonical representation of unchanged values. Moving protected
+  // metadata after JSONB-ordered fields must not look like an operational edit.
+  return prior&&isDeepStrictEqual(prior,out)?prior:out;
  }
  return visit(before,submitted);
 }
