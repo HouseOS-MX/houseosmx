@@ -1,6 +1,6 @@
 import {operationalHouseState} from "@/domain/house-transport";
 import {measureActionPhase} from "@/server/action-timing";
-import {createHash,randomBytes,randomUUID,scryptSync,timingSafeEqual} from "node:crypto";
+import {createHash,randomBytes,randomUUID,scryptSync} from "node:crypto";
 import * as sqlite from "@/server/house-db";
 import {transientHttpError,withRetry} from "@/server/retry";
 import {withApapachoLivePolicy} from "@/config/properties/apapacho-live-policy";
@@ -11,6 +11,7 @@ import {captureAuthenticatedActor,currentHumanAttribution,isSystemAuthor} from '
 import {attributeHumanWrite,humanWriteScope,preserveHumanAttribution} from './human-attribution-writer';
 import {nextAvailableUserCode} from '@/domain/user-code-policy';
 import type {ToolsState} from '@/domain/tools';
+import {UNKNOWN_LOGIN_SOURCE,loginAccount,loginPinMatches,loginSecurityEvent,loginStorageUnavailable} from './login-protection';
 
 export type StoredUser=sqlite.StoredUser;
 export type SharedDocument=sqlite.SharedDocument;
@@ -51,7 +52,27 @@ export async function createUser(displayName:string,role:string,pin:string,userC
  if(!remoteConfig())return sqlite.createUser(displayName,role,pin,userCode,active);if(!/^\d{4}$/.test(pin))throw new Error("PIN must contain exactly four digits.");const clean=displayName.trim();if(clean.length<2)throw new Error("Display name is required.");const code=(userCode||await nextUserCode()).trim();if(!validUserCode(code))throw new Error("User code must be 01–99. Code 00 is reserved.");const row={id:randomUUID(),user_code:code,display_name:clean,role,pin_salt:randomBytes(16).toString("hex"),pin_hash:"",active,created_at:new Date().toISOString()};row.pin_hash=pinHash(pin,row.pin_salt);
  try{const rows=await remoteRequest<RemoteUserRow[]>("houseos_users",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(row)});return publicUser(rows[0]);}catch(error){if((error as Error&{status?:number}).status===409)throw new Error("That user name or two-digit user code is already assigned.");throw error;}
 }
-export async function authenticateUser(userCode:string,pin:string){if(!remoteConfig())return sqlite.authenticateUser(userCode,pin);const code=userCode.trim();if(!validUserCode(code)||!/^\d{4}$/.test(pin))return null;const rows=await remoteRequest<RemoteUserRow[]>(`houseos_users?select=*&user_code=eq.${encodeURIComponent(code)}&active=eq.true&limit=1`);const row=rows[0];if(!row)return null;const expected=Buffer.from(row.pin_hash,"hex"),actual=Buffer.from(pinHash(pin,row.pin_salt),"hex");if(expected.length!==actual.length||!timingSafeEqual(expected,actual))return null;return recordVerifiedCredential(publicUser(row),row.pin_hash);}
+export async function authenticateUser(userCode:string,pin:string,source=UNKNOWN_LOGIN_SOURCE){
+ const code=userCode.trim(),account=loginAccount(code),attemptId=randomUUID();
+ try{
+  if(!remoteConfig())return sqlite.authenticateUser(code,pin,source);
+  const limit=async(success:boolean|null)=>{
+   const result=await remoteRequest<{allowed:boolean}>('rpc/houseos_login_attempt',{method:'POST',body:JSON.stringify({p_user_code:account,p_source_key:source,p_attempt_id:attemptId,p_success:success})});
+   if(!result||typeof result.allowed!=='boolean')throw loginStorageUnavailable(attemptId);
+   return result.allowed;
+  };
+  if(!await limit(null)){loginSecurityEvent('limited',account,source,attemptId);return null;}
+  const rows=account==='invalid'?[]:await remoteRequest<RemoteUserRow[]>(`houseos_users?select=*&user_code=eq.${encodeURIComponent(account)}&active=eq.true&limit=1`);
+  const row=rows[0],matches=loginPinMatches(pin,row);
+  // Finalize only this reservation: a successful login cannot erase concurrent failures.
+  if(!await limit(matches))throw loginStorageUnavailable(attemptId);
+  loginSecurityEvent(matches?'verified':'invalid',account,source,attemptId);
+  return matches&&row?recordVerifiedCredential(publicUser(row),row.pin_hash):null;
+ }catch(error){
+  loginSecurityEvent('unavailable',account,source,attemptId);
+  throw loginStorageUnavailable(attemptId,error);
+ }
+}
 /** Revocation is keyed exclusively by immutable Auth ID, including expired rows. */
 export async function revokeUserSessions(userId:string){
  if(!userId.trim())throw new Error("Authentication user ID is required.");
