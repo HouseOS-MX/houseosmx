@@ -1,0 +1,46 @@
+import React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
+import {seedRuntime} from '@/simulator/seed';
+const m=vi.hoisted(()=>({state:{} as any,callbacks:[] as Array<()=>void>,fail:false}));
+vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:m.state,addAudit:vi.fn(),transitionTask:vi.fn(),verifyTask:vi.fn(),rejectTask:vi.fn()})}));
+vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{scheduleAssignments:[],people:[],calendarEvents:[],maintenanceTickets:[],eventPlans:[]}})}));
+vi.mock('@/components/GuestIssueCapture311',()=>({default:()=>null}));
+vi.mock('@/components/FrontDeskExceptionControls311',()=>({default:()=>null}));
+vi.mock('@/components/NoShowSourceContext',()=>({default:()=>null}));
+vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:'SYNCED',revision:1},setWork:vi.fn()})}));
+vi.mock('@/lib/use-programming-checks',()=>({useProgrammingChecks:()=>({state:{},toggle:vi.fn(),status:'SYNCED',message:''})}));
+import FrontDeskCommand311 from '@/components/FrontDeskCommand311';
+import HousekeepingPage from '@/app/operations/housekeeping/page';
+let view:ReactTestRenderer|undefined;
+const queue={ok:true,date:'2026-10-19',asOf:'2026-10-19T06:00:01Z',sourceFreshness:'LIVE',housekeepingAvailable:true,counts:{turnoverItems:1,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[{id:'synthetic-turnover',kind:'TURNOVER',reservationID:'synthetic-stay',guestName:'Synthetic',roomID:'synthetic-unit',roomName:'8 - bed 2',houseRoomId:'room-8',units:1,priority:'STANDARD',ownerFunction:'Cleaning',dueAt:'Today',outcome:'Clean and verify',evidence:'Synthetic release',workReleased:true}],arrivalReadiness:[]};
+const output=()=>JSON.stringify(view!.toJSON());
+beforeEach(()=>{
+ m.state={...structuredClone(seedRuntime),operatingDate:'2026-10-19'};m.callbacks=[];m.fail=false;
+ vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+ vi.stubGlobal('window',{setInterval:vi.fn((fn:()=>void)=>{m.callbacks.push(fn);return m.callbacks.length}),clearInterval:vi.fn(),requestAnimationFrame:vi.fn((fn:any)=>fn())});
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.endsWith('/operations')?m.fail?Response.json({ok:false,error:'Synthetic linkage unavailable'},{status:503}):Response.json(queue):Response.json({ok:false},{status:503})));
+});
+afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals()});
+describe('C503 operator feed failure and recovery',()=>{
+ it('Front Desk removes previously loaded readiness, warns visibly, then recovers',async()=>{
+  await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('Current bed readiness is unavailable');
+  m.fail=true;await act(async()=>m.callbacks[0]());expect(output()).toContain('Current bed readiness is unavailable');expect(output()).not.toContain('0 / 1 READY');
+  expect(view!.root.findAllByProps({role:'alert'}).filter(node=>JSON.stringify(node.children).includes('Previous readiness is not current'))).toHaveLength(1);
+  m.fail=false;await act(async()=>m.callbacks[0]());expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('Current bed readiness is unavailable');
+ });
+ it('Housekeeping retains its fail-closed unavailable state and recovers its cleaning route',async()=>{
+  m.fail=true;await act(async()=>{view=create(<HousekeepingPage/>)});expect(output()).toContain('Housekeeping source unavailable');expect(output()).not.toContain('CLEAN NOW');
+  m.fail=false;await act(async()=>m.callbacks[0]());expect(output()).not.toContain('Housekeeping source unavailable');expect(output()).toContain('CLEAN NOW');
+ });
+ it('a delayed older success cannot hide a newer failed Front Desk refresh',async()=>{
+  await act(async()=>{view=create(<FrontDeskCommand311/>)});
+  let release!:(value:Response)=>void;
+  vi.mocked(fetch).mockImplementation(async(url:any)=>String(url).endsWith('/operations')?new Promise<Response>(resolve=>release=resolve):Response.json({ok:false},{status:503}));
+  await act(async()=>m.callbacks[0]());
+  vi.mocked(fetch).mockImplementation(async()=>Response.json({ok:false,error:'Newer refresh failed'},{status:503}));
+  await act(async()=>m.callbacks[0]());expect(output()).toContain('Readiness unavailable');
+  await act(async()=>release(Response.json(queue)));
+  expect(output()).toContain('Newer refresh failed');expect(output()).not.toContain('0 / 1 READY');
+ });
+});
