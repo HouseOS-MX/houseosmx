@@ -14,6 +14,7 @@ beforeEach(()=>{
  vi.stubGlobal("fetch",vi.fn(async(url:string,init:RequestInit={})=>{
   const parsed=new URL(url);if(parsed.hostname!=="managed.synthetic.invalid")throw new Error("Test blocked non-synthetic network");
   const resource=parsed.pathname.split("/").at(-1)!,method=init.method||"GET",filters=parsed.searchParams;memory.calls.push({resource,method,filter:filters.get("user_id")});
+  if(resource==='houseos_login_attempt')return Response.json({allowed:true});
   const matches=(row:Row)=>[...filters].every(([key,value])=>["select","limit","order"].includes(key)||value.startsWith("eq.")&&String(row[key])===value.slice(3)||value.startsWith("lte.")&&String(row[key])<=value.slice(4));
   const rows=resource==="houseos_users"?memory.users:memory.sessions;
   if(method==="GET")return Response.json(rows.filter(matches).map(row=>resource==="houseos_sessions"?{...row,user:memory.users.find(user=>user.id===row.user_id)}:row));
