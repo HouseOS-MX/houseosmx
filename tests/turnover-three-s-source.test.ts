@@ -8,6 +8,7 @@ vi.mock("@/server/house-store",()=>({sessionUser:async()=>({id:"synthetic-owner"
 vi.mock("@/server/binding-store",()=>({listAllRequirements:async(input:any)=>{mocks.list(input);return mocks.requirements.filter(row=>!input.activeOnly||!["VERIFIED","CANCELLED","SUPERSEDED"].includes(row.status))}}));
 vi.mock("@/server/cloudbeds-operations",()=>({getCloudbedsOperationsQueue:async()=>mocks.queue}));
 vi.mock("@/server/room-move-work-state",()=>({persistRoomMoveWorkInvalidations:async()=>undefined}));
+vi.mock("@/server/requirement-engine",()=>({syncCloudbedsHousekeepingCandidates:async()=>[]}));
 import {readCurrentTurnoverThreeS} from "@/server/turnover-three-s";
 import {GET} from "@/app/api/integrations/cloudbeds/operations/route";
 const stamp="2026-10-01T18:00:00Z";

@@ -5,6 +5,8 @@ import type {Requirement} from "@/domain/requirement";
 import {listAllRequirements} from "@/server/binding-store";
 import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
 import {getSharedDocument} from "@/server/house-store";
+import {syncCloudbedsHousekeepingCandidates} from "@/server/requirement-engine";
+import type {ToolsState} from "@/domain/tools";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 export const TURNOVER_STANDARD_KEY="std-cloudbeds-turnover";
@@ -111,5 +113,17 @@ async function writeAudit(standard:RemoteStandard,signal:RemoteSignal,evaluation
 async function linkRequirements(standard:RemoteStandard,signal:RemoteSignal,evaluation:TurnoverThreeSEvaluation){let linked=0;for(const subject of evaluation.subjects){if(!subject.requirementId)continue;await remote(`houseos_requirements?id=eq.${subject.requirementId}`,{method:"PATCH",body:JSON.stringify({standard_id:standard.id,signal_id:signal.id})});linked++}return linked;}
 
 export async function applyTurnoverThreeS(evaluation:TurnoverThreeSEvaluation){if(evaluation.subjects.some(row=>!row.requirementId))throw new Error("Canonical governed turnover Requirement linkage is incomplete; Three-S activation was not applied.");const standard=await ensureStandard(),device=await ensureDevice(evaluation),senseObservations=await writeSenseChanges(device,evaluation),signal=await upsertSignal(standard,evaluation),audit=await writeAudit(standard,signal,evaluation),requirementsLinked=await linkRequirements(standard,signal,evaluation);return{evaluation,standardId:standard.id,signalId:signal.id,requirementIds:evaluation.subjects.map(row=>row.requirementId).filter(Boolean),writes:{standard:1,device:1,senseObservations,signal:1,audit:audit?1:0,requirementsLinked}};}
-export async function syncTurnoverThreeSIfActivated(queue?:CloudbedsWorkQueue){if(!await turnoverThreeSActivated())return null;const current=queue?await (async()=>{const [work,requirements]=await Promise.all([getSharedDocument(cloudbedsWorkScope(queue.date)),listAllRequirements({propertyId:PROPERTY_ID})]);return evaluateTurnoverThreeS({queue,workState:normalizeCloudbedsWorkRecord(work?.state),requirements})})():(await readCurrentTurnoverThreeS()).evaluation;return applyTurnoverThreeS(current);}
+export async function syncTurnoverThreeSIfActivated(queue?:CloudbedsWorkQueue){
+ if(!await turnoverThreeSActivated())return null;
+ const source=queue??await getCloudbedsOperationsQueue();
+ const requirements=await listAllRequirements({propertyId:PROPERTY_ID,fresh:true});
+ const missing=source.turnover.filter(item=>item.kind==="TURNOVER"&&item.ownerFunction==="Cleaning"&&item.mappingConfidence!=="UNMAPPED"&&item.workReleased!==false&&item.roomOccupied!==true&&!governedRequirement(item,requirements));
+ if(missing.length&&source.sourceFreshness==="LIVE"&&source.housekeepingAvailable===true){
+  const [work,tools]=await Promise.all([getSharedDocument(cloudbedsWorkScope(source.date)),getSharedDocument("tools")]);
+  await syncCloudbedsHousekeepingCandidates({items:missing,workState:normalizeCloudbedsWorkRecord(work?.state),tools:(tools?.state||{}) as Partial<ToolsState>,operatingDate:source.date,createMissingOnly:true});
+ }
+ // Bypass a pre-creation coalesced read; physical verification may also have advanced.
+ const [work,canonical]=await Promise.all([getSharedDocument(cloudbedsWorkScope(source.date)),listAllRequirements({propertyId:PROPERTY_ID,fresh:true})]);
+ return applyTurnoverThreeS(evaluateTurnoverThreeS({queue:source,workState:normalizeCloudbedsWorkRecord(work?.state),requirements:canonical}));
+}
 export async function planTurnoverThreeS(force=false){const {evaluation}=await readCurrentTurnoverThreeS(force),standard=await currentStandard();return{mode:"DRY_RUN" as const,activated:Boolean(standard),safe:evaluation.sourceComplete&&!evaluation.subjects.some(row=>!row.requirementId),evaluation,proposed:{standard:standard?0:1,device:standard?0:1,senseObservations:evaluation.subjects.length,signal:1,audit:1,requirementsLinked:evaluation.subjects.filter(row=>row.requirementId).length},noAggregateRequirement:true,sourceTruthAxesRemainIndependent:true};}

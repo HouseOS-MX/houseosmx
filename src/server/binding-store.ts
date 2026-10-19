@@ -55,6 +55,22 @@ function requirementRow(r:Requirement){return{id:r.id,requirement_key:r.key,prop
 export async function getRequirementByKey(key:string){const remote=remoteConfig();if(remote){const rows=await remoteRequest<RequirementRow[]>(`houseos_requirements?select=*&requirement_key=eq.${encodeURIComponent(key)}&limit=1`);return rows[0]?requirementFromRow(rows[0]):null;}const row=localDb().prepare("SELECT * FROM houseos_requirements WHERE requirement_key=? LIMIT 1").get(key) as RequirementRow|undefined;return row?requirementFromRow(row):null;}
 export async function getRequirementById(id:string){const remote=remoteConfig();if(remote){const rows=await remoteRequest<RequirementRow[]>(`houseos_requirements?select=*&id=eq.${encodeURIComponent(id)}&limit=1`);return rows[0]?requirementFromRow(rows[0]):null;}const row=localDb().prepare("SELECT * FROM houseos_requirements WHERE id=? LIMIT 1").get(id) as RequirementRow|undefined;return row?requirementFromRow(row):null;}
 
+/** Establish backing without updating a row another reconciler/operator owns. */
+export async function createRequirementIfAbsent(requirement:Requirement){
+ if(requirement.currentDemand)throw new Error("Current-demand projections cannot be persisted as retained Requirement truth.");
+ const row=requirementRow(requirement);let created=false;
+ if(remoteConfig()){
+  const rows=await remoteRequest<RequirementRow[]>("houseos_requirements?on_conflict=requirement_key",{method:"POST",headers:{Prefer:"resolution=ignore-duplicates,return=representation"},body:JSON.stringify(row)});
+  if(rows[0])return{requirement:requirementFromRow(rows[0]),created:true};
+ }else{
+  const columns=Object.keys(row),values=Object.values(row).map(value=>value!==null&&typeof value==='object'?JSON.stringify(value):value);
+  created=localDb().prepare(`INSERT INTO houseos_requirements(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')}) ON CONFLICT(requirement_key) DO NOTHING`).run(...values).changes>0;
+ }
+ const canonical=await getRequirementByKey(requirement.key);
+ if(!canonical)throw new Error("Canonical Requirement creation could not be confirmed.");
+ return{requirement:canonical,created};
+}
+
 // Guest-case projections carry the canonical lifecycle version. Conditional writes
 // prevent a slower reconciler from restoring an older resolved classification.
 async function upsertGuestRequirement(requirement:Requirement,row:RequirementRow){
@@ -78,7 +94,7 @@ export class RequirementPopulationIncompleteError extends Error{
  constructor(public readonly loadedCount:number,public readonly failedPage:number,message="Canonical Requirement population is incomplete."){super(message);this.name="RequirementPopulationIncompleteError";}
 }
 
-type CompleteRequirementInput={propertyId?:string;eventId?:string;activeOnly?:boolean;source?:Requirement['source'];sourceRefs?:string[]};
+type CompleteRequirementInput={propertyId?:string;eventId?:string;activeOnly?:boolean;source?:Requirement['source'];sourceRefs?:string[];fresh?:boolean};
 const completeRequirementReads=new Map<string,Promise<Requirement[]>>();
 const COMPLETE_REQUIREMENT_PAGE_SIZE=500;
 const COMPLETE_REQUIREMENT_MAX_PAGES=200;
@@ -90,7 +106,7 @@ export async function listAllRequirements(input:CompleteRequirementInput={}){
  if(refs?.length===0)return[];
  if(refs&&refs.length>80)throw new RequirementPopulationIncompleteError(0,1,'Scoped Requirement read exceeds its source-reference bound.');
  const key=JSON.stringify({propertyId:input.propertyId||"",eventId:input.eventId||"",activeOnly:Boolean(input.activeOnly),source:input.source||'',sourceRefs:refs}),pending=completeRequirementReads.get(key);
- if(pending)return pending;
+ if(pending&&!input.fresh)return pending;
  const read=(async()=>{
   if(remoteConfig()){
    const rows:Requirement[]=[],seen=new Set<string>();let cursor="";
@@ -107,6 +123,7 @@ export async function listAllRequirements(input:CompleteRequirementInput={}){
   }
   const where:string[]=[];const args:string[]=[];if(input.propertyId){where.push("property_id=?");args.push(input.propertyId)}if(input.eventId){where.push("event_id=?");args.push(input.eventId)}if(input.activeOnly)where.push("status NOT IN ('VERIFIED','CANCELLED','SUPERSEDED')");if(input.source){where.push('source=?');args.push(input.source)}if(refs){where.push(`source_ref IN (${refs.map(()=>'?').join(',')})`);args.push(...refs)}return(localDb().prepare(`SELECT * FROM houseos_requirements${where.length?` WHERE ${where.join(" AND ")}`:""} ORDER BY id ASC`).all(...args) as unknown as RequirementRow[]).map(requirementFromRow);
  })();
+ if(input.fresh)return read;
  completeRequirementReads.set(key,read);try{return await read}finally{if(completeRequirementReads.get(key)===read)completeRequirementReads.delete(key)}
 }
 
