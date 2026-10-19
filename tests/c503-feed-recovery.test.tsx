@@ -33,4 +33,14 @@ describe('C503 operator feed failure and recovery',()=>{
   m.fail=true;await act(async()=>{view=create(<HousekeepingPage/>)});expect(output()).toContain('Housekeeping source unavailable');expect(output()).not.toContain('CLEAN NOW');
   m.fail=false;await act(async()=>m.callbacks[0]());expect(output()).not.toContain('Housekeeping source unavailable');expect(output()).toContain('CLEAN NOW');
  });
+ it('a delayed older success cannot hide a newer failed Front Desk refresh',async()=>{
+  await act(async()=>{view=create(<FrontDeskCommand311/>)});
+  let release!:(value:Response)=>void;
+  vi.mocked(fetch).mockImplementation(async(url:any)=>String(url).endsWith('/operations')?new Promise<Response>(resolve=>release=resolve):Response.json({ok:false},{status:503}));
+  await act(async()=>m.callbacks[0]());
+  vi.mocked(fetch).mockImplementation(async()=>Response.json({ok:false,error:'Newer refresh failed'},{status:503}));
+  await act(async()=>m.callbacks[0]());expect(output()).toContain('Readiness unavailable');
+  await act(async()=>release(Response.json(queue)));
+  expect(output()).toContain('Newer refresh failed');expect(output()).not.toContain('0 / 1 READY');
+ });
 });

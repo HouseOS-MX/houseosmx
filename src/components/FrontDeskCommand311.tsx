@@ -60,9 +60,10 @@ export default function FrontDeskCommand311(){
  const {state:eventChecks,toggle:toggleEventCheck,status:eventCheckStatus,message:eventCheckMessage}=useProgrammingChecks(state.operatingDate);
 
  useEffect(()=>{
-  let active=true;
+  let active=true,readinessRequest=0;
   const load=()=>{
-   fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Cloudbeds readiness work unavailable");return j as CloudbedsWorkQueue}).then(j=>{if(active){setQueue(j);setQueueError("")}}).catch(e=>{if(active){setQueue(null);setQueueError(e instanceof Error?e.message:"Cloudbeds readiness work unavailable")}});
+   const request=++readinessRequest;
+   fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Cloudbeds readiness work unavailable");return j as CloudbedsWorkQueue}).then(j=>{if(active&&request===readinessRequest){setQueue(j);setQueueError("")}}).catch(e=>{if(active&&request===readinessRequest){setQueue(null);setQueueError(e instanceof Error?e.message:"Cloudbeds readiness work unavailable")}});
    fetch("/api/integrations/cloudbeds/front-desk",{cache:"no-store"}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Front Desk payment pulse unavailable");return j as FrontDeskPulse}).then(j=>{if(active){setPulse(j);setPulseError("")}}).catch(e=>{if(active)setPulseError(e instanceof Error?e.message:"Front Desk payment pulse unavailable")});
    fetch("/api/integrations/cloudbeds/guest-intelligence",{cache:"no-store"}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Guest birthday watch unavailable");return j as CloudbedsGuestIntelligence}).then(j=>{if(active){setGuestIntel(j);setGuestIntelError("")}}).catch(e=>{if(active){setGuestIntel(null);setGuestIntelError(e instanceof Error?e.message:"Guest birthday watch unavailable")}});
    fetch("/api/integrations/cloudbeds/today",{cache:"no-store"}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Cloudbeds live house unavailable");return j as CloudbedsTodaySnapshot}).then(j=>{if(active){setPms(j);setPmsError("")}}).catch(e=>{if(active){setPms(null);setPmsError(e instanceof Error?e.message:"Cloudbeds live house unavailable")}});
