@@ -127,6 +127,16 @@ export async function listAllRequirements(input:CompleteRequirementInput={}){
  completeRequirementReads.set(key,read);try{return await read}finally{if(completeRequirementReads.get(key)===read)completeRequirementReads.delete(key)}
 }
 
+/** Complete, bounded batches; never return a partial population after a failed batch. */
+export async function listRequirementsBySourceRefs(input:CompleteRequirementInput&{sourceRefs:string[]}){
+ const refs=[...new Set(input.sourceRefs)].sort(),rows:Requirement[]=[],seen=new Set<string>();
+ for(let offset=0;offset<refs.length;offset+=80){
+  const batch=await listAllRequirements({...input,sourceRefs:refs.slice(offset,offset+80)});
+  for(const row of batch){if(seen.has(row.id))throw new RequirementPopulationIncompleteError(rows.length,offset/80+1,"Canonical Requirement batches returned a duplicate identity.");seen.add(row.id);rows.push(row);}
+ }
+ return rows;
+}
+
 export async function appendOperationalEvent(input:Parameters<typeof appendOperationalEventUntimed>[0]){return measureActionPhase("event_audit",async()=>appendOperationalEventUntimed(await attributedOperationalEvent(input)));}
 async function appendOperationalEventUntimed(input:Omit<OperationalEvent,"id"|"occurredAt">&{id?:string;occurredAt?:string}){const event:OperationalEvent={id:input.id||randomUUID(),occurredAt:input.occurredAt||new Date().toISOString(),propertyId:input.propertyId,eventType:input.eventType,source:input.source,sourceRef:input.sourceRef,entityType:input.entityType,entityId:input.entityId,requirementId:input.requirementId,personId:input.personId,actor:input.actor,correlationId:input.correlationId,payload:input.payload};const row={id:event.id,occurred_at:event.occurredAt,property_id:event.propertyId,event_type:event.eventType,source:event.source,source_ref:event.sourceRef||null,entity_type:event.entityType,entity_id:event.entityId,requirement_id:event.requirementId||null,person_id:event.personId||null,actor:event.actor,correlation_id:event.correlationId||null,payload_json:event.payload};if(remoteConfig()){await remoteRequest("houseos_operational_events",{method:"POST",body:JSON.stringify(row)});return event;}localDb().prepare("INSERT INTO houseos_operational_events(id,occurred_at,property_id,event_type,source,source_ref,entity_type,entity_id,requirement_id,person_id,actor,correlation_id,payload_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)").run(row.id,row.occurred_at,row.property_id,row.event_type,row.source,row.source_ref,row.entity_type,row.entity_id,row.requirement_id,row.person_id,row.actor,row.correlation_id,JSON.stringify(row.payload_json));return event;}
 

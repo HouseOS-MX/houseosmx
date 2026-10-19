@@ -2,7 +2,7 @@ import {createHash,randomUUID} from "node:crypto";
 import {cloudbedsTurnoverStandardV1} from "@/config/operations/stayover-bathroom";
 import {cloudbedsRequirementSourceRef,cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import type {Requirement} from "@/domain/requirement";
-import {listAllRequirements} from "@/server/binding-store";
+import {listRequirementsBySourceRefs} from "@/server/binding-store";
 import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
 import {getSharedDocument} from "@/server/house-store";
 import {syncCloudbedsHousekeepingCandidates} from "@/server/requirement-engine";
@@ -69,6 +69,7 @@ const hash=(value:unknown)=>createHash("sha256").update(JSON.stringify(value)).d
 function deterministicUuid(value:string){const bytes=Buffer.from(createHash("sha256").update(value).digest("hex").slice(0,32),"hex");bytes[6]=(bytes[6]&0x0f)|0x40;bytes[8]=(bytes[8]&0x3f)|0x80;const hex=bytes.toString("hex");return`${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;}
 
 function governedRequirement(item:CloudbedsWorkItem,requirements:Requirement[]){const sourceRef=cloudbedsRequirementSourceRef(item);return requirements.find(row=>row.source==="CLOUDBEDS"&&row.sourceRef===sourceRef&&row.policy.standardId===TURNOVER_STANDARD_KEY&&row.policy.standardVersion===1&&row.status!=="CANCELLED"&&row.status!=="SUPERSEDED")||null;}
+function eligibleTurnovers(queue:CloudbedsWorkQueue){return queue.turnover.filter(item=>item.kind==="TURNOVER"&&item.ownerFunction==="Cleaning"&&item.mappingConfidence!=="UNMAPPED"&&item.workReleased!==false&&item.roomOccupied!==true);}
 function dueState(deadline:string|undefined,operatingDate:string,calculatedAt:string):TurnoverReadinessSubject["dueState"]{if(!deadline)return"NO_DEADLINE";let due=Date.parse(deadline);if(!Number.isFinite(due)){const clock=deadline.match(/(?:T|^)(\d{1,2}):(\d{2})/);if(clock)due=Date.parse(`${operatingDate}T${clock[1].padStart(2,"0")}:${clock[2]}:00-06:00`)}return Number.isFinite(due)&&Date.parse(calculatedAt)>due?"OVERDUE":"WITHIN_WINDOW";}
 function readinessState(item:CloudbedsWorkItem,state:CloudbedsWorkState,sourceComplete:boolean):Pick<TurnoverReadinessSubject,"state"|"reason">{
   if(!sourceComplete)return{state:"UNKNOWN",reason:"Authoritative turnover population is stale, unavailable or incomplete."};
@@ -85,7 +86,7 @@ export function evaluateTurnoverThreeS(input:{queue:CloudbedsWorkQueue;workState
   const calculatedAt=input.calculatedAt||new Date().toISOString();
   const freshness:TurnoverFreshness=input.queue.sourceFreshness==="LIVE"?"LIVE":input.queue.sourceFreshness==="STALE"?"STALE":"UNAVAILABLE";
   const sourceComplete=freshness==="LIVE"&&input.queue.housekeepingAvailable===true;
-  const eligible=input.queue.turnover.filter(item=>item.kind==="TURNOVER"&&item.ownerFunction==="Cleaning"&&item.mappingConfidence!=="UNMAPPED"&&item.workReleased!==false&&item.roomOccupied!==true);
+  const eligible=eligibleTurnovers(input.queue);
   const excludedHeldOrOccupied=input.queue.turnover.filter(item=>item.kind==="TURNOVER"&&item.ownerFunction==="Cleaning"&&(item.workReleased===false||item.roomOccupied===true)).length;
   const subjects=eligible.map(item=>{const work=input.workState[item.id]||{status:"OPEN",evidence:[]},requirement=governedRequirement(item,input.requirements),projection=readinessState(item,work,sourceComplete);return{subjectKey:`turnover:${cloudbedsRequirementSourceRef(item)}`,workId:item.id,sourceRef:cloudbedsRequirementSourceRef(item),reservationRef:item.reservationID,unitRef:item.roomID||item.houseRoomId||item.id,houseRoomId:item.houseRoomId||null,state:projection.state,requirementId:requirement?.id||null,workStatus:work.status,verifiedAt:work.acceptance?.verifiedAt||null,verifiedBy:work.acceptance?.verifiedBy||work.verifier||null,evidenceIds:work.evidence.map(row=>row.id),deadline:requirement?.deadline||null,dueState:dueState(requirement?.deadline,input.queue.date,calculatedAt),reason:projection.reason};}).sort((a,b)=>a.subjectKey.localeCompare(b.subjectKey));
   const count=(state:TurnoverReadinessState)=>subjects.filter(row=>row.state===state).length;
@@ -99,7 +100,7 @@ export function evaluateTurnoverThreeS(input:{queue:CloudbedsWorkQueue;workState
 
 // The queue defines the current physical population. Its canonical linkage also
 // needs VERIFIED Requirements; an active-only read loses completed work in it.
-export async function readCurrentTurnoverThreeS(force=false){const queue=await getCloudbedsOperationsQueue(force),[work,requirements]=await Promise.all([getSharedDocument(cloudbedsWorkScope(queue.date)),listAllRequirements({propertyId:PROPERTY_ID})]);return{queue,evaluation:evaluateTurnoverThreeS({queue,workState:normalizeCloudbedsWorkRecord(work?.state),requirements})};}
+export async function readCurrentTurnoverThreeS(force=false){const queue=await getCloudbedsOperationsQueue(force),[work,requirements]=await Promise.all([getSharedDocument(cloudbedsWorkScope(queue.date)),listRequirementsBySourceRefs({propertyId:PROPERTY_ID,source:"CLOUDBEDS",sourceRefs:eligibleTurnovers(queue).map(cloudbedsRequirementSourceRef),fresh:true})]);return{queue,evaluation:evaluateTurnoverThreeS({queue,workState:normalizeCloudbedsWorkRecord(work?.state),requirements})};}
 async function currentStandard(){return(await remote<RemoteStandard[]>(`houseos_standards?select=id,standard_key&property_id=eq.${PROPERTY_ID}&standard_key=eq.${TURNOVER_STANDARD_KEY}&status=eq.ACTIVE&limit=1`))[0]||null;}
 async function storedStandard(){return(await remote<RemoteStandard[]>(`houseos_standards?select=id,standard_key&property_id=eq.${PROPERTY_ID}&standard_key=eq.${TURNOVER_STANDARD_KEY}&limit=1`))[0]||null;}
 export async function turnoverThreeSActivated(){return configured()&&Boolean(await currentStandard())}
@@ -116,14 +117,15 @@ export async function applyTurnoverThreeS(evaluation:TurnoverThreeSEvaluation){i
 export async function syncTurnoverThreeSIfActivated(queue?:CloudbedsWorkQueue){
  if(!await turnoverThreeSActivated())return null;
  const source=queue??await getCloudbedsOperationsQueue();
- const requirements=await listAllRequirements({propertyId:PROPERTY_ID,fresh:true});
- const missing=source.turnover.filter(item=>item.kind==="TURNOVER"&&item.ownerFunction==="Cleaning"&&item.mappingConfidence!=="UNMAPPED"&&item.workReleased!==false&&item.roomOccupied!==true&&!governedRequirement(item,requirements));
+ const eligible=eligibleTurnovers(source),sourceRefs=eligible.map(cloudbedsRequirementSourceRef);
+ const requirements=await listRequirementsBySourceRefs({propertyId:PROPERTY_ID,source:"CLOUDBEDS",sourceRefs,fresh:true});
+ const missing=eligible.filter(item=>!governedRequirement(item,requirements));
  if(missing.length&&source.sourceFreshness==="LIVE"&&source.housekeepingAvailable===true){
   const [work,tools]=await Promise.all([getSharedDocument(cloudbedsWorkScope(source.date)),getSharedDocument("tools")]);
-  await syncCloudbedsHousekeepingCandidates({items:missing,workState:normalizeCloudbedsWorkRecord(work?.state),tools:(tools?.state||{}) as Partial<ToolsState>,operatingDate:source.date,createMissingOnly:true});
+  await syncCloudbedsHousekeepingCandidates({items:missing,workState:normalizeCloudbedsWorkRecord(work?.state),tools:(tools?.state||{}) as Partial<ToolsState>,operatingDate:source.date,createMissingOnly:true,knownRequirements:requirements});
  }
  // Bypass a pre-creation coalesced read; physical verification may also have advanced.
- const [work,canonical]=await Promise.all([getSharedDocument(cloudbedsWorkScope(source.date)),listAllRequirements({propertyId:PROPERTY_ID,fresh:true})]);
+ const [work,canonical]=await Promise.all([getSharedDocument(cloudbedsWorkScope(source.date)),listRequirementsBySourceRefs({propertyId:PROPERTY_ID,source:"CLOUDBEDS",sourceRefs,fresh:true})]);
  return applyTurnoverThreeS(evaluateTurnoverThreeS({queue:source,workState:normalizeCloudbedsWorkRecord(work?.state),requirements:canonical}));
 }
 export async function planTurnoverThreeS(force=false){const {evaluation}=await readCurrentTurnoverThreeS(force),standard=await currentStandard();return{mode:"DRY_RUN" as const,activated:Boolean(standard),safe:evaluation.sourceComplete&&!evaluation.subjects.some(row=>!row.requirementId),evaluation,proposed:{standard:standard?0:1,device:standard?0:1,senseObservations:evaluation.subjects.length,signal:1,audit:1,requirementsLinked:evaluation.subjects.filter(row=>row.requirementId).length},noAggregateRequirement:true,sourceTruthAxesRemainIndependent:true};}
