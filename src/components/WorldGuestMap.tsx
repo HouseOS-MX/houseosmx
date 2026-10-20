@@ -8,7 +8,9 @@ export type WorldGuestMapSummary={
  countries:Array<{code:string|null;name:string;count:number}>;
  representedGuests:number;totalGuests:number;uniqueCountries:number;unknownGuests:number;
 };
-type Props={summary?:WorldGuestMapSummary;retained?:boolean;failed?:boolean;confirmedAt?:string;onViewGaps:()=>void};
+type Props={summary?:WorldGuestMapSummary;retained?:boolean;failed?:boolean;confirmedAt?:string;onViewGaps:()=>void;
+ // Optional wording for explicit partial-population metadata. Overview defaults stay unchanged.
+ sourcePresentation?:{state:"CURRENT"|"PARTIAL"|"RETAINED"|"UNAVAILABLE"|"LOADING";label:string;detail:string}};
 const shapes=new Map(countries.map(country=>[country.code,country]));
 const codeFor=(code:string|null)=>code?.toUpperCase()??"";
 const guests=(count:number)=>`${count} guest${count===1?"":"s"}`;
@@ -72,7 +74,7 @@ function CountryCallout({label,kind,active}:{label:MapCallout;kind:"country"|"co
  </g>;
 }
 
-export function WorldGuestMap({summary,retained=false,failed=false,confirmedAt,onViewGaps}:Props){
+export function WorldGuestMap({summary,retained=false,failed=false,confirmedAt,onViewGaps,sourcePresentation}:Props){
  const id=useId(),[selected,setSelected]=useState<string|null>(null);
  // This is a view of the canonical projection, never a second guest/country calculation.
  const ranked=[...(summary?.countries??[])].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
@@ -87,7 +89,7 @@ export function WorldGuestMap({summary,retained=false,failed=false,confirmedAt,o
  const annotationHeight=Math.max(390,...annotations.map(label=>label.y+calloutHeight+8));
  const activate=(code:string)=>setSelected(code);
 
- return <div className={styles.root} data-world-guest-map data-source-state={summary?failed||retained?"RETAINED":"CURRENT":failed?"UNAVAILABLE":"LOADING"}>
+ return <div className={styles.root} data-world-guest-map data-source-state={sourcePresentation?.state??(summary?failed||retained?"RETAINED":"CURRENT":failed?"UNAVAILABLE":"LOADING")}>
   <div className={styles.summary}>
    <div className={styles.intro}><span className={styles.eyebrow}>CURRENT HOUSE POPULATION</span><p>The world, under one roof.</p></div>
    <dl className={styles.totals} aria-label="House country context totals">
@@ -137,7 +139,7 @@ export function WorldGuestMap({summary,retained=false,failed=false,confirmedAt,o
   <div className={styles.footer}>
    <div className={styles.gaps}><span><b>{summary?summary.unknownGuests:"—"}</b> unresolved</span><button type="button" disabled={!summary} aria-label={`Open country context gaps: ${summary?.unknownGuests??0} unresolved`} onClick={onViewGaps}>View Gaps <span aria-hidden="true">↗</span></button></div>
    <div className={styles.legend}><span><i/>Guests represented</span><span><i/>Not represented</span></div>
-   <div className={styles.freshness}><span className={summary&&!failed&&!retained?styles.liveDot:styles.pendingDot}/><span>{source}{summary&&` · ${lastConfirmed??"confirmation time unavailable"}`}<small>Cloudbeds · existing Guest Intelligence refresh</small></span></div>
+   <div className={styles.freshness}><span className={(sourcePresentation?sourcePresentation.state==="CURRENT":summary&&!failed&&!retained)?styles.liveDot:styles.pendingDot}/><span>{sourcePresentation?.label??source}{summary&&` · ${lastConfirmed??"confirmation time unavailable"}`}<small>{sourcePresentation?.detail??"Cloudbeds \u00b7 existing Guest Intelligence refresh"}</small></span></div>
   </div>
  </div>;
 }

@@ -2,7 +2,7 @@ import React,{createElement} from "react";
 import {act,create,type ReactTestRenderer} from "react-test-renderer";
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 import {COUNTRY_CONTEXT_CONFIRMED,openCountryContextGaps,type CountryContextGaps} from "@/domain/country-context-gaps";
-import {NationalityReportBody,NationalityReportHero} from "@/components/NationalityReport";
+import {NationalityReportBody} from "@/components/NationalityReport";
 import {CountryContextGapsDialog,NationalityUnknownBridge} from "@/components/NationalityUnknownBridge";
 import {buildNationalityReport} from "@/server/nationality-report";
 import {nationalityFixture} from "./helpers/nationality-report-fixture";
@@ -18,7 +18,7 @@ afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;v
 describe("One Country Context Gaps modal",()=>{
  it.each(["summary","table","row"])("opens the shared modal through the Report %s target",async target=>{
   const confirmed=vi.fn();events.addEventListener(COUNTRY_CONTEXT_CONFIRMED,confirmed);
-  await mount(createElement(React.Fragment,null,createElement(NationalityReportHero,{report}),createElement(NationalityReportBody,{report,loading:false,error:"",operatingDate:report.metadata.operatingDate}),createElement(NationalityUnknownBridge)));
+  await mount(createElement(React.Fragment,null,createElement(NationalityReportBody,{report,loading:false,error:"",operatingDate:report.metadata.operatingDate}),createElement(NationalityUnknownBridge)));
   await act(async()=>{if(target==="row")view!.root.findAllByType("tr").find(node=>node.props.onClick)!.props.onClick();else view!.root.findAllByType("button").find(node=>node.props["aria-label"]?.startsWith(target==="summary"?"Open country context gaps:":"Open country context gaps table:"))!.props.onClick({stopPropagation:vi.fn()})});
   expect(view!.root.findAllByProps({role:"dialog"})).toHaveLength(1);
   expect(text(view!.toJSON())).toContain("COUNTRY CONTEXT GAPS");expect(fetch).toHaveBeenCalledTimes(1);
