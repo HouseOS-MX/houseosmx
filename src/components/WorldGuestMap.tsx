@@ -101,12 +101,16 @@ export function WorldGuestMap({summary,retained=false,failed=false,confirmedAt,o
     <div className={styles.mapCaption}><span>APAPACHO · WORLD GUEST MAP</span><span>COUNTRY CONTEXT / IN HOUSE</span></div>
     <svg className={styles.map} viewBox={`0 0 900 ${annotationHeight}`} role="group" aria-labelledby={`${id}-title ${id}-description`}>
      <title id={`${id}-title`}>Countries represented by current guests</title>
-     <desc id={`${id}-description`}>Orange countries have guests in the current country projection. Hover or focus a country, or use the ranked list for exact counts. Small territories use a location marker. No individual guest locations are shown.</desc>
+     <desc id={`${id}-description`}>Green dotted countries have guests in the current country projection. Dots show geographic coverage, not individual guests or their locations. Hover or focus a country, or use the ranked list for exact counts. Small territories use a location marker.</desc>
+     <defs aria-hidden="true">
+      <pattern id={`${id}-neutral-dots`} data-map-dot-pattern="neutral" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="2.2" className={styles.neutralDots}/></pattern>
+      <pattern id={`${id}-represented-dots`} data-map-dot-pattern="represented" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="2.2" className={styles.representedDots}/></pattern>
+     </defs>
      <g className={styles.graticule} aria-hidden="true">{[100,175,250,325].map(y=><path key={y} d={`M0,${y}H900`}/>)}{[150,300,450,600,750].map(x=><path key={x} d={`M${x},15V370`}/>)}</g>
      {countries.map(country=>{
       const row=represented.get(country.code),isActive=active&&codeFor(active.code)===country.code;
       const interactive=row?{tabIndex:0,role:"button", "aria-label":`${row.name}: ${guests(row.count)}`,"aria-pressed":Boolean(isActive),onFocus:()=>activate(country.code),onMouseEnter:()=>activate(country.code),onClick:()=>activate(country.code),onKeyDown:(event:KeyboardEvent<SVGPathElement>)=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate(country.code)}}}:{};
-      return <path key={country.code} d={country.path} className={`${styles.country} ${row?styles.represented:""} ${isActive?styles.active:""}`} data-map-country={country.code} data-represented={Boolean(row)} {...interactive}>{row&&<title>{row.name}: {guests(row.count)}</title>}</path>;
+      return <path key={country.code} d={country.path} fill={`url(#${id}-${row?"represented":"neutral"}-dots)`} className={`${styles.country} ${row?styles.represented:""} ${isActive?styles.active:""}`} data-map-country={country.code} data-represented={Boolean(row)} {...interactive}>{row&&<title>{row.name}: {guests(row.count)}</title>}</path>;
      })}
      <g aria-hidden="true" className={styles.markers}>{ranked.filter(row=>shapes.get(codeFor(row.code))?.small).map(row=>{
       const country=shapes.get(codeFor(row.code))!;
