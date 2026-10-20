@@ -1,6 +1,6 @@
 "use client";
 
-import {useId,useState,type KeyboardEvent} from "react";
+import {useId,useMemo,useState,type KeyboardEvent} from "react";
 import countries from "./world-guest-map/countries.json";
 import styles from "./WorldGuestMap.module.css";
 
@@ -14,33 +14,61 @@ const codeFor=(code:string|null)=>code?.toUpperCase()??"";
 const guests=(count:number)=>`${count} guest${count===1?"":"s"}`;
 type CountryRow=WorldGuestMapSummary["countries"][number];
 type CountryShape=typeof countries[number];
-type MapCallout={row:CountryRow;shape:CountryShape;x:number;y:number};
-const calloutWidth=154,calloutHeight=38,calloutGap=10;
+type MapCallout={row:CountryRow;shape:CountryShape;x:number;y:number;width:number};
+type Point=readonly number[];
+const calloutHeight=34,calloutGap=8;
+const labelWidth=(row:CountryRow)=>Math.max(80,row.name.length*6.8+12);
+const leader=(label:MapCallout):Point[]=>{
+ const [anchorX,anchorY]=label.shape.anchor,endX=anchorX<label.x+label.width/2?label.x:label.x+label.width,endY=label.y+11;
+ return [[anchorX,anchorY],[endX+(anchorX<endX?-12:12),endY],[endX,endY]];
+};
+const intersects=(a:Point,b:Point,c:Point,d:Point)=>{
+ const turn=(p:Point,q:Point,r:Point)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);
+ return turn(a,b,c)*turn(a,b,d)<0&&turn(c,d,a)*turn(c,d,b)<0;
+};
+const crosses=(a:MapCallout,b:MapCallout)=>{const p=leader(a),q=leader(b);return p.slice(1).some((end,i)=>q.slice(1).some((other,j)=>intersects(p[i],end,q[j],other)))};
+const overlaps=(a:MapCallout,b:MapCallout)=>a.x<b.x+b.width+calloutGap&&a.x+a.width+calloutGap>b.x&&a.y<b.y+calloutHeight+calloutGap&&a.y+calloutHeight+calloutGap>b.y;
+const covers=(label:MapCallout,[x,y]:Point)=>x>=label.x-5&&x<=label.x+label.width+5&&y>=label.y-5&&y<=label.y+calloutHeight+5;
+const crossesText=(a:MapCallout,b:MapCallout)=>{
+ const p=leader(a),corners=[[b.x-3,b.y-3],[b.x+b.width+3,b.y-3],[b.x+b.width+3,b.y+calloutHeight+3],[b.x-3,b.y+calloutHeight+3]];
+ return p.slice(1).some((end,i)=>corners.some((corner,j)=>intersects(p[i],end,corner,corners[(j+1)%4])));
+};
 
-function placeCallout(row:CountryRow,occupied:MapCallout[]):MapCallout|null{
- const shape=shapes.get(codeFor(row.code));if(!shape)return null;
- const [anchorX,anchorY]=shape.anchor;
- // These are label positions in SVG space. Country coordinates remain the dataset's anchors.
- const offsets=[[24,-52],[24,16],[-calloutWidth-24,-52],[-calloutWidth-24,16],[24,-102],[-calloutWidth-24,-102],[24,66],[-calloutWidth-24,66],[24,-152],[-calloutWidth-24,-152]];
- for(const [dx,dy] of offsets){
-  const x=Math.max(10,Math.min(890-calloutWidth,anchorX+dx)),y=Math.max(12,Math.min(376-calloutHeight,anchorY+dy));
-  const overlaps=occupied.some(label=>x<label.x+calloutWidth+calloutGap&&x+calloutWidth+calloutGap>label.x&&y<label.y+calloutHeight+calloutGap&&y+calloutHeight+calloutGap>label.y);
-  const coversAnchor=occupied.some(label=>label.shape.anchor[0]>=x&&label.shape.anchor[0]<=x+calloutWidth&&label.shape.anchor[1]>=y&&label.shape.anchor[1]<=y+calloutHeight);
-  const anchorCovered=occupied.some(label=>anchorX>=label.x&&anchorX<=label.x+calloutWidth&&anchorY>=label.y&&anchorY<=label.y+calloutHeight);
-  if(!overlaps&&!coversAnchor&&!anchorCovered)return{row,shape,x,y};
+function layoutCallouts(rows:CountryRow[]):MapCallout[]{
+ const mapped=rows.flatMap(row=>{const shape=shapes.get(codeFor(row.code));return shape?[{row,shape}]:[]}),labels:MapCallout[]=[];
+ // Editorial label lanes use SVG layout space only. Geographic anchors stay untouched.
+ const denseCluster=mapped.filter(({shape})=>shape.anchor[0]>405&&shape.anchor[0]<550&&shape.anchor[1]<145);
+ for(const west of [true,false]){
+  const group=denseCluster.filter(({shape})=>(shape.anchor[0]<470)===west).sort((a,b)=>a.shape.anchor[1]-b.shape.anchor[1]||a.shape.anchor[0]-b.shape.anchor[0]);
+  const start=Math.max(8,group.reduce((sum,item)=>sum+item.shape.anchor[1],0)/Math.max(1,group.length)-(group.length-1)*22-12);
+  const lane=group.map((item,index)=>({...item,width:labelWidth(item.row),x:west?410-labelWidth(item.row):540,y:start+index*44}));
+  // Uncross dense fans by exchanging label slots, without moving any country anchor.
+  for(let pass=0;pass<lane.length;pass++)for(let i=0;i<lane.length;i++)for(let j=i+1;j<lane.length;j++)if(crosses(lane[i],lane[j])){const y=lane[i].y;lane[i].y=lane[j].y;lane[j].y=y;}
+  labels.push(...lane);
  }
- return null;
+ for(const item of mapped.filter(item=>!denseCluster.includes(item)).sort((a,b)=>a.shape.anchor[1]-b.shape.anchor[1])){
+  const width=labelWidth(item.row),[ax,ay]=item.shape.anchor,candidates:MapCallout[]=[];
+  for(const dy of [-24,20,-68,64,-112,108])for(const dx of [-width-20,20])candidates.push({...item,width,x:Math.max(8,Math.min(892-width,ax+dx)),y:Math.max(8,Math.min(348,ay+dy))});
+  // Search remaining map space rather than silently dropping a country annotation.
+  for(let y=8;y<=348;y+=20)for(let x=8;x+width<=892;x+=24)candidates.push({...item,width,x,y});
+  const score=(label:MapCallout)=>{const end=leader(label)[1];return Math.hypot(ax-end[0],ay-end[1])+labels.filter(other=>crosses(label,other)).length*1000};
+  const available=candidates.filter(label=>!labels.some(other=>overlaps(label,other)||crossesText(label,other)||crossesText(other,label))&&!mapped.some(other=>covers(label,other.shape.anchor)));
+  let chosen=available.sort((a,b)=>score(a)-score(b))[0];
+  // An unusually crowded future projection gets additional annotation space, never a top-N cap.
+  if(!chosen){const bottom=Math.max(390,...labels.map(label=>label.y+calloutHeight+calloutGap));chosen={...item,width,x:8,y:bottom};}
+  labels.push(chosen);
+ }
+ return labels;
 }
 
-function CountryCallout({label,kind,active}:{label:MapCallout;kind:"prominent"|"selection"|"compact";active:boolean}){
+function CountryCallout({label,kind,active}:{label:MapCallout;kind:"country"|"compact";active:boolean}){
  const {row,shape,x,y}=label,[anchorX,anchorY]=shape.anchor;
- const endX=anchorX<x+calloutWidth/2?x:x+calloutWidth,endY=y+12,elbowX=endX+(anchorX<endX?-14:14);
  return <g className={`${styles.callout} ${kind==="compact"?styles.compactCallout:styles.desktopCallout} ${active?styles.activeCallout:""}`} data-map-callout={kind==="compact"?undefined:shape.code} data-callout-kind={kind} aria-hidden="true" pointerEvents="none">
-  <path d={`M${anchorX},${anchorY}L${elbowX},${endY}L${endX},${endY}`}/>
+  <path d={leader(label).map((point,index)=>`${index?"L":"M"}${point.join(",")}`).join("")}/>
   <circle cx={anchorX} cy={anchorY} r="2.5"/>
-  <rect x={x} y={y} width={calloutWidth} height={calloutHeight} rx="3"/>
-  <text x={x+10} y={y+15}>{row.name.length>21?row.name.slice(0,19)+"…":row.name}</text>
-  <text className={styles.calloutCount} data-callout-count x={x+10} y={y+33}>{kind==="compact"?guests(row.count):row.count}</text>
+  <rect x={x} y={y} width={label.width} height={calloutHeight} rx="3"/>
+  <text data-callout-name x={x+4} y={y+11}>{row.name}</text>
+  <text className={styles.calloutCount} data-callout-count x={x+4} y={y+29}>{kind==="compact"?guests(row.count):row.count}</text>
  </g>;
 }
 
@@ -55,9 +83,8 @@ export function WorldGuestMap({summary,retained=false,failed=false,confirmedAt,o
  const source=summary?failed?"Last confirmed · latest refresh unavailable":retained?"Last confirmed · refreshing":"Current guest context":failed?"Country context unavailable":"Connecting to current guest country context";
  const labelX=shape?Math.min(710,Math.max(18,shape.anchor[0]+(shape.anchor[0]>650?-170:28))):0;
  const labelY=shape?Math.min(340,Math.max(28,shape.anchor[1]-34)):0;
- const prominentCallouts:MapCallout[]=[];
- for(const row of ranked){const label=placeCallout(row,prominentCallouts);if(label)prominentCallouts.push(label);if(prominentCallouts.length===5)break;}
- const selectedCallout=active&&!prominentCallouts.some(label=>label.row===active)?placeCallout(active,prominentCallouts):null;
+ const annotations=useMemo(()=>layoutCallouts(summary?.countries??[]),[summary?.countries]);
+ const annotationHeight=Math.max(390,...annotations.map(label=>label.y+calloutHeight+8));
  const activate=(code:string)=>setSelected(code);
 
  return <div className={styles.root} data-world-guest-map data-source-state={summary?failed||retained?"RETAINED":"CURRENT":failed?"UNAVAILABLE":"LOADING"}>
@@ -72,7 +99,7 @@ export function WorldGuestMap({summary,retained=false,failed=false,confirmedAt,o
   <div className={styles.body}>
    <div className={styles.mapPanel}>
     <div className={styles.mapCaption}><span>APAPACHO · WORLD GUEST MAP</span><span>COUNTRY CONTEXT / IN HOUSE</span></div>
-    <svg className={styles.map} viewBox="0 0 900 390" role="group" aria-labelledby={`${id}-title ${id}-description`}>
+    <svg className={styles.map} viewBox={`0 0 900 ${annotationHeight}`} role="group" aria-labelledby={`${id}-title ${id}-description`}>
      <title id={`${id}-title`}>Countries represented by current guests</title>
      <desc id={`${id}-description`}>Orange countries have guests in the current country projection. Hover or focus a country, or use the ranked list for exact counts. Small territories use a location marker. No individual guest locations are shown.</desc>
      <g className={styles.graticule} aria-hidden="true">{[100,175,250,325].map(y=><path key={y} d={`M0,${y}H900`}/>)}{[150,300,450,600,750].map(x=><path key={x} d={`M${x},15V370`}/>)}</g>
@@ -85,9 +112,8 @@ export function WorldGuestMap({summary,retained=false,failed=false,confirmedAt,o
       const country=shapes.get(codeFor(row.code))!;
       return <circle key={country.code} data-territory-marker={country.code} cx={country.anchor[0]} cy={country.anchor[1]} r="4" onMouseEnter={()=>activate(country.code)} onClick={()=>activate(country.code)}/>;
      })}</g>
-     {prominentCallouts.map(label=><CountryCallout key={label.shape.code} label={label} kind="prominent" active={label.row===active}/>)}
-     {selectedCallout&&<CountryCallout label={selectedCallout} kind="selection" active/>}
-     {shape&&active&&<CountryCallout label={{row:active,shape,x:labelX,y:labelY}} kind="compact" active/>}
+     {annotations.map(label=><CountryCallout key={label.shape.code} label={label} kind="country" active={label.row===active}/>)}
+     {shape&&active&&<CountryCallout label={{row:active,shape,x:labelX,y:labelY,width:154}} kind="compact" active/>}
     </svg>
     {!summary&&<div className={styles.empty} role="status"><span>{failed?"SOURCE UNAVAILABLE":"ESTABLISHING COUNTRY CONTEXT"}</span><p>{failed?"Current guest countries could not be confirmed.":"Connecting to current guest country context"}</p></div>}
     {summary&&summary.totalGuests===0&&<div className={styles.empty}><span>NO GUESTS IN HOUSE</span><p>No countries represented in the current population.</p></div>}
