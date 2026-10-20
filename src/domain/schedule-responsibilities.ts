@@ -64,8 +64,8 @@ export function assignmentResponsibilityName(state: DefinitionState, row: Schedu
   return responsibilityForAssignment(operatingWeek(state, weekStartForDate(row.date)), row)?.name ?? null;
 }
 
-export function draftOperatingWeek(state: ToolsState, weekStart: string): ToolsState {
-  return scheduleEditedState(state, state.scheduleAssignments, new Set([weekStart]));
+export function draftOperatingWeek(state: ToolsState, weekStart: string, previous=state.scheduleAssignments): ToolsState {
+  return scheduleEditedState({...state,scheduleAssignments:previous}, state.scheduleAssignments, new Set([weekStart]));
 }
 
 export function responsibilityEligibility(state: ToolsState, slot: ScheduleTemplateSlot, date: string, start: string, end: string, person: RosterPerson, rowId?: string): string | null {
@@ -90,7 +90,7 @@ export function assignResponsibility(state: ToolsState, weekStart: string, slotI
   if (issues.length) throw new Error(issues.map(issue => issue.message).join("\n"));
   return draftOperatingWeek({...next, scheduleAssignments: previous
     ? next.scheduleAssignments.map(row => row.id === previous.id ? canonical : row)
-    : [...next.scheduleAssignments, canonical]}, weekStart);
+    : [...next.scheduleAssignments, canonical]}, weekStart,state.scheduleAssignments);
 }
 
 export function changeResponsibilityTimes(state: ToolsState, weekStart: string, slotId: string, date: string, start: string, end: string): ToolsState {
@@ -108,5 +108,5 @@ export function changeResponsibilityTimes(state: ToolsState, weekStart: string, 
   }
   const changed={...linked,scheduleTemplateWeeks:linked.scheduleTemplateWeeks!.map(row=>row.id===snapshot.id
     ?{...row,overrides:{...row.overrides,[slotDayKey(slotId,date)]:{start,end}}}:row)};
-  return scheduleEditedState(changed,assignments,new Set([weekStart]));
+  return scheduleEditedState({...changed,scheduleAssignments:state.scheduleAssignments},assignments,new Set([weekStart]));
 }

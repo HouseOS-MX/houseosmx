@@ -18,7 +18,7 @@ import {PATCH,GET as scheduleContext} from '@/app/api/schedule/route';
 import {GET} from '@/app/api/shared/[scope]/route';
 import {scheduleChanges} from '@/domain/schedule-write';
 import {clearWeekPreview,cleanScheduleWeek,scheduleWeekSnapshot} from '@/domain/schedule-week-reset';
-import {assignResponsibility} from '@/domain/schedule-responsibilities';
+import {assignResponsibility,ensureOperatingWeek} from '@/domain/schedule-responsibilities';
 import {scheduleActivitiesForDate,activityScheduleAssignment} from '@/domain/schedule-activities';
 import {preserveHumanAttribution} from '@/server/human-attribution-writer';
 let editor:StoredUser,second:StoredUser,viewer:StoredUser,initial:ToolsState;
@@ -30,7 +30,7 @@ const replace=async(s:ToolsState)=>{const d=await read();expect(seed('tools',s,d
 const send=async(body:unknown)=>PATCH(new Request('https://isolated.invalid/api/schedule',{method:'PATCH',body:JSON.stringify(body)}));
 const edit=async(next:ToolsState,before?:ToolsState)=>send({mode:'EDIT',changes:scheduleChanges(before??(await read()).state,next)});
 const remove=(state:ToolsState,id='s1-future-shift')=>scheduleEditedState(state,state.scheduleAssignments.filter(r=>r.id!==id),new Set([week]));
-const assertUnrelated=(before:ToolsState,after:ToolsState)=>{for(const [key,value] of Object.entries(before))if(!key.startsWith('schedule'))expect(JSON.stringify(after[key as keyof ToolsState])).toBe(JSON.stringify(value));expect(after.scheduleAssignments.filter(r=>weekStartForDate(r.date)!==week)).toEqual(before.scheduleAssignments.filter(r=>weekStartForDate(r.date)!==week));};
+const assertUnrelated=(before:ToolsState,after:ToolsState,selected=week)=>{for(const [key,value] of Object.entries(before))if(!key.startsWith('schedule'))expect(JSON.stringify(after[key as keyof ToolsState])).toBe(JSON.stringify(value));expect(after.scheduleAssignments.filter(r=>weekStartForDate(r.date)!==selected)).toEqual(before.scheduleAssignments.filter(r=>weekStartForDate(r.date)!==selected));};
 beforeAll(async()=>{
  for(const key of ['SUPABASE_URL','NEXT_PUBLIC_SUPABASE_URL','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','VERCEL'])vi.stubEnv(key,'');
  vi.stubEnv('HOUSEOS_REQUIRE_MANAGED_DB','false');vi.stubEnv('HOUSEOS_DB_PATH',process.env.HOUSEOS_S1_E2E_DB||path.join(mkdtempSync(path.join(tmpdir(),'houseos-s1-')),'isolated.sqlite'));vi.stubEnv('CLOUDBEDS_PROPERTY_ID','8335835769864192');expect(storageMode()).toBe('sqlite');
@@ -48,6 +48,41 @@ beforeEach(async()=>{const d=await read();seed('tools',initial,d.revision,'Synth
 afterAll(async()=>{if(process.env.HOUSEOS_S1_E2E_DB){const browser=structuredClone(initial);const event=browser.calendarEvents.find(e=>e.date==='2026-10-28')!;browser.calendarEvents.push({...event,id:'s1-second-calendar-activity',title:'Synthetic Music Circle',start:'16:00',end:'17:00'});await replace(browser);
  // Initialize the existing canonical policy projection before taking browser integrity fingerprints.
  await replace((await read()).state);await setUserAccessAssignment(editor.id,{permissions:'ALL',properties:[property]},'Synthetic fixture');await setUserAccessAssignment(second.id,{permissions:[...scopedPermissions],properties:[property]},'Synthetic fixture');}});
+async function recoveredOctoberWeek(){
+ const original=(await read()).state,selected='2026-10-19';
+ const row={function:'Front Desk' as const,position:'Recorded staffing',person:editor.displayName,personId:'s1-operator-0',start:'07:00',end:'14:00',location:'Apapacho',status:'PUBLISHED' as const};
+ const state=ensureOperatingWeek({...original,scheduleStatus:'DRAFT',people:[...original.people,{id:'csup-former-fd',name:'Synthetic historical FD',active:false,primaryFunction:'Front Desk',functions:['Front Desk'],phone:''},{id:'csup-former-bar',name:'Synthetic historical Bar',active:false,primaryFunction:'Bar',functions:['Bar'],phone:''}],scheduleAssignments:[...original.scheduleAssignments.filter(r=>weekStartForDate(r.date)!==selected),{...row,id:'csup-monday',date:'2026-10-19',start:'14:00',end:'21:00'},{...row,id:'csup-monday-fd',date:'2026-10-19',person:'Synthetic historical FD',personId:'csup-former-fd',start:'16:00',end:'21:00'},{...row,id:'csup-monday-bar',date:'2026-10-19',person:'Synthetic historical Bar',personId:'csup-former-bar',function:'Bar',start:'18:00',end:'23:00'},{...row,id:'csup-archived',date:'2026-10-23',status:'ARCHIVED'}],schedulePublications:{...original.schedulePublications,[selected]:{weekStart:selected,status:'DRAFT'}}},selected);
+ await replace(state);return (await read()).state;
+}
+it.each(['2026-10-20','2026-10-21'])('C-SUP-01 saves %s after a partial-week clear without changing protected rows',async date=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-20T18:00:00Z'));
+ try{const before=await recoveredOctoberWeek(),next=assignResponsibility(before,'2026-10-19','FD-STAFF-AM',date,'s1-operator-0',()=>`csup-${date}`);
+ const response=await edit(next,before);console.log(JSON.stringify({case:'C-SUP-01 current/future save',date,status:response.status,body:await response.clone().json()}));expect(response.status).toBe(200);
+ const after=(await read()).state;expect(after.scheduleAssignments.filter(r=>r.id.startsWith('csup-monday')||r.id==='csup-archived')).toEqual(before.scheduleAssignments.filter(r=>r.id.startsWith('csup-monday')||r.id==='csup-archived'));
+ for(const actor of [editor,second]){await signIn(actor);const fresh=await GET(new Request('https://isolated.invalid/'),{params:Promise.resolve({scope:'tools'})});expect(fresh.status).toBe(200);expect((await fresh.json()).state.scheduleAssignments.find((r:any)=>r.id===`csup-${date}`)).toMatchObject({date,personId:'s1-operator-0',status:'DRAFT'});}
+ for(const [key,value] of Object.entries(before))if(!key.startsWith('schedule'))expect(after[key as keyof ToolsState]).toEqual(value);
+ }finally{vi.useRealTimers();}
+});
+it.each(['csup-monday','csup-archived'])('C-SUP-01 denies moving or reviving protected assignment %s',async id=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-20T18:00:00Z'));
+ try{const before=await recoveredOctoberWeek(),next={...before,scheduleAssignments:before.scheduleAssignments.map(r=>r.id===id?{...r,date:'2026-10-22',status:'DRAFT' as const}:r)};
+ const response=await edit(next,before);expect(response.status).toBe(403);expect((await read()).state).toEqual(before);
+ }finally{vi.useRealTimers();}
+});
+it('C-SUP-01 previews and clears only eligible partial-week staffing, retaining historical and archived rows',async()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-20T18:00:00Z'));
+ try{const before=await recoveredOctoberWeek(),withCurrent=assignResponsibility(before,'2026-10-19','FD-STAFF-AM','2026-10-20','s1-operator-0',()=> 'csup-current');await replace(withCurrent);
+ const expected=(await read()).state,preview=clearWeekPreview(expected,'2026-10-19');expect(preview.eligibleDates).toEqual(['2026-10-20','2026-10-21','2026-10-22','2026-10-23','2026-10-24','2026-10-25']);expect(preview.removableRows.map(r=>r.id)).toEqual(['csup-current']);expect(preview.protectedRows).toHaveLength(4);
+ const response=await send({mode:'CLEAR',week:'2026-10-19',expectedWeek:scheduleWeekSnapshot(expected,'2026-10-19')});expect(response.status).toBe(200);
+ const after=(await read()).state;expect(after.scheduleAssignments).toEqual(expected.scheduleAssignments.filter(r=>r.id!=='csup-current'));expect(after.scheduleTemplateWeeks).toEqual(expected.scheduleTemplateWeeks);assertUnrelated(expected,after,'2026-10-19');
+ }finally{vi.useRealTimers();}
+});
+it('C-SUP-01 expires the clear confirmation when the property date advances',async()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-20T18:00:00Z'));
+ try{const before=await recoveredOctoberWeek(),expectedWeek=scheduleWeekSnapshot(before,'2026-10-19');vi.setSystemTime(new Date('2026-10-21T18:00:00Z'));
+ expect((await send({mode:'CLEAR',week:'2026-10-19',expectedWeek})).status).toBe(409);expect((await read()).state).toEqual(before);
+ }finally{vi.useRealTimers();}
+});
 it('saves whole-Tools removal without reclassifying unchanged attributed exclusions',async()=>{
  const before=await read(),row=before.state.scheduleAssignments.find(r=>r.date==='2026-10-20')!;
  expect(row).toBeDefined();const next=scheduleEditedState(before.state,before.state.scheduleAssignments.filter(r=>r.id!==row.id),new Set([weekStartForDate(row.date)]));
