@@ -66,4 +66,14 @@ describe("Nationality shared released map integration",()=>{
   expect(css).toContain("@media print");expect(css).toContain("max-height:none;overflow:visible");
   expect(page).toContain('isNationality?"tool-full":"tool-side"');expect(page).not.toContain("NationalityReportHero");
  });
+ it("confines efficient dotted-map compositing and complete annotations to Nationality print",()=>{
+  const css=readFileSync("src/components/NationalityReport.module.css","utf8");
+  const print=css.slice(css.indexOf("@media print")),screen=css.slice(0,css.indexOf("@media print"));
+  expect(screen).not.toMatch(/filter:|data-callout-kind|aside button/);
+  expect(print).toContain('.report [data-world-guest-map] svg{min-height:0;flex:none;filter:blur(0px)}');
+  expect(print).toContain('.report [data-callout-kind="country"]{display:inline}');
+  expect(print).toContain('.report [data-callout-kind="compact"]{display:none}');
+  expect(print).toContain('.report [data-world-guest-map]>div:has(>aside){break-inside:avoid}');
+  expect(print).not.toMatch(/fill:|opacity:|display:none[^}]*}[^.]*\.table/);
+ });
 });

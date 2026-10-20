@@ -10,7 +10,13 @@
  .report{break-inside:auto!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}
  .report [data-world-guest-map]{break-inside:auto}
  .report [data-world-guest-map] aside ol{max-height:none;overflow:visible}
- .report [data-world-guest-map] svg{min-height:0}
+ .report [data-world-guest-map]>div:has(>aside){break-inside:avoid}
+ /* An identity filter composites the existing dotted SVG once in Chromium PDF,
+    avoiding expensive pattern/clipping expansion without blurring the map. */
+ .report [data-world-guest-map] svg{min-height:0;flex:none;filter:blur(0px)}
+ .report [data-callout-kind="country"]{display:inline}
+ .report [data-callout-kind="compact"]{display:none}
+ .report [data-world-guest-map] aside button{padding:2px 3px}
  .table{overflow:visible}
  .table tr{break-inside:avoid}
  .details>summary{font-weight:600}
