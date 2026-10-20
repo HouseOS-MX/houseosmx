@@ -20,13 +20,17 @@ export function HouseGuestExperiencePulse(){
   const signalPending=!signals.latestAttempt;
   const signalUnavailable=signals.state!=="CURRENT"&&!signalPending;
   const signal=signals.value?.signals;
-  const signalMeta=signalUnavailable?"Canonical Guest Experience signals unavailable":signal?.strongest?`${signal.strongest.severity} · ${signal.strongest.title}`:signal?"No active Guest Experience signal":"Reading Signals";
+  const signalMeta=signalUnavailable?"Canonical Guest Experience signals unavailable":signal?.strongest?`${signal.strongest.severity} · ${signal.strongest.title}`:signal?"No active Three-S Guest Experience signals recorded":"Reading Signals";
+  const comparison=reputation.value?.reviewCountChange;
+  const countAvailable=comparison?.state==="AVAILABLE";
+  const countLabel=countAvailable?`${comparison.net>0?"+":""}${comparison.net} net`:reputationPending?"…":noSnapshot||comparison?.state==="NO_BASELINE"?"UNKNOWN":"SOURCE UNAVAILABLE";
+  const countMeta=countAvailable?`${comparison.fromDate} → ${comparison.toDate} · ${reputation.state==="LAST_CONFIRMED"?"LAST CONFIRMED · refresh unavailable":snapshot?.sourceStatus??"UNAVAILABLE"}`:reputationPending?"Loading aggregate snapshots":comparison?.state==="NO_BASELINE"?"No earlier confirmed snapshot for comparison":"Two confirmed snapshots unavailable";
   return <div className={styles.pulse} data-guest-experience-pulse="true">
     <div className={styles.head}><span>Guest experience</span><small>reputation state · evidence · signals</small></div>
     <div className={styles.grid}>
-      <Link className={`${styles.cell} ${styles.link}`} href="/operations/reputation"><span>Hostelworld</span><b className={!snapshot?styles.sourceState:undefined}>{snapshot?`${snapshot.rating.toFixed(1)} / ${snapshot.scale}`:reputationPending?"…":noSnapshot?"NO SNAPSHOT":"SOURCE UNAVAILABLE"}</b><small>{snapshot?`${reputation.state==="LAST_CONFIRMED"?"LAST CONFIRMED · ":""}${snapshot.sourceStatus} · ${snapshot.asOf} · ${snapshot.reviewCount.toLocaleString()} reviews →`:reputationPending?"Loading reputation state":noSnapshot?"NO SNAPSHOT · reputation unavailable →":"Canonical reputation read unavailable →"}</small></Link>
-      <div className={styles.cell}><span>New reviews</span><b className={styles.sourceState}>NOT CONNECTED</b><small>review feed integration not connected</small></div>
-      <Link className={`${styles.cell} ${styles.link}`} href="/operations/signals"><span>Guest signals</span><b className={signalUnavailable?styles.sourceState:signal?.attention?styles.watch:undefined}>{signalPending?"…":signalUnavailable?"SOURCE UNAVAILABLE":signal?.active===null||signal?.active===undefined?"SOURCE UNAVAILABLE":String(signal.active)}</b><small>{signalMeta} →</small></Link>
+      <Link className={`${styles.cell} ${styles.link}`} href="/operations/reputation"><span>Hostelworld</span><b className={!snapshot?styles.sourceState:undefined}>{snapshot?`${new Intl.NumberFormat("en-US",{minimumFractionDigits:1,maximumFractionDigits:2}).format(snapshot.rating)} / ${snapshot.scale}`:reputationPending?"…":noSnapshot?"NO SNAPSHOT":"SOURCE UNAVAILABLE"}</b><small>{snapshot?`${reputation.state==="LAST_CONFIRMED"?"LAST CONFIRMED · ":""}${snapshot.sourceStatus} · ${snapshot.asOf} · ${snapshot.reviewCount.toLocaleString()} reviews →`:reputationPending?"Loading reputation state":noSnapshot?"NO SNAPSHOT · reputation unavailable →":"Canonical reputation read unavailable →"}</small></Link>
+      <Link className={`${styles.cell} ${styles.link}`} href="/operations/reputation"><span>Review count change</span><b className={countAvailable?undefined:styles.sourceState}>{countLabel}</b><small>{countMeta} →</small><small>Aggregate counts only. Individual review text is not connected; additions and removals are not identified.</small></Link>
+      <Link className={`${styles.cell} ${styles.link}`} href="/operations/signals"><span>Recorded guest signals</span><b className={signalUnavailable?styles.sourceState:signal?.attention?styles.watch:undefined}>{signalPending?"…":signalUnavailable?"SOURCE UNAVAILABLE":signal?.active===null||signal?.active===undefined?"SOURCE UNAVAILABLE":String(signal.active)}</b><small>{signalMeta} →</small><small>This is not a complaint count. Zero recorded signals does not mean zero complaints.</small></Link>
     </div>
   </div>;
 }
