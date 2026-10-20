@@ -1,0 +1,47 @@
+import React,{createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import type {AccessProfile} from '@/config/access/permissions';
+import OverviewPage from '@/app/operations/overview/page';
+
+const mocks=vi.hoisted(()=>({profile:null as AccessProfile|null}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:mocks.profile,user:{id:'synthetic-reader'}})}));
+vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:{operatingDate:'2026-10-19',exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}}})}));
+vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[{id:'synthetic-shift',date:'2026-10-19',function:'Front Desk',position:'Reception',person:'Michael',start:'00:00',end:'23:59',location:'Apapacho',status:'PUBLISHED'}],scheduleStatus:'PUBLISHED'}})}));
+vi.mock('@/lib/use-overview-source',async importOriginal=>({...await importOriginal<typeof import('@/lib/use-overview-source')>(),useOverviewSource:()=>({value:null,state:'UNAVAILABLE',latestAttempt:null})}));
+vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:'UNAVAILABLE'}})}));
+vi.mock('@/components/OverviewFinancialPulses',()=>({useOverviewFinancialPulse:()=>({}),OverviewHeroRevenuePulses:()=>null,OverviewFinancialPulses:()=>createElement('div',{'data-testid':'automated-financial-pulses'},'Cloudbeds + Parrot reporting')}));
+vi.mock('next/link',()=>({default:({children,...props}:React.ComponentProps<'a'>)=>createElement('a',props,children)}));
+
+beforeEach(()=>{vi.stubGlobal('React',React);mocks.profile={id:'synthetic-owner',label:'Owner',mode:'USER',properties:['8335835769864192'],permissions:'ALL'};});
+afterEach(()=>vi.unstubAllGlobals());
+const coverage=()=>{
+ const html=renderToStaticMarkup(createElement(OverviewPage));
+ const section=[...html.matchAll(/<section\b[^>]*>[\s\S]*?<\/section>/g)].map(x=>x[0]).find(x=>x.includes('<h3>House coverage</h3>'));
+ expect(section).toBeDefined();return{html,section:section!};
+};
+describe('Overview current area responsibilities',()=>{
+ it('removes Financial Reporting ownership while retaining the three unrelated responsibility cards',()=>{
+  const {section}=coverage();
+  expect(section).toContain('<span>Overall operational oversight</span><b>Deanna</b>');
+  expect(section).toContain('<span>Front Desk responsibility</span><b>Michael</b>');
+  expect(section).toContain('<span>Bar responsibility</span><b>Jorge</b>');
+  expect(section).not.toMatch(/Financial reporting/i);
+  expect(section).toContain('Published schedule remains the attendance source.');
+ });
+ it('retains Michael’s published Front Desk shift, Schedule navigation and independent financial reporting',()=>{
+  const {html,section}=coverage();
+  expect(section).toMatch(/Front Desk[\s\S]*Michael/);
+  expect(section).toContain('href="/tools/schedule"');
+  expect(section).toContain('1 published assignment today');
+  expect(html).toContain('data-testid="automated-financial-pulses"');
+ });
+ it('retains existing House coverage visibility permissions without gating automated financial reporting on a human assignment',()=>{
+  mocks.profile={...mocks.profile!,permissions:['FINANCIAL_HISTORY']};
+  const {html,section}=coverage();
+  expect(section).not.toContain('Overall operational oversight');
+  expect(section).not.toContain('Front Desk responsibility');
+  expect(section).not.toContain('Bar responsibility');
+  expect(html).toContain('data-testid="automated-financial-pulses"');
+ });
+});
