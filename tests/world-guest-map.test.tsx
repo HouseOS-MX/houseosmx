@@ -14,6 +14,26 @@ beforeEach(()=>vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true));
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals()});
 
 describe("World Guest Map canonical projection",()=>{
+ it("uses two bounded geographic dot patterns without adding per-dot interaction targets",async()=>{
+  await mount();const patterns=view!.root.findAllByType("pattern");expect(patterns).toHaveLength(2);
+  for(const pattern of patterns){expect(pattern.props.patternUnits).toBe("userSpaceOnUse");expect(Number(pattern.props.width)).toBeGreaterThan(0);expect(pattern.props.width).toBe(pattern.props.height);const dot=pattern.findByType("circle");expect(dot.props.tabIndex).toBeUndefined();expect(dot.props.onClick).toBeUndefined();}
+  const represented=patterns.find(pattern=>pattern.props["data-map-dot-pattern"]==="represented")!;
+  const neutral=patterns.find(pattern=>pattern.props["data-map-dot-pattern"]==="neutral")!;
+  for(const row of sample.countries)expect(country(row.code!).props.fill).toBe(`url(#${represented.props.id})`);
+  expect(country("CN").props.fill).toBe(`url(#${neutral.props.id})`);
+  expect(view!.root.findAll(node=>node.props.role==="button"&&node.props["data-map-country"]!==undefined)).toHaveLength(21);
+ });
+ it("keeps country patterns stable through selection and recolors only changed canonical countries",async()=>{
+  await mount();const initialPatterns=view!.root.findAllByType("pattern").map(pattern=>pattern.props.id),initialFill=country("PR").props.fill;
+  await act(async()=>country("PR").props.onKeyDown({key:"Enter",preventDefault:()=>{}}));
+  expect(country("PR").props.fill).toBe(initialFill);expect(country("PR").props["aria-pressed"]).toBe(true);
+  const changed={countries:[{code:"JP",name:"Japan",count:4},{code:"PR",name:"Puerto Rico",count:1}],representedGuests:5,totalGuests:6,uniqueCountries:2,unknownGuests:1};
+  await act(async()=>view!.update(<WorldGuestMap summary={changed} onViewGaps={()=>{}}/>));
+  expect(view!.root.findAllByType("pattern").map(pattern=>pattern.props.id)).toEqual(initialPatterns);
+  const represented=view!.root.findByProps({"data-map-dot-pattern":"represented"}),neutral=view!.root.findByProps({"data-map-dot-pattern":"neutral"});
+  expect(country("JP").props.fill).toBe(`url(#${represented.props.id})`);expect(country("US").props.fill).toBe(`url(#${neutral.props.id})`);
+  expect(country("PR").props.fill).toBe(initialFill);expect(view!.root.findByProps({"data-territory-marker":"PR"})).toBeDefined();
+ });
  it("shows the supplied 21-country / eight-unresolved fixture without deriving or inventing totals",async()=>{
   await mount();expect(countryRows()).toHaveLength(21);
   expect(view!.root.findAllByType("dd").map(node=>text(node))).toEqual(["81 / 89","21","8"]);

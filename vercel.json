@@ -1,1 +1,1 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","crons":[{"path":"/api/cron/daily-house-brief","schedule":"5 13 * * *"},{"path":"/api/cron/approval-timeouts","schedule":"*/5 * * * *"},{"path":"/api/cron/hostelworld-reputation","schedule":"0 14 * * 1"}]}
+{"$schema":"https://openapi.vercel.sh/vercel.json","git":{"deploymentEnabled":{"ui/world-guest-map-green-dots":false}},"crons":[{"path":"/api/cron/daily-house-brief","schedule":"5 13 * * *"},{"path":"/api/cron/approval-timeouts","schedule":"*/5 * * * *"},{"path":"/api/cron/hostelworld-reputation","schedule":"0 14 * * 1"}]}
