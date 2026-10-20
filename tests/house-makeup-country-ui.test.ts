@@ -56,12 +56,12 @@ describe("One operational country context",()=>{
   const source=canonicalNationality(truths),report=buildNationalityReport(source);
   mocks.guestData.guestCountriesRepresented=source.data.guestCountriesRepresented;
   await mount(OverviewPage);
-  const overview=countryCard(),overviewCounts=overview.findAllByType("b").map(node=>text(node));
+  const overview=countryCard(),overviewCounts=overview.findAll(node=>node.type==="b"&&node.props["data-country-count"]!==undefined).map(node=>text(node));
   expect(text(overview)).toContain(`${report.summary.representedGuests} / ${report.summary.totalGuests} guests represented · ${report.summary.uniqueCountries} countries · ${report.summary.unresolvedGuests} unresolved`);
   for(const row of report.countries)expect(text(overview)).toContain(row.name);
   await act(async()=>{view!.unmount();view=create(createElement("div",null,createElement(NationalityReportHero,{report}),createElement(NationalityReportBody,{report,loading:false,error:"",operatingDate:source.data.date})))});
   const reportRows=view!.root.findByType("tbody").findAllByType("tr");
-  expect(reportRows.map(row=>text(row.findAllByType("td")[1]))).toEqual(overviewCounts);
+  expect(reportRows.slice(0,report.countries.length).map(row=>text(row.findAllByType("td")[1]))).toEqual(overviewCounts);
   const hero=view!.root.find(node=>node.props["data-nationality-summary"]);
   expect(hero.findAllByType("b").map(node=>text(node))).toEqual(["11","9","2","81.8%","8"]);
  });
@@ -70,9 +70,10 @@ describe("One operational country context",()=>{
   expect(view!.root.findAllByType("h3").filter(heading=>heading.children.join("")==="House makeup · countries represented")).toHaveLength(1);
   expect(output).toContain("9 / 11 guests represented · 8 countries · 2 unresolved");
   const card=countryCard();
-  expect(card.findAllByType("b").map(node=>node.children.join(""))).toEqual([...makeup.countries.map(row=>String(row.count)),"2"]);
+  expect(card.findAll(node=>node.type==="b"&&node.props["data-country-count"]!==undefined).map(node=>node.children.join(""))).toEqual(makeup.countries.map(row=>String(row.count)));
+  expect(card.findAllByProps({"data-world-guest-map":true})).toHaveLength(1);
   for(const country of makeup.countries)expect(output).toContain(country.name);
-  expect(output).toContain("UNRESOLVED");
+  expect(output).toContain("Unresolved");
   expect(output).not.toMatch(/Guests in house · nationality|RESIDENCE COUNTRY KNOWN|UNRESOLVED NATIONALITY|explicit nationality|residence country|Japan/);
  });
  it("preserves the same canonical country values after the Overview reloads",async()=>{
