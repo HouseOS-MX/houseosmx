@@ -9,15 +9,20 @@ import {NationalityReportBody,NationalityReportHero} from "@/components/National
 import {buildNationalityReport} from "@/server/nationality-report";
 import {canonicalNationality} from "./helpers/nationality-report-fixture";
 import {resolveNationalityRow,resolveResidenceCountryRow,summarizeGuestCountriesRepresented} from "@/server/cloudbeds-nationalities";
+import {emptyOverviewSource} from "@/domain/overview-source-result";
 
-const mocks=vi.hoisted(()=>({guestData:null as any,brief:null as any}));
+const mocks=vi.hoisted(()=>({guestData:null as any,brief:null as any,financialData:null as any}));
 vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:null,user:{id:"country-reader"}})}));
 vi.mock("@/components/HouseRuntime",()=>({useHouseRuntime:()=>({state:{operatingDate:"2026-10-01",exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}},addAudit:vi.fn()})}));
 vi.mock("@/components/ToolsRuntime",()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[],scheduleStatus:"DRAFT"}})}));
 vi.mock("@/lib/use-overview-source",()=>({OVERVIEW_OPERATIONAL_REFRESH_MS:60000,OVERVIEW_FINANCIAL_REFRESH_MS:600000,useOverviewSource:()=>({value:null,state:"UNAVAILABLE",latestAttempt:null})}));
 vi.mock("@/lib/overview-guest-intelligence-client",()=>({OVERVIEW_DOB_REFRESH_MS:600000,loadRetainedOverviewGuests:async()=>mocks.guestData,loadOverviewGuestIntelligence:async()=>mocks.guestData}));
 vi.mock("@/lib/use-cloudbeds-work-state",()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:"UNAVAILABLE"}})}));
-vi.mock("@/components/OverviewFinancialPulses",()=>({useOverviewFinancialPulse:()=>({}),OverviewHeroRevenuePulses:()=>null,OverviewFinancialPulses:()=>null}));
+vi.mock("@/components/OverviewFinancialPulses",async importOriginal=>({
+ ...await importOriginal<typeof import("@/components/OverviewFinancialPulses")>(),
+ useOverviewFinancialPulse:()=>({data:mocks.financialData,error:"",source:emptyOverviewSource()}),
+ OverviewHeroRevenuePulses:()=>null,
+}));
 vi.mock("@/components/HouseGuestExperiencePulse",()=>({HouseGuestExperiencePulse:()=>null}));
 vi.mock("next/link",()=>({default:({children,...props}:ComponentProps<"a">)=>createElement("a",props,children)}));
 
@@ -32,6 +37,7 @@ const mount=async(component:React.ElementType)=>{await act(async()=>{view=create
 const countryCard=()=>view!.root.findAllByType("section").find(section=>section.findAllByType("h3").some(heading=>text(heading)==="House makeup · countries represented"))!;
 
 beforeEach(()=>{
+ mocks.financialData=null;
  vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
  vi.stubGlobal("window",{setInterval:vi.fn(()=>1),clearInterval:vi.fn()});
  vi.stubGlobal("setInterval",vi.fn(()=>1));vi.stubGlobal("clearInterval",vi.fn());
@@ -42,6 +48,26 @@ beforeEach(()=>{
 afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals()});
 
 describe("One operational country context",()=>{
+ it("places the single complete map immediately before the real Weekly Revenue Performance card",async()=>{
+  const component={state:"ON_PACE",percent:110,currentRevenue:1100,comparisonRevenue:1000,currentDates:["2026-09-30"],comparisonDates:["2025-10-01"],basis:"Canonical completed dates",reason:"Completed-day comparison"};
+  mocks.financialData={bed:{available:false,periods:[]},bar:{available:false,periods:[]},weeklyRevenuePerformance:{state:"ON_PACE",reason:"Canonical weekly comparison",week:{monday:"2026-09-28",sunday:"2026-10-04",completedDays:3,completedThrough:"2026-09-30"},bed:component,bar:component,provisional:{bedRevenue:321,bedState:"LIVE",barRevenue:123,barState:"LIVE"}}};
+  await mount(OverviewPage);
+  const sections=view!.root.findAllByType("section"),map=countryCard(),weekly=sections[sections.indexOf(map)+1];
+  expect(view!.root.findAllByProps({"data-world-guest-map":true})).toHaveLength(1);
+  expect(view!.root.findAllByType("h3").filter(heading=>text(heading)==="House makeup · countries represented")).toHaveLength(1);
+  expect(weekly.props["data-weekly-revenue-performance"]).toBe("ON_PACE");
+  for(const value of ["Weekly Revenue Performance","Overall","Completed service days","3","BED","BAR","Canonical completed dates","Today live / provisional","MX$321","MX$123"])expect(text(weekly)).toContain(value);
+  expect(text(map)).toContain("View Gaps");
+  expect(text(map)).toContain(`${makeup.representedGuests} / ${makeup.totalGuests}`);
+  expect(text(sections[sections.indexOf(map)-1])).toContain("House coverage");
+  expect(text(sections[sections.indexOf(weekly)+1])).toContain("Bed Revenue Pulse");
+ });
+ it("retains the single map ahead of financial panels while weekly data is unavailable",async()=>{
+  await mount(OverviewPage);
+  const sections=view!.root.findAllByType("section"),map=countryCard();
+  expect(view!.root.findAllByProps({"data-world-guest-map":true})).toHaveLength(1);
+  expect(text(sections[sections.indexOf(map)+1])).toContain("Bed Revenue Pulse");
+ });
  it("opens country gaps from the Overview count and adopts the confirmed modal country population",async()=>{
   const events=new EventTarget();Object.assign(events,{setInterval:vi.fn(()=>1),clearInterval:vi.fn()});vi.stubGlobal("window",events);
   const opened=vi.fn();events.addEventListener(COUNTRY_CONTEXT_GAPS_OPEN,opened);await mount(OverviewPage);
