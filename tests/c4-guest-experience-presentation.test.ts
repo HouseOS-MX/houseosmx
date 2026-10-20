@@ -3,7 +3,7 @@ import {act,create,type ReactTestRenderer} from "react-test-renderer";
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 import {HouseGuestExperiencePulse} from "@/components/HouseGuestExperiencePulse";
 vi.mock("next/link",()=>({default:({children,...props}:any)=>createElement("a",props,children)}));
-const reputation={ok:true,hostelworld:{rating:8.7,scale:10,reviewCount:432,asOf:"2026-09-25",sourceStatus:"AGING"},hostelworldStatus:"AGING",hostelworldReadState:"AVAILABLE"};
+const reputation={ok:true,hostelworld:{rating:8.7,scale:10,reviewCount:432,asOf:"2026-09-25",sourceStatus:"AGING"},hostelworldStatus:"AGING",hostelworldReadState:"AVAILABLE",reviewCountChange:{state:"AVAILABLE",net:2,fromDate:"2026-09-18",toDate:"2026-09-25"}};
 const signals={ok:true,signals:{sourceStatus:"CURRENT",active:0,attention:0,strongest:null}};
 const failedReputation={ok:true,hostelworld:null,hostelworldReadState:"UNAVAILABLE",hostelworldStatus:"UNAVAILABLE"};
 const failedSignals={ok:true,signals:{sourceStatus:"UNAVAILABLE",active:null,attention:null,strongest:null}};
@@ -20,7 +20,7 @@ beforeEach(()=>{
 afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.restoreAllMocks();vi.unstubAllGlobals()});
 describe("C4 independent Guest Experience presentation",()=>{
  it("shows retained reputation, valid zero and explicit disconnected review integration",async()=>{
-  await mount();expect(rendered()).toContain("8.7 / 10AGING · 2026-09-25 · 432 reviews");expect(rendered()).toContain("Guest signals0No active Guest Experience signal");expect(rendered()).toContain("New reviewsNOT CONNECTEDreview feed integration not connected");
+  await mount();expect(rendered()).toContain("8.7 / 10AGING · 2026-09-25 · 432 reviews");expect(rendered()).toContain("Recorded guest signals0No active Three-S Guest Experience signals recorded");expect(rendered()).toContain("Review count change+2 net2026-09-18 → 2026-09-25 · AGING");expect(rendered()).toContain("Individual review text is not connected");expect(rendered()).toContain("Zero recorded signals does not mean zero complaints");expect(rendered()).not.toContain("New reviews");
  });
  it("preserves last confirmed rating after a failed refresh",async()=>{
   await mount();reputationBody=failedReputation;await refresh();expect(rendered()).toContain("8.7 / 10LAST CONFIRMED · AGING");expect(rendered()).not.toContain("NO SNAPSHOT");
@@ -32,19 +32,19 @@ describe("C4 independent Guest Experience presentation",()=>{
   reputationBody={...failedReputation,hostelworldReadState:"NO_SNAPSHOT"};await mount();expect(rendered()).toContain("HostelworldNO SNAPSHOT");expect(rendered()).not.toContain("8.7 / 10");
  });
  it("does not claim NO SNAPSHOT when the initial canonical read fails",async()=>{
-  reputationBody=failedReputation;await mount();expect(rendered()).toContain("HostelworldSOURCE UNAVAILABLE");expect(rendered()).not.toContain("NO SNAPSHOT");expect(rendered()).toContain("Guest signals0");
+  reputationBody=failedReputation;await mount();expect(rendered()).toContain("HostelworldSOURCE UNAVAILABLE");expect(rendered()).not.toContain("NO SNAPSHOT");expect(rendered()).toContain("Recorded guest signals0");expect(rendered()).toContain("Review count changeSOURCE UNAVAILABLE");
  });
  it("shows canonical active count and strongest signal",async()=>{
-  signalsBody={ok:true,signals:{sourceStatus:"CURRENT",active:3,attention:1,strongest:{title:"Noise follow up",severity:"ATTENTION",status:"ACTIVE"}}};await mount();expect(rendered()).toContain("Guest signals3ATTENTION · Noise follow up");
+  signalsBody={ok:true,signals:{sourceStatus:"CURRENT",active:3,attention:1,strongest:{title:"Noise follow up",severity:"ATTENTION",status:"ACTIVE"}}};await mount();expect(rendered()).toContain("Recorded guest signals3ATTENTION · Noise follow up");
  });
  it("does not blank Hostelworld when Signals fails",async()=>{
-  signalsBody=failedSignals;await mount();expect(rendered()).toContain("Guest signalsSOURCE UNAVAILABLE");expect(rendered()).not.toContain("Reading Signals");expect(rendered()).toContain("8.7 / 10");
+  signalsBody=failedSignals;await mount();expect(rendered()).toContain("Recorded guest signalsSOURCE UNAVAILABLE");expect(rendered()).not.toContain("Reading Signals");expect(rendered()).toContain("8.7 / 10");
  });
  it("withdraws a previous signal count when refresh cannot establish current signals",async()=>{
-  await mount();signalsBody=failedSignals;await refresh();expect(rendered()).toContain("Guest signalsSOURCE UNAVAILABLE");expect(rendered()).not.toContain("Guest signals0");
+  await mount();signalsBody=failedSignals;await refresh();expect(rendered()).toContain("Recorded guest signalsSOURCE UNAVAILABLE");expect(rendered()).not.toContain("Recorded guest signals0");
  });
  it("recovers successful zeros and snapshot reads on the next refresh",async()=>{
-  reputationBody=failedReputation;signalsBody=failedSignals;await mount();reputationBody=reputation;signalsBody=signals;await refresh();expect(rendered()).toContain("8.7 / 10AGING");expect(rendered()).toContain("Guest signals0");expect(rendered()).not.toContain("SOURCE UNAVAILABLE");
+  reputationBody=failedReputation;signalsBody=failedSignals;await mount();reputationBody=reputation;signalsBody=signals;await refresh();expect(rendered()).toContain("8.7 / 10AGING");expect(rendered()).toContain("Recorded guest signals0");expect(rendered()).not.toContain("SOURCE UNAVAILABLE");
  });
  it("lets successful reputation settle while Signals remains in flight",async()=>{
   let finishSignals:()=>void=()=>{};
@@ -53,6 +53,11 @@ describe("C4 independent Guest Experience presentation",()=>{
  it("ends initial reading state when the bounded request aborts",async()=>{
   const controller=new AbortController(),timeout=vi.spyOn(AbortSignal,"timeout").mockReturnValue(controller.signal);
   vi.stubGlobal("fetch",vi.fn(async(url:string,options:any)=>url.endsWith("=hostelworld")?Response.json(reputation):new Promise((_,reject)=>options.signal.addEventListener("abort",()=>reject(new Error("Source timeout"))))));
-  await mount();expect(rendered()).toContain("Reading Signals");await act(async()=>controller.abort());expect(timeout).toHaveBeenCalledWith(45000);expect(rendered()).toContain("Guest signalsSOURCE UNAVAILABLE");expect(rendered()).not.toContain("Reading Signals");expect(rendered()).toContain("8.7 / 10");
+  await mount();expect(rendered()).toContain("Reading Signals");await act(async()=>controller.abort());expect(timeout).toHaveBeenCalledWith(45000);expect(rendered()).toContain("Recorded guest signalsSOURCE UNAVAILABLE");expect(rendered()).not.toContain("Reading Signals");expect(rendered()).toContain("8.7 / 10");
  });
+ it("labels failed-refresh comparison as last confirmed instead of a live review increment",async()=>{await mount();reputationBody=failedReputation;await refresh();expect(rendered()).toContain("Review count change+2 net2026-09-18 → 2026-09-25 · LAST CONFIRMED · refresh unavailable");});
+ it("shows unknown comparison when only one confirmed snapshot exists",async()=>{reputationBody={...reputation,reviewCountChange:{state:"NO_BASELINE",net:null,fromDate:null,toDate:"2026-09-25"}};await mount();expect(rendered()).toContain("Review count changeUNKNOWNNo earlier confirmed snapshot");expect(rendered()).not.toContain("0 net");});
+ it("shows a net decrease without describing missing individual reviews",async()=>{reputationBody={...reputation,reviewCountChange:{...reputation.reviewCountChange,net:-2}};await mount();expect(rendered()).toContain("Review count change-2 net");expect(rendered()).toContain("additions and removals are not identified");});
+ it("keeps measured rating precision and presents the confirmed October comparison",async()=>{reputationBody={...reputation,hostelworld:{...reputation.hostelworld,rating:9.32,reviewCount:1266,asOf:"2026-10-19",sourceStatus:"CURRENT"},reviewCountChange:{state:"AVAILABLE",net:2,fromDate:"2026-10-12",toDate:"2026-10-19"}};await mount();expect(rendered()).toContain("9.32 / 10");expect(rendered()).toContain("+2 net2026-10-12 → 2026-10-19 · CURRENT");});
+ it("distinguishes measured zero net change from unknown individual review coverage",async()=>{reputationBody={...reputation,reviewCountChange:{...reputation.reviewCountChange,net:0}};await mount();expect(rendered()).toContain("Review count change0 net");expect(rendered()).toContain("Individual review text is not connected");});
 });

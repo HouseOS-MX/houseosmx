@@ -4,6 +4,7 @@ import {sessionUser} from "@/server/house-store";
 import {getThreeSOverview} from "@/server/three-s-read";
 import {readHostelworldReputation} from "@/server/hostelworld-reputation";
 import type {GuestReputationPulse,GuestSignalsPulse} from "@/domain/guest-experience-pulse";
+import {compareReviewCounts} from "@/domain/guest-experience-pulse";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -13,13 +14,15 @@ const COOKIE="houseos_session";
 async function reputationPulse():Promise<Omit<GuestReputationPulse,"ok">>{
   try{
     const reputation=await readHostelworldReputation();
+    const previous=reputation.state?.snapshots.filter(row=>row.observedDate<(reputation.latest?.observedDate??"")).at(-1)??reputation.previous;
     return{
       hostelworld:reputation.latest?{rating:reputation.latest.rating,scale:reputation.latest.scale,reviewCount:reputation.latest.reviewCount,asOf:reputation.latest.observedDate,sourceStatus:reputation.freshness}:null,
       hostelworldStatus:reputation.freshness,
       hostelworldReadState:reputation.latest?"AVAILABLE":"NO_SNAPSHOT",
+      reviewCountChange:compareReviewCounts(reputation.latest,previous),
     };
   }catch{
-    return{hostelworld:null,hostelworldStatus:"UNAVAILABLE",hostelworldReadState:"UNAVAILABLE"};
+    return{hostelworld:null,hostelworldStatus:"UNAVAILABLE",hostelworldReadState:"UNAVAILABLE",reviewCountChange:compareReviewCounts(null,null)};
   }
 }
 
