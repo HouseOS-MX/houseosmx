@@ -89,7 +89,7 @@ export function WorldGuestMap({summary,retained=false,failed=false,confirmedAt,o
 
  return <div className={styles.root} data-world-guest-map data-source-state={summary?failed||retained?"RETAINED":"CURRENT":failed?"UNAVAILABLE":"LOADING"}>
   <div className={styles.summary}>
-   <div className={styles.intro}><span className={styles.eyebrow}>CURRENT HOUSE POPULATION</span><p>The world, under one roof.</p></div>
+   <div className={styles.intro}><span className={styles.eyebrow}>CURRENT HOUSE POPULATION</span><p>The world under Apapacho’s roof.</p></div>
    <dl className={styles.totals} aria-label="House country context totals">
     <div><dt>Guests with country context</dt><dd>{summary?`${summary.representedGuests} / ${summary.totalGuests}`:"—"}</dd></div>
     <div><dt>Countries represented</dt><dd>{summary?summary.uniqueCountries:"—"}</dd></div>
