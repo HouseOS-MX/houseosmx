@@ -87,4 +87,36 @@ describe("World Guest Map canonical projection",()=>{
   for(const code of ["PR","FR","NO","TW","SG","MC"])expect(countries.find(row=>row.code===code)?.path).toMatch(/^M/);
   expect(countries.every(row=>row.anchor.every(Number.isFinite))).toBe(true);
  });
+ it("keeps five prominent represented countries annotated with actual counts and non-overlapping desktop labels",async()=>{
+  await mount();const labels=view!.root.findAll(node=>node.type==="g"&&node.props["data-callout-kind"]==="prominent");
+  expect(labels).toHaveLength(5);
+  expect(labels.map(label=>label.props["data-map-callout"])).toEqual(["GB","US","AU","DE","CA"]);
+  const boxes=labels.map(label=>label.findByType("rect").props);
+  for(const [index,box] of boxes.entries())for(const other of boxes.slice(index+1))expect(box.x+box.width<=other.x||other.x+other.width<=box.x||box.y+box.height<=other.y||other.y+other.height<=box.y).toBe(true);
+  for(const label of labels){const code=label.props["data-map-callout"],source=sample.countries.find(row=>row.code===code)!,shape=countries.find(row=>row.code===code)!;
+   expect(text(label)).toContain(source.name);expect(text(label.findByProps({"data-callout-count":true}))).toBe(String(source.count));
+   expect(label.findByType("circle").props).toMatchObject({cx:shape.anchor[0],cy:shape.anchor[1]});
+  }
+ });
+ it("keeps persistent annotations while selecting a small territory and adds no overlapping selection label",async()=>{
+  await mount();await act(async()=>country("PR").props.onFocus());
+  const persistent=view!.root.findAll(node=>node.type==="g"&&node.props["data-callout-kind"]==="prominent");expect(persistent).toHaveLength(5);
+  const labels=view!.root.findAll(node=>node.type==="g"&&node.props["data-map-callout"]!==undefined);
+  expect(labels).toHaveLength(6);expect(labels.find(label=>label.props["data-map-callout"]==="PR")).toBeTruthy();
+  const boxes=labels.map(label=>label.findByType("rect").props);
+  for(const [index,box] of boxes.entries())for(const other of boxes.slice(index+1))expect(box.x+box.width<=other.x||other.x+other.width<=box.x||box.y+box.height<=other.y||other.y+other.height<=box.y).toBe(true);
+ });
+ it("reselects prominent annotations from changed canonical counts without fabricating countries",async()=>{
+  await mount();const summary={countries:[{code:"JP",name:"Japan",count:4},{code:"PR",name:"Puerto Rico",count:1}],representedGuests:5,totalGuests:5,uniqueCountries:2,unknownGuests:0};
+  await act(async()=>view!.update(<WorldGuestMap summary={summary} onViewGaps={()=>{}}/>));
+  const labels=view!.root.findAll(node=>node.type==="g"&&node.props["data-callout-kind"]==="prominent");
+  expect(labels.map(label=>label.props["data-map-callout"])).toEqual(["JP","PR"]);
+  expect(text(labels[0].findByProps({"data-callout-count":true}))).toBe("4");expect(text(labels[1].findByProps({"data-callout-count":true}))).toBe("1");
+ });
+ it("keeps clustered European desktop callout boxes separated",async()=>{
+  await mount({summary:{countries:["GB","DE","FR","NL","BE","AT"].map((code,index)=>({code,name:code,count:6-index})),representedGuests:21,totalGuests:21,uniqueCountries:6,unknownGuests:0}});
+  const boxes=view!.root.findAll(node=>node.type==="g"&&node.props["data-callout-kind"]==="prominent").map(label=>label.findByType("rect").props);
+  expect(boxes.length).toBeGreaterThanOrEqual(4);
+  for(const [index,box] of boxes.entries())for(const other of boxes.slice(index+1))expect(box.x+box.width<=other.x||other.x+other.width<=box.x||box.y+box.height<=other.y||other.y+other.height<=box.y).toBe(true);
+ });
 });
