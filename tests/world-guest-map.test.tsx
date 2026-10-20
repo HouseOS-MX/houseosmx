@@ -75,6 +75,21 @@ describe("World Guest Map canonical projection",()=>{
   expect(marker.props.cy).toBeGreaterThan(160);expect(marker.props.cy).toBeLessThan(175);
   await act(async()=>marker.props.onMouseEnter());expect(country("PR").props["aria-pressed"]).toBe(true);
  });
+ it("keeps small and large countries dotted and synchronized through keyboard and pointer selection",async()=>{
+  await mount();const patterns=view!.root.findAllByType("pattern").map(pattern=>pattern.props.id);
+  for(const code of ["GB","PR","US"]){
+   const fill=country(code).props.fill;
+   await act(async()=>country(code).props.onFocus());
+   await act(async()=>country(code).props.onKeyDown({key:" ",preventDefault:()=>{}}));
+   expect(country(code).props["aria-pressed"]).toBe(true);expect(country(code).props.fill).toBe(fill);
+   expect(countryRows().filter(row=>row.props["aria-pressed"])).toHaveLength(1);
+   expect(countryRows().find(row=>row.props["data-country-row"]===code)!.props["aria-pressed"]).toBe(true);
+   await act(async()=>countryRows().find(row=>row.props["data-country-row"]===code)!.props.onClick());
+   expect(country(code).props["aria-pressed"]).toBe(true);
+  }
+  expect(view!.root.findAllByType("pattern").map(pattern=>pattern.props.id)).toEqual(patterns);
+  expect(view!.root.findAll(node=>node.type==="g"&&node.props["data-callout-kind"]==="country")).toHaveLength(21);
+ });
  it("keeps unmatched source countries in the ranked text without inventing coordinates or changing unresolved totals",async()=>{
   const summary={countries:[{code:null,name:"Source context without ISO code",count:2}],representedGuests:2,totalGuests:3,uniqueCountries:1,unknownGuests:1};
   await mount({summary});expect(countryRows()).toHaveLength(1);expect(text(view!.toJSON())).toContain("Map location unavailable");
