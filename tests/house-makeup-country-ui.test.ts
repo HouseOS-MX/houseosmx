@@ -54,6 +54,7 @@ describe("One operational country context",()=>{
   await mount(OverviewPage);
   const sections=view!.root.findAllByType("section"),map=countryCard(),weekly=sections[sections.indexOf(map)+1];
   expect(view!.root.findAllByProps({"data-world-guest-map":true})).toHaveLength(1);
+  expect(text(map)).toContain("The world under our roof.");
   expect(view!.root.findAllByType("h3").filter(heading=>text(heading)==="House makeup · countries represented")).toHaveLength(1);
   expect(weekly.props["data-weekly-revenue-performance"]).toBe("ON_PACE");
   for(const value of ["Weekly Revenue Performance","Overall","Completed service days","3","BED","BAR","Canonical completed dates","Today live / provisional","MX$321","MX$123"])expect(text(weekly)).toContain(value);

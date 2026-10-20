@@ -20,6 +20,8 @@ describe("Nationality shared released map integration",()=>{
  it("uses exactly the shared component and unchanged canonical totals, with detail secondary",async()=>{
   const report=snapshot(),before=JSON.stringify(report);await mount(report);
   const maps=view!.root.findAllByType(WorldGuestMap);expect(maps).toHaveLength(1);
+  expect(text(view!.toJSON())).toContain("The world under our roof.");
+  expect(text(view!.toJSON())).not.toContain("The world, under one roof.");
   expect(maps[0].props.summary).toEqual(sample);
   expect(view!.root.findAllByType("dd").map(text)).toEqual(["81 / 89","21","8"]);
   expect(view!.root.findAllByProps({"data-map-callout": "PR"})).toHaveLength(1);
