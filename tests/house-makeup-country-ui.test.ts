@@ -5,7 +5,7 @@ import {COUNTRY_CONTEXT_GAPS_OPEN,COUNTRY_CONTEXT_CONFIRMED} from "@/domain/coun
 import OverviewPage from "@/app/operations/overview/page";
 import GuestIntelligencePage from "@/app/operations/guest-intelligence/page";
 import {DailyBriefNarrative} from "@/components/DailyBriefNarrative";
-import {NationalityReportBody,NationalityReportHero} from "@/components/NationalityReport";
+import {NationalityReportBody} from "@/components/NationalityReport";
 import {buildNationalityReport} from "@/server/nationality-report";
 import {canonicalNationality} from "./helpers/nationality-report-fixture";
 import {resolveNationalityRow,resolveResidenceCountryRow,summarizeGuestCountriesRepresented} from "@/server/cloudbeds-nationalities";
@@ -54,6 +54,7 @@ describe("One operational country context",()=>{
   await mount(OverviewPage);
   const sections=view!.root.findAllByType("section"),map=countryCard(),weekly=sections[sections.indexOf(map)+1];
   expect(view!.root.findAllByProps({"data-world-guest-map":true})).toHaveLength(1);
+  expect(text(map)).toContain("The world under our roof.");
   expect(view!.root.findAllByType("h3").filter(heading=>text(heading)==="House makeup · countries represented")).toHaveLength(1);
   expect(weekly.props["data-weekly-revenue-performance"]).toBe("ON_PACE");
   for(const value of ["Weekly Revenue Performance","Overall","Completed service days","3","BED","BAR","Canonical completed dates","Today live / provisional","MX$321","MX$123"])expect(text(weekly)).toContain(value);
@@ -85,11 +86,11 @@ describe("One operational country context",()=>{
   const overview=countryCard(),overviewCounts=overview.findAll(node=>node.type==="b"&&node.props["data-country-count"]!==undefined).map(node=>text(node));
   expect(text(overview)).toContain(`${report.summary.representedGuests} / ${report.summary.totalGuests} guests represented · ${report.summary.uniqueCountries} countries · ${report.summary.unresolvedGuests} unresolved`);
   for(const row of report.countries)expect(text(overview)).toContain(row.name);
-  await act(async()=>{view!.unmount();view=create(createElement("div",null,createElement(NationalityReportHero,{report}),createElement(NationalityReportBody,{report,loading:false,error:"",operatingDate:source.data.date})))});
+  await act(async()=>{view!.unmount();view=create(createElement("div",null,createElement(NationalityReportBody,{report,loading:false,error:"",operatingDate:source.data.date})))});
   const reportRows=view!.root.findByType("tbody").findAllByType("tr");
   expect(reportRows.slice(0,report.countries.length).map(row=>text(row.findAllByType("td")[1]))).toEqual(overviewCounts);
-  const hero=view!.root.find(node=>node.props["data-nationality-summary"]);
-  expect(hero.findAllByType("b").map(node=>text(node))).toEqual(["11","9","2","81.8%","8"]);
+  const map=view!.root.findByProps({"data-world-guest-map":true});
+  expect(map.findAllByType("dd").map(node=>text(node))).toEqual(["9 / 11","8","2"]);
  });
  it("renders one Overview section, all country counts and unresolved without separate populations",async()=>{
   const output=await mount(OverviewPage);
