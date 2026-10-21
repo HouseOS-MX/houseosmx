@@ -21,7 +21,7 @@ export function ScheduleResponsibilitySetup({department, weekStart, today, canMa
   const edit = (prior?: ScheduleResponsibilityDefinition, oneDay = false, deactivate = false) => {
     const effective = oneDay ? prior?.effectiveFrom ?? (weekStart > today ? weekStart : today) : [weekStart, earliestResponsibilityWeek(runtime.state, prior?.responsibilityId)].sort().at(-1)!;
     setError(""); setOpen(true); setForm({responsibilityId: prior?.responsibilityId, expectedRevision: prior?.revision,
-      department, name: prior?.slot.name ?? "", start: prior?.slot.start ?? "", end: prior?.slot.end ?? "",
+      department, name: prior?.slot.name ?? "", start: prior?.slot.start ?? "", end: prior?.slot.end ?? "", headcount:prior?.slot.headcount ?? 1,
       weekdays: prior?.slot.weekdays ?? [0,1,2,3,4,5,6], effectiveFrom: effective, oneDay, active: !deactivate});
   };
   const save = async () => {
@@ -57,8 +57,10 @@ export function ScheduleResponsibilitySetup({department, weekStart, today, canMa
         <label>Responsibility name<input required maxLength={120} aria-label="Responsibility name" value={form.name} disabled={!ready || !form.active} onChange={event => setForm({...form,name:event.target.value})}/></label>
         <label>Start time<input required type="time" aria-label="Responsibility start" value={form.start} disabled={!ready || !form.active} onChange={event => setForm({...form,start:event.target.value})}/></label>
         <label>End time<input required type="time" aria-label="Responsibility end" value={form.end} disabled={!ready || !form.active} onChange={event => setForm({...form,end:event.target.value})}/></label>
+        {department==="Bar"&&<label>Positions<input required type="number" min={1} max={Math.max(2,definitions.find(row=>row.responsibilityId===form.responsibilityId)?.slot.headcount??1)} step={1} aria-label="Responsibility positions" value={form.headcount??1} disabled={!ready||!form.active} onChange={event=>setForm({...form,headcount:Number(event.target.value)})}/></label>}
         <label>{form.oneDay ? "Date" : "Effective from"}<input required type="date" aria-label="Responsibility effective from" min={form.oneDay ? today : minimum} value={form.effectiveFrom} disabled={!ready || form.oneDay && !!form.responsibilityId} onChange={event => setForm({...form,effectiveFrom:event.target.value})}/></label>
       </div>
+      {department==="Bar"&&<p>Use one or two positions for shared coverage. Assign people separately. An end time earlier than the start finishes the next day.</p>}
       {!form.oneDay && <fieldset><legend>Days it applies</legend>{days.map(([day,label]) => <label key={day}><input type="checkbox" checked={form.weekdays.includes(day)} disabled={!ready || !form.active} onChange={event => setForm({...form,weekdays:event.target.checked ? [...form.weekdays,day] : form.weekdays.filter(value => value !== day)})}/>{label}</label>)}</fieldset>}
       <p>{form.oneDay ? "This date only. It does not change recurring responsibilities." : `Choose a Monday on or after ${minimum}. Earlier and already scheduled weeks stay unchanged.`}</p>
       {error && <p role="alert">Not saved · {error}</p>}

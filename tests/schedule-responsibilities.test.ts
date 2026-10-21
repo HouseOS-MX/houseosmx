@@ -19,6 +19,19 @@ it.each(["FD-STAFF-AM","FD-VOLUNTEER-AM","FD-STAFF-PM","FD-VOLUNTEER-PM"])("perm
 it("persists background definition and assignment in the same canonical document",()=>{const before=seed(),saved=assign(before),reloaded=JSON.parse(JSON.stringify(saved)) as ToolsState;expect(denied(before,saved,profile(["SHIFT_EDIT","SHIFT_CREATE","SHIFT_ASSIGN"]))).toBeNull();expect(responsibilityAssignments(reloaded,operatingWeek(reloaded,week),operatingResponsibilities[0],week)[0].id).toBe(saved.scheduleAssignments[0].id);expect(ensureOperatingWeek(reloaded,week)).toBe(reloaded);});
 it("replacement keeps the canonical ID; removal returns the same responsibility to OPEN",()=>{const saved=assign(),id=saved.scheduleAssignments[0].id,replaced=assign(saved,"FD-STAFF-AM","two",week,id);expect(replaced.scheduleAssignments).toHaveLength(1);expect(replaced.scheduleAssignments[0]).toMatchObject({id,personId:"two"});expect(denied(saved,replaced)).toBeNull();const removed=scheduleEditedState(replaced,[],new Set([week]));expect(denied(replaced,removed)).toBeNull();expect(responsibilityAssignments(removed,operatingWeek(removed,week),operatingResponsibilities[0],week)).toEqual([]);});
 it("rejects a duplicate position even for another person",()=>expect(()=>assign(assign(),"FD-STAFF-AM","two")).toThrow(/already/));
+it("C-SUP-02A retains two distinct canonical seats for existing multi-person Bar coverage",()=>{
+ const initial=seed();
+ initial.scheduleResponsibilityDefinitions=[{id:"RSP-BAR-SUPPORT@1",responsibilityId:"RSP-BAR-SUPPORT",propertyId:property,revision:1,effectiveFrom:week,oneDay:false,active:true,slot:{id:"RSP-BAR-SUPPORT",name:"Bar volunteer coverage",department:"Bar",start:"19:00",end:"00:00",weekdays:[0,1,2,3,4,5,6],headcount:2,eligibleFunctions:["Bar"],required:false,severity:"INFORM",order:4,archived:false}}];
+ const first=assignResponsibility(initial,week,"RSP-BAR-SUPPORT",week,"bar",()=>"bar-first");
+ const second=assignResponsibility(first,week,"RSP-BAR-SUPPORT",week,"two",()=>"bar-second");
+ expect(denied(first,second)).toBeNull();
+ expect(second.scheduleAssignments.map(row=>row.templateSeat)).toEqual([0,1]);
+ expect(()=>assignResponsibility(second,week,"RSP-BAR-SUPPORT",week,"two",()=>"bar-third")).toThrow(/already/);
+ const removed=scheduleEditedState(second,second.scheduleAssignments.filter(row=>row.id!=="bar-first"),new Set([week]));
+ const refilled=assignResponsibility(removed,week,"RSP-BAR-SUPPORT",week,"bar",()=>"bar-refilled");
+ expect(denied(removed,refilled)).toBeNull();
+ expect(refilled.scheduleAssignments.map(row=>row.templateSeat)).toEqual([1,0]);
+});
 it.each(["bar","inactive"])("rejects established eligibility conflict %s",person=>expect(()=>assign(seed(),"FD-STAFF-AM",person)).toThrow(/eligible/));
 it("shows ineligible reasons, but no invented type requirement",()=>{expect(responsibilityEligibility(seed(),operatingResponsibilities[1],week,"11:00","16:00",people[0])).toBeNull();expect(responsibilityEligibility(seed(),operatingResponsibilities[0],week,"07:00","14:00",people[2])).toMatch(/Front Desk/);});
 it("rejects cross-responsibility and cross-midnight overlaps atomically",()=>{const saved=assign();expect(()=>assign(saved,"FD-VOLUNTEER-AM")).toThrow(/overlaps/);expect(saved.scheduleAssignments).toHaveLength(1);const overnight=appendScheduleAssignments(seed(),[{date:"2026-09-27",function:"Front Desk",position:"Night coverage",person:"One",personId:"one",start:"22:00",end:"08:00",location:"Apapacho",status:"DRAFT"}],()=>"night");expect(()=>assign(overnight)).toThrow(/overlaps/);});

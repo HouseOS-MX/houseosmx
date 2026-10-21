@@ -85,7 +85,11 @@ export function assignResponsibility(state: ToolsState, weekStart: string, slotI
   const previous = rowId ? rows.find(row => row.id === rowId) : undefined;
   if (rowId && !previous) throw new Error("Assignment changed. Refresh before replacing it.");
   if (!previous && rows.length >= slot.headcount) throw new Error("This responsibility already has its required person. Replace or remove that assignment.");
-  const canonical = {...templateSlotAssignment(next, snapshot.id, slot.id, date, previous?.templateSeat ?? 0, personId), id: previous?.id ?? nextId()};
+  const occupied = new Set(rows.map((row,index) => row.templateSeat ?? index));
+  const seat = previous ? previous.templateSeat ?? rows.findIndex(row => row.id === previous.id)
+    : Array.from({length:slot.headcount},(_,index) => index).find(index => !occupied.has(index));
+  if (seat === undefined) throw new Error("This responsibility already has its required people.");
+  const canonical = {...templateSlotAssignment(next, snapshot.id, slot.id, date, seat, personId), id: previous?.id ?? nextId()};
   const issues = validateScheduleCandidate(next.scheduleAssignments, next.people, weekStart, canonical);
   if (issues.length) throw new Error(issues.map(issue => issue.message).join("\n"));
   return draftOperatingWeek({...next, scheduleAssignments: previous

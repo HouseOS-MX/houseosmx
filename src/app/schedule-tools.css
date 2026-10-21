@@ -75,3 +75,9 @@
 .schedule-activity-item+.schedule-activity-item{border-top:1px solid #d9e2dc;margin-top:6px}
 .schedule-activity-item> b,.schedule-activity-item> small{display:block;line-height:1.5}
 .schedule-activity-item> small{font-size:11px;margin:3px 0 6px}
+.schedule-person-choice{min-width:0;max-width:100%}
+.schedule-person-choice select{width:100%;max-width:100%}
+.schedule-person-exclusions{font-size:12px;margin-top:8px;overflow-wrap:anywhere}
+.schedule-person-exclusions summary{cursor:pointer}
+.schedule-person-exclusions ul{max-height:180px;overflow:auto;padding-left:18px}
+.schedule-person-exclusions li{margin:5px 0}

@@ -21,6 +21,21 @@ const edit = (state:ToolsState, patch:Partial<ResponsibilityInput>={}) => {
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date("2026-10-01T18:00:00Z"));});
 afterEach(()=>vi.useRealTimers());
 
+it('C-SUP-02A saves an existing governed position count without introducing mandatory coverage',()=>{
+ const before=seed(),request={...input(),headcount:2};
+ const saved=saveResponsibilityDefinition(before,request,()=> 'RSP-two-positions');
+ expect(latestResponsibilities(saved).find(row=>row.responsibilityId==='RSP-two-positions')?.slot).toMatchObject({headcount:2,required:false,severity:'INFORM'});
+ expect(denied(before,saved,profile(['SCHEDULE_TEMPLATE_MANAGE']))).toBeNull();
+ expect(saved.scheduleAssignments).toEqual(before.scheduleAssignments);
+});
+it.each([0,3,1.5])('C-SUP-02A rejects an invalid new Bar position count %s',headcount=>expect(()=>add(seed(),{headcount})).toThrow(/one or two/));
+it('C-SUP-02A leaves non-Bar position policy and configuration authority unchanged',()=>{
+ expect(()=>add(seed(),{department:'Front Desk',headcount:2})).toThrow(/Other departments/);
+ const before=seed(),saved=add(before,{headcount:2});
+ expect(denied(before,saved,profile(['SHIFT_EDIT','SHIFT_CREATE','SHIFT_ASSIGN']))).toMatch(/SCHEDULE_TEMPLATE_MANAGE/);
+ const reloaded=JSON.parse(JSON.stringify(saved));expect(latestResponsibilities(reloaded).find(row=>row.responsibilityId==='RSP-test')?.slot.headcount).toBe(2);
+});
+
 it.each(scheduleFunctions)("creates %s through the common engine, with OPEN on applicable days and no other invented policy",department=>{
   const before=seed(), saved=add(before,{department}), reloaded=JSON.parse(JSON.stringify(saved)), snapshot=operatingWeek(reloaded,week),slot=snapshot.slots.at(-1)!;
   expect(denied(before,saved,profile(["SCHEDULE_TEMPLATE_MANAGE"]))).toBeNull();
@@ -98,7 +113,7 @@ it("property authority cannot transfer a definition or cross property boundaries
 });
 it.each(["headcount","eligibleFunctions","severity","order","eligibleStaffType","extra"])("minimal setup cannot forge additional policy field %s",field=>{
   const next=add();(next.scheduleResponsibilityDefinitions![0].slot as any)[field]=field==="headcount"?3:field==="eligibleFunctions"?["Front Desk"]:field==="severity"?"BLOCK":field==="order"?0:field==="eligibleStaffType"?"VOLUNTEER":"forged";
-  expect(denied(seed(),next)).toMatch(/canonical/);
+  expect(denied(seed(),next)).toMatch(field==="headcount"?/one or two/:/canonical/);
 });
 it("configuration Save cannot bundle assignments, People or publication changes",()=>{
   for(const field of ["scheduleAssignments","people","schedulePublications"]){const next=add();(next as any)[field]=field==="schedulePublications"?{[week]:{status:"PUBLISHED"}}:[];
