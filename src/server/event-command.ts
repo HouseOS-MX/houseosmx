@@ -22,6 +22,7 @@ export async function getEventCommand(eventId:string){
   const marketing=(tools.marketingItems||[]).filter(row=>row.eventId===eventId);
   const approvedActions=plan?approvedEventActions({standards:tools.standards||[]},plan):[];
   return{
+    revision:doc!.revision,
     event,
     plan,
     nightBarRevenue:await nightBarRevenuePromise,

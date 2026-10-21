@@ -21,10 +21,10 @@ import type {OperationalEvent} from "@/server/binding-store";
 
 import {canAccessProductionPath} from '@/config/access/production-route-permissions';
 
-type Payload={ok:true;nightBarRevenue:EventNightBarRevenue;event:CalendarEvent;plan:EventPlan|null;canEditDebrief:boolean;canExecuteAssignedActions?:boolean;debriefPeople:RosterPerson[];approvedActions:EventDepartmentWork[];requirements:Requirement[]|null;requirementsState:"AVAILABLE"|"UNAVAILABLE";marketing:MarketingItem[];history:OperationalEvent[];planPublished:boolean;requirementCounts:{open:number;critical:number;high:number;waitingVerification:number}|null};
+type Payload={ok:true;revision:number;nightBarRevenue:EventNightBarRevenue;event:CalendarEvent;plan:EventPlan|null;canEditDebrief:boolean;canExecuteAssignedActions?:boolean;debriefPeople:RosterPerson[];approvedActions:EventDepartmentWork[];requirements:Requirement[]|null;requirementsState:"AVAILABLE"|"UNAVAILABLE";marketing:MarketingItem[];history:OperationalEvent[];planPublished:boolean;requirementCounts:{open:number;critical:number;high:number;waitingVerification:number}|null};
 const block=(title:string,items:string[])=><section className="card"><div className="cardhead"><h3>{title}</h3><span>{items.length}</span></div>{items.length?<div className="rows">{items.map(item=><div className="row" key={item}><div><b>{item}</b></div></div>)}</div>:<p className="policy">Nothing has been published for this section.</p>}</section>;
 
-function CommandResults({event,plan,nightBarRevenue,canEditDebrief,people,onSaved}:{event:CalendarEvent;plan:EventPlan;nightBarRevenue?:EventNightBarRevenue;canEditDebrief:boolean;people:RosterPerson[];onSaved:(plan:EventPlan)=>void}){
+function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,people,onSaved}:{event:CalendarEvent;plan:EventPlan;revision:number;nightBarRevenue?:EventNightBarRevenue;canEditDebrief:boolean;people:RosterPerson[];onSaved:(plan:EventPlan,revision:number)=>void}){
  const {state,refreshToolsConfirmed}=useToolsRuntime(),{profile,user}=useAccessSession();
  const canEdit=Boolean(profile&&hasPermission(profile,'EVENT_EDIT')&&(plan.status!=='PUBLISHED'||hasPermission(profile,'EVENT_PUBLISH')));
  // The occurrence readback is authoritative; the broader Tools cache can lag it.
@@ -54,16 +54,16 @@ function CommandResults({event,plan,nightBarRevenue,canEditDebrief,people,onSave
  const priorLearning=canEdit?previousOccurrenceLearning(state,event):null;
  const compareLatest=async()=>{
   const response=await fetch(`/api/events/${encodeURIComponent(event.id)}/command`,{cache:'no-store'}),latest=await response.json();
-  if(!response.ok||!latest.ok||latest.event?.id!==event.id||latest.plan?.eventId!==event.id||latest.plan?.id!==plan.id)throw Error('Latest saved results could not be read. Your draft is retained; retry comparison when available.');
+  if(!response.ok||!latest.ok||latest.event?.id!==event.id||latest.plan?.eventId!==event.id||latest.plan?.id!==plan.id||!Number.isSafeInteger(latest.revision)||latest.revision<revision)throw Error('Latest saved results could not be read. Your draft is retained; retry comparison when available.');
   if(latest.event.briefArchive||latest.event.status==='ARCHIVED'||latest.plan.status==='ARCHIVED')throw Error('This occurrence is archived. Your draft is retained; saving remains unavailable.');
   if(!mounted.current)return;
-  setEditor(current=>reviewEventResultsDraft(current,latest.plan));onSaved(latest.plan);
+  setEditor(current=>reviewEventResultsDraft(current,latest.plan));onSaved(latest.plan,latest.revision);
   setNotice('Latest saved results loaded. Your edits are retained and separate fields are combined. Review any choices below, then Save again. Nothing was saved by this comparison.');
  };
  const review=async()=>{if(inFlight.current)return;inFlight.current=true;setSaving(true);try{await compareLatest()}catch(reason){if(mounted.current)setError(reason instanceof Error?reason.message:'Comparison unavailable. Your draft is retained.')}finally{inFlight.current=false;if(mounted.current)setSaving(false)}};
  const save=async()=>{if(inFlight.current||editor.conflict)return;inFlight.current=true;const submitted=draft,version=editVersion.current;setSaving(true);setNotice('');setError('');let accepted=false;try{
   if(submitted.eventId!==event.id||editor.baseline.eventId!==event.id||submitted.id!==plan.id)throw Error('Occurrence changed. Reopen the selected date before saving. Your entries remain in this tab.');
-  let saved:EventPlan,warning='';
+  let saved:EventPlan,savedRevision:number,warning='';
   {
    const results=eventResultsSnapshot(draft);
    if(nightBarRevenue?.state==='VERIFIED_SOURCE')results.performance=eventNightPerformance(draft.performance||{},nightBarRevenue);
@@ -73,15 +73,16 @@ function CommandResults({event,plan,nightBarRevenue,canEditDebrief,people,onSave
    if(!response.ok||!result.ok||!result.plan)throw new Error(result.error||'Results or debrief were not saved.');
    saved=result.plan;accepted=true;warning=result.auditWarning||'';
    if(saved.eventId!==event.id||saved.id!==plan.id)throw Error('The save response identifies a different occurrence.');
+   if(!Number.isSafeInteger(result.revision))throw Error('The saved occurrence revision could not be confirmed.');
    const readback=await fetch(`/api/events/${encodeURIComponent(event.id)}/command`,{cache:'no-store'});
    const confirmed=await readback.json();
-   if(!readback.ok||!confirmed.ok||confirmed.event?.id!==event.id||confirmed.plan?.eventId!==event.id||confirmed.plan?.id!==saved.id)throw Error('Canonical occurrence readback is unavailable.');
+   if(!readback.ok||!confirmed.ok||confirmed.event?.id!==event.id||confirmed.plan?.eventId!==event.id||confirmed.plan?.id!==saved.id||!Number.isSafeInteger(confirmed.revision)||confirmed.revision<result.revision)throw Error('Canonical occurrence readback is unavailable.');
    if(!sameEventResults(canEdit?eventResultsSnapshot(saved):saved.debrief,canEdit?eventResultsSnapshot(confirmed.plan):confirmed.plan.debrief))throw Error('Canonical results changed before confirmation. Review the latest saved results before retrying.');
-   saved=confirmed.plan;
+   saved=confirmed.plan;savedRevision=confirmed.revision;
    if(canEdit)try{await refreshToolsConfirmed()}catch{warning+=' Results persisted, but the shared view could not refresh. Reload before further editing.';}
   }
   if(!mounted.current)return;
-  setEditor(current=>acknowledgeEventResultsSave(current,submitted,saved));onSaved(saved);
+  setEditor(current=>acknowledgeEventResultsSave(current,submitted,saved));onSaved(saved,savedRevision);
   setNotice(`${canEdit?'Results':'Debrief'} saved. Canonical readback confirmed for ${event.date}.${version!==editVersion.current?' Newer edits remain unsaved in this form.':''}${warning?` ${warning}`:''}`);
  }catch(reason){if(mounted.current)setError(`${accepted?'Save accepted, but persistence confirmation is incomplete. Your entries remain in this tab. ':''}${reason instanceof Error?reason.message:'Debrief was not saved.'}`);}finally{inFlight.current=false;if(mounted.current)setSaving(false)}};
  return <div style={{gridColumn:'1 / -1'}}>
@@ -109,7 +110,7 @@ export default function EventCommandPage(){
   const id=params.id,controller=new AbortController();let active=true;setData(null);setError('');
   void fetch(`/api/events/${encodeURIComponent(id)}/command`,{cache:'no-store',signal:controller.signal}).then(async response=>{
    const json=await response.json();if(!active)return;
-   if(!response.ok||!json.ok)throw Error(json.error||'Event Command unavailable');
+   if(!response.ok||!json.ok||!Number.isSafeInteger(json.revision))throw Error(json.error||'Event Command canonical revision unavailable');
    if(json.event?.id!==id||json.plan&&json.plan.eventId!==id)throw Error('The response does not match the selected occurrence. Reopen the selected date.');
    setData(json);setError('');
   }).catch(err=>{if(active)setError(err instanceof Error?err.message:'Event Command unavailable')});
@@ -117,11 +118,13 @@ export default function EventCommandPage(){
  },[params.id]);
  const selected=data?.event.id===params.id&&(!data.plan||data.plan.eventId===params.id)?data:null;
  const event=selected?.event,plan=selected?.plan;
- const acceptSaved=(saved:EventPlan)=>setData(current=>current?.event.id===params.id&&saved.eventId===params.id&&current.plan?.id===saved.id?{...current,plan:saved}:current);
+ // Results and execution requests can finish out of order. Older receipts must
+ // never replace a newer canonical occurrence on screen.
+ const acceptSaved=(saved:EventPlan,revision:number)=>setData(current=>current?.event.id===params.id&&saved.eventId===params.id&&current.plan?.id===saved.id&&Number.isSafeInteger(revision)&&revision>=current.revision?{...current,plan:saved,revision}:current);
  return <div className="page"><PageHeader eyebrow="Operations · Event Command" title={event?.title||"Event Command"} right={event?<>{event.date} · {event.start}–{event.end}<br/>{event.location}</>:"READING PUBLISHED EVENT STATE"}/>{error&&<section className="card"><p className="policy">{error}</p></section>}{event&&data&&<div className="grid">
   <section className="card"><div className="cardhead"><h3>Event instance</h3><span>{event.status.replaceAll("_"," ")}</span></div><div className="rows"><div className="row"><div><b>Owner</b><p>{event.owner||"Not assigned"}</p></div></div><div className="row"><div><b>Guest promise</b><p>{event.promise||"No guest-facing promise recorded."}</p></div></div><div className="row"><div><b>Plan</b><p>{plan?`${plan.status.replaceAll("_"," ")} · ${plan.intention||"No intention recorded"}`:"No Event Plan linked to this event instance."}</p></div>{canAccessProductionPath(profile,'/tools/events')&&<Link className="btn" href={"/tools/events?event="+encodeURIComponent(event.id)}>Open Event Builder</Link>}</div></div></section>
   <section className="card"><div className="cardhead"><h3>Requirement state</h3><span>{data.requirementCounts?`${data.requirementCounts.open} OPEN`:"UNAVAILABLE"}</span></div><div className="consequence-grid"><div className="consequence"><span>Critical</span><b>{data.requirementCounts?.critical??"Unknown"}</b></div><div className="consequence"><span>High</span><b>{data.requirementCounts?.high??"Unknown"}</b></div><div className="consequence"><span>Waiting verification</span><b>{data.requirementCounts?.waitingVerification??"Unknown"}</b></div></div>{data.requirementsState==="UNAVAILABLE"&&<p role="status">Requirements source unavailable. Current readiness is unconfirmed; the saved event plan below is still available.</p>}<p className="policy">This Command does not invent event-readiness criteria. Requirements appear only from source truth and published Standards.</p></section>
-  {plan&&<><div style={{gridColumn:"1 / -1"}}><EventBriefContext plan={plan}/></div><div style={{gridColumn:"1 / -1"}}><EventCommandBrief plan={plan}/></div><EventCommandExecution key={event.id} event={event} plan={plan} approvedActions={data.approvedActions} canExecuteAssignedActions={data.canExecuteAssignedActions} onSaved={acceptSaved}/><CommandResults key={event.id} event={event} plan={plan} nightBarRevenue={data.nightBarRevenue} canEditDebrief={data.canEditDebrief} people={data.debriefPeople} onSaved={acceptSaved}/></>}
+  {plan&&<><div style={{gridColumn:"1 / -1"}}><EventBriefContext plan={plan}/></div><div style={{gridColumn:"1 / -1"}}><EventCommandBrief plan={plan}/></div><EventCommandExecution key={event.id} event={event} plan={plan} revision={data.revision} approvedActions={data.approvedActions} canExecuteAssignedActions={data.canExecuteAssignedActions} onSaved={acceptSaved}/><CommandResults key={event.id} event={event} plan={plan} revision={data.revision} nightBarRevenue={data.nightBarRevenue} canEditDebrief={data.canEditDebrief} people={data.debriefPeople} onSaved={acceptSaved}/></>}
   {block("Close conditions",plan?.closeConditions||[])}{block("Content capture",plan?.contentCapture||[])}
   <section className="card"><div className="cardhead"><h3>Live Requirements</h3><span>{data.requirements?.length??"UNAVAILABLE"}</span></div>{data.requirements===null?<p className="policy">Live Requirements could not be refreshed. No zero count or readiness is inferred.</p>:data.requirements.length?<div className="rows">{data.requirements.map(requirement=><div className="row" key={requirement.id}><div><b>{requirement.observation}</b><p>{requirement.requiredOutcome}</p><small>{requirement.status} · {requirement.assignedPersonId||requirement.ownerFunction} · {requirement.deadline||"no automatic deadline"}</small></div><Link className="btn" href={`/operations/requirements/${encodeURIComponent(requirement.id)}`}>Open</Link></div>)}</div>:<p className="policy">No active Requirement is bound to this event. If the Event Plan is published but no executable Event Standard exists, House OS will not fabricate work.</p>}</section>
   <section className="card"><div className="cardhead"><h3>Marketing linkage</h3><span>{data.marketing.length}</span></div>{data.marketing.length?<div className="rows">{data.marketing.map(item=><div className="row" key={item.id}><div><b>{item.title}</b><p>{item.stage} · {item.owner} · {item.due}</p><small>{item.operationalPromise?`Promise: ${item.operationalPromise} · ${item.promiseStatus}`:"No operational promise attached"}</small></div></div>)}</div>:<p className="policy">No marketing work is linked to this event.</p>}</section>
