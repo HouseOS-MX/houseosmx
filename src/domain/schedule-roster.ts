@@ -27,7 +27,7 @@ export function scheduleEditedState(state:ToolsState,assignments:ScheduleAssignm
  const remainsShared=new Set([...affected].filter(week=>week>=live&&state.schedulePublications?.[week]?.status==="PUBLISHED"));
  for(const week of affected)if(!remainsShared.has(week))publications[week]={weekStart:week,status:"DRAFT"};
  return {...state,scheduleStatus:remainsShared.size?state.scheduleStatus:scheduleDraftSummary(state,affected),
-  schedulePublications:publications,scheduleAssignments:assignments.map(row=>affected.has(weekStartForDate(row.date))
+  schedulePublications:publications,scheduleAssignments:assignments.map(row=>affected.has(weekStartForDate(row.date))&&!state.scheduleAssignments.some(prior=>prior.id===row.id&&JSON.stringify(prior)===JSON.stringify(row))
    ?{...row,status:remainsShared.has(weekStartForDate(row.date))?"PUBLISHED":"DRAFT"}:row)};
 }
 export const addScheduleDays=(date:string,days:number)=>{const value=new Date(`${date}T12:00:00Z`);value.setUTCDate(value.getUTCDate()+days);return isoDate(value);};
