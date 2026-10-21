@@ -15,6 +15,26 @@ const button=(label:string)=>view.root.findAllByType("button").find(node=>text(n
 const resetRow=(date:string,id=date)=>({id,date,function:'Front Desk',position:'Shift',person:'Real Worker',personId:'p1',start:'07:00',end:'14:00',location:'Apapacho',status:'PUBLISHED'});
 beforeEach(async()=>{mocks.rows=[];mocks.definitions=[];mocks.publications={};mocks.weeks=[];mocks.permissions="ALL";for(const fn of [mocks.startWeek,mocks.clearWeek,mocks.saveDefinition,mocks.assign,mocks.times,mocks.add,mocks.batch,mocks.publish,mocks.update,mocks.remove])fn.mockReset().mockResolvedValue(undefined);vi.stubGlobal('fetch',vi.fn(async()=>Response.json({events:[]})));vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);vi.useFakeTimers();vi.setSystemTime(new Date("2026-10-01T18:00:00Z"));await act(async()=>{view=create(createElement(SchedulePage))});});
 afterEach(async()=>{await act(async()=>view.unmount());vi.useRealTimers();vi.unstubAllGlobals()});
+it('C-SUP-01 makes past dates read only inside the current week while today and future stay editable',async()=>{
+ vi.setSystemTime(new Date('2026-10-20T18:00:00Z'));mocks.rows=[{...resetRow('2026-10-19'),position:'FD Staff AM'}];
+ await act(async()=>{view.unmount();view=create(createElement(SchedulePage))});
+ expect(view.root.findByProps({'aria-label':'Assign FD Staff PM 2026-10-19'}).props.disabled).toBe(true);
+ expect(view.root.findByProps({'aria-label':'Adjust FD Staff AM 2026-10-19 times'}).props.disabled).toBe(true);
+ expect(view.root.findByProps({'aria-label':'Assign FD Staff AM 2026-10-20'}).props.disabled).toBe(false);
+ expect(view.root.findByProps({'aria-label':'Assign FD Staff AM 2026-10-21'}).props.disabled).toBe(false);
+ expect(text(view.root)).toContain('Past dates are read only');expect(mocks.assign).not.toHaveBeenCalled();
+ await act(async()=>button('By person').props.onClick());await act(async()=>view.root.findAllByProps({className:'responsibility-person'})[0].props.onClick());
+ expect(text(view.root.findByProps({'aria-label':'Assignment details'}))).toContain('Historical assignment · read only');
+ expect(view.root.findByProps({'aria-label':'Assignment details'}).findAllByType('input')).toHaveLength(0);
+});
+it('C-SUP-01 clear lists selected and protected rows and explains all-department scope before confirmation',async()=>{
+ vi.setSystemTime(new Date('2026-10-20T18:00:00Z'));mocks.rows=[resetRow('2026-10-19'),resetRow('2026-10-20'),{...resetRow('2026-10-22'),function:'Bar',person:'Bar Worker'}, {...resetRow('2026-10-23'),status:'ARCHIVED'}];
+ await act(async()=>{view.unmount();view=create(createElement(SchedulePage))});await act(async()=>button('Front Desk').props.onClick());expect(button('Clear This Week').props.disabled).toBe(true);expect(text(view.root)).toContain('Select All House');await act(async()=>button('All House').props.onClick());await act(async()=>button('Clear This Week').props.onClick());
+ const dialog=view.root.findByProps({'aria-label':'Clear This Week confirmation'});
+ expect(text(dialog)).toContain('Dates eligible for removal: 2026-10-20');expect(text(dialog)).toContain('All House staffing');expect(text(dialog)).toContain('2 assignments to clear');
+ expect(text(dialog.findByProps({'aria-label':'Protected assignments'}))).toContain('2026-10-19');expect(text(dialog.findByProps({'aria-label':'Protected assignments'}))).toContain('ARCHIVED');
+ expect(dialog.findByProps({'aria-label':'Assignments to remove'}).findAllByType('li')).toHaveLength(2);expect(mocks.clearWeek).not.toHaveBeenCalled();
+});
 it('previews published reset, warns explicitly, cancels without saving and confirms into a persistent draft',async()=>{
  vi.setSystemTime(new Date('2026-10-16T18:00:00Z'));mocks.rows=[resetRow('2026-10-19'),resetRow('2026-10-20')];mocks.publications={'2026-10-19':{weekStart:'2026-10-19',status:'PUBLISHED'}};
  await act(async()=>{view.unmount();view=create(createElement(SchedulePage))});await act(async()=>button('Next →').props.onClick());

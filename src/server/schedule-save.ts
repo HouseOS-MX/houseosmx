@@ -51,7 +51,7 @@ export async function saveSchedule(input:unknown){
   for(const row of [...changedRows,...removed]){
    const prior=state.scheduleAssignments.find(p=>p.id===row.id);
    if(!scope.schedule(row as unknown as Record<string,unknown>)||prior&&!scope.schedule(prior as unknown as Record<string,unknown>))return fail(403,'Schedule write is outside the authorized department/property scope.');
-   if(weekStartForDate(row.date)<monday()||row.date<propertyToday()||row.status==='ARCHIVED')return fail(403,'Historical assignments are protected. Nothing was saved.');
+   if([row,prior].some(value=>value&&(weekStartForDate(value.date)<monday()||value.date<propertyToday()||value.status==='ARCHIVED')))return fail(403,'Historical assignments are protected. Nothing was saved.');
   }
   for(const row of changedRows){
    const prior=state.scheduleAssignments.find(p=>p.id===row.id),person=state.people.find(p=>p.id===row.personId);
