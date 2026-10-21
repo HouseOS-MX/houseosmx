@@ -1,5 +1,5 @@
 import React from "react";
-import type {AccommodationPerformance} from "@/domain/accommodation-performance";
+import {accommodationPerformanceValues,type AccommodationCategory,type AccommodationPerformance} from "@/domain/accommodation-performance";
 
 export const accommodationMoney=(value:number|null|undefined,currency:string)=>value==null?"NOT AVAILABLE":new Intl.NumberFormat("es-MX",{style:"currency",currency,minimumFractionDigits:2,maximumFractionDigits:2}).format(value);
 const money=accommodationMoney;
@@ -13,11 +13,15 @@ export function accommodationStatus(model:AccommodationPerformance){
 export function accommodationOverviewMetrics(model:AccommodationPerformance|null|undefined,date:string,currency:string,refreshFailed=false){
  const value=model?.schemaVersion===2&&model.startDate===date&&model.endDate===date?model:null,status=value?accommodationStatus(refreshFailed?{...value,freshness:"LAST_CONFIRMED"}:value):"Category report unavailable";
  const meta=`Cloudbeds filtered report · ${status} · source as of ${value?.asOf??"unconfirmed"}`;
+ const values=accommodationPerformanceValues(value);
+ const availableRevenue=(category:AccommodationCategory,amount:number|null)=>money(value?.reportId===110&&value.currency===currency&&value.freshness!=="UNAVAILABLE"&&value.asOf&&Number.isFinite(Date.parse(value.asOf))&&(value.serviceState==="OPEN"||value.serviceState==="CLOSED")&&!value.issues.some(issue=>issue.category===category&&issue.code==="FILTERED_RATE_MISMATCH")?amount:null,currency);
  return[
   {label:"Dorm occupancy",value:percent(value?.dorm.occupancyPct),meta},
   {label:"Dorm ABR",value:money(value?.dorm.abr,currency),meta:`Average Bed Rate · ${meta}`},
+  {label:"Dorm RevPAB",value:availableRevenue("DORM",values.dormRevPab),meta:`Dorm revenue / available dorm beds · ${meta}`},
   {label:"Private occupancy",value:percent(value?.private.occupancyPct),meta},
   {label:"Private ADR",value:money(value?.private.adr,currency),meta:`Average Daily Rate · ${meta}`},
+  {label:"Private RevPAR",value:availableRevenue("PRIVATE",values.privateRevpar),meta:`Private revenue / available private rooms · ${meta}`},
  ];
 }
 export function accommodationSummaryEntries(model:AccommodationPerformance|undefined,currency:string):Array<[string,string]>{
