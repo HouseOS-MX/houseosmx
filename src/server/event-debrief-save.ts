@@ -35,14 +35,14 @@ export async function saveEventDebrief(eventId:string,input:unknown,user:StoredU
    debrief.improvementOwner=owners[0].name;
   }
   const savedPlan=preserveEventCloseoutCompletion(event,{...plan,debrief});
-  if(JSON.stringify(savedPlan)===JSON.stringify(plan))return Response.json({ok:true,plan},{headers:{'cache-control':'no-store'}});
+  if(JSON.stringify(savedPlan)===JSON.stringify(plan))return Response.json({ok:true,plan,revision:doc!.revision},{headers:{'cache-control':'no-store'}});
   const result=await saveSharedDocument('tools',{...state,eventPlans:state!.eventPlans!.map(row=>row.id===plan.id?savedPlan:row)},doc!.revision,user.displayName);
   if(!result.ok)continue;
   let auditWarning:string|undefined;
   try{await appendAuditLedger({actor:user.displayName,action:'UPDATE_EVENT_DEBRIEF',scope:'tools',target:plan.id,changedKeys:['eventPlans'],source:'HOUSE_OS',beforeRevision:doc!.revision,afterRevision:result.document.revision,note:`Debrief saved for occurrence ${eventId}.`});}catch{auditWarning='Debrief saved; audit history is temporarily unavailable.';}
   const persisted=(result.document.state as ToolsState).eventPlans.find(row=>row.id===plan.id);
   if(!persisted)throw new Error('Canonical storage returned no saved Event Plan.');
-  return Response.json({ok:true,plan:persisted,auditWarning},{headers:{'cache-control':'no-store'}});
+  return Response.json({ok:true,plan:persisted,revision:result.document.revision,auditWarning},{headers:{'cache-control':'no-store'}});
  }
  return response(409,'Shared state changed while saving. Retry after refreshing; nothing was overwritten.');
 }

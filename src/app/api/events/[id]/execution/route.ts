@@ -35,7 +35,7 @@ async function patch(request:Request,{params}:{params:Promise<{id:string}>}){try
   if(!result.ok)continue;
   const persisted=(result.document.state as ToolsState).eventPlans.find(row=>row.id===plan.id);
   if(!persisted)throw new Error('Canonical storage returned no saved execution plan.');
-  return Response.json({ok:true,plan:persisted},{headers:{'cache-control':'no-store'}});
+  return Response.json({ok:true,plan:persisted,revision:result.document.revision},{headers:{'cache-control':'no-store'}});
  }
  return error(409,'Tools changed during execution save. Refresh and retry explicitly.');
 }catch(reason){return providerUnavailableResponse(reason);}}

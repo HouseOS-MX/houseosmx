@@ -48,13 +48,13 @@ describe('recurring results canonical metadata compatibility',()=>{
   next.performance!.facts!.AVERAGE_ATTENDANCE!.value=24;next.debrief!.worked='Amended synthetic learning';
   expect(eventResultsError(next)).toBeNull();
   const response=await patch(next,baseline);expect(response.status).toBe(200);
-  const saved=(await response.json()).plan as EventPlan;
+  const receipt=await response.json(),saved=receipt.plan as EventPlan;expect(receipt.revision).toBe((await read()).revision);
   expect(saved.performance!.facts!.AVERAGE_ATTENDANCE).toMatchObject({value:24,actor:manager.displayName,source:'Synthetic historical count'});
   expect((saved.performance!.facts as Record<string,unknown>).humanAttribution).toEqual({updated:historicalActor});
   expect(saved.departmentWork).toEqual(baseline.departmentWork);
   const audit=await getSharedDocument('audit-ledger');expect((audit!.state as any).entries.some((e:any)=>e.target===baseline.id&&e.action==='UPDATE_EVENT_RESULTS')).toBe(true);
   await login(owner);const fresh=await GET(new Request('https://isolated.invalid/'),context());
-  expect(fresh.status).toBe(200);expect((await fresh.json()).plan).toEqual(saved);
+  expect(fresh.status).toBe(200);const confirmed=await fresh.json();expect(confirmed.plan).toEqual(saved);expect(confirmed.revision).toBe(receipt.revision);
   const current=await read();for(const key of ['people','standards','calendarEvents','activityRecurrenceSeries'] as const)expect(current.state[key]).toEqual(before.state[key]);
   expect(current.state.eventPlans.find(p=>p.eventId===resultEventIds[0])).toEqual(before.state.eventPlans[0]);
  });

@@ -15,7 +15,7 @@ const mount=async(event=e(),plan=p(),assigned=false,onSaved=vi.fn())=>{runtime.s
 const button=(label:string)=>renderer!.root.findAllByType('button').find(b=>b.children.join('')===label)!;
 const actionArticle=(task:string)=>renderer!.root.findByProps({'aria-label':`Day Sheet action ${task}`});
 const edit=async(task:string,value:string)=>act(async()=>renderer!.root.findByProps({'aria-label':`Operational observation for ${task}`}).props.onChange({target:{value}}));
-const savedResponse=(plan:EventPlan,id:string,observation:string)=>{runtime.latest={...plan,departmentWork:plan.departmentWork!.map(a=>a.id===id?{...a,status:'DONE',observation,observedBy:'Synthetic Owner',observedAt:'2026-10-12T23:00:00Z'}:a)};return Response.json({ok:true,plan:runtime.latest})};
+const savedResponse=(plan:EventPlan,id:string,observation:string)=>{runtime.latest={...plan,departmentWork:plan.departmentWork!.map(a=>a.id===id?{...a,status:'DONE',observation,observedBy:'Synthetic Owner',observedAt:'2026-10-12T23:00:00Z'}:a)};return Response.json({ok:true,revision:1,event:e(),plan:runtime.latest})};
 beforeEach(()=>{vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('window',{setInterval,clearInterval});runtime.latest=null;runtime.profile.permissions=['EVENT_EDIT','EVENT_PUBLISH'];runtime.save.mockReset();runtime.refresh.mockReset().mockImplementation(async()=>{if(runtime.latest)runtime.state.eventPlans=[runtime.latest]})});
 afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;vi.unstubAllGlobals()});
 describe('D1 execution client boundary',()=>{

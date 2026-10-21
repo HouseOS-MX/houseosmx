@@ -78,7 +78,7 @@ export async function saveEventResults(eventId:string,input:unknown,user:StoredU
   const saved=await saveSharedDocument('tools',{...state,eventPlans:state!.eventPlans!.map(p=>p.id===plan.id?savedPlan:p)},doc!.revision,user.displayName,(before,submitted,attributed)=>preserveResultsBoundary(plan.id,before,submitted,attributed));if(!saved.ok)continue;
   const persisted=(saved.document.state as ToolsState).eventPlans.find(p=>p.id===plan.id);if(!persisted)throw Error('Canonical storage returned no saved Event Plan.');
   let auditWarning:string|undefined;try{await appendAuditLedger({actor:user.displayName,action:'UPDATE_EVENT_RESULTS',scope:'tools',target:plan.id,changedKeys:['eventPlans'],source:'HOUSE_OS',beforeRevision:doc!.revision,afterRevision:saved.document.revision,note:`Occurrence results saved for ${eventId}.`});}catch{auditWarning='Results saved; audit history is temporarily unavailable.';}
-  return Response.json({ok:true,plan:persisted,auditWarning},{headers:{'cache-control':'no-store'}});
+  return Response.json({ok:true,plan:persisted,revision:saved.document.revision,auditWarning},{headers:{'cache-control':'no-store'}});
  }
  return fail(409,'Shared state changed while saving. Your entries were not saved; refresh and retry.');
 }
