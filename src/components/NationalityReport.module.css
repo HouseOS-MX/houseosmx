@@ -1,0 +1,23 @@
+.report{min-width:0}
+.notice{border:1px solid var(--line);border-left:3px solid var(--amber);padding:10px 12px;margin:0 0 14px;font:10px/1.6 var(--mono)}
+.notice p{margin:5px 0 0}
+.details{border-top:1px solid var(--line);margin-top:20px}
+.details>summary{cursor:pointer;padding:16px 0;font:11px var(--mono)}
+.details>summary:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.table{overflow-x:auto}
+@media print{
+ :global(.tool-grid):has(>.report){display:block}
+ .report{break-inside:auto!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ .report [data-world-guest-map]{break-inside:auto}
+ .report [data-world-guest-map] aside ol{max-height:none;overflow:visible}
+ .report [data-world-guest-map]>div:has(>aside){break-inside:avoid}
+ /* An identity filter composites the existing dotted SVG once in Chromium PDF,
+    avoiding expensive pattern/clipping expansion without blurring the map. */
+ .report [data-world-guest-map] svg{min-height:0;flex:none;filter:blur(0px)}
+ .report [data-callout-kind="country"]{display:inline}
+ .report [data-callout-kind="compact"]{display:none}
+ .report [data-world-guest-map] aside button{padding:2px 3px}
+ .table{overflow:visible}
+ .table tr{break-inside:avoid}
+ .details>summary{font-weight:600}
+}
