@@ -21,6 +21,8 @@ export interface ResponsibilityInput {
   name: string;
   start: string;
   end: string;
+  /** Bar may use one or two existing canonical positions. */
+  headcount?: number;
   weekdays: number[];
   effectiveFrom: string;
   oneDay: boolean;
@@ -80,9 +82,12 @@ export function saveResponsibilityDefinition(state: ToolsState, input: Responsib
   }
   const responsibilityId = prior?.responsibilityId ?? nextId();
   if (!prior && (!/^RSP-[a-zA-Z0-9-]+$/.test(responsibilityId) || history.some(row => row.responsibilityId === responsibilityId) || !input.active)) throw new Error("Use a new active responsibility ID.");
+  const previousHeadcount = prior?.slot.headcount ?? 1, headcount = input.headcount ?? previousHeadcount;
+  if (headcount !== previousHeadcount && (input.department !== "Bar" || ![1,2].includes(headcount)))
+    throw new Error("Bar responsibilities can use one or two positions. Other departments retain their existing position count.");
   const slot: ScheduleTemplateSlot = {...(prior?.slot ?? {id: responsibilityId, department: input.department, headcount: 1,
     eligibleFunctions: [input.department], required: false, severity: "INFORM", order: Math.max(-1, ...history.map(row => row.slot.order)) + 1}),
-    name: input.name.trim(), start: input.start, end: input.end,
+    name: input.name.trim(), start: input.start, end: input.end, headcount,
     weekdays: input.oneDay ? [new Date(`${input.effectiveFrom}T12:00:00Z`).getUTCDay()] : [...input.weekdays].sort((a,b) => a-b), archived: false};
   const invalid = templateSlotError(slot); if (invalid) throw new Error(invalid);
   const revision = (prior?.revision ?? 0) + 1;

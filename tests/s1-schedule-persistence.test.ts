@@ -10,7 +10,8 @@ vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:session.token})}
 vi.mock('next/server',()=>({after:()=>{}}));
 vi.mock('@/server/house-store',async()=>{const actual=await vi.importActual<typeof import('@/server/house-store')>('@/server/house-store');return {...actual,saveSharedDocument:async(...args:Parameters<typeof actual.saveSharedDocument>)=>{if(args[0]==='tools'&&session.interleave){const action=session.interleave;session.interleave=null;await action();}return actual.saveSharedDocument(...args)}}});
 import {PUT} from '@/app/api/shared/[scope]/route';
-import {createSession,createUser,getSharedDocument,storageMode} from '@/server/house-store';
+import {createSession,createUser,getSharedDocument,listAllUsers,storageMode} from '@/server/house-store';
+import {POST as createPerson} from '@/app/api/people/route';
 import {saveSharedDocument as seed} from '@/server/house-db';
 import {setUserAccessAssignment} from '@/server/access-assignments';
 import {scheduleEditedState,weekStartForDate} from '@/domain/schedule-roster';
@@ -21,6 +22,7 @@ import {clearWeekPreview,cleanScheduleWeek,scheduleWeekSnapshot} from '@/domain/
 import {assignResponsibility,ensureOperatingWeek} from '@/domain/schedule-responsibilities';
 import {scheduleActivitiesForDate,activityScheduleAssignment} from '@/domain/schedule-activities';
 import {preserveHumanAttribution} from '@/server/human-attribution-writer';
+import {saveResponsibilityDefinition} from '@/domain/schedule-responsibility-definitions';
 let editor:StoredUser,second:StoredUser,viewer:StoredUser,initial:ToolsState;
 const property='8335835769864192',week='2026-10-26';
 const scopedPermissions=['SCHEDULE_PROPERTY_VIEW','SHIFT_CREATE','SHIFT_EDIT','SHIFT_ASSIGN','SHIFT_DELETE'] as const;
@@ -45,6 +47,36 @@ beforeAll(async()=>{
  await setUserAccessAssignment(editor.id,{permissions:'ALL',properties:[property]},'Synthetic fixture');await setUserAccessAssignment(second.id,{permissions:[...scopedPermissions],properties:[property]},'Synthetic fixture');await setUserAccessAssignment(viewer.id,{permissions:['SCHEDULE_PROPERTY_VIEW'],properties:[property]},'Synthetic fixture');
 });
 beforeEach(async()=>{const d=await read();seed('tools',initial,d.revision,'Synthetic fixture');session.interleave=null;await setUserAccessAssignment(editor.id,{permissions:'ALL',properties:[property]},'Synthetic fixture');await signIn(editor)});
+it('C-SUP-02A creates scheduling-only Front Desk people and persists assignments for both managers',async()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-21T18:00:00Z'));
+ try{
+  await recoveredOctoberWeek();const users=await listAllUsers(),ids:string[]=[];
+  for(const name of ['Synthetic New Front Desk One','Synthetic New Front Desk Two']){
+   const response=await createPerson(new Request('https://isolated.invalid/api/people',{method:'POST',body:JSON.stringify({action:'CREATE',person:{name,active:true,primaryFunction:'Front Desk',functions:['Front Desk'],staffType:'STAFF'}})}));
+   expect(response.status).toBe(200);const result=await response.json();expect(result.person.authUserId).toBeUndefined();expect(result.person.userCode).toBeUndefined();ids.push(result.person.id);
+  }
+  expect(await listAllUsers()).toEqual(users);
+  const before=(await read()).state;let next=assignResponsibility(before,'2026-10-19','FD-STAFF-AM','2026-10-22',ids[0],()=> 'csup02-new-fd-one');next=assignResponsibility(next,'2026-10-19','FD-STAFF-PM','2026-10-22',ids[1],()=> 'csup02-new-fd-two');
+  expect((await edit(next,before)).status).toBe(200);
+  for(const actor of [editor,second]){await signIn(actor);const response=await GET(new Request('https://isolated.invalid/'),{params:Promise.resolve({scope:'tools'})});expect(response.status).toBe(200);const saved=(await response.json()).state;expect(saved.scheduleAssignments.filter((row:any)=>row.id.startsWith('csup02-new-fd-')).map((row:any)=>row.personId)).toEqual(ids);}
+ }finally{vi.useRealTimers();}
+});
+it('C-SUP-02A persists configured Bar variants and optional volunteer coverage without rewriting history',async()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-21T18:00:00Z'));
+ try{
+  await recoveredOctoberWeek();let state=(await read()).state;
+  const definitions=[['AFTERNOON','Bar afternoon','13:00','18:00'],['NIGHT','Bar night','17:00','00:00'],['VOL-1','Bar volunteer','19:00','00:00'],['VOL-2','Bar volunteer 2','19:00','00:00']];
+  for(const [id,name,start,end] of definitions){const next=saveResponsibilityDefinition(state,{department:'Bar',name,start,end,weekdays:[4],effectiveFrom:'2026-10-22',oneDay:true,active:true},()=>`RSP-CSUP02-${id}`);expect((await edit(next,state)).status).toBe(200);state=(await read()).state;}
+  const people=definitions.map(([id])=>({id:`csup02-${id}`,name:`Synthetic ${id}`,active:true,primaryFunction:'Bar' as const,functions:['Bar' as const],phone:'',staffType:id.startsWith('VOL')?'VOLUNTEER' as const:'STAFF' as const}));
+  await replace({...state,people:[...state.people,...people]});const before=(await read()).state;
+  let next=before;for(const [id] of definitions)next=assignResponsibility(next,'2026-10-19',`RSP-CSUP02-${id}`,'2026-10-22',`csup02-${id}`,()=>`csup02-shift-${id}`);
+  expect((await edit(next,before)).status).toBe(200);const after=(await read()).state;
+  expect(after.scheduleAssignments.filter(row=>row.id.startsWith('csup02-shift-')&&row.start==='19:00')).toHaveLength(2);
+  expect(after.scheduleAssignments.find(row=>row.id==='csup02-shift-NIGHT')?.endDate).toBe('2026-10-23');
+  expect(after.scheduleAssignments.filter(row=>row.id.startsWith('csup-monday')||row.id==='csup-archived')).toEqual(before.scheduleAssignments.filter(row=>row.id.startsWith('csup-monday')||row.id==='csup-archived'));
+  for(const actor of [editor,second]){await signIn(actor);const response=await GET(new Request('https://isolated.invalid/'),{params:Promise.resolve({scope:'tools'})});expect(response.status).toBe(200);expect((await response.json()).state.scheduleAssignments.filter((row:any)=>row.id.startsWith('csup02-shift-'))).toHaveLength(4);}
+ }finally{vi.useRealTimers();}
+});
 afterAll(async()=>{if(process.env.HOUSEOS_S1_E2E_DB){const browser=structuredClone(initial);const event=browser.calendarEvents.find(e=>e.date==='2026-10-28')!;browser.calendarEvents.push({...event,id:'s1-second-calendar-activity',title:'Synthetic Music Circle',start:'16:00',end:'17:00'});await replace(browser);
  // Initialize the existing canonical policy projection before taking browser integrity fingerprints.
  await replace((await read()).state);await setUserAccessAssignment(editor.id,{permissions:'ALL',properties:[property]},'Synthetic fixture');await setUserAccessAssignment(second.id,{permissions:[...scopedPermissions],properties:[property]},'Synthetic fixture');}});
