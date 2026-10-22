@@ -9,8 +9,9 @@ import {getSharedDocument,saveSharedDocument,type StoredUser} from './house-stor
 import {getEventNightBarRevenue} from './event-night-bar-revenue';
 import {authorizeDataAccess} from './data-access';
 import {humanAttributionOf} from '@/domain/human-attribution';
+import {eventResultsSaveIssues,type EventResultsSaveIssue} from '@/domain/event-results-feedback';
 const record=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null;
-const fail=(status:number,error:string)=>Response.json({ok:false,error},{status,headers:{'cache-control':'no-store'}});
+const fail=(status:number,error:string,validationIssues?:EventResultsSaveIssue[])=>Response.json({ok:false,error,...(validationIssues?.length?{validationIssues}:{})},{status,headers:{'cache-control':'no-store'}});
 const actualFields=new Set(['actual','actualVerification','actualSource','actualActor','actualRecordedAt','explanation','humanAttribution']);
 const definition=(row:Record<string,unknown>)=>Object.fromEntries(Object.entries(row).filter(([k])=>!actualFields.has(k)));
 const performanceFields=new Set(['spotsSold','participants','eventRevenue','capacity','guestsInHouse','ticketPrice','commissionAmount','recordedAt','notes','facts']);
@@ -60,14 +61,14 @@ export async function saveEventResults(eventId:string,input:unknown,user:StoredU
   if(!hasPermission(profile,'EVENT_EDIT')||plan.status==='PUBLISHED'&&!hasPermission(profile,'EVENT_PUBLISH'))return fail(403,'Existing Event edit and published-plan authority are required to save results.');
   if(event.briefArchive||event.status==='ARCHIVED'||plan.status==='ARCHIVED')return fail(409,'Archived occurrences cannot be edited. Nothing was saved.');
   if(!sameEventResults(eventResultsSnapshot(plan),body.expectedResults))return fail(409,'These occurrence results changed while you were editing. Your entries were not saved; review the newer results before retrying.');
-  const invalid=validateResults(body.results,plan);if(invalid)return fail(400,invalid);
+  const invalid=validateResults(body.results,plan);if(invalid)return fail(400,invalid,eventResultsSaveIssues(body.results as EventResultsSnapshot,plan));
   const results=body.results as EventResultsSnapshot;
   if(results.debrief?.improvementOwnerId&&!sameEventResults(results.debrief,plan.debrief)){const owners=state?.people?.filter(p=>p.id===results.debrief!.improvementOwnerId)??[];if(owners.length!==1||!owners[0].active&&plan.debrief?.improvementOwnerId!==owners[0].id)return fail(400,'Select an available improvement owner. Nothing was saved.');results.debrief={...results.debrief,improvementOwner:owners[0].name};}
   const performance=results.performance?{...plan.performance,...structuredClone(results.performance),facts:{...plan.performance?.facts,...structuredClone(results.performance.facts??{})}}:plan.performance;
   let canonicalNight=false;
   const suppliedNight=performance?.facts?.FULL_NIGHT_BAR_REVENUE;
   if(suppliedNight&&!sameEventResults(suppliedNight,plan.performance?.facts?.FULL_NIGHT_BAR_REVENUE)){
-   if(suppliedNight.verification!=='UNKNOWN'&&suppliedNight.revenueSalesBasis!=='NET_FINISHED_ORDER_SALES')return fail(400,'Verified full-night Bar revenue requires the net finished-order sales basis.');
+   if(suppliedNight.verification!=='UNKNOWN'&&suppliedNight.revenueSalesBasis!=='NET_FINISHED_ORDER_SALES')return fail(400,'Verified full-night Bar revenue requires the net finished-order sales basis.',eventResultsSaveIssues(results,plan));
    const night=await getEventNightBarRevenue(event);
    if(night.state==='VERIFIED_SOURCE'&&night.fact){if(suppliedNight.verification!=='VERIFIED_SOURCE'||suppliedNight.value!==night.fact.value||suppliedNight.source!==night.fact.source)return fail(400,'Full-night Bar revenue must use the canonical net Parrot report displayed for this occurrence.');performance!.facts!.FULL_NIGHT_BAR_REVENUE={...night.fact};canonicalNight=true;}
    else if(suppliedNight.verification==='VERIFIED_SOURCE')return fail(503,'The canonical full-night Bar source could not be verified. Your entries were not saved; retry when the source is available or record an explicitly verified manual net fact.');
