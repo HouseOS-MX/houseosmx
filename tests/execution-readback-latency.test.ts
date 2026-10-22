@@ -1,0 +1,55 @@
+import {mkdtempSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import type {DatabaseSync} from 'node:sqlite';
+import {afterAll,afterEach,beforeAll,beforeEach,expect,it,vi} from 'vitest';
+import type {StoredUser} from '@/server/house-store';
+import type {ToolsState} from '@/domain/tools';
+import {resultsFixture,resultEventIds,historicalActor} from './fixtures/recurring-results';
+const session=vi.hoisted(()=>({token:''}));
+const unrelated=vi.hoisted(()=>({command:vi.fn(()=>{throw Error('Unrelated Command reconciliation must not block confirmation')})}));
+vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:session.token})})}));
+vi.mock('@/server/event-command',()=>({getEventCommand:unrelated.command}));
+import {GET,PATCH} from '@/app/api/events/[id]/execution/route';
+import {readEventCommandPlan} from '@/lib/event-command-readback';
+import {authenticateUser,createSession,createUser,getSharedDocument,storageMode} from '@/server/house-store';
+import {saveSharedDocument as seed} from '@/server/house-db';
+import {setUserAccessAssignment} from '@/server/access-assignments';
+const eventId=resultEventIds[1],property='8335835769864192',context=()=>({params:Promise.resolve({id:eventId})});
+let owner:StoredUser,lead:StoredUser,other:StoredUser,viewer:StoredUser,initial:ToolsState;
+const read=async()=>{const d=(await getSharedDocument('tools'))!;return {...d,state:d.state as ToolsState}};
+const login=async(user:StoredUser)=>{const verified=await authenticateUser(user.userCode,'1234');expect(verified).not.toBeNull();session.token=(await createSession(user.id,verified!)).token};
+const replace=async(state:ToolsState)=>{const d=await read();expect(seed('tools',state,d.revision,'Synthetic setup').ok).toBe(true)};
+const get=()=>GET(new Request('https://isolated.invalid/'),context());
+beforeAll(async()=>{
+ for(const key of Object.keys(process.env))if(/^(SUPABASE|NEXT_PUBLIC_SUPABASE|VERCEL|CLOUDBEDS|PARROT)/.test(key)||key==='HOUSEOS_REQUIRE_MANAGED_DB')vi.stubEnv(key,'');
+ vi.stubEnv('HOUSEOS_DB_PATH',path.join(mkdtempSync(path.join(tmpdir(),'houseos-readback-')),'fixture.sqlite'));expect(storageMode()).toBe('sqlite');
+ owner=await createUser('Synthetic readback Owner','Owner','1234','81');lead=await createUser('Synthetic readback lead','Volunteer','1234','82');other=await createUser('Synthetic unassigned lead','Volunteer','1234','83');viewer=await createUser('Synthetic readback viewer','Reception','1234','84');
+ await setUserAccessAssignment(owner.id,{permissions:'ALL',properties:[property]},'Synthetic setup');
+ for(const user of [lead,other])await setUserAccessAssignment(user.id,{permissions:['EVENT_CHECKLIST_EXECUTE'],properties:[property]},'Synthetic setup');
+ await setUserAccessAssignment(viewer.id,{permissions:['EVENTS_VIEW'],properties:[property]},'Synthetic setup');
+ initial=resultsFixture();initial.people=[{id:'synthetic-bound-lead',authUserId:lead.id,name:lead.displayName,userCode:lead.userCode,active:true,primaryFunction:'Activities',functions:[],phone:'',availability:'',notes:''}];initial.calendarEvents[1].eventLeadPersonId='synthetic-bound-lead';
+ (initial.eventPlans[1].performance!.facts as Record<string,unknown>).humanAttribution={updated:historicalActor};
+});
+beforeEach(async()=>{const d=await getSharedDocument('tools');expect(seed('tools',structuredClone(initial),d?.revision||0,'Synthetic setup').ok).toBe(true);await setUserAccessAssignment(owner.id,{permissions:'ALL',properties:[property]},'Synthetic setup');await login(owner);unrelated.command.mockClear()});
+afterEach(()=>vi.unstubAllGlobals());
+afterAll(()=>{const g=globalThis as typeof globalThis&{__houseOsDb?:DatabaseSync};g.__houseOsDb?.close();delete g.__houseOsDb;vi.unstubAllEnvs()});
+
+it('reads fresh canonical execution without invoking unrelated Requirements, provider or Command work and without writing',async()=>{
+ const before=await read(),response=await get(),body=await response.json();expect(response.status).toBe(200);expect(response.headers.get('cache-control')).toBe('no-store');expect(body).toEqual({ok:true,event:before.state.calendarEvents[1],plan:before.state.eventPlans[1],revision:before.revision});expect(unrelated.command).not.toHaveBeenCalled();expect(await read()).toEqual(before);
+});
+it('confirms a durable authenticated save with attribution while retaining facts, other actions and history',async()=>{
+ const before=await read(),action=before.state.eventPlans[1].departmentWork![0];
+ const saved=await PATCH(new Request('https://isolated.invalid/',{method:'PATCH',body:JSON.stringify({actionId:action.id,expectedAction:action,patch:{status:'DONE',observation:'Synthetic persisted execution'}})}),context());expect(saved.status).toBe(200);
+ const receipt=await saved.json(),confirmed=await (await get()).json();expect(confirmed.revision).toBe(receipt.revision);expect(confirmed.plan).toEqual(receipt.plan);expect(confirmed.plan.departmentWork[0]).toMatchObject({status:'DONE',observation:'Synthetic persisted execution',observedBy:owner.displayName,humanAttribution:{observedBy:{actorUserId:owner.id}}});
+ expect(confirmed.plan.performance).toEqual(before.state.eventPlans[1].performance);expect(confirmed.plan.debrief).toEqual(before.state.eventPlans[1].debrief);expect((await read()).state.eventPlans[0]).toEqual(before.state.eventPlans[0]);expect(unrelated.command).not.toHaveBeenCalled();
+});
+it('allows an explicitly assigned checklist-only lead to confirm fresh shared truth',async()=>{await login(lead);expect((await get()).status).toBe(200)});
+it('denies an unassigned checklist user even when a display owner label matches',async()=>{const d=await read();d.state.calendarEvents[1].owner=other.displayName;await replace(d.state);await login(other);expect((await get()).status).toBe(403)});
+it('denies a view-only account without broadening existing execution authority',async()=>{await login(viewer);expect((await get()).status).toBe(403)});
+it('retains published-plan authority and permits existing draft planner access',async()=>{await setUserAccessAssignment(owner.id,{permissions:['EVENT_EDIT'],properties:[property]},'Synthetic setup');expect((await get()).status).toBe(403);const d=await read();d.state.eventPlans[1].status='DRAFT';await replace(d.state);expect((await get()).status).toBe(200)});
+it('denies missing property access and unauthenticated reads',async()=>{await setUserAccessAssignment(owner.id,{permissions:'ALL',properties:[]},'Synthetic setup');expect((await get()).status).toBe(403);session.token='';expect((await get()).status).toBe(401)});
+it('requires unique canonical occurrence and plan identities',async()=>{const d=await read();d.state.eventPlans.push({...d.state.eventPlans[1],eventId:'synthetic-other'});await replace(d.state);expect((await get()).status).toBe(404)});
+it('continues to reject stale writes and returns the newer action on readback',async()=>{const d=await read(),action=d.state.eventPlans[1].departmentWork![0],request=(observation:string)=>new Request('https://isolated.invalid/',{method:'PATCH',body:JSON.stringify({actionId:action.id,expectedAction:action,patch:{observation}})});expect((await PATCH(request('Synthetic newer update'),context())).status).toBe(200);const before=await read();expect((await PATCH(request('Synthetic stale overwrite'),context())).status).toBe(409);expect(await read()).toEqual(before);expect((await (await get()).json()).plan.departmentWork[0].observation).toBe('Synthetic newer update')});
+it('uses the bounded readback route and requires matching occurrence, plan and minimum revision',async()=>{const d=await read(),fetcher=vi.fn(async()=>Response.json({ok:true,event:d.state.calendarEvents[1],plan:d.state.eventPlans[1],revision:d.revision}));vi.stubGlobal('fetch',fetcher);await expect(readEventCommandPlan(eventId,d.state.eventPlans[1].id,d.revision)).resolves.toMatchObject({revision:d.revision});expect(fetcher).toHaveBeenCalledWith('/api/events/'+eventId+'/execution',{cache:'no-store'})});
+it.each(['revision','occurrence','plan','unavailable'] as const)('does not confirm success from a %s readback',async fault=>{const d=await read(),payload={ok:true,event:structuredClone(d.state.calendarEvents[1]),plan:structuredClone(d.state.eventPlans[1]),revision:d.revision};if(fault==='revision')payload.revision--;if(fault==='occurrence')payload.event.id='synthetic-wrong-occurrence';if(fault==='plan')payload.plan.id='synthetic-wrong-plan';vi.stubGlobal('fetch',vi.fn(async()=>Response.json(payload,{status:fault==='unavailable'?503:200})));await expect(readEventCommandPlan(eventId,d.state.eventPlans[1].id,d.revision)).rejects.toThrow('Canonical occurrence readback is unavailable or older than the saved revision. Your entries are retained.')});
