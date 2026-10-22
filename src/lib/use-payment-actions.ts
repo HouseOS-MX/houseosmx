@@ -11,8 +11,17 @@ export type PaymentReview={category:ExpenseCategory;bucket:PaymentBucket;period:
 export function usePaymentActions(refreshToken=""){
  const [data,setData]=useState<Snapshot|null>(null),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false);
  const inFlight=useRef(false);
+ const latestSnapshot=useRef<Pick<Snapshot,'revision'|'propertyId'|'actorId'>|null>(null);
+ const acceptSnapshot=useCallback((snapshot:Snapshot)=>{
+  const latest=latestSnapshot.current;
+  // A delayed read must not undo a newer server-confirmed save. Revisions are
+  // comparable only within the same actor/property projection, not by status.
+  if(latest&&latest.propertyId===snapshot.propertyId&&latest.actorId===snapshot.actorId&&snapshot.revision<latest.revision)return;
+  latestSnapshot.current={revision:snapshot.revision,propertyId:snapshot.propertyId,actorId:snapshot.actorId};
+  setData(snapshot);
+ },[]);
  const read=useCallback(async()=>{const r=await fetch("/api/money/payments",{cache:"no-store",signal:AbortSignal.timeout(30000)});const b=await r.json();if(!r.ok||!b.ok)throw new Error(b.error||"Canonical payments are unavailable.");return b as Snapshot},[]);
- useEffect(()=>{let active=true;read().then(s=>{if(active)setData(s)}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[read,refreshToken]);
+ useEffect(()=>{let active=true;read().then(s=>{if(active)acceptSnapshot(s)}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[read,acceptSnapshot,refreshToken]);
  const act=async(body:Record<string,unknown>,onSaved?:(payment:PaymentRecord)=>void)=>{
   if(inFlight.current)return false;
   inFlight.current=true;setBusy(true);setError("");setNotice("");
@@ -20,12 +29,12 @@ export function usePaymentActions(refreshToken=""){
    if(!data)throw new Error("Load canonical payments before saving.");
    const r=await fetch("/api/money/payments",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...body,expectedRevision:data.revision}),signal:AbortSignal.timeout(30000)}),b=await r.json();
    if(!r.ok||!b.ok)throw new Error(b.error||"Payment was not saved.");
-   setData(b);setNotice(body.action==='SET_BUDGET'?`${b.budget.period} · budget saved.`:body.action==='CLASSIFY'?`${b.payment.id} · expense classification saved to shared payments.`:body.action==='ADD_EVIDENCE'?`${b.payment.id} · supporting reference saved to shared payments.`:`${b.payment.id} · ${paymentStatusLabel(b.payment)} saved to shared payments.`);if(b.payment)onSaved?.(b.payment);return true;
+   acceptSnapshot(b);setNotice(body.action==='SET_BUDGET'?`${b.budget.period} · budget saved.`:body.action==='CLASSIFY'?`${b.payment.id} · expense classification saved to shared payments.`:body.action==='ADD_EVIDENCE'?`${b.payment.id} · supporting reference saved to shared payments.`:`${b.payment.id} · ${paymentStatusLabel(b.payment)} saved to shared payments.`);if(b.payment)onSaved?.(b.payment);return true;
   }catch(e){
    // Keep the mounted form while reloading so a rejected write does not erase
    // safe unsaved values. Never invent an optimistic status or queued write.
    let message=e instanceof Error?e.message:"Payment was not saved.";
-   try{setData(await read())}catch{setData(null);message+=" Canonical refresh is unavailable; payments are hidden until reloaded."}
+   try{acceptSnapshot(await read())}catch{setData(null);message+=" Canonical refresh is unavailable; payments are hidden until reloaded."}
    setError(message);return false;
   }finally{inFlight.current=false;setBusy(false)}
  };
