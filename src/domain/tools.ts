@@ -169,6 +169,8 @@ export interface EventPerformance{
   facts?:Partial<Record<EventPerformanceFactKey,EventActualFact>>;
 }
 export interface EventPlan extends HumanAttributed{
+  /** Planning provenance only; execution/results belong independently to this plan. */
+  recreatedFrom?:{eventId:string;eventPlanId:string;title:string;date:string};
   id:string; eventId:string; status:ToolStatus; intention:string; guestPromise:string;
   dependencies:string[]; contingencies:string[]; contentCapture:string[]; closeConditions:string[]; notes:string;
   /** Property-specific expression; distinct from purpose, guest promise and experience standards. */
@@ -186,7 +188,7 @@ export interface EventPlan extends HumanAttributed{
   closeoutCompletedAt?:string;
 }
 export interface ActivityStandardDefinition{
-  /** Historical Event used as planning source; the Event itself is never converted. */
+  /** Saved calendar brief used as planning source; its object/history is never converted. */
   sourceEvent?:{eventId:string;eventPlanId:string;title:string;date:string};
   activityKey:string;
   title:string;

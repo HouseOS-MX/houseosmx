@@ -11,9 +11,10 @@ import {AVERAGE_GUEST_SPEND_CHANGE_NOTE,averageGuestSpendDefinition} from '@/dom
 import {eventActionKey} from '@/domain/event-action-readiness';
 import {activityBriefFields,activityPlanningMeasures,EVENT_BRIEF_SECTION_ORDER,occurrenceMeasures,planBriefFields} from '@/domain/event-brief';
 import {EVENT_BRIEF_ARCHIVE_REASONS,eventBriefDeleteAssessment} from "@/domain/event-brief-cleanup";
-import {activityDefinitionFromEvent,activityDraftFromDefinition} from '@/domain/event-to-activity';
+import {planningDefinitionFromBrief,activityDraftFromDefinition} from '@/domain/event-to-activity';
 import {eventBuilderNavigation,seriesNavigationId} from '@/domain/event-builder-navigation';
 import {EventLeadIdentityAssignment} from '@/components/EventLeadIdentityAssignment';
+import {RecreateBriefPanel} from '@/components/RecreateBriefPanel';
 import {RecurringActivityBuilder} from '@/components/RecurringActivityBuilder';
 import {PageHeader} from "@/components/Primitives";
 import {ToolsNav} from "@/components/ToolsNav";
@@ -60,7 +61,7 @@ export default function EventBuilder(){
  const isActivity=standalone||event?.type==="ACTIVITY";
  const standardEditable=Boolean(isActivity&&(!publishedStandard||workingStandard));
  const definition=effectiveStandard?.activityDefinition;
- const sourceSeed=useMemo(()=>{if(!sourceEventId)return null;try{return{definition:activityDefinitionFromEvent(state,sourceEventId),error:''}}catch(error){return{definition:null,error:error instanceof Error?error.message:'Source brief is unavailable.'}}},[sourceEventId,state.calendarEvents,state.eventPlans]);
+ const sourceSeed=useMemo(()=>{if(!sourceEventId)return null;try{return{definition:planningDefinitionFromBrief(state,sourceEventId),error:''}}catch(error){return{definition:null,error:error instanceof Error?error.message:'Source brief is unavailable.'}}},[sourceEventId,state.calendarEvents,state.eventPlans]);
  const [loadedSourceId,setLoadedSourceId]=useState('');
  const [sourceBaseline,setSourceBaseline]=useState<{event:CalendarEvent;plan:EventPlan}|undefined>();
  useEffect(()=>{
@@ -133,8 +134,6 @@ export default function EventBuilder(){
  if(publishedStandard)calendarReturnQuery.set("standard",publishedStandard.id);
  const calendarReturnHref="/tools/calendar?"+calendarReturnQuery+"#calendar-create";
  const origin=definition?.sourceEvent||sourceSeed?.definition?.sourceEvent;
- const sourceCopyHref=event?'/tools/events?create=activity-standard&sourceEvent='+encodeURIComponent(event.id)+'&date='+new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()):'';
- const priorRecreations=state.standards.filter(row=>row.activityDefinition?.sourceEvent?.eventId===(event?.id||sourceEventId));
  return <div className="page tools-page"><PageHeader eyebrow="Tools / 03" title="Activity + Event Builder" right={<>same operating depth · different change authority<br/>activity = standardized · event = bespoke</>}/><ToolsNav/>
   {!standalone&&<div className="tool-toolbar"><div className="tool-toolbar-left"><label><span className="eyebrow">Activity / Event</span><select disabled={!interactive} aria-label="Event occurrence" value={requestedSeries?seriesNavigationId(requestedSeries):event?.type==="ACTIVITY"&&navigation.series.some(row=>row.series.id===event.recurrenceSeriesId)?seriesNavigationId(event.recurrenceSeriesId!):eventId} onChange={e=>load(e.target.value)}>
     <option value="">Choose an Activity or Event…</option>
@@ -143,8 +142,8 @@ export default function EventBuilder(){
   </select></label></div></div>}
   {standalone&&query.get("returnSeries")&&<Link className="btn" href={"/tools/events?series="+encodeURIComponent(query.get("returnSeries")!)}>Return to recurring Activity</Link>}
   {standalone&&<section className="rule" style={{marginBottom:14}}><strong>{authoredStandardId?"ACTIVITY STANDARD":"CREATE NEW ACTIVITY STANDARD"}</strong><p>Create the reusable operating model here. Save a draft, review and publish it before scheduling. No Calendar occurrence or recurring series is created by this builder.</p><Link className="btn" href={calendarReturnHref}>RETURN TO HOUSE CALENDAR</Link></section>}
-  {!standalone&&!requestedSeries&&event?.type==='EVENT'&&<section className="rule" style={{marginBottom:14}} aria-label="Recreate Event as Activity"><strong>MAKE THIS A RECURRING ACTIVITY</strong><p>Use the saved brief to create a new governed Activity Standard. The original Event, execution and results stay in history. Save any brief edits first.</p>{canAuthorStandard&&existing?<Link className="btn" href={sourceCopyHref}>Recreate as Activity Standard</Link>:!canAuthorStandard?<p>Ask an authorized manager to recreate this Event as an Activity Standard.</p>:null}{!existing&&<p>Save the Event brief before recreating it.</p>}{priorRecreations.map(row=><p key={row.id}><Link href={'/tools/events?create=activity-standard&standard='+encodeURIComponent(row.id)}>Open existing {row.title} · v{row.version} · {row.status.replaceAll('_',' ')}</Link></p>)}</section>}
-  {standalone&&origin&&<section className="rule" aria-label="Source Event"><strong>BRIEF CARRIED FORWARD FROM {origin.title}</strong><p>Historical Event dated {origin.date} remains unchanged. Planning content is copied; actual results, execution evidence and debrief stay with the source. Occurrence-specific deadlines require review.</p><Link href={'/tools/events?event='+encodeURIComponent(origin.eventId)}>View source Event brief</Link></section>}
+  {!standalone&&!requestedSeries&&event&&<RecreateBriefPanel key={event.id} source={event}/>}
+  {standalone&&origin&&<section className="rule" aria-label="Source Event"><strong>BRIEF CARRIED FORWARD FROM {origin.title}</strong><p>Source calendar brief dated {origin.date} remains unchanged. Planning content is copied; actual results, execution evidence and debrief stay with the source. Occurrence-specific deadlines require review.</p><Link href={'/tools/events?event='+encodeURIComponent(origin.eventId)}>View source brief / continue recreation</Link></section>}
   {standalone&&sourceEventId&&!effectiveStandard&&sourceSeed?.error&&<p role="alert">{sourceSeed.error}</p>}
   {standalone&&authoredStandardId&&!effectiveStandard&&<p role="status">Saved Activity Standard is not available yet. Reload to load its canonical state. Creating a replacement is disabled.</p>}
   {saveError&&<p role="alert">{saveError}</p>}{saveNotice&&<p role="status">{saveNotice}</p>}

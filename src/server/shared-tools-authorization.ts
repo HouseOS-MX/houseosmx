@@ -3,7 +3,8 @@ import type {StoredUser} from "@/server/house-store";
 import {executionPlanError} from '@/domain/event-execution-plan';
 import type {EventPlan,RosterPerson,ScheduleAssignment,StandardTemplateDefinition,ToolsState} from '@/domain/tools';
 import {averageGuestSpendOccurrenceDenial,averageGuestSpendStandardDenial} from './event-average-guest-spend-governance';
-import {activityDefinitionFromEvent} from '@/domain/event-to-activity';
+import {planningDefinitionFromBrief} from '@/domain/event-to-activity';
+import {recreationDenial} from '@/domain/calendar-recreation';
 import {monday,validateScheduleCandidate,validateScheduleWeek,weekStartForDate} from '@/domain/schedule-roster';
 import {occurrenceId,recurrenceError,recurringEventFromStandard,recurringPlanFromStandard,recurringPlanDates} from '@/domain/activity-recurrence';
 import {scheduleTemplateDenial} from './schedule-template-authorization';
@@ -21,6 +22,9 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
  const changed=Object.keys(next).filter(key=>!equal(old[key],next[key]));
  // A full document may not silently erase a department's collection.
  if(Object.keys(old).some(key=>!(key in next)))return"Tools collections may not be omitted or removed.";
+ if(changed.includes('eventPlans')&&Array.isArray(old.eventPlans)&&Array.isArray(next.eventPlans)&&Array.isArray(old.calendarEvents)&&Array.isArray(next.calendarEvents)){
+  const denied=recreationDenial(old as unknown as ToolsState,next as unknown as ToolsState);if(denied)return denied;
+ }
  const responsibilityError=scheduleResponsibilityDenial(old,next,profile,propertyId);if(responsibilityError)return responsibilityError;
  const configurationSave=!templateEqual(old.scheduleResponsibilityDefinitions,next.scheduleResponsibilityDefinitions);
  const templateError=scheduleTemplateDenial(old,next,profile,propertyId,configurationSave);if(templateError)return templateError;
@@ -68,6 +72,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
      if(!['EVENT','ACTIVITY'].includes(String(row.type))||!person?.authUserId||explicitPersonForAuthUser(people,person.authUserId)?.id!==person.id)return 'Event Lead requires one active Person with an explicit login binding.';
     }
     if(!previous)continue;
+    if(previous.type!==row.type)return 'Calendar object types cannot be rewritten. Use Recreate as to preserve the source and its history.';
     if(!equal(previous.briefArchive,row.briefArchive))return"Brief archival metadata is server-owned. Use Archive Brief.";
     if(previous.briefArchive&&row.status!=="ARCHIVED")return"An archived brief cannot be restored through a generic calendar edit.";
     const storedPlan=(Array.isArray(old.eventPlans)?old.eventPlans:[]).map(object).find(plan=>plan.eventId===row.id),submittedPlan=(Array.isArray(next.eventPlans)?next.eventPlans:[]).map(object).find(plan=>plan.eventId===row.id);
@@ -93,7 +98,9 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
   if(key==='eventPlans'){const denied=need('EVENT_EDIT');if(denied)return denied;}
   if(["calendarEvents","eventPlans"].includes(key)&&rows.some(row=>row.status==="PUBLISHED"&&!equal(prior.find(p=>p.id===row.id),row))){const no=need("EVENT_PUBLISH");if(no)return no;}
   if(['calendarEvents','eventPlans'].includes(key))for(const row of rows){const previous=prior.find(p=>p.id===row.id);if(equal(previous,row))continue;const denied=need(key==='eventPlans'||previous?'EVENT_EDIT':'EVENT_CREATE');if(denied)return denied;}
-  if(key==='eventPlans')for(const row of rows){const priorRow=prior.find(p=>p.id===row.id);if(equal(priorRow,row))continue;try{const plan=row as unknown as EventPlan,previous=priorRow as unknown as EventPlan|undefined;const inherited=canonicalRecurringPlan(old,next,plan,previous)||canonicalAppliedStandardPlan(old,next,plan,previous);const invalid=executionPlanError(plan,inherited||previous)||averageGuestSpendOccurrenceDenial(plan,previous,next as unknown as ToolsState,undefined,old as unknown as ToolsState);if(invalid)return invalid;}catch{return 'Invalid event execution plan. Nothing was saved.';}}
+  // New recreation targets have already matched canonical source planning above.
+  // Preserve legacy target definitions only; fresh actions still need valid exclusions.
+  if(key==='eventPlans')for(const row of rows){const priorRow=prior.find(p=>p.id===row.id);if(equal(priorRow,row))continue;try{const plan=row as unknown as EventPlan,previous=priorRow as unknown as EventPlan|undefined;const inherited=canonicalRecurringPlan(old,next,plan,previous)||canonicalAppliedStandardPlan(old,next,plan,previous)||(plan.recreatedFrom&&!previous?{...plan,departmentWork:[]}:undefined);const invalid=executionPlanError(plan,inherited||previous)||averageGuestSpendOccurrenceDenial(plan,previous,next as unknown as ToolsState,undefined,old as unknown as ToolsState);if(invalid)return invalid;}catch{return 'Invalid event execution plan. Nothing was saved.';}}
   if(key==='standards')for(const row of rows){
    const previous=prior.find(item=>item.id===row.id);if(equal(previous,row))continue;
    const source=object(object(row.activityDefinition).sourceEvent),previousSource=object(object(previous?.activityDefinition).sourceEvent);
@@ -103,7 +110,8 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
     const sourceState={calendarEvents:old.calendarEvents,eventPlans:old.eventPlans} as Pick<ToolsState,'calendarEvents'|'eventPlans'>;
     // A revision retains its original provenance even if the historical Event was later archived.
     const familyVersion=prior.find(item=>item.area==='Activities'&&object(item.activityDefinition).activityKey===object(row.activityDefinition).activityKey&&equal(object(object(item.activityDefinition).sourceEvent),source));
-    const canonical=familyVersion?object(object(familyVersion.activityDefinition).sourceEvent):activityDefinitionFromEvent(sourceState,String(source.eventId)).sourceEvent;
+    const canonical=familyVersion?object(object(familyVersion.activityDefinition).sourceEvent):planningDefinitionFromBrief(sourceState,String(source.eventId)).sourceEvent;
+    if(!previous&&row.version===1&&familyVersion)return 'A source-backed Activity Standard already exists. Open it or create its governed next version.';
     if(row.area!=='Activities'||!canonical||Object.keys(source).length!==4||Object.entries(canonical).some(([key,value])=>source[key]!==value))return 'Activity Standard must reference the exact saved source Event and brief.';
     const sourceEvent=(old.calendarEvents as Array<Record<string,unknown>>).find(item=>item.id===source.eventId),sourcePlan=(old.eventPlans as Array<Record<string,unknown>>).find(item=>item.id===source.eventPlanId);
     if(!sourceEvent||!sourcePlan||!equal(sourceEvent,(next.calendarEvents as Array<Record<string,unknown>>).find(item=>item.id===source.eventId))||!equal(sourcePlan,(next.eventPlans as Array<Record<string,unknown>>).find(item=>item.id===source.eventPlanId)))return 'Recreating an Activity must preserve its source Event and brief unchanged.';

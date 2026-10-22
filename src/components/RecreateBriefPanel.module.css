@@ -1,0 +1,16 @@
+.panel { margin-bottom:16px; min-width:0; overflow-wrap:anywhere; }
+.panel h3 { margin:16px 0 10px; }
+.panel h4 { margin:16px 0 8px; }
+.panel p { line-height:1.6; }
+.panel label { display:grid; gap:6px; min-width:0; margin:12px 0; font:10px/1.5 var(--mono); }
+.panel :global(.formgrid) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); gap:0 14px; }
+.panel :is(input,select) { box-sizing:border-box; width:100%; min-width:0; max-width:100%; padding:9px; border:1px solid var(--line); border-radius:7px; background:var(--paper2); color:var(--ink); font:12px/1.5 var(--sans); }
+.panel :is(input,select):disabled { opacity:1; color:var(--muted); }
+.panel fieldset { min-width:0; }
+.panel details { padding:12px 0; border-block:1px solid var(--line); }
+.panel summary { cursor:pointer; font:11px/1.5 var(--mono); }
+.panel li { margin:10px 0; }
+.panel :is(button,a,input,select,summary):focus-visible { outline:2px solid var(--orange); outline-offset:3px; }
+.panel [role=alert] { color:#a6351a; font-weight:600; }
+.panel [role=status] { padding:12px; border:1px solid var(--line); border-radius:7px; }
+.panel [role=status] a { text-decoration:underline; }
