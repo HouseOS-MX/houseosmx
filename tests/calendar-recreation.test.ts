@@ -36,7 +36,7 @@ describe('governed bidirectional planning recreation',()=>{
  });
  it('recognizes the same Activity identity and slot across Standard versions even when its title changed',()=>{
   const before=fixture('SPECIAL_DATE'),previous=structuredClone(before.standards[0]);previous.id='older-standard';previous.version=1;previous.activityDefinition!.title='Earlier public title';before.standards[0].version=2;before.standards.push(previous);
-  const values=input(before.calendarEvents[0].id,'ACTIVITY');before.calendarEvents.push({id:'existing-series-occurrence',type:'ACTIVITY',date:values.date,start:previous.activityDefinition!.start,end:previous.activityDefinition!.end,location:previous.activityDefinition!.location,title:previous.activityDefinition!.title,owner:'Activities',status:'PUBLISHED',activityStandardId:previous.id,activityStandardVersion:1,recurrenceSeriesId:'preserved-series'});
+  const values=input(before.calendarEvents[0].id,'ACTIVITY');before.calendarEvents.push({id:'existing-series-occurrence',type:'ACTIVITY',date:values.date,start:previous.activityDefinition!.start,end:previous.activityDefinition!.end,location:previous.activityDefinition!.location,title:previous.activityDefinition!.title,owner:'Activities',status:'PUBLISHED',guestFacing:true,activityStandardId:previous.id,activityStandardVersion:1,recurrenceSeriesId:'preserved-series'});
   expect(()=>recreateCalendarBrief(before,values)).toThrow(/intended occurrence/);expect(before.calendarEvents[1].recurrenceSeriesId).toBe('preserved-series');
  });
  it.each(['ARCHIVED','IN_REVIEW'] as const)('never overwrites a %s target',status=>{
