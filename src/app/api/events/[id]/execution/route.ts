@@ -8,6 +8,19 @@ import type {EventDepartmentWork,ToolsState} from '@/domain/tools';
 export const runtime='nodejs';
 const error=(status:number,message:string)=>Response.json({ok:false,error:message},{status,headers:{'cache-control':'no-store'}});
 
+/** Confirm persisted execution without reconciling unrelated Requirements/providers. */
+export async function GET(_:Request,{params}:{params:Promise<{id:string}>}){try{
+ const access=await authorizeDataAccess(['EVENT_EDIT','EVENT_CHECKLIST_EXECUTE']);if('response' in access)return access.response;
+ const {id}=await params,document=await getSharedDocument('tools'),state=document?.state as ToolsState|undefined;
+ const events=state?.calendarEvents.filter(event=>event.id===id)||[],plans=state?.eventPlans.filter(plan=>plan.eventId===id)||[];
+ if(!document||events.length!==1||plans.length!==1||state!.eventPlans.filter(plan=>plan.id===plans[0].id).length!==1)return error(404,'A unique canonical event and plan are required.');
+ const event=events[0],plan=plans[0];
+ const planner=hasPermission(access.profile,'EVENT_EDIT')&&(plan.status!=='PUBLISHED'||hasPermission(access.profile,'EVENT_PUBLISH'));
+ const assignedLead=hasPermission(access.profile,'EVENT_CHECKLIST_EXECUTE')&&isAssignedEventLead(access.user,event,state!.people);
+ if(!planner&&!assignedLead)return error(403,'Execution requires existing Event planning authority or this event\'s explicitly assigned Event Lead with checklist permission. Display owners do not grant access.');
+ return Response.json({ok:true,event,plan,revision:document.revision},{headers:{'cache-control':'no-store'}});
+}catch(reason){return providerUnavailableResponse(reason);}}
+
 /** Execution only: existing planner authority or an explicitly assigned Event Lead. */
 async function patch(request:Request,{params}:{params:Promise<{id:string}>}){try{
  const access=await authorizeDataAccess(['EVENT_EDIT','EVENT_CHECKLIST_EXECUTE']);if('response' in access)return access.response;
