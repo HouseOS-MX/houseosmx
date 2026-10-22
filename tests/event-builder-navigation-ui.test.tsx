@@ -43,6 +43,7 @@ describe("Recurring Activity Builder navigation",()=>{
    mocks.runtime.state.calendarEvents.push(sourceEvent,{...sourceEvent,id:"one-off",type:"ACTIVITY",title:"One-off Activity"});mocks.runtime.state.eventPlans.push(sourcePlan);
    mocks.query=new URLSearchParams("event=friday-party");await render();
    expect(primary().findAllByType("option").map(row=>row.props.value)).toEqual(["","series:REC-weekly-music","friday-party","one-off"]);
+   await act(async()=>renderer!.root.findAllByType('button').find(row=>row.children.join('')==='Recreate as…')!.props.onClick());
    expect(link("Recreate as Activity Standard").props.href).toContain("sourceEvent=friday-party");
    await act(async()=>primary().props.onChange({target:{value:"one-off"}}));expect(mocks.replace).toHaveBeenLastCalledWith("/tools/events?event=one-off",{scroll:false});
  });
