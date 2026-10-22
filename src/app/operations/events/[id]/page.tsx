@@ -11,6 +11,7 @@ import {hasPermission} from '@/config/access/permissions';
 import {previousOccurrenceLearning} from '@/domain/event-debrief';
 import {acknowledgeEventResultsSave,eventResultsSnapshot,reconcileEventResultsDraft,reviewEventResultsDraft,resolveEventResultsConflict,eventResultsConflictText,eventResultsConflictValue,sameEventResults,type EventResultsEditorState} from '@/domain/event-results-draft';
 import {eventNightPerformance,type EventNightBarRevenue} from '@/domain/event-night-bar-revenue';
+import {eventResultsSaveIssues,eventResultsScopeSnapshot,type EventResultsSaveScope,type EventResultsSaveIssue} from '@/domain/event-results-feedback';
 import Link from "next/link";
 import {useEffect,useRef,useState} from "react";
 import {useParams} from "next/navigation";
@@ -33,8 +34,11 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
  const [editor,setEditor]=useState<EventResultsEditorState>({draft:canonical,baseline:canonical,conflict:false}),[saving,setSaving]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
  const [draftLoaded,setDraftLoaded]=useState(false),draftKey=`houseos:event-results-draft:v1:${user.id}:${event.id}`;
  const [recoveryWarning,setRecoveryWarning]=useState('');
+ const [validationIssues,setValidationIssues]=useState<EventResultsSaveIssue[]>([]);
+ const saveError=useRef<HTMLElement>(null);
  const inFlight=useRef(false),mounted=useRef(true),editVersion=useRef(0);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
+ useEffect(()=>{if(error)saveError.current?.focus()},[error]);
  useEffect(()=>{
   try{const raw=window.sessionStorage.getItem(draftKey),cached=raw?JSON.parse(raw):null;
    if(cached&&cached.planId===plan.id&&cached.baseline&&cached.draft&&(canEdit||canEditDebrief)){
@@ -61,30 +65,39 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
   setNotice('Latest saved results loaded. Your edits are retained and separate fields are combined. Review any choices below, then Save again. Nothing was saved by this comparison.');
  };
  const review=async()=>{if(inFlight.current)return;inFlight.current=true;setSaving(true);try{await compareLatest()}catch(reason){if(mounted.current)setError(reason instanceof Error?reason.message:'Comparison unavailable. Your draft is retained.')}finally{inFlight.current=false;if(mounted.current)setSaving(false)}};
- const save=async()=>{if(inFlight.current||editor.conflict)return;inFlight.current=true;const submitted=draft,version=editVersion.current;setSaving(true);setNotice('');setError('');let accepted=false;try{
+ const save=async(requestedScope:EventResultsSaveScope='all')=>{if(inFlight.current||editor.conflict)return;
+  const scope=canEdit?requestedScope:'debrief';
+  if(scope==='debrief'&&!(canEdit||canEditDebrief))return;
+  inFlight.current=true;
+  const submitted=scope==='debrief'?{...editor.baseline,debrief:draft.debrief}:scope==='results'?{...draft,debrief:editor.baseline.debrief}:draft,version=editVersion.current;
+  setSaving(true);setNotice('');setError('');setValidationIssues([]);let accepted=false,requestSent=false,rejected=false;try{
   if(submitted.eventId!==event.id||editor.baseline.eventId!==event.id||submitted.id!==plan.id)throw Error('Occurrence changed. Reopen the selected date before saving. Your entries remain in this tab.');
   let saved:EventPlan,savedRevision:number,warning='';
   {
-   const results=eventResultsSnapshot(draft);
-   if(nightBarRevenue?.state==='VERIFIED_SOURCE')results.performance=eventNightPerformance(draft.performance||{},nightBarRevenue);
-   const input=canEdit?{results,expectedResults:eventResultsSnapshot(editor.baseline)}:{debrief:draft.debrief,expectedPlan:editor.baseline};
+   const results=eventResultsSnapshot(submitted);
+   if(scope!=='debrief'&&nightBarRevenue?.state==='VERIFIED_SOURCE')results.performance=eventNightPerformance(submitted.performance||{},nightBarRevenue);
+   const issues=scope==='debrief'?[]:eventResultsSaveIssues(results,editor.baseline);
+   if(issues.length){setValidationIssues(issues);throw Error('Correct the fields listed below, then Save again. You can save only the debrief while Results remain incomplete.');}
+   const input=scope!=='debrief'?{results,expectedResults:eventResultsSnapshot(editor.baseline)}:{debrief:submitted.debrief,expectedPlan:editor.baseline};
+   requestSent=true;
    const response=await fetch(`/api/events/${encodeURIComponent(event.id)}/command`,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify(input)});
-   const result=await response.json();if(response.status===409){setEditor(current=>({...current,conflict:true}));const conflictError=result.error||'The saved occurrence changed. Nothing was saved.';setError(conflictError);try{await compareLatest()}catch(reason){throw Error(`${conflictError} ${reason instanceof Error?reason.message:'Comparison unavailable. Your draft is retained.'}`)}return;}
-   if(!response.ok||!result.ok||!result.plan)throw new Error(result.error||'Results or debrief were not saved.');
+   rejected=!response.ok&&response.status<500;
+   const result=await response.json();if(response.status===409){setEditor(current=>({...current,conflict:true}));const conflictError=result.error||'The saved occurrence changed. Nothing was saved.';setError(`NOT SAVED. ${conflictError}`);try{await compareLatest()}catch(reason){throw Error(`${conflictError} ${reason instanceof Error?reason.message:'Comparison unavailable. Your draft is retained.'}`)}return;}
+   if(!response.ok||!result.ok||!result.plan){if(Array.isArray(result.validationIssues))setValidationIssues(result.validationIssues);throw new Error(result.error||'Results or debrief were not saved.');}
    saved=result.plan;accepted=true;warning=result.auditWarning||'';
    if(saved.eventId!==event.id||saved.id!==plan.id)throw Error('The save response identifies a different occurrence.');
    if(!Number.isSafeInteger(result.revision))throw Error('The saved occurrence revision could not be confirmed.');
    const readback=await fetch(`/api/events/${encodeURIComponent(event.id)}/command`,{cache:'no-store'});
    const confirmed=await readback.json();
    if(!readback.ok||!confirmed.ok||confirmed.event?.id!==event.id||confirmed.plan?.eventId!==event.id||confirmed.plan?.id!==saved.id||!Number.isSafeInteger(confirmed.revision)||confirmed.revision<result.revision)throw Error('Canonical occurrence readback is unavailable.');
-   if(!sameEventResults(canEdit?eventResultsSnapshot(saved):saved.debrief,canEdit?eventResultsSnapshot(confirmed.plan):confirmed.plan.debrief))throw Error('Canonical results changed before confirmation. Review the latest saved results before retrying.');
+   if(!sameEventResults(eventResultsScopeSnapshot(saved,scope),eventResultsScopeSnapshot(confirmed.plan,scope)))throw Error('Canonical results changed before confirmation. Review the latest saved results before retrying.');
    saved=confirmed.plan;savedRevision=confirmed.revision;
    if(canEdit)try{await refreshToolsConfirmed()}catch{warning+=' Results persisted, but the shared view could not refresh. Reload before further editing.';}
   }
   if(!mounted.current)return;
   setEditor(current=>acknowledgeEventResultsSave(current,submitted,saved));onSaved(saved,savedRevision);
-  setNotice(`${canEdit?'Results':'Debrief'} saved. Canonical readback confirmed for ${event.date}.${version!==editVersion.current?' Newer edits remain unsaved in this form.':''}${warning?` ${warning}`:''}`);
- }catch(reason){if(mounted.current)setError(`${accepted?'Save accepted, but persistence confirmation is incomplete. Your entries remain in this tab. ':''}${reason instanceof Error?reason.message:'Debrief was not saved.'}`);}finally{inFlight.current=false;if(mounted.current)setSaving(false)}};
+  setNotice(`${scope==='debrief'?'Debrief':'Results'} saved.${scope==='all'?' Debrief saved.':scope==='debrief'?' Only debrief was submitted; any Results edits remain unsaved.':' Only Results were submitted; any debrief edits remain unsaved.'} Canonical readback confirmed for ${event.date}.${version!==editVersion.current?' Newer edits remain unsaved in this form.':''}${warning?` ${warning}`:''}`);
+ }catch(reason){if(mounted.current)setError(`${accepted?'Save accepted, but persistence confirmation is incomplete. Your entries remain in this tab. ':requestSent&&!rejected?'Save outcome unconfirmed. Your entries remain in this tab; compare the canonical occurrence before retrying. ':'NOT SAVED. No fields from this attempt were saved. Your entries remain in this tab. '}${reason instanceof Error?reason.message:'Results or debrief were not saved.'}`);}finally{inFlight.current=false;if(mounted.current)setSaving(false)}};
  return <div style={{gridColumn:'1 / -1'}}>
   {recoveryWarning&&<p role='status'>{recoveryWarning}</p>}
   {editor.conflict&&(canEdit||canEditDebrief)&&<section aria-label='Review changed results'>
@@ -97,9 +110,12 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
     <button className='btn' disabled={saving} onClick={()=>{editVersion.current++;setEditor(current=>resolveEventResultsConflict(current,item.key,'saved'))}}>Use saved value for {item.label}</button></div>
    </section>)}
   </section>}
-  <EventCloseoutStatus event={event} plan={draft}/><EventResultsPanel plan={draft} nightBarRevenue={nightBarRevenue} eventType={event.type} people={people} priorLearning={priorLearning} actorName={user.displayName} onChange={canEdit||canEditDebrief?setDraft:undefined} editable={canEdit} debriefEditable={canEdit||canEditDebrief}/>
-  {canEdit||canEditDebrief?<div className='actions'><button className='btn primary' disabled={saving||editor.conflict} onClick={()=>void save()}>{saving?'Saving…':canEdit?'Save event results':'Save event debrief'}</button></div>:<p className='policy'>You can view recorded results and debrief. Saving the debrief requires assignment as this event’s lead or existing Event edit authority.</p>}
-  {notice&&<p role='status'>{notice}</p>}{error&&<p role='alert'>{error}</p>}
+  <EventCloseoutStatus event={event} plan={canonical}/>
+  <p className='policy'>Closeout reflects saved information. Checklist updates do not save Results or debrief.</p>
+  {!sameEventResults(eventResultsSnapshot(draft),eventResultsSnapshot(editor.baseline))&&<p role='status'>Unsaved Results or debrief entries remain in this form.</p>}
+  <EventResultsPanel plan={draft} nightBarRevenue={nightBarRevenue} eventType={event.type} people={people} priorLearning={priorLearning} actorName={user.displayName} onChange={canEdit||canEditDebrief?setDraft:undefined} editable={canEdit} debriefEditable={canEdit||canEditDebrief}/>
+  {canEdit||canEditDebrief?<><p className='policy'>{canEdit?'Save event results submits Results and debrief together. Section buttons submit only the named section; other entries remain unsaved. Nothing is silently partially saved.':'Save event debrief submits only debrief.'}</p><div className='actions'><button className='btn primary' disabled={saving||editor.conflict} onClick={()=>void save()}>{saving?'Saving…':canEdit?'Save event results':'Save event debrief'}</button>{canEdit&&<><button className='btn' disabled={saving||editor.conflict} onClick={()=>void save('results')}>Save Results only</button><button className='btn' disabled={saving||editor.conflict} onClick={()=>void save('debrief')}>Save debrief only</button></>}</div></>:<p className='policy'>You can view recorded results and debrief. Saving the debrief requires assignment as this event’s lead or existing Event edit authority.</p>}
+  {notice&&<p role='status'>{notice}</p>}{error&&<section ref={saveError} tabIndex={-1} role='alert' aria-label='Save needs attention'><p>{error}</p>{validationIssues.length>0&&<ul>{validationIssues.map((issue,index)=><li key={`${issue.field}-${index}`}>{issue.inputId?<a href={`#${issue.inputId}`}>{issue.field}: {issue.message}</a>:`${issue.field}: ${issue.message}`}</li>)}</ul>}</section>}
  </div>;
 }
 
