@@ -6,7 +6,7 @@ import {sharedToolsDenial} from '@/server/shared-tools-authorization';
 import {sourceState,recreatedStandard} from './fixtures/event-to-activity';
 import type {CalendarEvent} from '@/domain/tools';
 const owner={id:'local-editor',label:'Local editor',mode:'USER' as const,permissions:'ALL' as const,properties:['8335835769864192']},actor={id:'local-editor',displayName:'Local editor',userCode:'81'};
-const input=(sourceId:string,targetType:'EVENT'|'ACTIVITY'):RecreationInput=>({sourceId,targetType,date:'2099-10-23',title:'Reused party',start:'18:00',end:'23:00',location:'Rooftop',owner:'Activities',createdId:'new-event',standardId:'std-recreated'});
+const input=(sourceId:string,targetType:'EVENT'|'ACTIVITY'):RecreationInput=>({sourceId,targetType,date:'2099-10-23',title:'Reused party',start:'18:00',end:'23:00',location:'Rooftop',owner:'Activities',planningReviewed:true,createdId:'new-event',standardId:'std-recreated'});
 function fixture(type:CalendarEvent['type']){
  const state=sourceState();state.calendarEvents[0].type=type;
  const standard=recreatedStandard(sourceState(),'PUBLISHED');standard.activityDefinition=planningDefinitionFromBrief(state,state.calendarEvents[0].id);state.standards=[standard];
@@ -34,7 +34,12 @@ describe('governed bidirectional planning recreation',()=>{
   const after=recreateCalendarBrief(before,{...input(before.calendarEvents[0].id,'EVENT'),targetId:'existing'}).state;
   expect(after.calendarEvents).toHaveLength(2);expect(after.eventPlans[1].eventId).toBe('existing');expect(sharedToolsDenial(before,after,owner,actor)).toBeNull();
  });
- it.each(['PUBLISHED','ARCHIVED','IN_REVIEW'] as const)('never overwrites a %s target',status=>{
+ it('recognizes the same Activity identity and slot across Standard versions even when its title changed',()=>{
+  const before=fixture('SPECIAL_DATE'),previous=structuredClone(before.standards[0]);previous.id='older-standard';previous.version=1;previous.activityDefinition!.title='Earlier public title';before.standards[0].version=2;before.standards.push(previous);
+  const values=input(before.calendarEvents[0].id,'ACTIVITY');before.calendarEvents.push({id:'existing-series-occurrence',type:'ACTIVITY',date:values.date,start:previous.activityDefinition!.start,end:previous.activityDefinition!.end,location:previous.activityDefinition!.location,title:previous.activityDefinition!.title,owner:'Activities',status:'PUBLISHED',activityStandardId:previous.id,activityStandardVersion:1,recurrenceSeriesId:'preserved-series'});
+  expect(()=>recreateCalendarBrief(before,values)).toThrow(/intended occurrence/);expect(before.calendarEvents[1].recurrenceSeriesId).toBe('preserved-series');
+ });
+ it.each(['ARCHIVED','IN_REVIEW'] as const)('never overwrites a %s target',status=>{
   const before=fixture('SPECIAL_DATE');before.calendarEvents.push({...before.calendarEvents[0],id:'existing',type:'EVENT',date:'2099-10-23',status});
   expect(()=>recreateCalendarBrief(before,{...input(before.calendarEvents[0].id,'EVENT'),targetId:'existing'})).toThrow(/DRAFT/);
  });
@@ -46,9 +51,9 @@ describe('governed bidirectional planning recreation',()=>{
   if(kind==='recurrence')event.recurrenceSeriesId='series';
   expect(recreationTargetError(before,event)).toBeTruthy();
  });
- it('blocks duplicate dates and repeated clicks even with another proposed ID or title',()=>{
+ it('blocks the same intended occurrence with another proposed ID or cosmetic title',()=>{
   const before=fixture('SPECIAL_DATE'),i=input(before.calendarEvents[0].id,'EVENT'),after=recreateCalendarBrief(before,i).state;
-  expect(()=>recreateCalendarBrief(after,{...i,title:'Another title',createdId:'another'})).toThrow(/already has/);
+  expect(()=>recreateCalendarBrief(after,{...i,title:'Another title',createdId:'another'})).toThrow(/intended occurrence/);
  });
  it('requires a saved single source plan and a published source-backed Activity Standard',()=>{
   const before=fixture('EVENT'),i=input(before.calendarEvents[0].id,'ACTIVITY');
@@ -89,5 +94,6 @@ describe('governed bidirectional planning recreation',()=>{
   const before=fixture('EVENT'),after=recreateCalendarBrief(before,input(before.calendarEvents[0].id,'ACTIVITY')).state;
   const plan=after.eventPlans[1],published=recurringPlanFromStandard(plan.eventId,before.standards[0],plan);
   expect(published.recreatedFrom).toEqual(plan.recreatedFrom);expect(published.status).toBe('PUBLISHED');
+  expect(published.recreationReview).toEqual(plan.recreationReview);
  });
 });

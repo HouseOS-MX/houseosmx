@@ -171,6 +171,8 @@ export interface EventPerformance{
 export interface EventPlan extends HumanAttributed{
   /** Planning provenance only; execution/results belong independently to this plan. */
   recreatedFrom?:{eventId:string;eventPlanId:string;title:string;date:string};
+  /** Immutable acknowledgement of one planning-only recreation/adoption attempt. */
+  recreationReview?:{requestId:string;planningReviewed:true;conflictIds:string[]};
   id:string; eventId:string; status:ToolStatus; intention:string; guestPromise:string;
   dependencies:string[]; contingencies:string[]; contentCapture:string[]; closeConditions:string[]; notes:string;
   /** Property-specific expression; distinct from purpose, guest promise and experience standards. */

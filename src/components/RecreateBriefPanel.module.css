@@ -3,6 +3,8 @@
 .panel h4 { margin:16px 0 8px; }
 .panel p { line-height:1.6; }
 .panel label { display:grid; gap:6px; min-width:0; margin:12px 0; font:10px/1.5 var(--mono); }
+.panel .review { display:flex; align-items:flex-start; gap:10px; font:12px/1.6 var(--sans); }
+.panel .review input { width:16px; min-width:16px; height:16px; margin:2px 0 0; accent-color:var(--orange); }
 .panel :global(.formgrid) { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); gap:0 14px; }
 .panel :is(input,select) { box-sizing:border-box; width:100%; min-width:0; max-width:100%; padding:9px; border:1px solid var(--line); border-radius:7px; background:var(--paper2); color:var(--ink); font:12px/1.5 var(--sans); }
 .panel :is(input,select):disabled { opacity:1; color:var(--muted); }
