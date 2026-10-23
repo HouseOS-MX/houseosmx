@@ -7,6 +7,7 @@ import path from "node:path";
 import {SessionIssuanceError,createSessionToken,matchesVerifiedCredential,recordVerifiedCredential,sessionTokenMatchesCredential} from './session-token';
 import {nextAvailableUserCode} from '@/domain/user-code-policy';
 import type {ToolsState} from '@/domain/tools';
+import type {OperationalEvent} from './binding-store';
 import {LOGIN_POLICY,UNKNOWN_LOGIN_SOURCE,loginAccount,loginPinMatches,loginSecurityEvent} from './login-protection';
 
 export type StoredUser={id:string;userCode:string;displayName:string;role:string;active:boolean;createdAt:string};
@@ -106,4 +107,19 @@ export function createSession(userId:string,verifiedUser?:StoredUser){const db=o
 export function destroySession(token:string|undefined){if(!token)return;openDatabase().prepare("DELETE FROM sessions WHERE token_hash=?").run(sha256(token));}
 export function sessionUser(token:string|undefined){if(!token)return null;const db=openDatabase(),now=new Date().toISOString();const session=db.prepare("SELECT user_id,expires_at FROM sessions WHERE token_hash=?").get(sha256(token)) as SessionRow|undefined;if(!session)return null;if(session.expires_at<=now){db.prepare("DELETE FROM sessions WHERE token_hash=?").run(sha256(token));return null;}const row=db.prepare("SELECT * FROM users WHERE id=? AND active=1").get(session.user_id) as UserRow|undefined;return row?.user_code&&sessionTokenMatchesCredential(token,row.id,row.pin_hash)?publicUser(row):null;}
 export function getSharedDocument(scope:string):SharedDocument|null{const row=openDatabase().prepare("SELECT * FROM shared_documents WHERE scope=?").get(scope) as DocumentRow|undefined;if(!row)return null;return{scope:row.scope,revision:Number(row.revision),state:JSON.parse(row.state_json),updatedAt:row.updated_at,updatedBy:row.updated_by};}
+/** Local equivalent of the existing managed transaction; audit failure rolls back Tools. */
+export function savePublishedCalendarOwner(state:unknown,expectedRevision:number,actor:string,audit:OperationalEvent){
+ const db=openDatabase();db.exec('BEGIN IMMEDIATE');try{
+  const current=getSharedDocument('tools');
+  if(!current||current.revision!==expectedRevision){db.exec('ROLLBACK');return{ok:false as const};}
+  const document:SharedDocument={scope:'tools',state,revision:expectedRevision+1,updatedAt:new Date().toISOString(),updatedBy:actor};
+  db.prepare('UPDATE shared_documents SET revision=?,state_json=?,updated_at=?,updated_by=? WHERE scope=?').run(document.revision,JSON.stringify(state),document.updatedAt,actor,'tools');
+  db.prepare('INSERT INTO houseos_operational_events(id,occurred_at,property_id,event_type,source,source_ref,entity_type,entity_id,actor,correlation_id,payload_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(audit.id,audit.occurredAt,audit.propertyId,audit.eventType,audit.source,audit.sourceRef||null,audit.entityType,audit.entityId,audit.actor,audit.correlationId||null,JSON.stringify(audit.payload));
+  db.exec('COMMIT');return{ok:true as const,documents:[document]};
+ }catch(error){db.exec('ROLLBACK');throw error;}
+}
+export function readCalendarOwnerAudit(eventId:string,id?:string):OperationalEvent|null{
+ const row=openDatabase().prepare(`SELECT * FROM houseos_operational_events WHERE property_id='8335835769864192' AND event_type='CALENDAR_OWNER_CORRECTED' AND entity_type='EVENT' AND entity_id=?${id?' AND id=?':''} ORDER BY occurred_at DESC LIMIT 1`).get(...(id?[eventId,id]:[eventId])) as {id:string;occurred_at:string;property_id:string;actor:string;payload_json:string}|undefined;
+ return row?{id:row.id,occurredAt:row.occurred_at,propertyId:row.property_id,actor:row.actor,payload:JSON.parse(row.payload_json),eventType:'CALENDAR_OWNER_CORRECTED',source:'HOUSE_OS',entityType:'EVENT',entityId:eventId}:null;
+}
 export function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string){const db=openDatabase();db.exec("BEGIN IMMEDIATE");try{const existing=db.prepare("SELECT revision FROM shared_documents WHERE scope=?").get(scope) as {revision:number}|undefined;const currentRevision=existing?Number(existing.revision):0;if(currentRevision!==expectedRevision){db.exec("ROLLBACK");return{ok:false as const,current:getSharedDocument(scope)};}if(scope==="house"){const mode=(getSharedDocument("operating-mode")?.state as {mode?:string}|undefined)?.mode;state=preserveDevelopmentArchive(getSharedDocument(scope)?.state,state,mode&&["PILOT","LIVE"].includes(mode)?mode:"DEVELOPMENT");}const nextRevision=currentRevision+1,updatedAt=new Date().toISOString(),json=JSON.stringify(state);if(existing)db.prepare("UPDATE shared_documents SET revision=?,state_json=?,updated_at=?,updated_by=? WHERE scope=?").run(nextRevision,json,updatedAt,updatedBy,scope);else db.prepare("INSERT INTO shared_documents(scope,revision,state_json,updated_at,updated_by) VALUES(?,?,?,?,?)").run(scope,nextRevision,json,updatedAt,updatedBy);db.exec("COMMIT");return{ok:true as const,document:{scope,revision:nextRevision,state,updatedAt,updatedBy} satisfies SharedDocument};}catch(error){try{db.exec("ROLLBACK")}catch{}throw error;}}
