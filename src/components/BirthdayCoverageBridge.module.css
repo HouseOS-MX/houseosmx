@@ -1,0 +1,9 @@
+.litCandle{color:var(--orange,#f15d36)}
+.flame{transform-box:fill-box;transform-origin:50% 100%;animation:birthdayFlame 2.7s ease-in-out infinite}
+@keyframes birthdayFlame{
+ 0%,100%{transform:rotate(-2deg) scale(.98,1.02);opacity:.94}
+ 28%{transform:rotate(3deg) scale(1.02,.97);opacity:.86}
+ 61%{transform:rotate(-3deg) scale(.97,1.04);opacity:1}
+ 82%{transform:rotate(1deg) scale(1.01,.99);opacity:.92}
+}
+@media(prefers-reduced-motion:reduce){.flame{animation:none}}

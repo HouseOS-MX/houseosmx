@@ -5,6 +5,8 @@ import {createPortal} from "react-dom";
 import {usePathname} from "next/navigation";
 import {loadRetainedOverviewGuests,loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS,OVERVIEW_DOB_POPULATION_REFRESH_MS,chooseDobCoverage} from "@/lib/overview-guest-intelligence-client";
 import type {CurrentDobCoverage} from '@/server/cloudbeds-dob-population';
+import {birthdayCalendarDate} from '@/domain/birthday-activation';
+import styles from './BirthdayCoverageBridge.module.css';
 
 type GuestDataCoverage={
  expectedGuests:number;
@@ -18,6 +20,8 @@ type GuestDataCoverage={
  birthdayAlertsComplete:boolean|null;
 };
 type BirthdayGuest={
+ birthDate?:string|null;
+ birthdayToday?:boolean;
  reservationID:string;
  guestID:string|null;
  guestName:string;
@@ -38,6 +42,7 @@ type BirthdayPlanning={
 };
 type GuestIntelligenceResponse={
  ok:true;
+ date?:string;
  guestDataCoverage?:GuestDataCoverage;
  birthdays?:BirthdayGuest[];
  upcomingBirthdays?:BirthdayGuest[];
@@ -80,20 +85,25 @@ const birthdayTiming=(guest:BirthdayGuest)=>dateOnly(guest.birthdayDate)===dateO
 const shortDate=(value:string|null)=>value?value.slice(0,10):"—";
 const checkedInAt=(value:string|null)=>{if(!value)return null;const date=new Date(value);if(Number.isNaN(date.getTime()))return value;return new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}).format(date);};
 
-function CakeSvg(){return <svg aria-hidden="true" viewBox="0 0 84 68" width="72" height="58" fill="none" xmlns="http://www.w3.org/2000/svg">
- <path d="M42 5c4 4.1 4.4 7.4 0 10.4-4.4-3-4-6.3 0-10.4Z" fill="currentColor"/>
+function Candle({lit=false}:{lit?:boolean}){return <g className={lit?styles.litCandle:undefined}>
+ <path className={lit?styles.flame:undefined} d="M42 5c4 4.1 4.4 7.4 0 10.4-4.4-3-4-6.3 0-10.4Z" fill="currentColor"/>
  <path d="M42 15.5v8" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
- <path d="M37 22.5h10v10H37z" fill="currentColor" fillOpacity=".08" stroke="currentColor" strokeWidth="1.8"/>
+ <path d="M37 22.5h10v10H37z" fill="currentColor" fillOpacity={lit?1:.08} stroke="currentColor" strokeWidth="1.8"/>
+ </g>}
+
+function CakeSvg({hideCandle=false}:{hideCandle?:boolean}){return <svg aria-hidden="true" viewBox="0 0 84 68" width="72" height="58" fill="none" xmlns="http://www.w3.org/2000/svg">
+ {!hideCandle&&<Candle/>}
  <path d="M19 31h46c3.3 0 6 2.7 6 6v22H13V37c0-3.3 2.7-6 6-6Z" fill="currentColor" fillOpacity=".08" stroke="currentColor" strokeWidth="2"/>
  <path d="M14 39c4.6 0 4.6 5.7 9.2 5.7S27.8 39 32.4 39s4.6 5.7 9.2 5.7S46.2 39 50.8 39s4.6 5.7 9.2 5.7S64.6 39 69.2 39" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
  <path d="M13 58.8h58" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
 </svg>}
 
-function CakeCoverage({percent,available}:{percent:number;available:boolean}){
+function CakeCoverage({percent,available,birthdayToday}:{percent:number;available:boolean;birthdayToday:boolean}){
  const fill=available?clampPct(percent):0;
  return <div style={{position:"relative",width:72,height:58,color:"var(--ink, #191915)",flex:"0 0 auto"}} aria-hidden="true">
-  <div style={{position:"absolute",inset:0,opacity:.16}}><CakeSvg/></div>
-  <div style={{position:"absolute",left:0,top:0,bottom:0,width:`${fill}%`,overflow:"hidden"}}><div style={{width:72,height:58}}><CakeSvg/></div></div>
+  <div style={{position:"absolute",inset:0,opacity:.16}}><CakeSvg hideCandle={birthdayToday}/></div>
+  <div style={{position:"absolute",left:0,top:0,bottom:0,width:`${fill}%`,overflow:"hidden"}}><div style={{width:72,height:58}}><CakeSvg hideCandle={birthdayToday}/></div></div>
+  {birthdayToday&&<svg aria-hidden="true" viewBox="0 0 84 68" width="72" height="58" fill="none" style={{position:"absolute",inset:0,overflow:"visible"}}><Candle lit/></svg>}
  </div>;
 }
 
@@ -158,6 +168,7 @@ function DobDetailDialog({detail,loading,error,onClose,onRefresh}:{detail:DobDet
 
 export function BirthdayCoverageBridge(){
  const pathname=usePathname();
+ const [today,setToday]=useState(()=>birthdayCalendarDate(new Date().toISOString()));
  const [target,setTarget]=useState<HTMLElement|null>(null);
  const [data,setData]=useState<GuestIntelligenceResponse|null>(null);
  const [failed,setFailed]=useState(false);
@@ -169,6 +180,15 @@ export function BirthdayCoverageBridge(){
  const coverageRef=useRef<GuestDataCoverage|undefined>(undefined);
  const detailOpenRef=useRef(false);
  detailOpenRef.current=detailOpen;
+
+ // Local date only: expire a retained signal at CDMX midnight without a provider read.
+ useEffect(()=>{
+  if(pathname!=="/operations/overview")return;
+  let timer:ReturnType<typeof setTimeout>;
+  const tick=()=>{const now=new Date(),date=birthdayCalendarDate(now.toISOString());setToday(date);timer=setTimeout(tick,Date.parse(`${date}T00:00:00-06:00`)+86400000-now.getTime());};
+  tick();
+  return()=>clearTimeout(timer);
+ },[pathname]);
 
  useEffect(()=>{
   if(pathname!=="/operations/overview"){setTarget(null);setDetailOpen(false);return;}
@@ -231,10 +251,11 @@ export function BirthdayCoverageBridge(){
  const secondary=!coverage?failed?"Refresh unavailable":"DOB coverage":!available?"Current PMS population unavailable":`${percent}% of in-house guests · ${coverage?.dobUnknown??0} not captured`;
  const title=available?`${known} of ${expected} current in-house guests have a DOB (${percent}%). ${coverage?.dobUnknown??0} DOBs not captured. Click for identified guests without DOB and unresolved positions.`:"Authoritative current in-house PMS population unavailable. DOB coverage is unavailable.";
  const plan=planningCopy(data);
+ const birthdayToday=!failed&&data?.date===today&&Boolean(data.birthdays?.some(guest=>guest.birthdayToday===true&&guest.birthdayInDays===0&&guest.birthdayDate===today&&/^\d{4}-\d{2}-\d{2}$/.test(guest.birthDate??"")));
 
  return createPortal(<>
   <button type="button" data-houseos-dob-cake="true" title={title} aria-label="Open in-house guests missing date of birth" onClick={()=>setDetailOpen(true)} style={{position:"absolute",right:10,top:"50%",transform:"translateY(-50%)",width:108,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:0,textAlign:"center",pointerEvents:"auto",cursor:"pointer",color:"var(--ink, #191915)",zIndex:3,border:0,background:"transparent",padding:0,font:"inherit",borderRadius:8}}>
-   <CakeCoverage percent={fillPercent} available={available&&expected>0}/>
+   <CakeCoverage percent={fillPercent} available={available&&expected>0} birthdayToday={birthdayToday}/>
    <strong style={{fontSize:10,lineHeight:1.08,letterSpacing:".035em",fontWeight:650,whiteSpace:"normal"}}>{primary}</strong>
    <span style={{fontSize:8,lineHeight:1.08,letterSpacing:".03em",opacity:.58,whiteSpace:"normal"}}>{secondary}</span>
   </button>
