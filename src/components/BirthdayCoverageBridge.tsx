@@ -85,10 +85,10 @@ const birthdayTiming=(guest:BirthdayGuest)=>dateOnly(guest.birthdayDate)===dateO
 const shortDate=(value:string|null)=>value?value.slice(0,10):"—";
 const checkedInAt=(value:string|null)=>{if(!value)return null;const date=new Date(value);if(Number.isNaN(date.getTime()))return value;return new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}).format(date);};
 
-function Candle({lit=false}:{lit?:boolean}){return <g className={lit?styles.litCandle:undefined}>
+function Candle({lit=false}:{lit?:boolean}){return <g>
  <path className={lit?styles.flame:undefined} d="M42 5c4 4.1 4.4 7.4 0 10.4-4.4-3-4-6.3 0-10.4Z" fill="currentColor"/>
  <path d="M42 15.5v8" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
- <path d="M37 22.5h10v10H37z" fill="currentColor" fillOpacity={lit?1:.08} stroke="currentColor" strokeWidth="1.8"/>
+ <path d="M37 22.5h10v10H37z" fill="currentColor" fillOpacity=".08" stroke="currentColor" strokeWidth="1.8"/>
  </g>}
 
 function CakeSvg({hideCandle=false}:{hideCandle?:boolean}){return <svg aria-hidden="true" viewBox="0 0 84 68" width="72" height="58" fill="none" xmlns="http://www.w3.org/2000/svg">

@@ -54,9 +54,13 @@ describe('Confirmed birthday candle signal',()=>{
  it('keeps the original two black/static coverage layers when no birthday is confirmed',async()=>{
   await mount();expect(flames()).toHaveLength(0);expect(view!.root.findAllByType('svg')).toHaveLength(2);
  });
- it('lights one complete orange candle independently of partial cake coverage and preserves the DOB click',async()=>{
+ it('colors only the flame while the candle body and outline retain their black inherited color',async()=>{
   state.birthdays=[confirmedBirthday()];state.coverage.dobKnown=0;
-  await mount();expect(flames()).toHaveLength(1);expect(view!.root.findAllByProps({className:styles.litCandle})).toHaveLength(1);
+  await mount();expect(flames()).toHaveLength(1);
+  const flame=flames()[0],candle=flame.parent!;
+  expect(flame.type).toBe('path');expect(candle.props.className).toBeUndefined();
+  expect(candle.findAllByType('path').filter(path=>path!==flame).every(path=>!path.props.className)).toBe(true);
+  expect(candle.findByProps({d:'M37 22.5h10v10H37z'}).props.fillOpacity).toBe('.08');
   await open();expect(view!.root.findAllByProps({role:'dialog'})).toHaveLength(1);expect(fetch).toHaveBeenCalledTimes(1);
  });
  it.each([
@@ -79,6 +83,6 @@ describe('Confirmed birthday candle signal',()=>{
  });
  it('disables flame movement for reduced motion while retaining the orange style',()=>{
   const css=readFileSync('src/components/BirthdayCoverageBridge.module.css','utf8');
-  expect(css).toContain('.litCandle{color:var(--orange,#f15d36)}');expect(css).toContain('@media(prefers-reduced-motion:reduce){.flame{animation:none}}');
+  expect(css).toContain('.flame{color:var(--orange,#f15d36)');expect(css).not.toContain('.litCandle');expect(css).toContain('@media(prefers-reduced-motion:reduce){.flame{animation:none}}');
  });
 });
