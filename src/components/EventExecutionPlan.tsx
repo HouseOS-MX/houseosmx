@@ -46,7 +46,7 @@ export function EventExecutionPlan({plan,onChange}:{plan:EventPlan;onChange?:(pl
  if(chronological)visible.sort((a,b)=>(a.scheduledAt||'9999').localeCompare(b.scheduledAt||'9999'));
  return <section aria-label="Master execution plan" className="event-execution-plan">
   <h3>Master execution plan</h3><p>One event owner; named responsibility for each workstream and action. Times are Mexico City calendar times. Undated actions remain unscheduled.</p>
-  <EventExecutionReadinessSummary readiness={readiness}/>
+  <EventExecutionReadinessSummary readiness={readiness} published={plan.status==='PUBLISHED'}/>
   <div className="event-plan-filters"><label>Department view<select value={department} onChange={e=>setDepartment(e.target.value)}><option>All</option>{eventDepartments.filter(d=>d!=='All').map(d=><option key={d}>{d}</option>)}</select></label><label>Phase view<select value={phase} onChange={e=>setPhase(e.target.value)}><option>All</option>{eventPhases.map(p=><option key={p} value={p}>{phases[p]}</option>)}</select></label><label><input type="checkbox" checked={chronological} onChange={e=>setChronological(e.target.checked)}/>Run of show · chronological</label></div>
   {editable&&<><button type="button" className="btn" onClick={addAction}>Add departmental action</button><p className="policy">Edit the action fields below, then save the plan using the controls above. New actions are not saved until you save the plan.</p></>}
   {!visible.length&&<p>No actions in this view. No completion or readiness is inferred.</p>}
