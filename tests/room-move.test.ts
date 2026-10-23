@@ -15,6 +15,14 @@ const move:RoomMoveEvent={id:"room-move:2026-09-05:MOVE-1:old>new",operatingDate
 const requirement=(sourceRef:string):Requirement=>({id:`req-${sourceRef}`,key:`key-${sourceRef}`,propertyId:"8335835769864192",source:"CLOUDBEDS",sourceRef,subjectType:"ROOM",subjectId:"room-24",observation:"old demand",requiredOutcome:"ready",priority:"NORMAL",status:"OPEN",ownerFunction:"Cleaning",policy:{source:"SOURCE_TRUTH",evidencePolicy:[],verificationPolicy:"HOUSE_OS_VERIFICATION",independentVerification:false,deadlinePolicy:"SOURCE",escalationPolicy:[]},evidenceIds:[],createdAt:"2026-09-05T16:00:00.000Z",updatedAt:"2026-09-05T16:00:00.000Z"});
 
 describe("W3.8 room-move invalidation",()=>{
+ it("does not let a retained older move retire the newer canonical turnover, regardless of ledger order",()=>{
+  const ref="turnover-2026-09-05-old:move:NEWER",current:CloudbedsWorkItem={id:"turnover-2026-09-05-old",kind:"TURNOVER",reservationID:"MOVE-1",guestName:"Synthetic",roomID:"old",roomName:"24 - bed 1",units:1,priority:"STANDARD",ownerFunction:"Cleaning",dueAt:"Today",outcome:"Ready",evidence:"Move",roomMoveId:"NEWER",requirementSourceRef:ref};
+  const row={...requirement(ref),createdAt:"2026-09-05T19:00:00.000Z"};
+  const newer={...move,id:"NEWER",detectedAt:"2026-09-05T19:00:00.000Z"};
+  for(const moves of [[move,newer],[newer,move]])expect(moves.some(m=>requirementSupersededByRoomMove(row,m,[current]))).toBe(false);
+  expect(requirementSupersededByRoomMove(row,move,[])).toBe(false);
+  expect(requirementSupersededByRoomMove(requirement("turnover-2026-09-05-old"),newer,[current])).toBe(true);
+ });
  it("detects a confirmed in-house physical move only after a prior assignment is known",()=>{
   const oldSnapshot=snapshot({inHouse:[stay("MOVE-1","checked_in","old","24 - bed 1")],asOf:"2026-09-05T17:00:00.000Z"});
   const baseline=reconcileRoomMoveLedger(emptyRoomMoveLedger(),oldSnapshot);

@@ -157,6 +157,20 @@ export async function terminalizeRequirements(requirements:Requirement[],input:{
  return requirements.map(row=>({...row,status:"VERIFIED" as const,verification,updatedAt:input.closedAt,satisfiedAt:input.closedAt}));
 }
 
+
+/** Retire only the unchanged room-move row; concurrent verification/evidence wins. */
+export async function supersedeRoomMoveRequirementIfUnchanged(expected:Requirement,relatedRequirementIds:string[]){
+ if(expected.source!=="CLOUDBEDS"||["VERIFIED","CANCELLED","SUPERSEDED"].includes(expected.status))return null;
+ const updatedAt=new Date().toISOString();
+ if(remoteConfig()){
+  const filters="id=eq."+encodeURIComponent(expected.id)+"&property_id=eq."+encodeURIComponent(expected.propertyId)+"&status=eq."+expected.status+"&updated_at=eq."+encodeURIComponent(expected.updatedAt);
+  const rows=await remoteRequest<RequirementRow[]>("houseos_requirements?"+filters,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({status:"SUPERSEDED",related_requirement_ids:relatedRequirementIds,updated_at:updatedAt})});
+  return rows[0]?requirementFromRow(rows[0]):null;
+ }
+ const changed=localDb().prepare("UPDATE houseos_requirements SET status='SUPERSEDED',related_requirement_ids=?,updated_at=? WHERE id=? AND property_id=? AND status=? AND updated_at=?").run(JSON.stringify(relatedRequirementIds),updatedAt,expected.id,expected.propertyId,expected.status,expected.updatedAt).changes;
+ return changed?getRequirementById(expected.id):null;
+}
+
 export async function supersedeRequirements(requirements:Requirement[],input:{terminalizedAt:string}){
  if(!requirements.length)return[] as Requirement[];
  if(remoteConfig()){

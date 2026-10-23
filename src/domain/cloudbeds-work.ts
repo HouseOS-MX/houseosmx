@@ -1,4 +1,5 @@
 import {humanAttributionOf,type HumanAttributed} from '@/domain/human-attribution';
+import type {TurnoverGovernance} from "./turnover-governance";
 import type {TaskStatus} from "@/domain/types";
 import {turnoverArrivalRisk} from "@/domain/turnover-arrival-risk";
 import {turnoverAcceptanceRecord,type TurnoverAcceptanceRecord} from "@/domain/turnover-acceptance";
@@ -20,7 +21,7 @@ export type CloudbedsWorkItem={
   roomMoveId?:string|null;assignmentChangedAt?:string|null;previousRoomIDs?:string[];requirementSourceRef?:string|null;
 };
 
-export type CloudbedsWorkQueue={ok:true;date:string;asOf:string;sourceFreshness?:string;housekeepingAvailable?:boolean;counts:{turnoverItems:number;arrivalReadinessItems:number;sameDayTurnarounds:number;unassignedDepartures:number;unassignedArrivals:number;mappedTurnovers?:number;unmappedTurnovers?:number;vacantDirtyGenerated?:number;lateCheckoutHolds?:number;departureConfirmationRequired?:number;roomMoves?:number;roomMoveTurnovers?:number};turnover:CloudbedsWorkItem[];arrivalReadiness:CloudbedsWorkItem[];};
+export type CloudbedsWorkQueue={ok:true;date:string;asOf:string;sourceFreshness?:string;housekeepingAvailable?:boolean;turnoverGovernance?:TurnoverGovernance;counts:{turnoverItems:number;arrivalReadinessItems:number;sameDayTurnarounds:number;unassignedDepartures:number;unassignedArrivals:number;mappedTurnovers?:number;unmappedTurnovers?:number;vacantDirtyGenerated?:number;lateCheckoutHolds?:number;departureConfirmationRequired?:number;roomMoves?:number;roomMoveTurnovers?:number};turnover:CloudbedsWorkItem[];arrivalReadiness:CloudbedsWorkItem[];};
 export type CloudbedsWorkState=HumanAttributed&{status:TaskStatus;evidence:CloudbedsEvidence[];rejectionReason?:string;verifier?:string;acceptance?:TurnoverAcceptanceRecord;updatedAt?:string;updatedBy?:string;};
 
 const statuses=new Set<TaskStatus>(["OPEN","IN_PROGRESS","SUBMITTED","VERIFIED","REJECTED"]);

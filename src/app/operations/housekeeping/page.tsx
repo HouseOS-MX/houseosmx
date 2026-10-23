@@ -3,6 +3,8 @@
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
+import {TurnoverGovernanceNotice} from "@/components/TurnoverGovernanceNotice";
+import {turnoverGovernanceIssue,turnoverGovernanceReason} from "@/domain/turnover-governance";
 import {compareCloudbedsWork,defaultCloudbedsWorkState,mergeCloudbedsWorkRecords,normalizeCloudbedsWorkState,workLocation,workRisk,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 
@@ -51,13 +53,13 @@ export default function HousekeepingPage(){
 
   const cleaning=useMemo(()=>queue?.turnover.filter(x=>x.ownerFunction==="Cleaning"&&x.kind==="TURNOVER")??[],[queue]);
   const sorted=(rows:CloudbedsWorkItem[])=>[...rows].sort(compareCloudbedsWork);
-  const held=sorted(cleaning.filter(x=>x.workReleased===false));
-  const releasedCleaning=cleaning.filter(x=>x.workReleased!==false);
+  const held=sorted(cleaning.filter(x=>x.workReleased===false||x.roomOccupied===true));
+  const releasedCleaning=cleaning.filter(x=>x.workReleased!==false&&x.roomOccupied!==true);
   const sameDay=sorted(cleaning.filter(x=>x.priority==="SAME_DAY_ARRIVAL"));
   const reconcile=useMemo(()=>queue?[...queue.turnover,...queue.arrivalReadiness].filter(x=>x.kind==="RECONCILE"):[],[queue]);
-  const submitted=sorted(releasedCleaning.filter(x=>(work[x.id]?.status??"OPEN")==="SUBMITTED"));
-  const verified=sorted(releasedCleaning.filter(x=>(work[x.id]?.status??"OPEN")==="VERIFIED"&&(!x.roomID||!blockedUnitIDs.has(x.roomID))));
-  const actionable=sorted(releasedCleaning.filter(x=>!["SUBMITTED","VERIFIED"].includes(work[x.id]?.status??"OPEN")));
+  const submitted=sorted(releasedCleaning.filter(x=>!turnoverGovernanceIssue(queue,x)&&(work[x.id]?.status??"OPEN")==="SUBMITTED"));
+  const verified=sorted(releasedCleaning.filter(x=>!turnoverGovernanceIssue(queue,x)&&(work[x.id]?.status??"OPEN")==="VERIFIED"&&(!x.roomID||!blockedUnitIDs.has(x.roomID))));
+  const actionable=sorted(releasedCleaning.filter(x=>Boolean(turnoverGovernanceIssue(queue,x))||!["SUBMITTED","VERIFIED"].includes(work[x.id]?.status??"OPEN")));
   const pendingSameDay=sameDay.filter(x=>(work[x.id]?.status??"OPEN")!=="VERIFIED"||(x.roomID?blockedUnitIDs.has(x.roomID):false));
   const riskRows=cleaning.filter(item=>{const s=work[item.id]?.status??"OPEN";return (item.roomID?blockedUnitIDs.has(item.roomID):false)||s!=="VERIFIED"&&["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,s))});
 
@@ -90,6 +92,7 @@ export default function HousekeepingPage(){
     if(pendingActions.current.has(item.id))return;
     const date=sharedDate,started=performance.now();let committed=false;
     try{
+      if(turnoverGovernanceIssue(queue,item))throw new Error("Governed Requirement linkage is incomplete. Management reconciliation is required before this action.");
       if(!sourceKnown)throw new Error("Current turnover source is unavailable. Refresh before acting.");
       if(item.workReleased===false)throw new Error(`${workTitle(item)} has not been released by confirmed Cloudbeds departure.`);
       if(item.roomID&&blockedUnitIDs.has(item.roomID))throw new Error(`${workTitle(item)} is blocked by a wrong-bed discrepancy. Front Desk must reconcile the physical assignment first.`);
@@ -122,21 +125,24 @@ export default function HousekeepingPage(){
     const arrivalText=item.priority==="SAME_DAY_ARRIVAL"?(item.etaKnown&&item.nextArrivalTime?`NEXT ARRIVAL · ${item.nextArrivalTime}`:`NEXT ARRIVAL · ETA UNKNOWN · OPERATING DEADLINE ${item.arrivalDeadline||"14:00"}`):null;
     const feedback=itemActions[item.id],busy=Boolean(feedback?.busy);
     const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID));
-    const releaseHold=item.workReleased===false;
+    const releaseHold=item.workReleased===false||item.roomOccupied===true;
+    const linkageIssue=turnoverGovernanceIssue(queue,item);
     const statusLabel=s.status==="IN_PROGRESS"?"CLEANING":s.status.replaceAll("_"," ");
-    const stateLabel=blocked?"BLOCKED":releaseHold?(item.releaseState==="LATE_CHECKOUT_HOLD"?"LATE CHECKOUT HOLD":"DEPARTURE CONFIRMATION"):`${statusLabel}${busy?" · SAVING":feedback?.error?" · ERROR":feedback?.notice?" · SAVED":""}`;
+    const stateLabel=linkageIssue?"READINESS UNKNOWN":item.roomOccupied?"OCCUPIED · NOT RELEASED":blocked?"BLOCKED":releaseHold?(item.releaseState==="LATE_CHECKOUT_HOLD"?"LATE CHECKOUT HOLD":"DEPARTURE CONFIRMATION"):`${statusLabel}${busy?" · SAVING":feedback?.error?" · ERROR":feedback?.notice?" · SAVED":""}`;
     return <div className={`hk-work311 hk-work-${mode}311 ${item.priority==="SAME_DAY_ARRIVAL"?"priority":""} ${s.status.toLowerCase()} risk-${risk.toLowerCase().replaceAll("_","-")}`} key={item.id} data-work-id={item.id} aria-busy={busy}>
       <div className="hk-head311"><div><b>{workTitle(item)}</b><small className="hk-location311">{workLocation(item)}</small></div><span className="hk-item-state311">{stateLabel}</span></div>
       {arrivalText&&<div className={`hk-arrival311 ${risk.toLowerCase().replaceAll("_","-")}`}><b>{arrivalText}</b><span>{riskLabel(risk)}</span></div>}
       <p className="hk-outcome311">{item.outcome}</p>
+      {linkageIssue&&<p className="hk-rejection311" role="status">{turnoverGovernanceReason(linkageIssue)}</p>}
       <div className="hk-meta311"><span>{item.dueAt}</span>{item.departureReleaseTime&&<span>APPROVED RELEASE · {item.departureReleaseTime}</span>}{item.lateCheckoutApprovedBy&&<span>APPROVED BY · {item.lateCheckoutApprovedBy}</span>}<span>{item.housekeepingCondition?`PMS · ${item.housekeepingCondition.toUpperCase()}`:"PMS LIVE"}</span><span>{item.mappingConfidence?.replaceAll("_"," ")||"MAPPED"}</span>{item.nextGuest&&<span>Next · {item.nextGuest}</span>}{s.updatedBy&&<span>UPDATED · {s.updatedBy}</span>}</div>
-      {releaseHold&&<p className="hk-rejection311"><strong>{item.releaseState==="LATE_CHECKOUT_HOLD"?"Not released to Cleaning:":"Front Desk confirmation required:"}</strong> {item.releaseState==="LATE_CHECKOUT_HOLD"?`House OS honors the approved late checkout through ${item.departureReleaseTime||"the approved time"}; the usable turnover window is already reflected in arrival risk.`:`The approved time ${item.departureReleaseTime||""} has passed but Cloudbeds still shows the guest checked in. Cleaning remains locked until departure is reconciled.`}</p>}
+      {releaseHold&&item.roomOccupied&&<p className="hk-rejection311">Cloudbeds reports this unit as occupied. Front Desk must reconcile physical release before turnover work.</p>}
+      {releaseHold&&!item.roomOccupied&&<p className="hk-rejection311"><strong>{item.releaseState==="LATE_CHECKOUT_HOLD"?"Not released to Cleaning:":"Front Desk confirmation required:"}</strong> {item.releaseState==="LATE_CHECKOUT_HOLD"?`House OS honors the approved late checkout through ${item.departureReleaseTime||"the approved time"}; the usable turnover window is already reflected in arrival risk.`:`The approved time ${item.departureReleaseTime||""} has passed but Cloudbeds still shows the guest checked in. Cleaning remains locked until departure is reconciled.`}</p>}
       {!releaseHold&&blocked&&<p className="hk-rejection311"><strong>Front Desk block:</strong> wrong-bed / physical assignment discrepancy must be reconciled before turnover work or READY release.</p>}
       {!releaseHold&&!blocked&&s.rejectionReason&&<p className="hk-rejection311"><strong>Returned:</strong> {s.rejectionReason}</p>}
       {feedback?.error&&<p className="hk-rejection311" role="alert"><strong>{workTitle(item)} · {feedback.action==="START"?"Start":"Submit"} {feedback.committed?"confirmation incomplete":"failed"}:</strong> {feedback.error}</p>}
       {feedback?.notice&&<p className="policy" role="status">{workTitle(item)} · {feedback.notice}</p>}
       <div className="hk-actions311">
-        {releaseHold?<span className="btn hk-awaiting311">{item.releaseState==="LATE_CHECKOUT_HOLD"?"Waiting for confirmed departure":"Front Desk departure reconciliation required"}</span>:blocked?<span className="btn hk-awaiting311">Front Desk reconciliation required</span>:<>
+        {releaseHold?<span className="btn hk-awaiting311">{item.releaseState==="LATE_CHECKOUT_HOLD"?"Waiting for confirmed departure":"Front Desk departure reconciliation required"}</span>:linkageIssue?<span className="btn hk-awaiting311">Governed Requirement reconciliation required</span>:blocked?<span className="btn hk-awaiting311">Front Desk reconciliation required</span>:<>
           {["OPEN","REJECTED"].includes(s.status)&&<button type="button" className="btn primary" disabled={busy} onClick={()=>void canonicalAction(item,"START")}>Start</button>}
           {s.status==="IN_PROGRESS"&&<button type="button" className="btn primary" disabled={busy} onClick={()=>void canonicalAction(item,"SUBMIT")}>{busy?(feedback?.action==="START"?"Starting…":"Submitting…"):"Submit for verification"}</button>}
           {feedback?.committed&&feedback.error&&<button type="button" className="btn" disabled={busy} onClick={()=>void canonicalAction(item,feedback.action)}>Retry confirmation</button>}
@@ -172,6 +178,7 @@ export default function HousekeepingPage(){
     <div className="pagehead"><div><div className="eyebrow">Cloudbeds demand → departure release → Requirement → room route → cleaning → Front Desk verification</div><h1>Housekeeping</h1></div><div className="right">Live accommodation-unit workbench · auto-refresh 60s<br/>{queue?`PMS refreshed ${new Date(queue.asOf).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}`:"Connecting to Cloudbeds"} · WORK STATE {sync.status}</div></div>
     {error&&<section className="card"><div className="cardhead"><h3>Housekeeping source unavailable</h3><span>SOURCE UNAVAILABLE</span></div><p className="policy">{error} Current turnover demand and verification counts are unknown.</p></section>}
 
+    <TurnoverGovernanceNotice queue={queue}/>
     <div className="hk-kpis311"><div className="hk-kpi311"><span>Turnovers</span><b>{quantity(cleaning.length)}</b></div><div className="hk-kpi311"><span>Release holds</span><b>{quantity(held.length)}</b></div><div className="hk-kpi311"><span>Rooms on route</span><b>{quantity(roomGroups.length)}</b></div><div className="hk-kpi311"><span>Same-day priority</span><b>{quantity(pendingSameDay.length)}</b></div><div className="hk-kpi311"><span>At risk ≤90m</span><b>{quantity(riskRows.length)}</b></div><div className="hk-kpi311"><span>Verification due</span><b>{quantity(submitted.length)}</b></div><div className="hk-kpi311"><span>Verified ready</span><b>{quantity(verified.length)}</b></div></div>
 
     <div className="hk-stage-switch311" aria-label="Housekeeping workflow stages">

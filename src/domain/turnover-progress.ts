@@ -1,4 +1,5 @@
 import {workRisk,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
+import {turnoverGovernanceIssue} from "./turnover-governance";
 import {effectiveCloudbedsWorkState} from "@/domain/cloudbeds-readiness";
 
 export type TurnoverProgressStats={
@@ -9,13 +10,15 @@ export type TurnoverProgressStats={
   ready:number;
   atRisk:number;
   sameDay:number;
-  percent:number;
+  percent:number|null;
+  unknown?:number;
 };
 
 export function turnoverProgressStats(queue:CloudbedsWorkQueue|null,work:Record<string,CloudbedsWorkState>,blockedUnitIDs:ReadonlySet<string>=new Set()):TurnoverProgressStats{
   const items=(queue?.turnover??[]).filter(item=>item.kind==="TURNOVER");
-  let waiting=0,cleaning=0,inspection=0,ready=0,atRisk=0,sameDay=0;
+  let waiting=0,cleaning=0,inspection=0,ready=0,atRisk=0,sameDay=0,unknown=0;
   for(const item of items){
+    if(turnoverGovernanceIssue(queue,item)){unknown+=1;continue;}
     const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID));
     const state=effectiveCloudbedsWorkState(item,work[item.id]??{status:"OPEN",evidence:[]},blocked),status=state.status;
     if(status==="VERIFIED")ready+=1;
@@ -26,5 +29,5 @@ export function turnoverProgressStats(queue:CloudbedsWorkQueue|null,work:Record<
     if(status!=="VERIFIED"&&item.priority==="SAME_DAY_ARRIVAL")sameDay+=1;
   }
   const total=items.length;
-  return{total,waiting,cleaning,inspection,ready,atRisk,sameDay,percent:total?Math.round((ready/total)*100):0};
+  return{total,waiting,cleaning,inspection,ready,atRisk,sameDay,percent:unknown?null:total?Math.round((ready/total)*100):0,...(unknown?{unknown}:{})};
 }

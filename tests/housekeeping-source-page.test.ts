@@ -22,6 +22,11 @@ beforeEach(()=>{
 });
 afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals()});
 describe("Housekeeping known zero versus unavailable demand",()=>{
+ it("keeps valid work actionable while the unlinked unit stays UNKNOWN across remount",async()=>{
+  mocks.work={broken:{status:"VERIFIED",evidence:[]}};const source=queue([item("valid"),item("broken")],{turnoverGovernance:{status:"INCOMPLETE",reason:"INCOMPLETE_GOVERNED_LINKAGE",eligibleTurnovers:2,linkedTurnovers:1,issues:[{workId:"broken",sourceRef:"broken",reason:"TERMINAL_REQUIREMENT",requirementIds:["original-id"]}]}});
+  vi.stubGlobal("fetch",vi.fn(async()=>Response.json(source)));await mount();expect(output()).toContain("READINESS UNKNOWN");expect(output()).toContain("Management must reconcile");expect(values()[6]).toBe("0");expect(view!.root.findAllByType("button").filter(node=>text(node)==="Start")).toHaveLength(1);expect(mocks.work.broken.status).toBe("VERIFIED");
+  await act(async()=>view!.unmount());view=undefined;await mount();expect(output()).toContain("Governed Requirement reconciliation required");expect(values()[6]).toBe("0");
+ });
  it("renders authoritative zero only from a valid complete current queue",async()=>{await mount();expect(values()).toEqual(Array(7).fill("0"));expect(output()).toContain("No released turnover work in the 2026-10-01 source snapshot");expect(output()).not.toContain("SOURCE UNAVAILABLE")});
  it("loads real demand without a Cleaning assignment and preserves submitted/ready sections",async()=>{
   mocks.work={open:{status:"IN_PROGRESS",evidence:[]},submitted:{status:"SUBMITTED",evidence:[]},verified:{status:"VERIFIED",evidence:[]}};

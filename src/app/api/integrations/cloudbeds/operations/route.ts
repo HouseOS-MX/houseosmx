@@ -1,7 +1,7 @@
 import {authorizeDataAccess,unavailableDataResponse,cloudbedsWorkReadPermissions} from '@/server/data-access';
 import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
 import {persistRoomMoveWorkInvalidations} from "@/server/room-move-work-state";
-import {syncTurnoverThreeSIfActivated} from "@/server/turnover-three-s";
+import {syncTurnoverThreeSIfActivated,degradedTurnoverGovernance} from "@/server/turnover-three-s";
 import {cloudbedsFailureResponse} from "@/server/cloudbeds-request";
 export const runtime="nodejs";export const dynamic="force-dynamic";export async function GET(){
  const auth=await authorizeDataAccess(cloudbedsWorkReadPermissions);if('response' in auth)return auth.response;
@@ -9,7 +9,12 @@ export const runtime="nodejs";export const dynamic="force-dynamic";export async 
  try{
   const queue=await getCloudbedsOperationsQueue();
   component="ROOM_MOVE_WORK_INVALIDATION";await persistRoomMoveWorkInvalidations(queue.date,queue.turnover);
-  component="TURNOVER_THREE_S";await syncTurnoverThreeSIfActivated(queue);
+  component="TURNOVER_THREE_S";
+  try{await syncTurnoverThreeSIfActivated(queue)}catch(error){
+   const turnoverGovernance=degradedTurnoverGovernance(queue,error);
+   console.error(JSON.stringify({event:"turnover_readiness_degraded",component,reason:turnoverGovernance.reason}));
+   return Response.json({...queue,turnoverGovernance},{status:200,headers:{"cache-control":"no-store"}});
+  }
   return Response.json(queue,{status:200,headers:{"cache-control":"no-store"}});
  }catch(error){
   // Keep guest data and arbitrary upstream messages out of diagnostic logs.
