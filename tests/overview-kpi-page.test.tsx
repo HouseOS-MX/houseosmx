@@ -1,0 +1,67 @@
+import React,{createElement} from "react";
+import {renderToStaticMarkup} from "react-dom/server";
+import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
+import {existsSync,mkdirSync,readFileSync,writeFileSync} from "node:fs";
+import {join} from "node:path";
+import OverviewPage from "@/app/operations/overview/page";
+import pageStyles from "@/app/operations/overview/overview.module.css";
+import {overviewAccommodationPayload,overviewDate,overviewYesterday,overviewFinance,overviewManagement,overviewParrot} from "./helpers/overview-accommodation-fixture";
+
+const mocks=vi.hoisted(()=>({weak:false}));
+vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:{id:"fixture-owner",label:"Owner",mode:"USER",properties:"ALL",permissions:"ALL"},user:{id:"fixture-owner"}})}));
+vi.mock("@/components/HouseRuntime",()=>({useHouseRuntime:()=>({state:{operatingDate:"2026-10-21",exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}}})}));
+vi.mock("@/components/ToolsRuntime",()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[],scheduleStatus:"PUBLISHED"}})}));
+vi.mock("@/lib/use-cloudbeds-work-state",()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:"CURRENT"}})}));
+vi.mock("@/lib/use-overview-source",async original=>({...await original<typeof import("@/lib/use-overview-source")>(),useOverviewSource:({url}:{url:string})=>{
+ const diagnostic={state:"COMPLETE",unresolvedRecords:0,unassignedUnits:0};
+ const pms={ok:true,date:overviewDate,asOf:"2026-10-21T18:00:00Z",sync:{freshness:"LIVE"},housekeeping:[],counts:{occupancyPct:50,bookedUnits:61,occupiedUnits:60,configuredBedCapacity:122,availableUnits:62,inHouseGuests:42,housekeepingAvailable:true},activity:{inHouseGuests:42,inHouseUnits:30,arrivalGuests:12,arrivalUnits:10,pendingArrivalGuests:3,departureGuests:8,departureUnits:7,pendingDepartureGuests:0,diagnostics:{arrivals:diagnostic,departures:diagnostic}}};
+ const value=url==="/api/reports/accommodation-performance"?overviewAccommodationPayload():url.endsWith("/cloudbeds/today")?pms:url.endsWith("/finance")?overviewFinance:url.endsWith("/management")?overviewManagement:url.endsWith("/parrot/yesterday")?{...overviewParrot,coverage:{truncated:false}}:url.endsWith("/parrot/today")?{...overviewParrot,date:overviewDate,summary:{revenue:4500,finishedOrders:20},coverage:{truncated:false}}:null;
+ return{value,state:value?(mocks.weak?"LAST_CONFIRMED":"CURRENT"):"UNAVAILABLE",lastConfirmedAt:"2026-10-21T18:00:00Z",latestAttempt:value?"SUCCESS":null,error:""};
+}}));
+vi.mock("next/link",()=>({default:({children,...props}:React.ComponentProps<"a">)=>createElement("a",props,children)}));
+
+beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime("2026-10-21T18:00:00Z");vi.stubGlobal("React",React);mocks.weak=false});
+afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers()});
+const markup=()=>renderToStaticMarkup(createElement(OverviewPage));
+const section=(html:string,label:string)=>{const title=html.indexOf(`<h3>${label}</h3>`),start=html.lastIndexOf("<section",title);return html.slice(start,html.indexOf("</section>",title)+10)};
+const isBaseline=process.env.KPI_VISUAL_BASELINE==="1";
+
+describe("Overview KPI presentation and unchanged values",()=>{
+ it("keeps Today and Yesterday amounts, labels and original source descriptions",()=>{
+  const html=markup(),today=section(html,"Today"),yesterday=section(html,"Yesterday");
+  for(const value of ["50%","42","12","8","27.87%","588.31","163.95","42.86%","781.89","335.10","9,000","14,000","4,500"])expect(today).toContain(value);
+  for(const value of ["202.39","493.83","11,000","13,000","1,234"])expect(yesterday).toContain(value);
+  for(const text of ["Average Bed Rate","Dorm revenue / available dorm beds","Private revenue / available private rooms","Forecast room revenue","Parrot net sales"])expect(today).toContain(text);
+  expect(today).toContain("PROVISIONAL");expect(yesterday).toContain("COMPLETED SERVICE DATE");
+ });
+ it("covers every requested tile and keeps weak-data warnings separate from performance",()=>{
+  const html=markup(),cards=section(html,"Today")+section(html,"Yesterday");
+  if(isBaseline){expect(cards).not.toContain("data-kpi-status");return}
+  // Twenty-two tiles; status marker exists on each tile and on its readable assessment.
+  expect(cards.match(/data-kpi-status=/g)).toHaveLength(44);
+  expect(section(html,"Today")).not.toContain('data-kpi-status="RED"');
+  expect(section(html,"Yesterday")).toContain("BELOW TARGET");expect(cards).toContain("effective 2026-09-25");
+  mocks.weak=true;const weak=markup(),weakCards=section(weak,"Today")+section(weak,"Yesterday");
+  expect(weakCards).not.toContain('data-kpi-status="GREEN"');expect(weakCards).not.toContain('data-kpi-status="RED"');expect(weakCards).toContain("LAST CONFIRMED");
+ });
+ it("does not mutate source facts or store calculated assessments",()=>{const before=JSON.stringify({overviewFinance,overviewManagement,overviewParrot});markup();expect(JSON.stringify({overviewFinance,overviewManagement,overviewParrot})).toBe(before)});
+ it("can export the real rendered KPI sections for isolated browser evidence",()=>{
+  if(!process.env.KPI_EVIDENCE_DIR)return;
+  const html=markup(),cards=section(html,"Today")+section(html,"Yesterday");
+  let css=["card-layout.css","globals.css","design-tokens.css","overview311.css","strict311.css","parity-fixes.css"].map(name=>readFileSync(join("src/app",name),"utf8")).join("\n");
+  let moduleCss=readFileSync("src/app/operations/overview/overview.module.css","utf8");
+  const pageClasses=[...new Set([...moduleCss.matchAll(/\.([a-zA-Z_][\w-]*)/g)].map(match=>match[1]))];
+  for(const name of pageClasses)moduleCss=moduleCss.replace(new RegExp(`\\.${name}(?![\\w-])`,"g"),`.${pageStyles[name]}`);
+  css+="\n"+moduleCss;
+  const statusPath="src/components/OverviewKpiStatus.module.css";
+  if(existsSync(statusPath)){
+   let statusCss=readFileSync(statusPath,"utf8");const classes=[...cards.matchAll(/class="([^"]+)"/g)].flatMap(m=>m[1].split(" "));
+   for(const name of ["metric","assessment","label","detail"]){const scoped=classes.find(c=>c.startsWith(`_${name}_`)&&c!==pageStyles[name]);if(scoped)statusCss=statusCss.replace(new RegExp(`\\.${name}(?![\\w-])`,"g"),`.${scoped}`)}
+   css+="\n"+statusCss;
+  }
+  mkdirSync(process.env.KPI_EVIDENCE_DIR,{recursive:true});
+  const label=isBaseline?"baseline":"candidate";
+  writeFileSync(join(process.env.KPI_EVIDENCE_DIR,`${label}.html`),`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>House Overview KPI ${label}</title><style>${css}</style></head><body><main class="page overview311"><p style="font:11px var(--mono)">CONTROL REVIEW · ${label.toUpperCase()} · ISOLATED OWNER FIXTURE · NOT PRODUCTION</p><div class="grid">${cards}</div></main></body></html>`);
+  writeFileSync(join(process.env.KPI_EVIDENCE_DIR,`${label}-facts.json`),JSON.stringify({date:overviewDate,yesterday:overviewYesterday,accommodation:overviewAccommodationPayload(),finance:overviewFinance,management:overviewManagement,parrot:overviewParrot},null,2));
+ });
+});
