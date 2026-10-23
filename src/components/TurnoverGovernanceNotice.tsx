@@ -9,4 +9,3 @@ export function TurnoverGovernanceNotice({queue}:{queue:CloudbedsWorkQueue|null}
   <ul>{governance.issues.map(issue=>{const item=queue.turnover.find(row=>row.id===issue.workId);return <li key={issue.sourceRef}><b>{item?workTitle(item):"Turnover unit"}</b> · {turnoverGovernanceReason(issue)}</li>})}</ul>
  </section>;
 }
-
