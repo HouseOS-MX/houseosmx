@@ -4,7 +4,7 @@ import {mkdirSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {describe,expect,it} from "vitest";
 import {ACCOMMODATION_DISPLAY_BANDS,assessAccommodationKpi,assessOverviewAccommodationKpis,type AccommodationKpiLabel,type KpiEvidence} from "@/domain/overview-kpi-performance";
-import {accommodationPerformanceValues} from "@/domain/accommodation-performance";
+import {accommodationPerformanceValues,type AccommodationPerformance} from "@/domain/accommodation-performance";
 import {OverviewKpiStatus,kpiStatusStyles} from "@/components/OverviewKpiStatus";
 import pageStyles from "@/app/operations/overview/overview.module.css";
 import {overviewAccommodation} from "./helpers/overview-accommodation-fixture";
@@ -27,7 +27,7 @@ describe.each(labels)("Owner-approved %s display band",label=>{
  it("renders the actual band and truthful approval provenance",()=>{const html=renderToStaticMarkup(<OverviewKpiStatus assessment={assess(label,upper+.01)}/>);expect(html).toContain("ABOVE BAND");expect(html).toContain("Owner approved 2026-10-23");expect(html).toContain("Yellow");expect(html).not.toContain("effective 2026-10-22");expect(html).not.toContain("Closed-day target")});
 });
 
-const model=(date=today)=>({...overviewAccommodation(date),asOf:now.toISOString(),serviceState:date===today?"OPEN" as const:"CLOSED" as const});
+const model=(date=today):AccommodationPerformance=>({...overviewAccommodation(date),asOf:now.toISOString(),serviceState:date===today?"OPEN":"CLOSED"});
 describe("canonical accommodation adapter",()=>{
  it("classifies overall 97.44% green and rejects impossible percentages",()=>{expect(assess("Occupancy",97.44).status).toBe("GREEN");expect(assess("Occupancy",100.01).status).toBe("NEUTRAL")});
  it("uses the existing sold-bed/sold-room rates and available-unit yield bases",()=>{const value=model(),before=JSON.stringify(value),results=assessOverviewAccommodationKpis(value,today,"CURRENT","TODAY",now);expect(results["Dorm ABR"].actual).toBe(value.dorm.abr);expect(results["Private ADR"].actual).toBe(value.private.adr);expect(results["Dorm RevPAB"].actual).toBe(value.dorm.revenue!/value.dorm.sourceCapacity!);expect(results["Private RevPAR"].actual).toBe(value.private.revenue!/value.private.sourceCapacity!);expect(results["Dorm ABR"].scope.unit).toBe("MXN/sold bed");expect(results["Private ADR"].scope.unit).toBe("MXN/sold room");expect(JSON.stringify(value)).toBe(before)});
