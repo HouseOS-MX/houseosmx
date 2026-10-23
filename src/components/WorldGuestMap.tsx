@@ -112,7 +112,7 @@ export function WorldGuestMap({summary,retained=false,failed=false,confirmedAt,o
        {countries.filter(country=>represented.has(country.code)).map(country=><path key={country.code} data-motion-country={country.code} d={country.path} fill={`url(#${id}-represented-dots)`}/>)}
       </mask>
       <linearGradient id={`${id}-green-wave`} x1="0" y1="1" x2="0" y2="0">
-       <stop offset="0" stopColor="white" stopOpacity="0"/><stop offset=".5" stopColor="white" stopOpacity=".16"/><stop offset="1" stopColor="white" stopOpacity="0"/>
+       <stop offset="0" stopColor="white" stopOpacity="0"/><stop offset=".5" stopColor="white" stopOpacity=".28"/><stop offset="1" stopColor="white" stopOpacity="0"/>
       </linearGradient>
      </defs>
      <g className={styles.graticule} aria-hidden="true">{[100,175,250,325].map(y=><path key={y} d={`M0,${y}H900`}/>)}{[150,300,450,600,750].map(x=><path key={x} d={`M${x},15V370`}/>)}</g>
