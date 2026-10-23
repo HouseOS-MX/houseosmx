@@ -76,7 +76,7 @@ describe("Guest countries represented projection",()=>{
  });
 
  it("feeds the manual World at the Bar only an aggregate retained combined projection",()=>{
-  const source=readFileSync(new URL("../public/world-at-the-bar.html",import.meta.url),"utf8");
+  const source=readFileSync(new URL("../src/server/assets/world-at-the-bar.html",import.meta.url),"utf8");
   expect(source).toContain("guest-intelligence?view=retained&projection=country-context");
   expect(source).not.toContain("/api/integrations/parrot/");
   expect(source).not.toContain("/api/integrations/cloudbeds/nationalities");

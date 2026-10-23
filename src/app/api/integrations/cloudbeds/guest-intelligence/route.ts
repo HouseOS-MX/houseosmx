@@ -1,4 +1,5 @@
 import {syncBirthdayActivationIfActive} from "@/server/birthday-activation-three-s";
+import {isDrinkCounterCountryRequest} from "@/config/access/drink-counter";
 import {readOverviewRetainedGuests} from "@/server/overview-retained-guests";
 import {cookies} from "next/headers";
 import {sessionUser} from "@/server/house-store";
@@ -24,7 +25,8 @@ export async function GET(request:Request){
  if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401,headers:{"cache-control":"no-store"}});
   const canViewGuests=await userHasPermissionResolved(user,"GUEST_VIEW");
  const canViewPreviewAsBar=previewGuestFixturesAllowed()&&await userHasPermissionResolved(user,"BAR_VIEW");
- if(!canViewGuests&&!canViewPreviewAsBar)return permissionDenied("GUEST_VIEW");
+ const canViewGameContext=!canViewGuests&&!canViewPreviewAsBar&&isDrinkCounterCountryRequest(request)&&await userHasPermissionResolved(user,"BAR_GAME_VIEW");
+ if(!canViewGuests&&!canViewPreviewAsBar&&!canViewGameContext)return permissionDenied("GUEST_VIEW");
  try{
   if(request&&new URL(request.url).searchParams.get("view")==="retained"){
    const retained=await readOverviewRetainedGuests();
