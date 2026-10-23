@@ -26,7 +26,7 @@ export function calendarOwnerTarget(document:SharedDocument|null,eventId:string)
  const events=state.calendarEvents.filter(row=>row.id===eventId),plans=state.eventPlans.filter(row=>row.eventId===eventId);
  if(events.length!==1||plans.length!==1||state.eventPlans.filter(row=>row.id===plans[0].id).length!==1)throw new CalendarOwnerError('A unique canonical Event and EventPlan are required.');
  const event=events[0],plan=plans[0];
- if(event.type!=='EVENT'||event.status!=='PUBLISHED'||plan.status!=='PUBLISHED'||event.briefArchive||typeof event.owner!=='string')throw new CalendarOwnerError('Only an existing published Event with its published EventPlan can receive this correction.');
+ if(event.type!=='EVENT'||event.status!=='PUBLISHED'||plan.status!=='PUBLISHED'||typeof plan.id!=='string'||!plan.id.trim()||event.briefArchive||typeof event.owner!=='string')throw new CalendarOwnerError('Only an existing published Event with its identified published EventPlan can receive this correction.');
  for(const row of [event,plan])if('propertyId' in row&&row.propertyId!==CALENDAR_OWNER_PROPERTY)throw new CalendarOwnerError('The canonical record belongs to another property.',403);
  return{document:document!,state,event,plan};
 }

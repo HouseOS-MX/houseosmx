@@ -46,9 +46,9 @@ describe('published Calendar Owner correction: authenticated route to durable st
   for(const profile of [{...base,permissions:['EVENTS_VIEW']},{...base,permissions:['EVENT_EDIT']},{...base,properties:['other-property']}]){spy.mockResolvedValue(profile as any);expect((await f.save()).status).toBe(403);}
   expect(f.raw.getSharedDocument('tools')!.revision).toBe(1);
  });
- it.each(['event-draft','plan-draft','duplicate-event','duplicate-plan','archived','other-record-property'])('rejects unsafe canonical state: %s',async kind=>{
+ it.each(['event-draft','plan-draft','duplicate-event','duplicate-plan','missing-plan-id','archived','other-record-property'])('rejects unsafe canonical state: %s',async kind=>{
   const f=await fixture(),state:any=structuredClone(f.state);
-  if(kind==='event-draft')state.calendarEvents[0].status='DRAFT';if(kind==='plan-draft')state.eventPlans[0].status='DRAFT';if(kind==='duplicate-event')state.calendarEvents.push(state.calendarEvents[0]);if(kind==='duplicate-plan')state.eventPlans.push(state.eventPlans[0]);if(kind==='archived')state.calendarEvents[0].briefArchive={archivedAt:'2026-10-01'};if(kind==='other-record-property')state.calendarEvents[0].propertyId='other-property';
+  if(kind==='event-draft')state.calendarEvents[0].status='DRAFT';if(kind==='plan-draft')state.eventPlans[0].status='DRAFT';if(kind==='duplicate-event')state.calendarEvents.push(state.calendarEvents[0]);if(kind==='duplicate-plan')state.eventPlans.push(state.eventPlans[0]);if(kind==='missing-plan-id')delete state.eventPlans[0].id;if(kind==='archived')state.calendarEvents[0].briefArchive={archivedAt:'2026-10-01'};if(kind==='other-record-property')state.calendarEvents[0].propertyId='other-property';
   f.raw.saveSharedDocument('tools',state,1,'SYSTEM · synthetic invalid state');expect([403,409]).toContain((await f.save({expectedRevision:2})).status);expect(f.raw.getSharedDocument('tools')!.revision).toBe(2);
  });
  it('rolls back the owner and revision when the required audit insert fails after the Tools update',async()=>{
