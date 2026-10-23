@@ -6,7 +6,7 @@ import type {DatabaseSync} from 'node:sqlite';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {afterAll,afterEach,beforeAll,beforeEach,describe,it,expect,vi} from 'vitest';
 import type {AccessProfile} from '@/config/access/permissions';
-import type {ToolsState} from '@/domain/tools';
+import type {EventPlan,ToolsState} from '@/domain/tools';
 import {sourceState,recreatedStandard} from './fixtures/event-to-activity';
 import {planningDefinitionFromBrief} from '@/domain/event-to-activity';
 import {adoptionDates,adoptionInput,adoptionState} from './fixtures/calendar-adoption';
@@ -41,6 +41,20 @@ beforeEach(async()=>{
 afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;vi.unstubAllGlobals();});
 afterAll(()=>{const runtime=globalThis as typeof globalThis&{__houseOsDb?:DatabaseSync};runtime.__houseOsDb?.close();delete runtime.__houseOsDb;vi.unstubAllEnvs();});
 describe('Recreation canonical save, independent actor attribution and retrieval',()=>{
+ it('prepares an existing published Event after start and returns canonical attribution for review and publication',async()=>{
+  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-22T23:55:00Z'));
+  try{
+   const initial=sourceState(),event={...initial.calendarEvents[0],id:'synthetic-late-event',type:'EVENT' as const,date:'2026-10-22',start:'16:30',end:'22:30',status:'PUBLISHED' as const};initial.calendarEvents.push(event);
+   const doc=await read();expect(seed('tools',initial,doc.revision,'Local fixture').ok).toBe(true);mocks.state=initial;const before=await read();
+   await act(async()=>{renderer=create(<ToolsRuntimeProvider><Probe/></ToolsRuntimeProvider>)});
+   const draft={...initial.eventPlans[0],id:'plan-'+event.id,eventId:event.id,status:'DRAFT' as const,successMeasures:[],performance:{},departmentWork:[{id:'late-action',department:'Activities' as const,task:'Synthetic legitimate remaining work',owner:'Synthetic responsible operator',status:'OPEN' as const}]};
+   const first=await api.saveEventPlanConfirmed(draft,undefined);expect(first).toEqual((await read()).state.eventPlans.find(p=>p.eventId===event.id));expect(first.humanAttribution?.created?.actorUserId).toBe(editor.id);
+   const reviewed=await api.saveEventPlanConfirmed({...first,status:'IN_REVIEW'},first);const published=await api.saveEventPlanConfirmed({...reviewed,status:'PUBLISHED'},reviewed,true);
+   expect(published.status).toBe('PUBLISHED');expect(published.departmentWork![0].status).toBe('OPEN');
+   mocks.token=(await createSession(reader.id)).token;const fresh=await GET(new Request('http://isolated.invalid/'),context);expect((await fresh.json()).state.eventPlans.find((p:EventPlan)=>p.eventId===event.id)).toEqual(published);
+   const after=await read();expect(after.state.eventPlans[0]).toEqual(before.state.eventPlans[0]);for(const key of ['standards','activityRecurrenceSeries','scheduleAssignments','people'] as const)expect(after.state[key]).toEqual(before.state[key]);
+  }finally{vi.useRealTimers()}
+ });
  it.each([['EVENT','ACTIVITY'],['ACTIVITY','EVENT'],['SPECIAL_DATE','ACTIVITY'],['SPECIAL_DATE','EVENT']] as const)('%s → %s commits one draft and survives independent fresh retrieval',async(from,to)=>{
   const initial=sourceState();initial.calendarEvents[0].type=from;
   const std=recreatedStandard(sourceState(),'PUBLISHED');std.activityDefinition=planningDefinitionFromBrief(initial,initial.calendarEvents[0].id);initial.standards=[std];

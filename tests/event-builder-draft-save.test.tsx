@@ -41,6 +41,7 @@ beforeEach(()=>{
   const denied=sharedToolsDenial(before,after,mocks.profile!,{id:'local-gm',displayName:'Local GM',userCode:'82'});
   if(denied)throw Error(denied);
   mocks.runtime.state=JSON.parse(JSON.stringify(after));
+  return mocks.runtime.state.eventPlans.find((row:EventPlan)=>row.id===next.id);
  }),generateMarketingForEvent:vi.fn(),saveStandardConfirmed:vi.fn(),cloneStandardVersion:vi.fn()};
 });
 afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;vi.unstubAllGlobals();});
