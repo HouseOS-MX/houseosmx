@@ -75,10 +75,10 @@ describe("Guest countries represented projection",()=>{
   expect(nationality).toMatchObject({eligibleGuests:2,known:1,missing:1,coverage:.5});
  });
 
- it("feeds the World at the Bar consumer from the combined projection",()=>{
+ it("feeds the manual World at the Bar only an aggregate retained combined projection",()=>{
   const source=readFileSync(new URL("../public/world-at-the-bar.html",import.meta.url),"utf8");
-  expect(source).toContain("house?.guestCountriesRepresented?.countries");
-  expect(source).toContain("house.guestCountriesRepresented.uniqueCountries");
-  expect(source).not.toContain("house?.nationalities?.countries");
+  expect(source).toContain("guest-intelligence?view=retained&projection=country-context");
+  expect(source).not.toContain("/api/integrations/parrot/");
+  expect(source).not.toContain("/api/integrations/cloudbeds/nationalities");
  });
 });

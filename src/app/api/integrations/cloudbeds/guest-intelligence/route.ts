@@ -28,6 +28,12 @@ export async function GET(request:Request){
  try{
   if(request&&new URL(request.url).searchParams.get("view")==="retained"){
    const retained=await readOverviewRetainedGuests();
+   if(new URL(request.url).searchParams.get("projection")==="country-context"){
+    if(!retained?.guestCountriesRepresented)return Response.json({ok:false,error:"No retained country context for this date."},{status:404,headers:{"cache-control":"no-store"}});
+    const aggregate=retained.guestCountriesRepresented;
+    const countries={countries:aggregate.countries.map(({code,name,count})=>({code,name,count})),uniqueCountries:aggregate.uniqueCountries,representedGuests:aggregate.representedGuests,totalGuests:aggregate.totalGuests,unknownGuests:aggregate.unknownGuests};
+    return Response.json({ok:true,retained:true,date:retained.date,nationalityConfirmedAt:retained.nationalityConfirmedAt,guestCountriesRepresented:countries},{headers:{"cache-control":"no-store"}});
+   }
    return Response.json(retained??{ok:false,error:"No confirmed guest snapshot for this date."},{status:retained?200:404,headers:{"cache-control":"no-store"}});
   }
   const result=await getCanonicalCloudbedsGuests();

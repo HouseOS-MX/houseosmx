@@ -1,0 +1,22 @@
+import {beforeEach,describe,expect,it,vi} from 'vitest';
+const mocks=vi.hoisted(()=>({session:vi.fn(),permission:vi.fn(),retained:vi.fn(),freshGuests:vi.fn(),freshCountries:vi.fn(),freshPms:vi.fn()}));
+vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'isolated-session'})})}));
+vi.mock('@/server/house-store',()=>({sessionUser:mocks.session}));
+vi.mock('@/server/access-control',()=>({permissionDenied:(permission:string)=>Response.json({ok:false,error:`Permission required: ${permission}.`},{status:403}),userHasPermissionResolved:mocks.permission}));
+vi.mock('@/server/overview-retained-guests',()=>({readOverviewRetainedGuests:mocks.retained}));
+vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsGuests:mocks.freshGuests,getCanonicalCloudbedsNationalities:mocks.freshCountries,getCanonicalCloudbedsToday:mocks.freshPms}));
+vi.mock('@/server/preview-guest-fixtures',()=>({previewGuestFixturesAllowed:()=>false}));
+import {GET} from '@/app/api/integrations/cloudbeds/guest-intelligence/route';
+const request=()=>GET(new Request('http://localhost/api/integrations/cloudbeds/guest-intelligence?view=retained&projection=country-context'));
+const summary={countries:[{code:'MX',name:'Mexico',count:2}],uniqueCountries:1,representedGuests:2,totalGuests:3,unknownGuests:1};
+beforeEach(()=>{vi.clearAllMocks();mocks.session.mockResolvedValue({id:'reader'});mocks.permission.mockResolvedValue(true);mocks.retained.mockResolvedValue({ok:true,retained:true,date:'2026-10-23',nationalityConfirmedAt:'2026-10-23T16:00:00Z',guestCountriesRepresented:summary,guests:[{guestName:'PRIVATE NAME',guestID:'PRIVATE ID',birthDate:'PRIVATE DOB'}],birthdays:[{guestName:'PRIVATE BIRTHDAY'}],nationalityTruth:{privateEvidence:'PRIVATE EVIDENCE'}})});
+describe('Manual game retained aggregate boundary',()=>{
+ it('returns only aggregate country context, never guest identities or unrelated fields',async()=>{const response=await request(),body=await response.json();expect(response.status).toBe(200);expect(body).toEqual({ok:true,retained:true,date:'2026-10-23',nationalityConfirmedAt:'2026-10-23T16:00:00Z',guestCountriesRepresented:summary});expect(JSON.stringify(body)).not.toContain('PRIVATE');expect(response.headers.get('cache-control')).toBe('no-store')});
+ it('never starts canonical provider refreshes for the game read',async()=>{await request();expect(mocks.retained).toHaveBeenCalledTimes(1);expect(mocks.freshGuests).not.toHaveBeenCalled();expect(mocks.freshCountries).not.toHaveBeenCalled();expect(mocks.freshPms).not.toHaveBeenCalled()});
+ it('whitelists aggregate fields even if extra private fields occur in the retained object',async()=>{mocks.retained.mockResolvedValue({ok:true,retained:true,date:'2026-10-23',guestCountriesRepresented:{...summary,guests:['PRIVATE NAME'],countries:[{...summary.countries[0],guestID:'PRIVATE ID'}]}});const body=await(await request()).json();expect(body.guestCountriesRepresented).toEqual(summary);expect(JSON.stringify(body)).not.toContain('PRIVATE')});
+ it('preserves unauthenticated denial without even reading aggregates',async()=>{mocks.session.mockResolvedValue(null);expect((await request()).status).toBe(401);expect(mocks.retained).not.toHaveBeenCalled()});
+ it('preserves GUEST_VIEW authorization without expanding Bar-only access',async()=>{mocks.permission.mockResolvedValue(false);expect((await request()).status).toBe(403);expect(mocks.permission).toHaveBeenCalledWith({id:'reader'},'GUEST_VIEW');expect(mocks.retained).not.toHaveBeenCalled()});
+ it('returns unavailable rather than invented context when no snapshot exists',async()=>{mocks.retained.mockResolvedValue(null);expect((await request()).status).toBe(404);expect(mocks.freshCountries).not.toHaveBeenCalled()});
+ it('returns unavailable when only a DOB snapshot exists',async()=>{mocks.retained.mockResolvedValue({ok:true,retained:true,date:'2026-10-23',guests:[{guestName:'PRIVATE'}]});const response=await request();expect(response.status).toBe(404);expect(JSON.stringify(await response.json())).not.toContain('PRIVATE')});
+ it('leaves the existing retained Overview response unchanged without the projection selector',async()=>{const response=await GET(new Request('http://localhost/api/integrations/cloudbeds/guest-intelligence?view=retained'));expect(response.status).toBe(200);expect(await response.json()).toMatchObject({guests:[{guestName:'PRIVATE NAME'}],guestCountriesRepresented:summary});expect(mocks.freshGuests).not.toHaveBeenCalled()});
+});
