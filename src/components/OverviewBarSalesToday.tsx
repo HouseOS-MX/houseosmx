@@ -7,6 +7,10 @@ import {mexicoServiceDate} from "@/domain/wave2";
 import type {OverviewSourceAttempt} from "@/domain/overview-source-result";
 import {useOverviewSource} from "@/lib/use-overview-source";
 import type {ParrotTodaySnapshot} from "@/server/parrot";
+import type {OverviewFinancialPulse} from "@/domain/overview-financial-pulse";
+import type {OverviewSourceResult} from "@/domain/overview-source-result";
+import {assessLiveBarKpi,type KpiAssessment} from "@/domain/overview-kpi-performance";
+import {OverviewKpiStatus,kpiStatusStyles} from "@/components/OverviewKpiStatus";
 import styles from "@/app/operations/overview/overview.module.css";
 
 // Match the Bar dashboard's daily feed and presentation; do not derive sales from weekly facts.
@@ -23,10 +27,11 @@ function classify(value:ParrotTodaySnapshot,at:string):OverviewSourceAttempt<Par
  if(value.date!==mexicoServiceDate(new Date(at)))return{outcome:"FAILED",at,error:"Today's Parrot sales have not been confirmed."};
  return value.freshness==="STALE"?{outcome:"PARTIAL",at,value,confirmedAt:value.asOf,error:value.warning||"Parrot refresh unavailable."}:{outcome:"SUCCESS",at,value};
 }
-function Tile({value,meta}:{value:string;meta:string}){
- return <div className={styles.metric} aria-label="Bar sales today"><span className={styles.metricLabel}>Bar sales today</span><b className={styles.metricValue}>{value}</b><small className={styles.metricMeta}>{meta}</small></div>;
+function Tile({value,meta,assessment}:{value:string;meta:string;assessment?:KpiAssessment}){
+ const result=assessment??assessLiveBarKpi(null,mexicoServiceDate(),"UNAVAILABLE",undefined);
+ return <div className={`${styles.metric} ${kpiStatusStyles.metric}`} data-kpi-status={result.status} aria-label="Bar sales today"><span className={styles.metricLabel}>Bar sales today</span><b className={styles.metricValue}>{value}</b><small className={styles.metricMeta}>{meta}</small><OverviewKpiStatus assessment={result}/></div>;
 }
-function AuthorizedBarSales({userId}:{userId:string}){
+function AuthorizedBarSales({userId,paceSource}:{userId:string;paceSource?:OverviewSourceResult<OverviewFinancialPulse>}){
  const [today,setToday]=useState(()=>mexicoServiceDate());
  useEffect(()=>{
   // The existing Parrot daily endpoint uses Mexico City midnight (-06:00), not the PMS date.
@@ -40,11 +45,11 @@ function AuthorizedBarSales({userId}:{userId:string}){
  const snapshot=source.value?.date===today?source.value:null;
  if(!snapshot)return <Tile value="—" meta={source.lastAttemptAt?"Unavailable · today's Parrot sales not confirmed":"Connecting to Parrot · today's net sales"}/>;
  const live=source.state==="CURRENT"&&snapshot.freshness==="LIVE";
- return <Tile value={money.format(snapshot.summary.revenue)} meta={`${live?"LIVE":"STALE · last confirmed"} · Parrot net sales · ${snapshot.date} · ${time.format(new Date(snapshot.asOf))} CDMX${snapshot.coverage?.truncated?" · source coverage incomplete":""}`}/>;
+ return <Tile assessment={assessLiveBarKpi(snapshot,today,source.state,paceSource)} value={money.format(snapshot.summary.revenue)} meta={`${live?"LIVE":"STALE · last confirmed"} · Parrot net sales · ${snapshot.date} · ${time.format(new Date(snapshot.asOf))} CDMX${snapshot.coverage?.truncated?" · source coverage incomplete":""}`}/>;
 }
-export function OverviewBarSalesToday(){
+export function OverviewBarSalesToday({paceSource}:{paceSource?:OverviewSourceResult<OverviewFinancialPulse>}={}){
  const {profile,user}=useAccessSession();
  // Overview access does not imply BAR_VIEW. Never fetch or retain this amount for an ineligible reader.
  if(!profile||!hasPermission(profile,"BAR_VIEW"))return <Tile value="—" meta="Bar access required · BAR_VIEW"/>;
- return <AuthorizedBarSales key={user.id} userId={user.id}/>;
+ return <AuthorizedBarSales key={user.id} userId={user.id} paceSource={paceSource}/>;
 }
