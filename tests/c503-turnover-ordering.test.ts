@@ -48,7 +48,7 @@ beforeEach(()=>{
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllEnvs();vi.unstubAllGlobals()});
 describe('C503 canonical turnover ordering',()=>{
  it('reproduces a new subject with no row, establishes it before Three-S and returns the unchanged feed',async()=>{
-  expect(m.rows).toHaveLength(0);const response=await GET();expect(response.status).toBe(200);expect(await response.json()).toEqual(m.queue);
+  expect(m.rows).toHaveLength(0);const response=await GET();expect(response.status).toBe(200);expect(response.headers.get('x-houseos-source-request-id')).toMatch(/^[0-9a-f-]{36}$/);expect(await response.json()).toEqual(m.queue);
   expect(m.rows).toHaveLength(1);expect(m.rows[0]).toMatchObject({source_ref:m.queue.turnover[0].id,policy_json:{standardId:'std-cloudbeds-turnover',standardVersion:1},status:'OPEN'});
   expect(m.posts[0].prefer).toContain('ignore-duplicates');expect(m.events.filter(e=>e.event_type==='REQUIREMENT_CREATED')).toHaveLength(1);
  });
