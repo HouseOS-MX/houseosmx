@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import Link from "next/link";
 import {useRouter,useSearchParams} from "next/navigation";
 import {useAccessSession} from "@/components/AccessGate";
@@ -57,6 +57,7 @@ export default function EventBuilder(){
  const [archiveReason,setArchiveReason]=useState<EventBriefArchiveReason|"">(""),[otherArchiveReason,setOtherArchiveReason]=useState("");
  const [basePlan,setBasePlan]=useState<EventPlan|undefined>(existing);
  const [draft,setDraft]=useState<EventPlan>(existing||empty(standalone?"":eventId));
+ const currentDraft=useRef(draft);currentDraft.current=draft;
  const [basics,setBasics]=useState(()=>({title:event?.title||"",start:event?.start||"",end:event?.end||"",location:event?.location||"",owner:event?.owner||"",expectedAttendance:event?.expectedAttendance as number|undefined,capacity:existing?.performance?.capacity,ticketPrice:existing?.performance?.ticketPrice}));
  const isActivity=standalone||event?.type==="ACTIVITY";
  const standardEditable=Boolean(isActivity&&(!publishedStandard||workingStandard));
@@ -92,7 +93,7 @@ export default function EventBuilder(){
   if(id.startsWith("series:")){router.replace("/tools/events?series="+encodeURIComponent(id.slice(7)),{scroll:false});return;}
   setEventId(id);router.replace("/tools/events?event="+encodeURIComponent(id),{scroll:false});
  };
- const saveOccurrence=async(next=draft,publishOccurrence=false)=>{if(saving||standalone)return false;setSaving(true);setSaveError('');setSaveNotice('');try{const error=executionPlanError(next,basePlan);if(error)throw new Error(error);await saveEventPlanConfirmed(next,basePlan,publishOccurrence);setBasePlan(next);setDraft(next);setSaveNotice('Event plan saved to shared state. Find it again in Event Command.');return true;}catch(error){setSaveError(error instanceof Error?error.message:'Save failed. Nothing is confirmed saved.');return false;}finally{setSaving(false)}};
+ const saveOccurrence=async(next=draft,publishOccurrence=false)=>{if(saving||standalone)return false;setSaving(true);setSaveError('');setSaveNotice('');try{const error=executionPlanError(next,basePlan);if(error)throw new Error(error);const saved=await saveEventPlanConfirmed(next,basePlan,publishOccurrence);if(currentDraft.current.eventId!==saved.eventId)return true;const newer=currentDraft.current!==draft;setBasePlan(saved);setDraft(newer?{...currentDraft.current,status:saved.status}:saved);setSaveNotice('Event plan saved to shared state. Find it again in Event Command.'+(newer?' Newer planning edits remain unsaved.':''));return true;}catch(error){setSaveError(error instanceof Error?error.message:'Save failed. Nothing is confirmed saved.');return false;}finally{setSaving(false)}};
  const publishEventPlan=async()=>{const next={...draft,status:"PUBLISHED" as const};if(await saveOccurrence(next,true))generateMarketingForEvent(next.eventId)};
  const makeDefinition=():ActivityStandardDefinition=>({sourceEvent:effectiveStandard?.activityDefinition?.sourceEvent||sourceSeed?.definition?.sourceEvent,activityKey:effectiveStandard?.activityDefinition?.activityKey||activityKey(event?.title||basics.title||"activity"),title:basics.title||event?.title||"Activity",start:basics.start||"TBD",end:basics.end||"TBD",location:basics.location||event?.location||"",owner:basics.owner||event?.owner||"Activities",expectedAttendance:basics.expectedAttendance,capacity:basics.capacity,ticketPrice:basics.ticketPrice,intention:draft.intention,guestPromise:draft.guestPromise,...activityBriefFields(draft),successMeasures:activityPlanningMeasures(draft),dependencies:[...draft.dependencies],contingencies:[...draft.contingencies],contentCapture:[...draft.contentCapture],closeConditions:[...draft.closeConditions],departmentWork:(draft.departmentWork||[]).map(row=>({...row,sourceActionId:row.sourceActionId||row.id,status:"OPEN"})),notes:draft.notes});
  const persistActivityStandard=async(status:ToolStatus,expected=workingStandard)=>{
