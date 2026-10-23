@@ -115,7 +115,8 @@ export function suggestions(payload,now=new Date()) {
  const counts=new Map();for(const item of summary.countries){const row=country(item.code)||country(item.name);if(row&&positive(item.count))counts.set(row.code,(counts.get(row.code)||0)+item.count)}
  return [...counts].map(([code,count])=>({...country(code),count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
 }
-export function quickCountries(state,house=[]) {
- const selected=[...new Set([...state.pinned,...house.slice(0,10).map(row=>row.code),...DEFAULTS.slice(0,Math.max(0,10-house.length))])];
+export function quickCountries(state,house=[],hasRetained=house.length>0) {
+ const ranked=hasRetained?[...house].sort((a,b)=>b.count-a.count||(country(a.code)?.name||'').localeCompare(country(b.code)?.name||'')):[];
+ const selected=[...new Set([...ranked.map(row=>row.code),...state.pinned,...(hasRetained?[]:DEFAULTS)])];
  return selected.map(country).filter(Boolean);
 }
