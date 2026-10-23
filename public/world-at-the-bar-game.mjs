@@ -6,6 +6,23 @@ export const DEFAULTS = ['MX','US','GB','DE','FR','BR','AU','CA','JP','DK'];
 const codes = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'.split(' ');
 const names = new Intl.DisplayNames(['en'], {type:'region'});
 const overrides = {GB:'United Kingdom',US:'United States',CZ:'Czech Republic',TR:'Turkey',KR:'South Korea',RU:'Russia',VN:'Vietnam'};
+// Static geographic decoration for the original continent scoreboard, not guest evidence.
+// UN M49 regions: https://unstats.un.org/unsd/methodology/m49/ (North America includes Central America and Caribbean).
+const continentGroups = {
+ 'Africa':'DZ AO BJ BW BF BI CV CM CF TD KM CG CD CI DJ EG GQ ER SZ ET GA GM GH GN GW KE LS LR LY MG MW ML MR MU YT MA MZ NA NE NG RE RW SH ST SN SC SL SO ZA SS SD TZ TG TN UG EH ZM ZW IO TF',
+ 'Europe':'AX AL AD AT BY BE BA BG HR CZ DK EE FO FI FR DE GI GR GG VA HU IS IE IM IT JE LV LI LT LU MT MD MC ME NL MK NO PL PT RO RU SM RS SK SI ES SJ SE CH UA GB',
+ 'North America':'AI AG AW BS BB BZ BM BQ CA KY CR CU CW DM DO SV GL GD GP GT HT HN JM MQ MX MS NI PA PR BL KN LC MF PM VC SX TT TC US VG VI',
+ 'South America':'AR BO BV BR CL CO EC FK GF GY PY PE GS SR UY VE',
+ 'Asia':'AF AM AZ BH BD BT BN KH CN CY GE HK IN ID IR IQ IL JP JO KZ KP KR KW KG LA LB MO MY MV MN MM NP OM PK PS PH QA SA SG LK SY TW TJ TH TL TR TM AE UZ VN YE',
+ 'Oceania':'AS AU CC CK CX FJ PF GU HM KI MH FM NR NC NZ NU NF MP PW PG PN WS SB TK TO TV UM VU WF',
+ 'Antarctica':'AQ'
+};
+const continentByCode = new Map(Object.entries(continentGroups).flatMap(([name,countries])=>countries.split(' ').map(code=>[code,name])));
+export const continent = value => continentByCode.get(country(value)?.code) || 'Other / undated label';
+export function continentStandings(rankings) {
+ const counts=new Map();for(const row of rankings){const name=continent(row.code);counts.set(name,(counts.get(name)||0)+row.count)}
+ return [...counts].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
+}
 export const DIRECTORY = codes.map(code => ({code,name:overrides[code] || names.of(code),flag:[...code].map(char=>String.fromCodePoint(127397+char.charCodeAt(0))).join('')})).sort((a,b)=>a.name.localeCompare(b.name));
 const key = value => typeof value === 'string' ? value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'') : '';
 const aliases = {usa:'US',us:'US',unitedstatesofamerica:'US',american:'US',uk:'GB',greatbritain:'GB',british:'GB',england:'GB',scotland:'GB',wales:'GB',northernireland:'GB',mexican:'MX',deutschland:'DE',german:'DE',holland:'NL',dutch:'NL',czechia:'CZ',turkiye:'TR',republicofkorea:'KR',korea:'KR',russianfederation:'RU',vietNam:'VN',cotedivoire:'CI',ivorycoast:'CI'};
