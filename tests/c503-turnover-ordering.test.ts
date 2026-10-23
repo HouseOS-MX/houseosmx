@@ -81,11 +81,11 @@ describe('C503 canonical turnover ordering',()=>{
   if(reason==='cancelled')m.rows=[{...dbrow(raw()),status:'CANCELLED'}];
   if(reason==='superseded')m.rows=[{...dbrow(raw()),status:'SUPERSEDED'}];
   if(reason==='legacy unbound')m.rows=[{...dbrow(raw()),requirement_key:'synthetic-legacy',policy_json:{source:'SOURCE_TRUTH'},status:'OPEN'}];
-  const before=structuredClone(m.rows);expect((await GET()).status).toBe(503);expect(m.rows).toEqual(before);
+  const before=structuredClone(m.rows),response=await GET();expect(response.status).toBe(200);const body=await response.json();expect(body).toMatchObject({ok:true,turnover:m.queue.turnover,turnoverGovernance:{status:"INCOMPLETE",linkedTurnovers:0,eligibleTurnovers:1}});expect(body.turnoverGovernance.issues).toHaveLength(1);expect(m.rows).toEqual(before);
   expect(m.events).toHaveLength(0);
  });
  it('does not create work from stale, held, occupied or unmapped source',async()=>{
-  m.queue.sourceFreshness='STALE';expect((await GET()).status).toBe(503);expect(m.posts).toHaveLength(0);
+  m.queue.sourceFreshness='STALE';const response=await GET();expect(response.status).toBe(200);expect(await response.json()).toMatchObject({sourceFreshness:'STALE',turnoverGovernance:{status:'INCOMPLETE'}});expect(m.posts).toHaveLength(0);
   m.queue=makeQueue();m.queue.turnover[0].roomOccupied=true;expect((await GET()).status).toBe(200);expect(m.posts).toHaveLength(0);
   m.queue.turnover[0].roomOccupied=false;m.queue.turnover[0].workReleased=false;expect((await GET()).status).toBe(200);expect(m.posts).toHaveLength(0);
   m.queue.turnover[0].workReleased=true;m.queue.turnover[0].mappingConfidence='UNMAPPED';expect((await GET()).status).toBe(200);expect(m.posts).toHaveLength(0);
@@ -126,15 +126,15 @@ describe('C503 exact-source query bounds with retained history',()=>{
  });
  it('a failed later initial batch rejects the incomplete population before creating or applying anything',async()=>{
   const original=m.queue.turnover[0];m.queue.turnover=Array.from({length:81},(_,i)=>({...original,id:'turnover-2026-10-19-'+i}));m.rows=history();m.failReadFrom=2;
-  expect((await GET()).status).toBe(503);expect(m.posts).toHaveLength(0);expect(m.events).toHaveLength(0);expect(m.requests.every(r=>r.method==='GET')).toBe(true);expectScoped();
+  const response=await GET();expect(response.status).toBe(200);expect(await response.json()).toMatchObject({turnoverGovernance:{status:'UNAVAILABLE',linkedTurnovers:null}});expect(m.posts).toHaveLength(0);expect(m.events).toHaveLength(0);expect(m.requests.every(r=>r.method==='GET')).toBe(true);expectScoped();
  });
- it('a failed fresh post-creation read cannot report a successful recovered feed',async()=>{
-  m.rows=history();m.failReadFrom=2;expect((await GET()).status).toBe(503);expect(m.posts).toHaveLength(1);expect(m.rows).toHaveLength(5909);
+ it('a failed fresh post-creation read preserves committed work and reports readiness unavailable',async()=>{
+  m.rows=history();m.failReadFrom=2;const response=await GET();expect(response.status).toBe(200);expect(await response.json()).toMatchObject({turnoverGovernance:{status:'UNAVAILABLE',linkedTurnovers:null}});expect(m.posts).toHaveLength(1);expect(m.rows).toHaveLength(5909);
   expect(m.requests.filter(r=>r.table==='houseos_requirements'&&r.method==='PATCH')).toHaveLength(0);expectScoped();
  });
  it('a failed later cursor page rejects all rows for the scoped source',async()=>{
   const base=dbrow(raw());m.rows=[...history(),...Array.from({length:500},(_,i)=>({...base,id:'10000000-0000-4000-8000-'+String(i).padStart(12,'0'),requirement_key:'synthetic-version-'+i}))];m.failReadFrom=2;
-  expect((await GET()).status).toBe(503);expect(m.requests.every(r=>r.method==='GET')).toBe(true);expect(scopedGets()[1].url.searchParams.get('id')).toBe('gt.10000000-0000-4000-8000-000000000499');
+  const response=await GET();expect(response.status).toBe(200);expect(await response.json()).toMatchObject({turnoverGovernance:{status:'UNAVAILABLE',linkedTurnovers:null}});expect(m.requests.every(r=>r.method==='GET')).toBe(true);expect(scopedGets()[1].url.searchParams.get('id')).toBe('gt.10000000-0000-4000-8000-000000000499');
  });
  it('an empty eligible population performs zero Requirement reads',async()=>{
   m.rows=history();m.queue.turnover[0].workReleased=false;expect((await GET()).status).toBe(200);expect(scopedGets()).toHaveLength(0);expect(m.posts).toHaveLength(0);

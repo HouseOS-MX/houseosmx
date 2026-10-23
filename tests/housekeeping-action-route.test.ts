@@ -57,6 +57,7 @@ beforeEach(()=>{
 });
 
 describe("canonical Housekeeping action route and CAS",()=>{
+ it("blocks occupied turnover execution without mutating work or evidence",async()=>{mock.queue.turnover[0].roomOccupied=true;expect((await post()).status).toBe(409);expect(mock.save).not.toHaveBeenCalled();expect(mock.events).not.toHaveBeenCalled()});
  it("inherits canonical source-current backing for an auto-verified stored turnover without a full-house refresh",async()=>{
   mock.rows[0]={...mock.rows[0],status:'OPEN',currentDemand:{projectionOnly:true,storedStatus:'VERIFIED',sourceRef:'A',unitId:'synthetic-unit-A',workStatus:'OPEN',physicalExecutionBlocked:false,reason:'Canonical current physical work'}};
   const response=await post();expect(response.status).toBe(200);expect(mock.work.A.status).toBe('IN_PROGRESS');

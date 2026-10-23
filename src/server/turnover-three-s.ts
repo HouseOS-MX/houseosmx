@@ -1,6 +1,7 @@
 import {createHash,randomUUID} from "node:crypto";
 import {cloudbedsTurnoverStandardV1} from "@/config/operations/stayover-bathroom";
 import {cloudbedsRequirementSourceRef,cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
+import type {TurnoverGovernance} from "@/domain/turnover-governance";
 import type {Requirement} from "@/domain/requirement";
 import {listRequirementsBySourceRefs} from "@/server/binding-store";
 import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
@@ -70,6 +71,23 @@ function deterministicUuid(value:string){const bytes=Buffer.from(createHash("sha
 
 function governedRequirement(item:CloudbedsWorkItem,requirements:Requirement[]){const sourceRef=cloudbedsRequirementSourceRef(item);return requirements.find(row=>row.source==="CLOUDBEDS"&&row.sourceRef===sourceRef&&row.policy.standardId===TURNOVER_STANDARD_KEY&&row.policy.standardVersion===1&&row.status!=="CANCELLED"&&row.status!=="SUPERSEDED")||null;}
 function eligibleTurnovers(queue:CloudbedsWorkQueue){return queue.turnover.filter(item=>item.kind==="TURNOVER"&&item.ownerFunction==="Cleaning"&&item.mappingConfidence!=="UNMAPPED"&&item.workReleased!==false&&item.roomOccupied!==true);}
+
+export class TurnoverLinkageIncompleteError extends Error{
+ constructor(readonly governance:TurnoverGovernance){super("Canonical governed turnover Requirement linkage is incomplete; Three-S activation was not applied.");this.name="TurnoverLinkageIncompleteError";}
+}
+export function incompleteTurnoverGovernance(queue:CloudbedsWorkQueue,requirements:Requirement[]):TurnoverGovernance{
+ const eligible=eligibleTurnovers(queue),missing=eligible.filter(item=>!governedRequirement(item,requirements));
+ return{status:"INCOMPLETE",reason:"INCOMPLETE_GOVERNED_LINKAGE",eligibleTurnovers:eligible.length,linkedTurnovers:eligible.length-missing.length,issues:missing.map(item=>{
+  const rows=requirements.filter(row=>row.source==="CLOUDBEDS"&&row.sourceRef===cloudbedsRequirementSourceRef(item));
+  const reason=rows.some(row=>!["VERIFIED","CANCELLED","SUPERSEDED"].includes(row.status)&&row.policy.source!=="PUBLISHED_STANDARD")?"LEGACY_POLICY" as const:rows.some(row=>["CANCELLED","SUPERSEDED"].includes(row.status))?"TERMINAL_REQUIREMENT" as const:"MISSING_GOVERNED_REQUIREMENT" as const;
+  return{workId:item.id,sourceRef:cloudbedsRequirementSourceRef(item),reason,requirementIds:rows.map(row=>row.id)};
+ })};
+}
+export function degradedTurnoverGovernance(queue:CloudbedsWorkQueue,error:unknown):TurnoverGovernance{
+ if(error instanceof TurnoverLinkageIncompleteError)return error.governance;
+ const eligible=eligibleTurnovers(queue);return{status:"UNAVAILABLE",reason:"SYNCHRONIZATION_FAILED",eligibleTurnovers:eligible.length,linkedTurnovers:null,issues:eligible.map(item=>({workId:item.id,sourceRef:cloudbedsRequirementSourceRef(item),reason:"SYNCHRONIZATION_FAILED",requirementIds:[]}))};
+}
+
 function dueState(deadline:string|undefined,operatingDate:string,calculatedAt:string):TurnoverReadinessSubject["dueState"]{if(!deadline)return"NO_DEADLINE";let due=Date.parse(deadline);if(!Number.isFinite(due)){const clock=deadline.match(/(?:T|^)(\d{1,2}):(\d{2})/);if(clock)due=Date.parse(`${operatingDate}T${clock[1].padStart(2,"0")}:${clock[2]}:00-06:00`)}return Number.isFinite(due)&&Date.parse(calculatedAt)>due?"OVERDUE":"WITHIN_WINDOW";}
 function readinessState(item:CloudbedsWorkItem,state:CloudbedsWorkState,sourceComplete:boolean):Pick<TurnoverReadinessSubject,"state"|"reason">{
   if(!sourceComplete)return{state:"UNKNOWN",reason:"Authoritative turnover population is stale, unavailable or incomplete."};
@@ -88,7 +106,7 @@ export function evaluateTurnoverThreeS(input:{queue:CloudbedsWorkQueue;workState
   const sourceComplete=freshness==="LIVE"&&input.queue.housekeepingAvailable===true;
   const eligible=eligibleTurnovers(input.queue);
   const excludedHeldOrOccupied=input.queue.turnover.filter(item=>item.kind==="TURNOVER"&&item.ownerFunction==="Cleaning"&&(item.workReleased===false||item.roomOccupied===true)).length;
-  const subjects=eligible.map(item=>{const work=input.workState[item.id]||{status:"OPEN",evidence:[]},requirement=governedRequirement(item,input.requirements),projection=readinessState(item,work,sourceComplete);return{subjectKey:`turnover:${cloudbedsRequirementSourceRef(item)}`,workId:item.id,sourceRef:cloudbedsRequirementSourceRef(item),reservationRef:item.reservationID,unitRef:item.roomID||item.houseRoomId||item.id,houseRoomId:item.houseRoomId||null,state:projection.state,requirementId:requirement?.id||null,workStatus:work.status,verifiedAt:work.acceptance?.verifiedAt||null,verifiedBy:work.acceptance?.verifiedBy||work.verifier||null,evidenceIds:work.evidence.map(row=>row.id),deadline:requirement?.deadline||null,dueState:dueState(requirement?.deadline,input.queue.date,calculatedAt),reason:projection.reason};}).sort((a,b)=>a.subjectKey.localeCompare(b.subjectKey));
+  const subjects=eligible.map(item=>{const work=input.workState[item.id]||{status:"OPEN",evidence:[]},requirement=governedRequirement(item,input.requirements),projection=requirement?readinessState(item,work,sourceComplete):{state:"UNKNOWN" as const,reason:"Current governed Requirement linkage is missing; readiness is unknown."};return{subjectKey:`turnover:${cloudbedsRequirementSourceRef(item)}`,workId:item.id,sourceRef:cloudbedsRequirementSourceRef(item),reservationRef:item.reservationID,unitRef:item.roomID||item.houseRoomId||item.id,houseRoomId:item.houseRoomId||null,state:projection.state,requirementId:requirement?.id||null,workStatus:work.status,verifiedAt:work.acceptance?.verifiedAt||null,verifiedBy:work.acceptance?.verifiedBy||work.verifier||null,evidenceIds:work.evidence.map(row=>row.id),deadline:requirement?.deadline||null,dueState:dueState(requirement?.deadline,input.queue.date,calculatedAt),reason:projection.reason};}).sort((a,b)=>a.subjectKey.localeCompare(b.subjectKey));
   const count=(state:TurnoverReadinessState)=>subjects.filter(row=>row.state===state).length;
   const cleaningRequired=count("CLEANING_REQUIRED"),cleaningInProgress=count("CLEANING_IN_PROGRESS"),awaitingVerification=count("AWAITING_VERIFICATION"),verifiedReady=count("VERIFIED_READY"),blocked=count("BLOCKED"),unknown=count("UNKNOWN");
   const missingRequirement=subjects.some(row=>!row.requirementId),overdueUnresolved=subjects.some(row=>row.state!=="VERIFIED_READY"&&row.state!=="UNKNOWN"&&row.dueState==="OVERDUE"),determinable=subjects.length-unknown,readinessCoverage=determinable?verifiedReady/determinable:null;
@@ -126,6 +144,8 @@ export async function syncTurnoverThreeSIfActivated(queue?:CloudbedsWorkQueue){
  }
  // Bypass a pre-creation coalesced read; physical verification may also have advanced.
  const [work,canonical]=await Promise.all([getSharedDocument(cloudbedsWorkScope(source.date)),listRequirementsBySourceRefs({propertyId:PROPERTY_ID,source:"CLOUDBEDS",sourceRefs,fresh:true})]);
+ const governance=incompleteTurnoverGovernance(source,canonical);
+ if(governance.issues.length)throw new TurnoverLinkageIncompleteError(governance);
  return applyTurnoverThreeS(evaluateTurnoverThreeS({queue:source,workState:normalizeCloudbedsWorkRecord(work?.state),requirements:canonical}));
 }
 export async function planTurnoverThreeS(force=false){const {evaluation}=await readCurrentTurnoverThreeS(force),standard=await currentStandard();return{mode:"DRY_RUN" as const,activated:Boolean(standard),safe:evaluation.sourceComplete&&!evaluation.subjects.some(row=>!row.requirementId),evaluation,proposed:{standard:standard?0:1,device:standard?0:1,senseObservations:evaluation.subjects.length,signal:1,audit:1,requirementsLinked:evaluation.subjects.filter(row=>row.requirementId).length},noAggregateRequirement:true,sourceTruthAxesRemainIndependent:true};}
