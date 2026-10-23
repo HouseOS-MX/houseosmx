@@ -1,0 +1,35 @@
+// Explicit disposable loopback PostgreSQL only; no environment-derived remote URL.
+import {spawn} from 'node:child_process';
+import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {createRequire} from 'node:module';
+import vm from 'node:vm';
+import {strict as assert} from 'node:assert';
+import {createHash} from 'node:crypto';
+if(process.env.OWNER02_DISPOSABLE_POSTGRES!=='127.0.0.1:55472'||!process.env.OWNER02_PSQL)throw Error('Explicit disposable loopback PostgreSQL is required');
+const out=resolve(process.env.OWNER02_EVIDENCE_DIR||'../../outputs/owner02');mkdirSync(out,{recursive:true});
+const database='owner02_atomic_'+Date.now(),report={database,host:'127.0.0.1',port:55472,syntheticOnly:true,checks:[]};
+function run(sql,db=database){return new Promise((yes,no)=>{const env={...process.env,PGCLIENTENCODING:'UTF8'};for(const key of ['PGPASSWORD','PGSERVICE','PGSERVICEFILE','PGOPTIONS'])delete env[key];const p=spawn(process.env.OWNER02_PSQL,['-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p','55472','-U','owner02_test','-d',db],{windowsHide:true,env});let output='',error='';p.stdout.on('data',b=>output+=b);p.stderr.on('data',b=>error+=b);p.on('close',code=>code?no(Error(error)):yes(output.trim()));p.stdin.end(sql);});}
+const json=async sql=>JSON.parse(await run(sql)),literal=value=>"'"+JSON.stringify(value).replaceAll("'","''")+"'::jsonb";
+const req=createRequire(resolve('package.json')),ts=req('typescript'),mod={exports:{}};
+const code=ts.transpileModule(readFileSync('src/server/calendar-owner-correction.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+vm.runInThisContext('(function(require,module,exports){'+code+'\n})')(req,mod,mod.exports);
+const prepare=mod.exports.prepareCalendarOwnerCorrection;
+await run(`create database ${database};`,'postgres');
+await run(`create table public.houseos_shared_documents(scope text primary key,revision bigint not null,state_json jsonb not null,updated_at timestamptz not null default now(),updated_by text not null);
+create table public.houseos_operational_events(id uuid primary key,occurred_at timestamptz,property_id text,event_type text,source text,source_ref text,entity_type text,entity_id text,requirement_id uuid,person_id text,actor text,correlation_id text,payload_json jsonb);`);
+const migration=readFileSync('database/migrations/0024_house_operational_transport.sql','utf8'),rpc=migration.match(/CREATE OR REPLACE FUNCTION public\.houseos_commit_shared_documents[\s\S]*?\$function\$;/)?.[0];assert(rpc,'Existing commit RPC fixture missing');await run(rpc);
+report.rpcDefinitionSHA256=createHash('sha256').update((await run("select pg_get_functiondef('public.houseos_commit_shared_documents(jsonb,jsonb,text)'::regprocedure);")).replaceAll('\r\n','\n').trim()).digest('hex');
+const original={calendarEvents:[{id:'synthetic-event',type:'EVENT',status:'PUBLISHED',owner:'Original synthetic owner',eventLeadPersonId:'separate-lead',title:'Synthetic only',date:'2026-10-23'}],eventPlans:[{id:'synthetic-plan',eventId:'synthetic-event',status:'PUBLISHED',departmentWork:[{id:'done',status:'DONE',observation:'Historical observation'}],debrief:{worked:'Historical text'},performance:{facts:{participants:{value:14}}}}],standards:[{id:'retained-policy'}],history:[{owner:'Historical wording'}]};
+await run(`insert into houseos_shared_documents values('tools',1,${literal(original)},now(),'Synthetic fixture');`);
+const read=()=>json("select jsonb_build_object('scope',scope,'revision',revision,'state',state_json,'updatedAt',updated_at,'updatedBy',updated_by) from houseos_shared_documents where scope='tools';");
+const actor={actorUserId:'synthetic-executor',actorName:'Actual synthetic executor',actorUserCode:'81',actorRole:'Owner'};
+const build=(doc,owner)=>prepare(doc,'synthetic-event',{eventId:'synthetic-event',propertyId:'8335835769864192',expectedRevision:doc.revision,expectedOwner:doc.state.calendarEvents[0].owner,replacementOwner:owner,reason:'Isolated transaction verification'},actor);
+const commit=(doc,next)=>json(`select public.houseos_commit_shared_documents(${literal([{scope:'tools',state:next.state,expectedRevision:doc.revision}])},${literal([next.audit])},'Actual synthetic executor');`);
+let doc=await read(),next=build(doc,'Synthetic Jorge');assert.equal((await commit(doc,next)).ok,true);let saved=await read();assert.deepEqual(saved.state,next.state);assert.equal(saved.revision,2);assert.deepEqual(saved.state.eventPlans,original.eventPlans);assert.deepEqual(saved.state.history,original.history);assert.equal(saved.state.calendarEvents[0].status,'PUBLISHED');report.checks.push('Real PostgreSQL commit preserves published Event, exact plan, history and separate lead');
+assert.equal(await run('select count(*) from houseos_operational_events;'),'1');assert.equal((await commit(doc,next)).ok,false);assert.equal(await run('select count(*) from houseos_operational_events;'),'1');report.checks.push('Repeated stale request changes neither owner nor audit count');
+await run("create function synthetic_reject_audit() returns trigger language plpgsql as $$ begin raise exception 'Synthetic audit insert failure'; end; $$; create trigger synthetic_reject before insert on houseos_operational_events for each row execute function synthetic_reject_audit();");
+doc=await read();next=build(doc,'Must roll back');await assert.rejects(()=>commit(doc,next),/Synthetic audit insert failure/);assert.deepEqual(await read(),doc);assert.equal(await run('select count(*) from houseos_operational_events;'),'1');report.checks.push('Audit insert exception rolls back the already-executed Tools update and revision');await run('drop trigger synthetic_reject on houseos_operational_events;');
+doc=await read();const a=build(doc,'Concurrent A'),b=build(doc,'Concurrent B'),r=await Promise.all([commit(doc,a),commit(doc,b)]);assert.deepEqual(r.map(x=>x.ok).sort(),[false,true]);saved=await read();assert.deepEqual(saved.state.eventPlans,original.eventPlans);assert.equal(saved.revision,3);assert.equal(await run('select count(*) from houseos_operational_events;'),'2');report.checks.push('Concurrent database sessions produce exactly one CAS winner and one matching audit');
+const events=await json('select jsonb_agg(payload_json order by occurred_at) from houseos_operational_events;');assert(events.every(e=>e.actorUserId===actor.actorUserId&&e.reason&&e.afterRevision===e.beforeRevision+1));report.checks.push('Durable audit retains executor, reason, old/new owners and exact revisions');
+report.result='PASS';writeFileSync(resolve(out,'postgres-atomic-evidence.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report));

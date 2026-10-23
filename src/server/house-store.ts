@@ -12,6 +12,9 @@ import {attributeHumanWrite,humanWriteScope,preserveHumanAttribution} from './hu
 import {nextAvailableUserCode} from '@/domain/user-code-policy';
 import type {ToolsState} from '@/domain/tools';
 import {UNKNOWN_LOGIN_SOURCE,loginAccount,loginPinMatches,loginSecurityEvent,loginStorageUnavailable} from './login-protection';
+import {isDeepStrictEqual} from 'node:util';
+import type {OperationalEvent} from './binding-store';
+import {CALENDAR_OWNER_AUDIT,CalendarOwnerError,calendarOwnerView,prepareCalendarOwnerCorrection,type CalendarOwnerRequest} from './calendar-owner-correction';
 
 export type StoredUser=sqlite.StoredUser;
 export type SharedDocument=sqlite.SharedDocument;
@@ -165,6 +168,44 @@ export async function saveSharedDocument(scope:string,state:unknown,expectedRevi
  if(scope==="house")state=operationalHouseState(state);if(!remoteConfig()){const saved=sqlite.saveSharedDocument(scope,state,expectedRevision,updatedBy);if(scope!=="house")return saved;return saved.ok?{...saved,document:projectSharedDocument(scope,saved.document)!}:{...saved,current:projectSharedDocument(scope,saved.current)};}const result=await remoteRequest<{ok:boolean;current?:SharedDocument|null;document?:SharedDocument}>("rpc/houseos_save_shared_document",{method:"POST",body:JSON.stringify({p_scope:scope,p_state:state,p_expected_revision:expectedRevision,p_updated_by:updatedBy})});if(!result.ok)return{ok:false as const,current:scope==="house"?projectSharedDocument(scope,result.current??null):result.current??null};if(!result.document)throw new Error("Managed database returned no shared document.");return{ok:true as const,document:projectSharedDocument(scope,result.document)!};}
 export type StorageHealth={ok:boolean;mode:string;latencyMs:number;managed:boolean;error?:string;code?:import("@/server/provider-errors").ProviderErrorCode;requestId?:string};
 export async function storageHealth():Promise<StorageHealth>{const mode=storageMode(),started=Date.now();try{await countUsers();return{ok:true,mode,latencyMs:Date.now()-started,managed:mode==="supabase"};}catch(error){return{ok:false,mode,latencyMs:Date.now()-started,managed:mode==="supabase",error:error instanceof Error?error.message:"Storage unavailable",...(isProviderUnavailableError(error)?{code:error.code,requestId:error.requestId}: {})};}}
+
+/** Physical Tools state only: read-time policy projections must not become edits. */
+async function calendarOwnerDocument():Promise<SharedDocument|null>{
+ if(!remoteConfig())return sqlite.getSharedDocument('tools');
+ const rows=await remoteRequest<RemoteDocumentRow[]>('houseos_shared_documents?scope=eq.tools&select=*');
+ return rows[0]?{scope:rows[0].scope,revision:Number(rows[0].revision),state:rows[0].state_json,updatedAt:rows[0].updated_at,updatedBy:rows[0].updated_by}:null;
+}
+async function calendarOwnerAudit(eventId:string,id?:string):Promise<OperationalEvent|null>{
+ if(!remoteConfig()){
+  // Reuse the existing local binding schema; both writes use the same SQLite file.
+  await (await import('./binding-store')).listOperationalEvents({entityId:eventId,limit:1});
+  return sqlite.readCalendarOwnerAudit(eventId,id);
+ }
+ const rows=await remoteRequest<Array<{id:string;occurred_at:string;actor:string;payload_json:Record<string,unknown>}>>(`houseos_operational_events?property_id=eq.8335835769864192&event_type=eq.${CALENDAR_OWNER_AUDIT}&entity_type=eq.EVENT&entity_id=eq.${encodeURIComponent(eventId)}${id?`&id=eq.${encodeURIComponent(id)}`:''}&order=occurred_at.desc&limit=1`);
+ const row=rows[0];return row?{id:row.id,occurredAt:row.occurred_at,actor:row.actor,payload:row.payload_json,eventType:CALENDAR_OWNER_AUDIT,entityType:'EVENT',entityId:eventId,propertyId:'8335835769864192',source:'HOUSE_OS'}:null;
+}
+export async function readPublishedCalendarOwner(eventId:string){return calendarOwnerView(await calendarOwnerDocument(),eventId,await calendarOwnerAudit(eventId));}
+
+/** One domain command, one existing database transaction, including mandatory audit. */
+export async function correctPublishedCalendarOwner(eventId:string,input:CalendarOwnerRequest,user:StoredUser){
+ const actor=await currentHumanAttribution();
+ if(!actor||actor.actorUserId!==user.id)throw new CalendarOwnerError('Authenticated correction attribution is unavailable.',503);
+ const document=await calendarOwnerDocument(),next=prepareCalendarOwnerCorrection(document,eventId,input,actor);
+ let result:{ok:boolean;documents?:SharedDocument[]};
+ try{
+  if(remoteConfig())result=await remoteRequest('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:[{scope:'tools',state:next.state,expectedRevision:input.expectedRevision}],p_events:[next.audit],p_updated_by:actor.actorName})});
+  else{
+   await (await import('./binding-store')).listOperationalEvents({entityId:eventId,limit:1});
+   result=sqlite.savePublishedCalendarOwner(next.state,input.expectedRevision,actor.actorName,next.audit);
+  }
+ }catch{throw new CalendarOwnerError('Save outcome is unconfirmed. Reload the saved Calendar Owner and audit before retrying.',503,'UNCONFIRMED');}
+ if(!result.ok)throw new CalendarOwnerError('Calendar state changed elsewhere. Nothing from this correction was saved. Reload and review.');
+ try{
+  const fresh=await calendarOwnerDocument(),audit=await calendarOwnerAudit(eventId,next.audit.id);
+  if(!fresh||fresh.revision!==input.expectedRevision+1||!isDeepStrictEqual(fresh.state,next.state)||!audit||audit.id!==next.audit.id||!isDeepStrictEqual(audit.payload,next.audit.payload))throw new Error('Canonical confirmation differs');
+  return calendarOwnerView(fresh,eventId,audit);
+ }catch{throw new CalendarOwnerError('The correction and audit committed, but fresh readback could not be confirmed. Reload and review; do not repeat the correction blindly.',503,'COMMITTED');}
+}
 
 const inFlightSessionReads=new Map<string,Promise<StoredUser|null>>();
 export async function sessionUser(token:string|undefined){if(!token)return captureAuthenticatedActor(await measureActionPhase("session",()=>sessionUserUntimed(token)));const key=sha256(token),existing=inFlightSessionReads.get(key);if(existing)return captureAuthenticatedActor(await existing);const request=measureActionPhase("session",()=>sessionUserUntimed(token));inFlightSessionReads.set(key,request);try{return captureAuthenticatedActor(await request);}finally{if(inFlightSessionReads.get(key)===request)inFlightSessionReads.delete(key);}}
