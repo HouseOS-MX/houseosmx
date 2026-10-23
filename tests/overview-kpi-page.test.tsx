@@ -7,20 +7,20 @@ import OverviewPage from "@/app/operations/overview/page";
 import pageStyles from "@/app/operations/overview/overview.module.css";
 import {overviewAccommodationPayload,overviewDate,overviewYesterday,overviewFinance,overviewManagement,overviewParrot} from "./helpers/overview-accommodation-fixture";
 
-const mocks=vi.hoisted(()=>({weak:false}));
+const mocks=vi.hoisted(()=>({weak:false,estimated:false,occupancy:50}));
 vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:{id:"fixture-owner",label:"Owner",mode:"USER",properties:"ALL",permissions:"ALL"},user:{id:"fixture-owner"}})}));
 vi.mock("@/components/HouseRuntime",()=>({useHouseRuntime:()=>({state:{operatingDate:"2026-10-21",exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}}})}));
 vi.mock("@/components/ToolsRuntime",()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[],scheduleStatus:"PUBLISHED"}})}));
 vi.mock("@/lib/use-cloudbeds-work-state",()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:"CURRENT"}})}));
 vi.mock("@/lib/use-overview-source",async original=>({...await original<typeof import("@/lib/use-overview-source")>(),useOverviewSource:({url}:{url:string})=>{
  const diagnostic={state:"COMPLETE",unresolvedRecords:0,unassignedUnits:0};
- const pms={ok:true,date:overviewDate,asOf:"2026-10-21T18:00:00Z",sync:{freshness:"LIVE"},housekeeping:[],counts:{occupancyPct:50,bookedUnits:61,occupiedUnits:60,configuredBedCapacity:122,availableUnits:62,inHouseGuests:42,housekeepingAvailable:true},activity:{inHouseGuests:42,inHouseUnits:30,arrivalGuests:12,arrivalUnits:10,pendingArrivalGuests:3,departureGuests:8,departureUnits:7,pendingDepartureGuests:0,diagnostics:{arrivals:diagnostic,departures:diagnostic}}};
+ const pms={ok:true,date:overviewDate,asOf:"2026-10-21T18:00:00Z",sync:{freshness:"LIVE"},housekeeping:[],counts:{occupancyPct:mocks.occupancy,occupancyEstimated:mocks.estimated,bookedUnits:61,occupiedUnits:60,configuredBedCapacity:122,availableUnits:62,inHouseGuests:42,housekeepingAvailable:true},activity:{inHouseGuests:42,inHouseUnits:30,arrivalGuests:12,arrivalUnits:10,pendingArrivalGuests:3,departureGuests:8,departureUnits:7,pendingDepartureGuests:0,diagnostics:{arrivals:diagnostic,departures:diagnostic}}};
  const value=url==="/api/reports/accommodation-performance"?overviewAccommodationPayload():url.endsWith("/cloudbeds/today")?pms:url.endsWith("/finance")?overviewFinance:url.endsWith("/management")?overviewManagement:url.endsWith("/parrot/yesterday")?{...overviewParrot,coverage:{truncated:false}}:url.endsWith("/parrot/today")?{...overviewParrot,date:overviewDate,summary:{revenue:4500,finishedOrders:20},coverage:{truncated:false}}:null;
  return{value,state:value?(mocks.weak?"LAST_CONFIRMED":"CURRENT"):"UNAVAILABLE",lastConfirmedAt:"2026-10-21T18:00:00Z",latestAttempt:value?"SUCCESS":null,error:""};
 }}));
 vi.mock("next/link",()=>({default:({children,...props}:React.ComponentProps<"a">)=>createElement("a",props,children)}));
 
-beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime("2026-10-21T18:00:00Z");vi.stubGlobal("React",React);mocks.weak=false});
+beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime("2026-10-21T18:00:00Z");vi.stubGlobal("React",React);mocks.weak=false;mocks.estimated=false;mocks.occupancy=50});
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers()});
 const markup=()=>renderToStaticMarkup(createElement(OverviewPage));
 const section=(html:string,label:string)=>{const title=html.indexOf(`<h3>${label}</h3>`),start=html.lastIndexOf("<section",title);return html.slice(start,html.indexOf("</section>",title)+10)};
@@ -39,11 +39,13 @@ describe("Overview KPI presentation and unchanged values",()=>{
   if(isBaseline){expect(cards).not.toContain("data-kpi-status");return}
   // Twenty-two tiles; status marker exists on each tile and on its readable assessment.
   expect(cards.match(/data-kpi-status=/g)).toHaveLength(44);
-  expect(section(html,"Today")).not.toContain('data-kpi-status="RED"');
+  expect(section(html,"Today")).toContain('data-kpi-status="RED"'); expect(cards).toContain("Owner approved 2026-10-23");
   expect(section(html,"Yesterday")).toContain("BELOW TARGET");expect(cards).toContain("effective 2026-09-25");
   mocks.weak=true;const weak=markup(),weakCards=section(weak,"Today")+section(weak,"Yesterday");
   expect(weakCards).not.toContain('data-kpi-status="GREEN"');expect(weakCards).not.toContain('data-kpi-status="RED"');expect(weakCards).toContain("LAST CONFIRMED");
  });
+ it("colors canonical overall occupancy but withholds an estimated fallback",()=>{mocks.occupancy=97.44;const today=section(markup(),"Today");expect(today).toMatch(/data-kpi-status="GREEN"><span[^>]*>Occupancy<\/span>/);mocks.estimated=true;expect(section(markup(),"Today")).toMatch(/data-kpi-status="NEUTRAL"><span[^>]*>Occupancy<\/span>/)});
+ it("keeps all collections, revenue and contextual counts neutral",()=>{const html=markup(),cards=section(html,"Today")+section(html,"Yesterday");const rows=[...cards.matchAll(/<div [^>]*data-kpi-status="([^"]+)"[^>]*><span[^>]*>([^<]+)/g)];for(const label of ["Money collected","Expected revenue","Revenue","Guests in house","Arrivals today","Departures today"]){const matches=rows.filter(row=>row[2]===label);expect(matches.length).toBeGreaterThan(0);expect(matches.every(row=>row[1]==="NEUTRAL")).toBe(true)}});
  it("does not mutate source facts or store calculated assessments",()=>{const before=JSON.stringify({overviewFinance,overviewManagement,overviewParrot});markup();expect(JSON.stringify({overviewFinance,overviewManagement,overviewParrot})).toBe(before)});
  it("can export the real rendered KPI sections for isolated browser evidence",()=>{
   if(!process.env.KPI_EVIDENCE_DIR)return;

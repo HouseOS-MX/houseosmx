@@ -5,8 +5,7 @@ import {COUNTRY_CONTEXT_CONFIRMED,openCountryContextGaps,type CountryContextGaps
 import {useEffect,useMemo,useState,type ReactNode} from "react";
 import {OverviewBarSalesToday} from "@/components/OverviewBarSalesToday";
 import {OverviewKpiStatus,kpiStatusStyles} from "@/components/OverviewKpiStatus";
-import {assessClosedBarKpi,assessUntargetedOverviewMetric,type KpiAssessment,type KpiEvidence} from "@/domain/overview-kpi-performance";
-import {accommodationPerformanceValues} from "@/domain/accommodation-performance";
+import {assessAccommodationKpi,assessOverviewAccommodationKpis,assessClosedBarKpi,assessUntargetedOverviewMetric,type KpiAssessment,type KpiEvidence} from "@/domain/overview-kpi-performance";
 import {Card,PageHeader} from "@/components/Primitives";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
@@ -35,7 +34,7 @@ import {accommodationOverviewMetrics,accommodationStatus} from "@/components/Acc
 import styles from "./overview.module.css";
 
 type HousekeepingUnit={roomID:string;roomName:string;roomOccupied:boolean;roomCondition:string;roomBlocked:boolean;occupancyState?:"OCCUPIED"|"VACANT"|"INCOMPLETE"};
-type LivePms={ok:true;date:string;asOf:string;sync?:{freshness:"LIVE"|"STALE"};activity?:CloudbedsActivity;counts:{arrivals:number;departures:number;pendingArrivalUnits:number;pendingDepartureUnits:number;inHouseReservations:number;inHouseGuests:number;occupiedUnits:number;availableUnits:number;bookedUnits:number;configuredBedCapacity:number;occupancyPct:number;housekeepingAvailable:boolean};housekeeping:HousekeepingUnit[]};
+type LivePms={ok:true;date:string;asOf:string;sync?:{freshness:"LIVE"|"STALE"};activity?:CloudbedsActivity;counts:{arrivals:number;departures:number;pendingArrivalUnits:number;pendingDepartureUnits:number;inHouseReservations:number;inHouseGuests:number;occupiedUnits:number;availableUnits:number;bookedUnits:number;occupancyEstimated?:boolean;configuredBedCapacity:number;occupancyPct:number;housekeepingAvailable:boolean};housekeeping:HousekeepingUnit[]};
 type YesterdayPms={ok:true;date:string;asOf:string;counts:{occupiedUnits:number;occupancyPct:number;arrivals:number;departures:number;inHouse:number}};
 type FinancialPulse={ok:true;date:string;accounting:{status:string;message:string};revenueReporting:{status:string;today:{adr:number|null;revpar:number|null};forecastToday:{roomRevenue:number|null}};financial:null|{currency:string;collected:number;refunds:number;netCollected:number}};
 type ManagementDay={date:string;status:string;occupancyPct:number|null;adr:number|null;revpar:number|null;roomRevenue:number|null;totalRevenue:number|null;collected:number|null;refunds:number|null};
@@ -81,12 +80,6 @@ function FinancialMetricGroups({items,barSales}:{items:Metric[];barSales?:ReactN
  return <div className={styles.financialGroups}>{groups.map(group=><div key={group.label} role="group" aria-label={`${group.label} financial metrics`} className={`${styles.financialGroup} ${group.items.length===2&&!(group.label==="Money"&&barSales)?styles.financialPair:""}`}><h4>{group.label}</h4><MetricGrid items={group.items} trailing={group.label==="Money"?barSales:undefined}/></div>)}</div>;
 }
 
-function categoryKpiAssessments(model:AccommodationPayload["today"]|undefined,date:string,sourceState:string){
- const value=model?.startDate===date&&model.endDate===date?model:null,values=accommodationPerformanceValues(value);
- const evidence:KpiEvidence={source:"Cloudbeds filtered Report 110",date:value?.startDate??null,asOf:value?.asOf??null,freshness:sourceState==="CURRENT"?value?.freshness??"UNAVAILABLE":"LAST_CONFIRMED",complete:value?.propertyId==="8335835769864192"&&value?.reportId===110&&value.completeness==="COMPLETE",phase:value?.serviceState==="CLOSED"?"CLOSED":"PROVISIONAL"};
- const actuals:Record<string,number|null>={"Dorm occupancy":values.dormOccupancy,"Dorm ABR":values.dormAbr,"Dorm RevPAB":values.dormRevPab,"Private occupancy":values.privateOccupancy,"Private ADR":values.privateAdr,"Private RevPAR":values.privateRevpar};
- return Object.fromEntries(Object.entries(actuals).map(([label,actual])=>[label,assessUntargetedOverviewMetric(label,date,actual,evidence)]));
-}
 const assessedMetrics=(items:Metric[],assessments:Record<string,KpiAssessment>)=>items.map(item=>({...item,assessment:assessments[item.label]}));
 
 export default function OverviewPage(){
@@ -198,11 +191,11 @@ export default function OverviewPage(){
 
  const pmsEvidence:KpiEvidence={source:"Cloudbeds live PMS",date:pms?.date??null,asOf:pms?.asOf??null,freshness:pmsSource.state==="CURRENT"&&pms?.sync?.freshness==="LIVE"?"LIVE":"UNAVAILABLE",complete:Boolean(pms?.activity),phase:"OPEN"};
  const contextValues:Record<string,number|null|undefined>={"Occupancy":pms?.counts.occupancyPct,"Guests in house":pms?.activity?.inHouseGuests,"Arrivals today":pms?.activity?.arrivalGuests,"Departures today":pms?.activity?.departureGuests};
- const contextAssessments=Object.fromEntries(Object.entries(contextValues).map(([label,value])=>[label,assessUntargetedOverviewMetric(label,operatingDate,value,pmsEvidence)]));
+ const contextAssessments=Object.fromEntries(Object.entries(contextValues).map(([label,value])=>[label,label==="Occupancy"?assessAccommodationKpi("Occupancy",operatingDate,value,{...pmsEvidence,complete:pmsEvidence.complete&&pms?.counts.occupancyEstimated===false&&[pms.counts.bookedUnits,pms.counts.availableUnits].every(value=>Number.isInteger(value)&&value>=0)&&pms.counts.availableUnits>0&&pms.counts.bookedUnits<=pms.counts.availableUnits},"TODAY"):assessUntargetedOverviewMetric(label,operatingDate,value,pmsEvidence)]));
  const todayEvidence:KpiEvidence={source:"Cloudbeds Accounting / room forecast",date:finance?.date??null,asOf:financeSource.lastConfirmedAt,freshness:financeSource.state,complete:Boolean(finance?.financial),phase:"OPEN"};
  const yesterdayEvidence:KpiEvidence={source:"Cloudbeds closed-day reporting",date:closed?.date??null,asOf:managementSource.lastConfirmedAt,freshness:managementSource.state,complete:Boolean(closed&&["COMPLETE","CLOSED"].includes(closed.status)),phase:"CLOSED"};
- const todayAssessments={...categoryKpiAssessments(accommodationSource.value?.today,accommodationDate,accommodationSource.state),"Money collected":assessUntargetedOverviewMetric("Money collected",accommodationDate,finance?.financial?.collected,todayEvidence),"Expected revenue":assessUntargetedOverviewMetric("Expected revenue",accommodationDate,finance?.revenueReporting.forecastToday.roomRevenue,{...todayEvidence,phase:"PROVISIONAL"})};
- const yesterdayAssessments={...categoryKpiAssessments(accommodationSource.value?.yesterday,accommodationYesterday,accommodationSource.state),"Money collected":assessUntargetedOverviewMetric("Money collected",accommodationYesterday,closed?.collected,yesterdayEvidence),"Revenue":assessUntargetedOverviewMetric("Revenue",accommodationYesterday,closed?.totalRevenue,yesterdayEvidence),"Bar sales":assessClosedBarKpi(parrotYesterday,accommodationYesterday,parrotYesterdaySource.state)};
+ const todayAssessments={...assessOverviewAccommodationKpis(accommodationSource.value?.today,accommodationDate,accommodationSource.state,"TODAY"),"Money collected":assessUntargetedOverviewMetric("Money collected",accommodationDate,finance?.financial?.collected,todayEvidence),"Expected revenue":assessUntargetedOverviewMetric("Expected revenue",accommodationDate,finance?.revenueReporting.forecastToday.roomRevenue,{...todayEvidence,phase:"PROVISIONAL"})};
+ const yesterdayAssessments={...assessOverviewAccommodationKpis(accommodationSource.value?.yesterday,accommodationYesterday,accommodationSource.state,"YESTERDAY"),"Money collected":assessUntargetedOverviewMetric("Money collected",accommodationYesterday,closed?.collected,yesterdayEvidence),"Revenue":assessUntargetedOverviewMetric("Revenue",accommodationYesterday,closed?.totalRevenue,yesterdayEvidence),"Bar sales":assessClosedBarKpi(parrotYesterday,accommodationYesterday,parrotYesterdaySource.state)};
  const assessedTodayMetrics=assessedMetrics(todayMetrics,contextAssessments),assessedTodayFinancialMetrics=assessedMetrics(todayFinancialMetrics,todayAssessments),assessedYesterdayMetrics=assessedMetrics(yesterdayMetrics,yesterdayAssessments);
 
  return <div className="page overview311"><PageHeader eyebrow="House command · live context + closed comparison" title="House overview" right={<>TODAY = OPERATE · YESTERDAY = LEARN<br/>Cloudbeds + House OS + House Calendar · {workSync.status}</>}/><div className="grid">

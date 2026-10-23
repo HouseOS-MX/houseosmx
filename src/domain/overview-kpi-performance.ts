@@ -1,13 +1,28 @@
 import {BAR_DAILY_AVERAGE_TARGET_MXN} from "@/domain/bar-performance";
 import type {OverviewFinancialPulse} from "@/domain/overview-financial-pulse";
 import type {OverviewSourceResult} from "@/domain/overview-source-result";
+import {accommodationPerformanceValues,type AccommodationPerformance} from "@/domain/accommodation-performance";
 
 export const KPI_PROPERTY="8335835769864192";
 export type KpiStatus="GREEN"|"YELLOW"|"RED"|"NEUTRAL";
 export type KpiScope={propertyId:string;metric:string;department:string;segment:string;unit:string;date:string};
 export type KpiEvidence={source:string;date:string|null;asOf:string|null;freshness:string;complete:boolean;phase:"OPEN"|"CLOSED"|"PROVISIONAL"};
 export type KpiTarget={scope:Omit<KpiScope,"date">;value:number;direction:"HIGHER"|"LOWER";warningBoundary:number|null;source:string;effectiveFrom:string;effectiveThrough?:string;freshness:"CURRENT"|"STALE";phase:"INTRADAY"|"CLOSED"};
-export type KpiAssessment={scope:KpiScope;actual:number|null;target:KpiTarget|null;evidence:KpiEvidence;status:KpiStatus;label:string;reason:string;variance:number|null;variancePct:number|null;warningBasis:string|null};
+export type KpiDisplayBand={lower:number;upper:number;approvedOn:string;source:string};
+export type KpiAssessment={scope:KpiScope;actual:number|null;target:KpiTarget|null;displayBand?:KpiDisplayBand;evidence:KpiEvidence;status:KpiStatus;label:string;reason:string;variance:number|null;variancePct:number|null;warningBasis:string|null};
+
+/** Owner-approved display comparisons, not effective-dated financial budgets. */
+export const ACCOMMODATION_DISPLAY_BANDS={
+ "Occupancy":{lower:80,upper:90},
+ "Dorm occupancy":{lower:80,upper:90},
+ "Dorm ABR":{lower:250,upper:300},
+ "Dorm RevPAB":{lower:250,upper:300},
+ "Private occupancy":{lower:80,upper:90},
+ "Private ADR":{lower:1100,upper:1500},
+ "Private RevPAR":{lower:1200,upper:1400},
+} as const satisfies Record<string,Pick<KpiDisplayBand,"lower"|"upper">>;
+export type AccommodationKpiLabel=keyof typeof ACCOMMODATION_DISPLAY_BANDS;
+export const ACCOMMODATION_BAND_APPROVAL={approvedOn:"2026-10-23",source:"Owner · C-KPI-THRESHOLDS-01"} as const;
 
 const finite=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v);
 const validDate=(v:string)=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+"T12:00:00Z"))&&new Date(v+"T12:00:00Z").toISOString().slice(0,10)===v;
@@ -60,6 +75,32 @@ export function assessUntargetedOverviewMetric(label:string,date:string,actual:u
  if(!definition)throw new Error(`Unknown Overview KPI: ${label}`);
  const {reason,...identity}=definition;
  return assessKpi({scope:{propertyId:KPI_PROPERTY,date,...identity},actual,evidence,target:null,missingTargetReason:reason});
+}
+
+/** Current display policy may compare a completed date without backdating its approval. */
+export function assessAccommodationKpi(label:AccommodationKpiLabel,date:string,actual:unknown,evidence:KpiEvidence,period:"TODAY"|"YESTERDAY",now=new Date()):KpiAssessment{
+ const {reason:_,...identity}=definitions[label],scope={propertyId:KPI_PROPERTY,date,...identity};
+ const displayBand={...ACCOMMODATION_DISPLAY_BANDS[label],...ACCOMMODATION_BAND_APPROVAL};
+ const neutral=(reason:string):KpiAssessment=>({...neutralKpi(scope,actual,evidence,reason),displayBand});
+ const today=kpiCalendarDate(now),captured=evidence.asOf?kpiCalendarDate(evidence.asOf):null;
+ const yesterday=today?new Date(Date.parse(today+"T12:00:00Z")-86400000).toISOString().slice(0,10):null;
+ if(!validDate(date)||evidence.date!==date||date!==(period==="TODAY"?today:yesterday))return neutral("Source service date does not match this Today/Yesterday KPI.");
+ if(!finite(actual)||actual<0||identity.unit==="percent"&&actual>100)return neutral("Actual value unavailable or invalid.");
+ if(!["CURRENT","LIVE","COMPLETE"].includes(evidence.freshness)||!evidence.complete||!captured)return neutral("Current, complete evidence not established.");
+ if(Date.parse(evidence.asOf!)>now.getTime())return neutral("Source timestamp is in the future.");
+ if(period==="TODAY"?(captured!==today||!["OPEN","PROVISIONAL"].includes(evidence.phase)):(evidence.phase!=="CLOSED"||captured<=date||captured>today!))return neutral("Source timing or open/closed service-day evidence is incompatible.");
+ const status:KpiStatus=actual>displayBand.upper?"GREEN":actual>=displayBand.lower?"YELLOW":"RED";
+ return{scope,actual,target:null,displayBand,evidence,status,label:status==="GREEN"?"ABOVE BAND":status==="YELLOW"?"WITHIN BAND":"BELOW BAND",reason:`Current Owner-approved display comparison${period==="TODAY"?"; open-day result remains provisional":"; approval is not backdated to the service date"}.`,variance:null,variancePct:null,warningBasis:`Yellow includes both ${displayBand.lower} and ${displayBand.upper}; green is strictly above ${displayBand.upper}.`};
+}
+
+/** Reuse the canonical filtered category scope; no provider request or displayed-value change. */
+export function assessOverviewAccommodationKpis(model:AccommodationPerformance|undefined,date:string,sourceState:string,period:"TODAY"|"YESTERDAY",now=new Date()){
+ const value=model?.startDate===date&&model.endDate===date?model:null,values=accommodationPerformanceValues(value);
+ const evidence:KpiEvidence={source:"Cloudbeds filtered Report 110",date:value?.startDate??null,asOf:value?.asOf??null,freshness:sourceState==="CURRENT"?value?.freshness??"UNAVAILABLE":"LAST_CONFIRMED",complete:Boolean(value?.schemaVersion===2&&value.propertyId===KPI_PROPERTY&&value.reportId===110&&value.currency==="MXN"&&value.completeness==="COMPLETE"&&value.coverage.days===1&&value.coverage.revenueComplete&&value.coverage.dormComplete&&value.coverage.privateComplete&&value.issues.length===0&&(value.serviceState==="OPEN"||value.serviceState==="CLOSED")),phase:value?.serviceState==="CLOSED"?"CLOSED":"PROVISIONAL"};
+ // Same canonical revenue/capacity basis as the display projection, before its two-decimal display rounding.
+ const unroundedYield=(revenue:number|null|undefined,capacity:number|null|undefined)=>finite(revenue)&&finite(capacity)&&capacity>0?revenue/capacity:null;
+ const actuals:Partial<Record<AccommodationKpiLabel,number|null>>={"Dorm occupancy":values.dormOccupancy,"Dorm ABR":values.dormAbr,"Dorm RevPAB":unroundedYield(value?.dorm.revenue,value?.dorm.sourceCapacity),"Private occupancy":values.privateOccupancy,"Private ADR":values.privateAdr,"Private RevPAR":unroundedYield(value?.private.revenue,value?.private.sourceCapacity)};
+ return Object.fromEntries(Object.entries(actuals).map(([label,actual])=>[label,assessAccommodationKpi(label as AccommodationKpiLabel,date,actual,evidence,period,now)]));
 }
 
 type BarSnapshot={date:string;asOf:string;freshness:string;summary:{revenue:number};coverage?:{truncated:boolean}};
