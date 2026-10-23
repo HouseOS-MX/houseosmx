@@ -1,0 +1,45 @@
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {C503,C503_KEY,c503ReconciliationEvidence,type C503Documents} from '@/domain/c503-reconciliation';
+import {cloudbedsTurnoverStandardV1} from '@/config/operations/stayover-bathroom';
+import type {CloudbedsWorkQueue} from '@/domain/cloudbeds-work';
+import type {StoredUser} from '@/server/house-store';
+const m=vi.hoisted(()=>({profile:{permissions:'ALL',properties:'ALL'} as any,documents:new Map() as C503Documents,row:{} as any,queue:{} as any,commit:vi.fn(),source:vi.fn(),identity:vi.fn()}));
+vi.mock('@/server/house-store',()=>({getSharedDocumentsRaw:async()=>m.documents,storageMode:()=> 'supabase'}));
+vi.mock('@/server/access-control',()=>({resolvedAccessProfileForUser:async()=>m.profile}));
+vi.mock('@/server/cloudbeds',()=>({getCloudbedsTodaySnapshot:()=>m.source()}));
+vi.mock('@/server/cloudbeds-departures',()=>({reconcileCloudbedsTodaySnapshot:(x:unknown)=>x}));
+vi.mock('@/server/cloudbeds-operations',()=>({buildCloudbedsOperationsQueue:()=>m.queue}));
+vi.mock('@/server/identity-audit',()=>({identityAuditFields:()=>m.identity()}));
+vi.mock('@/server/binding-store',()=>({readC503OriginalRequirementRow:async()=>m.row,commitC503OriginalRequirement:(x:unknown)=>m.commit(x)}));
+import {authorizeC503Correction,reconcileC503OriginalRequirement} from '@/server/c503-reconciliation';
+const owner={id:'synthetic-owner',displayName:'Synthetic Owner',role:'Owner',active:true} as StoredUser;
+const at=new Date('2026-10-23T02:50:35Z');
+let queue:CloudbedsWorkQueue&{property:{id:string}},documents:C503Documents,row:Record<string,any>;
+const evidence=()=>c503ReconciliationEvidence({queue,documents,row,at});
+beforeEach(()=>{
+ vi.useFakeTimers();vi.setSystemTime(at);vi.stubEnv('HOUSEOS_C503_RECONCILIATION_ENABLED','true');
+ row={id:C503.requirementId,property_id:C503.propertyId,requirement_key:C503_KEY,source:'CLOUDBEDS',source_ref:C503.sourceRef,subject_type:'ROOM',subject_id:C503.roomId,created_at:C503.createdAt,updated_at:C503.version,status:'SUPERSEDED',policy_json:{source:'PUBLISHED_STANDARD',standardId:'std-cloudbeds-turnover',standardVersion:1,checklistId:'cl-cloudbeds-turnover',verificationPolicy:'INDEPENDENT',independentVerification:true,automaticAssignment:false},evidence_ids:[],verification_json:null,satisfied_at:null};
+ documents=new Map(C503.scopes.map(scope=>[scope,{scope,revision:1,updatedAt:at.toISOString(),updatedBy:'Synthetic fixture',state:{}}]));
+ documents.get('house')!.state={operatingDate:C503.date,guestCases:C503.blocks.map(id=>({id,status:'OPEN',blockedUnitIds:[C503.unitId]}))};
+ documents.get(`housekeeping-${C503.date}`)!.state={[C503.workId]:{status:'OPEN',evidence:[]}};
+ documents.get('tools')!.state={standards:[structuredClone(cloudbedsTurnoverStandardV1)]};
+ queue={ok:true,date:C503.date,asOf:'2026-10-23T02:50:34Z',sourceFreshness:'LIVE',housekeepingAvailable:true,property:{id:C503.propertyId},counts:{turnoverItems:1,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},arrivalReadiness:[],turnover:[{id:C503.workId,kind:'TURNOVER',reservationID:'synthetic',guestName:'Synthetic guest',roomID:C503.unitId,roomName:'24 - bed 5',houseRoomId:C503.roomId,mappingConfidence:'EXACT_LABEL',units:1,priority:'STANDARD',ownerFunction:'Cleaning',dueAt:'Today',outcome:'Synthetic',evidence:'Synthetic',requirementSourceRef:C503.sourceRef,assignmentChangedAt:C503.createdAt,roomOccupied:false,roomBlocked:false,workReleased:true,releaseState:'RELEASED'}]};
+ m.documents=documents;m.row=row;m.queue=queue;m.profile={permissions:'ALL',properties:'ALL'};m.commit.mockReset().mockResolvedValue({receiptId:C503.receiptId,alreadyApplied:false});m.source.mockReset().mockResolvedValue({date:C503.date,asOf:queue.asOf,arrivals:[],inHouse:[]});m.identity.mockReset().mockResolvedValue({actorUserId:owner.id,actorName:owner.displayName,actorRole:'Owner'});
+});
+afterEach(()=>{vi.useRealTimers();vi.unstubAllEnvs()});
+describe('fixed C503 correction preflight',()=>{
+ it('requires the same current exact cycle and preserves both blocks without mutation',()=>{const before=JSON.stringify([...documents]);expect(evidence()).toMatchObject({date:C503.date,sourceRef:C503.sourceRef,physicalBlocks:C503.blocks,sourceFreshness:'LIVE'});expect(JSON.stringify([...documents])).toBe(before)});
+ it.each(['id','property_id','requirement_key','source_ref','subject_id','created_at','updated_at'])('rejects changed identity/version %s',key=>{row[key]='changed';expect(evidence).toThrow()});
+ it.each(['VERIFIED','CANCELLED','IN_PROGRESS'])('rejects later %s',status=>{row.status=status;expect(evidence).toThrow()});
+ it.each(['occupied','held','mapping','cycle','blocked','missing','duplicate'])('rejects unsafe source %s',kind=>{const u=queue.turnover[0];if(kind==='occupied')u.roomOccupied=true;if(kind==='held'){u.workReleased=false;u.releaseState='LATE_CHECKOUT_HOLD'}if(kind==='mapping')u.mappingConfidence='UNMAPPED';if(kind==='cycle')u.requirementSourceRef='new cycle';if(kind==='blocked')u.roomBlocked=true;if(kind==='missing')queue.turnover=[];if(kind==='duplicate')queue.turnover.push({...u});expect(evidence).toThrow()});
+ it.each(['stale','incomplete','date','old timestamp','future timestamp'])('rejects unavailable/obsolete evidence %s',kind=>{if(kind==='stale')queue.sourceFreshness='STALE';if(kind==='incomplete')queue.housekeepingAvailable=false;if(kind==='date')queue.date='2026-10-23';if(kind==='old timestamp')queue.asOf='2026-10-23T02:49:00Z';if(kind==='future timestamp')queue.asOf='2026-10-23T02:51:00Z';expect(evidence).toThrow()});
+ it('rejects operating-date rollover even if an old source response is supplied',()=>expect(()=>c503ReconciliationEvidence({queue,documents,row,at:new Date('2026-10-23T13:00:00Z')})).toThrow(/obsolete/));
+ it.each(['evidence','verification','work','policy','standard','block','lifecycle'])('preserves and rejects changed %s',kind=>{if(kind==='evidence')row.evidence_ids=['genuine new evidence'];if(kind==='verification')row.verification_json={result:'VERIFIED'};if(kind==='work')(documents.get(`housekeeping-${C503.date}`)!.state as any)[C503.workId].status='SUBMITTED';if(kind==='policy')row.policy_json.standardVersion=2;if(kind==='standard')(documents.get('tools')!.state as any).standards=[];if(kind==='block')(documents.get('house')!.state as any).guestCases[0].status='RESOLVED';if(kind==='lifecycle')documents.get('requirement-lifecycle-v1')!.state={controls:{[C503.requirementId]:{statusOverride:'CANCELLED'}}};expect(evidence).toThrow()});
+});
+describe('authenticated fixed correction service',()=>{
+ it('refreshes the provider before the single atomic commit, with no shared-state writer',async()=>{await reconcileC503OriginalRequirement(owner,'Correct the documented erroneous supersession.');expect(m.source).toHaveBeenCalledOnce();expect(m.source.mock.invocationCallOrder[0]).toBeLessThan(m.commit.mock.invocationCallOrder[0]);expect(m.commit).toHaveBeenCalledOnce();expect(m.commit.mock.calls[0][0]).toMatchObject({expected:row,actor:{actorUserId:owner.id},evidence:{asOf:queue.asOf}})});
+ it('is disabled by default and never falls through to persistence',async()=>{vi.stubEnv('HOUSEOS_C503_RECONCILIATION_ENABLED','');await expect(reconcileC503OriginalRequirement(owner,'Correct the documented erroneous supersession.')).rejects.toThrow(/disabled/);expect(m.source).not.toHaveBeenCalled();expect(m.commit).not.toHaveBeenCalled()});
+ it.each(['Reception','General Manager','Operations Manager','Cleaning Lead'])('denies %s even with ALL permissions',async role=>{await expect(authorizeC503Correction({...owner,role})).rejects.toThrow();expect(m.commit).not.toHaveBeenCalled()});
+ it.each(['property','configuration','audit','inactive'])('denies missing %s authority',async kind=>{if(kind==='property')m.profile.properties=['wrong'];if(kind==='configuration')m.profile.permissions=['SYSTEM_AUDIT_VIEW'];if(kind==='audit')m.profile.permissions=['SYSTEM_CONFIG_EDIT'];await expect(authorizeC503Correction({...owner,active:kind!=='inactive'})).rejects.toThrow()});
+ it('does not commit a failed provider refresh',async()=>{m.source.mockRejectedValue(new Error('Synthetic unavailable'));await expect(reconcileC503OriginalRequirement(owner,'Correct the documented erroneous supersession.')).rejects.toThrow();expect(m.commit).not.toHaveBeenCalled()});
+});
