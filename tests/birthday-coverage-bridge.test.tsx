@@ -4,13 +4,17 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {BirthdayCoverageBridge} from '@/components/BirthdayCoverageBridge';
 import {projectCurrentDobCoverage} from '@/server/cloudbeds-dob-coverage';
 import {dobGuest,dobSnapshot,dobToday} from './fixtures/dob-population';
-const state=vi.hoisted(()=>({coverage:null as any,detail:null as any}));
+import {readFileSync} from 'node:fs';
+import styles from '@/components/BirthdayCoverageBridge.module.css';
+const state=vi.hoisted(()=>({coverage:null as any,detail:null as any,date:'2026-10-23',birthdays:[] as any[],failed:false}));
 vi.mock('next/navigation',()=>({usePathname:()=>'/operations/overview'}));
 vi.mock('react-dom',()=>({createPortal:(node:unknown)=>node}));
-vi.mock('@/lib/overview-guest-intelligence-client',async original=>({...await original<any>(),loadRetainedOverviewGuests:async()=>({ok:true,guestDataCoverage:state.coverage}),loadOverviewGuestIntelligence:async()=>({ok:true,guestDataCoverage:state.coverage})}));
+vi.mock('@/lib/overview-guest-intelligence-client',async original=>({...await original<any>(),loadRetainedOverviewGuests:async()=>({ok:true,date:state.date,birthdays:state.birthdays,guestDataCoverage:state.coverage}),loadOverviewGuestIntelligence:async()=>{if(state.failed)throw Error('Synthetic unavailable');return{ok:true,date:state.date,birthdays:state.birthdays,guestDataCoverage:state.coverage}}}));
 const text=(node:any):string=>Array.isArray(node)?node.map(text).join(''):typeof node==='string'?node:(node?.children??[]).map(text).join('');
 let view:ReactTestRenderer|undefined;
 beforeEach(()=>{
+ vi.useFakeTimers();vi.setSystemTime(new Date('2026-10-23T18:00:00Z'));
+ state.date='2026-10-23';state.birthdays=[];state.failed=false;
  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
  class Cell{style:any={};querySelector(){return{style:{},textContent:'No birthday'}}}
  const cell=new Cell();vi.stubGlobal('HTMLElement',Cell);vi.stubGlobal('document',{body:{},querySelectorAll:()=>[{textContent:'Birthday alert',parentElement:cell}]});
@@ -21,7 +25,7 @@ beforeEach(()=>{
  state.detail={ok:true,coverage:state.coverage,missingGuests:projection.missingGuests.map(g=>({...g,checkInAudit:{attribution:'HISTORY_NOT_CAPTURED'}})),identifiedMissingCount:2,unattributedMissingCount:9,tracking:{status:'UNAVAILABLE'},governedRequirement:null};
  vi.stubGlobal('fetch',vi.fn(async()=>Response.json(state.detail)));
 });
-afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals()});
+afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals();vi.useRealTimers()});
 const mount=async()=>{await act(async()=>{view=create(<BirthdayCoverageBridge/>)});};
 const open=async()=>{await act(async()=>view!.root.findByProps({'data-houseos-dob-cake':'true'}).props.onClick());};
 describe('DOB cake with unresolved current positions',()=>{
@@ -41,5 +45,40 @@ describe('DOB cake with unresolved current positions',()=>{
   await mount();await open();await act(async()=>view!.root.findAllByType('button').find(b=>b.children.includes('Refresh DOB details'))!.props.onClick());
   expect(fetch).toHaveBeenCalledTimes(2);expect(text(view!.toJSON())).toContain('83/94 DOBs');expect(text(view!.toJSON())).toContain('Synthetic 84');
   await act(async()=>view!.unmount());view=undefined;await mount();expect(text(view!.toJSON())).toContain('83/94 DOBs');
+ });
+});
+
+const confirmedBirthday=()=>({reservationID:'synthetic-stay',guestID:'synthetic-guest',guestName:'Synthetic birthday',birthDate:'1990-10-23',checkIn:'2026-10-22',checkOut:'2026-10-25',birthdayDate:'2026-10-23',birthdayToday:true,birthdayInDays:0});
+const flames=()=>view!.root.findAllByProps({className:styles.flame});
+describe('Confirmed birthday candle signal',()=>{
+ it('keeps the original two black/static coverage layers when no birthday is confirmed',async()=>{
+  await mount();expect(flames()).toHaveLength(0);expect(view!.root.findAllByType('svg')).toHaveLength(2);
+ });
+ it('lights one complete orange candle independently of partial cake coverage and preserves the DOB click',async()=>{
+  state.birthdays=[confirmedBirthday()];state.coverage.dobKnown=0;
+  await mount();expect(flames()).toHaveLength(1);expect(view!.root.findAllByProps({className:styles.litCandle})).toHaveLength(1);
+  await open();expect(view!.root.findAllByProps({role:'dialog'})).toHaveLength(1);expect(fetch).toHaveBeenCalledTimes(1);
+ });
+ it.each([
+  {birthdayToday:false},{birthdayInDays:1},{birthdayDate:'2026-10-24'},
+  {birthDate:null},{birthDate:'1990-10'},
+ ])('does not light for incomplete or non-today evidence %j',async patch=>{
+  state.birthdays=[{...confirmedBirthday(),...patch}];await mount();expect(flames()).toHaveLength(0);
+ });
+ it('does not light stale retained data or an unavailable refresh',async()=>{
+  state.birthdays=[confirmedBirthday()];state.date='2026-10-22';await mount();expect(flames()).toHaveLength(0);
+  await act(async()=>view!.unmount());view=undefined;state.date='2026-10-23';state.failed=true;await mount();expect(flames()).toHaveLength(0);
+ });
+ it('uses CDMX midnight, extinguishes the prior date locally, and performs no provider request',async()=>{
+  vi.setSystemTime(new Date('2026-10-24T05:59:59Z'));state.birthdays=[confirmedBirthday()];await mount();expect(flames()).toHaveLength(1);
+  await act(async()=>{await vi.advanceTimersByTimeAsync(1000)});expect(flames()).toHaveLength(0);expect(fetch).not.toHaveBeenCalled();
+ });
+ it('restores the same confirmed signal on refresh/remount without changing the click destination',async()=>{
+  state.birthdays=[confirmedBirthday()];await mount();await act(async()=>view!.unmount());view=undefined;await mount();expect(flames()).toHaveLength(1);
+  expect(view!.root.findByProps({'data-houseos-dob-cake':'true'}).props['aria-label']).toBe('Open in-house guests missing date of birth');
+ });
+ it('disables flame movement for reduced motion while retaining the orange style',()=>{
+  const css=readFileSync('src/components/BirthdayCoverageBridge.module.css','utf8');
+  expect(css).toContain('.litCandle{color:var(--orange,#f15d36)}');expect(css).toContain('@media(prefers-reduced-motion:reduce){.flame{animation:none}}');
  });
 });
