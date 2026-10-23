@@ -1,5 +1,6 @@
 import {getSharedDocument,getSharedDocumentsRaw,saveSharedDocument} from "@/server/house-store";
 import {withRetry} from "@/server/retry";
+import {canonicalRefreshTrace,refreshFailure,type RefreshStage,type CasOutcome,type NewerSnapshot} from "./canonical-refresh-diagnostics";
 
 export type CanonicalFreshness="LIVE"|"STALE";
 export type CanonicalSyncMeta={
@@ -43,6 +44,7 @@ type CanonicalOptions<T>={
 
 const scopeFor=(domain:string,propertyId:string)=>`canonical:${propertyId}:${domain}`;
 const inFlightRefreshes=new Map<string,Promise<CanonicalResult<unknown>>>();
+const refreshIds=new WeakMap<Promise<CanonicalResult<unknown>>,string>();
 const stored=<T>(value:unknown):StoredCanonical<T>|null=>{
   if(!value||typeof value!=="object"||Array.isArray(value))return null;
   const row=value as Partial<StoredCanonical<T>>;
@@ -53,37 +55,55 @@ const age=(value:StoredCanonical<unknown>)=>Math.max(0,Date.now()-new Date(value
 
 export async function getCanonicalData<T>(options:CanonicalOptions<T>):Promise<CanonicalResult<T>>{
   const scope=scopeFor(options.domain,options.propertyId);
-  const current=await getSharedDocument(scope);
+  const trace=canonicalRefreshTrace(options.domain);
+  let current:Awaited<ReturnType<typeof getSharedDocument>>;
+  try{current=await getSharedDocument(scope)}catch(error){trace?.emit({stage:"CACHE_READ",sourceFreshness:"UNAVAILABLE",cacheAgeMs:null,loaderAttempts:0,retryOutcome:"NOT_NEEDED",casOutcome:"NOT_ATTEMPTED",newerConfirmedSnapshot:"UNKNOWN",...refreshFailure(error,"CACHE_READ","NOT_ATTEMPTED")});throw error;}
   const cached=stored<T>(current?.state);
   if(cached&&(options.preserve?.(cached.data)||(!options.force&&age(cached)<=options.ttlMs))){
+    trace?.emit({stage:"CACHE_HIT",sourceFreshness:"LIVE",cacheAgeMs:age(cached),loaderAttempts:0,retryOutcome:"NOT_NEEDED",casOutcome:"NOT_ATTEMPTED",newerConfirmedSnapshot:"UNKNOWN"});
     return{data:cached.data,sync:{domain:options.domain,source:options.source,scope,revision:current?.revision||0,syncedAt:cached.syncedAt,serviceDate:cached.serviceDate,freshness:"LIVE",ageMs:age(cached),attempts:cached.attempts}};
   }
 
   const pending=inFlightRefreshes.get(scope);
-  if(pending)return pending as Promise<CanonicalResult<T>>;
+  if(pending){
+    const refreshId=refreshIds.get(pending);
+    try{const result=await pending as CanonicalResult<T>;trace?.emit({stage:"COALESCED",sourceFreshness:result.sync.freshness,cacheAgeMs:result.sync.ageMs,loaderAttempts:0,retryOutcome:"NOT_NEEDED",casOutcome:"NOT_ATTEMPTED",newerConfirmedSnapshot:"UNKNOWN"},refreshId);return result}
+    catch(error){trace?.emit({stage:"COALESCED",sourceFreshness:"UNAVAILABLE",cacheAgeMs:cached?age(cached):null,loaderAttempts:0,retryOutcome:"NOT_NEEDED",casOutcome:"NOT_ATTEMPTED",newerConfirmedSnapshot:"UNKNOWN",...refreshFailure(error,"COALESCED","NOT_ATTEMPTED")},refreshId);throw error;}
+  }
 
-  const refresh=(async():Promise<CanonicalResult<T>>=>{let attempts=0;
+  const refresh=(async():Promise<CanonicalResult<T>>=>{let attempts=0,stage:RefreshStage="LOADER",casOutcome:CasOutcome="NOT_ATTEMPTED",newerConfirmedSnapshot:NewerSnapshot="UNKNOWN",loaderSucceeded=false;
+  const observeLatest=(value:StoredCanonical<T>|null)=>{if(value&&Number.isFinite(Date.parse(value.syncedAt))&&(!cached||Number.isFinite(Date.parse(cached.syncedAt))))newerConfirmedSnapshot=!cached||Date.parse(value.syncedAt)>Date.parse(cached.syncedAt)?"YES":"NO";};
   try{
     const loaded=await withRetry(async()=>{attempts+=1;return options.loader();},{attempts:3,baseDelayMs:180,maxDelayMs:1400});
+    loaderSucceeded=true;stage="RECONCILE";
     let value=options.reconcile?options.reconcile(cached?.data??null,loaded):loaded;
+    stage="SNAPSHOT_METADATA";
     const syncedAt=new Date().toISOString();
     const next:StoredCanonical<T>={schemaVersion:1,domain:options.domain,source:options.source,propertyId:options.propertyId,syncedAt,serviceDate:options.serviceDate?.(value)??null,data:value,attempts};
     let expected=current?.revision||0;
+    stage="CACHE_WRITE";
     let saved=await saveSharedDocument(scope,next,expected,"SYSTEM · canonical sync");
     if(!saved.ok){
+      casOutcome="CONFLICT";observeLatest(stored<T>(saved.current?.state));stage="CONFLICT_READ";
       const latest=await getSharedDocument(scope);
       const latestValue=stored<T>(latest?.state);
+      observeLatest(latestValue);
       if(latestValue&&(options.preserve?.(latestValue.data)||new Date(latestValue.syncedAt).getTime()>=new Date(syncedAt).getTime())){
+        casOutcome="LATEST_REUSED";trace?.emit({stage,sourceFreshness:"LIVE",cacheAgeMs:age(latestValue),loaderAttempts:attempts,retryOutcome:attempts>1?"SUCCEEDED":"NOT_NEEDED",casOutcome,newerConfirmedSnapshot});
         return{data:latestValue.data,sync:{domain:options.domain,source:options.source,scope,revision:latest?.revision||0,syncedAt:latestValue.syncedAt,serviceDate:latestValue.serviceDate,freshness:"LIVE",ageMs:age(latestValue),attempts:latestValue.attempts}};
       }
-      if(options.preserve&&options.reconcile){value=options.reconcile(latestValue?.data??null,loaded);next.data=value;}
+      if(options.preserve&&options.reconcile){stage="RECONCILE";value=options.reconcile(latestValue?.data??null,loaded);next.data=value;}
       expected=latest?.revision||0;
+      stage="CAS_RETRY";
       saved=await saveSharedDocument(scope,next,expected,"SYSTEM · canonical sync");
-      if(!saved.ok)throw new Error(`Canonical ${options.domain} state changed during synchronization.`);
-    }
+      if(!saved.ok){casOutcome="RETRY_CONFLICT";observeLatest(stored<T>(saved.current?.state));throw new Error(`Canonical ${options.domain} state changed during synchronization.`);}
+      casOutcome="RETRY_ACCEPTED";
+    }else casOutcome="ACCEPTED";
+    trace?.emit({stage,sourceFreshness:"LIVE",cacheAgeMs:0,loaderAttempts:attempts,retryOutcome:attempts>1?"SUCCEEDED":"NOT_NEEDED",casOutcome,newerConfirmedSnapshot});
     return{data:value,sync:{domain:options.domain,source:options.source,scope,revision:saved.document.revision,syncedAt,serviceDate:next.serviceDate,freshness:"LIVE",ageMs:0,attempts}};
   }catch(error){
     const limit=options.staleIfErrorMs??Math.max(options.ttlMs*10,15*60*1000);
+    trace?.emit({stage,sourceFreshness:cached&&age(cached)<=limit?"STALE":"UNAVAILABLE",cacheAgeMs:cached?age(cached):null,loaderAttempts:attempts,retryOutcome:loaderSucceeded?attempts>1?"SUCCEEDED":"NOT_NEEDED":attempts>=3?"EXHAUSTED":"FAILED",casOutcome,newerConfirmedSnapshot,...refreshFailure(error,stage,casOutcome)});
     if(cached&&age(cached)<=limit){
       return{data:cached.data,sync:{domain:options.domain,source:options.source,scope,revision:current?.revision||0,syncedAt:cached.syncedAt,serviceDate:cached.serviceDate,freshness:"STALE",ageMs:age(cached),attempts:Math.max(attempts,cached.attempts),staleReason:error instanceof Error?error.message:"Refresh failed"}};
     }
@@ -91,6 +111,7 @@ export async function getCanonicalData<T>(options:CanonicalOptions<T>):Promise<C
   }
   })();
   inFlightRefreshes.set(scope,refresh as Promise<CanonicalResult<unknown>>);
+  if(trace)refreshIds.set(refresh as Promise<CanonicalResult<unknown>>,trace.refreshId);
   try{return await refresh;}finally{if(inFlightRefreshes.get(scope)===refresh)inFlightRefreshes.delete(scope);}
 }
 
