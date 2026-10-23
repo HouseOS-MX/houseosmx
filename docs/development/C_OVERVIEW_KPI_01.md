@@ -49,7 +49,7 @@ Effective-dated property and separate Dorm/Private targets; compatible collectio
 
 The shared Overview page requires bounded KPI-display hunks. The daily Bar tile gains presentation-only assessment from the already loaded Bar pulse; its value, permission boundary, endpoint and 30-second cadence are preserved. Lane A ribbon, Lane B birthday logic, Lane D Calendar ownership and prior C503 history are untouched. CONTROL must reconcile concurrent shared-page hunks. The branch is deployment-disabled before publication. No merge or Production release is authorized.
 
-## Validation and limits
+## Initial candidate validation and limits
 
 - Focused KPI/value/permission regression tests: **143 passed**. GREEN/YELLOW/RED/NEUTRAL, higher/lower directions, exact boundaries, missing or stale targets, source weakness, date/property/segment/unit mismatch, zero denominator for variance, Today/Yesterday isolation, the 20:00 checkpoint, rollover, serialization/readback, access revocation and unchanged source values are covered.
 - Final complete candidate suite: **4,800 passed / 4 failed / 57 skipped**. Exact-base full suite: **4,706 passed / 5 failed / 57 skipped**. The four candidate failures also occur in the base: recurring Activity Standard upgrade; two Average Guest Spend Standard upgrade checks; October 20 Schedule removal. No candidate-only failure.
@@ -60,3 +60,15 @@ The shared Overview page requires bounded KPI-display hunks. The daily Bar tile 
 - **Operator Acceptance: NOT TESTED.** The synthetic read-only rendering does not establish a genuine employee's authenticated use. This draft makes no save action or new canonical record; no Production data was mutated. No hosted candidate or Production release is claimed.
 - Current Bar assessment deliberately stays neutral unless both existing source projections are current, complete, same-property/date and describe the same exact net-sales amount. Before the approved checkpoint, zero is not red. A partial broader Bar projection or mismatched refresh leaves the tile neutral rather than borrowing a different amount's pace.
 - Existing projection exposes the authoritative intraday state and median expected revenue, but not the numeric lower-quartile value. The assessment retains the approved curve's provenance and does not manufacture that number. Closed-day Bar has no approved yellow tolerance.
+
+## C-OVERVIEW-KPI-01A — full-card visual revision
+
+CONTROL supersedes the accent-only treatment in candidate `87f5b03b5a640fd8e04ea4747f99a95d26210bd2`. GREEN, YELLOW and RED now fill the complete KPI surface with controlled green (`#d8ebdb`), yellow (`#f4e5ae`) and red (`#f0d0ca`) tints. Main text remains `#171715`; assessed-card source/secondary text uses `#41443c`. Neutral cards retain the standard House OS background and no added edge. Existing textual status, source-quality warnings, typography and grid remain.
+
+This is a **visual revision only**. The only runtime change from the previous candidate is `OverviewKpiStatus.module.css`. Assessment rules, targets, the 20:00 checkpoint, Today/Yesterday dates, provider polling, values and original source descriptions are byte-unchanged. The new test file and this documentation add evidence only.
+
+Validation: 152 focused/regression checks passed, including all nine new surface/contrast checks. The exact previous candidate also rendered the same scenarios successfully (13 fixture checks). Number contrast exceeds 7:1 and source-text contrast exceeds 4.5:1 on each assessed fill. The optimized application build passed; original tsconfig was restored. Repository TypeScript retains the same 36 inherited diagnostics with no new diagnostics.
+
+Desktop 1440×1000 and mobile 390×844 before/after viewport screenshots show actual unchanged Bar-rule assessments for GREEN, YELLOW, RED and a stale NEUTRAL scenario, clearly labelled synthetic and separate from the 22 Overview KPIs. Browser computed styles confirm full-card fills, standard neutral surfaces, unchanged values/source text/statuses for all 22 KPIs, no horizontal overflow and identical readback after refresh. Full-page screenshot capture timed out; the requested desktop/mobile viewport captures succeeded. This does not change the implementation or imply an application failure.
+
+Operator Acceptance remains **NOT TESTED**. PR #256 remains a guarded draft. No merge, deployment, Production data write or change to other lanes is authorized or performed. The inherited full-suite/type gate failures recorded above remain visible; this revision does not waive them.
