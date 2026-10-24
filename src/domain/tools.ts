@@ -15,6 +15,8 @@ export interface RosterPerson extends HumanAttributed{
   functions:ToolFunction[];
   phone:string;
   photo?:string;
+  /** Server-owned photo lifecycle audit; generic profile writes cannot change it. */
+  photoAudit?:import('./staff-identity').StaffPhotoAudit[];
   email?:string;
   availability?:string;
   notes?:string;
@@ -285,6 +287,10 @@ export interface ExportRecord extends HumanAttributed{
   id:string; reportType:ReportType; period:string; format:string; generatedAt:string; generatedBy:string; dataStatus:string;
 }
 export interface ToolsState{
+  /** Explicit property/Person links, never populated from a displayed name. */
+  standingResponsibilityLinks?:import('./staff-identity').StandingResponsibilityLink[];
+  /** Server-owned durable storage cleanup intents. */
+  staffPhotoJobs?:import('./staff-identity').StaffPhotoJob[];
   scheduleResponsibilityDefinitions?:import("./schedule-responsibility-definitions").ScheduleResponsibilityDefinition[];
   scheduleTemplates?:import("./schedule-templates").ScheduleTemplate[];
   scheduleTemplateWeeks?:import("./schedule-templates").ScheduleTemplateWeek[];

@@ -1,0 +1,23 @@
+import {beforeEach,describe,expect,it,vi} from 'vitest';
+import type {ToolsState} from '@/domain/tools';
+const s=vi.hoisted(()=>({state:{} as ToolsState,revision:1,allow:true,user:true,removeFails:false,remove:vi.fn(),events:vi.fn(),saved:0}));
+vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic'})})}));
+vi.mock('@/server/house-store',()=>({sessionUser:async()=>s.user?{id:'synthetic-admin',displayName:'Synthetic Admin',active:true}:null,listAllUsers:async()=>[],getSharedDocument:async()=>({revision:s.revision,state:structuredClone(s.state)}),getSharedDocumentRaw:async()=>({revision:s.revision,state:structuredClone(s.state)}),saveSharedDocument:async(_scope:string,state:ToolsState,revision:number)=>{if(revision!==s.revision)return {ok:false};s.state=structuredClone(state);s.saved++;s.revision++;return {ok:true,document:{revision:s.revision,state:structuredClone(s.state)}};}}));
+vi.mock('@/server/access-control',()=>({userHasPermissionResolved:async()=>s.allow,permissionDenied:()=>Response.json({error:'Denied'},{status:403})}));
+vi.mock('@/server/identity-audit',()=>({identityAuditFields:async()=>({actorUserId:'synthetic-admin'})}));
+vi.mock('@/server/person-access-lifecycle',()=>({PersonLifecycleError:class extends Error{},suspendAttachedPersonAccess:async()=>{}}));
+vi.mock('@/server/person-removal',()=>({}));
+vi.mock('@/domain/person-removal',()=>({personRemovalMode:()=> 'DELETE'}));
+vi.mock('@/server/binding-store',()=>({appendOperationalEvent:async(event:unknown)=>s.events(event)}));
+vi.mock('@/server/staff-photo-storage',()=>({removeStaffPhoto:async(...args:unknown[])=>{s.remove(...args);if(s.removeFails)throw Error('Isolated storage failure');}}));
+import {DELETE,POST} from '@/app/api/people/route';
+const version='11111111-1111-4111-8111-111111111111';
+const remove=()=>DELETE(new Request('http://isolated.invalid/api/people',{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({personId:'person-one'})}));
+beforeEach(()=>{vi.clearAllMocks();s.allow=true;s.user=true;s.removeFails=false;s.revision=1;s.saved=0;s.state={people:[{id:'person-one',name:'Synthetic Person',active:true,primaryFunction:'Bar',functions:['Bar'],phone:'',photo:`staff-photo:${version}`}],scheduleStatus:'DRAFT',scheduleAssignments:[],calendarEvents:[],eventPlans:[],marketingItems:[],checklists:[],standards:[],trainingPrograms:[],trainingProgress:[],messageTemplates:[],maintenanceTickets:[],exportHistory:[]};});
+describe('existing governed Person lifecycle retains private photo cleanup',()=>{
+ it('keeps the existing removal decision and removes only the attached immutable object',async()=>{const result=await remove();expect(result.status).toBe(200);expect(s.state.people).toHaveLength(0);expect(s.remove).toHaveBeenCalledWith('8335835769864192','person-one',version);expect(s.state.staffPhotoJobs).toHaveLength(0);expect(s.events).toHaveBeenCalledTimes(1);});
+ it('retains and discloses durable cleanup if private object deletion fails',async()=>{s.removeFails=true;const result=await remove();expect(result.status).toBe(409);expect(await result.json()).toMatchObject({ok:false,lifecycleApplied:true,error:expect.stringContaining('cleanup is pending')});expect(s.state.people).toHaveLength(0);expect(s.state.staffPhotoJobs).toHaveLength(1);expect(s.events).toHaveBeenCalledTimes(1);});
+ it('does not guess an object from a legacy arbitrary photo URL',async()=>{s.state.people[0].photo='https://outside.invalid/legacy.jpg';expect((await remove()).status).toBe(200);expect(s.remove).not.toHaveBeenCalled();});
+ it('retains existing permission and authentication denial',async()=>{s.allow=false;expect((await remove()).status).toBe(403);s.user=false;expect((await remove()).status).toBe(401);expect(s.saved).toBe(0);expect(s.remove).not.toHaveBeenCalled();});
+ it('rejects a forged photo on the existing generic Person creation path',async()=>{const result=await POST(new Request('http://isolated.invalid/api/people',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'CREATE',person:{name:'Synthetic Person',photo:'https://outside.invalid/photo'}})}));expect(result.status).toBe(400);expect(s.saved).toBe(0);});
+});
