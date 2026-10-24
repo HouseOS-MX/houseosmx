@@ -1,0 +1,27 @@
+'use client';
+import {useEffect,useRef,useState} from 'react';
+import Link from 'next/link';
+import {worldBarParts,WORLD_BAR_ZONE} from '@/domain/world-at-bar';
+import type {worldBarActivity} from '@/server/world-at-bar';
+import './world-bar-activity.css';
+type Report=Awaited<ReturnType<typeof worldBarActivity>>;
+const dateLabel=(stamp:string|null)=>stamp?new Intl.DateTimeFormat('en-GB',{timeZone:WORLD_BAR_ZONE,dateStyle:'medium',timeStyle:'short'}).format(new Date(stamp)):'—';
+const countryNames=new Intl.DisplayNames(['en'],{type:'region'});
+export default function WorldBarActivityPage(){
+ const [date,setDate]=useState(()=>worldBarParts(new Date().toISOString()).date),[start,setStart]=useState('00:00'),[end,setEnd]=useState('00:00'),[report,setReport]=useState<Report|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');const generation=useRef(0);
+ async function load(){const request=++generation.current;setBusy(true);setError('');setReport(null);try{
+  const response=await fetch('/api/bar/world-at-bar/activity?'+new URLSearchParams({date,start,end}),{cache:'no-store',signal:AbortSignal.timeout(25000)}),body=await response.json();
+  if(!response.ok||body.ok!==true)throw new Error(body.error||'Activity unavailable.');if(request===generation.current)setReport(body);
+ }catch(e){if(request===generation.current)setError(e instanceof Error?e.message:'Activity unavailable.');}finally{if(request===generation.current)setBusy(false);}}
+ useEffect(()=>{void load();return()=>{generation.current++;};},[]);// One initial read; user-selected windows are explicit.
+ return <div className="page world-bar-activity"><div className="pagehead"><div><div className="eyebrow">Bar · manually recorded game activity</div><h1>World at the Bar activity</h1></div><Link href="/operations/bar">← Bar dashboard</Link></div>
+ <p className="policy">Manual game entries are not Parrot sales, drinks sold, or verified guest nationalities. Shared logins identify an authenticated account, not a physical operator. Zero entries do not prove that anyone did not serve guests or perform their shift.</p>
+ <form className="card world-bar-window" onSubmit={e=>{e.preventDefault();void load();}}><label>Date<input aria-label="Activity date" type="date" value={date} onChange={e=>setDate(e.target.value)} required/></label><label>Start · CDMX<input aria-label="Start time" type="time" value={start} onChange={e=>setStart(e.target.value)} required/></label><label>End · CDMX<input aria-label="End time" type="time" value={end} onChange={e=>setEnd(e.target.value)} required/></label><button className="btn" type="button" onClick={()=>{setStart('18:00');setEnd('07:00');}}>Overnight window · 18:00–07:00</button><button className="btn primary" disabled={busy}>{busy?'Reading confirmed activity…':'Load activity'}</button><small>End at or before start continues into the next date. 00:00–00:00 is one calendar day; choose the actual shift times.</small></form>
+ {error&&<section className="card"><p role="alert">UNAVAILABLE · {error} No zero-activity conclusion can be drawn.</p></section>}
+ {busy&&<p role="status">Reading the shared House OS ledger…</p>}
+ {report&&<><p role="status">{report.window.date} {report.window.start} → {report.window.endDate} {report.window.end} · {report.window.zone} · confirmed {dateLabel(report.asOf)} · revision {report.revision}</p>
+ <section className="card"><h2>{report.status==='ACTIVELY_RECORDED'?'Entries recorded':report.status==='OPENED_WITHOUT_ENTRIES'?'Opened without recorded entries':'No activity recorded in this window'}</h2><div className="world-bar-summary"><div><b>{report.total}</b><span>confirmed manual drinks · net</span></div><div><b>{report.contributingOperators}</b><span>accounts contributing net entries</span></div><div><b>{report.recorded}</b><span>entries recorded · {report.reversed} reversed</span></div><div><b>{report.opened}</b><span>explicit authenticated opening events</span></div></div><p>First entry: {dateLabel(report.first)} · Last entry: {dateLabel(report.last)}</p><p className="policy">Reversals apply to the original entry window, including a reversal recorded later. Opening events indicate a successful game-opening confirmation, not attendance or service.</p></section>
+ <section className="card"><h2>Entries by authenticated account</h2>{report.operators.length?report.operators.map(op=><article className="world-bar-operator" key={op.id}><div><b>{op.name}</b><small>Auth ID {op.id}</small></div><div><b>{op.drinks} net</b><small>{op.recorded} recorded · {op.opened} openings</small></div><div><small>First entry {dateLabel(op.first)}</small><small>Last entry {dateLabel(op.last)}</small></div></article>):<p>No account activity recorded in this window. This is not a shift-performance finding.</p>}</section>
+ <div className="world-bar-report-grid"><section className="card"><h2>Country totals · manual selections</h2>{Object.entries(report.countries).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([code,n])=><p className="world-bar-count" key={code}><span>{countryNames.of(code)||code}</span><b>{n}</b></p>)}{!Object.keys(report.countries).length&&<p>No net manual entries in this window.</p>}</section><section className="card"><h2>Hourly activity · Mexico City</h2>{Object.entries(report.hours).sort((a,b)=>a[0].localeCompare(b[0])).map(([hour,n])=><p className="world-bar-count" key={hour}><span>{hour}</span><b>{n}</b></p>)}{!Object.keys(report.hours).length&&<p>No net manual entries in this window.</p>}</section></div></>}
+ </div>;
+}

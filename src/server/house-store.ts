@@ -18,6 +18,25 @@ import {CALENDAR_OWNER_AUDIT,CalendarOwnerError,calendarOwnerView,prepareCalenda
 
 export type StoredUser=sqlite.StoredUser;
 export type SharedDocument=sqlite.SharedDocument;
+export type WorldBarEventRow={id:string;occurred_at:string;payload_json:Record<string,unknown>};
+async function initializeLocalWorldBarAudit(){await(await import('./binding-store')).listOperationalEvents({limit:1});}
+/** Dedicated domain adapter: no new RPC, schema, grant, or generic browser write scope. */
+export async function commitWorldBarDocument(propertyId:string,state:unknown,expectedRevision:number,audit:OperationalEvent){
+ const scope=`world-at-bar:${propertyId}`;
+ if(audit.propertyId!==propertyId||audit.entityType!=='WORLD_AT_BAR')throw new Error('Invalid game audit scope');
+ if(!remoteConfig()){await initializeLocalWorldBarAudit();return sqlite.saveWorldBarDocument(scope,state,expectedRevision,audit);}
+ return remoteRequest<{ok:boolean;documents?:SharedDocument[]}>('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:[{scope,state,expectedRevision}],p_events:[audit],p_updated_by:audit.actor})});
+}
+export async function readWorldBarEventRows(propertyId:string,input:{id?:string;from?:string;to?:string;after?:string;limit:number}):Promise<WorldBarEventRow[]>{
+ if(!Number.isSafeInteger(input.limit)||input.limit<1||input.limit>1000)throw new Error('Invalid game history bound');
+ if(!remoteConfig()){await initializeLocalWorldBarAudit();return sqlite.readWorldBarEventRows(propertyId,input);}
+ const q=new URLSearchParams({select:'id,occurred_at,payload_json',property_id:`eq.${propertyId}`,entity_type:'eq.WORLD_AT_BAR',order:'id.asc',limit:String(input.limit)});
+ if(input.id)q.set('id',`eq.${input.id}`);
+ if(input.after)q.set('id',`gt.${input.after}`);
+ if(input.from)q.append('payload_json->>effectiveAt',`gte.${input.from}`);
+ if(input.to)q.append('payload_json->>effectiveAt',`lt.${input.to}`);
+ return remoteRequest<WorldBarEventRow[]>(`houseos_operational_events?${q}`);
+}
 export type SharedDocumentMetadata=Omit<SharedDocument,"state">;
 export type DevelopmentArchivePage={revision:number;entryCount:number;entryIndex:number;operatingDate:string|null;archivedAt:string|null;taskCount:number;offset:number;tasks:unknown[]};
 /** Read-only history, never an operating-day write/read barrier. Authorization belongs to the route. */

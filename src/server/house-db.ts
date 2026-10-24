@@ -107,6 +107,25 @@ export function createSession(userId:string,verifiedUser?:StoredUser){const db=o
 export function destroySession(token:string|undefined){if(!token)return;openDatabase().prepare("DELETE FROM sessions WHERE token_hash=?").run(sha256(token));}
 export function sessionUser(token:string|undefined){if(!token)return null;const db=openDatabase(),now=new Date().toISOString();const session=db.prepare("SELECT user_id,expires_at FROM sessions WHERE token_hash=?").get(sha256(token)) as SessionRow|undefined;if(!session)return null;if(session.expires_at<=now){db.prepare("DELETE FROM sessions WHERE token_hash=?").run(sha256(token));return null;}const row=db.prepare("SELECT * FROM users WHERE id=? AND active=1").get(session.user_id) as UserRow|undefined;return row?.user_code&&sessionTokenMatchesCredential(token,row.id,row.pin_hash)?publicUser(row):null;}
 export function getSharedDocument(scope:string):SharedDocument|null{const row=openDatabase().prepare("SELECT * FROM shared_documents WHERE scope=?").get(scope) as DocumentRow|undefined;if(!row)return null;return{scope:row.scope,revision:Number(row.revision),state:JSON.parse(row.state_json),updatedAt:row.updated_at,updatedBy:row.updated_by};}
+/** World at the Bar uses the same projection + mandatory audit atomicity as managed storage. */
+export function saveWorldBarDocument(scope:string,state:unknown,expectedRevision:number,audit:OperationalEvent){
+ if(scope!==`world-at-bar:${audit.propertyId}`||audit.entityType!=='WORLD_AT_BAR')throw new Error('Invalid game transaction scope');
+ const db=openDatabase();db.exec('BEGIN IMMEDIATE');try{
+  if((getSharedDocument(scope)?.revision??0)!==expectedRevision){db.exec('ROLLBACK');return {ok:false as const};}
+  const document:SharedDocument={scope,state,revision:expectedRevision+1,updatedAt:new Date().toISOString(),updatedBy:audit.actor};
+  db.prepare('INSERT INTO shared_documents(scope,revision,state_json,updated_at,updated_by) VALUES(?,?,?,?,?) ON CONFLICT(scope) DO UPDATE SET revision=excluded.revision,state_json=excluded.state_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by').run(scope,document.revision,JSON.stringify(state),document.updatedAt,audit.actor);
+  db.prepare('INSERT INTO houseos_operational_events(id,occurred_at,property_id,event_type,source,entity_type,entity_id,actor,payload_json) VALUES(?,?,?,?,?,?,?,?,?)').run(audit.id,audit.occurredAt,audit.propertyId,audit.eventType,audit.source,audit.entityType,audit.entityId,audit.actor,JSON.stringify(audit.payload));
+  db.exec('COMMIT');return {ok:true as const,documents:[document]};
+ }catch(error){db.exec('ROLLBACK');throw error;}
+}
+export function readWorldBarEventRows(propertyId:string,input:{id?:string;from?:string;to?:string;after?:string;limit:number}){
+ const where=['property_id=?',"entity_type='WORLD_AT_BAR'"],args:Array<string|number>=[propertyId];
+ if(input.id){where.push('id=?');args.push(input.id);}
+ if(input.from){where.push("json_extract(payload_json,'$.effectiveAt')>=?");args.push(input.from);}
+ if(input.to){where.push("json_extract(payload_json,'$.effectiveAt')<?");args.push(input.to);}
+ if(input.after){where.push('id>?');args.push(input.after);}
+ return openDatabase().prepare(`SELECT id,occurred_at,payload_json FROM houseos_operational_events WHERE ${where.join(' AND ')} ORDER BY id ASC LIMIT ?`).all(...args,input.limit).map(r=>({id:String(r.id),occurred_at:String(r.occurred_at),payload_json:JSON.parse(String(r.payload_json)) as Record<string,unknown>}));
+}
 /** Local equivalent of the existing managed transaction; audit failure rolls back Tools. */
 export function savePublishedCalendarOwner(state:unknown,expectedRevision:number,actor:string,audit:OperationalEvent){
  const db=openDatabase();db.exec('BEGIN IMMEDIATE');try{
