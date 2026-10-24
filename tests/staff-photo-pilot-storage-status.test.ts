@@ -1,0 +1,16 @@
+import {beforeEach,it,expect,vi} from 'vitest';
+import type {AccessProfile} from '@/config/access/permissions';
+const s=vi.hoisted(()=>({user:{id:'owner',role:'Owner',active:true} as {id:string;role:string;active:boolean}|null,profile:{id:'test',label:'Test',mode:'USER',permissions:'ALL',properties:['8335835769864192']} as AccessProfile,inspect:vi.fn()}));
+vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic-session'})})}));
+vi.mock('@/server/house-store',()=>({sessionUser:async()=>s.user}));
+vi.mock('@/server/access-control',()=>({resolvedAccessProfileForUser:async()=>s.profile}));
+vi.mock('@/server/staff-photo-storage',()=>({inspectStaffPhotoStorage:()=>s.inspect()}));
+import {GET} from '@/app/api/staff-photos/storage/route';
+import {staffAccess,recheckStaffPhotoOwner} from '@/server/staff-identity-access';
+beforeEach(()=>{vi.clearAllMocks();s.user={id:'owner',role:'Owner',active:true};s.profile={id:'test',label:'Test',mode:'USER',permissions:'ALL',properties:['8335835769864192']};s.inspect.mockResolvedValue({ok:true,project:'ovpcjlrafcvqiholopfd',bucket:'houseos-staff-photos',private:true,webpOnly:true,maximumBytes:2097152,authenticatedMetadataRead:true});});
+it('rejects unauthenticated access before any Storage request',async()=>{s.user=null;expect((await GET()).status).toBe(401);expect(s.inspect).not.toHaveBeenCalled();});
+it('rejects a non-Owner even with ALL permissions',async()=>{s.user!.role='General Manager';expect((await GET()).status).toBe(403);expect(s.inspect).not.toHaveBeenCalled();});
+it('retains property and permission restrictions for an Owner',async()=>{s.profile.properties=['other'];expect((await GET()).status).toBe(403);s.profile.properties=['8335835769864192'];s.profile.permissions=['USER_VIEW'];expect((await GET()).status).toBe(403);expect(s.inspect).not.toHaveBeenCalled();});
+it('returns only the fixed Owner-authorized private-bucket result with no-store headers',async()=>{const r=await GET();expect(r.status).toBe(200);expect(await r.json()).toMatchObject({ok:true,project:'ovpcjlrafcvqiholopfd',bucket:'houseos-staff-photos',authenticatedMetadataRead:true});expect(s.inspect).toHaveBeenCalledTimes(1);expect(r.headers.get('cache-control')).toContain('no-store');});
+it('does not disclose provider exceptions or credentials',async()=>{s.inspect.mockRejectedValue(new Error('secret provider URL or key'));const r=await GET();expect(r.status).toBe(503);expect(await r.text()).not.toMatch(/secret provider/);});
+it('rechecks the canonical Owner role rather than accepting an earlier Owner snapshot',async()=>{const initial=await staffAccess();s.user={id:'owner',role:'General Manager',active:true};await expect(recheckStaffPhotoOwner(initial)).rejects.toMatchObject({status:403});});
