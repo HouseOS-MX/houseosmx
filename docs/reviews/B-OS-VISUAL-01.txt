@@ -1,0 +1,117 @@
+HOUSE OS — B-OS-VISUAL-01 — CONTROL / OWNER VISUAL REVIEW
+
+Disposition: DRAFT ONLY. Genuine Owner visual approval NOT TESTED / PENDING.
+No merge, Preview/Production deployment, migration or Production operational writes.
+
+Verified starting release and independently verified serving commit:
+9a7e34176916e04f10c5c19d30a860ab97e16de8
+Production: houseosmx.vercel.app; target production; READY deployment
+dpl_8nREDYY2UMX4Mc8mJqgAmN6a2nAs; managed Supabase health HTTP 200.
+
+DESIGN DECISION
+Retain the charcoal instrument housing, warm paper, original orange action identity,
+all typography, spacing and layout. Use restrained operational surfaces and stronger
+inks. Inspection/verification is navy consistently; it was yellow in Housekeeping,
+blue in Front Desk and violet in some submitted-task presentations.
+KPI assessment and operational status stay independent.
+
+FINAL FOUNDATION
+Charcoal #262622; sidebar near-black #1b1b19; canvas #eceae3; paper #f7f5ef;
+ink #171715; muted ink #5f5c53; orange #ff5a2c; system green #10845a;
+technical navy #283e57; neutral border #c7c3b9.
+KPI surfaces UNCHANGED: green #c6d0c2, yellow #d9cda9, red #cfb0a5.
+
+OPERATIONAL ROLE        INK       SURFACE    BORDER     INK/SURFACE CONTRAST
+Ready / available      #35533e   #d8dfd1    #8e9f86    6.263:1
+Verified / success     #0c6242   #d7e4d9    #6e987c    5.627:1
+Cleaning / turnover    #6a5727   #e4d8b7    #aa945b    4.926:1
+Inspection / technical #283e57   #dbe2e7    #8e9ead    8.370:1
+Risk / warning         #755326   #ead7bf    #b38a58    4.955:1
+Blocked / containment  #7b3c30   #dec2b8    #a46c5d    4.944:1
+Special hold           #66516f   #dfd5e1    #a28aa9    4.961:1
+Ordinary occupancy     #57544c   #e3dfd5    #aaa497    5.682:1
+Unknown/not assessed: neutral paper, existing unavailable labels/dashed cues.
+Existing success action green stays #10845a. Generic warning/danger accent aliases
+are #85602e / #8b4639; stronger role inks above are used on tinted surfaces.
+Charcoal secondary #a39f94, muted #b9b5a8, success #83bc98, warning #d6bb77,
+danger #e2a28e. Each tested on charcoal at >=4.5:1. Light focus navy; dark focus orange.
+These measurements cover the defined role pairs, not a whole-product WCAG certification.
+Subtle borders are supporting decoration; labels, icons and existing state cues remain.
+
+WORLD MAP DECISION
+Change contextual jade #55b77a to #4b946b. The darker, less saturated jade fits
+the operational green family and cream/charcoal foundation without implying that a
+represented country is an operational success. Preserve neutral land #c8c6bf.
+Map TSX and geographic data are byte-identical. Geometry, country/territory selection,
+anchors, leaders, plain territory markers, source facts, 4.2-second breathing,
+upward wave, print and reduced-motion rules are unchanged.
+Actual browser samples confirm changing dot fill and upward wave transforms.
+Reduced motion stops breathing and hides the wave. Keyboard country selection and
+ranked-list state agree; the existing View Gaps callback still fires.
+
+IMPLEMENTATION INVENTORY
+Existing design-tokens.css, extended with operational ink/surface/border roles.
+Global styles and shared status dots; Living House room/bed surfaces; room-status
+outlines; Housekeeping route/risk/inspection/ready/ribbons; Front Desk room and task
+statuses; Overview room map and charcoal secondary text; shared tags, preflight
+chips and turnover progress; House Control and financial/guest-experience text;
+WorldGuestMap CSS. No general styling refactor or reformatting of minified files.
+
+Two minimal TSX changes expose existing values as data-state styling attributes:
+Primitives.Status and the existing Living House bed span. Removing those attributes
+reproduces the baseline source exactly. All state derivation and callbacks remain.
+This avoids recoloring a legacy .turn class globally: it means inspection in Living
+House and dirty inventory on the separate clickable map.
+vercel.json adds only ui/b-os-visual-01:false. All 24 released guards and all three
+cron definitions are preserved exactly, for 25 disabled guards in total.
+
+See B-OS-VISUAL-01-color-substitutions.csv for every explicit CSS declaration change,
+including old/new values and the precise affected selector. Shared alias changes
+also harmonize their existing consumers; no new consumers or provider polling added.
+
+VALIDATION
+432 focused/adjacent protected tests PASS, including palette contrast, all six KPI
+bands, map interaction/geometry/motion contracts, Housekeeping, birthday coverage
+and arrival-risk thresholds. Entire suite also covers authentication/payment guards.
+Exact baseline: 5,198 passed / 4 failed / 57 skipped.
+Candidate:      5,222 passed / 4 failed / 57 skipped. 24 new palette checks pass.
+Identical inherited failures, by exact test identity:
+- activity-recurrence-lifecycle: explicit newer published Standard upgrade.
+- event-average-guest-spend-governance: governed shared authorization upgrade.
+- event-average-guest-spend-governance: inherited blank-action readiness upgrade.
+- s1-schedule-persistence: historical Oct 20 single-removal expectation.
+No candidate-only failures. These are disclosed, not waived by this PR.
+Repository types: 36 diagnostics, exact same paths/codes/messages as the baseline.
+Application types PASS. Optimized application build PASS. CI must remain NON-GREEN.
+
+ACTUAL-COMPONENT VISUAL EVIDENCE
+Same synthetic data and fixed clock; actual baseline/candidate React pages and
+components, actual root CSS import order, actual Shell; isolated runtime/source
+contexts. No real guests, credentials, provider calls or Production mutations.
+24 before/after full-page captures: six groups at 1440px and 390px:
+Overview + KPI/House Condition; Living House; Housekeeping; Front Desk;
+World Guest Map; shared components/existing semantic-class specimens.
+All 12 paired screen/viewport comparisons have identical visible labels and card
+dimensions. No document horizontal overflow at either width. Defined status labels
+remain usable without color. Navy focus on paper and orange focus on charcoal
+observed through keyboard interaction. Mobile inspection stage opens correctly.
+The shared gallery uses real Primitives plus existing status-class specimens, not a
+new application screen. Fixture-only unavailable source metadata is not Production
+evidence. Existing Front Desk verification-form density is identical in both versions.
+Long mobile Overview captures are downscaled by the browser evidence channel;
+original viewport and dimension measurements are retained separately.
+
+Intentionally unchanged: approved KPI CSS/threshold engine; map TSX/geography/motion;
+birthday flame; World at the Bar/Drink Counter behavior; Atlas private identity;
+House Condition/sidebar charcoal; orange action identity; neutral geographic land;
+all data, navigation, authorization, refresh timing, business records and state rules.
+
+RECOMMENDATION
+Recommended for Control and genuine Owner visual review: the palette now reads as
+one restrained operating instrument, with orange used selectively and navy carrying
+technical meaning. The deliberate accents supply personality without broad vivid
+fills. This is a design recommendation, not Owner approval or release authorization.
+Owner and second-role live acceptance: NOT TESTED. Candidate is undeployed.
+
+Cloud report, screenshot archive, candidate SHA and draft PR identifiers are recorded
+in the separate verified closeout report to avoid a self-referential commit identity.

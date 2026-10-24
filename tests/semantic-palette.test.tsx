@@ -1,0 +1,39 @@
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {readFileSync} from 'node:fs';
+import {describe,expect,it} from 'vitest';
+import {Status} from '@/components/Primitives';
+
+const css=readFileSync('src/app/design-tokens.css','utf8');
+const tokens=Object.fromEntries([...css.matchAll(/(--[\w-]+):\s*(#[\da-f]{6})/gi)].map(m=>[m[1],m[2]]));
+const luminance=(hex:string)=>hex.slice(1).match(/../g)!.map(x=>parseInt(x,16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4).reduce((sum,x,i)=>sum+x*[.2126,.7152,.0722][i],0);
+const contrast=(a:string,b:string)=>{const x=luminance(a),y=luminance(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+
+describe('operational palette accessibility and independent assessment surfaces',()=>{
+ it.each(['ready','success','work','info','warning','danger','special','occupied'])('%s has readable normal-sized text on its operational surface',role=>{
+  expect(contrast(tokens[`--color-${role}-ink`],tokens[`--color-${role}-surface`])).toBeGreaterThanOrEqual(4.5);
+ });
+ it.each(['--color-on-dark-muted','--color-on-dark-secondary','--color-on-dark-success','--color-on-dark-warning','--color-on-dark-danger'])('%s is readable on charcoal command surfaces',token=>{
+  expect(contrast(tokens[token],tokens['--color-inverse-raised'])).toBeGreaterThanOrEqual(4.5);
+ });
+ it('retains the structural and identity foundation and readable light-surface secondary text',()=>{
+  expect(tokens).toMatchObject({'--color-inverse-raised':'#262622','--color-canvas':'#eceae3','--color-surface':'#f7f5ef','--color-text':'#171715','--color-accent':'#ff5a2c','--color-success':'#10845a','--color-info':'#283e57'});
+  for(const surface of ['--color-canvas','--color-surface'])expect(contrast(tokens['--color-text-muted'],tokens[surface])).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(tokens['--color-text'],tokens['--color-accent'])).toBeGreaterThanOrEqual(4.5);
+ });
+ it('keeps approved KPI assessments separate from operational ready, work and blocked surfaces',()=>{
+  const kpi=readFileSync('src/components/OverviewKpiStatus.module.css','utf8');
+  for(const hex of ['#c6d0c2','#d9cda9','#cfb0a5']){expect(kpi).toContain(hex);expect(Object.values(tokens)).not.toContain(hex)}
+ });
+ it.each(['READY','VERIFIED','INSPECTION_DUE','SUBMITTED','CLEANING','AT_RISK','BLOCKED','UNKNOWN'])('keeps the %s textual state when color is unavailable',state=>{
+  const html=renderToStaticMarkup(<Status state={state}/>);
+  expect(html).toContain(`data-state="${state}"`);expect(html).toContain(state.replaceAll('_',' '));
+ });
+ it('gives keyboard focus a contrasting technical outline on paper and orange outline on charcoal',()=>{
+  const globals=readFileSync('src/app/globals.css','utf8');
+  expect(globals).toContain(':where(a,button,input,select,textarea,[tabindex]):focus-visible{outline:2px solid var(--color-info)');
+  expect(globals).toContain('.card.dark :focus-visible,.sidebar :focus-visible{outline-color:var(--orange)}');
+  expect(contrast(tokens['--color-info'],tokens['--color-surface'])).toBeGreaterThanOrEqual(3);
+  expect(contrast(tokens['--color-accent'],tokens['--color-inverse-raised'])).toBeGreaterThanOrEqual(3);
+ });
+});
