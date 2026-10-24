@@ -1,0 +1,4 @@
+.drink-counter-page{min-width:0;padding:16px;}
+.drink-counter-title{font-size:20px;margin:0 0 12px;color:#171915;}
+.drink-counter-frame{display:block;width:100%;height:calc(100dvh - 160px);min-height:540px;border:1px solid #d6d9d0;border-radius:12px;background:#f4f4ed;}
+@media(max-width:760px){.drink-counter-page{padding:10px;}.drink-counter-frame{height:calc(100dvh - 220px);min-height:480px;}}
