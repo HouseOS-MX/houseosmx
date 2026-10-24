@@ -14,5 +14,5 @@ export function Metric({ label, value, note }: { label: string; value: string | 
 
 export function Status({ state }: { state: string }) {
   const tone = state.includes("BLOCK") || state.includes("RISK") || state.includes("VARIANCE") ? "bad" : state.includes("READY") || state.includes("VERIFIED") || state.includes("BALANCED") ? "ok" : "warn";
-  return <span className={`status ${tone}`}>{state.replaceAll("_", " ")}</span>;
+  return <span data-state={state} className={`status ${tone}`}>{state.replaceAll("_", " ")}</span>;
 }
