@@ -9,6 +9,13 @@
 .mapCaption{display:flex;justify-content:space-between;gap:12px;font:7px var(--mono);letter-spacing:.09em;color:var(--muted)}
 .map{display:block;flex:1;width:100%;height:auto;min-height:275px;margin:15px 0 0;overflow:visible}.graticule{fill:none;stroke:var(--line);stroke-width:.5;opacity:.27}
 .neutralDots{fill:var(--map-land)}.representedDots{fill:var(--map-green)}
+/* Decorative motion only; country geometry, interaction targets and source indicators stay still. */
+.representedDots{animation:greenBreath 4.2s ease-in-out infinite}
+.motionWave{pointer-events:none}.waveBand{animation:greenWave 4.2s ease-in-out infinite}
+@keyframes greenBreath{0%,100%{fill:var(--map-green)}50%{fill:color-mix(in srgb,var(--map-green) 60%,white)}}
+@keyframes greenWave{0%{transform:translateY(390px);opacity:0}15%,85%{opacity:1}100%{transform:translateY(-120px);opacity:0}}
+@media(prefers-reduced-motion:reduce){.representedDots{animation:none;fill:var(--map-green)}.motionWave{display:none}}
+@media print{.representedDots{animation:none;fill:var(--map-green)}.motionWave{display:none}}
 .country{stroke:none;vector-effect:non-scaling-stroke;stroke-linejoin:round}.represented{cursor:pointer;pointer-events:all;stroke:transparent;stroke-width:.5}.represented:hover,.active{stroke:color-mix(in srgb,var(--map-green) 75%,var(--ink));stroke-width:.65;outline:none}.represented:focus-visible{stroke:var(--ink);stroke-width:1.5;stroke-dasharray:2.5 2;outline:none}
 .markers{fill:var(--map-green);stroke:var(--map-line);stroke-width:1.2}.markers circle{pointer-events:all;cursor:pointer}
 .callout path{fill:none;stroke:var(--map-line);stroke-width:1;vector-effect:non-scaling-stroke}.callout circle{fill:var(--map-line)}.callout rect{fill:none;stroke:none}.callout text{font:11px var(--mono);text-transform:uppercase;fill:var(--ink)}.callout .calloutCount{font:600 16px var(--mono);fill:var(--ink)}.compactCallout{display:none}.compactCallout rect{fill:var(--paper2);stroke:var(--map-line);stroke-width:.6}.compactCallout .calloutCount{font:10px var(--mono);text-transform:none}.activeCallout path{stroke-width:1.4}

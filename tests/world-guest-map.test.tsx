@@ -14,6 +14,30 @@ beforeEach(()=>vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true));
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals()});
 
 describe("World Guest Map canonical projection",()=>{
+ it("clips decorative motion to exactly the represented dotted geometry without duplicate interaction targets",async()=>{
+  await mount();const mask=view!.root.findByProps({"data-map-motion-mask":true});
+  const clipped=mask.findAllByType("path"),pattern=view!.root.findByProps({"data-map-dot-pattern":"represented"});
+  expect(clipped.map(path=>path.props["data-motion-country"]).sort()).toEqual(sample.countries.map(row=>row.code).sort());
+  for(const path of clipped){const code=path.props["data-motion-country"];expect(path.props.d).toBe(country(code).props.d);expect(path.props.fill).toBe(`url(#${pattern.props.id})`);expect(path.props.tabIndex).toBeUndefined();expect(path.props.onClick).toBeUndefined();}
+  const decoration=view!.root.findAll(node=>node.type==="g"&&node.props.mask===`url(#${mask.props.id})`);expect(decoration).toHaveLength(1);
+  expect(decoration[0].props).toMatchObject({"aria-hidden":"true",pointerEvents:"none"});
+  expect(countryRows()).toHaveLength(21);expect(view!.root.findAllByType("dd").map(text)).toEqual(["81 / 89","21","8"]);
+ });
+ it("updates the motion mask with canonical membership and clears it for missing or empty context",async()=>{
+  await mount();const updated={countries:[{code:"JP",name:"Japan",count:4},{code:"PR",name:"Puerto Rico",count:1}],representedGuests:5,totalGuests:6,uniqueCountries:2,unknownGuests:1};
+  await act(async()=>view!.update(<WorldGuestMap summary={updated} onViewGaps={()=>{}}/>));
+  expect(view!.root.findAll(node=>node.props["data-motion-country"]).map(node=>node.props["data-motion-country"]).sort()).toEqual(["JP","PR"]);
+  expect(country("US").props["data-represented"]).toBe(false);expect(country("JP").props["data-represented"]).toBe(true);
+  for(const summary of [undefined,{countries:[],representedGuests:0,totalGuests:0,uniqueCountries:0,unknownGuests:0}]){
+   await act(async()=>view!.update(<WorldGuestMap summary={summary} onViewGaps={()=>{}}/>));
+   expect(view!.root.findAll(node=>node.props["data-motion-country"])).toHaveLength(0);expect(countryRows()).toHaveLength(0);
+  }
+ });
+ it("keeps reusable SVG resources independent when Overview and Report maps share a document",async()=>{
+  await act(async()=>{view=create(<><WorldGuestMap summary={sample} onViewGaps={()=>{}}/><WorldGuestMap summary={sample} onViewGaps={()=>{}}/></>)});
+  const maps=view!.root.findAllByType("svg"),ids=maps.flatMap(map=>map.findAll(node=>node.props.id!==undefined).map(node=>node.props.id));
+  expect(new Set(ids).size).toBe(ids.length);expect(view!.root.findAllByType("pattern")).toHaveLength(4);
+ });
  it("uses two bounded geographic dot patterns without adding per-dot interaction targets",async()=>{
   await mount();const patterns=view!.root.findAllByType("pattern");expect(patterns).toHaveLength(2);
   for(const pattern of patterns){expect(pattern.props.patternUnits).toBe("userSpaceOnUse");expect(Number(pattern.props.width)).toBeGreaterThan(0);expect(pattern.props.width).toBe(pattern.props.height);const dot=pattern.findByType("circle");expect(dot.props.tabIndex).toBeUndefined();expect(dot.props.onClick).toBeUndefined();}
