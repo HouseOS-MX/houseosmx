@@ -25,9 +25,9 @@ const contrast=(a:string,b:string)=>{const values=[luminance(a),luminance(b)].so
 
 describe("whole-card KPI surfaces",()=>{
  it("uses unchanged governed assessments for green, yellow, red and weak-data neutral",()=>expect(cases.map(row=>row.result.status)).toEqual(["GREEN","YELLOW","RED","NEUTRAL"]));
- it.each([["GREEN","#d8ebdb"],["YELLOW","#f4e5ae"],["RED","#f0d0ca"]])("fills the complete %s metric surface",(status,fill)=>{if(isBefore)return;expect(css()).toContain(`.metric[data-kpi-status=${status}]{background:${fill}}`)});
+ it.each([["GREEN","#c6d0c2"],["YELLOW","#d9cda9"],["RED","#cfb0a5"]])("fills the complete %s metric surface",(status,fill)=>{if(isBefore)return;expect(css()).toContain(`.metric[data-kpi-status=${status}]{background:${fill}}`)});
  it("leaves neutral card backgrounds and edges to the standard House OS card styles",()=>{if(isBefore)return;expect(css()).not.toMatch(/\.metric\[data-kpi-status(?:=NEUTRAL)?\]\{[^}]*(?:background|box-shadow)/)});
- it.each(["#d8ebdb","#f4e5ae","#f0d0ca"])("keeps number, label and source text readable on %s",fill=>{expect(contrast(fill,"#171715")).toBeGreaterThanOrEqual(7);expect(contrast(fill,"#41443c")).toBeGreaterThanOrEqual(4.5)});
+ it.each(["#c6d0c2","#d9cda9","#cfb0a5"])("keeps number, label and source text readable on %s",fill=>{expect(contrast(fill,"#171715")).toBeGreaterThanOrEqual(7);expect(contrast(fill,"#41443c")).toBeGreaterThanOrEqual(4.5)});
  it("exports isolated actual Bar-rule scenarios for visual evidence",()=>{
   if(!process.env.KPI_EVIDENCE_DIR)return;
   const cards=cases.map(row=><div key={row.name} className={`${pageStyles.metric} ${kpiStatusStyles.metric}`} data-kpi-status={row.result.status}><span className={pageStyles.metricLabel}>Bar sales · {row.name}</span><b className={pageStyles.metricValue}>{new Intl.NumberFormat("en-US",{style:"currency",currency:"MXN",maximumFractionDigits:0}).format(row.revenue)}</b><small className={pageStyles.metricMeta}>{row.result.status==="NEUTRAL"?"STALE · last confirmed":"Parrot finished-order net sales"} · isolated rule scenario · {row.result.scope.date}</small><OverviewKpiStatus assessment={row.result}/></div>);
