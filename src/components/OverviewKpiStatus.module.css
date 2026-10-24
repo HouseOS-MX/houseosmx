@@ -1,6 +1,6 @@
-.metric[data-kpi-status=GREEN]{background:#d8ebdb}
-.metric[data-kpi-status=YELLOW]{background:#f4e5ae}
-.metric[data-kpi-status=RED]{background:#f0d0ca}
+.metric[data-kpi-status=GREEN]{background:#c6d0c2}
+.metric[data-kpi-status=YELLOW]{background:#d9cda9}
+.metric[data-kpi-status=RED]{background:#cfb0a5}
 .metric[data-kpi-status=GREEN],.metric[data-kpi-status=YELLOW],.metric[data-kpi-status=RED]{color:#171715;--muted:#41443c;--line:rgba(23,23,21,.18)}
 .metric[data-kpi-status=GREEN],.assessment[data-kpi-status=GREEN]{--kpi-accent:#267044}
 .metric[data-kpi-status=YELLOW],.assessment[data-kpi-status=YELLOW]{--kpi-accent:#a87304}
