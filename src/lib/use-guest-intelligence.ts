@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from 'react';
-import {loadOverviewGuestIntelligence,loadRetainedOverviewGuests} from '@/lib/overview-guest-intelligence-client';
+import {createGuestIntelligenceSessionReader} from '@/lib/overview-guest-intelligence-client';
 import type {CloudbedsGuestIntelligence,GuestCountriesRepresented} from '@/server/cloudbeds-guest-intelligence';
 
 type Evidence={dobSync?:{status?:string;lastConfirmedAt?:string|null};nationalityConfirmedAt?:string;sync?:{syncedAt?:string;freshness?:string}};
@@ -41,17 +41,18 @@ export function useGuestIntelligence(allowed:boolean,identity:string){
   let active=true,fullPending=false,retainedPending=false;
   setDetails(null);setSummary(null);setError('');setSummaryError('');
   if(!allowed){setRefreshing(false);return;}
+  const reader=createGuestIntelligenceSessionReader();
   const retained=async()=>{if(retainedPending)return;retainedPending=true;try{
-   const value=await loadRetainedOverviewGuests<Retained>();if(!value.ok||value.retained!==true||!value.date)throw Error('Unavailable');
+   const value=await reader.retained<Retained>();if(!value.ok||value.retained!==true||!value.date)throw Error('Unavailable');
    if(active){setSummary(current=>newerGuestSummary(current,guestSummary(value)));setSummaryError('');}
   }catch{if(active)setSummaryError('Retained summary unavailable.')}finally{retainedPending=false;}};
   const full=async()=>{if(fullPending)return;fullPending=true;setRefreshing(true);try{
-   const value=await loadOverviewGuestIntelligence<GuestDetails>();if(!value.ok||!value.date||!stamp(value.sync?.syncedAt??value.asOf)||!Array.isArray(value.guests))throw Error('Unavailable');
+   const value=await reader.full<GuestDetails>();if(!value.ok||!value.date||!stamp(value.sync?.syncedAt??value.asOf)||!Array.isArray(value.guests))throw Error('Unavailable');
    if(active){setDetails(current=>newerGuestDetails(current,value));setSummary(current=>newerGuestSummary(current,guestSummary(value)));setError('');}
   }catch(reason){if(active)setError(reason instanceof Error&&['TimeoutError','AbortError'].includes(reason.name)?'Guest details timed out after 45 seconds. Last confirmed information is retained.':'Guest details could not be refreshed. Last confirmed information is retained.');}finally{fullPending=false;if(active)setRefreshing(false);}};
   const refresh=()=>{if(!active||fullPending)return;void retained();void full();};retryRef.current=refresh;refresh();
   const timer=window.setInterval(refresh,60_000);
-  return()=>{active=false;window.clearInterval(timer);if(retryRef.current===refresh)retryRef.current=()=>{};};
+  return()=>{active=false;reader.dispose();window.clearInterval(timer);if(retryRef.current===refresh)retryRef.current=()=>{};};
  },[allowed,identity]);
  return{details,summary,refreshing,error,summaryError,retry:()=>retryRef.current()};
 }
