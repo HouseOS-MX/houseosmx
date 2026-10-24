@@ -12,7 +12,7 @@
 /* Decorative motion only; country geometry, interaction targets and source indicators stay still. */
 .representedDots{animation:greenBreath 4.2s ease-in-out infinite}
 .motionWave{pointer-events:none}.waveBand{animation:greenWave 4.2s ease-in-out infinite}
-@keyframes greenBreath{0%,100%{fill:var(--map-green)}50%{fill:color-mix(in srgb,var(--map-green) 82%,white)}}
+@keyframes greenBreath{0%,100%{fill:var(--map-green)}50%{fill:color-mix(in srgb,var(--map-green) 60%,white)}}
 @keyframes greenWave{0%{transform:translateY(390px);opacity:0}15%,85%{opacity:1}100%{transform:translateY(-120px);opacity:0}}
 @media(prefers-reduced-motion:reduce){.representedDots{animation:none;fill:var(--map-green)}.motionWave{display:none}}
 @media print{.representedDots{animation:none;fill:var(--map-green)}.motionWave{display:none}}
