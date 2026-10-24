@@ -28,3 +28,19 @@ export async function loadRetainedOverviewGuests<T>():Promise<T>{
  const work=fetch("/api/integrations/cloudbeds/guest-intelligence?view=retained",{cache:"no-store",signal:AbortSignal.timeout(15000)}).then(async r=>{if(!r.ok)throw new Error("No retained guest truth");return r.json()});
  retainedPending=work;try{return await work as T}finally{if(retainedPending===work)retainedPending=null}
 }
+
+/** Guest page reads are owned by one verified access lifetime, never the Overview payload cache. */
+export function createGuestIntelligenceSessionReader(){
+ const controller=new AbortController();
+ let full:Promise<unknown>|null=null,retained:Promise<unknown>|null=null;
+ const read=<T,>(summary:boolean):Promise<T>=>{
+  if(controller.signal.aborted)return Promise.reject(new DOMException("Session changed","AbortError"));
+  const pending=summary?retained:full;if(pending)return pending as Promise<T>;
+  const work=fetch("/api/integrations/cloudbeds/guest-intelligence"+(summary?"?view=retained":""),{cache:"no-store",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(summary?15000:45000)])}).then(async response=>{
+   const body=await response.json() as {ok?:boolean};if(!response.ok||!body.ok)throw Error("Guest intelligence unavailable");return body;
+  });
+  if(summary)retained=work;else full=work;
+  return work.finally(()=>{if(summary&&retained===work)retained=null;if(!summary&&full===work)full=null;}) as Promise<T>;
+ };
+ return{full:<T,>()=>read<T>(false),retained:<T,>()=>read<T>(true),dispose:()=>controller.abort()};
+}

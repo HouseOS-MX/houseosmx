@@ -11,12 +11,12 @@ import {canonicalNationality} from "./helpers/nationality-report-fixture";
 import {resolveNationalityRow,resolveResidenceCountryRow,summarizeGuestCountriesRepresented} from "@/server/cloudbeds-nationalities";
 import {emptyOverviewSource} from "@/domain/overview-source-result";
 
-const mocks=vi.hoisted(()=>({guestData:null as any,brief:null as any,financialData:null as any}));
-vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:null,user:{id:"country-reader"}})}));
+const mocks=vi.hoisted(()=>({guestData:null as any,brief:null as any,financialData:null as any,guestPageAuthorized:false}));
+vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:mocks.guestPageAuthorized?{id:"country-reader",permissions:["GUEST_VIEW"],properties:"ALL"}:null,verification:"AUTHENTICATED",user:{id:"country-reader"}})}));
 vi.mock("@/components/HouseRuntime",()=>({useHouseRuntime:()=>({state:{operatingDate:"2026-10-01",exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}},addAudit:vi.fn()})}));
 vi.mock("@/components/ToolsRuntime",()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[],scheduleStatus:"DRAFT"}})}));
 vi.mock("@/lib/use-overview-source",()=>({OVERVIEW_OPERATIONAL_REFRESH_MS:60000,OVERVIEW_FINANCIAL_REFRESH_MS:600000,useOverviewSource:()=>({value:null,state:"UNAVAILABLE",latestAttempt:null})}));
-vi.mock("@/lib/overview-guest-intelligence-client",()=>({OVERVIEW_DOB_REFRESH_MS:600000,loadRetainedOverviewGuests:async()=>mocks.guestData,loadOverviewGuestIntelligence:async()=>mocks.guestData}));
+vi.mock("@/lib/overview-guest-intelligence-client",()=>({OVERVIEW_DOB_REFRESH_MS:600000,createGuestIntelligenceSessionReader:()=>({full:async()=>mocks.guestData,retained:async()=>mocks.guestData,dispose:vi.fn()}),loadRetainedOverviewGuests:async()=>mocks.guestData,loadOverviewGuestIntelligence:async()=>mocks.guestData}));
 vi.mock("@/lib/use-cloudbeds-work-state",()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:"UNAVAILABLE"}})}));
 vi.mock("@/components/OverviewFinancialPulses",async importOriginal=>({
  ...await importOriginal<typeof import("@/components/OverviewFinancialPulses")>(),
@@ -37,7 +37,7 @@ const mount=async(component:React.ElementType)=>{await act(async()=>{view=create
 const countryCard=()=>view!.root.findAllByType("section").find(section=>section.findAllByType("h3").some(heading=>text(heading)==="House makeup · countries represented"))!;
 
 beforeEach(()=>{
- mocks.financialData=null;
+ mocks.financialData=null;mocks.guestPageAuthorized=false;
  vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
  vi.stubGlobal("window",{setInterval:vi.fn(()=>1),clearInterval:vi.fn()});
  vi.stubGlobal("setInterval",vi.fn(()=>1));vi.stubGlobal("clearInterval",vi.fn());
@@ -119,6 +119,7 @@ describe("One operational country context",()=>{
   expect(output).not.toContain("Japan");
  });
  it("uses the same country projection on Guest Intelligence with one unresolved row",async()=>{
+  mocks.guestPageAuthorized=true;mocks.guestData.asOf="2026-10-01T15:00:00Z";mocks.guestData.nationalityConfirmedAt="2026-10-01T15:00:00Z";
   const output=await mount(GuestIntelligencePage);
   expect(output).toContain("9 / 11 GUESTS REPRESENTED · 8 COUNTRIES · 2 UNRESOLVED");
   for(const country of makeup.countries)expect(output).toContain(country.name);
