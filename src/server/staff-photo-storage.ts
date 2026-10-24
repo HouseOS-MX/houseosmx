@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import sharp from 'sharp';
-import {photoVersion,STAFF_PHOTO_MAX_BYTES,STAFF_PHOTO_MAX_PIXELS,validStaffIdentifier} from '@/domain/staff-identity';
+import {photoVersion,STAFF_PHOTO_MAX_BYTES,STAFF_PHOTO_MAX_PIXELS,STAFF_PHOTO_UPLOAD_ONLY,validStaffIdentifier} from '@/domain/staff-identity';
 
 export const STAFF_PHOTO_BUCKET='houseos-staff-photos';
 export function staffPhotoObjectKey(propertyId:string,personId:string,version:string){
@@ -48,6 +48,17 @@ export async function readStaffPhoto(propertyId:string,personId:string,version:s
  const bytes=new Uint8Array(await response.arrayBuffer());if(!bytes.byteLength||bytes.byteLength>STAFF_PHOTO_MAX_BYTES)throw new Error('Private photo response is invalid.');return bytes;
 }
 export async function removeStaffPhoto(propertyId:string,personId:string,version:string){
+ if(STAFF_PHOTO_UPLOAD_ONLY)throw new Error('Private photo deletion is disabled during the upload-only pilot.');
  const response=await storageRequest(`object/${STAFF_PHOTO_BUCKET}`,{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({prefixes:[staffPhotoObjectKey(propertyId,personId,version)]})});
  if(!response.ok&&response.status!==404)throw new Error(`Private photo cleanup failed (${response.status}).`);
+}
+/** Owner feature-readiness check: normal server credentials, one metadata GET, no object writes. */
+export async function inspectStaffPhotoStorage(){
+ const c=config(),url=new URL(c.url),project='ovpcjlrafcvqiholopfd';
+ if(url.protocol!=='https:'||url.hostname!==`${project}.supabase.co`||url.port||url.pathname!=='/'||url.search||url.hash||url.username||url.password)throw new Error('Private staff photo project binding does not match the approved Production project.');
+ const response=await storageRequest(`bucket/${STAFF_PHOTO_BUCKET}`,{method:'GET',redirect:'error'});
+ if(!response.ok)throw new Error(`Private staff photo storage check failed (${response.status}).`);
+ const row=await response.json() as Record<string,unknown>;
+ if(row.id!==STAFF_PHOTO_BUCKET||row.name!==STAFF_PHOTO_BUCKET||row.public!==false||Number(row.file_size_limit)!==STAFF_PHOTO_MAX_BYTES||!Array.isArray(row.allowed_mime_types)||row.allowed_mime_types.length!==1||row.allowed_mime_types[0]!=='image/webp')throw new Error('Private staff photo bucket configuration does not match the approved pilot.');
+ return {ok:true,project,bucket:STAFF_PHOTO_BUCKET,private:true,webpOnly:true,maximumBytes:STAFF_PHOTO_MAX_BYTES,authenticatedMetadataRead:true};
 }

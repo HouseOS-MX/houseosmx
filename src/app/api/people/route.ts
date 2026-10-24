@@ -7,7 +7,7 @@ import {identityAuditFields} from "@/server/identity-audit";
 import {PersonLifecycleError,suspendAttachedPersonAccess} from "@/server/person-access-lifecycle";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
 import {appendOperationalEvent} from "@/server/binding-store";
-import {photoVersion} from "@/domain/staff-identity";
+import {photoVersion,STAFF_PHOTO_UPLOAD_ONLY} from "@/domain/staff-identity";
 import {cleanStaffPhotoJob} from "@/server/staff-photo-service";
 import {STAFF_PROPERTY_ID} from "@/server/staff-identity-access";
 import {personRemovalMode} from "@/domain/person-removal";
@@ -38,9 +38,11 @@ async function deleteHandler(request:Request){
  try{
  for(let attempt=0;attempt<4;attempt++){
   const doc=await getSharedDocument("tools"),state=stateOf(doc?.state),people=state.people||[],person=people.find(row=>row.id===personId);if(!person)return Response.json({error:"Person not found."},{status:404});
-  await suspendAttachedPersonAccess(user,person,people,await listAllUsers());accessStopped=Boolean(person.authUserId);
   const complete={scheduleStatus:state.scheduleStatus||"DRAFT",scheduleAssignments:state.scheduleAssignments||[],schedulePublications:state.schedulePublications||{},people,retiredUserCodes:state.retiredUserCodes||[],calendarEvents:state.calendarEvents||[],eventPlans:state.eventPlans||[],marketingItems:state.marketingItems||[],checklists:state.checklists||[],standards:state.standards||[],trainingPrograms:state.trainingPrograms||[],trainingProgress:state.trainingProgress||[],messageTemplates:state.messageTemplates||[],maintenanceTickets:state.maintenanceTickets||[],exportHistory:state.exportHistory||[]} satisfies ToolsState;
-  const mode=personRemovalMode(complete,personId),retired=complete.retiredUserCodes||[],next={...state,retiredUserCodes:mode==="DELETE"&&person.userCode?[...new Set([...retired,person.userCode])]:retired,people:mode==="DELETE"?people.filter(row=>row.id!==personId):people.map(row=>row.id===personId?{...row,active:false}:row)};
+  const mode=personRemovalMode(complete,personId);
+  if(STAFF_PHOTO_UPLOAD_ONLY&&mode==='DELETE'&&person.photo)return Response.json({error:'This Person has a saved photo. Directory deletion is disabled during the upload-only photo pilot; no Person data or login access was changed.'},{status:409});
+  await suspendAttachedPersonAccess(user,person,people,await listAllUsers());accessStopped=Boolean(person.authUserId);
+  const retired=complete.retiredUserCodes||[],next={...state,retiredUserCodes:mode==="DELETE"&&person.userCode?[...new Set([...retired,person.userCode])]:retired,people:mode==="DELETE"?people.filter(row=>row.id!==personId):people.map(row=>row.id===personId?{...row,active:false}:row)};
   const previousPhoto=mode==="DELETE"?photoVersion(person.photo):null;
   if(previousPhoto&&!next.staffPhotoJobs?.some(job=>job.id===previousPhoto))next.staffPhotoJobs=[...(next.staffPhotoJobs||[]),{id:previousPhoto,propertyId:STAFF_PROPERTY_ID,personId,phase:"CLEANUP",createdAt:new Date().toISOString(),actorUserId:user.id}];
   const saved=await saveSharedDocument("tools",next,doc?.revision||0,user.displayName);if(!saved.ok)continue;

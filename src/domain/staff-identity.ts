@@ -9,6 +9,8 @@ export const standingResponsibilities=[
 ] as const;
 export type StandingResponsibilityKey=typeof standingResponsibilities[number]['key'];
 export type StaffIdentitySurface='PEOPLE'|'COVERAGE'|'SCHEDULE';
+/** Initial live pilot: upload once; retain every pending cleanup intent. */
+export const STAFF_PHOTO_UPLOAD_ONLY=true;
 export type StaffPhotoAudit={action:'UPLOAD'|'REPLACE'|'REMOVE';actorUserId:string;at:string;revision:number};
 export type StandingResponsibilityAudit={personId:string|null;displayLabel:string;actorUserId:string;at:string;revision:number};
 export type StandingResponsibilityLink=StandingResponsibilityAudit&{propertyId:string;key:StandingResponsibilityKey;history?:StandingResponsibilityAudit[]};

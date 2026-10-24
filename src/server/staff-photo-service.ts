@@ -1,9 +1,9 @@
 import {randomUUID} from 'node:crypto';
 import {saveSharedDocument} from '@/server/house-store';
-import {photoReference,photoVersion,type StaffPhotoJob} from '@/domain/staff-identity';
+import {photoReference,photoVersion,STAFF_PHOTO_UPLOAD_ONLY,type StaffPhotoJob} from '@/domain/staff-identity';
 import type {ToolsState} from '@/domain/tools';
 import {uploadStaffPhoto,removeStaffPhoto} from './staff-photo-storage';
-import {STAFF_PROPERTY_ID,StaffIdentityError,staffPerson,staffTools,recheckStaffAccess,type staffAccess} from './staff-identity-access';
+import {STAFF_PROPERTY_ID,StaffIdentityError,staffPerson,staffTools,recheckStaffPhotoOwner,requireStaffPhotoOwner,type staffAccess} from './staff-identity-access';
 type Access=Awaited<ReturnType<typeof staffAccess>>;
 type Document=Awaited<ReturnType<typeof staffTools>>;
 const jobs=(doc:Document)=>doc.state.staffPhotoJobs||[];
@@ -12,6 +12,7 @@ async function save(doc:Document,next:ToolsState,actor:string){const result=awai
 
 /** Claim cleanup with CAS before deleting. Finalization cannot race the claim. */
 export async function cleanStaffPhotoJob(id:string,actor:string,ownedFailure=false){
+ if(STAFF_PHOTO_UPLOAD_ONLY)return false; // Preserve backlog; no pilot Storage deletes.
  try{
   let doc=await staffTools(),job=jobs(doc).find(row=>row.id===id);if(!job)return true;
   if(job.propertyId!==STAFF_PROPERTY_ID)return false;
@@ -26,10 +27,14 @@ export async function cleanStaffPhotoJob(id:string,actor:string,ownedFailure=fal
 }
 
 export async function changeStaffPhoto(access:Access,personId:string,revision:number,bytes?:Uint8Array){
+ requireStaffPhotoOwner(access);
+ if(!bytes)throw new StaffIdentityError('Photo removal is disabled during the upload-only pilot.',403);
  let doc=await staffTools();expectRevision(doc,revision);const person=staffPerson(doc.state,personId),previous=photoVersion(person.photo),version=bytes?randomUUID():undefined,now=new Date().toISOString();
+ if(person.photo)throw new StaffIdentityError('Photo replacement is disabled during the upload-only pilot.',409);
+ if(jobs(doc).some(job=>job.personId===personId))throw new StaffIdentityError('A previous photo attempt is pending recovery. Upload is blocked; existing Person data is preserved.',409);
  if(!bytes&&!person.photo){await cleanPersonJobs(personId,access.user.displayName);const fresh=await staffTools();return {ok:true,revision:fresh.revision,hasPhoto:false,cleanupPending:jobs(fresh).some(row=>row.personId===personId)};}
  if(version){
-  await recheckStaffAccess(access);
+  await recheckStaffPhotoOwner(access);
   // Record an intent BEFORE upload, so even a process interruption cannot leave an untracked object.
   const job:StaffPhotoJob={id:version,propertyId:STAFF_PROPERTY_ID,personId,phase:'UPLOAD',createdAt:now,actorUserId:access.user.id};
   doc=await save(doc,{...doc.state,staffPhotoJobs:[...jobs(doc),job]},access.user.displayName);
@@ -37,14 +42,14 @@ export async function changeStaffPhoto(access:Access,personId:string,revision:nu
  let committed=false;
  try{
   if(version&&bytes)await uploadStaffPhoto(STAFF_PROPERTY_ID,personId,bytes,version);
-  await recheckStaffAccess(access);
+  await recheckStaffPhotoOwner(access);
   const pending=jobs(doc).filter(row=>row.id!==version);
   if(previous)pending.push({id:previous,propertyId:STAFF_PROPERTY_ID,personId,phase:'CLEANUP',createdAt:now,actorUserId:access.user.id});
   await save(doc,{...doc.state,staffPhotoJobs:pending,people:doc.state.people.map(row=>row.id===personId?{...row,photo:version?photoReference(version):undefined,photoAudit:[...(row.photoAudit||[]),{action:bytes?(person.photo?'REPLACE':'UPLOAD'):'REMOVE',actorUserId:access.user.id,at:now,revision:doc.revision+1}]}:row)},access.user.displayName);
   committed=true;
   // Current references become inaccessible immediately on replacement/removal;
   // private obsolete objects remain tracked if Storage is temporarily unavailable.
-  await cleanPersonJobs(personId,access.user.displayName);
+  // The pilot never retries or discards existing cleanup jobs.
   const fresh=await staffTools();
   return {ok:true,revision:fresh.revision,hasPhoto:Boolean(photoVersion(fresh.state.people.find(row=>row.id===personId)?.photo)),cleanupPending:jobs(fresh).some(row=>row.personId===personId)};
  }catch(error){
