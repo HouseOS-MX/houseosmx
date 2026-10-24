@@ -1,0 +1,39 @@
+import {withHumanAttribution} from '@/server/human-attribution-context';
+import {canReadStaffPhoto,privatePhotoHeaders,requireStaffPhotoOwner,staffAccess,staffError,staffPerson,staffTools,STAFF_PROPERTY_ID,StaffIdentityError} from '@/server/staff-identity-access';
+import {normalizeStaffPhoto,readStaffPhoto} from '@/server/staff-photo-storage';
+import {changeStaffPhoto} from '@/server/staff-photo-service';
+import {photoVersion,STAFF_PHOTO_MAX_BYTES,type StaffIdentitySurface} from '@/domain/staff-identity';
+export const runtime='nodejs';export const dynamic='force-dynamic';
+type Context={params:Promise<{personId:string}>};
+export async function GET(request:Request,{params}:Context){try{
+ const access=await staffAccess(),doc=await staffTools(),person=staffPerson(doc.state,(await params).personId),url=new URL(request.url),surface=url.searchParams.get('surface') as StaffIdentitySurface;
+ if(!canReadStaffPhoto(doc.state,access.profile,access.user,person,surface,url.searchParams.get('context')||undefined))throw new StaffIdentityError('Staff photo is outside this authorized identity surface.',403);
+ const version=photoVersion(person.photo);
+ if(url.searchParams.get('metadata')==='1')return Response.json({revision:doc.revision,hasPhoto:Boolean(version),cleanupPending:doc.state.staffPhotoJobs?.some(row=>row.personId===person.id)||false},{headers:privatePhotoHeaders});
+ if(!version)throw new StaffIdentityError('No staff photo.',404);
+ const bytes=await readStaffPhoto(STAFF_PROPERTY_ID,person.id,version);
+ // Revalidate after the Storage read: removal/revocation cannot return a stale private image.
+ const latestAccess=await staffAccess(),latest=await staffTools(),current=staffPerson(latest.state,person.id);
+ if(latestAccess.user.id!==access.user.id||current.photo!==person.photo||!canReadStaffPhoto(latest.state,latestAccess.profile,latestAccess.user,current,surface,url.searchParams.get('context')||undefined))throw new StaffIdentityError('Photo access changed. Refresh.',403);
+ return new Response(Buffer.from(bytes),{headers:{...privatePhotoHeaders,'content-type':'image/webp','content-disposition':'inline'}});
+ }catch(error){return staffError(error);}}
+async function boundedForm(request:Request){
+ const limit=STAFF_PHOTO_MAX_BYTES+64*1024,reader=request.body?.getReader();if(!reader)throw new StaffIdentityError('Choose a photo.');
+ const parts:Uint8Array[]=[];let size=0;
+ for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();throw new StaffIdentityError('Choose an image no larger than 2 MiB.',413);}parts.push(value);}
+ return new Response(Buffer.concat(parts),{headers:{'content-type':request.headers.get('content-type')||''}}).formData();
+}
+async function post(request:Request,{params}:Context){try{
+ const access=await staffAccess();requireStaffPhotoOwner(access);const id=(await params).personId,form=await boundedForm(request),file=form.get('photo'),revision=Number(form.get('expectedRevision'));
+ if([...form.keys()].some(key=>!['photo','expectedRevision'].includes(key))||!(file instanceof File)||form.getAll('photo').length!==1||form.getAll('expectedRevision').length!==1||!Number.isSafeInteger(revision)||revision<0)throw new StaffIdentityError('A photo and canonical revision are required.');
+ // Resolve Person and revision before image processing or any storage operation.
+ const doc=await staffTools(),person=staffPerson(doc.state,id);if(doc.revision!==revision)throw new StaffIdentityError('People changed. Refresh before saving.',409);
+ if(person.photo||doc.state.staffPhotoJobs?.some(job=>job.personId===id))throw new StaffIdentityError('Photo replacement or retry pending recovery is disabled during the upload-only pilot.',409);
+ const bytes=await normalizeStaffPhoto(new Uint8Array(await file.arrayBuffer()),file.type).catch(error=>{throw new StaffIdentityError(error instanceof Error?error.message:'Photo could not be decoded.');});
+ return Response.json(await changeStaffPhoto(access,id,revision,bytes),{headers:privatePhotoHeaders});
+ }catch(error){return staffError(error);}}
+async function remove(request:Request,{params}:Context){try{
+ const access=await staffAccess();requireStaffPhotoOwner(access);
+ throw new StaffIdentityError('Photo removal is disabled during the upload-only pilot.',403);
+ }catch(error){return staffError(error);}}
+export const POST=withHumanAttribution(post);export const DELETE=withHumanAttribution(remove);

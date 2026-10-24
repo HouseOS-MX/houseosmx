@@ -59,6 +59,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
   if(key==="people"){
    if(prior.some(person=>!rows.some(row=>row.id===person.id)))return "Person removal must use /api/people so attached access and history are protected.";
    for(const person of rows){const previous=prior.find(row=>row.id===person.id);
+    if(!equal(previous?.photo,person.photo)||!equal(previous?.photoAudit,person.photoAudit))return 'Staff photos are server-owned. Use the authorized photo upload or remove action.';
     if(previous&&!equal(previous.active,person.active))return "Person active-state changes must use the governed People lifecycle action.";
     if(!equal(previous?.authUserId,person.authUserId))return "Login bindings are server-owned. Use the explicit People binding action.";
     if(!equal(previous?.userCode,person.userCode))return 'Code snapshots are server-owned. Enable or restore access through People.';

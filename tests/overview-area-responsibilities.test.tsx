@@ -23,9 +23,12 @@ const coverage=()=>{
 describe('Overview current area responsibilities',()=>{
  it('removes Financial Reporting ownership while retaining the three unrelated responsibility cards',()=>{
   const {section}=coverage();
-  expect(section).toContain('<span>Overall operational oversight</span><b>Deanna</b>');
-  expect(section).toContain('<span>Front Desk responsibility</span><b>Michael</b>');
-  expect(section).toContain('<span>Bar responsibility</span><b>Jorge</b>');
+  for(const [title,name] of [['Overall operational oversight','Deanna'],['Front Desk responsibility','Michael'],['Bar responsibility','Jorge']]){
+   const card=section.match(new RegExp(`<div><span>${title}</span><b>([\\s\\S]*?)</b>`));
+   expect(card).not.toBeNull();expect(card![1]).toContain(`>${name}</span>`);
+   expect(card![1]).toContain(`aria-label="Initials for ${name}"`);
+   expect(card![1]).not.toContain('<img'); // No inferred Person/photo for retained labels.
+  }
   expect(section).not.toMatch(/Financial reporting/i);
   expect(section).toContain('Published schedule remains the attendance source.');
  });
