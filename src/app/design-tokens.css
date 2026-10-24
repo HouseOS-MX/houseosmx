@@ -4,17 +4,48 @@
   --color-surface:#f7f5ef;
   --color-surface-muted:#dfdcd3;
   --color-text:#171715;
-  --color-text-muted:#747168;
+  --color-text-muted:#5f5c53;
   --color-border:#c7c3b9;
   --color-inverse:#1b1b19;
   --color-inverse-raised:#262622;
   --color-inverse-text:#f6f3ea;
   --color-accent:#ff5a2c;
   --color-success:#10845a;
-  --color-warning:#bc8400;
-  --color-danger:#b83a32;
-  --color-info:#315cbb;
-  --color-special:#7653b8;
+  --color-warning:#85602e;
+  --color-danger:#8b4639;
+  --color-info:#283e57;
+  --color-special:#66516f;
+
+  /* Operational states; KPI assessment surfaces remain independently governed. */
+  --color-ready-ink:#35533e;
+  --color-ready-surface:#d8dfd1;
+  --color-ready-border:#8e9f86;
+  --color-success-ink:#0c6242;
+  --color-success-surface:#d7e4d9;
+  --color-success-border:#6e987c;
+  --color-work-ink:#6a5727;
+  --color-work-surface:#e4d8b7;
+  --color-work-border:#aa945b;
+  --color-info-ink:#283e57;
+  --color-info-surface:#dbe2e7;
+  --color-info-border:#8e9ead;
+  --color-warning-ink:#755326;
+  --color-warning-surface:#ead7bf;
+  --color-warning-border:#b38a58;
+  --color-danger-ink:#7b3c30;
+  --color-danger-surface:#dec2b8;
+  --color-danger-border:#a46c5d;
+  --color-special-ink:#66516f;
+  --color-special-surface:#dfd5e1;
+  --color-special-border:#a28aa9;
+  --color-occupied-ink:#57544c;
+  --color-occupied-surface:#e3dfd5;
+  --color-occupied-border:#aaa497;
+  --color-on-dark-muted:#b9b5a8;
+  --color-on-dark-secondary:#a39f94;
+  --color-on-dark-success:#83bc98;
+  --color-on-dark-warning:#d6bb77;
+  --color-on-dark-danger:#e2a28e;
 
   /* Atlas has its own identity: private intelligence, not operational action. */
   --color-atlas:#6553a6;
