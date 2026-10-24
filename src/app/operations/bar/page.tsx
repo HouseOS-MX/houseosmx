@@ -2,6 +2,8 @@
 
 import {useEffect,useMemo,useState} from "react";
 import {useRouter} from "next/navigation";
+import {useAccessSession} from '@/components/AccessGate';
+import {canReadWorldBarActivity} from '@/domain/world-at-bar';
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import BarMusicSense from "@/components/BarMusicSense";
 import {NOT_AVAILABLE_YET} from "@/config/integrations/source-registry";
@@ -57,6 +59,7 @@ const INVENTORY_POLL_MS=5*60_000;
 
 export default function BarPage(){
  const router=useRouter();
+ const {profile}=useAccessSession();
  const {state,addAudit}=useHouseRuntime();
  const [parrot,setParrot]=useState<ParrotToday|null>(null);
  const [parrotError,setParrotError]=useState("");
@@ -137,7 +140,7 @@ export default function BarPage(){
 
  <section className="card bar-stock"><div className="cardhead"><h3>Top items today</h3><span>{parrot?`${parrot.summary.itemsSold} POS items`:"PARROT"}</span></div>{parrot&&parrot.topItems.length?<div>{parrot.topItems.map(item=><div className="now-row" key={item.name}><span className="markstate">×{item.quantity}</span><div><b>{item.name}</b><p>{item.category||"No Parrot category"}</p></div><span className="due">{money.format(item.revenue)}</span></div>)}</div>:<p className="policy">{parrot?"No finished-order items recorded yet today.":"Connecting to Parrot order items."}</p>}</section>
 
- <section className="card bar-service"><div className="cardhead"><h3>Guest activity</h3><span>VOLUNTEER GAME · MANUAL · DEVICE-LOCAL</span></div><p className="policy"><strong>World at the Bar.</strong> Tap a country to record a drink manually. No POS transaction is required. Current-game, daily and monthly counts stay on this browser; New Game preserves recorded history. Game entries do not change Parrot sales.</p><div className="actions"><button className="btn primary" onClick={()=>router.push("/operations/bar/drink-counter")}>Open Drink Counter</button></div></section>
+ <section className="card bar-service"><div className="cardhead"><h3>Guest activity</h3><span>VOLUNTEER GAME · MANUAL · SHARED HOUSE OS</span></div><p className="policy"><strong>World at the Bar.</strong> Tap a country to record a drink manually. No POS transaction is required. New entries save centrally with the signed-in account. New Game preserves shared history. Existing device-only history is not imported. Game entries do not change Parrot sales.</p><div className="actions"><button className="btn primary" onClick={()=>router.push("/operations/bar/drink-counter")}>Open Drink Counter</button>{profile&&canReadWorldBarActivity(profile)&&<button className="btn" onClick={()=>router.push("/operations/bar/activity")}>Management activity report</button>}</div></section>
 
  <BarMusicSense/>
 

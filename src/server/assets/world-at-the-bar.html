@@ -19,52 +19,50 @@ header{display:grid;grid-template-columns:1fr auto;border-bottom:1px solid var(-
 </head>
 <body>
 <main class="shell">
-<header><div class="brand"><div class="crumb mono">HOUSE OS / APAPACHO / GUEST ACTIVITY</div><h1>WORLD AT THE BAR</h1><div class="sub">Volunteer-led · manually entered · no POS connection required</div></div><div class="device"><div><span class="label">Device-local game</span><b id="saveStatus"><span class="dot"></span>Ready on this browser</b><span class="label" id="sessionLabel">CURRENT GAME</span></div><div><span class="label">Current game</span><button id="newGame" class="control" type="button">New Game</button></div></div></header>
-<div class="notice">Manual game counts—not sales or verified nationality evidence. Saved on <strong>this browser only</strong>, with no cross-device sync. Participation is optional.</div>
+<header><div class="brand"><div class="crumb mono">HOUSE OS / APAPACHO / GUEST ACTIVITY</div><h1>WORLD AT THE BAR</h1><div class="sub">Volunteer-led · manually entered · no POS connection required</div></div><div class="device"><div><span class="label">Shared House OS game</span><b id="saveStatus"><span class="dot"></span>Connecting to House OS</b><span class="label" id="sessionLabel">CURRENT GAME</span></div><div><span class="label">Current game</span><button id="newGame" class="control" type="button">New Game</button></div></div></header>
+<div class="notice">Manual game counts—not sales or verified nationality evidence. Saved centrally in House OS. Participation is optional. <strong id="recordingIdentity">Verifying recording account…</strong> Signed-in recording activity appears in the management report; shared logins identify the account, not the physical operator.</div>
 <section class="scoreboard" aria-label="Manual game scoreboard"><div class="stats">
 <div class="metric"><span class="label">01 / Game total</span><b class="value" id="total">0</b><small class="meta">Current game · manual entries</small></div>
 <div class="metric"><span class="label">02 / Drinks per hour</span><b class="value" id="thisHour">0</b><small class="meta" id="hourLabel"></small><small class="meta" title="Today's timestamped entries divided by elapsed hours since 00:00 Mexico City">Daily avg <span id="pace">0.0</span>/h · since 00:00 CDMX</small></div>
 <div class="metric"><span class="label">03 / Game countries represented</span><b class="value" id="countryCount">0</b><small class="meta">Recorded in this game</small></div>
-<div class="metric"><span class="label">04 / Peak hour</span><b class="value" id="peakHour">—</b><small class="meta" id="peakCount">No entries today</small><small class="meta">Today · all games here</small></div></div>
+<div class="metric"><span class="label">04 / Peak hour</span><b class="value" id="peakHour">—</b><small class="meta" id="peakCount">No entries today</small><small class="meta">Today · all shared games</small></div></div>
 <div class="secondary"><div class="metric"><span class="label">Today's total</span><b class="value" id="todayTotal">0</b><small class="meta" id="todayDate"></small></div><div class="metric"><span class="label">Manual drinks this month</span><b class="value" id="monthTotal">0</b><small class="meta"><span id="monthCountries">0</span> participating countries · <span id="monthDate"></span></small></div><div class="metric"><span class="label">Leading country</span><b class="value name" id="leader">—</b><small class="meta" id="leaderCount">No entries yet</small></div></div>
 <div id="legacyNote" class="legacy-note" hidden></div></section>
 <div class="house-context"><div><b id="houseCount">In-house guest countries · reading retained snapshot…</b><small id="houseSnapshot">Guest context is separate from manual drinks. No live provider connection.</small></div><button id="refreshHouse" class="control" type="button">Update snapshot</button></div>
 <div class="ribbon" aria-label="Retained guest context and manual game statistics"><div id="ribbonTrack" class="ribbon-track"></div></div>
 <section class="board" aria-label="Current game standings"><div class="panel"><div class="panel-title"><h2>05 / Continent standings</h2><span class="label">Current game</span></div><div id="continents"></div><div class="latest">Latest / <span id="latest">—</span></div></div><div class="panel"><div class="panel-title"><h2>06 / Country leaderboard</h2><span class="label" id="archiveCount">0 archived games</span></div><div id="countries"></div></div></section>
-<section class="entry" aria-labelledby="entryHeading"><div class="entry-head"><div><h2 id="entryHeading">07 / Volunteer input · +1 drink</h2><p id="contextNote" class="hint">Default country selection · manual entry is ready now.</p><p class="hint">Tap a country to count. Search adds +1 and pins. ★ pins without counting.</p></div><div class="actions"><span class="running">THIS GAME / <b id="runningTotal">0</b></span><button id="undo" class="control" type="button" aria-label="Undo last entry" disabled>↶ Undo</button></div></div>
+<section class="entry" aria-labelledby="entryHeading"><div class="entry-head"><div><h2 id="entryHeading">07 / Volunteer input · +1 drink</h2><p id="contextNote" class="hint">Default country selection · manual entry is ready now.</p><p class="hint">Tap a country to count. Search adds +1 and pins. ★ pins without counting.</p></div><div class="actions"><span class="running">THIS GAME / <b id="runningTotal">0</b></span><button id="undo" class="control" type="button" aria-label="Undo my last entry" disabled>↶ Undo</button></div></div>
 <h3 id="selectionHeading" class="selection-heading">Manual fallback countries</h3><div id="quickGrid" class="quick-grid" role="group" aria-labelledby="selectionHeading"></div>
 <section id="pinnedExtras" hidden aria-labelledby="pinnedHeading"><h3 id="pinnedHeading" class="selection-heading">Saved pins · in-house context unavailable</h3><div id="pinnedGrid" class="quick-grid" role="group" aria-labelledby="pinnedHeading"></div></section>
 <div class="search-wrap"><div class="search"><label class="label" for="search">Find any country or territory</label><input id="search" type="search" autocomplete="off" placeholder="Search country · e.g. Iceland, Puerto Rico, USA" aria-controls="results"><div id="results" class="results" role="group" aria-label="Country search results"></div></div><div id="message" class="message" role="status" aria-live="polite" aria-atomic="true">Ready · tap a country to record one drink.</div></div></section>
-<details id="legacyDetails" hidden><summary>Preserved v3 game information · undated</summary><p id="legacySummary"></p><div id="legacyRows"></div><p>The original v3 record is kept unchanged on this device. Old totals have no reliable entry timestamps and never populate today's hours or this month's history.</p></details>
-<div class="footer"><span>MANUAL GAME / AMERICA/MEXICO_CITY / THIS BROWSER ONLY</span><label class="motion"><input id="pauseMotion" type="checkbox">Pause ribbon motion</label></div>
-<details><summary>Device history controls</summary><p>New Game archives this session; daily and monthly timestamped history is preserved. Undo reverses only the last manual entry in the current game. Daily average pace = today’s entries ÷ elapsed hours since 00:00 CDMX. Undated legacy totals are excluded from dated counters.</p><p>Browser data removal or switching devices can lose access to these local records. There is no cross-device sync in this version.</p><button id="clearHistory" class="control danger" type="button">Clear device game history…</button><p>Clears this version's current and archived entries, including daily and monthly totals. The original v3 backup is not removed.</p></details>
+<details id="legacyDetails" hidden><summary>Existing device-local history is preserved</summary><p>Your v4/v3 records remain unchanged on this device. They are not part of shared totals and have not been imported or assigned to an operator. A future import requires separate review.</p></details>
+<div class="footer"><span>MANUAL GAME / AMERICA/MEXICO_CITY / SHARED HOUSE OS HISTORY</span><label class="motion"><input id="pauseMotion" type="checkbox">Pause ribbon motion</label></div>
+<div class="actions"><button id="retrySave" class="control" hidden>Retry same action</button><button id="discardIntent" class="control" hidden>Discard pending intent / refresh</button></div>
+<dialog id="newGameConfirm"><h2>Start a new shared game?</h2><p>This starts a new game for all authorized devices. Previous entries remain in House OS history. Other devices must refresh before recording into the new game.</p><div class="actions"><button id="keepGame" class="control">Keep current game</button><button id="confirmNewGame" class="control">Start shared game</button></div></dialog>
 </main>
-<dialog id="clearConfirm" aria-labelledby="clearTitle" aria-describedby="clearScope"><h2 id="clearTitle">Clear this browser's game history?</h2><p id="clearScope">This deletes this version's current game, archived games, daily/monthly entries and pins. It cannot be undone here. The original v3 backup is not deleted. Other devices and House OS operational data are not affected.</p><p id="clearError" role="status"></p><div class="actions"><button id="keepHistory" class="control" type="button" autofocus>Keep history</button><button id="confirmClear" class="control danger" type="button">Clear history permanently</button></div></dialog>
 <script type="module">
 import * as Game from '/world-at-the-bar-game.mjs';
+import * as Shared from '/world-at-the-bar-shared.mjs';
 import {houseContext,ribbonFacts} from '/world-at-the-bar-context.mjs';
 const $=id=>document.getElementById(id);
 const el=(tag,text,className)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=String(text);if(className)node.className=className;return node};
 const flag=row=>{const code=Game.country(row.code)?.code;if(!code)return el('span','🌐','flag');const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),use=document.createElementNS('http://www.w3.org/2000/svg','use');svg.setAttribute('viewBox','0 0 640 480');svg.setAttribute('width','24');svg.setAttribute('height','18');svg.setAttribute('class','flag');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');use.setAttribute('href',`/world-at-the-bar-flags.svg#${code.toLowerCase()}`);svg.append(use);return svg};
 let storage;try{storage=window.localStorage}catch{}
-let loaded=Game.load(storage),state=loaded.state,savedRaw=loaded.raw,house=[],houseRetained=false,housePayload=null,houseLoading=false,houseFailed=false,houseKey='',ribbonKey='';
+let intents;try{intents=window.sessionStorage}catch{}
+let state=Shared.preferences(storage),snapshot=null,view={status:'loading',busy:false,pending:null},house=[],houseRetained=false,housePayload=null,houseLoading=false,houseFailed=false,houseKey='',ribbonKey='';
 const message=(text,error=false)=>{$('message').textContent=text;$('message').classList.toggle('error',error)};
-function commit(next,feedback){
- if(!state){message(loaded.warning,true);return false}
- try{savedRaw=Game.persist(storage,next,savedRaw);state=next;render();$('saveStatus').textContent='Saved on this browser';message(feedback);return true}
- catch{message('Could not save — this action was not recorded. Storage may be full/unavailable, or another tab changed the game. Reload before continuing.',true);$('saveStatus').textContent='NOT SAVED · action not counted';return false}
-}
-function add(value,pinSelection=false){
- if(!state)return message(loaded.warning,true);
- const next=Game.addEntry(state,value,new Date(),undefined,pinSelection),row=Game.country(value);
- if(commit(next,`${row.flag} ${row.name} +1 · ${Game.stats(next).total} in this game · saved here.`)){$('search').value='';$('results').replaceChildren();document.querySelector(`[data-add="${row.code}"]`)?.focus({preventScroll:true})}
+const game=Shared.createSharedGame({intents,onChange:next=>{view=next;snapshot=next.snapshot;render();}});
+function preference(next,feedback){try{Shared.savePreferences(storage,next);state=next;render();message(feedback);}catch{message('Could not save this device preference. No drink was recorded.',true);}}
+async function add(value,pinSelection=false){
+ const row=Game.country(value);if(!row)return;
+ if(await game.command('ADD',{country:row.code})){if(pinSelection&&!state.pinned.includes(row.code))preference({...state,pinned:[row.code,...state.pinned]},'Country pinned on this browser; drink saved to House OS.');$('search').value='';$('results').replaceChildren();message(Shared.entryFeedback(snapshot,row));document.querySelector(`[data-add="${row.code}"]`)?.focus({preventScroll:true});}
 }
 function renderQuick(){
- const focus=document.activeElement?.dataset?.add,focusPin=document.activeElement?.dataset?.pin,rankings=Game.stats(state).rankings;
+ const focus=document.activeElement?.dataset?.add,focusPin=document.activeElement?.dataset?.pin,rankings=Shared.stats(snapshot)?.rankings||[];
  const choices=Game.quickCountries(state,house,houseRetained),extras=new Set(state.pinned.filter(code=>!houseRetained||!house.some(row=>row.code===code)));
  const primary=choices.filter(row=>!extras.has(row.code)),pinned=choices.filter(row=>extras.has(row.code));
  const tileFor=row=>{
-  const tile=el('div',undefined,'quick-tile'),button=el('button',undefined,'quick');button.type='button';button.dataset.add=row.code;button.setAttribute('aria-label',`Add 1 drink for ${row.name}`);
+  const tile=el('div',undefined,'quick-tile'),button=el('button',undefined,'quick');button.type='button';button.disabled=view.busy||Boolean(view.pending)||view.status!=='saved'||!snapshot;button.dataset.add=row.code;button.setAttribute('aria-label',`Add 1 drink for ${row.name}`);
   button.append(flag(row),el('span',row.name,'country'),el('span',`+1 · ${rankings.find(item=>item.code===row.code)?.count||0} recorded`,'count'));
   const suggestion=house.find(item=>item.code===row.code);if(suggestion)button.append(el('span',`In-house guests · ${suggestion.count}`,'context'));
   const pin=el('button',state.pinned.includes(row.code)?'★':'☆','pin');pin.type='button';pin.dataset.pin=row.code;pin.setAttribute('aria-label',`${state.pinned.includes(row.code)?'Unpin':'Pin'} ${row.name}`);pin.setAttribute('aria-pressed',String(state.pinned.includes(row.code)));tile.append(button,pin);return tile;
@@ -79,38 +77,44 @@ function renderStats(){
  $('houseSnapshot').textContent=houseLoading?'Reading retained House OS snapshot; no provider refresh.':`${houseFailed?'Snapshot update failed. ':''}${context.detail}`;
  $('contextNote').textContent=context.detail;
  if(houseKey!==nextHouseKey){houseKey=nextHouseKey;if(state)renderQuick()}
- if(!state)return;
- const value=Game.stats(state),leader=value.leaders.slice(0,2).map(row=>row.name).join(' + ')+(value.leaders.length>2?` +${value.leaders.length-2} tied`:''),latest=value.latest;
- for(const [id,text] of Object.entries({runningTotal:value.total,total:value.total,countryCount:value.countries,leader:leader||'—',leaderCount:value.leaders.length?`${value.leaders[0].count} entries${value.leaders.length>1?' · tied':''}`:'No entries yet',latest:latest?`${latest.flag} ${latest.name}`:'—',todayTotal:value.today,todayDate:`${value.date} · CDMX`,thisHour:value.thisHour,hourLabel:`${value.hour}–${String((Number(value.hour.slice(0,2))+1)%24).padStart(2,'0')}:00 CDMX`,pace:value.pace===null?'—':value.pace.toFixed(1),peakHour:value.peak?.hour||'—',peakCount:value.peak?`${value.peak.count} entries · earliest hour wins a tie`:'No entries today',monthTotal:value.monthTotal,monthCountries:value.monthCountries,monthDate:`${value.month} · this browser`,archiveCount:`${value.archiveCount} archived game${value.archiveCount===1?'':'s'}`}))$(id).textContent=text;
+ if(!snapshot)return;
+ const value=Shared.stats(snapshot),leader=value.leaders.slice(0,2).map(row=>row.name).join(' + ')+(value.leaders.length>2?` +${value.leaders.length-2} tied`:''),latest=value.latest;
+ for(const [id,text] of Object.entries({runningTotal:value.total,total:value.total,countryCount:value.countries,leader:leader||'—',leaderCount:value.leaders.length?`${value.leaders[0].count} entries${value.leaders.length>1?' · tied':''}`:'No entries yet',latest:latest?`${latest.flag} ${latest.name}`:'—',todayTotal:value.today,todayDate:`${value.date} · CDMX`,thisHour:value.thisHour,hourLabel:`${value.hour}–${String((Number(value.hour.slice(0,2))+1)%24).padStart(2,'0')}:00 CDMX`,pace:value.pace===null?'—':value.pace.toFixed(1),peakHour:value.peak?.hour||'—',peakCount:value.peak?`${value.peak.count} entries · earliest hour wins a tie`:'No entries today',monthTotal:value.monthTotal,monthCountries:value.monthCountries,monthDate:`${value.month} · shared House OS`,archiveCount:`${value.archiveCount} archived game${value.archiveCount===1?'':'s'}`}))$(id).textContent=text;
   $('legacyNote').hidden=!value.legacyTotal;$('legacyNote').textContent=`Includes ${value.legacyTotal} preserved, undated v3 country assignments. These are excluded from Today and This month.`;
- const facts=ribbonFacts(value,context);
+ const facts=ribbonFacts(value,context).map(text=>text.replaceAll('THIS BROWSER','SHARED HOUSE OS'));
  if(ribbonKey!==facts.join('|')){ribbonKey=facts.join('|');const first=facts.map(text=>el('span',text,'ribbon-item')),repeat=facts.map(text=>{const node=el('span',text,'ribbon-item');node.setAttribute('aria-hidden','true');return node});$('ribbonTrack').replaceChildren(...first,...repeat);$('ribbonTrack').style.animationDuration=`${Math.max(48,$('ribbonTrack').scrollWidth/120)}s`}
 }
 function render(){
- if(!state){$('saveStatus').textContent='Storage unavailable · recording blocked';$('newGame').disabled=true;$('clearHistory').disabled=true;message(loaded.warning,true);return}
- renderStats();renderQuick();const value=Game.stats(state);$('undo').disabled=!state.active.entries.some(entry=>!entry.undoneAt);
+ const unavailable=!snapshot;
+ $('saveStatus').textContent=view.status==='saving'?'Saving…':view.status==='saved'?'Saved to House OS':view.pending?'NOT SAVED / retry required':'Shared state unavailable · recording paused';
+ $('recordingIdentity').textContent=snapshot?`${view.status==="saved"||view.status==="saving"?"Recording account":"Last confirmed account"}: ${snapshot.viewer.name} · Auth ID ${snapshot.viewer.id}`:'Recording account unverified; recording paused.';
+ $('newGame').disabled=view.busy||Boolean(view.pending)||view.status!=='saved'||unavailable;
+ $('undo').textContent='↶ Undo my last entry';$('undo').setAttribute('aria-label','Undo my last entry');$('undo').disabled=$('newGame').disabled||!snapshot?.undoEntryId;
+ $('retrySave').hidden=!view.pending;$('retrySave').disabled=view.busy;$('discardIntent').hidden=!view.pending;$('discardIntent').disabled=view.busy;
+ $('legacyDetails').hidden=!Shared.hasLegacy(storage);
+ renderStats();renderQuick();message(view.error||(view.pending?'Saving this action; totals remain last confirmed.':snapshot?'Ready · shared totals confirmed by House OS.':'Shared game unavailable. Recording is paused.'),view.status==='not-saved'||view.status==='unavailable');
+ if(unavailable){for(const id of ['total','thisHour','countryCount','peakHour','todayTotal','monthTotal','leader','runningTotal'])$(id).textContent='—';return;}
+ const value=Shared.stats(snapshot);
  const rows=value.rankings.map((row,index)=>{const node=el('div',undefined,'country-row'),name=el('div',undefined,'name'),bar=el('div',undefined,'track'),fill=el('div');fill.style.width=`${Math.min(100,Math.round(row.count/value.rankings[0].count*100))}%`;bar.append(fill);name.append(el('span',row.name),bar);node.append(el('span',String(index+1).padStart(2,'0'),'rank'),flag(row),name,el('strong',row.count));return node});$('countries').replaceChildren(...(rows.length?rows:[el('p','No entries yet. Choose a country below to start the conversation.','empty')]));
  const standings=Game.continentStandings(value.rankings),continentRows=standings.map((row,index)=>{const node=el('div',undefined,'continent-row'),name=el('div'),bar=el('div',undefined,'track'),fill=el('div');fill.style.width=`${Math.round(row.count/standings[0].count*100)}%`;bar.append(fill);name.append(el('span',row.name,'continent-name'),bar);node.append(el('span',String(index+1).padStart(2,'0'),'rank'),name,el('strong',row.count));return node});$('continents').replaceChildren(...(continentRows.length?continentRows:[el('p','No manual entries yet. Tap a country below.','empty')]));
- $('legacyDetails').hidden=!state.legacyV3Raw;
- if(state.legacyV3Raw){let old;try{old=JSON.parse(state.legacyV3Raw)}catch{}const rows=Game.legacyCounts(old?.counts);$('legacySummary').textContent=old?.version===3?`Original game: ${Object.values(rows).reduce((sum,count)=>sum+count,0)} assigned entries. Previous POS-detected total: ${Number.isFinite(old.detected)?old.detected:'not recorded'} (not manual entries). Original record retained unchanged.`:'Legacy record preserved unchanged; its format could not be imported.';$('legacyRows').replaceChildren(...Object.entries(rows).map(([code,count])=>{const row=el('div',undefined,'legacy-row');row.append(el('span',Game.country(code)?.name||code),el('b',count));return row}))}
  const paused=Boolean(state.pauseMotion)||matchMedia('(prefers-reduced-motion: reduce)').matches;document.body.classList.toggle('paused',paused);$('pauseMotion').checked=paused;
- $('sessionLabel').textContent=`Game started ${new Date(state.active.startedAt).toLocaleDateString('en-US',{timeZone:Game.ZONE,month:'short',day:'numeric'})} · ${new Date(state.active.startedAt).toLocaleTimeString('en-US',{timeZone:Game.ZONE,hour:'numeric',minute:'2-digit'})} CDMX`;
+ $('sessionLabel').textContent=snapshot.game?`Game started ${new Date(snapshot.game?.startedAt||snapshot.asOf).toLocaleDateString('en-US',{timeZone:Game.ZONE,month:'short',day:'numeric'})} · ${new Date(snapshot.game?.startedAt||snapshot.asOf).toLocaleTimeString('en-US',{timeZone:Game.ZONE,hour:'numeric',minute:'2-digit'})} CDMX`:'No shared game started yet';
 }
 document.addEventListener('click',event=>{
  const button=event.target.closest('button');if(!button||button.disabled)return;
  if(button.dataset.add)return add(button.dataset.add,button.dataset.search==='true');
- if(button.dataset.pin)return commit(Game.pin(state,button.dataset.pin),'Quick selection updated · saved on this browser.');
+ if(button.dataset.pin)return preference({...state,pinned:state.pinned.includes(button.dataset.pin)?state.pinned.filter(c=>c!==button.dataset.pin):[button.dataset.pin,...state.pinned]},'Pin preference saved on this browser. No drink recorded.');
 });
-$('search').addEventListener('input',event=>{const matches=Game.searchCountries(event.target.value);$('results').replaceChildren(...matches.map(row=>{const button=el('button',undefined,'result'),label=el('span');button.type='button';button.dataset.add=row.code;button.dataset.search='true';button.setAttribute('aria-label',`Add 1 drink and pin ${row.name}`);label.append(flag(row),el('span',row.name));button.append(label,el('small','+1 AND PIN'));return button}));if(event.target.value.trim()&&!matches.length)$('results').append(el('p','No matching country. Try its name or two-letter code.','hint'))});
-$('undo').addEventListener('click',()=>{if(state)commit(Game.undo(state),'Last manual entry reversed · current game and dated totals updated.')});
-$('newGame').addEventListener('click',()=>{if(state)commit(Game.newGame(state),'Previous game archived. New game ready; daily and monthly history preserved.')});
-$('pauseMotion').addEventListener('change',event=>{if(state)commit({...state,revision:state.revision+1,pauseMotion:event.target.checked},'Motion preference saved.')});
-$('clearHistory').addEventListener('click',()=>{if(state){$('clearError').textContent='';$('clearConfirm').showModal()}});
-$('keepHistory').addEventListener('click',()=>$('clearConfirm').close());
-$('confirmClear').addEventListener('click',()=>{if(state&&$('clearConfirm').open){if(commit(Game.clearHistory(state),'This version’s device game history was cleared. Original v3 backup was not removed.'))$('clearConfirm').close();else $('clearError').textContent='Could not save the clear operation. Existing history was not changed.'}});
-window.addEventListener('storage',event=>{if(event.key===Game.KEY){loaded=Game.load(storage);state=loaded.state;savedRaw=loaded.raw;render();message(state?'Game updated from another tab on this browser.':loaded.warning,!state)}});
-window.addEventListener('focus',renderStats);document.addEventListener('visibilitychange',()=>{if(!document.hidden)renderStats()});setInterval(renderStats,15000);
-render();if(state&&savedRaw===null)commit(state,loaded.warning||'Ready · tap a country to record one drink.');
+$('search').addEventListener('input',event=>{const matches=Game.searchCountries(event.target.value);$('results').replaceChildren(...matches.map(row=>{const button=el('button',undefined,'result'),label=el('span');button.type='button';button.disabled=view.busy||Boolean(view.pending)||view.status!=='saved'||!snapshot;button.dataset.add=row.code;button.dataset.search='true';button.setAttribute('aria-label',`Add 1 drink and pin ${row.name}`);label.append(flag(row),el('span',row.name));button.append(label,el('small','+1 AND PIN'));return button}));if(event.target.value.trim()&&!matches.length)$('results').append(el('p','No matching country. Try its name or two-letter code.','hint'))});
+$('undo').addEventListener('click',()=>{if(snapshot?.undoEntryId)void game.command('UNDO',{entryId:snapshot.undoEntryId})});
+$('newGame').addEventListener('click',()=>$('newGameConfirm').showModal());
+$('keepGame').addEventListener('click',()=>$('newGameConfirm').close());
+$('confirmNewGame').addEventListener('click',async()=>{if(await game.command('NEW_GAME'))$('newGameConfirm').close()});
+$('retrySave').addEventListener('click',()=>void game.retry());
+$('discardIntent').addEventListener('click',()=>void game.discard());
+$('pauseMotion').addEventListener('change',event=>preference({...state,pauseMotion:event.target.checked},'Motion preference saved on this browser.'));
+window.addEventListener('focus',()=>void game.refresh());document.addEventListener('visibilitychange',()=>{if(!document.hidden)void game.refresh()});setInterval(()=>{renderStats();if(!document.hidden)void game.refresh()},15000);
+render();void game.open();
 // One aggregate-only read on opening, or an explicit bounded update. No provider refresh or polling.
 async function loadHouseContext(){
  if(houseLoading)return;houseLoading=true;houseFailed=false;$('refreshHouse').disabled=true;renderStats();

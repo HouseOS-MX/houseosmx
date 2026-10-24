@@ -1,0 +1,43 @@
+B-WORLD-BAR-SHARED-01 — architecture and review contract
+2026-10-24 | Guarded DRAFT only | Production release NOT authorized
+
+Baseline
+houseosmx/houseosmx, house-os-3-11-parity at 0e80647287e81f8c161deef41a72598dac3a9c0a.
+Production was independently identified as dpl_4Rb7QGyQRD75tUgb3HvTjQBNifhv, project prj_BsRFYlSb3PxMUH1L099rxprRgjBR, serving that SHA. Production Supabase identity is ovpcjlrafcvqiholopfd. All write verification uses synthetic isolated SQLite or PostgreSQL 17/PostgREST; no Production writes, credentials or records are used.
+
+Canonical model
+One property-scoped world-at-bar:<propertyId> shared document contains only the active game, its entries and a current-month daily country/hour cache. Full history is the existing houseos_operational_events ledger, entity_type WORLD_AT_BAR, source HOUSE_OS_MANUAL_GAME. OPEN, ADD, UNDO and NEW_GAME each produce an immutable event with server timestamp, authenticated account ID/name, game ID, unique ID, command hash and projection revision. An UNDO preserves both the original entry and reversal and retains the original effectiveAt for date-window arithmetic. NEW_GAME resets the active projection only, preserving the complete ledger, dated totals and archived-game count.
+
+The managed adapter uses the already installed houseos_commit_shared_documents RPC for atomic shared-document CAS + mandatory audit insertion. The local SQLite equivalent performs both writes inside BEGIN IMMEDIATE. No new database table, migration, RPC, resource, grant, dependency or House monolith field is introduced. A missing projection with existing history fails closed; it is not silently replaced.
+
+Concurrency and retries
+Client request UUID is stable through pending/retry/reload. Server event ID derives from property + immutable authenticated account ID + request UUID. Reusing it for a different command fails. Every CAS retry rechecks canonical session and property permissions. Ambiguous network failures are not automatically retried; the same intent checks its durable receipt. Current projection reads are authoritative; stale GET responses cannot replace a newer confirmed revision. Repeated clicks while pending do not generate multiple commands. A stale game ID after another device starts New Game is rejected, not silently reassigned. A save confirmed in a preceding game explains where the entry remains in history.
+
+Authorization and privacy
+Existing BAR_GAME_VIEW and existing property authority govern participation. Management reporting requires BAR_TEAM_MANAGE, BAR_PERFORMANCE_VIEW, or BAR_VIEW plus SYSTEM_AUDIT_VIEW; the current Bar route guard also remains effective. Existing Owner/GM/Ops Manager/Bar Manager roles pass without default changes. Volunteer/Bar/Cleaning do not gain operator reporting. Server attribution comes from sessionUser, never submitted actor names. expectedActorId binds pending intents across account switches and is not authority. Generic /api/shared writes cannot address this scope. Cross-origin writes are denied. Existing session revocation, seven-day policy and permission definitions are unchanged.
+
+Normal game responses reveal only aggregate counts, the current account and that account's specific Undo target. Operator details are restricted to management reporting. No guest PII, User Codes, PINs, session tokens, device fingerprints, IP tracking or location is added. An explicit notice explains account activity reporting; shared credentials identify an account, not a physical person.
+
+Game and reporting behavior
+Existing 249-country directory, territory selection, continent/tie rules, scoreboards, search/pinning, ribbon-motion preferences, protected document and Exit Counter remain. Browser preferences use a separate localStorage key. Pending unsaved intent uses account-bound sessionStorage; neither is canonical truth. Existing v4/v3 storage keys and game module are untouched and never loaded, persisted, cleared, imported or attributed by this feature.
+
+Management can select a calendar date and start/end times. End <= start explicitly continues to the following CDMX date. Actual America/Mexico_City Intl conversion handles midnight and month boundaries. The view shows net drinks, gross entries/reversals, contributing accounts, first/last entries, authenticated openings, country and date/hour totals. Reversals affect the original entry window, even if recorded later. OPEN means a successful explicit game-opening confirmation; it is not attendance. No recorded activity, opened without entries and unavailable are distinct. Zero entries are not a service/shift-performance judgment. Manual game counts never become POS sales or guest nationalities.
+
+Bounds
+Active game entries are bounded at 5,000 including reversals; a further ADD asks for an explicit history-preserving New Game. The cache is at most one month's days. Historical report reads use 1,000-row pages with a 20,000-event safe window; exceeding it returns unavailable and asks for a shorter window rather than truncating to a false total. No provider polling is added. The pre-existing retained country context remains independent and can be unavailable while manual recording works. Shared game refreshes query only the application, not Cloudbeds/Parrot.
+
+Optional legacy import — NOT IMPLEMENTED / separately gated
+Preserve original device exports and checksums first. Any later approved import needs a distinct unverified-legacy provenance class, explicit source-device/export deduplication and an operator preview. Preserve uncertain dates and actor as unknown; never infer Sian or another physical person. Do not merge legacy records into authenticated contributor reporting without an approved provenance rule. This draft performs no import/backfill.
+
+Validation and qualifications
+190 focused tests pass. Full exact-baseline comparison: baseline 5,222 pass / 4 fail / 57 skipped; candidate 5,267 pass / the same 4 fail / 57 skipped. The protected selection is 207 pass / one inherited historical Schedule failure. Four inherited cases: recurring Activity newer Standard; two Average Guest Spend governance cases; historical October 20 Schedule removal. Repository types: exact same 36 diagnostics; application types and optimized build pass. Hosted CI must be disclosed separately after the draft run and is not presumed green.
+
+Actual isolated PostgreSQL 17.11/PostgREST 14.5 rehearsal: nine checks pass, including separate-process CAS, mandatory audit atomicity, two actors, concurrent duplicate replay, fresh read, own Undo, New Game history, effectiveAt filtering and anonymous RPC denial. Browser acceptance uses distinct Chrome/IAB accounts against an optimized local application with synthetic data and outbound provider calls blocked. Both agree after Save/refresh/Undo/New Game/retry. A stopped local server displays NOT SAVED with unchanged counts; recovery retries once. Management account reporting, Volunteer denial and desktop/mobile layouts are observed. Native date input was verified using keyboard change; a tool fill-only action did not commit its controlled value and was not counted as acceptance.
+
+Technical acceptance is isolated, not hosted Production or genuine staff acceptance. Physical-device, real Owner/operator/second-role Production acceptance remain NOT TESTED. No real performance conclusions may be inferred from synthetic accounts.
+
+Release resources and acceptance — separate Control authorization required
+No migration/resource approval is requested. Before any future release, reverify the existing atomic RPC, ledger security and exact release baseline; preserve all prior disabled guards and all three crons. Do not enable feature-branch deployment. Review hosted CI classification and candidate scope. Genuine authorized accounts should open the game, see their identity/privacy notice, record legitimate entries, receive Saved, refresh, and compare another authorized device. Management should check the selected shift window, accounts, net/reversed totals and history. Confirm own Undo, explicit New Game and retained legacy data only with legitimate intended actions. Never create synthetic Production entries for acceptance.
+
+Recovery
+Preserve shared document and immutable ledger if a later rollout has recorded data. Prefer a forward correction or explicitly paused/read-only game. Do not silently revert to a device-only handler as though central records disappeared. Do not restore older backups over newer legitimate history. No database deletion or permission broadening is necessary to disable the new UI. Production rollout/recovery decisions remain with Control.
