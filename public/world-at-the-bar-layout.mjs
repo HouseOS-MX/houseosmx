@@ -18,3 +18,8 @@ export function saveNotice(view,lastError=''){
  const text=view.busy?'Saving this action; totals remain last confirmed.':view.error||(view.pending?(rememberedError||'Not saved / retry required. Totals remain last confirmed.'):view.snapshot?'Ready · shared totals confirmed by House OS.':'Shared game unavailable. Recording is paused.');
  return {rememberedError,text,error:view.status==='not-saved'||view.status==='unavailable'};
 }
+
+// Retained house choices may have zero drinks; only game participants are ranked.
+export function availableCountryCodes(rankings,inHouse,pins,retained){
+ return [...new Set([...rankings.map(row=>row.code),...(retained?inHouse.map(row=>row.code):pins)])];
+}
