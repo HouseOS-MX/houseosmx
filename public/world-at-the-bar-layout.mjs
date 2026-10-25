@@ -1,7 +1,7 @@
 // Display pagination only. Never changes country order, counts, receipts or history.
 export function leaderboardLayout(width,height){
  const columns=width>=960?4:3,cell=width<700?88:64,rows=Math.max(1,Math.min(8,Math.floor(Math.max(0,height)/cell)));
- return {columns,size:columns*rows};
+ return {columns,rows,size:columns*rows};
 }
 export function stableCountryOrder(previous,desired){
  const eligible=new Set(desired);return [...new Set([...previous.filter(code=>eligible.has(code)),...desired])];
