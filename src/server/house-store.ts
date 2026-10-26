@@ -213,6 +213,17 @@ async function calendarOwnerAudit(eventId:string,id?:string):Promise<Operational
 }
 export async function readPublishedCalendarOwner(eventId:string){return calendarOwnerView(await calendarOwnerDocument(),eventId,await calendarOwnerAudit(eventId));}
 
+/** Read physical Tools truth; never persist read-time policy projections. */
+export const readScheduleActivityDocument=calendarOwnerDocument;
+/** Reuse the existing Tools + operational audit transaction; no new schema or RPC. */
+export async function commitScheduleActivityTime(state:ToolsState,expectedRevision:number,audit:OperationalEvent){
+ if(audit.eventType!=='SCHEDULE_ACTIVITY_TIME_CORRECTED'||audit.entityType!=='ACTIVITY'||audit.propertyId!=='8335835769864192')throw Error('Invalid Activity correction audit scope.');
+ if(remoteConfig())return remoteRequest<{ok:boolean;documents?:SharedDocument[]}>('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:[{scope:'tools',state,expectedRevision}],p_events:[audit],p_updated_by:audit.actor})});
+ await (await import('./binding-store')).listOperationalEvents({entityId:audit.entityId,limit:1});
+ // This existing local adapter commits arbitrary Tools state and its audit atomically.
+ return sqlite.savePublishedCalendarOwner(state,expectedRevision,audit.actor,audit);
+}
+
 /** One domain command, one existing database transaction, including mandatory audit. */
 export async function correctPublishedCalendarOwner(eventId:string,input:CalendarOwnerRequest,user:StoredUser){
  const actor=await currentHumanAttribution();

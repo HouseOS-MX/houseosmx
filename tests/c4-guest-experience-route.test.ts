@@ -2,13 +2,13 @@ import {beforeEach,describe,expect,it,vi} from "vitest";
 const mocks=vi.hoisted(()=>({session:vi.fn(),permission:vi.fn(),reputation:vi.fn(),threeS:vi.fn()}));
 vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"unit-session"})})}));
 vi.mock("@/server/house-store",()=>({sessionUser:mocks.session}));
-vi.mock("@/server/access-control",()=>({userHasPermissionResolved:mocks.permission,permissionDenied:()=>Response.json({ok:false},{status:403})}));
+vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:async()=>await mocks.permission()?{id:"fixture",label:"fixture",mode:"ROLE",permissions:"ALL",properties:"ALL"}:null,permissionDenied:()=>Response.json({ok:false},{status:403})}));
 vi.mock("@/server/hostelworld-reputation",()=>({readHostelworldReputation:mocks.reputation}));
 vi.mock("@/server/three-s-read",()=>({getThreeSOverview:mocks.threeS}));
 import {GET} from "@/app/api/operations/guest-experience-pulse/route";
 const snapshot={rating:8.7,scale:10,reviewCount:432,observedDate:"2026-09-25"};
 const request=(section?:string)=>GET(new Request("http://localhost/api/operations/guest-experience-pulse"+(section?"?section="+section:"")));
-beforeEach(()=>{vi.clearAllMocks();mocks.session.mockResolvedValue({id:"reader"});mocks.permission.mockResolvedValue(true);mocks.reputation.mockResolvedValue({latest:snapshot,freshness:"AGING"});mocks.threeS.mockResolvedValue({signals:[]})});
+beforeEach(()=>{vi.clearAllMocks();mocks.session.mockResolvedValue({id:"reader",role:"Reception"});mocks.permission.mockResolvedValue(true);mocks.reputation.mockResolvedValue({latest:snapshot,freshness:"AGING"});mocks.threeS.mockResolvedValue({propertyId:"8335835769864192",signals:[],standards:[],signalRequirements:[]})});
 describe("C4 independent canonical Guest Experience reads",()=>{
   it.each([null,false])("retains auth/access gates before source reads (%s)",async session=>{
     if(session===null)mocks.session.mockResolvedValue(null);else mocks.permission.mockResolvedValue(false);
@@ -26,7 +26,7 @@ describe("C4 independent canonical Guest Experience reads",()=>{
     mocks.threeS.mockRejectedValue(new Error("Three S offline"));expect(await (await request()).json()).toMatchObject({ok:true,hostelworld:{rating:8.7},signals:{active:null,attention:null,strongest:null,sourceStatus:"UNAVAILABLE"}});
   });
   it("counts only canonical Guest Experience signals and preserves strongest and attention",async()=>{
-    mocks.threeS.mockResolvedValue({signals:[{domain:"GUEST_EXPERIENCE",title:"Guest issue",severity:"CRITICAL",status:"ACTIVE"},{domain:"REVENUE",severity:"ATTENTION"},{domain:"GUEST_EXPERIENCE",title:"Follow up",severity:"WATCH",status:"WATCHING"}]});
+    mocks.threeS.mockResolvedValue({propertyId:"8335835769864192",standards:[],signalRequirements:[],signals:[{id:"a",signal_key:"automatic:a",metrics_json:{},domain:"GUEST_EXPERIENCE",title:"Guest issue",severity:"CRITICAL",status:"ACTIVE"},{id:"b",domain:"REVENUE",severity:"ATTENTION"},{id:"c",signal_key:"automatic:c",metrics_json:{},domain:"GUEST_EXPERIENCE",title:"Follow up",severity:"WATCH",status:"WATCHING"}]});
     expect(await (await request()).json()).toMatchObject({signals:{active:2,attention:1,sourceStatus:"CURRENT",strongest:{title:"Guest issue",severity:"CRITICAL",status:"ACTIVE"}}});
   });
   it("returns a successful canonical zero and disconnected reviews without a fake count",async()=>expect(await (await request()).json()).toMatchObject({reviews:{connected:false,newCount:null},signals:{active:0,attention:0,sourceStatus:"CURRENT"}}));
