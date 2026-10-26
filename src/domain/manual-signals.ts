@@ -11,10 +11,10 @@ export type ManualCommand={operationId:string;action:'REGISTER';source:ReviewSou
 export type SignalAuthority={read:boolean;create:boolean;manage:boolean};
 export class ManualSignalError extends Error{constructor(message:string,public status=400){super(message);}}
 export function signalAuthority(role:string,profile:AccessProfile|null):SignalAuthority{
- const read=Boolean(profile&&hasPropertyAccess(profile,SIGNAL_PROPERTY)&&hasPermission(profile,'OPERATIONS_VIEW'));
- const owner=read&&role==='Owner'&&Boolean(profile&&hasPermission(profile,'SYSTEM_CONFIG_EDIT')&&hasPermission(profile,'SYSTEM_AUDIT_VIEW'));
- const manager=read&&['General Manager','Operations Manager'].includes(role)&&Boolean(profile&&hasPermission(profile,'SYSTEM_AUDIT_VIEW')&&hasPermission(profile,'GUEST_FOLLOWUP_RESOLVE'));
- return {read,create:owner,manage:owner||manager};
+ const operations=Boolean(profile&&hasPropertyAccess(profile,SIGNAL_PROPERTY)&&hasPermission(profile,'OPERATIONS_VIEW'));
+ const owner=operations&&role==='Owner'&&Boolean(profile&&hasPermission(profile,'SYSTEM_CONFIG_EDIT')&&hasPermission(profile,'SYSTEM_AUDIT_VIEW'));
+ const manager=operations&&['General Manager','Operations Manager'].includes(role)&&Boolean(profile&&hasPermission(profile,'SYSTEM_AUDIT_VIEW')&&hasPermission(profile,'GUEST_FOLLOWUP_RESOLVE'));
+ return {read:owner||manager,create:owner,manage:owner||manager};
 }
 const record=(v:unknown):Record<string,unknown>=>{if(!v||typeof v!=='object'||Array.isArray(v))throw new ManualSignalError('A signal command is required.');return v as Record<string,unknown>;};
 const text=(v:unknown,label:string,max=4000,required=true)=>{if(v!==undefined&&v!==null&&typeof v!=='string')throw new ManualSignalError(label+' must be text.');const s=String(v??'').trim();if((required&&!s)||s.length>max)throw new ManualSignalError(label+' is required and must fit within '+max+' characters.');return s;};
