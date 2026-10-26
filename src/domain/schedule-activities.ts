@@ -1,4 +1,8 @@
 import type {CalendarEvent,ScheduleAssignment,ToolsState} from './tools';
+import {mexicoCityClock} from './activity-recurrence';
+import {scheduleDuration} from './schedule-roster';
+export type ActivityTimeCorrection={eventId:string;expectedRevision:number;start:string;end:string;personId:string};
+export const activityTimeCorrectionAvailable=(event:CalendarEvent,now=new Date())=>event.type==='ACTIVITY'&&event.status==='PUBLISHED'&&!event.briefArchive&&event.date>mexicoCityClock(now).date&&scheduleDuration(event)===null;
 /** Exact dated context only. Unlinked saved responsibilities stay visible without inventing an Activity. */
 export function scheduleActivitiesForDate(state:Pick<ToolsState,'calendarEvents'|'scheduleAssignments'>,date:string){
  const events=state.calendarEvents.filter(e=>e.type==='ACTIVITY'&&e.date===date&&e.status!=='ARCHIVED'&&!e.briefArchive),rows=state.scheduleAssignments.filter(r=>r.function==='Activities'&&r.date===date);
