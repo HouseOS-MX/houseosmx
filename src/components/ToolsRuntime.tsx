@@ -17,6 +17,7 @@ import {scheduleEditedState} from "@/domain/schedule-roster";
 import {appendScheduleAssignments,publishScheduleWeek} from "@/domain/schedule-commands";
 import {assignResponsibility,changeResponsibilityTimes} from "@/domain/schedule-responsibilities";
 import {scheduleChanges} from '@/domain/schedule-write';
+import type {ActivityTimeCorrection} from '@/domain/schedule-activities';
 import {scheduleWeekSnapshot} from '@/domain/schedule-week-reset';
 import {saveResponsibilityDefinition,type ResponsibilityInput} from "@/domain/schedule-responsibility-definitions";
 import {addScheduleTemplateSlot,editTemplateOccurrenceTimes,editedScheduleAssignment,applyScheduleTemplate,saveScheduleTemplate,templateSlotAssignment,type ScheduleTemplate,type ScheduleTemplateSlot} from "@/domain/schedule-templates";
@@ -61,6 +62,7 @@ const seed:ToolsState={scheduleStatus:"DRAFT",scheduleAssignments:[],schedulePub
 const normalizeTools=(value:unknown):ToolsState=>{const parsed=value&&typeof value==="object"&&!Array.isArray(value)?value as Partial<ToolsState>:{};return{...seed,...parsed,people:parsed.people??seed.people,scheduleAssignments:parsed.scheduleAssignments??seed.scheduleAssignments,schedulePublications:parsed.schedulePublications??seed.schedulePublications,calendarEvents:parsed.calendarEvents??seed.calendarEvents,activityRecurrenceSeries:parsed.activityRecurrenceSeries??[],eventPlans:parsed.eventPlans??seed.eventPlans,marketingItems:parsed.marketingItems??seed.marketingItems,checklists:parsed.checklists??seed.checklists,standards:parsed.standards??seed.standards,trainingPrograms:parsed.trainingPrograms??seed.trainingPrograms,trainingProgress:parsed.trainingProgress??seed.trainingProgress,messageTemplates:parsed.messageTemplates??seed.messageTemplates,maintenanceTickets:parsed.maintenanceTickets??seed.maintenanceTickets,exportHistory:parsed.exportHistory??seed.exportHistory};};
 
 interface ToolsContextValue{
+  correctActivityTime:(correction:ActivityTimeCorrection)=>Promise<void>;
   startScheduleWeek:(week:string)=>Promise<void>;
   clearScheduleWeek:(week:string,expected:ReturnType<typeof scheduleWeekSnapshot>)=>Promise<void>;
   refreshToolsConfirmed:()=>Promise<void>;
@@ -112,6 +114,7 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
       if(!fresh.ok||!envelope?.state||envelope.revision<result.revision)throw Error(`Schedule saved, but canonical readback is unavailable (${fresh.status}). Refresh before editing again.`);
       acceptCanonical(envelope);
       if(result.auditWarning)throw Error(result.auditWarning+' The saved schedule is visible; do not repeat this action.');
+      if(body.mode==='ACTIVITY_TIME'&&result.confirmed!==true)throw Error('Activity correction was not confirmed. Refresh before retrying.');
     }finally{scheduleSaving.current=false;}
   };
   const scheduleCommit=async(updater:(current:ToolsState)=>ToolsState)=>{const changes=scheduleChanges(state,updater(state));if(changes.length)await scheduleRequest({mode:'EDIT',changes});};
@@ -125,6 +128,7 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     acceptCanonical({...envelope,state:canonical});return found;
   };
   const value=useMemo<ToolsContextValue>(()=>({
+    correctActivityTime:async(correction)=>{await scheduleRequest({mode:'ACTIVITY_TIME',correction});},
     state,sync,
     recoverRecreatedBrief,
     recreateCalendarBrief:async(input,source)=>{
