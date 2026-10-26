@@ -2,6 +2,8 @@ import React,{createElement} from "react";
 import {act,create,type ReactTestRenderer} from "react-test-renderer";
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 import {HouseGuestExperiencePulse} from "@/components/HouseGuestExperiencePulse";
+const session=vi.hoisted(()=>({user:{id:"pulse-reader",role:"Owner"},profile:{permissions:"ALL" as string|string[],properties:"ALL" as string|string[]}}));
+vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>session}));
 vi.mock("next/link",()=>({default:({children,...props}:any)=>createElement("a",props,children)}));
 const reputation={ok:true,hostelworld:{rating:8.7,scale:10,reviewCount:432,asOf:"2026-09-25",sourceStatus:"AGING"},hostelworldStatus:"AGING",hostelworldReadState:"AVAILABLE",reviewCountChange:{state:"AVAILABLE",net:2,fromDate:"2026-09-18",toDate:"2026-09-25"}};
 const signals={ok:true,signals:{sourceStatus:"CURRENT",active:0,attention:0,strongest:null}};
@@ -13,7 +15,7 @@ const mount=async()=>{await act(async()=>{view=create(createElement(HouseGuestEx
 const refresh=async()=>{await act(async()=>{refreshes.forEach(fn=>fn())})};
 const rendered=()=>text(view!.toJSON());
 beforeEach(()=>{
- refreshes=[];reputationBody=reputation;signalsBody=signals;vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
+ session.user={id:"pulse-reader",role:"Owner"};session.profile={permissions:"ALL",properties:"ALL"};refreshes=[];reputationBody=reputation;signalsBody=signals;vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
  vi.stubGlobal("window",{setInterval:vi.fn((fn:()=>void)=>{refreshes.push(fn);return refreshes.length}),clearInterval:vi.fn()});
  vi.stubGlobal("fetch",vi.fn(async(url:string)=>Response.json(url.endsWith("=hostelworld")?reputationBody:signalsBody)));
 });
@@ -61,3 +63,7 @@ describe("C4 independent Guest Experience presentation",()=>{
  it("keeps measured rating precision and presents the confirmed October comparison",async()=>{reputationBody={...reputation,hostelworld:{...reputation.hostelworld,rating:9.32,reviewCount:1266,asOf:"2026-10-19",sourceStatus:"CURRENT"},reviewCountChange:{state:"AVAILABLE",net:2,fromDate:"2026-10-12",toDate:"2026-10-19"}};await mount();expect(rendered()).toContain("9.32 / 10");expect(rendered()).toContain("+2 net2026-10-12 → 2026-10-19 · CURRENT");});
  it("distinguishes measured zero net change from unknown individual review coverage",async()=>{reputationBody={...reputation,reviewCountChange:{...reputation.reviewCountChange,net:0}};await mount();expect(rendered()).toContain("Review count change0 net");expect(rendered()).toContain("Individual review text is not connected");});
 });
+
+it('renders the authorized minimal title/status/Standard, preserving rating and Signals destination',async()=>{signalsBody={ok:true,signals:{sourceStatus:'CURRENT',active:1,attention:1,strongest:{title:'Reported poor reception service',severity:'ATTENTION',status:'WATCHING',standardLabel:'Human Welcome'}}};await mount();expect(rendered()).toContain('Reported poor reception service');expect(rendered()).toContain('WATCHING');expect(rendered()).toContain('Human Welcome');expect(view!.root.findAllByType('a').at(-1)!.props.href).toBe('/operations/signals');expect(rendered()).toContain('8.7 / 10');expect(rendered()).toContain('Review count change+2 net');});
+it('never shares an in-flight management response across Auth IDs',async()=>{let finish:any;vi.stubGlobal('fetch',vi.fn((url:string)=>url.endsWith('=hostelworld')?Promise.resolve(Response.json(reputation)):session.user.id==='pulse-reader'?new Promise(r=>finish=r):Promise.resolve(Response.json({ok:true,signals:{sourceStatus:'CURRENT',active:1,attention:1,strongest:{title:'Management review required',severity:'ATTENTION',status:'WATCHING'}}}))));await mount();session.user={id:'different-user',role:'Reception'};await act(async()=>view!.update(createElement(HouseGuestExperiencePulse)));await act(async()=>finish(Response.json({ok:true,signals:{sourceStatus:'CURRENT',active:1,attention:1,strongest:{title:'PRIVATE TITLE',severity:'ATTENTION',status:'WATCHING',standardLabel:'Human Welcome'}}})));expect(rendered()).toContain('Management review required');expect(rendered()).not.toContain('PRIVATE TITLE');});
+it('drops retained detail immediately when the same account loses its access profile',async()=>{signalsBody={ok:true,signals:{sourceStatus:'CURRENT',active:1,attention:1,strongest:{title:'PRIVATE TITLE',severity:'ATTENTION',status:'WATCHING',standardLabel:'Human Welcome'}}};await mount();expect(rendered()).toContain('PRIVATE TITLE');session.profile={permissions:['HOUSE_OVERVIEW_VIEW'],properties:['8335835769864192']};signalsBody=failedSignals;await act(async()=>view!.update(createElement(HouseGuestExperiencePulse)));expect(rendered()).not.toContain('PRIVATE TITLE');expect(rendered()).toContain('SOURCE UNAVAILABLE');});
