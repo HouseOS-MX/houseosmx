@@ -1,10 +1,12 @@
 import {cookies} from "next/headers";
-import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
+import {permissionDenied,resolvedAccessProfileForUser} from "@/server/access-control";
+import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
+import {SIGNAL_PROPERTY,signalAuthority} from "@/domain/manual-signals";
 import {sessionUser} from "@/server/house-store";
 import {getThreeSOverview} from "@/server/three-s-read";
 import {readHostelworldReputation} from "@/server/hostelworld-reputation";
 import type {GuestReputationPulse,GuestSignalsPulse} from "@/domain/guest-experience-pulse";
-import {compareReviewCounts} from "@/domain/guest-experience-pulse";
+import {compareReviewCounts,projectGuestSignals} from "@/domain/guest-experience-pulse";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -26,16 +28,11 @@ async function reputationPulse():Promise<Omit<GuestReputationPulse,"ok">>{
   }
 }
 
-async function signalsPulse():Promise<Omit<GuestSignalsPulse,"ok">>{
+async function signalsPulse(manualDetails:boolean):Promise<Omit<GuestSignalsPulse,"ok">|null>{
   try{
-    const model=await getThreeSOverview();
-    const guestSignals=model.signals.filter(signal=>signal.domain==="GUEST_EXPERIENCE");
-    return{signals:{
-      sourceStatus:"CURRENT",
-      active:guestSignals.length,
-      attention:guestSignals.filter(signal=>signal.severity==="ATTENTION"||signal.severity==="CRITICAL").length,
-      strongest:guestSignals[0]?{title:guestSignals[0].title,severity:guestSignals[0].severity,status:guestSignals[0].status}:null,
-    }};
+    const model=await getThreeSOverview({manualDetails:true});
+    if(model.propertyId!==SIGNAL_PROPERTY)return null;
+    return{signals:projectGuestSignals(model,manualDetails)};
   }catch{
     return{signals:{sourceStatus:"UNAVAILABLE",active:null,attention:null,strongest:null}};
   }
@@ -45,12 +42,15 @@ export async function GET(request:Request){
   const store=await cookies();
   const user=await sessionUser(store.get(COOKIE)?.value);
   if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401,headers:{"cache-control":"no-store"}});
-  if(!await userHasPermissionResolved(user,"HOUSE_OVERVIEW_VIEW"))return permissionDenied("HOUSE_OVERVIEW_VIEW");
-  const section=new URL(request.url).searchParams.get("section");
+  const profile=await resolvedAccessProfileForUser(user);
+  if(!profile||!hasPermission(profile,"HOUSE_OVERVIEW_VIEW"))return permissionDenied("HOUSE_OVERVIEW_VIEW");
+  const query=new URL(request.url).searchParams,requested=query.get('propertyId'),section=query.get("section");
+  if(!hasPropertyAccess(profile,SIGNAL_PROPERTY)||(requested!==null&&requested!==SIGNAL_PROPERTY))return Response.json({ok:false,error:"Overview access to Apapacho is required."},{status:403,headers:{"cache-control":"no-store"}});
   // Independent section reads avoid coupling Overview to another source's latency.
   const [reputation,signals]=await Promise.all([
     section==="signals"?null:reputationPulse(),
-    section==="hostelworld"?null:signalsPulse(),
+    section==="hostelworld"?null:signalsPulse(signalAuthority(user.role,profile).read),
   ]);
+  if(section!=="hostelworld"&&signals===null)return Response.json({ok:false,error:"Property access denied."},{status:403,headers:{"cache-control":"no-store"}});
   return Response.json({ok:true,...reputation,...signals,reviews:{connected:false,newCount:null}},{headers:{"cache-control":"no-store"}});
 }
