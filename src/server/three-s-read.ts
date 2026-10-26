@@ -1,3 +1,5 @@
+import {restrictManualSignalDetails} from '@/domain/manual-signal-visibility';
+
 export type HouseStandard={
   id:string;
   standard_key:string;
@@ -77,7 +79,7 @@ async function request<T>(path:string):Promise<T>{
   }finally{clearTimeout(timer)}
 }
 
-export async function getThreeSOverview():Promise<ThreeSOverview>{
+export async function getThreeSOverview(options:{manualDetails?:boolean}={}):Promise<ThreeSOverview>{
   const pid=propertyId();
   const propertyFilter=`property_id=eq.${encodeURIComponent(pid)}`;
   const [standards,signals,devices,recentObservations,recentMusic,signalRequirements,standardAudits]=await Promise.all([
@@ -89,5 +91,5 @@ export async function getThreeSOverview():Promise<ThreeSOverview>{
     request<SignalRequirement[]>(`houseos_requirements?select=id,signal_id,status,priority,required_outcome&${propertyFilter}&signal_id=not.is.null&order=created_at.desc&limit=50`),
     request<ThreeSStandardAudit[]>(`houseos_operational_events?select=id,occurred_at,entity_id,payload_json&${propertyFilter}&event_type=eq.STANDARD_AUDIT_RECORDED&order=occurred_at.desc&limit=50`),
   ]);
-  return{propertyId:pid,senses:{devices,recentObservations,recentMusic},signals,standards,signalRequirements,standardAudits};
+  return restrictManualSignalDetails({propertyId:pid,senses:{devices,recentObservations,recentMusic},signals,standards,signalRequirements,standardAudits},options.manualDetails===true);
 }
