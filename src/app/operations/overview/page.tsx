@@ -34,6 +34,7 @@ import {measureHouseControl} from "@/domain/house-control";
 import {deriveOverviewHouseCondition,type OverviewRequirementSummary} from "@/domain/overview-house-condition";
 import {accommodationOverviewMetrics,accommodationStatus} from "@/components/AccommodationPerformance";
 import styles from "./overview.module.css";
+import {overviewRoomMap,overviewRooftopMap} from "@/domain/overview-room-map";
 import {overviewFinancialAccess} from '@/domain/overview-financial-access';
 import {clientSecurityIdentity} from '@/lib/client-security-context';
 
@@ -56,19 +57,10 @@ type AccommodationPayload={ok:true;today:import("@/domain/accommodation-performa
 type Metric={label:string;value:string;meta:string;onClick?:()=>void;assessment?:KpiAssessment};
 type HouseReason={label:string;title:string;detail:string;tone:"CRITICAL"|"WATCH"|"CLEAR"|"INFO"};
 type RoomMapStatus="READY"|"VACANT"|"OCCUPIED"|"TURNOVER_DUE"|"CLEANING"|"INSPECTION_DUE"|"AT_RISK"|"BLOCKED"|"UNKNOWN";
-type RooftopArea={id:string;name:string;terms:string[];href:string};
-
-const rooftopAreas:RooftopArea[]=[
- {id:"bar",name:"Bar",terms:["bar","payment","payments"],href:"/operations/bar"},
- {id:"terrace",name:"Terrace",terms:["terrace","rooftop","venue"],href:"/operations/events"},
- {id:"bathrooms",name:"Bathrooms",terms:["bathroom","bathrooms","house"],href:"/tools/maintenance"},
- {id:"kitchen",name:"Kitchen",terms:["kitchen"],href:"/tools/maintenance"},
-];
 const coverageFunctions=["Front Desk","Cleaning","Bar","Activities","Night"] as const;
 const floorDescriptors:Record<number,string>={1:"Reception · rooms · bathrooms",2:"Coworking · terrace · storage",3:"Rooms · bathrooms · storage",4:"Rooftop bar · terrace · bathrooms · kitchen"};
 const weatherLabel=(code?:number)=>code===undefined?"Weather unavailable":code===0?"Clear":code<=3?"Partly cloudy":code<=48?"Fog / low visibility":code<=57?"Drizzle":code<=67?"Rain":code<=77?"Wintry precipitation":code<=82?"Rain showers":code<=86?"Heavy showers":"Thunderstorms";
 const statusText=(value:string)=>value.replaceAll("_"," ");
-const manualRoomStatus=(status?:string):RoomMapStatus|null=>status==="READY"?"READY":status==="OCCUPIED"?"OCCUPIED":status==="CLEANING"?"CLEANING":status==="INSPECTION_DUE"?"INSPECTION_DUE":status==="AT_RISK"?"AT_RISK":["BLOCKED","BED_BUG_CONTAINMENT","SPECIAL_HOLD"].includes(status??"")?"BLOCKED":null;
 const roomClass=(status:RoomMapStatus)=>status==="READY"?styles.roomReady:status==="OCCUPIED"?styles.roomOccupied:status==="TURNOVER_DUE"?styles.roomDirty:status==="CLEANING"?styles.roomCleaning:status==="INSPECTION_DUE"?styles.roomInspection:status==="AT_RISK"?styles.roomRisk:status==="BLOCKED"?styles.roomBlocked:styles.roomUnknown;
 const formatMoney=(value:number|null|undefined,currency="MXN")=>value===null||value===undefined?NOT_AVAILABLE_YET:new Intl.NumberFormat("en-US",{style:"currency",currency,maximumFractionDigits:0}).format(value);
 const hourLabel=(hour:number)=>hour===24?"24:00":`${String(hour).padStart(2,"0")}:00`;
@@ -151,35 +143,8 @@ export default function OverviewPage(){
  const assignmentIsActive=(a:(typeof todayAssignments)[number])=>scheduleActiveAt(a,operatingDate,nowMinutes);
  const leadAssignments=todayAssignments.filter(a=>a.function==="Management"||/(manager on duty|duty manager|house lead|house manager)/i.test(a.position)),houseLead=leadAssignments.find(assignmentIsActive)||leadAssignments[0],coverageRows=coverageFunctions.map(fn=>{const rows=todayAssignments.filter(a=>a.function===fn);return{fn,rows,active:rows.filter(assignmentIsActive)}});
 
- const roomMap=useMemo(()=>apapacho.rooms.map(room=>{
-  const manual=manualRoomStatus(state.roomControls[room.id]?.status);
-  const units=(pms?.housekeeping??[]).filter(u=>mapCloudbedsUnit(u.roomID,u.roomName).houseRoomId===room.id);
-  const turnover=turnoverUnits.filter(i=>i.houseRoomId===room.id);
-  const occupied=units.filter(u=>physicalOccupancyState(u)==="OCCUPIED").length;
-  const incomplete=units.filter(u=>physicalOccupancyState(u)==="INCOMPLETE").length;
-  const empty=Math.max(0,units.length-occupied);
-  const blocked=units.filter(u=>blockedUnitIDs.has(u.roomID)||u.roomBlocked).length;
-  const turnoverStates=turnover.map(item=>({item,status:effectiveCloudbedsWorkStatus(item,workState[item.id]?.status??"OPEN",Boolean(item.roomID&&blockedUnitIDs.has(item.roomID)))}));
-  const due=turnoverStates.filter(({status})=>status==="OPEN"||status==="REJECTED").length;
-  const cleaning=turnoverStates.filter(({status})=>status==="IN_PROGRESS").length;
-  const inspection=turnoverStates.filter(({status})=>status==="SUBMITTED").length;
-  const verified=turnoverStates.filter(({status})=>status==="VERIFIED").length;
-  let readiness:RoomMapStatus=manual??"UNKNOWN";
-  if(!manual){
-   if(blocked)readiness="BLOCKED";
-   else if(incomplete)readiness="AT_RISK";
-   else if(turnoverStates.some(({item,status})=>status==="REJECTED"||["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,status))))readiness="AT_RISK";
-   else if(inspection)readiness="INSPECTION_DUE";
-   else if(cleaning)readiness="CLEANING";
-   else if(due)readiness="TURNOVER_DUE";
-   else if(turnover.length&&verified===turnover.length)readiness="READY";
-  }
-  const status:RoomMapStatus=manual??(blocked?"BLOCKED":incomplete?"AT_RISK":occupied>0?"OCCUPIED":readiness==="UNKNOWN"&&units.length?"VACANT":readiness);
-  const occupancyLabel=units.length?(incomplete?`${incomplete} unit${incomplete===1?"":"s"} need occupancy reconciliation`:`${occupied}/${units.length} occupied`):"occupancy unknown";
-  const readinessLabel=readiness==="BLOCKED"?`${blocked} blocked unit${blocked===1?"":"s"}`:readiness==="TURNOVER_DUE"?`${due} turnover${due===1?"":"s"} due`:readiness==="CLEANING"?`${cleaning} turnover${cleaning===1?"":"s"} in cleaning`:readiness==="INSPECTION_DUE"?`${inspection} awaiting verification`:readiness==="AT_RISK"?"turnover readiness at risk":readiness==="READY"?`${verified} turnover${verified===1?"":"s"} verified ready`:units.length?(empty?`${empty} empty bed${empty===1?"":"s"} · no turnover due today`:"fully occupied · no turnover due today"):"readiness unknown";
-  return{room,status,readiness,occupancyLabel,readinessLabel};
- }),[pms,turnoverUnits,workState,state.roomControls,blockedUnitIDs]);
- const rooftopMap=rooftopAreas.map(area=>{const matches=(v:string)=>area.terms.some(t=>v.toLowerCase().includes(t));const maintenance=tools.maintenanceTickets.filter(t=>!["VERIFIED","CLOSED"].includes(t.status)&&matches(`${t.area} ${t.title} ${t.detail}`));const preflight=Object.entries(state.eventPreflight).filter(([id])=>matches(id));let status:RoomMapStatus="UNKNOWN";if(maintenance.some(t=>t.severity==="CRITICAL")||preflight.some(([,v])=>v==="BLOCKER"))status="BLOCKED";else if(maintenance.some(t=>t.severity==="URGENT")||preflight.some(([,v])=>v==="AT_RISK"))status="AT_RISK";else if(preflight.length&&preflight.every(([,v])=>v==="READY"))status="READY";return{...area,status,note:maintenance[0]?.title||(preflight.length?"Event preflight":"No live area state")}}),mapKnown=roomMap.filter(i=>i.status!=="UNKNOWN"||i.readiness!=="UNKNOWN").length,rooftopKnown=rooftopMap.filter(i=>i.status!=="UNKNOWN").length;
+ const roomMap=useMemo(()=>overviewRoomMap(pms,turnoverUnits,workState,state.roomControls,blockedUnitIDs),[pms,turnoverUnits,workState,state.roomControls,blockedUnitIDs]);
+ const rooftopMap=overviewRooftopMap(tools,state),mapKnown=roomMap.filter(i=>i.status!=="UNKNOWN"||i.readiness!=="UNKNOWN").length,rooftopKnown=rooftopMap.filter(i=>i.status!=="UNKNOWN").length;
 
  const todayLabel=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",weekday:"long",day:"2-digit",month:"long",year:"numeric"}).format(new Date()).toUpperCase(),rain=weather?.daily?.precipitation_probability_max?.[0],high=weather?.daily?.temperature_2m_max?.[0],low=weather?.daily?.temperature_2m_min?.[0];
  const rainWindow=useMemo(()=>{const hourly=weather?.hourly;if(!hourly?.time?.length)return null;const nowHour=Number(new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",hourCycle:"h23"}).format(new Date()));const rows=hourly.time.map((time,index)=>({hour:Number(time.slice(11,13)),probability:hourly.precipitation_probability?.[index]??0,amount:hourly.precipitation?.[index]??0})),qualifies=(row:{probability:number;amount:number})=>row.amount>=.1||row.probability>=40,startIndex=rows.findIndex(row=>row.hour>=nowHour&&qualifies(row));if(startIndex<0)return null;let endIndex=startIndex;while(endIndex+1<rows.length&&rows[endIndex+1].hour===rows[endIndex].hour+1&&qualifies(rows[endIndex+1]))endIndex++;const window=rows.slice(startIndex,endIndex+1);return{start:hourLabel(rows[startIndex].hour),end:hourLabel(Math.min(24,rows[endIndex].hour+1)),peak:Math.max(...window.map(r=>r.probability)),amount:window.reduce((sum,r)=>sum+r.amount,0)}},[weather]);

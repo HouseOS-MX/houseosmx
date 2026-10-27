@@ -1,0 +1,26 @@
+import type {CloudbedsTodaySnapshot} from '@/server/cloudbeds';
+import type {ToolsState} from '@/domain/tools';
+import type {ThreeSOverview} from '@/server/three-s-read';
+import {buildPreviewGuestSource} from '@/server/preview-guest-fixtures';
+import {cloudbedsActivity} from '@/domain/cloudbeds-activity';
+export const staffDate='2026-10-27',staffInstant='2026-10-27T19:00:00.000Z',staffProperty='8335835769864192';
+export const PRIVATE_MARKER='SYNTHETIC_FINANCIAL_OR_MANAGEMENT_9876543';
+export function staffSourceFixture(){
+ const source=buildPreviewGuestSource({enabled:true,runTag:'PR65-STAFF',operatingDate:staffDate,birthdaySource:'READY',startedAt:staffInstant,expiresAt:'2026-10-27T22:00:00.000Z'},new Date(staffInstant));
+ const today=source.today as CloudbedsTodaySnapshot;
+ today.counts={...today.counts,inHouseGuests:3,bookedUnits:100,availableUnits:122,occupancyPct:81.97};
+ today.housekeeping=[{roomID:'cb-24-1',roomName:'24 - bed 1',roomTypeID:null,roomTypeName:null,roomOccupied:false,roomCondition:'dirty',roomBlocked:false,doNotDisturb:false,refusedService:false,vacantPickup:false,occupancyState:'VACANT'},{roomID:'cb-24-2',roomName:'24 - bed 2',roomTypeID:null,roomTypeName:null,roomOccupied:true,roomCondition:'clean',roomBlocked:false,doNotDisturb:false,refusedService:false,vacantPickup:false,occupancyState:'OCCUPIED'}];
+ today.counts.housekeepingAvailable=true;
+ const stay=(id:string,status:string,unit:string,count:number)=>({reservationID:id,guestName:PRIVATE_MARKER,guestCount:count,guestCountEstimated:false,occupiedUnits:1,roomID:unit,roomName:unit==='cb-24-1'?'24 - bed 1':'24 - bed 2',assignedRooms:[{roomID:unit,roomName:unit==='cb-24-1'?'24 - bed 1':'24 - bed 2'}],status,checkIn:staffDate,checkOut:'2026-10-29',estimatedArrivalTime:null});
+ today.arrivals=[stay('synthetic-arrival','not_checked_in','cb-24-1',2)];today.departures=[{...stay('synthetic-departure','checked_out','cb-24-1',1),checkIn:'2026-10-25',checkOut:staffDate}];today.inHouse=[stay('synthetic-in-house','in_house','cb-24-2',3)];
+ today.rooms=today.housekeeping.map(u=>({roomID:u.roomID,roomName:u.roomName,roomTypeID:null,roomTypeName:null,isVirtual:false,dormRoomName:null}));
+ const activityStay=(id:string,status:string,unit:string,count:number,start=staffDate,end='2026-10-29')=>({reservationID:id,status,rooms:[{reservationRoomID:id+'-unit',roomID:unit,roomCheckIn:start,roomCheckOut:end,roomStatus:status,adults:count,children:0}]});
+ today.activity=cloudbedsActivity(staffDate,[activityStay('synthetic-arrival','not_checked_in','cb-24-1',2)],[activityStay('synthetic-departure','checked_out','cb-24-1',1,'2026-10-25',staffDate)],[activityStay('synthetic-in-house','in_house','cb-24-2',3)]);
+ Object.assign(today,{financial:{collected:PRIVATE_MARKER},roomRates:PRIVATE_MARKER});
+ const shift=(id:string,personId:string,person:string,fn:string,status='PUBLISHED')=>({id,date:staffDate,function:fn,position:fn,person,personId,start:'12:00',end:'20:00',location:'Apapacho',status,notes:PRIVATE_MARKER});
+ const tools={calendarEvents:[{id:'published-activity',title:'Synthetic Karaoke',type:'ACTIVITY',date:staffDate,start:'20:00',end:'23:00',location:'4F rooftop',owner:'Synthetic Lead',status:'PUBLISHED',guestFacing:true,financial:PRIVATE_MARKER},{id:'private-draft',title:PRIVATE_MARKER,type:'EVENT',date:staffDate,status:'DRAFT'}],scheduleAssignments:[shift('own-shift','PERSON-synthetic','Synthetic Operator','Front Desk'),shift('other-shift','PERSON-other','Synthetic Cleaner','Cleaning'),shift('draft-shift','PERSON-synthetic',PRIVATE_MARKER,'Front Desk','DRAFT')],people:[{id:'PERSON-synthetic',name:'Synthetic Operator',active:true,primaryFunction:'Front Desk',functions:['Front Desk'],staffType:'STAFF',authUserId:'synthetic-user',userCode:'91',phone:PRIVATE_MARKER},{id:'PERSON-other',name:'Synthetic Cleaner',active:true,primaryFunction:'Cleaning',functions:['Cleaning'],phone:PRIVATE_MARKER}],maintenanceTickets:[],standards:[],eventPlans:[],scheduleStatus:'PUBLISHED',eventResults:{revenue:PRIVATE_MARKER}} as unknown as Partial<ToolsState>;
+ const house={operatingDate:staffDate,rooms:{},roomControls:{},guestCases:[],tasks:[],eventPreflight:{'published-activity':'AT_RISK'},payments:[{amount:PRIVATE_MARKER}],cashRequests:[{amount:PRIVATE_MARKER}],auditTrail:[{detail:PRIVATE_MARKER}]};
+ const geography={date:staffDate,guestCountriesRepresented:{countries:[{code:'MX',name:'Mexico',count:2},{code:'CA',name:'Canada',count:1}],representedGuests:3,totalGuests:3,unknownGuests:0,uniqueCountries:2,fromExplicitNationality:3,fromResidenceFallback:0},guests:[{guestName:PRIVATE_MARKER,balance:PRIVATE_MARKER}]};
+ const model={propertyId:staffProperty,senses:{devices:[],recentObservations:[],recentMusic:[]},signals:[{id:'signal-private',signal_key:'manual-review:private',domain:'GUEST_EXPERIENCE',title:PRIVATE_MARKER,summary:PRIVATE_MARKER,status:'ACTIVE',severity:'ATTENTION',detected_at:staffInstant,standard_id:'private-standard',metrics_json:{manual:{note:PRIVATE_MARKER}},source_json:[PRIVATE_MARKER],evidence_json:[PRIVATE_MARKER]}],standards:[{id:'private-standard',domain:'GUEST_EXPERIENCE',title:PRIVATE_MARKER}],signalRequirements:[],standardAudits:[]} as unknown as ThreeSOverview;
+ return {today,tools,house,geography,model};
+}
