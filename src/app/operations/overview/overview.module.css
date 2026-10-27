@@ -11,4 +11,15 @@
 .financialGroup .metricValue{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 @media(max-width:620px){.financialGroup .metricGrid{grid-template-columns:1fr}}
 
-.coverageCell b>span{flex-wrap:wrap}
+/* Coverage keeps its existing type, palette and borders; only composition changes. */
+.coverageCell{display:grid;grid-template-rows:auto 1fr auto;gap:4px;padding:10px;min-height:0}
+.coverageCell b{display:flex;flex-wrap:wrap;align-items:center;align-content:center;align-self:center;gap:4px;min-height:0;margin:0;overflow:visible}
+.coverageCell b>span{flex-wrap:nowrap}
+.coveragePerson{display:block;flex-basis:100%;min-width:0}
+.responsibilityGrid{margin-top:6px}
+.responsibilityGrid>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 10px;padding:10px;min-width:0}
+.responsibilityGrid>div>span,.responsibilityGrid>div>small,.responsibilityGrid>div>div{grid-column:1/-1}
+.responsibilityGrid b{min-width:0;min-height:34px;display:flex;align-items:center;margin:0}
+.responsibilityGrid>div>button{align-self:center;justify-self:end;min-height:44px;white-space:nowrap}
+.responsibilityGrid>div>div{min-width:0}
+.responsibilityNote{margin-top:6px}
