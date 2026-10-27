@@ -51,7 +51,7 @@ describe("Overview Guest Experience composition",()=>{
     vi.stubGlobal("window",{setInterval:vi.fn(()=>1),clearInterval:vi.fn()});
     await act(async()=>{view=create(createElement(HouseGuestExperiencePulse))});
     expect(text(view!.toJSON())).toContain("9.4 / 10");
-    expect(text(view!.toJSON())).toContain(`${sourceStatus} · 2026-09-28 · 1,252 reviews`);
+    expect(text(view!.toJSON())).toContain(`1,252 reviews${sourceStatus} · SEP 28`);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock).toHaveBeenCalledWith("/api/operations/guest-experience-pulse?section=hostelworld",{cache:"no-store",signal:expect.any(AbortSignal)});
     expect(fetchMock).toHaveBeenCalledWith("/api/operations/guest-experience-pulse?section=signals",{cache:"no-store",signal:expect.any(AbortSignal)});
@@ -61,7 +61,8 @@ describe("Overview Guest Experience composition",()=>{
     vi.stubGlobal("fetch",vi.fn().mockImplementation(async()=>Response.json({ok:true,hostelworld:null,hostelworldStatus:"UNAVAILABLE",hostelworldReadState:"NO_SNAPSHOT",reviews:{connected:false,newCount:null},signals:{sourceStatus:"CURRENT",active:0,attention:0,strongest:null}})));
     vi.stubGlobal("window",{setInterval:vi.fn(()=>1),clearInterval:vi.fn()});
     await act(async()=>{view=create(createElement(HouseGuestExperiencePulse))});
-    expect(text(view!.toJSON())).toContain("NO SNAPSHOT · reputation unavailable");
+    expect(text(view!.toJSON())).toContain("NO SNAPSHOT");
+    expect(text(view!.toJSON())).toContain("Reputation unavailable");
     expect(text(view!.toJSON())).not.toMatch(/\d\.\d \/ 10/);
   });
 });
