@@ -8,5 +8,4 @@
 .meta{margin-top:auto;padding-top:4px;font-size:11px;line-height:1.45;color:var(--color-on-dark-secondary);overflow-wrap:anywhere}
 .cell:hover,.cell:focus-visible{background:rgba(255,255,255,.025)}.cell:focus-visible{outline:2px solid var(--orange);outline-offset:-2px}
 .cell .sourceState{font-size:12px;line-height:1.4;letter-spacing:.02em}
-.note{margin:0;padding:12px;font-size:11px;line-height:1.5;color:var(--color-on-dark-secondary);border-top:1px solid rgba(255,255,255,.1)}
 @container guest-experience (max-width:479px){.head{align-items:flex-start;flex-direction:column;gap:3px}.head small{text-align:left}.grid{grid-template-columns:1fr}.cell+.cell{border-left:0;border-top:1px solid rgba(255,255,255,.1)}}
