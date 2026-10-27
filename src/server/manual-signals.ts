@@ -3,16 +3,24 @@ import {resolvedAccessProfileForUser} from '@/server/access-control';
 import {identityAuditFields} from '@/server/identity-audit';
 import {MANUAL_PREFIX,SIGNAL_PROPERTY,ManualSignalError,signalAuthority,parseManualCommand,type ManualActor,type ReviewSource,type SignalAuthority} from '@/domain/manual-signals';
 import type {HouseSignal,HouseStandard} from '@/server/three-s-read';
+import {projectSourceMetadata,SOURCE_METADATA_CORRECTION,type SourceEnvelope,type CorrectionEvent,type EffectiveSourceMetadata} from '@/server/manual-signal-source-metadata';
 
 export type ManualMetadata={schemaVersion:1;revision:number;sourceId:string;createdAt:string;createdBy:ManualActor;responsibleFunction:string;nextAction:string;followUpDate:string|null};
 export type ManualSignal=HouseSignal&{metrics_json:{manual:ManualMetadata}};
-export type SourceRecord={id:string;occurred_at:string;payload_json:{source:ReviewSource;actor:ManualActor;screenshotArchived:false;allegationsUnverified:true}};
+export type SourceRecord={id:string;occurred_at:string;payload_json:{source:ReviewSource;actor:ManualActor;screenshotArchived:false;allegationsUnverified:true};effectiveMetadata?:EffectiveSourceMetadata};
 export type SignalAudit={id:string;occurred_at:string;event_type:string;payload_json:{actor:ManualActor;fromStatus:string|null;toStatus:string;revision:number;note?:string;actionTaken?:string;verificationEvidence?:string;reason?:string;nextAction?:string;responsibleFunction?:string;previousResponsibleFunction?:string;followUpDate?:string|null}};
 export type SignalWorkspace={signals:ManualSignal[];standards:HouseStandard[];sources:SourceRecord[];page:number;hasMore:boolean};
 export type SignalDetail={signal:ManualSignal;standard:HouseStandard|null;source:SourceRecord;evidenceExcerpt:string;history:SignalAudit[];historyPage:number;historyHasMore:boolean};
 export type SignalReader=<T>(path:string,body?:unknown)=>Promise<T>;
 const signalFields='id,signal_key,detected_at,signal_type,polarity,domain,title,summary,severity,confidence,status,standard_id,subject_type,subject_id,occurrence_count,evidence_json,source_json,metrics_json';
 const scope='property_id=eq.'+SIGNAL_PROPERTY;
+const sourceFields='id,occurred_at,event_type,property_id,entity_type,entity_id,payload_json';
+async function effectiveSources(rows:(SourceRecord&SourceEnvelope)[],signals:ManualSignal[],read:SignalReader):Promise<SourceRecord[]>{
+ if(!rows.length)return [];
+ const corrections=await read<CorrectionEvent[]>('houseos_operational_events?select=id,occurred_at,event_type,property_id,entity_type,entity_id,source_ref,source,actor,signal_id,standard_id,payload_json&'+scope+'&event_type=eq.'+SOURCE_METADATA_CORRECTION+'&entity_id=in.('+rows.map(row=>encodeURIComponent(row.id)).join(',')+')&limit=101');
+ if(corrections.length>=101)throw new ManualSignalError('Source metadata correction history is inconsistent; original evidence is preserved.',503);
+ return rows.map(row=>{const projected=projectSourceMetadata(row,corrections.filter(event=>event.entity_id===row.id),signals);return {id:row.id,occurred_at:row.occurred_at,payload_json:row.payload_json,...(projected.effectiveMetadata?{effectiveMetadata:projected.effectiveMetadata}:{})};});
+}
 export async function manualSignalRequest<T>(path:string,body?:unknown):Promise<T>{
  const url=(process.env.SUPABASE_URL||process.env.NEXT_PUBLIC_SUPABASE_URL||'').trim().replace(/\/$/,'');
  const key=(process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY||'').trim();
@@ -35,7 +43,8 @@ export async function readSignalWorkspace(page=0,read:SignalReader=manualSignalR
   read<HouseStandard[]>('houseos_standards?select=id,standard_key,domain,title,statement,standard_type,verification_policy,owner_function,status,measurement_json&'+scope+'&status=eq.ACTIVE&order=domain.asc,title.asc'),
  ]);
  const signals=rows.slice(0,50),ids=[...new Set(signals.map(s=>s.metrics_json.manual?.sourceId).filter(Boolean))];
- const sources=ids.length?await read<SourceRecord[]>('houseos_operational_events?select=id,occurred_at,payload_json&'+scope+'&entity_type=eq.MANUAL_SIGNAL_SOURCE&id=in.('+ids.map(encodeURIComponent).join(',')+')'):[];
+ const sourceRows=ids.length?await read<(SourceRecord&SourceEnvelope)[]>('houseos_operational_events?select='+sourceFields+'&'+scope+'&entity_type=eq.MANUAL_SIGNAL_SOURCE&id=in.('+ids.map(encodeURIComponent).join(',')+')'):[];
+ const sources=await effectiveSources(sourceRows,signals,read);
  if(signals.some(s=>s.metrics_json.manual?.schemaVersion!==1||!sources.some(source=>source.id===s.metrics_json.manual.sourceId)))throw new ManualSignalError('Manual signal source evidence is incomplete; no empty evidence is substituted.',503);
  return {signals,standards,sources,page:offset/50,hasMore:rows.length>50};
 }
@@ -44,7 +53,7 @@ export async function readSignalDetail(id:string,historyPage=0,read:SignalReader
  if(!signal||signal.metrics_json.manual?.schemaVersion!==1)throw new ManualSignalError('Manual signal not found.',404);
  const page=Math.max(0,Math.min(10000,Math.floor(historyPage)||0));
  const [sources,standards,audits]=await Promise.all([
-  read<SourceRecord[]>('houseos_operational_events?select=id,occurred_at,payload_json&'+scope+'&entity_type=eq.MANUAL_SIGNAL_SOURCE&id=eq.'+encodeURIComponent(signal.metrics_json.manual.sourceId)+'&limit=1'),
+  read<(SourceRecord&SourceEnvelope)[]>('houseos_operational_events?select='+sourceFields+'&'+scope+'&entity_type=eq.MANUAL_SIGNAL_SOURCE&id=eq.'+encodeURIComponent(signal.metrics_json.manual.sourceId)+'&limit=1'),
   read<HouseStandard[]>('houseos_standards?select=id,standard_key,domain,title,statement,standard_type,verification_policy,owner_function,status,measurement_json&'+scope+'&id=eq.'+signal.standard_id+'&limit=1'),
   read<SignalAudit[]>('houseos_operational_events?select=id,occurred_at,event_type,payload_json&'+scope+'&entity_type=eq.MANUAL_SIGNAL&entity_id=eq.'+encodeURIComponent(id)+'&order=occurred_at.desc,id.desc&limit=51&offset='+(page*50)),
  ]);
@@ -53,7 +62,8 @@ export async function readSignalDetail(id:string,historyPage=0,read:SignalReader
  if(!e||e.sourceId!==sources[0].id||!Number.isSafeInteger(e.start)||!Number.isSafeInteger(e.length)||e.start<0||e.length<1)throw new ManualSignalError('The retained issue excerpt is incomplete.',503);
  const evidenceExcerpt=Array.from(sources[0].payload_json.source.text).slice(e.start,e.start+e.length).join('');
  if(Array.from(evidenceExcerpt).length!==e.length)throw new ManualSignalError('The retained issue excerpt could not be read.',503);
- return {signal,standard:standards[0]||null,source:sources[0],evidenceExcerpt,history:audits.slice(0,50),historyPage:page,historyHasMore:audits.length>50};
+ const [source]=await effectiveSources(sources,[signal],read);
+ return {signal,standard:standards[0]||null,source,evidenceExcerpt,history:audits.slice(0,50),historyPage:page,historyHasMore:audits.length>50};
 }
 export async function operateManualSignal(input:unknown,user:StoredUser,authority:SignalAuthority,read:SignalReader=manualSignalRequest){
  const command=parseManualCommand(input);

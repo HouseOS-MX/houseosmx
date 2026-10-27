@@ -18,9 +18,10 @@ export function compareReviewCounts(latest:CountSnapshot|null|undefined,previous
   if(!validCountSnapshot(previous)||previous.observedDate>=latest.observedDate)return{state:"NO_BASELINE",net:null,fromDate:null,toDate:latest.observedDate};
   return{state:"AVAILABLE",net:latest.reviewCount-previous.reviewCount,fromDate:previous.observedDate,toDate:latest.observedDate};
 }
+export type GuestSignalSummary={title:string;severity:string;status:string;standardLabel?:string|null;responsibleFunction?:string|null;href?:string};
 export type GuestSignalsPulse={
   ok:true;
-  signals:{sourceStatus:"CURRENT"|"UNAVAILABLE";active:number|null;attention:number|null;strongest:null|{title:string;severity:string;status:string;standardLabel?:string|null}};
+  signals:{sourceStatus:"CURRENT"|"UNAVAILABLE";active:number|null;attention:number|null;strongest:null|{title:string;severity:string;status:string;standardLabel?:string|null};items?:GuestSignalSummary[]};
 };
 
 /** Overview receives an allowlisted summary, never the raw manual record or source. */
@@ -29,10 +30,19 @@ export function projectGuestSignals(model:ThreeSOverview,manualDetails=false):Gu
   const stamp=(value:string)=>Number.isFinite(Date.parse(value))?Date.parse(value):0;
   const active=model.signals.filter(s=>s.domain==='GUEST_EXPERIENCE'&&(s.status==='WATCHING'||s.status==='ACTIVE'));
   // Severity first; status, actual time and immutable ID make equal-priority selection deterministic.
-  const selected=[...active].sort((a,b)=>severity[b.severity]-severity[a.severity]||Number(b.status==='ACTIVE')-Number(a.status==='ACTIVE')||stamp(b.detected_at)-stamp(a.detected_at)||a.id.localeCompare(b.id))[0];
-  const safe=selected?restrictManualSignalDetails({...model,signals:[selected]},manualDetails).signals[0]:null;
-  const manual=selected&&(selected.signal_key.startsWith(MANUAL_PREFIX)||selected.metrics_json.manual!==undefined);
-  const standard=selected?model.standards.find(s=>s.id===selected.standard_id&&s.domain===selected.domain):null;
+  const ordered=[...active].sort((a,b)=>severity[b.severity]-severity[a.severity]||Number(b.status==='ACTIVE')-Number(a.status==='ACTIVE')||stamp(b.detected_at)-stamp(a.detected_at)||a.id.localeCompare(b.id));
+  const safe=restrictManualSignalDetails({...model,signals:ordered},manualDetails).signals;
+  const items:GuestSignalSummary[]=ordered.map((selected,index)=>{
+    const manual=selected.signal_key.startsWith(MANUAL_PREFIX)||selected.metrics_json.manual!==undefined;
+    const standard=model.standards.find(s=>s.id===selected.standard_id&&s.domain===selected.domain);
+    const base={title:safe[index].title,severity:safe[index].severity,status:safe[index].status};
+    if(manual&&!manualDetails)return base;
+    const metadata=selected.metrics_json.manual;
+    const responsible=metadata&&typeof metadata==='object'&&'responsibleFunction' in metadata&&typeof metadata.responsibleFunction==='string'?metadata.responsibleFunction:standard?.owner_function||null;
+    return {...base,...(manual?{standardLabel:standard?.title.replace(/\b[a-z]/g,c=>c.toUpperCase())||null}:{}),responsibleFunction:responsible,
+      href:manual?'/operations/signals?signal='+encodeURIComponent(selected.id):'/operations/signals#signal-'+encodeURIComponent(selected.id)};
+  });
+  const first=items[0];
   return {sourceStatus:'CURRENT',active:active.length,attention:active.filter(s=>s.severity==='ATTENTION'||s.severity==='CRITICAL').length,
-    strongest:safe?{title:safe.title,severity:safe.severity,status:safe.status,...(manualDetails&&manual?{standardLabel:standard?.title.replace(/\b[a-z]/g,c=>c.toUpperCase())||null}:{})}:null};
+    strongest:first?{title:first.title,severity:first.severity,status:first.status,...('standardLabel' in first?{standardLabel:first.standardLabel}:{})}:null,items};
 }

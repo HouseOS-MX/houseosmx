@@ -15,6 +15,10 @@ const mount=async()=>{await act(async()=>{view=create(createElement(HouseGuestEx
 const refresh=async()=>{await act(async()=>{refreshes.forEach(fn=>fn())})};
 const rendered=()=>text(view!.toJSON());
 const kpi=(name:string)=>view!.root.findByProps({'data-guest-kpi':name});
+const pair=[
+ {title:'Reported poor reception service',severity:'ATTENTION',status:'WATCHING',responsibleFunction:'Front Desk / Operations',standardLabel:'Human Welcome',href:'/operations/signals?signal=11111111-1111-4111-8111-111111111111'},
+ {title:'Reported poor value and inconsistent activity pricing',severity:'ATTENTION',status:'WATCHING',responsibleFunction:'Operations / Activities',standardLabel:'Activity Value & Pricing Transparency',href:'/operations/signals?signal=22222222-2222-4222-8222-222222222222'},
+];
 beforeEach(()=>{
  session.user={id:"pulse-reader",role:"Owner"};session.profile={permissions:"ALL",properties:"ALL"};refreshes=[];reputationBody=reputation;signalsBody=signals;vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
  vi.stubGlobal("window",{setInterval:vi.fn((fn:()=>void)=>{refreshes.push(fn);return refreshes.length}),clearInterval:vi.fn()});
@@ -22,8 +26,31 @@ beforeEach(()=>{
 });
 afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.restoreAllMocks();vi.unstubAllGlobals()});
 describe("C4 independent Guest Experience presentation",()=>{
+ it('shows independent current records and authorized destinations without nested links or another request',async()=>{
+  signalsBody={ok:true,signals:{sourceStatus:'CURRENT',active:2,attention:2,strongest:pair[0],items:pair}};await mount();
+  const card=kpi('signals'),links=card.findAllByType('a');
+  expect(text(card)).toContain('Guest signals2active signals');
+  for(const item of pair){const link=links.find(a=>a.props.href===item.href)!;expect(text(link)).toContain(item.title);expect(text(link)).toContain(item.responsibleFunction);expect(text(link)).toContain('ATTENTION · WATCHING');expect(link.findAllByType('a')).toHaveLength(1);}
+  expect(links.map(a=>a.props.href)).toEqual(['/operations/signals',...pair.map(s=>s.href)]);
+  expect(fetch).toHaveBeenCalledTimes(2);expect(rendered()).toContain('8.7 / 10');
+ });
+ it('updates both the count and visible records through the existing refresh and hides them on source failure',async()=>{
+  signalsBody={ok:true,signals:{sourceStatus:'CURRENT',active:2,attention:2,strongest:pair[0],items:pair}};await mount();
+  signalsBody={ok:true,signals:{sourceStatus:'CURRENT',active:1,attention:1,strongest:pair[1],items:[pair[1]]}};await refresh();
+  expect(text(kpi('signals'))).toContain('1active signal');expect(rendered()).not.toContain(pair[0].title);expect(rendered()).toContain(pair[1].title);
+  signalsBody=failedSignals;await refresh();expect(rendered()).toContain('SOURCE UNAVAILABLE');for(const item of pair)expect(rendered()).not.toContain(item.title);
+  signalsBody=signals;await refresh();expect(text(kpi('signals'))).toContain('0active signals');expect(rendered()).not.toContain(pair[1].title);
+ });
+ it('clears every prior detailed row when access changes and does not offer restricted record links',async()=>{
+  signalsBody={ok:true,signals:{sourceStatus:'CURRENT',active:2,attention:2,strongest:pair[0],items:pair}};await mount();
+  session.user={id:'restricted-reader',role:'Reception'};const safe={title:'Management review required',severity:'ATTENTION',status:'WATCHING'};
+  signalsBody={ok:true,signals:{sourceStatus:'CURRENT',active:2,attention:2,strongest:safe,items:[safe,safe]}};await act(async()=>view!.update(createElement(HouseGuestExperiencePulse)));
+  for(const item of pair){expect(rendered()).not.toContain(item.title);expect(rendered()).not.toContain(item.responsibleFunction);}
+  expect(kpi('signals').findAllByType('a').map(a=>a.props.href)).toEqual(['/operations/signals']);
+  expect(text(kpi('signals'))).toContain('2active signals');
+ });
  it("shows retained reputation and valid zero without an explanatory footer",async()=>{
-  await mount();expect(rendered()).toContain("8.7 / 10432 reviewsAGING · SEP 25");expect(rendered()).toContain("Guest signals0No active Three-S Guest Experience signals recorded");expect(rendered()).toContain("Review change+2Net reviewsSEP 18–25");expect(rendered()).not.toContain("Review changes are aggregate counts");expect(rendered()).not.toContain("New reviews");
+  await mount();expect(rendered()).toContain("8.7 / 10432 reviewsAGING · SEP 25");expect(rendered()).toContain("Guest signals0active signalsNo active Three-S Guest Experience signals recorded");expect(rendered()).toContain("Review change+2Net reviewsSEP 18–25");expect(rendered()).not.toContain("Review changes are aggregate counts");expect(rendered()).not.toContain("New reviews");
  });
  it("preserves last confirmed rating after a failed refresh",async()=>{
   await mount();reputationBody=failedReputation;await refresh();expect(rendered()).toContain("8.7 / 10432 reviewsLAST CONFIRMED · AGING");expect(rendered()).not.toContain("NO SNAPSHOT");
@@ -38,7 +65,7 @@ describe("C4 independent Guest Experience presentation",()=>{
   reputationBody=failedReputation;await mount();expect(rendered()).toContain("HostelworldSOURCE UNAVAILABLE");expect(rendered()).not.toContain("NO SNAPSHOT");expect(rendered()).toContain("Guest signals0");expect(rendered()).toContain("Review changeSOURCE UNAVAILABLE");
  });
  it("shows canonical active count and strongest signal",async()=>{
-  signalsBody={ok:true,signals:{sourceStatus:"CURRENT",active:3,attention:1,strongest:{title:"Noise follow up",severity:"ATTENTION",status:"ACTIVE"}}};await mount();expect(rendered()).toContain("Guest signals3Noise follow upATTENTION · ACTIVE");
+  signalsBody={ok:true,signals:{sourceStatus:"CURRENT",active:3,attention:1,strongest:{title:"Noise follow up",severity:"ATTENTION",status:"ACTIVE"}}};await mount();expect(rendered()).toContain("Guest signals3active signalsNoise follow upATTENTION · ACTIVE");
  });
  it("does not blank Hostelworld when Signals fails",async()=>{
   signalsBody=failedSignals;await mount();expect(rendered()).toContain("Guest signalsSOURCE UNAVAILABLE");expect(rendered()).not.toContain("Reading Signals");expect(rendered()).toContain("8.7 / 10");
