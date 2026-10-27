@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useState,type CSSProperties,type ReactNode} from "react";
+import {type CSSProperties,type ReactNode} from "react";
 import {combineWeeklyRevenueStates} from "@/domain/overview-financial-pulse";
 import {BAR_DAILY_AVERAGE_TARGET_MXN,BAR_WEEKLY_TARGET_MXN} from "@/domain/bar-performance";
 import type {OverviewFinancialPulse,OverviewRevenuePeriod,OverviewSeriesPoint,WeeklyRevenueComponent,WeeklyRevenuePerformance} from "@/domain/overview-financial-pulse";
@@ -8,6 +8,9 @@ import {overviewFreshnessLabel,type OverviewSourceAttempt,type OverviewSourceRes
 import {mergeManagementAlertProjections,projectFinancialManagementAlerts,type ManagementAlertProjection} from "@/domain/management-alerts";
 import {OVERVIEW_FINANCIAL_REFRESH_MS,useOverviewSource} from "@/lib/use-overview-source";
 import styles from "./OverviewFinancialPulses.module.css";
+import {useAccessSession} from '@/components/AccessGate';
+import {overviewFinancialAccess} from '@/domain/overview-financial-access';
+import {SourceAuthorizationError,clientSecurityIdentity} from '@/lib/client-security-context';
 
 type AttentionReason={label:string;title:string;detail:string;tone:"CRITICAL"|"WATCH"|"CLEAR"|"INFO"};
 export type OverviewFinancialPulseState={data:OverviewFinancialPulse|null;error:string;source:OverviewSourceResult<OverviewFinancialPulse>;bedSource?:OverviewSourceResult<OverviewFinancialPulse>;barSource?:OverviewSourceResult<OverviewFinancialPulse>};
@@ -120,11 +123,12 @@ function financialAttempt(kind:"bed"|"bar",value:OverviewFinancialPulse,at:strin
  if(section.periods.some(p=>["PARTIAL","INCOMPLETE","UNAVAILABLE"].includes(p.state)))return{outcome:"PARTIAL",at,value,error:"Latest refresh has incomplete financial coverage"};
  return{outcome:"SUCCESS",at,value};
 }
-const classifyBed=(v:OverviewFinancialPulse,at:string)=>financialAttempt("bed",v,at);
-const classifyBar=(v:OverviewFinancialPulse,at:string)=>financialAttempt("bar",v,at);
+const classifyBed=(v:OverviewFinancialPulse,at:string)=>{if(!v.bed.available)throw new SourceAuthorizationError(403,'Room revenue access is no longer authorized.');return financialAttempt("bed",v,at);};
+const classifyBar=(v:OverviewFinancialPulse,at:string)=>{if(!v.bar.available)throw new SourceAuthorizationError(403,'Bar reporting access is no longer authorized.');return financialAttempt("bar",v,at);};
 export function useOverviewFinancialPulse():OverviewFinancialPulseState{
- const bed=useOverviewSource<OverviewFinancialPulse>({key:"overview-financial-bed",url:"/api/operations/overview-financial-pulse?section=bed",retainedUrl:"/api/operations/overview-financial-pulse?section=bed&view=retained",refreshMs:OVERVIEW_FINANCIAL_REFRESH_MS,classify:classifyBed});
- const bar=useOverviewSource<OverviewFinancialPulse>({key:"overview-financial-bar",url:"/api/operations/overview-financial-pulse?section=bar",retainedUrl:"/api/operations/overview-financial-pulse?section=bar&view=retained",refreshMs:OVERVIEW_FINANCIAL_REFRESH_MS,classify:classifyBar});
+ const {profile,user}=useAccessSession(),access=overviewFinancialAccess(profile),accessScope=clientSecurityIdentity(user,profile);
+ const bed=useOverviewSource<OverviewFinancialPulse>({key:"overview-financial-bed",url:"/api/operations/overview-financial-pulse?section=bed",retainedUrl:"/api/operations/overview-financial-pulse?section=bed&view=retained",refreshMs:OVERVIEW_FINANCIAL_REFRESH_MS,classify:classifyBed,enabled:access.bed,accessScope});
+ const bar=useOverviewSource<OverviewFinancialPulse>({key:"overview-financial-bar",url:"/api/operations/overview-financial-pulse?section=bar",retainedUrl:"/api/operations/overview-financial-pulse?section=bar&view=retained",refreshMs:OVERVIEW_FINANCIAL_REFRESH_MS,classify:classifyBar,enabled:access.bar,accessScope});
  const base=bed.value??bar.value;let data=base;
  if(base){
   const b=bed.value?.weeklyRevenuePerformance.bed??base.weeklyRevenuePerformance.bed,r=bar.value?.weeklyRevenuePerformance.bar??base.weeklyRevenuePerformance.bar;
@@ -156,9 +160,8 @@ export function OverviewHeroRevenuePulses({data,error,bedSource,barSource}:Overv
 }
 
 function useManagementAlerts(){
-  const [data,setData]=useState<ManagementAlertProjection|null>(null),[error,setError]=useState("");
-  useEffect(()=>{let active=true,inFlight=false;const load=()=>{if(inFlight)return;inFlight=true;fetch("/api/operations/management-alerts?scope=secondary",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Management alert projection unavailable.");return body as ManagementAlertProjection}).then(body=>{if(active){setData(body);setError("")}}).catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Management alert projection unavailable.")}).finally(()=>{inFlight=false})};load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
-  return{data,error};
+ const source=useOverviewSource<ManagementAlertProjection>({key:'overview-management-alerts-secondary',url:'/api/operations/management-alerts?scope=secondary',refreshMs:60_000});
+ return{data:source.value,error:source.error};
 }
 
 function ManagementAttention({attention,financial}:{attention:AttentionReason[];financial:OverviewFinancialPulse|null}){
@@ -176,13 +179,14 @@ function ManagementAttention({attention,financial}:{attention:AttentionReason[];
   </section>;
 }
 
-export function OverviewFinancialPulses({attention,data,error,source,bedSource,barSource}:{attention:AttentionReason[]}&OverviewFinancialPulseState){
+export function OverviewFinancialPulses({attention,data,error,source,bedSource,barSource,showFinancial=true}:{attention:AttentionReason[];showFinancial?:boolean}&OverviewFinancialPulseState){
   const fallback={available:true,periods:[],reason:error||"Refreshing · no confirmed value available."};
   return <>
-    <div className={styles.financialFreshness} data-financial-freshness={source.state}><b>{overviewFreshnessLabel(source)}</b><span>Passive financial refresh · 10 minutes</span></div>
+    {showFinancial&&<><div className={styles.financialFreshness} data-financial-freshness={source.state}><b>{overviewFreshnessLabel(source)}</b><span>Passive financial refresh · 10 minutes</span></div>
     {data?.weeklyRevenuePerformance&&<WeeklyRevenuePerformanceCard value={data.weeklyRevenuePerformance}/>}
     <RevenuePanel title="Bed Revenue Pulse" meta={`Cloudbeds DFR · roomRevenue · ${overviewFreshnessLabel(bedSource??source)}`} kind="BED" {...(data?.bed??fallback)} weekly={data?.weeklyRevenuePerformance?.bed} href="/operations/cloudbeds/finance"/>
     <RevenuePanel title="Bar Pulse" meta={`Parrot · current reporting policy · ${overviewFreshnessLabel(barSource??source)}`} kind="BAR" {...(data?.bar??fallback)} href="/operations/bar"/>
-    <ManagementAttention attention={attention} financial={data}/>
+    </>}
+    <ManagementAttention attention={attention} financial={showFinancial?data:null}/>
   </>;
 }

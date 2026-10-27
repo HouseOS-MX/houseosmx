@@ -12,7 +12,8 @@ import {resolveNationalityRow,resolveResidenceCountryRow,summarizeGuestCountries
 import {emptyOverviewSource} from "@/domain/overview-source-result";
 
 const mocks=vi.hoisted(()=>({guestData:null as any,brief:null as any,financialData:null as any,guestPageAuthorized:false}));
-vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:mocks.guestPageAuthorized?{id:"country-reader",permissions:["GUEST_VIEW"],properties:"ALL"}:null,verification:"AUTHENTICATED",user:{id:"country-reader"}})}));
+// Financial-layout preservation requires an explicitly authorized Owner fixture.
+vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:mocks.guestPageAuthorized?{id:"country-reader",permissions:["GUEST_VIEW"],properties:"ALL"}:{id:"owner-reader",permissions:"ALL",properties:"ALL"},verification:"AUTHENTICATED",user:{id:"country-reader",role:"Owner"}})}));
 vi.mock("@/components/HouseRuntime",()=>({useHouseRuntime:()=>({state:{operatingDate:"2026-10-01",exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}},addAudit:vi.fn()})}));
 vi.mock("@/components/ToolsRuntime",()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[],scheduleStatus:"DRAFT"}})}));
 vi.mock("@/lib/use-overview-source",()=>({OVERVIEW_OPERATIONAL_REFRESH_MS:60000,OVERVIEW_FINANCIAL_REFRESH_MS:600000,useOverviewSource:()=>({value:null,state:"UNAVAILABLE",latestAttempt:null})}));
@@ -39,7 +40,7 @@ const countryCard=()=>view!.root.findAllByType("section").find(section=>section.
 beforeEach(()=>{
  mocks.financialData=null;mocks.guestPageAuthorized=false;
  vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
- vi.stubGlobal("window",{setInterval:vi.fn(()=>1),clearInterval:vi.fn()});
+ vi.stubGlobal("window",{setInterval:vi.fn(()=>1),clearInterval:vi.fn(),setTimeout:vi.fn(()=>1),clearTimeout:vi.fn(),addEventListener:vi.fn(),removeEventListener:vi.fn()});
  vi.stubGlobal("setInterval",vi.fn(()=>1));vi.stubGlobal("clearInterval",vi.fn());
  mocks.guestData={ok:true,date:"2026-10-01",birthdays:[],upcomingBirthdays:[],birthdayHorizonDays:7,birthdayHorizonEnd:"2026-10-07",guests:[],returningGuests:[],guestCountriesRepresented:makeup,nationalities:{countries:[{code:"JP",name:"Japan",count:100}],representedGuests:100,unknownGuests:0,totalGuests:100},residenceCountries:{representedGuests:200},guestDataCoverage:{dobUnknown:3,nationalityUnresolved:99,residenceCountryUnknown:98}};
  mocks.brief={version:1,date:"2026-10-01",briefTime:"07:00",generatedAt:"2026-10-01T13:00:00Z",sourceSnapshotGeneratedAt:"2026-10-01T13:00:00Z",data:{today:null,turnover:null,guests:mocks.guestData,guestMoments:{},programming:[],coverage:[],exceptions:[]}};
@@ -70,7 +71,7 @@ describe("One operational country context",()=>{
   expect(text(sections[sections.indexOf(map)+1])).toContain("Bed Revenue Pulse");
  });
  it("opens country gaps from the Overview count and adopts the confirmed modal country population",async()=>{
-  const events=new EventTarget();Object.assign(events,{setInterval:vi.fn(()=>1),clearInterval:vi.fn()});vi.stubGlobal("window",events);
+  const events=new EventTarget();Object.assign(events,{setInterval:vi.fn(()=>1),clearInterval:vi.fn(),setTimeout:vi.fn(()=>1),clearTimeout:vi.fn()});vi.stubGlobal("window",events);
   const opened=vi.fn();events.addEventListener(COUNTRY_CONTEXT_GAPS_OPEN,opened);await mount(OverviewPage);
   const trigger=countryCard().findByProps({"aria-label":"Open country context gaps: 2 unresolved"});await act(async()=>trigger.props.onClick());
   expect(opened.mock.calls[0][0].detail).toEqual(makeup);
