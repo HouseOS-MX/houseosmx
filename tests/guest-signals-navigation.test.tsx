@@ -1,7 +1,7 @@
 import React,{createElement,isValidElement,type ReactNode} from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
-const mocks=vi.hoisted(()=>({overview:vi.fn(),id:'synthetic-reader'}));
+const mocks=vi.hoisted(()=>({overview:vi.fn(),id:'synthetic-reader',corrected:false}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:mocks.id}})}));
 vi.mock('@/server/three-s-read',()=>({getThreeSOverview:mocks.overview}));
 vi.mock('next/link',()=>({default:({children,...props}:any)=>createElement('a',props,children)}));
@@ -13,13 +13,13 @@ const actor={actorName:'Synthetic Owner',actorRole:'Owner',actorUserId:'syntheti
 const detail=(index:number)=>({
  signal:{id:ids[index],title:titles[index],status:'WATCHING',severity:'ATTENTION',domain:'GUEST_EXPERIENCE',signal_type:'ANOMALY',polarity:'RISK',standard_id:'synthetic-standard-'+index,metrics_json:{manual:{revision:1,sourceId:'synthetic-source-'+index,createdAt:'2026-10-01T12:00:00Z',createdBy:actor,responsibleFunction:index?'Operations / Activities':'Front Desk / Operations',nextAction:'Investigate the synthetic report without presuming misconduct.',followUpDate:null}}},
  standard:{title:index?'Activity Value & Pricing Transparency':'Human welcome',standard_key:'synthetic-standard-'+index},
- source:{id:'synthetic-source-'+index,occurred_at:'2026-10-01T12:00:00Z',payload_json:{actor,source:{platform:'Isolated test fixture',text:'Synthetic retained source '+index,score:null,stayMonth:null,publicationDate:null,url:null}}},
+ source:{id:'synthetic-source-'+index,occurred_at:'2026-10-01T12:00:00Z',payload_json:{actor,source:{platform:'Isolated test fixture',text:'Synthetic retained source '+index,score:null,stayMonth:null,publicationDate:null,url:null}},...(mocks.corrected&&index===1?{effectiveMetadata:{stayMonth:'2026-10',correction:{id:'synthetic-correction',occurredAt:'2026-10-27T12:00:00Z',executor:'Synthetic authenticated administrator',authorizedBy:'HOUSE OS CONTROL',command:'A-GUEST-SIGNALS-02-CORRECT-RELEASE',reason:'Verified omission during initial manual registration.',evidenceReference:'Synthetic retained review evidence'}}}:{})},
  evidenceExcerpt:'Synthetic retained source '+index,history:[{id:'synthetic-audit-'+index,occurred_at:'2026-10-01T12:00:00Z',payload_json:{actor,toStatus:'WATCHING',note:'Synthetic audit '+index}}],historyPage:0,historyHasMore:false,
 });
 let view:ReactTestRenderer|undefined;
 const read=(node:any):string=>typeof node==='string'?node:(node?.children??[]).map(read).join('');
 beforeEach(()=>{
- mocks.id='synthetic-reader';vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+ mocks.id='synthetic-reader';mocks.corrected=false;vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
  mocks.overview.mockResolvedValue({signals:[],standards:[],signalRequirements:[]});
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
   const id=new URL(url,'http://local.invalid').searchParams.get('id'),index=ids.indexOf(id||'');
@@ -33,6 +33,14 @@ function manualProps(node:ReactNode):any[]{
  return [...(node.type===ManualSignals?[node.props]:[]),...manualProps(node.props.children)];
 }
 describe('individual existing Signal detail navigation',()=>{
+ it.each(['synthetic-owner','synthetic-independent-manager'])('shows the audited effective month and inspectable original evidence after refresh for %s',async identity=>{
+  mocks.id=identity;mocks.corrected=true;
+  for(let refresh=0;refresh<2;refresh++){
+   await act(async()=>{view=create(createElement<{initialSignalId?:string}>(ManualSignals,{initialSignalId:ids[1]}));});
+   const text=read(view!.toJSON());expect(text).toContain('Guest stay: October 2026 — metadata corrected');expect(text).toContain('Metadata correction provenance');expect(text).toContain('Original recorded month: Unknown');expect(text).toContain('synthetic-correction');expect(text).toContain('guest stay Unknown');expect(text).toContain('Synthetic retained source 1');
+   await act(async()=>view!.unmount());view=undefined;
+  }
+ });
  it.each([0,1])('passes query identity %s through the real Signals page in success and source-unavailable states',async index=>{
   const query=Promise.resolve({signal:ids[index]});
   expect(manualProps(await SignalsPage({searchParams:query}))).toEqual([{initialSignalId:ids[index]}]);

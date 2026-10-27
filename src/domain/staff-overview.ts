@@ -1,0 +1,38 @@
+import type {AccessProfile,Permission} from '@/config/access/permissions';
+import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
+import type {OverviewHouseConditionResult,OverviewRequirementSummary} from './overview-house-condition';
+import type {WorldGuestMapSummary} from '@/components/WorldGuestMap';
+import type {GuestReputationPulse,GuestSignalsPulse} from './guest-experience-pulse';
+import type {RoomMapRow} from './overview-room-map';
+import type {HouseControlInput} from './house-control';
+
+export const STAFF_OVERVIEW_PROPERTY='8335835769864192';
+export const STAFF_OVERVIEW_PATH='/operations/staff-overview';
+export const isStaffOverviewPath=(path:string)=>path===STAFF_OVERVIEW_PATH||path.startsWith(STAFF_OVERVIEW_PATH+'/');
+export type StaffSourceState='CURRENT'|'LAST_CONFIRMED'|'UNAVAILABLE'|'RESTRICTED';
+export type StaffSection<T>={state:StaffSourceState;asOf:string|null;source:string;data:T|null};
+export type OperatingPicture={date:string;occupancyPct:number|null;occupiedUnits:number|null;guests:number|null;arrivals:number|null;departures:number|null};
+export type StaffProgramming={id:string;type:'ACTIVITY'|'EVENT';title:string;start:string;end:string;location:string;owner:string;readiness:string};
+export type StaffCoverage={scope:'PROPERTY'|'DEPARTMENT'|'OWN';shifts:Array<{id:string;personId:string|null;person:string;function:string;position:string;start:string;end:string;endDate?:string;active:boolean}>};
+export type StaffOverview={
+ ok:true;propertyId:string;operatingDate:string;operatingDateConfirmed:boolean;asOf:string;weatherAllowed:boolean;
+ condition:StaffSection<OverviewHouseConditionResult&{controls?:HouseControlInput;tone?:'CLEAR'|'WATCH'|'CRITICAL'|'INCOMPLETE';signalCount?:number}>;
+ context:StaffSection<{turnovers:number|null;awaitingVerification:number|null;birthdays:number|null}>;
+ programming:StaffSection<StaffProgramming[]>;coverage:StaffSection<StaffCoverage>;
+ countries:StaffSection<WorldGuestMapSummary>;map:StaffSection<RoomMapRow[]>;
+ rooftop?:StaffSection<Array<{id:string;name:string;status:string;note:string}>>;
+ today:StaffSection<OperatingPicture>;yesterday:StaffSection<OperatingPicture>;
+ experience:StaffSection<{reputation:Pick<GuestReputationPulse,'hostelworld'|'reviewCountChange'>|null;signals:GuestSignalsPulse['signals']|null}>;
+ priorities:StaffSection<OverviewRequirementSummary>;
+};
+/** Page admission never implies a card's existing source capability. */
+export function staffOverviewAccess(profile:AccessProfile|null){
+ const any=(...permissions:Permission[])=>Boolean(profile&&hasPropertyAccess(profile,STAFF_OVERVIEW_PROPERTY)&&permissions.some(p=>hasPermission(profile,p)));
+ return {page:any('STAFF_OVERVIEW_VIEW'),condition:any('HOUSE_STATE_VIEW'),weather:any('TODAY_CONTEXT_VIEW'),
+  pms:any('HOUSE_OVERVIEW_VIEW','FRONT_DESK_VIEW','LIVING_HOUSE_VIEW','HOUSEKEEPING_VIEW'),
+  picture:any('HOUSE_OVERVIEW_VIEW'),turnover:any('TURNOVER_VIEW','HOUSEKEEPING_VIEW'),
+  programming:any('EVENTS_VIEW','TOOLS_CALENDAR'),coverage:any('HOUSE_COVERAGE_VIEW'),
+  schedule:any('TOOLS','TOOLS_SCHEDULE','SCHEDULE_PROPERTY_VIEW','SCHEDULE_DEPARTMENT_VIEW','SCHEDULE_OWN_VIEW'),
+  countries:any('GUEST_VIEW'),birthdays:any('GUEST_VIEW')&&any('GUEST_MOMENTS_VIEW'),map:any('HOUSE_MAP_VIEW'),
+  experience:any('HOUSE_OVERVIEW_VIEW'),priorities:any('OPERATIONS_VIEW')};
+}

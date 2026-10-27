@@ -11,8 +11,9 @@ import {canonicalNationality} from "./helpers/nationality-report-fixture";
 import {resolveNationalityRow,resolveResidenceCountryRow,summarizeGuestCountriesRepresented} from "@/server/cloudbeds-nationalities";
 import {emptyOverviewSource} from "@/domain/overview-source-result";
 
-const mocks=vi.hoisted(()=>({guestData:null as any,brief:null as any,financialData:null as any,guestPageAuthorized:false}));
-vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:mocks.guestPageAuthorized?{id:"country-reader",permissions:["GUEST_VIEW"],properties:"ALL"}:null,verification:"AUTHENTICATED",user:{id:"country-reader"}})}));
+const mocks=vi.hoisted(()=>({guestData:null as any,brief:null as any,financialData:null as any,guestPageAuthorized:false,briefAuthorized:false}));
+// Retain the released Owner layout fixture and D's explicitly authorized Brief reader.
+vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:mocks.guestPageAuthorized||mocks.briefAuthorized?{id:"country-reader",permissions:mocks.briefAuthorized?["GUEST_VIEW","DAILY_BRIEFING"]:["GUEST_VIEW"],properties:"ALL"}:{id:"owner-reader",permissions:"ALL",properties:"ALL"},verification:"AUTHENTICATED",user:{id:mocks.guestPageAuthorized||mocks.briefAuthorized?"country-reader":"owner-reader",role:mocks.guestPageAuthorized||mocks.briefAuthorized?"Reception":"Owner",active:true}})}));
 vi.mock("@/components/HouseRuntime",()=>({useHouseRuntime:()=>({state:{operatingDate:"2026-10-01",exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}},addAudit:vi.fn()})}));
 vi.mock("@/components/ToolsRuntime",()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[],scheduleStatus:"DRAFT"}})}));
 vi.mock("@/lib/use-overview-source",()=>({OVERVIEW_OPERATIONAL_REFRESH_MS:60000,OVERVIEW_FINANCIAL_REFRESH_MS:600000,useOverviewSource:()=>({value:null,state:"UNAVAILABLE",latestAttempt:null})}));
@@ -37,9 +38,9 @@ const mount=async(component:React.ElementType)=>{await act(async()=>{view=create
 const countryCard=()=>view!.root.findAllByType("section").find(section=>section.findAllByType("h3").some(heading=>text(heading)==="House makeup · countries represented"))!;
 
 beforeEach(()=>{
- mocks.financialData=null;mocks.guestPageAuthorized=false;
+ mocks.financialData=null;mocks.guestPageAuthorized=false;mocks.briefAuthorized=false;
  vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
- vi.stubGlobal("window",{setInterval:vi.fn(()=>1),clearInterval:vi.fn()});
+ vi.stubGlobal("window",{setInterval:vi.fn(()=>1),clearInterval:vi.fn(),setTimeout:vi.fn(()=>1),clearTimeout:vi.fn(),addEventListener:vi.fn(),removeEventListener:vi.fn()});
  vi.stubGlobal("setInterval",vi.fn(()=>1));vi.stubGlobal("clearInterval",vi.fn());
  mocks.guestData={ok:true,date:"2026-10-01",birthdays:[],upcomingBirthdays:[],birthdayHorizonDays:7,birthdayHorizonEnd:"2026-10-07",guests:[],returningGuests:[],guestCountriesRepresented:makeup,nationalities:{countries:[{code:"JP",name:"Japan",count:100}],representedGuests:100,unknownGuests:0,totalGuests:100},residenceCountries:{representedGuests:200},guestDataCoverage:{dobUnknown:3,nationalityUnresolved:99,residenceCountryUnknown:98}};
  mocks.brief={version:1,date:"2026-10-01",briefTime:"07:00",generatedAt:"2026-10-01T13:00:00Z",sourceSnapshotGeneratedAt:"2026-10-01T13:00:00Z",data:{today:null,turnover:null,guests:mocks.guestData,guestMoments:{},programming:[],coverage:[],exceptions:[]}};
@@ -70,7 +71,7 @@ describe("One operational country context",()=>{
   expect(text(sections[sections.indexOf(map)+1])).toContain("Bed Revenue Pulse");
  });
  it("opens country gaps from the Overview count and adopts the confirmed modal country population",async()=>{
-  const events=new EventTarget();Object.assign(events,{setInterval:vi.fn(()=>1),clearInterval:vi.fn()});vi.stubGlobal("window",events);
+  const events=new EventTarget();Object.assign(events,{setInterval:vi.fn(()=>1),clearInterval:vi.fn(),setTimeout:vi.fn(()=>1),clearTimeout:vi.fn()});vi.stubGlobal("window",events);
   const opened=vi.fn();events.addEventListener(COUNTRY_CONTEXT_GAPS_OPEN,opened);await mount(OverviewPage);
   const trigger=countryCard().findByProps({"aria-label":"Open country context gaps: 2 unresolved"});await act(async()=>trigger.props.onClick());
   expect(opened.mock.calls[0][0].detail).toEqual(makeup);
@@ -127,12 +128,14 @@ describe("One operational country context",()=>{
   expect(output).not.toMatch(/explicit nationality|residence country|Japan/);
  });
  it("uses the same frozen country projection in the Daily Brief and retains DOB gaps",async()=>{
+  mocks.briefAuthorized=true;
   const output=await mount(DailyBriefNarrative);
   expect(output).toContain("House makeup: 9 / 11 guests represented · 8 countries · 2 unresolved.");
   expect(output).toContain("3 dates of birth are still missing");
   expect(output).not.toMatch(/Nationality data quality|nationalities|residence countr|explicit nationality|Japan/);
  });
  it("shows unavailable for an older brief without country context instead of inventing a separate population",async()=>{
+  mocks.briefAuthorized=true;
   delete mocks.brief.data.guests.guestCountriesRepresented;
   const output=await mount(DailyBriefNarrative);
   expect(output).toContain("country context was unavailable in the published morning picture");
