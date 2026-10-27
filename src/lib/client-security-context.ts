@@ -54,4 +54,3 @@ export function isAuthorizationFailure(error:unknown){return error instanceof So
 export function rejectCurrentAuthorization(captured:ClientSecuritySnapshot){
  if(isClientSecurityCurrent(captured)&&(snapshot.phase==='VERIFIED'||snapshot.phase==='PAUSED'))pauseClientSecurity('authorization denied',true);
 }
-

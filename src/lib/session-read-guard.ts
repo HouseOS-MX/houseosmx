@@ -16,4 +16,3 @@ export function sessionReadGuard(original:typeof fetch,origin:string):typeof fet
   return response;
  };
 }
-
