@@ -3,6 +3,7 @@
 import {createPortal} from "react-dom";
 import {useEffect,useMemo,useState} from "react";
 import {usePathname} from "next/navigation";
+import type {ToolsState} from "@/domain/tools";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
 import {loadRetainedOverviewGuests,loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS} from "@/lib/overview-guest-intelligence-client";
 
@@ -82,14 +83,19 @@ export function TomorrowLookAheadBridge(){
  },[pathname]);
 
  const baseDate=guestIntel?.date||mexicoCityDate();
+ if(pathname!=="/operations/overview"||!host)return null;
+ return createPortal(<TomorrowLookAhead tools={state} baseDate={baseDate} guestIntel={guestIntel} guestFailed={guestFailed}/>,host);
+}
+
+/** Same look-ahead presentation, supplied by the existing screen-owned sources. */
+export function TomorrowLookAhead({tools,baseDate,guestIntel,guestFailed}:{tools:ToolsState;baseDate:string;guestIntel:GuestIntel|null;guestFailed:boolean}){
  const tomorrowDate=addDays(baseDate,1);
- const tomorrowItems=useMemo(()=>state.calendarEvents.filter(item=>item.date===tomorrowDate&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start)),[state.calendarEvents,tomorrowDate]);
+ const tomorrowItems=useMemo(()=>tools.calendarEvents.filter(item=>item.date===tomorrowDate&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start)),[tools.calendarEvents,tomorrowDate]);
  const tomorrowBirthdays=(guestIntel?.upcomingBirthdays??[]).filter(guest=>dateOnly(guest.birthdayDate)===tomorrowDate);
 
- if(pathname!=="/operations/overview"||!host)return null;
  const hasAnything=tomorrowItems.length>0||tomorrowBirthdays.length>0;
 
- return createPortal(<section data-houseos-tomorrow-lookahead="true" style={{marginTop:16,paddingTop:12,borderTop:"1px solid rgba(23,23,21,.28)"}}>
+ return (<section data-houseos-tomorrow-lookahead="true" style={{marginTop:16,paddingTop:12,borderTop:"1px solid rgba(23,23,21,.28)"}}>
   <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:10,marginBottom:8}}>
    <strong style={{font:"8px var(--mono)",letterSpacing:".08em",textTransform:"uppercase"}}>Tomorrow · look ahead</strong>
    <span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.72}}>{tomorrowDate.slice(5)}</span>
@@ -105,5 +111,5 @@ export function TomorrowLookAheadBridge(){
    </div>})}
    {tomorrowItems.length+tomorrowBirthdays.length>6&&<small style={{font:"7px var(--mono)",opacity:.72}}>+{tomorrowItems.length+tomorrowBirthdays.length-6} more tomorrow</small>}
   </div>:<p style={{margin:0,fontSize:8,lineHeight:1.45,opacity:.72}}>{!Array.isArray(guestIntel?.upcomingBirthdays)?`No published activity/event tomorrow · birthday feed ${guestFailed?"unavailable":"refreshing"}`:guestIntel?.retained||guestFailed?"No published activity/event tomorrow · last-confirmed birthday snapshot has no stay tomorrow":"No published activity/event or birthday stay tomorrow."}</p>}
- </section>,host);
+ </section>);
 }

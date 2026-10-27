@@ -1,3 +1,4 @@
+import {frontDeskDailyBrief} from "@/domain/front-desk-daily-brief";
 import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
@@ -25,6 +26,15 @@ export async function GET(request:Request){
  const date=new URL(request.url).searchParams.get("date")||"";
  if(!DATE.test(date))return Response.json({ok:false,error:"A valid operating date is required."},{status:400,headers:{"cache-control":"no-store"}});
 
+ // A client query cannot opt a frontline account into the full management payload.
+ const frontDeskView=new URL(request.url).searchParams.get("audience")==="front-desk";
+ if(frontDeskView&&!await userHasPermissionResolved(user,"FRONT_DESK_VIEW"))return permissionDenied("FRONT_DESK_VIEW");
+ const management=["Owner","General Manager","Operations Manager"].includes(user.role);
+ if(frontDeskView||!management){
+  const retained=await readPublishedDailyBrief(date);
+  const guestContext=await userHasPermissionResolved(user,"GUEST_VIEW")&&await userHasPermissionResolved(user,"GUEST_MOMENTS_VIEW");
+  return Response.json({ok:true,brief:retained?frontDeskDailyBrief(retained,guestContext):null,canRepublish:false},{headers:{"cache-control":"no-store"}});
+ }
  let brief=await readPublishedDailyBrief(date);
  if(!brief){
   const today=mexicoOperatingDate();

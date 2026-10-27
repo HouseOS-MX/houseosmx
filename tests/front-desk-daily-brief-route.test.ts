@@ -1,0 +1,22 @@
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+const mocks=vi.hoisted(()=>({user:vi.fn(),permission:vi.fn(),read:vi.fn(),publish:vi.fn(),current:vi.fn()}));
+vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic-session'})})}));
+vi.mock('@/server/house-store',()=>({sessionUser:mocks.user}));
+vi.mock('@/server/access-control',()=>({userHasPermissionResolved:mocks.permission,permissionDenied:(p:string)=>Response.json({ok:false,error:p},{status:403})}));
+vi.mock('@/server/published-daily-house-brief',()=>({readPublishedDailyBrief:mocks.read,publishDailyBrief:mocks.publish,withCurrentDailyBriefExceptions:mocks.current,republishDailyBrief:vi.fn()}));
+import {GET} from '@/app/api/operations/daily-brief/published/route';
+const brief={version:1,date:'2026-10-27',briefTime:'07:00',generatedAt:'2026-10-27T13:00:00Z',sourceSnapshotGeneratedAt:'2026-10-27T12:59:00Z',data:{today:null,turnover:null,guests:null,guestMoments:{},programming:[],coverage:[],exceptions:[{title:'PRIVATE_MANAGEMENT',summary:'PRIVATE_SOURCE'}]}};
+const request=(query='date=2026-10-27&audience=front-desk')=>new Request('https://isolated.example/api/operations/daily-brief/published?'+query);
+beforeEach(()=>{vi.clearAllMocks();vi.useFakeTimers();vi.setSystemTime(new Date('2026-10-27T15:00:00Z'));mocks.user.mockResolvedValue({id:'synthetic',role:'Reception'});mocks.permission.mockResolvedValue(true);mocks.read.mockResolvedValue(brief);mocks.current.mockImplementation(async b=>b);});
+afterEach(()=>vi.useRealTimers());
+describe('Daily Brief server read boundary',()=>{
+ it.each(['Reception','Front Desk Lead','Night Staff'])('provides read-only operational data for %s without invoking a writer',async(role)=>{mocks.user.mockResolvedValue({role});const r=await GET(request()),body=await r.json();expect(r.status).toBe(200);expect(body.brief.audience).toBe('front-desk');expect(body.canRepublish).toBe(false);expect(JSON.stringify(body)).not.toContain('PRIVATE_');expect(mocks.publish).not.toHaveBeenCalled();expect(mocks.current).not.toHaveBeenCalled();});
+ it('does not allow a query omission or alternate audience to retrieve management sources',async()=>{for(const query of ['date=2026-10-27','date=2026-10-27&audience=management']){const body=await(await GET(request(query))).json();expect(body.brief.audience).toBe('front-desk');expect(JSON.stringify(body)).not.toContain('PRIVATE_');}});
+ it('does not publish or seed a missing Front Desk Brief during a read',async()=>{mocks.read.mockResolvedValue(null);const body=await(await GET(request())).json();expect(body.brief).toBeNull();expect(mocks.publish).not.toHaveBeenCalled();});
+ it('keeps existing Owner publication, full read and republish availability unchanged',async()=>{mocks.user.mockResolvedValue({role:'Owner'});const body=await(await GET(request('date=2026-10-27'))).json();expect(body.brief).toEqual(brief);expect(body.canRepublish).toBe(true);expect(mocks.current).toHaveBeenCalledWith(brief);});
+ it('returns the read-only projection even when the Owner explicitly opens the Front Desk view',async()=>{mocks.user.mockResolvedValue({role:'Owner'});const body=await(await GET(request())).json();expect(body.brief.audience).toBe('front-desk');expect(body.canRepublish).toBe(false);});
+ it('denies anonymous requests before canonical access',async()=>{mocks.user.mockResolvedValue(null);expect((await GET(request())).status).toBe(401);expect(mocks.read).not.toHaveBeenCalled();});
+ it('denies revoked permissions or wrong-property resolved access before canonical access',async()=>{mocks.permission.mockResolvedValue(false);expect((await GET(request())).status).toBe(403);expect(mocks.read).not.toHaveBeenCalled();});
+ it('requires existing Front Desk permission for the explicit Front Desk surface',async()=>{mocks.permission.mockImplementation(async(_u,p)=>p!=='FRONT_DESK_VIEW');expect((await GET(request())).status).toBe(403);expect(mocks.read).not.toHaveBeenCalled();});
+ it('rejects missing or malformed dates',async()=>{expect((await GET(request('audience=front-desk'))).status).toBe(400);expect((await GET(request('date=tomorrow&audience=front-desk'))).status).toBe(400);expect(mocks.read).not.toHaveBeenCalled();});
+});
