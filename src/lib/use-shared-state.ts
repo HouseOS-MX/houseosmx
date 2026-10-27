@@ -2,6 +2,7 @@
 import {Dispatch,SetStateAction,useCallback,useEffect,useRef,useState} from "react";
 import {isProviderFailureStatus,ProviderPollGate} from "@/lib/provider-polling";
 import {requestOverviewSource} from "@/lib/use-overview-source";
+import {ClientSecurityChangedError,getClientSecuritySnapshot,isAuthorizationFailure,isClientSecurityCurrent,retireLegacyClientCache,scopedClientCacheKey} from '@/lib/client-security-context';
 
 export type SharedSyncState={status:"LOADING"|"SYNCED"|"SAVING"|"CONFLICT"|"OFFLINE"|"RESTRICTED";revision:number;updatedBy?:string;updatedAt?:string;message?:string;pendingOffline?:boolean};
 type Envelope<T>={scope:string;revision:number;state:T|null;updatedAt:string|null;updatedBy:string|null};
@@ -19,6 +20,8 @@ async function sharedMetadata(scope:string){return requestOverviewSource<Metadat
 const ACTIVE_POLL_MS=10_000;
 
 export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:Options<T>):SharedStateResult<T>{
+  const legacyStorageKey=storageKey;storageKey=scopedClientCacheKey(storageKey);
+  const authority=getClientSecuritySnapshot();
   const [state,setState]=useState<T>(seed);
   const [sync,setSync]=useState<SharedSyncState>({status:"LOADING",revision:0});
   const stateRef=useRef(state);
@@ -43,7 +46,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
 
   useEffect(()=>{stateRef.current=state},[state]);
 
-  const persistLocal=(value:T)=>{try{window.localStorage.setItem(storageKey,JSON.stringify(value));}catch{}};
+  const persistLocal=(value:T)=>{if(!isClientSecurityCurrent(authority)||['PAUSED','SIGNED_OUT'].includes(getClientSecuritySnapshot().phase))return;try{window.localStorage.setItem(storageKey,JSON.stringify(value));}catch{}};
   const clearPending=()=>{try{window.localStorage.removeItem(pendingKey);}catch{}};
   const readPending=()=>{try{const raw=window.localStorage.getItem(pendingKey);return raw?optionsRef.current.normalize(JSON.parse(raw)):null;}catch{return null;}};
 
@@ -58,7 +61,9 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
       if(envelope.state===null||envelope.revision<revisionRef.current)throw new Error("Canonical state missing or older than last known state");
       accepted=acceptedState(envelope,accepted);revisionRef.current=envelope.revision;
       next={status:"SYNCED",revision:envelope.revision,updatedBy:envelope.updatedBy||undefined,updatedAt:envelope.updatedAt||undefined,pendingOffline:false,message:"Changes were not saved: "+error.message+". Showing saved shared state; review and try again."};
-    }catch{}
+    }catch(readError){
+      if(isAuthorizationFailure(readError)||readError instanceof ClientSecurityChangedError){accepted=seed;next={status:'RESTRICTED',revision:0,pendingOffline:false,message:'Access denied. Retained shared data was cleared; the change was not saved.'};}
+    }
     canonicalRef.current=accepted;stateRef.current=accepted;lastRemoteRef.current=JSON.stringify(prepare(accepted));
     dirtyRef.current=false;setState(accepted);persistLocal(accepted);clearPending();setSync(next);
     return accepted;
@@ -68,6 +73,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
     let cancelled=false;
     hydratedRef.current=false;
     (async()=>{
+      retireLegacyClientCache(legacyStorageKey,scope);
       let local=seed;
       try{const raw=window.localStorage.getItem(storageKey);if(raw)local=optionsRef.current.normalize(JSON.parse(raw));}catch{}
       const pending=readPending();
@@ -101,6 +107,11 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
         }
       }catch(error){
         if(cancelled)return;
+        if(isAuthorizationFailure(error)||error instanceof ClientSecurityChangedError||getClientSecuritySnapshot().phase==='SIGNED_OUT'){
+          clearPending();try{window.localStorage.removeItem(storageKey)}catch{}
+          stateRef.current=seed;canonicalRef.current=seed;lastRemoteRef.current=JSON.stringify(prepare(seed));dirtyRef.current=false;setState(seed);
+          setSync({status:'RESTRICTED',revision:0,pendingOffline:false,message:'Access denied. Retained shared data was cleared.'});return;
+        }
         stateRef.current=local;
         setState(local);
         // The cached copy is display-only while canonical storage is unavailable.
@@ -229,6 +240,11 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
         pollGateRef.current.succeeded();
       }catch(error){
         if(!active||mutation!==mutationRef.current)return;
+        if(isAuthorizationFailure(error)||error instanceof ClientSecurityChangedError){
+          clearPending();try{window.localStorage.removeItem(storageKey)}catch{}
+          canonicalRef.current=seed;stateRef.current=seed;lastRemoteRef.current=JSON.stringify(prepare(seed));setState(seed);
+          setSync({status:'RESTRICTED',revision:0,pendingOffline:false,message:'Access denied. Retained shared data was cleared.'});return;
+        }
         if(!(error instanceof SharedReadError)||isProviderFailureStatus(error.status)){pollGateRef.current.providerFailed();degraded();}
       }finally{
         pollGateRef.current.finished();

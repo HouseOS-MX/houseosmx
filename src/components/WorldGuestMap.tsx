@@ -8,7 +8,7 @@ export type WorldGuestMapSummary={
  countries:Array<{code:string|null;name:string;count:number}>;
  representedGuests:number;totalGuests:number;uniqueCountries:number;unknownGuests:number;
 };
-type Props={summary?:WorldGuestMapSummary;retained?:boolean;failed?:boolean;confirmedAt?:string;onViewGaps:()=>void;
+type Props={summary?:WorldGuestMapSummary;retained?:boolean;failed?:boolean;confirmedAt?:string;onViewGaps?:()=>void;
  // Optional wording for explicit partial-population metadata. Overview defaults stay unchanged.
  sourcePresentation?:{state:"CURRENT"|"PARTIAL"|"RETAINED"|"UNAVAILABLE"|"LOADING";label:string;detail:string}};
 const shapes=new Map(countries.map(country=>[country.code,country]));
@@ -147,7 +147,7 @@ export function WorldGuestMap({summary,retained=false,failed=false,confirmedAt,o
    </aside>
   </div>
   <div className={styles.footer}>
-   <div className={styles.gaps}><span><b>{summary?summary.unknownGuests:"—"}</b> unresolved</span><button type="button" disabled={!summary} aria-label={`Open country context gaps: ${summary?.unknownGuests??0} unresolved`} onClick={onViewGaps}>View Gaps <span aria-hidden="true">↗</span></button></div>
+   <div className={styles.gaps}><span><b>{summary?summary.unknownGuests:"—"}</b> unresolved</span>{onViewGaps&&<button type="button" disabled={!summary} aria-label={`Open country context gaps: ${summary?.unknownGuests??0} unresolved`} onClick={onViewGaps}>View Gaps <span aria-hidden="true">↗</span></button>}</div>
    <div className={styles.legend}><span><i/>Guests represented</span><span><i/>Not represented</span></div>
    <div className={styles.freshness}><span className={(sourcePresentation?sourcePresentation.state==="CURRENT":summary&&!failed&&!retained)?styles.liveDot:styles.pendingDot}/><span>{sourcePresentation?.label??source}{summary&&` · ${lastConfirmed??"confirmation time unavailable"}`}<small>{sourcePresentation?.detail??"Cloudbeds \u00b7 existing Guest Intelligence refresh"}</small></span></div>
   </div>
