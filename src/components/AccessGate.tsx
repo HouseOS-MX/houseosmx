@@ -1,8 +1,10 @@
 "use client";
-import {createContext,useContext,useEffect,useRef,useState} from "react";
+import {createContext,useContext,useEffect,useRef,useState,useSyncExternalStore} from "react";
 import type {UiRole} from "@/domain/types";
 import type {AccessProfile} from "@/config/access/permissions";
 import {sessionWriteGuard,type SessionVerification} from '@/lib/session-write-guard';
+import {sessionReadGuard} from '@/lib/session-read-guard';
+import {announceClientSecurityChange,CLIENT_SECURITY_SIGNAL,clearClientSecurity,clientSecurityIdentity,establishClientSecurity,getClientSecuritySnapshot,getServerSecuritySnapshot,pauseClientSecurity,subscribeClientSecurity} from '@/lib/client-security-context';
 
 export type SessionUser={id:string;userCode:string;displayName:string;role:UiRole;active:boolean;createdAt?:string};
 // During verification failure these are retained display/draft snapshots, not fresh authority.
@@ -10,6 +12,7 @@ type AccessContextValue={user:SessionUser;profile:AccessProfile|null;verificatio
 const AccessContext=createContext<AccessContextValue|null>(null);
 export function useAccessSession(){const value=useContext(AccessContext);if(!value)throw new Error("useAccessSession must be used inside AccessGate");return value;}
 export function AccessGate({children}:{children:React.ReactNode}){
+  const security=useSyncExternalStore(subscribeClientSecurity,getClientSecuritySnapshot,getServerSecuritySnapshot);
   const [ready,setReady]=useState(false),[user,setUser]=useState<SessionUser|null>(null),[profile,setProfile]=useState<AccessProfile|null>(null),[needsBootstrap,setNeedsBootstrap]=useState(false);
   const [userCode,setUserCode]=useState(""),[name,setName]=useState(""),[pin,setPin]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const statusInFlight=useRef<Promise<void>|null>(null);
@@ -19,7 +22,7 @@ export function AccessGate({children}:{children:React.ReactNode}){
   const verificationRef=useRef<SessionVerification>('VERIFICATION_UNAVAILABLE');
   const epoch=useRef(0),controller=useRef<AbortController|null>(null),authChanging=useRef(false),signedOut=useRef(false);
   const [logoutFailed,setLogoutFailed]=useState(false);
-  const verify=(next:SessionVerification)=>{verificationRef.current=next;setVerification(next);};
+  const verify=(next:SessionVerification)=>{if(next==='VERIFICATION_UNAVAILABLE')pauseClientSecurity();if(next==='CONFIRMED_UNAUTHENTICATED')clearClientSecurity();verificationRef.current=next;setVerification(next);};
   const invalidateCheck=()=>{epoch.current++;controller.current?.abort();statusInFlight.current=null;};
   const load=()=>{
    if(authChanging.current||signedOut.current)return Promise.resolve();
@@ -39,6 +42,7 @@ export function AccessGate({children}:{children:React.ReactNode}){
      const statusShape=data&&!Array.isArray(data)&&typeof data.authenticated==='boolean'&&typeof data.needsBootstrap==='boolean'&&(data.authenticated?currentUser&&profileShape:data.user===null&&data.profile===null);
      if(response.status!==200||response.redirected||!json||!statusShape)throw new Error('Verification unavailable');
      if(data.authenticated){
+      establishClientSecurity(data.user,data.profile||null);
       sessionEnded.current=false;previouslyAuthenticated.current=true;
       setUser(data.user);setProfile(data.profile||null);setNeedsBootstrap(false);setError('');verify('AUTHENTICATED');
      }else{
@@ -58,37 +62,40 @@ export function AccessGate({children}:{children:React.ReactNode}){
   };
   useEffect(()=>{
    const original=globalThis.fetch;
-   const guarded=sessionWriteGuard(original.bind(globalThis),()=>verificationRef.current,window.location.origin);
+   const guarded=sessionWriteGuard(sessionReadGuard(original.bind(globalThis),window.location.origin),()=>getClientSecuritySnapshot().phase==='PAUSED'?'VERIFICATION_UNAVAILABLE':verificationRef.current,window.location.origin);
    globalThis.fetch=guarded;
    void load();const refresh=()=>{void load()},timer=window.setInterval(refresh,30_000);
    window.addEventListener('focus',refresh);window.addEventListener('pageshow',refresh);
-   return()=>{invalidateCheck();window.clearInterval(timer);window.removeEventListener('focus',refresh);window.removeEventListener('pageshow',refresh);if(globalThis.fetch===guarded)globalThis.fetch=original;};
+   const changed=(event:StorageEvent)=>{if(event.key===CLIENT_SECURITY_SIGNAL){pauseClientSecurity('security context changed in another tab',true);void load();}};
+   window.addEventListener('storage',changed);
+   return()=>{invalidateCheck();window.clearInterval(timer);window.removeEventListener('focus',refresh);window.removeEventListener('pageshow',refresh);window.removeEventListener('storage',changed);if(globalThis.fetch===guarded)globalThis.fetch=original;};
   },[]);
   const submit=async()=>{
    if(pin.length!==4||busy||(!needsBootstrap&&userCode.length!==2))return;
-   setBusy(true);setError('');authChanging.current=true;invalidateCheck();
+   setBusy(true);setError('');authChanging.current=true;invalidateCheck();pauseClientSecurity('authentication transition',true);
    const endpoint=needsBootstrap?'/api/auth/bootstrap':'/api/auth/login',body=needsBootstrap?{displayName:name,pin}:{userCode,pin};
    try{
     const response=await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),data=await response.json();
     if(!response.ok)throw new Error(data.error||'Access denied.');
-    signedOut.current=false;setLogoutFailed(false);setPin('');setUserCode('');authChanging.current=false;await load();
+    signedOut.current=false;setLogoutFailed(false);setPin('');setUserCode('');authChanging.current=false;await load();announceClientSecurityChange();
    }catch(err){setPin('');setError(err instanceof Error?err.message:'Access denied.');}
    finally{authChanging.current=false;setBusy(false);}
   };
   const logout=async()=>{
    if(authChanging.current)return;
-   authChanging.current=true;signedOut.current=true;invalidateCheck();verify('VERIFICATION_UNAVAILABLE');
+   authChanging.current=true;signedOut.current=true;invalidateCheck();clearClientSecurity();verify('VERIFICATION_UNAVAILABLE');
    sessionEnded.current=false;previouslyAuthenticated.current=false;setUser(null);setProfile(null);setPin('');setUserCode('');
    try{
     const response=await fetch('/api/auth/logout',{method:'POST'});if(!response.ok)throw new Error('Sign-out unavailable');
-    setLogoutFailed(false);verify('CONFIRMED_UNAUTHENTICATED');setError('');
+    setLogoutFailed(false);verify('CONFIRMED_UNAUTHENTICATED');setError('');announceClientSecurityChange();
    }catch{setLogoutFailed(true);setError('Sign-out could not be confirmed. Access is locked. Retry sign out.');}
    finally{authChanging.current=false;setReady(true);}
   };
-  const unavailable=verification==='VERIFICATION_UNAVAILABLE';
-  const warning=<section className="session-verification-warning" role="alert" aria-label="Session verification unavailable"><h2>Session verification temporarily unavailable</h2><p>HOUSE OS CONNECTIVITY DEGRADED</p><p>{user?'Your unsaved work is kept in this tab. Work is paused; nothing can be saved until your session is verified.':'Your session could not be verified. Access has not been granted.'} Retrying automatically.</p><button className="btn primary" onClick={()=>void load()}>Retry verification</button>{user&&<button className="btn" onClick={()=>void logout()}>Sign out</button>}</section>;
+  const unavailable=verification==='VERIFICATION_UNAVAILABLE'||security.phase==='PAUSED';
+  const protectedDataCleared=security.phase==='PAUSED'&&security.reason!=='verification unavailable';
+  const warning=<section className="session-verification-warning" role="alert" aria-label="Session verification unavailable"><h2>{protectedDataCleared?"Access must be reverified":"Session verification temporarily unavailable"}</h2><p>{protectedDataCleared?"PROTECTED DATA CLEARED":"HOUSE OS CONNECTIVITY DEGRADED"}</p><p>{protectedDataCleared?'A protected read was denied. Private snapshots and open drafts were cleared. Verify your current access before continuing.':user?'Your unsaved work is kept in this tab. Work is paused; nothing can be saved until your session is verified.':'Your session could not be verified. Access has not been granted.'} Retrying automatically.</p><button className="btn primary" onClick={()=>void load()}>Retry verification</button>{user&&<button className="btn" onClick={()=>void logout()}>Sign out</button>}</section>;
   if(!ready)return null;
-  if(user)return <AccessContext.Provider key={user.id} value={{user,profile,verification,logout}}><div inert={unavailable} aria-hidden={unavailable||undefined} className={unavailable?'session-work-paused':undefined}>{children}</div>{unavailable&&warning}</AccessContext.Provider>;
+  if(user)return <AccessContext.Provider key={clientSecurityIdentity(user,profile)+':'+security.resetVersion} value={{user,profile,verification:unavailable?'VERIFICATION_UNAVAILABLE':verification,logout}}><div inert={unavailable} aria-hidden={unavailable||undefined} className={unavailable?'session-work-paused':undefined}>{children}</div>{unavailable&&warning}</AccessContext.Provider>;
   if(unavailable&&!logoutFailed)return <div className="session-verification-screen">{warning}</div>;
   return <div className="access-gate">
     <section className="access-art" aria-hidden="true"><div className="access-brand"><span className="mark"/>HOUSE OS</div><div className="access-art-title"><h1>HOUSE<br/>OS</h1><p>THE OPERATING SYSTEM FOR THE HOUSE.<br/>LIVE STATE · CLEAR OWNERSHIP · VERIFIED OUTCOMES.</p></div><div className="access-art-foot"><span>APAPACHO · CDMX</span><span>SHARED OPERATIONS</span><span>L3.11</span></div></section>
