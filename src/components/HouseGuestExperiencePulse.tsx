@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import {useId} from "react";
 import {useAccessSession} from "@/components/AccessGate";
 import type {GuestReputationPulse,GuestSignalsPulse} from "@/domain/guest-experience-pulse";
 import type {OverviewSourceAttempt} from "@/domain/overview-source-result";
@@ -37,7 +36,6 @@ export function HouseGuestExperiencePulse(){
 }
 
 function GuestExperiencePulse({scope}:{scope:string}){
-  const noteId=useId();
   const reputation=useOverviewSource<GuestReputationPulse>({key:"overview-guest-reputation",url:"/api/operations/guest-experience-pulse?section=hostelworld",refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,classify:classifyReputation});
   const signals=useOverviewSource<GuestSignalsPulse>({key:`overview-guest-signals:${scope}`,url:"/api/operations/guest-experience-pulse?section=signals",refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,classify:classifySignals});
   const snapshot=reputation.value?.hostelworld;
@@ -55,25 +53,24 @@ function GuestExperiencePulse({scope}:{scope:string}){
   return <div className={styles.pulse} data-guest-experience-pulse="true">
     <div className={styles.head}><span>Guest experience</span><small>reputation state · evidence · signals</small></div>
     <div className={styles.grid}>
-      <Link className={styles.cell} href="/operations/reputation" aria-describedby={noteId} data-guest-kpi="hostelworld">
+      <Link className={styles.cell} href="/operations/reputation" data-guest-kpi="hostelworld">
         <span className={styles.label}>Hostelworld</span>
         <b className={`${styles.value} ${!snapshot?styles.sourceState:""}`}>{snapshot?`${new Intl.NumberFormat("en-US",{minimumFractionDigits:1,maximumFractionDigits:2}).format(snapshot.rating)} / ${snapshot.scale}`:reputationPending?"…":noSnapshot?"NO SNAPSHOT":"SOURCE UNAVAILABLE"}</b>
         <span className={styles.support}>{snapshot?`${snapshot.reviewCount.toLocaleString()} reviews`:reputationPending?"Loading reputation state":noSnapshot?"Reputation unavailable":"Canonical reputation read unavailable"}</span>
         <small className={styles.meta}>{snapshot?<>{reputation.state==="LAST_CONFIRMED"?"LAST CONFIRMED · ":""}{snapshot.sourceStatus} · <time dateTime={snapshot.asOf} title={snapshot.asOf} aria-label={snapshot.asOf}>{shortDate(snapshot.asOf)}</time> →</>:noSnapshot?"NO SNAPSHOT":reputationPending?"Reading source":"SOURCE UNAVAILABLE"}</small>
       </Link>
-      <Link className={styles.cell} href="/operations/reputation" aria-describedby={noteId} aria-label={`Review change ${countLabel}${countAvailable?` net reviews, ${comparison.fromDate} to ${comparison.toDate}, ${reputation.state==="LAST_CONFIRMED"?"LAST CONFIRMED, refresh unavailable":snapshot?.sourceStatus??"UNAVAILABLE"}`:`. ${countMeta}`}`} data-guest-kpi="reviews">
+      <Link className={styles.cell} href="/operations/reputation" aria-label={`Review change ${countLabel}${countAvailable?` net reviews, ${comparison.fromDate} to ${comparison.toDate}, ${reputation.state==="LAST_CONFIRMED"?"LAST CONFIRMED, refresh unavailable":snapshot?.sourceStatus??"UNAVAILABLE"}`:`. ${countMeta}`}`} data-guest-kpi="reviews">
         <span className={styles.label}>Review change</span>
         <b className={`${styles.value} ${countAvailable?"":styles.sourceState}`}>{countLabel}</b>
         <span className={styles.support}>Net reviews</span>
         <small className={styles.meta} title={countAvailable?`${comparison.fromDate} → ${comparison.toDate} · ${snapshot?.sourceStatus??"UNAVAILABLE"}`:undefined}>{countMeta} →</small>
       </Link>
-      <Link className={styles.cell} href="/operations/signals" aria-describedby={noteId} data-guest-kpi="signals">
+      <Link className={styles.cell} href="/operations/signals" data-guest-kpi="signals">
         <span className={styles.label}>Guest signals</span>
         <b className={`${styles.value} ${signalUnavailable?styles.sourceState:""}`}>{signalPending?"…":signalUnavailable?"SOURCE UNAVAILABLE":signal?.active===null||signal?.active===undefined?"SOURCE UNAVAILABLE":String(signal.active)}</b>
         <span className={styles.support}>{signalSupport}</span>
         <small className={styles.meta}>{!signalUnavailable&&signal?.strongest?<>{signal.strongest.severity} · {signal.strongest.status}{detail?.standardLabel?` · ${detail.standardLabel}`:""}</>:signalPending?"Reading source":signalUnavailable?"SOURCE UNAVAILABLE":"CURRENT"} →</small>
       </Link>
     </div>
-    <p className={styles.note} id={noteId}>Review changes are aggregate counts, not individual reviews. Individual review text is not connected; additions and removals are not identified. Recorded signals are not a complaint count and do not represent all guest complaints. Zero recorded signals does not mean zero complaints.</p>
   </div>;
 }
