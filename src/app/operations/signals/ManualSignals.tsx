@@ -10,7 +10,7 @@ const emptyIssue=():SignalIssue=>({title:'',standardId:'',evidence:'',responsibl
 const updateFor=(s:ManualSignal):SignalUpdate=>({signalId:s.id,expectedRevision:s.metrics_json.manual.revision,status:s.status,note:'',actionTaken:'',verificationEvidence:'',verified:false,reason:'',nextAction:s.metrics_json.manual.nextAction,followUpDate:s.metrics_json.manual.followUpDate,responsibleFunction:s.metrics_json.manual.responsibleFunction});
 const statuses=['WATCHING','ACTIVE','RESOLVED','DISMISSED'] as const;
 const when=(v:string)=>new Date(v).toLocaleString();
-export default function ManualSignals(){
+export default function ManualSignals({initialSignalId}:{initialSignalId?:string}){
  const {user}=useAccessSession(),draftIdentity=useRef(user?.id),[serverIdentityChanged,setServerIdentityChanged]=useState(false);
  if(!draftIdentity.current&&user?.id)draftIdentity.current=user.id;
  const [workspace,setWorkspace]=useState<SignalWorkspace|null>(null),[authority,setAuthority]=useState<SignalAuthority>({read:false,create:false,manage:false});
@@ -21,7 +21,7 @@ export default function ManualSignals(){
  const selected=useRef(''),detailRequest=useRef(0),listRequest=useRef(0),drafts=useRef(new Map<string,SignalUpdate>());
  const locked=busy||pending!==null;
  async function list(page=0){const ticket=++listRequest.current;try{const r=await fetch(endpoint+'?page='+page,{cache:'no-store'}),j=await r.json();if(ticket!==listRequest.current)return;if(r.status===403)setReadDenied(true);if(!r.ok||!j.ok)throw Error(j.error||'Signals could not be read.');if(!draftIdentity.current)draftIdentity.current=j.actorUserId;if(j.actorUserId!==draftIdentity.current){setServerIdentityChanged(true);return;}setReadDenied(false);setServerIdentityChanged(false);setWorkspace(j.workspace);setAuthority(j.authority);}catch(e){if(ticket===listRequest.current)setError((e as Error).message+' Any shown records are last confirmed; entries remain on screen.');}}
- useEffect(()=>{void list();return()=>{listRequest.current++;detailRequest.current++;};},[]);
+ useEffect(()=>{let current=true;if(initialSignalId){setDetail(null);setDraft(null);setError('');}void list().then(()=>{if(current&&initialSignalId)void inspect(initialSignalId);});return()=>{current=false;listRequest.current++;detailRequest.current++;};},[initialSignalId]);
  async function inspect(id:string,page=0,reset=true){if(draft)drafts.current.set(draft.signalId,draft);if(reset){setDetail(null);setDraft(null);}selected.current=id;const ticket=++detailRequest.current;try{const r=await fetch(endpoint+'?id='+encodeURIComponent(id)+'&historyPage='+page,{cache:'no-store'}),j=await r.json();if(ticket!==detailRequest.current||selected.current!==id)return;if(!r.ok||!j.ok)throw Error(j.error||'Signal detail unavailable.');if(j.actorUserId!==draftIdentity.current){setServerIdentityChanged(true);return;}setDetail(j.detail);if(reset){setDraft(drafts.current.get(id)||updateFor(j.detail.signal));setConflict(null);}return j.detail as SignalDetail;}catch(e){if(ticket===detailRequest.current)setError((e as Error).message);}}
  function issue(index:number,key:keyof SignalIssue,value:string){setIssues(rows=>rows.map((row,i)=>i===index?{...row,[key]:key==='followUpDate'?(value||null):value}:row));}
  async function save(command:ManualCommand){

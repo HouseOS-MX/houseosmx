@@ -8,4 +8,12 @@
 .meta{margin-top:auto;padding-top:4px;font-size:11px;line-height:1.45;color:var(--color-on-dark-secondary);overflow-wrap:anywhere}
 .cell:hover,.cell:focus-visible{background:rgba(255,255,255,.025)}.cell:focus-visible{outline:2px solid var(--orange);outline-offset:-2px}
 .cell .sourceState{font-size:12px;line-height:1.4;letter-spacing:.02em}
+.signalHeading{display:flex;flex-direction:column;gap:7px;color:inherit;text-decoration:none}
+.signalList{display:flex;flex-direction:column;gap:10px;list-style:none;margin:3px 0 0;padding:0}
+.signalList li+li{border-top:1px solid rgba(255,255,255,.1);padding-top:10px}
+.signalItem{display:flex;flex-direction:column;gap:3px;min-width:0;color:inherit;text-decoration:none}
+.signalItem .meta{margin-top:0;padding-top:0}
+.signalItem>span[aria-hidden]{font-size:11px;color:var(--color-on-dark-secondary)}
+.signalHeading:focus-visible,.signalItem:focus-visible{outline:2px solid var(--orange);outline-offset:3px}
+.signalHeading:hover,.signalItem[href]:hover{text-decoration:underline}
 @container guest-experience (max-width:479px){.head{align-items:flex-start;flex-direction:column;gap:3px}.head small{text-align:left}.grid{grid-template-columns:1fr}.cell+.cell{border-left:0;border-top:1px solid rgba(255,255,255,.1)}}

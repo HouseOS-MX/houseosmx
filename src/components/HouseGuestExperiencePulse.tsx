@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import {useAccessSession} from "@/components/AccessGate";
-import type {GuestReputationPulse,GuestSignalsPulse} from "@/domain/guest-experience-pulse";
+import type {GuestReputationPulse,GuestSignalsPulse,GuestSignalSummary} from "@/domain/guest-experience-pulse";
 import type {OverviewSourceAttempt} from "@/domain/overview-source-result";
 import {OVERVIEW_OPERATIONAL_REFRESH_MS,useOverviewSource} from "@/lib/use-overview-source";
 import styles from "./HouseGuestExperiencePulse.module.css";
@@ -44,7 +44,7 @@ function GuestExperiencePulse({scope}:{scope:string}){
   const signalPending=!signals.latestAttempt;
   const signalUnavailable=signals.state!=="CURRENT"&&!signalPending;
   const signal=signals.value?.signals;
-  const detail=!signalUnavailable&&signal?.strongest&&'standardLabel' in signal.strongest?signal.strongest:null;
+  const items:GuestSignalSummary[]=signalUnavailable?[]:signal?.items??(signal?.strongest?[signal.strongest]:[]);
   const signalSupport=signalUnavailable?"Canonical Guest Experience signals unavailable":signal?.strongest?.title??(signal?"No active Three-S Guest Experience signals recorded":"Reading Signals");
   const comparison=reputation.value?.reviewCountChange;
   const countAvailable=comparison?.state==="AVAILABLE";
@@ -65,12 +65,17 @@ function GuestExperiencePulse({scope}:{scope:string}){
         <span className={styles.support}>Net reviews</span>
         <small className={styles.meta} title={countAvailable?`${comparison.fromDate} → ${comparison.toDate} · ${snapshot?.sourceStatus??"UNAVAILABLE"}`:undefined}>{countMeta} →</small>
       </Link>
-      <Link className={styles.cell} href="/operations/signals" data-guest-kpi="signals">
+      <div className={styles.cell} data-guest-kpi="signals">
+        <Link className={styles.signalHeading} href="/operations/signals">
         <span className={styles.label}>Guest signals</span>
         <b className={`${styles.value} ${signalUnavailable?styles.sourceState:""}`}>{signalPending?"…":signalUnavailable?"SOURCE UNAVAILABLE":signal?.active===null||signal?.active===undefined?"SOURCE UNAVAILABLE":String(signal.active)}</b>
-        <span className={styles.support}>{signalSupport}</span>
-        <small className={styles.meta}>{!signalUnavailable&&signal?.strongest?<>{signal.strongest.severity} · {signal.strongest.status}{detail?.standardLabel?` · ${detail.standardLabel}`:""}</>:signalPending?"Reading source":signalUnavailable?"SOURCE UNAVAILABLE":"CURRENT"} →</small>
-      </Link>
+        {!signalPending&&!signalUnavailable&&signal?.active!==null&&signal?.active!==undefined&&<span className={styles.support}>active {signal.active===1?"signal":"signals"}</span>}
+        </Link>
+        {items.length>0?<ul className={styles.signalList}>{items.map((item,index)=>{
+          const content=<><span className={styles.support}>{item.title}</span><small className={styles.meta}>{item.severity} · {item.status}{item.responsibleFunction?` · ${item.responsibleFunction}`:""}{item.standardLabel?` · ${item.standardLabel}`:""}</small></>;
+          return <li key={item.href??index}>{item.href?<Link className={styles.signalItem} href={item.href}>{content}<span aria-hidden="true">→</span></Link>:<div className={styles.signalItem}>{content}</div>}</li>;
+        })}</ul>:<><span className={styles.support}>{signalSupport}</span><small className={styles.meta}>{signalPending?"Reading source":signalUnavailable?"SOURCE UNAVAILABLE":"CURRENT"}</small></>}
+      </div>
     </div>
   </div>;
 }
