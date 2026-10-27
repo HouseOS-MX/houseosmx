@@ -3,6 +3,7 @@ import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 import {seedRuntime} from '@/simulator/seed';
 const m=vi.hoisted(()=>({state:{} as any,callbacks:[] as Array<()=>void>,fail:false}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-front-desk',role:'Reception'},profile:{id:'synthetic-front-desk',mode:'ROLE',properties:['8335835769864192'],permissions:['FRONT_DESK_VIEW','DAILY_BRIEFING','EVENTS_VIEW']},verification:'AUTHENTICATED'})}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:m.state,addAudit:vi.fn(),transitionTask:vi.fn(),verifyTask:vi.fn(),rejectTask:vi.fn()})}));
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{scheduleAssignments:[],people:[],calendarEvents:[],maintenanceTickets:[],eventPlans:[]}})}));
 vi.mock('@/components/GuestIssueCapture311',()=>({default:()=>null}));
