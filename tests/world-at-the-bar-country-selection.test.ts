@@ -60,10 +60,10 @@ describe('World at the Bar complete current country selection',()=>{
   state=Game.pin(state,'MX');expect(codes(select(state,payload))).toEqual(['MX']);
   expect(state.pinned).toEqual([]);expect(Game.stats(state,now).total).toBe(0);
  });
- it('keeps the complete ribbon country list independent of manual totals',()=>{
+ it('keeps all retained house choices independent of manual totals without repeating them in the ribbon',()=>{
   const countries=rows(80),context=Context.houseContext(snapshot(countries),now),state=Game.blank(now);
-  const text=Context.ribbonFacts(Game.stats(state,now),context).join('\n');
-  for(const row of countries)expect(text).toContain(`${row.name} ${row.count}`);
+  expect(context.countries).toHaveLength(80);
+  expect(context.countries.map((row:any)=>row.code)).toEqual(countries.map((row:any)=>row.code));
   expect(Game.stats(state,now)).toMatchObject({total:0,today:0,monthTotal:0});
  });
 });

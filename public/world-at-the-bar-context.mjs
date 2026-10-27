@@ -13,11 +13,3 @@ export function houseContext(payload,now=new Date()) {
  if(countries.length!==summary.uniqueCountries||countries.reduce((sum,row)=>sum+row.count,0)!==summary.representedGuests)return unavailable;
  return {status:'RETAINED',countries,count:countries.length,snapshot,detail:`Retained snapshot · ${snapshot}. Country context uses nationality, with residence fallback; not drink counts. Visitors welcome.`};
 }
-
-export function ribbonFacts(game,context) {
- const house=context.status==='RETAINED';
- const facts=[`IN-HOUSE GUEST COUNTRIES / ${house?`${context.count} · RETAINED SNAPSHOT`:'UNAVAILABLE'}`,`GAME COUNTRIES REPRESENTED / ${game.countries} · THIS GAME`,`MANUAL DRINKS THIS MONTH / ${game.monthTotal} · THIS BROWSER`];
- if(house)for(let index=0;index<context.countries.length;index+=3)facts.push(`IN-HOUSE GUESTS AT SNAPSHOT / ${context.countries.slice(index,index+3).map(row=>`${row.name} ${row.count}`).join(' · ')}`);
- const leader=game.leaders.map(row=>row.name).join(' / ');
- return [...facts,`GAME COUNTRY LEADING / ${leader||'NO ENTRIES'}`,`MANUAL DRINKS THIS HOUR / ${game.thisHour}`,`TODAY'S MANUAL DRINKS / ${game.today} · THIS BROWSER`,`PEAK HOUR / ${game.peak?`${game.peak.hour} · ${game.peak.count}`:'NO ENTRIES'}`,`LATEST GAME COUNTRY / ${game.latest?.name||'NO ENTRIES'}`];
-}

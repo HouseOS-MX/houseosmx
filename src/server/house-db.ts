@@ -118,13 +118,17 @@ export function saveWorldBarDocument(scope:string,state:unknown,expectedRevision
   db.exec('COMMIT');return {ok:true as const,documents:[document]};
  }catch(error){db.exec('ROLLBACK');throw error;}
 }
-export function readWorldBarEventRows(propertyId:string,input:{id?:string;from?:string;to?:string;after?:string;limit:number}){
+export function readWorldBarEventRows(propertyId:string,input:import('./house-store').WorldBarHistoryQuery){
  const where=['property_id=?',"entity_type='WORLD_AT_BAR'"],args:Array<string|number>=[propertyId];
  if(input.id){where.push('id=?');args.push(input.id);}
  if(input.from){where.push("json_extract(payload_json,'$.effectiveAt')>=?");args.push(input.from);}
  if(input.to){where.push("json_extract(payload_json,'$.effectiveAt')<?");args.push(input.to);}
  if(input.after){where.push('id>?');args.push(input.after);}
- return openDatabase().prepare(`SELECT id,occurred_at,payload_json FROM houseos_operational_events WHERE ${where.join(' AND ')} ORDER BY id ASC LIMIT ?`).all(...args,input.limit).map(r=>({id:String(r.id),occurred_at:String(r.occurred_at),payload_json:JSON.parse(String(r.payload_json)) as Record<string,unknown>}));
+ for(const [value,operator] of [[input.revision,'='],[input.throughRevision,'<='],[input.afterRevision,'>']] as const)if(value!==undefined){where.push(`json_extract(payload_json,'$.revision')${operator}?`);args.push(value);}
+ if(input.occurredFrom){where.push('occurred_at>=?');args.push(input.occurredFrom);}
+ if(input.occurredBefore){where.push('occurred_at<?');args.push(input.occurredBefore);}
+ const order=input.revisionOrder?`json_extract(payload_json,'$.revision') ${input.revisionOrder==='desc'?'DESC':'ASC'},id ASC`:'id ASC';
+ return openDatabase().prepare(`SELECT id,occurred_at,payload_json FROM houseos_operational_events WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ?`).all(...args,input.limit).map(r=>({id:String(r.id),occurred_at:String(r.occurred_at),payload_json:JSON.parse(String(r.payload_json)) as Record<string,unknown>}));
 }
 /** Local equivalent of the existing managed transaction; audit failure rolls back Tools. */
 export function savePublishedCalendarOwner(state:unknown,expectedRevision:number,actor:string,audit:OperationalEvent){

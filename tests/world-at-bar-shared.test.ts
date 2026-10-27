@@ -12,6 +12,7 @@ import {expandPermissionCompatibility} from '@/config/access/permission-compat';
 import {isAllowedSharedScope} from '@/server/shared-state-policy';
 import {GET,POST} from '@/app/api/bar/world-at-bar/route';
 import {GET as activityGET} from '@/app/api/bar/world-at-bar/activity/route';
+import {GET as historyGET} from '@/app/api/bar/world-at-bar/history/route';
 import {worldBarSameOrigin} from '@/server/world-at-bar-access';
 const fixture=vi.hoisted(()=>({token:''}));
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>fixture.token?{value:fixture.token}:undefined})}));
@@ -77,6 +78,12 @@ describe('shared World at the Bar governed persistence',()=>{
 });
 describe('real synthetic sessions and protected routes',()=>{
  const request=(body?:unknown,query='')=>new Request('https://isolated.invalid/api/bar/world-at-bar'+query,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:undefined);
+ it('protects historical aggregates with existing game/property authority and exposes no operator reporting',async()=>{
+  expect((await historyGET(request())).status).toBe(401);fixture.token=tokens[2];expect((await historyGET(request())).status).toBe(403);
+  fixture.token=tokens[0];expect((await historyGET(request(undefined,'?propertyId=another'))).status).toBe(403);
+  const response=await historyGET(request()),body=await response.json();expect(response.status).toBe(200);expect(body.history.basis).toBe('CONFIRMED_MANUAL_ADD_MINUS_UNDO');expect(response.headers.get('cache-control')).toBe('private, no-store');for(const secret of [actorA.name,actorA.id,'actorUserId','actorName','payload_json','operators'])expect(JSON.stringify(body)).not.toContain(secret);
+  fixture.token=tokens[1];expect((await historyGET(request())).status).toBe(200);expect((await activityGET(new Request('https://isolated.invalid/api/bar/world-at-bar/activity?date=2026-10-24'))).status).toBe(200);
+ });
  it('denies signed-out and unauthorized accounts and cross-property requests',async()=>{expect((await GET(request())).status).toBe(401);fixture.token=tokens[2];expect((await GET(request())).status).toBe(403);fixture.token=tokens[0];expect((await GET(request(undefined,'?propertyId=another'))).status).toBe(403);});
  it('permits normal participation, denies operator reporting to Volunteer, and allows manager reporting',async()=>{fixture.token=tokens[0];expect((await GET(request())).status).toBe(200);expect((await activityGET(new Request('https://isolated.invalid/api/bar/world-at-bar/activity?date=2026-10-24'))).status).toBe(403);fixture.token=tokens[1];expect((await activityGET(new Request('https://isolated.invalid/api/bar/world-at-bar/activity?date=2026-10-24'))).status).toBe(200);});
  it('denies a revoked session on fresh reads and writes',async()=>{const token=tokens[0];Db.destroySession(token);fixture.token=token;expect((await GET(request())).status).toBe(401);expect((await POST(request(command(actorA,'OPEN',null)))).status).toBe(401);});

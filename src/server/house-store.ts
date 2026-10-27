@@ -27,14 +27,22 @@ export async function commitWorldBarDocument(propertyId:string,state:unknown,exp
  if(!remoteConfig()){await initializeLocalWorldBarAudit();return sqlite.saveWorldBarDocument(scope,state,expectedRevision,audit);}
  return remoteRequest<{ok:boolean;documents?:SharedDocument[]}>('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:[{scope,state,expectedRevision}],p_events:[audit],p_updated_by:audit.actor})});
 }
-export async function readWorldBarEventRows(propertyId:string,input:{id?:string;from?:string;to?:string;after?:string;limit:number}):Promise<WorldBarEventRow[]>{
+export type WorldBarHistoryQuery={id?:string;from?:string;to?:string;after?:string;limit:number;revision?:number;throughRevision?:number;afterRevision?:number;occurredFrom?:string;occurredBefore?:string;revisionOrder?:'asc'|'desc'};
+export async function readWorldBarEventRows(propertyId:string,input:WorldBarHistoryQuery):Promise<WorldBarEventRow[]>{
  if(!Number.isSafeInteger(input.limit)||input.limit<1||input.limit>1000)throw new Error('Invalid game history bound');
+ for(const n of [input.revision,input.throughRevision,input.afterRevision])if(n!==undefined&&(!Number.isSafeInteger(n)||n<0))throw new Error('Invalid game history revision');
  if(!remoteConfig()){await initializeLocalWorldBarAudit();return sqlite.readWorldBarEventRows(propertyId,input);}
  const q=new URLSearchParams({select:'id,occurred_at,payload_json',property_id:`eq.${propertyId}`,entity_type:'eq.WORLD_AT_BAR',order:'id.asc',limit:String(input.limit)});
  if(input.id)q.set('id',`eq.${input.id}`);
  if(input.after)q.set('id',`gt.${input.after}`);
  if(input.from)q.append('payload_json->>effectiveAt',`gte.${input.from}`);
  if(input.to)q.append('payload_json->>effectiveAt',`lt.${input.to}`);
+ if(input.revision!==undefined)q.append('payload_json->revision',`eq.${input.revision}`);
+ if(input.throughRevision!==undefined)q.append('payload_json->revision',`lte.${input.throughRevision}`);
+ if(input.afterRevision!==undefined)q.append('payload_json->revision',`gt.${input.afterRevision}`);
+ if(input.occurredFrom)q.append('occurred_at',`gte.${input.occurredFrom}`);
+ if(input.occurredBefore)q.append('occurred_at',`lt.${input.occurredBefore}`);
+ if(input.revisionOrder)q.set('order',`payload_json->revision.${input.revisionOrder},id.asc`);
  return remoteRequest<WorldBarEventRow[]>(`houseos_operational_events?${q}`);
 }
 export type SharedDocumentMetadata=Omit<SharedDocument,"state">;

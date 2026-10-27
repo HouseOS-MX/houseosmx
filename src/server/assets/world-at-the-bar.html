@@ -41,7 +41,7 @@ body{height:100dvh;overflow:hidden;display:flow-root}.shell{height:calc(100dvh -
 <body>
 <main class="shell">
 <header><div class="brand"><div class="crumb mono">APAPACHO</div><h1>DRINKING LEADERBOARD</h1><div class="sub">Which country is drinking the most tonight?</div></div><div class="device"><b id="saveStatus">Connecting to House OS</b><button id="openControls" class="control" type="button" aria-haspopup="dialog">Controls</button><button id="openCountries" class="control" type="button" aria-haspopup="dialog">Find country</button></div></header>
-<div class="ribbon" aria-label="Retained guest context and manual game statistics"><div id="ribbonTrack" class="ribbon-track"></div></div>
+<div class="ribbon" aria-label="Historical confirmed manual game entries, not consumption, sales or nationality evidence"><div id="ribbonTrack" class="ribbon-track"></div></div>
 <div id="playArea" class="play-area"><section id="gameInformation" class="game-information" aria-label="Game information"><div class="secondary game-metrics"><div class="metric"><span class="label">Avg drinks / hour</span><b class="value" id="pace">—</b><small class="meta">Today · 00:00 CDMX</small></div><div class="metric"><span class="label">Countries drinking</span><b class="value" id="countryCount">—</b><small class="meta">Current game</small></div></div><div class="panel"><div class="panel-title"><h2>Continent standings</h2><span class="label">Current game</span></div><div id="continents"></div></div></section><section class="board country-board" aria-label="Country leaderboard and drink input"><div class="panel-title"><h2>Country leaderboard · tap +1</h2><button id="orderCountries" class="control" type="button">Order by rank</button></div><div id="countries" class="country-grid" role="group" aria-label="Country leaderboard · tap to record one drink"></div><div class="quick-pages"><button id="previousCountries" class="control" type="button" aria-label="Previous country page">← Back</button><span id="countryPage" class="label" aria-live="polite"></span><button id="nextCountries" class="control" type="button" aria-label="Next country page">Next →</button></div></section></div>
 <div class="save-strip" hidden><div id="message" class="message" role="status" aria-live="polite" aria-atomic="true">Shared game unconfirmed. Recording is paused.</div></div>
 <dialog id="operatorControls" aria-labelledby="controlsHeading"><div class="dialog-head"><h2 id="controlsHeading">Game controls</h2><button id="closeControls" class="control" type="button">Close</button></div><b class="label" data-save-copy></b><div class="message" data-message-copy role="status" aria-live="polite"></div><div class="actions"><button id="undo" class="control" type="button" aria-label="Undo my last entry" disabled>↶ Undo</button><button id="newGame" class="control" type="button">New Game</button><button id="openDetails" class="control" type="button">Details</button><button id="retrySave" class="control" hidden>Retry same action</button><button id="discardIntent" class="control" hidden>Discard pending intent / refresh</button></div><div class="notice">Manual game counts—not sales or verified nationality evidence. Saved centrally in House OS. Participation is optional. <strong id="recordingIdentity">Verifying recording account…</strong> Signed-in recording activity appears in the management report; shared logins identify the account, not the physical operator.</div>
@@ -64,7 +64,8 @@ body{height:100dvh;overflow:hidden;display:flow-root}.shell{height:calc(100dvh -
 import * as Game from '/world-at-the-bar-game.mjs';
 import * as Shared from '/world-at-the-bar-shared.mjs';
 import {leaderboardLayout,countryPage,stableCountryOrder,saveNotice,availableCountryCodes} from '/world-at-the-bar-layout.mjs';
-import {houseContext,ribbonFacts} from '/world-at-the-bar-context.mjs';
+import {houseContext} from '/world-at-the-bar-context.mjs';
+import {ribbonFacts,createHistoryFeed} from '/world-at-the-bar-history.mjs';
 const $=id=>document.getElementById(id);
 const el=(tag,text,className)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=String(text);if(className)node.className=className;return node};
 const flag=row=>{const code=Game.country(row.code)?.code;if(!code)return el('span','🌐','flag');const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),use=document.createElementNS('http://www.w3.org/2000/svg','use');svg.setAttribute('viewBox','0 0 640 480');svg.setAttribute('width','24');svg.setAttribute('height','18');svg.setAttribute('class','flag');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');use.setAttribute('href',`/world-at-the-bar-flags.svg#${code.toLowerCase()}`);svg.append(use);return svg};
@@ -72,6 +73,8 @@ let storage;try{storage=window.localStorage}catch{}
 let intents;try{intents=window.sessionStorage}catch{}
 let state=Shared.preferences(storage),snapshot=null,view={status:'loading',busy:false,pending:null},house=[],houseRetained=false,housePayload=null,houseLoading=false,houseFailed=false,houseKey='',ribbonKey='';
 let boardPage=0,boardOrder=[],boardGame='',lastSaveError='';
+let history=null;
+const historyFeed=createHistoryFeed({onChange:value=>{history=value;renderStats()}});
 const message=(text,error=false)=>{for(const node of [$('message'),...document.querySelectorAll('[data-message-copy]')]){node.textContent=text;node.classList.toggle('error',error);if(node.hasAttribute('data-message-copy'))node.hidden=!error}$('message').parentElement.hidden=!error;};
 const game=Shared.createSharedGame({intents,onChange:next=>{view=next;snapshot=next.snapshot;render();}});
 function preference(next,feedback){try{Shared.savePreferences(storage,next);state=next;render();message(feedback);}catch{message('Could not save this device preference. No drink was recorded.',true);}}
@@ -96,12 +99,17 @@ function renderStats(){
  $('houseSnapshot').textContent=houseLoading?'Reading retained House OS snapshot; no provider refresh.':`${houseFailed?'Snapshot update failed. ':''}${context.detail}`;
  $('contextNote').textContent=context.detail;
  if(houseKey!==nextHouseKey){houseKey=nextHouseKey;if(state)renderCountries()}
+ renderRibbon();
  if(!snapshot)return;
  const value=Shared.stats(snapshot),leader=value.leaders.slice(0,2).map(row=>row.name).join(' + ')+(value.leaders.length>2?` +${value.leaders.length-2} tied`:''),latest=value.latest;
  for(const [id,text] of Object.entries({runningTotal:value.total,total:value.total,countryCount:value.countries,leader:leader||'—',leaderCount:value.leaders.length?`${value.leaders[0].count} entries${value.leaders.length>1?' · tied':''}`:'No entries yet',latest:latest?`${latest.flag} ${latest.name}`:'—',todayTotal:value.today,todayDate:`${value.date} · CDMX`,thisHour:value.thisHour,hourLabel:`${value.hour}–${String((Number(value.hour.slice(0,2))+1)%24).padStart(2,'0')}:00 CDMX`,pace:value.pace===null?'—':value.pace.toFixed(1),peakHour:value.peak?.hour||'—',peakCount:value.peak?`${value.peak.count} entries · earliest hour wins a tie`:'No entries today',monthTotal:value.monthTotal,monthCountries:value.monthCountries,monthDate:`${value.month} · shared House OS`,archiveCount:`${value.archiveCount} archived game${value.archiveCount===1?'':'s'}`}))$(id).textContent=text;
   $('legacyNote').hidden=!value.legacyTotal;$('legacyNote').textContent=`Includes ${value.legacyTotal} preserved, undated v3 country assignments. These are excluded from Today and This month.`;
- const facts=ribbonFacts(value,context).map(text=>text.replaceAll('THIS BROWSER','SHARED HOUSE OS'));
- if(ribbonKey!==facts.join('|')){ribbonKey=facts.join('|');const first=facts.map(text=>el('span',text,'ribbon-item')),repeat=facts.map(text=>{const node=el('span',text,'ribbon-item');node.setAttribute('aria-hidden','true');return node});$('ribbonTrack').replaceChildren(...first,...repeat);$('ribbonTrack').style.animationDuration=`${Math.max(48,$('ribbonTrack').scrollWidth/120)}s`}
+}
+function renderRibbon(){
+ const facts=ribbonFacts(history);
+ $('ribbonTrack').title=history?`Confirmed manual entries · as of ${history.asOf} · best day uses seven completed CDMX days`:'Retained historical evidence unavailable';
+ const item=text=>{const node=el('span',undefined,'ribbon-item');for(const part of text.split(/([\u{1F1E6}-\u{1F1FF}]{2})/u)){const row=Game.DIRECTORY.find(row=>row.flag===part);if(row){const mark=flag(row);mark.setAttribute('width','16');mark.setAttribute('height','12');mark.style.verticalAlign='-2px';node.append(mark)}else node.append(document.createTextNode(part))}return node};
+ if(ribbonKey!==facts.join('|')){ribbonKey=facts.join('|');const first=facts.map(item),repeat=facts.map(text=>{const node=item(text);node.setAttribute('aria-hidden','true');return node});$('ribbonTrack').replaceChildren(...first,...repeat);$('ribbonTrack').style.animationDuration=`${Math.max(48,$('ribbonTrack').scrollWidth/120)}s`}
 }
 function render(){
  const unavailable=!snapshot;document.body.classList.toggle('pending',Boolean(view.pending));
@@ -146,8 +154,8 @@ $('pickerRetry').addEventListener('click',()=>void game.retry());
 $('discardIntent').addEventListener('click',()=>void game.discard());
 $('pickerDiscard').addEventListener('click',()=>void game.discard());
 $('pauseMotion').addEventListener('change',event=>preference({...state,pauseMotion:event.target.checked},'Motion preference saved on this browser.'));
-window.addEventListener('focus',()=>void game.refresh());document.addEventListener('visibilitychange',()=>{if(!document.hidden)void game.refresh()});setInterval(()=>{renderStats();if(!document.hidden)void game.refresh()},15000);
-render();void game.open();
+window.addEventListener('focus',()=>{void game.refresh();void historyFeed.refresh()});document.addEventListener('visibilitychange',()=>{if(!document.hidden){void game.refresh();void historyFeed.refresh()}});setInterval(()=>{renderStats();if(!document.hidden){void game.refresh();void historyFeed.refresh()}},15000);
+render();void game.open();void historyFeed.refresh();
 // One aggregate-only read on opening, or an explicit bounded update. No provider refresh or polling.
 async function loadHouseContext(){
  if(houseLoading)return;houseLoading=true;houseFailed=false;$('refreshHouse').disabled=true;renderStats();

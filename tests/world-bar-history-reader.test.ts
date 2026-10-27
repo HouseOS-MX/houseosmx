@@ -1,0 +1,23 @@
+import {beforeEach,describe,expect,it,vi} from 'vitest';
+import {randomUUID} from 'node:crypto';
+import type {WorldBarHistoryQuery} from '@/server/house-store';
+import {getSharedDocumentRaw} from '@/server/house-store';
+import type {HistoryRow} from '@/domain/world-bar-history';
+const store=vi.hoisted(()=>({doc:null as unknown,rows:[] as HistoryRow[],calls:[] as WorldBarHistoryQuery[],truncate:false}));
+vi.mock('@/server/house-store',()=>({getSharedDocumentRaw:vi.fn(async()=>store.doc),readWorldBarEventRows:vi.fn(async(_property:string,q:WorldBarHistoryQuery)=>{store.calls.push(q);const rows=store.rows.filter(r=>(q.revision===undefined||r.payload_json.revision===q.revision)&&(q.throughRevision===undefined||Number(r.payload_json.revision)<=q.throughRevision)&&(q.afterRevision===undefined||Number(r.payload_json.revision)>q.afterRevision)&&(!q.occurredFrom||r.occurred_at>=q.occurredFrom)&&(!q.occurredBefore||r.occurred_at<q.occurredBefore)).sort((a,b)=>(Number(a.payload_json.revision)-Number(b.payload_json.revision))*(q.revisionOrder==='desc'?-1:1));return rows.slice(0,store.truncate?Math.min(q.limit,1):q.limit);})}));
+import {readWorldBarHistory} from '@/server/world-bar-history';
+const at='2026-11-02T18:00:00.000Z',property='8335835769864192';
+function seed(old=1,recent=2){const game=randomUUID();store.rows=Array.from({length:old+recent},(_,n)=>{const id=randomUUID();return {id,occurred_at:n<old?'2026-10-01T06:00:00.000Z':'2026-11-01T18:00:00.000Z',payload_json:{version:1,revision:n+1,action:n<old?'OPEN':'ADD',gameId:game,commandHash:'confirmed-'+n,effectiveAt:n<old?'2026-10-01T06:00:00.000Z':'2026-11-01T18:00:00.000Z',...(n>=old?{country:'IE',entryId:id}:{})}}});store.doc={revision:old+recent,state:{version:1,game:{id:game,startedAt:store.rows[0].occurred_at,entries:[]},archivedGames:2,month:'2026-11',days:{}}};}
+beforeEach(()=>{store.calls=[];store.truncate=false;seed()});
+describe('bounded canonical history reader',()=>{
+ it('does not download 12000 historical receipts before the relevant audit tail',async()=>{seed(12000,3);const h=await readWorldBarHistory(property,at);expect(h.rolling.count).toBe(3);expect(store.calls).toHaveLength(3);expect(store.calls[0]).toEqual({revision:1,limit:2});expect(store.calls[1]).toMatchObject({occurredBefore:'2026-10-26T06:00:00.000Z',throughRevision:12003,revisionOrder:'desc',limit:1});expect(store.calls[2]).toMatchObject({occurredFrom:'2026-10-26T06:00:00.000Z',throughRevision:12003,limit:1000});expect(store.calls.every(q=>q.revision!==undefined||q.occurredFrom||q.occurredBefore)).toBe(true)});
+ it('paginates by numeric canonical revision without losing more than one page',async()=>{seed(10,1002);expect((await readWorldBarHistory(property,at)).rolling.count).toBe(1002);expect(store.calls).toHaveLength(4);expect(store.calls[3].afterRevision).toBe(1010)});
+ it('rejects short/incomplete reads rather than silently using a partial winner',async()=>{seed(10,12);store.truncate=true;await expect(readWorldBarHistory(property,at)).rejects.toThrow('incomplete')});
+ it('fails closed if the projection or initial coverage record is absent',async()=>{store.doc=null;await expect(readWorldBarHistory(property,at)).rejects.toThrow('unavailable');seed();store.rows.shift();await expect(readWorldBarHistory(property,at)).rejects.toThrow('incomplete')});
+ it('pins reads to the original revision while another device commits',async()=>{seed();store.rows.push({...store.rows.at(-1)!,id:randomUUID(),payload_json:{...store.rows.at(-1)!.payload_json,revision:4}});expect((await readWorldBarHistory(property,at)).rolling.count).toBe(2)});
+ it('timestamps the snapshot after the document read so a just-completed concurrent Add is not future evidence',async()=>{
+  vi.useFakeTimers();try{vi.setSystemTime(new Date(Date.parse(at)-1000));const latest=store.rows.at(-1)!;latest.occurred_at=new Date(Date.parse(at)-100).toISOString();latest.payload_json.effectiveAt=latest.occurred_at;vi.mocked(getSharedDocumentRaw).mockImplementationOnce(async()=>{vi.setSystemTime(new Date(at));return store.doc as Awaited<ReturnType<typeof getSharedDocumentRaw>>});expect((await readWorldBarHistory(property)).rolling.count).toBe(2)}finally{vi.useRealTimers()}
+ });
+ it('bounds the relevant tail and returns unavailable instead of a truncated statistic',async()=>{seed(1,10001);await expect(readWorldBarHistory(property,at)).rejects.toThrow('safe read bound')});
+ it('never imports another property, provider, local-storage state or account details',async()=>{await readWorldBarHistory(property,at);expect(store.calls.every(q=>q.limit<=1000)).toBe(true);expect(store.calls.some(q=>q.from||q.to)).toBe(false)});
+});
