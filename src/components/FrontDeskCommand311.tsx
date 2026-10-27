@@ -66,6 +66,12 @@ export default function FrontDeskCommand311(){
  const [showBalances,setShowBalances]=useState(false);
  const [operatorName,setOperatorName]=useState("Front Desk");
  const sharedDate=queue?.date||state.operatingDate;
+ // Context and its Brief always follow the canonical 07:00 operating-day projection.
+ // A retained provider day must not silently choose a different publication.
+ const contextDate=state.operatingDate;
+ const contextPms=pms?.date===contextDate?pms:null;
+ const contextQueue=queue?.date===contextDate?queue:null;
+ const contextGuests=guestIntel?.date===contextDate?guestIntel:null;
  const {work,setWork,sync:workSync}=useCloudbedsWorkState(sharedDate);
  const {state:eventChecks,toggle:toggleEventCheck,status:eventCheckStatus,message:eventCheckMessage}=useProgrammingChecks(state.operatingDate);
 
@@ -145,9 +151,9 @@ export default function FrontDeskCommand311(){
   <div className="pagehead"><div><div className="eyebrow">Front Desk · live operating command</div><h1>Front Desk</h1></div><div className="right">context → coverage → money → bed readiness → exceptions → house → guest moments<br/>{state.operatingDate} · Cloudbeds + House OS · {workSync.status}</div></div>
   {briefDate&&<DailyBriefNarrative mode="modal" audience="front-desk" date={briefDate} onClose={()=>setBriefDate(null)}/>}
   <div className="fd-grid311">
-   <TodayContextPanel className={todayStyles.context} operatingDate={pms?.date||sharedDate} pms={pms} pmsFailed={Boolean(pmsError)} weather={weather} weatherFailed={weatherFailed} guestIntel={guestIntel} guestIntelFailed={Boolean(guestIntelError)} workQueue={queue} workQueueAttempted={Boolean(queueError)} workState={work} blockedUnitIDs={blockedUnitIDs} onOpenBrief={profile&&hasPermission(profile,"DAILY_BRIEFING")?()=>setBriefDate(pms?.date||sharedDate):undefined} frontDeskFlows={pms?.counts??null}/>
+   <TodayContextPanel className={todayStyles.context} operatingDate={contextDate} dateLabelBasis="operating" pms={contextPms} pmsFailed={Boolean(pmsError)||Boolean(pms&&!contextPms)} weather={weather} weatherFailed={weatherFailed} guestIntel={contextGuests} guestIntelFailed={Boolean(guestIntelError)||Boolean(guestIntel&&!contextGuests)} workQueue={contextQueue} workQueueAttempted={Boolean(queueError)||Boolean(queue&&!contextQueue)} workState={work} blockedUnitIDs={blockedUnitIDs} onOpenBrief={profile&&hasPermission(profile,"DAILY_BRIEFING")?()=>setBriefDate(contextDate):undefined} frontDeskFlows={contextPms?.counts??null}/>
 
-   <HouseProgrammingPanel className={todayStyles.programming} tools={tools} operatingDate={pms?.date||sharedDate} eventPreflight={state.eventPreflight} calendarAccess={Boolean(profile&&hasPermission(profile,"TOOLS_CALENDAR"))} eventsAccess={Boolean(profile&&hasPermission(profile,"EVENTS_VIEW"))}><TomorrowLookAhead tools={tools} baseDate={pms?.date||sharedDate} guestIntel={guestIntel} guestFailed={Boolean(guestIntelError)}/></HouseProgrammingPanel>
+   <HouseProgrammingPanel className={todayStyles.programming} tools={tools} operatingDate={contextDate} eventPreflight={state.eventPreflight} calendarAccess={Boolean(profile&&hasPermission(profile,"TOOLS_CALENDAR"))} eventsAccess={Boolean(profile&&hasPermission(profile,"EVENTS_VIEW"))}><TomorrowLookAhead tools={tools} baseDate={contextDate} guestIntel={contextGuests} guestFailed={Boolean(guestIntelError)||Boolean(guestIntel&&!contextGuests)}/></HouseProgrammingPanel>
 
    <section className="card fd-coverage311"><div className="cardhead"><h3>Front Desk coverage</h3><span>{frontDeskAssignments.length?`${frontDeskAssignments.length} published assignment${frontDeskAssignments.length===1?"":"s"} today`:"NO PUBLISHED FRONT DESK COVERAGE"}</span></div><div className="fd-coverage-grid311"><div className="fd-coverage-cell311 lead"><span>Responsible for Front Desk</span><b>{deskLead?deskLead.person:"Not assigned"}</b><small>{deskLead?`${deskLead.position} · ${deskLead.start}–${deskLead.end}${isActive(deskLead)?" · on shift now":""}`:"No published Front Desk assignment for today"}</small></div><div className="fd-coverage-cell311"><span>Team on shift now</span><b>{activeAssignments.length?activeAssignments.map(row=>row.person).join(" · "):"No one scheduled now"}</b><small>{activeAssignments.length?activeAssignments.map(row=>`${row.person} ${row.start}–${row.end}`).join(" · "):"No active Front Desk shift at this time"}</small></div><div className="fd-coverage-cell311"><span>Next coverage</span><b>{nextAssignment?nextAssignment.person:"—"}</b><small>{nextAssignment?`${nextAssignment.position} · ${nextAssignment.start}–${nextAssignment.end}`:"No later Front Desk assignment published today"}</small></div></div></section>
 
