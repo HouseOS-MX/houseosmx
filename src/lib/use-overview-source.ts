@@ -55,15 +55,11 @@ export function useOverviewSource<T>({key,url,retainedUrl,refreshMs,enabled=true
    }else accept({outcome:'FAILED',at,error:reason instanceof Error?reason.message:'Source unavailable.'});
   };
   const read=(target:string,timeoutMs:number,suffix='')=>requestOverviewSource(key+suffix,async signal=>{
-   const abort=new AbortController(),cancel=()=>abort.abort(),timer=setTimeout(cancel,timeoutMs);
-   signal.addEventListener('abort',cancel,{once:true});if(signal.aborted)cancel();
-   try{
-    const response=await fetch(target,{cache:'no-store',signal:abort.signal});
+   const response=await fetch(target,{cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(timeoutMs)])});
     const body=await response.json().catch(()=>null);
     if(response.status===401||response.status===403)throw new SourceAuthorizationError(response.status,body?.error);
     if(!response.ok)throw new Error(body?.error||`${key} unavailable (${response.status}).`);
     return validate(body);
-   }finally{clearTimeout(timer);signal.removeEventListener('abort',cancel)}
   },accessScope);
   if(retainedUrl)void read(retainedUrl,15000,':retained').then(value=>{
    if(current()&&!freshSettled){const at=new Date().toISOString(),attempt=classify?.(value,at);if(attempt?.outcome==='FAILED')return;const row=value as {asOf?:string;sync?:{syncedAt?:string}};
