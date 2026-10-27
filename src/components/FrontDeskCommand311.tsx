@@ -4,6 +4,12 @@ import {guestCaseEvidenceLabel} from "@/domain/no-show-presentation";
 
 import NoShowSourceContext from "@/components/NoShowSourceContext";
 
+import {TomorrowLookAhead} from "@/components/TomorrowLookAheadBridge";
+import {TodayContextPanel,HouseProgrammingPanel,type TodayForecast} from "@/components/HouseTodayPanels";
+import {useAccessSession} from "@/components/AccessGate";
+import {hasPermission} from "@/config/access/permissions";
+import {DailyBriefNarrative} from "@/components/DailyBriefNarrative";
+import todayStyles from "./FrontDeskToday.module.css";
 import {useEffect,useMemo,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
@@ -27,7 +33,6 @@ import styles from "./FrontDeskCommand311.module.css";
 
 type PendingBalance={reservationID:string;guestName:string;balance:number;currency:string|null;checkOut:string|null};
 type FrontDeskPulse={ok:true;status:"LIVE"|"PARTIAL"|"UNAVAILABLE";date:string|null;asOf:string;currency:string;expectedRoomRevenue:number|null;collectedToday:number|null;accountingStatus:string;inHouseOutstanding:number|null;pendingInHouseCount:number|null;pendingInHouse:PendingBalance[];financeAvailable:boolean;guestBalancesAvailable:boolean};
-type Forecast={current?:{temperature_2m:number;weather_code:number};daily?:{precipitation_probability_max:number[];temperature_2m_max:number[];temperature_2m_min:number[]}};
 type RoomMapStatus="READY"|"OCCUPIED"|"DIRTY"|"CLEANING"|"INSPECTION_DUE"|"AT_RISK"|"BLOCKED"|"UNKNOWN";
 
 const timeMinutes=(value:string)=>{const [hour,minute]=value.split(":").map(Number);return Number.isFinite(hour)&&Number.isFinite(minute)?hour*60+minute:0};
@@ -42,13 +47,16 @@ const manualStatus=(status?:string):RoomMapStatus|null=>status==="READY"?"READY"
 const statusClass=(status:RoomMapStatus)=>status==="READY"?styles.ready:status==="OCCUPIED"?styles.occupied:status==="DIRTY"?styles.dirty:status==="CLEANING"?styles.cleaning:status==="INSPECTION_DUE"?styles.inspection:status==="AT_RISK"?styles.risk:status==="BLOCKED"?styles.blocked:styles.unknown;
 
 export default function FrontDeskCommand311(){
+ const {profile}=useAccessSession();
  const {state,transitionTask,verifyTask,rejectTask,addAudit}=useHouseRuntime();
  const {state:tools}=useToolsRuntime();
  const [queue,setQueue]=useState<CloudbedsWorkQueue|null>(null);
  const [pulse,setPulse]=useState<FrontDeskPulse|null>(null);
  const [guestIntel,setGuestIntel]=useState<CloudbedsGuestIntelligence|null>(null);
  const [pms,setPms]=useState<CloudbedsTodaySnapshot|null>(null);
- const [weather,setWeather]=useState<Forecast|null>(null);
+ const [briefDate,setBriefDate]=useState<string|null>(null);
+ const [weatherFailed,setWeatherFailed]=useState(false);
+ const [weather,setWeather]=useState<TodayForecast|null>(null);
  const [queueError,setQueueError]=useState("");
  const [pulseError,setPulseError]=useState("");
  const [guestIntelError,setGuestIntelError]=useState("");
@@ -58,6 +66,12 @@ export default function FrontDeskCommand311(){
  const [showBalances,setShowBalances]=useState(false);
  const [operatorName,setOperatorName]=useState("Front Desk");
  const sharedDate=queue?.date||state.operatingDate;
+ // Context and its Brief always follow the canonical 07:00 operating-day projection.
+ // A retained provider day must not silently choose a different publication.
+ const contextDate=state.operatingDate;
+ const contextPms=pms?.date===contextDate?pms:null;
+ const contextQueue=queue?.date===contextDate?queue:null;
+ const contextGuests=guestIntel?.date===contextDate?guestIntel:null;
  const {work,setWork,sync:workSync}=useCloudbedsWorkState(sharedDate);
  const {state:eventChecks,toggle:toggleEventCheck,status:eventCheckStatus,message:eventCheckMessage}=useProgrammingChecks(state.operatingDate);
 
@@ -74,7 +88,7 @@ export default function FrontDeskCommand311(){
  },[state.operatingDate]);
 
  useEffect(()=>{let active=true;fetch("/api/auth/access",{cache:"no-store"}).then(r=>r.json()).then(j=>{if(active&&j?.ok)setOperatorName(j.profile?.label||j.user?.name||j.user?.email||"Front Desk")}).catch(()=>{});return()=>{active=false}},[]);
- useEffect(()=>{const c=new AbortController();fetch("https://api.open-meteo.com/v1/forecast?latitude=19.4326&longitude=-99.1332&current=temperature_2m,weather_code&daily=precipitation_probability_max,temperature_2m_max,temperature_2m_min&timezone=America%2FMexico_City&forecast_days=1",{signal:c.signal}).then(r=>{if(!r.ok)throw new Error("weather");return r.json()}).then(setWeather).catch(()=>{});return()=>c.abort()},[]);
+ useEffect(()=>{const c=new AbortController();fetch("https://api.open-meteo.com/v1/forecast?latitude=19.4326&longitude=-99.1332&current=temperature_2m,weather_code&hourly=precipitation_probability,precipitation&daily=precipitation_probability_max,temperature_2m_max,temperature_2m_min&timezone=America%2FMexico_City&forecast_days=1",{signal:c.signal}).then(r=>{if(!r.ok)throw new Error("weather");return r.json()}).then(value=>{setWeather(value);setWeatherFailed(false)}).catch(()=>{if(!c.signal.aborted)setWeatherFailed(true)});return()=>c.abort()},[]);
 
  const nowMinute=currentMexicoMinute();
  const frontDeskAssignments=useMemo(()=>tools.scheduleAssignments.filter(a=>scheduleTouchesDate(a,state.operatingDate)&&a.status==="PUBLISHED"&&a.function==="Front Desk").sort((a,b)=>a.start.localeCompare(b.start)),[tools.scheduleAssignments,state.operatingDate]);
@@ -135,10 +149,11 @@ export default function FrontDeskCommand311(){
 
  return <div className="page frontdesk311">
   <div className="pagehead"><div><div className="eyebrow">Front Desk · live operating command</div><h1>Front Desk</h1></div><div className="right">context → coverage → money → bed readiness → exceptions → house → guest moments<br/>{state.operatingDate} · Cloudbeds + House OS · {workSync.status}</div></div>
+  {briefDate&&<DailyBriefNarrative mode="modal" audience="front-desk" date={briefDate} onClose={()=>setBriefDate(null)}/>}
   <div className="fd-grid311">
-   <section className={`card ${styles.contextCard}`}><div className="cardhead"><h3>Today · context</h3><span>{pms?`LIVE · ${pms.date}`:pmsError?"PMS UNAVAILABLE":"CONNECTING"}</span></div><div className={styles.contextGrid}><div><span>Date</span><b>{todayLabel}</b><small>{state.operatingDate}</small></div><div><span>Weather</span><b>{weatherText}</b><small>{weatherMeta}</small></div><div><span>Arrivals</span><b>{pms?pms.counts.arrivals:"—"}</b><small>{pms?`${pms.counts.pendingArrivalUnits} units pending`:"Cloudbeds"}</small></div><div><span>Departures</span><b>{pms?pms.counts.departures:"—"}</b><small>{pms?`${pms.counts.pendingDepartureUnits} units still in house`:"Cloudbeds"}</small></div><div className={birthdaysToday.length||birthdaysTomorrow.length?styles.contextAlert:""}><span>Birthday watch</span><b>{birthdaysToday.length?`${birthdaysToday.length} today`:birthdaysTomorrow.length?`${birthdaysTomorrow.length} tomorrow`:"None next"}</b><small>{birthdaysToday[0]?.guestName||birthdaysTomorrow[0]?.guestName||`${guestIntel?.birthdayHorizonDays??7}-day scan`}</small></div></div></section>
+   <TodayContextPanel className={todayStyles.context} operatingDate={contextDate} dateLabelBasis="operating" pms={contextPms} pmsFailed={Boolean(pmsError)||Boolean(pms&&!contextPms)} weather={weather} weatherFailed={weatherFailed} guestIntel={contextGuests} guestIntelFailed={Boolean(guestIntelError)||Boolean(guestIntel&&!contextGuests)} workQueue={contextQueue} workQueueAttempted={Boolean(queueError)||Boolean(queue&&!contextQueue)} workState={work} blockedUnitIDs={blockedUnitIDs} onOpenBrief={profile&&hasPermission(profile,"DAILY_BRIEFING")?()=>setBriefDate(contextDate):undefined} frontDeskFlows={contextPms?.counts??null}/>
 
-   <section className={`card ${styles.calendarCard}`}><div className={styles.calendarEyebrow}>TODAY · HOUSE CALENDAR · ACTIVITY + EVENT</div><div className={styles.calendarGrid}><div><span>Daily activity</span><b>{activeActivity?.title||"Not published"}</b><small>{activeActivity?`${activeActivity.start}–${activeActivity.end} · ${activeActivity.location} · ${activeActivity.owner}`:"No published activity today"}</small></div><div><span>Event</span><b>{activeEvent?.title||"Not published"}</b><small>{activeEvent?`${activeEvent.start}–${activeEvent.end} · ${activeEvent.location} · ${activeEvent.owner}`:"No published event today"}</small></div></div><a href="/tools/calendar">Open House Calendar →</a></section>
+   <HouseProgrammingPanel className={todayStyles.programming} tools={tools} operatingDate={contextDate} eventPreflight={state.eventPreflight} calendarAccess={Boolean(profile&&hasPermission(profile,"TOOLS_CALENDAR"))} eventsAccess={Boolean(profile&&hasPermission(profile,"EVENTS_VIEW"))}><TomorrowLookAhead tools={tools} baseDate={contextDate} guestIntel={contextGuests} guestFailed={Boolean(guestIntelError)||Boolean(guestIntel&&!contextGuests)}/></HouseProgrammingPanel>
 
    <section className="card fd-coverage311"><div className="cardhead"><h3>Front Desk coverage</h3><span>{frontDeskAssignments.length?`${frontDeskAssignments.length} published assignment${frontDeskAssignments.length===1?"":"s"} today`:"NO PUBLISHED FRONT DESK COVERAGE"}</span></div><div className="fd-coverage-grid311"><div className="fd-coverage-cell311 lead"><span>Responsible for Front Desk</span><b>{deskLead?deskLead.person:"Not assigned"}</b><small>{deskLead?`${deskLead.position} · ${deskLead.start}–${deskLead.end}${isActive(deskLead)?" · on shift now":""}`:"No published Front Desk assignment for today"}</small></div><div className="fd-coverage-cell311"><span>Team on shift now</span><b>{activeAssignments.length?activeAssignments.map(row=>row.person).join(" · "):"No one scheduled now"}</b><small>{activeAssignments.length?activeAssignments.map(row=>`${row.person} ${row.start}–${row.end}`).join(" · "):"No active Front Desk shift at this time"}</small></div><div className="fd-coverage-cell311"><span>Next coverage</span><b>{nextAssignment?nextAssignment.person:"—"}</b><small>{nextAssignment?`${nextAssignment.position} · ${nextAssignment.start}–${nextAssignment.end}`:"No later Front Desk assignment published today"}</small></div></div></section>
 
