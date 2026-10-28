@@ -20,6 +20,7 @@ export function FrontDeskDobCoverage({source,calendarDate}:Props){
  const current=useRef(scope);current.current=scope;
  const [request,setRequest]=useState<{scope:string;sequence:number}|null>(null);
  const [result,setResult]=useState<{scope:string;detail:DobDetailResponse|null;loading:boolean;error:string|null;denied:boolean}|null>(null);
+ useEffect(()=>{setRequest(null);setResult(null)},[scope]);
  const coverage=allowed?source.coverage.value:null;
  const open=allowed&&request?.scope===scope;
  const state=result?.scope===scope?result:null;
