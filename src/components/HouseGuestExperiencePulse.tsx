@@ -65,17 +65,17 @@ function GuestExperiencePulse({scope}:{scope:string}){
         <span className={styles.support}>Net reviews</span>
         <small className={styles.meta} title={countAvailable?`${comparison.fromDate} → ${comparison.toDate} · ${snapshot?.sourceStatus??"UNAVAILABLE"}`:undefined}>{countMeta} →</small>
       </Link>
-      <div className={styles.cell} data-guest-kpi="signals">
+    </div>
+      <div className={styles.signalSection} data-guest-kpi="signals">
         <Link className={styles.signalHeading} href="/operations/signals">
         <span className={styles.label}>Guest signals</span>
         <b className={`${styles.value} ${signalUnavailable?styles.sourceState:""}`}>{signalPending?"…":signalUnavailable?"SOURCE UNAVAILABLE":signal?.active===null||signal?.active===undefined?"SOURCE UNAVAILABLE":String(signal.active)}</b>
         {!signalPending&&!signalUnavailable&&signal?.active!==null&&signal?.active!==undefined&&<span className={styles.support}>active {signal.active===1?"signal":"signals"}</span>}
         </Link>
         {items.length>0?<ul className={styles.signalList}>{items.map((item,index)=>{
-          const content=<><span className={styles.support}>{item.title}</span><small className={styles.meta}>{item.severity} · {item.status}{item.responsibleFunction?` · ${item.responsibleFunction}`:""}{item.standardLabel?` · ${item.standardLabel}`:""}</small></>;
-          return <li key={item.href??index}>{item.href?<Link className={styles.signalItem} href={item.href}>{content}<span aria-hidden="true">→</span></Link>:<div className={styles.signalItem}>{content}</div>}</li>;
+          const content=<span className={styles.signalContent}><strong className={styles.signalTitle}>{item.category??item.standardLabel??"Guest signal"}</strong><span className={styles.support}>{item.description??item.title}</span><small className={styles.meta}>{item.severity} · {item.status}{item.responsibleFunction?` · ${item.responsibleFunction}`:""}{item.standardLabel?` · ${item.standardLabel}`:""}</small></span>;
+          return <li key={item.href??index}>{item.href?<Link className={styles.signalItem} href={item.href} title={item.title}>{content}<span className={styles.signalArrow} aria-hidden="true">→</span></Link>:<div className={styles.signalItem}>{content}</div>}</li>;
         })}</ul>:<><span className={styles.support}>{signalSupport}</span><small className={styles.meta}>{signalPending?"Reading source":signalUnavailable?"SOURCE UNAVAILABLE":"CURRENT"}</small></>}
       </div>
-    </div>
   </div>;
 }

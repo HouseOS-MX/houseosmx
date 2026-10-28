@@ -65,7 +65,7 @@ describe("C4 independent Guest Experience presentation",()=>{
   reputationBody=failedReputation;await mount();expect(rendered()).toContain("HostelworldSOURCE UNAVAILABLE");expect(rendered()).not.toContain("NO SNAPSHOT");expect(rendered()).toContain("Guest signals0");expect(rendered()).toContain("Review changeSOURCE UNAVAILABLE");
  });
  it("shows canonical active count and strongest signal",async()=>{
-  signalsBody={ok:true,signals:{sourceStatus:"CURRENT",active:3,attention:1,strongest:{title:"Noise follow up",severity:"ATTENTION",status:"ACTIVE"}}};await mount();expect(rendered()).toContain("Guest signals3active signalsNoise follow upATTENTION · ACTIVE");
+  signalsBody={ok:true,signals:{sourceStatus:"CURRENT",active:3,attention:1,strongest:{title:"Noise follow up",severity:"ATTENTION",status:"ACTIVE"}}};await mount();expect(rendered()).toContain("Guest signals3active signals");expect(rendered()).toContain("Noise follow upATTENTION · ACTIVE");
  });
  it("does not blank Hostelworld when Signals fails",async()=>{
   signalsBody=failedSignals;await mount();expect(rendered()).toContain("Guest signalsSOURCE UNAVAILABLE");expect(rendered()).not.toContain("Reading Signals");expect(rendered()).toContain("8.7 / 10");
