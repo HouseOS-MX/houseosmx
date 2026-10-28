@@ -20,11 +20,11 @@ import {readHostelworldReputation} from './hostelworld-reputation';
 import {getThreeSOverview} from './three-s-read';
 import {compareReviewCounts,projectGuestSignals} from '@/domain/guest-experience-pulse';
 import {getCanonicalCloudbedsToday,reconcileGuestCountriesRepresented} from './cloudbeds-sync';
-import {staffOverviewAccess,STAFF_OVERVIEW_PROPERTY,type OperatingPicture,type StaffOverview,type StaffSection} from '@/domain/staff-overview';
+import {staffOverviewAccess,staffContextSourceState,STAFF_OVERVIEW_PROPERTY,type OperatingPicture,type StaffOverview,type StaffSection,type StaffContext,type StaffContextEvidence} from '@/domain/staff-overview';
 import type {ToolsState,ScheduleAssignment} from '@/domain/tools';
 import type {RuntimeState} from '@/domain/types';
 import type {GuestCountriesRepresented} from './cloudbeds-guest-intelligence';
-import {readCloudbedsDobSnapshot} from './cloudbeds-dob-snapshot';
+import {readCloudbedsDobSnapshot,DOB_REFRESH_MS} from './cloudbeds-dob-snapshot';
 import {mapCloudbedsUnit} from '@/config/integrations/cloudbeds-apapacho';
 import {physicalOccupancyState} from '@/domain/room-physical-state';
 import {measureHouseControl} from '@/domain/house-control';
@@ -59,8 +59,8 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser):P
  const sourceCurrent=Boolean(pms&&pms.sync.freshness==='LIVE'&&Number.isFinite(Date.parse(pms.sync.syncedAt))&&pms.sync.ageMs<=30_000);
  const today=pms&&operatingDateConfirmed&&pms.sync.ageMs<=15*60_000?pms.data:null;
  const sourceTime=today?pms!.sync.syncedAt:null;
- const [workDocument,lateCheckout,ledger,yesterday,reputation,signalsModel,dob]=await Promise.all([
-  today?settled(()=>getSharedDocument(cloudbedsWorkScope(operatingDate))):null,
+ const [workRead,lateCheckout,ledger,yesterday,reputation,signalsModel,dob]=await Promise.all([
+  today?settled(async()=>({document:await getSharedDocument(cloudbedsWorkScope(operatingDate))})):null,
   today?settled(async()=>({document:await getSharedDocument(lateCheckoutScope(operatingDate))})):null,
   today?settled(()=>getCloudbedsRoomMoveLedger()):null,
   access.picture?settled(()=>readDailyBriefSnapshot(previousDate)):null,
@@ -68,6 +68,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser):P
   access.experience?settled(()=>getThreeSOverview({manualDetails:false})):null,
   access.birthdays?settled(()=>readCloudbedsDobSnapshot(operatingDate)):null,
  ]);
+ const workDocument=workRead?.document??null;
  const queue=today&&ledger&&lateCheckout!==null?buildCloudbedsOperationsQueue(today,{lateCheckoutState:lateCheckout.document?.state,roomMoves:roomMovesForOperatingDate(ledger,operatingDate)}):null;
  if(queue)queue.sourceFreshness=sourceCurrent?'LIVE':'STALE';
  const blocked=openBedBlockUnitIds(house?.guestCases||[]),work=normalizeCloudbedsWorkRecord(workDocument?.state);
@@ -108,9 +109,24 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser):P
  const guestSignals=signalsModel?.propertyId===STAFF_OVERVIEW_PROPERTY?projectGuestSignals(signalsModel,false):null;
  if(guestSignals?.strongest)guestSignals.strongest={title:guestSignals.strongest.title==='Management review required'?'Management review required':'Guest experience signal',severity:guestSignals.strongest.severity,status:guestSignals.strongest.status};
  const guestExperience=access.experience&&(reputation||guestSignals)?{reputation:reputation?{hostelworld:reputation.latest?{rating:reputation.latest.rating,scale:reputation.latest.scale,reviewCount:reputation.latest.reviewCount,asOf:reputation.latest.observedDate,sourceStatus:reputation.freshness}:null,reviewCountChange:compareReviewCounts(reputation.latest,reputation.previous)}:null,signals:guestSignals}:null;
+ const turnoverEvidence:StaffContextEvidence={state:!access.turnover?'RESTRICTED':!queue?'UNAVAILABLE':sourceCurrent?'CURRENT':'LAST_CONFIRMED',asOf:access.turnover?sourceTime:null,detail:!access.turnover?'Turnover information is restricted.':queue?'Cloudbeds turnover demand; not completed Cleaning work.':'Cloudbeds turnover demand is unavailable.'};
+ const workReadable=Boolean(workRead&&(!workDocument||workDocument.state&&typeof workDocument.state==='object'&&!Array.isArray(workDocument.state)));
+ const verificationEvidence:StaffContextEvidence={state:!access.turnover?'RESTRICTED':!queue||!workReadable?'UNAVAILABLE':!workDocument?'INCOMPLETE':sourceCurrent?'CURRENT':'LAST_CONFIRMED',asOf:access.turnover&&queue&&workReadable?workDocument?.updatedAt||asOf:null,detail:!access.turnover?'Housekeeping submissions are restricted.':!queue||!workReadable?'Housekeeping work read unavailable; submitted work is not established.':!workDocument?`No saved Housekeeping work for ${operatingDate}; completion and verified readiness are not established.`:'Saved Housekeeping submissions only; independent verification is still required.'};
+ const birthdaySlice=dob?.birthdays,rosterQuality=dob?.roster?.quality;
+ const birthdayAge=birthdaySlice?.confirmedAt?Date.now()-Date.parse(birthdaySlice.confirmedAt):NaN;
+ const birthdayRows=Array.isArray(birthdaySlice?.upcomingBirthdays)&&birthdaySlice.upcomingBirthdays.every(g=>g&&typeof g.birthdayToday==='boolean')?birthdaySlice.upcomingBirthdays:null;
+ const birthdayCount=birthdayRows?birthdayRows.filter(g=>g.birthdayToday===true).length:null;
+ const birthdayComplete=birthdaySlice?.quality?.status==='COMPLETE'&&birthdaySlice.quality.populationComplete===true&&birthdaySlice.quality.unresolved===0;
+ const birthdayConfirmed=Boolean(access.birthdays&&operatingDateConfirmed&&dob?.date===operatingDate&&birthdaySlice?.quality&&birthdayRows&&Number.isFinite(birthdayAge)&&birthdayAge>=0&&birthdayAge<=DOB_REFRESH_MS&&(birthdayComplete||(birthdayCount??0)>0));
+ const partialDobCoverage=!rosterQuality||rosterQuality.status!=='COMPLETE'||!rosterQuality.populationComplete||rosterQuality.confirmedDobs<rosterQuality.observedPopulation;
+ const birthdayUnavailable=!dob?'Birthday source unavailable.':dob.date!==operatingDate||!operatingDateConfirmed?'Birthday operating date is not established.':!Number.isFinite(birthdayAge)||birthdayAge<0?'Birthday confirmation time is missing or invalid.':birthdayAge>DOB_REFRESH_MS?'Birthday confirmation expired; current count unavailable.':!birthdayRows||!birthdaySlice?.quality?'Birthday source evidence is incomplete.':'Partial birthday source cannot establish a zero count.';
+ const birthdayEvidence:StaffContextEvidence={state:!access.birthdays?'RESTRICTED':!birthdayConfirmed?'UNAVAILABLE':!birthdayComplete||partialDobCoverage?'INCOMPLETE':dob?.status==='FAILED'?'LAST_CONFIRMED':'CURRENT',asOf:access.birthdays&&dob?.date===operatingDate&&Number.isFinite(birthdayAge)&&birthdayAge>=0?birthdaySlice!.confirmedAt:null,detail:!access.birthdays?'Birthday information is restricted.':!birthdayConfirmed?birthdayUnavailable:`${birthdayComplete?'Complete birthday source':'Partial birthday source; additional birthdays may be unconfirmed'} · ${partialDobCoverage?'partial guest DOB coverage':'guest DOB coverage confirmed'}. Confirmed birthdays only; zero does not prove every guest DOB is known.${dob?.status==='FAILED'?' Latest source attempt failed; retained confirmation only.':''}`};
+ const contextData:StaffContext={turnovers:access.turnover&&queue?queue.counts.turnoverItems:null,awaitingVerification:access.turnover&&queue&&workReadable?queue.turnover.filter(i=>trustedWork[i.id]?.status==='SUBMITTED').length:null,birthdays:birthdayConfirmed?birthdayCount:null,turnoverEvidence,verificationEvidence,birthdayEvidence};
+ const contextAllowed=access.weather||access.turnover||access.birthdays;
+ const contextState=staffContextSourceState([turnoverEvidence.state,verificationEvidence.state,birthdayEvidence.state,...(contextAllowed?[operatingDateConfirmed?'CURRENT' as const:'UNAVAILABLE' as const]:[])]);
  return {ok:true,propertyId:STAFF_OVERVIEW_PROPERTY,operatingDate,operatingDateConfirmed,asOf,weatherAllowed:access.weather,
   condition:section(access.condition,overall,sourceTime,'House OS · nonfinancial operational controls',sourceCurrent),
-  context:section(access.weather||access.turnover,access.weather||access.turnover?{turnovers:access.turnover&&queue?queue.counts.turnoverItems:null,awaitingVerification:access.turnover&&queue&&workDocument?queue.turnover.filter(i=>trustedWork[i.id]?.status==='SUBMITTED').length:null,birthdays:dob?.date===operatingDate&&dob.status==='COMPLETE'&&dob.birthdays.confirmedAt&&Date.now()-Date.parse(dob.birthdays.confirmedAt)<=600_000?dob.birthdays.upcomingBirthdays.filter(g=>g.birthdayToday).length:null}:null,sourceTime,'Canonical Cloudbeds + House OS',sourceCurrent),
+  context:{state:contextState,asOf:null,source:'Canonical Cloudbeds + House OS · individual metric evidence',data:contextAllowed?contextData:null},
   programming:section(access.programming,programming,toolsDocument?.updatedAt||null,'Published House Calendar + recorded readiness'),
   coverage:section(access.schedule,coverage,toolsDocument?.updatedAt||null,'Published canonical Schedule'),
   countries:section(access.countries,countries,geography?.sync.syncedAt||null,'Canonical represented-country aggregates',Boolean(geography&&geography.sync.ageMs<=120_000)),
