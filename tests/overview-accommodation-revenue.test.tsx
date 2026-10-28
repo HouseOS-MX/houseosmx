@@ -1,3 +1,4 @@
+import {overviewOperationalFixture} from './helpers/overview-operational-fixture';
 import React,{createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
@@ -12,7 +13,7 @@ vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:{operating
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[],scheduleStatus:'PUBLISHED'}})}));
 vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:'UNAVAILABLE'}})}));
 vi.mock('@/lib/use-overview-source',async importOriginal=>({...await importOriginal<typeof import('@/lib/use-overview-source')>(),useOverviewSource:({url}:{url:string})=>{
- const value=url==='/api/reports/accommodation-performance'?mocks.payload:url.endsWith('/finance')?overviewFinance:url.endsWith('/management')?overviewManagement:url==='/api/integrations/parrot/yesterday'?overviewParrot:null;
+ const value=url.startsWith('/api/operations/staff-overview')?overviewOperationalFixture({date:overviewDate,retained:mocks.failed}):url==='/api/reports/accommodation-performance'?mocks.payload:url.endsWith('/finance')?overviewFinance:url.endsWith('/management')?overviewManagement:url==='/api/integrations/parrot/yesterday'?overviewParrot:null;
  return {value,state:mocks.failed&&url==='/api/reports/accommodation-performance'?'LAST_CONFIRMED':value?'CURRENT':'UNAVAILABLE',latestAttempt:value?{outcome:'SUCCESS'}:null,confirmedAt:'2026-10-21T17:00:00Z',error:null};
 }}));
 vi.mock('next/link',()=>({default:({children,...props}:React.ComponentProps<'a'>)=>createElement('a',props,children)}));

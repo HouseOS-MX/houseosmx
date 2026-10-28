@@ -1,0 +1,111 @@
+'use client';
+
+import {useEffect,useState,type ReactNode} from 'react';
+import Link from 'next/link';
+import {useAccessSession} from './AccessGate';
+import {Card} from './Primitives';
+import {HouseControlInstrument} from './HouseControlInstrument';
+import {TodayContextPanel,HouseProgrammingPanel,type TodayForecast} from './HouseTodayPanels';
+import {HouseCoverage} from './HouseCoverage';
+import {WorldGuestMap} from './WorldGuestMap';
+import {TomorrowLookAhead,type LookAheadGuestIntel} from './TomorrowLookAheadBridge';
+import {TurnoverProgressCard} from './TurnoverProgressCard';
+import {OverviewMetricGroups} from './OverviewMetricGroups';
+import {OverviewKpiStatus,kpiStatusStyles} from './OverviewKpiStatus';
+import {HouseGuestExperiencePulse,HouseGuestSignals} from './HouseGuestExperiencePulse';
+import {canAccessProductionPath} from '@/config/access/production-route-permissions';
+import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
+import {apapacho} from '@/config/properties/apapacho';
+import {birthdayCalendarDate} from '@/domain/birthday-activation';
+import {currentOverviewGuestFacts} from '@/domain/overview-guest-date';
+import {OVERVIEW_DOB_REFRESH_MS} from '@/lib/overview-guest-intelligence-client';
+import {staffOverviewAccess,staffContextSourceState,type StaffOverview,type StaffSection,type OperatingPicture,type StaffSourceState} from '@/domain/staff-overview';
+import {clientSecurityIdentity} from '@/lib/client-security-context';
+import {useOverviewSource,OVERVIEW_OPERATIONAL_REFRESH_MS} from '@/lib/use-overview-source';
+import type {OverviewSourceResult} from '@/domain/overview-source-result';
+import styles from '@/app/operations/overview/overview.module.css';
+import layout from './OverviewOperationalSurface.module.css';
+import attentionStyles from './OverviewFinancialPulses.module.css';
+
+const WEATHER='https://api.open-meteo.com/v1/forecast?latitude=19.4326&longitude=-99.1332&current=temperature_2m,weather_code&hourly=precipitation_probability,precipitation&daily=precipitation_probability_max,temperature_2m_max,temperature_2m_min&timezone=America%2FMexico_City&forecast_days=1';
+const label=(value:string)=>value.replaceAll('_',' ');
+const roomClass=(value:string)=>value==='READY'?styles.roomReady:value==='OCCUPIED'?styles.roomOccupied:value==='TURNOVER_DUE'?styles.roomDirty:value==='CLEANING'?styles.roomCleaning:value==='INSPECTION_DUE'?styles.roomInspection:value==='AT_RISK'?styles.roomRisk:value==='BLOCKED'?styles.roomBlocked:styles.roomUnknown;
+const floorDescriptors:Record<number,string>={1:'Reception · rooms · bathrooms',2:'Coworking · terrace · storage',3:'Rooms · bathrooms · storage',4:'Rooftop bar · terrace · bathrooms · kitchen'};
+
+/** Both pages read the same server allowlist; Staff never mounts Owner source hooks. */
+export function useOperationalOverview(surface:'house'|'staff'){
+ const {profile,user,verification}=useAccessSession(),access=staffOverviewAccess(profile),scope=clientSecurityIdentity(user,profile);
+ const allowed=verification==='AUTHENTICATED'&&(surface==='staff'?access.page:Boolean(profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'HOUSE_OVERVIEW_VIEW')));
+ const [calendarDate,setCalendarDate]=useState(()=>birthdayCalendarDate(new Date().toISOString())),[,expire]=useState(0);
+ useEffect(()=>{let timer:ReturnType<typeof setTimeout>;const tick=()=>{clearTimeout(timer);const now=new Date(),date=birthdayCalendarDate(now.toISOString());setCalendarDate(date);timer=setTimeout(tick,Math.max(1,Date.parse(`${date}T00:00:00-06:00`)+86400000-now.getTime()))};tick();window.addEventListener?.('focus',tick);return()=>{clearTimeout(timer);window.removeEventListener?.('focus',tick)}},[]);
+ const rawSource=useOverviewSource<StaffOverview>({key:`overview-operational:${surface}:${calendarDate}`,url:`/api/operations/staff-overview${surface==='house'?'?surface=house':''}`,refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,enabled:allowed,accessScope:scope});
+ const confirmedAt=rawSource.value?.context.data?.birthdayEvidence?.asOf;
+ useEffect(()=>{const expires=Date.parse(confirmedAt||'')+OVERVIEW_DOB_REFRESH_MS+1;if(!Number.isFinite(expires)||expires<Date.now())return;const timer=setTimeout(()=>expire(n=>n+1),expires-Date.now());return()=>clearTimeout(timer)},[confirmedAt]);
+ const source={...rawSource,value:rawSource.value?currentOverviewGuestFacts(rawSource.value,calendarDate,Date.now()):rawSource.value};
+ const weather=useOverviewSource<TodayForecast>({key:'overview-weather',url:WEATHER,refreshMs:60*60_000,enabled:allowed&&access.weather,accessScope:scope});
+ return {source,weather,allowed,calendarDate};
+}
+
+export function OverviewSectionState({section}:{section:StaffSection<unknown>|undefined}){
+ if(!section)return <p className={layout.source}>Reading authorized operational sources…</p>;
+ return <p className={layout.source} data-source-state={section.state}>{label(section.state)} · {section.source}{section.asOf?` · confirmed ${section.asOf}`:''}{section.state==='UNAVAILABLE'?' · Complete source evidence is unavailable.':''}</p>;
+}
+
+function AuthorizedLink({href,children,className}:{href:string;children:ReactNode;className?:string}){
+ const {profile}=useAccessSession();
+ return canAccessProductionPath(profile,href)?<Link href={href} prefetch={false} className={className}>{children}</Link>:<div className={className}>{children}</div>;
+}
+
+export function OperatingMetricGrid({picture}:{picture:OperatingPicture|null|undefined}){
+ const rows=picture?.metrics??(picture?[
+  {label:'Occupancy',value:picture.occupancyPct==null?'Unavailable':`${picture.occupancyPct}%`,meta:picture.occupiedUnits==null?'Unit evidence unavailable':`Cloudbeds dashboard · ${picture.occupiedUnits} occupied/booked units`},
+  ...([['Guests in house',picture.guests],['Arrivals today',picture.arrivals],['Departures today',picture.departures]] as const).map(([name,value])=>({label:name,value:value==null?'Unavailable':String(value),meta:'Canonical Cloudbeds PMS'})),
+ ]:[]);
+ return <div className={styles.metricGrid}>{rows.map(row=><div className={`${styles.metric} ${'assessment' in row?kpiStatusStyles.metric:''}`} data-kpi-status={'assessment' in row?row.assessment?.status:undefined} key={row.label}><span className={styles.metricLabel}>{row.label}</span><b className={styles.metricValue}>{row.value}</b><small className={styles.metricMeta}>{row.meta}</small>{'assessment' in row&&row.assessment&&<OverviewKpiStatus assessment={row.assessment}/>}</div>)}</div>;
+}
+
+/** Count-only operational indicators. Free-form management/financial records stay out. */
+export function OperationalAttention({data}:{data:StaffOverview|undefined}){
+ const controls=data?.condition.data?.controls,summary=data?.priorities.data,context=data?.context.data;
+ if(!controls&&!summary&&!context)return null;
+ const rows:Array<{label:string;title:string;detail:string;href:string}>=[];
+ if(controls?.blockedBeds)rows.push({label:'Physical bed truth',title:`${controls.blockedBeds} beds blocked by assignment discrepancy`,detail:'Front Desk must reconcile the physical guest/bed assignment with Cloudbeds before READY can be trusted.',href:'/operations/rooms'});
+ if(controls?.turnover.atRisk||controls?.turnover.inspectionDue)rows.push({label:'Housekeeping readiness',title:`${controls.turnover.atRisk} turnovers at risk · ${controls.turnover.inspectionDue} awaiting verification`,detail:context?.verificationEvidence?.detail||'Independent verification is required.',href:'/operations/housekeeping'});
+ if(controls?.exceptions.active)rows.push({label:'Operational exceptions',title:`${controls.exceptions.active} material exceptions`,detail:`${controls.exceptions.critical} critical · canonical operational follow-up required.`,href:'/operations'});
+ if(controls?.maintenance.active)rows.push({label:'Maintenance',title:`${controls.maintenance.active} urgent or critical maintenance items`,detail:`${controls.maintenance.critical} critical · recorded operational controls.`,href:'/tools/maintenance'});
+ if(summary?.atRisk||summary?.verificationRequired)rows.push({label:'Operational Requirements',title:`${summary.atRisk} Requirements at risk`,detail:`${summary.verificationRequired} awaiting verification · ${summary.escalated} escalated · ${summary.overdue} overdue`,href:'/operations/automation'});
+ if(context?.verificationEvidence?.state==='INCOMPLETE'||context?.verificationEvidence?.state==='UNAVAILABLE')rows.push({label:'Work evidence',title:'Housekeeping completion is not established',detail:context.verificationEvidence.detail,href:'/operations/housekeeping'});
+ return <section className={`card ${attentionStyles.attention}`} data-overview-section="operational-attention"><div className="cardhead"><h3>Operational attention</h3><span>canonical controls · permitted operational scope</span></div><div className={attentionStyles.attentionGrid}>{rows.map(row=><article className={`${attentionStyles.attentionItem} ${attentionStyles.attentionAlert}`} key={row.label}><div><span>{row.label}</span><b>{row.title}</b></div><p>{row.detail}</p><AuthorizedLink href={row.href}>Open canonical source →</AuthorizedLink></article>)}</div>{!rows.length&&<p className={attentionStyles.clear}>No material operating exception recorded in the available sources.</p>}</section>;
+}
+
+/** Exact shared composition. Financial nodes are supplied only by House Overview. */
+export function OverviewOperationalSurface({data,source,weather,heroFinancial,financialPulses,todayFinancial,yesterdayFinancial,onViewCountryGaps,countrySection,onOpenDobDetails,tomorrowGuestIntel}:{data:StaffOverview|undefined;source:OverviewSourceResult<StaffOverview>;weather:OverviewSourceResult<TodayForecast>;heroFinancial?:ReactNode;financialPulses?:ReactNode;todayFinancial?:ReactNode;yesterdayFinancial?:ReactNode;onViewCountryGaps?:()=>void;countrySection?:StaffOverview['countries'];onOpenDobDetails?:()=>void;tomorrowGuestIntel?:LookAheadGuestIntel|null}){
+ const {profile}=useAccessSession(),access=staffOverviewAccess(profile),visible=(section:StaffSection<unknown>|undefined)=>section?.state!=='RESTRICTED';
+ const condition=data?.condition.data,context=data?.context.data,summary=data?.priorities.data,controls=condition?.controls;
+ const contextStates:StaffSourceState[]=[data?.context.state??'UNAVAILABLE',data?.operatingDateConfirmed?'CURRENT':'UNAVAILABLE',...(source.state==='LAST_CONFIRMED'?['LAST_CONFIRMED' as const]:[])];
+ if(access.turnover)contextStates.push(context?.turnoverEvidence?.state??(context?.turnovers==null?'UNAVAILABLE':'INCOMPLETE'),context?.verificationEvidence?.state??(context?.awaitingVerification==null?'UNAVAILABLE':'INCOMPLETE'));
+ if(access.birthdays)contextStates.push(context?.birthdayEvidence?.state??(context?.birthdays==null?'UNAVAILABLE':'INCOMPLETE'));
+ if(access.weather)contextStates.push(weather.value&&weather.state==='CURRENT'?'CURRENT':weather.value?'LAST_CONFIRMED':'UNAVAILABLE');
+ const contextSection=data?.context?{...data.context,state:staffContextSourceState(contextStates)}:undefined;
+ const houseLabel=condition?.condition==='ACTION_REQUIRED'?'Action required':condition?.condition==='ATTENTION_REQUIRED'?'Attention required':condition?.condition==='STABLE'?'House stable':'House condition incomplete';
+ const countries=countrySection??data?.countries,country=countries?.data,meta=country?`${country.representedGuests} / ${country.totalGuests} guests represented · ${country.uniqueCountries} countr${country.uniqueCountries===1?'y':'ies'} · ${country.unknownGuests} unresolved${countries?.state==='LAST_CONFIRMED'?' · Last confirmed':''}`:'Country population unavailable';
+ const date=data?.operatingDateConfirmed?data.operatingDate:'Operating date unavailable';
+ const rows=data?.map.data,roof=data?.rooftop?.data,partialHeader=!access.condition||!(access.weather||access.turnover||access.birthdays)||!access.programming;
+ return <>
+ {source.state==='LAST_CONFIRMED'&&<p role="status" className="policy">LAST CONFIRMED · Latest refresh unavailable. Retained information belongs only to this authorized session.</p>}
+ {!data&&source.latestAttempt&&<p role="alert" className="policy">Overview is unavailable. No complete current operating picture could be established.</p>}
+ <div data-overview-authority="CANONICAL_SERVER" className={`grid ${styles.overviewGrid} ${layout.grid} ${partialHeader?layout.partialHeader:''}`}>
+ {visible(data?.condition)&&access.condition&&<Card title="House condition" meta="overall operating truth · now" className={`${styles.houseState} ${layout.conditionCard}`}><div data-overview-section="condition" className={styles.houseStatus}><div><h2>{houseLabel}</h2><p>{condition?.reason||'The current authorized sources cannot establish the operating condition.'}</p></div>{controls&&<HouseControlInstrument tone={condition?.condition==='INCOMPLETE'?'INCOMPLETE':condition?.tone||'INCOMPLETE'} signalCount={condition?.signalCount||0} {...controls}/>}</div><div className={`${styles.reasonGrid} ${!heroFinancial?layout.operationalReasons:''}`}>{heroFinancial}<AuthorizedLink href="/operations/automation" className={styles.reasonCell}><span>Operational Requirements</span><b>{summary?`${summary.atRisk} at risk · ${summary.verificationRequired} verification required`:'Complete population unavailable'}</b><small>{summary?`${summary.active} active · ${summary.governanceGaps} genuine governance gap${summary.governanceGaps===1?'':'s'} · ${summary.sourceTruth} intentional source-truth control${summary.sourceTruth===1?'':'s'}`:'Complete authorized Requirement truth is unavailable'}</small></AuthorizedLink><AuthorizedLink href="/operations/integrations" className={styles.reasonCell}><span>Data health</span><b>{label(condition?.dataHealth||'INCOMPLETE')}</b><small>{context?.verificationEvidence?.detail||'Required operating sources must be complete.'}</small></AuthorizedLink></div>{visible(data?.experience)&&access.experience&&<HouseGuestExperiencePulse/>}<OverviewSectionState section={data?.condition}/></Card>}
+ {visible(data?.context)&&(access.weather||access.turnover||access.birthdays)&&<TodayContextPanel operatingDate={data?.operatingDate||''} dateLabelBasis="operating" pms={data?.today.asOf?{asOf:data.today.asOf}:null} pmsFailed={data?.today.state==='UNAVAILABLE'} weather={access.weather?weather.value:null} weatherFailed={access.weather&&weather.state!=='CURRENT'&&Boolean(weather.latestAttempt)} guestIntel={null} guestIntelFailed={true} workQueue={null} workQueueAttempted={true} workState={{}} blockedUnitIDs={new Set()} evidence={context} canonicalEvidence birthdayAllowed={access.birthdays} onOpenDobDetails={onOpenDobDetails} weatherAllowed={access.weather} className={layout.context} onOpenBrief={canAccessProductionPath(profile,'/operations/briefing')?()=>{window.location.assign('/operations/briefing')}:undefined}><OverviewSectionState section={contextSection}/></TodayContextPanel>}
+ {visible(data?.programming)&&access.programming&&<HouseProgrammingPanel operatingDate={data?.operatingDate||''} eventPreflight={{}} rows={data?.programming.data??null} calendarAccess={canAccessProductionPath(profile,'/tools/calendar')} eventsAccess={canAccessProductionPath(profile,'/operations/events')}>{data?.tomorrow?.data&&<TomorrowLookAhead baseDate={data.operatingDate} projection={data.tomorrow.data} guestIntel={context?.birthdaysTomorrow!=null?tomorrowGuestIntel??null:null} guestFailed={data.tomorrow.data.birthdays==null}/>}<OverviewSectionState section={data?.programming}/></HouseProgrammingPanel>}
+ {visible(data?.experience)&&access.experience&&<HouseGuestSignals/>}
+ {visible(data?.coverage)&&access.schedule&&data?.coverage.data&&<HouseCoverage projection={data?.coverage.data??undefined} operatingDate={data?.operatingDate||''} assignments={[]} scheduleStatus="DRAFT"><OverviewSectionState section={data?.coverage}/></HouseCoverage>}
+ {visible(countries)&&access.countries&&<Card title="House makeup · countries represented" meta={meta} className={styles.coverage}><div data-overview-section="countries"><WorldGuestMap summary={country??undefined} retained={countries?.state==='LAST_CONFIRMED'} failed={countries?.state==='UNAVAILABLE'} confirmedAt={countries?.asOf||undefined} onViewGaps={onViewCountryGaps}/><OverviewSectionState section={countries}/></div></Card>}
+ {financialPulses}<OperationalAttention data={data}/>
+ {visible(data?.today)&&access.picture&&<Card title="Today" meta={`${date} · refresh 60s`} className={styles.today}><div data-overview-section="today"><p className={styles.periodIntro}><strong>Live operating pulse.</strong> The Overview keeps the numbers needed to orient the house; detailed analysis stays in the source modules.</p><OperatingMetricGrid picture={data?.today.data}/><OverviewSectionState section={data?.today}/>{todayFinancial??(data?.categoryOccupancy?.today.data?<><OverviewMetricGroups items={data.categoryOccupancy.today.data}/><OverviewSectionState section={data.categoryOccupancy.today}/></>:null)}</div></Card>}
+ {visible(data?.yesterday)&&access.picture&&<Card title="Yesterday" meta={data?.yesterday.data?.date||'Previous operating date'} className={styles.yesterday}><div data-overview-section="yesterday"><p className={styles.periodIntro}><strong>Retained operating comparison.</strong> Observed counts at the displayed confirmation time; not full-day totals.</p><OperatingMetricGrid picture={data?.yesterday.data}/><OverviewSectionState section={data?.yesterday}/>{yesterdayFinancial??(data?.categoryOccupancy?.yesterday.data?<><OverviewMetricGroups items={data.categoryOccupancy.yesterday.data}/><OverviewSectionState section={data.categoryOccupancy.yesterday}/></>:null)}</div></Card>}
+ {access.turnover&&<div className={layout.turnover} data-overview-section="turnover-progress"><TurnoverProgressCard stats={data?.turnoverProgress?.data?.stats??{total:0,waiting:0,cleaning:0,inspection:0,ready:0,atRisk:0,sameDay:0,percent:null}} date={data?.turnoverProgress?.data?.date} sourceState={data?.turnoverProgress?.state||'UNAVAILABLE'} loading={!data?.turnoverProgress?.data} failed={data?.turnoverProgress?.state==='UNAVAILABLE'} invalidatedVerified={data?.turnoverProgress?.data?.invalidatedVerified}/><OverviewSectionState section={data?.turnoverProgress}/></div>}
+ {visible(data?.map)&&access.map&&<Card title="House map" meta={`${rows?.filter(r=>r.status!=='UNKNOWN'||r.readiness!=='UNKNOWN').length??0}/${apapacho.rooms.length} room states · ${roof?.filter(r=>r.status!=='UNKNOWN').length??0}/4 rooftop areas known · ${controls?.blockedBeds??'Unknown'} bed blocks`} className={styles.houseMap}><div data-overview-section="map"><div className={styles.mapToolbar}><p>Cloudbeds supplies occupancy and physical blocks. House OS supplies turnover, cleaning, verification and READY. Cloudbeds housekeeping condition is informational only at Apapacho.</p><AuthorizedLink href="/operations/rooms">Open living house →</AuthorizedLink></div><div className={styles.floorStack}>{[1,2,3].map(floor=><section className={styles.floorPanel} key={floor}><div className={styles.floorHead}><b>{floor}F</b><span>{floorDescriptors[floor]}</span></div><div className={styles.roomGrid}>{rows?.filter(r=>r.room.floor===floor).map(({room,status,readiness,occupancyLabel,readinessLabel})=><div className={`${styles.roomTile} ${roomClass(status)}`} title={`${room.name} · ${occupancyLabel} · ${label(readiness)} · ${readinessLabel}`} key={room.id}><span>{room.id.replace('room-','').padStart(2,'0')}</span><small>{label(status)} · {room.name}</small><em className={styles.roomOperationalNote}>{occupancyLabel} · {readinessLabel}</em></div>)}</div></section>)}<section className={`${styles.floorPanel} ${styles.floorPanelFour}`}><div className={styles.floorHead}><b>4F</b><span>{floorDescriptors[4]}</span></div><div className={styles.rooftopGrid}>{roof?.map(area=><div className={`${styles.roomTile} ${roomClass(area.status)}`} title={`${area.name} · ${label(area.status)} · ${area.note}`} key={area.id}><span>{area.name.toUpperCase()}</span><small>{label(area.status)} · {area.note}</small></div>)}</div></section></div><div className={styles.mapLegend}>{[['READY','Verified ready'],['OCCUPIED','Occupied'],['TURNOVER_DUE','Turnover due'],['CLEANING','Cleaning'],['INSPECTION_DUE','Inspection'],['AT_RISK','At risk'],['BLOCKED','Blocked'],['UNKNOWN','Vacant / unknown']].map(([status,text])=><span key={status}><i className={roomClass(status)}/>{text}</span>)}</div><OverviewSectionState section={data?.map}/></div></Card>}
+ <div className={styles.sourceNote}><span>Sources · canonical Cloudbeds PMS + Guest Intelligence + House OS readiness + House Schedule + House Calendar + Open-Meteo</span><span>Existing property and data permissions apply</span></div>
+ </div></>;
+}

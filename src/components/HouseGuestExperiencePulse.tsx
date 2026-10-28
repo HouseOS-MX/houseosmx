@@ -7,6 +7,8 @@ import type {GuestReputationPulse,GuestSignalsPulse,GuestSignalSummary} from "@/
 import type {OverviewSourceAttempt,OverviewSourceResult} from "@/domain/overview-source-result";
 import {OVERVIEW_OPERATIONAL_REFRESH_MS,useOverviewSource} from "@/lib/use-overview-source";
 import styles from "./HouseGuestExperiencePulse.module.css";
+import type {StaffOverview,StaffSection} from '@/domain/staff-overview';
+import {applyOverviewSourceAttempt,emptyOverviewSource} from '@/domain/overview-source-result';
 
 const classifyReputation=(value:GuestReputationPulse,at:string):OverviewSourceAttempt<GuestReputationPulse>=>value.hostelworldReadState==="UNAVAILABLE"
   ?{outcome:"FAILED",at,error:"Reputation source unavailable."}:{outcome:"SUCCESS",at,value};
@@ -30,6 +32,14 @@ function shortRange(from:string,to:string){
 
 type GuestExperienceSources={reputation:OverviewSourceResult<GuestReputationPulse>;signals:OverviewSourceResult<GuestSignalsPulse>};
 const GuestExperienceContext=createContext<GuestExperienceSources|null>(null);
+/** Render the same cards from the Staff server allowlist, without mounting Owner readers. */
+export function HouseGuestExperienceSnapshotProvider({section,children}:{section?:StaffSection<StaffOverview['experience']['data']>;children:ReactNode}){
+ const value=section?.data,reputation=value?.reputation;
+ function source<T>(data:T|null):OverviewSourceResult<T>{const at=section?.asOf||new Date().toISOString(),empty=emptyOverviewSource<T>();if(!data)return applyOverviewSourceAttempt(empty,{outcome:'FAILED',at,error:'Canonical source unavailable.'});const confirmed=applyOverviewSourceAttempt(empty,{outcome:'SUCCESS',at,value:data});return section?.state==='LAST_CONFIRMED'?applyOverviewSourceAttempt(confirmed,{outcome:'FAILED',at,error:'Latest confirmation unavailable.'}):confirmed;}
+ const rep:GuestReputationPulse|null=reputation?{ok:true,hostelworld:reputation.hostelworld,hostelworldStatus:reputation.hostelworld?.sourceStatus||'UNAVAILABLE',hostelworldReadState:reputation.hostelworld?'AVAILABLE':'NO_SNAPSHOT',reviewCountChange:reputation.reviewCountChange}:null;
+ const signals:GuestSignalsPulse|null=value?.signals?{ok:true,signals:value.signals}:null;
+ return <GuestExperienceContext.Provider value={{reputation:source(rep),signals:source(signals)}}>{children}</GuestExperienceContext.Provider>;
+}
 function useGuestExperience(){
   const sources=useContext(GuestExperienceContext);
   if(!sources)throw new Error("Guest Experience surfaces require their shared source provider.");

@@ -18,7 +18,7 @@ export function StaffOverviewRoute({children,standard}:{children:ReactNode;stand
 function StaffOverviewShell({children}:{children:ReactNode}){
  const {user,profile,logout}=useAccessSession(),pathname=usePathname();
  return <div className="app-shell"><aside className="sidebar"><div className="sidehead"><div className="brandline"><span className="mark"/>HOUSE OS</div><span className="build">L3.11 · SHARED OPERATIONS</span></div>{houseNavigation.map(section=>{
-  const rows=section.items.filter(([href])=>canAccessProductionPath(profile,href,STAFF_OVERVIEW_PROPERTY));
+  const rows=section.items.filter(([href])=>section.label!=='Owner'&&canAccessProductionPath(profile,href,STAFF_OVERVIEW_PROPERTY));
   return rows.length?<div key={section.label}><div className="navlabel">{section.label}</div><nav>{rows.map(([href,label,n])=><Link key={href} href={href} prefetch={false} className={pathname===href?'active':''}><span>{label}</span><small>{n}</small></Link>)}</nav></div>:null;
  })}<div className="sidebottom"><div className="avatar">{user.displayName.split(' ').map(x=>x[0]).join('').slice(0,2)}</div><div><b>{profile?.label||user.displayName}</b><span>{user.role}</span></div></div></aside><main className="main"><header className="topbar"><div className="property"><i/><div><b>{apapacho.name}</b><span>Centro Histórico · CDMX · {apapacho.bedCount} beds · {apapacho.privateRoomCount} private rooms</span></div></div><div className="topactions"><span className="btn">{user.role}</span><button className="btn" onClick={()=>void logout()}>Logout</button></div></header>{children}</main><MobileNavigation readOnlyOverview/></div>;
 }

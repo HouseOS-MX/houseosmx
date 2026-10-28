@@ -17,7 +17,7 @@ type TurnoverPlan={
 function findTurnoverCell(){
  const labels=Array.from(document.querySelectorAll<HTMLElement>("span"));
  const label=labels.find(node=>node.textContent?.trim().toLowerCase()==="turnover units");
- return label?.parentElement instanceof HTMLElement?label.parentElement:null;
+ return label?.parentElement instanceof HTMLElement&&!label.parentElement.closest?.('[data-overview-context-authority="CANONICAL_SERVER"]')?label.parentElement:null;
 }
 
 export function TurnoverPlanningBridge(){

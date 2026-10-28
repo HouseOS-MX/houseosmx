@@ -9,14 +9,15 @@ import {NationalityReportBody} from "@/components/NationalityReport";
 import {buildNationalityReport} from "@/server/nationality-report";
 import {canonicalNationality} from "./helpers/nationality-report-fixture";
 import {resolveNationalityRow,resolveResidenceCountryRow,summarizeGuestCountriesRepresented} from "@/server/cloudbeds-nationalities";
+import {overviewOperationalFixture} from './helpers/overview-operational-fixture';
 import {emptyOverviewSource} from "@/domain/overview-source-result";
 
-const mocks=vi.hoisted(()=>({guestData:null as any,brief:null as any,financialData:null as any,guestPageAuthorized:false,briefAuthorized:false}));
+const mocks=vi.hoisted(()=>({guestData:null as any,brief:null as any,financialData:null as any,guestPageAuthorized:false,briefAuthorized:false,serverCountry:null as any}));
 // Retain the released Owner layout fixture and D's explicitly authorized Brief reader.
 vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:mocks.guestPageAuthorized||mocks.briefAuthorized?{id:"country-reader",permissions:mocks.briefAuthorized?["GUEST_VIEW","DAILY_BRIEFING"]:["GUEST_VIEW"],properties:"ALL"}:{id:"owner-reader",permissions:"ALL",properties:"ALL"},verification:"AUTHENTICATED",user:{id:mocks.guestPageAuthorized||mocks.briefAuthorized?"country-reader":"owner-reader",role:mocks.guestPageAuthorized||mocks.briefAuthorized?"Reception":"Owner",active:true}})}));
 vi.mock("@/components/HouseRuntime",()=>({useHouseRuntime:()=>({state:{operatingDate:"2026-10-01",exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}},addAudit:vi.fn()})}));
 vi.mock("@/components/ToolsRuntime",()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[],scheduleStatus:"DRAFT"}})}));
-vi.mock("@/lib/use-overview-source",()=>({OVERVIEW_OPERATIONAL_REFRESH_MS:60000,OVERVIEW_FINANCIAL_REFRESH_MS:600000,useOverviewSource:()=>({value:null,state:"UNAVAILABLE",latestAttempt:null})}));
+vi.mock("@/lib/use-overview-source",()=>({OVERVIEW_OPERATIONAL_REFRESH_MS:60000,OVERVIEW_FINANCIAL_REFRESH_MS:600000,useOverviewSource:({url}:{url:string})=>({value:url.startsWith("/api/operations/staff-overview")?overviewOperationalFixture({date:mocks.guestData?.date||"2026-10-01",countries:mocks.serverCountry}):null,state:"CURRENT",latestAttempt:null})}));
 vi.mock("@/lib/overview-guest-intelligence-client",()=>({OVERVIEW_DOB_REFRESH_MS:600000,createGuestIntelligenceSessionReader:()=>({full:async()=>mocks.guestData,retained:async()=>mocks.guestData,dispose:vi.fn()}),loadRetainedOverviewGuests:async()=>mocks.guestData,loadOverviewGuestIntelligence:async()=>mocks.guestData}));
 vi.mock("@/lib/use-cloudbeds-work-state",()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:"UNAVAILABLE"}})}));
 vi.mock("@/components/OverviewFinancialPulses",async importOriginal=>({
@@ -38,7 +39,8 @@ const mount=async(component:React.ElementType)=>{await act(async()=>{view=create
 const countryCard=()=>view!.root.findAllByType("section").find(section=>section.findAllByType("h3").some(heading=>text(heading)==="House makeup · countries represented"))!;
 
 beforeEach(()=>{
- mocks.financialData=null;mocks.guestPageAuthorized=false;mocks.briefAuthorized=false;
+ vi.useFakeTimers();vi.setSystemTime(new Date("2026-10-01T18:00:00Z"));
+ mocks.financialData=null;mocks.serverCountry=null;mocks.guestPageAuthorized=false;mocks.briefAuthorized=false;
  vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
  vi.stubGlobal("window",{setInterval:vi.fn(()=>1),clearInterval:vi.fn(),setTimeout:vi.fn(()=>1),clearTimeout:vi.fn(),addEventListener:vi.fn(),removeEventListener:vi.fn()});
  vi.stubGlobal("setInterval",vi.fn(()=>1));vi.stubGlobal("clearInterval",vi.fn());
@@ -46,7 +48,7 @@ beforeEach(()=>{
  mocks.brief={version:1,date:"2026-10-01",briefTime:"07:00",generatedAt:"2026-10-01T13:00:00Z",sourceSnapshotGeneratedAt:"2026-10-01T13:00:00Z",data:{today:null,turnover:null,guests:mocks.guestData,guestMoments:{},programming:[],coverage:[],exceptions:[]}};
  vi.stubGlobal("fetch",vi.fn(async(url:string)=>Response.json(url.includes("daily-brief/published")?{ok:true,brief:mocks.brief}:url.includes("guest-intelligence")?mocks.guestData:{})));
 });
-afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals()});
+afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals();vi.useRealTimers()});
 
 describe("One operational country context",()=>{
  it("places the single complete map immediately before the real Weekly Revenue Performance card",async()=>{
@@ -75,7 +77,7 @@ describe("One operational country context",()=>{
   const opened=vi.fn();events.addEventListener(COUNTRY_CONTEXT_GAPS_OPEN,opened);await mount(OverviewPage);
   const trigger=countryCard().findByProps({"aria-label":"Open country context gaps: 2 unresolved"});await act(async()=>trigger.props.onClick());
   expect(opened.mock.calls[0][0].detail).toEqual(makeup);
-  const read=canonicalNationality(truths,13),report=buildNationalityReport(read);
+  const read=canonicalNationality(truths,13);read.data.date=mocks.guestData.date;read.data.asOf=new Date().toISOString();read.sync.syncedAt=read.data.asOf;const report=buildNationalityReport(read);
   await act(async()=>{events.dispatchEvent(new CustomEvent(COUNTRY_CONTEXT_CONFIRMED,{detail:{report,context:read.data.guestCountriesRepresented}}))});
   expect(text(countryCard())).toContain("4 unresolved");
   expect(countryCard().findByProps({"aria-label":"Open country context gaps: 4 unresolved"})).toBeTruthy();
@@ -92,6 +94,13 @@ describe("One operational country context",()=>{
   expect(reportRows.slice(0,report.countries.length).map(row=>text(row.findAllByType("td")[1]))).toEqual(overviewCounts);
   const map=view!.root.findByProps({"data-world-guest-map":true});
   expect(map.findAllByType("dd").map(node=>text(node))).toEqual(["9 / 11","8","2"]);
+ });
+ it.each(['previous-calendar-day','other-property'])('ignores a delayed country confirmation for %s',async kind=>{
+  const events=new EventTarget();Object.assign(events,{setInterval:vi.fn(()=>1),clearInterval:vi.fn(),setTimeout:vi.fn(()=>1),clearTimeout:vi.fn()});vi.stubGlobal('window',events);
+  await mount(OverviewPage);const read=canonicalNationality(truths,13);read.data.date=mocks.guestData.date;read.data.asOf=new Date().toISOString();read.sync.syncedAt=read.data.asOf;const report=buildNationalityReport(read);
+  report.metadata.operatingDate=mocks.guestData.date;if(kind==='previous-calendar-day')report.metadata.operatingDate='2026-09-30';else report.metadata.property.id='other-property';
+  await act(async()=>{events.dispatchEvent(new CustomEvent(COUNTRY_CONTEXT_CONFIRMED,{detail:{report,context:read.data.guestCountriesRepresented}}))});
+  expect(text(countryCard())).toContain('2 unresolved');expect(text(countryCard())).not.toContain('4 unresolved');
  });
  it("renders one Overview section, all country counts and unresolved without separate populations",async()=>{
   const output=await mount(OverviewPage);
@@ -116,7 +125,7 @@ describe("One operational country context",()=>{
  it("does not substitute a nationality-only population when the combined projection is missing",async()=>{
   delete mocks.guestData.guestCountriesRepresented;
   const output=await mount(OverviewPage);
-  expect(output).toContain("Connecting to current guest country context");
+  expect(output).toContain("Country population unavailable");
   expect(output).not.toContain("Japan");
  });
  it("uses the same country projection on Guest Intelligence with one unresolved row",async()=>{
@@ -142,3 +151,5 @@ describe("One operational country context",()=>{
   expect(output).not.toMatch(/nationalities|residence country|Japan/);
  });
 });
+
+it('uses the newer canonical country population when the Owner client still holds an older confirmation',async()=>{mocks.serverCountry={...makeup,totalGuests:13,unknownGuests:4};mocks.guestData.nationalityConfirmedAt='2026-10-01T17:00:00Z';await mount(OverviewPage);expect(text(countryCard())).toContain('4 unresolved');expect(countryCard().findByProps({'aria-label':'Open country context gaps: 4 unresolved'})).toBeTruthy()});

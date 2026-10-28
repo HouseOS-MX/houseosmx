@@ -7,17 +7,18 @@ import {Card} from "@/components/Primitives";
 import {HouseGuestExperienceProvider,HouseGuestExperiencePulse as Reputation,HouseGuestSignals} from "@/components/HouseGuestExperiencePulse";
 const HouseGuestExperiencePulse=()=>createElement(HouseGuestExperienceProvider,{children:createElement("div",null,createElement(Reputation),createElement(HouseGuestSignals))});
 
+import {overviewOperationalFixture} from './helpers/overview-operational-fixture';
 const mocks=vi.hoisted(()=>({conditionTitle:"House condition",coverageAuthorized:false}));
 vi.mock("@/components/Primitives",async importOriginal=>{
   const actual=await importOriginal<typeof import("@/components/Primitives")>();
   return {...actual,Card:(props:ComponentProps<typeof actual.Card>)=>createElement(actual.Card,{...props,title:props.title==="House condition"?mocks.conditionTitle:props.title})};
 });
-vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:mocks.coverageAuthorized?{id:"owner",permissions:"ALL",properties:"ALL"}:null,verification:"AUTHENTICATED",user:{id:"overview-reader",role:"Owner"}})}));
+vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:mocks.coverageAuthorized?{id:"owner",permissions:"ALL",properties:"ALL"}:{id:"operational-reader",permissions:["HOUSE_OVERVIEW_VIEW","HOUSE_STATE_VIEW","TODAY_CONTEXT_VIEW","GUEST_VIEW","GUEST_MOMENTS_VIEW","EVENTS_VIEW","TOOLS_CALENDAR"],properties:"ALL"},verification:"AUTHENTICATED",user:{id:"overview-reader",role:"Owner"}})}));
 vi.mock("@/components/HouseRuntime",()=>({useHouseRuntime:()=>({state:{operatingDate:"2026-10-01",exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}}})}));
 vi.mock("@/components/ToolsRuntime",()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[],scheduleStatus:"DRAFT"}})}));
 vi.mock("@/lib/use-overview-source",async importOriginal=>{
   const actual=await importOriginal<typeof import("@/lib/use-overview-source")>();
-  return {...actual,useOverviewSource:(options:any)=>options.key.startsWith("overview-guest-")?actual.useOverviewSource(options):{value:null,state:"UNAVAILABLE",latestAttempt:null}};
+  return {...actual,useOverviewSource:(options:any)=>options.key.startsWith("overview-guest-")?actual.useOverviewSource(options):{value:options.url?.startsWith("/api/operations/staff-overview")?overviewOperationalFixture({date:"2026-10-01"}):null,state:"CURRENT",latestAttempt:null}};
 });
 vi.mock("@/lib/use-cloudbeds-work-state",()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:"UNAVAILABLE"}})}));
 vi.mock("@/components/OverviewFinancialPulses",()=>({useOverviewFinancialPulse:()=>({}),OverviewHeroRevenuePulses:()=>null,OverviewFinancialPulses:()=>null}));
