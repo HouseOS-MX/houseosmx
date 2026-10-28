@@ -26,7 +26,7 @@ type BirthdayPlanning={
  formalGroupBooking:boolean;
  source:"CLOUDBEDS_RESERVATION";
 };
-type GuestIntel={
+export type LookAheadGuestIntel={
  retained?:boolean;
  ok:true;
  date:string;
@@ -43,7 +43,8 @@ const birthdayTiming=(guest:BirthdayGuest)=>dateOnly(guest.birthdayDate)===dateO
 function findEventCard(){
  const candidates=Array.from(document.querySelectorAll<HTMLElement>("div"));
  const label=candidates.find(node=>node.children.length===0&&node.textContent?.trim().startsWith("TODAY · HOUSE CALENDAR · ACTIVITY + EVENT"));
- return label?.closest<HTMLElement>("section.card")||null;
+ const card=label?.closest<HTMLElement>("section.card")||null;
+ return card?.closest('[data-overview-authority="CANONICAL_SERVER"]')?null:card;
 }
 
 function birthdayPartyCopy(guest:BirthdayGuest,planning?:BirthdayPlanning){
@@ -60,7 +61,7 @@ export function TomorrowLookAheadBridge(){
  const pathname=usePathname();
  const {state}=useToolsRuntime();
  const [host,setHost]=useState<HTMLElement|null>(null);
- const [guestIntel,setGuestIntel]=useState<GuestIntel|null>(null);
+ const [guestIntel,setLookAheadGuestIntel]=useState<LookAheadGuestIntel|null>(null);
  const [guestFailed,setGuestFailed]=useState(false);
 
  useEffect(()=>{
@@ -77,8 +78,8 @@ export function TomorrowLookAheadBridge(){
   if(pathname!=="/operations/overview")return;
   let active=true;
   let freshAccepted=false;
-  void loadRetainedOverviewGuests<GuestIntel>().then(body=>{if(active&&!freshAccepted)setGuestIntel(body)}).catch(()=>{});
-  const load=()=>loadOverviewGuestIntelligence<GuestIntel>().then(body=>{if(active){freshAccepted=true;setGuestIntel(body);setGuestFailed(false);}}).catch(()=>{if(active)setGuestFailed(true)});
+  void loadRetainedOverviewGuests<LookAheadGuestIntel>().then(body=>{if(active&&!freshAccepted)setLookAheadGuestIntel(body)}).catch(()=>{});
+  const load=()=>loadOverviewGuestIntelligence<LookAheadGuestIntel>().then(body=>{if(active){freshAccepted=true;setLookAheadGuestIntel(body);setGuestFailed(false);}}).catch(()=>{if(active)setGuestFailed(true)});
   void load();const timer=window.setInterval(()=>void load(),OVERVIEW_DOB_REFRESH_MS);return()=>{active=false;window.clearInterval(timer);};
  },[pathname]);
 
@@ -88,12 +89,13 @@ export function TomorrowLookAheadBridge(){
 }
 
 /** Same look-ahead presentation, supplied by the existing screen-owned sources. */
-export function TomorrowLookAhead({tools,baseDate,guestIntel,guestFailed}:{tools:ToolsState;baseDate:string;guestIntel:GuestIntel|null;guestFailed:boolean}){
- const tomorrowDate=addDays(baseDate,1);
- const tomorrowItems=useMemo(()=>tools.calendarEvents.filter(item=>item.date===tomorrowDate&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start)),[tools.calendarEvents,tomorrowDate]);
+export function TomorrowLookAhead({tools,baseDate,guestIntel,guestFailed,projection}:{tools?:ToolsState;baseDate:string;guestIntel:LookAheadGuestIntel|null;guestFailed:boolean;projection?:{date:string;items:Array<{id:string;type:'ACTIVITY'|'EVENT';title:string;start:string;end:string;location:string;owner:string}>;birthdays:number|null}}){
+ const tomorrowDate=projection?.date||addDays(baseDate,1);
+ const tomorrowItems=useMemo(()=>projection?.items??(tools?.calendarEvents||[]).filter(item=>item.date===tomorrowDate&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start)),[tools?.calendarEvents,tomorrowDate,projection?.items]);
  const tomorrowBirthdays=(guestIntel?.upcomingBirthdays??[]).filter(guest=>dateOnly(guest.birthdayDate)===tomorrowDate);
 
- const hasAnything=tomorrowItems.length>0||tomorrowBirthdays.length>0;
+ const birthdayCount=projection?projection.birthdays:tomorrowBirthdays.length;
+ const hasAnything=tomorrowItems.length>0||tomorrowBirthdays.length>0||(birthdayCount??0)>0;
 
  return (<section data-houseos-tomorrow-lookahead="true" style={{marginTop:16,paddingTop:12,borderTop:"1px solid rgba(23,23,21,.28)"}}>
   <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:10,marginBottom:8}}>
@@ -105,11 +107,12 @@ export function TomorrowLookAhead({tools,baseDate,guestIntel,guestFailed}:{tools
     <span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.68}}>{item.type}</span>
     <div><b style={{display:"block",fontSize:10,lineHeight:1.25}}>{item.title}</b><small style={{display:"block",font:"7px/1.4 var(--mono)",opacity:.76}}>{item.start||"TBD"}{item.end&&item.end!=="TBD"?`–${item.end}`:""} · {item.location} · {item.owner}</small></div>
    </div>)}
+   {projection&&!tomorrowBirthdays.length&&(birthdayCount??0)>0&&<div style={{display:"grid",gridTemplateColumns:"72px minmax(0,1fr)",gap:8,borderTop:"1px solid rgba(23,23,21,.18)",paddingTop:6}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.68}}>Birthday</span><b style={{fontSize:10,lineHeight:1.25}}>🎂 {birthdayCount} confirmed birthday stay{birthdayCount===1?'':'s'}</b></div>}
    {tomorrowBirthdays.slice(0,3).map(guest=>{const planning=guestIntel?.birthdayPlanning?.[birthdayKey(guest)];return <div key={birthdayKey(guest)} style={{display:"grid",gridTemplateColumns:"72px minmax(0,1fr)",gap:8,borderTop:"1px solid rgba(23,23,21,.18)",paddingTop:6}}>
     <span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.68}}>Birthday</span>
     <div><b style={{display:"block",fontSize:10,lineHeight:1.25}}>🎂 {guest.guestName}</b><small style={{display:"block",font:"7px/1.4 var(--mono)",opacity:.76}}>{birthdayPartyCopy(guest,planning)}</small></div>
    </div>})}
    {tomorrowItems.length+tomorrowBirthdays.length>6&&<small style={{font:"7px var(--mono)",opacity:.72}}>+{tomorrowItems.length+tomorrowBirthdays.length-6} more tomorrow</small>}
-  </div>:<p style={{margin:0,fontSize:8,lineHeight:1.45,opacity:.72}}>{!Array.isArray(guestIntel?.upcomingBirthdays)?`No published activity/event tomorrow · birthday feed ${guestFailed?"unavailable":"refreshing"}`:guestIntel?.retained||guestFailed?"No published activity/event tomorrow · last-confirmed birthday snapshot has no stay tomorrow":"No published activity/event or birthday stay tomorrow."}</p>}
+  </div>:<p style={{margin:0,fontSize:8,lineHeight:1.45,opacity:.72}}>{projection?projection.birthdays==null?"No published activity/event tomorrow · birthday count unavailable":"No published activity/event or confirmed birthday stay tomorrow.":!Array.isArray(guestIntel?.upcomingBirthdays)?`No published activity/event tomorrow · birthday feed ${guestFailed?"unavailable":"refreshing"}`:guestIntel?.retained||guestFailed?"No published activity/event tomorrow · last-confirmed birthday snapshot has no stay tomorrow":"No published activity/event or birthday stay tomorrow."}</p>}
  </section>);
 }

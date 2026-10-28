@@ -1,12 +1,15 @@
 "use client";
 
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useRef,useState,type CSSProperties} from "react";
 import {createPortal} from "react-dom";
 import {usePathname} from "next/navigation";
 import {loadRetainedOverviewGuests,loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS,OVERVIEW_DOB_POPULATION_REFRESH_MS,chooseDobCoverage} from "@/lib/overview-guest-intelligence-client";
 import type {CurrentDobCoverage} from '@/server/cloudbeds-dob-population';
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
 import styles from './BirthdayCoverageBridge.module.css';
+import type {StaffDobCoverage} from '@/domain/staff-overview';
+
+export const OVERVIEW_DOB_DETAILS_OPEN='houseos:overview-dob-details-open';
 
 type GuestDataCoverage={
  expectedGuests:number;
@@ -113,7 +116,17 @@ function findBirthdayCell(){
  return label?.parentElement instanceof HTMLElement?label.parentElement:null;
 }
 
-const hasActiveBirthday=(value:string)=>{
+/** Existing cake/candle visual with an aggregate-only server projection. No reads. */
+export function CanonicalBirthdayCoverage({coverage,birthdayToday=false,onOpen}:{coverage?:StaffDobCoverage;birthdayToday?:boolean;onOpen?:()=>void}){
+ const available=coverage?.dobCoverageStatus==='AVAILABLE',expected=coverage?.expectedGuests??0,known=coverage?.dobKnown??0,percent=clampPct(coverage?.coveragePct??0);
+ const primary=available?`${known}/${expected} DOBs`:'DOB UNAVAILABLE',secondary=available?`${percent}% of in-house guests · ${coverage?.dobUnknown??0} not captured`:'Current DOB coverage unavailable';
+ const title=available?`${known} of ${expected} current in-house guests have a DOB (${percent}%). ${coverage?.dobUnknown??0} DOBs not captured.`:'Authoritative current DOB coverage unavailable.';
+ const appearance:CSSProperties={position:'absolute',right:10,top:'50%',transform:'translateY(-50%)',width:108,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:0,textAlign:'center',color:'var(--ink, #191915)',zIndex:3,border:0,background:'transparent',padding:0,font:'inherit',borderRadius:8};
+ const content=<><CakeCoverage percent={percent} available={available&&expected>0} birthdayToday={birthdayToday}/><strong style={{fontSize:10,lineHeight:1.08,letterSpacing:'.035em',fontWeight:650,whiteSpace:'normal'}}>{primary}</strong><span style={{fontSize:8,lineHeight:1.08,letterSpacing:'.03em',opacity:.58,whiteSpace:'normal'}}>{secondary}</span></>;
+ return onOpen?<button type="button" data-houseos-dob-cake="true" title={title} aria-label="Open in-house guests missing date of birth" onClick={onOpen} style={{...appearance,cursor:'pointer'}}>{content}</button>:<div data-houseos-dob-cake="true" title={title} role="img" aria-label={title} style={appearance}>{content}</div>;
+}
+
+export const hasActiveBirthday=(value:string)=>{
  const text=value.trim().toLowerCase();
  return text.includes("birthday")&&!text.startsWith("no birthday")&&!text.includes("unavailable")&&!text.includes("checking");
 };
@@ -180,6 +193,7 @@ export function BirthdayCoverageBridge(){
  const coverageRef=useRef<GuestDataCoverage|undefined>(undefined);
  const detailOpenRef=useRef(false);
  detailOpenRef.current=detailOpen;
+ useEffect(()=>{if(pathname!=='/operations/overview')return;const open=()=>setDetailOpen(true);window.addEventListener(OVERVIEW_DOB_DETAILS_OPEN,open);return()=>window.removeEventListener(OVERVIEW_DOB_DETAILS_OPEN,open)},[pathname]);
 
  // Local date only: expire a retained signal at CDMX midnight without a provider read.
  useEffect(()=>{
@@ -223,7 +237,7 @@ export function BirthdayCoverageBridge(){
  useEffect(()=>{if(!detailOpen)return;const onKey=(event:KeyboardEvent)=>{if(event.key==="Escape")setDetailOpen(false)};window.addEventListener("keydown",onKey);return()=>window.removeEventListener("keydown",onKey)},[detailOpen]);
 
  useEffect(()=>{
-  if(!target)return;
+  if(!target||target.closest?.('[data-overview-context-authority="CANONICAL_SERVER"]'))return;
   const birthdayValue=target.querySelector<HTMLElement>("b");
   const previous={position:target.style.position,paddingRight:target.style.paddingRight,minHeight:target.style.minHeight,overflow:target.style.overflow,birthdayColor:birthdayValue?.style.color||""};
   target.style.position="relative";
@@ -254,11 +268,11 @@ export function BirthdayCoverageBridge(){
  const birthdayToday=!failed&&data?.date===today&&Boolean(data.birthdays?.some(guest=>guest.birthdayToday===true&&guest.birthdayInDays===0&&guest.birthdayDate===today&&/^\d{4}-\d{2}-\d{2}$/.test(guest.birthDate??"")));
 
  return createPortal(<>
-  <button type="button" data-houseos-dob-cake="true" title={title} aria-label="Open in-house guests missing date of birth" onClick={()=>setDetailOpen(true)} style={{position:"absolute",right:10,top:"50%",transform:"translateY(-50%)",width:108,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:0,textAlign:"center",pointerEvents:"auto",cursor:"pointer",color:"var(--ink, #191915)",zIndex:3,border:0,background:"transparent",padding:0,font:"inherit",borderRadius:8}}>
+  {!target.closest?.('[data-overview-context-authority="CANONICAL_SERVER"]')&&<button type="button" data-houseos-dob-cake="true" title={title} aria-label="Open in-house guests missing date of birth" onClick={()=>setDetailOpen(true)} style={{position:"absolute",right:10,top:"50%",transform:"translateY(-50%)",width:108,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:0,textAlign:"center",pointerEvents:"auto",cursor:"pointer",color:"var(--ink, #191915)",zIndex:3,border:0,background:"transparent",padding:0,font:"inherit",borderRadius:8}}>
    <CakeCoverage percent={fillPercent} available={available&&expected>0} birthdayToday={birthdayToday}/>
    <strong style={{fontSize:10,lineHeight:1.08,letterSpacing:".035em",fontWeight:650,whiteSpace:"normal"}}>{primary}</strong>
    <span style={{fontSize:8,lineHeight:1.08,letterSpacing:".03em",opacity:.58,whiteSpace:"normal"}}>{secondary}</span>
-  </button>
+  </button>}
   {plan&&<div data-houseos-birthday-plan-summary="true" style={{position:"absolute",left:11,bottom:10,right:128,pointerEvents:"none",fontFamily:"var(--mono)",textTransform:"uppercase",letterSpacing:".035em",zIndex:2}}>
    <strong style={{display:"block",fontSize:7.5,lineHeight:1.35,fontWeight:650,color:"var(--ink, #191915)"}}>{plan.timing} · {plan.partyText}</strong>
    <span style={{display:"block",fontSize:6.8,lineHeight:1.35,color:"var(--muted, #77746b)"}}>{plan.contactText}</span>

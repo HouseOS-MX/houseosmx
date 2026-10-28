@@ -22,7 +22,7 @@ describe('actual House Overview financial hook admission',()=>{
  it.each(['Reception','Front Desk Lead','Night Staff','Maintenance'] as const)('%s retains operational Overview without mounting management financial reads',async current=>{
   role=current;grants.permissions=expandPermissionCompatibility(rolePermissions[current]);await act(async()=>{view=create(<AccessGate><OverviewPage/></AccessGate>)});
   expect(calls.filter(url=>financialPaths.some(p=>url.startsWith(p)))).toEqual([]);
-  expect(calls).toContain('/api/integrations/cloudbeds/today');expect(calls).toContain('/api/operations/overview-truth');expect(JSON.stringify(view!.toJSON())).toContain('House condition');
+  expect(calls).toContain('/api/operations/staff-overview?surface=house');expect(calls).not.toContain('/api/integrations/cloudbeds/today');expect(calls).not.toContain('/api/operations/overview-truth');expect(JSON.stringify(view!.toJSON())).toContain('House condition');
  });
  it('Owner mounts the existing authorized financial sources',async()=>{role='Owner';grants.permissions=expandPermissionCompatibility(rolePermissions.Owner);await act(async()=>{view=create(<AccessGate><OverviewPage/></AccessGate>)});for(const path of financialPaths)expect(calls.some(url=>url.startsWith(path))).toBe(true)});
  it('even an Owner profile cannot mount property financial sources for another property',async()=>{role='Owner';grants.permissions='ALL';grants.properties=['other-property'];await act(async()=>{view=create(<AccessGate><OverviewPage/></AccessGate>)});expect(calls.filter(url=>financialPaths.some(p=>url.startsWith(p)))).toEqual([])});

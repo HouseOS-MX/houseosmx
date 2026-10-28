@@ -5,6 +5,8 @@ import type {WorldGuestMapSummary} from '@/components/WorldGuestMap';
 import type {GuestReputationPulse,GuestSignalsPulse} from './guest-experience-pulse';
 import type {RoomMapRow} from './overview-room-map';
 import type {HouseControlInput} from './house-control';
+import type {OverviewOperatingMetric} from './overview-operating-metrics';
+import type {TurnoverProgressStats} from './turnover-progress';
 
 export const STAFF_OVERVIEW_PROPERTY='8335835769864192';
 export const STAFF_OVERVIEW_PATH='/operations/staff-overview';
@@ -12,7 +14,8 @@ export const isStaffOverviewPath=(path:string)=>path===STAFF_OVERVIEW_PATH||path
 export type StaffSourceState='CURRENT'|'LAST_CONFIRMED'|'INCOMPLETE'|'UNAVAILABLE'|'RESTRICTED';
 export type StaffSection<T>={state:StaffSourceState;asOf:string|null;source:string;data:T|null};
 export type StaffContextEvidence={state:StaffSourceState;asOf:string|null;detail:string};
-export type StaffContext={turnovers:number|null;awaitingVerification:number|null;birthdays:number|null;turnoverEvidence?:StaffContextEvidence;verificationEvidence?:StaffContextEvidence;birthdayEvidence?:StaffContextEvidence};
+export type StaffDobCoverage={expectedGuests:number;dobKnown:number;dobUnknown:number|null;dobCoverageStatus:'AVAILABLE'|'PARTIAL'|'UNAVAILABLE';coveragePct:number|null;populationComplete:boolean;populationAsOf:string|null;dobEvidenceAsOf:string|null};
+export type StaffContext={turnovers:number|null;awaitingVerification:number|null;birthdays:number|null;verifiedTurnovers?:number|null;remainingTurnovers?:number|null;atRiskTurnovers?:number|null;birthdaysTomorrow?:number|null;laterBirthdays?:number|null;dobCoverage?:StaffDobCoverage;birthdayActive?:boolean;turnoverEvidence?:StaffContextEvidence;verificationEvidence?:StaffContextEvidence;birthdayEvidence?:StaffContextEvidence};
 /** Only a complete set of authorized current metric evidence earns CURRENT. */
 export function staffContextSourceState(states:StaffSourceState[]):StaffSourceState{
  const relevant=states.filter(s=>s!=='RESTRICTED');
@@ -22,17 +25,19 @@ export function staffContextSourceState(states:StaffSourceState[]):StaffSourceSt
  if(relevant.every(s=>s==='CURRENT'||s==='LAST_CONFIRMED'))return 'LAST_CONFIRMED';
  return 'INCOMPLETE';
 }
-export type OperatingPicture={date:string;occupancyPct:number|null;occupiedUnits:number|null;guests:number|null;arrivals:number|null;departures:number|null};
+export type OperatingPicture={date:string;occupancyPct:number|null;occupiedUnits:number|null;guests:number|null;arrivals:number|null;departures:number|null;metrics?:OverviewOperatingMetric[]};
 export type StaffProgramming={id:string;type:'ACTIVITY'|'EVENT';title:string;start:string;end:string;location:string;owner:string;readiness:string};
-export type StaffCoverage={scope:'PROPERTY'|'DEPARTMENT'|'OWN';shifts:Array<{id:string;personId:string|null;person:string;function:string;position:string;start:string;end:string;endDate?:string;active:boolean}>};
+export type StaffCoverage={scope:'PROPERTY'|'DEPARTMENT'|'OWN';scheduleStatus?:string;shifts:Array<{id:string;personId:string|null;person:string;function:string;position:string;start:string;end:string;endDate?:string;active:boolean}>};
 export type StaffOverview={
  ok:true;propertyId:string;operatingDate:string;operatingDateConfirmed:boolean;asOf:string;weatherAllowed:boolean;
  condition:StaffSection<OverviewHouseConditionResult&{controls?:HouseControlInput;tone?:'CLEAR'|'WATCH'|'CRITICAL'|'INCOMPLETE';signalCount?:number}>;
  context:StaffSection<StaffContext>;
- programming:StaffSection<StaffProgramming[]>;coverage:StaffSection<StaffCoverage>;
+ programming:StaffSection<StaffProgramming[]>;tomorrow?:StaffSection<{date:string;items:StaffProgramming[];birthdays:number|null}>;coverage:StaffSection<StaffCoverage>;
  countries:StaffSection<WorldGuestMapSummary>;map:StaffSection<RoomMapRow[]>;
  rooftop?:StaffSection<Array<{id:string;name:string;status:string;note:string}>>;
  today:StaffSection<OperatingPicture>;yesterday:StaffSection<OperatingPicture>;
+ categoryOccupancy?:{today:StaffSection<OverviewOperatingMetric[]>;yesterday:StaffSection<OverviewOperatingMetric[]>};
+ turnoverProgress?:StaffSection<{date:string;stats:TurnoverProgressStats;invalidatedVerified:number}>;
  experience:StaffSection<{reputation:Pick<GuestReputationPulse,'hostelworld'|'reviewCountChange'>|null;signals:GuestSignalsPulse['signals']|null}>;
  priorities:StaffSection<OverviewRequirementSummary>;
 };

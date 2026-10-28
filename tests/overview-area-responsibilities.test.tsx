@@ -3,12 +3,13 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import type {AccessProfile} from '@/config/access/permissions';
 import OverviewPage from '@/app/operations/overview/page';
+import {overviewOperationalFixture} from './helpers/overview-operational-fixture';
 
 const mocks=vi.hoisted(()=>({profile:null as AccessProfile|null,assignments:[] as Array<Record<string,string>>}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:mocks.profile,user:{id:'synthetic-reader',role:'Owner'},verification:'AUTHENTICATED'} )}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:{operatingDate:'2026-10-19',exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}}})}));
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:mocks.assignments,scheduleStatus:'PUBLISHED'}})}));
-vi.mock('@/lib/use-overview-source',async importOriginal=>({...await importOriginal<typeof import('@/lib/use-overview-source')>(),useOverviewSource:()=>({value:null,state:'UNAVAILABLE',latestAttempt:null})}));
+vi.mock('@/lib/use-overview-source',async importOriginal=>({...await importOriginal<typeof import('@/lib/use-overview-source')>(),useOverviewSource:({url}:{url:string})=>({value:url.startsWith('/api/operations/staff-overview')?overviewOperationalFixture({date:'2026-10-19',assignments:mocks.assignments}):null,state:'CURRENT',latestAttempt:'SUCCESS'})}));
 vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:'UNAVAILABLE'}})}));
 vi.mock('@/components/OverviewFinancialPulses',()=>({useOverviewFinancialPulse:()=>({}),OverviewHeroRevenuePulses:()=>null,OverviewFinancialPulses:()=>createElement('div',{'data-testid':'automated-financial-pulses'},'Cloudbeds + Parrot reporting')}));
 vi.mock('next/link',()=>({default:({children,...props}:React.ComponentProps<'a'>)=>createElement('a',props,children)}));

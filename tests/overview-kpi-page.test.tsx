@@ -1,3 +1,4 @@
+import {overviewOperationalFixture} from './helpers/overview-operational-fixture';
 import React,{createElement} from "react";
 import {renderToStaticMarkup} from "react-dom/server";
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
@@ -8,14 +9,14 @@ import pageStyles from "@/app/operations/overview/overview.module.css";
 import {overviewAccommodationPayload,overviewDate,overviewYesterday,overviewFinance,overviewManagement,overviewParrot} from "./helpers/overview-accommodation-fixture";
 
 const mocks=vi.hoisted(()=>({weak:false,estimated:false,occupancy:50}));
-vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:{id:"fixture-owner",label:"Owner",mode:"USER",properties:"ALL",permissions:"ALL"},user:{id:"fixture-owner"}})}));
+vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:{id:"fixture-owner",label:"Owner",mode:"USER",properties:"ALL",permissions:"ALL"},user:{id:"fixture-owner"},verification:"AUTHENTICATED"})}));
 vi.mock("@/components/HouseRuntime",()=>({useHouseRuntime:()=>({state:{operatingDate:"2026-10-21",exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}}})}));
 vi.mock("@/components/ToolsRuntime",()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[],scheduleStatus:"PUBLISHED"}})}));
 vi.mock("@/lib/use-cloudbeds-work-state",()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:"CURRENT"}})}));
 vi.mock("@/lib/use-overview-source",async original=>({...await original<typeof import("@/lib/use-overview-source")>(),useOverviewSource:({url}:{url:string})=>{
  const diagnostic={state:"COMPLETE",unresolvedRecords:0,unassignedUnits:0};
  const pms={ok:true,date:overviewDate,asOf:"2026-10-21T18:00:00Z",sync:{freshness:"LIVE"},housekeeping:[],counts:{occupancyPct:mocks.occupancy,occupancyEstimated:mocks.estimated,bookedUnits:61,occupiedUnits:60,configuredBedCapacity:122,availableUnits:62,inHouseGuests:42,housekeepingAvailable:true},activity:{inHouseGuests:42,inHouseUnits:30,arrivalGuests:12,arrivalUnits:10,pendingArrivalGuests:3,departureGuests:8,departureUnits:7,pendingDepartureGuests:0,diagnostics:{arrivals:diagnostic,departures:diagnostic}}};
- const value=url==="/api/reports/accommodation-performance"?overviewAccommodationPayload():url.endsWith("/cloudbeds/today")?pms:url.endsWith("/finance")?overviewFinance:url.endsWith("/management")?overviewManagement:url.endsWith("/parrot/yesterday")?{...overviewParrot,coverage:{truncated:false}}:url.endsWith("/parrot/today")?{...overviewParrot,date:overviewDate,summary:{revenue:4500,finishedOrders:20},coverage:{truncated:false}}:null;
+ const value=url.startsWith('/api/operations/staff-overview')?overviewOperationalFixture({date:overviewDate,pms:pms as any,retained:mocks.weak}):url==="/api/reports/accommodation-performance"?overviewAccommodationPayload():url.endsWith("/cloudbeds/today")?pms:url.endsWith("/finance")?overviewFinance:url.endsWith("/management")?overviewManagement:url.endsWith("/parrot/yesterday")?{...overviewParrot,coverage:{truncated:false}}:url.endsWith("/parrot/today")?{...overviewParrot,date:overviewDate,summary:{revenue:4500,finishedOrders:20},coverage:{truncated:false}}:null;
  return{value,state:value?(mocks.weak?"LAST_CONFIRMED":"CURRENT"):"UNAVAILABLE",lastConfirmedAt:"2026-10-21T18:00:00Z",latestAttempt:value?"SUCCESS":null,error:""};
 }}));
 vi.mock("next/link",()=>({default:({children,...props}:React.ComponentProps<"a">)=>createElement("a",props,children)}));
