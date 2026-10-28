@@ -119,8 +119,9 @@ function findBirthdayCell(){
 /** Existing cake/candle visual with an aggregate-only server projection. No reads. */
 export function CanonicalBirthdayCoverage({coverage,birthdayToday=false,onOpen}:{coverage?:StaffDobCoverage;birthdayToday?:boolean;onOpen?:()=>void}){
  const available=coverage?.dobCoverageStatus==='AVAILABLE',expected=coverage?.expectedGuests??0,known=coverage?.dobKnown??0,percent=clampPct(coverage?.coveragePct??0);
- const primary=available?`${known}/${expected} DOBs`:'DOB UNAVAILABLE',secondary=available?`${percent}% of in-house guests · ${coverage?.dobUnknown??0} not captured`:'Current DOB coverage unavailable';
- const title=available?`${known} of ${expected} current in-house guests have a DOB (${percent}%). ${coverage?.dobUnknown??0} DOBs not captured.`:'Authoritative current DOB coverage unavailable.';
+ const qualification=available&&!coverage?.populationComplete?' · incomplete profiles':'';
+ const primary=available?`${known}/${expected} DOBs`:'DOB UNAVAILABLE',secondary=available?`${percent}% of in-house guests · ${coverage?.dobUnknown??0} not captured${qualification}`:'Current DOB coverage unavailable';
+ const title=available?`${known} of ${expected} current in-house guests have a DOB (${percent}%). ${coverage?.dobUnknown??0} DOBs not captured${qualification}.`:'Authoritative current DOB coverage unavailable.';
  const appearance:CSSProperties={position:'absolute',right:10,top:'50%',transform:'translateY(-50%)',width:108,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:0,textAlign:'center',color:'var(--ink, #191915)',zIndex:3,border:0,background:'transparent',padding:0,font:'inherit',borderRadius:8};
  const content=<><CakeCoverage percent={percent} available={available&&expected>0} birthdayToday={birthdayToday}/><strong style={{fontSize:10,lineHeight:1.08,letterSpacing:'.035em',fontWeight:650,whiteSpace:'normal'}}>{primary}</strong><span style={{fontSize:8,lineHeight:1.08,letterSpacing:'.03em',opacity:.58,whiteSpace:'normal'}}>{secondary}</span></>;
  return onOpen?<button type="button" data-houseos-dob-cake="true" title={title} aria-label="Open in-house guests missing date of birth" onClick={onOpen} style={{...appearance,cursor:'pointer'}}>{content}</button>:<div data-houseos-dob-cake="true" title={title} role="img" aria-label={title} style={appearance}>{content}</div>;

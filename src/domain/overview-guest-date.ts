@@ -1,14 +1,28 @@
 import type {StaffOverview} from './staff-overview';
-import {staffContextSourceState} from './staff-overview';
+import {STAFF_OVERVIEW_PROPERTY,staffContextSourceState} from './staff-overview';
 import {OVERVIEW_DOB_REFRESH_MS} from '@/lib/overview-guest-intelligence-client';
 
-/** Retention never extends birthday authority across midnight or ten minutes. */
+/** AVAILABLE is projected only from authoritative current PMS membership.
+ * Like Front Desk, retained profile evidence does not expire that population. */
+function currentDobCoverage(data:StaffOverview,calendarDate:string,now:number){
+ const context=data.context.data,c=context?.dobCoverage;
+ if(!c||data.propertyId!==STAFF_OVERVIEW_PROPERTY||data.context.state==='RESTRICTED'||context.birthdayEvidence?.state==='RESTRICTED')return undefined;
+ if((data.calendarDate??context.birthdayDate)!==calendarDate||context.birthdayDate&&context.birthdayDate!==calendarDate)return undefined;
+ const age=now-Date.parse(c.populationAsOf??''),counts=[c.expectedGuests,c.dobKnown,c.dobUnknown];
+ if(c.dobCoverageStatus!=='AVAILABLE'||!Number.isFinite(age)||age<0||age>OVERVIEW_DOB_REFRESH_MS||counts.some(n=>typeof n!=='number'||!Number.isInteger(n)||n<0)||c.dobUnknown===null||c.dobKnown+c.dobUnknown!==c.expectedGuests||typeof c.populationComplete!=='boolean')return undefined;
+ if(c.coveragePct===null||!Number.isFinite(c.coveragePct)||Math.abs(c.coveragePct-(c.expectedGuests?c.dobKnown/c.expectedGuests*100:0))>.0001)return undefined;
+ return c;
+}
+
+/** Birthday-list and current-population confirmations have independent lifetimes. */
 export function currentOverviewGuestFacts(data:StaffOverview,calendarDate:string,now:number):StaffOverview{
  const context=data.context.data,evidence=context?.birthdayEvidence,date=context?.birthdayDate??data.calendarDate;
  const age=evidence?.asOf?now-Date.parse(evidence.asOf):NaN;
  const expired=Boolean(date&&date!==calendarDate||evidence?.asOf&&(!Number.isFinite(age)||age<0||age>OVERVIEW_DOB_REFRESH_MS));
  const countryAge=now-Date.parse(data.countries.asOf||'');
  const countries=data.countries.date&&data.countries.date!==calendarDate&&data.countries.state!=='RESTRICTED'?{...data.countries,state:'UNAVAILABLE' as const,data:null}:data.countries.state==='CURRENT'&&Number.isFinite(countryAge)&&countryAge>120_000?{...data.countries,state:'LAST_CONFIRMED' as const}:data.countries;
- if(!expired||!context||evidence?.state==='RESTRICTED')return countries===data.countries?data:{...data,countries};
- return {...data,countries,context:{...data.context,state:staffContextSourceState([data.context.state,'UNAVAILABLE']),data:{...context,birthdays:null,birthdaysTomorrow:null,laterBirthdays:null,birthdayActive:false,dobCoverage:undefined,birthdayEvidence:{state:'UNAVAILABLE',asOf:null,detail:date!==calendarDate?'Birthday calendar date changed; current confirmation unavailable.':'Birthday confirmation expired; current count unavailable.'}}},tomorrow:data.tomorrow?{...data.tomorrow,data:data.tomorrow.data?{...data.tomorrow.data,birthdays:null}:null}:undefined};
+ const coverage=currentDobCoverage(data,calendarDate,now),coverageChanged=coverage!==context?.dobCoverage;
+ const birthdayExpired=expired&&evidence?.state!=='RESTRICTED';
+ if(!context||!birthdayExpired&&!coverageChanged)return countries===data.countries?data:{...data,countries};
+ return {...data,countries,context:{...data.context,state:staffContextSourceState([data.context.state,'UNAVAILABLE']),data:{...context,dobCoverage:coverage,...(birthdayExpired?{birthdays:null,birthdaysTomorrow:null,laterBirthdays:null,birthdayActive:false,birthdayEvidence:{state:'UNAVAILABLE' as const,asOf:null,detail:date!==calendarDate?'Birthday calendar date changed; current confirmation unavailable.':'Birthday confirmation expired; current count unavailable.'}}:{})}},tomorrow:birthdayExpired&&data.tomorrow?{...data.tomorrow,data:data.tomorrow.data?{...data.tomorrow.data,birthdays:null}:null}:data.tomorrow};
 }
