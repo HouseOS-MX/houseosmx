@@ -1,3 +1,4 @@
+import {SourceAuthorizationError} from "./client-security-context";
 export const OVERVIEW_DOB_REFRESH_MS=10*60*1000;
 export const OVERVIEW_DOB_POPULATION_REFRESH_MS=60*1000;
 
@@ -37,7 +38,7 @@ export function createGuestIntelligenceSessionReader(){
   if(controller.signal.aborted)return Promise.reject(new DOMException("Session changed","AbortError"));
   const pending=summary?retained:full;if(pending)return pending as Promise<T>;
   const work=fetch("/api/integrations/cloudbeds/guest-intelligence"+(summary?"?view=retained":""),{cache:"no-store",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(summary?15000:45000)])}).then(async response=>{
-   const body=await response.json() as {ok?:boolean};if(!response.ok||!body.ok)throw Error("Guest intelligence unavailable");return body;
+   const body=await response.json() as {ok?:boolean};if(response.status===401||response.status===403)throw new SourceAuthorizationError(response.status);if(!response.ok||!body.ok)throw Error("Guest intelligence unavailable");return body;
   });
   if(summary)retained=work;else full=work;
   return work.finally(()=>{if(summary&&retained===work)retained=null;if(!summary&&full===work)full=null;}) as Promise<T>;

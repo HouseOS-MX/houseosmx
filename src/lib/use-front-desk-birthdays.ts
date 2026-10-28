@@ -1,0 +1,50 @@
+'use client';
+import {useEffect,useRef,useState} from 'react';
+import {useAccessSession} from '@/components/AccessGate';
+import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
+import {birthdayView,newerBirthday,type BirthdaySnapshot} from '@/domain/front-desk-birthdays';
+import {createGuestIntelligenceSessionReader} from './overview-guest-intelligence-client';
+import {clientSecurityIdentity,isAuthorizationFailure} from './client-security-context';
+export function useFrontDeskBirthdays(date:string){
+ const {user,profile,verification}=useAccessSession();
+ const allowed=verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'GUEST_VIEW')&&hasPermission(profile,'GUEST_MOMENTS_VIEW');
+ const scope=JSON.stringify([clientSecurityIdentity(user,profile),date,allowed]);
+ const current=useRef(scope);current.current=scope;
+ const [stored,setStored]=useState<{scope:string;snapshot:BirthdaySnapshot|null;attempt:'PENDING'|'SUCCESS'|'FAILED';error:string}>({scope,snapshot:null,attempt:'PENDING',error:''});
+ const [now,setNow]=useState(Date.now);
+ useEffect(()=>{
+  let active=true,inFlight=false,freshSettled=false,denied=false;
+  const reader=createGuestIntelligenceSessionReader(),valid=()=>active&&!denied&&current.current===scope;
+  setStored({scope,snapshot:null,attempt:'PENDING',error:allowed?'':'Birthday information is restricted.'});
+  if(!allowed)return()=>reader.dispose();
+  const reject=(error:unknown)=>{
+   if(!valid())return;
+   const message=error instanceof Error?error.message:'Birthday source unavailable.';
+   if(isAuthorizationFailure(error)){denied=true;setStored({scope,snapshot:null,attempt:'FAILED',error:'Birthday information is no longer authorized.'});return;}
+   setStored(p=>p.scope===scope?{...p,attempt:'FAILED',error:message}:p);
+  };
+  const accept=(snapshot:BirthdaySnapshot,retained:boolean)=>{
+   if(!valid())return;
+   if(snapshot?.date!==date){if(!retained)reject(new Error('Birthday source operating date does not match.'));return;}
+   if(!snapshot||!Array.isArray(snapshot.birthdays)||!Array.isArray(snapshot.upcomingBirthdays)){if(!retained)reject(new Error('Birthday source evidence is incomplete.'));return;}
+   setNow(Date.now());
+   setStored(p=>{
+    if(!valid())return p;
+    const previous=p.scope===scope?p.snapshot:null,incoming={...snapshot,retained};
+    const incomingView=birthdayView(incoming,date,Date.now(),retained?'PENDING':'SUCCESS');
+    if(!incomingView.value&&previous&&birthdayView(previous,date,Date.now(),'SUCCESS').value)return{scope,snapshot:previous,attempt:'FAILED',error:incomingView.message};
+    const chosen=newerBirthday(previous,incoming,date);
+    return{scope,snapshot:chosen,attempt:retained?(p.attempt==='FAILED'?'FAILED':'PENDING'):'SUCCESS',error:retained?p.error:''};
+   });
+  };
+  void reader.retained<BirthdaySnapshot>().then(row=>{if(!freshSettled)accept(row,true)}).catch(e=>{if(isAuthorizationFailure(e))reject(e)});
+  const load=async()=>{if(inFlight||!valid())return;inFlight=true;try{const row=await reader.full<BirthdaySnapshot>();if(valid()){freshSettled=Boolean(birthdayView(row,date,Date.now(),'SUCCESS').value);accept(row,false)}}catch(e){if(valid())reject(e)}finally{inFlight=false}};
+  void load();
+  const refresh=window.setInterval(()=>void load(),60_000),clock=window.setInterval(()=>setNow(Date.now()),30_000);
+  return()=>{active=false;reader.dispose();window.clearInterval(refresh);window.clearInterval(clock)};
+ },[scope,date,allowed]);
+ if(!allowed)return{phase:'RESTRICTED' as const,value:null,confirmedAt:null,message:'Birthday information is restricted.',refreshFailed:false};
+ const row=stored.scope===scope?stored:{snapshot:null,attempt:'PENDING' as const,error:''};
+ return{...birthdayView(row.snapshot,date,now,row.attempt,row.error),refreshFailed:row.attempt==='FAILED'};
+}
+
