@@ -39,8 +39,8 @@ export function useOperationalOverview(surface:'house'|'staff'){
  const [calendarDate,setCalendarDate]=useState(()=>birthdayCalendarDate(new Date().toISOString())),[,expire]=useState(0);
  useEffect(()=>{let timer:ReturnType<typeof setTimeout>;const tick=()=>{clearTimeout(timer);const now=new Date(),date=birthdayCalendarDate(now.toISOString());setCalendarDate(date);timer=setTimeout(tick,Math.max(1,Date.parse(`${date}T00:00:00-06:00`)+86400000-now.getTime()))};tick();window.addEventListener?.('focus',tick);return()=>{clearTimeout(timer);window.removeEventListener?.('focus',tick)}},[]);
  const rawSource=useOverviewSource<StaffOverview>({key:`overview-operational:${surface}:${calendarDate}`,url:`/api/operations/staff-overview${surface==='house'?'?surface=house':''}`,refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,enabled:allowed,accessScope:scope});
- const confirmedAt=rawSource.value?.context.data?.birthdayEvidence?.asOf;
- useEffect(()=>{const expires=Date.parse(confirmedAt||'')+OVERVIEW_DOB_REFRESH_MS+1;if(!Number.isFinite(expires)||expires<Date.now())return;const timer=setTimeout(()=>expire(n=>n+1),expires-Date.now());return()=>clearTimeout(timer)},[confirmedAt]);
+ const confirmedAt=rawSource.value?.context.data?.birthdayEvidence?.asOf,populationAt=rawSource.value?.context.data?.dobCoverage?.populationAsOf;
+ useEffect(()=>{const now=Date.now(),timers=[confirmedAt,populationAt].map(at=>Date.parse(at||'')+OVERVIEW_DOB_REFRESH_MS+1).filter(at=>Number.isFinite(at)&&at>=now).map(at=>setTimeout(()=>expire(n=>n+1),at-now));return()=>timers.forEach(clearTimeout)},[confirmedAt,populationAt,scope,calendarDate,allowed]);
  const source={...rawSource,value:rawSource.value?currentOverviewGuestFacts(rawSource.value,calendarDate,Date.now()):rawSource.value};
  const weather=useOverviewSource<TodayForecast>({key:'overview-weather',url:WEATHER,refreshMs:60*60_000,enabled:allowed&&access.weather,accessScope:scope});
  return {source,weather,allowed,calendarDate};
