@@ -23,11 +23,11 @@ const isBefore=process.env.KPI_CARD_SURFACES_BEFORE==="1";
 const luminance=(hex:string)=>{const rgb=hex.match(/[\da-f]{2}/gi)!.map(value=>parseInt(value,16)/255).map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4);return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]};
 const contrast=(a:string,b:string)=>{const values=[luminance(a),luminance(b)].sort((x,y)=>y-x);return(values[0]+.05)/(values[1]+.05)};
 
-describe("whole-card KPI surfaces",()=>{
+describe("neutral KPI surfaces with localized assessment indicators",()=>{
  it("uses unchanged governed assessments for green, yellow, red and weak-data neutral",()=>expect(cases.map(row=>row.result.status)).toEqual(["GREEN","YELLOW","RED","NEUTRAL"]));
- it.each([["GREEN","#c6d0c2"],["YELLOW","#d9cda9"],["RED","#cfb0a5"]])("fills the complete %s metric surface",(status,fill)=>{if(isBefore)return;expect(css()).toContain(`.metric[data-kpi-status=${status}]{background:${fill}}`)});
- it("leaves neutral card backgrounds and edges to the standard House OS card styles",()=>{if(isBefore)return;expect(css()).not.toMatch(/\.metric\[data-kpi-status(?:=NEUTRAL)?\]\{[^}]*(?:background|box-shadow)/)});
- it.each(["#c6d0c2","#d9cda9","#cfb0a5"])("keeps number, label and source text readable on %s",fill=>{expect(contrast(fill,"#171715")).toBeGreaterThanOrEqual(7);expect(contrast(fill,"#41443c")).toBeGreaterThanOrEqual(4.5)});
+ it("uses the established neutral surface for every assessment without status-colored card fills",()=>{if(isBefore)return;expect(css()).toContain('.metric[data-kpi-status]{background:var(--paper2)}');expect(css()).not.toMatch(/#(?:c6d0c2|d9cda9|cfb0a5)/i)});
+ it.each([["GREEN","green"],["YELLOW","amber"],["RED","red"],["NEUTRAL","muted"]])("retains a localized %s indicator using the existing %s token",(status,token)=>{if(isBefore)return;expect(css()).toContain(`.assessment[data-kpi-status=${status}]{--kpi-accent:var(--${token})}`)});
+ it("keeps numbers, labels and source text readable on the neutral surface",()=>{expect(contrast("#f7f5ef","#171715")).toBeGreaterThanOrEqual(7);expect(contrast("#f7f5ef","#5f5c53")).toBeGreaterThanOrEqual(4.5)});
  it("exports isolated actual Bar-rule scenarios for visual evidence",()=>{
   if(!process.env.KPI_EVIDENCE_DIR)return;
   const cards=cases.map(row=><div key={row.name} className={`${pageStyles.metric} ${kpiStatusStyles.metric}`} data-kpi-status={row.result.status}><span className={pageStyles.metricLabel}>Bar sales · {row.name}</span><b className={pageStyles.metricValue}>{new Intl.NumberFormat("en-US",{style:"currency",currency:"MXN",maximumFractionDigits:0}).format(row.revenue)}</b><small className={pageStyles.metricMeta}>{row.result.status==="NEUTRAL"?"STALE · last confirmed":"Parrot finished-order net sales"} · isolated rule scenario · {row.result.scope.date}</small><OverviewKpiStatus assessment={row.result}/></div>);

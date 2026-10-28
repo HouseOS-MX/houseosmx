@@ -21,9 +21,11 @@ describe('operational palette accessibility and independent assessment surfaces'
   for(const surface of ['--color-canvas','--color-surface'])expect(contrast(tokens['--color-text-muted'],tokens[surface])).toBeGreaterThanOrEqual(4.5);
   expect(contrast(tokens['--color-text'],tokens['--color-accent'])).toBeGreaterThanOrEqual(4.5);
  });
- it('keeps approved KPI assessments separate from operational ready, work and blocked surfaces',()=>{
+ it('keeps Overview KPI surfaces neutral and performance indicators separate from operational state surfaces',()=>{
   const kpi=readFileSync('src/components/OverviewKpiStatus.module.css','utf8');
-  for(const hex of ['#c6d0c2','#d9cda9','#cfb0a5']){expect(kpi).toContain(hex);expect(Object.values(tokens)).not.toContain(hex)}
+  expect(kpi).toContain('background:var(--paper2)');
+  for(const hex of ['#c6d0c2','#d9cda9','#cfb0a5']){expect(kpi).not.toContain(hex);expect(Object.values(tokens)).not.toContain(hex)}
+  for(const token of ['green','amber','red'])expect(kpi).toContain(`--kpi-accent:var(--${token})`);
  });
  it.each(['READY','VERIFIED','INSPECTION_DUE','SUBMITTED','CLEANING','AT_RISK','BLOCKED','UNKNOWN'])('keeps the %s textual state when color is unavailable',state=>{
   const html=renderToStaticMarkup(<Status state={state}/>);

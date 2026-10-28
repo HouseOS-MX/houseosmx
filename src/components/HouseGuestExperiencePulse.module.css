@@ -9,11 +9,11 @@
 .cell:hover,.cell:focus-visible{background:rgba(255,255,255,.025)}.cell:focus-visible{outline:2px solid var(--orange);outline-offset:-2px}
 .cell .sourceState{font-size:12px;line-height:1.4;letter-spacing:.02em}
 .reviewValue{font-size:18px}
-.signalSection{grid-column:span 12;display:grid;grid-template-columns:140px minmax(0,1fr);gap:8px 20px;min-width:0;padding:14px 16px}
+.signalSection{grid-column:span 12;display:grid;grid-template-columns:140px minmax(0,1fr);gap:8px 20px;min-width:0;padding:14px 16px;background:var(--blue);border-color:var(--blue);color:var(--white);--muted:var(--color-on-dark-muted);--line:var(--color-info-border);box-shadow:none}
 .signalSection .label,.signalSection .meta{color:var(--muted)}
 .signalHeading{display:flex;align-items:baseline;align-content:start;flex-wrap:wrap;gap:6px 8px;color:inherit;text-decoration:none}
 .signalHeading .label{flex-basis:100%}
-.signalHeading .value{min-height:0;font-size:18px;line-height:1.2;color:var(--ink)}
+.signalHeading .value{min-height:0;font-size:18px;line-height:1.2;color:inherit}
 .signalList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px;list-style:none;margin:0;padding:0}
 .signalList li{min-width:0;border-top:1px solid var(--line)}
 .signalList li:nth-child(-n+2){border-top:0}
