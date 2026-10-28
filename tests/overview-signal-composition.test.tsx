@@ -3,7 +3,8 @@ import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {projectGuestSignals} from '@/domain/guest-experience-pulse';
 import type {HouseSignal,ThreeSOverview} from '@/server/three-s-read';
-import {HouseGuestExperiencePulse} from '@/components/HouseGuestExperiencePulse';
+import {HouseGuestExperienceProvider,HouseGuestExperiencePulse as Reputation,HouseGuestSignals} from "@/components/HouseGuestExperiencePulse";
+const HouseGuestExperiencePulse=()=>createElement(HouseGuestExperienceProvider,{children:createElement("div",null,createElement(Reputation),createElement(HouseGuestSignals))});
 
 const session=vi.hoisted(()=>({user:{id:'synthetic-owner',role:'Owner'},profile:{permissions:'ALL',properties:'ALL'}}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>session}));

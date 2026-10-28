@@ -12,7 +12,7 @@
 @media(max-width:620px){.financialGroup .metricGrid{grid-template-columns:1fr}}
 
 /* Coverage keeps its existing type, palette and borders; only composition changes. */
-.overviewGrid>.houseState,.overviewGrid>.context,.overviewGrid>.eventCard{align-self:start}
+.overviewGrid{align-items:stretch}
 .coverageCell{display:grid;grid-template-rows:auto 1fr auto;gap:4px;padding:10px;min-height:0}
 .coverageCell b{display:flex;flex-wrap:wrap;align-items:center;align-content:center;align-self:center;gap:4px;min-height:0;margin:0;overflow:visible}
 .coverageCell b>span{flex-wrap:nowrap}

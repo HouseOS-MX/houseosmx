@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import {createContext,useContext,type ReactNode} from "react";
 import {useAccessSession} from "@/components/AccessGate";
 import type {GuestReputationPulse,GuestSignalsPulse,GuestSignalSummary} from "@/domain/guest-experience-pulse";
-import type {OverviewSourceAttempt} from "@/domain/overview-source-result";
+import type {OverviewSourceAttempt,OverviewSourceResult} from "@/domain/overview-source-result";
 import {OVERVIEW_OPERATIONAL_REFRESH_MS,useOverviewSource} from "@/lib/use-overview-source";
 import styles from "./HouseGuestExperiencePulse.module.css";
 
@@ -27,25 +28,33 @@ function shortRange(from:string,to:string){
   return from.slice(0,7)===to.slice(0,7)?`${shortDate(from)}–${end.getUTCDate()}`:`${shortDate(from)}–${shortDate(to)}`;
 }
 
-export function HouseGuestExperiencePulse(){
+type GuestExperienceSources={reputation:OverviewSourceResult<GuestReputationPulse>;signals:OverviewSourceResult<GuestSignalsPulse>};
+const GuestExperienceContext=createContext<GuestExperienceSources|null>(null);
+function useGuestExperience(){
+  const sources=useContext(GuestExperienceContext);
+  if(!sources)throw new Error("Guest Experience surfaces require their shared source provider.");
+  return sources;
+}
+
+export function HouseGuestExperienceProvider({children}:{children:ReactNode}){
   const {user,profile}=useAccessSession();
   // Partition in-flight reads and reset retained values when identity/access changes.
   // This is cache isolation only; the API remains the authority for disclosure.
   const scope=JSON.stringify([user.id,user.role,profile?.permissions,profile?.properties]);
-  return <GuestExperiencePulse key={scope} scope={scope}/>;
+  return <GuestExperienceSources scope={scope}>{children}</GuestExperienceSources>;
 }
 
-function GuestExperiencePulse({scope}:{scope:string}){
-  const reputation=useOverviewSource<GuestReputationPulse>({key:"overview-guest-reputation",url:"/api/operations/guest-experience-pulse?section=hostelworld",refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,classify:classifyReputation});
+function GuestExperienceSources({scope,children}:{scope:string;children:ReactNode}){
+  const reputation=useOverviewSource<GuestReputationPulse>({key:`overview-guest-reputation:${scope}`,url:"/api/operations/guest-experience-pulse?section=hostelworld",refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,classify:classifyReputation});
   const signals=useOverviewSource<GuestSignalsPulse>({key:`overview-guest-signals:${scope}`,url:"/api/operations/guest-experience-pulse?section=signals",refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,classify:classifySignals});
+  return <GuestExperienceContext.Provider value={{reputation,signals}}>{children}</GuestExperienceContext.Provider>;
+}
+
+export function HouseGuestExperiencePulse(){
+  const {reputation}=useGuestExperience();
   const snapshot=reputation.value?.hostelworld;
   const noSnapshot=reputation.state==="CURRENT"&&reputation.value?.hostelworldReadState==="NO_SNAPSHOT";
   const reputationPending=!reputation.latestAttempt;
-  const signalPending=!signals.latestAttempt;
-  const signalUnavailable=signals.state!=="CURRENT"&&!signalPending;
-  const signal=signals.value?.signals;
-  const items:GuestSignalSummary[]=signalUnavailable?[]:signal?.items??(signal?.strongest?[signal.strongest]:[]);
-  const signalSupport=signalUnavailable?"Canonical Guest Experience signals unavailable":signal?.strongest?.title??(signal?"No active Three-S Guest Experience signals recorded":"Reading Signals");
   const comparison=reputation.value?.reviewCountChange;
   const countAvailable=comparison?.state==="AVAILABLE";
   const countLabel=countAvailable?`${comparison.net>0?"+":""}${comparison.net}`:reputationPending?"…":noSnapshot||comparison?.state==="NO_BASELINE"?"UNKNOWN":"SOURCE UNAVAILABLE";
@@ -61,12 +70,22 @@ function GuestExperiencePulse({scope}:{scope:string}){
       </Link>
       <Link className={styles.cell} href="/operations/reputation" aria-label={`Review change ${countLabel}${countAvailable?` net reviews, ${comparison.fromDate} to ${comparison.toDate}, ${reputation.state==="LAST_CONFIRMED"?"LAST CONFIRMED, refresh unavailable":snapshot?.sourceStatus??"UNAVAILABLE"}`:`. ${countMeta}`}`} data-guest-kpi="reviews">
         <span className={styles.label}>Review change</span>
-        <b className={`${styles.value} ${countAvailable?"":styles.sourceState}`}>{countLabel}</b>
+        <b className={`${styles.value} ${styles.reviewValue} ${countAvailable?"":styles.sourceState}`}>{countLabel}</b>
         <span className={styles.support}>Net reviews</span>
         <small className={styles.meta} title={countAvailable?`${comparison.fromDate} → ${comparison.toDate} · ${snapshot?.sourceStatus??"UNAVAILABLE"}`:undefined}>{countMeta} →</small>
       </Link>
     </div>
-      <div className={styles.signalSection} data-guest-kpi="signals">
+  </div>;
+}
+
+export function HouseGuestSignals(){
+  const {signals}=useGuestExperience();
+  const signalPending=!signals.latestAttempt;
+  const signalUnavailable=signals.state!=="CURRENT"&&!signalPending;
+  const signal=signals.value?.signals;
+  const items:GuestSignalSummary[]=signalUnavailable?[]:signal?.items??(signal?.strongest?[signal.strongest]:[]);
+  const signalSupport=signalUnavailable?"Canonical Guest Experience signals unavailable":signal?.strongest?.title??(signal?"No active Three-S Guest Experience signals recorded":"Reading Signals");
+      return <section className={`card ${styles.signalSection}`} data-guest-kpi="signals" aria-label="Guest signals">
         <Link className={styles.signalHeading} href="/operations/signals">
         <span className={styles.label}>Guest signals</span>
         <b className={`${styles.value} ${signalUnavailable?styles.sourceState:""}`}>{signalPending?"…":signalUnavailable?"SOURCE UNAVAILABLE":signal?.active===null||signal?.active===undefined?"SOURCE UNAVAILABLE":String(signal.active)}</b>
@@ -76,6 +95,5 @@ function GuestExperiencePulse({scope}:{scope:string}){
           const content=<span className={styles.signalContent}><strong className={styles.signalTitle}>{item.category??item.standardLabel??"Guest signal"}</strong><span className={styles.support}>{item.description??item.title}</span><small className={styles.meta}>{item.severity} · {item.status}{item.responsibleFunction?` · ${item.responsibleFunction}`:""}{item.standardLabel?` · ${item.standardLabel}`:""}</small></span>;
           return <li key={item.href??index}>{item.href?<Link className={styles.signalItem} href={item.href} title={item.title}>{content}<span className={styles.signalArrow} aria-hidden="true">→</span></Link>:<div className={styles.signalItem}>{content}</div>}</li>;
         })}</ul>:<><span className={styles.support}>{signalSupport}</span><small className={styles.meta}>{signalPending?"Reading source":signalUnavailable?"SOURCE UNAVAILABLE":"CURRENT"}</small></>}
-      </div>
-  </div>;
+      </section>;
 }

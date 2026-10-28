@@ -4,14 +4,15 @@ import {act,create,type ReactTestRenderer} from "react-test-renderer";
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 import OverviewPage from "@/app/operations/overview/page";
 import {Card} from "@/components/Primitives";
-import {HouseGuestExperiencePulse} from "@/components/HouseGuestExperiencePulse";
+import {HouseGuestExperienceProvider,HouseGuestExperiencePulse as Reputation,HouseGuestSignals} from "@/components/HouseGuestExperiencePulse";
+const HouseGuestExperiencePulse=()=>createElement(HouseGuestExperienceProvider,{children:createElement("div",null,createElement(Reputation),createElement(HouseGuestSignals))});
 
-const mocks=vi.hoisted(()=>({conditionTitle:"House condition"}));
+const mocks=vi.hoisted(()=>({conditionTitle:"House condition",coverageAuthorized:false}));
 vi.mock("@/components/Primitives",async importOriginal=>{
   const actual=await importOriginal<typeof import("@/components/Primitives")>();
   return {...actual,Card:(props:ComponentProps<typeof actual.Card>)=>createElement(actual.Card,{...props,title:props.title==="House condition"?mocks.conditionTitle:props.title})};
 });
-vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:null,user:{id:"overview-reader"}})}));
+vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:mocks.coverageAuthorized?{id:"owner",permissions:"ALL",properties:"ALL"}:null,verification:"AUTHENTICATED",user:{id:"overview-reader",role:"Owner"}})}));
 vi.mock("@/components/HouseRuntime",()=>({useHouseRuntime:()=>({state:{operatingDate:"2026-10-01",exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}}})}));
 vi.mock("@/components/ToolsRuntime",()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[],scheduleStatus:"DRAFT"}})}));
 vi.mock("@/lib/use-overview-source",async importOriginal=>{
@@ -24,7 +25,7 @@ vi.mock("next/link",()=>({default:({children,...props}:ComponentProps<"a">)=>cre
 
 let view:ReactTestRenderer|undefined;
 const text=(node:any):string=>typeof node==="string"?node:(node?.children??[]).map(text).join("");
-beforeEach(()=>{mocks.conditionTitle="House condition";vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true)});
+beforeEach(()=>{mocks.conditionTitle="House condition";mocks.coverageAuthorized=false;vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true)});
 afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals()});
 
 describe("Overview Guest Experience composition",()=>{
@@ -65,4 +66,36 @@ describe("Overview Guest Experience composition",()=>{
     expect(text(view!.toJSON())).toContain("Reputation unavailable");
     expect(text(view!.toJSON())).not.toMatch(/\d\.\d \/ 10/);
   });
+});
+
+
+it("places Signals immediately after all three primary cards while reputation stays in Condition",()=>{
+ mocks.coverageAuthorized=true;
+ const html=renderToStaticMarkup(createElement(OverviewPage));
+ const sections=[...html.matchAll(/<section\b[^>]*>[\s\S]*?<\/section>/g)].map(match=>match[0]);
+ const condition=sections.findIndex(s=>s.includes("<h3>House condition</h3>"));
+ const signals=sections.findIndex(s=>s.includes('aria-label="Guest signals"'));
+ expect(sections[condition]).toContain('data-guest-kpi="hostelworld"');
+ expect(sections[condition]).toContain('data-guest-kpi="reviews"');
+ expect(sections[condition]).not.toContain('data-guest-kpi="signals"');
+ expect(sections[condition+1]).toContain("Today · context");
+ expect(sections[condition+2]).toContain("TODAY · HOUSE CALENDAR · ACTIVITY + EVENT");
+ expect(signals).toBe(condition+3);
+ expect(sections[signals+1]).toContain("House coverage");
+});
+
+it("shares a single pair of source subscriptions across the two Overview surfaces",async()=>{
+ const timers:Array<()=>void>=[];
+ vi.stubGlobal("window",{setInterval:vi.fn(fn=>{timers.push(fn);return timers.length}),clearInterval:vi.fn()});
+ const source={ok:true,hostelworld:{rating:9.34,scale:10,reviewCount:1290,asOf:"2026-10-27",sourceStatus:"CURRENT"},hostelworldReadState:"AVAILABLE",reviewCountChange:{state:"AVAILABLE",net:24,fromDate:"2026-10-20",toDate:"2026-10-27"},signals:{sourceStatus:"CURRENT",active:1,attention:1,items:[{title:"Reported synthetic concern",severity:"ATTENTION",status:"WATCHING",href:"/operations/signals?signal=synthetic-id"}]}};
+ const read=vi.fn(async()=>Response.json(source));vi.stubGlobal("fetch",read);
+ await act(async()=>{view=create(createElement(OverviewPage))});
+ const guestReads=()=>read.mock.calls.filter(call=>String((call as unknown as [string])[0]).startsWith("/api/operations/guest-experience-pulse"));
+ expect(guestReads()).toHaveLength(2);
+ expect(view!.root.findByProps({'data-guest-kpi':'hostelworld'}).findByType('b').children).toEqual(['9.34 / 10']);
+ expect(view!.root.findByProps({'data-guest-kpi':'reviews'}).findByType('b').children).toEqual(['+24']);
+ expect(text(view!.root.findByProps({'data-guest-kpi':'signals'}))).toContain('Reported synthetic concern');
+ await act(async()=>{timers.forEach(fn=>fn())});
+ expect(guestReads()).toHaveLength(4);
+ expect(guestReads().map(call=>(call as unknown as [string])[0]).filter(url=>url.endsWith('=signals'))).toHaveLength(2);
 });

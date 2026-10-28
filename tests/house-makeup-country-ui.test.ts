@@ -24,7 +24,7 @@ vi.mock("@/components/OverviewFinancialPulses",async importOriginal=>({
  useOverviewFinancialPulse:()=>({data:mocks.financialData,error:"",source:emptyOverviewSource()}),
  OverviewHeroRevenuePulses:()=>null,
 }));
-vi.mock("@/components/HouseGuestExperiencePulse",()=>({HouseGuestExperiencePulse:()=>null}));
+vi.mock("@/components/HouseGuestExperiencePulse",()=>({HouseGuestExperienceProvider:({children}:{children:React.ReactNode})=>children,HouseGuestExperiencePulse:()=>null,HouseGuestSignals:()=>null}));
 vi.mock("next/link",()=>({default:({children,...props}:ComponentProps<"a">)=>createElement("a",props,children)}));
 
 const countries=["MX","US","GB","CA","DE","FR","AU","NL"];

@@ -1,7 +1,8 @@
 import React,{createElement} from "react";
 import {act,create,type ReactTestRenderer} from "react-test-renderer";
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
-import {HouseGuestExperiencePulse} from "@/components/HouseGuestExperiencePulse";
+import {HouseGuestExperienceProvider,HouseGuestExperiencePulse as Reputation,HouseGuestSignals} from "@/components/HouseGuestExperiencePulse";
+const HouseGuestExperiencePulse=()=>createElement(HouseGuestExperienceProvider,{children:createElement("div",null,createElement(Reputation),createElement(HouseGuestSignals))});
 const session=vi.hoisted(()=>({user:{id:"pulse-reader",role:"Owner"},profile:{permissions:"ALL" as string|string[],properties:"ALL" as string|string[]}}));
 vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>session}));
 vi.mock("next/link",()=>({default:({children,...props}:any)=>createElement("a",props,children)}));
@@ -111,4 +112,16 @@ describe('balanced Guest Experience hierarchy',()=>{
   ['2026-10-26','2026-10-26','OCT 26–26'],
  ])('formats calendar-date metadata without shifting %s across midnight',async(fromDate,toDate,label)=>{reputationBody={...reputation,hostelworld:{...reputation.hostelworld,asOf:toDate},reviewCountChange:{state:'AVAILABLE',net:2,fromDate,toDate}};await mount();expect(text(kpi('reviews'))).toContain(label);expect(kpi('hostelworld').findByType('time').props.dateTime).toBe(toDate);});
  it('retains the full long permitted title while a restricted payload contains no Standard label',async()=>{const title='Reported '+('long unabridged guest Signal title '.repeat(8));signalsBody={ok:true,signals:{sourceStatus:'CURRENT',active:1,attention:1,strongest:{title,severity:'ATTENTION',status:'WATCHING',standardLabel:'Human Welcome'}}};await mount();expect(text(kpi('signals'))).toContain(title);session.user={id:'frontline-reader',role:'Reception'};signalsBody={ok:true,signals:{sourceStatus:'CURRENT',active:1,attention:1,strongest:{title:'Management review required',severity:'ATTENTION',status:'WATCHING'}}};await act(async()=>view!.update(createElement(HouseGuestExperiencePulse)));expect(text(kpi('signals'))).toContain('Management review required');expect(text(kpi('signals'))).not.toContain(title);expect(text(kpi('signals'))).not.toContain('Human Welcome');});
+});
+
+
+it('does not remount unrelated Overview children when Guest Experience access changes',async()=>{
+ let mounts=0;
+ function UnrelatedChild(){const[value,setValue]=React.useState('initial');React.useEffect(()=>{mounts++},[]);return createElement('input',{value,onChange:(e:any)=>setValue(e.target.value)});}
+ const composition=()=>createElement(HouseGuestExperienceProvider,{children:createElement('div',null,createElement(UnrelatedChild),createElement(Reputation),createElement(HouseGuestSignals))});
+ await act(async()=>{view=create(composition())});
+ await act(async()=>view!.root.findByType('input').props.onChange({target:{value:'retained local state'}}));
+ session.user={id:'independent-restricted-reader',role:'Reception'};signalsBody={ok:true,signals:{sourceStatus:'CURRENT',active:1,attention:1,items:[{title:'Management review required',severity:'ATTENTION',status:'WATCHING'}]}};
+ await act(async()=>view!.update(composition()));
+ expect(mounts).toBe(1);expect(view!.root.findByType('input').props.value).toBe('retained local state');expect(rendered()).toContain('Management review required');
 });
