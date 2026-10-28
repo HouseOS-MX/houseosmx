@@ -1,6 +1,6 @@
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {beforeEach,describe,expect,it,vi} from 'vitest';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {rolePermissions,type AccessProfile} from '@/config/access/permissions';
 import {expandPermissionCompatibility} from '@/config/access/permission-compat';
 import type {ScheduleAssignment} from '@/domain/tools';
@@ -15,6 +15,7 @@ const assignment=(id:string,fn:ScheduleAssignment['function'],start='07:00',end=
 const rows=[assignment('Lead','Management'),assignment('Desk one','Front Desk'),assignment('Desk two','Front Desk'),assignment('Later desk','Front Desk','21:00','23:00'),assignment('Cleaner','Cleaning'),assignment('Bartender','Bar'),assignment('Activity host','Activities','21:00','23:00'),assignment('Night staff','Night','23:00','07:00')];
 const markup=(assignments=rows)=>renderToStaticMarkup(<HouseCoverage operatingDate={date} assignments={assignments} scheduleStatus="PUBLISHED"/>);
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date('2026-10-27T20:00:00Z'));m.profile={id:'owner',label:'Owner',mode:'ROLE',permissions:'ALL',properties:[property]};m.verification='AUTHENTICATED';});
+afterEach(()=>vi.useRealTimers());
 describe('Shared canonical House coverage',()=>{
  it('shows all six existing cells, simultaneous people, hours, future states, standing responsibilities and published count',()=>{const html=markup();for(const name of ['Lead','Desk one','Desk two','Cleaner','Bartender','Activity host','Night staff','Overall operational oversight','Front Desk responsibility','Bar responsibility','8 published assignments today','Open Schedule'])expect(html).toContain(name);expect(html).toContain('on duty now');expect(html).toContain('Next:');expect(html).toContain('not on shift now');expect(html).toContain('07:00–21:00');expect(html).not.toContain('Later desk');});
  it('does not turn draft, other-date or missing shifts into attendance',()=>{const html=markup([{...rows[0],status:'DRAFT'},{...rows[1],date:'2026-10-26'}]);expect(html).toContain('Not assigned');expect(html).not.toContain('Desk one');expect(html).not.toContain('on duty now');});
