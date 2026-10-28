@@ -1,8 +1,16 @@
 import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {BirthdayPlanningPanel} from '@/components/BirthdayPlanningBridge';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {birthdayView,newerBirthday,type BirthdaySnapshot} from '@/domain/front-desk-birthdays';
 import {useFrontDeskBirthdays} from '@/lib/use-front-desk-birthdays';
+describe('Celebration Planning shares the verified birthday boundary',()=>{
+ it('never converts incomplete empty evidence into zero',()=>{const html=renderToStaticMarkup(<BirthdayPlanningPanel data={snapshot(0)} phase="INCOMPLETE" message="Incomplete"/>);expect(html).not.toContain('No birthday occurs');expect(html).toContain('cannot establish a confirmed zero')});
+ it('retains confirmed zero only in the established confirmed state',()=>{const html=renderToStaticMarkup(<BirthdayPlanningPanel data={snapshot(0)} phase="CURRENT" message="Complete"/>);expect(html).toContain('No birthday occurs during a scheduled stay')});
+ it('preserves reservation party information for confirmed birthdays',()=>{const row={...guest,reservationID:'SYN-R',guestID:'SYN-G'};const data={ok:true as const,upcomingBirthdays:[row],birthdayHorizonDays:7,birthdayPlanning:{'SYN-R:SYN-G':{reservationID:'SYN-R',partySize:2,travelParty:'PAIR' as const,companionCount:1,companions:[{guestID:'SYN-C',guestName:'Synthetic Companion',contactAvailable:true}],formalGroupBooking:false,source:'CLOUDBEDS_RESERVATION' as const}}};const html=renderToStaticMarkup(<BirthdayPlanningPanel data={data} phase="LAST_CONFIRMED" message="Refresh failed"/>);expect(html).toContain('Synthetic Companion');expect(html).toContain('1 contact available');expect(html).toContain('LAST_CONFIRMED');expect(html).not.toContain('Partner: Synthetic')});
+ it('renders bounded loading and unavailable feedback without starting another read',()=>{const fetch=vi.fn();vi.stubGlobal('fetch',fetch);const loading=renderToStaticMarkup(<BirthdayPlanningPanel data={null} phase="LOADING" message="Loading"/>),failed=renderToStaticMarkup(<BirthdayPlanningPanel data={null} phase="UNAVAILABLE" message="Timed out"/>);expect(loading).toContain('CONNECTING');expect(failed).toContain('CLOUDBEDS UNAVAILABLE');expect(failed).not.toContain('No birthday occurs');expect(fetch).not.toHaveBeenCalled()});
+});
 const mock=vi.hoisted(()=>({date:'2026-10-27',role:'Owner',id:'one',permissions:'ALL' as string[]|'ALL',properties:['8335835769864192']}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:mock.id,role:mock.role},profile:{id:mock.id,permissions:mock.permissions,properties:mock.properties},verification:'AUTHENTICATED'})}));
 const at=Date.parse('2026-10-28T03:00:00Z');
