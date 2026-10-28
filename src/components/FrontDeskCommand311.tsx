@@ -8,6 +8,7 @@ import {TomorrowLookAhead} from "@/components/TomorrowLookAheadBridge";
 import {TodayContextPanel,HouseProgrammingPanel,type TodayForecast} from "@/components/HouseTodayPanels";
 import {BirthdayPlanningPanel} from './BirthdayPlanningBridge';
 import {useBirthdayCalendarDate,useFrontDeskBirthdays} from '@/lib/use-front-desk-birthdays';
+import {FrontDeskDobCoverage} from './FrontDeskDobCoverage';
 import {FrontDeskGuestExperience} from './FrontDeskGuestExperience';
 import {HouseCoverage} from "@/components/HouseCoverage";
 import {FrontDeskPendingBalances} from "@/components/FrontDeskPendingBalances";
@@ -149,7 +150,7 @@ export default function FrontDeskCommand311(){
   <div className="pagehead"><div><div className="eyebrow">Front Desk · live operating command</div><h1>Front Desk</h1></div><div className="right">context → coverage → money → bed readiness → exceptions → house → guest moments<br/>{state.operatingDate} · Cloudbeds + House OS · {workSync.status}</div></div>
   {briefDate&&<DailyBriefNarrative mode="modal" audience="front-desk" date={briefDate} onClose={()=>setBriefDate(null)}/>}
   <div className="fd-grid311">
-   <TodayContextPanel className={todayStyles.context} operatingDate={contextDate} dateLabelBasis="operating" birthdayCalendarDate={birthdayDate} birthdayEvidenceMessage={birthdaySource.phase==="INCOMPLETE"?birthdaySource.message:undefined} pms={contextPms} pmsFailed={Boolean(pmsError)||Boolean(pms&&!contextPms)} weather={weather} weatherFailed={weatherFailed} guestIntel={contextGuests} guestIntelFailed={Boolean(guestIntelError)||Boolean(guestIntel&&!contextGuests)} workQueue={contextQueue} workQueueAttempted={Boolean(queueError)||Boolean(queue&&!contextQueue)} workState={work} blockedUnitIDs={blockedUnitIDs} onOpenBrief={profile&&hasPermission(profile,"DAILY_BRIEFING")?()=>setBriefDate(contextDate):undefined} frontDeskFlows={contextPms?.counts??null}/>
+   <TodayContextPanel className={todayStyles.context} operatingDate={contextDate} dateLabelBasis="operating" birthdayCalendarDate={birthdayDate} frontDeskBirthdayCoverage={<FrontDeskDobCoverage source={birthdaySource} calendarDate={birthdayDate}/>} birthdayEvidenceMessage={birthdaySource.phase==="INCOMPLETE"?birthdaySource.message:undefined} pms={contextPms} pmsFailed={Boolean(pmsError)||Boolean(pms&&!contextPms)} weather={weather} weatherFailed={weatherFailed} guestIntel={contextGuests} guestIntelFailed={Boolean(guestIntelError)||Boolean(guestIntel&&!contextGuests)} workQueue={contextQueue} workQueueAttempted={Boolean(queueError)||Boolean(queue&&!contextQueue)} workState={work} blockedUnitIDs={blockedUnitIDs} onOpenBrief={profile&&hasPermission(profile,"DAILY_BRIEFING")?()=>setBriefDate(contextDate):undefined} frontDeskFlows={contextPms?.counts??null}/>
 
    <HouseProgrammingPanel className={todayStyles.programming} tools={tools} operatingDate={contextDate} eventPreflight={state.eventPreflight} calendarAccess={Boolean(profile&&hasPermission(profile,"TOOLS_CALENDAR"))} eventsAccess={Boolean(profile&&hasPermission(profile,"EVENTS_VIEW"))}><TomorrowLookAhead tools={tools} baseDate={contextDate} birthdayBaseDate={birthdayDate} birthdayIncomplete={birthdaySource.phase==="INCOMPLETE"} guestIntel={contextGuests} guestFailed={Boolean(guestIntelError)||Boolean(guestIntel&&!contextGuests)}/></HouseProgrammingPanel>
 
