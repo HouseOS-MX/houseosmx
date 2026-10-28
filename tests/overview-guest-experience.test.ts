@@ -7,12 +7,12 @@ import {Card} from "@/components/Primitives";
 import {HouseGuestExperienceProvider,HouseGuestExperiencePulse as Reputation,HouseGuestSignals} from "@/components/HouseGuestExperiencePulse";
 const HouseGuestExperiencePulse=()=>createElement(HouseGuestExperienceProvider,{children:createElement("div",null,createElement(Reputation),createElement(HouseGuestSignals))});
 
-const mocks=vi.hoisted(()=>({conditionTitle:"House condition"}));
+const mocks=vi.hoisted(()=>({conditionTitle:"House condition",coverageAuthorized:false}));
 vi.mock("@/components/Primitives",async importOriginal=>{
   const actual=await importOriginal<typeof import("@/components/Primitives")>();
   return {...actual,Card:(props:ComponentProps<typeof actual.Card>)=>createElement(actual.Card,{...props,title:props.title==="House condition"?mocks.conditionTitle:props.title})};
 });
-vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:null,user:{id:"overview-reader"}})}));
+vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:mocks.coverageAuthorized?{id:"owner",permissions:"ALL",properties:"ALL"}:null,verification:"AUTHENTICATED",user:{id:"overview-reader",role:"Owner"}})}));
 vi.mock("@/components/HouseRuntime",()=>({useHouseRuntime:()=>({state:{operatingDate:"2026-10-01",exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}}})}));
 vi.mock("@/components/ToolsRuntime",()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[],scheduleStatus:"DRAFT"}})}));
 vi.mock("@/lib/use-overview-source",async importOriginal=>{
@@ -25,7 +25,7 @@ vi.mock("next/link",()=>({default:({children,...props}:ComponentProps<"a">)=>cre
 
 let view:ReactTestRenderer|undefined;
 const text=(node:any):string=>typeof node==="string"?node:(node?.children??[]).map(text).join("");
-beforeEach(()=>{mocks.conditionTitle="House condition";vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true)});
+beforeEach(()=>{mocks.conditionTitle="House condition";mocks.coverageAuthorized=false;vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true)});
 afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals()});
 
 describe("Overview Guest Experience composition",()=>{
@@ -70,6 +70,7 @@ describe("Overview Guest Experience composition",()=>{
 
 
 it("places Signals immediately after all three primary cards while reputation stays in Condition",()=>{
+ mocks.coverageAuthorized=true;
  const html=renderToStaticMarkup(createElement(OverviewPage));
  const sections=[...html.matchAll(/<section\b[^>]*>[\s\S]*?<\/section>/g)].map(match=>match[0]);
  const condition=sections.findIndex(s=>s.includes("<h3>House condition</h3>"));

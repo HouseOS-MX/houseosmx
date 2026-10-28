@@ -26,21 +26,21 @@ afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;v
 describe('C503 operator feed failure and recovery',()=>{
  it('Front Desk removes previously loaded readiness, warns visibly, then recovers',async()=>{
   await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('Current bed readiness is unavailable');
-  m.fail=true;await act(async()=>m.callbacks[0]());expect(output()).toContain('Current bed readiness is unavailable');expect(output()).not.toContain('0 / 1 READY');
+  m.fail=true;await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(output()).toContain('Current bed readiness is unavailable');expect(output()).not.toContain('0 / 1 READY');
   expect(view!.root.findAllByProps({role:'alert'}).filter(node=>JSON.stringify(node.children).includes('Previous readiness is not current'))).toHaveLength(1);
-  m.fail=false;await act(async()=>m.callbacks[0]());expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('Current bed readiness is unavailable');
+  m.fail=false;await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('Current bed readiness is unavailable');
  });
  it('Housekeeping retains its fail-closed unavailable state and recovers its cleaning route',async()=>{
   m.fail=true;await act(async()=>{view=create(<HousekeepingPage/>)});expect(output()).toContain('Housekeeping source unavailable');expect(output()).not.toContain('CLEAN NOW');
-  m.fail=false;await act(async()=>m.callbacks[0]());expect(output()).not.toContain('Housekeeping source unavailable');expect(output()).toContain('CLEAN NOW');
+  m.fail=false;await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(output()).not.toContain('Housekeeping source unavailable');expect(output()).toContain('CLEAN NOW');
  });
  it('a delayed older success cannot hide a newer failed Front Desk refresh',async()=>{
   await act(async()=>{view=create(<FrontDeskCommand311/>)});
   let release!:(value:Response)=>void;
   vi.mocked(fetch).mockImplementation(async(url:any)=>String(url).endsWith('/operations')?new Promise<Response>(resolve=>release=resolve):Response.json({ok:false},{status:503}));
-  await act(async()=>m.callbacks[0]());
+  await act(async()=>{for(const refresh of m.callbacks)refresh();});
   vi.mocked(fetch).mockImplementation(async()=>Response.json({ok:false,error:'Newer refresh failed'},{status:503}));
-  await act(async()=>m.callbacks[0]());expect(output()).toContain('Readiness unavailable');
+  await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(output()).toContain('Readiness unavailable');
   await act(async()=>release(Response.json(queue)));
   expect(output()).toContain('Newer refresh failed');expect(output()).not.toContain('0 / 1 READY');
  });
