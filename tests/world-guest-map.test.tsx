@@ -1,4 +1,5 @@
 import React from "react";
+import {readFileSync} from "node:fs";
 import {act,create,type ReactTestRenderer} from "react-test-renderer";
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 import {WorldGuestMap,type WorldGuestMapSummary} from "@/components/WorldGuestMap";
@@ -14,6 +15,22 @@ beforeEach(()=>vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true));
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals()});
 
 describe("World Guest Map canonical projection",()=>{
+ it("uses smaller aligned geographic dots and preserves the original breathing and wave progression",async()=>{
+  await mount();
+  for(const pattern of view!.root.findAllByType("pattern")){
+   expect(pattern.props).toMatchObject({width:"6",height:"6",patternUnits:"userSpaceOnUse"});
+   expect(pattern.findByType("circle").props).toMatchObject({cx:"3",cy:"3",r:"1.7"});
+  }
+  const css=readFileSync("src/components/WorldGuestMap.module.css","utf8");
+  expect(css).toContain("--map-green:#4b946b;--map-land:#bdbbb4");
+  expect(css).toContain("--map-dot-radius:1.7px;r:var(--map-dot-radius);animation:greenBreath 4.2s ease-in-out infinite");
+  expect(css).toContain(".neutralDots{r:1.85}.representedDots{--map-dot-radius:1.85px}");
+  expect(css).toContain("@keyframes greenBreath{0%,100%{r:calc(var(--map-dot-radius)*.85);opacity:.62}50%{r:calc(var(--map-dot-radius)*1.2);opacity:1}}");
+  expect(css).toContain("@keyframes greenWave{0%{transform:translateY(390px);opacity:0}15%,85%{opacity:1}100%{transform:translateY(-120px);opacity:0}}");
+  for(const media of ["@media(prefers-reduced-motion:reduce)","@media print"]){
+   expect(css).toContain(`${media}{.representedDots{animation:none;fill:var(--map-green)}.motionWave{display:none}}`);
+  }
+ });
  it("clips decorative motion to exactly the represented dotted geometry without duplicate interaction targets",async()=>{
   await mount();const mask=view!.root.findByProps({"data-map-motion-mask":true});
   const clipped=mask.findAllByType("path"),pattern=view!.root.findByProps({"data-map-dot-pattern":"represented"});

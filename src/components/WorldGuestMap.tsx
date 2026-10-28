@@ -105,8 +105,8 @@ export function WorldGuestMap({summary,retained=false,failed=false,confirmedAt,o
      <title id={`${id}-title`}>Countries represented by current guests</title>
      <desc id={`${id}-description`}>Green dotted countries have guests in the current country projection. Dots show geographic coverage, not individual guests or their locations. Hover or focus a country, or use the ranked list for exact counts. Small territories use a location marker.</desc>
      <defs aria-hidden="true">
-      <pattern id={`${id}-neutral-dots`} data-map-dot-pattern="neutral" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="2.2" className={styles.neutralDots}/></pattern>
-      <pattern id={`${id}-represented-dots`} data-map-dot-pattern="represented" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="2.2" className={styles.representedDots}/></pattern>
+      <pattern id={`${id}-neutral-dots`} data-map-dot-pattern="neutral" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.7" className={styles.neutralDots}/></pattern>
+      <pattern id={`${id}-represented-dots`} data-map-dot-pattern="represented" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.7" className={styles.representedDots}/></pattern>
       {/* Reuse the represented dot pattern as an alpha mask: the light never fills land or sea. */}
       <mask id={`${id}-green-motion`} data-map-motion-mask maskUnits="userSpaceOnUse" x="0" y="0" width="900" height={annotationHeight} style={{maskType:"alpha"}}>
        {countries.filter(country=>represented.has(country.code)).map(country=><path key={country.code} data-motion-country={country.code} d={country.path} fill={`url(#${id}-represented-dots)`}/>)}
