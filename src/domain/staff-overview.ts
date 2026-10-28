@@ -9,15 +9,26 @@ import type {HouseControlInput} from './house-control';
 export const STAFF_OVERVIEW_PROPERTY='8335835769864192';
 export const STAFF_OVERVIEW_PATH='/operations/staff-overview';
 export const isStaffOverviewPath=(path:string)=>path===STAFF_OVERVIEW_PATH||path.startsWith(STAFF_OVERVIEW_PATH+'/');
-export type StaffSourceState='CURRENT'|'LAST_CONFIRMED'|'UNAVAILABLE'|'RESTRICTED';
+export type StaffSourceState='CURRENT'|'LAST_CONFIRMED'|'INCOMPLETE'|'UNAVAILABLE'|'RESTRICTED';
 export type StaffSection<T>={state:StaffSourceState;asOf:string|null;source:string;data:T|null};
+export type StaffContextEvidence={state:StaffSourceState;asOf:string|null;detail:string};
+export type StaffContext={turnovers:number|null;awaitingVerification:number|null;birthdays:number|null;turnoverEvidence?:StaffContextEvidence;verificationEvidence?:StaffContextEvidence;birthdayEvidence?:StaffContextEvidence};
+/** Only a complete set of authorized current metric evidence earns CURRENT. */
+export function staffContextSourceState(states:StaffSourceState[]):StaffSourceState{
+ const relevant=states.filter(s=>s!=='RESTRICTED');
+ if(!relevant.length)return 'RESTRICTED';
+ if(relevant.every(s=>s==='CURRENT'))return 'CURRENT';
+ if(relevant.every(s=>s==='UNAVAILABLE'))return 'UNAVAILABLE';
+ if(relevant.every(s=>s==='CURRENT'||s==='LAST_CONFIRMED'))return 'LAST_CONFIRMED';
+ return 'INCOMPLETE';
+}
 export type OperatingPicture={date:string;occupancyPct:number|null;occupiedUnits:number|null;guests:number|null;arrivals:number|null;departures:number|null};
 export type StaffProgramming={id:string;type:'ACTIVITY'|'EVENT';title:string;start:string;end:string;location:string;owner:string;readiness:string};
 export type StaffCoverage={scope:'PROPERTY'|'DEPARTMENT'|'OWN';shifts:Array<{id:string;personId:string|null;person:string;function:string;position:string;start:string;end:string;endDate?:string;active:boolean}>};
 export type StaffOverview={
  ok:true;propertyId:string;operatingDate:string;operatingDateConfirmed:boolean;asOf:string;weatherAllowed:boolean;
  condition:StaffSection<OverviewHouseConditionResult&{controls?:HouseControlInput;tone?:'CLEAR'|'WATCH'|'CRITICAL'|'INCOMPLETE';signalCount?:number}>;
- context:StaffSection<{turnovers:number|null;awaitingVerification:number|null;birthdays:number|null}>;
+ context:StaffSection<StaffContext>;
  programming:StaffSection<StaffProgramming[]>;coverage:StaffSection<StaffCoverage>;
  countries:StaffSection<WorldGuestMapSummary>;map:StaffSection<RoomMapRow[]>;
  rooftop?:StaffSection<Array<{id:string;name:string;status:string;note:string}>>;
