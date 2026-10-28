@@ -1,0 +1,13 @@
+import {describe,expect,it} from 'vitest';
+import {currentOverviewGuestFacts} from '@/domain/overview-guest-date';
+import {overviewOperationalFixture} from './helpers/overview-operational-fixture';
+
+function source(){const v=overviewOperationalFixture({date:'2026-10-27',asOf:'2026-10-28T05:59:00Z'});v.calendarDate='2026-10-27';v.context.data={...v.context.data!,birthdayDate:'2026-10-27',birthdays:1,birthdaysTomorrow:2,birthdayActive:true,birthdayEvidence:{state:'CURRENT',asOf:v.asOf,detail:'Synthetic confirmed birthday evidence'}};v.tomorrow={state:'CURRENT',asOf:v.asOf,source:'Synthetic Calendar',data:{date:'2026-10-28',birthdayDate:'2026-10-28',items:[],birthdays:2}};v.countries.date='2026-10-27';return v;}
+describe('retained Overview guest facts keep their calendar authority',()=>{
+ it('does not alter eligible same-calendar facts or operating dates',()=>{const v=source();expect(currentOverviewGuestFacts(v,'2026-10-27',Date.parse(v.asOf))).toBe(v)});
+ it('masks an October 27 response arriving after midnight without relabeling its source',()=>{const v=source(),before=structuredClone(v),next=currentOverviewGuestFacts(v,'2026-10-28',Date.parse('2026-10-28T06:01:00Z'));expect(next.context.data).toMatchObject({birthdayDate:'2026-10-27',birthdays:null,birthdaysTomorrow:null,birthdayActive:false});expect(next.context.data?.birthdayEvidence?.state).toBe('UNAVAILABLE');expect(next.tomorrow?.data).toMatchObject({date:'2026-10-28',birthdays:null});expect(next.countries.state).toBe('UNAVAILABLE');expect(next.operatingDate).toBe('2026-10-27');expect(v).toEqual(before)});
+ it.each([600000,600001])('enforces the ten-minute boundary at %sms even if a whole-source failure retained the DTO',age=>{const v=source(),next=currentOverviewGuestFacts(v,'2026-10-27',Date.parse(v.asOf)+age);expect(next.context.data?.birthdays).toBe(age===600000?1:null);expect(next.context.data?.birthdayActive).toBe(age===600000)});
+ it('rejects future confirmation rather than manufacturing current evidence',()=>{const v=source();expect(currentOverviewGuestFacts(v,'2026-10-27',Date.parse(v.asOf)-1).context.data?.birthdays).toBeNull()});
+ it('keeps fresh same-calendar retained evidence qualified after failure',()=>{const v=source();v.context.data!.birthdayEvidence!.state='LAST_CONFIRMED';expect(currentOverviewGuestFacts(v,'2026-10-27',Date.parse(v.asOf)+2000).context.data?.birthdayEvidence?.state).toBe('LAST_CONFIRMED')});
+ it('never manufactures a restricted birthday permission',()=>{const v=source();v.context.data!.birthdayEvidence!.state='RESTRICTED';v.context.data!.birthdays=null;expect(currentOverviewGuestFacts(v,'2026-10-28',Date.parse(v.asOf)+2000).context.data?.birthdayEvidence?.state).toBe('RESTRICTED')});
+});

@@ -89,10 +89,11 @@ export function TomorrowLookAheadBridge(){
 }
 
 /** Same look-ahead presentation, supplied by the existing screen-owned sources. */
-export function TomorrowLookAhead({tools,baseDate,guestIntel,guestFailed,projection}:{tools?:ToolsState;baseDate:string;guestIntel:LookAheadGuestIntel|null;guestFailed:boolean;projection?:{date:string;items:Array<{id:string;type:'ACTIVITY'|'EVENT';title:string;start:string;end:string;location:string;owner:string}>;birthdays:number|null}}){
+export function TomorrowLookAhead({tools,baseDate,guestIntel,guestFailed,projection}:{tools?:ToolsState;baseDate:string;guestIntel:LookAheadGuestIntel|null;guestFailed:boolean;projection?:{date:string;birthdayDate?:string;items:Array<{id:string;type:'ACTIVITY'|'EVENT';title:string;start:string;end:string;location:string;owner:string}>;birthdays:number|null}}){
  const tomorrowDate=projection?.date||addDays(baseDate,1);
  const tomorrowItems=useMemo(()=>projection?.items??(tools?.calendarEvents||[]).filter(item=>item.date===tomorrowDate&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start)),[tools?.calendarEvents,tomorrowDate,projection?.items]);
- const tomorrowBirthdays=(guestIntel?.upcomingBirthdays??[]).filter(guest=>dateOnly(guest.birthdayDate)===tomorrowDate);
+ const birthdayTomorrowDate=projection?.birthdayDate||tomorrowDate;
+ const tomorrowBirthdays=(guestIntel?.upcomingBirthdays??[]).filter(guest=>dateOnly(guest.birthdayDate)===birthdayTomorrowDate);
 
  const birthdayCount=projection?projection.birthdays:tomorrowBirthdays.length;
  const hasAnything=tomorrowItems.length>0||tomorrowBirthdays.length>0||(birthdayCount??0)>0;
@@ -100,7 +101,7 @@ export function TomorrowLookAhead({tools,baseDate,guestIntel,guestFailed,project
  return (<section data-houseos-tomorrow-lookahead="true" style={{marginTop:16,paddingTop:12,borderTop:"1px solid rgba(23,23,21,.28)"}}>
   <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:10,marginBottom:8}}>
    <strong style={{font:"8px var(--mono)",letterSpacing:".08em",textTransform:"uppercase"}}>Tomorrow · look ahead</strong>
-   <span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.72}}>{tomorrowDate.slice(5)}</span>
+   <span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.72}}>{tomorrowDate.slice(5)}{birthdayTomorrowDate!==tomorrowDate?` · birthdays ${birthdayTomorrowDate.slice(5)}`:''}</span>
   </div>
   {hasAnything?<div style={{display:"grid",gap:6}}>
    {tomorrowItems.slice(0,3).map(item=><div key={item.id} style={{display:"grid",gridTemplateColumns:"72px minmax(0,1fr)",gap:8,borderTop:"1px solid rgba(23,23,21,.18)",paddingTop:6}}>

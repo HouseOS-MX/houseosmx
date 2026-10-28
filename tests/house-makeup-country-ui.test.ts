@@ -39,6 +39,7 @@ const mount=async(component:React.ElementType)=>{await act(async()=>{view=create
 const countryCard=()=>view!.root.findAllByType("section").find(section=>section.findAllByType("h3").some(heading=>text(heading)==="House makeup · countries represented"))!;
 
 beforeEach(()=>{
+ vi.useFakeTimers();vi.setSystemTime(new Date("2026-10-01T18:00:00Z"));
  mocks.financialData=null;mocks.serverCountry=null;mocks.guestPageAuthorized=false;mocks.briefAuthorized=false;
  vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
  vi.stubGlobal("window",{setInterval:vi.fn(()=>1),clearInterval:vi.fn(),setTimeout:vi.fn(()=>1),clearTimeout:vi.fn(),addEventListener:vi.fn(),removeEventListener:vi.fn()});
@@ -47,7 +48,7 @@ beforeEach(()=>{
  mocks.brief={version:1,date:"2026-10-01",briefTime:"07:00",generatedAt:"2026-10-01T13:00:00Z",sourceSnapshotGeneratedAt:"2026-10-01T13:00:00Z",data:{today:null,turnover:null,guests:mocks.guestData,guestMoments:{},programming:[],coverage:[],exceptions:[]}};
  vi.stubGlobal("fetch",vi.fn(async(url:string)=>Response.json(url.includes("daily-brief/published")?{ok:true,brief:mocks.brief}:url.includes("guest-intelligence")?mocks.guestData:{})));
 });
-afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals()});
+afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals();vi.useRealTimers()});
 
 describe("One operational country context",()=>{
  it("places the single complete map immediately before the real Weekly Revenue Performance card",async()=>{
