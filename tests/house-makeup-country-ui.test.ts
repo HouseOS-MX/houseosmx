@@ -77,7 +77,7 @@ describe("One operational country context",()=>{
   const opened=vi.fn();events.addEventListener(COUNTRY_CONTEXT_GAPS_OPEN,opened);await mount(OverviewPage);
   const trigger=countryCard().findByProps({"aria-label":"Open country context gaps: 2 unresolved"});await act(async()=>trigger.props.onClick());
   expect(opened.mock.calls[0][0].detail).toEqual(makeup);
-  const read=canonicalNationality(truths,13),report=buildNationalityReport(read);
+  const read=canonicalNationality(truths,13);read.data.date=mocks.guestData.date;read.data.asOf=new Date().toISOString();read.sync.syncedAt=read.data.asOf;const report=buildNationalityReport(read);
   await act(async()=>{events.dispatchEvent(new CustomEvent(COUNTRY_CONTEXT_CONFIRMED,{detail:{report,context:read.data.guestCountriesRepresented}}))});
   expect(text(countryCard())).toContain("4 unresolved");
   expect(countryCard().findByProps({"aria-label":"Open country context gaps: 4 unresolved"})).toBeTruthy();
@@ -94,6 +94,13 @@ describe("One operational country context",()=>{
   expect(reportRows.slice(0,report.countries.length).map(row=>text(row.findAllByType("td")[1]))).toEqual(overviewCounts);
   const map=view!.root.findByProps({"data-world-guest-map":true});
   expect(map.findAllByType("dd").map(node=>text(node))).toEqual(["9 / 11","8","2"]);
+ });
+ it.each(['previous-calendar-day','other-property'])('ignores a delayed country confirmation for %s',async kind=>{
+  const events=new EventTarget();Object.assign(events,{setInterval:vi.fn(()=>1),clearInterval:vi.fn(),setTimeout:vi.fn(()=>1),clearTimeout:vi.fn()});vi.stubGlobal('window',events);
+  await mount(OverviewPage);const read=canonicalNationality(truths,13);read.data.date=mocks.guestData.date;read.data.asOf=new Date().toISOString();read.sync.syncedAt=read.data.asOf;const report=buildNationalityReport(read);
+  report.metadata.operatingDate=mocks.guestData.date;if(kind==='previous-calendar-day')report.metadata.operatingDate='2026-09-30';else report.metadata.property.id='other-property';
+  await act(async()=>{events.dispatchEvent(new CustomEvent(COUNTRY_CONTEXT_CONFIRMED,{detail:{report,context:read.data.guestCountriesRepresented}}))});
+  expect(text(countryCard())).toContain('2 unresolved');expect(text(countryCard())).not.toContain('4 unresolved');
  });
  it("renders one Overview section, all country counts and unresolved without separate populations",async()=>{
   const output=await mount(OverviewPage);
