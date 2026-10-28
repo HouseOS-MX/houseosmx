@@ -65,7 +65,7 @@ type MissingDobGuest={
  dobStatus:"MISSING";
  checkInAudit:CheckInAudit;
 };
-type DobDetailResponse={
+export type DobDetailResponse={
  ok:true;
  date:string;
  asOf:string;
@@ -98,7 +98,7 @@ function CakeSvg({hideCandle=false}:{hideCandle?:boolean}){return <svg aria-hidd
  <path d="M13 58.8h58" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
 </svg>}
 
-function CakeCoverage({percent,available,birthdayToday}:{percent:number;available:boolean;birthdayToday:boolean}){
+export function CakeCoverage({percent,available,birthdayToday}:{percent:number;available:boolean;birthdayToday:boolean}){
  const fill=available?clampPct(percent):0;
  return <div style={{position:"relative",width:72,height:58,color:"var(--ink, #191915)",flex:"0 0 auto"}} aria-hidden="true">
   <div style={{position:"absolute",inset:0,opacity:.16}}><CakeSvg hideCandle={birthdayToday}/></div>
@@ -132,7 +132,7 @@ function planningCopy(data:GuestIntelligenceResponse|null){
  return{timing,partyText,contactText};
 }
 
-function DobDetailDialog({detail,loading,error,onClose,onRefresh}:{detail:DobDetailResponse|null;loading:boolean;error:string|null;onClose:()=>void;onRefresh:()=>void}){
+export function DobDetailDialog({detail,loading,error,onClose,onRefresh}:{detail:DobDetailResponse|null;loading:boolean;error:string|null;onClose:()=>void;onRefresh:()=>void}){
  const missing=detail?.missingGuests??[];
  const expected=detail?.coverage.expectedGuests??0,known=detail?.coverage.dobKnown??0,notCaptured=detail?.coverage.dobUnknown??0,unresolved=detail?.unattributedMissingCount??0;
  const percent=expected>0?clampPct(known/expected*100):0;

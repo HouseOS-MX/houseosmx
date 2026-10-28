@@ -1,9 +1,10 @@
 import type {CloudbedsGuestIntelligence} from '@/server/cloudbeds-guest-intelligence';
+import type {GuestDataCoverage} from '@/server/guest-data-completeness-control';
 export const BIRTHDAY_FRESH_MS=600_000;
 export type BirthdaySnapshot=Pick<CloudbedsGuestIntelligence,'ok'|'date'|'birthdays'|'upcomingBirthdays'|'birthdayHorizonDays'> & {
  retained?:boolean;
  dobSync?:{status:'COMPLETE'|'PARTIAL'|'FAILED';lastConfirmedAt:string|null;quality?:{birthdays:{status:string;populationComplete:boolean;unresolved:number}}};
- guestDataCoverage?:{birthdayAlertsComplete?:boolean|null;populationComplete?:boolean};
+ guestDataCoverage?:Partial<GuestDataCoverage>;
 };
 export type BirthdayPhase='LOADING'|'CURRENT'|'LAST_CONFIRMED'|'INCOMPLETE'|'UNAVAILABLE'|'EXPIRED'|'RESTRICTED';
 export type BirthdayView={phase:BirthdayPhase;value:BirthdaySnapshot|null;message:string;confirmedAt:string|null};
