@@ -88,17 +88,18 @@ export function TomorrowLookAheadBridge(){
 }
 
 /** Same look-ahead presentation, supplied by the existing screen-owned sources. */
-export function TomorrowLookAhead({tools,baseDate,guestIntel,guestFailed}:{tools:ToolsState;baseDate:string;guestIntel:GuestIntel|null;guestFailed:boolean}){
- const tomorrowDate=addDays(baseDate,1);
+export function TomorrowLookAhead({tools,baseDate,guestIntel,guestFailed,birthdayBaseDate,birthdayIncomplete=false}:{tools:ToolsState;baseDate:string;guestIntel:GuestIntel|null;guestFailed:boolean;birthdayBaseDate?:string;birthdayIncomplete?:boolean}){
+ const tomorrowDate=addDays(baseDate,1),birthdayTomorrowDate=addDays(birthdayBaseDate??baseDate,1),splitDates=birthdayTomorrowDate!==tomorrowDate;
+ const birthdaySnapshot=birthdayBaseDate&&guestIntel?.date!==birthdayBaseDate?null:guestIntel;
  const tomorrowItems=useMemo(()=>tools.calendarEvents.filter(item=>item.date===tomorrowDate&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start)),[tools.calendarEvents,tomorrowDate]);
- const tomorrowBirthdays=(guestIntel?.upcomingBirthdays??[]).filter(guest=>dateOnly(guest.birthdayDate)===tomorrowDate);
+ const tomorrowBirthdays=(birthdaySnapshot?.upcomingBirthdays??[]).filter(guest=>dateOnly(guest.birthdayDate)===birthdayTomorrowDate);
 
  const hasAnything=tomorrowItems.length>0||tomorrowBirthdays.length>0;
 
  return (<section data-houseos-tomorrow-lookahead="true" style={{marginTop:16,paddingTop:12,borderTop:"1px solid rgba(23,23,21,.28)"}}>
-  <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:10,marginBottom:8}}>
+  <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:10,marginBottom:8,flexWrap:splitDates?"wrap":undefined}}>
    <strong style={{font:"8px var(--mono)",letterSpacing:".08em",textTransform:"uppercase"}}>Tomorrow · look ahead</strong>
-   <span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.72}}>{tomorrowDate.slice(5)}</span>
+   <span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.72}}>{splitDates?`Programming · ${tomorrowDate} / Birthdays · ${birthdayTomorrowDate}`:tomorrowDate.slice(5)}</span>
   </div>
   {hasAnything?<div style={{display:"grid",gap:6}}>
    {tomorrowItems.slice(0,3).map(item=><div key={item.id} style={{display:"grid",gridTemplateColumns:"72px minmax(0,1fr)",gap:8,borderTop:"1px solid rgba(23,23,21,.18)",paddingTop:6}}>
@@ -106,10 +107,11 @@ export function TomorrowLookAhead({tools,baseDate,guestIntel,guestFailed}:{tools
     <div><b style={{display:"block",fontSize:10,lineHeight:1.25}}>{item.title}</b><small style={{display:"block",font:"7px/1.4 var(--mono)",opacity:.76}}>{item.start||"TBD"}{item.end&&item.end!=="TBD"?`–${item.end}`:""} · {item.location} · {item.owner}</small></div>
    </div>)}
    {tomorrowBirthdays.slice(0,3).map(guest=>{const planning=guestIntel?.birthdayPlanning?.[birthdayKey(guest)];return <div key={birthdayKey(guest)} style={{display:"grid",gridTemplateColumns:"72px minmax(0,1fr)",gap:8,borderTop:"1px solid rgba(23,23,21,.18)",paddingTop:6}}>
-    <span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.68}}>Birthday</span>
+    <span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.68}}>Birthday{splitDates?` · ${birthdayTomorrowDate.slice(5)}`:""}</span>
     <div><b style={{display:"block",fontSize:10,lineHeight:1.25}}>🎂 {guest.guestName}</b><small style={{display:"block",font:"7px/1.4 var(--mono)",opacity:.76}}>{birthdayPartyCopy(guest,planning)}</small></div>
    </div>})}
    {tomorrowItems.length+tomorrowBirthdays.length>6&&<small style={{font:"7px var(--mono)",opacity:.72}}>+{tomorrowItems.length+tomorrowBirthdays.length-6} more tomorrow</small>}
-  </div>:<p style={{margin:0,fontSize:8,lineHeight:1.45,opacity:.72}}>{!Array.isArray(guestIntel?.upcomingBirthdays)?`No published activity/event tomorrow · birthday feed ${guestFailed?"unavailable":"refreshing"}`:guestIntel?.retained||guestFailed?"No published activity/event tomorrow · last-confirmed birthday snapshot has no stay tomorrow":"No published activity/event or birthday stay tomorrow."}</p>}
+  </div>:<p style={{margin:0,fontSize:8,lineHeight:1.45,opacity:.72}}>{birthdayIncomplete?"No published activity/event tomorrow · birthday evidence incomplete; additional birthdays may be unconfirmed.":!Array.isArray(birthdaySnapshot?.upcomingBirthdays)?`No published activity/event tomorrow · birthday feed ${guestFailed?"unavailable":"refreshing"}`:splitDates?`No published programming on ${tomorrowDate} · ${birthdaySnapshot?.retained||guestFailed?"last-confirmed ":""}birthday snapshot has no stay on calendar ${birthdayTomorrowDate}.`:birthdaySnapshot?.retained||guestFailed?"No published activity/event tomorrow · last-confirmed birthday snapshot has no stay tomorrow":"No published activity/event or birthday stay tomorrow."}</p>}
+  {hasAnything&&birthdayIncomplete&&<p style={{margin:"6px 0 0",fontSize:8,lineHeight:1.45,opacity:.72}}>Confirmed birthdays only · additional birthdays may be unconfirmed.</p>}
  </section>);
 }

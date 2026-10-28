@@ -12,11 +12,12 @@ const timingAction=(timing:string)=>timing==="ARRIVAL DAY"?"Coordinate before ch
 
 
 /** Uses the Front Desk verified source lifetime; never starts an independent read. */
-export function BirthdayPlanningPanel({data,phase,message}:{data:Payload|null;phase:string;message:string}){
+export function BirthdayPlanningPanel({data,phase,message,calendarDate}:{data:Payload|null;phase:string;message:string;calendarDate?:string}){
  const failed=phase!=="LOADING";
  const birthdays=data?.upcomingBirthdays??[];
  return <section className="card fd-guest-care311" aria-label="Celebration planning">
   <div className="cardhead"><h3>Celebration planning</h3><span>{data?`${birthdays.length} BIRTHDAY STAY${birthdays.length===1?"":"S"}`:failed?"CLOUDBEDS UNAVAILABLE":"CONNECTING"}</span></div>
+  {calendarDate&&<p className="policy">Birthday calendar date · {calendarDate} · America/Mexico_City</p>}
   <p className="policy">Only birthdays that occur on arrival day, during the stay, or on departure day appear here. Party labels describe reservation size only; House OS does not infer whether companions are partners, friends or family.</p>
   <div className="fd-guest-list311">
    {birthdays.slice(0,7).map(guest=>{

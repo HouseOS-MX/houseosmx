@@ -4,7 +4,33 @@ import {useAccessSession} from '@/components/AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {BIRTHDAY_FRESH_MS,birthdayView,newerBirthday,type BirthdaySnapshot} from '@/domain/front-desk-birthdays';
 import {createGuestIntelligenceSessionReader} from './overview-guest-intelligence-client';
+import {birthdayCalendarDate} from '@/domain/birthday-activation';
 import {clientSecurityIdentity,isAuthorizationFailure} from './client-security-context';
+/** Calendar birthdays advance at CDMX midnight, independently of the 07:00 House day. */
+export function useBirthdayCalendarDate(){
+ const [date,setDate]=useState(()=>birthdayCalendarDate(new Date().toISOString()));
+ useEffect(()=>{
+  let timer:ReturnType<typeof setTimeout>;
+  const update=()=>{
+   const now=new Date(),calendarDate=birthdayCalendarDate(now.toISOString());
+   setDate(calendarDate);
+   clearTimeout(timer);
+   // Mexico City uses UTC-06:00; this is the same midnight contract as Overview.
+   timer=setTimeout(update,Date.parse(calendarDate+'T00:00:00-06:00')+86_400_000-now.getTime());
+  };
+  update();
+  window.addEventListener?.('focus',update);
+  window.addEventListener?.('pageshow',update);
+  if(typeof document!=='undefined')document.addEventListener?.('visibilitychange',update);
+  return()=>{
+   clearTimeout(timer);
+   window.removeEventListener?.('focus',update);
+   window.removeEventListener?.('pageshow',update);
+   if(typeof document!=='undefined')document.removeEventListener?.('visibilitychange',update);
+  };
+ },[]);
+ return date;
+}
 export function useFrontDeskBirthdays(date:string){
  const {user,profile,verification}=useAccessSession();
  const allowed=verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'GUEST_VIEW')&&hasPermission(profile,'GUEST_MOMENTS_VIEW');
@@ -25,7 +51,7 @@ export function useFrontDeskBirthdays(date:string){
   };
   const accept=(snapshot:BirthdaySnapshot,retained:boolean)=>{
    if(!valid())return;
-   if(snapshot?.date!==date){if(!retained)reject(new Error('Birthday source operating date does not match.'));return;}
+   if(snapshot?.date!==date){if(!retained)reject(new Error('Birthday source calendar date does not match.'));return;}
    if(!snapshot||!Array.isArray(snapshot.birthdays)||!Array.isArray(snapshot.upcomingBirthdays)){if(!retained)reject(new Error('Birthday source evidence is incomplete.'));return;}
    setNow(Date.now());
    setStored(p=>{
