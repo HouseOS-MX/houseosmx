@@ -49,6 +49,6 @@ export function FrontDeskDobCoverage({source,calendarDate}:Props){
   {coverage&&<small>{coverage.dobIdentifiedMissing} identified without DOB · {coverage.dobUnresolved} unresolved positions</small>}
   {coverage&&<small>In-house as of {time(coverage.populationAsOf)} · DOB evidence {time(coverage.dobEvidenceAsOf)}</small>}
   {coverage&&(source.coverage.phase!=='CURRENT'||source.refreshFailed)&&<small role="status">{source.coverage.message}</small>}
-  {open&&<DobDetailDialog detail={state?.detail??null} loading={state?.loading??true} error={state?.error??null} onClose={close} onRefresh={()=>{if(!state?.denied)setRequest(p=>({scope,sequence:(p?.sequence??0)+1}))}}/>}
+  {open&&<DobDetailDialog detail={state?.detail??null} loading={state?.loading??true} error={state?.error??null} refreshDisabled={state?.denied} onClose={close} onRefresh={()=>{if(!state?.denied)setRequest(p=>({scope,sequence:(p?.sequence??0)+1}))}}/>}
  </div>;
 }
