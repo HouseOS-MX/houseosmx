@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {useAccessSession} from '@/components/AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
-import {birthdayView,newerBirthday,type BirthdaySnapshot} from '@/domain/front-desk-birthdays';
+import {BIRTHDAY_FRESH_MS,birthdayView,newerBirthday,type BirthdaySnapshot} from '@/domain/front-desk-birthdays';
 import {createGuestIntelligenceSessionReader} from './overview-guest-intelligence-client';
 import {clientSecurityIdentity,isAuthorizationFailure} from './client-security-context';
 export function useFrontDeskBirthdays(date:string){
@@ -43,6 +43,13 @@ export function useFrontDeskBirthdays(date:string){
   const refresh=window.setInterval(()=>void load(),60_000),clock=window.setInterval(()=>setNow(Date.now()),30_000);
   return()=>{active=false;reader.dispose();window.clearInterval(refresh);window.clearInterval(clock)};
  },[scope,date,allowed]);
+ const confirmedAt=stored.snapshot?.dobSync?.lastConfirmedAt;
+ useEffect(()=>{
+  const stamp=Date.parse(confirmedAt??'');if(stored.scope!==scope||!Number.isFinite(stamp))return;
+  const delay=Math.max(0,stamp+BIRTHDAY_FRESH_MS+1-Date.now());
+  if(!delay){setNow(Date.now());return;}
+  const expiry=setTimeout(()=>setNow(Date.now()),delay);return()=>clearTimeout(expiry);
+ },[confirmedAt,scope,stored.scope]);
  if(!allowed)return{phase:'RESTRICTED' as const,value:null,confirmedAt:null,message:'Birthday information is restricted.',refreshFailed:false};
  const row=stored.scope===scope?stored:{snapshot:null,attempt:'PENDING' as const,error:''};
  return{...birthdayView(row.snapshot,date,now,row.attempt,row.error),refreshFailed:row.attempt==='FAILED'};
