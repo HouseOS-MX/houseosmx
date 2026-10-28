@@ -6,6 +6,8 @@ import NoShowSourceContext from "@/components/NoShowSourceContext";
 
 import {TomorrowLookAhead} from "@/components/TomorrowLookAheadBridge";
 import {TodayContextPanel,HouseProgrammingPanel,type TodayForecast} from "@/components/HouseTodayPanels";
+import {HouseCoverage} from "@/components/HouseCoverage";
+import {FrontDeskPendingBalances} from "@/components/FrontDeskPendingBalances";
 import {useAccessSession} from "@/components/AccessGate";
 import {hasPermission} from "@/config/access/permissions";
 import {DailyBriefNarrative} from "@/components/DailyBriefNarrative";
@@ -31,8 +33,6 @@ import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 import {useProgrammingChecks} from "@/lib/use-programming-checks";
 import styles from "./FrontDeskCommand311.module.css";
 
-type PendingBalance={reservationID:string;guestName:string;balance:number;currency:string|null;checkOut:string|null};
-type FrontDeskPulse={ok:true;status:"LIVE"|"PARTIAL"|"UNAVAILABLE";date:string|null;asOf:string;currency:string;expectedRoomRevenue:number|null;collectedToday:number|null;accountingStatus:string;inHouseOutstanding:number|null;pendingInHouseCount:number|null;pendingInHouse:PendingBalance[];financeAvailable:boolean;guestBalancesAvailable:boolean};
 type RoomMapStatus="READY"|"OCCUPIED"|"DIRTY"|"CLEANING"|"INSPECTION_DUE"|"AT_RISK"|"BLOCKED"|"UNKNOWN";
 
 const timeMinutes=(value:string)=>{const [hour,minute]=value.split(":").map(Number);return Number.isFinite(hour)&&Number.isFinite(minute)?hour*60+minute:0};
@@ -51,19 +51,16 @@ export default function FrontDeskCommand311(){
  const {state,transitionTask,verifyTask,rejectTask,addAudit}=useHouseRuntime();
  const {state:tools}=useToolsRuntime();
  const [queue,setQueue]=useState<CloudbedsWorkQueue|null>(null);
- const [pulse,setPulse]=useState<FrontDeskPulse|null>(null);
  const [guestIntel,setGuestIntel]=useState<CloudbedsGuestIntelligence|null>(null);
  const [pms,setPms]=useState<CloudbedsTodaySnapshot|null>(null);
  const [briefDate,setBriefDate]=useState<string|null>(null);
  const [weatherFailed,setWeatherFailed]=useState(false);
  const [weather,setWeather]=useState<TodayForecast|null>(null);
  const [queueError,setQueueError]=useState("");
- const [pulseError,setPulseError]=useState("");
  const [guestIntelError,setGuestIntelError]=useState("");
  const [pmsError,setPmsError]=useState("");
  const [savingBed,setSavingBed]=useState<string|null>(null);
  const [bedAcceptance,setBedAcceptance]=useState<Record<string,TurnoverAcceptanceCriterionId[]>>({});
- const [showBalances,setShowBalances]=useState(false);
  const [operatorName,setOperatorName]=useState("Front Desk");
  const sharedDate=queue?.date||state.operatingDate;
  // Context and its Brief always follow the canonical 07:00 operating-day projection.
@@ -80,7 +77,6 @@ export default function FrontDeskCommand311(){
   const load=()=>{
    const request=++readinessRequest;
    fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Cloudbeds readiness work unavailable");if(j.sourceFreshness!=="LIVE"||j.housekeepingAvailable!==true)throw new Error("Current Cloudbeds work source is stale or incomplete.");return j as CloudbedsWorkQueue}).then(j=>{if(active&&request===readinessRequest){setQueue(j);setQueueError("")}}).catch(e=>{if(active&&request===readinessRequest){setQueue(null);setQueueError(e instanceof Error?e.message:"Cloudbeds readiness work unavailable")}});
-   fetch("/api/integrations/cloudbeds/front-desk",{cache:"no-store"}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Front Desk payment pulse unavailable");return j as FrontDeskPulse}).then(j=>{if(active){setPulse(j);setPulseError("")}}).catch(e=>{if(active)setPulseError(e instanceof Error?e.message:"Front Desk payment pulse unavailable")});
    fetch("/api/integrations/cloudbeds/guest-intelligence",{cache:"no-store"}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Guest birthday watch unavailable");return j as CloudbedsGuestIntelligence}).then(j=>{if(active){setGuestIntel(j);setGuestIntelError("")}}).catch(e=>{if(active){setGuestIntel(null);setGuestIntelError(e instanceof Error?e.message:"Guest birthday watch unavailable")}});
    fetch("/api/integrations/cloudbeds/today",{cache:"no-store"}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Cloudbeds live house unavailable");return j as CloudbedsTodaySnapshot}).then(j=>{if(active){setPms(j);setPmsError("")}}).catch(e=>{if(active){setPms(null);setPmsError(e instanceof Error?e.message:"Cloudbeds live house unavailable")}});
   };
@@ -110,7 +106,6 @@ export default function FrontDeskCommand311(){
  const verificationBeds=useMemo(()=>((queue?.turnover??[]).filter(item=>item.kind==="TURNOVER"&&item.workReleased!==false&&item.roomOccupied!==true&&(work[item.id]?.status??"OPEN")==="SUBMITTED")).sort((a,b)=>a.dueAt.localeCompare(b.dueAt)),[queue,work]);
  const upcomingBirthdays=guestIntel?.upcomingBirthdays??[];const birthdaysToday=guestIntel?.birthdays??[];const birthdaysTomorrow=upcomingBirthdays.filter(g=>g.birthdayInDays===1);
 
- const expected=pulse?.expectedRoomRevenue??null;const collected=pulse?.collectedToday??null;const collectionGap=expected!==null&&collected!==null?Math.max(0,expected-collected):null;const collectionPct=expected!==null&&expected>0&&collected!==null?Math.round(collected/expected*100):null;const currency=pulse?.currency||"MXN";
  const todayLabel=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",weekday:"long",month:"long",day:"numeric"}).format(new Date());
  const weatherText=weather?`${Math.round(weather.current?.temperature_2m??0)}°C · ${weatherLabel(weather.current?.weather_code)}`:"Weather unavailable";
  const weatherMeta=weather?`High ${Math.round(weather.daily?.temperature_2m_max?.[0]??0)}° · Low ${Math.round(weather.daily?.temperature_2m_min?.[0]??0)}° · rain ${weather.daily?.precipitation_probability_max?.[0]??0}%`:"CDMX weather feed";
@@ -155,9 +150,9 @@ export default function FrontDeskCommand311(){
 
    <HouseProgrammingPanel className={todayStyles.programming} tools={tools} operatingDate={contextDate} eventPreflight={state.eventPreflight} calendarAccess={Boolean(profile&&hasPermission(profile,"TOOLS_CALENDAR"))} eventsAccess={Boolean(profile&&hasPermission(profile,"EVENTS_VIEW"))}><TomorrowLookAhead tools={tools} baseDate={contextDate} guestIntel={contextGuests} guestFailed={Boolean(guestIntelError)||Boolean(guestIntel&&!contextGuests)}/></HouseProgrammingPanel>
 
-   <section className="card fd-coverage311"><div className="cardhead"><h3>Front Desk coverage</h3><span>{frontDeskAssignments.length?`${frontDeskAssignments.length} published assignment${frontDeskAssignments.length===1?"":"s"} today`:"NO PUBLISHED FRONT DESK COVERAGE"}</span></div><div className="fd-coverage-grid311"><div className="fd-coverage-cell311 lead"><span>Responsible for Front Desk</span><b>{deskLead?deskLead.person:"Not assigned"}</b><small>{deskLead?`${deskLead.position} · ${deskLead.start}–${deskLead.end}${isActive(deskLead)?" · on shift now":""}`:"No published Front Desk assignment for today"}</small></div><div className="fd-coverage-cell311"><span>Team on shift now</span><b>{activeAssignments.length?activeAssignments.map(row=>row.person).join(" · "):"No one scheduled now"}</b><small>{activeAssignments.length?activeAssignments.map(row=>`${row.person} ${row.start}–${row.end}`).join(" · "):"No active Front Desk shift at this time"}</small></div><div className="fd-coverage-cell311"><span>Next coverage</span><b>{nextAssignment?nextAssignment.person:"—"}</b><small>{nextAssignment?`${nextAssignment.position} · ${nextAssignment.start}–${nextAssignment.end}`:"No later Front Desk assignment published today"}</small></div></div></section>
+   <section className="card fd-coverage311"><div className="cardhead"><h3>Front Desk coverage</h3><div className={todayStyles.coverageMeta}><span>{frontDeskAssignments.length?`${frontDeskAssignments.length} published assignment${frontDeskAssignments.length===1?"":"s"} today`:"NO PUBLISHED FRONT DESK COVERAGE"}</span><FrontDeskPendingBalances operatingDate={state.operatingDate}/></div></div><div className="fd-coverage-grid311"><div className="fd-coverage-cell311 lead"><span>Responsible for Front Desk</span><b>{deskLead?deskLead.person:"Not assigned"}</b><small>{deskLead?`${deskLead.position} · ${deskLead.start}–${deskLead.end}${isActive(deskLead)?" · on shift now":""}`:"No published Front Desk assignment for today"}</small></div><div className="fd-coverage-cell311"><span>Team on shift now</span><b>{activeAssignments.length?activeAssignments.map(row=>row.person).join(" · "):"No one scheduled now"}</b><small>{activeAssignments.length?activeAssignments.map(row=>`${row.person} ${row.start}–${row.end}`).join(" · "):"No active Front Desk shift at this time"}</small></div><div className="fd-coverage-cell311"><span>Next coverage</span><b>{nextAssignment?nextAssignment.person:"—"}</b><small>{nextAssignment?`${nextAssignment.position} · ${nextAssignment.start}–${nextAssignment.end}`:"No later Front Desk assignment published today"}</small></div></div></section>
 
-   <section className="card fd-money311"><div className="cardhead"><h3>Collection position</h3><span>{pulse?`${pulse.status} · ${pulse.accountingStatus}`:pulseError?"CLOUDBEDS PAYMENT DATA UNAVAILABLE":"CONNECTING"}</span></div><div className="fd-money-grid311"><div><span>Expected room revenue</span><b>{money(expected,currency)}</b><small>Cloudbeds forecast · today</small></div><div><span>Collected today</span><b>{money(collected,currency)}</b><small>Cloudbeds Accounting</small></div><div className={collectionGap&&collectionGap>0?"attention":""}><span>Still to forecast</span><b>{money(collectionGap,currency)}</b><small>{collectionPct===null?"Comparison unavailable":`${collectionPct}% of forecast amount collected`}</small></div><div className={(pulse?.inHouseOutstanding??0)>0?"attention":""}><span>Pending · guests in house</span><b>{money(pulse?.inHouseOutstanding??null,currency)}</b><small>{pulse?.pendingInHouseCount==null?"Guest balances unavailable":`${pulse.pendingInHouseCount} checked-in reservation${pulse.pendingInHouseCount===1?"":"s"} with balance due`}</small></div></div>{pulse?.pendingInHouse.length?<button type="button" className={styles.balanceButton} onClick={()=>setShowBalances(true)}>View {pulse.pendingInHouse.length} pending in-house reservation{pulse.pendingInHouse.length===1?"":"s"} →</button>:<p className="policy fd-empty311">{pulse?.guestBalancesAvailable?"No positive balance is currently reported for checked-in reservations.":"Checked-in balance data is not currently available."}</p>}</section>
+   <HouseCoverage operatingDate={state.operatingDate} assignments={tools.scheduleAssignments} scheduleStatus={tools.scheduleStatus}/>
 
    <TurnoverGovernanceNotice queue={queue}/>
    <section className="card turnover-progress311 turnover-progress-compact311 fd-turnover311">{queueError&&<p className="policy" role="alert">Current bed readiness is unavailable. Previous readiness is not current. {queueError}</p>}<div className="turnover-progress-head311"><div><span>Today · bed readiness progress</span><b>{queue?progress.total?`${progress.ready} / ${progress.total} READY · ${progress.percent===null?"UNKNOWN":progress.percent+"%"}`:"No bed-readiness work today":queueError?"Readiness unavailable":"Connecting to readiness queue"}</b></div><small>{queue?`${queue.date} · ${workSync.status} · departures + vacant dirty · same source as Overview + Housekeeping`:queueError||"Cloudbeds + House OS housekeeping queue"}</small></div><div className="turnover-progress-track311" role="progressbar" aria-label="Verified bed readiness progress" aria-valuemin={0} aria-valuemax={progress.total||0} aria-valuenow={progress.unknown?undefined:progress.ready}><div className="turnover-progress-fill311" style={{width:`${progress.percent??0}%`}}/></div><div className="turnover-progress-stages311"><div><span>Waiting</span><b>{queue?progress.waiting:"—"}</b></div><div><span>Cleaning</span><b>{queue?progress.cleaning:"—"}</b></div><div className="ready"><span>Ready</span><b>{queue?progress.ready:"—"}</b></div><div><span>Inspection</span><b>{queue?progress.inspection:"—"}</b></div></div></section>
@@ -179,6 +174,5 @@ export default function FrontDeskCommand311(){
    <section className="card fd-guest-issues311"><div className="cardhead"><h3>Guest issues / escalations</h3><span>{guestExceptions.length} UNRESOLVED</span></div><div className="fd-guest-list311">{guestExceptions.slice(0,8).map(item=><div className={`fd-guest-row311 severity-${item.severity.toLowerCase()}`} key={item.id}><div><b>{item.title}</b><p>{item.detail}</p><small>OWNER · {item.owner} · OUTCOME · {item.outcome} · DUE · {item.deadline}</small></div><span>{item.severity}</span></div>)}{!guestExceptions.length&&<p className="fd-empty311">No escalated guest exception is currently recorded.</p>}</div></section>
   </div>
 
-  {showBalances&&<div className={styles.modalBackdrop} onMouseDown={e=>{if(e.target===e.currentTarget)setShowBalances(false)}}><section className={styles.balanceModal} role="dialog" aria-modal="true" aria-label="Pending balances for guests in house"><div className={styles.modalHead}><div><span>Front Desk · pending in-house</span><h2>{money(pulse?.inHouseOutstanding??null,currency)} outstanding</h2></div><button onClick={()=>setShowBalances(false)}>×</button></div><div className={styles.balanceRows}>{pulse?.pendingInHouse.map(row=><div className={styles.balanceRow} key={row.reservationID}><div><b>{row.guestName}</b><small>RESERVATION {row.reservationID} · CHECKOUT {row.checkOut||"—"}</small></div><strong>{money(row.balance,row.currency||currency)}</strong></div>)}</div></section></div>}
  </div>;
 }

@@ -5,7 +5,7 @@ import type {AccessProfile} from '@/config/access/permissions';
 import OverviewPage from '@/app/operations/overview/page';
 
 const mocks=vi.hoisted(()=>({profile:null as AccessProfile|null,assignments:[] as Array<Record<string,string>>}));
-vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:mocks.profile,user:{id:'synthetic-reader'}})}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:mocks.profile,user:{id:'synthetic-reader',role:'Owner'},verification:'AUTHENTICATED'} )}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:{operatingDate:'2026-10-19',exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}}})}));
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:mocks.assignments,scheduleStatus:'PUBLISHED'}})}));
 vi.mock('@/lib/use-overview-source',async importOriginal=>({...await importOriginal<typeof import('@/lib/use-overview-source')>(),useOverviewSource:()=>({value:null,state:'UNAVAILABLE',latestAttempt:null})}));
@@ -63,10 +63,11 @@ describe('Overview current area responsibilities',()=>{
  });
  it('retains existing House coverage visibility permissions without gating automated financial reporting on a human assignment',()=>{
   mocks.profile={...mocks.profile!,permissions:['FINANCIAL_HISTORY']};
-  const {html,section}=coverage();
-  expect(section).not.toContain('Overall operational oversight');
-  expect(section).not.toContain('Front Desk responsibility');
-  expect(section).not.toContain('Bar responsibility');
+  const html=renderToStaticMarkup(createElement(OverviewPage));
+  expect(html).not.toContain('<h3>House coverage</h3>');
+  expect(html).not.toContain('Overall operational oversight');
+  expect(html).not.toContain('Front Desk responsibility');
+  expect(html).not.toContain('Bar responsibility');
   expect(html).toContain('data-testid="automated-financial-pulses"');
  });
 });

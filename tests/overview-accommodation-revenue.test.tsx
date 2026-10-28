@@ -7,7 +7,7 @@ import {overviewAccommodation,overviewAccommodationPayload,overviewDate,overview
 import OverviewPage from '@/app/operations/overview/page';
 
 const mocks=vi.hoisted(()=>({payload:null as ReturnType<typeof overviewAccommodationPayload>|null,failed:false}));
-vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{id:'synthetic-owner',label:'Owner',mode:'USER',properties:'ALL',permissions:'ALL'},user:{id:'synthetic-owner'}})}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{id:'synthetic-owner',label:'Owner',mode:'USER',properties:'ALL',permissions:'ALL'},user:{id:'synthetic-owner',role:'Owner'},verification:'AUTHENTICATED'})}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:{operatingDate:'2026-10-21',exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}}})}));
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[],scheduleStatus:'PUBLISHED'}})}));
 vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:'UNAVAILABLE'}})}));
