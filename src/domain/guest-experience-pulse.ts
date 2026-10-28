@@ -18,11 +18,19 @@ export function compareReviewCounts(latest:CountSnapshot|null|undefined,previous
   if(!validCountSnapshot(previous)||previous.observedDate>=latest.observedDate)return{state:"NO_BASELINE",net:null,fromDate:null,toDate:latest.observedDate};
   return{state:"AVAILABLE",net:latest.reviewCount-previous.reviewCount,fromDate:previous.observedDate,toDate:latest.observedDate};
 }
-export type GuestSignalSummary={title:string;severity:string;status:string;standardLabel?:string|null;responsibleFunction?:string|null;href?:string};
+export type GuestSignalSummary={title:string;severity:string;status:string;standardLabel?:string|null;responsibleFunction?:string|null;href?:string;category?:string;description?:string};
 export type GuestSignalsPulse={
   ok:true;
   signals:{sourceStatus:"CURRENT"|"UNAVAILABLE";active:number|null;attention:number|null;strongest:null|{title:string;severity:string;status:string;standardLabel?:string|null};items?:GuestSignalSummary[]};
 };
+
+// Control-approved display copy for these exact title/Standard pairs. Keep it behind
+// the existing management boundary, never in the public client bundle or raw evidence.
+function reportedProblem(title:string,standardKey:string|undefined):Pick<GuestSignalSummary,'category'|'description'>{
+  if(standardKey==='guest_activity_value_pricing_transparency'&&title==='Reported poor value and inconsistent activity pricing')return{category:'Activity value',description:'Guest reports overpriced activities and tours, and inconsistent pricing for club outings.'};
+  if(standardKey==='guest_human_welcome'&&title==='Reported poor reception service')return{category:'Reception service',description:'Guest reported poor reception service.'};
+  return{};
+}
 
 /** Overview receives an allowlisted summary, never the raw manual record or source. */
 export function projectGuestSignals(model:ThreeSOverview,manualDetails=false):GuestSignalsPulse['signals']{
@@ -39,7 +47,7 @@ export function projectGuestSignals(model:ThreeSOverview,manualDetails=false):Gu
     if(manual&&!manualDetails)return base;
     const metadata=selected.metrics_json.manual;
     const responsible=metadata&&typeof metadata==='object'&&'responsibleFunction' in metadata&&typeof metadata.responsibleFunction==='string'?metadata.responsibleFunction:standard?.owner_function||null;
-    return {...base,...(manual?{standardLabel:standard?.title.replace(/\b[a-z]/g,c=>c.toUpperCase())||null}:{}),responsibleFunction:responsible,
+    return {...base,...(manual?{standardLabel:standard?.title.replace(/\b[a-z]/g,c=>c.toUpperCase())||null,...reportedProblem(selected.title,standard?.standard_key)}:{}),responsibleFunction:responsible,
       href:manual?'/operations/signals?signal='+encodeURIComponent(selected.id):'/operations/signals#signal-'+encodeURIComponent(selected.id)};
   });
   const first=items[0];
