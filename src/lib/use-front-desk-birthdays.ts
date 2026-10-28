@@ -3,7 +3,8 @@ import {useEffect,useRef,useState} from 'react';
 import {useAccessSession} from '@/components/AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {BIRTHDAY_FRESH_MS,birthdayView,newerBirthday,type BirthdaySnapshot} from '@/domain/front-desk-birthdays';
-import {createGuestIntelligenceSessionReader} from './overview-guest-intelligence-client';
+import {frontDeskDobCoverage,type DobCoverageSnapshot} from '@/domain/front-desk-dob-coverage';
+import {chooseDobCoverage,createGuestIntelligenceSessionReader} from './overview-guest-intelligence-client';
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
 import {clientSecurityIdentity,isAuthorizationFailure} from './client-security-context';
 /** Calendar birthdays advance at CDMX midnight, independently of the 07:00 House day. */
@@ -36,7 +37,7 @@ export function useFrontDeskBirthdays(date:string){
  const allowed=verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'GUEST_VIEW')&&hasPermission(profile,'GUEST_MOMENTS_VIEW');
  const scope=JSON.stringify([clientSecurityIdentity(user,profile),date,allowed]);
  const current=useRef(scope);current.current=scope;
- const [stored,setStored]=useState<{scope:string;snapshot:BirthdaySnapshot|null;attempt:'PENDING'|'SUCCESS'|'FAILED';error:string}>({scope,snapshot:null,attempt:'PENDING',error:''});
+ const [stored,setStored]=useState<{scope:string;snapshot:BirthdaySnapshot|null;coverage?:DobCoverageSnapshot|null;attempt:'PENDING'|'SUCCESS'|'FAILED';error:string}>({scope,snapshot:null,attempt:'PENDING',error:''});
  const [now,setNow]=useState(Date.now);
  useEffect(()=>{
   let active=true,inFlight=false,freshSettled=false,denied=false;
@@ -57,10 +58,13 @@ export function useFrontDeskBirthdays(date:string){
    setStored(p=>{
     if(!valid())return p;
     const previous=p.scope===scope?p.snapshot:null,incoming={...snapshot,retained};
+    const priorCoverage=p.scope===scope?p.coverage:null;
+    const chosenCoverage=snapshot.guestDataCoverage?chooseDobCoverage(priorCoverage?.guestDataCoverage,snapshot.guestDataCoverage):undefined;
+    const coverage:DobCoverageSnapshot={date,guestDataCoverage:chosenCoverage};
     const incomingView=birthdayView(incoming,date,Date.now(),retained?'PENDING':'SUCCESS');
-    if(!incomingView.value&&previous&&birthdayView(previous,date,Date.now(),'SUCCESS').value)return{scope,snapshot:previous,attempt:'FAILED',error:incomingView.message};
+    if(!incomingView.value&&previous&&birthdayView(previous,date,Date.now(),'SUCCESS').value)return{scope,snapshot:previous,coverage,attempt:'FAILED',error:incomingView.message};
     const chosen=newerBirthday(previous,incoming,date);
-    return{scope,snapshot:chosen,attempt:retained?(p.attempt==='FAILED'?'FAILED':'PENDING'):'SUCCESS',error:retained?p.error:''};
+    return{scope,snapshot:chosen,coverage,attempt:retained?(p.attempt==='FAILED'?'FAILED':'PENDING'):'SUCCESS',error:retained?p.error:''};
    });
   };
   void reader.retained<BirthdaySnapshot>().then(row=>{if(!freshSettled)accept(row,true)}).catch(e=>{if(isAuthorizationFailure(e))reject(e)});
@@ -70,14 +74,21 @@ export function useFrontDeskBirthdays(date:string){
   return()=>{active=false;reader.dispose();window.clearInterval(refresh);window.clearInterval(clock)};
  },[scope,date,allowed]);
  const confirmedAt=stored.snapshot?.dobSync?.lastConfirmedAt;
+ const populationAt=stored.coverage?.guestDataCoverage?.dobCoverage?.populationAsOf;
+ useEffect(()=>{
+  const stamp=Date.parse(populationAt??'');if(stored.scope!==scope||!Number.isFinite(stamp))return;
+  const delay=Math.max(0,stamp+BIRTHDAY_FRESH_MS+1-Date.now());
+  if(!delay){setNow(Date.now());return;}
+  const expiry=setTimeout(()=>setNow(Date.now()),delay);return()=>clearTimeout(expiry);
+ },[populationAt,scope,stored.scope]);
  useEffect(()=>{
   const stamp=Date.parse(confirmedAt??'');if(stored.scope!==scope||!Number.isFinite(stamp))return;
   const delay=Math.max(0,stamp+BIRTHDAY_FRESH_MS+1-Date.now());
   if(!delay){setNow(Date.now());return;}
   const expiry=setTimeout(()=>setNow(Date.now()),delay);return()=>clearTimeout(expiry);
  },[confirmedAt,scope,stored.scope]);
- if(!allowed)return{phase:'RESTRICTED' as const,value:null,confirmedAt:null,message:'Birthday information is restricted.',refreshFailed:false};
+ if(!allowed)return{phase:'RESTRICTED' as const,value:null,confirmedAt:null,message:'Birthday information is restricted.',refreshFailed:false,coverage:{phase:'RESTRICTED' as const,value:null,message:'DOB coverage is restricted.'}};
  const row=stored.scope===scope?stored:{snapshot:null,attempt:'PENDING' as const,error:''};
- return{...birthdayView(row.snapshot,date,now,row.attempt,row.error),refreshFailed:row.attempt==='FAILED'};
+ return{...birthdayView(row.snapshot,date,now,row.attempt,row.error),coverage:frontDeskDobCoverage('coverage' in row?row.coverage??null:null,date,now,row.attempt==='FAILED'),refreshFailed:row.attempt==='FAILED'};
 }
 

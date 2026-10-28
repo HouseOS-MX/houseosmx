@@ -68,7 +68,7 @@ type MissingDobGuest={
  dobStatus:"MISSING";
  checkInAudit:CheckInAudit;
 };
-type DobDetailResponse={
+export type DobDetailResponse={
  ok:true;
  date:string;
  asOf:string;
@@ -101,7 +101,7 @@ function CakeSvg({hideCandle=false}:{hideCandle?:boolean}){return <svg aria-hidd
  <path d="M13 58.8h58" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
 </svg>}
 
-function CakeCoverage({percent,available,birthdayToday}:{percent:number;available:boolean;birthdayToday:boolean}){
+export function CakeCoverage({percent,available,birthdayToday}:{percent:number;available:boolean;birthdayToday:boolean}){
  const fill=available?clampPct(percent):0;
  return <div style={{position:"relative",width:72,height:58,color:"var(--ink, #191915)",flex:"0 0 auto"}} aria-hidden="true">
   <div style={{position:"absolute",inset:0,opacity:.16}}><CakeSvg hideCandle={birthdayToday}/></div>
@@ -145,7 +145,7 @@ function planningCopy(data:GuestIntelligenceResponse|null){
  return{timing,partyText,contactText};
 }
 
-function DobDetailDialog({detail,loading,error,onClose,onRefresh}:{detail:DobDetailResponse|null;loading:boolean;error:string|null;onClose:()=>void;onRefresh:()=>void}){
+export function DobDetailDialog({detail,loading,error,onClose,onRefresh,refreshDisabled=false}:{detail:DobDetailResponse|null;loading:boolean;error:string|null;onClose:()=>void;onRefresh:()=>void;refreshDisabled?:boolean}){
  const missing=detail?.missingGuests??[];
  const expected=detail?.coverage.expectedGuests??0,known=detail?.coverage.dobKnown??0,notCaptured=detail?.coverage.dobUnknown??0,unresolved=detail?.unattributedMissingCount??0;
  const percent=expected>0?clampPct(known/expected*100):0;
@@ -153,7 +153,7 @@ function DobDetailDialog({detail,loading,error,onClose,onRefresh}:{detail:DobDet
   <section role="dialog" aria-modal="true" aria-labelledby="dob-gap-title" style={{width:"min(920px,100%)",maxHeight:"82vh",overflow:"auto",background:"var(--paper,#f6f3ed)",color:"var(--ink,#191915)",border:"1px solid var(--line,#c8c3b9)",borderRadius:18,padding:18,boxShadow:"0 18px 60px rgba(0,0,0,.18)"}}>
    <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:16,borderBottom:"1px solid var(--line,#c8c3b9)",paddingBottom:13}}>
     <div><div style={{font:"8px var(--mono)",letterSpacing:".11em",textTransform:"uppercase",opacity:.6}}>GUEST DATA · CLOUDBEDS · IN HOUSE</div><h2 id="dob-gap-title" style={{fontSize:25,letterSpacing:"-.035em",margin:"5px 0 3px"}}>DOB data gaps</h2><p style={{fontSize:10,margin:0,opacity:.65}}>Current in-house guests only · click-through from the DOB cake</p></div>
-    <div><button type="button" onClick={onRefresh} disabled={loading}>Refresh DOB details</button><button type="button" onClick={onClose} aria-label="Close DOB data gaps" style={{border:"1px solid var(--line,#c8c3b9)",background:"transparent",borderRadius:999,width:38,height:38,cursor:"pointer",fontSize:18,color:"inherit"}}>×</button></div>
+    <div><button type="button" onClick={onRefresh} disabled={loading||refreshDisabled}>Refresh DOB details</button><button type="button" onClick={onClose} aria-label="Close DOB data gaps" style={{border:"1px solid var(--line,#c8c3b9)",background:"transparent",borderRadius:999,width:38,height:38,cursor:"pointer",fontSize:18,color:"inherit"}}>×</button></div>
    </div>
    {loading?<div style={{padding:"28px 4px",font:"10px var(--mono)",textTransform:"uppercase"}}>Reading current Cloudbeds guest profiles…</div>:error?<div style={{padding:"22px 0",color:"var(--red,#b83a32)",fontSize:11}}>{error}</div>:detail?<>
     {detail.governedRequirement&&<div style={{borderLeft:"3px solid var(--orange,#f15d36)",padding:"8px 10px",marginTop:12,fontSize:9,background:"rgba(241,93,54,.06)"}}><b>Governed by DOB capture at check-in v{detail.governedRequirement.standardVersion} · {detail.governedRequirement.auditResult}</b><br/>Front Desk · {detail.governedRequirement.status} · {detail.governedRequirement.missing} missing</div>}
