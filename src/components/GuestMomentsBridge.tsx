@@ -48,7 +48,7 @@ function ActiveGuestMomentsBridge({pathname,calendarDate}:{pathname:string;calen
  const actionable=Boolean(confirmed)&&source.phase!=='EXPIRED'&&sync.status==='SYNCED';
  useEffect(()=>{if(!actionable)setDialog(null)},[actionable,calendarDate]);
  const hasHistory=Object.values(momentsState).some(record=>Boolean(record.completion));
- const sourceMoments=useMemo(()=>{
+ const sourceMoments=useMemo<BirthdayGuest[]>(()=>{
   const current=(data?.upcomingBirthdays??[]).filter(guest=>guest.birthdayInDays!==null&&guest.birthdayInDays>=0&&guest.birthdayInDays<=3).sort((a,b)=>(a.birthdayInDays??99)-(b.birthdayInDays??99)||a.guestName.localeCompare(b.guestName));
   const keys=new Set(current.map(keyFor));
   // Existing saved records remain reachable for privacy withdrawal when source delivery is unavailable.
