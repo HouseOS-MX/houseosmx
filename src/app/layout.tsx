@@ -38,6 +38,7 @@ import { BarReportItemsBridge } from "@/components/BarReportItemsBridge";
 import { BarAlcoholDashboardBridge } from "@/components/BarAlcoholDashboardBridge";
 import { BarHourlyMixDashboardBridge } from "@/components/BarHourlyMixDashboardBridge";
 import { BirthdayCoverageBridge } from "@/components/BirthdayCoverageBridge";
+import {FrontDeskBirthdaySource} from "@/components/FrontDeskBirthdaySource";
 import { GuestMomentsBridge } from "@/components/GuestMomentsBridge";
 import { NationalityUnknownBridge } from "@/components/NationalityUnknownBridge";
 import { DailyHouseBriefBridge } from "@/components/DailyHouseBriefBridge";
@@ -56,5 +57,5 @@ import {TruthMigration} from "@/components/TruthMigration";
 import {StaffOverviewRoute} from "@/components/StaffOverviewRoute";
 
 export const metadata: Metadata = { title:"House OS", description:"Configurable hospitality operating system" };
-export default function RootLayout({children}:{children:React.ReactNode}){return <html lang="en"><body><AccessGate><StaffOverviewRoute standard={<HouseRuntimeProvider><TruthMigration/><OperatingModeBadge/><OperatingDayRolloverBridge/><ToolsRuntimeProvider><AuthenticatedRoleBridge/><OperatingSpineBridge/><SharedInfrastructureBridge/><FrontDeskAutomationBridge/><Shell><RouteAccessBoundary>{children}</RouteAccessBoundary></Shell><AtlasPanel/><HousekeepingCoverageBridge/><TurnoverProgressBridge/><TurnoverPlanningBridge/><BarReportItemsBridge/><BarAlcoholDashboardBridge/><BarHourlyMixDashboardBridge/><BirthdayCoverageBridge/><GuestMomentsBridge/><NationalityUnknownBridge/><DailyHouseBriefBridge/><TomorrowLookAheadBridge/><FinancialHealthBridge/><Wave2Bridge/><Wave3Bridge/><MobileNavigation/></ToolsRuntimeProvider></HouseRuntimeProvider>}>{children}</StaffOverviewRoute></AccessGate></body></html>}
+export default function RootLayout({children}:{children:React.ReactNode}){return <html lang="en"><body><AccessGate><StaffOverviewRoute standard={<HouseRuntimeProvider><TruthMigration/><OperatingModeBadge/><OperatingDayRolloverBridge/><ToolsRuntimeProvider><FrontDeskBirthdaySource><AuthenticatedRoleBridge/><OperatingSpineBridge/><SharedInfrastructureBridge/><FrontDeskAutomationBridge/><Shell><RouteAccessBoundary>{children}</RouteAccessBoundary></Shell><AtlasPanel/><HousekeepingCoverageBridge/><TurnoverProgressBridge/><TurnoverPlanningBridge/><BarReportItemsBridge/><BarAlcoholDashboardBridge/><BarHourlyMixDashboardBridge/><BirthdayCoverageBridge/><GuestMomentsBridge/><NationalityUnknownBridge/><DailyHouseBriefBridge/><TomorrowLookAheadBridge/><FinancialHealthBridge/><Wave2Bridge/><Wave3Bridge/><MobileNavigation/></FrontDeskBirthdaySource></ToolsRuntimeProvider></HouseRuntimeProvider>}>{children}</StaffOverviewRoute></AccessGate></body></html>}
 

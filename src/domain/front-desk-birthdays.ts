@@ -1,7 +1,9 @@
 import type {CloudbedsGuestIntelligence} from '@/server/cloudbeds-guest-intelligence';
 import type {GuestDataCoverage} from '@/server/guest-data-completeness-control';
+import type {BirthdayPartyContext} from '@/server/cloudbeds-travel-party';
 export const BIRTHDAY_FRESH_MS=600_000;
-export type BirthdaySnapshot=Pick<CloudbedsGuestIntelligence,'ok'|'date'|'birthdays'|'upcomingBirthdays'|'birthdayHorizonDays'> & {
+export type BirthdaySnapshot=Pick<CloudbedsGuestIntelligence,'ok'|'date'|'birthdays'|'upcomingBirthdays'|'birthdayHorizonDays'> & Partial<Pick<CloudbedsGuestIntelligence,'guests'|'birthdayHorizonEnd'>> & {
+ birthdayPlanning?:Record<string,BirthdayPartyContext>;
  retained?:boolean;
  dobSync?:{status:'COMPLETE'|'PARTIAL'|'FAILED';lastConfirmedAt:string|null;quality?:{birthdays:{status:string;populationComplete:boolean;unresolved:number}}};
  guestDataCoverage?:Partial<GuestDataCoverage>;

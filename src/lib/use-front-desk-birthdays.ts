@@ -32,9 +32,9 @@ export function useBirthdayCalendarDate(){
  },[]);
  return date;
 }
-export function useFrontDeskBirthdays(date:string){
+export function useFrontDeskBirthdays(date:string,enabled=true){
  const {user,profile,verification}=useAccessSession();
- const allowed=verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'GUEST_VIEW')&&hasPermission(profile,'GUEST_MOMENTS_VIEW');
+ const allowed=enabled&&verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'GUEST_VIEW')&&hasPermission(profile,'GUEST_MOMENTS_VIEW');
  const scope=JSON.stringify([clientSecurityIdentity(user,profile),date,allowed]);
  const current=useRef(scope);current.current=scope;
  const [stored,setStored]=useState<{scope:string;snapshot:BirthdaySnapshot|null;coverage?:DobCoverageSnapshot|null;attempt:'PENDING'|'SUCCESS'|'FAILED';error:string}>({scope,snapshot:null,attempt:'PENDING',error:''});

@@ -7,7 +7,8 @@ import NoShowSourceContext from "@/components/NoShowSourceContext";
 import {TomorrowLookAhead} from "@/components/TomorrowLookAheadBridge";
 import {TodayContextPanel,HouseProgrammingPanel,type TodayForecast} from "@/components/HouseTodayPanels";
 import {BirthdayPlanningPanel} from './BirthdayPlanningBridge';
-import {useBirthdayCalendarDate,useFrontDeskBirthdays} from '@/lib/use-front-desk-birthdays';
+import {useBirthdayCalendarDate} from '@/lib/use-front-desk-birthdays';
+import {useFrontDeskBirthdaySource} from './FrontDeskBirthdaySource';
 import {FrontDeskDobCoverage} from './FrontDeskDobCoverage';
 import {FrontDeskGuestExperience} from './FrontDeskGuestExperience';
 import {HouseCoverage} from "@/components/HouseCoverage";
@@ -55,7 +56,7 @@ export default function FrontDeskCommand311(){
  const {state:tools}=useToolsRuntime();
  const [queue,setQueue]=useState<CloudbedsWorkQueue|null>(null);
  const birthdayDate=useBirthdayCalendarDate();
- const birthdaySource=useFrontDeskBirthdays(birthdayDate);
+ const birthdaySource=useFrontDeskBirthdaySource(birthdayDate);
  const guestIntel=birthdaySource.value;
  const [pms,setPms]=useState<CloudbedsTodaySnapshot|null>(null);
  const [briefDate,setBriefDate]=useState<string|null>(null);
