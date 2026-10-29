@@ -22,7 +22,7 @@ let view:ReactTestRenderer|undefined;
 beforeEach(()=>{mock.id='synthetic-owner';mock.role='Owner';mock.verification='AUTHENTICATED';mock.permissions='ALL';mock.properties=['8335835769864192'];mock.date='2026-10-28';vi.useFakeTimers();vi.setSystemTime(at);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('window',{setInterval,clearInterval,addEventListener:vi.fn(),removeEventListener:vi.fn()});vi.stubGlobal('document',{body:{}})});
 afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.restoreAllMocks();vi.useRealTimers();vi.unstubAllGlobals()});
 const html=()=>JSON.stringify(view?.toJSON());
-const mount=async(props:{source:ReturnType<typeof useFrontDeskBirthdays>;calendarDate:string}={source:source(),calendarDate:mock.date})=>{await act(async()=>{view=create(<FrontDeskDobCoverage {...props}/>)});};
+const mount=async(props:React.ComponentProps<typeof FrontDeskDobCoverage>={source:source(),calendarDate:mock.date})=>{await act(async()=>{view=create(<FrontDeskDobCoverage {...props}/>)});};
 const click=async()=>act(async()=>view!.root.findByProps({'aria-label':'Open in-house guests missing date of birth'}).props.onClick());
 const detail=(c=projection())=>({ok:true,date:mock.date,asOf:new Date(at).toISOString(),coverage:{...c,dobCoverage:c},missingGuests:[{guestName:'Synthetic Missing',guestID:'SYN-MISSING',reservationID:'SYN-R',dobStatus:'MISSING',checkIn:'2026-10-27',checkOut:'2026-10-30',checkInAudit:{attribution:'HISTORY_NOT_CAPTURED'}}],identifiedMissingCount:1,unattributedMissingCount:c.dobUnresolved,tracking:{status:'UNAVAILABLE',detail:'Synthetic tracking unavailable'},governedRequirement:null});
 
