@@ -115,6 +115,6 @@ it.each(['nationality','DOB','full source'])('rejects regressing %s evidence whi
 it('preserves independent country and birthday clocks when only one source advances',async()=>{
  const {guestSummary,newerGuestSummary}=await import('@/lib/use-guest-intelligence');
  const current=guestSummary(full() as any),incoming=guestSummary({...full(),nationalityConfirmedAt:early,dobSync:{lastConfirmedAt:'2026-10-23T17:00:00Z',status:'PARTIAL'},upcomingBirthdays:[{guestID:'isolated-birthday'}]} as any);
- const next=newerGuestSummary(current,incoming);expect(next.country?.confirmedAt).toBe(late);expect(next.birthday?.confirmedAt).toBe('2026-10-23T17:00:00Z');expect(next.birthday?.count).toBe(1);expect(next.birthday?.status).toBe('PARTIAL');
+ const next=newerGuestSummary(current,incoming);expect(next.country?.confirmedAt).toBe(late);expect(next.birthday?.confirmedAt).toBe('2026-10-23T17:00:00Z');expect(next.birthday?.count).toBeNull();expect(next.birthday?.phase).toBe('INCOMPLETE');expect(next.birthday?.status).toBe('PARTIAL');
 });
 

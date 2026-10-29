@@ -77,7 +77,7 @@ describe("Cloudbeds DOB and birthday continuity",()=>{
  it("uses a ten-minute source cadence while leaving operational polling at sixty seconds",()=>{
   expect(DOB_REFRESH_MS).toBe(600000);
   const source=readFileSync(resolve(process.cwd(),"src/app/operations/overview/page.tsx"),"utf8");
-  expect(source).toContain("window.setInterval(()=>void load(),OVERVIEW_DOB_REFRESH_MS)");
+  expect(source).toContain("next=nextBirthdayRefreshDelay(body)");expect(source).toContain("setTimeout(()=>void load(),next)");
   expect(readFileSync(resolve(process.cwd(),"src/components/OverviewOperationalSurface.tsx"),"utf8")).toContain("refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS");
  });
 });

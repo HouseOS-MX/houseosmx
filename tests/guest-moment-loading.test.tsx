@@ -1,0 +1,40 @@
+import React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {useGuestMomentSource} from '@/lib/use-guest-moment-source';
+import {useGuestMoments} from '@/lib/use-guest-moments';
+import type {BirthdaySnapshot} from '@/domain/front-desk-birthdays';
+
+const shared=vi.hoisted(()=>({value:null as unknown}));
+vi.mock('@/components/FrontDeskBirthdaySource',()=>({useFrontDeskBirthdaySource:()=>shared.value}));
+const date='2026-10-28',at=Date.parse(date+'T18:00:00Z');
+const guest={reservationID:'SYN-R',guestID:'SYN-G',guestName:'Synthetic Guest',checkIn:date,checkOut:'2026-10-30',status:'checked_in',birthdayDate:date,birthdayInDays:0,birthDate:'2000-10-28'};
+const row=():BirthdaySnapshot=>({ok:true,date,birthdays:[guest] as never,upcomingBirthdays:[guest] as never,guests:[guest] as never,birthdayHorizonDays:7,dobSync:{status:'COMPLETE',lastConfirmedAt:new Date(at).toISOString()},guestDataCoverage:{birthdayAlertsComplete:true,populationComplete:true}});
+const view=(value:BirthdaySnapshot|null,phase='CURRENT')=>({value,phase,message:phase,confirmedAt:value?.dobSync?.lastConfirmedAt??null,refreshFailed:false});
+let renderer:ReactTestRenderer|undefined,result:ReturnType<typeof useGuestMomentSource>,canonical:ReturnType<typeof useGuestMoments>;
+function Probe({path='/app',allowed=true,day=date}:{path?:string;allowed?:boolean;day?:string}){result=useGuestMomentSource(path,day,allowed);return <span>{result.phase}:{result.data?.upcomingBirthdays.length??'unknown'}</span>}
+function Canonical({enabled=true}:{enabled?:boolean}){canonical=useGuestMoments(enabled);return <span>{canonical.sync.status}</span>}
+const mount=async(element=<Probe/>)=>{await act(async()=>{renderer=create(element)})};
+const deferred=()=>{let resolve!:(r:Response)=>void;const promise=new Promise<Response>(r=>{resolve=r});return {promise,resolve}};
+beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(at);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('window',{setInterval,clearInterval});shared.value=view(row());});
+afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks()});
+
+describe('Guest Moments source waterfall',()=>{
+ it('renders qualified shared evidence without waiting for the optional Brief or repeating the full read',async()=>{const brief=deferred(),fetch=vi.fn((_url:string,_init?:RequestInit)=>brief.promise);vi.stubGlobal('fetch',fetch);await mount();expect(result.data?.upcomingBirthdays).toHaveLength(1);expect(fetch).toHaveBeenCalledTimes(1);expect(fetch.mock.calls[0][0]).toContain('/daily-brief?date=2026-10-28');expect(result.phase).toBe('CURRENT')});
+ it('joins party enrichment later without replacing current explicit DOB evidence',async()=>{const brief=deferred();vi.stubGlobal('fetch',vi.fn((_url:string,_init?:RequestInit)=>brief.promise));await mount();expect(result.data?.birthdayPlanning).toEqual({});await act(async()=>brief.resolve(Response.json({ok:true,snapshot:{date,data:{guests:{upcomingBirthdays:[],birthdayPlanning:{'SYN-R:SYN-G':{reservationID:'SYN-R',partySize:2,travelParty:'PAIR',companionCount:1,companions:[],formalGroupBooking:false,source:'CLOUDBEDS_RESERVATION'}}}}}})));expect(result.data?.upcomingBirthdays).toHaveLength(1);expect(result.data?.birthdayPlanning?.['SYN-R:SYN-G'].travelParty).toBe('PAIR')});
+ it.each(['reject','503','wrong-date'])('does not discard valid facts after optional Brief %s',async kind=>{vi.stubGlobal('fetch',vi.fn(()=>kind==='reject'?Promise.reject(Error('offline')):Promise.resolve(Response.json(kind==='503'?{ok:false}:{ok:true,snapshot:{date:'2026-10-27',data:{guests:{upcomingBirthdays:[]}}}},{status:kind==='503'?503:200}))));await mount();expect(result.data?.upcomingBirthdays).toHaveLength(1)});
+ it('shows pending and unavailable source states without claiming a confirmed zero',async()=>{vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:false},{status:503})));shared.value=view(null,'LOADING');await mount();expect(result).toMatchObject({phase:'LOADING',data:null});shared.value=view(null,'UNAVAILABLE');await act(async()=>renderer!.update(<Probe/>));expect(result).toMatchObject({phase:'UNAVAILABLE',data:null})});
+ it('retains qualified incomplete and last-confirmed labels',async()=>{vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:false},{status:503})));for(const phase of ['INCOMPLETE','LAST_CONFIRMED']){shared.value=view(row(),phase);if(!renderer)await mount();else await act(async()=>renderer!.update(<Probe/>));expect(result.phase).toBe(phase);expect(result.data?.upcomingBirthdays).toHaveLength(1)}});
+ it('does not launch a new full read on a valid same-lifetime Front Desk to Bar transition',async()=>{const fetch=vi.fn(async(_url:string,_init?:RequestInit)=>Response.json({ok:false},{status:503}));vi.stubGlobal('fetch',fetch);await mount();await act(async()=>renderer!.update(<Probe path="/operations/bar"/>));expect(result.data?.upcomingBirthdays).toHaveLength(1);expect(fetch.mock.calls.every(([url])=>String(url).includes('/daily-brief'))).toBe(true)});
+ it('cannot use a retained source after access is paused or revoked',async()=>{vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:false},{status:503})));await mount();await act(async()=>renderer!.update(<Probe allowed={false}/>));expect(result).toMatchObject({phase:'RESTRICTED',data:null})});
+ it('aborts and ignores optional responses from the previous identity/date lifetime',async()=>{const old=deferred(),fetch=vi.fn((_url:string,_init?:RequestInit)=>old.promise);vi.stubGlobal('fetch',fetch);await mount(<Probe key="one"/>);const signal=fetch.mock.calls[0][1]!.signal!;shared.value=view(null,'LOADING');await act(async()=>renderer!.update(<Probe key="two" day="2026-10-29"/>));expect(signal.aborted).toBe(true);await act(async()=>old.resolve(Response.json({ok:true,snapshot:{date,data:{guests:{upcomingBirthdays:[guest]}}}})));expect(result.data).toBeNull()});
+ it('retains expired positive obligations for display without claiming current authority',async()=>{vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:false},{status:503})));shared.value={...view(null,'EXPIRED'),lastConfirmed:row()};await mount();expect(result.data?.upcomingBirthdays).toHaveLength(1);expect(result.current).toBeNull();expect(result.phase).toBe('EXPIRED')});
+ it('does not restore birthday identities from a Brief when current source is unavailable',async()=>{shared.value=view(null,'UNAVAILABLE');vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:true,snapshot:{date,data:{guests:{upcomingBirthdays:[guest]}}}})));await mount();expect(result.data).toBeNull()});
+
+});
+
+describe('canonical reconciliation readiness',()=>{
+ it('preserves governed GET and marks a warning response stale rather than SYNCED',async()=>{const fetch=vi.fn(async(_url:string,_init?:RequestInit)=>Response.json({ok:true,state:{},warning:'Governed source unavailable'}));vi.stubGlobal('fetch',fetch);await mount(<Canonical/>);expect(canonical.sync.status).toBe('STALE');expect(fetch.mock.calls[0][0]).toBe('/api/guest-moments');await expect(canonical.refresh()).rejects.toThrow('reconciliation')});
+ it('rejects an older response rather than erasing newer canonical results',async()=>{const old=deferred();let n=0;vi.stubGlobal('fetch',vi.fn(()=>++n===1?old.promise:Promise.resolve(Response.json({ok:true,state:{}}))));await mount(<Canonical/>);await act(async()=>{await canonical.refresh()});await act(async()=>old.resolve(Response.json({ok:true,state:{},warning:'old'})));expect(canonical.sync.status).toBe('SYNCED')});
+ it('prevents a previous access lifetime from repopulating state',async()=>{const old=deferred();vi.stubGlobal('fetch',vi.fn((_url:string,_init?:RequestInit)=>old.promise));await mount(<Canonical/>);await act(async()=>renderer!.update(<Canonical enabled={false}/>));await act(async()=>old.resolve(Response.json({ok:true,state:{}})));expect(canonical.state).toEqual({});expect(canonical.sync.status).toBe('STALE')});
+});

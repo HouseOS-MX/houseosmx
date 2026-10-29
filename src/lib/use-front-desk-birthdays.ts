@@ -34,9 +34,9 @@ export function useBirthdayCalendarDate(){
  },[]);
  return date;
 }
-export function useFrontDeskBirthdays(date:string){
+export function useFrontDeskBirthdays(date:string,enabled=true){
  const {user,profile,verification}=useAccessSession();
- const allowed=verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'GUEST_VIEW');
+ const allowed=enabled&&verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'GUEST_VIEW');
  const birthdayAllowed=allowed&&hasPermission(profile!,'GUEST_MOMENTS_VIEW');
  const scope=JSON.stringify([clientSecurityIdentity(user,profile),date,allowed]);
  const current=useRef(scope);current.current=scope;
@@ -44,8 +44,8 @@ export function useFrontDeskBirthdays(date:string){
  const [now,setNow]=useState(Date.now);
  const [countryStored,setCountryStored]=useState<{scope:string;snapshot:FrontDeskCountrySnapshot|null;failed:boolean}>({scope,snapshot:null,failed:false});
  useEffect(()=>{
-  let active=true,inFlight=false,freshSettled=false,denied=false;
-  const reader=createGuestIntelligenceSessionReader(),valid=()=>active&&!denied&&current.current===scope;
+  let active=true,inFlight=false,retainedPending=false,denied=false;
+  const reader=createGuestIntelligenceSessionReader(scope),valid=()=>active&&!denied&&current.current===scope;
   setStored({scope,snapshot:null,attempt:'PENDING',error:allowed?'':'Birthday information is restricted.'});
   setCountryStored({scope,snapshot:null,failed:false});
   if(!allowed)return()=>reader.dispose();
@@ -76,18 +76,24 @@ export function useFrontDeskBirthdays(date:string){
     const incomingView=birthdayView(incoming,date,Date.now(),retained?'PENDING':'SUCCESS');
     if(!incomingView.value&&previous&&birthdayView(previous,date,Date.now(),'SUCCESS').value)return{scope,snapshot:previous,coverage,attempt:'FAILED',error:incomingView.message};
     const chosen=newerBirthday(previous,incoming,date);
-    return{scope,snapshot:chosen,coverage,attempt:retained?(p.attempt==='FAILED'?'FAILED':'PENDING'):'SUCCESS',error:retained?p.error:''};
+    const newer=Date.parse(incoming.dobSync?.lastConfirmedAt??'')>Date.parse(previous?.dobSync?.lastConfirmedAt??'');
+    return{scope,snapshot:chosen,coverage,attempt:retained?(newer?'PENDING':p.attempt==='FAILED'?'FAILED':p.attempt==='SUCCESS'?'SUCCESS':'PENDING'):'SUCCESS',error:retained&&!newer?p.error:''};
    });
   };
   type GuestSnapshot=BirthdaySnapshot&Partial<FrontDeskCountrySnapshot>;
-  void reader.retained<GuestSnapshot>().then(row=>{acceptCountries(row,true);if(!freshSettled)accept(row,true)}).catch(e=>{if(isAuthorizationFailure(e))reject(e)});
-  const load=async()=>{if(inFlight||!valid())return;inFlight=true;try{const row=await reader.full<GuestSnapshot>();if(valid()){acceptCountries(row,false);freshSettled=Boolean(birthdayView(row,date,Date.now(),'SUCCESS').value);accept(row,false)}}catch(e){if(valid())reject(e)}finally{inFlight=false}};
   const confirmed=(event:Event)=>{const detail=(event as CustomEvent<Pick<CountryContextGaps,'report'|'context'>>).detail;if(detail?.report.metadata.property.id==='8335835769864192'&&detail.report.metadata.operatingDate===date)acceptCountries({ok:true,date,nationalityConfirmedAt:detail.report.metadata.sourceConfirmedAt,guestCountriesRepresented:detail.context},false)};
   window.addEventListener?.(COUNTRY_CONTEXT_CONFIRMED,confirmed);
-  void load();
-  const refresh=window.setInterval(()=>void load(),60_000),clock=window.setInterval(()=>setNow(Date.now()),30_000);
+  // Aggregate access never starts the birthday/provider reader or a new polling timer.
+  if(!birthdayAllowed){
+   void reader.countries<GuestSnapshot>().then(row=>acceptCountries(row,true)).catch(reject);
+   return()=>{active=false;reader.dispose();window.removeEventListener?.(COUNTRY_CONTEXT_CONFIRMED,confirmed)};
+  }
+  const retained=async()=>{if(retainedPending||!valid())return;retainedPending=true;try{const row=await reader.retained<GuestSnapshot>();acceptCountries(row,true);accept(row,true)}catch(e){if(isAuthorizationFailure(e))reject(e)}finally{retainedPending=false}};
+  const load=async()=>{if(inFlight||!valid())return;inFlight=true;try{const row=await reader.full<GuestSnapshot>();acceptCountries(row,false);accept(row,false)}catch(e){if(valid())reject(e)}finally{inFlight=false}};
+  const refreshBoth=()=>{void retained();void load()};refreshBoth();
+  const refresh=window.setInterval(refreshBoth,60_000),clock=window.setInterval(()=>setNow(Date.now()),30_000);
   return()=>{active=false;reader.dispose();window.removeEventListener?.(COUNTRY_CONTEXT_CONFIRMED,confirmed);window.clearInterval(refresh);window.clearInterval(clock)};
- },[scope,date,allowed]);
+ },[scope,date,allowed,birthdayAllowed]);
  const confirmedAt=stored.snapshot?.dobSync?.lastConfirmedAt;
  const countryAt=countryStored.snapshot?.nationalityConfirmedAt;
  useEffect(()=>{
@@ -109,7 +115,7 @@ export function useFrontDeskBirthdays(date:string){
   const expiry=setTimeout(()=>setNow(Date.now()),delay);return()=>clearTimeout(expiry);
  },[confirmedAt,scope,stored.scope]);
  const countries=allowed?frontDeskCountries(countryStored.scope===scope?countryStored.snapshot:null,date,now,countryStored.scope===scope&&countryStored.failed):{state:'RESTRICTED' as const,data:null,asOf:null,source:'Canonical represented-country aggregates',date};
- if(!birthdayAllowed)return{countries,phase:'RESTRICTED' as const,value:null,confirmedAt:null,message:'Birthday information is restricted.',refreshFailed:false,coverage:{phase:'RESTRICTED' as const,value:null,message:'DOB coverage is restricted.'}};
+ if(!birthdayAllowed)return{countries,phase:'RESTRICTED' as const,value:null,lastConfirmed:null,confirmedAt:null,message:'Birthday information is restricted.',refreshFailed:false,coverage:{phase:'RESTRICTED' as const,value:null,message:'DOB coverage is restricted.'}};
  const row=stored.scope===scope?stored:{snapshot:null,attempt:'PENDING' as const,error:''};
  return{countries,...birthdayView(row.snapshot,date,now,row.attempt,row.error),coverage:frontDeskDobCoverage('coverage' in row?row.coverage??null:null,date,now,row.attempt==='FAILED'),refreshFailed:row.attempt==='FAILED'};
 }
