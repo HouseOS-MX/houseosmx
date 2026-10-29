@@ -49,7 +49,7 @@ describe("Overview truth semantics",()=>{
 
   it("keeps a zero signal count explicitly separate from overall health",()=>{
     const source=readFileSync(resolve(process.cwd(),"src/components/HouseControlInstrument.tsx"),"utf8");
-    expect(source).toContain("recorded signal");
+    expect(source).toContain("recorded operating signals");
     expect(source).toContain("not a health score");
   });
 

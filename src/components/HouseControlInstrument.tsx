@@ -3,11 +3,13 @@
 import {useEffect,useRef,useState} from "react";
 import {measureHouseControl,type HouseControlInput} from "@/domain/house-control";
 import {controlWaveGeometry} from "./house-control-wave";
+import type {StaffSourceState} from "@/domain/staff-overview";
 import styles from "./HouseControlInstrument.module.css";
 
 type Props=HouseControlInput&{
   tone:"CLEAR"|"WATCH"|"CRITICAL"|"INCOMPLETE";
   signalCount:number;
+  sourceState?:StaffSourceState;
 };
 const ringTone=(tone:Props["tone"])=>tone==="CRITICAL"?styles.ringCritical:tone==="WATCH"?styles.ringWatch:tone==="CLEAR"?styles.ringClear:styles.ringUnknown;
 
@@ -16,7 +18,6 @@ export function HouseControlInstrument(props:Props){
   const viewport=useRef<HTMLDivElement>(null),trace=useRef<SVGPathElement>(null),elapsed=useRef(0);
   const measurement=measureHouseControl(props),geometry=controlWaveGeometry(width,0);
   const scoreText=measurement.score===null?"--":String(measurement.score);
-  const title=measurement.checks.map(check=>`${check.label}: ${check.level} · ${check.detail}`).join("\n");
   useEffect(()=>{
     if(typeof window==='undefined')return;
     const media=window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -36,8 +37,7 @@ export function HouseControlInstrument(props:Props){
     const tick=()=>{const now=performance.now();if(!document.hidden)elapsed.current+=Math.min(64,now-last);last=now;paint();timer=setTimeout(tick,1000/30)};
     timer=setTimeout(tick,1000/30);return()=>clearTimeout(timer);
   },[width,paused,reduced]);
-  return <div ref={viewport} className={`${styles.instrument} ${ringTone(props.tone)}`} title={title} data-control-instrument data-wave-paused={paused||reduced} aria-label={`House controls ${scoreText}${measurement.score===null?"":" percent"}. ${props.signalCount} recorded operating signals. This control subset is not the overall House condition.`}>
-    <span className={styles.tone}>HOUSE CONTROLS · {props.tone}</span>
+  return <div ref={viewport} className={`${styles.instrument} ${ringTone(props.tone)}`} data-control-instrument data-wave-paused={paused||reduced} aria-label={`House controls ${scoreText}${measurement.score===null?"":" percent"}. Control subset.`}>
     <svg className={styles.scope} viewBox={`0 0 ${width} ${geometry.height}`} aria-hidden="true">
       <circle className={styles.ringTrack} cx={geometry.cx} cy={geometry.cy} r={geometry.radius}/>
       <circle className={styles.ring} cx={geometry.cx} cy={geometry.cy} r={geometry.radius} pathLength="100" strokeDasharray={`${measurement.score??0} 100`} transform={`rotate(-90 ${geometry.cx} ${geometry.cy})`}/>
@@ -45,7 +45,16 @@ export function HouseControlInstrument(props:Props){
       <text className={styles.scoreUnit} x={geometry.cx} y={geometry.cy+25}>CONTROL SUBSET</text>
       <path ref={trace} className={styles.trace} d={geometry.path} data-control-wave/>
     </svg>
-    <div className={styles.readout}><span>{measurement.satisfied}/{measurement.total} controls clear · {props.signalCount} recorded signal{props.signalCount===1?"":"s"}</span><button className={styles.pause} type="button" aria-pressed={paused} disabled={reduced} onClick={()=>setPaused(value=>!value)}>{reduced?'Reduced motion':paused?'Play wave':'Pause wave'}</button></div>
-    <span className={styles.qualification}>Control subset · not the overall condition · not a health score</span>
+    <div className={styles.readout}><span>{measurement.score===null?"Controls unavailable":`${measurement.satisfied}/${measurement.total} controls clear`} · {(props.sourceState??"INCOMPLETE").replaceAll("_"," ")}</span><button className={styles.pause} type="button" aria-pressed={paused} disabled={reduced} onClick={()=>setPaused(value=>!value)}>{reduced?'Reduced motion':paused?'Play wave':'Pause wave'}</button></div>
   </div>;
+}
+
+/** The same permitted control facts, disclosed without another source read. */
+export function HouseControlDetails(props:Props){
+ const measurement=measureHouseControl(props);
+ return <div data-house-control-facts>
+  <p>{props.signalCount} recorded operating signals · not a health score. This control subset is not the overall House condition.</p>
+  <p>{measurement.satisfied}/{measurement.total} controls clear · control state {props.tone}.</p>
+  <ul>{measurement.checks.map(check=><li key={check.label}><b>{check.label}: {check.level}</b> · {check.detail}</li>)}</ul>
+ </div>;
 }

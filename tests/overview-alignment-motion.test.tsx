@@ -1,7 +1,7 @@
 import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
-import {HouseControlInstrument} from '@/components/HouseControlInstrument';
+import {HouseControlInstrument,HouseControlDetails} from '@/components/HouseControlInstrument';
 import {CakeCoverage} from '@/components/BirthdayCoverageBridge';
 import cakeStyles from '@/components/BirthdayCoverageBridge.module.css';
 
@@ -11,9 +11,9 @@ beforeEach(()=>vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true));
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals()});
 describe('Overview motion preserves operating truth',()=>{
  it('pauses and resumes the INCOMPLETE wave without changing its score, status or signal count',async()=>{
-  await act(async()=>{view=create(<HouseControlInstrument {...controls} tone="INCOMPLETE" signalCount={13}/>)});
+  await act(async()=>{view=create(<><HouseControlInstrument {...controls} tone="INCOMPLETE" signalCount={13}/><details><summary>Details</summary><HouseControlDetails {...controls} tone="INCOMPLETE" signalCount={13}/></details></>)});
   const snapshot=JSON.stringify(view!.toJSON());
-  expect(snapshot).toContain('INCOMPLETE');expect(snapshot).toContain('60 percent');expect(snapshot).toContain('13 recorded operating signals');
+  expect(snapshot).toContain('INCOMPLETE');expect(snapshot).toContain('60 percent');expect(view!.root.findAllByType('p').map(node=>node.children.join('')).join(' ')).toContain('13 recorded operating signals');
   const button=()=>view!.root.findByType('button');
   expect(button().props['aria-pressed']).toBe(false);expect(button().children.join('')).toBe('Pause wave');
   await act(async()=>button().props.onClick());
