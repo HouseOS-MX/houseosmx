@@ -2,9 +2,9 @@
 const beat = [[0,0],[.1,0],[.13,.1],[.17,0],[.28,0],[.315,-.16],[.34,1],[.375,-.38],[.415,0],[.5,0],[.57,.22],[.64,0],[1,0]];
 
 export function controlWaveGeometry(width:number, elapsed:number){
-  const compact=width<430, height=compact?160:220, radius=compact?50:76;
+  const compact=width<430, height=136, radius=compact?50:58;
   const cx=radius+8, cy=height/2, start=cx+radius, flat=14;
-  const wavelength=compact?116:190, travel=elapsed*(compact?.08:.1), amplitude=compact?35:46;
+  const wavelength=compact?116:190, travel=elapsed*(compact?.08:.1), amplitude=compact?30:34;
   let path=`M${start},${cy} L${start+flat},${cy}`;
   for(let x=start+flat+2;x<=width-4;x+=2){
     const distance=x-start-flat;

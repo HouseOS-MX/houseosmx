@@ -14,3 +14,9 @@
 .heroCopy>small{font-size:11px;line-height:1.5;text-transform:none;overflow-wrap:anywhere}
 .heroCopy>.heroDate{font-size:12px;line-height:1.5;text-align:left;margin:4px 0 6px}
 @media(max-width:520px){.heroPulses{grid-template-columns:repeat(2,minmax(0,1fr))}.heroPulse{flex-direction:column}.heroCopy>b{font-size:18px}}
+
+/* Compact shared metrics; readable dates span their own metric, never a date column. */
+.heroPulses{gap:8px;margin-top:6px}.heroPulse{display:grid;grid-template-columns:62px minmax(0,1fr);gap:2px 8px;padding:6px 0;align-items:start}
+.heroRing{grid-column:1;grid-row:1 / span 2}.heroCopy{display:contents}.heroCopy>span,.heroCopy>b{grid-column:2}.heroCopy>b{margin:2px 0 0}
+.heroCopy>small{grid-column:1 / -1}.heroCopy>.heroDate{margin:2px 0;line-height:1.4}
+@media(max-width:520px){.heroPulse{grid-template-columns:54px minmax(0,1fr)}.heroRing{width:54px;height:54px;grid-row:1}.heroCopy>b{grid-column:1 / -1}}

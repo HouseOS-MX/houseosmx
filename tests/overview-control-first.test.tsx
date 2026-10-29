@@ -18,19 +18,32 @@ describe('shared control-first revenue slots',()=>{
   const html=renderToStaticMarkup(<OverviewHeroRevenuePlaceholders/>);
   expect(html.match(/data-overview-hero-pulse=/g)).toHaveLength(2);
   expect(html.match(/<b>N\/A<\/b>/g)).toHaveLength(4);
-  expect(html).not.toContain('<time');expect(html).toContain('Financial data is not loaded');
+  expect(html).not.toContain('<time');expect(html).toContain('Financial data not loaded');
  });
  it('keeps zero, source date, retained qualification and unavailable amount distinct',()=>{
   const html=renderToStaticMarkup(<OverviewHeroRevenuePulses {...input()}/>);
   expect(html).toContain('MX$0');expect(html).toContain('0.0%');
-  expect(html).toContain('Last confirmed');expect(html).toContain('Oct 28, 2026');
+  expect(html).toContain('LAST CONFIRMED');expect(html).toContain('Oct 28, 2026');
   expect(html).toContain('dateTime="2026-10-29T01:00:00Z"');
-  expect(html).toContain('Unavailable · no confirmed value available');expect(html).toContain('Source unavailable');
+  expect(html).toContain('UNAVAILABLE · no confirmed value');expect(html).toContain('Source unavailable');
  });
  it('does not render supplied financial values or dates for a restricted profile',()=>{
   auth.permissions=[];
   const html=renderToStaticMarkup(<OverviewHeroRevenuePulses {...input()}/>);
   expect(html.match(/<b>N\/A<\/b>/g)).toHaveLength(4);
-  expect(html).not.toContain('MX$');expect(html).not.toContain('2026-10-29');expect(html).not.toContain('Last confirmed');
+  expect(html).not.toContain('MX$');expect(html).not.toContain('2026-10-29');expect(html).not.toContain('LAST CONFIRMED');
+ });
+ it('keeps active refresh and failed refresh qualifications distinct in the compact caption',()=>{
+  const state=input();state.bedSource!.error='Last confirmed · refreshing';
+  const refreshing=renderToStaticMarkup(<OverviewHeroRevenuePulses {...state}/>);
+  expect(refreshing).toContain('LAST CONFIRMED · refreshing');expect(refreshing).not.toContain('refresh failed / incomplete');
+  state.bedSource!.error='Provider unavailable';
+  const failed=renderToStaticMarkup(<OverviewHeroRevenuePulses {...state}/>);
+  expect(failed).toContain('LAST CONFIRMED · refresh failed / incomplete');expect(failed).toContain('Oct 28, 2026');expect(failed).toContain('MX$0');
+ });
+ it('keeps provisional coverage unconfirmed rather than asserting completeness',()=>{
+  const state=input();state.bedSource!.state='PROVISIONAL';
+  const html=renderToStaticMarkup(<OverviewHeroRevenuePulses {...state}/>);
+  expect(html).toContain('PROVISIONAL · coverage unconfirmed');expect(html).toContain('dateTime="2026-10-29T01:00:00Z"');
  });
 });

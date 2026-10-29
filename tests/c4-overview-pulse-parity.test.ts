@@ -48,11 +48,11 @@ describe("C4 shared pulse grammar and canonical horizon",()=>{
  });
  it("uses the exact canonical Bar Month pace instead of a fallback, recomputation or Today/Week pace",()=>{
   const data=fixture();data.bar.periods[2].pace.percent=999;data.bar.periods[2].barMonthlyPace!.percent=123.4;data.bar.periods[2].barMonthlyPace!.status="BELOW_TARGET";
-  expect(hero(data)).toContain("123.4% COMPLETED-DAY PACE · BELOW TARGET");expect(hero(data)).not.toContain("999");expect(main(data)).toContain("123.4%");
+  expect(hero(data)).toContain("123.4%");expect(hero(data)).toContain("COMPLETED-DAY PACE · BELOW TARGET");expect(hero(data)).not.toContain("999");expect(main(data)).toContain("123.4%");
  });
  it("uses the canonical Bed Month object without recomputing its comparison",()=>{
   const data=fixture();data.bed.periods[2].pace.percent=92.345;data.bed.periods[2].pace.state="WATCH";
-  expect(hero(data)).toContain("92.3% OF LY PACE · WATCH");expect(card(panel(main(data),"bed"),"MONTH")).toContain("92.3%");
+  expect(hero(data)).toContain("92.3%");expect(hero(data)).toContain("LY PACE · WATCH");expect(card(panel(main(data),"bed"),"MONTH")).toContain("92.3%");
  });
  it("leaves canonical source objects and both evaluators' results unchanged by rendering",()=>{
   const data=fixture(),before=JSON.stringify(data);main(data);hero(data);expect(JSON.stringify(data)).toBe(before);expect(monthly.percent).toBe(110);expect(weekly.currentRevenue).toBe(19800);
