@@ -17,7 +17,7 @@ export async function GET(request:Request){
     let houseCondition;
     if(wantsCondition&&hasPropertyAccess(auth.profile,'8335835769864192')&&hasPermission(auth.profile,'HOUSE_STATE_VIEW')&&hasPermission(auth.profile,'STAFF_OVERVIEW_VIEW')){
       let timer:ReturnType<typeof setTimeout>|undefined;
-      try{const view=await Promise.race([loadStaffOverview(auth.profile,auth.user,{conditionOnly:true,canonicalToday:result}),new Promise<null>(resolve=>{timer=setTimeout(()=>resolve(null),3000)})]);
+      try{const view=await Promise.race([loadStaffOverview(auth.profile,auth.user,{conditionOnly:true,canonicalToday:result}),new Promise<null>(resolve=>{timer=setTimeout(()=>resolve(null),8000)})]);
         if(view)houseCondition={condition:view.condition,priorities:view.priorities,verificationDetail:view.context.data?.verificationEvidence?.detail};
       }catch{/* Only the optional condition projection is unavailable; PMS evidence stays independent. */}finally{if(timer)clearTimeout(timer)}
     }
