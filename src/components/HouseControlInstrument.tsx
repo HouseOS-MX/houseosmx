@@ -1,38 +1,51 @@
 "use client";
 
-import {useState,type CSSProperties} from "react";
+import {useEffect,useRef,useState} from "react";
 import {measureHouseControl,type HouseControlInput} from "@/domain/house-control";
+import {controlWaveGeometry} from "./house-control-wave";
 import styles from "./HouseControlInstrument.module.css";
 
 type Props=HouseControlInput&{
   tone:"CLEAR"|"WATCH"|"CRITICAL"|"INCOMPLETE";
   signalCount:number;
 };
-
 const ringTone=(tone:Props["tone"])=>tone==="CRITICAL"?styles.ringCritical:tone==="WATCH"?styles.ringWatch:tone==="CLEAR"?styles.ringClear:styles.ringUnknown;
-const pulseTone=(tone:Props["tone"],signalCount:number)=>tone==="CRITICAL"?styles.pulseHigh:tone==="INCOMPLETE"?styles.pulseUnavailable:tone==="WATCH"?(signalCount<=2?styles.pulseActive:styles.pulseElevated):styles.pulseQuiet;
 
 export function HouseControlInstrument(props:Props){
-  const [paused,setPaused]=useState(false);
-  const measurement=measureHouseControl(props);
+  const [paused,setPaused]=useState(false),[reduced,setReduced]=useState(false),[width,setWidth]=useState(520);
+  const viewport=useRef<HTMLDivElement>(null),trace=useRef<SVGPathElement>(null),elapsed=useRef(0);
+  const measurement=measureHouseControl(props),geometry=controlWaveGeometry(width,0);
   const scoreText=measurement.score===null?"--":String(measurement.score);
   const title=measurement.checks.map(check=>`${check.label}: ${check.level} · ${check.detail}`).join("\n");
-  return <div className={styles.instrument} title={title} aria-label={`House controls ${scoreText}${measurement.score===null?"":" percent"}. ${props.signalCount} recorded operating signals. This control subset is not the overall House condition.`}>
-    <div className={`${styles.ring} ${ringTone(props.tone)}`} style={{"--score":`${measurement.score??0}%`} as CSSProperties}>
-      <div className={styles.ringCore}><b className={styles.score}>{scoreText}</b><span className={styles.scoreUnit}>control</span></div>
-    </div>
-    <div className={styles.readout}>
-      <span className={styles.tone}>HOUSE CONTROLS · {props.tone}</span>
-      <span className={styles.meta}>{measurement.satisfied}/{measurement.total} controls clear</span>
-      <div className={styles.pulseRow}>
-        <div className={styles.pulseViewport} aria-hidden="true"><div className={`${styles.pulseTrack} ${pulseTone(props.tone,props.signalCount)} ${paused?styles.pulsePaused:""}`}>
-          <svg viewBox="0 0 66 13" preserveAspectRatio="none"><polyline points="0,7 12,7 18,7 22,3 26,11 30,1 34,9 38,7 50,7 66,7"/></svg>
-          <svg viewBox="0 0 66 13" preserveAspectRatio="none"><polyline points="0,7 12,7 18,7 22,3 26,11 30,1 34,9 38,7 50,7 66,7"/></svg>
-        </div></div>
-        <span className={styles.signalCount}>{props.signalCount} recorded signal{props.signalCount===1?"":"s"} · not a health score</span>
-        <button className={styles.pause} type="button" aria-pressed={paused} onClick={()=>setPaused(value=>!value)}>{paused?"Play":"Pause"} wave</button>
-      </div>
-    </div>
+  useEffect(()=>{
+    if(typeof window==='undefined')return;
+    const media=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if(!media)return;
+    const update=()=>setReduced(media.matches);update();media.addEventListener('change',update);
+    return()=>media.removeEventListener('change',update);
+  },[]);
+  useEffect(()=>{
+    if(!viewport.current||typeof ResizeObserver==='undefined')return;
+    const observer=new ResizeObserver(([entry])=>setWidth(Math.max(200,Math.round(entry.contentRect.width))));
+    observer.observe(viewport.current);return()=>observer.disconnect();
+  },[]);
+  useEffect(()=>{
+    const paint=()=>trace.current?.setAttribute('d',controlWaveGeometry(width,elapsed.current).path);
+    paint();if(paused||reduced||typeof document==='undefined')return;
+    let timer:ReturnType<typeof setTimeout>,last=performance.now();
+    const tick=()=>{const now=performance.now();if(!document.hidden)elapsed.current+=Math.min(64,now-last);last=now;paint();timer=setTimeout(tick,1000/30)};
+    timer=setTimeout(tick,1000/30);return()=>clearTimeout(timer);
+  },[width,paused,reduced]);
+  return <div ref={viewport} className={`${styles.instrument} ${ringTone(props.tone)}`} title={title} data-control-instrument data-wave-paused={paused||reduced} aria-label={`House controls ${scoreText}${measurement.score===null?"":" percent"}. ${props.signalCount} recorded operating signals. This control subset is not the overall House condition.`}>
+    <span className={styles.tone}>HOUSE CONTROLS · {props.tone}</span>
+    <svg className={styles.scope} viewBox={`0 0 ${width} ${geometry.height}`} aria-hidden="true">
+      <circle className={styles.ringTrack} cx={geometry.cx} cy={geometry.cy} r={geometry.radius}/>
+      <circle className={styles.ring} cx={geometry.cx} cy={geometry.cy} r={geometry.radius} pathLength="100" strokeDasharray={`${measurement.score??0} 100`} transform={`rotate(-90 ${geometry.cx} ${geometry.cy})`}/>
+      <text className={styles.score} x={geometry.cx} y={geometry.cy+3}>{scoreText}{measurement.score===null?'':'%'}</text>
+      <text className={styles.scoreUnit} x={geometry.cx} y={geometry.cy+25}>CONTROL SUBSET</text>
+      <path ref={trace} className={styles.trace} d={geometry.path} data-control-wave/>
+    </svg>
+    <div className={styles.readout}><span>{measurement.satisfied}/{measurement.total} controls clear · {props.signalCount} recorded signal{props.signalCount===1?"":"s"}</span><button className={styles.pause} type="button" aria-pressed={paused} disabled={reduced} onClick={()=>setPaused(value=>!value)}>{reduced?'Reduced motion':paused?'Play wave':'Pause wave'}</button></div>
+    <span className={styles.qualification}>Control subset · not the overall House condition · not a health score</span>
   </div>;
 }
-

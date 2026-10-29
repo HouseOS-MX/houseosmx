@@ -5,3 +5,12 @@
 .conditions{display:grid;gap:5px;margin-top:10px;padding:10px;border:1px dashed var(--line);border-radius:10px;color:var(--muted)}.conditions>b{font:8px var(--mono);text-transform:uppercase}.conditions span{font:8px/1.4 var(--mono)}.conditions a{color:inherit;text-decoration:underline;text-underline-offset:2px}
 .financialFreshness{grid-column:1/-1;display:flex;justify-content:space-between;gap:12px;align-items:center;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--paper2);font-size:11px;letter-spacing:.04em;text-transform:uppercase}.financialFreshness span{color:var(--muted)}
 @media(max-width:520px){.financialFreshness{align-items:flex-start;flex-direction:column}}
+
+/* Shared House Condition revenue slots: dates stay beneath their own amounts. */
+.heroPulses{grid-column:auto;gap:12px;background:transparent;margin-top:14px}
+.heroPulse{align-items:flex-start;gap:10px;padding:12px 0;min-height:0;background:transparent}
+.heroRing{width:62px;height:62px}.heroRing b{font-size:12px}.heroRing span{font-size:8px}
+.heroCopy>span{font-size:10px;line-height:1.4}.heroCopy>b{font-size:20px;line-height:1.2;white-space:normal}
+.heroCopy>small{font-size:11px;line-height:1.5;text-transform:none;overflow-wrap:anywhere}
+.heroCopy>.heroDate{font-size:12px;line-height:1.5;text-align:left;margin:4px 0 6px}
+@media(max-width:520px){.heroPulses{grid-template-columns:repeat(2,minmax(0,1fr))}.heroPulse{flex-direction:column}.heroCopy>b{font-size:18px}}

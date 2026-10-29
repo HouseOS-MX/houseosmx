@@ -21,7 +21,7 @@ vi.mock("@/lib/use-overview-source",async importOriginal=>{
   return {...actual,useOverviewSource:(options:any)=>options.key.startsWith("overview-guest-")?actual.useOverviewSource(options):{value:options.url?.startsWith("/api/operations/staff-overview")?overviewOperationalFixture({date:"2026-10-01"}):null,state:"CURRENT",latestAttempt:null}};
 });
 vi.mock("@/lib/use-cloudbeds-work-state",()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:"UNAVAILABLE"}})}));
-vi.mock("@/components/OverviewFinancialPulses",()=>({useOverviewFinancialPulse:()=>({}),OverviewHeroRevenuePulses:()=>null,OverviewFinancialPulses:()=>null}));
+vi.mock("@/components/OverviewFinancialPulses",()=>({useOverviewFinancialPulse:()=>({}),OverviewHeroRevenuePulses:()=>null,OverviewHeroRevenuePlaceholders:()=>null,OverviewFinancialPulses:()=>null}));
 vi.mock("next/link",()=>({default:({children,...props}:ComponentProps<"a">)=>createElement("a",props,children)}));
 
 let view:ReactTestRenderer|undefined;
