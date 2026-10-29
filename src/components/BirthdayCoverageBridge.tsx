@@ -274,7 +274,7 @@ export function BirthdayCoverageBridge(){
  const title=available?`${known} of ${expected} current in-house guests have a DOB (${percent}%). ${coverage?.dobUnknown??0} DOBs not captured. Click for identified guests without DOB and unresolved positions.`:"Authoritative current in-house PMS population unavailable. DOB coverage is unavailable.";
  const birthdayEvidence=assessBirthdaySource(data?{...data,date:data.date??''}:null,today,Date.now(),failed);
  const plan=birthdayEvidence.counts.upcoming!==null?planningCopy(data):null;
- const birthdayToday=!failed&&(birthdayEvidence.counts.today??0)>0&&Boolean(data?.birthdays?.some(guest=>guest.birthdayToday===true&&guest.birthdayInDays===0&&guest.birthdayDate===today&&/^\d{4}-\d{2}-\d{2}$/.test(guest.birthDate??"")));
+ const birthdayToday=(birthdayEvidence.counts.today??0)>0&&Boolean(data?.birthdays?.some(guest=>guest.birthdayToday===true&&guest.birthdayInDays===0&&guest.birthdayDate===today&&/^\d{4}-\d{2}-\d{2}$/.test(guest.birthDate??"")));
 
  return createPortal(<>
   {!target.closest?.('[data-overview-context-authority="CANONICAL_SERVER"]')&&<button type="button" data-houseos-dob-cake="true" title={title} aria-label="Open in-house guests missing date of birth" onClick={()=>setDetailOpen(true)} style={{position:"absolute",right:10,top:"50%",transform:"translateY(-50%)",width:108,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:0,textAlign:"center",pointerEvents:"auto",cursor:"pointer",color:"var(--ink, #191915)",zIndex:3,border:0,background:"transparent",padding:0,font:"inherit",borderRadius:8}}>

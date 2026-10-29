@@ -7,7 +7,7 @@ import {operatingDateFor} from '@/domain/operating-day';
 import {birthdayView,type BirthdaySnapshot} from '@/domain/front-desk-birthdays';
 import {useBirthdayCalendarDate,useFrontDeskBirthdays} from '@/lib/use-front-desk-birthdays';
 import {seedRuntime} from '@/simulator/seed';
-const m=vi.hoisted(()=>({operatingDate:'2026-10-27',id:'synthetic-owner',permissions:'ALL' as string[]|'ALL',properties:['8335835769864192'],verification:'AUTHENTICATED'}));
+const m=vi.hoisted(()=>({operatingDate:'2026-10-27',id:'synthetic-owner',permissions:'ALL' as string[]|'ALL',properties:['8335835769864192'],verification:'AUTHENTICATED',condition:null as any}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:m.id,role:'Owner',active:true},verification:m.verification,profile:{id:m.id,permissions:m.permissions,properties:m.properties}})}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:{...seedRuntime,operatingDate:m.operatingDate},addAudit:vi.fn()})}));
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{scheduleStatus:'DRAFT',scheduleAssignments:[],people:[],calendarEvents:[],maintenanceTickets:[],eventPlans:[]}})}));
@@ -17,7 +17,7 @@ vi.mock('@/components/NoShowSourceContext',()=>({default:()=>null}));
 vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:'SYNCED'},setWork:vi.fn()})}));
 vi.mock('@/lib/use-programming-checks',()=>({useProgrammingChecks:()=>({state:{},status:'SYNCED'})}));
 vi.mock('@/components/DailyBriefNarrative',()=>({DailyBriefNarrative:({date}:any)=><div data-brief-date={date}/>}));
-vi.mock('@/components/FrontDeskGuestExperience',()=>({FrontDeskGuestExperience:({children}:{children:React.ReactNode})=><>{children}</>}));
+vi.mock('@/components/FrontDeskGuestExperience',()=>({FrontDeskGuestExperience:({children,snapshot}:{children:React.ReactNode;snapshot:unknown})=>{m.condition=snapshot;return <>{children}</>}}));
 import FrontDeskCommand311 from '@/components/FrontDeskCommand311';
 import {TodayContextPanel,HouseProgrammingPanel} from '@/components/HouseTodayPanels';
 import {TomorrowLookAhead} from '@/components/TomorrowLookAheadBridge';
@@ -57,6 +57,7 @@ describe('Front Desk birthday calendar contract',()=>{
   expect(view!.root.findByType(BirthdayPlanningPanel).props.calendarDate).toBe(birthday);
   await act(async()=>context.props.onOpenBrief());expect(view!.root.findByProps({'data-brief-date':operating})).toBeTruthy();
  });
+ it('keeps valid control metadata during a weak refresh while accepting the new PMS counts',async()=>{vi.setSystemTime(new Date('2026-10-28T18:00:00Z'));m.operatingDate='2026-10-28';let complete=true;const condition={condition:{state:'CURRENT',asOf:new Date().toISOString(),source:'Synthetic controls',data:{condition:'STABLE',dataHealth:'COMPLETE',tone:'CLEAR',reason:'Synthetic',controls:{pmsStatus:'LIVE',exceptions:{active:0,critical:0},maintenance:{active:0,critical:0},event:{recorded:0,required:15,atRisk:0,blockers:0},turnover:{total:0,atRisk:0,inspectionDue:0},blockedBeds:0}}},priorities:{state:'UNAVAILABLE',asOf:null,source:'Synthetic',data:null}};vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.includes('/cloudbeds/today')?Response.json({ok:true,date:m.operatingDate,asOf:new Date().toISOString(),property:{id:'8335835769864192'},counts:{arrivals:complete?3:4,departures:2},housekeeping:[],inHouse:[],arrivals:[],departures:[],houseCondition:complete?condition:null}):url.includes('guest-intelligence')?Response.json(snapshot()):Response.json({ok:false},{status:503})));await mount(<FrontDeskCommand311/>);expect(m.condition?.condition.state).toBe('CURRENT');complete=false;await tick(60000);expect(m.condition?.condition.state).toBe('LAST_CONFIRMED');expect(m.condition?.condition.asOf).toBe(condition.condition.asOf);expect(view!.root.findByType(TodayContextPanel).props.frontDeskFlows.arrivals).toBe(4);m.id='synthetic-second';await act(async()=>view!.update(<FrontDeskCommand311/>));expect(m.condition).toBeNull();complete=true;await tick(60000);expect(m.condition?.condition.state).toBe('CURRENT')});
  it('advances an open tab at midnight and rejects a delayed prior-day response',async()=>{
   vi.setSystemTime(new Date('2026-10-27T23:59:59-06:00'));let oldResolve:(r:Response)=>void=()=>{};
   const old=snapshot('2026-10-27');
