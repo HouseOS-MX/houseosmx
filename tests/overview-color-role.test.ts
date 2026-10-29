@@ -6,13 +6,18 @@ const luminance=(hex:string)=>hex.slice(1).match(/../g)!.map(x=>parseInt(x,16)/2
 const contrast=(a:string,b:string)=>{const x=luminance(a),y=luminance(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
 
 describe('Overview scoped color roles and contrast',()=>{
- it('uses existing navy and warm-white tokens only on the independent Signal section',()=>{
+ it('uses readable muted red only on the shared Guest Signals section',()=>{
   const css=readFileSync('src/components/HouseGuestExperiencePulse.module.css','utf8');
   const rule=css.match(/\.signalSection\{([^}]+)\}/)![1];
-  expect(rule).toContain('background:var(--blue)');expect(rule).toContain('color:var(--white)');
-  expect(rule).toContain('--muted:var(--color-on-dark-muted)');expect(rule).toContain('--line:var(--color-info-border)');
+  const surface=rule.match(/background:(#[\da-f]{6})/)![1];
+  const muted=rule.match(/--muted:(#[\da-f]{6})/)![1];
+  const line=rule.match(/--line:(#[\da-f]{6})/)![1];
+  expect(surface).toBe('#8f2d32');expect(rule).toContain('color:var(--white)');
+  expect(contrast(tokens['--color-inverse-text'],surface)).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(muted,surface)).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(line,surface)).toBeGreaterThanOrEqual(3);
   expect(css).toContain('.signalHeading .value{min-height:0;font-size:18px;line-height:1.2;color:inherit}');
-  expect(css).toContain('.signalHeading:focus-visible,.signalItem:focus-visible{outline:2px solid var(--orange)');
+  expect(css).toContain('.signalHeading:focus-visible,.signalItem:focus-visible{outline:2px solid var(--white)');
   expect(rule).not.toMatch(/gradient|animation|filter/);expect(rule).toContain('box-shadow:none');
  });
  it.each(['--color-inverse-text','--color-on-dark-muted'])('%s is readable on navy',token=>{
