@@ -1,8 +1,12 @@
 import type {CloudbedsGuestIntelligence} from '@/server/cloudbeds-guest-intelligence';
+import type {BirthdayPartyContext} from '@/server/cloudbeds-travel-party';
 import type {GuestDataCoverage} from '@/server/guest-data-completeness-control';
 import {assessBirthdaySource,BIRTHDAY_CONFIRMATION_MS} from './birthday-source';
 export const BIRTHDAY_FRESH_MS=BIRTHDAY_CONFIRMATION_MS;
 export type BirthdaySnapshot=Pick<CloudbedsGuestIntelligence,'ok'|'date'|'birthdays'|'upcomingBirthdays'|'birthdayHorizonDays'> & {
+ guests?:CloudbedsGuestIntelligence['guests'];
+ birthdayHorizonEnd?:string;
+ birthdayPlanning?:Record<string,BirthdayPartyContext>;
  retained?:boolean;
  dobSync?:{status:'COMPLETE'|'PARTIAL'|'FAILED';lastConfirmedAt:string|null;quality?:{birthdays:{status:string;populationComplete:boolean;unresolved:number};roster?:{status:string}}};
  guestDataCoverage?:Partial<GuestDataCoverage>;
