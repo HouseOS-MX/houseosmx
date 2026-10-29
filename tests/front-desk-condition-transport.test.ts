@@ -1,0 +1,20 @@
+import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
+const fixture=vi.hoisted(()=>({profile:{permissions:'ALL' as 'ALL'|string[],properties:['8335835769864192']},user:{id:'synthetic',role:'Owner'},calls:0,changed:false}));
+vi.mock('@/server/data-access',()=>({authorizeDataAccess:vi.fn(async()=>({profile:fixture.changed&&++fixture.calls>1?{...fixture.profile,permissions:[]}:fixture.profile,user:fixture.user})),unavailableDataResponse:()=>Response.json({ok:false},{status:503})}));
+vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsToday:vi.fn(async()=>({data:{ok:true,date:'2026-10-29',counts:{arrivals:4,departures:3}},sync:{syncedAt:'2026-10-29T18:00:00Z'}}))}));
+vi.mock('@/server/cloudbeds-departures',()=>({reconcileCloudbedsTodaySnapshot:(v:unknown)=>v}));
+vi.mock('@/server/cloudbeds-request',()=>({cloudbedsFailureResponse:()=>null}));
+vi.mock('@/server/staff-overview',()=>({loadStaffOverview:vi.fn(async()=>({condition:{state:'CURRENT',data:{condition:'STABLE'}},priorities:{state:'CURRENT',data:{atRisk:0}},context:{data:{verificationEvidence:{detail:'Saved work only'}}}}))}));
+import {GET} from '@/app/api/integrations/cloudbeds/today/route';
+import {getCanonicalCloudbedsToday} from '@/server/cloudbeds-sync';
+import {loadStaffOverview} from '@/server/staff-overview';
+beforeEach(()=>{vi.clearAllMocks();fixture.profile.permissions='ALL';fixture.changed=false;fixture.calls=0});afterEach(()=>vi.useRealTimers());
+const request=()=>new Request('https://isolated.invalid/api/integrations/cloudbeds/today?houseCondition=1');
+describe('Front Desk optional canonical condition transport',()=>{
+ it('reuses exactly one existing provider snapshot and only attaches the allowlisted presentation fields',async()=>{const r=await GET(request()),j=await r.json();expect(r.status).toBe(200);expect(j.counts).toEqual({arrivals:4,departures:3});expect(Object.keys(j.houseCondition).sort()).toEqual(['condition','priorities','verificationDetail']);expect(getCanonicalCloudbedsToday).toHaveBeenCalledTimes(1);expect(loadStaffOverview).toHaveBeenCalledWith(expect.anything(),expect.anything(),{conditionOnly:true,canonicalToday:await vi.mocked(getCanonicalCloudbedsToday).mock.results[0].value})});
+ it('leaves ordinary callers unchanged',async()=>{const j=await (await GET(new Request('https://isolated.invalid/api/integrations/cloudbeds/today'))).json();expect(j).not.toHaveProperty('houseCondition');expect(loadStaffOverview).not.toHaveBeenCalled()});
+ it('does not grant condition access through Front Desk admission alone',async()=>{fixture.profile.permissions=['FRONT_DESK_VIEW'];const j=await(await GET(request())).json();expect(j.houseCondition).toBeNull();expect(loadStaffOverview).not.toHaveBeenCalled()});
+ it('keeps arrivals/departures available when optional condition storage fails',async()=>{vi.mocked(loadStaffOverview).mockRejectedValueOnce(new Error('Synthetic unavailable'));const r=await GET(request()),j=await r.json();expect(r.status).toBe(200);expect(j.counts.arrivals).toBe(4);expect(j.houseCondition).toBeNull()});
+ it('bounds optional projection latency and preserves the successful PMS response',async()=>{vi.useFakeTimers();vi.mocked(loadStaffOverview).mockImplementationOnce(()=>new Promise(()=>{}));const pending=GET(request());await vi.advanceTimersByTimeAsync(3000);const r=await pending,j=await r.json();expect(r.status).toBe(200);expect(j.houseCondition).toBeNull();expect(j.counts.departures).toBe(3)});
+ it('denies a profile change during the optional projection',async()=>{fixture.changed=true;expect((await GET(request())).status).toBe(403)});
+});

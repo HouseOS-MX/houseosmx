@@ -1,13 +1,15 @@
-'use client';
+"use client";
+import type {ReactNode} from 'react';
 import {useAccessSession} from './AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
-import {HouseGuestExperienceProvider,HouseGuestExperiencePulse,HouseGuestSignals} from './HouseGuestExperiencePulse';
+import {HouseGuestExperienceProvider,HouseGuestSignals} from './HouseGuestExperiencePulse';
+import {HouseConditionCard,type HouseConditionSnapshot} from './HouseConditionCard';
 import styles from './FrontDeskToday.module.css';
-import overviewStyles from '@/app/operations/overview/overview.module.css';
-/** Exact released presenters and server readers; page admission grants no additional disclosure. */
-export function FrontDeskGuestExperience(){
+/** Existing reader ownership, shared presentation; no financial reader is mounted. */
+export function FrontDeskGuestExperience({snapshot,children}:{snapshot?:HouseConditionSnapshot|null;children?:ReactNode}){
  const {profile,verification}=useAccessSession();
- if(verification!=='AUTHENTICATED'||!profile||!hasPropertyAccess(profile,'8335835769864192')||!hasPermission(profile,'HOUSE_OVERVIEW_VIEW'))return <section className={`card ${styles.experience}`} aria-label="Guest experience restricted"><p className="policy">Guest Experience is unavailable with your current access.</p></section>;
- return <HouseGuestExperienceProvider><HouseGuestSignals/><section className={`card ${overviewStyles.houseState}`} style={{gridColumn:'1 / -1'}} aria-label="Guest experience"><HouseGuestExperiencePulse/></section></HouseGuestExperienceProvider>;
+ const verified=verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192');
+ const experienceAllowed=verified&&hasPermission(profile,'HOUSE_OVERVIEW_VIEW');
+ const content=<>{verified&&<HouseConditionCard {...snapshot} experienceAllowed={experienceAllowed} showUnconfirmedInstrument/>}{children}{experienceAllowed?<HouseGuestSignals/>:<section className={`card ${styles.experience}`} aria-label="Guest experience restricted"><p className="policy">Guest Experience is unavailable with your current access.</p></section>}</>;
+ return experienceAllowed?<HouseGuestExperienceProvider>{content}</HouseGuestExperienceProvider>:content;
 }
-

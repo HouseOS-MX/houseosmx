@@ -1,0 +1,42 @@
+"use client";
+import type {ReactNode} from 'react';
+import Link from 'next/link';
+import {useAccessSession} from './AccessGate';
+import {Card} from './Primitives';
+import {HouseControlInstrument,HouseControlDetails} from './HouseControlInstrument';
+import {HouseGuestExperiencePulse} from './HouseGuestExperiencePulse';
+import {OverviewHeroRevenuePlaceholders} from './OverviewFinancialPulses';
+import {canAccessProductionPath} from '@/config/access/production-route-permissions';
+import {staffOverviewAccess,type StaffOverview} from '@/domain/staff-overview';
+import type {HouseControlInput} from '@/domain/house-control';
+import styles from '@/app/operations/overview/overview.module.css';
+import layout from './OverviewOperationalSurface.module.css';
+const label=(value:string)=>value.replaceAll('_',' ');
+const unknownControls:HouseControlInput={pmsStatus:'LOADING',exceptions:{active:0,critical:0},maintenance:{active:0,critical:0},event:{recorded:0,required:15,atRisk:0,blockers:0},turnover:{total:0,atRisk:0,inspectionDue:0},blockedBeds:0};
+function AuthorizedLink({href,children,className}:{href:string;children:ReactNode;className?:string}){const {profile}=useAccessSession();return canAccessProductionPath(profile,href)?<Link href={href} prefetch={false} className={className}>{children}</Link>:<div className={className}>{children}</div>}
+function SourceState({section}:{section:StaffOverview['condition']|StaffOverview['priorities']|undefined}){if(!section)return <p className={layout.source}>Reading authorized operational sources…</p>;return <p className={layout.source} data-source-state={section.state}>{label(section.state)} · {section.source}{section.asOf?` · confirmed ${section.asOf}`:''}{section.state==='UNAVAILABLE'?' · Complete source evidence is unavailable.':''}</p>}
+export type HouseConditionSnapshot={condition:StaffOverview['condition'];priorities:StaffOverview['priorities'];verificationDetail?:string};
+/** Shared, read-free presentation. Financial reads and source ownership stay with callers. */
+export function HouseConditionCard({condition:conditionSection,priorities,verificationDetail,heroFinancial,experienceAllowed=false,showUnconfirmedInstrument=false}:{condition?:StaffOverview['condition'];priorities?:StaffOverview['priorities'];verificationDetail?:string;heroFinancial?:ReactNode;experienceAllowed?:boolean;showUnconfirmedInstrument?:boolean}){
+ const {profile}=useAccessSession(),access=staffOverviewAccess(profile),visible=(section:StaffOverview['condition']|undefined)=>section?.state!=='RESTRICTED';
+ const condition=conditionSection?.data,summary=priorities?.data,controls=condition?.controls;
+ const houseLabel=condition?.condition==='ACTION_REQUIRED'?'Action required':condition?.condition==='ATTENTION_REQUIRED'?'Attention required':condition?.condition==='STABLE'?'House stable':'House condition incomplete';
+ return <> {visible(conditionSection)&&access.condition&&<Card title="House condition" meta="overall operating truth · now" className={`${styles.houseState} ${layout.conditionCard}`}>
+ <div data-overview-section="condition" className={layout.controlFirst}>
+  {(controls||showUnconfirmedInstrument)&&<HouseControlInstrument sourceState={conditionSection?.state} tone={condition?.condition==='INCOMPLETE'?'INCOMPLETE':condition?.tone||'INCOMPLETE'} signalCount={condition?.signalCount||0} {...(controls??unknownControls)}/>}
+  <div className={layout.conditionSummary}><h2>{houseLabel}</h2></div>
+ </div>
+ {heroFinancial??<OverviewHeroRevenuePlaceholders/>}
+ {experienceAllowed&&access.experience&&<HouseGuestExperiencePulse/>}
+ <div className={layout.supportingDetails} data-house-condition-footer>
+  <AuthorizedLink href="/operations/automation" className={styles.reasonCell}><span>Requirements</span><b>{summary?`${summary.atRisk} at risk · ${summary.verificationRequired} verification required`:'Unavailable'}</b>{summary&&priorities?.state!=='CURRENT'&&<small>{label(priorities?.state||'UNAVAILABLE')}</small>}</AuthorizedLink>
+  <AuthorizedLink href="/operations/integrations" className={styles.reasonCell}><span>Data health</span><b>{label(condition?.dataHealth||'INCOMPLETE')}</b>{conditionSection?.state==='LAST_CONFIRMED'&&<small>LAST CONFIRMED</small>}</AuthorizedLink>
+ </div>
+ <details className={layout.conditionDetails} data-house-condition-details><summary>Details</summary><div>
+  <h4>House condition</h4><p>{condition?.reason||'The current authorized sources cannot establish the operating condition.'}</p><SourceState section={conditionSection}/>
+  {controls?<HouseControlDetails {...controls} tone={condition?.condition==='INCOMPLETE'?'INCOMPLETE':condition?.tone||'INCOMPLETE'} signalCount={condition?.signalCount||0}/>:<p>Control score unavailable. Complete control evidence has not been established.</p>}
+  <h4>Operational Requirements</h4><p>{summary?`${summary.active} active · ${summary.governanceGaps} genuine governance gap${summary.governanceGaps===1?'':'s'} · ${summary.sourceTruth} intentional source-truth control${summary.sourceTruth===1?'':'s'}`:'Complete authorized Requirement truth is unavailable'}</p><SourceState section={priorities}/>
+  <h4>Data health</h4><p>{verificationDetail||'Required operating sources must be complete.'}</p>
+ </div></details></Card>}
+ </>;
+}

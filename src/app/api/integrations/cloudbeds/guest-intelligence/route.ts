@@ -24,6 +24,7 @@ export async function GET(request:Request){
  const user=await sessionUser(store.get(COOKIE)?.value);
  if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401,headers:{"cache-control":"no-store"}});
   const canViewGuests=await userHasPermissionResolved(user,"GUEST_VIEW");
+ const canViewBirthdayContext=canViewGuests&&await userHasPermissionResolved(user,"GUEST_MOMENTS_VIEW");
  const canViewPreviewAsBar=previewGuestFixturesAllowed()&&await userHasPermissionResolved(user,"BAR_VIEW");
  const canViewGameContext=!canViewGuests&&!canViewPreviewAsBar&&isDrinkCounterCountryRequest(request)&&await userHasPermissionResolved(user,"BAR_GAME_VIEW");
  if(!canViewGuests&&!canViewPreviewAsBar&&!canViewGameContext)return permissionDenied("GUEST_VIEW");
@@ -36,6 +37,7 @@ export async function GET(request:Request){
     const countries={countries:aggregate.countries.map(({code,name,count})=>({code,name,count})),uniqueCountries:aggregate.uniqueCountries,representedGuests:aggregate.representedGuests,totalGuests:aggregate.totalGuests,unknownGuests:aggregate.unknownGuests};
     return Response.json({ok:true,retained:true,date:retained.date,nationalityConfirmedAt:retained.nationalityConfirmedAt,guestCountriesRepresented:countries},{headers:{"cache-control":"no-store"}});
    }
+   if(retained&&!canViewBirthdayContext){delete (retained as {birthdayPresence?:unknown}).birthdayPresence;delete (retained as {birthdayHistory?:unknown}).birthdayHistory;}
    return Response.json(retained??{ok:false,error:"No confirmed guest snapshot for this date."},{status:retained?200:404,headers:{"cache-control":"no-store"}});
   }
   const result=await getCanonicalCloudbedsGuests();
@@ -61,7 +63,8 @@ export async function GET(request:Request){
 
   const dobByGuest=new Map([...dobSnapshot.birthdays.guests,...dobSnapshot.roster.guests].map(guest=>[dobGuestKey(guest),guest] as const));
   const guests=result.data.guests.map(guest=>{const enriched=dobByGuest.get(dobGuestKey(guest));return enriched?{...guest,birthDate:enriched.birthDate}:guest});
-  const upcomingBirthdays=dobSnapshot.birthdays.upcomingBirthdays;
+  const birthdayProjection=canonicalBirthdayProjection(dobSnapshot,today);
+  const upcomingBirthdays=birthdayProjection.upcomingBirthdays;
   await syncBirthdayActivationIfActive();
   const birthdays=upcomingBirthdays.filter(guest=>guest.birthdayToday);
   const birthdayPlanning=await getBirthdayPartyContexts(upcomingBirthdays).catch(()=>({}));
@@ -69,7 +72,8 @@ export async function GET(request:Request){
   return Response.json({
    ...publicData,
    guests,
-   ...canonicalBirthdayProjection(dobSnapshot),
+   ...birthdayProjection,
+   ...(!canViewBirthdayContext?{birthdayPresence:undefined,birthdayHistory:undefined}:{}),
    birthdayPlanning,
    ...(nationality?{nationalities:nationality.data.nationalities,residenceCountries:nationality.data.residenceCountries,guestCountriesRepresented:nationality.data.guestCountriesRepresented,nationalityConfirmedAt:nationality.sync.syncedAt,nationalityTruth:nationality.data.nationalityTruth,residenceCountryTruth:nationality.data.residenceCountryTruth,nationalityDiagnostics:nationality.data.diagnostics}:{}),
    travelParty,

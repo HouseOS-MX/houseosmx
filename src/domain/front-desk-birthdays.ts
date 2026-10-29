@@ -1,3 +1,4 @@
+import {projectBirthdayPresence,latestBirthdayPresence,type BirthdayPresenceEvidence,type BirthdayHistory} from './birthday-presence';
 import type {CloudbedsGuestIntelligence} from '@/server/cloudbeds-guest-intelligence';
 import type {BirthdayPartyContext} from '@/server/cloudbeds-travel-party';
 import type {GuestDataCoverage} from '@/server/guest-data-completeness-control';
@@ -7,7 +8,7 @@ export type BirthdaySnapshot=Pick<CloudbedsGuestIntelligence,'ok'|'date'|'birthd
  guests?:CloudbedsGuestIntelligence['guests'];
  birthdayHorizonEnd?:string;
  birthdayPlanning?:Record<string,BirthdayPartyContext>;
- retained?:boolean;
+ retained?:boolean;birthdayPresence?:BirthdayPresenceEvidence;birthdayHistory?:BirthdayHistory<CloudbedsGuestIntelligence['birthdays'][number]>[];
  dobSync?:{status:'COMPLETE'|'PARTIAL'|'FAILED';lastConfirmedAt:string|null;quality?:{birthdays:{status:string;populationComplete:boolean;unresolved:number};roster?:{status:string}}};
  guestDataCoverage?:Partial<GuestDataCoverage>;
 };
@@ -24,7 +25,7 @@ export function birthdayView(snapshot:BirthdaySnapshot|null,date:string,now:numb
 /** Never let a delayed retained read replace newer evidence from the same birthday calendar date. */
 export function newerBirthday(current:BirthdaySnapshot|null,incoming:BirthdaySnapshot,date:string){
  if(incoming.date!==date)return current;
- if(current?.date===date){const a=Date.parse(current.dobSync?.lastConfirmedAt??''),b=Date.parse(incoming.dobSync?.lastConfirmedAt??'');if(Number.isFinite(a)&&(!Number.isFinite(b)||b<a||a===b&&!current.retained&&incoming.retained))return current;}
- return incoming;
+ const a=Date.parse(current?.dobSync?.lastConfirmedAt??''),b=Date.parse(incoming.dobSync?.lastConfirmedAt??'');
+ const chosen=current?.date===date&&Number.isFinite(a)&&(!Number.isFinite(b)||b<a||a===b&&!current.retained&&incoming.retained)?current:incoming;
+ return projectBirthdayPresence(chosen,latestBirthdayPresence(current?.birthdayPresence,incoming.birthdayPresence));
 }
-

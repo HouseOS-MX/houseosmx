@@ -1,3 +1,4 @@
+import {projectBirthdayPresence,birthdayPresenceEvidence,type BirthdayPresenceEvidence} from '@/domain/birthday-presence';
 import {readCanonicalDataMany} from "@/server/canonical-data";
 import {readCloudbedsDobSnapshot} from "@/server/cloudbeds-dob-snapshot";
 import {BIRTHDAY_HORIZON_DAYS,type CloudbedsGuestIntelligence} from "@/server/cloudbeds-guest-intelligence";
@@ -8,8 +9,9 @@ import type {CloudbedsDobSnapshot} from '@/server/cloudbeds-dob-snapshot';
 
 const propertyId=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 /** The same DOB authority and confirmation metadata back full and provider-free delivery. */
-export function canonicalBirthdayProjection(snapshot:CloudbedsDobSnapshot){
- return {birthdays:snapshot.birthdays.upcomingBirthdays.filter(g=>g.birthdayToday),upcomingBirthdays:snapshot.birthdays.upcomingBirthdays,birthdayHorizonDays:BIRTHDAY_HORIZON_DAYS,birthdayHorizonEnd:snapshot.horizonEnd,dobSync:{status:snapshot.status,lastAttemptAt:snapshot.lastAttemptAt,lastConfirmedAt:snapshot.birthdays.quality?snapshot.birthdays.confirmedAt:null,refreshMs:600000,message:snapshot.message,quality:{roster:snapshot.roster.quality,birthdays:snapshot.birthdays.quality}}};
+export function canonicalBirthdayProjection(snapshot:CloudbedsDobSnapshot,membership?:{data:CloudbedsTodaySnapshot;sync:{syncedAt:string}}|null){
+ const birthdayPresence:BirthdayPresenceEvidence|undefined=membership?.data.property?.id===propertyId&&membership.data.date===snapshot.date?birthdayPresenceEvidence(membership.data,membership.sync.syncedAt):undefined;
+ return projectBirthdayPresence({date:snapshot.date,birthdayPresence,birthdays:Array.isArray(snapshot.birthdays.upcomingBirthdays)?snapshot.birthdays.upcomingBirthdays.filter(g=>g?.birthdayToday):[],upcomingBirthdays:snapshot.birthdays.upcomingBirthdays,birthdayHorizonDays:BIRTHDAY_HORIZON_DAYS,birthdayHorizonEnd:snapshot.horizonEnd,dobSync:{status:snapshot.status,lastAttemptAt:snapshot.lastAttemptAt,lastConfirmedAt:snapshot.birthdays.quality?snapshot.birthdays.confirmedAt:null,refreshMs:600000,message:snapshot.message,quality:{roster:snapshot.roster.quality,birthdays:snapshot.birthdays.quality}}});
 }
 /** Independent projections of existing canonical documents; no provider calls or writes. */
 export async function readOverviewRetainedGuests(){
@@ -24,7 +26,7 @@ export async function readOverviewRetainedGuests(){
  const expectedGuests=dobProjection.coverage.expectedGuests;
  const coverage=snapshot?calculateGuestDataCoverage({guests:dobProjection.guests,nationalities:geo?.data.nationalities??{countries:[],representedGuests:0,unknownGuests:expectedGuests,totalGuests:expectedGuests},expectedGuests,serviceDate:date,dobCoverage:dobProjection.coverage}):undefined;
  return {ok:true,date,retained:true,
-  ...(snapshot?{guests:snapshot.roster.guests,...canonicalBirthdayProjection(snapshot),guestDataCoverage:coverage}:{}),
+  ...(snapshot?{guests:snapshot.roster.guests,...canonicalBirthdayProjection(snapshot,documents.get('pms-today') as {data:CloudbedsTodaySnapshot;sync:{syncedAt:string}}|undefined),guestDataCoverage:coverage}:{}),
   ...(geo?{nationalities:geo.data.nationalities,nationalityTruth:geo.data.nationalityTruth,residenceCountries:geo.data.residenceCountries,residenceCountryTruth:geo.data.residenceCountryTruth,guestCountriesRepresented:geo.data.guestCountriesRepresented,nationalityConfirmedAt:geo.sync.syncedAt}:{}),
  };
 }
