@@ -40,8 +40,8 @@ export function useFrontDeskBirthdays(date:string,enabled=true){
  const [stored,setStored]=useState<{scope:string;snapshot:BirthdaySnapshot|null;coverage?:DobCoverageSnapshot|null;attempt:'PENDING'|'SUCCESS'|'FAILED';error:string}>({scope,snapshot:null,attempt:'PENDING',error:''});
  const [now,setNow]=useState(Date.now);
  useEffect(()=>{
-  let active=true,inFlight=false,freshSettled=false,denied=false;
-  const reader=createGuestIntelligenceSessionReader(),valid=()=>active&&!denied&&current.current===scope;
+  let active=true,inFlight=false,retainedPending=false,denied=false;
+  const reader=createGuestIntelligenceSessionReader(scope),valid=()=>active&&!denied&&current.current===scope;
   setStored({scope,snapshot:null,attempt:'PENDING',error:allowed?'':'Birthday information is restricted.'});
   if(!allowed)return()=>reader.dispose();
   const reject=(error:unknown)=>{
@@ -64,13 +64,14 @@ export function useFrontDeskBirthdays(date:string,enabled=true){
     const incomingView=birthdayView(incoming,date,Date.now(),retained?'PENDING':'SUCCESS');
     if(!incomingView.value&&previous&&birthdayView(previous,date,Date.now(),'SUCCESS').value)return{scope,snapshot:previous,coverage,attempt:'FAILED',error:incomingView.message};
     const chosen=newerBirthday(previous,incoming,date);
-    return{scope,snapshot:chosen,coverage,attempt:retained?(p.attempt==='FAILED'?'FAILED':'PENDING'):'SUCCESS',error:retained?p.error:''};
+    const newer=Date.parse(incoming.dobSync?.lastConfirmedAt??'')>Date.parse(previous?.dobSync?.lastConfirmedAt??'');
+    return{scope,snapshot:chosen,coverage,attempt:retained?(newer?'PENDING':p.attempt==='FAILED'?'FAILED':p.attempt==='SUCCESS'?'SUCCESS':'PENDING'):'SUCCESS',error:retained&&!newer?p.error:''};
    });
   };
-  void reader.retained<BirthdaySnapshot>().then(row=>{if(!freshSettled)accept(row,true)}).catch(e=>{if(isAuthorizationFailure(e))reject(e)});
-  const load=async()=>{if(inFlight||!valid())return;inFlight=true;try{const row=await reader.full<BirthdaySnapshot>();if(valid()){freshSettled=Boolean(birthdayView(row,date,Date.now(),'SUCCESS').value);accept(row,false)}}catch(e){if(valid())reject(e)}finally{inFlight=false}};
-  void load();
-  const refresh=window.setInterval(()=>void load(),60_000),clock=window.setInterval(()=>setNow(Date.now()),30_000);
+  const retained=async()=>{if(retainedPending||!valid())return;retainedPending=true;try{accept(await reader.retained<BirthdaySnapshot>(),true)}catch(e){if(isAuthorizationFailure(e))reject(e)}finally{retainedPending=false}};
+  const load=async()=>{if(inFlight||!valid())return;inFlight=true;try{accept(await reader.full<BirthdaySnapshot>(),false)}catch(e){if(valid())reject(e)}finally{inFlight=false}};
+  const refreshBoth=()=>{void retained();void load()};refreshBoth();
+  const refresh=window.setInterval(refreshBoth,60_000),clock=window.setInterval(()=>setNow(Date.now()),30_000);
   return()=>{active=false;reader.dispose();window.clearInterval(refresh);window.clearInterval(clock)};
  },[scope,date,allowed]);
  const confirmedAt=stored.snapshot?.dobSync?.lastConfirmedAt;
@@ -87,7 +88,7 @@ export function useFrontDeskBirthdays(date:string,enabled=true){
   if(!delay){setNow(Date.now());return;}
   const expiry=setTimeout(()=>setNow(Date.now()),delay);return()=>clearTimeout(expiry);
  },[confirmedAt,scope,stored.scope]);
- if(!allowed)return{phase:'RESTRICTED' as const,value:null,confirmedAt:null,message:'Birthday information is restricted.',refreshFailed:false,coverage:{phase:'RESTRICTED' as const,value:null,message:'DOB coverage is restricted.'}};
+ if(!allowed)return{phase:'RESTRICTED' as const,value:null,lastConfirmed:null,confirmedAt:null,message:'Birthday information is restricted.',refreshFailed:false,coverage:{phase:'RESTRICTED' as const,value:null,message:'DOB coverage is restricted.'}};
  const row=stored.scope===scope?stored:{snapshot:null,attempt:'PENDING' as const,error:''};
  return{...birthdayView(row.snapshot,date,now,row.attempt,row.error),coverage:frontDeskDobCoverage('coverage' in row?row.coverage??null:null,date,now,row.attempt==='FAILED'),refreshFailed:row.attempt==='FAILED'};
 }

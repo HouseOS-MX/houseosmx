@@ -1,0 +1,40 @@
+import {birthdayCalendarDate} from './birthday-activation';
+
+export const BIRTHDAY_CONFIRMATION_MS=600_000;
+export type BirthdaySourcePhase='CURRENT'|'LAST_CONFIRMED'|'INCOMPLETE'|'EXPIRED'|'UNAVAILABLE';
+type Row={birthdayInDays:number|null;birthdayDate?:string|null;reservationID?:string;guestID?:string|null;guestName?:string};
+export type BirthdayEvidenceInput={date:string;birthdays?:Row[];upcomingBirthdays?:Row[];retained?:boolean;dobSync?:{status?:string;lastConfirmedAt?:string|null;quality?:{birthdays?:{status:string;populationComplete:boolean;unresolved:number};roster?:{status:string}}};guestDataCoverage?:{birthdayAlertsComplete?:boolean|null;populationComplete?:boolean}};
+export type BirthdayCounts={today:number|null;tomorrow:number|null;later:number|null;upcoming:number|null};
+export type BirthdayLastConfirmed=BirthdayCounts&{date:string;asOf:string};
+const unknown:BirthdayCounts={today:null,tomorrow:null,later:null,upcoming:null};
+export function birthdayCountsLabel(counts:BirthdayCounts){
+ if((counts.today??0)>0)return `${counts.today} birthday${counts.today===1?'':'s'} today`;
+ if((counts.tomorrow??0)>0)return `${counts.tomorrow} birthday${counts.tomorrow===1?'':'s'} tomorrow`;
+ if((counts.later??0)>0)return `${counts.later} upcoming birthday${counts.later===1?'':'s'}`;
+ return counts.today===0?'0 confirmed today':'Birthday data unavailable';
+}
+
+/** Shared calendar/quality/expiry policy. Transport completion never renews source authority. */
+export function assessBirthdaySource(source:BirthdayEvidenceInput|null,date:string,now:number,failed=false){
+ const result=(phase:BirthdaySourcePhase,message:string,asOf:string|null=null,counts=unknown,lastConfirmed:BirthdayLastConfirmed|null=null)=>({phase,message,asOf,counts,lastConfirmed});
+ if(!source||source.date!==date)return result('UNAVAILABLE',source?'Birthday source calendar date does not match.':'Birthday source unavailable.');
+ const asOf=source.dobSync?.lastConfirmedAt??null,age=now-Date.parse(asOf??'');
+ if(!Number.isFinite(age)||age<0)return result('INCOMPLETE','Birthday confirmation time is missing or invalid.');
+ if(!Array.isArray(source.upcomingBirthdays)||!Array.isArray(source.birthdays))return result('INCOMPLETE','Birthday source evidence is incomplete.',asOf);
+ const observed=[...source.upcomingBirthdays,...source.birthdays];
+ if(observed.some(r=>!r||!Number.isInteger(r.birthdayInDays)||(r.birthdayInDays??-1)<0))return result('INCOMPLETE','Birthday source evidence is incomplete.',asOf);
+ const rows=[...new Map(observed.map(r=>[JSON.stringify([r.reservationID,r.guestID??r.guestName,r.birthdayDate,r.birthdayInDays]),r])).values()];
+ const q=source.dobSync?.quality?.birthdays;
+ const complete=q?q.status==='COMPLETE'&&q.populationComplete&&q.unresolved===0:source.dobSync?.status==='COMPLETE'&&source.guestDataCoverage?.birthdayAlertsComplete===true&&source.guestDataCoverage.populationComplete!==false;
+ const count=(predicate:(r:Row)=>boolean)=>{const n=rows.filter(predicate).length;return n||complete?n:null};
+ const counts:BirthdayCounts={today:count(r=>r.birthdayInDays===0),tomorrow:count(r=>r.birthdayInDays===1),later:count(r=>(r.birthdayInDays??-1)>1),upcoming:rows.length||complete?rows.length:null};
+ // Only positive obligations survive expiry. An old empty list is never proof of today's zero.
+ const lastConfirmed=rows.length?{...counts,date,asOf:asOf!}:null;
+ if(age>BIRTHDAY_CONFIRMATION_MS||birthdayCalendarDate(asOf!)!==date)return result('EXPIRED','Birthday confirmation expired; last confirmed birthdays only. Current counts are unknown.',asOf,unknown,lastConfirmed);
+ if(!complete&&!rows.length)return result('INCOMPLETE','Incomplete birthday evidence cannot establish a zero count.',asOf);
+ const partialCoverage=source.dobSync?.quality?.roster?.status==='PARTIAL'||source.guestDataCoverage?.populationComplete===false||source.guestDataCoverage?.birthdayAlertsComplete===false;
+ const partial=!complete||partialCoverage;
+ const phase=partial?'INCOMPLETE':failed||source.dobSync?.status==='FAILED'||source.retained?'LAST_CONFIRMED':'CURRENT';
+ const message=(partial?'Confirmed birthdays only; additional birthdays may be unconfirmed.':'Confirmed birthday evidence complete.')+(partialCoverage?' Partial guest DOB coverage; zero does not prove every guest DOB is known.':'')+(failed||source.dobSync?.status==='FAILED'?' Latest birthday refresh unavailable; last confirmed evidence.':source.retained?' Last confirmed · refreshing.':'');
+ return result(phase,message,asOf,counts,lastConfirmed);
+}

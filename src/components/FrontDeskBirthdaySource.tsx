@@ -7,7 +7,7 @@ import {useBirthdayCalendarDate,useFrontDeskBirthdays} from '@/lib/use-front-des
 const Source=createContext<ReturnType<typeof useFrontDeskBirthdays>|null>(null);
 export function FrontDeskBirthdaySource({children}:{children:ReactNode}){
  const date=useBirthdayCalendarDate(),pathname=usePathname();
- const source=useFrontDeskBirthdays(date,pathname==='/app');
+ const source=useFrontDeskBirthdays(date,['/app','/operations/bar','/operations/guest-care'].includes(pathname));
  return <Source.Provider value={source}>{children}</Source.Provider>;
 }
 export const useSharedFrontDeskBirthdays=()=>useContext(Source);

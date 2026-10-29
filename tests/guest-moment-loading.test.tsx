@@ -6,7 +6,7 @@ import {useGuestMoments} from '@/lib/use-guest-moments';
 import type {BirthdaySnapshot} from '@/domain/front-desk-birthdays';
 
 const shared=vi.hoisted(()=>({value:null as unknown}));
-vi.mock('@/components/FrontDeskBirthdaySource',()=>({useSharedFrontDeskBirthdays:()=>shared.value}));
+vi.mock('@/components/FrontDeskBirthdaySource',()=>({useFrontDeskBirthdaySource:()=>shared.value}));
 const date='2026-10-28',at=Date.parse(date+'T18:00:00Z');
 const guest={reservationID:'SYN-R',guestID:'SYN-G',guestName:'Synthetic Guest',checkIn:date,checkOut:'2026-10-30',status:'checked_in',birthdayDate:date,birthdayInDays:0,birthDate:'2000-10-28'};
 const row=():BirthdaySnapshot=>({ok:true,date,birthdays:[guest] as never,upcomingBirthdays:[guest] as never,guests:[guest] as never,birthdayHorizonDays:7,dobSync:{status:'COMPLETE',lastConfirmedAt:new Date(at).toISOString()},guestDataCoverage:{birthdayAlertsComplete:true,populationComplete:true}});
@@ -28,8 +28,9 @@ describe('Guest Moments source waterfall',()=>{
  it('does not launch a new full read on a valid same-lifetime Front Desk to Bar transition',async()=>{const fetch=vi.fn(async(_url:string,_init?:RequestInit)=>Response.json({ok:false},{status:503}));vi.stubGlobal('fetch',fetch);await mount();await act(async()=>renderer!.update(<Probe path="/operations/bar"/>));expect(result.data?.upcomingBirthdays).toHaveLength(1);expect(fetch.mock.calls.every(([url])=>String(url).includes('/daily-brief'))).toBe(true)});
  it('cannot use a retained source after access is paused or revoked',async()=>{vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:false},{status:503})));await mount();await act(async()=>renderer!.update(<Probe allowed={false}/>));expect(result).toMatchObject({phase:'RESTRICTED',data:null})});
  it('aborts and ignores optional responses from the previous identity/date lifetime',async()=>{const old=deferred(),fetch=vi.fn((_url:string,_init?:RequestInit)=>old.promise);vi.stubGlobal('fetch',fetch);await mount(<Probe key="one"/>);const signal=fetch.mock.calls[0][1]!.signal!;shared.value=view(null,'LOADING');await act(async()=>renderer!.update(<Probe key="two" day="2026-10-29"/>));expect(signal.aborted).toBe(true);await act(async()=>old.resolve(Response.json({ok:true,snapshot:{date,data:{guests:{upcomingBirthdays:[guest]}}}})));expect(result.data).toBeNull()});
- it('bounds direct-route source reads and expires same-day evidence',async()=>{shared.value=null;vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.includes('daily-brief')?Response.json({ok:false},{status:503}):Response.json(row())));await mount(<Probe path="/operations/guest-care"/>);expect(result.data?.upcomingBirthdays).toHaveLength(1);vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:false},{status:503})));await act(async()=>{await vi.advanceTimersByTimeAsync(600001)});expect(result.data).toBeNull();expect(result.phase).toBe('EXPIRED')});
- it('clears direct-route data after authorization denial',async()=>{shared.value=null;vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.includes('daily-brief')?Response.json({ok:false},{status:503}):Response.json(row())));await mount(<Probe path="/operations/guest-care"/>);vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:false},{status:403})));await act(async()=>{await vi.advanceTimersByTimeAsync(60000)});expect(result.data).toBeNull()});
+ it('retains expired positive obligations for display without claiming current authority',async()=>{vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:false},{status:503})));shared.value={...view(null,'EXPIRED'),lastConfirmed:row()};await mount();expect(result.data?.upcomingBirthdays).toHaveLength(1);expect(result.current).toBeNull();expect(result.phase).toBe('EXPIRED')});
+ it('does not restore birthday identities from a Brief when current source is unavailable',async()=>{shared.value=view(null,'UNAVAILABLE');vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:true,snapshot:{date,data:{guests:{upcomingBirthdays:[guest]}}}})));await mount();expect(result.data).toBeNull()});
+
 });
 
 describe('canonical reconciliation readiness',()=>{

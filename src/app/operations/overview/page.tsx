@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useState,type ReactNode} from 'react';
-import {loadRetainedOverviewGuests,loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS} from '@/lib/overview-guest-intelligence-client';
+import {chooseBirthdayProjection,nextBirthdayRefreshDelay,loadRetainedOverviewGuests,loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS} from '@/lib/overview-guest-intelligence-client';
 import {COUNTRY_CONTEXT_CONFIRMED,type CountryContextGaps} from '@/domain/country-context-gaps';
 import {staffOverviewAccess,type StaffSection} from '@/domain/staff-overview';
 import type {WorldGuestMapSummary} from '@/components/WorldGuestMap';
@@ -15,7 +15,7 @@ import {OverviewKpiStatus,kpiStatusStyles} from '@/components/OverviewKpiStatus'
 import {assessOverviewAccommodationKpis,assessClosedBarKpi,assessUntargetedOverviewMetric,type KpiAssessment,type KpiEvidence} from '@/domain/overview-kpi-performance';
 import {accommodationOverviewMetrics,accommodationStatus} from '@/components/AccommodationPerformance';
 import {overviewFinancialAccess} from '@/domain/overview-financial-access';
-import {clientSecurityIdentity} from '@/lib/client-security-context';
+import {clientSecurityIdentity,isAuthorizationFailure} from '@/lib/client-security-context';
 import {useOverviewSource,OVERVIEW_FINANCIAL_REFRESH_MS} from '@/lib/use-overview-source';
 import {overviewFreshnessLabel,type OverviewSourceAttempt,type OverviewSourceResult} from '@/domain/overview-source-result';
 import {openCountryContextGaps} from '@/domain/country-context-gaps';
@@ -45,11 +45,23 @@ export default function OverviewPage(){
  const guestAllowed=verification==='AUTHENTICATED'&&staffOverviewAccess(profile).countries;
  const [guestIntel,setGuestIntel]=useState<GuestIntelligence|null>(null),[guestIntelFailed,setGuestIntelFailed]=useState(false),[guestScope,setGuestScope]=useState(accessScope);
  useEffect(()=>{if(!guestAllowed||typeof window.addEventListener!=="function")return;const confirmed=(event:Event)=>{const {report,context}= (event as CustomEvent<Pick<CountryContextGaps,"report"|"context">>).detail;if(report.metadata.property.id!=="8335835769864192"||report.metadata.operatingDate!==calendarDate)return;setGuestIntel(previous=>previous?{...previous,guestCountriesRepresented:context,nationalityConfirmedAt:report.metadata.sourceConfirmedAt}:previous)};window.addEventListener(COUNTRY_CONTEXT_CONFIRMED,confirmed);return()=>window.removeEventListener(COUNTRY_CONTEXT_CONFIRMED,confirmed)},[guestAllowed,accessScope,calendarDate]);
- useEffect(()=>{setGuestScope(accessScope);setGuestIntel(null);setGuestIntelFailed(false);if(!guestAllowed)return;let active=true,inFlight=false,sequence=0,freshAccepted=false;
- void loadRetainedOverviewGuests<GuestIntelligence>().then(body=>{if(active&&!freshAccepted&&body.ok&&body.date===calendarDate)setGuestIntel(previous=>previous&&previous.date===body.date&&previous.nationalityConfirmedAt&&(body.nationalityConfirmedAt??"")<previous.nationalityConfirmedAt?{...body,guestCountriesRepresented:previous.guestCountriesRepresented,nationalityConfirmedAt:previous.nationalityConfirmedAt}:body)}).catch(()=>{});
- const load=async()=>{if(inFlight)return;inFlight=true;const request=++sequence;try{const body=await loadOverviewGuestIntelligence<GuestIntelligence>();if(active&&request===sequence&&body.date===calendarDate){freshAccepted=true;setGuestIntel(previous=>previous&&previous.date===body.date&&previous.nationalityConfirmedAt&&(body.nationalityConfirmedAt??"")<previous.nationalityConfirmedAt?{...body,guestCountriesRepresented:previous.guestCountriesRepresented,nationalityConfirmedAt:previous.nationalityConfirmedAt}:body);setGuestIntelFailed(false)}}catch{if(active&&request===sequence)setGuestIntelFailed(true)}finally{inFlight=false}};
- void load();const timer=window.setInterval(()=>void load(),OVERVIEW_DOB_REFRESH_MS);return()=>{active=false;window.clearInterval(timer)}},[guestAllowed,accessScope,calendarDate]);
-
+ useEffect(()=>{
+  setGuestScope(accessScope);setGuestIntel(null);setGuestIntelFailed(false);if(!guestAllowed)return;
+  let active=true,inFlight=false,denied=false,timer:ReturnType<typeof setTimeout>;
+  const accept=(body:GuestIntelligence)=>{if(!active||denied||!body.ok||body.date!==calendarDate)return;setGuestIntel(previous=>{
+   const next=chooseBirthdayProjection(previous,body);
+   return previous&&previous.date===body.date&&previous.nationalityConfirmedAt&&(body.nationalityConfirmedAt??'')<previous.nationalityConfirmedAt?{...next,guestCountriesRepresented:previous.guestCountriesRepresented,nationalityConfirmedAt:previous.nationalityConfirmedAt}:next;
+  })};
+  const fail=(reason:unknown)=>{if(!active)return;if(isAuthorizationFailure(reason)){denied=true;setGuestIntel(null);}setGuestIntelFailed(true)};
+  const retained=()=>{if(active&&!denied)void loadRetainedOverviewGuests<GuestIntelligence>().then(accept).catch(fail)};
+  const load=async()=>{
+   if(!active||denied||inFlight)return;inFlight=true;let next=60_000;
+   try{const body=await loadOverviewGuestIntelligence<GuestIntelligence>();if(active&&!denied){accept(body);setGuestIntelFailed(false);next=nextBirthdayRefreshDelay(body)}}
+   catch(reason){fail(reason)}finally{inFlight=false;if(active&&!denied)timer=setTimeout(()=>void load(),next)}
+  };
+  retained();void load();const retainedTimer=window.setInterval(retained,60_000);
+  return()=>{active=false;clearTimeout(timer);window.clearInterval(retainedTimer)};
+ },[guestAllowed,accessScope,calendarDate]);
  const visibleGuests=guestAllowed&&guestScope===accessScope&&guestIntel?.date===calendarDate?guestIntel:null;
  const countryTime=visibleGuests?.nationalityConfirmedAt?Date.parse(visibleGuests.nationalityConfirmedAt):NaN,countryAge=Date.now()-countryTime,serverCountryTime=data?.countries.asOf?Date.parse(data.countries.asOf):NaN;
  const countrySection:StaffSection<WorldGuestMapSummary>|undefined=data?.countries.data&&(!visibleGuests?.guestCountriesRepresented||Number.isFinite(serverCountryTime)&&(!Number.isFinite(countryTime)||serverCountryTime>=countryTime))?data.countries:visibleGuests?.guestCountriesRepresented?{data:visibleGuests.guestCountriesRepresented,state:guestIntelFailed||visibleGuests.retained||!Number.isFinite(countryAge)||countryAge<0||countryAge>120_000?'LAST_CONFIRMED':'CURRENT',asOf:visibleGuests.nationalityConfirmedAt||null,source:'Canonical represented-country aggregates'}:undefined;
