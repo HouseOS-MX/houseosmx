@@ -6,6 +6,7 @@ import {evaluateBedRevenueYoYPace,evaluateWeeklyRevenueComponent,unavailablePace
 import {evaluateBarMonthlyPace} from "@/domain/bar-monthly-pace";
 import {evaluateBarWeeklyPace} from "@/domain/bar-weekly-pace";
 import {emptyOverviewSource} from "@/domain/overview-source-result";
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{permissions:'ALL',properties:['8335835769864192']}})}));
 const current:OverviewSeriesPoint[]=[{date:"2026-10-01",value:19800,state:"COMPLETE"}],previous:OverviewSeriesPoint[]=[{date:"2025-10-01",value:18000,state:"COMPLETE"}];
 const monthly=evaluateBedRevenueYoYPace({current,previous,currentLabel:"MTD",previousLabel:"LY equivalent"});
 const weekly=evaluateWeeklyRevenueComponent({current,comparison:previous,source:"Cloudbeds DFR",basis:"Canonical ISO equivalent weekdays"});
