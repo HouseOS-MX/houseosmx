@@ -1,6 +1,20 @@
-import {SourceAuthorizationError} from "./client-security-context";
+import {ClientSecurityChangedError,SourceAuthorizationError,getClientSecuritySnapshot,isClientSecurityCurrent,rejectCurrentAuthorization,subscribeClientSecurity} from "./client-security-context";
+import {birthdayCalendarDate} from '@/domain/birthday-activation';
 export const OVERVIEW_DOB_REFRESH_MS=10*60*1000;
 export const OVERVIEW_DOB_POPULATION_REFRESH_MS=60*1000;
+/** Schedule from the canonical attempt, not from the eventual response arrival. */
+export function nextBirthdayRefreshDelay(value:{dobSync?:{lastAttemptAt?:string|null;lastConfirmedAt?:string|null}}|null,now=Date.now()){
+ const stamp=Date.parse(value?.dobSync?.lastAttemptAt??value?.dobSync?.lastConfirmedAt??'');
+ return Number.isFinite(stamp)?Math.max(60_000,Math.min(OVERVIEW_DOB_REFRESH_MS,stamp+OVERVIEW_DOB_REFRESH_MS-now)):60_000;
+}
+
+/** Keep birthday confirmation ordering independent of country and population updates. */
+export function chooseBirthdayProjection<T extends {date?:string;retained?:boolean;birthdays?:unknown[];upcomingBirthdays?:unknown[];dobSync?:{lastConfirmedAt?:string|null}}>(current:T|null,incoming:T):T{
+ if(!current||incoming.date&&current.date!==incoming.date)return incoming;
+ const prior=Date.parse(current.dobSync?.lastConfirmedAt??''),next=Date.parse(incoming.dobSync?.lastConfirmedAt??'');
+ if(Number.isFinite(prior)&&(!Number.isFinite(next)||next<prior||next===prior&&!current.retained&&incoming.retained))return {...incoming,date:current.date,birthdays:current.birthdays,upcomingBirthdays:current.upcomingBirthdays,dobSync:current.dobSync};
+ return incoming;
+}
 
 /** A late response must not replace a newer reconciled population/evidence pair. */
 export function chooseDobCoverage<T extends {dobCoverage?:{populationAsOf:string|null;dobEvidenceAsOf:string|null;dobAttemptAsOf?:string|null}}>(current:T|undefined,incoming:T):T{
@@ -12,36 +26,67 @@ export function chooseDobCoverage<T extends {dobCoverage?:{populationAsOf:string
  return incoming;
 }
 
-let inFlight:Promise<unknown>|null=null;
-let cached:{at:number;value:unknown}|null=null;
+type Flight={controller:AbortController;users:Set<object>;promise:Promise<unknown>};
+const flights=new Map<string,Flight>();
+let cached:{key:string;until:number;value:unknown}|null=null;
+subscribeClientSecurity(()=>{cached=null;for(const f of flights.values())f.controller.abort();flights.clear();});
+const scopeKey=(scope:string)=>{const s=getClientSecuritySnapshot();return JSON.stringify([s.generation,s.identity,scope,birthdayCalendarDate(new Date().toISOString())])};
 
-/** One same-tab Guest Intelligence read shared by the Overview and its bridges. */
-export async function loadOverviewGuestIntelligence<T>():Promise<T>{
- if(cached&&Date.now()-cached.at<OVERVIEW_DOB_REFRESH_MS)return cached.value as T;
- if(inFlight)return inFlight as Promise<T>;
- const request=fetch("/api/integrations/cloudbeds/guest-intelligence",{cache:"no-store",signal:AbortSignal.timeout(45000)}).then(async response=>{const body=await response.json() as {ok?:boolean};if(!response.ok||!body.ok)throw new Error("Guest intelligence unavailable");cached={at:Date.now(),value:body};return body;});
- inFlight=request;try{return await request as T}finally{if(inFlight===request)inFlight=null}
+/** Coalesce only matching access lifetimes. A departing consumer cannot cancel another reader. */
+function read<T>(retained:boolean,scope:string,signal?:AbortSignal):Promise<T>{
+ const security=getClientSecuritySnapshot();
+ if(signal?.aborted)return Promise.reject(new DOMException('Session changed','AbortError'));
+ if(security.phase==='SIGNED_OUT'||security.phase==='PAUSED')return Promise.reject(new ClientSecurityChangedError());
+ const url='/api/integrations/cloudbeds/guest-intelligence'+(retained?'?view=retained':''),key=scopeKey(scope)+url;
+ let flight=flights.get(key);
+ if(!flight){
+  const controller=new AbortController();
+  const promise=fetch(url,{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(retained?15000:45000)])}).then(async response=>{
+   const body=await response.json() as {ok?:boolean};
+   if(controller.signal.aborted||!isClientSecurityCurrent(security))throw new ClientSecurityChangedError();
+   if(response.status===401||response.status===403){cached=null;rejectCurrentAuthorization(security);throw new SourceAuthorizationError(response.status);}
+   if(!response.ok||!body.ok)throw new Error('Guest intelligence unavailable');
+   return body;
+  });
+  flight={controller,users:new Set(),promise};flights.set(key,flight);
+  const current=flight;
+  void promise.finally(()=>{if(flights.get(key)===current)flights.delete(key)}).catch(()=>{});
+ }
+ const active=flight,token={};active.users.add(token);
+ return new Promise<T>((resolve,reject)=>{
+  const abort=()=>{release();reject(signal?.reason??new DOMException('Session changed','AbortError'))};
+  const release=()=>{signal?.removeEventListener('abort',abort);active.users.delete(token);if(!active.users.size&&flights.get(key)===active){active.controller.abort();flights.delete(key)}};
+  signal?.addEventListener('abort',abort,{once:true});
+  active.promise.then(value=>{if(!signal?.aborted&&isClientSecurityCurrent(security))resolve(value as T);else reject(new ClientSecurityChangedError())},reject).finally(release);
+ });
 }
 
-let retainedPending:Promise<unknown>|null=null;
-export async function loadRetainedOverviewGuests<T>():Promise<T>{
- if(retainedPending)return retainedPending as Promise<T>;
- const work=fetch("/api/integrations/cloudbeds/guest-intelligence?view=retained",{cache:"no-store",signal:AbortSignal.timeout(15000)}).then(async r=>{if(!r.ok)throw new Error("No retained guest truth");return r.json()});
- retainedPending=work;try{return await work as T}finally{if(retainedPending===work)retainedPending=null}
+/** One same-tab Guest Intelligence read shared by the Overview and its bridges. */
+export async function loadOverviewGuestIntelligence<T>(scope=''):Promise<T>{
+ const key=scopeKey(scope),started=Date.now();
+ if(cached?.key===key&&Date.now()<cached.until)return cached.value as T;
+ const body=await read<T>(false,scope);
+ if(scopeKey(scope)!==key)throw new ClientSecurityChangedError();
+ const source=body as {dobSync?:{lastConfirmedAt?:string|null}},confirmed=Date.parse(source.dobSync?.lastConfirmedAt??'');
+ // A slow response cannot grant the source another ten minutes of cache life.
+ const until=source.dobSync?Number.isFinite(confirmed)?Math.min(started+OVERVIEW_DOB_REFRESH_MS,confirmed+OVERVIEW_DOB_REFRESH_MS):0:started+OVERVIEW_DOB_REFRESH_MS;
+ cached={key,until,value:body};return body;
+}
+
+export async function loadRetainedOverviewGuests<T>(scope=''):Promise<T>{
+ return read<T>(true,scope);
 }
 
 /** Guest page reads are owned by one verified access lifetime, never the Overview payload cache. */
-export function createGuestIntelligenceSessionReader(){
+export function createGuestIntelligenceSessionReader(scope=''){
  const controller=new AbortController();
  let full:Promise<unknown>|null=null,retained:Promise<unknown>|null=null;
- const read=<T,>(summary:boolean):Promise<T>=>{
+ const load=<T,>(summary:boolean):Promise<T>=>{
   if(controller.signal.aborted)return Promise.reject(new DOMException("Session changed","AbortError"));
   const pending=summary?retained:full;if(pending)return pending as Promise<T>;
-  const work=fetch("/api/integrations/cloudbeds/guest-intelligence"+(summary?"?view=retained":""),{cache:"no-store",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(summary?15000:45000)])}).then(async response=>{
-   const body=await response.json() as {ok?:boolean};if(response.status===401||response.status===403)throw new SourceAuthorizationError(response.status);if(!response.ok||!body.ok)throw Error("Guest intelligence unavailable");return body;
-  });
+  const work=read<T>(summary,scope,controller.signal);
   if(summary)retained=work;else full=work;
   return work.finally(()=>{if(summary&&retained===work)retained=null;if(!summary&&full===work)full=null;}) as Promise<T>;
  };
- return{full:<T,>()=>read<T>(false),retained:<T,>()=>read<T>(true),dispose:()=>controller.abort()};
+ return{full:<T,>()=>load<T>(false),retained:<T,>()=>load<T>(true),dispose:()=>controller.abort()};
 }

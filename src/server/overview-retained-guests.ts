@@ -4,8 +4,13 @@ import {BIRTHDAY_HORIZON_DAYS,type CloudbedsGuestIntelligence} from "@/server/cl
 import {calculateGuestDataCoverage} from "@/server/guest-data-completeness-control";
 import {projectCurrentDobCoverage} from '@/server/cloudbeds-dob-coverage';
 import type {CloudbedsTodaySnapshot} from '@/server/cloudbeds';
+import type {CloudbedsDobSnapshot} from '@/server/cloudbeds-dob-snapshot';
 
 const propertyId=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
+/** The same DOB authority and confirmation metadata back full and provider-free delivery. */
+export function canonicalBirthdayProjection(snapshot:CloudbedsDobSnapshot){
+ return {birthdays:snapshot.birthdays.upcomingBirthdays.filter(g=>g.birthdayToday),upcomingBirthdays:snapshot.birthdays.upcomingBirthdays,birthdayHorizonDays:BIRTHDAY_HORIZON_DAYS,birthdayHorizonEnd:snapshot.horizonEnd,dobSync:{status:snapshot.status,lastAttemptAt:snapshot.lastAttemptAt,lastConfirmedAt:snapshot.birthdays.quality?snapshot.birthdays.confirmedAt:null,refreshMs:600000,message:snapshot.message,quality:{roster:snapshot.roster.quality,birthdays:snapshot.birthdays.quality}}};
+}
 /** Independent projections of existing canonical documents; no provider calls or writes. */
 export async function readOverviewRetainedGuests(){
  const date=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
@@ -19,7 +24,7 @@ export async function readOverviewRetainedGuests(){
  const expectedGuests=dobProjection.coverage.expectedGuests;
  const coverage=snapshot?calculateGuestDataCoverage({guests:dobProjection.guests,nationalities:geo?.data.nationalities??{countries:[],representedGuests:0,unknownGuests:expectedGuests,totalGuests:expectedGuests},expectedGuests,serviceDate:date,dobCoverage:dobProjection.coverage}):undefined;
  return {ok:true,date,retained:true,
-  ...(snapshot?{guests:snapshot.roster.guests,birthdays:snapshot.birthdays.upcomingBirthdays.filter(g=>g.birthdayToday),upcomingBirthdays:snapshot.birthdays.upcomingBirthdays,birthdayHorizonDays:BIRTHDAY_HORIZON_DAYS,birthdayHorizonEnd:snapshot.horizonEnd,guestDataCoverage:coverage,dobSync:{status:snapshot.status,lastAttemptAt:snapshot.lastAttemptAt,lastConfirmedAt:snapshot.birthdays.confirmedAt,refreshMs:600000,message:snapshot.message}}:{}),
+  ...(snapshot?{guests:snapshot.roster.guests,...canonicalBirthdayProjection(snapshot),guestDataCoverage:coverage}:{}),
   ...(geo?{nationalities:geo.data.nationalities,nationalityTruth:geo.data.nationalityTruth,residenceCountries:geo.data.residenceCountries,residenceCountryTruth:geo.data.residenceCountryTruth,guestCountriesRepresented:geo.data.guestCountriesRepresented,nationalityConfirmedAt:geo.sync.syncedAt}:{}),
  };
 }

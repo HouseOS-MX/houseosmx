@@ -103,9 +103,9 @@ describe('Front Desk birthday calendar contract',()=>{
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.includes('guest-intelligence')?Response.json(row):Response.json({ok:false},{status:503})));
   await mount(<FrontDeskCommand311/>);expect(text(view!.root.findByType(TodayContextPanel))).toContain('1 birthday today');expect(text(view!.root)).toContain('additional birthdays may be unconfirmed');expect(text(view!.root)).not.toContain('No birthday occurs during a scheduled stay');
  });
- it('does not turn complete-slice but incomplete-roster empty evidence into confirmed zero',()=>{
+ it('qualifies complete birthday-slice zero independently of incomplete DOB roster coverage',()=>{
   const row=snapshot(undefined,{birthdays:[],upcomingBirthdays:[],dobSync:{status:'PARTIAL',lastConfirmedAt:new Date().toISOString(),quality:{birthdays:{status:'COMPLETE',populationComplete:true,unresolved:0}}},guestDataCoverage:{birthdayAlertsComplete:false,populationComplete:false}});
-  expect(birthdayView(row,row.date,Date.now(),'SUCCESS')).toMatchObject({phase:'INCOMPLETE',value:null});
+  const assessed=birthdayView(row,row.date,Date.now(),'SUCCESS');expect(assessed).toMatchObject({phase:'INCOMPLETE',value:{birthdays:[],upcomingBirthdays:[]}});expect(assessed.message).toContain('zero does not prove every guest DOB is known');
  });
  it('uses the equivalent canonical birthday observation in Overview and Front Desk',()=>{
   const row=snapshot(),props={operatingDate:m.operatingDate,pms:null,pmsFailed:true,weather:null,weatherFailed:true,guestIntel:row,guestIntelFailed:false,workQueue:null,workQueueAttempted:true,workState:{},blockedUnitIDs:new Set<string>()};

@@ -7,6 +7,7 @@ import type {RoomMapRow} from './overview-room-map';
 import type {HouseControlInput} from './house-control';
 import type {OverviewOperatingMetric} from './overview-operating-metrics';
 import type {TurnoverProgressStats} from './turnover-progress';
+import type {BirthdayLastConfirmed} from './birthday-source';
 
 export const STAFF_OVERVIEW_PROPERTY='8335835769864192';
 export const STAFF_OVERVIEW_PATH='/operations/staff-overview';
@@ -15,7 +16,7 @@ export type StaffSourceState='CURRENT'|'LAST_CONFIRMED'|'INCOMPLETE'|'UNAVAILABL
 export type StaffSection<T>={state:StaffSourceState;asOf:string|null;source:string;data:T|null;date?:string};
 export type StaffContextEvidence={state:StaffSourceState;asOf:string|null;detail:string};
 export type StaffDobCoverage={expectedGuests:number;dobKnown:number;dobUnknown:number|null;dobCoverageStatus:'AVAILABLE'|'PARTIAL'|'UNAVAILABLE';coveragePct:number|null;populationComplete:boolean;populationAsOf:string|null;dobEvidenceAsOf:string|null};
-export type StaffContext={birthdayDate?:string;turnovers:number|null;awaitingVerification:number|null;birthdays:number|null;verifiedTurnovers?:number|null;remainingTurnovers?:number|null;atRiskTurnovers?:number|null;birthdaysTomorrow?:number|null;laterBirthdays?:number|null;dobCoverage?:StaffDobCoverage;birthdayActive?:boolean;turnoverEvidence?:StaffContextEvidence;verificationEvidence?:StaffContextEvidence;birthdayEvidence?:StaffContextEvidence};
+export type StaffContext={birthdayDate?:string;turnovers:number|null;awaitingVerification:number|null;birthdays:number|null;birthdayLastConfirmed?:BirthdayLastConfirmed;verifiedTurnovers?:number|null;remainingTurnovers?:number|null;atRiskTurnovers?:number|null;birthdaysTomorrow?:number|null;laterBirthdays?:number|null;dobCoverage?:StaffDobCoverage;birthdayActive?:boolean;turnoverEvidence?:StaffContextEvidence;verificationEvidence?:StaffContextEvidence;birthdayEvidence?:StaffContextEvidence};
 /** Only a complete set of authorized current metric evidence earns CURRENT. */
 export function staffContextSourceState(states:StaffSourceState[]):StaffSourceState{
  const relevant=states.filter(s=>s!=='RESTRICTED');
@@ -32,7 +33,7 @@ export type StaffOverview={
  ok:true;propertyId:string;operatingDate:string;operatingDateConfirmed:boolean;calendarDate?:string;asOf:string;weatherAllowed:boolean;
  condition:StaffSection<OverviewHouseConditionResult&{controls?:HouseControlInput;tone?:'CLEAR'|'WATCH'|'CRITICAL'|'INCOMPLETE';signalCount?:number}>;
  context:StaffSection<StaffContext>;
- programming:StaffSection<StaffProgramming[]>;tomorrow?:StaffSection<{date:string;birthdayDate?:string;items:StaffProgramming[];birthdays:number|null}>;coverage:StaffSection<StaffCoverage>;
+ programming:StaffSection<StaffProgramming[]>;tomorrow?:StaffSection<{date:string;birthdayDate?:string;items:StaffProgramming[];birthdays:number|null;lastConfirmedBirthdays?:number|null;birthdayEvidence?:StaffContextEvidence}>;coverage:StaffSection<StaffCoverage>;
  countries:StaffSection<WorldGuestMapSummary>;map:StaffSection<RoomMapRow[]>;
  rooftop?:StaffSection<Array<{id:string;name:string;status:string;note:string}>>;
  today:StaffSection<OperatingPicture>;yesterday:StaffSection<OperatingPicture>;

@@ -1,6 +1,6 @@
 import {syncBirthdayActivationIfActive} from "@/server/birthday-activation-three-s";
 import {isDrinkCounterCountryRequest} from "@/config/access/drink-counter";
-import {readOverviewRetainedGuests} from "@/server/overview-retained-guests";
+import {canonicalBirthdayProjection,readOverviewRetainedGuests} from "@/server/overview-retained-guests";
 import {cookies} from "next/headers";
 import {sessionUser} from "@/server/house-store";
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
@@ -69,15 +69,13 @@ export async function GET(request:Request){
   return Response.json({
    ...publicData,
    guests,
-   birthdays,
-   upcomingBirthdays,
+   ...canonicalBirthdayProjection(dobSnapshot),
    birthdayPlanning,
    ...(nationality?{nationalities:nationality.data.nationalities,residenceCountries:nationality.data.residenceCountries,guestCountriesRepresented:nationality.data.guestCountriesRepresented,nationalityConfirmedAt:nationality.sync.syncedAt,nationalityTruth:nationality.data.nationalityTruth,residenceCountryTruth:nationality.data.residenceCountryTruth,nationalityDiagnostics:nationality.data.diagnostics}:{}),
    travelParty,
    dobDiagnostics:dobSnapshot.roster.diagnostics,
    dobRosterDiagnostics:{source:"canonical-dob-snapshot",rows:dobProjection.coverage.sourceObservedPopulation,expectedGuests:dobProjection.coverage.expectedGuests,shortfall:dobProjection.coverage.profileMissing},
    birthdayDobDiagnostics:dobSnapshot.birthdays.diagnostics,
-   dobSync:{status:dobSnapshot.status,lastAttemptAt:dobSnapshot.lastAttemptAt,lastConfirmedAt:dobSnapshot.birthdays.confirmedAt,refreshMs:DOB_REFRESH_MS,message:dobSnapshot.message,quality:{roster:dobSnapshot.roster.quality,birthdays:dobSnapshot.birthdays.quality}},
    guestDataCoverage,
    guestDataControl,
    dobThreeS:dobThreeS?{standardId:"std-frontdesk-dob-capture",standardVersion:1,trigger:"CLOUDBEDS_GUEST_DOB_CAPTURE",evaluation:dobThreeS.evaluation,requirementId:dobThreeS.requirementId}:null,

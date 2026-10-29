@@ -3,11 +3,13 @@
 import {useEffect,useRef,useState,type CSSProperties} from "react";
 import {createPortal} from "react-dom";
 import {usePathname} from "next/navigation";
-import {loadRetainedOverviewGuests,loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS,OVERVIEW_DOB_POPULATION_REFRESH_MS,chooseDobCoverage} from "@/lib/overview-guest-intelligence-client";
+import {loadRetainedOverviewGuests,loadOverviewGuestIntelligence,OVERVIEW_DOB_REFRESH_MS,OVERVIEW_DOB_POPULATION_REFRESH_MS,chooseBirthdayProjection,chooseDobCoverage} from "@/lib/overview-guest-intelligence-client";
 import type {CurrentDobCoverage} from '@/server/cloudbeds-dob-population';
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
 import styles from './BirthdayCoverageBridge.module.css';
 import type {StaffDobCoverage} from '@/domain/staff-overview';
+import {assessBirthdaySource} from '@/domain/birthday-source';
+import type {BirthdaySnapshot} from '@/domain/front-desk-birthdays';
 
 export const OVERVIEW_DOB_DETAILS_OPEN='houseos:overview-dob-details-open';
 
@@ -46,6 +48,8 @@ type BirthdayPlanning={
 type GuestIntelligenceResponse={
  ok:true;
  date?:string;
+ retained?:boolean;
+ dobSync?:BirthdaySnapshot['dobSync'];
  guestDataCoverage?:GuestDataCoverage;
  birthdays?:BirthdayGuest[];
  upcomingBirthdays?:BirthdayGuest[];
@@ -186,6 +190,9 @@ export function BirthdayCoverageBridge(){
  const [target,setTarget]=useState<HTMLElement|null>(null);
  const [data,setData]=useState<GuestIntelligenceResponse|null>(null);
  const [failed,setFailed]=useState(false);
+ const [,tick]=useState(0);
+ const confirmation=data?.dobSync?.lastConfirmedAt;
+ useEffect(()=>{const at=Date.parse(confirmation??'');if(!Number.isFinite(at))return;const delay=at+600001-Date.now();if(delay<=0)return;const timer=setTimeout(()=>tick(n=>n+1),delay);return()=>clearTimeout(timer)},[confirmation]);
  const [detailOpen,setDetailOpen]=useState(false);
  const [detail,setDetail]=useState<DobDetailResponse|null>(null);
  const [detailLoading,setDetailLoading]=useState(false);
@@ -219,12 +226,12 @@ export function BirthdayCoverageBridge(){
   if(pathname!=="/operations/overview")return;
   let active=true;
   let freshAccepted=false;
-  const accept=(body:GuestIntelligenceResponse)=>{const coverage=detailOpenRef.current?coverageRef.current:body.guestDataCoverage?chooseDobCoverage(coverageRef.current,body.guestDataCoverage):coverageRef.current;coverageRef.current=coverage;setData({...body,guestDataCoverage:coverage});};
+  const accept=(body:GuestIntelligenceResponse)=>{const coverage=detailOpenRef.current?coverageRef.current:body.guestDataCoverage?chooseDobCoverage(coverageRef.current,body.guestDataCoverage):coverageRef.current;coverageRef.current=coverage;setData(current=>({...chooseBirthdayProjection(current,body),guestDataCoverage:coverage}));};
   void loadRetainedOverviewGuests<GuestIntelligenceResponse>().then(body=>{if(active&&!freshAccepted)accept(body)}).catch(()=>{});
   const load=()=>loadOverviewGuestIntelligence<GuestIntelligenceResponse>().then(body=>{if(active){freshAccepted=true;accept(body);setFailed(false);}}).catch(()=>{if(active)setFailed(true);});
   load();
   const timer=window.setInterval(load,OVERVIEW_DOB_REFRESH_MS);
-  const populationTimer=window.setInterval(()=>{if(detailOpenRef.current){setDetailRefresh(value=>value+1);return;}void loadRetainedOverviewGuests<GuestIntelligenceResponse>().then(body=>{if(active&&body.guestDataCoverage&&!detailOpenRef.current){const coverage=chooseDobCoverage(coverageRef.current,body.guestDataCoverage);coverageRef.current=coverage;setData(current=>({...current,ok:true,guestDataCoverage:coverage}));}}).catch(()=>{});},OVERVIEW_DOB_POPULATION_REFRESH_MS);
+  const populationTimer=window.setInterval(()=>{if(detailOpenRef.current){setDetailRefresh(value=>value+1);return;}void loadRetainedOverviewGuests<GuestIntelligenceResponse>().then(body=>{if(active&&body.guestDataCoverage&&!detailOpenRef.current){const coverage=chooseDobCoverage(coverageRef.current,body.guestDataCoverage);coverageRef.current=coverage;setData(current=>({...chooseBirthdayProjection(current,body),guestDataCoverage:coverage}));}}).catch(()=>{});},OVERVIEW_DOB_POPULATION_REFRESH_MS);
   return()=>{active=false;window.clearInterval(timer);window.clearInterval(populationTimer);};
  },[pathname]);
 
@@ -265,8 +272,9 @@ export function BirthdayCoverageBridge(){
  const primary=failed&&!coverage?"DOB OFFLINE":!coverage?"CHECKING":!available?"DOB UNAVAILABLE":`${known}/${expected} DOBs`;
  const secondary=!coverage?failed?"Refresh unavailable":"DOB coverage":!available?"Current PMS population unavailable":`${percent}% of in-house guests · ${coverage?.dobUnknown??0} not captured`;
  const title=available?`${known} of ${expected} current in-house guests have a DOB (${percent}%). ${coverage?.dobUnknown??0} DOBs not captured. Click for identified guests without DOB and unresolved positions.`:"Authoritative current in-house PMS population unavailable. DOB coverage is unavailable.";
- const plan=planningCopy(data);
- const birthdayToday=!failed&&data?.date===today&&Boolean(data.birthdays?.some(guest=>guest.birthdayToday===true&&guest.birthdayInDays===0&&guest.birthdayDate===today&&/^\d{4}-\d{2}-\d{2}$/.test(guest.birthDate??"")));
+ const birthdayEvidence=assessBirthdaySource(data?{...data,date:data.date??''}:null,today,Date.now(),failed);
+ const plan=birthdayEvidence.counts.upcoming!==null?planningCopy(data):null;
+ const birthdayToday=!failed&&(birthdayEvidence.counts.today??0)>0&&Boolean(data?.birthdays?.some(guest=>guest.birthdayToday===true&&guest.birthdayInDays===0&&guest.birthdayDate===today&&/^\d{4}-\d{2}-\d{2}$/.test(guest.birthDate??"")));
 
  return createPortal(<>
   {!target.closest?.('[data-overview-context-authority="CANONICAL_SERVER"]')&&<button type="button" data-houseos-dob-cake="true" title={title} aria-label="Open in-house guests missing date of birth" onClick={()=>setDetailOpen(true)} style={{position:"absolute",right:10,top:"50%",transform:"translateY(-50%)",width:108,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:0,textAlign:"center",pointerEvents:"auto",cursor:"pointer",color:"var(--ink, #191915)",zIndex:3,border:0,background:"transparent",padding:0,font:"inherit",borderRadius:8}}>
