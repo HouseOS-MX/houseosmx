@@ -5,7 +5,7 @@ import Link from 'next/link';
 import {useAccessSession} from './AccessGate';
 import {Card} from './Primitives';
 import {OverviewHeroRevenuePlaceholders} from './OverviewFinancialPulses';
-import {HouseControlInstrument} from './HouseControlInstrument';
+import {HouseControlInstrument,HouseControlDetails} from './HouseControlInstrument';
 import {TodayContextPanel,HouseProgrammingPanel,type TodayForecast} from './HouseTodayPanels';
 import {HouseCoverage} from './HouseCoverage';
 import {WorldGuestMap} from './WorldGuestMap';
@@ -98,18 +98,23 @@ export function OverviewOperationalSurface({data,source,weather,heroFinancial,fi
  <div data-overview-authority="CANONICAL_SERVER" className={`grid ${styles.overviewGrid} ${layout.grid} ${partialHeader?layout.partialHeader:''}`}>
  {visible(data?.condition)&&access.condition&&<Card title="House condition" meta="overall operating truth · now" className={`${styles.houseState} ${layout.conditionCard}`}>
  <div data-overview-section="condition" className={layout.controlFirst}>
-  {controls&&<HouseControlInstrument tone={condition?.condition==='INCOMPLETE'?'INCOMPLETE':condition?.tone||'INCOMPLETE'} signalCount={condition?.signalCount||0} {...controls}/>}
-  <OverviewSectionState section={data?.condition}/>
-  <div className={layout.conditionSummary}><h2>{houseLabel}</h2><p>{condition?.reason||'The current authorized sources cannot establish the operating condition.'}</p></div>
+  {controls&&<HouseControlInstrument sourceState={data?.condition.state} tone={condition?.condition==='INCOMPLETE'?'INCOMPLETE':condition?.tone||'INCOMPLETE'} signalCount={condition?.signalCount||0} {...controls}/>}
+  <div className={layout.conditionSummary}><h2>{houseLabel}</h2></div>
  </div>
  {heroFinancial??<OverviewHeroRevenuePlaceholders/>}
  {visible(data?.experience)&&access.experience&&<HouseGuestExperiencePulse/>}
- <div className={layout.supportingDetails}>
-  <AuthorizedLink href="/operations/automation" className={styles.reasonCell}><span>Operational Requirements</span><b>{summary?`${summary.atRisk} at risk · ${summary.verificationRequired} verification required`:'Complete population unavailable'}</b><small>{summary?`${summary.active} active · ${summary.governanceGaps} genuine governance gap${summary.governanceGaps===1?'':'s'} · ${summary.sourceTruth} intentional source-truth control${summary.sourceTruth===1?'':'s'}`:'Complete authorized Requirement truth is unavailable'}</small></AuthorizedLink>
-  <AuthorizedLink href="/operations/integrations" className={styles.reasonCell}><span>Data health</span><b>{label(condition?.dataHealth||'INCOMPLETE')}</b><small>{context?.verificationEvidence?.detail||'Required operating sources must be complete.'}</small></AuthorizedLink>
- </div></Card>}
+ <div className={layout.supportingDetails} data-house-condition-footer>
+  <AuthorizedLink href="/operations/automation" className={styles.reasonCell}><span>Requirements</span><b>{summary?`${summary.atRisk} at risk · ${summary.verificationRequired} verification required`:'Unavailable'}</b>{summary&&data?.priorities.state!=='CURRENT'&&<small>{label(data?.priorities.state||'UNAVAILABLE')}</small>}</AuthorizedLink>
+  <AuthorizedLink href="/operations/integrations" className={styles.reasonCell}><span>Data health</span><b>{label(condition?.dataHealth||'INCOMPLETE')}</b>{data?.condition.state==='LAST_CONFIRMED'&&<small>LAST CONFIRMED</small>}</AuthorizedLink>
+ </div>
+ <details className={layout.conditionDetails} data-house-condition-details><summary>Details</summary><div>
+  <h4>House condition</h4><p>{condition?.reason||'The current authorized sources cannot establish the operating condition.'}</p><OverviewSectionState section={data?.condition}/>
+  {controls?<HouseControlDetails {...controls} tone={condition?.condition==='INCOMPLETE'?'INCOMPLETE':condition?.tone||'INCOMPLETE'} signalCount={condition?.signalCount||0}/>:<p>Control score unavailable. Complete control evidence has not been established.</p>}
+  <h4>Operational Requirements</h4><p>{summary?`${summary.active} active · ${summary.governanceGaps} genuine governance gap${summary.governanceGaps===1?'':'s'} · ${summary.sourceTruth} intentional source-truth control${summary.sourceTruth===1?'':'s'}`:'Complete authorized Requirement truth is unavailable'}</p><OverviewSectionState section={data?.priorities}/>
+  <h4>Data health</h4><p>{context?.verificationEvidence?.detail||'Required operating sources must be complete.'}</p>
+ </div></details></Card>}
  {visible(data?.context)&&(access.weather||access.turnover||access.birthdays)&&<TodayContextPanel operatingDate={data?.operatingDate||''} dateLabelBasis="operating" pms={data?.today.asOf?{asOf:data.today.asOf}:null} pmsFailed={data?.today.state==='UNAVAILABLE'} weather={access.weather?weather.value:null} weatherFailed={access.weather&&weather.state!=='CURRENT'&&Boolean(weather.latestAttempt)} guestIntel={null} guestIntelFailed={true} workQueue={null} workQueueAttempted={true} workState={{}} blockedUnitIDs={new Set()} evidence={context} canonicalEvidence birthdayAllowed={access.birthdays} onOpenDobDetails={onOpenDobDetails} weatherAllowed={access.weather} className={layout.context} onOpenBrief={canAccessProductionPath(profile,'/operations/briefing')?()=>{window.location.assign('/operations/briefing')}:undefined}><OverviewSectionState section={contextSection}/></TodayContextPanel>}
- {visible(data?.programming)&&access.programming&&<HouseProgrammingPanel operatingDate={data?.operatingDate||''} eventPreflight={{}} rows={data?.programming.data??null} calendarAccess={canAccessProductionPath(profile,'/tools/calendar')} eventsAccess={canAccessProductionPath(profile,'/operations/events')}>{data?.tomorrow?.data&&<TomorrowLookAhead baseDate={data.operatingDate} projection={data.tomorrow.data} guestIntel={context?.birthdaysTomorrow!=null?tomorrowGuestIntel??null:null} guestFailed={data.tomorrow.data.birthdays==null}/>}<OverviewSectionState section={data?.programming}/></HouseProgrammingPanel>}
+ {visible(data?.programming)&&access.programming&&<HouseProgrammingPanel className={layout.programming} operatingDate={data?.operatingDate||''} eventPreflight={{}} rows={data?.programming.data??null} calendarAccess={canAccessProductionPath(profile,'/tools/calendar')} eventsAccess={canAccessProductionPath(profile,'/operations/events')}>{data?.tomorrow?.data&&<TomorrowLookAhead baseDate={data.operatingDate} projection={data.tomorrow.data} guestIntel={context?.birthdaysTomorrow!=null?tomorrowGuestIntel??null:null} guestFailed={data.tomorrow.data.birthdays==null}/>}<OverviewSectionState section={data?.programming}/></HouseProgrammingPanel>}
  {visible(data?.experience)&&access.experience&&<HouseGuestSignals/>}
  {visible(data?.coverage)&&access.schedule&&data?.coverage.data&&<HouseCoverage projection={data?.coverage.data??undefined} operatingDate={data?.operatingDate||''} assignments={[]} scheduleStatus="DRAFT"><OverviewSectionState section={data?.coverage}/></HouseCoverage>}
  {visible(countries)&&access.countries&&<Card title="House makeup · countries represented" meta={meta} className={styles.coverage}><div data-overview-section="countries"><WorldGuestMap summary={country??undefined} retained={countries?.state==='LAST_CONFIRMED'} failed={countries?.state==='UNAVAILABLE'} confirmedAt={countries?.asOf||undefined} onViewGaps={onViewCountryGaps}/><OverviewSectionState section={countries}/></div></Card>}

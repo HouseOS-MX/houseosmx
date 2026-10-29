@@ -8,3 +8,14 @@
 .supportingDetails>*{background:transparent!important;padding:0!important;min-width:0;min-height:0!important}.supportingDetails small{font-size:11px!important;line-height:1.5!important}
 @media(max-width:520px){.supportingDetails{grid-template-columns:1fr}}
 .conditionCard{padding:12px}.conditionCard :global(.cardhead){margin-bottom:6px}.conditionCard :global([data-guest-experience-pulse]){margin-top:8px;padding-top:8px}.conditionCard :global([data-guest-kpi]){padding:6px 8px;gap:3px}.supportingDetails b{margin:3px 0!important}
+
+/* Closed view stays operational; the native disclosure keeps every permitted fact. */
+.conditionSummary{margin:4px 0}.supportingDetails{grid-template-columns:minmax(0,2fr) minmax(0,1fr);margin-top:6px;padding-top:6px;gap:8px}.supportingDetails b{margin:2px 0!important}.supportingDetails small{font-size:11px!important}
+.conditionDetails{margin-top:4px;border-top:1px solid rgba(255,255,255,.11);font-size:12px;line-height:1.5;color:var(--color-on-dark-secondary)}
+.conditionDetails>summary{min-height:40px;display:list-item;align-content:center;padding:9px 4px;color:var(--white);cursor:pointer;touch-action:manipulation}
+.conditionDetails>summary:focus-visible{outline:2px solid var(--orange);outline-offset:2px}.conditionDetails>div{padding:0 4px 8px}.conditionDetails h4{font-size:12px;color:var(--white);margin:10px 0 4px}.conditionDetails p{margin:4px 0}.conditionDetails ul{padding-left:18px;margin:6px 0}.conditionDetails li{margin:4px 0}.conditionDetails .source{font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+@media(pointer:coarse){.conditionDetails>summary{min-height:44px}}
+
+/* Balance the whole shared row with readable evidence, not stretched empty cells. */
+.context{padding:12px}.context :global([data-overview-context-authority] > div){padding:9px}.context :global([data-overview-context-authority] > div > small){font-size:12px;line-height:1.4}.context .source,.programming .source{font-size:12px;line-height:1.4}
+.programming{padding:12px}.programming :global([data-houseos-tomorrow-lookahead]){margin-top:10px!important;padding-top:8px!important}

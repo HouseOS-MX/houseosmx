@@ -1,4 +1,4 @@
-.instrument{width:100%;min-width:0;margin:6px 0;color:var(--color-on-dark-secondary)}
+.instrument{width:100%;min-width:0;margin:2px 0 4px;color:var(--color-on-dark-secondary)}
 .ringClear{color:var(--color-on-dark-success)}.ringWatch{color:var(--color-on-dark-warning)}.ringCritical{color:var(--orange)}.ringUnknown{color:#aaa79e}
 .tone{font:11px/1.4 var(--mono);letter-spacing:.06em;color:var(--color-on-dark-secondary)}
 .scope{display:block;width:100%;height:auto;overflow:visible}
