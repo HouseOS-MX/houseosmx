@@ -9,10 +9,11 @@ describe('Overview scoped color roles and contrast',()=>{
  it('uses readable muted red only on the shared Guest Signals section',()=>{
   const css=readFileSync('src/components/HouseGuestExperiencePulse.module.css','utf8');
   const rule=css.match(/\.signalSection\{([^}]+)\}/)![1];
-  const surface=rule.match(/background:(#[\da-f]{6})/)![1];
+  const surface=readFileSync('src/app/globals.css','utf8').match(/--red:(#[\da-f]{6})/)![1];
+  expect(rule).toContain('background:var(--red);border-color:var(--red)');
   const muted=rule.match(/--muted:(#[\da-f]{6})/)![1];
   const line=rule.match(/--line:(#[\da-f]{6})/)![1];
-  expect(surface).toBe('#8f2d32');expect(rule).toContain('color:var(--white)');
+  expect(surface).toBe('#8b4639');expect(rule).toContain('color:var(--white)');
   expect(contrast(tokens['--color-inverse-text'],surface)).toBeGreaterThanOrEqual(4.5);
   expect(contrast(muted,surface)).toBeGreaterThanOrEqual(4.5);
   expect(contrast(line,surface)).toBeGreaterThanOrEqual(3);
