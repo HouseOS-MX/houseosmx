@@ -6,6 +6,7 @@ import {assessBirthdaySource} from '@/domain/birthday-source';
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
 import {birthdayView,newerBirthday,type BirthdaySnapshot} from '@/domain/front-desk-birthdays';
 import {isAuthorizationFailure} from './client-security-context';
+import {useBirthdayCalendarDate} from './use-front-desk-birthdays';
 
 type Evidence={dobSync?:BirthdaySnapshot['dobSync'];guestDataCoverage?:BirthdaySnapshot['guestDataCoverage'];nationalityConfirmedAt?:string;sync?:{syncedAt?:string;freshness?:string}};
 export type GuestDetails=CloudbedsGuestIntelligence&Evidence;
@@ -40,32 +41,33 @@ export function newerGuestDetails(current:GuestDetails|null,next:GuestDetails):G
  return next;
 }
 export function useGuestIntelligence(allowed:boolean,identity:string){
+ const calendarDate=useBirthdayCalendarDate(),scope=JSON.stringify([identity,calendarDate]);
  const [details,setDetails]=useState<GuestDetails|null>(null),[summary,setSummary]=useState<GuestSummary|null>(null),[refreshing,setRefreshing]=useState(false),[error,setError]=useState(''),[summaryError,setSummaryError]=useState('');
- const [birthdaySnapshot,setBirthdaySnapshot]=useState<BirthdaySnapshot|null>(null),[now,setNow]=useState(Date.now),[storedScope,setStoredScope]=useState(identity);
+ const [birthdaySnapshot,setBirthdaySnapshot]=useState<BirthdaySnapshot|null>(null),[now,setNow]=useState(Date.now),[storedScope,setStoredScope]=useState(scope);
  const retryRef=useRef<()=>void>(()=>{});
  useEffect(()=>{
   let active=true,fullPending=false,retainedPending=false,denied=false;
-  setStoredScope(identity);setDetails(null);setSummary(null);setBirthdaySnapshot(null);setError('');setSummaryError('');
+  setStoredScope(scope);setDetails(null);setSummary(null);setBirthdaySnapshot(null);setError('');setSummaryError('');
   if(!allowed){setRefreshing(false);return;}
-  const reader=createGuestIntelligenceSessionReader(identity),valid=()=>active&&!denied;
+  const reader=createGuestIntelligenceSessionReader(scope),valid=()=>active&&!denied&&calendarDate===birthdayCalendarDate(new Date().toISOString());
   const deny=(reason:unknown)=>{if(!isAuthorizationFailure(reason))return false;denied=true;reader.dispose();setDetails(null);setSummary(null);setBirthdaySnapshot(null);setError('Guest information is no longer authorized.');return true;};
-  const acceptBirthday=(value:Retained|GuestDetails)=>{if(Array.isArray(value.birthdays)&&Array.isArray(value.upcomingBirthdays)){setNow(Date.now());setBirthdaySnapshot(current=>newerBirthday(current,value as BirthdaySnapshot,value.date));}};
+  const acceptBirthday=(value:Retained|GuestDetails)=>{if(value.date===calendarDate&&Array.isArray(value.birthdays)&&Array.isArray(value.upcomingBirthdays)){setNow(Date.now());setBirthdaySnapshot(current=>newerBirthday(current,value as BirthdaySnapshot,calendarDate));}};
   const retained=async()=>{if(retainedPending)return;retainedPending=true;try{
    const value=await reader.retained<Retained>();if(!value.ok||value.retained!==true||!value.date)throw Error('Unavailable');
-   if(valid()){acceptBirthday(value);setSummary(current=>newerGuestSummary(current,guestSummary(value)));setSummaryError('');}
+   if(valid()&&value.date===calendarDate){acceptBirthday(value);setSummary(current=>newerGuestSummary(current,guestSummary(value)));setSummaryError('');}
   }catch(reason){if(valid()&&!deny(reason))setSummaryError('Retained summary unavailable.')}finally{retainedPending=false;}};
   const full=async()=>{if(fullPending)return;fullPending=true;setRefreshing(true);try{
    const value=await reader.full<GuestDetails>();if(!value.ok||!value.date||!stamp(value.sync?.syncedAt??value.asOf)||!Array.isArray(value.guests))throw Error('Unavailable');
-   if(valid()){acceptBirthday(value);setDetails(current=>newerGuestDetails(current,value));setSummary(current=>newerGuestSummary(current,guestSummary(value)));setError('');}
+   if(valid()&&value.date===calendarDate){acceptBirthday(value);setDetails(current=>newerGuestDetails(current,value));setSummary(current=>newerGuestSummary(current,guestSummary(value)));setError('');}
   }catch(reason){if(valid()&&!deny(reason))setError(reason instanceof Error&&['TimeoutError','AbortError'].includes(reason.name)?'Guest details timed out after 45 seconds. Last confirmed information is retained.':'Guest details could not be refreshed. Last confirmed information is retained.');}finally{fullPending=false;if(active)setRefreshing(false);}};
   const refresh=()=>{if(!valid())return;setNow(Date.now());void retained();void full();};retryRef.current=refresh;refresh();
   const timer=window.setInterval(refresh,60_000);
   return()=>{active=false;reader.dispose();window.clearInterval(timer);if(retryRef.current===refresh)retryRef.current=()=>{};};
- },[allowed,identity]);
+ },[allowed,scope,calendarDate]);
  const confirmedAt=birthdaySnapshot?.dobSync?.lastConfirmedAt;
  useEffect(()=>{const stamp=Date.parse(confirmedAt??'');if(!Number.isFinite(stamp))return;const delay=stamp+600001-Date.now();if(delay<=0){setNow(Date.now());return;}const timer=setTimeout(()=>setNow(Date.now()),delay);return()=>clearTimeout(timer)},[confirmedAt,identity]);
- const visible=allowed&&storedScope===identity;
- const birthday=birthdayView(visible?birthdaySnapshot:null,birthdayCalendarDate(new Date(now).toISOString()),now,error?'FAILED':'SUCCESS');
+ const visible=allowed&&storedScope===scope;
+ const birthday=birthdayView(visible?birthdaySnapshot:null,calendarDate,now,error?'FAILED':'SUCCESS');
  const currentSummary=visible&&summary?{...summary,...(birthdaySnapshot?{birthday:guestSummary(birthdaySnapshot as Retained).birthday}:{})}:null;
  return{details:visible?details:null,summary:currentSummary,birthday,refreshing,error,summaryError,retry:()=>retryRef.current()};
 }
