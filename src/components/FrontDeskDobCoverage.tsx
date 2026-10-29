@@ -9,7 +9,7 @@ import {frontDeskDobCoverage} from '@/domain/front-desk-dob-coverage';
 import type {useFrontDeskBirthdays} from '@/lib/use-front-desk-birthdays';
 import styles from './FrontDeskToday.module.css';
 
-type Props={source:ReturnType<typeof useFrontDeskBirthdays>;calendarDate:string};
+type Props={source:Omit<ReturnType<typeof useFrontDeskBirthdays>,'countries'>;calendarDate:string};
 const time=(value:string|null)=>value&&Number.isFinite(Date.parse(value))?new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'unavailable';
 
 /** Count-only display reuses the existing source lifetime; guest details are click-only. */

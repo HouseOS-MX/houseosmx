@@ -33,11 +33,11 @@ subscribeClientSecurity(()=>{cached=null;for(const f of flights.values())f.contr
 const scopeKey=(scope:string)=>{const s=getClientSecuritySnapshot();return JSON.stringify([s.generation,s.identity,scope,birthdayCalendarDate(new Date().toISOString())])};
 
 /** Coalesce only matching access lifetimes. A departing consumer cannot cancel another reader. */
-function read<T>(retained:boolean,scope:string,signal?:AbortSignal):Promise<T>{
+function read<T>(retained:boolean,scope:string,signal?:AbortSignal,countryOnly=false):Promise<T>{
  const security=getClientSecuritySnapshot();
  if(signal?.aborted)return Promise.reject(new DOMException('Session changed','AbortError'));
  if(security.phase==='SIGNED_OUT'||security.phase==='PAUSED')return Promise.reject(new ClientSecurityChangedError());
- const url='/api/integrations/cloudbeds/guest-intelligence'+(retained?'?view=retained':''),key=scopeKey(scope)+url;
+ const url='/api/integrations/cloudbeds/guest-intelligence'+(countryOnly?'?view=retained&projection=country-context':retained?'?view=retained':''),key=scopeKey(scope)+url;
  let flight=flights.get(key);
  if(!flight){
   const controller=new AbortController();
@@ -88,5 +88,5 @@ export function createGuestIntelligenceSessionReader(scope=''){
   if(summary)retained=work;else full=work;
   return work.finally(()=>{if(summary&&retained===work)retained=null;if(!summary&&full===work)full=null;}) as Promise<T>;
  };
- return{full:<T,>()=>load<T>(false),retained:<T,>()=>load<T>(true),dispose:()=>controller.abort()};
+ return{full:<T,>()=>load<T>(false),retained:<T,>()=>load<T>(true),countries:<T,>()=>read<T>(true,scope,controller.signal,true),dispose:()=>controller.abort()};
 }

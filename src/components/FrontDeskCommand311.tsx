@@ -1,4 +1,5 @@
 "use client";
+import dynamic from 'next/dynamic';
 import {scheduleTouchesDate,scheduleActiveAt,scheduleHoursOnDate,scheduleTimeLabel} from "@/domain/schedule-roster";
 import {guestCaseEvidenceLabel} from "@/domain/no-show-presentation";
 
@@ -39,6 +40,8 @@ import {useProgrammingChecks} from "@/lib/use-programming-checks";
 import styles from "./FrontDeskCommand311.module.css";
 
 type RoomMapStatus="READY"|"OCCUPIED"|"DIRTY"|"CLEANING"|"INSPECTION_DUE"|"AT_RISK"|"BLOCKED"|"UNKNOWN";
+// Map geometry is below the core controls and must not enter their initial bundle.
+const FrontDeskWorldGuestMap=dynamic(()=>import('./FrontDeskWorldGuestMap').then(module=>module.FrontDeskWorldGuestMap),{ssr:false});
 
 const timeMinutes=(value:string)=>{const [hour,minute]=value.split(":").map(Number);return Number.isFinite(hour)&&Number.isFinite(minute)?hour*60+minute:0};
 const currentMexicoMinute=()=>{const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());return Number(parts.find(part=>part.type==="hour")?.value||0)*60+Number(parts.find(part=>part.type==="minute")?.value||0)};
@@ -163,6 +166,7 @@ export default function FrontDeskCommand311(){
    <section className="card fd-coverage311"><div className="cardhead"><h3>Front Desk coverage</h3><div className={todayStyles.coverageMeta}><span>{frontDeskAssignments.length?`${frontDeskAssignments.length} published assignment${frontDeskAssignments.length===1?"":"s"} today`:"NO PUBLISHED FRONT DESK COVERAGE"}</span><FrontDeskPendingBalances operatingDate={state.operatingDate}/></div></div><div className="fd-coverage-grid311"><div className="fd-coverage-cell311 lead"><span>Responsible for Front Desk</span><b>{deskLead?deskLead.person:"Not assigned"}</b><small>{deskLead?`${deskLead.position} · ${deskLead.start}–${deskLead.end}${isActive(deskLead)?" · on shift now":""}`:"No published Front Desk assignment for today"}</small></div><div className="fd-coverage-cell311"><span>Team on shift now</span><b>{activeAssignments.length?activeAssignments.map(row=>row.person).join(" · "):"No one scheduled now"}</b><small>{activeAssignments.length?activeAssignments.map(row=>`${row.person} ${row.start}–${row.end}`).join(" · "):"No active Front Desk shift at this time"}</small></div><div className="fd-coverage-cell311"><span>Next coverage</span><b>{nextAssignment?nextAssignment.person:"—"}</b><small>{nextAssignment?`${nextAssignment.position} · ${nextAssignment.start}–${nextAssignment.end}`:"No later Front Desk assignment published today"}</small></div></div></section>
 
    <HouseCoverage operatingDate={state.operatingDate} assignments={tools.scheduleAssignments} scheduleStatus={tools.scheduleStatus}/>
+   <FrontDeskWorldGuestMap section={birthdaySource.countries}/>
 
    <TurnoverGovernanceNotice queue={queue}/>
    <section className="card turnover-progress311 turnover-progress-compact311 fd-turnover311">{queueError&&<p className="policy" role="alert">Current bed readiness is unavailable. Previous readiness is not current. {queueError}</p>}<div className="turnover-progress-head311"><div><span>Today · bed readiness progress</span><b>{queue?progress.total?`${progress.ready} / ${progress.total} READY · ${progress.percent===null?"UNKNOWN":progress.percent+"%"}`:"No bed-readiness work today":queueError?"Readiness unavailable":"Connecting to readiness queue"}</b></div><small>{queue?`${queue.date} · ${workSync.status} · departures + vacant dirty · same source as Overview + Housekeeping`:queueError||"Cloudbeds + House OS housekeeping queue"}</small></div><div className="turnover-progress-track311" role="progressbar" aria-label="Verified bed readiness progress" aria-valuemin={0} aria-valuemax={progress.total||0} aria-valuenow={progress.unknown?undefined:progress.ready}><div className="turnover-progress-fill311" style={{width:`${progress.percent??0}%`}}/></div><div className="turnover-progress-stages311"><div><span>Waiting</span><b>{queue?progress.waiting:"—"}</b></div><div><span>Cleaning</span><b>{queue?progress.cleaning:"—"}</b></div><div className="ready"><span>Ready</span><b>{queue?progress.ready:"—"}</b></div><div><span>Inspection</span><b>{queue?progress.inspection:"—"}</b></div></div></section>
