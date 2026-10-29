@@ -1,4 +1,4 @@
-.instrument{width:100%;min-width:0;margin:12px 0;color:var(--color-on-dark-secondary)}
+.instrument{width:100%;min-width:0;margin:6px 0;color:var(--color-on-dark-secondary)}
 .ringClear{color:var(--color-on-dark-success)}.ringWatch{color:var(--color-on-dark-warning)}.ringCritical{color:var(--orange)}.ringUnknown{color:#aaa79e}
 .tone{font:11px/1.4 var(--mono);letter-spacing:.06em;color:var(--color-on-dark-secondary)}
 .scope{display:block;width:100%;height:auto;overflow:visible}
@@ -6,6 +6,6 @@
 .trace{fill:none;stroke:currentColor;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}
 .score{text-anchor:middle;font:600 32px/1 var(--mono);letter-spacing:-.04em;fill:#f4f2eb}.scoreUnit{text-anchor:middle;font:10px/1 var(--mono);fill:var(--color-on-dark-secondary)}
 .readout{display:flex;align-items:center;justify-content:space-between;gap:10px;font:12px/1.5 var(--mono);color:var(--color-on-dark-secondary)}
-.qualification{display:block;margin-top:7px;font:12px/1.5 var(--mono);color:var(--color-on-dark-secondary)}
+.qualification{display:block;margin-top:4px;font:12px/1.35 var(--mono);color:var(--color-on-dark-secondary)}
 .pause{flex-shrink:0;border:1px solid var(--color-on-dark-secondary);border-radius:999px;background:transparent;color:#f4f2eb;padding:6px 9px;font:11px/1.2 var(--mono);cursor:pointer}.pause:focus-visible{outline:2px solid var(--orange);outline-offset:3px}.pause:disabled{cursor:default;color:var(--color-on-dark-secondary)}
 @media(max-width:520px){.readout{align-items:flex-start;flex-wrap:wrap}.score{font-size:26px}.scoreUnit{font-size:9px}}

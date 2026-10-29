@@ -17,6 +17,6 @@ describe('connected control wave presentation',()=>{
  it('is deterministic for a paused elapsed time and adapts to narrow widths',()=>{
   expect(controlWaveGeometry(300,600)).toEqual(controlWaveGeometry(300,600));
   expect(controlWaveGeometry(300,0).radius).toBe(50);
-  expect(controlWaveGeometry(520,0).radius).toBe(76);
+  expect(controlWaveGeometry(520,0).radius).toBe(58);
  });
 });

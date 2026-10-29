@@ -46,6 +46,6 @@ export function HouseControlInstrument(props:Props){
       <path ref={trace} className={styles.trace} d={geometry.path} data-control-wave/>
     </svg>
     <div className={styles.readout}><span>{measurement.satisfied}/{measurement.total} controls clear · {props.signalCount} recorded signal{props.signalCount===1?"":"s"}</span><button className={styles.pause} type="button" aria-pressed={paused} disabled={reduced} onClick={()=>setPaused(value=>!value)}>{reduced?'Reduced motion':paused?'Play wave':'Pause wave'}</button></div>
-    <span className={styles.qualification}>Control subset · not the overall House condition · not a health score</span>
+    <span className={styles.qualification}>Control subset · not the overall condition · not a health score</span>
   </div>;
 }
