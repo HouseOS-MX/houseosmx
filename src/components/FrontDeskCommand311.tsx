@@ -1,4 +1,5 @@
 "use client";
+import dynamic from 'next/dynamic';
 import {scheduleTouchesDate,scheduleActiveAt,scheduleHoursOnDate,scheduleTimeLabel} from "@/domain/schedule-roster";
 import {guestCaseEvidenceLabel} from "@/domain/no-show-presentation";
 
@@ -11,7 +12,6 @@ import {useBirthdayCalendarDate,useFrontDeskBirthdays} from '@/lib/use-front-des
 import {FrontDeskDobCoverage} from './FrontDeskDobCoverage';
 import {FrontDeskGuestExperience} from './FrontDeskGuestExperience';
 import {HouseCoverage} from "@/components/HouseCoverage";
-import {FrontDeskWorldGuestMap} from './FrontDeskWorldGuestMap';
 import {FrontDeskPendingBalances} from "@/components/FrontDeskPendingBalances";
 import {useAccessSession} from "@/components/AccessGate";
 import {hasPermission} from "@/config/access/permissions";
@@ -38,6 +38,8 @@ import {useProgrammingChecks} from "@/lib/use-programming-checks";
 import styles from "./FrontDeskCommand311.module.css";
 
 type RoomMapStatus="READY"|"OCCUPIED"|"DIRTY"|"CLEANING"|"INSPECTION_DUE"|"AT_RISK"|"BLOCKED"|"UNKNOWN";
+// Map geometry is below the core controls and must not enter their initial bundle.
+const FrontDeskWorldGuestMap=dynamic(()=>import('./FrontDeskWorldGuestMap').then(module=>module.FrontDeskWorldGuestMap),{ssr:false});
 
 const timeMinutes=(value:string)=>{const [hour,minute]=value.split(":").map(Number);return Number.isFinite(hour)&&Number.isFinite(minute)?hour*60+minute:0};
 const currentMexicoMinute=()=>{const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());return Number(parts.find(part=>part.type==="hour")?.value||0)*60+Number(parts.find(part=>part.type==="minute")?.value||0)};
