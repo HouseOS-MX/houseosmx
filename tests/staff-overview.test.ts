@@ -25,7 +25,7 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 export const profileFor=(role:Position):AccessProfile=>({id:'synthetic-profile',label:'Synthetic',mode:'ROLE',permissions:expandPermissionCompatibility(rolePermissions[role]),properties:[staffProperty]});
 const userFor=(role:Position):StoredUser=>({id:'synthetic-user',userCode:'91',displayName:'Synthetic Operator',role,active:true,createdAt:staffInstant});
-function dobFixture():CloudbedsDobSnapshot{return {date:staffDate,status:'COMPLETE',roster:{quality:{status:'COMPLETE',populationComplete:true,observedPopulation:1,confirmedDobs:1,unresolved:0}},birthdays:{quality:{status:'COMPLETE',populationComplete:true,unresolved:0},confirmedAt:staffInstant,upcomingBirthdays:[{birthdayToday:true,birthdayInDays:0,birthdayDate:staffDate,guestName:PRIVATE_MARKER,birthDate:'1990-10-27'}]}} as CloudbedsDobSnapshot;}
+function dobFixture():CloudbedsDobSnapshot{return {date:staffDate,status:'COMPLETE',roster:{quality:{status:'COMPLETE',populationComplete:true,observedPopulation:1,confirmedDobs:1,unresolved:0}},birthdays:{quality:{status:'COMPLETE',populationComplete:true,unresolved:0},confirmedAt:staffInstant,upcomingBirthdays:[{birthdayToday:true,birthdayInDays:0,birthdayDate:staffDate,guestName:'Synthetic Birthday Guest',birthDate:'1990-10-27'}]}} as CloudbedsDobSnapshot;}
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date(staffInstant));mocks.docs.clear();mocks.canonical.clear();mocks.domains=[];mocks.fail=false;mocks.failScopes.clear();mocks.houseRead=false;mocks.authCalls=0;mocks.afterAuth=null;
  vi.mocked(readCloudbedsDobSnapshot).mockClear();const f=staffSourceFixture();mocks.docs.set('house',f.house);mocks.docs.set('tools',f.tools);mocks.docs.set('housekeeping-'+staffDate,{});mocks.model=f.model;
  for(const [domain,data]of [['pms-today',f.today],['guest-nationalities-current-v6',f.geography]] as const)mocks.canonical.set(domain,{data,sync:{syncedAt:staffInstant,ageMs:0,freshness:'LIVE'}});
@@ -117,3 +117,18 @@ describe('Overview calendar birthdays and 07:00 operating-day contract',()=>{
  it.each(['date','membership','property','population'])('country %s incompatibility remains unavailable instead of mixing populations',async kind=>{boundary('2026-10-28T06:01:00Z','2026-10-27','2026-10-28');const p=mocks.canonical.get('pms-today') as any,g=mocks.canonical.get('guest-nationalities-current-v6') as any;if(kind==='date')p.data.date='2026-10-27';if(kind==='membership')g.data.currentMembershipKey=JSON.stringify(['2026-10-28',[['other-stay',3]],[]]);if(kind==='property')p.data.property.id='other-property';if(kind==='population')g.data.guestCountriesRepresented.totalGuests=2;const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.countries.data).toBeNull();expect(v.countries.state).toBe('UNAVAILABLE')});
  it('stale coherent calendar country evidence retains its source warning',async()=>{boundary('2026-10-28T06:01:00Z','2026-10-27','2026-10-28');const g=mocks.canonical.get('guest-nationalities-current-v6') as any;g.sync.ageMs=120001;g.sync.freshness='STALE';const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.countries.data?.representedGuests).toBe(3);expect(v.countries.state).toBe('LAST_CONFIRMED')});
 });
+
+ describe('Front Desk reuses the existing canonical condition without new source readers',()=>{
+ it('returns identical controls and Requirements from the already-read PMS result, without financial, birthday or provider reads',async()=>{
+  const profile=profileFor('Owner'),user=userFor('Owner'),pms=mocks.canonical.get('pms-today') as Awaited<ReturnType<typeof getCanonicalCloudbedsToday>>;
+  const standard=await loadStaffOverview(profile,user);vi.mocked(getCanonicalCloudbedsToday).mockClear();vi.mocked(readCloudbedsDobSnapshot).mockClear();mocks.domains=[];
+  const front=await loadStaffOverview(profile,user,{conditionOnly:true,canonicalToday:pms});
+  expect(front.condition).toEqual(standard.condition);expect(front.priorities).toEqual(standard.priorities);expect(getCanonicalCloudbedsToday).not.toHaveBeenCalled();expect(readCloudbedsDobSnapshot).not.toHaveBeenCalled();expect(mocks.domains).toEqual([]);
+ });
+ });
+
+ it('exposes birthday names only with both existing guest and moments capabilities',async()=>{
+  vi.mocked(readCloudbedsDobSnapshot).mockReset().mockImplementation(async()=>dobFixture());const allowed=await loadStaffOverview(profileFor('Reception'),userFor('Reception'));expect(allowed.context.data?.birthdayNames).toEqual(['Synthetic Birthday Guest']);
+  const base=profileFor('Reception'),profile={...base,permissions:base.permissions==='ALL'?[]:base.permissions.filter(p=>p!=='GUEST_MOMENTS_VIEW')};
+  const denied=await loadStaffOverview(profile,userFor('Reception'));expect(JSON.stringify(denied)).not.toContain('Synthetic Birthday Guest');expect(denied.context.data?.birthdayNames).toBeUndefined();
+ });

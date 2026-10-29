@@ -17,7 +17,7 @@ vi.mock('@/components/NoShowSourceContext',()=>({default:()=>null}));
 vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:'SYNCED'},setWork:vi.fn()})}));
 vi.mock('@/lib/use-programming-checks',()=>({useProgrammingChecks:()=>({state:{},status:'SYNCED'})}));
 vi.mock('@/components/DailyBriefNarrative',()=>({DailyBriefNarrative:({date}:any)=><div data-brief-date={date}/>}));
-vi.mock('@/components/FrontDeskGuestExperience',()=>({FrontDeskGuestExperience:()=>null}));
+vi.mock('@/components/FrontDeskGuestExperience',()=>({FrontDeskGuestExperience:({children}:{children:React.ReactNode})=><>{children}</>}));
 import FrontDeskCommand311 from '@/components/FrontDeskCommand311';
 import {TodayContextPanel,HouseProgrammingPanel} from '@/components/HouseTodayPanels';
 import {TomorrowLookAhead} from '@/components/TomorrowLookAheadBridge';

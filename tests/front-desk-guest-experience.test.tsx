@@ -18,3 +18,11 @@ describe('Front Desk released Guest Experience reuse',()=>{
  it.each(['wrong-property','missing-permission','unverified'])('does not request or render protected data for %s',reason=>{if(reason==='wrong-property')mock.properties=['OTHER'];if(reason==='missing-permission')mock.permissions=['FRONT_DESK_VIEW'];if(reason==='unverified')mock.verification='UNAVAILABLE';const html=renderToStaticMarkup(<FrontDeskGuestExperience/>);expect(html).toContain('unavailable with your current access');expect(mock.calls).toEqual([]);expect(html).not.toContain('1401')});
 });
 
+
+ it('keeps the approved shared hierarchy, one Guest Experience and N/A financial slots without new readers',()=>{
+  const snapshot={condition:{state:'LAST_CONFIRMED',asOf:'2026-10-29T18:00:00Z',source:'Synthetic canonical controls',data:{condition:'INCOMPLETE',dataHealth:'INCOMPLETE',reason:'Synthetic full-source explanation',tone:'INCOMPLETE',signalCount:0,controls:{pmsStatus:'FAILED',exceptions:{active:0,critical:0},maintenance:{active:0,critical:0},event:{recorded:0,required:15,atRisk:0,blockers:0},turnover:{total:0,atRisk:0,inspectionDue:0},blockedBeds:2}}},priorities:{state:'CURRENT',asOf:null,source:'Synthetic Requirements',data:null}} as Parameters<typeof FrontDeskGuestExperience>[0]['snapshot'];
+  const html=renderToStaticMarkup(<FrontDeskGuestExperience snapshot={snapshot}><section data-synthetic-context/><section data-synthetic-programming/></FrontDeskGuestExperience>);
+  expect(html).toContain('data-control-instrument');expect(html).toContain('CONTROL SUBSET');expect(html).toContain('2/4 controls clear');expect(html.match(/data-guest-experience-pulse/g)).toHaveLength(1);expect(html.match(/>N\/A</g)).toHaveLength(4);
+  expect(html.indexOf('data-guest-experience-pulse')).toBeLessThan(html.indexOf('data-house-condition-footer'));expect(html.indexOf('data-house-condition-footer')).toBeLessThan(html.indexOf('data-synthetic-context'));expect(html.indexOf('data-synthetic-context')).toBeLessThan(html.indexOf('data-synthetic-programming'));
+  expect(mock.calls).toEqual(['/api/operations/guest-experience-pulse?section=hostelworld','/api/operations/guest-experience-pulse?section=signals']);
+ });

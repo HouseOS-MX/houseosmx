@@ -93,7 +93,7 @@ export function TomorrowLookAheadBridge(){
 }
 
 /** Same look-ahead presentation, supplied by the existing screen-owned sources. */
-export function TomorrowLookAhead({tools,baseDate,guestIntel,guestFailed,projection,birthdayBaseDate,birthdayIncomplete=false,birthdayExpired=false,lastConfirmedBirthdays=null}:{tools?:ToolsState;baseDate:string;guestIntel:LookAheadGuestIntel|null;guestFailed:boolean;birthdayBaseDate?:string;birthdayIncomplete?:boolean;birthdayExpired?:boolean;lastConfirmedBirthdays?:number|null;projection?:{date:string;birthdayDate?:string;items:Array<{id:string;type:'ACTIVITY'|'EVENT';title:string;start:string;end:string;location:string;owner:string}>;birthdays:number|null;lastConfirmedBirthdays?:number|null;birthdayEvidence?:{detail:string}}}){
+export function TomorrowLookAhead({tools,baseDate,guestIntel,guestFailed,projection,birthdayBaseDate,birthdayIncomplete=false,birthdayExpired=false,lastConfirmedBirthdays=null}:{tools?:ToolsState;baseDate:string;guestIntel:LookAheadGuestIntel|null;guestFailed:boolean;birthdayBaseDate?:string;birthdayIncomplete?:boolean;birthdayExpired?:boolean;lastConfirmedBirthdays?:number|null;projection?:{date:string;birthdayDate?:string;birthdayNames?:string[];items:Array<{id:string;type:'ACTIVITY'|'EVENT';title:string;start:string;end:string;location:string;owner:string}>;birthdays:number|null;lastConfirmedBirthdays?:number|null;birthdayEvidence?:{detail:string}}}){
  const [now,setNow]=useState(Date.now),confirmedAt=guestIntel?.dobSync?.lastConfirmedAt;
  useEffect(()=>{setNow(Date.now());const stamp=Date.parse(confirmedAt??''),delay=stamp+600001-Date.now();if(!Number.isFinite(delay)||delay<=0)return;const timer=setTimeout(()=>setNow(Date.now()),delay);return()=>clearTimeout(timer)},[confirmedAt,birthdayBaseDate]);
  const birthdayEvidence=guestIntel?.dobSync?assessBirthdaySource({...guestIntel,birthdays:guestIntel.upcomingBirthdays?.filter(g=>g.birthdayInDays===0)},birthdayBaseDate??mexicoCityDate(),now,guestFailed):null;
@@ -102,6 +102,7 @@ export function TomorrowLookAhead({tools,baseDate,guestIntel,guestFailed,project
  const birthdayTomorrowDate=projection?.birthdayDate||addDays(birthdayBaseDate??baseDate,1),splitDates=birthdayTomorrowDate!==tomorrowDate;
  const birthdaySnapshot=birthdayBaseDate&&guestIntel?.date!==birthdayBaseDate||birthdayEvidence&&birthdayEvidence.counts.upcoming===null?null:guestIntel;
  const tomorrowBirthdays=(birthdaySnapshot?.upcomingBirthdays??[]).filter(guest=>dateOnly(guest.birthdayDate)===birthdayTomorrowDate);
+ const projectedNames=projection?.birthdayNames??[];
 
  const retainedCount=projection?.lastConfirmedBirthdays??lastConfirmedBirthdays??birthdayEvidence?.lastConfirmed?.tomorrow;
  const birthdayCount=projection?projection.birthdays??retainedCount:tomorrowBirthdays.length||retainedCount;
@@ -118,7 +119,8 @@ export function TomorrowLookAhead({tools,baseDate,guestIntel,guestFailed,project
     <span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.68}}>{item.type}</span>
     <div><b style={{display:"block",fontSize:10,lineHeight:1.25}}>{item.title}</b><small style={{display:"block",font:"7px/1.4 var(--mono)",opacity:.76}}>{item.start||"TBD"}{item.end&&item.end!=="TBD"?`–${item.end}`:""} · {item.location} · {item.owner}</small></div>
    </div>)}
-   {!tomorrowBirthdays.length&&(birthdayCount??0)>0&&<div style={{display:"grid",gridTemplateColumns:"72px minmax(0,1fr)",gap:8,borderTop:"1px solid rgba(23,23,21,.18)",paddingTop:6}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.68}}>Birthday</span><b style={{fontSize:10,lineHeight:1.25}}>🎂 {String(birthdayCount)+' '+(expired?'last-confirmed':'confirmed')+' birthday stay'+(birthdayCount===1?'':'s')}</b></div>}
+   {!tomorrowBirthdays.length&&!projectedNames.length&&(birthdayCount??0)>0&&<div style={{display:"grid",gridTemplateColumns:"72px minmax(0,1fr)",gap:8,borderTop:"1px solid rgba(23,23,21,.18)",paddingTop:6}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.68}}>Birthday</span><b style={{fontSize:10,lineHeight:1.25}}>🎂 {String(birthdayCount)+' '+(expired?'last-confirmed':'confirmed')+' birthday stay'+(birthdayCount===1?'':'s')}</b></div>}
+   {!!projectedNames.length&&<div style={{borderTop:'1px solid rgba(23,23,21,.18)',paddingTop:6,fontSize:12,lineHeight:1.45}}><span>Birthday · {birthdayTomorrowDate}</span><b style={{display:'block'}}>{expired?'Last confirmed · ':''}{projectedNames.join(' · ')}</b></div>}
    {tomorrowBirthdays.slice(0,3).map(guest=>{const planning=guestIntel?.birthdayPlanning?.[birthdayKey(guest)];return <div key={birthdayKey(guest)} style={{display:"grid",gridTemplateColumns:"72px minmax(0,1fr)",gap:8,borderTop:"1px solid rgba(23,23,21,.18)",paddingTop:6}}>
     <span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.68}}>Birthday{splitDates?` · ${birthdayTomorrowDate.slice(5)}`:""}</span>
     <div><b style={{display:"block",fontSize:10,lineHeight:1.25}}>🎂 {guest.guestName}</b><small style={{display:"block",font:"7px/1.4 var(--mono)",opacity:.76}}>{birthdayPartyCopy(guest,planning)}</small></div>

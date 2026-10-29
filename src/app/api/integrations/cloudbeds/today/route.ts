@@ -1,17 +1,30 @@
 import {authorizeDataAccess,unavailableDataResponse} from '@/server/data-access';
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
 import {reconcileCloudbedsTodaySnapshot} from "@/server/cloudbeds-departures";
+import {loadStaffOverview} from '@/server/staff-overview';
+import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {cloudbedsFailureResponse} from "@/server/cloudbeds-request";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 
-export async function GET(){
+export async function GET(request:Request){
   const auth=await authorizeDataAccess(["FRONT_DESK_VIEW","LIVING_HOUSE_VIEW","HOUSE_OVERVIEW_VIEW","GUEST_CASE_VIEW"]);if('response' in auth)return auth.response;
   try{
     const result=await getCanonicalCloudbedsToday();
     const data=reconcileCloudbedsTodaySnapshot(result.data);
-    return Response.json({...data,sync:result.sync},{status:200,headers:{"cache-control":"no-store"}});
+    const wantsCondition=request&&new URL(request.url).searchParams.get('houseCondition')==='1';
+    let houseCondition;
+    if(wantsCondition&&hasPropertyAccess(auth.profile,'8335835769864192')&&hasPermission(auth.profile,'HOUSE_STATE_VIEW')&&hasPermission(auth.profile,'STAFF_OVERVIEW_VIEW')){
+      let timer:ReturnType<typeof setTimeout>|undefined;
+      try{const view=await Promise.race([loadStaffOverview(auth.profile,auth.user,{conditionOnly:true,canonicalToday:result}),new Promise<null>(resolve=>{timer=setTimeout(()=>resolve(null),3000)})]);
+        if(view)houseCondition={condition:view.condition,priorities:view.priorities,verificationDetail:view.context.data?.verificationEvidence?.detail};
+      }catch{/* Only the optional condition projection is unavailable; PMS evidence stays independent. */}finally{if(timer)clearTimeout(timer)}
+    }
+    if(wantsCondition){const fresh=await authorizeDataAccess(["FRONT_DESK_VIEW","LIVING_HOUSE_VIEW","HOUSE_OVERVIEW_VIEW","GUEST_CASE_VIEW"]);if('response' in fresh)return fresh.response;
+      const identity=(a:typeof auth)=>JSON.stringify([a.user.id,a.user.role,a.profile.permissions==='ALL'?'ALL':[...a.profile.permissions].sort(),a.profile.properties==='ALL'?'ALL':[...a.profile.properties].sort()]);if(identity(auth)!==identity(fresh))return Response.json({ok:false,error:'Authorization changed. Refresh your authenticated profile.'},{status:403,headers:{'cache-control':'no-store'}});
+    }
+    return Response.json({...data,sync:result.sync,...(wantsCondition?{houseCondition:houseCondition??null}:{})},{status:200,headers:{"cache-control":"no-store"}});
   }catch(error){
     return unavailableDataResponse(cloudbedsFailureResponse(error,"Cloudbeds snapshot failed.")!);
   }

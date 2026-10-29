@@ -1,11 +1,11 @@
-'use client';
+"use client";
+import {TodayBirthdayProgramming} from './TodayBirthdayProgramming';
 
 import {useEffect,useState,type ReactNode} from 'react';
 import Link from 'next/link';
 import {useAccessSession} from './AccessGate';
 import {Card} from './Primitives';
-import {OverviewHeroRevenuePlaceholders} from './OverviewFinancialPulses';
-import {HouseControlInstrument,HouseControlDetails} from './HouseControlInstrument';
+import {HouseConditionCard} from './HouseConditionCard';
 import {TodayContextPanel,HouseProgrammingPanel,type TodayForecast} from './HouseTodayPanels';
 import {HouseCoverage} from './HouseCoverage';
 import {WorldGuestMap} from './WorldGuestMap';
@@ -13,7 +13,7 @@ import {TomorrowLookAhead,type LookAheadGuestIntel} from './TomorrowLookAheadBri
 import {TurnoverProgressCard} from './TurnoverProgressCard';
 import {OverviewMetricGroups} from './OverviewMetricGroups';
 import {OverviewKpiStatus,kpiStatusStyles} from './OverviewKpiStatus';
-import {HouseGuestExperiencePulse,HouseGuestSignals} from './HouseGuestExperiencePulse';
+import {HouseGuestSignals} from './HouseGuestExperiencePulse';
 import {canAccessProductionPath} from '@/config/access/production-route-permissions';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {apapacho} from '@/config/properties/apapacho';
@@ -88,7 +88,6 @@ export function OverviewOperationalSurface({data,source,weather,heroFinancial,fi
  if(access.birthdays)contextStates.push(context?.birthdayEvidence?.state??(context?.birthdays==null?'UNAVAILABLE':'INCOMPLETE'));
  if(access.weather)contextStates.push(weather.value&&weather.state==='CURRENT'?'CURRENT':weather.value?'LAST_CONFIRMED':'UNAVAILABLE');
  const contextSection=data?.context?{...data.context,state:staffContextSourceState(contextStates)}:undefined;
- const houseLabel=condition?.condition==='ACTION_REQUIRED'?'Action required':condition?.condition==='ATTENTION_REQUIRED'?'Attention required':condition?.condition==='STABLE'?'House stable':'House condition incomplete';
  const countries=countrySection??data?.countries,country=countries?.data,meta=country?`${country.representedGuests} / ${country.totalGuests} guests represented · ${country.uniqueCountries} countr${country.uniqueCountries===1?'y':'ies'} · ${country.unknownGuests} unresolved${countries?.state==='LAST_CONFIRMED'?' · Last confirmed':''}`:'Country population unavailable';
  const date=data?.operatingDateConfirmed?data.operatingDate:'Operating date unavailable';
  const rows=data?.map.data,roof=data?.rooftop?.data,partialHeader=!access.condition||!(access.weather||access.turnover||access.birthdays)||!access.programming;
@@ -96,25 +95,9 @@ export function OverviewOperationalSurface({data,source,weather,heroFinancial,fi
  {source.state==='LAST_CONFIRMED'&&<p role="status" className="policy">LAST CONFIRMED · Latest refresh unavailable. Retained information belongs only to this authorized session.</p>}
  {!data&&source.latestAttempt&&<p role="alert" className="policy">Overview is unavailable. No complete current operating picture could be established.</p>}
  <div data-overview-authority="CANONICAL_SERVER" className={`grid ${styles.overviewGrid} ${layout.grid} ${partialHeader?layout.partialHeader:''}`}>
- {visible(data?.condition)&&access.condition&&<Card title="House condition" meta="overall operating truth · now" className={`${styles.houseState} ${layout.conditionCard}`}>
- <div data-overview-section="condition" className={layout.controlFirst}>
-  {controls&&<HouseControlInstrument sourceState={data?.condition.state} tone={condition?.condition==='INCOMPLETE'?'INCOMPLETE':condition?.tone||'INCOMPLETE'} signalCount={condition?.signalCount||0} {...controls}/>}
-  <div className={layout.conditionSummary}><h2>{houseLabel}</h2></div>
- </div>
- {heroFinancial??<OverviewHeroRevenuePlaceholders/>}
- {visible(data?.experience)&&access.experience&&<HouseGuestExperiencePulse/>}
- <div className={layout.supportingDetails} data-house-condition-footer>
-  <AuthorizedLink href="/operations/automation" className={styles.reasonCell}><span>Requirements</span><b>{summary?`${summary.atRisk} at risk · ${summary.verificationRequired} verification required`:'Unavailable'}</b>{summary&&data?.priorities.state!=='CURRENT'&&<small>{label(data?.priorities.state||'UNAVAILABLE')}</small>}</AuthorizedLink>
-  <AuthorizedLink href="/operations/integrations" className={styles.reasonCell}><span>Data health</span><b>{label(condition?.dataHealth||'INCOMPLETE')}</b>{data?.condition.state==='LAST_CONFIRMED'&&<small>LAST CONFIRMED</small>}</AuthorizedLink>
- </div>
- <details className={layout.conditionDetails} data-house-condition-details><summary>Details</summary><div>
-  <h4>House condition</h4><p>{condition?.reason||'The current authorized sources cannot establish the operating condition.'}</p><OverviewSectionState section={data?.condition}/>
-  {controls?<HouseControlDetails {...controls} tone={condition?.condition==='INCOMPLETE'?'INCOMPLETE':condition?.tone||'INCOMPLETE'} signalCount={condition?.signalCount||0}/>:<p>Control score unavailable. Complete control evidence has not been established.</p>}
-  <h4>Operational Requirements</h4><p>{summary?`${summary.active} active · ${summary.governanceGaps} genuine governance gap${summary.governanceGaps===1?'':'s'} · ${summary.sourceTruth} intentional source-truth control${summary.sourceTruth===1?'':'s'}`:'Complete authorized Requirement truth is unavailable'}</p><OverviewSectionState section={data?.priorities}/>
-  <h4>Data health</h4><p>{context?.verificationEvidence?.detail||'Required operating sources must be complete.'}</p>
- </div></details></Card>}
- {visible(data?.context)&&(access.weather||access.turnover||access.birthdays)&&<TodayContextPanel operatingDate={data?.operatingDate||''} dateLabelBasis="operating" pms={data?.today.asOf?{asOf:data.today.asOf}:null} pmsFailed={data?.today.state==='UNAVAILABLE'} weather={access.weather?weather.value:null} weatherFailed={access.weather&&weather.state!=='CURRENT'&&Boolean(weather.latestAttempt)} guestIntel={null} guestIntelFailed={true} workQueue={null} workQueueAttempted={true} workState={{}} blockedUnitIDs={new Set()} evidence={context} canonicalEvidence birthdayAllowed={access.birthdays} onOpenDobDetails={onOpenDobDetails} weatherAllowed={access.weather} className={layout.context} onOpenBrief={canAccessProductionPath(profile,'/operations/briefing')?()=>{window.location.assign('/operations/briefing')}:undefined}><OverviewSectionState section={contextSection}/></TodayContextPanel>}
- {visible(data?.programming)&&access.programming&&<HouseProgrammingPanel className={layout.programming} operatingDate={data?.operatingDate||''} eventPreflight={{}} rows={data?.programming.data??null} calendarAccess={canAccessProductionPath(profile,'/tools/calendar')} eventsAccess={canAccessProductionPath(profile,'/operations/events')}>{data?.tomorrow?.data&&<TomorrowLookAhead baseDate={data.operatingDate} projection={data.tomorrow.data} guestIntel={context?.birthdaysTomorrow!=null?tomorrowGuestIntel??null:null} guestFailed={data.tomorrow.data.birthdays==null}/>}<OverviewSectionState section={data?.programming}/></HouseProgrammingPanel>}
+ <HouseConditionCard condition={data?.condition} priorities={data?.priorities} verificationDetail={context?.verificationEvidence?.detail} heroFinancial={heroFinancial} experienceAllowed={visible(data?.experience)&&access.experience}/>
+ {visible(data?.context)&&(access.weather||access.turnover||access.birthdays)&&<TodayContextPanel compactBirthday operatingDate={data?.operatingDate||''} dateLabelBasis="operating" pms={data?.today.asOf?{asOf:data.today.asOf}:null} pmsFailed={data?.today.state==='UNAVAILABLE'} weather={access.weather?weather.value:null} weatherFailed={access.weather&&weather.state!=='CURRENT'&&Boolean(weather.latestAttempt)} guestIntel={null} guestIntelFailed={true} workQueue={null} workQueueAttempted={true} workState={{}} blockedUnitIDs={new Set()} evidence={context} canonicalEvidence birthdayAllowed={access.birthdays} onOpenDobDetails={onOpenDobDetails} weatherAllowed={access.weather} className={layout.context} onOpenBrief={canAccessProductionPath(profile,'/operations/briefing')?()=>{window.location.assign('/operations/briefing')}:undefined}><OverviewSectionState section={contextSection}/></TodayContextPanel>}
+ {visible(data?.programming)&&access.programming&&<HouseProgrammingPanel className={layout.programming} operatingDate={data?.operatingDate||''} eventPreflight={{}} rows={data?.programming.data??null} calendarAccess={canAccessProductionPath(profile,'/tools/calendar')} eventsAccess={canAccessProductionPath(profile,'/operations/events')}>{access.birthdays&&<TodayBirthdayProgramming date={context?.birthdayDate??data?.calendarDate??''} count={context?.birthdays??context?.birthdayLastConfirmed?.today??null} names={context?.birthdayNames??context?.birthdayLastConfirmedNames} state={context?.birthdayEvidence?.state??'UNAVAILABLE'} confirmedAt={context?.birthdayEvidence?.asOf} history={context?.birthdayHistory}/>} {data?.tomorrow?.data&&<TomorrowLookAhead baseDate={data.operatingDate} projection={data.tomorrow.data} guestIntel={context?.birthdaysTomorrow!=null?tomorrowGuestIntel??null:null} guestFailed={data.tomorrow.data.birthdays==null}/>}<OverviewSectionState section={data?.programming}/></HouseProgrammingPanel>}
  {visible(data?.experience)&&access.experience&&<HouseGuestSignals/>}
  {visible(data?.coverage)&&access.schedule&&data?.coverage.data&&<HouseCoverage projection={data?.coverage.data??undefined} operatingDate={data?.operatingDate||''} assignments={[]} scheduleStatus="DRAFT"><OverviewSectionState section={data?.coverage}/></HouseCoverage>}
  {visible(countries)&&access.countries&&<Card title="House makeup · countries represented" meta={meta} className={styles.coverage}><div data-overview-section="countries"><WorldGuestMap summary={country??undefined} retained={countries?.state==='LAST_CONFIRMED'} failed={countries?.state==='UNAVAILABLE'} confirmedAt={countries?.asOf||undefined} onViewGaps={onViewCountryGaps}/><OverviewSectionState section={countries}/></div></Card>}

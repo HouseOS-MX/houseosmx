@@ -12,7 +12,7 @@ const timingAction=(timing:string)=>timing==="ARRIVAL DAY"?"Coordinate before ch
 
 
 /** Uses the Front Desk verified source lifetime; never starts an independent read. */
-export function BirthdayPlanningPanel({data,phase,message,calendarDate}:{data:Payload|null;phase:string;message:string;calendarDate?:string}){
+export function BirthdayPlanningPanel({data,phase,message,calendarDate,compactEvidence=false}:{data:Payload|null;phase:string;message:string;calendarDate?:string;compactEvidence?:boolean}){
  const failed=phase!=="LOADING";
  const birthdays=data?.upcomingBirthdays??[];
  return <section className="card fd-guest-care311" aria-label="Celebration planning">
@@ -32,5 +32,5 @@ export function BirthdayPlanningPanel({data,phase,message,calendarDate}:{data:Pa
    {data&&!birthdays.length&&(phase==="CURRENT"||phase==="LAST_CONFIRMED")&&<p className="fd-empty311">No birthday occurs during a scheduled stay in the next {data.birthdayHorizonDays} days.</p>}
    {(!data||!birthdays.length&&phase==="INCOMPLETE")&&<p className="fd-empty311">{phase==="INCOMPLETE"?"Incomplete birthday evidence cannot establish a confirmed zero.":failed?"Celebration planning data is unavailable.":"Reading birthday stays and reservation parties…"}</p>}
   </div>
- {phase!=="CURRENT"&&<p role="status">{phase} · {message}</p>}</section>;
+ {phase!=="CURRENT"&&(compactEvidence?<span role="status">{phase}</span>:<p role="status">{phase} · {message}</p>)}</section>;
 }

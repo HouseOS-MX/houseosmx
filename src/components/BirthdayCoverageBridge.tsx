@@ -282,9 +282,9 @@ export function BirthdayCoverageBridge(){
    <strong style={{fontSize:10,lineHeight:1.08,letterSpacing:".035em",fontWeight:650,whiteSpace:"normal"}}>{primary}</strong>
    <span style={{fontSize:8,lineHeight:1.08,letterSpacing:".03em",opacity:.58,whiteSpace:"normal"}}>{secondary}</span>
   </button>}
-  {plan&&<div data-houseos-birthday-plan-summary="true" style={{position:"absolute",left:11,bottom:10,right:128,pointerEvents:"none",fontFamily:"var(--mono)",textTransform:"uppercase",letterSpacing:".035em",zIndex:2}}>
-   <strong style={{display:"block",fontSize:7.5,lineHeight:1.35,fontWeight:650,color:"var(--ink, #191915)"}}>{plan.timing} · {plan.partyText}</strong>
-   <span style={{display:"block",fontSize:6.8,lineHeight:1.35,color:"var(--muted, #77746b)"}}>{plan.contactText}</span>
+  {plan&&<div data-houseos-birthday-plan-summary="true" style={{position:"static",marginTop:8,fontFamily:"var(--mono)",textTransform:"uppercase",letterSpacing:".035em"}}>
+   <strong style={{display:"block",fontSize:12,lineHeight:1.45,fontWeight:650,color:"var(--ink, #191915)"}}>{plan.timing} · {plan.partyText}</strong>
+   <span style={{display:"block",fontSize:12,lineHeight:1.45,color:"var(--muted, #77746b)"}}>{plan.contactText}</span>
   </div>}
   {detailOpen&&<DobDetailDialog detail={detail} loading={detailLoading} error={detailError} onClose={()=>setDetailOpen(false)} onRefresh={()=>setDetailRefresh(value=>value+1)}/>}
  </>,target);
