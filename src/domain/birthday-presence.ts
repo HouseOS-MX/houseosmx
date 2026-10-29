@@ -10,6 +10,8 @@ export function latestBirthdayPresence(a:BirthdayPresenceEvidence|undefined,b:Bi
  if(!a||!Number.isFinite(Date.parse(a.asOf)))return b;if(!b||!Number.isFinite(Date.parse(b.asOf)))return a;return Date.parse(b.asOf)>Date.parse(a.asOf)?b:a;
 }
 export function projectBirthdayPresence<R extends BirthdayPresenceGuest,T extends Projection<R>>(source:T,evidence=source.birthdayPresence):T&{birthdayHistory?:BirthdayHistory<R>[]}{
+ evidence=latestBirthdayPresence(source.birthdayPresence,evidence);
+ if((source.birthdays!==undefined&&!Array.isArray(source.birthdays))||(source.upcomingBirthdays!==undefined&&!Array.isArray(source.upcomingBirthdays))||(source.birthdayHistory!==undefined&&!Array.isArray(source.birthdayHistory))||evidence&&!Array.isArray(evidence.stays))return source;
  if(!evidence||evidence.date!==source.date||(!Number.isFinite(Date.parse(evidence.asOf))||Date.parse(evidence.asOf)>Date.now()))return source;
  if([...(source.birthdays||[]),...(source.upcomingBirthdays||[])].some(g=>!g||typeof g!=='object'))return source;
  const stays=new Map<string,BirthdayPresenceEvidence['stays'][number]>();
