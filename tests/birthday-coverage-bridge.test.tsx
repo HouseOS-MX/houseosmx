@@ -9,7 +9,7 @@ import styles from '@/components/BirthdayCoverageBridge.module.css';
 const state=vi.hoisted(()=>({coverage:null as any,detail:null as any,date:'2026-10-23',birthdays:[] as any[],failed:false}));
 vi.mock('next/navigation',()=>({usePathname:()=>'/operations/overview'}));
 vi.mock('react-dom',()=>({createPortal:(node:unknown)=>node}));
-vi.mock('@/lib/overview-guest-intelligence-client',async original=>({...await original<any>(),loadRetainedOverviewGuests:async()=>({ok:true,date:state.date,birthdays:state.birthdays,guestDataCoverage:state.coverage}),loadOverviewGuestIntelligence:async()=>{if(state.failed)throw Error('Synthetic unavailable');return{ok:true,date:state.date,birthdays:state.birthdays,guestDataCoverage:state.coverage}}}));
+vi.mock('@/lib/overview-guest-intelligence-client',async original=>({...await original<any>(),loadRetainedOverviewGuests:async()=>({ok:true,date:state.date,birthdays:state.birthdays,upcomingBirthdays:state.birthdays,dobSync:{status:"COMPLETE",lastConfirmedAt:new Date().toISOString(),quality:{birthdays:{status:"COMPLETE",populationComplete:true,unresolved:0}}},guestDataCoverage:state.coverage}),loadOverviewGuestIntelligence:async()=>{if(state.failed)throw Error('Synthetic unavailable');return{ok:true,date:state.date,birthdays:state.birthdays,upcomingBirthdays:state.birthdays,dobSync:{status:"COMPLETE",lastConfirmedAt:new Date().toISOString(),quality:{birthdays:{status:"COMPLETE",populationComplete:true,unresolved:0}}},guestDataCoverage:state.coverage}}}));
 const text=(node:any):string=>Array.isArray(node)?node.map(text).join(''):typeof node==='string'?node:(node?.children??[]).map(text).join('');
 let view:ReactTestRenderer|undefined;
 beforeEach(()=>{

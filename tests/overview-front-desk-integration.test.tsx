@@ -15,7 +15,7 @@ const props={operatingDate:'2026-10-27',pms:null,pmsFailed:true,weather:null,wea
 const coverage={expectedGuests:94,dobKnown:83,dobUnknown:11,dobCoverageStatus:'AVAILABLE',coveragePct:83/94*100,populationComplete:false,populationAsOf:'2026-10-28T06:01:00Z',dobEvidenceAsOf:'2026-10-28T06:01:00Z'};
 const evidence={turnovers:14,awaitingVerification:0,birthdays:1,birthdaysTomorrow:2,birthdayActive:true,dobCoverage:coverage,birthdayEvidence:{state:'CURRENT',detail:'Confirmed birthdays; wider roster incomplete'},turnoverEvidence:{state:'CURRENT',detail:'14 canonical turnover units'},verificationEvidence:{state:'UNAVAILABLE',detail:'No saved Housekeeping work; verified readiness is not established.'}} as React.ComponentProps<typeof TodayContextPanel>['evidence'];
 const next=(date:string)=>new Date(Date.parse(date+'T00:00:00Z')+86400000).toISOString().slice(0,10);
-const raw=(date:string)=>({ok:true as const,date,birthdays:[{guestName:'Synthetic Today'}],upcomingBirthdays:[{reservationID:'synthetic-stay',guestID:'synthetic-person',guestName:'Synthetic Tomorrow',birthdayDate:next(date),birthdayInDays:1,checkIn:'2026-10-25',checkOut:'2026-11-02'}],dobSync:{status:'PARTIAL',lastConfirmedAt:'2026-10-28T06:01:00Z'}});
+const raw=(date:string)=>({ok:true as const,date,birthdays:[{guestName:'Synthetic Today'}],upcomingBirthdays:[{reservationID:'synthetic-stay',guestID:'synthetic-person',guestName:'Synthetic Tomorrow',birthdayDate:next(date),birthdayInDays:1,checkIn:'2026-10-25',checkOut:'2026-11-02'}],dobSync:{status:'PARTIAL' as const,lastConfirmedAt:new Date().toISOString()}});
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals()});
 
 describe('combined shared Overview and released Front Desk presenters',()=>{
