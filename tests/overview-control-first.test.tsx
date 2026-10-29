@@ -41,4 +41,9 @@ describe('shared control-first revenue slots',()=>{
   const failed=renderToStaticMarkup(<OverviewHeroRevenuePulses {...state}/>);
   expect(failed).toContain('LAST CONFIRMED · refresh failed / incomplete');expect(failed).toContain('Oct 28, 2026');expect(failed).toContain('MX$0');
  });
+ it('keeps provisional coverage unconfirmed rather than asserting completeness',()=>{
+  const state=input();state.bedSource!.state='PROVISIONAL';
+  const html=renderToStaticMarkup(<OverviewHeroRevenuePulses {...state}/>);
+  expect(html).toContain('PROVISIONAL · coverage unconfirmed');expect(html).toContain('dateTime="2026-10-29T01:00:00Z"');
+ });
 });
