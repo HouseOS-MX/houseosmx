@@ -13,8 +13,10 @@ const increasedRisk=(prior:HouseControlInput,next:HouseControlInput)=>risks(next
 /** Display-only fallback. A new current condition, restriction or known new risk always wins. */
 export function retainHouseCondition<T extends ConditionSnapshot>(previous:T|null,incoming:T|null,now:number):T|null{
  if(incoming?.condition.state==='RESTRICTED')return incoming;
- const before=previous?.condition,after=incoming?.condition,old=before?.data,next=after?.data;
- if(after?.asOf&&Number.isFinite(age(after.asOf,now))&&age(after.asOf,now)>CONTROL_CONFIRMATION_MAX_MS)return {...incoming!,condition:{...after,state:'UNAVAILABLE',data:null}};
+ const before=previous?.condition,after=incoming?.condition,old=before?.data;
+ // An expired reply cannot displace newer proof before its original expiry.
+ if(after?.asOf&&Number.isFinite(age(after.asOf,now))&&age(after.asOf,now)>CONTROL_CONFIRMATION_MAX_MS)incoming={...incoming!,condition:{...after,state:'UNAVAILABLE',data:null}};
+ const next=incoming?.condition.data;
  if(!old?.controls||before?.state==='RESTRICTED'||!valid(before?.asOf,CONTROL_CONFIRMATION_MAX_MS,now))return incoming;
  const oldRequirements=previous?.priorities.data,newRequirements=incoming?.priorities.data;
  const newRequirementRisk=!!newRequirements&&(['atRisk','criticalAtRisk','verificationRequired','overdue','escalated','governanceGaps','ambiguous'] as const).some(key=>newRequirements[key]>(oldRequirements?.[key]??0));
