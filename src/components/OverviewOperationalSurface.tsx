@@ -1,7 +1,7 @@
 "use client";
 import {TodayBirthdayProgramming} from './TodayBirthdayProgramming';
 
-import {useEffect,useState,type ReactNode} from 'react';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
 import Link from 'next/link';
 import {useAccessSession} from './AccessGate';
 import {Card} from './Primitives';
@@ -18,6 +18,7 @@ import {canAccessProductionPath} from '@/config/access/production-route-permissi
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {apapacho} from '@/config/properties/apapacho';
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
+import {retainOverviewDisplay,CONTROL_CONFIRMATION_MAX_MS} from '@/domain/overview-display-continuity';
 import {currentOverviewGuestFacts} from '@/domain/overview-guest-date';
 import {OVERVIEW_DOB_REFRESH_MS} from '@/lib/overview-guest-intelligence-client';
 import {staffOverviewAccess,staffContextSourceState,type StaffOverview,type StaffSection,type OperatingPicture,type StaffSourceState} from '@/domain/staff-overview';
@@ -40,9 +41,13 @@ export function useOperationalOverview(surface:'house'|'staff'){
  const [calendarDate,setCalendarDate]=useState(()=>birthdayCalendarDate(new Date().toISOString())),[,expire]=useState(0);
  useEffect(()=>{let timer:ReturnType<typeof setTimeout>;const tick=()=>{clearTimeout(timer);const now=new Date(),date=birthdayCalendarDate(now.toISOString());setCalendarDate(date);timer=setTimeout(tick,Math.max(1,Date.parse(`${date}T00:00:00-06:00`)+86400000-now.getTime()))};tick();window.addEventListener?.('focus',tick);return()=>{clearTimeout(timer);window.removeEventListener?.('focus',tick)}},[]);
  const rawSource=useOverviewSource<StaffOverview>({key:`overview-operational:${surface}:${calendarDate}`,url:`/api/operations/staff-overview${surface==='house'?'?surface=house':''}`,refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,enabled:allowed,accessScope:scope});
- const confirmedAt=rawSource.value?.context.data?.birthdayEvidence?.asOf,populationAt=rawSource.value?.context.data?.dobCoverage?.populationAsOf;
- useEffect(()=>{const now=Date.now(),timers=[confirmedAt,populationAt].map(at=>Date.parse(at||'')+OVERVIEW_DOB_REFRESH_MS+1).filter(at=>Number.isFinite(at)&&at>=now).map(at=>setTimeout(()=>expire(n=>n+1),at-now));return()=>timers.forEach(clearTimeout)},[confirmedAt,populationAt,scope,calendarDate,allowed]);
- const source={...rawSource,value:rawSource.value?currentOverviewGuestFacts(rawSource.value,calendarDate,Date.now()):rawSource.value};
+ const lifetime=JSON.stringify([scope,surface,calendarDate,allowed]),previous=useRef<{lifetime:string;value:StaffOverview}|null>(null);
+ const display=rawSource.value?retainOverviewDisplay(previous.current?.lifetime===lifetime?previous.current.value:null,rawSource.value,calendarDate,Date.now(),rawSource.latestAttempt==='FAILED'):null;
+ const value=display?currentOverviewGuestFacts(display,calendarDate,Date.now()):display;
+ useEffect(()=>{previous.current=allowed&&value?{lifetime,value}:null},[lifetime,value,allowed]);
+ const confirmedAt=value?.context.data?.birthdayEvidence?.asOf,populationAt=value?.context.data?.dobCoverage?.populationAsOf,controlsAt=value?.condition.asOf;
+ useEffect(()=>{const now=Date.now(),timers=[[confirmedAt,OVERVIEW_DOB_REFRESH_MS],[populationAt,OVERVIEW_DOB_REFRESH_MS],[controlsAt,CONTROL_CONFIRMATION_MAX_MS]].map(([at,limit])=>Date.parse(String(at||''))+Number(limit)+1).filter(at=>Number.isFinite(at)&&at>=now).map(at=>setTimeout(()=>expire(n=>n+1),at-now));return()=>timers.forEach(clearTimeout)},[confirmedAt,populationAt,controlsAt,scope,calendarDate,allowed]);
+ const source={...rawSource,value};
  const weather=useOverviewSource<TodayForecast>({key:'overview-weather',url:WEATHER,refreshMs:60*60_000,enabled:allowed&&access.weather,accessScope:scope});
  return {source,weather,allowed,calendarDate};
 }

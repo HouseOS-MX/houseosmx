@@ -69,10 +69,12 @@ describe('Confirmed birthday candle signal',()=>{
  ])('does not light for incomplete or non-today evidence %j',async patch=>{
   state.birthdays=[{...confirmedBirthday(),...patch}];await mount();expect(flames()).toHaveLength(0);
  });
- it('does not light stale retained data or an unavailable refresh',async()=>{
+ it('does not light a stale date or an unavailable refresh without a confirmed birthday',async()=>{
   state.birthdays=[confirmedBirthday()];state.date='2026-10-22';await mount();expect(flames()).toHaveLength(0);
-  await act(async()=>view!.unmount());view=undefined;state.date='2026-10-23';state.failed=true;await mount();expect(flames()).toHaveLength(0);
+  await act(async()=>view!.unmount());view=undefined;state.date='2026-10-23';state.birthdays=[];state.failed=true;await mount();expect(flames()).toHaveLength(0);
  });
+ it('keeps a valid confirmed birthday lit when only the latest refresh is temporarily unavailable',async()=>{state.birthdays=[confirmedBirthday()];state.failed=true;await mount();expect(flames()).toHaveLength(1)});
+ it('expires valid retained birthday evidence after ten minutes even when the latest refresh failed',async()=>{state.birthdays=[confirmedBirthday()];state.failed=true;await mount();expect(flames()).toHaveLength(1);await act(async()=>{await vi.advanceTimersByTimeAsync(600001)});expect(flames()).toHaveLength(0)});
  it('uses CDMX midnight, extinguishes the prior date locally, and performs no provider request',async()=>{
   vi.setSystemTime(new Date('2026-10-24T05:59:59Z'));state.birthdays=[confirmedBirthday()];await mount();expect(flames()).toHaveLength(1);
   await act(async()=>{await vi.advanceTimersByTimeAsync(1000)});expect(flames()).toHaveLength(0);expect(fetch).not.toHaveBeenCalled();
