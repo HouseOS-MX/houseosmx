@@ -1,6 +1,6 @@
 import type {CloudbedsGuestIntelligence,GuestSignal} from '@/server/cloudbeds-guest-intelligence';
 
-export const RETURNING_GUEST_BASIS='Completed prior stays linked to Cloudbeds guest IDs. Cloudbeds Repeat Guest Flag is not supplied by this source.';
+export const RETURNING_GUEST_BASIS='Confirmed prior stays linked to Cloudbeds guest IDs. Cloudbeds Repeat Guest Flag is not supplied by this source.';
 
 // A reservation record is not a person. Keep unidentified records unknown and
 // count an identified guest once without joining names, email or phone numbers.

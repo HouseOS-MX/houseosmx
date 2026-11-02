@@ -20,3 +20,56 @@ describe('Returning-guest evidence, never name matching',()=>{
  it('does not treat a past confirmed booking as a completed stay',async()=>{population=[current('a')];histories.a={success:true,data:[current('a'),{...prior('a'),status:'confirmed'}]};const {getCloudbedsGuestIntelligence}=await import('@/server/cloudbeds-guest-intelligence');expect((await getCloudbedsGuestIntelligence()).guests[0].returning).toBe(false);});
  it('keeps a page-limit negative unknown and preserves the existing five-page bound',async()=>{population=[current('a')];histories.a={success:true,data:Array.from({length:100},(_,i)=>({...current('a',`future-${i}`),status:'confirmed',startDate:'2026-12-01'}))};const {getCloudbedsGuestIntelligence}=await import('@/server/cloudbeds-guest-intelligence');const result=await getCloudbedsGuestIntelligence();expect(result.returningGuests).toBeNull();expect(vi.mocked(fetch).mock.calls.filter(([input])=>new URL(String(input)).searchParams.has('guestID'))).toHaveLength(5);});
 });
+describe('Bounded coverage advances beyond the first batch',()=>{
+ it('discovers position 21 after a persisted refresh and a cold process, then retains it',async()=>{
+  population=Array.from({length:21},(_,i)=>current(String(i)));histories['20']={success:true,data:[current('20'),prior('20')]};
+  let api=await import('@/server/cloudbeds-guest-intelligence');const first=await api.getCloudbedsGuestIntelligence();
+  expect(first.returningGuests).toBeNull();const saved=JSON.parse(JSON.stringify(first));
+  vi.resetModules();vi.setSystemTime(new Date('2026-10-30T23:12:26Z'));vi.mocked(fetch).mockClear();
+  api=await import('@/server/cloudbeds-guest-intelligence');const second=await api.getCloudbedsGuestIntelligence({previous:saved});
+  expect(second.guests.find(g=>g.guestID==='20')?.returning).toBe(true);expect(second.returningGuests).toBe(1);expect(second.historyEnriched).toBe(21);
+  expect(vi.mocked(fetch).mock.calls.filter(([input])=>new URL(String(input)).searchParams.has('guestID'))).toHaveLength(1);
+  vi.resetModules();vi.mocked(fetch).mockClear();api=await import('@/server/cloudbeds-guest-intelligence');
+  const third=await api.getCloudbedsGuestIntelligence({previous:JSON.parse(JSON.stringify(second))});
+  expect(third.returningGuests).toBe(1);expect(vi.mocked(fetch).mock.calls.filter(([input])=>new URL(String(input)).searchParams.has('guestID'))).toHaveLength(0);
+ });
+ it('does not let the first twenty failed histories starve an unchecked returner',async()=>{
+  population=Array.from({length:21},(_,i)=>current(String(i)));for(let i=0;i<20;i++)histories[String(i)]={success:false};
+  histories['20']={success:true,data:[current('20'),prior('20')]};
+  let api=await import('@/server/cloudbeds-guest-intelligence');const first=await api.getCloudbedsGuestIntelligence();
+  vi.resetModules();api=await import('@/server/cloudbeds-guest-intelligence');
+  const next=await api.getCloudbedsGuestIntelligence({previous:JSON.parse(JSON.stringify(first))});
+  expect(next.returningGuests).toBe(1);expect(next.returningGuestsStatus).toBe('PARTIAL');expect(next.guests.filter(g=>g.returning===null)).toHaveLength(20);
+ });
+ it.each(['property','calendar date'])('does not reuse another %s as coverage progress',async boundary=>{
+  population=Array.from({length:21},(_,i)=>current(String(i)));const api=await import('@/server/cloudbeds-guest-intelligence');
+  const first=await api.getCloudbedsGuestIntelligence();vi.resetModules();const cold=await import('@/server/cloudbeds-guest-intelligence');
+  const previous=boundary==='property'?{...first,returningHistoryPropertyID:'different-property'}:{...first,date:'2026-10-29'};
+  const next=await cold.getCloudbedsGuestIntelligence({previous});
+  expect(next.guests[20].returning).toBeNull();expect(next.returningGuests).toBeNull();
+ });
+ it('uses the existing warm history cache before selecting unchecked guest IDs',async()=>{
+  population=Array.from({length:21},(_,i)=>current(String(i)));histories['20']={success:true,data:[current('20'),prior('20')]};
+  const api=await import('@/server/cloudbeds-guest-intelligence');await api.getCloudbedsGuestIntelligence();vi.mocked(fetch).mockClear();
+  expect((await api.getCloudbedsGuestIntelligence()).returningGuests).toBe(1);
+  expect(vi.mocked(fetch).mock.calls.filter(([input])=>new URL(String(input)).searchParams.has('guestID'))).toHaveLength(1);
+ });
+ it('never renews expired history evidence merely by copying the previous snapshot',async()=>{
+  population=[current('a')];histories.a={success:true,data:[current('a'),prior('a')]};let api=await import('@/server/cloudbeds-guest-intelligence');
+  const first=await api.getCloudbedsGuestIntelligence();expect(first.returningGuests).toBe(1);
+  vi.resetModules();vi.setSystemTime(new Date('2026-10-30T23:27:26Z'));histories.a={success:false};api=await import('@/server/cloudbeds-guest-intelligence');
+  const next=await api.getCloudbedsGuestIntelligence({previous:first});expect(next.guests[0].returning).toBeNull();expect(next.returningGuests).toBeNull();
+ });
+ it('does not reuse a checked first-stay result for a different current reservation',async()=>{
+  population=[current('a')];let api=await import('@/server/cloudbeds-guest-intelligence');const first=await api.getCloudbedsGuestIntelligence();
+  population=[current('a','new-stay')];histories.a={success:true,data:[]};vi.resetModules();api=await import('@/server/cloudbeds-guest-intelligence');
+  expect((await api.getCloudbedsGuestIntelligence({previous:first})).returningGuests).toBeNull();
+ });
+ it('limits a refresh to twenty unique histories and four simultaneous history requests',async()=>{
+  population=Array.from({length:41},(_,i)=>current(String(i)));const original=fetch;let active=0,peak=0;
+  vi.stubGlobal('fetch',vi.fn(async(input:URL)=>{const isHistory=new URL(String(input)).searchParams.has('guestID');if(isHistory){active++;peak=Math.max(peak,active);await Promise.resolve();}try{return await original(input);}finally{if(isHistory)active--;}}));
+  const api=await import('@/server/cloudbeds-guest-intelligence');const result=await api.getCloudbedsGuestIntelligence();
+  expect(result.historyEnriched).toBe(20);expect(peak).toBeLessThanOrEqual(4);
+  expect(vi.mocked(fetch).mock.calls.filter(([input])=>new URL(String(input)).searchParams.has('guestID'))).toHaveLength(20);
+ });
+});
