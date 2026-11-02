@@ -159,7 +159,7 @@ export async function getCloudbedsGuestIntelligence(options:{enrichHistory?:bool
     const key=(g:GuestSignal)=>JSON.stringify([g.guestID,g.reservationID,g.checkIn,g.checkOut,g.status]);
     const prior=new Map(retained.map(g=>[key(g),g]));
     const fresh=(at:string|null|undefined)=>Boolean(at&&Number.isFinite(Date.parse(at))&&Date.parse(at)<=Date.now()&&Date.now()-Date.parse(at)<HISTORY_CACHE_MS);
-    const reusable=(g:GuestSignal)=>fresh(g.returningHistory?.checkedAt)&&fresh(g.returningHistory?.confirmedAt??g.returningHistory?.checkedAt);
+    const reusable=(g:GuestSignal)=>fresh(g.returningHistory?.checkedAt)&&fresh(g.returningHistory?.confirmedAt);
     const apply=(g:GuestSignal,h:RetainedGuestHistory,checkedAt:string):GuestSignal=>({...g,...summarizeStayHistoryForCurrent(h.stays,g,date,h.complete),returningHistory:{checkedAt,confirmedAt:h.asOf}});
     guests=guests.map(g=>{
       const old=g.guestID?prior.get(key(g)):undefined;

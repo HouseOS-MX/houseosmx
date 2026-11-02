@@ -41,6 +41,12 @@ describe('Bounded coverage advances beyond the first batch',()=>{
   const next=await api.getCloudbedsGuestIntelligence({previous:JSON.parse(JSON.stringify(first))});
   expect(next.returningGuests).toBe(1);expect(next.returningGuestsStatus).toBe('PARTIAL');expect(next.guests.filter(g=>g.returning===null)).toHaveLength(20);
  });
+ it('retries failed histories on the next ordinary refresh without waiting for the successful-history cache TTL',async()=>{
+  population=[current('a')];histories.a={success:false};let api=await import('@/server/cloudbeds-guest-intelligence');
+  const first=await api.getCloudbedsGuestIntelligence();expect(first.returningGuests).toBeNull();
+  histories.a={success:true,data:[current('a'),prior('a')]};vi.resetModules();api=await import('@/server/cloudbeds-guest-intelligence');
+  expect((await api.getCloudbedsGuestIntelligence({previous:first})).returningGuests).toBe(1);
+ });
  it.each(['property','calendar date'])('does not reuse another %s as coverage progress',async boundary=>{
   population=Array.from({length:21},(_,i)=>current(String(i)));const api=await import('@/server/cloudbeds-guest-intelligence');
   const first=await api.getCloudbedsGuestIntelligence();vi.resetModules();const cold=await import('@/server/cloudbeds-guest-intelligence');
