@@ -64,7 +64,7 @@ it("effective edits preserve previous definitions, assignments, publication and 
 });
 it("deactivation stops future cells without deleting definitions or historical assignments",()=>{
   const planned=assignResponsibility(add(),week,"RSP-test","2026-10-09","person",()=>"assignment"), stopped=edit(planned,{active:false,effectiveFrom:"2026-10-12"});
-  expect(denied(planned,stopped)).toBeNull();expect(responsibilityHistory(stopped)).toHaveLength(6);
+  expect(denied(planned,stopped)).toBeNull();expect(responsibilityHistory(stopped)).toHaveLength(responsibilityHistory(planned).length+1);
   expect(operatingWeek(stopped,week).slots).toHaveLength(5);expect(operatingWeek(stopped,"2026-10-12").slots).toHaveLength(4);
   expect(stopped.scheduleAssignments).toEqual(planned.scheduleAssignments);
 });
