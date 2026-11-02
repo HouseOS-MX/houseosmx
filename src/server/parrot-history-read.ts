@@ -1,5 +1,5 @@
 type ArchiveOrderRow={service_date:string;parrot_order_uuid:string;status:string;total:number|string|null;total_discounts:number|string|null;customers_count:number|null;finished_at:string|null;created_at:string|null;gross_total:number|string|null};
-type ArchiveItemRow={service_date:string;parrot_item_uuid:string;parrot_order_uuid:string;item_status:string;quantity:number|string|null;total:number|string|null};
+type ArchiveItemRow={service_date:string;parrot_item_uuid:string;parrot_order_uuid:string;item_status:string;quantity:number|string|null;total:number|string|null;item_name?:string;category_name?:string|null;created_at?:string|null};
 type ArchiveSyncRow={id:number;sync_date:string;completed_at:string|null;orders_seen:number;items_seen:number};
 
 export type ArchivedParrotDay={
@@ -16,6 +16,8 @@ export type ArchivedParrotDay={
   lastSyncAt:string|null;
   hourlyRevenue:Array<{hour:number;revenue:number}>;
   revenueThrough:(localTime:string)=>number;
+  // Optional server-only detail, certified by the same counts and sync fence.
+  itemDetail?:{orders:Record<string,unknown>[];items:Record<string,unknown>[]};
 };
 
 function config(){
@@ -53,19 +55,19 @@ const mexicoFormatter=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Mexico_
 const mexicoTime=(value:string|null)=>{if(!value)return null;const parsed=new Date(value);if(Number.isNaN(parsed.getTime()))return null;return mexicoFormatter.format(parsed)};
 
 const archiveInFlight=new Map<string,Promise<Map<string,ArchivedParrotDay>>>();
-export async function getArchivedParrotDays(startDate:string,endDate:string):Promise<Map<string,ArchivedParrotDay>>{
- const key=`${startDate}:${endDate}`,existing=archiveInFlight.get(key);if(existing)return existing;
- const pending=loadArchivedParrotDays(startDate,endDate);archiveInFlight.set(key,pending);
+export async function getArchivedParrotDays(startDate:string,endDate:string,includeItemDetail=false):Promise<Map<string,ArchivedParrotDay>>{
+ const key=`${startDate}:${endDate}:${includeItemDetail}`,existing=archiveInFlight.get(key);if(existing)return existing;
+ const pending=loadArchivedParrotDays(startDate,endDate,includeItemDetail);archiveInFlight.set(key,pending);
  try{return await pending}finally{if(archiveInFlight.get(key)===pending)archiveInFlight.delete(key)}
 }
-async function loadArchivedParrotDays(startDate:string,endDate:string):Promise<Map<string,ArchivedParrotDay>>{
+async function loadArchivedParrotDays(startDate:string,endDate:string,includeItemDetail:boolean):Promise<Map<string,ArchivedParrotDay>>{
   if(startDate>endDate)return new Map();
   const range=`service_date=gte.${encodeURIComponent(startDate)}&service_date=lte.${encodeURIComponent(endDate)}`;
   const syncRange=`sync_date=gte.${encodeURIComponent(startDate)}&sync_date=lte.${encodeURIComponent(endDate)}`;
   const [syncRows,orders,items]=await Promise.all([
     request<ArchiveSyncRow>(`parrot_history_sync_runs?select=id,sync_date,completed_at,orders_seen,items_seen&${syncRange}&status=eq.SUCCESS&order=sync_date.asc,completed_at.desc,id.desc`),
     request<ArchiveOrderRow>(`parrot_orders_history?select=service_date,parrot_order_uuid,status,total,total_discounts,customers_count,finished_at,created_at,gross_total:raw->>totalPrice&${range}&order=service_date.asc,parrot_order_uuid.asc`),
-    request<ArchiveItemRow>(`parrot_order_items_history?select=service_date,parrot_item_uuid,parrot_order_uuid,item_status,quantity,total&${range}&order=service_date.asc,parrot_item_uuid.asc`),
+    request<ArchiveItemRow>(`parrot_order_items_history?select=service_date,parrot_item_uuid,parrot_order_uuid,item_status,quantity,total${includeItemDetail?",item_name,category_name,created_at":""}&${range}&order=service_date.asc,parrot_item_uuid.asc`),
   ]);
   const syncFence=await request<ArchiveSyncRow>(`parrot_history_sync_runs?select=id,sync_date,completed_at,orders_seen,items_seen&${syncRange}&status=eq.SUCCESS&order=sync_date.asc,completed_at.desc,id.desc`);
   if(JSON.stringify(syncRows)!==JSON.stringify(syncFence))throw new Error("Parrot archive sync changed during the report. Retry the report.");
@@ -88,7 +90,11 @@ async function loadArchivedParrotDays(startDate:string,endDate:string):Promise<M
     const timedOrders=dayOrders.map(row=>({time:mexicoTime(row.finished_at||row.created_at),total:numeric(row.total)}));
     const hourTotals=Array<number>(24).fill(0);for(const row of timedOrders)if(row.time){const hour=Number(row.time.slice(0,2));if(hour>=0&&hour<24)hourTotals[hour]+=row.total;}
     const hourlyRevenue=hourTotals.map((total,hour)=>({hour,revenue:round(total)}));
-    result.set(date,{date,revenue,grossSales,discounts,orders:dayOrders.length,itemsSold,averageOrder:dayOrders.length?round(revenue/dayOrders.length):0,customers,orderRows:dayOrders.length,itemRows:dayItems.length,lastSyncAt,hourlyRevenue,revenueThrough:(localTime:string)=>round(timedOrders.filter(row=>Boolean(row.time&&row.time<=localTime)).reduce((sum,row)=>sum+row.total,0))});
+    const itemDetail=includeItemDetail?{
+      orders:allOrders.map(row=>({uuid:row.parrot_order_uuid,status:row.status,total:row.total,totalPrice:row.gross_total??numeric(row.total)+numeric(row.total_discounts),totalDiscounts:row.total_discounts})),
+      items:allItems.map(row=>({uuid:row.parrot_item_uuid,orderUuid:row.parrot_order_uuid,itemStatus:row.item_status,itemName:row.item_name,categoryName:row.category_name,createdAt:row.created_at,quantity:row.quantity,total:row.total})),
+    }:undefined;
+    result.set(date,{date,revenue,grossSales,discounts,orders:dayOrders.length,itemsSold,averageOrder:dayOrders.length?round(revenue/dayOrders.length):0,customers,orderRows:dayOrders.length,itemRows:dayItems.length,lastSyncAt,hourlyRevenue,itemDetail,revenueThrough:(localTime:string)=>round(timedOrders.filter(row=>Boolean(row.time&&row.time<=localTime)).reduce((sum,row)=>sum+row.total,0))});
   }
   return result;
 }
