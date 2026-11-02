@@ -2,7 +2,7 @@
 
 import {useState} from "react";
 import {useToolsRuntime} from "./ToolsRuntime";
-import {earliestResponsibilityWeek, latestResponsibilities, type ResponsibilityInput, type ScheduleResponsibilityDefinition} from "@/domain/schedule-responsibility-definitions";
+import {earliestResponsibilityWeek, isUnconfiguredBarResponsibility, latestResponsibilities, pendingBarResponsibilities, type ResponsibilityInput, type ScheduleResponsibilityDefinition} from "@/domain/schedule-responsibility-definitions";
 import {weekStartForDate} from "@/domain/schedule-roster";
 import type {ToolFunction} from "@/domain/tools";
 
@@ -14,15 +14,18 @@ export function ScheduleResponsibilitySetup({department, weekStart, today, canMa
   const runtime = useToolsRuntime();
   const [open,setOpen] = useState(false), [form,setForm] = useState<ResponsibilityInput|null>(null);
   const [saving,setSaving] = useState(false), [error,setError] = useState("");
-  const definitions = latestResponsibilities(runtime.state).filter(row => row.slot.department === department);
-  const recurring = definitions.filter(row => !row.oneDay);
+  const pendingIds = new Set(pendingBarResponsibilities(runtime.state).map(row => row.responsibilityId));
+  const definitions = latestResponsibilities(runtime.state).filter(row => row.slot.department === department &&
+    (!isUnconfiguredBarResponsibility(row) || pendingIds.has(row.responsibilityId)));
+  const pending = definitions.filter(isUnconfiguredBarResponsibility);
+  const recurring = definitions.filter(row => !row.oneDay && !isUnconfiguredBarResponsibility(row));
   const oneDays = definitions.filter(row => row.oneDay && row.effectiveFrom >= today && weekStartForDate(row.effectiveFrom) === weekStart);
   const minimum = earliestResponsibilityWeek(runtime.state, form?.responsibilityId);
   const edit = (prior?: ScheduleResponsibilityDefinition, oneDay = false, deactivate = false) => {
     const effective = oneDay ? prior?.effectiveFrom ?? (weekStart > today ? weekStart : today) : [weekStart, earliestResponsibilityWeek(runtime.state, prior?.responsibilityId)].sort().at(-1)!;
     setError(""); setOpen(true); setForm({responsibilityId: prior?.responsibilityId, expectedRevision: prior?.revision,
       department, name: prior?.slot.name ?? "", start: prior?.slot.start ?? "", end: prior?.slot.end ?? "", headcount:prior?.slot.headcount ?? 1,
-      weekdays: prior?.slot.weekdays ?? [0,1,2,3,4,5,6], effectiveFrom: effective, oneDay, active: !deactivate});
+      weekdays: prior?.slot.weekdays ?? [0,1,2,3,4,5,6], effectiveFrom: prior && isUnconfiguredBarResponsibility(prior) ? "" : effective, oneDay, active: !deactivate});
   };
   const save = async () => {
     if (!form || saving || !writable) return;
@@ -42,6 +45,11 @@ export function ScheduleResponsibilitySetup({department, weekStart, today, canMa
       {canOneDay && <button className="btn" disabled={!ready} onClick={() => edit(undefined,true)}>+ One-day responsibility</button>}
       {!open && oneDays.filter(row => row.active).map(row => <button className="btn" disabled={!canEditOneDay || !ready} key={row.id} onClick={() => edit(row,true)}>Edit {row.slot.name} · {row.effectiveFrom}</button>)}
     </div>
+    {!form && canManage && pending.length > 0 && <div className="responsibility-setup-list" aria-label="Responsibilities awaiting hours">
+      {pending.map(row => <div key={row.id}><span><b>{row.slot.name}</b> · Hours not set · Not scheduled</span>
+        <button className="btn" disabled={!ready} onClick={() => edit(row)}>Set days and hours · {row.slot.name}</button>
+      </div>)}
+    </div>}
     {open && !form && <div className="responsibility-setup-list">
       <p>Recurring responsibilities · already scheduled weeks keep their saved definitions.</p>
       {recurring.map(row => <div key={row.id}><span><b>{row.slot.name}</b> · {row.slot.start}–{row.slot.end} · {row.active ? `from ${row.effectiveFrom}` : `inactive from ${row.effectiveFrom}`}</span>

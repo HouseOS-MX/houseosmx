@@ -1,5 +1,5 @@
 import type {ToolFunction, ToolsState} from "./tools";
-import {operatingResponsibilities, operatingScheduleCutover, operatingScheduleId} from "@/config/operations/schedule-responsibilities";
+import {operatingResponsibilities, operatingScheduleCutover, operatingScheduleId, unconfiguredBarResponsibilities} from "@/config/operations/schedule-responsibilities";
 import {addScheduleDays, monday, scheduleFunctions, scheduleWeekDates, weekStartForDate} from "./schedule-roster";
 import {schedulePropertyId, templateSlotError, type ScheduleTemplateSlot} from "./schedule-templates";
 
@@ -33,12 +33,26 @@ export type DefinitionState = Partial<Pick<ToolsState, "scheduleResponsibilityDe
 export function responsibilityHistory(state: DefinitionState): ScheduleResponsibilityDefinition[] {
   return [...operatingResponsibilities.map(slot => ({id: `${slot.id}@1`, responsibilityId: slot.id,
     propertyId: schedulePropertyId, revision: 1, effectiveFrom: operatingScheduleCutover,
-    oneDay: false, active: true, slot: structuredClone(slot)})), ...(state.scheduleResponsibilityDefinitions ?? [])];
+    oneDay: false, active: true, slot: structuredClone(slot)})),
+    ...unconfiguredBarResponsibilities.map(slot => ({id: `${slot.id}@1`, responsibilityId: slot.id,
+      propertyId: schedulePropertyId, revision: 1, effectiveFrom: operatingScheduleCutover,
+      oneDay: false, active: false, slot: structuredClone(slot)})), ...(state.scheduleResponsibilityDefinitions ?? [])];
 }
 export function latestResponsibilities(state: DefinitionState): ScheduleResponsibilityDefinition[] {
   const latest = new Map<string, ScheduleResponsibilityDefinition>();
   for (const definition of responsibilityHistory(state)) latest.set(definition.responsibilityId, definition);
   return [...latest.values()];
+}
+export function isUnconfiguredBarResponsibility(row: ScheduleResponsibilityDefinition): boolean {
+  return unconfiguredBarResponsibilities.some(slot => slot.id === row.responsibilityId) &&
+    !row.active && row.slot.start === "" && row.slot.end === "" && row.slot.weekdays.length === 0;
+}
+/** An exact existing name wins; never duplicate a manager's independently saved column. */
+export function pendingBarResponsibilities(state: DefinitionState): ScheduleResponsibilityDefinition[] {
+  const latest = latestResponsibilities(state);
+  return latest.filter(row => isUnconfiguredBarResponsibility(row) && !latest.some(other =>
+    other.responsibilityId !== row.responsibilityId && other.slot.department === "Bar" &&
+    other.slot.name.trim().toLowerCase() === row.slot.name.toLowerCase()));
 }
 export function responsibilitySlotsForWeek(state: DefinitionState, weekStart: string): ScheduleTemplateSlot[] {
   const latest = new Map<string, ScheduleResponsibilityDefinition>();
