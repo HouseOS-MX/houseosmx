@@ -106,8 +106,9 @@ it.each(["All House","Front Desk","Bar","Housekeeping","Night","Activities","Mai
  await act(async()=>view.update(createElement(SchedulePage)));
  await act(async()=>button(department).props.onClick());
  if(!["All House","Activities"].includes(department))expect(text(view.root.findByProps({"aria-label":"Responsibility schedule"}))).not.toMatch(/Recorded duty|Named legacy duty|Legacy person|08:00–16:00/);
- expect(view.root.findAllByProps({scope:"colgroup"}).map(text)).toEqual(department==="All House"?["Front Desk","Activities"]:department==="Front Desk"?["Front Desk"]:department==="Activities"?["Activities"]:[]);
- if(!["All House","Front Desk","Activities"].includes(department))expect(text(view.root)).toMatch(/No operating responsibilities defined/);
+ expect(view.root.findAllByProps({scope:"colgroup"}).map(text)).toEqual(department==="All House"?["Front Desk","Bar","Activities"]:department==="Front Desk"?["Front Desk"]:department==="Bar"?["Bar"]:department==="Activities"?["Activities"]:[]);
+ if(department==="Bar")expect(view.root.findAllByProps({scope:"col"}).map(text).filter(value=>value!=="Date")).toEqual(["Bar opening coverageHours not set","Bar volunteer coverageHours not set"]);
+ if(!["All House","Front Desk","Bar","Activities"].includes(department))expect(text(view.root)).toMatch(/No operating responsibilities defined/);
  await act(async()=>button("By person").props.onClick());
  if(!["All House","Activities"].includes(department))expect(text(view.root.findByProps({"aria-label":"People schedule"}))).not.toMatch(/Recorded duty|Named legacy duty|Legacy person/);
  expect(JSON.stringify(mocks.rows)).toBe(before);
@@ -116,7 +117,8 @@ it.each(["All House","Front Desk","Bar","Housekeeping","Night","Activities","Mai
 it("named old assignments cannot become department columns and no unbacked exception can be created",async()=>{
  mocks.rows=[{id:"bar",date:"2026-10-02",function:"Bar",position:"Evening bar",person:"Bar Worker",personId:"bar",start:"18:00",end:"23:00",location:"Apapacho",status:"DRAFT"}];
  await act(async()=>view.update(createElement(SchedulePage)));
- expect(view.root.findAllByProps({scope:"colgroup"}).map(text)).toEqual(["Front Desk","Activities"]);
+ expect(view.root.findAllByProps({scope:"colgroup"}).map(text)).toEqual(["Front Desk","Bar","Activities"]);
+ expect(text(view.root.findByProps({'aria-label':'Responsibility schedule'}))).not.toContain('Evening bar');
  expect(text(view.root)).not.toMatch(/Exception responsibility|Add responsibility|Smoothie/);
  expect(text(view.root.findByProps({'aria-label':'Other saved assignments'}))).toContain('Evening bar');
  expect(view.root.findByProps({'aria-label':'Other saved assignments'}).findAllByType('button')).toHaveLength(0);
@@ -128,7 +130,7 @@ it("uses the same renderer and immediate assignment command for a supplied depar
  mocks.weeks=[snapshot];
  await act(async()=>view.update(createElement(SchedulePage)));
  expect(view.root.findAllByProps({scope:"colgroup"}).map(text)).toEqual(["Front Desk","Bar","Activities"]);
- expect(view.root.findAllByProps({scope:"colgroup"}).map(row=>row.props.colSpan)).toEqual([4,1,1]);
+ expect(view.root.findAllByProps({scope:"colgroup"}).map(row=>row.props.colSpan)).toEqual([4,3,1]);
  expect(view.root.findAllByProps({"aria-label":"Assign Defined responsibility 2026-10-01"})).toHaveLength(0);
  await act(async()=>view.root.findByProps({"aria-label":"Assign Defined responsibility 2026-10-02"}).props.onClick());
  await act(async()=>view.root.findByProps({"aria-label":"Defined responsibility 2026-10-02 person"}).props.onChange({target:{value:"bar"}}));
