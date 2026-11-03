@@ -32,4 +32,5 @@ Official guidance: https://supabase.com/docs/guides/realtime/concepts and https:
 
 ## Integration and rollback
 
-Lane A's released DOB details files are preserved. Lane C's pending staff-overview operating-date correction and Lane B's pending work are excluded. Merge deployment guards by union, preserving all released guards and the three crons. Before release, reverify Production, integrate any newly authorized release and rerun affected checks. Retain the previous READY deployment. If the separately enabled trigger is used, disable that trigger when rolling consumers back; do not delete canonical caches, archives, Requirements, verification history or audit records.
+Lane A's released DOB details files are preserved. Lane C's released staff-overview operating-date correction is preserved byte-for-byte; Lane B's pending work is excluded. Merge deployment guards by union, preserving all released guards and the three crons. Before release, reverify Production, integrate any newly authorized release and rerun affected checks. Retain the previous READY deployment. If the separately enabled trigger is used, disable that trigger when rolling consumers back; do not delete canonical caches, archives, Requirements, verification history or audit records.
+
