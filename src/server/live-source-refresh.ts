@@ -1,5 +1,5 @@
-import {tryAcquireSharedRefreshLease} from './shared-refresh-lease';
-import {LIVE_REFRESH_MS,withLiveSourceRefresh,type LiveSource} from './live-source-policy';
+import {withLiveSourceRefresh,type LiveSource} from './live-source-policy';
+import {runLiveRefreshInterval} from './live-refresh-cadence';
 import {getCanonicalCloudbedsToday,getCanonicalCloudbedsGuests,getCanonicalCloudbedsNationalities} from './cloudbeds-sync';
 import {getCloudbedsOperationsQueue} from './cloudbeds-operations';
 import {refreshTurnoverSource} from './turnover-source-refresh';
@@ -36,14 +36,7 @@ async function parrotRefresh(){
  const week=await getFastParrotWeekSnapshot().then(value=>value.freshness==='LIVE',()=>false);
  return[{name:'inventory',ok:inventory},{name:'current-day-items-and-orders',ok:items.freshness==='LIVE'&&items.coverage.itemsComplete&&items.coverage.hourlyComplete},{name:'archive-first-week',ok:week}];
 }
-/** The existing durable CAS lease is also the five-minute cadence fence. Do not
- * release it early: multiple scheduler invocations/devices cannot refresh again. */
 export async function refreshLiveSource(propertyId:string,source:LiveSource,run?:()=>Promise<Phase[]>){
  if(propertyId!==LIVE_PROPERTY)throw new Error('Unsupported live-source property.');
- const lease=await tryAcquireSharedRefreshLease(`live:${propertyId}:${source}`,LIVE_REFRESH_MS);
- if(!lease.acquired)return{propertyId,source,status:'NOT_DUE' as const,nextAllowedAt:lease.expiresAt,phases:[]};
- try{
-  const phases=await withLiveSourceRefresh(propertyId,source,run??(source==='CLOUDBEDS'?cloudbedsRefresh:parrotRefresh));
-  return{propertyId,source,status:phases.every(p=>p.ok)?'CONFIRMED' as const:'PARTIAL' as const,nextAllowedAt:lease.expiresAt,phases};
- }catch{return{propertyId,source,status:'FAILED' as const,nextAllowedAt:lease.expiresAt,phases:[]};}
+ return runLiveRefreshInterval(propertyId,source,()=>withLiveSourceRefresh(propertyId,source,run??(source==='CLOUDBEDS'?cloudbedsRefresh:parrotRefresh)));
 }

@@ -25,6 +25,7 @@ export async function GET(request:Request){
      send('revision',change);
     }).catch(()=>{send('unavailable',{});close();});},
     error(){send('unavailable',{});close();},
+    status(live){send(live?'connected':'recovering',{});},
    });
    heartbeat=setInterval(()=>send('heartbeat',{}),15000);deadline=setTimeout(close,55000);
    request.signal.addEventListener('abort',close,{once:true});

@@ -181,8 +181,10 @@ export async function getSharedDocument(scope:string):Promise<SharedDocument|nul
  return(await ensureCurrentOperatingDay(undefined,document)).document;
 }
 export async function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string,preserveCanonicalRecords?:(before:unknown,submitted:unknown,attributed:unknown)=>unknown){
+ let housekeepingBefore:unknown;
  if(humanWriteScope(scope)){
   const current=await getSharedDocumentRaw(scope);
+  if(/^housekeeping-\d{4}-\d{2}-\d{2}$/.test(scope))housekeepingBefore=current?.state;
   if((current?.revision||0)!==expectedRevision)return{ok:false as const,current};
   const actor=isSystemAuthor(updatedBy)?undefined:await currentHumanAttribution();
   const submitted=state;
@@ -192,7 +194,27 @@ export async function saveSharedDocument(scope:string,state:unknown,expectedRevi
   if(preserveCanonicalRecords)state=preserveCanonicalRecords(current?.state,submitted,state);
   if(scope.startsWith('housekeeping-')||scope.startsWith('frontdesk-closing-'))state=await(await import('./evidence-attribution')).hydrateEvidenceUploaders(scope,state);
  }
- if(scope==="house")state=operationalHouseState(state);if(!remoteConfig()){const saved=sqlite.saveSharedDocument(scope,state,expectedRevision,updatedBy);if(scope!=="house")return saved;return saved.ok?{...saved,document:projectSharedDocument(scope,saved.document)!}:{...saved,current:projectSharedDocument(scope,saved.current)};}const result=await remoteRequest<{ok:boolean;current?:SharedDocument|null;document?:SharedDocument}>("rpc/houseos_save_shared_document",{method:"POST",body:JSON.stringify({p_scope:scope,p_state:state,p_expected_revision:expectedRevision,p_updated_by:updatedBy})});if(!result.ok)return{ok:false as const,current:scope==="house"?projectSharedDocument(scope,result.current??null):result.current??null};if(!result.document)throw new Error("Managed database returned no shared document.");return{ok:true as const,document:projectSharedDocument(scope,result.document)!};}
+ const notify=async()=>{
+  if(!/^housekeeping-\d{4}-\d{2}-\d{2}$/.test(scope))return;
+  const row=(v:unknown)=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{},before=row(housekeepingBefore),after=row(state);
+  const changed=[...new Set([...Object.keys(before),...Object.keys(after)])].filter(key=>!isDeepStrictEqual(before[key],after[key]));
+  let published=false;
+  try{published=await(await import('./backend-revision-bus')).publishBackendRevision({scope,fromRevision:expectedRevision,revision:expectedRevision+1,keys:changed.length>32||changed.some(k=>k.length>200)?null:changed});}catch{/* The durable record is authoritative even if transport initialization fails. */}
+  // A failed notification must never turn a durable write into a retryable write.
+  if(!published)console.warn(JSON.stringify({event:'housekeeping_notification_unavailable',scope,revision:expectedRevision+1,recovery:'canonical reconnect read'}));
+ };
+ if(scope==="house")state=operationalHouseState(state);
+ if(!remoteConfig()){
+  const saved=sqlite.saveSharedDocument(scope,state,expectedRevision,updatedBy);
+  if(saved.ok)await notify();
+  if(scope!=="house")return saved;
+  return saved.ok?{...saved,document:projectSharedDocument(scope,saved.document)!}:{...saved,current:projectSharedDocument(scope,saved.current)};
+ }
+ const result=await remoteRequest<{ok:boolean;current?:SharedDocument|null;document?:SharedDocument}>("rpc/houseos_save_shared_document",{method:"POST",body:JSON.stringify({p_scope:scope,p_state:state,p_expected_revision:expectedRevision,p_updated_by:updatedBy})});
+ if(!result.ok)return{ok:false as const,current:scope==="house"?projectSharedDocument(scope,result.current??null):result.current??null};
+ if(!result.document)throw new Error("Managed database returned no shared document.");
+ await notify();return{ok:true as const,document:projectSharedDocument(scope,result.document)!};
+}
 export type StorageHealth={ok:boolean;mode:string;latencyMs:number;managed:boolean;error?:string;code?:import("@/server/provider-errors").ProviderErrorCode;requestId?:string};
 export async function storageHealth():Promise<StorageHealth>{const mode=storageMode(),started=Date.now();try{await countUsers();return{ok:true,mode,latencyMs:Date.now()-started,managed:mode==="supabase"};}catch(error){return{ok:false,mode,latencyMs:Date.now()-started,managed:mode==="supabase",error:error instanceof Error?error.message:"Storage unavailable",...(isProviderUnavailableError(error)?{code:error.code,requestId:error.requestId}: {})};}}
 

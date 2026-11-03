@@ -210,6 +210,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
 
   useEffect(()=>{
     let active=true;
+    let notificationLive=true;
     const queued:{current:SharedChange|undefined}={current:undefined};
     const refresh=async(change?:SharedChange)=>{
       if(change)queued.current=change;
@@ -266,23 +267,30 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
         }
         if(!(error instanceof SharedReadError)||isProviderFailureStatus(error.status)){pollGateRef.current.providerFailed();degraded();}
       }finally{
+        if(active&&!notificationLive)setSync(s=>s.status==='SAVING'||s.status==='RESTRICTED'?s:{...s,status:'OFFLINE',message:'Live updates unavailable; showing last-confirmed shared state. Reconnect or refresh to confirm changes.'});
         pollGateRef.current.finished();
         const pending=queued.current as SharedChange|undefined;
         if(active&&pending&&pending.revision>revisionRef.current)queueMicrotask(()=>void refresh());
       }
     };
-    const unsubscribe=subscribeHousekeepingChanges(scope,notice=>{void refresh(notice);});
+    const housekeeping=/^housekeeping-/.test(scope);
+    const unsubscribe=subscribeHousekeepingChanges(scope,notice=>{void refresh(notice);},()=>{
+      notificationLive=false;
+      if(active)setSync(s=>s.status==='SAVING'||s.status==='RESTRICTED'?s:{...s,status:'OFFLINE',message:'Live updates unavailable; showing last-confirmed shared state. Reconnect or refresh to confirm changes.'});
+    },()=>{notificationLive=true;});
     const onVisible=()=>{if(document.visibilityState==="visible")void refresh();};
     const onFocus=()=>{void refresh();};
-    const timer=window.setInterval(()=>{void refresh()},ACTIVE_POLL_MS);
+    const timer=housekeeping?null:window.setInterval(()=>{void refresh()},ACTIVE_POLL_MS);
     document.addEventListener("visibilitychange",onVisible);
     window.addEventListener("focus",onFocus);
+    window.addEventListener("online",onFocus);
     return()=>{
       active=false;
       unsubscribe();
-      window.clearInterval(timer);
+      if(timer!==null)window.clearInterval(timer);
       document.removeEventListener("visibilitychange",onVisible);
       window.removeEventListener("focus",onFocus);
+      window.removeEventListener("online",onFocus);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[scope]);
