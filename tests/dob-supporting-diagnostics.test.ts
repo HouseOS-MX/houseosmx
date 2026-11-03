@@ -29,18 +29,18 @@ it('captures a network error without retaining its name, message, cause or URL',
 });
 it('keeps the existing three-attempt roster retry and its recovered-success classification',async()=>{
  const {captureSupportingRefresh}=await import('@/server/supporting-refresh-outcome');const {getCloudbedsInHouseGuestRoster}=await import('@/server/cloudbeds-inhouse-guest-roster');
- let calls=0;vi.stubGlobal('fetch',vi.fn(async()=>++calls<3?Response.json({message:privateText},{status:429}):Response.json({success:true,data:[{...guest,birthDate:'1990-01-01'}]})));
+ let calls=0;vi.stubGlobal('fetch',vi.fn(async()=>++calls<3?Response.json({message:privateText},{status:429}):Response.json({success:true,data:[{reservationID:guest.reservationID,status:'checked_in',numberOfGuests:1,guestList:[{...guest,birthDate:'1990-01-01'}]}]})));
  const r=await captureSupportingRefresh(()=>getCloudbedsInHouseGuestRoster([{...guest,birthDate:'1990-01-01'} as any],'2026-11-03',1));expect(r.succeeded).toBe(true);expect(calls).toBe(3);expect(r.failures.map(f=>[f.category,f.attemptCount])).toEqual([['RATE_LIMITED',1],['RATE_LIMITED',2]]);redacted(r.failures);
 });
 it.each([429,503])('retains all three failed HTTP %s roster attempts without changing calls or fallback facts',async status=>{
  const {captureSupportingRefresh}=await import('@/server/supporting-refresh-outcome');const {getCloudbedsInHouseGuestRoster}=await import('@/server/cloudbeds-inhouse-guest-roster');
  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({message:privateText},{status})));
- const r=await captureSupportingRefresh(()=>getCloudbedsInHouseGuestRoster([{...guest,birthDate:'1990-01-01'} as any],'2026-11-03',1));expect(r.succeeded).toBe(false);expect(fetch).toHaveBeenCalledTimes(3);expect(r.failures.map(f=>f.attemptCount)).toEqual([1,2,3]);expect(r.failures.every(f=>f.httpStatus===status&&f.endpoint==='getGuestsByFilter')).toBe(true);expect(r.value.guests[0].birthDate).toBe('1990-01-01');redacted(r.failures);
+ const r=await captureSupportingRefresh(()=>getCloudbedsInHouseGuestRoster([{...guest,birthDate:'1990-01-01'} as any],'2026-11-03',1));expect(r.succeeded).toBe(false);expect(fetch).toHaveBeenCalledTimes(3);expect(r.failures.map(f=>f.attemptCount)).toEqual([1,2,3]);expect(r.failures.every(f=>f.httpStatus===status&&f.endpoint==='getReservations')).toBe(true);expect(r.value.guests[0].birthDate).toBe('1990-01-01');redacted(r.failures);
 });
 it('retains malformed reservation-detail provenance when a higher fallback catches the error',async()=>{
  const {captureSupportingRefresh}=await import('@/server/supporting-refresh-outcome');const {getCloudbedsInHouseGuestRoster}=await import('@/server/cloudbeds-inhouse-guest-roster');
  vi.stubGlobal('fetch',vi.fn(async(input:URL)=>{const endpoint=new URL(input).pathname.split('/').at(-1);return endpoint==='getGuestsByFilter'?Response.json({success:true,data:[{...guest,birthDate:'1990-01-01'}]}):endpoint==='getReservations'?Response.json({success:true,data:[{reservationID:guest.reservationID,status:'checked_in',numberOfGuests:2,guestList:[]}]}):Response.json({success:true,data:privateText});}));
- const r=await captureSupportingRefresh(()=>getCloudbedsInHouseGuestRoster([{...guest,birthDate:'1990-01-01'} as any],'2026-11-03',2));expect(r.succeeded).toBe(false);expect(r.failures).toContainEqual(expect.objectContaining({endpoint:'getReservation',category:'INVALID_RESPONSE',httpStatus:200,attemptCount:1,origin:'FRESH'}));expect(fetch).toHaveBeenCalledTimes(3);redacted(r.failures);
+ const r=await captureSupportingRefresh(()=>getCloudbedsInHouseGuestRoster([{...guest,birthDate:'1990-01-01'} as any],'2026-11-03',2));expect(r.succeeded).toBe(false);expect(r.failures).toContainEqual(expect.objectContaining({endpoint:'getReservation',category:'INVALID_RESPONSE',httpStatus:200,attemptCount:1,origin:'FRESH'}));expect(fetch).toHaveBeenCalledTimes(2);redacted(r.failures);
 });
 it('keeps FRESH, CACHED and COALESCED failure provenance with no extra profile requests',async()=>{
  vi.useFakeTimers({toFake:['Date']});const m=await modules();let release!:()=>void;const waiting=new Promise<void>(resolve=>release=resolve);

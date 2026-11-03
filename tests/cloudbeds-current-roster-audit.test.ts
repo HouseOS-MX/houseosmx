@@ -8,9 +8,8 @@ describe('bounded current roster source evidence',()=>{
   const {rosterSourceIdentities,reservationGuestSignals}=await import('@/server/cloudbeds-inhouse-guest-roster');
   const reservation={reservationID:'synthetic-reservation',status:'checked_in',adults:2,guestList:{'synthetic-primary':{guestFirstName:'Synthetic',guestLastName:'Primary'},'synthetic-companion':{guestFirstName:'Synthetic',guestLastName:'Companion',guestStatus:'checked_in'}}};
   expect(rosterSourceIdentities({data:{reservation}})).toMatchObject([{mapKey:'synthetic-primary',guestID:null,guestName:'Synthetic Primary'},{mapKey:'synthetic-companion',guestID:null,guestName:'Synthetic Companion',status:'checked_in'}]);
-  // This diagnostic intentionally leaves the deployed parser unchanged until
-  // the real response shape establishes the broken boundary.
-  expect(reservationGuestSignals(reservation).map(guest=>guest.guestID)).toEqual([null,null]);
+  // Explicit dictionary guest IDs now feed the shared reservation roster.
+  expect(reservationGuestSignals(reservation).map(guest=>guest.guestID)).toEqual(['synthetic-primary','synthetic-companion']);
  });
  it('never exposes source DOB, contact, notes, document, or credential values',async()=>{
   const {rosterSourceIdentities}=await import('@/server/cloudbeds-inhouse-guest-roster');
@@ -22,7 +21,7 @@ describe('bounded current roster source evidence',()=>{
  it('compares all three actual source reads only for the bounded current gaps',async()=>{
   const fetch=vi.fn(async(input:URL,options:RequestInit)=>{
    const url=new URL(String(input));expect(options.method??'GET').toBe('GET');
-   if(url.pathname.endsWith('getGuestsByFilter'))return Response.json({success:true,data:[{guestID:'synthetic-primary',guestName:'Synthetic Primary',reservationID:'synthetic-reservation'},{guestID:'unrelated',guestName:'Other synthetic',reservationID:'unrelated'}]});
+   if(url.pathname.endsWith('getGuestsByFilter')){expect(url.searchParams.get('reservationID')).toBe('synthetic-reservation');return Response.json({success:true,data:[{guestID:'synthetic-primary',guestName:'Synthetic Primary',reservationID:'synthetic-reservation'},{guestID:'unrelated',guestName:'Other synthetic',reservationID:'unrelated'}]});}
    if(url.pathname.endsWith('getReservations')){expect(url.searchParams.get('includeGuestsDetails')).toBe('true');return Response.json({success:true,data:[{reservationID:'synthetic-reservation',status:'checked_in',adults:2,children:0,guestList:{'synthetic-primary':{guestName:'Synthetic Primary'}}}]});}
    expect(url.pathname.endsWith('getReservation')).toBe(true);expect(url.searchParams.get('reservationID')).toBe('synthetic-reservation');
    return Response.json({success:true,data:{reservationID:'synthetic-reservation',status:'checked_in',guestList:{'synthetic-primary':{guestName:'Synthetic Primary'},'synthetic-companion':{guestName:'Synthetic Companion',guestID:'synthetic-companion'}}}});

@@ -13,6 +13,8 @@ type Observer={onAttempt?:(attempt:Attempt)=>void;onCoalesced?:()=>void;retryUps
 type BudgetOptions={maxAttempts?:number;runtimeMs?:number;gapMs?:number;cooldownUntil?:string;rememberCooldown?:(until:string)=>Promise<void>};
 type Budget={attempts:number;maxAttempts:number;deadline:number;gapMs:number;nextStart:number;cooldown:number;tail:Promise<unknown>;pending:Map<string,{promise:Promise<Response>;observers:Set<Observer>}>;groups:Set<string>;blocked:'AUTHENTICATION'|'COORDINATION_FAILED'|null;stop:AbortController;closed:boolean;rememberCooldown?:BudgetOptions['rememberCooldown']};
 const budgets=new AsyncLocalStorage<Budget>();
+/** Opaque lifetime for sharing a bulk read within the existing producer budget. */
+export const cloudbedsCollectionScope=():object|undefined=>budgets.getStore();
 export const cloudbedsBudgetActive=()=>Boolean(budgets.getStore());
 export function rejectCloudbedsBudgetAuthentication(){const b=budgets.getStore();if(b)b.blocked='AUTHENTICATION';}
 /** The existing durable producer lease owns this one budget across every phase.
