@@ -1,3 +1,4 @@
+import {cloudbedsOperationalRequest} from './cloudbeds-operational-request';
 import {getCanonicalData} from './canonical-data';
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -112,22 +113,15 @@ function reservationRoot(payload:unknown){
 }
 
 async function requestAll(){
- const key=(process.env.CLOUDBEDS_API_KEY||"").trim();if(!key)throw new Error("CLOUDBEDS_API_KEY is not configured.");
  const found:Row[]=[];
  for(let pageNumber=1;pageNumber<=5;pageNumber++){
-  const url=new URL(`${API_BASE}/getReservations`);url.searchParams.set("propertyID",PROPERTY_ID);url.searchParams.set("status","checked_in");url.searchParams.set("includeGuestsDetails","true");url.searchParams.set("includeAllRooms","true");url.searchParams.set("pageNumber",String(pageNumber));url.searchParams.set("pageSize","100");
-  const response=await fetch(url,{cache:"no-store",headers:{accept:"application/json","x-api-key":key,"X-PROPERTY-ID":PROPERTY_ID}});if(!response.ok)throw new Error(`Cloudbeds travel party failed (${response.status}).`);
-  const batch=rows(await response.json());found.push(...batch);if(batch.length<100)break;
+  const payload=await cloudbedsOperationalRequest('getReservations',{propertyID:PROPERTY_ID,status:'checked_in',includeGuestsDetails:true,includeAllRooms:true,pageNumber,pageSize:100});
+  const batch=rows(payload);found.push(...batch);if(batch.length<100)break;
  }
  return found;
 }
 
-async function requestReservation(reservationID:string){
- const key=(process.env.CLOUDBEDS_API_KEY||"").trim();if(!key)throw new Error("CLOUDBEDS_API_KEY is not configured.");
- const url=new URL(`${API_BASE}/getReservation`);url.searchParams.set("propertyID",PROPERTY_ID);url.searchParams.set("reservationID",reservationID);url.searchParams.set("includeGuestRequirements","true");
- const response=await fetch(url,{cache:"no-store",headers:{accept:"application/json","x-api-key":key,"X-PROPERTY-ID":PROPERTY_ID}});if(!response.ok)throw new Error(`Cloudbeds reservation party failed (${response.status}).`);
- return response.json() as Promise<unknown>;
-}
+const requestReservation=(reservationID:string)=>cloudbedsOperationalRequest('getReservation',{propertyID:PROPERTY_ID,reservationID,includeGuestRequirements:true});
 
 async function refreshCloudbedsTravelPartySummary():Promise<TravelPartySummary>{
  const reservations=await requestAll();const seen=new Set<string>();const unique=reservations.filter(row=>{const id=str(row,["reservationID","reservationId","id"])||JSON.stringify(row).slice(0,120);if(seen.has(id))return false;seen.add(id);return true;});

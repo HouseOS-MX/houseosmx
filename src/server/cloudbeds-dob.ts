@@ -1,7 +1,7 @@
+import {cloudbedsOperationalRequest} from './cloudbeds-operational-request';
 import type {GuestSignal} from "@/server/cloudbeds-guest-intelligence";
-import {captureSupportingRefresh,retainSupportingFailures,supportingRefreshFailed,supportingRequestDiagnostic,type SupportingFailureSummary} from './supporting-refresh-outcome';
+import {captureSupportingRefresh,retainSupportingFailures,supportingRefreshFailed,type SupportingFailureSummary} from './supporting-refresh-outcome';
 
-const API_BASE="https://api.cloudbeds.com/api/v1.3";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const CACHE_MS=30*60*1000;
 const LOOKUP_CONCURRENCY=4;
@@ -50,23 +50,7 @@ export function extractDobFromPayload(payload:unknown,guestID?:string|null):stri
  return target?search(payload,0,true):search(payload,0,false);
 }
 
-async function request(endpoint:string,params:Record<string,string|number|boolean>){
- const diagnostic=supportingRequestDiagnostic(endpoint);
- const apiKey=(process.env.CLOUDBEDS_API_KEY||"").trim();
- if(!apiKey){diagnostic.configuration();supportingRefreshFailed();throw new Error("CLOUDBEDS_API_KEY is not configured.");}
- const url=new URL(`${API_BASE}/${endpoint}`);
- for(const [key,value] of Object.entries(params))url.searchParams.set(key,String(value));
- const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12_000);
- try{
-  const response=await fetch(url,{cache:"no-store",signal:controller.signal,headers:{accept:"application/json","x-api-key":apiKey,"X-PROPERTY-ID":PROPERTY_ID}});
-  diagnostic.response(response.status);
-  const text=await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{diagnostic.parsingFailure();payload=null}
-  diagnostic.parsed(payload);
-  if(!response.ok)throw new Error(`Cloudbeds ${endpoint} failed (${response.status}).`);
-  if(!payload||(typeof payload==='object'&&(payload as Row).success===false))supportingRefreshFailed();
-  return payload;
- }catch(error){diagnostic.failure(error,controller.signal.aborted);supportingRefreshFailed();throw error;}finally{clearTimeout(timer)}
-}
+const request=(endpoint:string,params:Record<string,string|number|boolean>)=>cloudbedsOperationalRequest(endpoint,params,true);
 
 async function lookupDob(guest:Pick<GuestSignal,"guestID"|"reservationID">):Promise<CachedDob>{
  // A reservation may contain multiple guests. Without a guest id we cannot safely
@@ -84,10 +68,10 @@ async function lookupDob(guest:Pick<GuestSignal,"guestID"|"reservationID">):Prom
  }).then(({value,failures,truncated})=>{const result:CachedDob={...value,...(failures.length||truncated?{failureDiagnostics:{failures,truncated}}:{})};
   // Cache positive observations and confirmed absence. A failed lookup is not a
   // confirmed negative and must remain retryable.
-  if(value.sourceObserved)cache.set(cacheKey,result);
+  if(value.sourceObserved&&(value.birthDate||!value.requestFailed))cache.set(cacheKey,result);
   return result;
  });
- inFlight.set(cacheKey,work);try{const value=await work;retainSupportingFailures(value.failureDiagnostics,'FRESH');return value;}finally{if(inFlight.get(cacheKey)===work)inFlight.delete(cacheKey)}
+ inFlight.set(cacheKey,work);try{const value=await work;retainSupportingFailures(value.failureDiagnostics);return value;}finally{if(inFlight.get(cacheKey)===work)inFlight.delete(cacheKey)}
 }
 
 async function mapWithConcurrency<T,R>(items:T[],limit:number,fn:(item:T,index:number)=>Promise<R>):Promise<R[]>{
@@ -105,7 +89,7 @@ export async function enrichCloudbedsGuestDobs(guests:GuestSignal[]):Promise<Dob
  let profileLookups=0,profileSuccesses=0,datesFound=0,lookupFailures=0;
  const patches=await mapWithConcurrency(missing,LOOKUP_CONCURRENCY,async({guest,index})=>{
   profileLookups+=1;
-  try{const result=await lookupDob(guest);if(result.requestFailed)supportingRefreshFailed();if(result.sourceObserved)profileSuccesses+=1;else lookupFailures+=1;if(result.birthDate)datesFound+=1;return{index,birthDate:result.birthDate,sourceObserved:result.sourceObserved}}catch{supportingRefreshFailed();lookupFailures+=1;return{index,birthDate:null,sourceObserved:false}}
+  try{const result=await lookupDob(guest);if(result.requestFailed)supportingRefreshFailed();if(result.sourceObserved)profileSuccesses+=1;else lookupFailures+=1;if(result.birthDate)datesFound+=1;return{index,birthDate:result.birthDate,sourceObserved:result.sourceObserved&&!result.requestFailed}}catch{supportingRefreshFailed();lookupFailures+=1;return{index,birthDate:null,sourceObserved:false}}
  });
  const enriched=[...guests];
  for(const patch of patches)if(patch.birthDate)enriched[patch.index]={...enriched[patch.index],birthDate:patch.birthDate};

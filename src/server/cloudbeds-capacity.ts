@@ -1,3 +1,4 @@
+import {cloudbedsOperationalRequest} from './cloudbeds-operational-request';
 import {evaluateCapacitySignals,type CapacityReservationDemand,type CapacityRoomType,type CapacitySignal} from "@/domain/capacity-exception";
 import {liveSourceRefreshAllowed,retainedLiveValue} from './live-source-policy';
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
@@ -49,12 +50,8 @@ function dataRows(payload:unknown):Row[]{
  return[];
 }
 
-async function request(endpoint:string,params:Record<string,string|number|boolean|undefined>={}){
- const apiKey=(process.env.CLOUDBEDS_API_KEY||"").trim();if(!apiKey)throw new Error("CLOUDBEDS_API_KEY is not configured.");
- const url=new URL(`${API_BASE}/${endpoint}`);url.searchParams.set("propertyID",PROPERTY_ID);for(const [key,value] of Object.entries(params))if(value!==undefined)url.searchParams.set(key,String(value));
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15_000);
- try{const response=await fetch(url,{cache:"no-store",signal:controller.signal,headers:{accept:"application/json","x-api-key":apiKey}});const text=await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{payload=null}if(!response.ok){const row=rec(payload);throw new Error(str(row,["message","error","error_description","detail"])||`Cloudbeds ${endpoint} failed (${response.status}).`)}return payload;}finally{clearTimeout(timer)}
-}
+const request=(endpoint:string,params:Record<string,string|number|boolean|undefined>={})=>cloudbedsOperationalRequest(endpoint,{propertyID:PROPERTY_ID,...params});
+
 async function paged(endpoint:string,params:Record<string,string|number|boolean|undefined>){const out:Row[]=[];for(let pageNumber=1;pageNumber<=20;pageNumber++){const page=dataRows(await request(endpoint,{...params,pageNumber,pageSize:100}));out.push(...page);if(page.length<100)break;}return out;}
 
 function flattenCatalog(rows:Row[]):CatalogUnit[]{

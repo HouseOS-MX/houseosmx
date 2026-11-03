@@ -5,7 +5,7 @@ import {isCurrentDobGuest,reconcileCurrentDobProfiles} from "@/server/cloudbeds-
 import {dobGuestKey,type DobDiagnostics,type DobEvidence} from "@/server/cloudbeds-dob";
 import {getCloudbedsBirthdayHorizon} from "@/server/cloudbeds-birthday-horizon";
 import {getCloudbedsInHouseGuestRoster} from "@/server/cloudbeds-inhouse-guest-roster";
-import {captureSupportingRefresh,supportingRefreshFailed,sanitizeSupportingFailures,supportingFailureFromError,unknownSupportingFailure,type SupportingFailureSummary,type SupportingFailureOrigin} from './supporting-refresh-outcome';
+import {captureSupportingRefresh,retainSupportingFailures,supportingRefreshFailed,sanitizeSupportingFailures,supportingFailureFromError,unknownSupportingFailure,type SupportingFailureSummary,type SupportingFailureOrigin} from './supporting-refresh-outcome';
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 export const DOB_REFRESH_MS=10*60*1000;
@@ -112,29 +112,30 @@ function mergeAfterConflict(latest:CloudbedsDobSnapshot,candidate:CloudbedsDobSn
 }
 
 async function refresh(input:RefreshInput,prior:CloudbedsDobSnapshot|null,attemptAt:string):Promise<CloudbedsDobSnapshot>{
+ const slice=async<T>(run:()=>Promise<T>)=>{try{const r=await captureSupportingRefresh(run);retainSupportingFailures(r);if(!r.succeeded)supportingRefreshFailed();return{...r.value,refreshSucceeded:r.succeeded};}catch(error){retainSupportingFailures(supportingFailureFromError(error));supportingRefreshFailed();throw error;}};
  const [rosterResult,birthdayResult]=await Promise.allSettled([
-  getCloudbedsInHouseGuestRoster(input.fallbackGuests,input.date,input.expectedGuests),
-  getCloudbedsBirthdayHorizon(input.date,input.horizonEnd),
+  slice(()=>getCloudbedsInHouseGuestRoster(input.fallbackGuests,input.date,input.expectedGuests)),
+  slice(()=>getCloudbedsBirthdayHorizon(input.date,input.horizonEnd)),
  ]);
  if(rosterResult.status==="rejected"&&birthdayResult.status==="rejected"&&!prior)throw new Error("Cloudbeds DOB refresh failed before any confirmed state existed.");
 
  let roster=prior?.roster;
  if(rosterResult.status==="fulfilled"){
-  const source=rosterResult.value,populationComplete=source.populationComplete;
+  const source=rosterResult.value,populationComplete=source.refreshSucceeded&&source.populationComplete;
   const guests=reconcileDobGuests({prior:prior?.roster.guests??[],current:source.guests,evidence:source.evidence,populationComplete,departedGuestKeys:source.departedGuestKeys,date:input.date,horizonEnd:input.horizonEnd,mode:"ROSTER"});
   const currentQuality=quality(source.guests,input.expectedGuests,populationComplete,source.evidence);
-  roster={guests,quality:currentQuality,evidence:retainedEvidence(guests,prior?.roster.evidence,source.evidence),attemptEvidence:source.evidence,attemptStatus:currentQuality.status,observedAt:attemptAt,diagnostics:source.diagnostics.dob,confirmedAt:currentQuality.status==="COMPLETE"?attemptAt:prior?.roster.confirmedAt??null,departedGuestKeys:source.departedGuestKeys};
+  roster={guests,quality:currentQuality,evidence:retainedEvidence(guests,prior?.roster.evidence,source.evidence),attemptEvidence:source.evidence,attemptStatus:currentQuality.status,observedAt:attemptAt,diagnostics:source.diagnostics.dob,confirmedAt:source.refreshSucceeded&&currentQuality.status==="COMPLETE"?attemptAt:prior?.roster.confirmedAt??null,departedGuestKeys:source.departedGuestKeys};
  }
  else if(roster)roster={...roster,attemptStatus:'FAILED',attemptEvidence:{}};
  if(!roster)roster={guests:[],quality:{status:"PARTIAL",expectedPopulation:input.expectedGuests,observedPopulation:0,confirmedDobs:0,unresolved:input.expectedGuests,populationComplete:false},diagnostics:emptyDiagnostics(),confirmedAt:null};
 
  let birthdays=prior?.birthdays;
  if(birthdayResult.status==="fulfilled"){
-  const source=birthdayResult.value,populationComplete=source.populationComplete===true,evidence=source.evidence??Object.fromEntries(source.guests.map(guest=>[dobGuestKey(guest),guest.birthDate?"DOB_PRESENT":"UNCONFIRMED"] satisfies [string,DobEvidence]));
+  const source=birthdayResult.value,populationComplete=source.refreshSucceeded&&source.populationComplete===true,evidence=source.evidence??Object.fromEntries(source.guests.map(guest=>[dobGuestKey(guest),guest.birthDate?"DOB_PRESENT":"UNCONFIRMED"] satisfies [string,DobEvidence]));
   const guests=reconcileDobGuests({prior:prior?.birthdays.guests??[],current:source.guests,evidence,populationComplete,date:input.date,horizonEnd:input.horizonEnd,mode:"BIRTHDAY"});
   const upcomingBirthdays=upcoming(guests,input.date,input.horizonEnd),currentQuality=quality(source.guests,null,populationComplete,evidence);
   const everyActiveAlertObserved=upcomingBirthdays.length>0&&upcomingBirthdays.every(guest=>evidence[dobGuestKey(guest)]==="DOB_PRESENT");
-  birthdays={guests,upcomingBirthdays,quality:currentQuality,diagnostics:source.diagnostics,confirmedAt:currentQuality.status==="COMPLETE"||everyActiveAlertObserved?attemptAt:prior?.birthdays.confirmedAt??null};
+  birthdays={guests,upcomingBirthdays,quality:currentQuality,diagnostics:source.diagnostics,confirmedAt:source.refreshSucceeded&&(currentQuality.status==="COMPLETE"||everyActiveAlertObserved)?attemptAt:prior?.birthdays.confirmedAt??null};
  }
  if(!birthdays)birthdays={guests:[],upcomingBirthdays:[],quality:{status:"PARTIAL",expectedPopulation:null,observedPopulation:0,confirmedDobs:0,unresolved:0,populationComplete:false},diagnostics:emptyDiagnostics(),confirmedAt:null};
 

@@ -11,13 +11,13 @@ it.each([401,403])('retains HTTP %s authentication provenance through a successf
  const r=await m.captureSupportingRefresh(()=>m.enrichCloudbedsGuestDobs([guest as any]));
  expect(r.succeeded).toBe(false);expect(r.value.guests[0].birthDate).toBe('1990-01-01');expect(r.failures).toEqual([expect.objectContaining({endpoint:'getGuest',httpStatus:status,category:'AUTHENTICATION',origin:'FRESH',attemptCount:1,occurrences:1})]);expect(r.failures[0].durationMs).toBeGreaterThanOrEqual(0);redacted(r.failures);expect(fetch).toHaveBeenCalledTimes(2);
 });
-it.each([['INVALID_API_KEY','AUTHENTICATION'],['RATE_LIMITED','RATE_LIMITED'],[privateText,'PROVIDER_ERROR']])('normalizes HTTP-200 error code %s without retaining it',async(code,category)=>{
+it.each([['INVALID_API_KEY','AUTHENTICATION'],['RATE_LIMITED','RATE_LIMITED'],[privateText,'UNKNOWN']])('normalizes HTTP-200 error code %s without retaining it',async(code,category)=>{
  const m=await modules();vi.stubGlobal('fetch',vi.fn(async(input:URL)=>String(input).includes('/getGuest?')?Response.json({success:false,code,message:privateText}):good()));
  const r=await m.captureSupportingRefresh(()=>m.enrichCloudbedsGuestDobs([guest as any]));expect(r.succeeded).toBe(false);expect(r.failures[0]).toMatchObject({httpStatus:200,category});redacted(r.failures);expect(fetch).toHaveBeenCalledTimes(2);
 });
-it.each([['not-json '+privateText,'PARSE_FAILURE'],['','INVALID_RESPONSE']])('observes malformed/empty HTTP-200 bodies while preserving fallback and negative evidence',async(body,category)=>{
+it.each([['not-json '+privateText,'PARSE_FAILURE'],['','PARSE_FAILURE']])('keeps malformed/empty HTTP-200 bodies unresolved instead of confirmed absence',async(body,category)=>{
  const m=await modules();vi.stubGlobal('fetch',vi.fn(async()=>new Response(body,{status:200})));
- const r=await m.captureSupportingRefresh(()=>m.enrichCloudbedsGuestDobs([guest as any]));expect(r.succeeded).toBe(false);expect(r.value.evidence['g:'+guest.guestID]).toBe('DOB_ABSENT_CONFIRMED');expect(r.failures.map(f=>f.category)).toEqual([category,category]);expect(r.failures.every(f=>f.httpStatus===200)).toBe(true);redacted(r.failures);expect(fetch).toHaveBeenCalledTimes(2);
+ const r=await m.captureSupportingRefresh(()=>m.enrichCloudbedsGuestDobs([guest as any]));expect(r.succeeded).toBe(false);expect(r.value.evidence['g:'+guest.guestID]).toBe('UNCONFIRMED');expect(r.failures.map(f=>f.category)).toEqual([category,category]);expect(r.failures.every(f=>f.httpStatus===200)).toBe(true);redacted(r.failures);expect(fetch).toHaveBeenCalledTimes(2);
 });
 it('captures actual abort timeouts without retaining exception text or adding a retry',async()=>{
  vi.useFakeTimers();const m=await modules();vi.stubGlobal('fetch',vi.fn(async(_url:URL,init:RequestInit)=>new Promise<Response>((_resolve,reject)=>init.signal!.addEventListener('abort',()=>reject(new DOMException(privateText,'AbortError')),{once:true}))));

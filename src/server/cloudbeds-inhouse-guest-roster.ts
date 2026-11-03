@@ -1,3 +1,4 @@
+import {cloudbedsOperationalRequest} from './cloudbeds-operational-request';
 import {dobGuestKey,enrichCloudbedsGuestDobs,type DobDiagnostics,type DobEvidence} from "@/server/cloudbeds-dob";
 import type {GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 import {isCurrentDobGuest,reconcileCurrentDobProfiles} from "@/server/cloudbeds-dob-population";
@@ -29,36 +30,16 @@ function listRows(payload:unknown):Row[]{
  return[];
 }
 
-async function request(endpoint:string,params:Record<string,string|number|boolean>){
- const apiKey=(process.env.CLOUDBEDS_API_KEY||"").trim();if(!apiKey){supportingRequestDiagnostic(endpoint,0).configuration();supportingRefreshFailed();throw new Error("CLOUDBEDS_API_KEY is not configured.");}
- const url=new URL(`${API_BASE}/${endpoint}`);for(const [key,value] of Object.entries(params))url.searchParams.set(key,String(value));
- let lastStatus=0;
- for(let attempt=1;attempt<=3;attempt++){
-  const diagnostic=supportingRequestDiagnostic(endpoint,attempt);
-  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12_000);
-  try{
-   const response=await fetch(url,{cache:"no-store",signal:controller.signal,headers:{accept:"application/json","x-api-key":apiKey,"X-PROPERTY-ID":PROPERTY_ID}});lastStatus=response.status;
-   diagnostic.response(response.status);
-   const text=await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{diagnostic.parsingFailure();payload=null}
-   diagnostic.parsed(payload);
-   if(response.ok){if(!payload||(typeof payload==='object'&&(payload as Row).success===false))supportingRefreshFailed();return payload;}
-   if((response.status===429||response.status>=500)&&attempt<3){diagnostic.failure();await new Promise(resolve=>setTimeout(resolve,250*attempt));continue}
-   supportingRefreshFailed();throw new Error(`Cloudbeds ${endpoint} failed (${response.status}).`);
-  }catch(error){diagnostic.failure(error,controller.signal.aborted);supportingRefreshFailed();throw error;
-  }finally{clearTimeout(timer)}
- }
- throw new Error(`Cloudbeds ${endpoint} failed (${lastStatus||"unknown"}).`);
-}
+const request=(endpoint:string,params:Record<string,string|number|boolean>)=>cloudbedsOperationalRequest(endpoint,params,true,true);
 
+// v1.3 documents no pageNumber/pageSize for getGuestsByFilter.
+// Use its documented full-list response; do not infer completeness from a page size.
 async function requestAllGuests(params:Record<string,string|number|boolean>){
- const found:Row[]=[];const seen=new Set<string>();
- for(let pageNumber=1;pageNumber<=5;pageNumber++){
-  const batch=listRows(await request("getGuestsByFilter",{...params,pageNumber,pageSize:100}));let added=0;
-  found.push(...batch);
-  for(const row of batch){const key=str(row,["guestID","guestId","id"])||`${str(row,["reservationID","reservationId"])||"unknown"}:${guestName(row).toLowerCase()}`;if(seen.has(key))continue;seen.add(key);added++}
-  if(batch.length<100||added===0)break;
- }
- return found;
+ const payload=await request('getGuestsByFilter',params),root=rec(payload);
+ const rows=listRows(payload);
+ const total=Number(root?.total??root?.totalCount),more=root?.hasMore===true||root?.nextPage!=null;
+ if(more||Number.isFinite(total)&&total>rows.length){supportingInvalidResponse('getGuestsByFilter',payload);supportingRefreshFailed();throw new Error('Guest filter response is incomplete; no undocumented pagination request was made.');}
+ return rows;
 }
 
 function guestName(row:Row){

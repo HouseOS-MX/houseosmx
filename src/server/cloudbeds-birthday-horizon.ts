@@ -1,3 +1,4 @@
+import {cloudbedsOperationalRequest} from './cloudbeds-operational-request';
 import {birthdayDateWithinStay,type GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 import {dobGuestKey,enrichCloudbedsGuestDobs,type DobDiagnostics,type DobEvidence} from "@/server/cloudbeds-dob";
 import {supportingRefreshFailed,supportingRequestDiagnostic} from './supporting-refresh-outcome';
@@ -80,20 +81,7 @@ function normalizeReservation(reservation:Row,date:string,horizonEnd:string):Gue
 
 const dedupe=(items:GuestSignal[])=>{const merged=new Map<string,GuestSignal>();for(const item of items){const key=dobGuestKey(item),prior=merged.get(key);if(!prior){merged.set(key,item);continue}merged.set(key,{...prior,...item,reservationID:prior.reservationID,checkIn:[prior.checkIn,item.checkIn].filter((value):value is string=>Boolean(value)).sort()[0]??null,checkOut:[prior.checkOut,item.checkOut].filter((value):value is string=>Boolean(value)).sort().at(-1)??null,birthDate:item.birthDate||prior.birthDate});}return[...merged.values()]};
 
-async function request(params:Record<string,string|number|boolean>){
- const diagnostic=supportingRequestDiagnostic('getReservations');
- const apiKey=(process.env.CLOUDBEDS_API_KEY||"").trim();
- if(!apiKey){diagnostic.configuration();supportingRefreshFailed();throw new Error("CLOUDBEDS_API_KEY is not configured.");}
- const url=new URL(`${API_BASE}/getReservations`);
- for(const [key,value] of Object.entries(params))url.searchParams.set(key,String(value));
- const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12_000);
- try{
-  const response=await fetch(url,{cache:"no-store",signal:controller.signal,headers:{accept:"application/json","x-api-key":apiKey,"X-PROPERTY-ID":PROPERTY_ID}});
-  diagnostic.response(response.status);
-  if(!response.ok)throw new Error(`Cloudbeds birthday horizon failed (${response.status}).`);
-  const payload=await response.json();diagnostic.parsed(payload);if(!payload||payload.success===false)supportingRefreshFailed();return payload;
- }catch(error){diagnostic.failure(error,controller.signal.aborted);supportingRefreshFailed();throw error;}finally{clearTimeout(timer)}
-}
+const request=(params:Record<string,string|number|boolean>)=>cloudbedsOperationalRequest('getReservations',params,true);
 
 async function requestAll(params:Record<string,string|number|boolean>){
  const found:Row[]=[];

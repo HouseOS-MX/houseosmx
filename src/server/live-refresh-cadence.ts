@@ -1,5 +1,6 @@
 import {getSharedDocument,saveSharedDocument} from './house-store';
-import {tryAcquireSharedRefreshLease,releaseSharedRefreshLease} from './shared-refresh-lease';
+import {tryAcquireSharedRefreshLease,releaseSharedRefreshLease,rememberSharedRefreshCooldown} from './shared-refresh-lease';
+import {withCloudbedsRequestBudget} from './cloudbeds-request';
 import {LIVE_REFRESH_MS,type LiveSource} from './live-source-policy';
 import type {SupportingFailureSummary} from './supporting-refresh-outcome';
 import {emitDobSupportingDiagnostics} from './canonical-refresh-diagnostics';
@@ -38,7 +39,7 @@ export async function runLiveRefreshInterval(property:string,source:LiveSource,r
   const attempt:RefreshAttempt={criteriaVersion:LIVE_CRITERIA_VERSION,interval,startedAt:new Date().toISOString(),completedAt:null,status:'RUNNING',phases:[]};
   const claimed=await saveSharedDocument(scope,{attempts:[attempt,...history].slice(0,2)},document?.revision??0,'SYSTEM · live refresh interval');
   if(!claimed.ok)return{propertyId:property,source,status:'RUNNING' as const,nextAllowedAt,phases:[]};
-  try{attempt.phases=await run();attempt.sourceDate=attempt.phases.find(p=>p.name==='saved-core-evidence'&&p.ok)?.date;attempt.status=attempt.phases.length>0&&attempt.phases.every(p=>p.ok)?'CONFIRMED':'FAILED';}
+  try{attempt.phases=await (source==='CLOUDBEDS'?withCloudbedsRequestBudget(run,{cooldownUntil:lease.cooldownUntil,rememberCooldown:until=>rememberSharedRefreshCooldown(lease,until)}):run());attempt.sourceDate=attempt.phases.find(p=>p.name==='saved-core-evidence'&&p.ok)?.date;attempt.status=attempt.phases.length>0&&attempt.phases.every(p=>p.ok)?'CONFIRMED':'FAILED';}
   catch{attempt.status='FAILED';}
   attempt.completedAt=new Date().toISOString();
   const dob=attempt.phases.find(p=>p.name==='dob-birthday');

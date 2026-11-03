@@ -1,12 +1,12 @@
 import {AsyncLocalStorage} from 'node:async_hooks';
 
 export type SupportingEndpoint='getGuest'|'getReservation'|'getGuestsByFilter'|'getReservations'|'UNKNOWN';
-export type SupportingFailureCategory='AUTHENTICATION'|'RATE_LIMITED'|'UPSTREAM_UNAVAILABLE'|'HTTP_ERROR'|'PROVIDER_ERROR'|'TIMEOUT'|'NETWORK'|'INVALID_RESPONSE'|'PARSE_FAILURE'|'CONFIGURATION'|'NOT_RETAINED';
+export type SupportingFailureCategory='AUTHENTICATION'|'RATE_LIMITED'|'UPSTREAM_UNAVAILABLE'|'HTTP_ERROR'|'PROVIDER_ERROR'|'UNKNOWN'|'CONNECTION_INACTIVE'|'PROPERTY_INACTIVE'|'PROPERTY_ACCESS_DENIED'|'DEFERRED'|'CANCELLED'|'DEADLINE_EXCEEDED'|'TIMEOUT'|'NETWORK'|'INVALID_RESPONSE'|'PARSE_FAILURE'|'CONFIGURATION'|'NOT_RETAINED';
 export type SupportingFailureOrigin='FRESH'|'CACHED'|'COALESCED';
 export type SupportingRequestFailure={endpoint:SupportingEndpoint;httpStatus:number|null;category:SupportingFailureCategory;durationMs:number|null;attemptCount:number|null;origin:SupportingFailureOrigin;occurrences:number};
 export type SupportingFailureSummary={failures:SupportingRequestFailure[];truncated:boolean};
 const endpoints=new Set(['getGuest','getReservation','getGuestsByFilter','getReservations']);
-const categories=new Set(['AUTHENTICATION','RATE_LIMITED','UPSTREAM_UNAVAILABLE','HTTP_ERROR','PROVIDER_ERROR','TIMEOUT','NETWORK','INVALID_RESPONSE','PARSE_FAILURE','CONFIGURATION','NOT_RETAINED']);
+const categories=new Set(['AUTHENTICATION','RATE_LIMITED','UPSTREAM_UNAVAILABLE','HTTP_ERROR','PROVIDER_ERROR','UNKNOWN','CONNECTION_INACTIVE','PROPERTY_INACTIVE','PROPERTY_ACCESS_DENIED','DEFERRED','CANCELLED','DEADLINE_EXCEEDED','TIMEOUT','NETWORK','INVALID_RESPONSE','PARSE_FAILURE','CONFIGURATION','NOT_RETAINED']);
 const origins=new Set(['FRESH','CACHED','COALESCED']);
 export const SUPPORTING_FAILURE_LIMIT=16;
 type Execution={failed:boolean;diagnostics:SupportingFailureSummary};
@@ -46,25 +46,32 @@ export async function captureSupportingRefresh<T>(run:()=>Promise<T>){
  });
 }
 const httpCategory=(status:number):SupportingFailureCategory=>status===401||status===403?'AUTHENTICATION':status===429?'RATE_LIMITED':status>=500?'UPSTREAM_UNAVAILABLE':'HTTP_ERROR';
-function providerCategory(payload:unknown):SupportingFailureCategory{
+export function providerCategory(payload:unknown):SupportingFailureCategory{
  const row=object(payload)?payload:{},error=object(row.error)?row.error:{};
  // Exact code allowlist only. Never inspect or retain arbitrary provider messages.
  const code=row.code??row.errorCode??error.code;
  if([401,403,'401','403','UNAUTHORIZED','FORBIDDEN','INVALID_API_KEY','AUTHENTICATION_FAILED'].includes(code as never))return'AUTHENTICATION';
  if([429,'429','RATE_LIMITED','TOO_MANY_REQUESTS'].includes(code as never))return'RATE_LIMITED';
- return'PROVIDER_ERROR';
+ // Exact documented cases only; the message and any property details never leave this function.
+ const message=typeof row.message==='string'?row.message.trim():'';
+ if(message==='User who approved this connection is not active anymore')return'CONNECTION_INACTIVE';
+ if(message.startsWith('Your request could not be fully completed. The property(ies) you are accessing have an invalid status. See details: '))return'PROPERTY_INACTIVE';
+ if(message==="None of the included property id's match the access_token user's property id")return'PROPERTY_ACCESS_DENIED';
+ return'UNKNOWN';
 }
 /** Observer only: no request, retry, delay, outcome or parsing-policy decisions. */
-export function supportingRequestDiagnostic(endpoint:string,attemptCount=1){
+export function supportingRequestDiagnostic(endpoint:string,attemptCount=1,durationMs?:number,origin:SupportingFailureOrigin='FRESH'){
  const started=performance.now();let status:number|null=null,recorded=false;
- const metadata=(category:SupportingFailureCategory):SupportingRequestFailure=>({endpoint:endpoints.has(endpoint)?endpoint as SupportingEndpoint:'UNKNOWN',httpStatus:status,category,durationMs:Math.min(240_000,Math.max(0,Math.round(performance.now()-started))),attemptCount,origin:'FRESH',occurrences:1});
+ const metadata=(category:SupportingFailureCategory):SupportingRequestFailure=>({endpoint:endpoints.has(endpoint)?endpoint as SupportingEndpoint:'UNKNOWN',httpStatus:status,category,durationMs:Math.min(240_000,Math.max(0,Math.round(durationMs??performance.now()-started))),attemptCount,origin,occurrences:1});
  const report=(category:SupportingFailureCategory)=>{if(recorded)return;recorded=true;retainSupportingFailures({failures:[metadata(category)],truncated:false});};
  return{
   response(value:number){status=value;},
   parsed(payload:unknown){if(object(payload))responses.set(payload,metadata('INVALID_RESPONSE'));if(status!==null&&(status<200||status>=300))return;if(!payload)report('INVALID_RESPONSE');else if(object(payload)&&payload.success===false)report(providerCategory(payload));},
   parsingFailure(){report(status!==null&&(status<200||status>=300)?httpCategory(status):'PARSE_FAILURE');},
   failure(error?:unknown,timedOut=false){report(timedOut?'TIMEOUT':status!==null&&(status<200||status>=300)?httpCategory(status):error instanceof SyntaxError?'PARSE_FAILURE':'NETWORK');},
+  transport(category:SupportingFailureCategory){report(categories.has(category)?category:'UNKNOWN');},
   configuration(){if(recorded)return;recorded=true;retainSupportingFailures({failures:[{...metadata('CONFIGURATION'),attemptCount:0}],truncated:false});},
+  deferred(){if(recorded)return;recorded=true;retainSupportingFailures({failures:[{...metadata('DEFERRED'),httpStatus:null,attemptCount:0}],truncated:false});},
  };
 }
 export function supportingInvalidResponse(endpoint:SupportingEndpoint,payload:unknown){
