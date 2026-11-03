@@ -5,6 +5,18 @@ const connections=new Map<string,{source:EventSource;listeners:Set<Subscriber>;c
 /** One same-origin, cookie-authenticated connection per identity/scope in a screen. */
 export function subscribeHousekeepingChanges(scope:string,onChange:Subscriber){
  if(!/^housekeeping-\d{4}-\d{2}-\d{2}$/.test(scope)||typeof EventSource==='undefined')return()=>{};
+ let generation=-1,release=()=>{};
+ const bind=()=>{
+  const authority=getClientSecuritySnapshot();if(authority.generation===generation)return;
+  generation=authority.generation;release();release=()=>{};
+  if(authority.phase==='VERIFIED')release=subscribeBound(scope,onChange);
+ };
+ // Shared consumers can mount while the existing session is still being verified.
+ const stop=subscribeClientSecurity(bind);bind();
+ return()=>{stop();release();};
+}
+function subscribeBound(scope:string,onChange:Subscriber){
+ if(!/^housekeeping-\d{4}-\d{2}-\d{2}$/.test(scope)||typeof EventSource==='undefined')return()=>{};
  const authority=getClientSecuritySnapshot();if(authority.phase!=='VERIFIED')return()=>{};
  const key=authority.generation+':'+scope;let entry=connections.get(key);
  if(!entry){
