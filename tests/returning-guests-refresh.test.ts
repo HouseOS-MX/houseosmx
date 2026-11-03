@@ -1,3 +1,5 @@
+// Producer regression: scheduled refresh capability; saved-only reads are covered separately.
+vi.mock('@/server/live-source-policy',async original=>({...await original<typeof import('@/server/live-source-policy')>(),liveSourceRefreshAllowed:()=>true}));
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 const storage=vi.hoisted(()=>({documents:new Map<string,{revision:number;state:unknown}>()}));
 vi.mock('@/server/house-store',()=>({
@@ -23,7 +25,7 @@ it('persists progressive history coverage in the canonical document and serves i
  const first=await api.getCanonicalCloudbedsGuests();expect(first.data.returningGuests).toBeNull();expect(first.data.historyEnriched).toBe(20);
  const beforeCalls=vi.mocked(fetch).mock.calls.length;
  expect((await api.getCanonicalCloudbedsGuests()).data).toEqual(first.data);expect(vi.mocked(fetch).mock.calls).toHaveLength(beforeCalls);
- vi.setSystemTime(new Date('2026-10-30T23:12:26Z'));vi.resetModules();vi.mocked(fetch).mockClear();api=await import('@/server/cloudbeds-sync');
+ vi.setSystemTime(new Date('2026-10-30T23:16:26Z'));vi.resetModules();vi.mocked(fetch).mockClear();api=await import('@/server/cloudbeds-sync');
  const next=await api.getCanonicalCloudbedsGuests();expect(next.data.returningGuests).toBe(1);expect(next.data.historyEnriched).toBe(21);expect(next.sync.revision).toBe(2);
  expect(vi.mocked(fetch).mock.calls.filter(([input])=>new URL(String(input)).searchParams.has('guestID'))).toHaveLength(1);
  vi.resetModules();api=await import('@/server/cloudbeds-sync');vi.mocked(fetch).mockClear();

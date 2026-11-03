@@ -1,6 +1,8 @@
 import {getIntegrationSecret} from "@/server/integration-secrets";
+import {normalizeParrotDrinkGame} from './parrot-drink-game';
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
-import {APAPACHO_PARROT_STORES} from "@/server/parrot";
+import {APAPACHO_PARROT_STORES,normalizeParrotSnapshot,type ParrotTodaySnapshot} from "@/server/parrot";
+import {LIVE_REFRESH_MS,liveSourceRefreshAllowed,retainedLiveValue} from './live-source-policy';
 import {releaseSharedRefreshLease,tryAcquireSharedRefreshLease,waitForSharedSnapshot} from "@/server/shared-refresh-lease";
 import {beerNamesFromInventoryState,hourlyBeerOther,type BarHourlyDrinkMix} from "@/domain/bar-drink-mix";
 import {isClosedParrotSnapshot} from "@/server/parrot-date-coverage";
@@ -11,7 +13,7 @@ const API_BASE="https://api.parrot.rest/external";
 const SECRET_NAME="houseos_parrot_api_key";
 const PAGE_SIZE=100;
 const MAX_PAGES=20;
-const TODAY_TTL_MS=30_000;
+const TODAY_TTL_MS=LIVE_REFRESH_MS;
 const HISTORICAL_TTL_MS=24*60*60_000;
 const REFRESH_LEASE_MS=90_000;
 const RATE_LIMIT_DEFAULT_MS=10_500;
@@ -22,6 +24,8 @@ const REPORT_SCHEMA_VERSION=5;
 type JsonRecord=Record<string,unknown>;
 export type ParrotSoldItem={name:string;category:string|null;quantity:number;revenue:number};
 export type ParrotSoldItemsReport={
+  /** Same-population live order projection, committed atomically with item detail. */
+  liveSales?:ParrotTodaySnapshot;
   ok:true;
   schemaVersion:5;
   source:"parrot";
@@ -132,7 +136,7 @@ export function normalizeParrotSoldItems(input:{date:string;asOf:string;orders:J
   return{ok:true,schemaVersion:5,source:"parrot",date:input.date,asOf:input.asOf,freshness:"LIVE",sourceState:itemsComplete&&hourlyComplete?"LIVE":"INCOMPLETE",financial:{netSales,grossSales,discounts,finishedOrders:finished.length,itemsSold,averageOrder:finished.length?round(netSales/finished.length):0},summary:{distinctItems:items.length,quantity:itemsSold,lineRevenue:round(items.reduce((sum,item)=>sum+item.revenue,0))},items,hourlyMix,coverage:{ordersFetched:input.orders.length,itemsFetched:input.items.length,truncated:input.truncated,rateLimitRemaining:input.rateLimitRemaining,itemsComplete,hourlyComplete,source:"PROVIDER"}};
 }
 
-export async function getParrotSoldItemsReport(date:string):Promise<ParrotSoldItemsReport>{
+async function readParrotSoldItemsReport(date:string,options:{refresh?:boolean}={}):Promise<ParrotSoldItemsReport>{
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Parrot sold-items date must be YYYY-MM-DD.");
   const now=new Date(),today=mexicoDate(now);if(date>today)throw new Error("Parrot sold items cannot be requested for a future service date.");
   const historical=date<today;
@@ -149,10 +153,14 @@ export async function getParrotSoldItemsReport(date:string):Promise<ParrotSoldIt
     }catch{archiveWarning="Closed-day archive read failed; provider detail remains provisional."}
   }
   const scope=`parrot-report-items-${date}`,document=await getSharedDocument(scope),existing=cached(document?.state,date),cacheEligible=!historical||Boolean(existing&&isClosedParrotSnapshot(date,existing.asOf,now)),ttl=historical?HISTORICAL_TTL_MS:TODAY_TTL_MS;
-  if(existing&&cacheEligible&&Date.now()-new Date(existing.asOf).getTime()<ttl)return{...existing,sourceState:!existing.coverage.itemsComplete||!existing.coverage.hourlyComplete?"INCOMPLETE":historical?existing.sourceState||"PROVISIONAL":"LIVE"};
+  if(!historical&&!liveSourceRefreshAllowed('PARROT')){
+    const retained=retainedLiveValue(existing,'Parrot sold items');
+    return{...retained,sourceState:!retained.coverage.itemsComplete||!retained.coverage.hourlyComplete?'INCOMPLETE':retained.freshness==='STALE'?'LAST CONFIRMED':'LIVE'};
+  }
+  if(!options.refresh&&existing&&cacheEligible&&Date.now()-new Date(existing.asOf).getTime()<ttl)return{...existing,sourceState:!existing.coverage.itemsComplete||!existing.coverage.hourlyComplete?"INCOMPLETE":historical?existing.sourceState||"PROVISIONAL":"LIVE"};
   const lease=await tryAcquireSharedRefreshLease(scope,REFRESH_LEASE_MS);
   if(!lease.acquired){
-    if(existing&&cacheEligible)return{...existing,freshness:"STALE",sourceState:"LAST CONFIRMED",warning:"Parrot sold-item refresh is already in progress. Showing the last successful House OS snapshot."};
+    if(existing&&cacheEligible)return{...existing,freshness:"STALE",sourceState:existing.coverage.itemsComplete&&existing.coverage.hourlyComplete?'LAST CONFIRMED':'INCOMPLETE',warning:"Parrot sold-item refresh is already in progress. Showing the last successful House OS snapshot."};
     const concurrent=await waitForSharedSnapshot(scope,value=>{const next=cached(value,date);return next&&(!historical||isClosedParrotSnapshot(date,next.asOf,now))?next:null});if(concurrent)return concurrent;
     throw new Error("Parrot sold-item initial sync is already in progress. Try again in a moment.");
   }
@@ -164,11 +172,22 @@ export async function getParrotSoldItemsReport(date:string):Promise<ParrotSoldIt
     const orders=await paged("/v1/orders",startTimestamp,endTimestamp,deadline);
     const items=orders.rateLimitRemaining===0?{rows:[],truncated:true,rateLimitRemaining:0}:await paged("/v2/order-items",startTimestamp,endTimestamp,deadline);
     const normalized=normalizeParrotSoldItems({date,asOf:new Date().toISOString(),orders:orders.rows,items:items.rows,truncated:orders.truncated||items.truncated,rateLimitRemaining:items.rateLimitRemaining??orders.rateLimitRemaining,inventoryBeerNames});
-    const snapshot={...normalized,sourceState:normalized.sourceState==="INCOMPLETE"?"INCOMPLETE" as const:historical?"PROVISIONAL" as const:"LIVE" as const,warning:archiveWarning};
+    const liveSales=historical?undefined:normalizeParrotSnapshot({date,asOf:normalized.asOf,orders:orders.rows,items:items.rows,rateLimitRemaining:normalized.coverage.rateLimitRemaining,truncated:orders.truncated||items.truncated});
+    const liveDrinkGame=historical?undefined:normalizeParrotDrinkGame({date,asOf:normalized.asOf,orders:orders.rows,items:items.rows,rateLimitRemaining:normalized.coverage.rateLimitRemaining,truncated:orders.truncated||items.truncated});
+    const snapshot={...normalized,liveSales,liveDrinkGame,sourceState:normalized.sourceState==="INCOMPLETE"?"INCOMPLETE" as const:historical?"PROVISIONAL" as const:"LIVE" as const,warning:archiveWarning};
     const latest=await getSharedDocument(scope),saved=await saveSharedDocument(scope,snapshot,latest?.revision||0,"SYSTEM · Parrot report items sync");if(saved.ok)return snapshot;
-    const concurrent=cached((await getSharedDocument(scope))?.state,date);return concurrent&&(!historical||isClosedParrotSnapshot(date,concurrent.asOf,now))?concurrent:snapshot;
+    const concurrent=cached((await getSharedDocument(scope))?.state,date);
+    if(concurrent&&(!historical||isClosedParrotSnapshot(date,concurrent.asOf,now)))return concurrent;
+    throw new Error('Parrot canonical save conflicted; the new source population was not committed.');
   }catch(error){
-    if(existing&&cacheEligible)return{...existing,freshness:"STALE",sourceState:"LAST CONFIRMED",warning:`Parrot item refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};
+    if(existing&&cacheEligible)return{...existing,freshness:"STALE",sourceState:existing.coverage.itemsComplete&&existing.coverage.hourlyComplete?'LAST CONFIRMED':'INCOMPLETE',warning:`Parrot item refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};
     throw error;
   }finally{await releaseSharedRefreshLease(lease)}
+}
+
+/** Internal projections share a durable population but never inflate public report views. */
+export async function getParrotSoldItemsReport(date:string,options:{refresh?:boolean}={}):Promise<ParrotSoldItemsReport>{
+ const value=await readParrotSoldItemsReport(date,options);
+ const {liveSales:_sales,liveDrinkGame:_drinks,...report}=value as ParrotSoldItemsReport&{liveDrinkGame?:unknown};
+ return report;
 }

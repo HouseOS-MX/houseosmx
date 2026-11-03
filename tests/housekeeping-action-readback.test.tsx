@@ -1,0 +1,16 @@
+import React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {beforeEach,afterEach,expect,it,vi} from 'vitest';
+const f=vi.hoisted(()=>({set:vi.fn(),accept:vi.fn(),commit:vi.fn(),generation:1,calls:[] as Array<{url:string;method:string}>,readStatus:200}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-manager',displayName:'Synthetic Manager'}})}));
+vi.mock('@/lib/use-shared-state',()=>({useSharedState:()=>({state:{},setState:f.set,sync:{revision:3},commit:f.commit,acceptCanonical:f.accept})}));
+vi.mock('@/lib/use-overview-source',()=>({requestOverviewSource:(_key:string,loader:(signal:AbortSignal)=>unknown)=>loader(new AbortController().signal)}));
+vi.mock('@/lib/client-security-context',()=>({getClientSecuritySnapshot:()=>({generation:f.generation}),isClientSecurityCurrent:(snapshot:any)=>snapshot.generation===f.generation,ClientSecurityChangedError:class extends Error{constructor(){super('Access changed')}},SourceAuthorizationError:class extends Error{}}));
+import {useCloudbedsWorkState} from '@/lib/use-cloudbeds-work-state';
+let result:ReturnType<typeof useCloudbedsWorkState>,renderer:ReactTestRenderer;
+function Harness(){result=useCloudbedsWorkState('2026-11-03');return null}
+beforeEach(async()=>{vi.clearAllMocks();f.generation=1;f.calls=[];f.readStatus=200;vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{f.calls.push({url,method:init?.method||'GET'});return init?.method==='POST'?Response.json({ok:true,workRevision:4,workState:{status:'VERIFIED',evidence:[],verifier:'Synthetic Manager'}}):Response.json({scope:'housekeeping-2026-11-03',revision:5,state:{A:{status:'VERIFIED',evidence:[]},B:{status:'SUBMITTED',evidence:[]}},updatedBy:'Synthetic Inspector',updatedAt:'2026-11-03T15:00:00Z'},{status:f.readStatus})}));await act(async()=>{renderer=create(<Harness/>)});});
+afterEach(async()=>{await act(async()=>renderer.unmount());vi.unstubAllGlobals()});
+it('confirms the durable action from canonical readback without a generic PUT and preserves a concurrent record',async()=>{await act(async()=>{await result.saveWorkAction('A','VERIFY',undefined,['CORRECT_BED'])});expect(f.calls).toEqual([{url:'/api/housekeeping/work',method:'POST'},{url:'/api/shared/housekeeping-2026-11-03',method:'GET'}]);expect(f.set).not.toHaveBeenCalled();expect(f.commit).not.toHaveBeenCalled();expect(f.accept.mock.lastCall?.[0]).toMatchObject({revision:5,state:{A:{status:'VERIFIED'},B:{status:'SUBMITTED'}}});});
+it('does not replay a durable write when canonical readback is unavailable',async()=>{f.readStatus=503;await expect(result.saveWorkAction('A','VERIFY')).rejects.toThrow('Work was saved');expect(f.calls.filter(c=>c.method==='POST')).toHaveLength(1);expect(f.accept).not.toHaveBeenCalled();expect(f.set).not.toHaveBeenCalled()});
+it('does not apply a response after the authenticated identity changes',async()=>{vi.stubGlobal('fetch',vi.fn(async()=>{f.generation++;return Response.json({ok:true,workRevision:4,workState:{status:'VERIFIED',evidence:[]}})}));await expect(result.saveWorkAction('A','VERIFY')).rejects.toThrow('Access changed');expect(f.accept).not.toHaveBeenCalled();expect(f.set).not.toHaveBeenCalled()});

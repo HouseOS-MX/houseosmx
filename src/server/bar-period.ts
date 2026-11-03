@@ -13,7 +13,7 @@ function periodState(states:BarSourceState[]):BarSourceState{if(states.some(stat
 
 export async function getBarPeriodItemsReport(startDate:string,endDate:string):Promise<BarPeriodItemsReport>{
  const dates=reportingDates(startDate,endDate,MAX_BAR_DETAIL_DAYS);
- const [reports,inventory]=await Promise.all([mapWithConcurrency(dates,2,date=>getParrotSoldItemsReport(date)),getParrotInventorySnapshot()]);
+ const [reports,inventory]=await Promise.all([mapWithConcurrency(dates,2,date=>getParrotSoldItemsReport(date)),getParrotInventorySnapshot({onDemand:endDate<mexicoDate()})]);
  const today=mexicoDate(),itemsComplete=reports.every(report=>report.coverage.itemsComplete&&!report.coverage.truncated),hourlyComplete=itemsComplete&&reports.every(report=>report.coverage.hourlyComplete)&&endDate<today;
  const states=reports.map(report=>!report.coverage.itemsComplete||!report.coverage.hourlyComplete||report.coverage.truncated?"INCOMPLETE" as const:report.sourceState);
  const itemMap=new Map<string,ParrotSoldItem>();

@@ -1,3 +1,5 @@
+// Producer regression: scheduled refresh capability; saved-only reads are covered separately.
+vi.mock('@/server/live-source-policy',async original=>({...await original<typeof import('@/server/live-source-policy')>(),liveSourceRefreshAllowed:()=>true}));
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import type {GuestSignal} from '@/server/cloudbeds-guest-intelligence';
 import {dobGuestKey} from '@/server/cloudbeds-dob';

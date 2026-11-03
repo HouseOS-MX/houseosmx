@@ -1,5 +1,16 @@
+import {getCanonicalData} from './canonical-data';
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
+
+export async function getCloudbedsTravelPartySummary():Promise<TravelPartySummary>{
+ return(await getCanonicalData({domain:'travel-party-current',source:'CLOUDBEDS_PMS',propertyId:PROPERTY_ID,liveSource:'CLOUDBEDS',ttlMs:300_000,staleIfErrorMs:900_000,loader:refreshCloudbedsTravelPartySummary})).data;
+}
+export async function getBirthdayPartyContexts(guests:BirthdayGuestRef[]):Promise<Record<string,BirthdayPartyContext>>{
+ if(!guests.length)return{};
+ const result=await getCanonicalData({domain:'birthday-party-current',source:'CLOUDBEDS_PMS',propertyId:PROPERTY_ID,liveSource:'CLOUDBEDS',ttlMs:300_000,staleIfErrorMs:900_000,loader:()=>refreshBirthdayPartyContexts(guests)});
+ const keys=new Set(guests.map(g=>`${g.reservationID}:${g.guestID||g.guestName}`));
+ return Object.fromEntries(Object.entries(result.data).filter(([key])=>keys.has(key)));
+}
 type Row=Record<string,unknown>;
 
 export type TravelPartyBucket={reservations:number;guests:number};
@@ -118,7 +129,7 @@ async function requestReservation(reservationID:string){
  return response.json() as Promise<unknown>;
 }
 
-export async function getCloudbedsTravelPartySummary():Promise<TravelPartySummary>{
+async function refreshCloudbedsTravelPartySummary():Promise<TravelPartySummary>{
  const reservations=await requestAll();const seen=new Set<string>();const unique=reservations.filter(row=>{const id=str(row,["reservationID","reservationId","id"])||JSON.stringify(row).slice(0,120);if(seen.has(id))return false;seen.add(id);return true;});
  const solo:TravelPartyBucket={reservations:0,guests:0},pair:TravelPartyBucket={reservations:0,guests:0},group:TravelPartyBucket={reservations:0,guests:0};let unknownReservations=0,knownGuests=0,formalGroupReservations=0;
  for(const reservation of unique){if(isFormalGroup(reservation))formalGroupReservations++;const size=reservationPartySize(reservation);if(!size){unknownReservations++;continue;}knownGuests+=size;const bucket=size===1?solo:size===2?pair:group;bucket.reservations++;bucket.guests+=size;}
@@ -126,7 +137,7 @@ export async function getCloudbedsTravelPartySummary():Promise<TravelPartySummar
  return{basis:"CLOUDBEDS_RESERVATION_PARTY_SIZE",totalReservations:unique.length,knownReservations,unknownReservations,knownGuests,coveragePct:unique.length?Math.round(knownReservations/unique.length*1000)/10:100,solo,pair,group,formalGroupReservations};
 }
 
-export async function getBirthdayPartyContexts(guests:BirthdayGuestRef[]):Promise<Record<string,BirthdayPartyContext>>{
+async function refreshBirthdayPartyContexts(guests:BirthdayGuestRef[]):Promise<Record<string,BirthdayPartyContext>>{
  const targets=guests.slice(0,20);const reservationIDs=[...new Set(targets.map(guest=>guest.reservationID).filter(Boolean))];
  const results=await Promise.allSettled(reservationIDs.map(async reservationID=>({reservationID,payload:await requestReservation(reservationID)})));
  const reservations=new Map<string,Row>();

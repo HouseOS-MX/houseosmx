@@ -1,4 +1,5 @@
 import {getIntegrationSecret} from "@/server/integration-secrets";
+import {liveSourceRefreshAllowed,retainedLiveValue} from './live-source-policy';
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {releaseSharedRefreshLease,tryAcquireSharedRefreshLease,waitForSharedSnapshot} from "@/server/shared-refresh-lease";
 import {isClosedParrotSnapshot} from "@/server/parrot-date-coverage";
@@ -133,6 +134,7 @@ function cachedInventory(value:unknown):ParrotInventorySnapshot|null{const row=r
 
 async function getParrotDateSnapshot(date:string,endTime:string):Promise<ParrotTodaySnapshot>{
   const now=new Date(),today=localDate(now),historical=date<today,scope=`parrot-sales-${date}`,document=await getSharedDocument(scope),cached=cachedSnapshot(document?.state,date),cacheEligible=!historical||Boolean(cached&&isClosedParrotSnapshot(date,cached.asOf,now)),ttl=historical?HISTORICAL_CACHE_MS:SALES_CACHE_MS;
+  if(!historical)return(await import('./parrot-today-fast')).getFastParrotTodaySnapshot();
   if(cached&&cacheEligible&&Date.now()-new Date(cached.asOf).getTime()<ttl)return cached;
   const lease=await tryAcquireSharedRefreshLease(scope,REFRESH_LEASE_MS);
   if(!lease.acquired){
@@ -161,7 +163,8 @@ export async function getParrotYesterdaySnapshot():Promise<ParrotTodaySnapshot>{
   const date=previousDate(localDate(new Date()));return getParrotDateSnapshot(date,"23:59:59");
 }
 
-export async function getParrotInventorySnapshot():Promise<ParrotInventorySnapshot>{
+export async function getParrotInventorySnapshot(options:{onDemand?:boolean}={}):Promise<ParrotInventorySnapshot>{
+  if(!options.onDemand&&!liveSourceRefreshAllowed('PARROT'))return retainedLiveValue(cachedInventory((await getSharedDocument('parrot-inventory-apapacho'))?.state),'Parrot inventory');
   const scope="parrot-inventory-apapacho",document=await getSharedDocument(scope),cached=cachedInventory(document?.state);if(cached&&Date.now()-new Date(cached.asOf).getTime()<INVENTORY_CACHE_MS)return cached;
   const lease=await tryAcquireSharedRefreshLease(scope,REFRESH_LEASE_MS);
   if(!lease.acquired){

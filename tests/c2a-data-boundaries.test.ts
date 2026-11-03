@@ -6,10 +6,11 @@ vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic-sessi
 vi.mock('@/server/house-store',()=>({sessionUser:m.session,getSharedDocument:m.read,getSharedDocumentMetadata:vi.fn(),saveSharedDocument:m.save,listAllUsers:async()=>m.users,storageHealth:m.health}));
 vi.mock('@/server/access-control',()=>({resolvedAccessProfileForUser:async()=>m.profile,permissionDenied:()=>Response.json({error:'Denied'},{status:403})}));
 vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsToday:m.today,getCanonicalCloudbedsNationalities:m.nationalities,getCanonicalCloudbedsFinance:m.finance,getCanonicalCloudbedsGuests:m.guests}));
+vi.mock('@/server/canonical-data',()=>({readCanonicalData:async()=>m.finance()}));
 vi.mock('@/server/cloudbeds-departures',()=>({reconcileCloudbedsTodaySnapshot:(v:unknown)=>v}));
 vi.mock('@/server/cloudbeds-operations',()=>({getCloudbedsOperationsQueue:m.operations}));
 vi.mock('@/server/room-move-work-state',()=>({persistRoomMoveWorkInvalidations:m.invalidate}));
-vi.mock('@/server/turnover-three-s',()=>({syncTurnoverThreeSIfActivated:m.threeS}));
+vi.mock('@/server/turnover-three-s',()=>({syncTurnoverThreeSIfActivated:m.threeS,turnoverThreeSActivated:async()=>false}));
 vi.mock('@/server/cloudbeds-turnover-plan',()=>({getCloudbedsTurnoverPlan:m.plan}));
 vi.mock('@/server/cloudbeds-overview',()=>({getCloudbedsHistoricalHouseSummary:m.yesterday,mexicoCityYesterday:()=> '2026-10-08'}));
 vi.mock('@/server/front-desk-automation',()=>({runFrontDeskAutomation:m.automate}));
@@ -46,8 +47,8 @@ beforeEach(()=>{
  m.house={tasks:[assigned,{...assigned,id:'task-b',assignedPersonId:'person-b'},{id:'unassigned',function:'Bar',status:'OPEN'}],payments:[{id:'own',status:'REQUESTED',requester:{id:'user-a',name:'Same name'}},{id:'other',status:'REQUESTED',requester:{id:'user-b',name:'Same name'}}],cashRequests:[{id:'private'}],cashSources:{PETTY_CASH:100},auditTrail:[]};
  m.read.mockImplementation(async(scope:string)=>({scope,revision:1,state:scope==='tools'?m.tools:scope==='house'?m.house:{imports:[]}}));
  m.save.mockImplementation(async(scope:string,state:any)=>{m.house=state;return{ok:true,document:{scope,revision:2,state}};});
- m.today.mockResolvedValue({data:{ok:true,counts:{inHouse:1}},sync:{}});m.operations.mockResolvedValue({ok:true,date:'2026-10-09',turnover:[]});m.plan.mockResolvedValue({ok:true});m.yesterday.mockResolvedValue({ok:true});m.nationalities.mockResolvedValue({data:{date:'2026-10-09',nationalities:[]},sync:{}});m.automate.mockResolvedValue({ok:true});m.revenue.mockResolvedValue({ok:true,upgradeOpportunities:[{reservationID:'private'}]});m.parrot.mockResolvedValue({stores:[{name:'Test'}]});m.health.mockResolvedValue({ok:true,managed:false,mode:'sqlite',latencyMs:1});m.fetch.mockResolvedValue(Response.json({data:[{propertyID:property,propertyName:'Synthetic'}]}));
- m.guests.mockResolvedValue({data:{guests:[{status:'in_house',reservationID:'stay',guestName:'Guest',balance:120,currency:'MXN',checkOut:'2026-10-10'}]}});m.finance.mockResolvedValue({data:{financial:{currency:'MXN',collected:50000},revenueReporting:{forecastToday:{roomRevenue:60000}},accounting:{status:'LIVE'}}});
+ m.today.mockResolvedValue({data:{ok:true,counts:{inHouse:1}},sync:{}});m.operations.mockResolvedValue({ok:true,date:'2026-10-09',turnover:[],arrivalReadiness:[]});m.plan.mockResolvedValue({ok:true});m.yesterday.mockResolvedValue({ok:true});m.nationalities.mockResolvedValue({data:{date:'2026-10-09',nationalities:[]},sync:{}});m.automate.mockResolvedValue({ok:true});m.revenue.mockResolvedValue({ok:true,upgradeOpportunities:[{reservationID:'private'}]});m.parrot.mockResolvedValue({stores:[{name:'Test'}]});m.health.mockResolvedValue({ok:true,managed:false,mode:'sqlite',latencyMs:1});m.fetch.mockResolvedValue(Response.json({data:[{propertyID:property,propertyName:'Synthetic'}]}));
+ m.guests.mockResolvedValue({sync:{syncedAt:new Date().toISOString(),freshness:'LIVE'},data:{guests:[{status:'in_house',reservationID:'stay',guestName:'Guest',balance:120,currency:'MXN',checkOut:'2026-10-10'}]}});m.finance.mockResolvedValue({sync:{syncedAt:new Date().toISOString(),freshness:'LIVE'},data:{financial:{currency:'MXN',collected:50000},revenueReporting:{forecastToday:{roomRevenue:60000}},accounting:{status:'LIVE'}}});
  m.command.mockResolvedValue({event:m.tools.calendarEvents[0],people:m.tools.people,plan:null});
 });
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();});

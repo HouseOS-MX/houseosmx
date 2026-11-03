@@ -1,5 +1,6 @@
 import {getSharedDocument,getSharedDocumentsRaw,saveSharedDocument} from "@/server/house-store";
 import {withRetry} from "@/server/retry";
+import {LIVE_REFRESH_MS,liveSourceRefreshAllowed} from './live-source-policy';
 import {canonicalRefreshTrace,refreshFailure,type RefreshStage,type CasOutcome,type NewerSnapshot} from "./canonical-refresh-diagnostics";
 
 export type CanonicalFreshness="LIVE"|"STALE";
@@ -35,6 +36,8 @@ type CanonicalOptions<T>={
   ttlMs:number;
   staleIfErrorMs?:number;
   force?:boolean;
+  /** Live operational sources are populated by the shared scheduler, not readers. */
+  liveSource?:'CLOUDBEDS'|'PARROT';
   /** Retain an established historical fact independently of refresh age. */
   preserve?:(value:T)=>boolean;
   serviceDate?:(value:T)=>string|null;
@@ -59,6 +62,12 @@ export async function getCanonicalData<T>(options:CanonicalOptions<T>):Promise<C
   let current:Awaited<ReturnType<typeof getSharedDocument>>;
   try{current=await getSharedDocument(scope)}catch(error){trace?.emit({stage:"CACHE_READ",sourceFreshness:"UNAVAILABLE",cacheAgeMs:null,loaderAttempts:0,retryOutcome:"NOT_NEEDED",casOutcome:"NOT_ATTEMPTED",newerConfirmedSnapshot:"UNKNOWN",...refreshFailure(error,"CACHE_READ","NOT_ATTEMPTED")});throw error;}
   const cached=stored<T>(current?.state);
+  if(options.liveSource&&!liveSourceRefreshAllowed(options.liveSource,options.propertyId)){
+    const limit=options.staleIfErrorMs??15*60_000;
+    if(!cached||cached.propertyId!==options.propertyId||cached.domain!==options.domain||!Number.isFinite(Date.parse(cached.syncedAt))||Date.parse(cached.syncedAt)>Date.now()||age(cached)>limit)throw new Error(`Saved ${options.domain} evidence is unavailable or expired. Current source state is unknown.`);
+    const stale=age(cached)>LIVE_REFRESH_MS;
+    return{data:cached.data,sync:{domain:options.domain,source:cached.source,scope,revision:current?.revision||0,syncedAt:cached.syncedAt,serviceDate:cached.serviceDate,freshness:stale?'STALE':'LIVE',ageMs:age(cached),attempts:cached.attempts,...(stale?{staleReason:'LAST CONFIRMED · scheduled source refresh is pending; original confirmation time retained.'}:{})}};
+  }
   if(cached&&(options.preserve?.(cached.data)||(!options.force&&age(cached)<=options.ttlMs))){
     trace?.emit({stage:"CACHE_HIT",sourceFreshness:"LIVE",cacheAgeMs:age(cached),loaderAttempts:0,retryOutcome:"NOT_NEEDED",casOutcome:"NOT_ATTEMPTED",newerConfirmedSnapshot:"UNKNOWN"});
     return{data:cached.data,sync:{domain:options.domain,source:options.source,scope,revision:current?.revision||0,syncedAt:cached.syncedAt,serviceDate:cached.serviceDate,freshness:"LIVE",ageMs:age(cached),attempts:cached.attempts}};
@@ -78,7 +87,10 @@ export async function getCanonicalData<T>(options:CanonicalOptions<T>):Promise<C
     loaderSucceeded=true;stage="RECONCILE";
     let value=options.reconcile?options.reconcile(cached?.data??null,loaded):loaded;
     stage="SNAPSHOT_METADATA";
-    const syncedAt=new Date().toISOString();
+    // A retained upstream response must never receive a new evidence clock.
+    const sourceAsOf=options.liveSource&&value&&typeof value==='object'&&'asOf' in value?(value as {asOf?:unknown}).asOf:null;
+    const syncedAt=typeof sourceAsOf==='string'?sourceAsOf:new Date().toISOString();
+    if(options.liveSource&&(!Number.isFinite(Date.parse(syncedAt))||Date.parse(syncedAt)>Date.now()||Date.now()-Date.parse(syncedAt)>LIVE_REFRESH_MS))throw new Error(`Live ${options.domain} source did not confirm current evidence.`);
     const next:StoredCanonical<T>={schemaVersion:1,domain:options.domain,source:options.source,propertyId:options.propertyId,syncedAt,serviceDate:options.serviceDate?.(value)??null,data:value,attempts};
     let expected=current?.revision||0;
     stage="CACHE_WRITE";
