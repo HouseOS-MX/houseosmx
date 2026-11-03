@@ -73,10 +73,10 @@ async function webhookRequestWithFallback(endpoint:string,init?:RequestInit){try
 function dataRows(payload:unknown){const root=rec(payload);const data=root?.data;if(Array.isArray(data))return data.map(rec).filter(Boolean) as Row[];const nested=rec(data);for(const key of ["webhooks","users","results"]){const value=nested?.[key];if(Array.isArray(value))return value.map(rec).filter(Boolean) as Row[];}return[];}
 
 // Read-only status for country-context detail. This never posts a subscription.
-export async function readCloudbedsCheckInTracking():Promise<{status:"ACTIVE"|"UNAVAILABLE"}>{
+export async function readCloudbedsCheckInTracking(signal?:AbortSignal):Promise<{status:"ACTIVE"|"UNAVAILABLE"}>{
  const endpointUrl=cloudbedsCheckinWebhookUrl();if(!endpointUrl)return{status:"UNAVAILABLE"};
  try{
-  const existing=await webhookRequestWithFallback(`getWebhooks?propertyID=${encodeURIComponent(PROPERTY_ID)}`,{signal:AbortSignal.timeout(12_000)});
+  const existing=await webhookRequestWithFallback(`getWebhooks?propertyID=${encodeURIComponent(PROPERTY_ID)}`,{signal:signal?AbortSignal.any([signal,AbortSignal.timeout(12_000)]):AbortSignal.timeout(12_000)});
   const found=dataRows(existing).some(row=>{const event=rec(row.event),subscriptionData=rec(row.subscriptionData);return str(event,["entity","object"])==="reservation"&&str(event,["action"])==="status_changed"&&str(subscriptionData,["url","endpointUrl","endpointURL"])===endpointUrl});
   return{status:found?"ACTIVE":"UNAVAILABLE"};
  }catch{return{status:"UNAVAILABLE"}}
@@ -96,9 +96,9 @@ export async function ensureCloudbedsCheckInTracking():Promise<CloudbedsCheckInT
 
 type UserDirectory=Map<string,string>;
 let userCache:{expires:number;value:UserDirectory}|null=null;
-async function getCloudbedsUserDirectory():Promise<UserDirectory>{
+async function getCloudbedsUserDirectory(signal?:AbortSignal):Promise<UserDirectory>{
  if(userCache&&userCache.expires>Date.now())return userCache.value;
- const payload=await webhookRequest(API_V13,`getUsers?property_ids=${encodeURIComponent(PROPERTY_ID)}`);
+ const payload=await webhookRequest(API_V13,`getUsers?property_ids=${encodeURIComponent(PROPERTY_ID)}`,signal?{signal}:undefined);
  const map=new Map<string,string>();
  for(const row of dataRows(payload)){
   const id=str(row,["userID","userId","id"]);if(!id)continue;
@@ -110,10 +110,10 @@ async function getCloudbedsUserDirectory():Promise<UserDirectory>{
  userCache={expires:Date.now()+USER_CACHE_MS,value:map};return map;
 }
 
-export async function getCloudbedsCheckInActors(reservationIDs:string[]):Promise<Record<string,CloudbedsCheckInActor>>{
+export async function getCloudbedsCheckInActors(reservationIDs:string[],options?:{signal?:AbortSignal}):Promise<Record<string,CloudbedsCheckInActor>>{
  const state=normalizeState((await getSharedDocument(SCOPE))?.state),unique=[...new Set(reservationIDs.filter(Boolean))];
  const userIds=[...new Set(unique.map(id=>state.events[id]).filter(event=>event?.actorType==="user"&&event.actorID).map(event=>event.actorID as string))];
- let directory=new Map<string,string>();if(userIds.length)try{directory=await getCloudbedsUserDirectory()}catch{}
+ let directory=new Map<string,string>();if(userIds.length)try{directory=await getCloudbedsUserDirectory(options?.signal)}catch{}
  const result:Record<string,CloudbedsCheckInActor>={};
  for(const reservationID of unique){const event=state.events[reservationID];if(!event){result[reservationID]={reservationID,checkedInAt:null,actorType:null,actorID:null,actorName:null,attribution:"HISTORY_NOT_CAPTURED"};continue;}if(event.actorType==="user"){result[reservationID]={reservationID,checkedInAt:event.checkedInAt,actorType:event.actorType,actorID:event.actorID,actorName:event.actorID?(directory.get(event.actorID)||`Cloudbeds user ${event.actorID}`):"Cloudbeds user",attribution:"CAPTURED_USER"};continue;}result[reservationID]={reservationID,checkedInAt:event.checkedInAt,actorType:event.actorType,actorID:event.actorID,actorName:"Cloudbeds system",attribution:"CAPTURED_SYSTEM"};}
  return result;
