@@ -98,4 +98,3 @@ export async function uploadCloudbedsEvidence(date:string,workId:string,file:Fil
   if(!response.ok||!data?.ok||!data?.evidence)throw new Error(data?.error||"Evidence upload failed.");
   return data.evidence as CloudbedsEvidence;
 }
-

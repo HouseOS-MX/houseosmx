@@ -10,6 +10,10 @@ import styles from './BirthdayCoverageBridge.module.css';
 import type {StaffDobCoverage} from '@/domain/staff-overview';
 import {assessBirthdaySource} from '@/domain/birthday-source';
 import type {BirthdaySnapshot} from '@/domain/front-desk-birthdays';
+import {useAccessSession} from './AccessGate';
+import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
+import {clientSecurityIdentity} from '@/lib/client-security-context';
+import {useDobDetails} from '@/lib/use-dob-details';
 
 export const OVERVIEW_DOB_DETAILS_OPEN='houseos:overview-dob-details-open';
 
@@ -61,7 +65,7 @@ type CheckInAudit={
  actorType:string|null;
  actorID:string|null;
  actorName:string|null;
- attribution:"CAPTURED_USER"|"CAPTURED_SYSTEM"|"HISTORY_NOT_CAPTURED";
+ attribution:"CAPTURED_USER"|"CAPTURED_SYSTEM"|"HISTORY_NOT_CAPTURED"|"UNAVAILABLE";
 };
 type MissingDobGuest={
  reservationID:string;
@@ -74,6 +78,7 @@ type MissingDobGuest={
 };
 export type DobDetailResponse={
  ok:true;
+ propertyId:string;
  date:string;
  asOf:string;
  coverage:GuestDataCoverage;
@@ -81,8 +86,11 @@ export type DobDetailResponse={
  identifiedMissingCount:number;
  unattributedMissingCount:number;
  unresolvedDobCount?:number|null;
- tracking:{status:"ACTIVE"|"SETUP_FAILED"|"UNAVAILABLE";detail:string};
- governedRequirement:{id:string;standardId:string;standardVersion:number;status:string;auditResult:string;missing:number;unknown:number;freshness:string}|null;
+ tracking:{status:"ACTIVE"|"SETUP_FAILED"|"UNAVAILABLE"|"NOT_CHECKED";detail:string};
+ attributionStatus?:'PENDING'|'AVAILABLE'|'UNAVAILABLE';
+ metadataAsOf?:string;
+ optionalError?:string;
+ governedRequirement:{id:string;standardId:string;standardVersion:number;status:string;auditResult:string;missing:number|null;unknown:number|null;freshness:string;asOf?:string}|null;
 };
 
 const clampPct=(value:number)=>Math.max(0,Math.min(100,Math.round(value)));
@@ -160,26 +168,30 @@ export function DobDetailDialog({detail,loading,error,onClose,onRefresh,refreshD
     <div><div style={{font:"8px var(--mono)",letterSpacing:".11em",textTransform:"uppercase",opacity:.6}}>GUEST DATA · CLOUDBEDS · IN HOUSE</div><h2 id="dob-gap-title" style={{fontSize:25,letterSpacing:"-.035em",margin:"5px 0 3px"}}>DOB data gaps</h2><p style={{fontSize:10,margin:0,opacity:.65}}>Current in-house guests only · click-through from the DOB cake</p></div>
     <div><button type="button" onClick={onRefresh} disabled={loading||refreshDisabled}>Refresh DOB details</button><button type="button" onClick={onClose} aria-label="Close DOB data gaps" style={{border:"1px solid var(--line,#c8c3b9)",background:"transparent",borderRadius:999,width:38,height:38,cursor:"pointer",fontSize:18,color:"inherit"}}>×</button></div>
    </div>
-   {loading?<div style={{padding:"28px 4px",font:"10px var(--mono)",textTransform:"uppercase"}}>Reading current Cloudbeds guest profiles…</div>:error?<div style={{padding:"22px 0",color:"var(--red,#b83a32)",fontSize:11}}>{error}</div>:detail?<>
-    {detail.governedRequirement&&<div style={{borderLeft:"3px solid var(--orange,#f15d36)",padding:"8px 10px",marginTop:12,fontSize:9,background:"rgba(241,93,54,.06)"}}><b>Governed by DOB capture at check-in v{detail.governedRequirement.standardVersion} · {detail.governedRequirement.auditResult}</b><br/>Front Desk · {detail.governedRequirement.status} · {detail.governedRequirement.missing} missing</div>}
+   {loading&&<div role="status" style={{padding:"28px 4px",font:"10px var(--mono)",textTransform:"uppercase"}}>{detail?'Refreshing DOB details · last confirmed list remains visible…':'Reading current Cloudbeds guest profiles…'}</div>}
+   {error&&<div role="alert" style={{padding:"22px 0",color:"var(--red,#b83a32)",fontSize:11}}>{error}{detail?' Last confirmed details remain below.':''}</div>}
+   {detail&&<>
+    {detail.governedRequirement&&<div style={{borderLeft:"3px solid var(--orange,#f15d36)",padding:"8px 10px",marginTop:12,fontSize:9,background:"rgba(241,93,54,.06)"}}><b>Governed by DOB capture at check-in v{detail.governedRequirement.standardVersion} · {detail.governedRequirement.auditResult}</b><br/>Front Desk · {detail.governedRequirement.status} · {detail.governedRequirement.missing??'Unknown'} missing{detail.governedRequirement.freshness==='LAST_RECORDED'?' · Last recorded '+(checkedInAt(detail.governedRequirement.asOf??null)||'time unavailable'):''}</div>}
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8,margin:"14px 0"}}>
      <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>DOBs captured</span><b style={{display:"block",fontSize:22,marginTop:3}}>{known}/{expected}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{percent}% DOB capture rate</small></div>
      <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>DOBs not captured</span><b style={{display:"block",fontSize:22,marginTop:3}}>{notCaptured}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{missing.length} identified guests without DOB{unresolved>0?` · ${unresolved} unresolved positions`:''}</small></div>
-     <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Check-in attribution</span><b style={{display:"block",fontSize:11,marginTop:7}}>{detail.tracking.status==="ACTIVE"?"ACTIVE":detail.tracking.status.replaceAll("_"," ")}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{detail.tracking.status==="ACTIVE"?"future status changes captured":"actor tracking unavailable"}</small></div>
+     <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Check-in attribution</span><b style={{display:"block",fontSize:11,marginTop:7}}>{detail.tracking.status==="ACTIVE"?"ACTIVE":detail.tracking.status.replaceAll("_"," ")}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{detail.tracking.status==="ACTIVE"?"future status changes captured":detail.attributionStatus==='PENDING'?'optional read in progress':'actor tracking unavailable'}</small></div>
     </div>
-    {detail.coverage.dobCoverage&&<p style={{fontSize:9}}>Current in-house roster as of {checkedInAt(detail.coverage.dobCoverage.populationAsOf)}.</p>}
+    {detail.coverage.dobCoverage&&<p style={{fontSize:9}}>Current in-house roster as of {checkedInAt(detail.coverage.dobCoverage.populationAsOf)} · DOB evidence {checkedInAt(detail.coverage.dobCoverage.dobEvidenceAsOf)||'unavailable'}.</p>}
+    {detail.metadataAsOf&&<p style={{fontSize:9}}>Optional attribution checked at {checkedInAt(detail.metadataAsOf)}.</p>}
+    {detail.optionalError&&<p role="status" style={{fontSize:9}}>{detail.optionalError}</p>}
     {unresolved>0&&<p style={{fontSize:10}}>{unresolved} current in-house positions have unresolved identities and count as DOB not captured. Only identified guests without DOB are listed below.</p>}
     {!missing.length?<div style={{padding:"28px 0",fontSize:12}}><b>{notCaptured===0?'Every current in-house guest has a DOB.':'No identified current guest is missing DOB; unresolved positions remain not captured.'}</b></div>:<div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:12,overflow:"hidden"}}>
      <div style={{display:"grid",gridTemplateColumns:"minmax(170px,1.3fr) minmax(115px,.8fr) minmax(150px,1fr) minmax(170px,1.1fr)",gap:10,padding:"9px 11px",background:"rgba(0,0,0,.035)",font:"7px var(--mono)",textTransform:"uppercase",letterSpacing:".05em",opacity:.65,minWidth:680}}><span>Guest / DOB</span><span>Reservation</span><span>Stay</span><span>Checked in by</span></div>
-     <div style={{minWidth:680}}>{missing.map((guest,index)=>{const audit=guest.checkInAudit,captured=audit.attribution!=="HISTORY_NOT_CAPTURED";return <div key={`${guest.reservationID}:${guest.guestID||guest.guestName}`} style={{display:"grid",gridTemplateColumns:"minmax(170px,1.3fr) minmax(115px,.8fr) minmax(150px,1fr) minmax(170px,1.1fr)",gap:10,padding:"11px",borderTop:index?"1px solid var(--line,#c8c3b9)":"0",alignItems:"center"}}>
+     <div style={{minWidth:680}}>{missing.map((guest,index)=>{const audit=guest.checkInAudit,captured=audit.attribution==="CAPTURED_USER"||audit.attribution==="CAPTURED_SYSTEM",historical=audit.attribution==='HISTORY_NOT_CAPTURED';return <div key={`${guest.reservationID}:${guest.guestID||guest.guestName}`} style={{display:"grid",gridTemplateColumns:"minmax(170px,1.3fr) minmax(115px,.8fr) minmax(150px,1fr) minmax(170px,1.1fr)",gap:10,padding:"11px",borderTop:index?"1px solid var(--line,#c8c3b9)":"0",alignItems:"center"}}>
       <div><b style={{fontSize:10}}>{guest.guestName}</b><span style={{display:"block",font:"7px var(--mono)",color:"var(--red,#b83a32)",marginTop:3}}>DOB MISSING</span></div>
       <div style={{font:"8px var(--mono)"}}>{guest.reservationID}</div>
       <div><b style={{fontSize:9}}>{shortDate(guest.checkIn)} → {shortDate(guest.checkOut)}</b><span style={{display:"block",font:"7px var(--mono)",opacity:.52,marginTop:3}}>CURRENTLY IN HOUSE</span></div>
-      <div><b style={{fontSize:9}}>{captured?(audit.actorName||"Cloudbeds actor"):"History not captured"}</b><span style={{display:"block",font:"7px var(--mono)",opacity:.52,marginTop:3}}>{captured?(checkedInAt(audit.checkedInAt)||audit.attribution.replaceAll("_"," ")):"Checked in before House OS audit trail"}</span></div>
+      <div><b style={{fontSize:9}}>{captured?(audit.actorName||"Cloudbeds actor"):historical?"History not captured":detail.attributionStatus==='PENDING'?'Checking optional attribution…':'Attribution unavailable'}</b><span style={{display:"block",font:"7px var(--mono)",opacity:.52,marginTop:3}}>{captured?(checkedInAt(audit.checkedInAt)||audit.attribution.replaceAll("_"," ")):historical?"Checked in before House OS audit trail":"DOB list does not depend on attribution"}</span></div>
      </div>})}</div>
     </div>}
     <p style={{fontSize:8.5,lineHeight:1.5,opacity:.6,margin:"12px 0 0"}}>Check-in user attribution is recorded from Cloudbeds reservation status-change events. House OS does not guess the responsible user when historical actor data was not captured.</p>
-   </>:null}
+   </>}
   </section>
  </div>,document.body);
 }
@@ -194,11 +206,13 @@ export function BirthdayCoverageBridge(){
  const confirmation=data?.dobSync?.lastConfirmedAt;
  useEffect(()=>{const at=Date.parse(confirmation??'');if(!Number.isFinite(at))return;const delay=at+600001-Date.now();if(delay<=0)return;const timer=setTimeout(()=>tick(n=>n+1),delay);return()=>clearTimeout(timer)},[confirmation]);
  const [detailOpen,setDetailOpen]=useState(false);
- const [detail,setDetail]=useState<DobDetailResponse|null>(null);
- const [detailLoading,setDetailLoading]=useState(false);
- const [detailError,setDetailError]=useState<string|null>(null);
- const [detailRefresh,setDetailRefresh]=useState(0);
  const coverageRef=useRef<GuestDataCoverage|undefined>(undefined);
+ const {user,profile,verification}=useAccessSession();
+ const detailAllowed=verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'GUEST_VIEW');
+ const detailScope=JSON.stringify([clientSecurityIdentity(user,profile),today,detailAllowed,pathname]);
+ const details=useDobDetails({open:detailOpen&&pathname==='/operations/overview',enabled:detailAllowed,scope:detailScope,date:today,referenceCoverage:coverageRef.current,onDetail:body=>{coverageRef.current=body.coverage;setData(current=>({...current,ok:true,guestDataCoverage:body.coverage}))}});
+ const detailRefreshRef=useRef(details.refresh);detailRefreshRef.current=details.refresh;
+ useEffect(()=>{setDetailOpen(false)},[detailScope]);
  const detailOpenRef=useRef(false);
  detailOpenRef.current=detailOpen;
  useEffect(()=>{if(pathname!=='/operations/overview')return;const open=()=>setDetailOpen(true);window.addEventListener(OVERVIEW_DOB_DETAILS_OPEN,open);return()=>window.removeEventListener(OVERVIEW_DOB_DETAILS_OPEN,open)},[pathname]);
@@ -231,16 +245,9 @@ export function BirthdayCoverageBridge(){
   const load=()=>loadOverviewGuestIntelligence<GuestIntelligenceResponse>().then(body=>{if(active){freshAccepted=true;accept(body);setFailed(false);}}).catch(()=>{if(active)setFailed(true);});
   load();
   const timer=window.setInterval(load,OVERVIEW_DOB_REFRESH_MS);
-  const populationTimer=window.setInterval(()=>{if(detailOpenRef.current){setDetailRefresh(value=>value+1);return;}void loadRetainedOverviewGuests<GuestIntelligenceResponse>().then(body=>{if(active&&body.guestDataCoverage&&!detailOpenRef.current){const coverage=chooseDobCoverage(coverageRef.current,body.guestDataCoverage);coverageRef.current=coverage;setData(current=>({...chooseBirthdayProjection(current,body),guestDataCoverage:coverage}));}}).catch(()=>{});},OVERVIEW_DOB_POPULATION_REFRESH_MS);
+  const populationTimer=window.setInterval(()=>{if(detailOpenRef.current){detailRefreshRef.current();return;}void loadRetainedOverviewGuests<GuestIntelligenceResponse>().then(body=>{if(active&&body.guestDataCoverage&&!detailOpenRef.current){const coverage=chooseDobCoverage(coverageRef.current,body.guestDataCoverage);coverageRef.current=coverage;setData(current=>({...chooseBirthdayProjection(current,body),guestDataCoverage:coverage}));}}).catch(()=>{});},OVERVIEW_DOB_POPULATION_REFRESH_MS);
   return()=>{active=false;window.clearInterval(timer);window.clearInterval(populationTimer);};
  },[pathname]);
-
- useEffect(()=>{
-  if(!detailOpen)return;
-  let active=true;setDetailLoading(true);setDetailError(null);
-  fetch("/api/integrations/cloudbeds/dob-missing",{cache:"no-store"}).then(async response=>{const body=await response.json() as DobDetailResponse|{ok:false;error?:string};if(!response.ok||!body.ok)throw new Error("error" in body&&body.error?body.error:"DOB detail unavailable.");return body as DobDetailResponse;}).then(body=>{if(active){if(chooseDobCoverage(coverageRef.current,body.coverage)!==body.coverage)throw new Error('Current DOB truth changed while reading. Refresh DOB details to retrieve the newer population.');coverageRef.current=body.coverage;setDetail(body);setData(current=>({...current,ok:true,guestDataCoverage:body.coverage}));}}).catch(error=>{if(active)setDetailError(error instanceof Error?error.message:"DOB detail unavailable.")}).finally(()=>{if(active)setDetailLoading(false)});
-  return()=>{active=false};
- },[detailOpen,detailRefresh]);
 
  useEffect(()=>{if(!detailOpen)return;const onKey=(event:KeyboardEvent)=>{if(event.key==="Escape")setDetailOpen(false)};window.addEventListener("keydown",onKey);return()=>window.removeEventListener("keydown",onKey)},[detailOpen]);
 
@@ -277,7 +284,7 @@ export function BirthdayCoverageBridge(){
  const birthdayToday=(birthdayEvidence.counts.today??0)>0&&Boolean(data?.birthdays?.some(guest=>guest.birthdayToday===true&&guest.birthdayInDays===0&&guest.birthdayDate===today&&/^\d{4}-\d{2}-\d{2}$/.test(guest.birthDate??"")));
 
  return createPortal(<>
-  {!target.closest?.('[data-overview-context-authority="CANONICAL_SERVER"]')&&<button type="button" data-houseos-dob-cake="true" title={title} aria-label="Open in-house guests missing date of birth" onClick={()=>setDetailOpen(true)} style={{position:"absolute",right:10,top:"50%",transform:"translateY(-50%)",width:108,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:0,textAlign:"center",pointerEvents:"auto",cursor:"pointer",color:"var(--ink, #191915)",zIndex:3,border:0,background:"transparent",padding:0,font:"inherit",borderRadius:8}}>
+  {!target.closest?.('[data-overview-context-authority="CANONICAL_SERVER"]')&&<button type="button" data-houseos-dob-cake="true" title={title} aria-label="Open in-house guests missing date of birth" disabled={!detailAllowed} onClick={()=>setDetailOpen(true)} style={{position:"absolute",right:10,top:"50%",transform:"translateY(-50%)",width:108,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:0,textAlign:"center",pointerEvents:"auto",cursor:"pointer",color:"var(--ink, #191915)",zIndex:3,border:0,background:"transparent",padding:0,font:"inherit",borderRadius:8}}>
    <CakeCoverage percent={fillPercent} available={available&&expected>0} birthdayToday={birthdayToday}/>
    <strong style={{fontSize:10,lineHeight:1.08,letterSpacing:".035em",fontWeight:650,whiteSpace:"normal"}}>{primary}</strong>
    <span style={{fontSize:8,lineHeight:1.08,letterSpacing:".03em",opacity:.58,whiteSpace:"normal"}}>{secondary}</span>
@@ -286,6 +293,6 @@ export function BirthdayCoverageBridge(){
    <strong style={{display:"block",fontSize:12,lineHeight:1.45,fontWeight:650,color:"var(--ink, #191915)"}}>{plan.timing} · {plan.partyText}</strong>
    <span style={{display:"block",fontSize:12,lineHeight:1.45,color:"var(--muted, #77746b)"}}>{plan.contactText}</span>
   </div>}
-  {detailOpen&&<DobDetailDialog detail={detail} loading={detailLoading} error={detailError} onClose={()=>setDetailOpen(false)} onRefresh={()=>setDetailRefresh(value=>value+1)}/>}
+  {detailOpen&&detailAllowed&&<DobDetailDialog detail={details.detail} loading={details.loading} error={details.error} refreshDisabled={details.denied} onClose={()=>setDetailOpen(false)} onRefresh={details.refresh}/>}
  </>,target);
 }

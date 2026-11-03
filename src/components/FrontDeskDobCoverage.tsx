@@ -1,11 +1,10 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
-import {CakeCoverage,DobDetailDialog,type DobDetailResponse} from './BirthdayCoverageBridge';
+import {useEffect,useState} from 'react';
+import {CakeCoverage,DobDetailDialog} from './BirthdayCoverageBridge';
 import {useAccessSession} from './AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {clientSecurityIdentity} from '@/lib/client-security-context';
-import {chooseDobCoverage} from '@/lib/overview-guest-intelligence-client';
-import {frontDeskDobCoverage} from '@/domain/front-desk-dob-coverage';
+import {useDobDetails} from '@/lib/use-dob-details';
 import type {useFrontDeskBirthdays} from '@/lib/use-front-desk-birthdays';
 import styles from './FrontDeskToday.module.css';
 
@@ -17,29 +16,12 @@ export function FrontDeskDobCoverage({source,calendarDate,compact=false}:Props){
  const {user,profile,verification}=useAccessSession();
  const allowed=verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'GUEST_VIEW')&&hasPermission(profile,'GUEST_MOMENTS_VIEW');
  const scope=JSON.stringify([clientSecurityIdentity(user,profile),calendarDate,allowed]);
- const current=useRef(scope);current.current=scope;
  const [request,setRequest]=useState<{scope:string;sequence:number}|null>(null);
- const [result,setResult]=useState<{scope:string;detail:DobDetailResponse|null;loading:boolean;error:string|null;denied:boolean}|null>(null);
- useEffect(()=>{setRequest(null);setResult(null)},[scope]);
+ useEffect(()=>{setRequest(null)},[scope]);
  const coverage=allowed?source.coverage.value:null;
  const open=allowed&&request?.scope===scope;
- const state=result?.scope===scope?result:null;
- const close=()=>{setRequest(null);setResult(null)};
- useEffect(()=>{
-  if(!open||!allowed)return;
-  let active=true;const controller=new AbortController();
-  setResult({scope,detail:null,loading:true,error:null,denied:false});
-  void fetch('/api/integrations/cloudbeds/dob-missing',{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(45000)])}).then(async response=>{
-   const body=await response.json();
-   if(!response.ok||!body?.ok){const error=Object.assign(new Error(body?.error||'DOB details unavailable.'),{denied:response.status===401||response.status===403});throw error;}
-   const view=frontDeskDobCoverage({date:body.date,guestDataCoverage:body.coverage},calendarDate,Date.now());
-   if(!view.value||!Array.isArray(body.missingGuests))throw new Error(view.message||'Canonical DOB details are incomplete.');
-   if(chooseDobCoverage(coverage?{dobCoverage:coverage}:undefined,body.coverage)!==body.coverage)throw new Error('Current DOB population changed. Close and reopen details to read the newer canonical state.');
-   if(active&&current.current===scope)setResult({scope,detail:body as DobDetailResponse,loading:false,error:null,denied:false});
-  }).catch(error=>{if(active&&current.current===scope)setResult({scope,detail:null,loading:false,error:error instanceof Error?error.message:'DOB details unavailable.',denied:Boolean(error?.denied)});});
-  return()=>{active=false;controller.abort()};
-  // No source polling here: a new request requires an explicit open/refresh action.
- },[open,allowed,scope,request?.sequence]);
+ const state=useDobDetails({open,enabled:allowed,scope,date:calendarDate,referenceCoverage:coverage?{dobCoverage:coverage}:undefined});
+ const close=()=>setRequest(null);
  useEffect(()=>{if(!open)return;const escape=(event:KeyboardEvent)=>{if(event.key==='Escape')close()};window.addEventListener('keydown',escape);return()=>window.removeEventListener('keydown',escape)},[open]);
  const birthdayToday=allowed&&source.value?.date===calendarDate&&Boolean(source.value.birthdays.some(g=>g.birthdayToday===true&&g.birthdayInDays===0&&g.birthdayDate===calendarDate&&/^\d{4}-\d{2}-\d{2}$/.test(g.birthDate??'')));
  const percent=coverage?Math.round(coverage.coveragePct??0):0;
@@ -52,6 +34,6 @@ export function FrontDeskDobCoverage({source,calendarDate,compact=false}:Props){
   {coverage&&<small>In-house as of {time(coverage.populationAsOf)} · DOB evidence {time(coverage.dobEvidenceAsOf)}</small>}
   {coverage&&(source.coverage.phase!=='CURRENT'||source.refreshFailed)&&<small role="status">{source.coverage.message}</small>}
   </>}
-  {open&&<DobDetailDialog detail={state?.detail??null} loading={state?.loading??true} error={state?.error??null} refreshDisabled={state?.denied} onClose={close} onRefresh={()=>{if(!state?.denied)setRequest(p=>({scope,sequence:(p?.sequence??0)+1}))}}/>}
+  {open&&<DobDetailDialog detail={state.detail} loading={state.loading} error={state.error} refreshDisabled={state.denied} onClose={close} onRefresh={state.refresh}/>}
  </div>;
 }
