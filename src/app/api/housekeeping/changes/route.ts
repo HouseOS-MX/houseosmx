@@ -1,9 +1,13 @@
 import {authorizeDataAccess} from '@/server/data-access';
 import {watchHousekeeping} from '@/server/housekeeping-changes';
+import {AsyncResource} from 'node:async_hooks';
 export const runtime='nodejs';export const dynamic='force-dynamic';export const maxDuration=60;
 const property=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 export async function GET(request:Request){
  const auth=await authorizeDataAccess(['HOUSEKEEPING_VIEW']);if('response' in auth)return auth.response;
+ // A shared observer runs in its first subscriber's async context. Each
+ // reauthorization must retain this request's own cookie/session context.
+ const authorizeSubscriber=AsyncResource.bind(()=>authorizeDataAccess(['HOUSEKEEPING_VIEW']));
  const url=new URL(request.url),date=url.searchParams.get('date'),requestedProperty=url.searchParams.get('propertyId');
  if(requestedProperty&&requestedProperty!==property)return new Response(null,{status:403});
  if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date))return Response.json({error:'A dated Housekeeping scope is required.'},{status:400});
@@ -16,7 +20,7 @@ export async function GET(request:Request){
    let chain=Promise.resolve();
    stop=watchHousekeeping(date,{
     change(change){chain=chain.then(async()=>{
-     if(closed)return;const fresh=await authorizeDataAccess(['HOUSEKEEPING_VIEW']);
+     if(closed)return;const fresh=await authorizeSubscriber();
      if('response' in fresh||identity(auth)!==identity(fresh)){send('restricted',{});close();return;}
      send('revision',change);
     }).catch(()=>{send('unavailable',{});close();});},
