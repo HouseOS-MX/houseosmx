@@ -38,9 +38,9 @@ describe("Cloudbeds in-house DOB source population",()=>{
   expect(result.guests).toHaveLength(33);expect(result.populationComplete).toBe(false);
  });
 
- it("reads all pages before accepting the 110-person population as complete",async()=>{
-  const fetch=vi.fn(async(input:string|URL|Request)=>{const page=Number(new URL(String(input)).searchParams.get("pageNumber"));return Response.json({data:page===1?rows(0,100):rows(100,10)});});vi.stubGlobal("fetch",fetch);
+ it("accepts the documented full 110-person list without sending unsupported guest-filter pagination",async()=>{
+  const fetch=vi.fn(async(input:string|URL|Request)=>{const query=new URL(String(input)).searchParams;expect(query.has('pageNumber')).toBe(false);expect(query.has('pageSize')).toBe(false);return Response.json({data:rows(0,110)});});vi.stubGlobal("fetch",fetch);
   const {getCloudbedsInHouseGuestRoster}=await import("@/server/cloudbeds-inhouse-guest-roster");const result=await getCloudbedsInHouseGuestRoster([],"2026-09-20",110);
-  expect(result.guests).toHaveLength(110);expect(result.populationComplete).toBe(true);expect(fetch).toHaveBeenCalledTimes(2);
+  expect(result.guests).toHaveLength(110);expect(result.populationComplete).toBe(true);expect(fetch).toHaveBeenCalledTimes(1);
  });
 });

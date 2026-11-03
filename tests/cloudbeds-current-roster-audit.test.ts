@@ -35,11 +35,12 @@ describe('bounded current roster source evidence',()=>{
   expect(JSON.stringify(result)).not.toContain('unrelated');expect(JSON.stringify(result)).not.toContain('synthetic-secret');
   expect(result.guarantees).toMatchObject({houseOsWrites:false,providerWrites:false,rosterBehaviorChanged:false});
  });
- it('reads every page before comparing sources and preserves duplicate source evidence',async()=>{
-  const fetch=vi.fn(async(input:URL)=>{const url=new URL(String(input)),page=Number(url.searchParams.get('pageNumber'));if(url.pathname.endsWith('getReservation'))return Response.json({success:true,data:{reservationID:'synthetic-reservation'}});const rows=page===1?Array.from({length:100},()=>({guestID:'duplicate',guestName:'Synthetic',reservationID:'synthetic-reservation'})):[{guestID:'last-page',guestName:'Synthetic Companion',reservationID:'synthetic-reservation'}];return Response.json({success:true,data:rows});});vi.stubGlobal('fetch',fetch);
+ it('reads the full unpaginated filter and every reservation page while preserving duplicate source evidence',async()=>{
+  const fetch=vi.fn(async(input:URL)=>{const url=new URL(String(input)),page=Number(url.searchParams.get('pageNumber'));if(url.pathname.endsWith('getReservation'))return Response.json({success:true,data:{reservationID:'synthetic-reservation'}});const first=Array.from({length:100},()=>({guestID:'duplicate',guestName:'Synthetic',reservationID:'synthetic-reservation'})),last={guestID:'last-page',guestName:'Synthetic Companion',reservationID:'synthetic-reservation'};if(url.pathname.endsWith('getGuestsByFilter')){expect(url.searchParams.has('pageNumber')).toBe(false);expect(url.searchParams.has('pageSize')).toBe(false);return Response.json({success:true,data:[...first,last]});}return Response.json({success:true,data:page===1?first:[last]});});vi.stubGlobal('fetch',fetch);
   const {getCloudbedsCurrentRosterAudit}=await import('@/server/cloudbeds-inhouse-guest-roster');
   const result=await getCloudbedsCurrentRosterAudit([{reservationID:'synthetic-reservation',pmsGuests:2,identifiedGuests:1}]);
-  expect(result.pagination.getGuestsByFilter).toMatchObject([{pageNumber:1,rows:100},{pageNumber:2,rows:1}]);
+  expect(result.pagination.getGuestsByFilter).toMatchObject([{pageNumber:1,rows:101}]);
+  expect(result.pagination.getReservations).toMatchObject([{pageNumber:1,rows:100},{pageNumber:2,rows:1}]);
   expect(result.reservations[0].getGuestsByFilter.identities).toHaveLength(101);
   expect(result.reservations[0].getGuestsByFilter.identities.at(-1)).toMatchObject({guestID:'last-page'});
  });
@@ -65,7 +66,7 @@ describe('bounded current roster source evidence',()=>{
   const {getCloudbedsCurrentRosterAudit}=await import('@/server/cloudbeds-inhouse-guest-roster');
   vi.stubGlobal('fetch',vi.fn(async()=>Response.json({success:false,message:'private-error'})));
   await expect(getCloudbedsCurrentRosterAudit([])).rejects.toThrow('source failure');
-  vi.stubGlobal('fetch',vi.fn(async(input:URL)=>Response.json({success:true,data:new URL(String(input)).pathname.endsWith('getGuestsByFilter')?Array.from({length:100},()=>({guestID:'synthetic',guestName:'Synthetic'})):[]})));
+  vi.stubGlobal('fetch',vi.fn(async(input:URL)=>Response.json({success:true,data:new URL(String(input)).pathname.endsWith('getReservations')?Array.from({length:100},()=>({guestID:'synthetic',guestName:'Synthetic'})):[]})));
   await expect(getCloudbedsCurrentRosterAudit([])).rejects.toThrow('pagination did not complete');
  });
 });

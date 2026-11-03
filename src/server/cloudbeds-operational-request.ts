@@ -16,7 +16,7 @@ export async function cloudbedsOperationalRequest(endpoint:string,params:Record<
   if(supporting)diagnostic.parsed(payload);
   if(supporting&&payload&&typeof payload!=='object')diagnostic.transport('INVALID_RESPONSE');
   if(payload&&typeof payload==='object'&&(payload as {success?:boolean}).success===false&&['AUTHENTICATION','CONNECTION_INACTIVE','PROPERTY_INACTIVE','PROPERTY_ACCESS_DENIED'].includes(providerCategory(payload)))rejectCloudbedsBudgetAuthentication();
-  if(!response.ok||!payload||typeof payload!=='object'||(payload as {success?:boolean}).success===false)throw new Error('Cloudbeds operational source rejected the request or returned invalid data.');
+  if(!response.ok||!payload||typeof payload!=='object'||(payload as {success?:boolean}).success===false)throw new Error('Cloudbeds operational source failure: request rejected or invalid data.');
   return payload;
  }catch(error){
   if(supporting){const safe=error as {httpStatus?:number;deferred?:boolean;category?:string};if(!observed){if(typeof safe?.httpStatus==='number')diagnostic.response(safe.httpStatus);if(safe?.deferred)diagnostic.deferred();else diagnostic.failure(error,safe?.category==='TIMEOUT');}supportingRefreshFailed();}

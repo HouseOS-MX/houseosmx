@@ -34,13 +34,14 @@ const request=(endpoint:string,params:Record<string,string|number|boolean>)=>clo
 
 // v1.3 documents no pageNumber/pageSize for getGuestsByFilter.
 // Use its documented full-list response; do not infer completeness from a page size.
-async function requestAllGuests(params:Record<string,string|number|boolean>){
- const payload=await request('getGuestsByFilter',params),root=rec(payload);
+function guestFilterRows(payload:unknown){
+ const root=rec(payload);
  const rows=listRows(payload);
  const total=Number(root?.total??root?.totalCount),more=root?.hasMore===true||root?.nextPage!=null;
  if(more||Number.isFinite(total)&&total>rows.length){supportingInvalidResponse('getGuestsByFilter',payload);supportingRefreshFailed();throw new Error('Guest filter response is incomplete; no undocumented pagination request was made.');}
  return rows;
 }
+async function requestAllGuests(params:Record<string,string|number|boolean>){return guestFilterRows(await request('getGuestsByFilter',params));}
 
 function guestName(row:Row){
  const first=str(row,["guestFirstName","firstName","first_name"]),last=str(row,["guestLastName","lastName","last_name"]);
@@ -167,10 +168,10 @@ export async function getCloudbedsCurrentRosterAudit(gaps:CurrentRosterGap[]){
  const readPages=async(endpoint:'getGuestsByFilter'|'getReservations',params:Record<string,string|number|boolean>,limit:number)=>{
   const found:Row[]=[];const pages:Array<{pageNumber:number;rows:number;rootFields:string[]}>=[];
   for(let pageNumber=1;pageNumber<=limit;pageNumber++){
-   const payload=await request(endpoint,{...params,pageNumber,pageSize:100}),root=rec(payload);
+   const payload=await request(endpoint,endpoint==='getGuestsByFilter'?params:{...params,pageNumber,pageSize:100}),root=rec(payload);
    if(root?.success===false)throw new Error(`Cloudbeds ${endpoint} reported source failure.`);
-   const batch=listRows(payload);found.push(...batch);pages.push({pageNumber,rows:batch.length,rootFields:Object.keys(root??{}).sort()});
-   if(batch.length<100)return{rows:found,pages};
+   const batch=endpoint==='getGuestsByFilter'?guestFilterRows(payload):listRows(payload);found.push(...batch);pages.push({pageNumber,rows:batch.length,rootFields:Object.keys(root??{}).sort()});
+   if(endpoint==='getGuestsByFilter'||batch.length<100)return{rows:found,pages};
   }
   throw new Error(`Cloudbeds ${endpoint} audit pagination did not complete.`);
  };
