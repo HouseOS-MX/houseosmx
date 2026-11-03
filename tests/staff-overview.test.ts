@@ -23,6 +23,14 @@ import {readCloudbedsDobSnapshot,type CloudbedsDobSnapshot} from '@/server/cloud
 import type {StoredUser} from '@/server/house-store';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {HouseConditionCard} from '@/components/HouseConditionCard';
+import controlStyles from '@/components/HouseControlInstrument.module.css';
+import {getSharedDocument} from '@/server/house-store';
+import {getCurrentRequirementPopulation} from '@/server/current-requirement-demand';
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{permissions:'ALL',properties:['8335835769864192']},verification:'AUTHENTICATED',user:{id:'synthetic-owner',role:'Owner'}})}));
+vi.mock('next/link',()=>({default:({children,prefetch,...props}:React.ComponentProps<'a'>&{prefetch?:boolean})=>React.createElement('a',props,children)}));
 export const profileFor=(role:Position):AccessProfile=>({id:'synthetic-profile',label:'Synthetic',mode:'ROLE',permissions:expandPermissionCompatibility(rolePermissions[role]),properties:[staffProperty]});
 const userFor=(role:Position):StoredUser=>({id:'synthetic-user',userCode:'91',displayName:'Synthetic Operator',role,active:true,createdAt:staffInstant});
 function dobFixture():CloudbedsDobSnapshot{return {date:staffDate,status:'COMPLETE',roster:{quality:{status:'COMPLETE',populationComplete:true,observedPopulation:1,confirmedDobs:1,unresolved:0}},birthdays:{quality:{status:'COMPLETE',populationComplete:true,unresolved:0},confirmedAt:staffInstant,upcomingBirthdays:[{birthdayToday:true,birthdayInDays:0,birthdayDate:staffDate,guestName:'Synthetic Birthday Guest',birthDate:'1990-10-27'}]}} as CloudbedsDobSnapshot;}
@@ -132,3 +140,71 @@ describe('Overview calendar birthdays and 07:00 operating-day contract',()=>{
   const base=profileFor('Reception'),profile={...base,permissions:base.permissions==='ALL'?[]:base.permissions.filter(p=>p!=='GUEST_MOMENTS_VIEW')};
   const denied=await loadStaffOverview(profile,userFor('Reception'));expect(JSON.stringify(denied)).not.toContain('Synthetic Birthday Guest');expect(denied.context.data?.birthdayNames).toBeUndefined();
  });
+
+describe('current PMS availability is independent of the House operating-date join',()=>{
+ const op='2026-11-02',calendar='2026-11-03',confirmed='2026-11-03T08:39:46.066Z';
+ function mismatch(at='2026-11-03T08:39:50.000Z'){
+  vi.setSystemTime(new Date(at));
+  const f=staffSourceFixture();f.house.operatingDate=op;f.today.date=calendar;f.today.asOf=confirmed;
+  Object.assign(f.house,{guestCases:[{id:'synthetic-block',status:'OPEN',blockedUnitIds:['cb-24-1']}]});
+  for(const e of f.tools.calendarEvents||[])e.date=op;
+  for(const a of f.tools.scheduleAssignments||[])a.date=op;
+  mocks.docs.set('house',f.house);mocks.docs.set('tools',f.tools);
+  mocks.docs.set('housekeeping-'+op,{sentinel:'prior operating-day work',status:'VERIFIED'});
+  mocks.docs.set('housekeeping-'+calendar,{sentinel:'different-date work',status:'SUBMITTED'});
+  const pms={data:f.today,sync:{syncedAt:confirmed,ageMs:3934,freshness:'LIVE'}};
+  mocks.canonical.set('pms-today',pms);vi.mocked(getSharedDocument).mockClear();vi.mocked(getCurrentRequirementPopulation).mockClear();vi.mocked(getCanonicalCloudbedsToday).mockClear();
+  return pms;
+ }
+ const card=(v:Awaited<ReturnType<typeof loadStaffOverview>>)=>renderToStaticMarkup(React.createElement(HouseConditionCard,{condition:v.condition,priorities:v.priorities}));
+ it.each(['house','staff','front-desk'] as const)('%s retains the genuine current PMS confirmation and existing critical colour during incomplete coverage',async surface=>{
+  const pms=mismatch(),v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),surface==='front-desk'?{conditionOnly:true,canonicalToday:pms as never}:{surface});
+  if(surface==='house'&&process.env.PMS_DATE_EVIDENCE_FILE)writeFileSync(process.env.PMS_DATE_EVIDENCE_FILE,JSON.stringify({operatingDate:v.operatingDate,asOf:v.asOf,condition:v.condition,priorities:v.priorities},null,2));
+  expect(v.operatingDate).toBe(op);expect(v.calendarDate).toBe(calendar);
+  expect(v.condition.data?.controls?.pmsStatus).toBe('LIVE');expect(v.condition.asOf).toBe(confirmed);expect(v.condition.asOf).not.toBe(v.asOf);
+  expect(v.condition.state).toBe('CURRENT');expect(v.condition.data?.condition).toBe('INCOMPLETE');expect(v.condition.data?.controls?.blockedBeds).toBe(1);
+  expect(v.condition.source).toContain('PMS service date '+calendar);expect(v.condition.source).toContain('House operating date '+op);
+  const html=card(v);expect(html).toContain(controlStyles.ringCritical);expect(html).toContain('control state CRITICAL');expect(html).toContain('House condition incomplete');
+  if(surface==='front-desk')expect(getCanonicalCloudbedsToday).not.toHaveBeenCalled();else{expect(getCanonicalCloudbedsToday).toHaveBeenCalledTimes(1);expect(getCanonicalCloudbedsToday).toHaveBeenCalledWith()}
+  expect(fetch).not.toHaveBeenCalled();
+ });
+ it('does not join either dated work document, room moves or current PMS stay refs into the other House day',async()=>{
+  mismatch();const before=JSON.stringify([...mocks.docs]);const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));
+  expect(getSharedDocument).not.toHaveBeenCalledWith('housekeeping-'+op);expect(getSharedDocument).not.toHaveBeenCalledWith('housekeeping-'+calendar);
+  expect(v.context.data?.turnovers).toBeNull();expect(v.context.data?.awaitingVerification).toBeNull();expect(v.map.data).toBeNull();expect(v.turnoverProgress?.data).toBeNull();expect(v.today.data).toBeNull();
+  expect(v.context.data?.turnoverEvidence?.asOf).toBeNull();expect(v.map.asOf).toBeNull();expect(v.today.asOf).toBeNull();
+  expect(getCurrentRequirementPopulation).toHaveBeenCalledWith(expect.objectContaining({today:null,queue:null,workDocument:null}));
+  expect(v.programming.data?.map(e=>e.id)).toEqual(['published-activity']);expect(v.coverage.data?.shifts.map(s=>s.id)).toEqual(['own-shift','other-shift']);
+  expect(JSON.stringify([...mocks.docs])).toBe(before);
+ });
+ it.each([['2026-11-03T05:59:59Z',op,op],['2026-11-03T06:00:01Z',op,calendar],['2026-11-03T12:59:59Z',op,calendar],['2026-11-03T13:00:00Z',calendar,calendar]])('%s preserves the selected House day %s separately from PMS %s',async(at,houseDate,pmsDate)=>{
+  const p=mismatch(at);(mocks.docs.get('house') as {operatingDate:string}).operatingDate=houseDate;p.data.date=pmsDate;p.data.asOf=at;p.sync.syncedAt=at;p.sync.ageMs=0;
+  const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.operatingDate).toBe(houseDate);expect(v.condition.data?.controls?.pmsStatus).toBe('LIVE');expect(v.condition.asOf).toBe(at);
+  if(houseDate===pmsDate){expect(getSharedDocument).toHaveBeenCalledWith('housekeeping-'+houseDate);expect(v.today.data?.date).toBe(houseDate)}else expect(v.today.data).toBeNull();
+  expect((mocks.docs.get('house') as {operatingDate:string}).operatingDate).toBe(houseDate);
+ });
+ it('keeps a real stale confirmation LAST_CONFIRMED without changing its timestamp',async()=>{
+  const p=mismatch();p.sync.freshness='STALE';p.sync.ageMs=40_000;
+  const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.state).toBe('LAST_CONFIRMED');expect(v.condition.asOf).toBe(confirmed);expect(card(v)).toContain(controlStyles.ringCritical);
+ });
+ it('keeps incomplete coverage grey when the valid controls establish no warning',async()=>{
+  mismatch();Object.assign(mocks.docs.get('house') as object,{guestCases:[],eventPreflight:{}});
+  const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.data?.controls?.pmsStatus).toBe('LIVE');expect(v.condition.data?.tone).toBe('CLEAR');expect(v.condition.data?.condition).toBe('INCOMPLETE');expect(card(v)).toContain(controlStyles.ringUnknown);expect(card(v)).not.toContain('House stable');
+ });
+ it('keeps an existing WATCH warning khaki instead of forcing critical',async()=>{
+  mismatch();Object.assign(mocks.docs.get('house') as object,{guestCases:[]});
+  const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.data?.tone).toBe('WATCH');expect(card(v)).toContain(controlStyles.ringWatch);expect(card(v)).not.toContain(controlStyles.ringCritical);
+ });
+ it('expires at the original fifteen-minute source boundary despite a cached age field',async()=>{
+  mismatch();vi.setSystemTime(new Date(Date.parse(confirmed)+900_000));let v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.asOf).toBe(confirmed);expect(card(v)).toContain(controlStyles.ringCritical);
+  vi.setSystemTime(new Date(Date.parse(confirmed)+900_001));v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.state).toBe('UNAVAILABLE');expect(v.condition.asOf).toBeNull();expect(card(v)).toContain(controlStyles.ringUnknown);
+ });
+ it.each(['property','old-date','future-date','invalid-time','future-time','negative-age','expired-age'] as const)('rejects %s instead of manufacturing a confirmation',async kind=>{
+  const p=mismatch();if(kind==='property')p.data.property.id='other';if(kind==='old-date')p.data.date='2026-11-01';if(kind==='future-date')p.data.date='2026-11-04';if(kind==='invalid-time')p.sync.syncedAt='invalid';if(kind==='future-time')p.sync.syncedAt='2026-11-03T08:40:00Z';if(kind==='negative-age')p.sync.ageMs=-1;if(kind==='expired-age')p.sync.ageMs=900_001;
+  const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.state).toBe('UNAVAILABLE');expect(v.condition.asOf).toBeNull();expect(card(v)).toContain(controlStyles.ringUnknown);
+ });
+ it.each(positions)('%s retains its existing card/property and privacy boundaries through midnight',async role=>{
+  mismatch();const profile=profileFor(role),v=await loadStaffOverview(profile,userFor(role));if(!staffOverviewAccess(profile).condition)expect(v.condition).toMatchObject({state:'RESTRICTED',data:null,asOf:null});
+  expect(JSON.stringify(v)).not.toContain(PRIVATE_MARKER);expect(fetch).not.toHaveBeenCalled();
+ });
+});
