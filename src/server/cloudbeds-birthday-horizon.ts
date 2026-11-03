@@ -1,5 +1,6 @@
 import {birthdayDateWithinStay,type GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 import {dobGuestKey,enrichCloudbedsGuestDobs,type DobDiagnostics,type DobEvidence} from "@/server/cloudbeds-dob";
+import {supportingRefreshFailed} from './supporting-refresh-outcome';
 
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -81,15 +82,15 @@ const dedupe=(items:GuestSignal[])=>{const merged=new Map<string,GuestSignal>();
 
 async function request(params:Record<string,string|number|boolean>){
  const apiKey=(process.env.CLOUDBEDS_API_KEY||"").trim();
- if(!apiKey)throw new Error("CLOUDBEDS_API_KEY is not configured.");
+ if(!apiKey){supportingRefreshFailed();throw new Error("CLOUDBEDS_API_KEY is not configured.");}
  const url=new URL(`${API_BASE}/getReservations`);
  for(const [key,value] of Object.entries(params))url.searchParams.set(key,String(value));
  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12_000);
  try{
   const response=await fetch(url,{cache:"no-store",signal:controller.signal,headers:{accept:"application/json","x-api-key":apiKey,"X-PROPERTY-ID":PROPERTY_ID}});
   if(!response.ok)throw new Error(`Cloudbeds birthday horizon failed (${response.status}).`);
-  return response.json() as Promise<unknown>;
- }finally{clearTimeout(timer)}
+  const payload=await response.json();if(!payload||payload.success===false)supportingRefreshFailed();return payload;
+ }catch(error){supportingRefreshFailed();throw error;}finally{clearTimeout(timer)}
 }
 
 async function requestAll(params:Record<string,string|number|boolean>){
