@@ -2,18 +2,26 @@ import {getSharedDocument,saveSharedDocument} from './house-store';
 import {tryAcquireSharedRefreshLease,releaseSharedRefreshLease} from './shared-refresh-lease';
 import {LIVE_REFRESH_MS,type LiveSource} from './live-source-policy';
 
-export type RefreshAttempt={interval:number;startedAt:string;completedAt:string|null;status:'RUNNING'|'CONFIRMED'|'PARTIAL'|'FAILED';phases:Array<{name:string;ok:boolean}>};
+export const LIVE_CRITERIA_VERSION=2;
+export type RefreshPhase={name:string;ok:boolean;coverage?:'PARTIAL'|'PROVISIONAL';date?:string};
+export type RefreshAttempt={criteriaVersion?:number;sourceDate?:string;interval:number;startedAt:string;completedAt:string|null;status:'RUNNING'|'CONFIRMED'|'PARTIAL'|'FAILED';phases:RefreshPhase[]};
 type Cadence={attempts:RefreshAttempt[]};
-const scopeFor=(property:string,source:LiveSource)=>`live-refresh-cadence:${property}:${source}`;
+// Keep previous criteria markers intact; neither reinterpret nor migrate them.
+const scopeFor=(property:string,source:LiveSource)=>`live-refresh-cadence-v2:${property}:${source}`;
 const attempts=(value:unknown):RefreshAttempt[]=>Array.isArray((value as Cadence|null)?.attempts)?(value as Cadence).attempts.filter(a=>Number.isSafeInteger(a.interval)).slice(0,2):[];
 export async function liveRefreshStatus(property:string,source:LiveSource){
  const document=await getSharedDocument(scopeFor(property,source));
  return{source,attempts:attempts(document?.state)};
 }
+export function liveCadenceReady(sources:Array<{attempts:RefreshAttempt[]}>,date:string){
+ if(sources.length!==2||sources.some(s=>s.attempts.length!==2))return false;
+ if(sources[0].attempts.some((a,i)=>a.interval!==sources[1].attempts[i].interval))return false;
+ return sources.every(s=>s.attempts[0].interval===s.attempts[1].interval+1&&s.attempts.every(a=>a.criteriaVersion===LIVE_CRITERIA_VERSION&&a.sourceDate===date&&a.status==='CONFIRMED'&&a.phases.some(p=>p.name==='saved-core-evidence'&&p.ok&&p.date===date)&&Number.isFinite(Date.parse(a.startedAt))&&Number.isFinite(Date.parse(a.completedAt||''))&&Date.parse(a.completedAt!)>=Date.parse(a.startedAt)&&Date.parse(a.completedAt!)<=Date.now())&&Date.now()-Date.parse(s.attempts[0].completedAt!)<LIVE_REFRESH_MS);
+}
 /** Wall-clock slots prevent jitter from drifting the schedule. The independent
  * active lease is released after completion; a claimed failed slot cannot storm
  * providers, but it never consumes the following scheduled slot. */
-export async function runLiveRefreshInterval(property:string,source:LiveSource,run:()=>Promise<Array<{name:string;ok:boolean}>>){
+export async function runLiveRefreshInterval(property:string,source:LiveSource,run:()=>Promise<RefreshPhase[]>){
  const interval=Math.floor(Date.now()/LIVE_REFRESH_MS),nextAllowedAt=new Date((interval+1)*LIVE_REFRESH_MS).toISOString(),scope=scopeFor(property,source);
  let document=await getSharedDocument(scope),history=attempts(document?.state);
  const notDue=()=>({propertyId:property,source,status:'NOT_DUE' as const,nextAllowedAt,phases:[],previousStatus:history[0]?.status});
@@ -25,10 +33,10 @@ export async function runLiveRefreshInterval(property:string,source:LiveSource,r
  try{
   document=await getSharedDocument(scope);history=attempts(document?.state);
   if(history[0]?.interval>=interval)return notDue();
-  const attempt:RefreshAttempt={interval,startedAt:new Date().toISOString(),completedAt:null,status:'RUNNING',phases:[]};
+  const attempt:RefreshAttempt={criteriaVersion:LIVE_CRITERIA_VERSION,interval,startedAt:new Date().toISOString(),completedAt:null,status:'RUNNING',phases:[]};
   const claimed=await saveSharedDocument(scope,{attempts:[attempt,...history].slice(0,2)},document?.revision??0,'SYSTEM · live refresh interval');
   if(!claimed.ok)return{propertyId:property,source,status:'RUNNING' as const,nextAllowedAt,phases:[]};
-  try{attempt.phases=await run();attempt.status=attempt.phases.length>0&&attempt.phases.every(p=>p.ok)?'CONFIRMED':'PARTIAL';}
+  try{attempt.phases=await run();attempt.sourceDate=attempt.phases.find(p=>p.name==='saved-core-evidence'&&p.ok)?.date;attempt.status=attempt.phases.length>0&&attempt.phases.every(p=>p.ok)?'CONFIRMED':'FAILED';}
   catch{attempt.status='FAILED';}
   attempt.completedAt=new Date().toISOString();
   const saved=await saveSharedDocument(scope,{attempts:[attempt,...history].slice(0,2)},claimed.document.revision,'SYSTEM · live refresh completion');

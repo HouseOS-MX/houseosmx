@@ -1,6 +1,7 @@
 import {dobGuestKey,enrichCloudbedsGuestDobs,type DobDiagnostics,type DobEvidence} from "@/server/cloudbeds-dob";
 import type {GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 import {isCurrentDobGuest,reconcileCurrentDobProfiles} from "@/server/cloudbeds-dob-population";
+import {supportingRefreshFailed} from './supporting-refresh-outcome';
 
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -29,7 +30,7 @@ function listRows(payload:unknown):Row[]{
 }
 
 async function request(endpoint:string,params:Record<string,string|number|boolean>){
- const apiKey=(process.env.CLOUDBEDS_API_KEY||"").trim();if(!apiKey)throw new Error("CLOUDBEDS_API_KEY is not configured.");
+ const apiKey=(process.env.CLOUDBEDS_API_KEY||"").trim();if(!apiKey){supportingRefreshFailed();throw new Error("CLOUDBEDS_API_KEY is not configured.");}
  const url=new URL(`${API_BASE}/${endpoint}`);for(const [key,value] of Object.entries(params))url.searchParams.set(key,String(value));
  let lastStatus=0;
  for(let attempt=1;attempt<=3;attempt++){
@@ -37,9 +38,10 @@ async function request(endpoint:string,params:Record<string,string|number|boolea
   try{
    const response=await fetch(url,{cache:"no-store",signal:controller.signal,headers:{accept:"application/json","x-api-key":apiKey,"X-PROPERTY-ID":PROPERTY_ID}});lastStatus=response.status;
    const text=await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{payload=null}
-   if(response.ok)return payload;
+   if(response.ok){if(!payload||(typeof payload==='object'&&(payload as Row).success===false))supportingRefreshFailed();return payload;}
    if((response.status===429||response.status>=500)&&attempt<3){await new Promise(resolve=>setTimeout(resolve,250*attempt));continue}
-   throw new Error(`Cloudbeds ${endpoint} failed (${response.status}).`);
+   supportingRefreshFailed();throw new Error(`Cloudbeds ${endpoint} failed (${response.status}).`);
+  }catch(error){supportingRefreshFailed();throw error;
   }finally{clearTimeout(timer)}
  }
  throw new Error(`Cloudbeds ${endpoint} failed (${lastStatus||"unknown"}).`);
@@ -118,7 +120,7 @@ async function currentReservationRoster(statusRows:GuestSignal[]){
   const count=Number(reservation.numberOfGuests??reservation.guestCount??Number(reservation.adults??0)+Number(reservation.children??0));
   const filtered=statusRows.filter(guest=>guest.reservationID===id);
   if(reconcileCurrentDobProfiles([...filtered,...listed]).length<count){
-   try{const payload=rec(await request('getReservation',{propertyID:PROPERTY_ID,reservationID:id,includeGuestRequirements:false})),detail=rec(payload?.data);if(payload?.success!==false&&detail)listed=reservationGuestSignals({...reservation,...detail,reservationID:id});}catch{}
+   try{const payload=rec(await request('getReservation',{propertyID:PROPERTY_ID,reservationID:id,includeGuestRequirements:false})),detail=rec(payload?.data);if(payload?.success!==false&&detail)listed=reservationGuestSignals({...reservation,...detail,reservationID:id});else supportingRefreshFailed();}catch{supportingRefreshFailed();}
   }
   results[index]=[...filtered,...listed];
  }}));
@@ -130,11 +132,11 @@ export async function getCloudbedsInHouseGuestRoster(fallbackGuests:GuestSignal[
  let source:InHouseGuestRosterDiagnostics["source"]="canonical-fallback",roster:GuestSignal[]=[];
  try{
   const rows=await requestAllGuests({propertyIDs:PROPERTY_ID,status:"in_house"});if(rows.length){source="getGuestsByFilter";roster=rows.map(rowSignal)}
- }catch{}
+ }catch{supportingRefreshFailed();}
  if(!roster.length)roster=fallback;
  let identitySource:InHouseGuestRosterDiagnostics['identitySource']='STATUS_FILTER';
  if(expectedGuests!==undefined&&reconcileCurrentDobProfiles(roster).length!==expectedGuests){
-  try{const reconciled=await currentReservationRoster(roster);if(reconciled.length){roster=reconciled;identitySource='CURRENT_RESERVATION_GUEST_LISTS';}}catch{}
+  try{const reconciled=await currentReservationRoster(roster);if(reconciled.length){roster=reconciled;identitySource='CURRENT_RESERVATION_GUEST_LISTS';}}catch{supportingRefreshFailed();}
  }
  const observed=mergeWithFallback(roster,fallback);
  roster=reconcileCurrentDobProfiles(observed);
@@ -144,7 +146,7 @@ export async function getCloudbedsInHouseGuestRoster(fallbackGuests:GuestSignal[
  const departedGuestKeys=[...new Set([...fallbackGuests,...observed].filter(guest=>["checked_out","checkedout"].includes(guest.status.trim().toLowerCase().replaceAll("-","_").replaceAll(" ","_"))).map(dobGuestKey))].filter(key=>!activeKeys.has(key));
  const fallbackEvidence=Object.fromEntries(roster.map(guest=>[dobGuestKey(guest),guest.birthDate?"DOB_PRESENT":"UNCONFIRMED"] satisfies [string,DobEvidence]));
  const fallbackDiagnostics:DobDiagnostics={candidates:0,profileLookups:0,profileSuccesses:0,datesFound:0,lookupFailures:roster.filter(guest=>!guest.birthDate).length,sourceObserved:roster.some(guest=>Boolean(guest.birthDate)),unresolved:roster.filter(guest=>!guest.birthDate).length,complete:roster.every(guest=>Boolean(guest.birthDate))};
- const dob=await enrichCloudbedsGuestDobs(roster).catch(()=>({guests:roster,diagnostics:fallbackDiagnostics,evidence:fallbackEvidence}));
+ const dob=await enrichCloudbedsGuestDobs(roster).catch(()=>{supportingRefreshFailed();return{guests:roster,diagnostics:fallbackDiagnostics,evidence:fallbackEvidence};});
  const populationComplete=(source==="getGuestsByFilter"||identitySource==='CURRENT_RESERVATION_GUEST_LISTS')&&(expectedGuests===undefined||dob.guests.length===expectedGuests)&&dob.guests.every(guest=>guest.guestName!=='Guest'&&Boolean(guest.guestID));
  return{guests:dob.guests,evidence:dob.evidence,populationComplete,departedGuestKeys,diagnostics:{source,identitySource,rosterRows:roster.length,fallbackRows:fallback.length,mergedRows:dob.guests.length,dob:dob.diagnostics}};
 }

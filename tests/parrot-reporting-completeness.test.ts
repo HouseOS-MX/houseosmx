@@ -8,6 +8,7 @@ vi.mock('@/server/parrot-today-fast',()=>({getFastParrotTodaySnapshot:vi.fn(asyn
 vi.mock('@/server/shared-refresh-lease',()=>({tryAcquireSharedRefreshLease:vi.fn(async()=>({acquired:true})),releaseSharedRefreshLease:vi.fn(async()=>{}),waitForSharedSnapshot:vi.fn()}));
 import {getArchivedParrotDays} from '@/server/parrot-history-read';
 import {getFastParrotWeekSnapshot} from '@/server/parrot-week-fast';
+import {saveSharedDocument} from '@/server/house-store';
 let data:ReturnType<typeof barReportingFixture>;
 let calls:URL[];
 beforeEach(()=>{
@@ -46,6 +47,16 @@ it('keeps a complete retained Sep 19-equivalent snapshot provisional until archi
  expect(result.days[0]).toMatchObject({status:'INCOMPLETE',sourceState:'PROVISIONAL',revenue:600,orders:6,itemsSold:10});
  expect(result.summary).toMatchObject({revenue:660,closedRevenue:null,closedDaysAvailable:0});
  expect(result.warning).toContain('await closed-day archive');
+});
+it('records successful execution separately from a genuinely provisional prior-day archive',async()=>{
+ data.syncs=data.syncs.filter(s=>s.sync_date!=='2026-09-07');state.docs.set('parrot-sales-2026-09-07',{state:{ok:true,source:'parrot',date:'2026-09-07',asOf:'2026-09-08T05:55:00Z',freshness:'LIVE',summary:{revenue:600,grossSales:700,discounts:100,finishedOrders:6,itemsSold:10,averageOrder:100},coverage:{ordersFetched:6,itemsFetched:10,truncated:false,rateLimitRemaining:9}}});
+ const result=await getFastParrotWeekSnapshot({requireRefreshOutcome:true});expect(result.refreshSucceeded).toBe(true);expect(result.freshness).toBe('PARTIAL');expect(result.days[0]).toMatchObject({sourceState:'PROVISIONAL',status:'INCOMPLETE'});expect(result.summary.closedRevenue).toBeNull();
+});
+it('does not mask an archive-read error as successful partial coverage',async()=>{
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json({message:'synthetic unavailable'},{status:503})));const result=await getFastParrotWeekSnapshot({requireRefreshOutcome:true});expect(result.refreshSucceeded).toBe(false);expect(result.warning).toContain('archive read failed');
+});
+it('does not certify weekly persistence after a rejected CAS',async()=>{
+ vi.mocked(saveSharedDocument).mockResolvedValueOnce({ok:false} as any);const result=await getFastParrotWeekSnapshot({requireRefreshOutcome:true});expect(result.refreshSucceeded).toBe(false);
 });
 // Intentional full-volume reconciliation coverage can exceed the global 5s budget under CI runner load.
 // This integration-style allowance is scoped to the test and does not relax runtime or product behavior.

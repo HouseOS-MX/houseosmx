@@ -1,11 +1,11 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-const f=vi.hoisted(()=>({reads:0,writes:0,docs:new Map<string,any>(),pms:vi.fn(),guests:vi.fn(),nationality:vi.fn(),queue:vi.fn(),turnover:vi.fn(),dob:vi.fn(),party:vi.fn(),birthday:vi.fn(),capacity:vi.fn(),items:vi.fn(),sales:vi.fn(),drinks:vi.fn(),inventory:vi.fn(),week:vi.fn()}));
-vi.mock('@/server/house-store',()=>({getSharedDocument:async(scope:string)=>{f.reads++;return structuredClone(f.docs.get(scope)??null);},saveSharedDocument:async(scope:string,state:unknown,revision:number)=>{f.writes++;if((f.docs.get(scope)?.revision??0)!==revision)return{ok:false,current:f.docs.get(scope)};const document={scope,state:structuredClone(state),revision:revision+1};f.docs.set(scope,document);return{ok:true,document}}}));
-vi.mock('@/server/backend-revision-bus',()=>({privateRevisionReadiness:async()=>true}));
+const f=vi.hoisted(()=>({reads:0,writes:0,docs:new Map<string,any>(),denyCompletion:false,bridge:vi.fn(),pms:vi.fn(),guests:vi.fn(),nationality:vi.fn(),queue:vi.fn(),turnover:vi.fn(),dob:vi.fn(),party:vi.fn(),birthday:vi.fn(),capacity:vi.fn(),items:vi.fn(),sales:vi.fn(),drinks:vi.fn(),inventory:vi.fn(),week:vi.fn()}));
+vi.mock('@/server/house-store',()=>({getSharedDocument:async(scope:string)=>{f.reads++;return structuredClone(f.docs.get(scope)??null);},saveSharedDocument:async(scope:string,state:unknown,revision:number)=>{f.writes++;if(f.denyCompletion&&(state as any)?.attempts?.[0]?.status==='CONFIRMED')return{ok:false};if((f.docs.get(scope)?.revision??0)!==revision)return{ok:false,current:f.docs.get(scope)};const document={scope,state:structuredClone(state),revision:revision+1};f.docs.set(scope,document);return{ok:true,document}}}));
+vi.mock('@/server/backend-revision-bus',()=>({privateRevisionReadiness:f.bridge}));
 vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsToday:f.pms,getCanonicalCloudbedsGuests:f.guests,getCanonicalCloudbedsNationalities:f.nationality}));
 vi.mock('@/server/cloudbeds-operations',()=>({getCloudbedsOperationsQueue:f.queue}));
 vi.mock('@/server/turnover-source-refresh',()=>({refreshTurnoverSource:f.turnover}));
-vi.mock('@/server/cloudbeds-dob-snapshot',()=>({getCloudbedsDobSnapshot:f.dob}));
+vi.mock('@/server/cloudbeds-dob-snapshot',()=>({getCloudbedsDobSnapshot:f.dob,DOB_REFRESH_MS:600000}));
 vi.mock('@/server/cloudbeds-travel-party',()=>({getCloudbedsTravelPartySummary:f.party,getBirthdayPartyContexts:f.birthday}));
 vi.mock('@/server/cloudbeds-capacity',()=>({getCloudbedsCapacitySnapshot:f.capacity}));
 vi.mock('@/server/parrot-report-items',async original=>({...await original<typeof import('@/server/parrot-report-items')>(),getParrotSoldItemsReport:f.items}));
@@ -18,12 +18,15 @@ import {refreshLiveSource,LIVE_PROPERTY} from '@/server/live-source-refresh';
 import {liveSourceRefreshAllowed} from '@/server/live-source-policy';
 import {GET} from '@/app/api/system/live-source-refresh/route';
 import {liveRefreshStatus} from '@/server/live-refresh-cadence';
+import {liveCadenceReady} from '@/server/live-refresh-cadence';
+import {isAllowedSharedScope} from '@/server/shared-state-policy';
+import {writeFileSync} from 'node:fs';
 import {normalizeParrotSoldItems} from '@/server/parrot-report-items';
 import {normalizeParrotSnapshot} from '@/server/parrot';
 import {normalizeParrotDrinkGame} from '@/server/parrot-drink-game';
 const emptyParrot=()=>({date:new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),asOf:new Date().toISOString(),orders:[],items:[],truncated:false,rateLimitRemaining:null});
-beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-04T05:59:00Z'));f.docs.clear();f.reads=0;f.writes=0;vi.clearAllMocks();
-f.pms.mockResolvedValue({sync:{freshness:'LIVE'},data:{date:'2026-11-03',counts:{inHouseGuests:1}}});f.guests.mockResolvedValue({sync:{freshness:'LIVE'},data:{date:'2026-11-03',birthdayHorizonEnd:'2026-11-06',guests:[]}});f.queue.mockResolvedValue({date:'2026-11-03'});f.turnover.mockResolvedValue({});f.party.mockResolvedValue({});f.birthday.mockResolvedValue({});f.nationality.mockResolvedValue({sync:{freshness:'LIVE'}});f.capacity.mockResolvedValue({freshness:'LIVE'});f.dob.mockResolvedValue({status:'COMPLETE',birthdays:{upcomingBirthdays:[]}});f.items.mockImplementation(async()=>normalizeParrotSoldItems(emptyParrot()));f.sales.mockImplementation(async()=>normalizeParrotSnapshot(emptyParrot()));f.drinks.mockImplementation(async()=>normalizeParrotDrinkGame(emptyParrot()));f.inventory.mockResolvedValue({freshness:'LIVE'});f.week.mockResolvedValue({freshness:'LIVE'});});
+beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-04T05:59:00Z'));f.docs.clear();f.reads=0;f.writes=0;f.denyCompletion=false;vi.clearAllMocks();f.bridge.mockResolvedValue(true);
+f.pms.mockImplementation(async()=>({sync:{freshness:'LIVE',ageMs:0},data:{date:emptyParrot().date,counts:{inHouseGuests:1}}}));f.guests.mockImplementation(async()=>({sync:{freshness:'LIVE',ageMs:0},data:{date:emptyParrot().date,birthdayHorizonEnd:'2026-11-06',guests:[]}}));f.queue.mockResolvedValue({date:'2026-11-03'});f.turnover.mockResolvedValue({});f.party.mockResolvedValue({});f.birthday.mockResolvedValue({});f.nationality.mockResolvedValue({sync:{freshness:'LIVE'}});f.capacity.mockResolvedValue({freshness:'LIVE'});f.dob.mockImplementation(async(input:any)=>({status:'COMPLETE',refreshSucceeded:true,date:input.date,horizonEnd:input.horizonEnd,lastAttemptAt:new Date().toISOString(),birthdays:{upcomingBirthdays:[]}}));f.items.mockImplementation(async()=>normalizeParrotSoldItems(emptyParrot()));f.sales.mockImplementation(async()=>normalizeParrotSnapshot(emptyParrot()));f.drinks.mockImplementation(async()=>normalizeParrotDrinkGame(emptyParrot()));f.inventory.mockResolvedValue({freshness:'LIVE'});f.week.mockImplementation(async()=>({freshness:'LIVE',refreshSucceeded:true,asOf:new Date().toISOString(),days:[{date:emptyParrot().date,status:'LIVE'}]}));});
 afterEach(()=>{vi.useRealTimers();vi.unstubAllEnvs()});
 it('coalesces repeated jobs separately by property/source and releases capability after completion',async()=>{
  const run=vi.fn(async()=>{expect(liveSourceRefreshAllowed('CLOUDBEDS')).toBe(true);return[{name:'synthetic',ok:true}]});
@@ -32,13 +35,13 @@ it('coalesces repeated jobs separately by property/source and releases capabilit
  vi.setSystemTime(new Date(Date.now()+300000));expect((await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS',run)).status).toBe('CONFIRMED');expect(run).toHaveBeenCalledTimes(2);
 });
 it('uses one saved PMS queue/date before turnover backing and retains the DOB producer',async()=>{
- const r=await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS');expect(r.status).toBe('CONFIRMED');expect(f.pms).toHaveBeenCalledWith(true);expect(f.turnover).toHaveBeenCalledWith({date:'2026-11-03'});expect(f.dob).toHaveBeenCalledWith(expect.objectContaining({date:'2026-11-03',expectedGuests:1}));
+ const r=await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS');expect(r.status).toBe('CONFIRMED');expect(f.pms).toHaveBeenCalledWith(true);expect(f.turnover).toHaveBeenCalledWith({date:'2026-11-03'});expect(f.dob).toHaveBeenCalledWith(expect.objectContaining({date:'2026-11-03',expectedGuests:1}),false,{requireRefreshOutcome:true});
 });
 it('rolls current-day Parrot forward at CDMX midnight and never requests historical provider days',async()=>{
- await refreshLiveSource(LIVE_PROPERTY,'PARROT');expect(f.items).toHaveBeenLastCalledWith('2026-11-03',{refresh:true});vi.setSystemTime(new Date('2026-11-04T06:04:00Z'));await refreshLiveSource(LIVE_PROPERTY,'PARROT');expect(f.items).toHaveBeenLastCalledWith('2026-11-04',{refresh:true});
+ await refreshLiveSource(LIVE_PROPERTY,'PARROT');expect(f.items).toHaveBeenCalledWith('2026-11-03',{refresh:true});vi.setSystemTime(new Date('2026-11-04T06:04:00Z'));await refreshLiveSource(LIVE_PROPERTY,'PARROT');expect(f.items).toHaveBeenCalledWith('2026-11-04',{refresh:true});
 });
 it('keeps failure cadence bounded and reports partial coverage without false success or secret leakage',async()=>{
- f.pms.mockRejectedValue(Error('secret internal error'));expect((await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS')).status).toBe('FAILED');expect((await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS')).status).toBe('NOT_DUE');expect(f.pms).toHaveBeenCalledOnce();f.items.mockResolvedValue({freshness:'LIVE',coverage:{itemsComplete:false,hourlyComplete:false}});expect((await refreshLiveSource(LIVE_PROPERTY,'PARROT')).status).toBe('PARTIAL');
+ f.pms.mockRejectedValue(Error('secret internal error'));expect((await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS')).status).toBe('FAILED');expect((await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS')).status).toBe('NOT_DUE');expect(f.pms).toHaveBeenCalledOnce();f.items.mockResolvedValue({freshness:'LIVE',coverage:{itemsComplete:false,hourlyComplete:false}});expect((await refreshLiveSource(LIVE_PROPERTY,'PARROT')).status).toBe('FAILED');
 });
 it.each(['preview','development'])('rejects %s scheduler requests before all sources',async value=>{
  vi.stubEnv('VERCEL_ENV',value);vi.stubEnv('CRON_SECRET','synthetic-only');expect((await GET(new Request('https://synthetic.invalid/api/system/live-source-refresh',{headers:{authorization:'Bearer synthetic-only'}}))).status).toBe(404);expect(f.pms).not.toHaveBeenCalled();expect(f.items).not.toHaveBeenCalled();
@@ -49,9 +52,9 @@ it('requires the exact scheduler credential, never a schedule header or query fo
 
 it.each(['pms','guests'] as const)('does not synchronize downstream governed state from stale %s evidence',async source=>{
  if(source==='pms')f.pms.mockResolvedValue({sync:{freshness:'STALE'}});else f.guests.mockResolvedValue({sync:{freshness:'STALE'}});
- expect((await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS')).status).toBe('PARTIAL');if(source==='pms')expect(f.turnover).not.toHaveBeenCalled();expect(f.dob).not.toHaveBeenCalled();
+ expect((await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS')).status).toBe('FAILED');if(source==='pms')expect(f.turnover).not.toHaveBeenCalled();expect(f.dob).not.toHaveBeenCalled();
 });
-it('does not combine guest/DOB populations across a midnight source-date mismatch',async()=>{f.guests.mockResolvedValue({sync:{freshness:'LIVE'},data:{date:'2026-11-04'}});expect((await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS')).status).toBe('PARTIAL');expect(f.dob).not.toHaveBeenCalled();expect(f.nationality).not.toHaveBeenCalled()});
+it('does not combine guest/DOB populations across a midnight source-date mismatch',async()=>{f.guests.mockResolvedValue({sync:{freshness:'LIVE'},data:{date:'2026-11-04'}});expect((await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS')).status).toBe('FAILED');expect(f.dob).not.toHaveBeenCalled();expect(f.nationality).not.toHaveBeenCalled()});
 
 it('runs both completed scheduled intervals at 08:00:02 and 08:05:00, not five minutes after a jittered start',async()=>{
  const run=vi.fn(async()=>[{name:'synthetic',ok:true}]);
@@ -90,4 +93,65 @@ it('admits activation only after successful adjacent intervals and rejects stale
  const status=await GET(request());expect(status.status).toBe(200);expect(await status.json()).toMatchObject({ok:true,cadenceReady:true,savedEvidenceReady:true,privateNotificationsReady:true});
  f.pms.mockResolvedValue({sync:{freshness:'LIVE',ageMs:300001},data:{date:'2026-11-03'}});expect((await GET(request())).status).toBe(503);
 });
+
+const statusRequest=()=>new Request('https://synthetic.invalid/api/system/live-source-refresh?status=1',{headers:{authorization:'Bearer synthetic-only'}});
+async function twoNewIntervals(){for(const at of ['14:00:02','14:05:00']){vi.setSystemTime(new Date('2026-11-03T'+at+'Z'));for(const source of ['CLOUDBEDS','PARROT'] as const)expect((await refreshLiveSource(LIVE_PROPERTY,source)).status).toBe('CONFIRMED');}}
+it('confirms execution with the observed 93/89 roster and provisional prior day, preserving their original truth',async()=>{
+ vi.stubEnv('VERCEL_ENV','production');vi.stubEnv('CRON_SECRET','synthetic-only');
+ const dob={status:'PARTIAL',refreshSucceeded:true,date:'2026-11-03',horizonEnd:'2026-11-06',lastAttemptAt:'2026-11-03T14:00:02Z',roster:{quality:{observedPopulation:93,expectedPopulation:89,populationComplete:false},confirmedAt:'2026-11-03T13:55:00Z'},birthdays:{upcomingBirthdays:[],confirmedAt:'2026-11-03T13:55:00Z'}};
+ f.dob.mockResolvedValue(dob);const original=structuredClone(dob);
+ f.week.mockImplementation(async()=>({freshness:'PARTIAL',refreshSucceeded:true,asOf:new Date().toISOString(),days:[{date:'2026-11-02',status:'INCOMPLETE',sourceState:'PROVISIONAL'},{date:'2026-11-03',status:'LIVE'}]}));
+ await twoNewIntervals();const response=await GET(statusRequest());expect(response.status).toBe(200);const body=await response.json();expect(body).toMatchObject({cadenceReady:true,savedEvidenceReady:true,parrotReadersReady:true,privateNotificationsReady:true});
+ if(process.env.ACTIVATION_CRITERIA_EVIDENCE)writeFileSync(process.env.ACTIVATION_CRITERIA_EVIDENCE,JSON.stringify({isolated:true,actualRouteResponse:body,retainedDob:dob,weeklyCoverage:'2026-11-02 PROVISIONAL; no archive supplied',privateDelivery:'Fixture join only; real cross-instance delivery NOT TESTED'},null,2));
+ expect(dob).toEqual(original);expect(f.dob).toHaveBeenCalledTimes(2);expect(f.week).toHaveBeenCalledTimes(2);
+ const history=await liveRefreshStatus(LIVE_PROPERTY,'CLOUDBEDS');expect(history.attempts.every(a=>a.criteriaVersion===2)).toBe(true);expect(history.attempts[0].phases).toContainEqual({name:'dob-birthday',ok:true,coverage:'PARTIAL'});
+});
+it.each(['pms','guests'] as const)('blocks missing, stale, expired and wrong-date mandatory %s evidence',async source=>{
+ for(const value of [{sync:{freshness:'STALE',ageMs:0},data:{date:'2026-11-03'}},{sync:{freshness:'LIVE',ageMs:300001},data:{date:'2026-11-03'}},{sync:{freshness:'LIVE',ageMs:-1},data:{date:'2026-11-03'}},{sync:{freshness:'LIVE',ageMs:0},data:{date:'2026-11-02'}}]){
+  f.docs.clear();vi.setSystemTime(new Date('2026-11-03T14:00:02Z'));f[source].mockResolvedValue(value);expect((await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS')).status).toBe('FAILED');
+ }
+});
+it('blocks a provider return whose saved PMS readback is unavailable',async()=>{
+ vi.setSystemTime(new Date('2026-11-03T14:00:02Z'));f.pms.mockResolvedValueOnce({sync:{freshness:'LIVE',ageMs:0},data:{date:'2026-11-03',counts:{inHouseGuests:89}}}).mockRejectedValue(Error('durable read unavailable'));
+ const result=await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS');expect(result.status).toBe('FAILED');expect(result.phases).toContainEqual({name:'saved-core-evidence',ok:false,date:'2026-11-03'});
+});
+it.each(['dob','week'] as const)('does not turn a retained PARTIAL %s refresh failure into a coverage warning',async source=>{
+ vi.setSystemTime(new Date('2026-11-03T14:00:02Z'));
+ if(source==='dob')f.dob.mockResolvedValue({status:'PARTIAL',refreshSucceeded:false,date:'2026-11-03',horizonEnd:'2026-11-06',lastAttemptAt:new Date().toISOString(),birthdays:{upcomingBirthdays:[]}});
+ else f.week.mockResolvedValue({freshness:'PARTIAL',refreshSucceeded:false,asOf:new Date().toISOString(),days:[{date:'2026-11-03',status:'LIVE'}]});
+ const result=await refreshLiveSource(LIVE_PROPERTY,source==='dob'?'CLOUDBEDS':'PARROT');expect(result.status).toBe('FAILED');const phase=result.phases.find(p=>p.name===(source==='dob'?'dob-birthday':'archive-first-week'));expect(phase?.ok).toBe(false);expect(phase).not.toHaveProperty('coverage');
+});
+it.each(['dob','week'] as const)('keeps thrown supporting %s errors blocking and sanitized',async source=>{
+ vi.setSystemTime(new Date('2026-11-03T14:00:02Z'));f[source].mockRejectedValue(Error('private authentication/storage failure'));
+ const result=await refreshLiveSource(LIVE_PROPERTY,source==='dob'?'CLOUDBEDS':'PARROT');expect(result.status).toBe('FAILED');expect(JSON.stringify(result)).not.toContain('private authentication');
+});
+it('rejects unproven legacy supporting outcomes, expired DOB and stale weekly evidence',async()=>{
+ vi.setSystemTime(new Date('2026-11-03T14:00:02Z'));
+ for(const patch of [{refreshSucceeded:undefined},{lastAttemptAt:'2026-11-03T13:49:59Z'},{lastAttemptAt:'2026-11-03T13:50:02Z'},{lastAttemptAt:'2026-11-03T14:01:00Z'}]){f.docs.clear();f.dob.mockResolvedValue({status:'PARTIAL',refreshSucceeded:true,date:'2026-11-03',horizonEnd:'2026-11-06',lastAttemptAt:new Date().toISOString(),birthdays:{upcomingBirthdays:[]},...patch});expect((await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS')).status).toBe('FAILED');}
+ f.docs.clear();f.week.mockResolvedValue({refreshSucceeded:true,freshness:'STALE',asOf:'2026-11-03T13:54:59Z',days:[{date:'2026-11-03',status:'LIVE'}]});expect((await refreshLiveSource(LIVE_PROPERTY,'PARROT')).status).toBe('FAILED');
+});
+it('rejects incoherent current-day Parrot readers during producer completion',async()=>{
+ vi.setSystemTime(new Date('2026-11-03T14:00:02Z'));f.drinks.mockImplementation(async()=>({...normalizeParrotDrinkGame(emptyParrot()),summary:{drinks:999,excludedItems:0,drinkOrders:1}}));expect((await refreshLiveSource(LIVE_PROPERTY,'PARROT')).status).toBe('FAILED');
+});
+it('does not certify an interval whose completion CAS failed',async()=>{
+ vi.setSystemTime(new Date('2026-11-03T14:00:02Z'));f.denyCompletion=true;await expect(refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS')).rejects.toThrow('completion conflicted');expect((await liveRefreshStatus(LIVE_PROPERTY,'CLOUDBEDS')).attempts[0].status).toBe('RUNNING');
+});
+it('requires two new markers and never relabels the old interval as confirmed',async()=>{
+ vi.setSystemTime(new Date('2026-11-03T14:00:02Z'));const old={interval:Math.floor(Date.now()/300000)-1,startedAt:'2026-11-03T13:55:00Z',completedAt:'2026-11-03T13:55:20Z',status:'PARTIAL',phases:[{name:'dob-birthday',ok:false}]};
+ for(const source of ['CLOUDBEDS','PARROT'] as const)f.docs.set(`live-refresh-cadence:${LIVE_PROPERTY}:${source}`,{revision:1,state:{attempts:[structuredClone(old)]}});
+ for(const source of ['CLOUDBEDS','PARROT'] as const)await refreshLiveSource(LIVE_PROPERTY,source);
+ let sources=await Promise.all((['CLOUDBEDS','PARROT'] as const).map(s=>liveRefreshStatus(LIVE_PROPERTY,s)));expect(sources[0].attempts).toHaveLength(1);expect(f.docs.get(`live-refresh-cadence:${LIVE_PROPERTY}:CLOUDBEDS`).state.attempts).toEqual([old]);expect(liveCadenceReady(sources,'2026-11-03')).toBe(false);
+ vi.setSystemTime(new Date('2026-11-03T14:05:00Z'));for(const source of ['CLOUDBEDS','PARROT'] as const)await refreshLiveSource(LIVE_PROPERTY,source);
+ sources=await Promise.all((['CLOUDBEDS','PARROT'] as const).map(s=>liveRefreshStatus(LIVE_PROPERTY,s)));expect(liveCadenceReady(sources,'2026-11-03')).toBe(true);for(const source of ['CLOUDBEDS','PARROT'])expect(f.docs.get(`live-refresh-cadence:${LIVE_PROPERTY}:${source}`).state.attempts).toEqual([old]);
+ for(const source of sources)for(const attempt of source.attempts)delete attempt.criteriaVersion;expect(liveCadenceReady(sources,'2026-11-03')).toBe(false);
+});
+it('requires the same adjacent interval pair from both sources and a fresh completion clock',async()=>{
+ await twoNewIntervals();const sources=await Promise.all((['CLOUDBEDS','PARROT'] as const).map(s=>liveRefreshStatus(LIVE_PROPERTY,s)));expect(liveCadenceReady(sources,'2026-11-03')).toBe(true);
+ const mixed=structuredClone(sources);mixed[1].attempts.forEach(a=>a.interval++);expect(liveCadenceReady(mixed,'2026-11-03')).toBe(false);
+ expect(liveCadenceReady(sources,'2026-11-04')).toBe(false);vi.setSystemTime(new Date('2026-11-03T14:10:01Z'));expect(liveCadenceReady(sources,'2026-11-03')).toBe(false);
+});
+it('keeps private join failure as an activation blocker after new intervals',async()=>{
+ vi.stubEnv('VERCEL_ENV','production');vi.stubEnv('CRON_SECRET','synthetic-only');await twoNewIntervals();f.bridge.mockResolvedValue(false);const response=await GET(statusRequest());expect(response.status).toBe(503);expect(await response.json()).toMatchObject({cadenceReady:true,privateNotificationsReady:false});
+});
+it('keeps versioned interval markers private to server coordination',()=>{expect(isAllowedSharedScope(`live-refresh-cadence-v2:${LIVE_PROPERTY}:CLOUDBEDS`)).toBe(false);});
 
