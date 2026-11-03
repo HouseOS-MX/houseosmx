@@ -3,6 +3,7 @@ import type {GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 
 const rows=(start:number,count:number)=>Array.from({length:count},(_,offset)=>({guestID:`guest-${start+offset}`,reservationID:`reservation-${start+offset}`,guestFirstName:"Synthetic",guestLastName:String(start+offset),birthDate:"1990-09-20",startDate:"2026-09-18",endDate:"2026-09-22"}));
 
+const reservations=(guests:Record<string,unknown>[])=>guests.map(guest=>({reservationID:guest.reservationID,status:guest.status??'checked_in',numberOfGuests:1,guestList:[guest]}));
 beforeEach(()=>{vi.resetModules();vi.unstubAllGlobals();vi.stubEnv("CLOUDBEDS_API_KEY","synthetic");});
 
 describe("Cloudbeds in-house DOB source population",()=>{
@@ -27,20 +28,20 @@ describe("Cloudbeds in-house DOB source population",()=>{
  });
  it("honors explicit checkout state in provider rows and preserves duplicate DOB evidence",async()=>{
   const active=rows(0,1)[0],extension={...active,reservationID:"extension",birthDate:null,startDate:"2026-09-20",endDate:"2026-09-25"};
-  vi.stubGlobal("fetch",vi.fn(async()=>Response.json({data:[extension,active,{...rows(1,1)[0],status:"checked_out"}]})));
+  vi.stubGlobal("fetch",vi.fn(async()=>Response.json({data:reservations([extension,active,{...rows(1,1)[0],status:"checked_out"}])})));
   const {getCloudbedsInHouseGuestRoster}=await import("@/server/cloudbeds-inhouse-guest-roster");
   const result=await getCloudbedsInHouseGuestRoster([],"2026-09-20",1);
   expect(result.guests).toMatchObject([{reservationID:"extension",birthDate:"1990-09-20"}]);expect(result.populationComplete).toBe(true);expect(result.evidence["g:guest-0"]).toBe("DOB_PRESENT");expect(result.departedGuestKeys).toEqual(["g:guest-1"]);
  });
  it("marks a 33-row response partial against an expected population of 110",async()=>{
-  vi.stubGlobal("fetch",vi.fn(async()=>Response.json({data:rows(0,33)})));
+  vi.stubGlobal("fetch",vi.fn(async()=>Response.json({data:reservations(rows(0,33))})));
   const {getCloudbedsInHouseGuestRoster}=await import("@/server/cloudbeds-inhouse-guest-roster");const result=await getCloudbedsInHouseGuestRoster([],"2026-09-20",110);
   expect(result.guests).toHaveLength(33);expect(result.populationComplete).toBe(false);
  });
 
- it("accepts the documented full 110-person list without sending unsupported guest-filter pagination",async()=>{
-  const fetch=vi.fn(async(input:string|URL|Request)=>{const query=new URL(String(input)).searchParams;expect(query.has('pageNumber')).toBe(false);expect(query.has('pageSize')).toBe(false);return Response.json({data:rows(0,110)});});vi.stubGlobal("fetch",fetch);
+ it("collects 110 reservations across two bounded pages without guest search",async()=>{
+  const fetch=vi.fn(async(input:string|URL|Request)=>{const query=new URL(String(input)).searchParams;expect(new URL(String(input)).pathname).toContain('getReservations');expect(query.get('pageSize')).toBe('100');return Response.json({data:reservations(query.get('pageNumber')==='1'?rows(0,100):rows(100,10))});});vi.stubGlobal("fetch",fetch);
   const {getCloudbedsInHouseGuestRoster}=await import("@/server/cloudbeds-inhouse-guest-roster");const result=await getCloudbedsInHouseGuestRoster([],"2026-09-20",110);
-  expect(result.guests).toHaveLength(110);expect(result.populationComplete).toBe(true);expect(fetch).toHaveBeenCalledTimes(1);
+  expect(result.guests).toHaveLength(110);expect(result.populationComplete).toBe(true);expect(fetch).toHaveBeenCalledTimes(2);
  });
 });

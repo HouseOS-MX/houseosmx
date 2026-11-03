@@ -1,3 +1,4 @@
+import {getCloudbedsReservationRoster,reservationGuestRows} from './cloudbeds-reservation-roster';
 import {cloudbedsOperationalRequest} from './cloudbeds-operational-request';
 import {dobGuestKey,enrichCloudbedsGuestDobs,type DobDiagnostics,type DobEvidence} from "@/server/cloudbeds-dob";
 import type {GuestSignal} from "@/server/cloudbeds-guest-intelligence";
@@ -9,7 +10,7 @@ const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 
 type Row=Record<string,unknown>;
 export type InHouseGuestRosterDiagnostics={
- source:"getGuestsByFilter"|"canonical-fallback";
+ source:"getReservations"|"canonical-fallback";
  rosterRows:number;
  fallbackRows:number;
  mergedRows:number;
@@ -41,7 +42,6 @@ function guestFilterRows(payload:unknown){
  if(more||Number.isFinite(total)&&total>rows.length){supportingInvalidResponse('getGuestsByFilter',payload);supportingRefreshFailed();throw new Error('Guest filter response is incomplete; no undocumented pagination request was made.');}
  return rows;
 }
-async function requestAllGuests(params:Record<string,string|number|boolean>){return guestFilterRows(await request('getGuestsByFilter',params));}
 
 function guestName(row:Row){
  const first=str(row,["guestFirstName","firstName","first_name"]),last=str(row,["guestLastName","lastName","last_name"]);
@@ -71,68 +71,30 @@ function mergeWithFallback(roster:GuestSignal[],fallback:GuestSignal[]){
  });
 }
 
-function objectRows(value:unknown):Row[]{
- if(Array.isArray(value))return value.map(rec).filter(Boolean) as Row[];
- const row=rec(value);if(!row)return[];
- if(str(row,['guestID','guestId','guestName','guestFirstName']))return[row];
- return Object.values(row).map(rec).filter(Boolean) as Row[];
-}
-
-/** Cloudbeds guestList is also an object keyed by guest ID. Never substitute
- * the reservation's primary guest name for an unnamed companion. */
+/** Retain the existing named-companion projection for callers and audit tests. */
 export function reservationGuestSignals(reservation:Row):GuestSignal[]{
- const reservationID=str(reservation,['reservationID','reservationId']);
- if(!reservationID||!isCurrentDobGuest({status:str(reservation,['status','reservationStatus'])??'unknown'}))return[];
- const rows=objectRows(reservation.guestList).length?objectRows(reservation.guestList):objectRows(reservation.guests);
- return rows.map(row=>rowSignal({...row,reservationID,status:str(row,['status','guestStatus'])??'checked_in',startDate:str(row,['startDate','checkIn'])??str(reservation,['startDate','checkIn']),endDate:str(row,['endDate','checkOut'])??str(reservation,['endDate','checkOut'])})).filter(guest=>isCurrentDobGuest(guest)&&guest.guestName!=='Guest');
-}
-
-async function currentReservationRoster(statusRows:GuestSignal[]){
- const reservations:Row[]=[];
- for(let pageNumber=1;pageNumber<=10;pageNumber++){
-  const payload=await request('getReservations',{propertyID:PROPERTY_ID,status:'checked_in',includeGuestsDetails:true,includeAllRooms:true,pageNumber,pageSize:100});
-  const root=rec(payload);if(root?.success===false)throw new Error('Current guest roster source failed.');
-  const batch=listRows(payload);reservations.push(...batch);
-  if(batch.length<100)break;
-  if(pageNumber===10){supportingInvalidResponse('getReservations',payload);throw new Error('Current guest roster pagination did not complete.');}
- }
- const results:GuestSignal[][]=[];const memberships=new Set<string>();let next=0;
- await Promise.all(Array.from({length:Math.min(4,reservations.length)},async()=>{while(next<reservations.length){
-  const index=next++,reservation=reservations[index];
-  const id=str(reservation,['reservationID','reservationId']);if(!id||!isCurrentDobGuest({status:str(reservation,['status','reservationStatus'])??'unknown'})){results[index]=[];continue;}
-  memberships.add(id);
-  let listed=reservationGuestSignals(reservation);
-  const count=Number(reservation.numberOfGuests??reservation.guestCount??Number(reservation.adults??0)+Number(reservation.children??0));
-  const filtered=statusRows.filter(guest=>guest.reservationID===id);
-  if(reconcileCurrentDobProfiles([...filtered,...listed]).length<count){
-   try{const response=await request('getReservation',{propertyID:PROPERTY_ID,reservationID:id,includeGuestRequirements:false}),payload=rec(response),detail=rec(payload?.data);if(payload?.success!==false&&detail)listed=reservationGuestSignals({...reservation,...detail,reservationID:id});else{supportingInvalidResponse('getReservation',response);supportingRefreshFailed();}}catch{supportingRefreshFailed();}
-  }
-  results[index]=[...filtered,...listed];
- }}));
- return reconcileCurrentDobProfiles(results.flat()).filter(guest=>memberships.has(guest.reservationID));
+ return reservationGuestRows(reservation).map(rowSignal).filter(guest=>isCurrentDobGuest(guest)&&guest.guestName!=='Guest');
 }
 
 export async function getCloudbedsInHouseGuestRoster(fallbackGuests:GuestSignal[],date:string,expectedGuests?:number):Promise<InHouseGuestRosterEvidence>{
  const fallback=reconcileCurrentDobProfiles(fallbackGuests);
- let source:InHouseGuestRosterDiagnostics["source"]="canonical-fallback",roster:GuestSignal[]=[];
+ let source:InHouseGuestRosterDiagnostics["source"]="canonical-fallback",roster:GuestSignal[]=fallback;
+ let membershipComplete=false,accepted=false,observed:GuestSignal[]=[];
  try{
-  const rows=await requestAllGuests({propertyIDs:PROPERTY_ID,status:"in_house"});if(rows.length){source="getGuestsByFilter";roster=rows.map(rowSignal)}
+  const collected=await getCloudbedsReservationRoster();
+  observed=collected.rows.map(rowSignal);membershipComplete=collected.membershipComplete;
+  roster=reconcileCurrentDobProfiles(mergeWithFallback(observed,fallback)).filter(guest=>guest.guestName!=='Guest');
+  source="getReservations";accepted=true;
  }catch{supportingRefreshFailed();}
- if(!roster.length)roster=fallback;
- let identitySource:InHouseGuestRosterDiagnostics['identitySource']='STATUS_FILTER';
- if(expectedGuests!==undefined&&reconcileCurrentDobProfiles(roster).length!==expectedGuests){
-  try{const reconciled=await currentReservationRoster(roster);if(reconciled.length){roster=reconciled;identitySource='CURRENT_RESERVATION_GUEST_LISTS';}}catch{supportingRefreshFailed();}
- }
- const observed=mergeWithFallback(roster,fallback);
- roster=reconcileCurrentDobProfiles(observed);
+ const identitySource:InHouseGuestRosterDiagnostics['identitySource']='CURRENT_RESERVATION_GUEST_LISTS';
  const activeKeys=new Set(roster.map(dobGuestKey));
  // Carry explicit checkout evidence through population filtering so a partial
  // refresh cannot resurrect a prior confirmed guest who has actually departed.
  const departedGuestKeys=[...new Set([...fallbackGuests,...observed].filter(guest=>["checked_out","checkedout"].includes(guest.status.trim().toLowerCase().replaceAll("-","_").replaceAll(" ","_"))).map(dobGuestKey))].filter(key=>!activeKeys.has(key));
  const fallbackEvidence=Object.fromEntries(roster.map(guest=>[dobGuestKey(guest),guest.birthDate?"DOB_PRESENT":"UNCONFIRMED"] satisfies [string,DobEvidence]));
  const fallbackDiagnostics:DobDiagnostics={candidates:0,profileLookups:0,profileSuccesses:0,datesFound:0,lookupFailures:roster.filter(guest=>!guest.birthDate).length,sourceObserved:roster.some(guest=>Boolean(guest.birthDate)),unresolved:roster.filter(guest=>!guest.birthDate).length,complete:roster.every(guest=>Boolean(guest.birthDate))};
- const dob=await enrichCloudbedsGuestDobs(roster).catch(()=>{supportingRefreshFailed();return{guests:roster,diagnostics:fallbackDiagnostics,evidence:fallbackEvidence};});
- const populationComplete=(source==="getGuestsByFilter"||identitySource==='CURRENT_RESERVATION_GUEST_LISTS')&&(expectedGuests===undefined||dob.guests.length===expectedGuests)&&dob.guests.every(guest=>guest.guestName!=='Guest'&&Boolean(guest.guestID));
+ const dob=accepted?await enrichCloudbedsGuestDobs(roster).catch(()=>{supportingRefreshFailed();return{guests:roster,diagnostics:fallbackDiagnostics,evidence:fallbackEvidence};}):{guests:roster,diagnostics:fallbackDiagnostics,evidence:fallbackEvidence};
+ const populationComplete=accepted&&membershipComplete&&expectedGuests!==undefined&&dob.guests.length===expectedGuests&&dob.guests.every(guest=>guest.guestName!=='Guest'&&Boolean(guest.guestID));
  return{guests:dob.guests,evidence:dob.evidence,populationComplete,departedGuestKeys,diagnostics:{source,identitySource,rosterRows:roster.length,fallbackRows:fallback.length,mergedRows:dob.guests.length,dob:dob.diagnostics}};
 }
 
@@ -176,7 +138,7 @@ export async function getCloudbedsCurrentRosterAudit(gaps:CurrentRosterGap[]){
   throw new Error(`Cloudbeds ${endpoint} audit pagination did not complete.`);
  };
  const [filter,reservations]=await Promise.all([
-  readPages('getGuestsByFilter',{propertyIDs:PROPERTY_ID,status:'in_house'},5),
+  Promise.all(gaps.map(gap=>readPages('getGuestsByFilter',{propertyIDs:PROPERTY_ID,status:'in_house',reservationID:gap.reservationID},1))).then(parts=>({rows:parts.flatMap(part=>part.rows),pages:parts.flatMap(part=>part.pages)})),
   readPages('getReservations',{propertyID:PROPERTY_ID,status:'checked_in',includeGuestsDetails:true,includeAllRooms:true},10),
  ]);
  const audits=await Promise.all(gaps.map(async gap=>{

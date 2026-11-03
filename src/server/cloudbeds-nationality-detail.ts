@@ -10,7 +10,7 @@ const LOOKUP_GAP_MS=140;
 type OriginGuest=GuestSignal&{origin:GuestNationality|null};
 export type CloudbedsNationalityDetailResult={
  guests:OriginGuest[];
- source:"getGuestsByFilter"|"canonical-fallback";
+ source:"getReservations"|"getGuestsByFilter"|"canonical-fallback";
  rosterRows:number;
  profileLookups:number;
  reservationLookups:number;

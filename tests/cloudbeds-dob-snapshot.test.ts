@@ -13,7 +13,7 @@ vi.mock("@/server/cloudbeds-birthday-horizon",()=>({getCloudbedsBirthdayHorizon:
 
 const mark:GuestSignal={reservationID:"r-mark",guestID:"mark",guestName:"Mark Brandon Mediate",birthDate:"1990-09-20",checkIn:"2026-09-18",checkOut:"2026-09-22",status:"checked_in",birthdayToday:true,birthdayDate:"2026-09-20",birthdayInDays:0,balance:null,currency:null,stayCount:null,returning:null,lastStayDate:null,nationalityCode:null,nationalityName:null};
 const diagnostics={candidates:1,profileLookups:1,profileSuccesses:1,datesFound:1,lookupFailures:0,sourceObserved:true,unresolved:0,complete:true};
-const roster=()=>({guests:[mark],evidence:{"g:mark":"DOB_PRESENT"},populationComplete:true,diagnostics:{source:"getGuestsByFilter",rosterRows:1,fallbackRows:1,mergedRows:1,dob:diagnostics}});
+const roster=()=>({guests:[mark],evidence:{"g:mark":"DOB_PRESENT"},populationComplete:true,diagnostics:{source:"getReservations",rosterRows:1,fallbackRows:1,mergedRows:1,dob:diagnostics}});
 const horizon=()=>({guests:[mark],upcomingBirthdays:[mark],evidence:{"g:mark":"DOB_PRESENT"},populationComplete:true,diagnostics});
 const input={date:"2026-09-20",horizonEnd:"2026-09-26",fallbackGuests:[mark],expectedGuests:1};
 
