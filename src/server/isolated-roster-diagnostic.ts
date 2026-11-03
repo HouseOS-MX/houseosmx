@@ -28,7 +28,8 @@ export function createRosterDiagnostic(deps:Dependencies){
   if(deps.env.VERCEL_ENV!=='production'||!expected||expected.length!==actual.length||!timingSafeEqual(expected,actual))return new Response(null,{status:404});
   const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'cache-control':'no-store'}});
   if(request.method!=='POST'||new URL(request.url).search)return reply({ok:false,category:'INVALID_DIAGNOSTIC_REQUEST'},400);
-  if(deps.env.CLOUDBEDS_PROPERTY_ID!=='8335835769864192'||!deps.env.CLOUDBEDS_API_KEY?.trim())return reply({ok:false,category:'CONFIGURATION'},503);
+  const propertyId=deps.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
+  if(propertyId!=='8335835769864192'||!deps.env.CLOUDBEDS_API_KEY?.trim())return reply({ok:false,category:'CONFIGURATION'},503);
   if(attempted)return reply({ok:false,category:'ALREADY_ATTEMPTED'},409);
   const started=Date.now(),controller=new AbortController();
   const timeout=new Promise<Response>(resolve=>{controller.signal.addEventListener('abort',()=>resolve(reply({ok:false,category:'TIMEOUT',attemptCount:attempted?1:0,durationMs:Date.now()-started},504)),{once:true});});
@@ -46,8 +47,8 @@ export function createRosterDiagnostic(deps:Dependencies){
     if(attempted)return reply({ok:false,category:'ALREADY_ATTEMPTED'},409);
     attempted=true;
     const url=new URL('https://api.cloudbeds.com/api/v1.3/getGuestsByFilter');
-    url.searchParams.set('propertyIDs',deps.env.CLOUDBEDS_PROPERTY_ID!);url.searchParams.set('status','in_house');
-    const response=await deps.request(url,{method:'GET',redirect:'error',cache:'no-store',signal:controller.signal,headers:{accept:'application/json','x-api-key':deps.env.CLOUDBEDS_API_KEY!.trim(),'X-PROPERTY-ID':deps.env.CLOUDBEDS_PROPERTY_ID!}});
+    url.searchParams.set('propertyIDs',propertyId);url.searchParams.set('status','in_house');
+    const response=await deps.request(url,{method:'GET',redirect:'error',cache:'no-store',signal:controller.signal,headers:{accept:'application/json','x-api-key':deps.env.CLOUDBEDS_API_KEY!.trim(),'X-PROPERTY-ID':propertyId}});
     const reader=response.body?.getReader();let bytes=0;const chunks:Uint8Array[]=[];
     if(reader)while(true){const part=await reader.read();if(part.done)break;bytes+=part.value.byteLength;if(bytes>2_000_000){await reader.cancel();return reply({ok:false,category:'RESPONSE_TOO_LARGE',httpStatus:response.status,attemptCount:1},502);}chunks.push(part.value);}
     let data:unknown;try{data=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return reply({ok:false,category:'INVALID_JSON',httpStatus:response.status,attemptCount:1},502);}
