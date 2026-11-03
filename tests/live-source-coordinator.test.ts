@@ -1,5 +1,5 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-const f=vi.hoisted(()=>({reads:0,writes:0,docs:new Map<string,any>(),pms:vi.fn(),guests:vi.fn(),nationality:vi.fn(),queue:vi.fn(),turnover:vi.fn(),dob:vi.fn(),party:vi.fn(),birthday:vi.fn(),capacity:vi.fn(),items:vi.fn(),inventory:vi.fn(),week:vi.fn()}));
+const f=vi.hoisted(()=>({reads:0,writes:0,docs:new Map<string,any>(),pms:vi.fn(),guests:vi.fn(),nationality:vi.fn(),queue:vi.fn(),turnover:vi.fn(),dob:vi.fn(),party:vi.fn(),birthday:vi.fn(),capacity:vi.fn(),items:vi.fn(),sales:vi.fn(),drinks:vi.fn(),inventory:vi.fn(),week:vi.fn()}));
 vi.mock('@/server/house-store',()=>({getSharedDocument:async(scope:string)=>{f.reads++;return structuredClone(f.docs.get(scope)??null);},saveSharedDocument:async(scope:string,state:unknown,revision:number)=>{f.writes++;if((f.docs.get(scope)?.revision??0)!==revision)return{ok:false,current:f.docs.get(scope)};const document={scope,state:structuredClone(state),revision:revision+1};f.docs.set(scope,document);return{ok:true,document}}}));
 vi.mock('@/server/backend-revision-bus',()=>({privateRevisionReadiness:async()=>true}));
 vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsToday:f.pms,getCanonicalCloudbedsGuests:f.guests,getCanonicalCloudbedsNationalities:f.nationality}));
@@ -8,16 +8,22 @@ vi.mock('@/server/turnover-source-refresh',()=>({refreshTurnoverSource:f.turnove
 vi.mock('@/server/cloudbeds-dob-snapshot',()=>({getCloudbedsDobSnapshot:f.dob}));
 vi.mock('@/server/cloudbeds-travel-party',()=>({getCloudbedsTravelPartySummary:f.party,getBirthdayPartyContexts:f.birthday}));
 vi.mock('@/server/cloudbeds-capacity',()=>({getCloudbedsCapacitySnapshot:f.capacity}));
-vi.mock('@/server/parrot-report-items',()=>({getParrotSoldItemsReport:f.items}));
-vi.mock('@/server/parrot',()=>({getParrotInventorySnapshot:f.inventory}));
+vi.mock('@/server/parrot-report-items',async original=>({...await original<typeof import('@/server/parrot-report-items')>(),getParrotSoldItemsReport:f.items}));
+vi.mock('@/server/parrot',async original=>({...await original<typeof import('@/server/parrot')>(),getParrotInventorySnapshot:f.inventory}));
+vi.mock('@/server/parrot-today-fast',()=>({getFastParrotTodaySnapshot:f.sales}));
+vi.mock('@/server/parrot-drink-game',async original=>({...await original<typeof import('@/server/parrot-drink-game')>(),getParrotDrinkGameTodaySnapshot:f.drinks}));
 vi.mock('@/server/parrot-week-fast',()=>({getFastParrotWeekSnapshot:f.week}));
 vi.mock('@/server/canonical-refresh-diagnostics',()=>({withCanonicalSourceRequest:(run:()=>unknown)=>run()}));
 import {refreshLiveSource,LIVE_PROPERTY} from '@/server/live-source-refresh';
 import {liveSourceRefreshAllowed} from '@/server/live-source-policy';
 import {GET} from '@/app/api/system/live-source-refresh/route';
 import {liveRefreshStatus} from '@/server/live-refresh-cadence';
+import {normalizeParrotSoldItems} from '@/server/parrot-report-items';
+import {normalizeParrotSnapshot} from '@/server/parrot';
+import {normalizeParrotDrinkGame} from '@/server/parrot-drink-game';
+const emptyParrot=()=>({date:new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),asOf:new Date().toISOString(),orders:[],items:[],truncated:false,rateLimitRemaining:null});
 beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-04T05:59:00Z'));f.docs.clear();f.reads=0;f.writes=0;vi.clearAllMocks();
-f.pms.mockResolvedValue({sync:{freshness:'LIVE'},data:{date:'2026-11-03',counts:{inHouseGuests:1}}});f.guests.mockResolvedValue({sync:{freshness:'LIVE'},data:{date:'2026-11-03',birthdayHorizonEnd:'2026-11-06',guests:[]}});f.queue.mockResolvedValue({date:'2026-11-03'});f.turnover.mockResolvedValue({});f.party.mockResolvedValue({});f.birthday.mockResolvedValue({});f.nationality.mockResolvedValue({sync:{freshness:'LIVE'}});f.capacity.mockResolvedValue({freshness:'LIVE'});f.dob.mockResolvedValue({status:'COMPLETE',birthdays:{upcomingBirthdays:[]}});f.items.mockResolvedValue({freshness:'LIVE',coverage:{itemsComplete:true,hourlyComplete:true}});f.inventory.mockResolvedValue({freshness:'LIVE'});f.week.mockResolvedValue({freshness:'LIVE'});});
+f.pms.mockResolvedValue({sync:{freshness:'LIVE'},data:{date:'2026-11-03',counts:{inHouseGuests:1}}});f.guests.mockResolvedValue({sync:{freshness:'LIVE'},data:{date:'2026-11-03',birthdayHorizonEnd:'2026-11-06',guests:[]}});f.queue.mockResolvedValue({date:'2026-11-03'});f.turnover.mockResolvedValue({});f.party.mockResolvedValue({});f.birthday.mockResolvedValue({});f.nationality.mockResolvedValue({sync:{freshness:'LIVE'}});f.capacity.mockResolvedValue({freshness:'LIVE'});f.dob.mockResolvedValue({status:'COMPLETE',birthdays:{upcomingBirthdays:[]}});f.items.mockImplementation(async()=>normalizeParrotSoldItems(emptyParrot()));f.sales.mockImplementation(async()=>normalizeParrotSnapshot(emptyParrot()));f.drinks.mockImplementation(async()=>normalizeParrotDrinkGame(emptyParrot()));f.inventory.mockResolvedValue({freshness:'LIVE'});f.week.mockResolvedValue({freshness:'LIVE'});});
 afterEach(()=>{vi.useRealTimers();vi.unstubAllEnvs()});
 it('coalesces repeated jobs separately by property/source and releases capability after completion',async()=>{
  const run=vi.fn(async()=>{expect(liveSourceRefreshAllowed('CLOUDBEDS')).toBe(true);return[{name:'synthetic',ok:true}]});

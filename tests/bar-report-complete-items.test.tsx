@@ -9,6 +9,7 @@ vi.mock('@/server/integration-secrets',()=>({getIntegrationSecret:vi.fn(async()=
 vi.mock('@/server/shared-refresh-lease',()=>({tryAcquireSharedRefreshLease:vi.fn(async()=>({acquired:true})),releaseSharedRefreshLease:vi.fn(async()=>{}),waitForSharedSnapshot:vi.fn()}));
 import {getParrotSoldItemsReport,normalizeParrotSoldItems} from '@/server/parrot-report-items';
 import {calculateAlcoholEconomics} from '@/domain/bar-alcohol';
+import {parrotLiveScope} from '@/server/parrot-live-population';
 
 const date='2026-11-01';
 const order={uuid:'SYNTH-O',status:'FINISHED',total:50350,totalPrice:50350,totalDiscounts:0};
@@ -70,7 +71,7 @@ describe('bounded documented provider pagination',()=>{
  it('follows next through ten item pages beyond the old six-page cap',async()=>{provider();const r=await getParrotSoldItemsReport('2026-11-02');expect(r.coverage.itemsFetched).toBe(906);expect(calls).toHaveLength(11);expect(r.coverage.itemsComplete).toBe(true)});
  it('caps each feed at 20 pages and truthfully reports truncation',async()=>{provider({count:2500});const r=await getParrotSoldItemsReport('2026-11-02');expect(r.coverage.itemsFetched).toBe(2000);expect(r.sourceState).toBe('INCOMPLETE');expect(calls).toHaveLength(21)});
  it('does not start the item feed after the order feed exhausts the provider budget',async()=>{provider({remaining:0});const r=await getParrotSoldItemsReport('2026-11-02');expect(r.coverage.itemsFetched).toBe(0);expect(r.coverage.truncated).toBe(true);expect(calls).toHaveLength(1)});
- it('preserves INCOMPLETE when serving a current-day cached partial report',async()=>{const report=normalizeParrotSoldItems({date:'2026-11-02',asOf:new Date().toISOString(),orders:[order],items:rows.slice(0,600),truncated:true,rateLimitRemaining:0});shared.docs.set('parrot-report-items-2026-11-02',{state:report});expect((await getParrotSoldItemsReport('2026-11-02')).sourceState).toBe('INCOMPLETE');expect(fetch).not.toHaveBeenCalled()});
+ it('preserves INCOMPLETE when serving a current-day cached partial report',async()=>{const report=normalizeParrotSoldItems({date:'2026-11-02',asOf:new Date().toISOString(),orders:[order],items:rows.slice(0,600),truncated:true,rateLimitRemaining:0});shared.docs.set(parrotLiveScope('2026-11-02'),{state:{...report,coordinatedVersion:1,propertyId:'8335835769864192'}});expect((await getParrotSoldItemsReport('2026-11-02')).sourceState).toBe('INCOMPLETE');expect(fetch).not.toHaveBeenCalled()});
  it('rejects continuation loops and duplicate identities rather than double-counting',async()=>{provider({loop:true});await expect(getParrotSoldItemsReport('2026-11-02')).rejects.toThrow('repeated');provider({duplicate:true});await expect(getParrotSoldItemsReport('2026-11-02')).rejects.toThrow('duplicate')});
  it('retains the bounded 429 retry without dropping a page',async()=>{provider({rateLimit:true});const r=await getParrotSoldItemsReport('2026-11-02');expect(r.coverage.itemsFetched).toBe(906);expect(calls).toHaveLength(12)});
  it('does not shorten a long provider cooldown to fit a retry budget',async()=>{vi.stubGlobal('fetch',vi.fn(async()=>new Response('{}',{status:429,headers:{'retry-after':'120'}})));await expect(getParrotSoldItemsReport('2026-11-02')).rejects.toThrow('cooldown');expect(fetch).toHaveBeenCalledTimes(1)});

@@ -1,6 +1,7 @@
 import {getSharedDocument} from '@/server/house-store';
 import type {ParrotTodaySnapshot} from '@/server/parrot';
 import {retainedLiveValue} from './live-source-policy';
+import {readParrotLivePopulation} from './parrot-live-population';
 
 function cached(value:unknown,date:string):ParrotTodaySnapshot|null{
  const row=value as Partial<ParrotTodaySnapshot>|null;
@@ -16,7 +17,6 @@ export async function getRetainedParrotDaySnapshot(date:string):Promise<ParrotTo
 /** Fast means a saved read, never a second truncated provider fetch. */
 export async function getFastParrotTodaySnapshot():Promise<ParrotTodaySnapshot>{
  const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
- const report=(await getSharedDocument(`parrot-report-items-${date}`))?.state as {asOf?:string;liveSales?:ParrotTodaySnapshot}|undefined;
- const sales=report?.liveSales?.asOf===report?.asOf?cached(report?.liveSales,date):null;
+ const {sales}=await readParrotLivePopulation(date);
  return retainedLiveValue(sales,'Parrot coordinated live orders');
 }

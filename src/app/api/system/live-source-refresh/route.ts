@@ -6,6 +6,9 @@ import {privateRevisionReadiness} from '@/server/backend-revision-bus';
 import {getCanonicalCloudbedsToday,getCanonicalCloudbedsGuests} from '@/server/cloudbeds-sync';
 import {getParrotSoldItemsReport} from '@/server/parrot-report-items';
 import {LIVE_REFRESH_MS} from '@/server/live-source-policy';
+import {getFastParrotTodaySnapshot} from '@/server/parrot-today-fast';
+import {getParrotDrinkGameTodaySnapshot} from '@/server/parrot-drink-game';
+import {parrotLiveReadersReady} from '@/server/parrot-live-population';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export const maxDuration=240;
@@ -19,10 +22,11 @@ export async function GET(request:Request){
   // Saved getters have no producer capability here. A completed job marker alone
   // cannot certify that genuine source evidence is fresh or the bridge is joined.
   const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  const evidence=await Promise.allSettled([getCanonicalCloudbedsToday(),getCanonicalCloudbedsGuests(),getParrotSoldItemsReport(date)]);
-  const savedEvidenceReady=evidence.every((r,i)=>r.status==='fulfilled'&&(i<2?(r.value as {sync:{freshness:string;ageMs:number};data:{date:string}}).sync.freshness==='LIVE'&&(r.value as {sync:{ageMs:number}}).sync.ageMs<=LIVE_REFRESH_MS&&(r.value as {data:{date:string}}).data.date===date:(r.value as {freshness:string}).freshness==='LIVE'));
+  const [pms,guests,items,sales,drinks]=await Promise.allSettled([getCanonicalCloudbedsToday(),getCanonicalCloudbedsGuests(),getParrotSoldItemsReport(date,{savedOnly:true}),getFastParrotTodaySnapshot(),getParrotDrinkGameTodaySnapshot()]);
+  const parrotReadersReady=items.status==='fulfilled'&&sales.status==='fulfilled'&&drinks.status==='fulfilled'&&parrotLiveReadersReady(date,items.value,sales.value,drinks.value);
+  const savedEvidenceReady=parrotReadersReady&&[pms,guests].every(r=>r.status==='fulfilled'&&r.value.sync.freshness==='LIVE'&&r.value.sync.ageMs>=0&&r.value.sync.ageMs<=LIVE_REFRESH_MS&&r.value.data.date===date);
   const privateNotificationsReady=await privateRevisionReadiness(),ok=cadenceReady&&savedEvidenceReady&&privateNotificationsReady;
-  return Response.json({ok,cadenceReady,savedEvidenceReady,privateNotificationsReady,sources},{status:ok?200:503,headers:{'cache-control':'no-store'}});
+  return Response.json({ok,cadenceReady,savedEvidenceReady,parrotReadersReady,privateNotificationsReady,sources},{status:ok?200:503,headers:{'cache-control':'no-store'}});
  }
  return withCanonicalSourceRequest(async()=>{
   const results=await Promise.all([refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS'),refreshLiveSource(LIVE_PROPERTY,'PARROT')]);
