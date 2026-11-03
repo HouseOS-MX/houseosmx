@@ -27,7 +27,7 @@ export function createRosterDiagnostic(deps:Dependencies){
   const secret=deps.env.CRON_SECRET?.trim(),expected=secret?Buffer.from('Bearer '+secret):null,actual=Buffer.from(request.headers.get('authorization')||'');
   if(deps.env.VERCEL_ENV!=='production'||!expected||expected.length!==actual.length||!timingSafeEqual(expected,actual))return new Response(null,{status:404});
   const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'cache-control':'no-store'}});
-  if(request.method!=='POST'||new URL(request.url).search||request.body)return reply({ok:false,category:'INVALID_DIAGNOSTIC_REQUEST'},400);
+  if(request.method!=='POST'||new URL(request.url).search)return reply({ok:false,category:'INVALID_DIAGNOSTIC_REQUEST'},400);
   if(deps.env.CLOUDBEDS_PROPERTY_ID!=='8335835769864192'||!deps.env.CLOUDBEDS_API_KEY?.trim())return reply({ok:false,category:'CONFIGURATION'},503);
   if(attempted)return reply({ok:false,category:'ALREADY_ATTEMPTED'},409);
   const started=Date.now(),controller=new AbortController();
@@ -35,6 +35,10 @@ export function createRosterDiagnostic(deps:Dependencies){
   const timer=setTimeout(()=>controller.abort(),15000);
   const work=(async()=>{
    try{
+    // Node/Next represents even a zero-byte POST as a stream. Reject actual
+    // input bytes, not the existence of that stream; keep this inside the deadline.
+    if(request.body){const reader=request.body.getReader();try{while(true){const part=await reader.read();if(part.done)break;if(part.value.byteLength){await reader.cancel();return reply({ok:false,category:'INVALID_DIAGNOSTIC_REQUEST'},400);}}}finally{reader.releaseLock();}}
+    if(controller.signal.aborted)return reply({ok:false,category:'TIMEOUT'},504);
     const lease=await deps.readLease();if(controller.signal.aborted)return reply({ok:false,category:'TIMEOUT'},504);
     const value=lease?.state as {cooldownUntil?:string;expiresAt?:string}|undefined;
     const eligible=Math.max(Date.parse(value?.cooldownUntil||'')||0,Date.parse(value?.expiresAt||'')||0);
