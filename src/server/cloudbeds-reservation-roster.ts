@@ -6,7 +6,7 @@ import {supportingInvalidResponse,supportingRefreshFailed,supportingFailureFromE
 type Row=Record<string,unknown>;
 const propertyID=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 const rec=(v:unknown):Row|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Row:null;
-const str=(r:Row,keys:string[])=>{for(const k of keys)if(typeof r[k]==='string'&&r[k].trim())return r[k].trim();return null;};
+const str=(r:Row,keys:string[])=>{for(const k of keys){if(typeof r[k]==='string'&&r[k].trim())return r[k].trim();if(typeof r[k]==='number'&&Number.isFinite(r[k]))return String(r[k]);}return null;};
 const current=(r:Row)=>isCurrentDobGuest({status:str(r,['status','reservationStatus'])??'unknown'});
 const request=(endpoint:string,params:Record<string,string|number|boolean>)=>cloudbedsOperationalRequest(endpoint,params,true,true);
 function invalid(payload:unknown):never{supportingInvalidResponse('getReservations',payload);supportingRefreshFailed();throw new Error('Current reservation roster is incomplete or invalid.');}
@@ -27,7 +27,7 @@ export function reservationGuestRows(reservation:Row):Row[]{
   else if(rec(container)){const row=container as Row;raw=str(row,['guestID','guestId','guestName','guestFirstName'])?[row]:Object.entries(row).flatMap(([key,value])=>rec(value)?[{guestID:key,...value as Row}]:[]);}
   if(raw.length)break;
  }
- return raw.map(row=>({...row,reservationID:id,status:str(row,['status','guestStatus'])??str(reservation,['status','reservationStatus'])??'unknown',startDate:str(row,['startDate','checkIn','guestCheckIn'])??str(reservation,['startDate','checkIn']),endDate:str(row,['endDate','checkOut','guestCheckOut'])??str(reservation,['endDate','checkOut'])}));
+ return raw.map(row=>({...row,reservationID:id,status:current(reservation)?str(row,['status','guestStatus'])??str(reservation,['status','reservationStatus'])!:str(reservation,['status','reservationStatus'])??'unknown',startDate:str(row,['startDate','checkIn','guestCheckIn'])??str(reservation,['startDate','checkIn']),endDate:str(row,['endDate','checkOut','guestCheckOut'])??str(reservation,['endDate','checkOut'])}));
 }
 function count(r:Row){
  for(const key of ['numberOfGuests','guestCount'])if(r[key]!=null&&Number.isInteger(Number(r[key]))&&Number(r[key])>=0)return Number(r[key]);
@@ -44,8 +44,8 @@ async function collect():Promise<ReservationRoster>{
   const batch=list(payload),before=reservations.size,root=rec(payload),data=rec(root?.data);pages=pageNumber;
   for(const row of batch){const id=str(row,['reservationID','reservationId']);if(!id||!str(row,['status','reservationStatus']))invalid(payload);const prior=reservations.get(id);reservations.set(id,prior?{...prior,...row,guestList:[...reservationGuestRows(prior),...reservationGuestRows(row)]}:row);}
   const totalValue=root?.total??root?.totalCount??data?.total??data?.totalCount;
-  const total=totalValue==null?null:Number(totalValue),more=root?.hasMore===true||data?.hasMore===true||root?.nextPage!=null||data?.nextPage!=null;
-  if(total!==null&&(!Number.isInteger(total)||total<0))invalid(payload);
+  const total=totalValue==null?null:Number(totalValue),more=root?.hasMore===true||data?.hasMore===true||Boolean(root?.nextPage)||Boolean(data?.nextPage);
+  if(total!==null&&(!Number.isInteger(total)||total<reservations.size))invalid(payload);
   const remaining=more||total!==null&&total>reservations.size;
   if(batch.length<100&&!remaining)break;
   if(pageNumber===10||reservations.size===before)invalid(payload);
@@ -57,7 +57,7 @@ async function collect():Promise<ReservationRoster>{
   const expected=count(reservation);let active=rows.filter(current);
   if(expected===null||unique(active)<expected){
    const payload=await request('getReservation',{propertyID,reservationID:str(reservation,['reservationID','reservationId'])!,includeGuestRequirements:false}),detail=rec(rec(payload)?.data);
-   if(!detail){supportingInvalidResponse('getReservation',payload);supportingRefreshFailed();throw new Error('Reservation guest detail unavailable.');}
+   if(!detail||str(detail,['reservationID','reservationId'])!==null&&str(detail,['reservationID','reservationId'])!==str(reservation,['reservationID','reservationId'])){supportingInvalidResponse('getReservation',payload);supportingRefreshFailed();throw new Error('Reservation guest detail unavailable.');}
    rows=reservationGuestRows({...reservation,...detail,reservationID:reservation.reservationID??reservation.reservationId});active=rows.filter(current);
   }
   if(expected===null||unique(active)!==expected||active.some(row=>!identified(row)))membershipComplete=false;

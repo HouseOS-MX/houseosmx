@@ -38,6 +38,12 @@ it('keeps failed membership from creating negative DOB evidence or running profi
 it('keeps explicit checkout evidence and does not remove a guest merely because checkout is today',async()=>{
  const m=await load();vi.stubGlobal('fetch',vi.fn(async()=>Response.json({success:true,data:[reservation('r1',[guest('stay'),guest('left',{status:'checked_out'})],{numberOfGuests:1,endDate:date})]})));const r=await m.getCloudbedsInHouseGuestRoster([],date,1);expect(r.guests.map(g=>g.guestID)).toEqual(['stay']);expect(r.departedGuestKeys).toEqual(['g:left']);expect(r.populationComplete).toBe(true);
 });
+it('retains explicit numeric IDs and treats reservation checkout as departure even if a nested status is stale',async()=>{
+ const m=await load();vi.stubGlobal('fetch',vi.fn(async()=>Response.json({success:true,nextPage:false,data:[{...reservation(),reservationID:123,guestList:[guest('x',{guestID:456})]},{...reservation('gone',[guest('departed')]),status:'checked_out'}]})));const r=await m.getCloudbedsInHouseGuestRoster([],date,1);expect(r.guests.map(g=>[g.reservationID,g.guestID])).toEqual([['123','456']]);expect(r.departedGuestKeys).toEqual(['g:departed']);expect(r.populationComplete).toBe(true);
+});
+it('rejects a detail response belonging to another reservation instead of rebinding its guests',async()=>{
+ const m=await load();vi.stubGlobal('fetch',vi.fn(async(input:URL)=>Response.json({success:true,data:input.pathname.endsWith('/getReservations')?[reservation('r1',[],{numberOfGuests:1})]:reservation('other')})));const r=await m.captureSupportingRefresh(()=>m.getCloudbedsInHouseGuestRoster([],date,1));expect(r.succeeded).toBe(false);expect(r.value.guests).toEqual([]);expect(r.value.populationComplete).toBe(false);
+});
 it.each([429,401])('preserves shared cooldown/authentication failure %s without accepting zero',async status=>{
  const m=await load();vi.useFakeTimers();const f=vi.fn(async()=>Response.json({success:false},{status,headers:{'retry-after':'600'}}));vi.stubGlobal('fetch',f);
  const pending=m.withCloudbedsRequestBudget(()=>m.captureSupportingRefresh(()=>m.getCloudbedsInHouseGuestRoster([],date,0)),{runtimeMs:1000});await vi.runAllTimersAsync();const r=await pending;expect(r.succeeded).toBe(false);expect(r.value.populationComplete).toBe(false);expect(f).toHaveBeenCalledTimes(1);
