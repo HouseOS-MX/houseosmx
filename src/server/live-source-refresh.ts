@@ -11,6 +11,7 @@ import {getFastParrotWeekSnapshot} from './parrot-week-fast';
 import {getCloudbedsCapacitySnapshot} from './cloudbeds-capacity';
 import {liveCalendarDate,readLiveCoreReadiness} from './live-core-readiness';
 import {sourceAge,LIVE_REFRESH_MS} from './live-source-policy';
+import {sanitizeSupportingFailures,supportingFailureFromError,unknownSupportingFailure} from './supporting-refresh-outcome';
 
 export const LIVE_PROPERTY=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 type Phase=RefreshPhase;
@@ -30,7 +31,8 @@ async function cloudbedsRefresh(){
  ]);
  for(let i=0;i<3;i++){const extra=extras[i];phases.push({name:['nationalities','travel-party','capacity'][i],ok:extra.status==='fulfilled'&&extra.value===true});}
  const dob=extras[3],dobReady=dob.status==='fulfilled'&&dob.value.refreshSucceeded===true&&dob.value.status!=='FAILED'&&dob.value.date===guests.data.date&&dob.value.horizonEnd===guests.data.birthdayHorizonEnd&&sourceAge(dob.value.lastAttemptAt)<DOB_REFRESH_MS;
- phases.push({name:'dob-birthday',ok:dobReady,...(dobReady&&dob.status==='fulfilled'&&dob.value.status==='PARTIAL'?{coverage:'PARTIAL' as const}:{})});
+ const failureDiagnostics=dob.status==='fulfilled'?dob.value.refreshFailureDiagnostics:supportingFailureFromError(dob.reason);
+ phases.push({name:'dob-birthday',ok:dobReady,...(dobReady&&dob.status==='fulfilled'&&dob.value.status==='PARTIAL'?{coverage:'PARTIAL' as const}:{}),...(failureDiagnostics?{failureDiagnostics:sanitizeSupportingFailures(failureDiagnostics)}:!dobReady?{failureDiagnostics:unknownSupportingFailure('FRESH')}:{})});
  return phases;
 }
 async function parrotRefresh(){

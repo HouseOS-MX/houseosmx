@@ -13,7 +13,7 @@ vi.mock('@/server/parrot',async original=>({...await original<typeof import('@/s
 vi.mock('@/server/parrot-today-fast',()=>({getFastParrotTodaySnapshot:f.sales}));
 vi.mock('@/server/parrot-drink-game',async original=>({...await original<typeof import('@/server/parrot-drink-game')>(),getParrotDrinkGameTodaySnapshot:f.drinks}));
 vi.mock('@/server/parrot-week-fast',()=>({getFastParrotWeekSnapshot:f.week}));
-vi.mock('@/server/canonical-refresh-diagnostics',()=>({withCanonicalSourceRequest:(run:()=>unknown)=>run()}));
+vi.mock('@/server/canonical-refresh-diagnostics',async original=>({...await original<typeof import('@/server/canonical-refresh-diagnostics')>(),withCanonicalSourceRequest:(run:()=>unknown)=>run()}));
 import {refreshLiveSource,LIVE_PROPERTY} from '@/server/live-source-refresh';
 import {liveSourceRefreshAllowed} from '@/server/live-source-policy';
 import {GET} from '@/app/api/system/live-source-refresh/route';
@@ -154,4 +154,12 @@ it('keeps private join failure as an activation blocker after new intervals',asy
  vi.stubEnv('VERCEL_ENV','production');vi.stubEnv('CRON_SECRET','synthetic-only');await twoNewIntervals();f.bridge.mockResolvedValue(false);const response=await GET(statusRequest());expect(response.status).toBe(503);expect(await response.json()).toMatchObject({cadenceReady:true,privateNotificationsReady:false});
 });
 it('keeps versioned interval markers private to server coordination',()=>{expect(isAllowedSharedScope(`live-refresh-cadence-v2:${LIVE_PROPERTY}:CLOUDBEDS`)).toBe(false);});
+
+it('associates sanitized DOB metadata with the protected producer attempt and preserves all activation gates',async()=>{
+ vi.setSystemTime(new Date('2026-11-03T14:00:02Z'));const logs=vi.spyOn(console,'info').mockImplementation(()=>{});
+ f.dob.mockResolvedValue({status:'PARTIAL',refreshSucceeded:false,date:'2026-11-03',horizonEnd:'2026-11-06',lastAttemptAt:new Date().toISOString(),birthdays:{upcomingBirthdays:[]},refreshFailureDiagnostics:{failures:[{endpoint:'getGuest',httpStatus:401,category:'AUTHENTICATION',origin:'CACHED',durationMs:24,attemptCount:1,occurrences:2,raw:'SYNTH-private-leak'}],truncated:false}});
+ const result=await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS');expect(result.status).toBe('FAILED');const phase=result.phases.find(p=>p.name==='dob-birthday');expect(phase?.ok).toBe(false);expect(phase).not.toHaveProperty('coverage');expect(phase?.failureDiagnostics?.failures[0]).toEqual({endpoint:'getGuest',httpStatus:401,category:'AUTHENTICATION',origin:'CACHED',durationMs:24,attemptCount:1,occurrences:2});
+ const saved=await liveRefreshStatus(LIVE_PROPERTY,'CLOUDBEDS');expect(saved.attempts[0].phases).toContainEqual(phase);const event=JSON.parse(String(logs.mock.calls[0][0]));expect(event).toMatchObject({event:'canonical_supporting_refresh',interval:saved.attempts[0].interval,startedAt:saved.attempts[0].startedAt,ok:false});expect(JSON.stringify([event,saved])).not.toContain('SYNTH-private-leak');
+ vi.stubEnv('VERCEL_ENV','production');vi.stubEnv('CRON_SECRET','synthetic-only');expect((await GET(new Request('https://synthetic.invalid/api/system/live-source-refresh?status=1'))).status).toBe(404);const response=await GET(statusRequest());expect(response.status).toBe(503);const readiness=await response.json();expect(readiness.cadenceReady).toBe(false);if(process.env.DOB_DIAGNOSTICS_EVIDENCE)writeFileSync(process.env.DOB_DIAGNOSTICS_EVIDENCE,JSON.stringify({evidence:'SYNTHETIC_LOCAL_FIXTURE_ONLY',producerAttempt:saved.attempts[0],protectedReadiness:{status:response.status,body:readiness},serverDiagnostic:event,rawMarkerOmitted:true},null,2));logs.mockRestore();
+});
 

@@ -27,3 +27,28 @@ it('leaves the normal DOB reader result shape unchanged',async()=>{
 it('keeps failed supporting persistence blocking instead of returning an uncommitted success',async()=>{
  const {getCloudbedsDobSnapshot}=await import('@/server/cloudbeds-dob-snapshot');f.deny=true;await expect(getCloudbedsDobSnapshot(input,false,{requireRefreshOutcome:true})).rejects.toThrow('changed during synchronization');expect(f.doc).toBeNull();
 });
+
+it('durably retains request failure provenance and projects cached/coalesced origins without extra refreshes',async()=>{
+ const {supportingRequestDiagnostic,supportingRefreshFailed}=await import('@/server/supporting-refresh-outcome');
+ const original=await f.roster();let release!:()=>void;const pending=new Promise<void>(resolve=>release=resolve);
+ f.roster.mockImplementation(async()=>{const diagnostic=supportingRequestDiagnostic('getGuestsByFilter');diagnostic.response(401);diagnostic.failure();supportingRefreshFailed();await pending;return original;});f.roster.mockClear();
+ const {getCloudbedsDobSnapshot}=await import('@/server/cloudbeds-dob-snapshot');const first=getCloudbedsDobSnapshot(input,false,{requireRefreshOutcome:true});await vi.waitFor(()=>expect(f.roster).toHaveBeenCalledOnce());const joined=getCloudbedsDobSnapshot(input,false,{requireRefreshOutcome:true});release();const [fresh,coalesced]=await Promise.all([first,joined]);
+ expect(fresh.refreshSucceeded).toBe(false);expect(fresh.refreshFailureDiagnostics?.failures[0]).toMatchObject({endpoint:'getGuestsByFilter',httpStatus:401,category:'AUTHENTICATION',origin:'FRESH'});
+ expect(coalesced.refreshFailureDiagnostics?.failures[0].origin).toBe('COALESCED');const stored=structuredClone(f.doc);vi.setSystemTime(new Date('2026-11-03T14:05:00Z'));const cached=await getCloudbedsDobSnapshot(input,false,{requireRefreshOutcome:true});expect(cached.refreshFailureDiagnostics?.failures[0].origin).toBe('CACHED');expect(cached.lastAttemptAt).toBe(fresh.lastAttemptAt);expect(cached.roster).toEqual(fresh.roster);expect(f.doc).toEqual(stored);expect(f.roster).toHaveBeenCalledOnce();expect(f.horizon).toHaveBeenCalledOnce();
+});
+it('does not invent details for a legacy failed supporting snapshot or refresh it for instrumentation',async()=>{
+ const {getCloudbedsDobSnapshot}=await import('@/server/cloudbeds-dob-snapshot');await getCloudbedsDobSnapshot(input,false,{requireRefreshOutcome:true});f.doc.state.refreshSucceeded=false;delete f.doc.state.refreshFailureDiagnostics;const stored=structuredClone(f.doc);f.roster.mockClear();const cached=await getCloudbedsDobSnapshot(input,false,{requireRefreshOutcome:true});expect(cached.refreshFailureDiagnostics?.failures).toEqual([{endpoint:'UNKNOWN',httpStatus:null,category:'NOT_RETAINED',durationMs:null,attemptCount:null,origin:'CACHED',occurrences:1}]);expect(cached.refreshSucceeded).toBe(false);expect(f.doc).toEqual(stored);expect(f.roster).not.toHaveBeenCalled();
+});
+
+it.each(['roster','horizon'] as const)('does not renew %s confirmation or erase retained birthdays after a caught supporting failure',async source=>{
+ const active={...guests[0],birthDate:'1990-11-03'};
+ f.roster.mockResolvedValue({guests:[active],evidence:{['g:'+active.guestID]:'DOB_PRESENT'},populationComplete:true,diagnostics:{dob:diag}});
+ f.horizon.mockResolvedValue({guests:[active],upcomingBirthdays:[active],evidence:{['g:'+active.guestID]:'DOB_PRESENT'},populationComplete:true,diagnostics:diag});
+ const {getCloudbedsDobSnapshot}=await import('@/server/cloudbeds-dob-snapshot'),{supportingRefreshFailed}=await import('@/server/supporting-refresh-outcome');const one={...input,expectedGuests:1,fallbackGuests:[active] as any};const first=await getCloudbedsDobSnapshot(one,false,{requireRefreshOutcome:true});const good=await f[source]();f[source].mockImplementation(async()=>{supportingRefreshFailed();return good});vi.setSystemTime(new Date('2026-11-03T14:10:01Z'));
+ const failed=await getCloudbedsDobSnapshot(one,false,{requireRefreshOutcome:true});expect(failed.refreshSucceeded).toBe(false);expect(failed[source==='roster'?'roster':'birthdays'].confirmedAt).toBe(first[source==='roster'?'roster':'birthdays'].confirmedAt);expect(failed.birthdays.upcomingBirthdays).toHaveLength(1);expect(failed.status).toBe('PARTIAL');
+});
+it('does not turn a caught failed empty horizon into zero birthdays or renew confirmation',async()=>{
+ const active={...guests[0],birthDate:'1990-11-03'};f.roster.mockResolvedValue({guests:[active],evidence:{['g:'+active.guestID]:'DOB_PRESENT'},populationComplete:true,diagnostics:{dob:diag}});f.horizon.mockResolvedValue({guests:[active],upcomingBirthdays:[active],evidence:{['g:'+active.guestID]:'DOB_PRESENT'},populationComplete:true,diagnostics:diag});
+ const {getCloudbedsDobSnapshot}=await import('@/server/cloudbeds-dob-snapshot'),{supportingRefreshFailed}=await import('@/server/supporting-refresh-outcome');const one={...input,expectedGuests:1,fallbackGuests:[active] as any},first=await getCloudbedsDobSnapshot(one,false,{requireRefreshOutcome:true});vi.setSystemTime(new Date('2026-11-03T14:10:01Z'));f.horizon.mockImplementation(async()=>{supportingRefreshFailed();return{guests:[],upcomingBirthdays:[],evidence:{},populationComplete:true,diagnostics:diag}});
+ const failed=await getCloudbedsDobSnapshot(one,false,{requireRefreshOutcome:true});expect(failed.refreshSucceeded).toBe(false);expect(failed.birthdays.upcomingBirthdays).toHaveLength(1);expect(failed.birthdays.confirmedAt).toBe(first.birthdays.confirmedAt);expect(failed.birthdays.quality.populationComplete).toBe(false);
+});

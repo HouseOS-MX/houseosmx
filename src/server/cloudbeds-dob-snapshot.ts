@@ -5,7 +5,7 @@ import {isCurrentDobGuest,reconcileCurrentDobProfiles} from "@/server/cloudbeds-
 import {dobGuestKey,type DobDiagnostics,type DobEvidence} from "@/server/cloudbeds-dob";
 import {getCloudbedsBirthdayHorizon} from "@/server/cloudbeds-birthday-horizon";
 import {getCloudbedsInHouseGuestRoster} from "@/server/cloudbeds-inhouse-guest-roster";
-import {captureSupportingRefresh,supportingRefreshFailed} from './supporting-refresh-outcome';
+import {captureSupportingRefresh,retainSupportingFailures,supportingRefreshFailed,sanitizeSupportingFailures,supportingFailureFromError,unknownSupportingFailure,type SupportingFailureSummary,type SupportingFailureOrigin} from './supporting-refresh-outcome';
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 export const DOB_REFRESH_MS=10*60*1000;
@@ -22,6 +22,7 @@ export type CloudbedsDobSnapshot={
  lastAttemptAt:string;
  status:DobRefreshStatus;
  refreshSucceeded?:boolean;
+ refreshFailureDiagnostics?:SupportingFailureSummary;
  message:string;
  roster:DobSlice;
  birthdays:BirthdaySlice;
@@ -111,29 +112,30 @@ function mergeAfterConflict(latest:CloudbedsDobSnapshot,candidate:CloudbedsDobSn
 }
 
 async function refresh(input:RefreshInput,prior:CloudbedsDobSnapshot|null,attemptAt:string):Promise<CloudbedsDobSnapshot>{
+ const slice=async<T>(run:()=>Promise<T>)=>{try{const r=await captureSupportingRefresh(run);retainSupportingFailures(r);if(!r.succeeded)supportingRefreshFailed();return{...r.value,refreshSucceeded:r.succeeded};}catch(error){retainSupportingFailures(supportingFailureFromError(error));supportingRefreshFailed();throw error;}};
  const [rosterResult,birthdayResult]=await Promise.allSettled([
-  getCloudbedsInHouseGuestRoster(input.fallbackGuests,input.date,input.expectedGuests),
-  getCloudbedsBirthdayHorizon(input.date,input.horizonEnd),
+  slice(()=>getCloudbedsInHouseGuestRoster(input.fallbackGuests,input.date,input.expectedGuests)),
+  slice(()=>getCloudbedsBirthdayHorizon(input.date,input.horizonEnd)),
  ]);
  if(rosterResult.status==="rejected"&&birthdayResult.status==="rejected"&&!prior)throw new Error("Cloudbeds DOB refresh failed before any confirmed state existed.");
 
  let roster=prior?.roster;
  if(rosterResult.status==="fulfilled"){
-  const source=rosterResult.value,populationComplete=source.populationComplete;
+  const source=rosterResult.value,populationComplete=source.refreshSucceeded&&source.populationComplete;
   const guests=reconcileDobGuests({prior:prior?.roster.guests??[],current:source.guests,evidence:source.evidence,populationComplete,departedGuestKeys:source.departedGuestKeys,date:input.date,horizonEnd:input.horizonEnd,mode:"ROSTER"});
   const currentQuality=quality(source.guests,input.expectedGuests,populationComplete,source.evidence);
-  roster={guests,quality:currentQuality,evidence:retainedEvidence(guests,prior?.roster.evidence,source.evidence),attemptEvidence:source.evidence,attemptStatus:currentQuality.status,observedAt:attemptAt,diagnostics:source.diagnostics.dob,confirmedAt:currentQuality.status==="COMPLETE"?attemptAt:prior?.roster.confirmedAt??null,departedGuestKeys:source.departedGuestKeys};
+  roster={guests,quality:currentQuality,evidence:retainedEvidence(guests,prior?.roster.evidence,source.evidence),attemptEvidence:source.evidence,attemptStatus:currentQuality.status,observedAt:attemptAt,diagnostics:source.diagnostics.dob,confirmedAt:source.refreshSucceeded&&currentQuality.status==="COMPLETE"?attemptAt:prior?.roster.confirmedAt??null,departedGuestKeys:source.departedGuestKeys};
  }
  else if(roster)roster={...roster,attemptStatus:'FAILED',attemptEvidence:{}};
  if(!roster)roster={guests:[],quality:{status:"PARTIAL",expectedPopulation:input.expectedGuests,observedPopulation:0,confirmedDobs:0,unresolved:input.expectedGuests,populationComplete:false},diagnostics:emptyDiagnostics(),confirmedAt:null};
 
  let birthdays=prior?.birthdays;
  if(birthdayResult.status==="fulfilled"){
-  const source=birthdayResult.value,populationComplete=source.populationComplete===true,evidence=source.evidence??Object.fromEntries(source.guests.map(guest=>[dobGuestKey(guest),guest.birthDate?"DOB_PRESENT":"UNCONFIRMED"] satisfies [string,DobEvidence]));
+  const source=birthdayResult.value,populationComplete=source.refreshSucceeded&&source.populationComplete===true,evidence=source.evidence??Object.fromEntries(source.guests.map(guest=>[dobGuestKey(guest),guest.birthDate?"DOB_PRESENT":"UNCONFIRMED"] satisfies [string,DobEvidence]));
   const guests=reconcileDobGuests({prior:prior?.birthdays.guests??[],current:source.guests,evidence,populationComplete,date:input.date,horizonEnd:input.horizonEnd,mode:"BIRTHDAY"});
   const upcomingBirthdays=upcoming(guests,input.date,input.horizonEnd),currentQuality=quality(source.guests,null,populationComplete,evidence);
   const everyActiveAlertObserved=upcomingBirthdays.length>0&&upcomingBirthdays.every(guest=>evidence[dobGuestKey(guest)]==="DOB_PRESENT");
-  birthdays={guests,upcomingBirthdays,quality:currentQuality,diagnostics:source.diagnostics,confirmedAt:currentQuality.status==="COMPLETE"||everyActiveAlertObserved?attemptAt:prior?.birthdays.confirmedAt??null};
+  birthdays={guests,upcomingBirthdays,quality:currentQuality,diagnostics:source.diagnostics,confirmedAt:source.refreshSucceeded&&(currentQuality.status==="COMPLETE"||everyActiveAlertObserved)?attemptAt:prior?.birthdays.confirmedAt??null};
  }
  if(!birthdays)birthdays={guests:[],upcomingBirthdays:[],quality:{status:"PARTIAL",expectedPopulation:null,observedPopulation:0,confirmedDobs:0,unresolved:0,populationComplete:false},diagnostics:emptyDiagnostics(),confirmedAt:null};
 
@@ -169,6 +171,11 @@ export async function readCloudbedsDobSnapshot(date:string):Promise<CloudbedsDob
  return{...snapshot,date,horizonEnd,birthdays:{...snapshot.birthdays,upcomingBirthdays:upcoming(snapshot.birthdays.guests,date,horizonEnd)}};
 }
 
+function withFailureOrigin(snapshot:CloudbedsDobSnapshot,origin:SupportingFailureOrigin){
+ if(snapshot.refreshSucceeded!==false&&!snapshot.refreshFailureDiagnostics)return snapshot;
+ const summary=sanitizeSupportingFailures(snapshot.refreshFailureDiagnostics,origin);
+ return{...snapshot,refreshFailureDiagnostics:summary.failures.length||summary.truncated?summary:unknownSupportingFailure(origin)};
+}
 export async function getCloudbedsDobSnapshot(input:RefreshInput,force=false,options:{requireRefreshOutcome?:boolean}={}):Promise<CloudbedsDobSnapshot>{
  const scope=currentScope,initial=await getSharedDocument(scope),persisted=stored(initial?.state),current=persisted??await readCloudbedsDobSnapshot(input.date);
  if(!liveSourceRefreshAllowed('CLOUDBEDS',PROPERTY_ID)){
@@ -177,13 +184,13 @@ export async function getCloudbedsDobSnapshot(input:RefreshInput,force=false,opt
   return retained;
  }
  if(persisted&&persisted.date>input.date){const history=await readCloudbedsDobSnapshot(input.date);if(!history)throw new Error('Historical DOB state unavailable.');return history;}
- if(persisted?.date===input.date&&!force&&age(persisted.lastAttemptAt)<DOB_REFRESH_MS&&(!options.requireRefreshOutcome||typeof persisted.refreshSucceeded==='boolean'))return persisted;
- const pending=inFlight.get(scope);if(pending)return pending.then(snapshot=>snapshot.date===input.date?snapshot:getCloudbedsDobSnapshot(input,force,options));
+ if(persisted?.date===input.date&&!force&&age(persisted.lastAttemptAt)<DOB_REFRESH_MS&&(!options.requireRefreshOutcome||typeof persisted.refreshSucceeded==='boolean'))return options.requireRefreshOutcome?withFailureOrigin(persisted,'CACHED'):persisted;
+ const pending=inFlight.get(scope);if(pending)return pending.then(snapshot=>snapshot.date===input.date?(options.requireRefreshOutcome?withFailureOrigin(snapshot,'COALESCED'):snapshot):getCloudbedsDobSnapshot(input,force,options));
  const work=(async()=>{const attemptAt=new Date().toISOString();let candidate:CloudbedsDobSnapshot;
   if(persisted&&persisted.date<input.date){const history=await getSharedDocument(scopeFor(persisted.date));if((stored(history?.state)?.lastAttemptAt??'')<=persisted.lastAttemptAt){const archived=await saveSharedDocument(scopeFor(persisted.date),persisted,history?.revision||0,'SYSTEM · Cloudbeds DOB history');if(!archived.ok)throw new Error('DOB history changed during rollover.');}}
-  try{if(options.requireRefreshOutcome){const execution=await captureSupportingRefresh(()=>refresh(input,current,attemptAt));candidate={...execution.value,refreshSucceeded:execution.succeeded};}else candidate=await refresh(input,current,attemptAt)}catch(error){
+  try{if(options.requireRefreshOutcome){const execution=await captureSupportingRefresh(()=>refresh(input,current,attemptAt));candidate={...execution.value,refreshSucceeded:execution.succeeded,...(execution.failures.length||execution.truncated?{refreshFailureDiagnostics:sanitizeSupportingFailures(execution)}:!execution.succeeded?{refreshFailureDiagnostics:unknownSupportingFailure('FRESH')}:{})};}else candidate=await refresh(input,current,attemptAt)}catch(error){
    if(!current)throw error;
-    candidate={...current,date:input.date,horizonEnd:input.horizonEnd,birthdays:{...current.birthdays,upcomingBirthdays:upcoming(current.birthdays.guests,input.date,input.horizonEnd)},lastAttemptAt:attemptAt,status:"FAILED",message:"Latest Cloudbeds DOB refresh failed; last confirmed values retained.",...(options.requireRefreshOutcome?{refreshSucceeded:false}:{})};
+    candidate={...current,date:input.date,horizonEnd:input.horizonEnd,birthdays:{...current.birthdays,upcomingBirthdays:upcoming(current.birthdays.guests,input.date,input.horizonEnd)},lastAttemptAt:attemptAt,status:"FAILED",message:"Latest Cloudbeds DOB refresh failed; last confirmed values retained.",...(options.requireRefreshOutcome?{refreshSucceeded:false,refreshFailureDiagnostics:supportingFailureFromError(error)??unknownSupportingFailure('FRESH')}:{})};
   }
   let expectedRevision=initial?.revision||0;
   for(let attempt=0;attempt<4;attempt++){
