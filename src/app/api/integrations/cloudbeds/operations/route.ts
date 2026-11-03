@@ -1,7 +1,9 @@
 import {authorizeDataAccess,unavailableDataResponse,cloudbedsWorkReadPermissions} from '@/server/data-access';
 import {getCloudbedsOperationsQueue} from "@/server/cloudbeds-operations";
-import {persistRoomMoveWorkInvalidations} from "@/server/room-move-work-state";
-import {syncTurnoverThreeSIfActivated,degradedTurnoverGovernance} from "@/server/turnover-three-s";
+import {incompleteTurnoverGovernance,turnoverThreeSActivated,degradedTurnoverGovernance} from "@/server/turnover-three-s";
+import {listRequirementsBySourceRefs} from '@/server/binding-store';
+import {cloudbedsRequirementSourceRef} from '@/domain/cloudbeds-work';
+import {hasPermission} from '@/config/access/permissions';
 import {cloudbedsFailureResponse} from "@/server/cloudbeds-request";
 import {withCanonicalSourceRequest} from "@/server/canonical-refresh-diagnostics";
 export const runtime="nodejs";export const dynamic="force-dynamic";export async function GET(){return withCanonicalSourceRequest(async()=>{
@@ -9,14 +11,22 @@ export const runtime="nodejs";export const dynamic="force-dynamic";export async 
  let component="OPERATIONS_QUEUE";
  try{
   const queue=await getCloudbedsOperationsQueue();
-  component="ROOM_MOVE_WORK_INVALIDATION";await persistRoomMoveWorkInvalidations(queue.date,queue.turnover);
+  const propertyId=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
+  if(queue.property?.id&&queue.property.id!==propertyId)throw new Error('Saved operational property mismatch.');
   component="TURNOVER_THREE_S";
-  try{await syncTurnoverThreeSIfActivated(queue)}catch(error){
-   const turnoverGovernance=degradedTurnoverGovernance(queue,error);
-   console.error(JSON.stringify({event:"turnover_readiness_degraded",component,reason:turnoverGovernance.reason}));
-   return Response.json({...queue,turnoverGovernance},{status:200,headers:{"cache-control":"no-store"}});
-  }
-  return Response.json(queue,{status:200,headers:{"cache-control":"no-store"}});
+  let turnoverGovernance;
+  try{
+   const requirements=await turnoverThreeSActivated()?await listRequirementsBySourceRefs({propertyId,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true}):null;
+   turnoverGovernance=requirements?incompleteTurnoverGovernance(queue,requirements):undefined;
+  }catch(error){turnoverGovernance=degradedTurnoverGovernance(queue,error);}
+  if(turnoverGovernance)console.error(JSON.stringify({event:'turnover_readiness_degraded',component,reason:turnoverGovernance.reason}));
+  const guestAccess=hasPermission(auth.profile,'GUEST_VIEW');
+  const project=(item:typeof queue.turnover[number])=>{
+   if(guestAccess)return item;
+   const redact=(text:string)=>[item.guestName,item.nextGuest].reduce<string>((value,name)=>name?.trim()?value.replaceAll(name,'Guest'):value,text);
+   return{...item,guestName:'Guest',nextGuest:undefined,lateCheckoutNote:undefined,outcome:redact(item.outcome),evidence:redact(item.evidence)};
+  };
+  return Response.json({...queue,turnover:queue.turnover.map(project),arrivalReadiness:queue.arrivalReadiness.map(project),...(turnoverGovernance?{turnoverGovernance}:{})},{status:200,headers:{"cache-control":"no-store"}});
  }catch(error){
   // Keep guest data and arbitrary upstream messages out of diagnostic logs.
   console.error(JSON.stringify({event:"housekeeping_source_failed",component,errorClass:error instanceof Error?error.constructor.name:"Unknown",reason:error instanceof Error&&error.message==="Canonical governed turnover Requirement linkage is incomplete; Three-S activation was not applied."?"INCOMPLETE_GOVERNED_LINKAGE":"REQUEST_FAILED"}));

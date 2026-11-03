@@ -1,3 +1,5 @@
+// Producer regression: scheduled refresh capability; saved-only reads are covered separately.
+vi.mock('@/server/live-source-policy',async original=>({...await original<typeof import('@/server/live-source-policy')>(),liveSourceRefreshAllowed:()=>true}));
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {barReportingFixture,expectedDays} from './parrot-reporting-fixture';
 const state=vi.hoisted(()=>({docs:new Map<string,any>(),today:{summary:{revenue:60,grossSales:60,discounts:0,finishedOrders:1,itemsSold:1,averageOrder:60},coverage:{ordersFetched:1,itemsFetched:1,truncated:false,rateLimitRemaining:10},freshness:'LIVE'}}));

@@ -2,6 +2,7 @@
 import {Dispatch,SetStateAction,useCallback,useEffect,useRef,useState} from "react";
 import {isProviderFailureStatus,ProviderPollGate} from "@/lib/provider-polling";
 import {requestOverviewSource} from "@/lib/use-overview-source";
+import {subscribeHousekeepingChanges,type SharedChange} from './housekeeping-notifications';
 import {ClientSecurityChangedError,getClientSecuritySnapshot,isAuthorizationFailure,isClientSecurityCurrent,retireLegacyClientCache,scopedClientCacheKey} from '@/lib/client-security-context';
 
 export type SharedSyncState={status:"LOADING"|"SYNCED"|"SAVING"|"CONFLICT"|"OFFLINE"|"RESTRICTED";revision:number;updatedBy?:string;updatedAt?:string;message?:string;pendingOffline?:boolean};
@@ -209,20 +210,39 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
 
   useEffect(()=>{
     let active=true;
-    const refresh=async()=>{
+    let notificationLive=true;
+    const queued:{current:SharedChange|undefined}={current:undefined};
+    const refresh=async(change?:SharedChange)=>{
+      if(change)queued.current=change;
       if(!active||document.visibilityState!=="visible"||!hydratedRef.current||dirtyRef.current||committingRef.current||!pollGateRef.current.tryStart())return;
+      const notice=queued.current;queued.current=undefined;
       const mutation=mutationRef.current;
       const degraded=()=>setSync(s=>s.status==="SAVING"?s:{...s,status:"OFFLINE",message:"Provider unavailable; showing last-known shared state. Freshness is not confirmed.",pendingOffline:false});
       try{
-        const metadata=await sharedMetadata(scope);
+        const reset=notice?.fromRevision===null&&notice.revision!==revisionRef.current;
+        const metadata=notice&&notice.revision>0?{scope,revision:notice.revision,updatedAt:null,updatedBy:null}:await sharedMetadata(scope);
         if(!active||mutation!==mutationRef.current||dirtyRef.current||committingRef.current)return;
         if(metadata.revision<revisionRef.current){pollGateRef.current.succeeded();return;}
-        if(metadata.revision===revisionRef.current){
-          setSync(current=>current.status==="SYNCED"&&current.revision===metadata.revision&&current.updatedAt===(metadata.updatedAt||undefined)&&current.updatedBy===(metadata.updatedBy||undefined)?current:{status:"SYNCED",revision:metadata.revision,updatedBy:metadata.updatedBy||undefined,updatedAt:metadata.updatedAt||undefined,pendingOffline:false});
+        if(metadata.revision===revisionRef.current&&!reset){
+          setSync(current=>{const updatedAt=metadata.updatedAt||current.updatedAt,updatedBy=metadata.updatedBy||current.updatedBy;return current.status==="SYNCED"&&current.revision===metadata.revision&&current.updatedAt===updatedAt&&current.updatedBy===updatedBy?current:{status:"SYNCED",revision:metadata.revision,updatedBy,updatedAt,pendingOffline:false};});
           pollGateRef.current.succeeded();
           return;
         }
-        const remote=await sharedRead<T>(scope);
+        let remote:Envelope<T>;
+        if(notice?.keys?.length&&notice.fromRevision===revisionRef.current&&/^housekeeping-/.test(scope)){
+          const query=new URLSearchParams({date:scope.slice(13),revision:String(notice.revision)});for(const id of notice.keys)query.append('id',id);
+          const delta=await requestOverviewSource<Envelope<Record<string,unknown>>&{removedIds:string[];reset?:boolean}>(`housekeeping-delta:${scope}:${notice.revision}:${notice.keys.join(',')}`,async signal=>{
+            const response=await fetch(`/api/housekeeping/work?${query}`,{cache:'no-store',signal});
+            if(response.status===409)return{reset:true} as Envelope<Record<string,unknown>>&{removedIds:string[];reset:true};
+            if(!response.ok)throw new SharedReadError(`Housekeeping readback unavailable (${response.status})`,response.status);
+            return response.json();
+          });
+          if(delta.reset)remote=await sharedRead<T>(scope);
+          else{
+            const combined={...(stateRef.current as Record<string,unknown>),...delta.state};for(const id of delta.removedIds)delete combined[id];
+            remote={...delta,state:combined as T};
+          }
+        }else remote=await sharedRead<T>(scope);
         if(!active||mutation!==mutationRef.current)return;
         if(!active||mutation!==mutationRef.current||dirtyRef.current||committingRef.current)return;
         if(remote.state===null||remote.revision<revisionRef.current)return;
@@ -247,19 +267,30 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
         }
         if(!(error instanceof SharedReadError)||isProviderFailureStatus(error.status)){pollGateRef.current.providerFailed();degraded();}
       }finally{
+        if(active&&!notificationLive)setSync(s=>s.status==='SAVING'||s.status==='RESTRICTED'?s:{...s,status:'OFFLINE',message:'Live updates unavailable; showing last-confirmed shared state. Reconnect or refresh to confirm changes.'});
         pollGateRef.current.finished();
+        const pending=queued.current as SharedChange|undefined;
+        if(active&&pending&&pending.revision>revisionRef.current)queueMicrotask(()=>void refresh());
       }
     };
+    const housekeeping=/^housekeeping-/.test(scope);
+    const unsubscribe=subscribeHousekeepingChanges(scope,notice=>{void refresh(notice);},()=>{
+      notificationLive=false;
+      if(active)setSync(s=>s.status==='SAVING'||s.status==='RESTRICTED'?s:{...s,status:'OFFLINE',message:'Live updates unavailable; showing last-confirmed shared state. Reconnect or refresh to confirm changes.'});
+    },()=>{notificationLive=true;});
     const onVisible=()=>{if(document.visibilityState==="visible")void refresh();};
     const onFocus=()=>{void refresh();};
-    const timer=window.setInterval(()=>{void refresh()},ACTIVE_POLL_MS);
+    const timer=housekeeping?null:window.setInterval(()=>{void refresh()},ACTIVE_POLL_MS);
     document.addEventListener("visibilitychange",onVisible);
     window.addEventListener("focus",onFocus);
+    window.addEventListener("online",onFocus);
     return()=>{
       active=false;
-      window.clearInterval(timer);
+      unsubscribe();
+      if(timer!==null)window.clearInterval(timer);
       document.removeEventListener("visibilitychange",onVisible);
       window.removeEventListener("focus",onFocus);
+      window.removeEventListener("online",onFocus);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[scope]);

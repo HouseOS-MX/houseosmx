@@ -1,0 +1,38 @@
+import {authorizeDataAccess} from '@/server/data-access';
+import {watchHousekeeping} from '@/server/housekeeping-changes';
+import {AsyncResource} from 'node:async_hooks';
+export const runtime='nodejs';export const dynamic='force-dynamic';export const maxDuration=60;
+const property=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
+export async function GET(request:Request){
+ const auth=await authorizeDataAccess(['HOUSEKEEPING_VIEW']);if('response' in auth)return auth.response;
+ // A shared observer runs in its first subscriber's async context. Each
+ // reauthorization must retain this request's own cookie/session context.
+ const authorizeSubscriber=AsyncResource.bind(()=>authorizeDataAccess(['HOUSEKEEPING_VIEW']));
+ const url=new URL(request.url),date=url.searchParams.get('date'),requestedProperty=url.searchParams.get('propertyId');
+ if(requestedProperty&&requestedProperty!==property)return new Response(null,{status:403});
+ if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date))return Response.json({error:'A dated Housekeeping scope is required.'},{status:400});
+ const identity=(a:typeof auth)=>JSON.stringify([a.user.id,a.user.role,a.profile.permissions,a.profile.properties]);
+ let stop=()=>{},heartbeat:ReturnType<typeof setInterval>,deadline:ReturnType<typeof setTimeout>,closed=false;
+ const stream=new ReadableStream<Uint8Array>({
+  start(controller){
+   const send=(event:string,value:unknown)=>{if(!closed)controller.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`));};
+   const close=()=>{if(closed)return;closed=true;stop();clearInterval(heartbeat);clearTimeout(deadline);request.signal.removeEventListener('abort',close);controller.close();};
+   let chain=Promise.resolve();
+   stop=watchHousekeeping(date,{
+    change(change){chain=chain.then(async()=>{
+     if(closed)return;const fresh=await authorizeSubscriber();
+     if('response' in fresh||identity(auth)!==identity(fresh)){send('restricted',{});close();return;}
+     send('revision',change);
+    }).catch(()=>{send('unavailable',{});close();});},
+    // A storage outage must not create a rapid EventSource reconnect/read loop.
+    // Keep the bounded stream open; watcher recovery and its normal expiry own retries.
+    error(){send('unavailable',{});},
+    status(live){send(live?'connected':'recovering',{});},
+   });
+   heartbeat=setInterval(()=>send('heartbeat',{}),15000);deadline=setTimeout(close,55000);
+   request.signal.addEventListener('abort',close,{once:true});
+  },
+  cancel(){closed=true;stop();clearInterval(heartbeat);clearTimeout(deadline);},
+ });
+ return new Response(stream,{headers:{'content-type':'text/event-stream','cache-control':'no-store, no-transform','x-accel-buffering':'no'}});
+}

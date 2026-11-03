@@ -1,4 +1,5 @@
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
+import {liveSourceRefreshAllowed} from './live-source-policy';
 import {birthdayDateWithinStay,type GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 import {isCurrentDobGuest,reconcileCurrentDobProfiles} from "@/server/cloudbeds-dob-population";
 import {dobGuestKey,type DobDiagnostics,type DobEvidence} from "@/server/cloudbeds-dob";
@@ -167,6 +168,11 @@ export async function readCloudbedsDobSnapshot(date:string):Promise<CloudbedsDob
 
 export async function getCloudbedsDobSnapshot(input:RefreshInput,force=false):Promise<CloudbedsDobSnapshot>{
  const scope=currentScope,initial=await getSharedDocument(scope),persisted=stored(initial?.state),current=persisted??await readCloudbedsDobSnapshot(input.date);
+ if(!liveSourceRefreshAllowed('CLOUDBEDS',PROPERTY_ID)){
+  const retained=await readCloudbedsDobSnapshot(input.date);
+  if(!retained)throw new Error('Saved DOB source is unavailable. The shared refresh must establish it.');
+  return retained;
+ }
  if(persisted&&persisted.date>input.date){const history=await readCloudbedsDobSnapshot(input.date);if(!history)throw new Error('Historical DOB state unavailable.');return history;}
  if(persisted?.date===input.date&&!force&&age(persisted.lastAttemptAt)<DOB_REFRESH_MS)return persisted;
  const pending=inFlight.get(scope);if(pending)return pending.then(snapshot=>snapshot.date===input.date?snapshot:getCloudbedsDobSnapshot(input,force));

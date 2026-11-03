@@ -3,7 +3,10 @@ import {cloudbedsTurnoverStandardV1} from '@/config/operations/stayover-bathroom
 import type {CloudbedsWorkQueue} from '@/domain/cloudbeds-work';
 import {cloudbedsCandidates,syncCloudbedsHousekeepingCandidates} from '@/server/requirement-engine';
 import {readCurrentTurnoverThreeS} from '@/server/turnover-three-s';
-import {GET} from '@/app/api/integrations/cloudbeds/operations/route';
+import {refreshTurnoverSource} from '@/server/turnover-source-refresh';
+import {withCanonicalSourceRequest} from '@/server/canonical-refresh-diagnostics';
+// The identical ordering writer now belongs to the scheduled refresh, not GET.
+const refreshResponse=async()=>withCanonicalSourceRequest(async()=>Response.json(await refreshTurnoverSource(m.queue)));
 const m=vi.hoisted(()=>({queue:{} as CloudbedsWorkQueue,rows:[] as any[],work:{} as any,standards:[] as any[],posts:[] as any[],events:[] as any[],reads:[] as string[],raceVerified:false,requests:[] as any[],requirementGets:0,failReadFrom:Infinity}));
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic-session'})})}));
 vi.mock('@/server/access-control',()=>({resolvedAccessProfileForUser:async()=>({permissions:['HOUSEKEEPING_VIEW','FRONT_DESK_VIEW'],properties:['8335835769864192']})}));
@@ -46,32 +49,32 @@ beforeEach(()=>{
  }));
 });
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllEnvs();vi.unstubAllGlobals()});
-describe('C503 canonical turnover ordering',()=>{
+describe('C503 scheduled canonical turnover ordering',()=>{
  it('reproduces a new subject with no row, establishes it before Three-S and returns the unchanged feed',async()=>{
-  expect(m.rows).toHaveLength(0);const response=await GET();expect(response.status).toBe(200);expect(response.headers.get('x-houseos-source-request-id')).toMatch(/^[0-9a-f-]{36}$/);expect(await response.json()).toEqual(m.queue);
+  expect(m.rows).toHaveLength(0);const response=await refreshResponse();expect(response.status).toBe(200);expect(response.headers.get('x-houseos-source-request-id')).toMatch(/^[0-9a-f-]{36}$/);expect(await response.json()).toEqual(m.queue);
   expect(m.rows).toHaveLength(1);expect(m.rows[0]).toMatchObject({source_ref:m.queue.turnover[0].id,policy_json:{standardId:'std-cloudbeds-turnover',standardVersion:1},status:'OPEN'});
   expect(m.posts[0].prefer).toContain('ignore-duplicates');expect(m.events.filter(e=>e.event_type==='REQUIREMENT_CREATED')).toHaveLength(1);
  });
  it('uses the queue operating date across midnight, without rewriting yesterday',async()=>{
   m.queue=makeQueue('2026-10-18');const yesterday=dbrow(raw());m.rows=[structuredClone(yesterday)];m.queue=makeQueue('2026-10-19');
-  expect((await GET()).status).toBe(200);expect(m.rows.find(r=>r.id===yesterday.id)).toEqual(yesterday);expect(m.rows).toHaveLength(2);
+  expect((await refreshResponse()).status).toBe(200);expect(m.rows.find(r=>r.id===yesterday.id)).toEqual(yesterday);expect(m.rows).toHaveLength(2);
   expect(m.reads).toContain('housekeeping-2026-10-19');expect(m.reads).not.toContain('housekeeping-2026-10-18');
  });
  it('simultaneous synchronization creates one canonical key and one creation receipt',async()=>{
-  const responses=await Promise.all([GET(),GET()]);expect(responses.map(r=>r.status)).toEqual([200,200]);
+  const responses=await Promise.all([refreshResponse(),refreshResponse()]);expect(responses.map(r=>r.status)).toEqual([200,200]);
   expect(m.rows).toHaveLength(1);expect(m.events.filter(e=>e.event_type==='REQUIREMENT_CREATED')).toHaveLength(1);
  });
  it('preserves existing VERIFIED identity, assignment, evidence, verification and policy',async()=>{
   const row={...dbrow(raw()),status:'VERIFIED',assigned_person_id:'synthetic-person',evidence_ids:['inspection'],verification_json:{result:'VERIFIED',verifiedBy:'Synthetic verifier'},satisfied_at:'2026-10-19T06:00:02Z'};
-  m.rows=[structuredClone(row)];expect((await GET()).status).toBe(200);expect(m.rows).toEqual([row]);expect(m.posts).toHaveLength(0);
+  m.rows=[structuredClone(row)];expect((await refreshResponse()).status).toBe(200);expect(m.rows).toEqual([row]);expect(m.posts).toHaveLength(0);
  });
  it('does not reset or rewrite an unrelated 1,867-row legacy population',async()=>{
   const base=dbrow(raw());m.rows=Array.from({length:1867},(_,i)=>({...base,id:'00000000-0000-4000-8000-'+String(i).padStart(12,'0'),requirement_key:'synthetic-retained-'+i,source_ref:'turnover-2026-10-18-retained-'+i,policy_json:{source:'SOURCE_TRUTH'},assigned_person_id:'synthetic-retained-owner'}));
-  const retained=structuredClone(m.rows);expect((await GET()).status).toBe(200);expect(m.rows.slice(0,1867)).toEqual(retained);expect(m.rows).toHaveLength(1868);
+  const retained=structuredClone(m.rows);expect((await refreshResponse()).status).toBe(200);expect(m.rows.slice(0,1867)).toEqual(retained);expect(m.rows).toHaveLength(1868);
   expect(m.events.filter(e=>e.event_type==='REQUIREMENT_CREATED')).toHaveLength(1);
  });
  it('does not overwrite verification completed between the initial read and insert',async()=>{
-  m.raceVerified=true;expect((await GET()).status).toBe(200);expect(m.rows).toHaveLength(1);
+  m.raceVerified=true;expect((await refreshResponse()).status).toBe(200);expect(m.rows).toHaveLength(1);
   expect(m.rows[0]).toMatchObject({status:'VERIFIED',assigned_person_id:'synthetic-assignee',evidence_ids:['synthetic-inspection'],verification_json:{verifiedBy:'Synthetic verifier'}});
   expect(m.events.filter(e=>e.event_type==='REQUIREMENT_CREATED')).toHaveLength(0);
  });
@@ -81,14 +84,14 @@ describe('C503 canonical turnover ordering',()=>{
   if(reason==='cancelled')m.rows=[{...dbrow(raw()),status:'CANCELLED'}];
   if(reason==='superseded')m.rows=[{...dbrow(raw()),status:'SUPERSEDED'}];
   if(reason==='legacy unbound')m.rows=[{...dbrow(raw()),requirement_key:'synthetic-legacy',policy_json:{source:'SOURCE_TRUTH'},status:'OPEN'}];
-  const before=structuredClone(m.rows),response=await GET();expect(response.status).toBe(200);const body=await response.json();expect(body).toMatchObject({ok:true,turnover:m.queue.turnover,turnoverGovernance:{status:"INCOMPLETE",linkedTurnovers:0,eligibleTurnovers:1}});expect(body.turnoverGovernance.issues).toHaveLength(1);expect(m.rows).toEqual(before);
+  const before=structuredClone(m.rows),response=await refreshResponse();expect(response.status).toBe(200);const body=await response.json();expect(body).toMatchObject({ok:true,turnover:m.queue.turnover,turnoverGovernance:{status:"INCOMPLETE",linkedTurnovers:0,eligibleTurnovers:1}});expect(body.turnoverGovernance.issues).toHaveLength(1);expect(m.rows).toEqual(before);
   expect(m.events).toHaveLength(0);
  });
  it('does not create work from stale, held, occupied or unmapped source',async()=>{
-  m.queue.sourceFreshness='STALE';const response=await GET();expect(response.status).toBe(200);expect(await response.json()).toMatchObject({sourceFreshness:'STALE',turnoverGovernance:{status:'INCOMPLETE'}});expect(m.posts).toHaveLength(0);
-  m.queue=makeQueue();m.queue.turnover[0].roomOccupied=true;expect((await GET()).status).toBe(200);expect(m.posts).toHaveLength(0);
-  m.queue.turnover[0].roomOccupied=false;m.queue.turnover[0].workReleased=false;expect((await GET()).status).toBe(200);expect(m.posts).toHaveLength(0);
-  m.queue.turnover[0].workReleased=true;m.queue.turnover[0].mappingConfidence='UNMAPPED';expect((await GET()).status).toBe(200);expect(m.posts).toHaveLength(0);
+  m.queue.sourceFreshness='STALE';const response=await refreshResponse();expect(response.status).toBe(200);expect(await response.json()).toMatchObject({sourceFreshness:'STALE',turnoverGovernance:{status:'INCOMPLETE'}});expect(m.posts).toHaveLength(0);
+  m.queue=makeQueue();m.queue.turnover[0].roomOccupied=true;expect((await refreshResponse()).status).toBe(200);expect(m.posts).toHaveLength(0);
+  m.queue.turnover[0].roomOccupied=false;m.queue.turnover[0].workReleased=false;expect((await refreshResponse()).status).toBe(200);expect(m.posts).toHaveLength(0);
+  m.queue.turnover[0].workReleased=true;m.queue.turnover[0].mappingConfidence='UNMAPPED';expect((await refreshResponse()).status).toBe(200);expect(m.posts).toHaveLength(0);
  });
 });
 
@@ -97,7 +100,7 @@ describe('C503 exact-source query bounds with retained history',()=>{
  const expectScoped=()=>{for(const request of scopedGets()){expect(request.url.searchParams.get('property_id')).toBe('eq.8335835769864192');expect(request.url.searchParams.get('source')).toBe('eq.CLOUDBEDS');expect(request.url.searchParams.has('status')).toBe(false);expect(request.url.searchParams.get('source_ref')).toBeTruthy();}};
  it.each([false,true])('downloads only current rows with 5,908 retained history records; missing=%s',async missing=>{
   const retained=history();m.rows=[...structuredClone(retained),...(missing?[]:[{...dbrow(raw()),status:'VERIFIED'}])];
-  expect((await GET()).status).toBe(200);expect(m.rows.slice(0,5908)).toEqual(retained);expectScoped();
+  expect((await refreshResponse()).status).toBe(200);expect(m.rows.slice(0,5908)).toEqual(retained);expectScoped();
   expect(requestStats()).toEqual({requirementPages:2,requirementRows:missing?1:2,requirementPosts:missing?1:0,requirementKeyGets:0,allGets:8,allPosts:missing?6:4,allPatches:2,total:missing?16:14});
   expect(scopedGets().every(r=>r.url.searchParams.get('source_ref')==='in.("'+m.queue.turnover[0].id+'")')).toBe(true);
  });
@@ -105,7 +108,7 @@ describe('C503 exact-source query bounds with retained history',()=>{
   const retained=history(),original=m.queue.turnover[0];
   m.queue.turnover=Array.from({length:161},(_,i)=>({...original,id:'turnover-2026-10-19-current-'+i,roomID:'synthetic-unit-'+i}));
   m.rows=[...structuredClone(retained),...(missing?[]:m.queue.turnover.map(item=>dbrow(cloudbedsCandidates(item,{status:'OPEN',evidence:[]},{standards:m.standards},false)[0])))];
-  expect((await GET()).status).toBe(200);expect(m.rows.slice(0,5908)).toEqual(retained);expectScoped();
+  expect((await refreshResponse()).status).toBe(200);expect(m.rows.slice(0,5908)).toEqual(retained);expectScoped();
   const gets=scopedGets();expect(gets).toHaveLength(6);expect(gets.map(r=>JSON.parse('['+r.url.searchParams.get('source_ref').slice(4,-1)+']').length)).toEqual([80,80,1,80,80,1]);
   expect(requestStats()).toEqual({requirementPages:6,requirementRows:missing?161:322,requirementPosts:missing?161:0,requirementKeyGets:0,allGets:12,allPosts:missing?326:4,allPatches:162,total:missing?500:178});
  });
@@ -113,7 +116,7 @@ describe('C503 exact-source query bounds with retained history',()=>{
   const eligible={...m.queue.turnover[0],requirementSourceRef:'turnover-2026-10-19-canonical:move:A> B'};
   m.queue.turnover=[eligible,{...eligible,id:'duplicate-view'},...['held','occupied','unmapped','other'].map(kind=>({...eligible,id:kind,requirementSourceRef:kind,workReleased:kind!=='held',roomOccupied:kind==='occupied',mappingConfidence:kind==='unmapped'?'UNMAPPED' as const:'EXACT_LABEL' as const,ownerFunction:kind==='other'?'Front Desk' as const:'Cleaning' as const}))];
   m.rows=[...history(),{...dbrow(cloudbedsCandidates(eligible,{status:'OPEN',evidence:[]},{standards:m.standards},false)[0]),status:'VERIFIED'}];
-  expect((await GET()).status).toBe(200);expectScoped();expect(scopedGets()).toHaveLength(2);
+  expect((await refreshResponse()).status).toBe(200);expectScoped();expect(scopedGets()).toHaveLength(2);
   expect(scopedGets().every(r=>r.url.searchParams.get('source_ref')==='in.("'+eligible.requirementSourceRef+'")')).toBe(true);expect(m.posts).toHaveLength(0);
  });
  it('the standalone creation helper also reads only its exact source refs',async()=>{
@@ -126,17 +129,17 @@ describe('C503 exact-source query bounds with retained history',()=>{
  });
  it('a failed later initial batch rejects the incomplete population before creating or applying anything',async()=>{
   const original=m.queue.turnover[0];m.queue.turnover=Array.from({length:81},(_,i)=>({...original,id:'turnover-2026-10-19-'+i}));m.rows=history();m.failReadFrom=2;
-  const response=await GET();expect(response.status).toBe(200);expect(await response.json()).toMatchObject({turnoverGovernance:{status:'UNAVAILABLE',linkedTurnovers:null}});expect(m.posts).toHaveLength(0);expect(m.events).toHaveLength(0);expect(m.requests.every(r=>r.method==='GET')).toBe(true);expectScoped();
+  const response=await refreshResponse();expect(response.status).toBe(200);expect(await response.json()).toMatchObject({turnoverGovernance:{status:'UNAVAILABLE',linkedTurnovers:null}});expect(m.posts).toHaveLength(0);expect(m.events).toHaveLength(0);expect(m.requests.every(r=>r.method==='GET')).toBe(true);expectScoped();
  });
  it('a failed fresh post-creation read preserves committed work and reports readiness unavailable',async()=>{
-  m.rows=history();m.failReadFrom=2;const response=await GET();expect(response.status).toBe(200);expect(await response.json()).toMatchObject({turnoverGovernance:{status:'UNAVAILABLE',linkedTurnovers:null}});expect(m.posts).toHaveLength(1);expect(m.rows).toHaveLength(5909);
+  m.rows=history();m.failReadFrom=2;const response=await refreshResponse();expect(response.status).toBe(200);expect(await response.json()).toMatchObject({turnoverGovernance:{status:'UNAVAILABLE',linkedTurnovers:null}});expect(m.posts).toHaveLength(1);expect(m.rows).toHaveLength(5909);
   expect(m.requests.filter(r=>r.table==='houseos_requirements'&&r.method==='PATCH')).toHaveLength(0);expectScoped();
  });
  it('a failed later cursor page rejects all rows for the scoped source',async()=>{
   const base=dbrow(raw());m.rows=[...history(),...Array.from({length:500},(_,i)=>({...base,id:'10000000-0000-4000-8000-'+String(i).padStart(12,'0'),requirement_key:'synthetic-version-'+i}))];m.failReadFrom=2;
-  const response=await GET();expect(response.status).toBe(200);expect(await response.json()).toMatchObject({turnoverGovernance:{status:'UNAVAILABLE',linkedTurnovers:null}});expect(m.requests.every(r=>r.method==='GET')).toBe(true);expect(scopedGets()[1].url.searchParams.get('id')).toBe('gt.10000000-0000-4000-8000-000000000499');
+  const response=await refreshResponse();expect(response.status).toBe(200);expect(await response.json()).toMatchObject({turnoverGovernance:{status:'UNAVAILABLE',linkedTurnovers:null}});expect(m.requests.every(r=>r.method==='GET')).toBe(true);expect(scopedGets()[1].url.searchParams.get('id')).toBe('gt.10000000-0000-4000-8000-000000000499');
  });
  it('an empty eligible population performs zero Requirement reads',async()=>{
-  m.rows=history();m.queue.turnover[0].workReleased=false;expect((await GET()).status).toBe(200);expect(scopedGets()).toHaveLength(0);expect(m.posts).toHaveLength(0);
+  m.rows=history();m.queue.turnover[0].workReleased=false;expect((await refreshResponse()).status).toBe(200);expect(scopedGets()).toHaveLength(0);expect(m.posts).toHaveLength(0);
  });
 });

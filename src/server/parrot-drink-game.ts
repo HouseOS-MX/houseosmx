@@ -1,5 +1,7 @@
 import {getIntegrationSecret} from "@/server/integration-secrets";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
+import {retainedLiveValue} from './live-source-policy';
+import {readParrotLivePopulation} from './parrot-live-population';
 
 const API_BASE="https://api.parrot.rest/external";
 const SECRET_NAME="houseos_parrot_api_key";
@@ -106,5 +108,8 @@ async function snapshot(date:string,endTime:string,prefix:string){
   }catch(error){if(existing)return{...existing,freshness:"STALE" as const,warning:`Parrot drink refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};throw error}
 }
 
-export async function getParrotDrinkGameTodaySnapshot(){const now=new Date(),date=localDate(now);return snapshot(date,localTime(now),"parrot-drink-game-today")}
+export async function getParrotDrinkGameTodaySnapshot(){
+ const {drinks}=await readParrotLivePopulation(localDate());
+ return retainedLiveValue(drinks,'Parrot drink-category source');
+}
 export async function getParrotDrinkGameYesterdaySnapshot(){const date=previousDate(localDate(new Date()));return snapshot(date,"23:59:59","parrot-drink-game-yesterday")}

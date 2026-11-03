@@ -6,6 +6,8 @@ import {cloudbedsWorkScope,cloudbedsWorkStateKey,mergeCloudbedsWorkRecords,norma
 import {cloudbedsVerificationInvalidationReason} from "@/domain/cloudbeds-readiness";
 import type {HousekeepingWorkAction} from "@/domain/housekeeping-workflow";
 import {useSharedState} from "@/lib/use-shared-state";
+import {requestOverviewSource} from './use-overview-source';
+import {ClientSecurityChangedError,SourceAuthorizationError,getClientSecuritySnapshot,isClientSecurityCurrent} from './client-security-context';
 
 function canonicalTransition(previous:CloudbedsWorkState,proposed:CloudbedsWorkState):HousekeepingWorkAction|null{
   if(proposed.status==="VERIFIED")return"VERIFY";
@@ -17,7 +19,7 @@ function canonicalTransition(previous:CloudbedsWorkState,proposed:CloudbedsWorkS
 
 export function useCloudbedsWorkState(date:string){
   const {user}=useAccessSession();
-  const {state,setState,sync,commit}=useSharedState<Record<string,CloudbedsWorkState>>(
+  const {state,setState,sync,commit,acceptCanonical}=useSharedState<Record<string,CloudbedsWorkState>>(
     cloudbedsWorkScope(date),
     {},
     cloudbedsWorkStateKey(date),
@@ -29,17 +31,33 @@ export function useCloudbedsWorkState(date:string){
   const patchWork=useCallback((id:string,patch:Partial<CloudbedsWorkState>)=>{
     updateWork(id,current=>({...current,...patch}));
   },[updateWork]);
+  const saveWorkAction=useCallback(async(id:string,action:HousekeepingWorkAction,reason?:string,acceptanceCriteria?:readonly import('@/domain/turnover-acceptance').TurnoverAcceptanceCriterionId[])=>{
+      const authority=getClientSecuritySnapshot();
+      const response=await fetch("/api/housekeeping/work",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({date,workId:id,action,reason,acceptanceCriteria})});
+      const data=await response.json().catch(()=>null);
+      if(!isClientSecurityCurrent(authority))throw new ClientSecurityChangedError();
+      if(!response.ok||!data?.ok||!data?.workState)throw new Error(data?.error||"Turnover action could not be saved.");
+      const committed=normalizeCloudbedsWorkState(data.workState);
+      try{
+        const saved=await requestOverviewSource<{scope:string;state:Record<string,CloudbedsWorkState>;revision:number;updatedAt:string;updatedBy:string}>(`shared:${cloudbedsWorkScope(date)}:after:${data.workRevision}`,async signal=>{
+          const read=await fetch(`/api/shared/${cloudbedsWorkScope(date)}`,{cache:'no-store',signal});
+          if(read.status===401||read.status===403)throw new SourceAuthorizationError(read.status);
+          if(!read.ok)throw new Error('Canonical work readback is unavailable.');return read.json();
+        });
+        if(saved.revision<data.workRevision||!saved.state?.[id])throw new Error('Canonical work readback is not yet confirmed.');
+        acceptCanonical(saved);
+      }catch(error){
+        if(!isClientSecurityCurrent(authority))throw new ClientSecurityChangedError();
+        throw new Error(`Work was saved. Canonical screen readback is pending; do not repeat the action. ${error instanceof Error?error.message:''}`);
+      }
+      return {...data,workState:committed};
+  },[acceptCanonical,date]);
   const commitWork=useCallback(async(id:string,updater:(current:CloudbedsWorkState)=>CloudbedsWorkState)=>{
     const previous=state[id]??{status:"OPEN",evidence:[]};
     const proposed=updater(previous);
     const action=canonicalTransition(previous,proposed);
     if(action){
-      const response=await fetch("/api/housekeeping/work",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({date,workId:id,action,reason:proposed.rejectionReason})});
-      const data=await response.json().catch(()=>null);
-      if(!response.ok||!data?.ok||!data?.workState)throw new Error(data?.error||"Turnover action could not be saved.");
-      const committed=normalizeCloudbedsWorkState(data.workState);
-      setState(current=>({...current,[id]:committed}));
-      return committed;
+      return (await saveWorkAction(id,action,proposed.rejectionReason)).workState;
     }
     let committed:CloudbedsWorkState|undefined;
     await commit(current=>{
@@ -48,7 +66,7 @@ export function useCloudbedsWorkState(date:string){
     });
     if(!committed)throw new Error("Housekeeping state could not be committed.");
     return committed;
-  },[commit,date,setState,state,user.displayName]);
+  },[saveWorkAction,commit,state,user.displayName]);
   const reconcileVerifiedSourceTruth=useCallback(async(items:CloudbedsWorkItem[],blockedUnitIDs:ReadonlySet<string>)=>{
     const candidates=items.filter(item=>{
       const current=state[item.id];if(current?.status!=="VERIFIED")return false;
@@ -71,7 +89,7 @@ export function useCloudbedsWorkState(date:string){
     });
     return changed;
   },[commit,state]);
-  return {work:state,setWork:setState,patchWork,updateWork,commitWork,reconcileVerifiedSourceTruth,sync};
+  return {work:state,setWork:setState,patchWork,updateWork,commitWork,saveWorkAction,reconcileVerifiedSourceTruth,sync};
 }
 
 export async function uploadCloudbedsEvidence(date:string,workId:string,file:File):Promise<CloudbedsEvidence>{

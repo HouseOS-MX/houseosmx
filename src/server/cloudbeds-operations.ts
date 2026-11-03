@@ -6,7 +6,9 @@ import {compareCloudbedsTurnoverRoute,compareCloudbedsWork,type CloudbedsWorkIte
 import {lateCheckoutDisposition,lateCheckoutScope,normalizeLateCheckoutState,type LateCheckoutRecord} from "@/domain/late-checkout";
 import {physicalInHouseRoomMove,type RoomMoveEvent} from "@/domain/room-move";
 import {getSharedDocument} from "@/server/house-store";
-import {reconcileCloudbedsRoomMoves} from "@/server/room-move-store";
+import {reconcileCloudbedsRoomMoves,getCloudbedsRoomMoveLedger} from "@/server/room-move-store";
+import {liveSourceRefreshAllowed} from './live-source-policy';
+import {roomMovesForOperatingDate} from '@/domain/room-move';
 
 const DEFAULT_CHECKIN="14:00";
 
@@ -272,7 +274,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
 
 export async function getCloudbedsOperationsContext(force=false){
   const snapshot=await getCanonicalCloudbedsToday(force);
-  const [lateCheckout,roomMoveState]=await Promise.all([getSharedDocument(lateCheckoutScope(snapshot.data.date)),reconcileCloudbedsRoomMoves(snapshot.data)]);
+  const [lateCheckout,roomMoveState]=await Promise.all([getSharedDocument(lateCheckoutScope(snapshot.data.date)),liveSourceRefreshAllowed('CLOUDBEDS',snapshot.data.property.id)?reconcileCloudbedsRoomMoves(snapshot.data):getCloudbedsRoomMoveLedger().then(ledger=>({moves:roomMovesForOperatingDate(ledger,snapshot.data.date)}))]);
   const queue:CloudbedsOperationsQueue={...buildCloudbedsOperationsQueue(snapshot.data,{lateCheckoutState:lateCheckout?.state,roomMoves:roomMoveState.moves}),sourceFreshness:snapshot.sync.freshness};
   return {queue,today:snapshot};
 }

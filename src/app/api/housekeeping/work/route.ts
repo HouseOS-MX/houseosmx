@@ -21,6 +21,7 @@ import {syncCloudbedsHousekeepingCandidates} from "@/server/requirement-engine";
 import {applyRequirementLifecycleAction} from "@/server/requirement-lifecycle-service";
 import {getRequirementLifecycleControl,controlsFromLifecycleDocument,REQUIREMENT_LIFECYCLE_SCOPE} from "@/server/requirement-lifecycle-store";
 import {setHousekeepingAction} from "@/server/action-timing";
+import {authorizeDataAccess} from '@/server/data-access';
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -28,6 +29,17 @@ export const dynamic="force-dynamic";
 type Action=HousekeepingWorkAction;
 const actionPermission=(action:Action)=>action==="START"?"CLEANING_START" as const:action==="SUBMIT"?"CLEANING_SUBMIT" as const:action==="VERIFY"?"BED_READY_VERIFY" as const:"BED_READY_REJECT" as const;
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
+/** Targeted canonical readback; an advanced revision requires full gap recovery. */
+export async function GET(request:Request){
+ const auth=await authorizeDataAccess(['HOUSEKEEPING_VIEW']);if('response' in auth)return auth.response;
+ const url=new URL(request.url),date=url.searchParams.get('date'),ids=[...new Set(url.searchParams.getAll('id'))],revision=Number(url.searchParams.get('revision'));
+ if(url.searchParams.has('propertyId')&&url.searchParams.get('propertyId')!==PROPERTY_ID)return new Response(null,{status:403});
+ if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!ids.length||ids.length>32||ids.some(id=>!id||id.length>200)||!url.searchParams.has('revision')||!Number.isSafeInteger(revision)||revision<0)return Response.json({error:'A date, bounded work IDs and canonical revision are required.'},{status:400});
+ const scope=cloudbedsWorkScope(date),doc=await getSharedDocument(scope);
+ if((doc?.revision??0)!==revision)return Response.json({revision:doc?.revision??0,reset:true},{status:409,headers:{'cache-control':'no-store'}});
+ const state=normalizeCloudbedsWorkRecord(doc?.state);
+ return Response.json({scope,revision,state:Object.fromEntries(ids.filter(id=>state[id]).map(id=>[id,state[id]])),removedIds:ids.filter(id=>!state[id]),updatedAt:doc?.updatedAt??null,updatedBy:doc?.updatedBy??null},{headers:{'cache-control':'no-store'}});
+}
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
 
 async function commitWorkState(date:string,item:CloudbedsWorkItem,action:Action,actorName:string,reason?:string,acceptanceCriteria?:readonly TurnoverAcceptanceCriterionId[],initialDocument?:SharedDocument|null){

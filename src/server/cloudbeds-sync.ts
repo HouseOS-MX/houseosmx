@@ -33,7 +33,7 @@ export function reconcileGuestCountriesRepresented(summary:GuestCountriesReprese
 export async function getCanonicalCloudbedsToday(force=false){
   const fixture=await readPreviewGuestSource();
   if(fixture)return{data:mergeCloudbedsTodaySnapshots(null,fixture.today),sync:{...fixture.sync,domain:"pms-today"}};
-  return getCanonicalData<CloudbedsTodaySnapshot>({domain:"pms-today",source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:30_000,staleIfErrorMs:15*60_000,force,serviceDate,reconcile:mergeCloudbedsTodaySnapshots,loader:getCloudbedsTodaySnapshot});
+  return getCanonicalData<CloudbedsTodaySnapshot>({liveSource:'CLOUDBEDS',domain:"pms-today",source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:5*60_000,staleIfErrorMs:15*60_000,force,serviceDate,reconcile:mergeCloudbedsTodaySnapshots,loader:getCloudbedsTodaySnapshot});
 }
 
 export async function getCanonicalCloudbedsFinance(force=false){
@@ -48,7 +48,7 @@ export async function getCanonicalCloudbedsFinance(force=false){
 export async function getCanonicalCloudbedsGuests(force=false){
   const fixture=await readPreviewGuestSource();
   if(fixture)return{data:fixture.intelligence,sync:{...fixture.sync,domain:GUEST_DOMAIN}};
-  return getCanonicalData<CloudbedsGuestIntelligence>({domain:GUEST_DOMAIN,source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:60_000,staleIfErrorMs:15*60_000,force,serviceDate,loader:async()=>getCloudbedsGuestIntelligence({enrichHistory:true,previous:(await readCanonicalData<CloudbedsGuestIntelligence>(GUEST_DOMAIN,PROPERTY_ID))?.data})});
+  return getCanonicalData<CloudbedsGuestIntelligence>({liveSource:'CLOUDBEDS',domain:GUEST_DOMAIN,source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:5*60_000,staleIfErrorMs:15*60_000,force,serviceDate,loader:async()=>getCloudbedsGuestIntelligence({enrichHistory:true,previous:(await readCanonicalData<CloudbedsGuestIntelligence>(GUEST_DOMAIN,PROPERTY_ID))?.data})});
 }
 
 export async function getCanonicalCloudbedsNationalities(force=false){
@@ -56,7 +56,7 @@ export async function getCanonicalCloudbedsNationalities(force=false){
   const population=dobPopulationFromToday(today.data);
   if(!population?.authoritative||guests.data.date!==population.date)throw new Error("Authoritative current PMS country population unavailable.");
   const currentMembershipKey=JSON.stringify([population.date,population.stays.map(stay=>[stay.reservationID,stay.guestCount]).sort(),[...new Set(guests.data.guests.map(guest=>JSON.stringify([dobGuestKey(guest),guest.reservationID,guest.status,guest.checkIn])))].sort()]);
-  const read=(refresh:boolean)=>getCanonicalData<CloudbedsNationalitySnapshot>({domain:NATIONALITY_DOMAIN,source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:2*60_000,staleIfErrorMs:30*60_000,force:refresh,serviceDate,loader:async()=>{
+  const read=(refresh:boolean)=>getCanonicalData<CloudbedsNationalitySnapshot>({liveSource:'CLOUDBEDS',domain:NATIONALITY_DOMAIN,source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:5*60_000,staleIfErrorMs:30*60_000,force:refresh,serviceDate,loader:async()=>{
     const countrySource=await getDobRosterCountryContext(guests.data.guests,guests.data.date,population,guests.data.countryContextEvidence);
     const nationalities=reconcileNationalityCoverage(countrySource.nationalities,population.expectedGuests);
     const residenceCountries=reconcileNationalityCoverage(countrySource.residenceCountries,population.expectedGuests);
@@ -89,15 +89,15 @@ export async function getCanonicalCloudbedsReporting(date:string,force=false){
 }
 
 export async function syncCloudbedsAll(force=true){
+  const {refreshLiveSource}=await import('./live-source-refresh');
+  const operational=await refreshLiveSource(PROPERTY_ID,'CLOUDBEDS');
   const results=await Promise.allSettled([
-    getCanonicalCloudbedsToday(force),
     getCanonicalCloudbedsFinance(force),
-    getCanonicalCloudbedsGuests(force),
     getCanonicalCloudbedsBusiness(force),
   ]);
-  const names=["pms-today","finance-today",GUEST_DOMAIN,"business-mtd"];
+  const names=["finance-today","business-mtd"];
   const domains=results.map((result,index)=>result.status==="fulfilled"?{domain:names[index],ok:true,freshness:result.value.sync.freshness,syncedAt:result.value.sync.syncedAt,revision:result.value.sync.revision}:{domain:names[index],ok:false,error:result.reason instanceof Error?result.reason.message:"Synchronization failed"});
-  return{ok:domains.every(x=>x.ok),asOf:new Date().toISOString(),propertyId:PROPERTY_ID,domains};
+  return{ok:domains.every(x=>x.ok)&&['CONFIRMED','NOT_DUE'].includes(operational.status),asOf:new Date().toISOString(),propertyId:PROPERTY_ID,domains,operational};
 }
 
 export async function cloudbedsSyncStatus(){

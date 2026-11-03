@@ -35,7 +35,7 @@ export async function changeBarInventoryStandard(propertyId:string,profile:Acces
     // This Parrot integration is explicitly Apapacho-only. Other properties cannot
     // use its catalog to create operational policy.
     if(propertyId!==APAPACHO_INVENTORY_PROPERTY)return {status:400,error:"No inventory source is configured for this property."};
-    const snapshot=await getParrotInventorySnapshot(),item=snapshot.items.find(row=>row.uuid===command.supplyUuid);
+    const snapshot=await getParrotInventorySnapshot({onDemand:true}),item=snapshot.items.find(row=>row.uuid===command.supplyUuid);
     if(!item)return {status:400,error:"Supply was not found in this property's canonical inventory."};
     const result=saveBarInventoryThreshold(state,{supplyUuid:item.uuid,supplyId:item.supplyId,name:item.name,unitLabel:item.presentationName||item.presentationUnit||"presentation",minimum:command.minimum,ideal:command.ideal},propertyId,actor,now);
     if(!result.ok)return {status:400,error:result.error};state=result.state;
