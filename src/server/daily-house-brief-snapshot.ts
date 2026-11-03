@@ -1,3 +1,4 @@
+import {summarizeReturningGuests} from '@/domain/returning-guests';
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {cloudbedsDepartureSubjects,reconcileCloudbedsTodaySnapshot} from "@/server/cloudbeds-departures";
 import {getCanonicalCloudbedsGuests,getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
@@ -78,14 +79,15 @@ function compactGuestData(guest:CloudbedsGuestIntelligence,today:CloudbedsTodayS
  const countryRepresented=Math.min(expectedGuests,Math.max(0,sourceGuestCountries?.representedGuests??0));
  const explicit=Math.min(countryRepresented,sourceGuestCountries?.fromExplicitNationality??0);
  const guestCountriesRepresented=sourceGuestCountries?{...sourceGuestCountries,representedGuests:countryRepresented,totalGuests:expectedGuests,unknownGuests:Math.max(0,expectedGuests-countryRepresented),uniqueCountries:sourceGuestCountries.countries.length,fromExplicitNationality:explicit,fromResidenceFallback:Math.min(Math.max(0,countryRepresented-explicit),sourceGuestCountries.fromResidenceFallback)}:undefined;
- const returningGuests=guest.guests.filter(row=>row.returning===true).map(row=>({reservationID:row.reservationID,guestID:row.guestID,guestName:row.guestName,checkIn:row.checkIn,checkOut:row.checkOut,stayCount:row.stayCount,lastStayDate:row.lastStayDate})).sort((a,b)=>(a.checkIn||"").localeCompare(b.checkIn||"")||a.guestName.localeCompare(b.guestName)).slice(0,8);
+ const returningSummary=summarizeReturningGuests(guest);
+ const returningGuests=returningSummary.guests.map(row=>({reservationID:row.reservationID,guestID:row.guestID,guestName:row.guestName,checkIn:row.checkIn,checkOut:row.checkOut,stayCount:row.stayCount,lastStayDate:row.lastStayDate})).sort((a,b)=>(a.checkIn||"").localeCompare(b.checkIn||"")||a.guestName.localeCompare(b.guestName)).slice(0,8);
  return{
   ok:true,
   date:guest.date,
   birthdayHorizonDays:guest.birthdayHorizonDays,
   upcomingBirthdays:guest.upcomingBirthdays||[],
   returningGuests,
-  returningGuestsStatus:guest.returningGuestsStatus,
+  returningGuestsStatus:returningSummary.status,
   nationalities,
   residenceCountries:nationalityCanonical?.residenceCountries,
   guestCountriesRepresented,
