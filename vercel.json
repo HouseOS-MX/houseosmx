@@ -70,7 +70,8 @@
       "fix/c-pms-operating-date-01": false,
       "fix/d-shared-refresh-internal-updates-01": false,
       "fix/d-refresh-activation-criteria-01": false,
-      "fix/d-dob-support-failure-diagnostics-01": false
+      "fix/d-dob-support-failure-diagnostics-01": false,
+      "fix/d-refresh-budget-fit-01": false
     }
   },
   "crons": [

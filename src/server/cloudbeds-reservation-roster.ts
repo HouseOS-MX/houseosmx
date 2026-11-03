@@ -1,4 +1,4 @@
-import {cloudbedsOperationalRequest} from './cloudbeds-operational-request';
+import {cloudbedsOperationalRequest,cloudbedsObservationTime} from './cloudbeds-operational-request';
 import {cloudbedsCollectionScope} from './cloudbeds-request';
 import {isCurrentDobGuest} from './cloudbeds-dob-population';
 import {supportingInvalidResponse,supportingRefreshFailed,supportingFailureFromError,retainSupportingFailures,captureSupportingRefresh,type SupportingFailureSummary} from './supporting-refresh-outcome';
@@ -64,11 +64,12 @@ function reconcileGuestRows(rows:Row[]):{rows:Row[];complete:boolean}{
  });
  return{rows:[...reconciled,...unidentified],complete};
 }
-export type ReservationRoster={rows:Row[];membershipComplete:boolean;reservationCount:number;pages:number};
+export type ReservationRoster={rows:Row[];membershipComplete:boolean;reservationCount:number;pages:number;observedAt:string};
 async function collect():Promise<ReservationRoster>{
- const reservations=new Map<string,Row>(),guestCopies=new Map<string,Row[]>();let pages=0;
+ const reservations=new Map<string,Row>(),guestCopies=new Map<string,Row[]>();let pages=0,observedAt=new Date().toISOString();
  for(let pageNumber=1;pageNumber<=10;pageNumber++){
   const payload=await request('getReservations',{propertyID,status:'checked_in',includeGuestsDetails:true,includeAllRooms:true,pageNumber,pageSize:100});
+  const at=cloudbedsObservationTime(payload);if(at&&at<observedAt)observedAt=at;
   const batch=list(payload),before=reservations.size,root=rec(payload),data=rec(root?.data);pages=pageNumber;
   for(const row of batch){const id=str(row,['reservationID','reservationId']);if(!id||!str(row,['status','reservationStatus']))invalid(payload);reservations.set(id,row);guestCopies.set(id,[...(guestCopies.get(id)??[]),...reservationGuestRows(row)]);}
   const totalValue=root?.total??root?.totalCount??data?.total??data?.totalCount;
@@ -93,7 +94,7 @@ async function collect():Promise<ReservationRoster>{
   if(!reconciled.complete||expected===null||unique(active)!==expected||active.some(row=>!identified(row)))membershipComplete=false;
   result[index]=rows;
  }}));
- return{rows:result.flat(),membershipComplete,reservationCount:result.filter(rows=>rows.some(current)).length,pages};
+ return{rows:result.flat(),membershipComplete,reservationCount:result.filter(rows=>rows.some(current)).length,pages,observedAt};
 }
 // Reuse only within one producer budget. No TTL extension or cross-interval cache.
 const outcomes=new WeakMap<ReservationRoster,SupportingFailureSummary>();

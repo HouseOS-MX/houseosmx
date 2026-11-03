@@ -1,3 +1,4 @@
+import {cloudbedsEnrichmentAllowed} from './cloudbeds-request';
 import {cloudbedsOperationalRequest} from './cloudbeds-operational-request';
 import {summarizeReturningGuests} from '@/domain/returning-guests';
 import type {GuestNationalityTruth} from "./cloudbeds-nationalities";
@@ -93,6 +94,7 @@ async function readGuestStayHistory(guestID:string):Promise<RetainedGuestHistory
  const cached=historyCache.get(clean);if(cached&&cached.expires>Date.now())return cached.value;
  const found:Row[]=[];let complete=false;
  for(let pageNumber=1;pageNumber<=5;pageNumber++){
+  if(pageNumber>1&&!cloudbedsEnrichmentAllowed('SECONDARY'))break;
   const payload=await request({propertyID:PROPERTY_ID,guestID:clean,includeGuestsDetails:false,includeAllRooms:false,pageNumber,pageSize:100,sortByRecent:true});
   const root=rec(payload),data=root?.data;
   if(root?.success===false||!(Array.isArray(payload)||Array.isArray(data)||Array.isArray(rec(data)?.reservations)||Array.isArray(root?.reservations)))throw new Error("Cloudbeds guest history did not return a valid reservation list.");
@@ -177,6 +179,7 @@ export async function getCloudbedsGuestIntelligence(options:{enrichHistory?:bool
     const ids=candidates.slice(0,20).map(item=>item.id);
     // Keep the existing twenty-ID / five-page bounds; reduce peak history fan-out to four.
     for(let offset=0;offset<ids.length;offset+=4){
+      if(!cloudbedsEnrichmentAllowed('SECONDARY'))break;
       const batch=ids.slice(offset,offset+4),results=await Promise.allSettled(batch.map(id=>readGuestStayHistory(id)));
       const map=new Map(batch.map((id,index)=>[id,results[index]]));
       guests=guests.map(g=>{
