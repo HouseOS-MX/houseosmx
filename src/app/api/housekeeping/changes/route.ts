@@ -24,7 +24,9 @@ export async function GET(request:Request){
      if('response' in fresh||identity(auth)!==identity(fresh)){send('restricted',{});close();return;}
      send('revision',change);
     }).catch(()=>{send('unavailable',{});close();});},
-    error(){send('unavailable',{});close();},
+    // A storage outage must not create a rapid EventSource reconnect/read loop.
+    // Keep the bounded stream open; watcher recovery and its normal expiry own retries.
+    error(){send('unavailable',{});},
     status(live){send(live?'connected':'recovering',{});},
    });
    heartbeat=setInterval(()=>send('heartbeat',{}),15000);deadline=setTimeout(close,55000);

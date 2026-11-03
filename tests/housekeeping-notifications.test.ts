@@ -34,6 +34,12 @@ describe('canonical change notices',()=>{
   const change=vi.fn();stops.push(watchHousekeeping('2026-11-03',{change,error:vi.fn()}));await vi.advanceTimersByTimeAsync(1);
   f.subscriber.change({scope:'housekeeping-2026-11-03',fromRevision:1,revision:3,keys:['A']});f.subscriber.change({scope:'housekeeping-2026-11-03',fromRevision:1,revision:2,keys:['B']});expect(change).toHaveBeenCalledTimes(2);expect(change.mock.lastCall?.[0].revision).toBe(3);
  });
+ it('confirms an unchanged revision on reconnect and ignores metadata overtaken by a push',async()=>{
+  const change=vi.fn(),error=vi.fn();stops.push(watchHousekeeping('2026-11-03',{change,error}));await vi.advanceTimersByTimeAsync(1);
+  f.subscriber.status(true);await vi.advanceTimersByTimeAsync(1);expect(change).toHaveBeenCalledTimes(2);expect(change.mock.lastCall?.[0]).toMatchObject({revision:1,fromRevision:null});
+  f.subscriber.status(true);f.subscriber.change({scope:'housekeeping-2026-11-03',fromRevision:1,revision:2,keys:['A']});await vi.advanceTimersByTimeAsync(1);
+  expect(change.mock.lastCall?.[0].revision).toBe(2);expect(error).not.toHaveBeenCalled();
+ });
  it('submission stays SUBMITTED; same-actor verification is denied and independent physical acceptance is required',()=>{
   const submitted=applyHousekeepingWorkAction(f.doc.state.A,'SUBMIT','Synthetic Cleaner');expect(submitted.status).toBe('SUBMITTED');
   const criteria=TURNOVER_ACCEPTANCE_CRITERIA.map(c=>c.id);

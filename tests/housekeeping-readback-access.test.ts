@@ -34,3 +34,7 @@ it('reauthorizes before each notice and closes on identity or grant changes with
  const reader=response.body!.getReader();f.user={id:'different-user',role:'Cleaning'};f.emit.change({scope:'housekeeping-2026-11-03',fromRevision:6,revision:7,keys:['private-work-id']});
  const message=new TextDecoder().decode((await reader.read()).value);expect(message).toContain('event: restricted');expect(message).not.toContain('private-work-id');expect(f.stopped).toBe(1);controller.abort();
 });
+it('marks metadata failures unavailable without starting a rapid reconnect loop',async()=>{
+ const controller=new AbortController(),response=await stream(new Request('https://synthetic.invalid/api/housekeeping/changes?date=2026-11-03',{signal:controller.signal})),reader=response.body!.getReader();
+ f.emit.error();expect(new TextDecoder().decode((await reader.read()).value)).toContain('event: unavailable');expect(f.stopped).toBe(0);controller.abort();expect(f.stopped).toBe(1);
+});

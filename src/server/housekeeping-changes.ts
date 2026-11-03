@@ -15,7 +15,11 @@ export function watchHousekeeping(date:string,listener:Listener){
   const emit=(change:HousekeepingChange)=>{if(current.closed||change.revision<=(current.revision??-1))return;current.revision=change.revision;for(const s of current.listeners)s.change(change);};
   const read=()=>{
    if(current.reading)return current.reading;
-   current.reading=(async()=>{try{const meta=await getSharedDocumentMetadata(scope);if(current.closed)return;const revision=meta?.revision??0;if(revision<(current.revision??0))throw new Error('Revision regressed');emit({scope,fromRevision:null,revision,keys:null});}catch{if(!current.closed)for(const s of current.listeners)s.error();}finally{current.reading=null;}})();return current.reading;
+   current.reading=(async()=>{try{const meta=await getSharedDocumentMetadata(scope);if(current.closed)return;const revision=meta?.revision??0;
+    // A push can overtake this metadata response. Retain the newer high-water.
+    if(revision<(current.revision??0))return;
+    current.revision=revision;for(const s of current.listeners)s.change({scope,fromRevision:null,revision,keys:null});
+   }catch{if(!current.closed)for(const s of current.listeners)s.error();}finally{current.reading=null;}})();return current.reading;
   };
   // Register transport first; metadata then closes the subscribe race.
   current.stop=subscribeBackendRevisions({

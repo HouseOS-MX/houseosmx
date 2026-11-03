@@ -224,7 +224,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
         if(!active||mutation!==mutationRef.current||dirtyRef.current||committingRef.current)return;
         if(metadata.revision<revisionRef.current){pollGateRef.current.succeeded();return;}
         if(metadata.revision===revisionRef.current&&!reset){
-          setSync(current=>current.status==="SYNCED"&&current.revision===metadata.revision&&current.updatedAt===(metadata.updatedAt||undefined)&&current.updatedBy===(metadata.updatedBy||undefined)?current:{status:"SYNCED",revision:metadata.revision,updatedBy:metadata.updatedBy||undefined,updatedAt:metadata.updatedAt||undefined,pendingOffline:false});
+          setSync(current=>{const updatedAt=metadata.updatedAt||current.updatedAt,updatedBy=metadata.updatedBy||current.updatedBy;return current.status==="SYNCED"&&current.revision===metadata.revision&&current.updatedAt===updatedAt&&current.updatedBy===updatedBy?current:{status:"SYNCED",revision:metadata.revision,updatedBy,updatedAt,pendingOffline:false};});
           pollGateRef.current.succeeded();
           return;
         }

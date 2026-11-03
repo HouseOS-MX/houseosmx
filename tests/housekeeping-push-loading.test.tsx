@@ -2,8 +2,8 @@ import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {beforeEach,afterEach,expect,it,vi} from 'vitest';
 import {establishClientSecurity,clearClientSecurity} from '@/lib/client-security-context';
-const f=vi.hoisted(()=>({notice:null as any,offline:null as any}));
-vi.mock('@/lib/housekeeping-notifications',()=>({subscribeHousekeepingChanges:(_scope:string,notice:any,offline:any)=>{f.notice=notice;f.offline=offline;return()=>{};}}));
+const f=vi.hoisted(()=>({notice:null as any,offline:null as any,connected:null as any}));
+vi.mock('@/lib/housekeeping-notifications',()=>({subscribeHousekeepingChanges:(_scope:string,notice:any,offline:any,connected:any)=>{f.notice=notice;f.offline=offline;f.connected=connected;return()=>{};}}));
 import {useSharedState} from '@/lib/use-shared-state';
 let renderer:ReactTestRenderer,result:ReturnType<typeof useSharedState<Record<string,any>>>;
 const scope='housekeeping-2026-11-03';
@@ -27,4 +27,8 @@ it('makes no idle Housekeeping metadata polls over five minutes; push rereads th
 it('preserves a newer draft when a revision arrives and labels unavailable push truthfully',async()=>{
  await act(async()=>{result.setState({A:{note:'unsaved synthetic text'}});f.notice({scope,fromRevision:1,revision:2,keys:['A']});f.offline();});
  expect(result.state.A.note).toBe('unsaved synthetic text');expect(result.sync.status).toBe('OFFLINE');expect(result.sync.message).toMatch(/last-confirmed|last-known/);
+});
+it('recovers an unchanged revision without renewing or erasing the original confirmation clock',async()=>{
+ const stamp=result.sync.updatedAt;await act(async()=>{f.offline();});expect(result.sync.status).toBe('OFFLINE');
+ await act(async()=>{f.connected();f.notice({scope,fromRevision:null,revision:1,keys:null});});expect(result.sync.status).toBe('SYNCED');expect(result.sync.updatedAt).toBe(stamp);
 });
