@@ -1,5 +1,5 @@
 import type {GuestSignal} from "@/server/cloudbeds-guest-intelligence";
-import {supportingRefreshFailed} from './supporting-refresh-outcome';
+import {captureSupportingRefresh,retainSupportingFailures,supportingRefreshFailed,supportingRequestDiagnostic,type SupportingFailureSummary} from './supporting-refresh-outcome';
 
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -8,7 +8,7 @@ const LOOKUP_CONCURRENCY=4;
 const LOOKUP_GAP_MS=120;
 
 type Row=Record<string,unknown>;
-type CachedDob={expires:number;birthDate:string|null;sourceObserved:boolean;requestFailed?:boolean};
+type CachedDob={expires:number;birthDate:string|null;sourceObserved:boolean;requestFailed?:boolean;failureDiagnostics?:SupportingFailureSummary};
 export type DobEvidence="DOB_PRESENT"|"DOB_ABSENT_CONFIRMED"|"UNCONFIRMED";
 export type DobDiagnostics={candidates:number;profileLookups:number;profileSuccesses:number;datesFound:number;lookupFailures:number;sourceObserved:boolean;unresolved?:number;complete?:boolean};
 export type DobEnrichmentResult={guests:GuestSignal[];diagnostics:DobDiagnostics;evidence:Record<string,DobEvidence>};
@@ -51,18 +51,21 @@ export function extractDobFromPayload(payload:unknown,guestID?:string|null):stri
 }
 
 async function request(endpoint:string,params:Record<string,string|number|boolean>){
+ const diagnostic=supportingRequestDiagnostic(endpoint);
  const apiKey=(process.env.CLOUDBEDS_API_KEY||"").trim();
- if(!apiKey){supportingRefreshFailed();throw new Error("CLOUDBEDS_API_KEY is not configured.");}
+ if(!apiKey){diagnostic.configuration();supportingRefreshFailed();throw new Error("CLOUDBEDS_API_KEY is not configured.");}
  const url=new URL(`${API_BASE}/${endpoint}`);
  for(const [key,value] of Object.entries(params))url.searchParams.set(key,String(value));
  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12_000);
  try{
   const response=await fetch(url,{cache:"no-store",signal:controller.signal,headers:{accept:"application/json","x-api-key":apiKey,"X-PROPERTY-ID":PROPERTY_ID}});
-  const text=await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{payload=null}
+  diagnostic.response(response.status);
+  const text=await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{diagnostic.parsingFailure();payload=null}
+  diagnostic.parsed(payload);
   if(!response.ok)throw new Error(`Cloudbeds ${endpoint} failed (${response.status}).`);
   if(!payload||(typeof payload==='object'&&(payload as Row).success===false))supportingRefreshFailed();
   return payload;
- }catch(error){supportingRefreshFailed();throw error;}finally{clearTimeout(timer)}
+ }catch(error){diagnostic.failure(error,controller.signal.aborted);supportingRefreshFailed();throw error;}finally{clearTimeout(timer)}
 }
 
 async function lookupDob(guest:Pick<GuestSignal,"guestID"|"reservationID">):Promise<CachedDob>{
@@ -70,20 +73,21 @@ async function lookupDob(guest:Pick<GuestSignal,"guestID"|"reservationID">):Prom
  // attribute the first DOB in a reservation payload to a specific person.
  const cacheKey=guest.guestID?`g:${guest.guestID}`:"";
  if(!cacheKey)return{expires:Date.now()+CACHE_MS,birthDate:null,sourceObserved:false};
- const cached=cache.get(cacheKey);if(cached&&cached.expires>Date.now())return cached;
- const pending=inFlight.get(cacheKey);if(pending)return pending;
- const work=(async()=>{let sourceObserved=false,birthDate:string|null=null,requestFailed=false;
+ const cached=cache.get(cacheKey);if(cached&&cached.expires>Date.now()){retainSupportingFailures(cached.failureDiagnostics,'CACHED');return cached;}
+ const pending=inFlight.get(cacheKey);if(pending)return pending.then(value=>{retainSupportingFailures(value.failureDiagnostics,'COALESCED');return value;});
+ const work=captureSupportingRefresh(async()=>{let sourceObserved=false,birthDate:string|null=null,requestFailed=false;
   try{const payload=await request("getGuest",{propertyID:PROPERTY_ID,guestID:guest.guestID!,includeGuestRequirements:false});if(!payload||(typeof payload==='object'&&(payload as Row).success===false))requestFailed=true;sourceObserved=true;birthDate=extractDobFromPayload(payload,guest.guestID)}catch{requestFailed=true;supportingRefreshFailed();}
   if(!birthDate&&guest.reservationID){
    try{const payload=await request("getReservation",{propertyID:PROPERTY_ID,reservationID:guest.reservationID,includeGuestRequirements:false});if(!payload||(typeof payload==='object'&&(payload as Row).success===false))requestFailed=true;sourceObserved=true;birthDate=extractDobFromPayload(payload,guest.guestID)}catch{requestFailed=true;supportingRefreshFailed();}
   }
-  const value={expires:Date.now()+CACHE_MS,birthDate,sourceObserved,requestFailed};
+  return{expires:Date.now()+CACHE_MS,birthDate,sourceObserved,requestFailed};
+ }).then(({value,failures,truncated})=>{const result:CachedDob={...value,...(failures.length||truncated?{failureDiagnostics:{failures,truncated}}:{})};
   // Cache positive observations and confirmed absence. A failed lookup is not a
   // confirmed negative and must remain retryable.
-  if(sourceObserved)cache.set(cacheKey,value);
-  return value;
- })();
- inFlight.set(cacheKey,work);try{return await work}finally{if(inFlight.get(cacheKey)===work)inFlight.delete(cacheKey)}
+  if(value.sourceObserved)cache.set(cacheKey,result);
+  return result;
+ });
+ inFlight.set(cacheKey,work);try{const value=await work;retainSupportingFailures(value.failureDiagnostics,'FRESH');return value;}finally{if(inFlight.get(cacheKey)===work)inFlight.delete(cacheKey)}
 }
 
 async function mapWithConcurrency<T,R>(items:T[],limit:number,fn:(item:T,index:number)=>Promise<R>):Promise<R[]>{

@@ -2,12 +2,19 @@ import {AsyncLocalStorage} from "node:async_hooks";
 import {randomUUID} from "node:crypto";
 import {CloudbedsSourceError} from "./cloudbeds-request";
 import {ProviderUnavailableError} from "./provider-errors";
+import {sanitizeSupportingFailures} from './supporting-refresh-outcome';
 
 export type RefreshStage="CACHE_READ"|"CACHE_HIT"|"COALESCED"|"LOADER"|"RECONCILE"|"SNAPSHOT_METADATA"|"CACHE_WRITE"|"CONFLICT_READ"|"CAS_RETRY";
 export type CasOutcome="NOT_ATTEMPTED"|"ACCEPTED"|"CONFLICT"|"LATEST_REUSED"|"RETRY_ACCEPTED"|"RETRY_CONFLICT";
 export type NewerSnapshot="YES"|"NO"|"UNKNOWN";
 type DiagnosticFields={stage:RefreshStage;sourceFreshness:"LIVE"|"STALE"|"UNAVAILABLE";cacheAgeMs:number|null;loaderAttempts:number;retryOutcome:"NOT_NEEDED"|"SUCCEEDED"|"FAILED"|"EXHAUSTED";casOutcome:CasOutcome;newerConfirmedSnapshot:NewerSnapshot;errorCategory?:string;errorCode?:string};
 const requests=new AsyncLocalStorage<string>();
+
+/** Existing server diagnostics, correlated to a real producer slot. No source data. */
+export function emitDobSupportingDiagnostics(interval:number,startedAt:string,ok:boolean,value:unknown){
+ if(!Number.isSafeInteger(interval)||interval<0||!Number.isFinite(Date.parse(startedAt)))return;
+ try{console.info(JSON.stringify({event:'canonical_supporting_refresh',requestId:requests.getStore()||randomUUID(),domain:'dob-birthday',interval,startedAt:new Date(startedAt).toISOString(),ok,...sanitizeSupportingFailures(value)}));}catch{/* Diagnostics never change execution or persistence. */}
+}
 
 /** Server-generated correlation only; no incoming identifiers or payloads are retained. */
 export async function withCanonicalSourceRequest(run:()=>Promise<Response>){

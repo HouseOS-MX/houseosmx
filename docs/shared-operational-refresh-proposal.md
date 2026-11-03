@@ -1,10 +1,10 @@
 # Shared operational refresh: draft activation and rollback runbook
 
-This activation-criteria follow-up is Draft only. It changes no live scheduler, provider, database, Realtime, permission or deployment setting. PR #311 is merged/staged but public Production remains on its earlier READY deployment.
+This diagnostic-only follow-up is Draft only. It changes no live scheduler, provider, database, Realtime, permission or deployment setting. PR #311 and PR #312 are merged/staged; both builds remain unpromoted and public Production remains on its earlier READY deployment.
 
 ## Producer and scheduling
 
-The draft adds exactly one authenticated Vercel cron: GET /api/system/live-source-refresh, */5 * * * *. The original three cron entries, their order and their schedules are unchanged. All original 66 disabled deployment guards remain; the isolated follow-up adds its own disabled guard (67 total). Preview/development requests and requests without the exact existing CRON_SECRET bearer credential receive 404 before source access. There is no schedule-header, property or force override. POST is the same interval-fenced producer, for controlled bootstrap only.
+The draft adds exactly one authenticated Vercel cron: GET /api/system/live-source-refresh, */5 * * * *. The original three cron entries, their order and their schedules are unchanged. All original 67 disabled deployment guards remain; this diagnostic follow-up adds its own disabled guard (68 total). Preview/development requests and requests without the exact existing CRON_SECRET bearer credential receive 404 before source access. There is no schedule-header, property or force override. POST is the same interval-fenced producer, for controlled bootstrap only.
 
 A durable wall-clock interval marker is separate from the active CAS lease. A completed 08:00:02 run permits the 08:05:00 interval. Duplicate invocations of an attempted interval do not retry providers. A failed interval permits the next interval; an overlapping active job does not consume the next slot. The active lease is released in finally; a crashed invocation is fenced for at most five minutes. The route's 240-second platform limit is shorter than that crash fence. Only the last two attempt summaries are retained in each v2 coordination document, without replacing source history. Backward clock movement cannot re-run an already claimed slot.
 
@@ -15,6 +15,26 @@ Cloudbeds confirms PMS, uses that same canonical queue/date for existing turnove
 Ordinary operational reads use existing saved canonical documents, never loader capability, refresh leases or a provider wait. Original source timestamps and expiry remain authoritative: five-minute CURRENT, retained LAST CONFIRMED, then Unknown according to the existing source-specific bounds. DOB keeps its existing ten-minute producer and negative-evidence policy. No historical financial polling is added.
 
 Released A DOB/privacy reconciliation, evidence timestamps and expiry behavior remain unchanged. Existing DOB adapters gain execution-outcome observation only; released C staff-overview files remain byte-identical. The Housekeeping page and its pre-07:00 operating-date guard are unchanged. A PMS calendar date cannot be joined to another House work date. This package does not permit a new action date, unbind requirements or change the released policy. B's task is excluded.
+
+## Diagnostic-only DOB failure follow-up
+
+This follow-up starts from merged source b03afdbde380bf337c15f7e1b6719ab739dd07cf. It does not authorize another build, Secret replacement, live producer invocation or promotion. Public Production and both staged builds remain unchanged. Local fixtures are the only provider exercise. The prior release receipt retains the automatic initialization effects observed on the baseline Front Desk page; do not undo them blindly. Do not navigate live Front Desk for diagnosis. Any future read-only browser smoke must inspect page side effects and block initialization/mutation requests before navigation.
+
+DOB supporting request observers retain only:
+- Allowlisted endpoint name (getGuest, getReservation, getGuestsByFilter, getReservations; otherwise UNKNOWN).
+- Numeric HTTP status or null and a normalized category: AUTHENTICATION, RATE_LIMITED, UPSTREAM_UNAVAILABLE, HTTP_ERROR, PROVIDER_ERROR, TIMEOUT, NETWORK, INVALID_RESPONSE, PARSE_FAILURE, CONFIGURATION or NOT_RETAINED.
+- Duration in milliseconds, bounded at 240,000; HTTP attempt count bounded at three (zero for missing configuration); FRESH, CACHED or COALESCED provenance.
+- Bounded duplicate occurrence count. At most 16 distinct records are retained, with an explicit truncated flag. For duplicates, durationMs is the largest observed duration. Null means that metadata was not retained, not a zero-duration request.
+
+No guest/reservation identifier, query, URL, provider body, credential, raw exception, arbitrary error code/message or human identity is stored or logged in these diagnostic fields. HTTP-200 error classification uses exact recognized provider code tokens only; unknown codes become PROVIDER_ERROR without retaining the token.
+
+Request failures survive existing catches/fallbacks, private profile caches, shared in-flight lookups and the existing durable supporting snapshot. Diagnostic provenance is projected as CACHED/COALESCED when that path is reused; source clocks and original snapshot data are not renewed. Legacy cached failures without metadata are reported as NOT_RETAINED, with unknown status/duration/attempt count. They are not refreshed for instrumentation.
+
+The existing protected producer attempt retains the sanitized summary in its dob-birthday phase. The same bounded metadata is emitted through the existing server diagnostic sink as canonical_supporting_refresh, with a server-generated request correlation and the actual interval/startedAt. Only the existing authenticated cron/status route returns those attempt records; generic shared-state access remains denied. Ordinary guest/DOB response projections and permissions are unchanged. No new table, RPC, grant or diagnostic endpoint is introduced.
+
+Instrumentation never decides success. A recovered existing retry may have request-failure observations while execution still succeeds. refreshSucceeded, PARTIAL/PROVISIONAL coverage, all readiness gates, persistence/CAS policy, independent-delivery verification, provider call sequence/retry/delay policy, DOB facts, negative evidence, reconciliation and expiry are unchanged. Logging failure must not change execution or persistence. Existing interval records are not rewritten.
+
+All original 67 disabled guards are preserved; this isolated Draft adds its own disabled guard (68 total). All four candidate schedules are unchanged. No live cron/settings change is made.
 
 ## Activation criteria version 2
 
