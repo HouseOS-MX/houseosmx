@@ -15,15 +15,18 @@ type Phase={name:string;ok:boolean};
 async function cloudbedsRefresh(){
  const phases:Phase[]=[];
  const today=await getCanonicalCloudbedsToday(true);phases.push({name:'pms-today',ok:today.sync.freshness==='LIVE'});
+ if(today.sync.freshness!=='LIVE')return phases;
  // Queue backing is established once from this same saved PMS population/date.
  const queue=await getCloudbedsOperationsQueue();
  const turnover=await refreshTurnoverSource(queue);phases.push({name:'turnover-backing',ok:!turnover.turnoverGovernance});
  const guests=await getCanonicalCloudbedsGuests(true);phases.push({name:'guests',ok:guests.sync.freshness==='LIVE'});
+ if(guests.sync.freshness!=='LIVE')return phases;
+ if(guests.data.date!==today.data.date){phases.push({name:'source-date-alignment',ok:false});return phases;}
  const extras=await Promise.allSettled([
-  getCanonicalCloudbedsNationalities(),getCloudbedsTravelPartySummary(),getCloudbedsCapacitySnapshot({force:true}),
-  getCloudbedsDobSnapshot({date:guests.data.date,horizonEnd:guests.data.birthdayHorizonEnd,fallbackGuests:guests.data.guests,expectedGuests:today.data.counts.inHouseGuests}).then(dob=>getBirthdayPartyContexts(dob.birthdays.upcomingBirthdays)),
+  getCanonicalCloudbedsNationalities().then(value=>value.sync.freshness==='LIVE'),getCloudbedsTravelPartySummary().then(()=>true),getCloudbedsCapacitySnapshot({force:true}).then(value=>value.freshness==='LIVE'),
+  getCloudbedsDobSnapshot({date:guests.data.date,horizonEnd:guests.data.birthdayHorizonEnd,fallbackGuests:guests.data.guests,expectedGuests:today.data.counts.inHouseGuests}).then(async dob=>{await getBirthdayPartyContexts(dob.birthdays.upcomingBirthdays);return dob.status==='COMPLETE';}),
  ]);
- for(let i=0;i<extras.length;i++)phases.push({name:['nationalities','travel-party','capacity','dob-birthday'][i],ok:extras[i].status==='fulfilled'});
+ for(let i=0;i<extras.length;i++){const extra=extras[i];phases.push({name:['nationalities','travel-party','capacity','dob-birthday'][i],ok:extra.status==='fulfilled'&&extra.value});}
  return phases;
 }
 async function parrotRefresh(){

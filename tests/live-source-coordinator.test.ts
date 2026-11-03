@@ -15,7 +15,7 @@ import {refreshLiveSource,LIVE_PROPERTY} from '@/server/live-source-refresh';
 import {liveSourceRefreshAllowed} from '@/server/live-source-policy';
 import {GET} from '@/app/api/system/live-source-refresh/route';
 beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-04T05:59:00Z'));f.leases.clear();vi.clearAllMocks();
-f.pms.mockResolvedValue({sync:{freshness:'LIVE'},data:{counts:{inHouseGuests:1}}});f.guests.mockResolvedValue({sync:{freshness:'LIVE'},data:{date:'2026-11-03',birthdayHorizonEnd:'2026-11-06',guests:[]}});f.queue.mockResolvedValue({date:'2026-11-03'});f.turnover.mockResolvedValue({});f.dob.mockResolvedValue({birthdays:{upcomingBirthdays:[]}});f.items.mockResolvedValue({freshness:'LIVE',coverage:{itemsComplete:true,hourlyComplete:true}});f.inventory.mockResolvedValue({freshness:'LIVE'});f.week.mockResolvedValue({freshness:'LIVE'});});
+f.pms.mockResolvedValue({sync:{freshness:'LIVE'},data:{date:'2026-11-03',counts:{inHouseGuests:1}}});f.guests.mockResolvedValue({sync:{freshness:'LIVE'},data:{date:'2026-11-03',birthdayHorizonEnd:'2026-11-06',guests:[]}});f.queue.mockResolvedValue({date:'2026-11-03'});f.turnover.mockResolvedValue({});f.nationality.mockResolvedValue({sync:{freshness:'LIVE'}});f.capacity.mockResolvedValue({freshness:'LIVE'});f.dob.mockResolvedValue({status:'COMPLETE',birthdays:{upcomingBirthdays:[]}});f.items.mockResolvedValue({freshness:'LIVE',coverage:{itemsComplete:true,hourlyComplete:true}});f.inventory.mockResolvedValue({freshness:'LIVE'});f.week.mockResolvedValue({freshness:'LIVE'});});
 afterEach(()=>{vi.useRealTimers();vi.unstubAllEnvs()});
 it('coalesces repeated jobs separately by property/source and releases capability after completion',async()=>{
  const run=vi.fn(async()=>{expect(liveSourceRefreshAllowed('CLOUDBEDS')).toBe(true);return[{name:'synthetic',ok:true}]});
@@ -38,3 +38,9 @@ it.each(['preview','development'])('rejects %s scheduler requests before all sou
 it('requires the exact scheduler credential, never a schedule header or query force',async()=>{
  vi.stubEnv('VERCEL_ENV','production');vi.stubEnv('CRON_SECRET','synthetic-only');for(const headers of [{} as Record<string,string>,{'x-vercel-cron':'1'},{authorization:'Bearer incorrect'}])expect((await GET(new Request('https://synthetic.invalid/api/system/live-source-refresh?force=1',{headers}))).status).toBe(404);expect(f.pms).not.toHaveBeenCalled();const result=await GET(new Request('https://synthetic.invalid/api/system/live-source-refresh',{headers:{authorization:'Bearer synthetic-only'}}));expect(result.status).toBe(200);expect(JSON.stringify(await result.json())).not.toContain('synthetic-only');
 });
+
+it.each(['pms','guests'] as const)('does not synchronize downstream governed state from stale %s evidence',async source=>{
+ if(source==='pms')f.pms.mockResolvedValue({sync:{freshness:'STALE'}});else f.guests.mockResolvedValue({sync:{freshness:'STALE'}});
+ expect((await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS')).status).toBe('PARTIAL');if(source==='pms')expect(f.turnover).not.toHaveBeenCalled();expect(f.dob).not.toHaveBeenCalled();
+});
+it('does not combine guest/DOB populations across a midnight source-date mismatch',async()=>{f.guests.mockResolvedValue({sync:{freshness:'LIVE'},data:{date:'2026-11-04'}});expect((await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS')).status).toBe('PARTIAL');expect(f.dob).not.toHaveBeenCalled();expect(f.nationality).not.toHaveBeenCalled()});
