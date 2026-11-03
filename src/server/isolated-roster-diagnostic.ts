@@ -1,0 +1,59 @@
+import {timingSafeEqual} from 'node:crypto';
+type Dependencies={readLease:()=>Promise<{state:unknown}|null>;request:typeof fetch;env:NodeJS.ProcessEnv};
+const technical=new Set(("the a an this that is are was were be been not no none your you have has do does did can cannot could should must to for from of in on with without and or but only all any included supplied provided required missing invalid unsupported supported parameter parameters property properties propertyids status in_house endpoint method request response api key keys token access_token access authorization authentication authorized unauthorized forbidden permission permissions access denied expired active inactive connection user account group groups available unavailable availability enabled disabled scope scopes subscription plan feature error failed failure invalid_request invalid_parameter invalid_parameters access_denied server_error invalid_token invalid_client unauthorized_client unsupported_grant_type too many requests rate limit exceeded quota operation perform allowed not_allowed oauth oauth2 bearer v1 v2 v3 needs need requires require using use valid match matches passed string integer array boolean value values empty format format_error format-error filter filters code message resource owner server approved anymore fully completed accessing canceled cancelled details found find list guest guests by getguestsbyfilter propertyid id ids").split(/\s+/));
+export function explainRejection(payload:unknown,status:number){
+ const x=payload&&typeof payload==='object'?payload as Record<string,unknown>:{};
+ const e=x.error&&typeof x.error==='object'?x.error as Record<string,unknown>:{};
+ const raw=[x.message,x.error_description,e.message,typeof x.error==='string'?x.error:null].filter(v=>typeof v==='string').join(' ').slice(0,4000);
+ const code=typeof x.code==='string'?x.code:typeof x.error==='string'?x.error:'';
+ // Only a fixed technical vocabulary leaves this process. Identifiers, numbers,
+ // contacts, URLs, names and arbitrary provider text are never returned/logged.
+ const scrub=(s:string)=>s.replace(/https?:\/\/\S+|\S+@\S+|[A-Za-z0-9_-]*\d[A-Za-z0-9_-]*/g,' [redacted] ').split(/[^A-Za-z_'-]+/).filter(Boolean).slice(0,100).map(w=>technical.has(w.toLowerCase())?w.toLowerCase():'[redacted]').join(' ').replace(/(?:\[redacted\] ?){2,}/g,'[redacted] ').trim();
+ let category='UNKNOWN';
+ if(status===429||/too many requests|rate limit|quota exceeded/i.test(raw))category='QUOTA';
+ else if(status===401||status===403)category='AUTHENTICATION_OR_ACCESS';
+ else if(/user who approved.*not active/i.test(raw))category='CONNECTION_INACTIVE';
+ else if(/none of the included property.*match/i.test(raw))category='PROPERTY_ACCESS';
+ else if(/property.*invalid status/i.test(raw))category='PROPERTY_INACTIVE';
+ else if(/(?:api key|authentication method).*not supported|only.*oauth/i.test(raw))category='AUTHENTICATION_METHOD';
+ else if(/(?:parameter|propertyIDs|status).*(?:invalid|required|missing|unsupported)|(?:invalid|missing|required).*parameter/i.test(raw))category='PARAMETERS';
+ else if(/permission|not authorized|access denied|not allowed/i.test(raw))category='ACCESS_RESTRICTION';
+ else if(/endpoint.*(?:unavailable|not supported|disabled)|method not allowed/i.test(raw))category='ENDPOINT_AVAILABILITY';
+ return{category,technicalMessage:scrub(raw)||'No safely reportable technical message.',technicalCode:technical.has(code.toLowerCase())?code.toLowerCase():code?'[redacted]':null};
+}
+export function createRosterDiagnostic(deps:Dependencies){
+ let attempted=false;
+ return async(request:Request)=>{
+  const secret=deps.env.CRON_SECRET?.trim(),expected=secret?Buffer.from('Bearer '+secret):null,actual=Buffer.from(request.headers.get('authorization')||'');
+  if(deps.env.VERCEL_ENV!=='production'||!expected||expected.length!==actual.length||!timingSafeEqual(expected,actual))return new Response(null,{status:404});
+  const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'cache-control':'no-store'}});
+  if(request.method!=='POST'||new URL(request.url).search||request.body)return reply({ok:false,category:'INVALID_DIAGNOSTIC_REQUEST'},400);
+  if(deps.env.CLOUDBEDS_PROPERTY_ID!=='8335835769864192'||!deps.env.CLOUDBEDS_API_KEY?.trim())return reply({ok:false,category:'CONFIGURATION'},503);
+  if(attempted)return reply({ok:false,category:'ALREADY_ATTEMPTED'},409);
+  const started=Date.now(),controller=new AbortController();
+  const timeout=new Promise<Response>(resolve=>{controller.signal.addEventListener('abort',()=>resolve(reply({ok:false,category:'TIMEOUT',attemptCount:attempted?1:0,durationMs:Date.now()-started},504)),{once:true});});
+  const timer=setTimeout(()=>controller.abort(),15000);
+  const work=(async()=>{
+   try{
+    const lease=await deps.readLease();if(controller.signal.aborted)return reply({ok:false,category:'TIMEOUT'},504);
+    const value=lease?.state as {cooldownUntil?:string;expiresAt?:string}|undefined;
+    const eligible=Math.max(Date.parse(value?.cooldownUntil||'')||0,Date.parse(value?.expiresAt||'')||0);
+    if(eligible>Date.now())return reply({ok:false,category:'COOLDOWN_OR_ACTIVE_PRODUCER',eligibleAt:new Date(eligible).toISOString(),attemptCount:0},409);
+    if(attempted)return reply({ok:false,category:'ALREADY_ATTEMPTED'},409);
+    attempted=true;
+    const url=new URL('https://api.cloudbeds.com/api/v1.3/getGuestsByFilter');
+    url.searchParams.set('propertyIDs',deps.env.CLOUDBEDS_PROPERTY_ID!);url.searchParams.set('status','in_house');
+    const response=await deps.request(url,{method:'GET',redirect:'error',cache:'no-store',signal:controller.signal,headers:{accept:'application/json','x-api-key':deps.env.CLOUDBEDS_API_KEY!.trim(),'X-PROPERTY-ID':deps.env.CLOUDBEDS_PROPERTY_ID!}});
+    const reader=response.body?.getReader();let bytes=0;const chunks:Uint8Array[]=[];
+    if(reader)while(true){const part=await reader.read();if(part.done)break;bytes+=part.value.byteLength;if(bytes>2_000_000){await reader.cancel();return reply({ok:false,category:'RESPONSE_TOO_LARGE',httpStatus:response.status,attemptCount:1},502);}chunks.push(part.value);}
+    let data:unknown;try{data=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return reply({ok:false,category:'INVALID_JSON',httpStatus:response.status,attemptCount:1},502);}
+    const record=data&&typeof data==='object'?data as Record<string,unknown>:{};
+    if(!response.ok||record.success===false)return reply({ok:false,httpStatus:response.status,attemptCount:1,durationMs:Date.now()-started,...explainRejection(data,response.status)},502);
+    const rows=Array.isArray(data)?data:Array.isArray(record.data)?record.data:Array.isArray(record.guests)?record.guests:null;
+    if(!rows)return reply({ok:false,category:'UNRECOGNIZED_SUCCESS_SHAPE',httpStatus:response.status,attemptCount:1},502);
+    return reply({accepted:true,rowCount:rows.length});
+   }catch{return reply({ok:false,category:controller.signal.aborted?'TIMEOUT':'TRANSPORT_OR_METADATA_FAILURE',attemptCount:attempted?1:0,durationMs:Date.now()-started},502);}
+  })();
+  try{return await Promise.race([work,timeout]);}finally{clearTimeout(timer);}
+ };
+}
