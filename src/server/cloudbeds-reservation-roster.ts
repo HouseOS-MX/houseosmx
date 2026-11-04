@@ -6,6 +6,7 @@ import {supportingInvalidResponse,supportingRefreshFailed,supportingFailureFromE
 type Row=Record<string,unknown>;
 // Internal provenance only: omitted individual status is not an observed check-in.
 const explicitMembership=new WeakSet<Row>();
+export const hasExplicitGuestMembership=(row:Row)=>explicitMembership.has(row);
 const propertyID=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 const rec=(v:unknown):Row|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Row:null;
 const str=(r:Row,keys:string[])=>{for(const k of keys){if(typeof r[k]==='string'&&r[k].trim())return r[k].trim();if(typeof r[k]==='number'&&Number.isFinite(r[k]))return String(r[k]);}return null;};
@@ -71,7 +72,9 @@ function reconcileGuestRows(rows:Row[]):{rows:Row[];complete:boolean}{
   if(membershipCopies.some(row=>!current(row)&&!departed(row)))complete=false;
   // Identity-bound DOB evidence survives; it must not restore an older status.
   const dob=str(chosen,['guestBirthDate','birthDate','dateOfBirth','dob'])??copies.map(row=>str(row,['guestBirthDate','birthDate','dateOfBirth','dob'])).find(Boolean);
-  return{...chosen,...(dob?{guestBirthDate:dob,birthDate:dob}:{})};
+  const result={...chosen,...(dob?{guestBirthDate:dob,birthDate:dob}:{})};
+  if(explicitMembership.has(chosen))explicitMembership.add(result);
+  return result;
  });
  return{rows:[...reconciled,...unidentified],complete};
 }

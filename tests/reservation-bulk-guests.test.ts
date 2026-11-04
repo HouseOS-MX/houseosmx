@@ -37,6 +37,10 @@ it('coalesces simultaneous readers but does not reuse a completed population in 
  const m=await load();let release!:()=>void;const pending=new Promise<void>(r=>release=r);const f=vi.fn(async()=>{await pending;return Response.json({success:true,data:[]})});vi.stubGlobal('fetch',f);
  const run=m.withCloudbedsRequestBudget(()=>Promise.all([m.getCloudbedsReservationRoster(),m.getCloudbedsReservationRoster()]));release();await run;expect(f).toHaveBeenCalledTimes(1);await m.withCloudbedsRequestBudget(()=>m.getCloudbedsReservationRoster());expect(f).toHaveBeenCalledTimes(2);
 });
+it('keeps inferred population rows while separately identifying explicit individual membership for birthday checks',async()=>{
+ const m=await load();vi.stubGlobal('fetch',vi.fn(async()=>Response.json({success:true,data:[reservation('R',[guest('inferred',{status:undefined}),guest('explicit')])]})));
+ const r=await m.getCloudbedsInHouseGuestRoster([],date,2);expect(r.guests.map(g=>g.guestID)).toEqual(['inferred','explicit']);expect(r.populationComplete).toBe(true);expect(r.verifiedMembershipGuestKeys).toEqual([JSON.stringify(['R','g:explicit'])]);expect(fetch).toHaveBeenCalledTimes(1);
+});
 it('retains named companions and dictionary identity while reconciling duplicate reservations and guest rows',async()=>{
  const m=await load();vi.stubGlobal('fetch',vi.fn(async()=>Response.json({success:true,data:[reservation('r1',[],{numberOfGuests:2,guestList:{g1:guest(),g2:{guestName:'Synthetic companion',birthDate:'1990-01-02'}}}),reservation('r1',[guest()],{numberOfGuests:2})]})));
  const r=await m.getCloudbedsInHouseGuestRoster([],date,2);expect(r.populationComplete).toBe(true);expect(r.guests.map(g=>g.guestID).sort()).toEqual(['g1','g2']);
