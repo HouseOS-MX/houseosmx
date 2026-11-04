@@ -4,6 +4,8 @@ import {isCurrentDobGuest} from './cloudbeds-dob-population';
 import {supportingInvalidResponse,supportingRefreshFailed,supportingFailureFromError,retainSupportingFailures,captureSupportingRefresh,type SupportingFailureSummary} from './supporting-refresh-outcome';
 
 type Row=Record<string,unknown>;
+// Internal provenance only: omitted individual status is not an observed check-in.
+const explicitMembership=new WeakSet<Row>();
 const propertyID=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 const rec=(v:unknown):Row|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Row:null;
 const str=(r:Row,keys:string[])=>{for(const k of keys){if(typeof r[k]==='string'&&r[k].trim())return r[k].trim();if(typeof r[k]==='number'&&Number.isFinite(r[k]))return String(r[k]);}return null;};
@@ -27,7 +29,12 @@ export function reservationGuestRows(reservation:Row):Row[]{
   else if(rec(container)){const row=container as Row;raw=str(row,['guestID','guestId','guestName','guestFirstName'])?[row]:Object.entries(row).flatMap(([key,value])=>rec(value)?[{guestID:key,...value as Row}]:[]);}
   if(raw.length)break;
  }
- return raw.map(row=>({...row,reservationID:id,status:current(reservation)?str(row,['status','guestStatus'])??str(reservation,['status','reservationStatus'])!:str(reservation,['status','reservationStatus'])??'unknown',startDate:str(row,['startDate','checkIn','guestCheckIn'])??str(reservation,['startDate','checkIn']),endDate:str(row,['endDate','checkOut','guestCheckOut'])??str(reservation,['endDate','checkOut'])}));
+ return raw.map(row=>{
+  const individualStatus=str(row,['status','guestStatus']),parentCurrent=current(reservation);
+  const projected={...row,reservationID:id,status:parentCurrent?individualStatus??str(reservation,['status','reservationStatus'])!:str(reservation,['status','reservationStatus'])??'unknown',startDate:str(row,['startDate','checkIn','guestCheckIn'])??str(reservation,['startDate','checkIn']),endDate:str(row,['endDate','checkOut','guestCheckOut'])??str(reservation,['endDate','checkOut'])};
+  if(individualStatus||!parentCurrent)explicitMembership.add(projected);
+  return projected;
+ });
 }
 function count(r:Row){
  for(const key of ['numberOfGuests','guestCount'])if(r[key]!=null&&Number.isInteger(Number(r[key]))&&Number(r[key])>=0)return Number(r[key]);
@@ -49,15 +56,19 @@ function reconcileGuestRows(rows:Row[]):{rows:Row[];complete:boolean}{
  const groups=new Map<string,Row[]>(),unidentified:Row[]=[];let complete=true;
  for(const row of rows){const reservationID=str(row,['reservationID']),guestID=str(row,['guestID','guestId','id']);if(!reservationID||!guestID){unidentified.push(row);complete=false;continue;}const key=JSON.stringify([reservationID,guestID]);groups.set(key,[...(groups.get(key)??[]),row]);}
  const reconciled=[...groups.values()].map(copies=>{
+  // Detail evidence must beat a parent status inherited by an earlier list row.
+  // Keep all copies for DOB continuity; do not reinterpret old dates as departure.
+  const observed=copies.filter(row=>explicitMembership.has(row));
+  const membershipCopies=observed.length?observed:copies;
   const latest=(items:Row[])=>items.reduce((a,b)=>(stayBoundary(b,'startDate')?.time??-Infinity)>(stayBoundary(a,'startDate')?.time??-Infinity)?b:a);
-  const active=copies.filter(current),exits=copies.filter(departed);let chosen=latest(copies);
+  const active=membershipCopies.filter(current),exits=membershipCopies.filter(departed);let chosen=latest(membershipCopies);
   if(active.length&&exits.length){
    const subsequent=active.filter(row=>exits.every(exit=>{const start=stayBoundary(row,'startDate'),priorStart=stayBoundary(exit,'startDate'),end=stayBoundary(exit,'endDate');return start&&priorStart&&end&&start.precision===priorStart.precision&&start.precision===end.precision&&start.time>priorStart.time&&start.time>=end.time;}));
    if(subsequent.length)chosen=latest(subsequent);
    else{chosen=latest(exits);complete=false;}
   }else if(exits.length)chosen=latest(exits);
   else if(active.length)chosen=latest(active);
-  if(copies.some(row=>!current(row)&&!departed(row)))complete=false;
+  if(membershipCopies.some(row=>!current(row)&&!departed(row)))complete=false;
   // Identity-bound DOB evidence survives; it must not restore an older status.
   const dob=str(chosen,['guestBirthDate','birthDate','dateOfBirth','dob'])??copies.map(row=>str(row,['guestBirthDate','birthDate','dateOfBirth','dob'])).find(Boolean);
   return{...chosen,...(dob?{guestBirthDate:dob,birthDate:dob}:{})};

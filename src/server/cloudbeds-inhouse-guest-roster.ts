@@ -91,7 +91,9 @@ export async function getCloudbedsInHouseGuestRoster(fallbackGuests:GuestSignal[
  const activeKeys=new Set(roster.map(dobGuestKey));
  // Carry explicit checkout evidence through population filtering so a partial
  // refresh cannot resurrect a prior confirmed guest who has actually departed.
- const departedGuestKeys=[...new Set([...fallbackGuests,...observed].filter(guest=>["checked_out","checkedout"].includes(guest.status.trim().toLowerCase().replaceAll("-","_").replaceAll(" ","_"))).map(dobGuestKey))].filter(key=>!activeKeys.has(key));
+ // This continuity exclusion also covers explicit NOT_CHECKED_IN evidence; it
+ // removes an inferred active membership without fabricating a departure date.
+ const departedGuestKeys=[...new Set([...fallbackGuests,...observed].filter(guest=>["checked_out","checkedout","not_checked_in"].includes(guest.status.trim().toLowerCase().replaceAll("-","_").replaceAll(" ","_"))).map(dobGuestKey))].filter(key=>!activeKeys.has(key));
  const fallbackEvidence=Object.fromEntries(roster.map(guest=>[dobGuestKey(guest),guest.birthDate?"DOB_PRESENT":"UNCONFIRMED"] satisfies [string,DobEvidence]));
  const fallbackDiagnostics:DobDiagnostics={candidates:0,profileLookups:0,profileSuccesses:0,datesFound:0,lookupFailures:roster.filter(guest=>!guest.birthDate).length,sourceObserved:roster.some(guest=>Boolean(guest.birthDate)),unresolved:roster.filter(guest=>!guest.birthDate).length,complete:roster.every(guest=>Boolean(guest.birthDate))};
  const dob=accepted?await enrichCloudbedsGuestDobs(roster,{...options,date,directObservedAt}).catch(()=>{supportingRefreshFailed();return{guests:roster,diagnostics:fallbackDiagnostics,evidence:fallbackEvidence};}):{guests:roster,diagnostics:fallbackDiagnostics,evidence:fallbackEvidence};
