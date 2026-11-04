@@ -25,8 +25,6 @@ import type {ToolsState,ScheduleAssignment} from '@/domain/tools';
 import type {RuntimeState} from '@/domain/types';
 import type {GuestCountriesRepresented} from './cloudbeds-guest-intelligence';
 import {readCloudbedsDobSnapshot,DOB_REFRESH_MS} from './cloudbeds-dob-snapshot';
-import {mapCloudbedsUnit} from '@/config/integrations/cloudbeds-apapacho';
-import {physicalOccupancyState} from '@/domain/room-physical-state';
 import {measureHouseControl} from '@/domain/house-control';
 import {exceptionAffectsHouseState} from '@/domain/exception-lifecycle';
 import {projectCurrentDobCoverage} from '@/server/cloudbeds-dob-coverage';
@@ -107,14 +105,9 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
   const linked=linkedRequirements?.find(r=>r.propertyId===STAFF_OVERVIEW_PROPERTY&&r.source==='CLOUDBEDS'&&r.sourceRef===cloudbedsRequirementSourceRef(item));
   trustedWork[item.id]=state.status==='VERIFIED'&&(!sourceCurrent||!state.acceptance||linked?.status!=='VERIFIED'||item.roomOccupied||item.roomBlocked||item.workReleased===false)?{status:'OPEN',evidence:[]}:state;
  }
- const roomMap=access.map&&today&&queue&&house?overviewRoomMap(today,queue.turnover,trustedWork,house.roomControls||{},blocked):null;
- // The Staff read model cannot turn a legacy manual READY flag into physical proof.
- for(const row of roomMap||[]){
-  const units=(today?.housekeeping||[]).filter(u=>mapCloudbedsUnit(u.roomID,u.roomName).houseRoomId===row.room.id),items=queue?.turnover.filter(i=>i.houseRoomId===row.room.id)||[];
-  if(units.some(u=>u.roomBlocked||blocked.has(u.roomID))){row.status='BLOCKED';row.readiness='BLOCKED';row.readinessLabel='Physical block · release prohibited';}
-  else if(units.some(u=>physicalOccupancyState(u)==='OCCUPIED'))row.status='OCCUPIED';
-  if(row.readiness==='READY'&&(!items.length||!items.every(i=>trustedWork[i.id]?.status==='VERIFIED'))){if(row.status==='READY')row.status='UNKNOWN';row.readiness='UNKNOWN';row.readinessLabel='Verified readiness unavailable';}
- }
+ // Physical occupancy is calendar-scoped; work remains on the exact House date above.
+ const mapPms=availablePms?.data.counts.housekeepingAvailable?availablePms:null;
+ const roomMap=access.map?overviewRoomMap(mapPms?.data??null,queue?.turnover??[],trustedWork,house?.roomControls||{},blocked,{readinessAvailable:Boolean(today&&queue&&workRead&&house),verifiedOnly:true}):null;
  const activeExceptions=(house?.exceptions||[]).filter(i=>exceptionAffectsHouseState(i,operatingDate)&&['HIGH','CRITICAL'].includes(i.severity));
  const maintenance=(tools?.maintenanceTickets||[]).filter(i=>!['VERIFIED','CLOSED'].includes(i.status)&&['CRITICAL','URGENT'].includes(i.severity));
  const preflight=Object.values(house?.eventPreflight||{}),turnovers=(queue?.turnover||[]).filter(i=>i.kind==='TURNOVER');
@@ -173,7 +166,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
   tomorrow:section(access.programming,tools?{date:new Date(Date.parse(operatingDate+'T12:00:00Z')+86400000).toISOString().slice(0,10),birthdayDate:birthdayTomorrow,birthdayNames:access.birthdays&&birthdayConfirmed?birthdayRows?.filter(g=>g.birthdayInDays===1).map(g=>g.guestName):undefined,items:(tools.calendarEvents||[]).filter(e=>e.status==='PUBLISHED'&&!e.briefArchive&&!e.recurrenceArchived&&['ACTIVITY','EVENT'].includes(e.type)&&e.date===new Date(Date.parse(operatingDate+'T12:00:00Z')+86400000).toISOString().slice(0,10)).sort((a,b)=>a.start.localeCompare(b.start)).map(e=>({id:e.id,type:e.type as 'ACTIVITY'|'EVENT',title:e.title,start:e.start,end:e.end,location:e.location,owner:e.owner,readiness:house?.eventPreflight?.[e.id]||'UNKNOWN'})),birthdays:birthdayConfirmed?contextData.birthdaysTomorrow??null:null,lastConfirmedBirthdays:contextData.birthdayLastConfirmed?.tomorrow??null,birthdayEvidence}:null,toolsDocument?.updatedAt||null,'Published House Calendar + confirmed aggregate birthday evidence'),
   coverage:section(access.schedule,coverage,toolsDocument?.updatedAt||null,'Published canonical Schedule'),
   countries:{...section(access.countries,countries,geography?.sync.syncedAt||null,'Canonical represented-country aggregates',Boolean(geography&&geography.sync.freshness==='LIVE'&&geography.sync.ageMs>=0&&geography.sync.ageMs<=120_000)),date:geography?.data.date},
-  map:section(access.map,roomMap,sourceTime,'Cloudbeds physical truth + canonical House OS work',sourceCurrent),
+  map:{...section(access.map,roomMap,mapPms?.sync.syncedAt??null,`Cloudbeds physical truth${mapPms?` · PMS date ${mapPms.data.date}`:''} · House work date ${operatingDate}${today&&queue?'':' · dated readiness unavailable'}`,availabilityCurrent),date:mapPms?.data.date,state:!access.map?'RESTRICTED':!mapPms?'UNAVAILABLE':availabilityCurrent?'CURRENT':'LAST_CONFIRMED'},
   rooftop:section(access.map,tools&&house?overviewRooftopMap({maintenanceTickets:tools.maintenanceTickets||[]},{eventPreflight:house.eventPreflight||{}}).map(r=>({id:r.id,name:r.name,status:r.status,note:r.note==='No live area state'?'No live area state':'Recorded operational area state'})):null,toolsDocument?.updatedAt||null,'House OS area readiness'),
   turnoverProgress:{...section(access.turnover,queue&&linkedRequirements?{date:operatingDate,stats:turnoverProgressStats(queue,trustedWork,blocked),invalidatedVerified:queue.turnover.filter(i=>work[i.id]?.status==='VERIFIED'&&trustedWork[i.id]?.status!=='VERIFIED').length}:null,sourceTime,'Canonical governed turnover progress',sourceCurrent),state:!access.turnover?'RESTRICTED':!queue||!linkedRequirements?'UNAVAILABLE':queue.turnoverGovernance?.issues.length?'INCOMPLETE':sourceCurrent?'CURRENT':'LAST_CONFIRMED'},
   categoryOccupancy:{today:categoryOccupancy(categoryDate,'TODAY'),yesterday:categoryOccupancy(categoryYesterday,'YESTERDAY')},

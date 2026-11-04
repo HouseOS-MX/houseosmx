@@ -72,7 +72,8 @@
       "fix/d-refresh-activation-criteria-01": false,
       "fix/d-dob-support-failure-diagnostics-01": false,
       "fix/d-refresh-budget-fit-01": false,
-      "fix/d-birthday-five-minute-01": false
+      "fix/d-birthday-five-minute-01": false,
+      "fix/c-house-map-date-boundary-01": false
     }
   },
   "crons": [
