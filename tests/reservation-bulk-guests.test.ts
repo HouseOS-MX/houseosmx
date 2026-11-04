@@ -3,6 +3,29 @@ const date='2026-11-03';
 const guest=(id='g1',extra:Record<string,unknown>={})=>({guestID:id,guestName:'Synthetic '+id,birthDate:'1990-01-01',guestNationality:'MX',guestCountry:'MX',status:'checked_in',...extra});
 const reservation=(id='r1',guests=[guest()],extra:Record<string,unknown>={})=>({reservationID:id,status:'checked_in',startDate:'2026-11-01',endDate:'2026-11-05',numberOfGuests:guests.length,guestList:guests,...extra});
 const load=async()=>({...await import('@/server/cloudbeds-inhouse-guest-roster'),...await import('@/server/cloudbeds-nationalities'),...await import('@/server/cloudbeds-reservation-roster'),...await import('@/server/cloudbeds-request'),...await import('@/server/supporting-refresh-outcome')});
+it('does not let inherited parent status override explicit detail checkout or not-checked-in membership',async()=>{
+ const m=await load(),list=reservation('R',[guest('A',{status:undefined}),guest('B',{status:undefined,startDate:null,endDate:null})],{numberOfGuests:4});
+ const detail=reservation('R',[guest('A',{status:undefined,guestStatus:'checked_out'}),guest('B',{status:undefined,guestStatus:'not_checked_in'})],{numberOfGuests:4});
+ vi.stubGlobal('fetch',vi.fn(async(input:URL)=>Response.json({success:true,data:input.pathname.endsWith('/getReservations')?[list]:detail})));
+ const prior=m.reservationGuestSignals(list);
+ const r=await m.withCloudbedsRequestBudget(async()=>({raw:await m.getCloudbedsReservationRoster(),dob:await m.getCloudbedsInHouseGuestRoster(prior,date,4),country:await m.getCloudbedsInHouseNationalitySummary([],date)}));
+ expect(r.raw.rows.map(g=>g.status)).toEqual(['checked_out','not_checked_in']);
+ expect(r.dob.guests).toEqual([]);expect(r.dob.populationComplete).toBe(false);
+ expect(r.dob.departedGuestKeys?.sort()).toEqual(['g:A','g:B']);expect(r.country.guests).toEqual([]);
+ const {reconcileDobGuests}=await import('@/server/cloudbeds-dob-snapshot');
+ const retained=reconcileDobGuests({prior,current:r.dob.guests,evidence:r.dob.evidence,populationComplete:false,departedGuestKeys:r.dob.departedGuestKeys,date,horizonEnd:'2026-11-09',mode:'ROSTER'});
+ expect(retained).toEqual([]);expect(fetch).toHaveBeenCalledTimes(2);
+});
+it.each([false,true])('preserves explicit individual status over inferred copies regardless of page order (%s)',async reverse=>{
+ const m=await load(),copies=[reservation('R',[guest('A',{status:undefined})]),reservation('R',[guest('A',{status:'not_checked_in'})])];
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json({success:true,data:reverse?copies.reverse():copies})));
+ const r=await m.getCloudbedsInHouseGuestRoster([],date,1);expect(r.guests).toEqual([]);expect(r.populationComplete).toBe(false);expect(r.departedGuestKeys).toEqual(['g:A']);
+});
+it('keeps an explicitly current second reservation despite not-checked-in evidence in another reservation',async()=>{
+ const m=await load(),copies=[reservation('old',[guest('A',{status:'not_checked_in'})]),reservation('new',[guest('A')])];
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json({success:true,data:copies})));
+ const r=await m.getCloudbedsInHouseGuestRoster([],date,1);expect(r.guests.map(g=>g.reservationID)).toEqual(['new']);expect(r.departedGuestKeys).toEqual([]);
+});
 beforeEach(()=>{vi.resetModules();vi.stubEnv('CLOUDBEDS_API_KEY','synthetic-bulk');});
 afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();vi.useRealTimers();});
 it('shares the complete checked-in reservation population between sequential DOB and nationality phases of one producer',async()=>{
@@ -13,6 +36,10 @@ it('shares the complete checked-in reservation population between sequential DOB
 it('coalesces simultaneous readers but does not reuse a completed population in a later interval',async()=>{
  const m=await load();let release!:()=>void;const pending=new Promise<void>(r=>release=r);const f=vi.fn(async()=>{await pending;return Response.json({success:true,data:[]})});vi.stubGlobal('fetch',f);
  const run=m.withCloudbedsRequestBudget(()=>Promise.all([m.getCloudbedsReservationRoster(),m.getCloudbedsReservationRoster()]));release();await run;expect(f).toHaveBeenCalledTimes(1);await m.withCloudbedsRequestBudget(()=>m.getCloudbedsReservationRoster());expect(f).toHaveBeenCalledTimes(2);
+});
+it('keeps inferred population rows while separately identifying explicit individual membership for birthday checks',async()=>{
+ const m=await load();vi.stubGlobal('fetch',vi.fn(async()=>Response.json({success:true,data:[reservation('R',[guest('inferred',{status:undefined}),guest('explicit')])]})));
+ const r=await m.getCloudbedsInHouseGuestRoster([],date,2);expect(r.guests.map(g=>g.guestID)).toEqual(['inferred','explicit']);expect(r.populationComplete).toBe(true);expect(r.verifiedMembershipGuestKeys).toEqual([JSON.stringify(['R','g:explicit'])]);expect(fetch).toHaveBeenCalledTimes(1);
 });
 it('retains named companions and dictionary identity while reconciling duplicate reservations and guest rows',async()=>{
  const m=await load();vi.stubGlobal('fetch',vi.fn(async()=>Response.json({success:true,data:[reservation('r1',[],{numberOfGuests:2,guestList:{g1:guest(),g2:{guestName:'Synthetic companion',birthDate:'1990-01-02'}}}),reservation('r1',[guest()],{numberOfGuests:2})]})));
