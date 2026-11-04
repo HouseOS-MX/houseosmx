@@ -27,7 +27,7 @@ describe('confirmed positive failure continuity',()=>{
  });
  it.each(['house','staff'])('%s screen failure marks retained names and counts independently, and a new canonical withdrawal wins',()=>{
   const before=overviewOperationalFixture({date,asOf:at});before.calendarDate=date;before.context.data={...before.context.data!,birthdayDate:date,birthdays:1,birthdayNames:[name],birthdayActive:true,birthdayEvidence:{state:'CURRENT',asOf:at,detail:'Confirmed'}};
-  const retained=retainOverviewDisplay(before,before,date,now+300000,true);expect(retained.context.data).toMatchObject({birthdays:null,birthdayLastConfirmed:{today:1,asOf:at},birthdayLastConfirmedNames:[name],birthdayEvidence:{state:'LAST_CONFIRMED',asOf:at}});
+  const retained=retainOverviewDisplay(before,before,date,now+300000,true);expect(retained.context.data).toMatchObject({birthdays:null,birthdayActive:true,birthdayLastConfirmed:{today:1,asOf:at},birthdayLastConfirmedNames:[name],birthdayEvidence:{state:'LAST_CONFIRMED',asOf:at}});
   const expired=currentOverviewGuestFacts(retained,date,now+600001);expect(expired.context.data?.birthdayActive).toBe(false);expect(expired.context.data?.birthdays).toBeNull();expect(expired.context.data?.birthdayEvidence?.detail).toContain('expired');
   const withdrawn=structuredClone(retained);withdrawn.context.data!.birthdayLastConfirmed=undefined;withdrawn.context.data!.birthdayLastConfirmedNames=[];withdrawn.context.data!.birthdayNames=[];withdrawn.context.data!.birthdayActive=false;Object.assign(withdrawn.context.data!,{birthdayCheckAttemptAt:new Date(now+300000).toISOString()});expect(retainOverviewDisplay(before,withdrawn,date,now+300000).context.data?.birthdayLastConfirmedNames).toEqual([]);
  });
