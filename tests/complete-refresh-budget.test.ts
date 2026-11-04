@@ -49,9 +49,9 @@ it.each([700,1200])('completes the actual cold Cloudbeds producer at %i ms per r
   expect(result.status,JSON.stringify(measurements)).toBe('CONFIRMED');expect(elapsed).toBeLessThan(210000);expect(duplicates).toBe(0);expect(result.phases.map(p=>p.name)).toEqual(['pms-today','turnover-backing','guests','nationalities','travel-party','capacity','dob-birthday','saved-core-evidence']);
   const saved=f.docs.get(dobScope).state;expect(saved.roster.guests).toHaveLength(60);expect(Object.keys(saved.roster.inactiveEvidence)).toHaveLength(11);expect(Object.values(saved.roster.inactiveEvidence).every((r:any)=>r.confirmedAt===oldAt&&r.observedAt===oldAt)).toBe(true);
   expect(saved.birthdays.quality.observedPopulation).toBe(235);expect(saved.birthdays.quality.status).toBe('PARTIAL');expect(saved.birthdays.upcomingBirthdays).toHaveLength(6);expect(saved.birthdays.evidence['g:synthetic-g-006']).toBe('UNCONFIRMED');expect(saved.birthdays.observedAtByGuest['g:synthetic-g-006']).toBeUndefined();
-  if(cycle===1)expect(Date.parse(saved.lastAttemptAt)).toBeLessThan(began);
+  expect(Date.parse(saved.lastAttemptAt)).toBeGreaterThanOrEqual(began); expect(saved.todayCheck.status).toBe('INCOMPLETE');
   if(cycle===0){firstHorizonObserved=Object.keys(saved.birthdays.attemptedAtByGuest);firstBirthdaysAt=saved.birthdays.confirmedAt;}
-  if(cycle===1)expect(saved.birthdays.confirmedAt).toBe(firstBirthdaysAt);
+  if(cycle===1)expect(Date.parse(saved.birthdays.confirmedAt)).toBeGreaterThan(Date.parse(firstBirthdaysAt!));
   if(cycle===3){expect(Object.keys(saved.birthdays.attemptedAtByGuest).some(k=>!firstHorizonObserved.includes(k))).toBe(true);expect(Date.parse(saved.birthdays.confirmedAt)).toBeGreaterThanOrEqual(began);}
  }
  expect(calls.some(c=>c.endpoint==='getGuestsByFilter')).toBe(false);
