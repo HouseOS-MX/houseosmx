@@ -42,6 +42,9 @@ it('keeps a genuinely unchecked subset incomplete instead of inventing empty con
 it('does not treat inherited status or explicit status from another reservation as verified membership',async()=>{
  const s=source();s.verifiedMembershipGuestKeys=[JSON.stringify(['another-reservation','g:today'])];f.roster.mockResolvedValue(s);const {projection}=await run();expect(renderViews(projection).a.counts.today).toBeNull();expect(projection.birthdays).toEqual([]);
 });
+it('does not promote a retained DOB to a current alert when a successful refresh leaves individual membership uncertain',async()=>{
+ await run();vi.setSystemTime(now+300000);const s=source();s.verifiedMembershipGuestKeys=s.verifiedMembershipGuestKeys.filter(k=>k!==JSON.stringify(['R','g:today']));s.evidence['g:today']='UNCONFIRMED';delete s.observedAt['g:today'];f.roster.mockResolvedValue(s);const {projection}=await run();expect(projection.birthdays).toEqual([]);for(const h of renderViews(projection).html)expect(h).not.toContain('Synthetic today');
+});
 it.each(['screen','producer'] as const)('retains original positive times after %s failure and expires without renewed confirmation',async path=>{
  const first=await run();vi.setSystemTime(now+300000);let projection=first.projection;
  if(path==='producer'){f.roster.mockRejectedValueOnce(Error('Synthetic failure'));projection=(await run()).projection;}
