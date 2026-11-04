@@ -3,25 +3,28 @@ import {mapCloudbedsUnit} from '@/config/integrations/cloudbeds-apapacho';
 import {physicalOccupancyState} from '@/domain/room-physical-state';
 import {workRisk,type CloudbedsWorkItem,type CloudbedsWorkState} from '@/domain/cloudbeds-work';
 import {effectiveCloudbedsWorkStatus} from '@/domain/cloudbeds-readiness';
+import {CONTROL_CONFIRMATION_MAX_MS} from '@/domain/overview-display-continuity';
 export type RoomMapStatus='READY'|'VACANT'|'OCCUPIED'|'TURNOVER_DUE'|'CLEANING'|'INSPECTION_DUE'|'AT_RISK'|'BLOCKED'|'UNKNOWN';
 const manualRoomStatus=(status?:string):RoomMapStatus|null=>status==="READY"?"READY":status==="OCCUPIED"?"OCCUPIED":status==="CLEANING"?"CLEANING":status==="INSPECTION_DUE"?"INSPECTION_DUE":status==="AT_RISK"?"AT_RISK":["BLOCKED","BED_BUG_CONTAINMENT","SPECIAL_HOLD"].includes(status??"")?"BLOCKED":null;
 
-export function overviewRoomMap(pms:{housekeeping:Array<{roomID:string;roomName:string;roomOccupied:boolean;roomBlocked:boolean;roomCondition:string;occupancyState?:'OCCUPIED'|'VACANT'|'INCOMPLETE'}>}|null,turnoverUnits:CloudbedsWorkItem[],workState:Record<string,CloudbedsWorkState>,roomControls:Record<string,{status?:string}>,blockedUnitIDs:Set<string>){
+export function overviewRoomMap(pms:{housekeeping:Array<{roomID:string;roomName:string;roomOccupied:boolean;roomBlocked:boolean;roomCondition:string;occupancyState?:'OCCUPIED'|'VACANT'|'INCOMPLETE'}>}|null,turnoverUnits:CloudbedsWorkItem[],workState:Record<string,CloudbedsWorkState>,roomControls:Record<string,{status?:string}>,blockedUnitIDs:Set<string>,options:{readinessAvailable?:boolean;verifiedOnly?:boolean}={}){
+ const readinessAvailable=options.readinessAvailable!==false;
  const state={roomControls};return apapacho.rooms.map(room=>{
-  const manual=manualRoomStatus(state.roomControls[room.id]?.status);
+  const recorded=manualRoomStatus(state.roomControls[room.id]?.status),manual=options.verifiedOnly&&recorded!=='BLOCKED'?null:recorded;
   const units=(pms?.housekeeping??[]).filter(u=>mapCloudbedsUnit(u.roomID,u.roomName).houseRoomId===room.id);
-  const turnover=turnoverUnits.filter(i=>i.houseRoomId===room.id);
+  const turnover=readinessAvailable?turnoverUnits.filter(i=>i.houseRoomId===room.id):[];
   const occupied=units.filter(u=>physicalOccupancyState(u)==="OCCUPIED").length;
   const incomplete=units.filter(u=>physicalOccupancyState(u)==="INCOMPLETE").length;
   const empty=Math.max(0,units.length-occupied);
   const blocked=units.filter(u=>blockedUnitIDs.has(u.roomID)||u.roomBlocked).length;
-  const turnoverStates=turnover.map(item=>({item,status:effectiveCloudbedsWorkStatus(item,workState[item.id]?.status??"OPEN",Boolean(item.roomID&&blockedUnitIDs.has(item.roomID)))}));
+  const houseBlocked=recorded==='BLOCKED'||units.some(u=>blockedUnitIDs.has(u.roomID));
+  const turnoverStates=turnover.map(item=>({item,status:effectiveCloudbedsWorkStatus(item,workState[item.id]?.status??"OPEN",Boolean(item.roomID&&blockedUnitIDs.has(item.roomID)),workState[item.id])}));
   const due=turnoverStates.filter(({status})=>status==="OPEN"||status==="REJECTED").length;
   const cleaning=turnoverStates.filter(({status})=>status==="IN_PROGRESS").length;
   const inspection=turnoverStates.filter(({status})=>status==="SUBMITTED").length;
   const verified=turnoverStates.filter(({status})=>status==="VERIFIED").length;
   let readiness:RoomMapStatus=manual??"UNKNOWN";
-  if(!manual){
+  if(!manual&&readinessAvailable){
    if(blocked)readiness="BLOCKED";
    else if(incomplete)readiness="AT_RISK";
    else if(turnoverStates.some(({item,status})=>status==="REJECTED"||["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,status))))readiness="AT_RISK";
@@ -30,14 +33,25 @@ export function overviewRoomMap(pms:{housekeeping:Array<{roomID:string;roomName:
    else if(due)readiness="TURNOVER_DUE";
    else if(turnover.length&&verified===turnover.length)readiness="READY";
   }
-  const status:RoomMapStatus=manual??(blocked?"BLOCKED":incomplete?"AT_RISK":occupied>0?"OCCUPIED":readiness==="UNKNOWN"&&units.length?"VACANT":readiness);
+  if(options.verifiedOnly&&readiness==='READY'&&(!turnover.length||turnoverStates.some(({item,status})=>status!=='VERIFIED'||!workState[item.id]?.acceptance||item.roomOccupied||item.roomBlocked||item.workReleased===false||!units.some(u=>u.roomID===item.roomID&&physicalOccupancyState(u)==='VACANT'))))readiness='UNKNOWN';
+  if(blocked||houseBlocked)readiness='BLOCKED';
+  const status:RoomMapStatus=options.verifiedOnly?(blocked||houseBlocked?'BLOCKED':incomplete?'AT_RISK':occupied?'OCCUPIED':units.length?(readiness==='UNKNOWN'?'VACANT':readiness):'UNKNOWN'):manual??(blocked?"BLOCKED":incomplete?"AT_RISK":occupied>0?"OCCUPIED":readiness==="UNKNOWN"&&units.length?"VACANT":readiness);
   const occupancyLabel=units.length?(incomplete?`${incomplete} unit${incomplete===1?"":"s"} need occupancy reconciliation`:`${occupied}/${units.length} occupied`):"occupancy unknown";
-  const readinessLabel=readiness==="BLOCKED"?`${blocked} blocked unit${blocked===1?"":"s"}`:readiness==="TURNOVER_DUE"?`${due} turnover${due===1?"":"s"} due`:readiness==="CLEANING"?`${cleaning} turnover${cleaning===1?"":"s"} in cleaning`:readiness==="INSPECTION_DUE"?`${inspection} awaiting verification`:readiness==="AT_RISK"?"turnover readiness at risk":readiness==="READY"?`${verified} turnover${verified===1?"":"s"} verified ready`:units.length?(empty?`${empty} empty bed${empty===1?"":"s"} · no turnover due today`:"fully occupied · no turnover due today"):"readiness unknown";
-  return{room,status,readiness,occupancyLabel,readinessLabel};
+  const readinessLabel=readiness==="BLOCKED"?(blocked?`${blocked} blocked unit${blocked===1?"":"s"} · release prohibited`:'Recorded House hold · release prohibited'):readiness==="TURNOVER_DUE"?`${due} turnover${due===1?"":"s"} due`:readiness==="CLEANING"?`${cleaning} turnover${cleaning===1?"":"s"} in cleaning`:readiness==="INSPECTION_DUE"?`${inspection} awaiting verification`:readiness==="AT_RISK"?"turnover readiness at risk":readiness==="READY"?`${verified} turnover${verified===1?"":"s"} verified ready`:options.verifiedOnly?`Verified readiness unavailable${readinessAvailable?'':' · dated work unavailable'}`:units.length?(empty?`${empty} empty bed${empty===1?"":"s"} · no turnover due today`:"fully occupied · no turnover due today"):"readiness unknown";
+  return{room,status,readiness,occupancyLabel,readinessLabel,...(houseBlocked?{houseBlocked:true as const}:{})};
 
  });
 }
 export type RoomMapRow=ReturnType<typeof overviewRoomMap>[number];
+export function roomMapConfirmationValid(section:{state:string;asOf:string|null}|undefined,now:number){const age=now-Date.parse(section?.asOf||'');return Boolean(section&&['CURRENT','LAST_CONFIRMED'].includes(section.state)&&Number.isFinite(age)&&age>=0&&age<=CONTROL_CONFIRMATION_MAX_MS);}
+
+/** Fixed property geometry survives unavailable reads; expired occupancy never becomes current. */
+export function displayRoomMap(section:{state:string;asOf:string|null;data:RoomMapRow[]|null}|undefined,now:number){
+ const usable=roomMapConfirmationValid(section,now);
+ return apapacho.rooms.map(room=>{const row=section?.data?.find(r=>r.room.id===room.id);if(usable&&row)return row;
+  const held=row?.houseBlocked===true;return{room,status:held?'BLOCKED' as const:'UNKNOWN' as const,readiness:held?'BLOCKED' as const:'UNKNOWN' as const,occupancyLabel:'occupancy unknown',readinessLabel:held?'Recorded House hold · release prohibited':'Verified readiness unavailable',...(held?{houseBlocked:true as const}:{})};
+ });
+}
 
 import type {ToolsState} from "@/domain/tools";
 import type {RuntimeState} from "@/domain/types";

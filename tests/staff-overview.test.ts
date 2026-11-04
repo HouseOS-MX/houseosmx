@@ -8,7 +8,7 @@ import {expandPermissionCompatibility} from '@/config/access/permission-compat';
 import {canAccessProductionPath} from '@/config/access/production-route-permissions';
 import {staffOverviewAccess,STAFF_OVERVIEW_PATH} from '@/domain/staff-overview';
 import {staffSourceFixture,staffDate,staffInstant,staffProperty,PRIVATE_MARKER} from './helpers/staff-overview-fixture';
-const mocks=vi.hoisted(()=>({docs:new Map<string,unknown>(),canonical:new Map<string,unknown>(),model:null as unknown,houseRead:false,fail:false,failScopes:new Set<string>(),auth:null as unknown,afterAuth:null as unknown,authCalls:0,domains:[] as string[]}));
+const mocks=vi.hoisted(()=>({docs:new Map<string,unknown>(),canonical:new Map<string,unknown>(),model:null as unknown,houseRead:false,fail:false,failScopes:new Set<string>(),auth:null as unknown,afterAuth:null as unknown,authCalls:0,domains:[] as string[],renderPermissions:'ALL' as AccessProfile['permissions']}));
 vi.mock('@/server/house-store',()=>({getSharedDocument:vi.fn(async(scope:string)=>{mocks.houseRead=true;if(mocks.fail||mocks.failScopes.has(scope))throw Error(PRIVATE_MARKER);return mocks.docs.has(scope)?{scope,state:mocks.docs.get(scope),revision:3,updatedAt:staffInstant,updatedBy:'Synthetic'}:null})}));
 vi.mock('@/server/canonical-data',()=>({readCanonicalDataMany:vi.fn(async(domains:string[])=>{mocks.domains.push(...domains);return new Map(domains.filter(d=>mocks.canonical.has(d)).map(d=>[d,mocks.canonical.get(d)]))})}));
 vi.mock('@/server/cloudbeds-sync',async original=>({...await original<typeof import('@/server/cloudbeds-sync')>(),getCanonicalCloudbedsToday:vi.fn(async()=>{mocks.domains.push('pms-today');return mocks.canonical.get('pms-today')})}));
@@ -29,15 +29,18 @@ import {join} from 'node:path';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {HouseConditionCard} from '@/components/HouseConditionCard';
+import {OverviewOperationalSurface} from '@/components/OverviewOperationalSurface';
+import {apapacho} from '@/config/properties/apapacho';
+import {operatingDateFor} from '@/domain/operating-day';
 import controlStyles from '@/components/HouseControlInstrument.module.css';
 import {getSharedDocument} from '@/server/house-store';
 import {getCurrentRequirementPopulation} from '@/server/current-requirement-demand';
-vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{permissions:'ALL',properties:['8335835769864192']},verification:'AUTHENTICATED',user:{id:'synthetic-owner',role:'Owner'}})}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{permissions:mocks.renderPermissions,properties:['8335835769864192']},verification:'AUTHENTICATED',user:{id:'synthetic-owner',role:'Owner'}})}));
 vi.mock('next/link',()=>({default:({children,prefetch,...props}:React.ComponentProps<'a'>&{prefetch?:boolean})=>React.createElement('a',props,children)}));
 export const profileFor=(role:Position):AccessProfile=>({id:'synthetic-profile',label:'Synthetic',mode:'ROLE',permissions:expandPermissionCompatibility(rolePermissions[role]),properties:[staffProperty]});
 const userFor=(role:Position):StoredUser=>({id:'synthetic-user',userCode:'91',displayName:'Synthetic Operator',role,active:true,createdAt:staffInstant});
 function dobFixture():CloudbedsDobSnapshot{return {date:staffDate,status:'COMPLETE',roster:{quality:{status:'COMPLETE',populationComplete:true,observedPopulation:1,confirmedDobs:1,unresolved:0}},birthdays:{quality:{status:'COMPLETE',populationComplete:true,unresolved:0},confirmedAt:staffInstant,upcomingBirthdays:[{birthdayToday:true,birthdayInDays:0,birthdayDate:staffDate,guestName:'Synthetic Birthday Guest',birthDate:'1990-10-27'}]}} as CloudbedsDobSnapshot;}
-beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date(staffInstant));mocks.docs.clear();mocks.canonical.clear();mocks.domains=[];mocks.fail=false;mocks.failScopes.clear();mocks.houseRead=false;mocks.authCalls=0;mocks.afterAuth=null;
+beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date(staffInstant));mocks.docs.clear();mocks.canonical.clear();mocks.domains=[];mocks.fail=false;mocks.failScopes.clear();mocks.houseRead=false;mocks.authCalls=0;mocks.afterAuth=null;mocks.renderPermissions='ALL';
  vi.mocked(readCloudbedsDobSnapshot).mockReset().mockImplementation(async()=>dobFixture());const f=staffSourceFixture();mocks.docs.set('house',f.house);mocks.docs.set('tools',f.tools);mocks.docs.set('housekeeping-'+staffDate,{});mocks.model=f.model;
  for(const [domain,data]of [['pms-today',f.today],['guest-nationalities-current-v6',f.geography]] as const)mocks.canonical.set(domain,{data,sync:{syncedAt:staffInstant,ageMs:0,freshness:'LIVE'}});
  mocks.auth={profile:profileFor('Owner'),user:userFor('Owner')};
@@ -102,7 +105,7 @@ describe('Staff Overview authority and source projection',()=>{
  it('recorded operating risk cannot be replaced by a stable House condition',async()=>{const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.data?.controls?.event.atRisk).toBe(1);expect(v.condition.data?.condition).not.toBe('STABLE');expect(v.condition.data?.signalCount).toBeGreaterThan(0)});
  it('critical maintenance uses the existing failed-control rule without exposing its title',async()=>{const tools=mocks.docs.get('tools') as {maintenanceTickets:unknown[]};tools.maintenanceTickets=[{id:'maintenance',severity:'CRITICAL',status:'OPEN',title:PRIVATE_MARKER,detail:PRIVATE_MARKER,area:'Kitchen'}];const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.data?.condition).toBe('ACTION_REQUIRED');expect(JSON.stringify(v)).not.toContain(PRIVATE_MARKER)});
  it('client role query does not elevate a page-only effective profile',async()=>{mocks.auth={user:userFor('Volunteer'),profile:{...profileFor('Volunteer'),permissions:['STAFF_OVERVIEW_VIEW']}};const response=await GET(new Request('http://house.test/api/operations/staff-overview?role=Owner'));expect(response.status).toBe(200);const v=await response.json();expect(v.countries.state).toBe('RESTRICTED');expect(v.today.state).toBe('RESTRICTED');expect(v.experience.state).toBe('RESTRICTED')});
- it('retained freshness is explicit, then unavailable beyond existing stale limit',async()=>{const p=mocks.canonical.get('pms-today') as {sync:{ageMs:number}};p.sync.ageMs=31_000;expect((await loadStaffOverview(profileFor('Owner'),userFor('Owner'))).today.state).toBe('LAST_CONFIRMED');p.sync.ageMs=16*60_000;const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.today.data).toBeNull();expect(v.map.data).toBeNull();expect(v.today.state).toBe('UNAVAILABLE')});
+ it('retained freshness is explicit, then unavailable beyond existing stale limit',async()=>{const p=mocks.canonical.get('pms-today') as {sync:{ageMs:number}};p.sync.ageMs=31_000;expect((await loadStaffOverview(profileFor('Owner'),userFor('Owner'))).today.state).toBe('LAST_CONFIRMED');p.sync.ageMs=16*60_000;const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.today.data).toBeNull();expect(v.map.data).toHaveLength(27);expect(v.map.data?.every(r=>r.status==='UNKNOWN')).toBe(true);expect(v.map.state).toBe('UNAVAILABLE');expect(v.today.state).toBe('UNAVAILABLE')});
  it('does not substitute a different property or service date snapshot',async()=>{const p=mocks.canonical.get('pms-today') as {data:{date:string;property:{id:string}}};p.data.property.id='other';let v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.today.data).toBeNull();p.data.property.id=staffProperty;p.data.date='2026-10-26';v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.today.data).toBeNull()});
  it('source failure never becomes a healthy zero or leaks an error body',async()=>{mocks.fail=true;const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.condition.data).toBeNull();expect(v.coverage.data).toBeNull();expect(JSON.stringify(v)).not.toContain(PRIVATE_MARKER)});
  it('a saved legacy READY control cannot replace independent physical verification',async()=>{const h=mocks.docs.get('house') as {roomControls:Record<string,{status:string}>};h.roomControls['room-24']={status:'READY'};const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.map.data?.find(r=>r.room.id==='room-24')?.status).not.toBe('READY')});
@@ -165,6 +168,61 @@ describe('Overview calendar birthdays and 07:00 operating-day contract',()=>{
   const denied=await loadStaffOverview(profile,userFor('Reception'));expect(JSON.stringify(denied)).not.toContain('Synthetic Birthday Guest');expect(denied.context.data?.birthdayNames).toBeUndefined();
  });
 
+describe('House map across the independent PMS calendar and operating dates',()=>{
+ function mapFixture(){
+  const stamp='2026-11-04T08:30:00.000Z';vi.setSystemTime(new Date(stamp));
+  const f=staffSourceFixture();f.house.operatingDate='2026-11-03';f.today.date='2026-11-04';f.today.asOf=stamp;
+  f.today.housekeeping=apapacho.rooms.map((room,i)=>({...f.today.housekeeping[0],roomID:'synthetic-'+room.id,roomName:room.id.replace('room-','')+' - bed 1',roomOccupied:i%3===0,occupancyState:i%3===0?'OCCUPIED':'VACANT',roomCondition:'clean',roomBlocked:i===5}));
+  mocks.docs.set('house',f.house);mocks.docs.set('tools',f.tools);mocks.docs.set('housekeeping-2026-11-03',{sentinel:'original House work'});mocks.docs.set('housekeeping-2026-11-04',{sentinel:'different-day work'});
+  mocks.canonical.set('pms-today',{data:f.today,sync:{syncedAt:stamp,ageMs:0,freshness:'LIVE'}});vi.mocked(getSharedDocument).mockClear();
+  return f;
+ }
+ it.each(['house','staff'] as const)('%s retains all 27 physical room tiles without borrowing dated work',async surface=>{
+  const f=mapFixture(),before=JSON.stringify([...mocks.docs]);const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});
+  if(surface==='house'&&process.env.HOUSE_MAP_EVIDENCE_FILE)writeFileSync(process.env.HOUSE_MAP_EVIDENCE_FILE,JSON.stringify(v,null,2));
+  expect(v.map.data).toHaveLength(27);expect(v.map.asOf).toBe(f.today.asOf);expect(v.map.data?.find(r=>r.room.id==='room-1')?.status).toBe('OCCUPIED');
+  expect(v.map.data?.find(r=>r.room.id==='room-6')?.status).toBe('BLOCKED');expect(v.map.data?.find(r=>r.room.id==='room-2')?.status).toBe('VACANT');
+  expect(v.map.data?.some(r=>r.readiness==='READY')).toBe(false);expect(v.map.data?.find(r=>r.room.id==='room-2')?.readinessLabel).toMatch(/unavailable/i);
+  expect(getSharedDocument).not.toHaveBeenCalledWith('housekeeping-2026-11-03');expect(getSharedDocument).not.toHaveBeenCalledWith('housekeeping-2026-11-04');expect(v.today.data).toBeNull();expect(v.turnoverProgress?.data).toBeNull();expect(JSON.stringify([...mocks.docs])).toBe(before);expect(fetch).not.toHaveBeenCalled();
+ });
+ it('keeps all room tiles visible as unknown when the physical source read is unavailable',async()=>{
+  mapFixture();mocks.canonical.delete('pms-today');const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));
+  expect(v.map.data).toHaveLength(27);expect(v.map.state).toBe('UNAVAILABLE');expect(v.map.asOf).toBeNull();expect(v.map.data?.every(r=>r.status==='UNKNOWN'&&r.readiness==='UNKNOWN')).toBe(true);
+ });
+ it('renders 27 unknown tiles during an unavailable page read instead of empty floors',()=>{
+  mocks.renderPermissions=['STAFF_OVERVIEW_VIEW','HOUSE_MAP_VIEW'];
+  const html=renderToStaticMarkup(React.createElement(OverviewOperationalSurface,{data:undefined,source:{state:'UNAVAILABLE',value:null} as never,weather:{state:'UNAVAILABLE',value:null} as never}));
+  expect((html.match(/data-room-id="room-/g)||[]).length).toBe(27);expect(html).toContain('occupancy unknown');
+ });
+ it.each(['house','staff'] as const)('%s respects midnight and the existing 07:00 House rollover',async surface=>{
+  for(const [at,houseDate,calendar] of [['2026-11-04T05:59:59Z','2026-11-03','2026-11-03'],['2026-11-04T06:00:01Z','2026-11-03','2026-11-04'],['2026-11-04T12:59:59Z','2026-11-03','2026-11-04'],['2026-11-04T13:00:00Z','2026-11-04','2026-11-04']]){
+   const f=mapFixture();vi.setSystemTime(new Date(at));expect(operatingDateFor(new Date(at))).toBe(houseDate);f.house.operatingDate=houseDate;f.today.date=calendar;f.today.asOf=at;mocks.canonical.set('pms-today',{data:f.today,sync:{syncedAt:at,ageMs:0,freshness:'LIVE'}});vi.mocked(getSharedDocument).mockClear();
+   const before=JSON.stringify([...mocks.docs]),v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});expect(v.operatingDate).toBe(houseDate);expect(v.map.date).toBe(calendar);expect(v.map.asOf).toBe(at);expect(v.map.data).toHaveLength(27);expect(v.map.data?.find(r=>r.room.id==='room-1')?.status).toBe('OCCUPIED');expect(v.map.data?.find(r=>r.room.id==='room-6')?.status).toBe('BLOCKED');
+   if(houseDate!==calendar){expect(getSharedDocument).not.toHaveBeenCalledWith('housekeeping-'+houseDate);expect(getSharedDocument).not.toHaveBeenCalledWith('housekeeping-'+calendar)}else expect(getSharedDocument).toHaveBeenCalledWith('housekeeping-'+houseDate);
+   expect(JSON.stringify([...mocks.docs])).toBe(before);expect(fetch).not.toHaveBeenCalled();
+  }
+ });
+ it.each(['failed','stale','expired','future','wrong-property','wrong-date','incomplete'] as const)('%s physical evidence never fabricates readiness or drops geometry',async kind=>{
+  const f=mapFixture(),p=mocks.canonical.get('pms-today') as {data:typeof f.today;sync:{syncedAt:string;ageMs:number;freshness:string}};
+  if(kind==='failed')vi.mocked(getCanonicalCloudbedsToday).mockRejectedValueOnce(new Error('Synthetic unavailable'));
+  if(kind==='stale'){p.sync.freshness='STALE';p.sync.ageMs=40_000;p.sync.syncedAt='2026-11-04T08:29:20Z'}
+  if(kind==='expired')p.sync.syncedAt='2026-11-04T08:14:59Z';if(kind==='future')p.sync.syncedAt='2026-11-04T08:31:00Z';if(kind==='wrong-property')p.data.property.id='OTHER';if(kind==='wrong-date')p.data.date='2026-11-05';if(kind==='incomplete')p.data.counts.housekeepingAvailable=false;
+  const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.map.data).toHaveLength(27);expect(v.map.data?.some(r=>r.readiness==='READY')).toBe(false);
+  if(kind==='stale'){expect(v.map.state).toBe('LAST_CONFIRMED');expect(v.map.asOf).toBe(p.sync.syncedAt);expect(v.map.data?.find(r=>r.room.id==='room-1')?.status).toBe('OCCUPIED')}else{expect(v.map.state).toBe('UNAVAILABLE');expect(v.map.asOf).toBeNull();expect(v.map.data?.every(r=>r.status==='UNKNOWN')).toBe(true)}
+ });
+ it('accepts a newer physical source after refresh without altering operational records',async()=>{
+  const f=mapFixture(),before=JSON.stringify([...mocks.docs]);let v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.map.data?.find(r=>r.room.id==='room-1')?.status).toBe('OCCUPIED');
+  f.today.housekeeping[0]={...f.today.housekeeping[0],roomOccupied:false,occupancyState:'VACANT'};const p=mocks.canonical.get('pms-today') as {sync:{syncedAt:string}};vi.setSystemTime(new Date('2026-11-04T08:30:10Z'));p.sync.syncedAt='2026-11-04T08:30:10Z';v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.map.data?.find(r=>r.room.id==='room-1')?.status).toBe('VACANT');expect(v.map.asOf).toBe(p.sync.syncedAt);expect(JSON.stringify([...mocks.docs])).toBe(before);
+ });
+ it('requires the existing map capability and property, with no entitlement expansion',async()=>{
+  mapFixture();const p={...profileFor('Owner'),permissions:['STAFF_OVERVIEW_VIEW','FRONT_DESK_VIEW'] as AccessProfile['permissions']};expect((await loadStaffOverview(p,userFor('Owner'))).map).toMatchObject({state:'RESTRICTED',data:null,asOf:null});
+  vi.mocked(getCanonicalCloudbedsToday).mockClear();await expect(loadStaffOverview({...profileFor('Owner'),properties:['OTHER']},userFor('Owner'))).rejects.toThrow('Overview access required');expect(getCanonicalCloudbedsToday).not.toHaveBeenCalled();
+ });
+ it('map-only admission cannot issue a PMS request without an existing PMS capability',async()=>{
+  mapFixture();vi.mocked(getCanonicalCloudbedsToday).mockClear();const p={...profileFor('Owner'),permissions:['STAFF_OVERVIEW_VIEW','HOUSE_MAP_VIEW'] as AccessProfile['permissions']};const v=await loadStaffOverview(p,userFor('Owner'));expect(v.map.data).toHaveLength(27);expect(v.map.data?.every(r=>r.status==='UNKNOWN')).toBe(true);expect(getCanonicalCloudbedsToday).not.toHaveBeenCalled();
+ });
+});
+
 describe('current PMS availability is independent of the House operating-date join',()=>{
  const op='2026-11-02',calendar='2026-11-03',confirmed='2026-11-03T08:39:46.066Z';
  function mismatch(at='2026-11-03T08:39:50.000Z'){
@@ -195,8 +253,8 @@ describe('current PMS availability is independent of the House operating-date jo
  it('does not join either dated work document, room moves or current PMS stay refs into the other House day',async()=>{
   mismatch();const before=JSON.stringify([...mocks.docs]);const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));
   expect(getSharedDocument).not.toHaveBeenCalledWith('housekeeping-'+op);expect(getSharedDocument).not.toHaveBeenCalledWith('housekeeping-'+calendar);
-  expect(v.context.data?.turnovers).toBeNull();expect(v.context.data?.awaitingVerification).toBeNull();expect(v.map.data).toBeNull();expect(v.turnoverProgress?.data).toBeNull();expect(v.today.data).toBeNull();
-  expect(v.context.data?.turnoverEvidence?.asOf).toBeNull();expect(v.map.asOf).toBeNull();expect(v.today.asOf).toBeNull();
+  expect(v.context.data?.turnovers).toBeNull();expect(v.context.data?.awaitingVerification).toBeNull();expect(v.map.data).toHaveLength(27);expect(v.map.data?.some(r=>r.readiness==='READY')).toBe(false);expect(v.turnoverProgress?.data).toBeNull();expect(v.today.data).toBeNull();
+  expect(v.context.data?.turnoverEvidence?.asOf).toBeNull();expect(v.map.asOf).toBe(confirmed);expect(v.today.asOf).toBeNull();
   expect(getCurrentRequirementPopulation).toHaveBeenCalledWith(expect.objectContaining({today:null,queue:null,workDocument:null}));
   expect(v.programming.data?.map(e=>e.id)).toEqual(['published-activity']);expect(v.coverage.data?.shifts.map(s=>s.id)).toEqual(['own-shift','other-shift']);
   expect(JSON.stringify([...mocks.docs])).toBe(before);
