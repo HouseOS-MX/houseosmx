@@ -48,6 +48,18 @@ beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date(staffInstant));mock
 });
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals()});
 describe('Staff Overview authority and source projection',()=>{
+ it.each(['house','staff'] as const)('%s separates checked current birthdays from partial coverage and preserves failure/expiry',async surface=>{
+  const d=dobFixture(),today=d.birthdays.upcomingBirthdays[0],tomorrow={...today,guestName:'Synthetic Tomorrow Guest',birthdayToday:false,birthdayInDays:1,birthdayDate:'2026-10-28'};
+  d.status='PARTIAL';Object.assign(d.roster.quality,{status:'PARTIAL',populationComplete:false});Object.assign(d.birthdays.quality,{status:'PARTIAL',populationComplete:false});d.birthdays.confirmedAt=null;
+  d.todayCheck={date:staffDate,lastAttemptAt:staffInstant,confirmedAt:staffInstant,status:'COMPLETE',partialCoverage:true,scope:'VERIFIED_CURRENT_GUESTS',birthdays:[today],upcomingBirthdays:[today,tomorrow]};
+  vi.mocked(readCloudbedsDobSnapshot).mockResolvedValue(d);let v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});
+  expect(v.context.data).toMatchObject({birthdays:1,birthdaysTomorrow:1,birthdayNames:['Synthetic Birthday Guest'],birthdayTomorrowNames:['Synthetic Tomorrow Guest'],birthdayActive:true,birthdayEvidence:{state:'CURRENT',asOf:staffInstant}});expect(v.context.data?.birthdayEvidence?.detail).toContain('Partial DOB coverage');
+  const candle=()=>renderToStaticMarkup(React.createElement(CanonicalBirthdayCoverage,{birthdayToday:v.context.data?.birthdayActive}));expect(candle()).toContain('flame');
+  d.todayCheck.status='FAILED';vi.setSystemTime(Date.parse(staffInstant)+300000);v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});expect(v.context.data).toMatchObject({birthdays:null,birthdayActive:true,birthdayTomorrowNames:['Synthetic Tomorrow Guest'],birthdayLastConfirmed:{today:1,tomorrow:1,asOf:staffInstant}});expect(candle()).toContain('flame');
+  vi.setSystemTime(Date.parse(staffInstant)+600001);v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});expect(v.context.data?.birthdays).toBeNull();expect(candle()).not.toContain('flame');
+  vi.setSystemTime(Date.parse(staffInstant)+300000);d.todayCheck={...d.todayCheck,status:'COMPLETE',confirmedAt:new Date().toISOString(),lastAttemptAt:new Date().toISOString(),birthdays:[],upcomingBirthdays:[]};v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});expect(v.context.data).toMatchObject({birthdays:0,birthdaysTomorrow:0,birthdayNames:[],birthdayActive:false});expect(v.context.data?.birthdayEvidence?.detail).toContain('No confirmed birthdays today.');expect(candle()).not.toContain('flame');
+  d.todayCheck.birthdays=[today];d.todayCheck.upcomingBirthdays=[today,tomorrow];const base=profileFor('Reception'),restricted={...base,permissions:base.permissions==='ALL'?[]:base.permissions.filter(p=>p!=='GUEST_MOMENTS_VIEW')};expect(JSON.stringify(await loadStaffOverview(restricted,userFor('Reception'),{surface}))).not.toContain('Synthetic Tomorrow Guest');expect(fetch).not.toHaveBeenCalled();
+ });
  it.each(['house','staff'] as const)('%s projects retained names from a failed producer with original time and unknown current counts',async surface=>{
   const d=dobFixture(),original=new Date(Date.parse(staffInstant)-300000).toISOString();d.todayCheck={date:staffDate,lastAttemptAt:staffInstant,confirmedAt:original,status:'FAILED',partialCoverage:true,birthdays:d.birthdays.upcomingBirthdays};d.status='FAILED';
   vi.mocked(readCloudbedsDobSnapshot).mockResolvedValue(d);const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});

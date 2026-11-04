@@ -1,4 +1,4 @@
-import {getCloudbedsReservationRoster,reservationGuestRows} from './cloudbeds-reservation-roster';
+import {getCloudbedsReservationRoster,reservationGuestRows,hasExplicitGuestMembership} from './cloudbeds-reservation-roster';
 import {cloudbedsOperationalRequest} from './cloudbeds-operational-request';
 import {dobGuestKey,enrichCloudbedsGuestDobs,type DobDiagnostics,type DobEvidence,type DobEnrichmentOptions} from "@/server/cloudbeds-dob";
 import type {GuestSignal} from "@/server/cloudbeds-guest-intelligence";
@@ -17,7 +17,7 @@ export type InHouseGuestRosterDiagnostics={
  dob:DobDiagnostics;
  identitySource?:"STATUS_FILTER"|"CURRENT_RESERVATION_GUEST_LISTS";
 };
-export type InHouseGuestRosterResult={guests:GuestSignal[];diagnostics:InHouseGuestRosterDiagnostics;departedGuestKeys?:string[]};
+export type InHouseGuestRosterResult={guests:GuestSignal[];diagnostics:InHouseGuestRosterDiagnostics;departedGuestKeys?:string[];verifiedMembershipGuestKeys?:string[]};
 export type InHouseGuestRosterEvidence=InHouseGuestRosterResult&{evidence:Record<string,DobEvidence>;populationComplete:boolean;observedAt?:Record<string,string>;attemptedAt?:Record<string,string>;lookupCompletedAt?:Record<string,string>};
 
 const rec=(value:unknown):Row|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as Row:null;
@@ -80,10 +80,12 @@ export async function getCloudbedsInHouseGuestRoster(fallbackGuests:GuestSignal[
  const fallback=reconcileCurrentDobProfiles(fallbackGuests);
  let source:InHouseGuestRosterDiagnostics["source"]="canonical-fallback",roster:GuestSignal[]=fallback;
  let membershipComplete=false,accepted=false,observed:GuestSignal[]=[],directObservedAt:string|undefined;
+ let verifiedMembershipGuestKeys:string[]=[];
  try{
   const collected=await getCloudbedsReservationRoster();
   directObservedAt=collected.observedAt;
   observed=collected.rows.map(rowSignal);membershipComplete=collected.membershipComplete;
+  verifiedMembershipGuestKeys=collected.rows.filter(hasExplicitGuestMembership).map(rowSignal).filter(isCurrentDobGuest).map(g=>JSON.stringify([g.reservationID,dobGuestKey(g)]));
   roster=reconcileCurrentDobProfiles(mergeWithFallback(observed,fallback)).filter(guest=>guest.guestName!=='Guest');
   source="getReservations";accepted=true;
  }catch{supportingRefreshFailed();}
@@ -91,12 +93,14 @@ export async function getCloudbedsInHouseGuestRoster(fallbackGuests:GuestSignal[
  const activeKeys=new Set(roster.map(dobGuestKey));
  // Carry explicit checkout evidence through population filtering so a partial
  // refresh cannot resurrect a prior confirmed guest who has actually departed.
- const departedGuestKeys=[...new Set([...fallbackGuests,...observed].filter(guest=>["checked_out","checkedout"].includes(guest.status.trim().toLowerCase().replaceAll("-","_").replaceAll(" ","_"))).map(dobGuestKey))].filter(key=>!activeKeys.has(key));
+ // This continuity exclusion also covers explicit NOT_CHECKED_IN evidence; it
+ // removes an inferred active membership without fabricating a departure date.
+ const departedGuestKeys=[...new Set([...fallbackGuests,...observed].filter(guest=>["checked_out","checkedout","not_checked_in"].includes(guest.status.trim().toLowerCase().replaceAll("-","_").replaceAll(" ","_"))).map(dobGuestKey))].filter(key=>!activeKeys.has(key));
  const fallbackEvidence=Object.fromEntries(roster.map(guest=>[dobGuestKey(guest),guest.birthDate?"DOB_PRESENT":"UNCONFIRMED"] satisfies [string,DobEvidence]));
  const fallbackDiagnostics:DobDiagnostics={candidates:0,profileLookups:0,profileSuccesses:0,datesFound:0,lookupFailures:roster.filter(guest=>!guest.birthDate).length,sourceObserved:roster.some(guest=>Boolean(guest.birthDate)),unresolved:roster.filter(guest=>!guest.birthDate).length,complete:roster.every(guest=>Boolean(guest.birthDate))};
  const dob=accepted?await enrichCloudbedsGuestDobs(roster,{...options,date,directObservedAt}).catch(()=>{supportingRefreshFailed();return{guests:roster,diagnostics:fallbackDiagnostics,evidence:fallbackEvidence};}):{guests:roster,diagnostics:fallbackDiagnostics,evidence:fallbackEvidence};
  const populationComplete=accepted&&membershipComplete&&expectedGuests!==undefined&&dob.guests.length===expectedGuests&&dob.guests.every(guest=>guest.guestName!=='Guest'&&Boolean(guest.guestID));
- return{guests:dob.guests,evidence:dob.evidence,populationComplete,observedAt:'observedAt' in dob?dob.observedAt:undefined,attemptedAt:'attemptedAt' in dob?dob.attemptedAt:undefined,lookupCompletedAt:'lookupCompletedAt' in dob?dob.lookupCompletedAt:undefined,departedGuestKeys,diagnostics:{source,identitySource,rosterRows:roster.length,fallbackRows:fallback.length,mergedRows:dob.guests.length,dob:dob.diagnostics}};
+ return{guests:dob.guests,evidence:dob.evidence,populationComplete,observedAt:'observedAt' in dob?dob.observedAt:undefined,attemptedAt:'attemptedAt' in dob?dob.attemptedAt:undefined,lookupCompletedAt:'lookupCompletedAt' in dob?dob.lookupCompletedAt:undefined,departedGuestKeys,verifiedMembershipGuestKeys,diagnostics:{source,identitySource,rosterRows:roster.length,fallbackRows:fallback.length,mergedRows:dob.guests.length,dob:dob.diagnostics}};
 }
 
 export type CurrentRosterGap={reservationID:string;pmsGuests:number;identifiedGuests:number};
