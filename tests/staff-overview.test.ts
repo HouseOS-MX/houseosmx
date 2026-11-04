@@ -1,5 +1,3 @@
-import React from 'react';
-import {renderToStaticMarkup} from 'react-dom/server';
 import {CanonicalBirthdayCoverage} from '@/components/BirthdayCoverageBridge';
 import {retainOverviewDisplay} from '@/domain/overview-display-continuity';
 import {currentOverviewGuestFacts} from '@/domain/overview-guest-date';
