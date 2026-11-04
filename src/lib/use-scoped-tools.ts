@@ -1,5 +1,7 @@
 "use client";
 import {useCallback,useEffect,useRef,useState} from 'react';
+import {toolsWriteBody} from '@/domain/tools-write';
+import {getClientSecuritySnapshot,isClientSecurityCurrent} from '@/lib/client-security-context';
 import type {ToolsState} from '@/domain/tools';
 import type {SharedCommitOptions,SharedSyncState} from '@/lib/use-shared-state';
 
@@ -7,10 +9,10 @@ import type {SharedCommitOptions,SharedSyncState} from '@/lib/use-shared-state';
 export function useScopedTools(identity:string,empty:ToolsState){
  const [state,setState]=useState(empty),[sync,setSync]=useState<SharedSyncState>({status:'LOADING',revision:0});
  const saved=useRef(empty),revision=useRef(0),busy=useRef(false),active=useRef(true);
- const accept=useCallback((envelope:{scope:string;state:ToolsState|null;revision:number;updatedAt:string|null;updatedBy:string|null})=>{
+ const accept=useCallback((envelope:{scope:string;state:ToolsState|null;revision:number;updatedAt:string|null;updatedBy:string|null;auditWarning?:string})=>{
   if(!envelope.state)throw new Error('Canonical Tools source is unavailable.');
   const next={...empty,...envelope.state};saved.current=next;revision.current=envelope.revision;
-  if(active.current){setState(next);setSync({status:'SYNCED',revision:envelope.revision,updatedAt:envelope.updatedAt||undefined,updatedBy:envelope.updatedBy||undefined});}
+  if(active.current){setState(next);setSync({status:'SYNCED',revision:envelope.revision,updatedAt:envelope.updatedAt||undefined,updatedBy:envelope.updatedBy||undefined,...(envelope.auditWarning?{message:'Saved, but audit recording needs review. Do not repeat the save.'}:{})});}
   return next;
  },[empty]);
  useEffect(()=>{
@@ -20,14 +22,16 @@ export function useScopedTools(identity:string,empty:ToolsState){
   const timer=setInterval(()=>{if(document.visibilityState==='visible')void refresh();},10000);
   return()=>{cancelled=true;active.current=false;controller.abort();clearInterval(timer);};
  },[identity,empty,accept]);
- const commit=useCallback(async(updater:(state:ToolsState)=>ToolsState,_options?:SharedCommitOptions)=>{
+ const commit=useCallback(async(updater:(state:ToolsState)=>ToolsState,options?:SharedCommitOptions)=>{
+  if(options?.recurrence)throw new Error('Recurring Activity management is outside this scoped Tools session.');
   if(busy.current)throw new Error('An update is already saving.');
   if(!revision.current)throw new Error('Canonical work is unavailable. Reload before editing.');
   const before=saved.current,next=updater(before),delta=Object.fromEntries(Object.entries(next).filter(([key,value])=>JSON.stringify(value)!==JSON.stringify(before[key as keyof ToolsState])));
   if(!Object.keys(delta).length)return before;
   busy.current=true;setSync(s=>({...s,status:'SAVING',message:undefined}));
-  try{const response=await fetch('/api/shared/tools',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({expectedRevision:revision.current,state:delta})});const body=await response.json();if(!response.ok)throw new Error(body.error||'Changes were not saved.');return accept(body);}
-  catch(error){if(active.current)setSync(s=>({...s,status:'CONFLICT',message:`Changes were not saved: ${error instanceof Error?error.message:'Save unavailable'}. Refresh and retry explicitly.`}));throw error;}
+  const authority=getClientSecuritySnapshot();
+  try{const response=await fetch('/api/shared/tools',{method:'PUT',headers:{'content-type':'application/json'},body:toolsWriteBody(before,next,revision.current)});const body=await response.json();if(!isClientSecurityCurrent(authority))throw new Error('Access changed; reopen saved work.');if(!response.ok)throw new Error(response.status>=500?'Tools save is unconfirmed. Refresh before retrying.':body.error||'Tools save rejected.');if(!Number.isSafeInteger(body.revision)||body.revision<revision.current)throw new Error('Tools save is unconfirmed: invalid revision.');return accept(body);}
+  catch(error){if(active.current)setSync(s=>({...s,status:'CONFLICT',message:`Tools save is unconfirmed or rejected: ${error instanceof Error?error.message:'Save unavailable'}. Refresh saved state before retrying; no automatic retry was made.`}));throw error;}
   finally{busy.current=false;}
  },[accept]);
  return {state,sync,commit,acceptCanonical:accept};
