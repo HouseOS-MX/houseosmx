@@ -179,7 +179,7 @@ describe('House map across the independent PMS calendar and operating dates',()=
  });
  it('renders 27 unknown tiles during an unavailable page read instead of empty floors',()=>{
   mocks.renderPermissions=['STAFF_OVERVIEW_VIEW','HOUSE_MAP_VIEW'];
-  const html=renderToStaticMarkup(React.createElement(OverviewOperationalSurface,{source:{state:'UNAVAILABLE',value:null} as never,weather:{state:'UNAVAILABLE',value:null} as never}));
+  const html=renderToStaticMarkup(React.createElement(OverviewOperationalSurface,{data:undefined,source:{state:'UNAVAILABLE',value:null} as never,weather:{state:'UNAVAILABLE',value:null} as never}));
   expect((html.match(/data-room-id="room-/g)||[]).length).toBe(27);expect(html).toContain('occupancy unknown');
  });
  it.each(['house','staff'] as const)('%s respects midnight and the existing 07:00 House rollover',async surface=>{
