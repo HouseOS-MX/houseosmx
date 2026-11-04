@@ -3,10 +3,10 @@ vi.mock('@/server/live-source-policy',async original=>({...await original<typeof
 import {beforeEach,describe,expect,it,vi} from "vitest";
 import type {GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 
-const mocks=vi.hoisted(()=>({document:null as null|{revision:number;state:any},roster:vi.fn(),horizon:vi.fn(),saves:0}));
+const mocks=vi.hoisted(()=>({document:null as null|{revision:number;state:any},roster:vi.fn(),horizon:vi.fn(),saves:0,history:new Map<string,any>()}));
 vi.mock("@/server/house-store",()=>({
- getSharedDocument:vi.fn(async()=>mocks.document),
- saveSharedDocument:vi.fn(async(_scope:string,state:any,revision:number)=>{if((mocks.document?.revision??0)!==revision)return{ok:false,current:mocks.document};mocks.saves++;mocks.document={revision:revision+1,state};return{ok:true,document:mocks.document}}),
+ getSharedDocument:vi.fn(async(scope:string)=>scope.includes("inactive-history")?mocks.history.get(scope)??null:mocks.document),
+ saveSharedDocument:vi.fn(async(_scope:string,state:any,revision:number)=>{if(_scope.includes("inactive-history")){const document={revision:revision+1,state};mocks.history.set(_scope,document);return{ok:true,document};}if((mocks.document?.revision??0)!==revision)return{ok:false,current:mocks.document};mocks.saves++;mocks.document={revision:revision+1,state};return{ok:true,document:mocks.document}}),
 }));
 vi.mock("@/server/cloudbeds-inhouse-guest-roster",()=>({getCloudbedsInHouseGuestRoster:mocks.roster}));
 vi.mock("@/server/cloudbeds-birthday-horizon",()=>({getCloudbedsBirthdayHorizon:mocks.horizon}));
@@ -17,7 +17,7 @@ const roster=()=>({guests:[mark],evidence:{"g:mark":"DOB_PRESENT"},populationCom
 const horizon=()=>({guests:[mark],upcomingBirthdays:[mark],evidence:{"g:mark":"DOB_PRESENT"},populationComplete:true,diagnostics});
 const input={date:"2026-09-20",horizonEnd:"2026-09-26",fallbackGuests:[mark],expectedGuests:1};
 
-beforeEach(()=>{vi.resetModules();mocks.document=null;mocks.saves=0;mocks.roster.mockReset().mockResolvedValue(roster());mocks.horizon.mockReset().mockResolvedValue(horizon());});
+beforeEach(()=>{vi.resetModules();mocks.document=null;mocks.saves=0;mocks.history.clear();mocks.roster.mockReset().mockResolvedValue(roster());mocks.horizon.mockReset().mockResolvedValue(horizon());});
 
 describe("canonical Cloudbeds DOB snapshot",()=>{
  it('does not resurrect a retained positive when an accepted concurrent writer has confirmed DOB removal',async()=>{

@@ -13,6 +13,7 @@ export type BirthdayHorizonResult={
  diagnostics:DobDiagnostics;
  evidence?:Record<string,DobEvidence>;
  observedAt?:Record<string,string>;
+ attemptedAt?:Record<string,string>;lookupCompletedAt?:Record<string,string>;
 
  populationComplete?:boolean;
 };
@@ -109,5 +110,5 @@ export async function getCloudbedsBirthdayHorizon(date:string,horizonEnd:string,
   return{...guest,birthdayDate,birthdayToday:birthdayDate===date,birthdayInDays:birthdayDate?daysBetween(date,birthdayDate):null};
  });
  const upcomingBirthdays=guests.filter(guest=>guest.birthdayDate!==null).sort((a,b)=>(a.birthdayDate||"").localeCompare(b.birthdayDate||"")||a.guestName.localeCompare(b.guestName));
- return{guests,upcomingBirthdays,diagnostics:enriched.diagnostics,evidence:enriched.evidence,observedAt:enriched.observedAt,populationComplete:futureReservations.complete&&inHouseReservations.complete};
+ return{guests,upcomingBirthdays,diagnostics:enriched.diagnostics,evidence:enriched.evidence,observedAt:enriched.observedAt,attemptedAt:enriched.attemptedAt,lookupCompletedAt:enriched.lookupCompletedAt,populationComplete:futureReservations.complete&&inHouseReservations.complete};
 }

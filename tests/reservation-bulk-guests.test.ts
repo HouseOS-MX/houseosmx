@@ -97,8 +97,8 @@ it('bounds a stalled reservation request by the existing deadline',async()=>{
  const m=await load();vi.useFakeTimers();vi.stubGlobal('fetch',vi.fn(async(_url:URL,init:RequestInit)=>new Promise<Response>((_,reject)=>init.signal!.addEventListener('abort',()=>reject(new DOMException('synthetic','AbortError'))))));const pending=m.withCloudbedsRequestBudget(()=>m.captureSupportingRefresh(()=>m.getCloudbedsInHouseGuestRoster([],date,0)),{runtimeMs:1000});await vi.runAllTimersAsync();const r=await pending;expect(r.succeeded).toBe(false);expect(r.value.populationComplete).toBe(false);expect(fetch).toHaveBeenCalledTimes(1);
 });
 it('persists verified empty membership separately from a failed refresh and retains original DOB confirmation',async()=>{
- let doc:any=null;
- vi.doMock('@/server/house-store',()=>({getSharedDocument:async()=>structuredClone(doc),saveSharedDocument:async(_scope:string,state:any,revision:number)=>{doc={revision:revision+1,state:structuredClone(state)};return{ok:true,document:doc};}}));
+ let doc:any=null;const history=new Map<string,any>();
+ vi.doMock('@/server/house-store',()=>({getSharedDocument:async(scope:string)=>structuredClone(scope.includes("inactive-history")?history.get(scope)??null:doc),saveSharedDocument:async(_scope:string,state:any,revision:number)=>{if(_scope.includes("inactive-history")){const document={revision:revision+1,state:structuredClone(state)};history.set(_scope,document);return{ok:true,document};}doc={revision:revision+1,state:structuredClone(state)};return{ok:true,document:doc};}}));
  vi.doMock('@/server/live-source-policy',async original=>({...await original<typeof import('@/server/live-source-policy')>(),liveSourceRefreshAllowed:()=>true}));
  vi.doMock('@/server/cloudbeds-birthday-horizon',()=>({getCloudbedsBirthdayHorizon:async()=>({guests:[],upcomingBirthdays:[],evidence:{},populationComplete:true,diagnostics:{candidates:0,profileLookups:0,profileSuccesses:0,datesFound:0,lookupFailures:0,sourceObserved:true,unresolved:0,complete:true}})}));
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-03T18:00:00Z'));

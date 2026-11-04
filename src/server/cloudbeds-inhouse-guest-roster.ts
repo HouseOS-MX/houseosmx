@@ -18,7 +18,7 @@ export type InHouseGuestRosterDiagnostics={
  identitySource?:"STATUS_FILTER"|"CURRENT_RESERVATION_GUEST_LISTS";
 };
 export type InHouseGuestRosterResult={guests:GuestSignal[];diagnostics:InHouseGuestRosterDiagnostics;departedGuestKeys?:string[]};
-export type InHouseGuestRosterEvidence=InHouseGuestRosterResult&{evidence:Record<string,DobEvidence>;populationComplete:boolean;observedAt?:Record<string,string>};
+export type InHouseGuestRosterEvidence=InHouseGuestRosterResult&{evidence:Record<string,DobEvidence>;populationComplete:boolean;observedAt?:Record<string,string>;attemptedAt?:Record<string,string>;lookupCompletedAt?:Record<string,string>};
 
 const rec=(value:unknown):Row|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as Row:null;
 const str=(row:Row|null,keys:string[])=>{if(!row)return null;for(const key of keys){const value=row[key];if(typeof value==="string"&&value.trim())return value.trim();if(typeof value==="number"&&Number.isFinite(value))return String(value)}return null};
@@ -96,7 +96,7 @@ export async function getCloudbedsInHouseGuestRoster(fallbackGuests:GuestSignal[
  const fallbackDiagnostics:DobDiagnostics={candidates:0,profileLookups:0,profileSuccesses:0,datesFound:0,lookupFailures:roster.filter(guest=>!guest.birthDate).length,sourceObserved:roster.some(guest=>Boolean(guest.birthDate)),unresolved:roster.filter(guest=>!guest.birthDate).length,complete:roster.every(guest=>Boolean(guest.birthDate))};
  const dob=accepted?await enrichCloudbedsGuestDobs(roster,{...options,date,directObservedAt}).catch(()=>{supportingRefreshFailed();return{guests:roster,diagnostics:fallbackDiagnostics,evidence:fallbackEvidence};}):{guests:roster,diagnostics:fallbackDiagnostics,evidence:fallbackEvidence};
  const populationComplete=accepted&&membershipComplete&&expectedGuests!==undefined&&dob.guests.length===expectedGuests&&dob.guests.every(guest=>guest.guestName!=='Guest'&&Boolean(guest.guestID));
- return{guests:dob.guests,evidence:dob.evidence,populationComplete,observedAt:'observedAt' in dob?dob.observedAt:undefined,departedGuestKeys,diagnostics:{source,identitySource,rosterRows:roster.length,fallbackRows:fallback.length,mergedRows:dob.guests.length,dob:dob.diagnostics}};
+ return{guests:dob.guests,evidence:dob.evidence,populationComplete,observedAt:'observedAt' in dob?dob.observedAt:undefined,attemptedAt:'attemptedAt' in dob?dob.attemptedAt:undefined,lookupCompletedAt:'lookupCompletedAt' in dob?dob.lookupCompletedAt:undefined,departedGuestKeys,diagnostics:{source,identitySource,rosterRows:roster.length,fallbackRows:fallback.length,mergedRows:dob.guests.length,dob:dob.diagnostics}};
 }
 
 export type CurrentRosterGap={reservationID:string;pmsGuests:number;identifiedGuests:number};
