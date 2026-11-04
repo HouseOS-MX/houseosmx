@@ -1,3 +1,8 @@
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {CanonicalBirthdayCoverage} from '@/components/BirthdayCoverageBridge';
+import {retainOverviewDisplay} from '@/domain/overview-display-continuity';
+import {currentOverviewGuestFacts} from '@/domain/overview-guest-date';
 import {overviewAccommodation} from './helpers/overview-accommodation-fixture';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {rolePermissions,positions,type AccessProfile,type Position} from '@/config/access/permissions';
@@ -45,9 +50,10 @@ describe('Staff Overview authority and source projection',()=>{
  it.each(['house','staff'] as const)('%s projects retained names from a failed producer with original time and unknown current counts',async surface=>{
   const d=dobFixture(),original=new Date(Date.parse(staffInstant)-300000).toISOString();d.todayCheck={date:staffDate,lastAttemptAt:staffInstant,confirmedAt:original,status:'FAILED',partialCoverage:true,birthdays:d.birthdays.upcomingBirthdays};d.status='FAILED';
   vi.mocked(readCloudbedsDobSnapshot).mockResolvedValue(d);const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});
-  expect(v.context.data).toMatchObject({birthdays:null,birthdayActive:false,birthdayLastConfirmed:{today:1,asOf:original},birthdayLastConfirmedNames:['Synthetic Birthday Guest'],birthdayEvidence:{state:'LAST_CONFIRMED',asOf:original}});
+  expect(v.context.data).toMatchObject({birthdays:null,birthdayActive:true,birthdayLastConfirmed:{today:1,asOf:original},birthdayLastConfirmedNames:['Synthetic Birthday Guest'],birthdayEvidence:{state:'LAST_CONFIRMED',asOf:original}});
+  const candle=(value:typeof v)=>renderToStaticMarkup(React.createElement(CanonicalBirthdayCoverage,{birthdayToday:value.context.data?.birthdayActive}));expect(candle(v)).toContain('flame');const failedRead=retainOverviewDisplay(v,v,staffDate,Date.parse(staffInstant),true);expect(candle(failedRead)).toContain('flame');expect(candle(currentOverviewGuestFacts(failedRead,staffDate,Date.parse(original)+600001))).not.toContain('flame');
   expect(v.context.data?.birthdayEvidence?.detail).toContain('unknown');expect(v.context.data?.birthdayEvidence?.detail).toContain('Partial DOB coverage');
-  d.todayCheck.birthdays=[];d.birthdays.upcomingBirthdays=[];const removed=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});expect(removed.context.data?.birthdayLastConfirmedNames).toBeUndefined();expect(removed.context.data?.birthdayLastConfirmed).toBeUndefined();
+  d.todayCheck.birthdays=[];d.birthdays.upcomingBirthdays=[];const removed=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});expect(removed.context.data?.birthdayLastConfirmedNames).toBeUndefined();expect(removed.context.data?.birthdayLastConfirmed).toBeUndefined();expect(candle(removed)).not.toContain('flame');
   const base=profileFor('Reception'),restricted={...base,permissions:base.permissions==='ALL'?[]:base.permissions.filter(p=>p!=='GUEST_MOMENTS_VIEW')};expect(JSON.stringify(await loadStaffOverview(restricted,userFor('Reception'),{surface}))).not.toContain('Synthetic Birthday Guest');
  });
  it('confirmed missing Housekeeping work shows zero saved submissions with an incomplete Context, never completed inspections',async()=>{mocks.docs.delete('housekeeping-'+staffDate);const v=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(v.context.data?.turnovers).toBe(1);expect(v.context.data?.awaitingVerification).toBe(0);expect(v.context.state).toBe('INCOMPLETE');});
