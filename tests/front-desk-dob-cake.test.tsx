@@ -6,6 +6,7 @@ import {reconcileCurrentDobCoverage,type CurrentDobCoverage} from '@/server/clou
 import {frontDeskDobCoverage} from '@/domain/front-desk-dob-coverage';
 import {FrontDeskDobCoverage} from '@/components/FrontDeskDobCoverage';
 import {useFrontDeskBirthdays} from '@/lib/use-front-desk-birthdays';
+import {birthdayView} from '@/domain/front-desk-birthdays';
 import {CakeCoverage} from '@/components/BirthdayCoverageBridge';
 import {readFileSync} from 'node:fs';
 
@@ -28,6 +29,8 @@ const detail=(c=projection())=>({ok:true,propertyId:'8335835769864192',date:mock
 const listReads=()=>vi.mocked(fetch).mock.calls.filter(([url])=>!String(url).includes('view=attribution'));
 
 describe('canonical DOB coverage cake',()=>{
+ it.each(['screen','producer'] as const)('renders a retained todayCheck candle after %s failure without extending expiry',path=>{const snap={...snapshot(projection(10,0,0),true),upcomingBirthdays:snapshot(projection(10,0,0),true).birthdays,dobSync:{status:'COMPLETE' as const,lastConfirmedAt:new Date(at).toISOString(),todayCheck:{date:mock.date,lastAttemptAt:new Date(at+300000).toISOString(),confirmedAt:new Date(at).toISOString(),status:path==='producer'?'FAILED' as const:'COMPLETE' as const,partialCoverage:false}}};snap.upcomingBirthdays=snap.birthdays;vi.setSystemTime(at+300000);const v=birthdayView(snap,mock.date,at+300000,path==='screen'?'FAILED':'SUCCESS');expect(v.value).toBeNull();const props={...source(),...v};expect(renderToStaticMarkup(<FrontDeskDobCoverage source={props} calendarDate={mock.date}/>)).toContain('flame');vi.setSystemTime(at+600001);expect(renderToStaticMarkup(<FrontDeskDobCoverage source={props} calendarDate={mock.date}/>)).not.toContain('flame');vi.setSystemTime(at+300000);expect(renderToStaticMarkup(<FrontDeskDobCoverage source={{...props,lastConfirmed:{...snap,birthdays:[]}}} calendarDate={mock.date}/>)).not.toContain('flame');mock.permissions=[];expect(renderToStaticMarkup(<FrontDeskDobCoverage source={props} calendarDate={mock.date}/>)).not.toContain('flame');});
+
  it('uses the canonical population, separates identified gaps and unresolved positions',()=>{const c=projection(),v=frontDeskDobCoverage(snapshot(c),mock.date,at);expect(v).toMatchObject({phase:'INCOMPLETE',value:{expectedGuests:10,dobKnown:6,dobUnknown:4,dobIdentifiedMissing:2,dobUnresolved:2,coveragePct:60}});const markup=renderToStaticMarkup(<FrontDeskDobCoverage source={source(c)} calendarDate={mock.date}/>);expect(markup).toContain('6/10 DOBs');expect(markup).toContain('60% · 4 not captured');expect(markup).toContain('2 identified without DOB');expect(markup).toContain('2 unresolved positions');expect(markup).not.toContain('Synthetic Guest');});
  it.each([[10,0,0,100],[0,2,0,0],[4,0,0,100]])('preserves authoritative captured and missing values %i/%i/%i', (known,missing,unresolved,pct)=>{const c=projection(known,missing,unresolved);expect(frontDeskDobCoverage(snapshot(c),mock.date,at)).toMatchObject({phase:'CURRENT',value:{dobKnown:known,dobUnknown:missing,coveragePct:pct}})});
  it('accepts a complete empty population without inventing missing DOBs',()=>expect(frontDeskDobCoverage(snapshot(projection(0,0,0)),mock.date,at)).toMatchObject({phase:'CURRENT',value:{expectedGuests:0,dobKnown:0,dobUnknown:0}}));

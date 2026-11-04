@@ -7,6 +7,7 @@ import {clientSecurityIdentity} from '@/lib/client-security-context';
 import {useDobDetails} from '@/lib/use-dob-details';
 import type {useFrontDeskBirthdays} from '@/lib/use-front-desk-birthdays';
 import styles from './FrontDeskToday.module.css';
+import {BIRTHDAY_CONFIRMATION_MS} from '@/domain/birthday-source';
 
 type Props={source:Omit<ReturnType<typeof useFrontDeskBirthdays>,'countries'>;calendarDate:string;compact?:boolean};
 const time=(value:string|null)=>value&&Number.isFinite(Date.parse(value))?new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'unavailable';
@@ -23,7 +24,9 @@ export function FrontDeskDobCoverage({source,calendarDate,compact=false}:Props){
  const state=useDobDetails({open,enabled:allowed,scope,date:calendarDate,referenceCoverage:coverage?{dobCoverage:coverage}:undefined});
  const close=()=>setRequest(null);
  useEffect(()=>{if(!open)return;const escape=(event:KeyboardEvent)=>{if(event.key==='Escape')close()};window.addEventListener('keydown',escape);return()=>window.removeEventListener('keydown',escape)},[open]);
- const birthdayToday=allowed&&source.value?.date===calendarDate&&Boolean(source.value.birthdays.some(g=>g.birthdayToday===true&&g.birthdayInDays===0&&g.birthdayDate===calendarDate&&/^\d{4}-\d{2}-\d{2}$/.test(g.birthDate??'')));
+ const birthdayEvidence=source.value??(source.phase==='LAST_CONFIRMED'?source.lastConfirmed:null);
+ const age=Date.now()-Date.parse(source.confirmedAt??'');
+ const birthdayToday=allowed&&age>=0&&age<=BIRTHDAY_CONFIRMATION_MS&&birthdayEvidence?.date===calendarDate&&Boolean(birthdayEvidence.birthdays.some(g=>g.birthdayToday===true&&g.birthdayInDays===0&&g.birthdayDate===calendarDate&&/^\d{4}-\d{2}-\d{2}$/.test(g.birthDate??'')));
  const percent=coverage?Math.round(coverage.coveragePct??0):0;
  const title=coverage?`${coverage.dobKnown} of ${coverage.expectedGuests} current in-house guests have a DOB (${percent}%). ${coverage.dobUnknown} DOBs not captured.`:'DOB coverage unavailable';
  const content=<><CakeCoverage percent={percent} available={Boolean(coverage&&coverage.expectedGuests>0)} birthdayToday={Boolean(birthdayToday)}/><strong>{coverage?`${coverage.dobKnown}/${coverage.expectedGuests} DOBs`:'DOB coverage unavailable'}</strong><span>{coverage?`${percent}% · ${coverage.dobUnknown} not captured`:allowed?(compact?source.coverage.phase:source.coverage.message):'DOB coverage is restricted.'}</span></>;
