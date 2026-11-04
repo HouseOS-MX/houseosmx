@@ -19,8 +19,16 @@ function BriefView({view}:{view:DailyBriefOperationalView}){return <div data-dai
  <Section title="Commitments"><p>These are the required outcomes with established owners and timing.</p>{view.commitments.map((item,index)=><p key={index}><strong>{item.outcome}</strong> — {item.owner} — {item.deadline}</p>)}{!view.commitments.length&&<p>No complete owner and deadline were established in this publication. Confirm them in the governing workflow; this Brief has assigned none.</p>}<p className={styles.finalQuestion}><strong>Anything that makes today's plan impossible?</strong></p><p>Raise it now with the owner and a recommendation. Keep later changes in the operating workflow so teams can act on today's reality.</p></Section>
  </div>;}
 
-export function DailyBriefNarrative({mode='page',onClose,date:requestedDate,audience}:{mode?:'page'|'modal';onClose?:()=>void;date?:string;audience?:'front-desk'}){
- const {state}=useHouseRuntime(),date=requestedDate??state.operatingDate;
+type DailyBriefProps={mode?:'page'|'modal';onClose?:()=>void;date?:string;audience?:'front-desk'};
+export function DailyBriefNarrative(props:DailyBriefProps){
+ // Staff Overview supplies its canonical date without mounting the mutable House runtime.
+ return props.date!==undefined?<DatedDailyBriefNarrative {...props} date={props.date}/>:<RuntimeDailyBriefNarrative {...props}/>;
+}
+function RuntimeDailyBriefNarrative(props:DailyBriefProps){
+ const {state}=useHouseRuntime();
+ return <DatedDailyBriefNarrative {...props} date={state.operatingDate}/>;
+}
+function DatedDailyBriefNarrative({mode='page',onClose,date,audience}:DailyBriefProps&{date:string}){
  const {user,profile,verification}=useAccessSession();
  const authorized=verification==='AUTHENTICATED'&&user.active===true&&Boolean(profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'DAILY_BRIEFING')&&(!audience||hasPermission(profile,'FRONT_DESK_VIEW')));
  const accessKey=JSON.stringify([date,audience,verification,user.id,user.role,user.active,profile?.id,profile?.permissions==='ALL'?'ALL':[...(profile?.permissions??[])].sort(),profile?.properties==='ALL'?'ALL':[...(profile?.properties??[])].sort()]);
