@@ -49,7 +49,7 @@ describe('combined shared Overview and released Front Desk presenters',()=>{
  });
  it('shows authorized aggregate zero with coverage qualification and no detail action',()=>{
   const html=renderToStaticMarkup(<TodayContextPanel {...props} canonicalEvidence evidence={{...evidence,birthdays:0,birthdaysTomorrow:0,birthdayActive:false,birthdayEvidence:{state:'CURRENT',detail:'0 confirmed birthdays; incomplete wider DOB coverage'}} as never}/>);
-  expect(html).toContain('0 confirmed today');expect(html).toContain('incomplete wider DOB coverage');expect(html).toContain('83/94 DOBs');expect(html).not.toContain('button');
+  expect(html).toContain('No birthday alert');expect(html).toContain('incomplete wider DOB coverage');expect(html).toContain('83/94 DOBs');expect(html).not.toContain('button');
  });
 });
 
