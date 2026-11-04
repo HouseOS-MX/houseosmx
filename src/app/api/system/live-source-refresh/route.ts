@@ -1,4 +1,5 @@
 import {timingSafeEqual} from 'node:crypto';
+import {captureMembership} from '@/server/membership-evidence';
 import {LIVE_PROPERTY,refreshLiveSource} from '@/server/live-source-refresh';
 import {withCanonicalSourceRequest} from '@/server/canonical-refresh-diagnostics';
 import {liveRefreshStatus,liveCadenceReady} from '@/server/live-refresh-cadence';
@@ -21,9 +22,9 @@ export async function GET(request:Request){
   return Response.json({ok,cadenceReady,savedEvidenceReady,parrotReadersReady,privateNotificationsReady,sources},{status:ok?200:503,headers:{'cache-control':'no-store'}});
  }
  return withCanonicalSourceRequest(async()=>{
-  const results=await Promise.all([refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS'),refreshLiveSource(LIVE_PROPERTY,'PARROT')]);
+  const {value:results,evidence:membershipEvidence}=await captureMembership(()=>Promise.all([refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS'),refreshLiveSource(LIVE_PROPERTY,'PARROT')]));
   const ok=results.every(r=>r.status==='CONFIRMED'||r.status==='NOT_DUE'&&r.previousStatus==='CONFIRMED');
-  return Response.json({ok,results},{status:ok?200:503,headers:{'cache-control':'no-store'}});
+  return Response.json({ok,results,membershipEvidence},{status:ok?200:503,headers:{'cache-control':'no-store'}});
  });
 }
 /** Release bootstrap uses the same authenticated, interval-fenced producer.

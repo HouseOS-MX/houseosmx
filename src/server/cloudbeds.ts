@@ -1,4 +1,5 @@
 import {cloudbedsFetch,cloudbedsMalformedResponse} from "@/server/cloudbeds-request";
+import {observeMembership} from './membership-evidence';
 import {cloudbedsActivity,type CloudbedsActivity} from "@/domain/cloudbeds-activity";
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
 const V12_API_BASE="https://api.cloudbeds.com/api/v1.2";
@@ -196,6 +197,7 @@ async function request(endpoint:string,params:Record<string,string|number|boolea
     const response=await cloudbedsFetch(url,{cache:"no-store",signal:controller.signal,headers:{accept:"application/json","x-api-key":apiKey}});
     const text=await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{throw cloudbedsMalformedResponse(`Cloudbeds ${endpoint} returned malformed JSON.`)}
     if(!response.ok){const r=record(payload);const message=str(r,["message","error","error_description","detail"])||`Cloudbeds ${endpoint} failed (${response.status}).`;throw new Error(message)}
+    observeMembership(endpoint,params,payload,new Date().toISOString(),'PMS');
     return payload;
   }finally{clearTimeout(timer)}
 }

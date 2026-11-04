@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {observeMembership} from './membership-evidence';
 import {cloudbedsFetch,cloudbedsBudgetActive,cloudbedsCollectionScope,rejectCloudbedsBudgetAuthentication} from './cloudbeds-request';
 import {supportingRequestDiagnostic,supportingRefreshFailed,providerCategory,captureSupportingRefresh,retainSupportingFailures,supportingFailureFromError} from './supporting-refresh-outcome';
 
@@ -47,6 +48,7 @@ async function perform(endpoint:string,params:Record<string,string|number|boolea
    if(supporting){diagnostic.transport('INVALID_RESPONSE');supportingRefreshFailed();}throw new Error('Cloudbeds observation identity mismatch.');
   }
   observedAt.set(payload,new Date().toISOString());
+  observeMembership(endpoint,params,payload,observedAt.get(payload)!,'OPERATIONAL');
   return payload;
  }catch(error){
   if(supporting){const safe=error as {httpStatus?:number;deferred?:boolean;category?:string};if(!observed){if(typeof safe?.httpStatus==='number')diagnostic.response(safe.httpStatus);if(safe?.deferred)diagnostic.deferred();else diagnostic.failure(error,safe?.category==='TIMEOUT');}supportingRefreshFailed();}
