@@ -71,6 +71,23 @@ describe('Canonical Event brief loading and missing-plan truth',()=>{
 
 
 describe('Plan loading preservation at the Calendar boundary',()=>{
+ it.each(['LOADING','OFFLINE','CONFLICT','SAVING','RESTRICTED'])('keeps the consequence badge honest for %s and loads the original plan after recovery',async(status)=>{
+  mocks.runtime.state=state(true,false);mocks.runtime.sync.status=status;await render();
+  const badge=()=>renderer!.root.findAllByProps({className:'row'}).find(row=>row.findAllByType('b').some(name=>name.children.join('')==='Event Command'))!.findByType('span').children.join('');
+  expect(badge()).not.toContain('No saved plan');expect(badge().toLowerCase()).toContain(status.toLowerCase());
+  mocks.runtime.state=state();mocks.runtime.sync.status='SYNCED';const before=JSON.stringify(mocks.runtime.state);await update();
+  expect(badge()).toBe('Plan published');expect(intention().props.value).toBe(plan.intention);
+  expect(JSON.stringify(mocks.runtime.state)).toBe(before);expect(mocks.runtime.saveEventPlanConfirmed).not.toHaveBeenCalled();
+ });
+ it.each(['LOADING','OFFLINE'])('qualifies a retained saved plan while preserving unsaved edits across %s recovery',async(status)=>{
+  await render();await act(async()=>intention().props.onChange({target:{value:'Unsaved preparation'}}));
+  const before=JSON.stringify(mocks.runtime.state);mocks.runtime.sync.status=status;await update();
+  const badge=()=>renderer!.root.findAllByProps({className:'row'}).find(row=>row.findAllByType('b').some(name=>name.children.join('')==='Event Command'))!.findByType('span').children.join('');
+  expect(badge()).toContain('Plan published');expect(badge()).toContain('retained');expect(badge()).toContain(status.toLowerCase());
+  expect(intention().props.value).toBe('Unsaved preparation');expect(text()).toContain('RETAINED');
+  mocks.runtime.sync.status='SYNCED';await update();expect(badge()).toBe('Plan published');expect(intention().props.value).toBe('Unsaved preparation');
+  expect(JSON.stringify(mocks.runtime.state)).toBe(before);expect(mocks.runtime.saveEventPlanConfirmed).not.toHaveBeenCalled();
+ });
  it('retains edits made while the first saved plan is being confirmed',async()=>{
   mocks.runtime.state=state(true,false);let finish!:(plan:EventPlan)=>void;
   mocks.runtime.saveEventPlanConfirmed.mockImplementation(()=>new Promise<EventPlan>(resolve=>{finish=resolve}));
