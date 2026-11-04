@@ -1,3 +1,4 @@
+import {applyToolsDelta} from '@/domain/tools-write';
 import {sharedDocumentResponse} from '@/server/shared-document-response';
 import {applyActivityRecurrenceCommand} from '@/domain/activity-recurrence-command';
 import type {ToolsState} from '@/domain/tools';
@@ -53,11 +54,17 @@ async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
   if(command&&(scope!=='tools'||!hasPermission(access.profile,'EVENT_PUBLISH')))return Response.json({error:'Recurring Activity publication authority is required.'},{status:403});
   const text=command?await request.text():null;
   if(text!==null&&Buffer.byteLength(text)>16_384)return Response.json({error:'Recurring Activity command is too large. Nothing was saved.'},{status:413});
-  let body:{state?:unknown;expectedRevision?:number;recurrence?:unknown};
+  let body:{state?:unknown;expectedRevision?:number;recurrence?:unknown;toolsDelta?:unknown};
   try{body=text===null?await request.json():JSON.parse(text)}catch{return Response.json({error:'Invalid shared-state request.'},{status:400})}
   if(!body||typeof body!=='object'||command&&Object.keys(body).sort().join(',')!=='expectedRevision,recurrence')return Response.json({error:'Invalid recurring Activity command.'},{status:400});
-  if(!Number.isSafeInteger(body.expectedRevision)||(!command&&body.state===undefined))return Response.json({error:"state and expectedRevision are required."},{status:400});
+  const delta=!command&&scope==='tools'&&body.toolsDelta!==undefined;
+  if(body.toolsDelta!==undefined&&(!delta||Object.keys(body).sort().join(',')!=='expectedRevision,toolsDelta'))return Response.json({error:'Invalid Tools write envelope.'},{status:400});
+  if(!Number.isSafeInteger(body.expectedRevision)||(!command&&!delta&&body.state===undefined))return Response.json({error:"state and expectedRevision are required."},{status:400});
   const current=await getSharedDocument(scope),currentRevision=current?.revision||0;if(currentRevision!==body.expectedRevision)return sharedDocumentResponse(scope,{error:"Shared state changed on another device.",current:projectedDocument(scope,current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode})},409);
+  if(delta){
+    try{body.state=applyToolsDelta(project('tools',current?.state,access.profile,{id:access.user.id,userCode:access.user.userCode}),body.toolsDelta);}
+    catch(error){return Response.json({error:error instanceof Error?error.message:'Invalid Tools changes.'},{status:400})}
+  }
   let recurrenceResult:{created:number;updated:number;archived:number}|undefined;
   if(command){
     if(!current?.state)return Response.json({error:'Canonical Tools source is unavailable. Nothing was saved.'},{status:503});
