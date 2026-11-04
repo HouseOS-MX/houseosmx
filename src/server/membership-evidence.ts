@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 // These opaque references select the previously reconciled reservations, not guests.
 const targets=new Set(['39f2eac3307e','3aa0ba41b1d4','3acb2c641bf5','3f9359b1917e','45e0a4a288a0','4890dfce83ed','533b5ac85d08','5789b461266c','b50fd6fba103','d40fa8a7d9f4','ddd855b4f6f4','df86e3e08ea3','f6885596ff5c','fc12da0aff43','fdfe0c3c977f','1906a9612917','3b0fa284cac8','ce0e8c0a8966','fff3db432ba9']);
 type Row=Record<string,unknown>;
-type Capture={pages:unknown[];truncated:boolean;selection:ReadonlySet<string>};
+type Capture={pages:unknown[];truncated:boolean;bytes:number;selection:ReadonlySet<string>};
 const context=new AsyncLocalStorage<Capture>();
 const rec=(v:unknown):Row|null=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Row:null;
 const scalar=(v:unknown)=>typeof v==='string'||typeof v==='number'?String(v):null;
@@ -44,9 +44,10 @@ export function observeMembership(endpoint:string,params:Row,payload:unknown,obs
   const candidates=[payload,root.data,root.reservations,root.items,data.reservations,data.items,data.data];
   const batch=endpoint==='getReservation'?[rec(root.data)??root]:candidates.find(Array.isArray) as unknown[]|undefined;
   const selected=(batch??[]).flatMap(value=>{const r=rec(value);if(!r)return[];const identity=id(r,['reservationID','reservationId'])??(endpoint==='getReservation'?scalar(params.reservationID):null);if(!identity||!c.selection.has(membershipReservationRef(identity)))return[];return[{...row(r),reservationRef:membershipReservationRef(identity),guestList:container(r.guestList,Object.prototype.hasOwnProperty.call(r,'guestList')),guests:container(r.guests,Object.prototype.hasOwnProperty.call(r,'guests'))}];});
-  c.pages.push({endpoint,origin,observedAt,pageNumber:field(params,'pageNumber','count'),pageSize:field(params,'pageSize','count'),datesQueryMode:Object.prototype.hasOwnProperty.call(params,'datesQueryMode')?params.datesQueryMode==='rooms'?'rooms':'OTHER':'MISSING',status:field(params,'status','status'),includeGuestsDetails:field(params,'includeGuestsDetails','boolean'),includeAllRooms:field(params,'includeAllRooms','boolean'),responseRows:batch?.length??null,success:field(root,'success','boolean'),pagination:{root:Object.fromEntries(['total','totalCount','count','pageNumber','pageSize','nextPage'].map(k=>[k,field(root,k,'count')])),data:Object.fromEntries(['total','totalCount','count','pageNumber','pageSize','nextPage'].map(k=>[k,field(data,k,'count')])),hasMore:field(root,'hasMore','boolean')},selected});
+  const page={endpoint,origin,observedAt,pageNumber:field(params,'pageNumber','count'),pageSize:field(params,'pageSize','count'),datesQueryMode:Object.prototype.hasOwnProperty.call(params,'datesQueryMode')?params.datesQueryMode==='rooms'?'rooms':'OTHER':'MISSING',status:field(params,'status','status'),includeGuestsDetails:field(params,'includeGuestsDetails','boolean'),includeAllRooms:field(params,'includeAllRooms','boolean'),responseRows:batch?.length??null,success:field(root,'success','boolean'),pagination:{root:Object.fromEntries(['total','totalCount','count','pageNumber','pageSize','nextPage'].map(k=>[k,field(root,k,'count')])),data:Object.fromEntries(['total','totalCount','count','pageNumber','pageSize','nextPage'].map(k=>[k,field(data,k,'count')])),hasMore:field(root,'hasMore','boolean')},selected}; const bytes=Buffer.byteLength(JSON.stringify(page)); if(c.bytes+bytes>1_000_000){c.truncated=true;return;} c.bytes+=bytes;c.pages.push(page);
  }catch{c.truncated=true;}
 }
-export async function captureMembership<T>(run:()=>Promise<T>,selection:ReadonlySet<string>=targets){const state:Capture={pages:[],truncated:false,selection};const value=await context.run(state,run);return{value,evidence:{pages:state.pages,truncated:state.truncated}};}
+export async function captureMembership<T>(run:()=>Promise<T>,selection:ReadonlySet<string>=targets){const state:Capture={pages:[],truncated:false,bytes:0,selection};const value=await context.run(state,run);return{value,evidence:{pages:state.pages,truncated:state.truncated}};}
+
 
 
