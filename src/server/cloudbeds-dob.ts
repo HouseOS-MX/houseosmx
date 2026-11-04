@@ -1,4 +1,5 @@
-import {cloudbedsOperationalRequest} from './cloudbeds-operational-request';
+import {cloudbedsOperationalRequest,cloudbedsObservationTime,hasCloudbedsObservation} from './cloudbeds-operational-request';
+import {cloudbedsEnrichmentAllowed} from './cloudbeds-request';
 import type {GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 import {captureSupportingRefresh,retainSupportingFailures,supportingRefreshFailed,type SupportingFailureSummary} from './supporting-refresh-outcome';
 
@@ -8,10 +9,11 @@ const LOOKUP_CONCURRENCY=4;
 const LOOKUP_GAP_MS=120;
 
 type Row=Record<string,unknown>;
-type CachedDob={expires:number;birthDate:string|null;sourceObserved:boolean;requestFailed?:boolean;failureDiagnostics?:SupportingFailureSummary};
+type CachedDob={expires:number;birthDate:string|null;sourceObserved:boolean;observedAt?:string;attemptedAt?:string;lookupCompletedAt?:string;unprocessed?:boolean;requestFailed?:boolean;failureDiagnostics?:SupportingFailureSummary};
 export type DobEvidence="DOB_PRESENT"|"DOB_ABSENT_CONFIRMED"|"UNCONFIRMED";
 export type DobDiagnostics={candidates:number;profileLookups:number;profileSuccesses:number;datesFound:number;lookupFailures:number;sourceObserved:boolean;unresolved?:number;complete?:boolean};
-export type DobEnrichmentResult={guests:GuestSignal[];diagnostics:DobDiagnostics;evidence:Record<string,DobEvidence>};
+export type DobEnrichmentResult={guests:GuestSignal[];diagnostics:DobDiagnostics;evidence:Record<string,DobEvidence>;observedAt?:Record<string,string>;attemptedAt?:Record<string,string>;lookupCompletedAt?:Record<string,string>};
+export type DobEnrichmentOptions={date?:string;directObservedAt?:string;prior?:{guests:GuestSignal[];evidence?:Record<string,DobEvidence>;observedAt?:Record<string,string>;attemptedAt?:Record<string,string>;lookupCompletedAt?:Record<string,string>}};
 
 const cache=new Map<string,CachedDob>();
 const inFlight=new Map<string,Promise<CachedDob>>();
@@ -36,6 +38,28 @@ function directDob(row:Row|null):string|null{
  return null;
 }
 
+// Absence is evidence only when an identity-matched row explicitly clears a
+// DOB field. An omitted or malformed field does not confirm absence.
+function explicitDob(payload:unknown,guestID:string|null):{birthDate:string|null}|null{
+ const found:Array<{birthDate:string|null}>=[];
+ const visit=(value:unknown,depth:number)=>{
+  if(depth>8||!value||typeof value!=='object')return;
+  if(Array.isArray(value)){value.forEach(item=>visit(item,depth+1));return;}
+  const row=value as Row;
+  if(guestID&&String(row.guestID??row.guestId??row.id??'').trim()===guestID){
+   for(const [key,value] of Object.entries(row))if(birthKeys.has(normalizeKey(key))){
+    const date=normalizeDate(value);
+    if(date)found.push({birthDate:date});
+    else if(value===null||typeof value==='string'&&value.trim()==='')found.push({birthDate:null});
+   }
+  }
+  Object.values(row).forEach(item=>visit(item,depth+1));
+ };
+ visit(payload,0);
+ // Contradictory copies without source ordering remain unconfirmed.
+ return found.length&&found.every(item=>item.birthDate===found[0].birthDate)?found[0]:null;
+}
+
 export function extractDobFromPayload(payload:unknown,guestID?:string|null):string|null{
  const target=guestID?.trim()||null;
  const search=(value:unknown,depth:number,preferTarget:boolean):string|null=>{
@@ -52,23 +76,34 @@ export function extractDobFromPayload(payload:unknown,guestID?:string|null):stri
 
 const request=(endpoint:string,params:Record<string,string|number|boolean>)=>cloudbedsOperationalRequest(endpoint,params,true);
 
-async function lookupDob(guest:Pick<GuestSignal,"guestID"|"reservationID">):Promise<CachedDob>{
+async function lookupDob(guest:Pick<GuestSignal,"guestID"|"reservationID">,priority:'CURRENT'|'SECONDARY',retained?:CachedDob):Promise<CachedDob>{
  // A reservation may contain multiple guests. Without a guest id we cannot safely
  // attribute the first DOB in a reservation payload to a specific person.
- const cacheKey=guest.guestID?`g:${guest.guestID}`:"";
+ const cacheKey=guest.guestID?JSON.stringify([PROPERTY_ID,guest.guestID,guest.reservationID]):"";
  if(!cacheKey)return{expires:Date.now()+CACHE_MS,birthDate:null,sourceObserved:false};
- const cached=cache.get(cacheKey);if(cached&&cached.expires>Date.now()){retainSupportingFailures(cached.failureDiagnostics,'CACHED');return cached;}
+ const profileParams={propertyID:PROPERTY_ID,guestID:guest.guestID!,includeGuestRequirements:false};
+ // This run's explicit observation (including a withdrawal) outranks older DOB
+ // cache entries. Reuse is never permission to resurrect a withdrawn value.
+ const local=cache.get(cacheKey),cached=local&&local.expires>Date.now()?local:retained;
+ if(cached&&cached.expires>Date.now()&&!hasCloudbedsObservation('getGuest',profileParams)){retainSupportingFailures(cached.failureDiagnostics,'CACHED');return cached;}
  const pending=inFlight.get(cacheKey);if(pending)return pending.then(value=>{retainSupportingFailures(value.failureDiagnostics,'COALESCED');return value;});
- const work=captureSupportingRefresh(async()=>{let sourceObserved=false,birthDate:string|null=null,requestFailed=false;
-  try{const payload=await request("getGuest",{propertyID:PROPERTY_ID,guestID:guest.guestID!,includeGuestRequirements:false});if(!payload||(typeof payload==='object'&&(payload as Row).success===false))requestFailed=true;sourceObserved=true;birthDate=extractDobFromPayload(payload,guest.guestID)}catch{requestFailed=true;supportingRefreshFailed();}
-  if(!birthDate&&guest.reservationID){
-   try{const payload=await request("getReservation",{propertyID:PROPERTY_ID,reservationID:guest.reservationID,includeGuestRequirements:false});if(!payload||(typeof payload==='object'&&(payload as Row).success===false))requestFailed=true;sourceObserved=true;birthDate=extractDobFromPayload(payload,guest.guestID)}catch{requestFailed=true;supportingRefreshFailed();}
+ if(!hasCloudbedsObservation('getGuest',profileParams)&&!cloudbedsEnrichmentAllowed(priority))return{expires:0,birthDate:null,sourceObserved:false,unprocessed:true};
+ const work=captureSupportingRefresh(async()=>{let sourceObserved=false,birthDate:string|null=null,requestFailed=false,observedAt:string|undefined,attemptedAt:string|undefined,lookupCompletedAt:string|undefined,unprocessed=false;
+  try{const payload=await request("getGuest",profileParams);attemptedAt=cloudbedsObservationTime(payload)??new Date().toISOString();const observation=explicitDob(payload,guest.guestID);sourceObserved=observation!==null;if(observation){observedAt=cloudbedsObservationTime(payload)??new Date().toISOString();birthDate=observation.birthDate}}catch{requestFailed=true;supportingRefreshFailed();}
+  // A profile's explicit removal is authoritative; an older reservation must
+  // not resurrect it. Only missing/unconfirmed profile fields need fallback.
+  if(!sourceObserved&&guest.reservationID){
+   const params={propertyID:PROPERTY_ID,reservationID:guest.reservationID,includeGuestRequirements:false};
+   if(!requestFailed&&cached&&!cached.requestFailed&&!cached.birthDate&&cached.expires>Date.now()&&(cached.sourceObserved||cached.lookupCompletedAt)&&!hasCloudbedsObservation('getReservation',params)){sourceObserved=cached.sourceObserved;observedAt=cached.observedAt;lookupCompletedAt=cached.lookupCompletedAt;retainSupportingFailures(cached.failureDiagnostics,'CACHED');}
+   else if(!hasCloudbedsObservation('getReservation',params)&&!cloudbedsEnrichmentAllowed(priority))unprocessed=true;
+   else try{const payload=await request("getReservation",params);lookupCompletedAt=cloudbedsObservationTime(payload)??new Date().toISOString();const observation=explicitDob(payload,guest.guestID);sourceObserved=observation!==null;if(observation){observedAt=cloudbedsObservationTime(payload)??new Date().toISOString();birthDate=observation.birthDate}}catch{requestFailed=true;supportingRefreshFailed();}
   }
-  return{expires:Date.now()+CACHE_MS,birthDate,sourceObserved,requestFailed};
+  return{expires:Date.parse(observedAt??lookupCompletedAt??'')+CACHE_MS,birthDate,sourceObserved:sourceObserved&&!unprocessed,requestFailed,observedAt,attemptedAt,lookupCompletedAt,unprocessed};
  }).then(({value,failures,truncated})=>{const result:CachedDob={...value,...(failures.length||truncated?{failureDiagnostics:{failures,truncated}}:{})};
-  // Cache positive observations and confirmed absence. A failed lookup is not a
-  // confirmed negative and must remain retryable.
-  if(value.sourceObserved&&(value.birthDate||!value.requestFailed))cache.set(cacheKey,result);
+  // Keep the existing observation TTL. A successful lookup that omitted DOB
+  // may avoid redundant enrichment, but remains UNCONFIRMED, with no DOB clock.
+  // A failed lookup is never a confirmed negative; preserve failure provenance.
+  if(!value.unprocessed&&(value.sourceObserved&&Boolean(value.birthDate)||!value.requestFailed&&(value.sourceObserved||value.lookupCompletedAt)))cache.set(cacheKey,result);
   return result;
  });
  inFlight.set(cacheKey,work);try{const value=await work;retainSupportingFailures(value.failureDiagnostics);return value;}finally{if(inFlight.get(cacheKey)===work)inFlight.delete(cacheKey)}
@@ -84,18 +119,41 @@ async function mapWithConcurrency<T,R>(items:T[],limit:number,fn:(item:T,index:n
 // back to reservation + name only where Cloudbeds has supplied no guest id.
 export const dobGuestKey=(guest:Pick<GuestSignal,"reservationID"|"guestID"|"guestName">)=>guest.guestID?`g:${guest.guestID}`:`r:${guest.reservationID}:${guest.guestName.trim().toLowerCase()}`;
 
-export async function enrichCloudbedsGuestDobs(guests:GuestSignal[]):Promise<DobEnrichmentResult>{
- const missing=guests.map((guest,index)=>({guest,index})).filter(({guest})=>!guest.birthDate&&(guest.guestID||guest.reservationID));
+export async function enrichCloudbedsGuestDobs(guests:GuestSignal[],options:DobEnrichmentOptions={}):Promise<DobEnrichmentResult>{
+ const previous=new Map(options.prior?.guests.map(g=>[dobGuestKey(g),g])??[]),times:Record<string,string>={},attemptedAt:Record<string,string>={},lookupCompletedAt:Record<string,string>={};
+ const retained=new Map<number,CachedDob>();
+ guests.forEach((g,index)=>{const key=dobGuestKey(g),at=options.prior?.observedAt?.[key],evidence=options.prior?.evidence?.[key],old=previous.get(key);
+  if(!g.birthDate&&old&&old.reservationID===g.reservationID&&at&&Date.parse(at)<=Date.now()&&Date.now()-Date.parse(at)<CACHE_MS&&(evidence==='DOB_PRESENT'||evidence==='DOB_ABSENT_CONFIRMED'))retained.set(index,{expires:Date.parse(at)+CACHE_MS,birthDate:evidence==='DOB_PRESENT'?old.birthDate:null,sourceObserved:true,observedAt:at});
+  const completed=options.prior?.lookupCompletedAt?.[key];
+  if(!g.birthDate&&!retained.has(index)&&old?.reservationID===g.reservationID&&evidence==='UNCONFIRMED'&&completed&&Date.parse(completed)<=Date.now()&&Date.now()-Date.parse(completed)<CACHE_MS)retained.set(index,{expires:Date.parse(completed)+CACHE_MS,birthDate:null,sourceObserved:false,lookupCompletedAt:completed});
+ });
+ const freshProfile=(g:GuestSignal)=>hasCloudbedsObservation('getGuest',{propertyID:PROPERTY_ID,guestID:g.guestID??undefined,includeGuestRequirements:false});
+ const candidates=guests.map((guest,index)=>({guest,index})).filter(({guest,index})=>(!guest.birthDate&&!retained.has(index)||freshProfile(guest))&&(guest.guestID||guest.reservationID));
+ const current=(g:GuestSignal)=>!options.date||['checked_in','in_house','inhouse'].includes(g.status.toLowerCase().replaceAll(' ','_'))||Boolean(g.checkIn&&g.checkIn.slice(0,10)<=options.date);
+ const lastObserved=(g:GuestSignal)=>options.prior?.attemptedAt?.[dobGuestKey(g)]??options.prior?.observedAt?.[dobGuestKey(g)]??'';
+ // Attempt progress is separate from confirmed evidence. Omitted DOB fields
+ // must not starve later guests or manufacture a renewed confirmation clock.
+ const primary=candidates.filter(x=>current(x.guest)),secondary=candidates.filter(x=>!current(x.guest)).sort((a,b)=>lastObserved(a.guest).localeCompare(lastObserved(b.guest))||dobGuestKey(a.guest).localeCompare(dobGuestKey(b.guest)));
+ const missing=[...primary,...secondary];
  let profileLookups=0,profileSuccesses=0,datesFound=0,lookupFailures=0;
+ guests.forEach(g=>{if(g.birthDate)times[dobGuestKey(g)]=options.directObservedAt??new Date().toISOString();});
  const patches=await mapWithConcurrency(missing,LOOKUP_CONCURRENCY,async({guest,index})=>{
   profileLookups+=1;
-  try{const result=await lookupDob(guest);if(result.requestFailed)supportingRefreshFailed();if(result.sourceObserved)profileSuccesses+=1;else lookupFailures+=1;if(result.birthDate)datesFound+=1;return{index,birthDate:result.birthDate,sourceObserved:result.sourceObserved&&!result.requestFailed}}catch{supportingRefreshFailed();lookupFailures+=1;return{index,birthDate:null,sourceObserved:false}}
+  const old=retained.get(index);
+  try{const result=await lookupDob(guest,current(guest)?'CURRENT':'SECONDARY',old);if(result.unprocessed)profileLookups-=1;if(result.requestFailed)supportingRefreshFailed();if(result.sourceObserved)profileSuccesses+=1;else if(!result.unprocessed)lookupFailures+=1;if(result.birthDate)datesFound+=1;
+   if(result.lookupCompletedAt&&!result.requestFailed)lookupCompletedAt[dobGuestKey(guest)]=result.lookupCompletedAt;
+   if(result.attemptedAt)attemptedAt[dobGuestKey(guest)]=result.attemptedAt;
+   const applicable=result.sourceObserved&&Boolean(result.observedAt)&&(!guest.birthDate||!options.directObservedAt||result.observedAt!>=options.directObservedAt);
+   if(applicable&&!result.requestFailed)times[dobGuestKey(guest)]=result.observedAt!;
+   return{index,birthDate:result.birthDate,sourceObserved:applicable&&!result.requestFailed,apply:applicable};
+  }catch{supportingRefreshFailed();lookupFailures+=1;return{index,birthDate:null,sourceObserved:false,apply:false}}
  });
+ for(const [index,value] of retained)if(!freshProfile(guests[index])){patches.push({index,birthDate:value.birthDate,sourceObserved:value.sourceObserved,apply:value.sourceObserved});if(value.observedAt&&value.sourceObserved)times[dobGuestKey(guests[index])]=value.observedAt;if(value.lookupCompletedAt)lookupCompletedAt[dobGuestKey(guests[index])]=value.lookupCompletedAt;}
  const enriched=[...guests];
- for(const patch of patches)if(patch.birthDate)enriched[patch.index]={...enriched[patch.index],birthDate:patch.birthDate};
+ for(const patch of patches)if(patch.sourceObserved||patch.apply&&patch.birthDate)enriched[patch.index]={...enriched[patch.index],birthDate:patch.birthDate};
  const patchByIndex=new Map(patches.map(patch=>[patch.index,patch]));
  const evidence:Record<string,DobEvidence>={};
  enriched.forEach((guest,index)=>{const patch=patchByIndex.get(index);evidence[dobGuestKey(guest)]=guest.birthDate?"DOB_PRESENT":patch?.sourceObserved?"DOB_ABSENT_CONFIRMED":"UNCONFIRMED"});
  const unresolved=Object.values(evidence).filter(value=>value==="UNCONFIRMED").length;
- return{guests:enriched,evidence,diagnostics:{candidates:missing.length,profileLookups,profileSuccesses,datesFound,lookupFailures,sourceObserved:profileSuccesses>0||guests.some(guest=>Boolean(guest.birthDate)),unresolved,complete:unresolved===0}};
+ return{guests:enriched,evidence,observedAt:times,attemptedAt,lookupCompletedAt,diagnostics:{candidates:candidates.length,profileLookups,profileSuccesses,datesFound,lookupFailures,sourceObserved:profileSuccesses>0||guests.some(guest=>Boolean(guest.birthDate)),unresolved,complete:unresolved===0}};
 }

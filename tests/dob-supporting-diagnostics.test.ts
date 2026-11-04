@@ -51,8 +51,8 @@ it('keeps FRESH, CACHED and COALESCED failure provenance with no extra profile r
  vi.setSystemTime(new Date(Date.now()+30*60_000+1));const expired=await m.captureSupportingRefresh(()=>m.enrichCloudbedsGuestDobs([guest as any]));expect(expired.failures[0].origin).toBe('FRESH');expect(fetch).toHaveBeenCalledTimes(4);redacted([a.failures,b.failures,cached.failures,expired.failures]);
 });
 it('preserves a genuine absent DOB and its cached negative without inventing a failure',async()=>{
- const m=await modules();vi.stubGlobal('fetch',vi.fn(async()=>Response.json({success:true,data:{guestID:guest.guestID}})));
- const a=await m.captureSupportingRefresh(()=>m.enrichCloudbedsGuestDobs([guest as any]));const b=await m.captureSupportingRefresh(()=>m.enrichCloudbedsGuestDobs([guest as any]));expect(a.succeeded).toBe(true);expect(b.succeeded).toBe(true);expect(a.failures).toEqual([]);expect(b.failures).toEqual([]);expect(a.value.evidence['g:'+guest.guestID]).toBe('DOB_ABSENT_CONFIRMED');expect(a.value).toEqual(b.value);expect(fetch).toHaveBeenCalledTimes(2);
+ const m=await modules();vi.stubGlobal('fetch',vi.fn(async()=>Response.json({success:true,data:{guestID:guest.guestID,birthDate:null}})));
+ const a=await m.captureSupportingRefresh(()=>m.enrichCloudbedsGuestDobs([guest as any]));const b=await m.captureSupportingRefresh(()=>m.enrichCloudbedsGuestDobs([guest as any]));expect(a.succeeded).toBe(true);expect(b.succeeded).toBe(true);expect(a.failures).toEqual([]);expect(b.failures).toEqual([]);expect(a.value.evidence['g:'+guest.guestID]).toBe('DOB_ABSENT_CONFIRMED');expect(a.value).toEqual(b.value);expect(fetch).toHaveBeenCalledTimes(1);
 });
 it('retains horizon parsing failure through a rejected promise, without wrapping its error',async()=>{
  const {captureSupportingRefresh,supportingFailureFromError}=await import('@/server/supporting-refresh-outcome');const {getCloudbedsBirthdayHorizon}=await import('@/server/cloudbeds-birthday-horizon');vi.stubGlobal('fetch',vi.fn(async()=>new Response(privateText,{status:200})));

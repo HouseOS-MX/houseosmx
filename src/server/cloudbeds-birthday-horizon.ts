@@ -1,6 +1,6 @@
-import {cloudbedsOperationalRequest} from './cloudbeds-operational-request';
+import {cloudbedsOperationalRequest,cloudbedsObservationTime} from './cloudbeds-operational-request';
 import {birthdayDateWithinStay,type GuestSignal} from "@/server/cloudbeds-guest-intelligence";
-import {dobGuestKey,enrichCloudbedsGuestDobs,type DobDiagnostics,type DobEvidence} from "@/server/cloudbeds-dob";
+import {dobGuestKey,enrichCloudbedsGuestDobs,type DobDiagnostics,type DobEvidence,type DobEnrichmentOptions} from "@/server/cloudbeds-dob";
 import {supportingRefreshFailed,supportingRequestDiagnostic} from './supporting-refresh-outcome';
 
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
@@ -12,7 +12,10 @@ export type BirthdayHorizonResult={
  upcomingBirthdays:GuestSignal[];
  diagnostics:DobDiagnostics;
  evidence?:Record<string,DobEvidence>;
- populationComplete?:true;
+ observedAt?:Record<string,string>;
+ attemptedAt?:Record<string,string>;lookupCompletedAt?:Record<string,string>;
+
+ populationComplete?:boolean;
 };
 
 const rec=(value:unknown):Row|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as Row:null;
@@ -84,26 +87,28 @@ const dedupe=(items:GuestSignal[])=>{const merged=new Map<string,GuestSignal>();
 const request=(params:Record<string,string|number|boolean>)=>cloudbedsOperationalRequest('getReservations',params,true);
 
 async function requestAll(params:Record<string,string|number|boolean>){
- const found:Row[]=[];
+ const found:Row[]=[];let observedAt=new Date().toISOString(),complete=false;
  for(let pageNumber=1;pageNumber<=5;pageNumber++){
   const payload=await request({...params,pageNumber,pageSize:100});
-  const batch=rows(payload);found.push(...batch);if(batch.length<100)break;
+  const at=cloudbedsObservationTime(payload);if(at&&at<observedAt)observedAt=at;
+  const batch=rows(payload);found.push(...batch);if(batch.length<100){complete=true;break;}
  }
- return found;
+ return{rows:found,observedAt,complete};
 }
 
-export async function getCloudbedsBirthdayHorizon(date:string,horizonEnd:string):Promise<BirthdayHorizonResult>{
+export async function getCloudbedsBirthdayHorizon(date:string,horizonEnd:string,options:DobEnrichmentOptions={}):Promise<BirthdayHorizonResult>{
  const common={propertyID:PROPERTY_ID,includeGuestsDetails:true,includeGuestRequirements:true,includeAllRooms:true,datesQueryMode:"rooms"};
  const [futureReservations,inHouseReservations]=await Promise.all([
   requestAll({...common,checkInFrom:date,checkInTo:horizonEnd}),
   requestAll({...common,status:"checked_in"}),
  ]);
- const raw=dedupe([...futureReservations,...inHouseReservations].flatMap(reservation=>normalizeReservation(reservation,date,horizonEnd)));
- const enriched=await enrichCloudbedsGuestDobs(raw);
+ const raw=dedupe([...futureReservations.rows,...inHouseReservations.rows].flatMap(reservation=>normalizeReservation(reservation,date,horizonEnd)));
+ const directObservedAt=[futureReservations.observedAt,inHouseReservations.observedAt].sort()[0];
+ const enriched=await enrichCloudbedsGuestDobs(raw,{...options,date,directObservedAt});
  const guests=enriched.guests.map(guest=>{
   const birthdayDate=birthdayDateWithinStay(guest.birthDate,guest.checkIn,guest.checkOut,date,horizonEnd);
   return{...guest,birthdayDate,birthdayToday:birthdayDate===date,birthdayInDays:birthdayDate?daysBetween(date,birthdayDate):null};
  });
  const upcomingBirthdays=guests.filter(guest=>guest.birthdayDate!==null).sort((a,b)=>(a.birthdayDate||"").localeCompare(b.birthdayDate||"")||a.guestName.localeCompare(b.guestName));
- return{guests,upcomingBirthdays,diagnostics:enriched.diagnostics,evidence:enriched.evidence,populationComplete:true};
+ return{guests,upcomingBirthdays,diagnostics:enriched.diagnostics,evidence:enriched.evidence,observedAt:enriched.observedAt,attemptedAt:enriched.attemptedAt,lookupCompletedAt:enriched.lookupCompletedAt,populationComplete:futureReservations.complete&&inHouseReservations.complete};
 }

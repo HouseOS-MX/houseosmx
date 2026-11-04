@@ -1,4 +1,5 @@
-import {cloudbedsOperationalRequest} from './cloudbeds-operational-request';
+import {cloudbedsOperationalRequest,hasCloudbedsObservation} from './cloudbeds-operational-request';
+import {cloudbedsEnrichmentAllowed} from './cloudbeds-request';
 import {getCanonicalData} from './canonical-data';
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -133,7 +134,15 @@ async function refreshCloudbedsTravelPartySummary():Promise<TravelPartySummary>{
 
 async function refreshBirthdayPartyContexts(guests:BirthdayGuestRef[]):Promise<Record<string,BirthdayPartyContext>>{
  const targets=guests.slice(0,20);const reservationIDs=[...new Set(targets.map(guest=>guest.reservationID).filter(Boolean))];
- const results=await Promise.allSettled(reservationIDs.map(async reservationID=>({reservationID,payload:await requestReservation(reservationID)})));
+ const results:Array<PromiseSettledResult<{reservationID:string;payload:unknown}>>=[];
+ // Optional companion context must not queue twenty requests after DOB has
+ // spent the producer budget. Missing context stays unavailable, never zero.
+ for(let offset=0;offset<reservationIDs.length;offset+=4){
+  results.push(...await Promise.allSettled(reservationIDs.slice(offset,offset+4).flatMap(reservationID=>{
+   const params={propertyID:PROPERTY_ID,reservationID,includeGuestRequirements:true};
+   return hasCloudbedsObservation('getReservation',params)||cloudbedsEnrichmentAllowed('CURRENT')?[requestReservation(reservationID).then(payload=>({reservationID,payload}))]:[];
+  })));
+ }
  const reservations=new Map<string,Row>();
  for(const result of results){if(result.status!=="fulfilled")continue;const reservation=reservationRoot(result.value.payload);if(reservation)reservations.set(result.value.reservationID,reservation);}
  const contexts:Record<string,BirthdayPartyContext>={};

@@ -4,7 +4,7 @@ beforeEach(()=>{vi.resetModules();vi.stubEnv('CLOUDBEDS_API_KEY','synthetic-only
 afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();});
 it('distinguishes a genuine missing DOB from a request failure without changing negative evidence',async()=>{
  const {captureSupportingRefresh}=await import('@/server/supporting-refresh-outcome');const {enrichCloudbedsGuestDobs}=await import('@/server/cloudbeds-dob');
- vi.stubGlobal('fetch',vi.fn(async()=>Response.json({success:true,data:{guestID:'SYNTH-G'}})));
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json({success:true,data:{guestID:'SYNTH-G',birthDate:null}})));
  const result=await captureSupportingRefresh(()=>enrichCloudbedsGuestDobs([guest as any]));expect(result.succeeded).toBe(true);expect(result.value.guests[0].birthDate).toBeNull();expect(result.value.evidence['g:SYNTH-G']).toBe('DOB_ABSENT_CONFIRMED');
 });
 it('retains the fallback result but reports an actual authentication error even if another request succeeds',async()=>{
