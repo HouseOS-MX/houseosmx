@@ -76,6 +76,7 @@
       "fix/c-house-map-date-boundary-01": false,
       "fix/d-membership-status-precedence-01": false,
       "fix/a-october-event-plan-links-01": false,
+      "fix/a-daily-brief-popup-01": false,
       "fix/c-beer-pong-recurring-save-413-01": false
     }
   },
