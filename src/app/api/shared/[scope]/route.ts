@@ -1,3 +1,6 @@
+import {sharedDocumentResponse} from '@/server/shared-document-response';
+import {applyActivityRecurrenceCommand} from '@/domain/activity-recurrence-command';
+import type {ToolsState} from '@/domain/tools';
 import {canonicalPersonForUser} from '@/server/person-model';
 import {prepareAssignedTaskWrite} from '@/server/assigned-task-access';
 import {canReadScopedTools,projectToolsState,prepareScopedToolsWrite} from '@/server/scoped-tools-access';
@@ -41,13 +44,26 @@ const record=(value:unknown)=>value&&typeof value==="object"&&!Array.isArray(val
 function housekeepingTransitionBypass(scope:string,before:unknown,after:unknown){if(!housekeepingScope.test(scope))return null;const previous=normalizeCloudbedsWorkRecord(before),next=normalizeCloudbedsWorkRecord(after);for(const [id,state] of Object.entries(next)){const prior=previous[id]?.status??"OPEN";if(state.status===prior)continue;if(prior==="VERIFIED"&&state.status==="OPEN")continue;return `Housekeeping status transition ${prior} → ${state.status} for ${id} must use the canonical /api/housekeeping/work action path.`;}return null;}
 function guestCaseMutationBypass(scope:string,before:unknown,after:unknown){if(scope!=="house")return null;const previous=record(before),submitted=record(after);if(!submitted||!("guestCases" in submitted))return null;if(JSON.stringify(previous?.guestCases??[])===JSON.stringify(submitted.guestCases??[]))return null;return"Guest case intake, operational restoration and guest recovery outcomes are server-owned. Use /api/guest-care so an operational fix or failed follow-up cannot be rewritten as verified guest recovery.";}
 
-export async function GET(request:Request,{params}:{params:Promise<{scope:string}>}){try{const {scope}=await params;if(!isAllowedSharedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});const access=await authorize(scope,"READ");if(access.response||!access.profile)return access.response!;if(new URL(request.url).searchParams.get("metadata")==="1"){const metadata=await getSharedDocumentMetadata(scope);return Response.json(metadata??{scope,revision:0,updatedAt:null,updatedBy:null},{headers:{"cache-control":"no-store"}});}const document=await getSharedDocument(scope);return Response.json(projectedDocument(scope,document,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode}),{headers:{"cache-control":"no-store"}});}catch(error){return providerUnavailableResponse(error);}}
+export async function GET(request:Request,{params}:{params:Promise<{scope:string}>}){try{const {scope}=await params;if(!isAllowedSharedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});const access=await authorize(scope,"READ");if(access.response||!access.profile)return access.response!;if(new URL(request.url).searchParams.get("metadata")==="1"){const metadata=await getSharedDocumentMetadata(scope);return Response.json(metadata??{scope,revision:0,updatedAt:null,updatedBy:null},{headers:{"cache-control":"no-store"}});}const document=await getSharedDocument(scope);return sharedDocumentResponse(scope,projectedDocument(scope,document,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode}));}catch(error){return providerUnavailableResponse(error);}}
 
 async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
   const {scope}=await params;if(!isAllowedSharedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});const access=await authorize(scope,"WRITE");if(access.response||!access.user||!access.profile)return access.response!;
   if(scope==="access")return Response.json({error:"Access assignments are server-owned. Use /api/auth/users so effective grants and administrator safety are checked."},{status:403});
-  const body=await request.json() as {state?:unknown;expectedRevision?:number};if(typeof body.expectedRevision!=="number"||body.state===undefined)return Response.json({error:"state and expectedRevision are required."},{status:400});
-  const current=await getSharedDocument(scope),currentRevision=current?.revision||0;if(currentRevision!==body.expectedRevision)return Response.json({error:"Shared state changed on another device.",current:projectedDocument(scope,current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode})},{status:409});
+  const command=request.method==='PATCH';
+  if(command&&(scope!=='tools'||!hasPermission(access.profile,'EVENT_PUBLISH')))return Response.json({error:'Recurring Activity publication authority is required.'},{status:403});
+  const text=command?await request.text():null;
+  if(text!==null&&Buffer.byteLength(text)>16_384)return Response.json({error:'Recurring Activity command is too large. Nothing was saved.'},{status:413});
+  let body:{state?:unknown;expectedRevision?:number;recurrence?:unknown};
+  try{body=text===null?await request.json():JSON.parse(text)}catch{return Response.json({error:'Invalid shared-state request.'},{status:400})}
+  if(!body||typeof body!=='object'||command&&Object.keys(body).sort().join(',')!=='expectedRevision,recurrence')return Response.json({error:'Invalid recurring Activity command.'},{status:400});
+  if(!Number.isSafeInteger(body.expectedRevision)||(!command&&body.state===undefined))return Response.json({error:"state and expectedRevision are required."},{status:400});
+  const current=await getSharedDocument(scope),currentRevision=current?.revision||0;if(currentRevision!==body.expectedRevision)return sharedDocumentResponse(scope,{error:"Shared state changed on another device.",current:projectedDocument(scope,current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode})},409);
+  let recurrenceResult:{created:number;updated:number;archived:number}|undefined;
+  if(command){
+    if(!current?.state)return Response.json({error:'Canonical Tools source is unavailable. Nothing was saved.'},{status:503});
+    try{const generated=applyActivityRecurrenceCommand(current.state as ToolsState,body.recurrence,access.user.displayName);body.state=generated.state;recurrenceResult={created:generated.created,updated:generated.updated,archived:generated.archived};}
+    catch(error){return Response.json({error:error instanceof Error?error.message:'Invalid recurrence. Nothing was saved.'},{status:400})}
+  }
   if(scope==="house"){const scoped=prepareAssignedTaskWrite(current?.state,body.state,access.profile,access.personId);if(scoped.denial)return Response.json({ok:false,error:scoped.denial},{status:403});body.state=scoped.state;}
   if(scope==='tools'){if(!current&&!hasPermission(access.profile,'TOOLS'))return Response.json({error:'Canonical Tools source is unavailable; scoped sessions cannot initialize it.'},{status:503});const scoped=prepareScopedToolsWrite(current?.state,body.state,access.profile,access.user);if(scoped.denial)return Response.json({error:scoped.denial},{status:403});body.state=scoped.state;}
   body.state=preserveHumanAttribution(current?.state,body.state);
@@ -70,11 +86,13 @@ async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
       const performers=Array.isArray(previous?.performedByUserIds)?previous.performedByUserIds:[];
       return {...row,performedByUserIds:[...new Set([...performers,access.user!.id])],...(row.status==="SUBMITTED"?{submittedByUserId:access.user!.id}:{})};
     });changed=merged.changedKeys;ignored=merged.deniedKeys;if(!changed.length&&ignored.length)return Response.json({error:"No authorized House OS fields were changed.",ignoredFields:ignored},{status:403});}
-  if(!changed.length)return Response.json(projectedDocument(scope,current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode}),{headers:{"cache-control":"no-store"}});const identity=await identityAuditFields(access.user);const result=await saveSharedDocument(scope,nextState,currentRevision,access.user.displayName);if(!result.ok)return Response.json({error:"Shared state changed on another device.",current:projectedDocument(scope,result.current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode})},{status:409});
+  if(!changed.length)return sharedDocumentResponse(scope,{...projectedDocument(scope,current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode}),...(recurrenceResult?{recurrenceResult}:{})});const identity=await identityAuditFields(access.user);const result=await saveSharedDocument(scope,nextState,currentRevision,access.user.displayName);if(!result.ok)return sharedDocumentResponse(scope,{error:"Shared state changed on another device.",current:projectedDocument(scope,result.current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode})},409);
   let auditWarning:string|undefined;try{await appendAuditLedger({actor:access.user.displayName,...identity,action:"UPDATE_SHARED_STATE",scope,target:scope,changedKeys:changed,source:"HOUSE_OS",beforeRevision:currentRevision,afterRevision:result.document.revision,note:ignored.length?`Preserved unauthorized fields: ${ignored.join(", ")}`:undefined});}catch(error){auditWarning=error instanceof Error?error.message:"Audit append failed";}
   if(scope==="tools"&&(changed.includes("calendarEvents")||changed.includes("eventPlans")||changed.includes("standards")))after(async()=>{try{await syncEventReadinessThreeSIfActivated()}catch(error){console.error("Event Readiness Three-S background sync failed",error)}});
-  return Response.json({...projectedDocument(scope,result.document,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode}),ignoredFields:ignored,auditWarning},{headers:{"cache-control":"no-store"}});
+  return sharedDocumentResponse(scope,{...projectedDocument(scope,result.document,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode}),ignoredFields:ignored,auditWarning,...(recurrenceResult?{recurrenceResult}:{})});
 }
 async function putHandler(request:Request,context:{params:Promise<{scope:string}>}){try{return await put(request,context);}catch(error){return providerUnavailableResponse(error);}}
 
 export const PUT=withHumanAttribution(putHandler);
+
+export const PATCH=withHumanAttribution(putHandler);

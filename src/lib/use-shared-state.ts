@@ -4,12 +4,13 @@ import {isProviderFailureStatus,ProviderPollGate} from "@/lib/provider-polling";
 import {requestOverviewSource} from "@/lib/use-overview-source";
 import {subscribeHousekeepingChanges,type SharedChange} from './housekeeping-notifications';
 import {ClientSecurityChangedError,getClientSecuritySnapshot,isAuthorizationFailure,isClientSecurityCurrent,retireLegacyClientCache,scopedClientCacheKey} from '@/lib/client-security-context';
+import type {ActivityRecurrenceCommand,RecurrenceReceipt} from '@/domain/activity-recurrence-command';
 
 export type SharedSyncState={status:"LOADING"|"SYNCED"|"SAVING"|"CONFLICT"|"OFFLINE"|"RESTRICTED";revision:number;updatedBy?:string;updatedAt?:string;message?:string;pendingOffline?:boolean};
 type Envelope<T>={scope:string;revision:number;state:T|null;updatedAt:string|null;updatedBy:string|null};
 type Metadata={scope:string;revision:number;updatedAt:string|null;updatedBy:string|null};
 type Options<T>={normalize:(value:unknown)=>T;prepareRemote?:(value:T,previous?:T)=>unknown;mergeRemote?:(remote:unknown,current:T)=>T;mergeLocalOnHydrate?:boolean;};
-export type SharedCommitOptions={optimistic?:boolean};
+export type SharedCommitOptions={optimistic?:boolean;recurrence?:ActivityRecurrenceCommand;onRecurrenceSaved?:(receipt:RecurrenceReceipt)=>void};
 type SharedStateResult<T>={state:T;setState:Dispatch<SetStateAction<T>>;sync:SharedSyncState;acceptCanonical:(envelope:Envelope<T>)=>void;commit:(updater:(current:T)=>T,options?:SharedCommitOptions)=>Promise<T>;};
 
 class RejectedSharedWrite extends Error {}
@@ -130,8 +131,10 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   const commit=useCallback(async(updater:(current:T)=>T,options:SharedCommitOptions={})=>{
     if(!hydratedRef.current)throw new Error("Shared state is still loading. Try again in a moment.");
     if(committingRef.current)throw new Error("A shared-state update is already saving. Try again in a moment.");
+    if(options.recurrence&&dirtyRef.current)throw Error('Another local change is pending. Save or refresh it before changing recurrence.');
     const before=stateRef.current;
     const optimistic=updater(before);
+    if(options.recurrence&&(scope!=='tools'||optimistic!==before))throw Error('A recurrence command cannot include other shared-state changes.');
     committingRef.current=true;
     mutationRef.current+=1;
     if(saveTimer.current){clearTimeout(saveTimer.current);saveTimer.current=null;}
@@ -139,15 +142,21 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
     dirtyRef.current=true;
     setSync(s=>({...s,status:"SAVING",message:undefined,pendingOffline:true}));
     try{
-      const result={response:await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({state:prepare(optimistic,before),expectedRevision:revisionRef.current})}),next:optimistic};
+      const result={response:await fetch(`/api/shared/${scope}`,{method:options.recurrence?'PATCH':'PUT',headers:{"content-type":"application/json"},body:JSON.stringify(options.recurrence?{recurrence:options.recurrence,expectedRevision:revisionRef.current}:{state:prepare(optimistic,before),expectedRevision:revisionRef.current})}),next:optimistic};
       if(result.response.status===409){
         const conflict=await rejectedWrite(result.response);
         throw new RejectedSharedWrite(`${conflict.message}. Review the current state and retry explicitly.`);
       }
       if(!result.response.ok){
+        if(options.recurrence&&result.response.status>=500)throw Error('Recurring Activity save is unconfirmed. Refresh saved shared state before retrying.');
         throw await rejectedWrite(result.response);
       }
-      const saved=await result.response.json() as Envelope<T>;
+      const saved=await result.response.json() as Envelope<T>&{recurrenceResult?:RecurrenceReceipt;auditWarning?:string};
+      if(options.recurrence){
+        if(!isClientSecurityCurrent(authority))throw new ClientSecurityChangedError();
+        const receipt=saved.recurrenceResult;
+        if(!saved.state||saved.scope!=='tools'||!Number.isSafeInteger(saved.revision)||!receipt||![receipt.created,receipt.updated,receipt.archived].every(value=>Number.isSafeInteger(value)&&value>=0))throw Error('Save unconfirmed: canonical recurrence receipt is incomplete. Refresh before retrying.');
+      }
       if(saved.revision<revisionRef.current)throw new RejectedSharedWrite("Canonical response is older than last known state.");
       const accepted=acceptedState(saved,result.next);
       const acceptedJson=JSON.stringify(prepare(accepted));
@@ -159,12 +168,18 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
       persistLocal(accepted);
       clearPending();
       setSync({status:"SYNCED",revision:saved.revision,updatedBy:saved.updatedBy||undefined,updatedAt:saved.updatedAt||undefined,pendingOffline:false});
+      if(options.recurrence&&saved.recurrenceResult)options.onRecurrenceSaved?.({...saved.recurrenceResult,...(saved.auditWarning?{auditWarning:saved.auditWarning}:{})});
       return accepted;
     }catch(error){
+      if(options.recurrence&&!isClientSecurityCurrent(authority)){
+        dirtyRef.current=false;clearPending();canonicalRef.current=seed;stateRef.current=seed;lastRemoteRef.current=JSON.stringify(prepare(seed));setState(seed);
+        setSync({status:'RESTRICTED',revision:0,pendingOffline:false,message:'Access changed. Reopen saved shared state; do not repeat the save.'});
+        throw error;
+      }
       if(error instanceof RejectedSharedWrite){await recoverRejectedWrite(error);throw error;}
       dirtyRef.current=false;
       clearPending();const accepted=canonicalRef.current;lastRemoteRef.current=JSON.stringify(prepare(accepted));stateRef.current=accepted;setState(accepted);persistLocal(accepted);
-      setSync(s=>({...s,status:"OFFLINE",message:`Changes were not saved: ${error instanceof Error?error.message:"Shared save failed"}. Canonical state was restored; retry the action after connectivity recovers.`,pendingOffline:false}));
+      setSync(s=>({...s,status:"OFFLINE",message:options.recurrence?'Recurring Activity save is unconfirmed. Refresh saved shared state before retrying; no automatic retry was made.':`Changes were not saved: ${error instanceof Error?error.message:"Shared save failed"}. Canonical state was restored; retry the action after connectivity recovers.`,pendingOffline:false}));
       throw error;
     }finally{
       committingRef.current=false;

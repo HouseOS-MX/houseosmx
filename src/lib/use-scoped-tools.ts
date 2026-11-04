@@ -20,7 +20,8 @@ export function useScopedTools(identity:string,empty:ToolsState){
   const timer=setInterval(()=>{if(document.visibilityState==='visible')void refresh();},10000);
   return()=>{cancelled=true;active.current=false;controller.abort();clearInterval(timer);};
  },[identity,empty,accept]);
- const commit=useCallback(async(updater:(state:ToolsState)=>ToolsState,_options?:SharedCommitOptions)=>{
+ const commit=useCallback(async(updater:(state:ToolsState)=>ToolsState,options?:SharedCommitOptions)=>{
+  if(options?.recurrence)throw new Error('Recurring Activity management is outside this scoped Tools session.');
   if(busy.current)throw new Error('An update is already saving.');
   if(!revision.current)throw new Error('Canonical work is unavailable. Reload before editing.');
   const before=saved.current,next=updater(before),delta=Object.fromEntries(Object.entries(next).filter(([key,value])=>JSON.stringify(value)!==JSON.stringify(before[key as keyof ToolsState])));

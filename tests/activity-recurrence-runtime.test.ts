@@ -1,3 +1,5 @@
+import {clearClientSecurity} from '@/lib/client-security-context';
+import {applyActivityRecurrenceCommand} from '@/domain/activity-recurrence-command';
 import * as React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
@@ -22,12 +24,14 @@ function Probe(){current=useToolsRuntime();return null}
 async function mount(){await act(async()=>{renderer=create(React.createElement(ToolsRuntimeProvider,null,React.createElement(Probe)))});}
 async function tick(ms:number){await act(async()=>{await vi.advanceTimersByTimeAsync(ms)})}
 async function transport(url:string,init?:RequestInit){
- if(init?.method==='PUT'){
+ if(init?.method==='PUT'||init?.method==='PATCH'){
   const body=JSON.parse(String(init.body));
   if(body.expectedRevision!==revision)return Response.json({error:'Conflict',current:envelope()},{status:409});
-  const error=sharedToolsDenial(canonical,body.state,{id:'owner',label:'Owner',mode:'USER',properties:['8335835769864192'],permissions:'ALL'},{id:'operator',displayName:'Owner',userCode:'01'});
+  const generated=body.recurrence?applyActivityRecurrenceCommand(canonical,body.recurrence,'Owner'):null;
+  const next=generated?.state||body.state;
+  const error=sharedToolsDenial(canonical,next,{id:'owner',label:'Owner',mode:'USER',properties:['8335835769864192'],permissions:'ALL'},{id:'operator',displayName:'Owner',userCode:'01'});
   if(error)return Response.json({error},{status:403});
-  canonical=clone(body.state);revision++;return Response.json(envelope());
+  canonical=clone(next);revision++;return Response.json({...envelope(),...(generated?{recurrenceResult:{created:generated.created,updated:generated.updated,archived:generated.archived}}:{})});
  }
  return Response.json(url.includes('metadata=1')?{...envelope(),state:undefined}:envelope());
 }
@@ -47,7 +51,7 @@ describe('actual recurring Activity runtime and canonical read lifecycle',()=>{
   fetchMock.mockImplementationOnce(()=>pending);
   let saved!:Promise<unknown>;await act(async()=>{saved=current.saveActivityRecurrence(recurrenceSeries())});
   expect(current.sync.status).toBe('SAVING');expect(current.state.calendarEvents).toHaveLength(0);expect(current.state.activityRecurrenceSeries).toHaveLength(0);
-  const put=fetchMock.mock.calls.find(([,init])=>init?.method==='PUT')!;
+  const put=fetchMock.mock.calls.find(([,init])=>init?.method==='PATCH')!;
   await act(async()=>{resolve(await transport(String(put[0]),put[1]));await saved});
   const id=occurrenceId(recurrenceSeries().id,'2026-10-03');expect(current.sync.status).toBe('SYNCED');expect(current.state.calendarEvents.find(row=>row.id===id)?.status).toBe('PUBLISHED');
   await tick(10000);expect(current.state.calendarEvents.some(row=>row.id===id)).toBe(true);
@@ -64,11 +68,37 @@ describe('actual recurring Activity runtime and canonical read lifecycle',()=>{
  it('never exposes a transient actionable occurrence or retries a rejected save',async()=>{
   await mount();fetchMock.mockImplementationOnce(async()=>Response.json({error:'Permission required: EVENT_PUBLISH.'},{status:403}));
   await act(async()=>{await expect(current.saveActivityRecurrence(recurrenceSeries())).rejects.toThrow('EVENT_PUBLISH')});
-  expect(current.state.calendarEvents).toHaveLength(0);expect(current.sync.message).toContain('not saved');await tick(30000);expect(fetchMock.mock.calls.filter(([,init])=>init?.method==='PUT')).toHaveLength(1);
+  expect(current.state.calendarEvents).toHaveLength(0);expect(current.sync.message).toContain('not saved');await tick(30000);expect(fetchMock.mock.calls.filter(([,init])=>init?.method==='PATCH')).toHaveLength(1);
  });
  it('keeps published recurrence dates when a competing canonical revision rejects an edit',async()=>{
   await mount();await act(async()=>{await current.saveActivityRecurrence(recurrenceSeries())});revision++;
   await act(async()=>{await expect(current.saveActivityRecurrence({...recurrenceSeries(),skippedDates:['2026-10-03']})).rejects.toThrow('retry explicitly')});
   expect(current.state.calendarEvents.find(row=>row.date==='2026-10-03')?.status).toBe('PUBLISHED');expect(current.sync.message).toContain('not saved');
+ });
+});
+
+describe('compact recurring save outcome and isolation',()=>{
+ it('sends no full state and uses only one compact command',async()=>{
+  await mount();fetchMock.mockClear();await act(async()=>{await current.saveActivityRecurrence(recurrenceSeries())});
+  const writes=fetchMock.mock.calls.filter(([,init])=>init?.method==='PATCH');expect(writes).toHaveLength(1);
+  const body=String(writes[0][1]!.body);expect(Buffer.byteLength(body)).toBeLessThan(2000);expect(JSON.parse(body)).not.toHaveProperty('state');expect(JSON.parse(body)).toMatchObject({expectedRevision:1,recurrence:{action:'SAVE'}});
+ });
+ it.each(['network','malformed','503'])('keeps %s outcome unconfirmed, exposes no dates and never retries',async kind=>{
+  await mount();fetchMock.mockImplementationOnce(async()=>{if(kind==='network')throw new Error('connection lost');if(kind==='malformed')return new Response('truncated JSON');return Response.json({error:'Storage unavailable'},{status:503});});
+  await act(async()=>{await current.saveActivityRecurrence(recurrenceSeries()).catch(()=>{});});expect(current.state.calendarEvents).toHaveLength(0);expect(current.sync.message).toContain('unconfirmed');
+  await tick(30000);expect(fetchMock.mock.calls.filter(([,init])=>init?.method==='PATCH')).toHaveLength(1);
+ });
+ it('does not claim success for an incomplete canonical receipt',async()=>{
+  await mount();fetchMock.mockImplementationOnce(async()=>Response.json({...envelope(),revision:2}));
+  await act(async()=>{await expect(current.saveActivityRecurrence(recurrenceSeries())).rejects.toThrow('receipt is incomplete')});expect(current.sync.message).toContain('unconfirmed');expect(current.state.calendarEvents).toHaveLength(0);
+ });
+ it('discloses an audit warning on the confirmed saved result without retrying',async()=>{
+  await mount();fetchMock.mockImplementationOnce(async(url,init)=>{const response=await transport(url,init);return Response.json({...await response.json(),auditWarning:'Synthetic audit append unavailable'});});
+  await act(async()=>{expect(await current.saveActivityRecurrence(recurrenceSeries())).toMatchObject({created:12,auditWarning:'Synthetic audit append unavailable'})});expect(current.state.calendarEvents).toHaveLength(12);
+ });
+ it('does not accept a late save response after sign-out',async()=>{
+  await mount();let resolve!:(response:Response)=>void;fetchMock.mockImplementationOnce(()=>new Promise<Response>(r=>resolve=r));
+  let saved!:Promise<unknown>;await act(async()=>{saved=current.saveActivityRecurrence(recurrenceSeries()).catch(e=>e);});const call=fetchMock.mock.calls.find(([,init])=>init?.method==='PATCH')!;
+  const response=await transport(String(call[0]),call[1]);clearClientSecurity();await act(async()=>{resolve(response);await saved;});expect(current.state.calendarEvents).toHaveLength(0);expect(current.sync.status).toBe('RESTRICTED');
  });
 });

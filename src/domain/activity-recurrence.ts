@@ -42,6 +42,24 @@ export function weeklyDates(series:ActivityRecurrenceSeries,clock:RecurrenceCloc
   return{dates,through};
 }
 
+/** Reject an overlapping continuation even beyond the materialized horizon.
+ * Existing series, individual edits and plans are never deleted to make room. */
+function assertNoDateOverlap(state:ToolsState,series:ActivityRecurrenceSeries,clock:RecurrenceClock){
+ if(!series.active)return;
+ for(const other of state.activityRecurrenceSeries||[]){
+  if(other.id===series.id||!other.active||other.activityKey!==series.activityKey||other.weekday!==series.weekday)continue;
+  const from=[series.startDate,other.startDate,clock.date].sort().at(-1)!;
+  const through=[series.endDate,other.endDate].filter((date):date is string=>Boolean(date)).sort()[0];
+  let date=addDays(from,(series.weekday-dateAtNoon(from).getUTCDay()+7)%7);
+  const skips=new Set([...series.skippedDates,...other.skippedDates]);
+  // The first non-skipped shared weekday suffices, including open-ended series.
+  for(let attempt=0;attempt<=skips.size&&(!through||date<=through);attempt++,date=addDays(date,7))if(!skips.has(date))throw Error(`This Activity already has a recurring date on ${date}. Review the existing series; nothing was saved.`);
+ }
+ const skips=new Set(series.skippedDates);
+ const conflict=state.calendarEvents.find(event=>event.type==='ACTIVITY'&&event.recurrenceSeriesId!==series.id&&event.status!=='ARCHIVED'&&event.date>=clock.date&&event.date>=series.startDate&&(!series.endDate||event.date<=series.endDate)&&!skips.has(event.date)&&dateAtNoon(event.date).getUTCDay()===series.weekday&&state.standards.some(standard=>standard.id===event.activityStandardId&&standard.activityDefinition?.activityKey===series.activityKey));
+ if(conflict)throw Error(`This Activity already has an occurrence on ${conflict.date}. Review the existing occurrence; nothing was saved.`);
+}
+
 function exactStandard(state:ToolsState,series:ActivityRecurrenceSeries){
   return state.standards.find(row=>row.id===series.activityStandardId&&row.version===series.activityStandardVersion&&row.status==="PUBLISHED"&&row.activityDefinition);
 }
@@ -72,7 +90,10 @@ export function recurringPlanFromStandard(eventId:string,standard:StandardTempla
   const departmentWork:EventDepartmentWork[]=definition.departmentWork.map((row,index)=>{const sourceActionId=eventActionKey(row),prior=oldWork.find(item=>eventActionKey(item)===sourceActionId)||oldWork.find(item=>!item.sourceActionId&&item.department===row.department&&item.task===row.task);const {observation:_observation,observedAt:_observedAt,observedBy:_observedBy,blockedReason:_blockedReason,...planning}=row;return{...planning,...(row.scheduledAt?{scheduledAt:occurrenceDeadline(row.scheduledAt,dates)}:{}),id:prior?.id||`work-${eventId}-${index}-${safeId(row.task)}`,sourceActionId,status:prior?.status||"OPEN",...(prior?{observation:prior.observation,observedAt:prior.observedAt,observedBy:prior.observedBy,blockedReason:prior.blockedReason}:{})};});
   const actionIds=new Map(definition.departmentWork.flatMap((row,index)=>[[row.id,departmentWork[index].id],[eventActionKey(row),departmentWork[index].id]]));
   for(const row of departmentWork)if(row.dependencyIds)row.dependencyIds=row.dependencyIds.map(id=>actionIds.get(id)||id);
-  return{...(existing?.recreatedFrom?{recreatedFrom:existing.recreatedFrom}:{}),...(existing?.recreationReview?{recreationReview:existing.recreationReview}:{}),id:existing?.id||`plan-${eventId}`,eventId,status:"PUBLISHED",intention:definition.intention,guestPromise:definition.guestPromise,propertyExpression:definition.propertyExpression||"",experienceStandards:[...(definition.experienceStandards||[])],antiStandards:[...(definition.antiStandards||[])],decisionRules:[...(definition.decisionRules||[])],successMeasures:occurrenceMeasures(definition,existing),dependencies:[...definition.dependencies],contingencies:[...definition.contingencies],contentCapture:[...definition.contentCapture],closeConditions:[...definition.closeConditions],notes:definition.notes,departmentWork,performance:{capacity:definition.capacity,ticketPrice:definition.ticketPrice,...(existing?.performance||{})},debrief:existing?.debrief,activityStandardId:standard.id,activityStandardVersion:standard.version};
+  // A blank manual editor row is not an approved target. Leave published source
+  // and every existing plan untouched; do not manufacture a name or a zero.
+  const measures=occurrenceMeasures(existing?definition:{...definition,successMeasures:definition.successMeasures?.filter(measure=>!((measure.metric||'manual')==='manual'&&!measure.name.trim()&&!measure.unit.trim()&&Object.entries(measure).every(([key,value])=>['id','metric','measurementScope'].includes(key)||value===undefined||value==='')))},existing);
+  return{...(existing?.recreatedFrom?{recreatedFrom:existing.recreatedFrom}:{}),...(existing?.recreationReview?{recreationReview:existing.recreationReview}:{}),id:existing?.id||`plan-${eventId}`,eventId,status:"PUBLISHED",intention:definition.intention,guestPromise:definition.guestPromise,propertyExpression:definition.propertyExpression||"",experienceStandards:[...(definition.experienceStandards||[])],antiStandards:[...(definition.antiStandards||[])],decisionRules:[...(definition.decisionRules||[])],successMeasures:measures,dependencies:[...definition.dependencies],contingencies:[...definition.contingencies],contentCapture:[...definition.contentCapture],closeConditions:[...definition.closeConditions],notes:definition.notes,departmentWork,performance:{capacity:definition.capacity,ticketPrice:definition.ticketPrice,...(existing?.performance||{})},debrief:existing?.debrief,activityStandardId:standard.id,activityStandardVersion:standard.version};
 }
 
 export function recurringEventFromStandard(series:ActivityRecurrenceSeries,date:string,standard:StandardTemplateDefinition,existing?:CalendarEvent):CalendarEvent{
@@ -85,6 +106,7 @@ export function generateRecurringActivities(state:ToolsState,seriesId:string,clo
   if(!series)throw new Error("Recurring Activity series was not found.");
   const invalid=recurrenceError(series);if(invalid)throw new Error(invalid);
   const standard=exactStandard(state,series);if(!standard)throw new Error("The pinned Activity Standard version is not published or no longer available.");
+  assertNoDateOverlap(state,series,clock);
   const {dates,through}=weeklyDates(series,clock);
   const desired=new Set(dates),events=[...state.calendarEvents],plans=[...state.eventPlans];
   let created=0,updated=0,archived=0;
