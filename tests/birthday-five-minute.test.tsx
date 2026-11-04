@@ -3,12 +3,35 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {assessBirthdaySource,birthdayCountsLabel} from '@/domain/birthday-source';
 import {TodayContextPanel} from '@/components/HouseTodayPanels';
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
 const date='2026-11-03',start=Date.parse(date+'T18:00:00Z'),property='8335835769864192';
 const f=vi.hoisted(()=>({docs:new Map<string,any>()}));
 vi.mock('@/server/house-store',()=>({getSharedDocument:async(s:string)=>structuredClone(f.docs.get(s)??null),saveSharedDocument:async(s:string,state:any,revision:number)=>{if((f.docs.get(s)?.revision??0)!==revision)return{ok:false};const document={state:structuredClone(state),revision:revision+1};f.docs.set(s,document);return{ok:true,document}}}));
 beforeEach(()=>{vi.resetModules();vi.useFakeTimers();vi.setSystemTime(start);vi.stubEnv('CLOUDBEDS_API_KEY','synthetic-only');vi.stubEnv('CLOUDBEDS_PROPERTY_ID',property);f.docs.clear()});
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();vi.unstubAllEnvs();vi.restoreAllMocks()});
 async function settle<T>(p:Promise<T>){let done=false,value:T|undefined,error:unknown;p.then(v=>{value=v;done=true},e=>{error=e;done=true});for(let i=0;i<2500&&!done;i++)await vi.advanceTimersByTimeAsync(100);if(!done)throw Error('Fixture deadline exceeded');if(error)throw error;return value!;}
+it('preserves positive evidence across a forty-minute sequence without resurrecting withdrawals or departures',async()=>{
+ let cycle=0;const calls:string[]=[],measurements:unknown[]=[];
+ vi.stubGlobal('fetch',vi.fn(async(input:URL)=>{const u=new URL(input),endpoint=u.pathname.split('/').at(-1)!;calls.push(endpoint+':'+(u.searchParams.get('guestID')??''));
+  if(endpoint==='getGuest'){const id=u.searchParams.get('guestID');return [1,2,3].includes(cycle)||cycle===5&&id==='B'?Response.json({success:false},{status:503}):Response.json({success:true,data:{guestID:id,birthDate:id==='A'&&[0,4].includes(cycle)?'1990-11-03':null}});}
+  if(endpoint==='getReservation')return Response.json({success:true,data:{reservationID:'R',guests:[]}});
+  if(endpoint==='getReservations')return Response.json({success:true,data:u.searchParams.has('checkInFrom')||cycle>=7?[]:[{reservationID:'R',numberOfGuests:2,status:'checked_in',startDate:'2026-11-01',endDate:'2026-11-10',guests:['A','B'].map(guestID=>({guestID,guestFirstName:guestID,status:'checked_in'}))}]});throw Error('Unexpected fixture endpoint');
+ }));
+ const {withCloudbedsRequestBudget}=await import('@/server/cloudbeds-request'),{withLiveSourceRefresh}=await import('@/server/live-source-policy'),{getCloudbedsDobSnapshot,readCloudbedsDobSnapshot}=await import('@/server/cloudbeds-dob-snapshot'),{canonicalBirthdayProjection}=await import('@/server/overview-retained-guests');
+ let original:string|null=null;
+ for(cycle=0;cycle<=8;cycle++){vi.setSystemTime(start+cycle*300000);const begin=Date.now(),before=calls.length;
+  const saved=await settle(withLiveSourceRefresh(property,'CLOUDBEDS',()=>withCloudbedsRequestBudget(()=>getCloudbedsDobSnapshot({date,horizonEnd:'2026-11-09',fallbackGuests:[],expectedGuests:cycle>=7?0:2},false,{requireRefreshOutcome:true}))));
+  const a=assessBirthdaySource(canonicalBirthdayProjection(saved),date,Date.now());
+  if(cycle===0||cycle===4){expect(a.counts.today).toBe(1);original=a.asOf;}
+  else if([1,2,3].includes(cycle)){expect(a.phase).toBe(cycle===1?'LAST_CONFIRMED':'EXPIRED');expect(a.counts.today).toBeNull();expect(a.lastConfirmed?.today).toBe(1);expect(a.asOf).toBe(original);}
+  else if(cycle===5){expect(a.counts.today).toBeNull();expect(a.lastConfirmed).toBeNull();expect(saved.todayCheck?.birthdays).toEqual([]);}
+  else {expect(a.counts.today).toBe(0);expect(a.message).toContain('No confirmed birthdays today.');expect(saved.todayCheck?.birthdays).toEqual([]);}
+  const profiles=calls.slice(before).filter(c=>c.startsWith('getGuest:'));expect(profiles.length).toBe(new Set(profiles).size);const count=calls.length;expect(await readCloudbedsDobSnapshot(date)).toEqual(saved);await getCloudbedsDobSnapshot({date,horizonEnd:'2026-11-09',fallbackGuests:[],expectedGuests:cycle>=7?0:2});expect(calls).toHaveLength(count);
+  measurements.push({minute:cycle*5,elapsedMs:Date.now()-begin,requests:calls.length-before,phase:a.phase,currentCount:a.counts.today,lastConfirmed:a.lastConfirmed?.today??null,confirmation:a.asOf,refreshSucceeded:saved.refreshSucceeded});
+ }
+ if(process.env.COORDINATION_EVIDENCE_DIR)writeFileSync(join(process.env.COORDINATION_EVIDENCE_DIR,'forty-minute-birthday-sequence.json'),JSON.stringify({environment:'SYNTHETIC ONLY; no live calls',measurements},null,2));
+});
 it('revalidates new, corrected and explicitly removed DOBs across five-minute cycles without waiting for future enrichment or renewing failed evidence',async()=>{
  let cycle=0;const calls:string[]=[];
  vi.stubGlobal('fetch',vi.fn(async(input:URL)=>{

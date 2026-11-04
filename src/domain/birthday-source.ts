@@ -8,6 +8,12 @@ export type BirthdayEvidenceInput={date:string;birthdays?:Row[];upcomingBirthday
 export type BirthdayCounts={today:number|null;tomorrow:number|null;later:number|null;upcoming:number|null};
 export type BirthdayLastConfirmed=BirthdayCounts&{date:string;asOf:string};
 const unknown:BirthdayCounts={today:null,tomorrow:null,later:null,upcoming:null};
+type CheckedBirthdaySource={date?:string;dobSync?:{todayCheck?:TodayBirthdayEvidence}};
+/** A newer canonical attempt can withdraw a positive without renewing its confirmation. */
+export function hasNewerBirthdayCheck(current:CheckedBirthdaySource|null,incoming:CheckedBirthdaySource,now=Date.now()){
+ const next=incoming.dobSync?.todayCheck,prior=current?.dobSync?.todayCheck,at=Date.parse(next?.lastAttemptAt??''),before=Date.parse(prior?.lastAttemptAt??'');
+ return next?.date===incoming.date&&(!current?.date||current.date===incoming.date)&&Number.isFinite(at)&&at<=now&&(!Number.isFinite(before)||at>before);
+}
 export function birthdayCountsLabel(counts:BirthdayCounts){
  if((counts.today??0)>0)return `${counts.today} birthday${counts.today===1?'':'s'} today`;
  if((counts.tomorrow??0)>0)return `${counts.tomorrow} birthday${counts.tomorrow===1?'':'s'} tomorrow`;
@@ -26,9 +32,9 @@ export function assessBirthdaySource(source:BirthdayEvidenceInput|null,date:stri
   const rows=source.birthdays;
   if(rows.some(r=>!r||r.birthdayDate!==date||r.birthdayInDays!==0))return result('INCOMPLETE','Birthday check remains incomplete.',asOf);
   const count=new Set(rows.map(r=>JSON.stringify([r.reservationID,r.guestID??r.guestName]))).size;
-  const last=count&&asOf?{...unknown,today:count,date,asOf}:null;
+  const last=count&&asOf&&Number.isFinite(age)&&age>=0&&birthdayCalendarDate(asOf)===date?{...unknown,today:count,date,asOf}:null;
   if(Number.isFinite(age)&&age>=0&&(age>BIRTHDAY_CONFIRMATION_MS||birthdayCalendarDate(asOf!)!==date))return result('EXPIRED','Birthday confirmation expired; current birthday check required.',asOf,unknown,last);
-  if(check.status==='FAILED'||failed)return result('UNAVAILABLE','Birthday check failed; current counts are unknown.',asOf,unknown,last);
+  if(check.status==='FAILED'||failed)return result(last?'LAST_CONFIRMED':'UNAVAILABLE','Birthday check failed; current counts are unknown.'+(last?' Last confirmed birthdays retained with their original confirmation time.':'')+(check.partialCoverage?' Partial DOB coverage; additional birthdays may be unknown.':''),asOf,unknown,last);
   if(check.status!=='COMPLETE'||!Number.isFinite(age)||age<0)return result('INCOMPLETE','Birthday check remains incomplete; confirmed birthdays only. Partial DOB coverage; additional birthdays may be unknown.',asOf,Number.isFinite(age)&&age>=0&&count>0?{...unknown,today:count}:unknown,last);
   const horizonAge=now-Date.parse(source.dobSync.horizonConfirmedAt??''),q=source.dobSync.quality?.birthdays;
   const horizonFresh=horizonAge>=0&&horizonAge<=BIRTHDAY_CONFIRMATION_MS&&birthdayCalendarDate(source.dobSync.horizonConfirmedAt!)===date;

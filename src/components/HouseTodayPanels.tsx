@@ -36,7 +36,7 @@ export function TodayContextPanel({operatingDate,pms,pmsFailed,weather,weatherFa
  if(evidence||birthdayAssessment){
   const restricted=evidence?.birthdayEvidence?.state==='RESTRICTED';
   const counts=birthdayAssessment?.counts??{today:evidence?.birthdays??null,tomorrow:evidence?.birthdaysTomorrow??null,later:evidence?.laterBirthdays??null,upcoming:null};
-  const last=birthdayAssessment?.phase==='EXPIRED'?birthdayAssessment.lastConfirmed:evidence?.birthdayLastConfirmed;
+  const last=birthdayAssessment&&(birthdayAssessment.phase==='EXPIRED'||birthdayAssessment.phase==='LAST_CONFIRMED')?birthdayAssessment.lastConfirmed:evidence?.birthdayLastConfirmed;
   birthdayValue=restricted?'Restricted':last?'Last confirmed · '+birthdayCountsLabel(last):birthdayCountsLabel(counts);
   birthdayMeta=restricted?'Birthday information is restricted.':birthdayAssessment?.message||evidence?.birthdayEvidence?.detail||'Birthday source evidence unavailable';
   if(!restricted&&!last&&counts.today===null&&counts.tomorrow===null&&counts.later===null){

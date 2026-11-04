@@ -38,13 +38,18 @@ export function retainOverviewDisplay(previous:StaffOverview|null,incoming:Staff
  let result=condition?{...qualified,condition:condition.condition,priorities:condition.priorities}:qualified;
  const prior=previous?.context.data,current=incoming.context.data,evidence=current?.birthdayEvidence;
  if(incoming.context.state==='RESTRICTED'||evidence?.state==='RESTRICTED'||prior?.birthdayEvidence?.state==='RESTRICTED')return result;
+ // A completed canonical attempt already reconciles withdrawals/departures.
+ // Do not replace that result with a client-side pre-attempt birthday.
+ if(!failed&&current?.birthdayCheckAttemptAt&&current.birthdayDate===calendarDate&&valid(current.birthdayCheckAttemptAt,BIRTHDAY_CONFIRMATION_MS,now))return result;
  const priorDate=prior?.birthdayDate??previous?.calendarDate;
- const priorValid=priorDate===calendarDate&&prior?.birthdayActive===true&&(prior.birthdays??0)>0&&valid(prior.birthdayEvidence?.asOf,BIRTHDAY_CONFIRMATION_MS,now);
+ const priorPositive=(prior?.birthdays??prior?.birthdayLastConfirmed?.today??0)>0;
+ const priorValid=priorDate===calendarDate&&priorPositive&&valid(prior?.birthdayEvidence?.asOf,BIRTHDAY_CONFIRMATION_MS,now);
  const currentKnown=typeof current?.birthdays==='number'&&current.birthdays>=0&&valid(evidence?.asOf,BIRTHDAY_CONFIRMATION_MS,now)&&evidence?.state!=='UNAVAILABLE';
  const checkedOut=current?.birthdayHistory?.some(h=>h.reason==='CHECKED_OUT'||h.reason==='CANCELLED'||h.reason==='OUTSIDE_STAY');
  if(!priorValid||currentKnown&&(!failed||current?.birthdayActive!==true)||checkedOut&&!currentKnown)return result;
- const preserved:Partial<StaffContext>={birthdayDate:prior.birthdayDate,birthdays:prior.birthdays,birthdaysTomorrow:prior.birthdaysTomorrow,laterBirthdays:prior.laterBirthdays,birthdayNames:prior.birthdayNames,birthdayActive:prior.birthdayActive,birthdayHistory:prior.birthdayHistory,birthdayEvidence:{...prior.birthdayEvidence!,state:'LAST_CONFIRMED',detail:'Last confirmed birthday evidence; latest refresh unavailable. Original ten-minute expiry remains in force.'}};
+ const last=prior!.birthdayLastConfirmed??{date:priorDate!,asOf:prior!.birthdayEvidence!.asOf!,today:prior!.birthdays,tomorrow:prior!.birthdaysTomorrow??null,later:prior!.laterBirthdays??null,upcoming:null};
+ const preserved:Partial<StaffContext>={birthdayDate:prior!.birthdayDate,birthdays:null,birthdaysTomorrow:null,laterBirthdays:null,birthdayNames:undefined,birthdayLastConfirmed:last,birthdayLastConfirmedNames:prior!.birthdayNames??prior!.birthdayLastConfirmedNames,birthdayActive:false,birthdayHistory:prior!.birthdayHistory,birthdayEvidence:{...prior!.birthdayEvidence!,state:'LAST_CONFIRMED',detail:'Last confirmed birthday evidence; latest refresh unavailable. Current counts are unknown. Original ten-minute expiry remains in force.'+(/partial.*coverage/i.test(prior!.birthdayEvidence!.detail)?' Partial DOB coverage; additional birthdays may be unknown.':'')}};
  const data={turnovers:null,awaitingVerification:null,birthdays:null,...current,...preserved};
- result={...result,context:{...incoming.context,data},tomorrow:incoming.tomorrow?{...incoming.tomorrow,data:incoming.tomorrow.data?{...incoming.tomorrow.data,birthdays:prior.birthdaysTomorrow??null,birthdayNames:previous?.tomorrow?.data?.birthdayNames,birthdayEvidence:preserved.birthdayEvidence}:null}:incoming.tomorrow};
+ result={...result,context:{...incoming.context,data},tomorrow:incoming.tomorrow?{...incoming.tomorrow,data:incoming.tomorrow.data?{...incoming.tomorrow.data,birthdays:null,lastConfirmedBirthdays:last.tomorrow,birthdayNames:previous?.tomorrow?.data?.birthdayNames,birthdayEvidence:preserved.birthdayEvidence}:null}:incoming.tomorrow};
  return result;
 }

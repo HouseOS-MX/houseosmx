@@ -2,7 +2,7 @@ import {projectBirthdayPresence,latestBirthdayPresence,type BirthdayPresenceEvid
 import type {CloudbedsGuestIntelligence} from '@/server/cloudbeds-guest-intelligence';
 import type {BirthdayPartyContext} from '@/server/cloudbeds-travel-party';
 import type {GuestDataCoverage} from '@/server/guest-data-completeness-control';
-import {assessBirthdaySource,BIRTHDAY_CONFIRMATION_MS,type TodayBirthdayEvidence} from './birthday-source';
+import {assessBirthdaySource,hasNewerBirthdayCheck,BIRTHDAY_CONFIRMATION_MS,type TodayBirthdayEvidence} from './birthday-source';
 export const BIRTHDAY_FRESH_MS=BIRTHDAY_CONFIRMATION_MS;
 export type BirthdaySnapshot=Pick<CloudbedsGuestIntelligence,'ok'|'date'|'birthdays'|'upcomingBirthdays'|'birthdayHorizonDays'> & {
  guests?:CloudbedsGuestIntelligence['guests'];
@@ -20,12 +20,14 @@ export function birthdayView(snapshot:BirthdaySnapshot|null,date:string,now:numb
  if(snapshot.date!==date)return empty('UNAVAILABLE','Birthday source calendar date does not match. No other date is shown.');
  const evidence=assessBirthdaySource(snapshot,date,now,attempt==='FAILED');
  const eligible=evidence.counts.today!==null||evidence.counts.upcoming!==null;
- return{phase:evidence.phase,value:eligible?snapshot:null,lastConfirmed:evidence.phase==='EXPIRED'&&evidence.lastConfirmed?snapshot:null,confirmedAt:evidence.asOf,message:evidence.message+(error?' '+error:'')};
+ return{phase:evidence.phase,value:eligible?snapshot:null,lastConfirmed:(evidence.phase==='EXPIRED'||evidence.phase==='LAST_CONFIRMED')&&evidence.lastConfirmed?snapshot:null,confirmedAt:evidence.asOf,message:evidence.message+(error?' '+error:'')};
 }
 /** Never let a delayed retained read replace newer evidence from the same birthday calendar date. */
 export function newerBirthday(current:BirthdaySnapshot|null,incoming:BirthdaySnapshot,date:string){
  if(incoming.date!==date)return current;
  const a=Date.parse(current?.dobSync?.lastConfirmedAt??''),b=Date.parse(incoming.dobSync?.lastConfirmedAt??'');
- const chosen=current?.date===date&&Number.isFinite(a)&&(!Number.isFinite(b)||b<a||a===b&&!current.retained&&incoming.retained)?current:incoming;
+ const newerCheck=hasNewerBirthdayCheck(current,incoming);
+ const olderCheck=current&&hasNewerBirthdayCheck(incoming,current);
+ const chosen=olderCheck||!newerCheck&&current?.date===date&&Number.isFinite(a)&&(!Number.isFinite(b)||b<a||a===b&&!current.retained&&incoming.retained)?current!:incoming;
  return projectBirthdayPresence(chosen,latestBirthdayPresence(current?.birthdayPresence,incoming.birthdayPresence));
 }
