@@ -19,12 +19,12 @@ export const cloudbedsBudgetActive=()=>Boolean(budgets.getStore());
 /** Admission before optional work is queued. Leave room for every already queued
  * request's existing 12-second timeout plus durable completion. A rejected
  * admission is unobserved coverage, not a provider request or a provider error. */
-export function cloudbedsEnrichmentAllowed(priority:'CURRENT'|'SECONDARY'='CURRENT'){
+export function cloudbedsEnrichmentAllowed(priority:'CURRENT'|'SECONDARY'|'BIRTHDAY_HORIZON'='CURRENT'){
  const b=budgets.getStore();if(!b)return true;
  if(b.blocked==='AUTHENTICATION')throw new CloudbedsSourceError('CLOUDBEDS_AUTHENTICATION_FAILED','AUTHENTICATION','Cloudbeds credentials were rejected.');
  if(b.blocked==='COORDINATION_FAILED')throw deferred('COORDINATION_FAILED');
  if(b.closed||b.stop.signal.aborted)throw deferred('DEADLINE_EXCEEDED');
- const reserve=priority==='SECONDARY'?60_000:15_000;
+ const reserve=priority==='SECONDARY'?60_000:priority==='BIRTHDAY_HORIZON'?30_000:15_000;
  return b.attempts+b.pending.size<b.maxAttempts&&Math.max(Date.now(),b.nextStart,b.cooldown)+12_000*(b.pending.size+1)+reserve<b.deadline;
 }
 export function rejectCloudbedsBudgetAuthentication(){const b=budgets.getStore();if(b)b.blocked='AUTHENTICATION';}

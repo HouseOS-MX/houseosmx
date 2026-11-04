@@ -74,7 +74,7 @@ export function useFrontDeskBirthdays(date:string,enabled=true){
     const chosenCoverage=snapshot.guestDataCoverage?chooseDobCoverage(priorCoverage?.guestDataCoverage,snapshot.guestDataCoverage):undefined;
     const coverage:DobCoverageSnapshot={date,guestDataCoverage:chosenCoverage};
     const incomingView=birthdayView(incoming,date,Date.now(),retained?'PENDING':'SUCCESS');
-    if(!incomingView.value&&previous&&birthdayView(previous,date,Date.now(),'SUCCESS').value)return{scope,snapshot:previous,coverage,attempt:'FAILED',error:incomingView.message};
+    if(!incoming.dobSync?.todayCheck&&!incomingView.value&&previous&&birthdayView(previous,date,Date.now(),'SUCCESS').value)return{scope,snapshot:previous,coverage,attempt:'FAILED',error:incomingView.message};
     const chosen=newerBirthday(previous,incoming,date);
     const newer=Date.parse(incoming.dobSync?.lastConfirmedAt??'')>Date.parse(previous?.dobSync?.lastConfirmedAt??'');
     return{scope,snapshot:chosen,coverage,attempt:retained?(newer?'PENDING':p.attempt==='FAILED'?'FAILED':p.attempt==='SUCCESS'?'SUCCESS':'PENDING'):'SUCCESS',error:retained&&!newer?p.error:''};

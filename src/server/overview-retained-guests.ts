@@ -11,7 +11,10 @@ const propertyId=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 /** The same DOB authority and confirmation metadata back full and provider-free delivery. */
 export function canonicalBirthdayProjection(snapshot:CloudbedsDobSnapshot,membership?:{data:CloudbedsTodaySnapshot;sync:{syncedAt:string}}|null){
  const birthdayPresence:BirthdayPresenceEvidence|undefined=membership?.data.property?.id===propertyId&&membership.data.date===snapshot.date?birthdayPresenceEvidence(membership.data,membership.sync.syncedAt):undefined;
- return projectBirthdayPresence({date:snapshot.date,birthdayPresence,birthdays:Array.isArray(snapshot.birthdays.upcomingBirthdays)?snapshot.birthdays.upcomingBirthdays.filter(g=>g?.birthdayToday):[],upcomingBirthdays:snapshot.birthdays.upcomingBirthdays,birthdayHorizonDays:BIRTHDAY_HORIZON_DAYS,birthdayHorizonEnd:snapshot.horizonEnd,dobSync:{status:snapshot.status,lastAttemptAt:snapshot.lastAttemptAt,lastConfirmedAt:snapshot.birthdays.quality?snapshot.birthdays.confirmedAt:null,refreshMs:600000,message:snapshot.message,quality:{roster:snapshot.roster.quality,birthdays:snapshot.birthdays.quality}}});
+ const check=snapshot.todayCheck;
+ const today=check?.date===snapshot.date?check.birthdays:undefined;
+ const upcoming=today?[...today,...snapshot.birthdays.upcomingBirthdays.filter(g=>g.birthdayInDays!==0)]:snapshot.birthdays.upcomingBirthdays;
+ return projectBirthdayPresence({date:snapshot.date,birthdayPresence,birthdays:today??(Array.isArray(upcoming)?upcoming.filter(g=>g?.birthdayToday):[]),upcomingBirthdays:upcoming,birthdayHorizonDays:BIRTHDAY_HORIZON_DAYS,birthdayHorizonEnd:snapshot.horizonEnd,dobSync:{status:snapshot.status,lastAttemptAt:snapshot.lastAttemptAt,lastConfirmedAt:check?check.confirmedAt:snapshot.birthdays.quality?snapshot.birthdays.confirmedAt:null,...(check?{todayCheck:{date:check.date,lastAttemptAt:check.lastAttemptAt,confirmedAt:check.confirmedAt,status:check.status,partialCoverage:check.partialCoverage},horizonConfirmedAt:snapshot.birthdays.confirmedAt}:{}),refreshMs:600000,message:snapshot.message,quality:{roster:snapshot.roster.quality,birthdays:snapshot.birthdays.quality}}});
 }
 /** Independent projections of existing canonical documents; no provider calls or writes. */
 export async function readOverviewRetainedGuests(){

@@ -1,6 +1,7 @@
 import {projectBirthdayPresence,latestBirthdayPresence,type BirthdayPresenceEvidence} from '@/domain/birthday-presence';
 import {ClientSecurityChangedError,SourceAuthorizationError,getClientSecuritySnapshot,isClientSecurityCurrent,rejectCurrentAuthorization,subscribeClientSecurity} from "./client-security-context";
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
+import {hasNewerBirthdayCheck,type TodayBirthdayEvidence} from '@/domain/birthday-source';
 export const OVERVIEW_DOB_REFRESH_MS=10*60*1000;
 export const OVERVIEW_DOB_POPULATION_REFRESH_MS=60*1000;
 /** Schedule from the canonical attempt, not from the eventual response arrival. */
@@ -10,10 +11,10 @@ export function nextBirthdayRefreshDelay(value:{dobSync?:{lastAttemptAt?:string|
 }
 
 /** Keep birthday confirmation ordering independent of country and population updates. */
-export function chooseBirthdayProjection<T extends {date?:string;retained?:boolean;birthdays?:unknown[];upcomingBirthdays?:unknown[];dobSync?:{lastConfirmedAt?:string|null};birthdayPresence?:BirthdayPresenceEvidence;birthdayHistory?:unknown[]}>(current:T|null,incoming:T):T{
+export function chooseBirthdayProjection<T extends {date?:string;retained?:boolean;birthdays?:unknown[];upcomingBirthdays?:unknown[];dobSync?:{lastConfirmedAt?:string|null;todayCheck?:TodayBirthdayEvidence};birthdayPresence?:BirthdayPresenceEvidence;birthdayHistory?:unknown[]}>(current:T|null,incoming:T):T{
  if(!current||incoming.date&&current.date!==incoming.date)return incoming;
  const prior=Date.parse(current.dobSync?.lastConfirmedAt??''),next=Date.parse(incoming.dobSync?.lastConfirmedAt??'');
- if(Number.isFinite(prior)&&(!Number.isFinite(next)||next<prior||next===prior&&!current.retained&&incoming.retained))return projectBirthdayPresence({...incoming,date:current.date,birthdays:current.birthdays,upcomingBirthdays:current.upcomingBirthdays,birthdayHistory:current.birthdayHistory,dobSync:current.dobSync} as never,latestBirthdayPresence(current.birthdayPresence,incoming.birthdayPresence)) as T;
+ if(hasNewerBirthdayCheck(incoming,current)||!hasNewerBirthdayCheck(current,incoming)&&Number.isFinite(prior)&&(!Number.isFinite(next)||next<prior||next===prior&&!current.retained&&incoming.retained))return projectBirthdayPresence({...incoming,date:current.date,birthdays:current.birthdays,upcomingBirthdays:current.upcomingBirthdays,birthdayHistory:current.birthdayHistory,dobSync:current.dobSync} as never,latestBirthdayPresence(current.birthdayPresence,incoming.birthdayPresence)) as T;
  return projectBirthdayPresence(incoming as never,latestBirthdayPresence(current?.birthdayPresence,incoming.birthdayPresence)) as T;
 }
 
