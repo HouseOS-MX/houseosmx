@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "fix/d-daily-brief-returning-names-01": false,
+      "fix/c-guest-moments-current-retained-01": false,
       "fix/d-reservation-bulk-guests-01": false,
       "fix/c-overview-dob-authority-01": false,
       "feat/c-staff-overview-parity-01": false,
@@ -78,7 +79,8 @@
       "fix/d-membership-status-precedence-01": false,
       "fix/a-october-event-plan-links-01": false,
       "fix/a-daily-brief-popup-01": false,
-      "fix/c-beer-pong-recurring-save-413-01": false
+      "fix/c-beer-pong-recurring-save-413-01": false,
+      "fix/a-staff-signal-summaries-01": false
     }
   },
   "crons": [

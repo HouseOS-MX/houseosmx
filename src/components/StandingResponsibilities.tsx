@@ -4,14 +4,15 @@ import {hasPermission} from '@/config/access/permissions';
 import {standingResponsibilities,type StandingResponsibilityKey} from '@/domain/staff-identity';
 import {useAccessSession} from './AccessGate';
 import {StaffIdentity} from './StaffIdentity';
+import {staffOverviewAccess} from '@/domain/staff-overview';
 import styles from './StaffIdentity.module.css';
 type Row={key:StandingResponsibilityKey;title:string;label:string;personId:string|null;hasPhoto:boolean;unavailable?:boolean};
 type Snapshot={revision:number;responsibilities:Row[];people?:Array<{id:string;name:string;primaryFunction:string}>};
 const initial=():Row[]=>standingResponsibilities.map(row=>({...row,label:row.legacyLabel,personId:null,hasPhoto:false}));
-export function StandingResponsibilities({className}:{className?:string}){
+export function StandingResponsibilities({className,surface='house'}:{className?:string;surface?:'house'|'staff'}){
  const {user,profile,verification}=useAccessSession(),[snapshot,setSnapshot]=useState<Snapshot|null>(null),[editing,setEditing]=useState<StandingResponsibilityKey|null>(null),[selected,setSelected]=useState(''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),lock=useRef(false);
- const canManage=Boolean(profile&&hasPermission(profile,'USER_EDIT')&&hasPermission(profile,'RESPONSIBLE_PERSON_SET')),canRead=Boolean(profile&&hasPermission(profile,'HOUSE_COVERAGE_VIEW'))&&verification==='AUTHENTICATED',scope=`${user?.id}:${JSON.stringify(profile)}:${verification}`;
- const load=async(manage=false)=>{const response=await fetch(`/api/staff-responsibilities${manage?'?manage=1':''}`,{cache:'no-store'}),data=await response.json();if(!response.ok)throw Error(data.error||'Standing identities are unavailable.');return data as Snapshot;};
+ const canManage=Boolean(profile&&hasPermission(profile,'USER_EDIT')&&hasPermission(profile,'RESPONSIBLE_PERSON_SET')),canRead=staffOverviewAccess(profile,surface).coverage&&verification==='AUTHENTICATED',scope=`${user?.id}:${JSON.stringify(profile)}:${verification}:${surface}`;
+ const load=async(manage=false)=>{const query=new URLSearchParams({...manage?{manage:'1'}:{},...surface==='staff'?{surface:'staff'}:{}}),response=await fetch(`/api/staff-responsibilities${query.size?'?'+query:''}`,{cache:'no-store'}),data=await response.json();if(!response.ok)throw Error(data.error||'Standing identities are unavailable.');return data as Snapshot;};
  useEffect(()=>{let active=true;setSnapshot(null);setEditing(null);setError('');setNotice('');if(canRead)void load().then(data=>{if(active)setSnapshot(data)}).catch(()=>{if(active)setError('Standing identities are unavailable. Original labels are retained without photos.');});return()=>{active=false;};},[scope,canRead]);
  const open=async(row:Row)=>{setError('');try{const fresh=await load(true);setSnapshot(fresh);setSelected(fresh.responsibilities.find(r=>r.key===row.key)?.personId||'');setConfirmed(false);setEditing(row.key);}catch(e){setError(e instanceof Error?e.message:'Identity choices unavailable.');}};
  const save=async()=>{

@@ -18,8 +18,8 @@ function AuthorizedLink({href,children,className}:{href:string;children:ReactNod
 function SourceState({section}:{section:StaffOverview['condition']|StaffOverview['priorities']|undefined}){if(!section)return <p className={layout.source}>Reading authorized operational sources…</p>;return <p className={layout.source} data-source-state={section.state}>{label(section.state)} · {section.source}{section.asOf?` · confirmed ${section.asOf}`:''}{section.state==='UNAVAILABLE'?' · Complete source evidence is unavailable.':''}</p>}
 export type HouseConditionSnapshot={condition:StaffOverview['condition'];priorities:StaffOverview['priorities'];verificationDetail?:string};
 /** Shared, read-free presentation. Financial reads and source ownership stay with callers. */
-export function HouseConditionCard({condition:conditionSection,priorities,verificationDetail,heroFinancial,experienceAllowed=false,showUnconfirmedInstrument=false}:{condition?:StaffOverview['condition'];priorities?:StaffOverview['priorities'];verificationDetail?:string;heroFinancial?:ReactNode;experienceAllowed?:boolean;showUnconfirmedInstrument?:boolean}){
- const {profile}=useAccessSession(),access=staffOverviewAccess(profile),visible=(section:StaffOverview['condition']|undefined)=>section?.state!=='RESTRICTED';
+export function HouseConditionCard({condition:conditionSection,priorities,verificationDetail,heroFinancial,experienceAllowed=false,showUnconfirmedInstrument=false,surface='house'}:{condition?:StaffOverview['condition'];priorities?:StaffOverview['priorities'];verificationDetail?:string;heroFinancial?:ReactNode;experienceAllowed?:boolean;showUnconfirmedInstrument?:boolean;surface?:'house'|'staff'}){
+ const {profile}=useAccessSession(),access=staffOverviewAccess(profile,surface),visible=(section:StaffOverview['condition']|undefined)=>section?.state!=='RESTRICTED';
  const condition=conditionSection?.data,summary=priorities?.data,controls=condition?.controls;
  // Overall coverage and established control warnings are independent. Readers retain the original expiry.
  const age=Date.now()-Date.parse(conditionSection?.asOf||'');

@@ -6,14 +6,14 @@ import {photoVersion,STAFF_PHOTO_MAX_BYTES,type StaffIdentitySurface} from '@/do
 export const runtime='nodejs';export const dynamic='force-dynamic';
 type Context={params:Promise<{personId:string}>};
 export async function GET(request:Request,{params}:Context){try{
- const access=await staffAccess(),doc=await staffTools(),person=staffPerson(doc.state,(await params).personId),url=new URL(request.url),surface=url.searchParams.get('surface') as StaffIdentitySurface;
+ const access=await staffAccess(),doc=await staffTools(true),person=staffPerson(doc.state,(await params).personId),url=new URL(request.url),surface=url.searchParams.get('surface') as StaffIdentitySurface;
  if(!canReadStaffPhoto(doc.state,access.profile,access.user,person,surface,url.searchParams.get('context')||undefined))throw new StaffIdentityError('Staff photo is outside this authorized identity surface.',403);
  const version=photoVersion(person.photo);
  if(url.searchParams.get('metadata')==='1')return Response.json({revision:doc.revision,hasPhoto:Boolean(version),cleanupPending:doc.state.staffPhotoJobs?.some(row=>row.personId===person.id)||false},{headers:privatePhotoHeaders});
  if(!version)throw new StaffIdentityError('No staff photo.',404);
  const bytes=await readStaffPhoto(STAFF_PROPERTY_ID,person.id,version);
  // Revalidate after the Storage read: removal/revocation cannot return a stale private image.
- const latestAccess=await staffAccess(),latest=await staffTools(),current=staffPerson(latest.state,person.id);
+ const latestAccess=await staffAccess(),latest=await staffTools(true),current=staffPerson(latest.state,person.id);
  if(latestAccess.user.id!==access.user.id||current.photo!==person.photo||!canReadStaffPhoto(latest.state,latestAccess.profile,latestAccess.user,current,surface,url.searchParams.get('context')||undefined))throw new StaffIdentityError('Photo access changed. Refresh.',403);
  return new Response(Buffer.from(bytes),{headers:{...privatePhotoHeaders,'content-type':'image/webp','content-disposition':'inline'}});
  }catch(error){return staffError(error);}}
