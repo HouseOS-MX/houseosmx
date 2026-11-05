@@ -103,7 +103,7 @@ export async function readStaffGuestSignals(canReadDetails=false){
   const propertyFilter=`property_id=eq.${encodeURIComponent(pid)}`;
   const [signals,standards]=await Promise.all([
     request<StaffSignalRow[]>(`houseos_signals?select=id,signal_key,detected_at,domain,title,severity,status,standard_id,responsibleFunction:metrics_json->manual->>responsibleFunction&${propertyFilter}&domain=eq.GUEST_EXPERIENCE&status=in.(WATCHING,ACTIVE)&order=detected_at.desc`),
-    request<StaffSignalStandard[]>(`houseos_standards?select=id,standard_key,domain,status,owner_function&${propertyFilter}&domain=eq.GUEST_EXPERIENCE&status=eq.ACTIVE`),
+    request<StaffSignalStandard[]>(`houseos_standards?select=id,standard_key,domain,title,status,owner_function&${propertyFilter}&domain=eq.GUEST_EXPERIENCE&status=eq.ACTIVE`),
   ]);
   return projectStaffGuestSignals(signals,standards,canReadDetails);
 }
