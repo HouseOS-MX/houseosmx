@@ -5,9 +5,9 @@ import {canonicalStaffPerson,photoVersion,standingLink,standingResponsibilities,
 import {STAFF_PROPERTY_ID,StaffIdentityError,privatePhotoHeaders,recheckStaffAccess,requireStaffEditor,staffAccess,staffError,staffPerson,staffTools} from '@/server/staff-identity-access';
 export const runtime='nodejs';export const dynamic='force-dynamic';
 export async function GET(request:Request){try{
- const access=await staffAccess(),manage=new URL(request.url).searchParams.get('manage')==='1';
- if(manage)requireStaffEditor(access.profile,true);else if(!hasPermission(access.profile,'HOUSE_COVERAGE_VIEW'))throw new StaffIdentityError('HOUSE_COVERAGE_VIEW is required.',403);
- const doc=await staffTools(),canManage=hasPermission(access.profile,'USER_EDIT')&&hasPermission(access.profile,'RESPONSIBLE_PERSON_SET');
+ const access=await staffAccess(),url=new URL(request.url),manage=url.searchParams.get('manage')==='1',staffView=url.searchParams.get('surface')==='staff'&&hasPermission(access.profile,'STAFF_OVERVIEW_VIEW');
+ if(manage)requireStaffEditor(access.profile,true);else if(!staffView&&!hasPermission(access.profile,'HOUSE_COVERAGE_VIEW'))throw new StaffIdentityError('Overview coverage viewing is required.',403);
+ const doc=await staffTools(staffView),canManage=hasPermission(access.profile,'USER_EDIT')&&hasPermission(access.profile,'RESPONSIBLE_PERSON_SET');
  const responsibilities=standingResponsibilities.map(definition=>{
   const link=standingLink(doc.state.standingResponsibilityLinks,STAFF_PROPERTY_ID,definition.key),person=link?.personId?canonicalStaffPerson(doc.state.people,link.personId):null;
   return {...definition,label:person?.name||link?.displayLabel||definition.legacyLabel,personId:person?.id||null,hasPhoto:Boolean(person&&photoVersion(person.photo)),unavailable:Boolean(link?.personId&&!person)};

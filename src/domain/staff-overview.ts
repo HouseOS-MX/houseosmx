@@ -42,14 +42,16 @@ export type StaffOverview={
  experience:StaffSection<{reputation:Pick<GuestReputationPulse,'hostelworld'|'reviewCountChange'>|null;signals:GuestSignalsPulse['signals']|null}>;
  priorities:StaffSection<OverviewRequirementSummary>;
 };
-/** Page admission never implies a card's existing source capability. */
-export function staffOverviewAccess(profile:AccessProfile|null){
+/** Staff admission grants operational viewing only; House capabilities and all actions stay separate. */
+export function staffOverviewAccess(profile:AccessProfile|null,surface:'house'|'staff'='house'){
  const any=(...permissions:Permission[])=>Boolean(profile&&hasPropertyAccess(profile,STAFF_OVERVIEW_PROPERTY)&&permissions.some(p=>hasPermission(profile,p)));
- return {page:any('STAFF_OVERVIEW_VIEW'),condition:any('HOUSE_STATE_VIEW'),weather:any('TODAY_CONTEXT_VIEW'),
-  pms:any('HOUSE_OVERVIEW_VIEW','FRONT_DESK_VIEW','LIVING_HOUSE_VIEW','HOUSEKEEPING_VIEW'),
-  picture:any('HOUSE_OVERVIEW_VIEW'),turnover:any('TURNOVER_VIEW','HOUSEKEEPING_VIEW'),
-  programming:any('EVENTS_VIEW','TOOLS_CALENDAR'),coverage:any('HOUSE_COVERAGE_VIEW'),
-  schedule:any('TOOLS','TOOLS_SCHEDULE','SCHEDULE_PROPERTY_VIEW','SCHEDULE_DEPARTMENT_VIEW','SCHEDULE_OWN_VIEW'),
-  countries:any('GUEST_VIEW'),birthdays:any('GUEST_VIEW')&&any('GUEST_MOMENTS_VIEW'),map:any('HOUSE_MAP_VIEW'),
-  experience:any('HOUSE_OVERVIEW_VIEW'),priorities:any('OPERATIONS_VIEW')};
+ const operational=surface==='staff'&&any('STAFF_OVERVIEW_VIEW');
+ const view=(...permissions:Permission[])=>operational||any(...permissions);
+ return {page:any('STAFF_OVERVIEW_VIEW'),condition:view('HOUSE_STATE_VIEW'),weather:view('TODAY_CONTEXT_VIEW'),
+  pms:view('HOUSE_OVERVIEW_VIEW','FRONT_DESK_VIEW','LIVING_HOUSE_VIEW','HOUSEKEEPING_VIEW'),
+  picture:view('HOUSE_OVERVIEW_VIEW'),turnover:view('TURNOVER_VIEW','HOUSEKEEPING_VIEW'),
+  programming:view('EVENTS_VIEW','TOOLS_CALENDAR'),coverage:view('HOUSE_COVERAGE_VIEW'),
+  schedule:view('TOOLS','TOOLS_SCHEDULE','SCHEDULE_PROPERTY_VIEW','SCHEDULE_DEPARTMENT_VIEW','SCHEDULE_OWN_VIEW'),
+  countries:view('GUEST_VIEW'),birthdays:operational||any('GUEST_VIEW')&&any('GUEST_MOMENTS_VIEW'),map:view('HOUSE_MAP_VIEW'),
+  experience:view('HOUSE_OVERVIEW_VIEW'),priorities:view('OPERATIONS_VIEW')};
 }

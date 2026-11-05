@@ -172,6 +172,14 @@ export async function getSharedDocumentMetadata(scope:string):Promise<SharedDocu
  const rows=await remoteRequest<RemoteDocumentMetadataRow[]>(`houseos_shared_documents?select=scope,revision,updated_at,updated_by&scope=eq.${encodeURIComponent(scope)}&limit=1`),row=rows[0];
  return row?{scope:row.scope,revision:Number(row.revision),updatedAt:row.updated_at,updatedBy:row.updated_by}:null;
 }
+/** Read-only field projection. Partial documents must never enter a save or rollover path. */
+export async function readSharedDocumentFields(scope:string,fields:readonly string[]):Promise<SharedDocument|null>{
+ if(!fields.length||fields.some(field=>!/^\w+(?:\.\w+)*$/.test(field)))throw new Error('Invalid document projection.');
+ if(!remoteConfig())return sqlite.readSharedDocumentFields(scope,fields);
+ const select=['scope','revision','updated_at','updated_by',...fields.map((field,index)=>`field${index}:state_json->${field.split('.').join('->')}`)].join(',');
+ const row=(await remoteRequest<Array<Record<string,unknown>>>(`houseos_shared_documents?select=${encodeURIComponent(select)}&scope=eq.${encodeURIComponent(scope)}&limit=1`))[0];
+ return row?{scope,revision:Number(row.revision),updatedAt:String(row.updated_at),updatedBy:String(row.updated_by),state:Object.fromEntries(fields.map((field,index)=>[field,row[`field${index}`]??null]))}:null;
+}
 export async function getSharedDocumentsRaw(scopes:string[]):Promise<Map<string,SharedDocument>>{const unique=[...new Set(scopes.filter(Boolean))];if(!unique.length)return new Map();if(unique.length>80)throw new Error("Managed shared-document batch exceeds the 80-scope safety bound.");if(!remoteConfig()){const rows=await Promise.all(unique.map(scope=>getSharedDocumentRaw(scope)));return new Map(rows.filter((row):row is SharedDocument=>Boolean(row)).map(row=>[row.scope,row]));}if(unique.includes("house")){const [house,rest]=await Promise.all([getSharedDocumentRaw("house"),getSharedDocumentsRaw(unique.filter(scope=>scope!=="house"))]);if(house)rest.set("house",house);return rest;}const encoded=unique.map(scope=>`\"${scope.replaceAll("\"","\\\"")}\"`).join(","),rows=await remoteRequest<RemoteDocumentRow[]>(`houseos_shared_documents?select=*&scope=in.(${encodeURIComponent(encoded)})`);return new Map(rows.map(row=>[row.scope,projectSharedDocument(row.scope,{scope:row.scope,revision:Number(row.revision),state:row.state_json,updatedAt:row.updated_at,updatedBy:row.updated_by})!]))}
 /** House reads must not expose a previous operating day while rollover is pending. */
 export async function getSharedDocument(scope:string):Promise<SharedDocument|null>{

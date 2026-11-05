@@ -1,5 +1,5 @@
 import {cookies} from 'next/headers';
-import {sessionUser,getSharedDocumentRaw} from '@/server/house-store';
+import {sessionUser,getSharedDocumentRaw,readSharedDocumentFields} from '@/server/house-store';
 import {resolvedAccessProfileForUser} from '@/server/access-control';
 import {hasPermission,hasPropertyAccess,type AccessProfile} from '@/config/access/permissions';
 import {projectToolsState,scheduleReadPermissions} from '@/server/scoped-tools-access';
@@ -31,7 +31,7 @@ export function requireStaffPhotoOwner(access:Awaited<ReturnType<typeof staffAcc
 export async function recheckStaffPhotoOwner(access:Awaited<ReturnType<typeof staffAccess>>){
  const current=await recheckStaffAccess(access);requireStaffPhotoOwner(current);return current;
 }
-export async function staffTools(){const doc=await getSharedDocumentRaw('tools');if(!doc||!doc.state||typeof doc.state!=='object')throw new StaffIdentityError('Canonical People source is unavailable.',503);return {...doc,state:doc.state as ToolsState};}
+export async function staffTools(operationalOnly=false){const doc=operationalOnly?await readSharedDocumentFields('tools',['people','standingResponsibilityLinks','scheduleAssignments','scheduleTemplateWeeks','scheduleResponsibilityDefinitions','schedulePublications','staffPhotoJobs']):await getSharedDocumentRaw('tools');if(!doc||!doc.state||typeof doc.state!=='object')throw new StaffIdentityError('Canonical People source is unavailable.',503);return {...doc,state:doc.state as ToolsState};}
 export function staffPerson(state:ToolsState,id:string){const person=canonicalStaffPerson(state.people||[],id);if(!person)throw new StaffIdentityError('Active canonical Person not found.',404);return person;}
 export function canReadStaffPhoto(state:ToolsState,profile:AccessProfile,actor:{id:string;userCode?:string},person:RosterPerson,surface:StaffIdentitySurface,context?:string){
  if(!hasPropertyAccess(profile,STAFF_PROPERTY_ID))return false;
@@ -41,7 +41,7 @@ export function canReadStaffPhoto(state:ToolsState,profile:AccessProfile,actor:{
   const projection=projectToolsState(state,profile,actor) as Partial<ToolsState>;
   return Boolean(projection.people?.some(p=>p.id===person.id));
  }
- if(surface==='COVERAGE'&&hasPermission(profile,'HOUSE_COVERAGE_VIEW')){
+ if(surface==='COVERAGE'&&(hasPermission(profile,'HOUSE_COVERAGE_VIEW')||hasPermission(profile,'STAFF_OVERVIEW_VIEW'))){
   const standing=standingResponsibilities.find(row=>row.key===context);
   if(standing)return standingLink(state.standingResponsibilityLinks,STAFF_PROPERTY_ID,standing.key)?.personId===person.id;
   const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
