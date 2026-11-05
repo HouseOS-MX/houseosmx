@@ -1,0 +1,63 @@
+import React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import type {GuestMomentState} from '@/domain/guest-moments';
+const model=vi.hoisted(()=>({authorized:true,property:true,path:'/app',date:'2026-11-04',phase:'CURRENT',data:null as any,current:null as any,state:{} as GuestMomentState}));
+vi.mock('react-dom',()=>({createPortal:(children:unknown)=>children}));
+vi.mock('next/navigation',()=>({usePathname:()=>model.path}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'SYNTHETIC-OWNER',role:'Owner'},profile:{id:'SYNTHETIC',permissions:model.authorized?'ALL':[],properties:model.property?'ALL':['OTHER-PROPERTY']},verification:'AUTHENTICATED'})}));
+vi.mock('@/lib/use-front-desk-birthdays',()=>({useBirthdayCalendarDate:()=>model.date}));
+vi.mock('@/lib/use-guest-moment-source',()=>({useGuestMomentSource:()=>({data:model.data,current:model.current,phase:model.phase,message:model.phase==='CURRENT'?'Confirmed birthday evidence':'Last confirmed; current source unavailable',confirmedAt:'2026-11-04T18:00:00Z'})}));
+const refresh=vi.fn(async()=>model.state);
+vi.mock('@/lib/use-guest-moments',()=>({useGuestMoments:()=>({state:model.state,refresh,sync:{status:'SYNCED'}})}));
+import {GuestMomentsBridge} from '@/components/GuestMomentsBridge';
+const guest=(id='CURRENT',birthdayDate='2026-11-04',birthdayInDays=0)=>({reservationID:'SYN-R-'+id,guestID:'SYN-G-'+id,guestName:'Synthetic '+id,birthdayDate,birthdayInDays,checkIn:'2026-11-01',checkOut:'2026-11-08',status:'checked_in'});
+function record(id:string,day:string,completion=false){const g=guest(id,day);return {...g,key:g.reservationID+':'+g.guestID,kind:'BIRTHDAY',operatingDate:'2026-11-01',createdAt:'2026-11-01T18:00:00Z',status:completion?'COMPLETED':'OBSERVING',personalizationRetention:'ALLOWED',observations:[{id:'SYN-O-'+id,sourceFunction:'Front Desk',actor:'Synthetic Reception',createdAt:'2026-11-01T18:00:00Z',actualContext:'UNCLEAR',socialContext:'UNCLEAR',note:'Synthetic saved context '+id}],...(completion?{completion:{disposition:'COMPLETED',completedAt:'2026-11-01T18:00:00Z',completedBy:'Synthetic Reception'}}:{})} as GuestMomentState[string]}
+let tree:ReactTestRenderer|undefined;
+beforeEach(()=>{
+ vi.useFakeTimers();vi.setSystemTime(Date.parse('2026-11-04T18:01:00Z'));vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+ model.authorized=true;model.property=true;model.path='/app';model.date='2026-11-04';model.phase='CURRENT';model.data={date:model.date,upcomingBirthdays:[guest()]};model.current=model.data;
+ model.state=Object.fromEntries([record('CURRENT',model.date),record('OLD','2026-10-29'),record('DONE','2026-10-28',true)].map(r=>[r.key,r]));
+ let node:any=null;const heading={textContent:'upcoming birthdays',closest:()=>anchor};const anchor:any={closest:()=>anchor,insertAdjacentElement:(_p:string,n:any)=>{n.nextElementSibling=anchor},querySelector:()=>anchor};
+ vi.stubGlobal('document',{body:{},querySelector:(s:string)=>s==='[data-guest-moments-host]'?node:s==='.bar-page'?model.path==='/operations/bar'?anchor:null:s.startsWith('.fd-')?anchor:null,querySelectorAll:()=>[heading],createElement:()=>node={dataset:{},remove:()=>{node=null}}});
+ vi.stubGlobal('window',{confirm:()=>true});vi.stubGlobal('MutationObserver',class{observe(){}disconnect(){}});vi.stubGlobal('requestAnimationFrame',(cb:()=>void)=>setTimeout(cb,0));vi.stubGlobal('cancelAnimationFrame',clearTimeout);
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:true})));refresh.mockClear();
+});
+afterEach(async()=>{if(tree)await act(async()=>tree!.unmount());tree=undefined;vi.useRealTimers();vi.unstubAllGlobals()});
+async function mount(){await act(async()=>{tree=create(<GuestMomentsBridge/>)});await act(async()=>{await vi.advanceTimersByTimeAsync(10)})}
+const text=(v:unknown)=>JSON.stringify(v);
+it('excludes an unfinished old saved record from ACTIVE but keeps it and its context accessible in history',async()=>{
+ await mount();const html=text(tree!.toJSON());expect(html).toContain('1 ACTIVE');
+ const active=tree!.root.findByProps({'data-guest-moments-current':true}),history=tree!.root.findByProps({'data-guest-moments-history':true});
+ expect(active.findAllByType('b').map(b=>b.children.join('')).join(' ')).not.toContain('Synthetic OLD');expect(history.findAllByType('b').map(b=>b.children.join('')).join(' ')).toContain('Synthetic OLD');
+ expect(html).toContain('Retained / history');expect(html).toContain('Synthetic saved context OLD');
+ const before=JSON.stringify(model.state);const summary=history.findAllByType('summary').find(s=>typeof s.props.onClick==='function')!;await act(async()=>summary.props.onClick({preventDefault(){}}));expect(history.props.open).toBe(true);
+ expect(JSON.stringify(model.state)).toBe(before);expect(fetch).not.toHaveBeenCalled();
+});
+it.each(['LAST_CONFIRMED','EXPIRED'])('preserves %s positive display and history without enabling work',async phase=>{
+ model.phase=phase;model.current=null;await mount();expect(text(tree!.toJSON())).toContain('1 ACTIVE');expect(text(tree!.toJSON())).toContain(phase);
+ expect(tree!.root.findAllByType('fieldset').every(f=>f.props.disabled)).toBe(true);
+ expect(tree!.root.findAllByType('button').filter(b=>b.children.join('')==='Do not retain personalization').length).toBeGreaterThan(0);expect(fetch).not.toHaveBeenCalled();
+});
+it('uses UNKNOWN when source delivery fails, while preserving all saved history and privacy controls',async()=>{
+ model.data=null;model.current=null;model.phase='UNAVAILABLE';await mount();expect(text(tree!.toJSON())).toContain('UNKNOWN');
+ expect(tree!.root.findByProps({'data-guest-moments-current':true}).findAllByType('article')).toHaveLength(0);
+ expect(tree!.root.findByProps({'data-guest-moments-history':true}).findAllByType('article')).toHaveLength(3);
+ expect(tree!.root.findAllByType('button').filter(b=>b.children.join('')==='Do not retain personalization').every(b=>!b.props.disabled)).toBe(true);expect(fetch).not.toHaveBeenCalled();
+});
+it('moves a record to retained history on a newer authoritative membership exclusion without writing a disposition',async()=>{
+ await mount();const before=JSON.stringify(model.state);model.data={...model.data,upcomingBirthdays:[]};model.current=model.data;
+ await act(async()=>tree!.update(<GuestMomentsBridge/>));expect(text(tree!.toJSON())).toContain('0 ACTIVE');
+ expect(tree!.root.findByProps({'data-guest-moments-history':true}).findAllByType('article')).toHaveLength(3);expect(JSON.stringify(model.state)).toBe(before);expect(fetch).not.toHaveBeenCalled();
+});
+it('keeps withdrawn personalization out of retained context',async()=>{
+ const r=Object.values(model.state).find(r=>r.guestName==='Synthetic OLD')!;r.personalizationRetention='DO_NOT_RETAIN';await mount();
+ expect(text(tree!.toJSON())).not.toContain('Synthetic saved context OLD');expect(text(tree!.toJSON())).toContain('Personalization retention disabled');expect(fetch).not.toHaveBeenCalled();
+});
+it('keeps historical saved records accessible in Bar without adding them to its narrower active list',async()=>{
+ model.path='/operations/bar';await mount();expect(text(tree!.toJSON())).toContain('1 ACTIVE');expect(tree!.root.findByProps({'data-guest-moments-history':true}).findAllByType('article')).toHaveLength(2);
+ expect(tree!.root.findAllByType('button').some(b=>b.children.join('')==='Do not retain personalization')).toBe(false);
+});
+it.each(['permission','property'])('does not render saved history across denied %s access',async boundary=>{
+ model.authorized=boundary!=='permission';model.property=boundary!=='property';await mount();expect(tree!.toJSON()).toBeNull();expect(fetch).not.toHaveBeenCalled();
+});
