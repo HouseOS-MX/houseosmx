@@ -17,7 +17,8 @@ import {readDailyBriefSnapshot,mexicoOperatingDate} from './daily-house-brief-sn
 import {projectToolsState,toolsActorScope} from './scoped-tools-access';
 import {scheduleTouchesDate,scheduleActiveAt} from '@/domain/schedule-roster';
 import {readHostelworldReputation} from './hostelworld-reputation';
-import {getThreeSOverview} from './three-s-read';
+import {getThreeSOverview,readStaffGuestSignals} from './three-s-read';
+import {signalAuthority} from '@/domain/manual-signals';
 import {compareReviewCounts,projectGuestSignals} from '@/domain/guest-experience-pulse';
 import {getCanonicalCloudbedsToday,reconcileGuestCountriesRepresented} from './cloudbeds-sync';
 import {staffOverviewAccess,staffContextSourceState,STAFF_OVERVIEW_PROPERTY,type OperatingPicture,type StaffOverview,type StaffSection,type StaffContext,type StaffContextEvidence} from '@/domain/staff-overview';
@@ -80,14 +81,15 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const availabilityCurrent=Boolean(availablePms&&availablePms.sync.freshness==='LIVE'&&confirmationAge<=30_000&&availablePms.sync.ageMs<=30_000);
  const availabilityTime=availablePms?.sync.syncedAt??null;
  const conditionSource='House OS · nonfinancial operational controls'+(availablePms&&availablePms.data.date!==operatingDate?` · PMS service date ${availablePms.data.date}; House operating date ${operatingDate} · date-scoped work unavailable`:'');
- const [workRead,lateCheckout,ledger,yesterday,reputation,signalsModel,dob]=await Promise.all([
+ const [workRead,lateCheckout,ledger,yesterday,reputation,signalsModel,dob,staffSignals]=await Promise.all([
   today?settled(async()=>({document:await getSharedDocument(cloudbedsWorkScope(operatingDate))})):null,
   today?settled(async()=>({document:await getSharedDocument(lateCheckoutScope(operatingDate))})):null,
   today?settled(()=>getCloudbedsRoomMoveLedger()):null,
   access.picture?settled(()=>readDailyBriefSnapshot(previousDate)):null,
   access.experience?settled(()=>readHostelworldReputation()):null,
-  access.experience?settled(()=>getThreeSOverview({manualDetails:false})):null,
+  access.experience&&options.surface==='house'?settled(()=>getThreeSOverview({manualDetails:false})):null,
   access.birthdays?settled(()=>readCloudbedsDobSnapshot(birthdayDate)):null,
+  access.experience&&options.surface!=='house'?settled(()=>readStaffGuestSignals(signalAuthority(user.role,profile).read)):null,
  ]);
  const workDocument=workRead?.document??null;
  const queue=today&&ledger&&lateCheckout!==null?buildCloudbedsOperationsQueue(today,{lateCheckoutState:lateCheckout.document?.state,roomMoves:roomMovesForOperatingDate(ledger,operatingDate)}):null;
@@ -125,8 +127,8 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const geography=canonical?.get('guest-nationalities-current-v6') as CanonicalResult<Nationalities>|undefined;
  let countries=null;
  if(access.countries&&guestToday&&geography?.data.date===birthdayDate&&geography.data.guestCountriesRepresented){try{const population=dobPopulationFromToday(guestToday),membership=JSON.parse(geography.data.currentMembershipKey||'null');if(!population?.authoritative||membership?.[0]!==birthdayDate||JSON.stringify(membership?.[1])!==JSON.stringify(population.stays.map(stay=>[stay.reservationID,stay.guestCount]).sort()))throw Error('Current country membership is not established');const v=reconcileGuestCountriesRepresented(geography.data.guestCountriesRepresented,population.expectedGuests);if(v.totalGuests!==geography.data.guestCountriesRepresented.totalGuests||v.unknownGuests!==geography.data.guestCountriesRepresented.unknownGuests)throw Error('Current country population differs');countries={countries:v.countries.map(c=>({code:c.code,name:c.name,count:c.count})),representedGuests:v.representedGuests,totalGuests:v.totalGuests,uniqueCountries:v.uniqueCountries,unknownGuests:v.unknownGuests}}catch{/* Incoherent population stays unavailable. */}}
- const guestSignals=signalsModel?.propertyId===STAFF_OVERVIEW_PROPERTY?projectGuestSignals(signalsModel,false):null;
- if(guestSignals){const safe=(s:{title:string;severity:string;status:string})=>({title:s.title==='Management review required'?'Management review required':'Guest experience signal',severity:s.severity,status:s.status});guestSignals.strongest=guestSignals.strongest?safe(guestSignals.strongest):null;guestSignals.items=guestSignals.items?.map(safe);}
+ const guestSignals=options.surface==='house'?(signalsModel?.propertyId===STAFF_OVERVIEW_PROPERTY?projectGuestSignals(signalsModel,false):null):staffSignals;
+ if(guestSignals&&options.surface==='house'){const safe=(s:{title:string;severity:string;status:string})=>({title:s.title==='Management review required'?'Management review required':'Guest experience signal',severity:s.severity,status:s.status});guestSignals.strongest=guestSignals.strongest?safe(guestSignals.strongest):null;guestSignals.items=guestSignals.items?.map(safe);}
  const guestExperience=access.experience&&(reputation||guestSignals)?{reputation:reputation?{hostelworld:reputation.latest?{rating:reputation.latest.rating,scale:reputation.latest.scale,reviewCount:reputation.latest.reviewCount,asOf:reputation.latest.observedDate,sourceStatus:reputation.freshness}:null,reviewCountChange:compareReviewCounts(reputation.latest,reputation.previous)}:null,signals:guestSignals}:null;
  const turnoverEvidence:StaffContextEvidence={state:!access.turnover?'RESTRICTED':!queue?'UNAVAILABLE':sourceCurrent?'CURRENT':'LAST_CONFIRMED',asOf:access.turnover?sourceTime:null,detail:!access.turnover?'Turnover information is restricted.':queue?'Cloudbeds turnover demand; not completed Cleaning work.':'Cloudbeds turnover demand is unavailable.'};
  const workReadable=Boolean(workRead&&(!workDocument||workDocument.state&&typeof workDocument.state==='object'&&!Array.isArray(workDocument.state)));

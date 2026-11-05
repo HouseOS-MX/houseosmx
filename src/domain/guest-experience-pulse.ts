@@ -24,9 +24,9 @@ export type GuestSignalsPulse={
   signals:{sourceStatus:"CURRENT"|"UNAVAILABLE";active:number|null;attention:number|null;strongest:null|{title:string;severity:string;status:string;standardLabel?:string|null};items?:GuestSignalSummary[]};
 };
 
-// Control-approved display copy for these exact title/Standard pairs. Keep it behind
-// the existing management boundary, never in the public client bundle or raw evidence.
-function reportedProblem(title:string,standardKey:string|undefined):Pick<GuestSignalSummary,'category'|'description'>{
+// Control-approved anonymous display copy for these exact title/Standard pairs.
+// Never substitute raw summaries, sources or evidence for this copy.
+export function reportedProblem(title:string,standardKey:string|undefined):Pick<GuestSignalSummary,'category'|'description'>{
   if(standardKey==='guest_activity_value_pricing_transparency'&&title==='Reported poor value and inconsistent activity pricing')return{category:'Activity value',description:'Guest reports overpriced activities and tours, and inconsistent pricing for club outings.'};
   if(standardKey==='guest_human_welcome'&&title==='Reported poor reception service')return{category:'Reception service',description:'Guest reported poor reception service.'};
   return{};

@@ -17,10 +17,12 @@ vi.mock('@/server/current-requirement-demand',()=>({getCurrentRequirementPopulat
 vi.mock('@/server/daily-house-brief-snapshot',()=>({mexicoOperatingDate:()=>staffDate,readDailyBriefSnapshot:vi.fn(async(date:string)=>{const v=structuredClone(staffSourceFixture().today);v.date=date;return {date,data:{today:v},generatedAt:staffInstant}})}));
 vi.mock('@/server/cloudbeds-dob-snapshot',async original=>({...await original<typeof import('@/server/cloudbeds-dob-snapshot')>(),DOB_REFRESH_MS:600_000,readCloudbedsDobSnapshot:vi.fn(async()=>dobFixture())}));
 vi.mock('@/server/hostelworld-reputation',()=>({readHostelworldReputation:vi.fn(async()=>({latest:{rating:9.2,scale:10,reviewCount:500,observedDate:'2026-10-26'},previous:{reviewCount:490,observedDate:'2026-10-19'},freshness:'CURRENT'}))}));
-vi.mock('@/server/three-s-read',()=>({getThreeSOverview:vi.fn(async()=>mocks.model)}));
+vi.mock('@/server/three-s-read',async()=>{const {projectStaffGuestSignals}=await import('@/domain/staff-guest-signals');return {getThreeSOverview:vi.fn(async()=>mocks.model),readStaffGuestSignals:vi.fn(async(details=false)=>{const m=mocks.model as import('@/server/three-s-read').ThreeSOverview;if(m.propertyId!==staffProperty)throw Error('Wrong property');return projectStaffGuestSignals(m.signals.map(s=>({...s,responsibleFunction:(s.metrics_json?.manual as {responsibleFunction?:string}|undefined)?.responsibleFunction})),m.standards,details)})}});
 vi.mock('@/server/data-access',()=>({authorizeDataAccess:vi.fn(async()=>{mocks.authCalls++;return mocks.authCalls>1&&mocks.afterAuth?mocks.afterAuth:mocks.auth})}));
 import {loadStaffOverview} from '@/server/staff-overview';
 import {GET} from '@/app/api/operations/staff-overview/route';
+import {getThreeSOverview,readStaffGuestSignals} from '@/server/three-s-read';
+import {approvedSignalFixture,SIGNAL_PRIVATE} from './helpers/staff-guest-signals-fixture';
 import {getCanonicalCloudbedsToday} from '@/server/cloudbeds-sync';
 import {readCloudbedsDobSnapshot,type CloudbedsDobSnapshot} from '@/server/cloudbeds-dob-snapshot';
 import type {StoredUser} from '@/server/house-store';
@@ -44,7 +46,34 @@ beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date(staffInstant));mock
  vi.mocked(readCloudbedsDobSnapshot).mockReset().mockImplementation(async()=>dobFixture());const f=staffSourceFixture();mocks.docs.set('house',f.house);mocks.docs.set('tools',f.tools);mocks.docs.set('housekeeping-'+staffDate,{});mocks.model=f.model;
  for(const [domain,data]of [['pms-today',f.today],['guest-nationalities-current-v6',f.geography]] as const)mocks.canonical.set(domain,{data,sync:{syncedAt:staffInstant,ageMs:0,freshness:'LIVE'}});
  mocks.auth={profile:profileFor('Owner'),user:userFor('Owner')};
+ vi.mocked(getThreeSOverview).mockClear();vi.mocked(readStaffGuestSignals).mockClear();
  vi.stubGlobal('fetch',vi.fn(()=>{throw Error('Unexpected provider or financial request')}));
+});
+
+describe('Staff approved anonymous Signal response',()=>{
+ it.each(['Owner','Reception','General Manager'] as const)('%s sees useful approved concerns without private records or a management data fetch',async role=>{
+  mocks.model=approvedSignalFixture();mocks.auth={profile:profileFor(role),user:userFor(role)};
+  const response=await GET(new Request('http://house.test/api/operations/staff-overview')),body=await response.json();
+  expect(response.status).toBe(200);expect(body.experience.data.signals.active).toBe(2);
+  expect(body.experience.data.signals.items.map((s:{category:string})=>s.category)).toEqual(['Reception service','Activity value']);
+  expect(body.experience.data.signals.items.map((s:{responsibleFunction:string})=>s.responsibleFunction)).toEqual(['Front Desk / Operations','Operations / Activities']);
+  expect(JSON.stringify(body)).not.toMatch(new RegExp(SIGNAL_PRIVATE+'|evidence_json|source_json|createdBy|investigation'));
+  expect(getThreeSOverview).not.toHaveBeenCalled();expect(readStaffGuestSignals).toHaveBeenCalledOnce();
+  expect(body.experience.data.signals.items.every((s:{href?:string})=>Boolean(s.href))).toBe(role!=='Reception');
+ });
+ it('keeps the House source path unchanged and captures actual before/after Staff payload evidence',async()=>{
+  mocks.model=approvedSignalFixture();const p=profileFor('Reception'),u=userFor('Reception');
+  const before=await loadStaffOverview(p,u,{surface:'house'}),after=await loadStaffOverview(p,u);
+  expect(before.experience.data?.signals?.items?.every(s=>s.title==='Management review required')).toBe(true);
+  expect(getThreeSOverview).toHaveBeenCalledWith({manualDetails:false});
+  expect(after.experience.data?.signals?.items?.[0].description).toBe('Guest reported poor reception service.');
+  if(process.env.STAFF_SIGNAL_EVIDENCE_DIR){mkdirSync(process.env.STAFF_SIGNAL_EVIDENCE_DIR,{recursive:true});for(const [name,data]of [['before',before],['after',after]] as const)writeFileSync(join(process.env.STAFF_SIGNAL_EVIDENCE_DIR,name+'.json'),JSON.stringify(data,null,2))}
+ });
+ it('a failed safe source does not produce current zero or leak its error',async()=>{
+  vi.mocked(readStaffGuestSignals).mockRejectedValueOnce(Error(SIGNAL_PRIVATE));const body=await (await GET(new Request('http://house.test/api/operations/staff-overview'))).json();
+  expect(body.experience.data.signals).toBeNull();expect(JSON.stringify(body)).not.toContain(SIGNAL_PRIVATE);
+ });
+ it('page-only access reads neither anonymous Signals nor management data',async()=>{const p={...profileFor('Reception'),permissions:['STAFF_OVERVIEW_VIEW'] as AccessProfile['permissions']};await loadStaffOverview(p,userFor('Reception'));expect(readStaffGuestSignals).not.toHaveBeenCalled();expect(getThreeSOverview).not.toHaveBeenCalled()});
 });
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals()});
 describe('Staff Overview authority and source projection',()=>{

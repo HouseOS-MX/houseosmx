@@ -1,4 +1,6 @@
 import {restrictManualSignalDetails} from '@/domain/manual-signal-visibility';
+import {projectStaffGuestSignals,type StaffSignalRow,type StaffSignalStandard} from '@/domain/staff-guest-signals';
+import {SIGNAL_PROPERTY} from '@/domain/manual-signals';
 
 export type HouseStandard={
   id:string;
@@ -92,4 +94,16 @@ export async function getThreeSOverview(options:{manualDetails?:boolean}={}):Pro
     request<ThreeSStandardAudit[]>(`houseos_operational_events?select=id,occurred_at,entity_id,payload_json&${propertyFilter}&event_type=eq.STANDARD_AUDIT_RECORDED&order=occurred_at.desc&limit=50`),
   ]);
   return restrictManualSignalDetails({propertyId:pid,senses:{devices,recentObservations,recentMusic},signals,standards,signalRequirements,standardAudits},options.manualDetails===true);
+}
+
+/** Staff never loads the management overview, private evidence or full manual metadata. */
+export async function readStaffGuestSignals(canReadDetails=false){
+  const pid=propertyId();
+  if(pid!==SIGNAL_PROPERTY)throw new Error('Staff Signal property is unavailable.');
+  const propertyFilter=`property_id=eq.${encodeURIComponent(pid)}`;
+  const [signals,standards]=await Promise.all([
+    request<StaffSignalRow[]>(`houseos_signals?select=id,signal_key,detected_at,domain,title,severity,status,standard_id,responsibleFunction:metrics_json->manual->>responsibleFunction&${propertyFilter}&domain=eq.GUEST_EXPERIENCE&status=in.(WATCHING,ACTIVE)&order=detected_at.desc`),
+    request<StaffSignalStandard[]>(`houseos_standards?select=id,standard_key,domain,status,owner_function&${propertyFilter}&domain=eq.GUEST_EXPERIENCE&status=eq.ACTIVE`),
+  ]);
+  return projectStaffGuestSignals(signals,standards,canReadDetails);
 }
