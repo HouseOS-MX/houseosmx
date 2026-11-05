@@ -20,6 +20,20 @@ const localTime=(value:string,date:string)=>{
  return day===date?time:`${day} ${time}`;
 };
 const category=(title:string)=>title.split(' · ',1)[0].trim().toLowerCase();
+function returningGuestSummary(brief:PublishedDailyHouseBrief){
+ const guests=(brief.data?.guests?.returningGuests??[]).filter(row=>(!row.checkIn||row.checkIn.slice(0,10)<=brief.date)&&(!row.checkOut||row.checkOut.slice(0,10)>=brief.date));
+ if(!guests.length)return null;
+ const prefix=`${guests.length} returning guest${guests.length===1?' is':'s are'} positively identified`;
+ return{prefix,withNames:`${prefix}: ${guests.map(row=>briefHumanText(row.guestName)||'name unavailable').join(', ')}`};
+}
+
+/** Fill the old display omission from this edition's saved guests only.
+ * Keep its count, other narrative, source clocks and canonical publication intact. */
+export function dailyBriefDisplayView(brief:PublishedDailyHouseBrief):DailyBriefOperationalView{
+ const view=brief.operationalView??composeDailyBrief(brief),returning=returningGuestSummary(brief);
+ if(!returning)return view;
+ return{...view,sections:view.sections.map(section=>section.title==='Guest intelligence and opportunities.'?{...section,paragraphs:section.paragraphs.map(text=>text.startsWith(`${returning.prefix}.`)?returning.withNames+text.slice(returning.prefix.length):text)}:section)};
+}
 
 /** Arrival event history is not current No-show demand. An ongoing, unresolved
  * non-arrival may still affect today's inventory; ended prior arrivals do not. */
@@ -77,8 +91,8 @@ export function composeDailyBrief(brief:PublishedDailyHouseBrief):DailyBriefOper
    intelligence.push(`There are useful guest-context gaps we can close naturally during today's interactions: ${gaps.join('; ')}. Front Desk can learn what is relevant while welcoming or helping someone. Keep it conversational, respect what guests choose to share, and record the context that helps the next person care for them.`);
    successConditions.push('Useful guest-context gaps are closed naturally where guests choose to share, and meaningful observations reach the team.');
   }
-  const returning=(guests.returningGuests??[]).filter(row=>(!row.checkIn||row.checkIn.slice(0,10)<=brief.date)&&(!row.checkOut||row.checkOut.slice(0,10)>=brief.date));
-  if(returning.length)intelligence.push(`${returning.length} returning guest${returning.length===1?' is':'s are'} positively identified${returning.length<=3?`: ${returning.map(row=>briefHumanText(row.guestName)||'name unavailable').join(', ')}`:''}. Use that history to make the welcome personal and learn what matters on this visit.${guests.returningGuestsStatus==='PARTIAL'?' History coverage is partial; this is not a complete returning-guest list.':''}`);
+  const returning=returningGuestSummary(brief);
+  if(returning)intelligence.push(`${returning.withNames}. Use that history to make the welcome personal and learn what matters on this visit.${guests.returningGuestsStatus==='PARTIAL'?' History coverage is partial; this is not a complete returning-guest list.':''}`);
   if(guests.guestDataCoverage.dobCoverageStatus==='PARTIAL')intelligence.push(`DOB coverage is currently partial: ${guests.guestDataCoverage.dobKnown} confirmed DOBs, ${guests.guestDataCoverage.dobIdentifiedMissing??0} identified missing, and ${guests.guestDataCoverage.dobUnresolved??'an unresolved number of'} unresolved DOB states. The exact total missing count is not established; unobserved profiles are a source condition, not a Front Desk capture failure.`);
   else if(guests.guestDataCoverage.dobCoverageStatus==='UNAVAILABLE')intelligence.push('The date-of-birth coverage count is unavailable; there is no reliable missing-DOB total to announce. Use confirmed Guest Moments for birthday action.');
  }else intelligence.push('Guest intelligence is unavailable in this publication. Keep normal hospitality going; do not treat missing source coverage as proof that no guest moments exist.');

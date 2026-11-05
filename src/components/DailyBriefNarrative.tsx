@@ -5,7 +5,7 @@ import {useEffect,useRef,useState} from 'react';
 import {useAccessSession} from '@/components/AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {useHouseRuntime} from '@/components/HouseRuntime';
-import {composeDailyBrief,type DailyBriefOperationalView} from '@/domain/daily-brief-operational-view';
+import {dailyBriefDisplayView,type DailyBriefOperationalView} from '@/domain/daily-brief-operational-view';
 import type {PublishedDailyHouseBrief} from '@/server/published-daily-house-brief';
 import styles from './DailyBriefNarrative.module.css';
 
@@ -73,7 +73,7 @@ function DatedDailyBriefNarrative({mode='page',onClose,date,audience}:DailyBrief
   }catch(reason){if(isCurrent())setPublication(value=>value?.scope===requestScope?{...value,error:reason instanceof Error?reason.message:'Today’s Brief was not republished.',busy:false}:value);}
  }
  const limited=brief&&'audience' in brief;
- const view=brief?(limited?brief.view:brief.operationalView??composeDailyBrief(brief)):null;
+ const view=brief?(limited?brief.view:dailyBriefDisplayView(brief)):null;
  const body=<article className={`${styles.sheet} ${mode==='modal'?styles.modalSheet:''}`}>
   <header className={styles.header}><div><div className={styles.eyebrow}>HOUSE OS · DAILY BRIEF · 07:00 OPERATING BOUNDARY</div><h1>{fmtDate(date)}</h1><div className={styles.meta}>Apapacho · one shared brief{brief?` · published ${fmtPublished(brief.generatedAt)}`:''}</div></div>{mode==='modal'&&<button type="button" className={styles.close} onClick={onClose} aria-label="Close Daily Brief">×</button>}</header>
   <div className={styles.content}>
@@ -81,7 +81,7 @@ function DatedDailyBriefNarrative({mode='page',onClose,date,audience}:DailyBrief
    {feedback&&<p role="status" className={styles.feedback}>{feedback}</p>}{error&&<p role="alert" className={styles.feedback}>{error}</p>}
    {!authorized?null:!loaded?<div className={styles.intro}><p>Opening the published Brief…</p></div>:!brief?<div className={styles.intro}><p><strong>{audience==="front-desk"?"No published Daily Brief is available for this operating date.":"Today’s 07:00 Brief has not been published yet."}</strong></p><p>The shared morning picture requires current canonical sources. Until it is published, use the live House Overview.</p></div>:view&&<>
     <BriefView view={view}/>
-    <details className={styles.evidence}><summary>Brief record</summary><div><p>Shared Daily Brief for {brief.date}. Published at {fmtPublished(brief.generatedAt)} Mexico City; sources refreshed at {fmtPublished(brief.sourceSnapshotGeneratedAt)}.</p><p>{limited?"Read-only operational view of the retained publication. Refresh retrieves the same saved edition; management source records and publication history are excluded.":"Refresh retrieves this retained edition. Explicit republishing creates a new edition and keeps the previous publication below."}</p>{!('audience' in brief)&&brief.publicationHistory?.map((entry,index)=><details key={`${entry.revision}-${index}`}><summary>Previous edition · {fmtPublished(entry.brief.generatedAt)} · revision {entry.revision}</summary><p>Retained when <ActorSnapshot actor={entry.humanAttribution?.republishedBy} name={entry.republishedBy}/> republished at {fmtPublished(entry.republishedAt)}. Original source picture is preserved in the canonical Brief record.</p><BriefView view={entry.brief.operationalView??composeDailyBrief(entry.brief)}/></details>)}</div></details>
+    <details className={styles.evidence}><summary>Brief record</summary><div><p>Shared Daily Brief for {brief.date}. Published at {fmtPublished(brief.generatedAt)} Mexico City; sources refreshed at {fmtPublished(brief.sourceSnapshotGeneratedAt)}.</p><p>{limited?"Read-only operational view of the retained publication. Refresh retrieves the same saved edition; management source records and publication history are excluded.":"Refresh retrieves this retained edition. Explicit republishing creates a new edition and keeps the previous publication below."}</p>{!('audience' in brief)&&brief.publicationHistory?.map((entry,index)=><details key={`${entry.revision}-${index}`}><summary>Previous edition · {fmtPublished(entry.brief.generatedAt)} · revision {entry.revision}</summary><p>Retained when <ActorSnapshot actor={entry.humanAttribution?.republishedBy} name={entry.republishedBy}/> republished at {fmtPublished(entry.republishedAt)}. Original source picture is preserved in the canonical Brief record.</p><BriefView view={dailyBriefDisplayView(entry.brief)}/></details>)}</div></details>
    </>}
   </div>
  </article>;
