@@ -7,6 +7,7 @@ import {projectCurrentDobCoverage} from '@/server/cloudbeds-dob-coverage';
 import type {CloudbedsTodaySnapshot} from '@/server/cloudbeds';
 import type {CloudbedsDobSnapshot} from '@/server/cloudbeds-dob-snapshot';
 
+import {projectBookedBirthdays} from './booked-birthday-projection';
 const propertyId=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 /** The same DOB authority and confirmation metadata back full and provider-free delivery. */
 export function canonicalBirthdayProjection(snapshot:CloudbedsDobSnapshot,membership?:{data:CloudbedsTodaySnapshot;sync:{syncedAt:string}}|null){
@@ -14,7 +15,7 @@ export function canonicalBirthdayProjection(snapshot:CloudbedsDobSnapshot,member
  const check=snapshot.todayCheck;
  const today=check?.date===snapshot.date?check.birthdays:undefined;
  const upcoming=check?.scope==='VERIFIED_CURRENT_GUESTS'?check.upcomingBirthdays??check.birthdays:today?[...today,...snapshot.birthdays.upcomingBirthdays.filter(g=>g.birthdayInDays!==0)]:snapshot.birthdays.upcomingBirthdays;
- return projectBirthdayPresence({date:snapshot.date,birthdayPresence,birthdays:today??(Array.isArray(upcoming)?upcoming.filter(g=>g?.birthdayToday):[]),upcomingBirthdays:upcoming,birthdayHorizonDays:BIRTHDAY_HORIZON_DAYS,birthdayHorizonEnd:snapshot.horizonEnd,dobSync:{status:snapshot.status,lastAttemptAt:snapshot.lastAttemptAt,lastConfirmedAt:check?check.confirmedAt:snapshot.birthdays.quality?snapshot.birthdays.confirmedAt:null,...(check?{todayCheck:{date:check.date,lastAttemptAt:check.lastAttemptAt,confirmedAt:check.confirmedAt,status:check.status,partialCoverage:check.partialCoverage,...(check.scope?{scope:check.scope}:{})},horizonConfirmedAt:snapshot.birthdays.confirmedAt}:{}),refreshMs:600000,message:snapshot.message,quality:{roster:snapshot.roster.quality,birthdays:snapshot.birthdays.quality}}});
+ return projectBirthdayPresence({date:snapshot.date,...(snapshot.roster.membershipObservedAt||snapshot.birthdays.membershipObservedAt?{bookedBirthdays:projectBookedBirthdays(snapshot)}:{}),birthdayPresence,birthdays:today??(Array.isArray(upcoming)?upcoming.filter(g=>g?.birthdayToday):[]),upcomingBirthdays:upcoming,birthdayHorizonDays:BIRTHDAY_HORIZON_DAYS,birthdayHorizonEnd:snapshot.horizonEnd,dobSync:{status:snapshot.status,lastAttemptAt:snapshot.lastAttemptAt,lastConfirmedAt:check?check.confirmedAt:snapshot.birthdays.quality?snapshot.birthdays.confirmedAt:null,...(check?{todayCheck:{date:check.date,lastAttemptAt:check.lastAttemptAt,confirmedAt:check.confirmedAt,status:check.status,partialCoverage:check.partialCoverage,...(check.scope?{scope:check.scope}:{})},horizonConfirmedAt:snapshot.birthdays.confirmedAt}:{}),refreshMs:600000,message:snapshot.message,quality:{roster:snapshot.roster.quality,birthdays:snapshot.birthdays.quality}}});
 }
 /** Independent projections of existing canonical documents; no provider calls or writes. */
 export async function readOverviewRetainedGuests(){

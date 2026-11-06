@@ -1,8 +1,9 @@
+import {bookedBirthdayRows,type BookedBirthday} from './booked-birthdays';
 /** Presentation reconciliation only: the canonical DOB/archive is never rewritten. */
 export type BirthdayPresenceGuest={reservationID?:string;guestID?:string|null;guestName?:string;status?:string;checkIn?:string|null;checkOut?:string|null;birthdayDate?:string|null};
 export type BirthdayPresenceEvidence={date:string;asOf:string;stays:Array<{reservationID:string;status:string;checkIn:string|null;checkOut:string|null}>};
 export type BirthdayHistory<R>={guest:R;reason:'CHECKED_OUT'|'CANCELLED'|'OUTSIDE_STAY';membershipConfirmedAt:string|null};
-type Projection<R>={date?:string;birthdays?:R[];upcomingBirthdays?:R[];birthdayPresence?:BirthdayPresenceEvidence;birthdayHistory?:BirthdayHistory<R>[]};
+type Projection<R>={date?:string;birthdays?:R[];upcomingBirthdays?:R[];birthdayPresence?:BirthdayPresenceEvidence;birthdayHistory?:BirthdayHistory<R>[];bookedBirthdays?:BookedBirthday[]};
 const normalized=(status:string|undefined)=>(status||'').toLowerCase().replace(/[ -]/g,'_');
 const terminal=(status:string|undefined)=>['checked_out','canceled','cancelled','no_show'].includes(normalized(status));
 const active=(status:string)=>['checked_in','in_house'].includes(normalized(status));
@@ -27,7 +28,7 @@ export function projectBirthdayPresence<R extends BirthdayPresenceGuest,T extend
  }
  // Restored presence may use a retained DOB row; it never renews its DOB confirmation.
  const upcoming=[...present.values()],birthdays=upcoming.filter(g=>g.birthdayDate===source.date);
- return {...source,birthdays:source.birthdays?birthdays:undefined,upcomingBirthdays:source.upcomingBirthdays?upcoming:undefined,birthdayPresence:evidence,birthdayHistory:history};
+ return {...source,...(source.bookedBirthdays?{bookedBirthdays:bookedBirthdayRows(source.bookedBirthdays,source.date??'',Date.now(),false,evidence)}:{}),birthdays:source.birthdays?birthdays:undefined,upcomingBirthdays:source.upcomingBirthdays?upcoming:undefined,birthdayPresence:evidence,birthdayHistory:history};
 }
 
 export function birthdayPresenceEvidence(snapshot:{date:string;property?:{id?:string};inHouse:Array<{reservationID:string;status:string;checkIn:string|null;checkOut:string|null}>;arrivals:Array<{reservationID:string;status:string;checkIn:string|null;checkOut:string|null}>;departures:Array<{reservationID:string;status:string;checkIn:string|null;checkOut:string|null}>},asOf:string):BirthdayPresenceEvidence{
