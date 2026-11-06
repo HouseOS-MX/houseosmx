@@ -8,20 +8,31 @@ export function worldBarReceiptId(property:string,actor:string,requestId:string)
 async function document(property:string){const doc=await getSharedDocumentRaw(worldBarScope(property));if(!doc&&(await readWorldBarEventRows(property,{limit:1})).length)throw new WorldBarError('The game projection is missing but history exists. Recording is paused; history was not replaced.',503);return doc;}
 export async function readWorldBar(property:string,actor:WorldBarActor){const doc=await document(property);return projectWorldBar(doc?decodeWorldBarState(doc.state):null,doc?.revision??0,actor,new Date().toISOString());}
 export async function changeWorldBar(property:string,input:unknown,authorize:()=>Promise<WorldBarActor>){
- const command=parseWorldBarCommand(input);
+ let actor=await authorize();const command=parseWorldBarCommand(input);
  for(let attempt=0;attempt<8;attempt++){
   // Recheck canonical session/property authority on retries, not a cached role supplied by a browser.
-  const actor=await authorize();if(command.expectedActorId!==actor.id)throw new WorldBarError('The signed-in account changed. Discard the earlier pending action before recording.',409);
-  const id=idFor(property,actor.id,command.requestId),hash=createHash('sha256').update(JSON.stringify(command)).digest('hex'),existing=(await readWorldBarEventRows(property,{id,limit:1}))[0];
-  if(existing){if(existing.payload_json.commandHash!==hash)throw new WorldBarError('This action ID already belongs to a different command.',409);return {...await readWorldBar(property,actor),receipt:{id,action:existing.payload_json.action,gameId:existing.payload_json.gameId,at:existing.occurred_at},replayed:true};}
-  const doc=await document(property),at=new Date().toISOString(),next=prepareWorldBar(doc?decodeWorldBarState(doc.state):null,command,actor,at,id,hash,(doc?.revision??0)+1);
+  if(attempt)actor=await authorize();if(command.expectedActorId!==actor.id)throw new WorldBarError('The signed-in account changed. Discard the earlier pending action before recording.',409);
+  const id=idFor(property,actor.id,command.requestId),hash=createHash('sha256').update(JSON.stringify(command)).digest('hex');
+  const [rows,doc]=await Promise.all([readWorldBarEventRows(property,{id,limit:1}),document(property)]),existing=rows[0];
+  if(existing){
+   if(existing.payload_json.commandHash!==hash)throw new WorldBarError('This action ID already belongs to a different command.',409);
+   const view=doc&&doc.revision>=Number(existing.payload_json.revision)?projectWorldBar(decodeWorldBarState(doc.state),doc.revision,actor,new Date().toISOString()):await readWorldBar(property,actor);
+   if(view.revision<Number(existing.payload_json.revision))throw new WorldBarError('The saved receipt is newer than the available game. Retry the same action.',503);
+   return {...view,receipt:{id,requestId:command.requestId,action:existing.payload_json.action,gameId:existing.payload_json.gameId,at:existing.occurred_at},replayed:true};
+  }
+  const at=new Date().toISOString(),next=prepareWorldBar(doc?decodeWorldBarState(doc.state):null,command,actor,at,id,hash,(doc?.revision??0)+1);
   const audit={id,occurredAt:at,propertyId:property,eventType:`WORLD_BAR_${command.action}`,source:'HOUSE_OS_MANUAL_GAME',entityType:'WORLD_AT_BAR',entityId:next.event.gameId,actor:actor.name,payload:next.event as unknown as Record<string,unknown>};
   // Do not retry an ambiguous transport error. The caller retains the same request ID.
   const result=await commitWorldBarDocument(property,next.state,doc?.revision??0,audit);
   if(!result.ok)continue;
   const receipt=(await readWorldBarEventRows(property,{id,limit:1}))[0];
   if(!receipt||receipt.payload_json.commandHash!==hash)throw new WorldBarError('Save outcome is unconfirmed. Retry this same action ID to check its receipt.',503);
-  return {...await readWorldBar(property,actor),receipt:{id,action:command.action,gameId:next.event.gameId,at:receipt.occurred_at},replayed:false};
+  // The existing atomic RPC returns its committed revision. Do not reread the
+  // full game after every tap; still independently verify the durable receipt.
+  const committed=result.documents?.find(row=>row.scope===worldBarScope(property)&&row.revision===(doc?.revision??0)+1);
+  const view=committed?projectWorldBar(decodeWorldBarState(committed.state),committed.revision,actor,new Date().toISOString()):await readWorldBar(property,actor);
+  if(view.revision<Number(receipt.payload_json.revision))throw new WorldBarError('The saved receipt is newer than the available game. Retry the same action.',503);
+  return {...view,receipt:{id,requestId:command.requestId,action:command.action,gameId:next.event.gameId,at:receipt.occurred_at},replayed:false};
  }
  throw new WorldBarError('The shared game is busy. This action is not confirmed; retry the same action.',409);
 }

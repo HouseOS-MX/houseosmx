@@ -15,7 +15,7 @@ export function countryPage(countries,index,size){
 // Preserve truthful feedback when a read refresh retains an unconfirmed action.
 export function saveNotice(view,lastError=''){
  const rememberedError=view.pending?(view.error||lastError):'';
- const text=view.busy?'Saving this action; totals remain last confirmed.':view.error||(view.pending?(rememberedError||'Not saved / retry required. Totals remain last confirmed.'):view.snapshot?'Ready · shared totals confirmed by House OS.':'Shared game unavailable. Recording is paused.');
+ const text=view.busy?`Saving this action; ${view.queue?.length||1} pending. Totals remain last confirmed until each receipt.`:view.error||(view.pending?(rememberedError||'Not saved / retry required. Totals remain last confirmed.'):view.snapshot?'Ready · shared totals confirmed by House OS.':'Shared game unavailable. Recording is paused.');
  return {rememberedError,text,error:view.status==='not-saved'||view.status==='unavailable'};
 }
 

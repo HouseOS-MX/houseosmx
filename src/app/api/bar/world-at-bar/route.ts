@@ -1,5 +1,5 @@
 import {authorizeWorldBar,worldBarResponseError,worldBarSameOrigin} from '@/server/world-at-bar-access';
-import {changeWorldBar,readWorldBar} from '@/server/world-at-bar';
+import {changeWorldBar,readWorldBar,worldBarProperty} from '@/server/world-at-bar';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 const headers={'cache-control':'no-store'};
@@ -8,6 +8,7 @@ export async function POST(request:Request){try{
  if(!worldBarSameOrigin(request))return Response.json({ok:false,error:'Same-origin game actions are required.'},{status:403,headers});
  const raw=await request.text();if(raw.length>4096)return Response.json({ok:false,error:'Game action is too large.'},{status:413,headers});
  let body:unknown;try{body=JSON.parse(raw);}catch{return Response.json({ok:false,error:'A valid game action is required.'},{status:400,headers});}
- const a=await authorizeWorldBar(request),result=await changeWorldBar(a.propertyId,body,async()=>{const fresh=await authorizeWorldBar(request);return fresh.actor;});
+ // changeWorldBar verifies the canonical session/property on every CAS attempt.
+ const result=await changeWorldBar(worldBarProperty(),body,async()=>{const fresh=await authorizeWorldBar(request);return fresh.actor;});
  return Response.json({ok:true,...result},{headers});
 }catch(e){return worldBarResponseError(e);}}
