@@ -38,7 +38,7 @@ afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;v
 for(const phase of ['EXPIRED','LAST_CONFIRMED'] as const)for(const surface of ['house','staff','frontdesk'] as const)it(`${surface} actual caller keeps ${phase} current count unknown, previous count labelled, and names visible`,async()=>{
  m.failed=phase==='LAST_CONFIRMED';vi.setSystemTime(Date.parse(stamp)+(m.failed?300000:600001));
  const data=overviewOperationalFixture({date:m.date,asOf:stamp});data.calendarDate=m.date;
- for(const key of ['condition','coverage','countries','map','rooftop','today','yesterday','experience','priorities'] as const)Object.assign(data[key],{state:'RESTRICTED',data:null});
+ for(const key of ['condition','coverage','countries','map','rooftop','today','yesterday','experience','priorities'] as const){const section=data[key];if(section)Object.assign(section,{state:'RESTRICTED',data:null});}
  Object.assign(data.context.data!,{birthdayDate:m.date,birthdays:3,birthdayNames:guests.map(g=>g.guestName),birthdayLastConfirmed:{date:m.date,asOf:stamp,today:3,tomorrow:0,later:0,upcoming:3},birthdayEvidence:{state:m.failed?'LAST_CONFIRMED':'CURRENT',asOf:stamp,detail:'Synthetic birthday evidence'}});m.data=data;
  m.snapshot={ok:true,date:m.date,birthdays:guests as never,upcomingBirthdays:guests as never,birthdayHorizonDays:7,dobSync:{status:'COMPLETE',lastConfirmedAt:stamp,quality:{birthdays:{status:'COMPLETE',populationComplete:true,unresolved:0}}},guestDataCoverage:{birthdayAlertsComplete:true,populationComplete:true}};
  await act(async()=>{view=create(surface==='frontdesk'?<FrontDeskCommand311/>:<Overview surface={surface}/>)});
