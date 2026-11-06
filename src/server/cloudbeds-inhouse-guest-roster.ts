@@ -3,6 +3,9 @@ import {cloudbedsOperationalRequest} from './cloudbeds-operational-request';
 import {dobGuestKey,enrichCloudbedsGuestDobs,type DobDiagnostics,type DobEvidence,type DobEnrichmentOptions} from "@/server/cloudbeds-dob";
 import type {GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 import {isCurrentDobGuest,reconcileCurrentDobProfiles} from "@/server/cloudbeds-dob-population";
+import {cloudbedsBudgetActive} from './cloudbeds-request';
+import {confirmBirthdayMembership} from './cloudbeds-birthday-membership';
+import {terminalBirthdayStay} from '@/domain/booked-birthdays';
 import {supportingRefreshFailed,supportingRequestDiagnostic,supportingInvalidResponse} from './supporting-refresh-outcome';
 
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
@@ -17,7 +20,7 @@ export type InHouseGuestRosterDiagnostics={
  dob:DobDiagnostics;
  identitySource?:"STATUS_FILTER"|"CURRENT_RESERVATION_GUEST_LISTS";
 };
-export type InHouseGuestRosterResult={guests:GuestSignal[];diagnostics:InHouseGuestRosterDiagnostics;departedGuestKeys?:string[];verifiedMembershipGuestKeys?:string[]};
+export type InHouseGuestRosterResult={guests:GuestSignal[];diagnostics:InHouseGuestRosterDiagnostics;departedGuestKeys?:string[];verifiedMembershipGuestKeys?:string[];birthdayMembershipObservedAt?:Record<string,string>;unresolvedBirthdayMembership?:string[];excludedMembershipGuestKeys?:string[];reservationObservedAt?:string};
 export type InHouseGuestRosterEvidence=InHouseGuestRosterResult&{evidence:Record<string,DobEvidence>;populationComplete:boolean;observedAt?:Record<string,string>;attemptedAt?:Record<string,string>;lookupCompletedAt?:Record<string,string>};
 
 const rec=(value:unknown):Row|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as Row:null;
@@ -99,8 +102,11 @@ export async function getCloudbedsInHouseGuestRoster(fallbackGuests:GuestSignal[
  const fallbackEvidence=Object.fromEntries(roster.map(guest=>[dobGuestKey(guest),guest.birthDate?"DOB_PRESENT":"UNCONFIRMED"] satisfies [string,DobEvidence]));
  const fallbackDiagnostics:DobDiagnostics={candidates:0,profileLookups:0,profileSuccesses:0,datesFound:0,lookupFailures:roster.filter(guest=>!guest.birthDate).length,sourceObserved:roster.some(guest=>Boolean(guest.birthDate)),unresolved:roster.filter(guest=>!guest.birthDate).length,complete:roster.every(guest=>Boolean(guest.birthDate))};
  const dob=accepted?await enrichCloudbedsGuestDobs(roster,{...options,date,directObservedAt}).catch(()=>{supportingRefreshFailed();return{guests:roster,diagnostics:fallbackDiagnostics,evidence:fallbackEvidence};}):{guests:roster,diagnostics:fallbackDiagnostics,evidence:fallbackEvidence};
- const populationComplete=accepted&&membershipComplete&&expectedGuests!==undefined&&dob.guests.length===expectedGuests&&dob.guests.every(guest=>guest.guestName!=='Guest'&&Boolean(guest.guestID));
- return{guests:dob.guests,evidence:dob.evidence,populationComplete,observedAt:'observedAt' in dob?dob.observedAt:undefined,attemptedAt:'attemptedAt' in dob?dob.attemptedAt:undefined,lookupCompletedAt:'lookupCompletedAt' in dob?dob.lookupCompletedAt:undefined,departedGuestKeys,verifiedMembershipGuestKeys,diagnostics:{source,identitySource,rosterRows:roster.length,fallbackRows:fallback.length,mergedRows:dob.guests.length,dob:dob.diagnostics}};
+ const membership=accepted&&options.revalidateCurrent&&cloudbedsBudgetActive()?await confirmBirthdayMembership(dob.guests,date,dob.evidence,verifiedMembershipGuestKeys):null;
+ const guests=membership?membership.guests.filter(isCurrentDobGuest):dob.guests;
+ if(membership){verifiedMembershipGuestKeys=membership.verified;departedGuestKeys.push(...membership.guests.filter(g=>!isCurrentDobGuest(g)).map(dobGuestKey));}
+ const populationComplete=accepted&&membershipComplete&&expectedGuests!==undefined&&guests.length===expectedGuests&&guests.every(guest=>guest.guestName!=='Guest'&&Boolean(guest.guestID));
+ return{guests,evidence:dob.evidence,populationComplete,reservationObservedAt:[directObservedAt,...Object.values(membership?.observedAt??{})].filter((v):v is string=>Boolean(v)).sort()[0],excludedMembershipGuestKeys:[...observed,...(membership?.guests??[])].filter(g=>terminalBirthdayStay(g.status)).map(g=>JSON.stringify([g.reservationID,dobGuestKey(g)])),observedAt:'observedAt' in dob?dob.observedAt:undefined,attemptedAt:'attemptedAt' in dob?dob.attemptedAt:undefined,lookupCompletedAt:'lookupCompletedAt' in dob?dob.lookupCompletedAt:undefined,departedGuestKeys,verifiedMembershipGuestKeys,...(membership?{birthdayMembershipObservedAt:membership.observedAt,unresolvedBirthdayMembership:membership.unresolved}:{}),diagnostics:{source,identitySource,rosterRows:roster.length,fallbackRows:fallback.length,mergedRows:guests.length,dob:dob.diagnostics}};
 }
 
 export type CurrentRosterGap={reservationID:string;pmsGuests:number;identifiedGuests:number};

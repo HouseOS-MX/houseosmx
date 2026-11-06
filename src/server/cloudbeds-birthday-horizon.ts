@@ -2,6 +2,7 @@ import {cloudbedsOperationalRequest,cloudbedsObservationTime} from './cloudbeds-
 import {birthdayDateWithinStay,type GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 import {dobGuestKey,enrichCloudbedsGuestDobs,type DobDiagnostics,type DobEvidence,type DobEnrichmentOptions} from "@/server/cloudbeds-dob";
 import {supportingRefreshFailed,supportingRequestDiagnostic} from './supporting-refresh-outcome';
+import {terminalBirthdayStay} from '@/domain/booked-birthdays';
 
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -16,6 +17,7 @@ export type BirthdayHorizonResult={
  attemptedAt?:Record<string,string>;lookupCompletedAt?:Record<string,string>;
 
  populationComplete?:boolean;
+ reservationObservedAt?:string;
 };
 
 const rec=(value:unknown):Row|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as Row:null;
@@ -38,6 +40,7 @@ function guestRows(reservation:Row){
  const direct=[reservation.guests,reservation.guestList].find(Array.isArray) as unknown[]|undefined;
  const nested=direct?.map(rec).filter(Boolean) as Row[]|undefined;
  if(nested?.length)return nested;
+ for(const container of [reservation.guests,reservation.guestList]){const dictionary=rec(container);if(dictionary)return str(dictionary,['guestID','guestId'])?[dictionary]:Object.entries(dictionary).flatMap(([key,value])=>rec(value)?[{guestID:key,...value as Row}]:[]);}
  const primary=rec(reservation.guest)||rec(reservation.primaryGuest)||rec(reservation.guestDetails);
  return primary?[primary]:[reservation];
 }
@@ -48,16 +51,18 @@ function normalizedBirthDate(row:Row){
 }
 
 function normalizeReservation(reservation:Row,date:string,horizonEnd:string):GuestSignal[]{
+ if(['propertyID','propertyId'].some(key=>str(reservation,[key])&&str(reservation,[key])!==PROPERTY_ID))return[];
  const reservationID=str(reservation,["reservationID","reservationId","id"])||"unknown";
  const checkIn=str(reservation,["startDate","checkIn","checkInDate","checkinDate"]);
  const checkOut=str(reservation,["endDate","checkOut","checkOutDate","checkoutDate"]);
  const status=str(reservation,["status","reservationStatus"])||"unknown";
+ const booked=['checked_in','in_house','inhouse','confirmed','not_confirmed','not_checked_in'].includes(status.trim().toLowerCase().replace(/[ -]/g,'_'));
  const balance=num(reservation,["balance","balanceDue","outstandingBalance"]);
  const currency=str(reservation,["currency","currencyCode"]);
  return guestRows(reservation).map(guest=>{
   const first=str(guest,["guestFirstName","firstName"])||"";
   const last=str(guest,["guestLastName","lastName"])||"";
-  const guestName=`${first} ${last}`.trim()||str(reservation,["guestName"])||"Guest";
+  const guestName=`${first} ${last}`.trim()||str(guest,['guestName','name'])||str(reservation,["guestName"])||"Guest";
   const birthDate=normalizedBirthDate(guest);
   const birthdayDate=birthdayDateWithinStay(birthDate,checkIn,checkOut,date,horizonEnd);
   return{
@@ -67,7 +72,7 @@ function normalizeReservation(reservation:Row,date:string,horizonEnd:string):Gue
    birthDate,
    checkIn,
    checkOut,
-   status,
+   status:terminalBirthdayStay(status)?status:booked?str(guest,['status','guestStatus'])||status:'unknown',
    birthdayToday:birthdayDate===date,
    birthdayDate,
    birthdayInDays:birthdayDate?daysBetween(date,birthdayDate):null,
@@ -82,7 +87,7 @@ function normalizeReservation(reservation:Row,date:string,horizonEnd:string):Gue
  });
 }
 
-const dedupe=(items:GuestSignal[])=>{const merged=new Map<string,GuestSignal>();for(const item of items){const key=dobGuestKey(item),prior=merged.get(key);if(!prior){merged.set(key,item);continue}merged.set(key,{...prior,...item,reservationID:prior.reservationID,checkIn:[prior.checkIn,item.checkIn].filter((value):value is string=>Boolean(value)).sort()[0]??null,checkOut:[prior.checkOut,item.checkOut].filter((value):value is string=>Boolean(value)).sort().at(-1)??null,birthDate:item.birthDate||prior.birthDate});}return[...merged.values()]};
+const dedupe=(items:GuestSignal[])=>{const merged=new Map<string,GuestSignal>();for(const item of items){const key=JSON.stringify([item.reservationID,dobGuestKey(item)]),prior=merged.get(key);if(!prior){merged.set(key,item);continue}const negative=[prior,item].find(g=>terminalBirthdayStay(g.status));merged.set(key,{...prior,...item,...(negative?{status:negative.status}:{}),birthDate:item.birthDate||prior.birthDate});}return[...merged.values()]};
 
 const request=(params:Record<string,string|number|boolean>)=>cloudbedsOperationalRequest('getReservations',params,true);
 
@@ -110,5 +115,5 @@ export async function getCloudbedsBirthdayHorizon(date:string,horizonEnd:string,
   return{...guest,birthdayDate,birthdayToday:birthdayDate===date,birthdayInDays:birthdayDate?daysBetween(date,birthdayDate):null};
  });
  const upcomingBirthdays=guests.filter(guest=>guest.birthdayDate!==null).sort((a,b)=>(a.birthdayDate||"").localeCompare(b.birthdayDate||"")||a.guestName.localeCompare(b.guestName));
- return{guests,upcomingBirthdays,diagnostics:enriched.diagnostics,evidence:enriched.evidence,observedAt:enriched.observedAt,attemptedAt:enriched.attemptedAt,lookupCompletedAt:enriched.lookupCompletedAt,populationComplete:futureReservations.complete&&inHouseReservations.complete};
+ return{guests,upcomingBirthdays,diagnostics:enriched.diagnostics,evidence:enriched.evidence,observedAt:enriched.observedAt,attemptedAt:enriched.attemptedAt,lookupCompletedAt:enriched.lookupCompletedAt,populationComplete:futureReservations.complete&&inHouseReservations.complete,reservationObservedAt:directObservedAt};
 }

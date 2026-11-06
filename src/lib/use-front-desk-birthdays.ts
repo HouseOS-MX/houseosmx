@@ -94,6 +94,8 @@ export function useFrontDeskBirthdays(date:string,enabled=true){
   const refresh=window.setInterval(refreshBoth,60_000),clock=window.setInterval(()=>setNow(Date.now()),30_000);
   return()=>{active=false;reader.dispose();window.removeEventListener?.(COUNTRY_CONTEXT_CONFIRMED,confirmed);window.clearInterval(refresh);window.clearInterval(clock)};
  },[scope,date,allowed,birthdayAllowed]);
+ const bookedTimes=JSON.stringify(stored.snapshot?.bookedBirthdays?.map(g=>g.confirmedAt)??[]);
+ useEffect(()=>{if(stored.scope!==scope)return;const now=Date.now(),timers=(JSON.parse(bookedTimes) as string[]).map(at=>Date.parse(at)+BIRTHDAY_FRESH_MS+1).filter(at=>Number.isFinite(at)&&at>now).map(at=>setTimeout(()=>setNow(Date.now()),at-now));return()=>timers.forEach(clearTimeout)},[bookedTimes,scope,stored.scope]);
  const confirmedAt=stored.snapshot?.dobSync?.lastConfirmedAt;
  const countryAt=countryStored.snapshot?.nationalityConfirmedAt;
  useEffect(()=>{

@@ -18,7 +18,7 @@ const dayMs=86_400_000;
 
 export type DobRefreshStatus="COMPLETE"|"PARTIAL"|"FAILED";
 export type DobQuality={status:"COMPLETE"|"PARTIAL";expectedPopulation:number|null;observedPopulation:number;confirmedDobs:number;unresolved:number;populationComplete:boolean};
-export type DobSlice={guests:GuestSignal[];quality:DobQuality;diagnostics:DobDiagnostics;confirmedAt:string|null;departedGuestKeys?:string[];evidence?:Record<string,DobEvidence>;attemptEvidence?:Record<string,DobEvidence>;attemptStatus?:DobRefreshStatus;observedAt?:string;observedAtByGuest?:Record<string,string>;attemptedAtByGuest?:Record<string,string>;lookupCompletedAtByGuest?:Record<string,string>;inactiveEvidence?:Record<string,{guest:GuestSignal;evidence:DobEvidence;observedAt:string|null;confirmedAt:string|null}>};
+export type DobSlice={excludedMembershipGuestKeys?:string[];membershipObservedAt?:string;verifiedMembershipGuestKeys?:string[];guests:GuestSignal[];quality:DobQuality;diagnostics:DobDiagnostics;confirmedAt:string|null;departedGuestKeys?:string[];evidence?:Record<string,DobEvidence>;attemptEvidence?:Record<string,DobEvidence>;attemptStatus?:DobRefreshStatus;observedAt?:string;observedAtByGuest?:Record<string,string>;attemptedAtByGuest?:Record<string,string>;lookupCompletedAtByGuest?:Record<string,string>;inactiveEvidence?:Record<string,{guest:GuestSignal;evidence:DobEvidence;observedAt:string|null;confirmedAt:string|null}>};
 export type BirthdaySlice=DobSlice&{upcomingBirthdays:GuestSignal[]};
 export type TodayBirthdayCheck={date:string;lastAttemptAt:string;confirmedAt:string|null;status:'COMPLETE'|'INCOMPLETE'|'FAILED';partialCoverage:boolean;birthdays:GuestSignal[];scope?:'VERIFIED_CURRENT_GUESTS';upcomingBirthdays?:GuestSignal[]};
 export type CloudbedsDobSnapshot={
@@ -62,7 +62,8 @@ function relevant(guest:GuestSignal,date:string,horizonEnd:string,mode:MergeInpu
  * remove departed guests; a confirmed null DOB can remove a corrected DOB.
  */
 export function reconcileDobGuests(input:MergeInput){
- const prior=new Map(input.prior.map(guest=>[dobGuestKey(guest),guest] as const));
+ const mergeKey=(guest:GuestSignal)=>input.mode==='BIRTHDAY'?JSON.stringify([guest.reservationID,dobGuestKey(guest)]):dobGuestKey(guest);
+ const prior=new Map(input.prior.map(guest=>[mergeKey(guest),guest] as const));
  const priorExtensions=new Map<string,GuestSignal[]>();
  if(input.mode==="ROSTER")for(const guest of input.prior){
   const name=guest.guestName.trim().toLowerCase().replace(/\s+/g," ");
@@ -77,20 +78,24 @@ export function reconcileDobGuests(input:MergeInput){
  // An explicit current checkout is authoritative even in a partial refresh.
  const departed=new Set(input.mode==="ROSTER"?[...(input.departedGuestKeys??[]),...input.current.filter(guest=>!isCurrentDobGuest(guest)).map(dobGuestKey)]:[]);
  for(const observed of current){
-  const key=dobGuestKey(observed),direct=prior.get(key);
+  const key=mergeKey(observed),direct=prior.get(key);
   const extensionKey=`${observed.guestName.trim().toLowerCase().replace(/\s+/g," ")}:${observed.checkIn?.slice(0,10)??""}`;
   const extensionMatches=direct?[]:priorExtensions.get(extensionKey)??[];
   // Cloudbeds may issue a new reservation-scoped guest ID for an extension.
   // Transfer confirmed DOB evidence only across an unambiguous same-name,
   // same-day handoff; ambiguous names remain unresolved.
-  const previous=direct??(extensionMatches.length===1?extensionMatches[0]:undefined),evidence=input.evidence[key]??"UNCONFIRMED";
+  // Preserve the existing same-profile extension continuity without joining
+  // distinct future/terminal stays or inferring identity from a name.
+  const sameSegment=input.mode==='BIRTHDAY'&&!direct&&observed.guestID?[...prior.values()].filter(g=>g.guestID===observed.guestID&&g.checkIn===observed.checkIn&&isCurrentDobGuest(g)&&isCurrentDobGuest(observed)):[];
+  const previous=direct??(sameSegment.length===1?sameSegment[0]:extensionMatches.length===1?extensionMatches[0]:undefined),evidence=input.evidence[dobGuestKey(observed)]??"UNCONFIRMED";
+  if(sameSegment.length===1)supersededPrior.add(mergeKey(sameSegment[0]));
   if(input.mode==="ROSTER"&&previous&&dobGuestKey(previous)!==key)supersededPrior.add(dobGuestKey(previous));
   const birthDate=evidence==="UNCONFIRMED"&&!observed.birthDate?previous?.birthDate??null:observed.birthDate;
   const birthdayDate=input.mode==="BIRTHDAY"?birthdayDateWithinStay(birthDate,observed.checkIn,observed.checkOut,input.date,input.horizonEnd):null;
   merged.set(key,{...previous,...observed,birthDate,birthdayDate,birthdayToday:birthdayDate===input.date,birthdayInDays:birthdayDate?daysBetween(input.date,birthdayDate):null});
  }
  if(!input.populationComplete){
-  for(const previous of input.prior){const key=dobGuestKey(previous);if(!merged.has(key)&&!departed.has(key)&&!supersededPrior.has(key)&&relevant(previous,input.date,input.horizonEnd,input.mode))merged.set(key,previous)}
+  for(const previous of input.prior){const key=mergeKey(previous);if(!merged.has(key)&&!departed.has(key)&&!supersededPrior.has(key)&&relevant(previous,input.date,input.horizonEnd,input.mode))merged.set(key,previous)}
  }
  return input.mode==="ROSTER"?reconcileCurrentDobProfiles([...merged.values()]):[...merged.values()];
 }
@@ -146,12 +151,13 @@ function checkedCurrentSubset(input:RefreshInput,source:(Awaited<ReturnType<type
  const current=active.filter(g=>verified(g)),times=source?.observedAt??{},evidence=source?.evidence??{};
  const checked=current.filter(g=>{const at=times[dobGuestKey(g)],elapsed=now-Date.parse(at??'');return evidence[dobGuestKey(g)]!=='UNCONFIRMED'&&evidence[dobGuestKey(g)]!=null&&Number.isFinite(elapsed)&&elapsed>=0&&elapsed<=DOB_REFRESH_MS&&birthdayCalendarDate(at)===input.date;});
  const matches=new Map(upcoming(checked.filter(g=>evidence[dobGuestKey(g)]==='DOB_PRESENT'),input.date,input.horizonEnd).filter(g=>(g.birthdayInDays??-1)<=1).map(g=>[dobGuestKey(g),g]));
- const stamps=checked.map(g=>times[dobGuestKey(g)]);
+ // A membership lookup cannot renew an older DOB confirmation (or vice versa).
+ const stamps=checked.flatMap(g=>[times[dobGuestKey(g)],source?.birthdayMembershipObservedAt?.[JSON.stringify([g.reservationID,dobGuestKey(g)])]].filter((at):at is string=>Boolean(at)));
  // An unfinished check cannot erase an existing positive. An explicit removal,
  // departure or unverified membership still takes precedence; no time is renewed.
  for(const g of previous?.upcomingBirthdays??previous?.birthdays??[]){const key=dobGuestKey(g);if(verified(g,true)&&!matches.has(key)&&(!evidence[key]||evidence[key]==='UNCONFIRMED')){matches.set(key,g);if(previous?.confirmedAt)stamps.push(previous.confirmedAt);}}
  const verifiedEmpty=membershipCurrent&&input.expectedGuests===0&&rows.length===0&&source?.populationComplete===true;
- const complete=Boolean(source?.refreshSucceeded&&membershipCurrent&&(checked.length>0||verifiedEmpty));
+ const complete=Boolean(source?.refreshSucceeded&&membershipCurrent&&!source?.unresolvedBirthdayMembership?.length&&(checked.length>0||verifiedEmpty));
  const upcomingBirthdays=[...matches.values()];
  return{date:input.date,lastAttemptAt:attemptAt,scope:'VERIFIED_CURRENT_GUESTS',status:!source?.refreshSucceeded?'FAILED':complete?'COMPLETE':'INCOMPLETE',partialCoverage:!source?.populationComplete||current.length!==input.expectedGuests||checked.length<current.length||checked.some(g=>!g.birthDate),confirmedAt:stamps.sort()[0]??(verifiedEmpty&&complete?attemptAt:previous?.confirmedAt??null),birthdays:upcomingBirthdays.filter(g=>g.birthdayInDays===0),upcomingBirthdays};
 }
@@ -175,7 +181,7 @@ async function refresh(input:RefreshInput,prior:CloudbedsDobSnapshot|null,attemp
   const guests=reconcileDobGuests({prior:prior?.roster.guests??[],current:source.guests,evidence:source.evidence,populationComplete,departedGuestKeys:source.departedGuestKeys,date:input.date,horizonEnd:input.horizonEnd,mode:"ROSTER"});
   const currentQuality=quality(source.guests,input.expectedGuests,populationComplete,source.evidence);
   if(!source.refreshSucceeded)currentQuality.status='PARTIAL';
-  roster={guests,quality:currentQuality,inactiveEvidence:retireEvidence(prior?.roster,guests),observedAtByGuest:source.observedAt,attemptedAtByGuest:{...prior?.roster.attemptedAtByGuest,...source.attemptedAt},lookupCompletedAtByGuest:source.lookupCompletedAt,evidence:retainedEvidence(guests,prior?.roster.evidence,source.evidence),attemptEvidence:source.evidence,attemptStatus:currentQuality.status,observedAt:attemptAt,diagnostics:source.diagnostics.dob,confirmedAt:source.refreshSucceeded&&currentQuality.status==="COMPLETE"?confirmationTime(source.guests,source.observedAt,attemptAt):prior?.roster.confirmedAt??null,departedGuestKeys:source.departedGuestKeys};
+  roster={guests,membershipObservedAt:source.reservationObservedAt,verifiedMembershipGuestKeys:source.verifiedMembershipGuestKeys,excludedMembershipGuestKeys:source.excludedMembershipGuestKeys,quality:currentQuality,inactiveEvidence:retireEvidence(prior?.roster,guests),observedAtByGuest:source.observedAt,attemptedAtByGuest:{...prior?.roster.attemptedAtByGuest,...source.attemptedAt},lookupCompletedAtByGuest:source.lookupCompletedAt,evidence:retainedEvidence(guests,prior?.roster.evidence,source.evidence),attemptEvidence:source.evidence,attemptStatus:currentQuality.status,observedAt:attemptAt,diagnostics:source.diagnostics.dob,confirmedAt:source.refreshSucceeded&&currentQuality.status==="COMPLETE"?confirmationTime(source.guests,source.observedAt,attemptAt):prior?.roster.confirmedAt??null,departedGuestKeys:source.departedGuestKeys};
  }
  else if(roster)roster={...roster,attemptStatus:'FAILED',attemptEvidence:{}};
  if(!roster)roster={guests:[],quality:{status:"PARTIAL",expectedPopulation:input.expectedGuests,observedPopulation:0,confirmedDobs:0,unresolved:input.expectedGuests,populationComplete:false},diagnostics:emptyDiagnostics(),confirmedAt:null};
@@ -186,7 +192,7 @@ async function refresh(input:RefreshInput,prior:CloudbedsDobSnapshot|null,attemp
   const guests=reconcileDobGuests({prior:prior?.birthdays.guests??[],current:source.guests,evidence,populationComplete,date:input.date,horizonEnd:input.horizonEnd,mode:"BIRTHDAY"});
   const upcomingBirthdays=upcoming(guests,input.date,input.horizonEnd),currentQuality=quality(source.guests,null,populationComplete,evidence);
   const everyActiveAlertObserved=upcomingBirthdays.length>0&&upcomingBirthdays.every(guest=>evidence[dobGuestKey(guest)]==="DOB_PRESENT");
-  birthdays={guests,upcomingBirthdays,quality:currentQuality,evidence:retainedEvidence(guests,prior?.birthdays.evidence,evidence),observedAtByGuest:{...prior?.birthdays.observedAtByGuest,...source.observedAt},attemptedAtByGuest:{...prior?.birthdays.attemptedAtByGuest,...source.attemptedAt},lookupCompletedAtByGuest:{...prior?.birthdays.lookupCompletedAtByGuest,...source.lookupCompletedAt},diagnostics:source.diagnostics,confirmedAt:source.refreshSucceeded&&(currentQuality.status==="COMPLETE"||everyActiveAlertObserved)?confirmationTime(currentQuality.status==='COMPLETE'?source.guests:upcomingBirthdays,source.observedAt,attemptAt):prior?.birthdays.confirmedAt??null};
+  birthdays={guests,upcomingBirthdays,membershipObservedAt:source.reservationObservedAt,quality:currentQuality,evidence:retainedEvidence(guests,prior?.birthdays.evidence,evidence),observedAtByGuest:{...prior?.birthdays.observedAtByGuest,...source.observedAt},attemptedAtByGuest:{...prior?.birthdays.attemptedAtByGuest,...source.attemptedAt},lookupCompletedAtByGuest:{...prior?.birthdays.lookupCompletedAtByGuest,...source.lookupCompletedAt},diagnostics:source.diagnostics,confirmedAt:source.refreshSucceeded&&(currentQuality.status==="COMPLETE"||everyActiveAlertObserved)?confirmationTime(currentQuality.status==='COMPLETE'?source.guests:upcomingBirthdays,source.observedAt,attemptAt):prior?.birthdays.confirmedAt??null};
  }
  if(!birthdays)birthdays={guests:[],upcomingBirthdays:[],quality:{status:"PARTIAL",expectedPopulation:null,observedPopulation:0,confirmedDobs:0,unresolved:0,populationComplete:false},diagnostics:emptyDiagnostics(),confirmedAt:null};
 
