@@ -1,10 +1,30 @@
-// Display pagination only. Never changes country order, counts, receipts or history.
+import {country} from './world-at-the-bar-game.mjs';
+// Presentation only. Never changes counts, commands, receipts or history.
 export function leaderboardLayout(width,height){
  const columns=width>=960?4:3,cell=width<700?88:64,rows=Math.max(1,Math.min(8,Math.floor(Math.max(0,height)/cell)));
  return {columns,rows,size:columns*rows};
 }
 export function stableCountryOrder(previous,desired){
  const eligible=new Set(desired);return [...new Set([...previous.filter(code=>eligible.has(code)),...desired])];
+}
+export function rankedCountryOrder(desired,rankings){
+ const counts=new Map(rankings.map(row=>[row.code,row.count]));
+ return [...new Set(desired)].sort((a,b)=>(counts.get(b)||0)-(counts.get(a)||0)||(country(a)?.name||a).localeCompare(country(b)?.name||b,'en')||(a<b?-1:a>b?1:0));
+}
+// Hold positions through the whole physical gesture and queued save burst. The
+// one-shot timer only settles presentation; it never fetches or sends an action.
+export function createAutomaticCountryOrder({onReady=()=>{},now=()=>performance.now(),setTimer=setTimeout,clearTimer=clearTimeout,quietMs=1500}={}){
+ let order=[],latest=[],pending=false,idleAt=0,timer=null;const held=new Set();
+ const changed=()=>order.length!==latest.length||order.some((code,i)=>code!==latest[i]);
+ const cancel=()=>{if(timer!==null)clearTimer(timer);timer=null};
+ function schedule(){cancel();if(!changed()||pending||held.size)return;if(now()>=idleAt)return;timer=setTimer(()=>{timer=null;onReady()},idleAt-now());}
+ return{
+  update(desired,waiting=false){latest=[...new Set(desired)];pending=waiting;if(!order.length||!pending&&!held.size&&now()>=idleAt)order=[...latest];schedule();return [...order]},
+  hold(token){held.add(token);cancel()},
+  release(token){if(!held.delete(token))return;idleAt=now()+quietMs;schedule()},
+  interact(){idleAt=now()+quietMs;schedule()},
+  releaseAll(){held.clear();idleAt=now()+quietMs;schedule()},
+ };
 }
 export function countryPage(countries,index,size){
  const count=Math.max(1,Math.floor(size)||1),pages=Math.max(1,Math.ceil(countries.length/count));
