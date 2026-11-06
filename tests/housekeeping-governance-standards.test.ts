@@ -83,7 +83,7 @@ describe("exact turnover governance",()=>{
  });
  it("does not bind reconciliation, occupied or unreleased work",()=>{
   expect(cloudbedsCandidates({...turnover,kind:"RECONCILE"},{status:"OPEN",evidence:[]},tools,false)[0].policy.standardId).toBeUndefined();
-  expect(cloudbedsCandidates({...turnover,roomOccupied:true},{status:"OPEN",evidence:[]},tools,false)[0].policy.standardId).toBeUndefined();
+  expect(cloudbedsCandidates({...turnover,roomOccupied:true},{status:"OPEN",evidence:[]},tools,false)).toEqual([]);
   expect(cloudbedsCandidates({...turnover,houseRoomId:null},{status:"OPEN",evidence:[]},tools,false)[0].policy.standardId).toBeUndefined();
   expect(cloudbedsCandidates({...turnover,workReleased:false},{status:"OPEN",evidence:[]},tools,false)).toEqual([]);
  });
