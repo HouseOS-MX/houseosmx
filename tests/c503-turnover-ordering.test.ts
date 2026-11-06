@@ -2,7 +2,7 @@ import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 import {cloudbedsTurnoverStandardV1} from '@/config/operations/stayover-bathroom';
 import type {CloudbedsWorkQueue} from '@/domain/cloudbeds-work';
 import {cloudbedsCandidates,syncCloudbedsHousekeepingCandidates} from '@/server/requirement-engine';
-import {readCurrentTurnoverThreeS} from '@/server/turnover-three-s';
+import {readCurrentTurnoverThreeS,syncTurnoverThreeSIfActivated} from '@/server/turnover-three-s';
 import {refreshTurnoverSource} from '@/server/turnover-source-refresh';
 import {withCanonicalSourceRequest} from '@/server/canonical-refresh-diagnostics';
 // The identical ordering writer now belongs to the scheduled refresh, not GET.
@@ -50,6 +50,32 @@ beforeEach(()=>{
 });
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllEnvs();vi.unstubAllGlobals()});
 describe('C503 scheduled canonical turnover ordering',()=>{
+ it.each(['OPEN','IN_PROGRESS','SUBMITTED','VERIFIED','REJECTED'] as const)('never creates unbound turnover work for a currently occupied unit, including retained %s work',status=>{
+  const occupied={...m.queue.turnover[0],roomOccupied:true},state={status,evidence:[]},before=JSON.stringify({occupied,state});
+  expect(cloudbedsCandidates(occupied,state,{standards:m.standards},false)).toEqual([]);
+  expect(JSON.stringify({occupied,state})).toBe(before);expect(m.requests).toHaveLength(0);
+ });
+ it('an occupied-to-released transition establishes one governed Requirement without an intervening unbound row',async()=>{
+  const retained=history(3);m.rows=structuredClone(retained);
+  const occupied={...m.queue.turnover[0],roomOccupied:true};
+  await syncCloudbedsHousekeepingCandidates({items:[occupied],workState:{},tools:{standards:m.standards},operatingDate:m.queue.date});
+  expect(m.rows).toEqual(retained);expect(m.posts).toHaveLength(0);
+  expect((await refreshResponse()).status).toBe(200);expect(m.rows).toHaveLength(4);expect(m.rows.slice(0,3)).toEqual(retained);
+  const created=m.rows[3];expect(created).toMatchObject({status:'OPEN',policy_json:{source:'PUBLISHED_STANDARD',standardId:'std-cloudbeds-turnover',standardVersion:1,independentVerification:true}});
+  const readback=await readCurrentTurnoverThreeS();expect(readback.evaluation.subjects[0]).toMatchObject({requirementId:created.id,state:'CLEANING_REQUIRED'});expect(readback.evaluation.verifiedReady).toBe(0);
+  await refreshResponse();expect(m.rows).toHaveLength(4);expect(m.events.filter(e=>e.event_type==='REQUIREMENT_CREATED')).toHaveLength(1);
+ });
+ it('reconstructs the exact legacy-linkage error without replacing the existing unbound Requirement',async()=>{
+  m.rows=[{...dbrow(raw()),requirement_key:'synthetic-legacy',policy_json:{source:'SOURCE_TRUTH'},status:'OPEN'}];const before=structuredClone(m.rows);
+  await expect(syncTurnoverThreeSIfActivated(m.queue)).rejects.toMatchObject({name:'TurnoverLinkageIncompleteError',message:'Canonical governed turnover Requirement linkage is incomplete; Three-S activation was not applied.',governance:{status:'INCOMPLETE',reason:'INCOMPLETE_GOVERNED_LINKAGE',linkedTurnovers:0,issues:[{reason:'LEGACY_POLICY',requirementIds:[m.rows[0].id]}]}});
+  expect(m.rows).toEqual(before);expect(m.posts).toHaveLength(0);expect(m.events).toHaveLength(0);expect(m.requests.every(r=>r.method==='GET')).toBe(true);
+ });
+ it('an isolated approved-successor model preserves legacy history and submitted work without claiming READY',async()=>{
+  const governed={...dbrow(raw()),assigned_person_id:'synthetic-cleaner',related_requirement_ids:[] as string[]},legacy={...governed,id:'synthetic-prior',requirement_key:'synthetic-legacy',policy_json:{source:'SOURCE_TRUTH'},status:'SUPERSEDED',related_requirement_ids:[governed.id]};
+  governed.related_requirement_ids=[legacy.id];m.rows=[legacy,governed];m.work={[m.queue.turnover[0].id]:{status:'SUBMITTED',evidence:[],updatedAt:m.queue.asOf,updatedBy:'Synthetic cleaner'}};const before=JSON.stringify({rows:m.rows,work:m.work});
+  const response=await refreshResponse();expect(await response.json()).not.toHaveProperty('turnoverGovernance');const readback=await readCurrentTurnoverThreeS();
+  expect(readback.evaluation).toMatchObject({awaitingVerification:1,verifiedReady:0});expect(readback.evaluation.subjects[0].requirementId).toBe(governed.id);expect(JSON.stringify({rows:m.rows,work:m.work})).toBe(before);expect(m.posts).toHaveLength(0);
+ });
  it('reproduces a new subject with no row, establishes it before Three-S and returns the unchanged feed',async()=>{
   expect(m.rows).toHaveLength(0);const response=await refreshResponse();expect(response.status).toBe(200);expect(response.headers.get('x-houseos-source-request-id')).toMatch(/^[0-9a-f-]{36}$/);expect(await response.json()).toEqual(m.queue);
   expect(m.rows).toHaveLength(1);expect(m.rows[0]).toMatchObject({source_ref:m.queue.turnover[0].id,policy_json:{standardId:'std-cloudbeds-turnover',standardVersion:1},status:'OPEN'});
