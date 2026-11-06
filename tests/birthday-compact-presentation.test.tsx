@@ -13,6 +13,11 @@ const rows:BookedBirthday[]=[['today','2026-11-06',0,'In house'],['tomorrow','20
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(stamp)});afterEach(()=>vi.useRealTimers());
 const markup=(element:React.ReactElement)=>renderToStaticMarkup(element);
 
+for(const state of ['EXPIRED','LAST_CONFIRMED'])for(const count of [0,3])it(`does not present the previous ${count} as current in ${state} Programming`,()=>{
+ const html=markup(<TodayBirthdayProgramming date={date} count={count} state={state} confirmedAt={stamp} names={['Synthetic retained name']}/>);
+ expect(html).toContain('In-house birthdays today: unknown');expect(html).toContain(`Last confirmed in-house birthdays today: ${count}`);expect(html).toContain('Synthetic retained name');
+});
+
 it('uses one compact date and status per guest, including expected arrivals',()=>{
  const html=markup(<BookedStayBirthdays rows={rows} date={date}/>),visible=html.split('<details')[0];
  expect(visible).toContain('Synthetic today</b> · <time dateTime="2026-11-06">Today</time> · In house');
