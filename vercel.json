@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "ui/b-drink-auto-ranking-20261106": false,
       "perf/b-drink-counter-response-20261106": false,
       "fix/d-daily-brief-returning-names-01": false,
       "fix/c-guest-moments-current-retained-01": false,
