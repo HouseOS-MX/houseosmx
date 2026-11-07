@@ -2,6 +2,7 @@ import {dobGuestKey} from "@/server/cloudbeds-dob";
 import type {GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 import type {CloudbedsTodaySnapshot} from '@/server/cloudbeds';
 import type {DobEvidence} from '@/server/cloudbeds-dob';
+import {buildDobUnresolvedBreakdown,type DobUnresolvedBreakdown} from '@/domain/dob-unresolved-positions';
 
 /** DOB capture follows authoritative guest state, not scheduled stay boundaries. */
 export function isCurrentDobGuest(guest:Pick<GuestSignal,"status">){
@@ -23,7 +24,7 @@ export function reconcileCurrentDobProfiles(guests:GuestSignal[]):GuestSignal[]{
  return [...profiles.values()];
 }
 
-export type DobPopulation={date:string;asOf:string;expectedGuests:number;authoritative:boolean;stays:Array<{reservationID:string;guestCount:number}>};
+export type DobPopulation={date:string;asOf:string;expectedGuests:number;authoritative:boolean;stays:Array<{reservationID:string;guestCount:number;guestCountEstimated?:boolean}>};
 export type CurrentDobCoverage={
  expectedGuests:number;populationAvailable:boolean;populationComplete:boolean;profileRecords:number;profileMissing:number;
  dobKnown:number;dobUnknown:number|null;dobIdentifiedMissing:number;dobUnresolved:number|null;
@@ -31,7 +32,7 @@ export type CurrentDobCoverage={
  sourceStatus:'COMPLETE'|'PARTIAL'|'UNAVAILABLE';populationAsOf:string|null;dobEvidenceAsOf:string|null;dobAttemptAsOf:string|null;
  sourceObservedPopulation:number|null;reconciliation:'CURRENT_PMS_MEMBERSHIP_WITH_RETAINED_DOB_EVIDENCE';
 };
-export type CurrentDobProjection={coverage:CurrentDobCoverage;guests:GuestSignal[];missingGuests:GuestSignal[];states:Record<string,'PRESENT'|'MISSING'|'UNKNOWN'>};
+export type CurrentDobProjection={coverage:CurrentDobCoverage;guests:GuestSignal[];missingGuests:GuestSignal[];states:Record<string,'PRESENT'|'MISSING'|'UNKNOWN'>;unresolvedReservations?:DobUnresolvedBreakdown};
 
 /** The PMS current reservation population supplies the only live denominator.
  * Profile omission is not departure evidence; a complete PMS membership set is. */
@@ -41,7 +42,7 @@ export function dobPopulationFromToday(today:CloudbedsTodaySnapshot|null|undefin
  const ids=new Set(stays.map(row=>row.reservationID));
  const expectedGuests=Math.max(0,today.counts.inHouseGuests);
  const authoritative=ids.size===stays.length&&stays.every(row=>row.reservationID&&row.reservationID!=='unknown'&&!row.guestCountEstimated)&&stays.reduce((sum,row)=>sum+row.guestCount,0)===expectedGuests;
- return{date:today.date,asOf:today.asOf,expectedGuests,authoritative,stays:stays.map(row=>({reservationID:row.reservationID,guestCount:row.guestCount}))};
+ return{date:today.date,asOf:today.asOf,expectedGuests,authoritative,stays:stays.map(row=>({reservationID:row.reservationID,guestCount:row.guestCount,...(row.guestCountEstimated?{guestCountEstimated:true}:{})}))};
 }
 
 /** Reconcile durable DOB evidence against authoritative current PMS membership.
@@ -51,7 +52,7 @@ export function reconcileCurrentDobCoverage(input:{population:DobPopulation|null
  const expectedGuests=population?.expectedGuests??0;
  const sourceStatus=source?.status??'UNAVAILABLE';
  const coverage:CurrentDobCoverage={expectedGuests,populationAvailable:Boolean(population),populationComplete:false,profileRecords:0,profileMissing:expectedGuests,dobKnown:0,dobUnknown:null,dobIdentifiedMissing:0,dobUnresolved:population?expectedGuests:null,dobCoverageStatus:population?'PARTIAL':'UNAVAILABLE',coveragePct:null,birthdayAlertsComplete:null,sourceStatus,populationAsOf:population?.asOf??null,dobEvidenceAsOf:source?.evidenceAsOf??source?.lastAttemptAt??null,dobAttemptAsOf:source?.lastAttemptAt??null,sourceObservedPopulation:source?.observedPopulation??null,reconciliation:'CURRENT_PMS_MEMBERSHIP_WITH_RETAINED_DOB_EVIDENCE'};
- if(!population)return{coverage,guests:[],missingGuests:[],states:{}};
+ if(!population)return{coverage,guests:[],missingGuests:[],states:{},unresolvedReservations:buildDobUnresolvedBreakdown({total:null,expectedGuests:0,stays:[],accepted:[],candidates:[],identityEvidenceAvailable:false})};
  const memberships=new Map(population.stays.map(stay=>[stay.reservationID,stay.guestCount]));
  const candidates=reconcileCurrentDobProfiles(input.guests).filter(guest=>memberships.has(guest.reservationID)&&(!guest.checkIn||guest.checkIn.slice(0,10)<=population.date));
  const byReservation=new Map<string,GuestSignal[]>();
@@ -80,5 +81,6 @@ export function reconcileCurrentDobCoverage(input:{population:DobPopulation|null
  coverage.dobUnknown=population.authoritative?expectedGuests-coverage.dobKnown:null;
  coverage.coveragePct=population.authoritative?(expectedGuests?coverage.dobKnown/expectedGuests*100:0):null;
  coverage.birthdayAlertsComplete=coverage.populationComplete&&coverage.dobUnresolved===0?missingGuests.length===0:false;
- return{coverage,guests,missingGuests,states};
+ const unresolvedReservations=buildDobUnresolvedBreakdown({total:coverage.dobUnresolved,expectedGuests,stays:population.stays,accepted:guests.map(guest=>({reservationID:guest.reservationID,state:states[dobGuestKey(guest)]})),candidates,identityEvidenceAvailable:sourceStatus!=='UNAVAILABLE'});
+ return{coverage,guests,missingGuests,states,unresolvedReservations};
 }

@@ -77,7 +77,7 @@ export async function GET(request:Request){
    checkInAudit:{reservationID:guest.reservationID,checkedInAt:null,actorType:null,actorID:null,actorName:null,attribution:"UNAVAILABLE" as const},
   }));
   return Response.json({
-   ok:true,propertyId:PROPERTY_ID,date,asOf:new Date().toISOString(),source:"CLOUDBEDS_PMS",coverage,missingGuests,
+   ok:true,propertyId:PROPERTY_ID,date,asOf:new Date().toISOString(),source:"CLOUDBEDS_PMS",coverage,missingGuests,unresolvedReservations:projection.unresolvedReservations,
    identifiedMissingCount:missingGuests.length,unattributedMissingCount:coverage.dobUnresolved,unresolvedDobCount:coverage.dobUnresolved,
    roster:{source:"canonical-dob-snapshot",rows:projection.guests.length,expectedGuests:coverage.expectedGuests,shortfall:coverage.profileMissing,status:coverage.sourceStatus,lastAttemptAt:coverage.dobAttemptAsOf},
    attributionStatus:'PENDING',tracking:{status:'NOT_CHECKED',detail:'Optional tracking read pending; configuration is unchanged.'},governedRequirement:null,

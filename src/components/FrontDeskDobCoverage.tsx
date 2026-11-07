@@ -17,7 +17,7 @@ export function FrontDeskDobCoverage({source,calendarDate,compact=false}:Props){
  const {user,profile,verification}=useAccessSession();
  const allowed=verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'GUEST_VIEW')&&hasPermission(profile,'GUEST_MOMENTS_VIEW');
  const scope=JSON.stringify([clientSecurityIdentity(user,profile),calendarDate,allowed]);
- const [request,setRequest]=useState<{scope:string;sequence:number}|null>(null);
+ const [request,setRequest]=useState<{scope:string;sequence:number;unresolved?:boolean}|null>(null);
  useEffect(()=>{setRequest(null)},[scope]);
  const coverage=allowed?source.coverage.value:null;
  const open=allowed&&request?.scope===scope;
@@ -30,13 +30,14 @@ export function FrontDeskDobCoverage({source,calendarDate,compact=false}:Props){
  const percent=coverage?Math.round(coverage.coveragePct??0):0;
  const title=coverage?`${coverage.dobKnown} of ${coverage.expectedGuests} current in-house guests have a DOB (${percent}%). ${coverage.dobUnknown} DOBs not captured.`:'DOB coverage unavailable';
  const content=<><CakeCoverage compact={compact} percent={percent} available={Boolean(coverage&&coverage.expectedGuests>0)} birthdayToday={Boolean(birthdayToday)}/><strong>{coverage?`${coverage.dobKnown}/${coverage.expectedGuests} DOBs`:'DOB coverage unavailable'}</strong><span>{coverage?`${percent}% · ${coverage.dobUnknown} not captured`:allowed?(compact?source.coverage.phase:source.coverage.message):'DOB coverage is restricted.'}</span></>;
+ const gaps=coverage&&<>{coverage.dobIdentifiedMissing} identified without DOB · <button type="button" style={{border:0,background:'transparent',color:'inherit',padding:'4px 0',font:'inherit',textDecoration:'underline',cursor:'pointer'}} onClick={()=>setRequest(p=>({scope,sequence:(p?.sequence??0)+1,unresolved:true}))}>{coverage.dobUnresolved} unresolved positions</button></>;
  return <div className={styles.dobCake} data-frontdesk-dob-cake="true" data-coverage-phase={allowed?source.coverage.phase:'RESTRICTED'}>
   {allowed&&coverage?<button type="button" title={title} aria-label="Open in-house guests missing date of birth" onClick={()=>setRequest(p=>({scope,sequence:(p?.sequence??0)+1}))}>{content}</button>:<div role="img" aria-label={title}>{content}</div>}
-  {compact?<><small>{allowed?source.coverage.phase:'RESTRICTED'}</small><details><summary>Coverage details</summary>{coverage&&<p>In-house as of {time(coverage.populationAsOf)} · DOB evidence {time(coverage.dobEvidenceAsOf)}</p>}{coverage&&<p>{coverage.dobIdentifiedMissing} identified without DOB · {coverage.dobUnresolved} unresolved positions</p>}<p>{allowed?source.coverage.message:'DOB coverage is restricted.'}</p></details></>:<>
-  {coverage&&<small>{coverage.dobIdentifiedMissing} identified without DOB · {coverage.dobUnresolved} unresolved positions</small>}
+  {compact?<><small>{allowed?source.coverage.phase:'RESTRICTED'}</small><details><summary>Coverage details</summary>{coverage&&<p>In-house as of {time(coverage.populationAsOf)} · DOB evidence {time(coverage.dobEvidenceAsOf)}</p>}{coverage&&<p>{gaps}</p>}<p>{allowed?source.coverage.message:'DOB coverage is restricted.'}</p></details></>:<>
+  {coverage&&<small>{gaps}</small>}
   {coverage&&<small>In-house as of {time(coverage.populationAsOf)} · DOB evidence {time(coverage.dobEvidenceAsOf)}</small>}
   {coverage&&(source.coverage.phase!=='CURRENT'||source.refreshFailed)&&<small role="status">{source.coverage.message}</small>}
   </>}
-  {open&&<DobDetailDialog detail={state.detail} loading={state.loading} error={state.error} refreshDisabled={state.denied} onClose={close} onRefresh={state.refresh}/>}
+  {open&&<DobDetailDialog detail={state.detail} loading={state.loading} error={state.error} refreshDisabled={state.denied} onClose={close} onRefresh={state.refresh} initialUnresolvedOpen={Boolean(request?.unresolved)}/>}
  </div>;
 }
