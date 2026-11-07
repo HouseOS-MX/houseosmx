@@ -87,7 +87,8 @@
       "fix/a-staff-signal-summaries-01": false,
       "fix/d-bar-chart-lines-01": false,
       "fix/c-birthday-membership-01": false,
-      "ui/c-birthday-compact-01": false
+      "ui/c-birthday-compact-01": false,
+      "ui/c-turnover-card-compact-01": false
     }
   },
   "crons": [
