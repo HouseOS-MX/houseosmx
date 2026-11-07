@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/b-mariel-birthday-20261106": false,
       "fix/a-db-access-pressure-01": false,
       "fix/a-turnover-backing-failure-01": false,
       "ui/b-drink-auto-ranking-20261106": false,
