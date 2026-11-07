@@ -8,7 +8,8 @@ export function historyWindows(at:string){
  const end=Date.parse(at);if(!Number.isFinite(end))throw new WorldBarError('Historical game time is unavailable.',503);
  const today=worldBarParts(at).date,yesterday=dayBefore(today,1),bestStart=dayBefore(today,7);
  const midnight=worldBarWindow(today).from,previous=worldBarWindow(yesterday).from,completed=worldBarWindow(bestStart).from,rolling=new Date(end-7*86400000).toISOString();
- return {zone:WORLD_BAR_ZONE,rolling:{from:rolling,to:at},yesterday:{date:yesterday,from:previous,to:midnight},bestDay:{from:completed,to:midnight},from:completed<rolling?completed:rolling};
+ const previousNights=[1,2,3].map(days=>{const date=dayBefore(today,days),{from,to}=worldBarWindow(date);return {date,from,to};});
+ return {zone:WORLD_BAR_ZONE,rolling:{from:rolling,to:at},yesterday:{date:yesterday,from:previous,to:midnight},previousNights,bestDay:{from:completed,to:midnight},from:completed<rolling?completed:rolling};
 }
 export function historyEvent(row:HistoryRow):WorldBarEvent{
  const e=row.payload_json as unknown as WorldBarEvent;
@@ -40,5 +41,5 @@ export function aggregateWorldBarHistory(input:{at:string;revision:number;first:
   const max=Math.max(0,...[...counts.values()].map(r=>r.count)),winners=[...counts.values()].filter(r=>r.count===max).sort((a,b)=>a.country.localeCompare(b.country)||String(a.date??'').localeCompare(String(b.date??'')));
   return {status:max?'AVAILABLE':'NO_ENTRIES',...window,count:max,winners};
  }
- return {version:1,zone:WORLD_BAR_ZONE,asOf:input.at,expiresAt:new Date(Date.parse(input.at)+60000).toISOString(),revision:input.revision,historyStartedAt:start,basis:'CONFIRMED_MANUAL_ADD_MINUS_UNDO',rolling:fact(windows.rolling),yesterday:{...fact(windows.yesterday),date:windows.yesterday.date},bestDay:{...fact(windows.bestDay,true),basis:'SEVEN_COMPLETED_CDMX_CALENDAR_DAYS'}};
+ return {version:1,zone:WORLD_BAR_ZONE,asOf:input.at,expiresAt:new Date(Date.parse(input.at)+60000).toISOString(),revision:input.revision,historyStartedAt:start,basis:'CONFIRMED_MANUAL_ADD_MINUS_UNDO',rolling:fact(windows.rolling),yesterday:{...fact(windows.yesterday),date:windows.yesterday.date},previousNights:windows.previousNights.map(window=>({...fact(window),date:window.date})),bestDay:{...fact(windows.bestDay,true),basis:'SEVEN_COMPLETED_CDMX_CALENDAR_DAYS'}};
 }
