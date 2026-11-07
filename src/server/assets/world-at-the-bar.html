@@ -38,11 +38,22 @@ body{height:100dvh;overflow:hidden;display:flow-root}.shell{height:calc(100dvh -
 }
 </style>
 <style>.pending-entry-count{display:block;color:var(--text);font-size:12px;line-height:1.3}.pending-entry-count[hidden]{display:none}#pendingEntries{font-size:13px;line-height:1.5}#pendingEntries li{margin-block:4px}#saveStatus{overflow-wrap:anywhere}</style>
+<style>
+.prize{margin:5px 0 0;font-size:clamp(16px,1.5vw,20px);font-weight:700;line-height:1.25}
+.shell{grid-template-rows:auto auto auto minmax(0,1fr) auto}
+.previous-nights{height:112px;min-height:112px;overflow:auto;border-bottom:1px solid var(--text);padding:6px 10px}
+.previous-nights h2{font-size:11px;margin:0 0 5px}.night-winners{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.night-winners>li{min-width:0;border-left:1px solid var(--line);padding-left:12px}.night-winners>li:first-child{border-left:0;padding-left:0}
+.night-date{display:block;font-size:12px;line-height:1.4;color:var(--muted)}.night-result{display:block;font-size:12px;line-height:1.4;margin:2px 0}
+.night-country{display:inline-flex;align-items:center;gap:5px;margin:1px 10px 1px 0;font-size:13px;line-height:1.4;max-width:100%;overflow-wrap:anywhere}.night-country .flag{flex-shrink:0}
+@media(max-width:700px){.previous-nights{height:166px;min-height:166px;padding:5px 8px}.night-winners{grid-template-columns:1fr;gap:4px}.night-winners>li{border-left:0;padding-left:0;display:grid;grid-template-columns:90px minmax(0,1fr);gap:6px}.night-date{grid-row:1}.night-result{margin:0}.night-countries{grid-column:2}.night-country{margin-block:0}.prize{font-size:16px}}
+</style>
 </head>
 <body>
 <main class="shell">
-<header><div class="brand"><div class="crumb mono">APAPACHO</div><h1>DRINKING LEADERBOARD</h1><div class="sub">Which country is drinking the most tonight?</div></div><div class="device"><b id="saveStatus" role="status" aria-live="polite">Connecting to House OS</b><button id="openControls" class="control" type="button" aria-haspopup="dialog">Controls</button><button id="openCountries" class="control" type="button" aria-haspopup="dialog">Find country</button></div></header>
+<header><div class="brand"><div class="crumb mono">APAPACHO</div><h1>DRINKING LEADERBOARD</h1><div class="sub">Which country is drinking the most tonight?</div><p class="prize">Free shots for the winning country</p></div><div class="device"><b id="saveStatus" role="status" aria-live="polite">Connecting to House OS</b><button id="openControls" class="control" type="button" aria-haspopup="dialog">Controls</button><button id="openCountries" class="control" type="button" aria-haspopup="dialog">Find country</button></div></header>
 <div class="ribbon" aria-label="Historical confirmed manual game entries, not consumption, sales or nationality evidence"><div id="ribbonTrack" class="ribbon-track"></div></div>
+<section class="previous-nights" aria-labelledby="nightWinnersHeading" tabindex="0"><h2 id="nightWinnersHeading">Previous three nights · 00:00–00:00 CDMX · confirmed entries</h2><ol id="nightWinners" class="night-winners"></ol></section>
 <div id="playArea" class="play-area"><section id="gameInformation" class="game-information" aria-label="Game information"><div class="secondary game-metrics"><div class="metric"><span class="label">Avg drinks / hour</span><b class="value" id="pace">—</b><small class="meta">Today · 00:00 CDMX</small></div><div class="metric"><span class="label">Countries drinking</span><b class="value" id="countryCount">—</b><small class="meta">Current game</small></div></div><div class="panel"><div class="panel-title"><h2>Continent standings</h2><span class="label">Current game</span></div><div id="continents"></div></div></section><section class="board country-board" aria-label="Country leaderboard and drink input"><div class="panel-title"><h2>Country leaderboard · tap +1</h2><span class="label">Automatic ranking</span></div><div id="countries" class="country-grid" role="group" aria-label="Country leaderboard · tap to record one drink"></div><div class="quick-pages"><button id="previousCountries" class="control" type="button" aria-label="Previous country page">← Back</button><span id="countryPage" class="label" aria-live="polite"></span><button id="nextCountries" class="control" type="button" aria-label="Next country page">Next →</button></div></section></div>
 <div class="save-strip" hidden><div id="message" class="message" role="status" aria-live="polite" aria-atomic="true">Shared game unconfirmed. Recording is paused.</div></div>
 <dialog id="operatorControls" aria-labelledby="controlsHeading"><div class="dialog-head"><h2 id="controlsHeading">Game controls</h2><button id="closeControls" class="control" type="button">Close</button></div><b class="label" data-save-copy></b><div class="message" data-message-copy role="status" aria-live="polite"></div><div class="actions"><button id="undo" class="control" type="button" aria-label="Undo my last entry" disabled>↶ Undo</button><button id="newGame" class="control" type="button">New Game</button><button id="openDetails" class="control" type="button">Details</button><button id="retrySave" class="control" hidden>Retry same action</button><button id="discardIntent" class="control" hidden>Discard pending intent / refresh</button></div><div class="notice">Manual game counts—not sales or verified nationality evidence. Saved centrally in House OS. Participation is optional. <strong id="recordingIdentity">Verifying recording account…</strong> Signed-in recording activity appears in the management report; shared logins identify the account, not the physical operator.</div>
@@ -66,7 +77,7 @@ import * as Game from '/world-at-the-bar-game.mjs';
 import * as Shared from '/world-at-the-bar-shared.mjs';
 import {leaderboardLayout,countryPage,rankedCountryOrder,createAutomaticCountryOrder,saveNotice,availableCountryCodes} from '/world-at-the-bar-layout.mjs';
 import {houseContext} from '/world-at-the-bar-context.mjs';
-import {ribbonFacts,createHistoryFeed} from '/world-at-the-bar-history.mjs';
+import {ribbonFacts,previousNightResults,createHistoryFeed} from '/world-at-the-bar-history.mjs';
 const $=id=>document.getElementById(id);
 const el=(tag,text,className)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=String(text);if(className)node.className=className;return node};
 const flag=row=>{const code=Game.country(row.code)?.code;if(!code)return el('span','🌐','flag');const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),use=document.createElementNS('http://www.w3.org/2000/svg','use');svg.setAttribute('viewBox','0 0 640 480');svg.setAttribute('width','24');svg.setAttribute('height','18');svg.setAttribute('class','flag');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');use.setAttribute('href',`/world-at-the-bar-flags.svg#${code.toLowerCase()}`);svg.append(use);return svg};
@@ -101,11 +112,15 @@ function renderStats(){
  $('houseSnapshot').textContent=houseLoading?'Reading retained House OS snapshot; no provider refresh.':`${houseFailed?'Snapshot update failed. ':''}${context.detail}`;
  $('contextNote').textContent=context.detail;
  if(houseKey!==nextHouseKey){houseKey=nextHouseKey;if(state)renderCountries()}
- renderRibbon();
+ renderRibbon();renderNightWinners();
  if(!snapshot)return;
  const value=Shared.stats(snapshot),leader=value.leaders.slice(0,2).map(row=>row.name).join(' + ')+(value.leaders.length>2?` +${value.leaders.length-2} tied`:''),latest=value.latest;
  for(const [id,text] of Object.entries({runningTotal:value.total,total:value.total,countryCount:value.countries,leader:leader||'—',leaderCount:value.leaders.length?`${value.leaders[0].count} entries${value.leaders.length>1?' · tied':''}`:'No entries yet',latest:latest?`${latest.flag} ${latest.name}`:'—',todayTotal:value.today,todayDate:`${value.date} · CDMX`,thisHour:value.thisHour,hourLabel:`${value.hour}–${String((Number(value.hour.slice(0,2))+1)%24).padStart(2,'0')}:00 CDMX`,pace:value.pace===null?'—':value.pace.toFixed(1),peakHour:value.peak?.hour||'—',peakCount:value.peak?`${value.peak.count} entries · earliest hour wins a tie`:'No entries today',monthTotal:value.monthTotal,monthCountries:value.monthCountries,monthDate:`${value.month} · shared House OS`,archiveCount:`${value.archiveCount} archived game${value.archiveCount===1?'':'s'}`}))$(id).textContent=text;
   $('legacyNote').hidden=!value.legacyTotal;$('legacyNote').textContent=`Includes ${value.legacyTotal} preserved, undated v3 country assignments. These are excluded from Today and This month.`;
+}
+function renderNightWinners(){
+ const nights=previousNightResults(history);
+ $('nightWinners').replaceChildren(...nights.map(night=>{const node=el('li'),date=el('time',night.date,'night-date'),copy=night.status==='AVAILABLE'?`${night.winners.length>1?'Tied winners':'Winner'} · ${night.count} ${night.count===1?'drink':'drinks'}${night.winners.length>1?' each':''}`:night.status==='NO_ENTRIES'?'No confirmed drinks':'History unavailable';date.dateTime=night.date;node.append(date,el('span',copy,'night-result'));if(night.winners.length){const winners=el('div',undefined,'night-countries');for(const row of night.winners){const winner=el('span',undefined,'night-country');winner.append(flag(row),el('span',row.name));winners.append(winner)}node.append(winners)}return node}));
 }
 function renderRibbon(){
  const facts=ribbonFacts(history);
