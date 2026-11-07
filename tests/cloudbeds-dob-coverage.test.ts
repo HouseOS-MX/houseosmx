@@ -5,6 +5,59 @@ import {calculateGuestDataCoverage,buildGuestDataCompletenessRequirement} from '
 import {evaluateDobThreeS,buildDobCaptureRequirement} from '@/server/dob-three-s';
 import {chooseDobCoverage} from '@/lib/overview-guest-intelligence-client';
 import {dobGuest,dobSnapshot,dobToday,date,at} from './fixtures/dob-population';
+import {birthdayDateWithinStay} from '@/server/cloudbeds-guest-intelligence';
+
+describe('Saved booked-stay DOB evidence in current capture coverage',()=>{
+ const day='2026-11-06',stamp='2026-11-07T00:20:00Z';
+ function fixture(){
+  const current=dobGuest('synthetic-booker',null,{checkIn:day,checkOut:'2026-11-11'});
+  const snapshot=dobSnapshot([],{serviceDate:day,complete:false,stamp});
+  snapshot.horizonEnd='2026-11-12';
+  snapshot.roster.departedGuestKeys=['g:synthetic-booker'];
+  snapshot.birthdays.guests=[{...current,birthDate:'1990-12-22'}];
+  snapshot.birthdays.evidence={'g:synthetic-booker':'DOB_PRESENT'};
+  snapshot.birthdays.observedAtByGuest={'g:synthetic-booker':stamp};
+  return{current,snapshot,today:dobToday([current],0,stamp,day)};
+ }
+ it('does not list a current identity as missing when its same-stay DOB is already saved in the birthday slice',()=>{
+  const {current,snapshot,today}=fixture(),before=JSON.stringify(snapshot);
+  const projection=projectCurrentDobCoverage(today,snapshot,[current],stamp);
+  expect(projection.missingGuests).toEqual([]);
+  expect(projection.coverage).toMatchObject({dobKnown:1,dobIdentifiedMissing:0,dobUnknown:0});
+  expect(projection.guests[0].birthDate).toBe('1990-12-22');
+  expect(birthdayDateWithinStay(projection.guests[0].birthDate,current.checkIn,current.checkOut,day,snapshot.horizonEnd)).toBeNull();
+  expect(JSON.stringify(snapshot)).toBe(before);
+ });
+ it('never turns booked-stay DOB knowledge into additional current membership',()=>{
+  const {snapshot,today}=fixture();
+  expect(projectCurrentDobCoverage(today,snapshot,[]).guests).toEqual([]);
+  expect(projectCurrentDobCoverage(null,snapshot).coverage.dobCoverageStatus).toBe('UNAVAILABLE');
+ });
+ it.each(['retained','attempt'] as const)('preserves an explicit %s roster DOB withdrawal',kind=>{
+  const {current,snapshot,today}=fixture();
+  if(kind==='retained')snapshot.roster.evidence={'g:synthetic-booker':'DOB_ABSENT_CONFIRMED'};
+  else snapshot.roster.attemptEvidence={'g:synthetic-booker':'DOB_ABSENT_CONFIRMED'};
+  expect(projectCurrentDobCoverage(today,snapshot,[current],stamp).missingGuests).toHaveLength(1);
+ });
+ it.each(['other-guest','other-reservation','unconfirmed','missing-clock','future-clock','cancelled','conflicting-dob'] as const)('rejects unsafe saved evidence: %s',kind=>{
+  const {current,snapshot,today}=fixture(),row=snapshot.birthdays.guests[0];
+  if(kind==='other-guest')row.guestID='someone-else';
+  if(kind==='other-reservation')row.reservationID='another-stay';
+  if(kind==='unconfirmed')snapshot.birthdays.evidence!['g:synthetic-booker']='UNCONFIRMED';
+  if(kind==='missing-clock')snapshot.birthdays.observedAtByGuest={};
+  if(kind==='future-clock')snapshot.birthdays.observedAtByGuest!['g:synthetic-booker']='2999-01-01T00:00:00Z';
+  if(kind==='cancelled')row.status='canceled';
+  if(kind==='conflicting-dob')snapshot.birthdays.guests.push({...row,birthDate:'1990-12-23'});
+  expect(projectCurrentDobCoverage(today,snapshot,[current],stamp).missingGuests).toHaveLength(1);
+ });
+ it('keeps an existing roster DOB and the original evidence clocks',()=>{
+  const {current,snapshot,today}=fixture();
+  snapshot.roster.guests=[{...current,birthDate:'1990-10-10'}];
+  snapshot.roster.evidence={'g:synthetic-booker':'DOB_PRESENT'};
+  expect(projectCurrentDobCoverage(today,snapshot,[current],stamp).guests[0].birthDate).toBe('1990-10-10');
+  expect(snapshot.birthdays.observedAtByGuest!['g:synthetic-booker']).toBe(stamp);
+ });
+});
 
 describe('One reconciled current DOB population',()=>{
  it('uses authoritative PMS count for current capture math',()=>{
