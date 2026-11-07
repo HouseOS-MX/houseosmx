@@ -62,7 +62,7 @@ export function validDobUnresolvedBreakdown(value:DobUnresolvedBreakdown|undefin
  if(!value||!['AVAILABLE','PARTIAL'].includes(value.status)||value.total!==total||!count(value.attributed)||!count(value.unattributed)||!Array.isArray(value.reservations))return false;
  const ids=new Set<string>();let sum=0;
  for(const row of value.reservations){
-  if(!reference(row.reservationID)||ids.has(row.reservationID)||!count(row.expectedGuests)||!count(row.matchedGuests)||!count(row.unresolvedGuests)||row.unresolvedGuests<1||row.matchedGuests+row.unresolvedGuests!==row.expectedGuests||typeof row.explanation!=='string')return false;
+  if(!row||!reference(row.reservationID)||ids.has(row.reservationID)||!count(row.expectedGuests)||!count(row.matchedGuests)||!count(row.unresolvedGuests)||row.unresolvedGuests<1||row.matchedGuests+row.unresolvedGuests!==row.expectedGuests||typeof row.explanation!=='string')return false;
   ids.add(row.reservationID);sum+=row.unresolvedGuests;
  }
  return sum===value.attributed&&sum+value.unattributed===total;
