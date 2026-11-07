@@ -30,7 +30,7 @@ describe('combined shared Overview and released Front Desk presenters',()=>{
   const front=renderToStaticMarkup(<TodayContextPanel {...props} operatingDate={operating} guestIntel={raw(calendar) as never} birthdayCalendarDate={calendar} birthdayEvidenceMessage="additional birthdays may be unconfirmed" dateLabelBasis="operating"/>);
   expect(front).toContain('Birthday calendar date · '+calendar);expect(front).toContain('Operating date · '+operating);expect(front).toContain('Synthetic Today');expect(front).toContain('additional birthdays may be unconfirmed');
   const shared=renderToStaticMarkup(<TodayContextPanel {...props} operatingDate={operating} evidence={evidence} canonicalEvidence/>);
-  expect(shared).toContain('1 birthday today');expect(shared).toContain('83/94 DOBs');expect(shared).toContain('No saved Housekeeping work');expect(shared).not.toContain('Synthetic Today');
+  expect(shared).toContain('1 birthday today');expect(shared).toContain('83/94 DOBs');expect(shared).toContain('Turnover units</span><b>14</b></div>');expect(shared).not.toContain('Synthetic Today');
   const projection={date:next(operating),birthdayDate:next(calendar),items:[],birthdays:2};
   const aggregate=renderToStaticMarkup(<TomorrowLookAhead baseDate={operating} projection={projection} guestIntel={null} guestFailed={false}/>);
   expect(aggregate).toContain('2 confirmed birthday stays');expect(aggregate).toContain(next(operating).slice(5));expect(aggregate).not.toMatch(/Synthetic Tomorrow|reservationID|guestName|birthDate/);
