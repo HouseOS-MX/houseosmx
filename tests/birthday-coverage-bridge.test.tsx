@@ -37,7 +37,7 @@ describe('DOB cake with unresolved current positions',()=>{
  });
  it('opens named missing rows and explains why not-captured positions exceed row count',async()=>{
   await mount();await open();expect(view!.root.findAllByProps({role:'dialog'})).toHaveLength(1);
-  const rendered=text(view!.toJSON());expect(rendered).toContain('2 identified guests without DOB · 9 unresolved positions');expect(rendered).toContain('Only identified guests without DOB are listed below.');expect(rendered).toContain('Synthetic 83');expect(rendered).toContain('Synthetic 84');expect(rendered).not.toContain('Every current in-house guest has a DOB.');
+  const rendered=text(view!.toJSON());expect(rendered).toContain('2 identified guests without DOB · 9 unresolved positions');expect(rendered).toContain('Named guests without a DOB available in House OS');expect(rendered).toContain('Reservations containing unresolved guest positions');expect(rendered).toContain('Synthetic 83');expect(rendered).toContain('Synthetic 84');expect(rendered).not.toContain('Every current in-house guest has a DOB.');
  });
  it('does not claim all guests captured when all uncaptured positions lack identities',async()=>{
   state.detail.missingGuests=[];state.detail.identifiedMissingCount=0;state.detail.unattributedMissingCount=11;state.detail.coverage={...state.detail.coverage,dobIdentifiedMissing:0,dobUnresolved:11,dobCoverage:{...state.detail.coverage.dobCoverage,dobIdentifiedMissing:0,dobUnresolved:11}};

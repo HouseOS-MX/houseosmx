@@ -14,6 +14,7 @@ import {useAccessSession} from './AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {clientSecurityIdentity} from '@/lib/client-security-context';
 import {useDobDetails} from '@/lib/use-dob-details';
+import {validDobUnresolvedBreakdown,type DobUnresolvedBreakdown} from '@/domain/dob-unresolved-positions';
 
 export const OVERVIEW_DOB_DETAILS_OPEN='houseos:overview-dob-details-open';
 
@@ -86,6 +87,7 @@ export type DobDetailResponse={
  identifiedMissingCount:number;
  unattributedMissingCount:number;
  unresolvedDobCount?:number|null;
+ unresolvedReservations?:DobUnresolvedBreakdown;
  tracking:{status:"ACTIVE"|"SETUP_FAILED"|"UNAVAILABLE"|"NOT_CHECKED";detail:string};
  attributionStatus?:'PENDING'|'AVAILABLE'|'UNAVAILABLE';
  metadataAsOf?:string;
@@ -158,9 +160,13 @@ function planningCopy(data:GuestIntelligenceResponse|null){
  return{timing,partyText,contactText};
 }
 
-export function DobDetailDialog({detail,loading,error,onClose,onRefresh,refreshDisabled=false}:{detail:DobDetailResponse|null;loading:boolean;error:string|null;onClose:()=>void;onRefresh:()=>void;refreshDisabled?:boolean}){
+export function DobDetailDialog({detail,loading,error,onClose,onRefresh,refreshDisabled=false,initialUnresolvedOpen=false}:{detail:DobDetailResponse|null;loading:boolean;error:string|null;onClose:()=>void;onRefresh:()=>void;refreshDisabled?:boolean;initialUnresolvedOpen?:boolean}){
+ const [unresolvedOpen,setUnresolvedOpen]=useState(initialUnresolvedOpen);
+ const unresolvedRef=useRef<HTMLDetailsElement|null>(null);
+ useEffect(()=>{if(unresolvedOpen)unresolvedRef.current?.scrollIntoView?.({block:'nearest'})},[unresolvedOpen,detail?.asOf]);
  const missing=detail?.missingGuests??[];
  const expected=detail?.coverage.expectedGuests??0,known=detail?.coverage.dobKnown??0,notCaptured=detail?.coverage.dobUnknown??0,unresolved=detail?.unattributedMissingCount??0;
+ const breakdown=validDobUnresolvedBreakdown(detail?.unresolvedReservations,unresolved)?detail!.unresolvedReservations!:null;
  const percent=expected>0?clampPct(known/expected*100):0;
  return createPortal(<div role="presentation" onMouseDown={event=>{if(event.currentTarget===event.target)onClose()}} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(20,20,17,.42)",display:"grid",placeItems:"center",padding:16}}>
   <section role="dialog" aria-modal="true" aria-labelledby="dob-gap-title" style={{width:"min(920px,100%)",maxHeight:"82vh",overflow:"auto",background:"var(--paper,#f6f3ed)",color:"var(--ink,#191915)",border:"1px solid var(--line,#c8c3b9)",borderRadius:18,padding:18,boxShadow:"0 18px 60px rgba(0,0,0,.18)"}}>
@@ -174,14 +180,25 @@ export function DobDetailDialog({detail,loading,error,onClose,onRefresh,refreshD
     {detail.governedRequirement&&<div style={{borderLeft:"3px solid var(--orange,#f15d36)",padding:"8px 10px",marginTop:12,fontSize:9,background:"rgba(241,93,54,.06)"}}><b>Governed by DOB capture at check-in v{detail.governedRequirement.standardVersion} · {detail.governedRequirement.auditResult}</b><br/>Front Desk · {detail.governedRequirement.status} · {detail.governedRequirement.missing??'Unknown'} missing{detail.governedRequirement.freshness==='LAST_RECORDED'?' · Last recorded '+(checkedInAt(detail.governedRequirement.asOf??null)||'time unavailable'):''}</div>}
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8,margin:"14px 0"}}>
      <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>DOBs captured</span><b style={{display:"block",fontSize:22,marginTop:3}}>{known}/{expected}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{percent}% DOB capture rate</small></div>
-     <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>DOBs not captured</span><b style={{display:"block",fontSize:22,marginTop:3}}>{notCaptured}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{missing.length} identified guests without DOB{unresolved>0?` · ${unresolved} unresolved positions`:''}</small></div>
+     <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>DOBs not captured</span><b style={{display:"block",fontSize:22,marginTop:3}}>{notCaptured}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{missing.length} identified guests without DOB{unresolved>0&&<> · <button type="button" className={styles.unresolvedLink} aria-expanded={unresolvedOpen} aria-controls="dob-unresolved-reservations" onClick={()=>setUnresolvedOpen(true)}>{unresolved} unresolved positions</button></>}</small></div>
      <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Check-in attribution</span><b style={{display:"block",fontSize:11,marginTop:7}}>{detail.tracking.status==="ACTIVE"?"ACTIVE":detail.tracking.status.replaceAll("_"," ")}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{detail.tracking.status==="ACTIVE"?"future status changes captured":detail.attributionStatus==='PENDING'?'optional read in progress':'actor tracking unavailable'}</small></div>
     </div>
     {detail.coverage.dobCoverage&&<p style={{fontSize:9}}>Current in-house roster as of {checkedInAt(detail.coverage.dobCoverage.populationAsOf)} · DOB evidence {checkedInAt(detail.coverage.dobCoverage.dobEvidenceAsOf)||'unavailable'}.</p>}
     {detail.metadataAsOf&&<p style={{fontSize:9}}>Optional attribution checked at {checkedInAt(detail.metadataAsOf)}.</p>}
     {detail.optionalError&&<p role="status" style={{fontSize:9}}>{detail.optionalError}</p>}
-    {unresolved>0&&<p style={{fontSize:10}}>{unresolved} current in-house positions have unresolved identities and count as DOB not captured. Only identified guests without DOB are listed below.</p>}
-    {!missing.length?<div style={{padding:"28px 0",fontSize:12}}><b>{notCaptured===0?'Every current in-house guest has a DOB.':'No identified current guest is missing DOB; unresolved positions remain not captured.'}</b></div>:<div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:12,overflow:"hidden"}}>
+    <details id="dob-unresolved-reservations" ref={unresolvedRef} className={styles.unresolvedDetails} open={unresolvedOpen} onToggle={event=>setUnresolvedOpen(event.currentTarget.open)}>
+     <summary>Reservations containing unresolved guest positions · {unresolved}</summary>
+     <p>These are unmatched current guest positions, not confirmation that Cloudbeds is missing their DOBs. Reliably matched counts use the same accepted guest records as the coverage figures.</p>
+     {unresolved===0?<p>No unresolved current guest positions.</p>:<>
+      <p><b>{breakdown?.attributed??0} attributed to saved reservations + {breakdown?.unattributed??unresolved} not attributable = {unresolved} unresolved positions.</b></p>
+      {!breakdown&&<p role="status">Reservation breakdown unavailable. The reason is unknown; all {unresolved} positions remain explicitly unattributed.</p>}
+      {breakdown?.reservations.length? <div className={styles.unresolvedScroll} tabIndex={0} aria-label="Reservation breakdown; scroll horizontally for all columns"><table className={styles.unresolvedTable} aria-label="Reservations with unresolved guest positions"><colgroup><col style={{width:'24%'}}/><col style={{width:'12%'}}/><col style={{width:'14%'}}/><col style={{width:'14%'}}/><col style={{width:'36%'}}/></colgroup><thead><tr><th scope="col">Reservation reference</th><th scope="col">Expected guests</th><th scope="col">Reliably matched</th><th scope="col">Unresolved</th><th scope="col">Saved identity evidence</th></tr></thead><tbody>{breakdown.reservations.map(row=><tr key={row.reservationID}><th scope="row">{row.reservationID}</th><td>{row.expectedGuests}</td><td>{row.matchedGuests}</td><td>{row.unresolvedGuests}</td><td>{row.explanation}</td></tr>)}</tbody></table></div>:null}
+      {Boolean(breakdown?.unattributed)&&<p><b>{breakdown!.unattributed} positions not attributable to a reservation.</b> {breakdown!.explanation}</p>}
+     </>}
+    </details>
+    <h3 style={{fontSize:14,margin:'18px 0 6px'}}>Named guests without a DOB available in House OS</h3>
+    <p style={{fontSize:12}}>This list is separate from unresolved positions. It describes DOB availability in House OS, not a confirmed missing field in Cloudbeds.</p>
+    {!missing.length?<div style={{padding:"28px 0",fontSize:12}}><b>{notCaptured===0?'Every current in-house guest has a DOB.':'No identified current guest is missing DOB; unresolved positions remain not captured.'}</b></div>:<div tabIndex={0} aria-label="Named guests without a DOB in House OS" style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:12,overflowX:"auto"}}>
      <div style={{display:"grid",gridTemplateColumns:"minmax(170px,1.3fr) minmax(115px,.8fr) minmax(150px,1fr) minmax(170px,1.1fr)",gap:10,padding:"9px 11px",background:"rgba(0,0,0,.035)",font:"7px var(--mono)",textTransform:"uppercase",letterSpacing:".05em",opacity:.65,minWidth:680}}><span>Guest / DOB</span><span>Reservation</span><span>Stay</span><span>Checked in by</span></div>
      <div style={{minWidth:680}}>{missing.map((guest,index)=>{const audit=guest.checkInAudit,captured=audit.attribution==="CAPTURED_USER"||audit.attribution==="CAPTURED_SYSTEM",historical=audit.attribution==='HISTORY_NOT_CAPTURED';return <div key={`${guest.reservationID}:${guest.guestID||guest.guestName}`} style={{display:"grid",gridTemplateColumns:"minmax(170px,1.3fr) minmax(115px,.8fr) minmax(150px,1fr) minmax(170px,1.1fr)",gap:10,padding:"11px",borderTop:index?"1px solid var(--line,#c8c3b9)":"0",alignItems:"center"}}>
       <div><b style={{fontSize:10}}>{guest.guestName}</b><span style={{display:"block",font:"7px var(--mono)",color:"var(--red,#b83a32)",marginTop:3}}>DOB MISSING</span></div>
