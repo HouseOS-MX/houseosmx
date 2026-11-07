@@ -113,13 +113,13 @@ function CakeSvg({hideCandle=false}:{hideCandle?:boolean}){return <svg aria-hidd
  <path d="M13 58.8h58" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
 </svg>}
 
-export function CakeCoverage({percent,available,birthdayToday}:{percent:number;available:boolean;birthdayToday:boolean}){
+export function CakeCoverage({percent,available,birthdayToday,compact=false}:{percent:number;available:boolean;birthdayToday:boolean;compact?:boolean}){
  const fill=available?clampPct(percent):0;
- return <div style={{position:"relative",width:72,height:58,color:"var(--ink, #191915)",flex:"0 0 auto"}} aria-hidden="true">
+ return <div style={{position:"relative",width:compact?54:72,height:compact?44:58,color:"var(--ink, #191915)",flex:"0 0 auto"}} aria-hidden="true"><div style={{position:"relative",width:72,height:58,transform:compact?"scale(.75)":undefined,transformOrigin:"top left"}}>
   <div style={{position:"absolute",inset:0,opacity:.16}}><CakeSvg hideCandle={birthdayToday}/></div>
   <div style={{position:"absolute",left:0,top:0,bottom:0,width:`${fill}%`,overflow:"hidden"}}><div style={{width:72,height:58}}><CakeSvg hideCandle={birthdayToday}/></div></div>
   {birthdayToday&&<svg aria-hidden="true" viewBox="0 0 84 68" width="72" height="58" fill="none" style={{position:"absolute",inset:0,overflow:"visible"}}><Candle lit/></svg>}
- </div>;
+ </div></div>;
 }
 
 function findBirthdayCell(){
@@ -134,8 +134,8 @@ export function CanonicalBirthdayCoverage({coverage,birthdayToday=false,onOpen}:
  const qualification=available&&!coverage?.populationComplete?' · incomplete profiles':'';
  const primary=available?`${known}/${expected} DOBs`:'DOB UNAVAILABLE',secondary=available?`${percent}% of in-house guests · ${coverage?.dobUnknown??0} not captured${qualification}`:'Current DOB coverage unavailable';
  const title=available?`${known} of ${expected} current in-house guests have a DOB (${percent}%). ${coverage?.dobUnknown??0} DOBs not captured${qualification}.`:'Authoritative current DOB coverage unavailable.';
- const appearance:CSSProperties={position:'absolute',right:10,top:'50%',transform:'translateY(-50%)',width:108,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:0,textAlign:'center',color:'var(--ink, #191915)',zIndex:3,border:0,background:'transparent',padding:0,font:'inherit',borderRadius:8};
- const content=<><CakeCoverage percent={percent} available={available&&expected>0} birthdayToday={birthdayToday}/><strong style={{fontSize:10,lineHeight:1.08,letterSpacing:'.035em',fontWeight:650,whiteSpace:'normal'}}>{primary}</strong><span style={{fontSize:8,lineHeight:1.08,letterSpacing:'.03em',opacity:.58,whiteSpace:'normal'}}>{secondary}</span></>;
+ const appearance:CSSProperties={position:'relative',float:'right',width:80,marginLeft:8,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:0,textAlign:'center',color:'var(--ink, #191915)',zIndex:3,border:0,background:'transparent',padding:0,font:'inherit',borderRadius:8};
+ const content=<><CakeCoverage compact percent={percent} available={available&&expected>0} birthdayToday={birthdayToday}/><strong style={{fontSize:10,lineHeight:1.08,letterSpacing:'.035em',fontWeight:650,whiteSpace:'normal'}}>{primary}</strong><span style={{fontSize:8,lineHeight:1.08,letterSpacing:'.03em',opacity:.58,whiteSpace:'normal'}}>{available?`${percent}% · ${coverage?.dobUnknown??0} not captured`:secondary}</span></>;
  return onOpen?<button type="button" data-houseos-dob-cake="true" title={title} aria-label="Open in-house guests missing date of birth" onClick={onOpen} style={{...appearance,cursor:'pointer'}}>{content}</button>:<div data-houseos-dob-cake="true" title={title} role="img" aria-label={title} style={appearance}>{content}</div>;
 }
 
