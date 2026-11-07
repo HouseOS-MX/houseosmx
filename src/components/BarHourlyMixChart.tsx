@@ -10,7 +10,14 @@ export function BarHourlyMixChart({rows,complete=false,itemRows}: {rows:BarHourl
   const maxValue=Math.max(1,...rows.flatMap(row=>[row.beer,row.other]));
   const x=(index:number)=>left+Number(rows[index].hour.slice(0,2))/23*plotWidth;
   const y=(value:number)=>top+plotHeight-(value/maxValue)*plotHeight;
-  const points=(key:"beer"|"other")=>rows.map((row,index)=>`${x(index)},${y(row[key])}`).join(" ");
+  const observedSegments:number[][]=[];
+  rows.forEach((row,index)=>{
+    const previous=rows[index-1],segment=observedSegments[observedSegments.length-1];
+    if(previous&&Number(row.hour.slice(0,2))===Number(previous.hour.slice(0,2))+1)segment.push(index);
+    else observedSegments.push([index]);
+  });
+  const lineSegments=complete?[rows.map((_,index)=>index)]:observedSegments.filter(segment=>segment.length>1);
+  const points=(segment:number[],key:"beer"|"other")=>segment.map(index=>`${x(index)},${y(rows[index][key])}`).join(" ");
   const peak=peakDrinkHour(rows);
   const grid=[0,.25,.5,.75,1];
   return <div style={{width:"100%"}}>
@@ -24,8 +31,8 @@ export function BarHourlyMixChart({rows,complete=false,itemRows}: {rows:BarHourl
     </div>
     <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Hourly active Parrot sold-item quantities: beer compared with everything else" style={{width:"100%",height:"auto",display:"block",overflow:"visible"}}>
       {grid.map(step=>{const gy=top+plotHeight-step*plotHeight;return <g key={step}><line x1={left} x2={width-right} y1={gy} y2={gy} stroke="var(--line)" strokeWidth="1"/><text x={left-8} y={gy+3} textAnchor="end" fill="var(--muted)" fontSize="8" fontFamily="var(--mono)">{Math.round(maxValue*step)}</text></g>})}
-      {complete?<><polyline points={points("other")} fill="none" stroke="var(--ink)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"/>
-      <polyline points={points("beer")} fill="none" stroke="var(--green)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round"/></>:null}
+      {lineSegments.map(segment=><g key={rows[segment[0]].hour}><polyline points={points(segment,"other")} fill="none" stroke="var(--ink)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"/>
+      <polyline points={points(segment,"beer")} fill="none" stroke="var(--green)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round"/></g>)}
       {rows.map((row,index)=><g key={row.hour}>
         <circle cx={x(index)} cy={y(row.other)} r="3" fill="var(--paper2)" stroke="var(--ink)" strokeWidth="1.5"/>
         <circle cx={x(index)} cy={y(row.beer)} r="3" fill="var(--paper2)" stroke="var(--green)" strokeWidth="1.5"/>
