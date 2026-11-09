@@ -3,11 +3,17 @@ import {bookedBirthdayRows,type BookedBirthday} from '@/domain/booked-birthdays'
 import type {BirthdayPresenceEvidence} from '@/domain/birthday-presence';
 type Props={rows:BookedBirthday[];date:string;failed?:boolean;presence?:BirthdayPresenceEvidence};
 const timing=(g:BookedBirthday)=>g.birthdayInDays===0?'Today':g.birthdayInDays===1?'Tomorrow':new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',month:'short',day:'numeric'}).format(new Date(`${g.birthdayDate}T12:00:00-06:00`));
+const savedDate=(value:string)=>{
+ if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;
+ const at=Date.parse(`${value}T12:00:00Z`);
+ return Number.isFinite(at)&&new Date(at).toISOString().slice(0,10)===value?value:null;
+};
+const dateCell=(value:string)=>{const date=savedDate(value);return date?<time dateTime={date}>{date}</time>:'Unavailable'};
 
 /** Original evidence timestamps stay available without expanding every default row. */
 export function BookedBirthdayConfirmations({rows,date,failed=false,presence}:Props){
  const shown=bookedBirthdayRows(rows,date,Date.now(),failed,presence);
- return <div data-booked-birthday-confirmations>{shown.map(g=><p key={JSON.stringify([g.reservationID,g.guestID,g.birthdayDate])}><b>{g.guestName}</b> · <time dateTime={g.birthdayDate}>{g.birthdayDate}</time> · {g.stayStatus}<small>Confirmed <time dateTime={g.confirmedAt}>{new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(g.confirmedAt))}</time>{g.phase==='LAST_CONFIRMED'?' · Last confirmed; current status unconfirmed':''}</small></p>)}</div>;
+ return <div data-booked-birthday-confirmations>{!!shown.length&&<div className={styles.datesRegion} role="region" aria-label="Birthday dates" tabIndex={0}><table className={styles.datesTable} aria-label="Birthday and stay dates"><thead><tr><th scope="col">Guest name</th><th scope="col">Birthday date</th><th scope="col">Check-in date</th><th scope="col">Check-out date</th></tr></thead><tbody>{shown.map(g=><tr key={JSON.stringify([g.reservationID,g.guestID,g.birthdayDate])}><td><b>{g.guestName}</b><small>{g.stayStatus}</small><small>Confirmed <time dateTime={g.confirmedAt}>{new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(g.confirmedAt))}</time>{g.phase==='LAST_CONFIRMED'?' · Last confirmed; current status unconfirmed':''}</small></td><td>{dateCell(g.birthdayDate)}</td><td>{dateCell(g.checkIn)}</td><td>{dateCell(g.checkOut)}</td></tr>)}</tbody></table></div>}</div>;
 }
 
 /** Shared named awareness; never part of the current in-house denominator. No reads. */
