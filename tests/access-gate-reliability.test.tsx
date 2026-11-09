@@ -18,6 +18,17 @@ afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;v
 async function edit(){await act(async()=>{view=create(<AccessGate><Draft/></AccessGate>)});await act(async()=>view!.root.findByType('input').props.onChange({target:{value:'Unsaved operational work'}}));}
 const text=()=>JSON.stringify(view!.toJSON());
 describe('AccessGate verification reliability',()=>{
+ it('shows branded initial feedback and never mounts protected children before the successful session verdict',async()=>{
+  let resolve!:(response:Response)=>void;status=()=>new Promise(done=>resolve=done);
+  await act(async()=>{view=create(<AccessGate><Draft/></AccessGate>)});
+  expect(text()).toContain('Checking your session and access');expect(text()).toContain('HOUSE OS');expect(view!.root.findAllByType('input')).toHaveLength(0);
+  await act(async()=>resolve(authenticated()));expect(view!.root.findAllByType('input')).toHaveLength(1);expect(text()).not.toContain('Opening the house.');
+ });
+ it('ends failed initial verification with an explicit retry, without granting protected access',async()=>{
+  status=async()=>Response.json({error:'Synthetic unavailable'},{status:503});await act(async()=>{view=create(<AccessGate><Draft/></AccessGate>)});
+  expect(text()).toContain('Access has not been granted');expect(text()).not.toContain('Opening the house.');expect(view!.root.findAllByType('input')).toHaveLength(0);
+  status=async()=>authenticated();await act(async()=>view!.root.findAllByType('button').find(row=>row.children.includes('Retry verification'))!.props.onClick());expect(view!.root.findAllByType('input')).toHaveLength(1);
+ });
  it.each([503,520,521])('preserves the mounted draft during HTTP %i and recovers the same user',async code=>{
   await edit();status=async()=>Response.json({code:'AUTH_PROVIDER_UNAVAILABLE'},{status:code});await act(async()=>listeners.focus());
   expect(text()).not.toContain('Enter the house.');expect(text()).toContain('verification temporarily unavailable');expect(view!.root.findByProps({'aria-label':'Operational draft'}).props.value).toBe('Unsaved operational work');

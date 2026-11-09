@@ -35,11 +35,11 @@ describe("C4 independent Guest Experience presentation",()=>{
   expect(links.map(a=>a.props.href)).toEqual(['/operations/signals',...pair.map(s=>s.href)]);
   expect(fetch).toHaveBeenCalledTimes(2);expect(rendered()).toContain('8.7 / 10');
  });
- it('updates both the count and visible records through the existing refresh and hides them on source failure',async()=>{
+ it('updates count and records, retains confirmed details with failure feedback, and accepts a new confirmed zero',async()=>{
   signalsBody={ok:true,signals:{sourceStatus:'CURRENT',active:2,attention:2,strongest:pair[0],items:pair}};await mount();
   signalsBody={ok:true,signals:{sourceStatus:'CURRENT',active:1,attention:1,strongest:pair[1],items:[pair[1]]}};await refresh();
   expect(text(kpi('signals'))).toContain('1active signal');expect(rendered()).not.toContain(pair[0].title);expect(rendered()).toContain(pair[1].title);
-  signalsBody=failedSignals;await refresh();expect(rendered()).toContain('SOURCE UNAVAILABLE');for(const item of pair)expect(rendered()).not.toContain(item.title);
+  signalsBody=failedSignals;await refresh();expect(rendered()).toContain('Guest signals refresh unavailable');expect(rendered()).toContain('Last confirmed');expect(rendered()).toContain(pair[1].title);expect(rendered()).not.toContain(pair[0].title);
   signalsBody=signals;await refresh();expect(text(kpi('signals'))).toContain('0active signals');expect(rendered()).not.toContain(pair[1].title);
  });
  it('clears every prior detailed row when access changes and does not offer restricted record links',async()=>{
@@ -71,8 +71,8 @@ describe("C4 independent Guest Experience presentation",()=>{
  it("does not blank Hostelworld when Signals fails",async()=>{
   signalsBody=failedSignals;await mount();expect(rendered()).toContain("Guest signalsSOURCE UNAVAILABLE");expect(rendered()).not.toContain("Reading Signals");expect(rendered()).toContain("8.7 / 10");
  });
- it("withdraws a previous signal count when refresh cannot establish current signals",async()=>{
-  await mount();signalsBody=failedSignals;await refresh();expect(rendered()).toContain("Guest signalsSOURCE UNAVAILABLE");expect(rendered()).not.toContain("Guest signals0");
+ it("retains the previous authorized count with its original timestamp when an ordinary refresh fails",async()=>{
+  await mount();signalsBody=failedSignals;await refresh();expect(rendered()).toContain("Guest signals0");expect(rendered()).toContain('Last confirmed');expect(rendered()).toContain('refresh unavailable');
  });
  it("recovers successful zeros and snapshot reads on the next refresh",async()=>{
   reputationBody=failedReputation;signalsBody=failedSignals;await mount();reputationBody=reputation;signalsBody=signals;await refresh();expect(rendered()).toContain("8.7 / 10432 reviewsAGING");expect(rendered()).toContain("Guest signals0");expect(rendered()).not.toContain("SOURCE UNAVAILABLE");

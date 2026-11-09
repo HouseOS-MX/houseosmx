@@ -25,13 +25,19 @@ describe('shared control-first revenue slots',()=>{
   expect(html).toContain('MX$0');expect(html).toContain('0.0%');
   expect(html).toContain('LAST CONFIRMED');expect(html).toContain('Oct 28, 2026');
   expect(html).toContain('dateTime="2026-10-29T01:00:00Z"');
-  expect(html).toContain('UNAVAILABLE · no confirmed value');expect(html).toContain('Source unavailable');
+  // Bar has no attempt or confirmation in this fixture: it is loading, not a failed read.
+  expect(html).toContain('Loading Bar revenue');
  });
  it('does not render supplied financial values or dates for a restricted profile',()=>{
   auth.permissions=[];
   const html=renderToStaticMarkup(<OverviewHeroRevenuePulses {...input()}/>);
   expect(html.match(/<b>N\/A<\/b>/g)).toHaveLength(4);
   expect(html).not.toContain('MX$');expect(html).not.toContain('2026-10-29');expect(html).not.toContain('LAST CONFIRMED');
+ });
+ it('shows a failed first Bar read as unavailable rather than continuing its loading placeholder',()=>{
+  const state=input();state.barSource={...emptyOverviewSource(),latestAttempt:'FAILED',error:'Source unavailable'};
+  const html=renderToStaticMarkup(<OverviewHeroRevenuePulses {...state}/>);
+  expect(html).toContain('Bar revenue unavailable');expect(html).toContain('UNAVAILABLE · no confirmed value');expect(html).not.toContain('Loading Bar revenue');
  });
  it('keeps active refresh and failed refresh qualifications distinct in the compact caption',()=>{
   const state=input();state.bedSource!.error='Last confirmed · refreshing';

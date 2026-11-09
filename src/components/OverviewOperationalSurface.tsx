@@ -1,5 +1,6 @@
 "use client";
 import {TodayBirthdayProgramming} from './TodayBirthdayProgramming';
+import {LoadingCard,SourceFeedback} from './LoadingFeedback';
 
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {DailyBriefNarrative} from './DailyBriefNarrative';
@@ -103,8 +104,16 @@ export function OverviewOperationalSurface({data,source,weather,heroFinancial,fi
  const mapSource=data?.propertyId==='8335835769864192'?data.map:undefined;
  const mapSection=mapSource&&['CURRENT','LAST_CONFIRMED'].includes(mapSource.state)&&!roomMapConfirmationValid(mapSource,Date.now())?{...mapSource,state:'UNAVAILABLE' as const}:mapSource;
  const rows=displayRoomMap(mapSection,Date.now()),roof=data?.rooftop?.data,partialHeader=!access.condition||!(access.weather||access.turnover||access.birthdays)||!access.programming;
+ // Operational and financial readers settle independently; never gate ready sources on a slow sibling.
+ if(!data&&source.latestAttempt===null)return <><SourceFeedback source={source} label="Operational overview"/><div className={`grid ${styles.overviewGrid} ${layout.grid}`}>
+ {source.latestAttempt===null&&<>{access.condition&&<LoadingCard label="House condition" className={layout.conditionCard}>{heroFinancial}</LoadingCard>}{(access.weather||access.turnover||access.birthdays)&&<LoadingCard label="Today · context" className={layout.context}/>} {access.programming&&<LoadingCard label="House programming" className={layout.programming}/>}</>}
+ {source.latestAttempt!==null&&heroFinancial}
+ {surface==='house'&&access.experience&&<HouseGuestSignals/>}
+ {financialPulses}{todayFinancial}
+ </div></>;
  return <>
  {briefDate&&<DailyBriefNarrative mode="modal" date={briefDate} onClose={()=>setBriefDate(null)}/>}
+ <SourceFeedback source={source} label="Operational overview"/>
  {source.state==='LAST_CONFIRMED'&&<p role="status" className="policy">LAST CONFIRMED · Latest refresh unavailable. Retained information belongs only to this authorized session.</p>}
  {!data&&source.latestAttempt&&<p role="alert" className="policy">Overview is unavailable. No complete current operating picture could be established.</p>}
  <div data-overview-authority="CANONICAL_SERVER" className={`grid ${styles.overviewGrid} ${layout.grid} ${partialHeader?layout.partialHeader:''}`}>
