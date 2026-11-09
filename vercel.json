@@ -95,7 +95,8 @@
       "fix/b-dob-unresolved-reservations-20261107": false,
       "ui/iceland-map-label-20261109": false,
       "feat/c-collapsible-sidebar-01": false,
-      "ui/c-birthday-card-layout-01": false
+      "ui/c-birthday-card-layout-01": false,
+      "fix/c-booked-birthday-candle-01": false
     }
   },
   "crons": [
