@@ -91,7 +91,8 @@
       "ui/c-birthday-compact-01": false,
       "ui/c-turnover-card-compact-01": false,
       "ui/b-drink-prize-history-20261107": false,
-      "fix/b-dob-unresolved-reservations-20261107": false
+      "fix/b-dob-unresolved-reservations-20261107": false,
+      "ui/iceland-map-label-20261109": false
     }
   },
   "crons": [
