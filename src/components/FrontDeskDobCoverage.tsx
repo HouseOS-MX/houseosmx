@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useState,type ReactNode} from 'react';
 import {CakeCoverage,DobDetailDialog} from './BirthdayCoverageBridge';
 import {useAccessSession} from './AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
@@ -9,11 +9,11 @@ import type {useFrontDeskBirthdays} from '@/lib/use-front-desk-birthdays';
 import styles from './FrontDeskToday.module.css';
 import {BIRTHDAY_CONFIRMATION_MS} from '@/domain/birthday-source';
 
-type Props={source:Omit<ReturnType<typeof useFrontDeskBirthdays>,'countries'>;calendarDate:string;compact?:boolean};
+type Props={source:Omit<ReturnType<typeof useFrontDeskBirthdays>,'countries'>;calendarDate:string;compact?:boolean;render?:(indicator:ReactNode,details:ReactNode)=>ReactNode};
 const time=(value:string|null)=>value&&Number.isFinite(Date.parse(value))?new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'unavailable';
 
 /** Count-only display reuses the existing source lifetime; guest details are click-only. */
-export function FrontDeskDobCoverage({source,calendarDate,compact=false}:Props){
+export function FrontDeskDobCoverage({source,calendarDate,compact=false,render}:Props){
  const {user,profile,verification}=useAccessSession();
  const allowed=verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'GUEST_VIEW')&&hasPermission(profile,'GUEST_MOMENTS_VIEW');
  const scope=JSON.stringify([clientSecurityIdentity(user,profile),calendarDate,allowed]);
@@ -29,8 +29,12 @@ export function FrontDeskDobCoverage({source,calendarDate,compact=false}:Props){
  const birthdayToday=allowed&&age>=0&&age<=BIRTHDAY_CONFIRMATION_MS&&birthdayEvidence?.date===calendarDate&&Boolean(birthdayEvidence.birthdays.some(g=>g.birthdayToday===true&&g.birthdayInDays===0&&g.birthdayDate===calendarDate&&/^\d{4}-\d{2}-\d{2}$/.test(g.birthDate??'')));
  const percent=coverage?Math.round(coverage.coveragePct??0):0;
  const title=coverage?`${coverage.dobKnown} of ${coverage.expectedGuests} current in-house guests have a DOB (${percent}%). ${coverage.dobUnknown} DOBs not captured.`:'DOB coverage unavailable';
- const content=<><CakeCoverage compact={compact} percent={percent} available={Boolean(coverage&&coverage.expectedGuests>0)} birthdayToday={Boolean(birthdayToday)}/><strong>{coverage?`${coverage.dobKnown}/${coverage.expectedGuests} DOBs`:'DOB coverage unavailable'}</strong><span>{coverage?`${percent}% · ${coverage.dobUnknown} not captured`:allowed?(compact?source.coverage.phase:source.coverage.message):'DOB coverage is restricted.'}</span></>;
+ const content=<><CakeCoverage compact={compact} percent={percent} available={Boolean(coverage&&coverage.expectedGuests>0)} birthdayToday={Boolean(birthdayToday)}/><strong>{coverage?`${coverage.dobKnown}/${coverage.expectedGuests} DOBs`:'DOB coverage unavailable'}</strong>{!(compact&&render)&&<span>{coverage?`${percent}% · ${coverage.dobUnknown} not captured`:allowed?(compact?source.coverage.phase:source.coverage.message):'DOB coverage is restricted.'}</span>}</>;
  const gaps=coverage&&<>{coverage.dobIdentifiedMissing} identified without DOB · <button type="button" style={{border:0,background:'transparent',color:'inherit',padding:'4px 0',font:'inherit',textDecoration:'underline',cursor:'pointer'}} onClick={()=>setRequest(p=>({scope,sequence:(p?.sequence??0)+1,unresolved:true}))}>{coverage.dobUnresolved} unresolved positions</button></>;
+ const coverageDetails=<div data-birthday-dob-details><p>{coverage?`${coverage.dobKnown}/${coverage.expectedGuests} DOBs · ${percent}% · ${coverage.dobUnknown} not captured`:title}</p><p>DOB coverage · {allowed?source.coverage.phase:'RESTRICTED'}</p>{coverage&&<p>In-house as of {time(coverage.populationAsOf)} · DOB evidence {time(coverage.dobEvidenceAsOf)}</p>}{coverage&&<p>{gaps}</p>}<p>{allowed?source.coverage.message:'DOB coverage is restricted.'}</p></div>;
+ const dialog=open&&<DobDetailDialog detail={state.detail} loading={state.loading} error={state.error} refreshDisabled={state.denied} onClose={close} onRefresh={state.refresh} initialUnresolvedOpen={Boolean(request?.unresolved)}/>;
+ // Compose the same indicator/actions into the shared card; no additional reader is mounted.
+ if(compact&&render)return <>{render(<div className={styles.dobCake} data-frontdesk-dob-cake="true" data-coverage-phase={allowed?source.coverage.phase:'RESTRICTED'}>{allowed&&coverage?<button type="button" title={title} aria-label="Open in-house guests missing date of birth" onClick={()=>setRequest(p=>({scope,sequence:(p?.sequence??0)+1}))}>{content}</button>:<div role="img" aria-label={title}>{content}</div>}</div>,coverageDetails)}{dialog}</>;
  return <div className={styles.dobCake} data-frontdesk-dob-cake="true" data-coverage-phase={allowed?source.coverage.phase:'RESTRICTED'}>
   {allowed&&coverage?<button type="button" title={title} aria-label="Open in-house guests missing date of birth" onClick={()=>setRequest(p=>({scope,sequence:(p?.sequence??0)+1}))}>{content}</button>:<div role="img" aria-label={title}>{content}</div>}
   {compact?<><small>{allowed?source.coverage.phase:'RESTRICTED'}</small><details><summary>Coverage details</summary>{coverage&&<p>In-house as of {time(coverage.populationAsOf)} · DOB evidence {time(coverage.dobEvidenceAsOf)}</p>}{coverage&&<p>{gaps}</p>}<p>{allowed?source.coverage.message:'DOB coverage is restricted.'}</p></details></>:<>
@@ -38,6 +42,6 @@ export function FrontDeskDobCoverage({source,calendarDate,compact=false}:Props){
   {coverage&&<small>In-house as of {time(coverage.populationAsOf)} · DOB evidence {time(coverage.dobEvidenceAsOf)}</small>}
   {coverage&&(source.coverage.phase!=='CURRENT'||source.refreshFailed)&&<small role="status">{source.coverage.message}</small>}
   </>}
-  {open&&<DobDetailDialog detail={state.detail} loading={state.loading} error={state.error} refreshDisabled={state.denied} onClose={close} onRefresh={state.refresh} initialUnresolvedOpen={Boolean(request?.unresolved)}/>}
+  {dialog}
  </div>;
 }

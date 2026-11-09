@@ -3,6 +3,8 @@
   "git": {
     "deploymentEnabled": {
       "fix/b-event-participation-20261109": false,
+      "ui/a-guest-signals-repeating-dot": false,
+      "ui/a-guest-signals-urgency-line": false,
       "fix/b-mariel-birthday-20261106": false,
       "fix/a-db-access-pressure-01": false,
       "fix/a-turnover-backing-failure-01": false,
@@ -92,7 +94,10 @@
       "ui/c-birthday-compact-01": false,
       "ui/c-turnover-card-compact-01": false,
       "ui/b-drink-prize-history-20261107": false,
-      "fix/b-dob-unresolved-reservations-20261107": false
+      "fix/b-dob-unresolved-reservations-20261107": false,
+      "ui/iceland-map-label-20261109": false,
+      "feat/c-collapsible-sidebar-01": false,
+      "ui/c-birthday-card-layout-01": false
     }
   },
   "crons": [

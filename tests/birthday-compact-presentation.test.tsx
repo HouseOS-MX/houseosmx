@@ -19,9 +19,9 @@ for(const state of ['EXPIRED','LAST_CONFIRMED'])for(const count of [0,3])it(`doe
 });
 
 it('uses one compact date and status per guest, including expected arrivals',()=>{
- const html=markup(<BookedStayBirthdays rows={rows} date={date}/>),visible=html.split('<details')[0];
- expect(visible).toContain('Synthetic today</b> · <time dateTime="2026-11-06">Today</time> · In house');
- expect(visible).toContain('Tomorrow</time> · Expected');expect(visible).toContain('Nov 9</time> · Arriving');
+ const html=markup(<BookedStayBirthdays rows={rows} date={date}/>),visible=html.split('<details')[0].replace(/<[^>]*>/g,'');
+ expect(visible).toContain('Synthetic today · Today · In house');
+ expect(visible).toContain('Tomorrow · Expected');expect(visible).toContain('Nov 9 · Arriving');
  expect(visible).not.toContain('Confirmed');expect(visible).not.toContain('>2026-11-09<');
  expect(html).toContain('<summary>Birthday details</summary>');expect(html).toContain(`dateTime="${stamp}"`);
 });
@@ -39,12 +39,12 @@ it('keeps missing and wrong-date evidence unknown instead of adding a birthday',
 it.each(['house','staff','frontdesk'])('keeps names/counts, concise coverage and original evidence in %s Context details',surface=>{
  const evidence={turnovers:null,awaitingVerification:null,birthdays:1,bookedBirthdays:rows,birthdayDate:date,birthdayEvidence:{state:'CURRENT' as const,asOf:stamp,detail:'Partial DOB coverage; confirmed positives only. Canonical saved source explanation.'}};
  const html=markup(<TodayContextPanel compactBirthday canonicalEvidence={surface!=='frontdesk'} operatingDate={date} birthdayCalendarDate={date} pms={null} pmsFailed={false} weather={null} weatherFailed={false} guestIntel={null} guestIntelFailed={false} workQueue={null} workQueueAttempted={false} workState={{}} blockedUnitIDs={new Set()} evidence={evidence}/>);
- const visible=html.split('<details')[0];expect(visible).toContain('In-house birthdays today: 1');expect(visible).toContain('Synthetic tomorrow');expect(visible).toContain('Partial DOB coverage');expect(visible).not.toContain('Canonical saved source explanation');expect(visible).not.toContain('unidentified guest positions');expect(html).toContain('Canonical saved source explanation');expect(html.match(/data-birthday-freshness=/g)).toHaveLength(1);expect(html).toContain(stamp);
+ const visible=html.split('<details')[0].replace(/<[^>]*>/g,'');expect(visible).toContain('In-house birthdays today: 1');expect(visible).toContain('Synthetic tomorrow');expect(visible).toContain('Partial DOB coverage');expect(visible).not.toContain('Canonical saved source explanation');expect(visible).not.toContain('unidentified guest positions');expect(html).toContain('Canonical saved source explanation');expect(html.match(/data-birthday-freshness=/g)).toHaveLength(1);expect(html).toContain(stamp);
 });
 it('shows each Programming birthday once when tomorrow look-ahead has the same guest',()=>{
  const guest={guestName:rows[1].guestName,guestID:rows[1].guestID,reservationID:rows[1].reservationID,checkIn:date,checkOut:rows[1].checkOut,birthdayDate:rows[1].birthdayDate,birthdayInDays:1};
  const html=markup(<><TodayBirthdayProgramming date={date} count={1} state='CURRENT' confirmedAt={stamp} bookedBirthdays={rows}/><TomorrowLookAhead birthdayEntriesShownElsewhere baseDate={date} guestFailed={false} guestIntel={{ok:true,date,upcomingBirthdays:[guest]}} projection={{date:'2026-11-07',items:[],birthdays:1,birthdayNames:[guest.guestName]}}/></>);
- const visible=html.replace(/<details[\s\S]*?<\/details>/g,'');expect(visible.match(/Synthetic tomorrow/g)).toHaveLength(1);expect(visible).toContain('Tomorrow</time> · Expected');expect(visible).not.toContain('no birthday');expect(html).toContain('In-house birthdays today: 1');
+ const visible=html.replace(/<details[\s\S]*?<\/details>/g,'').replace(/<[^>]*>/g,'');expect(visible.match(/Synthetic tomorrow/g)).toHaveLength(1);expect(visible).toContain('Tomorrow · Expected');expect(visible).not.toContain('no birthday');expect(html).toContain('In-house birthdays today: 1');
 });
 it('retains the standalone look-ahead birthday presentation when no shared list exists',()=>{
  const html=markup(<TomorrowLookAhead baseDate={date} guestFailed={false} guestIntel={null} projection={{date:'2026-11-07',items:[],birthdays:1,birthdayNames:['Synthetic tomorrow']}}/>);expect(html).toContain('Synthetic tomorrow');

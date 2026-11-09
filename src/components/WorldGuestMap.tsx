@@ -39,7 +39,7 @@ const crossesText=(a:MapCallout,b:MapCallout)=>{
 function layoutCallouts(rows:CountryRow[]):MapCallout[]{
  const mapped=rows.flatMap(row=>{const shape=shapes.get(codeFor(row.code));return shape?[{row,shape}]:[]}),labels:MapCallout[]=[];
  // Editorial label lanes use SVG layout space only. Geographic anchors stay untouched.
- const denseCluster=mapped.filter(({shape})=>shape.anchor[0]>405&&shape.anchor[0]<550&&shape.anchor[1]<145);
+ const denseCluster=mapped.filter(({shape})=>shape.anchor[0]>400&&shape.anchor[0]<550&&shape.anchor[1]<145);
  for(const west of [true,false]){
   const group=denseCluster.filter(({shape})=>(shape.anchor[0]<470)===west).sort((a,b)=>a.shape.anchor[1]-b.shape.anchor[1]||a.shape.anchor[0]-b.shape.anchor[0]);
   const start=Math.max(8,group.reduce((sum,item)=>sum+item.shape.anchor[1],0)/Math.max(1,group.length)-(group.length-1)*22-12);

@@ -197,6 +197,28 @@ describe("World Guest Map canonical projection",()=>{
   expect(boxes).toHaveLength(6);
   for(const [index,box] of boxes.entries())for(const other of boxes.slice(index+1))expect(box.x+box.width<=other.x||other.x+other.width<=box.x||box.y+box.height<=other.y||other.y+other.height<=box.y).toBe(true);
  });
+ it.each([false,true])("keeps Iceland beside its actual marker in the reported 20-country population (reversed=%s)",async reversed=>{
+  const rows=[
+   ["US","United States",19],["GB","United Kingdom",14],["CA","Canada",12],["DE","Germany",11],
+   ["AU","Australia",10],["IE","Ireland",9],["MX","Mexico",4],["SE","Sweden",4],
+   ["NL","Netherlands",3],["AT","Austria",1],["CL","Chile",1],["EC","Ecuador",1],
+   ["FI","Finland",1],["GY","Guyana",1],["HK","Hong Kong SAR China",1],["IS","Iceland",1],
+   ["IN","India",1],["IT","Italy",1],["NZ","New Zealand",1],["NO","Norway",1],
+  ].map(([code,name,count])=>({code:String(code),name:String(name),count:Number(count)}));
+  const summary={countries:reversed?[...rows].reverse():rows,representedGuests:97,totalGuests:105,uniqueCountries:20,unknownGuests:8};
+  const original=JSON.stringify(summary);await mount({summary});
+  const labels=view!.root.findAll(node=>node.type==="g"&&node.props["data-callout-kind"]==="country");
+  expect(labels).toHaveLength(20);expect(JSON.stringify(summary)).toBe(original);
+  const iceland=labels.find(label=>label.props["data-map-callout"]==="IS")!;
+  expect(text(iceland.findByProps({"data-callout-name":true}))).toBe("Iceland");
+  expect(text(iceland.findByProps({"data-callout-count":true}))).toBe("1");
+  expect(iceland.findByType("circle").props).toMatchObject({cx:403.32,cy:50.55});
+  const points=(iceland.findByType("path").props.d as string).slice(1).split("L").map(point=>point.split(",").map(Number));
+  const length=points.slice(1).reduce((total,end,index)=>total+Math.hypot(end[0]-points[index][0],end[1]-points[index][1]),0);
+  expect(length).toBeLessThan(90);expect(iceland.findByType("rect").props.y).toBeLessThan(100);
+  const boxes=labels.map(label=>label.findByType("rect").props);
+  for(const [index,box] of boxes.entries())for(const other of boxes.slice(index+1))expect(box.x+box.width<=other.x||other.x+other.width<=box.x||box.y+box.height<=other.y||other.y+other.height<=box.y).toBe(true);
+ });
  it("does not route any fixture leader through another country label or cross another leader",async()=>{
   await mount();const labels=view!.root.findAll(node=>node.type==="g"&&node.props["data-callout-kind"]==="country");
   const lines=labels.map(label=>({code:label.props["data-map-callout"],points:(label.findByType("path").props.d as string).slice(1).split("L").map(point=>point.split(",").map(Number)),box:label.findByType("rect").props}));
