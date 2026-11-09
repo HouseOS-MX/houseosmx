@@ -1,4 +1,5 @@
 import {applyToolsDelta} from '@/domain/tools-write';
+import {applyHouseDelta} from '@/domain/house-write';
 import {sharedDocumentResponse} from '@/server/shared-document-response';
 import {applyActivityRecurrenceCommand} from '@/domain/activity-recurrence-command';
 import type {ToolsState} from '@/domain/tools';
@@ -15,7 +16,7 @@ import {normalizeCloudbedsWorkRecord} from "@/domain/cloudbeds-work";
 import {getSharedDocument,getSharedDocumentMetadata,listAllUsers,saveSharedDocument,sessionUser} from "@/server/house-store";
 import {permissionDenied,resolvedAccessProfileForUser} from "@/server/access-control";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
-import {isAllowedSharedScope,mergeAuthorizedHouseState,projectHouseState,scopePermission} from "@/server/shared-state-policy";
+import {isAllowedSharedScope,mergeAuthorizedHouseState,prepareHouseStateForWrite,projectHouseState,scopePermission} from "@/server/shared-state-policy";
 import {appendAuditLedger,changedTopLevelKeys} from "@/server/audit-ledger";
 import {preserveCanonicalPeopleIdentity} from "@/domain/people-identity-guard";
 import {identityAuditFields} from "@/server/identity-audit";
@@ -54,16 +55,23 @@ async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
   if(command&&(scope!=='tools'||!hasPermission(access.profile,'EVENT_PUBLISH')))return Response.json({error:'Recurring Activity publication authority is required.'},{status:403});
   const text=command?await request.text():null;
   if(text!==null&&Buffer.byteLength(text)>16_384)return Response.json({error:'Recurring Activity command is too large. Nothing was saved.'},{status:413});
-  let body:{state?:unknown;expectedRevision?:number;recurrence?:unknown;toolsDelta?:unknown};
+  let body:{state?:unknown;expectedRevision?:number;recurrence?:unknown;toolsDelta?:unknown;houseDelta?:unknown};
   try{body=text===null?await request.json():JSON.parse(text)}catch{return Response.json({error:'Invalid shared-state request.'},{status:400})}
   if(!body||typeof body!=='object'||command&&Object.keys(body).sort().join(',')!=='expectedRevision,recurrence')return Response.json({error:'Invalid recurring Activity command.'},{status:400});
   const delta=!command&&scope==='tools'&&body.toolsDelta!==undefined;
+  const houseDelta=!command&&scope==='house'&&body.houseDelta!==undefined;
+  if(body.houseDelta!==undefined&&(!houseDelta||Object.keys(body).sort().join(',')!=='expectedRevision,houseDelta'))return Response.json({error:'Invalid House write envelope.'},{status:400});
   if(body.toolsDelta!==undefined&&(!delta||Object.keys(body).sort().join(',')!=='expectedRevision,toolsDelta'))return Response.json({error:'Invalid Tools write envelope.'},{status:400});
-  if(!Number.isSafeInteger(body.expectedRevision)||(!command&&!delta&&body.state===undefined))return Response.json({error:"state and expectedRevision are required."},{status:400});
+  if(!Number.isSafeInteger(body.expectedRevision)||(!command&&!delta&&!houseDelta&&body.state===undefined))return Response.json({error:"state and expectedRevision are required."},{status:400});
   const current=await getSharedDocument(scope),currentRevision=current?.revision||0;if(currentRevision!==body.expectedRevision)return sharedDocumentResponse(scope,{error:"Shared state changed on another device.",current:projectedDocument(scope,current,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode})},409);
   if(delta){
     try{body.state=applyToolsDelta(project('tools',current?.state,access.profile,{id:access.user.id,userCode:access.user.userCode}),body.toolsDelta);}
     catch(error){return Response.json({error:error instanceof Error?error.message:'Invalid Tools changes.'},{status:400})}
+  }
+  if(houseDelta){
+    if(!current?.state)return Response.json({error:'Canonical House source is unavailable. Nothing was saved.'},{status:503});
+    try{body.state=applyHouseDelta(prepareHouseStateForWrite(current.state,access.profile),body.houseDelta);}
+    catch(error){return Response.json({error:error instanceof Error?error.message:'Invalid House changes.'},{status:400})}
   }
   let recurrenceResult:{created:number;updated:number;archived:number}|undefined;
   if(command){
