@@ -1,2 +1,15 @@
 .names{font-size:14px;line-height:1.45;margin:5px 0;overflow-wrap:anywhere;color:inherit}.details{font-size:12px;line-height:1.45;margin-top:4px;min-width:0}.details>summary{min-height:40px;align-content:center;padding:9px 3px;cursor:pointer;touch-action:manipulation}.details>summary:focus-visible{outline:2px solid var(--orange);outline-offset:2px}.details p{font-size:12px;line-height:1.45;overflow-wrap:anywhere;margin:5px 0}.programming{margin-top:10px;padding-top:8px;border-top:1px solid rgba(23,23,21,.25);font-size:12px;line-height:1.45;min-width:0}.heading{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:12px;margin-bottom:6px}.programming>small{display:block;font-size:12px;line-height:1.45;margin-top:4px;overflow-wrap:anywhere}@media(pointer:coarse){.details>summary{min-height:44px}}
 .row.row{font-size:13px;line-height:1.45;margin:4px 0;overflow-wrap:anywhere;min-width:0;color:inherit}.row.row b{display:inline;font-size:inherit;letter-spacing:normal;margin:0}.details.details small{display:block;font-size:12px;line-height:1.45}.freshness.freshness,.retained.retained{display:block;font-size:12px;line-height:1.45;overflow-wrap:anywhere}.retained{margin-top:5px}
+
+/* Shared Context card: headline and coverage align; guest rows use the full width. */
+.card{min-width:0;display:grid;gap:6px}
+.cardHeading{display:flex;align-items:center;gap:12px;min-width:0}
+.headline{flex:1;min-width:0;overflow-wrap:anywhere}.card .headline>b{line-height:1.25;margin:4px 0 0}
+.indicator{flex:0 0 80px;min-width:0;align-self:center}.card .indicator [data-frontdesk-dob-cake]{float:none;width:80px;margin:0}
+.card .details{margin-top:0}.card .details>summary{padding:8px 0}
+.card .freshness{margin:0}.card [data-booked-birthdays]{display:grid;gap:6px}
+.row.row{margin:0;line-height:1.5;font-size:14px}
+.row.row b{font-weight:650}.row .guestMeta,.row .stayStatus{display:inline;font:inherit;text-transform:none;letter-spacing:normal;color:inherit}
+.row .stayStatus{color:var(--muted)}
+.programming [data-booked-birthdays]{display:grid;gap:6px;margin:6px 0}
+.card.card>small{font-size:12px;line-height:1.45}
