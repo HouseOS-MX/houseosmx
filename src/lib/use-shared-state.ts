@@ -5,6 +5,7 @@ import {requestOverviewSource} from "@/lib/use-overview-source";
 import {subscribeHousekeepingChanges,type SharedChange} from './housekeeping-notifications';
 import {ClientSecurityChangedError,getClientSecuritySnapshot,isAuthorizationFailure,isClientSecurityCurrent,retireLegacyClientCache,scopedClientCacheKey} from '@/lib/client-security-context';
 import {toolsWriteBody,ToolsWriteSizeError} from '@/domain/tools-write';
+import {houseWriteBody,HouseWriteSizeError} from '@/domain/house-write';
 import type {ActivityRecurrenceCommand,RecurrenceReceipt} from '@/domain/activity-recurrence-command';
 
 export type SharedSyncState={status:"LOADING"|"SYNCED"|"SAVING"|"CONFLICT"|"OFFLINE"|"RESTRICTED";revision:number;updatedBy?:string;updatedAt?:string;message?:string;pendingOffline?:boolean};
@@ -14,13 +15,16 @@ type Options<T>={normalize:(value:unknown)=>T;prepareRemote?:(value:T,previous?:
 export type SharedCommitOptions={optimistic?:boolean;recurrence?:ActivityRecurrenceCommand;onRecurrenceSaved?:(receipt:RecurrenceReceipt)=>void};
 type SharedStateResult<T>={state:T;setState:Dispatch<SetStateAction<T>>;sync:SharedSyncState;acceptCanonical:(envelope:Envelope<T>)=>void;commit:(updater:(current:T)=>T,options?:SharedCommitOptions)=>Promise<T>;};
 
-class RejectedSharedWrite extends Error {}
+class RejectedSharedWrite extends Error {constructor(message:string,readonly uncertain=false){super(message);}}
 class SharedReadError extends Error{constructor(message:string,readonly status:number){super(message)}}
 async function rejectedWrite(response:Response){const body=await response.json().catch(()=>null);return new RejectedSharedWrite(body?.error||`Save rejected (${response.status})`);}
 async function sharedRead<T>(scope:string){return requestOverviewSource<Envelope<T>>(`shared:${scope}`,async()=>{const response=await fetch(`/api/shared/${scope}`,{cache:"no-store"});if(!response.ok)throw new SharedReadError(`Shared state unavailable (${response.status})`,response.status);return response.json() as Promise<Envelope<T>>})}
 async function sharedMetadata(scope:string){return requestOverviewSource<Metadata>(`shared-metadata:${scope}`,async()=>{const response=await fetch(`/api/shared/${scope}?metadata=1`,{cache:"no-store"});if(!response.ok)throw new SharedReadError(`Shared state metadata unavailable (${response.status})`,response.status);return response.json() as Promise<Metadata>})}
 
 const ACTIVE_POLL_MS=10_000;
+const boundedScope=(scope:string)=>scope==='tools'||scope==='house';
+const scopeLabel=(scope:string)=>scope==='house'?'House':'Tools';
+const writeBody=(scope:string,before:unknown,next:unknown,revision:number)=>scope==='tools'?toolsWriteBody(before,next,revision):scope==='house'?houseWriteBody(before,next,revision):JSON.stringify({state:next,expectedRevision:revision});
 
 export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:Options<T>):SharedStateResult<T>{
   const legacyStorageKey=storageKey;storageKey=scopedClientCacheKey(storageKey);
@@ -57,13 +61,14 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   // restore authoritative state, and leave its failure visible without replaying it.
   const recoverRejectedWrite=async(error:RejectedSharedWrite)=>{
     clearPending();
+    const outcome=scope==='house'&&error.uncertain?'Save outcome is unconfirmed: ':'Changes were not saved: ';
     let accepted=canonicalRef.current;
-    let next:SharedSyncState={status:"OFFLINE",revision:revisionRef.current,pendingOffline:false,message:"Changes were not saved: "+error.message+". Canonical refresh is unavailable; reload before editing."};
+    let next:SharedSyncState={status:"OFFLINE",revision:revisionRef.current,pendingOffline:false,message:outcome+error.message+". Canonical refresh is unavailable; reload before editing."};
     try{
       const envelope=await sharedRead<T>(scope);
       if(envelope.state===null||envelope.revision<revisionRef.current)throw new Error("Canonical state missing or older than last known state");
       accepted=acceptedState(envelope,accepted);revisionRef.current=envelope.revision;
-      next={status:"SYNCED",revision:envelope.revision,updatedBy:envelope.updatedBy||undefined,updatedAt:envelope.updatedAt||undefined,pendingOffline:false,message:"Changes were not saved: "+error.message+". Showing saved shared state; review and try again."};
+      next={status:"SYNCED",revision:envelope.revision,updatedBy:envelope.updatedBy||undefined,updatedAt:envelope.updatedAt||undefined,pendingOffline:false,message:outcome+error.message+". Showing saved shared state; "+(scope==='house'&&error.uncertain?'compare before retrying.':'review and try again.')};
     }catch(readError){
       if(isAuthorizationFailure(readError)||readError instanceof ClientSecurityChangedError){accepted=seed;next={status:'RESTRICTED',revision:0,pendingOffline:false,message:'Access denied. Retained shared data was cleared; the change was not saved.'};}
     }
@@ -95,7 +100,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
           setSync({status:"SYNCED",revision:envelope.revision,updatedBy:envelope.updatedBy||undefined,updatedAt:envelope.updatedAt||undefined,pendingOffline:false,message:pending?"A previous unsaved local change was discarded after canonical state recovered.":undefined});
         }else{
           const prepared=prepare(local);
-          const init=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:scope==='tools'?toolsWriteBody({},prepared,0):JSON.stringify({state:prepared,expectedRevision:0})});
+          const init=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:writeBody(scope,{},prepared,0)});
           if(!init.ok)throw new Error(`Could not initialize shared state (${init.status})`);
           const created=await init.json() as Envelope<T>;
           if(cancelled)return;
@@ -143,23 +148,23 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
     dirtyRef.current=true;
     setSync(s=>({...s,status:"SAVING",message:undefined,pendingOffline:true}));
     try{
-      const result={response:await fetch(`/api/shared/${scope}`,{method:options.recurrence?'PATCH':'PUT',headers:{"content-type":"application/json"},body:options.recurrence?JSON.stringify({recurrence:options.recurrence,expectedRevision:revisionRef.current}):scope==='tools'?toolsWriteBody(prepare(canonicalRef.current),prepare(optimistic,before),revisionRef.current):JSON.stringify({state:prepare(optimistic,before),expectedRevision:revisionRef.current})}),next:optimistic};
+      const result={response:await fetch(`/api/shared/${scope}`,{method:options.recurrence?'PATCH':'PUT',headers:{"content-type":"application/json"},body:options.recurrence?JSON.stringify({recurrence:options.recurrence,expectedRevision:revisionRef.current}):writeBody(scope,prepare(canonicalRef.current),prepare(optimistic,before),revisionRef.current)}),next:optimistic};
       if(result.response.status===409){
         const conflict=await rejectedWrite(result.response);
-        throw new RejectedSharedWrite(`${conflict.message}. Review the current state and retry explicitly.`);
+        throw new RejectedSharedWrite(`${conflict.message}. Review the current state and retry explicitly.`,true);
       }
       if(!result.response.ok){
-        if(scope==='tools'&&result.response.status>=500)throw Error('Tools save is unconfirmed. Refresh saved shared state before retrying.');
+        if(boundedScope(scope)&&result.response.status>=500)throw Error(`${scopeLabel(scope)} save is unconfirmed. Refresh saved shared state before retrying.`);
         throw await rejectedWrite(result.response);
       }
       const saved=await result.response.json() as Envelope<T>&{recurrenceResult?:RecurrenceReceipt;auditWarning?:string};
-      if(scope==='tools'){
+      if(boundedScope(scope)){
         if(!isClientSecurityCurrent(authority))throw new ClientSecurityChangedError();
-        if(!saved.state||saved.scope!=='tools'||!Number.isSafeInteger(saved.revision))throw Error('Tools save is unconfirmed: canonical readback is incomplete. Refresh before retrying.');
+        if(!saved.state||saved.scope!==scope||!Number.isSafeInteger(saved.revision))throw Error(`${scopeLabel(scope)} save is unconfirmed: canonical readback is incomplete. Refresh before retrying.`);
       }
       if(options.recurrence){
         const receipt=saved.recurrenceResult;
-        if(!saved.state||saved.scope!=='tools'||!Number.isSafeInteger(saved.revision)||!receipt||![receipt.created,receipt.updated,receipt.archived].every(value=>Number.isSafeInteger(value)&&value>=0))throw Error('Save unconfirmed: canonical recurrence receipt is incomplete. Refresh before retrying.');
+        if(!saved.state||saved.scope!==scope||!Number.isSafeInteger(saved.revision)||!receipt||![receipt.created,receipt.updated,receipt.archived].every(value=>Number.isSafeInteger(value)&&value>=0))throw Error('Save unconfirmed: canonical recurrence receipt is incomplete. Refresh before retrying.');
       }
       if(saved.revision<revisionRef.current)throw new RejectedSharedWrite("Canonical response is older than last known state.");
       const accepted=acceptedState(saved,result.next);
@@ -171,20 +176,20 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
       setState(accepted);
       persistLocal(accepted);
       clearPending();
-      setSync({status:"SYNCED",revision:saved.revision,updatedBy:saved.updatedBy||undefined,updatedAt:saved.updatedAt||undefined,pendingOffline:false,...(scope==='tools'&&saved.auditWarning?{message:`Saved, but audit recording needs review: ${saved.auditWarning}. Do not repeat the save.`}:{})});
+      setSync({status:"SYNCED",revision:saved.revision,updatedBy:saved.updatedBy||undefined,updatedAt:saved.updatedAt||undefined,pendingOffline:false,...(boundedScope(scope)&&saved.auditWarning?{message:`Saved, but audit recording needs review: ${saved.auditWarning}. Do not repeat the save.`}:{})});
       if(options.recurrence&&saved.recurrenceResult)options.onRecurrenceSaved?.({...saved.recurrenceResult,...(saved.auditWarning?{auditWarning:saved.auditWarning}:{})});
       return accepted;
     }catch(error){
-      if(scope==='tools'&&!isClientSecurityCurrent(authority)){
+      if(boundedScope(scope)&&!isClientSecurityCurrent(authority)){
         dirtyRef.current=false;clearPending();canonicalRef.current=seed;stateRef.current=seed;lastRemoteRef.current=JSON.stringify(prepare(seed));setState(seed);
         setSync({status:'RESTRICTED',revision:0,pendingOffline:false,message:'Access changed. Reopen saved shared state; do not repeat the save.'});
         throw error;
       }
-      if(error instanceof ToolsWriteSizeError){await recoverRejectedWrite(new RejectedSharedWrite(error.message));throw error;}
+      if(error instanceof ToolsWriteSizeError||error instanceof HouseWriteSizeError){await recoverRejectedWrite(new RejectedSharedWrite(error.message));throw error;}
       if(error instanceof RejectedSharedWrite){await recoverRejectedWrite(error);throw error;}
       dirtyRef.current=false;
       clearPending();const accepted=canonicalRef.current;lastRemoteRef.current=JSON.stringify(prepare(accepted));stateRef.current=accepted;setState(accepted);persistLocal(accepted);
-      setSync(s=>({...s,status:"OFFLINE",message:scope==='tools'?'Tools save is unconfirmed. Refresh saved shared state before retrying; no automatic retry was made.':`Changes were not saved: ${error instanceof Error?error.message:"Shared save failed"}. Canonical state was restored; retry the action after connectivity recovers.`,pendingOffline:false}));
+      setSync(s=>({...s,status:"OFFLINE",message:boundedScope(scope)?`${scopeLabel(scope)} save is unconfirmed. Refresh saved shared state before retrying; no automatic retry was made.`:`Changes were not saved: ${error instanceof Error?error.message:"Shared save failed"}. Canonical state was restored; retry the action after connectivity recovers.`,pendingOffline:false}));
       throw error;
     }finally{
       committingRef.current=false;
@@ -203,12 +208,12 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
     saveTimer.current=setTimeout(async()=>{
       committingRef.current=true;
       try{
-        const response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:scope==='tools'?toolsWriteBody(prepare(canonicalRef.current),prepared,revisionRef.current):JSON.stringify({state:prepared,expectedRevision:revisionRef.current})});
-        if(response.status===409){const conflict=await rejectedWrite(response);throw new RejectedSharedWrite(`${conflict.message}. Review the current state and retry explicitly.`);}
-        if(scope==='tools'&&response.status>=500)throw Error('Tools save is unconfirmed. Refresh before retrying.');
+        const response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:writeBody(scope,prepare(canonicalRef.current),prepared,revisionRef.current)});
+        if(response.status===409){const conflict=await rejectedWrite(response);throw new RejectedSharedWrite(`${conflict.message}. Review the current state and retry explicitly.`,true);}
+        if(boundedScope(scope)&&response.status>=500)throw Error(`${scopeLabel(scope)} save is unconfirmed. Refresh before retrying.`);
         if(!response.ok)throw await rejectedWrite(response);
         const saved=await response.json() as Envelope<T>&{auditWarning?:string};
-        if(scope==='tools'&&(!isClientSecurityCurrent(authority)||!saved.state||saved.scope!=='tools'||!Number.isSafeInteger(saved.revision)||saved.revision<revisionRef.current))throw Error('Tools save is unconfirmed. Access or canonical readback changed.');
+        if(boundedScope(scope)&&(!isClientSecurityCurrent(authority)||!saved.state||saved.scope!==scope||!Number.isSafeInteger(saved.revision)||saved.revision<revisionRef.current))throw Error(`${scopeLabel(scope)} save is unconfirmed. Access or canonical readback changed.`);
         const accepted=acceptedState(saved,stateRef.current);
         const acceptedJson=JSON.stringify(prepare(accepted));
         revisionRef.current=saved.revision;
@@ -218,14 +223,14 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
         setState(accepted);
         persistLocal(accepted);
         clearPending();
-        setSync({status:"SYNCED",revision:saved.revision,updatedBy:saved.updatedBy||undefined,updatedAt:saved.updatedAt||undefined,pendingOffline:false,...(scope==='tools'&&saved.auditWarning?{message:`Saved, but audit recording needs review: ${saved.auditWarning}. Do not repeat the save.`}:{})});
+        setSync({status:"SYNCED",revision:saved.revision,updatedBy:saved.updatedBy||undefined,updatedAt:saved.updatedAt||undefined,pendingOffline:false,...(boundedScope(scope)&&saved.auditWarning?{message:`Saved, but audit recording needs review: ${saved.auditWarning}. Do not repeat the save.`}:{})});
       }catch(error){
-        if(scope==='tools'&&!isClientSecurityCurrent(authority)){dirtyRef.current=false;clearPending();canonicalRef.current=seed;stateRef.current=seed;lastRemoteRef.current=JSON.stringify(prepare(seed));setState(seed);setSync({status:'RESTRICTED',revision:0,pendingOffline:false,message:'Access changed. Reopen saved shared state; do not repeat the save.'});return;}
-        if(error instanceof ToolsWriteSizeError){await recoverRejectedWrite(new RejectedSharedWrite(error.message));return;}
+        if(boundedScope(scope)&&!isClientSecurityCurrent(authority)){dirtyRef.current=false;clearPending();canonicalRef.current=seed;stateRef.current=seed;lastRemoteRef.current=JSON.stringify(prepare(seed));setState(seed);setSync({status:'RESTRICTED',revision:0,pendingOffline:false,message:'Access changed. Reopen saved shared state; do not repeat the save.'});return;}
+        if(error instanceof ToolsWriteSizeError||error instanceof HouseWriteSizeError){await recoverRejectedWrite(new RejectedSharedWrite(error.message));return;}
         if(error instanceof RejectedSharedWrite){await recoverRejectedWrite(error);return;}
         dirtyRef.current=false;
         clearPending();const accepted=canonicalRef.current;lastRemoteRef.current=JSON.stringify(prepare(accepted));stateRef.current=accepted;setState(accepted);persistLocal(accepted);
-        setSync(s=>({...s,status:"OFFLINE",message:scope==='tools'?'Tools save is unconfirmed. Refresh saved shared state before retrying; no automatic retry was made.':`Changes were not saved: ${error instanceof Error?error.message:"Shared save failed"}. Canonical state was restored; retry after connectivity recovers.`,pendingOffline:false}));
+        setSync(s=>({...s,status:"OFFLINE",message:boundedScope(scope)?`${scopeLabel(scope)} save is unconfirmed. Refresh saved shared state before retrying; no automatic retry was made.`:`Changes were not saved: ${error instanceof Error?error.message:"Shared save failed"}. Canonical state was restored; retry after connectivity recovers.`,pendingOffline:false}));
       }finally{committingRef.current=false;}
     },300);
     return()=>{if(saveTimer.current)clearTimeout(saveTimer.current)};

@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/b-house-put-413-20261109": false,
       "fix/a-loading-layout-startup-02": false,
       "fix/d-schedule-assignment-latency-01": false,
       "ui/a-guest-signals-repeating-dot": false,
