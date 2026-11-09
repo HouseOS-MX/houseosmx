@@ -25,6 +25,14 @@ afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}
 const html=()=>JSON.stringify(view?.toJSON());
 const mount=async(props:React.ComponentProps<typeof FrontDeskDobCoverage>={source:source(),calendarDate:mock.date})=>{await act(async()=>{view=create(<FrontDeskDobCoverage {...props}/>)});};
 const click=async()=>act(async()=>view!.root.findByProps({'aria-label':'Open in-house guests missing date of birth'}).props.onClick());
+it('composes compact coverage into Birthday details without a mount read and preserves the existing detail action',async()=>{
+ const fetch=vi.fn(async()=>Response.json(detail()));vi.stubGlobal('fetch',fetch);
+ await mount({source:source(),calendarDate:mock.date,compact:true,render:(indicator,details)=><section><header>Birthday alert{indicator}</header><details><summary>Birthday details</summary>{details}</details></section>});
+ expect(fetch).not.toHaveBeenCalled();expect(view!.root.findAllByType('summary').map(n=>n.props.children)).toEqual(['Birthday details']);
+ expect(view!.root.findByType('header').findAllByType('small')).toHaveLength(0);
+ expect(html()).toContain('DOB evidence');
+ await click();expect(listReads()).toHaveLength(1);expect(html()).toContain('Synthetic Missing');
+});
 const detail=(c=projection())=>({ok:true,propertyId:'8335835769864192',date:mock.date,asOf:new Date(at).toISOString(),coverage:{...c,dobCoverage:c},missingGuests:Array.from({length:c.dobIdentifiedMissing},(_,i)=>({guestName:i?'Synthetic Missing '+i:'Synthetic Missing',guestID:'SYN-MISSING-'+i,reservationID:'SYN-R',dobStatus:'MISSING',checkIn:'2026-10-27',checkOut:'2026-10-30',checkInAudit:{reservationID:'SYN-R',checkedInAt:null,actorType:null,actorID:null,actorName:null,attribution:'HISTORY_NOT_CAPTURED'}})),identifiedMissingCount:c.dobIdentifiedMissing,unattributedMissingCount:c.dobUnresolved,tracking:{status:'UNAVAILABLE',detail:'Synthetic tracking unavailable'},governedRequirement:null});
 const listReads=()=>vi.mocked(fetch).mock.calls.filter(([url])=>!String(url).includes('view=attribution'));
 
