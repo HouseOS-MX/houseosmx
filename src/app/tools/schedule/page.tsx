@@ -51,14 +51,7 @@ function ManagedSchedulePage(){
  const [failureHeading,setFailureHeading]=useState('Not saved');
  const [clearPreview,setClearPreview]=useState<{preview:ReturnType<typeof clearWeekPreview>;expected:ReturnType<typeof scheduleWeekSnapshot>}|null>(null);
  const [activityContext,setActivityContext]=useState<{week:string;events:CalendarEvent[];revision?:number;error?:string}|null>(null);
- // These profiles already receive the same canonical Calendar population in
- // Tools. A staffing revision does not require another authorized full read.
- const reuseCalendar=Boolean(Array.isArray(state.calendarEvents)&&profile&&(['TOOLS','EVENTS_VIEW','EVENT_CREATE','EVENT_EDIT','EVENT_PUBLISH','EVENT_PERFORMANCE_VIEW'] as const).some(p=>hasPermission(profile,p)));
- const calendarScope=propertyScope||Boolean(profile&&hasPermission(profile,'SCHEDULE_DEPARTMENT_VIEW')&&departments.includes('Activities'));
- useEffect(()=>{
-  if(reuseCalendar){if(sync.status==='SYNCED')setActivityContext({week:weekStart,events:calendarScope?state.calendarEvents.filter(e=>e.type==='ACTIVITY'&&scheduleWeekDates(weekStart).includes(e.date)&&e.status!=='ARCHIVED'&&!e.briefArchive):[],revision:sync.revision});return;}
-  const controller=new AbortController();let active=true;void(async()=>{try{const response=await fetch(`/api/schedule?week=${encodeURIComponent(weekStart)}`,{cache:'no-store',signal:controller.signal}),body=await response.json();if(!response.ok||!Array.isArray(body.events))throw Error(body.error||'Dated Activity context is unavailable.');if(active)setActivityContext({week:weekStart,events:body.events,revision:body.revision});}catch(error){if(active)setActivityContext({week:weekStart,events:[],error:error instanceof Error?error.message:'Dated Activity context is unavailable.'});}})();return()=>{active=false;controller.abort();};
- },[weekStart,sync.revision,sync.status,reuseCalendar,calendarScope,state.calendarEvents]);
+ useEffect(()=>{const controller=new AbortController();let active=true;void(async()=>{try{const response=await fetch(`/api/schedule?week=${encodeURIComponent(weekStart)}`,{cache:'no-store',signal:controller.signal}),body=await response.json();if(!response.ok||!Array.isArray(body.events))throw Error(body.error||'Dated Activity context is unavailable.');if(active)setActivityContext({week:weekStart,events:body.events,revision:body.revision});}catch(error){if(active)setActivityContext({week:weekStart,events:[],error:error instanceof Error?error.message:'Dated Activity context is unavailable.'});}})();return()=>{active=false;controller.abort();};},[weekStart,sync.revision]);
  const activityState={...state,calendarEvents:activityContext?.week===weekStart?activityContext.events:[]},contextAvailable=activityContext?.week===weekStart&&!activityContext.error;
  const dates=scheduleWeekDates(weekStart),historical=weekStart<monday()||weekStart<operatingScheduleCutover,snapshot=operatingWeek(state,weekStart);
  const publication=state.schedulePublications?.[weekStart],published=publication?.status==="PUBLISHED";
