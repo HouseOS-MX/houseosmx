@@ -31,9 +31,9 @@ for(const surface of ['house','staff','frontdesk']){
   expect(html).toContain('Synthetic Today Guest');expect(html).toContain('Today</time>');expect(html).toContain('In-house birthdays today: 0');expect(html).toContain(status);expect(flames(html)).toBe(1);expect(rows).toEqual(before);expect(fetch).not.toHaveBeenCalled();
  });
  it(`${surface}: does not light for tomorrow-only evidence`,()=>{const r={...row(),birthdayDate:'2026-11-10',birthdayInDays:1};const html=render(surface,[r]);expect(html).toContain('Tomorrow</time>');expect(flames(html)).toBe(0)});
- it.each(['failed','retained','expired'])(`${surface}: keeps %s names Last confirmed and the candle unlit`,mode=>{
+ it.each(['failed','retained','expired'])(`${surface}: keeps %s names Last confirmed and honors the original candle expiry`,mode=>{
   if(mode==='expired')vi.setSystemTime(Date.parse(stamp)+600001);
-  const html=render(surface,[{...row(),retained:mode==='retained'}],{failed:mode==='failed'});expect(html).toContain('Synthetic Today Guest');expect(html).toContain('Last confirmed · current status unconfirmed');expect(flames(html)).toBe(0);
+  const html=render(surface,[{...row(),retained:mode==='retained'}],{failed:mode==='failed'});expect(html).toContain('Synthetic Today Guest');expect(html).toContain('Last confirmed · current status unconfirmed');expect(flames(html)).toBe(mode==='expired'?0:1);
  });
  it(`${surface}: honors the original ten-minute boundary`,()=>{vi.setSystemTime(Date.parse(stamp)+600000);expect(flames(render(surface,[row()]))).toBe(1);vi.setSystemTime(Date.parse(stamp)+600001);expect(flames(render(surface,[row()]))).toBe(0)});
  it.each(['checked_out','cancelled','no_show'])(`${surface}: preserves %s exclusion`,status=>{
