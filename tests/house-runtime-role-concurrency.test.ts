@@ -3,6 +3,8 @@ import React,{createElement} from "react";
 import {act,create,type ReactTestRenderer} from "react-test-renderer";
 import {HouseRuntimeProvider,useHouseRuntime} from "@/components/HouseRuntime";
 import {seedRuntime} from "@/simulator/seed";
+import {applyHouseDelta} from '@/domain/house-write';
+import {establishClientSecurity} from '@/lib/client-security-context';
 
 vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({user:{role:"Reception"},profile:{permissions:"ALL"}})}));
 let current:ReturnType<typeof useHouseRuntime>,renderer:ReactTestRenderer;
@@ -11,6 +13,7 @@ function Probe(){current=useHouseRuntime();return null;}
 const canonical={...seedRuntime,simulation:{...seedRuntime.simulation,playing:false}};
 const response=(state=canonical,revision=5)=>Response.json({scope:"house",state,revision,updatedAt:"2026-09-16T00:00:00Z",updatedBy:"synthetic"});
 beforeEach(()=>{
+ establishClientSecurity({id:'synthetic-role-owner',role:'Owner'},{id:'synthetic-role-owner',label:'Synthetic Owner',mode:'USER',properties:['8335835769864192'],permissions:'ALL'});
  vi.useFakeTimers();vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);vi.stubGlobal("React",React);
  vi.stubGlobal("window",Object.assign(new EventTarget(),{setInterval,clearInterval,localStorage:{getItem:()=>null,setItem:()=>{},removeItem:()=>{}}}));
  vi.stubGlobal("document",Object.assign(new EventTarget(),{visibilityState:"visible"}));
@@ -35,8 +38,8 @@ it.each([true,false])("keeps local role changes safe during an operational write
  const writes=requests.mock.calls.filter(([,init])=>(init as RequestInit|undefined)?.method==="PUT");
  expect(writes).toHaveLength(1);
  const payload=JSON.parse((writes[0][1] as RequestInit).body as string);
- expect(payload.state.role).toBeUndefined();expect(payload.expectedRevision).toBe(5);
- await act(async()=>{finish(success?response({...canonical,...payload.state},6):Response.json({error:"Synthetic rejection"},{status:409}));});
+ expect(payload.houseDelta.fields.role).toBeUndefined();expect(payload).not.toHaveProperty('state');expect(payload.expectedRevision).toBe(5);
+ await act(async()=>{finish(success?response(applyHouseDelta(canonical,payload.houseDelta) as typeof canonical,6):Response.json({error:"Synthetic rejection"},{status:409}));});
  await act(async()=>{await vi.advanceTimersByTimeAsync(1000);});
  expect(current.state.role).toBe("General Manager");expect(current.sync.status).toBe("SYNCED");
  expect(current.sync.revision).toBe(success?6:5);

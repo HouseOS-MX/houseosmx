@@ -13,3 +13,18 @@
 .row .stayStatus{color:var(--muted)}
 .programming [data-booked-birthdays]{display:grid;gap:6px;margin:6px 0}
 .card.card>small{font-size:12px;line-height:1.45}
+
+/* Details-only saved dates: keep narrow cards readable without page overflow. */
+.datesRegion{max-width:100%;min-width:0;overflow-x:auto;margin:8px 0;overscroll-behavior-x:contain}
+.datesRegion:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+.datesTable{width:100%;min-width:400px;border-collapse:collapse;table-layout:fixed;color:inherit;font-size:12px;line-height:1.5}
+.datesTable th,.datesTable td{width:22%;padding:8px 6px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.datesTable th:first-child,.datesTable td:first-child{width:34%}
+.datesTable th{font-weight:650}
+.datesTable td>b{display:block;font:inherit;font-weight:650;letter-spacing:normal;margin:0}
+.datesTable td time{font-variant-numeric:tabular-nums}
+.datesTable td:not(:first-child) time{white-space:nowrap}
+.datesTable.datesTable small{display:block;font:inherit;color:var(--muted);margin-top:3px}
+
+.datesHint.datesHint{display:none}
+@media(max-width:600px){.datesHint.datesHint{display:block}}
