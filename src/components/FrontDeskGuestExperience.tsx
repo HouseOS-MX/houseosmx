@@ -5,11 +5,15 @@ import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {HouseGuestExperienceProvider,HouseGuestSignals} from './HouseGuestExperiencePulse';
 import {HouseConditionCard,type HouseConditionSnapshot} from './HouseConditionCard';
 import styles from './FrontDeskToday.module.css';
+import {SourceBoundary} from './LoadingFeedback';
+import type {OverviewSourceResult} from '@/domain/overview-source-result';
 /** Existing reader ownership, shared presentation; no financial reader is mounted. */
-export function FrontDeskGuestExperience({snapshot,children}:{snapshot?:HouseConditionSnapshot|null;children?:ReactNode}){
+export function FrontDeskGuestExperience({snapshot,source,children}:{snapshot?:HouseConditionSnapshot|null;source?:OverviewSourceResult<unknown>;children?:ReactNode}){
  const {profile,verification}=useAccessSession();
  const verified=verification==='AUTHENTICATED'&&!!profile&&hasPropertyAccess(profile,'8335835769864192');
  const experienceAllowed=verified&&hasPermission(profile,'HOUSE_OVERVIEW_VIEW');
- const content=<>{verified&&<HouseConditionCard {...snapshot} experienceAllowed={experienceAllowed} showUnconfirmedInstrument/>}{children}{experienceAllowed?<HouseGuestSignals/>:<section className={`card ${styles.experience}`} aria-label="Guest experience restricted"><p className="policy">Guest Experience is unavailable with your current access.</p></section>}</>;
+ const conditionAllowed=verified&&hasPermission(profile,'HOUSE_STATE_VIEW');
+ const condition=<HouseConditionCard {...snapshot} experienceAllowed={experienceAllowed} showUnconfirmedInstrument/>;
+ const content=<>{conditionAllowed&&(source?<SourceBoundary source={source} label="House condition">{condition}</SourceBoundary>:condition)}{children}{experienceAllowed?<HouseGuestSignals/>:<section className={`card ${styles.experience}`} aria-label="Guest experience restricted"><p className="policy">Guest Experience is unavailable with your current access.</p></section>}</>;
  return experienceAllowed?<HouseGuestExperienceProvider>{content}</HouseGuestExperienceProvider>:content;
 }

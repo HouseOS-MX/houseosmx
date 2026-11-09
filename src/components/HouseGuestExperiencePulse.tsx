@@ -11,6 +11,7 @@ import type {StaffOverview,StaffSection} from '@/domain/staff-overview';
 import {applyOverviewSourceAttempt,emptyOverviewSource} from '@/domain/overview-source-result';
 import {GuestSignalsUrgency} from './GuestSignalsUrgency';
 import urgencyStyles from './GuestSignalsUrgency.module.css';
+import {SourceBoundary} from './LoadingFeedback';
 
 const classifyReputation=(value:GuestReputationPulse,at:string):OverviewSourceAttempt<GuestReputationPulse>=>value.hostelworldReadState==="UNAVAILABLE"
   ?{outcome:"FAILED",at,error:"Reputation source unavailable."}:{outcome:"SUCCESS",at,value};
@@ -71,7 +72,7 @@ export function HouseGuestExperiencePulse(){
   const countAvailable=comparison?.state==="AVAILABLE";
   const countLabel=countAvailable?`${comparison.net>0?"+":""}${comparison.net}`:reputationPending?"…":noSnapshot||comparison?.state==="NO_BASELINE"?"UNKNOWN":"SOURCE UNAVAILABLE";
   const countMeta=countAvailable?`${shortRange(comparison.fromDate,comparison.toDate)}${reputation.state==="LAST_CONFIRMED"?" · LAST CONFIRMED · refresh unavailable":""}`:reputationPending?"Loading aggregate snapshots":comparison?.state==="NO_BASELINE"?"No earlier confirmed snapshot for comparison":"Two confirmed snapshots unavailable";
-  return <div className={styles.pulse} data-guest-experience-pulse="true">
+  return <SourceBoundary source={reputation} label="Guest experience"><div className={styles.pulse} data-guest-experience-pulse="true">
     <div className={styles.head}><span>Guest experience</span><small>reputation state · evidence · signals</small></div>
     <div className={styles.grid}>
       <Link className={styles.cell} href="/operations/reputation" data-guest-kpi="hostelworld">
@@ -87,18 +88,18 @@ export function HouseGuestExperiencePulse(){
         <small className={styles.meta} title={countAvailable?`${comparison.fromDate} → ${comparison.toDate} · ${snapshot?.sourceStatus??"UNAVAILABLE"}`:undefined}>{countMeta} →</small>
       </Link>
     </div>
-  </div>;
+  </div></SourceBoundary>;
 }
 
 export function HouseGuestSignals(){
   const {signals}=useGuestExperience();
   const signalPending=!signals.latestAttempt;
-  const signalUnavailable=signals.state!=="CURRENT"&&!signalPending;
+  const signalUnavailable=signals.value===null&&!signalPending;
   const signal=signals.value?.signals;
   const items:GuestSignalSummary[]=signalUnavailable?[]:signal?.items??(signal?.strongest?[signal.strongest]:[]);
   const signalSupport=signalUnavailable?"Canonical Guest Experience signals unavailable":signal?.strongest?.title??(signal?"No active Three-S Guest Experience signals recorded":"Reading Signals");
-      return <div className={urgencyStyles.group}>
-        <GuestSignalsUrgency count={signal?.active} items={items} current={!signalPending&&!signalUnavailable}/>
+      return <SourceBoundary source={signals} label="Guest signals"><div className={urgencyStyles.group}>
+        <GuestSignalsUrgency count={signal?.active} items={items} current={signals.state==='CURRENT'&&!signalPending&&!signalUnavailable}/>
         <section className={`card ${styles.signalSection}`} data-guest-kpi="signals" aria-label="Guest signals">
         <Link className={styles.signalHeading} href="/operations/signals">
         <span className={styles.label}>Guest signals</span>
@@ -109,5 +110,5 @@ export function HouseGuestSignals(){
           const content=<span className={styles.signalContent}><strong className={styles.signalTitle}>{item.category??item.standardLabel??"Guest signal"}</strong><span className={styles.support}>{item.description??item.title}</span><small className={styles.meta}>{item.severity} · {item.status}{item.responsibleFunction?` · ${item.responsibleFunction}`:""}{item.standardLabel?` · ${item.standardLabel}`:""}</small></span>;
           return <li key={item.href??index}>{item.href?<Link className={styles.signalItem} href={item.href} title={item.title}>{content}<span className={styles.signalArrow} aria-hidden="true">→</span></Link>:<div className={styles.signalItem}>{content}</div>}</li>;
         })}</ul>:<><span className={styles.support}>{signalSupport}</span><small className={styles.meta}>{signalPending?"Reading source":signalUnavailable?"SOURCE UNAVAILABLE":"CURRENT"}</small></>}
-      </section></div>;
+      </section></div></SourceBoundary>;
 }

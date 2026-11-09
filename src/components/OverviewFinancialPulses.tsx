@@ -11,6 +11,7 @@ import styles from "./OverviewFinancialPulses.module.css";
 import {useAccessSession} from '@/components/AccessGate';
 import {overviewFinancialAccess} from '@/domain/overview-financial-access';
 import {SourceAuthorizationError,clientSecurityIdentity} from '@/lib/client-security-context';
+import {LoadingCard,SourceBoundary,SourceFeedback} from './LoadingFeedback';
 
 type AttentionReason={label:string;title:string;detail:string;tone:"CRITICAL"|"WATCH"|"CLEAR"|"INFO"};
 export type OverviewFinancialPulseState={data:OverviewFinancialPulse|null;error:string;source:OverviewSourceResult<OverviewFinancialPulse>;bedSource?:OverviewSourceResult<OverviewFinancialPulse>;barSource?:OverviewSourceResult<OverviewFinancialPulse>};
@@ -166,8 +167,8 @@ export function OverviewHeroRevenuePulses({data,error,bedSource,barSource}:Overv
   const {profile}=useAccessSession(),access=overviewFinancialAccess(profile);
   const bed=access.bed?data?.bed.periods.find(period=>period.key==="MONTH")??null:null,bar=access.bar?data?.bar.periods.find(period=>period.key==="MONTH")??null:null;
   return <div className={styles.heroPulses} data-overview-hero-revenue-pulses="true">
-    <HeroPulse kind="BED" sourceState={bedSource?.state} refreshing={bedSource?.error==='Last confirmed · refreshing'} restricted={!access.bed} confirmedAt={access.bed?data?.bed.confirmedAt:undefined} freshness={bedSource?overviewFreshnessLabel(bedSource):undefined} period={bed} reason={data?.bed.reason||error||"Refreshing · no confirmed DFR value available."}/>
-    <HeroPulse kind="BAR" sourceState={barSource?.state} refreshing={barSource?.error==='Last confirmed · refreshing'} restricted={!access.bar} confirmedAt={access.bar?data?.bar.confirmedAt:undefined} freshness={barSource?overviewFreshnessLabel(barSource):undefined} period={bar} reason={data?.bar.reason||error||"Refreshing · no confirmed Parrot value available."}/>
+    {access.bed&&bedSource?.latestAttempt===null&&bedSource.lastConfirmedAt===null&&!bed?<LoadingCard label="Bed revenue"/>:<>{bedSource&&access.bed&&<SourceFeedback source={bedSource} label="Bed revenue"/>}<HeroPulse kind="BED" sourceState={bedSource?.state} refreshing={bedSource?.error==='Last confirmed · refreshing'} restricted={!access.bed} confirmedAt={access.bed?data?.bed.confirmedAt:undefined} freshness={bedSource?overviewFreshnessLabel(bedSource):undefined} period={bed} reason={data?.bed.reason||error||"Refreshing · no confirmed DFR value available."}/></>}
+    {access.bar&&barSource?.latestAttempt===null&&barSource.lastConfirmedAt===null&&!bar?<LoadingCard label="Bar revenue"/>:<>{barSource&&access.bar&&<SourceFeedback source={barSource} label="Bar revenue"/>}<HeroPulse kind="BAR" sourceState={barSource?.state} refreshing={barSource?.error==='Last confirmed · refreshing'} restricted={!access.bar} confirmedAt={access.bar?data?.bar.confirmedAt:undefined} freshness={barSource?overviewFreshnessLabel(barSource):undefined} period={bar} reason={data?.bar.reason||error||"Refreshing · no confirmed Parrot value available."}/></>}
   </div>;
 }
 
@@ -194,10 +195,10 @@ function ManagementAttention({attention,financial}:{attention:AttentionReason[];
 export function OverviewFinancialPulses({attention,data,error,source,bedSource,barSource,showFinancial=true}:{attention:AttentionReason[];showFinancial?:boolean}&OverviewFinancialPulseState){
   const fallback={available:true,periods:[],reason:error||"Refreshing · no confirmed value available."};
   return <>
-    {showFinancial&&<><div className={styles.financialFreshness} data-financial-freshness={source.state}><b>{overviewFreshnessLabel(source)}</b><span>Passive financial refresh · 10 minutes</span></div>
+    {showFinancial&&<><div className={styles.financialFreshness} data-financial-freshness={source.state}><b>{source.latestAttempt===null?'Loading financial sources…':overviewFreshnessLabel(source)}</b><span>Passive financial refresh · 10 minutes</span></div>
     {data?.weeklyRevenuePerformance&&<WeeklyRevenuePerformanceCard value={data.weeklyRevenuePerformance}/>}
-    <RevenuePanel title="Bed Revenue Pulse" meta={`Cloudbeds DFR · roomRevenue · ${overviewFreshnessLabel(bedSource??source)}`} kind="BED" {...(data?.bed??fallback)} weekly={data?.weeklyRevenuePerformance?.bed} href="/operations/cloudbeds/finance"/>
-    <RevenuePanel title="Bar Pulse" meta={`Parrot · current reporting policy · ${overviewFreshnessLabel(barSource??source)}`} kind="BAR" {...(data?.bar??fallback)} href="/operations/bar"/>
+    <SourceBoundary source={bedSource??source} label="Bed Revenue Pulse"><RevenuePanel title="Bed Revenue Pulse" meta={`Cloudbeds DFR · roomRevenue · ${overviewFreshnessLabel(bedSource??source)}`} kind="BED" {...(data?.bed??fallback)} weekly={data?.weeklyRevenuePerformance?.bed} href="/operations/cloudbeds/finance"/></SourceBoundary>
+    <SourceBoundary source={barSource??source} label="Bar Pulse"><RevenuePanel title="Bar Pulse" meta={`Parrot · current reporting policy · ${overviewFreshnessLabel(barSource??source)}`} kind="BAR" {...(data?.bar??fallback)} href="/operations/bar"/></SourceBoundary>
     </>}
     <ManagementAttention attention={attention} financial={showFinancial?data:null}/>
   </>;

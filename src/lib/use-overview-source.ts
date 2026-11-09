@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useRef,useState,useSyncExternalStore} from "react";
+import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from "react";
 import {applyOverviewSourceAttempt,emptyOverviewSource,type OverviewSourceAttempt,type OverviewSourceResult} from "@/domain/overview-source-result";
 import {ClientSecurityChangedError,SourceAuthorizationError,getClientSecuritySnapshot,getServerSecuritySnapshot,isAuthorizationFailure,isClientSecurityCurrent,rejectCurrentAuthorization,subscribeClientSecurity} from "./client-security-context";
 
@@ -35,12 +35,16 @@ type Options<T>={
 const defaultValidate=<T,>(value:unknown)=>{if(!value||typeof value!=="object"||(value as {ok?:boolean}).ok===false)throw new Error("Source response is unavailable.");return value as T};
 const unavailable=<T,>(message:string)=>applyOverviewSourceAttempt(emptyOverviewSource<T>(),{outcome:'FAILED',at:new Date().toISOString(),error:message});
 
-export function useOverviewSource<T>({key,url,retainedUrl,refreshMs,enabled=true,accessScope,validate=defaultValidate<T>,classify}:Options<T>):OverviewSourceResult<T>{
+export type OverviewSourceControl<T>=OverviewSourceResult<T>&{loading:boolean;refresh:()=>void};
+export function useOverviewSource<T>({key,url,retainedUrl,refreshMs,enabled=true,accessScope,validate=defaultValidate<T>,classify}:Options<T>):OverviewSourceControl<T>{
  const security=useSyncExternalStore(subscribeClientSecurity,getClientSecuritySnapshot,getServerSecuritySnapshot);
  const allowed=enabled&&security.phase!=='PAUSED'&&security.phase!=='SIGNED_OUT'&&(!accessScope||security.phase==='UNBOUND'||accessScope===security.identity);
  const scope=JSON.stringify([security.generation,accessScope??security.identity,key,url,retainedUrl,allowed]);
  const currentScope=useRef(scope);currentScope.current=scope;
  const [stored,setStored]=useState<{scope:string;result:OverviewSourceResult<T>}>(()=>({scope,result:emptyOverviewSource<T>()}));
+ const [reading,setReading]=useState<string|null>(null);
+ const retry=useRef<(()=>Promise<void>)|null>(null);
+ const refresh=useCallback(()=>{void retry.current?.()},[]);
  useEffect(()=>{let active=true,localInFlight=false,freshSettled=false,freshError="",denied=false;
   setStored({scope,result:allowed?emptyOverviewSource<T>():unavailable<T>('Source access is not authorized for the current session.')});
   if(!allowed)return;
@@ -66,19 +70,20 @@ export function useOverviewSource<T>({key,url,retainedUrl,refreshMs,enabled=true
     accept({outcome:'PARTIAL',at,value,confirmedAt:attempt?.outcome==='PARTIAL'?attempt.confirmedAt:row.sync?.syncedAt||row.asOf,error:freshError||'Last confirmed · refreshing'});
    }
   }).catch(reason=>{if(isAuthorizationFailure(reason)||reason instanceof ClientSecurityChangedError)reject(reason,new Date().toISOString());});
-  const load=async()=>{if(localInFlight||!current())return;localInFlight=true;const at=new Date().toISOString();
+  const load=async()=>{if(localInFlight||!current())return;localInFlight=true;setReading(scope);const at=new Date().toISOString();
    try{
     const value=await read(url,45000);
     if(!current())return;
     const attempt=classify?classify(value,at):{outcome:'SUCCESS' as const,at,value};freshSettled=attempt.outcome!=='FAILED';freshError=attempt.outcome==='FAILED'?attempt.error:'';
     accept(attempt);
-   }catch(reason){freshError=reason instanceof Error?reason.message:`${key} unavailable.`;reject(reason,at)}
-   finally{localInFlight=false}
+   }catch(reason){const timedOut=reason instanceof Error&&(reason.name==='TimeoutError'||reason.name==='AbortError');freshError=timedOut?'The request timed out. Retry when the connection is available.':reason instanceof Error?reason.message:`${key} unavailable.`;reject(timedOut?new Error(freshError):reason,at)}
+   finally{localInFlight=false;if(active&&currentScope.current===scope)setReading(null)}
   };
+  retry.current=load;
   void load();const timer=window.setInterval(()=>void load(),refreshMs);
-  return()=>{active=false;window.clearInterval(timer)};
+  return()=>{active=false;if(retry.current===load)retry.current=null;window.clearInterval(timer)};
  },[scope,key,url,retainedUrl,refreshMs,enabled,accessScope,validate,classify]);
  // Mask stale values in the security-change render, before effects run.
- if(!allowed)return unavailable<T>('Source access is not authorized for the current session.');
- return stored.scope===scope?stored.result:emptyOverviewSource<T>();
+ if(!allowed)return {...unavailable<T>('Source access is not authorized for the current session.'),loading:false,refresh};
+ return {...(stored.scope===scope?stored.result:emptyOverviewSource<T>()),loading:reading===scope,refresh};
 }
