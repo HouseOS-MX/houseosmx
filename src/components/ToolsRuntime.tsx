@@ -7,6 +7,7 @@ import {useAccessSession} from "@/components/AccessGate";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
 import {canReadScopedTools} from '@/server/scoped-tools-access';
 import {useScopedTools} from '@/lib/use-scoped-tools';
+import {getClientSecuritySnapshot,isClientSecurityCurrent} from '@/lib/client-security-context';
 import {apapachoMessageTemplates,apapachoTrainingPrograms} from "@/config/properties/apapacho-intake";
 import type {ActivityRecurrenceSeries,CalendarEvent,ChecklistTemplateDefinition,EventBriefArchiveReason,EventPlan,ExportRecord,MaintenanceStatus,MaintenanceTicket,MarketingItem,MarketingStage,MessageTemplate,RosterPerson,ScheduleAssignment,StandardTemplateDefinition,ToolsState,ToolStatus,TrainingProgressStatus} from "@/domain/tools";
 import {recurringPlanFromStandard} from "@/domain/activity-recurrence";
@@ -104,6 +105,8 @@ function ConnectedToolsRuntime({children}:{children:React.ReactNode}){
 function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{children:React.ReactNode;state:ToolsState;sync:SharedSyncState;commit:(updater:(current:ToolsState)=>ToolsState,options?:SharedCommitOptions)=>Promise<ToolsState>;acceptCanonical?:(envelope:{scope:string;revision:number;state:ToolsState|null;updatedAt:string|null;updatedBy:string|null})=>void}){
   const {user}=useAccessSession();
   const scheduleSaving=useRef(false);
+  const latestScheduleRevision=useRef(sync.revision);
+  latestScheduleRevision.current=Math.max(latestScheduleRevision.current,sync.revision);
   const recurrenceRequest=async(command:ActivityRecurrenceCommand)=>{
     let receipt:RecurrenceReceipt|undefined;
     await commit(state=>state,{optimistic:false,recurrence:command,onRecurrenceSaved:result=>{receipt=result;}});
@@ -114,11 +117,19 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     if(scheduleSaving.current)throw Error('A Schedule change is already saving.');
     if(sync.status!=='SYNCED'||!acceptCanonical)throw Error('Canonical Schedule is unavailable. Refresh before editing.');
     scheduleSaving.current=true;
+    const authority=getClientSecuritySnapshot();
     try{
-      const response=await fetch('/api/schedule',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),result=await response.json().catch(()=>null);
+      const response=await fetch('/api/schedule?readback=1',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),result=await response.json().catch(()=>null);
       if(!response.ok)throw Error(result?.error||`Schedule not saved (${response.status}).`);
-      const fresh=await fetch('/api/shared/tools',{cache:'no-store'}),envelope=await fresh.json().catch(()=>null);
-      if(!fresh.ok||!envelope?.state||envelope.revision<result.revision)throw Error(`Schedule saved, but canonical readback is unavailable (${fresh.status}). Refresh before editing again.`);
+      let envelope=result?.canonical;
+      // Older deployments and the separate Activity-time writer retain their
+      // existing fresh-read path. An invalid supplied receipt is never accepted.
+      if(envelope===undefined){const fresh=await fetch('/api/shared/tools',{cache:'no-store'});envelope=await fresh.json().catch(()=>null);if(!fresh.ok)throw Error(`Schedule saved, but canonical readback is unavailable (${fresh.status}). Refresh before editing again.`);}
+      if(result?.ok!==true||!Number.isSafeInteger(result?.revision)||!envelope?.state||envelope.scope!=='tools'||!Number.isSafeInteger(envelope.revision)||envelope.revision<result.revision)throw Error('Schedule saved, but canonical readback is unavailable. Refresh before editing again.');
+      // A poll may have accepted another user's newer revision while the write
+      // response travelled. Never roll that state back to the save receipt.
+      if(envelope.revision<latestScheduleRevision.current){const fresh=await fetch('/api/shared/tools',{cache:'no-store'});envelope=await fresh.json().catch(()=>null);if(!fresh.ok||envelope?.scope!=='tools'||!envelope.state||!Number.isSafeInteger(envelope.revision)||envelope.revision<latestScheduleRevision.current)throw Error('Schedule saved, but newer canonical readback is unavailable. Refresh before editing again.');}
+      if(!isClientSecurityCurrent(authority))throw Error('Access changed; reopen the saved schedule under the current account.');
       acceptCanonical(envelope);
       if(result.auditWarning)throw Error(result.auditWarning+' The saved schedule is visible; do not repeat this action.');
       if(body.mode==='ACTIVITY_TIME'&&result.confirmed!==true)throw Error('Activity correction was not confirmed. Refresh before retrying.');

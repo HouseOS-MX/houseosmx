@@ -9,6 +9,7 @@ import {getSharedDocument,saveSharedDocument} from './house-store';
 import {prepareScopedToolsWrite,projectToolsState,scheduleReadPermissions,toolsActorScope} from './scoped-tools-access';
 import {sharedToolsDenial} from './shared-tools-authorization';
 import {appendAuditLedger} from './audit-ledger';
+import {sharedDocumentResponse} from './shared-document-response';
 const fail=(status:number,error:string)=>Response.json({ok:false,error},{status,headers:{'cache-control':'no-store'}});
 const record=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null;
 function preserveSchedule(before:unknown,submitted:unknown,attributed:unknown){
@@ -21,12 +22,17 @@ function preserveSchedule(before:unknown,submitted:unknown,attributed:unknown){
  return out;
 }
 /** Canonical Schedule merge and existing guards run before attribution; unrelated history stays byte-for-byte intact. */
-export async function saveSchedule(input:unknown){
+export async function saveSchedule(input:unknown,includeCanonical=false){
  const body=record(input);if(!body||!['EDIT','NEW','CLEAR'].includes(String(body.mode))||Object.keys(body).some(k=>!['mode','changes','week','expectedWeek'].includes(k)))return fail(400,'Invalid Schedule command.');
  for(let attempt=0;attempt<3;attempt++){
   const access=await authorizeDataAccess(scheduleReadPermissions);if('response' in access)return access.response;
   const {user,profile}=access,doc=await getSharedDocument('tools');if(!record(doc?.state))return fail(503,'Canonical Schedule is unavailable. Nothing was saved.');
   const state=doc!.state as ToolsState,projection=projectToolsState(state,profile,user) as ToolsState;
+  // The existing storage CAS returns its durably saved document. Send that
+  // authorized truth once; never echo the client's proposed state as readback.
+  const confirmed=(document:NonNullable<typeof doc>,auditWarning?:string)=>includeCanonical
+   ?sharedDocumentResponse('tools',{ok:true,revision:document.revision,...(auditWarning?{auditWarning}:{}),canonical:{...document,state:projectToolsState(document.state,profile,user)}})
+   :Response.json({ok:true,revision:document.revision,...(auditWarning?{auditWarning}:{})},{headers:{'cache-control':'no-store'}});
   let next:ToolsState;
   try{
    if(body.mode==='EDIT'){
@@ -60,10 +66,10 @@ export async function saveSchedule(input:unknown){
    if(row.activityId&&!templateEqual(row,prior)){const event=state.calendarEvents.find(e=>e.id===row.activityId&&e.type==='ACTIVITY'&&e.status!=='ARCHIVED'&&!e.briefArchive&&e.date===row.date);if(!event||row.function!=='Activities'||row.position!==event.title||!prior&&(row.start!==event.start||row.end!==event.end))return fail(400,'Activity assignment requires the exact dated canonical Calendar context and times.');}
   }
   const denial=sharedToolsDenial(state,next,profile,user,schedulePropertyId,body.mode==='CLEAR'?body.week as string:undefined);if(denial)return fail(403,denial);
-  if(templateEqual(state,next))return Response.json({ok:true,revision:doc!.revision},{headers:{'cache-control':'no-store'}});
+  if(templateEqual(state,next))return confirmed(doc!);
   const saved=await saveSharedDocument('tools',next,doc!.revision,user.displayName,preserveSchedule);if(!saved.ok)continue;
   let auditWarning:string|undefined;try{await appendAuditLedger({actor:user.displayName,action:'UPDATE_SCHEDULE',scope:'tools',target:typeof body.week==='string'?body.week:'assignments',changedKeys:scheduleWriteKeys.filter(key=>!templateEqual(state[key],next[key])),source:'HOUSE_OS',beforeRevision:doc!.revision,afterRevision:saved.document.revision});}catch{auditWarning='Schedule saved; audit history is temporarily unavailable.';}
-  return Response.json({ok:true,revision:saved.document.revision,auditWarning},{headers:{'cache-control':'no-store'}});
+  return confirmed(saved.document,auditWarning);
  }
  return fail(409,'Schedule changed while saving. Refresh and retry explicitly; nothing was overwritten.');
 }
