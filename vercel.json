@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/d-staff-photo-upload-access-01": false,
       "fix/d-schedule-assignment-latency-01": false,
       "ui/a-guest-signals-repeating-dot": false,
       "ui/a-guest-signals-urgency-line": false,

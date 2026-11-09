@@ -31,6 +31,14 @@ export function requireStaffPhotoOwner(access:Awaited<ReturnType<typeof staffAcc
 export async function recheckStaffPhotoOwner(access:Awaited<ReturnType<typeof staffAccess>>){
  const current=await recheckStaffAccess(access);requireStaffPhotoOwner(current);return current;
 }
+/** Photo upload follows existing per-person read visibility, not profile-edit authority. */
+export function requireStaffPhotoUpload(access:Awaited<ReturnType<typeof staffAccess>>,state:ToolsState,person:RosterPerson,surface:StaffIdentitySurface,context?:string){
+ if(!canReadStaffPhoto(state,access.profile,access.user,person,surface,context))throw new StaffIdentityError('Staff photo is outside this authorized identity surface.',403);
+}
+export async function recheckStaffPhotoUpload(access:Awaited<ReturnType<typeof staffAccess>>,personId:string,surface:StaffIdentitySurface,context?:string){
+ const current=await staffAccess();if(current.user.id!==access.user.id)throw new StaffIdentityError('Session identity changed. Refresh before saving.',409);
+ const doc=await staffTools(true),person=staffPerson(doc.state,personId);requireStaffPhotoUpload(current,doc.state,person,surface,context);return current;
+}
 export async function staffTools(operationalOnly=false){const doc=operationalOnly?await readSharedDocumentFields('tools',['people','standingResponsibilityLinks','scheduleAssignments','scheduleTemplateWeeks','scheduleResponsibilityDefinitions','schedulePublications','staffPhotoJobs']):await getSharedDocumentRaw('tools');if(!doc||!doc.state||typeof doc.state!=='object')throw new StaffIdentityError('Canonical People source is unavailable.',503);return {...doc,state:doc.state as ToolsState};}
 export function staffPerson(state:ToolsState,id:string){const person=canonicalStaffPerson(state.people||[],id);if(!person)throw new StaffIdentityError('Active canonical Person not found.',404);return person;}
 export function canReadStaffPhoto(state:ToolsState,profile:AccessProfile,actor:{id:string;userCode?:string},person:RosterPerson,surface:StaffIdentitySurface,context?:string){

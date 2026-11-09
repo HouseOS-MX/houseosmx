@@ -13,4 +13,8 @@
 .actions{display:flex;flex-wrap:wrap;gap:8px}
 .quietButton{border:0;background:transparent;color:inherit;text-decoration:underline;text-underline-offset:3px;padding:5px 0;font:inherit;font-size:11px;cursor:pointer}
 .quietButton:focus-visible{outline:2px solid var(--orange,#ff5a2c);outline-offset:3px}
+.photoTrigger{display:inline-flex;flex:0 0 auto;padding:0;border:0;background:transparent;color:inherit;cursor:pointer}
+.photoTrigger:focus-visible{outline:2px solid var(--orange,#ff5a2c);outline-offset:3px}
+.photoDialog{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;margin:auto;padding:20px}
+.photoDialog:not([open]){display:none}
 @media(max-width:600px){.avatar,.avatar img{width:32px;height:32px}.avatar{flex-basis:32px}.editor{gap:10px}}
