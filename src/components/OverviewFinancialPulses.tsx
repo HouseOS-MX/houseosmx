@@ -197,8 +197,8 @@ export function OverviewFinancialPulses({attention,data,error,source,bedSource,b
   return <>
     {showFinancial&&<><div className={styles.financialFreshness} data-financial-freshness={source.state}><b>{source.latestAttempt===null?'Loading financial sources…':overviewFreshnessLabel(source)}</b><span>Passive financial refresh · 10 minutes</span></div>
     {data?.weeklyRevenuePerformance&&<WeeklyRevenuePerformanceCard value={data.weeklyRevenuePerformance}/>}
-    <SourceBoundary source={bedSource??source} label="Bed Revenue Pulse"><RevenuePanel title="Bed Revenue Pulse" meta={`Cloudbeds DFR · roomRevenue · ${overviewFreshnessLabel(bedSource??source)}`} kind="BED" {...(data?.bed??fallback)} weekly={data?.weeklyRevenuePerformance?.bed} href="/operations/cloudbeds/finance"/></SourceBoundary>
-    <SourceBoundary source={barSource??source} label="Bar Pulse"><RevenuePanel title="Bar Pulse" meta={`Parrot · current reporting policy · ${overviewFreshnessLabel(barSource??source)}`} kind="BAR" {...(data?.bar??fallback)} href="/operations/bar"/></SourceBoundary>
+    <SourceBoundary source={bedSource??source} label="Bed Revenue Pulse" available={Boolean(data?.bed.periods.length)}><RevenuePanel title="Bed Revenue Pulse" meta={`Cloudbeds DFR · roomRevenue · ${overviewFreshnessLabel(bedSource??source)}`} kind="BED" {...(data?.bed??fallback)} weekly={data?.weeklyRevenuePerformance?.bed} href="/operations/cloudbeds/finance"/></SourceBoundary>
+    <SourceBoundary source={barSource??source} label="Bar Pulse" available={Boolean(data?.bar.periods.length)}><RevenuePanel title="Bar Pulse" meta={`Parrot · current reporting policy · ${overviewFreshnessLabel(barSource??source)}`} kind="BAR" {...(data?.bar??fallback)} href="/operations/bar"/></SourceBoundary>
     </>}
     <ManagementAttention attention={attention} financial={showFinancial?data:null}/>
   </>;

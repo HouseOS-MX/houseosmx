@@ -18,8 +18,8 @@ export function SourceFeedback({source,label}:{source:FeedbackSource;label:strin
  if(source.loading&&source.value)return <p className={styles.refreshing} role="status">Refreshing {label.toLowerCase()} · keeping the displayed information.{confirmation}</p>;
  return null;
 }
-export function SourceBoundary({source,label,children,className=''}:{source:FeedbackSource;label:string;children:ReactNode;className?:string}){
- if(source.value===null&&source.latestAttempt===null)return <LoadingCard label={label} className={className}/>;
- if(source.value===null&&source.latestAttempt==='FAILED')return <section className={`card ${className}`}><SourceFeedback source={source} label={label}/></section>;
+export function SourceBoundary({source,label,children,className='',available=false}:{source:FeedbackSource;label:string;children:ReactNode;className?:string;available?:boolean}){
+ if(!available&&source.value===null&&source.latestAttempt===null)return <LoadingCard label={label} className={className}/>;
+ if(!available&&source.value===null&&source.latestAttempt==='FAILED')return <section className={`card ${className}`}><SourceFeedback source={source} label={label}/></section>;
  return <><SourceFeedback source={source} label={label}/>{children}</>;
 }

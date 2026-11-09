@@ -34,10 +34,11 @@ describe('Front Desk bounded loading feedback',()=>{
   mode=200;await act(async()=>view!.root.findAllByType('button').find(b=>b.children.includes('Retry'))!.props.onClick());expect(context().props.pmsFailed).toBe(false);assertDate();
   mode=403;await tick();expect(context().props.pms).toBeNull();assertDate();expect(JSON.stringify(view!.toJSON())).toContain('Live house context unavailable');
  });
- it('never hides the date or Brief behind a slow PMS read, and prevents overlapping refresh requests',async()=>{
+ it('never hides the date or Brief behind a slow PMS read and cancels obsolete refreshes',async()=>{
   const original=fetch;let complete!:(r:Response)=>void;
-  vi.stubGlobal('fetch',vi.fn((url:any,init:any)=>String(url).includes('/today?houseCondition=1')?new Promise<Response>(done=>complete=done):original(url,init)));
-  await mount();assertDate();await tick();await tick();expect(vi.mocked(fetch).mock.calls.filter(([url])=>String(url).includes('/today?houseCondition=1'))).toHaveLength(1);
+  const signals:AbortSignal[]=[];
+  vi.stubGlobal('fetch',vi.fn((url:any,init:any)=>String(url).includes('/today?houseCondition=1')?new Promise<Response>((done,reject)=>{complete=done;signals.push(init.signal);init.signal.addEventListener('abort',()=>reject(init.signal.reason))}):original(url,init)));
+  await mount();assertDate();await tick();await tick();expect(signals.slice(0,-1).every(signal=>signal.aborted)).toBe(true);expect(signals.at(-1)?.aborted).toBe(false);
   await act(async()=>complete(normalPms()));expect(context().props.pms?.counts.arrivals).toBe(9);assertDate();
  });
  it('aborts obsolete Front Desk reads when the view closes',async()=>{
