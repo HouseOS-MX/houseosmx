@@ -6,6 +6,7 @@ import {birthdayView} from '@/domain/front-desk-birthdays';
 import {BookedStayBirthdays} from './BookedStayBirthdays';
 import {bookedBirthdayRows} from '@/domain/booked-birthdays';
 import {TodayBirthdayProgramming} from './TodayBirthdayProgramming';
+import {LoadingCard,SourceFeedback} from './LoadingFeedback';
 import dynamic from 'next/dynamic';
 import {scheduleTouchesDate,scheduleActiveAt,scheduleHoursOnDate,scheduleTimeLabel} from "@/domain/schedule-roster";
 import {guestCaseEvidenceLabel} from "@/domain/no-show-presentation";
@@ -65,7 +66,7 @@ const statusClass=(status:RoomMapStatus)=>status==="READY"?styles.ready:status==
 export default function FrontDeskCommand311(){
  const {profile,user,verification}=useAccessSession();
  const {state,transitionTask,verifyTask,rejectTask,addAudit}=useHouseRuntime();
- const {state:tools}=useToolsRuntime();
+ const {state:tools,sync:toolsSync}=useToolsRuntime();
  const [queue,setQueue]=useState<CloudbedsWorkQueue|null>(null);
  const birthdayDate=useBirthdayCalendarDate();
  const rawBirthdaySource=useFrontDeskBirthdaySource(birthdayDate);
@@ -94,6 +95,8 @@ export default function FrontDeskCommand311(){
  const [queueError,setQueueError]=useState("");
  const guestIntelError=birthdaySource.phase==="LOADING"||birthdaySource.phase==="CURRENT"||birthdaySource.phase==="INCOMPLETE"&&guestIntel||birthdaySource.phase==="LAST_CONFIRMED"&&!birthdaySource.refreshFailed?"":birthdaySource.message;
  const [pmsError,setPmsError]=useState("");
+ const [reading,setReading]=useState(false),[pmsAttempted,setPmsAttempted]=useState(false);
+ const retrySources=useRef<(()=>void)|null>(null);
  const [savingBed,setSavingBed]=useState<string|null>(null);
  const [bedAcceptance,setBedAcceptance]=useState<Record<string,TurnoverAcceptanceCriterionId[]>>({});
  const [operatorName,setOperatorName]=useState("Front Desk");
@@ -108,13 +111,15 @@ export default function FrontDeskCommand311(){
  const {state:eventChecks,toggle:toggleEventCheck,status:eventCheckStatus,message:eventCheckMessage}=useProgrammingChecks(state.operatingDate);
 
  useEffect(()=>{
-  let active=true,readinessRequest=0;
+  let active=true,readinessRequest=0,controller=new AbortController();
   const load=()=>{
-   const request=++readinessRequest;
-   fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Cloudbeds readiness work unavailable");if(j.sourceFreshness!=="LIVE"||j.housekeepingAvailable!==true)throw new Error("Current Cloudbeds work source is stale or incomplete.");return j as CloudbedsWorkQueue}).then(j=>{if(active&&request===readinessRequest){setQueue(j);setQueueError("")}}).catch(e=>{if(active&&request===readinessRequest){setQueue(null);setQueueError(e instanceof Error?e.message:"Cloudbeds readiness work unavailable")}});
-   fetch("/api/integrations/cloudbeds/today?houseCondition=1",{cache:"no-store"}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Cloudbeds live house unavailable");return j as CloudbedsTodaySnapshot}).then(j=>{if(active){setPms(j);if(activeConditionScope.current===conditionScope)setConditionStored(previous=>({scope:conditionScope,snapshot:retainHouseCondition(previous?.scope===conditionScope?previous.snapshot:null,(j as typeof pms)?.houseCondition??null,Date.now())}));setPmsError("")}}).catch(e=>{if(active){setPms(null);if(activeConditionScope.current===conditionScope)setConditionStored(previous=>({scope:conditionScope,snapshot:retainHouseCondition(previous?.scope===conditionScope?previous.snapshot:null,null,Date.now())}));setPmsError(e instanceof Error?e.message:"Cloudbeds live house unavailable")}});
+   controller.abort();controller=new AbortController();setReading(true);const request=++readinessRequest;
+   const queueRead=fetch("/api/integrations/cloudbeds/operations",{cache:"no-store",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(45000)])}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Cloudbeds readiness work unavailable");if(j.sourceFreshness!=="LIVE"||j.housekeepingAvailable!==true)throw new Error("Current Cloudbeds work source is stale or incomplete.");return j as CloudbedsWorkQueue}).then(j=>{if(active&&request===readinessRequest){setQueue(j);setQueueError("")}}).catch(e=>{if(active&&request===readinessRequest){setQueue(null);setQueueError(e instanceof Error?e.message:"Cloudbeds readiness work unavailable")}});
+   const pmsRead=fetch("/api/integrations/cloudbeds/today?houseCondition=1",{cache:"no-store",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(45000)])}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw Object.assign(new Error(j.error||"Cloudbeds live house unavailable"),{status:r.status});return j as CloudbedsTodaySnapshot}).then(j=>{if(active&&request===readinessRequest){setPms(j);if(activeConditionScope.current===conditionScope)setConditionStored(previous=>({scope:conditionScope,snapshot:retainHouseCondition(previous?.scope===conditionScope?previous.snapshot:null,(j as typeof pms)?.houseCondition??null,Date.now())}));setPmsError("")}}).catch(e=>{if(active&&request===readinessRequest){if(e?.status===401||e?.status===403)setPms(null);if(activeConditionScope.current===conditionScope)setConditionStored(previous=>({scope:conditionScope,snapshot:retainHouseCondition(previous?.scope===conditionScope?previous.snapshot:null,null,Date.now())}));setPmsError(e instanceof Error?e.message:"Cloudbeds live house unavailable")}});
+   void Promise.allSettled([queueRead,pmsRead]).finally(()=>{if(active&&request===readinessRequest){setReading(false);setPmsAttempted(true)}});
   };
-  void load();const timer=window.setInterval(()=>void load(),60000);return()=>{active=false;window.clearInterval(timer)};
+  retrySources.current=load;
+  void load();const timer=window.setInterval(()=>void load(),60000);return()=>{active=false;controller.abort();if(retrySources.current===load)retrySources.current=null;window.clearInterval(timer)};
  },[state.operatingDate,conditionScope]);
 
  useEffect(()=>{let active=true;fetch("/api/auth/access",{cache:"no-store"}).then(r=>r.json()).then(j=>{if(active&&j?.ok)setOperatorName(j.profile?.label||j.user?.name||j.user?.email||"Front Desk")}).catch(()=>{});return()=>{active=false}},[]);
@@ -147,11 +152,11 @@ export default function FrontDeskCommand311(){
  const mapAllowed=Boolean(profile&&verification==='AUTHENTICATED'&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'HOUSE_MAP_VIEW'));
  const roomMap=useMemo(()=>{
   const age=Date.now()-Date.parse(pms?.sync?.syncedAt||'');
-  const physical=mapAllowed&&conditionStored?.scope===conditionScope&&pms?.property?.id==='8335835769864192'&&(pms.date===birthdayDate||pms.date===state.operatingDate)&&pms.counts.housekeepingAvailable&&Number.isFinite(age)&&age>=0&&age<=CONTROL_CONFIRMATION_MAX_MS?pms:null;
+  const physical=!pmsError&&mapAllowed&&conditionStored?.scope===conditionScope&&pms?.property?.id==='8335835769864192'&&(pms.date===birthdayDate||pms.date===state.operatingDate)&&pms.counts.housekeepingAvailable&&Number.isFinite(age)&&age>=0&&age<=CONTROL_CONFIRMATION_MAX_MS?pms:null;
   const dated=physical&&physical.date===state.operatingDate&&queue?.date===state.operatingDate&&queue.sourceFreshness==='LIVE'&&workSync.status==='SYNCED'?queue:null;
   const trusted=Object.fromEntries((dated?.turnover||[]).map(item=>{const saved=work[item.id]||{status:'OPEN' as const,evidence:[]};return[item.id,turnoverGovernanceIssue(dated,item)||saved.status==='VERIFIED'&&age>30_000?{status:'OPEN' as const,evidence:[]}:saved]}));
   return overviewRoomMap(physical,dated?.turnover||[],trusted,state.roomControls,blockedUnitIDs,{readinessAvailable:Boolean(dated),verifiedOnly:true});
- },[pms,queue,work,workSync.status,state.roomControls,state.operatingDate,blockedUnitIDs,mapAllowed,conditionStored?.scope,conditionScope,birthdayDate,mapClock]);
+ },[pms,pmsError,queue,work,workSync.status,state.roomControls,state.operatingDate,blockedUnitIDs,mapAllowed,conditionStored?.scope,conditionScope,birthdayDate,mapClock]);
  const rooftopAreas=[{name:"Bar",terms:["bar","payment","payments"]},{name:"Terrace",terms:["terrace","rooftop","venue"]},{name:"Bathrooms",terms:["bathroom","bathrooms","house"]},{name:"Kitchen",terms:["kitchen"]}];
  const rooftopMap=rooftopAreas.map(area=>{const match=(s:string)=>area.terms.some(term=>s.toLowerCase().includes(term));const maintenance=tools.maintenanceTickets.filter(t=>!["VERIFIED","CLOSED"].includes(t.status)&&match(`${t.area} ${t.title} ${t.detail}`));const preflight=Object.entries(state.eventPreflight).filter(([id])=>match(id));let status:RoomMapStatus="UNKNOWN";if(maintenance.some(t=>t.severity==="CRITICAL")||preflight.some(([,v])=>v==="BLOCKER"))status="BLOCKED";else if(maintenance.some(t=>t.severity==="URGENT")||preflight.some(([,v])=>v==="AT_RISK"))status="AT_RISK";else if(preflight.length&&preflight.every(([,v])=>v==="READY"))status="READY";const note=maintenance[0]?.title||(preflight.length?"Event preflight":"No live area state");return{...area,status,note}});
  const mapKnown=roomMap.filter(item=>item.status!=="UNKNOWN").length;
@@ -178,20 +183,24 @@ export default function FrontDeskCommand311(){
  };
  const toggleProgrammingCheck=(eventId:string,key:string)=>{void toggleEventCheck(`${eventId}:${key}`)};
 
+ const pmsSource={state:pmsError?(pms?"LAST_CONFIRMED" as const:"UNAVAILABLE" as const):pms?"CURRENT" as const:"UNAVAILABLE" as const,value:pms,lastConfirmedValue:pms,lastConfirmedAt:pms?.sync?.syncedAt||null,lastAttemptAt:null,latestAttempt:pmsError?"FAILED" as const:pms?"SUCCESS" as const:pmsAttempted?"FAILED" as const:null,error:pmsError,loading:reading,refresh:()=>retrySources.current?.()};
+ const readinessSource={...pmsSource,value:queue,lastConfirmedValue:queue,lastConfirmedAt:null,latestAttempt:queueError?"FAILED" as const:queue?"SUCCESS" as const:null,error:queueError};
  return <div className="page frontdesk311">
   <div className="pagehead"><div><div className="eyebrow">Front Desk · live operating command</div><h1>Front Desk</h1></div><div className="right">context → coverage → money → bed readiness → exceptions → house → guest moments<br/>{state.operatingDate} · Cloudbeds + House OS · {workSync.status}</div></div>
   {briefDate&&<DailyBriefNarrative mode="modal" audience="front-desk" date={briefDate} onClose={()=>setBriefDate(null)}/>}
   <div className={`fd-grid311 ${profile&&hasPermission(profile,"HOUSE_STATE_VIEW")?'':todayStyles.partialHeader}`}>
-   <FrontDeskGuestExperience snapshot={conditionSnapshot}>
+   <FrontDeskGuestExperience snapshot={conditionSnapshot} source={pmsSource}>
    <TodayContextPanel compactBirthday bookedBirthdays={projectedBirthday?.bookedBirthdays} bookedBirthdayFailed={birthdaySource.refreshFailed} birthdayNames={todayBirthdayNames} birthdayTomorrowNames={tomorrowBirthdayNames} birthdayNamesRetained={birthdaySource.phase==='EXPIRED'||birthdaySource.phase==='LAST_CONFIRMED'} birthdayHistory={todayBirthdayHistory} birthdayPhase={birthdaySource.phase} className={todayStyles.context} operatingDate={contextDate} dateLabelBasis="operating" birthdayCalendarDate={birthdayDate} birthdayAssessment={birthdayAssessment} frontDeskBirthdayCoverage={render=><FrontDeskDobCoverage compact source={birthdaySource} calendarDate={birthdayDate} render={render}/>} birthdayEvidenceMessage={birthdaySource.phase==="INCOMPLETE"?birthdaySource.message:undefined} pms={contextPms} pmsFailed={Boolean(pmsError)||Boolean(pms&&!contextPms)} weather={weather} weatherFailed={weatherFailed} guestIntel={contextGuests} guestIntelFailed={Boolean(guestIntelError)||Boolean(guestIntel&&!contextGuests)} workQueue={contextQueue} workQueueAttempted={Boolean(queueError)||Boolean(queue&&!contextQueue)} workState={work} blockedUnitIDs={blockedUnitIDs} onOpenBrief={profile&&hasPermission(profile,"DAILY_BRIEFING")?()=>setBriefDate(contextDate):undefined} frontDeskFlows={contextPms?.counts??null}/>
+   <SourceFeedback source={pmsSource} label="Live house context"/>
 
-   <HouseProgrammingPanel className={todayStyles.programming} tools={tools} operatingDate={contextDate} eventPreflight={state.eventPreflight} calendarAccess={Boolean(profile&&hasPermission(profile,"TOOLS_CALENDAR"))} eventsAccess={Boolean(profile&&hasPermission(profile,"EVENTS_VIEW"))}>{birthdaySource.phase!=='RESTRICTED'&&<TodayBirthdayProgramming evidenceMessage={birthdayAssessment.message} bookedBirthdays={projectedBirthday?.bookedBirthdays} bookedBirthdayFailed={birthdaySource.refreshFailed} date={birthdayDate} count={birthdayCountRetained?null:birthdayAssessment.counts.today} lastConfirmedCount={birthdayAssessment.lastConfirmed?.today??(birthdayCountRetained?birthdayAssessment.counts.today:null)} names={todayBirthdayNames} state={birthdaySource.phase} confirmedAt={birthdayAssessment.asOf} history={todayBirthdayHistory}/>}<TomorrowLookAhead birthdayEntriesShownElsewhere={Boolean(projectedBirthday?.bookedBirthdays)} tools={tools} baseDate={contextDate} birthdayBaseDate={birthdayDate} birthdayIncomplete={birthdaySource.phase==="INCOMPLETE"} birthdayExpired={birthdaySource.phase==="EXPIRED"} lastConfirmedBirthdays={birthdayAssessment.lastConfirmed?.tomorrow??null} guestIntel={contextGuests} guestFailed={Boolean(guestIntelError)||Boolean(guestIntel&&!contextGuests)}/></HouseProgrammingPanel>
+   {toolsSync?.status==='LOADING'?<LoadingCard label="House programming" className={todayStyles.programming}/>:<HouseProgrammingPanel className={todayStyles.programming} tools={tools} operatingDate={contextDate} eventPreflight={state.eventPreflight} calendarAccess={Boolean(profile&&hasPermission(profile,"TOOLS_CALENDAR"))} eventsAccess={Boolean(profile&&hasPermission(profile,"EVENTS_VIEW"))}>{birthdaySource.phase!=='RESTRICTED'&&<TodayBirthdayProgramming evidenceMessage={birthdayAssessment.message} bookedBirthdays={projectedBirthday?.bookedBirthdays} bookedBirthdayFailed={birthdaySource.refreshFailed} date={birthdayDate} count={birthdayCountRetained?null:birthdayAssessment.counts.today} lastConfirmedCount={birthdayAssessment.lastConfirmed?.today??(birthdayCountRetained?birthdayAssessment.counts.today:null)} names={todayBirthdayNames} state={birthdaySource.phase} confirmedAt={birthdayAssessment.asOf} history={todayBirthdayHistory}/>}<TomorrowLookAhead birthdayEntriesShownElsewhere={Boolean(projectedBirthday?.bookedBirthdays)} tools={tools} baseDate={contextDate} birthdayBaseDate={birthdayDate} birthdayIncomplete={birthdaySource.phase==="INCOMPLETE"} birthdayExpired={birthdaySource.phase==="EXPIRED"} lastConfirmedBirthdays={birthdayAssessment.lastConfirmed?.tomorrow??null} guestIntel={contextGuests} guestFailed={Boolean(guestIntelError)||Boolean(guestIntel&&!contextGuests)}/></HouseProgrammingPanel>}
 
    </FrontDeskGuestExperience>
 
    <section className="card fd-coverage311"><div className="cardhead"><h3>Front Desk coverage</h3><div className={todayStyles.coverageMeta}><span>{frontDeskAssignments.length?`${frontDeskAssignments.length} published assignment${frontDeskAssignments.length===1?"":"s"} today`:"NO PUBLISHED FRONT DESK COVERAGE"}</span><FrontDeskPendingBalances operatingDate={state.operatingDate}/></div></div><div className="fd-coverage-grid311"><div className="fd-coverage-cell311 lead"><span>Responsible for Front Desk</span><b>{deskLead?deskLead.person:"Not assigned"}</b><small>{deskLead?`${deskLead.position} · ${deskLead.start}–${deskLead.end}${isActive(deskLead)?" · on shift now":""}`:"No published Front Desk assignment for today"}</small></div><div className="fd-coverage-cell311"><span>Team on shift now</span><b>{activeAssignments.length?activeAssignments.map(row=>row.person).join(" · "):"No one scheduled now"}</b><small>{activeAssignments.length?activeAssignments.map(row=>`${row.person} ${row.start}–${row.end}`).join(" · "):"No active Front Desk shift at this time"}</small></div><div className="fd-coverage-cell311"><span>Next coverage</span><b>{nextAssignment?nextAssignment.person:"—"}</b><small>{nextAssignment?`${nextAssignment.position} · ${nextAssignment.start}–${nextAssignment.end}`:"No later Front Desk assignment published today"}</small></div></div></section>
 
-   <HouseCoverage operatingDate={state.operatingDate} assignments={tools.scheduleAssignments} scheduleStatus={tools.scheduleStatus}/>
+   {toolsSync?.status==='LOADING'?<LoadingCard label="House coverage"/>:<HouseCoverage operatingDate={state.operatingDate} assignments={tools.scheduleAssignments} scheduleStatus={tools.scheduleStatus}/>}
+   <SourceFeedback source={readinessSource} label="Bed readiness"/>
    <FrontDeskWorldGuestMap section={birthdaySource.countries}/>
 
    <TurnoverGovernanceNotice queue={queue}/>

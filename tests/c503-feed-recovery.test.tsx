@@ -27,7 +27,7 @@ describe('C503 operator feed failure and recovery',()=>{
  it('Front Desk removes previously loaded readiness, warns visibly, then recovers',async()=>{
   await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('Current bed readiness is unavailable');
   m.fail=true;await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(output()).toContain('Current bed readiness is unavailable');expect(output()).not.toContain('0 / 1 READY');
-  expect(view!.root.findAllByProps({role:'alert'}).filter(node=>JSON.stringify(node.children).includes('Previous readiness is not current'))).toHaveLength(1);
+  expect(view!.root.findAllByProps({role:'alert'}).filter(node=>node.children.some(child=>typeof child==='string'&&child.includes('Previous readiness is not current')))).toHaveLength(1);
   m.fail=false;await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('Current bed readiness is unavailable');
  });
  it('Housekeeping retains its fail-closed unavailable state and recovers its cleaning route',async()=>{

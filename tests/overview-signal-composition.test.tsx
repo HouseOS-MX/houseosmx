@@ -23,6 +23,14 @@ beforeEach(()=>{vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRON
 afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals()});
 
 describe('Overview independent reported-problem composition',()=>{
+ it('keeps the last authorized Signal summaries visible with their original read time when ordinary refresh fails',async()=>{
+  await mount(pair());const intervals=vi.mocked(window.setInterval).mock.calls;const original=view!.root.findByProps({'data-guest-kpi':'signals'});expect(text(original)).toContain('Activity value');
+  vi.mocked(fetch).mockResolvedValue(Response.json({error:'Synthetic connection unavailable'},{status:503}));
+  await act(async()=>{for(const [callback]of intervals)(callback as ()=>void)()});
+  const retained=view!.root.findByProps({'data-guest-kpi':'signals'});expect(text(retained)).toContain('Activity value');expect(text(retained)).toContain('Reception service');
+  expect(view!.root.findAllByType('time').length).toBeGreaterThan(0);expect(JSON.stringify(view!.toJSON())).toContain('refresh unavailable');
+  expect(view!.root.findAllByProps({'data-guest-signals-urgency':'true'})).toHaveLength(0);
+ });
  it('shows both approved problem descriptions, their categories and their own current state/link',async()=>{
   const m=pair(),before=structuredClone(m),projected=await mount(m),signals=view!.root.findByProps({'data-guest-kpi':'signals'});
   expect(text(signals)).toContain('Guest signals2active signals');
