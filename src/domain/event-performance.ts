@@ -1,4 +1,5 @@
 import type {CalendarEvent,EventPlan} from "@/domain/tools";
+import {eventParticipation} from './event-participation';
 
 export type EventPerformanceRow={
  eventId:string;
@@ -36,6 +37,15 @@ export function eventPerformanceRows(events:CalendarEvent[],plans:EventPlan[]):E
 export function activityPerformanceGroups(rows:EventPerformanceRow[]):ActivityPerformanceGroup[]{
  const groups=new Map<string,EventPerformanceRow[]>();for(const row of rows){const key=row.title.trim().toLocaleLowerCase("es-MX");groups.set(key,[...(groups.get(key)||[]),row]);}
  return [...groups.values()].map(group=>{const recorded=group.filter(row=>row.recorded),participants=recorded.reduce((sum,row)=>sum+(row.participants||0),0),participation=recorded.map(row=>row.participationRatePct).filter((value):value is number=>value!==null),fill=recorded.map(row=>row.capacityFillPct).filter((value):value is number=>value!==null),prices=recorded.map(row=>row.ticketPrice).filter((value):value is number=>value!==null),revenues=recorded.map(row=>row.eventRevenue).filter((value):value is number=>value!==null),commissions=recorded.map(row=>row.commissionAmount).filter((value):value is number=>value!==null),net=recorded.map(row=>row.netRevenue).filter((value):value is number=>value!==null);return{title:group[0]?.title||"Activity",runs:group.length,runsWithResults:recorded.length,participants,averageParticipationRatePct:participation.length?round(participation.reduce((a,b)=>a+b,0)/participation.length):null,averageCapacityFillPct:fill.length?round(fill.reduce((a,b)=>a+b,0)/fill.length):null,averageTicketPrice:prices.length?round(prices.reduce((a,b)=>a+b,0)/prices.length):null,grossRevenue:revenues.length?round(revenues.reduce((a,b)=>a+b,0)):null,commission:commissions.length?round(commissions.reduce((a,b)=>a+b,0)):null,netRevenue:net.length?round(net.reduce((a,b)=>a+b,0)):null};}).sort((a,b)=>b.participants-a.participants||(b.grossRevenue||0)-(a.grossRevenue||0)||a.title.localeCompare(b.title));
+}
+/** Event Command's saved attendance projection. Other dashboards and financial
+ * aggregation retain their existing reader and definitions. */
+export function eventCommandPerformanceRows(events:CalendarEvent[],plans:EventPlan[]){
+ return eventPerformanceRows(events,plans).map(row=>{
+  const event=events.find(e=>e.id===row.eventId)!,plan=plans.find(p=>p.eventId===row.eventId),p=plan?.performance,participation=eventParticipation(event,plan);
+  const recorded=participation.recorded||[p?.participants,p?.spotsSold,p?.eventRevenue,p?.commissionAmount].some(v=>safe(v)!==null);
+  return {...row,participants:participation.participants,guestsInHouse:participation.guestsInHouse,participationRatePct:participation.ratePct,recorded,participation};
+ });
 }
 export function eventPerformanceSummary(rows:EventPerformanceRow[]){
  const recorded=rows.filter(row=>row.recorded),participantRows=recorded.filter(row=>row.participants!==null),soldRows=recorded.filter(row=>row.spotsSold!==null),revenueRows=recorded.filter(row=>row.eventRevenue!==null),commissionRows=recorded.filter(row=>row.commissionAmount!==null),netRows=recorded.filter(row=>row.netRevenue!==null),participationRows=recorded.filter(row=>row.participationRatePct!==null),mostPopular=[...participantRows].sort((a,b)=>(b.participants||0)-(a.participants||0))[0]||null;

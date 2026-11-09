@@ -6,6 +6,8 @@ import {formatMeasureValue,labelBasis,measureActual,measureActualFact,measureRes
 import {eventNightPerformance,type EventNightBarRevenue} from '@/domain/event-night-bar-revenue';
 import {EMPTY_EVENT_DEBRIEF,standardRevisionRequested,type PriorOccurrenceLearning} from '@/domain/event-debrief';
 import {eventFactInputId} from '@/domain/event-results-feedback';
+import {eventParticipation,participationPercentUnit,participationTargetActual} from '@/domain/event-participation';
+import {EventParticipationSummary} from './EventParticipationSummary';
 
 const learningLabels:Record<'worked'|'improve'|'surprised'|'nextChange',string>={worked:'What worked?',improve:'What needs improvement?',surprised:'What surprised us?',nextChange:'What should change next time?'};
 const performanceFields:[keyof Pick<EventPerformance,'spotsSold'|'capacity'|'ticketPrice'|'commissionAmount'>,string][]=[['spotsSold','Spots / tickets sold'],['capacity','Capacity'],['ticketPrice','Price / person · MXN'],['commissionAmount','Commission · MXN']];
@@ -21,7 +23,7 @@ const numberValue=(value:string)=>value===''?undefined:Number(value);
 const emptyFact=():EventActualFact=>({verification:'UNKNOWN'});
 const verificationLabel=(value:EventActualVerification)=>value.replaceAll('_',' ');
 
-export function EventResultsPanel({plan,nightBarRevenue,eventType,people=[],priorLearning,actorName='Authorized Event Command operator',onChange,editable,debriefEditable=editable}:{plan:EventPlan;nightBarRevenue?:EventNightBarRevenue;eventType?:CalendarEvent['type'];people?:RosterPerson[];priorLearning?:PriorOccurrenceLearning|null;actorName?:string;onChange?:(plan:EventPlan)=>void;editable:boolean;debriefEditable?:boolean}){
+export function EventResultsPanel({plan,participationPlan=plan,event,nightBarRevenue,eventType,people=[],priorLearning,actorName='Authorized Event Command operator',onChange,editable,debriefEditable=editable}:{plan:EventPlan;participationPlan?:EventPlan;event?:Pick<CalendarEvent,'id'|'date'>;nightBarRevenue?:EventNightBarRevenue;eventType?:CalendarEvent['type'];people?:RosterPerson[];priorLearning?:PriorOccurrenceLearning|null;actorName?:string;onChange?:(plan:EventPlan)=>void;editable:boolean;debriefEditable?:boolean}){
  const recordedPerformance=plan.performance||{};
  const performance=eventNightPerformance(recordedPerformance,nightBarRevenue);
  const sourceNight=nightBarRevenue?.state==='VERIFIED_SOURCE'&&Boolean(nightBarRevenue.fact);
@@ -38,13 +40,12 @@ export function EventResultsPanel({plan,nightBarRevenue,eventType,people=[],prio
  const setOwner=(id:string)=>{if(id==='__legacy__')return;const owner=people.find(person=>person.id===id);setDebrief({improvementOwnerId:id||undefined,improvementOwner:owner?.name||''})};
  const isActivity=eventType?eventType==='ACTIVITY':Boolean(plan.activityStandardId);
  const fullNightRevenue=performance.facts?.FULL_NIGHT_BAR_REVENUE?.verification!=='UNKNOWN'?performance.facts?.FULL_NIGHT_BAR_REVENUE?.value:undefined;
- const uniqueParticipants=performance.facts?.UNIQUE_EVENT_PARTICIPANTS?.verification!=='UNKNOWN'?performance.facts?.UNIQUE_EVENT_PARTICIPANTS?.value:undefined;
- const guestsInHouse=performance.facts?.GUESTS_IN_HOUSE?.verification!=='UNKNOWN'?performance.facts?.GUESTS_IN_HOUSE?.value:undefined;
  const net=fullNightRevenue!==undefined&&performance.commissionAmount!==undefined?fullNightRevenue-performance.commissionAmount:undefined;
- const participation=uniqueParticipants!==undefined&&guestsInHouse!==undefined&&guestsInHouse>0?100*uniqueParticipants/guestsInHouse:undefined;
+ const participation=eventParticipation(event,participationPlan);
  return <section className="card tool-full" aria-label="Event results">
   <div className="cardhead"><h3>Results and learning</h3><span>EVENT COMMAND · ACTUALS ONLY</span></div>
   <p className="policy">Approved targets come from Event Builder. Record actuals and explanations here after execution. Missing actuals remain unknown; House OS does not fabricate performance or financial attribution.</p>
+  <h4>Saved participation · {event?.date??'date unavailable'}</h4><EventParticipationSummary value={participation}/>
   <h4>Occurrence facts</h4><p className="policy">Average attendance, peak attendance and unique participants are separate populations. Full-night Bar revenue and event-attributed revenue are separate revenue bases. A value becomes an Actual only after its verification and source are recorded.</p>
   <div className="event-results-list">{factFields.map(([key,label,definition])=>{
    const nightly=key==='FULL_NIGHT_BAR_REVENUE',revenue=nightly||key==='EVENT_ATTRIBUTED_BAR_REVENUE';
@@ -61,13 +62,15 @@ export function EventResultsPanel({plan,nightBarRevenue,eventType,people=[],prio
   })}</div>
   <h4>Other occurrence performance</h4><div className="formgrid">{performanceFields.map(([key,label])=><label key={key}><span className="eyebrow">{label}</span>{editable?<input type="number" min="0" value={(performance[key] as number|undefined)??''} onChange={event=>setPerformance(key,event.target.value)}/>:<p>{performance[key]??'Unknown'}</p>}</label>)}</div>
   {(performance.participants!==undefined||performance.eventRevenue!==undefined||performance.guestsInHouse!==undefined)&&<p className="policy">Legacy occurrence totals remain preserved for history. They are not treated as verified target Actuals until recorded in the typed occurrence facts above.</p>}
-  <p>Net after commission: {net===undefined?'Unknown':new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(net)} · Participation: {participation===undefined?'Unknown':`${participation.toFixed(1)}%`}</p>
+  <p>Net after commission: {net===undefined?'Unknown':new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(net)}</p>
   <label className="field">Result notes{editable?<textarea value={performance.notes||''} onChange={event=>setPerformance('notes',event.target.value)} placeholder="What happened?"/>:<p>{performance.notes||'Not recorded'}</p>}</label>
   <h4>Target results</h4>{!(plan.successMeasures||[]).length&&<p>No approved targets are available. Add and publish targets in Event Builder before recording results.</p>}
-  <div className="event-results-list">{(plan.successMeasures||[]).map(measure=>{const actual=measureActual(measure,performance),derived=Boolean(measure.metric&&measure.metric!=='manual'),actualFact=measureActualFact(measure,performance),variance=measureVariance(measure.target,actual),state=measureResultState(measure.target,actual);return <article className="event-result" key={measure.id} aria-label={`${measure.name} result`}>
+  <div className="event-results-list">{(plan.successMeasures||[]).map(measure=>{const incompatibleCountUnit=measure.metric==='participants'&&participationPercentUnit(measure.unit),actual=measure.metric==='participationRate'?participationTargetActual(measure,participation):incompatibleCountUnit?undefined:measureActual(measure,performance),derived=Boolean(measure.metric&&measure.metric!=='manual'),actualFact=measure.metric==='participationRate'?(actual===undefined?undefined:measureActualFact(measure,participationPlan.performance||{})):incompatibleCountUnit?undefined:measureActualFact(measure,performance),variance=measureVariance(measure.target,actual),state=measureResultState(measure.target,actual);return <article className="event-result" key={measure.id} aria-label={`${measure.name} result`}>
    <header><div><span className="eyebrow">Approved target</span><h5>{measure.name}</h5></div><span className={`event-result-state state-${state.toLowerCase().replace('_','-')}`}>{state.replace('_',' ')}</span></header>
    <div className="event-result-values"><div><span>Target</span><b>{formatMeasureValue(measure.target,measure.unit)}</b></div><div><span>Actual</span>{editable&&!derived?<input aria-label={`${measure.name} actual`} type="number" value={actual??''} placeholder="Unknown" onChange={event=>changeManualActual(measure.id,event.target.value)}/>:<b>{formatMeasureValue(actual,measure.unit)}</b>}</div><div><span>Variance</span><b>{variance===null?'Unknown':formatMeasureValue(variance,measure.unit,{signed:true})}</b></div></div>
    <p className="event-result-source">{measureSourceDescription(measure)}</p>
+   {incompatibleCountUnit&&<p className="policy">The saved target combines a participant-count metric with a percentage unit. Its Actual comparison is unavailable; the published definition is preserved.</p>}
+   {measure.metric==='participationRate'&&actual===undefined&&<p className="policy">In-house percentage unavailable: {participation.ratePct===null?participation.reason:'The saved target unit, scope or denominator is not comparable with an in-house share.'} The saved target definition is unchanged.</p>}
    <p className="event-result-meta">Scope: {labelBasis(measure.measurementScope||'OCCURRENCE')} · Revenue basis: {measure.numerator?labelBasis(measure.numerator):'Not applicable / not defined'} · Population: {measure.denominator?labelBasis(measure.denominator):'Not applicable / not defined'}</p>
    <p className="event-result-meta">Actual truth: {actualFact?.verification?verificationLabel(actualFact.verification):'UNKNOWN'} · Source: {actualFact?.source||'Not recorded'} · Actor: {actualFact?.actor||'Not recorded'} · Verified at: {actualFact?.recordedAt||'Not recorded'}</p>
    {!derived&&measure.actual!==undefined&&!measure.actualVerification&&<p className="policy">A historical manual value ({formatMeasureValue(measure.actual,measure.unit)}) is preserved but remains unverified, so the canonical Actual is Unknown.</p>}
