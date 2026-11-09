@@ -1,20 +1,24 @@
 'use client';
-import {useState} from 'react';
+import {useEffect,useId,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
 import {useAccessSession} from './AccessGate';
-import {hasPermission} from '@/config/access/permissions';
-import {photoVersion,staffInitials,validStaffIdentifier,type StaffIdentitySurface} from '@/domain/staff-identity';
+import {validStaffIdentifier,type StaffIdentitySurface} from '@/domain/staff-identity';
+import {StaffAvatar,canShowStaffPhoto} from './StaffAvatar';
+import {StaffPhotoEditor} from './StaffPhotoEditor';
 import styles from './StaffIdentity.module.css';
+export {StaffAvatar} from './StaffAvatar';
 
-export function StaffAvatar({personId,name,surface,context,hasPhoto,version}:{personId?:string|null;name:string;surface:StaffIdentitySurface;context?:string;hasPhoto?:boolean;version?:string|number}){
- const {user,profile,verification}=useAccessSession(),[failed,setFailed]=useState('');
- const allowed=Boolean(profile&&(surface==='PEOPLE'?hasPermission(profile,'USER_VIEW'):surface==='COVERAGE'?(hasPermission(profile,'HOUSE_COVERAGE_VIEW')||hasPermission(profile,'STAFF_OVERVIEW_VIEW')):(['TOOLS','TOOLS_SCHEDULE','SCHEDULE_OWN_VIEW','SCHEDULE_DEPARTMENT_VIEW','SCHEDULE_PROPERTY_VIEW'] as const).some(p=>hasPermission(profile,p))));
- const safeVersion=typeof version==='number'?String(version):photoVersion(version);
- const src=personId&&validStaffIdentifier(personId)?`/api/staff-photos/${encodeURIComponent(personId)}?${new URLSearchParams({surface,...(context?{context}:{}),...(safeVersion?{v:safeVersion}:{})})}`:'';
- const key=`${src}:${user?.id}:${JSON.stringify(profile)}:${verification}`;
- const image=src&&allowed&&verification==='AUTHENTICATED'&&hasPhoto!==false&&failed!==key;
- return <span className={styles.avatar} role="img" aria-label={`${image?'Photo':'Initials'} for ${name}`}>{image?<img key={key} src={src} width={34} height={34} alt="" loading="lazy" referrerPolicy="same-origin" onError={()=>setFailed(key)}/>:<span aria-hidden="true">{staffInitials(name)||'—'}</span>}</span>;
+function StaffPhotoDialog({onClose,...props}:{personId:string;name:string;surface:StaffIdentitySurface;context?:string;onSaved:(snapshot:{revision:number;hasPhoto:boolean})=>void;onClose:()=>void}){
+ const dialog=useRef<HTMLDialogElement>(null),title=useId();
+ useEffect(()=>{const node=dialog.current;node?.showModal();return()=>{if(node?.open)node.close();};},[]);
+ if(typeof document==='undefined')return null;
+ return createPortal(<dialog ref={dialog} className={`card ${styles.photoDialog}`} aria-labelledby={title} onClose={event=>{if(!event.currentTarget.open)onClose();}}><div className="cardhead"><h3 id={title}>Staff photo</h3><button type="button" className="btn" onClick={onClose}>Close</button></div><StaffPhotoEditor {...props}/></dialog>,document.body);
 }
 export function StaffIdentity({personId,name,unassigned=false,...props}:{personId?:string|null;name:string;unassigned?:boolean;surface:StaffIdentitySurface;context?:string;hasPhoto?:boolean;version?:string|number}){
+ const {user,profile,verification}=useAccessSession(),[opened,setOpened]=useState(''),[saved,setSaved]=useState<{scope:string;revision:number}|null>(null);
+ const scope=`${user?.id}:${personId}:${props.surface}:${props.context??''}:${JSON.stringify(profile)}`;
+ const permitted=Boolean(personId&&validStaffIdentifier(personId)&&user&&canShowStaffPhoto(profile,props.surface));
  if(unassigned)return <>Not assigned</>;
- return <span className={styles.identity}><StaffAvatar personId={personId} name={name} {...props}/><span className={styles.name}>{name}</span></span>;
+ const photo=<StaffAvatar personId={personId} name={name} {...props} {...(saved?.scope===scope?{hasPhoto:true,version:saved.revision}:{})}/>;
+ return <><span className={styles.identity}>{permitted?<button type="button" disabled={verification!=='AUTHENTICATED'} className={styles.photoTrigger} aria-label={`Staff photo for ${name}`} title="Staff photo" onClick={event=>{event.preventDefault();event.stopPropagation();setOpened(scope);}}>{photo}</button>:photo}<span className={styles.name}>{name}</span></span>{permitted&&opened===scope&&<StaffPhotoDialog personId={personId!} name={name} surface={props.surface} context={props.context} onClose={()=>setOpened('')} onSaved={snapshot=>setSaved({scope,revision:snapshot.revision})}/>}</>;
 }
