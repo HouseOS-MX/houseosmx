@@ -100,7 +100,9 @@
       "ui/iceland-map-label-20261109": false,
       "feat/c-collapsible-sidebar-01": false,
       "ui/c-birthday-card-layout-01": false,
-      "ui/a-startup-loading-feedback": false
+      "ui/a-startup-loading-feedback": false,
+      "feat/c-birthday-details-table-01": false,
+      "fix/c-booked-birthday-candle-01": false
     }
   },
   "crons": [
