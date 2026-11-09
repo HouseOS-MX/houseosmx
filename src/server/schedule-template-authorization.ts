@@ -3,6 +3,7 @@ import {nextTemplateSeat,personEligibleForSlot,schedulePropertyId,scheduleTempla
 import type {ToolsState} from "@/domain/tools";
 import {isOperatingWeek} from "@/domain/schedule-responsibilities";
 import {monday} from "@/domain/schedule-roster";
+import {propertyToday} from "@/domain/schedule-week-reset";
 const equal=templateEqual;
 const rows=<T>(value:unknown)=>Array.isArray(value)?value as T[]:[];
 
@@ -30,6 +31,9 @@ export function scheduleTemplateDenial(old:Record<string,unknown>,next:Record<st
   const prior=previousWeeks.find(row=>row.id===snapshot.id);if(equal(prior,snapshot))continue;
   if(!authority(snapshot.propertyId)||prior&&prior.propertyId!==snapshot.propertyId)return "Applied template property access required.";
   const error=templateWeekError(snapshot);if(error)return error;
+  for(const [key,time] of Object.entries(snapshot.overrides)){
+   if(snapshot.slots.some(slot=>slot.dailyHours&&key.startsWith(slot.id+':'))&&key.slice(-10)<propertyToday()&&!equal(prior?.overrides[key],time))return "Historical daily hours are protected.";
+  }
   if(weeks.some(row=>row.id!==snapshot.id&&row.propertyId===snapshot.propertyId&&row.weekStart===snapshot.weekStart))return "Only one template snapshot may be applied per property and week.";
   const {overrides:_oldOverrides,published:_oldPublished,...oldDefinition}=prior??{};
   const {overrides:_overrides,published:_published,...definition}=snapshot;
