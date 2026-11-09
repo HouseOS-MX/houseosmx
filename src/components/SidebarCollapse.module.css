@@ -1,0 +1,9 @@
+.toggle{display:none}
+@media(min-width:781px){
+ .frame[data-sidebar-collapsed="true"]{grid-template-columns:minmax(0,1fr)}
+ .frame[data-sidebar-collapsed="true"]>:global(.sidebar){display:none}
+ .toggle{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex-shrink:0;min-width:36px;min-height:36px;padding:7px;border:1px solid var(--line);border-radius:8px;background:var(--paper2);color:var(--ink);font:10px var(--mono);cursor:pointer}
+ .toggle:hover{border-color:var(--ink)}
+ .toggle:focus-visible{outline:2px solid var(--orange);outline-offset:3px}
+}
+/* State changes are immediate: no sliding or layout animation, including reduced motion. */
