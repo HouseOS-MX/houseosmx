@@ -15,7 +15,7 @@ type Options<T>={normalize:(value:unknown)=>T;prepareRemote?:(value:T,previous?:
 export type SharedCommitOptions={optimistic?:boolean;recurrence?:ActivityRecurrenceCommand;onRecurrenceSaved?:(receipt:RecurrenceReceipt)=>void};
 type SharedStateResult<T>={state:T;setState:Dispatch<SetStateAction<T>>;sync:SharedSyncState;acceptCanonical:(envelope:Envelope<T>)=>void;commit:(updater:(current:T)=>T,options?:SharedCommitOptions)=>Promise<T>;};
 
-class RejectedSharedWrite extends Error {}
+class RejectedSharedWrite extends Error {constructor(message:string,readonly uncertain=false){super(message);}}
 class SharedReadError extends Error{constructor(message:string,readonly status:number){super(message)}}
 async function rejectedWrite(response:Response){const body=await response.json().catch(()=>null);return new RejectedSharedWrite(body?.error||`Save rejected (${response.status})`);}
 async function sharedRead<T>(scope:string){return requestOverviewSource<Envelope<T>>(`shared:${scope}`,async()=>{const response=await fetch(`/api/shared/${scope}`,{cache:"no-store"});if(!response.ok)throw new SharedReadError(`Shared state unavailable (${response.status})`,response.status);return response.json() as Promise<Envelope<T>>})}
@@ -61,13 +61,14 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   // restore authoritative state, and leave its failure visible without replaying it.
   const recoverRejectedWrite=async(error:RejectedSharedWrite)=>{
     clearPending();
+    const outcome=scope==='house'&&error.uncertain?'Save outcome is unconfirmed: ':'Changes were not saved: ';
     let accepted=canonicalRef.current;
-    let next:SharedSyncState={status:"OFFLINE",revision:revisionRef.current,pendingOffline:false,message:"Changes were not saved: "+error.message+". Canonical refresh is unavailable; reload before editing."};
+    let next:SharedSyncState={status:"OFFLINE",revision:revisionRef.current,pendingOffline:false,message:outcome+error.message+". Canonical refresh is unavailable; reload before editing."};
     try{
       const envelope=await sharedRead<T>(scope);
       if(envelope.state===null||envelope.revision<revisionRef.current)throw new Error("Canonical state missing or older than last known state");
       accepted=acceptedState(envelope,accepted);revisionRef.current=envelope.revision;
-      next={status:"SYNCED",revision:envelope.revision,updatedBy:envelope.updatedBy||undefined,updatedAt:envelope.updatedAt||undefined,pendingOffline:false,message:"Changes were not saved: "+error.message+". Showing saved shared state; review and try again."};
+      next={status:"SYNCED",revision:envelope.revision,updatedBy:envelope.updatedBy||undefined,updatedAt:envelope.updatedAt||undefined,pendingOffline:false,message:outcome+error.message+". Showing saved shared state; "+(scope==='house'&&error.uncertain?'compare before retrying.':'review and try again.')};
     }catch(readError){
       if(isAuthorizationFailure(readError)||readError instanceof ClientSecurityChangedError){accepted=seed;next={status:'RESTRICTED',revision:0,pendingOffline:false,message:'Access denied. Retained shared data was cleared; the change was not saved.'};}
     }
@@ -150,7 +151,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
       const result={response:await fetch(`/api/shared/${scope}`,{method:options.recurrence?'PATCH':'PUT',headers:{"content-type":"application/json"},body:options.recurrence?JSON.stringify({recurrence:options.recurrence,expectedRevision:revisionRef.current}):writeBody(scope,prepare(canonicalRef.current),prepare(optimistic,before),revisionRef.current)}),next:optimistic};
       if(result.response.status===409){
         const conflict=await rejectedWrite(result.response);
-        throw new RejectedSharedWrite(`${conflict.message}. Review the current state and retry explicitly.`);
+        throw new RejectedSharedWrite(`${conflict.message}. Review the current state and retry explicitly.`,true);
       }
       if(!result.response.ok){
         if(boundedScope(scope)&&result.response.status>=500)throw Error(`${scopeLabel(scope)} save is unconfirmed. Refresh saved shared state before retrying.`);
@@ -208,7 +209,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
       committingRef.current=true;
       try{
         const response=await fetch(`/api/shared/${scope}`,{method:"PUT",headers:{"content-type":"application/json"},body:writeBody(scope,prepare(canonicalRef.current),prepared,revisionRef.current)});
-        if(response.status===409){const conflict=await rejectedWrite(response);throw new RejectedSharedWrite(`${conflict.message}. Review the current state and retry explicitly.`);}
+        if(response.status===409){const conflict=await rejectedWrite(response);throw new RejectedSharedWrite(`${conflict.message}. Review the current state and retry explicitly.`,true);}
         if(boundedScope(scope)&&response.status>=500)throw Error(`${scopeLabel(scope)} save is unconfirmed. Refresh before retrying.`);
         if(!response.ok)throw await rejectedWrite(response);
         const saved=await response.json() as Envelope<T>&{auditWarning?:string};
