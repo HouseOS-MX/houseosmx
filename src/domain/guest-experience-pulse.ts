@@ -17,7 +17,7 @@ export function compareReviewCounts(latest:CountSnapshot|null|undefined,previous
   if(!validCountSnapshot(previous)||previous.observedDate>=latest.observedDate)return{state:"NO_BASELINE",net:null,fromDate:null,toDate:latest.observedDate};
   return{state:"AVAILABLE",net:latest.reviewCount-previous.reviewCount,fromDate:previous.observedDate,toDate:latest.observedDate};
 }
-export type GuestSignalSummary={title:string;severity:string;status:string;standardLabel?:string|null;responsibleFunction?:string|null;href?:string;category?:string;description?:string};
+export type GuestSignalSummary={id?:string;title:string;severity:string;status:string;standardLabel?:string|null;responsibleFunction?:string|null;href?:string;category?:string;description?:string};
 export type GuestSignalsPulse={
   ok:true;
   signals:{sourceStatus:"CURRENT"|"UNAVAILABLE";active:number|null;attention:number|null;strongest:null|{title:string;severity:string;status:string;standardLabel?:string|null};items?:GuestSignalSummary[]};
@@ -49,7 +49,7 @@ function projectSignals(model:OperationalSignalModel,operationalSummaries:boolea
     if(manual&&!operationalSummaries)return base;
     const metadata=selected.metrics_json.manual;
     const responsible=metadata&&typeof metadata==='object'&&'responsibleFunction' in metadata&&typeof metadata.responsibleFunction==='string'?metadata.responsibleFunction:standard?.owner_function||null;
-    return {...base,...(manual?{standardLabel:standard?.title.replace(/\b[a-z]/g,c=>c.toUpperCase())||null,...reportedProblem(selected.title,standard?.standard_key)}:{}),responsibleFunction:responsible,
+    return {id:selected.id,...base,...(manual?{standardLabel:standard?.title.replace(/\b[a-z]/g,c=>c.toUpperCase())||null,...reportedProblem(selected.title,standard?.standard_key)}:{}),responsibleFunction:responsible,
       ...(canReadDetails?{href:manual?'/operations/signals?signal='+encodeURIComponent(selected.id):'/operations/signals#signal-'+encodeURIComponent(selected.id)}:{})};
   });
   const first=items[0];
