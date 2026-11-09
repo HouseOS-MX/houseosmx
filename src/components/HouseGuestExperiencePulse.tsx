@@ -9,6 +9,8 @@ import {OVERVIEW_OPERATIONAL_REFRESH_MS,useOverviewSource} from "@/lib/use-overv
 import styles from "./HouseGuestExperiencePulse.module.css";
 import type {StaffOverview,StaffSection} from '@/domain/staff-overview';
 import {applyOverviewSourceAttempt,emptyOverviewSource} from '@/domain/overview-source-result';
+import {GuestSignalsUrgency} from './GuestSignalsUrgency';
+import urgencyStyles from './GuestSignalsUrgency.module.css';
 
 const classifyReputation=(value:GuestReputationPulse,at:string):OverviewSourceAttempt<GuestReputationPulse>=>value.hostelworldReadState==="UNAVAILABLE"
   ?{outcome:"FAILED",at,error:"Reputation source unavailable."}:{outcome:"SUCCESS",at,value};
@@ -95,7 +97,9 @@ export function HouseGuestSignals(){
   const signal=signals.value?.signals;
   const items:GuestSignalSummary[]=signalUnavailable?[]:signal?.items??(signal?.strongest?[signal.strongest]:[]);
   const signalSupport=signalUnavailable?"Canonical Guest Experience signals unavailable":signal?.strongest?.title??(signal?"No active Three-S Guest Experience signals recorded":"Reading Signals");
-      return <section className={`card ${styles.signalSection}`} data-guest-kpi="signals" aria-label="Guest signals">
+      return <div className={urgencyStyles.group}>
+        <GuestSignalsUrgency count={signal?.active} items={items} current={!signalPending&&!signalUnavailable}/>
+        <section className={`card ${styles.signalSection}`} data-guest-kpi="signals" aria-label="Guest signals">
         <Link className={styles.signalHeading} href="/operations/signals">
         <span className={styles.label}>Guest signals</span>
         <b className={`${styles.value} ${signalUnavailable?styles.sourceState:""}`}>{signalPending?"…":signalUnavailable?"SOURCE UNAVAILABLE":signal?.active===null||signal?.active===undefined?"SOURCE UNAVAILABLE":String(signal.active)}</b>
@@ -105,5 +109,5 @@ export function HouseGuestSignals(){
           const content=<span className={styles.signalContent}><strong className={styles.signalTitle}>{item.category??item.standardLabel??"Guest signal"}</strong><span className={styles.support}>{item.description??item.title}</span><small className={styles.meta}>{item.severity} · {item.status}{item.responsibleFunction?` · ${item.responsibleFunction}`:""}{item.standardLabel?` · ${item.standardLabel}`:""}</small></span>;
           return <li key={item.href??index}>{item.href?<Link className={styles.signalItem} href={item.href} title={item.title}>{content}<span className={styles.signalArrow} aria-hidden="true">→</span></Link>:<div className={styles.signalItem}>{content}</div>}</li>;
         })}</ul>:<><span className={styles.support}>{signalSupport}</span><small className={styles.meta}>{signalPending?"Reading source":signalUnavailable?"SOURCE UNAVAILABLE":"CURRENT"}</small></>}
-      </section>;
+      </section></div>;
 }
