@@ -25,3 +25,6 @@
 .datesTable td time{font-variant-numeric:tabular-nums}
 .datesTable td:not(:first-child) time{white-space:nowrap}
 .datesTable.datesTable small{display:block;font:inherit;color:var(--muted);margin-top:3px}
+
+.datesHint.datesHint{display:none}
+@media(max-width:600px){.datesHint.datesHint{display:block}}
