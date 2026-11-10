@@ -18,6 +18,7 @@ import {listAllRequirements,getRequirementById} from '@/server/binding-store';
 import {listRequirementLifecycleControls} from '@/server/requirement-lifecycle-store';
 import {mapCloudbedsUnit} from '@/config/integrations/cloudbeds-apapacho';
 import {currentOperationalCloudbedsSourceRefs} from '@/server/cloudbeds-requirement-lifecycle';
+import {measureActionPhase} from '@/server/action-timing';
 
 const PROPERTY_ID='8335835769864192';
 export function requirementCurrentContextFromSources(input:{runtime:Partial<RuntimeState>;tools:Partial<ToolsState>;queue:CloudbedsWorkQueue|null;today:CanonicalResult<CloudbedsTodaySnapshot>|null;controls?:Record<string,RequirementLifecycleControl>;workState?:unknown;at?:string}):RequirementCurrentContext{
@@ -47,10 +48,10 @@ export function requirementCurrentContextFromSources(input:{runtime:Partial<Runt
  * Source failure is explicit uncertainty, never authoritative zero. No writes. */
 export async function getCurrentRequirementPopulation(input:{requirements?:Requirement[]|Promise<Requirement[]>;sourceRefs?:string[];runtime?:Partial<RuntimeState>;tools?:Partial<ToolsState>;queue?:CloudbedsWorkQueue|null;controls?:Record<string,RequirementLifecycleControl>;today?:CanonicalResult<CloudbedsTodaySnapshot>|null;workDocument?:SharedDocument|null}={}){
  const [requirements,house,tools,controls,sources]=await Promise.all([
-  input.requirements??listAllRequirements(input.sourceRefs?{propertyId:PROPERTY_ID,source:'CLOUDBEDS',sourceRefs:input.sourceRefs}:{propertyId:PROPERTY_ID,activeOnly:true}),
+  measureActionPhase('overview_requirements_active',async()=>input.requirements??listAllRequirements(input.sourceRefs?{propertyId:PROPERTY_ID,source:'CLOUDBEDS',sourceRefs:input.sourceRefs}:{propertyId:PROPERTY_ID,activeOnly:true})),
   input.runtime?Promise.resolve({state:input.runtime}):getSharedDocument('house'),
   input.tools?Promise.resolve({state:input.tools}):getSharedDocument('tools'),
-  input.controls??listRequirementLifecycleControls(),
+  measureActionPhase('overview_requirements_lifecycle',async()=>input.controls??listRequirementLifecycleControls()),
   Promise.allSettled([input.queue===undefined?getCloudbedsOperationsQueue():Promise.resolve(input.queue),input.today===undefined?getCanonicalCloudbedsToday():Promise.resolve(input.today)]),
  ]);
  const queue=sources[0].status==='fulfilled'?sources[0].value:null,today=sources[1].status==='fulfilled'?sources[1].value:null;
@@ -60,14 +61,14 @@ export async function getCurrentRequirementPopulation(input:{requirements?:Requi
  // Selected actions use the same classifier on one complete exact-source read.
  // Normal current consumers still load the whole active + current-source population.
  const sourceRefs=input.sourceRefs?[]:Object.keys(context.source?.currentTurnovers||{}),currentSourceRows:Requirement[]=[];
- for(let i=0;i<sourceRefs.length;i+=80)currentSourceRows.push(...await listAllRequirements({propertyId:PROPERTY_ID,source:'CLOUDBEDS',sourceRefs:sourceRefs.slice(i,i+80)}));
+ for(let i=0;i<sourceRefs.length;i+=80)currentSourceRows.push(...await measureActionPhase('overview_requirements_current_refs',()=>listAllRequirements({propertyId:PROPERTY_ID,source:'CLOUDBEDS',sourceRefs:sourceRefs.slice(i,i+80)})));
  const population=[...new Map([...requirements,...currentSourceRows].map(row=>[row.id,row])).values()];
  // Bounded linked-object reads allow a terminal consequence to be distinguished
  // from a missing one without scanning history in a normal current-work read.
  const present=new Set(population.map(row=>row.id));
  const missing=[...new Set(population.flatMap(row=>row.relatedRequirementIds||[]))].filter(id=>!present.has(id)).slice(0,100);
  const linked:Requirement[]=[];
- for(let i=0;i<missing.length;i+=8){const results=await Promise.allSettled(missing.slice(i,i+8).map(getRequirementById));for(const result of results)if(result.status==='fulfilled'&&result.value?.propertyId===PROPERTY_ID)linked.push(result.value);}
+ for(let i=0;i<missing.length;i+=8){const results=await measureActionPhase('overview_requirements_links',()=>Promise.allSettled(missing.slice(i,i+8).map(getRequirementById)));for(const result of results)if(result.status==='fulfilled'&&result.value?.propertyId===PROPERTY_ID)linked.push(result.value);}
  context.linkedRequirements=linked;
  return{...planCurrentRequirementDemand(population,context),sourceEstablished:requirementSourceEstablished(context,PROPERTY_ID),context,queue,controls,retainedRequirements:population};
 }
