@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/d-people-code-suggestion-01": false,
       "ui/house-coverage-unified-block": false,
       "ui/night-guard-tile-alignment": false,
       "fix/d-people-enable-confirmation-01": false,
