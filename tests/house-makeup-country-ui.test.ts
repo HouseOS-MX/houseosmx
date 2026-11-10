@@ -70,7 +70,8 @@ describe("One operational country context",()=>{
   await mount(OverviewPage);
   const sections=view!.root.findAllByType("section"),map=countryCard();
   expect(view!.root.findAllByProps({"data-world-guest-map":true})).toHaveLength(1);
-  expect(text(sections[sections.indexOf(map)+1])).toContain("Bed Revenue Pulse");
+  expect(text(sections[sections.indexOf(map)+1])).toContain("Weekly Revenue Performance");
+  expect(text(sections[sections.indexOf(map)+2])).toContain("Bed Revenue Pulse");
  });
  it("opens country gaps from the Overview count and adopts the confirmed modal country population",async()=>{
   const events=new EventTarget();Object.assign(events,{setInterval:vi.fn(()=>1),clearInterval:vi.fn(),setTimeout:vi.fn(()=>1),clearTimeout:vi.fn()});vi.stubGlobal("window",events);
