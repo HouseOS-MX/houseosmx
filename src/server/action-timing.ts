@@ -1,13 +1,33 @@
 import {AsyncLocalStorage} from "node:async_hooks";
 
-type Sample={duration:number;count:number};
+type Sample={duration:number;count:number;failures?:number};
 const samples=new AsyncLocalStorage<Map<string,Sample>>();
 const housekeepingActions=new AsyncLocalStorage<{action?:string}>();
 export function setHousekeepingAction(action:"START"|"SUBMIT"|"VERIFY"|"REJECT"){const trace=housekeepingActions.getStore();if(trace)trace.action=action;}
 /** Request-local measurements only. Never retain identifiers, payloads or credentials. */
 export async function measureActionPhase<T>(name:string,run:()=>Promise<T>):Promise<T>{
- const current=samples.getStore();if(!current)return run();const start=performance.now();
- try{return await run()}finally{const previous=current.get(name)||{duration:0,count:0};current.set(name,{duration:previous.duration+performance.now()-start,count:previous.count+1})}
+ const current=samples.getStore();if(!current)return run();let start:number|undefined,failed=false;
+ try{start=performance.now()}catch{/* Measurement must not prevent the original operation. */}
+ try{return await run()}catch(error){failed=true;throw error}finally{try{if(start!==undefined){const end=performance.now();if(Number.isFinite(start)&&Number.isFinite(end)){const previous=current.get(name)||{duration:0,count:0};current.set(name,{duration:previous.duration+end-start,count:previous.count+1,failures:(previous.failures||0)+Number(failed)})}}}catch{/* Timing failure must not replace a read/write result. */}}
+}
+
+const overviewPhases=new Set(['session','authorization','database_read','overview_auth_initial','overview_auth_frame','overview_auth_final','overview_load','overview_house','overview_tools','overview_pms','overview_canonical','overview_occupancy','overview_previous','overview_reputation','overview_signals','overview_dob','overview_staff_signals','overview_initial_join','overview_dated_work','overview_work','overview_late_checkout','overview_room_moves','overview_work_join','overview_population','overview_requirements_active','overview_requirements_lifecycle','overview_requirements_current_refs','overview_requirements_links','overview_linked_fallback','overview_supporting_join','overview_core_join']);
+type FrameKind='sections'|'complete'|'error';
+type OverviewTiming={frame:(kind:FrameKind)=>void;finish:(status:number,httpStatus?:number)=>void};
+
+/** One request-local summary in the existing request log. Fixed phase names and
+ * numbers only; no source values, identities, URLs, payloads or error messages.
+ * Nested/parallel phase durations overlap and must never be added as wall time. */
+export async function withOverviewReadTiming(run:(timing:OverviewTiming)=>Promise<Response>):Promise<Response>{
+ const current=new Map<string,Sample>(),frames:Partial<Record<FrameKind,{calls:number;firstMs:number|null;lastMs:number|null}>>={};let finished=false;
+ const now=()=>{try{const n=performance.now();return Number.isFinite(n)?n:null}catch{return null}},start=now();
+ const elapsed=()=>{const end=now();return start===null||end===null?null:Math.round((end-start)*10)/10};
+ const finish=(status:number,httpStatus=status)=>{if(finished)return;finished=true;try{
+  const phases=Object.fromEntries([...current].filter(([name])=>overviewPhases.has(name)).map(([name,value])=>[name,{ms:Math.round(value.duration*10)/10,calls:value.count,failures:value.failures||0}]));
+  console.info(JSON.stringify({event:'overview_read_timing',status,httpStatus,elapsedMs:elapsed(),frames,phases}));
+ }catch{/* Observability cannot change authorization, response or stream completion. */}};
+ const frame=(kind:FrameKind)=>{try{const ms=elapsed(),previous=frames[kind];frames[kind]={calls:(previous?.calls||0)+1,firstMs:previous?previous.firstMs:ms,lastMs:ms}}catch{/* Preserve the original frame. */}};
+ return samples.run(current,async()=>{try{return await run({frame,finish})}catch(error){finish(500);throw error}});
 }
 export async function withActionTiming(run:()=>Promise<Response>):Promise<Response>{
  if(process.env.VERCEL_ENV!=="preview"||process.env.HOUSEOS_PREVIEW_ISOLATED!=="true"||process.env.HOUSEOS_PREVIEW_SUPABASE_REF!=="ibpervapzxpkpxhuownv")return run();
