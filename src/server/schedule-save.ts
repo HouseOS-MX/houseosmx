@@ -48,7 +48,7 @@ export async function saveSchedule(input:unknown){
   next={...next,scheduleAssignments:next.scheduleAssignments.map(row=>{const prior=state.scheduleAssignments.find(p=>p.id===row.id),canonical={...row,...(prior?.humanAttribution?{humanAttribution:prior.humanAttribution}:{})} as ScheduleAssignment;return templateEqual(prior,canonical)?prior!:canonical;})};
   const changedRows=next.scheduleAssignments.filter(row=>!templateEqual(row,state.scheduleAssignments.find(p=>p.id===row.id))),removed=state.scheduleAssignments.filter(row=>!next.scheduleAssignments.some(p=>p.id===row.id));
   const today=propertyToday(),past=(date:string)=>date<today;
-  const historicalDailyHours=(next.scheduleTemplateWeeks??[]).flatMap(week=>{const before=state.scheduleTemplateWeeks?.find(prior=>prior.id===week.id)?.overrides??{};return [...new Set([...Object.keys(before),...Object.keys(week.overrides)])].filter(key=>past(key.slice(-10))&&!templateEqual(before[key],week.overrides[key])).map(key=>({weekId:week.id,key,before:before[key]??null,after:week.overrides[key]??null}));});
+  const historicalDailyHours=(next.scheduleTemplateWeeks??[]).flatMap(week=>{const before=state.scheduleTemplateWeeks?.find(prior=>prior.id===week.id)?.overrides??{},after=record(week.overrides);if(!after)return [];return [...new Set([...Object.keys(before),...Object.keys(after)])].filter(key=>past(key.slice(-10))&&!templateEqual(before[key],after[key])).map(key=>({weekId:week.id,key,before:before[key]??null,after:after[key]??null}));});
   if(body.mode==='EDIT'&&removed.length>1)return fail(400,'Bulk removal requires Clear This Week and its explicit draft-week confirmation. Nothing was saved.');
   const scope=toolsActorScope(state,profile,user);
   for(const row of [...changedRows,...removed]){
