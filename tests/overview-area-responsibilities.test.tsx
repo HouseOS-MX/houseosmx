@@ -54,7 +54,7 @@ describe('Overview current area responsibilities',()=>{
    expect(card![1]).not.toContain('<img'); // No inferred Person/photo for retained labels.
   }
   expect(section).not.toMatch(/Financial reporting/i);
-  expect(html).toContain('Scheduled time does not prove attendance.');
+  expect(html).toContain('standing responsibilities · not shift attendance');
  });
  it('retains Michael’s published Front Desk shift, Schedule navigation and independent financial reporting',()=>{
   const {html,section}=coverage();
