@@ -22,7 +22,7 @@ function Shift({row,date,photoSurface='COVERAGE'}:{row:CoverageShift;date:string
 export function HouseCoverage({operatingDate,assignments,scheduleStatus,projection,definitionState,children,surface='house'}:{operatingDate:string;assignments:ScheduleAssignment[];scheduleStatus:ToolsState['scheduleStatus'];projection?:StaffCoverage;definitionState?:Partial<ToolsState>;children?:ReactNode;surface?:'house'|'staff'}){
  const {profile,verification}=useAccessSession();
  const staffView=surface==='staff'&&profile&&hasPermission(profile,'STAFF_OVERVIEW_VIEW');
- const canSchedule=profile&&hasPropertyAccess(profile,'8335835769864192')&&(staffView||(projection||hasPermission(profile,'HOUSE_COVERAGE_VIEW'))&&['TOOLS','TOOLS_SCHEDULE','SCHEDULE_PROPERTY_VIEW','SCHEDULE_DEPARTMENT_VIEW','SCHEDULE_OWN_VIEW'].some(p=>hasPermission(profile,p as 'TOOLS')));
+ const canSchedule=profile&&hasPropertyAccess(profile,'8335835769864192')&&(staffView||(projection?['TOOLS','TOOLS_SCHEDULE','SCHEDULE_PROPERTY_VIEW','SCHEDULE_DEPARTMENT_VIEW','SCHEDULE_OWN_VIEW'].some(p=>hasPermission(profile,p as 'TOOLS')):hasPermission(profile,'HOUSE_COVERAGE_VIEW')));
  if(verification!=='AUTHENTICATED'||!canSchedule)return null;
  const full=projection?projection.scope==='PROPERTY'&&(staffView||['TOOLS','TOOLS_SCHEDULE','SCHEDULE_PROPERTY_VIEW'].some(p=>hasPermission(profile,p as 'TOOLS'))):staffView||['TOOLS','TOOLS_SCHEDULE','SCHEDULE_PROPERTY_VIEW'].some(p=>hasPermission(profile,p as 'TOOLS'));
  const data=projection??{scope:full?'PROPERTY':'OWN',scheduleStatus,...coverageSchedule({...definitionState,scheduleAssignments:full?assignments:[]},operatingDate)};
