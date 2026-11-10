@@ -121,7 +121,8 @@
       "ui/a-house-coverage-compact-03": false,
       "ui/a-overview-coverage-summary-only": false,
       "ui/oversight-dark-tiles": false,
-      "ui/house-responsible-compact-spacing": false
+      "ui/house-responsible-compact-spacing": false,
+      "ui/operations-oversight-person": false
     }
   },
   "crons": [
