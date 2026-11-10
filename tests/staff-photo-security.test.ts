@@ -37,6 +37,28 @@ describe('separate canonical House responsible link',()=>{
  });
 });
 beforeEach(()=>{vi.clearAllMocks();s.upload.mockReset();s.remove.mockReset();s.user={id:'owner-one',active:true,userCode:'97',displayName:'Synthetic Owner',role:'Owner',createdAt:''};allow();s.revision=1;s.saves=0;s.failSave=false;s.uploadFail=false;s.deleteFail=false;s.concurrent=false;s.revoke=false;s.readRevoke=false;s.objects.clear();s.events=[];s.state={people:[person('person-one'),person('person-two')],scheduleStatus:'PUBLISHED',scheduleAssignments:[],calendarEvents:[],eventPlans:[],marketingItems:[],checklists:[],standards:[],trainingPrograms:[],trainingProgress:[],messageTemplates:[],maintenanceTickets:[],exportHistory:[]};});
+
+describe('governed standing Night guard identity',()=>{
+ it('keeps legacy clients on their four original roles and exposes the dedicated Night role only when requested',async()=>{
+  const legacy=await (await links(new Request('http://isolated.invalid/links'))).json(),modern=await (await links(new Request('http://isolated.invalid/links?night=1'))).json();
+  expect(legacy.responsibilities.map((r:any)=>r.key)).toEqual(['overall','front-desk','bar','house']);expect(modern.responsibilities.find((r:any)=>r.key==='night')).toMatchObject({title:'Night guard',personId:null,label:'Not assigned'});expect(s.saves).toBe(0);
+ });
+ it('links one exact active Person with actor/revision, preserving all People, roster and existing links on independent readback',async()=>{
+  s.state.people.push({...person('night-guard','Jose Luis'),primaryFunction:'Night',functions:['Night']});
+  s.state.standingResponsibilityLinks=[{key:'house',propertyId:property,personId:'person-two',displayLabel:'Tanya',revision:1,actorUserId:'prior-actor',at:'2026-11-01T12:00Z'}];
+  const before=structuredClone(s.state);expect((await select({key:'night',personId:'night-guard',selectedName:'Jose Luis'})).status).toBe(200);
+  expect(s.state.standingResponsibilityLinks?.find(r=>r.key==='night')).toMatchObject({personId:'night-guard',displayLabel:'Jose Luis',actorUserId:'owner-one',revision:2});expect({...s.state,standingResponsibilityLinks:before.standingResponsibilityLinks}).toEqual(before);expect(s.state.standingResponsibilityLinks![0]).toEqual(before.standingResponsibilityLinks![0]);
+  s.user={...s.user!,id:'second-reader'};allow(['STAFF_OVERVIEW_VIEW']);const fresh=await (await links(new Request('http://isolated.invalid/links?night=1&surface=staff'))).json();expect(fresh.responsibilities.find((r:any)=>r.key==='night')).toMatchObject({personId:'night-guard',label:'Jose Luis'});expect(fresh).not.toHaveProperty('people');expect(s.saves).toBe(1);expect(s.upload).not.toHaveBeenCalled();
+ });
+ it('rejects stale revision, inactive Person, fabricated attribution and missing authority without creating a shift or link',async()=>{
+  s.state.people.push({...person('inactive-night','Jose Luis'),active:false,primaryFunction:'Night',functions:['Night']});const before=structuredClone(s.state);
+  expect((await select({key:'night',expectedRevision:0})).status).toBe(409);expect((await select({key:'night',personId:'inactive-night',selectedName:'Jose Luis'})).status).toBe(404);expect((await select({key:'night',actorUserId:'not-the-actor'})).status).toBe(400);allow(['HOUSE_COVERAGE_VIEW']);expect((await select({key:'night'})).status).toBe(403);expect(s.state).toEqual(before);expect(s.saves).toBe(0);
+ });
+ it('allows a coverage photo only for the exactly linked active Night guard and retains property/role isolation',async()=>{
+  s.state.people.push({...person('night-guard','Jose Luis'),primaryFunction:'Night',functions:['Night'],photo:photoReference(version)});s.state.standingResponsibilityLinks=[{key:'night',propertyId:property,personId:'night-guard',displayLabel:'Jose Luis',revision:1,actorUserId:'prior-actor',at:'2026-11-01T12:00Z'}];allow(['HOUSE_COVERAGE_VIEW']);
+  expect((await read('COVERAGE','&context=night','night-guard')).status).toBe(200);expect((await read('COVERAGE','&context=night','person-one')).status).toBe(403);allow(['HOUSE_COVERAGE_VIEW'],['other-property']);expect((await read('COVERAGE','&context=night','night-guard')).status).toBe(403);expect(s.saves).toBe(0);
+ });
+});
 describe('private staff photo HTTP lifecycle and isolation',()=>{
  it('Staff Overview viewing exposes only standing/published identity display without People, linking or photo mutations',async()=>{
   allow(['STAFF_OVERVIEW_VIEW']);s.state.standingResponsibilityLinks=[{propertyId:property,key:'front-desk',personId:'person-one',displayLabel:'Same Name',actorUserId:'synthetic-editor',at:'2026-11-04T19:00:00Z',revision:1}];

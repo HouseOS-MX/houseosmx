@@ -39,7 +39,7 @@ describe('Overview current area responsibilities',()=>{
  it('keeps every unassigned responsibility explicit without fabricating a person or avatar',()=>{
   mocks.assignments=[];
   const {section,html}=coverage(),shiftStrip=section.split('Overall operational oversight')[0];
-  expect(shiftStrip.match(/No published assignment<\/small>/g)).toHaveLength(4);expect(shiftStrip).toContain('Not confirmed');
+  expect(shiftStrip.match(/No published assignment<\/small>/g)).toHaveLength(3);expect(shiftStrip).toContain('Schedule not set');expect(shiftStrip).toContain('Night guard');expect(shiftStrip).toContain('Not confirmed');
   expect(shiftStrip).not.toContain('aria-label="Initials for');
   for(const title of ['Responsible for house','Front Desk','Bar','Activities','Night'])expect(shiftStrip).toContain(title);
   expect(shiftStrip).not.toContain('<span>Cleaning</span>');expect(html).toContain('<h3>Cleaning coverage</h3>');
@@ -54,7 +54,7 @@ describe('Overview current area responsibilities',()=>{
    expect(card![1]).not.toContain('<img'); // No inferred Person/photo for retained labels.
   }
   expect(section).not.toMatch(/Financial reporting/i);
-  expect(html).toContain('Scheduled time does not prove attendance.');
+  expect(html).toContain('standing responsibilities · not shift attendance');
  });
  it('retains Michael’s published Front Desk shift, Schedule navigation and independent financial reporting',()=>{
   const {html,section}=coverage();
