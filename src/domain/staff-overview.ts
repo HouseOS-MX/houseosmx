@@ -30,6 +30,8 @@ export type OperatingPicture={date:string;occupancyPct:number|null;occupiedUnits
 export type StaffProgramming={id:string;type:'ACTIVITY'|'EVENT';title:string;start:string;end:string;location:string;owner:string;readiness:string};
 export type StaffCoverage={scope:'PROPERTY'|'DEPARTMENT'|'OWN';scheduleStatus?:string;shifts:Array<{id:string;personId:string|null;person:string;function:string;position:string;start:string;end:string;endDate?:string;active:boolean}>};
 export type StaffOverview={
+ /** Only present on an initial progressive read; unresolved sections are loading, never confirmed absence. */
+ pendingSections?:Array<keyof Omit<StaffOverview,'pendingSections'>>;
  ok:true;propertyId:string;operatingDate:string;operatingDateConfirmed:boolean;calendarDate?:string;asOf:string;weatherAllowed:boolean;
  condition:StaffSection<OverviewHouseConditionResult&{controls?:HouseControlInput;tone?:'CLEAR'|'WATCH'|'CRITICAL'|'INCOMPLETE';signalCount?:number}>;
  context:StaffSection<StaffContext>;
