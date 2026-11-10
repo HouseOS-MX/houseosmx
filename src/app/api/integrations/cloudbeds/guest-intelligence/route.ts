@@ -47,27 +47,33 @@ export async function GET(request:Request){
    const guestDataCoverage=calculateGuestDataCoverage({guests:result.data.guests,nationalities:result.data.nationalities,expectedGuests:result.data.guests.length,dobSourceAvailable:true,serviceDate:result.data.date});
    return Response.json({...publicData,birthdayPlanning:{},travelParty:null,dobDiagnostics:null,dobRosterDiagnostics:{source:"synthetic-preview",rows:result.data.guests.length,expectedGuests:result.data.guests.length,shortfall:0},birthdayDobDiagnostics:null,guestDataCoverage,guestDataControl:null,sync:result.sync},{headers:{"cache-control":"no-store"}});
   }
-  const [nationality,today,travelParty]=await Promise.all([
+  // Travel attribution is independent of DOB membership and governance. Start it
+  // alongside the canonical sources, without holding DOB work behind it.
+  const travelPartyRead=getCloudbedsTravelPartySummary().catch(()=>null);
+  const [nationality,today]=await Promise.all([
    getCanonicalCloudbedsNationalities().catch(()=>null),
    getCanonicalCloudbedsToday().catch(()=>null),
-   getCloudbedsTravelPartySummary().catch(()=>null),
   ]);
 
   const nationalities=nationality?.data.nationalities??result.data.nationalities;
   const expectedGuests=today?.data.counts.inHouseGuests??nationalities.totalGuests??result.data.guests.length;
   const dobSnapshot=await getCloudbedsDobSnapshot({date:result.data.date,horizonEnd:result.data.birthdayHorizonEnd,fallbackGuests:result.data.guests,expectedGuests});
+  // The snapshot can refresh DOB truth: coverage must still be read afterward.
   const dobProjection=await readCurrentDobCoverage(result.data.date);
+  const birthdayProjection=canonicalBirthdayProjection(dobSnapshot,today);
+  const upcomingBirthdays=birthdayProjection.upcomingBirthdays;
+  // Optional party context does not supply any of the governance writes below.
+  // Keep their existing order, while allowing this independent lookup to finish.
+  const birthdayPlanningRead=getBirthdayPartyContexts(upcomingBirthdays).catch(()=>({}));
   const guestDataCoverage=calculateGuestDataCoverage({guests:dobProjection.guests,nationalities,nationalityTruth:nationality?.data.nationalityTruth,residenceCountries:nationality?.data.residenceCountries,expectedGuests:dobProjection.coverage.expectedGuests,serviceDate:result.data.date,dobCoverage:dobProjection.coverage});
   const guestDataControl=today&&nationality?await syncGuestDataCompletenessControl({date:today.data.date,coverage:guestDataCoverage}).catch(()=>null):null;
   const [dobThreeS,nationalityThreeS]=await Promise.all([syncDobThreeSIfActivated(dobSnapshot,dobProjection),syncNationalityThreeSIfActivated()]);
 
   const dobByGuest=new Map([...dobSnapshot.birthdays.guests,...dobSnapshot.roster.guests].map(guest=>[dobGuestKey(guest),guest] as const));
   const guests=result.data.guests.map(guest=>{const enriched=dobByGuest.get(dobGuestKey(guest));return enriched?{...guest,birthDate:enriched.birthDate}:guest});
-  const birthdayProjection=canonicalBirthdayProjection(dobSnapshot,today);
-  const upcomingBirthdays=birthdayProjection.upcomingBirthdays;
   await syncBirthdayActivationIfActive();
   const birthdays=upcomingBirthdays.filter(guest=>guest.birthdayToday);
-  const birthdayPlanning=await getBirthdayPartyContexts(upcomingBirthdays).catch(()=>({}));
+  const [travelParty,birthdayPlanning]=await Promise.all([travelPartyRead,birthdayPlanningRead]);
 
   return Response.json({
    ...publicData,
