@@ -1,8 +1,20 @@
-.slot{grid-column:span 12;min-width:0;block-size:var(--slot-size);position:relative}.content{position:relative;block-size:100%;min-width:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable}.content> :global(.card){position:absolute;inset:0;block-size:100%;overflow:auto;box-sizing:border-box;scrollbar-width:thin;scrollbar-gutter:stable}.content> :global([role=status]),.content> :global([role=alert]){position:absolute;z-index:2;inset:auto 12px 8px;max-block-size:30%;overflow:auto;background:var(--paper2);padding:6px;box-sizing:border-box}.condition{grid-column:span 5;--slot-size:632px}.context{grid-column:span 4;--slot-size:632px}.programming{grid-column:span 3;--slot-size:632px}.signals{--slot-size:224px}.coverage{--slot-size:336px}.countries{--slot-size:772px}.financialFreshness{--slot-size:40px}.weekly{--slot-size:296px}.bed,.bar{--slot-size:352px}.management{--slot-size:208px}.attention{--slot-size:176px}.turnover{order:1;--slot-size:184px}.map{order:1;--slot-size:544px}.today{order:2;--slot-size:800px}.yesterday{order:3;--slot-size:632px}.note{order:4;--slot-size:40px}
-.signals .content>div{min-block-size:100%;position:relative;padding-top:30px;box-sizing:border-box}.signals .content>div> :global([data-guest-kpi=signals]){min-block-size:calc(100% - 30px)}.signals .content>div> :first-child:not(:global([data-guest-kpi=signals])){position:absolute;inset:0 0 auto}
-@media(max-width:820px){.condition,.context,.programming{grid-column:span 12}.condition{--slot-size:746px}.context{--slot-size:541px}.programming{--slot-size:675px}.signals{--slot-size:510px}.coverage{--slot-size:881px}.countries{--slot-size:900px}.financialFreshness{--slot-size:64px}.weekly{--slot-size:576px}.bed,.bar{--slot-size:872px}.management{--slot-size:288px}.attention{--slot-size:256px}.turnover{--slot-size:248px}.map{--slot-size:1712px}.today{--slot-size:1974px}.yesterday{--slot-size:1453px}.note{--slot-size:76px}}
+/* Keep the mounted slots and reading order, with content-sized cards and page scrolling. */
+.slot{grid-column:span 12;min-width:0;position:relative;display:flex;flex-direction:column}
+.content{display:flex;flex-direction:column;flex:1;min-width:0;overflow:visible}
+.content> :global(.card){position:relative;flex:1;min-width:0;box-sizing:border-box;overflow:visible}
+.condition{grid-column:span 5}.context{grid-column:span 4}.programming{grid-column:span 3}
+.signals{overflow:visible}
+.turnover,.map{order:1}.today{order:2}.yesterday{order:3}.note{order:4}
 
+/* Compact siblings align; expanded details or failure feedback need not stretch neighbours. */
+:global([data-overview-authority]):has(> :is(.condition,.context,.programming) :is(details[open],[role=alert]))> :is(.condition,.context,.programming){align-self:start}
+@media(max-width:1180px){.condition{grid-column:span 7}.context{grid-column:span 5}.programming{grid-column:span 12}}
+@media(max-width:820px){.condition,.context,.programming{grid-column:span 12}}
 .condition :global([data-control-instrument])>svg{height:136px}
-.condition :global([data-control-instrument])>div:last-child{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;min-block-size:36px}
-.context :global([data-overview-context-authority])>div:nth-child(2){min-block-size:94px}
-@media(max-width:820px){.condition :global([data-control-instrument])>div:last-child{min-block-size:56px}}
+
+/* Overview's complete ranking and saved-date details grow with the page. */
+.countries :global([aria-label="Countries by guest count"] ol){max-height:none;overflow:visible}
+.content :global([aria-label="Birthday dates"]){overflow:visible;overscroll-behavior:auto}
+.content :global([aria-label="Birthday and stay dates"]){min-width:0}
+.content :global([aria-label="Birthday and stay dates"] time){white-space:normal}
+.content.content :global([data-booked-birthday-confirmations]>small){display:none}
