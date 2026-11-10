@@ -82,7 +82,7 @@ it("places Signals immediately after all three primary cards while reputation st
  expect(sections[condition+1]).toContain("Today · context");
  expect(sections[condition+2]).toContain("TODAY · HOUSE CALENDAR · ACTIVITY + EVENT");
  expect(signals).toBe(condition+3);
- expect(sections[signals+1]).toContain("House coverage");
+ ['Operational oversight','House coverage','Cleaning coverage'].forEach((title,index)=>expect(sections[signals+1+index]).toContain(`<h3>${title}</h3>`));
 });
 
 it("shares a single pair of source subscriptions across the two Overview surfaces",async()=>{
