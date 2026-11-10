@@ -43,6 +43,7 @@ import {overviewOperatingMetrics} from '@/domain/overview-operating-metrics';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {assessBirthdaySource} from '@/domain/birthday-source';
 import {canonicalBirthdayProjection} from './overview-retained-guests';
+import {measureActionPhase} from './action-timing';
 
 const section=<T>(allowed:boolean,data:T|null,asOf:string|null,source:string,current=true):StaffSection<T>=>({state:!allowed?'RESTRICTED':data===null?'UNAVAILABLE':current?'CURRENT':'LAST_CONFIRMED',asOf:allowed?asOf:null,source,data:allowed?data:null});
 const settled=async<T>(load:()=>Promise<T>):Promise<T|null>=>{try{return await load()}catch{return null}};
@@ -90,24 +91,24 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  // Both surfaces consume only these operational fields. The saved projection
  // checks the exact operating day without loading historical/financial payloads
  // or starting rollover/reconciliation from an Overview read.
- const houseRead=settled(()=>readStaffOverviewDocument('house'));
- const toolsRead=settled(()=>readStaffOverviewDocument('tools'));
- const canonicalRead=domains.length?settled(()=>readCanonicalDataMany<Nationalities|AccommodationPerformance>(domains,STAFF_OVERVIEW_PROPERTY)):Promise.resolve(new Map());
- const retainedRead=options.canonicalToday!==undefined?Promise.resolve(options.canonicalToday):access.pms?settled(()=>getCanonicalCloudbedsToday()):Promise.resolve(null);
- const occupancyRead=!houseSurface&&categoryAllowed?Promise.all([categoryDate,categoryYesterday].map(date=>settled(()=>readStaffCategoryOccupancy(date)))):Promise.resolve(null);
- const previousRead=access.picture?houseRead.then(doc=>{const day=(doc?.state as Partial<RuntimeState>|undefined)?.operatingDate;const date=day&&currentDate(day)?day:mexicoOperatingDate();return settled(()=>readDailyBriefSnapshot(new Date(Date.parse(date+'T12:00:00Z')-86400000).toISOString().slice(0,10)))}):Promise.resolve(null);
+ const houseRead=settled(()=>measureActionPhase('overview_house',()=>readStaffOverviewDocument('house')));
+ const toolsRead=settled(()=>measureActionPhase('overview_tools',()=>readStaffOverviewDocument('tools')));
+ const canonicalRead=domains.length?settled(()=>measureActionPhase('overview_canonical',()=>readCanonicalDataMany<Nationalities|AccommodationPerformance>(domains,STAFF_OVERVIEW_PROPERTY))):Promise.resolve(new Map());
+ const retainedRead=options.canonicalToday!==undefined?Promise.resolve(options.canonicalToday):access.pms?settled(()=>measureActionPhase('overview_pms',()=>getCanonicalCloudbedsToday())):Promise.resolve(null);
+ const occupancyRead=!houseSurface&&categoryAllowed?Promise.all([categoryDate,categoryYesterday].map(date=>settled(()=>measureActionPhase('overview_occupancy',()=>readStaffCategoryOccupancy(date))))):Promise.resolve(null);
+ const previousRead=access.picture?houseRead.then(doc=>{const day=(doc?.state as Partial<RuntimeState>|undefined)?.operatingDate;const date=day&&currentDate(day)?day:mexicoOperatingDate();return settled(()=>measureActionPhase('overview_previous',()=>readDailyBriefSnapshot(new Date(Date.parse(date+'T12:00:00Z')-86400000).toISOString().slice(0,10))))}):Promise.resolve(null);
  // House's visible Guest Experience already has its own authorized reader; do not read the full Three S model twice.
  const experience=access.experience&&!options.externalExperience;
- const reputationRead=experience?settled(()=>readHostelworldReputation()):Promise.resolve(null);
- const signalsRead=experience&&houseSurface?settled(()=>getThreeSOverview({manualDetails:false})):Promise.resolve(null);
- const dobRead=access.birthdays?settled(()=>readCloudbedsDobSnapshot(birthdayDate)):Promise.resolve(null);
- const staffSignalsRead=experience&&!houseSurface?settled(()=>readStaffGuestSignals(signalAuthority(user.role,profile).read)):Promise.resolve(null);
+ const reputationRead=experience?settled(()=>measureActionPhase('overview_reputation',()=>readHostelworldReputation())):Promise.resolve(null);
+ const signalsRead=experience&&houseSurface?settled(()=>measureActionPhase('overview_signals',()=>getThreeSOverview({manualDetails:false}))):Promise.resolve(null);
+ const dobRead=access.birthdays?settled(()=>measureActionPhase('overview_dob',()=>readCloudbedsDobSnapshot(birthdayDate))):Promise.resolve(null);
+ const staffSignalsRead=experience&&!houseSurface?settled(()=>measureActionPhase('overview_staff_signals',()=>readStaffGuestSignals(signalAuthority(user.role,profile).read))):Promise.resolve(null);
  let coreError:unknown;
  const coreReads=options.onCore?Promise.all([
   Promise.all([houseRead,toolsRead]).then(([houseDocument,toolsDocument])=>options.onCore!(initialOverviewSections({houseDocument,toolsDocument,access,profile,user,houseSurface,asOf}))),
   Promise.all([houseRead,retainedRead]).then(([houseDocument,retained])=>options.onCore!(initialOverviewSections({houseDocument,retained,access,profile,user,houseSurface,asOf}))),
  ]).catch(error=>{coreError=error}):Promise.resolve();
- const [houseDocument,retained]=await Promise.all([houseRead,retainedRead]);
+ const [houseDocument,retained]=await measureActionPhase('overview_initial_join',()=>Promise.all([houseRead,retainedRead]));
  const house=houseDocument?.state as Partial<RuntimeState>|undefined;
  const operatingDate=house?.operatingDate&&currentDate(house.operatingDate)?house.operatingDate:mexicoOperatingDate(),operatingDateConfirmed=Boolean(house?.operatingDate&&currentDate(house.operatingDate));
  const previousDate=new Date(Date.parse(operatingDate+'T12:00:00Z')-86400000).toISOString().slice(0,10);
@@ -123,20 +124,20 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const availabilityCurrent=Boolean(availablePms&&availablePms.sync.freshness==='LIVE'&&confirmationAge<=30_000&&availablePms.sync.ageMs<=30_000);
  const availabilityTime=availablePms?.sync.syncedAt??null;
  const conditionSource='House OS · nonfinancial operational controls'+(availablePms&&availablePms.data.date!==operatingDate?` · PMS service date ${availablePms.data.date}; House operating date ${operatingDate} · date-scoped work unavailable`:'');
- const dependentRead=Promise.all([
-  today?settled(async()=>({document:await getSharedDocument(cloudbedsWorkScope(operatingDate))})):null,
-  today?settled(async()=>({document:await getSharedDocument(lateCheckoutScope(operatingDate))})):null,
-  today?settled(()=>getCloudbedsRoomMoveLedger()):null,
+ const dependentRead=measureActionPhase('overview_dated_work',()=>Promise.all([
+  today?settled(async()=>({document:await measureActionPhase('overview_work',()=>getSharedDocument(cloudbedsWorkScope(operatingDate)))})):null,
+  today?settled(async()=>({document:await measureActionPhase('overview_late_checkout',()=>getSharedDocument(lateCheckoutScope(operatingDate)))})):null,
+  today?settled(()=>measureActionPhase('overview_room_moves',()=>getCloudbedsRoomMoveLedger())):null,
 
- ]);
- const [[workRead,lateCheckout,ledger],toolsDocument]=await Promise.all([dependentRead,toolsRead]);
+ ]));
+ const [[workRead,lateCheckout,ledger],toolsDocument]=await measureActionPhase('overview_work_join',()=>Promise.all([dependentRead,toolsRead]));
  const tools=toolsDocument?.state as Partial<ToolsState>|undefined,planning=projectOverviewPlanning(access,tools,house,profile,user,houseSurface,operatingDate);
  const workDocument=workRead?.document??null;
  const queue=today&&ledger&&lateCheckout!==null?buildCloudbedsOperationsQueue(today,{lateCheckoutState:lateCheckout.document?.state,roomMoves:roomMovesForOperatingDate(ledger,operatingDate)}):null;
  if(queue)queue.sourceFreshness=sourceCurrent?'LIVE':'STALE';
  const blocked=openBedBlockUnitIds(house?.guestCases||[]),work=normalizeCloudbedsWorkRecord(workDocument?.state);
- const population=access.priorities&&house&&tools?await settled(()=>getCurrentRequirementPopulation({runtime:house,tools,queue,today:pms?{...pms,sync:{...pms.sync,freshness:sourceCurrent?'LIVE':'STALE'}}:null,workDocument,...(!houseSurface?{requirements:Promise.all((['CLOUDBEDS','HOUSEKEEPING','MAINTENANCE','EVENT','GUEST'] as const).map(source=>listAllRequirements({propertyId:STAFF_OVERVIEW_PROPERTY,source,activeOnly:true}))).then(rows=>rows.flat())}:{})})):null;
- const linkedRequirements=population?.retainedRequirements??(queue&&(access.turnover||access.map)?await settled(()=>listRequirementsBySourceRefs({propertyId:STAFF_OVERVIEW_PROPERTY,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true})):null);
+ const population=access.priorities&&house&&tools?await settled(()=>measureActionPhase('overview_population',()=>getCurrentRequirementPopulation({runtime:house,tools,queue,today:pms?{...pms,sync:{...pms.sync,freshness:sourceCurrent?'LIVE':'STALE'}}:null,workDocument,...(!houseSurface?{requirements:Promise.all((['CLOUDBEDS','HOUSEKEEPING','MAINTENANCE','EVENT','GUEST'] as const).map(source=>listAllRequirements({propertyId:STAFF_OVERVIEW_PROPERTY,source,activeOnly:true}))).then(rows=>rows.flat())}:{})}))):null;
+ const linkedRequirements=population?.retainedRequirements??(queue&&(access.turnover||access.map)?await settled(()=>measureActionPhase('overview_linked_fallback',()=>listRequirementsBySourceRefs({propertyId:STAFF_OVERVIEW_PROPERTY,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true}))):null);
  if(queue){const governance=linkedRequirements?incompleteTurnoverGovernance(queue,linkedRequirements):degradedTurnoverGovernance(queue,new Error('Requirement source unavailable'));if(governance.issues.length)queue.turnoverGovernance=governance;}
  // Only clearly operational sources; no financial/System/Standard commentary, evidence or titles.
  const requirements=population?.current.filter(r=>['CLOUDBEDS','HOUSEKEEPING','MAINTENANCE','EVENT','GUEST'].includes(r.source))??null;
@@ -159,8 +160,8 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const measurement=measureHouseControl(controls),failed=measurement.checks.filter(c=>c.level==='FAILED').length,watch=measurement.checks.filter(c=>c.level==='WATCH').length;
  const overall=summary?{...deriveOverviewHouseCondition({requirements:summary,controls:{failed,watch},requiredSources:[availablePms?availabilityCurrent?'CURRENT':'LAST_CONFIRMED':'UNAVAILABLE',queue&&workDocument?'CURRENT':'UNAVAILABLE']}),controls,tone:failed?'CRITICAL' as const:watch?'WATCH' as const:'CLEAR' as const,signalCount:activeExceptions.length+maintenance.length+preflight.filter(s=>s!=='READY').length+atRiskTurnovers+inspectionDue}:null;
  const {programming,coverage}=planning;
- const [canonical,staffOccupancy,yesterday,reputation,signalsModel,dob,staffSignals]=await Promise.all([canonicalRead,occupancyRead,previousRead,reputationRead,signalsRead,dobRead,staffSignalsRead]);
- await coreReads;if(coreError)throw coreError;
+ const [canonical,staffOccupancy,yesterday,reputation,signalsModel,dob,staffSignals]=await measureActionPhase('overview_supporting_join',()=>Promise.all([canonicalRead,occupancyRead,previousRead,reputationRead,signalsRead,dobRead,staffSignalsRead]));
+ await measureActionPhase('overview_core_join',()=>coreReads);if(coreError)throw coreError;
  const guestToday=retained?.data.property?.id===STAFF_OVERVIEW_PROPERTY&&retained.data.date===birthdayDate&&retained.sync.ageMs<=15*60_000?retained.data:null;
  const geography=canonical?.get('guest-nationalities-current-v6') as CanonicalResult<Nationalities>|undefined;
  let countries=null;

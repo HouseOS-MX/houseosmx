@@ -108,7 +108,8 @@
       "fix/d-staff-photo-upload-access-01": false,
       "fix/c-schedule-housekeeping-positions-20261109": false,
       "fix/d-staff-photo-change-01": false,
-      "fix/a-overview-read-delay-01": false
+      "fix/a-overview-read-delay-01": false,
+      "perf/b-overview-phase-timing-01": false
     }
   },
   "crons": [
