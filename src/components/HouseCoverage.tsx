@@ -38,21 +38,21 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
  };
  const scopeNote=!full?<p className="policy">Full House coverage is unavailable with your current schedule access. {data.scope==='DEPARTMENT'?'Your department’s':'Your'} published roster only; no unassigned conclusion is drawn outside this scope.</p>:null;
  const compose=({oversight,house,night,feedback}:{oversight:ReactNode;house:ReactNode;night:ReactNode;feedback:ReactNode})=><div className={styles.sections} data-house-coverage-layout>
-  {canStanding&&<Card title="Operational oversight" meta="standing responsibilities · not shift attendance"><div className={styles.standingGrid}>{oversight}</div></Card>}
-  <Card title="House coverage" meta={`published staffing · ${operatingDate}`}>
+  <Card title="House coverage" meta={<span className={styles.headerMeta}><span>{operatingDate}</span>{canOpenSchedule&&<a href="/tools/schedule">Open Schedule →</a>}</span>}>
+   {canStanding&&<div className={styles.group} data-coverage-group="oversight"><div className={styles.groupHeading}><h4>Operational oversight</h4><small>standing responsibilities · not shift attendance</small></div><div className={styles.standingGrid}>{oversight}</div></div>}
+   <div className={styles.group} data-coverage-group="house"><div className={styles.groupHeading}><h4>House team</h4></div>
    {scopeNote}{operatingDate!==clock.date&&<p className="policy">House operating date {operatingDate} differs from CDMX calendar date {clock.date}. Current shift status is not established for this dated roster.</p>}
    <div className={styles.coverageGrid}>
     <div className={`${styles.cell} ${styles.lead}`}><div className={styles.singleStanding}>{house}</div>{management.length>0&&<div className={styles.duty}><span>Published management coverage</span>{compact(management)}</div>}</div>
     {departments.map(fn=>{const shifts=data.shifts.filter(r=>r.function===fn);return <div className={styles.cell} key={fn}><span>{fn}</span>{fn==='Night'&&canStanding?<><div className={styles.singleStanding}>{night}</div>{shifts.length?<div className={styles.duty}><span>Published Night coverage</span>{compact(shifts)}</div>:<small>Schedule not set</small>}</>:compact(shifts)}</div>})}
    </div>
-   {feedback}
-   <div className={styles.footer}><span>{full?`${data.shifts.length} published assignment${data.shifts.length===1?'':'s'} for ${operatingDate}`:projection?`${data.shifts.length} visible published assignments · limited roster`:'Full roster unavailable'}</span>{canOpenSchedule&&<a href="/tools/schedule">Open Schedule →</a>}</div>{children}
-  </Card>
-  <Card title="Cleaning coverage" meta={`all defined positions · ${operatingDate}`}>
+   </div>
+   <div className={styles.group} data-coverage-group="cleaning"><div className={styles.groupHeading}><h4>Cleaning coverage</h4><small>all defined positions</small></div>
    {!full?<p className="policy">Full Cleaning coverage is unavailable with this roster scope. Only authorized recorded shifts are shown.</p>:!positions.length?<p className="policy">Cleaning position definitions are unavailable. Recorded published shifts remain below; no empty position is invented.</p>:null}
    {positions.length>0&&<div className={styles.cleaningGrid}>{positions.map(position=><div className={styles.cell} key={position.id} data-cleaning-position={position.id}><span>{position.name}</span>{cleaning.filter(r=>r.templateSlotId===position.id).map(row=><Shift key={row.id} row={row} date={operatingDate} photoSurface={photoSurface}/>)}{!cleaning.some(r=>r.templateSlotId===position.id)&&<small>No published shift for {operatingDate}</small>}</div>)}</div>}
    {additional.length>0&&<div className={styles.additional}><span>Additional published Cleaning coverage</span><div>{additional.map(row=><Shift key={row.id} row={row} date={operatingDate} photoSurface={photoSurface}/>)}</div></div>}
+   </div>{feedback}{children}
   </Card>
  </div>;
- return canStanding?<StandingResponsibilities surface={surface} render={compose}/>:compose({oversight:null,house:<small>Standing responsibility outside current access</small>,night:null,feedback:null});
+ return canStanding?<StandingResponsibilities showLinkControls={false} surface={surface} render={compose}/>:compose({oversight:null,house:<small>Standing responsibility outside current access</small>,night:null,feedback:null});
 }

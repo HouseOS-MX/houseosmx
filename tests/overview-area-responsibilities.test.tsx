@@ -3,6 +3,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import type {AccessProfile} from '@/config/access/permissions';
 import OverviewPage from '@/app/operations/overview/page';
+import {OverviewSectionState} from '@/components/OverviewOperationalSurface';
 import {overviewOperationalFixture} from './helpers/overview-operational-fixture';
 
 const mocks=vi.hoisted(()=>({profile:null as AccessProfile|null,assignments:[] as Array<Record<string,string>>}));
@@ -33,21 +34,21 @@ describe('Overview current area responsibilities',()=>{
   expect(section).toContain('07:00–14:00');expect(section).toContain('11:00–16:00');
   expect(section).toContain('17:00–23:00');
   expect(section).toContain('Next scheduled');expect(section).toContain('Not confirmed');
-  expect(section).toContain('3 published assignments for 2026-10-19');
+  expect(section).not.toMatch(/\d+ published assignments? for/);
   expect(section.split('<details')[0].match(/aria-label="Initials for (Avery Reed|Sam Rivera)"/g)).toHaveLength(2);
  });
  it('keeps every unassigned responsibility explicit without fabricating a person or avatar',()=>{
   mocks.assignments=[];
-  const {section,html}=coverage(),shiftStrip=section.split('Overall operational oversight')[0];
+  const {section,html}=coverage(),shiftStrip=section.split('data-coverage-group="house"')[1].split('data-coverage-group="cleaning"')[0];
   expect(shiftStrip.match(/No published assignment<\/small>/g)).toHaveLength(3);expect(shiftStrip).toContain('Schedule not set');expect(shiftStrip.match(/<span>Night<\/span>/g)).toHaveLength(1);expect(shiftStrip.match(/data-standing-responsibility="night"/g)).toHaveLength(1);expect(shiftStrip).not.toContain('<span>Night guard</span>');expect(shiftStrip).toContain('Not confirmed');
   const night=shiftStrip.match(/<div data-standing-responsibility="night">([\s\S]*?)<\/div>/)?.[1];expect(night).toBeDefined();expect(night).not.toContain('Link Person');expect(night).not.toContain('<select');
   expect(shiftStrip).not.toContain('aria-label="Initials for');
   for(const title of ['Responsible for house','Front Desk','Bar','Activities','Night'])expect(shiftStrip).toContain(title);
-  expect(shiftStrip).not.toContain('<span>Cleaning</span>');expect(html).toContain('<h3>Cleaning coverage</h3>');
-  expect(section).toContain('0 published assignments for 2026-10-19');
+  expect(shiftStrip).not.toContain('<span>Cleaning</span>');expect(html).toContain('Cleaning coverage</h4>');
+  expect(section).not.toMatch(/\d+ published assignments? for/);
  });
- it('removes Financial Reporting ownership while retaining the three unrelated responsibility cards',()=>{
-  const {html}=coverage();const section=[...html.matchAll(/<section\b[^>]*>[\s\S]*?<\/section>/g)].map(x=>x[0]).find(x=>x.includes('<h3>Operational oversight</h3>'))!;
+ it('removes Financial Reporting ownership while retaining the three unrelated oversight responsibilities',()=>{
+  const {html,section:card}=coverage(),section=card.split('data-coverage-group="oversight"')[1].split('data-coverage-group="house"')[0];
   for(const [title,name] of [['Overall operational oversight','Deanna'],['Front Desk responsibility','Michael'],['Bar responsibility','Jorge']]){
    const card=section.match(new RegExp(`<div[^>]*><span>${title}</span><b>([\\s\\S]*?)</b>`));
    expect(card).not.toBeNull();expect(card![1]).toContain(`>${name}</span>`);
@@ -61,7 +62,7 @@ describe('Overview current area responsibilities',()=>{
   const {html,section}=coverage();
   expect(section).toMatch(/Front Desk[\s\S]*Michael/);
   expect(section).toContain('href="/tools/schedule"');
-  expect(section).toContain('1 published assignment for 2026-10-19');
+  expect(section).not.toMatch(/\d+ published assignments? for/);
   expect(html).toContain('data-testid="automated-financial-pulses"');
  });
  it('retains existing House coverage visibility permissions without gating automated financial reporting on a human assignment',()=>{
@@ -74,3 +75,6 @@ describe('Overview current area responsibilities',()=>{
   expect(html).toContain('data-testid="automated-financial-pulses"');
  });
 });
+
+it('uses one compact coverage card with three ordered groups and no inline identity or verbose source footer',()=>{const {section}=coverage();expect(section.match(/data-coverage-group=/g)).toHaveLength(3);expect(section).not.toContain('Link Person');expect(section).not.toContain('<select');expect(section).not.toContain('Published canonical Schedule');expect(section).not.toMatch(/\d+ published assignments? for/);expect(section).toContain('Open Schedule');});
+it('hides only confirmed coverage metadata and retains original timestamps and non-current source warnings',()=>{const asOf='2026-10-19T17:30:00Z',source='Published canonical Schedule',section={state:'CURRENT' as const,asOf,source,data:null};expect(renderToStaticMarkup(<OverviewSectionState compact section={section}/>)).toBe('');expect(renderToStaticMarkup(<OverviewSectionState section={section}/>)).toContain(source);for(const state of ['LAST_CONFIRMED','INCOMPLETE','UNAVAILABLE','RESTRICTED'] as const){const html=renderToStaticMarkup(<OverviewSectionState compact section={{...section,state}}/>);expect(html).toContain('data-source-state="'+state+'"');expect(html).toContain(asOf);}expect(renderToStaticMarkup(<OverviewSectionState compact section={{...section,state:'UNAVAILABLE'}}/>)).toContain('Coverage unavailable');expect(renderToStaticMarkup(<OverviewSectionState compact section={undefined}/>)).toContain('Reading authorized operational sources');});

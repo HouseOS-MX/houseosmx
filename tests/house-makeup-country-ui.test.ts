@@ -63,7 +63,7 @@ describe("One operational country context",()=>{
   for(const value of ["Weekly Revenue Performance","Overall","Completed service days","3","BED","BAR","Canonical completed dates","Today live / provisional","MX$321","MX$123"])expect(text(weekly)).toContain(value);
   expect(text(map)).toContain("View Gaps");
   expect(text(map)).toContain(`${makeup.representedGuests} / ${makeup.totalGuests}`);
-  ['Operational oversight','House coverage','Cleaning coverage'].forEach((title,index)=>expect(text(sections[sections.indexOf(map)-3+index])).toContain(title));
+  ['Operational oversight','House coverage','Cleaning coverage'].forEach(title=>expect(text(sections[sections.indexOf(map)-1])).toContain(title));expect(sections[sections.indexOf(map)-1].findAllByProps({'data-coverage-group':'cleaning'})).toHaveLength(1);
   expect(text(sections[sections.indexOf(weekly)+1])).toContain("Bed Revenue Pulse");
  });
  it("retains the single map ahead of financial panels while weekly data is unavailable",async()=>{
