@@ -4,9 +4,10 @@ import {withCloudbedsRequestBudget} from './cloudbeds-request';
 import {LIVE_REFRESH_MS,type LiveSource} from './live-source-policy';
 import type {SupportingFailureSummary} from './supporting-refresh-outcome';
 import {emitDobSupportingDiagnostics} from './canonical-refresh-diagnostics';
+import type {OperationalReceipt} from './scheduled-operational-status';
 
 export const LIVE_CRITERIA_VERSION=2;
-export type RefreshPhase={name:string;ok:boolean;coverage?:'PARTIAL'|'PROVISIONAL';date?:string;failureDiagnostics?:SupportingFailureSummary};
+export type RefreshPhase={name:string;ok:boolean;coverage?:'PARTIAL'|'PROVISIONAL';date?:string;failureDiagnostics?:SupportingFailureSummary;receipt?:OperationalReceipt};
 export type RefreshAttempt={criteriaVersion?:number;sourceDate?:string;interval:number;startedAt:string;completedAt:string|null;status:'RUNNING'|'CONFIRMED'|'PARTIAL'|'FAILED';phases:RefreshPhase[]};
 type Cadence={attempts:RefreshAttempt[]};
 // Keep previous criteria markers intact; neither reinterpret nor migrate them.
@@ -24,7 +25,7 @@ export function liveCadenceReady(sources:Array<{attempts:RefreshAttempt[]}>,date
 /** Wall-clock slots prevent jitter from drifting the schedule. The independent
  * active lease is released after completion; a claimed failed slot cannot storm
  * providers, but it never consumes the following scheduled slot. */
-export async function runLiveRefreshInterval(property:string,source:LiveSource,run:()=>Promise<RefreshPhase[]>){
+export async function runLiveRefreshInterval(property:string,source:LiveSource,run:(publish:(phases:RefreshPhase[])=>Promise<void>)=>Promise<RefreshPhase[]>){
  const interval=Math.floor(Date.now()/LIVE_REFRESH_MS),nextAllowedAt=new Date((interval+1)*LIVE_REFRESH_MS).toISOString(),scope=scopeFor(property,source);
  let document=await getSharedDocument(scope),history=attempts(document?.state);
  const notDue=()=>({propertyId:property,source,status:'NOT_DUE' as const,nextAllowedAt,phases:[],previousStatus:history[0]?.status});
@@ -39,12 +40,21 @@ export async function runLiveRefreshInterval(property:string,source:LiveSource,r
   const attempt:RefreshAttempt={criteriaVersion:LIVE_CRITERIA_VERSION,interval,startedAt:new Date().toISOString(),completedAt:null,status:'RUNNING',phases:[]};
   const claimed=await saveSharedDocument(scope,{attempts:[attempt,...history].slice(0,2)},document?.revision??0,'SYSTEM · live refresh interval');
   if(!claimed.ok)return{propertyId:property,source,status:'RUNNING' as const,nextAllowedAt,phases:[]};
-  try{attempt.phases=await (source==='CLOUDBEDS'?withCloudbedsRequestBudget(run,{cooldownUntil:lease.cooldownUntil,rememberCooldown:until=>rememberSharedRefreshCooldown(lease,until)}):run());attempt.sourceDate=attempt.phases.find(p=>p.name==='saved-core-evidence'&&p.ok)?.date;attempt.status=attempt.phases.length>0&&attempt.phases.every(p=>p.ok)?'CONFIRMED':'FAILED';}
+  let receiptRevision=claimed.document.revision;
+  // Persist completed core phases in the SAME fenced interval receipt. Optional
+  // enrichment may continue, but readers need not wait for the whole job.
+  const publish=async(phases:RefreshPhase[])=>{
+   attempt.phases=structuredClone(phases);
+   const saved=await saveSharedDocument(scope,{attempts:[attempt,...history].slice(0,2)},receiptRevision,'SYSTEM · live refresh progress');
+   if(!saved.ok)throw Error('Live refresh progress conflicted.');receiptRevision=saved.document.revision;
+  };
+  const execute=()=>run(publish);
+  try{attempt.phases=await (source==='CLOUDBEDS'?withCloudbedsRequestBudget(execute,{cooldownUntil:lease.cooldownUntil,rememberCooldown:until=>rememberSharedRefreshCooldown(lease,until)}):execute());attempt.sourceDate=attempt.phases.find(p=>p.name==='saved-core-evidence'&&p.ok)?.date;attempt.status=attempt.phases.length>0&&attempt.phases.every(p=>p.ok)?'CONFIRMED':'FAILED';}
   catch{attempt.status='FAILED';}
   attempt.completedAt=new Date().toISOString();
   const dob=attempt.phases.find(p=>p.name==='dob-birthday');
   if(source==='CLOUDBEDS'&&dob?.failureDiagnostics)emitDobSupportingDiagnostics(attempt.interval,attempt.startedAt,dob.ok,dob.failureDiagnostics);
-  const saved=await saveSharedDocument(scope,{attempts:[attempt,...history].slice(0,2)},claimed.document.revision,'SYSTEM · live refresh completion');
+  const saved=await saveSharedDocument(scope,{attempts:[attempt,...history].slice(0,2)},receiptRevision,'SYSTEM · live refresh completion');
   if(!saved.ok)throw new Error('Live refresh completion conflicted.');
   return{propertyId:property,source,status:attempt.status,nextAllowedAt,phases:attempt.phases};
  }finally{await releaseSharedRefreshLease(lease);}

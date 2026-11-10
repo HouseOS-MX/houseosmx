@@ -1,6 +1,6 @@
 import {beforeEach,describe,it,expect,vi} from "vitest";
 import type {Requirement} from "@/domain/requirement";
-const f=vi.hoisted(()=>({rows:new Map<string,Requirement>(),events:[] as unknown[],reads:0,failAt:0,writes:0,house:{} as Record<string,unknown>,revision:1,cloudError:null as Error|null,tools:{} as Record<string,unknown>}));
+const f=vi.hoisted(()=>({rows:new Map<string,Requirement>(),events:[] as unknown[],reads:0,failAt:0,writes:0,house:{} as Record<string,unknown>,revision:1,cloudError:null as Error|null,tools:{} as Record<string,unknown>,receipt:null as Record<string,unknown>|null}));
 vi.mock("@/server/house-store",()=>({sessionUser:async()=>({id:"synthetic-owner"}),getSharedDocument:async(scope:string)=>({revision:f.revision,state:scope==="house"?f.house:f.tools}),saveSharedDocument:async(scope:string,state:Record<string,unknown>,revision:number)=>{if(revision!==f.revision)return{ok:false};if(scope==="house")f.house=state;f.revision++;return{ok:true,document:{state,revision:f.revision}};}}));
 vi.mock("@/server/binding-store",()=>({getRequirementById:async(id:string)=>[...f.rows.values()].find(row=>row.id===id)||null,getRequirementByKey:async(key:string)=>{f.reads++;return f.rows.get(key)},listAllRequirements:async()=>[...f.rows.values()],upsertRequirement:async(row:Requirement)=>{f.writes++;if(f.writes===f.failAt)throw new Error("Synthetic temporary persistence failure");f.rows.set(row.key,structuredClone(row));return row;},appendOperationalEvent:async(row:unknown)=>{f.events.push(row);}}));
 vi.mock("@/server/cloudbeds-operations",()=>({getCloudbedsOperationsQueue:async()=>{if(f.cloudError)throw f.cloudError;return {date:"2026-09-07",turnover:[],arrivalReadiness:[]};}}));
@@ -162,12 +162,16 @@ vi.mock("@/server/operating-mode",()=>({readOperatingMode:async()=>({state:{mode
 vi.mock("@/server/requirement-lifecycle-reconciler",()=>({reconcileRequirementLifecycleControls:async()=>({controls:{}})}));
 vi.mock("@/server/access-control",()=>({userHasPermissionResolved:async()=>true,resolvedAccessProfileForUser:async()=>({id:"synthetic",label:"Synthetic Front Desk",mode:"USER",permissions:["FRONT_DESK_VIEW"],properties:["8335835769864192"]})}));
 import {POST as automate} from "@/app/api/front-desk/automation/route";
+import {runFrontDeskAutomation} from '@/server/front-desk-automation';
+vi.mock('@/server/scheduled-operational-status',()=>({readScheduledOperationalReceipt:async()=>f.receipt}));
+beforeEach(()=>{f.receipt=null});
+const produce=async()=>{const value=await runFrontDeskAutomation();f.receipt={state:'CURRENT',confirmedAt:'2026-09-07T20:00:00Z',value};return value};
 import {GET as controlQueue} from "@/app/api/control/queue/route";
-describe("real readiness orchestration through HTTP with synthetic stores",()=>{
+describe("real readiness producer followed by saved HTTP retrieval with synthetic stores",()=>{
  it.each([1,2])("completes automation and reads canonical queue with %s quarantined source(s)",async(count)=>{
   for(let i=0;i<count;i++)sources()[i].deadline="Today";
   if(count===1)sources()[1].deadline="2026-09-08T18:00:00Z";
-  const response=await automate(),body=await response.json();
+  await produce();const response=await automate(),body=await response.json();
   expect(response.status,JSON.stringify(body)).toBe(200);expect(body).toMatchObject({ok:true,readiness:"INCOMPLETE",activeRequirements:2});
   expect(body.issues).toHaveLength(count);expect(body.message).toContain(String(sources()[0].id));
   expect(f.rows.size).toBe(2);expect([...f.rows.values()][0].deadline).toBeUndefined();
@@ -180,13 +184,13 @@ describe("real readiness orchestration through HTTP with synthetic stores",()=>{
  });
  it("does not downgrade missing creation timestamps in either consumer",async()=>{
   sources()[0].id="SYNTHETIC-NO-INSTANT";sources()[0].createdAt="01:30 PM";sources()[0].deadline="Today";
-  const response=await automate();expect(response.status).toBe(200);expect(await response.json()).toMatchObject({ok:true,readiness:"INCOMPLETE",issues:[{code:"UNRESOLVED_CREATION_TIMESTAMP",rawCreation:"01:30 PM",sourceRef:"SYNTHETIC-NO-INSTANT"}]});
+  await produce();const response=await automate();expect(response.status).toBe(200);expect(await response.json()).toMatchObject({ok:true,readiness:"INCOMPLETE",issues:[{code:"UNRESOLVED_CREATION_TIMESTAMP",rawCreation:"01:30 PM",sourceRef:"SYNTHETIC-NO-INSTANT"}]});
   expect((await controlQueue()).status).toBe(200);expect(f.rows.size).toBe(1);
  });
  it("retains storage failure and recovers safely on retry",async()=>{
   sources()[0].deadline="Today";f.failAt=2;
-  expect((await automate()).status).toBe(503);expect(f.rows.size).toBe(1);
-  f.failAt=0;const response=await automate();expect(response.status).toBe(200);
+  await expect(produce()).rejects.toThrow('Synthetic temporary persistence failure');expect((await automate()).status).toBe(503);expect(f.rows.size).toBe(1);
+  f.failAt=0;await produce();const response=await automate();expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ok:true,readiness:"INCOMPLETE"});expect(f.rows.size).toBe(2);
  });
 });

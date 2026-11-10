@@ -1,4 +1,5 @@
-import {syncBirthdayActivationIfActive} from "@/server/birthday-activation-three-s";
+import {readScheduledOperationalReceipt} from '@/server/scheduled-operational-status';
+import type {refreshScheduledGuestControls} from '@/server/scheduled-guest-controls';
 import {isDrinkCounterCountryRequest} from "@/config/access/drink-counter";
 import {canonicalBirthdayProjection,readOverviewRetainedGuests} from "@/server/overview-retained-guests";
 import {cookies} from "next/headers";
@@ -8,11 +9,9 @@ import {getCanonicalCloudbedsGuests,getCanonicalCloudbedsNationalities,getCanoni
 import {dobGuestKey} from "@/server/cloudbeds-dob";
 import {DOB_REFRESH_MS,getCloudbedsDobSnapshot} from "@/server/cloudbeds-dob-snapshot";
 import {getBirthdayPartyContexts,getCloudbedsTravelPartySummary} from "@/server/cloudbeds-travel-party";
-import {calculateGuestDataCoverage,syncGuestDataCompletenessControl} from "@/server/guest-data-completeness-control";
+import {calculateGuestDataCoverage} from "@/server/guest-data-completeness-control";
 import {previewGuestFixturesAllowed} from "@/server/preview-guest-fixtures";
 import {cloudbedsFailureResponse} from "@/server/cloudbeds-request";
-import {syncDobThreeSIfActivated} from "@/server/dob-three-s";
-import {syncNationalityThreeSIfActivated} from "@/server/nationality-three-s";
 import {readCurrentDobCoverage} from '@/server/cloudbeds-dob-coverage';
 
 export const runtime="nodejs";
@@ -47,27 +46,31 @@ export async function GET(request:Request){
    const guestDataCoverage=calculateGuestDataCoverage({guests:result.data.guests,nationalities:result.data.nationalities,expectedGuests:result.data.guests.length,dobSourceAvailable:true,serviceDate:result.data.date});
    return Response.json({...publicData,birthdayPlanning:{},travelParty:null,dobDiagnostics:null,dobRosterDiagnostics:{source:"synthetic-preview",rows:result.data.guests.length,expectedGuests:result.data.guests.length,shortfall:0},birthdayDobDiagnostics:null,guestDataCoverage,guestDataControl:null,sync:result.sync},{headers:{"cache-control":"no-store"}});
   }
-  const [nationality,today,travelParty]=await Promise.all([
+  // Travel attribution is independent of DOB membership and governance. Start it
+  // alongside the canonical sources, without holding DOB work behind it.
+  const travelPartyRead=getCloudbedsTravelPartySummary().catch(()=>null);
+  const [nationality,today]=await Promise.all([
    getCanonicalCloudbedsNationalities().catch(()=>null),
    getCanonicalCloudbedsToday().catch(()=>null),
-   getCloudbedsTravelPartySummary().catch(()=>null),
   ]);
 
   const nationalities=nationality?.data.nationalities??result.data.nationalities;
   const expectedGuests=today?.data.counts.inHouseGuests??nationalities.totalGuests??result.data.guests.length;
   const dobSnapshot=await getCloudbedsDobSnapshot({date:result.data.date,horizonEnd:result.data.birthdayHorizonEnd,fallbackGuests:result.data.guests,expectedGuests});
+  // The snapshot can refresh DOB truth: coverage must still be read afterward.
   const dobProjection=await readCurrentDobCoverage(result.data.date);
+  const birthdayProjection=canonicalBirthdayProjection(dobSnapshot,today);
+  const upcomingBirthdays=birthdayProjection.upcomingBirthdays;
+  // Optional context and saved governance receipts are independent reads.
+  const birthdayPlanningRead=getBirthdayPartyContexts(upcomingBirthdays).catch(()=>({}));
   const guestDataCoverage=calculateGuestDataCoverage({guests:dobProjection.guests,nationalities,nationalityTruth:nationality?.data.nationalityTruth,residenceCountries:nationality?.data.residenceCountries,expectedGuests:dobProjection.coverage.expectedGuests,serviceDate:result.data.date,dobCoverage:dobProjection.coverage});
-  const guestDataControl=today&&nationality?await syncGuestDataCompletenessControl({date:today.data.date,coverage:guestDataCoverage}).catch(()=>null):null;
-  const [dobThreeS,nationalityThreeS]=await Promise.all([syncDobThreeSIfActivated(dobSnapshot,dobProjection),syncNationalityThreeSIfActivated()]);
+  const receipt=await readScheduledOperationalReceipt('GUEST_CONTROLS',result.data.date);
+  const {guestDataControl=null,dobThreeS=null,nationalityThreeS=null}=receipt?.value as Awaited<ReturnType<typeof refreshScheduledGuestControls>>|undefined??{};
 
   const dobByGuest=new Map([...dobSnapshot.birthdays.guests,...dobSnapshot.roster.guests].map(guest=>[dobGuestKey(guest),guest] as const));
   const guests=result.data.guests.map(guest=>{const enriched=dobByGuest.get(dobGuestKey(guest));return enriched?{...guest,birthDate:enriched.birthDate}:guest});
-  const birthdayProjection=canonicalBirthdayProjection(dobSnapshot,today);
-  const upcomingBirthdays=birthdayProjection.upcomingBirthdays;
-  await syncBirthdayActivationIfActive();
   const birthdays=upcomingBirthdays.filter(guest=>guest.birthdayToday);
-  const birthdayPlanning=await getBirthdayPartyContexts(upcomingBirthdays).catch(()=>({}));
+  const [travelParty,birthdayPlanning]=await Promise.all([travelPartyRead,birthdayPlanningRead]);
 
   return Response.json({
    ...publicData,
@@ -82,6 +85,7 @@ export async function GET(request:Request){
    birthdayDobDiagnostics:dobSnapshot.birthdays.diagnostics,
    guestDataCoverage,
    guestDataControl,
+   governanceSource:{state:receipt?.state??'UNAVAILABLE',confirmedAt:receipt?.confirmedAt??null},
    dobThreeS:dobThreeS?{standardId:"std-frontdesk-dob-capture",standardVersion:1,trigger:"CLOUDBEDS_GUEST_DOB_CAPTURE",evaluation:dobThreeS.evaluation,requirementId:dobThreeS.requirementId}:null,
    nationalityThreeS:nationalityThreeS?{standardId:"std-frontdesk-nationality-capture",standardVersion:1,trigger:"CLOUDBEDS_GUEST_NATIONALITY_CAPTURE",evaluation:nationalityThreeS.evaluation,requirementId:nationalityThreeS.requirementId}:null,
    sync:result.sync,

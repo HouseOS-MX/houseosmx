@@ -12,27 +12,40 @@ import {getCloudbedsCapacitySnapshot} from './cloudbeds-capacity';
 import {liveCalendarDate,readLiveCoreReadiness} from './live-core-readiness';
 import {sourceAge,LIVE_REFRESH_MS} from './live-source-policy';
 import {sanitizeSupportingFailures,supportingFailureFromError,unknownSupportingFailure} from './supporting-refresh-outcome';
+import {runFrontDeskAutomation} from './front-desk-automation';
+import {getCapacityControlView} from './capacity-control';
+import {refreshScheduledGuestControls} from './scheduled-guest-controls';
 
 export const LIVE_PROPERTY=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 type Phase=RefreshPhase;
-async function cloudbedsRefresh(){
+async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>){
  const phases:Phase[]=[];
  const today=await getCanonicalCloudbedsToday(true);phases.push({name:'pms-today',ok:today.sync.freshness==='LIVE'});
  if(today.sync.freshness!=='LIVE')return phases;
  // Queue backing is established once from this same saved PMS population/date.
  const queue=await getCloudbedsOperationsQueue();
  const turnover=await refreshTurnoverSource(queue);phases.push({name:'turnover-backing',ok:!turnover.turnoverGovernance});
- const guests=await getCanonicalCloudbedsGuests(true);phases.push({name:'guests',ok:guests.sync.freshness==='LIVE'});
+ // Reconciliation belongs to this existing shared interval, not each browser.
+ try{const value=await runFrontDeskAutomation();phases.push({name:'front-desk-controls',ok:value.ok===true,...(value.ok?{receipt:{schemaVersion:1,kind:'FRONT_DESK',date:today.data.date,confirmedAt:new Date().toISOString(),value:{...value,sourceAsOf:today.sync.syncedAt}}}: {})});}
+ catch{phases.push({name:'front-desk-controls',ok:false});}
+ await publish(phases);
+ let guests:Awaited<ReturnType<typeof getCanonicalCloudbedsGuests>>;
+ try{guests=await getCanonicalCloudbedsGuests(true)}catch{phases.push({name:'guests',ok:false});return phases;}
+ phases.push({name:'guests',ok:guests.sync.freshness==='LIVE'});
  if(guests.sync.freshness!=='LIVE')return phases;
  if(guests.data.date!==today.data.date){phases.push({name:'source-date-alignment',ok:false});return phases;}
  const extras=await Promise.allSettled([
-  getCanonicalCloudbedsNationalities().then(value=>value.sync.freshness==='LIVE'),getCloudbedsTravelPartySummary().then(()=>true),getCloudbedsCapacitySnapshot({force:true}).then(value=>value.freshness==='LIVE'),
+  getCanonicalCloudbedsNationalities().then(value=>value.sync.freshness==='LIVE'),getCloudbedsTravelPartySummary().then(()=>true),getCloudbedsCapacitySnapshot({force:true}).then(async value=>{await getCapacityControlView();return value.freshness==='LIVE'}),
   getCloudbedsDobSnapshot({date:guests.data.date,horizonEnd:guests.data.birthdayHorizonEnd,fallbackGuests:guests.data.guests,expectedGuests:today.data.counts.inHouseGuests,membership:today.data},false,{requireRefreshOutcome:true}).then(async dob=>{await getBirthdayPartyContexts(dob.birthdays.upcomingBirthdays);return dob;}),
  ]);
  for(let i=0;i<3;i++){const extra=extras[i];phases.push({name:['nationalities','travel-party','capacity'][i],ok:extra.status==='fulfilled'&&extra.value===true});}
  const dob=extras[3],dobReady=dob.status==='fulfilled'&&dob.value.refreshSucceeded===true&&dob.value.status!=='FAILED'&&dob.value.date===guests.data.date&&dob.value.horizonEnd===guests.data.birthdayHorizonEnd&&sourceAge(dob.value.lastAttemptAt)<DOB_REFRESH_MS;
  const failureDiagnostics=dob.status==='fulfilled'?dob.value.refreshFailureDiagnostics:supportingFailureFromError(dob.reason);
  phases.push({name:'dob-birthday',ok:dobReady,...(dobReady&&dob.status==='fulfilled'&&dob.value.status==='PARTIAL'?{coverage:'PARTIAL' as const}:{}),...(failureDiagnostics?{failureDiagnostics:sanitizeSupportingFailures(failureDiagnostics)}:!dobReady?{failureDiagnostics:unknownSupportingFailure('FRESH')}:{})});
+ if(dob.status==='fulfilled'){
+  try{const value=await refreshScheduledGuestControls(dob.value);phases.push({name:'guest-controls',ok:true,receipt:{schemaVersion:1,kind:'GUEST_CONTROLS',date:today.data.date,confirmedAt:new Date().toISOString(),value}});}
+  catch{phases.push({name:'guest-controls',ok:false});}
+ }
  return phases;
 }
 async function parrotRefresh(){
@@ -45,8 +58,8 @@ async function parrotRefresh(){
 }
 export async function refreshLiveSource(propertyId:string,source:LiveSource,run?:()=>Promise<Phase[]>){
  if(propertyId!==LIVE_PROPERTY)throw new Error('Unsupported live-source property.');
- return runLiveRefreshInterval(propertyId,source,async()=>{
-  const phases=await withLiveSourceRefresh(propertyId,source,run??(source==='CLOUDBEDS'?cloudbedsRefresh:parrotRefresh));
+ return runLiveRefreshInterval(propertyId,source,async publish=>{
+  const phases=await withLiveSourceRefresh(propertyId,source,run??(source==='CLOUDBEDS'?()=>cloudbedsRefresh(publish):parrotRefresh));
   const core=await readLiveCoreReadiness(source);
   return[...phases,{name:'saved-core-evidence',ok:core.savedEvidenceReady,date:core.date}];
  });

@@ -87,7 +87,10 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const categoryAllowed=access.picture&&(!houseSurface||overviewFinancialAccess(profile).finance),categoryDate=birthdayDate,categoryYesterday=new Date(Date.parse(categoryDate+'T12:00:00Z')-86400000).toISOString().slice(0,10);
  const domains=[...(access.countries?['guest-nationalities-current-v6']:[]),...(houseSurface&&categoryAllowed?[`accommodation-report-v2-${categoryDate}-${categoryDate}`,`accommodation-report-v2-${categoryYesterday}-${categoryYesterday}`]:[])];
  // Independent saved sources start together. Dated reads wait only for their actual date dependency.
- const houseRead=settled(()=>houseSurface?getSharedDocument('house'):readStaffOverviewDocument('house'));
+ // Both surfaces consume only these operational fields. The saved projection
+ // checks the exact operating day without loading historical/financial payloads
+ // or starting rollover/reconciliation from an Overview read.
+ const houseRead=settled(()=>readStaffOverviewDocument('house'));
  const toolsRead=settled(()=>readStaffOverviewDocument('tools'));
  const canonicalRead=domains.length?settled(()=>readCanonicalDataMany<Nationalities|AccommodationPerformance>(domains,STAFF_OVERVIEW_PROPERTY)):Promise.resolve(new Map());
  const retainedRead=options.canonicalToday!==undefined?Promise.resolve(options.canonicalToday):access.pms?settled(()=>getCanonicalCloudbedsToday()):Promise.resolve(null);
