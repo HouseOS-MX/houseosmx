@@ -1,0 +1,38 @@
+import React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {writeFileSync,readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import SchedulePage from '@/app/tools/schedule/page';
+import {saveResponsibilityDefinition} from '@/domain/schedule-responsibility-definitions';
+import {assignResponsibility,changeResponsibilityTimes,ensureOperatingWeek} from '@/domain/schedule-responsibilities';
+import type {ToolsState} from '@/domain/tools';
+
+const m=vi.hoisted(()=>({state:null as ToolsState|null,permissions:'ALL' as 'ALL'|string[],times:vi.fn(),update:vi.fn()}));
+vi.mock('@/components/ToolsNav',()=>({ToolsNav:()=>null}));
+vi.mock('@/components/Primitives',()=>({PageHeader:()=>null}));
+vi.mock('@/components/StaffIdentity',()=>({StaffIdentity:({name}:{name:string})=><span>{name}</span>}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{permissions:m.permissions,properties:['8335835769864192']},user:{displayName:'Synthetic Manager'}})}));
+vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:m.state,sync:{revision:1,status:'SYNCED'},changeResponsibilityTimes:m.times,updateScheduleAssignment:m.update})}));
+const week='2026-11-09',names=['Estefanía','Lupita','Patty','Justin','Joselyn'];
+const plan:(string|null)[][]=[['08-16','10-14',null,'11-19','09-17','08-16','10-18'],['09-17','09-17','09-17','10-14',null,'09-17','09-17'],['10-14',null,'08-16','08-16','08-16','08-16','08-16'],[null,'10-18','11-19','10-18','10-18','10-18','10-14'],['11-19','11-19','10-14',null,'11-19','11-19','11-19']];
+function fixture(){let s:ToolsState={scheduleStatus:'DRAFT',schedulePublications:{},scheduleAssignments:[],people:names.map((name,i)=>({id:'SYN-'+i,name,phone:'',active:true,primaryFunction:'Cleaning',functions:['Cleaning']})),calendarEvents:[],eventPlans:[],marketingItems:[],checklists:[],standards:[],trainingPrograms:[],trainingProgress:[],messageTemplates:[],maintenanceTickets:[],exportHistory:[]};s=ensureOperatingWeek(s,week);
+ for(let i=0;i<5;i++)s=saveResponsibilityDefinition(s,{department:'Cleaning',name:'Housekeeping '+(i+1),start:'',end:'',dailyHours:true,weekdays:[0,1,2,3,4,5,6],oneDay:false,effectiveFrom:week,active:true},()=>`RSP-HK-${i}`);
+ for(let i=0;i<5;i++)for(let day=0;day<7;day++){const value=plan[i][day];if(!value)continue;const date=`2026-11-${9+day<10?'0':''}${9+day}`,[start,end]=value.split('-').map(v=>v+':00');s=changeResponsibilityTimes(s,week,`RSP-HK-${i}`,date,start,end);s=assignResponsibility(s,week,`RSP-HK-${i}`,date,'SYN-'+i,()=>`SYN-${i}-${day}`);if(value==='10-14')s={...s,scheduleAssignments:s.scheduleAssignments.map(r=>r.id===`SYN-${i}-${day}`?{...r,notes:'Apoyo'}:r)};}
+ return JSON.parse(JSON.stringify(s)) as ToolsState;
+}
+let view:ReactTestRenderer;
+const text=(n:any):string=>typeof n==='string'?n:(n?.children??[]).map(text).join('');
+const button=(label:string)=>view.root.findAllByType('button').find(n=>text(n)===label)!;
+beforeEach(async()=>{vi.useFakeTimers();vi.setSystemTime('2026-11-09T18:00:00Z');vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('fetch',vi.fn(async()=>Response.json({events:[],revision:1})));m.state=fixture();m.permissions='ALL';m.times.mockReset().mockResolvedValue(undefined);m.update.mockReset().mockResolvedValue(undefined);await act(async()=>{view=create(<SchedulePage/>)});await act(async()=>button('Housekeeping').props.onClick());});
+afterEach(async()=>{await act(async()=>view.unmount());vi.useRealTimers();vi.unstubAllGlobals();});
+it('actual Schedule caller renders exactly five reusable columns, all names, 30 assignments, five Apoyo labels and five blank rest days after reload',async()=>{
+ const columns=view.root.findAllByProps({className:'responsibility-headings'})[0].findAllByType('th');expect(columns).toHaveLength(5);expect(view.root.findAllByProps({className:'responsibility-person'})).toHaveLength(30);expect(text(view.root).match(/Apoyo/g)).toHaveLength(5);for(const name of names)expect(text(view.root)).toContain(name);
+ expect(view.root.findAllByType('button').filter(n=>text(n)==='Set daily hours · Not scheduled')).toHaveLength(5);
+ await act(async()=>{view.unmount();m.state=JSON.parse(JSON.stringify(m.state));view=create(<SchedulePage/>)});await act(async()=>button('Housekeeping').props.onClick());expect(view.root.findAllByProps({className:'responsibility-person'})).toHaveLength(30);
+ if(process.env.C_SCHEDULE_EVIDENCE_DIR){const out=process.env.C_SCHEDULE_EVIDENCE_DIR,convert=(n:any):any=>n===null?null:typeof n==='string'?n:React.createElement(n.type,Object.fromEntries(Object.entries(n.props).filter(([k])=>!k.startsWith('on'))),...(n.children??[]).map(convert));const css=readFileSync(resolve('src/app/schedule-tools.css'),'utf8');writeFileSync(resolve(out,'five-column-preview.html'),'<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:14px Arial;background:#f3f0e7;color:#20241f;margin:16px}button,input,select{font:inherit}'+css+'</style><body><h1>ISOLATED PREVIEW — NOT SAVED TO PRODUCTION</h1><p>November 9–15, 2026 · five reusable positions · 30 shifts · 220 hours · 5 Apoyo · 5 rest days</p>'+renderToStaticMarkup(convert(view.toJSON()))+'</body></html>');writeFileSync(resolve(out,'synthetic-saved-readback.json'),JSON.stringify(m.state,null,2));}
+});
+it('future week keeps the same five columns, no assignments or inherited hours, and requires explicit dated hours before assignment',async()=>{await act(async()=>button('Next →').props.onClick());expect(view.root.findAllByProps({className:'responsibility-headings'})[0].findAllByType('th')).toHaveLength(5);expect(view.root.findAllByProps({className:'responsibility-person'})).toHaveLength(0);expect(view.root.findAllByType('button').filter(n=>text(n)==='Set daily hours · Not scheduled')).toHaveLength(35);expect(view.root.findAllByType('button').some(n=>String(n.props['aria-label']??'').startsWith('Assign Housekeeping'))).toBe(false);});
+it('daily-hours editor uses an explicit Save and does not save or repeat hours merely by opening it',async()=>{await act(async()=>view.root.findByProps({'aria-label':'Adjust Housekeeping 1 2026-11-11 times'}).props.onClick());expect(button('Save daily hours')).toBeDefined();expect(text(view.root)).toContain('Blank days remain unscheduled');expect(m.times).not.toHaveBeenCalled();});
+it('shift-only access cannot manage the permanent setup',async()=>{m.permissions=['SCHEDULE_VIEW_ALL','SHIFT_EDIT','SHIFT_ASSIGN','SHIFT_CREATE'];await act(async()=>view.update(<SchedulePage/>));expect(view.root.findAllByType('button').some(n=>text(n)==='Edit responsibilities')).toBe(false);});
