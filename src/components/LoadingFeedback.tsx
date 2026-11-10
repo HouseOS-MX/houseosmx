@@ -14,8 +14,8 @@ type FeedbackSource=OverviewSourceResult<unknown>&{loading?:boolean;refresh?:()=
 /** Adds feedback to the existing read; retry never creates another reader or polling loop. */
 export function SourceFeedback({source,label}:{source:FeedbackSource;label:string}){
  const confirmation=source.lastConfirmedAt?<> Last confirmed <time dateTime={source.lastConfirmedAt}>{source.lastConfirmedAt}</time>.</>:null;
- if(source.latestAttempt==='FAILED')return <div className={styles.feedback} role="alert"><strong>{source.value?`${label} refresh unavailable`:`${label} unavailable`}</strong><span>{source.value?'Showing previously confirmed information.':'No confirmed information could be loaded.'}{confirmation} {source.error}</span>{source.refresh&&<button type="button" className="btn" disabled={source.loading} onClick={source.refresh}>{source.loading?'Retrying…':'Retry'}</button>}</div>;
- if(source.loading&&source.value)return <p className={styles.refreshing} role="status">Refreshing {label.toLowerCase()} · keeping the displayed information.{confirmation}</p>;
+ if(source.latestAttempt==='FAILED')return <div className={styles.feedback} role="alert"><strong>{source.value?`${label} refresh unavailable`:`${label} unavailable`}</strong><span>{source.value?(source.lastConfirmedValue===null?'Showing available saved sections; the complete read was not confirmed.':'Showing previously confirmed information.'):'No confirmed information could be loaded.'}{confirmation} {source.error}</span>{source.refresh&&<button type="button" className="btn" disabled={source.loading} onClick={source.refresh}>{source.loading?'Retrying…':'Retry'}</button>}</div>;
+ if(source.loading&&source.value)return <p className={styles.refreshing} role="status">{source.lastConfirmedValue===null?`Loading remaining ${label.toLowerCase()} sections · available saved information stays visible.`:`Refreshing ${label.toLowerCase()} · keeping the displayed information.`}{confirmation}</p>;
  return null;
 }
 export function SourceBoundary({source,label,children,className='',available=false}:{source:FeedbackSource;label:string;children:ReactNode;className?:string;available?:boolean}){
