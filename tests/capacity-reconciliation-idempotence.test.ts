@@ -2,6 +2,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import type {Requirement} from '@/domain/requirement';
 import type {CloudbedsCapacitySnapshot} from '@/server/cloudbeds-capacity';
 import {apapachoCapacityChecklist,apapachoCapacityStandard} from '@/config/properties/apapacho-capacity-standard';
+import {withLiveSourceRefresh} from '@/server/live-source-policy';
 const f=vi.hoisted(()=>({ledger:undefined as unknown,revision:0,requirements:new Map<string,Requirement>(),writes:0,events:[] as unknown[],documentWrites:0,conflicts:0,snapshot:null as unknown as CloudbedsCapacitySnapshot}));
 // Persist JSON with a different object-key order, as a JSONB round trip may do.
 const persisted=<T,>(value:T):T=>JSON.parse(JSON.stringify(value,(_key,item)=>item&&typeof item==='object'&&!Array.isArray(item)?Object.fromEntries(Object.entries(item).sort(([a],[b])=>b.localeCompare(a))):item));
@@ -9,9 +10,10 @@ vi.mock('@/server/house-store',()=>({
  getSharedDocument:async(scope:string)=>scope==='tools'?{revision:1,state:{standards:[apapachoCapacityStandard],checklists:[apapachoCapacityChecklist]}}:f.ledger?{revision:f.revision,state:persisted(f.ledger)}:null,
  saveSharedDocument:async(_scope:string,state:unknown,revision:number)=>{if(f.conflicts-->0)return{ok:false};expect(revision).toBe(f.revision);f.documentWrites++;f.ledger=persisted(state);return{ok:true,document:{revision:++f.revision,state:persisted(state)}};},
 }));
-vi.mock('@/server/binding-store',()=>({getRequirementByKey:async(key:string)=>f.requirements.has(key)?persisted(f.requirements.get(key)!):null,upsertRequirement:async(row:Requirement)=>{f.writes++;f.requirements.set(row.key,persisted(row));return persisted(row);},appendOperationalEvent:async(row:unknown)=>{f.events.push(row);}}));
+vi.mock('@/server/binding-store',()=>({listRequirementsBySourceRefs:async()=>[...f.requirements.values()].map(persisted),getRequirementByKey:async(key:string)=>f.requirements.has(key)?persisted(f.requirements.get(key)!):null,upsertRequirement:async(row:Requirement)=>{f.writes++;f.requirements.set(row.key,persisted(row));return persisted(row);},appendOperationalEvent:async(row:unknown)=>{f.events.push(row);}}));
 vi.mock('@/server/cloudbeds-capacity',()=>({getCloudbedsCapacitySnapshot:async()=>persisted(f.snapshot)}));
 import {getCapacityControlView} from '@/server/capacity-control';
+const reconcile=()=>withLiveSourceRefresh('8335835769864192','CLOUDBEDS',()=>getCapacityControlView());
 beforeEach(()=>{
  vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-06T20:00:00Z'));
  f.ledger=undefined;f.revision=0;f.requirements.clear();f.writes=0;f.events=[];f.documentWrites=0;f.conflicts=0;
@@ -20,29 +22,38 @@ beforeEach(()=>{
 afterEach(()=>vi.useRealTimers());
 describe('capacity reconciliation does not manufacture database work',()=>{
  it('preserves the canonical row, ledger revision and audit history across unchanged reads with reordered JSONB keys',async()=>{
-  const first=await getCapacityControlView();const before=JSON.stringify(persisted(f.ledger));const row=[...f.requirements.values()][0];
+  const first=await reconcile();const before=JSON.stringify(persisted(f.ledger));const row=[...f.requirements.values()][0];
   Object.assign(row,{assignedPersonId:'synthetic-person',evidenceIds:['retained-proof'],relatedRequirementIds:['retained-link']});
   vi.advanceTimersByTime(60_000);const second=await getCapacityControlView();
   expect(f.writes).toBe(1);expect(f.documentWrites).toBe(1);expect(f.events).toHaveLength(1);
   expect(second.controls[0].requirement?.id).toBe(first.controls[0].requirement?.id);expect(second.controls[0].requirement).toEqual(row);expect([...f.requirements.values()][0]).toEqual(row);expect(JSON.stringify(persisted(f.ledger))).toBe(before);
  });
  it('still persists changed capacity/demand and audits a changed Requirement',async()=>{
-  await getCapacityControlView();vi.advanceTimersByTime(60_000);Object.assign(f.snapshot.signals[0],{demandUnits:4,excessUnits:2});
-  const result=await getCapacityControlView();expect(result.controls[0].record.requiredResolutionUnits).toBe(2);expect(f.writes).toBe(2);expect(f.documentWrites).toBe(2);expect(f.events).toHaveLength(2);
+  await reconcile();vi.advanceTimersByTime(60_000);Object.assign(f.snapshot.signals[0],{demandUnits:4,excessUnits:2});
+  const result=await reconcile();expect(result.controls[0].record.requiredResolutionUnits).toBe(2);expect(f.writes).toBe(2);expect(f.documentWrites).toBe(2);expect(f.events).toHaveLength(2);
  });
  it('retains resolution, evidence, attribution and history when the source clears, without inventing verification',async()=>{
-  const first=await getCapacityControlView();const original=first.controls[0].record;
-  vi.advanceTimersByTime(60_000);f.snapshot.signals=[];const cleared=await getCapacityControlView();
+  const first=await reconcile();const original=first.controls[0].record;
+  vi.advanceTimersByTime(60_000);f.snapshot.signals=[];const cleared=await reconcile();
   expect(cleared.controls[0].record).toMatchObject({id:original.id,cycle:original.cycle,status:'OPEN',sourceActive:false,firstSignal:original.firstSignal,resolutionItems:original.resolutionItems});
   expect(cleared.controls[0].requirement?.status).toBe('OPEN');expect(f.writes).toBe(1);expect(f.documentWrites).toBe(2);
  });
  it('does not rewrite a retained snapshot or confirmed verification after a JSONB round trip',async()=>{
-  const first=await getCapacityControlView();const ledger=f.ledger as {records:Array<Record<string,unknown>>};
+  const first=await reconcile();const ledger=f.ledger as {records:Array<Record<string,unknown>>};
   Object.assign(ledger.records[0],{status:'VERIFIED',verifiedAt:'2026-11-06T20:01:00Z',verifiedBy:'Synthetic verifier',verifiedById:'synthetic-verifier',sourceActive:false});
   f.snapshot={...f.snapshot,freshness:'STALE',signals:[]};await getCapacityControlView();const writes=f.writes,events=f.events.length;
   vi.advanceTimersByTime(60_000);const view=await getCapacityControlView();expect(view.history[0].id).toBe(first.controls[0].record.id);expect(f.writes).toBe(writes);expect(f.events).toHaveLength(events);
  });
  it('fails visibly after revision conflicts without creating a Requirement or audit receipt',async()=>{
-  f.conflicts=5;await expect(getCapacityControlView()).rejects.toThrow('changed concurrently');expect(f.writes).toBe(0);expect(f.events).toHaveLength(0);
+  f.conflicts=5;await expect(reconcile()).rejects.toThrow('changed concurrently');expect(f.writes).toBe(0);expect(f.events).toHaveLength(0);
+ });
+ it('15 ordinary readers never initialize, reconcile or fabricate missing controls',async()=>{
+  const replies=await Promise.allSettled(Array.from({length:15},()=>getCapacityControlView()));
+  expect(replies.every(r=>r.status==='rejected')).toBe(true);expect(f.writes).toBe(0);expect(f.documentWrites).toBe(0);expect(f.events).toEqual([]);
+ });
+ it('15 readers retain canonical controls, timestamps, evidence and revision without writes',async()=>{
+  await reconcile();const before=JSON.stringify(persisted(f.ledger)),writes=f.writes,documents=f.documentWrites,events=f.events.length;
+  const replies=await Promise.all(Array.from({length:15},()=>getCapacityControlView()));
+  expect(replies.every(r=>r.controls[0].record.id===replies[0].controls[0].record.id)).toBe(true);expect(JSON.stringify(persisted(f.ledger))).toBe(before);expect(f.writes).toBe(writes);expect(f.documentWrites).toBe(documents);expect(f.events).toHaveLength(events);
  });
 });

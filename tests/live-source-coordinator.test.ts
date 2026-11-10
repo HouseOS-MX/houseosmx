@@ -1,5 +1,8 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-const f=vi.hoisted(()=>({reads:0,writes:0,docs:new Map<string,any>(),denyCompletion:false,bridge:vi.fn(),pms:vi.fn(),guests:vi.fn(),nationality:vi.fn(),queue:vi.fn(),turnover:vi.fn(),dob:vi.fn(),party:vi.fn(),birthday:vi.fn(),capacity:vi.fn(),items:vi.fn(),sales:vi.fn(),drinks:vi.fn(),inventory:vi.fn(),week:vi.fn()}));
+vi.mock('@/server/front-desk-automation',()=>({runFrontDeskAutomation:f.frontDesk}));
+vi.mock('@/server/capacity-control',()=>({getCapacityControlView:f.capacityControl}));
+vi.mock('@/server/scheduled-guest-controls',()=>({refreshScheduledGuestControls:f.guestControls}));
+const f=vi.hoisted(()=>({reads:0,writes:0,docs:new Map<string,any>(),denyCompletion:false,frontDesk:vi.fn(),capacityControl:vi.fn(),guestControls:vi.fn(),bridge:vi.fn(),pms:vi.fn(),guests:vi.fn(),nationality:vi.fn(),queue:vi.fn(),turnover:vi.fn(),dob:vi.fn(),party:vi.fn(),birthday:vi.fn(),capacity:vi.fn(),items:vi.fn(),sales:vi.fn(),drinks:vi.fn(),inventory:vi.fn(),week:vi.fn()}));
 vi.mock('@/server/house-store',()=>({getSharedDocument:async(scope:string)=>{f.reads++;return structuredClone(f.docs.get(scope)??null);},saveSharedDocument:async(scope:string,state:unknown,revision:number)=>{f.writes++;if(f.denyCompletion&&(state as any)?.attempts?.[0]?.status==='CONFIRMED')return{ok:false};if((f.docs.get(scope)?.revision??0)!==revision)return{ok:false,current:f.docs.get(scope)};const document={scope,state:structuredClone(state),revision:revision+1};f.docs.set(scope,document);return{ok:true,document}}}));
 vi.mock('@/server/backend-revision-bus',()=>({privateRevisionReadiness:f.bridge}));
 vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsToday:f.pms,getCanonicalCloudbedsGuests:f.guests,getCanonicalCloudbedsNationalities:f.nationality}));
@@ -18,6 +21,7 @@ import {refreshLiveSource,LIVE_PROPERTY} from '@/server/live-source-refresh';
 import {liveSourceRefreshAllowed} from '@/server/live-source-policy';
 import {GET} from '@/app/api/system/live-source-refresh/route';
 import {liveRefreshStatus} from '@/server/live-refresh-cadence';
+import {readScheduledOperationalReceipt} from '@/server/scheduled-operational-status';
 import {liveCadenceReady} from '@/server/live-refresh-cadence';
 import {isAllowedSharedScope} from '@/server/shared-state-policy';
 import {writeFileSync} from 'node:fs';
@@ -26,8 +30,23 @@ import {normalizeParrotSnapshot} from '@/server/parrot';
 import {normalizeParrotDrinkGame} from '@/server/parrot-drink-game';
 const emptyParrot=()=>({date:new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),asOf:new Date().toISOString(),orders:[],items:[],truncated:false,rateLimitRemaining:null});
 beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-04T05:59:00Z'));f.docs.clear();f.reads=0;f.writes=0;f.denyCompletion=false;vi.clearAllMocks();f.bridge.mockResolvedValue(true);
+f.frontDesk.mockResolvedValue({ok:true,readiness:'INCOMPLETE',issues:[],message:'Synthetic current controls'});f.capacityControl.mockResolvedValue({ok:true});f.guestControls.mockResolvedValue({guestDataControl:null,dobThreeS:null,nationalityThreeS:null});
 f.pms.mockImplementation(async()=>({sync:{freshness:'LIVE',ageMs:0},data:{date:emptyParrot().date,counts:{inHouseGuests:1}}}));f.guests.mockImplementation(async()=>({sync:{freshness:'LIVE',ageMs:0},data:{date:emptyParrot().date,birthdayHorizonEnd:'2026-11-06',guests:[]}}));f.queue.mockResolvedValue({date:'2026-11-03'});f.turnover.mockResolvedValue({});f.party.mockResolvedValue({});f.birthday.mockResolvedValue({});f.nationality.mockResolvedValue({sync:{freshness:'LIVE'}});f.capacity.mockResolvedValue({freshness:'LIVE'});f.dob.mockImplementation(async(input:any)=>({status:'COMPLETE',refreshSucceeded:true,date:input.date,horizonEnd:input.horizonEnd,lastAttemptAt:new Date().toISOString(),birthdays:{upcomingBirthdays:[]}}));f.items.mockImplementation(async()=>normalizeParrotSoldItems(emptyParrot()));f.sales.mockImplementation(async()=>normalizeParrotSnapshot(emptyParrot()));f.drinks.mockImplementation(async()=>normalizeParrotDrinkGame(emptyParrot()));f.inventory.mockResolvedValue({freshness:'LIVE'});f.week.mockImplementation(async()=>({freshness:'LIVE',refreshSucceeded:true,asOf:new Date().toISOString(),days:[{date:emptyParrot().date,status:'LIVE'}]}));});
 afterEach(()=>{vi.useRealTimers();vi.unstubAllEnvs()});
+it('publishes core confirmation before optional guests finish, while 15 readers and duplicate jobs do not rerun reconciliation',async()=>{
+ const complete=f.guests.getMockImplementation()!;let release!:(v:unknown)=>void;
+ f.guests.mockImplementationOnce(()=>new Promise(r=>{release=r}));const job=refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS');
+ for(let i=0;i<100;i++)await Promise.resolve();
+ const receipts=await Promise.all(Array.from({length:15},()=>readScheduledOperationalReceipt('FRONT_DESK','2026-11-03')));
+ expect(receipts.every(r=>r?.state==='CURRENT'&&r.value.readiness==='INCOMPLETE')).toBe(true);
+ expect((await liveRefreshStatus(LIVE_PROPERTY,'CLOUDBEDS')).attempts[0].status).toBe('RUNNING');
+ await Promise.all(Array.from({length:15},()=>refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS')));expect(f.frontDesk).toHaveBeenCalledOnce();
+ release(await complete());await job;expect(f.frontDesk).toHaveBeenCalledOnce();expect(f.capacityControl).toHaveBeenCalledOnce();expect(f.guestControls).toHaveBeenCalledOnce();
+});
+it('keeps a confirmed Front Desk phase usable when optional Guest Intelligence fails',async()=>{
+ f.guests.mockRejectedValueOnce(new Error('Synthetic optional failure'));const result=await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS');
+ expect(result.status).toBe('FAILED');expect((await readScheduledOperationalReceipt('FRONT_DESK','2026-11-03'))?.state).toBe('CURRENT');expect(f.frontDesk).toHaveBeenCalledOnce();
+});
 it('coalesces repeated jobs separately by property/source and releases capability after completion',async()=>{
  const run=vi.fn(async()=>{expect(liveSourceRefreshAllowed('CLOUDBEDS')).toBe(true);return[{name:'synthetic',ok:true}]});
  const results=await Promise.all(Array.from({length:12},()=>refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS',run)));expect(run).toHaveBeenCalledOnce();expect(results.filter(r=>r.status==='NOT_DUE'||r.status==='RUNNING')).toHaveLength(11);expect(liveSourceRefreshAllowed('CLOUDBEDS')).toBe(false);

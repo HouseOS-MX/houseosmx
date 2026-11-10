@@ -5,10 +5,11 @@ import {capacityResolutionCoverage,validateCapacityResolution,type CapacityResol
 import {requirementKey,type Requirement,type RequirementPolicySnapshot} from "@/domain/requirement";
 import {isExecutablePublishedStandard} from "@/domain/standard-execution";
 import type {StandardTemplateDefinition,ToolsState} from "@/domain/tools";
-import {appendOperationalEvent,getRequirementByKey,upsertRequirement} from "@/server/binding-store";
+import {appendOperationalEvent,getRequirementByKey,upsertRequirement,listRequirementsBySourceRefs} from "@/server/binding-store";
 import {getCloudbedsCapacitySnapshot,type CloudbedsCapacitySnapshot} from "@/server/cloudbeds-capacity";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {requirementJson} from "@/server/requirement-json";
+import {liveSourceRefreshAllowed} from './live-source-policy';
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const LEDGER_SCOPE="capacity-control-ledger-v1";
@@ -47,7 +48,7 @@ async function ensureRequirement(record:CapacityControlRecord,standard:StandardT
 async function saveReconciled(snapshot:CloudbedsCapacitySnapshot){
  const standard=await capacityStandard(),liveSource=snapshot.freshness==="LIVE",confirmed=liveSource?snapshot.signals.filter(signal=>signal.state==="CONFIRMED_OVERBOOKING"):[];
  for(let attempt=0;attempt<5;attempt++){
-  const doc=await getSharedDocument(LEDGER_SCOPE),ledger=normalizeLedger(doc?.state),records=ledger.records.map(row=>({...row,reservationUniverse:row.reservationUniverse.map(item=>({...item})),resolutionItems:row.resolutionItems.map(item=>({...item}))})),at=new Date().toISOString();let changed=false;
+  const doc=await getSharedDocument(LEDGER_SCOPE),ledger=normalizeLedger(doc?.state),records=ledger.records.map(row=>({...row,reservationUniverse:row.reservationUniverse.map(item=>({...item})),resolutionItems:row.resolutionItems.map(item=>({...item}))})),at=new Date().toISOString();let changed=!doc&&liveSource;
   if(liveSource){
    const activeIds=new Set(confirmed.map(signal=>signal.id));
    for(const signal of confirmed){let latest=latestRecord(records,signal.id);if(!latest||latest.status==="VERIFIED"){const cycle=(latest?.cycle||0)+1,created=newControl(signal,cycle,at);records.push(created);latest=created;changed=true;}else{const index=records.findIndex(row=>row.id===latest!.id),required=Math.max(latest.requiredResolutionUnits,signal.excessUnits),universe=mergeUniverse(latest.reservationUniverse,signal),covered=capacityResolutionCoverage(latest.resolutionItems),status=latest.status==="WAITING_VERIFICATION"&&covered<required?"OPEN":latest.status;const next={...latest,latestSignal:signal,requiredResolutionUnits:required,reservationUniverse:universe,sourceActive:true,sourceClearedAt:undefined,status};if(requirementJson(next)!==requirementJson(latest)){records[index]={...next,updatedAt:at};changed=true;}}
@@ -60,7 +61,16 @@ async function saveReconciled(snapshot:CloudbedsCapacitySnapshot){
  throw new Error("Capacity control state changed concurrently and could not be reconciled.");
 }
 
-export async function getCapacityControlView(options:{force?:boolean}={}){const snapshot=await getCloudbedsCapacitySnapshot(options),result=await saveReconciled(snapshot),activeControls=result.ledger.records.filter(record=>record.status!=="VERIFIED"),controls=activeControls.map(record=>({record,requirement:result.requirements.get(record.id)||null}));return{ok:true,snapshot,controls,signals:snapshot.signals.filter(signal=>signal.state==="CAPACITY_RISK"),history:result.ledger.records.filter(record=>record.status==="VERIFIED").slice(-50).reverse()};}
+async function readSavedCapacityControls(snapshot:CloudbedsCapacitySnapshot){
+ const document=await getSharedDocument(LEDGER_SCOPE);
+ if(!document||object(document.state)?.version!==1||!Array.isArray(object(document.state)?.records))throw Error('Saved capacity controls are unavailable; the scheduled refresh must establish them.');
+ const ledger=normalizeLedger(document.state),active=ledger.records.filter(r=>r.status!=='VERIFIED'),rows:Requirement[]=[];
+ for(let offset=0;offset<active.length;offset+=80)rows.push(...await listRequirementsBySourceRefs({propertyId:PROPERTY_ID,source:'CLOUDBEDS',sourceRefs:active.slice(offset,offset+80).map(r=>r.requirementSourceRef)}));
+ const requirements=new Map<string,Requirement>();for(const record of active){const row=rows.find(r=>r.sourceRef===record.requirementSourceRef);if(!row)throw Error('Capacity Requirement linkage is pending the shared scheduled refresh.');requirements.set(record.id,row);}
+ if(snapshot.signals.some(s=>s.state==='CONFIRMED_OVERBOOKING'&&!active.some(r=>r.signalId===s.id&&r.sourceActive)))throw Error('Current capacity control backing is pending the shared scheduled refresh.');
+ return{ledger,requirements};
+}
+export async function getCapacityControlView(options:{force?:boolean}={}){const snapshot=await getCloudbedsCapacitySnapshot(options),result=await(liveSourceRefreshAllowed('CLOUDBEDS',PROPERTY_ID)?saveReconciled(snapshot):readSavedCapacityControls(snapshot)),activeControls=result.ledger.records.filter(record=>record.status!=="VERIFIED"),controls=activeControls.map(record=>({record,requirement:result.requirements.get(record.id)||null}));return{ok:true,snapshot,controls,signals:snapshot.signals.filter(signal=>signal.state==="CAPACITY_RISK"),history:result.ledger.records.filter(record=>record.status==="VERIFIED").slice(-50).reverse()};}
 
 async function mutateControl(controlIdValue:string,actor:{id:string;name:string},mutator:(record:CapacityControlRecord)=>CapacityControlRecord,eventType:string,eventPayload:(record:CapacityControlRecord)=>Record<string,unknown>){
  const standard=await capacityStandard();for(let attempt=0;attempt<5;attempt++){const doc=await getSharedDocument(LEDGER_SCOPE),ledger=normalizeLedger(doc?.state),index=ledger.records.findIndex(row=>row.id===controlIdValue);if(index<0)throw new Error("Capacity control is unavailable. Refresh before acting.");const previous=ledger.records[index],next=mutator(previous),records=[...ledger.records];records[index]=next;const saved=await saveSharedDocument(LEDGER_SCOPE,{version:1,records},doc?.revision||0,actor.name);if(!saved.ok)continue;const requirement=await ensureRequirement(next,standard);await appendOperationalEvent({propertyId:PROPERTY_ID,eventType,source:"HOUSE_OS",sourceRef:next.signalId,entityType:"HOUSE",entityId:`capacity:${next.latestSignal.date}`,requirementId:requirement.id,actor:actor.name,correlationId:next.requirementSourceRef,payload:{controlId:next.id,cycle:next.cycle,...eventPayload(next)}});return{record:next,requirement};}throw new Error("Capacity control changed on another device. Refresh and try again.");}

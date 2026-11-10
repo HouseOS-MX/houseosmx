@@ -10,7 +10,7 @@ export function OperatingDayRolloverBridge(){
       const target=operatingDateFor();if(!active||inFlight||target===lastConfirmed)return;
       inFlight=true;
       try{
-        const response=await fetch("/api/system/operating-day",{method:"POST",cache:"no-store"});
+        const response=await fetch("/api/system/operating-day",{cache:"no-store"});
         const body=await response.json().catch(()=>null) as {briefPublished?:boolean}|null;
         if(response.ok&&body?.briefPublished===true&&active)lastConfirmed=target;
       }catch{}finally{inFlight=false;}

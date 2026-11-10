@@ -1,7 +1,7 @@
 import {beforeEach,afterEach,describe,expect,it,vi} from 'vitest';
 import {rolePermissions,type AccessProfile,type Permission} from '@/config/access/permissions';
 import {expandPermissionCompatibility} from '@/config/access/permission-compat';
-const m=vi.hoisted(()=>({user:null as any,profile:null as AccessProfile|null,session:vi.fn(),read:vi.fn(),save:vi.fn(),today:vi.fn(),operations:vi.fn(),invalidate:vi.fn(),threeS:vi.fn(),plan:vi.fn(),yesterday:vi.fn(),nationalities:vi.fn(),automate:vi.fn(),revenue:vi.fn(),parrot:vi.fn(),finance:vi.fn(),guests:vi.fn(),command:vi.fn(),health:vi.fn(),fetch:vi.fn(),tools:{} as any,house:{} as any,users:[] as any[]}));
+const m=vi.hoisted(()=>({user:null as any,profile:null as AccessProfile|null,session:vi.fn(),read:vi.fn(),save:vi.fn(),today:vi.fn(),operations:vi.fn(),invalidate:vi.fn(),threeS:vi.fn(),plan:vi.fn(),yesterday:vi.fn(),nationalities:vi.fn(),automate:vi.fn(),automationStatus:vi.fn(),revenue:vi.fn(),parrot:vi.fn(),finance:vi.fn(),guests:vi.fn(),command:vi.fn(),health:vi.fn(),fetch:vi.fn(),tools:{} as any,house:{} as any,users:[] as any[]}));
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic-session'})})}));
 vi.mock('@/server/house-store',()=>({sessionUser:m.session,getSharedDocument:m.read,getSharedDocumentMetadata:vi.fn(),saveSharedDocument:m.save,listAllUsers:async()=>m.users,storageHealth:m.health}));
 vi.mock('@/server/access-control',()=>({resolvedAccessProfileForUser:async()=>m.profile,permissionDenied:()=>Response.json({error:'Denied'},{status:403})}));
@@ -14,6 +14,7 @@ vi.mock('@/server/turnover-three-s',()=>({syncTurnoverThreeSIfActivated:m.threeS
 vi.mock('@/server/cloudbeds-turnover-plan',()=>({getCloudbedsTurnoverPlan:m.plan}));
 vi.mock('@/server/cloudbeds-overview',()=>({getCloudbedsHistoricalHouseSummary:m.yesterday,mexicoCityYesterday:()=> '2026-10-08'}));
 vi.mock('@/server/front-desk-automation',()=>({runFrontDeskAutomation:m.automate}));
+vi.mock('@/server/scheduled-operational-status',()=>({readScheduledOperationalReceipt:m.automationStatus}));
 vi.mock('@/server/revenue-strategy',()=>({getRevenueStrategyReadModel:m.revenue}));
 vi.mock('@/server/parrot',()=>({getParrotHealth:m.parrot}));
 vi.mock('@/server/event-command',()=>({getEventCommand:m.command}));
@@ -49,15 +50,15 @@ beforeEach(()=>{
  m.save.mockImplementation(async(scope:string,state:any)=>{m.house=state;return{ok:true,document:{scope,revision:2,state}};});
  m.today.mockResolvedValue({data:{ok:true,counts:{inHouse:1}},sync:{}});m.operations.mockResolvedValue({ok:true,date:'2026-10-09',turnover:[],arrivalReadiness:[]});m.plan.mockResolvedValue({ok:true});m.yesterday.mockResolvedValue({ok:true});m.nationalities.mockResolvedValue({data:{date:'2026-10-09',nationalities:[]},sync:{}});m.automate.mockResolvedValue({ok:true});m.revenue.mockResolvedValue({ok:true,upgradeOpportunities:[{reservationID:'private'}]});m.parrot.mockResolvedValue({stores:[{name:'Test'}]});m.health.mockResolvedValue({ok:true,managed:false,mode:'sqlite',latencyMs:1});m.fetch.mockResolvedValue(Response.json({data:[{propertyID:property,propertyName:'Synthetic'}]}));
  m.guests.mockResolvedValue({sync:{syncedAt:new Date().toISOString(),freshness:'LIVE'},data:{guests:[{status:'in_house',reservationID:'stay',guestName:'Guest',balance:120,currency:'MXN',checkOut:'2026-10-10'}]}});m.finance.mockResolvedValue({sync:{syncedAt:new Date().toISOString(),freshness:'LIVE'},data:{financial:{currency:'MXN',collected:50000},revenueReporting:{forecastToday:{roomRevenue:60000}},accounting:{status:'LIVE'}}});
- m.command.mockResolvedValue({event:m.tools.calendarEvents[0],people:m.tools.people,plan:null});
+ m.command.mockResolvedValue({event:m.tools.calendarEvents[0],people:m.tools.people,plan:null});m.automationStatus.mockResolvedValue({state:'CURRENT',confirmedAt:'2026-10-09T12:00:00Z',value:{ok:true}});
 });
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();});
-const endpoints=[['today',()=>today(new Request('https://isolated.invalid/api/integrations/cloudbeds/today')),m.today,['FRONT_DESK_VIEW']],['operations',()=>operations(),m.operations,['HOUSEKEEPING_VIEW']],['turnover',()=>turnover(),m.plan,['HOUSE_OVERVIEW_VIEW']],['yesterday',()=>yesterday(request),m.yesterday,['HOUSE_OVERVIEW_VIEW']],['nationalities',()=>nationalities(),m.nationalities,['REPORT_GUEST_VIEW']],['automation',()=>automate(),m.automate,['FRONT_DESK_VIEW']],['revenue',()=>revenue(),m.revenue,['OPERATING_REVENUE_VIEW']],['Parrot health',()=>parrot(),m.parrot,['INTEGRATION_HEALTH_VIEW']],['Cloudbeds health',()=>cloudbeds(),m.fetch,['INTEGRATION_HEALTH_VIEW']],['guest balances',()=>balances(),m.guests,['GUEST_BALANCE_VIEW']]] as const;
+const endpoints=[['today',()=>today(new Request('https://isolated.invalid/api/integrations/cloudbeds/today')),m.today,['FRONT_DESK_VIEW']],['operations',()=>operations(),m.operations,['HOUSEKEEPING_VIEW']],['turnover',()=>turnover(),m.plan,['HOUSE_OVERVIEW_VIEW']],['yesterday',()=>yesterday(request),m.yesterday,['HOUSE_OVERVIEW_VIEW']],['nationalities',()=>nationalities(),m.nationalities,['REPORT_GUEST_VIEW']],['automation',()=>automate(),m.automationStatus,['FRONT_DESK_VIEW']],['revenue',()=>revenue(),m.revenue,['OPERATING_REVENUE_VIEW']],['Parrot health',()=>parrot(),m.parrot,['INTEGRATION_HEALTH_VIEW']],['Cloudbeds health',()=>cloudbeds(),m.fetch,['INTEGRATION_HEALTH_VIEW']],['guest balances',()=>balances(),m.guests,['GUEST_BALANCE_VIEW']]] as const;
 describe.each(endpoints)('C2A %s server boundary',(_name,run,provider,permissions)=>{
  it('rejects unauthenticated before any source or reconciliation',async()=>{m.user=null;expect((await run()).status).toBe(401);expect(provider).not.toHaveBeenCalled();expect(m.invalidate).not.toHaveBeenCalled();expect(m.threeS).not.toHaveBeenCalled();});
  it('rejects unrelated authenticated role before downstream work',async()=>{allow(rolePermissions.Volunteer);expect((await run()).status).toBe(403);expect(provider).not.toHaveBeenCalled();expect(m.invalidate).not.toHaveBeenCalled();expect(m.threeS).not.toHaveBeenCalled();});
  it('rejects wrong property before downstream work',async()=>{allow([...permissions],['OTHER']);expect((await run()).status).toBe(403);expect(provider).not.toHaveBeenCalled();expect(m.invalidate).not.toHaveBeenCalled();expect(m.threeS).not.toHaveBeenCalled();});
- it('preserves the explicit legitimate authority',async()=>{allow([...permissions]);expect((await run()).status).toBe(200);expect(provider).toHaveBeenCalledOnce();});
+ it('preserves the explicit legitimate authority',async()=>{allow([...permissions]);expect((await run()).status).toBe(200);expect(provider).toHaveBeenCalledOnce();if(_name==='automation')expect(m.automate).not.toHaveBeenCalled();});
  it('returns unavailable rather than empty or zero source truth',async()=>{allow([...permissions]);provider.mockRejectedValueOnce(new Error('private provider failure'));const response=await run();expect(response.status).toBe(503);expect(await response.text()).not.toContain('private provider failure');});
 });
 describe('C2A guest service and Money are independent',()=>{
