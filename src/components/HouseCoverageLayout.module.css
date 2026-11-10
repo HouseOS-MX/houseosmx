@@ -5,15 +5,17 @@
 .standingGrid>div>span,.standingGrid>div>small,.standingGrid>div>div{grid-column:1/-1}
 .standingGrid b{font-size:13px;min-width:0}.standingGrid button{justify-self:end}
 .standingGrid>div>span,.cell>span,.singleStanding>div>span,.duty>span,.additional>span{display:block;font:8px/1.4 var(--mono);text-transform:uppercase;color:var(--muted);letter-spacing:.04em}
-.coverageGrid,.cleaningGrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:9px}
+.coverageGrid,.cleaningGrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:9px}
 .cleaningGrid{grid-template-columns:repeat(5,minmax(0,1fr))}
 .lead{background:var(--dark2);color:var(--white)}
 .lead .singleStanding>div>span,.lead .singleStanding small,.lead .duty>span,.lead .shift small{color:var(--color-on-dark-secondary)}
 .lead b{color:var(--white)}
 .cell>span{margin-bottom:9px}.cell>b{display:block;font-size:15px;margin:4px 0 7px}
-.shift{display:grid;gap:3px;margin-top:9px;font-size:12px;line-height:1.35;min-width:0}
+.shift{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;margin-top:7px;font-size:12px;line-height:1.35;min-width:0}
 .shift:first-of-type{margin-top:0}.shift small,.cell>small,.singleStanding small,.duty>small{display:block;font:8px/1.5 var(--mono);color:var(--muted);overflow-wrap:anywhere}
-.shift small{padding-left:42px}.shift strong{font-weight:700}
+.shift small{max-width:112px;text-align:right}.shift strong{font-weight:700}.more{margin-top:7px}
+.sections :global([role="img"][aria-label]){box-sizing:border-box;flex:0 0 34px;width:34px;min-width:34px;max-width:34px;height:34px;min-height:34px;max-height:34px}
+.sections :global([role="img"][aria-label] img){display:block;width:34px;height:34px;object-fit:cover}
 .singleStanding>div{display:grid;gap:6px;min-width:0}.singleStanding b{font-size:14px}.singleStanding button{justify-self:start}
 .singleStanding :global(select){max-width:100%}.singleStanding :global(label){overflow-wrap:anywhere}
 .duty{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}.duty>span{margin-bottom:6px}

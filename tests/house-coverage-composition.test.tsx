@@ -1,7 +1,7 @@
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
-import {coverageSchedule,coverageShiftStatus} from '@/domain/house-coverage';
+import {compactCoverageShifts,coverageSchedule,coverageShiftStatus} from '@/domain/house-coverage';
 import type {ScheduleAssignment,ToolsState} from '@/domain/tools';
 import type {StaffCoverage} from '@/domain/staff-overview';
 const auth=vi.hoisted(()=>({profile:{id:'fixture',label:'Owner',mode:'USER',permissions:'ALL',properties:['8335835769864192']} as any,verification:'AUTHENTICATED'}));
@@ -18,12 +18,48 @@ beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-10T12:00:0
 afterEach(()=>vi.useRealTimers());
 const view=(data:StaffCoverage={scope:'PROPERTY',scheduleStatus:'PUBLISHED',...coverageSchedule(state(),date)})=>renderToStaticMarkup(<HouseCoverage projection={data} operatingDate={date} assignments={[]} scheduleStatus="PUBLISHED"/>);
 describe('three-row canonical coverage composition',()=>{
+ it('keeps all current people and tied next starts visible, with later and ended shifts still in native Details',()=>{
+  vi.setSystemTime(new Date('2026-11-10T14:00:00Z'));
+  const shifts=[['ended','05:00','07:00'],['current','07:00','14:00'],['next-a','11:00','16:00'],['next-b','11:00','15:00'],['later','16:00','21:00']].map(([id,start,end])=>({id,person:id,personId:id,function:'Front Desk',position:'FD',date,start,end,active:false}));
+  const data:StaffCoverage={scope:'PROPERTY',scheduleStatus:'PUBLISHED',shifts,weekShifts:shifts,cleaningPositions:positions.map(({id,name})=>({id,name}))},before=structuredClone(data),html=view(data),compact=html.split('<details')[0],details=html.slice(html.indexOf('<details'));
+  for(const name of ['current','next-a','next-b'])expect(compact).toContain(`data-coverage-shift="${name}"`);
+  for(const name of ['ended','later']){expect(compact).not.toContain(`data-coverage-shift="${name}"`);expect(details).toContain(`data-coverage-shift="${name}"`);}
+  expect(compact).toContain('2 other dated shifts in Details');expect(compact).not.toContain('<span>Cleaning</span>');expect(html.match(/data-cleaning-position=/g)).toHaveLength(5);expect(data).toEqual(before);
+ });
+ it('distinguishes ended coverage from an unassigned department without losing the ended person',()=>{
+  vi.setSystemTime(new Date('2026-11-10T18:00:00Z'));
+  const ended={id:'ended',personId:'ended',person:'Finished host',function:'Activities',position:'Host',date,start:'07:00',end:'10:00',active:false};
+  const html=view({scope:'PROPERTY',shifts:[ended],weekShifts:[ended]}),compact=html.split('<details')[0];
+  expect(compact).toContain('Published shifts ended · see Details');expect(compact).not.toContain('Finished host');expect(html).toContain('Finished host');expect(html).toContain('Ended');
+ });
  it('keeps one black House responsible tile with standing identity, separate from a real published Management shift',()=>{const data:StaffCoverage={scope:'PROPERTY',scheduleStatus:'PUBLISHED',...coverageSchedule(state(),date)};data.shifts.push({id:'actual-manager-shift',personId:'actual-manager',person:'Scheduled manager',function:'Management',position:'Manager on Duty',date,start:'07:00',end:'14:00',active:true});const html=view(data);expect(html.split(`class="${styles.cell} ${styles.lead}"`)).toHaveLength(2);expect(html.match(/Responsible for house/g)).toHaveLength(1);expect(html).toContain('Tanya');expect(html).toContain('Standing responsibility');expect(html).toContain('Published management coverage');expect(html).toContain('Scheduled manager');expect(data.shifts.filter(row=>row.person==='Tanya')).toHaveLength(0);});
  it('keeps five stable position IDs and every dated published shift; does not mutate the source or create a schedule',()=>{const input=state(),before=structuredClone(input),data=coverageSchedule(input,date);expect(data.cleaningPositions).toEqual(positions.map(({id,name})=>({id,name})));expect(data.shifts.map(r=>r.id)).toEqual(['one','two','night']);expect(data.shifts.find(r=>r.id==='two')?.support).toBe(true);expect(data.shifts.find(r=>r.id==='night')).toMatchObject({date:'2026-11-09',endDate:date});expect(data.weekShifts.map(r=>r.id)).toContain('later');expect(data.weekShifts.map(r=>r.id)).not.toContain('draft');expect(data.weekShifts.map(r=>r.id)).not.toContain('other-week');expect(input).toEqual(before);});
- it('puts oversight first, House second and all five Cleaning positions third, without repeating a full Cleaning roster in the House row',()=>{const html=view();expect(html.indexOf('<h3>Operational oversight')).toBeLessThan(html.indexOf('<h3>House coverage'));expect(html.indexOf('<h3>House coverage')).toBeLessThan(html.indexOf('<h3>Cleaning coverage'));expect(html.match(/data-cleaning-position=/g)).toHaveLength(5);const house=html.slice(html.indexOf('<h3>House coverage'),html.indexOf('<details'));expect(house).toContain('Tanya');expect(house).not.toContain('Second cleaner');expect(house).toContain('Standing responsibility');const cleaning=html.slice(html.indexOf('<h3>Cleaning coverage'));expect(cleaning).toContain('Second cleaner');expect(cleaning).toContain('Apoyo');expect(cleaning).toContain('09:00–16:00');expect(cleaning).toContain('ends 2026-11-10');expect(cleaning).toContain('No published shift for 2026-11-10');expect(html).toContain('Full week &amp; coverage details');expect(html).toContain('2026-11-12');});
+ it('puts oversight first, House second and all five Cleaning positions third, without repeating a full Cleaning roster in the House row',()=>{const html=view();expect(html.indexOf('<h3>Operational oversight')).toBeLessThan(html.indexOf('<h3>House coverage'));expect(html.indexOf('<h3>House coverage')).toBeLessThan(html.indexOf('<h3>Cleaning coverage'));expect(html.match(/data-cleaning-position=/g)).toHaveLength(5);const house=html.slice(html.indexOf('<h3>House coverage'),html.indexOf('<details'));expect(house).toContain('Tanya');expect(house).not.toContain('Second cleaner');expect(house).toContain('Standing responsibility');const cleaning=html.slice(html.indexOf('<h3>Cleaning coverage'));expect(cleaning).toContain('Second cleaner');expect(cleaning).toContain('Apoyo');expect(cleaning).toContain('09:00–16:00');expect(cleaning).toContain('2026-11-09 · 23:00–07:00');expect(cleaning).toContain('No published shift for 2026-11-10');expect(html).toContain('Full week &amp; coverage details');expect(html).toContain('2026-11-12');});
  it('distinguishes scheduled now, next, ended and unconfirmed dates without an attendance claim',()=>{const r=coverageSchedule(state(),date).shifts.find(r=>r.id==='one')!;expect(coverageShiftStatus(r,date,new Date('2026-11-10T12:00Z'))).toBe('Next scheduled');expect(coverageShiftStatus(r,date,new Date('2026-11-10T16:00Z'))).toBe('Scheduled now');expect(coverageShiftStatus(r,date,new Date('2026-11-11T00:00Z'))).toBe('Ended');expect(coverageShiftStatus(r,date,new Date('2026-11-11T12:00Z'))).toContain('current status unknown');expect(coverageShiftStatus({...r,date:undefined},date)).toContain('date not established');expect(coverageShiftStatus({...r,start:'',end:''},date)).toBe('Hours not set');});
  it('retains an overnight scheduled person and does not copy that person into another position',()=>{const data=coverageSchedule(state(),date);expect(coverageShiftStatus(data.shifts.find(r=>r.id==='night')!,date)).toBe('Scheduled now');const html=view(data);const cells=html.slice(html.indexOf('<h3>Cleaning coverage'));expect(cells.match(/Fixture night/g)).toHaveLength(1);});
  it('shows limited scope honestly and does not expose the property’s five positions or standing identities without coverage access',()=>{auth.profile.permissions=['SCHEDULE_OWN_VIEW'];const html=view({scope:'OWN',shifts:[{id:'own',personId:'own-person',person:'Own person',function:'Front Desk',position:'FD',date,start:'07:00',end:'14:00',active:false}],cleaningPositions:positions.map(({id,name})=>({id,name}))});expect(html).toContain('Own person');expect(html).not.toContain('Deanna');expect(html).not.toContain('Tanya');expect(html).not.toContain('data-cleaning-position');expect(html).toContain('Full House coverage is unavailable');});
  it('does not trust an unscoped legacy caller to supply a complete property roster',()=>{auth.profile.permissions=['HOUSE_COVERAGE_VIEW','SCHEDULE_OWN_VIEW'];const html=renderToStaticMarkup(<HouseCoverage operatingDate={date} assignments={state().scheduleAssignments!} scheduleStatus="PUBLISHED"/>);expect(html).not.toContain('Second cleaner');expect(html).toContain('Full roster unavailable');});
  it.each(['denied','wrong-property','unverified'])('preserves %s access',kind=>{if(kind==='denied')auth.profile.permissions=[];if(kind==='wrong-property')auth.profile.properties=['another'];if(kind==='unverified')auth.verification='VERIFICATION_UNAVAILABLE';expect(view()).toBe('');});
+});
+
+describe('compact dated coverage selection',()=>{
+ const shift=(id:string,start:string,end:string,extra:any={})=>({id,personId:id,person:id,function:'Front Desk',position:'FD',date,start,end,active:false,...extra});
+ const now=new Date('2026-11-10T18:30:00Z');
+ it('retains every overlapping current shift and all people tied at the earliest next start',()=>{
+  const rows=[shift('one','07:00','14:00'),shift('two','11:00','16:00'),shift('next-one','14:00','21:00'),shift('next-two','14:00','22:00'),shift('later','16:00','21:00')],before=structuredClone(rows);
+  expect(compactCoverageShifts(rows,date,now).map(r=>r.id)).toEqual(['one','two','next-one','next-two']);expect(rows).toEqual(before);
+ });
+ it('uses real interval boundaries rather than a stale active flag',()=>{
+  const rows=[shift('ended','07:00','12:30',{active:true}),shift('starting','12:30','14:00'),shift('next','16:00','21:00')];
+  expect(compactCoverageShifts(rows,date,now).map(r=>r.id)).toEqual(['starting','next']);
+ });
+ it('retains overnight coverage and incomplete date/hour evidence without calling it current',()=>{
+  const rows=[shift('night','23:00','07:00',{date:'2026-11-09',endDate:date}),shift('unknown-date','08:00','16:00',{date:undefined}),shift('unknown-hours','','')];
+  expect(compactCoverageShifts(rows,date,new Date('2026-11-10T12:00:00Z')).map(r=>r.id)).toEqual(['night','unknown-date','unknown-hours']);
+  expect(coverageShiftStatus(rows[1],date,now)).toContain('date not established');expect(coverageShiftStatus(rows[2],date,now)).toBe('Hours not set');
+ });
+ it('does not filter historical or future dates using today’s clock',()=>{
+  const rows=[shift('first','07:00','14:00'),shift('last','16:00','21:00')];
+  expect(compactCoverageShifts(rows,date,new Date('2026-11-11T18:30:00Z'))).toEqual(rows);expect(coverageShiftStatus(rows[0],date,new Date('2026-11-11T18:30:00Z'))).toContain('current status unknown');
+ });
 });

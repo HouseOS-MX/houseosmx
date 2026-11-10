@@ -5,7 +5,7 @@ import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {canAccessProductionPath} from '@/config/access/production-route-permissions';
 import type {ScheduleAssignment,ToolsState} from '@/domain/tools';
 import type {CoverageShift,StaffCoverage} from '@/domain/staff-overview';
-import {coverageClock,coverageSchedule,coverageShiftStatus} from '@/domain/house-coverage';
+import {compactCoverageShifts,coverageClock,coverageSchedule,coverageShiftStatus} from '@/domain/house-coverage';
 import {weekStartForDate} from '@/domain/schedule-roster';
 import {Card} from './Primitives';
 import {StaffIdentity} from './StaffIdentity';
@@ -15,7 +15,7 @@ import styles from './HouseCoverageLayout.module.css';
 function Shift({row,date,photoSurface='COVERAGE'}:{row:CoverageShift;date:string;photoSurface?:'COVERAGE'|'SCHEDULE'}){
  return <div className={styles.shift} data-coverage-shift={row.id}>
   <StaffIdentity personId={row.personId} name={row.person} surface={photoSurface} context={row.id}/>
-  <small>{row.support&&<strong>Apoyo · </strong>}{row.date&&row.date!==date?`${row.date} · `:''}{row.start&&row.end?`${row.start}–${row.end}`:'Hours not set'}{row.endDate?` · ends ${row.endDate}`:''}<br/>{coverageShiftStatus(row,date)}</small>
+  <small>{row.support&&<strong>Apoyo · </strong>}{row.date&&row.date!==date?`${row.date} · `:''}{row.start&&row.end?`${row.start}–${row.end}`:'Hours not set'}{row.endDate&&row.endDate!==date?` · ends ${row.endDate}`:''}<br/>{coverageShiftStatus(row,date)}</small>
  </div>;
 }
 
@@ -33,15 +33,18 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
  const management=data.shifts.filter(r=>r.function==='Management'||/(manager on duty|duty manager|house lead|house manager)/i.test(r.position));
  const departments=full?['Front Desk','Bar','Activities','Night']:Array.from(new Set(data.shifts.map(r=>r.function))).filter(fn=>!['Cleaning','Management'].includes(fn));
  const clock=coverageClock(),weekRows=data.weekShifts||data.shifts;
+ const compact=(rows:CoverageShift[])=>{
+  const visible=compactCoverageShifts(rows,operatingDate);
+  return <>{visible.map(row=><Shift key={row.id} row={row} date={operatingDate} photoSurface={photoSurface}/>)}{!rows.length?<small>No published assignment</small>:!visible.length?<small>Published shifts ended · see Details</small>:null}{visible.length<rows.length&&<small className={styles.more}>{rows.length-visible.length} other dated {rows.length-visible.length===1?'shift':'shifts'} in Details</small>}</>;
+ };
  const scopeNote=!full?<p className="policy">Full House coverage is unavailable with your current schedule access. {data.scope==='DEPARTMENT'?'Your department’s':'Your'} published roster only; no unassigned conclusion is drawn outside this scope.</p>:null;
  const compose=({oversight,house,feedback}:{oversight:ReactNode;house:ReactNode;feedback:ReactNode})=><div className={styles.sections} data-house-coverage-layout>
   {canStanding&&<Card title="Operational oversight" meta="standing responsibilities · not shift attendance"><div className={styles.standingGrid}>{oversight}</div></Card>}
   <Card title="House coverage" meta={`published staffing · ${operatingDate}`}>
    {scopeNote}{operatingDate!==clock.date&&<p className="policy">House operating date {operatingDate} differs from CDMX calendar date {clock.date}. Current shift status is not established for this dated roster.</p>}
    <div className={styles.coverageGrid}>
-    <div className={`${styles.cell} ${styles.lead}`}><div className={styles.singleStanding}>{house}</div>{management.length>0&&<div className={styles.duty}><span>Published management coverage</span>{management.map(row=><Shift key={row.id} row={row} date={operatingDate} photoSurface={photoSurface}/>)}</div>}</div>
-    {departments.map(fn=><div className={styles.cell} key={fn}><span>{fn}</span>{data.shifts.filter(r=>r.function===fn).map(row=><Shift key={row.id} row={row} date={operatingDate} photoSurface={photoSurface}/>)}{!data.shifts.some(r=>r.function===fn)&&<small>No published assignment</small>}</div>)}
-    {(full||cleaning.length>0)&&<div className={styles.cell}><span>Cleaning</span><b>{cleaning.length} published {cleaning.length===1?'shift':'shifts'}</b><small>{positions.length?`${positions.length} defined positions · full dated coverage below`:'Recorded Cleaning coverage below'}</small></div>}
+    <div className={`${styles.cell} ${styles.lead}`}><div className={styles.singleStanding}>{house}</div>{management.length>0&&<div className={styles.duty}><span>Published management coverage</span>{compact(management)}</div>}</div>
+    {departments.map(fn=><div className={styles.cell} key={fn}><span>{fn}</span>{compact(data.shifts.filter(r=>r.function===fn))}</div>)}
    </div>
    {feedback}
    <details className={styles.details}><summary>Full week &amp; coverage details</summary><p>Week of {weekStartForDate(operatingDate)} · published assignments only. Scheduled time does not prove attendance. Standing responsibilities do not assign shifts or change access.</p>{!management.length&&<p>{full?'No published management shift for this date.':'No management shift in this roster scope.'}</p>}<ul className={styles.weekList}>{weekRows.map(row=><li key={row.id}><span>{row.date||'Date not established'}<small>{row.function} · {row.position}</small></span><Shift row={row} date={row.date||operatingDate} photoSurface="SCHEDULE"/></li>)}</ul>{!weekRows.length&&<p>No published assignments in this authorized roster.</p>}</details>
