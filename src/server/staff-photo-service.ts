@@ -30,8 +30,7 @@ export async function changeStaffPhoto(access:Access,personId:string,revision:nu
  if(!bytes)throw new StaffIdentityError('Photo removal is disabled during the upload-only pilot.',403);
  let doc=await staffTools();expectRevision(doc,revision);const person=staffPerson(doc.state,personId),previous=photoVersion(person.photo),version=bytes?randomUUID():undefined,now=new Date().toISOString();
  requireStaffPhotoUpload(access,doc.state,person,surface,context);
- if(person.photo)throw new StaffIdentityError('Photo replacement is disabled during the upload-only pilot.',409);
- if(jobs(doc).some(job=>job.personId===personId))throw new StaffIdentityError('A previous photo attempt is pending recovery. Upload is blocked; existing Person data is preserved.',409);
+ if(jobs(doc).some(job=>job.personId===personId&&job.phase==='UPLOAD'))throw new StaffIdentityError('A previous photo attempt is pending recovery. Upload is blocked; existing Person data is preserved.',409);
  if(!bytes&&!person.photo){await cleanPersonJobs(personId,access.user.displayName);const fresh=await staffTools();return {ok:true,revision:fresh.revision,hasPhoto:false,cleanupPending:jobs(fresh).some(row=>row.personId===personId)};}
  if(version){
   await recheckStaffPhotoUpload(access,personId,surface,context);
@@ -47,14 +46,14 @@ export async function changeStaffPhoto(access:Access,personId:string,revision:nu
   if(previous)pending.push({id:previous,propertyId:STAFF_PROPERTY_ID,personId,phase:'CLEANUP',createdAt:now,actorUserId:access.user.id});
   await save(doc,{...doc.state,staffPhotoJobs:pending,people:doc.state.people.map(row=>row.id===personId?{...row,photo:version?photoReference(version):undefined,photoAudit:[...(row.photoAudit||[]),{action:bytes?(person.photo?'REPLACE':'UPLOAD'):'REMOVE',actorUserId:access.user.id,at:now,revision:doc.revision+1}]}:row)},access.user.displayName);
   committed=true;
-  // Current references become inaccessible immediately on replacement/removal;
-  // private obsolete objects remain tracked if Storage is temporarily unavailable.
-  // The pilot never retries or discards existing cleanup jobs.
+  // Retain previous private versions and their intents; replacement does not
+  // authorize Storage deletion or discard any existing recovery/history jobs.
   const fresh=await staffTools();
-  return {ok:true,revision:fresh.revision,hasPhoto:Boolean(photoVersion(fresh.state.people.find(row=>row.id===personId)?.photo)),cleanupPending:jobs(fresh).some(row=>row.personId===personId)};
+  if(photoVersion(fresh.state.people.find(row=>row.id===personId)?.photo)!==version)throw new StaffIdentityError('The saved photo changed again before confirmation. Refresh before retrying.',409);
+  return {ok:true,revision:fresh.revision,version,hasPhoto:true,cleanupPending:jobs(fresh).some(row=>row.personId===personId),uploadPending:jobs(fresh).some(row=>row.personId===personId&&row.phase==='UPLOAD')};
  }catch(error){
   if(committed)throw new StaffIdentityError('The photo change was persisted, but fresh verification is unavailable. Refresh before retrying.',503);
-  if(version){const cleaned=await cleanStaffPhotoJob(version,access.user.displayName,true);if(!cleaned)throw new StaffIdentityError('Photo was not saved. Private-file cleanup is pending; refresh before retrying.',503);}
+  if(version){const cleaned=await cleanStaffPhotoJob(version,access.user.displayName,true);if(!cleaned)throw new StaffIdentityError(error instanceof StaffIdentityError&&error.status===409?`${error.message} Photo was not saved; existing photo data is preserved. Private-file recovery is pending.`:'Photo was not saved. Existing photo data is preserved; private-file recovery is pending. Refresh before retrying.',error instanceof StaffIdentityError&&error.status===409?409:503);}
   throw error;
  }
 }
