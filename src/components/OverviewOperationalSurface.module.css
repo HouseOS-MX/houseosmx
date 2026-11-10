@@ -19,3 +19,9 @@
 /* Balance the whole shared row with readable evidence, not stretched empty cells. */
 .context{padding:12px}.context :global([data-overview-context-authority] > div){padding:9px}.context :global([data-overview-context-authority] > div > small){font-size:12px;line-height:1.4}.context .source,.programming .source{font-size:12px;line-height:1.4}
 .programming{padding:12px}.programming :global([data-houseos-tomorrow-lookahead]){margin-top:10px!important;padding-top:8px!important}
+
+.overviewStatus{block-size:48px;overflow:auto;font-size:12px;line-height:1.4;min-width:0}.overviewStatus p{margin:8px 0}@media(max-width:820px){.overviewStatus{block-size:72px}}
+
+.partialHeader>[data-overview-slot=condition],.partialHeader>[data-overview-slot=context],.partialHeader>[data-overview-slot=programming]{grid-column:span 12}
+
+.overviewStatus>[role=alert]{display:grid;grid-template-columns:minmax(0,1fr) auto;block-size:100%;padding:0;gap:0 10px;align-content:center}.overviewStatus>[role=alert]>strong,.overviewStatus>[role=alert]>span{grid-column:1;min-width:0}.overviewStatus>[role=alert]>span{max-block-size:34px;overflow:auto}.overviewStatus>[role=alert]>button{grid-column:2;grid-row:1/3;align-self:center}

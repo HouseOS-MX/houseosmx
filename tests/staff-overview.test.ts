@@ -23,6 +23,7 @@ vi.mock('@/server/data-access',()=>({authorizeDataAccess:vi.fn(async()=>{mocks.a
 import {loadStaffOverview} from '@/server/staff-overview';
 import {GET} from '@/app/api/operations/staff-overview/route';
 import {getThreeSOverview,readStaffGuestSignals} from '@/server/three-s-read';
+import {readHostelworldReputation} from '@/server/hostelworld-reputation';
 import {approvedSignalFixture,allFourSignalFixture,SIGNAL_PRIVATE} from './helpers/staff-guest-signals-fixture';
 import {projectGuestSignals} from '@/domain/guest-experience-pulse';
 import {listAllRequirements} from '@/server/binding-store';
@@ -353,5 +354,37 @@ describe('current PMS availability is independent of the House operating-date jo
  it.each(positions)('%s retains operational card visibility, property admission and private-field exclusion through midnight',async role=>{
   mismatch();const profile=profileFor(role),v=await loadStaffOverview(profile,userFor(role));expect(v.condition.state).not.toBe('RESTRICTED');
   expect(JSON.stringify(v)).not.toContain(PRIVATE_MARKER);expect(fetch).not.toHaveBeenCalled();
+ });
+});
+
+describe('saved Overview read graph and progressive authorization',()=>{
+ it('delivers planning before a slow PMS source and PMS facts before a slow DOB source',async()=>{
+  const pms=mocks.canonical.get('pms-today') as Awaited<ReturnType<typeof getCanonicalCloudbedsToday>>;
+  let releasePms!:(value:Awaited<ReturnType<typeof getCanonicalCloudbedsToday>>)=>void,releaseDob!:(value:Awaited<ReturnType<typeof readCloudbedsDobSnapshot>>)=>void;
+  vi.mocked(getCanonicalCloudbedsToday).mockReturnValueOnce(new Promise(resolve=>releasePms=resolve));
+  vi.mocked(readCloudbedsDobSnapshot).mockReturnValueOnce(new Promise(resolve=>releaseDob=resolve));
+  const frames:Awaited<ReturnType<typeof loadStaffOverview>>[]=[];let finished=false;
+  const reading=loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface:'house',externalExperience:true,onCore:async value=>{frames.push(value)}}).then(v=>{finished=true;return v});
+  await vi.waitFor(()=>expect(frames.some(v=>v.programming.data?.some(e=>e.id==='published-activity'))).toBe(true));
+  expect(frames[0].pendingSections).toContain('today');expect(frames[0].programming.asOf).toBe(staffInstant);expect(finished).toBe(false);
+  releasePms(pms);await vi.waitFor(()=>expect(frames.some(v=>v.today.data?.guests===3)).toBe(true));
+  expect(frames.find(v=>v.today.data)?.today.asOf).toBe(staffInstant);expect(finished).toBe(false);
+  releaseDob(dobFixture());const result=await reading;expect(result.pendingSections).toBeUndefined();expect(result.coverage.data?.shifts).toHaveLength(2);expect(JSON.stringify(frames)).not.toContain(PRIVATE_MARKER);
+ });
+ it('House display avoids its redundant Three S/reputation model, while legacy JSON keeps the existing contract',async()=>{
+  vi.mocked(readHostelworldReputation).mockClear();await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface:'house',externalExperience:true});
+  expect(getThreeSOverview).not.toHaveBeenCalled();expect(readHostelworldReputation).not.toHaveBeenCalled();
+  expect(mocks.fieldReads.some(r=>r.scope==='tools')).toBe(true);for(const row of mocks.fieldReads)expect(row.fields.join(',')).not.toMatch(/eventPlans|eventResults|payments|auditTrail/);
+  const legacy=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface:'house'});expect(getThreeSOverview).toHaveBeenCalledTimes(1);expect(readHostelworldReputation).toHaveBeenCalledTimes(1);expect(legacy.experience.data?.reputation?.hostelworld?.rating).toBe(9.2);
+ });
+ it('streams all four Staff concerns without financial or private evidence and keeps its legacy final projection',async()=>{
+  mocks.model=allFourSignalFixture();const expected=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));
+  const response=await GET(new Request('http://house.test/api/operations/staff-overview',{headers:{accept:'application/x-ndjson'}})),text=await response.text(),frames=text.trim().split('\n').map(line=>JSON.parse(line));
+  expect(response.status).toBe(200);expect(response.headers.get('content-type')).toContain('application/x-ndjson');expect(frames.filter(r=>r.type==='sections')).toHaveLength(2);expect(frames.at(-1).type).toBe('complete');expect(frames.at(-1).value).toEqual(expected);expect(frames.at(-1).value.experience.data.signals.active).toBe(4);expect(text).not.toMatch(new RegExp(PRIVATE_MARKER+'|'+SIGNAL_PRIVATE+'|payments|cashRequests|birthDate|evidence_json'));
+ });
+ it('withholds progressive frames if the authenticated identity changes during the saved read',async()=>{
+  mocks.afterAuth={profile:profileFor('Owner'),user:{...userFor('Owner'),id:'different-authenticated-user'}};
+  const response=await GET(new Request('http://house.test/api/operations/staff-overview?surface=house',{headers:{accept:'application/x-ndjson'}})),text=await response.text(),frames=text.trim().split('\n').map(line=>JSON.parse(line));
+  expect(frames).toEqual([{type:'error',status:403,error:expect.any(String)}]);expect(text).not.toContain('Synthetic Karaoke');
  });
 });
