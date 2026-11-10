@@ -1,0 +1,26 @@
+import React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {beforeEach,afterEach,describe,expect,it,vi} from 'vitest';
+const s=vi.hoisted(()=>({reload:vi.fn(),notice:vi.fn(),state:{people:[{id:'existing-person',name:'Synthetic Existing Staff',active:true,primaryFunction:'Front Desk',functions:['Front Desk'],phone:''}],scheduleAssignments:[],trainingProgress:[],pendingUserCodeReleases:[],recyclableUserCodes:[]}}));
+vi.mock('next/link',()=>({default:({children,...props}:any)=><a {...props}>{children}</a>}));
+vi.mock('@/components/ToolsNav',()=>({ToolsNav:()=>null}));
+vi.mock('@/components/StaffIdentity',()=>({StaffIdentity:({name}:any)=><span>{name}</span>}));
+vi.mock('@/components/StaffPhotoEditor',()=>({StaffPhotoEditor:()=>null}));
+vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:s.state,updatePerson:vi.fn()})}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{id:'owner',mode:'ROLE',permissions:'ALL',properties:'ALL'},user:{id:'actor',role:'Owner'}})}));
+import PeopleTool from '@/app/tools/people/page';
+let tree:ReactTestRenderer,resolveRead:(x:Response)=>void,resolveSave:(x:Response)=>void;
+const response=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status});
+const findButton=(label:string)=>tree.root.findAllByType('button').find(n=>n.children.join('')===label)!;
+beforeEach(()=>{vi.clearAllMocks();s.state.people[0].active=true;vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('window',{location:{reload:s.reload}});vi.stubGlobal('sessionStorage',{getItem:()=>null,setItem:s.notice,removeItem:vi.fn()});vi.stubGlobal('fetch',vi.fn((_url:string,init?:RequestInit)=>new Promise<Response>(resolve=>{if(init?.method==='POST')resolveSave=resolve;else resolveRead=resolve;})));});
+afterEach(async()=>{if(tree)await act(async()=>tree.unmount());vi.unstubAllGlobals();});
+async function mount(){await act(async()=>{tree=create(<PeopleTool/>);});}
+async function load(){await act(async()=>resolveRead(response({users:[],assignments:{},nextUserCode:'35'})));}
+async function start(){await load();await act(async()=>tree.root.findAllByProps({type:'password'})[0].props.onChange({target:{value:'4321'}}));await act(async()=>findButton('Enable House OS access').props.onClick());}
+describe('existing Person Enable feedback',()=>{
+ it('labels access loading separately; no activation is reported before a click',async()=>{await mount();expect(findButton('Loading access…')).toBeDefined();expect(findButton('Enabling…')).toBeUndefined();expect(vi.mocked(fetch).mock.calls.every(([,init])=>!init?.method)).toBe(true);await load();expect(findButton('Enable House OS access').props.disabled).toBe(true);await act(async()=>tree.root.findAllByProps({type:'password'})[0].props.onChange({target:{value:'4321'}}));expect(findButton('Enable House OS access').props.disabled).toBe(false);});
+ it('never describes a failed access-list read as an activation in progress',async()=>{await mount();await act(async()=>resolveRead(response({error:'Synthetic access list unavailable'},503)));expect(findButton('Loading access…')).toBeUndefined();expect(findButton('Enabling…')).toBeUndefined();expect(findButton('Enable House OS access').props.disabled).toBe(true);expect(JSON.stringify(tree.toJSON())).toContain('Synthetic access list unavailable');expect(s.reload).not.toHaveBeenCalled();});
+ it('keeps an inactive former Person disabled without claiming an Enable is running',async()=>{s.state.people[0].active=false;await mount();await load();await act(async()=>findButton('Show inactive').props.onClick());expect(findButton('Enable House OS access').props.disabled).toBe(true);expect(findButton('Enabling…')).toBeUndefined();expect(s.reload).not.toHaveBeenCalled();});
+ it('keeps Enabling until the save responds and does not bypass the existing reload/rediscovery',async()=>{await mount();await start();expect(findButton('Enabling…').props.disabled).toBe(true);expect(s.reload).not.toHaveBeenCalled();expect(s.notice).not.toHaveBeenCalled();const call=vi.mocked(fetch).mock.calls.find(([,init])=>init?.method==='POST')!;expect(JSON.parse(String(call[1]?.body))).toMatchObject({personId:'existing-person',userCode:'35',role:'Reception',permissions:'ROLE_DEFAULT',properties:['8335835769864192']});await act(async()=>resolveSave(response({user:{id:'new-auth',userCode:'35'},person:{id:'existing-person',authUserId:'new-auth'}})));expect(s.notice).toHaveBeenCalledWith('houseos-people-notice-v1',expect.stringContaining('explicitly bound House OS access as User 35'));expect(s.reload).toHaveBeenCalledTimes(1);});
+ it.each([403,409,503])('preserves the original Person, PIN draft and error when save returns %s',async(status)=>{await mount();await start();await act(async()=>resolveSave(response({error:'Synthetic denied, conflicting or unavailable save'},status)));expect(s.reload).not.toHaveBeenCalled();expect(s.notice).not.toHaveBeenCalled();expect(JSON.stringify(tree.toJSON())).toContain('Synthetic denied, conflicting or unavailable save');expect(tree.root.findAllByProps({type:'password'})[0].props.value).toBe('4321');expect(s.state.people).toHaveLength(1);expect(s.state.people[0]).toMatchObject({id:'existing-person',active:true});expect(vi.mocked(fetch).mock.calls.filter(([,init])=>init?.method)).toHaveLength(1);});
+});

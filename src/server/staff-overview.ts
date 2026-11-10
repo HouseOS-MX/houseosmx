@@ -93,6 +93,13 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  // or starting rollover/reconciliation from an Overview read.
  const houseRead=settled(()=>measureActionPhase('overview_house',()=>readStaffOverviewDocument('house')));
  const toolsRead=settled(()=>measureActionPhase('overview_tools',()=>readStaffOverviewDocument('tools')));
+ // The complete active population depends on authorized property/source scope,
+ // not House/PMS completion. Reuse the existing pending-read coalescing, without
+ // caching completed results. Hold rejections until classification can consume
+ // them; an unavailable population must never become an empty/healthy count.
+ const requirementsRead=access.priorities?Promise.allSettled([houseSurface
+  ?listAllRequirements({propertyId:STAFF_OVERVIEW_PROPERTY,activeOnly:true})
+  :Promise.all((['CLOUDBEDS','HOUSEKEEPING','MAINTENANCE','EVENT','GUEST'] as const).map(source=>listAllRequirements({propertyId:STAFF_OVERVIEW_PROPERTY,source,activeOnly:true}))).then(rows=>rows.flat())]):null;
  const canonicalRead=domains.length?settled(()=>measureActionPhase('overview_canonical',()=>readCanonicalDataMany<Nationalities|AccommodationPerformance>(domains,STAFF_OVERVIEW_PROPERTY))):Promise.resolve(new Map());
  const retainedRead=options.canonicalToday!==undefined?Promise.resolve(options.canonicalToday):access.pms?settled(()=>measureActionPhase('overview_pms',()=>getCanonicalCloudbedsToday())):Promise.resolve(null);
  const occupancyRead=!houseSurface&&categoryAllowed?Promise.all([categoryDate,categoryYesterday].map(date=>settled(()=>measureActionPhase('overview_occupancy',()=>readStaffCategoryOccupancy(date))))):Promise.resolve(null);
@@ -136,7 +143,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const queue=today&&ledger&&lateCheckout!==null?buildCloudbedsOperationsQueue(today,{lateCheckoutState:lateCheckout.document?.state,roomMoves:roomMovesForOperatingDate(ledger,operatingDate)}):null;
  if(queue)queue.sourceFreshness=sourceCurrent?'LIVE':'STALE';
  const blocked=openBedBlockUnitIds(house?.guestCases||[]),work=normalizeCloudbedsWorkRecord(workDocument?.state);
- const population=access.priorities&&house&&tools?await settled(()=>measureActionPhase('overview_population',()=>getCurrentRequirementPopulation({runtime:house,tools,queue,today:pms?{...pms,sync:{...pms.sync,freshness:sourceCurrent?'LIVE':'STALE'}}:null,workDocument,...(!houseSurface?{requirements:Promise.all((['CLOUDBEDS','HOUSEKEEPING','MAINTENANCE','EVENT','GUEST'] as const).map(source=>listAllRequirements({propertyId:STAFF_OVERVIEW_PROPERTY,source,activeOnly:true}))).then(rows=>rows.flat())}:{})}))):null;
+ const population=access.priorities&&house&&tools&&requirementsRead?await settled(()=>measureActionPhase('overview_population',()=>getCurrentRequirementPopulation({requirements:requirementsRead.then(([result])=>{if(result.status==='rejected')throw result.reason;return result.value}),runtime:house,tools,queue,today:pms?{...pms,sync:{...pms.sync,freshness:sourceCurrent?'LIVE':'STALE'}}:null,workDocument}))):null;
  const linkedRequirements=population?.retainedRequirements??(queue&&(access.turnover||access.map)?await settled(()=>measureActionPhase('overview_linked_fallback',()=>listRequirementsBySourceRefs({propertyId:STAFF_OVERVIEW_PROPERTY,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true}))):null);
  if(queue){const governance=linkedRequirements?incompleteTurnoverGovernance(queue,linkedRequirements):degradedTurnoverGovernance(queue,new Error('Requirement source unavailable'));if(governance.issues.length)queue.turnoverGovernance=governance;}
  // Only clearly operational sources; no financial/System/Standard commentary, evidence or titles.

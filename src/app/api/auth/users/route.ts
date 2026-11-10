@@ -9,7 +9,7 @@ import {userGrantDenial,effectiveGrantPermissions} from "@/server/user-grant-pol
 import {allPermissions,positions,type Permission,type PropertyScope,type Position} from "@/config/access/permissions";
 import {appendAuditLedger} from "@/server/audit-ledger";
 import {wouldRemoveLastAdministrator} from "@/server/admin-safety";
-import {bindUserToPerson,canonicalPersonForUser,listCanonicalPeople} from "@/server/person-model";
+import {bindUserToPerson,canonicalPersonForUser,canonicalPersonInPopulation,listCanonicalPeople} from "@/server/person-model";
 import {identityAuditFields} from "@/server/identity-audit";
 import type {ToolsState} from "@/domain/tools";
 export const runtime="nodejs";
@@ -18,7 +18,7 @@ async function requirePermission(actor:NonNullable<Awaited<ReturnType<typeof cur
 const validPermissions=(value:unknown):value is "ROLE_DEFAULT"|"ALL"|Permission[]=>value==="ROLE_DEFAULT"||value==="ALL"||(Array.isArray(value)&&value.every(p=>allPermissions.includes(p as Permission)));
 const validProperties=(value:unknown):value is PropertyScope=>value==="ALL"||(Array.isArray(value)&&value.every(p=>typeof p==="string"&&Boolean(p.trim())));
 const nextIdentityCode=async()=>{try{return await nextUserCode();}catch(error){if(error instanceof Error&&error.message.includes("No eligible House OS access codes remain"))return "";throw error;}};
-export async function GET(){const actor=await current();if(!actor)return Response.json({error:"Unauthorized"},{status:401});const denied=await requirePermission(actor,"USER_VIEW");if(denied)return denied;const users=await listAllUsers();const profiles=await Promise.all(users.map(async user=>({user,profile:await resolvedAccessProfileForUser(user),person:await canonicalPersonForUser(user.id)})));return Response.json({users:profiles,assignments:await listUserAccessAssignments(),nextUserCode:await nextIdentityCode()},{headers:{"cache-control":"no-store"}});}
+export async function GET(){const actor=await current();if(!actor)return Response.json({error:"Unauthorized"},{status:401});const denied=await requirePermission(actor,"USER_VIEW");if(denied)return denied;const users=await listAllUsers(),people=await listCanonicalPeople(users);const profiles=await Promise.all(users.map(async user=>({user,profile:await resolvedAccessProfileForUser(user),person:canonicalPersonInPopulation(user.id,people)})));return Response.json({users:profiles,assignments:await listUserAccessAssignments(),nextUserCode:await nextIdentityCode()},{headers:{"cache-control":"no-store"}});}
 async function postHandler(request:Request){
  const actor=await current();if(!actor)return Response.json({error:"Unauthorized"},{status:401});const denied=await requirePermission(actor,"USER_CREATE");if(denied)return denied;
  const body=await request.json() as {personId?:string;displayName?:string;role?:Position;pin?:string;userCode?:string;permissions?:"ROLE_DEFAULT"|"ALL"|Permission[];properties?:PropertyScope};if(!positions.includes(body.role as Position))return Response.json({error:"Invalid position."},{status:400});if(body.permissions!==undefined&&!validPermissions(body.permissions))return Response.json({error:"Invalid permission selection."},{status:400});if(body.properties!==undefined&&!validProperties(body.properties))return Response.json({error:"Invalid property scope."},{status:400});
