@@ -28,6 +28,11 @@ beforeEach(()=>{vi.clearAllMocks();vi.stubGlobal('window',new EventTarget());pho
 }));});
 afterEach(async()=>{for(const tree of mounted)await act(async()=>tree.unmount());vi.unstubAllGlobals();});
 describe('compact explicit-identity presentation',()=>{
+ it('uses one canonical standing snapshot for the separate oversight and House rows, with no automatic identity write',async()=>{
+  current=current.map(row=>row.key==='house'?{...row,label:'Tanya',personId:'PERSON-af68e29b-c1a7-4ff8-89cc-5e89654a43ae',hasPhoto:false}:row);
+  const tree=await mount(<StandingResponsibilities render={({oversight,house,feedback})=><><section data-row="oversight">{oversight}</section><section data-row="house">{house}</section>{feedback}</>}/>);
+  expect(tree.root.findByProps({'data-row':'house'}).findByProps({'data-standing-responsibility':'house'})).toBeDefined();expect(JSON.stringify(tree.toJSON())).toContain('Tanya');expect(tree.root.findAllByType('img')).toHaveLength(0);expect(posts).toHaveLength(0);expect(vi.mocked(fetch).mock.calls.filter(([url])=>String(url).startsWith('/api/staff-responsibilities'))).toHaveLength(1);
+ });
  it('renders neutral initials without a photo or Person ID',()=>{const html=renderToStaticMarkup(<StaffIdentity name="Legacy Label" surface="SCHEDULE"/>);expect(html).toContain('LL');expect(html).not.toContain('<img');expect(html).toContain('Legacy Label');});
  it('preserves Not assigned without a fabricated person or avatar',()=>{const html=renderToStaticMarkup(<StaffIdentity name="" surface="COVERAGE" unassigned/>);expect(html).toBe('Not assigned');});
  it('uses explicit immutable IDs, never a name in the image URL',()=>{const html=renderToStaticMarkup(<StaffIdentity personId="person-one" name="Same Name" surface="PEOPLE"/>);expect(html).toContain('/api/staff-photos/person-one?');expect(html).not.toContain('photos/Same');});

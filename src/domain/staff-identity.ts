@@ -6,6 +6,7 @@ export const standingResponsibilities=[
  {key:'overall',title:'Overall operational oversight',legacyLabel:'Deanna'},
  {key:'front-desk',title:'Front Desk responsibility',legacyLabel:'Michael'},
  {key:'bar',title:'Bar responsibility',legacyLabel:'Jorge'},
+ {key:'house',title:'Responsible for house',legacyLabel:'Not assigned'},
 ] as const;
 export type StandingResponsibilityKey=typeof standingResponsibilities[number]['key'];
 export type StaffIdentitySurface='PEOPLE'|'COVERAGE'|'SCHEDULE';

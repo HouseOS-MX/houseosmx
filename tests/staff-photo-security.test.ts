@@ -19,6 +19,23 @@ const read=(surface='PEOPLE',extra='',id='person-one')=>GET(new Request(`http://
 const upload=(revision=s.revision,extra?:[string,string])=>{const form=new FormData();form.set('photo',new File(['isolated'], 'nonpersonal.png',{type:'image/png'}));form.set('expectedRevision',String(revision));if(extra)form.set(...extra);return POST(new Request('http://isolated.invalid/photo',{method:'POST',body:form}),context());};
 const remove=(revision=s.revision)=>DELETE(new Request('http://isolated.invalid/photo',{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({expectedRevision:revision})}),context());
 const select=(body:Record<string,unknown>)=>link(new Request('http://isolated.invalid/links',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({key:'front-desk',personId:'person-one',selectedName:'Same Name',confirmLabelChange:true,expectedRevision:s.revision,...body})}));
+describe('separate canonical House responsible link',()=>{
+ it('starts unassigned, then saves one explicit active Person with actor history and independent authorized readback, preserving the roster and Deanna',async()=>{
+  s.state.people.push({...person('PERSON-af68e29b-c1a7-4ff8-89cc-5e89654a43ae','Tanya'),primaryFunction:'Management',functions:['Management']});
+  s.state.standingResponsibilityLinks=[{propertyId:property,key:'overall',personId:'person-two',displayLabel:'Deanna',actorUserId:'prior-editor',at:'2026-11-01T12:00Z',revision:1}];
+  const before=structuredClone(s.state),first=await (await links(new Request('http://isolated.invalid/links'))).json();expect(first.responsibilities.find((r:any)=>r.key==='house')).toMatchObject({label:'Not assigned',personId:null,hasPhoto:false});
+  expect((await select({key:'house',personId:'PERSON-af68e29b-c1a7-4ff8-89cc-5e89654a43ae',selectedName:'Tanya'})).status).toBe(200);
+  const entry=s.state.standingResponsibilityLinks!.find(r=>r.key==='house')!;expect(entry).toMatchObject({personId:'PERSON-af68e29b-c1a7-4ff8-89cc-5e89654a43ae',displayLabel:'Tanya',actorUserId:'owner-one',propertyId:property,revision:2});expect(s.state.standingResponsibilityLinks![0]).toEqual(before.standingResponsibilityLinks![0]);expect({...s.state,standingResponsibilityLinks:before.standingResponsibilityLinks}).toEqual(before);
+  s.user={...s.user!,id:'independent-authorized-reader'};allow(['HOUSE_COVERAGE_VIEW']);const fresh=await (await links(new Request('http://isolated.invalid/links'))).json();expect(fresh.responsibilities.find((r:any)=>r.key==='house')).toMatchObject({label:'Tanya',personId:entry.personId,hasPhoto:false});expect(fresh).not.toHaveProperty('people');expect(s.saves).toBe(1);expect(s.upload).not.toHaveBeenCalled();
+ });
+ it('rejects inactive older Tanya, stale revision, fabricated attribution and missing linking authority without modifying records',async()=>{
+  s.state.people.push({...person('person-tanya','Tanya'),active:false});const before=structuredClone(s.state);
+  expect((await select({key:'house',personId:'person-tanya',selectedName:'Tanya'})).status).toBe(404);
+  expect((await select({key:'house',expectedRevision:0})).status).toBe(409);
+  expect((await select({key:'house',actorUserId:'someone-else'})).status).toBe(400);
+  allow(['HOUSE_COVERAGE_VIEW']);expect((await select({key:'house'})).status).toBe(403);expect(s.state).toEqual(before);expect(s.saves).toBe(0);
+ });
+});
 beforeEach(()=>{vi.clearAllMocks();s.upload.mockReset();s.remove.mockReset();s.user={id:'owner-one',active:true,userCode:'97',displayName:'Synthetic Owner',role:'Owner',createdAt:''};allow();s.revision=1;s.saves=0;s.failSave=false;s.uploadFail=false;s.deleteFail=false;s.concurrent=false;s.revoke=false;s.readRevoke=false;s.objects.clear();s.events=[];s.state={people:[person('person-one'),person('person-two')],scheduleStatus:'PUBLISHED',scheduleAssignments:[],calendarEvents:[],eventPlans:[],marketingItems:[],checklists:[],standards:[],trainingPrograms:[],trainingProgress:[],messageTemplates:[],maintenanceTickets:[],exportHistory:[]};});
 describe('private staff photo HTTP lifecycle and isolation',()=>{
  it('Staff Overview viewing exposes only standing/published identity display without People, linking or photo mutations',async()=>{
@@ -69,7 +86,7 @@ describe('photo upload uses the exact existing read surface',()=>{
 });
 
 describe('explicit standing responsibility Person linking',()=>{
- it('starts with retained labels and no guessed Person ID',async()=>{const payload=await (await links(new Request('http://isolated.invalid/links'))).json();expect(payload.responsibilities.map((r:{label:string;personId:null})=>[r.label,r.personId])).toEqual([['Deanna',null],['Michael',null],['Jorge',null]]);expect(payload.people).toBeUndefined();});
+ it('starts with retained labels and no guessed Person ID',async()=>{const payload=await (await links(new Request('http://isolated.invalid/links'))).json();expect(payload.responsibilities.map((r:{label:string;personId:null})=>[r.label,r.personId])).toEqual([['Deanna',null],['Michael',null],['Jorge',null],['Not assigned',null]]);expect(payload.people).toBeUndefined();});
  it.each(['USER_EDIT','RESPONSIBLE_PERSON_SET','HOUSE_COVERAGE_VIEW'] as const)('requires both authorities, not only %s',async permission=>{allow([permission]);expect((await select({})).status).toBe(403);expect(s.saves).toBe(0);});
  it('requires explicit confirmation when a selected name differs',async()=>{expect((await select({confirmLabelChange:false})).status).toBe(422);expect(s.saves).toBe(0);});
  it('stores one exact ID and actor/revision, then independently reads the same identity',async()=>{const before=structuredClone(s.state);expect((await select({})).status).toBe(200);expect(s.state.standingResponsibilityLinks?.[0]).toMatchObject({key:'front-desk',propertyId:property,personId:'person-one',actorUserId:'owner-one',revision:2});const fresh=await (await links(new Request('http://isolated.invalid/links'))).json();expect(fresh.responsibilities[1]).toMatchObject({label:'Same Name',personId:'person-one'});expect(s.state.people).toEqual(before.people);expect(s.state.scheduleAssignments).toEqual(before.scheduleAssignments);});
