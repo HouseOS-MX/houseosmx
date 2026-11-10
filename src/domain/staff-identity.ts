@@ -6,6 +6,7 @@ export const standingResponsibilities=[
  {key:'overall',title:'Overall operational oversight',legacyLabel:'Deanna'},
  {key:'front-desk',title:'Front Desk responsibility',legacyLabel:'Michael'},
  {key:'bar',title:'Bar responsibility',legacyLabel:'Jorge'},
+ {key:'operations',title:'Operations',legacyLabel:'Not assigned'},
  {key:'house',title:'Responsible for house',legacyLabel:'Not assigned'},
  {key:'night',title:'Night guard',legacyLabel:'Not assigned'},
 ] as const;

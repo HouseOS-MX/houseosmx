@@ -122,7 +122,8 @@
       "ui/a-overview-coverage-summary-only": false,
       "ui/oversight-dark-tiles": false,
       "ui/house-responsible-compact-spacing": false,
-      "fix/c-birthday-cake-alignment-02": false
+      "fix/c-birthday-cake-alignment-02": false,
+      "ui/operations-oversight-person": false
     }
   },
   "crons": [

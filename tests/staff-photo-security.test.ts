@@ -19,6 +19,23 @@ const read=(surface='PEOPLE',extra='',id='person-one')=>GET(new Request(`http://
 const upload=(revision=s.revision,extra?:[string,string])=>{const form=new FormData();form.set('photo',new File(['isolated'], 'nonpersonal.png',{type:'image/png'}));form.set('expectedRevision',String(revision));if(extra)form.set(...extra);return POST(new Request('http://isolated.invalid/photo',{method:'POST',body:form}),context());};
 const remove=(revision=s.revision)=>DELETE(new Request('http://isolated.invalid/photo',{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({expectedRevision:revision})}),context());
 const select=(body:Record<string,unknown>)=>link(new Request('http://isolated.invalid/links',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({key:'front-desk',personId:'person-one',selectedName:'Same Name',confirmLabelChange:true,expectedRevision:s.revision,...body})}));
+
+describe('governed Operations standing identity',()=>{
+ it('preserves legacy projections and leaves Operations unassigned until an explicit canonical selection',async()=>{
+  const legacy=await(await links(new Request('http://isolated.invalid/links'))).json(),modern=await(await links(new Request('http://isolated.invalid/links?operations=1'))).json();
+  expect(legacy.responsibilities.map((r:any)=>r.key)).toEqual(['overall','front-desk','bar','house']);expect(modern.responsibilities.find((r:any)=>r.key==='operations')).toMatchObject({title:'Operations',label:'Not assigned',personId:null,hasPhoto:false});expect(s.saves).toBe(0);
+ });
+ it('saves only the selected Operations identity with actor audit and fresh authorized Staff readback, preserving People, photos, other links and schedules',async()=>{
+  s.state.people.push({...person('operations-person','Valentin'),photo:photoReference(version)},person('another-person','Valentin'));
+  s.state.standingResponsibilityLinks=[{propertyId:property,key:'overall',personId:'person-two',displayLabel:'Deanna',actorUserId:'prior-editor',at:'2026-11-01T12:00Z',revision:1}];const before=structuredClone(s.state);
+  expect((await select({key:'operations',personId:'operations-person',selectedName:'Valentin'})).status).toBe(200);expect(s.state.standingResponsibilityLinks?.find(r=>r.key==='operations')).toMatchObject({personId:'operations-person',displayLabel:'Valentin',actorUserId:'owner-one',propertyId:property,revision:2});expect(s.state.standingResponsibilityLinks![0]).toEqual(before.standingResponsibilityLinks![0]);expect({...s.state,standingResponsibilityLinks:before.standingResponsibilityLinks}).toEqual(before);
+  s.user={...s.user!,id:'independent-staff-reader'};allow(['STAFF_OVERVIEW_VIEW']);const fresh=await(await links(new Request('http://isolated.invalid/links?operations=1&surface=staff'))).json();expect(fresh.responsibilities.find((r:any)=>r.key==='operations')).toMatchObject({title:'Operations',label:'Valentin',personId:'operations-person',hasPhoto:true});expect(fresh).not.toHaveProperty('people');expect((await read('COVERAGE','&context=operations','operations-person')).status).toBe(200);expect((await read('COVERAGE','&context=operations','another-person')).status).toBe(403);expect(s.saves).toBe(1);expect(s.upload).not.toHaveBeenCalled();
+ });
+ it('retains revision, active-Person, actor and property authorization checks without modifying anything on rejection',async()=>{
+  s.state.people.push({...person('inactive-operations','Valentin'),active:false});const before=structuredClone(s.state);
+  expect((await select({key:'operations',expectedRevision:0})).status).toBe(409);expect((await select({key:'operations',personId:'inactive-operations',selectedName:'Valentin'})).status).toBe(404);expect((await select({key:'operations',actorUserId:'forged'})).status).toBe(400);allow(['HOUSE_COVERAGE_VIEW']);expect((await select({key:'operations'})).status).toBe(403);allow('ALL',['another-property']);expect((await select({key:'operations'})).status).toBe(403);expect(s.state).toEqual(before);expect(s.saves).toBe(0);
+ });
+});
 describe('separate canonical House responsible link',()=>{
  it('starts unassigned, then saves one explicit active Person with actor history and independent authorized readback, preserving the roster and Deanna',async()=>{
   s.state.people.push({...person('PERSON-af68e29b-c1a7-4ff8-89cc-5e89654a43ae','Tanya'),primaryFunction:'Management',functions:['Management']});
