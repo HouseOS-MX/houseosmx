@@ -28,7 +28,8 @@ export function staffContextSourceState(states:StaffSourceState[]):StaffSourceSt
 }
 export type OperatingPicture={date:string;occupancyPct:number|null;occupiedUnits:number|null;guests:number|null;arrivals:number|null;departures:number|null;metrics?:OverviewOperatingMetric[]};
 export type StaffProgramming={id:string;type:'ACTIVITY'|'EVENT';title:string;start:string;end:string;location:string;owner:string;readiness:string};
-export type StaffCoverage={scope:'PROPERTY'|'DEPARTMENT'|'OWN';scheduleStatus?:string;shifts:Array<{id:string;personId:string|null;person:string;function:string;position:string;start:string;end:string;endDate?:string;active:boolean}>};
+export type CoverageShift={id:string;personId:string|null;person:string;function:string;position:string;date?:string;start:string;end:string;endDate?:string;templateSlotId?:string;support?:boolean;active:boolean};
+export type StaffCoverage={scope:'PROPERTY'|'DEPARTMENT'|'OWN';scheduleStatus?:string;shifts:CoverageShift[];weekShifts?:CoverageShift[];cleaningPositions?:Array<{id:string;name:string}>};
 export type StaffOverview={
  /** Only present on an initial progressive read; unresolved sections are loading, never confirmed absence. */
  pendingSections?:Array<keyof Omit<StaffOverview,'pendingSections'>>;

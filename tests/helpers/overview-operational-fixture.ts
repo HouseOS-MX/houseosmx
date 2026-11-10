@@ -8,7 +8,7 @@ export function overviewOperationalFixture(options:{date?:string;asOf?:string;pm
  const section=<T>(data:T|null):StaffSection<T>=>({state:data==null?'UNAVAILABLE':current?'CURRENT':'LAST_CONFIRMED',data,asOf,source:'Synthetic canonical operational snapshot'});
  const pms=options.pms;
  const picture=pms?{date,occupancyPct:pms.counts.occupancyPct,occupiedUnits:pms.counts.bookedUnits,guests:pms.activity?.inHouseGuests??null,arrivals:pms.activity?.arrivalGuests??null,departures:pms.activity?.departureGuests??null,metrics:overviewOperatingMetrics(pms,current,'TODAY')}:null;
- const coverage:StaffCoverage={scope:'PROPERTY',scheduleStatus:'PUBLISHED',shifts:(options.assignments||[]).filter(row=>row.status==='PUBLISHED'&&row.date===date).map(row=>({id:row.id,personId:row.personId||null,person:row.person,function:row.function,position:row.position,start:row.start,end:row.end,active:row.start<='12:00'&&row.end>'12:00'}))};
+ const coverage:StaffCoverage={scope:'PROPERTY',scheduleStatus:'PUBLISHED',shifts:(options.assignments||[]).filter(row=>row.status==='PUBLISHED'&&row.date===date).map(row=>({id:row.id,personId:row.personId||null,person:row.person,function:row.function,position:row.position,date:row.date,start:row.start,end:row.end,active:row.start<='12:00'&&row.end>'12:00'}))};
  const evidence={state:'CURRENT' as const,asOf,detail:'Synthetic confirmed evidence'};
  return {ok:true,propertyId:'8335835769864192',operatingDate:date,operatingDateConfirmed:true,asOf,weatherAllowed:true,
   condition:section({condition:'ATTENTION_REQUIRED',dataHealth:current?'COMPLETE':'LAST_CONFIRMED',reason:'Synthetic governed operating evidence.'}),

@@ -30,36 +30,36 @@ describe('Overview current area responsibilities',()=>{
   ];
   const {section}=coverage();
   for(const name of ['Avery Reed','Sam Rivera','Jordan Lee'])expect(section).toContain(name);
-  expect(section).toContain('07:00–14:00 · 11:00–16:00');
-  expect(section).toContain('17:00–23:00 · not on shift now');
-  expect(section).toContain('Next:');expect(section).toContain('Not assigned');
-  expect(section).toContain('3 published assignments today');
-  expect(section.match(/aria-label="Initials for (Avery Reed|Sam Rivera)"/g)).toHaveLength(2);
+  expect(section).toContain('07:00–14:00');expect(section).toContain('11:00–16:00');
+  expect(section).toContain('17:00–23:00');
+  expect(section).toContain('Next scheduled');expect(section).toContain('Not confirmed');
+  expect(section).toContain('3 published assignments for 2026-10-19');
+  expect(section.split('<details')[0].match(/aria-label="Initials for (Avery Reed|Sam Rivera)"/g)).toHaveLength(2);
  });
  it('keeps every unassigned responsibility explicit without fabricating a person or avatar',()=>{
   mocks.assignments=[];
   const {section}=coverage(),shiftStrip=section.split('Overall operational oversight')[0];
-  expect(shiftStrip.match(/Not assigned/g)).toHaveLength(6);
+  expect(shiftStrip.match(/No published assignment<\/small>/g)).toHaveLength(4);expect(shiftStrip).toContain('Not confirmed');
   expect(shiftStrip).not.toContain('aria-label="Initials for');
   for(const title of ['Responsible for house','Front Desk','Cleaning','Bar','Activities','Night'])expect(shiftStrip).toContain(title);
-  expect(section).toContain('No published schedule assignments for 2026-10-19');
+  expect(section).toContain('0 published assignments for 2026-10-19');
  });
  it('removes Financial Reporting ownership while retaining the three unrelated responsibility cards',()=>{
-  const {section}=coverage();
+  const {html}=coverage();const section=[...html.matchAll(/<section\b[^>]*>[\s\S]*?<\/section>/g)].map(x=>x[0]).find(x=>x.includes('<h3>Operational oversight</h3>'))!;
   for(const [title,name] of [['Overall operational oversight','Deanna'],['Front Desk responsibility','Michael'],['Bar responsibility','Jorge']]){
-   const card=section.match(new RegExp(`<div><span>${title}</span><b>([\\s\\S]*?)</b>`));
+   const card=section.match(new RegExp(`<div[^>]*><span>${title}</span><b>([\\s\\S]*?)</b>`));
    expect(card).not.toBeNull();expect(card![1]).toContain(`>${name}</span>`);
    expect(card![1]).toContain(`aria-label="Initials for ${name}"`);
    expect(card![1]).not.toContain('<img'); // No inferred Person/photo for retained labels.
   }
   expect(section).not.toMatch(/Financial reporting/i);
-  expect(section).toContain('Published schedule remains the attendance source.');
+  expect(html).toContain('Scheduled time does not prove attendance.');
  });
  it('retains Michael’s published Front Desk shift, Schedule navigation and independent financial reporting',()=>{
   const {html,section}=coverage();
   expect(section).toMatch(/Front Desk[\s\S]*Michael/);
   expect(section).toContain('href="/tools/schedule"');
-  expect(section).toContain('1 published assignment today');
+  expect(section).toContain('1 published assignment for 2026-10-19');
   expect(html).toContain('data-testid="automated-financial-pulses"');
  });
  it('retains existing House coverage visibility permissions without gating automated financial reporting on a human assignment',()=>{

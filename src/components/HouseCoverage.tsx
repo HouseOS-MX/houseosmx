@@ -1,42 +1,57 @@
 'use client';
+import type {ReactNode} from 'react';
 import {useAccessSession} from './AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {canAccessProductionPath} from '@/config/access/production-route-permissions';
-import {scheduleTouchesDate,scheduleActiveAt} from '@/domain/schedule-roster';
 import type {ScheduleAssignment,ToolsState} from '@/domain/tools';
+import type {CoverageShift,StaffCoverage} from '@/domain/staff-overview';
+import {coverageClock,coverageSchedule,coverageShiftStatus} from '@/domain/house-coverage';
+import {weekStartForDate} from '@/domain/schedule-roster';
 import {Card} from './Primitives';
 import {StaffIdentity} from './StaffIdentity';
 import {StandingResponsibilities} from './StandingResponsibilities';
-import styles from '@/app/operations/overview/overview.module.css';
-import type {ReactNode} from 'react';
-import type {StaffCoverage} from '@/domain/staff-overview';
-const coverageFunctions=['Front Desk','Cleaning','Bar','Activities','Night'];
-export function HouseCoverage({operatingDate,assignments,scheduleStatus,projection,children,surface='house'}:{operatingDate:string;assignments:ScheduleAssignment[];scheduleStatus:ToolsState['scheduleStatus'];projection?:StaffCoverage;children?:ReactNode;surface?:'house'|'staff'}){
- const {profile,verification}=useAccessSession();
- if(projection)return <ProjectedHouseCoverage surface={surface} data={projection} operatingDate={operatingDate}>{children}</ProjectedHouseCoverage>;
- const staffView=surface==='staff'&&profile&&hasPermission(profile,'STAFF_OVERVIEW_VIEW');
- if(verification!=='AUTHENTICATED'||!profile||!hasPropertyAccess(profile,'8335835769864192')||!staffView&&!hasPermission(profile,'HOUSE_COVERAGE_VIEW'))return null;
- const fullSchedule=staffView||['TOOLS','TOOLS_SCHEDULE','SCHEDULE_PROPERTY_VIEW'].some(p=>hasPermission(profile,p as 'TOOLS'|'TOOLS_SCHEDULE'|'SCHEDULE_PROPERTY_VIEW'));
- const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()),nowMinutes=Number(parts.find(p=>p.type==='hour')?.value||0)*60+Number(parts.find(p=>p.type==='minute')?.value||0);
- const todayAssignments=assignments.filter(a=>scheduleTouchesDate(a,operatingDate)&&a.status==='PUBLISHED').sort((a,b)=>a.start.localeCompare(b.start));
- const assignmentIsActive=(a:ScheduleAssignment)=>scheduleActiveAt(a,operatingDate,nowMinutes);
- const leadAssignments=todayAssignments.filter(a=>a.function==='Management'||/(manager on duty|duty manager|house lead|house manager)/i.test(a.position)),houseLead=leadAssignments.find(assignmentIsActive)||leadAssignments[0],coverageRows=coverageFunctions.map(fn=>{const rows=todayAssignments.filter(a=>a.function===fn);return{fn,rows,active:rows.filter(assignmentIsActive)}});
- if(!fullSchedule)return <Card title="House coverage" meta={operatingDate} className={styles.coverage}><p className="policy">Full House coverage is unavailable with your current schedule access. No unassigned conclusion is drawn from a limited roster.</p><StandingResponsibilities surface={surface} className={styles.responsibilityGrid}/><p className={styles.responsibilityNote}>Apapacho area responsibility is not current shift assignment. Published schedule remains the attendance source.</p>{canAccessProductionPath(profile,'/tools/schedule')&&<div className={styles.coverageFooter}><a href="/tools/schedule">Open Schedule →</a></div>}{children}</Card>;
- return <Card title="House coverage" meta={scheduleStatus==="PUBLISHED"?`today · published schedule · ${operatingDate}`:`today · schedule ${scheduleStatus.toLowerCase()}`} className={styles.coverage}><div className={styles.coverageGrid}><div className={`${styles.coverageCell} ${styles.coverageLead}`}><span>Responsible for house</span><b>{houseLead?<StaffIdentity personId={houseLead.personId} name={houseLead.person} surface="COVERAGE" context={houseLead.id}/>:"Not assigned"}</b><small>{houseLead?`${houseLead.position} · ${houseLead.start}–${houseLead.end}${assignmentIsActive(houseLead)?" · on duty now":""}`:"No published House Lead / Manager on Duty assignment yet"}</small></div>{coverageRows.map(({fn,rows,active})=><div className={styles.coverageCell} key={fn}><span>{fn}</span><b>{active.length?active.map(r=><span className={styles.coveragePerson} key={r.id}><StaffIdentity personId={r.personId} name={r.person} surface="COVERAGE" context={r.id}/></span>):rows.length?<>Next: <StaffIdentity personId={rows[0].personId} name={rows[0].person} surface="COVERAGE" context={rows[0].id}/></>:"Not assigned"}</b><small>{active.length?active.map(r=>`${r.start}–${r.end}`).join(" · "):rows.length?`${rows[0].start}–${rows[0].end} · not on shift now`:"No published assignment"}</small></div>)}</div>{(staffView||profile&&hasPermission(profile,"HOUSE_COVERAGE_VIEW"))&&<><StandingResponsibilities surface={surface} className={styles.responsibilityGrid}/><p className={styles.responsibilityNote}>Apapacho area responsibility is not current shift assignment. Published schedule remains the attendance source.</p></>}<div className={styles.coverageFooter}><span>{todayAssignments.length?`${todayAssignments.length} published assignment${todayAssignments.length===1?"":"s"} today`:`No published schedule assignments for ${operatingDate}`}</span>{canAccessProductionPath(profile,'/tools/schedule')&&<a href="/tools/schedule">Open Schedule →</a>}</div>{children}</Card>;
+import styles from './HouseCoverageLayout.module.css';
+
+function Shift({row,date,photoSurface='COVERAGE'}:{row:CoverageShift;date:string;photoSurface?:'COVERAGE'|'SCHEDULE'}){
+ return <div className={styles.shift} data-coverage-shift={row.id}>
+  <StaffIdentity personId={row.personId} name={row.person} surface={photoSurface} context={row.id}/>
+  <small>{row.support&&<strong>Apoyo · </strong>}{row.date&&row.date!==date?`${row.date} · `:''}{row.start&&row.end?`${row.start}–${row.end}`:'Hours not set'}{row.endDate?` · ends ${row.endDate}`:''}<br/>{coverageShiftStatus(row,date)}</small>
+ </div>;
 }
 
-/** Both Overview pages consume the same already-scoped published Schedule projection. */
-function ProjectedHouseCoverage({data,operatingDate,children,surface}:{data:StaffCoverage;operatingDate:string;children?:ReactNode;surface:'house'|'staff'}){
+export function HouseCoverage({operatingDate,assignments,scheduleStatus,projection,definitionState,children,surface='house'}:{operatingDate:string;assignments:ScheduleAssignment[];scheduleStatus:ToolsState['scheduleStatus'];projection?:StaffCoverage;definitionState?:Partial<ToolsState>;children?:ReactNode;surface?:'house'|'staff'}){
  const {profile,verification}=useAccessSession();
  const staffView=surface==='staff'&&profile&&hasPermission(profile,'STAFF_OVERVIEW_VIEW');
- const canSchedule=profile&&hasPropertyAccess(profile,'8335835769864192')&&(staffView||['TOOLS','TOOLS_SCHEDULE','SCHEDULE_PROPERTY_VIEW','SCHEDULE_DEPARTMENT_VIEW','SCHEDULE_OWN_VIEW'].some(p=>hasPermission(profile,p as 'TOOLS')));
+ const canSchedule=profile&&hasPropertyAccess(profile,'8335835769864192')&&(staffView||(projection?['TOOLS','TOOLS_SCHEDULE','SCHEDULE_PROPERTY_VIEW','SCHEDULE_DEPARTMENT_VIEW','SCHEDULE_OWN_VIEW'].some(p=>hasPermission(profile,p as 'TOOLS')):hasPermission(profile,'HOUSE_COVERAGE_VIEW')));
  if(verification!=='AUTHENTICATED'||!canSchedule)return null;
- const full=data.scope==='PROPERTY'&&(staffView||['TOOLS','TOOLS_SCHEDULE','SCHEDULE_PROPERTY_VIEW'].some(p=>hasPermission(profile,p as 'TOOLS')));
- if(full)return <HouseCoverage surface={surface} operatingDate={operatingDate} assignments={data.shifts.map(row=>({...row,date:operatingDate,status:'PUBLISHED' as const,location:'Apapacho'})) as ScheduleAssignment[]} scheduleStatus={data.scheduleStatus==='PUBLISHED'?'PUBLISHED':'DRAFT'}>{children}</HouseCoverage>;
- const functions=full?['Management',...coverageFunctions]:Array.from(new Set(data.shifts.map(r=>r.function)));
- return <Card title="House coverage" meta={`today · ${data.scheduleStatus?.toLowerCase()||'published'} schedule · ${operatingDate}`} className={styles.coverage}>
- {!full&&<p className="policy">{data.scope==='OWN'?'Your published assignments only.':'Your department’s published assignments only.'} Full House coverage is unavailable with your current schedule access. No unassigned conclusion is drawn from a limited roster.</p>}
- <div className={styles.coverageGrid}>{functions.map(fn=>{const rows=data.shifts.filter(r=>fn==='Management'?r.function==='Management'||/(manager on duty|duty manager|house lead|house manager)/i.test(r.position):r.function===fn),active=rows.filter(r=>r.active),shown=fn==='Management'?(active.length?active:rows).slice(0,1):active.length?active:rows.slice(0,1);return <div className={`${styles.coverageCell} ${fn==='Management'?styles.coverageLead:''}`} key={fn}><span>{fn==='Management'?'Responsible for house':fn}</span><b>{shown.length?shown.map(row=><span className={styles.coveragePerson} key={row.id}><StaffIdentity personId={row.personId} name={row.person} surface={hasPermission(profile,'HOUSE_COVERAGE_VIEW')?'COVERAGE':'SCHEDULE'} context={row.id}/></span>):'Not assigned'}</b><small>{shown.length?shown.map(r=>`${r.start}–${r.end}${r.endDate?` · ends ${r.endDate}`:''}${r.active?' · on duty now':' · published shift'}`).join(' · '):'No published assignment'}</small></div>})}</div>
- {hasPermission(profile,'HOUSE_COVERAGE_VIEW')&&<><StandingResponsibilities surface={surface} className={styles.responsibilityGrid}/><p className={styles.responsibilityNote}>Apapacho area responsibility is not current shift assignment. Published schedule remains the attendance source.</p></>}
- {children}<div className={styles.coverageFooter}><span>{data.shifts.length} visible published assignments</span>{canAccessProductionPath(profile,'/tools/schedule')&&<a href="/tools/schedule">Open Schedule →</a>}</div></Card>;
+ const full=projection?projection.scope==='PROPERTY'&&(staffView||['TOOLS','TOOLS_SCHEDULE','SCHEDULE_PROPERTY_VIEW'].some(p=>hasPermission(profile,p as 'TOOLS'))):staffView||['TOOLS','TOOLS_SCHEDULE','SCHEDULE_PROPERTY_VIEW'].some(p=>hasPermission(profile,p as 'TOOLS'));
+ const data=projection??{scope:full?'PROPERTY':'OWN',scheduleStatus,...coverageSchedule({...definitionState,scheduleAssignments:full?assignments:[]},operatingDate)};
+ const canStanding=Boolean(staffView||hasPermission(profile,'HOUSE_COVERAGE_VIEW'));
+ const photoSurface=hasPermission(profile,'HOUSE_COVERAGE_VIEW')||staffView?'COVERAGE' as const:'SCHEDULE' as const;
+ const positions=full?data.cleaningPositions||[]:[],cleaning=data.shifts.filter(r=>r.function==='Cleaning');
+ const additional=cleaning.filter(r=>!positions.some(p=>p.id===r.templateSlotId));
+ const management=data.shifts.filter(r=>r.function==='Management'||/(manager on duty|duty manager|house lead|house manager)/i.test(r.position));
+ const departments=full?['Front Desk','Bar','Activities','Night']:Array.from(new Set(data.shifts.map(r=>r.function))).filter(fn=>!['Cleaning','Management'].includes(fn));
+ const clock=coverageClock(),weekRows=data.weekShifts||data.shifts;
+ const scopeNote=!full?<p className="policy">Full House coverage is unavailable with your current schedule access. {data.scope==='DEPARTMENT'?'Your department’s':'Your'} published roster only; no unassigned conclusion is drawn outside this scope.</p>:null;
+ const compose=({oversight,house,feedback}:{oversight:ReactNode;house:ReactNode;feedback:ReactNode})=><div className={styles.sections} data-house-coverage-layout>
+  {canStanding&&<Card title="Operational oversight" meta="standing responsibilities · not shift attendance"><div className={styles.standingGrid}>{oversight}</div></Card>}
+  <Card title="House coverage" meta={`published staffing · ${operatingDate}`}>
+   {scopeNote}{operatingDate!==clock.date&&<p className="policy">House operating date {operatingDate} differs from CDMX calendar date {clock.date}. Current shift status is not established for this dated roster.</p>}
+   <div className={styles.coverageGrid}>
+    <div className={styles.cell}><div className={styles.singleStanding}>{house}</div>{management.length>0&&<div className={styles.duty}><span>Published management coverage</span>{management.map(row=><Shift key={row.id} row={row} date={operatingDate} photoSurface={photoSurface}/>)}</div>}</div>
+    {departments.map(fn=><div className={styles.cell} key={fn}><span>{fn}</span>{data.shifts.filter(r=>r.function===fn).map(row=><Shift key={row.id} row={row} date={operatingDate} photoSurface={photoSurface}/>)}{!data.shifts.some(r=>r.function===fn)&&<small>No published assignment</small>}</div>)}
+    {(full||cleaning.length>0)&&<div className={styles.cell}><span>Cleaning</span><b>{cleaning.length} published {cleaning.length===1?'shift':'shifts'}</b><small>{positions.length?`${positions.length} defined positions · full dated coverage below`:'Recorded Cleaning coverage below'}</small></div>}
+   </div>
+   {feedback}
+   <details className={styles.details}><summary>Full week &amp; coverage details</summary><p>Week of {weekStartForDate(operatingDate)} · published assignments only. Scheduled time does not prove attendance. Standing responsibilities do not assign shifts or change access.</p>{!management.length&&<p>{full?'No published management shift for this date.':'No management shift in this roster scope.'}</p>}<ul className={styles.weekList}>{weekRows.map(row=><li key={row.id}><span>{row.date||'Date not established'}<small>{row.function} · {row.position}</small></span><Shift row={row} date={row.date||operatingDate} photoSurface="SCHEDULE"/></li>)}</ul>{!weekRows.length&&<p>No published assignments in this authorized roster.</p>}</details>
+   <div className={styles.footer}><span>{full?`${data.shifts.length} published assignment${data.shifts.length===1?'':'s'} for ${operatingDate}`:projection?`${data.shifts.length} visible published assignments · limited roster`:'Full roster unavailable'}</span>{canAccessProductionPath(profile,'/tools/schedule')&&<a href="/tools/schedule">Open Schedule →</a>}</div>{children}
+  </Card>
+  <Card title="Cleaning coverage" meta={`all defined positions · ${operatingDate}`}>
+   {!full?<p className="policy">Full Cleaning coverage is unavailable with this roster scope. Only authorized recorded shifts are shown.</p>:!positions.length?<p className="policy">Cleaning position definitions are unavailable. Recorded published shifts remain below; no empty position is invented.</p>:null}
+   {positions.length>0&&<div className={styles.cleaningGrid}>{positions.map(position=><div className={styles.cell} key={position.id} data-cleaning-position={position.id}><span>{position.name}</span>{cleaning.filter(r=>r.templateSlotId===position.id).map(row=><Shift key={row.id} row={row} date={operatingDate} photoSurface={photoSurface}/>)}{!cleaning.some(r=>r.templateSlotId===position.id)&&<small>No published shift for {operatingDate}</small>}</div>)}</div>}
+   {additional.length>0&&<div className={styles.additional}><span>Additional published Cleaning coverage</span><div>{additional.map(row=><Shift key={row.id} row={row} date={operatingDate} photoSurface={photoSurface}/>)}</div></div>}
+  </Card>
+ </div>;
+ return canStanding?<StandingResponsibilities surface={surface} render={compose}/>:compose({oversight:null,house:<small>Standing responsibility outside current access</small>,feedback:null});
 }

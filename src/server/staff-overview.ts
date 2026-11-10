@@ -43,6 +43,7 @@ import {overviewOperatingMetrics} from '@/domain/overview-operating-metrics';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {assessBirthdaySource} from '@/domain/birthday-source';
 import {canonicalBirthdayProjection} from './overview-retained-guests';
+import {coverageSchedule} from '@/domain/house-coverage';
 import {measureActionPhase} from './action-timing';
 
 const section=<T>(allowed:boolean,data:T|null,asOf:string|null,source:string,current=true):StaffSection<T>=>({state:!allowed?'RESTRICTED':data===null?'UNAVAILABLE':current?'CURRENT':'LAST_CONFIRMED',asOf:allowed?asOf:null,source,data:allowed?data:null});
@@ -59,8 +60,7 @@ function projectOverviewPlanning(access:ReturnType<typeof staffOverviewAccess>,t
  const programming=access.programming&&tools?tools.calendarEvents?.filter(e=>e.status==='PUBLISHED'&&!e.briefArchive&&!e.recurrenceArchived&&['ACTIVITY','EVENT'].includes(e.type)&&e.date===operatingDate).sort((a,b)=>a.start.localeCompare(b.start)).map(e=>({id:e.id,type:e.type as 'ACTIVITY'|'EVENT',title:e.title,start:e.start,end:e.end,location:e.location,owner:e.owner,readiness:house?.eventPreflight?.[e.id]||'UNKNOWN'}))||[]:null;
  const scopedTools=tools?(houseSurface?projectToolsState(tools,profile,user):tools) as Partial<ToolsState>:undefined;
  const actorScope=tools?toolsActorScope(tools,profile,user):null;
- const clock=new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()),minute=Number(clock.find(p=>p.type==='hour')?.value)*60+Number(clock.find(p=>p.type==='minute')?.value);
- const coverage=access.schedule&&scopedTools?{scope:!houseSurface||actorScope?.propertySchedule?'PROPERTY' as const:actorScope?.departmentSchedule?'DEPARTMENT' as const:'OWN' as const,scheduleStatus:tools?.scheduleStatus||'UNAVAILABLE',shifts:(scopedTools.scheduleAssignments||[]).filter((r:ScheduleAssignment)=>r.status==='PUBLISHED'&&scheduleTouchesDate(r,operatingDate)).sort((a,b)=>a.start.localeCompare(b.start)).map(r=>({id:r.id,personId:r.personId||null,person:r.person,function:r.function,position:r.position,start:r.start,end:r.end,...(r.endDate?{endDate:r.endDate}:{}),active:scheduleActiveAt(r,operatingDate,minute)}))}:null;
+ const coverage=access.schedule&&scopedTools?{scope:!houseSurface||actorScope?.propertySchedule?'PROPERTY' as const:actorScope?.departmentSchedule?'DEPARTMENT' as const:'OWN' as const,scheduleStatus:tools?.scheduleStatus||'UNAVAILABLE',...coverageSchedule(scopedTools,operatingDate)}:null;
 
  return {programming,coverage};
 }
