@@ -19,6 +19,7 @@ export function scheduleResponsibilityDenial(old: Record<string,unknown>, next: 
     const expected = saveResponsibilityDefinition(before, {responsibilityId: prior?.responsibilityId, expectedRevision: prior?.revision,
       department: definition.slot.department, name: definition.slot.name, start: definition.slot.start, end: definition.slot.end,
       headcount: definition.slot.headcount,
+      dailyHours: definition.slot.dailyHours,
       weekdays: definition.slot.weekdays, effectiveFrom: definition.effectiveFrom, oneDay: definition.oneDay, active: definition.active}, () => definition.responsibilityId);
     if (!templateEqual(expected.scheduleResponsibilityDefinitions, submitted) || !templateEqual(expected.scheduleTemplateWeeks, after.scheduleTemplateWeeks)) return "Responsibility Save must match the canonical definition and preserve scheduled weeks.";
     for (const key of new Set([...Object.keys(old), ...Object.keys(next)])) {
