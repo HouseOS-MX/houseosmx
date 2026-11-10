@@ -6,7 +6,7 @@ import type {ScheduleAssignment,ToolsState} from '@/domain/tools';
 import type {StaffCoverage} from '@/domain/staff-overview';
 const auth=vi.hoisted(()=>({profile:{id:'fixture',label:'Owner',mode:'USER',permissions:'ALL',properties:['8335835769864192']} as any,verification:'AUTHENTICATED'}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({...auth,user:{id:'fixture-owner',role:'Owner'}})}));
-vi.mock('@/components/StandingResponsibilities',()=>({StandingResponsibilities:({render}:any)=>render({oversight:<><div>Deanna</div><div>Michael</div><div>Jorge</div></>,house:<div>Responsible for house<b>Tanya</b><small>Standing responsibility · not a shift or attendance claim</small></div>,feedback:null})}));
+vi.mock('@/components/StandingResponsibilities',()=>({StandingResponsibilities:({render}:any)=>render({oversight:<><div>Deanna</div><div>Michael</div><div>Jorge</div></>,house:<div>Responsible for house<b>Tanya</b><small>Standing responsibility · not a shift or attendance claim</small></div>,night:<div data-standing-responsibility="night"><span>Night guard</span><b>Fixture guard</b><small>Standing responsibility · not a shift</small></div>,feedback:null})}));
 vi.mock('@/components/StaffIdentity',()=>({StaffIdentity:({name,personId}:any)=><span data-person-id={personId}>{name}</span>}));
 import {HouseCoverage} from '@/components/HouseCoverage';
 import styles from '@/components/HouseCoverageLayout.module.css';
@@ -18,6 +18,11 @@ beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-10T12:00:0
 afterEach(()=>vi.useRealTimers());
 const view=(data:StaffCoverage={scope:'PROPERTY',scheduleStatus:'PUBLISHED',...coverageSchedule(state(),date)},surface:'house'|'staff'='house')=>renderToStaticMarkup(<HouseCoverage surface={surface} projection={data} operatingDate={date} assignments={[]} scheduleStatus="PUBLISHED"/>);
 describe('three-row canonical coverage composition',()=>{
+ it('keeps the standing Night guard in one existing Night tile with no shift claim, preserving later published Night staffing separately',()=>{
+  const data:StaffCoverage={scope:'PROPERTY',...coverageSchedule(state(),date)},before=structuredClone(data),html=view(data),oversight=html.slice(0,html.indexOf('<h3>House coverage'));
+  expect(oversight).not.toContain('Fixture guard');expect(html.match(/data-standing-responsibility="night"/g)).toHaveLength(1);expect(html).toContain('Schedule not set');expect(html).not.toContain('Published Night coverage');expect(data).toEqual(before);
+  data.shifts.push({id:'real-night-shift',personId:'night-person',person:'Published Night person',function:'Night',position:'Night coverage',date,start:'23:00',end:'07:00',endDate:'2026-11-11',active:false});const staffed=view(data);expect(staffed).toContain('Published Night coverage');expect(staffed).toContain('Published Night person');expect(staffed).toContain('23:00–07:00');expect(staffed).toContain('Fixture guard');expect(staffed).not.toContain('Schedule not set');expect(data.shifts.filter(r=>r.person==='Fixture guard')).toHaveLength(0);
+ });
  it('keeps all current people and tied next starts visible, directing other saved shifts to Schedule without embedding the roster',()=>{
   vi.setSystemTime(new Date('2026-11-10T14:00:00Z'));
   const shifts=[['ended','05:00','07:00'],['current','07:00','14:00'],['next-a','11:00','16:00'],['next-b','11:00','15:00'],['later','16:00','21:00']].map(([id,start,end])=>({id,person:id,personId:id,function:'Front Desk',position:'FD',date,start,end,active:false}));

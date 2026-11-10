@@ -28,6 +28,14 @@ beforeEach(()=>{vi.clearAllMocks();vi.stubGlobal('window',new EventTarget());pho
 }));});
 afterEach(async()=>{for(const tree of mounted)await act(async()=>tree.unmount());vi.unstubAllGlobals();});
 describe('compact explicit-identity presentation',()=>{
+ it('places the canonical Night guard only in the dedicated Night fragment, never in oversight, across fresh reads',async()=>{
+  current=current.map(row=>row.key==='night'?{...row,label:'Jose Luis',personId:'night-guard',hasPhoto:false}:row);
+  const view=()=> <StandingResponsibilities render={({oversight,house,night,feedback})=><><section data-row="oversight">{oversight}</section><section data-row="house">{house}</section><section data-row="night">{night}</section>{feedback}</>}/>;
+  const tree=await mount(view()),oversight=tree.root.findByProps({'data-row':'oversight'}),night=tree.root.findByProps({'data-row':'night'});
+  expect(oversight.findAll(node=>Boolean(node.props['data-standing-responsibility'])).map(n=>n.props['data-standing-responsibility'])).toEqual(['overall','front-desk','bar']);expect(oversight.findAll(node=>node.type==='span'&&node.children.includes('Jose Luis'))).toHaveLength(0);
+  expect(night.findByProps({'data-standing-responsibility':'night'})).toBeDefined();expect(JSON.stringify(tree.toJSON())).toContain('Jose Luis');expect(JSON.stringify(tree.toJSON())).toContain('Standing responsibility · not a shift');expect(posts).toHaveLength(0);expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain('night=1');
+  const fresh=await mount(view());expect(JSON.stringify(fresh.toJSON())).toContain('Jose Luis');expect(posts).toHaveLength(0);
+ });
  it('uses one canonical standing snapshot for the separate oversight and House rows, with no automatic identity write',async()=>{
   current=current.map(row=>row.key==='house'?{...row,label:'Tanya',personId:'PERSON-af68e29b-c1a7-4ff8-89cc-5e89654a43ae',hasPhoto:false}:row);
   const tree=await mount(<StandingResponsibilities render={({oversight,house,feedback})=><><section data-row="oversight">{oversight}</section><section data-row="house">{house}</section>{feedback}</>}/>);
