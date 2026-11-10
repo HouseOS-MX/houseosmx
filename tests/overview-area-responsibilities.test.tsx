@@ -38,10 +38,11 @@ describe('Overview current area responsibilities',()=>{
  });
  it('keeps every unassigned responsibility explicit without fabricating a person or avatar',()=>{
   mocks.assignments=[];
-  const {section}=coverage(),shiftStrip=section.split('Overall operational oversight')[0];
+  const {section,html}=coverage(),shiftStrip=section.split('Overall operational oversight')[0];
   expect(shiftStrip.match(/No published assignment<\/small>/g)).toHaveLength(4);expect(shiftStrip).toContain('Not confirmed');
   expect(shiftStrip).not.toContain('aria-label="Initials for');
-  for(const title of ['Responsible for house','Front Desk','Cleaning','Bar','Activities','Night'])expect(shiftStrip).toContain(title);
+  for(const title of ['Responsible for house','Front Desk','Bar','Activities','Night'])expect(shiftStrip).toContain(title);
+  expect(shiftStrip).not.toContain('<span>Cleaning</span>');expect(html).toContain('<h3>Cleaning coverage</h3>');
   expect(section).toContain('0 published assignments for 2026-10-19');
  });
  it('removes Financial Reporting ownership while retaining the three unrelated responsibility cards',()=>{

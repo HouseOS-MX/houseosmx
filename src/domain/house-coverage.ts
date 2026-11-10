@@ -27,3 +27,13 @@ export function coverageShiftStatus(row:CoverageShift,date:string,now=new Date()
  const current=Date.parse(`${clock.date}T00:00:00Z`)/60000+clock.minute;
  return current<range.start?'Next scheduled':current>=range.end?'Ended':'Scheduled now';
 }
+
+/** Compact display only: all concurrent shifts, the next start (including ties), and uncertain rows. */
+export function compactCoverageShifts(rows:CoverageShift[],date:string,now=new Date()){
+ const clock=coverageClock(now);
+ if(date!==clock.date)return rows.slice();
+ const current=Date.parse(`${clock.date}T00:00:00Z`)/60000+clock.minute;
+ const ranges=rows.map(row=>({row,range:row.date?scheduleInterval({...row,date:row.date}):null}));
+ const next=Math.min(...ranges.flatMap(({range})=>range&&range.start>current?[range.start]:[]));
+ return ranges.filter(({range})=>!range||(range.start<=current&&current<range.end)||range.start===next).map(({row})=>row);
+}
