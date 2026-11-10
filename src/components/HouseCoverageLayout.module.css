@@ -5,10 +5,11 @@
 .groupHeading h4{margin:0;font:9px/1.4 var(--mono);text-transform:uppercase;letter-spacing:.04em}.groupHeading small{font:8px/1.4 var(--mono);color:var(--muted)}
 .standingGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:9px}
 .standingGrid>div,.cell{padding:10px;background:var(--paper2);min-width:0;overflow-wrap:anywhere}
-.standingGrid>div{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;align-items:center}
+.standingGrid>div{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;align-items:center;background:var(--dark2);color:var(--white)}
 .standingGrid>div>span,.standingGrid>div>small,.standingGrid>div>div{grid-column:1/-1}
-.standingGrid b{font-size:13px;min-width:0}.standingGrid button{justify-self:end}
+.standingGrid b{font-size:13px;min-width:0;color:var(--white)}.standingGrid button{justify-self:end}
 .standingGrid>div>span,.cell>span,.singleStanding>div>span,.duty>span,.additional>span{display:block;font:8px/1.4 var(--mono);text-transform:uppercase;color:var(--muted);letter-spacing:.04em}
+.standingGrid>div>span,.standingGrid>div>small{color:var(--color-on-dark-secondary)}
 .coverageGrid,.cleaningGrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:9px}
 .cleaningGrid{grid-template-columns:repeat(5,minmax(0,1fr))}
 .lead{background:var(--dark2);color:var(--white)}
