@@ -39,7 +39,7 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
   <Card title="House coverage" meta={`published staffing · ${operatingDate}`}>
    {scopeNote}{operatingDate!==clock.date&&<p className="policy">House operating date {operatingDate} differs from CDMX calendar date {clock.date}. Current shift status is not established for this dated roster.</p>}
    <div className={styles.coverageGrid}>
-    <div className={styles.cell}><div className={styles.singleStanding}>{house}</div>{management.length>0&&<div className={styles.duty}><span>Published management coverage</span>{management.map(row=><Shift key={row.id} row={row} date={operatingDate} photoSurface={photoSurface}/>)}</div>}</div>
+    <div className={`${styles.cell} ${styles.lead}`}><div className={styles.singleStanding}>{house}</div>{management.length>0&&<div className={styles.duty}><span>Published management coverage</span>{management.map(row=><Shift key={row.id} row={row} date={operatingDate} photoSurface={photoSurface}/>)}</div>}</div>
     {departments.map(fn=><div className={styles.cell} key={fn}><span>{fn}</span>{data.shifts.filter(r=>r.function===fn).map(row=><Shift key={row.id} row={row} date={operatingDate} photoSurface={photoSurface}/>)}{!data.shifts.some(r=>r.function===fn)&&<small>No published assignment</small>}</div>)}
     {(full||cleaning.length>0)&&<div className={styles.cell}><span>Cleaning</span><b>{cleaning.length} published {cleaning.length===1?'shift':'shifts'}</b><small>{positions.length?`${positions.length} defined positions · full dated coverage below`:'Recorded Cleaning coverage below'}</small></div>}
    </div>
