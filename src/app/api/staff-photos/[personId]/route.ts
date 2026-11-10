@@ -9,7 +9,7 @@ export async function GET(request:Request,{params}:Context){try{
  const access=await staffAccess(),doc=await staffTools(true),person=staffPerson(doc.state,(await params).personId),url=new URL(request.url),surface=url.searchParams.get('surface') as StaffIdentitySurface;
  if(!canReadStaffPhoto(doc.state,access.profile,access.user,person,surface,url.searchParams.get('context')||undefined))throw new StaffIdentityError('Staff photo is outside this authorized identity surface.',403);
  const version=photoVersion(person.photo);
- if(url.searchParams.get('metadata')==='1')return Response.json({revision:doc.revision,hasPhoto:Boolean(version),cleanupPending:doc.state.staffPhotoJobs?.some(row=>row.personId===person.id)||false},{headers:privatePhotoHeaders});
+ if(url.searchParams.get('metadata')==='1')return Response.json({revision:doc.revision,version,hasPhoto:Boolean(version),cleanupPending:doc.state.staffPhotoJobs?.some(row=>row.personId===person.id)||false,uploadPending:doc.state.staffPhotoJobs?.some(row=>row.personId===person.id&&row.phase==='UPLOAD')||false},{headers:privatePhotoHeaders});
  if(!version)throw new StaffIdentityError('No staff photo.',404);
  const bytes=await readStaffPhoto(STAFF_PROPERTY_ID,person.id,version);
  // Revalidate after the Storage read: removal/revocation cannot return a stale private image.
@@ -29,7 +29,7 @@ async function post(request:Request,{params}:Context){try{
  // Resolve Person and revision before image processing or any storage operation.
  const doc=await staffTools(),person=staffPerson(doc.state,id);if(doc.revision!==revision)throw new StaffIdentityError('People changed. Refresh before saving.',409);
  requireStaffPhotoUpload(access,doc.state,person,surface as StaffIdentitySurface,context);
- if(person.photo||doc.state.staffPhotoJobs?.some(job=>job.personId===id))throw new StaffIdentityError('Photo replacement or retry pending recovery is disabled during the upload-only pilot.',409);
+ if(doc.state.staffPhotoJobs?.some(job=>job.personId===id&&job.phase==='UPLOAD'))throw new StaffIdentityError('A previous photo upload is pending recovery. The saved photo is preserved; refresh before retrying.',409);
  const bytes=await normalizeStaffPhoto(new Uint8Array(await file.arrayBuffer()),file.type).catch(error=>{throw new StaffIdentityError(error instanceof Error?error.message:'Photo could not be decoded.');});
  return Response.json(await changeStaffPhoto(access,id,revision,bytes,surface as StaffIdentitySurface,context),{headers:privatePhotoHeaders});
  }catch(error){return staffError(error);}}
