@@ -12,6 +12,8 @@ export interface ScheduleTemplateSlot {
  weekdays:number[]; headcount:number; eligibleFunctions:ToolFunction[];
  eligibleStaffType?:"STAFF"|"VOLUNTEER"; required:boolean;
  severity:ScheduleTemplateSeverity; order:number; archived:boolean;
+ /** Reusable Cleaning position; hours exist only in explicit dated overrides. */
+ dailyHours?:true;
 }
 export interface ScheduleTemplate {
  id:string; propertyId:string; name:string; description:string;
@@ -34,10 +36,11 @@ export const templateEqual=(left:unknown,right:unknown):boolean=>{
 const exactKeys=(value:object,keys:string[])=>Object.keys(value).every(key=>keys.includes(key));
 export const slotDayKey=(slotId:string,date:string)=>`${slotId}:${date}`;
 export function templateSlotError(slot:ScheduleTemplateSlot):string|null {
- if(!slot||!exactKeys(slot,["id","department","name","start","end","weekdays","headcount","eligibleFunctions","eligibleStaffType","required","severity","order","archived"]))return "Invalid template slot fields.";
+ if(!slot||!exactKeys(slot,["id","department","name","start","end","weekdays","headcount","eligibleFunctions","eligibleStaffType","required","severity","order","archived","dailyHours"]))return "Invalid template slot fields.";
  if(typeof slot.id!=="string"||!slot.id||typeof slot.name!=="string"||!slot.name.trim())return "Each slot needs an ID and name.";
  if(!scheduleFunctions.includes(slot.department))return "Choose an existing scheduler department.";
- if(scheduleDuration(slot)===null)return "Slot start and end must be valid, unequal times. An earlier end is next day.";
+ if(slot.dailyHours!==undefined&&(slot.dailyHours!==true||slot.department!=="Cleaning"||slot.start!==""||slot.end!==""||slot.required||slot.headcount!==1))return "Daily hours require an optional, single-person Cleaning position without recurring times.";
+ if(!slot.dailyHours&&scheduleDuration(slot)===null)return "Slot start and end must be valid, unequal times. An earlier end is next day.";
  if(!Array.isArray(slot.weekdays)||!slot.weekdays.length||new Set(slot.weekdays).size!==slot.weekdays.length||slot.weekdays.some(day=>!Number.isInteger(day)||day<0||day>6))return "Choose valid active weekdays.";
  if(!Number.isInteger(slot.headcount)||slot.headcount<1)return "Headcount must be a whole number of at least one.";
  if(!Array.isArray(slot.eligibleFunctions)||!slot.eligibleFunctions.length||new Set(slot.eligibleFunctions).size!==slot.eligibleFunctions.length||slot.eligibleFunctions.some(fn=>!scheduleFunctions.includes(fn)))return "Choose existing eligible Work Profile functions.";
@@ -89,6 +92,7 @@ export function templateSlotAssignment(state:ToolsState,snapshotId:string,slotId
  if(!snapshot||!slot||!scheduleWeekDates(snapshot.weekStart).includes(date)||!slot.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay())||!Number.isSafeInteger(seat)||seat<0)throw new Error("This template position is unavailable.");
  const person=state.people.find(row=>row.id===personId);if(!person||!personEligibleForSlot(person,slot))throw new Error("Select an active, eligible canonical Person.");
  const time=slotOnDate(snapshot,slot,date);
+ if(scheduleDuration(time)===null)throw new Error("Set this date's hours before assigning a person. Unscheduled days remain blank.");
  return canonicalScheduleAssignment({date,function:slot.department,position:slot.name,person:person.name,personId:person.id,start:time.start,end:time.end,location:snapshot.propertyId===schedulePropertyId?"Apapacho":snapshot.propertyId,status:"DRAFT",templateWeekId:snapshot.id,templateSlotId:slot.id,templateSeat:seat});
 }
 /** Moving outside an applied slot becomes a custom shift; coverage expectations stay pinned. */
@@ -141,8 +145,9 @@ export function addScheduleTemplateSlot(state:ToolsState,snapshotId:string,slot:
 /** Adapter into the existing continuous coverage engine, shared by browser and server. */
 export function scheduleCoverageForWeek(state:Pick<ToolsState,"scheduleTemplateWeeks">,weekStart:string,propertyId=schedulePropertyId):readonly ScheduleCoverageRule[]{
  const snapshot=templateWeekFor(state,weekStart,propertyId);if(!snapshot)return governedScheduleCoverageRules;
- return [...governedScheduleCoverageRules,...snapshot.slots.filter(slot=>!slot.archived).flatMap(slot=>scheduleWeekDates(weekStart).filter(date=>slot.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay())).map(date=>{
+ return [...governedScheduleCoverageRules,...snapshot.slots.filter(slot=>!slot.archived).flatMap(slot=>scheduleWeekDates(weekStart).filter(date=>slot.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay())).flatMap(date=>{
   const time=slotOnDate(snapshot,slot,date);
+  if(slot.dailyHours&&scheduleDuration(time)===null)return [];
   return {id:slotDayKey(slot.id,date),source:`${snapshot.templateName} v${snapshot.templateVersion} · ${slot.name}`,department:slot.department,weekdays:[new Date(`${date}T12:00:00Z`).getUTCDay()],start:time.start,end:time.end,minimumPeople:slot.headcount,requiredPosition:slot.name,allowLegacyTimeMatch:snapshot.templateId===operatingScheduleId,eligibleFunctions:slot.eligibleFunctions,eligibleStaffType:slot.eligibleStaffType,severity:slot.required?slot.severity==="BLOCK"?"BLOCKER":slot.severity==="WARN"?"WARNING":"INFORM":"INFORM"} as ScheduleCoverageRule;
  }))];
 }

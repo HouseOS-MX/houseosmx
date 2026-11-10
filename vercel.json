@@ -105,6 +105,7 @@
       "feat/c-birthday-details-table-01": false,
       "fix/c-booked-birthday-candle-01": false,
       "fix/d-staff-photo-upload-access-01": false,
+      "fix/c-schedule-housekeeping-positions-20261109": false,
       "fix/d-staff-photo-change-01": false
     }
   },
