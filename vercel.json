@@ -105,7 +105,8 @@
       "feat/c-birthday-details-table-01": false,
       "fix/c-booked-birthday-candle-01": false,
       "fix/d-staff-photo-upload-access-01": false,
-      "fix/d-staff-photo-change-01": false
+      "fix/d-staff-photo-change-01": false,
+      "fix/d-photo-confirmation-refresh-01": false
     }
   },
   "crons": [

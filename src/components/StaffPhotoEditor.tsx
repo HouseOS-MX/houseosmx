@@ -1,14 +1,12 @@
 'use client';
 import {useEffect,useId,useRef,useState} from 'react';
 import {useAccessSession} from './AccessGate';
-import {useToolsRuntime} from './ToolsRuntime';
-import {canReadScopedTools} from '@/server/scoped-tools-access';
 import {STAFF_PHOTO_MAX_BYTES,photoReference,photoVersion,type StaffIdentitySurface} from '@/domain/staff-identity';
 import {StaffAvatar,canShowStaffPhoto,announceStaffPhotoSaved} from './StaffAvatar';
 import styles from './StaffIdentity.module.css';
 type Snapshot={revision:number;version?:string|null;hasPhoto:boolean;cleanupPending:boolean;uploadPending?:boolean};
 export function StaffPhotoEditor({personId,name,surface='PEOPLE',context,onSaved}:{personId:string;name:string;surface?:StaffIdentitySurface;context?:string;onSaved?:(snapshot:Snapshot)=>void}){
- const {profile,user,verification}=useAccessSession(),{refreshToolsConfirmed}=useToolsRuntime(),inputId=useId(),busyRef=useRef(false),identityRef=useRef(''),inputRef=useRef<HTMLInputElement>(null);
+ const {profile,user,verification}=useAccessSession(),inputId=useId(),busyRef=useRef(false),identityRef=useRef(''),inputRef=useRef<HTMLInputElement>(null);
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null),[file,setFile]=useState<File|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState(''),[needsReview,setNeedsReview]=useState(false);
  const authorized=Boolean(user&&canShowStaffPhoto(profile,surface)),canEdit=authorized&&verification==='AUTHENTICATED',scope=`${user?.id}:${personId}:${surface}:${context??''}:${JSON.stringify(profile)}`;
  const read=async()=>{const response=await fetch(`/api/staff-photos/${encodeURIComponent(personId)}?${new URLSearchParams({surface,metadata:'1',...(context?{context}:{})})}`,{cache:'no-store'}),data=await response.json();if(!response.ok)throw Error(data.error||'Photo details are unavailable.');return data as Snapshot;};
@@ -25,10 +23,9 @@ export function StaffPhotoEditor({personId,name,surface='PEOPLE',context,onSaved
    if(!Number.isSafeInteger(data.revision)||typeof data.version!=='string'||photoVersion(photoReference(data.version))!==data.version)throw Error('Photo save is unconfirmed. Refresh photo details before retrying.');
    const fresh=await read();if(identityRef.current!==startedScope)return;
    if(fresh.hasPhoto!==true||fresh.version!==data.version||!Number.isSafeInteger(fresh.revision)||fresh.revision<data.revision)throw Error('Photo save is unconfirmed. Refresh photo details before retrying.');
-   let refreshWarning='';if(profile&&canReadScopedTools(profile))try{await refreshToolsConfirmed();}catch{refreshWarning=' Other profile details could not refresh; the photo itself is confirmed.';}if(identityRef.current!==startedScope)return;
    setFile(null);if(inputRef.current)inputRef.current.value='';setSnapshot(fresh);onSaved?.(fresh);
    announceStaffPhotoSaved(personId,fresh.revision,`${user?.id}:${JSON.stringify(profile)}`);
-   setMessage(`Photo saved. Confirmed from the saved profile.${refreshWarning}`);
+   setMessage('Photo saved. Confirmed from the saved profile.');
   }catch(e){if(identityRef.current===startedScope){setError(e instanceof Error?e.message:'Photo was not saved.');setNeedsReview(true);}}finally{busyRef.current=false;setBusy(false);}
  };
  if(!authorized)return null;
