@@ -114,7 +114,8 @@
       "perf/b-overview-phase-timing-01": false,
       "perf/b-overview-requirement-read-01": false,
       "fix/c-schedule-past-planned-01": false,
-      "ui/a-coverage-composition-02": false
+      "ui/a-coverage-composition-02": false,
+      "fix/a-house-responsible-black-card": false
     }
   },
   "crons": [

@@ -7,6 +7,9 @@
 .standingGrid>div>span,.cell>span,.singleStanding>div>span,.duty>span,.additional>span{display:block;font:8px/1.4 var(--mono);text-transform:uppercase;color:var(--muted);letter-spacing:.04em}
 .coverageGrid,.cleaningGrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:9px}
 .cleaningGrid{grid-template-columns:repeat(5,minmax(0,1fr))}
+.lead{background:var(--dark2);color:var(--white)}
+.lead .singleStanding>div>span,.lead .singleStanding small,.lead .duty>span,.lead .shift small{color:var(--color-on-dark-secondary)}
+.lead b{color:var(--white)}
 .cell>span{margin-bottom:9px}.cell>b{display:block;font-size:15px;margin:4px 0 7px}
 .shift{display:grid;gap:3px;margin-top:9px;font-size:12px;line-height:1.35;min-width:0}
 .shift:first-of-type{margin-top:0}.shift small,.cell>small,.singleStanding small,.duty>small{display:block;font:8px/1.5 var(--mono);color:var(--muted);overflow-wrap:anywhere}
