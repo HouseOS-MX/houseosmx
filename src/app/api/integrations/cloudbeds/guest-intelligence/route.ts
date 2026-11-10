@@ -1,4 +1,5 @@
-import {syncBirthdayActivationIfActive} from "@/server/birthday-activation-three-s";
+import {readScheduledOperationalReceipt} from '@/server/scheduled-operational-status';
+import type {refreshScheduledGuestControls} from '@/server/scheduled-guest-controls';
 import {isDrinkCounterCountryRequest} from "@/config/access/drink-counter";
 import {canonicalBirthdayProjection,readOverviewRetainedGuests} from "@/server/overview-retained-guests";
 import {cookies} from "next/headers";
@@ -8,11 +9,9 @@ import {getCanonicalCloudbedsGuests,getCanonicalCloudbedsNationalities,getCanoni
 import {dobGuestKey} from "@/server/cloudbeds-dob";
 import {DOB_REFRESH_MS,getCloudbedsDobSnapshot} from "@/server/cloudbeds-dob-snapshot";
 import {getBirthdayPartyContexts,getCloudbedsTravelPartySummary} from "@/server/cloudbeds-travel-party";
-import {calculateGuestDataCoverage,syncGuestDataCompletenessControl} from "@/server/guest-data-completeness-control";
+import {calculateGuestDataCoverage} from "@/server/guest-data-completeness-control";
 import {previewGuestFixturesAllowed} from "@/server/preview-guest-fixtures";
 import {cloudbedsFailureResponse} from "@/server/cloudbeds-request";
-import {syncDobThreeSIfActivated} from "@/server/dob-three-s";
-import {syncNationalityThreeSIfActivated} from "@/server/nationality-three-s";
 import {readCurrentDobCoverage} from '@/server/cloudbeds-dob-coverage';
 
 export const runtime="nodejs";
@@ -62,16 +61,14 @@ export async function GET(request:Request){
   const dobProjection=await readCurrentDobCoverage(result.data.date);
   const birthdayProjection=canonicalBirthdayProjection(dobSnapshot,today);
   const upcomingBirthdays=birthdayProjection.upcomingBirthdays;
-  // Optional party context does not supply any of the governance writes below.
-  // Keep their existing order, while allowing this independent lookup to finish.
+  // Optional context and saved governance receipts are independent reads.
   const birthdayPlanningRead=getBirthdayPartyContexts(upcomingBirthdays).catch(()=>({}));
   const guestDataCoverage=calculateGuestDataCoverage({guests:dobProjection.guests,nationalities,nationalityTruth:nationality?.data.nationalityTruth,residenceCountries:nationality?.data.residenceCountries,expectedGuests:dobProjection.coverage.expectedGuests,serviceDate:result.data.date,dobCoverage:dobProjection.coverage});
-  const guestDataControl=today&&nationality?await syncGuestDataCompletenessControl({date:today.data.date,coverage:guestDataCoverage}).catch(()=>null):null;
-  const [dobThreeS,nationalityThreeS]=await Promise.all([syncDobThreeSIfActivated(dobSnapshot,dobProjection),syncNationalityThreeSIfActivated()]);
+  const receipt=await readScheduledOperationalReceipt('GUEST_CONTROLS',result.data.date);
+  const {guestDataControl=null,dobThreeS=null,nationalityThreeS=null}=receipt?.value as Awaited<ReturnType<typeof refreshScheduledGuestControls>>|undefined??{};
 
   const dobByGuest=new Map([...dobSnapshot.birthdays.guests,...dobSnapshot.roster.guests].map(guest=>[dobGuestKey(guest),guest] as const));
   const guests=result.data.guests.map(guest=>{const enriched=dobByGuest.get(dobGuestKey(guest));return enriched?{...guest,birthDate:enriched.birthDate}:guest});
-  await syncBirthdayActivationIfActive();
   const birthdays=upcomingBirthdays.filter(guest=>guest.birthdayToday);
   const [travelParty,birthdayPlanning]=await Promise.all([travelPartyRead,birthdayPlanningRead]);
 
@@ -88,6 +85,7 @@ export async function GET(request:Request){
    birthdayDobDiagnostics:dobSnapshot.birthdays.diagnostics,
    guestDataCoverage,
    guestDataControl,
+   governanceSource:{state:receipt?.state??'UNAVAILABLE',confirmedAt:receipt?.confirmedAt??null},
    dobThreeS:dobThreeS?{standardId:"std-frontdesk-dob-capture",standardVersion:1,trigger:"CLOUDBEDS_GUEST_DOB_CAPTURE",evaluation:dobThreeS.evaluation,requirementId:dobThreeS.requirementId}:null,
    nationalityThreeS:nationalityThreeS?{standardId:"std-frontdesk-nationality-capture",standardVersion:1,trigger:"CLOUDBEDS_GUEST_NATIONALITY_CAPTURE",evaluation:nationalityThreeS.evaluation,requirementId:nationalityThreeS.requirementId}:null,
    sync:result.sync,

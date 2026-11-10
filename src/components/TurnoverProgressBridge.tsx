@@ -15,6 +15,13 @@ import {requestOverviewSource} from "@/lib/use-overview-source";
 type HostMode="overview"|"housekeeping";
 
 export function TurnoverProgressBridge(){
+ const pathname=usePathname();
+ // Overview owns its canonical card. Other screens must not mount the legacy
+ // work-state reader/subscription merely because the application shell opened.
+ return pathname==='/operations/housekeeping'?<ActiveTurnoverProgressBridge/>:null;
+}
+
+function ActiveTurnoverProgressBridge(){
   const pathname=usePathname();
   const {state}=useHouseRuntime();
   const [queue,setQueue]=useState<CloudbedsWorkQueue|null>(null);

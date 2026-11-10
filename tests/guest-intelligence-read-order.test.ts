@@ -1,6 +1,7 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 
-const m=vi.hoisted(()=>Object.fromEntries(['session','permission','guests','nationality','today','travel','snapshot','coverage','control','dobThreeS','nationalityThreeS','activation','planning','retained'].map(key=>[key,vi.fn()])) as Record<string,ReturnType<typeof vi.fn>>);
+const m=vi.hoisted(()=>Object.fromEntries(['session','permission','guests','nationality','today','travel','snapshot','coverage','control','dobThreeS','nationalityThreeS','activation','planning','retained','receipt'].map(key=>[key,vi.fn()])) as Record<string,ReturnType<typeof vi.fn>>);
+vi.mock('@/server/scheduled-operational-status',()=>({readScheduledOperationalReceipt:m.receipt}));
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'isolated-session'})})}));
 vi.mock('@/server/house-store',()=>({sessionUser:m.session}));
 vi.mock('@/server/access-control',()=>({userHasPermissionResolved:m.permission,permissionDenied:()=>Response.json({ok:false},{status:403})}));
@@ -30,21 +31,20 @@ beforeEach(()=>{
  m.coverage.mockResolvedValue({guests:[],coverage:{expectedGuests:8,sourceObservedPopulation:7,profileMissing:1}});
  for(const key of ['control','dobThreeS','nationalityThreeS','activation'])m[key].mockResolvedValue(null);
  m.planning.mockResolvedValue({});m.retained.mockResolvedValue({ok:true,retained:true,date:'2026-11-09'});
+ m.receipt.mockResolvedValue({state:'LAST_CONFIRMED',confirmedAt:'2026-11-09T17:58:00Z',value:{guestDataControl:null,dobThreeS:null,nationalityThreeS:null}});
 });
 
 describe('Guest Intelligence independent read ordering',()=>{
- it('does not hold DOB reads and existing governance behind optional travel attribution',async()=>{
+ it('does not hold saved DOB reads behind optional travel attribution',async()=>{
   const slow=deferred<unknown>();m.travel.mockReturnValue(slow.promise);const request=open();await flush();
-  expect(m.snapshot).toHaveBeenCalledTimes(1);expect(m.coverage).toHaveBeenCalledTimes(1);expect(m.activation).toHaveBeenCalledTimes(1);
+  expect(m.snapshot).toHaveBeenCalledTimes(1);expect(m.coverage).toHaveBeenCalledTimes(1);expect(m.activation).not.toHaveBeenCalled();
   slow.resolve({parties:['isolated-party']});const response=await request;expect(response.status).toBe(200);expect((await response.json()).travelParty).toEqual({parties:['isolated-party']});
  });
- it('starts optional party planning before governance completes but preserves governance write order',async()=>{
-  const blocked=deferred<unknown>();m.control.mockReturnValue(blocked.promise);const request=open();await flush();
-  expect(m.planning).toHaveBeenCalledTimes(1);expect(m.dobThreeS).not.toHaveBeenCalled();expect(m.nationalityThreeS).not.toHaveBeenCalled();expect(m.activation).not.toHaveBeenCalled();
-  blocked.resolve(null);await request;
-  expect(m.dobThreeS.mock.invocationCallOrder[0]).toBeGreaterThan(m.control.mock.invocationCallOrder[0]);
-  expect(m.activation.mock.invocationCallOrder[0]).toBeGreaterThan(m.dobThreeS.mock.invocationCallOrder[0]);
-  expect(m.activation.mock.invocationCallOrder[0]).toBeGreaterThan(m.nationalityThreeS.mock.invocationCallOrder[0]);
+ it('reads the existing scheduled receipt without reconciling or activating tracking',async()=>{
+  const response=await open(),body=await response.json();
+  expect(m.receipt).toHaveBeenCalledWith('GUEST_CONTROLS','2026-11-09');
+  expect(body.governanceSource).toEqual({state:'LAST_CONFIRMED',confirmedAt:'2026-11-09T17:58:00Z'});
+  for(const key of ['control','dobThreeS','nationalityThreeS','activation'])expect(m[key]).not.toHaveBeenCalled();
  });
  it('still reads membership coverage after the potentially refreshing DOB snapshot completes',async()=>{
   const blocked=deferred<unknown>();m.snapshot.mockReturnValue(blocked.promise);const request=open();await flush();expect(m.coverage).not.toHaveBeenCalled();
