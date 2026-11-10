@@ -17,7 +17,7 @@ export interface CanonicalPerson{
 }
 
 const toolsState=(value:unknown):Partial<ToolsState>=>value&&typeof value==="object"&&!Array.isArray(value)?value as Partial<ToolsState>:{};
-function bindingIssue(person:RosterPerson,people:RosterPerson[],users:StoredUser[]):CanonicalPerson["bindingIssue"]{
+function bindingIssue(person:RosterPerson,people:RosterPerson[],users:readonly StoredUser[]):CanonicalPerson["bindingIssue"]{
  if(!person.authUserId)return undefined;
  const user=users.find(row=>row.id===person.authUserId);
  if(!user)return "AUTH_NOT_FOUND";
@@ -27,9 +27,11 @@ function bindingIssue(person:RosterPerson,people:RosterPerson[],users:StoredUser
  return undefined;
 }
 
-export async function listCanonicalPeople(){const [doc,users]=await Promise.all([getSharedDocument("tools"),listAllUsers()]);const state=toolsState(doc?.state),people=state.people||[],claimed=new Set<string>();const out:CanonicalPerson[]=people.map(person=>{const issue=bindingIssue(person,people,users),user=person.authUserId&&!issue?users.find(row=>row.id===person.authUserId):undefined;if(user)claimed.add(user.id);const functions=person.functions||[];return{id:person.id,userCode:person.userCode||user?.userCode||"",displayName:person.name,active:person.active,operational:true,primaryFunction:person.primaryFunction,functions,capabilities:[...new Set([...(person.capabilities||[]),...functions])],auth:user?{userId:user.id,userCode:user.userCode,role:user.role,active:user.active}:undefined,bindingIssue:issue,scheduleAssignmentIds:(state.scheduleAssignments||[]).filter(row=>row.personId===person.id).map(row=>row.id),trainingProgressIds:(state.trainingProgress||[]).filter(row=>row.personId===person.id).map(row=>row.id)};});for(const user of users){if(claimed.has(user.id))continue;out.push({id:`auth-person:${user.id}`,userCode:user.userCode,displayName:user.displayName,active:user.active,operational:false,functions:[],capabilities:[],auth:{userId:user.id,userCode:user.userCode,role:user.role,active:user.active},scheduleAssignmentIds:[],trainingProgressIds:[]});}return out.sort((a,b)=>a.displayName.localeCompare(b.displayName));}
+/** Optional request-local user snapshot; no cache or cross-request authority reuse. */
+export async function listCanonicalPeople(userSnapshot?:readonly StoredUser[]){const [doc,users]=await Promise.all([getSharedDocument("tools"),userSnapshot??listAllUsers()]);const state=toolsState(doc?.state),people=state.people||[],claimed=new Set<string>();const out:CanonicalPerson[]=people.map(person=>{const issue=bindingIssue(person,people,users),user=person.authUserId&&!issue?users.find(row=>row.id===person.authUserId):undefined;if(user)claimed.add(user.id);const functions=person.functions||[];return{id:person.id,userCode:person.userCode||user?.userCode||"",displayName:person.name,active:person.active,operational:true,primaryFunction:person.primaryFunction,functions,capabilities:[...new Set([...(person.capabilities||[]),...functions])],auth:user?{userId:user.id,userCode:user.userCode,role:user.role,active:user.active}:undefined,bindingIssue:issue,scheduleAssignmentIds:(state.scheduleAssignments||[]).filter(row=>row.personId===person.id).map(row=>row.id),trainingProgressIds:(state.trainingProgress||[]).filter(row=>row.personId===person.id).map(row=>row.id)};});for(const user of users){if(claimed.has(user.id))continue;out.push({id:`auth-person:${user.id}`,userCode:user.userCode,displayName:user.displayName,active:user.active,operational:false,functions:[],capabilities:[],auth:{userId:user.id,userCode:user.userCode,role:user.role,active:user.active},scheduleAssignmentIds:[],trainingProgressIds:[]});}return out.sort((a,b)=>a.displayName.localeCompare(b.displayName));}
 
-export async function canonicalPersonForUser(userId:string){const matches=(await listCanonicalPeople()).filter(person=>person.operational&&person.auth?.userId===userId);return matches.length===1?matches[0]:null;}
+export function canonicalPersonInPopulation(userId:string,people:readonly CanonicalPerson[]){const matches=people.filter(person=>person.operational&&person.auth?.userId===userId);return matches.length===1?matches[0]:null;}
+export async function canonicalPersonForUser(userId:string){return canonicalPersonInPopulation(userId,await listCanonicalPeople());}
 
 export async function bindUserToPerson(userId:string,personId:string,actor:string){
  for(let attempt=0;attempt<4;attempt++){
