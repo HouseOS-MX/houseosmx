@@ -1,7 +1,7 @@
 import type {ScheduleAssignment,ToolsState,ToolStatus} from "@/domain/tools";
 import {canonicalScheduleAssignment,scheduleEditedState,validateScheduleCandidate,validateScheduleWeek,weekStartForDate} from "@/domain/schedule-roster";
 import {scheduleCoverageForWeek,schedulePropertyId} from "@/domain/schedule-templates";
-import {ensureOperatingWeek} from "@/domain/schedule-responsibilities";
+import {ensureOperatingWeek,isOperatingWeek} from "@/domain/schedule-responsibilities";
 import {operatingScheduleCutover} from "@/config/operations/schedule-responsibilities";
 
 /** One shared-document write: a failed copy never saves a partial pattern. */
@@ -10,7 +10,7 @@ export function appendScheduleAssignments(state:ToolsState,input:Omit<ScheduleAs
  const created=input.map(row=>({...canonicalScheduleAssignment(row),status:"DRAFT" as const,id:nextId()}));
  const combined=[...state.scheduleAssignments,...created];
  for(const row of created){const errors=validateScheduleCandidate(combined,state.people,weekStartForDate(row.date),row);if(errors.length)throw new Error(errors.map(issue=>issue.message).join("\n"));}
- return scheduleEditedState(state,combined,new Set(created.map(row=>weekStartForDate(row.date))));
+ return scheduleEditedState(state,combined,new Set(created.map(row=>weekStartForDate(row.date))),created.every(row=>state.scheduleTemplateWeeks?.some(week=>week.weekStart===weekStartForDate(row.date)&&isOperatingWeek(week,state))));
 }
 export function publishScheduleWeek(state:ToolsState,weekStart:string,status:ToolStatus,actor:string):ToolsState {
  if(status==="PUBLISHED"&&weekStart>=operatingScheduleCutover)state=ensureOperatingWeek(state,weekStart);

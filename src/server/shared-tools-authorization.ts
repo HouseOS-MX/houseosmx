@@ -17,7 +17,7 @@ const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const collectionPolicy:Record<string,Permission>={scheduleAssignments:"SHIFT_EDIT",people:"USER_EDIT",retiredUserCodes:"USER_EDIT",calendarEvents:"EVENT_EDIT",activityRecurrenceSeries:"EVENT_PUBLISH",eventPlans:"EVENT_EDIT",marketingItems:"TOOLS_MARKETING",checklists:"TOOLS_CHECKLIST_BUILDER",standards:"STANDARD_EDIT",trainingPrograms:"TRAINING_EDIT",trainingProgress:"TRAINING_COMPLETE",messageTemplates:"HANDOVER_EDIT_OWN",exportHistory:"REPORT_EXPORT"};
 
 /** TOOLS/TOOLS_* navigation compatibility never authorizes another department's writes. */
-export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessProfile,actor:Pick<StoredUser,"id"|"displayName"|"userCode">,propertyId=schedulePropertyId,confirmedScheduleResetWeek?:string):string|null{
+export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessProfile,actor:Pick<StoredUser,"id"|"displayName"|"userCode">,propertyId=schedulePropertyId,confirmedScheduleResetWeek?:string,developmentAmendments=false):string|null{
  const old=object(before),next=object(after),need=(permission:Permission)=>hasPermission(profile,permission)?null:`Permission required: ${permission}.`;
  const changed=Object.keys(next).filter(key=>!equal(old[key],next[key]));
  // A full document may not silently erase a department's collection.
@@ -27,7 +27,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
  }
  const responsibilityError=scheduleResponsibilityDenial(old,next,profile,propertyId);if(responsibilityError)return responsibilityError;
  const configurationSave=!templateEqual(old.scheduleResponsibilityDefinitions,next.scheduleResponsibilityDefinitions);
- const templateError=scheduleTemplateDenial(old,next,profile,propertyId,configurationSave);if(templateError)return templateError;
+ const templateError=scheduleTemplateDenial(old,next,profile,propertyId,configurationSave,developmentAmendments);if(templateError)return templateError;
  for(const key of changed){
   if(key==='retiredUserCodes'||key==='recyclableUserCodes'||key==='pendingUserCodeReleases')return 'Code lifecycle classifications are server-owned. Use the governed access-code action.';
   if(key==="scheduleTemplates"||key==="scheduleTemplateWeeks"||key==="scheduleResponsibilityDefinitions")continue;
@@ -143,7 +143,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
  if(next.scheduleStatus==="PUBLISHED"&&old.scheduleStatus!=="PUBLISHED"&&!scheduleRows.length)return "Schedule integrity: there are no assignments to publish.";
  for(const week of publishedWeeks){
   // Assignment integrity/permissions above still apply. Already shared weeks are not released again.
-  if(week>=monday()&&object(object(old.schedulePublications)[week]).status==="PUBLISHED"&&equal(object(old.schedulePublications)[week],object(next.schedulePublications)[week]))continue;
+  if((week>=monday()||developmentAmendments)&&object(object(old.schedulePublications)[week]).status==="PUBLISHED"&&equal(object(old.schedulePublications)[week],object(next.schedulePublications)[week]))continue;
   const validation=validateScheduleWeek(scheduleRows,people,week,scheduleCoverageForWeek({scheduleTemplateWeeks:next.scheduleTemplateWeeks as ScheduleTemplateWeek[]|undefined},week,propertyId));if(validation.blockers.length)return `Schedule integrity: ${validation.blockers.map(issue=>issue.message).join("; ")}`;
   if((next.scheduleTemplateWeeks as ScheduleTemplateWeek[]|undefined)?.some(snapshot=>snapshot.propertyId===propertyId&&snapshot.weekStart===week&&!snapshot.published))return "Published schedule must freeze its template snapshot.";
  }
