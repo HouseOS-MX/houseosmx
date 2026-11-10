@@ -14,12 +14,12 @@ export function canShowStaffPhoto(profile:AccessProfile|null|undefined,surface:S
 export function StaffAvatar({personId,name,surface,context,hasPhoto,version}:{personId?:string|null;name:string;surface:StaffIdentitySurface;context?:string;hasPhoto?:boolean;version?:string|number}){
  const {user,profile,verification}=useAccessSession(),[failed,setFailed]=useState(''),[refresh,setRefresh]=useState<{personId:string;identity:string;revision:number}|null>(null);
  const identity=`${user?.id}:${JSON.stringify(profile)}`;
- useEffect(()=>{if(typeof window==='undefined')return;const saved=(event:Event)=>{const value=(event as CustomEvent).detail;if(value?.personId===personId&&value.identity===identity&&Number.isSafeInteger(value.revision)&&value.revision>=0)setRefresh(value);};window.addEventListener(PHOTO_SAVED,saved);return()=>window.removeEventListener(PHOTO_SAVED,saved);},[personId,identity]);
+ useEffect(()=>{if(typeof window==='undefined')return;const saved=(event:Event)=>{const value=(event as CustomEvent).detail;if(value?.personId===personId&&value.identity===identity&&Number.isSafeInteger(value.revision)&&value.revision>=0)setRefresh(current=>current&&current.personId===personId&&current.identity===identity&&current.revision>=value.revision?current:value);};window.addEventListener(PHOTO_SAVED,saved);return()=>window.removeEventListener(PHOTO_SAVED,saved);},[personId,identity]);
  const allowed=canShowStaffPhoto(profile,surface);
  const safeVersion=typeof version==='number'?String(version):photoVersion(version);
  const refreshed=refresh&&refresh.personId===personId&&refresh.identity===identity?refresh.revision:undefined;
  const src=personId&&validStaffIdentifier(personId)?`/api/staff-photos/${encodeURIComponent(personId)}?${new URLSearchParams({surface,...(context?{context}:{}),...(safeVersion?{v:safeVersion}:{}),...(refreshed!==undefined?{r:String(refreshed)}:{})})}`:'';
  const key=`${src}:${user?.id}:${JSON.stringify(profile)}:${verification}`;
- const image=src&&allowed&&verification==='AUTHENTICATED'&&hasPhoto!==false&&failed!==key;
+ const image=src&&allowed&&verification==='AUTHENTICATED'&&(hasPhoto!==false||refreshed!==undefined)&&failed!==key;
  return <span className={styles.avatar} role="img" aria-label={`${image?'Photo':'Initials'} for ${name}`}>{image?<img key={key} src={src} width={34} height={34} alt="" loading="lazy" referrerPolicy="same-origin" onError={()=>setFailed(key)}/>:<span aria-hidden="true">{staffInitials(name)||'—'}</span>}</span>;
 }
