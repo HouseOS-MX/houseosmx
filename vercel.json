@@ -111,6 +111,7 @@
       "fix/a-overview-read-delay-01": false,
       "fix/a-overview-natural-card-layout-01": false,
       "perf/b-overview-phase-timing-01": false,
+      "perf/b-overview-requirement-read-01": false,
       "fix/c-schedule-past-planned-01": false
     }
   },
