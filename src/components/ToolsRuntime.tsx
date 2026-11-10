@@ -16,7 +16,7 @@ import {assignMaintenanceTicket as applyMaintenanceAssignment,maintenanceCanSubm
 import {useSharedState,type SharedCommitOptions,type SharedSyncState} from "@/lib/use-shared-state";
 import {scheduleEditedState} from "@/domain/schedule-roster";
 import {appendScheduleAssignments,publishScheduleWeek} from "@/domain/schedule-commands";
-import {assignResponsibility,changeResponsibilityTimes} from "@/domain/schedule-responsibilities";
+import {assignResponsibility,changeResponsibilityTimes,isOperatingWeek} from "@/domain/schedule-responsibilities";
 import {scheduleChanges} from '@/domain/schedule-write';
 import type {ActivityTimeCorrection} from '@/domain/schedule-activities';
 import {scheduleWeekSnapshot} from '@/domain/schedule-week-reset';
@@ -169,7 +169,7 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     setScheduleWeekStatus:async(weekStart,status,actor="House OS user")=>{await scheduleCommit(s=>publishScheduleWeek(s,weekStart,status,actor));},
     addScheduleAssignment:async(row)=>{await scheduleCommit(s=>appendScheduleAssignments(s,[row],()=>id("SCH")));},
     addScheduleAssignments:async(rows)=>{await scheduleCommit(s=>appendScheduleAssignments(s,rows,()=>id("SCH")));},
-    updateScheduleAssignment:async(assignmentId,patch)=>{await scheduleCommit(s=>{const existing=s.scheduleAssignments.find(a=>a.id===assignmentId);if(!existing)throw new Error("Assignment changed. Refresh first.");const updated=editedScheduleAssignment(s,existing,patch);return scheduleEditedState(s,s.scheduleAssignments.map(row=>row.id===assignmentId?updated:row),new Set([weekStartForDate(existing.date),weekStartForDate(updated.date)]));});},
+    updateScheduleAssignment:async(assignmentId,patch)=>{await scheduleCommit(s=>{const existing=s.scheduleAssignments.find(a=>a.id===assignmentId);if(!existing)throw new Error("Assignment changed. Refresh first.");const updated=editedScheduleAssignment(s,existing,patch);return scheduleEditedState(s,s.scheduleAssignments.map(row=>row.id===assignmentId?updated:row),new Set([weekStartForDate(existing.date),weekStartForDate(updated.date)]),Boolean(s.scheduleTemplateWeeks?.some(week=>week.weekStart===weekStartForDate(existing.date)&&isOperatingWeek(week,s))));});},
     removeScheduleAssignment:async(assignmentId)=>{await scheduleCommit(s=>{const existing=s.scheduleAssignments.find(a=>a.id===assignmentId);if(!existing)throw new Error("Assignment changed. Refresh first.");return scheduleEditedState(s,s.scheduleAssignments.filter(row=>row.id!==assignmentId),new Set([weekStartForDate(existing.date)]));});},
     addPerson:(row)=>save(s=>({...s,people:[...s.people,{...row,id:id("PERSON")}]})),
     updatePerson:async(personId,patch)=>{await commit(s=>({...s,people:s.people.map(p=>p.id===personId?{...p,...patch}:p),scheduleAssignments:patch.name?s.scheduleAssignments.map(a=>a.personId===personId?{...a,person:String(patch.name)}:a):s.scheduleAssignments}));},

@@ -21,10 +21,10 @@ export function scheduleDraftSummary(state:Pick<ToolsState,"scheduleStatus"|"sch
 }
 // Roster clocks are property wall times; UTC-noon arithmetic preserves calendar dates.
 export const monday=(date=new Date())=>weekStartForDate(new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(date));
-/** Edits to an already shared current/future week stay shared. New weeks remain drafts. */
-export function scheduleEditedState(state:ToolsState,assignments:ScheduleAssignment[],affected:ReadonlySet<string>):ToolsState{
- const live=monday(),publications={...state.schedulePublications};
- const remainsShared=new Set([...affected].filter(week=>week>=live&&state.schedulePublications?.[week]?.status==="PUBLISHED"));
+/** Auditable planned-shift amendments retain the original publication. New weeks remain drafts. */
+export function scheduleEditedState(state:ToolsState,assignments:ScheduleAssignment[],affected:ReadonlySet<string>,preservePastPublication=false):ToolsState{
+ const publications={...state.schedulePublications};
+ const remainsShared=new Set([...affected].filter(week=>(week>=monday()||preservePastPublication)&&state.schedulePublications?.[week]?.status==="PUBLISHED"));
  for(const week of affected)if(!remainsShared.has(week))publications[week]={weekStart:week,status:"DRAFT"};
  return {...state,scheduleStatus:remainsShared.size?state.scheduleStatus:scheduleDraftSummary(state,affected),
   schedulePublications:publications,scheduleAssignments:assignments.map(row=>affected.has(weekStartForDate(row.date))&&!state.scheduleAssignments.some(prior=>prior.id===row.id&&JSON.stringify(prior)===JSON.stringify(row))
