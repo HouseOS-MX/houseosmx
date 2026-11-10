@@ -8,7 +8,7 @@ const equal=templateEqual;
 const rows=<T>(value:unknown)=>Array.isArray(value)?value as T[]:[];
 
 /** The generic Tools write still requires all existing roster permissions separately. */
-export function scheduleTemplateDenial(old:Record<string,unknown>,next:Record<string,unknown>,profile:AccessProfile,propertyId=schedulePropertyId,configurationSave=false):string|null {
+export function scheduleTemplateDenial(old:Record<string,unknown>,next:Record<string,unknown>,profile:AccessProfile,propertyId=schedulePropertyId,configurationSave=false,developmentAmendments=false):string|null {
  try {
  const templates=rows<ScheduleTemplate>(next.scheduleTemplates),previousTemplates=rows<ScheduleTemplate>(old.scheduleTemplates);
  const weeks=rows<ScheduleTemplateWeek>(next.scheduleTemplateWeeks),previousWeeks=rows<ScheduleTemplateWeek>(old.scheduleTemplateWeeks);
@@ -32,7 +32,7 @@ export function scheduleTemplateDenial(old:Record<string,unknown>,next:Record<st
   if(!authority(snapshot.propertyId)||prior&&prior.propertyId!==snapshot.propertyId)return "Applied template property access required.";
   const error=templateWeekError(snapshot);if(error)return error;
   for(const [key,time] of Object.entries(snapshot.overrides)){
-   if(snapshot.slots.some(slot=>slot.dailyHours&&key.startsWith(slot.id+':'))&&key.slice(-10)<propertyToday()&&!equal(prior?.overrides[key],time))return "Historical daily hours are protected.";
+   if(!developmentAmendments&&snapshot.slots.some(slot=>slot.dailyHours&&key.startsWith(slot.id+':'))&&key.slice(-10)<propertyToday()&&!equal(prior?.overrides[key],time))return "Historical daily hours are protected.";
   }
   if(weeks.some(row=>row.id!==snapshot.id&&row.propertyId===snapshot.propertyId&&row.weekStart===snapshot.weekStart))return "Only one template snapshot may be applied per property and week.";
   const {overrides:_oldOverrides,published:_oldPublished,...oldDefinition}=prior??{};
@@ -41,7 +41,7 @@ export function scheduleTemplateDenial(old:Record<string,unknown>,next:Record<st
   const operating=isOperatingWeek(snapshot,next as unknown as ToolsState);
   // The shared Tools gate has already reconstructed and authorized this exact setup Save.
   if(configurationSave&&operating&&prior&&snapshot.published===prior.published)continue;
-  const liveOccurrenceEdit=!!prior?.published&&operating&&isOperatingWeek(prior,old as unknown as ToolsState)&&sameDefinition&&snapshot.published&&snapshot.weekStart>=monday()&&hasPermission(profile,"SHIFT_EDIT");
+  const liveOccurrenceEdit=!!prior?.published&&operating&&isOperatingWeek(prior,old as unknown as ToolsState)&&sameDefinition&&snapshot.published&&(snapshot.weekStart>=monday()||developmentAmendments)&&hasPermission(profile,"SHIFT_EDIT");
   if(prior?.published&&!liveOccurrenceEdit)return "Published template history is immutable.";
   const publishing=!!prior&&!prior.published&&snapshot.published;
   if(publishing){

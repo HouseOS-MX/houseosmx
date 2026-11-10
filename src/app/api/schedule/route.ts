@@ -7,6 +7,7 @@ import {scheduleReadPermissions,toolsActorScope} from '@/server/scoped-tools-acc
 import {scheduleWeekDates,weekStartForDate} from '@/domain/schedule-roster';
 import type {ToolsState} from '@/domain/tools';
 import {saveActivityTimeCorrection} from '@/server/schedule-activity-time';
+import {developmentScheduleAmendments} from '@/server/schedule-development-amendments';
 export const runtime='nodejs';
 /** Minimal dated Calendar context for the Schedule module; no Event plans, leads or results. */
 export async function GET(request:Request){try{
@@ -14,7 +15,7 @@ export async function GET(request:Request){try{
  const week=new URL(request.url).searchParams.get('week')??'';if(weekStartForDate(week)!==week||!scheduleWeekDates(week).length)return Response.json({error:'Choose a valid Schedule week.'},{status:400});
  const doc=await getSharedDocument('tools');if(!doc?.state)return Response.json({error:'Canonical Schedule context is unavailable.'},{status:503});const state=doc.state as ToolsState,scope=toolsActorScope(state,access.profile,access.user);
  const events=scope.propertySchedule||scope.departmentSchedule&&scope.departments.has('Activities')?state.calendarEvents.filter(e=>e.type==='ACTIVITY'&&scheduleWeekDates(week).includes(e.date)&&e.status!=='ARCHIVED'&&!e.briefArchive).map(({id,title,type,date,start,end,location,status,guestFacing})=>({id,title,type,date,start,end,location,status,guestFacing,owner:'Activities'})):[];
- return Response.json({events,revision:doc!.revision},{headers:{'cache-control':'no-store'}});
+ return Response.json({events,revision:doc!.revision,developmentAmendments:await developmentScheduleAmendments()},{headers:{'cache-control':'no-store'}});
  }catch(error){return providerUnavailableResponse(error);}}
 export const PATCH=withHumanAttribution(async(request:Request)=>{
  try{const text=await request.text();if(Buffer.byteLength(text)>250_000)return Response.json({ok:false,error:'Schedule command is too large. Save fewer changes at once; nothing was saved.'},{status:413});let input;try{input=JSON.parse(text)}catch{return Response.json({ok:false,error:'Invalid Schedule request.'},{status:400})}
