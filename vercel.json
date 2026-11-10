@@ -120,7 +120,8 @@
       "fix/a-house-responsible-black-card": false,
       "ui/a-house-coverage-compact-03": false,
       "ui/a-overview-coverage-summary-only": false,
-      "ui/oversight-dark-tiles": false
+      "ui/oversight-dark-tiles": false,
+      "ui/house-responsible-compact-spacing": false
     }
   },
   "crons": [
