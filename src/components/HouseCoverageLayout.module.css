@@ -14,12 +14,15 @@
 .coverageGrid,.cleaningGrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:9px}
 .coverageGrid{grid-template-columns:minmax(180px,1fr) minmax(0,4fr)}
 .departmentRows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;min-width:0}
-.departmentRow{grid-column:1/-1;display:grid;grid-template-columns:82px minmax(0,1fr);align-items:start;gap:8px}
+.departmentRow{grid-column:1/-1;display:grid;grid-template-columns:82px minmax(0,1fr);align-items:start;gap:8px;padding:8px 10px}
 .departmentRow[data-coverage-department="Activities"],.departmentRow[data-coverage-department="Night"]{grid-column:auto}
 .departmentRow>span{margin:0}
-.departmentPeople{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:8px 12px;min-width:0}
-.departmentPeople>.shift{grid-template-columns:minmax(0,1fr);gap:3px;margin:0;align-self:start}
-.departmentPeople>.shift small{max-width:none;text-align:left;padding-left:42px}
+.departmentPeople{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:6px 12px;min-width:0}
+.departmentPeople>.shift{grid-template-columns:34px minmax(0,1fr);gap:2px 8px;margin:0;align-self:start}
+.departmentPeople>.shift>span{display:contents}
+.departmentPeople>.shift>span>span:not([role="img"]){grid-column:2;grid-row:1}
+.departmentPeople>.shift>span>button,.departmentPeople>.shift>span>:global([role="img"]){grid-column:1;grid-row:1/3;align-self:start}
+.departmentPeople>.shift small{grid-column:2;grid-row:2;max-width:none;text-align:left}
 .departmentPeople>.more,.departmentPeople>.duty{grid-column:1/-1}
 .departmentPeople>.singleStanding{grid-column:1/-1}
 .departmentPeople>.more{margin:0}
