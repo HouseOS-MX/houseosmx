@@ -43,8 +43,8 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
    <div className={styles.group} data-coverage-group="house"><div className={styles.groupHeading}><h4>House team</h4></div>
    {scopeNote}{operatingDate!==clock.date&&<p className="policy">House operating date {operatingDate} differs from CDMX calendar date {clock.date}. Current shift status is not established for this dated roster.</p>}
    <div className={styles.coverageGrid}>
-    <div className={`${styles.cell} ${styles.lead}`}><div className={styles.singleStanding}>{house}</div>{management.length>0&&<div className={styles.duty}><span>Published management coverage</span>{compact(management)}</div>}</div>
-    {departments.map(fn=>{const shifts=data.shifts.filter(r=>r.function===fn);return <div className={styles.cell} key={fn}><span>{fn}</span>{fn==='Night'&&canStanding?<><div className={styles.singleStanding}>{night}</div>{shifts.length?<div className={styles.duty}><span>Published Night coverage</span>{compact(shifts)}</div>:<small>Schedule not set</small>}</>:compact(shifts)}</div>})}
+    <div className={`${styles.cell} ${styles.lead}`}><div className={styles.leadContent}><div className={styles.singleStanding}>{house}</div>{management.length>0&&<div className={styles.duty}><span>Published management coverage</span>{compact(management)}</div>}</div></div>
+    <div className={styles.departmentRows}>{departments.map(fn=>{const shifts=data.shifts.filter(r=>r.function===fn);return <div className={`${styles.cell} ${styles.departmentRow}`} key={fn} data-coverage-department={fn}><span>{fn}</span><div className={styles.departmentPeople}>{fn==='Night'&&canStanding?<><div className={styles.singleStanding}>{night}</div>{shifts.length?<div className={styles.duty}><span>Published Night coverage</span>{compact(shifts)}</div>:<small>Schedule not set</small>}</>:compact(shifts)}</div></div>})}</div>
    </div>
    </div>
    <div className={styles.group} data-coverage-group="cleaning"><div className={styles.groupHeading}><h4>Cleaning coverage</h4><small>all defined positions</small></div>
