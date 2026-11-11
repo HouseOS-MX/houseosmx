@@ -14,6 +14,8 @@ export interface ScheduleTemplateSlot {
  severity:ScheduleTemplateSeverity; order:number; archived:boolean;
  /** Reusable Cleaning position; hours exist only in explicit dated overrides. */
  dailyHours?:true;
+ /** Management's recurring weekday hours; a dated override still takes priority. */
+ weekdayHours?:Partial<Record<number,{start:string;end:string}>>;
 }
 export interface ScheduleTemplate {
  id:string; propertyId:string; name:string; description:string;
@@ -36,12 +38,17 @@ export const templateEqual=(left:unknown,right:unknown):boolean=>{
 const exactKeys=(value:object,keys:string[])=>Object.keys(value).every(key=>keys.includes(key));
 export const slotDayKey=(slotId:string,date:string)=>`${slotId}:${date}`;
 export function templateSlotError(slot:ScheduleTemplateSlot):string|null {
- if(!slot||!exactKeys(slot,["id","department","name","start","end","weekdays","headcount","eligibleFunctions","eligibleStaffType","required","severity","order","archived","dailyHours"]))return "Invalid template slot fields.";
+ if(!slot||!exactKeys(slot,["id","department","name","start","end","weekdays","headcount","eligibleFunctions","eligibleStaffType","required","severity","order","archived","dailyHours","weekdayHours"]))return "Invalid template slot fields.";
  if(typeof slot.id!=="string"||!slot.id||typeof slot.name!=="string"||!slot.name.trim())return "Each slot needs an ID and name.";
  if(!scheduleFunctions.includes(slot.department))return "Choose an existing scheduler department.";
  if(slot.dailyHours!==undefined&&(slot.dailyHours!==true||slot.department!=="Cleaning"||slot.start!==""||slot.end!==""||slot.required||slot.headcount!==1))return "Daily hours require an optional, single-person Cleaning position without recurring times.";
  if(!slot.dailyHours&&scheduleDuration(slot)===null)return "Slot start and end must be valid, unequal times. An earlier end is next day.";
  if(!Array.isArray(slot.weekdays)||!slot.weekdays.length||new Set(slot.weekdays).size!==slot.weekdays.length||slot.weekdays.some(day=>!Number.isInteger(day)||day<0||day>6))return "Choose valid active weekdays.";
+ if(slot.weekdayHours!==undefined){
+  if(slot.department!=="Management"||slot.dailyHours)return "Recurring weekday hours are available only for Management positions.";
+  if(!slot.weekdayHours||typeof slot.weekdayHours!=="object"||Array.isArray(slot.weekdayHours))return "Invalid recurring weekday hours.";
+  for(const [day,time] of Object.entries(slot.weekdayHours))if(!/^[0-6]$/.test(day)||!slot.weekdays.includes(Number(day))||!time||typeof time!=="object"||!exactKeys(time,["start","end"])||scheduleDuration(time)===null)return "Invalid recurring weekday hours or unscheduled day.";
+ }
  if(!Number.isInteger(slot.headcount)||slot.headcount<1)return "Headcount must be a whole number of at least one.";
  if(!Array.isArray(slot.eligibleFunctions)||!slot.eligibleFunctions.length||new Set(slot.eligibleFunctions).size!==slot.eligibleFunctions.length||slot.eligibleFunctions.some(fn=>!scheduleFunctions.includes(fn)))return "Choose existing eligible Work Profile functions.";
  if(slot.eligibleStaffType!==undefined&&!["STAFF","VOLUNTEER"].includes(slot.eligibleStaffType))return "Invalid staff eligibility.";
@@ -82,7 +89,7 @@ export function applyScheduleTemplate(state:ToolsState,templateId:string,weekSta
  return {...state,scheduleStatus:scheduleDraftSummary(state,new Set([weekStart])),schedulePublications:{...state.schedulePublications,[weekStart]:{weekStart,status:"DRAFT"}},scheduleTemplateWeeks:[...(state.scheduleTemplateWeeks??[]).filter(row=>row.id!==previous?.id),snapshot],scheduleAssignments:state.scheduleAssignments.map(row=>weekStartForDate(row.date)===weekStart?{...row,status:"DRAFT",...(row.templateWeekId===previous?.id?{templateWeekId:undefined,templateSlotId:undefined,templateSeat:undefined}:{})}:row)};
 }
 export function slotOnDate(snapshot:ScheduleTemplateWeek,slot:ScheduleTemplateSlot,date:string){
- return {...slot,...snapshot.overrides[slotDayKey(slot.id,date)]};
+ return {...slot,...slot.weekdayHours?.[new Date(`${date}T12:00:00Z`).getUTCDay()],...snapshot.overrides[slotDayKey(slot.id,date)]};
 }
 export function personEligibleForSlot(person:RosterPerson,slot:ScheduleTemplateSlot){
  return person.active&&person.functions.includes(slot.department)&&slot.eligibleFunctions.some(fn=>person.functions.includes(fn))&&(!slot.eligibleStaffType||person.staffType===slot.eligibleStaffType);

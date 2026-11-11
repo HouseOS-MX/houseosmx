@@ -25,7 +25,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
  if(changed.includes('eventPlans')&&Array.isArray(old.eventPlans)&&Array.isArray(next.eventPlans)&&Array.isArray(old.calendarEvents)&&Array.isArray(next.calendarEvents)){
   const denied=recreationDenial(old as unknown as ToolsState,next as unknown as ToolsState);if(denied)return denied;
  }
- const responsibilityError=scheduleResponsibilityDenial(old,next,profile,propertyId);if(responsibilityError)return responsibilityError;
+ const responsibilityError=scheduleResponsibilityDenial(old,next,profile,propertyId,developmentAmendments);if(responsibilityError)return responsibilityError;
  const configurationSave=!templateEqual(old.scheduleResponsibilityDefinitions,next.scheduleResponsibilityDefinitions);
  const templateError=scheduleTemplateDenial(old,next,profile,propertyId,configurationSave,developmentAmendments);if(templateError)return templateError;
  for(const key of changed){
