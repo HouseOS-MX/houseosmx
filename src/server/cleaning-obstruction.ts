@@ -58,7 +58,8 @@ async function context(command:ObstructionCommand){
  if(item){
   const ref=cloudbedsRequirementSourceRef(item);
   const population=await getCurrentRequirementPopulation({sourceRefs:[ref],runtime,tools,queue,today,controls,workDocument:currentWorkDoc});
-  currentRequirement=population.current.find(r=>r.source==='CLOUDBEDS'&&r.sourceRef===ref&&!r.policy.creationIssue)||null;
+  currentRequirement=population.current.find(r=>r.source==='CLOUDBEDS'&&r.sourceRef===ref&&!r.policy.creationIssue)
+   ||population.selectedTurnoverActions?.find(r=>r.sourceRef===ref)||null;
   if(!population.sourceEstablished||!currentRequirement||!activeRequirement(applyRequirementLifecycle(currentRequirement,population.controls[currentRequirement.id]||null))||!population.retainedRequirements.some(r=>r.id===currentRequirement!.id))throw Error('Current canonical turnover backing is unavailable.');
  }
  const requirement=linked?await getRequirementById(linked.requirementId):currentRequirement;

@@ -67,7 +67,10 @@ export function baselineTurnoverExecution(rows:Requirement[],context:Requirement
  if(!stored||!/^turnover-\d{4}-\d{2}-\d{2}-/.test(sourceRef)||!context.commissioningBaselineRetiredIds?.has(stored.id)
   ||!requirementSourceEstablished(context,stored.propertyId))return null;
  const physical=context.source?.currentTurnovers?.[sourceRef];
- if(!physical||physical.blocked||physical.verifiedReady)return null;
+ // A linked physical hold must remain reportable/clearable. This projection
+ // grants no execution authority: START retains its separate physical-block
+ // denial, while CLEAR requires C's fresh exact-unit vacancy/release proof.
+ if(!physical||physical.verifiedReady)return null;
  const decision=planCurrentRequirementDemand(rows,{...context,commissioningBaselineRetiredIds:undefined}).decisions.find(row=>row.requirement.id===stored.id);
  return decision?.disposition==='CURRENT'&&decision.reasonCode==='SOURCE_CURRENT_TURNOVER'&&!decision.requirement.policy.creationIssue?decision.requirement:null;
 }
