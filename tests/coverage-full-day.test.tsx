@@ -69,4 +69,9 @@ describe('scheduled-now interval evidence',()=>{
   vi.setSystemTime(new Date('2026-11-11T10:00:00-06:00'));await act(async()=>listeners.get('focus')?.());expect(root!.root.findAllByProps({'aria-label':'Scheduled now'})).toHaveLength(1);
   expect(fetch).not.toHaveBeenCalled();expect(data).toEqual(before);await act(async()=>root!.unmount());expect(vi.getTimerCount()).toBe(0);expect(listeners.size).toBe(0);
  });
+ it('supports non-DOM component rendering without assuming a browser document or optional window event methods',async()=>{
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('window',{});vi.stubGlobal('document',undefined);let root:ReactTestRenderer;
+  await act(async()=>{root=create(<HouseCoverage operatingDate={date} projection={project()} currentSource assignments={[]} scheduleStatus="PUBLISHED"/>)});
+  expect(root!.root.findAllByProps({'aria-label':'Scheduled now'})).toHaveLength(2);await act(async()=>root!.unmount());expect(vi.getTimerCount()).toBe(0);
+ });
 });

@@ -36,8 +36,8 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
   const now=Date.now(),date=coverageClock().date,midnight=Date.parse(date+'T00:00:00-06:00')+86400000;
   const next=Math.min(midnight,...(JSON.parse(transitions) as number[]).map(minute=>minute*60000+21600000).filter(at=>at>now));
   const update=()=>setClockTick(n=>n+1),timer=setTimeout(update,Math.max(1,next-now));
-  window.addEventListener('focus',update);window.addEventListener('pageshow',update);document.addEventListener('visibilitychange',update);
-  return()=>{clearTimeout(timer);window.removeEventListener('focus',update);window.removeEventListener('pageshow',update);document.removeEventListener('visibilitychange',update)};
+  window.addEventListener?.('focus',update);window.addEventListener?.('pageshow',update);if(typeof document!=='undefined')document.addEventListener?.('visibilitychange',update);
+  return()=>{clearTimeout(timer);window.removeEventListener?.('focus',update);window.removeEventListener?.('pageshow',update);if(typeof document!=='undefined')document.removeEventListener?.('visibilitychange',update)};
  },[confirmed,transitions,clockTick]);
  if(verification!=='AUTHENTICATED'||!canSchedule)return null;
  const canStanding=Boolean(staffView||hasPermission(profile,'HOUSE_COVERAGE_VIEW'));
