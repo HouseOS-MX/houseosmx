@@ -18,6 +18,21 @@ beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-10T12:00:0
 afterEach(()=>vi.useRealTimers());
 const view=(data:StaffCoverage={scope:'PROPERTY',scheduleStatus:'PUBLISHED',...coverageSchedule(state(),date)},surface:'house'|'staff'='house')=>renderToStaticMarkup(<HouseCoverage surface={surface} projection={data} operatingDate={date} assignments={[]} scheduleStatus="PUBLISHED"/>);
 describe('three-row canonical coverage composition',()=>{
+ it.each(['house','staff'] as const)('shows one %s date warning instead of repeated per-person unknown status, preserving exact shift facts',surface=>{
+  vi.setSystemTime(new Date('2026-11-11T11:00:00Z'));
+  const data:StaffCoverage={scope:'PROPERTY',scheduleStatus:'PUBLISHED',...coverageSchedule(state(),date)};
+  data.shifts.push({id:'overnight-bar',personId:'bar-person',person:'Overnight Bar',function:'Bar',position:'Bar',date,start:'23:00',end:'07:00',endDate:'2026-11-11',active:false});
+  const before=structuredClone(data),html=view(data,surface);
+  expect(html.match(/Current shift status is not established for this dated roster\./g)).toHaveLength(1);
+  expect(html).not.toContain('current status unknown');expect(html).not.toContain('Dated schedule ·');expect(html).not.toContain('<br');
+  for(const term of ['Fixture one','Second cleaner','Apoyo','09:00–16:00','2026-11-09 · 23:00–07:00','Overnight Bar','23:00–07:00 · ends 2026-11-11','Schedule not set'])expect(html).toContain(term);
+  expect(html).not.toContain('Scheduled now');expect(html).not.toContain('Next scheduled');expect(data).toEqual(before);
+ });
+ it('keeps missing-date and missing-hour evidence explicit without inventing a current shift',()=>{
+  vi.setSystemTime(new Date('2026-11-11T11:00:00Z'));
+  const shifts=[{id:'unknown-date',personId:'person-a',person:'Date not confirmed',function:'Front Desk',position:'FD',start:'08:00',end:'16:00',active:false},{id:'unknown-hours',personId:'person-b',person:'Hours not confirmed',function:'Bar',position:'Bar',date,start:'',end:'',active:false}];
+  const html=view({scope:'PROPERTY',shifts});expect(html).toContain('Published shift · date not established');expect(html).toContain('Hours not set');expect(html).not.toContain('current status unknown');expect(html).not.toContain('Scheduled now');
+ });
  it.each(['house','staff'] as const)('groups the unchanged visible %s roster by department for horizontal person rows',surface=>{
   const shifts=[['fd-one','Front Desk'],['fd-two','Front Desk'],['bar-one','Bar'],['bar-two','Bar'],['host','Activities']].map(([id,fn])=>({id,personId:id,person:id,function:fn,position:fn,date,start:'07:00',end:'14:00',active:false}));
   const data:StaffCoverage={scope:'PROPERTY',scheduleStatus:'PUBLISHED',shifts},before=structuredClone(data),html=view(data,surface);
