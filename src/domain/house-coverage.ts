@@ -28,6 +28,11 @@ export function coverageShiftStatus(row:CoverageShift,date:string,now=new Date()
  return current<range.start?'Next scheduled':current>=range.end?'Ended':'Scheduled now';
 }
 
+/** Confirmed published interval only. This never establishes physical attendance. */
+export function coverageScheduledNow(row:CoverageShift,date:string,currentSource:boolean,now=new Date()){
+ return currentSource&&date===coverageClock(now).date&&Boolean(row.date&&scheduleTouchesDate({...row,date:row.date},date)&&scheduleActiveAt({...row,date:row.date},date,coverageClock(now).minute));
+}
+
 /** Compact display only: all concurrent shifts, the next start (including ties), and uncertain rows. */
 export function compactCoverageShifts(rows:CoverageShift[],date:string,now=new Date()){
  const clock=coverageClock(now);

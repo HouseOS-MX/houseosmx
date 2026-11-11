@@ -322,7 +322,7 @@ describe('current PMS availability is independent of the House operating-date jo
   expect(v.context.data?.turnovers).toBeNull();expect(v.context.data?.awaitingVerification).toBeNull();expect(v.map.data).toHaveLength(27);expect(v.map.data?.some(r=>r.readiness==='READY')).toBe(false);expect(v.turnoverProgress?.data).toBeNull();expect(v.today.data).toBeNull();
   expect(v.context.data?.turnoverEvidence?.asOf).toBeNull();expect(v.map.asOf).toBe(confirmed);expect(v.today.asOf).toBeNull();
   expect(getCurrentRequirementPopulation).toHaveBeenCalledWith(expect.objectContaining({today:null,queue:null,workDocument:null}));
-  expect(v.programming.data?.map(e=>e.id)).toEqual(['published-activity']);expect(v.coverage.data?.shifts.map(s=>s.id)).toEqual(['own-shift','other-shift']);
+  expect(v.programming.data?.map(e=>e.id)).toEqual(['published-activity']);expect(v.coverage.date).toBe(calendar);expect(v.coverage.data?.shifts).toEqual([]);
   expect(JSON.stringify([...mocks.docs])).toBe(before);
  });
  it.each([['2026-11-03T05:59:59Z',op,op],['2026-11-03T06:00:01Z',op,calendar],['2026-11-03T12:59:59Z',op,calendar],['2026-11-03T13:00:00Z',calendar,calendar]])('%s preserves the selected House day %s separately from PMS %s',async(at,houseDate,pmsDate)=>{
@@ -387,4 +387,17 @@ describe('saved Overview read graph and progressive authorization',()=>{
   const response=await GET(new Request('http://house.test/api/operations/staff-overview?surface=house',{headers:{accept:'application/x-ndjson'}})),text=await response.text(),frames=text.trim().split('\n').map(line=>JSON.parse(line));
   expect(frames).toEqual([{type:'error',status:403,error:expect.any(String)}]);expect(text).not.toContain('Synthetic Karaoke');
  });
+});
+
+
+it.each(['house','staff'] as const)('uses the CDMX calendar day for %s staffing before 07:00 while preserving the House operating day and Calendar programming',async surface=>{
+ vi.setSystemTime(new Date('2026-10-28T06:00:00-06:00'));
+ const fixture=staffSourceFixture(),tools=fixture.tools,old=tools.scheduleAssignments![0];
+ tools.scheduleAssignments=[{...old,id:'previous-day',date:'2026-10-27',start:'12:00',end:'20:00'},{...old,id:'overnight-touching',date:'2026-10-27',start:'23:00',end:'07:00',endDate:'2026-10-28'},{...old,id:'midnight-zero-overlap',date:'2026-10-27',start:'22:00',end:'00:00',endDate:'2026-10-28'},{...old,id:'calendar-day',date:'2026-10-28',start:'12:00',end:'20:00'}];mocks.docs.set('tools',tools);
+ const before=structuredClone(tools),cores:import('@/domain/staff-overview').StaffOverview[]=[];
+ const value=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface,onCore:async v=>{cores.push(v)}});
+ for(const v of [value,...cores.filter(v=>!v.pendingSections?.includes('coverage'))]){
+  expect(v.operatingDate).toBe('2026-10-27');expect(v.coverage.date).toBe('2026-10-28');expect(v.coverage.data?.shifts.map(r=>r.id).sort()).toEqual(['overnight-touching','calendar-day'].sort());expect(v.programming.data?.map(r=>r.id)).toContain('published-activity');
+ }
+ expect(tools).toEqual(before);expect(fetch).not.toHaveBeenCalled();
 });

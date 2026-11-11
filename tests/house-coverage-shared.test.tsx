@@ -8,12 +8,12 @@ import {projectToolsState} from '@/server/scoped-tools-access';
 const m=vi.hoisted(()=>({profile:null as AccessProfile|null,verification:'AUTHENTICATED'}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({...m,user:{id:'user-a',role:'Owner'}})}));
 vi.mock('@/components/StandingResponsibilities',()=>({StandingResponsibilities:({className,render}:any)=>render?render({oversight:<div>Overall operational oversight · Front Desk responsibility · Bar responsibility</div>,house:<div>Responsible for house · Not confirmed</div>,feedback:null}):<div className={className}>Overall operational oversight · Front Desk responsibility · Bar responsibility</div>}));
-vi.mock('@/components/StaffIdentity',()=>({StaffIdentity:({name}:any)=><span>{name}</span>}));
+vi.mock('@/components/StaffIdentity',()=>({StaffIdentity:({name,nameSuffix}:any)=><span>{name}{nameSuffix}</span>}));
 import {HouseCoverage} from '@/components/HouseCoverage';
 const property='8335835769864192',date='2026-10-27';
 const assignment=(id:string,fn:ScheduleAssignment['function'],start='07:00',end='21:00'):ScheduleAssignment=>({id,date,function:fn,position:fn==='Management'?'House Lead':'Team',person:id,personId:id,start,end,location:'Apapacho',status:'PUBLISHED'});
 const rows=[assignment('Lead','Management'),assignment('Desk one','Front Desk'),assignment('Desk two','Front Desk'),assignment('Later desk','Front Desk','21:00','23:00'),assignment('Cleaner','Cleaning'),assignment('Bartender','Bar'),assignment('Activity host','Activities','21:00','23:00'),assignment('Night staff','Night','23:00','07:00')];
-const markup=(assignments=rows)=>renderToStaticMarkup(<HouseCoverage operatingDate={date} assignments={assignments} scheduleStatus="PUBLISHED"/>);
+const markup=(assignments=rows)=>renderToStaticMarkup(<HouseCoverage currentSource operatingDate={date} assignments={assignments} scheduleStatus="PUBLISHED"/>);
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date('2026-10-27T20:00:00Z'));m.profile={id:'owner',label:'Owner',mode:'ROLE',permissions:'ALL',properties:[property]};m.verification='AUTHENTICATED';});
 afterEach(()=>vi.useRealTimers());
 describe('Shared canonical House coverage',()=>{
