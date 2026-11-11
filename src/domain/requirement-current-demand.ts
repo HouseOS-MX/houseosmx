@@ -4,6 +4,7 @@ import {applyRequirementLifecycle,type RequirementLifecycleControl} from './requ
 import type {GuestCase,TaskInstance} from './types';
 import {routineLateCheckoutRequirementRetirement,LATE_CHECKOUT_STANDARD_ID} from './late-checkout-workflow';
 import {roomMoveCurrentProof} from './room-move-current-proof';
+import {commissioningRoomMoveHistory,untouchedAutomaticRoomMoveTask} from './commissioning-room-move';
 import {retainedRequirement,turnoverCurrentDemand} from './turnover-current-demand';
 import type {CloudbedsWorkState} from './cloudbeds-work';
 
@@ -124,6 +125,10 @@ export function planCurrentRequirementDemand(rows:Requirement[],context:Requirem
   if((row.policy.guestCaseVersion??0)>(guestCase.lifecycleVersion??0))return result('UNCERTAIN','Guest case version predates the Requirement projection.');
   const represented=(kind:string)=>rows.some(other=>other.propertyId===row.propertyId&&other.sourceRef===`guest-consequence:${kind}:${guestCase.id}`&&activeRequirement(other));
   if(category==='ROOM_MOVE_PHYSICAL'){
+   const history=commissioningRoomMoveHistory(guestCase);
+   const independent=row.status!=='OPEN'||row.assignedPersonId||row.evidenceIds.length||row.verification||row.satisfiedAt||row.relatedRequirementIds?.length||context.controls?.[row.id]
+    ||context.tasks?.some(t=>(t.requirementId===row.id||t.sourceRef===row.id)&&!untouchedAutomaticRoomMoveTask(t,row.id,row.policy.checklistId));
+   if(history&&!independent&&history.requirementIds.includes(row.id))return result('HISTORICAL','Owner commissioning disposition retires the automatic source alert from active work. Original Requirement and physical readiness evidence remain unchanged.');
    const proof=roomMoveCurrentProof(row,context);
    return result(proof.established?'CURRENT':'UNCERTAIN',proof.reason,proof.established?'ACTIVE_BLOCK':'PERSISTENT_CONSEQUENCE');
   }

@@ -1,3 +1,4 @@
+import {commissioningRoomMoveHistory} from "@/domain/commissioning-room-move";
 import {verificationAttribution} from '@/domain/verification-attribution';
 import {getCurrentRequirementPopulation} from '@/server/current-requirement-demand';
 import {currentConduct} from "@/domain/guest-case-lifecycle";
@@ -82,6 +83,7 @@ export function runtimeTaskRequirementCandidates(task:TaskInstance,tools:Partial
 }
 function exceptionCandidates(x:OperationalException){return[makeRequirement({source:"EXCEPTION",sourceRef:x.id,subjectType:x.kind==="ROOM"?"ROOM":"HOUSE",subjectId:x.sourceRef||x.id,observation:`${x.title} · ${x.detail}`,requiredOutcome:x.outcome,ownerFunction:x.owner,priority:priorityFromSeverity(x.severity),status:sourceStatus(x.status),deadline:x.deadline||undefined,roomId:x.kind==="ROOM"?x.sourceRef:undefined,createdAt:x.createdAt})];}
 export function guestCandidates(x:GuestCase,tools:Partial<ToolsState>){
+ if(commissioningRoomMoveHistory(x))return[];
  const history=x.lifecycleHistory||[],epoch=history.reduce((last,h,i)=>["REOPEN_CASE","RECLASSIFY_CASE","CLASSIFY"].includes(h.action)?i+1:last,0),reopenedAt=epoch?history[epoch-1].at:undefined;
  const conduct=currentConduct(x);
  const decorate=(r:Requirement):Requirement=>({...r,policy:{...r.policy,guestCaseVersion:x.lifecycleVersion??0,guestCaseWorkEpoch:epoch,...(reopenedAt?{guestCaseReopenedAt:reopenedAt}:{})}});
