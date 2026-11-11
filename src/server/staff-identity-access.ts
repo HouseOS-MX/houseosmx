@@ -6,6 +6,7 @@ import {projectToolsState,scheduleReadPermissions} from '@/server/scoped-tools-a
 import {canonicalStaffPerson,standingLink,standingResponsibilities,type StaffIdentitySurface} from '@/domain/staff-identity';
 import type {RosterPerson,ToolsState} from '@/domain/tools';
 import {scheduleTouchesDate} from '@/domain/schedule-roster';
+import {operatingDateFor} from '@/domain/operating-day';
 
 export const STAFF_PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 export class StaffIdentityError extends Error{constructor(message:string,public status=400){super(message);}}
@@ -56,5 +57,25 @@ export function canReadStaffPhoto(state:ToolsState,profile:AccessProfile,actor:{
   return state.scheduleAssignments.some(row=>row.id===context&&row.personId===person.id&&row.status==='PUBLISHED'&&scheduleTouchesDate(row,today));
  }
  return false;
+}
+/** Read-only display authority. A caller's date/context never establishes a
+ * historical roster. Keep standing, People, Schedule and upload rules intact. */
+export async function canReadStaffPhotoForDisplay(state:ToolsState,profile:AccessProfile,actor:{id:string;userCode?:string},person:RosterPerson,surface:StaffIdentitySurface,context?:string){
+ if(surface!=='COVERAGE'||standingResponsibilities.some(row=>row.key===context))return canReadStaffPhoto(state,profile,actor,person,surface,context);
+ if(!hasPropertyAccess(profile,STAFF_PROPERTY_ID)||!hasPermission(profile,'HOUSE_COVERAGE_VIEW')&&!hasPermission(profile,'STAFF_OVERVIEW_VIEW'))return false;
+ const matches=(state.scheduleAssignments||[]).filter(row=>row.id===context);
+ if(matches.length!==1||matches[0].personId!==person.id||matches[0].status!=='PUBLISHED')return false;
+ // Staff Overview already exposes property-wide operational coverage. House
+ // readers retain the same canonical own/department/property projection.
+ if(!hasPermission(profile,'STAFF_OVERVIEW_VIEW')){
+  const visible=projectToolsState(state,profile,actor) as Partial<ToolsState>;
+  if(!visible.scheduleAssignments?.some(row=>row.id===context&&row.personId===person.id))return false;
+ }
+ if(canReadStaffPhoto(state,profile,actor,person,surface,context))return true;
+ const date=operatingDateFor();
+ if(!scheduleTouchesDate(matches[0],date))return false;
+ // Only this saved field is needed; never run the House rollover/write barrier.
+ const house=await readSharedDocumentFields('house',['operatingDate']);
+ return (house?.state as {operatingDate?:unknown}|undefined)?.operatingDate===date;
 }
 export function staffError(error:unknown){return Response.json({ok:false,error:error instanceof StaffIdentityError?error.message:'Staff identity is unavailable. Refresh before retrying.'},{status:error instanceof StaffIdentityError?error.status:503,headers:privatePhotoHeaders});}
