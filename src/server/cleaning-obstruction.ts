@@ -18,12 +18,17 @@ import {buildCloudbedsOperationsQueue} from './cloudbeds-operations';
 import {getCloudbedsRoomMoveLedger} from './room-move-store';
 import {getCurrentRequirementPopulation} from './current-requirement-demand';
 import {listRequirementLifecycleControls} from './requirement-lifecycle-store';
-import {projectHouseState} from './shared-state-policy';
+import {CLEANING_RECEIPT_MAX_BYTES} from '@/domain/cleaning-obstruction-receipt';
 import {appendOperationalEvent,listOperationalEvents,getRequirementById} from './binding-store';
 
 const PROPERTY='8335835769864192';
 export type ObstructionCommand={action:'REPORT'|'CLEAR';date:string;workId:string;operationId:string;reason?:CleaningObstructionReason;note:string;caseId?:string;expectedVersion?:number;};
 const failure=(message:string,status=409,committed=false)=>Response.json({ok:false,error:message,committed},{status,headers:{'cache-control':'no-store'}});
+function receiptResponse(row:GuestCase,revision:number,auditId:string,duplicate=false){
+ const body={ok:true,...(duplicate?{duplicate:true}:{committed:true}),propertyId:PROPERTY,auditId,houseRevision:revision,obstruction:cleaningObstructionViews([row])[0]},json=JSON.stringify(body);
+ if(Buffer.byteLength(json)>CLEANING_RECEIPT_MAX_BYTES)return failure('Action was saved but its receipt exceeds the safe response limit. Review canonical saved state before any explicit retry.',503,true);
+ return new Response(json,{headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
+}
 async function confirmAudit(row:GuestCase,operationId:string,user:StoredUser){
  const o=row.cleaningObstruction!,h=o.history.find(h=>h.operationId===operationId)||o.history[0];
  const hex=createHash('sha256').update(row.id+':'+h.operationId).digest('hex').slice(0,32),id=[hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
@@ -141,12 +146,12 @@ export async function actOnCleaningObstruction(command:ObstructionCommand,user:S
      c.house=fresh.house;c.runtime=fresh.runtime;
     }
    }
-   if(duplicate){committed=true;const auditId=await confirmAudit(next,command.operationId,user);return Response.json({ok:true,duplicate:true,auditId,obstruction:cleaningObstructionViews([next])[0],houseRevision:c.house.revision,house:{...c.house,state:projectHouseState(c.house.state,profile,{id:user.id,personId:explicitPersonForAuthUser(c.tools.people||[],user.id,user.userCode)?.id})}},{headers:{'cache-control':'no-store'}});}
+   if(duplicate){committed=true;const auditId=await confirmAudit(next,command.operationId,user);return receiptResponse(next,c.house.revision,auditId,true);}
    const state={...c.runtime,guestCases:command.action==='REPORT'?[next,...c.runtime.guestCases]:c.runtime.guestCases.map(g=>g.id===next.id?next:g)};
    const saved=await saveSharedDocument('house',state,c.house.revision,user.displayName);
    if(!saved.ok){if(committed)return failure('Work was conservatively reset; House changed before clearance. The block remains. Refresh and review.',409,true);continue;}
    committed=true;const auditId=await confirmAudit(next,command.operationId,user);
-   return Response.json({ok:true,committed:true,auditId,obstruction:cleaningObstructionViews([next])[0],houseRevision:saved.document.revision,house:{...saved.document,state:projectHouseState(saved.document.state,profile,{id:user.id,personId:explicitPersonForAuthUser(c.tools.people||[],user.id,user.userCode)?.id})}},{headers:{'cache-control':'no-store'}});
+   return receiptResponse(next,saved.document.revision,auditId);
   }
   return failure('The canonical work changed. Refresh and review before an explicit retry.',409,committed);
  }catch(error){return failure(error instanceof Error?error.message:'Obstruction action unavailable.',409,committed);}

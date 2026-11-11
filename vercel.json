@@ -139,7 +139,8 @@
       "fix/c-tanya-development-schedule-01": false,
       "fix/b-full-prelaunch-baseline": false,
       "fix/c-cleaning-obstruction-01": false,
-      "ui/housekeeping-photos-verification-layout": false
+      "ui/housekeeping-photos-verification-layout": false,
+      "fix/c-cleaning-obstruction-readback-01": false
     }
   },
   "crons": [

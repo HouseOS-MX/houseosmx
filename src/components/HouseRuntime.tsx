@@ -7,6 +7,8 @@ import {canTransitionTask} from "@/domain/rules";
 import {guestContainmentRoomUpdate} from "@/domain/guest-containment";
 import {useSharedState,type SharedSyncState} from "@/lib/use-shared-state";
 import {useAccessSession} from "@/components/AccessGate";
+import {useCleaningObstructionReceipts} from '@/lib/use-cleaning-obstruction-receipts';
+import type {ClientSecuritySnapshot} from '@/lib/client-security-context';
 import {prepareHouseStateForWrite} from "@/server/shared-state-policy";
 
 const STORAGE_KEY="houseos-v0.1-runtime";
@@ -26,7 +28,7 @@ function mergeRemote(remote:unknown,current:RuntimeState){const normalized=norma
 /** Simulation remains a local design/test surface only. It is stripped from shared state. */
 function applySimulationEffects(current:RuntimeState,minute:number,scenario:SimulationScenario):RuntimeState{const simulationRoomSignals:RuntimeState["simulationRoomSignals"]={};const simulationEventSignals:RuntimeState["simulationEventSignals"]={};if(minute>=11*60+20&&minute<13*60+50)simulationRoomSignals["room-23"]=scenario==="RECOVERY"?"CLEANING":"AT_RISK";if(minute>=13*60+50)simulationRoomSignals["room-23"]=scenario==="STRESS"?"AT_RISK":"READY";if(minute>=19*60&&scenario==="STRESS")simulationRoomSignals["room-24"]="AT_RISK";if(minute>=23*60&&scenario==="RECOVERY")simulationRoomSignals["room-24"]="READY";if(minute>=17*60+30)simulationEventSignals.sound=scenario==="STRESS"?"BLOCKER":"READY";const occupiedBeds=scenario==="STRESS"?116:scenario==="RECOVERY"?101:105;const cleaningRequiredHours=scenario==="STRESS"?27.5:scenario==="RECOVERY"?18.5:21.5;const cleaningAvailableHours=scenario==="STRESS"?21:24;return{...current,simulationRoomSignals,simulationEventSignals,simulation:{...current.simulation,minute,scenario,occupiedBeds,cleaningRequiredHours,cleaningAvailableHours}};}
 
-type RuntimeContextValue={acceptCanonicalHouse:(snapshot:{scope:string;revision:number;state:RuntimeState|null;updatedAt:string|null;updatedBy:string|null})=>void;state:RuntimeState;sync:SharedSyncState;reset:()=>void;setRole:(role:UiRole)=>void;publishRoster:(snapshot:PublishedRosterSnapshot)=>void;setRoomStatus:(roomId:string,status:RoomState,reason:string)=>void;advanceSimulation:(minutes:number)=>void;setScenario:(scenario:SimulationScenario)=>void;setSimulationPlaying:(playing:boolean)=>void;generatePlan:(populate?:boolean)=>void;transitionTask:(id:string,status:TaskStatus)=>void;attachTaskEvidence:(id:string,evidence?:string)=>void;verifyTask:(id:string)=>void;rejectTask:(id:string,reason:string)=>void;cycleEventPreflight:(id:string)=>void;addGuestCase:(input:Omit<GuestCase,"id"|"time"|"status">)=>void;setGuestCaseStatus:(id:string,status:GuestCaseStatus)=>void;scheduleGuestFollowUp:(id:string,due?:string)=>void;completeGuestFollowUp:(id:string,outcome:"RECOVERED"|"NOT_RECOVERED",note?:string)=>void;createPayment:(vendor:string,purpose:string,amount:number,due:string,owner?:string,category?:ExpenseCategory)=>void;advancePayment:(id:string)=>void;createCashRequest:(purpose:string,amount:number,due:string,requestor?:string,source?:CashRequest["source"],category?:ExpenseCategory)=>Promise<string>;submitHandover:(facts:string,exceptions:string,nextAction:string)=>void;runStandardAudit:(id:string,status:AuditCheckStatus,finding?:string,correctiveAction?:string)=>void;addAudit:(type:string,record:string,actor?:string)=>void;};
+type RuntimeContextValue={acceptCleaningObstructionReceipt:(receipt:unknown,security:ClientSecuritySnapshot)=>void;state:RuntimeState;sync:SharedSyncState;reset:()=>void;setRole:(role:UiRole)=>void;publishRoster:(snapshot:PublishedRosterSnapshot)=>void;setRoomStatus:(roomId:string,status:RoomState,reason:string)=>void;advanceSimulation:(minutes:number)=>void;setScenario:(scenario:SimulationScenario)=>void;setSimulationPlaying:(playing:boolean)=>void;generatePlan:(populate?:boolean)=>void;transitionTask:(id:string,status:TaskStatus)=>void;attachTaskEvidence:(id:string,evidence?:string)=>void;verifyTask:(id:string)=>void;rejectTask:(id:string,reason:string)=>void;cycleEventPreflight:(id:string)=>void;addGuestCase:(input:Omit<GuestCase,"id"|"time"|"status">)=>void;setGuestCaseStatus:(id:string,status:GuestCaseStatus)=>void;scheduleGuestFollowUp:(id:string,due?:string)=>void;completeGuestFollowUp:(id:string,outcome:"RECOVERED"|"NOT_RECOVERED",note?:string)=>void;createPayment:(vendor:string,purpose:string,amount:number,due:string,owner?:string,category?:ExpenseCategory)=>void;advancePayment:(id:string)=>void;createCashRequest:(purpose:string,amount:number,due:string,requestor?:string,source?:CashRequest["source"],category?:ExpenseCategory)=>Promise<string>;submitHandover:(facts:string,exceptions:string,nextAction:string)=>void;runStandardAudit:(id:string,status:AuditCheckStatus,finding?:string,correctiveAction?:string)=>void;addAudit:(type:string,record:string,actor?:string)=>void;};
 const RuntimeContext=createContext<RuntimeContextValue|null>(null);
 
 export function HouseRuntimeProvider({children}:{children:React.ReactNode}){
@@ -36,12 +38,13 @@ export function HouseRuntimeProvider({children}:{children:React.ReactNode}){
   const [role,setRole]=useState<UiRole>(user.role);
   const [verificationFeedback,setVerificationFeedback]=useState("");
   const {state:sharedState,setState,sync,commit:commitShared,acceptCanonical}=useSharedState<RuntimeState>("house",seedRuntime,STORAGE_KEY,{normalize:value=>normalizeStored((value&&typeof value==="object"?value:{}) as Partial<RuntimeState>),prepareRemote:(value,previous)=>profile?prepareHouseStateForWrite(prepareRemote(value),profile,previous?prepareRemote(previous):undefined):{},mergeRemote,mergeLocalOnHydrate:true});
-  const state=useMemo(()=>({...sharedState,role}),[sharedState,role]);
+  const obstructionDisplay=useCleaningObstructionReceipts(sharedState,sync.revision,profile,user);
+  const state=useMemo(()=>({...obstructionDisplay.state,role}),[obstructionDisplay.state,role]);
   const commit=useCallback((updater:(current:RuntimeState)=>RuntimeState)=>commitShared(current=>updater({...current,role})),[commitShared,role]);
   const save=(updater:(current:RuntimeState)=>RuntimeState)=>{void commit(updater).catch(()=>{});};
   useEffect(()=>{if(!state.simulation.playing)return;const timer=window.setInterval(()=>setState(current=>{const minute=Math.min(current.simulation.minute+15,24*60-1);const applied=applySimulationEffects(current,minute,current.simulation.scenario);return minute>=24*60-1?{...applied,simulation:{...applied.simulation,playing:false}}:applied}),1200);return()=>window.clearInterval(timer)},[state.simulation.playing,setState]);
 
-  const value=useMemo<RuntimeContextValue>(()=>({state,sync,acceptCanonicalHouse:acceptCanonical,
+  const value=useMemo<RuntimeContextValue>(()=>({state,sync,acceptCleaningObstructionReceipt:obstructionDisplay.acceptReceipt,
     reset:()=>save(current=>({...seedRuntime,role:current.role,simulation:current.simulation,simulationRoomSignals:current.simulationRoomSignals,simulationEventSignals:current.simulationEventSignals,auditTrail:[audit("RESET",current.role,"Shared operating state reset to clean baseline"),...seedRuntime.auditTrail]})),
     setRole,
 
@@ -94,7 +97,7 @@ export function HouseRuntimeProvider({children}:{children:React.ReactNode}){
     /** Audit records truth. Failure response is compiled by the Requirement engine from the published Standard. */
     runStandardAudit:(id,status,finding,correctiveAction)=>save(current=>{const a=current.standardAudits.find(x=>x.id===id);if(!a)return current;return{...current,standardAudits:current.standardAudits.map(x=>x.id===id?{...x,status,checkedAt:new Date().toISOString(),finding:finding||x.finding,correctiveAction:correctiveAction||x.correctiveAction}:x),auditTrail:[audit("AUDIT",current.role,`${a.area}: ${a.status} → ${status}`,a.status,status),...current.auditTrail].slice(0,250)}}),
     addAudit:(type,record,actor)=>save(current=>({...current,auditTrail:[audit(type,actor||current.role,record),...current.auditTrail].slice(0,250)})),
-  }),[state,sync,commit,setState,acceptCanonical]);
+  }),[state,sync,commit,setState,acceptCanonical,obstructionDisplay.acceptReceipt]);
   return <RuntimeContext.Provider value={value}>{verificationFeedback&&<div role="status" className="card">{verificationFeedback}</div>}{children}</RuntimeContext.Provider>;
 }
 export function useHouseRuntime(){const value=useContext(RuntimeContext);if(!value)throw new Error("useHouseRuntime must be used inside HouseRuntimeProvider");return value;}
