@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "ui/house-team-compact-rows": false,
+      "fix/d-coverage-photo-operating-date-01": false,
       "ui/tanya-vertical-center-left": false,
       "ui/tanya-full-height-centered": false,
       "ui/house-coverage-unified-block": false,
