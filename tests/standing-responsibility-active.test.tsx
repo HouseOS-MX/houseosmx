@@ -9,7 +9,7 @@ import {StandingResponsibilities} from '@/components/StandingResponsibilities';
 const propertyId='8335835769864192',label='Standing responsibility active';
 const keys=['overall','front-desk','bar','operations'];
 const snapshot=()=>({propertyId,revision:7,responsibilities:standingResponsibilities.map(d=>({...d,label:d.key,personId:'person-'+d.key,hasPhoto:false,unavailable:false}))});
-const component=(surface:'house'|'staff'='house')=><StandingResponsibilities showLinkControls={false} surface={surface} render={({oversight,house,night,feedback})=><><section data-part="oversight">{oversight}</section><section data-part="house">{house}</section><section data-part="night">{night}</section>{feedback}</>}/>;
+const component=(surface:'house'|'staff'='house')=><StandingResponsibilities showLinkControls={false} surface={surface} render={({oversight,house,night,feedback,housePersonId})=><><section data-part="oversight">{oversight}</section><section data-part="house" data-confirmed-person={housePersonId}>{house}</section><section data-part="night">{night}</section>{feedback}</>}/>;
 const reply=(v:unknown,status=200)=>new Response(JSON.stringify(v),{status,headers:{'content-type':'application/json'}});
 let roots:ReactTestRenderer[]=[];
 const mount=async(element=component())=>{let root:ReactTestRenderer;await act(async()=>{root=create(element)});roots.push(root!);return root!};
@@ -21,6 +21,7 @@ describe('confirmed standing-responsibility indicator',()=>{
   const before=snapshot(),root=await mount(component(surface));
   for(const key of keys){const row=root.root.findByProps({'data-standing-responsibility':key}),dots=row.findAllByProps({'aria-label':label});expect(dots).toHaveLength(1);expect(dots[0].props).toMatchObject({role:'img',title:label});}
   for(const key of ['house','night'])expect(root.root.findByProps({'data-standing-responsibility':key}).findAllByProps({'aria-label':label})).toHaveLength(0);
+  expect(root.root.findByProps({'data-part':'house'}).props['data-confirmed-person']).toBe('person-house');
   expect(JSON.stringify(root.toJSON())).not.toContain('Scheduled now');expect(root.root.findAllByType('select')).toHaveLength(0);expect(fetch).toHaveBeenCalledTimes(1);expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain('/api/staff-responsibilities?');expect(vi.mocked(fetch).mock.calls[0][1]?.method).toBeUndefined();expect(snapshot()).toEqual(before);
  });
  it('keeps every initial loading label unconfirmed until the existing read resolves',async()=>{
@@ -29,7 +30,7 @@ describe('confirmed standing-responsibility indicator',()=>{
  it.each(['unassigned','unavailable','invalid-id','wrong-property','missing-property','failed'] as const)('does not show an active badge for %s authority',async kind=>{
   const v=snapshot();if(kind==='wrong-property')v.propertyId='another-property';if(kind==='missing-property')delete (v as any).propertyId;
   if(kind==='unassigned')v.responsibilities.forEach(r=>r.personId=null as any);if(kind==='unavailable')v.responsibilities.forEach(r=>r.unavailable=true);if(kind==='invalid-id')v.responsibilities.forEach(r=>r.personId='invalid/id');vi.mocked(fetch).mockResolvedValueOnce(reply(kind==='failed'?{error:'Unavailable'}:v,kind==='failed'?503:200));
-  const root=await mount();expect(root.root.findAllByProps({'aria-label':label})).toHaveLength(0);expect(fetch).toHaveBeenCalledTimes(1);
+  const root=await mount();expect(root.root.findAllByProps({'aria-label':label})).toHaveLength(0);expect(root.root.findByProps({'data-part':'house'}).props['data-confirmed-person']).toBeNull();expect(fetch).toHaveBeenCalledTimes(1);
  });
  it('respects the existing active and unique Person-ID authority without guessing by name',async()=>{
   const v=snapshot(),people=v.responsibilities.map(r=>({id:r.personId,name:r.label,active:r.key!=='bar',primaryFunction:'Management',functions:['Management']}));

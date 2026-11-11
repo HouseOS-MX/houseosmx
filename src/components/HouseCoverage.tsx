@@ -12,11 +12,11 @@ import {StaffIdentity} from './StaffIdentity';
 import {StandingResponsibilities} from './StandingResponsibilities';
 import styles from './HouseCoverageLayout.module.css';
 
-function Shift({row,date,showStatus,currentSource,photoSurface='COVERAGE'}:{row:CoverageShift;date:string;showStatus:boolean;currentSource:boolean;photoSurface?:'COVERAGE'|'SCHEDULE'}){
+function Shift({row,date,showStatus,currentSource,photoSurface='COVERAGE',showIdentity=true}:{row:CoverageShift;date:string;showStatus:boolean;currentSource:boolean;photoSurface?:'COVERAGE'|'SCHEDULE';showIdentity?:boolean}){
  const scheduledNow=coverageScheduledNow(row,date,currentSource);
- return <div className={styles.shift} data-coverage-shift={row.id}>
-  <StaffIdentity personId={row.personId} name={row.person} surface={photoSurface} context={row.id} nameSuffix={scheduledNow?<span className={styles.scheduledDot} role="img" aria-label="Scheduled now" title="Scheduled now"/>:undefined}/>
-  <small>{row.support&&<strong>Apoyo · </strong>}{row.date&&row.date!==date?`${row.date} · `:''}{row.start&&row.end?`${row.start}–${row.end}`:'Hours not set'}{row.endDate&&row.endDate!==date?` · ends ${row.endDate}`:''}{showStatus&&<><br/>{coverageShiftStatus(row,date)}</>}</small>
+ return <div className={styles.shift} data-coverage-shift={row.id} data-shared-standing-identity={!showIdentity?true:undefined}>
+  {showIdentity&&<StaffIdentity personId={row.personId} name={row.person} surface={photoSurface} context={row.id} nameSuffix={scheduledNow?<span className={styles.scheduledDot} role="img" aria-label="Scheduled now" title="Scheduled now"/>:undefined}/>}
+  <small>{row.support&&<strong>Apoyo · </strong>}{row.date&&row.date!==date?`${row.date} · `:''}{row.start&&row.end?`${row.start}–${row.end}`:'Hours not set'}{row.endDate&&row.endDate!==date?` · ends ${row.endDate}`:''}{!showIdentity&&scheduledNow&&<span className={styles.scheduledDot} role="img" aria-label="Scheduled now" title="Scheduled now"/>}{showStatus&&<><br/>{coverageShiftStatus(row,date)}</>}</small>
  </div>;
 }
 
@@ -49,17 +49,19 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
  const recordedDepartments=Array.from(new Set(departmental.map(r=>r.function))).filter(fn=>!['Cleaning','Management'].includes(fn));
  const departments=full?Array.from(new Set(['Front Desk','Bar','Activities','Night',...recordedDepartments])):recordedDepartments;
  const clock=coverageClock(),canOpenSchedule=canAccessProductionPath(profile,'/tools/schedule');
- const roster=(rows:CoverageShift[])=>{
-  return <>{rows.map(row=><Shift key={row.id} row={row} date={operatingDate} showStatus={(confirmed&&operatingDate===clock.date)||!row.date} currentSource={confirmed} photoSurface={photoSurface}/>)}{!rows.length&&<small>No published assignment</small>}</>;
+ const roster=(rows:CoverageShift[],showIdentity=true)=>{
+  return <>{rows.map(row=><Shift key={row.id} row={row} date={operatingDate} showStatus={(confirmed&&operatingDate===clock.date)||!row.date} currentSource={confirmed} photoSurface={photoSurface} showIdentity={showIdentity}/>)}{!rows.length&&<small>No published assignment</small>}</>;
  };
  const scopeNote=!full?<p className="policy">Full House coverage is unavailable with your current schedule access. {data.scope==='DEPARTMENT'?'Your department’s':'Your'} published roster only; no unassigned conclusion is drawn outside this scope.</p>:null;
- const compose=({oversight,house,night,feedback}:{oversight:ReactNode;house:ReactNode;night:ReactNode;feedback:ReactNode})=><div className={styles.sections} data-house-coverage-layout>
+ const compose=({oversight,house,night,feedback,housePersonId=null}:{oversight:ReactNode;house:ReactNode;night:ReactNode;feedback:ReactNode;housePersonId?:string|null})=>{
+ const sharedManagement=management.filter(row=>housePersonId&&row.personId===housePersonId),otherManagement=management.filter(row=>!sharedManagement.includes(row));
+ return <div className={styles.sections} data-house-coverage-layout>
   <Card title="House coverage" meta={<span className={styles.headerMeta}><span>{operatingDate} · CDMX calendar</span>{canOpenSchedule&&<a href="/tools/schedule">Open Schedule →</a>}</span>}>
    {canStanding&&<div className={styles.group} data-coverage-group="oversight"><div className={styles.groupHeading}><h4>Operational oversight</h4><small>standing responsibilities · not shift attendance</small></div><div className={styles.standingGrid}>{oversight}</div></div>}
    <div className={styles.group} data-coverage-group="house"><div className={styles.groupHeading}><h4>House team</h4></div>
    {scopeNote}{operatingDate!==clock.date?<p className="policy">Roster date {operatingDate} differs from CDMX calendar date {clock.date}. Current shift status is not established for this dated roster.</p>:!confirmed&&<p className="policy">Last confirmed roster · current shift status unavailable.</p>}
    <div className={styles.coverageGrid}>
-    <div className={`${styles.cell} ${styles.lead}`}><div className={styles.leadContent}><div className={styles.singleStanding}>{house}</div>{management.length>0&&<div className={styles.duty}><span>Published management coverage</span>{roster(management)}</div>}</div></div>
+    <div className={`${styles.cell} ${styles.lead}`}><div className={styles.leadContent}><div className={styles.singleStanding}>{house}</div>{sharedManagement.length>0&&<div className={styles.standingShifts}>{roster(sharedManagement,false)}</div>}{otherManagement.length>0&&<div className={styles.duty}><span>Published management coverage</span>{roster(otherManagement)}</div>}</div></div>
     <div className={styles.departmentRows}>{departments.map(fn=>{const shifts=departmental.filter(r=>r.function===fn);return <div className={`${styles.cell} ${styles.departmentRow}`} key={fn} data-coverage-department={fn}><span>{fn}</span><div className={styles.departmentPeople}>{fn==='Night'&&canStanding?<><div className={`${styles.singleStanding} ${styles.nightStanding}`}>{night}{!shifts.length&&<small className={styles.nightNote}>Schedule not set</small>}</div>{shifts.length?<div className={styles.duty}><span>Published Night coverage</span>{roster(shifts)}</div>:null}</>:roster(shifts)}</div></div>})}</div>
    </div>
    </div>
@@ -70,5 +72,6 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
    </div>{feedback}{children}
   </Card>
  </div>;
+ };
  return canStanding?<StandingResponsibilities showLinkControls={false} surface={surface} render={compose}/>:compose({oversight:null,house:<small>Standing responsibility outside current access</small>,night:null,feedback:null});
 }
