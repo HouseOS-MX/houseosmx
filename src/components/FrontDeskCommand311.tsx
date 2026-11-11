@@ -47,6 +47,7 @@ import {missingTurnoverAcceptanceCriteria,TURNOVER_ACCEPTANCE_CRITERIA,type Turn
 import type {OperationalException,TaskInstance} from "@/domain/types";
 import type {CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
+import {FrontDeskCleaningObstructions} from './FrontDeskCleaningObstructions';
 import {useProgrammingChecks} from "@/lib/use-programming-checks";
 import styles from "./FrontDeskCommand311.module.css";
 
@@ -138,7 +139,7 @@ export default function FrontDeskCommand311(){
  const taskCompletion=frontDeskTasks.length?Math.round(taskVerified/frontDeskTasks.length*100):0;
  const programming=useMemo(()=>tools.calendarEvents.filter(item=>item.date===state.operatingDate&&item.status==="PUBLISHED"&&(item.type==="ACTIVITY"||item.type==="EVENT")).sort((a,b)=>a.start.localeCompare(b.start)),[tools.calendarEvents,state.operatingDate]);
  const activeActivity=programming.find(item=>item.type==="ACTIVITY");const activeEvent=programming.find(item=>item.type==="EVENT");
- const guestCases=useMemo(()=>state.guestCases.filter(item=>item.status!=="RESOLVED").sort((a,b)=>severityRank[b.severity]-severityRank[a.severity]),[state.guestCases]);
+ const guestCases=useMemo(()=>state.guestCases.filter(item=>!item.cleaningObstruction&&item.status!=="RESOLVED").sort((a,b)=>severityRank[b.severity]-severityRank[a.severity]),[state.guestCases]);
  const guestExceptions=useMemo(()=>state.exceptions.filter(item=>item.kind==="GUEST"&&item.status!=="RESOLVED").sort((a,b)=>exceptionSeverityRank[b.severity]-exceptionSeverityRank[a.severity]),[state.exceptions]);
  const blockedUnitIDs=useMemo(()=>openBedBlockUnitIds(state.guestCases),[state.guestCases]);
  const canVerifyBeds=canVerifyTurnoverBed(state.role);
@@ -220,6 +221,7 @@ export default function FrontDeskCommand311(){
 
    <section className="card fd-programming311"><div className="cardhead"><h3>Activities + events · Front Desk execution</h3><span>{programming.length} PUBLISHED TODAY · CHECKS {eventCheckStatus}</span></div>{eventCheckMessage&&<p role="status">{eventCheckMessage}</p>}<div className="fd-program-list311">{programming.map(item=>{const plan=tools.eventPlans.find(plan=>plan.eventId===item.id);return <div className="fd-program-card311" key={item.id}><div className="fd-program-head311"><div><span>{item.type}</span><b>{item.title}</b><small>{item.start}–{item.end} · {item.location} · owner {item.owner}</small></div><strong>{item.promise||plan?.guestPromise||"Guest promise not recorded"}</strong></div><div className="fd-program-checks311">{programmingChecklist.map(([key,label])=>{const checked=Boolean(eventChecks[`${item.id}:${key}`]);return <button type="button" className={checked?"done":""} disabled={eventCheckStatus!=="SYNCED"} onClick={()=>toggleProgrammingCheck(item.id,key)} key={key}><i>{checked?"✓":""}</i><span>{label}</span></button>})}</div></div>})}{!programming.length&&<p className="fd-empty311">No published Activity or Event today.</p>}</div><a className="fd-link311" href="/operations/events">Open Event Command →</a></section>
 
+   <FrontDeskCleaningObstructions/>
    <section className="card fd-guest-care311"><div className="cardhead"><h3>Guest care</h3><span>{guestCases.length} OPEN CASE{guestCases.length===1?"":"S"}</span></div><div className={styles.guestAction}><GuestIssueCapture311 compact/></div><div className="fd-guest-list311">{guestCases.slice(0,7).map(item=><div className={`fd-guest-row311 severity-${item.severity}`} key={item.id}><div><NoShowSourceContext row={item}/><b>{item.guest} · {guestCaseEvidenceLabel(item)}</b><p>{item.detail}</p><small>{item.location?`${item.location} · `:""}{item.status.replaceAll("_"," ")} · guest owner {item.guestOwner} · ops {item.opsOwner}{item.followUpStatus==="DUE"?` · FOLLOW-UP ${item.followUpDue||"DUE"}`:""}</small></div><span>{item.severity.toUpperCase()}</span></div>)}{!guestCases.length&&<p className="fd-empty311">No open guest-care case is currently recorded.</p>}</div><a className="fd-link311" href="/operations/guest-care">Open Guest Care →</a></section>
 
    <section className="card fd-guest-issues311"><div className="cardhead"><h3>Guest issues / escalations</h3><span>{guestExceptions.length} UNRESOLVED</span></div><div className="fd-guest-list311">{guestExceptions.slice(0,8).map(item=><div className={`fd-guest-row311 severity-${item.severity.toLowerCase()}`} key={item.id}><div><b>{item.title}</b><p>{item.detail}</p><small>OWNER · {item.owner} · OUTCOME · {item.outcome} · DUE · {item.deadline}</small></div><span>{item.severity}</span></div>)}{!guestExceptions.length&&<p className="fd-empty311">No escalated guest exception is currently recorded.</p>}</div></section>
