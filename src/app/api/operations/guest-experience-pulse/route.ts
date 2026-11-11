@@ -3,7 +3,7 @@ import {permissionDenied,resolvedAccessProfileForUser} from "@/server/access-con
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
 import {SIGNAL_PROPERTY,signalAuthority} from "@/domain/manual-signals";
 import {sessionUser} from "@/server/house-store";
-import {getThreeSOverview} from "@/server/three-s-read";
+import {getThreeSOverview,readStaffGuestSignals} from "@/server/three-s-read";
 import {readHostelworldReputation} from "@/server/hostelworld-reputation";
 import type {GuestReputationPulse,GuestSignalsPulse} from "@/domain/guest-experience-pulse";
 import {compareReviewCounts,projectGuestSignals} from "@/domain/guest-experience-pulse";
@@ -28,8 +28,9 @@ async function reputationPulse():Promise<Omit<GuestReputationPulse,"ok">>{
   }
 }
 
-async function signalsPulse(manualDetails:boolean):Promise<Omit<GuestSignalsPulse,"ok">|null>{
+async function signalsPulse(manualDetails:boolean,operational=false):Promise<Omit<GuestSignalsPulse,"ok">|null>{
   try{
+    if(operational)return {signals:await readStaffGuestSignals(manualDetails)};
     const model=await getThreeSOverview({manualDetails:true});
     if(model.propertyId!==SIGNAL_PROPERTY)return null;
     return{signals:projectGuestSignals(model,manualDetails)};
@@ -45,11 +46,13 @@ export async function GET(request:Request){
   const profile=await resolvedAccessProfileForUser(user);
   if(!profile||!hasPermission(profile,"HOUSE_OVERVIEW_VIEW"))return permissionDenied("HOUSE_OVERVIEW_VIEW");
   const query=new URL(request.url).searchParams,requested=query.get('propertyId'),section=query.get("section");
+  const operational=query.get('audience')==='staff';
+  if(operational&&!hasPermission(profile,'STAFF_OVERVIEW_VIEW'))return permissionDenied('STAFF_OVERVIEW_VIEW');
   if(!hasPropertyAccess(profile,SIGNAL_PROPERTY)||(requested!==null&&requested!==SIGNAL_PROPERTY))return Response.json({ok:false,error:"Overview access to Apapacho is required."},{status:403,headers:{"cache-control":"no-store"}});
   // Independent section reads avoid coupling Overview to another source's latency.
   const [reputation,signals]=await Promise.all([
     section==="signals"?null:reputationPulse(),
-    section==="hostelworld"?null:signalsPulse(signalAuthority(user.role,profile).read),
+    section==="hostelworld"?null:signalsPulse(signalAuthority(user.role,profile).read,operational),
   ]);
   if(section!=="hostelworld"&&signals===null)return Response.json({ok:false,error:"Property access denied."},{status:403,headers:{"cache-control":"no-store"}});
   return Response.json({ok:true,...reputation,...signals,reviews:{connected:false,newCount:null}},{headers:{"cache-control":"no-store"}});

@@ -1,0 +1,27 @@
+import {beforeEach,describe,expect,it,vi} from 'vitest';
+import {rolePermissions,type AccessProfile} from '@/config/access/permissions';
+const date='2026-11-10',at='2026-11-10T15:00:00Z',PRIVATE='PRIVATE_FINANCIAL_EVIDENCE_8833';
+const m=vi.hoisted(()=>({auth:vi.fn(),load:vi.fn(),read:vi.fn()}));
+vi.mock('@/server/data-access',()=>({authorizeDataAccess:m.auth}));
+vi.mock('@/server/staff-overview',()=>({loadStaffOverview:m.load}));
+vi.mock('@/server/house-store',()=>({readSharedDocumentFields:m.read}));
+vi.mock('@/domain/operating-day',()=>({operatingDateFor:()=> '2026-11-10'}));
+import {readStaffCoverage} from '@/server/staff-overview-sources';
+import {GET} from '@/app/api/operations/staff-overview/route';
+const profile=():AccessProfile=>({id:'synthetic-reception',label:'Synthetic Reception',mode:'USER',permissions:rolePermissions.Reception,properties:['8335835769864192']});
+const actor=(p=profile())=>({profile:p,user:{id:'synthetic-reader',displayName:'Synthetic Reader',role:'Reception',active:true,userCode:'91',createdAt:at}});
+const shift=(id:string,fn:string,status='PUBLISHED')=>({id,personId:'PERSON-'+id,person:'Synthetic '+id,function:fn,position:fn,date,start:'07:00',end:'14:00',status,notes:PRIVATE});
+const request=(query='section=coverage')=>GET(new Request('http://localhost/api/operations/staff-overview?'+query));
+beforeEach(()=>{vi.clearAllMocks();m.auth.mockResolvedValue(actor());m.load.mockRejectedValue(Error('Full Overview must not load'));m.read.mockImplementation(async(scope:string,fields:string[])=>{const state=scope==='house'?{operatingDate:date,payments:PRIVATE}:{scheduleAssignments:[shift('front','Front Desk'),shift('other','Cleaning'),shift('bar','Bar'),shift('private-draft','Front Desk','DRAFT')],scheduleStatus:'PUBLISHED',people:[{name:PRIVATE}],eventResults:PRIVATE};return {scope,state:Object.fromEntries(fields.map(f=>[f,(state as Record<string,unknown>)[f]])),updatedAt:at,revision:1}})});
+describe('Front Desk published operational read',()=>{
+ it('returns other people and Cleaning for an own-schedule Reception reader without widening their permissions',async()=>{const p=profile(),before=structuredClone(p),response=await request(),body=await response.json();expect(response.status).toBe(200);expect(body.coverage.data.scope).toBe('PROPERTY');expect(body.coverage.data.shifts.map((s:{id:string})=>s.id)).toEqual(['front','other','bar']);expect(p).toEqual(before);expect(p.permissions).not.toContain('SCHEDULE_PROPERTY_VIEW');expect(p.permissions).not.toContain('SHIFT_ASSIGN');expect(body.coverage.asOf).toBe(at);expect(response.headers.get('cache-control')).toBe('no-store');expect(m.load).not.toHaveBeenCalled()});
+ it('selects only saved date and schedule fields, excluding financials, private People and drafts from read and response',async()=>{const body=await(await request()).json();expect(m.read).toHaveBeenCalledTimes(2);const selected=JSON.stringify(m.read.mock.calls);expect(selected).not.toMatch(/people|payments|eventResults|eventPlans|audit|financial/);expect(JSON.stringify(body)).not.toContain(PRIVATE);expect(JSON.stringify(body)).not.toContain('private-draft')});
+ it('survives reopening and a second independent authorized reader using the same canonical projection',async()=>{const one=await(await request()).json();m.auth.mockResolvedValue({...actor(),user:{...actor().user,id:'synthetic-second'}});expect(await(await request()).json()).toEqual(one);expect(m.load).not.toHaveBeenCalled()});
+ it.each([401,403,503])('denies before reading when authorization returns %i',async status=>{m.auth.mockResolvedValue({response:Response.json({ok:false},{status})});expect((await request()).status).toBe(status);expect(m.read).not.toHaveBeenCalled()});
+ it('denies a different property before reading',async()=>{expect((await request('section=coverage&propertyId=other')).status).toBe(403);expect(m.read).not.toHaveBeenCalled()});
+ it.each(['wrong-property','no-staff'])('preserves the Staff admission boundary (%s)',async reason=>{const p=profile();if(reason==='wrong-property')p.properties=['OTHER'];else p.permissions=['FRONT_DESK_VIEW'];m.auth.mockResolvedValue(actor(p));expect((await request()).status).toBe(403);expect(m.read).not.toHaveBeenCalled()});
+ it('rechecks the authenticated identity before returning data',async()=>{m.auth.mockResolvedValueOnce(actor()).mockResolvedValueOnce({...actor(),user:{...actor().user,id:'changed'}});expect((await request()).status).toBe(403)});
+ it('does not return data if the verified session is lost during the read',async()=>{m.auth.mockResolvedValueOnce(actor()).mockResolvedValueOnce({response:Response.json({ok:false},{status:401})});expect((await request()).status).toBe(401)});
+ it.each(['missing','old-date','failed','malformed'])('keeps %s canonical data unavailable rather than an empty roster',async mode=>{if(mode==='failed')m.read.mockRejectedValue(Error(PRIVATE));else m.read.mockImplementation(async(scope:string)=>mode==='missing'?null:{state:scope==='house'?{operatingDate:mode==='old-date'?'2026-11-09':date}:{scheduleAssignments:{}},updatedAt:at});const r=await request();expect(r.status).toBe(503);expect(JSON.stringify(await r.json())).not.toContain(PRIVATE)});
+ it('accepts a confirmed empty roster without creating records',async()=>{m.read.mockImplementation(async(scope:string)=>({state:scope==='house'?{operatingDate:date}:{scheduleAssignments:[],scheduleStatus:'PUBLISHED'},updatedAt:at}));expect((await readStaffCoverage()).coverage.data?.shifts).toEqual([]);expect(m.read).toHaveBeenCalledTimes(2)});
+});

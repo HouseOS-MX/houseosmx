@@ -15,5 +15,5 @@ export function FrontDeskGuestExperience({snapshot,source,children}:{snapshot?:H
  const conditionAllowed=verified&&hasPermission(profile,'HOUSE_STATE_VIEW');
  const condition=<HouseConditionCard {...snapshot} experienceAllowed={experienceAllowed} showUnconfirmedInstrument/>;
  const content=<>{conditionAllowed&&(source?<SourceBoundary source={source} label="House condition">{condition}</SourceBoundary>:condition)}{children}{experienceAllowed?<HouseGuestSignals/>:<section className={`card ${styles.experience}`} aria-label="Guest experience restricted"><p className="policy">Guest Experience is unavailable with your current access.</p></section>}</>;
- return experienceAllowed?<HouseGuestExperienceProvider>{content}</HouseGuestExperienceProvider>:content;
+ return experienceAllowed?<HouseGuestExperienceProvider audience={hasPermission(profile,'STAFF_OVERVIEW_VIEW')?'staff':'house'}>{content}</HouseGuestExperienceProvider>:content;
 }
