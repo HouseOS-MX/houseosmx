@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "ui/coverage-person-column-alignment": false,
       "ui/coverage-status-copy-tidy": false,
       "ui/house-team-compact-rows": false,
       "fix/d-coverage-photo-operating-date-01": false,
