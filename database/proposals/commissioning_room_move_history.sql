@@ -62,7 +62,8 @@ tasks as materialized(select t->>'id' as task_id,t->>'requirementId' as requirem
  substring(t->>'id' from '^requirement:([0-9a-f-]{36}):') as tagged_id,
  coalesce(t->>'status'='OPEN' and coalesce(t->'evidence','[]'::jsonb)='[]'::jsonb and coalesce(t->'performedByUserIds','[]'::jsonb)='[]'::jsonb
   and coalesce(t->'humanAttribution','{}'::jsonb)='{}'::jsonb and t->>'assignedPersonId' is null and t->>'submittedByUserId' is null
-  and t->>'verifiedByUserId' is null and t->>'verifier' is null and t->>'rejectionReason' is null,false) as untouched from raw_tasks),
+  and t->>'verifiedByUserId' is null and t->>'verifier' is null and t->>'rejectionReason' is null
+  and t->>'verifiedAt' is null and coalesce(t->'recoveryVerification','null'::jsonb)='null'::jsonb,false) as untouched from raw_tasks),
 task_links as materialized(select t.*,r.id,r.guest_case_id,r.source_ref,r.policy_json from tasks t
  cross join lateral(values(t.requirement_id),(case when t.task_source='REQUIREMENT' then t.task_source_ref end),(t.tagged_id)) refs(ref)
  join linked r on r.id::text=refs.ref),

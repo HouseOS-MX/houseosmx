@@ -32,6 +32,7 @@ export function untouchedAutomaticRoomMoveTask(value:unknown,requirementId:strin
   &&t.checklistId===checklistId&&typeof t.checklistItemId==='string'&&Boolean(t.checklistItemId)
   &&t.id===`requirement:${requirementId}:${t.checklistItemId}`&&t.status==='OPEN'
   &&empty(t.evidence)&&empty(t.performedByUserIds)&&!t.assignedPersonId&&!t.submittedByUserId&&!t.verifiedByUserId&&!t.verifier&&!t.rejectionReason
+  &&t.verifiedAt==null&&t.recoveryVerification==null
   &&(!t.humanAttribution||typeof t.humanAttribution==='object'&&Object.keys(t.humanAttribution).length===0);
 }
 /** Server-owned administrative history, not a factual resolution. New human
