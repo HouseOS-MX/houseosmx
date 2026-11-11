@@ -1,5 +1,6 @@
 import type {GuestCase,UiRole} from "@/domain/types";
 import {rolePermissionDraft} from "@/config/access/permissions";
+import {commissioningRoomMoveHistory} from '@/domain/commissioning-room-move';
 
 export type DepartureUnitLike={roomID:string;roomName:string};
 export type DepartureStayLike={reservationID:string;status:string;checkOut:string|null;assignedRooms:DepartureUnitLike[]};
@@ -45,5 +46,5 @@ export function canVerifyTurnoverBed(role:UiRole){return (rolePermissionDraft[ro
  * Bed-discrepancy helpers are state mechanics only. They do not assign severity,
  * deadlines, owners or escalation. Those decisions belong to a published Standard.
  */
-export function openBedBlockUnitIds(cases:GuestCase[]){const ids=new Set<string>();for(const item of cases){if(item.status==="RESOLVED")continue;for(const id of item.blockedUnitIds??[])if(id)ids.add(id);}return ids;}
-export function activeBedDiscrepancies(cases:GuestCase[]){return cases.filter(item=>item.status!=="RESOLVED"&&(item.blockedUnitIds?.length??0)>0);}
+export function openBedBlockUnitIds(cases:GuestCase[]){const ids=new Set<string>();for(const item of cases){if(item.status==="RESOLVED"||commissioningRoomMoveHistory(item))continue;for(const id of item.blockedUnitIds??[])if(id)ids.add(id);}return ids;}
+export function activeBedDiscrepancies(cases:GuestCase[]){return cases.filter(item=>item.status!=="RESOLVED"&&!commissioningRoomMoveHistory(item)&&(item.blockedUnitIds?.length??0)>0);}

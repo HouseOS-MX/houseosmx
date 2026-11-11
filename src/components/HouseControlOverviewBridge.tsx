@@ -8,6 +8,7 @@ import {useToolsRuntime} from "@/components/ToolsRuntime";
 import {HouseControlInstrument} from "@/components/HouseControlInstrument";
 import {exceptionAffectsHouseState} from "@/domain/exception-lifecycle";
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
+import {commissioningUnconfirmedUnitIds} from "@/domain/commissioning-room-move";
 import {workRisk,type CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
 import {requestOverviewSource} from "@/lib/use-overview-source";
@@ -84,9 +85,10 @@ export function HouseControlOverviewBridge(){
  const turnoverUnits=(workQueue?.turnover??[]).filter(item=>item.kind==="TURNOVER");
  const atRiskTurnovers=turnoverUnits.filter(item=>(item.roomID&&blockedUnitIDs.has(item.roomID))||((workState[item.id]?.status??"OPEN")!=="VERIFIED"&&["OVERDUE","CRITICAL","AT_RISK"].includes(workRisk(item,workState[item.id]?.status??"OPEN")))).length;
  const inspectionDue=turnoverUnits.filter(item=>(workState[item.id]?.status??"OPEN")==="SUBMITTED"&&(!item.roomID||!blockedUnitIDs.has(item.roomID))).length;
- const signalCount=activeExceptions.length+activeMaintenance.length+eventRisks.length+atRiskTurnovers+inspectionDue+blockedUnitIDs.size;
+ const unconfirmedBeds=[...commissioningUnconfirmedUnitIds(state.guestCases,turnoverUnits,workState,sharedDate)].filter(id=>!blockedUnitIDs.has(id)).length;
+ const signalCount=unconfirmedBeds+activeExceptions.length+activeMaintenance.length+eventRisks.length+atRiskTurnovers+inspectionDue+blockedUnitIDs.size;
  const hasCritical=criticalExceptions.length>0||criticalMaintenance.length>0||eventBlockers>0;
  const tone=hasCritical?"CRITICAL":signalCount>0?"WATCH":pmsFailed?"INCOMPLETE":"CLEAR";
 
- return createPortal(<HouseControlInstrument tone={tone} signalCount={signalCount} pmsStatus={pms?"LIVE":pmsFailed?"FAILED":"LOADING"} exceptions={{active:activeExceptions.length,critical:criticalExceptions.length}} maintenance={{active:activeMaintenance.length,critical:criticalMaintenance.length}} event={{recorded:recordedPreflight,required:15,atRisk:eventAtRisk,blockers:eventBlockers}} turnover={{total:turnoverUnits.length,atRisk:atRiskTurnovers,inspectionDue}} blockedBeds={blockedUnitIDs.size}/>,host);
+ return createPortal(<HouseControlInstrument tone={tone} signalCount={signalCount} pmsStatus={pms?"LIVE":pmsFailed?"FAILED":"LOADING"} exceptions={{active:activeExceptions.length,critical:criticalExceptions.length}} maintenance={{active:activeMaintenance.length,critical:criticalMaintenance.length}} event={{recorded:recordedPreflight,required:15,atRisk:eventAtRisk,blockers:eventBlockers}} turnover={{total:turnoverUnits.length,atRisk:atRiskTurnovers,inspectionDue}} blockedBeds={blockedUnitIDs.size} unconfirmedBeds={unconfirmedBeds}/>,host);
 }

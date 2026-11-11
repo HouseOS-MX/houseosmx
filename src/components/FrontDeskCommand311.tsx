@@ -37,6 +37,7 @@ import FrontDeskExceptionControls311 from "@/components/FrontDeskExceptionContro
 import {apapacho} from "@/config/properties/apapacho";
 import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import {canVerifyTurnoverBed,openBedBlockUnitIds} from "@/domain/front-desk-controls";
+import {commissioningUnconfirmedUnitIds} from "@/domain/commissioning-room-move";
 import {activeBlockingTurnoverDefects,type TurnoverDefectClass,type TurnoverDefectImpact} from "@/domain/housekeeping-defects";
 import {defaultCloudbedsWorkState,workLocation,workRisk,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import {TurnoverGovernanceNotice} from "@/components/TurnoverGovernanceNotice";
@@ -155,8 +156,8 @@ export default function FrontDeskCommand311(){
   const physical=!pmsError&&mapAllowed&&conditionStored?.scope===conditionScope&&pms?.property?.id==='8335835769864192'&&(pms.date===birthdayDate||pms.date===state.operatingDate)&&pms.counts.housekeepingAvailable&&Number.isFinite(age)&&age>=0&&age<=CONTROL_CONFIRMATION_MAX_MS?pms:null;
   const dated=physical&&physical.date===state.operatingDate&&queue?.date===state.operatingDate&&queue.sourceFreshness==='LIVE'&&workSync.status==='SYNCED'?queue:null;
   const trusted=Object.fromEntries((dated?.turnover||[]).map(item=>{const saved=work[item.id]||{status:'OPEN' as const,evidence:[]};return[item.id,turnoverGovernanceIssue(dated,item)||saved.status==='VERIFIED'&&age>30_000?{status:'OPEN' as const,evidence:[]}:saved]}));
-  return overviewRoomMap(physical,dated?.turnover||[],trusted,state.roomControls,blockedUnitIDs,{readinessAvailable:Boolean(dated),verifiedOnly:true});
- },[pms,pmsError,queue,work,workSync.status,state.roomControls,state.operatingDate,blockedUnitIDs,mapAllowed,conditionStored?.scope,conditionScope,birthdayDate,mapClock]);
+  return overviewRoomMap(physical,dated?.turnover||[],trusted,state.roomControls,blockedUnitIDs,{readinessAvailable:Boolean(dated),verifiedOnly:true,unconfirmedUnitIds:commissioningUnconfirmedUnitIds(state.guestCases,dated?.turnover||[],trusted,state.operatingDate)});
+ },[pms,pmsError,queue,work,workSync.status,state.roomControls,state.operatingDate,state.guestCases,blockedUnitIDs,mapAllowed,conditionStored?.scope,conditionScope,birthdayDate,mapClock]);
  const rooftopAreas=[{name:"Bar",terms:["bar","payment","payments"]},{name:"Terrace",terms:["terrace","rooftop","venue"]},{name:"Bathrooms",terms:["bathroom","bathrooms","house"]},{name:"Kitchen",terms:["kitchen"]}];
  const rooftopMap=rooftopAreas.map(area=>{const match=(s:string)=>area.terms.some(term=>s.toLowerCase().includes(term));const maintenance=tools.maintenanceTickets.filter(t=>!["VERIFIED","CLOSED"].includes(t.status)&&match(`${t.area} ${t.title} ${t.detail}`));const preflight=Object.entries(state.eventPreflight).filter(([id])=>match(id));let status:RoomMapStatus="UNKNOWN";if(maintenance.some(t=>t.severity==="CRITICAL")||preflight.some(([,v])=>v==="BLOCKER"))status="BLOCKED";else if(maintenance.some(t=>t.severity==="URGENT")||preflight.some(([,v])=>v==="AT_RISK"))status="AT_RISK";else if(preflight.length&&preflight.every(([,v])=>v==="READY"))status="READY";const note=maintenance[0]?.title||(preflight.length?"Event preflight":"No live area state");return{...area,status,note}});
  const mapKnown=roomMap.filter(item=>item.status!=="UNKNOWN").length;
