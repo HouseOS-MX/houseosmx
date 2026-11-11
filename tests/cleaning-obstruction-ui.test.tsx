@@ -2,7 +2,7 @@ import React,{useState} from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 const m=vi.hoisted(()=>({state:{cleaningObstructions:[]} as any,profile:{id:'owner',permissions:'ALL',properties:'ALL'} as any,security:{generation:1,phase:'VERIFIED',identity:'test'} as any,accept:vi.fn(),blocked:vi.fn()}));
-vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:m.state,acceptCanonicalHouse:m.accept})}));
+vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:m.state,acceptCleaningObstructionReceipt:m.accept})}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:m.profile,user:{id:'owner'}})}));
 vi.mock('@/lib/client-security-context',()=>({getClientSecuritySnapshot:()=>m.security,getServerSecuritySnapshot:()=>m.security,subscribeClientSecurity:()=>()=>{},isClientSecurityCurrent:(s:any)=>s.generation===m.security.generation,rejectCurrentAuthorization:vi.fn()}));
 vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:'SYNCED'},commitWork:vi.fn()})}));
@@ -17,9 +17,9 @@ const txt=(n:any):string=>typeof n==='string'?n:(n?.children||[]).map(txt).join(
 const output=()=>txt(view!.toJSON());
 const click=async(label:string)=>{await act(async()=>{await view!.root.findAllByType('button').find(b=>txt(b)===label)!.props.onClick();});};
 function Cleaner(){const[draft,setDraft]=useState<ObstructionDraft>({reason:'GUEST_BELONGINGS',note:''});return <CleaningObstructionControl workId="work-1" date="2026-11-11" issue={m.state.cleaningObstructions[0]} enabled draft={draft} onDraft={setDraft} onBlocked={m.blocked}/>;}
-beforeEach(()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;m.state={cleaningObstructions:[]};m.security={generation:1,phase:'VERIFIED',identity:'test'};m.profile={id:'owner',permissions:'ALL',properties:'ALL'};m.blocked.mockClear();m.accept.mockReset();m.accept.mockImplementation(s=>{m.state=s.state;});});
+beforeEach(()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;m.state={cleaningObstructions:[]};m.security={generation:1,phase:'VERIFIED',identity:'test'};m.profile={id:'owner',permissions:'ALL',properties:'ALL'};m.blocked.mockClear();m.accept.mockReset();m.accept.mockImplementation(s=>{m.state={...m.state,cleaningObstructions:[s.obstruction]};});});
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals();});
-const reply=(obstruction:any)=>Response.json({ok:true,obstruction,house:{scope:'house',revision:2,state:{cleaningObstructions:[obstruction]},updatedAt:'2026-11-11T16:01:00Z',updatedBy:'Synthetic'}});
+const reply=(obstruction:any)=>Response.json({ok:true,propertyId:'8335835769864192',auditId:'synthetic-receipt',houseRevision:2,obstruction});
 it('Cleaner reports the selected exact work once, sees saved pause and performs no screen refresh/provider reads',async()=>{
  const fetch=vi.fn(async(_input:unknown,_init?:RequestInit)=>reply(issue));vi.stubGlobal('fetch',fetch);await act(async()=>{view=create(<Cleaner/>);});await click('Cannot clean');
  await act(async()=>view!.root.findByType('textarea').props.onChange({target:{value:'Bag remains on bed'}}));await click('Send to Front Desk');
@@ -46,8 +46,8 @@ it('the same mounted Cleaner reconciles newer remote clearance and can make a ne
  m.state={cleaningObstructions:[{...issue,status:'CLEARED',version:2,clearedAt:'2026-11-11T16:01:00Z',clearanceNote:'Removed and inspected'}]};await act(async()=>view!.update(<Cleaner/>));expect(output()).not.toContain('Paused');expect(output()).toContain('Cannot clean');expect(output()).toContain('Removed and inspected');
  fetch.mockImplementation(async()=>reply({...issue,id:'obstruction-2',reportedAt:'2026-11-11T16:02:00Z'}));await click('Cannot clean');await click('Send to Front Desk');expect(output()).toContain('Paused');expect(output()).toContain('obstruction-2');expect(fetch).toHaveBeenCalledTimes(2);
 });
-it('saved-but-unaccepted canonical state keeps its explicit failure visible while the local hold protects work',async()=>{
- m.accept.mockImplementation(()=>{throw Error('Other draft pending');});vi.stubGlobal('fetch',vi.fn(async()=>reply(issue)));await act(async()=>{view=create(<Cleaner/>);});await click('Cannot clean');await click('Send to Front Desk');expect(output()).toContain('Paused');expect(output()).toContain('Saved on the server; this screen has another pending change');expect(view!.root.findAllByProps({role:'alert'})).toHaveLength(1);
+it('rejected receipt stays explicitly unconfirmed without replay or a false local success',async()=>{
+ m.accept.mockImplementation(()=>{throw Error('Other draft pending');});vi.stubGlobal('fetch',vi.fn(async()=>reply(issue)));await act(async()=>{view=create(<Cleaner/>);});await click('Cannot clean');await click('Send to Front Desk');expect(output()).not.toContain('Paused');expect(output()).toContain('Action saved; its display receipt could not be confirmed');expect(m.blocked).not.toHaveBeenCalled();expect(view!.root.findAllByProps({role:'alert'})).toHaveLength(1);
 });
 
 it('does not duplicate the Cleaning investigation in generic Front Desk exceptions or offer generic resolution',async()=>{m.state={operatingDate:issue.date,cleaningObstructions:[issue],guestCases:[{id:issue.id,status:'OPEN',category:'Cleaning obstruction',severity:'medium',guest:'Cleaning obstruction',detail:'Bag remains',blockedUnitIds:[issue.unitId],cleaningObstruction:{unitId:issue.unitId}}]};vi.stubGlobal('window',{setInterval:()=>1,clearInterval:()=>{}});vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:false},{status:503})));await act(async()=>{view=create(<div><FrontDeskExceptionControls311 mode="actions"/><FrontDeskCleaningObstructions/></div>)});expect(output()).toContain('1 awaiting Front Desk');expect(view!.root.findAllByType('button').filter(b=>txt(b)==='Confirm resolved')).toHaveLength(0);expect(view!.root.findAllByType('textarea')).toHaveLength(1);});
