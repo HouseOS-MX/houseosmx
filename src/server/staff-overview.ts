@@ -56,11 +56,11 @@ function picture(today:CloudbedsTodaySnapshot,current=false,period:'TODAY'|'YEST
 }
 
 
-function projectOverviewPlanning(access:ReturnType<typeof staffOverviewAccess>,tools:Partial<ToolsState>|undefined,house:Partial<RuntimeState>|undefined,profile:AccessProfile,user:StoredUser,houseSurface:boolean,operatingDate:string){
+function projectOverviewPlanning(access:ReturnType<typeof staffOverviewAccess>,tools:Partial<ToolsState>|undefined,house:Partial<RuntimeState>|undefined,profile:AccessProfile,user:StoredUser,houseSurface:boolean,operatingDate:string,calendarDate:string){
  const programming=access.programming&&tools?tools.calendarEvents?.filter(e=>e.status==='PUBLISHED'&&!e.briefArchive&&!e.recurrenceArchived&&['ACTIVITY','EVENT'].includes(e.type)&&e.date===operatingDate).sort((a,b)=>a.start.localeCompare(b.start)).map(e=>({id:e.id,type:e.type as 'ACTIVITY'|'EVENT',title:e.title,start:e.start,end:e.end,location:e.location,owner:e.owner,readiness:house?.eventPreflight?.[e.id]||'UNKNOWN'}))||[]:null;
  const scopedTools=tools?(houseSurface?projectToolsState(tools,profile,user):tools) as Partial<ToolsState>:undefined;
  const actorScope=tools?toolsActorScope(tools,profile,user):null;
- const coverage=access.schedule&&scopedTools?{scope:!houseSurface||actorScope?.propertySchedule?'PROPERTY' as const:actorScope?.departmentSchedule?'DEPARTMENT' as const:'OWN' as const,scheduleStatus:tools?.scheduleStatus||'UNAVAILABLE',...coverageSchedule(scopedTools,operatingDate)}:null;
+ const coverage=access.schedule&&scopedTools?{scope:!houseSurface||actorScope?.propertySchedule?'PROPERTY' as const:actorScope?.departmentSchedule?'DEPARTMENT' as const:'OWN' as const,scheduleStatus:tools?.scheduleStatus||'UNAVAILABLE',...coverageSchedule(scopedTools,calendarDate)}:null;
 
  return {programming,coverage};
 }
@@ -68,11 +68,11 @@ function projectOverviewPlanning(access:ReturnType<typeof staffOverviewAccess>,t
 
 function initialOverviewSections(input:{houseDocument:Awaited<ReturnType<typeof getSharedDocument>>;toolsDocument?:Awaited<ReturnType<typeof getSharedDocument>>;retained?:CanonicalResult<CloudbedsTodaySnapshot>|null;access:ReturnType<typeof staffOverviewAccess>;profile:AccessProfile;user:StoredUser;houseSurface:boolean;asOf:string}):StaffOverview{
  const {houseDocument,toolsDocument,retained,access,profile,user,houseSurface,asOf}=input,house=houseDocument?.state as Partial<RuntimeState>|undefined,tools=toolsDocument?.state as Partial<ToolsState>|undefined;
- const date=house?.operatingDate&&currentDate(house.operatingDate)?house.operatingDate:mexicoOperatingDate(),confirmed=Boolean(house?.operatingDate&&currentDate(house.operatingDate)),planning=projectOverviewPlanning(access,tools,house,profile,user,houseSurface,date);
+ const date=house?.operatingDate&&currentDate(house.operatingDate)?house.operatingDate:mexicoOperatingDate(),confirmed=Boolean(house?.operatingDate&&currentDate(house.operatingDate)),planning=projectOverviewPlanning(access,tools,house,profile,user,houseSurface,date,birthdayCalendarDate(asOf));
  const pms=retained?.data.property?.id===STAFF_OVERVIEW_PROPERTY&&retained.data.date===date&&Array.isArray(retained.data.housekeeping)?retained:null,today=pms&&confirmed&&pms.sync.ageMs<=15*60_000?pms:null;
  const empty=(allowed:boolean)=>({state:allowed?'UNAVAILABLE' as const:'RESTRICTED' as const,data:null,asOf:null,source:'Reading saved operational source'});
  return {ok:true,propertyId:STAFF_OVERVIEW_PROPERTY,operatingDate:date,operatingDateConfirmed:confirmed,calendarDate:birthdayCalendarDate(asOf),asOf,weatherAllowed:access.weather,
-  condition:empty(access.condition),context:empty(access.weather||access.turnover||access.birthdays),programming:section(access.programming,planning.programming,toolsDocument?.updatedAt||null,'Published House Calendar + recorded readiness'),coverage:section(access.schedule,planning.coverage,toolsDocument?.updatedAt||null,'Published canonical Schedule'),
+  condition:empty(access.condition),context:empty(access.weather||access.turnover||access.birthdays),programming:section(access.programming,planning.programming,toolsDocument?.updatedAt||null,'Published House Calendar + recorded readiness'),coverage:{...section(access.schedule,planning.coverage,toolsDocument?.updatedAt||null,'Published canonical Schedule'),date:birthdayCalendarDate(asOf)},
   today:section(access.picture,today?picture(today.data,today.sync.freshness==='LIVE'&&Number.isFinite(Date.parse(today.sync.syncedAt))&&today.sync.ageMs<=30_000):null,today?.sync.syncedAt||null,'Canonical Cloudbeds PMS',Boolean(today&&today.sync.freshness==='LIVE'&&Number.isFinite(Date.parse(today.sync.syncedAt))&&today.sync.ageMs<=30_000)),
   countries:empty(access.countries),map:empty(access.map),yesterday:empty(access.picture),experience:empty(access.experience),priorities:empty(access.priorities),
   pendingSections:['condition','context','tomorrow','countries','map','rooftop','turnoverProgress','categoryOccupancy','yesterday','experience','priorities',...(toolsDocument===undefined?['programming','coverage'] as const:[]),...(retained===undefined?['today'] as const:[])]};
@@ -138,7 +138,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
 
  ]));
  const [[workRead,lateCheckout,ledger],toolsDocument]=await measureActionPhase('overview_work_join',()=>Promise.all([dependentRead,toolsRead]));
- const tools=toolsDocument?.state as Partial<ToolsState>|undefined,planning=projectOverviewPlanning(access,tools,house,profile,user,houseSurface,operatingDate);
+ const tools=toolsDocument?.state as Partial<ToolsState>|undefined,planning=projectOverviewPlanning(access,tools,house,profile,user,houseSurface,operatingDate,birthdayDate);
  const workDocument=workRead?.document??null;
  const queue=today&&ledger&&lateCheckout!==null?buildCloudbedsOperationsQueue(today,{lateCheckoutState:lateCheckout.document?.state,roomMoves:roomMovesForOperatingDate(ledger,operatingDate)}):null;
  if(queue)queue.sourceFreshness=sourceCurrent?'LIVE':'STALE';
@@ -213,7 +213,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
   context:{state:contextState,asOf:null,source:'Canonical Cloudbeds + House OS · individual metric evidence',data:contextAllowed?contextData:null},
   programming:section(access.programming,programming,toolsDocument?.updatedAt||null,'Published House Calendar + recorded readiness'),
   tomorrow:section(access.programming,tools?{date:new Date(Date.parse(operatingDate+'T12:00:00Z')+86400000).toISOString().slice(0,10),birthdayDate:birthdayTomorrow,birthdayNames:access.birthdays&&birthdayConfirmed?birthdayRows?.filter(g=>g.birthdayInDays===1).map(g=>g.guestName):undefined,items:(tools.calendarEvents||[]).filter(e=>e.status==='PUBLISHED'&&!e.briefArchive&&!e.recurrenceArchived&&['ACTIVITY','EVENT'].includes(e.type)&&e.date===new Date(Date.parse(operatingDate+'T12:00:00Z')+86400000).toISOString().slice(0,10)).sort((a,b)=>a.start.localeCompare(b.start)).map(e=>({id:e.id,type:e.type as 'ACTIVITY'|'EVENT',title:e.title,start:e.start,end:e.end,location:e.location,owner:e.owner,readiness:house?.eventPreflight?.[e.id]||'UNKNOWN'})),birthdays:birthdayConfirmed?contextData.birthdaysTomorrow??null:null,lastConfirmedBirthdays:contextData.birthdayLastConfirmed?.tomorrow??null,birthdayEvidence}:null,toolsDocument?.updatedAt||null,'Published House Calendar + confirmed aggregate birthday evidence'),
-  coverage:section(access.schedule,coverage,toolsDocument?.updatedAt||null,'Published canonical Schedule'),
+  coverage:{...section(access.schedule,coverage,toolsDocument?.updatedAt||null,'Published canonical Schedule'),date:birthdayDate},
   countries:{...section(access.countries,countries,geography?.sync.syncedAt||null,'Canonical represented-country aggregates',Boolean(geography&&geography.sync.freshness==='LIVE'&&geography.sync.ageMs>=0&&geography.sync.ageMs<=120_000)),date:geography?.data.date},
   map:{...section(access.map,roomMap,mapPms?.sync.syncedAt??null,`Cloudbeds physical truth${mapPms?` · PMS date ${mapPms.data.date}`:''} · House work date ${operatingDate}${today&&queue?'':' · dated readiness unavailable'}`,availabilityCurrent),date:mapPms?.data.date,state:!access.map?'RESTRICTED':!mapPms?'UNAVAILABLE':availabilityCurrent?'CURRENT':'LAST_CONFIRMED'},
   rooftop:section(access.map,tools&&house?overviewRooftopMap({maintenanceTickets:tools.maintenanceTickets||[]},{eventPreflight:house.eventPreflight||{}}).map(r=>({id:r.id,name:r.name,status:r.status,note:r.note==='No live area state'?'No live area state':'Recorded operational area state'})):null,toolsDocument?.updatedAt||null,'House OS area readiness'),
