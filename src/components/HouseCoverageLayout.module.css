@@ -41,8 +41,8 @@
 .shift small{max-width:112px;text-align:right}.shift strong{font-weight:700}.more{margin-top:7px}
 .sections :global([role="img"][aria-label]){box-sizing:border-box;flex:0 0 34px;width:34px;min-width:34px;max-width:34px;height:34px;min-height:34px;max-height:34px}
 .sections :global([role="img"][aria-label] img){display:block;width:34px;height:34px;object-fit:cover}
-.lead :global([role="img"][aria-label]){flex-basis:51px;width:51px;min-width:51px;max-width:51px;height:51px;min-height:51px;max-height:51px}
-.lead :global([role="img"][aria-label] img){width:51px;height:51px}
+.lead .singleStanding :global([role="img"][aria-label]){flex-basis:51px;width:51px;min-width:51px;max-width:51px;height:51px;min-height:51px;max-height:51px}
+.lead .singleStanding :global([role="img"][aria-label] img){width:51px;height:51px}
 .lead .singleStanding b{font-size:18px}
 .singleStanding>div{display:grid;gap:6px;min-width:0}.singleStanding b{font-size:14px}.singleStanding button{justify-self:start}
 .singleStanding :global(select){max-width:100%}.singleStanding :global(label){overflow-wrap:anywhere}
