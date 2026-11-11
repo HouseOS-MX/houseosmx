@@ -36,7 +36,8 @@ export function ScheduleResponsibilitySetup({department, weekStart, today, canMa
     if (!form || saving || !writable) return;
     setSaving(true); setError("");
     try {
-      await runtime.saveResponsibilityDefinition(form, developmentAmendments);
+      if (developmentAmendments && department === "Management") await runtime.saveResponsibilityDefinition(form, true);
+      else await runtime.saveResponsibilityDefinition(form);
       const message = `${form.name} ${form.active ? "saved" : "deactivated"} · ${form.oneDay ? "for" : "from"} ${form.effectiveFrom}.`;
       onSaved(weekStartForDate(form.effectiveFrom), message); setForm(null); setOpen(false);
     } catch (failure) {setError(failure instanceof Error ? failure.message : "Not saved. Please retry.");}
