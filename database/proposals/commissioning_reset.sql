@@ -22,18 +22,19 @@ base as materialized (
  order by r.id limit 10001
 ), incoming as materialized (
  -- Extract once, not a correlated cross-join for every candidate.
- select distinct ref from public.houseos_requirements q cross join lateral
+ select distinct lower(ref) as ref from public.houseos_requirements q cross join lateral
  jsonb_array_elements_text(case when jsonb_typeof(q.related_requirement_ids)='array' then q.related_requirement_ids else '[]'::jsonb end) refs(ref)
  where q.property_id=p_property and q.related_requirement_ids<>'[]'::jsonb
 ), task_refs as materialized (
- select distinct coalesce(t->>'requirementId',case when t->>'source'='REQUIREMENT' then t->>'sourceRef' end,substring(t->>'id' from '^requirement:([0-9a-f-]{36}):')) as id from h,lateral jsonb_array_elements(coalesce(h.tasks,'[]'::jsonb)) t
+ select distinct lower(coalesce(t->>'requirementId',case when t->>'source'='REQUIREMENT' then t->>'sourceRef' end,substring(t->>'id' from '^requirement:([0-9a-f-]{36}):'))) as id from h,lateral jsonb_array_elements(coalesce(h.tasks,'[]'::jsonb)) t
  union
- select distinct coalesce(t->>'requirementId',case when t->>'source'='REQUIREMENT' then t->>'sourceRef' end,substring(t->>'id' from '^requirement:([0-9a-f-]{36}):')) from h,lateral jsonb_array_elements(coalesce(h.archive,'[]'::jsonb)) with ordinality days(d,n),
+ select distinct lower(coalesce(t->>'requirementId',case when t->>'source'='REQUIREMENT' then t->>'sourceRef' end,substring(t->>'id' from '^requirement:([0-9a-f-]{36}):'))) from h,lateral jsonb_array_elements(coalesce(h.archive,'[]'::jsonb)) with ordinality days(d,n),
  lateral jsonb_array_elements(coalesce(d->'tasks','[]'::jsonb)) t where n<=120
 ), audit as materialized (
  select e.requirement_id,
  bool_or(e.event_type='REQUIREMENT_CREATED' and e.actor='SYSTEM · Requirement engine') as generated,
- bool_or(e.actor not like 'SYSTEM%' or e.event_type not in ('REQUIREMENT_CREATED','REQUIREMENT_UPDATED','REQUIREMENT_ASSIGNED','REQUIREMENT_STATUS_CHANGED')
+ bool_or(e.actor not like 'SYSTEM%' or e.person_id is not null or coalesce(e.payload_json->'humanAttribution','{}'::jsonb)<>'{}'::jsonb
+   or e.payload_json->>'actorUserId' is not null or e.event_type not in ('REQUIREMENT_CREATED','REQUIREMENT_UPDATED','REQUIREMENT_ASSIGNED','REQUIREMENT_STATUS_CHANGED')
    or e.payload_json->>'status' in ('IN_PROGRESS','WAITING_EVIDENCE','WAITING_VERIFICATION','VERIFIED','REJECTED')
    or e.payload_json->>'previousStatus' in ('IN_PROGRESS','WAITING_EVIDENCE','WAITING_VERIFICATION','VERIFIED','REJECTED')) as protected
  from public.houseos_operational_events e join base b on b.id=e.requirement_id
@@ -55,7 +56,7 @@ base as materialized (
    or b.policy_json->'deadlineIssue' is not null and b.policy_json->'deadlineIssue'<>'null'::jsonb then 'UNRESOLVED_CHRONOLOGY'
  else 'ELIGIBLE' end as disposition
  from base b cross join h left join audit a on a.requirement_id=b.id
- left join incoming i on i.ref=b.id::text left join task_refs t on t.id=b.id::text
+ left join incoming i on lower(i.ref)=b.id::text left join task_refs t on lower(t.id)=b.id::text
 ), summary as (
  select count(*) as candidates,count(*) filter(where disposition='ELIGIBLE') as eligible,
  coalesce(jsonb_agg(id::text order by id) filter(where disposition='ELIGIBLE'),'[]'::jsonb) as ids,
@@ -75,6 +76,7 @@ select jsonb_build_object('schemaVersion',1,'cutoffDay',(select day from h),'can
    and (select jsonb_typeof(tasks)='array' and jsonb_typeof(archive)='array' and jsonb_typeof(rooms)='object' from h)
    and (not exists(select 1 from lifecycle) or coalesce((select valid from lifecycle),false))
    and not exists(select 1 from public.houseos_requirements q where q.property_id=p_property and jsonb_typeof(q.related_requirement_ids) is distinct from 'array')
+   and not exists(select 1 from incoming where ref!~*'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
    and (not exists(select 1 from cutoff) or (select state_json->>'schemaVersion'='1' and state_json->>'propertyId'=p_property and pg_input_is_valid(state_json->>'cutoffDay','date') and state_json->>'cutoffDay'<=(select day from h) from cutoff))
    and coalesce((select jsonb_array_length(archive) from h),0)<=120,
  'previousCutoffDay',(select state_json->>'cutoffDay' from cutoff)) from snapshot;

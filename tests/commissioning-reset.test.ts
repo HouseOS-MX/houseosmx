@@ -63,6 +63,12 @@ describe('repeatable commissioning reset contract',()=>{
  it('fails closed when the saved historical-generation cutoff is malformed',async()=>{
   await document(db,'commissioning-reset-v1:'+PROPERTY,{schemaVersion:1,propertyId:PROPERTY,cutoffDay:'not-a-date'});await expect(requirement(db,1)).rejects.toThrow(/cutoff is unavailable/);
  });
+ it('preserves case-insensitive UUID references and immutable human attribution even with a system-shaped actor label',async()=>{
+  const linked='abcdefab-1234-4234-8123-123456789012';await requirement(db,1);await db.query('update houseos_requirements set id=$1 where id=$2',[linked,id(1)]);await db.query('update houseos_operational_events set requirement_id=$1 where requirement_id=$2',[linked,id(1)]);
+  await requirement(db,2,{source:'GUEST',related_requirement_ids:[linked.toUpperCase(),linked]});await requirement(db,3);await db.query('update houseos_operational_events set payload_json=$1::jsonb where requirement_id=$2',[JSON.stringify({humanAttribution:{updatedBy:{actorUserId:OWNER}}}),id(3)]);
+  const p=await preview(db);expect(p.eligible).toBe(0);expect(p.exclusions).toEqual({INCOMING_REFERENCE:1,AUDITED_WORK_OR_HUMAN_ACTION:1});
+  await db.query('update houseos_requirements set related_requirement_ids=$1::jsonb where id=$2',[JSON.stringify(['unknown reference']),id(2)]);await expect(preview(db)).rejects.toThrow(/Complete/);
+ });
  it('denies malformed reference evidence, a future House date and a conflicting audit request identity',async()=>{
   await requirement(db,1);const p=await preview(db);const existing=(await db.query<{id:string}>('select id from houseos_operational_events limit 1')).rows[0].id;await expect(execute(db,p.token,existing)).rejects.toThrow(/different reset/);
   await db.exec("update houseos_requirements set related_requirement_ids='{}'::jsonb");await expect(preview(db)).rejects.toThrow(/Complete/);
