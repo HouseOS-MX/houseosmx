@@ -13,8 +13,10 @@
 .standingGrid>div>span,.standingGrid>div>small{color:var(--color-on-dark-secondary)}
 .coverageGrid,.cleaningGrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:9px}
 .cleaningGrid{grid-template-columns:repeat(5,minmax(0,1fr))}
-.lead{padding:0;background:var(--paper2);color:var(--white)}
-.leadContent{padding:10px;background:var(--dark2)}
+.lead{padding:0;background:var(--dark2);color:var(--white);display:flex;align-items:stretch}
+.leadContent{padding:10px;background:var(--dark2);flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center}
+.lead .singleStanding>div{justify-items:center}
+.lead .duty{width:100%;text-align:left}
 .coverageGrid>.cell>span{margin-bottom:6px}
 .lead .singleStanding>div>span,.lead .singleStanding small,.lead .duty>span,.lead .shift small{color:var(--color-on-dark-secondary)}
 .lead b{color:var(--white)}
