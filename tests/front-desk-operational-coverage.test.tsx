@@ -9,7 +9,7 @@ vi.mock('@/components/HouseCoverage',()=>({HouseCoverage:({projection,surface,ch
 vi.mock('@/components/FrontDeskPendingBalances',()=>({FrontDeskPendingBalances:()=> <span data-existing-balance-control/>}));
 import {FrontDeskOperationalCoverage} from '@/components/FrontDeskOperationalCoverage';
 const date='2026-11-10',asOf='2026-11-10T13:00:00Z';
-const own={id:'own',person:'Synthetic own',personId:'PERSON-own',function:'Front Desk',position:'FD Staff',date,start:'07:00',end:'14:00',status:'PUBLISHED' as const,notes:'',location:''};
+const own={id:'own',person:'Synthetic own',personId:'PERSON-own',function:'Front Desk' as const,position:'FD Staff',date,start:'07:00',end:'14:00',status:'PUBLISHED' as const,notes:'',location:''};
 const value=()=>({ok:true,propertyId:'8335835769864192',operatingDate:date,coverage:{state:'CURRENT',asOf,source:'Published canonical Schedule',data:{scope:'PROPERTY',scheduleStatus:'PUBLISHED',shifts:[{...own,id:'other',person:'Synthetic other',active:true},{...own,id:'cleaning',person:'Synthetic cleaner',function:'Cleaning',active:true}]}}});
 const render=()=>renderToStaticMarkup(<FrontDeskOperationalCoverage operatingDate={date} tools={{scheduleAssignments:[own],scheduleStatus:'PUBLISHED'}}/>);
 beforeEach(()=>{m.permissions=rolePermissions.Reception;m.properties=['8335835769864192'];m.verified='AUTHENTICATED';m.value=value();m.latest='SUCCESS';m.loading=false;m.calls=[];m.projection=null});
