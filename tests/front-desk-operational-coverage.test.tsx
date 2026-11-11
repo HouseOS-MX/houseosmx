@@ -5,7 +5,7 @@ import {rolePermissions} from '@/config/access/permissions';
 const m=vi.hoisted(()=>({permissions:[] as readonly string[],properties:['8335835769864192'],verified:'AUTHENTICATED',value:null as unknown,latest:null as null|'SUCCESS'|'FAILED',loading:false,calls:[] as Array<{enabled:boolean;url:string}>,projection:null as unknown}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{permissions:m.permissions,properties:m.properties},user:{id:'synthetic-reception',role:'Reception'},verification:m.verified})}));
 vi.mock('@/lib/use-overview-source',()=>({OVERVIEW_OPERATIONAL_REFRESH_MS:60000,useOverviewSource:(o:{enabled:boolean;url:string})=>{m.calls.push(o);return {value:m.value,lastConfirmedValue:m.value,lastConfirmedAt:'2026-11-10T13:00:00Z',latestAttempt:m.latest,loading:m.loading,error:m.latest==='FAILED'?'Saved read unavailable':'',refresh:()=>{},state:m.latest==='FAILED'?'LAST_CONFIRMED':'CURRENT'}}}));
-vi.mock('@/components/HouseCoverage',()=>({HouseCoverage:({projection,surface}:any)=>{m.projection=projection;return <section data-house-coverage={surface}>{projection?.shifts?.map((r:any)=><span key={r.id}>{r.person}</span>)}</section>}}));
+vi.mock('@/components/HouseCoverage',()=>({HouseCoverage:({projection,surface,children}:any)=>{m.projection=projection;return <section data-house-coverage={surface}>{projection?.shifts?.map((r:any)=><span key={r.id}>{r.person}</span>)}{children}</section>}}));
 vi.mock('@/components/FrontDeskPendingBalances',()=>({FrontDeskPendingBalances:()=> <span data-existing-balance-control/>}));
 import {FrontDeskOperationalCoverage} from '@/components/FrontDeskOperationalCoverage';
 const date='2026-11-10',asOf='2026-11-10T13:00:00Z';
