@@ -19,6 +19,7 @@ export const productionRoutePermission:Record<string,Permission>={
   "/operations/signals":"OPERATIONS_VIEW",
   "/operations/three-s":"OPERATIONS_VIEW",
   "/tools/access":"USER_VIEW",
+  "/tools/commissioning-reset":"SYSTEM_CONFIG_EDIT",
   "/tools/people":"USER_VIEW",
 };
 

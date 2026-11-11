@@ -131,7 +131,8 @@
       "ui/house-responsible-compact-spacing": false,
       "fix/c-birthday-cake-alignment-02": false,
       "ui/operations-oversight-person": false,
-      "fix/d-people-code-suggestion-01": false
+      "fix/d-people-code-suggestion-01": false,
+      "feat/b-commissioning-reset-01": false
     }
   },
   "crons": [
