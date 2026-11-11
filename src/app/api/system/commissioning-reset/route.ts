@@ -1,7 +1,7 @@
 import {authorizeDataAccess} from '@/server/data-access';
 import {withHumanAttribution} from '@/server/human-attribution-context';
 import {previewCommissioningReset,commitCommissioningReset} from '@/server/binding-store';
-import {COMMISSIONING_PROPERTY,resetCommand} from '@/domain/commissioning-reset';
+import {COMMISSIONING_PROPERTY,baselineResetCommand} from '@/domain/commissioning-reset';
 import {hasPropertyAccess} from '@/config/access/permissions';
 export const runtime='nodejs';export const dynamic='force-dynamic';
 const headers={'cache-control':'no-store'};
@@ -19,7 +19,7 @@ async function post(request:Request){
  const origin=request.headers.get('origin'),host=request.headers.get('host')||new URL(request.url).host,protocol=request.headers.get('x-forwarded-proto')||new URL(request.url).protocol.replace(':','');
  if(!origin||new URL(origin).origin!==protocol+'://'+host)return Response.json({ok:false,error:'Same-origin reset required.'},{status:403,headers});
  const text=await request.text();if(Buffer.byteLength(text)>2048)return Response.json({ok:false,error:'Reset command is too large.'},{status:413,headers});
- let command;try{command=resetCommand(JSON.parse(text),a.user.id);}catch(e){return Response.json({ok:false,error:e instanceof Error?e.message:'Invalid reset command.'},{status:400,headers});}
+ let command;try{command=baselineResetCommand(JSON.parse(text),a.user.id);}catch(e){return Response.json({ok:false,error:e instanceof Error?e.message:'Invalid reset command.'},{status:400,headers});}
  const result=await commitCommissioningReset(a.user.id,COMMISSIONING_PROPERTY,command);
  if('conflict'in result)return Response.json({ok:false,...result},{status:409,headers});
  return Response.json({ok:true,receipt:result},{headers});

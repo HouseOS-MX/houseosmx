@@ -98,7 +98,8 @@ async function postUntimed(request:Request){
  const tools=toolsDoc?.state&&typeof toolsDoc.state==="object"&&!Array.isArray(toolsDoc.state)?toolsDoc.state as Partial<ToolsState>:{};
  const population=await measureActionPhase("requirement_read",()=>getCurrentRequirementPopulation({sourceRefs:[requirementSourceRef],queue,today,workDocument,controls:controlsFromLifecycleDocument(lifecycleDocument),runtime:(houseDoc?.state||{}) as Partial<import("@/domain/types").RuntimeState>,tools}));
  if(!population.sourceEstablished)return Response.json({error:"Current turnover demand cannot be established from the canonical source and work state. Refresh before acting."},{status:409});
- const bound=population.current.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===requirementSourceRef&&!candidate.policy.creationIssue);
+ const bound=population.current.find(candidate=>candidate.source==="CLOUDBEDS"&&candidate.sourceRef===requirementSourceRef&&!candidate.policy.creationIssue)
+  ||population.selectedTurnoverActions?.find(candidate=>candidate.sourceRef===requirementSourceRef);
  if(!bound)return Response.json({error:"Canonical Requirement binding is unavailable for this turnover. House OS will not execute work outside the Requirement engine."},{status:409});
  let control=population.controls[bound.id]||null;
  const requirement=applyRequirementLifecycle(bound,control);
