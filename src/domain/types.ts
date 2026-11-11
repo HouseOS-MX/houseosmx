@@ -38,6 +38,8 @@ export interface CashRequest extends HumanAttributed{id:string;requestor:string;
 export interface CashReconciliation{released:number;receipts:number;returned:number;accounted:number;variance:number;}
 export type PaymentStatus="REQUESTED"|"REVIEWED"|"APPROVED"|"SCHEDULED"|"PAID"|"VERIFIED";
 export interface PaymentRecord{id:string;vendor:string;purpose:string;amount:number;owner:string;due:string;status:PaymentStatus;category?:ExpenseCategory;blocking?:boolean;proof?:string[];related?:string;factura?:"YES"|"NO"|"PENDING";createdAt?:string;requester?:import('./payment-governance').PaymentActor;paidAt?:string;history?:import('./payment-governance').PaymentHistoryEntry[];evidence?:import('./payment-governance').PaymentEvidence[];verification?:import('./payment-governance').PaymentVerification;propertyId?:string;budgetControlVersion?:2;budgetBucket?:import('./payment-budget').PaymentBucket;allocationMonth?:string;approval?:import('./payment-budget').PaymentApproval;scheduledPaymentDate?:string;scheduledAt?:string;scheduledBy?:import('./payment-governance').PaymentActor;paidAmount?:number;paymentRecordedAt?:string;paymentRecordedBy?:import('./payment-governance').PaymentActor;}
+/** Additive server-owned commissioning history; original case truth is retained. */
+export interface GuestCase{commissioningDisposition?:import('./commissioning-room-move').RoomMoveCommissioningDisposition;}
 export type GuestCaseStatus="OPEN"|"RECOVERY_IN_PROGRESS"|"WAITING_OPS"|"FOLLOW_UP_PENDING"|"RESOLVED";
 export type GuestFollowUpStatus="NOT_REQUIRED"|"DUE"|"COMPLETED";
 export type GuestOperationalOutcome="UNCONFIRMED"|"RESTORED"|"NOT_REQUIRED";
