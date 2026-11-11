@@ -1,7 +1,7 @@
 import type {ToolFunction, ToolsState} from "./tools";
 import {operatingResponsibilities, operatingScheduleCutover, operatingScheduleId, unconfiguredBarResponsibilities} from "@/config/operations/schedule-responsibilities";
 import {addScheduleDays, monday, scheduleFunctions, scheduleWeekDates, weekStartForDate} from "./schedule-roster";
-import {schedulePropertyId, templateEqual, templateSlotError, type ScheduleTemplateSlot} from "./schedule-templates";
+import {personEligibleForSlot, schedulePropertyId, templateEqual, templateSlotError, type ScheduleTemplateSlot} from "./schedule-templates";
 
 /** Append-only configuration history; revisions are internal, never a manager workflow. */
 export interface ScheduleResponsibilityDefinition {
@@ -13,9 +13,13 @@ export interface ScheduleResponsibilityDefinition {
   oneDay: boolean;
   active: boolean;
   slot: ScheduleTemplateSlot;
+  /** Effective-dated planned binding; instantiated only by explicit week Apply. */
+  recurringPersonId?: string;
 }
 export interface ResponsibilityInput {
   dailyHours?: true;
+  weekdayHours?: ScheduleTemplateSlot['weekdayHours'];
+  recurringPersonId?: string;
   responsibilityId?: string;
   expectedRevision?: number;
   department: ToolFunction;
@@ -80,7 +84,7 @@ export function earliestResponsibilityWeek(state: DefinitionState, responsibilit
   for (const week of protectedWeeks) if (week >= earliest) earliest = addScheduleDays(week, 7);
   return earliest;
 }
-export function saveResponsibilityDefinition(state: ToolsState, input: ResponsibilityInput, nextId: () => string): ToolsState {
+export function saveResponsibilityDefinition(state: ToolsState, input: ResponsibilityInput, nextId: () => string, developmentAmendments = false): ToolsState {
   const history = responsibilityHistory(state), prior = latestResponsibilities(state).find(row => row.responsibilityId === input.responsibilityId);
   if (input.responsibilityId && !prior) throw new Error("Responsibility changed. Refresh before saving.");
   if (prior && (input.expectedRevision !== prior.revision || prior.slot.department !== input.department || prior.oneDay !== input.oneDay))
@@ -89,13 +93,14 @@ export function saveResponsibilityDefinition(state: ToolsState, input: Responsib
   if (input.dailyHours !== undefined && (input.dailyHours !== true || input.department !== "Cleaning" || input.oneDay || input.start !== "" || input.end !== "")) throw new Error("Daily hours are available only for reusable Cleaning positions without recurring times.");
   if (prior && prior.slot.dailyHours !== input.dailyHours) throw new Error("A position's daily-hours policy cannot be changed. Preserve its existing history.");
   const newDailyPosition = !prior && input.dailyHours === true;
+  const newManagementPosition = developmentAmendments && !prior && input.department === "Management" && !input.oneDay && input.active && input.effectiveFrom === monday();
   const week = weekStartForDate(input.effectiveFrom);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.effectiveFrom) || !scheduleWeekDates(week).includes(input.effectiveFrom)) throw new Error("Choose a valid effective date.");
   if (input.oneDay) {
     const today = new Intl.DateTimeFormat("en-CA", {timeZone: "America/Mexico_City", year: "numeric", month: "2-digit", day: "2-digit"}).format(new Date());
     if (input.effectiveFrom < today || prior && input.effectiveFrom !== prior.effectiveFrom) throw new Error("One-day responsibilities must retain their date and cannot change past work.");
     if (prior && (state.scheduleAssignments ?? []).some(row => row.templateSlotId === prior.responsibilityId)) throw new Error("Remove or edit this day's assignments before changing its responsibility.");
-  } else if (week !== input.effectiveFrom || input.effectiveFrom < (newDailyPosition ? monday() : earliestResponsibilityWeek(state, prior?.responsibilityId))) {
+  } else if (week !== input.effectiveFrom || input.effectiveFrom < (newDailyPosition || newManagementPosition ? monday() : earliestResponsibilityWeek(state, prior?.responsibilityId))) {
     throw new Error(`Choose a Monday on or after ${earliestResponsibilityWeek(state, prior?.responsibilityId)}. Already scheduled weeks keep their saved definitions.`);
   }
   const responsibilityId = prior?.responsibilityId ?? nextId();
@@ -107,11 +112,17 @@ export function saveResponsibilityDefinition(state: ToolsState, input: Responsib
     eligibleFunctions: [input.department], required: false, severity: "INFORM", order: Math.max(-1, ...history.map(row => row.slot.order)) + 1}),
     name: input.name.trim(), start: input.start, end: input.end, headcount,
     weekdays: input.oneDay ? [new Date(`${input.effectiveFrom}T12:00:00Z`).getUTCDay()] : [...input.weekdays].sort((a,b) => a-b), archived: false,
-    ...(input.dailyHours ? {dailyHours:true as const} : {})};
+    ...(input.dailyHours ? {dailyHours:true as const} : {}),
+    ...(input.weekdayHours !== undefined ? {weekdayHours:structuredClone(input.weekdayHours)} : prior?.slot.weekdayHours ? {weekdayHours:undefined} : {})};
   const invalid = templateSlotError(slot); if (invalid) throw new Error(invalid);
+  if (input.recurringPersonId !== undefined) {
+    const people=state.people.filter(person=>person.id===input.recurringPersonId);
+    if(input.department!=="Management"||input.oneDay||!input.recurringPersonId||people.length!==1||!personEligibleForSlot(people[0],slot))throw new Error("Repeating staffing requires one active eligible Management Person.");
+  }
   const revision = (prior?.revision ?? 0) + 1;
   const definition: ScheduleResponsibilityDefinition = {id: `${responsibilityId}@${revision}`, responsibilityId, propertyId: schedulePropertyId,
-    revision, effectiveFrom: input.effectiveFrom, oneDay: input.oneDay, active: input.active, slot};
+    revision, effectiveFrom: input.effectiveFrom, oneDay: input.oneDay, active: input.active, slot,
+    ...(input.recurringPersonId !== undefined ? {recurringPersonId:input.recurringPersonId} : {})};
   const next = {...state, scheduleResponsibilityDefinitions: [...(state.scheduleResponsibilityDefinitions ?? []), definition]};
   // Reject duplicates throughout the effective timeline, including already scheduled future changes.
   const boundaries = new Set([week, ...responsibilityHistory(next).map(row => weekStartForDate(row.effectiveFrom))]);
@@ -122,7 +133,7 @@ export function saveResponsibilityDefinition(state: ToolsState, input: Responsib
   return {...next, scheduleTemplateWeeks: state.scheduleTemplateWeeks?.map(snapshot => {
     if (snapshot.templateId !== operatingScheduleId || snapshot.weekStart < week || input.oneDay && snapshot.weekStart !== week) return snapshot;
     const slots = responsibilitySlotsForWeek(next, snapshot.weekStart);
-    if (newDailyPosition && !templateEqual(snapshot.slots, responsibilitySlotsForWeek(state, snapshot.weekStart))) throw new Error("Saved week definitions differ from the current setup. Review the existing week before adding a position; nothing was changed.");
+    if ((newDailyPosition || newManagementPosition) && !templateEqual(snapshot.slots, responsibilitySlotsForWeek(state, snapshot.weekStart))) throw new Error("Saved week definitions differ from the current setup. Review the existing week before adding a position; nothing was changed.");
     const validKeys = new Set(slots.flatMap(slot => scheduleWeekDates(snapshot.weekStart).filter(date => slot.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay())).map(date => `${slot.id}:${date}`)));
     return {...snapshot, slots, overrides: Object.fromEntries(Object.entries(snapshot.overrides).filter(([key]) => validKeys.has(key)))};
   })};
