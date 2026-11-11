@@ -37,10 +37,14 @@ cases as materialized(select c,regexp_match(c->>'id','^FD-AUTO-MOVE-([^-]+)-(\d+
  order by c->>'id' limit 1001),
 linked as materialized(select r.* from public.houseos_requirements r where r.property_id=p_property
  and exists(select 1 from cases where r.guest_case_id=c->>'id' or r.source_ref=c->>'id')),
-events as materialized(select e.* from public.houseos_operational_events e where e.property_id=p_property
- and (exists(select 1 from cases where e.entity_id=c->>'id' or e.source_ref=c->>'id') or e.requirement_id in(select id from linked))
+case_events as materialized(
+ -- Governed guest actions use exact GUEST_CASE identity; checklist/task actions
+ -- use the canonical Requirement FK. Both paths have existing database indexes.
+ select e.* from cases join public.houseos_operational_events e on e.entity_type='GUEST_CASE' and e.entity_id=c->>'id' where e.property_id=p_property
+ union select e.* from linked r join public.houseos_operational_events e on e.requirement_id=r.id where e.property_id=p_property),
+events as materialized(select e.* from case_events e where
  -- Automatic materialization is not evidence that Cleaning was performed.
- and (e.actor not like 'SYSTEM%' or e.person_id is not null
+ (e.actor not like 'SYSTEM%' or e.person_id is not null
  or coalesce(e.payload_json->'humanAttribution','{}'::jsonb)<>'{}'::jsonb or e.payload_json->>'actorUserId' is not null
  or e.event_type not in('REQUIREMENT_CREATED','REQUIREMENT_UPDATED','REQUIREMENT_ASSIGNED','REQUIREMENT_STATUS_CHANGED','WORK_CREATED')
  or e.payload_json->>'status' in('IN_PROGRESS','WAITING_EVIDENCE','WAITING_VERIFICATION','VERIFIED','REJECTED')
@@ -48,20 +52,24 @@ events as materialized(select e.* from public.houseos_operational_events e where
 human as materialized(select distinct c->>'id' as id from cases join events e on e.entity_id=c->>'id' or e.source_ref=c->>'id' or e.requirement_id in(select r.id from linked r where r.guest_case_id=c->>'id' or r.source_ref=c->>'id')),
 incoming as materialized(select distinct lower(ref) as id from public.houseos_requirements q,jsonb_array_elements_text(case when jsonb_typeof(q.related_requirement_ids)='array' then q.related_requirement_ids else '[]'::jsonb end) refs(ref)
  where q.property_id=p_property and q.related_requirement_ids<>'[]'::jsonb),
-tasks as materialized(select t from house_work,jsonb_array_elements(coalesce(tasks,'[]'::jsonb))t
+raw_tasks as materialized(select t from house_work,jsonb_array_elements(coalesce(tasks,'[]'::jsonb))t
  union all select t from house_work,jsonb_array_elements(coalesce(archive,'[]'::jsonb))d,jsonb_array_elements(coalesce(d->'tasks','[]'::jsonb))t),
-task_links as materialized(select t,r.id,r.guest_case_id,r.source_ref,r.policy_json from tasks join linked r
- on t->>'requirementId'=r.id::text or (t->>'source'='REQUIREMENT' and t->>'sourceRef'=r.id::text)
- or substring(t->>'id' from '^requirement:([0-9a-f-]{36}):')=r.id::text),
+tasks as materialized(select t->>'id' as task_id,t->>'requirementId' as requirement_id,t->>'sourceRef' as task_source_ref,t->>'guestCaseId' as task_case_id,
+ t->>'source' as task_source,t->>'checklistId' as checklist_id,t->>'checklistItemId' as item_id,
+ substring(t->>'id' from '^requirement:([0-9a-f-]{36}):') as tagged_id,
+ coalesce(t->>'status'='OPEN' and coalesce(t->'evidence','[]'::jsonb)='[]'::jsonb and coalesce(t->'performedByUserIds','[]'::jsonb)='[]'::jsonb
+  and coalesce(t->'humanAttribution','{}'::jsonb)='{}'::jsonb and t->>'assignedPersonId' is null and t->>'submittedByUserId' is null
+  and t->>'verifiedByUserId' is null and t->>'verifier' is null and t->>'rejectionReason' is null,false) as untouched from raw_tasks),
+task_links as materialized(select t.*,r.id,r.guest_case_id,r.source_ref,r.policy_json from tasks t
+ cross join lateral(values(t.requirement_id),(case when t.task_source='REQUIREMENT' then t.task_source_ref end),(t.tagged_id)) refs(ref)
+ join linked r on r.id::text=refs.ref),
 protected_task_cases as materialized(
  select coalesce(guest_case_id,source_ref) as id from task_links
- where not coalesce(t->>'source'='REQUIREMENT' and t->>'requirementId'=id::text and t->>'sourceRef'=id::text
-  and t->>'checklistId'=policy_json->>'checklistId' and nullif(t->>'checklistItemId','') is not null
-  and t->>'id'='requirement:'||id::text||':'||(t->>'checklistItemId') and t->>'status'='OPEN'
-  and coalesce(t->'evidence','[]'::jsonb)='[]'::jsonb and coalesce(t->'performedByUserIds','[]'::jsonb)='[]'::jsonb
-  and coalesce(t->'humanAttribution','{}'::jsonb)='{}'::jsonb and t->>'assignedPersonId' is null
-  and t->>'submittedByUserId' is null and t->>'verifiedByUserId' is null and t->>'verifier' is null and t->>'rejectionReason' is null,false)
- union select c->>'id' from cases join tasks on t->>'guestCaseId'=c->>'id' or t->>'sourceRef'=c->>'id'),
+ where not coalesce(task_source='REQUIREMENT' and requirement_id=id::text and task_source_ref=id::text
+  and checklist_id=policy_json->>'checklistId' and nullif(item_id,'') is not null
+  and task_id='requirement:'||id::text||':'||item_id and untouched,false)
+ union select c->>'id' from cases join tasks on task_case_id=c->>'id'
+ union select c->>'id' from cases join tasks on task_source_ref=c->>'id'),
 classified as materialized(select c,identity,
  (select jsonb_agg(r.id order by r.id) from linked r where r.guest_case_id=c->>'id' or r.source_ref=c->>'id') as requirements,
  case
