@@ -7,6 +7,8 @@ import {usePathname} from "next/navigation";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {useToolsRuntime} from "@/components/ToolsRuntime";
 
+import {HousekeepingRoster} from './HousekeepingRoster';
+
 const timeMinutes=(value:string)=>{const [hour,minute]=value.split(":").map(Number);return Number.isFinite(hour)&&Number.isFinite(minute)?hour*60+minute:0};
 
 export function HousekeepingCoverageBridge(){
@@ -53,9 +55,9 @@ export function HousekeepingCoverageBridge(){
     <section className="card hk-coverage311">
       <div className="cardhead"><h3>Housekeeping coverage</h3><span>{tools.scheduleStatus==="PUBLISHED"?`TODAY · PUBLISHED SCHEDULE · ${operatingDate}`:`TODAY · SCHEDULE ${tools.scheduleStatus}`}</span></div>
       <div className="hk-coverage-grid311">
-        <div className="hk-coverage-cell311 hk-coverage-lead311"><span>Responsible for housekeeping</span><b>{scheduledLead?scheduledLead.person:"Not assigned"}</b><small>{scheduledLead?`${scheduledLead.position} · ${scheduledLead.start}–${scheduledLead.end}${activeLead?" · on shift now":" · not on shift now"}`:"No published Cleaning lead / supervisor assignment yet"}</small></div>
-        <div className="hk-coverage-cell311"><span>Team on shift now</span><b>{activeTeam.length?activeTeam.join(" · "):"No team on shift"}</b><small>{activeAssignments.length?activeAssignments.map(assignment=>`${assignment.person} ${assignment.start}–${assignment.end}`).join(" · "):"No published Cleaning assignment is active at this time"}</small></div>
-        <div className="hk-coverage-cell311"><span>Cleaning team today</span><b>{todayTeam.length?todayTeam.join(" · "):"Not assigned"}</b><small>{cleaningAssignments.length?`${cleaningAssignments.length} published Cleaning assignment${cleaningAssignments.length===1?"":"s"} today`:`No published Cleaning assignments for ${operatingDate}`}</small></div>
+        <div className="hk-coverage-cell311 hk-coverage-lead311"><span>Responsible for housekeeping</span>{scheduledLead?<HousekeepingRoster assignments={[scheduledLead]}/>:<b>Not assigned</b>}<small>{scheduledLead?`${scheduledLead.position}${activeLead?" · on shift now":" · not on shift now"}`:"No published Cleaning lead / supervisor assignment yet"}</small></div>
+        <div className="hk-coverage-cell311"><span>Team on shift now</span>{activeTeam.length?<HousekeepingRoster assignments={activeAssignments}/>:<><b>No team on shift</b><small>No published Cleaning assignment is active at this time</small></>}</div>
+        <div className="hk-coverage-cell311"><span>Cleaning team today</span>{todayTeam.length?<HousekeepingRoster assignments={cleaningAssignments}/>:<b>Not assigned</b>}<small>{cleaningAssignments.length?`${cleaningAssignments.length} published Cleaning assignment${cleaningAssignments.length===1?"":"s"} today`:`No published Cleaning assignments for ${operatingDate}`}</small></div>
       </div>
       <div className="hk-coverage-footer311"><span>{activeAssignments.length?`${activeAssignments.length} Cleaning assignment${activeAssignments.length===1?"":"s"} active now`:`Coverage not currently active`}</span><a href="/tools/schedule">Open Schedule →</a></div>
     </section>,
