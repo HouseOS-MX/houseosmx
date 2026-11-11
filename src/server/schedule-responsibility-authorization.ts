@@ -16,11 +16,13 @@ export function scheduleResponsibilityDenial(old: Record<string,unknown>, next: 
     const prior = latestResponsibilities(before).find(row => row.responsibilityId === definition.responsibilityId);
     const permissions: Permission[] = definition.oneDay ? ["SHIFT_EDIT", ...(prior ? [definition.active ? "SHIFT_EDIT" as const : "SHIFT_DELETE" as const] : ["SHIFT_CREATE" as const])] : ["SCHEDULE_TEMPLATE_MANAGE"];
     for (const permission of permissions) if (!hasPermission(profile, permission)) return `Permission required: ${permission}.`;
+    if(!templateEqual(prior?.recurringPersonId,definition.recurringPersonId)&&!hasPermission(profile,"SHIFT_ASSIGN"))return "Permission required: SHIFT_ASSIGN.";
     const expected = saveResponsibilityDefinition(before, {responsibilityId: prior?.responsibilityId, expectedRevision: prior?.revision,
       department: definition.slot.department, name: definition.slot.name, start: definition.slot.start, end: definition.slot.end,
       headcount: definition.slot.headcount,
       dailyHours: definition.slot.dailyHours,
       weekdayHours: definition.slot.weekdayHours,
+      recurringPersonId: definition.recurringPersonId,
       weekdays: definition.slot.weekdays, effectiveFrom: definition.effectiveFrom, oneDay: definition.oneDay, active: definition.active}, () => definition.responsibilityId, developmentAmendments);
     if (!templateEqual(expected.scheduleResponsibilityDefinitions, submitted) || !templateEqual(expected.scheduleTemplateWeeks, after.scheduleTemplateWeeks)) return "Responsibility Save must match the canonical definition and preserve scheduled weeks.";
     for (const key of new Set([...Object.keys(old), ...Object.keys(next)])) {

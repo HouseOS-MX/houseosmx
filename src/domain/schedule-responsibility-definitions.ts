@@ -1,7 +1,7 @@
 import type {ToolFunction, ToolsState} from "./tools";
 import {operatingResponsibilities, operatingScheduleCutover, operatingScheduleId, unconfiguredBarResponsibilities} from "@/config/operations/schedule-responsibilities";
 import {addScheduleDays, monday, scheduleFunctions, scheduleWeekDates, weekStartForDate} from "./schedule-roster";
-import {schedulePropertyId, templateEqual, templateSlotError, type ScheduleTemplateSlot} from "./schedule-templates";
+import {personEligibleForSlot, schedulePropertyId, templateEqual, templateSlotError, type ScheduleTemplateSlot} from "./schedule-templates";
 
 /** Append-only configuration history; revisions are internal, never a manager workflow. */
 export interface ScheduleResponsibilityDefinition {
@@ -13,10 +13,13 @@ export interface ScheduleResponsibilityDefinition {
   oneDay: boolean;
   active: boolean;
   slot: ScheduleTemplateSlot;
+  /** Effective-dated planned binding; instantiated only by explicit week Apply. */
+  recurringPersonId?: string;
 }
 export interface ResponsibilityInput {
   dailyHours?: true;
   weekdayHours?: ScheduleTemplateSlot['weekdayHours'];
+  recurringPersonId?: string;
   responsibilityId?: string;
   expectedRevision?: number;
   department: ToolFunction;
@@ -112,9 +115,14 @@ export function saveResponsibilityDefinition(state: ToolsState, input: Responsib
     ...(input.dailyHours ? {dailyHours:true as const} : {}),
     ...(input.weekdayHours !== undefined ? {weekdayHours:structuredClone(input.weekdayHours)} : prior?.slot.weekdayHours ? {weekdayHours:undefined} : {})};
   const invalid = templateSlotError(slot); if (invalid) throw new Error(invalid);
+  if (input.recurringPersonId !== undefined) {
+    const people=state.people.filter(person=>person.id===input.recurringPersonId);
+    if(input.department!=="Management"||input.oneDay||!input.recurringPersonId||people.length!==1||!personEligibleForSlot(people[0],slot))throw new Error("Repeating staffing requires one active eligible Management Person.");
+  }
   const revision = (prior?.revision ?? 0) + 1;
   const definition: ScheduleResponsibilityDefinition = {id: `${responsibilityId}@${revision}`, responsibilityId, propertyId: schedulePropertyId,
-    revision, effectiveFrom: input.effectiveFrom, oneDay: input.oneDay, active: input.active, slot};
+    revision, effectiveFrom: input.effectiveFrom, oneDay: input.oneDay, active: input.active, slot,
+    ...(input.recurringPersonId !== undefined ? {recurringPersonId:input.recurringPersonId} : {})};
   const next = {...state, scheduleResponsibilityDefinitions: [...(state.scheduleResponsibilityDefinitions ?? []), definition]};
   // Reject duplicates throughout the effective timeline, including already scheduled future changes.
   const boundaries = new Set([week, ...responsibilityHistory(next).map(row => weekStartForDate(row.effectiveFrom))]);

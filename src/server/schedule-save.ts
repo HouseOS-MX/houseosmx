@@ -11,6 +11,8 @@ import {appendAuditLedger} from './audit-ledger';
 import {developmentScheduleAmendments} from './schedule-development-amendments';
 import {operatingScheduleCutover} from '@/config/operations/schedule-responsibilities';
 import {monday} from '@/domain/schedule-roster';
+import {randomUUID} from 'node:crypto';
+import {applyRecurringStaffing,recurringStaffingDefinition} from '@/domain/schedule-recurring-staffing';
 const fail=(status:number,error:string)=>Response.json({ok:false,error},{status,headers:{'cache-control':'no-store'}});
 const record=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null;
 function preserveSchedule(before:unknown,submitted:unknown,attributed:unknown){
@@ -24,7 +26,7 @@ function preserveSchedule(before:unknown,submitted:unknown,attributed:unknown){
 }
 /** Canonical Schedule merge and existing guards run before attribution; unrelated history stays byte-for-byte intact. */
 export async function saveSchedule(input:unknown){
- const body=record(input);if(!body||!['EDIT','NEW','CLEAR'].includes(String(body.mode))||Object.keys(body).some(k=>!['mode','changes','week','expectedWeek'].includes(k)))return fail(400,'Invalid Schedule command.');
+ const body=record(input);if(!body||!['EDIT','NEW','CLEAR','APPLY_RECURRING'].includes(String(body.mode))||Object.keys(body).some(k=>!(body.mode==='APPLY_RECURRING'?['mode','week','responsibilityId','expectedDefinition','expectedWeek']:['mode','changes','week','expectedWeek']).includes(k)))return fail(400,'Invalid Schedule command.');
  for(let attempt=0;attempt<3;attempt++){
   const access=await authorizeDataAccess(scheduleReadPermissions);if('response' in access)return access.response;
   const {user,profile}=access,doc=await getSharedDocument('tools');if(!record(doc?.state))return fail(503,'Canonical Schedule is unavailable. Nothing was saved.');
@@ -36,6 +38,11 @@ export async function saveSchedule(input:unknown){
     for(const change of Array.isArray(body.changes)?body.changes:[]){const c=record(change);if(c?.key!=='scheduleAssignments')continue;const prior=state.scheduleAssignments.find(r=>r.id===c.id),proposed=record(c.next);if(prior&&!scope.schedule(prior as unknown as Record<string,unknown>)||proposed&&!scope.schedule(proposed))return fail(403,'Schedule write is outside the authorized department/property scope.');}
     const requested=applyScheduleChanges(projection,body.changes),delta=Object.fromEntries(scheduleWriteKeys.filter(key=>!templateEqual(projection[key],requested[key])).map(key=>[key,requested[key]]));
     const merged=prepareScopedToolsWrite(state,hasPermission(profile,'TOOLS')?{...state,...delta}:delta,profile,user);if(merged.denial)return fail(403,merged.denial);next=merged.state as unknown as ToolsState;
+   }else if(body.mode==='APPLY_RECURRING'){
+    if(typeof body.week!=='string'||typeof body.responsibilityId!=='string'||!record(body.expectedDefinition)||body.expectedWeek===undefined)return fail(400,'Review one selected week and its saved repeating assignment.');
+    if(!toolsActorScope(state,profile,user).propertySchedule||!hasPermission(profile,'SHIFT_EDIT')||!hasPermission(profile,'SHIFT_CREATE')||!hasPermission(profile,'SHIFT_ASSIGN'))return fail(403,'Existing property Schedule, SHIFT_EDIT, SHIFT_CREATE and SHIFT_ASSIGN authority required.');
+    if(!templateEqual(recurringStaffingDefinition(state,body.week,body.responsibilityId),body.expectedDefinition)||!templateEqual(scheduleWeekSnapshot(state,body.week),body.expectedWeek))return fail(409,'This week or repeating assignment changed after preview. Review again; nothing was saved.');
+    next=applyRecurringStaffing(state,body.week,body.responsibilityId,()=> 'SCH-'+randomUUID());
    }else {
     if(typeof body.week!=='string'||body.expectedWeek===undefined)return fail(400,'The selected week and confirmation snapshot are required.');
     const scope=toolsActorScope(state,profile,user);if(!scope.propertySchedule)return fail(403,'Property Schedule authority is required for weekly planning controls.');
@@ -67,13 +74,13 @@ export async function saveSchedule(input:unknown){
   // current-week Management position require canonical DEVELOPMENT authority.
   const currentManagementAdditions=(next.scheduleResponsibilityDefinitions??[]).filter(row=>row.slot?.department==='Management'&&!row.oneDay&&row.active&&row.effectiveFrom===monday()&&!(state.scheduleResponsibilityDefinitions??[]).some(prior=>prior.responsibilityId===row.responsibilityId));
   const needsHistoricalException=currentManagementAdditions.length>0||historicalDailyHours.length>0||changedRows.some(row=>[row,state.scheduleAssignments.find(prior=>prior.id===row.id)].some(value=>value&&past(value.date)));
-  const developmentAmendments=body.mode==='EDIT'&&needsHistoricalException&&await developmentScheduleAmendments();
+  const developmentAmendments=['EDIT','APPLY_RECURRING'].includes(String(body.mode))&&needsHistoricalException&&await developmentScheduleAmendments();
   if(needsHistoricalException&&!developmentAmendments)return fail(403,'Historical assignments and daily hours are protected. Nothing was saved.');
   const denial=sharedToolsDenial(state,next,profile,user,schedulePropertyId,body.mode==='CLEAR'?body.week as string:undefined,developmentAmendments);if(denial)return fail(403,denial);
   if(templateEqual(state,next))return Response.json({ok:true,revision:doc!.revision},{headers:{'cache-control':'no-store'}});
   const saved=await saveSharedDocument('tools',next,doc!.revision,user.displayName,preserveSchedule);if(!saved.ok)continue;
   const historicalAssignments=changedRows.filter(row=>row.date<propertyToday()||state.scheduleAssignments.some(prior=>prior.id===row.id&&prior.date<propertyToday())).map(row=>({before:state.scheduleAssignments.find(prior=>prior.id===row.id)??null,after:saved.document.state&&(saved.document.state as ToolsState).scheduleAssignments.find(value=>value.id===row.id)}));
-  let auditWarning:string|undefined;try{await appendAuditLedger({actor:user.displayName,action:'UPDATE_SCHEDULE',scope:'tools',target:typeof body.week==='string'?body.week:'assignments',changedKeys:scheduleWriteKeys.filter(key=>!templateEqual(state[key],next[key])),source:'HOUSE_OS',beforeRevision:doc!.revision,afterRevision:saved.document.revision,...(historicalAssignments.length||historicalDailyHours.length||currentManagementAdditions.length?{details:{meaning:'PLANNED_STAFFING_ONLY',historicalAssignments,historicalDailyHours,...(currentManagementAdditions.length?{plannedResponsibilityAdditions:currentManagementAdditions.map(after=>({before:null,after}))}:{})}}:{})});}catch{auditWarning='Schedule saved; audit history is temporarily unavailable.';}
+  let auditWarning:string|undefined;try{await appendAuditLedger({actor:user.displayName,action:'UPDATE_SCHEDULE',scope:'tools',target:typeof body.week==='string'?body.week:'assignments',changedKeys:scheduleWriteKeys.filter(key=>!templateEqual(state[key],next[key])),source:'HOUSE_OS',beforeRevision:doc!.revision,afterRevision:saved.document.revision,...(historicalAssignments.length||historicalDailyHours.length||currentManagementAdditions.length||body.mode==='APPLY_RECURRING'?{details:{meaning:'PLANNED_STAFFING_ONLY',historicalAssignments,historicalDailyHours,...(currentManagementAdditions.length?{plannedResponsibilityAdditions:currentManagementAdditions.map(after=>({before:null,after}))}:{}),...(body.mode==='APPLY_RECURRING'?{recurringStaffing:{week:body.week,responsibilityId:body.responsibilityId,definitionRevision:record(body.expectedDefinition)?.revision,personId:record(body.expectedDefinition)?.recurringPersonId}}:{})}}:{})});}catch{auditWarning='Schedule saved; audit history is temporarily unavailable.';}
   return Response.json({ok:true,revision:saved.document.revision,auditWarning},{headers:{'cache-control':'no-store'}});
  }
  return fail(409,'Schedule changed while saving. Refresh and retry explicitly; nothing was overwritten.');

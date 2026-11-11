@@ -21,6 +21,7 @@ import {scheduleChanges} from '@/domain/schedule-write';
 import type {ActivityTimeCorrection} from '@/domain/schedule-activities';
 import {scheduleWeekSnapshot} from '@/domain/schedule-week-reset';
 import {saveResponsibilityDefinition,type ResponsibilityInput} from "@/domain/schedule-responsibility-definitions";
+import type {RecurringStaffingCommand} from '@/domain/schedule-recurring-staffing';
 import {addScheduleTemplateSlot,editTemplateOccurrenceTimes,editedScheduleAssignment,applyScheduleTemplate,saveScheduleTemplate,templateSlotAssignment,type ScheduleTemplate,type ScheduleTemplateSlot} from "@/domain/schedule-templates";
 
 const STORAGE_KEY="houseos-tools-v3";
@@ -68,6 +69,7 @@ interface ToolsContextValue{
   clearScheduleWeek:(week:string,expected:ReturnType<typeof scheduleWeekSnapshot>)=>Promise<void>;
   refreshToolsConfirmed:()=>Promise<void>;
   saveResponsibilityDefinition:(input:ResponsibilityInput,developmentAmendments?:boolean)=>Promise<void>;
+  applyRecurringStaffing:(command:RecurringStaffingCommand)=>Promise<void>;
   assignResponsibility:(weekStart:string,slotId:string,date:string,personId:string,rowId?:string)=>Promise<void>;
   changeResponsibilityTimes:(weekStart:string,slotId:string,date:string,start:string,end:string)=>Promise<void>;
   saveScheduleTemplate:(template:ScheduleTemplate)=>Promise<void>;
@@ -158,6 +160,7 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     clearScheduleWeek:async(week,expectedWeek)=>scheduleRequest({mode:'CLEAR',week,expectedWeek}),
     refreshToolsConfirmed:async()=>{if(!acceptCanonical)throw new Error('Canonical Tools refresh is unavailable.');const response=await fetch('/api/shared/tools',{cache:'no-store'});const result=await response.json();if(!response.ok)throw new Error(result.error||'Canonical Tools refresh is unavailable.');acceptCanonical(result);},
     saveResponsibilityDefinition:async(input,developmentAmendments=false)=>{const responsibilityId=id("RSP");await scheduleCommit(s=>saveResponsibilityDefinition(s,input,()=>responsibilityId,developmentAmendments));},
+    applyRecurringStaffing:async(command)=>{await scheduleRequest({mode:'APPLY_RECURRING',...command});},
     assignResponsibility:async(weekStart,slotId,date,personId,rowId)=>{await scheduleCommit(s=>assignResponsibility(s,weekStart,slotId,date,personId,()=>id("SCH"),rowId));},
     changeResponsibilityTimes:async(weekStart,slotId,date,start,end)=>{await scheduleCommit(s=>changeResponsibilityTimes(s,weekStart,slotId,date,start,end));},
     saveScheduleTemplate:async(template)=>{await scheduleCommit(s=>saveScheduleTemplate(s,template));},
