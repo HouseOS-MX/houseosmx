@@ -18,6 +18,13 @@ beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-10T12:00:0
 afterEach(()=>vi.useRealTimers());
 const view=(data:StaffCoverage={scope:'PROPERTY',scheduleStatus:'PUBLISHED',...coverageSchedule(state(),date)},surface:'house'|'staff'='house')=>renderToStaticMarkup(<HouseCoverage surface={surface} projection={data} operatingDate={date} assignments={[]} scheduleStatus="PUBLISHED"/>);
 describe('three-row canonical coverage composition',()=>{
+ it.each(['house','staff'] as const)('groups the unchanged visible %s roster by department for horizontal person rows',surface=>{
+  const shifts=[['fd-one','Front Desk'],['fd-two','Front Desk'],['bar-one','Bar'],['bar-two','Bar'],['host','Activities']].map(([id,fn])=>({id,personId:id,person:id,function:fn,position:fn,date,start:'07:00',end:'14:00',active:false}));
+  const data:StaffCoverage={scope:'PROPERTY',scheduleStatus:'PUBLISHED',shifts},before=structuredClone(data),html=view(data,surface);
+  const department=(name:string)=>html.split(`data-coverage-department="${name}"`)[1]?.split('data-coverage-department=')[0]||'';
+  for(const [fn,ids] of [['Front Desk',['fd-one','fd-two']],['Bar',['bar-one','bar-two']],['Activities',['host']]] as const){for(const id of ids)expect(department(fn)).toContain(`data-coverage-shift="${id}"`);expect(department(fn)).toContain('07:00–14:00')}
+  expect(department('Night')).toContain('Fixture guard');expect(department('Night')).toContain('Schedule not set');expect(html.match(/data-coverage-department=/g)).toHaveLength(4);expect(html.match(/data-coverage-shift=/g)).toHaveLength(5);expect(data).toEqual(before);
+ });
  it('keeps the standing Night guard in one existing Night tile with no shift claim, preserving later published Night staffing separately',()=>{
   const data:StaffCoverage={scope:'PROPERTY',...coverageSchedule(state(),date)},before=structuredClone(data),html=view(data),oversight=html.slice(0,html.indexOf('data-coverage-group="house"'));
   expect(oversight).not.toContain('Fixture guard');expect(html.match(/data-standing-responsibility="night"/g)).toHaveLength(1);expect(html).toContain('Schedule not set');expect(html).not.toContain('Published Night coverage');expect(data).toEqual(before);
