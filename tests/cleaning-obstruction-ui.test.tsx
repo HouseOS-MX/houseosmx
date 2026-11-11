@@ -5,6 +5,10 @@ const m=vi.hoisted(()=>({state:{cleaningObstructions:[]} as any,profile:{id:'own
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:m.state,acceptCanonicalHouse:m.accept})}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:m.profile,user:{id:'owner'}})}));
 vi.mock('@/lib/client-security-context',()=>({getClientSecuritySnapshot:()=>m.security,getServerSecuritySnapshot:()=>m.security,subscribeClientSecurity:()=>()=>{},isClientSecurityCurrent:(s:any)=>s.generation===m.security.generation,rejectCurrentAuthorization:vi.fn()}));
+vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:'SYNCED'},commitWork:vi.fn()})}));
+vi.mock('@/lib/use-late-checkout-state',()=>({useLateCheckoutState:()=>({state:{},sync:{status:'SYNCED'},act:vi.fn()})}));
+vi.mock('@/components/FrontDeskReturningGuests',()=>({default:()=>null}));
+import FrontDeskExceptionControls311 from '@/components/FrontDeskExceptionControls311';
 import {CleaningObstructionControl,type ObstructionDraft} from '@/components/CleaningObstructionControl';
 import {FrontDeskCleaningObstructions} from '@/components/FrontDeskCleaningObstructions';
 const issue={id:'obstruction-1',workId:'work-1',requirementId:'REQ-1',date:'2026-11-11',unitId:'unit-1',location:'Room 24 · Bed 5',reason:'GUEST_BELONGINGS',note:'Bag remains on bed',status:'OPEN',version:1,reportedAt:'2026-11-11T16:00:00Z',reportedBy:'Synthetic Cleaner'} as const;
@@ -30,7 +34,7 @@ it('retains the entered observation on failed or lost response; no auto replay o
 it('Front Desk clear feedback remains findable in retained history after active alert disappears',async()=>{
  m.state={cleaningObstructions:[issue]};const cleared={...issue,status:'CLEARED',version:2,clearedAt:'2026-11-11T16:02:00Z',clearedBy:'Synthetic FD',clearanceNote:'Investigated; physical obstruction removed'};vi.stubGlobal('fetch',vi.fn(async()=>reply(cleared)));
  await act(async()=>{view=create(<FrontDeskCleaningObstructions/>);});expect(output()).toContain('1 awaiting Front Desk');await act(async()=>view!.root.findByType('textarea').props.onChange({target:{value:cleared.clearanceNote}}));await click('Clear obstruction for Cleaning');
- expect(output()).toContain('0 awaiting Front Desk');expect(output()).toContain('Cleaning must restart');expect(output()).toContain(cleared.clearanceNote);expect(output()).toContain(issue.id);expect(output()).not.toContain('Verified ready');
+ expect(output()).toContain('0 awaiting Front Desk');expect(output()).toContain('Normal Cleaning and independent verification remain required');expect(output()).toContain(cleared.clearanceNote);expect(output()).toContain(issue.id);expect(output()).not.toContain('Verified ready');
  await act(async()=>{view!.unmount();view=create(<FrontDeskCleaningObstructions/>);});await click('Cleared obstruction history (1)');expect(output()).toContain(cleared.clearanceNote);
 });
 it('hides clearance from a reader lacking reconciliation authority',async()=>{m.profile.permissions=['FRONT_DESK_VIEW'];m.state={cleaningObstructions:[issue]};await act(async()=>{view=create(<FrontDeskCleaningObstructions/>);});expect(output()).toContain('Cleaning paused');expect(view!.root.findAllByType('textarea')).toHaveLength(0);});
@@ -46,3 +50,4 @@ it('saved-but-unaccepted canonical state keeps its explicit failure visible whil
  m.accept.mockImplementation(()=>{throw Error('Other draft pending');});vi.stubGlobal('fetch',vi.fn(async()=>reply(issue)));await act(async()=>{view=create(<Cleaner/>);});await click('Cannot clean');await click('Send to Front Desk');expect(output()).toContain('Paused');expect(output()).toContain('Saved on the server; this screen has another pending change');expect(view!.root.findAllByProps({role:'alert'})).toHaveLength(1);
 });
 
+it('does not duplicate the Cleaning investigation in generic Front Desk exceptions or offer generic resolution',async()=>{m.state={operatingDate:issue.date,cleaningObstructions:[issue],guestCases:[{id:issue.id,status:'OPEN',category:'Cleaning obstruction',severity:'medium',guest:'Cleaning obstruction',detail:'Bag remains',blockedUnitIds:[issue.unitId],cleaningObstruction:{unitId:issue.unitId}}]};vi.stubGlobal('window',{setInterval:()=>1,clearInterval:()=>{}});vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:false},{status:503})));await act(async()=>{view=create(<div><FrontDeskExceptionControls311 mode="queue"/><FrontDeskCleaningObstructions/></div>)});expect(output()).toContain('1 awaiting Front Desk');expect(view!.root.findAllByType('button').filter(b=>txt(b)==='Confirm resolved')).toHaveLength(0);expect(view!.root.findAllByType('textarea')).toHaveLength(1);});

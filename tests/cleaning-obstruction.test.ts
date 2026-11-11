@@ -1,29 +1,30 @@
 import {beforeEach,it,expect,vi} from 'vitest';
-const m=vi.hoisted(()=>({docs:{} as Record<string,any>,source:null as any,item:null as any,requirement:null as any,failHouse:false,advanceAfterReset:false,events:[] as any[]}));
-vi.mock('@/server/binding-store',()=>({appendOperationalEvent:vi.fn(async(e:any)=>{m.events.push(e);return e;}),listOperationalEvents:vi.fn(async()=>m.events)}));
-vi.mock('@/server/house-store',()=>({getSharedDocument:vi.fn(async(s:string)=>structuredClone(m.docs[s]||null)),saveSharedDocument:vi.fn(async(s:string,state:any,rev:number,actor:string)=>{
+const m=vi.hoisted(()=>({docs:{} as Record<string,any>,source:null as any,item:null as any,requirement:null as any,originalRequirement:null as any,reorder:false,attribute:false,failHouse:false,advanceAfterReset:false,events:[] as any[]}));
+vi.mock('@/server/binding-store',()=>({appendOperationalEvent:vi.fn(async(e:any)=>{m.events.push(e);return e;}),listOperationalEvents:vi.fn(async()=>m.events),getRequirementById:vi.fn(async()=>m.originalRequirement||m.requirement)}));
+vi.mock('@/server/house-store',()=>({getSharedDocument:vi.fn(async(s:string)=>{const reorder=(v:any):any=>Array.isArray(v)?v.map(reorder):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).reverse().map(([k,x])=>[k,reorder(x)])):v;const value=structuredClone(m.docs[s]||null);return m.reorder?reorder(value):value;}),saveSharedDocument:vi.fn(async(s:string,state:any,rev:number,actor:string)=>{
  if(s==='house'&&m.failHouse&&m.docs['housekeeping-2026-11-11'].revision>4)return{ok:false};const old=m.docs[s];if((old?.revision||0)!==rev)return{ok:false};
+ if(m.attribute&&s==='house')state={...state,guestCases:state.guestCases.map((g:any)=>({...g,humanAttribution:{updated:{actorName:actor}}}))};
  const document={scope:s,state:structuredClone(state),revision:rev+1,updatedBy:actor,updatedAt:'2026-11-11T16:00:00Z'};m.docs[s]=document;
  if(s.startsWith('housekeeping-')&&m.advanceAfterReset)m.source.data.inHouse=[{status:'checked_in',assignedRooms:[{roomID:'unit-1'}]}];
  return{ok:true,document:structuredClone(document)};
 })}));
 vi.mock('@/server/canonical-data',()=>({readCanonicalData:vi.fn(async()=>structuredClone(m.source))}));
-vi.mock('@/server/cloudbeds-operations',()=>({buildCloudbedsOperationsQueue:vi.fn(()=>({date:'2026-11-11',asOf:'2026-11-11T16:00:00Z',housekeepingAvailable:true,turnover:[m.item],arrivalReadiness:[],counts:{turnoverItems:1}}))}));
+vi.mock('@/server/cloudbeds-operations',()=>({buildCloudbedsOperationsQueue:vi.fn(()=>({date:m.source?.data.date||'2026-11-11',asOf:'2026-11-11T16:00:00Z',housekeepingAvailable:true,turnover:m.item?[m.item]:[],arrivalReadiness:[],counts:{turnoverItems:m.item?1:0}}))}));
 vi.mock('@/server/room-move-store',()=>({getCloudbedsRoomMoveLedger:vi.fn(async()=>({moves:[]}))}));
 vi.mock('@/server/requirement-lifecycle-store',()=>({listRequirementLifecycleControls:vi.fn(async()=>({}))}));
 vi.mock('@/server/current-requirement-demand',()=>({getCurrentRequirementPopulation:vi.fn(async()=>({sourceEstablished:true,current:[m.requirement],controls:{},retainedRequirements:[m.requirement]}))}));
 import {actOnCleaningObstruction,type ObstructionCommand} from '@/server/cleaning-obstruction';
-import {cleaningObstructionViews} from '@/domain/cleaning-obstruction';
+import {cleaningObstructionViews,workAfterCleaningClearance} from '@/domain/cleaning-obstruction';
 import {openBedBlockUnitIds,activeBedDiscrepancies} from '@/domain/front-desk-controls';
 import {projectHouseState,prepareHouseStateForWrite,mergeAuthorizedHouseState} from '@/server/shared-state-policy';
 const owner={id:'owner',label:'Owner',mode:'MASTER',permissions:'ALL',properties:'ALL'} as const;
 const user={id:'u1',displayName:'Synthetic Cleaner',userCode:'99'} as any;
 const command=(patch:Partial<ObstructionCommand>={}):ObstructionCommand=>({action:'REPORT',date:'2026-11-11',workId:'work-1',operationId:'report-1',reason:'GUEST_BELONGINGS',note:'Bag remains on bed',...patch});
 beforeEach(()=>{
- m.failHouse=false;m.advanceAfterReset=false;m.events=[];
+ m.reorder=false;m.attribute=false;m.failHouse=false;m.advanceAfterReset=false;m.events=[];m.originalRequirement=null;
  m.item={id:'work-1',kind:'TURNOVER',ownerFunction:'Cleaning',units:1,reservationID:'res-1',roomID:'unit-1',houseRoomId:'room-24',houseRoomNumber:24,bedNumber:5,mappingConfidence:'EXACT_ID',roomOccupied:false,roomBlocked:false,workReleased:true};
- m.requirement={id:'REQ-1',source:'CLOUDBEDS',sourceRef:'work-1',status:'OPEN',policy:{}};
- m.source={data:{property:{id:'8335835769864192'},date:'2026-11-11',counts:{housekeepingAvailable:true},housekeeping:[{roomID:'unit-1',roomOccupied:false,roomBlocked:false}],inHouse:[]},sync:{ageMs:1000,freshness:'LIVE'}};
+ m.requirement={id:'REQ-1',propertyId:'8335835769864192',source:'CLOUDBEDS',sourceRef:'work-1',status:'OPEN',policy:{}};
+ m.source={data:{property:{id:'8335835769864192'},date:'2026-11-11',counts:{housekeepingAvailable:true},housekeeping:[{roomID:'unit-1',roomName:'24 - bed 5',roomOccupied:false,roomBlocked:false}],inHouse:[]},sync:{ageMs:1000,freshness:'LIVE'}};
  m.docs={house:{scope:'house',revision:10,state:{operatingDate:'2026-11-11',guestCases:[],rooms:{},tasks:[],payments:[{amount:9000}],cashSources:{BAR:3000}}},tools:{revision:3,state:{people:[]}},'housekeeping-2026-11-11':{revision:4,state:{'work-1':{status:'IN_PROGRESS',evidence:[{id:'existing',name:'Existing photo'}],updatedAt:'2026-11-11T15:00:00Z'}}}};
 });
 const act=async(c=command(),profile:any=owner)=>{const r=await actOnCleaningObstruction(c,user,profile);return{status:r.status,body:await r.json()};};
@@ -56,7 +57,7 @@ it.each(['occupied','blocked','held','conflicting','stale','unavailable','partia
  if(kind==='unavailable')m.source=null;
  if(kind==='partial')m.source.data.counts.housekeepingAvailable=false;
  if(kind==='wrong-property')m.source.data.property.id='other';
- if(kind==='wrong-unit')m.item.roomID='other';
+ if(kind==='wrong-unit')m.source.data.housekeeping[0].roomID='other';
  expect((await act(clear(o))).status).toBe(409);expect(m.docs.house.state.guestCases[0].status).toBe('OPEN');
 });
 it('rechecks physical occupancy after the conservative work reset',async()=>{const o=await report();m.advanceAfterReset=true;const r=await act(clear(o));expect(r.status).toBe(409);expect(r.body.committed).toBe(true);expect(m.docs.house.state.guestCases[0].status).toBe('OPEN');});
@@ -78,4 +79,21 @@ it('records attributed audit against the original Requirement/work/unit and does
 it('does not create another generic guest Requirement for the linked physical obstruction',async()=>{await report();const {guestCandidates}=await import('@/server/requirement-engine');expect(guestCandidates(m.docs.house.state.guestCases[0],{})).toEqual([]);});
 it('preserves original raw evidence and unrelated legacy work exactly during clearance',async()=>{m.docs['housekeeping-2026-11-11'].state.other={status:'OPEN',evidence:['Legacy photo'],extraRetained:'history'};m.docs['housekeeping-2026-11-11'].state['work-1'].evidence=['Legacy original'];const original=structuredClone(m.docs['housekeeping-2026-11-11'].state);const o=await report();expect((await act(clear(o))).status).toBe(200);expect(m.docs['housekeeping-2026-11-11'].state.other).toEqual(original.other);expect(m.docs['housekeeping-2026-11-11'].state['work-1'].evidence).toEqual(original['work-1'].evidence);});
 it('retains old verification metadata in durable investigation history even if later source confirmation fails',async()=>{const o=await report();m.docs['housekeeping-2026-11-11'].state['work-1'].status='SUBMITTED';m.advanceAfterReset=true;expect((await act(clear(o))).status).toBe(409);const history=m.docs.house.state.guestCases[0].cleaningObstruction.history;expect(history.at(-1)).toMatchObject({action:'CLEAR_STARTED',workBeforeClear:{status:'SUBMITTED'}});expect(m.docs.house.state.guestCases[0].status).toBe('OPEN');});
+it('safely clears a carried physical hold using the new day exact-unit turnover, without reopening the old Requirement or reviving successor acceptance',async()=>{
+ const o=await report();m.originalRequirement={...m.requirement,status:'SUPERSEDED'};m.requirement={...m.requirement,id:'REQ-2',sourceRef:'work-2'};m.item={...m.item,id:'work-2'};m.source.data.date='2026-11-12';m.docs.house.state.operatingDate='2026-11-12';m.docs['housekeeping-2026-11-12']={revision:1,state:{'work-2':{status:'VERIFIED',verifier:'Earlier verifier',acceptance:{retainedOriginal:'prior physical checks'},evidence:['Successor original evidence']}}};
+ const r=await act(clear(o));expect(r.status).toBe(200);expect(m.originalRequirement.status).toBe('SUPERSEDED');expect(m.docs['housekeeping-2026-11-12'].state['work-2']).toMatchObject({status:'OPEN',evidence:['Successor original evidence']});expect(m.docs['housekeeping-2026-11-12'].state['work-2'].acceptance).toBeUndefined();const c=m.docs.house.state.guestCases[0];expect(c.cleaningObstruction).toMatchObject({workId:'work-1',operatingDate:'2026-11-11',requirementId:'REQ-1'});expect(c.cleaningObstruction.history.at(-1).workBeforeClear.currentCycle.metadata.acceptance).toEqual({retainedOriginal:'prior physical checks'});expect(c.cleaningObstruction.history.at(-1).sourceProof).toMatchObject({date:'2026-11-12',currentWorkId:'work-2'});expect(m.events.at(-1)).toMatchObject({requirementId:'REQ-1',sourceRef:'work-1'});
+});
+it('clears yesterday’s mapped hold from today’s complete vacant physical row with no new turnover or Requirement',async()=>{const o=await report();m.source.data.date='2026-11-12';m.docs.house.state.operatingDate='2026-11-12';m.item=null;m.originalRequirement={...m.requirement,status:'SUPERSEDED'};const r=await act(clear(o));expect(r.status).toBe(200);expect(m.docs.house.state.guestCases[0].status).toBe('RESOLVED');expect(m.docs['housekeeping-2026-11-12']).toBeUndefined();expect(m.originalRequirement.status).toBe('SUPERSEDED');expect(m.events.at(-1).requirementId).toBe('REQ-1');});
+it.each(['missing','ambiguous','unmapped','occupied','blocked','incomplete','do-not-disturb','refused'])('retains an overnight hold with no new turnover and %s physical evidence',async(kind)=>{const o=await report();m.source.data.date='2026-11-12';m.docs.house.state.operatingDate='2026-11-12';m.item=null;const u=m.source.data.housekeeping[0];if(kind==='missing')m.source.data.housekeeping=[];if(kind==='ambiguous')m.source.data.housekeeping.push({...u});if(kind==='unmapped')u.roomName='Unknown';if(kind==='occupied')u.roomOccupied=true;if(kind==='blocked')u.roomBlocked=true;if(kind==='incomplete')u.occupancyState='INCOMPLETE';if(kind==='do-not-disturb')u.doNotDisturb=true;if(kind==='refused')u.refusedService=true;const before=structuredClone(m.docs);expect((await act(clear(o))).status).toBe(409);expect(m.docs).toEqual(before);});
+it('deduplicates next-day reports against the existing same-unit physical issue',async()=>{const o=await report();m.source.data.date='2026-11-12';m.docs.house.state.operatingDate='2026-11-12';m.item={...m.item,id:'work-2'};m.requirement={...m.requirement,id:'REQ-2',sourceRef:'work-2'};const r=await act(command({date:'2026-11-12',workId:'work-2',operationId:'new-day'}));expect(r.status).toBe(200);expect(r.body.duplicate).toBe(true);expect(r.body.obstruction.id).toBe(o.id);expect(m.docs.house.state.guestCases).toHaveLength(1);});
 
+
+
+it('invalidates an existing current successor even when it is absent from the current turnover queue',async()=>{const o=await report();m.source.data.date='2026-11-12';m.docs.house.state.operatingDate='2026-11-12';m.item=null;m.docs['housekeeping-2026-11-12']={revision:1,state:{'turnover-2026-11-12-unit-1':{status:'VERIFIED',acceptance:{original:'checks'},evidence:['original']}}};expect((await act(clear(o))).status).toBe(200);expect(m.docs['housekeeping-2026-11-12'].state['turnover-2026-11-12-unit-1']).toMatchObject({status:'OPEN',evidence:['original']});expect(m.docs.house.state.guestCases[0].cleaningObstruction.history.at(-1).workBeforeClear.currentCycle.metadata.acceptance).toEqual({original:'checks'});});
+
+it.each(['IN_PROGRESS','SUBMITTED','VERIFIED','REJECTED'] as const)('projects cached %s work from before clearance to OPEN without discarding its evidence',async status=>{const o=await report();await act(clear(o));const views=cleaningObstructionViews(m.docs.house.state.guestCases),work={'work-1':{status,evidence:[{id:'retained'}],updatedAt:'2026-11-11T15:00:00Z',verifier:'Previous',acceptance:{prior:true}}} as any;const before=structuredClone(work);const next=workAfterCleaningClearance([m.item],work,views);expect(next['work-1']).toMatchObject({status:'OPEN',evidence:work['work-1'].evidence});expect(next['work-1'].acceptance).toBeUndefined();expect(work).toEqual(before);});
+it('preserves genuinely newer work after clearance and never modifies another unit',async()=>{const o=await report();await act(clear(o));const views=cleaningObstructionViews(m.docs.house.state.guestCases);const work={'work-1':{status:'VERIFIED',evidence:[],updatedAt:new Date(Date.parse(views[0].clearedAt!)+1000).toISOString()}} as any;expect(workAfterCleaningClearance([m.item],work,views)).toEqual(work);expect(workAfterCleaningClearance([{...m.item,roomID:'other'}],work,views)).toEqual(work);});
+
+it('compares the canonical attributed prepare receipt rather than rejecting valid server attribution as a conflict',async()=>{m.attribute=true;const o=await report();const r=await act(clear(o));expect(r.status).toBe(200);expect(m.docs.house.state.guestCases[0]).toMatchObject({status:'RESOLVED',humanAttribution:{updated:{actorName:'Synthetic Cleaner'}}});});
+
+it('accepts semantically identical canonical key-reordered readback while preserving exact case version/history checks',async()=>{m.reorder=true;m.attribute=true;const o=await report();expect((await act(clear(o))).status).toBe(200);expect(m.docs.house.state.guestCases[0].status).toBe('RESOLVED');});
