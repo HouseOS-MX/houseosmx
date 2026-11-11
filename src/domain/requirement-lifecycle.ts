@@ -25,6 +25,7 @@ export interface RequirementLifecycleControl extends HumanAttributed{
   dependencyIds:string[];
   attribution?:RequirementAttribution;
   cancellation?:{reason:string;evidence:string;cancelledAt:string;cancelledBy:string};
+  commissioningHistory?:import('./commissioning-capacity-history').CapacityCommissioningHistory;
   reopenedAt?:string;
   reopenedBy?:string;
   updatedAt:string;

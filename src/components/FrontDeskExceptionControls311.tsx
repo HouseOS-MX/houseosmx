@@ -8,6 +8,7 @@ import FrontDeskReturningGuests from "@/components/FrontDeskReturningGuests";
 import FrontDeskNoShowResolution from "@/components/FrontDeskNoShowResolution";
 import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import {activeBedDiscrepancies,openBedBlockUnitIds} from "@/domain/front-desk-controls";
+import {commissioningRoomMoveHistory} from '@/domain/commissioning-room-move';
 import type {LateCheckoutControlRecord} from "@/domain/late-checkout";
 import type {GuestCase} from "@/domain/types";
 import {routineLateCheckout} from "@/domain/late-checkout-workflow";
@@ -160,7 +161,7 @@ export default function FrontDeskExceptionControls311({mode="embedded"}:{mode?:F
    rows.push({kind:"departure",key:`departure-${stay.reservationID}`,priority:stateLabel==="OVERDUE"?0:1,state:stateLabel,stay,record});
   }
   for(const item of guestCases){
-   if(item.status==="RESOLVED")continue;
+   if(item.status==="RESOLVED"||commissioningRoomMoveHistory(item))continue;
    if(item.category==="Late checkout"&&item.reservationID&&liveDepartureIds.has(item.reservationID))continue;
    const blocking=(item.blockedUnitIds?.length??0)>0;
    const stateLabel:QueueState=blocking?"BLOCKING OPERATION":item.followUpStatus==="DUE"?"FOLLOW-UP DUE":"WAITING";

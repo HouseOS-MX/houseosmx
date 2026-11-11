@@ -6,8 +6,8 @@ export type PhysicalUnitLike={
 };
 
 export function physicalOccupancyState(unit:PhysicalUnitLike){return unit.occupancyState??(unit.roomOccupied?"OCCUPIED":"VACANT");}
-export function physicalUnitAxes(unit:PhysicalUnitLike,blocked=unit.roomBlocked){
+export function physicalUnitAxes(unit:PhysicalUnitLike,blocked=unit.roomBlocked,unconfirmed=false){
  const occupancy=physicalOccupancyState(unit);
- const readiness=(unit.roomCondition||"UNKNOWN").toUpperCase();
+ const readiness=unconfirmed?'UNCONFIRMED · commissioning history is not verification':(unit.roomCondition||"UNKNOWN").toUpperCase();
  return`Guest ${occupancy} · Readiness ${readiness} · Inventory ${blocked?"BLOCKED":"AVAILABLE"}`;
 }
