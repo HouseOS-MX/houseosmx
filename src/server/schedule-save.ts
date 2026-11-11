@@ -10,6 +10,7 @@ import {sharedToolsDenial} from './shared-tools-authorization';
 import {appendAuditLedger} from './audit-ledger';
 import {developmentScheduleAmendments} from './schedule-development-amendments';
 import {operatingScheduleCutover} from '@/config/operations/schedule-responsibilities';
+import {monday} from '@/domain/schedule-roster';
 const fail=(status:number,error:string)=>Response.json({ok:false,error},{status,headers:{'cache-control':'no-store'}});
 const record=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null;
 function preserveSchedule(before:unknown,submitted:unknown,attributed:unknown){
@@ -62,15 +63,17 @@ export async function saveSchedule(input:unknown){
    if(Object.keys(row).some(k=>!['id','date','function','position','person','personId','start','end','endDate','location','activityId','notes','status','templateWeekId','templateSlotId','templateSeat','humanAttribution'].includes(k)))return fail(400,'Invalid Schedule assignment fields.');
    if(row.activityId&&!templateEqual(row,prior)){const event=state.calendarEvents.find(e=>e.id===row.activityId&&e.type==='ACTIVITY'&&e.status!=='ARCHIVED'&&!e.briefArchive&&e.date===row.date);if(!event||row.function!=='Activities'||row.position!==event.title||!prior&&(row.start!==event.start||row.end!==event.end))return fail(400,'Activity assignment requires the exact dated canonical Calendar context and times.');}
   }
-  // After record conflict/scope checks, only an actual past-date amendment needs mode authority.
-  const needsHistoricalException=historicalDailyHours.length>0||changedRows.some(row=>[row,state.scheduleAssignments.find(prior=>prior.id===row.id)].some(value=>value&&past(value.date)));
+  // After record conflict/scope checks, past planned amendments and a new
+  // current-week Management position require canonical DEVELOPMENT authority.
+  const currentManagementAdditions=(next.scheduleResponsibilityDefinitions??[]).filter(row=>row.slot?.department==='Management'&&!row.oneDay&&row.active&&row.effectiveFrom===monday()&&!(state.scheduleResponsibilityDefinitions??[]).some(prior=>prior.responsibilityId===row.responsibilityId));
+  const needsHistoricalException=currentManagementAdditions.length>0||historicalDailyHours.length>0||changedRows.some(row=>[row,state.scheduleAssignments.find(prior=>prior.id===row.id)].some(value=>value&&past(value.date)));
   const developmentAmendments=body.mode==='EDIT'&&needsHistoricalException&&await developmentScheduleAmendments();
   if(needsHistoricalException&&!developmentAmendments)return fail(403,'Historical assignments and daily hours are protected. Nothing was saved.');
   const denial=sharedToolsDenial(state,next,profile,user,schedulePropertyId,body.mode==='CLEAR'?body.week as string:undefined,developmentAmendments);if(denial)return fail(403,denial);
   if(templateEqual(state,next))return Response.json({ok:true,revision:doc!.revision},{headers:{'cache-control':'no-store'}});
   const saved=await saveSharedDocument('tools',next,doc!.revision,user.displayName,preserveSchedule);if(!saved.ok)continue;
   const historicalAssignments=changedRows.filter(row=>row.date<propertyToday()||state.scheduleAssignments.some(prior=>prior.id===row.id&&prior.date<propertyToday())).map(row=>({before:state.scheduleAssignments.find(prior=>prior.id===row.id)??null,after:saved.document.state&&(saved.document.state as ToolsState).scheduleAssignments.find(value=>value.id===row.id)}));
-  let auditWarning:string|undefined;try{await appendAuditLedger({actor:user.displayName,action:'UPDATE_SCHEDULE',scope:'tools',target:typeof body.week==='string'?body.week:'assignments',changedKeys:scheduleWriteKeys.filter(key=>!templateEqual(state[key],next[key])),source:'HOUSE_OS',beforeRevision:doc!.revision,afterRevision:saved.document.revision,...(historicalAssignments.length||historicalDailyHours.length?{details:{meaning:'PLANNED_STAFFING_ONLY',historicalAssignments,historicalDailyHours}}:{})});}catch{auditWarning='Schedule saved; audit history is temporarily unavailable.';}
+  let auditWarning:string|undefined;try{await appendAuditLedger({actor:user.displayName,action:'UPDATE_SCHEDULE',scope:'tools',target:typeof body.week==='string'?body.week:'assignments',changedKeys:scheduleWriteKeys.filter(key=>!templateEqual(state[key],next[key])),source:'HOUSE_OS',beforeRevision:doc!.revision,afterRevision:saved.document.revision,...(historicalAssignments.length||historicalDailyHours.length||currentManagementAdditions.length?{details:{meaning:'PLANNED_STAFFING_ONLY',historicalAssignments,historicalDailyHours,...(currentManagementAdditions.length?{plannedResponsibilityAdditions:currentManagementAdditions.map(after=>({before:null,after}))}:{})}}:{})});}catch{auditWarning='Schedule saved; audit history is temporarily unavailable.';}
   return Response.json({ok:true,revision:saved.document.revision,auditWarning},{headers:{'cache-control':'no-store'}});
  }
  return fail(409,'Schedule changed while saving. Refresh and retry explicitly; nothing was overwritten.');

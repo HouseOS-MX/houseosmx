@@ -4,7 +4,7 @@ import {schedulePropertyId, templateEqual} from "@/domain/schedule-templates";
 import type {ToolsState} from "@/domain/tools";
 
 /** Reconstruct one configuration Save; it cannot grant assignment or unrelated document authority. */
-export function scheduleResponsibilityDenial(old: Record<string,unknown>, next: Record<string,unknown>, profile: AccessProfile, propertyId = schedulePropertyId): string | null {
+export function scheduleResponsibilityDenial(old: Record<string,unknown>, next: Record<string,unknown>, profile: AccessProfile, propertyId = schedulePropertyId, developmentAmendments = false): string | null {
   if (templateEqual(old.scheduleResponsibilityDefinitions, next.scheduleResponsibilityDefinitions)) return null;
   try {
     const before = old as unknown as ToolsState, after = next as unknown as ToolsState;
@@ -20,7 +20,8 @@ export function scheduleResponsibilityDenial(old: Record<string,unknown>, next: 
       department: definition.slot.department, name: definition.slot.name, start: definition.slot.start, end: definition.slot.end,
       headcount: definition.slot.headcount,
       dailyHours: definition.slot.dailyHours,
-      weekdays: definition.slot.weekdays, effectiveFrom: definition.effectiveFrom, oneDay: definition.oneDay, active: definition.active}, () => definition.responsibilityId);
+      weekdayHours: definition.slot.weekdayHours,
+      weekdays: definition.slot.weekdays, effectiveFrom: definition.effectiveFrom, oneDay: definition.oneDay, active: definition.active}, () => definition.responsibilityId, developmentAmendments);
     if (!templateEqual(expected.scheduleResponsibilityDefinitions, submitted) || !templateEqual(expected.scheduleTemplateWeeks, after.scheduleTemplateWeeks)) return "Responsibility Save must match the canonical definition and preserve scheduled weeks.";
     for (const key of new Set([...Object.keys(old), ...Object.keys(next)])) {
       if (!["scheduleResponsibilityDefinitions", "scheduleTemplateWeeks"].includes(key) && !templateEqual(old[key], next[key])) return "Responsibility setup cannot change assignments, publication or unrelated data.";
