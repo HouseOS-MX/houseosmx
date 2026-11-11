@@ -127,7 +127,8 @@
       "ui/oversight-dark-tiles": false,
       "ui/house-responsible-compact-spacing": false,
       "fix/c-birthday-cake-alignment-02": false,
-      "ui/operations-oversight-person": false
+      "ui/operations-oversight-person": false,
+      "feat/b-commissioning-reset-01": false
     }
   },
   "crons": [

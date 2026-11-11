@@ -3,6 +3,7 @@ import {getCurrentRequirementPopulation} from '@/server/current-requirement-dema
 import {currentConduct} from "@/domain/guest-case-lifecycle";
 import {requirementJson} from "@/server/requirement-json";
 import {measureActionPhase} from "@/server/action-timing";
+import {COMMISSIONING_SCOPE,commissioningCutoff,obsoleteCommissioningCandidate} from '@/domain/commissioning-reset';
 import {assessRequirementDeadline,sourceCreationTimestamp,requirementReadiness,RequirementCreationTimeError,type RequirementCreationIssue} from "@/domain/requirement-readiness";
 import {legacySourceInstant,requirementTimestamp,requirementDeadline} from "@/domain/requirement-timestamp";
 import {classifyLegacyVerificationDebt} from '@/domain/legacy-verification-debt';
@@ -201,6 +202,10 @@ let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMov
   // Request-local read batch only: unchanged rows require no point read. Changed or missing rows
   // retain the original fresh-read/write path; never write from a stale batch snapshot.
   const knownRows=await listAllRequirements({propertyId:PROPERTY_ID}),known=new Map(knownRows.map(row=>[row.key,row]));
+ // A valid reset cutoff cannot be ahead of the House day. Only a missing,
+ // older daily candidate needs this saved read; normal current work gains no read.
+ const needsCutoff=candidates.some(row=>obsoleteCommissioningCandidate(row,runtime?.operatingDate||null)&&!known.has(row.key));
+ const cutoff=needsCutoff?commissioningCutoff((await getSharedDocument(COMMISSIONING_SCOPE))?.state):null;
  // Refresh source and lifecycle controls before retiring legacy routine work.
  // Keep every historical row/task/evidence; no display-only count filtering.
  const routineRows=knownRows.filter(row=>activeRequirement(row)&&row.policy.standardId==="std-frontdesk-late-checkout");
@@ -213,7 +218,7 @@ let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMov
    if(retired){const saved=await syncRequirement(retired,row,{propertyId:PROPERTY_ID,caseRecord,tasks:fresh?.tasks||[],control:controls[row.id]});known.set(saved.key,saved);}
   }
  }
-  const synced:Requirement[]=[];for(const raw of candidates){if(housekeepingGovernanceMigrationPending(raw,knownRows))continue;const assigned=assignFromPublishedRoster(raw,tools,runtime?.operatingDate);const saved=await syncRequirement(assigned,known.get(assigned.key));synced.push(saved);known.set(saved.key,saved);}
+  const synced:Requirement[]=[];for(const raw of candidates){if(obsoleteCommissioningCandidate(raw,cutoff)&&!known.has(raw.key))continue;if(housekeepingGovernanceMigrationPending(raw,knownRows))continue;const assigned=assignFromPublishedRoster(raw,tools,runtime?.operatingDate);const saved=await syncRequirement(assigned,known.get(assigned.key));synced.push(saved);known.set(saved.key,saved);}
   if(moveContext)await supersedeRoomMoveRequirements(moveContext.date,moveContext.moves,moveContext.items);
   if(cloudbedsQueue)await autoReconcileCloudbedsRequirementLifecycle(cloudbedsQueue,runtime?.operatingDate||null);
   // Existing canonical chronology is preserved; only an unresolved marker is attached.
