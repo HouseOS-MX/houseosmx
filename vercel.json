@@ -136,7 +136,8 @@
       "fix/d-people-code-suggestion-01": false,
       "feat/b-commissioning-reset-01": false,
       "feat/b-capacity-commissioning-history-01": false,
-      "fix/c-tanya-development-schedule-01": false
+      "fix/c-tanya-development-schedule-01": false,
+      "ui/housekeeping-photos-verification-layout": false
     }
   },
   "crons": [

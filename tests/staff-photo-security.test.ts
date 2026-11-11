@@ -1,5 +1,5 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
-import type {AccessProfile,Permission} from '@/config/access/permissions';
+import {rolePermissions,type AccessProfile,type Permission} from '@/config/access/permissions';
 import type {ToolsState,RosterPerson} from '@/domain/tools';
 const s=vi.hoisted(()=>({user:{id:'owner-one',active:true,userCode:'97',displayName:'Synthetic Owner',role:'Owner',createdAt:''} as Record<string,unknown>|null,profile:null as AccessProfile|null,state:{} as ToolsState,revision:1,saves:0,failSave:false,uploadFail:false,deleteFail:false,concurrent:false,revoke:false,readRevoke:false,objects:new Set<string>(),events:[] as string[],upload:vi.fn(),remove:vi.fn()}));
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'isolated-session'})})}));
@@ -134,4 +134,8 @@ describe('explicit standing responsibility Person linking',()=>{
  it('supports correction and clearing while retaining last confirmed label',async()=>{await select({});await select({personId:'person-two'});await select({personId:null});const row=(await (await links(new Request('http://isolated.invalid/links'))).json()).responsibilities[1];expect(row).toMatchObject({label:'Same Name',personId:null,hasPhoto:false});expect(s.state.standingResponsibilityLinks).toHaveLength(1);});
  it('fails closed to initials after a linked Person is unavailable',async()=>{await select({});s.state.people[0].active=false;const row=(await (await links(new Request('http://isolated.invalid/links'))).json()).responsibilities[1];expect(row).toMatchObject({personId:null,hasPhoto:false,unavailable:true});});
  it('does not accept another property or invented responsibility',async()=>{expect((await select({propertyId:'other'})).status).toBe(400);expect((await select({key:'invented'})).status).toBe(400);expect(s.saves).toBe(0);});
+});
+
+describe('Housekeeping roster existing role photo access',()=>{
+ it.each(['Cleaning','Reception'] as const)('allows %s readback only for the exact published canonical Cleaning person',async role=>{allow(rolePermissions[role]);s.user={...s.user!,id:'independent-'+role,role};s.state.people[0]={...person('person-one'),primaryFunction:'Cleaning',functions:['Cleaning'],photo:photoReference(version)};s.state.scheduleAssignments=[{id:'cleaning-shift',personId:'person-one',person:'Same Name',function:'Cleaning',position:'Housekeeping 1',date:new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),start:'08:00',end:'16:00',status:'PUBLISHED',location:'Apapacho'}];expect((await read('COVERAGE','&context=cleaning-shift')).status).toBe(200);expect((await read('COVERAGE','&context=cleaning-shift','person-two')).status).toBe(403);s.state.scheduleAssignments[0].status='DRAFT';expect((await read('COVERAGE','&context=cleaning-shift')).status).toBe(403);expect(s.saves).toBe(0);expect(s.upload).not.toHaveBeenCalled();});
 });
