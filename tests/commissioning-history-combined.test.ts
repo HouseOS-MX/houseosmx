@@ -35,6 +35,11 @@ it('preserves canonical disposition metadata through unchanged legacy saves and 
  const missing=structuredClone(canonical);missing.guestCases.shift();await expect(document(db,'house',missing,4)).rejects.toThrow(/must be retained/);
  expect((await read('house')).operatorNote).toBe('Legitimate unrelated synthetic edit');
 });
+it('denies a malformed receipt identity without changing original cases or recording a receipt',async()=>{
+ const original=await read('house'),forged=structuredClone(original),fingerprint=(await db.query<any>('select md5($1::jsonb::text) value',[JSON.stringify(original.guestCases[0])])).rows[0].value;
+ forged.guestCases[0].commissioningDisposition={requestId:'not-a-uuid',propertyId:PROPERTY,originalCaseFingerprint:fingerprint};
+ await expect(document(db,'house',forged,2)).rejects.toThrow(/atomic Owner receipt/);expect(await read('house')).toEqual(original);expect((await rows('houseos_operational_events')).some((e:any)=>e.event_type==='COMMISSIONING_HISTORY')).toBe(false);
+});
 it.each(['source','case','work','human-event','expired'])('rejects %s changes after preview without partially retiring either class',async change=>{
  const p=await preview(),beforeLifecycle=await read('requirement-lifecycle-v1');
  if(change==='source')await db.exec("update houseos_shared_documents set revision=revision+1 where scope like 'canonical:%:pms-today'");

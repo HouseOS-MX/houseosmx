@@ -1,21 +1,22 @@
 -- PROPOSAL ONLY. Execute this reviewed combined installation once, not its fragments.
--- C SELECT SHA256 96dbe3d93a608b03b04fba1294beba51cfe184c66ca88293956ed8ec2d4fcdcc; no canonical data rewrite.
+-- C SELECT SHA256 b64b3c498b1ca6f11a13cf5f377ad888400bbb8773a89f94fbc5547d4bb3fe9b; no canonical data rewrite.
 begin;
 do $$begin if to_regprocedure('public.houseos_commissioning_owner(uuid,text)') is null then raise exception 'Existing Owner commissioning contract is required';end if;if to_regprocedure('public.houseos_commissioning_room_move_snapshot(text)') is not null or to_regprocedure('public.houseos_commissioning_capacity_snapshot(text)') is not null or to_regprocedure('public.houseos_record_commissioning_history(uuid,text,uuid,text,text)') is not null then raise exception 'Commissioning contract already exists; inspect committed state before retrying';end if;end$$;
 -- SOURCE FRAGMENT ONLY. Install the combined commissioning_history.sql proposal once.
 -- No independently exposed capacity action. Canonical records remain retained.
-
 create function public.houseos_commissioning_capacity_snapshot(p_property text)
 returns jsonb language sql stable security definer set search_path=pg_catalog,public as $$
-with h as materialized(select revision,state_json from public.houseos_shared_documents where scope='house'),
+with house_raw as materialized(select revision,state_json from public.houseos_shared_documents where scope='house'),
+h as materialized(select revision,jsonb_build_object('operatingDate',state_json->'operatingDate') as state_json from house_raw),
+house_work as materialized(select state_json->'tasks' as tasks,state_json->'developmentTaskArchive' as archive from house_raw),
 l as materialized(select revision,state_json from public.houseos_shared_documents where scope='capacity-control-ledger-v1'),
 lc as materialized(select revision,state_json from public.houseos_shared_documents where scope='requirement-lifecycle-v1'),
 m as(select revision from public.houseos_shared_documents where scope='operating-mode'),
 records as materialized(select c from l,jsonb_array_elements(case when jsonb_typeof(state_json->'records')='array' then state_json->'records' else '[]'::jsonb end) c),
 b as materialized(select r.* from public.houseos_requirements r where r.property_id=p_property and r.source='CLOUDBEDS' and r.policy_json->>'standardId'='std-capacity-exception' and r.status not in('VERIFIED','CANCELLED','SUPERSEDED') order by r.id limit 501),
 incoming as materialized(select distinct lower(ref) as ref from public.houseos_requirements r,jsonb_array_elements_text(case when jsonb_typeof(r.related_requirement_ids)='array' then r.related_requirement_ids else '[]'::jsonb end) refs(ref) where r.property_id=p_property and r.related_requirement_ids<>'[]'::jsonb),
-tasks as materialized(select distinct coalesce(t->>'requirementId',case when t->>'source'='REQUIREMENT' then t->>'sourceRef' end,substring(t->>'id' from '^requirement:([0-9a-f-]{36}):')) as id from h,jsonb_array_elements(coalesce(state_json->'tasks','[]'::jsonb)) t
- union select distinct coalesce(t->>'requirementId',case when t->>'source'='REQUIREMENT' then t->>'sourceRef' end,substring(t->>'id' from '^requirement:([0-9a-f-]{36}):')) from h,jsonb_array_elements(coalesce(state_json->'developmentTaskArchive','[]'::jsonb)) d,jsonb_array_elements(coalesce(d->'tasks','[]'::jsonb)) t),
+tasks as materialized(select distinct coalesce(t->>'requirementId',case when t->>'source'='REQUIREMENT' then t->>'sourceRef' end,substring(t->>'id' from '^requirement:([0-9a-f-]{36}):')) as id from house_work,jsonb_array_elements(coalesce(tasks,'[]'::jsonb)) t
+ union select distinct coalesce(t->>'requirementId',case when t->>'source'='REQUIREMENT' then t->>'sourceRef' end,substring(t->>'id' from '^requirement:([0-9a-f-]{36}):')) from house_work,jsonb_array_elements(coalesce(archive,'[]'::jsonb)) d,jsonb_array_elements(coalesce(d->'tasks','[]'::jsonb)) t),
 audit as materialized(select e.requirement_id,bool_or(e.event_type='REQUIREMENT_CREATED' and e.actor='SYSTEM · Capacity control') as created,
  bool_or(e.actor not like 'SYSTEM%' or e.person_id is not null or coalesce(e.payload_json->'humanAttribution','{}'::jsonb)<>'{}'::jsonb or e.payload_json->>'actorUserId' is not null or e.event_type not in('REQUIREMENT_CREATED','REQUIREMENT_UPDATED','REQUIREMENT_ASSIGNED','REQUIREMENT_STATUS_CHANGED') or e.payload_json->>'status' in('IN_PROGRESS','WAITING_EVIDENCE','WAITING_VERIFICATION','VERIFIED','REJECTED') or e.payload_json->>'previousStatus' in('IN_PROGRESS','WAITING_EVIDENCE','WAITING_VERIFICATION','VERIFIED','REJECTED')) as protected
  from public.houseos_operational_events e join b on b.id=e.requirement_id where e.property_id=p_property group by e.requirement_id),
@@ -52,7 +53,8 @@ select jsonb_build_object('schemaVersion',1,'cutoffDay',(select state_json->>'op
  'complete',p_property='8335835769864192' and candidates<=500 and (select state_json->>'version'='1' and jsonb_typeof(state_json->'records')='array' and jsonb_array_length(state_json->'records')<=500 from l)
  and (select count(*)=count(distinct c->>'requirementSourceRef') and count(*)=count(c->>'id') and count(*)=count(distinct c->>'id') from records)
  and (not exists(select 1 from lc) or (select jsonb_typeof(state_json->'controls')='object' from lc))
- and (select jsonb_typeof(state_json->'tasks')='array' and jsonb_typeof(state_json->'developmentTaskArchive')='array' and jsonb_array_length(state_json->'developmentTaskArchive')<=120 and coalesce(pg_input_is_valid(state_json->>'operatingDate','date'),false) and state_json->>'operatingDate'<=to_char(timezone('America/Mexico_City',statement_timestamp())-interval '7 hours','YYYY-MM-DD') from h)
+ and (select jsonb_typeof(tasks)='array' and jsonb_typeof(archive)='array' and jsonb_array_length(archive)<=120 from house_work)
+ and (select coalesce(pg_input_is_valid(state_json->>'operatingDate','date'),false) and state_json->>'operatingDate'<=to_char(timezone('America/Mexico_City',statement_timestamp())-interval '7 hours','YYYY-MM-DD') from h)
  and not exists(select 1 from public.houseos_requirements where property_id=p_property and jsonb_typeof(related_requirement_ids) is distinct from 'array')
  and not exists(select 1 from incoming where ref!~*'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')) from summary;
 $$;
@@ -77,11 +79,9 @@ end;$$;
 create trigger houseos_capacity_commissioning_history_guard before update or delete on public.houseos_shared_documents for each row execute function public.houseos_guard_capacity_commissioning_history();
 
 revoke all on function public.houseos_commissioning_capacity_snapshot(text),public.houseos_guard_capacity_commissioning_history() from public,anon,authenticated,service_role;
-
 -- Read-only fragment for the existing Owner/DEVELOPMENT commissioning action.
 -- The combined action owns locks, write/audit atomicity and receipt/retry.
 -- This classifier NEVER changes cases, Requirements, occupancy or readiness.
-
 create or replace function public.houseos_commissioning_room_move_snapshot(p_property text)
 returns jsonb language sql stable security definer set search_path=pg_catalog,public as $$
 with house_raw as materialized(select revision,state_json from public.houseos_shared_documents where scope='house'),
@@ -142,7 +142,8 @@ tasks as materialized(select t->>'id' as task_id,t->>'requirementId' as requirem
  substring(t->>'id' from '^requirement:([0-9a-f-]{36}):') as tagged_id,
  coalesce(t->>'status'='OPEN' and coalesce(t->'evidence','[]'::jsonb)='[]'::jsonb and coalesce(t->'performedByUserIds','[]'::jsonb)='[]'::jsonb
   and coalesce(t->'humanAttribution','{}'::jsonb)='{}'::jsonb and t->>'assignedPersonId' is null and t->>'submittedByUserId' is null
-  and t->>'verifiedByUserId' is null and t->>'verifier' is null and t->>'rejectionReason' is null,false) as untouched from raw_tasks),
+  and t->>'verifiedByUserId' is null and t->>'verifier' is null and t->>'rejectionReason' is null
+  and t->>'verifiedAt' is null and coalesce(t->'recoveryVerification','null'::jsonb)='null'::jsonb,false) as untouched from raw_tasks),
 task_links as materialized(select t.*,r.id,r.guest_case_id,r.source_ref,r.policy_json from tasks t
  cross join lateral(values(t.requirement_id),(case when t.task_source='REQUIREMENT' then t.task_source_ref end),(t.tagged_id)) refs(ref)
  join linked r on r.id::text=refs.ref),
@@ -213,7 +214,6 @@ select jsonb_build_object('schemaVersion',1,'available',coalesce((select safe fr
 $$;
 revoke all on function public.houseos_commissioning_room_move_snapshot(text) from public,anon,authenticated;
 grant execute on function public.houseos_commissioning_room_move_snapshot(text) to service_role;
-
 -- PROPOSAL ONLY. Combined Owner/DEVELOPMENT commissioning history contract.
 -- Apply the reviewed private capacity and C room-move snapshot definitions in
 -- the SAME approved transaction before this contract. No daily deletion replay.
@@ -361,7 +361,8 @@ begin
   elsif metadata is not null then
    if prior is null or g-'commissioningDisposition' is distinct from prior or metadata->>'originalCaseFingerprint' is distinct from md5(prior::text)
     or not exists(select 1 from public.houseos_operational_events e,jsonb_array_elements(e.payload_json->'caseDispositions')d
-      where e.id::text=metadata->>'requestId' and e.property_id=metadata->>'propertyId' and e.event_type='COMMISSIONING_HISTORY'
+      where e.id=case when pg_input_is_valid(metadata->>'requestId','uuid') then (metadata->>'requestId')::uuid end
+       and e.property_id=metadata->>'propertyId' and e.event_type='COMMISSIONING_HISTORY'
        and e.xmin::text=mod(pg_current_xact_id()::text::numeric,4294967296)::text
        and d->>'caseId'=g->>'id' and d->'disposition'=metadata) then
     raise exception 'Commissioning disposition requires its exact atomic Owner receipt' using errcode='42501';
@@ -376,5 +377,4 @@ create trigger houseos_case_commissioning_history_guard before insert or update 
 revoke all on function public.houseos_commissioning_history_snapshot(text),public.houseos_guard_case_commissioning_history(),public.houseos_commissioning_capacity_snapshot(text),public.houseos_guard_capacity_commissioning_history() from public,anon,authenticated,service_role;
 revoke all on function public.houseos_preview_commissioning_history(uuid,text,uuid),public.houseos_record_commissioning_history(uuid,text,uuid,text,text) from public,anon,authenticated;
 grant execute on function public.houseos_preview_commissioning_history(uuid,text,uuid),public.houseos_record_commissioning_history(uuid,text,uuid,text,text) to service_role;
-
 commit;

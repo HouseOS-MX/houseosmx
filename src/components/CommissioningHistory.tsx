@@ -1,5 +1,5 @@
-import {isCommissioningHistoryReceipt} from '@/domain/commissioning-history';
 'use client';
+import {isCommissioningHistoryReceipt} from '@/domain/commissioning-history';
 import {useEffect,useRef,useState} from 'react';
 import {useAccessSession} from './AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';

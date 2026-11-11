@@ -145,7 +145,8 @@ begin
   elsif metadata is not null then
    if prior is null or g-'commissioningDisposition' is distinct from prior or metadata->>'originalCaseFingerprint' is distinct from md5(prior::text)
     or not exists(select 1 from public.houseos_operational_events e,jsonb_array_elements(e.payload_json->'caseDispositions')d
-      where e.id::text=metadata->>'requestId' and e.property_id=metadata->>'propertyId' and e.event_type='COMMISSIONING_HISTORY'
+      where e.id=case when pg_input_is_valid(metadata->>'requestId','uuid') then (metadata->>'requestId')::uuid end
+       and e.property_id=metadata->>'propertyId' and e.event_type='COMMISSIONING_HISTORY'
        and e.xmin::text=mod(pg_current_xact_id()::text::numeric,4294967296)::text
        and d->>'caseId'=g->>'id' and d->'disposition'=metadata) then
     raise exception 'Commissioning disposition requires its exact atomic Owner receipt' using errcode='42501';
