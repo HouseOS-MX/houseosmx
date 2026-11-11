@@ -97,3 +97,5 @@ it('preserves genuinely newer work after clearance and never modifies another un
 it('compares the canonical attributed prepare receipt rather than rejecting valid server attribution as a conflict',async()=>{m.attribute=true;const o=await report();const r=await act(clear(o));expect(r.status).toBe(200);expect(m.docs.house.state.guestCases[0]).toMatchObject({status:'RESOLVED',humanAttribution:{updated:{actorName:'Synthetic Cleaner'}}});});
 
 it('accepts semantically identical canonical key-reordered readback while preserving exact case version/history checks',async()=>{m.reorder=true;m.attribute=true;const o=await report();expect((await act(clear(o))).status).toBe(200);expect(m.docs.house.state.guestCases[0].status).toBe('RESOLVED');});
+
+it('distinguishes missing canonical cases from a confirmed empty obstruction source without exposing other House fields',()=>{expect(projectHouseState({tasks:[]},owner)).not.toHaveProperty('cleaningObstructions');expect(projectHouseState({tasks:[],guestCases:[]},owner)).toHaveProperty('cleaningObstructions',[]);});

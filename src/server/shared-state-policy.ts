@@ -62,7 +62,7 @@ export function isAllowedSharedScope(scope:string){
 }
 
 export function projectHouseState(value:unknown,profile:AccessProfile,actor?:{id:string;personId?:string|null}){
-  const obstructionProjection=canAny(profile,['HOUSEKEEPING_VIEW','FRONT_DESK_VIEW'])?{cleaningObstructions:cleaningObstructionViews((object(value).guestCases||[]) as import('@/domain/types').GuestCase[])}:{};
+  const obstructionProjection=Array.isArray(object(value).guestCases)&&canAny(profile,['HOUSEKEEPING_VIEW','FRONT_DESK_VIEW'])?{cleaningObstructions:cleaningObstructionViews((object(value).guestCases||[]) as import('@/domain/types').GuestCase[])}:{};
   if(profile.permissions==="ALL")return {...object(operationalHouseState(value)),...obstructionProjection};
   const source=object(value),projected:Record<string,unknown>={};
   for(const [key,permissions] of Object.entries(readPolicy))if(key!=="developmentTaskArchive"&&key in source&&canAny(profile,permissions))projected[key]=source[key];
