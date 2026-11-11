@@ -83,6 +83,8 @@ export function runtimeTaskRequirementCandidates(task:TaskInstance,tools:Partial
 }
 function exceptionCandidates(x:OperationalException){return[makeRequirement({source:"EXCEPTION",sourceRef:x.id,subjectType:x.kind==="ROOM"?"ROOM":"HOUSE",subjectId:x.sourceRef||x.id,observation:`${x.title} · ${x.detail}`,requiredOutcome:x.outcome,ownerFunction:x.owner,priority:priorityFromSeverity(x.severity),status:sourceStatus(x.status),deadline:x.deadline||undefined,roomId:x.kind==="ROOM"?x.sourceRef:undefined,createdAt:x.createdAt})];}
 export function guestCandidates(x:GuestCase,tools:Partial<ToolsState>){
+ // The linked turnover Requirement remains the sole work authority.
+ if(x.cleaningObstruction)return[];
  if(commissioningRoomMoveHistory(x))return[];
  const history=x.lifecycleHistory||[],epoch=history.reduce((last,h,i)=>["REOPEN_CASE","RECLASSIFY_CASE","CLASSIFY"].includes(h.action)?i+1:last,0),reopenedAt=epoch?history[epoch-1].at:undefined;
  const conduct=currentConduct(x);

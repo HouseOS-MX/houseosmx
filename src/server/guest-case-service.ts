@@ -62,6 +62,7 @@ export interface CreateGuestConductInput{
 }
 
 function validateCreate(input:CreateGuestCaseInput){
+ if(text(input.category)==='Cleaning obstruction')throw new Error('Use the canonical Cleaning work obstruction control.');
  if(text(input.guest).length<2)throw new Error("Guest name is required.");
  if(!text(input.reservationID))throw new Error("A Cloudbeds reservation ID is required for a guest case.");
  if(!text(input.category)||text(input.detail).length<3)throw new Error("Guest case category and observable detail are required.");
@@ -136,6 +137,7 @@ export async function actOnGuestConductCase(id:string,action:CaseTransition,user
  const tools=action.type==="RECLASSIFY_CASE"?(await getSharedDocument("tools"))?.state:null;
  const saved=await mutateHouse(user.displayName,current=>{
   const existing=current.guestCases.find(row=>row.id===id);if(!existing)throw new Error("Guest conduct incident not found.");
+  if(existing.cleaningObstruction)throw new Error('Use the Cleaning obstruction investigation control; generic case actions cannot release its physical block.');
   const next=applyCaseTransition(existing,action,mutation,{id:user.id,displayName:user.displayName},at);
   if(action.type==="RECLASSIFY_CASE"){
    const before=guestCandidates(existing,(tools||{}) as import("@/domain/tools").ToolsState).map(x=>x.key).sort();
@@ -160,6 +162,7 @@ export async function actOnGuestCase(id:string,action:GuestRecoveryAction,user:S
  const at=new Date().toISOString();
  const saved=await mutateHouse(user.displayName,current=>{
   const existing=current.guestCases.find(row=>row.id===id);if(!existing)throw new Error("Guest case not found.");
+  if(existing.cleaningObstruction)throw new Error('Use the Cleaning obstruction investigation control; generic case actions cannot release its physical block.');
   if(currentConduct(existing))throw new Error("Conduct evidence is protected. Use the explicit conduct lifecycle controls.");
   if(existing.category==="No-show")throw new Error("No-show cases use the governed Front Desk no-show resolution control, not the guest-recovery lifecycle.");
   const governed=existing.category==="Safety"||existing.category==="Guest behavior"||Boolean(existing.lifecycleHistory?.length);

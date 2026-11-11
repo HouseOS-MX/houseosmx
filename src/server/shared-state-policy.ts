@@ -3,6 +3,7 @@ import {isProgrammingScope} from "@/domain/frontdesk-programming";
 import {hasPermission,type AccessProfile,type Permission} from "@/config/access/permissions";
 
 import {projectPayments} from '@/domain/money-data-access';
+import {cleaningObstructionViews} from '@/domain/cleaning-obstruction';
 import {projectAssignedTasks} from '@/server/assigned-task-access';
 import type {PaymentRecord} from '@/domain/types';
 const readPolicy:Record<string,Permission[]>={
@@ -61,18 +62,19 @@ export function isAllowedSharedScope(scope:string){
 }
 
 export function projectHouseState(value:unknown,profile:AccessProfile,actor?:{id:string;personId?:string|null}){
-  if(profile.permissions==="ALL")return operationalHouseState(value);
+  const obstructionProjection=Array.isArray(object(value).guestCases)&&canAny(profile,['HOUSEKEEPING_VIEW','FRONT_DESK_VIEW'])?{cleaningObstructions:cleaningObstructionViews((object(value).guestCases||[]) as import('@/domain/types').GuestCase[])}:{};
+  if(profile.permissions==="ALL")return {...object(operationalHouseState(value)),...obstructionProjection};
   const source=object(value),projected:Record<string,unknown>={};
   for(const [key,permissions] of Object.entries(readPolicy))if(key!=="developmentTaskArchive"&&key in source&&canAny(profile,permissions))projected[key]=source[key];
   if(Array.isArray(projected.tasks))projected.tasks=projectAssignedTasks(projected.tasks,profile,actor?.personId);
   if(Array.isArray(projected.payments))projected.payments=projectPayments(projected.payments as PaymentRecord[],profile,actor?.id);
-  return projected;
+  return {...projected,...obstructionProjection};
 }
 
 /** Client snapshots must not resubmit display defaults for fields they cannot write.
  * Server authorization still validates every submitted field independently. */
 export function prepareHouseStateForWrite(value:unknown,profile:AccessProfile,previous?:unknown){
-  if(profile.permissions==="ALL"){const {payments:_,guestCases:__,paymentBudgets:___,developmentTaskArchive:____,...rest}=object(value);return rest;}
+  if(profile.permissions==="ALL"){const {payments:_,guestCases:__,paymentBudgets:___,developmentTaskArchive:____,cleaningObstructions:_____,...rest}=object(value);return rest;}
   const source=object(value),submitted:Record<string,unknown>={};
   for(const [key,permissions] of Object.entries(writePolicy))if(key in source&&canAny(profile,permissions)&&(previous===undefined||JSON.stringify(source[key])!==JSON.stringify(object(previous)[key])))submitted[key]=source[key];
   return submitted;
