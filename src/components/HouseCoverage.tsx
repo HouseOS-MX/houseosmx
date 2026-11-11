@@ -11,10 +11,10 @@ import {StaffIdentity} from './StaffIdentity';
 import {StandingResponsibilities} from './StandingResponsibilities';
 import styles from './HouseCoverageLayout.module.css';
 
-function Shift({row,date,photoSurface='COVERAGE'}:{row:CoverageShift;date:string;photoSurface?:'COVERAGE'|'SCHEDULE'}){
+function Shift({row,date,showStatus,photoSurface='COVERAGE'}:{row:CoverageShift;date:string;showStatus:boolean;photoSurface?:'COVERAGE'|'SCHEDULE'}){
  return <div className={styles.shift} data-coverage-shift={row.id}>
   <StaffIdentity personId={row.personId} name={row.person} surface={photoSurface} context={row.id}/>
-  <small>{row.support&&<strong>Apoyo · </strong>}{row.date&&row.date!==date?`${row.date} · `:''}{row.start&&row.end?`${row.start}–${row.end}`:'Hours not set'}{row.endDate&&row.endDate!==date?` · ends ${row.endDate}`:''}<br/>{coverageShiftStatus(row,date)}</small>
+  <small>{row.support&&<strong>Apoyo · </strong>}{row.date&&row.date!==date?`${row.date} · `:''}{row.start&&row.end?`${row.start}–${row.end}`:'Hours not set'}{row.endDate&&row.endDate!==date?` · ends ${row.endDate}`:''}{showStatus&&<><br/>{coverageShiftStatus(row,date)}</>}</small>
  </div>;
 }
 
@@ -34,7 +34,7 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
  const clock=coverageClock(),canOpenSchedule=canAccessProductionPath(profile,'/tools/schedule');
  const compact=(rows:CoverageShift[])=>{
   const visible=compactCoverageShifts(rows,operatingDate);
-  return <>{visible.map(row=><Shift key={row.id} row={row} date={operatingDate} photoSurface={photoSurface}/>)}{!rows.length?<small>No published assignment</small>:!visible.length?<small>Published shifts ended{canOpenSchedule?' · see Schedule':''}</small>:null}{canOpenSchedule&&visible.length<rows.length&&<small className={styles.more}>{rows.length-visible.length} other dated {rows.length-visible.length===1?'shift':'shifts'} in Schedule</small>}</>;
+  return <>{visible.map(row=><Shift key={row.id} row={row} date={operatingDate} showStatus={operatingDate===clock.date||!row.date} photoSurface={photoSurface}/>)}{!rows.length?<small>No published assignment</small>:!visible.length?<small>Published shifts ended{canOpenSchedule?' · see Schedule':''}</small>:null}{canOpenSchedule&&visible.length<rows.length&&<small className={styles.more}>{rows.length-visible.length} other dated {rows.length-visible.length===1?'shift':'shifts'} in Schedule</small>}</>;
  };
  const scopeNote=!full?<p className="policy">Full House coverage is unavailable with your current schedule access. {data.scope==='DEPARTMENT'?'Your department’s':'Your'} published roster only; no unassigned conclusion is drawn outside this scope.</p>:null;
  const compose=({oversight,house,night,feedback}:{oversight:ReactNode;house:ReactNode;night:ReactNode;feedback:ReactNode})=><div className={styles.sections} data-house-coverage-layout>
@@ -49,8 +49,8 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
    </div>
    <div className={styles.group} data-coverage-group="cleaning"><div className={styles.groupHeading}><h4>Cleaning coverage</h4><small>all defined positions</small></div>
    {!full?<p className="policy">Full Cleaning coverage is unavailable with this roster scope. Only authorized recorded shifts are shown.</p>:!positions.length?<p className="policy">Cleaning position definitions are unavailable. Recorded published shifts remain below; no empty position is invented.</p>:null}
-   {positions.length>0&&<div className={styles.cleaningGrid}>{positions.map(position=><div className={styles.cell} key={position.id} data-cleaning-position={position.id}><span>{position.name}</span>{cleaning.filter(r=>r.templateSlotId===position.id).map(row=><Shift key={row.id} row={row} date={operatingDate} photoSurface={photoSurface}/>)}{!cleaning.some(r=>r.templateSlotId===position.id)&&<small>No published shift for {operatingDate}</small>}</div>)}</div>}
-   {additional.length>0&&<div className={styles.additional}><span>Additional published Cleaning coverage</span><div>{additional.map(row=><Shift key={row.id} row={row} date={operatingDate} photoSurface={photoSurface}/>)}</div></div>}
+   {positions.length>0&&<div className={styles.cleaningGrid}>{positions.map(position=><div className={styles.cell} key={position.id} data-cleaning-position={position.id}><span>{position.name}</span>{cleaning.filter(r=>r.templateSlotId===position.id).map(row=><Shift key={row.id} row={row} date={operatingDate} showStatus={operatingDate===clock.date||!row.date} photoSurface={photoSurface}/>)}{!cleaning.some(r=>r.templateSlotId===position.id)&&<small>No published shift for {operatingDate}</small>}</div>)}</div>}
+   {additional.length>0&&<div className={styles.additional}><span>Additional published Cleaning coverage</span><div>{additional.map(row=><Shift key={row.id} row={row} date={operatingDate} showStatus={operatingDate===clock.date||!row.date} photoSurface={photoSurface}/>)}</div></div>}
    </div>{feedback}{children}
   </Card>
  </div>;
