@@ -1,5 +1,6 @@
 import {authorizeDataAccess} from '@/server/data-access';
 import {loadStaffOverview} from '@/server/staff-overview';
+import {readStaffCoverage} from '@/server/staff-overview-sources';
 import {STAFF_OVERVIEW_PROPERTY,staffOverviewAccess} from '@/domain/staff-overview';
 import {measureActionPhase,withOverviewReadTiming} from '@/server/action-timing';
 export const runtime='nodejs';export const dynamic='force-dynamic';
@@ -11,6 +12,14 @@ export async function GET(request:Request){
  const access=await measureActionPhase('overview_auth_initial',()=>authorizeDataAccess([permission]));if('response' in access){timing.finish(access.response.status);return access.response;}
  const requested=new URL(request.url).searchParams.get('propertyId');
  if((surface==='staff'&&!staffOverviewAccess(access.profile).page)||requested!==null&&requested!==STAFF_OVERVIEW_PROPERTY){timing.finish(403);return Response.json({ok:false,error:'Apapacho Staff Overview access required.'},{status:403,headers});}
+ // Front Desk reuses Staff's published operational roster without loading the full Overview.
+ if(surface==='staff'&&new URL(request.url).searchParams.get('section')==='coverage'){
+  try{const data=await readStaffCoverage(),fresh=await authorizeDataAccess([permission]);
+   if('response' in fresh){timing.finish(fresh.response.status);return fresh.response;}
+   if(identity(access)!==identity(fresh)){timing.finish(403);return Response.json({ok:false,error:'Authorization changed. Refresh your authenticated profile.'},{status:403,headers});}
+   timing.finish(200);return Response.json(data,{headers});
+  }catch{timing.finish(503);return Response.json({ok:false,error:'Published coverage unavailable. Retry after checking your session.'},{status:503,headers});}
+ }
  const progressive=request.headers.get('accept')==='application/x-ndjson';
  if(progressive){
   const encoder=new TextEncoder();let closed=false,resultStatus=200;

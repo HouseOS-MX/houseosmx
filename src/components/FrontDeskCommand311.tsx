@@ -8,7 +8,6 @@ import {bookedBirthdayRows} from '@/domain/booked-birthdays';
 import {TodayBirthdayProgramming} from './TodayBirthdayProgramming';
 import {LoadingCard,SourceFeedback} from './LoadingFeedback';
 import dynamic from 'next/dynamic';
-import {scheduleTouchesDate,scheduleActiveAt,scheduleHoursOnDate,scheduleTimeLabel} from "@/domain/schedule-roster";
 import {guestCaseEvidenceLabel} from "@/domain/no-show-presentation";
 
 import NoShowSourceContext from "@/components/NoShowSourceContext";
@@ -22,8 +21,7 @@ import {useFrontDeskBirthdaySource} from './FrontDeskBirthdaySource';
 import {FrontDeskDobCoverage} from './FrontDeskDobCoverage';
 import type {HouseConditionSnapshot} from './HouseConditionCard';
 import {FrontDeskGuestExperience} from './FrontDeskGuestExperience';
-import {HouseCoverage} from "@/components/HouseCoverage";
-import {FrontDeskPendingBalances} from "@/components/FrontDeskPendingBalances";
+import {FrontDeskOperationalCoverage} from "@/components/FrontDeskOperationalCoverage";
 import {useAccessSession} from "@/components/AccessGate";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
 import {overviewRoomMap} from '@/domain/overview-room-map';
@@ -53,8 +51,6 @@ type RoomMapStatus="READY"|"VACANT"|"OCCUPIED"|"DIRTY"|"TURNOVER_DUE"|"CLEANING"
 // Map geometry is below the core controls and must not enter their initial bundle.
 const FrontDeskWorldGuestMap=dynamic(()=>import('./FrontDeskWorldGuestMap').then(module=>module.FrontDeskWorldGuestMap),{ssr:false});
 
-const timeMinutes=(value:string)=>{const [hour,minute]=value.split(":").map(Number);return Number.isFinite(hour)&&Number.isFinite(minute)?hour*60+minute:0};
-const currentMexicoMinute=()=>{const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());return Number(parts.find(part=>part.type==="hour")?.value||0)*60+Number(parts.find(part=>part.type==="minute")?.value||0)};
 const money=(value:number|null,currency:string)=>value===null?"—":new Intl.NumberFormat("en-US",{style:"currency",currency,maximumFractionDigits:0}).format(value);
 const severityRank={critical:4,high:3,medium:2,low:1} as const;
 const exceptionSeverityRank:Record<OperationalException["severity"],number>={CRITICAL:4,HIGH:3,MEDIUM:2,LOW:1};
@@ -125,13 +121,6 @@ export default function FrontDeskCommand311(){
  useEffect(()=>{let active=true;fetch("/api/auth/access",{cache:"no-store"}).then(r=>r.json()).then(j=>{if(active&&j?.ok)setOperatorName(j.profile?.label||j.user?.name||j.user?.email||"Front Desk")}).catch(()=>{});return()=>{active=false}},[]);
  useEffect(()=>{const c=new AbortController();fetch("https://api.open-meteo.com/v1/forecast?latitude=19.4326&longitude=-99.1332&current=temperature_2m,weather_code&hourly=precipitation_probability,precipitation&daily=precipitation_probability_max,temperature_2m_max,temperature_2m_min&timezone=America%2FMexico_City&forecast_days=1",{signal:c.signal}).then(r=>{if(!r.ok)throw new Error("weather");return r.json()}).then(value=>{setWeather(value);setWeatherFailed(false)}).catch(()=>{if(!c.signal.aborted)setWeatherFailed(true)});return()=>c.abort()},[]);
 
- const nowMinute=currentMexicoMinute();
- const frontDeskAssignments=useMemo(()=>tools.scheduleAssignments.filter(a=>scheduleTouchesDate(a,state.operatingDate)&&a.status==="PUBLISHED"&&a.function==="Front Desk").sort((a,b)=>a.start.localeCompare(b.start)),[tools.scheduleAssignments,state.operatingDate]);
- const isActive=(a:(typeof frontDeskAssignments)[number])=>scheduleActiveAt(a,state.operatingDate,nowMinute);
- const activeAssignments=frontDeskAssignments.filter(isActive);
- const leadAssignments=frontDeskAssignments.filter(a=>/(lead|manager|supervisor|head)/i.test(a.position));
- const deskLead=leadAssignments.find(isActive)||activeAssignments[0]||leadAssignments[0]||frontDeskAssignments[0]||null;
- const nextAssignment=frontDeskAssignments.find(a=>timeMinutes(a.start)>nowMinute)||null;
  const frontDeskTasks=useMemo(()=>state.tasks.filter(t=>t.scheduledDate===state.operatingDate&&t.function==="Front Desk").sort((a,b)=>a.dueAt.localeCompare(b.dueAt)),[state.tasks,state.operatingDate]);
  const taskVerified=frontDeskTasks.filter(t=>t.status==="VERIFIED").length;
  const taskCompletion=frontDeskTasks.length?Math.round(taskVerified/frontDeskTasks.length*100):0;
@@ -197,9 +186,7 @@ export default function FrontDeskCommand311(){
 
    </FrontDeskGuestExperience>
 
-   <section className="card fd-coverage311"><div className="cardhead"><h3>Front Desk coverage</h3><div className={todayStyles.coverageMeta}><span>{frontDeskAssignments.length?`${frontDeskAssignments.length} published assignment${frontDeskAssignments.length===1?"":"s"} today`:"NO PUBLISHED FRONT DESK COVERAGE"}</span><FrontDeskPendingBalances operatingDate={state.operatingDate}/></div></div><div className="fd-coverage-grid311"><div className="fd-coverage-cell311 lead"><span>Responsible for Front Desk</span><b>{deskLead?deskLead.person:"Not assigned"}</b><small>{deskLead?`${deskLead.position} · ${deskLead.start}–${deskLead.end}${isActive(deskLead)?" · on shift now":""}`:"No published Front Desk assignment for today"}</small></div><div className="fd-coverage-cell311"><span>Team on shift now</span><b>{activeAssignments.length?activeAssignments.map(row=>row.person).join(" · "):"No one scheduled now"}</b><small>{activeAssignments.length?activeAssignments.map(row=>`${row.person} ${row.start}–${row.end}`).join(" · "):"No active Front Desk shift at this time"}</small></div><div className="fd-coverage-cell311"><span>Next coverage</span><b>{nextAssignment?nextAssignment.person:"—"}</b><small>{nextAssignment?`${nextAssignment.position} · ${nextAssignment.start}–${nextAssignment.end}`:"No later Front Desk assignment published today"}</small></div></div></section>
-
-   {toolsSync?.status==='LOADING'?<LoadingCard label="House coverage"/>:<HouseCoverage definitionState={tools} operatingDate={state.operatingDate} assignments={tools.scheduleAssignments} scheduleStatus={tools.scheduleStatus}/>}
+   <FrontDeskOperationalCoverage operatingDate={state.operatingDate} tools={tools} loading={toolsSync?.status==='LOADING'}/>
    <SourceFeedback source={readinessSource} label="Bed readiness"/>
    <FrontDeskWorldGuestMap section={birthdaySource.countries}/>
 

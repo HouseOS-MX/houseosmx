@@ -1,6 +1,21 @@
 import {readSharedDocumentFields} from './house-store';
 import {operatingDateFor} from '@/domain/operating-day';
 import {unavailableAccommodation} from '@/domain/accommodation-performance';
+import {coverageSchedule} from '@/domain/house-coverage';
+import type {StaffOverview} from '@/domain/staff-overview';
+import type {ToolsState} from '@/domain/tools';
+
+/** Published operational display only: no provider, reconciliation, finance or raw People read. */
+export async function readStaffCoverage():Promise<Pick<StaffOverview,'ok'|'propertyId'|'operatingDate'|'coverage'>>{
+ const [house,tools]=await Promise.all([
+  readSharedDocumentFields('house',['operatingDate']),
+  readSharedDocumentFields('tools',['scheduleAssignments','scheduleStatus','schedulePublications','scheduleResponsibilityDefinitions','scheduleTemplateWeeks']),
+ ]);
+ const date=(house?.state as {operatingDate?:string}|undefined)?.operatingDate;
+ if(!date||date!==operatingDateFor()||!tools||!Array.isArray((tools.state as Partial<ToolsState>)?.scheduleAssignments))throw Error('Current published coverage is unavailable.');
+ const state=tools.state as Partial<ToolsState>;
+ return {ok:true,propertyId:'8335835769864192',operatingDate:date,coverage:{state:'CURRENT',asOf:tools.updatedAt,source:'Published canonical Schedule',data:{scope:'PROPERTY',scheduleStatus:state.scheduleStatus,...coverageSchedule(state,date)}}};
+}
 
 const fields={
  house:['operatingDate','rooms','roomControls','guestCases','tasks','exceptions','eventPreflight'],

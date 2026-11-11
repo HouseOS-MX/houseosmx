@@ -49,17 +49,17 @@ function useGuestExperience(){
   return sources;
 }
 
-export function HouseGuestExperienceProvider({children}:{children:ReactNode}){
+export function HouseGuestExperienceProvider({children,audience='house'}:{children:ReactNode;audience?:'house'|'staff'}){
   const {user,profile}=useAccessSession();
   // Partition in-flight reads and reset retained values when identity/access changes.
   // This is cache isolation only; the API remains the authority for disclosure.
   const scope=JSON.stringify([user.id,user.role,profile?.permissions,profile?.properties]);
-  return <GuestExperienceSources scope={scope}>{children}</GuestExperienceSources>;
+  return <GuestExperienceSources scope={scope} audience={audience}>{children}</GuestExperienceSources>;
 }
 
-function GuestExperienceSources({scope,children}:{scope:string;children:ReactNode}){
+function GuestExperienceSources({scope,children,audience}:{scope:string;children:ReactNode;audience:'house'|'staff'}){
   const reputation=useOverviewSource<GuestReputationPulse>({key:`overview-guest-reputation:${scope}`,url:"/api/operations/guest-experience-pulse?section=hostelworld",refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,classify:classifyReputation});
-  const signals=useOverviewSource<GuestSignalsPulse>({key:`overview-guest-signals:${scope}`,url:"/api/operations/guest-experience-pulse?section=signals",refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,classify:classifySignals});
+  const signals=useOverviewSource<GuestSignalsPulse>({key:`overview-guest-signals:${scope}${audience==='staff'?':staff':''}`,url:`/api/operations/guest-experience-pulse?section=signals${audience==='staff'?'&audience=staff':''}`,refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,classify:classifySignals});
   return <GuestExperienceContext.Provider value={{reputation,signals}}>{children}</GuestExperienceContext.Provider>;
 }
 
