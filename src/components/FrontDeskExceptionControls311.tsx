@@ -46,7 +46,7 @@ export default function FrontDeskExceptionControls311({mode="embedded"}:{mode?:F
  const [notice,setNotice]=useState("");
  const [error,setError]=useState("");
  const [savedLateCases,setSavedLateCases]=useState<Record<string,GuestCase>>({});
- const guestCases=useMemo(()=>state.guestCases.map(row=>{
+ const guestCases=useMemo(()=>state.guestCases.filter(row=>!row.cleaningObstruction).map(row=>{
   const saved=savedLateCases[row.id];return saved&&(saved.lifecycleVersion??0)>(row.lifecycleVersion??0)?saved:row;
  }),[state.guestCases,savedLateCases]);
  const [lateModal,setLateModal]=useState<CloudbedsStay|null>(null);

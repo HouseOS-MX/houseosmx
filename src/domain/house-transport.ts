@@ -1,7 +1,7 @@
 /** History remains canonical server-side; an operational snapshot is never its authority. */
 export function operationalHouseState(value:unknown):unknown{
  if(!value||typeof value!=="object"||Array.isArray(value))return value;
- const {developmentTaskArchive:_,...state}=value as Record<string,unknown>;
+ const {developmentTaskArchive:_,cleaningObstructions:__,...state}=value as Record<string,unknown>;
  return state;
 }
 

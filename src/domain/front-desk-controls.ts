@@ -47,4 +47,4 @@ export function canVerifyTurnoverBed(role:UiRole){return (rolePermissionDraft[ro
  * deadlines, owners or escalation. Those decisions belong to a published Standard.
  */
 export function openBedBlockUnitIds(cases:GuestCase[]){const ids=new Set<string>();for(const item of cases){if(item.status==="RESOLVED"||commissioningRoomMoveHistory(item))continue;for(const id of item.blockedUnitIds??[])if(id)ids.add(id);}return ids;}
-export function activeBedDiscrepancies(cases:GuestCase[]){return cases.filter(item=>item.status!=="RESOLVED"&&!commissioningRoomMoveHistory(item)&&(item.blockedUnitIds?.length??0)>0);}
+export function activeBedDiscrepancies(cases:GuestCase[]){return cases.filter(item=>!item.cleaningObstruction&&item.status!=="RESOLVED"&&!commissioningRoomMoveHistory(item)&&(item.blockedUnitIds?.length??0)>0);}

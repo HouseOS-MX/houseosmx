@@ -7,6 +7,8 @@ import {TurnoverGovernanceNotice} from "@/components/TurnoverGovernanceNotice";
 import {turnoverGovernanceIssue,turnoverGovernanceReason} from "@/domain/turnover-governance";
 import {compareCloudbedsWork,defaultCloudbedsWorkState,mergeCloudbedsWorkRecords,normalizeCloudbedsWorkState,workLocation,workRisk,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
 import {useCloudbedsWorkState} from "@/lib/use-cloudbeds-work-state";
+import {workAfterCleaningClearance} from '@/domain/cleaning-obstruction';
+import {CleaningObstructionControl,type ObstructionDraft} from '@/components/CleaningObstructionControl';
 
 const riskLabel=(risk:ReturnType<typeof workRisk>)=>risk==="OVERDUE"?"OVERDUE":risk==="CRITICAL"?"≤30 MIN":risk==="AT_RISK"?"≤90 MIN":risk==="ATTENTION"?"≤3 H":risk==="ON_TRACK"?">3 H · ON TRACK":"NO ARRIVAL DEADLINE";
 const riskOrder={OVERDUE:0,CRITICAL:1,AT_RISK:2,ATTENTION:3,ON_TRACK:4,NO_DEADLINE:5} as const;
@@ -21,6 +23,9 @@ export default function HousekeepingPage(){
   const {state,addAudit}=useHouseRuntime();
   const [queue,setQueue]=useState<CloudbedsWorkQueue|null>(null);
   const [error,setError]=useState("");
+  const [obstructionDrafts,setObstructionDrafts]=useState<Record<string,ObstructionDraft>>({});
+  const [locallyBlocked,setLocallyBlocked]=useState<Set<string>>(new Set());
+  useEffect(()=>{setLocallyBlocked(current=>new Set([...current].filter(id=>!state.cleaningObstructions?.some(row=>row.unitId===id&&row.status==='CLEARED'&&!state.cleaningObstructions?.some(active=>active.unitId===id&&active.status==='OPEN')))));},[state.cleaningObstructions]);
   const [itemActions,setItemActions]=useState<Record<string,ItemAction>>({});
   const pendingActions=useRef(new Set<string>());
   const actionDate=useRef(state.operatingDate);actionDate.current=state.operatingDate;
@@ -29,9 +34,9 @@ export default function HousekeepingPage(){
   const [serverRevisions,setServerRevisions]=useState<Record<string,number>>({});
   const sharedDate=queue?.date||state.operatingDate;
   const {work:remoteWork,sync}=useCloudbedsWorkState(sharedDate);
-  const canonicalWork=useMemo(()=>mergeCloudbedsWorkRecords(remoteWork,serverWork,{remoteRevision:sync.revision,revisions:serverRevisions}),[remoteWork,serverWork,serverRevisions,sync.revision]);
+  const canonicalWork=useMemo(()=>workAfterCleaningClearance(queue?.turnover||[],mergeCloudbedsWorkRecords(remoteWork,serverWork,{remoteRevision:sync.revision,revisions:serverRevisions}),state.cleaningObstructions||[]),[queue,remoteWork,serverWork,serverRevisions,sync.revision,state.cleaningObstructions]);
   const work=useMemo(()=>{const next={...canonicalWork};for(const [id,pending] of Object.entries(itemActions))if(pending.busy&&pending.optimistic)next[id]=pending.optimistic;return next;},[canonicalWork,itemActions]);
-  const blockedUnitIDs=useMemo(()=>openBedBlockUnitIds(state.guestCases),[state.guestCases]);
+  const blockedUnitIDs=useMemo(()=>new Set([...openBedBlockUnitIds(state.guestCases),...(state.cleaningObstructions||[]).filter(row=>row.status==='OPEN').map(row=>row.unitId)]),[state.guestCases,state.cleaningObstructions]);
 
   useEffect(()=>{
     let active=true,pending=false;
@@ -124,7 +129,8 @@ export default function HousekeepingPage(){
     const risk=workRisk(item,s.status);
     const arrivalText=item.priority==="SAME_DAY_ARRIVAL"?(item.etaKnown&&item.nextArrivalTime?`NEXT ARRIVAL · ${item.nextArrivalTime}`:`NEXT ARRIVAL · ETA UNKNOWN · OPERATING DEADLINE ${item.arrivalDeadline||"14:00"}`):null;
     const feedback=itemActions[item.id],busy=Boolean(feedback?.busy);
-    const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID));
+    const obstruction=state.cleaningObstructions?.find(row=>row.unitId===item.roomID&&row.status==='OPEN')||state.cleaningObstructions?.filter(row=>row.unitId===item.roomID).sort((a,b)=>Date.parse(b.reportedAt)-Date.parse(a.reportedAt))[0];
+    const blocked=Boolean(item.roomID&&blockedUnitIDs.has(item.roomID))||obstruction?.status==='OPEN'||locallyBlocked.has(item.roomID||item.id);
     const releaseHold=item.workReleased===false||item.roomOccupied===true;
     const linkageIssue=turnoverGovernanceIssue(queue,item);
     const statusLabel=s.status==="IN_PROGRESS"?"CLEANING":s.status.replaceAll("_"," ");
@@ -137,7 +143,8 @@ export default function HousekeepingPage(){
       <div className="hk-meta311"><span>{item.dueAt}</span>{item.departureReleaseTime&&<span>APPROVED RELEASE · {item.departureReleaseTime}</span>}{item.lateCheckoutApprovedBy&&<span>APPROVED BY · {item.lateCheckoutApprovedBy}</span>}<span>{item.housekeepingCondition?`PMS · ${item.housekeepingCondition.toUpperCase()}`:"PMS LIVE"}</span><span>{item.mappingConfidence?.replaceAll("_"," ")||"MAPPED"}</span>{item.nextGuest&&<span>Next · {item.nextGuest}</span>}{s.updatedBy&&<span>UPDATED · {s.updatedBy}</span>}</div>
       {releaseHold&&item.roomOccupied&&<p className="hk-rejection311">Cloudbeds reports this unit as occupied. Front Desk must reconcile physical release before turnover work.</p>}
       {releaseHold&&!item.roomOccupied&&<p className="hk-rejection311"><strong>{item.releaseState==="LATE_CHECKOUT_HOLD"?"Not released to Cleaning:":"Front Desk confirmation required:"}</strong> {item.releaseState==="LATE_CHECKOUT_HOLD"?`House OS honors the approved late checkout through ${item.departureReleaseTime||"the approved time"}; the usable turnover window is already reflected in arrival risk.`:`The approved time ${item.departureReleaseTime||""} has passed but Cloudbeds still shows the guest checked in. Cleaning remains locked until departure is reconciled.`}</p>}
-      {!releaseHold&&blocked&&<p className="hk-rejection311"><strong>Front Desk block:</strong> wrong-bed / physical assignment discrepancy must be reconciled before turnover work or READY release.</p>}
+      {!releaseHold&&blocked&&!obstruction&&<p className="hk-rejection311"><strong>Front Desk block:</strong> wrong-bed / physical assignment discrepancy must be reconciled before turnover work or READY release.</p>}
+      {state.cleaningObstructions&&<CleaningObstructionControl workId={item.id} date={sharedDate} issue={obstruction} enabled={!busy&&!linkageIssue&&['OPEN','IN_PROGRESS','REJECTED'].includes(s.status)} draft={obstructionDrafts[item.id]||{reason:'GUEST_BELONGINGS',note:''}} onDraft={draft=>setObstructionDrafts(current=>({...current,[item.id]:draft}))} onBlocked={()=>setLocallyBlocked(current=>new Set([...current,item.roomID||item.id]))}/>}
       {!releaseHold&&!blocked&&s.rejectionReason&&<p className="hk-rejection311"><strong>Returned:</strong> {s.rejectionReason}</p>}
       {feedback?.error&&<p className="hk-rejection311" role="alert"><strong>{workTitle(item)} · {feedback.action==="START"?"Start":"Submit"} {feedback.committed?"confirmation incomplete":"failed"}:</strong> {feedback.error}</p>}
       {feedback?.notice&&<p className="policy" role="status">{workTitle(item)} · {feedback.notice}</p>}
