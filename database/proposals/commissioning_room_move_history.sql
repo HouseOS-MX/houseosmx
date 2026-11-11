@@ -41,7 +41,10 @@ case_events as materialized(
  -- Governed guest actions use exact GUEST_CASE identity; checklist/task actions
  -- use the canonical Requirement FK. Both paths have existing database indexes.
  select e.* from cases join public.houseos_operational_events e on e.entity_type='GUEST_CASE' and e.entity_id=c->>'id' where e.property_id=p_property
- union select e.* from linked r join public.houseos_operational_events e on e.requirement_id=r.id where e.property_id=p_property),
+ union select e.* from linked r join public.houseos_operational_events e on e.requirement_id=r.id where e.property_id=p_property
+ -- Source-only human/history references remain protected even when an older
+ -- writer used another entity type and omitted the Requirement FK.
+ union select e.* from public.houseos_operational_events e where e.property_id=p_property and e.source_ref in(select c->>'id' from cases)),
 events as materialized(select e.* from case_events e where
  -- Automatic materialization is not evidence that Cleaning was performed.
  (e.actor not like 'SYSTEM%' or e.person_id is not null
