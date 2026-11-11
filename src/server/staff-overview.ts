@@ -9,6 +9,7 @@ import {lateCheckoutScope} from '@/domain/late-checkout';
 import {cloudbedsWorkScope,normalizeCloudbedsWorkRecord,cloudbedsRequirementSourceRef,workRisk} from '@/domain/cloudbeds-work';
 import {effectiveCloudbedsWorkState} from '@/domain/cloudbeds-readiness';
 import {openBedBlockUnitIds} from '@/domain/front-desk-controls';
+import {commissioningUnconfirmedUnitIds} from '@/domain/commissioning-room-move';
 import {overviewRoomMap,overviewRooftopMap} from '@/domain/overview-room-map';
 import {getCurrentRequirementPopulation} from './current-requirement-demand';
 import {summarizeOverviewRequirements,deriveOverviewHouseCondition} from '@/domain/overview-house-condition';
@@ -157,13 +158,15 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  }
  // Physical occupancy is calendar-scoped; work remains on the exact House date above.
  const mapPms=availablePms?.data.counts.housekeepingAvailable?availablePms:null;
- const roomMap=access.map?overviewRoomMap(mapPms?.data??null,queue?.turnover??[],trustedWork,house?.roomControls||{},blocked,{readinessAvailable:Boolean(today&&queue&&workRead&&house),verifiedOnly:true}):null;
+ const unconfirmed=commissioningUnconfirmedUnitIds(house?.guestCases||[],queue?.turnover||[],trustedWork,operatingDate);
+ const unconfirmedBedCount=[...unconfirmed].filter(id=>!blocked.has(id)).length;
+ const roomMap=access.map?overviewRoomMap(mapPms?.data??null,queue?.turnover??[],trustedWork,house?.roomControls||{},blocked,{readinessAvailable:Boolean(today&&queue&&workRead&&house),verifiedOnly:true,unconfirmedUnitIds:unconfirmed}):null;
  const activeExceptions=(house?.exceptions||[]).filter(i=>exceptionAffectsHouseState(i,operatingDate)&&['HIGH','CRITICAL'].includes(i.severity));
  const maintenance=(tools?.maintenanceTickets||[]).filter(i=>!['VERIFIED','CLOSED'].includes(i.status)&&['CRITICAL','URGENT'].includes(i.severity));
  const preflight=Object.values(house?.eventPreflight||{}),turnovers=(queue?.turnover||[]).filter(i=>i.kind==='TURNOVER');
  const atRiskTurnovers=turnovers.filter(i=>Boolean(i.roomID&&blocked.has(i.roomID))||trustedWork[i.id]?.status!=='VERIFIED'&&['OVERDUE','CRITICAL','AT_RISK'].includes(workRisk(i,trustedWork[i.id]?.status||'OPEN'))).length;
  const inspectionDue=turnovers.filter(i=>trustedWork[i.id]?.status==='SUBMITTED').length;
- const controls={pmsStatus:availablePms?'LIVE' as const:'FAILED' as const,exceptions:{active:activeExceptions.length,critical:activeExceptions.filter(i=>i.severity==='CRITICAL').length},maintenance:{active:maintenance.length,critical:maintenance.filter(i=>i.severity==='CRITICAL').length},event:{recorded:preflight.length,required:15,atRisk:preflight.filter(s=>s==='AT_RISK').length,blockers:preflight.filter(s=>s==='BLOCKER').length},turnover:{total:turnovers.length,atRisk:atRiskTurnovers,inspectionDue},blockedBeds:blocked.size};
+ const controls={pmsStatus:availablePms?'LIVE' as const:'FAILED' as const,exceptions:{active:activeExceptions.length,critical:activeExceptions.filter(i=>i.severity==='CRITICAL').length},maintenance:{active:maintenance.length,critical:maintenance.filter(i=>i.severity==='CRITICAL').length},event:{recorded:preflight.length,required:15,atRisk:preflight.filter(s=>s==='AT_RISK').length,blockers:preflight.filter(s=>s==='BLOCKER').length},turnover:{total:turnovers.length,atRisk:atRiskTurnovers,inspectionDue},blockedBeds:blocked.size,...(unconfirmedBedCount?{unconfirmedBeds:unconfirmedBedCount}:{})};
  const measurement=measureHouseControl(controls),failed=measurement.checks.filter(c=>c.level==='FAILED').length,watch=measurement.checks.filter(c=>c.level==='WATCH').length;
  const overall=summary?{...deriveOverviewHouseCondition({requirements:summary,controls:{failed,watch},requiredSources:[availablePms?availabilityCurrent?'CURRENT':'LAST_CONFIRMED':'UNAVAILABLE',queue&&workDocument?'CURRENT':'UNAVAILABLE']}),controls,tone:failed?'CRITICAL' as const:watch?'WATCH' as const:'CLEAR' as const,signalCount:activeExceptions.length+maintenance.length+preflight.filter(s=>s!=='READY').length+atRiskTurnovers+inspectionDue}:null;
  const {programming,coverage}=planning;
