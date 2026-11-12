@@ -21,6 +21,7 @@ export function BarReplenishmentPanel({propertyId='8335835769864192',sourceAsOf}
  },[endpoint,user.id]);
  useEffect(()=>{generation.current++;pending.current=null;saving.current=false;setLoaded(null);setBusy(false);setHasRetry(false);setNotice('');setAck(false);setQuantities({});setNote('');setFinal(false);void read().catch(error=>{setNotice(error.message);setFailure(true);});return()=>{generation.current++;};},[read]);
  useEffect(()=>{if(lastSource.current===sourceAsOf)return;lastSource.current=sourceAsOf;if(!saving.current)void read().catch(error=>{setNotice(error.message);setFailure(true);});},[sourceAsOf,read]);
+ const confirm=(view:View,message:string)=>{setLoaded({userId:user.id,view});pending.current=null;setHasRetry(false);setQuantities({});setNote('');setFinal(false);setAck(false);setFailure(false);setNotice(message);};
  const change=async(action:string,retry=false)=>{
   if(saving.current||!data?.permissions.manage)return;
   const command=retry?pending.current:{action,operationId:crypto.randomUUID(),expectedRevision:data.revision,deliveryDate:delivery,...(action==='GENERATE'&&data.order?{refresh:true}:{}),...(action==='ORDER'?{acknowledgeEstimate:ack}:{}),...(action==='RECEIVE'?{quantities:Object.fromEntries(Object.entries(quantities).filter(([,n])=>n!=='').map(([id,n])=>[id,Number(n)])),note,final}:{})};
@@ -30,11 +31,11 @@ export function BarReplenishmentPanel({propertyId='8335835769864192',sourceAsOf}
    if(token!==generation.current)return;
    if(!response.ok){if(response.status<500){pending.current=null;setHasRetry(false);}throw Error(body.error||'Save is unconfirmed.');}
    if(!body.order?.history?.some((event:{operationId:string})=>event.operationId===command.operationId)&&!(action==='GENERATE'&&body.order))throw Error('Canonical save confirmation is unavailable.');
-   setLoaded({userId:user.id,view:body});pending.current=null;setQuantities({});setNote('');setFinal(false);setAck(false);setNotice('Saved and confirmed in House OS.');
+   confirm(body,'Saved and confirmed in House OS.');
   }catch(error){
    if(token!==generation.current)return;
    const message=error instanceof Error?error.message:'Save is unconfirmed.';
-   try{const canonical=await read();if(canonical?.order?.history.some(event=>event.operationId===command.operationId)){pending.current=null;setNotice('Saved and independently confirmed in House OS.');setFailure(false);return;}}catch{/* Keep the same retry intent and all receipt inputs. */}
+   try{const canonical=await read();if(canonical?.order?.history.some(event=>event.operationId===command.operationId)){confirm(canonical,'Saved and independently confirmed in House OS.');return;}}catch{/* Keep the same retry intent and all receipt inputs. */}
    setFailure(true);setHasRetry(pending.current!==null);setNotice(`${message} Your entries remain here. Review saved state before retrying.`);
   }finally{saving.current=false;setBusy(false);}
  };
