@@ -6,6 +6,7 @@ import {BarInventoryThresholdPanel} from "@/components/BarInventoryThresholdPane
 import {BarReplenishmentPanel} from '@/components/BarReplenishmentPanel';
 import {BarAlcoholDynamicCost} from '@/components/BarAlcoholDynamicCost';
 import type {PurchasingFact} from '@/domain/bar-alcohol-purchasing';
+import {barConfirmedUnit,barUnitLabel} from '@/domain/bar-count-units';
 import {useBarInventoryStandard} from "@/lib/use-bar-inventory-standard";
 import {barInventoryThresholdMap,evaluateBarInventoryStatus} from "@/domain/bar-inventory-standard";
 import styles from "./inventory.module.css";
@@ -16,7 +17,7 @@ type InventoryItem={
  price:number|null;priceWithTaxes:number|null;currentCountPresentation:number;currentCountRecipe:number;
  presentationName:string|null;presentationUnit:string|null;recipeUnit:string|null;presentationToRecipeMultiplier:number|null;
  minCount:number|null;idealCount:number|null;lastCount:number|null;lastCountDate:string|null;lastPurchaseAt:string|null;updatedAt:string|null;
- sourceStatus:InventoryStatus;houseMinimum:number|null;houseIdeal:number|null;status:InventoryStatus;recordedValue:number;
+ sourceStatus:InventoryStatus;houseMinimum:number|null;houseIdeal:number|null;status:InventoryStatus;recordedValue:number;displayUnit?:string|null;
 };
 type InventorySnapshot={
  ok:true;source:"parrot";propertyId:string;asOf:string;freshness:"LIVE"|"STALE";warning?:string;
@@ -47,7 +48,7 @@ export default function InventoryPage(){
  const data=useMemo(()=>{
   if(!snapshot)return null;
   const thresholds=barInventoryThresholdMap(standard.state.published);
-  const items=snapshot.items.map(item=>{const threshold=thresholds.get(item.uuid);return{...item,houseMinimum:threshold?.minimum??null,houseIdeal:threshold?.ideal??null,status:evaluateBarInventoryStatus(item.currentCountPresentation,threshold)};});
+  const items=snapshot.items.map(item=>{const threshold=thresholds.get(item.uuid),confirmation=barConfirmedUnit(item,threshold);return{...item,displayUnit:confirmation?barUnitLabel(confirmation.unit):null,houseMinimum:threshold?.minimum??null,houseIdeal:threshold?.ideal??null,status:evaluateBarInventoryStatus(item.currentCountPresentation,threshold)};});
   const configured=items.filter(item=>item.houseMinimum!==null).length;
   return{...snapshot,items,summary:{...snapshot.summary,minConfigured:configured,idealConfigured:configured}};
  },[snapshot,standard.state.published]);
@@ -98,7 +99,7 @@ export default function InventoryPage(){
    </section>
 
    <BarAlcoholDynamicCost items={data?.items??[]} thresholds={standard.sync.status==='SYNCED'?(standard.state.published?.thresholds??[]):[]} freshness={error&&data?'STALE':data?.freshness??'UNAVAILABLE'} truncated={data?.coverage?.truncated??true} asOf={data?.asOf} purchases={purchases}/>
-   <BarReplenishmentPanel propertyId={data?.propertyId} sourceAsOf={data?.asOf} items={data?.items??[]} onPurchasesChange={setPurchases}/>
+   <BarReplenishmentPanel propertyId={data?.propertyId} sourceAsOf={data?.asOf} items={data?.items??[]} thresholds={standard.sync.status==='SYNCED'?(standard.state.published?.thresholds??[]):[]} onPurchasesChange={setPurchases}/>
    <BarInventoryThresholdPanel key={snapshot?.propertyId??"loading"} items={data?.items??[]} standard={standard}/>
 
    <section className={`card ${styles.inventoryTableCard}`}>
@@ -111,7 +112,7 @@ export default function InventoryPage(){
     <div className={styles.tableWrap}><table><thead><tr><th>Supply</th><th>House OS state</th><th>Parrot on hand</th><th>Recipe quantity</th><th>Recorded cost</th><th>Positive value</th><th>House OS min / PAR</th><th>Count / purchase</th><th>Supplier</th></tr></thead><tbody>{visible.map(item=><tr key={item.uuid}>
      <td><b>{item.name}</b><small>{item.category||"Uncategorized"}{item.sku?` · ${item.sku}`:""}</small></td>
      <td><span className={`${styles.status} ${statusClass(item.status)}`}>{statusLabels[item.status]}</span>{!item.lastCountDate&&<small className={styles.countFlag}>COUNT REQUIRED</small>}</td>
-     <td><b>{qty.format(item.currentCountPresentation)}</b><small>{item.presentationName||"presentations"}{item.presentationUnit?` · ${item.presentationUnit}`:""}</small></td>
+     <td><b>{qty.format(item.currentCountPresentation)}</b><small>{item.displayUnit||<>{item.presentationName||"presentations"}{item.presentationUnit?` · ${item.presentationUnit}`:""}</>}</small></td>
      <td><b>{qty.format(item.currentCountRecipe)}</b><small>{item.recipeUnit||"recipe units"}{item.presentationToRecipeMultiplier?` · ×${qty.format(item.presentationToRecipeMultiplier)}`:""}</small></td>
      <td><b>{item.price===null?"—":moneyExact.format(item.price)}</b><small>per Parrot presentation</small></td>
      <td><b>{item.currentCountPresentation>0?moneyExact.format(item.recordedValue):"—"}</b><small>{item.currentCountPresentation>0?"positive count × cost":"not valued while ≤ 0"}</small></td>
