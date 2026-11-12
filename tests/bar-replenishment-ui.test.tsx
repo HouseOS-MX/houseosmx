@@ -60,3 +60,10 @@ it('standalone actual-purchase input survives an unconfirmed save and clears aft
  f.fail=true;await act(async()=>{await button('Save actual purchase').props.onClick();});expect(input('Synthetic purchase bottle purchased quantity').props.value).toBe('2');expect(input('Synthetic purchase bottle actual unit cost').props.value).toBe(25);expect(text()).toContain('Retry same saved intent');
  f.fail=false;f.lost=true;await act(async()=>{await button('Retry same saved intent').props.onClick();});expect(text()).toContain('independently confirmed');expect(input('Synthetic purchase bottle purchased quantity').props.value).toBe('');expect(f.view.purchases).toHaveLength(1);expect(f.view.purchaseFact.amount).toBe(50);expect(f.view.order).toBeNull();
 });
+it('shows a recorded-purchase ratio only against complete matching month-to-date Bar sales',async()=>{
+ vi.stubGlobal('window',{setInterval,clearInterval});
+ const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),period=date.slice(0,7);
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json({bar:{periods:[{key:'MONTH',amount:1500,state:'LIVE',source:'Retained Parrot',coverage:{available:1,required:1,label:'1/1'},series:[{date,value:1500}]}]}})));
+ await act(async()=>{renderer=create(<BarAlcoholDynamicCost items={[]} thresholds={[]} freshness="LIVE" truncated={false} purchases={{period,amount:75,status:'PARTIAL',source:'HOUSE_OS_PURCHASES',reason:'Recorded invoices only'}}/>);});
+ expect(text()).toContain('5%');expect(text()).toContain('recorded only');expect(text()).toContain('Recorded invoices only');
+});
