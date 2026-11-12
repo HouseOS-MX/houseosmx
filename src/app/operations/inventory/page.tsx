@@ -5,13 +5,14 @@ import Link from "next/link";
 import {BarInventoryThresholdPanel} from "@/components/BarInventoryThresholdPanel";
 import {BarReplenishmentPanel} from '@/components/BarReplenishmentPanel';
 import {BarAlcoholDynamicCost} from '@/components/BarAlcoholDynamicCost';
+import type {PurchasingFact} from '@/domain/bar-alcohol-purchasing';
 import {useBarInventoryStandard} from "@/lib/use-bar-inventory-standard";
 import {barInventoryThresholdMap,evaluateBarInventoryStatus} from "@/domain/bar-inventory-standard";
 import styles from "./inventory.module.css";
 
 type InventoryStatus="NEGATIVE"|"OUT"|"BELOW_MIN"|"BELOW_IDEAL"|"THRESHOLDS_NOT_SET"|"OK";
 type InventoryItem={
- uuid:string;supplyId:string|null;sku:string|null;name:string;category:string|null;supplier:string|null;
+ uuid:string;supplyId:string|null;sku:string|null;name:string;category:string|null;supplier:string|null;supplierUuid?:string|null;
  price:number|null;priceWithTaxes:number|null;currentCountPresentation:number;currentCountRecipe:number;
  presentationName:string|null;presentationUnit:string|null;recipeUnit:string|null;presentationToRecipeMultiplier:number|null;
  minCount:number|null;idealCount:number|null;lastCount:number|null;lastCountDate:string|null;lastPurchaseAt:string|null;updatedAt:string|null;
@@ -40,6 +41,7 @@ function shortDate(value:string|null){if(!value)return"Never";const date=new Dat
 function statusClass(status:InventoryStatus){return status==="NEGATIVE"||status==="OUT"?styles.statusCritical:status==="BELOW_MIN"||status==="BELOW_IDEAL"?styles.statusWatch:status==="OK"?styles.statusOk:styles.statusUnknown}
 
 export default function InventoryPage(){
+ const [purchases,setPurchases]=useState<PurchasingFact|null>(null);
  const [snapshot,setData]=useState<InventorySnapshot|null>(null),[error,setError]=useState("");
  const standard=useBarInventoryStandard(snapshot?.propertyId);
  const data=useMemo(()=>{
@@ -95,8 +97,8 @@ export default function InventoryPage(){
     <p className={styles.truthRule}><strong>COGS remains intentionally disabled.</strong> Live cost prices are available, but actual COGS is not trustworthy until the physical baseline is completed and inventory movements are consistently recorded.</p>
    </section>
 
-   <BarAlcoholDynamicCost items={data?.items??[]} thresholds={standard.sync.status==='SYNCED'?(standard.state.published?.thresholds??[]):[]} freshness={error&&data?'STALE':data?.freshness??'UNAVAILABLE'} truncated={data?.coverage?.truncated??true} asOf={data?.asOf}/>
-   <BarReplenishmentPanel propertyId={data?.propertyId} sourceAsOf={data?.asOf}/>
+   <BarAlcoholDynamicCost items={data?.items??[]} thresholds={standard.sync.status==='SYNCED'?(standard.state.published?.thresholds??[]):[]} freshness={error&&data?'STALE':data?.freshness??'UNAVAILABLE'} truncated={data?.coverage?.truncated??true} asOf={data?.asOf} purchases={purchases}/>
+   <BarReplenishmentPanel propertyId={data?.propertyId} sourceAsOf={data?.asOf} items={data?.items??[]} onPurchasesChange={setPurchases}/>
    <BarInventoryThresholdPanel key={snapshot?.propertyId??"loading"} items={data?.items??[]} standard={standard}/>
 
    <section className={`card ${styles.inventoryTableCard}`}>

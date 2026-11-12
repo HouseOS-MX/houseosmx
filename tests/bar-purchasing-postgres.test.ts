@@ -1,0 +1,47 @@
+import {beforeAll,beforeEach,afterAll,it,expect,vi} from 'vitest';
+import {PGlite} from '@electric-sql/pglite';
+import {readFileSync} from 'node:fs';
+const f=vi.hoisted(()=>({db:null as PGlite|null}));
+vi.mock('@/server/house-store',()=>({
+ getSharedDocument:async(scope:string)=>{const r=(await f.db!.query<any>('select * from houseos_shared_documents where scope=$1',[scope])).rows[0];return r?{scope:r.scope,revision:Number(r.revision),state:r.state_json,updatedAt:r.updated_at,updatedBy:r.updated_by}:null;},
+ getSharedDocumentsRaw:async()=>new Map(),
+ commitBarOrderDocuments:async(_property:string,writes:unknown[],event:unknown)=>(await f.db!.query<any>('select houseos_commit_shared_documents($1::jsonb,$2::jsonb,$3) result',[JSON.stringify(writes),JSON.stringify([event]),'Synthetic Bar'])).rows[0].result,
+ saveSharedDocument:vi.fn(),
+}));
+vi.mock('@/server/bar-saved-sales',()=>({savedMondaySales:async()=>({startDate:'2026-11-09',endDate:'2026-11-12',confirmedDays:4,requiredDays:4,units:40,asOf:'2026-11-12T18:00:00Z',products:[{name:'Synthetic beer',category:'Beer',quantity:40}],warning:'No recipe/supply identity retained.'})}));
+import {barOrderAuditId,changeBarReplenishment,readBarReplenishment} from '@/server/bar-replenishment';
+import {normalizeParrotInventory,APAPACHO_PARROT_SUPPLY_CENTER} from '@/server/parrot';
+const property='8335835769864192',profile={id:'synthetic-bar',label:'Bar',mode:'USER' as const,permissions:['BAR_STOCK_VIEW','BAR_STOCK_COUNT'] as any,properties:[property]},actor={actorUserId:'synthetic-bar-user',actorName:'Synthetic Bar',actorRole:'Bar',actorUserCode:'XX'};
+const date='2026-11-17',index=`bar-order-index:${property}`,order=`bar-order:${property}:${date}`,ledger=`bar-purchases:${property}:2026-11`;
+const save=async(scope:string,state:unknown)=>f.db!.query('insert into houseos_shared_documents values($1,1,$2::jsonb,now(),$3)',[scope,JSON.stringify(state),'Synthetic fixture']);
+const change=(action:string,expectedRevision:number,extra:any={})=>changeBarReplenishment(property,profile,actor,{action,expectedRevision,deliveryDate:date,operationId:`synthetic-${action}-0001`,...extra});
+const invoice={purchaseDate:'2026-11-12',supplierUuid:'supplier-a',reference:'SYNTHETIC-INVOICE-1',costs:{'supply-a':25}};
+beforeAll(async()=>{f.db=new PGlite();await f.db.exec(`create table houseos_shared_documents(scope text primary key,revision bigint not null,state_json jsonb not null,updated_at timestamptz not null,updated_by text not null);create table houseos_operational_events(id uuid primary key,occurred_at timestamptz,property_id text,event_type text,source text,source_ref text,entity_type text,entity_id text,requirement_id uuid,person_id text,actor text,correlation_id text,payload_json jsonb);`);await f.db.exec(readFileSync('tests/fixtures/house-transport/baseline-commit.sql','utf8'));},30000);
+beforeEach(async()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-12T18:00:00Z'));await f.db!.exec('truncate houseos_shared_documents,houseos_operational_events');await save('parrot-inventory-apapacho',normalizeParrotInventory({asOf:new Date().toISOString(),rows:[{uuid:'supply-a',name:'Synthetic beer',supplyId:'synthetic-sku',supplyCategory:'Beer',currentCountPresentation:4,presentationName:'bottle',presentationUnit:'UNIT',supplierUuid:'supplier-a',supplierName:'Synthetic supplier',price:20,supplyCenterUuid:APAPACHO_PARROT_SUPPLY_CENTER.uuid}],truncated:false,rateLimitRemaining:null}));await save(`bar-inventory-standard:${property}`,{published:{version:1,status:'PUBLISHED',thresholds:[{supplyUuid:'supply-a',supplyId:'synthetic-sku',name:'Synthetic beer',unitLabel:'bottle',minimum:5,ideal:10,updatedAt:new Date().toISOString()}]},draft:null,history:[]});});
+afterAll(async()=>{vi.useRealTimers();await f.db?.close();});
+it('reproduces the released UUID rejection and proves the entire transaction rolls back',async()=>{
+ const event={id:'bar-order-00000000-0000-4000-8000-000000000001',occurredAt:new Date().toISOString(),propertyId:property,eventType:'BAR_ORDER_GENERATE',source:'HOUSE_OS',entityType:'BAR_REPLENISHMENT',entityId:date,actor:'Synthetic Bar',payload:{}};
+ await expect(f.db!.query('select houseos_commit_shared_documents($1::jsonb,$2::jsonb,$3)',[JSON.stringify([{scope:index,state:{open:[]},expectedRevision:0},{scope:order,state:{status:'DRAFT'},expectedRevision:0}]),JSON.stringify([event]),'Synthetic Bar'])).rejects.toThrow(/invalid input syntax for type uuid/);
+ expect((await f.db!.query('select scope from houseos_shared_documents where scope in ($1,$2)',[index,order])).rows).toHaveLength(0);expect((await f.db!.query('select id from houseos_operational_events')).rows).toHaveLength(0);
+});
+it('generates through the real PostgreSQL transaction, independently reads, and retries once without a duplicate audit',async()=>{
+ const result=await change('GENERATE',0);expect(result.order?.lines[0]).toMatchObject({purchaseQuantity:6,supplier:{uuid:'supplier-a',name:'Synthetic supplier'},warnings:['PHYSICAL COUNT REQUIRED']});expect(result.order?.history[0].actor.actorUserId).toBe(actor.actorUserId);
+ expect(await readBarReplenishment(property,date)).toEqual(result);expect(await change('GENERATE',0)).toEqual(result);
+ const events=(await f.db!.query<any>('select id from houseos_operational_events')).rows;expect(events).toEqual([{id:barOrderAuditId(property,'synthetic-GENERATE-0001')}]);
+});
+it('actual receipt, invoice and index persist atomically; estimates and draft orders never count as spend',async()=>{
+ await change('GENERATE',0);expect((await readBarReplenishment(property,date)).purchaseFact.amount).toBeNull();await change('ORDER',1,{acknowledgeEstimate:true});
+ const stock=(await f.db!.query<any>("select state_json from houseos_shared_documents where scope='parrot-inventory-apapacho'")).rows;
+ const result=await change('RECEIVE',2,{quantities:{'supply-a':2},invoice,expectedPurchaseRevision:0});expect(result.purchaseFact).toMatchObject({amount:50,status:'PARTIAL',source:'HOUSE_OS_PURCHASES'});expect(result.purchases[0]).toMatchObject({purchaseDate:'2026-11-12',supplier:{uuid:'supplier-a'},invoiceReference:invoice.reference,amount:50,actor});expect(result.order?.status).toBe('PART_RECEIVED');
+ expect((await f.db!.query<any>("select state_json from houseos_shared_documents where scope='parrot-inventory-apapacho'")).rows).toEqual(stock);expect(await change('RECEIVE',2,{quantities:{'supply-a':2},invoice,expectedPurchaseRevision:0})).toEqual(result);
+ await expect(change('RECEIVE',3,{operationId:'different-invoice-intent',quantities:{'supply-a':1},invoice,expectedPurchaseRevision:1})).rejects.toThrow('already recorded');expect((await readBarReplenishment(property,date)).revision).toBe(3);
+});
+it('supports standalone actual purchases, stale ledger conflicts and immutable inventory assertions without creating an order',async()=>{
+ const result=await change('PURCHASE',0,{invoice,expectedPurchaseRevision:0,inventoryAsOf:new Date().toISOString(),quantities:{'supply-a':3}});expect(result.order).toBeNull();expect(result.purchaseFact.amount).toBe(75);expect(result.purchases[0].orderId).toBeNull();expect((await f.db!.query('select scope from houseos_shared_documents where scope=$1',[order])).rows).toHaveLength(0);
+ expect(await change('PURCHASE',0,{invoice,expectedPurchaseRevision:0,inventoryAsOf:'old',quantities:{'supply-a':3}})).toEqual(result);
+ await expect(change('PURCHASE',0,{operationId:'synthetic-second-purchase',invoice:{...invoice,reference:'SECOND'},expectedPurchaseRevision:0,inventoryAsOf:new Date().toISOString(),quantities:{'supply-a':1}})).rejects.toThrow('changed elsewhere');
+});
+it('an audit insertion failure rolls back receipt, monthly actual costs and index together',async()=>{
+ await change('GENERATE',0);await change('ORDER',1,{acknowledgeEstimate:true});await f.db!.exec("create function fail_bar_receipt() returns trigger language plpgsql as $$begin if new.event_type='BAR_ORDER_RECEIVE' then raise exception 'synthetic audit unavailable'; end if; return new; end$$;create trigger fail_receipt before insert on houseos_operational_events for each row execute function fail_bar_receipt();");
+ const before=await readBarReplenishment(property,date);try{await expect(change('RECEIVE',2,{quantities:{'supply-a':2},invoice,expectedPurchaseRevision:0})).rejects.toThrow('synthetic audit');expect(await readBarReplenishment(property,date)).toEqual(before);expect((await f.db!.query('select scope from houseos_shared_documents where scope=$1',[ledger])).rows).toHaveLength(0);}finally{await f.db!.exec('drop trigger fail_receipt on houseos_operational_events;drop function fail_bar_receipt()');}
+});
