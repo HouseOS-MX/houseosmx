@@ -140,7 +140,8 @@
       "fix/b-full-prelaunch-baseline": false,
       "fix/c-cleaning-obstruction-01": false,
       "ui/housekeeping-photos-verification-layout": false,
-      "fix/c-cleaning-obstruction-readback-01": false
+      "fix/c-cleaning-obstruction-readback-01": false,
+      "fix/c-room-move-cleaning-bridge-01": false
     }
   },
   "crons": [

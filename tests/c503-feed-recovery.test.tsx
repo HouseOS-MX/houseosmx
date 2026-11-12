@@ -2,14 +2,16 @@ import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 import {seedRuntime} from '@/simulator/seed';
-const m=vi.hoisted(()=>({state:{} as any,callbacks:[] as Array<()=>void>,fail:false}));
-vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-front-desk',role:'Reception'},profile:{id:'synthetic-front-desk',mode:'ROLE',properties:['8335835769864192'],permissions:['FRONT_DESK_VIEW','DAILY_BRIEFING','EVENTS_VIEW']},verification:'AUTHENTICATED'})}));
-vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:m.state,addAudit:vi.fn(),transitionTask:vi.fn(),verifyTask:vi.fn(),rejectTask:vi.fn()})}));
+const m=vi.hoisted(()=>({state:{} as any,work:{} as any,permissions:['FRONT_DESK_VIEW','DAILY_BRIEFING','EVENTS_VIEW'] as any,callbacks:[] as Array<()=>void>,fail:false}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-front-desk',role:'Reception'},profile:{id:'synthetic-front-desk',mode:'ROLE',properties:['8335835769864192'],permissions:m.permissions},verification:'AUTHENTICATED'})}));
+vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:m.state,sync:{status:'SYNCED',revision:1},addAudit:vi.fn(),transitionTask:vi.fn(),verifyTask:vi.fn(),rejectTask:vi.fn()})}));
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{scheduleAssignments:[],people:[],calendarEvents:[],maintenanceTickets:[],eventPlans:[]}})}));
 vi.mock('@/components/GuestIssueCapture311',()=>({default:()=>null}));
 vi.mock('@/components/FrontDeskExceptionControls311',()=>({default:()=>null}));
 vi.mock('@/components/NoShowSourceContext',()=>({default:()=>null}));
-vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:'SYNCED',revision:1},setWork:vi.fn()})}));
+vi.mock('next/link',()=>({default:({children,...props}:any)=>React.createElement('a',props,children)}));
+vi.mock('@/components/StaffAvatar',()=>({StaffAvatar:()=>null}));
+vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:m.work,sync:{status:'SYNCED',revision:1},setWork:vi.fn()})}));
 vi.mock('@/lib/use-programming-checks',()=>({useProgrammingChecks:()=>({state:{},toggle:vi.fn(),status:'SYNCED',message:''})}));
 import FrontDeskCommand311 from '@/components/FrontDeskCommand311';
 import HousekeepingPage from '@/app/operations/housekeeping/page';
@@ -17,13 +19,19 @@ let view:ReactTestRenderer|undefined;
 const queue={ok:true,date:'2026-10-19',asOf:'2026-10-19T06:00:01Z',sourceFreshness:'LIVE',housekeepingAvailable:true,counts:{turnoverItems:1,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[{id:'synthetic-turnover',kind:'TURNOVER',reservationID:'synthetic-stay',guestName:'Synthetic',roomID:'synthetic-unit',roomName:'8 - bed 2',houseRoomId:'room-8',units:1,priority:'STANDARD',ownerFunction:'Cleaning',dueAt:'Today',outcome:'Clean and verify',evidence:'Synthetic release',workReleased:true}],arrivalReadiness:[]};
 const output=()=>JSON.stringify(view!.toJSON());
 beforeEach(()=>{
- m.state={...structuredClone(seedRuntime),operatingDate:'2026-10-19'};m.callbacks=[];m.fail=false;
+ m.state={...structuredClone(seedRuntime),operatingDate:'2026-10-19'};m.callbacks=[];m.fail=false;m.work={};m.permissions=['FRONT_DESK_VIEW','DAILY_BRIEFING','EVENTS_VIEW'];
  vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
  vi.stubGlobal('window',{setInterval:vi.fn((fn:()=>void)=>{m.callbacks.push(fn);return m.callbacks.length}),clearInterval:vi.fn(),requestAnimationFrame:vi.fn((fn:any)=>fn())});
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.endsWith('/operations')?m.fail?Response.json({ok:false,error:'Synthetic linkage unavailable'},{status:503}):Response.json(queue):Response.json({ok:false},{status:503})));
 });
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals()});
 describe('C503 operator feed failure and recovery',()=>{
+ it('mounts the explicit physical bridge control and never counts blocked historical VERIFIED work as READY',async()=>{
+  m.permissions='ALL';m.state.guestCases=[{id:'FD-AUTO-MOVE-SYNTHETIC-123-3-2026-10-17',reservationID:'SYNTHETIC',category:'Room move turnover',immediateAction:'AUTO_DETECTED · Room move turnover',severity:'medium',status:'OPEN',blockedUnitIds:['123-3'],roomId:'room-25'}];
+  const source={...queue,turnover:[{...queue.turnover[0],id:'turnover-2026-10-19-123-3',roomID:'123-3',houseRoomId:'room-25'}]};m.work={[source.turnover[0].id]:{status:'VERIFIED',evidence:[],updatedAt:'2026-10-17T18:00:00Z'}};
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.endsWith('/operations')?Response.json(source):Response.json({ok:false},{status:503})));
+  await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(output()).toContain('Room-move physical reconciliation');expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('1 / 1 READY');
+ });
  it('Front Desk removes previously loaded readiness, warns visibly, then recovers',async()=>{
   await act(async()=>{view=create(<FrontDeskCommand311/>)});expect(output()).toContain('0 / 1 READY');expect(output()).not.toContain('Current bed readiness is unavailable');
   m.fail=true;await act(async()=>{for(const refresh of m.callbacks)refresh();});expect(output()).toContain('Current bed readiness is unavailable');expect(output()).not.toContain('0 / 1 READY');

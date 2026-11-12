@@ -27,6 +27,26 @@ export async function commitWorldBarDocument(propertyId:string,state:unknown,exp
  if(!remoteConfig()){await initializeLocalWorldBarAudit();return sqlite.saveWorldBarDocument(scope,state,expectedRevision,audit);}
  return remoteRequest<{ok:boolean;documents?:SharedDocument[]}>('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:[{scope,state,expectedRevision}],p_events:[audit],p_updated_by:audit.actor})});
 }
+export type RoomMoveWrite={scope:string;state?:unknown;expectedRevision:number;assertOnly?:boolean};
+/** Existing transaction/ACL only: no new RPC, grant or schema. Never exposed as a generic API. */
+export async function commitRoomMoveDocuments(writes:RoomMoveWrite[],actorName:string,audit?:OperationalEvent){
+ const mutations=writes.filter(w=>!w.assertOnly),house=mutations.find(w=>w.scope==='house');
+ if(writes.length>8||!mutations.length||mutations.some(w=>w.scope!=='house'&&!/^housekeeping-\d{4}-\d{2}-\d{2}$/.test(w.scope))
+  ||mutations.filter(w=>w.scope!=='house').length!==1||house&&(!audit||audit.eventType!=='ROOM_MOVE_PHYSICAL_RECONCILED'||audit.propertyId!=='8335835769864192'||audit.entityType!=='GUEST_CASE'))throw Error('Invalid bounded physical reconciliation transaction.');
+ const actor=await currentHumanAttribution();if(!actor||actor.actorName!==actorName)throw Error('Authenticated physical-work attribution is unavailable.');
+ const prepared=await Promise.all(writes.map(async w=>{
+  if(w.assertOnly)return w;
+  const before=await getSharedDocumentRaw(w.scope);if((before?.revision||0)!==w.expectedRevision)return null;
+  return{...w,state:attributeHumanWrite(w.scope,before?.state,w.state,actor)};
+ }));
+ if(prepared.some(w=>!w))return{ok:false as const};
+ const inputs=prepared as RoomMoveWrite[];
+ let result:{ok:boolean;documents?:SharedDocument[]};
+ if(remoteConfig())result=await remoteRequest('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:inputs,p_events:audit?[{...audit,payload:{...audit.payload,actor}}]:[],p_updated_by:actorName})});
+ else{await (await import('./binding-store')).listOperationalEvents({entityId:audit?.entityId,limit:1});result=sqlite.saveRoomMoveDocuments(inputs,audit?{...audit,payload:{...audit.payload,actor}}:undefined,actorName);}
+ if(result.ok)for(const w of mutations.filter(w=>w.scope.startsWith('housekeeping-'))){try{await(await import('./backend-revision-bus')).publishBackendRevision({scope:w.scope,fromRevision:w.expectedRevision,revision:w.expectedRevision+1,keys:null});}catch{/* Durable CAS remains authoritative; normal reconnect/reload reads it. */}}
+ return result;
+}
 export type WorldBarHistoryQuery={id?:string;from?:string;to?:string;after?:string;limit:number;revision?:number;throughRevision?:number;afterRevision?:number;occurredFrom?:string;occurredBefore?:string;revisionOrder?:'asc'|'desc'};
 export async function readWorldBarEventRows(propertyId:string,input:WorldBarHistoryQuery):Promise<WorldBarEventRow[]>{
  if(!Number.isSafeInteger(input.limit)||input.limit<1||input.limit>1000)throw new Error('Invalid game history bound');
@@ -194,6 +214,7 @@ export async function saveSharedDocument(scope:string,state:unknown,expectedRevi
   const current=await getSharedDocumentRaw(scope);
   if(/^housekeeping-\d{4}-\d{2}-\d{2}$/.test(scope))housekeepingBefore=current?.state;
   if((current?.revision||0)!==expectedRevision)return{ok:false as const,current};
+  if(scope==='house')(await import('./room-move-proof-protection')).assertRoomMoveProofPreserved(current?.state,state);
   const actor=isSystemAuthor(updatedBy)?undefined:await currentHumanAttribution();
   const submitted=state;
   state=actor?attributeHumanWrite(scope,current?.state,state,actor):preserveHumanAttribution(current?.state,state);

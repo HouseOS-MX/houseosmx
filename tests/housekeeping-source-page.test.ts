@@ -22,6 +22,18 @@ beforeEach(()=>{
 });
 afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals()});
 describe("Housekeeping known zero versus unavailable demand",()=>{
+ it('renders restricted Cleaning physical holds from the server projection and admits only newly reconciled work',async()=>{
+  let source=queue([item('unit')],{physicalBlocks:{status:'CURRENT',unitIds:['unit-unit']}});
+  const request=vi.fn(async(url:string,init:any)=>url.endsWith('/operations')?Response.json(source):Response.json({ok:true,committed:true,workState:{status:'IN_PROGRESS',evidence:[]},workRevision:4}));vi.stubGlobal('fetch',request);
+  await mount();expect(output()).toContain('standing physical hold');expect(view!.root.findAllByType('button').filter(n=>text(n)==='Start')).toHaveLength(0);
+  source={...source,physicalBlocks:{status:'CURRENT',unitIds:[]}};await act(async()=>{await mocks.poll!()});
+  const start=view!.root.findAllByType('button').find(n=>text(n)==='Start')!;expect(start).toBeDefined();await act(async()=>{await start.props.onClick()});
+  expect(output()).toContain('cleaning started');expect(request.mock.calls.filter(([url])=>url==='/api/housekeeping/work')).toHaveLength(1);expect(values()[6]).toBe('0');
+ });
+ it('keeps physical-control read failure UNKNOWN and disables Cleaning without exposing Guest data',async()=>{
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json(queue([item('unit')],{physicalBlocks:{status:'UNAVAILABLE',unitIds:null}}))));await mount();
+  expect(output()).toContain('READINESS UNKNOWN');expect(output()).toContain('physical controls are unavailable');expect(view!.root.findAllByType('button').filter(n=>text(n)==='Start')).toHaveLength(0);
+ });
  it("keeps valid work actionable while the unlinked unit stays UNKNOWN across remount",async()=>{
   mocks.work={broken:{status:"VERIFIED",evidence:[]}};const source=queue([item("valid"),item("broken")],{turnoverGovernance:{status:"INCOMPLETE",reason:"INCOMPLETE_GOVERNED_LINKAGE",eligibleTurnovers:2,linkedTurnovers:1,issues:[{workId:"broken",sourceRef:"broken",reason:"TERMINAL_REQUIREMENT",requirementIds:["original-id"]}]}});
   vi.stubGlobal("fetch",vi.fn(async()=>Response.json(source)));await mount();expect(output()).toContain("READINESS UNKNOWN");expect(output()).toContain("Management must reconcile");expect(values()[6]).toBe("0");expect(view!.root.findAllByType("button").filter(node=>text(node)==="Start")).toHaveLength(1);expect(mocks.work.broken.status).toBe("VERIFIED");
