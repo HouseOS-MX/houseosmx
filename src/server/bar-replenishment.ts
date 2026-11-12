@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
 import {hasPermission,type AccessProfile} from '@/config/access/permissions';
 import {barInventoryAuthority,inventoryProperty,APAPACHO_INVENTORY_PROPERTY,readBarInventoryStandard} from './bar-inventory-standard';
 import {getSharedDocument,commitBarOrderDocuments,saveSharedDocument} from './house-store';
@@ -29,7 +30,11 @@ export async function readBarReplenishment(propertyId:string,date=barDeliveryDat
  const currentMonth=barCalendarDate().slice(0,7),currentPurchases=currentMonth===purchaseMonth?purchases:await purchaseDocument(currentMonth);
  return{propertyId,deliveryDate:date,revision:orderDoc?.revision||0,indexRevision:indexDoc?.revision||0,order,openOrders:index.open.map(({id,deliveryDate})=>({id,deliveryDate})),alarms:alarms.episodes.filter(row=>!row.resolvedAt),alarmAsOf:alarms.sourceAsOf,purchaseMonth,purchaseRevision:purchases.document?.revision||0,purchases:purchases.state.purchases,purchaseFact:recordedBarPurchases(purchases.state),currentPurchaseFact:recordedBarPurchases(currentPurchases.state),...(currentMonth!==purchaseMonth?{currentPurchaseState:{purchaseMonth:currentMonth,purchaseRevision:currentPurchases.document?.revision||0,purchases:currentPurchases.state.purchases,purchaseFact:recordedBarPurchases(currentPurchases.state)}}:{})};
 }
-type Command={action?:unknown;operationId?:unknown;expectedRevision?:unknown;deliveryDate?:unknown;acknowledgeEstimate?:unknown;quantities?:unknown;final?:unknown;note?:unknown;refresh?:unknown;invoice?:unknown;expectedPurchaseRevision?:unknown;inventoryAsOf?:unknown};
+export async function readBarPurchaseMonth(propertyId:string,period=barCalendarDate().slice(0,7)){
+ assertProperty(propertyId);const {document,state}=await purchaseDocument(period);
+ return{propertyId,purchaseMonth:period,purchaseRevision:document?.revision||0,purchases:state.purchases,purchaseFact:recordedBarPurchases(state)};
+}
+type Command={action?:unknown;operationId?:unknown;expectedRevision?:unknown;deliveryDate?:unknown;acknowledgeEstimate?:unknown;quantities?:unknown;final?:unknown;note?:unknown;refresh?:unknown;invoice?:unknown;expectedPurchaseRevision?:unknown;inventoryAsOf?:unknown;purchaseDate?:unknown;amount?:unknown};
 export async function changeBarReplenishment(propertyId:string,profile:AccessProfile,actor:HumanActorAttribution,body:Command){
  assertProperty(propertyId);if(!barReplenishmentAuthority(profile,propertyId).manage)throw new BarOrderError('BAR_STOCK_COUNT and property inventory access are required.',403);
  const action=body.action;if(!['GENERATE','ORDER','RECEIVE','PURCHASE'].includes(String(action)))throw new BarOrderError('Unknown Bar order action.');
@@ -98,6 +103,34 @@ export async function changeBarReplenishment(propertyId:string,profile:AccessPro
  if(!committed.ok)throw new BarOrderError('Ordering state changed concurrently. Nothing was committed; review saved state before retrying.',409);
  const saved=await readBarReplenishment(propertyId,date,purchaseMonth);
  if(!saved.order?.history.some(row=>row.operationId===body.operationId))throw new BarOrderError('Save readback is unconfirmed. Keep the same operation identity and check saved state before retrying.',503);
+ return saved;
+}
+
+/** Recorded spend only: never an order, receipt, stock adjustment or payment. */
+export async function recordBarPurchaseTotal(propertyId:string,profile:AccessProfile,actor:HumanActorAttribution,body:Command){
+ assertProperty(propertyId);if(!barReplenishmentAuthority(profile,propertyId).manage)throw new BarOrderError('BAR_STOCK_COUNT and property inventory access are required.',403);
+ if(body.action!=='PURCHASE_TOTAL')throw new BarOrderError('A manual purchase total is required.');
+ if(typeof body.operationId!=='string'||!/^[-A-Za-z0-9]{8,80}$/.test(body.operationId))throw new BarOrderError('A stable operation identity is required.');
+ const date=body.purchaseDate,amount=body.amount;
+ if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(`${date}T12:00:00Z`))||shiftBarDate(date,0)!==date||date>barCalendarDate())throw new BarOrderError('Enter the actual purchase date, not a future date.');
+ if(typeof amount!=='number'||!Number.isFinite(amount)||amount<=0||!Number.isSafeInteger(Math.round(amount*100))||Math.abs(amount*100-Math.round(amount*100))>0.000001)throw new BarOrderError('Enter a positive MXN amount with at most two decimals.');
+ if(!Number.isSafeInteger(body.expectedPurchaseRevision)||Number(body.expectedPurchaseRevision)<0)throw new BarOrderError('Read the saved purchase month before saving.');
+ if(body.invoice!==undefined||body.quantities!==undefined)throw new BarOrderError('A manual total cannot contain item or invoice claims.');
+ const period=date.slice(0,7),ledger=await purchaseDocument(period),operationId=String(body.operationId);
+ const intent=createHash('sha256').update(JSON.stringify({action:'PURCHASE_TOTAL',purchaseDate:date,amount:barMoney(amount)})).digest('hex');
+ const repeated=ledger.state.purchases.find(p=>p.operationId===operationId);
+ if(repeated){if(repeated.intent!==intent||repeated.actor.actorUserId!==actor.actorUserId)throw new BarOrderError('This operation identity belongs to another intent.',409);return readBarPurchaseMonth(propertyId,period);}
+ if((ledger.document?.revision||0)!==body.expectedPurchaseRevision)throw new BarOrderError('Purchases changed elsewhere. Review saved purchases before retrying.',409);
+ if(ledger.state.purchases.length>=300)throw new BarOrderError('This purchase month reached its supported record bound. History is preserved.',409);
+ const now=new Date().toISOString(),purchase:BarPurchase={id:barOrderAuditId(propertyId,operationId),operationId,intent,recordedAt:now,purchaseDate:date,currency:'MXN',amount:barMoney(amount),supplier:{uuid:null,name:null},supplierProvided:false,recordingBasis:'MANUAL_TOTAL_ONLY',invoiceReference:null,orderId:null,sourceAsOf:null,lines:[],actor};
+ const {document:indexDoc,state:index}=await indexDocument();
+ const audit:import('./binding-store').OperationalEvent={id:purchase.id,occurredAt:now,propertyId,eventType:'BAR_PURCHASE_TOTAL',source:'HOUSE_OS',entityType:'BAR_REPLENISHMENT',entityId:date,actor:actor.actorName,payload:{...actor,operationId,purchaseDate:date,purchaseId:purchase.id,amount:purchase.amount,currency:'MXN',recordingBasis:'MANUAL_TOTAL_ONLY',supplierProvided:false}};
+ // Existing atomic adapter and globally unique audit key prevent cross-month
+ // replay too. Index contents stay exact; no receipt/stock state is invented.
+ const committed=await commitBarOrderDocuments(propertyId,[{scope:indexScope,state:index,expectedRevision:indexDoc?.revision||0},{scope:purchaseScope(period),state:{...ledger.state,purchases:[...ledger.state.purchases,purchase]},expectedRevision:ledger.document?.revision||0}],audit);
+ if(!committed.ok)throw new BarOrderError('Purchases changed concurrently. Nothing was committed; review saved purchases.',409);
+ const saved=await readBarPurchaseMonth(propertyId,period);
+ if(!isDeepStrictEqual(saved.purchases.find(p=>p.operationId===operationId),purchase))throw new BarOrderError('Save readback is unconfirmed. Keep the same purchase intent.',503);
  return saved;
 }
 
