@@ -148,7 +148,8 @@
       "fix/d-bar-supplier-purchases-01": false,
       "ui/bar-dashboard-visual-batch": false,
       "fix/d-bar-count-units-01": false,
-      "fix/event-brief-whole-night-bar": false
+      "fix/event-brief-whole-night-bar": false,
+      "fix/b-event-checklist-save-speed": false
     }
   },
   "crons": [
