@@ -1,5 +1,5 @@
 import type {BarInventoryThreshold} from './bar-inventory-standard';
-export type AlcoholReplenishmentSupply={uuid:string;name:string;category:string|null;currentCountPresentation:number;presentationName:string|null;presentationUnit:string|null;price:number|null;priceWithTaxes:number|null;lastCountDate:string|null};
+export type AlcoholReplenishmentSupply={uuid:string;name:string;category:string|null;currentCountPresentation:number;presentationName:string|null;presentationUnit:string|null;price:number|null;priceWithTaxes:number|null;lastCountDate:string|null;stockConfirmed?:boolean};
 export type AlcoholReplenishmentRow={uuid:string;name:string;unit:string|null;current:number;par:number|null;quantity:number|null;unitCost:number|null;estimatedAmount:number|null;reason:string|null;warnings:string[]};
 export type PurchasingFact={amount:number|null;period:string;status:'COMPLETE'|'PARTIAL'|'UNAVAILABLE';source:'PARROT_PURCHASES'|'PARROT_SALES'|'NONE';reason:string};
 const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
@@ -17,7 +17,7 @@ export function alcoholParReplenishment(items:AlcoholReplenishmentSupply[],thres
   const unitMatches=Boolean(unit&&threshold&&(normalize(threshold.unitLabel)===normalize(item.presentationName||'')||normalize(threshold.unitLabel)===normalize(item.presentationUnit||'')));
   const negative=Number.isFinite(item.currentCountPresentation)&&item.currentCountPresentation<0;
   const warnings=[...(negative?['NEGATIVE STOCK']:[]),...(negative||!item.lastCountDate||!Number.isFinite(Date.parse(item.lastCountDate))?['PHYSICAL COUNT REQUIRED']:[])];
-  let reason:string|null=freshness!=='LIVE'?'Current inventory/cost source unavailable or stale':matches.length>1?'Conflicting canonical PAR':!threshold?'PAR not defined':!unitMatches?'PAR presentation unit unconfirmed':!Number.isFinite(item.currentCountPresentation)?'Usable current stock unconfirmed':!Number.isFinite(par)||par!<0?'PAR invalid':null;
+  let reason:string|null=freshness==='UNAVAILABLE'?'Current inventory/cost source unavailable':matches.length>1?'Conflicting canonical PAR':!threshold?'PAR not defined':!unitMatches?'PAR presentation unit unconfirmed':item.stockConfirmed===false||!Number.isFinite(item.currentCountPresentation)?'Usable current stock unconfirmed':!Number.isFinite(par)||par!<0?'PAR invalid':null;
   const quantity=reason===null?Math.max(0,par!-Math.max(item.currentCountPresentation,0)):null;
   if(!reason&&quantity!>0&&unitCost===null)reason='Canonical presentation cost unavailable';
   const amount=quantity===null?null:quantity===0?0:unitCost===null?null:quantity*unitCost;
