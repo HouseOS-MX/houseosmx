@@ -116,3 +116,13 @@ it('linked Cleaning obstruction metadata reactivates its one existing turnover e
  await db.query("update houseos_shared_documents set state_json=jsonb_set(state_json,'{guestCases}',$1::jsonb) where scope='house'",[JSON.stringify([{id:'new-obstruction',status:'OPEN',blockedUnitIds:['physical-bed'],cleaningObstruction:{requirementId:id(1),workId:'same-work',status:'REPORTED',reportedBy:'Synthetic Cleaner'}}])]);
  expect(await hidden()).toEqual([]);expect((await rows())).toHaveLength(1);
 });
+
+it('conflicts without a receipt or baseline when linked human facts change after preview before audit is appended',async()=>{
+ await requirement(db,1,{},false);const before=await rows(),p=await preview(db);
+ await db.query("update houseos_shared_documents set state_json=jsonb_set(state_json,'{guestCases}',$1::jsonb) where scope='house'",[JSON.stringify([{id:'new-human-hold',status:'OPEN',blockedUnitIds:['physical-bed'],cleaningObstruction:{requirementId:id(1),workId:'same-cycle',status:'REPORTED',reportedBy:'Synthetic Cleaner'}}])]);
+ expect(await rows()).toEqual(before);expect((await db.query('select id from houseos_operational_events')).rows).toHaveLength(0);
+ expect((await execute(db,p.token)).conflict).toBe(true);
+ expect((await db.query("select id from houseos_operational_events where event_type='COMMISSIONING_RESET'")).rows).toHaveLength(0);
+ expect((await db.query("select scope from houseos_shared_documents where scope=$1",['commissioning-reset-v1:'+PROPERTY])).rows).toHaveLength(0);
+ expect(await rows()).toEqual(before);
+});

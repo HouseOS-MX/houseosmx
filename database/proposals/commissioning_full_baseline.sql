@@ -94,7 +94,7 @@ life as(select revision from public.houseos_shared_documents where scope='requir
 cutoff as(select revision,state_json from public.houseos_shared_documents where scope='commissioning-reset-v1:'||p_property),
 g as(select count(*) n,count(*)filter(where already_history) already,
  coalesce(jsonb_object_agg(key_hash,jsonb_build_object('id',id,'sourceHash',source_hash,'humanHash',human_hash,'auditHash',audit_hash,'serviceDate',service_day,'source',source)),'{}'::jsonb) entries,
- md5(coalesce(string_agg(id::text||row_hash||audit_hash,',' order by id),'')) rows_hash from rows)
+ md5(coalesce(string_agg(id::text||row_hash||source_hash||human_hash||audit_hash,',' order by id),'')) rows_hash from rows)
 select jsonb_build_object('schemaVersion',1,'operation','BASELINE_RETIREMENT','cutoffDay',(select day from h),'candidates',n,'eligible',n,'alreadyHistoryCovered',already,
  'entries',entries,'ids',coalesce((select jsonb_agg(id order by id) from rows),'[]'::jsonb),
  'bySource',coalesce((select jsonb_object_agg(source,c) from(select source,count(*) c from rows group by source)x),'{}'::jsonb),
