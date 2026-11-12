@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/b-guest-issue-save-01": false,
       "ui/oversight-standing-active-dots": false,
       "fix/coverage-full-day-compact": false,
       "ui/coverage-combined-bottom-row": false,

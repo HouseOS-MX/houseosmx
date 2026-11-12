@@ -2,7 +2,7 @@ import {beforeEach,describe,expect,it,vi} from "vitest";
 const mocks=vi.hoisted(()=>({read:vi.fn(),save:vi.fn(),reconcile:vi.fn(),event:vi.fn(),cloudbeds:vi.fn()}));
 vi.mock("@/server/house-store",()=>({getSharedDocument:mocks.read,saveSharedDocument:mocks.save}));
 vi.mock("@/server/requirement-engine",()=>({reconcileRequirements:mocks.reconcile}));
-vi.mock("@/server/binding-store",()=>({appendOperationalEvent:mocks.event}));
+vi.mock("@/server/binding-store",()=>({appendOperationalEvent:mocks.event,appendOperationalEventOnce:mocks.event}));
 vi.mock("@/server/cloudbeds-sync",()=>({getCanonicalCloudbedsToday:mocks.cloudbeds}));
 import {actOnGuestConductCase,createGuestConductCase} from "@/server/guest-case-service";
 

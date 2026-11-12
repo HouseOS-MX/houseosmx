@@ -6,7 +6,7 @@ import {LATE_CHECKOUT_STANDARD_ID} from "@/domain/late-checkout-workflow";
 import {applyGuestConductAction,guestConductDefinition,guestConductNotification,guestConductOutcome,guestConductOwner,guestConductRequiredActions,guestConductSeverity,isGuestConductOffense,notificationEvent,type GuestConductAction,type GuestConductOffense} from "@/domain/guest-conduct";
 import {operatingDateFor} from "@/domain/operating-day";
 import type {GuestCase,RuntimeState} from "@/domain/types";
-import {appendOperationalEvent} from "@/server/binding-store";
+import {appendOperationalEvent,appendOperationalEventOnce} from "@/server/binding-store";
 import {getSharedDocument,saveSharedDocument,type StoredUser} from "@/server/house-store";
 import {reconcileRequirements,guestCandidates} from "@/server/requirement-engine";
 import {getCanonicalCloudbedsToday} from "@/server/cloudbeds-sync";
@@ -37,6 +37,7 @@ const stateFrom=(value:unknown)=>{
 };
 
 export interface CreateGuestCaseInput{
+ requestId?:string;
  guest:string;
  reservationID:string;
  category:string;
@@ -60,6 +61,12 @@ export interface CreateGuestConductInput{
  roomId?:string;
  location?:string;
 }
+
+export class GuestCaseFollowUpPending extends Error{
+ constructor(public readonly caseRecord:GuestCase){super('Case saved. Required reconciliation or audit confirmation is pending. Retry this same submission to finish; do not log it again.');this.name='GuestCaseFollowUpPending';}
+}
+const creationEventId=(id:string,type:string)=>{const h=createHash('sha256').update(JSON.stringify([PROPERTY_ID,id,type])).digest('hex');return `${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`;};
+async function finishCreation(row:GuestCase,finish:()=>Promise<void>){try{await finish();return row}catch{throw new GuestCaseFollowUpPending(row)}}
 
 function validateCreate(input:CreateGuestCaseInput){
  if(text(input.category)==='Cleaning obstruction')throw new Error('Use the canonical Cleaning work obstruction control.');
@@ -95,11 +102,15 @@ export async function listGuestCases(){
 
 export async function createGuestCase(input:CreateGuestCaseInput,user:StoredUser){
  validateCreate(input);
+ if(input.requestId&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.requestId))throw new Error('Invalid guest case submission identity.');
  const stamp=new Date().toISOString(),isBedBug=text(input.category)==="Bed Bugs";
  const row:GuestCase={id:`GI-${randomUUID()}`,time:stamp,guest:text(input.guest),reservationID:text(input.reservationID),category:text(input.category),severity:isBedBug?"critical":input.severity,detail:text(input.detail),immediateAction:text(input.immediateAction)||undefined,guestOwner:text(input.guestOwner),opsOwner:isBedBug?"Management":text(input.opsOwner),status:"OPEN",containment:Boolean(input.containment||isBedBug),roomId:text(input.roomId)||undefined,location:text(input.location)||undefined,blockedUnitIds:input.blockedUnitIds,followUpStatus:"NOT_REQUIRED",guestOutcome:"UNKNOWN",operationalOutcome:"UNCONFIRMED",followUpHistory:[]};
- const saved=await mutateHouse(user.displayName,current=>{const containment=guestContainmentRoomUpdate(row,user.displayName);return{caseRecord:row,state:{...current,rooms:containment?{...current.rooms,[containment.roomId]:containment.status}:current.rooms,roomControls:containment?{...current.roomControls,[containment.roomId]:containment.control}:current.roomControls,guestCases:[row,...current.guestCases]}};});
- await reconcileAndRecord(saved,"GUEST_CASE_CREATED",user,{category:saved.category,severity:saved.severity,guestOwner:saved.guestOwner,opsOwner:saved.opsOwner,containment:Boolean(saved.containment)});
- return saved;
+ if(input.requestId)row.id=`GI-${createHash('sha256').update(JSON.stringify([PROPERTY_ID,user.id,input.requestId])).digest('hex').slice(0,32)}`;
+ const saved=await mutateHouse(user.displayName,current=>{const prior=current.guestCases.find(r=>r.id===row.id);if(prior){for(const key of ['guest','reservationID','category','severity','detail','immediateAction','guestOwner','opsOwner','containment','roomId','location','blockedUnitIds'] as const)if(JSON.stringify(prior[key])!==JSON.stringify(row[key]))throw new Error('This submission is already saved with different facts. Open the existing case.');return{caseRecord:prior,state:current};}const containment=guestContainmentRoomUpdate(row,user.displayName);return{caseRecord:row,state:{...current,rooms:containment?{...current.rooms,[containment.roomId]:containment.status}:current.rooms,roomControls:containment?{...current.roomControls,[containment.roomId]:containment.control}:current.roomControls,guestCases:[row,...current.guestCases]}};});
+ return finishCreation(saved,async()=>{
+  await reconcileRequirements();
+  await appendOperationalEventOnce({id:creationEventId(saved.id,'GUEST_CASE_CREATED'),propertyId:PROPERTY_ID,eventType:'GUEST_CASE_CREATED',source:'GUEST_RECOVERY',sourceRef:saved.id,entityType:'GUEST_CASE',entityId:saved.id,actor:user.displayName,correlationId:saved.id,payload:{reservationID:saved.reservationID,guest:saved.guest,createdAt:saved.time,status:'OPEN',guestOutcome:'UNKNOWN',operationalOutcome:'UNCONFIRMED',category:saved.category,severity:saved.severity,guestOwner:saved.guestOwner,opsOwner:saved.opsOwner,containment:Boolean(saved.containment)}});
+ });
 }
 
 function validateConduct(input:CreateGuestConductInput){
@@ -114,21 +125,21 @@ export async function createGuestConductCase(input:CreateGuestConductInput,user:
  const source=await getCanonicalCloudbedsToday(),stay=source.data.inHouse.find(row=>row.reservationID===text(input.reservationID)&&row.status.toLowerCase()==="checked_in");
  if(!stay)throw new Error("The conduct incident must be linked to a current canonical Cloudbeds stay.");
  const createdAt=new Date().toISOString(),definition=guestConductDefinition(input.offense),level=definition.level,owner=guestConductOwner(level);
- let created=false;
  const saved=await mutateHouse(user.displayName,current=>{
   const previousIncidentIds=current.guestCases.filter(row=>row.conduct?.reservationID===text(input.reservationID)).map(row=>row.id);
   const id=`GI-${createHash("sha256").update(JSON.stringify([PROPERTY_ID,text(input.reservationID),input.offense,new Date(input.occurredAt).toISOString(),text(input.detail)])).digest("hex").slice(0,32)}`;
-  const duplicate=current.guestCases.find(row=>row.id===id);if(duplicate){created=false;return{caseRecord:duplicate,state:current};}
+  const duplicate=current.guestCases.find(row=>row.id===id);if(duplicate)return{caseRecord:duplicate,state:current};
   const row:GuestCase={id,time:createdAt,guest:stay.guestName,reservationID:text(input.reservationID),category:"Guest Conduct & Safety",severity:guestConductSeverity(level),detail:text(input.detail),immediateAction:level===null?"MANAGEMENT REVIEW REQUIRED":`POLICY LEVEL ${level} · ${guestConductRequiredActions(level)[0]}`,guestOwner:owner,opsOwner:owner,status:"OPEN",roomId:text(input.roomId)||undefined,location:text(input.location)||undefined,followUpStatus:"NOT_REQUIRED",guestOutcome:"UNKNOWN",operationalOutcome:"UNCONFIRMED",followUpHistory:[],conduct:{propertyId:PROPERTY_ID,reservationID:text(input.reservationID),offense:input.offense,offenseLabel:definition.label,qualifiers:Object.fromEntries(Object.entries(input.qualifiers||{}).map(([key,value])=>[key,text(value)]).filter(([,value])=>Boolean(value))),policyLevel:level,classificationState:level===null?"MANAGEMENT_REVIEW_REQUIRED":"POLICY_ASSIGNED",description:text(input.detail),reportingActor:{id:user.id,displayName:user.displayName},occurredAt:new Date(input.occurredAt).toISOString(),createdAt,managementNotification:guestConductNotification(level),requiredActions:[...guestConductRequiredActions(level)],evidenceReferences:[],witnessReferences:[],actionsTaken:[],outcome:guestConductOutcome(level),previousIncidentIds,blacklistReview:"NOT_REQUIRED",futureManagementNotification:level!==null&&level>=3?notificationEvent():undefined}};
-  created=true;return{caseRecord:row,state:{...current,guestCases:[row,...current.guestCases]}};
+  return{caseRecord:row,state:{...current,guestCases:[row,...current.guestCases]}};
  });
- if(!created){await reconcileRequirements();return saved;}
  const conduct=saved.conduct;if(!conduct)throw new Error("Guest conduct incident persistence failed.");
+ return finishCreation(saved,async()=>{
  await reconcileRequirements();
- await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:"GUEST_CONDUCT_INCIDENT_CREATED",source:"GUEST_CONDUCT",sourceRef:saved.id,entityType:"GUEST_CASE",entityId:saved.id,personId:user.id,actor:user.displayName,correlationId:saved.id,payload:{guestCaseId:saved.id,reservationID:saved.reservationID,policyLevel:conduct.policyLevel,offense:conduct.offense,occurredAt:conduct.occurredAt,managementNotification:conduct.managementNotification,classificationState:conduct.classificationState}});
- if(conduct.policyLevel!==null&&conduct.policyLevel>=3)await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:"GUEST_CONDUCT_MANAGEMENT_NOTIFICATION_REQUIRED",source:"GUEST_CONDUCT",sourceRef:saved.id,entityType:"GUEST_CASE",entityId:saved.id,personId:user.id,actor:user.displayName,correlationId:saved.id,payload:{guestCaseId:saved.id,reservationID:saved.reservationID,policyLevel:conduct.policyLevel,offense:conduct.offense,occurredAt:conduct.occurredAt,createdAt:conduct.createdAt,transport:"UNSPECIFIED"}});
- else if(conduct.managementNotification!=="FRONT_DESK")await appendOperationalEvent({propertyId:PROPERTY_ID,eventType:"GUEST_CONDUCT_MANAGEMENT_REVIEW_REQUIRED",source:"GUEST_CONDUCT",sourceRef:saved.id,entityType:"GUEST_CASE",entityId:saved.id,personId:user.id,actor:user.displayName,correlationId:saved.id,payload:{guestCaseId:saved.id,reservationID:saved.reservationID,policyLevel:conduct.policyLevel,offense:conduct.offense,occurredAt:conduct.occurredAt,createdAt:conduct.createdAt}});
- return saved;
+ const record=(eventType:string,payload:Record<string,unknown>)=>appendOperationalEventOnce({id:creationEventId(saved.id,eventType),propertyId:PROPERTY_ID,eventType,source:'GUEST_CONDUCT',sourceRef:saved.id,entityType:'GUEST_CASE',entityId:saved.id,personId:user.id,actor:user.displayName,correlationId:saved.id,payload:{...payload,createdAt:conduct.createdAt,reportingActor:conduct.reportingActor}});
+ await record('GUEST_CONDUCT_INCIDENT_CREATED',{guestCaseId:saved.id,reservationID:saved.reservationID,policyLevel:conduct.policyLevel,offense:conduct.offense,occurredAt:conduct.occurredAt,managementNotification:conduct.managementNotification,classificationState:conduct.classificationState});
+ if(conduct.policyLevel!==null&&conduct.policyLevel>=3)await record('GUEST_CONDUCT_MANAGEMENT_NOTIFICATION_REQUIRED',{guestCaseId:saved.id,reservationID:saved.reservationID,policyLevel:conduct.policyLevel,offense:conduct.offense,occurredAt:conduct.occurredAt,createdAt:conduct.createdAt,transport:'UNSPECIFIED'});
+ else if(conduct.managementNotification!=='FRONT_DESK')await record('GUEST_CONDUCT_MANAGEMENT_REVIEW_REQUIRED',{guestCaseId:saved.id,reservationID:saved.reservationID,policyLevel:conduct.policyLevel,offense:conduct.offense,occurredAt:conduct.occurredAt,createdAt:conduct.createdAt});
+ });
 }
 
 export async function actOnGuestConductCase(id:string,action:CaseTransition,user:StoredUser,mutation:CaseMutation){
