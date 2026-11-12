@@ -1,6 +1,7 @@
 import type {BarInventoryThreshold} from './bar-inventory-standard';
-export type AlcoholReplenishmentSupply={uuid:string;name:string;category:string|null;currentCountPresentation:number;presentationName:string|null;presentationUnit:string|null;price:number|null;priceWithTaxes:number|null;lastCountDate:string|null;stockConfirmed?:boolean};
-export type AlcoholReplenishmentRow={uuid:string;name:string;unit:string|null;current:number;par:number|null;quantity:number|null;unitCost:number|null;estimatedAmount:number|null;reason:string|null;warnings:string[]};
+import {barConfirmedUnit,barUnitLabel} from './bar-count-units';
+export type AlcoholReplenishmentSupply={uuid:string;supplyId?:string|null;name:string;category:string|null;currentCountPresentation:number;presentationName:string|null;presentationUnit:string|null;price:number|null;priceWithTaxes:number|null;lastCountDate:string|null;stockConfirmed?:boolean};
+export type AlcoholReplenishmentRow={uuid:string;name:string;unit:string|null;current:number;par:number|null;quantity:number|null;unitCost:number|null;estimatedAmount:number|null;reason:string|null;warnings:string[];confirmedUnit?:boolean;suggestedQuantity?:number|null;costUnitConfirmed?:boolean};
 export type PurchasingFact={amount:number|null;period:string;status:'COMPLETE'|'PARTIAL'|'UNAVAILABLE';source:'PARROT_PURCHASES'|'PARROT_SALES'|'HOUSE_OS_PURCHASES'|'NONE';reason:string};
 const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
 const alcoholCategories=new Set(['cerveza','beer','gin','liquor','liqueur','licor','mezcal','rum','ron','tequila','vodka','whisky','whiskey','wine','vino']);
@@ -11,7 +12,7 @@ export const unavailableAlcoholPurchases=(period:string):PurchasingFact=>({amoun
 export function alcoholParReplenishment(items:AlcoholReplenishmentSupply[],thresholds:BarInventoryThreshold[],freshness:'LIVE'|'STALE'|'UNAVAILABLE',truncated=false){
  const rows:AlcoholReplenishmentRow[]=items.filter(item=>alcoholCategories.has(normalize(item.category||''))).map(item=>{
   const matches=thresholds.filter(t=>t.supplyUuid===item.uuid),threshold=matches.length===1?matches[0]:undefined;
-  const unit=item.presentationName||item.presentationUnit,par=threshold?.ideal??null;
+  const confirmation=barConfirmedUnit(item,threshold),unit=confirmation?barUnitLabel(confirmation.unit):item.presentationName||item.presentationUnit,par=threshold?.ideal??null;
   const price=item.priceWithTaxes!==null?item.priceWithTaxes:item.price;
   const unitCost=typeof price==='number'&&Number.isFinite(price)&&price>0?price:null;
   const unitMatches=Boolean(unit&&threshold&&(normalize(threshold.unitLabel)===normalize(item.presentationName||'')||normalize(threshold.unitLabel)===normalize(item.presentationUnit||'')));
@@ -19,10 +20,12 @@ export function alcoholParReplenishment(items:AlcoholReplenishmentSupply[],thres
   const warnings=[...(negative?['NEGATIVE STOCK']:[]),...(negative||!item.lastCountDate||!Number.isFinite(Date.parse(item.lastCountDate))?['PHYSICAL COUNT REQUIRED']:[])];
   let reason:string|null=freshness==='UNAVAILABLE'?'Current inventory/cost source unavailable':matches.length>1?'Conflicting canonical PAR':!threshold?'PAR not defined':!unitMatches?'PAR presentation unit unconfirmed':item.stockConfirmed===false||!Number.isFinite(item.currentCountPresentation)?'Usable current stock unconfirmed':!Number.isFinite(par)||par!<0?'PAR invalid':null;
   const quantity=reason===null?Math.max(0,par!-Math.max(item.currentCountPresentation,0)):null;
+  const suggestedQuantity=confirmation&&quantity!==null?Math.ceil(quantity):null;
   if(!reason&&quantity!>0&&unitCost===null)reason='Canonical presentation cost unavailable';
-  const amount=quantity===null?null:quantity===0?0:unitCost===null?null:quantity*unitCost;
+  if(!reason&&quantity!>0&&confirmation&&!confirmation.pricePerUnitConfirmed)reason=`Price per ${confirmation.unit==='BOX'?'box':'bottle'} unconfirmed; source price unchanged`;
+  const amount=quantity===null?null:quantity===0?0:unitCost===null?null:(suggestedQuantity??quantity)*unitCost;
   if(amount!==null&&(!Number.isFinite(amount)||!Number.isSafeInteger(Math.round(amount*100))))reason='Estimated amount exceeds supported range';
-  return {uuid:item.uuid,name:item.name,unit,current:item.currentCountPresentation,par,quantity,unitCost,estimatedAmount:reason===null&&amount!==null?round(amount):null,reason,warnings};
+  return {uuid:item.uuid,name:item.name,unit,current:item.currentCountPresentation,par,quantity,unitCost,estimatedAmount:reason===null&&amount!==null?round(amount):null,reason,warnings,...(confirmation?{confirmedUnit:true,suggestedQuantity,costUnitConfirmed:confirmation.pricePerUnitConfirmed}:{})};
  });
  const known=rows.filter(row=>row.estimatedAmount!==null),knownSubtotal=round(known.reduce((sum,row)=>sum+row.estimatedAmount!,0));
  const complete=freshness==='LIVE'&&!truncated&&rows.length>0&&known.length===rows.length&&Number.isSafeInteger(Math.round(knownSubtotal*100));

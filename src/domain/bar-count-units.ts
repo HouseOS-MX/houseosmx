@@ -1,0 +1,27 @@
+import type {HumanActorAttribution} from './human-attribution';
+import type {BarInventoryThreshold} from './bar-inventory-standard';
+
+export type BarCountUnit='BOX'|'BOTTLE';
+export type BarUnitConfirmation={unit:BarCountUnit;confirmedAt:string;actor:HumanActorAttribution;rawPresentationName:string|null;rawPresentationUnit:string|null;pricePerUnitConfirmed:boolean};
+/** Exact existing identities confirmed by the Owner. No category/name inference,
+ * pack size, recipe conversion or replacement supplier entity is established. */
+export const barUnitConfirmationTargets:Record<string,{supplyId:string;unit:BarCountUnit}>={
+ '68946f30-c548-40f8-b9b4-e7f740730be4':{supplyId:'IN-1788282289422',unit:'BOX'},
+ '759e1c8a-7717-4997-935d-9f35e1bcb408':{supplyId:'IN-1788283075696',unit:'BOX'},
+ '2077d698-d202-444b-8269-7a93d231a497':{supplyId:'IN-1793743397657',unit:'BOX'},
+ 'f7952ee9-0350-4f3e-9159-a8f3251cbf39':{supplyId:'IN-1793743616257',unit:'BOX'},
+ '4b6c7294-b0cd-4fcd-bd26-6ddc7a39dc80':{supplyId:'IN-1768276390748',unit:'BOX'},
+ '826d4047-ccbe-4f3d-8f13-01373a9abdb5':{supplyId:'IN-1788282017908',unit:'BOX'},
+ 'f5d9bf24-4d2d-4235-b7ee-60a8cd929ab0':{supplyId:'IN-1788282103886',unit:'BOX'},
+ '27c94cac-17a6-416d-b28a-aa9afda7348c':{supplyId:'IN-1793224406330',unit:'BOTTLE'},
+ '3ceb24b2-01a5-4970-8644-af8b21f96651':{supplyId:'IN-1793224508546',unit:'BOTTLE'},
+ '03f3da52-d361-4f65-abe2-ffd1078b3154':{supplyId:'IN-1793224563383',unit:'BOTTLE'},
+ '5141c666-1cfb-4a4c-9959-a9bf81f5a830':{supplyId:'IN-1793225033972',unit:'BOTTLE'},
+ 'a1adbb25-7f18-491a-896b-115c426d957f':{supplyId:'IN-1793224329523',unit:'BOTTLE'},
+};
+type Source={uuid:string;supplyId?:string|null;presentationName:string|null;presentationUnit:string|null};
+export const barUnitLabel=(unit:BarCountUnit)=>unit==='BOX'?'boxes':'bottles';
+export function barConfirmedUnit(item:Source,threshold?:BarInventoryThreshold){
+ const target=barUnitConfirmationTargets[item.uuid],confirmation=threshold?.unitConfirmation;
+ return target&&target.supplyId===item.supplyId&&threshold?.supplyId===item.supplyId&&confirmation?.unit===target.unit&&confirmation.actor?.actorUserId&&Number.isFinite(Date.parse(confirmation.confirmedAt))&&confirmation.rawPresentationName===item.presentationName&&confirmation.rawPresentationUnit===item.presentationUnit?confirmation:null;
+}

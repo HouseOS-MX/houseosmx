@@ -3,6 +3,7 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {emptyBarInventoryStandardState,normalizeBarInventoryStandard,type BarInventoryThresholdInput} from "@/domain/bar-inventory-standard";
 import type {SharedSyncState} from "@/lib/use-shared-state";
+import type {BarCountUnit} from '@/domain/bar-count-units';
 
 type Result={ok:true}|{ok:false;error:string};
 
@@ -46,8 +47,8 @@ export function useBarInventoryStandard(propertyId?:string){
       const message=error instanceof Error?error.message:"Inventory standard save failed.";
       if(currentGeneration!==generation.current)return {ok:false,error:message};
       saving.current=false;
-      await refresh();setSync(current=>({...current,message:`Changes were not saved: ${message}`}));return {ok:false,error:message};
+      await refresh();setSync(current=>({...current,message:`${action==='CONFIRM_UNIT'?'Unit save is unconfirmed; review saved state':'Changes were not saved'}: ${message}`}));return {ok:false,error:message};
     }finally{if(currentGeneration===generation.current)saving.current=false;}
   },[endpoint,accept,refresh]);
-  return {state,sync,permissions,saveThreshold:(input:BarInventoryThresholdInput)=>change("SAVE",{supplyUuid:input.supplyUuid,minimum:input.minimum,ideal:input.ideal})};
+  return {state,sync,permissions,saveThreshold:(input:BarInventoryThresholdInput)=>change("SAVE",{supplyUuid:input.supplyUuid,minimum:input.minimum,ideal:input.ideal}),confirmUnit:(supplyUuid:string,unit:BarCountUnit,pricePerUnitConfirmed:boolean)=>change('CONFIRM_UNIT',{supplyUuid,unit,pricePerUnitConfirmed})};
 }
