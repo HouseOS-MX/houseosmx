@@ -4,11 +4,12 @@ const mocks=vi.hoisted(()=>({session:vi.fn(),profile:vi.fn(),create:vi.fn(),act:
 vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic"})})}));
 vi.mock("@/server/house-store",()=>({sessionUser:mocks.session}));
 vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:mocks.profile,permissionDenied:(permission:string)=>Response.json({ok:false,error:`Permission required: ${permission}.`},{status:403})}));
-vi.mock("@/server/guest-case-service",()=>({createGuestCase:vi.fn(),actOnGuestCase:vi.fn(),listGuestCases:mocks.list,createGuestConductCase:mocks.create,actOnGuestConductCase:mocks.act}));
+vi.mock("@/server/guest-case-service",async importOriginal=>({GuestCaseFollowUpPending:(await importOriginal<typeof import('@/server/guest-case-service')>()).GuestCaseFollowUpPending,createGuestCase:vi.fn(),actOnGuestCase:vi.fn(),listGuestCases:mocks.list,createGuestConductCase:mocks.create,actOnGuestConductCase:mocks.act}));
 vi.mock("@/server/binding-store",()=>({listAllRequirements:mocks.requirements}));
 vi.mock("@/server/action-timing",()=>({withActionTiming:(run:()=>unknown)=>run()}));
 
 import {GET,POST} from "@/app/api/guest-care/route";
+import {GuestCaseFollowUpPending} from '@/server/guest-case-service';
 const report={action:"CREATE_CONDUCT",guest:"Synthetic Guest",reservationID:"R-1",offense:"AGGRESSION_OR_THREATS",detail:"Guest threatened another person.",occurredAt:"2026-09-15T06:00:00.000Z",roomId:"ROOM-1",location:"Room 01"};
 const post=(body:unknown)=>POST(new Request("http://localhost/api/guest-care",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({operationId:"test-action",expectedVersion:0,...body as object})}));
 const allow=(...permissions:string[])=>mocks.profile.mockResolvedValue({permissions,properties:["8335835769864192"]});
@@ -23,5 +24,6 @@ describe("Guest Conduct & Safety route authorization",()=>{
  it("requires management authority for reclassification and reopening",async()=>{allow("GUEST_CONDUCT_LEVEL1_ACTION");for(const action of ["REOPEN_CASE","RECLASSIFY_CASE"])expect((await post({action,id:"GI-1",note:"Reassessment evidence",category:"Safety",reason:"Reviewed facts",evidenceReference:"Ref 123"})).status).toBe(403);allow("GUEST_CONDUCT_CLASSIFY");expect((await post({action:"REOPEN_CASE",id:"GI-1",note:"Reassessment evidence"})).status).toBe(200);});
  it("uses the current policy level for resolution permission",async()=>{mocks.list.mockResolvedValue([{id:"GI-1",category:"Guest Conduct & Safety",conduct:{policyLevel:3}}]);allow("GUEST_CONDUCT_LEVEL1_ACTION");expect((await post({action:"RESOLVE_CONDUCT",id:"GI-1",note:"Complete response evidence"})).status).toBe(403);allow("GUEST_CONDUCT_REMOVAL_OUTCOME");expect((await post({action:"RESOLVE_CONDUCT",id:"GI-1",note:"Complete response evidence"})).status).toBe(200);});
  it("rejects lifecycle writes without the observed version",async()=>{allow("GUEST_CONDUCT_CLASSIFY");expect((await post({action:"REOPEN_CASE",id:"GI-1",expectedVersion:null})).status).toBe(400);expect(mocks.act).not.toHaveBeenCalled();});
+ it('returns a saved-case receipt with explicit pending follow-up instead of a false unsaved claim',async()=>{mocks.create.mockRejectedValueOnce(new GuestCaseFollowUpPending({id:'GI-SAVED'} as never));const response=await post(report);expect(response.status).toBe(202);expect(await response.json()).toMatchObject({ok:false,persisted:true,followUpPending:true,caseRecord:{id:'GI-SAVED'}});});
 
 });

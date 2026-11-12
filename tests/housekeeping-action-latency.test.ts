@@ -1,4 +1,4 @@
-import {beforeEach,expect,it,vi} from 'vitest';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 const f=vi.hoisted(()=>({docs:{} as Record<string,any>,rows:[] as any[],events:[] as any[],calls:[] as string[],delay:0,queue:{} as any,today:{} as any,failAudit:false,conflicts:0}));
 const io=async(name:string)=>{f.calls.push(name);if(f.delay)await new Promise(r=>setTimeout(r,f.delay));};
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic'})})}));
@@ -24,12 +24,14 @@ import {applyRequirementLifecycleAction} from '@/server/requirement-lifecycle-se
 const date='2026-10-01',asOf='2026-10-01T18:00:00Z';
 const post=(action:string,id='A')=>POST(new Request('https://synthetic.invalid/api/housekeeping/work',{method:'POST',body:JSON.stringify({date,workId:id,action})}));
 beforeEach(()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date(asOf));
  f.delay=0;f.calls=[];f.rows=[];f.events=[];f.failAudit=false;f.conflicts=0;
  f.docs={house:{revision:1,state:{operatingDate:date,rooms:{},guestCases:[]}},tools:{revision:1,state:{people:[],standards:[],scheduleAssignments:[]}},['housekeeping-'+date]:{revision:1,state:{}},'requirement-lifecycle-v1':{revision:1,state:{controls:{}}}};
  f.queue={date,asOf,sourceFreshness:'LIVE',housekeepingAvailable:true,turnover:['A','B'].map(id=>({id,kind:'TURNOVER',ownerFunction:'Cleaning',roomID:'UNIT-'+id,houseRoomId:'room-1',mappingConfidence:'EXACT_ID',workReleased:true,roomOccupied:false,sourceObservedAt:asOf,reservationID:'synthetic-'+id,roomName:'Synthetic bed '+id,outcome:'Physically clean the bed',priority:'NORMAL'})),arrivalReadiness:[]};
  f.today={data:{date,asOf,property:{id:'8335835769864192'},counts:{housekeepingAvailable:true},housekeeping:[],inHouse:[]},sync:{freshness:'LIVE',syncedAt:asOf}};
  f.rows=f.queue.turnover.map((item:any)=>({...cloudbedsCandidates(item,{status:'OPEN',evidence:[]},{},false)[0],id:'REQ-'+item.id}));
 });
+afterEach(()=>vi.useRealTimers());
 it.each(['START','SUBMIT','START','SUBMIT','START','SUBMIT'])('profiles the real route, B2 classifier, lifecycle CAS and selected engine for %s',async action=>{
  if(action==='SUBMIT')f.docs['housekeeping-'+date].state.A={status:'IN_PROGRESS',evidence:[],updatedBy:'Synthetic Cleaner'};
  f.delay=Number(process.env.C3F_IO_DELAY_MS||0);const started=performance.now(),response=await post(action),total=performance.now()-started;

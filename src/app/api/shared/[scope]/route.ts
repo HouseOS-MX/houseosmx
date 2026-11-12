@@ -24,6 +24,7 @@ import {providerUnavailableResponse} from "@/server/provider-errors";
 import {after} from "next/server";
 import {syncEventReadinessThreeSIfActivated} from "@/server/event-readiness-three-s";
 import {preserveHumanAttribution} from '@/server/human-attribution-writer';
+import {canReadHousekeepingWork} from '@/server/housekeeping-read-access';
 export const runtime="nodejs";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const housekeepingScope=/^housekeeping-\d{4}-\d{2}-\d{2}$/;
@@ -33,7 +34,7 @@ async function authorize(scope:string,mode:"READ"|"WRITE"){
   const user=await actor();if(!user)return{user:null,profile:null,response:Response.json({error:"Unauthorized"},{status:401})};
   const profile=await resolvedAccessProfileForUser(user);if(!profile||!hasPropertyAccess(profile,PROPERTY_ID))return{user:null,profile:null,response:Response.json({error:"Property access required."},{status:403})};
   if(isProgrammingScope(scope)&&mode==="WRITE"&&!hasPermission(profile,"FRONT_DESK_VIEW"))return{user:null,profile:null,response:permissionDenied("FRONT_DESK_VIEW")};
-  const permission=scopePermission(scope,mode);if(scope==='tools'?!canReadScopedTools(profile):permission&&!hasPermission(profile,permission))return{user:null,profile:null,response:permissionDenied(permission||'TOOLS')};const personId=scope==="house"&&hasPermission(profile,"SHIFT_EXECUTION")?(await canonicalPersonForUser(user.id))?.id:null;return{user,profile,personId,response:null};
+  const permission=scopePermission(scope,mode),verificationRead=mode==='READ'&&housekeepingScope.test(scope)&&await canReadHousekeepingWork(profile,scope.slice('housekeeping-'.length));if(scope==='tools'?!canReadScopedTools(profile):permission&&!hasPermission(profile,permission)&&!verificationRead)return{user:null,profile:null,response:permissionDenied(permission||'TOOLS')};const personId=scope==="house"&&hasPermission(profile,"SHIFT_EXECUTION")?(await canonicalPersonForUser(user.id))?.id:null;return{user,profile,personId,response:null};
 }
 const project=(scope:string,state:unknown,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>,actor?:{id:string;personId?:string|null;userCode?:string})=>scope==="house"?projectHouseState(state,profile,actor):scope==='tools'&&actor?projectToolsState(state,profile,actor):state;
 const projectedDocument=(scope:string,document:Awaited<ReturnType<typeof getSharedDocument>>,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>,actor?:{id:string;personId?:string|null;userCode?:string})=>document?{...document,state:project(scope,document.state,profile,actor)}:{scope,revision:0,state:null,updatedAt:null,updatedBy:null};

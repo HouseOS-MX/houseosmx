@@ -134,6 +134,25 @@ export function saveWorldBarDocument(scope:string,state:unknown,expectedRevision
   db.exec('COMMIT');return {ok:true as const,documents:[document]};
  }catch(error){db.exec('ROLLBACK');throw error;}
 }
+/** Local equivalent of the existing multi-document CAS, limited by its server adapter. */
+export function saveRoomMoveDocuments(writes:Array<{scope:string;state?:unknown;expectedRevision:number;assertOnly?:boolean}>,audit:OperationalEvent|undefined,actorName:string){
+ const db=openDatabase();db.exec('BEGIN IMMEDIATE');try{
+  for(const w of writes)if((getSharedDocument(w.scope)?.revision??0)!==w.expectedRevision){db.exec('ROLLBACK');return{ok:false as const};}
+  const documents:SharedDocument[]=[];
+  for(const w of writes.filter(w=>!w.assertOnly)){
+   let state=w.state;
+   if(w.scope==='house'){
+    const prior=getSharedDocument('house')?.state as Record<string,unknown>;
+    if((state as Record<string,unknown>).operatingDate!==prior.operatingDate)throw Error('Physical reconciliation cannot change the House date.');
+    state={...(state as object),...('developmentTaskArchive' in prior?{developmentTaskArchive:prior.developmentTaskArchive}:{})};
+   }
+   const d:SharedDocument={scope:w.scope,state,revision:w.expectedRevision+1,updatedAt:new Date().toISOString(),updatedBy:actorName};
+   db.prepare('INSERT INTO shared_documents(scope,revision,state_json,updated_at,updated_by) VALUES(?,?,?,?,?) ON CONFLICT(scope) DO UPDATE SET revision=excluded.revision,state_json=excluded.state_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by').run(d.scope,d.revision,JSON.stringify(state),d.updatedAt,d.updatedBy);documents.push(d);
+  }
+  if(audit)db.prepare('INSERT INTO houseos_operational_events(id,occurred_at,property_id,event_type,source,source_ref,entity_type,entity_id,requirement_id,actor,correlation_id,payload_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(audit.id,audit.occurredAt,audit.propertyId,audit.eventType,audit.source,audit.sourceRef||null,audit.entityType,audit.entityId,audit.requirementId||null,audit.actor,audit.correlationId||null,JSON.stringify(audit.payload));
+  db.exec('COMMIT');return{ok:true as const,documents};
+ }catch(error){db.exec('ROLLBACK');throw error;}
+}
 export function readWorldBarEventRows(propertyId:string,input:import('./house-store').WorldBarHistoryQuery){
  const where=['property_id=?',"entity_type='WORLD_AT_BAR'"],args:Array<string|number>=[propertyId];
  if(input.id){where.push('id=?');args.push(input.id);}
