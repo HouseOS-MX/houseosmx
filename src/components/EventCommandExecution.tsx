@@ -11,7 +11,7 @@ import {readEventCommandPlan} from '@/lib/event-command-readback';
 import {sameEventResults} from '@/domain/event-results-draft';
 
 export function EventCommandExecution({event,plan,revision,approvedActions,canExecuteAssignedActions=false,onSaved}:{event:CalendarEvent;plan:EventPlan;revision?:number;approvedActions:EventDepartmentWork[];canExecuteAssignedActions?:boolean;onSaved?:(plan:EventPlan,revision:number)=>void}){
- const {saveEventPlanConfirmed}=useToolsRuntime(),{profile}=useAccessSession();
+ const {saveEventPlanConfirmed,refreshToolsConfirmed}=useToolsRuntime(),{profile}=useAccessSession();
  const [savedExecution,setSavedExecution]=useState<{plan:EventPlan;revision:number}|null>(null);
  // The occurrence read is authoritative; a broader Tools cache can be older.
  const canonical=savedExecution&&savedExecution.plan.eventId===event.id&&savedExecution.revision>=(revision??0)?savedExecution.plan:plan;
@@ -48,11 +48,14 @@ export function EventCommandExecution({event,plan,revision,approvedActions,canEx
  };
  const repairOwner=async(id:string,owner:string)=>{
   if(!canRepair||inFlight.current||actionSaves.current.size)return;inFlight.current=true;setBusyId(id);setNotice('');setError('');
+  // Only planning mutations need the broader cache; execution confirms its own occurrence.
+  try{await refreshToolsConfirmed()}catch(reason){setError(reason instanceof Error?reason.message:'Canonical Tools refresh is unavailable.');inFlight.current=false;setBusyId(null);return;}
   try{const next={...canonical,departmentWork:(canonical.departmentWork||[]).map(row=>row.id===id?{...row,owner:owner.trim()||undefined}:row)};await saveEventPlanConfirmed(next,canonical);const confirmed=await readEventCommandPlan(event.id,plan.id);if(confirmed.plan.departmentWork?.find(row=>row.id===id)?.owner!==(owner.trim()||undefined))throw Error('Action owner confirmation changed. Review the saved owner before retrying.');setSavedExecution(confirmed);onSaved?.(confirmed.plan,confirmed.revision);setNotice('Action owner saved through Event planning. Canonical readback confirmed.');}
   catch(reason){setError(reason instanceof Error?reason.message:'Action owner save could not be confirmed.');}finally{inFlight.current=false;setBusyId(null)}
  };
  const restoreAction=async(assessment:EventActionAssessment)=>{
   if(!canRepair||inFlight.current||actionSaves.current.size)return;inFlight.current=true;const source=assessment.source,setId=`restore:${source.id}`;setBusyId(setId);setNotice('');setError('');
+  try{await refreshToolsConfirmed()}catch(reason){setError(reason instanceof Error?reason.message:'Canonical Tools refresh is unavailable.');inFlight.current=false;setBusyId(null);return;}
   try{const restored=occurrenceActionFromApproved(event.id,source),next={...canonical,departmentWork:[...(canonical.departmentWork||[]),restored]};await saveEventPlanConfirmed(next,canonical);const confirmed=await readEventCommandPlan(event.id,plan.id);if(!confirmed.plan.departmentWork?.some(row=>row.id===restored.id))throw Error('Restored action confirmation is unavailable. Review before retrying.');setSavedExecution(confirmed);onSaved?.(confirmed.plan,confirmed.revision);setNotice(`Approved action restored to live execution: ${source.task}. Canonical readback confirmed.`)}catch(reason){setError(reason instanceof Error?reason.message:'The approved action could not be confirmed.')}finally{inFlight.current=false;setBusyId(null)}
  };
  return <>
