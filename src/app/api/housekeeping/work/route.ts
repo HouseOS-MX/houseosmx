@@ -22,6 +22,11 @@ import {applyRequirementLifecycleAction} from "@/server/requirement-lifecycle-se
 import {getRequirementLifecycleControl,controlsFromLifecycleDocument,REQUIREMENT_LIFECYCLE_SCOPE} from "@/server/requirement-lifecycle-store";
 import {setHousekeepingAction} from "@/server/action-timing";
 import {authorizeDataAccess} from '@/server/data-access';
+import {roomMovePhysicalReconciled} from '@/domain/room-move-physical-reconciliation';
+import {commitRoomMoveDocuments,type RoomMoveWrite} from '@/server/house-store';
+import {canReadHousekeepingWork} from '@/server/housekeeping-read-access';
+import {canonicalHousekeepingActionDateAllowed} from '@/domain/housekeeping-day-view';
+import {sourceAge,LIVE_REFRESH_MS} from '@/server/live-source-policy';
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -31,10 +36,11 @@ const actionPermission=(action:Action)=>action==="START"?"CLEANING_START" as con
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 /** Targeted canonical readback; an advanced revision requires full gap recovery. */
 export async function GET(request:Request){
- const auth=await authorizeDataAccess(['HOUSEKEEPING_VIEW']);if('response' in auth)return auth.response;
+ const auth=await authorizeDataAccess(['HOUSEKEEPING_VIEW','FRONT_DESK_VIEW']);if('response' in auth)return auth.response;
  const url=new URL(request.url),date=url.searchParams.get('date'),ids=[...new Set(url.searchParams.getAll('id'))],revision=Number(url.searchParams.get('revision'));
  if(url.searchParams.has('propertyId')&&url.searchParams.get('propertyId')!==PROPERTY_ID)return new Response(null,{status:403});
  if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!ids.length||ids.length>32||ids.some(id=>!id||id.length>200)||!url.searchParams.has('revision')||!Number.isSafeInteger(revision)||revision<0)return Response.json({error:'A date, bounded work IDs and canonical revision are required.'},{status:400});
+ if(!await canReadHousekeepingWork(auth.profile,date))return Response.json({error:'Current verification work is unavailable or not authorized.'},{status:403});
  const scope=cloudbedsWorkScope(date),doc=await getSharedDocument(scope);
  if((doc?.revision??0)!==revision)return Response.json({revision:doc?.revision??0,reset:true},{status:409,headers:{'cache-control':'no-store'}});
  const state=normalizeCloudbedsWorkRecord(doc?.state);
@@ -42,7 +48,7 @@ export async function GET(request:Request){
 }
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
 
-async function commitWorkState(date:string,item:CloudbedsWorkItem,action:Action,actorName:string,reason?:string,acceptanceCriteria?:readonly TurnoverAcceptanceCriterionId[],initialDocument?:SharedDocument|null){
+async function commitWorkState(date:string,item:CloudbedsWorkItem,action:Action,actorName:string,reason?:string,acceptanceCriteria?:readonly TurnoverAcceptanceCriterionId[],initialDocument?:SharedDocument|null,physicalAssertions?:RoomMoveWrite[]){
  const scope=cloudbedsWorkScope(date),workId=item.id;
  for(let attempt=0;attempt<3;attempt++){
   const currentDoc=attempt===0&&initialDocument!==undefined?initialDocument:await measureActionPhase("work_read",()=>getSharedDocument(scope)),record=normalizeCloudbedsWorkRecord(currentDoc?.state),stored=record[workId]??{status:"OPEN",evidence:[]};
@@ -55,6 +61,11 @@ async function commitWorkState(date:string,item:CloudbedsWorkItem,action:Action,
    return{previous:current,next:current,revision:currentDoc?.revision||0};
   }
   const next=applyHousekeepingWorkAction(current,action,actorName,reason,new Date().toISOString(),acceptanceCriteria);
+  if(physicalAssertions){
+   let saved;try{saved=await commitRoomMoveDocuments([{scope,state:{...record,[workId]:next},expectedRevision:currentDoc?.revision||0},...physicalAssertions],actorName);}catch{throw Object.assign(Error('Physical-work save outcome is uncertain. Review saved work before any explicit retry; this action was not replayed.'),{committedUnknown:true});}
+   if(!saved.ok)throw Error('Physical source, reconciliation or work changed. Refresh and review; this action was not replayed.');
+   return{previous:current,next,revision:(currentDoc?.revision||0)+1};
+  }
   const saved=await measureActionPhase("work_cas",()=>saveSharedDocument(scope,{...record,[workId]:next},currentDoc?.revision||0,actorName));
   if(saved.ok)return{previous:current,next,revision:saved.document.revision};
  }
@@ -86,6 +97,7 @@ async function postUntimed(request:Request){
  let lifecycleDocument=documents.get(REQUIREMENT_LIFECYCLE_SCOPE)||null;
  if(queue.sourceFreshness!=="LIVE"||queue.housekeepingAvailable!==true)return Response.json({error:"Current Cloudbeds Housekeeping source is unavailable. Refresh before acting."},{status:409});
  if(queue.date!==date)return Response.json({error:`Housekeeping action is for operating date ${date}, but current Cloudbeds work is ${queue.date}. Refresh before acting.`},{status:409});
+ if(!canonicalHousekeepingActionDateAllowed(date)||sourceAge(queue.asOf)>LIVE_REFRESH_MS)return Response.json({error:'Current canonical Housekeeping date/source is unavailable. Refresh before acting.'},{status:409});
  const item=[...queue.turnover,...queue.arrivalReadiness].find(candidate=>candidate.id===workId);if(!item||item.kind!=="TURNOVER"||item.ownerFunction!=="Cleaning")return Response.json({error:"This Cloudbeds record is not an active Cleaning turnover."},{status:404});
  if(item.roomOccupied===true)return Response.json({error:"Cloudbeds reports this unit as occupied. Front Desk must reconcile physical release before turnover work."},{status:409});
  if(item.workReleased===false){
@@ -93,7 +105,9 @@ async function postUntimed(request:Request){
   return Response.json({error,releaseState:item.releaseState||null,departureReleaseTime:item.departureReleaseTime||null,reservationID:item.reservationID,workId:item.id},{status:409,headers:{"cache-control":"no-store"}});
  }
  const guestCases=houseDoc?.state&&typeof houseDoc.state==="object"&&!Array.isArray(houseDoc.state)&&Array.isArray((houseDoc.state as Record<string,unknown>).guestCases)?(houseDoc.state as {guestCases:Parameters<typeof openBedBlockUnitIds>[0]}).guestCases:[];
- const blocked=openBedBlockUnitIds(guestCases);if(item.roomBlocked||item.roomID&&blocked.has(item.roomID))return Response.json({error:"This physical unit is blocked and cannot enter the cleaning/ready workflow until Front Desk reconciles the room block or bed-assignment discrepancy."},{status:409});
+ const physicalContext={date,asOf:queue.asOf,items:queue.turnover,work:normalizeCloudbedsWorkRecord(workDocument?.state)};
+ const bridged=guestCases.some(row=>roomMovePhysicalReconciled(row,physicalContext)&&row.blockedUnitIds?.includes(item.roomID!));
+ const blocked=openBedBlockUnitIds(guestCases,physicalContext);if(item.roomBlocked||item.roomID&&blocked.has(item.roomID))return Response.json({error:"This physical unit is blocked and cannot enter the cleaning/ready workflow until Front Desk reconciles the room block or bed-assignment discrepancy."},{status:409});
  const requirementSourceRef=cloudbedsRequirementSourceRef(item);
  const tools=toolsDoc?.state&&typeof toolsDoc.state==="object"&&!Array.isArray(toolsDoc.state)?toolsDoc.state as Partial<ToolsState>:{};
  const population=await measureActionPhase("requirement_read",()=>getCurrentRequirementPopulation({sourceRefs:[requirementSourceRef],queue,today,workDocument,controls:controlsFromLifecycleDocument(lifecycleDocument),runtime:(houseDoc?.state||{}) as Partial<import("@/domain/types").RuntimeState>,tools}));
@@ -105,9 +119,11 @@ async function postUntimed(request:Request){
  const requirement=applyRequirementLifecycle(bound,control);
  const retainedRequirement=population.retainedRequirements.find(candidate=>candidate.id===bound.id);
  if(!retainedRequirement)return Response.json({error:"Canonical retained Requirement backing is unavailable."},{status:409});
+ if(bridged&&(!activeRequirement(retainedRequirement)||guestCases.some(row=>row.roomMovePhysicalReconciliations?.at(-1)?.workId===item.id&&row.roomMovePhysicalReconciliations.at(-1)!.requirementId!==retainedRequirement.id)))return Response.json({error:'The reconciled current turnover binding is no longer active. No terminal record was reopened.'},{status:409});
  if(!activeRequirement(requirement))return Response.json({error:"The canonical Requirement is closed. Refresh before acting."},{status:409});
  const personId=explicitPersonForAuthUser(tools.people||[],user.id,user.userCode)?.id||null;
  const cleaningAction=action==="START"||action==="SUBMIT";
+ if(bridged&&(['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes((houseDoc?.state as {rooms?:Record<string,string>})?.rooms?.[item.houseRoomId!]||'')||activeBlockingTurnoverDefects(tools.maintenanceTickets||[],workId).length))return Response.json({error:'An independent physical/Maintenance hold remains.'},{status:409});
  if(cleaningAction&&requirement.assignedPersonId&&personId!==requirement.assignedPersonId&&!(profile&&hasPermission(profile,"HOUSEKEEPING_REASSIGN")))return Response.json({error:"This turnover is assigned to another person."},{status:403});
  if(action==="VERIFY"){
   const blockers=activeBlockingTurnoverDefects(tools.maintenanceTickets||[],workId);
@@ -121,7 +137,9 @@ async function postUntimed(request:Request){
   }catch(error){return Response.json({error:error instanceof Error?error.message:"Requirement action could not be recorded."},{status:503})}
  }
  let transition:{previous:CloudbedsWorkState;next:CloudbedsWorkState;revision:number};
- try{transition=await commitWorkState(date,item,action,user.displayName,reason,acceptanceCriteria,workDocument)}catch(error){return Response.json({error:error instanceof Error?error.message:"Housekeeping transition failed."},{status:409})}
+ const physicalAssertions=bridged&&today?[{scope:'house',expectedRevision:houseDoc!.revision,assertOnly:true},{scope:today.sync.scope,expectedRevision:today.sync.revision,assertOnly:true},{scope:'tools',expectedRevision:toolsDoc?.revision||0,assertOnly:true},{scope:REQUIREMENT_LIFECYCLE_SCOPE,expectedRevision:lifecycleDocument?.revision||0,assertOnly:true}]:undefined;
+ if(bridged&&!physicalAssertions)return Response.json({error:'Current physical source backing is unavailable.'},{status:409});
+ try{transition=await commitWorkState(date,item,action,user.displayName,reason,acceptanceCriteria,workDocument,physicalAssertions)}catch(error){const uncertain=Boolean((error as {committedUnknown?:boolean})?.committedUnknown);return Response.json({error:error instanceof Error?error.message:"Housekeeping transition failed.",...(uncertain?{committed:'UNKNOWN'}:{})},{status:uncertain?503:409})}
  try{
   // Complete the existing engine's projection for this turnover before success.
   // Reread after CAS so a later action on this item is never intentionally projected from the earlier state.

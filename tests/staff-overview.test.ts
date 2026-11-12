@@ -1,6 +1,7 @@
 import {CanonicalBirthdayCoverage} from '@/components/BirthdayCoverageBridge';
 import {retainOverviewDisplay} from '@/domain/overview-display-continuity';
 import {currentOverviewGuestFacts} from '@/domain/overview-guest-date';
+import {roomMoveCaseSafetyKey} from '@/domain/room-move-physical-reconciliation';
 import {overviewAccommodation} from './helpers/overview-accommodation-fixture';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {rolePermissions,positions,type AccessProfile,type Position} from '@/config/access/permissions';
@@ -44,6 +45,17 @@ import {getCurrentRequirementPopulation} from '@/server/current-requirement-dema
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{permissions:mocks.renderPermissions,properties:['8335835769864192']},verification:'AUTHENTICATED',user:{id:'synthetic-owner',role:'Owner'}})}));
 vi.mock('next/link',()=>({default:({children,prefetch,...props}:React.ComponentProps<'a'>&{prefetch?:boolean})=>React.createElement('a',props,children)}));
 export const profileFor=(role:Position):AccessProfile=>({id:'synthetic-profile',label:'Synthetic',mode:'ROLE',permissions:expandPermissionCompatibility(rolePermissions[role]),properties:[staffProperty]});
+it.each(['house','staff'] as const)('%s scopes physical room-move reconciliation to current work without closing Guest recovery or inventing READY',async surface=>{
+ const source=(mocks.canonical.get('pms-today') as any).data,house=mocks.docs.get('house') as any,unit='123-3',workId=`turnover-${staffDate}-${unit}`;
+ source.housekeeping[0].roomID=unit;source.departures[0].assignedRooms[0].roomID=unit;
+ const row={id:'FD-AUTO-MOVE-SYNTHETIC-123-3-2026-10-25',reservationID:'SYNTHETIC',category:'Room move turnover',immediateAction:'AUTO_DETECTED · Room move turnover',severity:'medium',status:'OPEN',roomId:'room-24',blockedUnitIds:[unit],guestOutcome:'UNKNOWN'} as any;house.guestCases=[row];
+ const record={status:'VERIFIED',evidence:[],updatedAt:'2026-10-25T19:00:00Z'} as any;mocks.docs.set('housekeeping-'+staffDate,{[workId]:record});
+ let view=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});expect(view.map.data?.find(r=>r.room.id==='room-24')?.status).toBe('BLOCKED');
+ row.roomMovePhysicalReconciliations=[{operationId:'synthetic-operation',caseId:row.id,caseSafetyKey:roomMoveCaseSafetyKey(row),originalRequirementId:'original-guest',propertyId:staffProperty,date:staffDate,unitId:unit,workId,sourceRef:workId,requirementId:'current-turnover',reconciledAt:'2026-10-27T18:59:59Z',sourceAt:'2026-10-27T18:59:30Z',sourceRevision:3,actorId:'synthetic-frontdesk',actorName:'Synthetic Front Desk',note:'Physically reconciled exact unit'}];
+ view=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});expect(view.map.data?.find(r=>r.room.id==='room-24')?.status).toBe('BLOCKED');
+ record.status='OPEN';record.updatedAt='2026-10-27T18:59:59Z';const before=JSON.stringify([...mocks.docs]);view=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface});
+ expect(view.map.data?.find(r=>r.room.id==='room-24')?.status).not.toBe('BLOCKED');expect(view.map.data?.some(r=>r.readiness==='READY')).toBe(false);expect(row.status).toBe('OPEN');expect(row.guestOutcome).toBe('UNKNOWN');expect(JSON.stringify([...mocks.docs])).toBe(before);expect(fetch).not.toHaveBeenCalled();
+});
 it.each(positions)('%s receives only authorized booked-birthday names without DOB or financial fields',async role=>{
  const guest={reservationID:'synthetic-expected',guestID:'synthetic-expected',guestName:'Synthetic Advance Birthday',birthDate:'1990-10-28',checkIn:'2026-10-28',checkOut:'2026-10-30',status:'confirmed',birthdayToday:false,birthdayDate:'2026-10-28',birthdayInDays:1};
  const base=dobFixture();Object.assign(base,{date:staffDate,horizonEnd:'2026-11-02',status:'PARTIAL',todayCheck:{date:staffDate,lastAttemptAt:staffInstant,confirmedAt:staffInstant,status:'COMPLETE',partialCoverage:true,scope:'VERIFIED_CURRENT_GUESTS',birthdays:[],upcomingBirthdays:[]}});

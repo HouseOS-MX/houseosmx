@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/c-fd-hk-safety-01": false,
       "fix/b-guest-issue-save-01": false,
       "ui/oversight-standing-active-dots": false,
       "fix/coverage-full-day-compact": false,
@@ -141,7 +142,8 @@
       "fix/b-full-prelaunch-baseline": false,
       "fix/c-cleaning-obstruction-01": false,
       "ui/housekeeping-photos-verification-layout": false,
-      "fix/c-cleaning-obstruction-readback-01": false
+      "fix/c-cleaning-obstruction-readback-01": false,
+      "fix/c-room-move-cleaning-bridge-01": false
     }
   },
   "crons": [
