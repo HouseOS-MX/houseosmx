@@ -9,7 +9,7 @@ import type {GuestRecoveryAction} from "@/domain/guest-recovery";
 import type {GuestCase} from "@/domain/types";
 import {isGuestConductOffense,type GuestConductAction,type GuestConductLevel} from "@/domain/guest-conduct";
 import {permissionDenied,resolvedAccessProfileForUser} from "@/server/access-control";
-import {actOnGuestCase,actOnGuestConductCase,createGuestCase,createGuestConductCase,listGuestCases,type CreateGuestCaseInput} from "@/server/guest-case-service";
+import {actOnGuestCase,actOnGuestConductCase,createGuestCase,createGuestConductCase,GuestCaseFollowUpPending,listGuestCases,type CreateGuestCaseInput} from "@/server/guest-case-service";
 import {sessionUser} from "@/server/house-store";
 
 export const runtime="nodejs";export const dynamic="force-dynamic";
@@ -26,7 +26,7 @@ async function postUntimed(request:Request){
  try{
   if(action==="CREATE"){
    if(!any(access.profile,["GUEST_CASE_CREATE","GUEST_ISSUE_LOG","GUEST_REQUEST_LOG"]))return permissionDenied("GUEST_CASE_CREATE");
-   const severity=text(row.severity) as GuestCase["severity"];const input:CreateGuestCaseInput={guest:text(row.guest),reservationID:text(row.reservationID),category:text(row.category),severity,detail:text(row.detail),immediateAction:text(row.immediateAction)||undefined,guestOwner:text(row.guestOwner)||"Reception",opsOwner:text(row.opsOwner)||"Reception",containment:Boolean(row.containment),roomId:text(row.roomId)||undefined,location:text(row.location)||undefined,blockedUnitIds:Array.isArray(row.blockedUnitIds)?row.blockedUnitIds.filter((value):value is string=>typeof value==="string"):undefined};const caseRecord=await createGuestCase(input,access.user);return Response.json({ok:true,caseRecord},{headers:{"cache-control":"no-store"}});
+   const severity=text(row.severity) as GuestCase["severity"];const input:CreateGuestCaseInput={requestId:text(row.requestId)||undefined,guest:text(row.guest),reservationID:text(row.reservationID),category:text(row.category),severity,detail:text(row.detail),immediateAction:text(row.immediateAction)||undefined,guestOwner:text(row.guestOwner)||"Reception",opsOwner:text(row.opsOwner)||"Reception",containment:Boolean(row.containment),roomId:text(row.roomId)||undefined,location:text(row.location)||undefined,blockedUnitIds:Array.isArray(row.blockedUnitIds)?row.blockedUnitIds.filter((value):value is string=>typeof value==="string"):undefined};const caseRecord=await createGuestCase(input,access.user);return Response.json({ok:true,caseRecord},{headers:{"cache-control":"no-store"}});
   }
   if(action==="CREATE_CONDUCT"){
    if(!hasPermission(access.profile,"GUEST_CONDUCT_REPORT"))return permissionDenied("GUEST_CONDUCT_REPORT");
@@ -57,7 +57,7 @@ async function postUntimed(request:Request){
    const outcome=text(row.outcome) as "RECOVERED"|"NOT_RECOVERED";const caseRecord=await actOnGuestCase(id,{type:"COMPLETE_FOLLOW_UP",outcome,note:text(row.note),nextFollowUpDue:text(row.nextFollowUpDue)||undefined},access.user,{operationId:text(row.operationId),expectedVersion:Number(row.expectedVersion)});return Response.json({ok:true,caseRecord},{headers:{"cache-control":"no-store"}});
   }
   return Response.json({ok:false,error:"Unknown Guest Care action."},{status:400});
- }catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Guest Care action failed."},{status:409});}
+ }catch(error){if(error instanceof GuestCaseFollowUpPending)return Response.json({ok:false,persisted:true,followUpPending:true,caseRecord:error.caseRecord,error:error.message},{status:202,headers:{'cache-control':'no-store'}});return Response.json({ok:false,error:error instanceof Error?error.message:"Guest Care action failed."},{status:409});}
 }
 
 async function postHandler(request:Request){return withActionTiming(()=>postUntimed(request));}
