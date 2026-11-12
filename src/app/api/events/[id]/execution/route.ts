@@ -2,7 +2,7 @@ import {authorizeDataAccess} from '@/server/data-access';
 import {isAssignedEventLead} from '@/domain/event-debrief-access';
 import {hasPermission} from '@/config/access/permissions';
 import {getSharedDocument,saveSharedDocument} from '@/server/house-store';
-import {withHumanAttribution} from '@/server/human-attribution-context';
+import {currentHumanAttribution,withHumanAttribution} from '@/server/human-attribution-context';
 import {providerUnavailableResponse} from '@/server/provider-errors';
 import type {EventDepartmentWork,ToolsState} from '@/domain/tools';
 export const runtime='nodejs';
@@ -29,7 +29,9 @@ async function patch(request:Request,{params}:{params:Promise<{id:string}>}){try
  const patch=body.patch as Partial<EventDepartmentWork>;
  if(Object.keys(patch).some(key=>!['status','observation','blockedReason'].includes(key))||patch.status!==undefined&&!['OPEN','DONE','BLOCKED'].includes(patch.status)||['observation','blockedReason'].some(key=>patch[key as keyof typeof patch]!==undefined&&typeof patch[key as keyof typeof patch]!=='string'))return error(400,'Only execution status, observation and blocked reason may be updated.');
  for(let attempt=0;attempt<3;attempt++){
-  const document=await getSharedDocument('tools'),state=document?.state as ToolsState|undefined;
+  // Resolve existing attribution concurrently so its canonical People lookup
+  // shares the in-flight Tools read instead of fetching Tools again later.
+  const [document]=await Promise.all([getSharedDocument('tools'),currentHumanAttribution()]),state=document?.state as ToolsState|undefined;
   const events=state?.calendarEvents.filter(event=>event.id===id)||[],plans=state?.eventPlans.filter(plan=>plan.eventId===id)||[];
   if(!document||events.length!==1||plans.length!==1)return error(404,'A unique canonical event and plan are required.');
   const event=events[0],plan=plans[0];
