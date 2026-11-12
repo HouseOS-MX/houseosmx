@@ -4,7 +4,7 @@ import {barInventoryAuthority,inventoryProperty,APAPACHO_INVENTORY_PROPERTY,read
 import {getSharedDocument,commitBarOrderDocuments,saveSharedDocument} from './house-store';
 import {barCalendarDate,barDeliveryDate,shiftBarDate,barOrderLines,emptyBarOrderIndex,receivedQuantities,reconcileBarStockAlarms,type BarOrder,type BarOrderEvent,type BarOrderIndex,type BarStockAlarmState} from '@/domain/bar-replenishment';
 import {savedMondaySales} from './bar-saved-sales';
-import {emptyBarPurchaseLedger,recordedBarPurchases,barMoney,type BarPurchase,type BarPurchaseLedger} from '@/domain/bar-purchases';
+import {emptyBarPurchaseLedger,recordedBarPurchases,barMoney,barSupplierKey,type BarPurchase,type BarPurchaseLedger} from '@/domain/bar-purchases';
 import {APAPACHO_PARROT_SUPPLY_CENTER,type ParrotInventorySnapshot} from './parrot';
 import type {HumanActorAttribution} from '@/domain/human-attribution';
 
@@ -102,32 +102,34 @@ export async function changeBarReplenishment(propertyId:string,profile:AccessPro
 }
 
 function invoiceInput(body:Command){
- const v=body.invoice as {purchaseDate?:unknown;supplierUuid?:unknown;reference?:unknown;costs?:unknown}|undefined;
+ const v=body.invoice as {purchaseDate?:unknown;supplierUuid?:unknown;supplierLabel?:unknown;reference?:unknown;costs?:unknown}|undefined;
  if(!v||typeof v!=='object'||typeof v.purchaseDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v.purchaseDate)||!Number.isFinite(Date.parse(`${v.purchaseDate}T12:00:00Z`))||shiftBarDate(v.purchaseDate,0)!==v.purchaseDate||v.purchaseDate>barCalendarDate())throw new BarOrderError('Enter the actual purchase date, not a future date.');
  if(v.supplierUuid!==null&&(typeof v.supplierUuid!=='string'||v.supplierUuid.length>100))throw new BarOrderError('Select a saved supplier or Unassigned supplier.');
+ if(v.supplierLabel!==undefined&&v.supplierLabel!==null&&(typeof v.supplierLabel!=='string'||v.supplierLabel.length>200))throw new BarOrderError('Supplier label exceeds the saved-data bound.');
+ const supplierLabel=typeof v.supplierLabel==='string'&&v.supplierLabel.trim()?v.supplierLabel:null;
  const reference=typeof v.reference==='string'?v.reference.trim():'';if(reference.length>100)throw new BarOrderError('Invoice reference is too long.');
  if(!v.costs||typeof v.costs!=='object'||Array.isArray(v.costs))throw new BarOrderError('Actual invoice unit costs are required.');
  const costs=Object.fromEntries(Object.entries(v.costs).sort(([a],[b])=>a.localeCompare(b)));
  if(Object.keys(costs).length>200||Object.values(costs).some(n=>typeof n!=='number'||!Number.isFinite(n)||n<0||!Number.isSafeInteger(Math.round(n*100))||Math.abs(n*100-Math.round(n*100))>0.000001))throw new BarOrderError('Actual MXN unit costs must be non-negative amounts with at most two decimals.');
  if(!Number.isSafeInteger(body.expectedPurchaseRevision)||Number(body.expectedPurchaseRevision)<0)throw new BarOrderError('Reload the saved purchase month before recording an invoice.');
- return{purchaseDate:v.purchaseDate,supplierUuid:v.supplierUuid as string|null,reference,costs:costs as Record<string,number>};
+ return{purchaseDate:v.purchaseDate,supplierUuid:v.supplierUuid as string|null,supplierLabel,reference,costs:costs as Record<string,number>};
 }
 async function preparePurchase(body:Command,actor:HumanActorAttribution,lines:BarOrder['lines'],quantities:Record<string,number>,intent:string,now:string,orderId:string|null,sourceAsOf:string){
  const input=invoiceInput(body),period=input.purchaseDate.slice(0,7),ledger=await purchaseDocument(period);
  if((ledger.document?.revision||0)!==body.expectedPurchaseRevision)throw new BarOrderError('Purchases changed elsewhere. Review the saved invoices before retrying.',409);
  if(ledger.state.purchases.length>=300)throw new BarOrderError('This purchase month reached its supported record bound. Existing history is preserved.',409);
- if(input.reference&&ledger.state.purchases.some(p=>p.supplier.uuid===input.supplierUuid&&p.invoiceReference===input.reference))throw new BarOrderError('This supplier invoice reference is already recorded in this month. Review the existing purchase.',409);
+ if(input.reference&&ledger.state.purchases.some(p=>barSupplierKey(p.supplier)===barSupplierKey({uuid:input.supplierUuid,name:input.supplierLabel})&&p.invoiceReference===input.reference))throw new BarOrderError('This supplier invoice reference is already recorded in this month. Review the existing purchase.',409);
  const selected=Object.entries(quantities).filter(([,n])=>n!==0);
  if(!selected.length||selected.length>200)throw new BarOrderError('Enter the actual received quantities.');
  const purchased:BarPurchase['lines']=selected.map(([uuid,n])=>{
-  const line=lines.find(l=>l.uuid===uuid);if(!line||!line.purchaseUnit||(line.supplier?.uuid||null)!==input.supplierUuid||!Number.isSafeInteger(n)||n<=0||!(uuid in input.costs))throw new BarOrderError('Every invoice line requires a matching canonical supplier, known purchasing unit, actual whole quantity and actual cost.');
+  const line=lines.find(l=>l.uuid===uuid);if(!line||!line.purchaseUnit||barSupplierKey(line.supplier||{uuid:null,name:null})!==barSupplierKey({uuid:input.supplierUuid,name:input.supplierLabel})||!Number.isSafeInteger(n)||n<=0||!(uuid in input.costs))throw new BarOrderError('Every invoice line requires a matching canonical supplier, known purchasing unit, actual whole quantity and actual cost.');
   const amount=barMoney(n*input.costs[uuid]);if(!Number.isSafeInteger(Math.round(amount*100)))throw new BarOrderError('Invoice amount exceeds the supported range.');
   return{uuid,name:line.name,unit:line.purchaseUnit,quantity:n,unitCost:input.costs[uuid],amount};
  });
  if(Object.keys(input.costs).some(uuid=>!purchased.some(l=>l.uuid===uuid)))throw new BarOrderError('Invoice contains costs for a supply not received in this submission.');
  const amount=barMoney(purchased.reduce((n,l)=>n+l.amount,0));if(!Number.isSafeInteger(Math.round(amount*100)))throw new BarOrderError('Invoice total exceeds the supported range.');
  const source=lines.find(l=>l.uuid===purchased[0].uuid)!.supplier;
- const purchase:BarPurchase={id:barOrderAuditId(property,String(body.operationId)),operationId:String(body.operationId),intent,recordedAt:now,purchaseDate:input.purchaseDate,currency:'MXN',supplier:{uuid:input.supplierUuid,name:input.supplierUuid?source?.name||null:null},invoiceReference:input.reference||null,orderId,sourceAsOf,lines:purchased,amount,actor};
+ const purchase:BarPurchase={id:barOrderAuditId(property,String(body.operationId)),operationId:String(body.operationId),intent,recordedAt:now,purchaseDate:input.purchaseDate,currency:'MXN',supplier:{uuid:input.supplierUuid,name:source?.name||null},invoiceReference:input.reference||null,orderId,sourceAsOf,lines:purchased,amount,actor};
  const state={...ledger.state,purchases:[...ledger.state.purchases,purchase]};if(Buffer.byteLength(JSON.stringify(state))>524288)throw new BarOrderError('This month reached its bounded invoice history size. Existing records are preserved.',409);
  return{state,revision:ledger.document?.revision||0,purchase};
 }

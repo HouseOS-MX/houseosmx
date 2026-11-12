@@ -11,6 +11,7 @@ vi.mock('@/server/house-store',()=>({
 vi.mock('@/server/bar-saved-sales',()=>({savedMondaySales:async()=>({startDate:'2026-11-09',endDate:'2026-11-12',confirmedDays:4,requiredDays:4,units:40,asOf:'2026-11-12T18:00:00Z',products:[{name:'Synthetic beer',category:'Beer',quantity:40}],warning:'No recipe/supply identity retained.'})}));
 import {barOrderAuditId,changeBarReplenishment,readBarReplenishment} from '@/server/bar-replenishment';
 import {normalizeParrotInventory,APAPACHO_PARROT_SUPPLY_CENTER} from '@/server/parrot';
+import {supplierGroups,supplierOrderExport} from '@/domain/bar-purchases';
 const property='8335835769864192',profile={id:'synthetic-bar',label:'Bar',mode:'USER' as const,permissions:['BAR_STOCK_VIEW','BAR_STOCK_COUNT'] as any,properties:[property]},actor={actorUserId:'synthetic-bar-user',actorName:'Synthetic Bar',actorRole:'Bar',actorUserCode:'XX'};
 const date='2026-11-17',index=`bar-order-index:${property}`,order=`bar-order:${property}:${date}`,ledger=`bar-purchases:${property}:2026-11`;
 const save=async(scope:string,state:unknown)=>f.db!.query('insert into houseos_shared_documents values($1,1,$2::jsonb,now(),$3)',[scope,JSON.stringify(state),'Synthetic fixture']);
@@ -45,4 +46,22 @@ it('supports standalone actual purchases, stale ledger conflicts and immutable i
 it('an audit insertion failure rolls back receipt, monthly actual costs and index together',async()=>{
  await change('GENERATE',0);await change('ORDER',1,{acknowledgeEstimate:true});await f.db!.exec("create function fail_bar_receipt() returns trigger language plpgsql as $$begin if new.event_type='BAR_ORDER_RECEIVE' then raise exception 'synthetic audit unavailable'; end if; return new; end$$;create trigger fail_receipt before insert on houseos_operational_events for each row execute function fail_bar_receipt();");
  const before=await readBarReplenishment(property,date);try{await expect(change('RECEIVE',2,{quantities:{'supply-a':2},invoice,expectedPurchaseRevision:0})).rejects.toThrow('synthetic audit');expect(await readBarReplenishment(property,date)).toEqual(before);expect((await f.db!.query('select scope from houseos_shared_documents where scope=$1',[ledger])).rows).toHaveLength(0);}finally{await f.db!.exec('drop trigger fail_receipt on houseos_operational_events;drop function fail_bar_receipt()');}
+});
+it('keeps two label-only suppliers isolated in saved exports and invoices, including duplicate references and mixed-line rejection',async()=>{
+ const inventory=normalizeParrotInventory({asOf:new Date().toISOString(),rows:['A','B'].map(label=>({uuid:`label-${label}`,name:`Synthetic beer ${label}`,supplyCategory:'Beer',currentCountPresentation:4,presentationName:'bottle',presentationUnit:'UNIT',supplierName:`Saved supplier ${label}`,price:20,supplyCenterUuid:APAPACHO_PARROT_SUPPLY_CENTER.uuid})),truncated:false,rateLimitRemaining:null});
+ await f.db!.query('update houseos_shared_documents set state_json=$1::jsonb where scope=$2',[JSON.stringify(inventory),'parrot-inventory-apapacho']);
+ await f.db!.query('update houseos_shared_documents set state_json=$1::jsonb where scope=$2',[JSON.stringify({published:{version:1,status:'PUBLISHED',thresholds:inventory.items.map(item=>({supplyUuid:item.uuid,name:item.name,unitLabel:'bottle',minimum:5,ideal:10,updatedAt:new Date().toISOString()}))},draft:null,history:[]}),`bar-inventory-standard:${property}`]);
+ const generated=await change('GENERATE',0),savedOrder=generated.order!;
+ expect(supplierGroups(savedOrder.lines).map(g=>g.key)).toEqual(['label:Saved supplier A','label:Saved supplier B']);
+ const exported=supplierOrderExport(savedOrder,'label:Saved supplier A');expect(exported.csv).toContain('Supplier label from saved Parrot data; ID not retained');expect(exported.csv).toContain('Synthetic beer A');expect(exported.csv).not.toContain('Synthetic beer B');
+ await change('ORDER',1,{acknowledgeEstimate:true});
+ const labelInvoice=(label:string)=>({purchaseDate:'2026-11-12',supplierUuid:null,supplierLabel:`Saved supplier ${label}`,reference:'SAME-REFERENCE',costs:{[`label-${label}`]:25}});
+ await expect(change('RECEIVE',2,{quantities:{'label-A':1,'label-B':1},invoice:{...labelInvoice('A'),costs:{'label-A':25,'label-B':25}},expectedPurchaseRevision:0})).rejects.toThrow('matching canonical supplier');
+ expect((await readBarReplenishment(property,date)).revision).toBe(2);
+ const stock=(await f.db!.query<any>('select state_json from houseos_shared_documents where scope=$1',['parrot-inventory-apapacho'])).rows;
+ await change('RECEIVE',2,{operationId:'label-a-receipt',quantities:{'label-A':1},invoice:labelInvoice('A'),expectedPurchaseRevision:0});
+ const result=await change('RECEIVE',3,{operationId:'label-b-receipt',quantities:{'label-B':1},invoice:labelInvoice('B'),expectedPurchaseRevision:1});
+ expect(result.purchases.map(p=>p.supplier)).toEqual([{uuid:null,name:'Saved supplier A'},{uuid:null,name:'Saved supplier B'}]);expect(result.purchaseFact.amount).toBe(50);
+ await expect(change('RECEIVE',4,{operationId:'label-a-duplicate',quantities:{'label-A':1},invoice:labelInvoice('A'),expectedPurchaseRevision:2})).rejects.toThrow('already recorded');
+ expect((await readBarReplenishment(property,date)).purchases).toEqual(result.purchases);expect((await f.db!.query<any>('select state_json from houseos_shared_documents where scope=$1',['parrot-inventory-apapacho'])).rows).toEqual(stock);
 });
