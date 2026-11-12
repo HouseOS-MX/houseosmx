@@ -29,6 +29,7 @@ export type RequirementCurrentContext={
  controls?:Record<string,RequirementLifecycleControl>; at?:string;
  tasks?:TaskInstance[]; rooms?:Record<string,string>;
  linkedRequirements?:Requirement[];
+ commissioningBaselineRetiredIds?:ReadonlySet<string>;
 };
 export type RequirementRelevance={requirement:Requirement;category:string;disposition:'CURRENT'|'HISTORICAL'|'UNCERTAIN'|'HISTORY'|'SCHEDULED';reason:string;reasonCode:string;classification:'CLASSIFIED'|'UNKNOWN / NEEDS POLICY';policyId:string;actionable:boolean};
 const datePattern=/^\d{4}-\d{2}-\d{2}$/;
@@ -58,6 +59,22 @@ export function requirementSourceEstablished(context:RequirementCurrentContext,p
   &&context.operatingDate&&datePattern.test(context.operatingDate)&&source.serviceDate===context.operatingDate&&source.operatingDate===context.operatingDate);
 }
 
+/** Reporting retirement cannot prevent genuine new physical work. This is a
+ * separate, exact-source execution projection, not permission or READY authority.
+ * Callers must retain their normal actor, assignment, block and action guards. */
+export function baselineTurnoverExecution(rows:Requirement[],context:RequirementCurrentContext,sourceRef:string){
+ const stored=rows.find(row=>row.source==='CLOUDBEDS'&&row.sourceRef===sourceRef);
+ if(!stored||!/^turnover-\d{4}-\d{2}-\d{2}-/.test(sourceRef)||!context.commissioningBaselineRetiredIds?.has(stored.id)
+  ||!requirementSourceEstablished(context,stored.propertyId))return null;
+ const physical=context.source?.currentTurnovers?.[sourceRef];
+ // A linked physical hold must remain reportable/clearable. This projection
+ // grants no execution authority: START retains its separate physical-block
+ // denial, while CLEAR requires C's fresh exact-unit vacancy/release proof.
+ if(!physical||physical.verifiedReady)return null;
+ const decision=planCurrentRequirementDemand(rows,{...context,commissioningBaselineRetiredIds:undefined}).decisions.find(row=>row.requirement.id===stored.id);
+ return decision?.disposition==='CURRENT'&&decision.reasonCode==='SOURCE_CURRENT_TURNOVER'&&!decision.requirement.policy.creationIssue?decision.requirement:null;
+}
+
 function humanProtection(row:Requirement,context:RequirementCurrentContext){
  const control=context.controls?.[row.id];
  return Boolean(row.policy.creationIssue||control?.block||control?.dispute||control?.deferral||control?.dependencyIds?.length
@@ -80,6 +97,7 @@ export function planCurrentRequirementDemand(rows:Requirement[],context:Requirem
   const result=(disposition:RequirementRelevance['disposition'],reason:string,reasonCode=disposition==='HISTORY'?'TERMINAL':disposition==='HISTORICAL'?'SERVICE_WINDOW_COMPLETE':category==='UNKNOWN_LIFECYCLE_POLICY'?'UNKNOWN_LIFECYCLE_POLICY':['IN_PROGRESS','WAITING_VERIFICATION','REJECTED'].includes(row.status)?'AWAITING_VERIFICATION':['MAINTENANCE','PAYMENT_CONSEQUENCE','INVENTORY_CONSEQUENCE','ROOM_MOVE_PHYSICAL'].includes(category)?'PERSISTENT_CONSEQUENCE':'CURRENT_SERVICE_DATE'):RequirementRelevance=>({requirement:row,category,disposition,reason,reasonCode,policyId:category,classification:category==='UNKNOWN_LIFECYCLE_POLICY'?'UNKNOWN / NEEDS POLICY':'CLASSIFIED',actionable:(disposition==='CURRENT'||disposition==='UNCERTAIN')&&requirementNeedsAttention(row,context)});
   if(qualified?.completed)return result(activeRequirement(stored)?'HISTORICAL':'HISTORY',qualified.reason,'INDEPENDENT_READY');
   if(!activeRequirement(row))return result('HISTORY','Canonical terminal lifecycle; history retained.');
+  if(context.commissioningBaselineRetiredIds?.has(stored.id))return result('HISTORICAL','Owner pre-launch baseline retains this unchanged alert version as history. Work, evidence and physical source state remain unchanged.','COMMISSIONING_BASELINE');
   if(qualified)return result('CURRENT',qualified.reason,'SOURCE_CURRENT_TURNOVER');
   if(category==='UNKNOWN_LIFECYCLE_POLICY')return result('CURRENT','UNKNOWN / NEEDS POLICY: no registered source/type lifecycle; keep visible.');
   const futureServiceDate=requirementServiceDate(row);

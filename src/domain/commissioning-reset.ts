@@ -1,9 +1,20 @@
 import type {Requirement} from './requirement';
 export const COMMISSIONING_PROPERTY='8335835769864192';
 export const COMMISSIONING_SCOPE=`commissioning-reset-v1:${COMMISSIONING_PROPERTY}`;
-export type ResetReceipt={schemaVersion:1;requestId:string;propertyId:string;actorUserId:string;actor:string;recordedAt:string;reason:string;cutoffDay:string;cutoffAt:string;removed:number;candidates:number;exclusions:Record<string,number>;previewToken:string;replayed?:boolean};
-export type ResetPreview={available:boolean;reason?:string;complete?:boolean;schemaVersion?:1;cutoffDay?:string;previousCutoffDay?:string|null;candidates?:number;eligible?:number;exclusions?:Record<string,number>;token?:string;observedAt?:string;receipt?:ResetReceipt|null;lastReceipt?:ResetReceipt|null};
+export type ResetReceipt={schemaVersion:1;requestId:string;propertyId:string;actorUserId:string;actor:string;recordedAt:string;reason:string;cutoffDay:string;cutoffAt:string;removed:number;candidates:number;exclusions:Record<string,number>;previewToken:string;replayed?:boolean;operation?:'BASELINE_RETIREMENT';retired?:number;alreadyHistoryCovered?:number;bySource?:Record<string,number>;byStatus?:Record<string,number>};
+export type ResetPreview={available:boolean;reason?:string;complete?:boolean;schemaVersion?:1;cutoffDay?:string;previousCutoffDay?:string|null;candidates?:number;eligible?:number;exclusions?:Record<string,number>;token?:string;observedAt?:string;receipt?:ResetReceipt|null;lastReceipt?:ResetReceipt|null;operation?:'BASELINE_RETIREMENT';ids?:string[];alreadyHistoryCovered?:number;bySource?:Record<string,number>;byStatus?:Record<string,number>};
 export type ResetCommand={requestId:string;previewToken:string;reason:string;expectedActorId:string};
+export type BaselineResetCommand=ResetCommand&{operation:'BASELINE_RETIREMENT'};
+/** Expanded scope must be explicit. The versioned token also makes the
+ * SQL-first installation fail closed under the previous application's parser. */
+export function baselineResetCommand(value:unknown,actorId:string):BaselineResetCommand{
+ if(!value||typeof value!=='object'||Array.isArray(value))throw Error('An explicit full-baseline command is required.');
+ const v=value as Record<string,unknown>;
+ if(Object.keys(v).sort().join(',')!=='expectedActorId,operation,previewToken,reason,requestId'||v.operation!=='BASELINE_RETIREMENT'
+  ||typeof v.previewToken!=='string'||!/^baseline:[0-9a-f]{32}$/.test(v.previewToken))throw Error('Review the complete baseline using the current Owner interface.');
+ const {operation:_,...rest}=v;resetCommand({...rest,previewToken:v.previewToken.slice(9)},actorId);
+ return v as BaselineResetCommand;
+}
 export function commissioningCutoff(value:unknown):string|null{
  if(value===null||value===undefined)return null;
  const v=value as {schemaVersion?:unknown;propertyId?:unknown;cutoffDay?:unknown};

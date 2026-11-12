@@ -1,4 +1,4 @@
-import {planCurrentRequirementDemand,requirementSourceEstablished,type RequirementCurrentContext} from '@/domain/requirement-current-demand';
+import {baselineTurnoverExecution,planCurrentRequirementDemand,requirementSourceEstablished,type RequirementCurrentContext} from '@/domain/requirement-current-demand';
 import {cloudbedsRequirementSourceRef,cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkQueue} from '@/domain/cloudbeds-work';
 import {effectiveCloudbedsWorkState} from '@/domain/cloudbeds-readiness';
 import {openBedBlockUnitIds} from '@/domain/front-desk-controls';
@@ -19,6 +19,7 @@ import {listRequirementLifecycleControls} from '@/server/requirement-lifecycle-s
 import {mapCloudbedsUnit} from '@/config/integrations/cloudbeds-apapacho';
 import {currentOperationalCloudbedsSourceRefs} from '@/server/cloudbeds-requirement-lifecycle';
 import {measureActionPhase} from '@/server/action-timing';
+import {commissioningBaselineRetiredIds} from './commissioning-baseline';
 
 const PROPERTY_ID='8335835769864192';
 export function requirementCurrentContextFromSources(input:{runtime:Partial<RuntimeState>;tools:Partial<ToolsState>;queue:CloudbedsWorkQueue|null;today:CanonicalResult<CloudbedsTodaySnapshot>|null;controls?:Record<string,RequirementLifecycleControl>;workState?:unknown;at?:string}):RequirementCurrentContext{
@@ -70,5 +71,7 @@ export async function getCurrentRequirementPopulation(input:{requirements?:Requi
  const linked:Requirement[]=[];
  for(let i=0;i<missing.length;i+=8){const results=await measureActionPhase('overview_requirements_links',()=>Promise.allSettled(missing.slice(i,i+8).map(getRequirementById)));for(const result of results)if(result.status==='fulfilled'&&result.value?.propertyId===PROPERTY_ID)linked.push(result.value);}
  context.linkedRequirements=linked;
- return{...planCurrentRequirementDemand(population,context),sourceEstablished:requirementSourceEstablished(context,PROPERTY_ID),context,queue,controls,retainedRequirements:population};
+ context.commissioningBaselineRetiredIds=await commissioningBaselineRetiredIds(population,controls);
+ const selectedTurnoverActions=(input.sourceRefs||[]).flatMap(ref=>{const row=baselineTurnoverExecution(population,context,ref);return row?[row]:[];});
+ return{...planCurrentRequirementDemand(population,context),selectedTurnoverActions,sourceEstablished:requirementSourceEstablished(context,PROPERTY_ID),context,queue,controls,retainedRequirements:population};
 }
