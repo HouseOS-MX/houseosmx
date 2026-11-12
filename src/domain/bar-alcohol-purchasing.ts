@@ -1,7 +1,7 @@
 import type {BarInventoryThreshold} from './bar-inventory-standard';
 export type AlcoholReplenishmentSupply={uuid:string;name:string;category:string|null;currentCountPresentation:number;presentationName:string|null;presentationUnit:string|null;price:number|null;priceWithTaxes:number|null;lastCountDate:string|null;stockConfirmed?:boolean};
 export type AlcoholReplenishmentRow={uuid:string;name:string;unit:string|null;current:number;par:number|null;quantity:number|null;unitCost:number|null;estimatedAmount:number|null;reason:string|null;warnings:string[]};
-export type PurchasingFact={amount:number|null;period:string;status:'COMPLETE'|'PARTIAL'|'UNAVAILABLE';source:'PARROT_PURCHASES'|'PARROT_SALES'|'NONE';reason:string};
+export type PurchasingFact={amount:number|null;period:string;status:'COMPLETE'|'PARTIAL'|'UNAVAILABLE';source:'PARROT_PURCHASES'|'PARROT_SALES'|'HOUSE_OS_PURCHASES'|'NONE';reason:string};
 const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
 const alcoholCategories=new Set(['cerveza','beer','gin','liquor','liqueur','licor','mezcal','rum','ron','tequila','vodka','whisky','whiskey','wine','vino']);
 const round=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;

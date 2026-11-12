@@ -1,49 +1,45 @@
 import {createHash} from 'node:crypto';
 import {hasPermission,type AccessProfile} from '@/config/access/permissions';
 import {barInventoryAuthority,inventoryProperty,APAPACHO_INVENTORY_PROPERTY,readBarInventoryStandard} from './bar-inventory-standard';
-import {getSharedDocument,getSharedDocumentsRaw,commitBarOrderDocuments,saveSharedDocument} from './house-store';
-import {barCalendarDate,barDeliveryDate,shiftBarDate,barOrderLines,emptyBarOrderIndex,receivedQuantities,reconcileBarStockAlarms,type BarOrder,type BarOrderEvent,type BarOrderIndex,type BarSalesContext,type BarStockAlarmState} from '@/domain/bar-replenishment';
-import {operatingWeek} from '@/domain/operating-week';
+import {getSharedDocument,commitBarOrderDocuments,saveSharedDocument} from './house-store';
+import {barCalendarDate,barDeliveryDate,shiftBarDate,barOrderLines,emptyBarOrderIndex,receivedQuantities,reconcileBarStockAlarms,type BarOrder,type BarOrderEvent,type BarOrderIndex,type BarStockAlarmState} from '@/domain/bar-replenishment';
+import {savedMondaySales} from './bar-saved-sales';
+import {emptyBarPurchaseLedger,recordedBarPurchases,barMoney,barSupplierKey,type BarPurchase,type BarPurchaseLedger} from '@/domain/bar-purchases';
 import {APAPACHO_PARROT_SUPPLY_CENTER,type ParrotInventorySnapshot} from './parrot';
 import type {HumanActorAttribution} from '@/domain/human-attribution';
 
 const property=APAPACHO_INVENTORY_PROPERTY;
 const indexScope=`bar-order-index:${property}`,alarmScope=`bar-min-alarms:${property}`;
 const orderScope=(date:string)=>`bar-order:${property}:${date}`;
+const purchaseScope=(period:string)=>`bar-purchases:${property}:${period}`;
 const emptyAlarms=():BarStockAlarmState=>({schemaVersion:1,sourceAsOf:null,episodes:[]});
 export class BarOrderError extends Error{constructor(message:string,public status=400){super(message);}}
+/** The managed audit primary key is UUID, unlike SQLite's permissive TEXT key. */
+export function barOrderAuditId(propertyId:string,operationId:string){const h=createHash('sha256').update(`bar-order\0${propertyId}\0${operationId}`).digest('hex');return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20,32)}`;}
 export function barReplenishmentAuthority(profile:AccessProfile,propertyId:string){const read=propertyId===property&&barInventoryAuthority(profile,propertyId).read;return{read,manage:read&&hasPermission(profile,'BAR_STOCK_COUNT')};}
 export function validateBarDeliveryDate(date:string){if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(`${date}T12:00:00Z`))||shiftBarDate(date,0)!==date||new Date(`${date}T12:00:00Z`).getUTCDay()!==2)throw new BarOrderError('A valid Tuesday delivery date is required.');return date;}
 const assertProperty=(id:string)=>{if(id!==property||inventoryProperty()!==property)throw new BarOrderError('No Bar ordering source is configured for this property.',403);};
 async function indexDocument(){const document=await getSharedDocument(indexScope),state=document?.state as BarOrderIndex|undefined;if(state&&(state.schemaVersion!==1||!Array.isArray(state.open)||!Array.isArray(state.receipts)))throw new BarOrderError('Saved ordering index is unreadable; history has been preserved.',503);return{document,state:state||emptyBarOrderIndex()};}
 async function orderDocument(date:string){const document=await getSharedDocument(orderScope(date)),state=document?.state as BarOrder|undefined;if(state&&(state.id!==date||!Array.isArray(state.history)||!Array.isArray(state.lines)))throw new BarOrderError('Saved order is unreadable; history has been preserved.',503);return{document,state:state||null};}
-export async function readBarReplenishment(propertyId:string,date=barDeliveryDate(barCalendarDate())){
+async function purchaseDocument(period:string){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))throw new BarOrderError('A valid purchase month is required.');const document=await getSharedDocument(purchaseScope(period)),state=document?.state as BarPurchaseLedger|undefined;if(state&&(state.schemaVersion!==1||state.period!==period||state.currency!=='MXN'||!Array.isArray(state.purchases)))throw new BarOrderError('Saved purchases are unreadable; history has been preserved.',503);return{document,state:state||emptyBarPurchaseLedger(period)};}
+export async function readBarReplenishment(propertyId:string,date=barDeliveryDate(barCalendarDate()),purchaseMonth=barCalendarDate().slice(0,7)){
  assertProperty(propertyId);validateBarDeliveryDate(date);
- const [{document:indexDoc,state:index},{document:orderDoc,state:order},alarmDoc]=await Promise.all([indexDocument(),orderDocument(date),getSharedDocument(alarmScope).catch(()=>null)]);
+ const [{document:indexDoc,state:index},{document:orderDoc,state:order},alarmDoc,purchases]=await Promise.all([indexDocument(),orderDocument(date),getSharedDocument(alarmScope).catch(()=>null),purchaseDocument(purchaseMonth)]);
  const alarms=(alarmDoc?.state as BarStockAlarmState|undefined)||emptyAlarms();
- return{propertyId,deliveryDate:date,revision:orderDoc?.revision||0,indexRevision:indexDoc?.revision||0,order,openOrders:index.open.map(({id,deliveryDate})=>({id,deliveryDate})),alarms:alarms.episodes.filter(row=>!row.resolvedAt),alarmAsOf:alarms.sourceAsOf};
+ const currentMonth=barCalendarDate().slice(0,7),currentPurchases=currentMonth===purchaseMonth?purchases:await purchaseDocument(currentMonth);
+ return{propertyId,deliveryDate:date,revision:orderDoc?.revision||0,indexRevision:indexDoc?.revision||0,order,openOrders:index.open.map(({id,deliveryDate})=>({id,deliveryDate})),alarms:alarms.episodes.filter(row=>!row.resolvedAt),alarmAsOf:alarms.sourceAsOf,purchaseMonth,purchaseRevision:purchases.document?.revision||0,purchases:purchases.state.purchases,purchaseFact:recordedBarPurchases(purchases.state),currentPurchaseFact:recordedBarPurchases(currentPurchases.state),...(currentMonth!==purchaseMonth?{currentPurchaseState:{purchaseMonth:currentMonth,purchaseRevision:currentPurchases.document?.revision||0,purchases:currentPurchases.state.purchases,purchaseFact:recordedBarPurchases(currentPurchases.state)}}:{})};
 }
-/** Two small retained weekly summaries. No provider, archive rebuild or financial loader. */
-async function savedSalesContext(today:string):Promise<BarSalesContext>{
- const startDate=shiftBarDate(today,-7),endDate=shiftBarDate(today,-1),mondays=[...new Set([operatingWeek(startDate).monday,operatingWeek(endDate).monday])];
- const documents=await getSharedDocumentsRaw(mondays.map(date=>`parrot-week-${date}`));
- const days=new Map<string,{items:number;asOf:string}>();
- for(const document of documents.values()){
-  const row=document.state as {asOf?:string;days?:Array<{date:string;status:string;sourceState?:string;itemsSold:number|null}>};
-  for(const day of row.days||[])if(day.date>=startDate&&day.date<=endDate&&day.status==='COMPLETE'&&day.sourceState==='CLOSED'&&typeof day.itemsSold==='number'&&Number.isFinite(day.itemsSold)&&row.asOf&&Number.isFinite(Date.parse(row.asOf)))days.set(day.date,{items:day.itemsSold,asOf:row.asOf});
- }
- return{startDate,endDate,confirmedDays:days.size,requiredDays:7,units:days.size?[...days.values()].reduce((sum,row)=>sum+row.items,0):null,asOf:days.size?[...days.values()].map(row=>row.asOf).sort()[0]:null,warning:'Confirmed saved POS item units are context only. A complete ingredient-to-supply consumption map is not connected. Current stock already reflects recorded sales; sales are not subtracted again.'};
-}
-type Command={action?:unknown;operationId?:unknown;expectedRevision?:unknown;deliveryDate?:unknown;acknowledgeEstimate?:unknown;quantities?:unknown;final?:unknown;note?:unknown;refresh?:unknown};
+type Command={action?:unknown;operationId?:unknown;expectedRevision?:unknown;deliveryDate?:unknown;acknowledgeEstimate?:unknown;quantities?:unknown;final?:unknown;note?:unknown;refresh?:unknown;invoice?:unknown;expectedPurchaseRevision?:unknown;inventoryAsOf?:unknown};
 export async function changeBarReplenishment(propertyId:string,profile:AccessProfile,actor:HumanActorAttribution,body:Command){
  assertProperty(propertyId);if(!barReplenishmentAuthority(profile,propertyId).manage)throw new BarOrderError('BAR_STOCK_COUNT and property inventory access are required.',403);
- const action=body.action;if(!['GENERATE','ORDER','RECEIVE'].includes(String(action)))throw new BarOrderError('Unknown Bar order action.');
+ const action=body.action;if(!['GENERATE','ORDER','RECEIVE','PURCHASE'].includes(String(action)))throw new BarOrderError('Unknown Bar order action.');
  if(typeof body.operationId!=='string'||!/^[-A-Za-z0-9]{8,80}$/.test(body.operationId))throw new BarOrderError('A stable operation identity is required.');
  if(!Number.isSafeInteger(body.expectedRevision)||Number(body.expectedRevision)<0)throw new BarOrderError('A saved revision is required.');
  const date=validateBarDeliveryDate(typeof body.deliveryDate==='string'?body.deliveryDate:''),now=new Date().toISOString();
+ if(action==='PURCHASE')return recordStandalonePurchase(propertyId,actor,body,date,now);
  const quantities=body.quantities&&typeof body.quantities==='object'&&!Array.isArray(body.quantities)?Object.fromEntries(Object.entries(body.quantities).sort(([a],[b])=>a.localeCompare(b))):{};
  const note=typeof body.note==='string'?body.note.trim():'';if(note.length>500||Object.keys(quantities).length>200)throw new BarOrderError('Receipt exceeds the supported input bound.');
- const intent=createHash('sha256').update(JSON.stringify({action,date,quantities,final:body.final===true,note,acknowledgeEstimate:body.acknowledgeEstimate===true,refresh:body.refresh===true})).digest('hex');
+ const intent=createHash('sha256').update(JSON.stringify({action,date,quantities,final:body.final===true,note,acknowledgeEstimate:body.acknowledgeEstimate===true,refresh:body.refresh===true,...(body.invoice?{invoice:body.invoice}:{})})).digest('hex');
  const [{document:indexDoc,state:priorIndex},{document:orderDoc,state:prior}]=await Promise.all([indexDocument(),orderDocument(date)]);
  const repeated=prior?.history.find(event=>event.operationId===body.operationId);
  if(repeated){if(repeated.intent!==intent||repeated.actor.actorUserId!==actor.actorUserId)throw new BarOrderError('This operation identity belongs to a different intent.',409);return readBarReplenishment(propertyId,date);}
@@ -54,7 +50,7 @@ export async function changeBarReplenishment(propertyId:string,profile:AccessPro
   if(date!==barDeliveryDate(barCalendarDate()))throw new BarOrderError('Generate the upcoming Tuesday list only.');
   if(prior&&body.refresh!==true)return readBarReplenishment(propertyId,date); // One retained weekly list, never a duplicate.
   if(prior&&(prior.status!=='DRAFT'||prior.history.filter(event=>event.type==='GENERATE').length>=8))throw new BarOrderError('Only an unplaced draft can be refreshed, within the bounded retained-review limit.',409);
-  const [inventoryDoc,standard,sales]=await Promise.all([getSharedDocument('parrot-inventory-apapacho'),readBarInventoryStandard(propertyId),savedSalesContext(barCalendarDate())]);
+  const [inventoryDoc,standard,sales]=await Promise.all([getSharedDocument('parrot-inventory-apapacho'),readBarInventoryStandard(propertyId),savedMondaySales(barCalendarDate())]);
   const inventory=inventoryDoc?.state as ParrotInventorySnapshot|undefined;
   if(!inventory||inventory.source!=='parrot'||inventory.supplyCenter?.uuid!==APAPACHO_PARROT_SUPPLY_CENTER.uuid||!Array.isArray(inventory.items)||!Number.isFinite(Date.parse(inventory.asOf)))throw new BarOrderError('Saved inventory is unavailable. No list was created.',409);
   if(inventory.items.length>1000)throw new BarOrderError('Inventory exceeds the bounded order review size.',409);
@@ -94,12 +90,63 @@ export async function changeBarReplenishment(propertyId:string,profile:AccessPro
   }
   order.history.push(event);
  }
- const audit={id:`bar-order-${body.operationId}`,occurredAt:now,propertyId,eventType:`BAR_ORDER_${action}`,source:'HOUSE_OS',entityType:'BAR_REPLENISHMENT',entityId:date,actor:actor.actorName,payload:{...actor,operationId:body.operationId,action,sourceAsOf:order.sourceAsOf,status:order.status,quantities:event.quantities||null}};
- const committed=await commitBarOrderDocuments(propertyId,[{scope:indexScope,state:index,expectedRevision:indexDoc?.revision||0},{scope:orderScope(date),state:order,expectedRevision:orderDoc?.revision||0}],audit);
+ const audit:import('./binding-store').OperationalEvent={id:barOrderAuditId(propertyId,body.operationId),occurredAt:now,propertyId,eventType:`BAR_ORDER_${action}`,source:'HOUSE_OS',entityType:'BAR_REPLENISHMENT',entityId:date,actor:actor.actorName,payload:{...actor,operationId:body.operationId,action,sourceAsOf:order.sourceAsOf,status:order.status,quantities:event.quantities||null}};
+ const writes:Array<{scope:string;state:unknown;expectedRevision:number}>=[{scope:indexScope,state:index,expectedRevision:indexDoc?.revision||0},{scope:orderScope(date),state:order,expectedRevision:orderDoc?.revision||0}];
+ let purchaseMonth=barCalendarDate().slice(0,7);
+ if(body.invoice){if(action!=='RECEIVE')throw new BarOrderError('Invoice costs require an actual receipt.');const purchase=await preparePurchase(body,actor,order.lines,quantities as Record<string,number>,intent,now,date,order.sourceAsOf);purchaseMonth=purchase.state.period;writes.push({scope:purchaseScope(purchaseMonth),state:purchase.state,expectedRevision:purchase.revision});audit.payload={...audit.payload,purchaseDate:purchase.purchase.purchaseDate,purchaseId:purchase.purchase.id,amount:purchase.purchase.amount,currency:'MXN'};}
+ const committed=await commitBarOrderDocuments(propertyId,writes,audit);
  if(!committed.ok)throw new BarOrderError('Ordering state changed concurrently. Nothing was committed; review saved state before retrying.',409);
- const saved=await readBarReplenishment(propertyId,date);
+ const saved=await readBarReplenishment(propertyId,date,purchaseMonth);
  if(!saved.order?.history.some(row=>row.operationId===body.operationId))throw new BarOrderError('Save readback is unconfirmed. Keep the same operation identity and check saved state before retrying.',503);
  return saved;
+}
+
+function invoiceInput(body:Command){
+ const v=body.invoice as {purchaseDate?:unknown;supplierUuid?:unknown;supplierLabel?:unknown;reference?:unknown;costs?:unknown}|undefined;
+ if(!v||typeof v!=='object'||typeof v.purchaseDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v.purchaseDate)||!Number.isFinite(Date.parse(`${v.purchaseDate}T12:00:00Z`))||shiftBarDate(v.purchaseDate,0)!==v.purchaseDate||v.purchaseDate>barCalendarDate())throw new BarOrderError('Enter the actual purchase date, not a future date.');
+ if(v.supplierUuid!==null&&(typeof v.supplierUuid!=='string'||v.supplierUuid.length>100))throw new BarOrderError('Select a saved supplier or Unassigned supplier.');
+ if(v.supplierLabel!==undefined&&v.supplierLabel!==null&&(typeof v.supplierLabel!=='string'||v.supplierLabel.length>200))throw new BarOrderError('Supplier label exceeds the saved-data bound.');
+ const supplierLabel=typeof v.supplierLabel==='string'&&v.supplierLabel.trim()?v.supplierLabel:null;
+ const reference=typeof v.reference==='string'?v.reference.trim():'';if(reference.length>100)throw new BarOrderError('Invoice reference is too long.');
+ if(!v.costs||typeof v.costs!=='object'||Array.isArray(v.costs))throw new BarOrderError('Actual invoice unit costs are required.');
+ const costs=Object.fromEntries(Object.entries(v.costs).sort(([a],[b])=>a.localeCompare(b)));
+ if(Object.keys(costs).length>200||Object.values(costs).some(n=>typeof n!=='number'||!Number.isFinite(n)||n<0||!Number.isSafeInteger(Math.round(n*100))||Math.abs(n*100-Math.round(n*100))>0.000001))throw new BarOrderError('Actual MXN unit costs must be non-negative amounts with at most two decimals.');
+ if(!Number.isSafeInteger(body.expectedPurchaseRevision)||Number(body.expectedPurchaseRevision)<0)throw new BarOrderError('Reload the saved purchase month before recording an invoice.');
+ return{purchaseDate:v.purchaseDate,supplierUuid:v.supplierUuid as string|null,supplierLabel,reference,costs:costs as Record<string,number>};
+}
+async function preparePurchase(body:Command,actor:HumanActorAttribution,lines:BarOrder['lines'],quantities:Record<string,number>,intent:string,now:string,orderId:string|null,sourceAsOf:string){
+ const input=invoiceInput(body),period=input.purchaseDate.slice(0,7),ledger=await purchaseDocument(period);
+ if((ledger.document?.revision||0)!==body.expectedPurchaseRevision)throw new BarOrderError('Purchases changed elsewhere. Review the saved invoices before retrying.',409);
+ if(ledger.state.purchases.length>=300)throw new BarOrderError('This purchase month reached its supported record bound. Existing history is preserved.',409);
+ if(input.reference&&ledger.state.purchases.some(p=>barSupplierKey(p.supplier)===barSupplierKey({uuid:input.supplierUuid,name:input.supplierLabel})&&p.invoiceReference===input.reference))throw new BarOrderError('This supplier invoice reference is already recorded in this month. Review the existing purchase.',409);
+ const selected=Object.entries(quantities).filter(([,n])=>n!==0);
+ if(!selected.length||selected.length>200)throw new BarOrderError('Enter the actual received quantities.');
+ const purchased:BarPurchase['lines']=selected.map(([uuid,n])=>{
+  const line=lines.find(l=>l.uuid===uuid);if(!line||!line.purchaseUnit||barSupplierKey(line.supplier||{uuid:null,name:null})!==barSupplierKey({uuid:input.supplierUuid,name:input.supplierLabel})||!Number.isSafeInteger(n)||n<=0||!(uuid in input.costs))throw new BarOrderError('Every invoice line requires a matching canonical supplier, known purchasing unit, actual whole quantity and actual cost.');
+  const amount=barMoney(n*input.costs[uuid]);if(!Number.isSafeInteger(Math.round(amount*100)))throw new BarOrderError('Invoice amount exceeds the supported range.');
+  return{uuid,name:line.name,unit:line.purchaseUnit,quantity:n,unitCost:input.costs[uuid],amount};
+ });
+ if(Object.keys(input.costs).some(uuid=>!purchased.some(l=>l.uuid===uuid)))throw new BarOrderError('Invoice contains costs for a supply not received in this submission.');
+ const amount=barMoney(purchased.reduce((n,l)=>n+l.amount,0));if(!Number.isSafeInteger(Math.round(amount*100)))throw new BarOrderError('Invoice total exceeds the supported range.');
+ const source=lines.find(l=>l.uuid===purchased[0].uuid)!.supplier;
+ const purchase:BarPurchase={id:barOrderAuditId(property,String(body.operationId)),operationId:String(body.operationId),intent,recordedAt:now,purchaseDate:input.purchaseDate,currency:'MXN',supplier:{uuid:input.supplierUuid,name:source?.name||null},invoiceReference:input.reference||null,orderId,sourceAsOf,lines:purchased,amount,actor};
+ const state={...ledger.state,purchases:[...ledger.state.purchases,purchase]};if(Buffer.byteLength(JSON.stringify(state))>524288)throw new BarOrderError('This month reached its bounded invoice history size. Existing records are preserved.',409);
+ return{state,revision:ledger.document?.revision||0,purchase};
+}
+async function recordStandalonePurchase(propertyId:string,actor:HumanActorAttribution,body:Command,date:string,now:string){
+ const invoice=invoiceInput(body),quantities=body.quantities&&typeof body.quantities==='object'&&!Array.isArray(body.quantities)?Object.fromEntries(Object.entries(body.quantities).sort(([a],[b])=>a.localeCompare(b))):{};
+ const intent=createHash('sha256').update(JSON.stringify({action:'PURCHASE',invoice,quantities})).digest('hex'),period=invoice.purchaseDate.slice(0,7),ledger=await purchaseDocument(period),prior=ledger.state.purchases.find(p=>p.operationId===body.operationId);
+ if(prior){if(prior.intent!==intent||prior.actor.actorUserId!==actor.actorUserId)throw new BarOrderError('This operation identity belongs to a different intent.',409);return readBarReplenishment(propertyId,date,period);}
+ const [inventoryDoc,{document:indexDoc,state:priorIndex}]=await Promise.all([getSharedDocument('parrot-inventory-apapacho'),indexDocument()]),inventory=inventoryDoc?.state as ParrotInventorySnapshot|undefined;
+ if(!inventory||inventory.source!=='parrot'||inventory.supplyCenter?.uuid!==APAPACHO_PARROT_SUPPLY_CENTER.uuid||inventory.asOf!==body.inventoryAsOf||!Array.isArray(inventory.items)||new Set(inventory.items.map(i=>i.uuid)).size!==inventory.items.length)throw new BarOrderError('Inventory identities or presentations changed. Reload before recording the purchase.',409);
+ const lines=barOrderLines(inventory.items,[],inventory.freshness,priorIndex),prepared=await preparePurchase(body,actor,lines,quantities as Record<string,number>,intent,now,null,inventory.asOf),index=structuredClone(priorIndex);
+ if(prepared.purchase.lines.some(l=>index.open.some(o=>o.lines.some(p=>p.uuid===l.uuid&&p.received<p.quantity))))throw new BarOrderError('These supplies have an outstanding order. Use that order’s receipt flow to preserve its remaining balance.',409);
+ for(const line of prepared.purchase.lines){index.receipts=index.receipts.filter(r=>r.uuid!==line.uuid);index.receipts.push({uuid:line.uuid,at:now,orderId:prepared.purchase.id});}
+ if(index.receipts.length>1000)throw new BarOrderError('Unreconciled deliveries require physical-count confirmation.',409);
+ const event:import('./binding-store').OperationalEvent={id:prepared.purchase.id,occurredAt:now,propertyId,eventType:'BAR_ACTUAL_PURCHASE_RECORDED',source:'HOUSE_OS',entityType:'BAR_REPLENISHMENT',entityId:date,actor:actor.actorName,payload:{...actor,operationId:body.operationId,purchaseDate:invoice.purchaseDate,currency:'MXN',amount:prepared.purchase.amount,sourceAsOf:inventory.asOf}};
+ const result=await commitBarOrderDocuments(propertyId,[{scope:indexScope,state:index,expectedRevision:indexDoc?.revision||0},{scope:purchaseScope(period),state:prepared.state,expectedRevision:prepared.revision},{scope:'parrot-inventory-apapacho',expectedRevision:inventoryDoc!.revision,assertOnly:true}],event);
+ if(!result.ok)throw new BarOrderError('Purchase or inventory changed concurrently. Review saved state; no partial invoice was committed.',409);
+ const saved=await readBarReplenishment(propertyId,date,period);if(!saved.purchases.some(p=>p.operationId===body.operationId))throw new BarOrderError('Purchase save is unconfirmed. Keep the same intent and check saved state before retrying.',503);return saved;
 }
 
 /** Supporting alarm writes do not control publication of the saved provider source. */
