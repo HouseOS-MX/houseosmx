@@ -2,7 +2,7 @@ import {expect,it} from 'vitest';
 import {departureQueuePresentation,partitionDepartureQueue} from '@/domain/front-desk-queue-presentation';
 import type {CloudbedsWorkItem} from '@/domain/cloudbeds-work';
 const date='2026-11-12';
-const item:CloudbedsWorkItem={id:`departure-reconcile-${date}-SYNTHETIC:123-3`,kind:'RECONCILE',readinessReason:'DEPARTURE',reservationID:'SYNTHETIC',guestName:'Synthetic Guest',roomID:'123-3',roomName:'25 - bed 3',units:1,priority:'UNASSIGNED',ownerFunction:'Front Desk',dueAt:'Resolve now',outcome:'Confirm departure',workReleased:false,mappingConfidence:'EXACT_LABEL'};
+const item:CloudbedsWorkItem={id:`departure-reconcile-${date}-SYNTHETIC:123-3`,kind:'RECONCILE',readinessReason:'DEPARTURE',reservationID:'SYNTHETIC',guestName:'Synthetic Guest',roomID:'123-3',roomName:'25 - bed 3',units:1,priority:'UNASSIGNED',ownerFunction:'Front Desk',dueAt:'Resolve now',outcome:'Confirm departure',evidence:'Synthetic current departure',workReleased:false,mappingConfidence:'EXACT_LABEL'};
 const at=(clock:string)=>new Date(`${date}T${clock}:00-06:00`);
 it.each(['08:20','10:59'])('does not call the due-today departure overdue at %s CDMX',clock=>{
  const before=JSON.stringify(item);expect(departureQueuePresentation(item,date,at(clock)).dueAt).toBe('Await checkout · 11:00');expect(JSON.stringify(item)).toBe(before);
