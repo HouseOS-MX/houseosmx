@@ -147,7 +147,8 @@
       "fix/c-room-move-cleaning-bridge-01": false,
       "fix/d-bar-supplier-purchases-01": false,
       "ui/bar-dashboard-visual-batch": false,
-      "fix/d-bar-count-units-01": false
+      "fix/d-bar-count-units-01": false,
+      "fix/event-brief-whole-night-bar": false
     }
   },
   "crons": [
