@@ -1,4 +1,5 @@
 import {humanAttributionOf,type HumanAttributed} from '@/domain/human-attribution';
+import type {BarUnitConfirmation} from './bar-count-units';
 export type BarInventoryOperationalStatus="NEGATIVE"|"OUT"|"BELOW_MIN"|"BELOW_IDEAL"|"THRESHOLDS_NOT_SET"|"OK";
 
 export interface BarInventoryThreshold{
@@ -9,6 +10,7 @@ export interface BarInventoryThreshold{
   minimum:number;
   ideal:number;
   updatedAt:string;
+  unitConfirmation?:BarUnitConfirmation;
 }
 
 export interface BarInventoryStandardVersion extends HumanAttributed{
@@ -53,7 +55,9 @@ function normalizeThreshold(value:unknown):BarInventoryThreshold|null{
   const row=object(value);const supplyUuid=typeof row.supplyUuid==="string"?row.supplyUuid.trim():"";const name=typeof row.name==="string"?row.name.trim():"";const unitLabel=typeof row.unitLabel==="string"?row.unitLabel.trim():"";
   if(!supplyUuid||!name||!unitLabel||!finite(row.minimum)||!finite(row.ideal))return null;
   const minimum=Number(row.minimum),ideal=Number(row.ideal);if(minimum<0||ideal<minimum)return null;
-  return{supplyUuid,supplyId:typeof row.supplyId==="string"?row.supplyId:null,name,unitLabel,minimum,ideal,updatedAt:typeof row.updatedAt==="string"?row.updatedAt:""};
+  const c=object(row.unitConfirmation),actor=object(c.actor);
+  const unitConfirmation=(c.unit==='BOX'||c.unit==='BOTTLE')&&typeof c.confirmedAt==='string'&&Number.isFinite(Date.parse(c.confirmedAt))&&typeof actor.actorUserId==='string'&&typeof actor.actorName==='string'&&typeof actor.actorRole==='string'&&typeof actor.actorUserCode==='string'&&(c.rawPresentationName===null||typeof c.rawPresentationName==='string')&&(c.rawPresentationUnit===null||typeof c.rawPresentationUnit==='string')&&typeof c.pricePerUnitConfirmed==='boolean'?{...c,actor:{...actor}} as BarUnitConfirmation:undefined;
+  return{supplyUuid,supplyId:typeof row.supplyId==="string"?row.supplyId:null,name,unitLabel,minimum,ideal,updatedAt:typeof row.updatedAt==="string"?row.updatedAt:"",...(unitConfirmation?{unitConfirmation}:{})};
 }
 
 function normalizeVersion(value:unknown,expectedStatus:"DRAFT"|"PUBLISHED"):BarInventoryStandardVersion|null{
@@ -97,6 +101,7 @@ export function saveBarInventoryThreshold(state:BarInventoryStandardState,input:
   const error=validateBarInventoryThreshold(input);if(error)return{ok:false,error,state};
   const next:BarInventoryThreshold={...input,supplyUuid:input.supplyUuid.trim(),name:input.name.trim(),unitLabel:input.unitLabel.trim(),updatedAt:now};
   const previous=state.published?.thresholds.find(item=>item.supplyUuid===next.supplyUuid);
+  if(previous?.unitConfirmation)next.unitConfirmation=previous.unitConfirmation;
   if(previous&&previous.minimum===next.minimum&&previous.ideal===next.ideal)return{ok:true,state};
   // Change only this canonical supply. A retained legacy draft must never be
   // silently published or lost when an operator saves one threshold.

@@ -1,6 +1,7 @@
 import {alcoholParReplenishment,type AlcoholReplenishmentSupply,type AlcoholReplenishmentRow} from './bar-alcohol-purchasing';
 import type {BarInventoryThreshold} from './bar-inventory-standard';
 import type {HumanActorAttribution} from './human-attribution';
+import {barConfirmedUnit,barUnitLabel} from './bar-count-units';
 
 export type BarSupply=AlcoholReplenishmentSupply&{lastPurchaseAt?:string|null;stockConfirmed?:boolean;supplier?:string|null;supplierUuid?:string|null;supplyId?:string|null;recipeUnit?:string|null;presentationToRecipeMultiplier?:number|null};
 export type BarOrderLine=AlcoholReplenishmentRow&{purchaseQuantity:number|null;purchaseUnit:string|null;outstanding:number;purchaseAmount:number|null;purchaseWarning:string|null;supplier?:{uuid:string|null;name:string|null};presentation?:{name:string|null;unit:string|null;recipeUnit:string|null;multiplier:number|null};supplyId?:string|null};
@@ -17,7 +18,8 @@ const normalized=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]
 const discrete=new Set(['piece','pieces','unit','units','each','pieza','piezas','unidad','unidades','bottle','bottles','botella','botellas','can','cans','lata','latas','case','cases','caja','cajas','pack','packs']);
 /** Only explicit presentation metadata establishes an indivisible buying unit.
  * A recipe unit such as MILLILITER is never interpreted as a bottle or case. */
-export function barPurchaseUnit(item:BarSupply){
+export function barPurchaseUnit(item:BarSupply,threshold?:BarInventoryThreshold){
+ const confirmed=barConfirmedUnit(item,threshold);if(confirmed)return barUnitLabel(confirmed.unit);
  const name=item.presentationName?.trim(),unit=item.presentationUnit?.trim();
  return name&&discrete.has(normalized(name).split(/\s+/)[0])?name:unit&&discrete.has(normalized(unit))?unit:null;
 }
@@ -26,14 +28,14 @@ const later=(a:string|null|undefined,b:string)=>Boolean(a&&Number.isFinite(Date.
 export function barOrderLines(items:BarSupply[],thresholds:BarInventoryThreshold[],freshness:'LIVE'|'STALE'|'UNAVAILABLE',index:BarOrderIndex){
  const base=alcoholParReplenishment(items,thresholds,freshness),sources=new Map(items.map(row=>[row.uuid,row]));
  return base.rows.map((row):BarOrderLine=>{
-  const source=sources.get(row.uuid)!,purchaseUnit=barPurchaseUnit(source);
+  const source=sources.get(row.uuid)!,purchaseUnit=barPurchaseUnit(source,thresholds.find(t=>t.supplyUuid===row.uuid));
   const pending=index.open.flatMap(order=>order.lines.filter(line=>line.uuid===row.uuid));
   const mismatch=pending.some(line=>normalized(line.unit)!==normalized(purchaseUnit||''));
   const outstanding=mismatch?0:pending.reduce((sum,line)=>sum+Math.max(0,line.quantity-line.received),0);
   const receiptPending=index.receipts.some(receipt=>receipt.uuid===row.uuid&&!later(source.lastCountDate,receipt.at));
   const purchaseWarning=source.stockConfirmed===false?'Usable stock unconfirmed.':receiptPending?'Received stock not yet reconciled in Parrot; confirm the physical count before another order.':mismatch?'Outstanding order unit changed; reconcile before ordering.':!purchaseUnit?'Purchasing presentation unconfirmed; no bottle or pack size inferred.':row.quantity===null?row.reason:null;
   const purchaseQuantity=purchaseWarning?null:Math.ceil(Math.max(0,row.quantity!-outstanding));
-  const amount=purchaseQuantity===null||row.unitCost===null?null:cents(purchaseQuantity*row.unitCost);
+  const amount=purchaseQuantity===0?0:purchaseQuantity===null||row.unitCost===null||row.costUnitConfirmed===false?null:cents(purchaseQuantity*row.unitCost);
   return{...row,purchaseUnit,outstanding,purchaseQuantity,purchaseAmount:amount!==null&&Number.isSafeInteger(Math.round(amount*100))?amount:null,purchaseWarning,supplier:{uuid:source.supplierUuid||null,name:source.supplier||null},supplyId:source.supplyId||null,presentation:{name:source.presentationName,unit:source.presentationUnit,recipeUnit:source.recipeUnit||null,multiplier:source.presentationToRecipeMultiplier??null}};
  });
 }
