@@ -1,8 +1,8 @@
 import {createHash} from 'node:crypto';
 import {hasPermission,type AccessProfile} from '@/config/access/permissions';
 import {barInventoryAuthority,inventoryProperty,APAPACHO_INVENTORY_PROPERTY,readBarInventoryStandard} from './bar-inventory-standard';
-import {getSharedDocument,getSharedDocumentsRaw,commitBarOrderDocuments,saveSharedDocument} from './house-store';
-import {barCalendarDate,barDeliveryDate,shiftBarDate,barOrderLines,emptyBarOrderIndex,receivedQuantities,reconcileBarStockAlarms,type BarOrder,type BarOrderEvent,type BarOrderIndex,type BarSalesContext,type BarStockAlarmState} from '@/domain/bar-replenishment';
+import {getSharedDocument,commitBarOrderDocuments,saveSharedDocument} from './house-store';
+import {barCalendarDate,barDeliveryDate,shiftBarDate,barOrderLines,emptyBarOrderIndex,receivedQuantities,reconcileBarStockAlarms,type BarOrder,type BarOrderEvent,type BarOrderIndex,type BarStockAlarmState} from '@/domain/bar-replenishment';
 import {savedMondaySales} from './bar-saved-sales';
 import {emptyBarPurchaseLedger,recordedBarPurchases,barMoney,type BarPurchase,type BarPurchaseLedger} from '@/domain/bar-purchases';
 import {APAPACHO_PARROT_SUPPLY_CENTER,type ParrotInventorySnapshot} from './parrot';
@@ -26,7 +26,8 @@ export async function readBarReplenishment(propertyId:string,date=barDeliveryDat
  assertProperty(propertyId);validateBarDeliveryDate(date);
  const [{document:indexDoc,state:index},{document:orderDoc,state:order},alarmDoc,purchases]=await Promise.all([indexDocument(),orderDocument(date),getSharedDocument(alarmScope).catch(()=>null),purchaseDocument(purchaseMonth)]);
  const alarms=(alarmDoc?.state as BarStockAlarmState|undefined)||emptyAlarms();
- return{propertyId,deliveryDate:date,revision:orderDoc?.revision||0,indexRevision:indexDoc?.revision||0,order,openOrders:index.open.map(({id,deliveryDate})=>({id,deliveryDate})),alarms:alarms.episodes.filter(row=>!row.resolvedAt),alarmAsOf:alarms.sourceAsOf,purchaseMonth,purchaseRevision:purchases.document?.revision||0,purchases:purchases.state.purchases,purchaseFact:recordedBarPurchases(purchases.state)};
+ const currentMonth=barCalendarDate().slice(0,7),currentPurchases=currentMonth===purchaseMonth?purchases:await purchaseDocument(currentMonth);
+ return{propertyId,deliveryDate:date,revision:orderDoc?.revision||0,indexRevision:indexDoc?.revision||0,order,openOrders:index.open.map(({id,deliveryDate})=>({id,deliveryDate})),alarms:alarms.episodes.filter(row=>!row.resolvedAt),alarmAsOf:alarms.sourceAsOf,purchaseMonth,purchaseRevision:purchases.document?.revision||0,purchases:purchases.state.purchases,purchaseFact:recordedBarPurchases(purchases.state),currentPurchaseFact:recordedBarPurchases(currentPurchases.state)};
 }
 type Command={action?:unknown;operationId?:unknown;expectedRevision?:unknown;deliveryDate?:unknown;acknowledgeEstimate?:unknown;quantities?:unknown;final?:unknown;note?:unknown;refresh?:unknown;invoice?:unknown;expectedPurchaseRevision?:unknown;inventoryAsOf?:unknown};
 export async function changeBarReplenishment(propertyId:string,profile:AccessProfile,actor:HumanActorAttribution,body:Command){
@@ -102,7 +103,7 @@ export async function changeBarReplenishment(propertyId:string,profile:AccessPro
 
 function invoiceInput(body:Command){
  const v=body.invoice as {purchaseDate?:unknown;supplierUuid?:unknown;reference?:unknown;costs?:unknown}|undefined;
- if(!v||typeof v!=='object'||typeof v.purchaseDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v.purchaseDate)||shiftBarDate(v.purchaseDate,0)!==v.purchaseDate||v.purchaseDate>barCalendarDate())throw new BarOrderError('Enter the actual purchase date, not a future date.');
+ if(!v||typeof v!=='object'||typeof v.purchaseDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v.purchaseDate)||!Number.isFinite(Date.parse(`${v.purchaseDate}T12:00:00Z`))||shiftBarDate(v.purchaseDate,0)!==v.purchaseDate||v.purchaseDate>barCalendarDate())throw new BarOrderError('Enter the actual purchase date, not a future date.');
  if(v.supplierUuid!==null&&(typeof v.supplierUuid!=='string'||v.supplierUuid.length>100))throw new BarOrderError('Select a saved supplier or Unassigned supplier.');
  const reference=typeof v.reference==='string'?v.reference.trim():'';if(reference.length>100)throw new BarOrderError('Invoice reference is too long.');
  if(!v.costs||typeof v.costs!=='object'||Array.isArray(v.costs))throw new BarOrderError('Actual invoice unit costs are required.');

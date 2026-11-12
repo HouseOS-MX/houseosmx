@@ -8,7 +8,7 @@ import {BarSupplierOrder,BarMondaySales} from './BarSupplierOrder';
 import {BarInvoiceFields,BarStandalonePurchase,emptyInvoice,type BarInvoiceInput} from './BarPurchaseForm';
 import styles from './BarAlcoholDynamicCost.module.css';
 
-type View={propertyId:string;deliveryDate:string;revision:number;order:BarOrder|null;openOrders:Array<{id:string;deliveryDate:string}>;alarms:BarStockAlarm[];alarmAsOf:string|null;purchaseMonth?:string;purchaseRevision?:number;purchases?:BarPurchase[];purchaseFact?:PurchasingFact;permissions:{read:boolean;manage:boolean}};
+type View={propertyId:string;deliveryDate:string;revision:number;order:BarOrder|null;openOrders:Array<{id:string;deliveryDate:string}>;alarms:BarStockAlarm[];alarmAsOf:string|null;purchaseMonth?:string;purchaseRevision?:number;purchases?:BarPurchase[];purchaseFact?:PurchasingFact;currentPurchaseFact?:PurchasingFact;permissions:{read:boolean;manage:boolean}};
 const money=(n:number|null)=>n===null?'Unavailable':new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(n);
 const stamp=(date:string|null)=>date&&Number.isFinite(Date.parse(date))?new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',dateStyle:'medium',timeStyle:'short'}).format(new Date(date)):'Unconfirmed';
 export function BarReplenishmentPanel({propertyId='8335835769864192',sourceAsOf,items=[],onPurchasesChange}:{propertyId?:string;sourceAsOf?:string;items?:BarSupply[];onPurchasesChange?:(value:PurchasingFact|null)=>void}){
@@ -18,7 +18,7 @@ export function BarReplenishmentPanel({propertyId='8335835769864192',sourceAsOf,
  const [purchaseMonth,setPurchaseMonth]=useState(()=>barCalendarDate().slice(0,7)),[invoice,setInvoice]=useState<BarInvoiceInput>(emptyInvoice),[attachInvoice,setAttachInvoice]=useState(false),[purchaseReset,setPurchaseReset]=useState(0);
  const endpoint=`/api/bar/replenishment?propertyId=${encodeURIComponent(propertyId)}&deliveryDate=${encodeURIComponent(delivery)}&purchaseMonth=${purchaseMonth}`;
  const data=loaded?.userId===user.id&&loaded.view.propertyId===propertyId&&loaded.view.deliveryDate===delivery&&(!loaded.view.purchaseMonth||loaded.view.purchaseMonth===purchaseMonth)?loaded.view:null;
- useEffect(()=>{if(data?.purchaseFact?.period===barCalendarDate().slice(0,7))onPurchasesChange?.(data.purchaseFact);},[data?.purchaseFact,onPurchasesChange]);
+ useEffect(()=>{const fact=data?.currentPurchaseFact||data?.purchaseFact;if(fact?.period===barCalendarDate().slice(0,7))onPurchasesChange?.(fact);},[data?.purchaseFact,data?.currentPurchaseFact,onPurchasesChange]);
  const read=useCallback(async()=>{
   const token=++generation.current,response=await fetch(endpoint,{cache:'no-store',signal:AbortSignal.timeout(30000)}),body=await response.json();
   if(token!==generation.current)return null;
