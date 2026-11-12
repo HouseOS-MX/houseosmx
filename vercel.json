@@ -145,7 +145,8 @@
       "ui/housekeeping-photos-verification-layout": false,
       "fix/c-cleaning-obstruction-readback-01": false,
       "fix/c-room-move-cleaning-bridge-01": false,
-      "fix/d-bar-supplier-purchases-01": false
+      "fix/d-bar-supplier-purchases-01": false,
+      "ui/bar-dashboard-visual-batch": false
     }
   },
   "crons": [

@@ -48,3 +48,9 @@ describe('observed-hour connecting lines',()=>{
   expect(lines(render([row(16)]))).toEqual([]);
  });
 });
+
+describe('compact dashboard hourly presentation',()=>{
+ it('keeps exactly the same geographic-free chart SVG and observed gaps',()=>{const rows=[row(16),row(17),row(19)];const normal=renderToStaticMarkup(<BarHourlyMixChart rows={rows} complete={false} itemRows={42}/>),compact=renderToStaticMarkup(<BarHourlyMixChart rows={rows} complete={false} itemRows={42} compact/>);expect(compact.match(/<svg[\s\S]*?<\/svg>/)?.[0]).toBe(normal.match(/<svg[\s\S]*?<\/svg>/)?.[0]);expect(compact).toContain('<details>');expect(compact).not.toContain('<details open');expect(compact).toContain('Missing hours are unavailable, not zero');});
+ it('shows concise unavailable status with no invented zero or chart',()=>{const html=renderToStaticMarkup(<BarHourlyMixChart rows={[]} compact/>);expect(html).toContain('Hourly sales unavailable');expect(html).toContain('incomplete item / hourly coverage');expect(html).not.toContain('<svg');expect(html).not.toContain('Empty hours are confirmed zero');});
+ it('preserves authoritative confirmed zero in compact mode',()=>{const html=renderToStaticMarkup(<BarHourlyMixChart rows={[row(0,0,0)]} complete itemRows={0} compact/>);expect(html).toContain('COMPLETE ITEM / HOURLY COVERAGE');expect(html).toContain('Empty hours are confirmed zero');expect(html).toContain('<svg');});
+});
