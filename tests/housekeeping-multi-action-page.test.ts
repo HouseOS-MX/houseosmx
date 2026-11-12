@@ -20,12 +20,13 @@ const rerender=async()=>{await act(async()=>view!.update(createElement(Housekeep
 const finish=async(id:string,status="IN_PROGRESS",revision=11,at="2026-10-01T18:01:00Z")=>{await act(async()=>pending[id].resolve(Response.json({ok:true,workState:{status,evidence:[],updatedAt:at,updatedBy:"Synthetic operator"},workRevision:revision})))};
 const fail=async(id:string)=>{await act(async()=>pending[id].resolve(Response.json({ok:false,error:"Permission required: CLEANING_START."},{status:403})))};
 beforeEach(()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date(source.asOf));
  mock.work={};mock.revision=10;mock.audit.mockClear();pending={};
  vi.stubGlobal("React",React);vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
  vi.stubGlobal("window",{setInterval:vi.fn(()=>1),clearInterval:vi.fn(),requestAnimationFrame:vi.fn(callback=>callback(performance.now()))});
  request=vi.fn((url:string,init?:RequestInit)=>url.endsWith("/operations")?Promise.resolve(Response.json(source)):new Promise<Response>(resolve=>{const body=JSON.parse(String(init!.body));pending[body.workId]={action:body.action,resolve}}));vi.stubGlobal("fetch",request);
 });
-afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals()});
+afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals();vi.useRealTimers()});
 
 describe("independent Housekeeping actions",()=>{
  it("shows START A and START B immediately while both canonical requests remain pending",async()=>{

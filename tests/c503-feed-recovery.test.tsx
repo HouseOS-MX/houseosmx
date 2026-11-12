@@ -16,15 +16,16 @@ vi.mock('@/lib/use-programming-checks',()=>({useProgrammingChecks:()=>({state:{}
 import FrontDeskCommand311 from '@/components/FrontDeskCommand311';
 import HousekeepingPage from '@/app/operations/housekeeping/page';
 let view:ReactTestRenderer|undefined;
-const queue={ok:true,date:'2026-10-19',asOf:'2026-10-19T06:00:01Z',sourceFreshness:'LIVE',housekeepingAvailable:true,counts:{turnoverItems:1,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[{id:'synthetic-turnover',kind:'TURNOVER',reservationID:'synthetic-stay',guestName:'Synthetic',roomID:'synthetic-unit',roomName:'8 - bed 2',houseRoomId:'room-8',units:1,priority:'STANDARD',ownerFunction:'Cleaning',dueAt:'Today',outcome:'Clean and verify',evidence:'Synthetic release',workReleased:true}],arrivalReadiness:[]};
+const queue={ok:true,date:'2026-10-19',asOf:'2026-10-19T18:00:01Z',sourceFreshness:'LIVE',housekeepingAvailable:true,counts:{turnoverItems:1,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[{id:'synthetic-turnover',kind:'TURNOVER',reservationID:'synthetic-stay',guestName:'Synthetic',roomID:'synthetic-unit',roomName:'8 - bed 2',houseRoomId:'room-8',units:1,priority:'STANDARD',ownerFunction:'Cleaning',dueAt:'Today',outcome:'Clean and verify',evidence:'Synthetic release',workReleased:true}],arrivalReadiness:[]};
 const output=()=>JSON.stringify(view!.toJSON());
 beforeEach(()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date(queue.asOf));
  m.state={...structuredClone(seedRuntime),operatingDate:'2026-10-19'};m.callbacks=[];m.fail=false;m.work={};m.permissions=['FRONT_DESK_VIEW','DAILY_BRIEFING','EVENTS_VIEW'];
  vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
  vi.stubGlobal('window',{setInterval:vi.fn((fn:()=>void)=>{m.callbacks.push(fn);return m.callbacks.length}),clearInterval:vi.fn(),requestAnimationFrame:vi.fn((fn:any)=>fn())});
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.endsWith('/operations')?m.fail?Response.json({ok:false,error:'Synthetic linkage unavailable'},{status:503}):Response.json(queue):Response.json({ok:false},{status:503})));
 });
-afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals()});
+afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals();vi.useRealTimers()});
 describe('C503 operator feed failure and recovery',()=>{
  it('mounts the explicit physical bridge control and never counts blocked historical VERIFIED work as READY',async()=>{
   m.permissions='ALL';m.state.guestCases=[{id:'FD-AUTO-MOVE-SYNTHETIC-123-3-2026-10-17',reservationID:'SYNTHETIC',category:'Room move turnover',immediateAction:'AUTO_DETECTED · Room move turnover',severity:'medium',status:'OPEN',blockedUnitIds:['123-3'],roomId:'room-25'}];
