@@ -13,7 +13,9 @@ const mock=vi.hoisted(()=>({
  profile:null as AccessProfile|null,queue:{} as CloudbedsWorkQueue,rows:[] as Requirement[],controls:{} as Record<string,RequirementLifecycleControl>,
  work:{} as Record<string,CloudbedsWorkState>,revision:10,house:{guestCases:[]} as any,tools:{people:[],maintenanceTickets:[]} as any,
  save:vi.fn(),sync:vi.fn(),events:vi.fn(),lifecycle:vi.fn(),profileRead:vi.fn(),projectionRead:vi.fn(),projectionIncomplete:false,conflicts:0,alwaysConflict:false,refreshFailure:false,lifecycleFailure:false,physicalCommit:vi.fn(),physicalConflict:false,physicalUncertain:false,today:null as any,
+ prelaunch:false,modeFailure:false,
 }));
+vi.mock('@/server/operating-mode',()=>({readOperatingMode:async()=>{if(mock.modeFailure)throw Error('Mode unavailable');return{prelaunchCalendarAdmission:mock.prelaunch}}}));
 vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic-session"})})}));
 vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:async()=>{mock.profileRead();return mock.profile},permissionDenied:(permission:string)=>Response.json({error:`Permission required: ${permission}.`},{status:403})}));
 vi.mock("@/server/house-store",()=>({
@@ -53,9 +55,10 @@ const requirement=(item:CloudbedsWorkItem):Requirement=>({id:`REQ-${item.id}`,ke
 const post=(workId="A",action="START",extra:Record<string,unknown>={})=>POST(new Request("https://synthetic.invalid/api/housekeeping/work",{method:"POST",body:JSON.stringify({date,workId,action,...extra})}));
 const acceptanceCriteria=TURNOVER_ACCEPTANCE_CRITERIA.map(row=>row.id);
 beforeEach(()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-01T18:00:00Z'));
  vi.clearAllMocks();mock.user={id:"synthetic-cleaner",displayName:"Synthetic Cleaner",userCode:"98"};mock.profile={id:"synthetic",label:"Synthetic",mode:"USER",properties:["8335835769864192"],permissions:"ALL"};
  mock.queue={ok:true,date,asOf:"2026-10-01T18:00:00Z",sourceFreshness:"LIVE",housekeepingAvailable:true,counts:{turnoverItems:3,arrivalReadinessItems:0,sameDayTurnarounds:0,unassignedDepartures:0,unassignedArrivals:0},turnover:[item("A"),item("B"),item("C")],arrivalReadiness:[]};
- mock.rows=mock.queue.turnover.map(requirement);mock.controls={};mock.work={};mock.revision=10;mock.house={guestCases:[]};mock.tools={people:[{id:"cleaner-person",userCode:"98"}],maintenanceTickets:[]};mock.conflicts=0;mock.alwaysConflict=false;mock.refreshFailure=false;mock.lifecycleFailure=false;mock.projectionIncomplete=false;mock.physicalConflict=false;mock.physicalUncertain=false;mock.today=null;
+ mock.rows=mock.queue.turnover.map(requirement);mock.controls={};mock.work={};mock.revision=10;mock.house={operatingDate:date,guestCases:[]};mock.tools={people:[{id:"cleaner-person",userCode:"98"}],maintenanceTickets:[]};mock.conflicts=0;mock.alwaysConflict=false;mock.refreshFailure=false;mock.lifecycleFailure=false;mock.projectionIncomplete=false;mock.physicalConflict=false;mock.physicalUncertain=false;mock.today=null;mock.prelaunch=false;mock.modeFailure=false;
 });
 
 function bridgeFixture(){
@@ -66,8 +69,15 @@ function bridgeFixture(){
  mock.house={guestCases:[row],rooms:{'room-25':'DIRTY'}};mock.queue.turnover=[target];mock.queue.asOf='2026-10-01T17:59:30Z';mock.work={[target.id]:{status:'OPEN',evidence:[],updatedAt:'2026-10-01T17:59:00Z'}};mock.rows=[requirement(target)];mock.today={sync:{scope:'canonical:8335835769864192:pms-today',revision:20}};
  return{row,target};
 }
-afterEach(()=>vi.useRealTimers());
 describe('physically reconciled room-move canonical Cleaning execution',()=>{
+ it('preserves pre07 LIVE Front Desk compatibility while retaining exact physical CAS assertions',async()=>{
+  const{row,target}=bridgeFixture();vi.setSystemTime(new Date('2026-10-01T06:00:00-06:00'));mock.house.operatingDate='2026-09-30';mock.modeFailure=true;
+  const proof=row.roomMovePhysicalReconciliations[0];proof.sourceAt=new Date(Date.now()-90000).toISOString();proof.reconciledAt=new Date(Date.now()-60000).toISOString();mock.work[target.id].updatedAt=proof.reconciledAt;mock.queue.asOf=new Date(Date.now()-30000).toISOString();
+  expect((await post(target.id,'START',{prelaunchCalendarAdmission:false})).status).toBe(200);expect(mock.physicalCommit).toHaveBeenCalledTimes(1);expect(mock.save).not.toHaveBeenCalled();expect(mock.physicalCommit.mock.calls[0][0][0].scope).toBe('housekeeping-2026-10-01');
+ });
+ it('rejects an expired canonical queue before any bridged write even when the client claims prelaunch admission',async()=>{
+  const{target}=bridgeFixture();mock.queue.asOf='2026-10-01T17:54:59Z';expect((await post(target.id,'START',{prelaunchCalendarAdmission:true})).status).toBe(409);expect(mock.physicalCommit).not.toHaveBeenCalled();expect(mock.save).not.toHaveBeenCalled();
+ });
  it('persists START, SUBMIT and independent twelve-check verification while preserving Guest recovery',async()=>{
   const{row,target}=bridgeFixture(),before=structuredClone(row);
   expect((await post(target.id,'START')).status).toBe(200);expect((await post(target.id,'SUBMIT')).status).toBe(200);
@@ -98,8 +108,23 @@ describe('physically reconciled room-move canonical Cleaning execution',()=>{
   expect((await post(target.id,'START')).status).toBe(409);expect(mock.physicalCommit).not.toHaveBeenCalled();
  });
 });
+afterEach(()=>vi.useRealTimers());
 
 describe("canonical Housekeeping action route and CAS",()=>{
+ it('admits the exact current calendar-day work before 07:00 from its canonical source',async()=>{
+  vi.setSystemTime(new Date('2026-10-01T06:00:00-06:00'));mock.queue.asOf=new Date().toISOString();mock.house.operatingDate='2026-09-30';mock.prelaunch=true;
+  expect((await post()).status).toBe(200);expect(mock.save.mock.calls[0][0]).toBe('housekeeping-2026-10-01');
+ });
+ it.each(['LIVE','UNAVAILABLE','FORGED'])('preserves existing Front Desk calendar-day action admission before 07:00 with %s mode/client evidence',async kind=>{
+  vi.setSystemTime(new Date('2026-10-01T06:00:00-06:00'));mock.queue.asOf=new Date().toISOString();mock.house.operatingDate='2026-09-30';mock.modeFailure=kind==='UNAVAILABLE';
+  expect((await post('A','START',{prelaunchCalendarAdmission:true})).status).toBe(200);expect(mock.save.mock.calls[0][0]).toBe('housekeeping-2026-10-01');
+ });
+ it.each(['2026-09-30','2026-10-02'])('denies a %s write even if a queue carries that forged date',async day=>{
+  mock.prelaunch=true;mock.queue.date=day;expect((await post('A','START',{date:day})).status).toBe(409);expect(mock.save).not.toHaveBeenCalled();
+ });
+ it.each(['2026-10-01T17:54:59Z','2026-10-01T18:01:00Z','invalid'])('denies stale/future/unknown confirmation %s without a write',async asOf=>{
+  mock.queue.asOf=asOf;expect((await post()).status).toBe(409);expect(mock.save).not.toHaveBeenCalled();
+ });
  it("blocks occupied turnover execution without mutating work or evidence",async()=>{mock.queue.turnover[0].roomOccupied=true;expect((await post()).status).toBe(409);expect(mock.save).not.toHaveBeenCalled();expect(mock.events).not.toHaveBeenCalled()});
  it("inherits canonical source-current backing for an auto-verified stored turnover without a full-house refresh",async()=>{
   mock.rows[0]={...mock.rows[0],status:'OPEN',currentDemand:{projectionOnly:true,storedStatus:'VERIFIED',sourceRef:'A',unitId:'synthetic-unit-A',workStatus:'OPEN',physicalExecutionBlocked:false,reason:'Canonical current physical work'}};

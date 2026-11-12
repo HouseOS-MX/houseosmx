@@ -3,6 +3,8 @@
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
+import {departureQueuePresentation,partitionDepartureQueue} from '@/domain/front-desk-queue-presentation';
+import {housekeepingWorkDateAllowed} from '@/domain/housekeeping-day-view';
 import {TurnoverGovernanceNotice} from "@/components/TurnoverGovernanceNotice";
 import {turnoverGovernanceIssue,turnoverGovernanceReason} from "@/domain/turnover-governance";
 import {compareCloudbedsWork,defaultCloudbedsWorkState,mergeCloudbedsWorkRecords,normalizeCloudbedsWorkState,workLocation,workRisk,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
@@ -28,7 +30,7 @@ export default function HousekeepingPage(){
   useEffect(()=>{setLocallyBlocked(current=>new Set([...current].filter(id=>!state.cleaningObstructions?.some(row=>row.unitId===id&&row.status==='CLEARED'&&!state.cleaningObstructions?.some(active=>active.unitId===id&&active.status==='OPEN')))));},[state.cleaningObstructions]);
   const [itemActions,setItemActions]=useState<Record<string,ItemAction>>({});
   const pendingActions=useRef(new Set<string>());
-  const actionDate=useRef(state.operatingDate);actionDate.current=state.operatingDate;
+  const actionDate=useRef(state.operatingDate);actionDate.current=queue?.date||state.operatingDate;
   const [mobileStage,setMobileStage]=useState<Stage>("cleaning");
   const [serverWork,setServerWork]=useState<Record<string,CloudbedsWorkState>>({});
   const [serverRevisions,setServerRevisions]=useState<Record<string,number>>({});
@@ -46,7 +48,7 @@ export default function HousekeepingPage(){
       if(pending)return;pending=true;
       return fetch("/api/integrations/cloudbeds/operations",{cache:"no-store"})
       .then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||"Cloudbeds housekeeping queue unavailable");
-        if(j.date!==state.operatingDate||!Number.isFinite(Date.parse(j.asOf))||!Array.isArray(j.turnover)||!Array.isArray(j.arrivalReadiness)||!j.counts||!Number.isFinite(j.counts.turnoverItems))throw new Error("Current Housekeeping source is incomplete. Work availability is unknown.");
+        if(!housekeepingWorkDateAllowed(j.date,state.operatingDate,j.prelaunchCalendarAdmission===true)||!Number.isFinite(Date.parse(j.asOf))||!Array.isArray(j.turnover)||!Array.isArray(j.arrivalReadiness)||!j.counts||!Number.isFinite(j.counts.turnoverItems))throw new Error("Current Housekeeping source is incomplete. Work availability is unknown.");
         if(j.sourceFreshness!=="LIVE"||j.housekeepingAvailable!==true)throw new Error("Current Housekeeping source is stale or incomplete. Work availability is unknown.");
         return j as CloudbedsWorkQueue;})
       .then(j=>{if(active){setQueue(j);setError("")}})
@@ -61,7 +63,8 @@ export default function HousekeepingPage(){
   const held=sorted(cleaning.filter(x=>x.workReleased===false||x.roomOccupied===true));
   const releasedCleaning=cleaning.filter(x=>x.workReleased!==false&&x.roomOccupied!==true);
   const sameDay=sorted(cleaning.filter(x=>x.priority==="SAME_DAY_ARRIVAL"));
-  const reconcile=useMemo(()=>queue?[...queue.turnover,...queue.arrivalReadiness].filter(x=>x.kind==="RECONCILE"):[],[queue]);
+  const reconciliation=queue?[...queue.turnover,...queue.arrivalReadiness].filter(x=>x.kind==="RECONCILE"):[];
+  const {upcoming,actionable:reconcile,nextCheckout}=partitionDepartureQueue(reconciliation,queue?.date||'');
   const submitted=sorted(releasedCleaning.filter(x=>!turnoverGovernanceIssue(queue,x)&&(work[x.id]?.status??"OPEN")==="SUBMITTED"));
   const verified=sorted(releasedCleaning.filter(x=>!turnoverGovernanceIssue(queue,x)&&(work[x.id]?.status??"OPEN")==="VERIFIED"&&(!x.roomID||!blockedUnitIDs.has(x.roomID))));
   const actionable=sorted(releasedCleaning.filter(x=>Boolean(turnoverGovernanceIssue(queue,x))||!["SUBMITTED","VERIFIED"].includes(work[x.id]?.status??"OPEN")));
@@ -90,7 +93,7 @@ export default function HousekeepingPage(){
 
   const roomGroups=makeGroups(actionable);
   const inspectionGroups=makeGroups(submitted);
-  const sourceKnown=Boolean(queue&&queue.date===state.operatingDate);
+  const sourceKnown=Boolean(queue&&housekeepingWorkDateAllowed(queue.date,state.operatingDate,queue.prelaunchCalendarAdmission===true));
   const quantity=(value:number)=>sourceKnown?value:"N/A";
   const jumpTo=(stage:Stage)=>{setMobileStage(stage);window.setTimeout(()=>document.getElementById(stage==="cleaning"?"hk-cleaning":"hk-inspection")?.scrollIntoView({behavior:"smooth",block:"start"}),20)};
   const canonicalAction=async(item:CloudbedsWorkItem,action:"START"|"SUBMIT")=>{
@@ -205,7 +208,8 @@ export default function HousekeepingPage(){
       </section>
     </div>
 
-    {reconcile.length>0&&<section className="card" style={{marginTop:10}}><div className="cardhead"><h3>Front Desk reconciliation required</h3><span>{reconcile.length} unresolved departure / mapping / assignment item{reconcile.length===1?"":"s"}</span></div><p className="policy">House OS could not safely release these records. A passed late-checkout time with the guest still checked in is a Front Desk departure-confirmation issue, not permission for Cleaning to assume the bed is vacant.</p>{reconcile.map(x=><div className="row" key={x.id}><div><b>{x.roomName||x.guestName} · reservation {x.reservationID}</b><p>{x.outcome}</p></div><span>{x.dueAt}</span></div>)}</section>}
+    {upcoming.length>0&&<details className="card" style={{marginTop:10}}><summary>{upcoming.length} upcoming departure{upcoming.length===1?"":"s"} · earliest scheduled checkout {nextCheckout}</summary><p className="policy">Still checked in. These departures are not overdue; Cleaning remains protected until Cloudbeds confirms checkout.</p>{upcoming.map(x=>{const view=departureQueuePresentation(x,queue!.date);return <div className="row" key={x.id}><b>{x.roomName||x.guestName} · reservation {x.reservationID}</b><span>{view.dueAt}</span></div>})}</details>}
+    {reconcile.length>0&&<section className="card" style={{marginTop:10}}><div className="cardhead"><h3>Front Desk reconciliation required</h3><span>{reconcile.length} unresolved departure / mapping / assignment item{reconcile.length===1?"":"s"}</span></div><p className="policy">House OS could not safely release these records. A passed late-checkout time with the guest still checked in is a Front Desk departure-confirmation issue, not permission for Cleaning to assume the bed is vacant.</p>{reconcile.map(x=>{const presentation=departureQueuePresentation(x,queue!.date);return <div className="row" key={x.id}><div><b>{x.roomName||x.guestName} · reservation {x.reservationID}</b><p>{presentation.outcome}</p></div><span>{presentation.dueAt}</span></div>})}</section>}
     <section className="card" style={{marginTop:10}}><div className="cardhead"><h3>Housekeeping rule</h3><span>one operating truth</span></div><p className="policy"><strong>Cleaning submitted does not mean ready, and an approved checkout time does not mean departed.</strong> Cloudbeds confirms physical release from the stay. House OS can plan and reprioritize around an approved late checkout, but Cleaning cannot start until that release is confirmed. After Cleaning submits an individual bed, Reception, General Manager or Owner performs final VERIFIED READY verification.</p></section>
   </div>;
 }

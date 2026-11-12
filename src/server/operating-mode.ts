@@ -1,6 +1,7 @@
 import {appendAuditLedger} from "@/server/audit-ledger";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {normalizeOperatingModeState,transitionOperatingMode,type OperatingMode,type OperatingModeState} from "@/domain/operating-mode";
+import {confirmedPrelaunchMode} from '@/domain/housekeeping-day-view';
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const SCOPE="operating-mode";
@@ -8,6 +9,7 @@ const SCOPE="operating-mode";
 export async function readOperatingMode(){
   const document=await getSharedDocument(SCOPE);
   return{
+    prelaunchCalendarAdmission:confirmedPrelaunchMode(document?.state,PROPERTY_ID,document?.revision||0),
     revision:document?.revision||0,
     updatedAt:document?.updatedAt||null,
     updatedBy:document?.updatedBy||null,
