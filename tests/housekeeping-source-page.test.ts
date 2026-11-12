@@ -20,8 +20,26 @@ beforeEach(()=>{
  vi.stubGlobal("window",{setInterval:vi.fn(fn=>{mocks.poll=fn;return 1}),clearInterval:vi.fn()});
  vi.stubGlobal("fetch",vi.fn(async()=>Response.json(queue())));
 });
-afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals()});
+afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals();vi.useRealTimers()});
 describe("Housekeeping known zero versus unavailable demand",()=>{
+ it('shows a due-today departure as awaiting the configured checkout before 11:00 without hiding source conflicts',async()=>{
+  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-12T16:59:00Z'));mocks.date='2026-11-12';
+  const departure=item('departure-reconcile-2026-11-12-synthetic:unit',{kind:'RECONCILE',ownerFunction:'Front Desk',readinessReason:'DEPARTURE',workReleased:false,dueAt:'Resolve now',outcome:'Confirm physical departure'});
+  const conflict=item('conflict',{kind:'RECONCILE',ownerFunction:'Front Desk',readinessReason:'OCCUPANCY_CONFLICT',workReleased:false,dueAt:'Resolve now',outcome:'Conflicting current occupants require reconciliation'});
+  const source=queue([departure,conflict],{asOf:'2026-11-12T16:58:00Z'});const before=JSON.stringify(source);
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json(source)));await mount();
+  expect(output()).toContain('Await checkout · 11:00');
+  expect(output()).toContain('Cloudbeds still reports checked in');
+  expect(output()).toContain('Conflicting current occupants require reconciliation');
+  expect(output().match(/Resolve now/g)).toHaveLength(1);
+  expect(JSON.stringify(source)).toBe(before);
+  await act(async()=>view!.unmount());view=undefined;await mount();expect(output()).toContain('Await checkout · 11:00');
+ });
+ it('keeps a genuinely late departure actionable at the configured checkout boundary',async()=>{
+  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-12T17:00:00Z'));mocks.date='2026-11-12';
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json(queue([item('departure-reconcile-2026-11-12-synthetic:unit',{kind:'RECONCILE',ownerFunction:'Front Desk',readinessReason:'DEPARTURE',workReleased:false,dueAt:'Resolve now',outcome:'Confirm physical departure'})]))));
+  await mount();expect(output()).toContain('Resolve now');expect(output()).not.toContain('Await checkout');
+ });
  it("keeps valid work actionable while the unlinked unit stays UNKNOWN across remount",async()=>{
   mocks.work={broken:{status:"VERIFIED",evidence:[]}};const source=queue([item("valid"),item("broken")],{turnoverGovernance:{status:"INCOMPLETE",reason:"INCOMPLETE_GOVERNED_LINKAGE",eligibleTurnovers:2,linkedTurnovers:1,issues:[{workId:"broken",sourceRef:"broken",reason:"TERMINAL_REQUIREMENT",requirementIds:["original-id"]}]}});
   vi.stubGlobal("fetch",vi.fn(async()=>Response.json(source)));await mount();expect(output()).toContain("READINESS UNKNOWN");expect(output()).toContain("Management must reconcile");expect(values()[6]).toBe("0");expect(view!.root.findAllByType("button").filter(node=>text(node)==="Start")).toHaveLength(1);expect(mocks.work.broken.status).toBe("VERIFIED");

@@ -3,6 +3,7 @@
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
 import {openBedBlockUnitIds} from "@/domain/front-desk-controls";
+import {departureQueuePresentation} from '@/domain/front-desk-queue-presentation';
 import {TurnoverGovernanceNotice} from "@/components/TurnoverGovernanceNotice";
 import {turnoverGovernanceIssue,turnoverGovernanceReason} from "@/domain/turnover-governance";
 import {compareCloudbedsWork,defaultCloudbedsWorkState,mergeCloudbedsWorkRecords,normalizeCloudbedsWorkState,workLocation,workRisk,workTitle,type CloudbedsWorkItem,type CloudbedsWorkQueue,type CloudbedsWorkState} from "@/domain/cloudbeds-work";
@@ -205,7 +206,7 @@ export default function HousekeepingPage(){
       </section>
     </div>
 
-    {reconcile.length>0&&<section className="card" style={{marginTop:10}}><div className="cardhead"><h3>Front Desk reconciliation required</h3><span>{reconcile.length} unresolved departure / mapping / assignment item{reconcile.length===1?"":"s"}</span></div><p className="policy">House OS could not safely release these records. A passed late-checkout time with the guest still checked in is a Front Desk departure-confirmation issue, not permission for Cleaning to assume the bed is vacant.</p>{reconcile.map(x=><div className="row" key={x.id}><div><b>{x.roomName||x.guestName} · reservation {x.reservationID}</b><p>{x.outcome}</p></div><span>{x.dueAt}</span></div>)}</section>}
+    {reconcile.length>0&&<section className="card" style={{marginTop:10}}><div className="cardhead"><h3>Front Desk reconciliation required</h3><span>{reconcile.length} unresolved departure / mapping / assignment item{reconcile.length===1?"":"s"}</span></div><p className="policy">House OS could not safely release these records. A passed late-checkout time with the guest still checked in is a Front Desk departure-confirmation issue, not permission for Cleaning to assume the bed is vacant.</p>{reconcile.map(x=>{const presentation=departureQueuePresentation(x,queue!.date);return <div className="row" key={x.id}><div><b>{x.roomName||x.guestName} · reservation {x.reservationID}</b><p>{presentation.outcome}</p></div><span>{presentation.dueAt}</span></div>})}</section>}
     <section className="card" style={{marginTop:10}}><div className="cardhead"><h3>Housekeeping rule</h3><span>one operating truth</span></div><p className="policy"><strong>Cleaning submitted does not mean ready, and an approved checkout time does not mean departed.</strong> Cloudbeds confirms physical release from the stay. House OS can plan and reprioritize around an approved late checkout, but Cleaning cannot start until that release is confirmed. After Cleaning submits an individual bed, Reception, General Manager or Owner performs final VERIFIED READY verification.</p></section>
   </div>;
 }
