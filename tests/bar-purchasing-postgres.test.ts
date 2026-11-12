@@ -9,7 +9,7 @@ vi.mock('@/server/house-store',()=>({
  saveSharedDocument:vi.fn(),
 }));
 vi.mock('@/server/bar-saved-sales',()=>({savedMondaySales:async()=>({startDate:'2026-11-09',endDate:'2026-11-12',confirmedDays:4,requiredDays:4,units:40,asOf:'2026-11-12T18:00:00Z',products:[{name:'Synthetic beer',category:'Beer',quantity:40}],warning:'No recipe/supply identity retained.'})}));
-import {barOrderAuditId,changeBarReplenishment,readBarReplenishment} from '@/server/bar-replenishment';
+import {barOrderAuditId,changeBarReplenishment,recordBarPurchaseTotal,readBarReplenishment} from '@/server/bar-replenishment';
 import {normalizeParrotInventory,APAPACHO_PARROT_SUPPLY_CENTER} from '@/server/parrot';
 import {supplierGroups,supplierOrderExport} from '@/domain/bar-purchases';
 const property='8335835769864192',profile={id:'synthetic-bar',label:'Bar',mode:'USER' as const,permissions:['BAR_STOCK_VIEW','BAR_STOCK_COUNT'] as any,properties:[property]},actor={actorUserId:'synthetic-bar-user',actorName:'Synthetic Bar',actorRole:'Bar',actorUserCode:'XX'};
@@ -24,6 +24,36 @@ it('reproduces the released UUID rejection and proves the entire transaction rol
  const event={id:'bar-order-00000000-0000-4000-8000-000000000001',occurredAt:new Date().toISOString(),propertyId:property,eventType:'BAR_ORDER_GENERATE',source:'HOUSE_OS',entityType:'BAR_REPLENISHMENT',entityId:date,actor:'Synthetic Bar',payload:{}};
  await expect(f.db!.query('select houseos_commit_shared_documents($1::jsonb,$2::jsonb,$3)',[JSON.stringify([{scope:index,state:{open:[]},expectedRevision:0},{scope:order,state:{status:'DRAFT'},expectedRevision:0}]),JSON.stringify([event]),'Synthetic Bar'])).rejects.toThrow(/invalid input syntax for type uuid/);
  expect((await f.db!.query('select scope from houseos_shared_documents where scope in ($1,$2)',[index,order])).rows).toHaveLength(0);expect((await f.db!.query('select id from houseos_operational_events')).rows).toHaveLength(0);
+});
+it('records amount only with real transaction/audit, correct month and no invented supplier/items or stock changes',async()=>{
+ const before=(await f.db!.query('select scope,state_json from houseos_shared_documents order by scope')).rows;
+ const body={action:'PURCHASE_TOTAL',operationId:'manual-total-first',purchaseDate:'2026-10-31',amount:1324.50,expectedPurchaseRevision:0};
+ const saved=await recordBarPurchaseTotal(property,profile,actor,body);
+ expect(saved).toMatchObject({purchaseMonth:'2026-10',purchaseFact:{amount:1324.5,status:'PARTIAL'}});
+ expect(saved.purchases[0]).toMatchObject({recordingBasis:'MANUAL_TOTAL_ONLY',supplierProvided:false,supplier:{uuid:null,name:null},invoiceReference:null,orderId:null,sourceAsOf:null,lines:[],amount:1324.5,actor});
+ expect(await recordBarPurchaseTotal(property,profile,actor,body)).toEqual(saved);
+ const current=await readBarReplenishment(property,date);expect(current.purchaseFact.amount).toBeNull();
+ expect((await f.db!.query<any>('select payload_json from houseos_operational_events')).rows).toHaveLength(1);
+ expect((await f.db!.query('select scope,state_json from houseos_shared_documents where scope not like \'bar-order-index:%\' and scope not like \'bar-purchases:%\' order by scope')).rows).toEqual(before);
+ expect((await readBarReplenishment(property,date,'2026-10')).purchases).toEqual(saved.purchases);
+});
+it('does not dedupe unrelated equal amounts, but rejects stale revisions, changed intent, wrong property and denied users',async()=>{
+ const body={action:'PURCHASE_TOTAL',operationId:'manual-total-0001',purchaseDate:'2026-11-12',amount:100,expectedPurchaseRevision:0};
+ await recordBarPurchaseTotal(property,profile,actor,body);
+ await expect(recordBarPurchaseTotal(property,profile,actor,{...body,amount:200})).rejects.toThrow('another intent');
+ await expect(recordBarPurchaseTotal(property,profile,actor,{...body,operationId:'manual-total-0002'})).rejects.toThrow('changed elsewhere');
+ const saved=await recordBarPurchaseTotal(property,profile,actor,{...body,operationId:'manual-total-0002',expectedPurchaseRevision:1});expect(saved.purchases).toHaveLength(2);expect(saved.purchaseFact.amount).toBe(200);
+ await expect(recordBarPurchaseTotal('wrong',profile,actor,body)).rejects.toThrow('property');
+ await expect(recordBarPurchaseTotal(property,{...profile,permissions:['BAR_STOCK_VIEW'] as any},actor,body)).rejects.toThrow('BAR_STOCK_COUNT');
+ await expect(recordBarPurchaseTotal(property,profile,actor,{...body,purchaseDate:'2026-10-31'})).rejects.toThrow();
+ expect((await readBarReplenishment(property,date,'2026-10')).purchases).toHaveLength(0);
+});
+it('rolls back manual ledger when audit fails; rejects malformed totals and future dates',async()=>{
+ const body={action:'PURCHASE_TOTAL',operationId:'manual-total-failure',purchaseDate:'2026-11-12',amount:100,expectedPurchaseRevision:0};
+ for(const amount of [0,-1,NaN,Infinity,1.001])await expect(recordBarPurchaseTotal(property,profile,actor,{...body,amount})).rejects.toThrow('positive MXN');
+ await expect(recordBarPurchaseTotal(property,profile,actor,{...body,purchaseDate:'2026-11-13'})).rejects.toThrow('future');
+ await f.db!.exec("create function fail_manual() returns trigger language plpgsql as $$begin if new.event_type='BAR_PURCHASE_TOTAL' then raise exception 'synthetic audit unavailable'; end if; return new; end$$;create trigger fail_manual before insert on houseos_operational_events for each row execute function fail_manual();");
+ try{await expect(recordBarPurchaseTotal(property,profile,actor,body)).rejects.toThrow('synthetic audit');expect((await readBarReplenishment(property,date)).purchases).toHaveLength(0);expect((await f.db!.query('select scope from houseos_shared_documents where scope=$1',[index])).rows).toHaveLength(0);}finally{await f.db!.exec('drop trigger fail_manual on houseos_operational_events;drop function fail_manual()');}
 });
 it('generates through the real PostgreSQL transaction, independently reads, and retries once without a duplicate audit',async()=>{
  const result=await change('GENERATE',0);expect(result.order?.lines[0]).toMatchObject({purchaseQuantity:6,supplier:{uuid:'supplier-a',name:'Synthetic supplier'},warnings:['PHYSICAL COUNT REQUIRED']});expect(result.order?.history[0].actor.actorUserId).toBe(actor.actorUserId);
