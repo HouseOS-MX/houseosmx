@@ -115,6 +115,15 @@ export function readSharedDocumentFields(scope:string,fields:readonly string[]):
  return row?{scope:row.scope,revision:Number(row.revision),state:JSON.parse(row.state_json),updatedAt:row.updated_at,updatedBy:row.updated_by}:null;
 }
 /** World at the Bar uses the same projection + mandatory audit atomicity as managed storage. */
+export function saveBarOrderDocuments(writes:Array<{scope:string;state:unknown;expectedRevision:number}>,audit:OperationalEvent){
+ if(audit.propertyId!=='8335835769864192'||audit.entityType!=='BAR_REPLENISHMENT'||writes.length!==2||writes[0].scope!==`bar-order-index:${audit.propertyId}`||writes[1].scope!==`bar-order:${audit.propertyId}:${audit.entityId}`)throw Error('Invalid Bar order transaction scope.');
+ const db=openDatabase();db.exec('BEGIN IMMEDIATE');try{
+  for(const write of writes)if((getSharedDocument(write.scope)?.revision??0)!==write.expectedRevision){db.exec('ROLLBACK');return{ok:false as const};}
+  const documents=writes.map(write=>{const document={scope:write.scope,state:write.state,revision:write.expectedRevision+1,updatedAt:new Date().toISOString(),updatedBy:audit.actor};db.prepare('INSERT INTO shared_documents(scope,revision,state_json,updated_at,updated_by) VALUES(?,?,?,?,?) ON CONFLICT(scope) DO UPDATE SET revision=excluded.revision,state_json=excluded.state_json,updated_at=excluded.updated_at,updated_by=excluded.updated_by').run(write.scope,document.revision,JSON.stringify(write.state),document.updatedAt,audit.actor);return document;});
+  db.prepare('INSERT INTO houseos_operational_events(id,occurred_at,property_id,event_type,source,entity_type,entity_id,actor,payload_json) VALUES(?,?,?,?,?,?,?,?,?)').run(audit.id,audit.occurredAt,audit.propertyId,audit.eventType,audit.source,audit.entityType,audit.entityId,audit.actor,JSON.stringify(audit.payload));
+  db.exec('COMMIT');return{ok:true as const,documents};
+ }catch(error){db.exec('ROLLBACK');throw error;}
+}
 export function saveWorldBarDocument(scope:string,state:unknown,expectedRevision:number,audit:OperationalEvent){
  if(scope!==`world-at-bar:${audit.propertyId}`||audit.entityType!=='WORLD_AT_BAR')throw new Error('Invalid game transaction scope');
  const db=openDatabase();db.exec('BEGIN IMMEDIATE');try{

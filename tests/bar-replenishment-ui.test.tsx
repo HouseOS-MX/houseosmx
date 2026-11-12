@@ -1,0 +1,52 @@
+import {it,expect,vi,beforeEach,afterEach} from 'vitest';
+import * as React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+const f=vi.hoisted(()=>({userId:'synthetic-bar',view:null as any,calls:[] as any[],fail:false,lost:false,readFailure:false,delay:null as null|(()=>void)}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:f.userId}})}));
+import {BarReplenishmentPanel} from '@/components/BarReplenishmentPanel';
+import {BarAlcoholDynamicCost} from '@/components/BarAlcoholDynamicCost';
+import {renderToStaticMarkup} from 'react-dom/server';
+let renderer:ReactTestRenderer|undefined;
+const actor=()=>({actorUserId:f.userId,actorName:'Synthetic Bar',actorRole:'Bar',actorUserCode:'XX'});
+const seed=()=>({propertyId:'8335835769864192',deliveryDate:'2026-11-17',revision:0,order:null,openOrders:[],alarms:[],alarmAsOf:null,permissions:{read:true,manage:true}});
+beforeEach(()=>{vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);f.userId='synthetic-bar';f.view=seed();f.calls=[];f.fail=false;f.lost=false;f.readFailure=false;f.delay=null;
+ vi.stubGlobal('fetch',vi.fn(async(_url:string,init?:RequestInit)=>{
+  f.calls.push(init?.method||'GET');
+  if(!init?.method){if(f.readFailure)throw Error('Synthetic read failure');return Response.json(structuredClone(f.view));}
+  const body=JSON.parse(String(init.body));if(f.fail)return Response.json({error:'Synthetic save failure'},{status:503});
+  if(body.action==='RECEIVE'&&!Object.values(body.quantities||{}).some(n=>Number(n)>0)&&!body.final)return Response.json({error:'Enter the actual received quantities.'},{status:400});
+  if(f.delay)await new Promise<void>(resolve=>{f.delay=resolve;});
+  f.view.revision++;if(body.action==='GENERATE')f.view.order={id:'2026-11-17',deliveryDate:'2026-11-17',status:'DRAFT',sourceAsOf:'2026-11-16T15:00:00Z',sourceFreshness:'STALE',standardRevision:1,lines:[{uuid:'synthetic-supply',name:'Synthetic beer',current:4.83,par:12,quantity:7.17,unit:'bottle',unitCost:23.2,estimatedAmount:166.34,purchaseQuantity:8,purchaseAmount:185.6,purchaseUnit:'bottle',outstanding:0,warnings:['PHYSICAL COUNT REQUIRED'],reason:null,purchaseWarning:null}],sales:{startDate:'2026-11-09',endDate:'2026-11-15',units:100,confirmedDays:7,requiredDays:7,asOf:'2026-11-16T14:00:00Z',warning:'Sales are not subtracted again.'},createdAt:'2026-11-16T15:00:00Z',history:[]};
+  if(body.action==='ORDER')f.view.order.status='ORDERED';if(body.action==='RECEIVE')f.view.order.status=body.final?'SHORT_DELIVERY':'PART_RECEIVED';
+  f.view.order.history.push({operationId:body.operationId,type:body.action,intent:'fixture',at:'2026-11-16T15:00:00Z',actor:actor(),quantities:body.quantities,note:body.note});
+  if(f.lost){f.lost=false;throw Error('Synthetic lost response');}return Response.json(structuredClone(f.view));
+ }));
+});
+afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;vi.unstubAllGlobals();});
+const text=()=>JSON.stringify(renderer!.toJSON()),button=(label:string)=>renderer!.root.findAllByType('button').find(row=>row.children.join('')===label)!;
+async function mount(){await act(async()=>{renderer=create(<BarReplenishmentPanel/>);});}
+it('one initial bounded read, visible canonical save feedback, refresh and reopened saved list',async()=>{
+ await mount();expect(f.calls).toEqual(['GET']);await act(async()=>{await button('Generate order').props.onClick();});expect(text()).toContain('Saved and confirmed in House OS.');expect(text()).toContain('LAST CONFIRMED estimate');expect(text()).toContain('Synthetic beer');expect(text()).toContain('185.60');expect(text()).toContain('PHYSICAL COUNT REQUIRED');
+ await act(async()=>{await button('Reload saved list').props.onClick();});expect(text()).toContain('Synthetic beer');await act(async()=>renderer!.unmount());renderer=undefined;await mount();expect(text()).toContain('Synthetic beer');expect(f.calls.filter(x=>x==='POST')).toHaveLength(1);
+});
+it('lost save response is independently confirmed and does not resubmit or duplicate',async()=>{await mount();f.lost=true;await act(async()=>{await button('Generate order').props.onClick();});expect(text()).toContain('independently confirmed');expect(f.calls.filter(x=>x==='POST')).toHaveLength(1);expect(text()).not.toContain('Retry same saved intent');});
+it('a committed partial receipt with a lost POST response clears confirmed inputs and cannot replay its quantities',async()=>{
+ await mount();await act(async()=>{await button('Generate order').props.onClick();});await act(async()=>{renderer!.root.findAllByType('input').find(row=>row.props.type==='checkbox')!.props.onChange({target:{checked:true}});});await act(async()=>{await button('Confirm already ordered').props.onClick();});
+ await act(async()=>{renderer!.root.findByProps({'aria-label':'Synthetic beer received now'}).props.onChange({target:{value:'3'}});renderer!.root.findByProps({'aria-label':'Delivery note'}).props.onChange({target:{value:'Synthetic real partial receipt'}});});f.lost=true;
+ await act(async()=>{await button('Save actual delivery').props.onClick();});expect(text()).toContain('independently confirmed');expect(text()).toContain('PART RECEIVED');expect(renderer!.root.findByProps({'aria-label':'Synthetic beer received now'}).props.value).toBe('');expect(renderer!.root.findByProps({'aria-label':'Delivery note'}).props.value).toBe('');expect(renderer!.root.findAllByType('input').find(row=>row.props.type==='checkbox')!.props.checked).toBe(false);expect(text()).not.toContain('Retry same saved intent');
+ await act(async()=>{await button('Save actual delivery').props.onClick();});const receipts=f.view.order.history.filter((event:any)=>event.type==='RECEIVE');expect(receipts).toHaveLength(1);expect(receipts[0].quantities).toEqual({'synthetic-supply':3});expect(text()).toContain('Enter the actual received quantities.');
+});
+it('ambiguous failure retains the same retry intent and receipt input',async()=>{
+ await mount();await act(async()=>{await button('Generate order').props.onClick();});await act(async()=>{renderer!.root.findAllByType('input').find(row=>row.props.type==='checkbox')!.props.onChange({target:{checked:true}});});await act(async()=>{await button('Confirm already ordered').props.onClick();});
+ await act(async()=>{renderer!.root.findByProps({'aria-label':'Synthetic beer received now'}).props.onChange({target:{value:'3'}});renderer!.root.findByProps({'aria-label':'Delivery note'}).props.onChange({target:{value:'Synthetic delivery note'}});});f.fail=true;
+ await act(async()=>{await button('Save actual delivery').props.onClick();});expect(renderer!.root.findByProps({'aria-label':'Synthetic beer received now'}).props.value).toBe('3');expect(text()).toContain('Synthetic delivery note');expect(text()).toContain('Retry same saved intent');expect(text()).not.toContain('Saved and confirmed');f.fail=false;
+ await act(async()=>{await button('Retry same saved intent').props.onClick();});expect(text()).toContain('PART RECEIVED');expect(text()).toContain('Saved and confirmed');
+});
+it('read-only user sees saved truth without mutation controls',async()=>{f.view.permissions.manage=false;await mount();expect(text()).toContain('Read-only stock access');expect(button('Generate order')).toBeUndefined();expect(f.calls.every(call=>call==='GET')).toBe(true);});
+it('another authorized account sees saved state; denied account cannot retain another user data',async()=>{
+ await mount();await act(async()=>{await button('Generate order').props.onClick();});f.userId='second-authorized';await act(async()=>renderer!.update(<BarReplenishmentPanel/>));expect(text()).toContain('Synthetic beer');f.userId='denied';f.readFailure=true;await act(async()=>renderer!.update(<BarReplenishmentPanel/>));expect(text()).not.toContain('Synthetic beer');expect(text()).toContain('Synthetic read failure');
+});
+it('stale purchasing fields remain populated with a truthful original timestamp and qualified total',()=>{
+ const item={uuid:'s',name:'Synthetic bottle',category:'Beer',currentCountPresentation:4,presentationName:'bottle',presentationUnit:'UNIT',price:20,priceWithTaxes:23.2,lastCountDate:null},threshold={supplyUuid:'s',supplyId:null,name:item.name,unitLabel:'bottle',minimum:2,ideal:10,updatedAt:'2026-11-01'};
+ const html=renderToStaticMarkup(<BarAlcoholDynamicCost items={[item]} thresholds={[threshold]} freshness="STALE" truncated={false} asOf="2026-11-10T18:00:00Z"/>);expect(html).toContain('LAST CONFIRMED purchasing estimate');expect(html).toContain('6 presentations');expect(html).toContain('$139.20');expect(html).toContain('PHYSICAL COUNT REQUIRED');expect(html).toContain('Nov 10');
+});
