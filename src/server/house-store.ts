@@ -19,6 +19,12 @@ import {CALENDAR_OWNER_AUDIT,CalendarOwnerError,calendarOwnerView,prepareCalenda
 export type StoredUser=sqlite.StoredUser;
 export type SharedDocument=sqlite.SharedDocument;
 export type WorldBarEventRow={id:string;occurred_at:string;payload_json:Record<string,unknown>};
+/** Bar-only order/index + mandatory audit, reusing the existing transaction. */
+export async function commitBarOrderDocuments(propertyId:string,writes:Array<{scope:string;state:unknown;expectedRevision:number}>,audit:OperationalEvent){
+ if(propertyId!=='8335835769864192'||audit.propertyId!==propertyId||audit.entityType!=='BAR_REPLENISHMENT'||writes.length!==2||writes[0].scope!==`bar-order-index:${propertyId}`||writes[1].scope!==`bar-order:${propertyId}:${audit.entityId}`)throw Error('Invalid Bar order transaction scope.');
+ if(!remoteConfig()){await initializeLocalWorldBarAudit();return sqlite.saveBarOrderDocuments(writes,audit);}
+ return remoteRequest<{ok:boolean;documents?:SharedDocument[]}>('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:writes,p_events:[audit],p_updated_by:audit.actor})});
+}
 async function initializeLocalWorldBarAudit(){await(await import('./binding-store')).listOperationalEvents({limit:1});}
 /** Dedicated domain adapter: no new RPC, schema, grant, or generic browser write scope. */
 export async function commitWorldBarDocument(propertyId:string,state:unknown,expectedRevision:number,audit:OperationalEvent){

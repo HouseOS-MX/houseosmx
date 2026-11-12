@@ -7,6 +7,7 @@ import {BarInventoryThresholdPanel} from "@/components/BarInventoryThresholdPane
 import InventoryPage from "@/app/operations/inventory/page";
 import {emptyBarInventoryStandardState,type BarInventoryStandardState} from "@/domain/bar-inventory-standard";
 vi.mock("next/link",()=>({default:({children,href}:{children:React.ReactNode;href:string})=>createElement("a",{href},children)}));
+vi.mock('@/components/BarReplenishmentPanel',()=>({BarReplenishmentPanel:()=>null})); // Tested independently; this fixture exercises threshold readback.
 let hook:ReturnType<typeof useBarInventoryStandard>,renderer:ReactTestRenderer|undefined,fetchMock:ReturnType<typeof vi.fn>;
 const item={uuid:"X",supplyId:"X",name:"Item X",category:null,currentCountPresentation:6,presentationName:"case",presentationUnit:null};
 const threshold=(minimum=4,ideal=12)=>({supplyUuid:item.uuid,supplyId:item.supplyId,name:item.name,unitLabel:"case",minimum,ideal,updatedAt:"now"});

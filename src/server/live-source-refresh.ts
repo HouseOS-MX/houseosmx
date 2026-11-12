@@ -50,7 +50,11 @@ async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>){
 }
 async function parrotRefresh(){
  const date=liveCalendarDate();
- const inventory=await getParrotInventorySnapshot().then(value=>value.freshness==='LIVE',()=>false);
+ const inventory=await getParrotInventorySnapshot().then(async value=>{
+  try{const result=await(await import('./bar-replenishment')).refreshBarStockAlarms(value);if(!result.ok)console.warn(JSON.stringify({event:'bar_min_alarm_update_unavailable',category:result.reason}));}
+  catch{console.warn(JSON.stringify({event:'bar_min_alarm_update_unavailable',category:'ALARM_STORAGE_UNAVAILABLE'}));}
+  return value.freshness==='LIVE';
+ },()=>false);
  const items=await getParrotSoldItemsReport(date,{refresh:true});
  const week=await getFastParrotWeekSnapshot({requireRefreshOutcome:true}).then(value=>value,()=>null);
  const weekReady=Boolean(week&&week.refreshSucceeded===true&&sourceAge(week.asOf)<=LIVE_REFRESH_MS&&week.days.some(day=>day.date===date&&day.status==='LIVE')&&week.freshness!=='STALE');
