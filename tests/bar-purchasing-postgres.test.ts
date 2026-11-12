@@ -38,6 +38,7 @@ it('actual receipt, invoice and index persist atomically; estimates and draft or
 });
 it('supports standalone actual purchases, stale ledger conflicts and immutable inventory assertions without creating an order',async()=>{
  const result=await change('PURCHASE',0,{invoice,expectedPurchaseRevision:0,inventoryAsOf:new Date().toISOString(),quantities:{'supply-a':3}});expect(result.order).toBeNull();expect(result.purchaseFact.amount).toBe(75);expect(result.purchases[0].orderId).toBeNull();expect((await f.db!.query('select scope from houseos_shared_documents where scope=$1',[order])).rows).toHaveLength(0);
+ const historical=await readBarReplenishment(property,date,'2026-10');expect(historical.purchaseRevision).toBe(0);expect(historical.currentPurchaseState).toMatchObject({purchaseMonth:'2026-11',purchaseRevision:1,purchaseFact:{amount:75}});
  expect(await change('PURCHASE',0,{invoice,expectedPurchaseRevision:0,inventoryAsOf:'old',quantities:{'supply-a':3}})).toEqual(result);
  await expect(change('PURCHASE',0,{operationId:'synthetic-second-purchase',invoice:{...invoice,reference:'SECOND'},expectedPurchaseRevision:0,inventoryAsOf:new Date().toISOString(),quantities:{'supply-a':1}})).rejects.toThrow('changed elsewhere');
 });
