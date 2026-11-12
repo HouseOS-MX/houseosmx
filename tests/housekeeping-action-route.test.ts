@@ -61,13 +61,13 @@ beforeEach(()=>{
 afterEach(()=>vi.useRealTimers());
 
 describe("canonical Housekeeping action route and CAS",()=>{
- it('admits the exact current calendar-day work before 07:00 only from server prelaunch proof',async()=>{
+ it('admits the exact current calendar-day work before 07:00 from its canonical source',async()=>{
   vi.setSystemTime(new Date('2026-10-01T06:00:00-06:00'));mock.queue.asOf=new Date().toISOString();mock.house.operatingDate='2026-09-30';mock.prelaunch=true;
   expect((await post()).status).toBe(200);expect(mock.save.mock.calls[0][0]).toBe('housekeeping-2026-10-01');
  });
- it.each(['LIVE','UNAVAILABLE','FORGED'])('denies calendar-day writes before 07:00 with %s mode/client evidence',async kind=>{
+ it.each(['LIVE','UNAVAILABLE','FORGED'])('preserves existing Front Desk calendar-day action admission before 07:00 with %s mode/client evidence',async kind=>{
   vi.setSystemTime(new Date('2026-10-01T06:00:00-06:00'));mock.queue.asOf=new Date().toISOString();mock.house.operatingDate='2026-09-30';mock.modeFailure=kind==='UNAVAILABLE';
-  expect((await post('A','START',{prelaunchCalendarAdmission:true})).status).toBe(409);expect(mock.save).not.toHaveBeenCalled();
+  expect((await post('A','START',{prelaunchCalendarAdmission:true})).status).toBe(200);expect(mock.save.mock.calls[0][0]).toBe('housekeeping-2026-10-01');
  });
  it.each(['2026-09-30','2026-10-02'])('denies a %s write even if a queue carries that forged date',async day=>{
   mock.prelaunch=true;mock.queue.date=day;expect((await post('A','START',{date:day})).status).toBe(409);expect(mock.save).not.toHaveBeenCalled();

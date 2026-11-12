@@ -22,8 +22,7 @@ import {applyRequirementLifecycleAction} from "@/server/requirement-lifecycle-se
 import {getRequirementLifecycleControl,controlsFromLifecycleDocument,REQUIREMENT_LIFECYCLE_SCOPE} from "@/server/requirement-lifecycle-store";
 import {setHousekeepingAction} from "@/server/action-timing";
 import {authorizeDataAccess} from '@/server/data-access';
-import {readOperatingMode} from '@/server/operating-mode';
-import {housekeepingWorkDateAllowed} from '@/domain/housekeeping-day-view';
+import {canonicalHousekeepingActionDateAllowed} from '@/domain/housekeeping-day-view';
 import {sourceAge,LIVE_REFRESH_MS} from '@/server/live-source-policy';
 
 export const runtime="nodejs";
@@ -80,17 +79,16 @@ async function postUntimed(request:Request){
  const permission=actionPermission(action),profile=await resolvedAccessProfileForUser(user);
  if(!profile||!hasPermission(profile,permission)||!hasPropertyAccess(profile,PROPERTY_ID))return permissionDenied(permission);
  // Read canonical bindings without reconciling unrelated house work on every tap.
- const [operations,houseDoc,documents,mode]=await Promise.all([
+ const [operations,houseDoc,documents]=await Promise.all([
   measureActionPhase("cloudbeds_queue",getCloudbedsOperationsContext),
   measureActionPhase("house_controls",()=>getSharedDocument("house")),
   measureActionPhase("person_tools_work_lifecycle",()=>getSharedDocumentsRaw(["tools",cloudbedsWorkScope(date),REQUIREMENT_LIFECYCLE_SCOPE])),
-  readOperatingMode().catch(()=>null),
  ]);
  const {queue,today}=operations,toolsDoc=documents.get("tools"),workDocument=documents.get(cloudbedsWorkScope(date))||null;
  let lifecycleDocument=documents.get(REQUIREMENT_LIFECYCLE_SCOPE)||null;
  if(queue.sourceFreshness!=="LIVE"||queue.housekeepingAvailable!==true)return Response.json({error:"Current Cloudbeds Housekeeping source is unavailable. Refresh before acting."},{status:409});
  if(queue.date!==date)return Response.json({error:`Housekeeping action is for operating date ${date}, but current Cloudbeds work is ${queue.date}. Refresh before acting.`},{status:409});
- if(!housekeepingWorkDateAllowed(date,(houseDoc?.state as {operatingDate?:string}|undefined)?.operatingDate||'',mode?.prelaunchCalendarAdmission===true)||sourceAge(queue.asOf)>LIVE_REFRESH_MS)return Response.json({error:'Current authorized Housekeeping date/source is unavailable. Refresh before acting.'},{status:409});
+ if(!canonicalHousekeepingActionDateAllowed(date)||sourceAge(queue.asOf)>LIVE_REFRESH_MS)return Response.json({error:'Current canonical Housekeeping date/source is unavailable. Refresh before acting.'},{status:409});
  const item=[...queue.turnover,...queue.arrivalReadiness].find(candidate=>candidate.id===workId);if(!item||item.kind!=="TURNOVER"||item.ownerFunction!=="Cleaning")return Response.json({error:"This Cloudbeds record is not an active Cleaning turnover."},{status:404});
  if(item.roomOccupied===true)return Response.json({error:"Cloudbeds reports this unit as occupied. Front Desk must reconcile physical release before turnover work."},{status:409});
  if(item.workReleased===false){

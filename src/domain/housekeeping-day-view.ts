@@ -20,3 +20,7 @@ export function housekeepingWorkDateAllowed(date:string,houseDate:string,prelaun
  if(!Number.isFinite(at.getTime())||houseDate!==operatingDateFor(at))return false;
  return date===(prelaunch?housekeepingCalendarDate(at):houseDate);
 }
+/** Existing Front Desk actions follow their exact canonical queue, including pre07 continuity. */
+export function canonicalHousekeepingActionDateAllowed(date:string,at=new Date()){
+ return Number.isFinite(at.getTime())&&(date===housekeepingCalendarDate(at)||date===operatingDateFor(at));
+}
