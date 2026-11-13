@@ -62,7 +62,7 @@ export default function MoneyPage(){
  const opportunityByDate=useMemo(()=>{const map=new Map<string,RevenueStrategyReadModel["upgradeOpportunities"]>();for(const opportunity of revenue?.upgradeOpportunities||[]){const rows=map.get(opportunity.date)||[];rows.push(opportunity);map.set(opportunity.date,rows)}return map},[revenue]);
  const strategy=revenue?.policy?.config;
 
- return <div className="page"><div className="pagehead"><div><div className="eyebrow">Money + revenue control · SOURCE TRUTH ONLY</div><h1>Money control</h1></div><div className="right">payment control + forward inventory strategy<br/>revenue recommendations are read-only · no automatic Cloudbeds mutation</div></div>
+ return <div className="page"><div className="pagehead"><div><div className="eyebrow">Money + revenue control · SOURCE TRUTH ONLY</div><h1>Money control</h1></div><div className="right">payment control + forward inventory strategy<br/>revenue recommendations are read-only · no automatic Cloudbeds mutation{cashAllowed&&<p><a className="btn" href="/operations/money/expenses">Expenses</a></p>}</div></div>
  <div className={styles.tabs}>{([['revenue','Revenue strategy'],['payments','Payments'],['cash','Cash requests'],['drawers','Drawers + petty cash'],['deposits','Deposits / custody']] as [MoneyTab,string][]).filter(([id])=>id==="payments"||(id==="revenue"?revenueAllowed:cashAllowed)).map(([id,label])=><button key={id} className={tab===id?styles.active:''} onClick={()=>{setTab(id);window.history.replaceState(null,"",`?tab=${id}`)}}>{label}</button>)}</div>
 
  {tab==="revenue"&&<div className={styles.paneGrid}>
@@ -94,3 +94,4 @@ export default function MoneyPage(){
  {tab==="deposits"&&<div className={styles.paneGrid}><section className={`card ${styles.depositControl}`}><div className="cardhead"><h3>Deposits + custody</h3><span>NOT AVAILABLE YET</span></div><p className="policy">No production deposit ledger is connected yet. House OS will not show sample deposit IDs, amounts, custody states or bank verification.</p><div className="actions" style={{justifyContent:"flex-end",marginTop:8}}><button className="btn primary" onClick={()=>addAudit("DEPOSIT","Deposit creation action opened")}>+ Create deposit record</button></div></section><section className={`card ${styles.depositSide}`}><div className="cardhead"><h3>Required chain</h3><span>future verified workflow</span></div><div className={styles.principle}><b>SOURCE → CUSTODIAN → MOVEMENT → DESTINATION.</b><br/>Each real deposit will require a unique identifier, expected amount, handoff acknowledgements and final verification.</div></section></div>}
  </div>;
 }
+
