@@ -71,7 +71,7 @@ export async function getCurrentRequirementPopulation(input:{requirements?:Requi
  const linked:Requirement[]=[];
  for(let i=0;i<missing.length;i+=8){const results=await measureActionPhase('overview_requirements_links',()=>Promise.allSettled(missing.slice(i,i+8).map(getRequirementById)));for(const result of results)if(result.status==='fulfilled'&&result.value?.propertyId===PROPERTY_ID)linked.push(result.value);}
  context.linkedRequirements=linked;
- context.commissioningBaselineRetiredIds=await commissioningBaselineRetiredIds(population,controls);
+ context.commissioningBaselineRetiredIds=await measureActionPhase('overview_requirements_baseline',()=>commissioningBaselineRetiredIds(population,controls));
  const selectedTurnoverActions=(input.sourceRefs||[]).flatMap(ref=>{const row=baselineTurnoverExecution(population,context,ref);return row?[row]:[];});
  return{...planCurrentRequirementDemand(population,context),selectedTurnoverActions,sourceEstablished:requirementSourceEstablished(context,PROPERTY_ID),context,queue,controls,retainedRequirements:population};
 }

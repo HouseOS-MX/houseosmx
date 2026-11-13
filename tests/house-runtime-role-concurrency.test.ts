@@ -21,6 +21,14 @@ beforeEach(()=>{
 });
 afterEach(async()=>{if(renderer)await act(async()=>renderer.unmount());vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks();});
 
+it('does not create House PUTs during read-only hydration, role selection, focus or unchanged polling',async()=>{
+ await act(async()=>{renderer=create(createElement(HouseRuntimeProvider,null,createElement(Probe)));});
+ await act(async()=>current.setRole('General Manager'));
+ await act(async()=>{window.dispatchEvent(new Event('focus'));await vi.advanceTimersByTimeAsync(60_000)});
+ expect(current.sync.revision).toBe(5);expect(current.state.operatingDate).toBe(canonical.operatingDate);
+ expect(requests.mock.calls.filter(([,init])=>(init as RequestInit|undefined)?.method==='PUT')).toHaveLength(0);
+});
+
 it.each([true,false])("keeps local role changes safe during an operational write (success=%s)",async success=>{
  await act(async()=>{renderer=create(createElement(HouseRuntimeProvider,null,createElement(Probe)));});
  await act(async()=>current.setRole("Reception"));
