@@ -8,11 +8,13 @@ import type {PurchasingFact} from '@/domain/bar-alcohol-purchasing';
 type Intent={operationId:string;purchaseDate:string;amount:number};
 type View={propertyId:string;purchaseMonth:string;purchaseRevision:number;purchases:BarPurchase[];purchaseFact:PurchasingFact;permissions:{manage:boolean}};
 const money=(n:number)=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(n);
-export function BarManualPurchase({propertyId='8335835769864192',onSaved,render}:{propertyId?:string;onSaved:(fact:PurchasingFact)=>void;render?:(action:ReactNode,form:ReactNode)=>ReactNode}){
+export function BarManualPurchase({propertyId='8335835769864192',onSaved,onRead,sourceAsOf,render}:{propertyId?:string;onSaved:(fact:PurchasingFact)=>void;onRead?:(fact:PurchasingFact|null)=>void;sourceAsOf?:string;render?:(action:ReactNode,form:ReactNode)=>ReactNode}){
  const {user}=useAccessSession(),key=`houseos:bar-manual-total:${propertyId}:${user.id}`;
  const [open,setOpen]=useState(false),[amount,setAmount]=useState(''),[date,setDate]=useState(barCalendarDate),[loaded,setLoaded]=useState<{key:string;view:View}|null>(null),[pending,setPending]=useState<Intent|null>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[failed,setFailed]=useState(false);
  const view=loaded?.key===key?loaded.view:null,setView=(v:View|null)=>setLoaded(v?{key,view:v}:null);
  const generation=useRef(0),saving=useRef(false),owner=useRef(key);owner.current=key;
+ const lastSource=useRef(sourceAsOf);
+ useEffect(()=>{if(!view)onRead?.(null);else if(view.purchaseFact.period===barCalendarDate().slice(0,7))onRead?.(view.purchaseFact)},[view?.purchaseFact,onRead]);
  const endpoint=(month:string)=>`/api/bar/replenishment?view=purchases&propertyId=${encodeURIComponent(propertyId)}&purchaseMonth=${month}`;
  const confirm=(v:View,intent:Intent)=>{
   const p=v.purchases.find(p=>p.operationId===intent.operationId&&p.recordingBasis==='MANUAL_TOTAL_ONLY'&&p.purchaseDate===intent.purchaseDate&&p.amount===intent.amount&&p.actor.actorUserId===user.id);
@@ -29,6 +31,7 @@ export function BarManualPurchase({propertyId='8335835769864192',onSaved,render}
  // A new user/property never inherits another person's draft or response.
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[key]);
+ useEffect(()=>{if(lastSource.current===sourceAsOf)return;lastSource.current=sourceAsOf;if(saving.current)return;const context=key,token=++generation.current;void read(barCalendarDate().slice(0,7)).then(v=>{if(owner.current===context&&token===generation.current)setView(v)}).catch(e=>{if(owner.current===context&&token===generation.current){onRead?.(null);setNotice(e.message);setFailed(true)}})},[sourceAsOf,key]);
  const save=async()=>{
   if(saving.current||!view?.permissions.manage)return;
   const intent=pending||{operationId:crypto.randomUUID(),purchaseDate:date,amount:Number(amount)};

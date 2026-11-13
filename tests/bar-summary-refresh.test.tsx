@@ -1,0 +1,14 @@
+import React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+const f=vi.hoisted(()=>({keys:[] as string[]}));
+vi.mock('@/components/BarDashboardPurchasing',()=>({BarDashboardPurchasing:({refreshKey}:{refreshKey:string})=>{f.keys.push(refreshKey);return <section data-summary-refresh={refreshKey}/>}}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'fixture-owner'},profile:{permissions:'ALL',properties:'ALL'}})}));
+vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:{operatingDate:'2026-11-12',eventPreflight:{}},addAudit:vi.fn()})}));
+vi.mock('@/components/BarMusicSense',()=>({default:()=>null}));
+vi.mock('next/navigation',()=>({useRouter:()=>({push:vi.fn()})}));
+import BarPage from '@/app/operations/bar/page';
+let r:ReactTestRenderer|undefined,intervals:Array<{run:()=>unknown;ms:number}>;
+beforeEach(()=>{vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('React',React);intervals=[];f.keys=[];vi.stubGlobal('window',{setInterval:(run:()=>unknown,ms:number)=>{intervals.push({run,ms});return intervals.length},clearInterval:vi.fn()});vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:false,error:'Synthetic saved-view unavailable'},{status:503})))});
+afterEach(async()=>{if(r)await act(async()=>r!.unmount());r=undefined;vi.unstubAllGlobals()});
+it('uses completion of the existing weekly read even if Inventory is unavailable, without adding a timer',async()=>{await act(async()=>{r=create(<BarPage/>)});expect(intervals.map(p=>p.ms)).toEqual([30000,300000,300000]);expect(f.keys.at(-1)).toBe('1');const inventoryReads=()=>vi.mocked(fetch).mock.calls.filter(([url])=>String(url).includes('/inventory')).length;const before=inventoryReads();await act(async()=>{await intervals[1].run()});expect(f.keys.at(-1)).toBe('2');expect(inventoryReads()).toBe(before);expect(vi.mocked(fetch).mock.calls.every(([,init])=>!init?.method)).toBe(true)});

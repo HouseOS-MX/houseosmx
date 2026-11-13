@@ -1,4 +1,5 @@
 import type {BarMonthlyPace,BarMonthlyPaceStatus} from "@/domain/bar-monthly-pace";
+import type {MonthlyBarDiscounts} from '@/domain/bar-monthly-discounts';
 
 export type OverviewSourceState="LIVE"|"COMPLETE"|"PARTIAL"|"INCOMPLETE"|"MISSING"|"STALE"|"UNAVAILABLE"|"RESTRICTED";
 export type OverviewPaceState="ON_PACE"|"WATCH"|"AT_RISK"|"NOT_ESTABLISHED";
@@ -15,6 +16,7 @@ export type OverviewRevenuePeriod={
   coverage:{available:number;required:number;label:string};
   pace:{state:OverviewPaceState|BarMonthlyPaceStatus;percent:number|null;expected:number|null;variance:number|null;label:string};
   barMonthlyPace?:BarMonthlyPace;
+  monthlyDiscounts?:MonthlyBarDiscounts;
   barWeeklyPace?:BarMonthlyPace;
   comparison:{value:number|null;label:string;fullMonthValue?:number|null;fullMonthLabel?:string};
   series:OverviewSeriesPoint[];
