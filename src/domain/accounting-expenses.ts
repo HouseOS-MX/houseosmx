@@ -1,6 +1,6 @@
 import {expenseTaxonomy} from '@/config/finance/expense-taxonomy';
 import type {ExpenseCategory} from './types';
-import type {BarPurchase} from './bar-purchases';
+import {activeBarPurchases,type BarPurchase} from './bar-purchases';
 import type {DailyFinancialFact} from './financial';
 import {financialCalendarDate} from './payment-reporting';
 import {sameExpenseCategory,validMoney,validBudgetPeriod} from './payment-budget';
@@ -9,12 +9,12 @@ export const accountingTreatments={UNCLASSIFIED:'Not yet classified',PNL_COST:'P
 export type AccountingTreatment=keyof typeof accountingTreatments;
 export type ExpenseActor={id:string;name:string};
 export type ExpenseValues={expenseDate:string;category:ExpenseCategory;amount:number;currency:string;description:string;supplier:string;reference:string;paid:boolean|null;paymentDate:string|null;paymentRequestId:string|null;barPurchaseId:string|null;treatment:AccountingTreatment};
-export type ExpenseRecord=ExpenseValues&{id:string;propertyId:string;revision:number;createdAt:string;history:Array<{operationId:string;at:string;actor:ExpenseActor;reason:string;before:ExpenseValues|null;after:ExpenseValues}>};
-export type ExpenseRow=Omit<ExpenseValues,'category'>&{category:ExpenseCategory|null;id:string;revision:number;source:'ACCOUNTING'|'BAR_PURCHASE';classificationId:string|null};
+export type ExpenseRecord=ExpenseValues&{id:string;propertyId:string;revision:number;createdAt:string;voided?:{at:string;actor:ExpenseActor;reason:string;operationId:string};history:Array<{operationId:string;at:string;actor:ExpenseActor;reason:string;action?:'VOID';before:ExpenseValues|null;after:ExpenseValues}>};
+export type ExpenseRow=Omit<ExpenseValues,'category'>&{category:ExpenseCategory|null;id:string;revision:number;source:'ACCOUNTING'|'BAR_PURCHASE';classificationId:string|null;purchaseHistory?:BarPurchase['history']};
 export type IncomeDay={date:string;amount:number|null;revision:number|null;confirmedAt:string|null};
 export type ExpenseSummary={period:string;currency:string;rows:ExpenseRow[];recordedTotal:number;pnlCosts:number;nonPnlTotal:number;unclassifiedTotal:number;unclassifiedCount:number;categories:Array<{category:ExpenseCategory|null;amount:number}>;income:{amount:number|null;observedAmount:number|null;availableDays:number;requiredDays:number;days:IncomeDay[];basis:string};provisionalResult:number|null;basis:string;qualifications:string[]};
 export type MonthReport={id:string;version:number;status:'PROVISIONAL'|'CLOSED';generatedAt:string;actor:ExpenseActor;operationId:string;reason:string;summary:ExpenseSummary;sourceKey:string;completeness?:{income:true;expenses:true;inventoryAndOtherCosts:true};previousVersion:number|null};
-export type ExpenseLedger={schemaVersion:1;propertyId:string;expenses:ExpenseRecord[];reports:Record<string,MonthReport[]>;operations:Array<{id:string;intent:string;actorId:string;recordId:string;at:string;outcome?:'CANCELLED';actorName?:string}>};
+export type ExpenseLedger={schemaVersion:1;propertyId:string;expenses:ExpenseRecord[];removedExpenses?:ExpenseRecord[];reports:Record<string,MonthReport[]>;operations:Array<{id:string;intent:string;actorId:string;recordId:string;at:string;outcome?:'CANCELLED';actorName?:string;period?:string;currency?:string}>};
 export const emptyExpenseLedger=(propertyId:string):ExpenseLedger=>({schemaVersion:1,propertyId,expenses:[],reports:{},operations:[]});
 export class ExpenseError extends Error{constructor(message:string,public status=400){super(message);}}
 export function accountingDate(value:unknown):value is string{return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&financialCalendarDate(value)===value;}
@@ -42,14 +42,14 @@ export function expenseValues(input:Record<string,unknown>,today=financialCalend
 }
 const sum=(rows:Array<{amount:number}>)=>{const n=rows.reduce((a,r)=>a+Math.round(r.amount*100),0);if(!Number.isSafeInteger(n))throw new ExpenseError('Recorded total exceeds the supported currency range.',409);return n/100;};
 export function expenseRows(expenses:ExpenseRecord[],purchases:BarPurchase[],propertyId:string,period:string):ExpenseRow[]{
- const rows:ExpenseRow[]=expenses.filter(e=>e.propertyId===propertyId&&e.expenseDate.startsWith(period)&&!e.barPurchaseId).map(({history,propertyId,...e})=>({...e,source:'ACCOUNTING',classificationId:e.id}));
- for(const purchase of purchases){
+ const rows:ExpenseRow[]=expenses.filter(e=>!e.voided&&e.propertyId===propertyId&&e.expenseDate.startsWith(period)&&!e.barPurchaseId).map(({history,propertyId,...e})=>({...e,source:'ACCOUNTING',classificationId:e.id}));
+ for(const purchase of activeBarPurchases(purchases)){
   if(!purchase.purchaseDate.startsWith(period)||purchase.currency!=='MXN'||!validMoney(purchase.amount))throw new ExpenseError('Canonical Bar purchase identity/amount is inconsistent.',503);
-  const matches=expenses.filter(e=>e.propertyId===propertyId&&e.barPurchaseId===purchase.id);if(matches.length>1)throw new ExpenseError('Duplicate Bar purchase classification.',409);
+  const matches=expenses.filter(e=>!e.voided&&e.propertyId===propertyId&&e.barPurchaseId===purchase.id);if(matches.length>1)throw new ExpenseError('Duplicate Bar purchase classification.',409);
   const e=matches[0];if(e&&(e.amount!==purchase.amount||e.expenseDate!==purchase.purchaseDate||e.currency!==purchase.currency))throw new ExpenseError('Bar source differs from its saved Accounting classification.',409);
-  rows.push({id:purchase.id,revision:e?.revision??0,source:'BAR_PURCHASE',classificationId:e?.id??null,expenseDate:purchase.purchaseDate,category:e?.category??null,amount:purchase.amount,currency:purchase.currency,description:e?.description||'Recorded Bar purchase · category and treatment await Accounting',supplier:e?.supplier||purchase.supplier.name||'',reference:e?.reference||purchase.invoiceReference||'',paid:e?.paid??null,paymentDate:e?.paymentDate??null,paymentRequestId:e?.paymentRequestId??null,barPurchaseId:purchase.id,treatment:e?.treatment??'UNCLASSIFIED'});
+  rows.push({id:purchase.id,revision:e?.revision??0,source:'BAR_PURCHASE',classificationId:e?.id??null,purchaseHistory:purchase.history??[],expenseDate:purchase.purchaseDate,category:e?.category??null,amount:purchase.amount,currency:purchase.currency,description:purchase.description||e?.description||'Recorded Bar purchase · category and treatment await Accounting',supplier:e?.supplier||purchase.supplier.name||'',reference:e?.reference||purchase.invoiceReference||'',paid:e?.paid??null,paymentDate:e?.paymentDate??null,paymentRequestId:e?.paymentRequestId??null,barPurchaseId:purchase.id,treatment:e?.treatment??'UNCLASSIFIED'});
  }
- if(expenses.some(e=>e.propertyId===propertyId&&e.expenseDate.startsWith(period)&&e.barPurchaseId&&!purchases.some(p=>p.id===e.barPurchaseId)))throw new ExpenseError('Linked canonical Bar purchase is unavailable. Totals withheld.',503);
+ if(expenses.some(e=>!e.voided&&e.propertyId===propertyId&&e.expenseDate.startsWith(period)&&e.barPurchaseId&&!activeBarPurchases(purchases).some(p=>p.id===e.barPurchaseId)))throw new ExpenseError('Linked canonical Bar purchase is unavailable. Totals withheld.',503);
  return rows.sort((a,b)=>b.expenseDate.localeCompare(a.expenseDate)||a.id.localeCompare(b.id));
 }
 export function incomeDay(fact:DailyFinancialFact|null,date:string,propertyId:string,revision:number|null,confirmedAt:string|null,now=new Date()):IncomeDay{

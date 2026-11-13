@@ -5,8 +5,9 @@ export function validateAccountingIntent(value:unknown,actorId:string,propertyId
  const p=value as PendingAccountingIntent;
  if(!p||p.version!==1||p.actorId!==actorId||p.propertyId!==propertyId||typeof p.body!=='string'||new TextEncoder().encode(p.body).length>16_384)throw Error('Retained Accounting intent is unreadable. No new save was submitted.');
  const command=JSON.parse(p.body);
- if(!command||command.propertyId!==propertyId||!['SAVE','GENERATE','CLOSE','REOPEN'].includes(command.action)||typeof command.operationId!=='string'||!/^[-A-Za-z0-9]{8,80}$/.test(command.operationId)||!Number.isSafeInteger(command.expectedRevision))throw Error('Retained Accounting intent is inconsistent. No new save was submitted.');
+ if(!command||command.propertyId!==propertyId||!['SAVE','DELETE','GENERATE','CLOSE','REOPEN'].includes(command.action)||typeof command.operationId!=='string'||!/^[-A-Za-z0-9]{8,80}$/.test(command.operationId)||!Number.isSafeInteger(command.expectedRevision))throw Error('Retained Accounting intent is inconsistent. No new save was submitted.');
  if(command.action==='SAVE'&&(!command.values||typeof command.values.description!=='string'||typeof command.values.expenseDate!=='string'||typeof command.values.currency!=='string'||typeof command.values.amount!=='number'||!Number.isFinite(command.values.amount)))throw Error('Retained expense values are unreadable. No new save was submitted.');
+ if(command.action==='DELETE'&&(!command.expenseId&&!command.barPurchaseId||typeof command.reason!=='string'||!command.reason.trim()))throw Error('Retained deletion identity or reason is missing. Nothing submitted.');
  return p;
 }
 export function readAccountingIntent(actorId:string,propertyId:string){
