@@ -2,6 +2,33 @@ import {AsyncLocalStorage} from "node:async_hooks";
 
 type Sample={duration:number;count:number;failures?:number};
 const samples=new AsyncLocalStorage<Map<string,Sample>>();
+type AuthAttempt={requestId:string;resource:string;method:string;status:number|null;upstreamRequestId?:string};
+const authAttempts=new AsyncLocalStorage<AuthAttempt[]>();
+const authPhases=new Set(['auth_cookies','session','session_shared_wait','authorization','auth_bootstrap','database_read','database_write','auth_provider_headers','auth_provider_body']);
+/** Auth-status only: no additional provider request, shared cache or response header. */
+export function measureAuthProviderPhase<T>(name:'auth_provider_headers'|'auth_provider_body',run:()=>Promise<T>):Promise<T>{
+ return authAttempts.getStore()?measureActionPhase(name,run):run();
+}
+export function recordAuthProviderAttempt(input:AuthAttempt){
+ try{
+  const current=authAttempts.getStore();
+  if(!current||current.length>=8||!['houseos_sessions','houseos_users','houseos_shared_documents'].includes(input.resource)||!['GET','DELETE'].includes(input.method))return;
+  const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+  if(!uuid.test(input.requestId))return;
+  current.push({requestId:input.requestId,resource:input.resource,method:input.method,status:Number.isInteger(input.status)?input.status:null,...(input.upstreamRequestId&&uuid.test(input.upstreamRequestId)?{upstreamRequestId:input.upstreamRequestId}:{})});
+ }catch{/* Diagnostics cannot change authentication. */}
+}
+/** One bounded, request-local summary. Overlapping phases are not additive wall time.
+ * Omit identities, cookies/hashes, queries, URLs, response bodies and error text. */
+export async function withAuthReadTiming(run:()=>Promise<Response>):Promise<Response>{
+ return authAttempts.run([],()=>samples.run(new Map(),async()=>{
+  const now=()=>{try{const n=performance.now();return Number.isFinite(n)?n:null}catch{return null}},start=now();let status=500;
+  try{const response=await run();status=response.status;return response}finally{try{
+   const end=now(),phases=Object.fromEntries([...samples.getStore()!].filter(([name])=>authPhases.has(name)).map(([name,value])=>[name,{ms:Math.round(value.duration*10)/10,calls:value.count,failures:value.failures||0}]));
+   console.info(JSON.stringify({event:'auth_read_timing',status,elapsedMs:start===null||end===null?null:Math.round((end-start)*10)/10,phases,attempts:authAttempts.getStore()}));
+  }catch{/* Logging/clock failures must not change the response or retry work. */}}
+ }));
+}
 const housekeepingActions=new AsyncLocalStorage<{action?:string}>();
 export function setHousekeepingAction(action:"START"|"SUBMIT"|"VERIFY"|"REJECT"){const trace=housekeepingActions.getStore();if(trace)trace.action=action;}
 /** Request-local measurements only. Never retain identifiers, payloads or credentials. */
