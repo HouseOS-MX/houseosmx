@@ -152,6 +152,7 @@
       "fix/d-bar-manual-total-01": false,
       "fix/b-event-checklist-save-speed": false,
       "fix/d-bar-unit-view-consistency": false,
+      "fix/b-recorded-purchases-sales-ratio": false,
       "fix/d-supplier-order-excel": false,
       "fix/d-bar-hourly-compact-01": false
     }
