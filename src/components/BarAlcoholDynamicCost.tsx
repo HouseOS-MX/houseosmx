@@ -26,7 +26,7 @@ export function BarAlcoholDynamicCost({items,thresholds,freshness,truncated,asOf
  const discountComparable=sales.status==='COMPLETE'&&discounts?.state==='COMPLETE'&&discounts.netSales===sales.amount&&discounts.ratePct!==null;
  const discountAlert=Boolean(discountComparable&&discounts?.aboveTenPercent);
  const ratio=purchases.source==='HOUSE_OS_PURCHASES'&&purchases.amount!==null&&sales.status==='COMPLETE'&&sales.amount!==null&&sales.amount>0&&purchases.period===sales.period?Math.round(purchases.amount/sales.amount*10000)/100:alcoholPurchaseRatio(purchases,sales);
- return <section className={`card ${styles.view}`} aria-label="Dynamic alcohol cost">
+ return <section className={`card ${styles.view} ${compact?styles.compact:''}`} aria-label="Dynamic alcohol cost">
  <div className="cardhead"><h3>Alcohol purchasing · dynamic cost</h3><span>{period} · separate from Bar Fixed</span></div>
  <div className={styles.metrics}>
   <div><span>Alcohol purchased this month · recorded only</span><b>{money(purchases.amount)}</b><small>Recorded purchase costs · MXN · purchase-date basis</small>{purchaseAction}</div>
