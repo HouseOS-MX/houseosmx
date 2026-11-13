@@ -43,6 +43,12 @@ beforeAll(async()=>{
  await db.exec(wrapper.replace('FUNCTION public.houseos_current_commissioning_baseline(', 'FUNCTION public.houseos_current_commissioning_baseline_reference(').replace('public.houseos_commissioning_baseline_rows(p_property)','public.houseos_commissioning_baseline_rows_reference(p_property)'));
  const before=await metadata();await db.exec(proposal);const after=await metadata();
  expect(after).toEqual(before.map(x=>x.proname==='houseos_commissioning_baseline_rows'?{...x,hash:'2c068983e5b004fbea92b6adb8b974df'}:x));
+ // Exercise the exact unchanged proof/human/window regression cases with both proposed access paths.
+ const tableAccess=(await db.query("select relowner,relacl::text,relrowsecurity from pg_class where oid='houseos_operational_events'::regclass")).rows;
+ await db.exec(sql('database/proposals/commissioning_audit_indexes/preflight.sql'));
+ for(const name of ['requirement','source_hash'])await db.exec(sql('database/proposals/commissioning_audit_indexes/'+name+'.sql').replace('index concurrently','index'));
+ expect(await metadata()).toEqual(after);
+ expect((await db.query("select relowner,relacl::text,relrowsecurity from pg_class where oid='houseos_operational_events'::regclass")).rows).toEqual(tableAccess);
 },30000);
 beforeEach(async()=>{
  await db.exec('truncate houseos_shared_documents,houseos_requirements,houseos_operational_events,houseos_users cascade');await reset(db);
@@ -50,6 +56,50 @@ beforeEach(async()=>{
  await db.query("update houseos_shared_documents set state_json=jsonb_set(state_json,'{operatingDate}',to_jsonb($1::text)) where scope='house'",[day]);
 });
 afterAll(()=>db?.close());
+
+it('adds only two valid nonunique human access paths and rolls them back without changing readers',async()=>{
+ const before=await metadata(),indexes=await db.query<any>(sql('database/proposals/commissioning_audit_indexes/verify.sql'));
+ expect(indexes.rows).toHaveLength(2);
+ expect(indexes.rows.map(r=>r.amname).sort()).toEqual(['btree','hash']);
+ for(const row of indexes.rows){expect(row).toMatchObject({indisvalid:true,indisready:true,indislive:true,indisunique:false});expect(row.predicate).toContain('humanAttribution');expect(row.predicate).toContain('actorUserId');}
+ expect(indexes.rows.find(r=>r.amname==='btree').definition).toContain('USING btree (requirement_id, id)');
+ for(const name of ['requirement','source_hash'])await db.exec(sql('database/proposals/commissioning_audit_indexes/rollback_'+name+'.sql').replace('index concurrently','index'));
+ expect((await db.query(sql('database/proposals/commissioning_audit_indexes/verify.sql'))).rows).toEqual([]);
+ expect(await metadata()).toEqual(before);
+ await db.exec(sql('database/proposals/commissioning_audit_indexes/preflight.sql'));
+ for(const name of ['requirement','source_hash'])await db.exec(sql('database/proposals/commissioning_audit_indexes/'+name+'.sql').replace('index concurrently','index'));
+});
+it('does not grant frontline roles access to indexed private audit data',async()=>{
+ for(const role of ['anon','authenticated']){
+  await db.exec('set role '+role);await expect(db.query('select source_ref from houseos_operational_events')).rejects.toThrow(/permission denied/);await db.exec('reset role');
+ }
+});
+it('preserves long source references and explicitly rechecks native hash collisions',async()=>{
+ const pair=(await db.query<any>(`select min(s) a,max(s) b from(select md5(n::text)s,hashtext(md5(n::text))h from generate_series(1,300000)n)x group by h having count(*)>1 limit 1`)).rows[0];
+ expect(pair).toBeDefined();expect(pair.a).not.toBe(pair.b);
+ await requirement(db,1,{source_ref:pair.a},false);await event(1,{source_ref:pair.a});await event(2,{source_ref:pair.b});
+ await db.exec('set enable_seqscan=off');
+ const matching="select id from houseos_operational_events where source_ref=$1 and (actor not like 'SYSTEM%' or person_id is not null or coalesce(payload_json->'humanAttribution','{}'::jsonb)<>'{}'::jsonb or payload_json->>'actorUserId' is not null)";
+ expect(JSON.stringify((await db.query('explain(format json) '+matching,[pair.a])).rows)).toContain('houseos_operational_events_human_source_ref_hash_idx');
+ expect((await db.query(matching,[pair.a])).rows).toEqual([{id:id(100001)}]);await db.exec('reset enable_seqscan');
+ expect((await rows())[0].audit_hash).toBe(md5(id(100001)));await capture();
+ const long=(await db.query<any>("select string_agg(md5(n::text),'')s from generate_series(1,200)n")).rows[0].s;
+ // The existing Requirement source index already bounds its own text keys.
+ // Audit events accept longer references; the new access paths must keep doing so.
+ await requirement(db,2,{source_ref:'short-requirement-source'},false);await event(3,{source_ref:long,requirement_id:id(2)});
+ await event(4,{source_ref:long,requirement_id:id(2),property_id:long});
+ expect((await rows()).find(r=>r.id===id(2)).audit_hash).toBe(md5(id(100003)));
+});
+it('maintains the partial predicate through later attribution and source edits without changing records',async()=>{
+ await requirement(db,1,{source_ref:'shared'},false);await event(1,{actor:'SYSTEM · source',source_ref:'shared'});
+ expect((await rows())[0].audit_hash).toBe(md5(''));
+ await db.query("update houseos_operational_events set payload_json='{\"humanAttribution\":{\"personId\":\"synthetic\"}}' where id=$1",[id(100001)]);
+ expect((await rows())[0].audit_hash).toBe(md5(id(100001)));
+ await db.query("update houseos_operational_events set source_ref='different' where id=$1",[id(100001)]);
+ expect((await rows())[0].audit_hash).toBe(md5(''));
+ await db.query("update houseos_operational_events set source_ref='shared',payload_json='{}' where id=$1",[id(100001)]);
+ expect((await rows())[0].audit_hash).toBe(md5(''));
+});
 
 it('deduplicates multi-path events once per Requirement while preserving shared case and source links',async()=>{
  await requirement(db,1,{source_ref:'shared',guest_case_id:'case'},false);
