@@ -7,7 +7,7 @@ const number=(value:unknown):value is number=>typeof value==='number'&&Number.is
 // All source text is assigned as literal strings, never formulas or hyperlink objects.
 const text=(value:unknown)=>String(value??'Unknown').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'');
 const filePart=(value:string)=>value.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,64)||'supplier';
-const needed=(line:BarOrderLine)=>line.purchaseQuantity===null?line.quantity!==0:line.purchaseQuantity!==0;
+const needed=(line:BarOrderLine)=>line.purchaseQuantity!==0;
 const priced=(line:BarOrderLine)=>number(line.purchaseAmount)&&number(line.unitCost)&&line.costUnitConfirmed!==false;
 const delivery=(date:string)=>/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(`${date}T12:00:00Z`))?new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(new Date(`${date}T12:00:00Z`)):'Unknown delivery date';
 const sourceTime=(date:string)=>Number.isFinite(Date.parse(date))?`${new Intl.DateTimeFormat('en-GB',{timeZone:'America/Mexico_City',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(date))} CDMX`:'Unknown source time';

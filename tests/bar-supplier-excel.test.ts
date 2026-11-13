@@ -31,6 +31,9 @@ describe('saved supplier Excel presentation',()=>{
  it('allows a genuine zero saved requirement without clutter or fabricated review failures',async()=>{
   const {sheet}=await opened(order([line({quantity:0,purchaseQuantity:0,purchaseAmount:0})]));expect(cells(sheet)).toContain('No positive quantities in this saved supplier review.');expect(cells(sheet)).not.toContain('REVIEW NEEDED');expect(sheet.getCell('E10').value).toBe(0);
  });
+ it('does not turn a guarded unknown purchase quantity into zero even when an observed PAR gap is zero',async()=>{
+  const {sheet}=await opened(order([line({quantity:0,purchaseQuantity:null,purchaseAmount:null,purchaseWarning:'Inventory population is incomplete; review missing coverage before ordering.'})]));expect(cells(sheet).join(' ')).toContain('Inventory population is incomplete');expect(cells(sheet).join(' ')).toContain('INCOMPLETE ESTIMATE');expect(cells(sheet)).toContain('Unavailable');expect(cells(sheet)).not.toContain('No positive quantities in this saved supplier review.');
+ });
  it('keeps historical placed status and quantities, isolates supplier identities and sanitizes filenames',async()=>{
   const value=order([line({supplier:{uuid:'internal-supplier-uuid',name:'../Bad:Supplier/?'}}),line({uuid:'other-product',name:'Other supplier product',supplier:{uuid:'other-supplier',name:'Another supplier'}})]);value.status='PART_RECEIVED';
   const {sheet,fileName}=await opened(value);expect(fileName).not.toMatch(/[/:?\\]/);expect(fileName).toContain('Bad-Supplier');expect(sheet.getCell('A4').value).toContain('PART_RECEIVED · Original saved order');expect(cells(sheet)).not.toContain('Other supplier product');expect(sheet.getCell('B9').value).toBe(13);
