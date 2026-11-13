@@ -158,7 +158,8 @@
       "fix/d-bar-hourly-compact-01": false,
       "feat/bar-monthly-purchase-discount-summary": false,
       "fix/b-money-control-tab-navigation": false,
-      "feat/d-bar-yesterday-01": false
+      "feat/d-bar-yesterday-01": false,
+      "fix/c-accounting-classify-focus": false
     }
   },
   "crons": [
