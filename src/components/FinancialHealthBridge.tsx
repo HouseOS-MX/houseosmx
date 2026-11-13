@@ -31,7 +31,6 @@ const card:React.CSSProperties={border:"1px solid var(--line, #c8c3b9)",borderRa
 const grid:React.CSSProperties={display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10};
 const inputStyle:React.CSSProperties={width:"100%",boxSizing:"border-box",padding:"9px 10px",marginTop:4,border:"1px solid var(--line,#c8c3b9)",borderRadius:8,background:"var(--paper,#f6f3ed)",color:"inherit"};
 
-function findHostAnchor(){const buttons=Array.from(document.querySelectorAll<HTMLButtonElement>("button"));const button=buttons.find(node=>node.textContent?.trim()==="Revenue strategy");return button?.parentElement instanceof HTMLElement?button.parentElement:null;}
 function assessmentTone(label:string){return label.includes("AT RISK")?"var(--danger,#a84532)":label.includes("ON TRACK")||label.includes("SAFE")?"var(--success,#24724d)":"inherit";}
 
 export function FinancialHealthBridge(){
@@ -48,9 +47,11 @@ export function FinancialHealthBridge(){
   useEffect(()=>{
     if(pathname!=="/operations/money"||!allowed){setHost(null);return;}
     let mounted=true,frame=0;
-    const locate=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{if(!mounted)return;const anchor=findHostAnchor();if(!anchor)return;let node=document.querySelector<HTMLElement>("[data-financial-health-v2-host]");if(!node){node=document.createElement("div");node.dataset.financialHealthV2Host="true";anchor.insertAdjacentElement("afterend",node);}setHost(node);});};
+    // The Money page owns this slot only while Revenue strategy is selected.
+    // A global anchor after the tab bar pushed every other section below it.
+    const locate=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{if(mounted)setHost(document.querySelector<HTMLElement>("[data-financial-health-v2-host]"));});};
     locate();const observer=new MutationObserver(locate);observer.observe(document.body,{childList:true,subtree:true});
-    return()=>{mounted=false;cancelAnimationFrame(frame);observer.disconnect();document.querySelector("[data-financial-health-v2-host]")?.remove();};
+    return()=>{mounted=false;cancelAnimationFrame(frame);observer.disconnect();};
   },[pathname,allowed]);
 
   const load=()=>fetch("/api/commercial/financial-health",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Financial Health unavailable");return body as Model;}).then(body=>{setModel(body);setDraft(body.policy);setError("");}).catch(e=>setError(e instanceof Error?e.message:"Financial Health unavailable"));
