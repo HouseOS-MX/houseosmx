@@ -19,8 +19,8 @@ export function BarAlcoholDynamicCost({items,thresholds,freshness,truncated,asOf
  const [read,setRead]=useState<{period:string;month?:OverviewRevenuePeriod;confirmedAt?:string;error?:string}>({period});
  useEffect(()=>{if(!canReadSales)return;let active=true,loading=false;const controller=new AbortController();const load=async()=>{if(loading)return;loading=true;try{const response=await fetch('/api/operations/overview-financial-pulse?section=bar',{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(30000)])});if(!response.ok)throw new Error('Canonical Bar month source unavailable or restricted');const payload=await response.json() as OverviewFinancialPulse;if(active)setRead({period,month:payload.bar?.periods.find(p=>p.key==='MONTH'),confirmedAt:payload.bar?.confirmedAt})}catch(error){if(active)setRead(previous=>({...previous,error:error instanceof Error?error.message:'Bar sales unavailable'}))}finally{loading=false}};void load();const timer=compact?undefined:window.setInterval(()=>void load(),60_000);return()=>{active=false;controller.abort();if(timer!==undefined)window.clearInterval(timer)}},[period,canReadSales,compact,refreshKey]);
  const month=canReadSales&&read.period===period?read.month:undefined;
- const sourceTime=read.confirmedAt?Date.parse(read.confirmedAt):NaN,sourceTimeValid=Number.isFinite(sourceTime)&&sourceTime<=Date.now();
- const lastConfirmed=Boolean(month&&(read.error||!sourceTimeValid||Date.now()-sourceTime>5*60_000));
+ const sourceTime=read.confirmedAt?Date.parse(read.confirmedAt):NaN,sourceTimeValid=Number.isFinite(sourceTime);
+ const lastConfirmed=Boolean(month&&(read.error||!sourceTimeValid));
  const sales=salesFactFromOverview(lastConfirmed&&month?{...month,state:'STALE'}:month,period);
  const discounts=month?.monthlyDiscounts?.period===period?month.monthlyDiscounts:null;
  const discountComparable=sales.status==='COMPLETE'&&discounts?.state==='COMPLETE'&&discounts.netSales===sales.amount&&discounts.ratePct!==null;
