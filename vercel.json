@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "diag/d-session-read-phases-01": false,
       "feat/c-accounting-expenses-01": false,
       "feat/d-bar-weekly-replenishment-01": false,
       "fix/c-fd-hk-safety-01": false,
@@ -158,8 +159,7 @@
       "fix/d-bar-hourly-compact-01": false,
       "feat/bar-monthly-purchase-discount-summary": false,
       "fix/b-money-control-tab-navigation": false,
-      "feat/d-bar-yesterday-01": false,
-      "diag/d-session-read-phases-01": false
+      "feat/d-bar-yesterday-01": false
     }
   },
   "crons": [
