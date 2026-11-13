@@ -164,7 +164,8 @@
       "fix/c-accounting-classify-focus": false,
       "ui/b-money-control-priority": false,
       "fix/b-mafer-money-access": false,
-      "fix/drink-counter-flags-closing": false
+      "fix/drink-counter-flags-closing": false,
+      "fix/c-expense-purchase-edit-delete": false
     }
   },
   "crons": [
