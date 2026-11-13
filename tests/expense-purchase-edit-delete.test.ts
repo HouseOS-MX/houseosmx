@@ -1,10 +1,10 @@
-import {beforeEach,afterEach,it,expect,vi} from 'vitest';
+import {beforeEach,afterEach,afterAll,it,expect,vi} from 'vitest';
 import {randomUUID} from 'node:crypto';
 import {expenseTaxonomy} from '@/config/finance/expense-taxonomy';
 import type {AccessProfile} from '@/config/access/permissions';
 import {emptyExpenseLedger,type ExpenseLedger} from '@/domain/accounting-expenses';
 import {recordedBarPurchases,type BarPurchaseLedger} from '@/domain/bar-purchases';
-const fault=vi.hoisted(()=>({afterCommit:false,beforeCommit:false}));
+const fault=vi.hoisted(()=>{const originalPath=process.env.HOUSEOS_DB_PATH;if(!originalPath)process.env.HOUSEOS_DB_PATH=(process.env.RUNNER_TEMP||process.env.TEMP||'/tmp')+'/expense-purchase-edit-delete-c-01-'+Date.now()+'-'+Math.random().toString(36).slice(2)+'.sqlite';return{afterCommit:false,beforeCommit:false,originalPath};});
 vi.mock('@/server/house-store',async original=>{const mod=await original<typeof import('@/server/house-store')>();return{...mod,commitAccountingDocuments:async(...args:Parameters<typeof mod.commitAccountingDocuments>)=>{if(fault.beforeCommit)throw Error('Synthetic network rejection');const result=await mod.commitAccountingDocuments(...args);if(fault.afterCommit)throw Error('Synthetic lost response');return result;}}});
 import {getSharedDocument,saveSharedDocument as seed} from '@/server/house-db';
 import {readBarPurchaseMonth} from '@/server/bar-replenishment';
@@ -25,6 +25,7 @@ beforeEach(()=>{
  put(scope,emptyExpenseLedger(property));put(barScope,{schemaVersion:1,period:'2026-11',currency:'MXN',purchases:[{id:'SYNTHETIC-PURCHASE',operationId:'synthetic-original',intent:'original',amount:100,currency:'MXN',purchaseDate:'2026-11-12',recordedAt:'2026-11-12T18:00:00Z',supplier:{uuid:null,name:null},invoiceReference:null,orderId:null,sourceAsOf:null,lines:[],recordingBasis:'MANUAL_TOTAL_ONLY',actor:{actorUserId:'synthetic-original',actorName:'Synthetic Original',actorUserCode:'94',actorRole:'Bar'}}]});
  put(`bar-purchases:${property}:2026-10`,{schemaVersion:1,period:'2026-10',currency:'MXN',purchases:[]});
 });afterEach(()=>vi.useRealTimers());
+afterAll(()=>{if(fault.originalPath===undefined)delete process.env.HOUSEOS_DB_PATH;});
 it('edits the owning manual purchase and classification atomically, without double counting, including an already classified Paid entry',async()=>{
  await changeAccounting(command(),profile,actor);let row=(await view()).summary.rows[0];expect(row.amount).toBe(125);expect(row.paid).toBe(true);expect(purchases().purchases[0]).toMatchObject({id:'SYNTHETIC-PURCHASE',amount:125,description:'Synthetic corrected invoice'});
  await changeAccounting(command({expenseId:row.classificationId,expectedRecordRevision:row.revision,values:values({amount:150,description:'Synthetic final correction'})}),profile,actor);
