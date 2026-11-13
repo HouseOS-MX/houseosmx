@@ -11,6 +11,7 @@ import {getArchivedParrotDays} from "@/server/parrot-history-read";
 import {BAR_DAILY_AVERAGE_TARGET_MXN,BAR_WEEKLY_TARGET_MXN,confirmedBarWeekFacts} from "@/domain/bar-performance";
 import {evaluateBarLivePace} from "@/domain/bar-live-pace";
 import {evaluateBarMonthlyPace} from "@/domain/bar-monthly-pace";
+import {monthlyBarDiscounts,type MonthlyDiscountDay} from '@/domain/bar-monthly-discounts';
 import {evaluateBarWeeklyPace} from "@/domain/bar-weekly-pace";
 import {combineWeeklyRevenueStates,evaluateBedRevenueYoYPace,evaluateDiscountReview,evaluateWeeklyRevenueComponent,unavailablePace,type OverviewFinancialPulse,type OverviewRevenuePeriod,type OverviewRevenueSection,type OverviewSeriesPoint,type OverviewSourceState,type WeeklyRevenueComponent} from "@/domain/overview-financial-pulse";
 import {operatingWeek} from "@/domain/operating-week";
@@ -113,7 +114,8 @@ async function barSection(retainedOnly=false){
   const [archiveResult,weekResult,monthArchiveResult]=await Promise.allSettled([archiveRequest,retainedOnly?readRetainedWeek(currentWeek.monday):getFastParrotWeekSnapshot({archive:archiveRequest}),monthArchiveRequest]);
   const monthDates=boundedFinancialDates(monthStart,now.date),monthArchive=monthArchiveResult.status==="fulfilled"?monthArchiveResult.value:null;
   const archivedMonthPoint=(date:string):OverviewSeriesPoint=>{const row=date<now.date?monthArchive?.get(date):null;return{date,value:row?.revenue??null,state:row?"COMPLETE":monthArchive?"MISSING":"UNAVAILABLE"}};
-  if(weekResult.status==="rejected")return{section:{available:true,periods:[barMonthPeriod(now.date,monthDates.map(archivedMonthPoint))],reason:"Daily / weekly source unavailable; monthly closed-day facts remain independent."} satisfies OverviewRevenueSection,discountReview:null,weekly:unavailableWeekly("Parrot weekly canonical report","Daily / weekly source unavailable.")};
+  const archivedDiscountPoint=(date:string):MonthlyDiscountDay=>({...archivedMonthPoint(date),discounts:date<now.date?monthArchive?.get(date)?.discounts??null:null});
+  if(weekResult.status==="rejected"){const month=barMonthPeriod(now.date,monthDates.map(archivedMonthPoint));month.monthlyDiscounts=monthlyBarDiscounts(now.date,monthDates.map(archivedDiscountPoint));return{section:{available:true,periods:[month],reason:"Daily / weekly source unavailable; monthly closed-day facts remain independent."} satisfies OverviewRevenueSection,discountReview:null,weekly:unavailableWeekly("Parrot weekly canonical report","Daily / weekly source unavailable.")};}
   const week=weekResult.value,todayDay=week.days.find(day=>day.date===now.date)??null;
   const completedDates=archiveEnd>=week.week.monday?boundedFinancialDates(week.week.monday,archiveEnd,7):[],comparisonDates=completedDates.map((_,index)=>shiftDate(previousMonday,index));
   const archive=archiveResult.status==="fulfilled"?archiveResult.value:null;
@@ -127,6 +129,7 @@ async function barSection(retainedOnly=false){
   const thisWeek:OverviewRevenuePeriod={key:"WEEK",label:"This week",amount:confirmed.revenue,currency:"MXN",state:week.summary.availableElapsedDays===week.summary.elapsedDays?barState(week.freshness):confirmed.days?"PARTIAL":"UNAVAILABLE",source:"Parrot weekly canonical report",basis:`${week.week.monday} → ${week.week.sunday} · MX$${BAR_WEEKLY_TARGET_MXN.toLocaleString("en-US")} full week target`,coverage:{available:weekEligible,required:week.summary.elapsedDays,label:`${weekEligible}/${week.summary.elapsedDays} elapsed days with usable source state`},pace:{state:weeklyPace.status??"NOT_ESTABLISHED",percent:weeklyPace.percent,expected:weeklyPace.targetPerDay,variance:weeklyPace.averagePerDay===null?null:weeklyPace.averagePerDay-weeklyPace.targetPerDay,label:"Accepted completed-day average versus MX$17,000/day · today excluded"},barWeeklyPace:weeklyPace,comparison:{value:week.summary.samePointLastWeekRevenue,label:"Same point last week"},series:weekSeries};
   const month=barMonthPeriod(now.date,monthSeries);
   if((retainedOnly||week.freshness==="STALE")&&month.amount!==null&&monthSeries.some(point=>point.date===now.date&&point.state==="LIVE"))month.state="STALE";
+  month.monthlyDiscounts=monthlyBarDiscounts(now.date,monthDates.map(date=>date===now.date?{...monthSeries.find(point=>point.date===date)!,discounts:todayDay?.discounts??null}:archivedDiscountPoint(date)),{stale:month.state==='STALE',truncated:week.coverage.truncated});
   const discountReview=evaluateDiscountReview({propertyId:PROPERTY_ID,period:`${week.week.monday} → ${now.date}`,revenue:week.summary.revenue,salesBeforeDiscounts:week.summary.grossSales,discounts:week.summary.discounts,finishedOrders:week.summary.orders,eligibleDays:week.summary.availableElapsedDays,requiredDays:week.summary.elapsedDays,sourceState:week.freshness==="LIVE"?"LIVE":week.freshness==="STALE"?"STALE":"PARTIAL",truncated:week.coverage.truncated});
   const archivedPoint=(date:string):OverviewSeriesPoint=>{const row=archive?.get(date);return{date,value:row?.revenue??null,state:row?"COMPLETE":archive?"MISSING":"UNAVAILABLE"}};
   if(retainedOnly&&thisWeek.amount!==null)thisWeek.state="STALE";
