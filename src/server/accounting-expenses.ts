@@ -16,7 +16,7 @@ export const ACCOUNTING_LEDGER_MAX_BYTES=2*1024*1024;
 export function accountingAccess(profile:AccessProfile,propertyId:string){if(propertyId!==ACCOUNTING_PROPERTY||!hasPropertyAccess(profile,propertyId)||!hasPermission(profile,'MONEY_CONTROL'))throw new ExpenseError('Money Control and matching property access are required.',403);}
 export const accountingIncomeAccess=(profile:AccessProfile)=>hasPermission(profile,'FINANCIAL_HISTORY')||hasPermission(profile,'OWNER_FINANCIAL_PULSE');
 async function ledger(){
- const document=await getSharedDocument(scope),state=document?.state as ExpenseLedger|undefined;
+ const document=await getSharedDocument(scope),state=document?.state===undefined?undefined:structuredClone(document.state) as ExpenseLedger;
  if(state&&(state.schemaVersion!==1||state.propertyId!==ACCOUNTING_PROPERTY||!Array.isArray(state.expenses)||!Array.isArray(state.operations)||!state.reports||typeof state.reports!=='object'||state.expenses.some(e=>e.propertyId!==ACCOUNTING_PROPERTY||!Array.isArray(e.history)||!Number.isSafeInteger(e.revision))))throw new ExpenseError('Saved Accounting ledger is unreadable. History has been preserved.',503);
  if(state){try{for(const e of state.expenses)expenseValues(Object.fromEntries(['expenseDate','category','amount','currency','description','supplier','reference','paid','paymentDate','paymentRequestId','barPurchaseId','treatment'].map(k=>[k,e[k as keyof ExpenseValues]])));if(new Set(state.expenses.map(e=>e.id)).size!==state.expenses.length)throw Error();}catch{throw new ExpenseError('Saved expense values are inconsistent. Totals withheld; history preserved.',503);}}
  return{document,state:state??emptyExpenseLedger(ACCOUNTING_PROPERTY)};

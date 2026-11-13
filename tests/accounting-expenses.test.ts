@@ -51,6 +51,13 @@ it('fails before a shared-store write at the explicit ledger capacity without de
  const original={...emptyExpenseLedger(ACCOUNTING_PROPERTY),operations:[{id:'synthetic-old-history',intent:'x'.repeat(ACCOUNTING_LEDGER_MAX_BYTES),actorId:actor.id,recordId:'2026-10:old',at:'2026-11-01T18:00:00Z'}]};f.docs.set(scope,{revision:1,state:structuredClone(original)});
  await expect(save()).rejects.toThrow(/2 MiB safety bound/);expect(f.save).not.toHaveBeenCalled();expect(f.docs.get(scope).state).toEqual(original);
 });
+it('never leaks staged cancellation or expense mutations into a shared read object when CAS fails',async()=>{
+ const state=emptyExpenseLedger(ACCOUNTING_PROPERTY);f.docs.set(scope,{revision:1,state});f.conflict=true;
+ // Actual shared reads can deduplicate an object. Stage on a private copy only.
+ const clone=vi.spyOn(globalThis,'structuredClone').mockImplementationOnce(v=>v);
+ await expect(reconcileAccounting({action:'SAVE',operationId:'synthetic-isolated-cancel',propertyId:ACCOUNTING_PROPERTY,expectedRevision:1,values:values()},1,profile,actor)).rejects.toThrow(/Nothing saved/);
+ clone.mockRestore();expect(state.operations).toHaveLength(0);expect(state.expenses).toHaveLength(0);
+});
 it('withholds saved totals on failed/malformed storage rather than manufacturing zero',async()=>{f.failRead=true;await expect(view()).rejects.toThrow();f.failRead=false;f.docs.set(scope,{revision:1,state:{...emptyExpenseLedger(ACCOUNTING_PROPERTY),expenses:'corrupt'}});await expect(view()).rejects.toThrow(/unreadable/);});
 it.each(Object.keys(rolePermissions) as Array<keyof typeof rolePermissions>)('%s keeps existing Money Control/property boundaries',role=>{const p={...profile,permissions:rolePermissions[role]};if(hasPermission(p,'MONEY_CONTROL'))expect(()=>accountingAccess(p,ACCOUNTING_PROPERTY)).not.toThrow();else expect(()=>accountingAccess(p,ACCOUNTING_PROPERTY)).toThrow();expect(()=>accountingAccess({...p,properties:['other']},ACCOUNTING_PROPERTY)).toThrow();});
 it('hides income from a Money-only profile without fetching the financial domains',async()=>{await save();const data=await view('2026-11',{...profile,permissions:['MONEY_CONTROL']});expect(data.incomeAllowed).toBe(false);expect(data.summary.income.amount).toBeNull();});
