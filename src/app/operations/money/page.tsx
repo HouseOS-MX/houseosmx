@@ -1,6 +1,9 @@
 "use client";
 import {useAccessSession} from '@/components/AccessGate';
-import {hasPermission} from '@/config/access/permissions';
+import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
+import {clientSecurityIdentity} from '@/lib/client-security-context';
+import {paymentAuthority} from '@/domain/payment-authority';
+import {AccountingExpenses} from '@/components/AccountingExpenses';
 import {HistoricalFinancialPanel} from '@/components/HistoricalFinancialPanel';
 
 
@@ -19,17 +22,21 @@ import {PaymentRequestForm} from "@/components/PaymentRequestForm";
 import {PaymentBudgetReview} from '@/components/PaymentBudgetReview';
 import {MonthlyPaymentBudgets} from '@/components/MonthlyPaymentBudgets';
 
-type MoneyTab="revenue"|"payments"|"cash"|"drawers"|"deposits";
+type MoneyTab="expenses"|"pnl"|"budget"|"revenue"|"payments"|"cash"|"drawers"|"deposits";
 type PayFilter="all"|"approval"|"approved"|"blocking"|"paid";
 type CashFilter="all"|"open"|"variance"|"closed";
-const moneyTabs:[MoneyTab,string][]=[['revenue','Revenue strategy'],['payments','Payments'],['cash','Cash requests'],['drawers','Drawers + petty cash'],['deposits','Deposits / custody']];
-const readTab=(value:string|null):MoneyTab=>moneyTabs.some(([id])=>id===value)?value as MoneyTab:'payments';
+const moneyTabs:[MoneyTab,string][]=[['expenses','Expenses'],['pnl','P&L'],['budget','Budget'],['payments','Payments'],['cash','Cash requests'],['drawers','Drawers + petty cash'],['deposits','Deposits / custody'],['revenue','Revenue strategy']];
+const readTab=(query:{get:(key:string)=>string|null},fallback:MoneyTab):MoneyTab=>{const value=query.get('tab');return moneyTabs.some(([id])=>id===value)?value as MoneyTab:query.get('request')||query.get('history')==='open'?'payments':fallback};
 
 const money=(value:number)=>new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN",maximumFractionDigits:0}).format(value);
 
 export default function MoneyPage(){
  const {state,addAudit}=useHouseRuntime();
- const {profile}=useAccessSession();
+ const {user,profile,verification}=useAccessSession();
+ const accountingAllowed=Boolean(verification==='AUTHENTICATED'&&user&&profile&&hasPropertyAccess(profile,'8335835769864192')&&hasPermission(profile,'MONEY_CONTROL'));
+ const budgetAuthority=profile?paymentAuthority(profile):null;
+ const budgetAllowed=Boolean(profile&&hasPropertyAccess(profile,'8335835769864192')&&(budgetAuthority?.classify||budgetAuthority?.approve||budgetAuthority?.pay));
+ const defaultTab:MoneyTab=accountingAllowed?'expenses':'payments';
  const cashAllowed=Boolean(profile&&hasPermission(profile,'MONEY_CONTROL'));
  const revenueAllowed=Boolean(profile&&(hasPermission(profile,'MONEY_CONTROL')||hasPermission(profile,'OPERATING_REVENUE_VIEW')));
  const historyAllowed=Boolean(profile&&(hasPermission(profile,'MONEY_CONTROL')||hasPermission(profile,'FINANCIAL_HISTORY')));
@@ -38,14 +45,16 @@ export default function MoneyPage(){
  const payments=paymentActions.data?.payments||[];
  const authority=paymentActions.data?.authority;
  const [requestOpen,setRequestOpen]=useState(false);
- const [tab,setTab]=useState<MoneyTab>(()=>readTab(query.get('tab')));
+ const [tab,setTab]=useState<MoneyTab>(()=>readTab(query,defaultTab));
  const [requestedId,setRequestedId]=useState("");
  const savedRequestRef=useRef<HTMLDivElement>(null);
  useEffect(()=>{savedRequestRef.current?.focus()},[requestedId,Boolean(paymentActions.data)]);
- useEffect(()=>{const read=()=>{const query=new URLSearchParams(window.location.search);setTab(readTab(query.get('tab')));setRequestedId(query.get("request")||"");};read();window.addEventListener("popstate",read);return()=>window.removeEventListener("popstate",read)},[query]);
- const tabs=moneyTabs.filter(([id])=>id==='payments'||(id==='revenue'?revenueAllowed:cashAllowed));
- const tabAllowed=tab==='payments'||(tab==='revenue'?revenueAllowed:cashAllowed);
- const selectTab=(id:MoneyTab)=>{setTab(id);const params=new URLSearchParams(window.location.search);params.set('tab',id);window.history.replaceState(null,'',`?${params}`)};
+ useEffect(()=>{const read=()=>{const query=new URLSearchParams(window.location.search);setTab(readTab(query,defaultTab));setRequestedId(query.get("request")||"");};read();window.addEventListener("popstate",read);return()=>window.removeEventListener("popstate",read)},[query,defaultTab]);
+ const canOpen=(id:MoneyTab)=>id==='expenses'||id==='pnl'?accountingAllowed:id==='budget'?budgetAllowed:id==='payments'?true:id==='revenue'?revenueAllowed:cashAllowed;
+ const tabs=moneyTabs.filter(([id])=>canOpen(id));
+ const tabAllowed=canOpen(tab);
+ const accountingTab=tab==='expenses'||tab==='pnl';
+ const selectTab=(id:MoneyTab)=>{setTab(id);const params=new URLSearchParams(window.location.search);params.set('tab',id);window.history.pushState(null,'',`?${params}`)};
  const [payFilter,setPayFilter]=useState<PayFilter>("all");
  const [cashFilter,setCashFilter]=useState<CashFilter>("all");
  const [revenue,setRevenue]=useState<RevenueStrategyReadModel|null>(null);
@@ -68,10 +77,12 @@ export default function MoneyPage(){
  const opportunityByDate=useMemo(()=>{const map=new Map<string,RevenueStrategyReadModel["upgradeOpportunities"]>();for(const opportunity of revenue?.upgradeOpportunities||[]){const rows=map.get(opportunity.date)||[];rows.push(opportunity);map.set(opportunity.date,rows)}return map},[revenue]);
  const strategy=revenue?.policy?.config;
 
- return <div className="page"><div className="pagehead"><div><div className="eyebrow">Money + revenue control · SOURCE TRUTH ONLY</div><h1>Money control</h1></div><div className="right">payment control + forward inventory strategy<br/>revenue recommendations are read-only · no automatic Cloudbeds mutation{cashAllowed&&<p><a className="btn" href="/operations/money/expenses">Expenses</a></p>}</div></div>
+ return <div className="page"><div className="pagehead"><div><div className="eyebrow">Money + revenue control · SOURCE TRUTH ONLY</div><h1>Money control</h1></div><div className="right">payment control + forward inventory strategy<br/>revenue recommendations are read-only · no automatic Cloudbeds mutation</div></div>
  <div className={styles.tabs} role="tablist" aria-label="Money Control sections">{tabs.map(([id,label],index)=><button key={id} id={`money-tab-${id}`} type="button" role="tab" aria-selected={tab===id} aria-controls={`money-panel-${id}`} tabIndex={tab===id||!tabAllowed&&index===0?0:-1} className={tab===id?styles.active:''} onClick={()=>selectTab(id)} onKeyDown={event=>{const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:event.key==='ArrowRight'?(index+1)%tabs.length:event.key==='ArrowLeft'?(index+tabs.length-1)%tabs.length:null;if(next===null)return;event.preventDefault();selectTab(tabs[next][0]);event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()}}>{label}</button>)}</div>
  <div role="tabpanel" id={`money-panel-${tab}`} aria-labelledby={tabAllowed?`money-tab-${tab}`:undefined} aria-label={tabAllowed?undefined:moneyTabs.find(([id])=>id===tab)?.[1]} tabIndex={0}>
  {!tabAllowed?<p role="alert">Your current access does not allow this Money Control section. Choose an available tab above.</p>:<>
+ {accountingTab&&accountingAllowed&&user&&profile&&<AccountingExpenses key={clientSecurityIdentity(user,profile)} actorId={user.id} section={tab==='pnl'?'pnl':'expenses'} embedded/>}
+ {tab==='budget'&&(paymentActions.data?<MonthlyPaymentBudgets payments={payments} budgets={paymentActions.data.budgets} budgetError={paymentActions.data.budgetError} propertyId={paymentActions.data.propertyId} authority={paymentActions.data.authority} actions={paymentActions}/>:<p role="status">{paymentActions.error?'Canonical budgets unavailable.':'Loading canonical budgets…'}</p>)}
 
  {tab==="revenue"&&<><div data-financial-health-v2-host/><div className={styles.paneGrid}>
   <section className={`card ${styles.payHero}`}><div><span>Forward strategy</span><b>{revenue?.status|| (revenueError?"UNAVAILABLE":"CONNECTING")}</b><small>{revenue?.policy?`${revenue.policy.standardTitle} · v${revenue.policy.standardVersion}`:"published Standard required"}</small></div><div><span>Upgrade opportunities</span><b>{revenue?revenue.upgradeOpportunities.length:"—"}</b><small>{strategy?`next ${strategy.upgrade.lookaheadDays} days · occupancy < ${strategy.upgrade.maxOccupancyPct}%`:"12 → 8 → 6"}</small></div><div><span>Potential beds reopened</span><b>{revenue?revenue.upgradeOpportunities.reduce((sum,row)=>sum+row.reopenBeds,0):"—"}</b><small>recommendations · not executed</small></div><div><span>Event checkpoints</span><b>{revenue?revenue.eventCheckpoints.length:"—"}</b><small>published revenue-managed events</small></div></section>
@@ -85,10 +96,9 @@ export default function MoneyPage(){
   <section className={`card ${styles.cashSide}`}><div className="cardhead"><h3>Source quality</h3><span>{revenue?.status||"CONNECTING"}</span></div>{revenue?.warnings.length?revenue.warnings.map((warning,index)=><div className={styles.ruleBox} key={index}><b>{index===0?"Attention":"Boundary"}</b><p>{warning}</p></div>):<div className={styles.ruleBox}><b>Forward scan controlled</b><p>Cloudbeds physical inventory and reservation categories are sufficiently classified for the displayed recommendations.</p></div>}<div className={styles.ruleBox}><b>Why dates may disappear</b><p>If a reservation&apos;s inventory category cannot be verified, House OS suppresses the affected date instead of guessing that a dorm is sold out or that an upgrade is safe.</p></div></section>
  </div></>}
 
- {tab!=="revenue"&&<section className={styles.kpis}><div className={styles.lead}><span>{cashAllowed?"Recorded money state":"Payment requests"}</span><b>{cashAllowed?cashLoading?"CONNECTING":cashError?"UNAVAILABLE":unaccounted?"ATTENTION":"CONTROLLED":"SCOPED"}</b><small>based only on House OS records</small></div><div><span>Payments needing approval</span><b>{paymentActions.data?needApproval.length:"—"}</b><small>{paymentActions.data?`${money(sumPayments(needApproval))} requested`:"Canonical payments unavailable or loading"}</small></div><div><span>Approved / unpaid</span><b>{paymentActions.data?approvedUnpaid.length:"—"}</b><small>{paymentActions.data?money(sumPayments(approvedUnpaid)):"Canonical payments unavailable or loading"}</small></div>{cashAllowed&&<><div><span>Open cash advances</span><b>{cashLoading||cashError?"—":openCash.length}</b><small>{cashLoading||cashError?"Canonical cash unavailable or loading":`${money(openCashAmount)} released`}</small></div><div><span>Unaccounted recorded cash</span><b className={unaccounted?styles.unaccounted:''}>{cashLoading||cashError?"—":money(unaccounted)}</b><small>from recorded cash requests only</small></div></>}</section>}
+ {["payments","cash","drawers","deposits"].includes(tab)&&<section className={styles.kpis}><div className={styles.lead}><span>{cashAllowed?"Recorded money state":"Payment requests"}</span><b>{cashAllowed?cashLoading?"CONNECTING":cashError?"UNAVAILABLE":unaccounted?"ATTENTION":"CONTROLLED":"SCOPED"}</b><small>based only on House OS records</small></div><div><span>Payments needing approval</span><b>{paymentActions.data?needApproval.length:"—"}</b><small>{paymentActions.data?`${money(sumPayments(needApproval))} requested`:"Canonical payments unavailable or loading"}</small></div><div><span>Approved / unpaid</span><b>{paymentActions.data?approvedUnpaid.length:"—"}</b><small>{paymentActions.data?money(sumPayments(approvedUnpaid)):"Canonical payments unavailable or loading"}</small></div>{cashAllowed&&<><div><span>Open cash advances</span><b>{cashLoading||cashError?"—":openCash.length}</b><small>{cashLoading||cashError?"Canonical cash unavailable or loading":`${money(openCashAmount)} released`}</small></div><div><span>Unaccounted recorded cash</span><b className={unaccounted?styles.unaccounted:''}>{cashLoading||cashError?"—":money(unaccounted)}</b><small>from recorded cash requests only</small></div></>}</section>}
 
- {(tab!=="payments"||!paymentActions.data&&!requestOpen)&&paymentActions.error&&<p role="alert">{paymentActions.error}</p>}{tab==="payments"&&!paymentActions.data&&<p role="status">{paymentActions.error?"Canonical payments unavailable. No payment status is being inferred.":"Loading canonical payments… No payment status is being inferred."}</p>}
- {tab==="payments"&&paymentActions.data&&<MonthlyPaymentBudgets payments={payments} budgets={paymentActions.data.budgets} budgetError={paymentActions.data.budgetError} propertyId={paymentActions.data.propertyId} authority={paymentActions.data.authority} actions={paymentActions}/>}
+ {!accountingTab&&(tab!=="payments"||!paymentActions.data&&!requestOpen)&&paymentActions.error&&<p role="alert">{paymentActions.error}</p>}{tab==="payments"&&!paymentActions.data&&<p role="status">{paymentActions.error?"Canonical payments unavailable. No payment status is being inferred.":"Loading canonical payments… No payment status is being inferred."}</p>}
  {tab==="payments"&&paymentActions.data&&<PaymentReport payments={payments}/>}
  {tab==="payments"&&historyAllowed&&<HistoricalFinancialPanel/>}
  {tab==="payments"&&(paymentActions.data||requestOpen)&&<div className={styles.paneGrid}>{paymentActions.data&&<section className={`card ${styles.payHero}`}><div><span>Recorded requests</span><b>{payments.length}</b><small>House OS records</small></div><div><span>Needs approval</span><b>{needApproval.length}</b><small>{money(sumPayments(needApproval))}</small></div><div><span>Approved / unpaid</span><b>{approvedUnpaid.length}</b><small>{money(sumPayments(approvedUnpaid))}</small></div><div><span>Blocking operations</span><b>{blocking.length}</b><small>explicitly flagged records</small></div></section>}
