@@ -1,0 +1,64 @@
+import React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {expenseTaxonomy} from '@/config/finance/expense-taxonomy';
+import {accountingPendingKey,retainAccountingIntent} from '@/lib/accounting-pending-intent';
+const f=vi.hoisted(()=>({docs:new Map<string,any>(),storage:new Map<string,string>(),posts:[] as string[],dropAfterCommit:false,failBeforeCommit:false,lagReceipt:false,denyReceipt:false,user:{id:'synthetic-accountant',role:'Reception',displayName:'Synthetic Accounting'} as any,profile:{id:'synthetic',mode:'USER',permissions:['MONEY_CONTROL','FINANCIAL_HISTORY'],properties:['8335835769864192']} as any}));
+vi.mock('next/navigation',()=>({useSearchParams:()=>new URLSearchParams('period=2026-11&currency=MXN')}));
+vi.mock('next/link',()=>({default:({children,...props}:any)=><a {...props}>{children}</a>}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:f.user,profile:f.profile,verification:f.user?'AUTHENTICATED':'SIGNED_OUT'})}));
+vi.mock('@/server/data-access',()=>({authorizeDataAccess:async()=>f.user?{user:f.user,profile:f.profile}:{response:Response.json({error:'Signed out'},{status:401})}}));
+vi.mock('@/server/house-store',()=>({getSharedDocument:async(scope:string)=>structuredClone(f.docs.get(scope)??null),getSharedDocumentsRaw:async(scopes:string[])=>new Map(scopes.filter(s=>f.docs.has(s)).map(s=>[s,structuredClone(f.docs.get(s))])),readSharedDocumentFields:async()=>({state:{payments:[]}}),saveSharedDocument:async(scope:string,state:any,expected:number)=>{if((f.docs.get(scope)?.revision??0)!==expected)return{ok:false};const document={scope,state:structuredClone(state),revision:expected+1};f.docs.set(scope,document);return{ok:true,document}}}));
+import ExpensesPage from '@/app/operations/money/expenses/page';
+import {GET,POST} from '@/app/api/money/expenses/route';
+const propertyId='8335835769864192',scope=`accounting-expenses:${propertyId}`;
+const values={expenseDate:'2026-11-01',category:expenseTaxonomy[16],amount:1250,currency:'MXN',description:'Synthetic uncertain expense without optional identifiers',supplier:'',reference:'',paid:null,paymentDate:null,paymentRequestId:null,barPurchaseId:null,treatment:'PNL_COST'};
+let tree:ReactTestRenderer|undefined;
+const output=()=>JSON.stringify(tree!.toJSON());
+const mount=async()=>{await act(async()=>{tree=create(<ExpensesPage/>)});};
+const remount=async()=>{await act(async()=>tree!.unmount());tree=undefined;await mount()};
+const button=(label:string)=>tree!.root.findAllByType('button').find(n=>n.children.join('')===label)!;
+async function enter(){await act(async()=>button('+ Actual expense').props.onClick());const editor=tree!.root.findAll(n=>typeof n.type==='function'&&n.type.name==='ExpenseEditor')[0];await act(async()=>{await editor.props.save(values,'')});}
+beforeEach(()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-13T18:00:00Z'));f.docs.clear();f.storage.clear();f.posts=[];f.dropAfterCommit=false;f.failBeforeCommit=false;f.lagReceipt=false;f.denyReceipt=false;
+ f.user={id:'synthetic-accountant',role:'Reception',displayName:'Synthetic Accounting'};f.profile={id:'synthetic',mode:'USER',permissions:['MONEY_CONTROL','FINANCIAL_HISTORY'],properties:[propertyId]};
+ vi.stubGlobal('sessionStorage',{getItem:(k:string)=>f.storage.get(k)??null,setItem:(k:string,v:string)=>f.storage.set(k,v),removeItem:(k:string)=>f.storage.delete(k)});
+ vi.stubGlobal('window',{location:{href:'https://synthetic.invalid/operations/money/expenses'},history:{replaceState:vi.fn()}});vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+ vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
+  const request=new Request(new URL(url,'https://synthetic.invalid'),init);
+  if(init?.method==='POST'){f.posts.push(String(init.body));if(f.failBeforeCommit){f.failBeforeCommit=false;throw Error('Synthetic transport failure before server');}const r=await POST(request);if(f.dropAfterCommit){f.dropAfterCommit=false;expect(r.status).toBe(200);throw Error('Synthetic committed response lost');}return r;}
+  if(url.includes('operationId=')){if(f.denyReceipt)return Response.json({error:'Authorization denied'},{status:403});if(f.lagReceipt){f.lagReceipt=false;return Response.json({ok:true,status:'NOT_FOUND',revision:0,operationId:new URL(request.url).searchParams.get('operationId')});}}
+  return GET(request);
+ }));
+});
+afterEach(async()=>{if(tree)await act(async()=>tree!.unmount());tree=undefined;vi.unstubAllGlobals();vi.useRealTimers()});
+it('committed POST plus lost response survives actual component remount and an explicit byte-identical retry with one expense',async()=>{
+ await mount();f.dropAfterCommit=true;await enter();const first=f.posts[0],key=accountingPendingKey(f.user.id,propertyId);
+ expect(f.storage.has(key)).toBe(true);expect(JSON.parse(f.storage.get(key)!).body).toBe(first);expect(f.docs.get(scope).state.expenses).toHaveLength(1);await remount();
+ expect(output()).toContain('A previous save needs confirmation');expect(output()).toContain(values.description);expect(button('+ Actual expense').props.disabled).toBe(true);expect(f.posts).toHaveLength(1);
+ f.lagReceipt=true;await act(async()=>button('Review and retry original save').props.onClick());
+ expect(f.posts).toEqual([first,first]);expect(f.docs.get(scope).state.expenses).toHaveLength(1);expect(f.docs.get(scope).state.expenses[0].history).toHaveLength(1);expect(f.storage.has(key)).toBe(false);expect(output()).toContain('saved and found');await remount();expect(output()).toContain(values.description);expect(f.posts).toHaveLength(2);
+});
+it('recovers a committed result after remount by read-only receipt inspection without replay',async()=>{
+ await mount();f.dropAfterCommit=true;await enter();await remount();await act(async()=>button('Check saved result').props.onClick());expect(f.posts).toHaveLength(1);expect(f.storage.size).toBe(0);expect(output()).toContain('saved and found');
+});
+it('retains an unknown uncommitted intent through reopen, then safely fences it on explicit reconciliation',async()=>{
+ await mount();f.failBeforeCommit=true;await enter();const original=JSON.parse(f.posts[0]);await remount();await act(async()=>button('Check saved result').props.onClick());expect(output()).toContain('may still finish');expect(f.posts).toHaveLength(1);expect(f.storage.size).toBe(1);
+ await act(async()=>button('Reconcile without applying this save').props.onClick());expect(output()).toContain('canonically cancelled');expect(f.storage.size).toBe(0);expect(f.docs.get(scope).state.expenses).toHaveLength(0);
+ const late=await POST(new Request('https://synthetic.invalid/api/money/expenses',{method:'POST',body:JSON.stringify(original)}));expect(late.status).toBe(409);expect(f.docs.get(scope).state.expenses).toHaveLength(0);
+});
+it('does not show or replay another account’s pending financial payload; the original actor can return to it',async()=>{
+ await mount();f.failBeforeCommit=true;await enter();f.user={...f.user,id:'synthetic-other',displayName:'Synthetic Other'};await remount();expect(output()).not.toContain(values.description);expect(output()).not.toContain('previous save');expect(f.posts).toHaveLength(1);expect(f.storage.size).toBe(1);
+ f.user={...f.user,id:'synthetic-accountant'};await remount();expect(output()).toContain(values.description);expect(f.posts).toHaveLength(1);
+ f.profile={...f.profile,properties:['other']};await act(async()=>tree!.update(<ExpensesPage/>));expect(output()).not.toContain(values.description);expect(output()).toContain('matching property access');
+});
+it('hides retained values immediately on authorization denial without discarding the unresolved intent',async()=>{
+ await mount();f.dropAfterCommit=true;await enter();await remount();f.denyReceipt=true;await act(async()=>button('Check saved result').props.onClick());expect(output()).not.toContain(values.description);expect(output()).not.toContain('1,250');expect(f.storage.size).toBe(1);expect(f.posts).toHaveLength(1);
+});
+it('refuses to submit when exact-intent storage is unavailable and refuses to overwrite another unresolved command',async()=>{
+ await mount();vi.stubGlobal('sessionStorage',{getItem:()=>null,setItem:()=>{throw Error('Synthetic quota denied')},removeItem:vi.fn()});await enter();expect(f.posts).toHaveLength(0);expect(output()).toContain('Nothing was submitted');
+ const p={version:1 as const,actorId:f.user.id,propertyId,body:JSON.stringify({action:'SAVE',values,propertyId,expectedRevision:0,operationId:'synthetic-retained-original'})};f.storage.set(accountingPendingKey(f.user.id,propertyId),JSON.stringify(p));vi.stubGlobal('sessionStorage',{getItem:(k:string)=>f.storage.get(k)??null,setItem:(k:string,v:string)=>f.storage.set(k,v),removeItem:vi.fn()});expect(()=>retainAccountingIntent({...p,body:p.body.replace('synthetic-retained-original','synthetic-retained-replacement')})).toThrow(/earlier save/);
+});
+it('keeps storage-read failure explicit and new saves disabled rather than silently losing a pending intent',async()=>{
+ vi.stubGlobal('sessionStorage',{getItem:()=>{throw Error('Synthetic storage unavailable')},setItem:vi.fn(),removeItem:vi.fn()});await mount();expect(output()).toContain('Pending-save storage is unavailable or inconsistent');expect(button('+ Actual expense').props.disabled).toBe(true);expect(f.posts).toHaveLength(0);
+});
