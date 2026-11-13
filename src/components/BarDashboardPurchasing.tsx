@@ -7,10 +7,10 @@ import {BarAlcoholDynamicCost} from './BarAlcoholDynamicCost';
 import {barCalendarDate} from '@/domain/bar-replenishment';
 import type {AlcoholReplenishmentSupply,PurchasingFact} from '@/domain/bar-alcohol-purchasing';
 import type {BarInventoryThreshold} from '@/domain/bar-inventory-standard';
-type Props={propertyId?:string;items:AlcoholReplenishmentSupply[];thresholds:BarInventoryThreshold[];freshness:'LIVE'|'STALE'|'UNAVAILABLE';truncated:boolean;asOf?:string};
+type Props={propertyId?:string;items:AlcoholReplenishmentSupply[];thresholds:BarInventoryThreshold[];freshness:'LIVE'|'STALE'|'UNAVAILABLE';truncated:boolean;asOf?:string;refreshKey?:string};
 function AuthorizedSummary(props:Props&{canReadSales:boolean}){
  const [purchases,setPurchases]=useState<PurchasingFact|null>(null);
- return <BarManualPurchase propertyId={props.propertyId} sourceAsOf={props.asOf} onRead={setPurchases} onSaved={fact=>{if(fact.period===barCalendarDate().slice(0,7))setPurchases(fact)}} render={(action,form)=><BarAlcoholDynamicCost {...props} compact refreshKey={props.asOf} purchases={purchases} purchaseAction={action} purchaseForm={form}/>}/>;
+ return <BarManualPurchase propertyId={props.propertyId} sourceAsOf={props.refreshKey??props.asOf} onRead={setPurchases} onSaved={fact=>{if(fact.period===barCalendarDate().slice(0,7))setPurchases(fact)}} render={(action,form)=><BarAlcoholDynamicCost {...props} compact refreshKey={props.refreshKey??props.asOf} purchases={purchases} purchaseAction={action} purchaseForm={form}/>}/>;
 }
 export function BarDashboardPurchasing(props:Props){
  const {user,profile}=useAccessSession();
