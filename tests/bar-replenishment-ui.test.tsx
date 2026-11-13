@@ -63,9 +63,13 @@ it('standalone actual-purchase input survives an unconfirmed save and clears aft
 it('shows a recorded-purchase ratio only against complete matching month-to-date Bar sales',async()=>{
  vi.stubGlobal('window',{setInterval,clearInterval});
  const date=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),period=date.slice(0,7);
- vi.stubGlobal('fetch',vi.fn(async()=>Response.json({bar:{periods:[{key:'MONTH',amount:1500,state:'LIVE',source:'Retained Parrot',coverage:{available:1,required:1,label:'1/1'},series:[{date,value:1500}]}]}})));
+ const payload={bar:{confirmedAt:new Date().toISOString() as string|undefined,periods:[{key:'MONTH',amount:1500,state:'LIVE',source:'Retained Parrot',coverage:{available:1,required:1,label:'1/1'},series:[{date,value:1500}]}]}};
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json(payload)));
  await act(async()=>{renderer=create(<BarAlcoholDynamicCost items={[]} thresholds={[]} freshness="LIVE" truncated={false} purchases={{period,amount:75,status:'PARTIAL',source:'HOUSE_OS_PURCHASES',reason:'Recorded invoices only'}}/>);});
  expect(text()).toContain('5%');expect(text()).toContain('recorded only');expect(text()).toContain('Recorded invoices only');
+ await act(async()=>renderer!.unmount());renderer=undefined;payload.bar.confirmedAt=undefined;
+ await act(async()=>{renderer=create(<BarAlcoholDynamicCost items={[]} thresholds={[]} freshness="LIVE" truncated={false} purchases={{period,amount:75,status:'PARTIAL',source:'HOUSE_OS_PURCHASES',reason:'Recorded invoices only'}}/>);});
+ expect(text()).not.toContain('5%');expect(text()).toContain('LAST CONFIRMED');expect(text()).toContain('Unavailable');expect(text()).toContain('1,500');
 });
 it('backdated invoice confirmation resets to the current date and matching month revision before the next save',async()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-12T18:00:00Z'));
