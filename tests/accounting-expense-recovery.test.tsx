@@ -62,3 +62,16 @@ it('refuses to submit when exact-intent storage is unavailable and refuses to ov
 it('keeps storage-read failure explicit and new saves disabled rather than silently losing a pending intent',async()=>{
  vi.stubGlobal('sessionStorage',{getItem:()=>{throw Error('Synthetic storage unavailable')},setItem:vi.fn(),removeItem:vi.fn()});await mount();expect(output()).toContain('Pending-save storage is unavailable or inconsistent');expect(button('+ Actual expense').props.disabled).toBe(true);expect(f.posts).toHaveLength(0);
 });
+it('requires explicit deletion confirmation, cancels without a write, then reads the void and retained history after refresh',async()=>{
+ await mount();await enter();const opener={isConnected:true,focus:vi.fn()};
+ await act(async()=>button('Delete').props.onClick({currentTarget:opener}));expect(output()).toContain('Delete this entry?');expect(f.posts).toHaveLength(1);
+ await act(async()=>button('Cancel').props.onClick());expect(f.posts).toHaveLength(1);expect(opener.focus).toHaveBeenCalled();
+ await act(async()=>button('Delete').props.onClick({currentTarget:opener}));const form=tree!.root.findAll(n=>typeof n.type==='function'&&n.type.name==='DeleteExpense')[0];
+ await act(async()=>{await form.props.remove('Synthetic duplicate entered in error')});expect(output()).toContain('Deleted from active totals');expect(output()).toContain('Removed entries');expect(f.docs.get(scope).state.removedExpenses[0].voided.reason).toBe('Synthetic duplicate entered in error');expect(f.storage.size).toBe(0);
+ await remount();expect(output()).toContain('Removed entries');expect(tree!.root.findAllByType('button').filter(n=>n.children.join('')==='Delete')).toHaveLength(0);expect(f.posts).toHaveLength(2);
+});
+it('retains a deletion whose response was lost and confirms its real void receipt after reopening, without replay',async()=>{
+ await mount();await enter();await act(async()=>button('Delete').props.onClick({currentTarget:{isConnected:true,focus:vi.fn()}}));const form=tree!.root.findAll(n=>typeof n.type==='function'&&n.type.name==='DeleteExpense')[0];f.dropAfterCommit=true;
+ await act(async()=>{await form.props.remove('Synthetic deletion recovery')});expect(f.storage.size).toBe(1);expect(f.posts).toHaveLength(2);await remount();expect(output()).toContain('previous save');expect(output()).toContain('DELETE');
+ await act(async()=>button('Check saved result').props.onClick());expect(output()).toContain('Deleted from active totals');expect(f.storage.size).toBe(0);expect(f.posts).toHaveLength(2);expect(f.docs.get(scope).state.removedExpenses[0].history).toHaveLength(2);
+});

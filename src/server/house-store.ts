@@ -18,6 +18,12 @@ import {CALENDAR_OWNER_AUDIT,CalendarOwnerError,calendarOwnerView,prepareCalenda
 
 export type StoredUser=sqlite.StoredUser;
 export type SharedDocument=sqlite.SharedDocument;
+/** Accounting and its owning Bar purchase commit together; never a browser-selected write scope. */
+export async function commitAccountingDocuments(propertyId:string,writes:import('./accounting-transaction').AccountingWrite[],audit:OperationalEvent){
+ if(!(await import('./accounting-transaction')).validAccountingTransaction(propertyId,writes,audit))throw Error('Invalid Accounting transaction scope.');
+ if(!remoteConfig()){await initializeLocalWorldBarAudit();return sqlite.saveRoomMoveDocuments(writes,audit,audit.actor);}
+ return remoteRequest<{ok:boolean;documents?:SharedDocument[]}>('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:writes,p_events:[audit],p_updated_by:audit.actor})});
+}
 export type WorldBarEventRow={id:string;occurred_at:string;payload_json:Record<string,unknown>};
 /** Bar-only order/index + mandatory audit, reusing the existing transaction. */
 export async function commitBarOrderDocuments(propertyId:string,writes:Array<{scope:string;state?:unknown;expectedRevision:number;assertOnly?:boolean}>,audit:OperationalEvent){
