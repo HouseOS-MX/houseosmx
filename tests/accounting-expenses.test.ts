@@ -5,7 +5,7 @@ import {expenseValues,previousAccountingMonth,monthDates,emptyExpenseLedger,inco
 const f=vi.hoisted(()=>({docs:new Map<string,any>(),save:vi.fn(),conflict:false,uncertain:false,failRead:false,auth:null as any}));
 vi.mock('@/server/house-store',()=>({getSharedDocument:async(scope:string)=>{if(f.failRead)throw Error('Synthetic unavailable');return structuredClone(f.docs.get(scope)??null)},getSharedDocumentsRaw:async(scopes:string[])=>{if(f.failRead)throw Error('Synthetic unavailable');return new Map(scopes.filter(s=>f.docs.has(s)).map(s=>[s,structuredClone(f.docs.get(s))]));},readSharedDocumentFields:async()=>({state:{payments:[{id:'PAY-1',propertyId:'8335835769864192',amount:100,status:'PAID',vendor:'Synthetic supplier'}]}}),saveSharedDocument:async(scope:string,state:any,expectedRevision:number,actor:string)=>{f.save(scope,state,expectedRevision,actor);if(f.conflict||(f.docs.get(scope)?.revision??0)!==expectedRevision)return{ok:false};const document={scope,state:structuredClone(state),revision:expectedRevision+1};f.docs.set(scope,document);if(f.uncertain)throw Error('Synthetic lost response');return{ok:true,document};}}));
 vi.mock('@/server/data-access',()=>({authorizeDataAccess:async()=>f.auth??{response:Response.json({error:'Authentication required'},{status:401})}}));
-import {ACCOUNTING_PROPERTY,accountingAccess,readAccounting,changeAccounting,generateEndedAccountingMonth} from '@/server/accounting-expenses';
+import {ACCOUNTING_PROPERTY,ACCOUNTING_LEDGER_MAX_BYTES,accountingAccess,accountingOperation,reconcileAccounting,readAccounting,changeAccounting,generateEndedAccountingMonth} from '@/server/accounting-expenses';
 import {GET,POST} from '@/app/api/money/expenses/route';
 const scope='accounting-expenses:8335835769864192',actor={id:'synthetic-accountant',name:'Synthetic Accounting'},profile:AccessProfile={id:'synthetic-accounting',mode:'USER',label:'Accounting',properties:[ACCOUNTING_PROPERTY],permissions:['MONEY_CONTROL','FINANCIAL_HISTORY']};
 const values=(extra:Record<string,unknown>={})=>({expenseDate:'2026-11-01',category:expenseTaxonomy[16],amount:100,currency:'MXN',description:'Synthetic electricity actual',supplier:'',reference:'',paid:false,paymentDate:null,paymentRequestId:null,barPurchaseId:null,treatment:'PNL_COST',...extra});
@@ -26,6 +26,31 @@ it('rejects invented links and mutated canonical Bar amounts',async()=>{await ex
 it('edits an existing stable ID with immutable before/after history and an explicit reason',async()=>{await save();const old=f.docs.get(scope).state.expenses[0];await save({expenseId:old.id,expectedRecordRevision:1,operationId:'synthetic-edit-one',reason:'Correct actual date and amount',values:values({expenseDate:'2026-10-31',amount:150})});const updated=f.docs.get(scope).state.expenses[0];expect(updated.id).toBe(old.id);expect(updated.history).toHaveLength(2);expect(updated.history[1]).toMatchObject({before:{amount:100},after:{amount:150}});expect((await view()).summary.recordedTotal).toBe(0);expect((await view('2026-10')).summary.recordedTotal).toBe(150);});
 it('rejects stale document/record revisions and a CAS conflict without replay',async()=>{await expect(save({expectedRevision:10})).rejects.toThrow(/changed elsewhere/);f.conflict=true;await expect(save()).rejects.toThrow(/Nothing saved/);expect(f.save).toHaveBeenCalledTimes(1);expect(f.docs.has(scope)).toBe(false);});
 it('recovers an uncertain save through readback and a same-intent explicit retry, never a duplicate',async()=>{f.uncertain=true;await expect(save()).rejects.toThrow(/uncertain/);expect((await view()).summary.rows).toHaveLength(1);f.uncertain=false;expect((await save()).replayed).toBe(true);expect(f.save).toHaveBeenCalledTimes(1);await expect(save({values:values({amount:120})})).rejects.toThrow(/another intent/);});
+it('recovers a committed receipt without another write and cannot cancel a committed expense',async()=>{
+ const command={action:'SAVE',operationId:'synthetic-operation-1',propertyId:ACCOUNTING_PROPERTY,expectedRevision:0,values:values()};
+ f.uncertain=true;await expect(changeAccounting(command,profile,actor)).rejects.toThrow(/uncertain/);f.uncertain=false;
+ expect((await accountingOperation(profile,actor.id,command.operationId)).status).toBe('COMMITTED');
+ expect((await reconcileAccounting(command,1,profile,actor)).status).toBe('COMMITTED');expect(f.save).toHaveBeenCalledTimes(1);expect((await view()).summary.rows).toHaveLength(1);
+});
+it('fences an unsaved original intent atomically so late completion or explicit retry cannot apply it',async()=>{
+ const command={action:'SAVE',operationId:'synthetic-cancelled-op',propertyId:ACCOUNTING_PROPERTY,expectedRevision:0,values:values()};
+ expect((await accountingOperation(profile,actor.id,command.operationId)).status).toBe('NOT_FOUND');expect(f.save).not.toHaveBeenCalled();
+ expect((await reconcileAccounting(command,0,profile,actor)).status).toBe('CANCELLED');await expect(changeAccounting(command,profile,actor)).rejects.toThrow(/canonically cancelled/);
+ expect((await view()).summary.rows).toHaveLength(0);expect(f.docs.get(scope).state.operations[0]).toMatchObject({actorId:actor.id,actorName:actor.name,outcome:'CANCELLED'});
+});
+it('keeps reconciliation revision checks and rejects another actor, property or changed intent',async()=>{
+ const command={action:'SAVE',operationId:'synthetic-cancelled-op',propertyId:ACCOUNTING_PROPERTY,expectedRevision:0,values:values()};await save();
+ await expect(reconcileAccounting(command,0,profile,actor)).rejects.toThrow(/changed during reconciliation/);
+ await reconcileAccounting(command,1,profile,actor);
+ await expect(accountingOperation(profile,'other-actor',command.operationId)).rejects.toThrow(/another actor/);
+ await expect(reconcileAccounting({...command,values:values({amount:101})},2,profile,actor)).rejects.toThrow(/another actor or intent/);
+ await expect(reconcileAccounting(command,2,{...profile,properties:['other']},actor)).rejects.toThrow(/matching property/);
+ expect((await view()).summary.recordedTotal).toBe(100);
+});
+it('fails before a shared-store write at the explicit ledger capacity without deleting history',async()=>{
+ const original={...emptyExpenseLedger(ACCOUNTING_PROPERTY),operations:[{id:'synthetic-old-history',intent:'x'.repeat(ACCOUNTING_LEDGER_MAX_BYTES),actorId:actor.id,recordId:'2026-10:old',at:'2026-11-01T18:00:00Z'}]};f.docs.set(scope,{revision:1,state:structuredClone(original)});
+ await expect(save()).rejects.toThrow(/2 MiB safety bound/);expect(f.save).not.toHaveBeenCalled();expect(f.docs.get(scope).state).toEqual(original);
+});
 it('withholds saved totals on failed/malformed storage rather than manufacturing zero',async()=>{f.failRead=true;await expect(view()).rejects.toThrow();f.failRead=false;f.docs.set(scope,{revision:1,state:{...emptyExpenseLedger(ACCOUNTING_PROPERTY),expenses:'corrupt'}});await expect(view()).rejects.toThrow(/unreadable/);});
 it.each(Object.keys(rolePermissions) as Array<keyof typeof rolePermissions>)('%s keeps existing Money Control/property boundaries',role=>{const p={...profile,permissions:rolePermissions[role]};if(hasPermission(p,'MONEY_CONTROL'))expect(()=>accountingAccess(p,ACCOUNTING_PROPERTY)).not.toThrow();else expect(()=>accountingAccess(p,ACCOUNTING_PROPERTY)).toThrow();expect(()=>accountingAccess({...p,properties:['other']},ACCOUNTING_PROPERTY)).toThrow();});
 it('hides income from a Money-only profile without fetching the financial domains',async()=>{await save();const data=await view('2026-11',{...profile,permissions:['MONEY_CONTROL']});expect(data.incomeAllowed).toBe(false);expect(data.summary.income.amount).toBeNull();});
