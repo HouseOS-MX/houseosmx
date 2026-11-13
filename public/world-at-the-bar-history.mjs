@@ -31,13 +31,15 @@ export function previousNightResults(history,now=new Date()){
  });
 }
 export function createHistoryFeed({request=fetch,onChange=()=>{},clock=()=>Date.now()}={}){
- let reading=null,lastAttempt=-Infinity,value=null;
+ let reading=null,lastAttempt=-Infinity,value=null,generation=0;
  async function refresh(){
   if(reading)return reading;
-  if(clock()-lastAttempt<60000)return;
+  // Renew one existing 15-second tick before the unchanged 60-second expiry.
+  if(clock()-lastAttempt<45000)return;
   lastAttempt=clock();
-  reading=(async()=>{try{const response=await request('/api/bar/world-at-bar/history',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000)}),data=await response.json();if(!response.ok||data?.ok!==true||!data.history)throw new Error('History unavailable');value=data.history;}catch{value=null;}finally{onChange(value);reading=null;}})();
+  const token=generation;reading=(async()=>{try{const response=await request('/api/bar/world-at-bar/history',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000)}),data=await response.json();if(token!==generation)return;if(response.status===401||response.status===403)value=null;if(!response.ok||data?.ok!==true||!data.history)throw new Error('History unavailable');value=data.history;}catch{if(token===generation&&!currentHistory(value,new Date(clock())))value=null;}finally{if(token===generation){onChange(value);reading=null;}}})();
   return reading;
  }
- return {refresh};
+ function reset(){generation++;reading=null;lastAttempt=-Infinity;value=null;onChange(null);}
+ return {refresh,reset};
 }

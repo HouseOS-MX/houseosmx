@@ -91,3 +91,26 @@ describe('real synthetic sessions and protected routes',()=>{
  it('rejects a cross-origin action without a write',async()=>{const req=new Request('https://isolated.invalid/api/bar/world-at-bar',{method:'POST',headers:{origin:'https://other.invalid'},body:'{}'});expect((await POST(req)).status).toBe(403);});
  it('validates the served origin rather than Next internal host/protocol',()=>{expect(worldBarSameOrigin(new Request('http://localhost:3257/api/bar/world-at-bar',{headers:{host:'127.0.0.1:3257',origin:'http://127.0.0.1:3257'}}))).toBe(true);expect(worldBarSameOrigin(new Request('http://internal/api/bar/world-at-bar',{headers:{host:'houseosmx.vercel.app',origin:'https://houseosmx.vercel.app','x-forwarded-proto':'https'}}))).toBe(true);expect(worldBarSameOrigin(new Request('http://internal/api/bar/world-at-bar',{headers:{host:'houseosmx.vercel.app',origin:'https://other.invalid','x-forwarded-proto':'https'}}))).toBe(false);});
 });
+
+describe('closing extensions use the existing atomic game boundary',()=>{
+ const extension=async(actor:WorldBarActor)=>{const v=await readWorldBar(property,actor);return command(actor,'EXTEND_CLOSING',v.game!.id,{closingDate:v.closing.date,expectedClosingAt:v.closing.deadline})};
+ it('recovers a committed extension after a lost response exactly once and another authorized reader finds it',async()=>{
+  const before=await readWorldBar(property,actorA),intent=await extension(actorA),commit=Store.commitWorldBarDocument;
+  const spy=vi.spyOn(Store,'commitWorldBarDocument').mockImplementationOnce(async(...args)=>{await commit(...args);throw Error('Synthetic lost extension response')});
+  await expect(changeWorldBar(property,intent,async()=>actorA)).rejects.toThrow('lost extension');
+  const saved=await readWorldBar(property,actorB),retry=await changeWorldBar(property,intent,async()=>actorA);
+  expect(saved.closing.deadline).not.toBe(before.closing.deadline);expect(retry).toMatchObject({replayed:true,closing:saved.closing});expect(spy).toHaveBeenCalledTimes(1);expect(saved.game).toEqual(before.game);expect(saved.summary).toEqual(before.summary);
+ });
+ it('rejects a second stale extension instead of silently adding or duplicating minutes',async()=>{const a=await extension(actorA),b=await extension(actorB),saved=await changeWorldBar(property,a,async()=>actorA);await expect(changeWorldBar(property,b,async()=>actorB)).rejects.toThrow('closing time changed');expect((await readWorldBar(property,actorB)).closing).toEqual(saved.closing)});
+ it('rolls back the deadline when mandatory audit persistence fails',async()=>{
+  const before=await readWorldBar(property,actorA),intent=await extension(actorA),db=(globalThis as any).__houseOsDb;
+  db.exec("CREATE TRIGGER synthetic_fail_closing_audit BEFORE INSERT ON houseos_operational_events WHEN NEW.event_type='WORLD_BAR_EXTEND_CLOSING' BEGIN SELECT RAISE(ABORT,'synthetic closing audit unavailable'); END");
+  try{await expect(changeWorldBar(property,intent,async()=>actorA)).rejects.toThrow('closing audit');expect(await readWorldBar(property,actorB)).toMatchObject({revision:before.revision,closing:before.closing,game:before.game});}finally{db.exec('DROP TRIGGER synthetic_fail_closing_audit')}
+ });
+ it('preserves a concurrent drink on CAS retry without duplicating its own extension',async()=>{const before=await readWorldBar(property,actorA),intent=await extension(actorA),commit=Store.commitWorldBarDocument;vi.spyOn(Store,'commitWorldBarDocument').mockImplementationOnce(async(...args)=>{await changeWorldBar(property,command(actorB,'ADD',before.game!.id,{country:'MX'}),async()=>actorB);return commit(...args)});const saved=await changeWorldBar(property,intent,async()=>actorA);expect(saved.game?.counts.MX).toBe((before.game?.counts.MX||0)+1);expect(saved.closing.deadline).toBe(new Date(Date.parse(before.closing.deadline)+300000).toISOString());});
+ it('uses the exact existing signed-in role/property gate and returns the same saved deadline to another permitted session',async()=>{
+  const req=(body:unknown)=>new Request('https://isolated.invalid/api/bar/world-at-bar',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+  const actor={id:users[1].id,name:users[1].displayName},intent=await extension(actor);fixture.token=tokens[2];expect((await POST(req(intent))).status).toBe(403);fixture.token=tokens[1];const response=await POST(req(intent)),saved=await response.json();expect(response.status).toBe(200);expect(saved.receipt.action).toBe('EXTEND_CLOSING');
+  fixture.token=Db.createSession(users[0].id).token;const fresh=await GET(new Request('https://isolated.invalid/api/bar/world-at-bar'));expect(fresh.status).toBe(200);expect((await fresh.json()).closing).toEqual(saved.closing);
+ });
+});

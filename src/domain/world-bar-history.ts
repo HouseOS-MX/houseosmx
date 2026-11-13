@@ -13,10 +13,14 @@ export function historyWindows(at:string){
 }
 export function historyEvent(row:HistoryRow):WorldBarEvent{
  const e=row.payload_json as unknown as WorldBarEvent;
- if(!uuid(row.id)||!Number.isFinite(Date.parse(row.occurred_at))||e.version!==1||!Number.isSafeInteger(e.revision)||e.revision<1||!uuid(e.gameId)||!['OPEN','ADD','UNDO','NEW_GAME'].includes(e.action)||!Number.isFinite(Date.parse(e.effectiveAt))||typeof e.commandHash!=='string'||!e.commandHash)throw new WorldBarError('Historical game evidence is incomplete.',503);
+ if(!uuid(row.id)||!Number.isFinite(Date.parse(row.occurred_at))||e.version!==1||!Number.isSafeInteger(e.revision)||e.revision<1||!uuid(e.gameId)||!['OPEN','ADD','UNDO','NEW_GAME','EXTEND_CLOSING'].includes(e.action)||!Number.isFinite(Date.parse(e.effectiveAt))||typeof e.commandHash!=='string'||!e.commandHash)throw new WorldBarError('Historical game evidence is incomplete.',503);
  if((e.action==='ADD'||e.action==='UNDO')&&(!e.country||!WORLD_BAR_COUNTRIES.has(e.country)||!uuid(e.entryId)))throw new WorldBarError('Historical game evidence is incomplete.',503);
  if(Date.parse(e.effectiveAt)>Date.parse(row.occurred_at)||(e.action!=='UNDO'&&Date.parse(e.effectiveAt)!==Date.parse(row.occurred_at)))throw new WorldBarError('Historical game timestamps are inconsistent.',503);
  if(e.action==='ADD'&&(e.entryId!==row.id||Date.parse(e.effectiveAt)!==Date.parse(row.occurred_at)))throw new WorldBarError('Historical game evidence is inconsistent.',503);
+ if(e.action==='EXTEND_CLOSING'){
+  const previous=Date.parse(e.previousClosingAt??''),deadline=Date.parse(e.closingAt??'');
+  if(!e.closingDate||!Number.isFinite(previous)||!Number.isFinite(deadline)||previous<Date.parse(worldBarWindow(e.closingDate,'00:00','23:00').to)||deadline!==Math.max(previous,Date.parse(row.occurred_at))+300000)throw new WorldBarError('Historical closing evidence is inconsistent.',503);
+ }
  return e;
 }
 /** Server-only input. The public result contains aggregate country facts, never audit rows or people. */
