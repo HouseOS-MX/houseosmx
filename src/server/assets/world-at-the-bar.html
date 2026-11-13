@@ -40,6 +40,7 @@ body{height:100dvh;overflow:hidden;display:flow-root}.shell{height:calc(100dvh -
 <style>.pending-entry-count{display:block;color:var(--text);font-size:12px;line-height:1.3}.pending-entry-count[hidden]{display:none}#pendingEntries{font-size:13px;line-height:1.5}#pendingEntries li{margin-block:4px}#saveStatus{overflow-wrap:anywhere}</style>
 <style>
 .prize{margin:5px 0 0;font-size:clamp(16px,1.5vw,20px);font-weight:700;line-height:1.25}
+.device>.closing{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;border:0}.closing-time{min-width:0}.closing-time strong{display:block;font:700 24px/1.1 "Courier New",monospace;letter-spacing:.03em}.closing-time small{display:block;font:10px/1.3 "Courier New",monospace;color:var(--muted)}.closing .control{flex-shrink:0}.device{grid-template-rows:auto auto}
 .shell{grid-template-rows:auto auto auto minmax(0,1fr) auto}
 .previous-nights{height:112px;min-height:112px;overflow:auto;border-bottom:1px solid var(--text);padding:6px 10px}
 .previous-nights h2{font-size:11px;margin:0 0 5px}.night-winners{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
@@ -51,7 +52,7 @@ body{height:100dvh;overflow:hidden;display:flow-root}.shell{height:calc(100dvh -
 </head>
 <body>
 <main class="shell">
-<header><div class="brand"><div class="crumb mono">APAPACHO</div><h1>DRINKING LEADERBOARD</h1><div class="sub">Which country is drinking the most tonight?</div><p class="prize">Free shots for the winning country</p></div><div class="device"><b id="saveStatus" role="status" aria-live="polite">Connecting to House OS</b><button id="openControls" class="control" type="button" aria-haspopup="dialog">Controls</button><button id="openCountries" class="control" type="button" aria-haspopup="dialog">Find country</button></div></header>
+<header><div class="brand"><div class="crumb mono">APAPACHO</div><h1>DRINKING LEADERBOARD</h1><div class="sub">Which country is drinking the most tonight?</div><p class="prize">Tequila shots for the winning country</p></div><div class="device"><div class="closing"><div class="closing-time"><span class="label" id="closingLabel">Closing in</span><strong id="closingCountdown" role="timer" aria-live="off" aria-label="Time until closing">—</strong><small id="closingTime">Closing time unavailable</small></div><button id="extendClosing" class="control" type="button" aria-label="Extend closing countdown by 5 minutes" disabled>+5 min</button></div><b id="saveStatus" role="status" aria-live="polite">Connecting to House OS</b><button id="openControls" class="control" type="button" aria-haspopup="dialog">Controls</button><button id="openCountries" class="control" type="button" aria-haspopup="dialog">Find country</button></div></header>
 <div class="ribbon" aria-label="Historical confirmed manual game entries, not consumption, sales or nationality evidence"><div id="ribbonTrack" class="ribbon-track"></div></div>
 <section class="previous-nights" aria-labelledby="nightWinnersHeading" tabindex="0"><h2 id="nightWinnersHeading">Previous three nights · 00:00–00:00 CDMX · confirmed entries</h2><ol id="nightWinners" class="night-winners"></ol></section>
 <div id="playArea" class="play-area"><section id="gameInformation" class="game-information" aria-label="Game information"><div class="secondary game-metrics"><div class="metric"><span class="label">Avg drinks / hour</span><b class="value" id="pace">—</b><small class="meta">Today · 00:00 CDMX</small></div><div class="metric"><span class="label">Countries drinking</span><b class="value" id="countryCount">—</b><small class="meta">Current game</small></div></div><div class="panel"><div class="panel-title"><h2>Continent standings</h2><span class="label">Current game</span></div><div id="continents"></div></div></section><section class="board country-board" aria-label="Country leaderboard and drink input"><div class="panel-title"><h2>Country leaderboard · tap +1</h2><span class="label">Automatic ranking</span></div><div id="countries" class="country-grid" role="group" aria-label="Country leaderboard · tap to record one drink"></div><div class="quick-pages"><button id="previousCountries" class="control" type="button" aria-label="Previous country page">← Back</button><span id="countryPage" class="label" aria-live="polite"></span><button id="nextCountries" class="control" type="button" aria-label="Next country page">Next →</button></div></section></div>
@@ -84,12 +85,12 @@ const flag=row=>{const code=Game.country(row.code)?.code;if(!code)return el('spa
 let storage;try{storage=window.localStorage}catch{}
 let intents;try{intents=window.sessionStorage}catch{}
 let state=Shared.preferences(storage),snapshot=null,view={status:'loading',busy:false,pending:null},house=[],houseRetained=false,housePayload=null,houseLoading=false,houseFailed=false,houseKey='',ribbonKey='';
-let boardPage=0,boardOrder=[],boardGame='',lastSaveError='';
+let boardPage=0,boardOrder=[],boardGame='',lastSaveError='',nightKey='',closingAnchor=null;
 const countryOrder=createAutomaticCountryOrder({onReady:renderCountries});
 let history=null;
 const historyFeed=createHistoryFeed({onChange:value=>{history=value;renderStats()}});
 const message=(text,error=false)=>{const visible=error||Boolean(view.queue?.length);for(const node of [$('message'),...document.querySelectorAll('[data-message-copy]')]){node.textContent=text;node.classList.toggle('error',error);if(node.hasAttribute('data-message-copy'))node.hidden=!visible}$('message').parentElement.hidden=!visible;};
-const game=Shared.createSharedGame({intents,onChange:next=>{view=next;snapshot=next.snapshot;render();}});
+const game=Shared.createSharedGame({intents,onChange:next=>{const previousActor=snapshot?.viewer.id;view=next;snapshot=next.snapshot;if(previousActor!==snapshot?.viewer.id){historyFeed.reset();if(snapshot)void historyFeed.refresh();}render();}});
 function preference(next,feedback){try{Shared.savePreferences(storage,next);state=next;render();message(feedback);}catch{message('Could not save this device preference. No drink was recorded.',true);}}
 async function add(value,pinSelection=false){
  const row=Game.country(value);if(!row)return;
@@ -119,7 +120,7 @@ function renderStats(){
   $('legacyNote').hidden=!value.legacyTotal;$('legacyNote').textContent=`Includes ${value.legacyTotal} preserved, undated v3 country assignments. These are excluded from Today and This month.`;
 }
 function renderNightWinners(){
- const nights=previousNightResults(history);
+ const nights=previousNightResults(snapshot?history:null),key=JSON.stringify(nights);if(key===nightKey)return;nightKey=key;
  $('nightWinners').replaceChildren(...nights.map(night=>{const node=el('li'),date=el('time',night.date,'night-date'),copy=night.status==='AVAILABLE'?`${night.winners.length>1?'Tied winners':'Winner'} · ${night.count} ${night.count===1?'drink':'drinks'}${night.winners.length>1?' each':''}`:night.status==='NO_ENTRIES'?'No confirmed drinks':'History unavailable';date.dateTime=night.date;node.append(date,el('span',copy,'night-result'));if(night.winners.length){const winners=el('div',undefined,'night-countries');for(const row of night.winners){const winner=el('span',undefined,'night-country');winner.append(flag(row),el('span',row.name));winners.append(winner)}node.append(winners)}return node}));
 }
 function renderRibbon(){
@@ -140,7 +141,7 @@ function render(){
  $('pendingList').replaceChildren(...(view.queue||[]).map((command,index)=>el('li',`${command.country?Game.country(command.country)?.name+' +1':command.action.replaceAll('_',' ')} · ${index?'queued / not confirmed':view.busy?'saving / not confirmed':'not confirmed / retry required'}`)));
  for(const [copy,original] of [['pickerRetry','retrySave'],['pickerDiscard','discardIntent']]){$(copy).hidden=$(original).hidden;$(copy).disabled=$(original).disabled;}
  $('legacyDetails').hidden=!Shared.hasLegacy(storage);
- renderStats();renderCountries();if($('countryPicker').open)renderSearch();const notice=saveNotice(view,lastSaveError);lastSaveError=notice.rememberedError;message(notice.text,notice.error);
+ renderClosing();renderStats();renderCountries();if($('countryPicker').open)renderSearch();const notice=saveNotice(view,lastSaveError);lastSaveError=notice.rememberedError;message(notice.text,notice.error);
  if(unavailable){for(const id of ['total','thisHour','countryCount','peakHour','todayTotal','monthTotal','leader','runningTotal','pace'])$(id).textContent='—';return;}
  const value=Shared.stats(snapshot);
  const standings=Game.continentStandings(value.rankings),continentRows=standings.map((row,index)=>{const node=el('div',undefined,'continent-row'),name=el('div'),bar=el('div',undefined,'track'),fill=el('div');fill.style.width=`${Math.round(row.count/standings[0].count*100)}%`;bar.append(fill);name.append(el('span',row.name,'continent-name'),bar);node.append(el('span',String(index+1).padStart(2,'0'),'rank'),name,el('strong',row.count));return node});$('continents').replaceChildren(...(continentRows.length?continentRows:[el('p','No manual entries yet. Tap a country below.','empty')]));
@@ -175,13 +176,22 @@ let layoutFrame;new ResizeObserver(()=>{cancelAnimationFrame(layoutFrame);layout
 $('newGame').addEventListener('click',()=>{$('operatorControls').close();$('newGameConfirm').showModal()});
 $('keepGame').addEventListener('click',()=>$('newGameConfirm').close());
 $('confirmNewGame').addEventListener('click',async()=>{if(await game.command('NEW_GAME'))$('newGameConfirm').close()});
+$('extendClosing').addEventListener('click',async()=>{if(!snapshot?.closing)return;if(await game.command('EXTEND_CLOSING',{closingDate:snapshot.closing.date,expectedClosingAt:snapshot.closing.deadline})){message('Closing extended by 5 minutes · saved to House OS.');}});
 $('retrySave').addEventListener('click',()=>void game.retry());
 $('pickerRetry').addEventListener('click',()=>void game.retry());
 $('discardIntent').addEventListener('click',()=>void game.discard());
 $('pickerDiscard').addEventListener('click',()=>void game.discard());
 $('pauseMotion').addEventListener('change',event=>preference({...state,pauseMotion:event.target.checked},'Motion preference saved on this browser.'));
 window.addEventListener('focus',()=>{void game.refresh();void historyFeed.refresh()});document.addEventListener('visibilitychange',()=>{if(!document.hidden){void game.refresh();void historyFeed.refresh()}});setInterval(()=>{renderStats();if(!document.hidden){void game.refresh();void historyFeed.refresh()}},15000);
-render();void game.open();void historyFeed.refresh();
+function renderClosing(){
+ if(snapshot!==closingAnchor?.snapshot)closingAnchor=snapshot?{snapshot,server:Date.parse(snapshot.asOf),tick:performance.now()}:null;
+ const clock=Shared.closingCountdown(snapshot?.closing,closingAnchor?closingAnchor.server+performance.now()-closingAnchor.tick:NaN);
+ $('closingCountdown').textContent=clock.text;$('closingLabel').textContent=clock.closed?'Closing time reached':'Closing in';$('closingTime').textContent=`${view.status==='saved'||view.status==='saving'?'':'LAST CONFIRMED · '}${clock.label}`;
+ $('extendClosing').disabled=!snapshot?.game||!snapshot?.closing||view.busy||Boolean(view.pending)||view.status!=='saved';
+}
+// Presentation clock only: no requests, mutations, reset or reporting-boundary changes.
+setInterval(renderClosing,1000);
+render();void game.open();
 // One aggregate-only read on opening, or an explicit bounded update. No provider refresh or polling.
 async function loadHouseContext(){
  if(houseLoading)return;houseLoading=true;houseFailed=false;$('refreshHouse').disabled=true;renderStats();

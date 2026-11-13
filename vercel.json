@@ -163,7 +163,8 @@
       "feat/d-bar-yesterday-01": false,
       "fix/c-accounting-classify-focus": false,
       "ui/b-money-control-priority": false,
-      "fix/b-mafer-money-access": false
+      "fix/b-mafer-money-access": false,
+      "fix/drink-counter-flags-closing": false
     }
   },
   "crons": [
