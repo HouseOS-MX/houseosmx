@@ -21,6 +21,7 @@ const render=(isOwner=false,p=payment,budgets=[budget])=>renderToStaticMarkup(Re
 const monthly=(owner:boolean,budgets=[budget])=>renderToStaticMarkup(React.createElement(MonthlyPaymentBudgets,{payments:[payment],budgets,propertyId,authority:paymentAuthority(profile,owner),actions}));
 
 describe('D-M1 simple payment operating UI',()=>{
+ it('offers the existing two budget forms to an explicitly delegated manager without Owner exceptions',()=>{const authority=paymentAuthority({...profile,permissions:['MONEY_CONTROL','PAYMENT_BUDGET_MANAGE'] as AccessProfile['permissions']});const html=renderToStaticMarkup(React.createElement(MonthlyPaymentBudgets,{payments:[payment],budgets:[budget],propertyId,authority,actions}));expect(authority).toMatchObject({manageBudget:true,ownerException:false});expect((html.match(/Save monthly budget/g)||[]).length).toBe(2);expect(actions.setBudget).not.toHaveBeenCalled();});
  it('retains the historical budget snapshot and its financial audit fields',()=>{
   const position=paymentBudgetPosition([], [budget],payment,propertyId,period,propertyId);
   const p={...payment,status:'APPROVED' as const,approval:{actor:{id:'historical',name:'Historical approver'},at:'2026-10-01',policyVersion:'historical',position}},before=structuredClone(p);
