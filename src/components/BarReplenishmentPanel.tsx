@@ -59,6 +59,7 @@ export function BarReplenishmentPanel({propertyId='8335835769864192',sourceAsOf,
   {data?.openOrders.length? <p>Outstanding supplier orders: {data.openOrders.map(row=><button className="btn" disabled={busy||hasRetry} key={row.id} onClick={()=>setDelivery(row.deliveryDate)}>{row.deliveryDate}</button>)}</p>:null}
   {order&&<>
    <p><strong>{order.status.replaceAll('_',' ')}</strong> · Source {order.sourceFreshness==='LIVE'?'confirmed when generated':'LAST CONFIRMED estimate'} · {stamp(order.sourceAsOf)} CDMX. Physical count and supplier availability must be checked before ordering.</p>
+   <p className="policy">{order.status==='DRAFT'?'Saved draft snapshot: later unit and price confirmations apply when an authorized manager uses Refresh draft estimate. Refresh retains the previous review and does not place an order.':'Original placed-order snapshot: its units, prices and history are retained. Later confirmations apply to new drafts and do not rewrite this order.'}</p>
    {data?.permissions.manage&&order.status==='DRAFT'&&<button className="btn" disabled={busy||hasRetry} onClick={()=>void change('GENERATE')}>Refresh draft estimate</button>}
    <BarMondaySales order={order}/>
    <p>{completeCost?'Estimated purchase':'Known purchase-cost subtotal'}: {purchasable.some(row=>row.purchaseAmount!==null)?money(subtotal):'Unavailable'}. Excluded or uncosted lines remain explicit. This is not an accounting purchase total or COGS.</p>

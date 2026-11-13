@@ -18,6 +18,10 @@ export const barUnitConfirmationTargets:Record<string,{supplyId:string;unit:BarC
  '03f3da52-d361-4f65-abe2-ffd1078b3154':{supplyId:'IN-1793224563383',unit:'BOTTLE'},
  '5141c666-1cfb-4a4c-9959-a9bf81f5a830':{supplyId:'IN-1793225033972',unit:'BOTTLE'},
  'a1adbb25-7f18-491a-896b-115c426d957f':{supplyId:'IN-1793224329523',unit:'BOTTLE'},
+ '013d9140-2f80-4251-a726-452b228d5597':{supplyId:'IN-1793223891877',unit:'BOTTLE'},
+ '1a139bef-7b91-427f-b7d7-d8c4c337ef34':{supplyId:'IN-1793224639622',unit:'BOTTLE'},
+ 'e54ada26-04c2-47f9-93ac-014599b1a965':{supplyId:'IN-1793224693224',unit:'BOTTLE'},
+ '5948da28-eb23-43c1-b166-a78ac1c3b0c1':{supplyId:'IN-1793224231206',unit:'BOTTLE'},
 };
 type Source={uuid:string;supplyId?:string|null;presentationName:string|null;presentationUnit:string|null};
 export const barUnitLabel=(unit:BarCountUnit)=>unit==='BOX'?'boxes':'bottles';

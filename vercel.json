@@ -150,7 +150,8 @@
       "fix/d-bar-count-units-01": false,
       "fix/event-brief-whole-night-bar": false,
       "fix/d-bar-manual-total-01": false,
-      "fix/b-event-checklist-save-speed": false
+      "fix/b-event-checklist-save-speed": false,
+      "fix/d-bar-unit-view-consistency": false
     }
   },
   "crons": [
