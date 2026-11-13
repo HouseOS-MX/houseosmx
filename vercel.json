@@ -154,6 +154,7 @@
       "fix/d-bar-unit-view-consistency": false,
       "fix/b-recorded-purchases-sales-ratio": false,
       "fix/d-supplier-order-excel": false,
+      "fix/d-bar-hourly-compact-01": false,
       "feat/bar-monthly-purchase-discount-summary": false
     }
   },
