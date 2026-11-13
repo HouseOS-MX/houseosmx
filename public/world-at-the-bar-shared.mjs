@@ -15,10 +15,10 @@ export function stats(snapshot){
 export function entryFeedback(snapshot,row){return snapshot?.receipt?.gameId!==snapshot?.game?.id?`${row.name} +1 · Saved to House OS in the previous game. Another device started a new game; this entry is preserved in shared history.`:`${row.flag} ${row.name} +1 · Saved to House OS.`;}
 export function closingCountdown(closing,now){
  const deadline=Date.parse(closing?.deadline),valid=Number.isFinite(deadline)&&Number.isFinite(now)&&/^\d{4}-\d{2}-\d{2}$/.test(closing?.date||'');
- if(!valid)return {text:'—',closed:false,label:'Closing time unavailable'};
+ if(!valid)return {text:'—',closed:false,urgent:false,label:'Closing time unavailable'};
  const seconds=Math.max(0,Math.ceil((deadline-now)/1000)),hours=Math.floor(seconds/3600),minutes=Math.floor(seconds%3600/60);
  const part=Game.localParts(new Date(deadline));
- return {text:[hours,minutes,seconds%60].map(v=>String(v).padStart(2,'0')).join(':'),closed:seconds===0,label:`${part.year}-${part.month}-${part.day} · ${new Intl.DateTimeFormat('en-GB',{timeZone:Game.ZONE,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(deadline))} CDMX`};
+ return {text:[hours,minutes,seconds%60].map(v=>String(v).padStart(2,'0')).join(':'),closed:seconds===0,urgent:deadline-now>0&&deadline-now<=300000,label:`${part.year}-${part.month}-${part.day} · ${new Intl.DateTimeFormat('en-GB',{timeZone:Game.ZONE,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(deadline))} CDMX`};
 }
 export function createSharedGame({request=fetch,onChange=()=>{},intents,makeId=()=>crypto.randomUUID()}={}){
  let snapshot=null,status='loading',error='',queue=[],busy=false,epoch=0,reading=null,initialized=false,storageError=false;
