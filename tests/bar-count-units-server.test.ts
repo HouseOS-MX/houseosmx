@@ -20,3 +20,14 @@ it('protects source identity drift, stale/concurrent revisions and missing attri
  expect((await changeBarInventoryStandard(property,profile,'Synthetic Owner',{...command,expectedRevision:6})).status).toBe(409);f.snapshot.items[0].supplyId='other';expect((await changeBarInventoryStandard(property,profile,'Synthetic Owner',command)).status).toBe(409);f.snapshot.items[0].supplyId='IN-1793224508546';f.conflict=true;expect((await changeBarInventoryStandard(property,profile,'Synthetic Owner',command)).status).toBe(409);f.conflict=false;f.actor=undefined;expect((await changeBarInventoryStandard(property,profile,'Synthetic Owner',command)).status).toBe(503);expect(f.docs.get(scope).revision).toBe(7);
 });
 it('cannot report success when canonical unit readback differs',async()=>{f.badReadback=true;expect((await changeBarInventoryStandard(property,profile,'Synthetic Owner',command)).status).toBe(503);});
+it.each([
+ ['013d9140-2f80-4251-a726-452b228d5597','IN-1793223891877'],
+ ['1a139bef-7b91-427f-b7d7-d8c4c337ef34','IN-1793224639622'],
+ ['e54ada26-04c2-47f9-93ac-014599b1a965','IN-1793224693224'],
+ ['5948da28-eb23-43c1-b166-a78ac1c3b0c1','IN-1793224231206'],
+])('retains the governed save/readback/audit boundary for additional exact spirit %s',async(supplyUuid,supplyId)=>{
+ f.snapshot.items[0]={...f.snapshot.items[0],uuid:supplyUuid,supplyId};Object.assign(f.docs.get(scope).state.published.thresholds[0],{supplyUuid,supplyId});const before=await readBarInventoryStandard(property),source=structuredClone(f.snapshot);
+ const result=await changeBarInventoryStandard(property,profile,'Synthetic Owner',{...command,supplyUuid,pricePerUnitConfirmed:true});expect(result.status).toBe(200);const read=await readBarInventoryStandard(property);
+ expect(read.state.published?.thresholds[0]).toMatchObject({supplyUuid,supplyId,minimum:1,ideal:4,unitLabel:'MILLILITER',unitConfirmation:{unit:'BOTTLE',pricePerUnitConfirmed:true,actor:f.actor}});expect(read.state.history[0]).toEqual(before.state.published);expect(read.state.draft).toEqual(before.state.draft);expect(f.snapshot).toEqual(source);expect(getParrotInventorySnapshot).toHaveBeenCalledWith();
+ expect((await changeBarInventoryStandard(property,profile,'Synthetic Owner',{...command,supplyUuid,expectedRevision:8,pricePerUnitConfirmed:true})).status).toBe(200);expect(f.docs.get(scope).revision).toBe(8);
+});
