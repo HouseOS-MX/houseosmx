@@ -137,11 +137,11 @@ export function normalizeParrotSoldItems(input:{date:string;asOf:string;orders:J
   return{ok:true,schemaVersion:5,source:"parrot",date:input.date,asOf:input.asOf,freshness:"LIVE",sourceState:itemsComplete&&hourlyComplete?"LIVE":"INCOMPLETE",financial:{netSales,grossSales,discounts,finishedOrders:finished.length,itemsSold,averageOrder:finished.length?round(netSales/finished.length):0},summary:{distinctItems:items.length,quantity:itemsSold,lineRevenue:round(items.reduce((sum,item)=>sum+item.revenue,0))},items,hourlyMix,coverage:{ordersFetched:input.orders.length,itemsFetched:input.items.length,truncated:input.truncated,rateLimitRemaining:input.rateLimitRemaining,itemsComplete,hourlyComplete,source:"PROVIDER"}};
 }
 
-async function readParrotSoldItemsReport(date:string,options:{refresh?:boolean;savedOnly?:boolean}={}):Promise<ParrotSoldItemsReport>{
+async function readParrotSoldItemsReport(date:string,options:{refresh?:boolean;savedOnly?:boolean;allowRetainedDay?:boolean}={}):Promise<ParrotSoldItemsReport>{
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Parrot sold-items date must be YYYY-MM-DD.");
   const now=new Date(),today=mexicoDate(now);if(date>today)throw new Error("Parrot sold items cannot be requested for a future service date.");
   const historical=date<today;
-  if(options.savedOnly&&date!==today)throw new Error('Saved current-day Parrot report is unavailable for this calendar date. Current state is unknown.');
+  if(options.savedOnly&&date!==today&&!options.allowRetainedDay)throw new Error('Saved current-day Parrot report is unavailable for this calendar date. Current state is unknown.');
   let archiveWarning:string|undefined;
   if(historical){
     try{
@@ -156,6 +156,15 @@ async function readParrotSoldItemsReport(date:string,options:{refresh?:boolean;s
   }
   const readCached=(value:unknown)=>historical||parrotLiveIdentity(value,date)?cached(value,date):null;
   const scope=historical?`parrot-report-items-${date}`:parrotLiveScope(date),document=await getSharedDocument(scope),existing=readCached(document?.state),cacheEligible=!historical||Boolean(existing&&isClosedParrotSnapshot(date,existing.asOf,now)),ttl=historical?HISTORICAL_TTL_MS:TODAY_TTL_MS;
+  if(historical&&options.savedOnly){
+    // A closed-day screen must never start a provider request, acquire a producer
+    // lease or write a snapshot. Retained intraday evidence stays provisional.
+    const coordinated=(await getSharedDocument(parrotLiveScope(date)))?.state;
+    const candidates=[existing,parrotLiveIdentity(coordinated,date)?cached(coordinated,date):null].filter((row):row is ParrotSoldItemsReport=>Boolean(row&&Number.isFinite(Date.parse(row.asOf))&&Date.parse(row.asOf)<=now.getTime()));
+    const retained=candidates.sort((a,b)=>Date.parse(b.asOf)-Date.parse(a.asOf))[0];
+    if(!retained)throw new Error(`Saved Parrot item detail is unavailable for ${date}.`);
+    return{...retained,freshness:'STALE',sourceState:retained.coverage.truncated||!retained.coverage.itemsComplete?'INCOMPLETE':'PROVISIONAL',coverage:{...retained.coverage,hourlyComplete:retained.coverage.hourlyComplete&&isClosedParrotSnapshot(date,retained.asOf,now)},warning:[archiveWarning,'Retained date-specific values; closed-day archive confirmation is unavailable. Original source time retained.'].filter(Boolean).join(' ')};
+  }
   if(!historical&&(options.savedOnly||!liveSourceRefreshAllowed('PARROT'))){
     const retained=retainedLiveValue(existing,'Parrot sold items');
     return{...retained,sourceState:!retained.coverage.itemsComplete||!retained.coverage.hourlyComplete?'INCOMPLETE':retained.freshness==='STALE'?'LAST CONFIRMED':'LIVE'};
@@ -189,7 +198,7 @@ async function readParrotSoldItemsReport(date:string,options:{refresh?:boolean;s
 }
 
 /** Internal projections share a durable population but never inflate public report views. */
-export async function getParrotSoldItemsReport(date:string,options:{refresh?:boolean;savedOnly?:boolean}={}):Promise<ParrotSoldItemsReport>{
+export async function getParrotSoldItemsReport(date:string,options:{refresh?:boolean;savedOnly?:boolean;allowRetainedDay?:boolean}={}):Promise<ParrotSoldItemsReport>{
  const value=await readParrotSoldItemsReport(date,options);
  const {liveSales:_sales,liveDrinkGame:_drinks,coordinatedVersion:_version,propertyId:_property,...report}=value as ParrotSoldItemsReport&{liveDrinkGame?:unknown;coordinatedVersion?:number;propertyId?:string};
  return report;

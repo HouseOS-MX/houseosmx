@@ -3,12 +3,10 @@
 import {useEffect,useState} from "react";
 import {createPortal} from "react-dom";
 import {usePathname} from "next/navigation";
-import {useHouseRuntime} from "@/components/HouseRuntime";
-import {BarAlcoholProfitPanel} from "@/components/BarAlcoholProfitPanel";
+import {BarDashboardDays} from '@/components/BarDashboardDays';
 
 export function BarAlcoholDashboardBridge(){
  const pathname=usePathname();
- const {state}=useHouseRuntime();
  const [host,setHost]=useState<HTMLElement|null>(null);
  useEffect(()=>{
   if(pathname!=="/operations/bar"){setHost(current=>{current?.remove();return null});return;}
@@ -20,11 +18,11 @@ export function BarAlcoholDashboardBridge(){
    if(!grid||!hero){frame=window.requestAnimationFrame(mount);return;}
    const existing=grid.querySelector<HTMLElement>(":scope > .bar-alcohol-dashboard-host311");
    if(existing){setHost(existing);return;}
-   const node=document.createElement("div");node.className="bar-alcohol-dashboard-host311";node.style.gridColumn="1 / -1";hero.insertAdjacentElement("afterend",node);setHost(node);
+   const node=document.createElement("div");node.className="bar-alcohol-dashboard-host311";node.style.gridColumn="1 / -1";node.style.display='grid';node.style.gap='12px';hero.insertAdjacentElement("afterend",node);setHost(node);
   };
   mount();
   return()=>{disposed=true;if(frame)window.cancelAnimationFrame(frame);setHost(current=>{current?.remove();return null})};
  },[pathname]);
  if(!host||pathname!=="/operations/bar")return null;
- return createPortal(<section className="card"><BarAlcoholProfitPanel date={state.operatingDate} heading={`Operating day ${state.operatingDate} · bar sales + beer / alcohol profit`} showHourly/></section>,host);
+ return createPortal(<BarDashboardDays/>,host);
 }
