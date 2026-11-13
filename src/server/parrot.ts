@@ -163,8 +163,8 @@ export async function getParrotYesterdaySnapshot():Promise<ParrotTodaySnapshot>{
   const date=previousDate(localDate(new Date()));return getParrotDateSnapshot(date,"23:59:59");
 }
 
-export async function getParrotInventorySnapshot(options:{onDemand?:boolean}={}):Promise<ParrotInventorySnapshot>{
-  if(!options.onDemand&&!liveSourceRefreshAllowed('PARROT'))return retainedLiveValue(cachedInventory((await getSharedDocument('parrot-inventory-apapacho'))?.state),'Parrot inventory');
+export async function getParrotInventorySnapshot(options:{onDemand?:boolean;savedOnly?:boolean}={}):Promise<ParrotInventorySnapshot>{
+  if(options.savedOnly||(!options.onDemand&&!liveSourceRefreshAllowed('PARROT')))return retainedLiveValue(cachedInventory((await getSharedDocument('parrot-inventory-apapacho'))?.state),'Parrot inventory');
   const scope="parrot-inventory-apapacho",document=await getSharedDocument(scope),cached=cachedInventory(document?.state);if(cached&&Date.now()-new Date(cached.asOf).getTime()<INVENTORY_CACHE_MS)return cached;
   const lease=await tryAcquireSharedRefreshLease(scope,REFRESH_LEASE_MS);
   if(!lease.acquired){
