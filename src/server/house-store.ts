@@ -19,6 +19,38 @@ import {CALENDAR_OWNER_AUDIT,CalendarOwnerError,calendarOwnerView,prepareCalenda
 
 export type StoredUser=sqlite.StoredUser;
 export type SharedDocument=sqlite.SharedDocument;
+/** System producer only. The managed contract preserves canonical records under
+ * the same House CAS/guards and returns a durable bounded operation receipt.
+ * A timed-out write is never replayed: one read-only receipt lookup may establish
+ * its committed outcome; otherwise the original unavailable result propagates. */
+export async function saveFrontDeskHouseChanges(before:SharedDocument,next:unknown,requestId:string){
+ const {frontDeskHouseDelta,validFrontDeskReceipt,FRONT_DESK_PROPERTY,FRONT_DESK_WRITER}=await import('@/domain/front-desk-house-write');
+ if(before.scope!=='house'||!Number.isSafeInteger(before.revision)||before.revision<1||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(requestId))throw Error('Invalid Front Desk operation identity.');
+ (await import('./room-move-proof-protection')).assertRoomMoveProofPreserved(before.state,next);
+ const state=preserveHumanAttribution(before.state,next),delta=frontDeskHouseDelta(before.state,state);
+ if(!remoteConfig()){
+  // Keep the existing synchronous SQLite CAS for non-hosted development. It has
+  // no remote lost-response boundary; do not fabricate a managed receipt.
+  const saved=await saveSharedDocument('house',state,before.revision,FRONT_DESK_WRITER);
+  return saved.ok?{ok:true as const,receipt:null}:{ok:false as const};
+ }
+ const body=JSON.stringify({p_property:FRONT_DESK_PROPERTY,p_actor:FRONT_DESK_WRITER,p_request:requestId,p_revision:before.revision,p_delta:delta});
+ class UnconfirmedReceipt extends Error{}
+ try{
+  const result=await remoteRequest<unknown>('rpc/houseos_commit_front_desk_house_delta',{method:'POST',body},{scopeClass:'HOUSE',expectedRevision:before.revision});
+  if(validFrontDeskReceipt(result,requestId,before.revision))return{ok:true as const,receipt:result};
+  const conflict=result as {ok?:unknown;conflict?:unknown;currentRevision?:unknown}|null;
+  if(conflict?.ok===false&&conflict.conflict===true&&typeof conflict.currentRevision==='number'&&Number.isSafeInteger(conflict.currentRevision)&&conflict.currentRevision!==before.revision)return{ok:false as const};
+  throw new UnconfirmedReceipt('Front Desk save outcome is unconfirmed.');
+ }catch(error){
+  if(!isProviderUnavailableError(error)&&!(error instanceof UnconfirmedReceipt))throw error;
+  try{
+   const receipt=await remoteRequest<unknown>('rpc/houseos_read_front_desk_house_receipt',{method:'POST',body});
+   if(validFrontDeskReceipt(receipt,requestId,before.revision))return{ok:true as const,receipt};
+  }catch{/* No receipt means unknown, never permission to replay the write. */}
+  throw error;
+ }
+}
 /** Accounting and its owning Bar purchase commit together; never a browser-selected write scope. */
 export async function commitAccountingDocuments(propertyId:string,writes:import('./accounting-transaction').AccountingWrite[],audit:OperationalEvent){
  if(!(await import('./accounting-transaction')).validAccountingTransaction(propertyId,writes,audit))throw Error('Invalid Accounting transaction scope.');
