@@ -17,7 +17,8 @@ vi.mock("@/server/parrot-history-read",()=>({getArchivedParrotDays:async()=>{sta
 
 import {ensureCompletedBedFinancialFacts} from "@/server/financial-history";
 import {readCanonicalDataMany} from "@/server/canonical-data";
-import {getOverviewFinancialPulse} from "@/server/overview-financial-pulse";
+import {getOverviewFinancialPulse,refreshOverviewBedFinancialFacts} from "@/server/overview-financial-pulse";
+import {withLiveSourceRefresh} from '@/server/live-source-policy';
 
 const propertyId="8335835769864192",scope=(domain:string)=>`canonical:${propertyId}:${domain}`;
 const period=(roomRevenue:number|null)=>({roomRevenue,totalRevenue:roomRevenue,itemsAndServicesRevenue:0,adjustments:0,occupancyPct:80,adr:250,revpar:200});
@@ -27,7 +28,8 @@ function retain(domain:string,data:unknown,syncedAt="2026-10-08T17:00:00Z",revis
 const retainDay=(date:string,value=100)=>retain(`financial-daily-${date}`,fact(date,value));
 const dailyWrites=()=>state.writes.filter(value=>value.includes(":financial-daily-"));
 async function ensure(dates:string[]){const retained=await readCanonicalDataMany<unknown>(dates.map(date=>`financial-daily-${date}`),propertyId);return ensureCompletedBedFinancialFacts(dates,retained)}
-const overview=()=>getOverviewFinancialPulse({} as any,{section:"bed"});
+// Recovery belongs to the existing producer; the subsequent screen only reads.
+const overview=async()=>{if(state.canRead)await withLiveSourceRefresh(propertyId,'CLOUDBEDS',()=>refreshOverviewBedFinancialFacts());return getOverviewFinancialPulse({} as any,{section:"bed"});};
 
 beforeEach(()=>{
   vi.useFakeTimers();vi.setSystemTime(new Date("2026-10-08T18:00:00Z"));state.documents.clear();state.writes=[];state.archiveReads=0;state.canRead=true;state.writeFailure=false;
@@ -109,6 +111,14 @@ describe("completed Bed canonical daily lifecycle",()=>{
     state.documents.delete(scope("financial-daily-2026-10-06"));retain("reporting-2026-10-06",report("2026-10-06"));
     const result=await getOverviewFinancialPulse({} as any,{section:"bed",retainedOnly:true});
     expect(result.weeklyRevenuePerformance.bed.state).toBe("NOT_ESTABLISHED");expect(state.provider).not.toHaveBeenCalled();expect(state.writes).toEqual([]);
+  });
+  it("ordinary Overview open, reopen and retry leave missing comparisons unknown without recovery writes",async()=>{
+    state.documents.delete(scope("financial-daily-2026-10-06"));retain("reporting-2026-10-06",report("2026-10-06"));
+    for(let i=0;i<3;i++){const result=await getOverviewFinancialPulse({} as any,{section:'bed'});expect(result.weeklyRevenuePerformance.bed.state).toBe('NOT_ESTABLISHED');}
+    expect(state.provider).not.toHaveBeenCalled();expect(state.writes).toEqual([]);
+  });
+  it("completed comparison recovery requires producer ownership before any work",async()=>{
+    await expect(refreshOverviewBedFinancialFacts()).rejects.toThrow('refresh ownership');expect(state.provider).not.toHaveBeenCalled();expect(state.writes).toEqual([]);
   });
   it("keeps the Bar weekly result and MX$17,000 target identical during Bed recovery",async()=>{
     const before=await getOverviewFinancialPulse({} as any);state.documents.delete(scope("financial-daily-2026-10-06"));retain("reporting-2026-10-06",report("2026-10-06"));

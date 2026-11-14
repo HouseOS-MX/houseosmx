@@ -1,0 +1,13 @@
+import {beforeEach,expect,it,vi} from 'vitest';
+const f=vi.hoisted(()=>({signedIn:true,allowed:true,saved:vi.fn(),raw:vi.fn(),sync:vi.fn()}));
+vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic-session'})})}));
+vi.mock('@/server/house-store',()=>({sessionUser:async()=>f.signedIn?{id:'synthetic'}:null}));
+vi.mock('@/server/access-control',()=>({userHasPermissionResolved:async()=>f.allowed,permissionDenied:()=>Response.json({ok:false},{status:403})}));
+vi.mock('@/server/cloudbeds-management',()=>({getCanonicalCloudbedsManagement:f.saved,getCloudbedsManagementView:f.raw}));
+vi.mock('@/server/future-occupancy-three-s',()=>({syncFutureOccupancyThreeSIfActivated:f.sync}));
+import {GET} from '@/app/api/integrations/cloudbeds/management/route';
+const confirmedAt='2026-11-14T16:00:00Z';
+beforeEach(()=>{f.signedIn=true;f.allowed=true;f.saved.mockReset().mockResolvedValue({data:{ok:true,today:{date:'2026-11-14'},yesterday:{date:'2026-11-13'}},sync:{syncedAt:confirmedAt,freshness:'LIVE'}});f.raw.mockReset();f.sync.mockReset();});
+it('reopens and retries through the saved management contract without provider work or Three-S writes',async()=>{for(let i=0;i<3;i++){const response=await GET();expect(response.status).toBe(200);expect(await response.json()).toMatchObject({sync:{syncedAt:confirmedAt}});}expect(f.saved.mock.calls).toEqual([[false],[false],[false]]);expect(f.raw).not.toHaveBeenCalled();expect(f.sync).not.toHaveBeenCalled();});
+it.each([401,403])('denies %i before saved-source access',async status=>{f.signedIn=status!==401;f.allowed=false;expect((await GET()).status).toBe(status);expect(f.saved).not.toHaveBeenCalled();});
+it('keeps a saved-source failure explicit without a raw-provider recovery',async()=>{f.saved.mockRejectedValue(Error('Saved management unavailable'));expect((await GET()).status).toBe(502);expect(f.raw).not.toHaveBeenCalled();expect(f.sync).not.toHaveBeenCalled();});

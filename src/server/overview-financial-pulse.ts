@@ -17,6 +17,7 @@ import {combineWeeklyRevenueStates,evaluateBedRevenueYoYPace,evaluateDiscountRev
 import {operatingWeek} from "@/domain/operating-week";
 import type {DailyFinancialFact} from "@/domain/financial";
 import {ensureCompletedBedFinancialFacts} from "@/server/financial-history";
+import {liveSourceRefreshAllowed} from './live-source-policy';
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const PROPERTY_NAME="Apapacho Hostal";
@@ -69,22 +70,34 @@ async function retainedBedReport(date:string):Promise<CanonicalResult<CloudbedsR
  return candidates.sort((a,b)=>Date.parse(b.sync.syncedAt)-Date.parse(a.sync.syncedAt))[0]??null;
 }
 
-async function bedSection(retainedOnly=false){
-  const now=local(),currentWeek=operatingWeek(now.date),weekStart=currentWeek.monday,monthStart=`${now.date.slice(0,8)}01`,stored=retainedOnly?await retainedBedReport(now.date):await getCanonicalCloudbedsReporting(now.date);
-  if(!stored)throw new Error("No confirmed DFR value for this date.");
-  const report=stored.data;
-  const todayValue=report.today.roomRevenue,todayState=retainedOnly||stored.sync.freshness==="STALE"?"STALE":stateFromCloudbeds(report.status,todayValue);
-  const completedEnd=shiftDate(now.date,-1),priorMonthStart=previousYearDate(monthStart),priorCompletedEnd=previousYearDate(completedEnd);
+function bedComparisonScope(date:string){
+  const currentWeek=operatingWeek(date),weekStart=currentWeek.monday,monthStart=`${date.slice(0,8)}01`,completedEnd=shiftDate(date,-1),priorMonthStart=previousYearDate(monthStart),priorCompletedEnd=previousYearDate(completedEnd);
   const weeklyCurrentDates=completedEnd>=weekStart?boundedFinancialDates(weekStart,completedEnd,7):[],priorWeekStart=isoWeekMonday(currentWeek.weekYear-1,currentWeek.weekNumber),weeklyComparisonDates=priorWeekStart?weeklyCurrentDates.map((_,index)=>shiftDate(priorWeekStart,index)):[];
   const retainedDates=[...new Set([
-    ...boundedFinancialDates(weekStart,now.date,7),...boundedFinancialDates(monthStart,now.date),
+    ...boundedFinancialDates(weekStart,date,7),...boundedFinancialDates(monthStart,date),
     ...(completedEnd>=monthStart?boundedFinancialDates(monthStart,completedEnd):[]),
     ...(priorCompletedEnd>=priorMonthStart?boundedFinancialDates(priorMonthStart,priorCompletedEnd):[]),
     ...weeklyCurrentDates,...weeklyComparisonDates,
   ])];
+  return {currentWeek,weekStart,monthStart,completedEnd,priorMonthStart,priorCompletedEnd,weeklyCurrentDates,weeklyComparisonDates,retainedDates};
+}
+
+/** Uses the original bounded recovery mechanism only under the shared producer. */
+export async function refreshOverviewBedFinancialFacts(){
+  if(!liveSourceRefreshAllowed('CLOUDBEDS',PROPERTY_ID))throw new Error('Shared Cloudbeds refresh ownership is required.');
+  const date=local().date,{retainedDates,weeklyCurrentDates,weeklyComparisonDates}=bedComparisonScope(date),dates=[...new Set([...weeklyCurrentDates,...weeklyComparisonDates,...retainedDates.filter(day=>day<date)])];
+  const retained=await readCanonicalDataMany<unknown>(dates.map(day=>`financial-daily-${day}`),PROPERTY_ID) as RetainedFinancialMap;
+  await ensureCompletedBedFinancialFacts(dates,retained);
+  return {required:dates.length,confirmed:dates.filter(day=>{const fact=retainedDaily(retained,day)?.data;return fact?.date===day&&fact.property.id===PROPERTY_ID&&fact.sources.cloudbeds.status==='LIVE'&&typeof fact.revenue.roomRevenue==='number'&&Number.isFinite(fact.revenue.roomRevenue)}).length};
+}
+
+async function bedSection(retainedOnly=false){
+  const now=local(),{currentWeek,weekStart,monthStart,completedEnd,priorMonthStart,priorCompletedEnd,weeklyCurrentDates,weeklyComparisonDates,retainedDates}=bedComparisonScope(now.date),stored=retainedOnly?await retainedBedReport(now.date):await getCanonicalCloudbedsReporting(now.date);
+  if(!stored)throw new Error("No confirmed DFR value for this date.");
+  const report=stored.data;
+  const todayValue=report.today.roomRevenue,todayState=retainedOnly||stored.sync.freshness==="STALE"?"STALE":stateFromCloudbeds(report.status,todayValue);
   const priorReportDomain=`reporting-${monthEnd(previousYearDate(now.date))}`;
   const retained=await readCanonicalDataMany<unknown>([...retainedDates.map(date=>`financial-daily-${date}`),priorReportDomain],PROPERTY_ID) as RetainedFinancialMap;
-  if(!retainedOnly)await ensureCompletedBedFinancialFacts([...new Set([...weeklyCurrentDates,...weeklyComparisonDates,...retainedDates.filter(date=>date<now.date)])],retained);
   const weekSeries=retainedRoomSeries(retained,weekStart,now.date,todayValue,todayState),monthSeries=retainedRoomSeries(retained,monthStart,now.date,todayValue,todayState);
   const currentComparable=completedEnd>=monthStart?retainedCompletedRoomSeries(retained,monthStart,completedEnd):[],previousComparable=priorCompletedEnd>=priorMonthStart?retainedCompletedRoomSeries(retained,priorMonthStart,priorCompletedEnd):[];
   const priorFullMonth=priorYearCompletedMonthReference(retained,now.date),weeklyCurrent=weeklyCurrentDates.length?retainedCompletedRoomSeries(retained,weeklyCurrentDates[0],weeklyCurrentDates.at(-1)!):[],weeklyComparison=weeklyComparisonDates.length?retainedCompletedRoomSeries(retained,weeklyComparisonDates[0],weeklyComparisonDates.at(-1)!):[];
