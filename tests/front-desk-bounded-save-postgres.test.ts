@@ -1,8 +1,10 @@
 import {beforeAll,beforeEach,afterAll,it,expect} from 'vitest';
 import type {PGlite} from '@electric-sql/pglite';
 import {randomUUID} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {PGlite as IsolatedDatabase} from '@electric-sql/pglite';
 import {frontDeskHouseDelta,applyFrontDeskHouseDelta,validFrontDeskReceipt} from '@/domain/front-desk-house-write';
-import {database,house,seed,snapshot,commit,receipt,caseRow,auditRow,property,actor} from './helpers/front-desk-bounded-save-fixture';
+import {database,house,seed,snapshot,commit,receipt,caseRow,auditRow,property,actor,schemaSQL} from './helpers/front-desk-bounded-save-fixture';
 import {closeRoutineLateCheckout} from '@/domain/late-checkout-workflow';
 let db:PGlite;
 beforeAll(async()=>{db=await database()},30000);afterAll(()=>db?.close());
@@ -99,4 +101,11 @@ it.each(['financial','human','outcome','audit','duplicate','history'])('denies %
 it('keeps installed history guards active and unchanged',async()=>{
  const functions=(await db.query<any>("select proname,md5(pg_get_functiondef(oid)) hash from pg_proc where proname in ('houseos_guard_case_commissioning_history','houseos_commit_shared_documents','houseos_journal_shared_revision') order by proname")).rows;
  expect(functions).toEqual([{proname:'houseos_commit_shared_documents',hash:'7d3fd667037ea6cfd5cfdf274834d09b'},{proname:'houseos_guard_case_commissioning_history',hash:'9ce8b34e2fc3d22ca5e1620dd83fef32'},{proname:'houseos_journal_shared_revision',hash:'0bedc08c4966b663db6097f3417004dc'}]);
+});
+it('refuses installation into a database without the active history guard/journal',async()=>{
+ const isolated=new IsolatedDatabase();try{
+  await isolated.exec(schemaSQL);await isolated.exec(readFileSync('tests/fixtures/front-desk-bounded-save/installed-contract.sql','utf8'));
+  await expect(isolated.exec(readFileSync('database/proposals/front_desk_bounded_save.sql','utf8'))).rejects.toThrow(/Active canonical history guard/);
+  await isolated.exec('rollback');expect((await isolated.query<any>("select to_regprocedure('public.houseos_commit_front_desk_house_delta(text,text,uuid,bigint,jsonb)') value")).rows[0].value).toBeNull();
+ }finally{await isolated.close()}
 });

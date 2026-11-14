@@ -90,6 +90,13 @@ late-checkout closure/follow-up timestamps; closing tasks; denied unrelated fiel
 actor/property substitution and public/table access; no-show human outcomes;
 CAS conflicts; actual independent native backends; duplicate delivery; lost
 response/readback; receipt mismatch; and rollback when receipt insertion fails.
+Installation also refuses a missing/inactive canonical history guard or journal.
+Final validation: 109 focused/protected checks including the two opt-in native
+PostgreSQL checks; application/new-test types and optimized build passed. Full
+repository types retain exactly the same 45 diagnostic lines as released #414.
+No local full-suite or new hosted CI run was repeated; inherited non-green CI is
+not waived or described as green. Integration/exact-head CI belongs to the later
+coordinated release gate, after any newly released independent lane work.
 The first native harness attempt hit a Windows inherited-pipe hang; only that
 disposable cluster was stopped. The corrected harness passed and stops its own
 cluster normally. No Production process was involved.

@@ -6,6 +6,9 @@ do $$begin
  or md5(pg_get_functiondef('public.houseos_guard_case_commissioning_history()'::regprocedure))<>'9ce8b34e2fc3d22ca5e1620dd83fef32'
  or md5(pg_get_functiondef('public.houseos_journal_shared_revision()'::regprocedure))<>'0bedc08c4966b663db6097f3417004dc' then
   raise exception 'Reviewed House transaction/history contract differs';end if;
+ if (select count(*) from pg_trigger where tgrelid='public.houseos_shared_documents'::regclass and not tgisinternal and tgenabled in ('O','A')
+  and (tgname,tgfoid) in (('houseos_case_commissioning_history_guard','public.houseos_guard_case_commissioning_history()'::regprocedure),('houseos_shared_revision_journal','public.houseos_journal_shared_revision()'::regprocedure)))<>2 then
+  raise exception 'Active canonical history guard and revision journal are required';end if;
  if to_regprocedure('public.houseos_commit_front_desk_house_delta(text,text,uuid,bigint,jsonb)') is not null
  or to_regprocedure('public.houseos_read_front_desk_house_receipt(text,text,uuid,bigint,jsonb)') is not null then
   raise exception 'Front Desk contract already exists; inspect before retrying';end if;
