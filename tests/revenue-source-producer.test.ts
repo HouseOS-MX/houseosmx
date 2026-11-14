@@ -33,7 +33,7 @@ it('publishes one governed source snapshot and preserves the independent daily d
 
 it('retains the prior confirmation after provider failure and does not repeat collection on canonical retry',async()=>{
  await finish(run());const original=structuredClone(f.docs.get(scope));vi.setSystemTime(new Date('2026-11-14T12:06:00Z'));
- f.fetch.mockClear().mockRejectedValue(new Error('Synthetic private demand unavailable'));f.management.mockResolvedValue({data:{asOf:new Date().toISOString(),today:{date}},sync:{freshness:'LIVE'}});f.collector.mockResolvedValue({asOf:new Date().toISOString(),date,propertyId:property,status:'LIVE',inventory:[],definitionKey:'same'});
+ f.fetch.mockClear().mockRejectedValue(new Error('Synthetic private demand unavailable'));f.management.mockResolvedValue({data:{asOf:new Date().toISOString(),today:{date}},sync:{freshness:'LIVE'}});f.collector.mockRejectedValue(new Error('Synthetic required forward source unavailable'));
  const result=await finish(run());expect(result.sync.freshness).toBe('STALE');expect(result.sync.syncedAt).toBe(now);expect(f.docs.get(scope)).toEqual(original);expect(f.fetch).toHaveBeenCalledTimes(1);
  expect(await getSavedRevenueInputs()).toMatchObject({asOf:now,freshness:'LAST_CONFIRMED'});
 });
@@ -51,4 +51,10 @@ it('reuses all established completed reports without repeating immutable histori
 
 it('does not duplicate observed-date history when a later normal cycle updates the same day',async()=>{
  await finish(run());await finish(run());expect(f.docs.get(historyScope).state.snapshots.filter((row:any)=>row.observedDate===date)).toHaveLength(1);expect(f.docs.get(historyScope).state.snapshots[0].observedDate).toBe('2026-11-13');
+});
+
+it('preserves usable saved financial inputs when optional private-room demand fails',async()=>{
+ f.fetch.mockRejectedValue(new Error('Synthetic private demand unavailable'));
+ await finish(run());const value=await getSavedRevenueInputs();
+ expect(value.privateRooms).toBeNull();expect(value.coverage.privateRooms).toBe('UNAVAILABLE');expect(value.sourceConfirmations.privateRooms).toBeNull();expect(value.management).toMatchObject({today:{date}});expect(value.asOf).toBe(now);
 });

@@ -174,7 +174,8 @@
       "fix/d-core-loading-critical-path-01": false,
       "fix/d-overview-external-category-read-01": false,
       "fix/d-financial-health-read-demand-01": false,
-      "perf/a-revenue-saved-read-speed": false
+      "perf/a-revenue-saved-read-speed": false,
+      "fix/a-revenue-producer-isolation": false
     }
   },
   "crons": [

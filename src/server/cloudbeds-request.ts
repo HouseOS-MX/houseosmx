@@ -11,8 +11,11 @@ export const cloudbedsMalformedResponse=(message="Cloudbeds returned a malformed
 type Attempt={attempt:number;httpStatus:number|null;durationMs:number;category?:'RATE_LIMITED'|'TIMEOUT'|'NETWORK'|'AUTHENTICATION'|'UPSTREAM_UNAVAILABLE'|'CANCELLED'|'DEADLINE_EXCEEDED'};
 type Observer={onAttempt?:(attempt:Attempt)=>void;onCoalesced?:()=>void;retryUpstream?:boolean};
 type BudgetOptions={maxAttempts?:number;runtimeMs?:number;gapMs?:number;cooldownUntil?:string;rememberCooldown?:(until:string)=>Promise<void>};
-type Budget={attempts:number;maxAttempts:number;deadline:number;gapMs:number;nextStart:number;cooldown:number;tail:Promise<unknown>;pending:Map<string,{promise:Promise<Response>;observers:Set<Observer>}>;groups:Set<string>;blocked:'AUTHENTICATION'|'COORDINATION_FAILED'|null;stop:AbortController;closed:boolean;rememberCooldown?:BudgetOptions['rememberCooldown']};
+type Budget={attempts:number;maxAttempts:number;deadline:number;gapMs:number;nextStart:number;cooldown:number;tail:Promise<unknown>;pending:Map<string,{promise:Promise<Response>;observers:Set<Observer>}>;groups:Set<string>;optionalDenials:Set<string>;blocked:'AUTHENTICATION'|'COORDINATION_FAILED'|null;stop:AbortController;closed:boolean;rememberCooldown?:BudgetOptions['rememberCooldown']};
 const budgets=new AsyncLocalStorage<Budget>();
+const optionalReads=new AsyncLocalStorage<boolean>();
+/** Supporting reports retain the same queue/deadline but cannot revoke PMS authority. */
+export const withOptionalCloudbedsReads=<T>(run:()=>Promise<T>)=>optionalReads.run(true,run);
 /** Opaque lifetime for sharing a bulk read within the existing producer budget. */
 export const cloudbedsCollectionScope=():object|undefined=>budgets.getStore();
 export const cloudbedsBudgetActive=()=>Boolean(budgets.getStore());
@@ -27,13 +30,13 @@ export function cloudbedsEnrichmentAllowed(priority:'CURRENT'|'SECONDARY'|'BIRTH
  const reserve=priority==='SECONDARY'?60_000:priority==='BIRTHDAY_HORIZON'?30_000:15_000;
  return b.attempts+b.pending.size<b.maxAttempts&&Math.max(Date.now(),b.nextStart,b.cooldown)+12_000*(b.pending.size+1)+reserve<b.deadline;
 }
-export function rejectCloudbedsBudgetAuthentication(){const b=budgets.getStore();if(b)b.blocked='AUTHENTICATION';}
+export function rejectCloudbedsBudgetAuthentication(){const b=budgets.getStore();if(b&&!optionalReads.getStore())b.blocked='AUTHENTICATION';}
 /** The existing durable producer lease owns this one budget across every phase.
  * One queue (not one pool per helper); no database read on the request path. */
 export function withCloudbedsRequestBudget<T>(run:()=>Promise<T>,options:BudgetOptions={}){
  if(budgets.getStore())return run();
  const until=Date.parse(options.cooldownUntil??'');
- const b:Budget={attempts:0,maxAttempts:Math.min(600,Math.max(1,options.maxAttempts??600)),deadline:Date.now()+Math.min(210_000,Math.max(1,options.runtimeMs??210_000)),gapMs:Math.max(250,options.gapMs??250),nextStart:0,cooldown:Number.isFinite(until)?until:0,tail:Promise.resolve(),pending:new Map(),groups:new Set(),blocked:null,stop:new AbortController(),closed:false,rememberCooldown:options.rememberCooldown};
+ const b:Budget={attempts:0,maxAttempts:Math.min(600,Math.max(1,options.maxAttempts??600)),deadline:Date.now()+Math.min(210_000,Math.max(1,options.runtimeMs??210_000)),gapMs:Math.max(250,options.gapMs??250),nextStart:0,cooldown:Number.isFinite(until)?until:0,tail:Promise.resolve(),pending:new Map(),groups:new Set(),optionalDenials:new Set(),blocked:null,stop:new AbortController(),closed:false,rememberCooldown:options.rememberCooldown};
  return budgets.run(b,async()=>{const timer=setTimeout(()=>b.stop.abort(),Math.max(0,b.deadline-Date.now()));try{return await run();}finally{b.closed=true;b.stop.abort();clearTimeout(timer);await b.tail.catch(()=>{});for(const group of b.groups)if(activeCredentialBudgets.get(group)===b)activeCredentialBudgets.delete(group);}});
 }
 function deferred(reason:'BUDGET_EXHAUSTED'|'DEADLINE_EXCEEDED'|'CANCELLED'|'COORDINATION_FAILED'){
@@ -47,12 +50,13 @@ async function budgetFetch(b:Budget,url:URL,init:RequestInit,observer:Observer):
  if(init.signal?.aborted)throw deferred('CANCELLED');
  // Each coalesced consumer keeps its own supporting-attempt diagnostic context.
  observer={...observer,...(observer.onAttempt?{onAttempt:AsyncResource.bind(observer.onAttempt)}:{})};
- const headers=new Headers(init.headers),group=credentialGroup(url,headers);
+ const headers=new Headers(init.headers),group=credentialGroup(url,headers),optional=optionalReads.getStore()===true,authority=group+':'+url.pathname;
  const canonical=new URL(url);canonical.searchParams.sort();const property=canonical.searchParams.get('propertyID')??canonical.searchParams.get('propertyIDs')??headers.get('x-property-id')??'';const body=typeof init.body==='string'?createHash('sha256').update(init.body).digest('hex'):'';const key=group+':'+property+':'+(init.method??'GET')+':'+canonical.href+':'+body;
  const existing=b.pending.get(key);if(existing){existing.observers.add(observer);observer.onCoalesced?.();return(await existing.promise).clone();}
  const observers=new Set([observer]),notify=(attempt:Attempt)=>{for(const listener of observers)try{listener.onAttempt?.(attempt)}catch{/* Diagnostics never change provider outcomes. */}};
  const work=b.tail.catch(()=>{}).then(async()=>{
   for(let attempt=1;attempt<=3;attempt++){
+   if(optional&&b.optionalDenials.has(authority))throw Object.assign(new CloudbedsSourceError('CLOUDBEDS_AUTHENTICATION_FAILED','AUTHENTICATION','Cloudbeds report authority was rejected.'),{httpStatus:null,attemptCount:0,deferred:true});
    if(b.blocked==='AUTHENTICATION')throw Object.assign(new CloudbedsSourceError('CLOUDBEDS_AUTHENTICATION_FAILED','AUTHENTICATION','Cloudbeds credentials were rejected.'),{httpStatus:null,attemptCount:0,deferred:true});
    if(b.blocked==='COORDINATION_FAILED')throw deferred('COORDINATION_FAILED');
    if(b.closed)throw deferred('CANCELLED');
@@ -75,7 +79,7 @@ async function budgetFetch(b:Budget,url:URL,init:RequestInit,observer:Observer):
    finally{clearTimeout(timer);init.signal?.removeEventListener('abort',abort);b.stop.signal.removeEventListener('abort',abort);}
    const status=response.status,category=status===429?'RATE_LIMITED':status===401||status===403?'AUTHENTICATION':status>=500?'UPSTREAM_UNAVAILABLE':undefined;
    notify({attempt,httpStatus:status,durationMs:Math.round(performance.now()-started),...(category?{category}:{})});
-   if(status===401||status===403){b.blocked='AUTHENTICATION';throw Object.assign(new CloudbedsSourceError('CLOUDBEDS_AUTHENTICATION_FAILED','AUTHENTICATION','Cloudbeds credentials were rejected.'),{httpStatus:status,attemptCount:attempt,diagnosticReported:true});}
+   if(status===401||status===403){if(optional)b.optionalDenials.add(authority);else b.blocked='AUTHENTICATION';throw Object.assign(new CloudbedsSourceError('CLOUDBEDS_AUTHENTICATION_FAILED','AUTHENTICATION','Cloudbeds credentials were rejected.'),{httpStatus:status,attemptCount:attempt,diagnosticReported:true});}
    if(status>=500&&observer.retryUpstream&&attempt<3){b.nextStart=Math.max(b.nextStart,Date.now()+250*2**(attempt-1));continue;}
    if(status!==429)return response;
    // Never retry before Retry-After. Positive jitter also spaces concurrent jobs.
