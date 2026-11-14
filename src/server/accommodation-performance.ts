@@ -16,6 +16,8 @@ const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",
 const shift=(date:string,days:number)=>new Date(Date.parse(`${date}T00:00:00Z`)+days*86400000).toISOString().slice(0,10);
 const stateFor=(start:string,end:string):AccommodationPerformance["serviceState"]=>start>today()?"BOOKED":end<today()?"CLOSED":start===end?"OPEN":"MIXED";
 const domain=(start:string,end:string)=>`accommodation-report-v2-${start}-${end}`;
+const closedAt=(day:string)=>Date.parse(`${day}T00:00:00-06:00`)+86_400_000;
+const postCloseEvidence=(day:string,sourceAt:string,confirmedAt:string)=>Number.isFinite(sourceAge(sourceAt))&&Number.isFinite(sourceAge(confirmedAt))&&Date.parse(sourceAt)>=closedAt(day)&&Date.parse(confirmedAt)>=closedAt(day);
 
 /** Exact names are report CDF values verified in Mario's authenticated Cloudbeds UI. */
 export function accommodationReportQuery(startDate:string,endDate:string,category:AccommodationCategory,types:readonly string[]=cloudbedsAccommodationTypeGroups[category]){
@@ -76,9 +78,9 @@ export async function getOverviewAccommodationPerformance(){
   const scope={propertyId:PROPERTY_ID,startDate:day,endDate:day,currency:CURRENCY},state=stateFor(day,day),read=saved.get(domain(day,day)),model=read?.data;
   if(!read||!model||model.schemaVersion!==2||model.reportId!==110||model.propertyId!==PROPERTY_ID||model.currency!==CURRENCY||model.startDate!==day||model.endDate!==day||!model.asOf||!Number.isFinite(sourceAge(model.asOf))||!Number.isFinite(sourceAge(read.sync.syncedAt)))return unavailableAccommodation(scope,state,"Saved category evidence is unavailable; the shared refresh must confirm it.");
   // A confirmed complete closed report is retained history, not a live refresh.
-  const completed=state==='CLOSED'&&model.serviceState==='CLOSED'&&model.completeness==='COMPLETE'&&model.freshness==='CURRENT';
-  if(!completed&&(sourceAge(model.asOf)>SOURCE_FRESH_MS||sourceAge(read.sync.syncedAt)>SOURCE_FRESH_MS))return unavailableAccommodation(scope,state,"Saved category evidence expired; the shared refresh must confirm it.");
-  return {...model,freshness:model.freshness==='UNAVAILABLE'?'UNAVAILABLE' as const:!completed&&(model.serviceState!==state||sourceAge(read.sync.syncedAt)>LIVE_REFRESH_MS)?'LAST_CONFIRMED' as const:model.freshness};
+  const completed=state==='CLOSED'&&model.serviceState==='CLOSED'&&model.completeness==='COMPLETE'&&model.freshness==='CURRENT'&&postCloseEvidence(day,model.asOf,read.sync.syncedAt);
+  if(!completed&&sourceAge(read.sync.syncedAt)>SOURCE_FRESH_MS)return unavailableAccommodation(scope,state,"Saved category evidence expired; the shared refresh must confirm it.");
+  return {...model,freshness:model.freshness==='UNAVAILABLE'?'UNAVAILABLE' as const:!completed&&(state==='CLOSED'||model.serviceState!==state||sourceAge(model.asOf)>SOURCE_FRESH_MS||sourceAge(read.sync.syncedAt)>LIVE_REFRESH_MS)?'LAST_CONFIRMED' as const:model.freshness};
  };
  return {ok:true as const,today:project(date),yesterday:project(dates[1])};
 }
@@ -87,7 +89,7 @@ export async function getOverviewAccommodationPerformance(){
 export async function refreshOverviewAccommodationPerformance(){
  if(!liveSourceRefreshAllowed('CLOUDBEDS',PROPERTY_ID))throw new Error('Shared Cloudbeds refresh ownership is required.');
  const date=today(),previous=shift(date,-1),retained=await readCanonicalData<AccommodationPerformance>(domain(previous,previous),PROPERTY_ID),closed=retained?.data;
- const established=closed?.schemaVersion===2&&closed.reportId===110&&closed.propertyId===PROPERTY_ID&&closed.currency===CURRENCY&&closed.startDate===previous&&closed.endDate===previous&&closed.serviceState==='CLOSED'&&closed.completeness==='COMPLETE'&&closed.freshness==='CURRENT'&&closed.asOf&&Number.isFinite(sourceAge(closed.asOf));
+ const established=closed?.schemaVersion===2&&closed.reportId===110&&closed.propertyId===PROPERTY_ID&&closed.currency===CURRENCY&&closed.startDate===previous&&closed.endDate===previous&&closed.serviceState==='CLOSED'&&closed.completeness==='COMPLETE'&&closed.freshness==='CURRENT'&&closed.asOf&&retained&&postCloseEvidence(previous,closed.asOf,retained.sync.syncedAt);
  const [current,yesterday]=await Promise.all([getAccommodationPerformance(date),established?Promise.resolve(closed):getAccommodationPerformance(previous)]);
  return {ok:true as const,today:current,yesterday};
 }
