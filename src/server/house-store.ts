@@ -211,9 +211,19 @@ export async function getSharedDocumentMetadata(scope:string):Promise<SharedDocu
  return row?{scope:row.scope,revision:Number(row.revision),updatedAt:row.updated_at,updatedBy:row.updated_by}:null;
 }
 /** Read-only field projection. Partial documents must never enter a save or rollover path. */
-export async function readSharedDocumentFields(scope:string,fields:readonly string[]):Promise<SharedDocument|null>{
+export async function readSharedDocumentFields(scope:string,fields:readonly string[],options?:{overviewProjection?:boolean}):Promise<SharedDocument|null>{
  if(!fields.length||fields.some(field=>!/^\w+(?:\.\w+)*$/.test(field)))throw new Error('Invalid document projection.');
+ if(options?.overviewProjection&&(!['house','tools'].includes(scope)||fields.some(field=>field.includes('.'))))throw new Error('Invalid Overview document scope.');
  if(!remoteConfig())return sqlite.readSharedDocumentFields(scope,fields);
+ if(options?.overviewProjection){
+  // The private fixed projection detoasts each canonical JSON document once.
+  // No completed-result cache or read/rollover/write barrier is introduced.
+  const document=await remoteRequest<SharedDocument|null>(`rpc/houseos_get_overview_document?p_scope=${encodeURIComponent(scope)}`);
+  if(!document)return null;
+  const state=document.state&&typeof document.state==='object'&&!Array.isArray(document.state)?document.state as Record<string,unknown>:null;
+  if(document.scope!==scope||!state||fields.some(field=>!Object.prototype.hasOwnProperty.call(state,field)))throw new Error('Overview document projection unavailable.');
+  return{scope,revision:Number(document.revision),updatedAt:String(document.updatedAt),updatedBy:String(document.updatedBy),state:Object.fromEntries(fields.map(field=>[field,state[field]??null]))};
+ }
  const select=['scope','revision','updated_at','updated_by',...fields.map((field,index)=>`field${index}:state_json->${field.split('.').join('->')}`)].join(',');
  const row=(await remoteRequest<Array<Record<string,unknown>>>(`houseos_shared_documents?select=${encodeURIComponent(select)}&scope=eq.${encodeURIComponent(scope)}&limit=1`))[0];
  return row?{scope,revision:Number(row.revision),updatedAt:String(row.updated_at),updatedBy:String(row.updated_by),state:Object.fromEntries(fields.map((field,index)=>[field,row[`field${index}`]??null]))}:null;
