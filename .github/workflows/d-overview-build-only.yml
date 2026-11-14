@@ -14,7 +14,6 @@ jobs:
     timeout-minutes: 15
     env:
       HOUSEOS_REQUIRE_MANAGED_DB: 'false'
-      HOUSEOS_DB_PATH: ${{ runner.temp }}/houseos-overview-build.sqlite
       NEXT_TELEMETRY_DISABLED: '1'
       CIRCLE_NODE_TOTAL: '2'
     steps:
@@ -50,6 +49,8 @@ jobs:
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
       - name: Optimized application build only
+        env:
+          HOUSEOS_DB_PATH: ${{ runner.temp }}/houseos-overview-build.sqlite
         run: npm run build
       - name: Verify source remained unchanged
         if: always()
