@@ -83,12 +83,17 @@ function initialOverviewSections(input:{houseDocument:Awaited<ReturnType<typeof 
 /** Allowlist over existing canonical operational sources. No raw shared state,
  * guest rows, management Signal records or financial sources leave here.
  * PMS uses its normal governed refresh; no forced sync or parallel poller. */
-export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,options:{surface?:'house'|'staff';conditionOnly?:boolean;canonicalToday?:CanonicalResult<CloudbedsTodaySnapshot>|null;onCore?:(value:StaffOverview)=>Promise<void>;externalExperience?:boolean}={}):Promise<StaffOverview>{
+export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,options:{surface?:'house'|'staff';conditionOnly?:boolean;canonicalToday?:CanonicalResult<CloudbedsTodaySnapshot>|null;onCore?:(value:StaffOverview)=>Promise<void>;externalExperience?:boolean;externalCategoryOccupancy?:boolean}={}):Promise<StaffOverview>{
  const granted=staffOverviewAccess(profile,options.surface??'staff'),access=options.conditionOnly?{...granted,picture:false,experience:false,countries:false,birthdays:false,map:false,programming:false,schedule:false}:granted,houseAccess=options.surface==='house'&&hasPropertyAccess(profile,STAFF_OVERVIEW_PROPERTY)&&hasPermission(profile,'HOUSE_OVERVIEW_VIEW');if(!(options.surface==='house'?houseAccess:access.page))throw Error('Overview access required.');
  const houseSurface=options.surface==='house';
  const asOf=new Date().toISOString(),birthdayDate=birthdayCalendarDate(asOf),birthdayTomorrow=new Date(Date.parse(birthdayDate+'T12:00:00Z')+86400000).toISOString().slice(0,10);
  const categoryAllowed=access.picture&&(!houseSurface||overviewFinancialAccess(profile).finance),categoryDate=birthdayDate,categoryYesterday=new Date(Date.parse(categoryDate+'T12:00:00Z')-86400000).toISOString().slice(0,10);
- const domains=[...(access.countries?['guest-nationalities-current-v6']:[]),...(houseSurface&&categoryAllowed?[`accommodation-report-v2-${categoryDate}-${categoryDate}`,`accommodation-report-v2-${categoryYesterday}-${categoryYesterday}`]:[])];
+ // House's progressive UI supplies its own authorized financial metric groups
+ // from /api/reports/accommodation-performance. Do not load the same full reports
+ // into this operational response when those groups already own their display.
+ // Standalone House JSON and Staff retain their existing occupancy sources.
+ const embeddedCategory=categoryAllowed&&!(houseSurface&&options.externalCategoryOccupancy);
+ const domains=[...(access.countries?['guest-nationalities-current-v6']:[]),...(houseSurface&&embeddedCategory?[`accommodation-report-v2-${categoryDate}-${categoryDate}`,`accommodation-report-v2-${categoryYesterday}-${categoryYesterday}`]:[])];
  // Independent saved sources start together. Dated reads wait only for their actual date dependency.
  // Both surfaces consume only these operational fields. The saved projection
  // checks the exact operating day without loading historical/financial payloads
