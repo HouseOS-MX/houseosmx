@@ -13,6 +13,7 @@ import {openBedBlockUnitIds} from '@/domain/front-desk-controls';
 import {commissioningUnconfirmedUnitIds} from '@/domain/commissioning-room-move';
 import {overviewRoomMap,overviewRooftopMap} from '@/domain/overview-room-map';
 import {getCurrentRequirementPopulation} from './current-requirement-demand';
+import {listRequirementLifecycleControls} from './requirement-lifecycle-store';
 import {summarizeOverviewRequirements,deriveOverviewHouseCondition} from '@/domain/overview-house-condition';
 import {evaluateRequirementEscalation} from './requirement-engine';
 import {readDailyBriefSnapshot,mexicoOperatingDate} from './daily-house-brief-snapshot';
@@ -107,6 +108,10 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const requirementsRead=access.priorities?Promise.allSettled([houseSurface
   ?listAllRequirements({propertyId:STAFF_OVERVIEW_PROPERTY,activeOnly:true})
   :Promise.all((['CLOUDBEDS','HOUSEKEEPING','MAINTENANCE','EVENT','GUEST'] as const).map(source=>listAllRequirements({propertyId:STAFF_OVERVIEW_PROPERTY,source,activeOnly:true}))).then(rows=>rows.flat())]):null;
+ // Lifecycle controls are independent saved input, like the active rows above.
+ // Start once here; classification and its fresh consistency proof still wait
+ // for exact House/PMS/work context. Hold failures without inventing empty controls.
+ const controlsRead=access.priorities?Promise.allSettled([measureActionPhase('overview_requirements_lifecycle',()=>listRequirementLifecycleControls())]):null;
  const canonicalRead=domains.length?settled(()=>measureActionPhase('overview_canonical',()=>readCanonicalDataMany<Nationalities|AccommodationPerformance>(domains,STAFF_OVERVIEW_PROPERTY))):Promise.resolve(new Map());
  const retainedRead=options.canonicalToday!==undefined?Promise.resolve(options.canonicalToday):access.pms?settled(()=>measureActionPhase('overview_pms',()=>getCanonicalCloudbedsToday())):Promise.resolve(null);
  const occupancyRead=!houseSurface&&categoryAllowed?Promise.all([categoryDate,categoryYesterday].map(date=>settled(()=>measureActionPhase('overview_occupancy',()=>readStaffCategoryOccupancy(date))))):Promise.resolve(null);
@@ -150,7 +155,10 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const queue=today&&ledger&&lateCheckout!==null?buildCloudbedsOperationsQueue(today,{lateCheckoutState:lateCheckout.document?.state,roomMoves:roomMovesForOperatingDate(ledger,operatingDate)}):null;
  if(queue)queue.sourceFreshness=sourceCurrent?'LIVE':'STALE';
  const work=workAfterCleaningClearance(queue?.turnover||[],normalizeCloudbedsWorkRecord(workDocument?.state),cleaningObstructionViews(house?.guestCases||[])),blocked=openBedBlockUnitIds(house?.guestCases||[],queue?{date:queue.date,asOf:queue.asOf,items:queue.turnover,work}:undefined);
- const population=access.priorities&&house&&tools&&requirementsRead?await settled(()=>measureActionPhase('overview_population',()=>getCurrentRequirementPopulation({requirements:requirementsRead.then(([result])=>{if(result.status==='rejected')throw result.reason;return result.value}),runtime:house,tools,queue,today:pms?{...pms,sync:{...pms.sync,freshness:sourceCurrent?'LIVE':'STALE'}}:null,workDocument}))):null;
+ const population=access.priorities&&house&&tools&&requirementsRead&&controlsRead?await settled(()=>measureActionPhase('overview_population',async()=>{
+  const [controls]=await controlsRead;if(controls.status==='rejected')throw controls.reason;
+  return getCurrentRequirementPopulation({requirements:requirementsRead.then(([result])=>{if(result.status==='rejected')throw result.reason;return result.value}),controls:controls.value,runtime:house,tools,queue,today:pms?{...pms,sync:{...pms.sync,freshness:sourceCurrent?'LIVE':'STALE'}}:null,workDocument});
+ })):null;
  const linkedRequirements=population?.retainedRequirements??(queue&&(access.turnover||access.map)?await settled(()=>measureActionPhase('overview_linked_fallback',()=>listRequirementsBySourceRefs({propertyId:STAFF_OVERVIEW_PROPERTY,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true}))):null);
  if(queue){const governance=linkedRequirements?incompleteTurnoverGovernance(queue,linkedRequirements):degradedTurnoverGovernance(queue,new Error('Requirement source unavailable'));if(governance.issues.length)queue.turnoverGovernance=governance;}
  // Only clearly operational sources; no financial/System/Standard commentary, evidence or titles.

@@ -1,8 +1,9 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {createHash} from 'node:crypto';
 import {staffSourceFixture,staffDate,staffInstant,staffProperty} from './helpers/staff-overview-fixture';
 import {row} from './helpers/current-demand-fixture';
 
-const f=vi.hoisted(()=>({legacy:false,fail:false,mismatch:false,proofBody:null as unknown,docs:0,proofs:0,bytes:0,auth:0,fixture:null as ReturnType<typeof staffSourceFixture>|null}));
+const f=vi.hoisted(()=>({legacy:false,fail:false,mismatch:false,controlsFail:false,lifecycleStarts:[] as number[],proofStarts:[] as number[],proofBody:null as unknown,docs:0,proofs:0,bytes:0,auth:0,fixture:null as ReturnType<typeof staffSourceFixture>|null}));
 const scope='commissioning-reset-v1:8335835769864192';
 const delay=async<T>(ms:number,value:T)=>{await new Promise(resolve=>setTimeout(resolve,ms));return value};
 vi.mock('@/server/house-store',async original=>{
@@ -16,7 +17,7 @@ vi.mock('@/server/binding-store',async original=>({...await original<typeof impo
 vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsToday:vi.fn(async()=>delay(800,{data:f.fixture!.today,sync:{syncedAt:staffInstant,ageMs:0,freshness:'LIVE'}})),reconcileGuestCountriesRepresented:vi.fn()}));
 vi.mock('@/server/canonical-data',()=>({readCanonicalDataMany:vi.fn(async()=>delay(500,new Map()))}));
 vi.mock('@/server/room-move-store',()=>({getCloudbedsRoomMoveLedger:vi.fn(async()=>delay(400,{assignments:{},moves:[]}))}));
-vi.mock('@/server/requirement-lifecycle-store',()=>({listRequirementLifecycleControls:vi.fn(async()=>delay(150,{}))}));
+vi.mock('@/server/requirement-lifecycle-store',()=>({listRequirementLifecycleControls:vi.fn(async()=>{f.lifecycleStarts.push(Date.now());await delay(150,null);if(f.controlsFail)throw Error('Synthetic lifecycle unavailable');return {}})}));
 vi.mock('@/server/daily-house-brief-snapshot',()=>({mexicoOperatingDate:()=>staffDate,readDailyBriefSnapshot:vi.fn(async()=>delay(300,null))}));
 vi.mock('@/server/cloudbeds-dob-snapshot',()=>({DOB_REFRESH_MS:600_000,readCloudbedsDobSnapshot:vi.fn(async()=>delay(600,null))}));
 vi.mock('@/server/hostelworld-reputation',()=>({readHostelworldReputation:vi.fn(async()=>null)}));
@@ -27,7 +28,7 @@ import {commissioningBaselineRetiredIds} from '@/server/commissioning-baseline';
 import {authorizeDataAccess} from '@/server/data-access';
 
 beforeEach(()=>{
- vi.useFakeTimers();vi.setSystemTime(new Date(staffInstant));f.fixture=staffSourceFixture();f.legacy=false;f.fail=false;f.mismatch=false;f.proofBody=null;f.docs=0;f.proofs=0;f.bytes=0;f.auth=0;vi.spyOn(console,'info').mockImplementation(()=>{});
+ vi.useFakeTimers();vi.setSystemTime(new Date(staffInstant));f.fixture=staffSourceFixture();f.legacy=false;f.fail=false;f.mismatch=false;f.controlsFail=false;f.lifecycleStarts=[];f.proofStarts=[];f.proofBody=null;f.docs=0;f.proofs=0;f.bytes=0;f.auth=0;vi.spyOn(console,'info').mockImplementation(()=>{});
  for(const key of ['VERCEL','NEXT_PUBLIC_SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY'])vi.stubEnv(key,'');vi.stubEnv('SUPABASE_URL','https://saved.synthetic.invalid');vi.stubEnv('SUPABASE_SECRET_KEY','synthetic-key');
  vi.stubGlobal('fetch',vi.fn(async(input:string,init?:RequestInit)=>{
   const u=new URL(input);expect(u.origin).toBe('https://saved.synthetic.invalid');expect(init?.method).toBeUndefined();expect(init?.cache).toBe('no-store');
@@ -38,7 +39,7 @@ beforeEach(()=>{
    // Fixed fixture RTT + payload transfer. Not a Production prediction.
    await delay(250+JSON.stringify(value).length/500,null);
   }else{
-   expect(u.pathname).toBe('/rest/v1/rpc/houseos_current_commissioning_baseline');expect([...u.searchParams]).toEqual([['p_property',staffProperty]]);f.proofs++;await delay(1600,null);
+   expect(u.pathname).toBe('/rest/v1/rpc/houseos_current_commissioning_baseline');expect([...u.searchParams]).toEqual([['p_property',staffProperty]]);f.proofs++;f.proofStarts.push(Date.now());await delay(1600,null);
    if(f.fail)return Response.json({code:'42501'},{status:403});
    value=f.proofBody??{schemaVersion:1,propertyId:staffProperty,proofs:[{id:'retired-synthetic',updatedAt:f.mismatch?'2026-10-27T19:00:01Z':staffInstant,controlUpdatedAt:null}]};
   }
@@ -65,3 +66,17 @@ it('performs no source reads before authorization',async()=>{vi.mocked(authorize
 it('an absent canonical baseline is established by the existing RPC, not inferred from an error',async()=>{f.proofBody={schemaVersion:1,propertyId:staffProperty,proofs:[]};expect(await complete(commissioningBaselineRetiredIds([row('retired-synthetic',{updatedAt:staffInstant})],{}))).toEqual(new Set());expect(f.docs).toBe(0);expect(f.proofs).toBe(1)});
 it.each([{schemaVersion:2,propertyId:staffProperty,proofs:[]},{schemaVersion:1,propertyId:'other',proofs:[]},{schemaVersion:1,propertyId:staffProperty,proofs:null}])('rejects malformed/wrong-property proofs without returning retired IDs: %j',async value=>{f.proofBody=value;const outcome=commissioningBaselineRetiredIds([],{});const assertion=expect(outcome).rejects.toThrow('Canonical baseline proof is unavailable');await vi.runAllTimersAsync();await assertion;expect(f.docs).toBe(0)});
 it('reopening reads new canonical evidence and still rejects changed control timestamps',async()=>{expect(await complete(commissioningBaselineRetiredIds([row('retired-synthetic',{updatedAt:staffInstant})],{}))).toEqual(new Set(['retired-synthetic']));f.proofBody={schemaVersion:1,propertyId:staffProperty,proofs:[{id:'retired-synthetic',updatedAt:staffInstant,controlUpdatedAt:staffInstant}]};const assertion=expect(commissioningBaselineRetiredIds([row('retired-synthetic',{updatedAt:staffInstant})],{})).rejects.toThrow('changed during read');await vi.runAllTimersAsync();await assertion;expect(f.proofs).toBe(2);expect(f.docs).toBe(0)});
+
+it('starts the independent lifecycle read before House and dated work finish without bypassing post-source proof or final authority',async()=>{
+ const start=Date.now(),read=await complete(route()),lifecycleMs=f.lifecycleStarts.map(at=>at-start),proofMs=f.proofStarts.map(at=>at-start);
+ console.warn(JSON.stringify({evidence:'ISOLATED_DELAYED_ROUTE_NOT_PRODUCTION',firstUsefulFrameMs:read.first,fullMs:read.full,lifecycleStartsMs:lifecycleMs,proofStartsMs:proofMs,canonicalProofs:f.proofs,authorityChecks:f.auth,providerCalls:0,contentSha256:createHash('sha256').update(JSON.stringify(read.frames.map(({type,value})=>({type,value})))).digest('hex')}));
+ expect(lifecycleMs).toEqual([150]);expect(proofMs).toEqual([1900]);expect(read.first).toBe(1500);expect(read.full).toBe(3650);expect(read.auth).toBe(4);expect(read.proofs).toBe(1);expect(read.frames.at(-1)?.type).toBe('complete');
+});
+it('an early lifecycle failure stays unavailable without suppressing independent saved sections or launching a proof on missing controls',async()=>{
+ f.controlsFail=true;const read=await complete(route()),final=read.frames.at(-1)!;
+ expect(f.lifecycleStarts).toHaveLength(1);expect(final.type).toBe('complete');expect(final.value.priorities).toMatchObject({state:'UNAVAILABLE',data:null});expect(final.value.condition.data).toBeNull();expect(final.value.programming.data).not.toBeNull();expect(f.proofs).toBe(0);expect(f.auth).toBe(4);
+});
+it('rejects a control changed after the early read when the fresh canonical proof is finally checked',async()=>{
+ f.proofBody={schemaVersion:1,propertyId:staffProperty,proofs:[{id:'retired-synthetic',updatedAt:staffInstant,controlUpdatedAt:'2026-10-27T19:00:01Z'}]};
+ const read=await complete(route()),final=read.frames.at(-1)!;expect(f.lifecycleStarts).toHaveLength(1);expect(f.proofs).toBe(1);expect(final.value.priorities).toMatchObject({state:'UNAVAILABLE',data:null});expect(final.value.condition.data).toBeNull();expect(final.value.programming.data).not.toBeNull();expect(read.auth).toBe(4);
+});
