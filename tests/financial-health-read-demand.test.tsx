@@ -43,7 +43,7 @@ it.each(['permission','property','verification'] as const)('does not retrieve or
 it('resets the financial workspace on a different authorized user instead of sharing prior data/drafts',async()=>{
  f.host=true;await render();f.next=new Promise(()=>{});f.identity='synthetic-other-owner';await render();expect(f.fetch).toHaveBeenCalledTimes(2);expect(text()).not.toContain('SYNTHETIC SAVED READ');expect(text()).toContain('CONNECTING');
 });
-it('shows an actual source rejection explicitly and does not manufacture a successful result',async()=>{f.next=Promise.resolve(Response.json({ok:false,error:'Synthetic source unavailable'},{status:502}));f.host=true;await render();expect(text()).toContain('Synthetic source unavailable');expect(text()).not.toContain('SYNTHETIC SAVED READ');expect(text()).not.toContain('TARGETS ACTIVE')});
+it('shows an actual source rejection explicitly and does not manufacture a successful result',async()=>{f.next=Promise.resolve(Response.json({ok:false,error:'Synthetic source unavailable'},{status:502}));f.host=true;await render();expect(text()).toContain('Synthetic source unavailable');expect(text()).toContain('UNAVAILABLE');expect(text()).not.toContain('CONNECTING');expect(text()).not.toContain('SYNTHETIC SAVED READ');expect(text()).not.toContain('TARGETS ACTIVE')});
 it('keeps the existing five-minute refresh only for the mounted panel and aborts the superseded read',async()=>{
  f.host=true;await render();const first=f.fetch.mock.calls[0][1].signal as AbortSignal;const tick=f.interval.mock.calls[0][0];await act(async()=>tick());expect(first.aborted).toBe(true);expect(f.fetch).toHaveBeenCalledTimes(2);expect(text()).toContain('SYNTHETIC SAVED READ');
 });
