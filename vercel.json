@@ -166,7 +166,9 @@
       "ui/b-money-control-priority": false,
       "fix/b-mafer-money-access": false,
       "fix/drink-counter-flags-closing": false,
-      "fix/c-expense-purchase-edit-delete": false
+      "fix/c-expense-purchase-edit-delete": false,
+      "fix/drink-counter-prominent-timer": false,
+      "fix/a-frontdesk-shared-save-trace": false
     }
   },
   "crons": [
