@@ -16,6 +16,7 @@ import {runFrontDeskAutomation} from './front-desk-automation';
 import {getCapacityControlView} from './capacity-control';
 import {refreshScheduledGuestControls} from './scheduled-guest-controls';
 import {refreshSharedFinancialSources} from './revenue-saved-inputs';
+import {cloudbedsEnrichmentAllowed,withOptionalCloudbedsReads} from './cloudbeds-request';
 
 export const LIVE_PROPERTY=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 type Phase=RefreshPhase;
@@ -30,14 +31,11 @@ async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>){
  try{const value=await runFrontDeskAutomation();phases.push({name:'front-desk-controls',ok:value.ok===true,...(value.ok?{receipt:{schemaVersion:1,kind:'FRONT_DESK',date:today.data.date,confirmedAt:new Date().toISOString(),value:{...value,sourceAsOf:today.sync.syncedAt}}}: {})});}
  catch{phases.push({name:'front-desk-controls',ok:false});}
  await publish(phases);
- // Independent supporting work shares this same lease/capability. It never
- // holds the already-published operational core or starts from a reader.
- const financialPhase=refreshSharedFinancialSources().then(value=>({name:'saved-financial-sources',ok:value.finance&&value.business&&value.management&&value.revenue&&value.futureOccupancy&&value.accommodation,requiredForCore:false as const,...(value.completedBed&&value.completedBed.confirmed<value.completedBed.required?{coverage:'PARTIAL' as const}:{})}),()=>({name:'saved-financial-sources',ok:false,requiredForCore:false as const}));
  let guests:Awaited<ReturnType<typeof getCanonicalCloudbedsGuests>>;
- try{guests=await getCanonicalCloudbedsGuests(true)}catch{phases.push({name:'guests',ok:false});return[...phases,await financialPhase];}
+ try{guests=await getCanonicalCloudbedsGuests(true)}catch{phases.push({name:'guests',ok:false});return phases;}
  phases.push({name:'guests',ok:guests.sync.freshness==='LIVE'});
- if(guests.sync.freshness!=='LIVE')return[...phases,await financialPhase];
- if(guests.data.date!==today.data.date){phases.push({name:'source-date-alignment',ok:false});return[...phases,await financialPhase];}
+ if(guests.sync.freshness!=='LIVE')return phases;
+ if(guests.data.date!==today.data.date){phases.push({name:'source-date-alignment',ok:false});return phases;}
  const extras=await Promise.allSettled([
   getCanonicalCloudbedsNationalities().then(value=>value.sync.freshness==='LIVE'),getCloudbedsTravelPartySummary().then(()=>true),getCloudbedsCapacitySnapshot({force:true}).then(async value=>{await getCapacityControlView();return value.freshness==='LIVE'}),
   getCloudbedsDobSnapshot({date:guests.data.date,horizonEnd:guests.data.birthdayHorizonEnd,fallbackGuests:guests.data.guests,expectedGuests:today.data.counts.inHouseGuests,membership:today.data},false,{requireRefreshOutcome:true}).then(async dob=>{await getBirthdayPartyContexts(dob.birthdays.upcomingBirthdays);return dob;}),
@@ -50,7 +48,7 @@ async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>){
   try{const value=await refreshScheduledGuestControls(dob.value);phases.push({name:'guest-controls',ok:true,receipt:{schemaVersion:1,kind:'GUEST_CONTROLS',date:today.data.date,confirmedAt:new Date().toISOString(),value}});}
   catch{phases.push({name:'guest-controls',ok:false});}
  }
- return[...phases,await financialPhase];
+ return phases;
 }
 async function parrotRefresh(){
  const date=liveCalendarDate();
@@ -67,8 +65,18 @@ async function parrotRefresh(){
 export async function refreshLiveSource(propertyId:string,source:LiveSource,run?:()=>Promise<Phase[]>){
  if(propertyId!==LIVE_PROPERTY)throw new Error('Unsupported live-source property.');
  return runLiveRefreshInterval(propertyId,source,async publish=>{
-  const phases=await withLiveSourceRefresh(propertyId,source,run??(source==='CLOUDBEDS'?()=>cloudbedsRefresh(publish):parrotRefresh));
-  const core=await readLiveCoreReadiness(source);
-  return[...phases,{name:'saved-core-evidence',ok:core.savedEvidenceReady,date:core.date}];
+  return withLiveSourceRefresh(propertyId,source,async()=>{
+   const phases=await (run??(source==='CLOUDBEDS'?()=>cloudbedsRefresh(publish):parrotRefresh))();
+   const core=await readLiveCoreReadiness(source);
+   const completed=[...phases,{name:'saved-core-evidence',ok:core.savedEvidenceReady,date:core.date}];
+   if(run||source!=='CLOUDBEDS')return completed;
+   // Original required work and its durable completion precede all reports.
+   // The same active lease/queue/deadline remains held for supporting work.
+   const financial:Phase={name:'saved-financial-sources',ok:false,requiredForCore:false};
+   if(!completed.every(p=>p.ok))return[...completed,financial];
+   await publish(completed,{completedCore:true});
+   try{if(!cloudbedsEnrichmentAllowed('CURRENT'))return[...completed,financial];const value=await withOptionalCloudbedsReads(()=>refreshSharedFinancialSources());financial.ok=value.finance&&value.business&&value.management&&value.revenue&&value.futureOccupancy&&value.accommodation;if(value.completedBed&&value.completedBed.confirmed<value.completedBed.required)financial.coverage='PARTIAL';}catch{/* The supporting failure remains explicit; confirmed core is retained. */}
+   return[...completed,financial];
+  });
  });
 }

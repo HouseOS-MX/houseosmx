@@ -46,3 +46,30 @@ it('rejects financial mutation paths and bodies before any fetch',async()=>{
  await expect(cloudbedsProducerReadFetch('https://api.cloudbeds.com/accounting/v1.0/transactions',{...init('today'),body:JSON.stringify({amount:100,payee:'synthetic'})})).rejects.toThrow('Unsupported');
  await expect(cloudbedsProducerReadFetch('https://api.cloudbeds.com/accounting/v1.0/transfers',init('today'))).rejects.toThrow('Unsupported');expect(f.fetch).not.toHaveBeenCalled();
 });
+
+it.each([401,403])('contains optional API denial %s without poisoning valid PMS or another allowed API',async status=>{
+ const {withCloudbedsRequestBudget,withOptionalCloudbedsReads,cloudbedsProducerReadFetch,cloudbedsFetch}=await import('@/server/cloudbeds-request');
+ f.fetch.mockImplementation(async(input:URL)=>{await new Promise(resolve=>setTimeout(resolve,700));return Response.json({}, {status:input.pathname.endsWith('/deposits/balance')?status:200})});
+ const account={headers:{authorization:'Bearer synthetic-optional-credential'}},pms={headers:{'x-api-key':'synthetic-original-pms'}};
+ const outcome=await finish(withCloudbedsRequestBudget(async()=>{
+  await expect(withOptionalCloudbedsReads(()=>cloudbedsProducerReadFetch('https://api.cloudbeds.com/accounting/v1.0/deposits/balance',account))).rejects.toMatchObject({code:'CLOUDBEDS_AUTHENTICATION_FAILED'});
+  await expect(withOptionalCloudbedsReads(()=>cloudbedsProducerReadFetch('https://api.cloudbeds.com/accounting/v1.0/deposits/balance',account))).rejects.toMatchObject({deferred:true});
+  return Promise.all([cloudbedsFetch(new URL('https://api.cloudbeds.com/api/v1.3/getReservations'),pms),withOptionalCloudbedsReads(()=>cloudbedsProducerReadFetch('https://api.cloudbeds.com/accounting/v1.0/transactions',{...init('today'),...account}))]);
+ }));
+ expect((outcome as any).value.map((r:Response)=>r.status)).toEqual([200,200]);expect(f.fetch).toHaveBeenCalledTimes(3);
+});
+
+it('preserves the original fail-closed PMS authentication guard and does not fetch queued work',async()=>{
+ const {withCloudbedsRequestBudget,withOptionalCloudbedsReads,cloudbedsProducerReadFetch,cloudbedsFetch}=await import('@/server/cloudbeds-request');
+ f.fetch.mockResolvedValue(Response.json({}, {status:401}));
+ const outcome=await finish(withCloudbedsRequestBudget(()=>Promise.allSettled([cloudbedsFetch(new URL('https://api.cloudbeds.com/api/v1.3/getReservations'),{headers:{'x-api-key':'synthetic-original-pms'}}),withOptionalCloudbedsReads(()=>cloudbedsProducerReadFetch('https://api.cloudbeds.com/accounting/v1.0/transactions',init('today')))])));
+ expect((outcome as any).value.every((r:any)=>r.status==='rejected'&&r.reason.code==='CLOUDBEDS_AUTHENTICATION_FAILED')).toBe(true);expect(f.fetch).toHaveBeenCalledOnce();
+});
+
+it('uses same-cycle confirmed finance/business after their read TTL without collecting them twice',async()=>{
+ const {withCloudbedsRequestBudget}=await import('@/server/cloudbeds-request'),{getCloudbedsManagementView}=await import('@/server/cloudbeds-management');
+ const finance=await f.managementSource(),business=await f.business();f.managementSource.mockClear();f.business.mockClear();vi.setSystemTime(Date.now()+61000);
+ f.fetch.mockImplementation(async()=>{await new Promise(resolve=>setTimeout(resolve,700));return Response.json({data:[]})});
+ const result=await finish(withCloudbedsRequestBudget(()=>getCloudbedsManagementView({finance,business})));
+ expect(result).toHaveProperty('value');expect(f.managementSource).not.toHaveBeenCalled();expect(f.business).not.toHaveBeenCalled();expect((result as any).value.asOf).toBe(now);
+});

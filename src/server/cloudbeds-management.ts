@@ -7,6 +7,7 @@ import {getCanonicalData} from './canonical-data';
 
 const DASHBOARD_BASE="https://api.cloudbeds.com/api/v1.2/getDashboard";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
+type ConfirmedManagementInputs={finance:Awaited<ReturnType<typeof getCanonicalCloudbedsFinance>>;business:Awaited<ReturnType<typeof getCanonicalCloudbedsBusiness>>};
 type Row=Record<string,unknown>;
 export type ManagementDay={date:string;status:"LIVE"|"PARTIAL"|"UNAVAILABLE";occupancyPct:number|null;bookedUnits:number|null;adr:number|null;revpar:number|null;roomRevenue:number|null;totalRevenue:number|null;collected:number|null;refunds:number|null;arrivals:number|null;departures:number|null;inHouse:number|null;source:string;note:string};
 export type ForwardDay={date:string;occupancyPct:number|null;bookedUnits:number|null;livePhysicalUnits:number|null;arrivals:number|null;departures:number|null;inHouse:number|null;status:"LIVE"|"UNAVAILABLE"};
@@ -24,11 +25,11 @@ const reportLive=(status:string)=>status==="LIVE"||status==="PARTIAL";
 async function forwardHorizon(today:string){const dates=Array.from({length:14},(_,i)=>shiftDate(today,i+1));const asOf=new Date().toISOString(),rows=await getCloudbedsForwardOccupancy(dates);return{rows,asOf};}
 
 /** Same established domain and retention; outside the producer this is saved-only. */
-export async function getCanonicalCloudbedsManagement(force=false){const result=await getCanonicalData<CloudbedsManagementView>({liveSource:'CLOUDBEDS',domain:'management',source:'CLOUDBEDS_MANAGEMENT',propertyId:PROPERTY_ID,ttlMs:5*60_000,staleIfErrorMs:30*60_000,force,serviceDate:value=>value.today.date,loader:getCloudbedsManagementView});if(result.data.today.date!==localDate())throw new Error('Saved management source has a different operating date.');return result;}
+export async function getCanonicalCloudbedsManagement(force=false,confirmed?:ConfirmedManagementInputs){const result=await getCanonicalData<CloudbedsManagementView>({liveSource:'CLOUDBEDS',domain:'management',source:'CLOUDBEDS_MANAGEMENT',propertyId:PROPERTY_ID,ttlMs:5*60_000,staleIfErrorMs:30*60_000,force,serviceDate:value=>value.today.date,loader:()=>getCloudbedsManagementView(confirmed)});if(result.data.today.date!==localDate())throw new Error('Saved management source has a different operating date.');return result;}
 
-export async function getCloudbedsManagementView():Promise<CloudbedsManagementView>{
+export async function getCloudbedsManagementView(confirmed?:ConfirmedManagementInputs):Promise<CloudbedsManagementView>{
   const todayDate=localDate();const yesterdayDate=shiftDate(todayDate,-1);
-  const [pulseResult,yesterdayResult,yesterdayCollections,forward,businessResult]=await Promise.all([getCanonicalCloudbedsFinance(),getCanonicalCloudbedsReporting(yesterdayDate),getCloudbedsCollectionsForDate(yesterdayDate),forwardHorizon(todayDate),getCanonicalCloudbedsBusiness()]);
+  const [pulseResult,yesterdayResult,yesterdayCollections,forward,businessResult]=await Promise.all([confirmed?.finance??getCanonicalCloudbedsFinance(),getCanonicalCloudbedsReporting(yesterdayDate),getCloudbedsCollectionsForDate(yesterdayDate),forwardHorizon(todayDate),confirmed?.business??getCanonicalCloudbedsBusiness()]);
   const forward14=forward.rows;
   const pulse=pulseResult.data;const yesterdayReport=yesterdayResult.data;const business=businessResult.data;
   const todayReport=pulse.revenueReporting.today;const currency=pulse.financial?.currency||yesterdayCollections.currency||business.balances.currency||"MXN";

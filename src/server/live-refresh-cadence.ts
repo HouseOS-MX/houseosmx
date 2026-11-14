@@ -8,7 +8,8 @@ import type {OperationalReceipt} from './scheduled-operational-status';
 
 export const LIVE_CRITERIA_VERSION=2;
 export type RefreshPhase={name:string;ok:boolean;coverage?:'PARTIAL'|'PROVISIONAL';date?:string;failureDiagnostics?:SupportingFailureSummary;receipt?:OperationalReceipt;/** Supporting financial failure remains explicit without changing core readiness. */requiredForCore?:false};
-export type RefreshAttempt={criteriaVersion?:number;sourceDate?:string;interval:number;startedAt:string;completedAt:string|null;status:'RUNNING'|'CONFIRMED'|'PARTIAL'|'FAILED';phases:RefreshPhase[]};
+export type RefreshAttempt={criteriaVersion?:number;sourceDate?:string;interval:number;startedAt:string;completedAt:string|null;supportingCompletedAt?:string;status:'RUNNING'|'CONFIRMED'|'PARTIAL'|'FAILED';phases:RefreshPhase[]};
+export type PublishRefresh=(phases:RefreshPhase[],options?:{completedCore:true})=>Promise<void>;
 type Cadence={attempts:RefreshAttempt[]};
 // Keep previous criteria markers intact; neither reinterpret nor migrate them.
 const scopeFor=(property:string,source:LiveSource)=>`live-refresh-cadence-v2:${property}:${source}`;
@@ -25,7 +26,7 @@ export function liveCadenceReady(sources:Array<{attempts:RefreshAttempt[]}>,date
 /** Wall-clock slots prevent jitter from drifting the schedule. The independent
  * active lease is released after completion; a claimed failed slot cannot storm
  * providers, but it never consumes the following scheduled slot. */
-export async function runLiveRefreshInterval(property:string,source:LiveSource,run:(publish:(phases:RefreshPhase[])=>Promise<void>)=>Promise<RefreshPhase[]>){
+export async function runLiveRefreshInterval(property:string,source:LiveSource,run:(publish:PublishRefresh)=>Promise<RefreshPhase[]>){
  const interval=Math.floor(Date.now()/LIVE_REFRESH_MS),nextAllowedAt=new Date((interval+1)*LIVE_REFRESH_MS).toISOString(),scope=scopeFor(property,source);
  let document=await getSharedDocument(scope),history=attempts(document?.state);
  const notDue=()=>({propertyId:property,source,status:'NOT_DUE' as const,nextAllowedAt,phases:[],previousStatus:history[0]?.status});
@@ -43,15 +44,21 @@ export async function runLiveRefreshInterval(property:string,source:LiveSource,r
   let receiptRevision=claimed.document.revision;
   // Persist completed core phases in the SAME fenced interval receipt. Optional
   // enrichment may continue, but readers need not wait for the whole job.
-  const publish=async(phases:RefreshPhase[])=>{
-   attempt.phases=structuredClone(phases);
-   const saved=await saveSharedDocument(scope,{attempts:[attempt,...history].slice(0,2)},receiptRevision,'SYSTEM · live refresh progress');
-   if(!saved.ok)throw Error('Live refresh progress conflicted.');receiptRevision=saved.document.revision;
+  const publish:PublishRefresh=async(phases,options)=>{
+   const next={...attempt,phases:structuredClone(phases)};
+   if(options?.completedCore){
+    const core=phases.find(p=>p.name==='saved-core-evidence'&&p.ok&&p.date);
+    if(!core||!phases.every(p=>p.ok))throw Error('Required refresh evidence is incomplete.');
+    next.sourceDate=core.date;next.status='CONFIRMED';next.completedAt=new Date().toISOString();
+   }
+   const saved=await saveSharedDocument(scope,{attempts:[next,...history].slice(0,2)},receiptRevision,options?.completedCore?'SYSTEM · live refresh completion':'SYSTEM · live refresh progress');
+   if(!saved.ok)throw Object.assign(Error(options?.completedCore?'Live refresh completion conflicted.':'Live refresh progress conflicted.'),{completionConflict:Boolean(options?.completedCore)});receiptRevision=saved.document.revision;Object.assign(attempt,next);
   };
   const execute=()=>run(publish);
   try{attempt.phases=await (source==='CLOUDBEDS'?withCloudbedsRequestBudget(execute,{cooldownUntil:lease.cooldownUntil,rememberCooldown:until=>rememberSharedRefreshCooldown(lease,until)}):execute());attempt.sourceDate=attempt.phases.find(p=>p.name==='saved-core-evidence'&&p.ok)?.date;attempt.status=attempt.phases.length>0&&attempt.phases.every(p=>p.ok||p.requiredForCore===false)?'CONFIRMED':'FAILED';}
-  catch{attempt.status='FAILED';}
-  attempt.completedAt=new Date().toISOString();
+  catch(error){if((error as {completionConflict?:boolean})?.completionConflict)throw error;attempt.status='FAILED';}
+  if(attempt.completedAt)attempt.supportingCompletedAt=new Date().toISOString();
+  else attempt.completedAt=new Date().toISOString();
   const dob=attempt.phases.find(p=>p.name==='dob-birthday');
   if(source==='CLOUDBEDS'&&dob?.failureDiagnostics)emitDobSupportingDiagnostics(attempt.interval,attempt.startedAt,dob.ok,dob.failureDiagnostics);
   const saved=await saveSharedDocument(scope,{attempts:[attempt,...history].slice(0,2)},receiptRevision,'SYSTEM · live refresh completion');
