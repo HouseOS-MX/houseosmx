@@ -48,7 +48,7 @@ async function budgetFetch(b:Budget,url:URL,init:RequestInit,observer:Observer):
  // Each coalesced consumer keeps its own supporting-attempt diagnostic context.
  observer={...observer,...(observer.onAttempt?{onAttempt:AsyncResource.bind(observer.onAttempt)}:{})};
  const headers=new Headers(init.headers),group=credentialGroup(url,headers);
- const canonical=new URL(url);canonical.searchParams.sort();const property=canonical.searchParams.get('propertyID')??canonical.searchParams.get('propertyIDs')??headers.get('x-property-id')??'';const key=group+':'+property+':'+canonical.href;
+ const canonical=new URL(url);canonical.searchParams.sort();const property=canonical.searchParams.get('propertyID')??canonical.searchParams.get('propertyIDs')??headers.get('x-property-id')??'';const body=typeof init.body==='string'?createHash('sha256').update(init.body).digest('hex'):'';const key=group+':'+property+':'+(init.method??'GET')+':'+canonical.href+':'+body;
  const existing=b.pending.get(key);if(existing){existing.observers.add(observer);observer.onCoalesced?.();return(await existing.promise).clone();}
  const observers=new Set([observer]),notify=(attempt:Attempt)=>{for(const listener of observers)try{listener.onAttempt?.(attempt)}catch{/* Diagnostics never change provider outcomes. */}};
  const work=b.tail.catch(()=>{}).then(async()=>{
@@ -92,6 +92,22 @@ async function budgetFetch(b:Budget,url:URL,init:RequestInit,observer:Observer):
 const pending=new Map<string,Promise<Response>>();
 const cooldown=new Map<string,number>();
 const activeCredentialBudgets=new Map<string,Budget>();
+/** Existing report/query POSTs are reads, not financial mutations. Only these
+ * server-owned read shapes may share the producer's existing deadline/queue.
+ * Outside a producer budget, retain the caller's original fetch behavior. */
+export async function cloudbedsProducerReadFetch(input:string|URL,init:RequestInit):Promise<Response>{
+ const url=new URL(input),method=init.method??'GET';
+ if(url.origin!=='https://api.cloudbeds.com')throw new Error('Unsupported Cloudbeds read origin.');
+ if(method!=='GET'){
+  const accounting=url.pathname==='/accounting/v1.0/transactions',report=/^\/datainsights\/v1\.1\/(?:stock_reports\/\d+\/query\/summary|reports\/query\/summary)$/.test(url.pathname);
+  let body:Record<string,unknown>|null=null;try{const parsed=JSON.parse(typeof init.body==='string'?init.body:'null');if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))body=parsed}catch{/* invalid read shape */}
+  const keys=accounting?['filters','pageToken','limit','sort']:['property_ids','dataset_id','columns','group_rows','group_columns','custom_cdfs','filters','sort','settings','periods','formats','comparisons'];
+  if(method!=='POST'||!body||(!accounting&&!report)||(accounting?!('filters' in body):!('property_ids' in body))||Object.keys(body).some(key=>!keys.includes(key)))throw new Error('Unsupported Cloudbeds report read.');
+ }
+ const headers=new Headers(init.headers),group=credentialGroup(url,headers),budget=activeCredentialBudgets.get(group)??budgets.getStore();
+ if(!budget)return fetch(input,init);
+ activeCredentialBudgets.set(group,budget);budget.groups.add(group);return budgetFetch(budget,url,init,{});
+}
 function credentialGroup(url:URL,headers:Headers){return url.origin+':'+createHash('sha256').update(headers.get('x-api-key')??headers.get('authorization')??'').digest('hex');}
 function delayMs(value:string|null){if(!value)return 250;const seconds=Number(value);return Number.isFinite(seconds)?Math.max(0,seconds*1000):Math.max(0,Date.parse(value)-Date.now())||250;}
 /** In-flight GET coalescing only: never reuse a completed/stale financial response. */

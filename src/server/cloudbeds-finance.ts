@@ -1,4 +1,5 @@
-import {getCloudbedsTodaySnapshot} from "@/server/cloudbeds";
+import {cloudbedsProducerReadFetch} from './cloudbeds-request';
+import {getCloudbedsTodaySnapshot,type CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {getCloudbedsOccupancyInsights,type CloudbedsOccupancyInsights} from "@/server/cloudbeds-insights";
 import {getCloudbedsRevenueReporting,type CloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
 
@@ -79,7 +80,7 @@ async function accountingPost(path:string,body:unknown){
   if(!auth.token){const error=new Error("Cloudbeds Accounting OAuth/Bearer token is not configured.");(error as Error&{status?:number}).status=401;throw error}
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),15000);
   try{
-    const response=await fetch(`${ACCOUNTING_BASE}${path}`,{method:"POST",cache:"no-store",signal:controller.signal,headers:{accept:"application/json","content-type":"application/json",Authorization:`Bearer ${auth.token}`,"X-Property-ID":PROPERTY_ID},body:JSON.stringify(body)});
+    const response=await cloudbedsProducerReadFetch(`${ACCOUNTING_BASE}${path}`,{method:"POST",cache:"no-store",signal:controller.signal,headers:{accept:"application/json","content-type":"application/json",Authorization:`Bearer ${auth.token}`,"X-Property-ID":PROPERTY_ID},body:JSON.stringify(body)});
     const text=await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{payload=null}
     if(!response.ok){const r=record(payload);const message=str(r,["message","error","detail","title"])||`Cloudbeds Accounting API failed (${response.status}).`;const error=new Error(message) as Error&{status?:number};error.status=response.status;throw error}
     return payload;
@@ -123,8 +124,8 @@ function codeAudit(rows:JsonRecord[]){
   return [...map.entries()].map(([code,value])=>({code,count:value.count,amount:rounded(value.amount)})).sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount)||a.code.localeCompare(b.code));
 }
 
-export async function getCloudbedsFinancialPulse():Promise<CloudbedsFinancialPulse>{
-  const snapshot=await getCloudbedsTodaySnapshot();
+export async function getCloudbedsFinancialPulse(confirmedPms?:CloudbedsTodaySnapshot):Promise<CloudbedsFinancialPulse>{
+  const snapshot=confirmedPms??await getCloudbedsTodaySnapshot();
   const [reporting,revenueReporting]=await Promise.all([getCloudbedsOccupancyInsights(snapshot.date),getCloudbedsRevenueReporting(snapshot.date)]);
   const auth=accountingToken();
   const base={ok:true as const,source:"cloudbeds" as const,property:snapshot.property,date:snapshot.date,asOf:new Date().toISOString(),reporting,revenueReporting,operations:{occupancyPct:snapshot.counts.occupancyPct,occupiedUnits:snapshot.counts.occupiedUnits,bookedUnits:snapshot.counts.bookedUnits,availableUnits:snapshot.counts.availableUnits,configuredBedCapacity:snapshot.counts.configuredBedCapacity,pendingArrivalUnits:snapshot.counts.pendingArrivalUnits,pendingDepartureUnits:snapshot.counts.pendingDepartureUnits}};

@@ -15,6 +15,7 @@ import {sanitizeSupportingFailures,supportingFailureFromError,unknownSupportingF
 import {runFrontDeskAutomation} from './front-desk-automation';
 import {getCapacityControlView} from './capacity-control';
 import {refreshScheduledGuestControls} from './scheduled-guest-controls';
+import {refreshSharedFinancialSources} from './revenue-saved-inputs';
 
 export const LIVE_PROPERTY=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 type Phase=RefreshPhase;
@@ -29,11 +30,14 @@ async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>){
  try{const value=await runFrontDeskAutomation();phases.push({name:'front-desk-controls',ok:value.ok===true,...(value.ok?{receipt:{schemaVersion:1,kind:'FRONT_DESK',date:today.data.date,confirmedAt:new Date().toISOString(),value:{...value,sourceAsOf:today.sync.syncedAt}}}: {})});}
  catch{phases.push({name:'front-desk-controls',ok:false});}
  await publish(phases);
+ // Independent supporting work shares this same lease/capability. It never
+ // holds the already-published operational core or starts from a reader.
+ const financialPhase=refreshSharedFinancialSources().then(value=>({name:'saved-financial-sources',ok:value.finance&&value.business&&value.management&&value.revenue&&value.futureOccupancy&&value.accommodation,requiredForCore:false as const,...(value.completedBed&&value.completedBed.confirmed<value.completedBed.required?{coverage:'PARTIAL' as const}:{})}),()=>({name:'saved-financial-sources',ok:false,requiredForCore:false as const}));
  let guests:Awaited<ReturnType<typeof getCanonicalCloudbedsGuests>>;
- try{guests=await getCanonicalCloudbedsGuests(true)}catch{phases.push({name:'guests',ok:false});return phases;}
+ try{guests=await getCanonicalCloudbedsGuests(true)}catch{phases.push({name:'guests',ok:false});return[...phases,await financialPhase];}
  phases.push({name:'guests',ok:guests.sync.freshness==='LIVE'});
- if(guests.sync.freshness!=='LIVE')return phases;
- if(guests.data.date!==today.data.date){phases.push({name:'source-date-alignment',ok:false});return phases;}
+ if(guests.sync.freshness!=='LIVE')return[...phases,await financialPhase];
+ if(guests.data.date!==today.data.date){phases.push({name:'source-date-alignment',ok:false});return[...phases,await financialPhase];}
  const extras=await Promise.allSettled([
   getCanonicalCloudbedsNationalities().then(value=>value.sync.freshness==='LIVE'),getCloudbedsTravelPartySummary().then(()=>true),getCloudbedsCapacitySnapshot({force:true}).then(async value=>{await getCapacityControlView();return value.freshness==='LIVE'}),
   getCloudbedsDobSnapshot({date:guests.data.date,horizonEnd:guests.data.birthdayHorizonEnd,fallbackGuests:guests.data.guests,expectedGuests:today.data.counts.inHouseGuests,membership:today.data},false,{requireRefreshOutcome:true}).then(async dob=>{await getBirthdayPartyContexts(dob.birthdays.upcomingBirthdays);return dob;}),
@@ -46,7 +50,7 @@ async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>){
   try{const value=await refreshScheduledGuestControls(dob.value);phases.push({name:'guest-controls',ok:true,receipt:{schemaVersion:1,kind:'GUEST_CONTROLS',date:today.data.date,confirmedAt:new Date().toISOString(),value}});}
   catch{phases.push({name:'guest-controls',ok:false});}
  }
- return phases;
+ return[...phases,await financialPhase];
 }
 async function parrotRefresh(){
  const date=liveCalendarDate();

@@ -12,7 +12,7 @@ export type OverviewSourceResult<T>={
 };
 
 export type OverviewSourceAttempt<T>=
- |{outcome:"SUCCESS";at:string;value:T}
+ |{outcome:"SUCCESS";at:string;value:T;confirmedAt?:string}
  |{outcome:"PARTIAL";at:string;value?:T;confirmedAt?:string;error?:string}
  |{outcome:"FAILED";at:string;error:string;incomplete?:boolean};
 
@@ -25,7 +25,8 @@ export function emptyOverviewSource<T>():OverviewSourceResult<T>{
  * becomes the new confirmed value; a successful zero is therefore authoritative.
  */
 export function applyOverviewSourceAttempt<T>(previous:OverviewSourceResult<T>,attempt:OverviewSourceAttempt<T>):OverviewSourceResult<T>{
- if(attempt.outcome==="SUCCESS")return{state:"CURRENT",value:attempt.value,lastConfirmedValue:attempt.value,lastConfirmedAt:attempt.at,lastAttemptAt:attempt.at,latestAttempt:"SUCCESS",error:""};
+ if(attempt.outcome==='SUCCESS'&&attempt.confirmedAt!==undefined&&!Number.isFinite(Date.parse(attempt.confirmedAt)))return applyOverviewSourceAttempt(previous,{outcome:'FAILED',at:attempt.at,error:'Saved source confirmation time is unavailable.'});
+ if(attempt.outcome==="SUCCESS")return{state:"CURRENT",value:attempt.value,lastConfirmedValue:attempt.value,lastConfirmedAt:attempt.confirmedAt??attempt.at,lastAttemptAt:attempt.at,latestAttempt:"SUCCESS",error:""};
  if(attempt.outcome==="PARTIAL"){
   if(attempt.confirmedAt&&"value" in attempt&&attempt.value!==undefined)return{state:"LAST_CONFIRMED",value:attempt.value,lastConfirmedValue:attempt.value,lastConfirmedAt:attempt.confirmedAt,lastAttemptAt:attempt.at,latestAttempt:"PARTIAL",error:attempt.error||"Latest refresh did not establish current source truth."};
   if(previous.lastConfirmedValue!==null)return{...previous,state:"LAST_CONFIRMED",value:previous.lastConfirmedValue,lastAttemptAt:attempt.at,latestAttempt:"PARTIAL",error:attempt.error||"Latest refresh was incomplete."};

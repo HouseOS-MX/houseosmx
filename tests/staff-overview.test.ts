@@ -205,6 +205,23 @@ describe('House and Staff share one nonfinancial operational truth',()=>{
 
 describe('category occupancy stays nonfinancial and under existing source authority',()=>{
  function cacheCategory(){const model={...overviewAccommodation(staffDate),serviceState:'OPEN' as const,asOf:staffInstant,retrievedAt:staffInstant,freshness:'CURRENT' as const};model.dorm.revenue=9876543;model.private.revenue=9876543;Object.assign(model,{financial:PRIVATE_MARKER});mocks.canonical.set('accommodation-report-v2-'+staffDate+'-'+staffDate,{data:model,sync:{syncedAt:staffInstant,ageMs:0,freshness:'LIVE'}});return model;}
+ it('House progressive UI delegates only duplicate occupancy to its existing financial panels, preserving every operational section',async()=>{
+  cacheCategory();const p=profileFor('Owner'),u=userFor('Owner'),legacy=await loadStaffOverview(p,u,{surface:'house',externalExperience:true});
+  expect(legacy.categoryOccupancy?.today.data).toHaveLength(2);expect(mocks.domains.filter(d=>d.startsWith('accommodation-report-'))).toHaveLength(2);mocks.domains=[];
+  const response=await GET(new Request('http://house.test/api/operations/staff-overview?surface=house',{headers:{accept:'application/x-ndjson'}})),frames=(await response.text()).trim().split('\n').map(line=>JSON.parse(line)),actual=frames.at(-1).value;
+  expect(frames.at(-1).type).toBe('complete');expect(mocks.domains.some(d=>d.startsWith('accommodation-report-'))).toBe(false);
+  const {categoryOccupancy:previousOccupancy,...previous}=legacy,{categoryOccupancy:unloadedOccupancy,...operational}=actual;expect(operational).toEqual(previous);
+  expect(unloadedOccupancy.today).toMatchObject({state:'UNAVAILABLE',data:null,asOf:null});expect(previousOccupancy?.today.asOf).toBe(staffInstant);
+  expect(fetch).not.toHaveBeenCalled();expect(JSON.stringify(actual)).not.toContain(PRIVATE_MARKER);
+ });
+ it('standalone House JSON keeps canonical occupancy values, timestamps and existing access',async()=>{
+  cacheCategory();const response=await GET(new Request('http://house.test/api/operations/staff-overview?surface=house')),value=await response.json();
+  expect(value.categoryOccupancy.today.data.map((r:{label:string;value:string})=>[r.label,r.value])).toEqual([['Dorm occupancy','27.87%'],['Private occupancy','42.86%']]);expect(value.categoryOccupancy.today.asOf).toBe(staffInstant);expect(mocks.domains.filter(d=>d.startsWith('accommodation-report-'))).toHaveLength(2);
+ });
+ it('external House occupancy ownership never suppresses Staff percentage-only coverage',async()=>{
+  cacheCategory();const p=profileFor('Owner'),u=userFor('Owner'),normal=await loadStaffOverview(p,u),delegated=await loadStaffOverview(p,u,{externalCategoryOccupancy:true});
+  expect(delegated).toEqual(normal);expect(delegated.categoryOccupancy?.today.data).toHaveLength(2);expect(mocks.domains.some(d=>d.startsWith('accommodation-report-'))).toBe(false);
+ });
  it('House retains its existing authorized accommodation behavior',async()=>{cacheCategory();const data=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface:'house'}),rows=data.categoryOccupancy?.today.data;expect(rows?.map(r=>[r.label,r.value])).toEqual([['Dorm occupancy','27.87%'],['Private occupancy','42.86%']]);expect(data.categoryOccupancy?.today.state).toBe('CURRENT');expect(JSON.stringify(data.categoryOccupancy)).not.toMatch(/MXN|revenue|\bADR\b|\bABR\b|RevPAR|amount|currency|9876543|SYNTHETIC_FINANCIAL/i);expect(fetch).not.toHaveBeenCalled()});
  it('Owner Staff preserves occupancy through field-only reads without financial values or whole reports',async()=>{cacheCategory();vi.mocked(getSharedDocument).mockClear();const data=await loadStaffOverview(profileFor('Owner'),userFor('Owner'));expect(data.categoryOccupancy?.today.data?.map(r=>[r.label,r.value])).toEqual([['Dorm occupancy','27.87%'],['Private occupancy','42.86%']]);expect(mocks.domains.some(d=>/accommodation|finance|parrot/i.test(d))).toBe(false);expect(vi.mocked(getSharedDocument).mock.calls.every(([scope])=>scope!=='house'&&scope!=='tools')).toBe(true);expect(JSON.stringify(data)).not.toContain(PRIVATE_MARKER);for(const read of mocks.fieldReads)expect(read.fields).not.toContain('data.dorm.revenue')});
  it('House and Staff category values, freshness and KPI assessments remain equal with financial fields unread',async()=>{cacheCategory();const p=profileFor('Owner'),u=userFor('Owner'),house=await loadStaffOverview(p,u,{surface:'house'}),staff=await loadStaffOverview(p,u);expect(staff.categoryOccupancy).toEqual(house.categoryOccupancy)});

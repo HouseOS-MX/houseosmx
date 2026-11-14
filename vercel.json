@@ -172,7 +172,9 @@
       "fix/b-frontdesk-bounded-save": false,
       "perf/a-money-control-initial-load": false,
       "fix/d-core-loading-critical-path-01": false,
-      "fix/d-financial-health-read-demand-01": false
+      "fix/d-overview-external-category-read-01": false,
+      "fix/d-financial-health-read-demand-01": false,
+      "perf/a-revenue-saved-read-speed": false
     }
   },
   "crons": [

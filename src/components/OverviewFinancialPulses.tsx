@@ -125,14 +125,16 @@ function financialAttempt(kind:"bed"|"bar",value:OverviewFinancialPulse,at:strin
  if(!section.periods.some(p=>p.amount!==null))return{outcome:"FAILED",at,error:section.reason||"No confirmed value available."};
  if(section.periods.some(p=>p.state==="STALE"))return{outcome:"PARTIAL",at,value,confirmedAt:section.confirmedAt,error:"Last confirmed · provider refresh pending or incomplete"};
  if(section.periods.some(p=>["PARTIAL","INCOMPLETE","UNAVAILABLE"].includes(p.state)))return{outcome:"PARTIAL",at,value,error:"Latest refresh has incomplete financial coverage"};
- return{outcome:"SUCCESS",at,value};
+ return{outcome:"SUCCESS",at,value,confirmedAt:section.confirmedAt??''};
 }
 const classifyBed=(v:OverviewFinancialPulse,at:string)=>{if(!v.bed.available)throw new SourceAuthorizationError(403,'Room revenue access is no longer authorized.');return financialAttempt("bed",v,at);};
 const classifyBar=(v:OverviewFinancialPulse,at:string)=>{if(!v.bar.available)throw new SourceAuthorizationError(403,'Bar reporting access is no longer authorized.');return financialAttempt("bar",v,at);};
 export function useOverviewFinancialPulse():OverviewFinancialPulseState{
  const {profile,user}=useAccessSession(),access=overviewFinancialAccess(profile),accessScope=clientSecurityIdentity(user,profile);
- const bed=useOverviewSource<OverviewFinancialPulse>({key:"overview-financial-bed",url:"/api/operations/overview-financial-pulse?section=bed",retainedUrl:"/api/operations/overview-financial-pulse?section=bed&view=retained",refreshMs:OVERVIEW_FINANCIAL_REFRESH_MS,classify:classifyBed,enabled:access.bed,accessScope});
- const bar=useOverviewSource<OverviewFinancialPulse>({key:"overview-financial-bar",url:"/api/operations/overview-financial-pulse?section=bar",retainedUrl:"/api/operations/overview-financial-pulse?section=bar&view=retained",refreshMs:OVERVIEW_FINANCIAL_REFRESH_MS,classify:classifyBar,enabled:access.bar,accessScope});
+ // Each route already reads saved truth. A second parallel retained read adds
+ // duplicate database work without supplying an independent source.
+ const bed=useOverviewSource<OverviewFinancialPulse>({key:"overview-financial-bed",url:"/api/operations/overview-financial-pulse?section=bed",refreshMs:OVERVIEW_FINANCIAL_REFRESH_MS,classify:classifyBed,enabled:access.bed,accessScope});
+ const bar=useOverviewSource<OverviewFinancialPulse>({key:"overview-financial-bar",url:"/api/operations/overview-financial-pulse?section=bar",refreshMs:OVERVIEW_FINANCIAL_REFRESH_MS,classify:classifyBar,enabled:access.bar,accessScope});
  const base=bed.value??bar.value;let data=base;
  if(base){
   const b=bed.value?.weeklyRevenuePerformance.bed??base.weeklyRevenuePerformance.bed,r=bar.value?.weeklyRevenuePerformance.bar??base.weeklyRevenuePerformance.bar;

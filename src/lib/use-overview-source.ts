@@ -5,7 +5,7 @@ import {applyOverviewSourceAttempt,emptyOverviewSource,type OverviewSourceAttemp
 import {ClientSecurityChangedError,SourceAuthorizationError,getClientSecuritySnapshot,getServerSecuritySnapshot,isAuthorizationFailure,isClientSecurityCurrent,rejectCurrentAuthorization,subscribeClientSecurity} from "./client-security-context";
 
 export const OVERVIEW_OPERATIONAL_REFRESH_MS=60_000;
-export const OVERVIEW_FINANCIAL_REFRESH_MS=10*60_000;
+export const OVERVIEW_FINANCIAL_REFRESH_MS=5*60_000;
 type PendingRead={promise:Promise<unknown>;controller:AbortController;consumers:number;listeners:Set<(value:unknown)=>void>};
 const pending=new Map<string,PendingRead>();
 subscribeClientSecurity(()=>{for(const entry of pending.values())entry.controller.abort();pending.clear();});

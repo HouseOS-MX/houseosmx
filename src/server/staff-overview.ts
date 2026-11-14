@@ -13,6 +13,7 @@ import {openBedBlockUnitIds} from '@/domain/front-desk-controls';
 import {commissioningUnconfirmedUnitIds} from '@/domain/commissioning-room-move';
 import {overviewRoomMap,overviewRooftopMap} from '@/domain/overview-room-map';
 import {getCurrentRequirementPopulation} from './current-requirement-demand';
+import {listRequirementLifecycleControls} from './requirement-lifecycle-store';
 import {summarizeOverviewRequirements,deriveOverviewHouseCondition} from '@/domain/overview-house-condition';
 import {evaluateRequirementEscalation} from './requirement-engine';
 import {readDailyBriefSnapshot,mexicoOperatingDate} from './daily-house-brief-snapshot';
@@ -83,12 +84,17 @@ function initialOverviewSections(input:{houseDocument:Awaited<ReturnType<typeof 
 /** Allowlist over existing canonical operational sources. No raw shared state,
  * guest rows, management Signal records or financial sources leave here.
  * PMS uses its normal governed refresh; no forced sync or parallel poller. */
-export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,options:{surface?:'house'|'staff';conditionOnly?:boolean;canonicalToday?:CanonicalResult<CloudbedsTodaySnapshot>|null;onCore?:(value:StaffOverview)=>Promise<void>;externalExperience?:boolean}={}):Promise<StaffOverview>{
+export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,options:{surface?:'house'|'staff';conditionOnly?:boolean;canonicalToday?:CanonicalResult<CloudbedsTodaySnapshot>|null;onCore?:(value:StaffOverview)=>Promise<void>;externalExperience?:boolean;externalCategoryOccupancy?:boolean}={}):Promise<StaffOverview>{
  const granted=staffOverviewAccess(profile,options.surface??'staff'),access=options.conditionOnly?{...granted,picture:false,experience:false,countries:false,birthdays:false,map:false,programming:false,schedule:false}:granted,houseAccess=options.surface==='house'&&hasPropertyAccess(profile,STAFF_OVERVIEW_PROPERTY)&&hasPermission(profile,'HOUSE_OVERVIEW_VIEW');if(!(options.surface==='house'?houseAccess:access.page))throw Error('Overview access required.');
  const houseSurface=options.surface==='house';
  const asOf=new Date().toISOString(),birthdayDate=birthdayCalendarDate(asOf),birthdayTomorrow=new Date(Date.parse(birthdayDate+'T12:00:00Z')+86400000).toISOString().slice(0,10);
  const categoryAllowed=access.picture&&(!houseSurface||overviewFinancialAccess(profile).finance),categoryDate=birthdayDate,categoryYesterday=new Date(Date.parse(categoryDate+'T12:00:00Z')-86400000).toISOString().slice(0,10);
- const domains=[...(access.countries?['guest-nationalities-current-v6']:[]),...(houseSurface&&categoryAllowed?[`accommodation-report-v2-${categoryDate}-${categoryDate}`,`accommodation-report-v2-${categoryYesterday}-${categoryYesterday}`]:[])];
+ // House's progressive UI supplies its own authorized financial metric groups
+ // from /api/reports/accommodation-performance. Do not load the same full reports
+ // into this operational response when those groups already own their display.
+ // Standalone House JSON and Staff retain their existing occupancy sources.
+ const embeddedCategory=categoryAllowed&&!(houseSurface&&options.externalCategoryOccupancy);
+ const domains=[...(access.countries?['guest-nationalities-current-v6']:[]),...(houseSurface&&embeddedCategory?[`accommodation-report-v2-${categoryDate}-${categoryDate}`,`accommodation-report-v2-${categoryYesterday}-${categoryYesterday}`]:[])];
  // Independent saved sources start together. Dated reads wait only for their actual date dependency.
  // Both surfaces consume only these operational fields. The saved projection
  // checks the exact operating day without loading historical/financial payloads
@@ -102,6 +108,10 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const requirementsRead=access.priorities?Promise.allSettled([houseSurface
   ?listAllRequirements({propertyId:STAFF_OVERVIEW_PROPERTY,activeOnly:true})
   :Promise.all((['CLOUDBEDS','HOUSEKEEPING','MAINTENANCE','EVENT','GUEST'] as const).map(source=>listAllRequirements({propertyId:STAFF_OVERVIEW_PROPERTY,source,activeOnly:true}))).then(rows=>rows.flat())]):null;
+ // Lifecycle controls are independent saved input, like the active rows above.
+ // Start once here; classification and its fresh consistency proof still wait
+ // for exact House/PMS/work context. Hold failures without inventing empty controls.
+ const controlsRead=access.priorities?Promise.allSettled([measureActionPhase('overview_requirements_lifecycle',()=>listRequirementLifecycleControls())]):null;
  const canonicalRead=domains.length?settled(()=>measureActionPhase('overview_canonical',()=>readCanonicalDataMany<Nationalities|AccommodationPerformance>(domains,STAFF_OVERVIEW_PROPERTY))):Promise.resolve(new Map());
  const retainedRead=options.canonicalToday!==undefined?Promise.resolve(options.canonicalToday):access.pms?settled(()=>measureActionPhase('overview_pms',()=>getCanonicalCloudbedsToday())):Promise.resolve(null);
  const occupancyRead=!houseSurface&&categoryAllowed?Promise.all([categoryDate,categoryYesterday].map(date=>settled(()=>measureActionPhase('overview_occupancy',()=>readStaffCategoryOccupancy(date))))):Promise.resolve(null);
@@ -145,7 +155,10 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const queue=today&&ledger&&lateCheckout!==null?buildCloudbedsOperationsQueue(today,{lateCheckoutState:lateCheckout.document?.state,roomMoves:roomMovesForOperatingDate(ledger,operatingDate)}):null;
  if(queue)queue.sourceFreshness=sourceCurrent?'LIVE':'STALE';
  const work=workAfterCleaningClearance(queue?.turnover||[],normalizeCloudbedsWorkRecord(workDocument?.state),cleaningObstructionViews(house?.guestCases||[])),blocked=openBedBlockUnitIds(house?.guestCases||[],queue?{date:queue.date,asOf:queue.asOf,items:queue.turnover,work}:undefined);
- const population=access.priorities&&house&&tools&&requirementsRead?await settled(()=>measureActionPhase('overview_population',()=>getCurrentRequirementPopulation({requirements:requirementsRead.then(([result])=>{if(result.status==='rejected')throw result.reason;return result.value}),runtime:house,tools,queue,today:pms?{...pms,sync:{...pms.sync,freshness:sourceCurrent?'LIVE':'STALE'}}:null,workDocument}))):null;
+ const population=access.priorities&&house&&tools&&requirementsRead&&controlsRead?await settled(()=>measureActionPhase('overview_population',async()=>{
+  const [controls]=await controlsRead;if(controls.status==='rejected')throw controls.reason;
+  return getCurrentRequirementPopulation({requirements:requirementsRead.then(([result])=>{if(result.status==='rejected')throw result.reason;return result.value}),controls:controls.value,runtime:house,tools,queue,today:pms?{...pms,sync:{...pms.sync,freshness:sourceCurrent?'LIVE':'STALE'}}:null,workDocument});
+ })):null;
  const linkedRequirements=population?.retainedRequirements??(queue&&(access.turnover||access.map)?await settled(()=>measureActionPhase('overview_linked_fallback',()=>listRequirementsBySourceRefs({propertyId:STAFF_OVERVIEW_PROPERTY,source:'CLOUDBEDS',sourceRefs:queue.turnover.map(cloudbedsRequirementSourceRef),fresh:true}))):null);
  if(queue){const governance=linkedRequirements?incompleteTurnoverGovernance(queue,linkedRequirements):degradedTurnoverGovernance(queue,new Error('Requirement source unavailable'));if(governance.issues.length)queue.turnoverGovernance=governance;}
  // Only clearly operational sources; no financial/System/Standard commentary, evidence or titles.
