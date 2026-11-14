@@ -1,0 +1,61 @@
+name: D Overview exact-source optimized build
+
+'on':
+  push:
+    branches: [validate/d-overview-build-e316-20261113]
+
+permissions:
+  contents: read
+
+jobs:
+  exact-source-build:
+    if: github.repository == 'houseosmx/houseosmx' && github.ref == 'refs/heads/validate/d-overview-build-e316-20261113'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HOUSEOS_REQUIRE_MANAGED_DB: 'false'
+      HOUSEOS_DB_PATH: ${{ runner.temp }}/houseos-overview-build.sqlite
+      NEXT_TELEMETRY_DISABLED: '1'
+      CIRCLE_NODE_TOTAL: '2'
+    steps:
+      - name: Checkout exact reviewed application
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: e316200cfb753a6937aef9a3a1c9390b9b88944a
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify exact source and isolated environment
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = e316200cfb753a6937aef9a3a1c9390b9b88944a
+          test "$(git rev-parse HEAD^{tree})" = 19eff29e157e8ae8caf6381edb021bc13a09894d
+          test -z "$(git status --porcelain)"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const assert = require('node:assert/strict');
+          const config = JSON.parse(fs.readFileSync('vercel.json', 'utf8'));
+          assert.equal(config.git.deploymentEnabled['fix/d-overview-projection-read-01'], false);
+          assert.equal(Object.keys(config.git.deploymentEnabled).length, 167);
+          assert(Object.values(config.git.deploymentEnabled).every(value => value === false));
+          assert.equal(config.crons.length, 4);
+          const forbidden = Object.keys(process.env).filter(key => /^(?:SUPABASE_|NEXT_PUBLIC_SUPABASE_|CLOUDBEDS_|PARROT_|DIAMO_|VERCEL_|OPENAI_|DATABASE_URL$|POSTGRES_|PGHOST$|PGPASSWORD$)/i.test(key) && process.env[key]);
+          assert.equal(forbidden.length, 0, 'Provider/database environment must be absent');
+          console.log(JSON.stringify({source:'e316200cfb753a6937aef9a3a1c9390b9b88944a',tree:'19eff29e157e8ae8caf6381edb021bc13a09894d',isolated:true,guards:167,crons:4}));
+          NODE
+      - name: Setup pinned Node runtime
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.2'
+          check-latest: false
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Optimized application build only
+        run: npm run build
+      - name: Verify source remained unchanged
+        if: always()
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = e316200cfb753a6937aef9a3a1c9390b9b88944a
+          test "$(git rev-parse HEAD^{tree})" = 19eff29e157e8ae8caf6381edb021bc13a09894d
+          test -z "$(git diff --name-only)"
+
