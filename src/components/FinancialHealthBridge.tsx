@@ -5,6 +5,7 @@ import {createPortal} from "react-dom";
 import {usePathname} from "next/navigation";
 import {useAccessSession} from '@/components/AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
+import {clientSecurityIdentity} from '@/lib/client-security-context';
 
 type State="ON_TARGET"|"AHEAD"|"BEHIND"|"NOT_CONFIGURED"|"UNAVAILABLE";
 type PrivateRule={daysBefore:number;maxBookedPct:number;priceChangePct:number};
@@ -35,14 +36,9 @@ function assessmentTone(label:string){return label.includes("AT RISK")?"var(--da
 
 export function FinancialHealthBridge(){
   const pathname=usePathname();
-  const {profile}=useAccessSession();
-  const allowed=Boolean(profile&&hasPermission(profile,'OWNER_FINANCIAL_HEALTH')&&hasPropertyAccess(profile,'8335835769864192'));
+  const {profile,user,verification}=useAccessSession();
+  const allowed=Boolean(verification==='AUTHENTICATED'&&profile&&hasPermission(profile,'OWNER_FINANCIAL_HEALTH')&&hasPropertyAccess(profile,'8335835769864192'));
   const [host,setHost]=useState<HTMLElement|null>(null);
-  const [model,setModel]=useState<Model|null>(null);
-  const [draft,setDraft]=useState<Policy|null>(null);
-  const [error,setError]=useState("");
-  const [saving,setSaving]=useState(false);
-  const [open,setOpen]=useState(false);
 
   useEffect(()=>{
     if(pathname!=="/operations/money"||!allowed){setHost(null);return;}
@@ -54,17 +50,28 @@ export function FinancialHealthBridge(){
     return()=>{mounted=false;cancelAnimationFrame(frame);observer.disconnect();};
   },[pathname,allowed]);
 
-  const load=()=>fetch("/api/commercial/financial-health",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Financial Health unavailable");return body as Model;}).then(body=>{setModel(body);setDraft(body.policy);setError("");}).catch(e=>setError(e instanceof Error?e.message:"Financial Health unavailable"));
-  useEffect(()=>{if(pathname!=="/operations/money"||!allowed)return;load();const timer=window.setInterval(load,300_000);return()=>window.clearInterval(timer);},[pathname,allowed]);
+  // The only display host belongs to Money's selected Revenue strategy tab.
+  // Hidden/global mounting must not start its expensive financial source work.
+  if(pathname!=="/operations/money"||!host||!allowed)return null;
+  return createPortal(<FinancialHealthWorkspace key={clientSecurityIdentity(user,profile)}/>,host);
+}
+
+function FinancialHealthWorkspace(){
+  const [model,setModel]=useState<Model|null>(null);
+  const [draft,setDraft]=useState<Policy|null>(null);
+  const [error,setError]=useState("");
+  const [saving,setSaving]=useState(false);
+  const [open,setOpen]=useState(false);
+  const load=(signal?:AbortSignal)=>fetch("/api/commercial/financial-health",{cache:"no-store",signal}).then(async response=>{const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Financial Health unavailable");return body as Model;}).then(body=>{if(signal?.aborted)return;setModel(body);setDraft(body.policy);setError("");}).catch(e=>{if(!signal?.aborted)setError(e instanceof Error?e.message:"Financial Health unavailable")});
+  useEffect(()=>{let controller:AbortController|undefined;const refresh=()=>{controller?.abort();controller=new AbortController();void load(controller.signal)};refresh();const timer=window.setInterval(refresh,300_000);return()=>{window.clearInterval(timer);controller?.abort()};},[]);
 
   const save=async(publish:boolean)=>{if(!draft||!model)return;setSaving(true);try{const response=await fetch("/api/commercial/financial-health",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({policy:draft,expectedRevision:model.policyRevision,publish})});const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Could not save targets");await load();setOpen(false);}catch(e){setError(e instanceof Error?e.message:"Could not save targets");}finally{setSaving(false);}};
   const privateSignals=useMemo(()=>model?.demand.privateRoomDays.filter(row=>row.recommendation).slice(0,6)||[],[model]);
-  if(pathname!=="/operations/money"||!host||!allowed)return null;
 
   const h=model?.bedHealth,currency=h?.currency||"MXN";
   const governingNote=h?.governingReason==="GROWTH"?`10%+ style growth ambition currently governs`:h?.governingReason==="FLOOR"?"economic floor currently governs":h?.governingReason==="BOTH"?"floor and growth target are equal":"set floor / growth target";
 
-  return createPortal(<section style={{margin:"14px 0 18px",display:"grid",gap:12}}>
+  return <section style={{margin:"14px 0 18px",display:"grid",gap:12}}>
     <div style={{...card,borderWidth:2}}>
       <div style={{display:"flex",justifyContent:"space-between",gap:14,alignItems:"flex-start",flexWrap:"wrap"}}><div><div style={tiny}>WAVE 1 · FINANCIAL TARGET ENGINE + REVENUE / DEMAND ENGINE</div><h2 style={{margin:"5px 0 4px",fontSize:25}}>Financial health</h2><p style={{margin:0,fontSize:12,opacity:.72}}>Floor → Target → Pace → Forecast → Gap → Recovery → Action</p></div><div style={{textAlign:"right"}}><b style={{fontSize:13}}>{model?.policyActive?"TARGETS ACTIVE":model?.policy.status||"CONNECTING"}</b><div style={{...tiny,marginTop:3}}>{h?.period||"Loading"}</div></div></div>
       {error&&<div style={{marginTop:10,padding:9,border:"1px solid var(--danger,#a84532)",borderRadius:10,fontSize:11}}>{error}</div>}
@@ -117,5 +124,5 @@ export function FinancialHealthBridge(){
 
     <div style={card}><div style={tiny}>FORECAST BOUNDARY</div><p style={{fontSize:10,lineHeight:1.55,margin:"6px 0 0",opacity:.7}}>{h?.forecastMethod||"Forecast method loading"} <b>Diamo is not connected yet.</b> When integrated, Diamo can enrich expected pickup, market demand and pricing forecasts; House OS will retain the owner-defined floor and target logic. {model?.source.mutationBoundary}</p></div>
     {model?.demand.warnings.length?<div style={card}><div style={tiny}>SOURCE / POLICY NOTES</div>{model.demand.warnings.slice(0,5).map((warning,index)=><p key={index} style={{fontSize:10,margin:"6px 0",opacity:.7}}>{warning}</p>)}</div>:null}
-  </section>,host);
+  </section>;
 }
