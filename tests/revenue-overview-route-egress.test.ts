@@ -10,7 +10,7 @@ import {useOverviewSource,type OverviewSourceControl} from '@/lib/use-overview-s
 // Only the storage and authenticated identity boundaries are replaced. The
 // routes, models, canonical readers and provider helpers below are real.
 const f=vi.hoisted(()=>{
-  process.env.CLOUDBEDS_API_KEY='synthetic-isolated-key';process.env.CLOUDBEDS_ACCOUNTING_TOKEN='synthetic-isolated-key';
+  vi.stubEnv('CLOUDBEDS_API_KEY','synthetic-isolated-key');vi.stubEnv('CLOUDBEDS_ACCOUNTING_TOKEN','synthetic-isolated-key');
   return{documents:new Map<string,any>(),reads:vi.fn(),writes:vi.fn(),network:vi.fn(),signedIn:true,allowed:true,storageFailed:false,expectedNetwork:0};
 });
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'isolated-session'})})}));

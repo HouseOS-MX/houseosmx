@@ -4,7 +4,7 @@ import {staffSourceFixture} from './helpers/staff-overview-fixture';
 const f=vi.hoisted(()=>{
   // Legacy readers capture the API key on import. Keep that path exercisable;
   // the fetch stub below still prevents every real external request.
-  process.env.CLOUDBEDS_API_KEY='synthetic-never-sent';process.env.CLOUDBEDS_ACCOUNTING_TOKEN='synthetic-never-sent';
+  vi.stubEnv('CLOUDBEDS_API_KEY','synthetic-never-sent');vi.stubEnv('CLOUDBEDS_ACCOUNTING_TOKEN','synthetic-never-sent');
   return{network:vi.fn(),write:vi.fn(),pms:null as any};
 });
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'isolated-owner-session'})})}));
