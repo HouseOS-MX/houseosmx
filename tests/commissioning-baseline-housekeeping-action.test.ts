@@ -7,6 +7,7 @@ const f=vi.hoisted(()=>({db:null as PGlite|null,docs:{} as Record<string,any>,ro
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic'})})}));
 vi.mock('@/server/access-control',()=>({resolvedAccessProfileForUser:async()=>({permissions:f.allowed?'ALL':['HOUSEKEEPING_VIEW'],properties:['8335835769864192']}),permissionDenied:()=>Response.json({error:'denied'},{status:403})}));
 vi.mock('@/server/house-store',()=>({
+ storageMode:()=> 'sqlite',
  sessionUser:async()=>({id:'synthetic-cleaner',displayName:'Synthetic Cleaner',userCode:'98'}),
  getSharedDocument:async(scope:string)=>structuredClone(f.docs[scope]||null),
  getSharedDocumentsRaw:async(scopes:string[])=>new Map(scopes.filter(s=>f.docs[s]).map(s=>[s,structuredClone(f.docs[s])])),

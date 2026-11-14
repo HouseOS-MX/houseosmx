@@ -169,7 +169,8 @@
       "fix/c-expense-purchase-edit-delete": false,
       "fix/drink-counter-prominent-timer": false,
       "fix/a-frontdesk-shared-save-trace": false,
-      "fix/b-frontdesk-bounded-save": false
+      "fix/b-frontdesk-bounded-save": false,
+      "fix/d-core-loading-critical-path-01": false
     }
   },
   "crons": [
