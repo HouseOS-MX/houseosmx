@@ -27,7 +27,7 @@ const fact=(date:string,value=100)=>buildDailyFinancialFact({property:{id:proper
 function retain(domain:string,data:unknown,syncedAt="2026-10-08T17:00:00Z",revision=7){state.documents.set(scope(domain),{scope:scope(domain),revision,state:{schemaVersion:1,domain,propertyId,source:domain.startsWith("reporting")?"CLOUDBEDS_REPORTING":"CLOUDBEDS_DAILY_FINANCIAL+PARROT_POS",syncedAt,serviceDate:(data as {date:string}).date,data,attempts:1}})}
 const retainDay=(date:string,value=100)=>retain(`financial-daily-${date}`,fact(date,value));
 const dailyWrites=()=>state.writes.filter(value=>value.includes(":financial-daily-"));
-async function ensure(dates:string[]){const retained=await readCanonicalDataMany<unknown>(dates.map(date=>`financial-daily-${date}`),propertyId);return ensureCompletedBedFinancialFacts(dates,retained)}
+async function ensure(dates:string[]){return withLiveSourceRefresh(propertyId,'CLOUDBEDS',async()=>{const retained=await readCanonicalDataMany<unknown>(dates.map(date=>`financial-daily-${date}`),propertyId);return ensureCompletedBedFinancialFacts(dates,retained)})}
 // Recovery belongs to the existing producer; the subsequent screen only reads.
 const overview=async()=>{if(state.canRead)await withLiveSourceRefresh(propertyId,'CLOUDBEDS',()=>refreshOverviewBedFinancialFacts());return getOverviewFinancialPulse({} as any,{section:"bed"});};
 
@@ -87,13 +87,13 @@ describe("completed Bed canonical daily lifecycle",()=>{
     for(const date of ["2026-02-30","2026-10-09","not-a-date"])await expect(ensure([date])).rejects.toThrow("completed service dates only");
     expect(state.provider).not.toHaveBeenCalled();expect(state.writes).toEqual([]);
   });
-  it("bounds provider work and continues unresolved gaps on the next read",async()=>{
+  it("bounds provider work and continues unresolved gaps on the next producer cycle",async()=>{
     const dates=Array.from({length:8},(_,index)=>`2025-09-${String(index+1).padStart(2,"0")}`);
     await ensure(dates);expect(state.provider).toHaveBeenCalledTimes(4);expect(dailyWrites()).toHaveLength(4);
     await ensure(dates);expect(state.provider).toHaveBeenCalledTimes(8);expect(dailyWrites()).toHaveLength(8);
     await ensure(dates);expect(state.provider).toHaveBeenCalledTimes(8);expect(dailyWrites()).toHaveLength(8);
   });
-  it("does not allow unavailable dates to starve other gaps on subsequent reads",async()=>{
+  it("does not allow unavailable dates to starve other gaps on subsequent producer cycles",async()=>{
     const dates=Array.from({length:8},(_,index)=>`2025-09-${String(index+1).padStart(2,"0")}`);
     state.provider.mockImplementation(async(date:string)=>({...report(date),status:"UNAVAILABLE",today:period(null)}));
     await ensure(dates);await ensure(dates);expect(state.provider.mock.calls.map(([date])=>date)).toEqual(dates);expect(dailyWrites()).toEqual([]);
