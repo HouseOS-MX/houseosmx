@@ -2,6 +2,7 @@ import type {CloudbedsRevenuePeriod} from "@/server/cloudbeds-reporting-revenue"
 import {getCloudbedsCollectionsForDate} from "@/server/cloudbeds-collections";
 import type {CloudbedsBusinessData} from "@/server/cloudbeds-business";
 import {getCanonicalCloudbedsBusiness,getCanonicalCloudbedsFinance,getCanonicalCloudbedsReporting} from "@/server/cloudbeds-sync";
+import {getCanonicalData} from './canonical-data';
 
 const DASHBOARD_BASE="https://api.cloudbeds.com/api/v1.2/getDashboard";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -19,16 +20,21 @@ export async function getCloudbedsForwardOccupancy(dates:string[]):Promise<Forwa
   return Promise.all(dates.map(async date=>{try{return{date,...await dashboard(date),status:"LIVE" as const};}catch{return{date,occupancyPct:null,bookedUnits:null,livePhysicalUnits:null,arrivals:null,departures:null,inHouse:null,status:"UNAVAILABLE" as const};}}));
 }
 const reportLive=(status:string)=>status==="LIVE"||status==="PARTIAL";
-let forwardCache:{key:string;expires:number;rows:ForwardDay[]}|null=null;
-async function forwardHorizon(today:string){if(forwardCache&&forwardCache.key===today&&forwardCache.expires>Date.now())return forwardCache.rows;const dates=Array.from({length:14},(_,i)=>shiftDate(today,i+1));const results=await getCloudbedsForwardOccupancy(dates);forwardCache={key:today,expires:Date.now()+5*60*1000,rows:results};return results;}
+let forwardCache:{key:string;expires:number;rows:ForwardDay[];asOf:string}|null=null;
+async function forwardHorizon(today:string){if(forwardCache&&forwardCache.key===today&&forwardCache.expires>Date.now())return forwardCache;const dates=Array.from({length:14},(_,i)=>shiftDate(today,i+1));const asOf=new Date().toISOString(),results=await getCloudbedsForwardOccupancy(dates);forwardCache={key:today,expires:Date.now()+5*60*1000,rows:results,asOf};return forwardCache;}
+
+/** Same established domain and retention; outside the producer this is saved-only. */
+export function getCanonicalCloudbedsManagement(force=false){return getCanonicalData<CloudbedsManagementView>({liveSource:'CLOUDBEDS',domain:'management',source:'CLOUDBEDS_MANAGEMENT',propertyId:PROPERTY_ID,ttlMs:5*60_000,staleIfErrorMs:30*60_000,force,serviceDate:value=>value.today.date,loader:getCloudbedsManagementView})}
 
 export async function getCloudbedsManagementView():Promise<CloudbedsManagementView>{
   const todayDate=localDate();const yesterdayDate=shiftDate(todayDate,-1);
-  const [pulseResult,yesterdayResult,yesterdayCollections,forward14,businessResult]=await Promise.all([getCanonicalCloudbedsFinance(),getCanonicalCloudbedsReporting(yesterdayDate),getCloudbedsCollectionsForDate(yesterdayDate),forwardHorizon(todayDate),getCanonicalCloudbedsBusiness()]);
+  const [pulseResult,yesterdayResult,yesterdayCollections,forward,businessResult]=await Promise.all([getCanonicalCloudbedsFinance(),getCanonicalCloudbedsReporting(yesterdayDate),getCloudbedsCollectionsForDate(yesterdayDate),forwardHorizon(todayDate),getCanonicalCloudbedsBusiness()]);
+  const forward14=forward.rows;
   const pulse=pulseResult.data;const yesterdayReport=yesterdayResult.data;const business=businessResult.data;
   const todayReport=pulse.revenueReporting.today;const currency=pulse.financial?.currency||yesterdayCollections.currency||business.balances.currency||"MXN";
   const today:ManagementDay={date:todayDate,status:reportLive(pulse.revenueReporting.status)?"LIVE":"PARTIAL",occupancyPct:pulse.operations.occupancyPct,bookedUnits:pulse.operations.bookedUnits,adr:todayReport.adr,revpar:todayReport.revpar,roomRevenue:todayReport.roomRevenue,totalRevenue:todayReport.totalRevenue,collected:pulse.financial?.collected??null,refunds:pulse.financial?.refunds??null,arrivals:null,departures:null,inHouse:pulse.operations.occupiedUnits,source:"Canonical Cloudbeds PMS + Reporting + Accounting",note:"Today combines the canonical PMS occupancy snapshot, Cloudbeds reporting performance and Accounting cash movement."};
   const yp=yesterdayReport.today;const yesterday:ManagementDay={date:yesterdayDate,status:reportLive(yesterdayReport.status)||yesterdayCollections.status==="LIVE"?"LIVE":"PARTIAL",occupancyPct:yp.occupancyPct,bookedUnits:null,adr:yp.adr,revpar:yp.revpar,roomRevenue:yp.roomRevenue,totalRevenue:yp.totalRevenue,collected:yesterdayCollections.collected,refunds:yesterdayCollections.refunds,arrivals:null,departures:null,inHouse:null,source:"Canonical Cloudbeds Daily Financial + Accounting",note:"Yesterday is closed-day reporting plus transaction-time collections. Missing values remain unavailable rather than estimated."};
   const td=forward14[0]||null;const tomorrow:ManagementDay={date:td?.date||shiftDate(todayDate,1),status:td?.status==="LIVE"?"LIVE":"UNAVAILABLE",occupancyPct:td?.occupancyPct??null,bookedUnits:td?.bookedUnits??null,adr:null,revpar:null,roomRevenue:null,totalRevenue:null,collected:null,refunds:null,arrivals:td?.arrivals??null,departures:td?.departures??null,inHouse:td?.inHouse??null,source:"Cloudbeds PMS Dashboard",note:td?.status==="LIVE"?"Tomorrow shows only known forward PMS facts. House OS does not forecast revenue here.":"Cloudbeds tomorrow dashboard unavailable."};
-  return{ok:true,asOf:new Date().toISOString(),currency,livePhysicalUnits:pulse.operations.availableUnits,configuredCapacity:pulse.operations.configuredBedCapacity,today,yesterday,tomorrow,forward14,monthToDate:pulse.revenueReporting.monthToDate,business,source:"CLOUDBEDS_MANAGEMENT"};
+  const asOf=[pulseResult.sync.syncedAt,businessResult.sync.syncedAt,forward.asOf].sort((a,b)=>Date.parse(a)-Date.parse(b))[0];
+  return{ok:true,asOf,currency,livePhysicalUnits:pulse.operations.availableUnits,configuredCapacity:pulse.operations.configuredBedCapacity,today,yesterday,tomorrow,forward14,monthToDate:pulse.revenueReporting.monthToDate,business,source:"CLOUDBEDS_MANAGEMENT"};
 }
