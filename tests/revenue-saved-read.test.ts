@@ -55,7 +55,7 @@ it('keeps absent prior-year history unavailable and the original even-pace fallb
 });
 
 it('does not reuse recommendations after the published Standard or calendar input changes',async()=>{
- f.tools.standards[0].version=2;for(const read of [getRevenueStrategyReadModel,getFinancialHealthV2ReadModel,getCommercialWave1ReadModel])await expect(finish(read())).rejects.toThrow('Published Revenue definitions changed');expect(f.fetch).not.toHaveBeenCalled();expect(f.save).not.toHaveBeenCalled();
+ f.tools.standards[0].version=2;for(const read of [getRevenueStrategyReadModel,getFinancialHealthV2ReadModel,getCommercialWave1ReadModel])await expect(finish<unknown>(read())).rejects.toThrow('Published Revenue definitions changed');expect(f.fetch).not.toHaveBeenCalled();expect(f.save).not.toHaveBeenCalled();
 });
 
 it('returns 15 concurrent saved reads with independent fresh policy revisions and no provider or producer work',async()=>{
