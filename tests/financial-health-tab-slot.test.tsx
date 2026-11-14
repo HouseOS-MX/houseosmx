@@ -3,7 +3,7 @@ import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 const f=vi.hoisted(()=>({active:false,allowed:true,observe:null as null|(()=>void),read:vi.fn()}));
 vi.mock('next/navigation',()=>({usePathname:()=>'/operations/money'}));
-vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{id:'synthetic-owner',properties:['8335835769864192'],permissions:f.allowed?['OWNER_FINANCIAL_HEALTH']:[]}})}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({verification:'AUTHENTICATED',user:{id:'synthetic-owner',role:'Owner'},profile:{id:'synthetic-owner',properties:['8335835769864192'],permissions:f.allowed?['OWNER_FINANCIAL_HEALTH']:[]}})}));
 vi.mock('react-dom',()=>({createPortal:(node:React.ReactNode)=>node}));
 import {FinancialHealthBridge} from '@/components/FinancialHealthBridge';
 let renderer:ReactTestRenderer|undefined;

@@ -1,10 +1,11 @@
 "use client";
 
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {usePathname} from "next/navigation";
 import {useAccessSession} from '@/components/AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
+import {clientSecurityIdentity} from '@/lib/client-security-context';
 
 type State="ON_TARGET"|"AHEAD"|"BEHIND"|"NOT_CONFIGURED"|"UNAVAILABLE";
 type PrivateRule={daysBefore:number;maxBookedPct:number;priceChangePct:number};
@@ -35,14 +36,10 @@ function assessmentTone(label:string){return label.includes("AT RISK")?"var(--da
 
 export function FinancialHealthBridge(){
   const pathname=usePathname();
-  const {profile}=useAccessSession();
-  const allowed=Boolean(profile&&hasPermission(profile,'OWNER_FINANCIAL_HEALTH')&&hasPropertyAccess(profile,'8335835769864192'));
+  const {profile,user,verification}=useAccessSession();
+  const scopeAllowed=Boolean(profile&&hasPermission(profile,'OWNER_FINANCIAL_HEALTH')&&hasPropertyAccess(profile,'8335835769864192'));
+  const allowed=verification==='AUTHENTICATED'&&scopeAllowed;
   const [host,setHost]=useState<HTMLElement|null>(null);
-  const [model,setModel]=useState<Model|null>(null);
-  const [draft,setDraft]=useState<Policy|null>(null);
-  const [error,setError]=useState("");
-  const [saving,setSaving]=useState(false);
-  const [open,setOpen]=useState(false);
 
   useEffect(()=>{
     if(pathname!=="/operations/money"||!allowed){setHost(null);return;}
@@ -54,12 +51,47 @@ export function FinancialHealthBridge(){
     return()=>{mounted=false;cancelAnimationFrame(frame);observer.disconnect();};
   },[pathname,allowed]);
 
-  const load=()=>fetch("/api/commercial/financial-health",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Financial Health unavailable");return body as Model;}).then(body=>{setModel(body);setDraft(body.policy);setError("");}).catch(e=>setError(e instanceof Error?e.message:"Financial Health unavailable"));
-  useEffect(()=>{if(pathname!=="/operations/money"||!allowed)return;load();const timer=window.setInterval(load,300_000);return()=>window.clearInterval(timer);},[pathname,allowed]);
+  // The only display host belongs to Money's selected Revenue strategy tab.
+  // Hidden/global mounting must not start its expensive financial source work.
+  // AccessGate retains this same-identity editor during a transport-only pause.
+  // Definitive sign-out, denied permissions and changed security scope clear it.
+  if(pathname!=="/operations/money"||!scopeAllowed||verification==='CONFIRMED_UNAUTHENTICATED')return null;
+  return <FinancialHealthWorkspace key={clientSecurityIdentity(user,profile)} host={allowed?host:null}/>;
+}
 
-  const save=async(publish:boolean)=>{if(!draft||!model)return;setSaving(true);try{const response=await fetch("/api/commercial/financial-health",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({policy:draft,expectedRevision:model.policyRevision,publish})});const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Could not save targets");await load();setOpen(false);}catch(e){setError(e instanceof Error?e.message:"Could not save targets");}finally{setSaving(false);}};
+function FinancialHealthWorkspace({host}:{host:HTMLElement|null}){
+  const [model,setModel]=useState<Model|null>(null);
+  const [editor,setEditor]=useState<{draft:Policy;baseline:Policy;revision:number}|null>(null);
+  const draft=editor?.draft??null;
+  const setDraft=(next:Policy)=>setEditor(current=>current?{...current,draft:next}:null);
+  const [error,setError]=useState("");
+  const [saving,setSaving]=useState(false);
+  const [open,setOpen]=useState(false);
+  const [readState,setReadState]=useState<'IDLE'|'REFRESHING'|'CONFIRMED'|'FAILED'>('IDLE');
+  const [saveReadbackPending,setSaveReadbackPending]=useState(false);
+  const readable=useRef(Boolean(host)),readController=useRef<AbortController|null>(null);
+  readable.current=Boolean(host);
+  const load=async()=>{
+    if(!readable.current)return false;
+    readController.current?.abort();const controller=new AbortController();readController.current=controller;setReadState('REFRESHING');
+    try{
+      const response=await fetch("/api/commercial/financial-health",{cache:"no-store",signal:controller.signal});
+      const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Financial Health unavailable");
+      if(controller.signal.aborted||!readable.current)return false;
+      setModel(body as Model);setEditor(current=>current&&JSON.stringify(current.draft)!==JSON.stringify(current.baseline)?current:{draft:body.policy,baseline:body.policy,revision:body.policyRevision});setError("");setReadState('CONFIRMED');setSaveReadbackPending(false);return true;
+    }catch(e){if(!controller.signal.aborted&&readable.current){setError(e instanceof Error?e.message:"Financial Health unavailable");setReadState('FAILED')}return false;}
+  };
+  useEffect(()=>{
+    readable.current=Boolean(host);if(!host){setReadState('IDLE');return;}
+    void load();const timer=window.setInterval(()=>void load(),300_000);
+    return()=>{readable.current=false;window.clearInterval(timer);readController.current?.abort();setReadState('IDLE')};
+  },[host]);
+
+  const save=async(publish:boolean)=>{if(!readable.current||!draft||!model||!editor||saving)return;setSaving(true);try{const response=await fetch("/api/commercial/financial-health",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({policy:draft,expectedRevision:editor.revision,publish})});const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Could not save targets");if(body.policy&&Number.isSafeInteger(body.revision))setEditor(current=>current?{draft:JSON.stringify(current.draft)===JSON.stringify(draft)?body.policy:current.draft,baseline:body.policy,revision:body.revision}:current);setSaveReadbackPending(true);if(await load())setOpen(false);}catch(e){setError(e instanceof Error?e.message:"Could not save targets");}finally{setSaving(false);}};
   const privateSignals=useMemo(()=>model?.demand.privateRoomDays.filter(row=>row.recommendation).slice(0,6)||[],[model]);
-  if(pathname!=="/operations/money"||!host||!allowed)return null;
+  // Keep same-identity editor state across tabs; visibility owns I/O, not drafts.
+  // The parent key/unmount still discards it on identity or authorization loss.
+  if(!host)return null;
 
   const h=model?.bedHealth,currency=h?.currency||"MXN";
   const governingNote=h?.governingReason==="GROWTH"?`10%+ style growth ambition currently governs`:h?.governingReason==="FLOOR"?"economic floor currently governs":h?.governingReason==="BOTH"?"floor and growth target are equal":"set floor / growth target";
@@ -67,6 +99,8 @@ export function FinancialHealthBridge(){
   return createPortal(<section style={{margin:"14px 0 18px",display:"grid",gap:12}}>
     <div style={{...card,borderWidth:2}}>
       <div style={{display:"flex",justifyContent:"space-between",gap:14,alignItems:"flex-start",flexWrap:"wrap"}}><div><div style={tiny}>WAVE 1 · FINANCIAL TARGET ENGINE + REVENUE / DEMAND ENGINE</div><h2 style={{margin:"5px 0 4px",fontSize:25}}>Financial health</h2><p style={{margin:0,fontSize:12,opacity:.72}}>Floor → Target → Pace → Forecast → Gap → Recovery → Action</p></div><div style={{textAlign:"right"}}><b style={{fontSize:13}}>{model?.policyActive?"TARGETS ACTIVE":model?.policy.status||"CONNECTING"}</b><div style={{...tiny,marginTop:3}}>{h?.period||"Loading"}</div></div></div>
+      {model&&readState!=='CONFIRMED'&&<p role="status" style={tiny}>LAST CONFIRMED · {model.asOf} · {readState==='FAILED'?'Refresh unavailable':'Refreshing'}</p>}
+      {saveReadbackPending&&<p role="status" style={tiny}>Save accepted · Canonical readback pending</p>}
       {error&&<div style={{marginTop:10,padding:9,border:"1px solid var(--danger,#a84532)",borderRadius:10,fontSize:11}}>{error}</div>}
     </div>
 
