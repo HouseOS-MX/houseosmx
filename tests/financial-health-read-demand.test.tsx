@@ -24,7 +24,7 @@ beforeEach(()=>{
  vi.stubGlobal('window',{setInterval:f.interval,clearInterval:f.clear});
  vi.stubGlobal('fetch',f.fetch.mockImplementation(async(url:string,init?:RequestInit)=>{expect(url).toBe('/api/commercial/financial-health');if(init?.method==='PUT'){expect(f.write).not.toBeNull();return f.write!}expect(init?.method).toBeUndefined();expect(init?.cache).toBe('no-store');return f.next??Response.json(model())}));
 });
-afterEach(async()=>{if(tree)await act(async()=>tree!.unmount());tree=undefined;expect(f.fetch.mock.calls.every(([,init])=>!init?.method||init.method==='GET'||init.method==='PUT'&&f.write!==null)).toBe(true);vi.unstubAllGlobals()});
+afterEach(async()=>{if(tree)await act(async()=>tree!.unmount());tree=undefined;expect(f.fetch.mock.calls.every(([,init])=>!init?.method||init.method==='GET'||init.method==='PUT'&&f.write!==null)).toBe(true);vi.useRealTimers();vi.unstubAllGlobals()});
 
 it.each(['expenses','pnl','budget','payments','history'])('%s has no Financial Health host, request or interval',async()=>{await render();expect(tree!.toJSON()).toBeNull();expect(f.fetch).not.toHaveBeenCalled();expect(f.interval).not.toHaveBeenCalled()});
 it.each(['/operations/overview','/operations/staff-overview','/app','/owner'])('%s never starts this unrelated bridge even when a stale host was retained',async path=>{f.path=path;f.host=true;await render();expect(tree!.toJSON()).toBeNull();expect(f.fetch).not.toHaveBeenCalled();expect(f.interval).not.toHaveBeenCalled()});
@@ -91,4 +91,49 @@ it.each(['identity','role','permission','property','sign-out'] as const)('clears
  await render();expect(floor()).toBeUndefined();expect(text()).not.toContain('987654');
  if(boundary==='permission')f.permission=true;if(boundary==='property')f.property='8335835769864192';if(boundary==='sign-out')f.verification='AUTHENTICATED';
  await render();expect(floor()).toBeUndefined();await editFloor('123456');expect(floor()).toBe(123456);
+});
+
+it.each(['hidden','paused','unmounted'] as const)('finishes an already submitted write without a hidden post-save GET when %s',async boundary=>{
+ f.host=true;await render();await editFloor();let finish!:(response:Response)=>void;
+ f.write=new Promise(resolve=>{finish=resolve});let pending!:Promise<void>;
+ await act(async()=>{pending=tree!.root.findAllByType('button').find(button=>button.children.includes('Save draft'))!.props.onClick()});
+ const put=f.fetch.mock.calls.find(([,init])=>init?.method==='PUT')!;expect(put[1].signal).toBeUndefined();
+ if(boundary==='hidden')await host(false);if(boundary==='paused'){f.verification='VERIFICATION_UNAVAILABLE';await render()}if(boundary==='unmounted'){await act(async()=>tree!.unmount());tree=undefined}
+ const saved=model();saved.policy.financial.monthlyBedRevenueFloor=987654;saved.policyRevision=4;
+ await act(async()=>{finish(Response.json({ok:true,policy:saved.policy,revision:4}));await pending});
+ expect(f.fetch.mock.calls.map(([,init])=>init?.method??'GET')).toEqual(['GET','PUT']);
+ if(boundary!=='unmounted'){
+  let readback!:(response:Response)=>void;f.next=new Promise(resolve=>{readback=resolve});
+  if(boundary==='hidden')await host(true);else{f.verification='AUTHENTICATED';await render()}
+  expect(text()).toContain('Save accepted');expect(text()).toContain('Canonical readback pending');expect(text()).toContain('LAST CONFIRMED');expect(floor()).toBe(987654);
+  await act(async()=>readback(Response.json(saved)));expect(text()).not.toContain('Canonical readback pending');expect(f.fetch.mock.calls.filter(([,init])=>init?.method==='PUT')).toHaveLength(1);expect(floor()).toBe(987654);
+ }
+});
+it.each(['hidden','paused'] as const)('aborts an in-flight post-save readback when %s without replaying the durable write',async boundary=>{
+ f.host=true;await render();await editFloor();let readback!:(response:Response)=>void;
+ f.next=new Promise(resolve=>{readback=resolve});const saved=model();saved.policy.financial.monthlyBedRevenueFloor=987654;saved.policyRevision=4;
+ f.write=Promise.resolve(Response.json({ok:true,policy:saved.policy,revision:4}));let pending!:Promise<void>;
+ await act(async()=>{pending=tree!.root.findAllByType('button').find(button=>button.children.includes('Save draft'))!.props.onClick()});
+ expect(f.fetch).toHaveBeenCalledTimes(3);const signal=f.fetch.mock.calls[2][1].signal as AbortSignal;
+ if(boundary==='hidden')await host(false);else{f.verification='VERIFICATION_UNAVAILABLE';await render()}
+ expect(signal.aborted).toBe(true);await act(async()=>{readback(Response.json({...saved,source:{mutationBoundary:'LATE CANCELLED READBACK'}}));await pending});
+ f.next=Promise.resolve(Response.json(saved));if(boundary==='hidden')await host(true);else{f.verification='AUTHENTICATED';await render()}
+ expect(text()).not.toContain('LATE CANCELLED READBACK');expect(text()).not.toContain('Canonical readback pending');expect(f.fetch.mock.calls.filter(([,init])=>init?.method==='PUT')).toHaveLength(1);expect(floor()).toBe(987654);
+});
+it('qualifies retained financial data with its original timestamp after a long-hidden reopen until a fresh read succeeds',async()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-14T16:00:00Z'));
+ f.host=true;await render();await editFloor();await host(false);vi.setSystemTime(new Date('2026-11-14T20:00:00Z'));
+ let finish!:(response:Response)=>void;f.next=new Promise(resolve=>{finish=resolve});await host(true);
+ expect(text()).toContain('LAST CONFIRMED');expect(text()).toContain('2026-11-14T16:00:00Z');expect(text()).toContain('Refreshing');expect(text()).not.toContain('2026-11-14T20:00:00Z');expect(floor()).toBe(987654);
+ const fresh={...model(),asOf:'2026-11-14T20:00:00Z'};await act(async()=>finish(Response.json(fresh)));
+ expect(text()).not.toContain('LAST CONFIRMED');expect(text()).not.toContain('Refreshing');expect(floor()).toBe(987654);
+});
+it('keeps the original retained timestamp and explicit unavailable qualification if reopening refresh fails',async()=>{
+ f.host=true;await render();await host(false);f.next=Promise.resolve(Response.json({ok:false,error:'Synthetic read unavailable'},{status:503}));await host(true);
+ expect(text()).toContain('LAST CONFIRMED');expect(text()).toContain('2026-11-14T16:00:00Z');expect(text()).toContain('Refresh unavailable');expect(text()).toContain('Synthetic read unavailable');
+});
+it('distinguishes a successful write from a failed canonical readback and keeps the editor open',async()=>{
+ f.host=true;await render();await editFloor();const saved=model();saved.policy.financial.monthlyBedRevenueFloor=987654;saved.policyRevision=4;
+ f.write=Promise.resolve(Response.json({ok:true,policy:saved.policy,revision:4}));f.next=Promise.resolve(Response.json({ok:false,error:'Synthetic readback unavailable'},{status:503}));await saveDraft();
+ expect(text()).toContain('Save accepted');expect(text()).toContain('Canonical readback pending');expect(text()).toContain('Synthetic readback unavailable');expect(floor()).toBe(987654);
 });

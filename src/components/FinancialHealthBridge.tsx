@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {usePathname} from "next/navigation";
 import {useAccessSession} from '@/components/AccessGate';
@@ -67,10 +67,27 @@ function FinancialHealthWorkspace({host}:{host:HTMLElement|null}){
   const [error,setError]=useState("");
   const [saving,setSaving]=useState(false);
   const [open,setOpen]=useState(false);
-  const load=(signal?:AbortSignal)=>fetch("/api/commercial/financial-health",{cache:"no-store",signal}).then(async response=>{const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Financial Health unavailable");return body as Model;}).then(body=>{if(signal?.aborted)return;setModel(body);setEditor(current=>current&&JSON.stringify(current.draft)!==JSON.stringify(current.baseline)?current:{draft:body.policy,baseline:body.policy,revision:body.policyRevision});setError("");}).catch(e=>{if(!signal?.aborted)setError(e instanceof Error?e.message:"Financial Health unavailable")});
-  useEffect(()=>{if(!host)return;let controller:AbortController|undefined;const refresh=()=>{controller?.abort();controller=new AbortController();void load(controller.signal)};refresh();const timer=window.setInterval(refresh,300_000);return()=>{window.clearInterval(timer);controller?.abort()};},[host]);
+  const [readState,setReadState]=useState<'IDLE'|'REFRESHING'|'CONFIRMED'|'FAILED'>('IDLE');
+  const [saveReadbackPending,setSaveReadbackPending]=useState(false);
+  const readable=useRef(Boolean(host)),readController=useRef<AbortController|null>(null);
+  readable.current=Boolean(host);
+  const load=async()=>{
+    if(!readable.current)return false;
+    readController.current?.abort();const controller=new AbortController();readController.current=controller;setReadState('REFRESHING');
+    try{
+      const response=await fetch("/api/commercial/financial-health",{cache:"no-store",signal:controller.signal});
+      const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Financial Health unavailable");
+      if(controller.signal.aborted||!readable.current)return false;
+      setModel(body as Model);setEditor(current=>current&&JSON.stringify(current.draft)!==JSON.stringify(current.baseline)?current:{draft:body.policy,baseline:body.policy,revision:body.policyRevision});setError("");setReadState('CONFIRMED');setSaveReadbackPending(false);return true;
+    }catch(e){if(!controller.signal.aborted&&readable.current){setError(e instanceof Error?e.message:"Financial Health unavailable");setReadState('FAILED')}return false;}
+  };
+  useEffect(()=>{
+    readable.current=Boolean(host);if(!host){setReadState('IDLE');return;}
+    void load();const timer=window.setInterval(()=>void load(),300_000);
+    return()=>{readable.current=false;window.clearInterval(timer);readController.current?.abort();setReadState('IDLE')};
+  },[host]);
 
-  const save=async(publish:boolean)=>{if(!draft||!model||!editor)return;setSaving(true);try{const response=await fetch("/api/commercial/financial-health",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({policy:draft,expectedRevision:editor.revision,publish})});const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Could not save targets");if(body.policy&&Number.isSafeInteger(body.revision))setEditor({draft:body.policy,baseline:body.policy,revision:body.revision});await load();setOpen(false);}catch(e){setError(e instanceof Error?e.message:"Could not save targets");}finally{setSaving(false);}};
+  const save=async(publish:boolean)=>{if(!readable.current||!draft||!model||!editor||saving)return;setSaving(true);try{const response=await fetch("/api/commercial/financial-health",{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({policy:draft,expectedRevision:editor.revision,publish})});const body=await response.json();if(!response.ok||body?.ok!==true)throw new Error(body?.error||"Could not save targets");if(body.policy&&Number.isSafeInteger(body.revision))setEditor(current=>current?{draft:JSON.stringify(current.draft)===JSON.stringify(draft)?body.policy:current.draft,baseline:body.policy,revision:body.revision}:current);setSaveReadbackPending(true);if(await load())setOpen(false);}catch(e){setError(e instanceof Error?e.message:"Could not save targets");}finally{setSaving(false);}};
   const privateSignals=useMemo(()=>model?.demand.privateRoomDays.filter(row=>row.recommendation).slice(0,6)||[],[model]);
   // Keep same-identity editor state across tabs; visibility owns I/O, not drafts.
   // The parent key/unmount still discards it on identity or authorization loss.
@@ -82,6 +99,8 @@ function FinancialHealthWorkspace({host}:{host:HTMLElement|null}){
   return createPortal(<section style={{margin:"14px 0 18px",display:"grid",gap:12}}>
     <div style={{...card,borderWidth:2}}>
       <div style={{display:"flex",justifyContent:"space-between",gap:14,alignItems:"flex-start",flexWrap:"wrap"}}><div><div style={tiny}>WAVE 1 · FINANCIAL TARGET ENGINE + REVENUE / DEMAND ENGINE</div><h2 style={{margin:"5px 0 4px",fontSize:25}}>Financial health</h2><p style={{margin:0,fontSize:12,opacity:.72}}>Floor → Target → Pace → Forecast → Gap → Recovery → Action</p></div><div style={{textAlign:"right"}}><b style={{fontSize:13}}>{model?.policyActive?"TARGETS ACTIVE":model?.policy.status||"CONNECTING"}</b><div style={{...tiny,marginTop:3}}>{h?.period||"Loading"}</div></div></div>
+      {model&&readState!=='CONFIRMED'&&<p role="status" style={tiny}>LAST CONFIRMED · {model.asOf} · {readState==='FAILED'?'Refresh unavailable':'Refreshing'}</p>}
+      {saveReadbackPending&&<p role="status" style={tiny}>Save accepted · Canonical readback pending</p>}
       {error&&<div style={{marginTop:10,padding:9,border:"1px solid var(--danger,#a84532)",borderRadius:10,fontSize:11}}>{error}</div>}
     </div>
 
