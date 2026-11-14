@@ -30,6 +30,7 @@ import {GET as management} from '@/app/api/integrations/cloudbeds/management/rou
 import {GET as finance} from '@/app/api/integrations/cloudbeds/finance/route';
 import {GET as accommodation} from '@/app/api/reports/accommodation-performance/route';
 import {GET as financialPulse} from '@/app/api/operations/overview-financial-pulse/route';
+import {GET as guestIntelligence} from '@/app/api/integrations/cloudbeds/guest-intelligence/route';
 import {revenueDefinitionKey,revenueStandardSeed} from '@/server/revenue-strategy';
 import {withLiveSourceRefresh,liveSourceRefreshAllowed} from '@/server/live-source-policy';
 import {cloudbedsFetch,withCloudbedsRequestBudget} from '@/server/cloudbeds-request';
@@ -128,4 +129,11 @@ it.each([
     await act(async()=>tree!.unmount());tree=undefined;
     await act(async()=>{tree=create(createElement(Probe))});expect(latest.latestAttempt).toBe('SUCCESS');expect(httpReads).toHaveBeenCalledTimes(3);
   }finally{if(tree)await act(async()=>tree!.unmount());}
+});
+
+it.each(['','?view=retained','?view=retained&projection=country-context'])('Overview guest-source opening and retry %s never replace unavailable saved evidence with provider work',async query=>{
+  for(let attempt=0;attempt<3;attempt++){
+    const response=await guestIntelligence(new Request(`https://isolated.invalid/api/integrations/cloudbeds/guest-intelligence${query}`));
+    expect([404,502]).toContain(response.status);expect((await response.json()).ok).toBe(false);
+  }
 });
