@@ -1,3 +1,4 @@
+import type {RevenueSavedInputs} from './revenue-saved-inputs';
 import {cloudbedsFetch} from './cloudbeds-request';
 import type {CalendarEvent,StandardTemplateDefinition,ToolsState} from "@/domain/tools";
 import {evaluateRevenueStrategy,revenueStrategyErrors,type RevenueDormTier,type RevenueInventoryDay,type RevenueManagedEvent,type RevenueReservation,type RevenueSeason,type RevenueStrategyConfig} from "@/domain/revenue-strategy";
@@ -98,7 +99,7 @@ function inventoryDays(from:string,to:string,catalogRows:CatalogUnit[],reservati
   return{days,tierCapacity};
 }
 
-export async function getRevenueStrategyReadModel(saved?:Awaited<ReturnType<typeof import('./revenue-saved-inputs').getSavedRevenueInputs>>):Promise<RevenueStrategyReadModel>{
+export async function getRevenueStrategyReadModel(saved?:RevenueSavedInputs&{ageMs:number;freshness:'CURRENT'|'LAST_CONFIRMED'}):Promise<RevenueStrategyReadModel>{
   const source=saved??await(await import('./revenue-saved-inputs')).getSavedRevenueInputs();
   const toolsDoc=await readSharedDocumentFields('tools',['standards','calendarEvents']),tools=withApapachoLivePolicy(toolsDoc?.state);
   if(revenueDefinitionKey(tools)!==source.revenueDefinitionKey)throw new Error('Published Revenue definitions changed. The shared refresh must confirm the new recommendations.');

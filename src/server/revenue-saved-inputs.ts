@@ -17,7 +17,7 @@ const priorYear=(date:string)=>{const[y,m,d]=date.split('-').map(Number);return 
 const monthEnd=(date:string)=>{const[y,m]=date.split('-').map(Number);return new Date(Date.UTC(y,m,0)).toISOString().slice(0,10)};
 
 /** No loader, retry, history update or provider fallback exists on this path. */
-export async function getSavedRevenueInputs(){
+export async function getSavedRevenueInputs():Promise<RevenueSavedInputs&{ageMs:number;freshness:'CURRENT'|'LAST_CONFIRMED'}>{
  const saved=await readCanonicalData<RevenueSavedInputs>(REVENUE_INPUT_DOMAIN,PROPERTY),source=saved?.data;
  if(!source||source.schemaVersion!==1||source.propertyId!==PROPERTY||source.date!==localDate()||source.management?.today.date!==source.date||source.revenue?.date!==source.date||source.revenue.propertyId!==PROPERTY||sourceAge(source.asOf)>LIVE_RETAIN_MS||saved!.sync.syncedAt!==source.asOf)throw new Error('Saved Revenue source is unavailable or expired. The shared refresh must confirm it.');
  const ageMs=sourceAge(source.asOf),freshness=ageMs<=LIVE_REFRESH_MS?'CURRENT' as const:'LAST_CONFIRMED' as const;

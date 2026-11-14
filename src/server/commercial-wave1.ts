@@ -7,7 +7,7 @@ import type {CloudbedsManagementView} from "@/server/cloudbeds-management";
 import type {CanonicalResult} from "@/server/canonical-data";
 import type {CloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
-import {getRevenueStrategyReadModel} from "@/server/revenue-strategy";
+import {getRevenueStrategyReadModel,type RevenueStrategyReadModel} from "@/server/revenue-strategy";
 import {liveSourceRefreshAllowed} from './live-source-policy';
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -100,7 +100,7 @@ export async function privateRoomReadModel(today:string,lookaheadDays:number,pol
 function startOfWeek(date:string){const d=new Date(`${date}T00:00:00Z`),day=d.getUTCDay()||7;d.setUTCDate(d.getUTCDate()-day+1);return d.toISOString().slice(0,10);}
 export async function weekRevenue(today:string,report:typeof getCanonicalCloudbedsReporting){const start=startOfWeek(today),dates:Array<string>=[];for(let cursor=start;cursor<=today;cursor=shiftDate(cursor,1))dates.push(cursor);const reports=await Promise.all(dates.map(date=>report(date).catch(()=>null)));const values=reports.map(row=>row?.data.today.totalRevenue??null);return values.some(value=>value!==null)?round(values.reduce<number>((sum,value)=>sum+(value??0),0)):null;}
 
-export type CommercialSourceInputs={asOf:string;date:string;management:CloudbedsManagementView;revenue:Awaited<ReturnType<typeof getRevenueStrategyReadModel>>;weekTotal:number|null;priorDayReport:CanonicalResult<CloudbedsRevenueReporting>|null;privateRooms:Awaited<ReturnType<typeof privateRoomReadModel>>|null;history:DemandHistory};
+export type CommercialSourceInputs={asOf:string;date:string;management:CloudbedsManagementView;revenue:RevenueStrategyReadModel;weekTotal:number|null;priorDayReport:CanonicalResult<CloudbedsRevenueReporting>|null;privateRooms:Awaited<ReturnType<typeof privateRoomReadModel>>|null;history:DemandHistory};
 export async function getCommercialWave1ReadModel():Promise<CommercialWave1ReadModel>{
   const [source,current]=await Promise.all([(await import('./revenue-saved-inputs')).getSavedRevenueInputs(),getCommercialWave1Policy()]);
   const revenue=await getRevenueStrategyReadModel(source);
