@@ -7,7 +7,7 @@ import {emitDobSupportingDiagnostics} from './canonical-refresh-diagnostics';
 import type {OperationalReceipt} from './scheduled-operational-status';
 
 export const LIVE_CRITERIA_VERSION=2;
-export type RefreshPhase={name:string;ok:boolean;coverage?:'PARTIAL'|'PROVISIONAL';date?:string;failureDiagnostics?:SupportingFailureSummary;receipt?:OperationalReceipt};
+export type RefreshPhase={name:string;ok:boolean;coverage?:'PARTIAL'|'PROVISIONAL';date?:string;failureDiagnostics?:SupportingFailureSummary;receipt?:OperationalReceipt;/** Supporting financial failure remains explicit without changing core readiness. */requiredForCore?:false};
 export type RefreshAttempt={criteriaVersion?:number;sourceDate?:string;interval:number;startedAt:string;completedAt:string|null;status:'RUNNING'|'CONFIRMED'|'PARTIAL'|'FAILED';phases:RefreshPhase[]};
 type Cadence={attempts:RefreshAttempt[]};
 // Keep previous criteria markers intact; neither reinterpret nor migrate them.
@@ -49,7 +49,7 @@ export async function runLiveRefreshInterval(property:string,source:LiveSource,r
    if(!saved.ok)throw Error('Live refresh progress conflicted.');receiptRevision=saved.document.revision;
   };
   const execute=()=>run(publish);
-  try{attempt.phases=await (source==='CLOUDBEDS'?withCloudbedsRequestBudget(execute,{cooldownUntil:lease.cooldownUntil,rememberCooldown:until=>rememberSharedRefreshCooldown(lease,until)}):execute());attempt.sourceDate=attempt.phases.find(p=>p.name==='saved-core-evidence'&&p.ok)?.date;attempt.status=attempt.phases.length>0&&attempt.phases.every(p=>p.ok)?'CONFIRMED':'FAILED';}
+  try{attempt.phases=await (source==='CLOUDBEDS'?withCloudbedsRequestBudget(execute,{cooldownUntil:lease.cooldownUntil,rememberCooldown:until=>rememberSharedRefreshCooldown(lease,until)}):execute());attempt.sourceDate=attempt.phases.find(p=>p.name==='saved-core-evidence'&&p.ok)?.date;attempt.status=attempt.phases.length>0&&attempt.phases.every(p=>p.ok||p.requiredForCore===false)?'CONFIRMED':'FAILED';}
   catch{attempt.status='FAILED';}
   attempt.completedAt=new Date().toISOString();
   const dob=attempt.phases.find(p=>p.name==='dob-birthday');

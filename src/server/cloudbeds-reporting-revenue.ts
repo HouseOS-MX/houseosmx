@@ -1,3 +1,4 @@
+import {cloudbedsProducerReadFetch} from './cloudbeds-request';
 const INSIGHTS_BASE="https://api.cloudbeds.com/datainsights/v1.1";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 
@@ -37,7 +38,7 @@ async function insightsGet(path:string,query:Record<string,string|number|undefin
   const url=new URL(`${INSIGHTS_BASE}${path}`);for(const [key,value] of Object.entries(query))if(value!==undefined)url.searchParams.set(key,String(value));
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),15000);
   try{
-    const response=await fetch(url,{method:"GET",cache:"no-store",signal:controller.signal,headers:{accept:"application/json",Authorization:`Bearer ${token}`,"X-PROPERTY-ID":PROPERTY_ID}});
+    const response=await cloudbedsProducerReadFetch(url,{method:"GET",cache:"no-store",signal:controller.signal,headers:{accept:"application/json",Authorization:`Bearer ${token}`,"X-PROPERTY-ID":PROPERTY_ID}});
     const text=await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{payload=text}
     if(!response.ok){const root=record(payload);const nested=record(root?.error);const message=firstString(root,["message","detail","title"])||firstString(nested,["message","description","detail","title"])||`Cloudbeds Insights failed (${response.status}).`;const error=new Error(message) as Error&{status?:number};error.status=response.status;throw error}
     return payload;

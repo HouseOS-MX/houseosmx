@@ -1,7 +1,8 @@
 import {commercialPolicyErrors,normalizeCommercialWave1Policy,type CommercialWave1Policy,type TargetState} from "@/domain/commercial-wave1";
 import {getCanonicalCloudbedsReporting} from "@/server/cloudbeds-sync";
-import {getCloudbedsManagementView} from "@/server/cloudbeds-management";
-import {getCommercialWave1Policy,getCommercialWave1ReadModel,saveCommercialWave1Policy} from "@/server/commercial-wave1";
+import {buildCommercialWave1ReadModel,getCommercialWave1Policy,getCommercialWave1ReadModel,saveCommercialWave1Policy} from "@/server/commercial-wave1";
+import {getSavedRevenueInputs} from './revenue-saved-inputs';
+import {getRevenueStrategyReadModel} from './revenue-strategy';
 
 const DAY_MS=86_400_000;
 const round=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
@@ -73,6 +74,7 @@ export type FinancialHealthV2ReadModel={
   financial:Awaited<ReturnType<typeof getCommercialWave1ReadModel>>["financial"];
   demand:Awaited<ReturnType<typeof getCommercialWave1ReadModel>>["demand"];
   source:{actuals:string;history:string;forecast:string;demand:string;diamo:string;mutationBoundary:string};
+  freshness:{state:'CURRENT'|'LAST_CONFIRMED';confirmedAt:string;ageMs:number};
 };
 
 function governingTarget(floor:number|null,growthTarget:number|null){
@@ -100,11 +102,11 @@ function recoveryStrength(estimated:number|null,required:number|null):RecoveryDa
 }
 
 export async function getFinancialHealthV2ReadModel():Promise<FinancialHealthV2ReadModel>{
-  const asOf=new Date().toISOString(),date=localDate();
-  const [{policy:rawPolicy,revision},management,base]=await Promise.all([getCommercialWave1Policy(),getCloudbedsManagementView(),getCommercialWave1ReadModel()]);
-  const policy=normalizeCommercialWave1Policy(rawPolicy),policyErrors=commercialPolicyErrors(policy),policyActive=policy.status==="PUBLISHED"&&!policyErrors.length;
+  const [source,current]=await Promise.all([getSavedRevenueInputs(),getCommercialWave1Policy()]);
+  const revenue=await getRevenueStrategyReadModel(source);
+  const {asOf,date,management,priorComparableResult,priorFullResult}=source,{policy:rawPolicy,revision}=current,base=buildCommercialWave1ReadModel({...source,revenue},current);
   const priorDate=priorYearEquivalent(date),priorEnd=monthEnd(priorDate);
-  const [priorComparableResult,priorFullResult]=await Promise.all([getCanonicalCloudbedsReporting(priorDate).catch(()=>null),getCanonicalCloudbedsReporting(priorEnd).catch(()=>null)]);
+  const policy=normalizeCommercialWave1Policy(rawPolicy),policyErrors=commercialPolicyErrors(policy),policyActive=policy.status==="PUBLISHED"&&!policyErrors.length;
   const priorComparable=priorComparableResult?.data.monthToDate||null,priorFull=priorFullResult?.data.monthToDate||null;
   const floor=policy.financial.monthlyBedRevenueFloor??null,growthPct=policy.financial.bedRevenueYoYGrowthPct??null;
   const priorYearFullMonth=priorFull?.roomRevenue??null,priorYearMTD=priorComparable?.roomRevenue??null;
@@ -131,7 +133,7 @@ export async function getFinancialHealthV2ReadModel():Promise<FinancialHealthV2R
   const assessed=assessment({floor,target,forecast:paceForecast,reason:governing.reason});
   const recoveryDays:RecoveryDay[]=futureThisMonth.map(day=>{const estimated=referenceAdr!==null&&day.bookedUnits!==null?round(day.bookedUnits*referenceAdr):null;return{date:day.date,bookedUnits:day.bookedUnits??0,occupancyPct:day.occupancyPct,estimatedBookedRevenue:estimated,requiredAverageRevenue:requiredPerRemainingDay,recoveryStrength:recoveryStrength(estimated,requiredPerRemainingDay)}}).sort((a,b)=>(b.estimatedBookedRevenue??-1)-(a.estimatedBookedRevenue??-1));
   const bedHealth:BedFinancialHealth={period:monthName(date),currency:management.currency,floor,priorYearFullMonth,growthPct,growthTarget,governingTarget:target,governingReason:governing.reason,actualMTD,priorYearMTD,historicalProgressPct,paceModel:policy.financial.paceModel,expectedByToday,paceVariance,paceVariancePct,paceState:state(actualMTD,expectedByToday),remainingToFloor,remainingToTarget,daysRemainingIncludingToday,requiredPerRemainingDay,referenceAdr,paceForecast,next14BookedRevenueEstimate,expectedFutureRevenueAtPace,actionableGapAtForecast,floorGapAtForecast,forecastState,assessment:assessed.code,assessmentLabel:assessed.label,recoveryDays,forecastMethod:"Current MTD bed revenue extrapolated through the historical same-month revenue curve. Near-term booked revenue is shown separately using booked units × current/reference ADR; it is not treated as exact reservation revenue.",historicalMethod:policy.financial.paceModel==="PRIOR_YEAR_MTD_SHAPE"?`Cloudbeds same month last year: ${priorDate} MTD share of the completed ${priorEnd} month.`:"Even calendar-day pace.",diamoStatus:"NOT_CONNECTED"};
-  return{ok:true,asOf,date,policy,policyRevision:revision,policyActive,policyErrors,bedHealth,financial:base.financial,demand:base.demand,source:{actuals:"Cloudbeds Daily Financial · room revenue",history:"Cloudbeds same-month prior-year Daily Financial",forecast:"House OS historical-pace forecast + next-14 booked-unit revenue proxy",demand:"Cloudbeds forward demand + House OS Revenue Strategy",diamo:"Not connected · reserved as future forecast/pricing enrichment",mutationBoundary:"RECOMMEND ONLY · no automatic rate, reservation or inventory mutation"}};
+  return{ok:true,asOf,date,freshness:{state:source.freshness,confirmedAt:source.asOf,ageMs:source.ageMs},policy,policyRevision:revision,policyActive,policyErrors,bedHealth,financial:base.financial,demand:base.demand,source:{actuals:"Cloudbeds Daily Financial · room revenue",history:"Cloudbeds same-month prior-year Daily Financial",forecast:"House OS historical-pace forecast + next-14 booked-unit revenue proxy",demand:"Cloudbeds forward demand + House OS Revenue Strategy",diamo:"Not connected · reserved as future forecast/pricing enrichment",mutationBoundary:"RECOMMEND ONLY · no automatic rate, reservation or inventory mutation"}};
 }
 
 export async function saveFinancialHealthV2Policy(policy:CommercialWave1Policy,expectedRevision:number,updatedBy:string){

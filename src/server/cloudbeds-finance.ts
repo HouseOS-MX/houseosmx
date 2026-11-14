@@ -1,3 +1,4 @@
+import {cloudbedsProducerReadFetch} from './cloudbeds-request';
 import {getCloudbedsTodaySnapshot,type CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {getCloudbedsOccupancyInsights,type CloudbedsOccupancyInsights} from "@/server/cloudbeds-insights";
 import {getCloudbedsRevenueReporting,type CloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
@@ -79,7 +80,7 @@ async function accountingPost(path:string,body:unknown){
   if(!auth.token){const error=new Error("Cloudbeds Accounting OAuth/Bearer token is not configured.");(error as Error&{status?:number}).status=401;throw error}
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),15000);
   try{
-    const response=await fetch(`${ACCOUNTING_BASE}${path}`,{method:"POST",cache:"no-store",signal:controller.signal,headers:{accept:"application/json","content-type":"application/json",Authorization:`Bearer ${auth.token}`,"X-Property-ID":PROPERTY_ID},body:JSON.stringify(body)});
+    const response=await cloudbedsProducerReadFetch(`${ACCOUNTING_BASE}${path}`,{method:"POST",cache:"no-store",signal:controller.signal,headers:{accept:"application/json","content-type":"application/json",Authorization:`Bearer ${auth.token}`,"X-Property-ID":PROPERTY_ID},body:JSON.stringify(body)});
     const text=await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{payload=null}
     if(!response.ok){const r=record(payload);const message=str(r,["message","error","detail","title"])||`Cloudbeds Accounting API failed (${response.status}).`;const error=new Error(message) as Error&{status?:number};error.status=response.status;throw error}
     return payload;

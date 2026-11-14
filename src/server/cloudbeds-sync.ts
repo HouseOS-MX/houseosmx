@@ -37,12 +37,14 @@ export async function getCanonicalCloudbedsToday(force=false){
 }
 
 export async function getCanonicalCloudbedsFinance(force=false){
-  return getCanonicalData<CloudbedsFinancialPulse>({liveSource:'CLOUDBEDS',domain:"finance-today",source:"CLOUDBEDS_REPORTING+CLOUDBEDS_ACCOUNTING",propertyId:PROPERTY_ID,ttlMs:60_000,staleIfErrorMs:30*60_000,force,serviceDate,loader:async()=>{
+  const result=await getCanonicalData<CloudbedsFinancialPulse>({liveSource:'CLOUDBEDS',domain:"finance-today",source:"CLOUDBEDS_REPORTING+CLOUDBEDS_ACCOUNTING",propertyId:PROPERTY_ID,ttlMs:60_000,staleIfErrorMs:30*60_000,force,serviceDate,loader:async()=>{
     const operational=await getCanonicalCloudbedsToday();
     const pulse=await getCloudbedsFinancialPulse(operational.data);
     const snapshot=operational.data;
-    return{...pulse,date:snapshot.date,property:snapshot.property,operations:{occupancyPct:snapshot.counts.occupancyPct,occupiedUnits:snapshot.counts.occupiedUnits,bookedUnits:snapshot.counts.bookedUnits,availableUnits:snapshot.counts.availableUnits,configuredBedCapacity:snapshot.counts.configuredBedCapacity,pendingArrivalUnits:snapshot.counts.pendingArrivalUnits,pendingDepartureUnits:snapshot.counts.pendingDepartureUnits}};
+    return{...pulse,asOf:[pulse.asOf,operational.sync.syncedAt].sort((a,b)=>Date.parse(a)-Date.parse(b))[0],date:snapshot.date,property:snapshot.property,operations:{occupancyPct:snapshot.counts.occupancyPct,occupiedUnits:snapshot.counts.occupiedUnits,bookedUnits:snapshot.counts.bookedUnits,availableUnits:snapshot.counts.availableUnits,configuredBedCapacity:snapshot.counts.configuredBedCapacity,pendingArrivalUnits:snapshot.counts.pendingArrivalUnits,pendingDepartureUnits:snapshot.counts.pendingDepartureUnits}};
   }});
+  if(result.data.date!==new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())||result.data.property?.id!==PROPERTY_ID)throw new Error('Saved finance source has a different property or date.');
+  return result;
 }
 
 export async function getCanonicalCloudbedsGuests(force=false){
@@ -81,11 +83,15 @@ export async function getCanonicalCloudbedsNationalities(force=false){
 }
 
 export async function getCanonicalCloudbedsBusiness(force=false){
-  return getCanonicalData<CloudbedsBusinessData>({liveSource:'CLOUDBEDS',domain:"business-mtd",source:"CLOUDBEDS_PMS+CLOUDBEDS_ACCOUNTING",propertyId:PROPERTY_ID,ttlMs:5*60_000,staleIfErrorMs:60*60_000,force,loader:getCloudbedsBusinessData});
+  const result=await getCanonicalData<CloudbedsBusinessData>({liveSource:'CLOUDBEDS',domain:"business-mtd",source:"CLOUDBEDS_PMS+CLOUDBEDS_ACCOUNTING",propertyId:PROPERTY_ID,ttlMs:5*60_000,staleIfErrorMs:60*60_000,force,loader:getCloudbedsBusinessData});
+  if(result.data.propertyId!==PROPERTY_ID||result.data.bookingMix?.period.to!==new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()))throw new Error('Saved business source has a different property or date.');
+  return result;
 }
 
 export async function getCanonicalCloudbedsReporting(date:string,force=false){
-  return getCanonicalData<CloudbedsRevenueReporting>({liveSource:'CLOUDBEDS',domain:`reporting-${date}`,source:"CLOUDBEDS_REPORTING",propertyId:PROPERTY_ID,ttlMs:date===new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())?5*60_000:6*60*60_000,staleIfErrorMs:24*60*60_000,force,serviceDate,loader:()=>getCloudbedsRevenueReporting(date)});
+  const result=await getCanonicalData<CloudbedsRevenueReporting>({liveSource:'CLOUDBEDS',domain:`reporting-${date}`,source:"CLOUDBEDS_REPORTING",propertyId:PROPERTY_ID,ttlMs:date===new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())?5*60_000:6*60*60_000,staleIfErrorMs:24*60*60_000,force,serviceDate,loader:()=>getCloudbedsRevenueReporting(date)});
+  if(result.data.date!==date)throw new Error('Saved reporting source has a different service date.');
+  return result;
 }
 
 export async function syncCloudbedsAll(force=true){
