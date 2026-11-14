@@ -6,6 +6,7 @@ import {emptyRequirementLifecycle,type RequirementLifecycleControl} from '@/doma
 
 const f=vi.hoisted(()=>({fixture:null as ReturnType<typeof staffSourceFixture>|null,houseGate:null as Promise<void>|null,readGate:null as Promise<void>|null,houseMissing:false,failPage:0,rows:[] as any[],requests:[] as URL[],controls:{} as Record<string,RequirementLifecycleControl>}));
 vi.mock('@/server/house-store',()=>({
+ storageMode:()=> 'sqlite',
  readSharedDocumentFields:vi.fn(async(scope:string,fields:readonly string[])=>{if(scope==='house'){await f.houseGate;if(f.houseMissing)return null;}const state=scope==='house'?f.fixture!.house:scope==='tools'?f.fixture!.tools:null;return state?{scope,revision:3,state:Object.fromEntries(fields.map(field=>[field,(state as Record<string,unknown>)[field]??null])),updatedAt:staffInstant,updatedBy:'Synthetic'}:null}),
  getSharedDocument:vi.fn(async(scope:string)=>({scope,revision:3,state:{},updatedAt:staffInstant,updatedBy:'Synthetic'})),
 }));
