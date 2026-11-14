@@ -3,7 +3,7 @@ import {planCurrentRequirementDemand} from '@/domain/requirement-current-demand'
 import {baselineResetCommand,resetCommand} from '@/domain/commissioning-reset';
 import {row,context} from './helpers/current-demand-fixture';
 const mocks=vi.hoisted(()=>({document:vi.fn(),proof:vi.fn()}));
-vi.mock('@/server/house-store',()=>({getSharedDocument:mocks.document}));
+vi.mock('@/server/house-store',()=>({getSharedDocument:mocks.document,storageMode:()=> 'sqlite'}));
 vi.mock('@/server/binding-store',()=>({readCommissioningBaselineProof:mocks.proof}));
 import {baselineReadStamp,commissioningBaselineRetiredIds} from '@/server/commissioning-baseline';
 beforeEach(()=>{vi.clearAllMocks();mocks.document.mockResolvedValue({state:{baseline:{schemaVersion:1}}});});

@@ -1,7 +1,7 @@
 import type {Requirement} from '@/domain/requirement';
 import type {RequirementLifecycleControl} from '@/domain/requirement-lifecycle';
 import {COMMISSIONING_SCOPE,COMMISSIONING_PROPERTY} from '@/domain/commissioning-reset';
-import {getSharedDocument} from './house-store';
+import {getSharedDocument,storageMode} from './house-store';
 import {readCommissioningBaselineProof} from './binding-store';
 
 // Preserve microseconds for read-consistency checks. This timestamp is NOT the
@@ -12,8 +12,14 @@ export function baselineReadStamp(value:string|null|undefined){
  return m?`${m[1]}T${m[2]}.${(m[3]||'').padEnd(6,'0')}Z`:undefined;
 }
 export async function commissioningBaselineRetiredIds(rows:Requirement[],controls:Record<string,RequirementLifecycleControl>){
- const doc=await getSharedDocument(COMMISSIONING_SCOPE);
- if(!doc?.state||!Object.prototype.hasOwnProperty.call(doc.state,'baseline'))return new Set<string>();
+ // The released managed RPC already reads, validates and classifies the saved
+ // baseline in its own snapshot, including an absent baseline. Downloading the
+ // entire history here adds a serial read but supplies no fact to classification.
+ // Keep SQLite's existing pre-install behavior; never hide a managed RPC failure.
+ if(storageMode()!=='supabase'){
+  const doc=await getSharedDocument(COMMISSIONING_SCOPE);
+  if(!doc?.state||!Object.prototype.hasOwnProperty.call(doc.state,'baseline'))return new Set<string>();
+ }
  const proof=await readCommissioningBaselineProof();
  if(proof?.schemaVersion!==1||proof.propertyId!==COMMISSIONING_PROPERTY||!Array.isArray(proof.proofs)||proof.proofs.length>10000)throw Error('Canonical baseline proof is unavailable.');
  const current=new Map(rows.map(row=>[row.id,row])),retired=new Set<string>();
