@@ -8,7 +8,7 @@ export type PaymentDraft={vendor:string;purpose:string;amount:number;due:string}
 type Snapshot={revision:number;payments:PaymentRecord[];budgets:PaymentBudget[];budgetError?:string;propertyId:string;actorId:string;authority:ReturnType<typeof paymentAuthority>};
 export type PaymentSettlement={paidAmount:number;paidDate:string;reference:string;note:string};
 export type PaymentReview={category:ExpenseCategory;bucket:PaymentBucket;period:string};
-export function usePaymentActions(refreshToken=""){
+export function usePaymentActions(refreshToken="",enabled=true){
  const [data,setData]=useState<Snapshot|null>(null),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false);
  const inFlight=useRef(false);
  const latestSnapshot=useRef<Pick<Snapshot,'revision'|'propertyId'|'actorId'>|null>(null);
@@ -21,7 +21,7 @@ export function usePaymentActions(refreshToken=""){
   setData(snapshot);
  },[]);
  const read=useCallback(async()=>{const r=await fetch("/api/money/payments",{cache:"no-store",signal:AbortSignal.timeout(30000)});const b=await r.json();if(!r.ok||!b.ok)throw new Error(b.error||"Canonical payments are unavailable.");return b as Snapshot},[]);
- useEffect(()=>{let active=true;read().then(s=>{if(active)acceptSnapshot(s)}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[read,acceptSnapshot,refreshToken]);
+ useEffect(()=>{if(!enabled)return;let active=true;read().then(s=>{if(active)acceptSnapshot(s)}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[read,acceptSnapshot,refreshToken,enabled]);
  const act=async(body:Record<string,unknown>,onSaved?:(payment:PaymentRecord)=>void)=>{
   if(inFlight.current)return false;
   inFlight.current=true;setBusy(true);setError("");setNotice("");

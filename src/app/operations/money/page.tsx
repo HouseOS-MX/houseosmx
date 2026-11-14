@@ -41,19 +41,22 @@ export default function MoneyPage(){
  const revenueAllowed=Boolean(profile&&(hasPermission(profile,'MONEY_CONTROL')||hasPermission(profile,'OPERATING_REVENUE_VIEW')));
  const historyAllowed=Boolean(profile&&(hasPermission(profile,'MONEY_CONTROL')||hasPermission(profile,'FINANCIAL_HISTORY')));
  const query=useSearchParams();
- const paymentActions=usePaymentActions(query.get("request")||"");
- const payments=paymentActions.data?.payments||[];
- const authority=paymentActions.data?.authority;
  const [requestOpen,setRequestOpen]=useState(false);
  const [tab,setTab]=useState<MoneyTab>(()=>readTab(query,defaultTab));
  const [requestedId,setRequestedId]=useState("");
- const savedRequestRef=useRef<HTMLDivElement>(null);
- useEffect(()=>{savedRequestRef.current?.focus()},[requestedId,Boolean(paymentActions.data)]);
  useEffect(()=>{const read=()=>{const query=new URLSearchParams(window.location.search);setTab(readTab(query,defaultTab));setRequestedId(query.get("request")||"");};read();window.addEventListener("popstate",read);return()=>window.removeEventListener("popstate",read)},[query,defaultTab]);
  const canOpen=(id:MoneyTab)=>id==='expenses'||id==='pnl'?accountingAllowed:id==='budget'?budgetAllowed:id==='payments'?true:id==='revenue'?revenueAllowed:cashAllowed;
  const tabs=moneyTabs.filter(([id])=>canOpen(id));
  const tabAllowed=canOpen(tab);
  const accountingTab=tab==='expenses'||tab==='pnl';
+ const paymentsNeeded=verification==='AUTHENTICATED'&&tabAllowed&&!accountingTab&&tab!=='revenue';
+ const paymentActions=usePaymentActions(query.get("request")||"",paymentsNeeded);
+ const payments=paymentActions.data?.payments||[];
+ const authority=paymentActions.data?.authority;
+ const savedRequestRef=useRef<HTMLDivElement>(null);
+ useEffect(()=>{savedRequestRef.current?.focus()},[requestedId,Boolean(paymentActions.data)]);
+ const cashNeeded=verification==='AUTHENTICATED'&&tabAllowed&&cashAllowed&&['payments','cash','drawers','deposits'].includes(tab);
+ const revenueNeeded=verification==='AUTHENTICATED'&&tabAllowed&&revenueAllowed&&tab==='revenue';
  const selectTab=(id:MoneyTab)=>{setTab(id);const params=new URLSearchParams(window.location.search);params.set('tab',id);window.history.pushState(null,'',`?${params}`)};
  const [payFilter,setPayFilter]=useState<PayFilter>("all");
  const [cashFilter,setCashFilter]=useState<CashFilter>("all");
@@ -66,14 +69,14 @@ export default function MoneyPage(){
  const [canonicalCash,setCanonicalCash]=useState(state.cashRequests);
  const [cashError,setCashError]=useState("");
  const [cashLoading,setCashLoading]=useState(cashAllowed);
- useEffect(()=>{if(!cashAllowed)return;let active=true;setCashLoading(true);fetch("/api/shared/house",{cache:"no-store",signal:AbortSignal.timeout(30000)}).then(async r=>{const b=await r.json();if(!r.ok||!Array.isArray(b.state?.cashRequests))throw new Error("Canonical cash requests unavailable.");if(active){setCanonicalCash(b.state.cashRequests);setCashError("")}}).catch(e=>{if(active)setCashError(e.message)}).finally(()=>{if(active)setCashLoading(false)});return()=>{active=false}},[query,state.cashRequests,cashAllowed]);
+ useEffect(()=>{if(!cashNeeded)return;let active=true;setCashLoading(true);fetch("/api/shared/house",{cache:"no-store",signal:AbortSignal.timeout(30000)}).then(async r=>{const b=await r.json();if(!r.ok||!Array.isArray(b.state?.cashRequests))throw new Error("Canonical cash requests unavailable.");if(active){setCanonicalCash(b.state.cashRequests);setCashError("")}}).catch(e=>{if(active)setCashError(e.message)}).finally(()=>{if(active)setCashLoading(false)});return()=>{active=false}},[query,state.cashRequests,cashNeeded]);
  const cashRows=useMemo(()=>canonicalCash.filter(c=>{const cr=calculateCashReconciliation(c.cashReleased,c.receipts,c.cashReturned);if(cashFilter==="all")return true;if(cashFilter==="closed")return c.status==="CLOSED";if(cashFilter==="variance")return cr.variance!==0;return c.status!=="CLOSED"}),[canonicalCash,cashFilter]);
  const sumPayments=(rows:typeof payments)=>rows.reduce((s,p)=>s+p.amount,0);
  const openCash=canonicalCash.filter(x=>x.status!=="CLOSED");
  const openCashAmount=openCash.reduce((s,x)=>s+x.cashReleased,0);
  const unaccounted=openCash.reduce((sum,c)=>sum+Math.abs(calculateCashReconciliation(c.cashReleased,c.receipts,c.cashReturned).variance),0);
 
- useEffect(()=>{if(!revenueAllowed)return;let active=true;const load=()=>fetch("/api/revenue/opportunities",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Revenue strategy unavailable.");if(active){setRevenue(payload as RevenueStrategyReadModel);setRevenueError("")}}).catch(error=>{if(active)setRevenueError(error instanceof Error?error.message:"Revenue strategy unavailable.")});load();const timer=window.setInterval(load,300_000);return()=>{active=false;window.clearInterval(timer)}},[revenueAllowed]);
+ useEffect(()=>{if(!revenueNeeded)return;let active=true;const load=()=>fetch("/api/revenue/opportunities",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Revenue strategy unavailable.");if(active){setRevenue(payload as RevenueStrategyReadModel);setRevenueError("")}}).catch(error=>{if(active)setRevenueError(error instanceof Error?error.message:"Revenue strategy unavailable.")});load();const timer=window.setInterval(load,300_000);return()=>{active=false;window.clearInterval(timer)}},[revenueNeeded]);
  const opportunityByDate=useMemo(()=>{const map=new Map<string,RevenueStrategyReadModel["upgradeOpportunities"]>();for(const opportunity of revenue?.upgradeOpportunities||[]){const rows=map.get(opportunity.date)||[];rows.push(opportunity);map.set(opportunity.date,rows)}return map},[revenue]);
  const strategy=revenue?.policy?.config;
 
