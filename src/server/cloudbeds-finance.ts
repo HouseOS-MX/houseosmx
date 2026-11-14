@@ -1,4 +1,4 @@
-import {getCloudbedsTodaySnapshot} from "@/server/cloudbeds";
+import {getCloudbedsTodaySnapshot,type CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {getCloudbedsOccupancyInsights,type CloudbedsOccupancyInsights} from "@/server/cloudbeds-insights";
 import {getCloudbedsRevenueReporting,type CloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
 
@@ -123,8 +123,8 @@ function codeAudit(rows:JsonRecord[]){
   return [...map.entries()].map(([code,value])=>({code,count:value.count,amount:rounded(value.amount)})).sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount)||a.code.localeCompare(b.code));
 }
 
-export async function getCloudbedsFinancialPulse():Promise<CloudbedsFinancialPulse>{
-  const snapshot=await getCloudbedsTodaySnapshot();
+export async function getCloudbedsFinancialPulse(confirmedPms?:CloudbedsTodaySnapshot):Promise<CloudbedsFinancialPulse>{
+  const snapshot=confirmedPms??await getCloudbedsTodaySnapshot();
   const [reporting,revenueReporting]=await Promise.all([getCloudbedsOccupancyInsights(snapshot.date),getCloudbedsRevenueReporting(snapshot.date)]);
   const auth=accountingToken();
   const base={ok:true as const,source:"cloudbeds" as const,property:snapshot.property,date:snapshot.date,asOf:new Date().toISOString(),reporting,revenueReporting,operations:{occupancyPct:snapshot.counts.occupancyPct,occupiedUnits:snapshot.counts.occupiedUnits,bookedUnits:snapshot.counts.bookedUnits,availableUnits:snapshot.counts.availableUnits,configuredBedCapacity:snapshot.counts.configuredBedCapacity,pendingArrivalUnits:snapshot.counts.pendingArrivalUnits,pendingDepartureUnits:snapshot.counts.pendingDepartureUnits}};
