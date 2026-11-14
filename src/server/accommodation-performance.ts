@@ -1,6 +1,7 @@
 import {buildFilteredAccommodation,unavailableAccommodation,type AccommodationCategory,type AccommodationPerformance,type AccommodationScope,type FilteredAccommodationFacts} from "@/domain/accommodation-performance";
 import {cloudbedsAccommodationTypeGroups} from "@/config/integrations/cloudbeds-apapacho";
-import {getCanonicalData,readCanonicalData} from "@/server/canonical-data";
+import {getCanonicalData,readCanonicalData,readCanonicalDataMany} from "@/server/canonical-data";
+import {LIVE_REFRESH_MS,sourceAge,liveSourceRefreshAllowed} from './live-source-policy';
 import {reportingDates} from "@/domain/reporting-period";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -69,6 +70,23 @@ export async function getAccommodationPerformance(startDate:string,endDate=start
  }catch(error){return unavailableAccommodation(scope,state,error instanceof Error?error.message:"Cloudbeds filtered reporting unavailable.");}
 }
 export async function getOverviewAccommodationPerformance(){
- const date=today(),[current,closed]=await Promise.all([getAccommodationPerformance(date),getAccommodationPerformance(shift(date,-1))]);
- return {ok:true as const,today:current,yesterday:closed};
+ const date=today(),dates=[date,shift(date,-1)],saved=await readCanonicalDataMany<AccommodationPerformance>(dates.map(value=>domain(value,value)),PROPERTY_ID);
+ const project=(day:string)=>{
+  const scope={propertyId:PROPERTY_ID,startDate:day,endDate:day,currency:CURRENCY},state=stateFor(day,day),read=saved.get(domain(day,day)),model=read?.data;
+  if(!read||!model||model.schemaVersion!==2||model.reportId!==110||model.propertyId!==PROPERTY_ID||model.currency!==CURRENCY||model.startDate!==day||model.endDate!==day||!model.asOf||!Number.isFinite(sourceAge(model.asOf))||!Number.isFinite(sourceAge(read.sync.syncedAt)))return unavailableAccommodation(scope,state,"Saved category evidence is unavailable; the shared refresh must confirm it.");
+  // A confirmed complete closed report is retained history, not a live refresh.
+  const completed=state==='CLOSED'&&model.serviceState==='CLOSED'&&model.completeness==='COMPLETE'&&model.freshness==='CURRENT';
+  if(!completed&&(sourceAge(model.asOf)>SOURCE_FRESH_MS||sourceAge(read.sync.syncedAt)>SOURCE_FRESH_MS))return unavailableAccommodation(scope,state,"Saved category evidence expired; the shared refresh must confirm it.");
+  return {...model,freshness:model.freshness==='UNAVAILABLE'?'UNAVAILABLE' as const:!completed&&(model.serviceState!==state||sourceAge(read.sync.syncedAt)>LIVE_REFRESH_MS)?'LAST_CONFIRMED' as const:model.freshness};
+ };
+ return {ok:true as const,today:project(date),yesterday:project(dates[1])};
+}
+
+/** Producer-only collection; ordinary Overview reads never invoke this path. */
+export async function refreshOverviewAccommodationPerformance(){
+ if(!liveSourceRefreshAllowed('CLOUDBEDS',PROPERTY_ID))throw new Error('Shared Cloudbeds refresh ownership is required.');
+ const date=today(),previous=shift(date,-1),retained=await readCanonicalData<AccommodationPerformance>(domain(previous,previous),PROPERTY_ID),closed=retained?.data;
+ const established=closed?.schemaVersion===2&&closed.reportId===110&&closed.propertyId===PROPERTY_ID&&closed.currency===CURRENCY&&closed.startDate===previous&&closed.endDate===previous&&closed.serviceState==='CLOSED'&&closed.completeness==='COMPLETE'&&closed.freshness==='CURRENT'&&closed.asOf&&Number.isFinite(sourceAge(closed.asOf));
+ const [current,yesterday]=await Promise.all([getAccommodationPerformance(date),established?Promise.resolve(closed):getAccommodationPerformance(previous)]);
+ return {ok:true as const,today:current,yesterday};
 }
