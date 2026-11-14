@@ -51,6 +51,13 @@ beforeEach(async()=>{
 const obstruction=(body:Record<string,unknown>)=>obstructionPOST(new Request('https://synthetic.invalid/api/housekeeping/obstruction',{method:'POST',body:JSON.stringify(body)}));
 const reportCommand=()=>({action:'REPORT',date:day,workId:f.queue.turnover[0].id,operationId:'synthetic-report',reason:'GUEST_BELONGINGS',note:'Synthetic bag on the bed'});
 const proofs=async()=>(await f.db!.query<any>('select houseos_current_commissioning_baseline($1) v',[PROPERTY])).rows[0].v.proofs;
+it('the existing canonical RPC establishes absent baseline evidence and enforces property scope without a preliminary document download',async()=>{
+ // Reset only this isolated PGlite fixture; canonical Production preservation
+ // triggers remain intact and are exercised by the surrounding lifecycle tests.
+ await f.db!.exec('truncate houseos_shared_documents');
+ expect((await f.db!.query<any>('select houseos_current_commissioning_baseline($1) v',[PROPERTY])).rows[0].v).toMatchObject({schemaVersion:1,propertyId:PROPERTY,proofs:[]});
+ await expect(f.db!.query('select houseos_current_commissioning_baseline($1)',['other-property'])).rejects.toThrow('Property access required');
+});
 async function saveHouseToDatabase(){await document(f.db!,'house',f.docs.house.state);}
 it('current REPORT after baseline keeps one existing Requirement, blocks physical START and confirms attributed audit',async()=>{
  expect((await getCurrentRequirementPopulation()).current).toHaveLength(0);
