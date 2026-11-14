@@ -4,6 +4,7 @@ const io=async(name:string)=>{f.calls.push(name);if(f.delay)await new Promise(r=
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic'})})}));
 vi.mock('@/server/access-control',()=>({resolvedAccessProfileForUser:async()=>{await io('access');return{permissions:'ALL',properties:['8335835769864192']}},permissionDenied:()=>Response.json({error:'denied'},{status:403})}));
 vi.mock('@/server/house-store',()=>({
+ storageMode:()=> 'sqlite',
  sessionUser:async()=>{await io('session');return{id:'synthetic',displayName:'Synthetic Cleaner',userCode:'98'}},
  getSharedDocument:async(scope:string)=>{await io('read:'+scope);return structuredClone(f.docs[scope]||null)},
  getSharedDocumentsRaw:async(scopes:string[])=>{await io('read:tools+work+lifecycle');return new Map(scopes.filter(scope=>f.docs[scope]).map(scope=>[scope,structuredClone(f.docs[scope])]))},

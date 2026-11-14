@@ -8,7 +8,7 @@ import type {AccessProfile} from '@/config/access/permissions';
 import type {PaymentRecord} from '@/domain/types';
 
 const fixture=vi.hoisted(()=>({profile:null as unknown,query:new URLSearchParams(),cashRequests:[]}));
-vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:fixture.profile})}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:fixture.profile,user:{id:(fixture.profile as AccessProfile)?.id},verification:'AUTHENTICATED'})}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:{cashRequests:fixture.cashRequests},addAudit:vi.fn()})}));
 vi.mock('next/navigation',()=>({useSearchParams:()=>fixture.query}));
 vi.mock('@/components/HistoricalFinancialPanel',()=>({HistoricalFinancialPanel:()=>null}));
@@ -28,10 +28,10 @@ async function mount(){await act(async()=>{view=create(<MoneyPage/>,{createNodeM
 async function open(){await act(async()=>button('+ Payment request').props.onClick());}
 
 beforeEach(()=>{
- profile={id:'local-manager',label:'General Manager',mode:'USER',permissions:'ALL',properties:[propertyId]};fixture.profile=profile;fixture.query=new URLSearchParams();
+ profile={id:'local-manager',label:'General Manager',mode:'USER',permissions:'ALL',properties:[propertyId]};fixture.profile=profile;fixture.query=new URLSearchParams('tab=payments');
  state={payments:[],auditTrail:[],tasks:[{id:'protected-obligation'}]};revision=7;postCount=0;failCode=0;failRead=false;holdPost=false;releasePost=undefined;focus.mockClear();
  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
- vi.stubGlobal('window',{location:{search:''},history:{replaceState:vi.fn((_a,_b,url:string)=>{fixture.query=new URLSearchParams(url.slice(1));window.location.search=url})},addEventListener:vi.fn(),removeEventListener:vi.fn(),setInterval:vi.fn(),clearInterval:vi.fn()});
+ vi.stubGlobal('window',{location:{search:'?tab=payments'},history:{replaceState:vi.fn((_a,_b,url:string)=>{fixture.query=new URLSearchParams(url.slice(1));window.location.search=url})},addEventListener:vi.fn(),removeEventListener:vi.fn(),setInterval:vi.fn(),clearInterval:vi.fn()});
  vi.stubGlobal('FormData',class {constructor(private fields:Record<string,string>){}get(key:string){return this.fields[key]}});
  vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
   if(String(input)==='/api/shared/house')return Response.json({state:{cashRequests:[]}});
