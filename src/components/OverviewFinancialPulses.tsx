@@ -125,7 +125,7 @@ function financialAttempt(kind:"bed"|"bar",value:OverviewFinancialPulse,at:strin
  if(!section.periods.some(p=>p.amount!==null))return{outcome:"FAILED",at,error:section.reason||"No confirmed value available."};
  if(section.periods.some(p=>p.state==="STALE"))return{outcome:"PARTIAL",at,value,confirmedAt:section.confirmedAt,error:"Last confirmed · provider refresh pending or incomplete"};
  if(section.periods.some(p=>["PARTIAL","INCOMPLETE","UNAVAILABLE"].includes(p.state)))return{outcome:"PARTIAL",at,value,error:"Latest refresh has incomplete financial coverage"};
- return{outcome:"SUCCESS",at,value,confirmedAt:section.confirmedAt};
+ return{outcome:"SUCCESS",at,value,confirmedAt:section.confirmedAt??''};
 }
 const classifyBed=(v:OverviewFinancialPulse,at:string)=>{if(!v.bed.available)throw new SourceAuthorizationError(403,'Room revenue access is no longer authorized.');return financialAttempt("bed",v,at);};
 const classifyBar=(v:OverviewFinancialPulse,at:string)=>{if(!v.bar.available)throw new SourceAuthorizationError(403,'Bar reporting access is no longer authorized.');return financialAttempt("bar",v,at);};
