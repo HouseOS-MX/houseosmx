@@ -11,6 +11,15 @@ export type BarOrderEvent={operationId:string;intent:string;type:'GENERATE'|'ORD
 export type BarOutstanding={id:string;deliveryDate:string;lines:Array<{uuid:string;unit:string;quantity:number;received:number}>};
 export type BarOrderIndex={schemaVersion:1;open:BarOutstanding[];receipts:Array<{uuid:string;at:string;orderId:string}>};
 export const emptyBarOrderIndex=():BarOrderIndex=>({schemaVersion:1,open:[],receipts:[]});
+export type BarDraftSource={items:BarSupply[];thresholds:BarInventoryThreshold[];asOf:string;freshness:'LIVE'|'STALE';truncated:boolean;standardRevision:number;index:BarOrderIndex;indexRevision:number};
+/** A draft is a view of saved stock and policy. Only explicit confirmation freezes it. */
+export const barDraftSourceKey=(source:BarDraftSource)=>JSON.stringify([source.asOf,source.standardRevision,source.indexRevision]);
+export function barLiveDraft(order:BarOrder,source:BarDraftSource):BarOrder{
+ if(order.status!=='DRAFT')return order;
+ const lines=barOrderLines(source.items,source.thresholds,source.freshness,source.index);
+ if(source.truncated)for(const line of lines){line.purchaseWarning='Inventory population is incomplete; review the missing coverage before ordering.';line.purchaseQuantity=null;line.purchaseAmount=null;}
+ return {...order,sourceAsOf:source.asOf,sourceFreshness:source.freshness,standardRevision:source.standardRevision,lines};
+}
 export const barCalendarDate=(at=new Date())=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(at);
 export const shiftBarDate=(date:string,days:number)=>new Date(Date.parse(`${date}T12:00:00Z`)+days*86400000).toISOString().slice(0,10);
 export function barDeliveryDate(date:string){const day=new Date(`${date}T12:00:00Z`).getUTCDay();return shiftBarDate(date,(2-day+7)%7);}

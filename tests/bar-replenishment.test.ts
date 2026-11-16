@@ -1,5 +1,5 @@
 import {describe,it,expect,vi,beforeEach,afterEach} from 'vitest';
-import {barOrderLines,barDeliveryDate,barCalendarDate,emptyBarOrderIndex,reconcileBarStockAlarms,type BarSupply,type BarStockAlarmState} from '@/domain/bar-replenishment';
+import {barOrderLines,barDeliveryDate,barCalendarDate,barLiveDraft,barDraftSourceKey,emptyBarOrderIndex,reconcileBarStockAlarms,type BarSupply,type BarStockAlarmState} from '@/domain/bar-replenishment';
 import {alcoholParReplenishment} from '@/domain/bar-alcohol-purchasing';
 import type {BarInventoryThreshold} from '@/domain/bar-inventory-standard';
 
@@ -42,6 +42,39 @@ const change=(action:string,revision:number,patch:Record<string,unknown>={})=>ch
 beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-16T15:00:00Z'));f.docs.clear();f.events=[];f.fail=false;f.conflict=false;f.stockReads=0;f.docs.set('parrot-inventory-apapacho',{revision:1,state:snapshot()});f.docs.set(`bar-inventory-standard:${property}`,{revision:3,state:{published:{version:1,status:'PUBLISHED',thresholds:[threshold],createdAt:'2026-11-09',updatedAt:'2026-11-09'},draft:null,history:[]}});});
 afterEach(()=>vi.useRealTimers());
 describe('saved order workflow, authorization, receipts and producer alarm persistence',()=>{
+ const reviewSource=()=>barDraftSourceKey({items:[],thresholds:[],asOf:f.docs.get('parrot-inventory-apapacho').state.asOf,freshness:'LIVE',truncated:false,standardRevision:f.docs.get(`bar-inventory-standard:${property}`).revision,index:emptyBarOrderIndex(),indexRevision:f.docs.get(`bar-order-index:${property}`)?.revision||0});
+ it('freezes the reviewed live draft from canonical saved stock and PAR while retaining the original snapshot',async()=>{
+  await change('GENERATE',0);const original=(await readBarReplenishment(property)).order!;
+  f.docs.get('parrot-inventory-apapacho').state.items[0].currentCountPresentation=10;
+  const standard=f.docs.get(`bar-inventory-standard:${property}`);standard.revision++;standard.state.published.thresholds=[{...threshold,ideal:30}];
+  const body={action:'ORDER',operationId:'live-review-0001',expectedRevision:1,deliveryDate:'2026-11-17',acknowledgeEstimate:true,reviewSource:reviewSource()};
+  const saved=await changeBarReplenishment(property,profile,actor,body);
+  expect(saved.order).toMatchObject({status:'ORDERED',standardRevision:4,lines:[{current:10,par:30,purchaseQuantity:20,purchaseAmount:464}]});
+  expect(saved.order!.history[1].previousReview?.lines).toEqual(original.lines);
+  expect(saved.index.open[0].lines[0].quantity).toBe(20);
+  await changeBarReplenishment(property,profile,actor,body);expect(f.events).toHaveLength(2);
+  f.docs.get('parrot-inventory-apapacho').state.items[0].currentCountPresentation=0;
+  expect((await readBarReplenishment(property)).order).toEqual(saved.order);
+ });
+ it.each(['stock','PAR','outstanding'])('rejects an outdated %s review without writing or silently replacing quantities',async field=>{
+  await change('GENERATE',0);const key=reviewSource();
+  if(field==='stock')f.docs.get('parrot-inventory-apapacho').state.asOf='2026-11-16T14:59:00Z';
+  if(field==='PAR')f.docs.get(`bar-inventory-standard:${property}`).revision++;
+  if(field==='outstanding')f.docs.get(`bar-order-index:${property}`).revision++;
+  const before=structuredClone([...f.docs]);await expect(change('ORDER',1,{acknowledgeEstimate:true,reviewSource:key})).rejects.toThrow('changed during review');
+  expect([...f.docs]).toEqual(before);expect(f.events).toHaveLength(1);
+ });
+ it('projects drafts without writes, keeps receipt exclusions, and never changes a placed snapshot',async()=>{
+  await change('GENERATE',0);const saved=(await readBarReplenishment(property)).order!,index=emptyBarOrderIndex();
+  index.open=[{id:'other',deliveryDate:'2026-11-10',lines:[{uuid:supply.uuid,unit:'bottle',quantity:3,received:1}]}];
+  const source={items:[supply],thresholds:[{...threshold,ideal:30}],asOf:new Date().toISOString(),freshness:'LIVE' as const,truncated:false,standardRevision:5,index,indexRevision:2};
+  expect(barLiveDraft(saved,source).lines[0]).toMatchObject({par:30,outstanding:2,purchaseQuantity:24});
+  index.receipts=[{uuid:supply.uuid,at:'2026-11-16T14:00:00Z',orderId:'other'}];
+  expect(barLiveDraft(saved,source).lines[0].purchaseQuantity).toBeNull();
+  expect(barLiveDraft(saved,{...source,index:emptyBarOrderIndex(),truncated:true}).lines[0].purchaseQuantity).toBeNull();
+  const placed={...saved,status:'ORDERED' as const};expect(barLiveDraft(placed,source)).toBe(placed);
+  expect((await readBarReplenishment(property)).order).toEqual(saved);expect(f.events).toHaveLength(1);
+ });
  it('generates, confirms canonical saved state, refreshes and reads independently',async()=>{const saved=await change('GENERATE',0);expect(saved).toMatchObject({revision:1,order:{status:'DRAFT',sourceAsOf:new Date().toISOString(),lines:[{purchaseQuantity:8}]}});expect(await readBarReplenishment(property,'2026-11-17')).toEqual(saved);expect(f.events).toHaveLength(1);expect(f.events[0].payload.actorUserId).toBe(actor.actorUserId);expect(f.events[0].payload.sourceAsOf).toBe(snapshot().asOf);expect(f.docs.get(`bar-order-index:${property}`).state.open).toEqual([]);});
  it('lost-response retry with the same intent is idempotent and changed intent is rejected',async()=>{const body={action:'GENERATE',operationId:'same-intent-0001',expectedRevision:0,deliveryDate:'2026-11-17'};await changeBarReplenishment(property,profile,actor,body);await changeBarReplenishment(property,profile,actor,body);expect(f.events).toHaveLength(1);await expect(changeBarReplenishment(property,profile,actor,{...body,action:'ORDER'})).rejects.toThrow('different intent');});
  it('a duplicate Generate request never replaces the original list or attribution',async()=>{await change('GENERATE',0);await change('GENERATE',1);expect(f.events).toHaveLength(1);});
