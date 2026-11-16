@@ -179,7 +179,8 @@
       "fix/a-revenue-snapshot-establishment": false,
       "diag/a-revenue-collection-chain": false,
       "fix/a-revenue-history-phase": false,
-      "fix/a-revenue-dob-checkpoint": false
+      "fix/a-revenue-dob-checkpoint": false,
+      "feat/b-expense-paid-account-423": false
     }
   },
   "crons": [
