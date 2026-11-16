@@ -177,7 +177,8 @@
       "perf/a-revenue-saved-read-speed": false,
       "fix/a-revenue-producer-isolation": false,
       "fix/a-revenue-snapshot-establishment": false,
-      "diag/a-revenue-collection-chain": false
+      "diag/a-revenue-collection-chain": false,
+      "fix/a-revenue-history-phase": false
     }
   },
   "crons": [

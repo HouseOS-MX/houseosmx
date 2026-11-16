@@ -127,7 +127,8 @@ function returningPopulationRepresented(reservations:Row[],guests:GuestSignal[])
   return expected!==null&&Number.isInteger(expected)&&expected>0&&represented.size>=expected;
  });
 }
-export async function getCloudbedsGuestIntelligence(options:{enrichHistory?:boolean;previous?:CloudbedsGuestIntelligence|null}={}):Promise<CloudbedsGuestIntelligence>{
+export type DeferredGuestHistory={source:CloudbedsGuestIntelligence;enrich:()=>Promise<CloudbedsGuestIntelligence>};
+export async function getCloudbedsGuestIntelligence(options:{enrichHistory?:boolean;previous?:CloudbedsGuestIntelligence|null;deferHistory?:(phase:DeferredGuestHistory)=>void}={}):Promise<CloudbedsGuestIntelligence>{
   const date=localDate(),birthdayHorizonEnd=addDays(date,BIRTHDAY_HORIZON_DAYS-1);const common={propertyID:PROPERTY_ID,includeGuestsDetails:true,includeGuestRequirements:true,includeAllRooms:true,datesQueryMode:"rooms"};
   const [upcomingReservations,inHouseReservations]=await Promise.all([requestAll({...common,checkInFrom:date,checkInTo:birthdayHorizonEnd}),requestAll({...common,status:"checked_in"})]);
   const upcomingSignals=dedupe(upcomingReservations.flatMap(r=>normalize(r,date,birthdayHorizonEnd)));const inHouseSignals=dedupe(inHouseReservations.flatMap(r=>normalize(r,date,birthdayHorizonEnd))).filter(g=>isCurrentInHouseGuest(g,date));
@@ -151,13 +152,24 @@ export async function getCloudbedsGuestIntelligence(options:{enrichHistory?:bool
   let guests=dedupe([...upcomingSignals.filter(g=>dateOnly(g.checkIn)===date),...inHouseSignals]);
   const birthdayCandidates=dedupe([...upcomingSignals,...inHouseSignals]).filter(g=>g.birthdayDate!==null).sort((a,b)=>(a.birthdayDate||"").localeCompare(b.birthdayDate||"")||a.guestName.localeCompare(b.guestName));
   const enrich=options.enrichHistory!==false;
+  const currentReservations=[...upcomingReservations.filter(r=>dateOnly(str(r,["startDate","checkIn","checkInDate","checkinDate"]))===date),...inHouseReservations];
+  const populationRepresented=returningPopulationRepresented(currentReservations,guests);
+  const history=await enrichReturningHistory(guests,date,populationRepresented,options.previous,enrich,!options.deferHistory);
+  guests=history.guests;
+  const arrivalsToday=guests.filter(g=>dateOnly(g.checkIn)===date);const balances=arrivalsToday.map(g=>g.balance).filter((x):x is number=>x!==null);const arrivalOutstanding=balances.length?Math.round(balances.reduce((a,b)=>a+b,0)*100)/100:null;const currency=arrivalsToday.map(g=>g.currency).find(Boolean)||null;
+  const value:CloudbedsGuestIntelligence={ok:true,date,asOf:new Date().toISOString(),source:"CLOUDBEDS_PMS",guestNationalityBasis:"EXPLICIT_NATIONALITY_FIELDS_ONLY",residenceCountryBasis:"PROFILE_COUNTRY_FIELDS_ONLY",guestCountriesRepresented,...history,birthdays:birthdayCandidates.filter(g=>g.birthdayToday),upcomingBirthdays:birthdayCandidates,birthdayHorizonDays:BIRTHDAY_HORIZON_DAYS,birthdayHorizonEnd,returningGuestsBasis:"COMPLETED_PRIOR_GUEST_ID_STAYS",returningHistoryPropertyID:PROPERTY_ID,arrivalOutstanding,currency,nationalities,residenceCountries,nationalityTruth,residenceCountryTruth,nationalityDiagnostics,...(countryContextGaps?{countryContextGaps,countryContextEvidence}:{})};
+  if(enrich&&options.deferHistory)options.deferHistory({source:value,enrich:async()=>({...value,...await enrichReturningHistory(value.guests,date,populationRepresented,value,true,true)})});
+  return value;
+}
+
+/** Same classification/expiry/fairness rules; only new lookups may be deferred. */
+async function enrichReturningHistory(guests:GuestSignal[],date:string,populationRepresented:boolean,previous:CloudbedsGuestIntelligence|null|undefined,enrich:boolean,lookups:boolean){
   const allIds=[...new Set(guests.map(g=>g.guestID).filter((x):x is string=>Boolean(x)))];
   let historyEnriched=0;
   if(enrich){
     // Progress travels in the existing canonical snapshot, so a cold function
     // does not restart at the same first twenty guests. It is scoped to this
     // property, calendar date and exact current stay; timestamps never renew on reuse.
-    const previous=options.previous;
     const retained=previous?.source==="CLOUDBEDS_PMS"&&previous.date===date&&previous.returningGuestsBasis==="COMPLETED_PRIOR_GUEST_ID_STAYS"&&previous.returningHistoryPropertyID===PROPERTY_ID?previous.guests:[];
     const key=(g:GuestSignal)=>JSON.stringify([g.guestID,g.reservationID,g.checkIn,g.checkOut,g.status]);
     const prior=new Map(retained.map(g=>[key(g),g]));
@@ -178,7 +190,7 @@ export async function getCloudbedsGuestIntelligence(options:{enrichHistory?:bool
     candidates.sort((a,b)=>attempted(a)-attempted(b)); // Unchecked first, then oldest; failures cannot starve later IDs.
     const ids=candidates.slice(0,20).map(item=>item.id);
     // Keep the existing twenty-ID / five-page bounds; reduce peak history fan-out to four.
-    for(let offset=0;offset<ids.length;offset+=4){
+    for(let offset=0;lookups&&offset<ids.length;offset+=4){
       if(!cloudbedsEnrichmentAllowed('SECONDARY'))break;
       const batch=ids.slice(offset,offset+4),results=await Promise.allSettled(batch.map(id=>readGuestStayHistory(id)));
       const map=new Map(batch.map((id,index)=>[id,results[index]]));
@@ -190,10 +202,7 @@ export async function getCloudbedsGuestIntelligence(options:{enrichHistory?:bool
     }
     historyEnriched=new Set(guests.filter(g=>g.guestID&&fresh(g.returningHistory?.confirmedAt)).map(g=>g.guestID)).size;
   }
-  const currentReservations=[...upcomingReservations.filter(r=>dateOnly(str(r,["startDate","checkIn","checkInDate","checkinDate"]))===date),...inHouseReservations];
-  const coverageStatus=!enrich?"UNAVAILABLE":allIds.length>0&&historyEnriched===allIds.length&&returningPopulationRepresented(currentReservations,guests)?"LIVE":historyEnriched?"PARTIAL":"UNAVAILABLE";
+  const coverageStatus=!enrich?"UNAVAILABLE":allIds.length>0&&historyEnriched===allIds.length&&populationRepresented?"LIVE":historyEnriched?"PARTIAL":"UNAVAILABLE";
   const returningSummary=summarizeReturningGuests({guests,returningGuestsStatus:coverageStatus,returningGuestsBasis:"COMPLETED_PRIOR_GUEST_ID_STAYS"});
-  const returningGuests=returningSummary.count,historyStatus=returningSummary.status;
-  const arrivalsToday=guests.filter(g=>dateOnly(g.checkIn)===date);const balances=arrivalsToday.map(g=>g.balance).filter((x):x is number=>x!==null);const arrivalOutstanding=balances.length?Math.round(balances.reduce((a,b)=>a+b,0)*100)/100:null;const currency=arrivalsToday.map(g=>g.currency).find(Boolean)||null;
-  return{ok:true,date,asOf:new Date().toISOString(),source:"CLOUDBEDS_PMS",guestNationalityBasis:"EXPLICIT_NATIONALITY_FIELDS_ONLY",residenceCountryBasis:"PROFILE_COUNTRY_FIELDS_ONLY",guestCountriesRepresented,guests,birthdays:birthdayCandidates.filter(g=>g.birthdayToday),upcomingBirthdays:birthdayCandidates,birthdayHorizonDays:BIRTHDAY_HORIZON_DAYS,birthdayHorizonEnd,returningGuests,returningGuestsBasis:"COMPLETED_PRIOR_GUEST_ID_STAYS",returningGuestsStatus:historyStatus,historyEnriched,returningHistoryPropertyID:PROPERTY_ID,arrivalOutstanding,currency,nationalities,residenceCountries,nationalityTruth,residenceCountryTruth,nationalityDiagnostics,...(countryContextGaps?{countryContextGaps,countryContextEvidence}:{})};
+  return{guests,historyEnriched,returningGuests:returningSummary.count,returningGuestsStatus:returningSummary.status};
 }

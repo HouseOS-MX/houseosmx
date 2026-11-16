@@ -6,7 +6,9 @@ import {readPreviewGuestSource} from "@/server/preview-guest-fixtures";
 import {getCloudbedsTodaySnapshot,type CloudbedsTodaySnapshot} from "@/server/cloudbeds";
 import {mergeCloudbedsTodaySnapshots} from "@/server/cloudbeds-departures";
 import {getCloudbedsFinancialPulse,type CloudbedsFinancialPulse} from "@/server/cloudbeds-finance";
-import {getCloudbedsGuestIntelligence,type CloudbedsGuestIntelligence,type GuestCountriesRepresented,type GuestNationalityDiagnostics,type GuestNationalitySummary,type GuestTruthCounts} from "@/server/cloudbeds-guest-intelligence";
+import {getCloudbedsGuestIntelligence,type DeferredGuestHistory,type CloudbedsGuestIntelligence,type GuestCountriesRepresented,type GuestNationalityDiagnostics,type GuestNationalitySummary,type GuestTruthCounts} from "@/server/cloudbeds-guest-intelligence";
+import {saveSharedDocument} from './house-store';
+import {liveSourceRefreshAllowed,LIVE_REFRESH_MS,sourceAge} from './live-source-policy';
 import {getCloudbedsBusinessData,type CloudbedsBusinessData} from "@/server/cloudbeds-business";
 import {getCloudbedsRevenueReporting,type CloudbedsRevenueReporting} from "@/server/cloudbeds-reporting-revenue";
 
@@ -47,10 +49,28 @@ export async function getCanonicalCloudbedsFinance(force=false){
   return result;
 }
 
-export async function getCanonicalCloudbedsGuests(force=false){
+export type GuestHistoryPhase={run?:()=>Promise<boolean>;coverage?:'PARTIAL'};
+export async function getCanonicalCloudbedsGuests(force=false,historyPhase?:GuestHistoryPhase){
   const fixture=await readPreviewGuestSource();
   if(fixture)return{data:fixture.intelligence,sync:{...fixture.sync,domain:GUEST_DOMAIN}};
-  return getCanonicalData<CloudbedsGuestIntelligence>({liveSource:'CLOUDBEDS',domain:GUEST_DOMAIN,source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:5*60_000,staleIfErrorMs:15*60_000,force,serviceDate,loader:async()=>getCloudbedsGuestIntelligence({enrichHistory:true,previous:(await readCanonicalData<CloudbedsGuestIntelligence>(GUEST_DOMAIN,PROPERTY_ID))?.data})});
+  let deferred:DeferredGuestHistory|undefined;
+  const result=await getCanonicalData<CloudbedsGuestIntelligence>({liveSource:'CLOUDBEDS',domain:GUEST_DOMAIN,source:"CLOUDBEDS_PMS",propertyId:PROPERTY_ID,ttlMs:5*60_000,staleIfErrorMs:15*60_000,force,serviceDate,loader:async()=>getCloudbedsGuestIntelligence({enrichHistory:true,previous:(await readCanonicalData<CloudbedsGuestIntelligence>(GUEST_DOMAIN,PROPERTY_ID))?.data,...(historyPhase?{deferHistory:(phase:DeferredGuestHistory)=>{deferred=phase;}}:{})})});
+  if(historyPhase&&deferred&&result.sync.freshness==='LIVE'&&result.data===deferred.source){
+    const prepared=deferred;let used=false;
+    const eligible=()=>liveSourceRefreshAllowed('CLOUDBEDS',PROPERTY_ID)&&result.data.source==='CLOUDBEDS_PMS'&&result.data.returningHistoryPropertyID===PROPERTY_ID&&result.data.date===new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())&&sourceAge(result.data.asOf)<=LIVE_REFRESH_MS&&result.data.asOf===result.sync.syncedAt;
+    historyPhase.run=async()=>{
+      if(used||!eligible())return false;used=true;
+      const next=await prepared.enrich();
+      if(!eligible())return false;
+      historyPhase.coverage=next.returningGuestsStatus==='PARTIAL'?'PARTIAL':undefined;
+      if(JSON.stringify(next)===JSON.stringify(result.data))return next.returningGuestsStatus!=='UNAVAILABLE';
+      // Exact original revision fences every concurrent membership/date/stay
+      // change. No read/retry may merge history into a newer population.
+      const saved=await saveSharedDocument(result.sync.scope,{schemaVersion:1,domain:GUEST_DOMAIN,source:result.sync.source,propertyId:PROPERTY_ID,syncedAt:result.sync.syncedAt,serviceDate:result.sync.serviceDate,data:next,attempts:result.sync.attempts},result.sync.revision,'SYSTEM · canonical sync');
+      return saved.ok&&next.returningGuestsStatus!=='UNAVAILABLE';
+    };
+  }
+  return result;
 }
 
 export async function getCanonicalCloudbedsNationalities(force=false){

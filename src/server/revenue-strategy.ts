@@ -5,7 +5,6 @@ import {evaluateRevenueStrategy,revenueStrategyErrors,type RevenueDormTier,type 
 import {readSharedDocumentFields} from "@/server/house-store";
 import {withApapachoLivePolicy} from '@/config/properties/apapacho-live-policy';
 import {liveSourceRefreshAllowed} from './live-source-policy';
-import {emitRevenueDiagnostic} from './canonical-refresh-diagnostics';
 
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -103,7 +102,7 @@ function inventoryDays(from:string,to:string,catalogRows:CatalogUnit[],reservati
 export async function getRevenueStrategyReadModel(saved?:RevenueSavedInputs&{ageMs:number;freshness:'CURRENT'|'LAST_CONFIRMED'}):Promise<RevenueStrategyReadModel>{
   const source=saved??await(await import('./revenue-saved-inputs')).getSavedRevenueInputs();
   const toolsDoc=await readSharedDocumentFields('tools',['standards','calendarEvents']),tools=withApapachoLivePolicy(toolsDoc?.state);
-  if(revenueDefinitionKey(tools)!==source.revenueDefinitionKey){emitRevenueDiagnostic(PROPERTY_ID,'READER_REJECTED',{reason:'PUBLISHED_DEFINITION_CHANGED',sourceDate:source.date,asOf:source.asOf});throw new Error('Published Revenue definitions changed. The shared refresh must confirm the new recommendations.');}
+  if(revenueDefinitionKey(tools)!==source.revenueDefinitionKey)throw new Error('Published Revenue definitions changed. The shared refresh must confirm the new recommendations.');
   return{...source.revenue,...(source.sourceConfirmations.forwardDemand?{freshness:{state:source.freshness,confirmedAt:source.asOf,ageMs:source.ageMs}}:{}),warnings:[...source.revenue.warnings,...(source.freshness==='LAST_CONFIRMED'?['LAST CONFIRMED · scheduled source refresh pending; original timestamp retained.']:[])]};
 }
 export const revenueDefinitionKey=(tools:Partial<ToolsState>)=>JSON.stringify([publishedRevenueStandard(tools),managedEvents(tools)]);

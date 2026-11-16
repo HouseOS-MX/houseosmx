@@ -1,7 +1,7 @@
 import {getSharedDocument,getSharedDocumentsRaw,saveSharedDocument} from "@/server/house-store";
 import {withRetry} from "@/server/retry";
 import {LIVE_REFRESH_MS,liveSourceRefreshAllowed} from './live-source-policy';
-import {canonicalRefreshTrace,refreshFailure,emitRevenueDiagnostic,REVENUE_DIAGNOSTIC_DOMAIN,type RefreshStage,type CasOutcome,type NewerSnapshot} from "./canonical-refresh-diagnostics";
+import {canonicalRefreshTrace,refreshFailure,type RefreshStage,type CasOutcome,type NewerSnapshot} from "./canonical-refresh-diagnostics";
 
 export type CanonicalFreshness="LIVE"|"STALE";
 export type CanonicalSyncMeta={
@@ -58,11 +58,10 @@ const age=(value:StoredCanonical<unknown>)=>Math.max(0,Date.now()-new Date(value
 
 export async function getCanonicalData<T>(options:CanonicalOptions<T>):Promise<CanonicalResult<T>>{
   const scope=scopeFor(options.domain,options.propertyId);
-  const trace=canonicalRefreshTrace(options.domain,options.propertyId);
+  const trace=canonicalRefreshTrace(options.domain);
   let current:Awaited<ReturnType<typeof getSharedDocument>>;
   try{current=await getSharedDocument(scope)}catch(error){trace?.emit({stage:"CACHE_READ",sourceFreshness:"UNAVAILABLE",cacheAgeMs:null,loaderAttempts:0,retryOutcome:"NOT_NEEDED",casOutcome:"NOT_ATTEMPTED",newerConfirmedSnapshot:"UNKNOWN",...refreshFailure(error,"CACHE_READ","NOT_ATTEMPTED")});throw error;}
   const cached=stored<T>(current?.state);
-  if(options.domain===REVENUE_DIAGNOSTIC_DOMAIN)trace?.snapshot({revision:current?.revision,syncedAt:cached?.syncedAt,serviceDate:cached?.serviceDate});
   if(options.liveSource&&!liveSourceRefreshAllowed(options.liveSource,options.propertyId)){
     const limit=options.staleIfErrorMs??15*60_000;
     if(!cached||cached.propertyId!==options.propertyId||cached.domain!==options.domain||!Number.isFinite(Date.parse(cached.syncedAt))||Date.parse(cached.syncedAt)>Date.now()||age(cached)>limit)throw new Error(`Saved ${options.domain} evidence is unavailable or expired. Current source state is unknown.`);
@@ -91,12 +90,10 @@ export async function getCanonicalData<T>(options:CanonicalOptions<T>):Promise<C
     // A retained upstream response must never receive a new evidence clock.
     const sourceAsOf=options.liveSource&&value&&typeof value==='object'&&'asOf' in value?(value as {asOf?:unknown}).asOf:null;
     const syncedAt=typeof sourceAsOf==='string'?sourceAsOf:new Date().toISOString();
-    if(options.domain===REVENUE_DIAGNOSTIC_DOMAIN)trace?.snapshot({revision:current?.revision,asOf:syncedAt,ageMs:Date.now()-Date.parse(syncedAt),sourceTimeValid:Number.isFinite(Date.parse(syncedAt))&&Date.parse(syncedAt)<=Date.now()});
     if(options.liveSource&&(!Number.isFinite(Date.parse(syncedAt))||Date.parse(syncedAt)>Date.now()||Date.now()-Date.parse(syncedAt)>LIVE_REFRESH_MS))throw new Error(`Live ${options.domain} source did not confirm current evidence.`);
     const next:StoredCanonical<T>={schemaVersion:1,domain:options.domain,source:options.source,propertyId:options.propertyId,syncedAt,serviceDate:options.serviceDate?.(value)??null,data:value,attempts};
     let expected=current?.revision||0;
     stage="CACHE_WRITE";
-    if(options.domain===REVENUE_DIAGNOSTIC_DOMAIN){trace?.snapshot({revision:current?.revision,expectedRevision:expected,syncedAt,serviceDate:next.serviceDate});emitRevenueDiagnostic(options.propertyId,'SAVE_ATTEMPT',{expectedRevision:expected,syncedAt,serviceDate:next.serviceDate,canonicalStage:stage});}
     let saved=await saveSharedDocument(scope,next,expected,"SYSTEM · canonical sync");
     if(!saved.ok){
       casOutcome="CONFLICT";observeLatest(stored<T>(saved.current?.state));stage="CONFLICT_READ";
@@ -104,19 +101,16 @@ export async function getCanonicalData<T>(options:CanonicalOptions<T>):Promise<C
       const latestValue=stored<T>(latest?.state);
       observeLatest(latestValue);
       if(latestValue&&(options.preserve?.(latestValue.data)||new Date(latestValue.syncedAt).getTime()>=new Date(syncedAt).getTime())){
-        if(options.domain===REVENUE_DIAGNOSTIC_DOMAIN)trace?.snapshot({revision:latest?.revision,syncedAt:latestValue.syncedAt,serviceDate:latestValue.serviceDate,receiptConfirmed:false});
         casOutcome="LATEST_REUSED";trace?.emit({stage,sourceFreshness:"LIVE",cacheAgeMs:age(latestValue),loaderAttempts:attempts,retryOutcome:attempts>1?"SUCCEEDED":"NOT_NEEDED",casOutcome,newerConfirmedSnapshot});
         return{data:latestValue.data,sync:{domain:options.domain,source:options.source,scope,revision:latest?.revision||0,syncedAt:latestValue.syncedAt,serviceDate:latestValue.serviceDate,freshness:"LIVE",ageMs:age(latestValue),attempts:latestValue.attempts}};
       }
       if(options.preserve&&options.reconcile){stage="RECONCILE";value=options.reconcile(latestValue?.data??null,loaded);next.data=value;}
       expected=latest?.revision||0;
       stage="CAS_RETRY";
-      if(options.domain===REVENUE_DIAGNOSTIC_DOMAIN)emitRevenueDiagnostic(options.propertyId,'SAVE_ATTEMPT',{expectedRevision:expected,syncedAt,serviceDate:next.serviceDate,canonicalStage:stage});
       saved=await saveSharedDocument(scope,next,expected,"SYSTEM · canonical sync");
       if(!saved.ok){casOutcome="RETRY_CONFLICT";observeLatest(stored<T>(saved.current?.state));throw new Error(`Canonical ${options.domain} state changed during synchronization.`);}
       casOutcome="RETRY_ACCEPTED";
     }else casOutcome="ACCEPTED";
-    if(options.domain===REVENUE_DIAGNOSTIC_DOMAIN)trace?.snapshot({revision:saved.document.revision,expectedRevision:expected,syncedAt,serviceDate:next.serviceDate,receiptConfirmed:true});
     trace?.emit({stage,sourceFreshness:"LIVE",cacheAgeMs:0,loaderAttempts:attempts,retryOutcome:attempts>1?"SUCCEEDED":"NOT_NEEDED",casOutcome,newerConfirmedSnapshot});
     return{data:value,sync:{domain:options.domain,source:options.source,scope,revision:saved.document.revision,syncedAt,serviceDate:next.serviceDate,freshness:"LIVE",ageMs:0,attempts}};
   }catch(error){
@@ -141,11 +135,7 @@ export async function canonicalStatus(domain:string,propertyId:string){
 
 /** Read the last canonical snapshot without refreshing its upstream source. */
 export async function readCanonicalData<T>(domain:string,propertyId:string):Promise<CanonicalResult<T>|null>{
-  const scope=scopeFor(domain,propertyId);
-  let document:Awaited<ReturnType<typeof getSharedDocument>>;
-  try{document=await getSharedDocument(scope);}catch(error){if(domain===REVENUE_DIAGNOSTIC_DOMAIN)emitRevenueDiagnostic(propertyId,'READER_REJECTED',{reason:'READ_FAILED',canonicalStage:'CACHE_READ'},error);throw error;}
-  const value=stored<T>(document?.state);
-  if(domain===REVENUE_DIAGNOSTIC_DOMAIN)emitRevenueDiagnostic(propertyId,'READER_READ',{documentPresent:Boolean(document),envelopeValid:Boolean(value),revision:document?.revision,syncedAt:value?.syncedAt,serviceDate:value?.serviceDate,propertyMatches:value?.propertyId===propertyId});
+  const scope=scopeFor(domain,propertyId),document=await getSharedDocument(scope),value=stored<T>(document?.state);
   if(!value)return null;
   return{data:value.data,sync:{domain,source:value.source,scope,revision:document?.revision||0,syncedAt:value.syncedAt,serviceDate:value.serviceDate,freshness:"LIVE",ageMs:age(value),attempts:value.attempts}};
 }
