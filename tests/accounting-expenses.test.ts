@@ -2,7 +2,7 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {createHash} from 'node:crypto';
 import {expenseTaxonomy} from '@/config/finance/expense-taxonomy';
 import {rolePermissions,hasPermission,type AccessProfile} from '@/config/access/permissions';
-import {expenseValues,previousAccountingMonth,monthDates,emptyExpenseLedger,incomeDay,summarizeExpenses} from '@/domain/accounting-expenses';
+import {expenseValues,previousAccountingMonth,monthDates,emptyExpenseLedger,incomeDay,summarizeExpenses,expenseBusiness,summarizeBusinessPnl,type ExpenseRow} from '@/domain/accounting-expenses';
 const f=vi.hoisted(()=>({docs:new Map<string,any>(),save:vi.fn(),conflict:false,uncertain:false,failRead:false,auth:null as any}));
 vi.mock('@/server/house-store',()=>({getSharedDocument:async(scope:string)=>{if(f.failRead)throw Error('Synthetic unavailable');return structuredClone(f.docs.get(scope)??null)},getSharedDocumentsRaw:async(scopes:string[])=>{if(f.failRead)throw Error('Synthetic unavailable');return new Map(scopes.filter(s=>f.docs.has(s)).map(s=>[s,structuredClone(f.docs.get(s))]));},readSharedDocumentFields:async()=>({state:{payments:[{id:'PAY-1',propertyId:'8335835769864192',amount:100,status:'PAID',vendor:'Synthetic supplier'}]}}),commitAccountingDocuments:async(_property:string,writes:any[])=>{for(const w of writes)if(f.conflict||(f.docs.get(w.scope)?.revision??0)!==w.expectedRevision)return{ok:false};for(const w of writes.filter(w=>!w.assertOnly)){f.save(w.scope,w.state,w.expectedRevision,'Synthetic Accounting');f.docs.set(w.scope,{scope:w.scope,state:structuredClone(w.state),revision:w.expectedRevision+1});}if(f.uncertain)throw Error('Synthetic lost response');return{ok:true}},saveSharedDocument:async(scope:string,state:any,expectedRevision:number,actor:string)=>{f.save(scope,state,expectedRevision,actor);if(f.conflict||(f.docs.get(scope)?.revision??0)!==expectedRevision)return{ok:false};const document={scope,state:structuredClone(state),revision:expectedRevision+1};f.docs.set(scope,document);if(f.uncertain)throw Error('Synthetic lost response');return{ok:true,document};}}));
 vi.mock('@/server/data-access',()=>({authorizeDataAccess:async()=>f.auth??{response:Response.json({error:'Authentication required'},{status:401})}}));
@@ -13,6 +13,33 @@ const values=(extra:Record<string,unknown>={})=>({expenseDate:'2026-11-01',categ
 const save=(extra:Record<string,unknown>={})=>changeAccounting({action:'SAVE',operationId:'synthetic-operation-1',propertyId:ACCOUNTING_PROPERTY,expectedRevision:f.docs.get(scope)?.revision??0,values:values(),...extra},profile,actor);
 const view=(period='2026-11',who=profile)=>readAccounting(period,'MXN',who,actor.id);
 const closedIncome=()=>{for(const date of monthDates('2026-10'))f.docs.set(`canonical:${ACCOUNTING_PROPERTY}:financial-daily-${date}`,{revision:2,state:{propertyId:ACCOUNTING_PROPERTY,serviceDate:date,syncedAt:'2026-11-01T18:00:00Z',data:{property:{id:ACCOUNTING_PROPERTY},date,asOf:'2026-11-01T18:00:00Z',currency:'MXN',completeness:'COMPLETE',revenue:{roomRevenue:100,barRevenue:20,houseRevenue:120},sources:{cloudbeds:{status:'LIVE'},parrot:{status:'LIVE',basis:'CLOSED_DAY_ARCHIVE'}}}}});};
+it('separates Bar wages and supplies, keeps shared costs under Hostel, and never changes global amounts',()=>{
+ const row=(amount:number,category:ExpenseRow['category'],extra:Partial<ExpenseRow>={}):ExpenseRow=>({...values(),id:String(amount),revision:1,source:'ACCOUNTING',classificationId:null,amount,category,treatment:'PNL_COST',...extra} as ExpenseRow);
+ const category=(name:string)=>expenseTaxonomy.find(c=>c.level3===name)!;
+ const rows=[row(100,category('Electricity')),row(200,category('Reception Staff Wages')),row(300,category('Bar Staff Wages')),row(400,category('Beer'),{treatment:'INVENTORY'}),row(50,null,{source:'BAR_PURCHASE',barPurchaseId:'BAR-original',treatment:'UNCLASSIFIED'})];
+ expect(rows.map(expenseBusiness)).toEqual(['HOSTEL','HOSTEL','BAR','BAR','BAR']);
+ const split=summarizeBusinessPnl(rows,'MXN',[{date:'2026-10-01',hostel:1000,bar:700}]);
+ expect(split.HOSTEL).toMatchObject({recordedTotal:300,pnlCosts:300,income:1000,provisionalResult:700});
+ expect(split.BAR).toMatchObject({recordedTotal:750,pnlCosts:300,nonPnlTotal:400,unclassifiedTotal:50,income:700,provisionalResult:null});
+ const global=summarizeExpenses(rows,'2026-10','MXN',[{date:'2026-10-01',amount:1700,revision:1,confirmedAt:null}]);
+ expect(split.HOSTEL.recordedTotal+split.BAR.recordedTotal).toBe(global.recordedTotal);expect(split.HOSTEL.pnlCosts+split.BAR.pnlCosts).toBe(global.pnlCosts);expect(split.HOSTEL.income!+split.BAR.income!).toBe(global.income.amount);
+ expect(summarizeBusinessPnl(rows,'USD',[{date:'2026-10-01',hostel:1000,bar:700}]).BAR.income).toBeNull();
+ expect(summarizeBusinessPnl(rows,'MXN',[{date:'2026-10-01',hostel:null,bar:null}]).HOSTEL.provisionalResult).toBeNull();
+});
+it('saves a historical global report with reconciled Hostel/Bar income and preserves older report identities',async()=>{
+ await save({values:values({expenseDate:'2026-10-01'})});closedIncome();
+ const before=await view('2026-10');expect(before.businessPnl.HOSTEL.income).toBe(3100);expect(before.businessPnl.BAR.income).toBe(620);expect(before.summary.income.amount).toBe(3720);
+ await generateEndedAccountingMonth();const report=structuredClone(f.docs.get(scope).state.reports['2026-10'][0]);expect(report.businessPnl.HOSTEL.provisionalResult).toBe(3000);expect(report.businessPnl.BAR.provisionalResult).toBe(620);expect(report.summary.provisionalResult).toBe(3620);expect((await view('2026-10')).reportOutdated).toBe(false);
+ // An actual old report lacks the new optional breakdown and must not become stale solely for this UI upgrade.
+ delete f.docs.get(scope).state.reports['2026-10'][0].businessPnl;delete f.docs.get(scope).state.reports['2026-10'][0].businessSourceKey;expect((await view('2026-10')).reportOutdated).toBe(false);
+ expect(f.docs.get(scope).state.reports['2026-10'][0].id).toBe(report.id);expect(f.docs.get(scope).state.reports['2026-10'][0].sourceKey).toBe(report.sourceKey);
+ const restricted=await view('2026-10',{...profile,permissions:['MONEY_CONTROL']});expect(restricted.businessPnl.HOSTEL.income).toBeNull();expect(restricted.businessPnl.BAR.observedIncome).toBeNull();
+});
+it('detects a changed Hostel/Bar revenue split even if the global income has not changed',async()=>{
+ await save({values:values({expenseDate:'2026-10-01'})});closedIncome();await generateEndedAccountingMonth();const original=structuredClone(f.docs.get(scope).state.reports['2026-10'][0]);
+ const source=f.docs.get(`canonical:${ACCOUNTING_PROPERTY}:financial-daily-2026-10-01`).state.data;source.revenue.roomRevenue=90;source.revenue.barRevenue=30;
+ const result=await view('2026-10');expect(result.summary.income.amount).toBe(original.summary.income.amount);expect(result.reportOutdated).toBe(true);expect(f.docs.get(scope).state.reports['2026-10'][0]).toEqual(original);
+});
 it.each(['BBVA','LITTLE'])('records historical paid manual expenses with explicit %s metadata without creating a payment',async paidFromAccount=>{
  await save({values:values({expenseDate:'2026-10-01',paid:true,paymentDate:'2026-10-02',paidFromAccount})});
  const result=await view('2026-10');expect(result.summary.rows[0]).toMatchObject({paidFromAccount,paid:true,expenseDate:'2026-10-01',paymentDate:'2026-10-02',amount:100,treatment:'PNL_COST'});expect(result.summary.recordedTotal).toBe(100);

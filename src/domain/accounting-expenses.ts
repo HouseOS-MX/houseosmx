@@ -10,12 +10,16 @@ export type AccountingTreatment=keyof typeof accountingTreatments;
 export type ExpenseActor={id:string;name:string};
 export const paidFromAccounts={BBVA:'BBVA',LITTLE:'Little'} as const;
 export type PaidFromAccount=keyof typeof paidFromAccounts;
+export const expenseBusinesses={HOSTEL:'Hostel',BAR:'Bar'} as const;
+export type ExpenseBusiness=keyof typeof expenseBusinesses;
 export type ExpenseValues={expenseDate:string;category:ExpenseCategory;amount:number;currency:string;description:string;supplier:string;reference:string;paid:boolean|null;paymentDate:string|null;paymentRequestId:string|null;barPurchaseId:string|null;treatment:AccountingTreatment;paidFromAccount?:PaidFromAccount|null};
 export type ExpenseRecord=ExpenseValues&{id:string;propertyId:string;revision:number;/** Last report-relevant revision; internal account-only edits still advance the normal CAS revision. */reportingRevision?:number;createdAt:string;voided?:{at:string;actor:ExpenseActor;reason:string;operationId:string};history:Array<{operationId:string;at:string;actor:ExpenseActor;reason:string;action?:'VOID';before:ExpenseValues|null;after:ExpenseValues}>};
 export type ExpenseRow=Omit<ExpenseValues,'category'>&{category:ExpenseCategory|null;id:string;revision:number;source:'ACCOUNTING'|'BAR_PURCHASE';classificationId:string|null;purchaseHistory?:BarPurchase['history']};
 export type IncomeDay={date:string;amount:number|null;revision:number|null;confirmedAt:string|null};
 export type ExpenseSummary={period:string;currency:string;rows:ExpenseRow[];recordedTotal:number;pnlCosts:number;nonPnlTotal:number;unclassifiedTotal:number;unclassifiedCount:number;categories:Array<{category:ExpenseCategory|null;amount:number}>;income:{amount:number|null;observedAmount:number|null;availableDays:number;requiredDays:number;days:IncomeDay[];basis:string};provisionalResult:number|null;basis:string;qualifications:string[]};
-export type MonthReport={id:string;version:number;status:'PROVISIONAL'|'CLOSED';generatedAt:string;actor:ExpenseActor;operationId:string;reason:string;summary:ExpenseSummary;sourceKey:string;completeness?:{income:true;expenses:true;inventoryAndOtherCosts:true};previousVersion:number|null};
+export type BusinessIncomeDay={date:string;hostel:number|null;bar:number|null};
+export type BusinessPnl=Record<ExpenseBusiness,{recordedTotal:number;pnlCosts:number;nonPnlTotal:number;unclassifiedTotal:number;unclassifiedCount:number;income:number|null;observedIncome:number|null;availableDays:number;requiredDays:number;provisionalResult:number|null}>;
+export type MonthReport={id:string;version:number;status:'PROVISIONAL'|'CLOSED';generatedAt:string;actor:ExpenseActor;operationId:string;reason:string;summary:ExpenseSummary;sourceKey:string;businessPnl?:BusinessPnl;businessSourceKey?:string;completeness?:{income:true;expenses:true;inventoryAndOtherCosts:true};previousVersion:number|null};
 export type ExpenseLedger={schemaVersion:1;propertyId:string;expenses:ExpenseRecord[];removedExpenses?:ExpenseRecord[];reports:Record<string,MonthReport[]>;operations:Array<{id:string;intent:string;actorId:string;recordId:string;at:string;outcome?:'CANCELLED';actorName?:string;period?:string;currency?:string}>};
 export const emptyExpenseLedger=(propertyId:string):ExpenseLedger=>({schemaVersion:1,propertyId,expenses:[],reports:{},operations:[]});
 export class ExpenseError extends Error{constructor(message:string,public status=400){super(message);}}
@@ -42,6 +46,19 @@ export function expenseValues(input:Record<string,unknown>,today=financialCalend
  if(!Object.hasOwn(accountingTreatments,String(input.treatment)))throw new ExpenseError('Choose an explicit Accounting report treatment.');
  const link=(v:unknown)=>v===null?null:text(v,'Linked record',true);
  return{expenseDate:input.expenseDate,category:{...category},amount:input.amount,currency:input.currency,description:text(input.description,'Description',true),supplier:text(input.supplier??'','Supplier'),reference:text(input.reference??'','Reference'),paid:input.paid,paymentDate:input.paymentDate as string|null,paymentRequestId:link(input.paymentRequestId),barPurchaseId:link(input.barPurchaseId),treatment:input.treatment as AccountingTreatment,...(input.paidFromAccount!==undefined?{paidFromAccount:input.paidFromAccount as PaidFromAccount|null}:{})};
+}
+/** Display grouping only: shared costs stay under Hostel; canonical Bar purchases stay under Bar. */
+export function expenseBusiness(row:{barPurchaseId?:string|null;category:ExpenseCategory|null}):ExpenseBusiness{
+ if(row.barPurchaseId)return 'BAR';
+ return row.category?.level2==='Bar'||row.category?.level3==='Bar Staff Wages'?'BAR':'HOSTEL';
+}
+export function summarizeBusinessPnl(rows:ExpenseRow[],currency:string,days:BusinessIncomeDay[]):BusinessPnl{
+ const group=(business:ExpenseBusiness)=>{
+  const selected=rows.filter(r=>r.currency===currency&&expenseBusiness(r)===business),pnl=selected.filter(r=>r.treatment==='PNL_COST'),unknown=selected.filter(r=>r.treatment==='UNCLASSIFIED');
+  const amounts=days.map(d=>currency==='MXN'?(business==='HOSTEL'?d.hostel:d.bar):null),available=amounts.filter((n):n is number=>n!==null),income=amounts.length&&available.length===amounts.length?sum(available.map(amount=>({amount}))):null;
+  return{recordedTotal:sum(selected),pnlCosts:sum(pnl),nonPnlTotal:sum(selected.filter(r=>!['PNL_COST','UNCLASSIFIED'].includes(r.treatment))),unclassifiedTotal:sum(unknown),unclassifiedCount:unknown.length,income,observedIncome:available.length?sum(available.map(amount=>({amount}))):null,availableDays:available.length,requiredDays:days.length,provisionalResult:income===null||unknown.length?null:Math.round((income-sum(pnl))*100)/100};
+ };
+ return{HOSTEL:group('HOSTEL'),BAR:group('BAR')};
 }
 const sum=(rows:Array<{amount:number}>)=>{const n=rows.reduce((a,r)=>a+Math.round(r.amount*100),0);if(!Number.isSafeInteger(n))throw new ExpenseError('Recorded total exceeds the supported currency range.',409);return n/100;};
 export function expenseRows(expenses:ExpenseRecord[],purchases:BarPurchase[],propertyId:string,period:string):ExpenseRow[]{
