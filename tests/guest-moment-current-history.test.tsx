@@ -64,7 +64,7 @@ it.each(['permission','property'])('does not render saved history across denied 
 
 it('opens exactly one plan editor for a fresh four-day-ahead birthday before a saved Moment exists, then saves and finds it after reopening',async()=>{
  const g=guest('ADVANCE','2026-11-08',4);model.data={...model.data,upcomingBirthdays:[g]};model.current=model.data;model.state={};
- await mount();expect(tree!.root.findAllByType('fieldset').every(f=>!f.props.disabled)).toBe(true);
+ await mount();expect(tree!.root.findAllByType('fieldset').every(f=>!f.props.disabled)).toBe(true);expect(tree!.root.findAllByType('button').find(b=>b.children.join('')==='Add observation')!.props.disabled).toBe(true);expect(tree!.root.findAllByType('button').find(b=>b.children.join('')==='Record missed')!.props.disabled).toBe(true);
  const button=()=>tree!.root.findAllByType('button').find(b=>b.children.join('')==='Prepare plan'||b.children.join('')==='Review plan')!;
  await act(async()=>button().props.onClick());expect(tree!.root.findAllByProps({role:'dialog'})).toHaveLength(1);expect(fetch).not.toHaveBeenCalled();
  const fields=new Map([['fact','Synthetic guest preference'],['recommendation','Quiet celebration'],['plan','Meet at reception'],['owner','Front Desk'],['readyBy','2026-11-08T18:00:00-06:00'],['estimatedSpendMxn','0']]);
