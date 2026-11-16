@@ -147,17 +147,23 @@ export async function enrichCloudbedsGuestDobs(guests:GuestSignal[],options:DobE
  const missing=[...primary,...secondary];
  let profileLookups=0,profileSuccesses=0,datesFound=0,lookupFailures=0;
  guests.forEach(g=>{if(g.birthDate&&!revalidate(g))times[dobGuestKey(g)]=options.directObservedAt??new Date().toISOString();});
- const patches=await mapWithConcurrency(missing,LOOKUP_CONCURRENCY,async({guest,index})=>{
+ const enrich=async({guest,index}:(typeof missing)[number],lookupIndex:number)=>{
   profileLookups+=1;
   const old=retained.get(index);
-  try{const result=await lookupDob(guest,current(guest)?'CURRENT':options.revalidateCurrent?'BIRTHDAY_HORIZON':'SECONDARY',old,revalidate(guest),cloudbedsBudgetActive()&&index>=LOOKUP_CONCURRENCY);if(result.unprocessed)profileLookups-=1;if(result.requestFailed)supportingRefreshFailed();if(result.sourceObserved)profileSuccesses+=1;else if(!result.unprocessed)lookupFailures+=1;if(result.birthDate)datesFound+=1;
+  try{const result=await lookupDob(guest,current(guest)?'CURRENT':options.revalidateCurrent?'BIRTHDAY_HORIZON':'SECONDARY',old,revalidate(guest),cloudbedsBudgetActive()&&lookupIndex>=LOOKUP_CONCURRENCY);if(result.unprocessed)profileLookups-=1;if(result.requestFailed)supportingRefreshFailed();if(result.sourceObserved)profileSuccesses+=1;else if(!result.unprocessed)lookupFailures+=1;if(result.birthDate)datesFound+=1;
    if(result.lookupCompletedAt&&!result.requestFailed)lookupCompletedAt[dobGuestKey(guest)]=result.lookupCompletedAt;
    if(result.attemptedAt)attemptedAt[dobGuestKey(guest)]=result.attemptedAt;
    const applicable=result.sourceObserved&&Boolean(result.observedAt)&&(!guest.birthDate||!options.directObservedAt||result.observedAt!>=options.directObservedAt);
    if(applicable&&!result.requestFailed)times[dobGuestKey(guest)]=result.observedAt!;
    return{index,birthDate:result.birthDate,sourceObserved:applicable&&!result.requestFailed,apply:applicable};
   }catch{supportingRefreshFailed();lookupFailures+=1;return{index,birthDate:null,sourceObserved:false,apply:false}}
- });
+ };
+ // In this one producer queue, finish current fallbacks before evaluating
+ // future admission. Idle workers must not decline the whole horizon against
+ // transient pending current requests that are about to settle.
+ const patches=cloudbedsBudgetActive()
+  ? [...await mapWithConcurrency(primary,LOOKUP_CONCURRENCY,enrich),...await mapWithConcurrency(secondary,LOOKUP_CONCURRENCY,(item,index)=>enrich(item,primary.length+index))]
+  : await mapWithConcurrency(missing,LOOKUP_CONCURRENCY,enrich);
  for(const [index,value] of retained)if(!freshProfile(guests[index])){patches.push({index,birthDate:value.birthDate,sourceObserved:value.sourceObserved,apply:value.sourceObserved});if(value.observedAt&&value.sourceObserved)times[dobGuestKey(guests[index])]=value.observedAt;if(value.lookupCompletedAt)lookupCompletedAt[dobGuestKey(guests[index])]=value.lookupCompletedAt;}
  const enriched=[...guests];
  for(const patch of patches)if(patch.sourceObserved||patch.apply&&patch.birthDate)enriched[patch.index]={...enriched[patch.index],birthDate:patch.birthDate};
