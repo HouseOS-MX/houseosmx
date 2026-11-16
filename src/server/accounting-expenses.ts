@@ -144,7 +144,8 @@ export async function changeAccounting(body:Command,profile:AccessProfile,actor:
   const before:ExpenseValues|null=old?expenseValues(Object.fromEntries(['expenseDate','category','amount','currency','description','supplier','reference','paid','paymentDate','paymentRequestId','barPurchaseId','treatment','paidFromAccount'].map(k=>[k,old[k as keyof ExpenseValues]]))):null;
   const withoutAccount=({paidFromAccount,...value}:ExpenseValues)=>value;
   const accountOnly=old&&before&&(Object.hasOwn(body.values,'paidFromAccount')||old.reportingRevision!==undefined)&&isDeepStrictEqual(withoutAccount(before),withoutAccount(values));
-  const next:ExpenseRecord={...values,id,propertyId:ACCOUNTING_PROPERTY,revision:(old?.revision??0)+1,...(accountOnly?{reportingRevision:old.reportingRevision??old.revision}:{}),createdAt:old?.createdAt??now,history:[...(old?.history??[]),{operationId,at:now,actor,reason:reason||'Actual expense entered',before,after:values}]};
+  // Preserve the exact financial representation (including nested key order) used by existing report receipts.
+  const next:ExpenseRecord={...(accountOnly?{...old,paidFromAccount:values.paidFromAccount}:values),id,propertyId:ACCOUNTING_PROPERTY,revision:(old?.revision??0)+1,...(accountOnly?{reportingRevision:old.reportingRevision??old.revision}:{}),createdAt:old?.createdAt??now,history:[...(old?.history??[]),{operationId,at:now,actor,reason:reason||'Actual expense entered',before,after:values}]};
   state.expenses=old?state.expenses.map(e=>e.id===id?next:e):[...state.expenses,next];recordId=period+':'+id;
  }else if(body.action==='DELETE'){
   const old=body.expenseId?state.expenses.find(e=>e.id===body.expenseId):undefined,reason=typeof body.reason==='string'?body.reason.trim():'';
