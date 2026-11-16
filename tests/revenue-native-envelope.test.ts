@@ -116,7 +116,7 @@ it('models the captured cold/adjacent native envelope without inventing its unkn
   const futureClock=saved.birthdays.observedAtByGuest['g:synthetic-g-061'];
   if(previousFutureClock&&!newHorizon.some(c=>c.key.includes('guestID=synthetic-g-061'))){expect(futureClock).toBe(previousFutureClock);expect(Date.parse(saved.birthdays.confirmedAt)).toBeLessThanOrEqual(Date.parse(futureClock));}
   previousFutureClock=futureClock;
-  expect(historyPages.length).toBeGreaterThan(0);expect(completedIds.length).toBeGreaterThan(0);if(oldHistorySize<60)expect(completedHistory.size).toBeGreaterThan(oldHistorySize);else expect(completedHistory.size).toBe(60);expect(timing.ended-timing.started).toBeLessThan(210000);expect(elapsed).toBeLessThan(240000);expect(timing.started-began).toBeGreaterThan(0);expect(Date.now()-timing.ended).toBeGreaterThan(0);
+  if(!historyPages.length){expect(f.docs.get('canonical:'+property+':guests-current-v5').state.data.historyEnriched).toBe(60);expect(result.phases.find(p=>p.name==='guest-history')?.ok).toBe(true);}else expect(completedIds.length).toBeGreaterThan(0);if(oldHistorySize<60)expect(completedHistory.size).toBeGreaterThan(oldHistorySize);else expect(completedHistory.size).toBe(60);expect(timing.ended-timing.started).toBeLessThan(210000);expect(elapsed).toBeLessThan(240000);expect(timing.started-began).toBeGreaterThan(0);expect(Date.now()-timing.ended).toBeGreaterThan(0);
  }
  expect(calls.some(c=>c.endpoint==='getGuestsByFilter')).toBe(false);
  expect(measurements.every((m:any)=>m.historyCoverage>0)).toBe(true);expect([...completedHistory].some(id=>Number(id.split('-').at(-1))>=20)).toBe(true);

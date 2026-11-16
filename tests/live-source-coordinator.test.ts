@@ -56,7 +56,7 @@ it('coalesces repeated jobs separately by property/source and releases capabilit
  vi.setSystemTime(new Date(Date.now()+300000));expect((await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS',run)).status).toBe('CONFIRMED');expect(run).toHaveBeenCalledTimes(2);
 });
 it('uses one saved PMS queue/date before turnover backing and retains the DOB producer',async()=>{
- const r=await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS');expect(r.status).toBe('CONFIRMED');expect(f.pms).toHaveBeenCalledWith(true);expect(f.turnover).toHaveBeenCalledWith({date:'2026-11-03'});expect(f.dob).toHaveBeenCalledWith(expect.objectContaining({date:'2026-11-03',expectedGuests:1}),false,{requireRefreshOutcome:true});
+ const r=await refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS');expect(r.status).toBe('CONFIRMED');expect(f.pms).toHaveBeenCalledWith(true);expect(f.turnover).toHaveBeenCalledWith({date:'2026-11-03'});expect(f.dob).toHaveBeenCalledWith(expect.objectContaining({date:'2026-11-03',expectedGuests:1}),false,{requireRefreshOutcome:true,deferHorizon:expect.any(Object)});
 });
 it('rolls current-day Parrot forward at CDMX midnight and never requests historical provider days',async()=>{
  await refreshLiveSource(LIVE_PROPERTY,'PARROT');expect(f.items).toHaveBeenCalledWith('2026-11-03',{refresh:true});vi.setSystemTime(new Date('2026-11-04T06:04:00Z'));await refreshLiveSource(LIVE_PROPERTY,'PARROT');expect(f.items).toHaveBeenCalledWith('2026-11-04',{refresh:true});

@@ -1,5 +1,5 @@
 import {cloudbedsOperationalRequest,cloudbedsObservationTime,hasCloudbedsObservation} from './cloudbeds-operational-request';
-import {cloudbedsEnrichmentAllowed} from './cloudbeds-request';
+import {cloudbedsEnrichmentAllowed,cloudbedsBudgetActive} from './cloudbeds-request';
 import type {GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 import {captureSupportingRefresh,retainSupportingFailures,supportingRefreshFailed,type SupportingFailureSummary} from './supporting-refresh-outcome';
 
@@ -76,7 +76,7 @@ export function extractDobFromPayload(payload:unknown,guestID?:string|null):stri
 
 const request=(endpoint:string,params:Record<string,string|number|boolean>)=>cloudbedsOperationalRequest(endpoint,params,true);
 
-async function lookupDob(guest:Pick<GuestSignal,"guestID"|"reservationID">,priority:'CURRENT'|'SECONDARY'|'BIRTHDAY_HORIZON',retained?:CachedDob,revalidate=false):Promise<CachedDob>{
+async function lookupDob(guest:Pick<GuestSignal,"guestID"|"reservationID">,priority:'CURRENT'|'SECONDARY'|'BIRTHDAY_HORIZON',retained?:CachedDob,revalidate=false,pace=false):Promise<CachedDob>{
  // A reservation may contain multiple guests. Without a guest id we cannot safely
  // attribute the first DOB in a reservation payload to a specific person.
  const cacheKey=guest.guestID?JSON.stringify([PROPERTY_ID,guest.guestID,guest.reservationID]):"";
@@ -88,14 +88,22 @@ async function lookupDob(guest:Pick<GuestSignal,"guestID"|"reservationID">,prior
  if(!revalidate&&cached&&cached.expires>Date.now()&&!hasCloudbedsObservation('getGuest',profileParams)){retainSupportingFailures(cached.failureDiagnostics,'CACHED');return cached;}
  const pending=inFlight.get(cacheKey);if(pending)return pending.then(value=>{retainSupportingFailures(value.failureDiagnostics,'COALESCED');return value;});
  if(!hasCloudbedsObservation('getGuest',profileParams)&&!cloudbedsEnrichmentAllowed(priority))return{expires:0,birthDate:null,sourceObserved:false,unprocessed:true};
+ // In the shared budget, pace only the first genuinely new admitted read.
+ // Cached/in-flight observations keep their original clocks and need no wait.
+ const admit=async(endpoint:string,params:Record<string,string|boolean>)=>{
+  if(hasCloudbedsObservation(endpoint,params))return true;
+  if(!cloudbedsEnrichmentAllowed(priority))return false;
+  if(pace){pace=false;await sleep(LOOKUP_GAP_MS);}
+  return hasCloudbedsObservation(endpoint,params)||cloudbedsEnrichmentAllowed(priority);
+ };
  const work=captureSupportingRefresh(async()=>{let sourceObserved=false,birthDate:string|null=null,requestFailed=false,observedAt:string|undefined,attemptedAt:string|undefined,lookupCompletedAt:string|undefined,unprocessed=false;
-  try{const payload=await request("getGuest",profileParams);attemptedAt=cloudbedsObservationTime(payload)??new Date().toISOString();const observation=explicitDob(payload,guest.guestID);sourceObserved=observation!==null;if(observation){observedAt=cloudbedsObservationTime(payload)??new Date().toISOString();birthDate=observation.birthDate}}catch{requestFailed=true;supportingRefreshFailed();}
+  try{if(!await admit("getGuest",profileParams))return{expires:0,birthDate:null,sourceObserved:false,unprocessed:true};const payload=await request("getGuest",profileParams);attemptedAt=cloudbedsObservationTime(payload)??new Date().toISOString();const observation=explicitDob(payload,guest.guestID);sourceObserved=observation!==null;if(observation){observedAt=cloudbedsObservationTime(payload)??new Date().toISOString();birthDate=observation.birthDate}}catch{requestFailed=true;supportingRefreshFailed();}
   // A profile's explicit removal is authoritative; an older reservation must
   // not resurrect it. Only missing/unconfirmed profile fields need fallback.
   if(!sourceObserved&&guest.reservationID){
    const params={propertyID:PROPERTY_ID,reservationID:guest.reservationID,includeGuestRequirements:false};
    if(!revalidate&&!requestFailed&&cached&&!cached.requestFailed&&!cached.birthDate&&cached.expires>Date.now()&&(cached.sourceObserved||cached.lookupCompletedAt)&&!hasCloudbedsObservation('getReservation',params)){sourceObserved=cached.sourceObserved;observedAt=cached.observedAt;lookupCompletedAt=cached.lookupCompletedAt;retainSupportingFailures(cached.failureDiagnostics,'CACHED');}
-   else if(!hasCloudbedsObservation('getReservation',params)&&!cloudbedsEnrichmentAllowed(priority))unprocessed=true;
+   else if(!await admit('getReservation',params))unprocessed=true;
    else try{const payload=await request("getReservation",params);lookupCompletedAt=cloudbedsObservationTime(payload)??new Date().toISOString();const observation=explicitDob(payload,guest.guestID);sourceObserved=observation!==null;if(observation){observedAt=cloudbedsObservationTime(payload)??new Date().toISOString();birthDate=observation.birthDate}}catch{requestFailed=true;supportingRefreshFailed();}
   }
   return{expires:Date.parse(observedAt??lookupCompletedAt??'')+CACHE_MS,birthDate,sourceObserved:sourceObserved&&!unprocessed,requestFailed,observedAt,attemptedAt,lookupCompletedAt,unprocessed};
@@ -111,7 +119,7 @@ async function lookupDob(guest:Pick<GuestSignal,"guestID"|"reservationID">,prior
 
 async function mapWithConcurrency<T,R>(items:T[],limit:number,fn:(item:T,index:number)=>Promise<R>):Promise<R[]>{
  const output=new Array<R>(items.length);let next=0;
- const workers=Array.from({length:Math.min(limit,items.length)},async()=>{while(true){const index=next++;if(index>=items.length)return;if(index>=limit)await sleep(LOOKUP_GAP_MS);output[index]=await fn(items[index],index)}});
+ const workers=Array.from({length:Math.min(limit,items.length)},async()=>{while(true){const index=next++;if(index>=items.length)return;if(index>=limit&&!cloudbedsBudgetActive())await sleep(LOOKUP_GAP_MS);output[index]=await fn(items[index],index)}});
  await Promise.all(workers);return output;
 }
 
@@ -142,7 +150,7 @@ export async function enrichCloudbedsGuestDobs(guests:GuestSignal[],options:DobE
  const patches=await mapWithConcurrency(missing,LOOKUP_CONCURRENCY,async({guest,index})=>{
   profileLookups+=1;
   const old=retained.get(index);
-  try{const result=await lookupDob(guest,current(guest)?'CURRENT':options.revalidateCurrent?'BIRTHDAY_HORIZON':'SECONDARY',old,revalidate(guest));if(result.unprocessed)profileLookups-=1;if(result.requestFailed)supportingRefreshFailed();if(result.sourceObserved)profileSuccesses+=1;else if(!result.unprocessed)lookupFailures+=1;if(result.birthDate)datesFound+=1;
+  try{const result=await lookupDob(guest,current(guest)?'CURRENT':options.revalidateCurrent?'BIRTHDAY_HORIZON':'SECONDARY',old,revalidate(guest),cloudbedsBudgetActive()&&index>=LOOKUP_CONCURRENCY);if(result.unprocessed)profileLookups-=1;if(result.requestFailed)supportingRefreshFailed();if(result.sourceObserved)profileSuccesses+=1;else if(!result.unprocessed)lookupFailures+=1;if(result.birthDate)datesFound+=1;
    if(result.lookupCompletedAt&&!result.requestFailed)lookupCompletedAt[dobGuestKey(guest)]=result.lookupCompletedAt;
    if(result.attemptedAt)attemptedAt[dobGuestKey(guest)]=result.attemptedAt;
    const applicable=result.sourceObserved&&Boolean(result.observedAt)&&(!guest.birthDate||!options.directObservedAt||result.observedAt!>=options.directObservedAt);
