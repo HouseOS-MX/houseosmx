@@ -3,7 +3,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {hasPermission,type AccessProfile} from '@/config/access/permissions';
 import {barInventoryAuthority,inventoryProperty,APAPACHO_INVENTORY_PROPERTY,readBarInventoryStandard} from './bar-inventory-standard';
 import {getSharedDocument,commitBarOrderDocuments,saveSharedDocument} from './house-store';
-import {barCalendarDate,barDeliveryDate,shiftBarDate,barOrderLines,emptyBarOrderIndex,receivedQuantities,reconcileBarStockAlarms,type BarOrder,type BarOrderEvent,type BarOrderIndex,type BarStockAlarmState} from '@/domain/bar-replenishment';
+import {barCalendarDate,barDeliveryDate,shiftBarDate,barOrderLines,barLiveDraft,barDraftSourceKey,emptyBarOrderIndex,receivedQuantities,reconcileBarStockAlarms,type BarOrder,type BarOrderEvent,type BarOrderIndex,type BarStockAlarmState} from '@/domain/bar-replenishment';
 import {savedMondaySales} from './bar-saved-sales';
 import {activeBarPurchases,emptyBarPurchaseLedger,recordedBarPurchases,barMoney,barSupplierKey,type BarPurchase,type BarPurchaseLedger} from '@/domain/bar-purchases';
 import {APAPACHO_PARROT_SUPPLY_CENTER,type ParrotInventorySnapshot} from './parrot';
@@ -28,13 +28,13 @@ export async function readBarReplenishment(propertyId:string,date=barDeliveryDat
  const [{document:indexDoc,state:index},{document:orderDoc,state:order},alarmDoc,purchases]=await Promise.all([indexDocument(),orderDocument(date),getSharedDocument(alarmScope).catch(()=>null),purchaseDocument(purchaseMonth)]);
  const alarms=(alarmDoc?.state as BarStockAlarmState|undefined)||emptyAlarms();
  const currentMonth=barCalendarDate().slice(0,7),currentPurchases=currentMonth===purchaseMonth?purchases:await purchaseDocument(currentMonth);
- return{propertyId,deliveryDate:date,revision:orderDoc?.revision||0,indexRevision:indexDoc?.revision||0,order,openOrders:index.open.map(({id,deliveryDate})=>({id,deliveryDate})),alarms:alarms.episodes.filter(row=>!row.resolvedAt),alarmAsOf:alarms.sourceAsOf,purchaseMonth,purchaseRevision:purchases.document?.revision||0,purchases:activeBarPurchases(purchases.state.purchases),purchaseFact:recordedBarPurchases(purchases.state),currentPurchaseFact:recordedBarPurchases(currentPurchases.state),...(currentMonth!==purchaseMonth?{currentPurchaseState:{purchaseMonth:currentMonth,purchaseRevision:currentPurchases.document?.revision||0,purchases:activeBarPurchases(currentPurchases.state.purchases),purchaseFact:recordedBarPurchases(currentPurchases.state)}}:{})};
+ return{propertyId,deliveryDate:date,revision:orderDoc?.revision||0,indexRevision:indexDoc?.revision||0,index,order,openOrders:index.open.map(({id,deliveryDate})=>({id,deliveryDate})),alarms:alarms.episodes.filter(row=>!row.resolvedAt),alarmAsOf:alarms.sourceAsOf,purchaseMonth,purchaseRevision:purchases.document?.revision||0,purchases:activeBarPurchases(purchases.state.purchases),purchaseFact:recordedBarPurchases(purchases.state),currentPurchaseFact:recordedBarPurchases(currentPurchases.state),...(currentMonth!==purchaseMonth?{currentPurchaseState:{purchaseMonth:currentMonth,purchaseRevision:currentPurchases.document?.revision||0,purchases:activeBarPurchases(currentPurchases.state.purchases),purchaseFact:recordedBarPurchases(currentPurchases.state)}}:{})};
 }
 export async function readBarPurchaseMonth(propertyId:string,period=barCalendarDate().slice(0,7)){
  assertProperty(propertyId);const {document,state}=await purchaseDocument(period);
  return{propertyId,purchaseMonth:period,purchaseRevision:document?.revision||0,purchases:activeBarPurchases(state.purchases),purchaseFact:recordedBarPurchases(state)};
 }
-type Command={action?:unknown;operationId?:unknown;expectedRevision?:unknown;deliveryDate?:unknown;acknowledgeEstimate?:unknown;quantities?:unknown;final?:unknown;note?:unknown;refresh?:unknown;invoice?:unknown;expectedPurchaseRevision?:unknown;inventoryAsOf?:unknown;purchaseDate?:unknown;amount?:unknown};
+type Command={action?:unknown;operationId?:unknown;expectedRevision?:unknown;deliveryDate?:unknown;acknowledgeEstimate?:unknown;reviewSource?:unknown;quantities?:unknown;final?:unknown;note?:unknown;refresh?:unknown;invoice?:unknown;expectedPurchaseRevision?:unknown;inventoryAsOf?:unknown;purchaseDate?:unknown;amount?:unknown};
 export async function changeBarReplenishment(propertyId:string,profile:AccessProfile,actor:HumanActorAttribution,body:Command){
  assertProperty(propertyId);if(!barReplenishmentAuthority(profile,propertyId).manage)throw new BarOrderError('BAR_STOCK_COUNT and property inventory access are required.',403);
  const action=body.action;if(!['GENERATE','ORDER','RECEIVE','PURCHASE'].includes(String(action)))throw new BarOrderError('Unknown Bar order action.');
@@ -44,7 +44,8 @@ export async function changeBarReplenishment(propertyId:string,profile:AccessPro
  if(action==='PURCHASE')return recordStandalonePurchase(propertyId,actor,body,date,now);
  const quantities=body.quantities&&typeof body.quantities==='object'&&!Array.isArray(body.quantities)?Object.fromEntries(Object.entries(body.quantities).sort(([a],[b])=>a.localeCompare(b))):{};
  const note=typeof body.note==='string'?body.note.trim():'';if(note.length>500||Object.keys(quantities).length>200)throw new BarOrderError('Receipt exceeds the supported input bound.');
- const intent=createHash('sha256').update(JSON.stringify({action,date,quantities,final:body.final===true,note,acknowledgeEstimate:body.acknowledgeEstimate===true,refresh:body.refresh===true,...(body.invoice?{invoice:body.invoice}:{})})).digest('hex');
+ if(body.reviewSource!==undefined&&(action!=='ORDER'||typeof body.reviewSource!=='string'||body.reviewSource.length>180))throw new BarOrderError('A valid reviewed draft source is required.');
+ const intent=createHash('sha256').update(JSON.stringify({action,date,quantities,final:body.final===true,note,acknowledgeEstimate:body.acknowledgeEstimate===true,refresh:body.refresh===true,...(body.invoice?{invoice:body.invoice}:{}),...(body.reviewSource!==undefined?{reviewSource:body.reviewSource}:{})})).digest('hex');
  const [{document:indexDoc,state:priorIndex},{document:orderDoc,state:prior}]=await Promise.all([indexDocument(),orderDocument(date)]);
  const repeated=prior?.history.find(event=>event.operationId===body.operationId);
  if(repeated){if(repeated.intent!==intent||repeated.actor.actorUserId!==actor.actorUserId)throw new BarOrderError('This operation identity belongs to a different intent.',409);return readBarReplenishment(propertyId,date);}
@@ -73,6 +74,18 @@ export async function changeBarReplenishment(propertyId:string,profile:AccessPro
   if(action==='ORDER'){
    if(order.status!=='DRAFT')throw new BarOrderError('This list has already been ordered.',409);
    if(body.acknowledgeEstimate!==true)throw new BarOrderError('Review stock age, units, exclusions and the actual supplier order before confirming.');
+   if(body.reviewSource!==undefined){
+    if(date!==barDeliveryDate(barCalendarDate()))throw new BarOrderError('Past drafts retain their dated review; generate the upcoming Tuesday order.',409);
+    const [inventoryDoc,standard]=await Promise.all([getSharedDocument('parrot-inventory-apapacho'),readBarInventoryStandard(propertyId)]);
+    const inventory=inventoryDoc?.state as ParrotInventorySnapshot|undefined,age=inventory?Date.now()-Date.parse(inventory.asOf):NaN;
+    if(!inventory||inventory.source!=='parrot'||inventory.supplyCenter?.uuid!==APAPACHO_PARROT_SUPPLY_CENTER.uuid||!Array.isArray(inventory.items)||inventory.items.length>1000||new Set(inventory.items.map(row=>row.uuid)).size!==inventory.items.length||!Number.isFinite(age)||age<0)throw new BarOrderError('Saved inventory is unavailable. No order was confirmed.',409);
+    const source={items:inventory.items,thresholds:standard.state.published?.thresholds||[],asOf:inventory.asOf,freshness:inventory.freshness==='LIVE'&&age<=300000?'LIVE' as const:'STALE' as const,truncated:inventory.coverage.truncated,standardRevision:standard.revision,index,indexRevision:indexDoc?.revision||0};
+    if(body.reviewSource!==barDraftSourceKey(source))throw new BarOrderError('Stock, PAR or outstanding orders changed during review. Review the updated draft and confirm again.',409);
+    const current=barLiveDraft(order,source);
+    if(!current.lines.length||current.lines.length>200)throw new BarOrderError('No bounded alcohol-supply population is available.');
+    event.previousReview={sourceAsOf:order.sourceAsOf,sourceFreshness:order.sourceFreshness,standardRevision:order.standardRevision,lines:order.lines,sales:order.sales};
+    order=current;
+   }
    const lines=order.lines.filter(row=>row.purchaseQuantity!==null&&row.purchaseQuantity>0&&row.purchaseUnit);
    if(!lines.length)throw new BarOrderError('There are no confirmed purchasable lines.');
    if(index.open.length>=26)throw new BarOrderError('Outstanding orders require reconciliation before another order.',409);

@@ -4,6 +4,7 @@ import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 const f=vi.hoisted(()=>({userId:'synthetic-bar',view:null as any,calls:[] as any[],fail:false,lost:false,readFailure:false,delay:null as null|(()=>void)}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:f.userId}})}));
 import {BarReplenishmentPanel} from '@/components/BarReplenishmentPanel';
+import {emptyBarOrderIndex} from '@/domain/bar-replenishment';
 import {BarAlcoholDynamicCost} from '@/components/BarAlcoholDynamicCost';
 import {renderToStaticMarkup} from 'react-dom/server';
 let renderer:ReactTestRenderer|undefined;
@@ -26,6 +27,32 @@ beforeEach(()=>{vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRON
 afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;vi.unstubAllGlobals();});
 const text=()=>JSON.stringify(renderer!.toJSON()),button=(label:string)=>renderer!.root.findAllByType('button').find(row=>row.children.join('')===label)!;
 async function mount(){await act(async()=>{renderer=create(<BarReplenishmentPanel/>);});}
+it('automatically aligns a stale draft with saved stock/PAR, clears prior acknowledgement and exports the visible estimate without an automatic write',async()=>{
+ await mount();await act(async()=>{await button('Generate order').props.onClick();});
+ f.view.index=emptyBarOrderIndex();f.view.indexRevision=1;
+ const item={uuid:'synthetic-supply',name:'Synthetic beer',category:'Beer',currentCountPresentation:10,presentationName:'bottle',presentationUnit:'UNIT',price:435,priceWithTaxes:435,lastCountDate:null};
+ const threshold={supplyUuid:item.uuid,supplyId:null,name:item.name,unitLabel:'bottle',minimum:20,ideal:30,updatedAt:'2026-11-16'};
+ const props={liveDraft:true,sourceAsOf:new Date().toISOString(),sourceFreshness:'LIVE' as const,standardRevision:134,items:[item],thresholds:[threshold]};
+ await act(async()=>{renderer!.update(<BarReplenishmentPanel {...props}/>);});
+ expect(text()).toContain('Draft updates automatically');expect(text()).toContain('8,700.00');
+ await act(async()=>{await button('Show copyable order').props.onClick();});
+ expect(renderer!.root.findByProps({'aria-label':'Supplier order text'}).props.value).toContain('\t20\tbottle\t435\t8700');
+ await act(async()=>{renderer!.root.findAllByType('input').find(row=>row.props.type==='checkbox')!.props.onChange({target:{checked:true}});});
+ await act(async()=>{renderer!.update(<BarReplenishmentPanel {...props} standardRevision={135} thresholds={[{...threshold,ideal:35}]}/>);});
+ expect(text()).toContain('10,875.00');expect(renderer!.root.findAllByType('input').find(row=>row.props.type==='checkbox')!.props.checked).toBe(false);
+ expect(renderer!.root.findAllByProps({'aria-label':'Supplier order text'})).toHaveLength(0);
+ expect(f.calls.filter(x=>x==='POST')).toHaveLength(1);
+ await act(async()=>renderer!.unmount());renderer=undefined;f.userId='second-authorized';
+ await act(async()=>{renderer=create(<BarReplenishmentPanel {...props} standardRevision={135} thresholds={[{...threshold,ideal:35}]}/>);});
+ expect(text()).toContain('10,875.00');expect(f.calls.filter(x=>x==='POST')).toHaveLength(1);
+});
+it('blocks draft export and confirmation when the shared current source is unavailable; placed quantities remain accessible',async()=>{
+ await mount();await act(async()=>{await button('Generate order').props.onClick();});
+ await act(async()=>{renderer!.update(<BarReplenishmentPanel liveDraft/>);});
+ expect(text()).toContain('Current draft estimate unavailable');expect(button('Download Excel').props.disabled).toBe(true);expect(button('Confirm already ordered').props.disabled).toBe(true);
+ f.view.order.status='ORDERED';await act(async()=>{await button('Reload saved list').props.onClick();});
+ expect(text()).toContain('Original placed-order snapshot');expect(text()).toContain('185.60');expect(button('Download Excel').props.disabled).toBe(false);
+});
 it('one initial bounded read, visible canonical save feedback, refresh and reopened saved list',async()=>{
  await mount();expect(f.calls).toEqual(['GET']);await act(async()=>{await button('Generate order').props.onClick();});expect(text()).toContain('Saved and confirmed in House OS.');expect(text()).toContain('LAST CONFIRMED estimate');expect(text()).toContain('Synthetic beer');expect(text()).toContain('185.60');expect(text()).toContain('PHYSICAL COUNT REQUIRED');
  await act(async()=>{await button('Reload saved list').props.onClick();});expect(text()).toContain('Synthetic beer');await act(async()=>renderer!.unmount());renderer=undefined;await mount();expect(text()).toContain('Synthetic beer');expect(f.calls.filter(x=>x==='POST')).toHaveLength(1);

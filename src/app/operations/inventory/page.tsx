@@ -100,7 +100,7 @@ export default function InventoryPage(){
    </section>
 
    <BarManualPurchase propertyId={data?.propertyId} onSaved={fact=>{if(fact.period===new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit'}).format(new Date()).slice(0,7))setPurchases(fact);setPurchaseRefresh(n=>n+1);}} render={(action,form)=><BarAlcoholDynamicCost items={data?.items??[]} thresholds={standard.sync.status==='SYNCED'?(standard.state.published?.thresholds??[]):[]} freshness={error&&data?'STALE':data?.freshness??'UNAVAILABLE'} truncated={data?.coverage?.truncated??true} asOf={data?.asOf} purchases={purchases} purchaseAction={action} purchaseForm={form}/>}/>
-   <BarReplenishmentPanel propertyId={data?.propertyId} sourceAsOf={data?.asOf} items={data?.items??[]} thresholds={standard.sync.status==='SYNCED'?(standard.state.published?.thresholds??[]):[]} onPurchasesChange={setPurchases} purchaseRefresh={purchaseRefresh}/>
+   <BarReplenishmentPanel liveDraft propertyId={data?.propertyId} sourceAsOf={data?.asOf} sourceFreshness={error?'STALE':data?.freshness} sourceTruncated={data?.coverage.truncated} standardRevision={standard.sync.status==='SYNCED'?standard.sync.revision:undefined} items={data?.items??[]} thresholds={standard.sync.status==='SYNCED'?(standard.state.published?.thresholds??[]):[]} onPurchasesChange={setPurchases} purchaseRefresh={purchaseRefresh}/>
    <BarInventoryThresholdPanel key={snapshot?.propertyId??"loading"} items={data?.items??[]} standard={standard}/>
 
    <section className={`card ${styles.inventoryTableCard}`}>
