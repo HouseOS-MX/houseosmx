@@ -1,6 +1,6 @@
 import {timingSafeEqual} from 'node:crypto';
 import {LIVE_PROPERTY,refreshLiveSource} from '@/server/live-source-refresh';
-import {withCanonicalSourceRequest} from '@/server/canonical-refresh-diagnostics';
+import {withCanonicalSourceRequest,withRevenueCollectionTrace} from '@/server/canonical-refresh-diagnostics';
 import {liveRefreshStatus,liveCadenceReady} from '@/server/live-refresh-cadence';
 import {privateRevisionReadiness} from '@/server/backend-revision-bus';
 import {readLiveCoreReadiness} from '@/server/live-core-readiness';
@@ -21,7 +21,7 @@ export async function GET(request:Request){
   const privateNotificationsReady=await privateRevisionReadiness(),ok=cadenceReady&&savedEvidenceReady&&privateNotificationsReady;
   return Response.json({ok,cadenceReady,savedEvidenceReady,parrotReadersReady,privateNotificationsReady,sources},{status:ok?200:503,headers:{'cache-control':'no-store'}});
  }
- return withCanonicalSourceRequest(async()=>{
+ return withCanonicalSourceRequest(()=>withRevenueCollectionTrace(LIVE_PROPERTY,async()=>{
   const results=await Promise.all([refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS'),refreshLiveSource(LIVE_PROPERTY,'PARROT')]);
   const ok=results.every(r=>r.status==='CONFIRMED'||r.status==='NOT_DUE'&&r.previousStatus==='CONFIRMED');
   // Independent saved-data work: never refreshes a provider or changes source health.
@@ -29,7 +29,7 @@ export async function GET(request:Request){
   let accountingMonthEnd:Awaited<ReturnType<typeof generateEndedAccountingMonth>>|{status:'FAILED'};
   try{accountingMonthEnd=await generateEndedAccountingMonth();}catch{accountingMonthEnd={status:'FAILED'};console.error(JSON.stringify({event:'accounting_month_end_failed',readiness:'PROVISIONAL_REPORT_UNAVAILABLE'}));}
   return Response.json({ok,results,accountingMonthEnd},{status:ok?200:503,headers:{'cache-control':'no-store'}});
- });
+ }));
 }
 /** Release bootstrap uses the same authenticated, interval-fenced producer.
  * It grants no override, provider force option or alternative property. */

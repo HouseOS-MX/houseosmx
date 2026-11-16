@@ -176,7 +176,8 @@
       "fix/d-financial-health-read-demand-01": false,
       "perf/a-revenue-saved-read-speed": false,
       "fix/a-revenue-producer-isolation": false,
-      "fix/a-revenue-snapshot-establishment": false
+      "fix/a-revenue-snapshot-establishment": false,
+      "diag/a-revenue-collection-chain": false
     }
   },
   "crons": [
