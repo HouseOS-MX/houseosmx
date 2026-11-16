@@ -3,7 +3,7 @@ import {cookies} from "next/headers";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
 import type {GuestMomentActualContext,GuestMomentCompletionDisposition,GuestMomentFunction,GuestMomentRecord,GuestMomentSocialContext,GuestMomentWork} from "@/domain/guest-moments";
 import {permissionDenied,resolvedAccessProfileForUser} from "@/server/access-control";
-import {addGuestMomentObservation,completeGuestMoment,decideGuestMoment,optOutGuestMomentRetention,readGuestMomentApprovalState} from "@/server/guest-moment-service";
+import {addGuestMomentObservation,completeGuestMoment,decideGuestMoment,optOutGuestMomentRetention,reconcileGuestMomentApprovals} from "@/server/guest-moment-service";
 import {readGuestMoments} from "@/server/guest-moment-store";
 import {sessionUser} from "@/server/house-store";
 
@@ -16,7 +16,7 @@ const sourceFunction=(role:string):GuestMomentFunction=>role==="Bar"||role==="Ba
 const barEligible=(record:GuestMomentRecord)=>record.sourceFacts?.status?.trim().toLowerCase()==="checked_in"&&record.sourceFacts.birthdayInDays!==null&&record.sourceFacts.birthdayInDays!==undefined&&record.sourceFacts.birthdayInDays>=0&&record.sourceFacts.birthdayInDays<=1;
 const projectState=(state:Record<string,GuestMomentRecord>,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>)=>hasPermission(profile,"GUEST_MOMENTS_VIEW")?state:Object.fromEntries(Object.entries(state).filter(([,record])=>barEligible(record)));
 
-export async function GET(){const auth=await access();if(auth.response||!auth.profile)return auth.response!;try{const state=await readGuestMomentApprovalState();return Response.json({ok:true,state:projectState(state,auth.profile)},{headers:{"cache-control":"no-store"}})}catch{return Response.json({ok:false,error:"Saved Guest Moments are unavailable. Retry without changing the plan."},{status:503,headers:{"cache-control":"no-store"}})}}
+export async function GET(){const auth=await access();if(auth.response||!auth.profile)return auth.response!;let warning:string|undefined,state:Record<string,GuestMomentRecord>;try{state=await reconcileGuestMomentApprovals();}catch(error){warning=error instanceof Error?error.message:"Guest Moment source refresh is unavailable.";state=(await readGuestMoments()).state;}return Response.json({ok:true,state:projectState(state,auth.profile),warning},{headers:{"cache-control":"no-store"}});}
 
 async function postHandler(request:Request){const auth=await access();if(auth.response||!auth.user||!auth.profile)return auth.response!;const body=await request.json().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return Response.json({ok:false,error:"Guest Moment action body is required."},{status:400});const row=body as Record<string,unknown>,action=text(row.action),key=text(row.key);if(!key)return Response.json({ok:false,error:"Guest Moment key is required."},{status:400});const canManage=hasPermission(auth.profile,"GUEST_MOMENTS_VIEW");
  try{

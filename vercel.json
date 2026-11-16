@@ -181,7 +181,8 @@
       "fix/a-revenue-history-phase": false,
       "fix/a-revenue-dob-checkpoint": false,
       "feat/b-expense-paid-account-423": false,
-      "fix/birthday-plan-opening-advance": false
+      "fix/birthday-plan-opening-advance": false,
+      "fix/b-expense-only-recovery-423": false
     }
   },
   "crons": [
