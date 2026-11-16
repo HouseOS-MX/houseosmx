@@ -10,6 +10,7 @@ import {DOB_REFRESH_MS,type CloudbedsDobSnapshot} from "@/server/cloudbeds-dob-s
 import {readGuestMoments,saveGuestMoment} from "@/server/guest-moment-store";
 import {getSharedDocument} from "@/server/house-store";
 import {requirementJson} from "@/server/requirement-json";
+import {birthdayPlanningKey} from '@/domain/guest-moment-list';
 
 const propertyId=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 export const BIRTHDAY_STANDARD="std-guest-birthday-activation";
@@ -56,7 +57,16 @@ async function sourceRows(now:Date){
   if(currentGuest&&!guests.some(g=>g.reservationID===currentGuest.reservationID&&g.guestID===currentGuest.guestID&&g.birthdayDate===record.birthdayDate))guests.push({...currentGuest,birthdayDate:record.birthdayDate,birthdayInDays:Math.round((Date.parse(`${record.birthdayDate}T12:00:00Z`)-Date.parse(`${date}T12:00:00Z`))/86400000)});
  }
  const rows=evaluateBirthdaySources(guests,Object.values(moments.state),{current,observedAt,evidenceRef:snapshot?`canonical:${propertyId}:guest-dob-birthdays-${date}-v1:revision:${doc!.revision}`:`canonical-guests:${canonical.sync.revision}`},now.toISOString());
- return {date,rows,source:{freshness:current?"CURRENT":"INCOMPLETE",observedAt,refreshMs:DOB_REFRESH_MS,populationComplete:snapshot?.birthdays?.quality.populationComplete??false},moments:moments.state};
+ return {date,rows,horizonDays:canonical.data.birthdayHorizonDays,source:{freshness:current?"CURRENT":"INCOMPLETE",observedAt,refreshMs:DOB_REFRESH_MS,populationComplete:snapshot?.birthdays?.quality.populationComplete??false},moments:moments.state};
+}
+
+/** An explicit planning write may precede T-3. This never activates or completes the birthday policy. */
+export async function birthdayPlanningMoment(key:string):Promise<GuestMomentRecord>{
+ const at=new Date(),source=await sourceRows(at),row=source.rows.find(r=>birthdayPlanningKey(r.guest,Object.values(source.moments))===key);
+ const days=row?.guest.birthdayDate?Math.round((Date.parse(row.guest.birthdayDate+'T12:00:00Z')-Date.parse(source.date+'T12:00:00Z'))/86400000):NaN;
+ if(!row||!row.input.sourceCurrent||!row.input.stayConfirmed||!row.input.available||!row.input.guestIdentity||!row.input.discovery||!Number.isInteger(source.horizonDays)||!Number.isInteger(days)||days<0||days>source.horizonDays||row.evaluation.state!=='PREPARING'&&row.evaluation.state!=='ACTION_REQUIRED')throw new Error('Plan was not saved: current canonical birthday, checked-in stay and saved planning horizon must be confirmed. Refresh and retry.');
+ const guest=row.guest;
+ return {...(row.record||{key,kind:'BIRTHDAY',reservationID:guest.reservationID,guestID:guest.guestID,guestName:guest.guestName,birthdayDate:guest.birthdayDate,operatingDate:source.date,createdAt:at.toISOString(),status:'OBSERVING',observations:[],personalizationRetention:'ALLOWED'}),sourceFacts:{source:'CLOUDBEDS',reservationID:guest.reservationID,guestID:guest.guestID,guestName:guest.guestName,birthdayDate:guest.birthdayDate,checkIn:guest.checkIn,checkOut:guest.checkOut,status:guest.status,birthdayInDays:days,capturedAt:source.source.observedAt,birthdayDiscovery:row.input.discovery}};
 }
 
 export async function planBirthdayActivation(now=new Date()){

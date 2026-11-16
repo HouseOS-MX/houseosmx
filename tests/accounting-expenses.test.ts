@@ -1,4 +1,5 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {createHash} from 'node:crypto';
 import {expenseTaxonomy} from '@/config/finance/expense-taxonomy';
 import {rolePermissions,hasPermission,type AccessProfile} from '@/config/access/permissions';
 import {expenseValues,previousAccountingMonth,monthDates,emptyExpenseLedger,incomeDay,summarizeExpenses} from '@/domain/accounting-expenses';
@@ -12,6 +13,62 @@ const values=(extra:Record<string,unknown>={})=>({expenseDate:'2026-11-01',categ
 const save=(extra:Record<string,unknown>={})=>changeAccounting({action:'SAVE',operationId:'synthetic-operation-1',propertyId:ACCOUNTING_PROPERTY,expectedRevision:f.docs.get(scope)?.revision??0,values:values(),...extra},profile,actor);
 const view=(period='2026-11',who=profile)=>readAccounting(period,'MXN',who,actor.id);
 const closedIncome=()=>{for(const date of monthDates('2026-10'))f.docs.set(`canonical:${ACCOUNTING_PROPERTY}:financial-daily-${date}`,{revision:2,state:{propertyId:ACCOUNTING_PROPERTY,serviceDate:date,syncedAt:'2026-11-01T18:00:00Z',data:{property:{id:ACCOUNTING_PROPERTY},date,asOf:'2026-11-01T18:00:00Z',currency:'MXN',completeness:'COMPLETE',revenue:{roomRevenue:100,barRevenue:20,houseRevenue:120},sources:{cloudbeds:{status:'LIVE'},parrot:{status:'LIVE',basis:'CLOSED_DAY_ARCHIVE'}}}}});};
+it.each(['BBVA','LITTLE'])('records historical paid manual expenses with explicit %s metadata without creating a payment',async paidFromAccount=>{
+ await save({values:values({expenseDate:'2026-10-01',paid:true,paymentDate:'2026-10-02',paidFromAccount})});
+ const result=await view('2026-10');expect(result.summary.rows[0]).toMatchObject({paidFromAccount,paid:true,expenseDate:'2026-10-01',paymentDate:'2026-10-02',amount:100,treatment:'PNL_COST'});expect(result.summary.recordedTotal).toBe(100);
+ expect([...f.docs.keys()]).toEqual([scope]);expect(f.docs.get(scope).state.expenses).toHaveLength(1);expect(f.docs.get(scope).state.expenses[0].history[0].after.paidFromAccount).toBe(paidFromAccount);
+});
+it.each(['LITTLE','BBVA',null])('an account-only edit to %s preserves the complete financial report and its freshness while retaining CAS and history',async paidFromAccount=>{
+ await save({values:values({expenseDate:'2026-10-01',paid:true,paidFromAccount:'BBVA'})});closedIncome();await generateEndedAccountingMonth();
+ const before=await view('2026-10'),record=structuredClone(f.docs.get(scope).state.expenses[0]),savedReport=structuredClone(before.report);if(!savedReport||!('summary'in savedReport))throw Error('Authorized report fixture must include its financial summary');
+ await save({operationId:'synthetic-account-change',expenseId:record.id,expectedRecordRevision:record.revision,reason:'Record verified source account',values:values({expenseDate:'2026-10-01',paid:true,paidFromAccount})});
+ const after=await view('2026-10');expect(after.report).toEqual(savedReport);expect(after.reportOutdated).toBe(false);
+ const financial=({rows,...summary}:typeof after.summary)=>summary;expect(financial(after.summary)).toEqual(financial(before.summary));
+ const updated=f.docs.get(scope).state.expenses[0];expect(updated.id).toBe(record.id);expect(updated.createdAt).toBe(record.createdAt);expect(updated.revision).toBe(2);expect(updated.history.slice(0,1)).toEqual(record.history);expect(updated.history[1]).toMatchObject({before:{paidFromAccount:'BBVA'},after:{paidFromAccount},actor});expect(f.docs.get(scope).state.expenses).toHaveLength(1);
+ if(paidFromAccount!=='BBVA'){await changeAccounting({action:'GENERATE',operationId:'synthetic-same-report',propertyId:ACCOUNTING_PROPERTY,expectedRevision:f.docs.get(scope).revision,period:'2026-10'},profile,actor);expect(f.docs.get(scope).state.reports['2026-10'][1].summary).toEqual(savedReport!.summary);}
+});
+it('legacy paid records remain unassigned, classify with account in one edit, and older clients cannot erase it',async()=>{
+ await save({values:values({paid:true,treatment:'UNCLASSIFIED'})});const old=f.docs.get(scope).state.expenses[0];expect((await view()).summary.rows[0].paidFromAccount).toBeUndefined();
+ await save({operationId:'synthetic-classify-account',expenseId:old.id,expectedRecordRevision:1,reason:'Classify existing paid actual',values:values({paid:true,treatment:'PNL_COST',category:expenseTaxonomy[0],paidFromAccount:'LITTLE'})});
+ const classified=structuredClone(f.docs.get(scope).state.expenses[0]);expect(classified).toMatchObject({id:old.id,paid:true,amount:100,paidFromAccount:'LITTLE',category:expenseTaxonomy[0],treatment:'PNL_COST'});
+ await save({operationId:'synthetic-legacy-client-edit',expenseId:old.id,expectedRecordRevision:2,reason:'Correct description using older client',values:values({paid:true,description:'Reviewed receipt',category:expenseTaxonomy[0]})});expect((await view()).summary.rows[0].paidFromAccount).toBe('LITTLE');expect(f.docs.get(scope).state.expenses).toHaveLength(1);
+});
+it('repeated account edits and an older-client resave preserve report freshness, while a real financial change invalidates it',async()=>{
+ await save({values:values({expenseDate:'2026-10-01',paid:true})});closedIncome();await generateEndedAccountingMonth();const report=structuredClone((await view('2026-10')).report),id=f.docs.get(scope).state.expenses[0].id;
+ for(const [index,paidFromAccount] of ['BBVA','LITTLE'].entries()){
+  await save({operationId:`synthetic-account-repeat-${index}`,expenseId:id,expectedRecordRevision:index+1,reason:'Verified account',values:values({expenseDate:'2026-10-01',paid:true,paidFromAccount})});
+  expect((await view('2026-10')).reportOutdated).toBe(false);
+ }
+ await save({operationId:'synthetic-old-client-account-resave',expenseId:id,expectedRecordRevision:3,reason:'Old client resave',values:values({expenseDate:'2026-10-01',paid:true})});
+ expect((await view('2026-10')).reportOutdated).toBe(false);expect(f.docs.get(scope).state.expenses[0].paidFromAccount).toBe('LITTLE');
+ await save({operationId:'synthetic-real-amount-correction',expenseId:id,expectedRecordRevision:4,reason:'Correct actual receipt amount',values:values({expenseDate:'2026-10-01',paid:true,amount:150,paidFromAccount:'LITTLE'})});
+ const after=await view('2026-10');expect(after.reportOutdated).toBe(true);expect(after.report).toEqual(report);expect(after.summary.recordedTotal).toBe(150);expect(f.docs.get(scope).state.expenses[0].history).toHaveLength(5);
+});
+it.each(['legacy insertion order','reordered nested category'])('preserves legacy and newly generated report fingerprints for account-only edits with %s',async ordering=>{
+ await save({values:values({expenseDate:'2026-10-01',paid:true})});
+ const stored=f.docs.get(scope).state.expenses[0];
+ const reordered={...stored,...(ordering==='reordered nested category'?{category:Object.fromEntries(Object.entries(stored.category).reverse())}:{})};
+ f.docs.get(scope).state.expenses[0]=Object.fromEntries(Object.entries(reordered).reverse());
+ closedIncome();const before=await view('2026-10'),legacyKey=createHash('sha256').update(JSON.stringify(before.summary)).digest('hex');
+ await generateEndedAccountingMonth();const originalReport=structuredClone(f.docs.get(scope).state.reports['2026-10'][0]);expect(originalReport.sourceKey).toBe(legacyKey);
+ const command={action:'SAVE',operationId:'synthetic-legacy-order-account',propertyId:ACCOUNTING_PROPERTY,expectedRevision:f.docs.get(scope).revision,expenseId:stored.id,expectedRecordRevision:1,reason:'Verified account only',values:values({expenseDate:'2026-10-01',paid:true,paidFromAccount:'BBVA'})};
+ await changeAccounting(command,profile,actor);expect((await view('2026-10')).reportOutdated).toBe(false);expect(f.docs.get(scope).state.reports['2026-10'][0]).toEqual(originalReport);
+ expect((await changeAccounting(command,profile,actor)).replayed).toBe(true);expect(f.docs.get(scope).state.expenses[0].history).toHaveLength(2);
+ await changeAccounting({action:'GENERATE',operationId:'synthetic-legacy-order-report',propertyId:ACCOUNTING_PROPERTY,expectedRevision:f.docs.get(scope).revision,period:'2026-10'},profile,actor);
+ const nextReport=structuredClone(f.docs.get(scope).state.reports['2026-10'][1]);expect(nextReport.sourceKey).toBe(legacyKey);expect(JSON.stringify(nextReport.summary)).toBe(JSON.stringify(originalReport.summary));
+ await save({operationId:'synthetic-legacy-order-second-account',expenseId:stored.id,expectedRecordRevision:2,reason:'Verified another account',values:values({expenseDate:'2026-10-01',paid:true,paidFromAccount:'LITTLE'})});expect((await view('2026-10')).reportOutdated).toBe(false);
+ expect(f.docs.get(scope).state.reports['2026-10']).toEqual([originalReport,nextReport]);
+ await save({operationId:'synthetic-legacy-order-financial-change',expenseId:stored.id,expectedRecordRevision:3,reason:'Correct actual amount',values:values({expenseDate:'2026-10-01',paid:true,paidFromAccount:'LITTLE',amount:150})});
+ const changed=await view('2026-10');expect(changed.reportOutdated).toBe(true);expect(changed.summary.recordedTotal).toBe(150);expect(f.docs.get(scope).state.reports['2026-10']).toEqual([originalReport,nextReport]);expect(f.docs.get(scope).state.expenses[0].history).toHaveLength(4);
+});
+it.each([{paid:false,paidFromAccount:'BBVA'},{paid:null,paidFromAccount:'LITTLE'},{paid:true,paidFromAccount:'OTHER'},{paid:true,paidFromAccount:['BBVA']},{paid:true,paidFromAccount:'BBVA',barPurchaseId:'BAR-1'}])('rejects invalid/non-manual paid-account input without saving: %j',async extra=>{await expect(save({values:values(extra)})).rejects.toThrow(/paid manual expense/);expect(f.save).not.toHaveBeenCalled();});
+it('account selection preserves idempotent replay, conflict rejection and unknown-save recovery',async()=>{
+ const command={action:'SAVE',operationId:'synthetic-paid-account-id',propertyId:ACCOUNTING_PROPERTY,expectedRevision:0,values:values({paid:true,paidFromAccount:'LITTLE'})};
+ f.uncertain=true;await expect(changeAccounting(command,profile,actor)).rejects.toThrow(/uncertain/);f.uncertain=false;
+ expect(await changeAccounting(command,profile,actor)).toMatchObject({replayed:true});const record=f.docs.get(scope).state.expenses[0];expect(record.history).toHaveLength(1);expect(record.paidFromAccount).toBe('LITTLE');
+ await expect(changeAccounting({...command,values:values({paid:true,paidFromAccount:'BBVA'})},profile,actor)).rejects.toThrow(/another intent/);
+ f.conflict=true;await expect(save({operationId:'synthetic-conflicting-account',expenseId:record.id,expectedRecordRevision:1,reason:'Verified source',values:values({paid:true,paidFromAccount:'BBVA'})})).rejects.toThrow();expect(f.docs.get(scope).state.expenses[0]).toEqual(record);
+});
 beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-13T18:00:00Z'));f.docs=new Map();f.save.mockClear();f.conflict=false;f.uncertain=false;f.failRead=false;f.auth=null;});afterEach(()=>vi.useRealTimers());
 it.each(['2026-02-30','2026-13-01','2026-11-14','invalid'])('denies invalid/future actual date %s',date=>expect(()=>expenseValues(values({expenseDate:date}))).toThrow());
 it('validates canonical taxonomy and keeps expense/payment dates separate',()=>{expect(expenseValues(values({expenseDate:'2025-01-01',paid:true,paymentDate:'2026-11-12'})).expenseDate).toBe('2025-01-01');expect(()=>expenseValues(values({category:{level1:'fake',level2:'fake',level3:'fake'}}))).toThrow();expect(()=>expenseValues(values({amount:0}))).toThrow();expect(()=>expenseValues(values({amount:1.001}))).toThrow();expect(()=>expenseValues(values({currency:'FAKE'}))).toThrow();});
