@@ -5,7 +5,7 @@ import type {DailyFinancialFact} from './financial';
 import {financialCalendarDate} from './payment-reporting';
 import {sameExpenseCategory,validMoney,validBudgetPeriod} from './payment-budget';
 
-export const accountingTreatments={UNCLASSIFIED:'Not yet classified',PNL_COST:'P&L cost',CAPITAL:'Capital asset',INVENTORY:'Inventory purchase',PRINCIPAL:'Loan principal',TAX_LIABILITY:'Tax liability',OTHER_NON_PNL:'Other non-P&L'} as const;
+export const accountingTreatments={UNCLASSIFIED:'Awaiting P&L treatment',PNL_COST:'P&L cost',CAPITAL:'Capital asset',INVENTORY:'Inventory purchase',PRINCIPAL:'Loan principal',TAX_LIABILITY:'Tax liability',OTHER_NON_PNL:'Other non-P&L'} as const;
 export type AccountingTreatment=keyof typeof accountingTreatments;
 export type ExpenseActor={id:string;name:string};
 export const paidFromAccounts={BBVA:'BBVA',LITTLE:'Little'} as const;

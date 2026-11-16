@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/accounting-treatment-clarity": false,
       "feat/hostel-bar-expenses": false,
       "fix/bar-delivery-feedback": false,
       "fix/bar-live-draft-estimate": false,
