@@ -103,7 +103,7 @@ export async function getRevenueStrategyReadModel(saved?:RevenueSavedInputs&{age
   const source=saved??await(await import('./revenue-saved-inputs')).getSavedRevenueInputs();
   const toolsDoc=await readSharedDocumentFields('tools',['standards','calendarEvents']),tools=withApapachoLivePolicy(toolsDoc?.state);
   if(revenueDefinitionKey(tools)!==source.revenueDefinitionKey)throw new Error('Published Revenue definitions changed. The shared refresh must confirm the new recommendations.');
-  return{...source.revenue,freshness:{state:source.freshness,confirmedAt:source.asOf,ageMs:source.ageMs},warnings:[...source.revenue.warnings,...(source.freshness==='LAST_CONFIRMED'?['LAST CONFIRMED · scheduled source refresh pending; original timestamp retained.']:[])]};
+  return{...source.revenue,...(source.sourceConfirmations.forwardDemand?{freshness:{state:source.freshness,confirmedAt:source.asOf,ageMs:source.ageMs}}:{}),warnings:[...source.revenue.warnings,...(source.freshness==='LAST_CONFIRMED'?['LAST CONFIRMED · scheduled source refresh pending; original timestamp retained.']:[])]};
 }
 export const revenueDefinitionKey=(tools:Partial<ToolsState>)=>JSON.stringify([publishedRevenueStandard(tools),managedEvents(tools)]);
 export async function collectRevenueStrategyReadModel():Promise<RevenueStrategyReadModel&{definitionKey:string}>{

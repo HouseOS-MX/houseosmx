@@ -58,3 +58,11 @@ it('preserves usable saved financial inputs when optional private-room demand fa
  await finish(run());const value=await getSavedRevenueInputs();
  expect(value.privateRooms).toBeNull();expect(value.coverage.privateRooms).toBe('UNAVAILABLE');expect(value.sourceConfirmations.privateRooms).toBeNull();expect(value.management).toMatchObject({today:{date}});expect(value.asOf).toBe(now);
 });
+
+it.each(['stale','wrong-date'] as const)('does not publish financial actuals from %s management even if recommendations are explicitly unavailable',async state=>{
+ const asOf=state==='stale'?'2026-11-14T11:54:00.000Z':now;
+ f.management.mockResolvedValue({data:{asOf,today:{date:state==='wrong-date'?'2026-11-13':date}},sync:{freshness:'LIVE',syncedAt:asOf}});
+ f.collector.mockResolvedValue({ok:true,asOf:now,date,propertyId:property,status:'UNAVAILABLE',inventory:[],warnings:['Synthetic unavailable inventory'],definitionKey:'synthetic-published-v1'});
+ await expect(finish(run())).rejects.toThrow('did not confirm current inputs');
+ expect(f.docs.has(scope)).toBe(false);expect(f.save).not.toHaveBeenCalled();
+});

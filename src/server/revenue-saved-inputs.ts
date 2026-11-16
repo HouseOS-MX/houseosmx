@@ -10,7 +10,7 @@ import {syncFutureOccupancyThreeSIfActivated} from './future-occupancy-three-s';
 const PROPERTY=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 export const REVENUE_INPUT_DOMAIN='revenue-strategy-inputs-v1';
 type Report=CanonicalResult<CloudbedsRevenueReporting>;
-export type RevenueSavedInputs=CommercialSourceInputs&{schemaVersion:1;propertyId:string;revenueDefinitionKey:string;priorComparableResult:Report|null;priorFullResult:Report|null;coverage:{management:'CONFIRMED';privateRooms:'CONFIRMED'|'UNAVAILABLE';history:'CONFIRMED';revenue:string};sourceConfirmations:{management:string;forwardDemand:string;privateRooms:string|null}};
+export type RevenueSavedInputs=CommercialSourceInputs&{schemaVersion:1;propertyId:string;revenueDefinitionKey:string;priorComparableResult:Report|null;priorFullResult:Report|null;coverage:{management:'CONFIRMED';privateRooms:'CONFIRMED'|'UNAVAILABLE';history:'CONFIRMED';revenue:string};sourceConfirmations:{management:string;forwardDemand:string|null;privateRooms:string|null}};
 const localDate=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const shift=(date:string,days:number)=>new Date(Date.parse(`${date}T00:00:00Z`)+days*86_400_000).toISOString().slice(0,10);
 const priorYear=(date:string)=>{const[y,m,d]=date.split('-').map(Number);return new Date(Date.UTC(y-1,m-1,Math.min(d,new Date(Date.UTC(y-1,m,0)).getUTCDate()))).toISOString().slice(0,10)};
@@ -47,7 +47,7 @@ export async function refreshSharedFinancialSources(){
  const modelRead=(async()=>{if(finance.status!=='fulfilled'||business.status!=='fulfilled')return{management:false,revenue:false,futureOccupancy:false};
   const management=await getCanonicalCloudbedsManagement(true,{finance:finance.value,business:business.value});const managementReady=management.sync.freshness==='LIVE';
   const work=await Promise.allSettled([managementReady?syncFutureOccupancyThreeSIfActivated({view:management.data,freshness:management.sync.freshness}):Promise.reject(new Error('Current management unavailable')),refreshSavedRevenueInputs(management)]);
-  return{management:managementReady,revenue:work[1].status==='fulfilled'&&work[1].value.sync.freshness==='LIVE',futureOccupancy:work[0].status==='fulfilled'};
+  return{management:managementReady,revenue:work[1].status==='fulfilled'&&work[1].value.sync.freshness==='LIVE'&&work[1].value.data.coverage.revenue!=='UNAVAILABLE',futureOccupancy:work[0].status==='fulfilled'};
  })();
  const [reports,models]=await Promise.all([reportsRead,modelRead]);
  const accommodation=reports[0],bed=reports[1];
@@ -71,9 +71,12 @@ async function collectInputs(confirmedManagement?:Awaited<ReturnType<typeof getC
  };
  const policyRead=getCommercialWave1Policy(),privateObservedAt=new Date().toISOString(),privateRead=policyRead.then(current=>privateRoomReadModel(date,60,current.policy.demand)).catch(()=>null);
  const [current,managementResult,revenue,weekTotal,priorComparableResult,priorFullResult,before,privateRooms,priorDayReport]=await Promise.all([policyRead,confirmedManagement??getCanonicalCloudbedsManagement(),collectRevenueStrategyReadModel(),weekRevenue(date,report),report(priorDate).catch(()=>null),report(priorEnd).catch(()=>null),demandHistory(),privateRead,report(priorCommercialDate).catch(()=>null)]);
- if(managementResult.sync.freshness!=='LIVE'||sourceAge(managementResult.data.asOf)>LIVE_REFRESH_MS||managementResult.data.today.date!==date||revenue.status==='UNAVAILABLE')throw new Error('Revenue source collection did not confirm current inputs.');
+ if(managementResult.sync.freshness!=='LIVE'||sourceAge(managementResult.data.asOf)>LIVE_REFRESH_MS||managementResult.data.today.date!==date)throw new Error('Revenue source collection did not confirm current inputs.');
+ // Inventory recommendations are an independent slice. Their explicit failure
+ // must not discard confirmed financial actuals; no failed demand confirmation
+ // or new demand-history entry is manufactured below.
  const history=revenue.inventory.length?await recordDemandSnapshot({observedDate:date,observedAt:revenue.asOf,days:revenue.inventory.map(day=>({date:day.date,bookedUnits:day.bookedUnits,occupancyPct:day.occupancyPct}))}):before.history;
  const asOf=[observedAt,managementResult.data.asOf,revenue.asOf,privateObservedAt].sort((a,b)=>Date.parse(a)-Date.parse(b))[0];
  const {definitionKey:revenueDefinitionKey,...revenueValue}=revenue;
- return{schemaVersion:1,propertyId:PROPERTY,date,asOf,management:managementResult.data,revenue:revenueValue,revenueDefinitionKey,weekTotal,priorDayReport,priorComparableResult,priorFullResult,privateRooms,history,coverage:{management:'CONFIRMED',privateRooms:privateRooms?'CONFIRMED':'UNAVAILABLE',history:'CONFIRMED',revenue:revenue.status},sourceConfirmations:{management:managementResult.data.asOf,forwardDemand:revenue.asOf,privateRooms:privateRooms?privateObservedAt:null}};
+ return{schemaVersion:1,propertyId:PROPERTY,date,asOf,management:managementResult.data,revenue:revenueValue,revenueDefinitionKey,weekTotal,priorDayReport,priorComparableResult,priorFullResult,privateRooms,history,coverage:{management:'CONFIRMED',privateRooms:privateRooms?'CONFIRMED':'UNAVAILABLE',history:'CONFIRMED',revenue:revenue.status},sourceConfirmations:{management:managementResult.data.asOf,forwardDemand:revenue.status==='UNAVAILABLE'?null:revenue.asOf,privateRooms:privateRooms?privateObservedAt:null}};
 }

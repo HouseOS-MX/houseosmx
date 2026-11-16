@@ -132,6 +132,18 @@ it('keeps the original retained timestamp and explicit unavailable qualification
  f.host=true;await render();await host(false);f.next=Promise.resolve(Response.json({ok:false,error:'Synthetic read unavailable'},{status:503}));await host(true);
  expect(text()).toContain('LAST CONFIRMED');expect(text()).toContain('2026-11-14T16:00:00Z');expect(text()).toContain('Refresh unavailable');expect(text()).toContain('Synthetic read unavailable');
 });
+
+it('shows partial financial actuals and inventory warnings through reopening, failed read and recovery without writes',async()=>{
+ const saved={...model(),freshness:{state:'LAST_CONFIRMED',confirmedAt:'2026-11-14T16:00:00Z',ageMs:360000},bedHealth:{
+  period:'November 2026',currency:'MXN',actualMTD:3000,floor:null,priorYearFullMonth:null,growthPct:null,growthTarget:null,governingTarget:null,governingReason:'NOT_CONFIGURED',priorYearMTD:null,historicalProgressPct:null,paceModel:'EVEN',expectedByToday:null,paceVariance:null,paceVariancePct:null,paceState:'UNAVAILABLE',remainingToFloor:null,remainingToTarget:null,daysRemainingIncludingToday:17,requiredPerRemainingDay:null,referenceAdr:null,paceForecast:null,next14BookedRevenueEstimate:null,expectedFutureRevenueAtPace:null,actionableGapAtForecast:null,floorGapAtForecast:null,forecastState:'UNAVAILABLE',assessment:'UNAVAILABLE',assessmentLabel:'Partial saved actuals',recoveryDays:[],forecastMethod:'Unavailable',historicalMethod:'Unavailable',diamoStatus:'NOT_CONNECTED',
+ },demand:{...model().demand,warnings:['Synthetic inventory unavailable; no recommendations are confirmed.']}};
+ const verify=()=>{expect(text()).toContain('3,000');expect(text()).toContain('SOURCE / POLICY NOTES');expect(text()).toContain(saved.demand.warnings[0]);expect(text()).toContain(saved.asOf);expect(text()).not.toContain('REVENUE ACTIONS');};
+ f.host=true;f.next=Promise.resolve(Response.json(saved));await render();verify();
+ await host(false);f.next=Promise.resolve(Response.json(saved));await host(true);verify();
+ await host(false);f.next=Promise.resolve(Response.json({ok:false,error:'Synthetic saved read unavailable'},{status:503}));await host(true);verify();expect(text()).toContain('Refresh unavailable');
+ await host(false);f.next=Promise.resolve(Response.json(saved));await host(true);verify();expect(text()).not.toContain('Synthetic saved read unavailable');
+ expect(f.fetch).toHaveBeenCalledTimes(4);expect(f.fetch.mock.calls.every(([,init])=>!init?.method)).toBe(true);
+});
 it('distinguishes a successful write from a failed canonical readback and keeps the editor open',async()=>{
  f.host=true;await render();await editFloor();const saved=model();saved.policy.financial.monthlyBedRevenueFloor=987654;saved.policyRevision=4;
  f.write=Promise.resolve(Response.json({ok:true,policy:saved.policy,revision:4}));f.next=Promise.resolve(Response.json({ok:false,error:'Synthetic readback unavailable'},{status:503}));await saveDraft();

@@ -175,7 +175,8 @@
       "fix/d-overview-external-category-read-01": false,
       "fix/d-financial-health-read-demand-01": false,
       "perf/a-revenue-saved-read-speed": false,
-      "fix/a-revenue-producer-isolation": false
+      "fix/a-revenue-producer-isolation": false,
+      "fix/a-revenue-snapshot-establishment": false
     }
   },
   "crons": [
