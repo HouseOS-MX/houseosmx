@@ -29,6 +29,7 @@ async function submitAccountForm(reason=''){
 }
 it('the real form records BBVA, reopens its selection, and safely recovers a Little account edit with one expense',async()=>{
  await mount();await act(async()=>button('+ Actual expense').props.onClick());
+ await act(async()=>tree!.root.findByProps({'aria-label':'P&L treatment'}).props.onChange({target:{value:'PNL_COST'}}));
  expect(tree!.root.findAllByType('select').some(n=>n.props['aria-describedby']==='expense-account-note')).toBe(false);
  await act(async()=>selectPaid().props.onChange({target:{value:'PAID'}}));expect(selectAccount().props.value).toBe('');expect(selectAccount().findAllByType('option').map(n=>n.children.join(''))).toEqual(['Unassigned / unknown','BBVA','Little']);
  await act(async()=>selectAccount().props.onChange({target:{value:'BBVA'}}));await submitAccountForm();
@@ -43,6 +44,10 @@ it('the real form records BBVA, reopens its selection, and safely recovers a Lit
 it('old paid manual rows show unknown until a human chooses an account; unpaid rows stay unpaid',async()=>{
  await mount();await enter();expect(f.docs.get(scope).state.expenses[0].paid).toBeNull();expect(output()).not.toContain('Paid from:');
  const saved=f.docs.get(scope).state.expenses[0];saved.paid=true;await remount();expect(output()).toContain('Unassigned / unknown');await act(async()=>button('Edit').props.onClick());expect(selectAccount().props.value).toBe('');expect(f.posts).toHaveLength(1);
+});
+it('requires an explicit P&L choice in the normal form instead of silently storing another unclassified expense',async()=>{
+ await mount();await act(async()=>button('+ Actual expense').props.onClick());expect(button('Save actual expense').props.disabled).toBe(true);await submitAccountForm();expect(f.posts).toHaveLength(0);
+ await act(async()=>tree!.root.findByProps({'aria-label':'P&L treatment'}).props.onChange({target:{value:'PNL_COST'}}));expect(button('Save actual expense').props.disabled).toBe(false);expect(output()).toContain('This amount will count in this month');await submitAccountForm();expect(f.posts).toHaveLength(1);expect(f.docs.get(scope).state.expenses[0].treatment).toBe('PNL_COST');expect(output()).toContain('included in P&L costs');
 });
 beforeEach(()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-13T18:00:00Z'));f.docs.clear();f.storage.clear();f.posts=[];f.dropAfterCommit=false;f.failBeforeCommit=false;f.lagReceipt=false;f.denyReceipt=false;
