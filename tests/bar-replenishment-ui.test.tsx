@@ -27,6 +27,16 @@ beforeEach(()=>{vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRON
 afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;vi.unstubAllGlobals();});
 const text=()=>JSON.stringify(renderer!.toJSON()),button=(label:string)=>renderer!.root.findAllByType('button').find(row=>row.children.join('')===label)!;
 async function mount(){await act(async()=>{renderer=create(<BarReplenishmentPanel/>);});}
+it('shows a blank-delivery rejection beside the delivery action with a route to quantity fields, without recording a receipt',async()=>{
+ await mount();await act(async()=>{await button('Generate order').props.onClick();});
+ await act(async()=>{renderer!.root.findAllByType('input').find(row=>row.props.type==='checkbox')!.props.onChange({target:{checked:true}});});await act(async()=>{await button('Confirm already ordered').props.onClick();});
+ expect(renderer!.root.findAllByProps({'aria-label':'Delivery save feedback'})).toHaveLength(0);
+ const jump=renderer!.root.findByProps({href:'#delivery-quantities'});expect(jump.children.join('')).toContain('Actual received now');expect(renderer!.root.findByProps({id:'delivery-quantities'})).toBeTruthy();
+ await act(async()=>{await button('Save actual delivery').props.onClick();});
+ const feedback=renderer!.root.findByProps({'aria-label':'Delivery save feedback'});expect(feedback.findByProps({role:'alert'}).children.join('')).toContain('Enter the actual received quantities.');
+ expect(renderer!.root.findAllByProps({'aria-label':'Order save feedback'})).toHaveLength(0);expect(f.view.order.history.filter((event:any)=>event.type==='RECEIVE')).toHaveLength(0);
+ const rendered=text();expect(rendered.indexOf('Save actual delivery')).toBeLessThan(rendered.indexOf('Delivery save feedback'));
+});
 it('automatically aligns a stale draft with saved stock/PAR, clears prior acknowledgement and exports the visible estimate without an automatic write',async()=>{
  await mount();await act(async()=>{await button('Generate order').props.onClick();});
  f.view.index=emptyBarOrderIndex();f.view.indexRevision=1;
@@ -68,7 +78,9 @@ it('ambiguous failure retains the same retry intent and receipt input',async()=>
  await mount();await act(async()=>{await button('Generate order').props.onClick();});await act(async()=>{renderer!.root.findAllByType('input').find(row=>row.props.type==='checkbox')!.props.onChange({target:{checked:true}});});await act(async()=>{await button('Confirm already ordered').props.onClick();});
  await act(async()=>{renderer!.root.findByProps({'aria-label':'Synthetic beer received now'}).props.onChange({target:{value:'3'}});renderer!.root.findByProps({'aria-label':'Delivery note'}).props.onChange({target:{value:'Synthetic delivery note'}});});f.fail=true;
  await act(async()=>{await button('Save actual delivery').props.onClick();});expect(renderer!.root.findByProps({'aria-label':'Synthetic beer received now'}).props.value).toBe('3');expect(text()).toContain('Synthetic delivery note');expect(text()).toContain('Retry same saved intent');expect(text()).not.toContain('Saved and confirmed');f.fail=false;
+ expect(renderer!.root.findByProps({'aria-label':'Delivery save feedback'}).findAllByType('button').map(b=>b.children.join(''))).toContain('Retry same saved intent');
  await act(async()=>{await button('Retry same saved intent').props.onClick();});expect(text()).toContain('PART RECEIVED');expect(text()).toContain('Saved and confirmed');
+ expect(renderer!.root.findByProps({'aria-label':'Delivery save feedback'}).findByProps({role:'status'}).children.join('')).toContain('Saved and confirmed');
 });
 it('read-only user sees saved truth without mutation controls',async()=>{f.view.permissions.manage=false;await mount();expect(text()).toContain('Read-only stock access');expect(button('Generate order')).toBeUndefined();expect(f.calls.every(call=>call==='GET')).toBe(true);});
 it('another authorized account sees saved state; denied account cannot retain another user data',async()=>{
