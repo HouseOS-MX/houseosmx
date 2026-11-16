@@ -4,6 +4,7 @@ import {commercialPolicyErrors,normalizeCommercialWave1Policy,type CommercialWav
 import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
 import {getFinancialHealthV2ReadModel,saveFinancialHealthV2Policy} from "@/server/financial-health-v2";
 import {sessionUser} from "@/server/house-store";
+import {withCanonicalSourceRequest} from '@/server/canonical-refresh-diagnostics';
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -19,8 +20,10 @@ async function owner(){
 
 export async function GET(){
   const auth=await owner();if("error" in auth)return auth.error;
+  return withCanonicalSourceRequest(async()=>{
   try{return Response.json(await getFinancialHealthV2ReadModel(),{headers:{"cache-control":"no-store"}})}
   catch(error){return Response.json({ok:false,error:error instanceof Error?error.message:"Financial Health unavailable."},{status:502,headers:{"cache-control":"no-store"}})}
+  });
 }
 
 async function putHandler(request:Request){

@@ -16,7 +16,8 @@ import {runFrontDeskAutomation} from './front-desk-automation';
 import {getCapacityControlView} from './capacity-control';
 import {refreshScheduledGuestControls} from './scheduled-guest-controls';
 import {refreshSharedFinancialSources} from './revenue-saved-inputs';
-import {cloudbedsEnrichmentAllowed,withOptionalCloudbedsReads} from './cloudbeds-request';
+import {cloudbedsEnrichmentAllowed,cloudbedsBudgetObservation,withOptionalCloudbedsReads} from './cloudbeds-request';
+import {emitRevenueDiagnostic,noteRevenueNotReached} from './canonical-refresh-diagnostics';
 
 export const LIVE_PROPERTY=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 type Phase=RefreshPhase;
@@ -64,19 +65,21 @@ async function parrotRefresh(){
 }
 export async function refreshLiveSource(propertyId:string,source:LiveSource,run?:()=>Promise<Phase[]>){
  if(propertyId!==LIVE_PROPERTY)throw new Error('Unsupported live-source property.');
- return runLiveRefreshInterval(propertyId,source,async publish=>{
+ const result=await runLiveRefreshInterval(propertyId,source,async publish=>{
   return withLiveSourceRefresh(propertyId,source,async()=>{
    const phases=await (run??(source==='CLOUDBEDS'?()=>cloudbedsRefresh(publish):parrotRefresh))();
    const core=await readLiveCoreReadiness(source);
    const completed=[...phases,{name:'saved-core-evidence',ok:core.savedEvidenceReady,date:core.date}];
-   if(run||source!=='CLOUDBEDS')return completed;
+   if(run||source!=='CLOUDBEDS'){if(source==='CLOUDBEDS')noteRevenueNotReached(propertyId,'INJECTED_RUN');return completed;}
    // Original required work and its durable completion precede all reports.
    // The same active lease/queue/deadline remains held for supporting work.
    const financial:Phase={name:'saved-financial-sources',ok:false,requiredForCore:false};
-   if(!completed.every(p=>p.ok))return[...completed,financial];
-   await publish(completed,{completedCore:true});
-   try{if(!cloudbedsEnrichmentAllowed('CURRENT'))return[...completed,financial];const value=await withOptionalCloudbedsReads(()=>refreshSharedFinancialSources());financial.ok=value.finance&&value.business&&value.management&&value.revenue&&value.futureOccupancy&&value.accommodation;if(value.completedBed&&value.completedBed.confirmed<value.completedBed.required)financial.coverage='PARTIAL';}catch{/* The supporting failure remains explicit; confirmed core is retained. */}
+   if(!completed.every(p=>p.ok)){noteRevenueNotReached(propertyId,'CORE_NOT_CONFIRMED');return[...completed,financial];}
+   try{await publish(completed,{completedCore:true});}catch(error){noteRevenueNotReached(propertyId,'CORE_COMPLETION_FAILED',error);throw error;}
+   try{let admitted:boolean;try{admitted=cloudbedsEnrichmentAllowed('CURRENT');}catch(error){noteRevenueNotReached(propertyId,'ADMISSION_FAILED',error,cloudbedsBudgetObservation());throw error;}emitRevenueDiagnostic(propertyId,admitted?'FINANCIAL_STARTED':'NOT_REACHED',{reason:admitted?undefined:'ADMISSION_DECLINED',admitted,...cloudbedsBudgetObservation()});if(!admitted)return[...completed,financial];const value=await withOptionalCloudbedsReads(()=>refreshSharedFinancialSources());financial.ok=value.finance&&value.business&&value.management&&value.revenue&&value.futureOccupancy&&value.accommodation;if(value.completedBed&&value.completedBed.confirmed<value.completedBed.required)financial.coverage='PARTIAL';}catch(error){noteRevenueNotReached(propertyId,'SUPPORTING_PREPARATION',error);/* Confirmed core is retained. */}
    return[...completed,financial];
   });
  });
+ if(source==='CLOUDBEDS'&&(result.status==='NOT_DUE'||result.status==='RUNNING'))noteRevenueNotReached(propertyId,result.status==='NOT_DUE'?'SLOT_NOT_DUE':'ACTIVE_LEASE');
+ return result;
 }
