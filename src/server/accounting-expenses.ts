@@ -3,7 +3,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {getSharedDocument,getSharedDocumentsRaw,readSharedDocumentFields,saveSharedDocument,commitAccountingDocuments} from './house-store';
 import {hasPermission,hasPropertyAccess,type AccessProfile} from '@/config/access/permissions';
 import {financialCalendarDate} from '@/domain/payment-reporting';
-import {accountingPeriod,emptyExpenseLedger,ExpenseError,expenseValues,expenseRows,incomeDay,monthDates,previousAccountingMonth,summarizeExpenses,type ExpenseActor,type ExpenseLedger,type ExpenseRecord,type ExpenseValues,type MonthReport} from '@/domain/accounting-expenses';
+import {accountingPeriod,emptyExpenseLedger,ExpenseError,expenseValues,expenseRows,incomeDay,monthDates,previousAccountingMonth,summarizeExpenses,type ExpenseActor,type ExpenseLedger,type ExpenseRecord,type ExpenseValues,type ExpenseSummary,type MonthReport} from '@/domain/accounting-expenses';
 import type {DailyFinancialFact} from '@/domain/financial';
 import {activeBarPurchases,emptyBarPurchaseLedger,type BarPurchase,type BarPurchaseLedger} from '@/domain/bar-purchases';
 import type {AccountingWrite} from './accounting-transaction';
@@ -12,14 +12,18 @@ import type {PaymentRecord} from '@/domain/types';
 export const ACCOUNTING_PROPERTY='8335835769864192';
 const scope=`accounting-expenses:${ACCOUNTING_PROPERTY}`;
 const fingerprint=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+/** Account selection is internal metadata, not a report input. Keep existing report keys compatible. */
+function reportSummary(summary:ExpenseSummary,expenses:ExpenseRecord[]):ExpenseSummary{
+ return{...summary,rows:summary.rows.map(({paidFromAccount,...row})=>({...row,revision:expenses.find(e=>e.id===row.classificationId)?.reportingRevision??row.revision}))};
+}
 const intentHash=(body:Command)=>fingerprint({action:body.action,expenseId:body.expenseId,values:body.values,period:body.period,reason:body.reason,completeness:body.completeness,...(body.purchasePeriod!==undefined?{purchasePeriod:body.purchasePeriod,barPurchaseId:body.barPurchaseId,expectedPurchaseRevision:body.expectedPurchaseRevision}:{})});
 export const ACCOUNTING_LEDGER_MAX_BYTES=2*1024*1024;
 export function accountingAccess(profile:AccessProfile,propertyId:string){if(propertyId!==ACCOUNTING_PROPERTY||!hasPropertyAccess(profile,propertyId)||!hasPermission(profile,'MONEY_CONTROL'))throw new ExpenseError('Money Control and matching property access are required.',403);}
 export const accountingIncomeAccess=(profile:AccessProfile)=>hasPermission(profile,'FINANCIAL_HISTORY')||hasPermission(profile,'OWNER_FINANCIAL_PULSE');
 async function ledger(){
  const document=await getSharedDocument(scope),state=document?.state===undefined?undefined:structuredClone(document.state) as ExpenseLedger;
- if(state&&(state.schemaVersion!==1||state.propertyId!==ACCOUNTING_PROPERTY||!Array.isArray(state.expenses)||!Array.isArray(state.operations)||!state.reports||typeof state.reports!=='object'||state.expenses.some(e=>e.propertyId!==ACCOUNTING_PROPERTY||!Array.isArray(e.history)||!Number.isSafeInteger(e.revision))))throw new ExpenseError('Saved Accounting ledger is unreadable. History has been preserved.',503);
- if(state){try{if(state.removedExpenses!==undefined&&!Array.isArray(state.removedExpenses))throw Error();for(const e of [...state.expenses,...(state.removedExpenses??[])])expenseValues(Object.fromEntries(['expenseDate','category','amount','currency','description','supplier','reference','paid','paymentDate','paymentRequestId','barPurchaseId','treatment'].map(k=>[k,e[k as keyof ExpenseValues]])));if(new Set(state.expenses.map(e=>e.id)).size!==state.expenses.length)throw Error();}catch{throw new ExpenseError('Saved expense values are inconsistent. Totals withheld; history preserved.',503);}}
+ if(state&&(state.schemaVersion!==1||state.propertyId!==ACCOUNTING_PROPERTY||!Array.isArray(state.expenses)||!Array.isArray(state.operations)||!state.reports||typeof state.reports!=='object'||state.expenses.some(e=>e.propertyId!==ACCOUNTING_PROPERTY||!Array.isArray(e.history)||(!Number.isSafeInteger(e.revision)||e.reportingRevision!==undefined&&(!Number.isSafeInteger(e.reportingRevision)||e.reportingRevision<1||e.reportingRevision>e.revision)))))throw new ExpenseError('Saved Accounting ledger is unreadable. History has been preserved.',503);
+ if(state){try{if(state.removedExpenses!==undefined&&!Array.isArray(state.removedExpenses))throw Error();for(const e of [...state.expenses,...(state.removedExpenses??[])])expenseValues(Object.fromEntries(['expenseDate','category','amount','currency','description','supplier','reference','paid','paymentDate','paymentRequestId','barPurchaseId','treatment','paidFromAccount'].map(k=>[k,e[k as keyof ExpenseValues]])));if(new Set(state.expenses.map(e=>e.id)).size!==state.expenses.length)throw Error();}catch{throw new ExpenseError('Saved expense values are inconsistent. Totals withheld; history preserved.',503);}}
  return{document,state:state??emptyExpenseLedger(ACCOUNTING_PROPERTY)};
 }
 async function sources(period:string,includeIncome:boolean){
@@ -35,7 +39,7 @@ export async function readAccounting(period:string,currency:string,profile:Acces
  accountingAccess(profile,ACCOUNTING_PROPERTY);if(!accountingPeriod(period)||!['MXN','USD','EUR','GBP','CAD'].includes(currency))throw new ExpenseError('Choose a valid month and currency.');
  const [{document,state},source,payments]=await Promise.all([ledger(),sources(period,accountingIncomeAccess(profile)),readSharedDocumentFields('house',['payments'])]);
  const summary=summarizeExpenses(expenseRows(state.expenses,source.purchases,ACCOUNTING_PROPERTY,period),period,currency,source.income),history=state.reports[period]??[],current=history.at(-1)??null;
- return{ok:true,storage:{bytes:Buffer.byteLength(JSON.stringify(state)),limitBytes:ACCOUNTING_LEDGER_MAX_BYTES,reviewAtBytes:ACCOUNTING_LEDGER_MAX_BYTES/2},propertyId:ACCOUNTING_PROPERTY,actorId,revision:document?.revision??0,purchaseRevision:source.barRevision,removedExpenses:(state.removedExpenses??[]).filter(e=>!e.barPurchaseId&&e.expenseDate.startsWith(period)),removedPurchases:source.removedPurchases,period,currency,summary,report:accountingIncomeAccess(profile)?current:current?{id:current.id,version:current.version,status:current.status,generatedAt:current.generatedAt}:null,reportHistory:history.map(r=>({id:r.id,version:r.version,status:r.status,generatedAt:r.generatedAt,actor:r.actor,reason:r.reason})),reportOutdated:current?current.sourceKey!==fingerprint(summarizeExpenses(expenseRows(state.expenses,source.purchases,ACCOUNTING_PROPERTY,period),period,'MXN',source.income)):false,incomeAllowed:accountingIncomeAccess(profile),payments:((payments?.state as {payments?:PaymentRecord[]})?.payments??[]).filter(p=>(p.propertyId||ACCOUNTING_PROPERTY)===ACCOUNTING_PROPERTY).map(p=>({id:p.id,vendor:p.vendor,purpose:p.purpose,amount:p.amount,status:p.status})),currencies:[...new Set(['MXN',...state.expenses.filter(e=>e.expenseDate.startsWith(period)).map(e=>e.currency)])]};
+ return{ok:true,storage:{bytes:Buffer.byteLength(JSON.stringify(state)),limitBytes:ACCOUNTING_LEDGER_MAX_BYTES,reviewAtBytes:ACCOUNTING_LEDGER_MAX_BYTES/2},propertyId:ACCOUNTING_PROPERTY,actorId,revision:document?.revision??0,purchaseRevision:source.barRevision,removedExpenses:(state.removedExpenses??[]).filter(e=>!e.barPurchaseId&&e.expenseDate.startsWith(period)),removedPurchases:source.removedPurchases,period,currency,summary,report:accountingIncomeAccess(profile)?current:current?{id:current.id,version:current.version,status:current.status,generatedAt:current.generatedAt}:null,reportHistory:history.map(r=>({id:r.id,version:r.version,status:r.status,generatedAt:r.generatedAt,actor:r.actor,reason:r.reason})),reportOutdated:current?current.sourceKey!==fingerprint(reportSummary(summarizeExpenses(expenseRows(state.expenses,source.purchases,ACCOUNTING_PROPERTY,period),period,'MXN',source.income),state.expenses)):false,incomeAllowed:accountingIncomeAccess(profile),payments:((payments?.state as {payments?:PaymentRecord[]})?.payments??[]).filter(p=>(p.propertyId||ACCOUNTING_PROPERTY)===ACCOUNTING_PROPERTY).map(p=>({id:p.id,vendor:p.vendor,purpose:p.purpose,amount:p.amount,status:p.status})),currencies:[...new Set(['MXN',...state.expenses.filter(e=>e.expenseDate.startsWith(period)).map(e=>e.currency)])]};
 }
 export async function accountingHistory(profile:AccessProfile,expenseId:string|null,period:string|null,version:number|null){
  accountingAccess(profile,ACCOUNTING_PROPERTY);const {state}=await ledger();
@@ -120,6 +124,8 @@ export async function changeAccounting(body:Command,profile:AccessProfile,actor:
   const values=expenseValues(body.values as Record<string,unknown>),old=body.expenseId?state.expenses.find(e=>e.id===body.expenseId):undefined;
   if(body.expenseId&&!old)throw new ExpenseError('Saved expense not found.',404);
   if(old?.voided)throw new ExpenseError('This entry was deleted. Its history is preserved.',409);
+  // An older client omitting new metadata must not erase the assigned account.
+  if(old&&values.paid===true&&!Object.hasOwn(body.values,'paidFromAccount')&&old.paidFromAccount!==undefined)values.paidFromAccount=old.paidFromAccount;
   if(old&&old.revision!==body.expectedRecordRevision)throw new ExpenseError('This expense changed. Refresh and review.',409);
   const reason=typeof body.reason==='string'?body.reason.trim():'';if(old&&!reason)throw new ExpenseError('A correction reason is required.');
   period=values.expenseDate.slice(0,7);currency=values.currency;reportOpen(state,period);if(old)reportOpen(state,old.expenseDate.slice(0,7));
@@ -135,8 +141,11 @@ export async function changeAccounting(body:Command,profile:AccessProfile,actor:
    else{const source=await sources(period,false),purchase=activeBarPurchases(source.purchases).find(p=>p.id===values.barPurchaseId);if(!purchase||purchase.purchaseDate!==values.expenseDate||purchase.amount!==values.amount||purchase.currency!==values.currency)throw new ExpenseError('Linked Bar amount/date/currency must match the existing canonical purchase. It will be counted once.',409);writes.push({scope:`bar-purchases:${ACCOUNTING_PROPERTY}:${period}`,expectedRevision:source.barRevision,assertOnly:true});}
   }
   const id=old?.id??`EXP-${fingerprint([ACCOUNTING_PROPERTY,operationId]).slice(0,24)}`;
-  const before:ExpenseValues|null=old?expenseValues(Object.fromEntries(Object.keys(values).map(k=>[k,old[k as keyof ExpenseValues]]))):null;
-  const next:ExpenseRecord={...values,id,propertyId:ACCOUNTING_PROPERTY,revision:(old?.revision??0)+1,createdAt:old?.createdAt??now,history:[...(old?.history??[]),{operationId,at:now,actor,reason:reason||'Actual expense entered',before,after:values}]};
+  const before:ExpenseValues|null=old?expenseValues(Object.fromEntries(['expenseDate','category','amount','currency','description','supplier','reference','paid','paymentDate','paymentRequestId','barPurchaseId','treatment','paidFromAccount'].map(k=>[k,old[k as keyof ExpenseValues]]))):null;
+  const withoutAccount=({paidFromAccount,...value}:ExpenseValues)=>value;
+  const accountOnly=old&&before&&(Object.hasOwn(body.values,'paidFromAccount')||old.reportingRevision!==undefined)&&isDeepStrictEqual(withoutAccount(before),withoutAccount(values));
+  // Preserve the exact financial representation (including nested key order) used by existing report receipts.
+  const next:ExpenseRecord={...(accountOnly?{...old,paidFromAccount:values.paidFromAccount}:values),id,propertyId:ACCOUNTING_PROPERTY,revision:(old?.revision??0)+1,...(accountOnly?{reportingRevision:old.reportingRevision??old.revision}:{}),createdAt:old?.createdAt??now,history:[...(old?.history??[]),{operationId,at:now,actor,reason:reason||'Actual expense entered',before,after:values}]};
   state.expenses=old?state.expenses.map(e=>e.id===id?next:e):[...state.expenses,next];recordId=period+':'+id;
  }else if(body.action==='DELETE'){
   const old=body.expenseId?state.expenses.find(e=>e.id===body.expenseId):undefined,reason=typeof body.reason==='string'?body.reason.trim():'';
@@ -147,7 +156,7 @@ export async function changeAccounting(body:Command,profile:AccessProfile,actor:
   if(old?.barPurchaseId!==undefined&&old.barPurchaseId!==(body.barPurchaseId??null))throw new ExpenseError('The owning Bar purchase identity must match.',409);
   if(body.barPurchaseId){writes.push(...await preparePurchaseCorrection(body,state,actor,now,undefined,old));period=String(body.purchasePeriod);currency='MXN';recordId=period+':'+(old?.id??body.barPurchaseId);}
   else{if(!old||old.barPurchaseId)throw new ExpenseError('Saved expense not found.',404);period=old.expenseDate.slice(0,7);currency=old.currency;recordId=period+':'+old.id;reportOpen(state,period);}
-  if(old){const before=expenseValues(Object.fromEntries(['expenseDate','category','amount','currency','description','supplier','reference','paid','paymentDate','paymentRequestId','barPurchaseId','treatment'].map(k=>[k,old[k as keyof ExpenseValues]])));state.expenses=state.expenses.filter(e=>e.id!==old.id);state.removedExpenses=[...(state.removedExpenses??[]),{...old,revision:old.revision+1,voided:{at:now,actor,reason,operationId},history:[...old.history,{operationId,at:now,actor,reason,action:'VOID' as const,before,after:before}]}];}
+  if(old){const before=expenseValues(Object.fromEntries(['expenseDate','category','amount','currency','description','supplier','reference','paid','paymentDate','paymentRequestId','barPurchaseId','treatment','paidFromAccount'].map(k=>[k,old[k as keyof ExpenseValues]])));state.expenses=state.expenses.filter(e=>e.id!==old.id);state.removedExpenses=[...(state.removedExpenses??[]),{...old,revision:old.revision+1,voided:{at:now,actor,reason,operationId},history:[...old.history,{operationId,at:now,actor,reason,action:'VOID' as const,before,after:before}]}];}
  }else if(['GENERATE','CLOSE','REOPEN'].includes(String(body.action))){
   if(!accountingIncomeAccess(profile))throw new ExpenseError('Existing financial-report authority is required to generate or close P&L.',403);
   if(!accountingPeriod(body.period)||body.period>=financialCalendarDate(now)!.slice(0,7))throw new ExpenseError('Month-end reports can be generated or closed only after the CDMX month ends.');
@@ -155,7 +164,7 @@ export async function changeAccounting(body:Command,profile:AccessProfile,actor:
   if(body.action==='REOPEN'&&previous?.status!=='CLOSED')throw new ExpenseError('Only a closed month can be reopened.',409);
   if(body.action!=='REOPEN')reportOpen(state,period);
   if((body.action==='REOPEN'||body.action==='CLOSE')&&!reason)throw new ExpenseError('A close or correction reason is required.');
-  const source=await sources(period,true),summary=summarizeExpenses(expenseRows(state.expenses,source.purchases,ACCOUNTING_PROPERTY,period),period,'MXN',source.income);
+  const source=await sources(period,true),summary=reportSummary(summarizeExpenses(expenseRows(state.expenses,source.purchases,ACCOUNTING_PROPERTY,period),period,'MXN',source.income),state.expenses);
   if(body.action==='CLOSE'){
    const c=body.completeness as Record<string,unknown>|undefined;
    if(!previous||!c||c.income!==true||c.expenses!==true||c.inventoryAndOtherCosts!==true)throw new ExpenseError('Accounting must confirm all income, actual expenses and inventory/other P&L costs are complete.');
@@ -180,7 +189,7 @@ export async function changeAccounting(body:Command,profile:AccessProfile,actor:
 /** Existing secure scheduler only; no provider calls, browser timers or final close. */
 export async function generateEndedAccountingMonth(){
  const period=previousAccountingMonth(),{document,state}=await ledger();if(!document)return{status:'NOT_STARTED',period};if(state.reports[period]?.length)return{status:'ALREADY_GENERATED',period};
- const source=await sources(period,true),summary=summarizeExpenses(expenseRows(state.expenses,source.purchases,ACCOUNTING_PROPERTY,period),period,'MXN',source.income),now=new Date().toISOString(),operationId=`MONTH-END-${period}`;
+ const source=await sources(period,true),summary=reportSummary(summarizeExpenses(expenseRows(state.expenses,source.purchases,ACCOUNTING_PROPERTY,period),period,'MXN',source.income),state.expenses),now=new Date().toISOString(),operationId=`MONTH-END-${period}`;
  const report:MonthReport={id:`ACCOUNTING-${ACCOUNTING_PROPERTY}-${period}`,version:1,status:'PROVISIONAL',generatedAt:now,actor:{id:'SYSTEM',name:'SYSTEM · month-end Accounting'},operationId,reason:'CDMX month ended; Accounting completeness confirmation pending',summary,sourceKey:fingerprint(summary),previousVersion:null};
  state.reports={...state.reports,[period]:[report]};state.operations=[...state.operations,{id:operationId,intent:fingerprint(summary),actorId:'SYSTEM',recordId:period+':'+report.id,at:now}];
  await persist(state,document?.revision??0,report.actor.name,operationId);return{status:'GENERATED_PROVISIONAL',period};

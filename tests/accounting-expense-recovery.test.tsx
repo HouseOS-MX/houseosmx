@@ -19,6 +19,31 @@ const mount=async()=>{await act(async()=>{tree=create(<ExpensesPage/>)});};
 const remount=async()=>{await act(async()=>tree!.unmount());tree=undefined;await mount()};
 const button=(label:string)=>tree!.root.findAllByType('button').find(n=>n.children.join('')===label)!;
 async function enter(){await act(async()=>button('+ Actual expense').props.onClick());const editor=tree!.root.findAll(n=>typeof n.type==='function'&&n.type.name==='ExpenseEditor')[0];await act(async()=>{await editor.props.save(values,'')});}
+const selectPaid=()=>tree!.root.findAllByType('select').find(n=>n.findAllByType('option').some(o=>o.props.value==='PAID'))!;
+const selectAccount=()=>tree!.root.findByProps({'aria-describedby':'expense-account-note'});
+async function submitAccountForm(reason=''){
+ const fields={...values,reason,paymentDate:'2026-11-02',expenseCurrency:'MXN'} as Record<string,unknown>;
+ vi.stubGlobal('FormData',class{get(key:string){return fields[key]??null}});
+ const form=tree!.root.findByProps({'aria-label':'Actual expense editor'});
+ await act(async()=>{await form.props.onSubmit({preventDefault(){},currentTarget:{}})});
+}
+it('the real form records BBVA, reopens its selection, and safely recovers a Little account edit with one expense',async()=>{
+ await mount();await act(async()=>button('+ Actual expense').props.onClick());
+ expect(tree!.root.findAllByType('select').some(n=>n.props['aria-describedby']==='expense-account-note')).toBe(false);
+ await act(async()=>selectPaid().props.onChange({target:{value:'PAID'}}));expect(selectAccount().props.value).toBe('');expect(selectAccount().findAllByType('option').map(n=>n.children.join(''))).toEqual(['Unassigned / unknown','BBVA','Little']);
+ await act(async()=>selectAccount().props.onChange({target:{value:'BBVA'}}));await submitAccountForm();
+ expect(f.posts).toHaveLength(1);expect(JSON.parse(f.posts[0]).values).toMatchObject({paid:true,paidFromAccount:'BBVA',expenseDate:'2026-11-01',paymentDate:'2026-11-02',amount:1250});expect(output()).toContain('Paid from: ');expect(output()).toContain('BBVA');
+ await remount();await act(async()=>button('Edit').props.onClick());expect(selectAccount().props.value).toBe('BBVA');
+ const old=structuredClone(f.docs.get(scope).state.expenses[0]);await act(async()=>selectAccount().props.onChange({target:{value:'LITTLE'}}));f.dropAfterCommit=true;f.lagReceipt=true;await submitAccountForm('Verified internal payment source');
+ expect(JSON.parse(f.posts[1]).values.paidFromAccount).toBe('LITTLE');expect(output()).toContain('confirmation');await remount();expect(output()).toContain('Little');expect(output()).toContain('previous save');
+ f.lagReceipt=false;await act(async()=>button('Check saved result').props.onClick());expect(f.posts).toHaveLength(2);expect(f.storage.size).toBe(0);expect(f.docs.get(scope).state.expenses).toHaveLength(1);
+ const saved=f.docs.get(scope).state.expenses[0];expect(saved).toMatchObject({id:old.id,expenseDate:old.expenseDate,paymentDate:old.paymentDate,paid:true,amount:old.amount,category:old.category,treatment:old.treatment,paidFromAccount:'LITTLE'});expect(saved.history).toHaveLength(2);
+ f.user={id:'synthetic-second-manager',role:'General Manager',displayName:'Synthetic manager'};await remount();expect(output()).toContain('Little');expect(f.posts).toHaveLength(2);
+});
+it('old paid manual rows show unknown until a human chooses an account; unpaid rows stay unpaid',async()=>{
+ await mount();await enter();expect(f.docs.get(scope).state.expenses[0].paid).toBeNull();expect(output()).not.toContain('Paid from:');
+ const saved=f.docs.get(scope).state.expenses[0];saved.paid=true;await remount();expect(output()).toContain('Unassigned / unknown');await act(async()=>button('Edit').props.onClick());expect(selectAccount().props.value).toBe('');expect(f.posts).toHaveLength(1);
+});
 beforeEach(()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-13T18:00:00Z'));f.docs.clear();f.storage.clear();f.posts=[];f.dropAfterCommit=false;f.failBeforeCommit=false;f.lagReceipt=false;f.denyReceipt=false;
  f.user={id:'synthetic-accountant',role:'Reception',displayName:'Synthetic Accounting'};f.profile={id:'synthetic',mode:'USER',permissions:['MONEY_CONTROL','FINANCIAL_HISTORY'],properties:[propertyId]};
