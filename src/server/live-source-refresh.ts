@@ -3,7 +3,7 @@ import {runLiveRefreshInterval,type RefreshPhase} from './live-refresh-cadence';
 import {getCanonicalCloudbedsToday,getCanonicalCloudbedsGuests,getCanonicalCloudbedsNationalities,type GuestHistoryPhase} from './cloudbeds-sync';
 import {getCloudbedsOperationsQueue} from './cloudbeds-operations';
 import {refreshTurnoverSource} from './turnover-source-refresh';
-import {getCloudbedsDobSnapshot,DOB_REFRESH_MS} from './cloudbeds-dob-snapshot';
+import {getCloudbedsDobSnapshot,DOB_REFRESH_MS,type DobHorizonPhase} from './cloudbeds-dob-snapshot';
 import {getCloudbedsTravelPartySummary,getBirthdayPartyContexts} from './cloudbeds-travel-party';
 import {getParrotSoldItemsReport} from './parrot-report-items';
 import {getParrotInventorySnapshot} from './parrot';
@@ -20,7 +20,7 @@ import {cloudbedsEnrichmentAllowed,withOptionalCloudbedsReads} from './cloudbeds
 
 export const LIVE_PROPERTY=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 type Phase=RefreshPhase;
-async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:GuestHistoryPhase){
+async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:GuestHistoryPhase,horizon:DobHorizonPhase){
  const phases:Phase[]=[];
  const today=await getCanonicalCloudbedsToday(true);phases.push({name:'pms-today',ok:today.sync.freshness==='LIVE'});
  if(today.sync.freshness!=='LIVE')return phases;
@@ -38,7 +38,7 @@ async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:
  if(guests.data.date!==today.data.date){phases.push({name:'source-date-alignment',ok:false});return phases;}
  const extras=await Promise.allSettled([
   getCanonicalCloudbedsNationalities().then(value=>value.sync.freshness==='LIVE'),getCloudbedsTravelPartySummary().then(()=>true),getCloudbedsCapacitySnapshot({force:true}).then(async value=>{await getCapacityControlView();return value.freshness==='LIVE'}),
-  getCloudbedsDobSnapshot({date:guests.data.date,horizonEnd:guests.data.birthdayHorizonEnd,fallbackGuests:guests.data.guests,expectedGuests:today.data.counts.inHouseGuests,membership:today.data},false,{requireRefreshOutcome:true}).then(async dob=>{await getBirthdayPartyContexts(dob.birthdays.upcomingBirthdays);return dob;}),
+  getCloudbedsDobSnapshot({date:guests.data.date,horizonEnd:guests.data.birthdayHorizonEnd,fallbackGuests:guests.data.guests,expectedGuests:today.data.counts.inHouseGuests,membership:today.data},false,{requireRefreshOutcome:true,deferHorizon:horizon}).then(async dob=>{await getBirthdayPartyContexts(dob.birthdays.upcomingBirthdays);return dob;}),
  ]);
  for(let i=0;i<3;i++){const extra=extras[i];phases.push({name:['nationalities','travel-party','capacity'][i],ok:extra.status==='fulfilled'&&extra.value===true});}
  const dob=extras[3],dobReady=dob.status==='fulfilled'&&dob.value.refreshSucceeded===true&&dob.value.status!=='FAILED'&&dob.value.date===guests.data.date&&dob.value.horizonEnd===guests.data.birthdayHorizonEnd&&sourceAge(dob.value.lastAttemptAt)<DOB_REFRESH_MS;
@@ -66,8 +66,8 @@ export async function refreshLiveSource(propertyId:string,source:LiveSource,run?
  if(propertyId!==LIVE_PROPERTY)throw new Error('Unsupported live-source property.');
  return runLiveRefreshInterval(propertyId,source,async publish=>{
   return withLiveSourceRefresh(propertyId,source,async()=>{
-   const history:GuestHistoryPhase={};
-   const phases=await (run??(source==='CLOUDBEDS'?()=>cloudbedsRefresh(publish,history):parrotRefresh))();
+   const history:GuestHistoryPhase={},horizon:DobHorizonPhase={};
+   const phases=await (run??(source==='CLOUDBEDS'?()=>cloudbedsRefresh(publish,history,horizon):parrotRefresh))();
    const core=await readLiveCoreReadiness(source);
    const completed=[...phases,{name:'saved-core-evidence',ok:core.savedEvidenceReady,date:core.date}];
    if(run||source!=='CLOUDBEDS')return completed;
@@ -77,9 +77,11 @@ export async function refreshLiveSource(propertyId:string,source:LiveSource,run?
    if(!completed.every(p=>p.ok))return[...completed,financial];
    await publish(completed,{completedCore:true});
    try{if(cloudbedsEnrichmentAllowed('CURRENT')){const value=await withOptionalCloudbedsReads(()=>refreshSharedFinancialSources());financial.ok=value.finance&&value.business&&value.management&&value.revenue&&value.futureOccupancy&&value.accommodation;if(value.completedBed&&value.completedBed.confirmed<value.completedBed.required)financial.coverage='PARTIAL';}}catch{/* The supporting failure remains explicit; confirmed core is retained. */}
+   const birthdayHorizon:Phase={name:'birthday-horizon',ok:false,requiredForCore:false};
+   try{const value=horizon.run?await withOptionalCloudbedsReads(horizon.run):null;birthdayHorizon.ok=Boolean(value&&value.refreshSucceeded!==false);if(birthdayHorizon.ok&&value?.birthdays.quality.status==='PARTIAL')birthdayHorizon.coverage='PARTIAL';}catch{/* Saved current/DOB checks and retained booked birthdays remain intact. */}
    const guestHistory:Phase={name:'guest-history',ok:false,requiredForCore:false};
    try{guestHistory.ok=history.run?await withOptionalCloudbedsReads(history.run):false;if(guestHistory.ok&&history.coverage)guestHistory.coverage=history.coverage;}catch{/* Current membership and original history confirmations remain saved. */}
-   return[...completed,financial,guestHistory];
+   return[...completed,financial,birthdayHorizon,guestHistory];
   });
  });
 }
