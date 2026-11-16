@@ -1,4 +1,4 @@
-import {cloudbedsEnrichmentAllowed} from './cloudbeds-request';
+import {committedRevenueGuestHistoryActive,returningGuestHistoryAllowed} from './cloudbeds-request';
 import {cloudbedsOperationalRequest} from './cloudbeds-operational-request';
 import {summarizeReturningGuests} from '@/domain/returning-guests';
 import type {GuestNationalityTruth} from "./cloudbeds-nationalities";
@@ -89,12 +89,13 @@ const dedupe=(guestRows:GuestSignal[])=>{const seen=new Set<string>();return gue
 type RetainedGuestHistory=GuestStayHistory&{complete:boolean};
 const HISTORY_CACHE_MS=15*60*1000;
 const historyCache=new Map<string,{expires:number;value:RetainedGuestHistory}>();
-async function readGuestStayHistory(guestID:string):Promise<RetainedGuestHistory>{
+async function readGuestStayHistory(guestID:string):Promise<RetainedGuestHistory|null>{
  const clean=guestID.trim();if(!clean)throw new Error("guestID is required.");
- const cached=historyCache.get(clean);if(cached&&cached.expires>Date.now())return cached.value;
+ const tail=committedRevenueGuestHistoryActive();
+ const cached=historyCache.get(clean);if(cached&&cached.expires>Date.now()&&(!tail||cached.value.complete))return cached.value;
  const found:Row[]=[];let complete=false;
  for(let pageNumber=1;pageNumber<=5;pageNumber++){
-  if(pageNumber>1&&!cloudbedsEnrichmentAllowed('SECONDARY'))break;
+  if((tail||pageNumber>1)&&!returningGuestHistoryAllowed()){if(pageNumber===1)return null;break;}
   const payload=await request({propertyID:PROPERTY_ID,guestID:clean,includeGuestsDetails:false,includeAllRooms:false,pageNumber,pageSize:100,sortByRecent:true});
   const root=rec(payload),data=root?.data;
   if(root?.success===false||!(Array.isArray(payload)||Array.isArray(data)||Array.isArray(rec(data)?.reservations)||Array.isArray(root?.reservations)))throw new Error("Cloudbeds guest history did not return a valid reservation list.");
@@ -107,10 +108,13 @@ async function readGuestStayHistory(guestID:string):Promise<RetainedGuestHistory
   if(seen.has(stay.reservationID))return false;seen.add(stay.reservationID);return !["canceled","cancelled","no_show"].includes(stay.status.toLowerCase());
  }).sort((a,b)=>(b.checkIn||"").localeCompare(a.checkIn||""));
  const value={ok:true as const,guestID:clean,stayCount:stays.length,returning:stays.length>1,stays,complete,source:"CLOUDBEDS_PMS" as const,asOf:new Date().toISOString()};
- historyCache.set(clean,{expires:Date.now()+HISTORY_CACHE_MS,value});return value;
+ // A tail that ran out of time must be eligible for a genuine retry, not reused
+ // as a completed negative for fifteen minutes. Its checkedAt still orders fairness.
+ if(!tail||complete)historyCache.set(clean,{expires:Date.now()+HISTORY_CACHE_MS,value});return value;
 }
 export async function getCloudbedsGuestStayHistory(guestID:string):Promise<GuestStayHistory>{
- const {complete:_complete,...value}=await readGuestStayHistory(guestID);
+ const history=await readGuestStayHistory(guestID);if(!history)throw new Error('Guest history was not admitted; confirmation is unavailable.');
+ const {complete:_complete,...value}=history;
  // Preserve the existing public history limit. Classification uses the complete
  // bounded source internally, before this display-only truncation.
  return{...value,stays:value.stays.slice(0,10)};
@@ -175,7 +179,7 @@ async function enrichReturningHistory(guests:GuestSignal[],date:string,populatio
     const prior=new Map(retained.map(g=>[key(g),g]));
     const fresh=(at:string|null|undefined)=>Boolean(at&&Number.isFinite(Date.parse(at))&&Date.parse(at)<=Date.now()&&Date.now()-Date.parse(at)<HISTORY_CACHE_MS);
     const reusable=(g:GuestSignal)=>fresh(g.returningHistory?.checkedAt)&&fresh(g.returningHistory?.confirmedAt);
-    const apply=(g:GuestSignal,h:RetainedGuestHistory,checkedAt:string):GuestSignal=>({...g,...summarizeStayHistoryForCurrent(h.stays,g,date,h.complete),returningHistory:{checkedAt,confirmedAt:h.asOf}});
+    const apply=(g:GuestSignal,h:RetainedGuestHistory,checkedAt:string):GuestSignal=>{const summary=summarizeStayHistoryForCurrent(h.stays,g,date,h.complete);return{...g,...summary,returningHistory:{checkedAt,confirmedAt:committedRevenueGuestHistoryActive()&&!h.complete&&summary.returning!==true?null:h.asOf}};};
     guests=guests.map(g=>{
       const old=g.guestID?prior.get(key(g)):undefined;
       const cached=g.guestID?historyCache.get(g.guestID):undefined;
@@ -189,14 +193,16 @@ async function enrichReturningHistory(guests:GuestSignal[],date:string,populatio
     const attempted=(item:typeof candidates[number])=>Math.min(...item.rows.map(g=>{const at=Date.parse(g.returningHistory?.checkedAt||"");return Number.isFinite(at)&&at<=Date.now()?at:0}));
     candidates.sort((a,b)=>attempted(a)-attempted(b)); // Unchecked first, then oldest; failures cannot starve later IDs.
     const ids=candidates.slice(0,20).map(item=>item.id);
-    // Keep the existing twenty-ID / five-page bounds; reduce peak history fan-out to four.
-    for(let offset=0;lookups&&offset<ids.length;offset+=4){
-      if(!cloudbedsEnrichmentAllowed('SECONDARY'))break;
-      const batch=ids.slice(offset,offset+4),results=await Promise.allSettled(batch.map(id=>readGuestStayHistory(id)));
+    // The post-commit tail checks every guest/page sequentially; other callers
+    // keep their original SECONDARY reserve and four-guest fan-out.
+    const width=committedRevenueGuestHistoryActive()?1:4;
+    for(let offset=0;lookups&&offset<ids.length;offset+=width){
+      if(!returningGuestHistoryAllowed())break;
+      const batch=ids.slice(offset,offset+width),results=await Promise.allSettled(batch.map(id=>readGuestStayHistory(id)));
       const map=new Map(batch.map((id,index)=>[id,results[index]]));
       guests=guests.map(g=>{
         const result=g.guestID?map.get(g.guestID):undefined;if(!result)return g;
-        if(result.status==="fulfilled")return apply(g,result.value,new Date().toISOString());
+        if(result.status==="fulfilled")return result.value?apply(g,result.value,new Date().toISOString()):g;
         return fresh(g.returningHistory?.confirmedAt)?g:{...g,returning:null,stayCount:null,lastStayDate:null,returningHistory:{checkedAt:new Date().toISOString(),confirmedAt:null}};
       });
     }

@@ -1,6 +1,6 @@
 import {setImmediate as yieldIO} from 'node:timers/promises';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-vi.mock('@/server/accounting-expenses',()=>({generateEndedAccountingMonth:async()=>({status:'NOT_DUE'})}));
+vi.mock('@/server/accounting-expenses',()=>({generateEndedAccountingMonth:async()=>{await new Promise(resolve=>setTimeout(resolve,100));return{status:'NOT_DUE'}}}));
 vi.mock('@/server/bar-replenishment',()=>({refreshBarStockAlarms:async()=>({ok:true})}));
 vi.mock('@/server/parrot-report-items',async original=>({...await original<typeof import('@/server/parrot-report-items')>(),getParrotSoldItemsReport:async()=>{const {normalizeParrotSoldItems}=await import('@/server/parrot-report-items');return normalizeParrotSoldItems(parrotInput());}}));
 vi.mock('@/server/parrot',async original=>({...await original<typeof import('@/server/parrot')>(),getParrotInventorySnapshot:async()=>({freshness:'LIVE'})}));
@@ -15,12 +15,12 @@ vi.mock('@/server/scheduled-guest-controls',()=>({refreshScheduledGuestControls:
 import {writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {AsyncLocalStorage} from 'node:async_hooks';
-const f=vi.hoisted(()=>({docs:new Map<string,any>(),reads:0,writes:0,minimumCoreMs:0,fillCore:undefined as undefined|(()=>Promise<void>),currentBeforeFinance:[] as any[]}));
+const f=vi.hoisted(()=>({docs:new Map<string,any>(),reads:0,writes:0,minimumCoreMs:0,fillCore:undefined as undefined|(()=>Promise<void>),currentBeforeFinance:[] as any[],producer:false}));
 vi.mock('@/server/house-store',()=>({
- getSharedDocument:async(s:string)=>{f.reads++;return structuredClone(f.docs.get(s)??null)},
- readSharedDocumentFields:async(s:string,fields:string[])=>{const d=f.docs.get(s);return d?{...d,state:Object.fromEntries(fields.map(k=>[k,d.state[k]]))}:null},
- getSharedDocumentsRaw:async(scopes:string[])=>new Map(scopes.filter(s=>f.docs.has(s)).map(s=>[s,structuredClone(f.docs.get(s))])),
- saveSharedDocument:async(s:string,state:any,revision:number)=>{if((f.docs.get(s)?.revision??0)!==revision)return{ok:false};f.writes++;const document={scope:s,state:structuredClone(state),revision:revision+1};f.docs.set(s,document);return{ok:true,document}},
+ getSharedDocument:async(s:string)=>{if(f.producer)await new Promise(resolve=>setTimeout(resolve,100));f.reads++;return structuredClone(f.docs.get(s)??null)},
+ readSharedDocumentFields:async(s:string,fields:string[])=>{if(f.producer)await new Promise(resolve=>setTimeout(resolve,100));const d=f.docs.get(s);return d?{...d,state:Object.fromEntries(fields.map(k=>[k,d.state[k]]))}:null},
+ getSharedDocumentsRaw:async(scopes:string[])=>{if(f.producer)await new Promise(resolve=>setTimeout(resolve,100));return new Map(scopes.filter(s=>f.docs.has(s)).map(s=>[s,structuredClone(f.docs.get(s))]))},
+ saveSharedDocument:async(s:string,state:any,revision:number)=>{if(f.producer)await new Promise(resolve=>setTimeout(resolve,100));if((f.docs.get(s)?.revision??0)!==revision)return{ok:false};f.writes++;const document={scope:s,state:structuredClone(state),revision:revision+1};f.docs.set(s,document);return{ok:true,document}},
 }));
 const property='8335835769864192';let start=Date.parse('2026-11-03T18:00:00Z'),date='2026-11-03',horizonEnd='2026-11-09';
 beforeEach(()=>{vi.resetModules();vi.useFakeTimers();vi.setSystemTime(start);vi.stubEnv('CLOUDBEDS_API_KEY','synthetic-only');vi.stubEnv('CLOUDBEDS_PROPERTY_ID',property);vi.stubEnv('CLOUDBEDS_ACCOUNTING_TOKEN','synthetic-optional-bearer');for(const key of ['SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','NEXT_PUBLIC_SUPABASE_URL'])vi.stubEnv(key,'');f.docs.clear();f.reads=0;f.writes=0;f.minimumCoreMs=0;});
@@ -74,6 +74,8 @@ it('models the captured cold/adjacent native envelope without inventing its unkn
   await context.run('UNATTRIBUTED_CORE_ENVELOPE',async()=>{for(let i=0;i<filler;i++)await cloudbedsOperationalRequest('getReservation',{propertyID:property,reservationID:'unattributed-'+i,includeGuestRequirements:false});});
  };
  await Promise.all([import('@/server/accommodation-performance'),import('@/server/overview-financial-pulse')]);
+ const budgetModule=await import('@/server/cloudbeds-request'),budgetTimes:Array<{started:number;ended:number}>=[],budgetRun=budgetModule.withCloudbedsRequestBudget;
+ vi.spyOn(budgetModule,'withCloudbedsRequestBudget').mockImplementation((run:any,options:any)=>{const started=Date.now();return budgetRun(async()=>{try{return await run()}finally{budgetTimes.push({started,ended:Date.now()})}},options)});
  const {GET:nativeGet}=await import('@/app/api/system/live-source-refresh/route');
  const dobScope=`canonical:${property}:guest-dob-current-v1`,oldAt=date+'T17:00:00.000Z';
  const retained=Array.from({length:71},(_,i)=>({...guest(i),guestID:i<60?guest(i).guestID:`retained-old-${i}`,reservationID:`synthetic-r-${i}`,status:'checked_in',birthDate:'1990-01-01',checkIn:shift(date,-2),checkOut:shift(date,7)}));
@@ -81,17 +83,19 @@ it('models the captured cold/adjacent native envelope without inventing its unkn
  f.docs.set(dobScope,{revision:1,state:{schemaVersion:1,date,horizonEnd,lastAttemptAt:oldAt,status:'PARTIAL',refreshSucceeded:true,roster:{guests:retained,quality:oldQuality,diagnostics,confirmedAt:oldAt,observedAt:oldAt,evidence:Object.fromEntries(retained.map(g=>['g:'+g.guestID,'DOB_PRESENT']))},birthdays:{guests:[],upcomingBirthdays:[],quality:{...oldQuality,observedPopulation:0},diagnostics,confirmedAt:null}}});
  const measurements:Record<string,unknown>[]=[];let firstHorizonObserved:string[]=[],firstBirthdaysAt:string|null=null;
  let lastTodayAt='';
- const observedHorizon=new Set<string>();
+ const observedHorizon=new Set<string>(),completedHistory=new Set<string>();let previousFutureClock:string|undefined;
  for(const cycle of [0,1,2,3,4,5]){
-  vi.setSystemTime(start+cycle*300000);const before=calls.length,began=Date.now(),result=await settle(nativeGet(new Request('https://isolated.invalid/api/system/live-source-refresh',{headers:{authorization:'Bearer isolated-native-only'}}))).then(async response=>{expect(response.status).toBe(200);const body=await response.json();return body.results.find((r:any)=>r.source==='CLOUDBEDS');}).catch(e=>{throw Error(e.message+' '+JSON.stringify({calls:calls.slice(-8),phases:phaseTimes.slice(-8),scopes:[...f.docs.keys()]}))});
+  vi.setSystemTime(start+cycle*300000);const before=calls.length,began=Date.now();f.producer=true;const result=await settle(nativeGet(new Request('https://isolated.invalid/api/system/live-source-refresh',{headers:{authorization:'Bearer isolated-native-only'}}))).then(async response=>{expect(response.status).toBe(200);const body=await response.json();return body.results.find((r:any)=>r.source==='CLOUDBEDS');}).finally(()=>{f.producer=false}).catch(e=>{throw Error(e.message+' '+JSON.stringify({calls:calls.slice(-8),phases:phaseTimes.slice(-8),scopes:[...f.docs.keys()]}))});
   const elapsed=Date.now()-began,batch=calls.slice(before),profiles=batch.filter(c=>c.endpoint==='getGuest'),duplicates=profiles.length-new Set(profiles.map(c=>c.key)).size;
-  measurements.push({cycle,status:result.status,elapsedMs:elapsed,requests:batch.length,repeatedRequests:batch.length-new Set(batch.map(c=>c.key)).size,profileRequests:profiles.length,repeatedProfiles:duplicates,phases:result.phases,byEndpoint:Object.fromEntries([...new Set(batch.map(c=>c.endpoint))].map(e=>[e,batch.filter(c=>c.endpoint===e).length])),byPhase:Object.fromEntries([...new Set(phaseTimes.filter(t=>t.started>=began).map(t=>t.phase))].map(p=>[p,{requests:batch.filter(c=>c.phase===p).length,elapsedMs:Math.max(...phaseTimes.filter(t=>t.phase===p&&t.started>=began).map(t=>t.elapsedMs),0)}]))});
+  const timing=budgetTimes.at(-1)!;
+  measurements.push({cycle,status:result.status,elapsedMs:elapsed,budgetElapsedMs:timing.ended-timing.started,setupMs:timing.started-began,finalizationMs:Date.now()-timing.ended,requests:batch.length,repeatedRequests:batch.length-new Set(batch.map(c=>c.key)).size,profileRequests:profiles.length,repeatedProfiles:duplicates,phases:result.phases,byEndpoint:Object.fromEntries([...new Set(batch.map(c=>c.endpoint))].map(e=>[e,batch.filter(c=>c.endpoint===e).length])),byPhase:Object.fromEntries([...new Set(phaseTimes.filter(t=>t.started>=began).map(t=>t.phase))].map(p=>[p,{requests:batch.filter(c=>c.phase===p).length,elapsedMs:Math.max(...phaseTimes.filter(t=>t.phase===p&&t.started>=began).map(t=>t.elapsedMs),0)}]))});
   if(process.env.COORDINATION_EVIDENCE_DIR)writeFileSync(join(process.env.COORDINATION_EVIDENCE_DIR,`revenue-real-budget-${denialStatus}-${delayMs}-${missingMembership?'missing':'explicit'}-evidence.json`),JSON.stringify({environment:`ISOLATED SYNTHETIC FAKE CLOCK; ${delayMs} ms per provider response; NOT PRODUCTION TIMINGS`,missingMembership,currentGuests:60,retainedGuests:71,horizonGuests:235,measurements,storageReads:f.reads,storageWrites:f.writes},null,2));
   expect(result.status,JSON.stringify(measurements)).toBe('CONFIRMED');
   const cadence=f.docs.get(`live-refresh-cadence-v2:${property}:CLOUDBEDS`).state.attempts[0],firstOptional=batch.find(c=>c.phase==='finance'||c.phase==='business');
+  const historyPages=batch.filter(c=>c.endpoint==='getReservations'&&new URLSearchParams(c.key.split('?')[1]).get('sortByRecent')==='true'),completedIds=historyPages.filter(c=>new URLSearchParams(c.key.split('?')[1]).get('pageNumber')==='2').map(c=>new URLSearchParams(c.key.split('?')[1]).get('guestID')!);const oldHistorySize=completedHistory.size;for(const id of completedIds)completedHistory.add(id);
   const newHorizon=batch.filter(c=>c.phase==='dob-horizon'&&c.endpoint==='getGuest');const priorObserved=observedHorizon.size;for(const c of newHorizon)observedHorizon.add(c.key);
-  Object.assign(measurements.at(-1)!,{currentBeforeFinance:f.currentBeforeFinance.at(-1),horizonProfileRequests:newHorizon.length,newHorizonIdentities:observedHorizon.size-priorObserved,historyCoverage:f.docs.get('canonical:'+property+':guests-current-v5')?.state.data.historyEnriched});
-  if(process.env.COORDINATION_EVIDENCE_DIR)writeFileSync(join(process.env.COORDINATION_EVIDENCE_DIR,isBaseline?'native-envelope-baseline.json':'native-envelope-candidate.json'),JSON.stringify({classification:'ISOLATED SYNTHETIC ENVELOPE MODEL; NOT PRODUCTION REPLAY OR TIMINGS',captured:{coreAttempts:353,handlerGateElapsedMs:196723,remainingMs:15131},fillerRequestsPerCycle:filler,responseDelayMs:delayMs,historyAllocation:'Synthetic two-page histories; actual captured history share UNKNOWN. Unattributed filler is unchanged. Two future known/observed DOB cases are explicit synthetic acceptance inputs.',measurements}));
+  Object.assign(measurements.at(-1)!,{currentBeforeFinance:f.currentBeforeFinance.at(-1),historyPageRequests:historyPages.length,historyCompletedIds:completedIds,newHistoryIdentities:completedHistory.size-oldHistorySize,horizonProfileRequests:newHorizon.length,newHorizonIdentities:observedHorizon.size-priorObserved,historyCoverage:f.docs.get('canonical:'+property+':guests-current-v5')?.state.data.historyEnriched});
+  if(process.env.COORDINATION_EVIDENCE_DIR)writeFileSync(join(process.env.COORDINATION_EVIDENCE_DIR,isBaseline?'native-envelope-baseline.json':'native-envelope-candidate.json'),JSON.stringify({classification:'ISOLATED SYNTHETIC ENVELOPE MODEL; NOT PRODUCTION REPLAY OR TIMINGS',storageOperationDelayMs:100,accountingFinalizationDelayMs:100,captured:{coreAttempts:353,handlerGateElapsedMs:196723,remainingMs:15131},fillerRequestsPerCycle:filler,responseDelayMs:delayMs,historyAllocation:'Synthetic two-page histories; actual captured history share UNKNOWN. Unattributed filler is unchanged. Two future known/observed DOB cases are explicit synthetic acceptance inputs.',measurements}));
   if(isBaseline){if(cycle===0)expect(batch.length).toBe(353);expect(firstOptional).toBeUndefined();expect(f.docs.has('canonical:'+property+':revenue-strategy-inputs-v1')).toBe(false);const dob=f.docs.get(dobScope).state;expect(dob.todayCheck.status).toBe('COMPLETE');if(lastTodayAt)expect(Date.parse(dob.todayCheck.confirmedAt)).toBeGreaterThan(Date.parse(lastTodayAt));lastTodayAt=dob.todayCheck.confirmedAt;continue;}
   expect(firstOptional).toBeDefined();expect(Date.parse(cadence.completedAt)).toBeLessThanOrEqual(firstOptional!.at);
   const checkpoint=f.currentBeforeFinance.at(-1);expect(checkpoint.value.todayCheck.status).toBe('COMPLETE');expect(checkpoint.value.todayCheck.scope).toBe('VERIFIED_CURRENT_GUESTS');expect(checkpoint.value.birthdays.upcomingBirthdays.some((g:any)=>g.guestID==='synthetic-g-060')).toBe(true);expect(newHorizon.length).toBeGreaterThan(0);expect(observedHorizon.size).toBeGreaterThan(priorObserved);
@@ -108,8 +112,12 @@ it('models the captured cold/adjacent native envelope without inventing its unkn
   expect(Date.parse(saved.lastAttemptAt)).toBeGreaterThanOrEqual(began);expect(saved.todayCheck).toMatchObject({scope:'VERIFIED_CURRENT_GUESTS',status:'COMPLETE',partialCoverage:true});expect(saved.todayCheck.birthdays).toHaveLength(6);expect(Date.parse(saved.todayCheck.confirmedAt)).toBeGreaterThanOrEqual(began);if(lastTodayAt)expect(Date.parse(saved.todayCheck.confirmedAt)).toBeGreaterThan(Date.parse(lastTodayAt));lastTodayAt=saved.todayCheck.confirmedAt;
   if(cycle===0){firstHorizonObserved=Object.keys(saved.birthdays.attemptedAtByGuest);firstBirthdaysAt=saved.birthdays.confirmedAt;}
   if(cycle===1)expect(Date.parse(saved.birthdays.confirmedAt)).toBeGreaterThan(Date.parse(firstBirthdaysAt!));
-  if(cycle===3){expect(Object.keys(saved.birthdays.attemptedAtByGuest).some(k=>!firstHorizonObserved.includes(k))).toBe(true);expect(Date.parse(saved.birthdays.confirmedAt)).toBeGreaterThanOrEqual(began);}
+  if(cycle===3)expect(Object.keys(saved.birthdays.attemptedAtByGuest).some(k=>!firstHorizonObserved.includes(k))).toBe(true);
+  const futureClock=saved.birthdays.observedAtByGuest['g:synthetic-g-061'];
+  if(previousFutureClock&&!newHorizon.some(c=>c.key.includes('guestID=synthetic-g-061'))){expect(futureClock).toBe(previousFutureClock);expect(Date.parse(saved.birthdays.confirmedAt)).toBeLessThanOrEqual(Date.parse(futureClock));}
+  previousFutureClock=futureClock;
+  expect(historyPages.length).toBeGreaterThan(0);expect(completedIds.length).toBeGreaterThan(0);if(oldHistorySize<60)expect(completedHistory.size).toBeGreaterThan(oldHistorySize);else expect(completedHistory.size).toBe(60);expect(timing.ended-timing.started).toBeLessThan(210000);expect(elapsed).toBeLessThan(240000);expect(timing.started-began).toBeGreaterThan(0);expect(Date.now()-timing.ended).toBeGreaterThan(0);
  }
  expect(calls.some(c=>c.endpoint==='getGuestsByFilter')).toBe(false);
- expect(measurements.some((m:any)=>m.historyCoverage>0)).toBe(true);
+ expect(measurements.every((m:any)=>m.historyCoverage>0)).toBe(true);expect([...completedHistory].some(id=>Number(id.split('-').at(-1))>=20)).toBe(true);
 },30000);

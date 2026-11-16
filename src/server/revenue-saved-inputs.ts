@@ -44,10 +44,15 @@ export async function refreshSharedFinancialSources(){
  }
  const [{refreshOverviewAccommodationPerformance},{refreshOverviewBedFinancialFacts}]=await Promise.all([import('./accommodation-performance'),import('./overview-financial-pulse')]);
  const reportsRead=Promise.allSettled([refreshOverviewAccommodationPerformance(),refreshOverviewBedFinancialFacts()]);
- const modelRead=(async()=>{if(finance.status!=='fulfilled'||business.status!=='fulfilled')return{management:false,revenue:false,futureOccupancy:false};
+ const modelRead=(async()=>{if(finance.status!=='fulfilled'||business.status!=='fulfilled')return{management:false,revenue:false,revenueCommitted:false,futureOccupancy:false};
   const management=await getCanonicalCloudbedsManagement(true,{finance:finance.value,business:business.value});const managementReady=management.sync.freshness==='LIVE';
   const work=await Promise.allSettled([managementReady?syncFutureOccupancyThreeSIfActivated({view:management.data,freshness:management.sync.freshness}):Promise.reject(new Error('Current management unavailable')),refreshSavedRevenueInputs(management)]);
-  return{management:managementReady,revenue:work[1].status==='fulfilled'&&work[1].value.sync.freshness==='LIVE'&&work[1].value.data.coverage.revenue!=='UNAVAILABLE',futureOccupancy:work[0].status==='fulfilled'};
+  const revenue=work[1].status==='fulfilled'?work[1].value:null,value=revenue?.data;
+  const useful=Boolean(revenue?.sync.freshness==='LIVE'&&value?.coverage.revenue!=='UNAVAILABLE');
+  // This proof comes from the normal canonical save result, never a caller flag
+  // or a second provider/read path. Optional history cannot precede usable Revenue.
+  const revenueCommitted=Boolean(useful&&finance.value.sync.freshness==='LIVE'&&business.value.sync.freshness==='LIVE'&&managementReady&&revenue&&revenue.sync.revision>0&&value?.schemaVersion===1&&value.propertyId===PROPERTY&&value.date===date&&value.management.today.date===date&&value.revenue.date===date&&value.revenue.propertyId===PROPERTY&&value.asOf===revenue.sync.syncedAt&&sourceAge(value.asOf)<=LIVE_REFRESH_MS);
+  return{management:managementReady,revenue:useful,revenueCommitted,futureOccupancy:work[0].status==='fulfilled'};
  })();
  const [reports,models]=await Promise.all([reportsRead,modelRead]);
  const accommodation=reports[0],bed=reports[1];
