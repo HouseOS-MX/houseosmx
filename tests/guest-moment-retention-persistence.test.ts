@@ -11,12 +11,13 @@ vi.mock('@/server/house-store',async()=>{
  const actual=await vi.importActual<typeof import('@/server/house-store')>('@/server/house-store');
  return {...actual,sessionUser:async()=>auth.signedIn?{id:'SYN-ACTOR',userCode:'SYN',displayName:'Synthetic '+auth.role,role:auth.role,active:true,createdAt:'2026-10-28T12:00:00Z'}:null};
 });
-vi.mock('@/server/birthday-activation-three-s',()=>({assertBirthdayActionable:vi.fn(async()=>{}),birthdayActivationIsActive:async()=>true,syncBirthdayActivationIfActive:async()=>null}));
+vi.mock('@/server/birthday-activation-three-s',()=>({birthdayPlanningMoment:async(key:string)=>{const {getGuestMoment}=await import("@/server/guest-moment-store");return getGuestMoment(key)},assertBirthdayActionable:vi.fn(async()=>{}),birthdayActivationIsActive:async()=>true,syncBirthdayActivationIfActive:vi.fn(async()=>null)}));
 import * as storage from '@/server/house-store';
 import {getGuestMoment,readGuestMoments,saveGuestMoment,saveGuestMomentState} from '@/server/guest-moment-store';
 import {optOutGuestMomentRetention,addGuestMomentObservation,decideGuestMoment} from '@/server/guest-moment-service';
 import {listOperationalEvents} from '@/server/binding-store';
 import {GET,POST} from '@/app/api/guest-moments/route';
+import {syncBirthdayActivationIfActive} from '@/server/birthday-activation-three-s';
 import {PUT as sharedPut} from '@/app/api/shared/[scope]/route';
 const key='SYN-RETENTION:SYN-GUEST',otherKey='SYN-UNRELATED:SYN-OTHER';
 const user={id:'SYN-ACTOR',userCode:'SYN',displayName:'Synthetic Owner',role:'Owner',active:true,createdAt:'2026-10-28T12:00:00Z'};
@@ -64,6 +65,32 @@ it.each(['signed out','wrong property','Volunteer','Bar'])('preserves the opt-ou
  const before=await raw();const response=await POST(new Request('http://synthetic.local/api/guest-moments',{method:'POST',body:JSON.stringify({action:'OPT_OUT_PERSONALIZATION',key})}));expect([401,403]).toContain(response.status);expect(await raw()).toEqual(before);
 });
 it('requires the immutable existing canonical record rather than creating one from a supplied key',async()=>{const before=await raw();await expect(optOutGuestMomentRetention('SYN-MISSING',user)).rejects.toThrow('not found');expect(await raw()).toEqual(before)});
+
+it('opens saved Guest Moments without provider calls, reconciliation, audit writes or revision changes',async()=>{
+ const before=await storage.getSharedDocument('guest-moments'),events=await listOperationalEvents();
+ const write=vi.spyOn(storage,'saveSharedDocument'),network=vi.spyOn(globalThis,'fetch').mockRejectedValue(Error('Unexpected provider call'));
+ const response=await GET();expect(response.status).toBe(200);expect((await response.json()).state[key].guestID).toBe(base().guestID);
+ expect(write).not.toHaveBeenCalled();expect(network).not.toHaveBeenCalled();expect(await storage.getSharedDocument('guest-moments')).toEqual(before);expect(await listOperationalEvents()).toEqual(events);
+ write.mockRestore();network.mockRestore();
+});
+it.each(['APPROVED','DECLINED'])('reads saved %s approval truth without silently creating work or audit records',async status=>{
+ const doc=await storage.getSharedDocument('guest-moments'),r={...base(),status:'AWAITING_APPROVAL',decision:{...base().decision!,approvalId:'SYN-APPROVAL'}};
+ await storage.saveSharedDocument('guest-moments',{...(doc!.state as object),[key]:r},doc!.revision,'SYSTEM · Synthetic seed');
+ const approvals=await storage.getSharedDocument('approvals-v1');await storage.saveSharedDocument('approvals-v1',{approvals:[{id:'SYN-APPROVAL',status}]},approvals?.revision||0,'SYSTEM · Synthetic seed');
+ const before=await raw(),write=vi.spyOn(storage,'saveSharedDocument'),network=vi.spyOn(globalThis,'fetch');
+ const response=await GET();expect(response.status).toBe(200);expect((await response.json()).state[key].status).toBe(status==='APPROVED'?'AUTHORIZED':'PLAN_READY');expect(await raw()).toEqual(before);expect(write).not.toHaveBeenCalled();expect(network).not.toHaveBeenCalled();
+});
+it('reports a failed saved read as unavailable instead of an empty successful list',async()=>{
+ const read=vi.spyOn(storage,'getSharedDocument').mockRejectedValueOnce(Error('Synthetic storage timeout'));
+ const response=await GET();expect(response.status).toBe(503);expect(await response.json()).toMatchObject({ok:false,error:expect.stringContaining('unavailable')});read.mockRestore();
+});
+it('saves an explicit plan and returns the same canonical fields to a fresh second authorized reader',async()=>{
+ const original=base(),unrelated=(await raw())[otherKey];delete original.activationRequirementId;delete original.decision;original.status='OBSERVING';original.sourceFacts={...original.sourceFacts!,birthdayInDays:4};vi.mocked(syncBirthdayActivationIfActive).mockClear();
+ const seed=await storage.getSharedDocument('guest-moments');await storage.saveSharedDocument('guest-moments',{...(seed!.state as object),[key]:original},seed!.revision,'SYSTEM · Synthetic planning seed');
+ const response=await POST(new Request('http://synthetic.invalid/api/guest-moments',{method:'POST',body:JSON.stringify({action:'DECIDE',key,fact:'Synthetic guest prefers quiet recognition',recommendation:'Quiet greeting',plan:'Meet at reception',owner:'Front Desk',readyBy:'2026-10-29T18:00:00-06:00',estimatedSpendMxn:0,work:[]})}));
+ const result=await response.json();expect(response.status,JSON.stringify(result)).toBe(200);expect(result.record.decision.plan).toBe('Meet at reception');expect(syncBirthdayActivationIfActive).not.toHaveBeenCalled();
+ auth.role='Reception';const fresh=await GET();expect(fresh.status).toBe(200);const state=(await fresh.json()).state;expect(state[key].decision).toMatchObject({plan:'Meet at reception',decidedBy:'Synthetic Owner',estimatedSpendMxn:0});expect(state[key].guestID).toBe(original.guestID);expect((await raw())[otherKey]).toEqual(unrelated);
+});
 it('denies old generic shared-state clients rather than restoring removed content',async()=>{
  const stale=await raw();await optOutGuestMomentRetention(key,user);const current=await storage.getSharedDocument('guest-moments');
  const response=await sharedPut(new Request('http://synthetic.local/api/shared/guest-moments',{method:'PUT',body:JSON.stringify({state:stale,expectedRevision:current!.revision})}),{params:Promise.resolve({scope:'guest-moments'})});

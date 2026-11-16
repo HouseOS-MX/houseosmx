@@ -1,7 +1,7 @@
 import {createHash} from "node:crypto";
 import {apapachoBirthdayActivationStandardV1 as policy} from "@/config/properties/apapacho-birthday-activation-standard";
 import {birthdayCalendarDate,birthdayDispositionCounts,type BirthdayActivationEvaluation} from "@/domain/birthday-activation";
-import {evaluateBirthdaySources} from "@/domain/birthday-activation-source";
+import {birthdayMomentForGuest,evaluateBirthdaySources} from "@/domain/birthday-activation-source";
 import {applyBirthdayLateDiscovery,guestMomentIsTerminal,guestMomentKey,type GuestMomentRecord} from "@/domain/guest-moments";
 import {activeRequirement,requirementKey,type Requirement} from "@/domain/requirement";
 import {listAllRequirements,upsertRequirement} from "@/server/binding-store";
@@ -10,6 +10,10 @@ import {DOB_REFRESH_MS,type CloudbedsDobSnapshot} from "@/server/cloudbeds-dob-s
 import {readGuestMoments,saveGuestMoment} from "@/server/guest-moment-store";
 import {getSharedDocument} from "@/server/house-store";
 import {requirementJson} from "@/server/requirement-json";
+import {birthdayPlanningEvidence,birthdayPlanningKey,guestMomentList} from '@/domain/guest-moment-list';
+import {canonicalBirthdayProjection} from './overview-retained-guests';
+import {readCanonicalData} from './canonical-data';
+import type {CloudbedsTodaySnapshot} from './cloudbeds';
 
 const propertyId=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 export const BIRTHDAY_STANDARD="std-guest-birthday-activation";
@@ -57,6 +61,21 @@ async function sourceRows(now:Date){
  }
  const rows=evaluateBirthdaySources(guests,Object.values(moments.state),{current,observedAt,evidenceRef:snapshot?`canonical:${propertyId}:guest-dob-birthdays-${date}-v1:revision:${doc!.revision}`:`canonical-guests:${canonical.sync.revision}`},now.toISOString());
  return {date,rows,source:{freshness:current?"CURRENT":"INCOMPLETE",observedAt,refreshMs:DOB_REFRESH_MS,populationComplete:snapshot?.birthdays?.quality.populationComplete??false},moments:moments.state};
+}
+
+/** Explicit planning reads existing documents only; it never starts a producer. */
+export async function birthdayPlanningMoment(key:string):Promise<GuestMomentRecord>{
+ const now=new Date(),date=birthdayCalendarDate(now.toISOString());
+ const [doc,membership,moments]=await Promise.all([getSharedDocument(`canonical:${propertyId}:guest-dob-birthdays-${date}-v1`),readCanonicalData<CloudbedsTodaySnapshot>('pms-today',propertyId),readGuestMoments()]);
+ const snapshot=doc?.state as CloudbedsDobSnapshot|undefined;
+ const source=snapshot?.date===date?{ok:true as const,...canonicalBirthdayProjection(snapshot,membership),birthdayHistory:undefined}:null;
+ const records=Object.values(moments.state),guest=guestMomentList(source,records,date,'FRONT_DESK').current.find(g=>birthdayPlanningKey(g,records)===key);
+ const proof=guest&&birthdayPlanningEvidence(source,guest,now.getTime());
+ const match=guest&&birthdayMomentForGuest(guest,records);
+ if(!proof||match?.ambiguous)throw new Error('Plan was not saved: current canonical birthday, checked-in stay and saved planning horizon must be confirmed. Refresh and retry.');
+ const record=match?.record,g=proof.guest;
+ if(record&&(record.personalizationRetention==='DO_NOT_RETAIN'||guestMomentIsTerminal(record)))throw new Error('This birthday occurrence cannot accept a new plan. Its privacy choice and history are preserved.');
+ return {...(record||{key,kind:'BIRTHDAY',reservationID:g.reservationID,guestID:g.guestID,guestName:g.guestName,birthdayDate:g.birthdayDate,operatingDate:date,createdAt:now.toISOString(),status:'OBSERVING',observations:[],personalizationRetention:'ALLOWED'}),sourceFacts:{source:'CLOUDBEDS',reservationID:g.reservationID,guestID:g.guestID,guestName:g.guestName,birthdayDate:g.birthdayDate,checkIn:g.checkIn,checkOut:g.checkOut,status:g.status,birthdayInDays:guest!.birthdayInDays,capturedAt:proof.observedAt,...(record?.sourceFacts?.birthdayDiscovery?{birthdayDiscovery:record.sourceFacts.birthdayDiscovery}:{})}};
 }
 
 export async function planBirthdayActivation(now=new Date()){
