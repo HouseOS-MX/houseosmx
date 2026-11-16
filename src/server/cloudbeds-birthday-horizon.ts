@@ -101,7 +101,7 @@ async function requestAll(params:Record<string,string|number|boolean>){
  return{rows:found,observedAt,complete};
 }
 
-export async function getCloudbedsBirthdayHorizon(date:string,horizonEnd:string,options:DobEnrichmentOptions={}):Promise<BirthdayHorizonResult>{
+export async function getCloudbedsBirthdayHorizon(date:string,horizonEnd:string,options:DobEnrichmentOptions&{directOnly?:boolean}={}):Promise<BirthdayHorizonResult>{
  const common={propertyID:PROPERTY_ID,includeGuestsDetails:true,includeGuestRequirements:true,includeAllRooms:true,datesQueryMode:"rooms"};
  const [futureReservations,inHouseReservations]=await Promise.all([
   requestAll({...common,checkInFrom:date,checkInTo:horizonEnd}),
@@ -109,7 +109,10 @@ export async function getCloudbedsBirthdayHorizon(date:string,horizonEnd:string,
  ]);
  const raw=dedupe([...futureReservations.rows,...inHouseReservations.rows].flatMap(reservation=>normalizeReservation(reservation,date,horizonEnd)));
  const directObservedAt=[futureReservations.observedAt,inHouseReservations.observedAt].sort()[0];
- const enriched=await enrichCloudbedsGuestDobs(raw,{...options,date,directObservedAt});
+ // The current checkpoint reuses the already-read reservation population and
+ // direct DOBs. Missing fields stay unconfirmed; no new profile work starts.
+ const directEvidence=Object.fromEntries(raw.map(g=>[dobGuestKey(g),g.birthDate?'DOB_PRESENT':'UNCONFIRMED'])) as Record<string,DobEvidence>;
+ const enriched=options.directOnly?{guests:raw,evidence:directEvidence,observedAt:Object.fromEntries(raw.filter(g=>g.birthDate).map(g=>[dobGuestKey(g),directObservedAt])),attemptedAt:{},lookupCompletedAt:{},diagnostics:{candidates:raw.length,profileLookups:0,profileSuccesses:0,datesFound:raw.filter(g=>g.birthDate).length,lookupFailures:0,sourceObserved:raw.some(g=>Boolean(g.birthDate)),unresolved:raw.filter(g=>!g.birthDate).length,complete:raw.every(g=>Boolean(g.birthDate))}}:await enrichCloudbedsGuestDobs(raw,{...options,date,directObservedAt});
  const guests=enriched.guests.map(guest=>{
   const birthdayDate=birthdayDateWithinStay(guest.birthDate,guest.checkIn,guest.checkOut,date,horizonEnd);
   return{...guest,birthdayDate,birthdayToday:birthdayDate===date,birthdayInDays:birthdayDate?daysBetween(date,birthdayDate):null};

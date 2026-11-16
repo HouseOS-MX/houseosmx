@@ -1,5 +1,6 @@
 import {createHash} from "node:crypto";
 import {AsyncLocalStorage,AsyncResource} from 'node:async_hooks';
+import {liveSourceRefreshAllowed} from './live-source-policy';
 export type CloudbedsFailureCategory="RATE_LIMITED"|"TIMEOUT"|"AUTHENTICATION"|"UPSTREAM_UNAVAILABLE"|"MALFORMED_RESPONSE"|"UNKNOWN";
 export class CloudbedsSourceError extends Error{
  constructor(readonly code:string,readonly category:CloudbedsFailureCategory,message:string,readonly responseStatus=503,readonly retryAfter=0){super(message);this.name="CloudbedsSourceError";}
@@ -14,13 +15,22 @@ type BudgetOptions={maxAttempts?:number;runtimeMs?:number;gapMs?:number;cooldown
 type Budget={attempts:number;maxAttempts:number;deadline:number;gapMs:number;nextStart:number;cooldown:number;tail:Promise<unknown>;pending:Map<string,{promise:Promise<Response>;observers:Set<Observer>}>;groups:Set<string>;optionalDenials:Set<string>;blocked:'AUTHENTICATION'|'COORDINATION_FAILED'|null;stop:AbortController;closed:boolean;rememberCooldown?:BudgetOptions['rememberCooldown']};
 const budgets=new AsyncLocalStorage<Budget>();
 const optionalReads=new AsyncLocalStorage<boolean>();
+const committedHistory=new AsyncLocalStorage<Budget>();
+/** Only the native producer's tail, after its durable core, Revenue and horizon
+ * saves, may spend the remaining CURRENT allowance on sequential history reads.
+ * The original queue, ownership, cancellation and deadline still apply. */
+export function withCommittedRevenueGuestHistory<T>(run:()=>Promise<T>){
+ const budget=budgets.getStore();
+ if(!budget||budget.closed||!liveSourceRefreshAllowed('CLOUDBEDS'))throw new Error('Committed history requires the active shared producer.');
+ return committedHistory.run(budget,run);
+}
+export const committedRevenueGuestHistoryActive=()=>Boolean(budgets.getStore()&&committedHistory.getStore()===budgets.getStore());
+export const returningGuestHistoryAllowed=()=>cloudbedsEnrichmentAllowed(committedRevenueGuestHistoryActive()?'CURRENT':'SECONDARY');
 /** Supporting reports retain the same queue/deadline but cannot revoke PMS authority. */
 export const withOptionalCloudbedsReads=<T>(run:()=>Promise<T>)=>optionalReads.run(true,run);
 /** Opaque lifetime for sharing a bulk read within the existing producer budget. */
 export const cloudbedsCollectionScope=():object|undefined=>budgets.getStore();
 export const cloudbedsBudgetActive=()=>Boolean(budgets.getStore());
-/** Read-only diagnostic metadata; never changes admission or the shared budget. */
-export function cloudbedsBudgetObservation(){const b=budgets.getStore();return b?{remainingMs:Math.max(0,b.deadline-Date.now()),eligibleInMs:Math.max(0,Math.max(b.nextStart,b.cooldown)-Date.now()),attempts:b.attempts,pendingRequests:b.pending.size}:{};}
 /** Admission before optional work is queued. Leave room for every already queued
  * request's existing 12-second timeout plus durable completion. A rejected
  * admission is unobserved coverage, not a provider request or a provider error. */
