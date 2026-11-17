@@ -1,12 +1,13 @@
 import React,{createElement} from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
-import {projectGuestSignals} from '@/domain/guest-experience-pulse';
+import {projectGuestSignals,projectOperationalGuestSignals} from '@/domain/guest-experience-pulse';
 import type {HouseSignal,ThreeSOverview} from '@/server/three-s-read';
-import {HouseGuestExperienceProvider,HouseGuestExperiencePulse as Reputation,HouseGuestSignals} from "@/components/HouseGuestExperiencePulse";
+import {HouseGuestExperienceProvider,HouseGuestExperienceSnapshotProvider,HouseGuestExperiencePulse as Reputation,HouseGuestSignals} from "@/components/HouseGuestExperiencePulse";
+import {FrontDeskGuestExperience} from '@/components/FrontDeskGuestExperience';
 const HouseGuestExperiencePulse=()=>createElement(HouseGuestExperienceProvider,{children:createElement("div",null,createElement(Reputation),createElement(HouseGuestSignals))});
 
-const session=vi.hoisted(()=>({user:{id:'synthetic-owner',role:'Owner'},profile:{permissions:'ALL',properties:'ALL'}}));
+const session=vi.hoisted(()=>({user:{id:'synthetic-owner',role:'Owner'},profile:{permissions:'ALL',properties:'ALL'},verification:'AUTHENTICATED'}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>session}));
 vi.mock('next/link',()=>({default:({children,...props}:React.ComponentProps<'a'>)=>createElement('a',props,children)}));
 const row=(id:string,patch:Partial<HouseSignal>={}):HouseSignal=>({id,signal_key:'manual-review:'+id,detected_at:'2026-10-27T12:00:00Z',signal_type:'ANOMALY',polarity:'RISK',domain:'GUEST_EXPERIENCE',title:'Reported poor reception service',summary:'PRIVATE NEXT ACTION',severity:'ATTENTION',confidence:null,status:'WATCHING',standard_id:'welcome',subject_type:null,subject_id:null,occurrence_count:9,evidence_json:['PRIVATE EXCERPT'],source_json:['PRIVATE SOURCE'],metrics_json:{manual:{createdBy:'PRIVATE ACTOR'}},...patch});
@@ -44,9 +45,34 @@ describe('Overview independent reported-problem composition',()=>{
   }
   expect(m).toEqual(before);expect(fetch).toHaveBeenCalledTimes(2);expect(text(view!.toJSON())).not.toContain('PRIVATE');
  });
- it.each([0,1,2,7])('renders the canonical count and independent rows for %i active records',async count=>{
+ it.each([0,1,2,4,7])('retains the full canonical count while initially showing at most four of %i active records',async count=>{
   await mount(model(Array.from({length:count},(_,i)=>row('fixture-'+i,{title:'Guest reported a separate concern '+i}))));
-  const s=view!.root.findByProps({'data-guest-kpi':'signals'});expect(text(s.findByType('b'))).toBe(String(count));expect(s.findAllByType('li')).toHaveLength(count);expect(s.findAllByType('a')).toHaveLength(count+1);
+  const s=view!.root.findByProps({'data-guest-kpi':'signals'});expect(text(s.findByType('b'))).toBe(String(count));expect(s.findAllByType('li')).toHaveLength(Math.min(count,4));expect(s.findAllByType('a')).toHaveLength(Math.min(count,4)+1);
+  const toggle=s.findAllByType('button').find(b=>b.props['aria-controls']);expect(Boolean(toggle)).toBe(count>4);
+  if(toggle){const before=vi.mocked(fetch).mock.calls.length;expect(toggle.props['aria-expanded']).toBe(false);expect(text(toggle)).toBe(`View all (${count})`);expect(s.findByType('ul').props.id).toBe(toggle.props['aria-controls']);await act(async()=>toggle.props.onClick());expect(s.findAllByType('li')).toHaveLength(count);expect(text(toggle)).toBe('Show fewer');expect(toggle.props['aria-expanded']).toBe(true);await act(async()=>toggle.props.onClick());expect(s.findAllByType('li')).toHaveLength(4);expect(text(s.findByType('b'))).toBe(String(count));expect(fetch).toHaveBeenCalledTimes(before);}
+ });
+ it('shows the newest four rather than the most severe four and keeps every older concern available',async()=>{
+  const records=Array.from({length:6},(_,i)=>row(`chronology-${i}`,{title:`Synthetic concern ${i}`,detected_at:`2026-11-${String(10+i).padStart(2,'0')}T12:00:00Z`,severity:i===0?'CRITICAL':'WATCH'}));
+  const projected=await mount(model(records));const s=view!.root.findByProps({'data-guest-kpi':'signals'}),titles=()=>s.findAllByType('li').map(li=>li.findByType('a').props.title);
+  expect(titles()).toEqual([5,4,3,2].map(i=>`Synthetic concern ${i}`));expect(projected.items).toHaveLength(6);expect(projected.strongest!.title).toBe('Synthetic concern 0');expect(projected.attention).toBe(1);
+  const toggle=s.findAllByType('button').find(b=>b.props['aria-controls'])!;await act(async()=>toggle.props.onClick());expect(titles()).toEqual([5,4,3,2,1,0].map(i=>`Synthetic concern ${i}`));expect(JSON.stringify(projected)).not.toContain('PRIVATE');
+ });
+ it('orders equal or unknown detected dates deterministically without inventing timestamps or changing the strongest summary',()=>{
+  const records=[row('z-unknown',{detected_at:'not-a-date',title:'Unknown Z'}),row('b-equal',{detected_at:'2026-11-16T14:00:00Z',severity:'CRITICAL',title:'Strongest older'}),row('a-equal',{detected_at:'2026-11-16T14:00:00Z'}),row('a-unknown',{detected_at:''}),row('newest',{detected_at:'2026-11-17T12:00:00Z',severity:'INFO'}),row('resolved',{status:'RESOLVED' as HouseSignal['status']})],input=model(records),before=structuredClone(input);
+  for(const sequence of [records,[...records].reverse()]){
+   const projected=projectGuestSignals(model(sequence),true);expect(projected.items!.map(i=>i.id)).toEqual(['newest','a-equal','b-equal','a-unknown','z-unknown']);expect(projected.active).toBe(5);expect(projected.strongest!.title).toBe('Strongest older');expect(projectOperationalGuestSignals(model(sequence),true)).toEqual(projected);
+   const restricted=projectGuestSignals(model(sequence),false);expect(restricted.items).toHaveLength(5);expect(restricted.items!.every(i=>Object.keys(i).sort().join(',')==='severity,status,title')).toBe(true);
+  }
+  expect(input).toEqual(before);
+ });
+ it.each(['House','Staff','Front Desk'])('supports the same four/all/collapse behavior through the %s shared consumer',async surface=>{
+  const records=model(Array.from({length:7},(_,i)=>row(`shared-${i}`,{title:`Synthetic shared concern ${i}`,detected_at:`2026-11-${String(10+i).padStart(2,'0')}T12:00:00Z`}))),projected=projectGuestSignals(records,true);
+  vi.stubGlobal('fetch',vi.fn(async(url:string)=>Response.json(url.endsWith('=signals')?{ok:true,signals:projected}:{ok:true,hostelworld:null,hostelworldReadState:'NO_SNAPSHOT',reviewCountChange:{state:'NO_BASELINE',net:null,fromDate:null,toDate:null}})));
+  const child=createElement(HouseGuestSignals),section={state:'CURRENT',asOf:'2026-11-17T12:00:00Z',source:'Synthetic saved operational source',data:{reputation:null,signals:projectOperationalGuestSignals(records,false)}} as Parameters<typeof HouseGuestExperienceSnapshotProvider>[0]['section'];
+  await act(async()=>{view=create(surface==='Front Desk'?createElement(FrontDeskGuestExperience):surface==='Staff'?createElement(HouseGuestExperienceSnapshotProvider,{section,children:child}):createElement(HouseGuestExperienceProvider,{children:child}))});
+  const card=view!.root.findByProps({'data-guest-kpi':'signals'}),titles=()=>card.findAllByType('li').map(li=>text(li));expect(card.findAllByType('li')).toHaveLength(4);expect(titles()[0]).toContain('Synthetic shared concern 6');expect(text(card.findByType('b'))).toBe('7');
+  const calls=vi.mocked(fetch).mock.calls.length,toggle=card.findAllByType('button').find(b=>b.props['aria-controls'])!;await act(async()=>toggle.props.onClick());expect(card.findAllByType('li')).toHaveLength(7);await act(async()=>toggle.props.onClick());expect(card.findAllByType('li')).toHaveLength(4);expect(fetch).toHaveBeenCalledTimes(calls);expect(calls).toBe(surface==='Staff'?0:2);
+  if(surface==='Staff')expect(card.findAllByType('a')).toHaveLength(1);expect(text(card)).not.toContain('PRIVATE');
  });
  it('keeps restricted rows redacted without complaint copy, Standard, record links or private material',async()=>{
   const projected=await mount(pair(),false),s=view!.root.findByProps({'data-guest-kpi':'signals'});

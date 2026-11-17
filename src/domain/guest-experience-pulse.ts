@@ -42,7 +42,7 @@ function projectSignals(model:OperationalSignalModel,operationalSummaries:boolea
   const active=model.signals.filter(s=>s.domain==='GUEST_EXPERIENCE'&&(s.status==='WATCHING'||s.status==='ACTIVE'));
   // Severity first; status, actual time and immutable ID make equal-priority selection deterministic.
   const ordered=[...active].sort((a,b)=>severity[b.severity]-severity[a.severity]||Number(b.status==='ACTIVE')-Number(a.status==='ACTIVE')||stamp(b.detected_at)-stamp(a.detected_at)||a.id.localeCompare(b.id));
-  const items:GuestSignalSummary[]=ordered.map(selected=>{
+  const project=(selected:OperationalGuestSignal):GuestSignalSummary=>{
     const manual=selected.signal_key.startsWith(MANUAL_PREFIX)||selected.metrics_json.manual!==undefined;
     const standard=model.standards.find(s=>s.id===selected.standard_id&&s.domain===selected.domain);
     const base={title:manual&&!operationalSummaries?'Management review required':selected.title,severity:selected.severity,status:selected.status};
@@ -51,8 +51,11 @@ function projectSignals(model:OperationalSignalModel,operationalSummaries:boolea
     const responsible=metadata&&typeof metadata==='object'&&'responsibleFunction' in metadata&&typeof metadata.responsibleFunction==='string'?metadata.responsibleFunction:standard?.owner_function||null;
     return {id:selected.id,...base,...(manual?{standardLabel:standard?.title.replace(/\b[a-z]/g,c=>c.toUpperCase())||null,...reportedProblem(selected.title,standard?.standard_key)}:{}),responsibleFunction:responsible,
       ...(canReadDetails?{href:manual?'/operations/signals?signal='+encodeURIComponent(selected.id):'/operations/signals#signal-'+encodeURIComponent(selected.id)}:{})};
-  });
-  const first=items[0];
+  };
+  // Display chronology is independent of the existing highest-severity summary.
+  const detected=(value:string)=>Number.isFinite(Date.parse(value))?Date.parse(value):-Infinity;
+  const items=[...active].sort((a,b)=>detected(b.detected_at)-detected(a.detected_at)||a.id.localeCompare(b.id)).map(project);
+  const first=ordered[0]?project(ordered[0]):null;
   return {sourceStatus:'CURRENT',active:active.length,attention:active.filter(s=>s.severity==='ATTENTION'||s.severity==='CRITICAL').length,
     strongest:first?{title:first.title,severity:first.severity,status:first.status,...('standardLabel' in first?{standardLabel:first.standardLabel}:{})}:null,items};
 }

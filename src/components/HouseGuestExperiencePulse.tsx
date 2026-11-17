@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import {createContext,useContext,type ReactNode} from "react";
+import {createContext,useContext,useId,useState,type ReactNode} from "react";
 import {useAccessSession} from "@/components/AccessGate";
 import type {GuestReputationPulse,GuestSignalsPulse,GuestSignalSummary} from "@/domain/guest-experience-pulse";
 import type {OverviewSourceAttempt,OverviewSourceResult} from "@/domain/overview-source-result";
@@ -94,10 +94,12 @@ export function HouseGuestExperiencePulse(){
 
 export function HouseGuestSignals(){
   const {signals}=useGuestExperience();
+  const [expanded,setExpanded]=useState(false),listId=useId();
   const signalPending=!signals.latestAttempt;
   const signalUnavailable=signals.value===null&&!signalPending;
   const signal=signals.value?.signals;
   const items:GuestSignalSummary[]=signalUnavailable?[]:signal?.items??(signal?.strongest?[signal.strongest]:[]);
+  const visibleItems=expanded?items:items.slice(0,4);
   const signalSupport=signalUnavailable?"Canonical Guest Experience signals unavailable":signal?.strongest?.title??(signal?"No active Three-S Guest Experience signals recorded":"Reading Signals");
       return <div className={urgencyStyles.group}>
         <GuestSignalsUrgency count={signal?.active} items={items} current={signals.state==='CURRENT'&&!signalPending&&!signalUnavailable}/>
@@ -107,10 +109,11 @@ export function HouseGuestSignals(){
         <b className={`${styles.value} ${signalUnavailable?styles.sourceState:""}`}>{signalPending?"…":signalUnavailable?"SOURCE UNAVAILABLE":signal?.active===null||signal?.active===undefined?"SOURCE UNAVAILABLE":String(signal.active)}</b>
         {!signalPending&&!signalUnavailable&&signal?.active!==null&&signal?.active!==undefined&&<span className={styles.support}>active {signal.active===1?"signal":"signals"}</span>}
         </Link>
-        {items.length>0?<ul className={styles.signalList}>{items.map((item,index)=>{
+        {items.length>0?<ul id={listId} className={styles.signalList}>{visibleItems.map((item,index)=>{
           const content=<span className={styles.signalContent}><strong className={styles.signalTitle}>{item.category??item.standardLabel??"Guest signal"}</strong><span className={styles.support}>{item.description??item.title}</span><small className={styles.meta}>{item.severity} · {item.status}{item.responsibleFunction?` · ${item.responsibleFunction}`:""}{item.standardLabel?` · ${item.standardLabel}`:""}</small></span>;
           return <li key={item.href??index}>{item.href?<Link className={styles.signalItem} href={item.href} title={item.title}>{content}<span className={styles.signalArrow} aria-hidden="true">→</span></Link>:<div className={styles.signalItem}>{content}</div>}</li>;
         })}</ul>:<><span className={styles.support}>{signalSupport}</span><small className={styles.meta}>{signalPending?"Reading source":signalUnavailable?"SOURCE UNAVAILABLE":"CURRENT"}</small></>}
+        {items.length>4&&<button type="button" className={`btn ${styles.signalToggle}`} aria-expanded={expanded} aria-controls={listId} onClick={()=>setExpanded(value=>!value)}>{expanded?'Show fewer':`View all (${items.length})`}</button>}
         <SourceFeedback source={signals} label="Guest signals"/>
       </section></div>;
 }
