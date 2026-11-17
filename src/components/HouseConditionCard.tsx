@@ -4,6 +4,7 @@ import Link from 'next/link';
 import {useAccessSession} from './AccessGate';
 import {Card} from './Primitives';
 import {HouseControlInstrument,HouseControlDetails} from './HouseControlInstrument';
+import {presentHouseControls,type ConditionMeaning} from './house-condition-presentation';
 import {HouseGuestExperiencePulse} from './HouseGuestExperiencePulse';
 import {OverviewHeroRevenuePlaceholders} from './OverviewFinancialPulses';
 import {canAccessProductionPath} from '@/config/access/production-route-permissions';
@@ -24,13 +25,25 @@ export function HouseConditionCard({condition:conditionSection,priorities,verifi
  // Overall coverage and established control warnings are independent. Readers retain the original expiry.
  const age=Date.now()-Date.parse(conditionSection?.asOf||'');
  const checks=controls&&(conditionSection?.state==='CURRENT'||conditionSection?.state==='LAST_CONFIRMED')&&Number.isFinite(age)&&age>=0&&age<=CONTROL_CONFIRMATION_MAX_MS?measureHouseControl(controls).checks:[];
+ const confirmedControls=checks.length?controls:undefined;
+ const reasons=confirmedControls?presentHouseControls(confirmedControls).reasons:[];
+ const coverageUnconfirmed=!confirmedControls||condition?.condition==='INCOMPLETE'||condition?.dataHealth!=='COMPLETE'||conditionSection?.state!=='CURRENT';
+ const meanings:ConditionMeaning[]=['BLOCKED','NEEDS ATTENTION','UNCONFIRMED'];
  const warning=checks.some(check=>check.level==='FAILED')?'CRITICAL':checks.some(check=>check.level==='WATCH')?'WATCH':null;
  const tone=checks.length?warning??(condition?.condition==='INCOMPLETE'?'INCOMPLETE':condition?.tone||'INCOMPLETE'):'INCOMPLETE';
- const houseLabel=condition?.condition==='ACTION_REQUIRED'?'Action required':condition?.condition==='ATTENTION_REQUIRED'?'Attention required':condition?.condition==='STABLE'?'House stable':'House condition incomplete';
- return <> {visible(conditionSection)&&access.condition&&<Card title="House condition" meta="overall operating truth · now" className={`${styles.houseState} ${layout.conditionCard}`}>
+ const houseLabel=coverageUnconfirmed?'House health unconfirmed':reasons.some(r=>r.meaning==='BLOCKED')?'Recorded house blocks':condition?.condition==='ACTION_REQUIRED'?'Action required':condition?.condition==='ATTENTION_REQUIRED'?'Needs attention':condition?.condition==='STABLE'?'House stable':'House health unconfirmed';
+ return <> {visible(conditionSection)&&access.condition&&<Card title="House condition" meta="operational status · evidence coverage" className={`${styles.houseState} ${layout.conditionCard}`}>
  <div data-overview-section="condition" className={layout.controlFirst}>
-  {(controls||showUnconfirmedInstrument)&&<HouseControlInstrument sourceState={conditionSection?.state} tone={tone} signalCount={condition?.signalCount||0} {...(controls??unknownControls)}/>}
   <div className={layout.conditionSummary}><h2>{houseLabel}</h2></div>
+  <ul className={layout.conditionMeanings} aria-label="House condition reasons">
+   {meanings.map(meaning=>{
+    const details=reasons.filter(r=>r.meaning===meaning).map(r=>r.detail);
+    if(meaning==='UNCONFIRMED'&&coverageUnconfirmed)details.push(!confirmedControls?'Current control evidence unavailable':conditionSection?.state==='LAST_CONFIRMED'?'Last-confirmed evidence; overall condition not fully current':`Overall source coverage ${label(condition?.dataHealth||'INCOMPLETE').toLowerCase()}; full condition not confirmed`);
+    return details.length?<li key={meaning}><b>{meaning}</b><span>{details.join(' · ')}</span></li>:null;
+   })}
+  </ul>
+  {(controls||showUnconfirmedInstrument)&&<HouseControlInstrument sourceState={conditionSection?.state} tone={tone} signalCount={condition?.signalCount||0} {...(confirmedControls??unknownControls)}/>}
+  <p className={layout.controlScope}>Operational controls only · this percentage does not establish whole-house health.</p>
  </div>
  {heroFinancial??<OverviewHeroRevenuePlaceholders/>}
  {experienceAllowed&&access.experience&&<HouseGuestExperiencePulse/>}
@@ -40,7 +53,7 @@ export function HouseConditionCard({condition:conditionSection,priorities,verifi
  </div>
  <details className={layout.conditionDetails} data-house-condition-details><summary>Details</summary><div>
   <h4>House condition</h4><p>{condition?.reason||'The current authorized sources cannot establish the operating condition.'}</p><SourceState section={conditionSection}/>
-  {controls?<HouseControlDetails {...controls} tone={tone} signalCount={condition?.signalCount||0}/>:<p>Control score unavailable. Complete control evidence has not been established.</p>}
+  {confirmedControls?<HouseControlDetails {...confirmedControls} tone={tone} signalCount={condition?.signalCount||0}/>:<p>Control score unavailable · control state {tone}. Complete control evidence has not been established.</p>}
   <h4>Operational Requirements</h4><p>{summary?`${summary.active} active · ${summary.governanceGaps} genuine governance gap${summary.governanceGaps===1?'':'s'} · ${summary.sourceTruth} intentional source-truth control${summary.sourceTruth===1?'':'s'}`:'Complete authorized Requirement truth is unavailable'}</p><SourceState section={priorities}/>
   <h4>Data health</h4><p>{verificationDetail||'Required operating sources must be complete.'}</p>
  </div></details></Card>}

@@ -9,16 +9,16 @@ vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{permissi
 vi.mock('next/link',()=>({default:({children,prefetch,...props}:React.ComponentProps<'a'>&{prefetch?:boolean})=><a {...props}>{children}</a>}));
 beforeEach(()=>auth.permissions='ALL');
 const input=()=>{const data=overviewOperationalFixture();data.experience={state:'RESTRICTED',data:null,asOf:null,source:'Restricted'};data.condition.state='LAST_CONFIRMED';data.condition.data={condition:'INCOMPLETE',tone:'INCOMPLETE',signalCount:13,reason:'Full condition explanation retained.',dataHealth:'INCOMPLETE',controls:{pmsStatus:'LIVE',exceptions:{active:0,critical:0},maintenance:{active:0,critical:0},event:{recorded:0,required:0,atRisk:0,blockers:0},turnover:{total:13,atRisk:13,inspectionDue:0},blockedBeds:4}};data.priorities={state:'LAST_CONFIRMED',data:{population:'COMPLETE',active:25,atRisk:2,criticalAtRisk:0,verificationRequired:3,governanceGaps:4,sourceTruth:5,governed:16,ambiguous:0,escalated:0,overdue:0},asOf:data.asOf,source:'Synthetic requirement source'};return data};
-const render=(data=input())=>renderToStaticMarkup(<OverviewOperationalSurface data={data} source={{...emptyOverviewSource(),state:'CURRENT',value:data}} weather={emptyOverviewSource()}/>);
+const render=(data=input())=>{data.condition.asOf=new Date().toISOString();return renderToStaticMarkup(<OverviewOperationalSurface data={data} source={{...emptyOverviewSource(),state:'CURRENT',value:data}} weather={emptyOverviewSource()}/>)};
 describe('shared House Condition native disclosure',()=>{
  it('keeps the compact current counts/status visible and all explanatory facts inside Details',()=>{
   const html=render(),start=html.indexOf('<details'),end=html.indexOf('</details>',start),outside=html.slice(0,start),details=html.slice(start,end);
-  expect(outside).toContain('3/5 controls clear');expect(outside).toContain('LAST CONFIRMED');expect(outside).toContain('House condition incomplete');expect(outside).toContain('2 at risk');expect(outside).toContain('3 verification required');expect(outside).toContain('INCOMPLETE');expect(outside).toContain('CONTROL SUBSET');
-  for(const fact of ['Full condition explanation retained.','13 recorded operating signals','not a health score','25 active','4 genuine governance gaps','5 intentional source-truth controls','Physical bed truth: FAILED']){expect(details).toContain(fact);expect(outside).not.toContain(fact)}
+  expect(outside).toContain('3/5 controls clear');expect(outside).toContain('LAST CONFIRMED');expect(outside).toContain('House health unconfirmed');expect(outside).toContain('2 at risk');expect(outside).toContain('3 verification required');expect(outside).toContain('INCOMPLETE');expect(outside).toContain('OPERATIONAL CONTROLS');
+  for(const fact of ['Full condition explanation retained.','13 recorded operating signals','not a health score','25 active','4 genuine governance gaps','5 intentional source-truth controls','Physical bed truth: BLOCKED']){expect(details).toContain(fact);expect(outside).not.toContain(fact)}
   expect(details).toContain('<summary>Details</summary>');expect(details.split('>')[0]).not.toMatch(/\bopen(?:=|\s)/);
  });
  it('does not label current evidence as last confirmed in the control readout',()=>{
-  const data=input();data.condition.state='CURRENT';const html=render(data);const instrument=html.slice(html.indexOf('data-control-instrument'),html.indexOf('House condition incomplete'));
+  const data=input();data.condition.state='CURRENT';const html=render(data);const instrument=html.slice(html.indexOf('data-control-instrument'),html.indexOf('data-house-condition-footer'));
   expect(instrument).toContain('CURRENT');expect(instrument).not.toContain('LAST CONFIRMED');
  });
  it('keeps confirmed zeros distinct from unavailable Requirement counts',()=>{

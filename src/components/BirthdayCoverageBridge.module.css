@@ -16,3 +16,7 @@
 .unresolvedTable{width:100%;min-width:620px;border-collapse:collapse;table-layout:fixed;font-size:12px;line-height:1.45}
 .unresolvedTable th,.unresolvedTable td{vertical-align:top;text-align:left;padding:9px 6px;border-top:1px solid var(--line,#c8c3b9);overflow-wrap:anywhere}
 .unresolvedTable tbody th{font-family:var(--mono);font-weight:500}
+.coverageRate{display:block;margin-top:3px;font:600 10px/1.3 var(--mono);white-space:normal;overflow-wrap:anywhere;color:var(--muted)}
+.coverageRate[data-dob-coverage-band="LOW"]{color:var(--color-danger,var(--red))}
+.coverageRate[data-dob-coverage-band="ATTENTION"]{color:var(--color-warning,var(--amber))}
+.coverageRate[data-dob-coverage-band="GOOD"]{color:var(--color-success,var(--green))}

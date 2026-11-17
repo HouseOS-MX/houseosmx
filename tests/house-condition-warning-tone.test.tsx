@@ -35,14 +35,14 @@ describe('shared ring, ECG and Details preserve valid warnings during incomplete
  it.each(['CURRENT','LAST_CONFIRMED'] as const)('shows a failed control for %s evidence, keeping coverage and score qualified',state=>{
   const s=snapshot(failed);s.condition.state=state;
   const html=render(s);assertTone(html,'CRITICAL');
-  expect(html).toContain('House condition incomplete');expect(html).toContain('INCOMPLETE');
-  expect(html).toContain(`${measureHouseControl(failed).score} percent`);expect(html).toContain('Physical bed truth: FAILED');
+  expect(html).toContain('House health unconfirmed');expect(html).toContain('INCOMPLETE');
+  expect(html).toContain(`${measureHouseControl(failed).score} percent`);expect(html).toContain('Physical bed truth: BLOCKED');
   expect(html).toContain('3 recorded operating signals');expect(html).toContain('Required coverage is incomplete.');
   expect(s.condition.asOf).toBe(at);expect(s.condition.data?.tone).toBe('INCOMPLETE');
  });
  it.each(['CURRENT','LAST_CONFIRMED'] as const)('shows an established WATCH without forcing critical for %s evidence',state=>{
   const s=snapshot(watch);s.condition.state=state;const html=render(s);assertTone(html,'WATCH');
-  expect(html).not.toContain(styles.ringCritical);expect(html).toContain('Maintenance: WATCH');
+  expect(html).not.toContain(styles.ringCritical);expect(html).toContain('Maintenance: NEEDS ATTENTION');
  });
  it('lets FAILED outrank WATCH using the existing checks',()=>assertTone(render(snapshot({...watch,blockedBeds:1})),'CRITICAL'));
  it.each([
@@ -83,7 +83,7 @@ describe('shared ring, ECG and Details preserve valid warnings during incomplete
   expect(retained.condition.state).toBe('LAST_CONFIRMED');expect(retained.condition.asOf).toBe(at);
   retained=retainHouseCondition(retained,old,now+CONTROL_CONFIRMATION_MAX_MS)!;vi.setSystemTime(now+CONTROL_CONFIRMATION_MAX_MS);assertTone(render(retained),'CRITICAL');
   vi.setSystemTime(now+CONTROL_CONFIRMATION_MAX_MS+1);const expired=render(retainHouseCondition(retained,old,Date.now()));
-  expect(expired).toContain(styles.ringUnknown);expect(expired).toContain('Control score unavailable');expect(expired).not.toContain('Physical bed truth: FAILED');
+  expect(expired).toContain(styles.ringUnknown);expect(expired).toContain('Control score unavailable');expect(expired).not.toContain('Physical bed truth: BLOCKED');
  });
  it('honors newer authoritative warning, incomplete and complete-clear changes',()=>{
   const before=snapshot(failed),next=snapshot(watch);next.condition.asOf=new Date(now+2000).toISOString();vi.setSystemTime(now+2000);
@@ -94,7 +94,7 @@ describe('shared ring, ECG and Details preserve valid warnings during incomplete
  });
  it('renders the same warning in Front Desk through the existing shared presenter',()=>{
   const s=snapshot(failed),html=renderToStaticMarkup(<FrontDeskGuestExperience snapshot={s}/>);
-  assertTone(html,'CRITICAL');expect(html).toContain('House condition incomplete');
+  assertTone(html,'CRITICAL');expect(html).toContain('House health unconfirmed');
  });
  it.each(positions)('%s retains its existing condition permission boundary',role=>{
   auth.profile={...auth.profile,permissions:rolePermissions[role]};const html=render(snapshot(failed));
