@@ -1,4 +1,5 @@
 'use client';
+import {dobGapSummary} from '@/domain/dob-unresolved-positions';
 import {useEffect,useState,type ReactNode} from 'react';
 import {CakeCoverage,DobDetailDialog} from './BirthdayCoverageBridge';
 import {useAccessSession} from './AccessGate';
@@ -30,9 +31,9 @@ export function FrontDeskDobCoverage({source,calendarDate,compact=false,render}:
  const age=Date.now()-Date.parse(source.confirmedAt??'');
  const birthdayToday=allowed&&(bookedEvidence?.bookedBirthdays!==undefined?hasUnexpiredBookedBirthdayToday(bookedEvidence.bookedBirthdays,calendarDate,Date.now(),bookedEvidence.birthdayPresence):age>=0&&age<=BIRTHDAY_CONFIRMATION_MS&&birthdayEvidence?.date===calendarDate&&Boolean(birthdayEvidence.birthdays.some(g=>g.birthdayToday===true&&g.birthdayInDays===0&&g.birthdayDate===calendarDate&&/^\d{4}-\d{2}-\d{2}$/.test(g.birthDate??''))));
  const percent=coverage?Math.round(coverage.coveragePct??0):0;
- const title=coverage?`${coverage.dobKnown} of ${coverage.expectedGuests} current in-house guests have a DOB (${percent}%). ${coverage.dobUnknown} DOBs not captured.`:'DOB coverage unavailable';
- const content=<><CakeCoverage compact={compact} percent={percent} available={Boolean(coverage&&coverage.expectedGuests>0)} birthdayToday={Boolean(birthdayToday)}/><strong>{coverage?`${coverage.dobKnown}/${coverage.expectedGuests} DOBs`:'DOB coverage unavailable'}</strong>{!(compact&&render)&&<span>{coverage?`${percent}% · ${coverage.dobUnknown} not captured`:allowed?(compact?source.coverage.phase:source.coverage.message):'DOB coverage is restricted.'}</span>}</>;
- const gaps=coverage&&<>{coverage.dobIdentifiedMissing} identified without DOB · <button type="button" style={{border:0,background:'transparent',color:'inherit',padding:'4px 0',font:'inherit',textDecoration:'underline',cursor:'pointer'}} onClick={()=>setRequest(p=>({scope,sequence:(p?.sequence??0)+1,unresolved:true}))}>{coverage.dobUnresolved} unresolved positions</button></>;
+ const title=coverage?`${coverage.dobKnown} of ${coverage.expectedGuests} current in-house guests have a DOB (${percent}%). ${dobGapSummary(coverage)}.`:'DOB coverage unavailable';
+ const content=<><CakeCoverage compact={compact} percent={percent} available={Boolean(coverage&&coverage.expectedGuests>0)} birthdayToday={Boolean(birthdayToday)}/><strong>{coverage?`${coverage.dobKnown}/${coverage.expectedGuests} DOBs`:'DOB coverage unavailable'}</strong>{!(compact&&render)&&<span>{coverage?`${percent}% · ${dobGapSummary(coverage)}`:allowed?(compact?source.coverage.phase:source.coverage.message):'DOB coverage is restricted.'}</span>}</>;
+ const gaps=coverage&&<>{coverage.dobIdentifiedMissing} missing DOBs · <button type="button" style={{border:0,background:'transparent',color:'inherit',padding:'4px 0',font:'inherit',textDecoration:'underline',cursor:'pointer'}} onClick={()=>setRequest(p=>({scope,sequence:(p?.sequence??0)+1,unresolved:true}))}>{coverage.dobUnresolved} missing guest profiles</button></>;
  const coverageDetails=<div data-birthday-dob-details><p>{coverage?`${coverage.dobKnown}/${coverage.expectedGuests} DOBs · ${percent}% · ${coverage.dobUnknown} not captured`:title}</p><p>DOB coverage · {allowed?source.coverage.phase:'RESTRICTED'}</p>{coverage&&<p>In-house as of {time(coverage.populationAsOf)} · DOB evidence {time(coverage.dobEvidenceAsOf)}</p>}{coverage&&<p>{gaps}</p>}<p>{allowed?source.coverage.message:'DOB coverage is restricted.'}</p></div>;
  const dialog=open&&<DobDetailDialog detail={state.detail} loading={state.loading} error={state.error} refreshDisabled={state.denied} onClose={close} onRefresh={state.refresh} initialUnresolvedOpen={Boolean(request?.unresolved)}/>;
  // Compose the same indicator/actions into the shared card; no additional reader is mounted.
