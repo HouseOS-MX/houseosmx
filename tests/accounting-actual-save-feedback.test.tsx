@@ -43,7 +43,7 @@ it('announces saved only after receipt plus independent readback, and finds the 
 });
 it('shows a local retention failure without posting or discarding the editor',async()=>{
  await mount();await open();vi.stubGlobal('sessionStorage',{getItem:()=>null,setItem:()=>{throw Error('Synthetic storage denied')},removeItem:vi.fn()});
- await act(async()=>{await submit()});expect(output()).toContain('Nothing was submitted');expect(tree!.root.findAllByProps({'aria-label':'Actual expense editor'})).toHaveLength(1);expect(f.feedback.focus).toHaveBeenCalled();expect(f.fetch.mock.calls.filter(c=>c[1]?.method==='POST')).toHaveLength(0);
+ await act(async()=>{await submit()});expect(output()).toContain('Nothing was submitted');expect(output()).not.toContain('The exact entry is retained');expect(tree!.root.findAllByProps({'aria-label':'Actual expense editor'})).toHaveLength(1);expect(f.feedback.focus).toHaveBeenCalled();expect(f.fetch.mock.calls.filter(c=>c[1]?.method==='POST')).toHaveLength(0);
 });
 it('blocks duplicate submit events while the retained request is in flight',async()=>{
  let finish!:(r:Response)=>void;f.fetch.mockImplementation(async(_url:string,init?:RequestInit)=>init?.method==='POST'?new Promise<Response>(r=>finish=r):Response.json(snapshot()));
