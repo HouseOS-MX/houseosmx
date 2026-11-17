@@ -81,6 +81,27 @@ function humanProtection(row:Requirement,context:RequirementCurrentContext){
   ||['BLOCKED','DISPUTED','DEFERRED','WAITING_DEPENDENCY'].includes(row.status));
 }
 
+/** A confirmed daily service window cannot become today's untouched routine
+ * work again just because the confirming snapshot later becomes stale. This
+ * is history only, never completion, current occupancy or execution authority. */
+function priorRoutineStayoverHistory(row:Requirement,context:RequirementCurrentContext){
+ const source=context.source,match=/^stayover:[^:]+:([^:]+):(\d{4}-\d{2}-\d{2})$/.exec(row.sourceRef),date=context.operatingDate;
+ const validDay=(value:string)=>datePattern.test(value)&&Number.isFinite(Date.parse(value+'T12:00:00Z'))&&new Date(value+'T12:00:00Z').toISOString().slice(0,10)===value;
+ const confirmedAt=Date.parse(source?.refreshedAt||''),observedAt=Date.parse(context.at||new Date().toISOString());
+ if(!source||!match||!date||!validDay(date)||!validDay(match[2])||match[2]>=date||source.propertyId!==row.propertyId
+  ||!source.authoritative||!source.complete||source.operatingDate!==date||source.serviceDate!==date
+  ||!['LIVE','STALE','UNAVAILABLE'].includes(source.freshness)
+  ||!Number.isFinite(confirmedAt)||!Number.isFinite(observedAt)||confirmedAt>observedAt)return false;
+ if(row.source!=='CLOUDBEDS'||row.policy.source!=='PUBLISHED_STANDARD'||row.policy.standardId!=='std-stayover-clean'
+  ||row.status!=='OPEN'||row.assignedPersonId||row.evidenceIds.length||row.verification||row.satisfiedAt
+  ||row.eventId||row.maintenanceId||row.guestCaseId||row.relatedRequirementIds?.length||context.controls?.[row.id]
+  ||humanProtection(row,context))return false;
+ if(row.roomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(context.rooms?.[row.roomId]||''))return false;
+ if((context.tasks||[]).some(task=>task.requirementId===row.id||task.sourceRef===row.id||task.sourceRef===row.sourceRef))return false;
+ if(context.guestCases.some(record=>record.status!=='RESOLVED'&&record.containment&&Boolean(row.roomId)&&record.roomId===row.roomId))return false;
+ return true;
+}
+
 /** One canonical source/lifecycle decision for stored active work and every
  * current consumer. HISTORICAL never means that work was completed or verified. */
 export function planCurrentRequirementDemand(rows:Requirement[],context:RequirementCurrentContext){
@@ -103,6 +124,7 @@ export function planCurrentRequirementDemand(rows:Requirement[],context:Requirem
   const futureServiceDate=requirementServiceDate(row);
   if(futureServiceDate&&context.operatingDate&&futureServiceDate>context.operatingDate&&requirementSourceEstablished(context,row.propertyId)&&!humanProtection(row,context)&&!['IN_PROGRESS','WAITING_EVIDENCE','WAITING_VERIFICATION','REJECTED'].includes(row.status)&&!(row.roomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(context.rooms?.[row.roomId]||''))&&!(context.tasks||[]).some(task=>task.requirementId===row.id&&['IN_PROGRESS','SUBMITTED','REJECTED'].includes(task.status)))return result('SCHEDULED','Future canonical service is retained outside current attention and history.','FUTURE_SERVICE_DATE');
   if(category==='MAINTENANCE')return result('CURRENT','Explicit unresolved Maintenance consequence remains governed.');
+  if(category==='STAYOVER'&&priorRoutineStayoverHistory(row,context))return result('HISTORICAL','Confirmed prior daily service window; untouched routine alert remains history when source freshness expires. Completion remains unverified.','SERVICE_WINDOW_COMPLETE');
   if(!['STAYOVER','TURNOVER','ARRIVAL','DEPARTURE','OCCUPANCY_SAFETY','NO_SHOW','LATE_CHECKOUT','ROOM_MOVE_PHYSICAL','DATED_GUEST_DATA'].includes(category))return result('CURRENT','No routine retirement rule applies; preserve the governed obligation.');
   if(!requirementSourceEstablished(context,row.propertyId))return result('UNCERTAIN','Complete live authoritative source for this House operating date is unavailable; preserve work.','SOURCE_UNAVAILABLE');
   const source=context.source!;
