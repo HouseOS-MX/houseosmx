@@ -22,6 +22,9 @@ vi.mock('@/server/hostelworld-reputation',()=>({readHostelworldReputation:vi.fn(
 vi.mock('@/server/three-s-read',async()=>{const {projectStaffGuestSignals}=await import('@/domain/staff-guest-signals');return {getThreeSOverview:vi.fn(async()=>mocks.model),readStaffGuestSignals:vi.fn(async(details=false)=>{const m=mocks.model as import('@/server/three-s-read').ThreeSOverview;if(m.propertyId!==staffProperty)throw Error('Wrong property');return projectStaffGuestSignals(m.signals.map(s=>({...s,responsibleFunction:(s.metrics_json?.manual as {responsibleFunction?:string}|undefined)?.responsibleFunction})),m.standards,details)})}});
 vi.mock('@/server/data-access',()=>({authorizeDataAccess:vi.fn(async()=>{mocks.authCalls++;return mocks.authCalls>1&&mocks.afterAuth?mocks.afterAuth:mocks.auth})}));
 import {loadStaffOverview} from '@/server/staff-overview';
+import {readCurrentDobCoverage} from '@/server/cloudbeds-dob-coverage';
+import {readCanonicalDataMany} from '@/server/canonical-data';
+import {dobGuest,dobSnapshot,dobToday} from './fixtures/dob-population';
 import {GET} from '@/app/api/operations/staff-overview/route';
 import {getThreeSOverview,readStaffGuestSignals} from '@/server/three-s-read';
 import {readHostelworldReputation} from '@/server/hostelworld-reputation';
@@ -193,6 +196,24 @@ describe('Staff Overview authority and source projection',()=>{
 });
 
 describe('House and Staff share one nonfinancial operational truth',()=>{
+ it.each(['house','staff'] as const)('%s server matches Front Desk DOB counts using one existing saved batch and preserves all inputs',async surface=>{
+  const repeat=dobGuest('repeat',undefined,{checkIn:staffDate,checkOut:'2026-10-29'}),companion=dobGuest('companion',undefined,{reservationID:'shared',checkIn:staffDate,checkOut:'2026-10-29'});
+  const rows=[repeat,companion,...Array.from({length:72},(_,i)=>dobGuest(`person-${i}`,i<11?null:'1990-01-01',{checkIn:staffDate,checkOut:'2026-10-29'}))];
+  const population=dobToday(rows,9,staffInstant,staffDate),base=staffSourceFixture().today;
+  Object.assign(base,{asOf:staffInstant,inHouse:population.inHouse,counts:{...base.counts,inHouseGuests:84}});base.inHouse.forEach(stay=>Object.assign(stay,{checkIn:staffDate,checkOut:'2026-10-29',assignedRooms:[]}));base.inHouse.find(stay=>stay.reservationID==='shared')!.guestCount++;
+  const profiles={date:staffDate,guests:[...rows.map(g=>({...g,birthDate:null})),{...repeat,reservationID:'shared',birthDate:null}]},snapshot=dobSnapshot(rows,{complete:false,stamp:staffInstant,serviceDate:staffDate});
+  mocks.canonical.set('pms-today',{data:base,sync:{syncedAt:staffInstant,ageMs:0,freshness:'LIVE'}});mocks.canonical.set('guests-current-v5',{data:profiles,sync:{syncedAt:staffInstant,ageMs:0,freshness:'LIVE'}});vi.mocked(readCloudbedsDobSnapshot).mockResolvedValue(snapshot);
+  const before=JSON.stringify([base,profiles,snapshot]),batch=vi.mocked(readCanonicalDataMany);batch.mockClear();
+  const view=await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface,externalCategoryOccupancy:true});
+  expect(batch).toHaveBeenCalledOnce();expect(batch.mock.calls[0][0]).toEqual(['guest-nationalities-current-v6','guests-current-v5']);expect(batch.mock.calls[0][1]).toBe(staffProperty);
+  const front=await readCurrentDobCoverage(staffDate),coverage=view.context.data?.dobCoverage;
+  expect(coverage).toMatchObject({expectedGuests:83,dobKnown:63,dobIdentifiedMissing:11,dobUnresolved:9,reservationGuestPositions:84,duplicateGuestPositions:1,populationAsOf:staffInstant,dobEvidenceAsOf:staffInstant});expect(front.coverage).toMatchObject(coverage!);
+  expect((await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface})).context.data?.dobCoverage).toEqual(coverage);
+  expect(JSON.stringify([base,profiles,snapshot])).toBe(before);expect(JSON.stringify(view)).not.toContain('Synthetic person-');expect(fetch).not.toHaveBeenCalled();
+  profiles.date='2026-10-26';expect((await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface})).context.data?.dobCoverage?.expectedGuests).toBe(84);
+  profiles.date=staffDate;(mocks.canonical.get('guests-current-v5') as {sync:{syncedAt:string}}).sync.syncedAt='2026-10-27T18:00:00Z';expect((await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface})).context.data?.dobCoverage?.expectedGuests).toBe(84);
+  mocks.canonical.delete('guests-current-v5');expect((await loadStaffOverview(profileFor('Owner'),userFor('Owner'),{surface})).context.data?.dobCoverage?.expectedGuests).toBe(84);
+ });
  it('same authority/property/date/snapshot preserves operational parity with House financial reads excluded from Staff',async()=>{const p=profileFor('Owner'),u=userFor('Owner'),{experience:houseExperience,categoryOccupancy:houseCategory,...house}=await loadStaffOverview(p,u,{surface:'house'}),{experience,categoryOccupancy,...staff}=await loadStaffOverview(p,u);expect(house).toEqual(staff);expect(experience.data?.signals).toEqual(projectGuestSignals(mocks.model as import('@/server/three-s-read').ThreeSOverview,true));expect(houseExperience.data?.signals?.strongest?.title).toBe('Management review required');expect(fetch).not.toHaveBeenCalled()});
  it.each(['missing','failed'])('missing or failed work %s cannot make House more certain than Staff',async state=>{if(state==='missing')mocks.docs.delete('housekeeping-'+staffDate);else mocks.failScopes.add('housekeeping-'+staffDate);const p=profileFor('Owner'),u=userFor('Owner'),house=await loadStaffOverview(p,u,{surface:'house'}),staff=await loadStaffOverview(p,u);expect(house.condition).toEqual(staff.condition);expect(house.condition.data?.condition).toBe('INCOMPLETE');expect(house.context).toEqual(staff.context);expect(house.context.state).toBe('INCOMPLETE');expect(house.map.data?.some(r=>r.readiness==='READY')).toBe(false)});
  it('House source admission uses existing House permission and does not require a new Staff grant',async()=>{const p={...profileFor('Reception'),permissions:profileFor('Reception').permissions==='ALL'?'ALL' as const:(profileFor('Reception').permissions as string[]).filter(x=>x!=='STAFF_OVERVIEW_VIEW') as AccessProfile['permissions']};expect(staffOverviewAccess(p).page).toBe(false);expect((await loadStaffOverview(p,userFor('Reception'),{surface:'house'})).ok).toBe(true);await expect(loadStaffOverview(p,userFor('Reception'))).rejects.toThrow('Overview access required')});

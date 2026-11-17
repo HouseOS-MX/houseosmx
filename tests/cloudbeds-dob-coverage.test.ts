@@ -122,7 +122,7 @@ describe('One reconciled current DOB population',()=>{
   const rows=[dobGuest('known'),dobGuest('missing',null)],snapshot=dobSnapshot(rows,{complete:false,evidence:{'g:missing':'DOB_ABSENT_CONFIRMED'}}),projection=projectCurrentDobCoverage(dobToday(rows,2),snapshot);
   const coverage=calculateGuestDataCoverage({guests:projection.guests,expectedGuests:4,nationalities:{countries:[],representedGuests:4,unknownGuests:0,totalGuests:4},dobCoverage:projection.coverage});
   const requirement=buildGuestDataCompletenessRequirement(date,coverage);
-  expect(requirement).toMatchObject({status:'OPEN',ownerFunction:'Front Desk'});expect(requirement?.observation).toContain('3 DOBs not captured');
+  expect(requirement).toMatchObject({status:'OPEN',ownerFunction:'Front Desk'});expect(requirement?.observation).toContain('1 missing DOBs · 2 missing guest profiles');
   expect(requirement?.requiredOutcome).toContain('not Front Desk capture work');
  });
  it('rejects older population or evidence pairs rather than fluctuating on refresh races',()=>{
