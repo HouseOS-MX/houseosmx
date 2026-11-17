@@ -41,3 +41,9 @@
 .workRow{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(160px,.6fr);gap:8px;}
 .formActions{display:flex;justify-content:flex-end;gap:7px;padding-top:4px;}
 @media(max-width:760px){.head,.momentHead,.footer{align-items:flex-start;flex-direction:column}.count{white-space:normal}.two,.workRow{grid-template-columns:1fr}.modal{max-height:96vh}}
+
+.celebrations{display:grid;gap:10px;min-width:0;}
+.celebrations h3{margin:6px 0;font-size:16px;}
+.celebrations p{margin:0;font-size:12px;line-height:1.5;overflow-wrap:anywhere;}
+.celebrations small{font-size:12px;line-height:1.4;overflow-wrap:anywhere;}
+.celebrations details{min-width:0;overflow-wrap:anywhere;}

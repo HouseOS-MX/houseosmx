@@ -58,6 +58,6 @@ export function guestMomentList(source:BirthdaySnapshot|null|undefined,records:r
   const record=match.record??records.find(r=>r.key===guestMomentKey(guest.reservationID,guest.guestID,guest.guestName)&&r.birthdayDate===guest.birthdayDate);
   return record?[record.key]:[];
  }));
- const history=records.filter(record=>Boolean(record.completion)||!currentRecords.has(record.key)).sort((a,b)=>(b.birthdayDate||'').localeCompare(a.birthdayDate||'')||a.key.localeCompare(b.key));
+ const history=records.filter(record=>!record.celebrationForKey&&(Boolean(record.completion)||!currentRecords.has(record.key))).sort((a,b)=>(b.birthdayDate||'').localeCompare(a.birthdayDate||'')||a.key.localeCompare(b.key));
  return {current,history};
 }
