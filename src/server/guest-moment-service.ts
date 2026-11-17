@@ -64,10 +64,12 @@ async function withdrawObsoleteBirthdayWork(record:GuestMomentRecord,actor:strin
   const state=doc.state as RuntimeState,obsolete=state.tasks.filter(task=>identities.get(task.id)===task.requirementId&&task.source==='REQUIREMENT');
   if(!obsolete.length)return;
   for(const task of obsolete){
-   const snapshot=requirementJson(task),id=`birthday-work-withdrawal:${createHash('sha256').update(requirementJson([PROPERTY_ID,record.key,decision.decidedAt,task])!).digest('hex')}`;
+   const snapshot=requirementJson(task),digest=createHash('sha256').update(requirementJson([PROPERTY_ID,record.key,decision.decidedAt,task])!).digest('hex'),entityId=`birthday-work-withdrawal:${digest}`;
+   // Managed event IDs are UUIDs; retain the full snapshot digest in the entity identity.
+   const id=`${digest.slice(0,8)}-${digest.slice(8,12)}-8${digest.slice(13,16)}-${((parseInt(digest[16],16)&3)|8).toString(16)}${digest.slice(17,20)}-${digest.slice(20,32)}`;
    // A snapshot-specific entity identity prevents an earlier snapshot from satisfying a later CAS retry.
-   await appendOperationalEventOnce({id,propertyId:PROPERTY_ID,eventType:'GUEST_MOMENT_WORK_WITHDRAWAL_SNAPSHOT',source:'GUEST_MOMENT',sourceRef:record.key,entityType:'TASK_SNAPSHOT',entityId:id,requirementId:task.requirementId,actor,correlationId:record.executionRequirementId||record.key,payload:{taskId:task.id,decisionAt:decision.decidedAt,reason:'Birthday plan changed during activation; obsolete authority withdrawn',task}});
-   const readback=(await listOperationalEvents({requirementId:task.requirementId,entityType:'TASK_SNAPSHOT',entityId:id,limit:1}))[0];
+   await appendOperationalEventOnce({id,propertyId:PROPERTY_ID,eventType:'GUEST_MOMENT_WORK_WITHDRAWAL_SNAPSHOT',source:'GUEST_MOMENT',sourceRef:record.key,entityType:'TASK_SNAPSHOT',entityId,requirementId:task.requirementId,actor,correlationId:record.executionRequirementId||record.key,payload:{taskId:task.id,decisionAt:decision.decidedAt,reason:'Birthday plan changed during activation; obsolete authority withdrawn',task}});
+   const readback=(await listOperationalEvents({requirementId:task.requirementId,entityType:'TASK_SNAPSHOT',entityId,limit:1}))[0];
    if(readback?.id!==id||readback.propertyId!==PROPERTY_ID||readback.sourceRef!==record.key||readback.payload.decisionAt!==decision.decidedAt||requirementJson(readback.payload.task)!==snapshot)throw Error('Birthday work history could not be confirmed; work was preserved.');
   }
   const withdrawn=new Set(obsolete.map(task=>task.id)),saved=await saveSharedDocument('house',{...state,tasks:state.tasks.filter(task=>!withdrawn.has(task.id)||identities.get(task.id)!==task.requirementId)},doc.revision,actor);
