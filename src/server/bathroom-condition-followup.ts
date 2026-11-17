@@ -96,5 +96,6 @@ export async function readBathroomConditions(profile:AccessProfile,actorId:strin
    repairs:repairsVisible?tickets.map(t=>{const linkedRequirement=related.find(r=>r?.propertyId===propertyId&&r.source==='MAINTENANCE'&&r.sourceRef===t.id);return{id:t.id,title:t.title,status:t.status,owner:t.owner,assignedTo:t.assignedPersonName||tools.people!.find(p=>p.id===t.assignedPersonId)?.name||null,outcome:t.requiredOutcome||null,due:t.assignmentDue||t.due||null,blocking:t.defectImpact==='BLOCKING',requirementId:linkedRequirement?.id||null,blocker:linkedRequirement?controls[linkedRequirement.id]?.block?.blocker||null:null}}):[],
    photos,requests:{state:requests.state,items:requests.items.filter(r=>linked.has(r.id)||references.has(requests.references.get(r.id)||''))},historyLimited:events.length===250,canAttachPhoto:canReportBathroom(profile),canLinkRequest:requests.state==='AVAILABLE'&&canReportBathroom(profile),canVerify:hasPermission(profile,'CLEANING_SUBMIT')&&activeRequirement(requirement)&&!['BLOCKED','WAITING_DEPENDENCY'].includes(requirement.status)&&!blockers.length,canOpenRequirement:hasPermission(profile,'OPERATIONS_VIEW'),canOpenMoney:hasPermission(profile,'MONEY_CONTROL')});
  }
- return{ok:true as const,requirements,followups,canReport:canReportBathroom(profile)};
+ const readerKey=createHash('sha256').update(JSON.stringify([actorId,propertyId,profile.mode,[...profile.permissions].sort(),[...profile.properties].sort()])).digest('hex');
+ return{ok:true as const,readerKey,requirements,followups,canReport:canReportBathroom(profile)};
 }

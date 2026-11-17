@@ -16,7 +16,7 @@ export type BathroomFollowup={
  historyLimited:boolean;
  canAttachPhoto:boolean;canLinkRequest:boolean;canVerify:boolean;canOpenRequirement:boolean;canOpenMoney:boolean;
 };
-export type BathroomConditionsResponse={ok:true;requirements:Requirement[];followups:BathroomFollowup[];canReport:boolean};
+export type BathroomConditionsResponse={ok:true;readerKey:string;requirements:Requirement[];followups:BathroomFollowup[];canReport:boolean};
 
 export function isBathroomReport(requirement:Requirement){
  return requirement.source==='STANDARD'&&requirement.policy.standardId==='std-bathroom'&&requirement.sourceRef.startsWith('bathroom-condition:');

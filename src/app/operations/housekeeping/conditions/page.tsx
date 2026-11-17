@@ -21,8 +21,9 @@ const stayoverDefects:Array<[StayoverDefectClass,string]>=[
 const blockingStayoverDefects=new Set<StayoverDefectClass>(["SAFETY","SECURITY","SANITATION","ELECTRICAL","SIGNIFICANT_LEAK","ESSENTIAL_FUNCTION","OTHER_BLOCKING"]);
 const label=(value:string)=>value.replaceAll("_"," ");
 async function readBathroom(reportId:string|null){
- const response=await fetch(`/api/housekeeping/condition${reportId?`?report=${encodeURIComponent(reportId)}`:''}`,{cache:'no-store'}),body=await response.json();
- if(!response.ok)throw new Error(body.error||'Bathroom condition unavailable.');return body as ConditionResponse;
+ const response=await fetch(`/api/housekeeping/condition${reportId?`?report=${encodeURIComponent(reportId)}`:''}`,{cache:'no-store'}),body=await response.json().catch(()=>null);
+ if(!response.ok)throw Object.assign(new Error(body?.error||'Bathroom condition unavailable.'),{denied:response.status===401||response.status===403});
+ if(!body?.ok||typeof body.readerKey!=='string')throw new Error('Bathroom condition evidence is unavailable.');return body as ConditionResponse;
 }
 
 export default function HousekeepingConditionsPage(){
@@ -40,7 +41,9 @@ export default function HousekeepingConditionsPage(){
  const [bathroomClass,setBathroomClass]=useState<BathroomFailureClass>("CLEANLINESS");
  const [bathroomDetail,setBathroomDetail]=useState("");
  const selectedReport=useRef<string|null>(typeof window==='undefined'?null:new URLSearchParams(window.location.search).get('report'));
- const reportDraft=useRef<{key:string;id:string}|null>(null),loadSequence=useRef(0),bathroomSequence=useRef(0);
+ const reportDraft=useRef<{key:string;id:string}|null>(null),loadSequence=useRef(0),bathroomSequence=useRef(0),lastReader=useRef('');
+ const clearBathroomDrafts=useCallback(()=>{setNotes({});setBathroomDetail('');setBathroomLocation('1F bathroom');setBathroomRoomId('');setBathroomClass('CLEANLINESS');reportDraft.current=null},[]);
+ const acceptBathroom=useCallback((saved:ConditionResponse)=>{if(lastReader.current&&lastReader.current!==saved.readerKey)clearBathroomDrafts();lastReader.current=saved.readerKey;setBathroom(saved);setBathroomError('')},[clearBathroomDrafts]);
 
  const load=useCallback(async()=>{
   const sequence=++loadSequence.current,conditionSequence=++bathroomSequence.current;
@@ -54,8 +57,8 @@ export default function HousekeepingConditionsPage(){
    setStayover({ok:false,requirements:[],stayovers:[],date:"",source:{status:"UNAVAILABLE"},error:body?.error||stayoverResult.reason?.message||"Stayover source unavailable."});
    setError(`Stayover: ${body?.error||stayoverResult.reason?.message||"source unavailable"}`);
   }
-  if(conditionSequence===bathroomSequence.current){if(conditionResult.status==="fulfilled"){setBathroom(conditionResult.value);setBathroomError('')}else{setBathroom(null);setBathroomError(conditionResult.reason?.message||'Bathroom condition unavailable.');}}
- },[]);
+  if(conditionSequence===bathroomSequence.current){if(conditionResult.status==="fulfilled")acceptBathroom(conditionResult.value);else{if(conditionResult.reason?.denied){setBathroom(null);clearBathroomDrafts()}setBathroomError(conditionResult.reason?.message||'Bathroom condition unavailable.');}}
+ },[acceptBathroom,clearBathroomDrafts]);
 
  useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),60_000);return()=>window.clearInterval(timer)},[load]);
  const activeStayover=stayover?.requirements||[];
@@ -65,7 +68,7 @@ export default function HousekeepingConditionsPage(){
  const setNote=(id:string,value:string)=>setNotes(current=>({...current,[id]:value}));
  const resetMessages=()=>{setError("");setNotice("")};
  const rememberReport=(id:string)=>{selectedReport.current=id;const location=new URL(window.location.href);location.searchParams.set('report',id);window.history.replaceState(null,'',location)};
- const reloadBathroom=async(id?:string)=>{if(id)rememberReport(id);const sequence=++bathroomSequence.current;try{const saved=await readBathroom(selectedReport.current);if(sequence===bathroomSequence.current){setBathroom(saved);setBathroomError('')}}catch(e){if(sequence===bathroomSequence.current){setBathroom(null);setBathroomError(e instanceof Error?e.message:'Bathroom condition unavailable.');}}};
+ const reloadBathroom=async(id?:string)=>{if(id)rememberReport(id);const sequence=++bathroomSequence.current;try{const saved=await readBathroom(selectedReport.current);if(sequence===bathroomSequence.current)acceptBathroom(saved)}catch(e){if(sequence===bathroomSequence.current){if((e as {denied?:boolean})?.denied){setBathroom(null);clearBathroomDrafts()}setBathroomError(e instanceof Error?e.message:'Bathroom condition unavailable.');}}};
 
  const post=async(url:string,data:Record<string,unknown>,key:string)=>{
   resetMessages();setBusy(key);
@@ -115,11 +118,11 @@ export default function HousekeepingConditionsPage(){
   </section>
 
   <section className="card" data-testid="w35-bathroom"><div className="cardhead"><h3>Bathroom condition</h3><span>Decision 16</span></div><p className="policy">Report an observed failure. Safety, sanitation, security and essential-function failures create blocking Maintenance work; cosmetic defects may stay open without pretending the condition problem disappeared.</p>
-   {bathroomError&&<p role="alert">{bathroomError}</p>}
+   {bathroomError&&<div role="alert"><p>{bathroomError} {bathroom?'The latest read is unavailable. Retained report details are unconfirmed; actions are paused and unsaved input is kept.':'Bathroom actions are unavailable until authorized saved evidence loads.'}</p><button className="btn" onClick={()=>void reloadBathroom()}>Retry saved bathroom evidence</button></div>}
    <div className="formgrid"><div className="field"><label>Bathroom / location</label><input value={bathroomLocation} onChange={event=>setBathroomLocation(event.target.value)}/></div><div className="field"><label>House OS room ID (optional)</label><input value={bathroomRoomId} onChange={event=>setBathroomRoomId(event.target.value)} placeholder="room-24"/></div></div>
    <div className="formgrid"><div className="field"><label>Failure class</label><select value={bathroomClass} onChange={event=>setBathroomClass(event.target.value as BathroomFailureClass)}>{bathroomClasses.map(([value,text])=><option key={value} value={value}>{text}</option>)}</select></div><div className="field"><label>Observed failure</label><input value={bathroomDetail} onChange={event=>setBathroomDetail(event.target.value)} placeholder="What physically failed the Standard?"/></div></div>
-   <div className="actions"><button className="btn primary" disabled={!bathroom?.canReport||busy==="bathroom:REPORT"} onClick={()=>void reportBathroom()}>Report condition failure</button></div>
-   <div className="stack">{activeBathroom.map(requirement=>{const followup=bathroom?.followups.find(f=>f.requirementId===requirement.id);return followup?<BathroomReportCard key={requirement.id} requirement={requirement} followup={followup} note={noteFor(requirement.id)} setNote={value=>setNote(requirement.id,value)} verify={()=>void verifyBathroom(requirement)} onChanged={()=>reloadBathroom(requirement.id)} busy={busy.startsWith(requirement.id)}/>:null})}{bathroom&&!activeBathroom.length&&<p className="policy">No active bathroom condition failures. Automatic inspection frequency remains disabled until an operating cadence is approved.</p>}{!bathroom&&<p role="status">Bathroom condition evidence is loading or unavailable; no absence or acceptance is inferred.</p>}</div>
+   <div className="actions"><button className="btn primary" disabled={!bathroom?.canReport||!!bathroomError||busy==="bathroom:REPORT"} onClick={()=>void reportBathroom()}>Report condition failure</button></div>
+   <div className="stack">{activeBathroom.map(requirement=>{const followup=bathroom?.followups.find(f=>f.requirementId===requirement.id);return followup?<BathroomReportCard key={`${bathroom!.readerKey}:${requirement.id}`} requirement={requirement} followup={followup} note={noteFor(requirement.id)} setNote={value=>setNote(requirement.id,value)} verify={()=>void verifyBathroom(requirement)} onChanged={()=>reloadBathroom(requirement.id)} busy={!!bathroomError||busy.startsWith(requirement.id)}/>:null})}{bathroom&&!bathroomError&&!activeBathroom.length&&<p className="policy">No active bathroom condition failures. Automatic inspection frequency remains disabled until an operating cadence is approved.</p>}{!bathroom&&<p role="status">Bathroom condition evidence is loading or unavailable; no absence or acceptance is inferred.</p>}</div>
   </section>
  </div>;
 }
