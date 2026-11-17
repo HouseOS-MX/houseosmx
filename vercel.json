@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "fix/c-requirements-backlog-20261117": false,
+      "ui/b-drink-winners-size": false,
       "fix/overview-saved-reopen-speed": false,
       "fix/overview-signals-four-newest": false,
       "fix/a-birthday-plan-qualified-source": false,
