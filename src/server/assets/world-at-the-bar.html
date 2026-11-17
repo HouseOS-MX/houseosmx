@@ -45,12 +45,12 @@ header{grid-template-columns:minmax(0,1fr) auto 160px;align-items:stretch}.brand
 @media(max-width:600px){header{grid-template-columns:minmax(0,1fr)}.closing{justify-content:space-between;padding:4px 10px 8px}.closing-time strong{font-size:44px}.device{padding:2px 8px}.device b{font-size:10px}}
 @media(prefers-reduced-motion:reduce){.closing-time strong.is-urgent{animation:none}}
 .shell{grid-template-rows:auto auto auto minmax(0,1fr) auto}
-.previous-nights{height:112px;min-height:112px;overflow:auto;border-bottom:1px solid var(--text);padding:6px 10px}
-.previous-nights h2{font-size:11px;margin:0 0 5px}.night-winners{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.night-winners>li{min-width:0;border-left:1px solid var(--line);padding-left:12px}.night-winners>li:first-child{border-left:0;padding-left:0}
-.night-date{display:block;font-size:12px;line-height:1.4;color:var(--muted)}.night-result{display:block;font-size:12px;line-height:1.4;margin:2px 0}
-.night-country{display:inline-flex;align-items:center;gap:5px;margin:1px 10px 1px 0;font-size:13px;line-height:1.4;max-width:100%;overflow-wrap:anywhere}.night-country .flag{flex-shrink:0}
-@media(max-width:700px){.previous-nights{height:166px;min-height:166px;padding:5px 8px}.night-winners{grid-template-columns:1fr;gap:4px}.night-winners>li{border-left:0;padding-left:0;display:grid;grid-template-columns:90px minmax(0,1fr);gap:6px}.night-date{grid-row:1}.night-result{margin:0}.night-countries{grid-column:2}.night-country{margin-block:0}.prize{font-size:16px}}
+.previous-nights{height:auto;min-height:184px;overflow:visible;border-bottom:1px solid var(--text);padding:14px 18px}
+.previous-nights h2{font-size:12px;line-height:1.5;margin:0 0 12px}.night-winners{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.night-winners>li{min-width:0;border-left:1px solid var(--line);padding-left:20px}.night-winners>li:first-child{border-left:0;padding-left:0}
+.night-date{display:block;font-size:14px;line-height:1.4;color:var(--muted)}.night-result{display:block;font-size:26px;font-weight:700;line-height:1.25;margin:6px 0 12px;overflow-wrap:anywhere}
+.night-countries{display:flex;flex-direction:column;gap:10px}.night-country{display:flex;align-items:center;gap:12px;font-size:clamp(22px,2vw,28px);font-weight:700;line-height:1.2;min-width:0;max-width:100%;overflow-wrap:anywhere}.night-country>span{min-width:0}.night-country .flag{width:64px;height:48px;flex-shrink:0}
+@media(max-width:700px){body{height:auto;min-height:100dvh;overflow:auto}.shell{height:auto;min-height:calc(100dvh - 12px);overflow:visible}.play-area{min-height:420px}.previous-nights{min-height:0;padding:12px}.night-winners{grid-template-columns:1fr;gap:12px}.night-winners>li{border-left:0;border-top:1px solid var(--line);padding:12px 0 0}.night-winners>li:first-child{border-top:0;padding-top:0}.night-result{font-size:22px;margin:4px 0 8px}.night-country{font-size:22px;gap:10px}.night-country .flag{width:48px;height:36px}.prize{font-size:16px}}
 </style>
 </head>
 <body>
