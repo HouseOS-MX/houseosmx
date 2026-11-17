@@ -1,0 +1,30 @@
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+vi.mock('react-dom',async original=>({...await original<typeof import('react-dom')>(),createPortal:(children:React.ReactNode)=>children}));
+import {CanonicalBirthdayCoverage,DobDetailDialog,type DobDetailResponse} from '@/components/BirthdayCoverageBridge';
+import type {StaffDobCoverage} from '@/domain/staff-overview';
+const coverage:StaffDobCoverage={expectedGuests:83,dobKnown:63,dobUnknown:20,dobIdentifiedMissing:11,dobUnresolved:9,reservationGuestPositions:84,duplicateGuestPositions:1,dobCoverageStatus:'AVAILABLE',coveragePct:63/83*100,populationComplete:false,populationAsOf:'2026-11-17T22:20:00Z',dobEvidenceAsOf:'2026-11-17T22:17:00Z'};
+let view:ReactTestRenderer|undefined;
+beforeEach(()=>{vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('document',{body:{}})});
+afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals()});
+it.each(['House','Staff'])('keeps the %s counter truthful without calling profile gaps missing DOBs',()=>{
+ const html=renderToStaticMarkup(<CanonicalBirthdayCoverage coverage={coverage} onOpen={()=>{}}/>);
+ expect(html).toContain('63/83 DOBs');expect(html).toContain('11 missing DOBs · 9 missing guest profiles');expect(html).not.toContain('20 DOBs not captured');
+ expect(renderToStaticMarkup(<CanonicalBirthdayCoverage coverage={{...coverage,dobCoverageStatus:'UNAVAILABLE'}}/>)).not.toContain('63/83');
+});
+it('shows separate dynamic missing-DOB and missing-profile figures, reconciliation and retained feedback',async()=>{
+ const detail={ok:true,propertyId:'8335835769864192',date:'2026-11-17',asOf:'2026-11-17T22:20:00Z',coverage:{...coverage,dobCoverage:coverage},missingGuests:Array.from({length:11},(_,i)=>({guestName:`Synthetic missing ${i}`,guestID:`syn-${i}`,reservationID:`syn-r-${i}`,dobStatus:'MISSING',checkIn:'2026-11-16',checkOut:'2026-11-20',checkInAudit:{attribution:'UNAVAILABLE'}})),identifiedMissingCount:11,unattributedMissingCount:9,tracking:{status:'NOT_CHECKED'},governedRequirement:null} as unknown as DobDetailResponse;
+ const props={detail,loading:false,error:null,onClose:vi.fn(),onRefresh:vi.fn()};
+ await act(async()=>{view=create(<DobDetailDialog {...props}/>)});
+ const text=()=>JSON.stringify(view!.toJSON());
+ expect(text()).toContain('Missing DOBs');expect(text()).toContain('Missing guest profiles');expect(text()).toContain('DOB status unknown · not missing DOBs');expect(text()).toContain('repeated guest association(s) reconciled');
+ expect(text()).not.toContain('DOBs not captured');
+ await act(async()=>view!.root.findByProps({'aria-controls':'dob-unresolved-reservations'}).props.onClick());
+ expect(view!.root.findByProps({id:'dob-unresolved-reservations'}).props.open).toBe(true);
+ await act(async()=>view!.update(<DobDetailDialog {...props} loading error="Saved read unavailable"/>));
+ expect(text()).toContain('Last confirmed details remain below');expect(text()).toContain('Synthetic missing 10');
+ await act(async()=>{view!.unmount();view=create(<DobDetailDialog {...props}/>)});
+ expect(text()).toContain('Missing guest profiles');expect(text()).toContain('Synthetic missing 10');
+});

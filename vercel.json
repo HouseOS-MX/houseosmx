@@ -196,6 +196,7 @@
       "fix/b-bathroom-report-followup": false,
       "ui/house-condition-clarity": false,
       "ui/house-condition-compact": false,
+      "fix/dob-population-profile-gaps": false,
       "fix/b-birthday-plan-save": false
     }
   },

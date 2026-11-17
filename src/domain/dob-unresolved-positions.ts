@@ -17,6 +17,15 @@ export type DobUnresolvedBreakdown = {
 const count=(n:unknown):n is number=>Number.isSafeInteger(n)&&Number(n)>=0;
 const reference=(s:unknown):s is string=>typeof s==='string'&&Boolean(s.trim())&&s!=='unknown';
 
+/** An identity gap is not a confirmed missing DOB. Old/inconsistent responses
+ * retain an explicit unknown breakdown instead of relabelling the whole gap. */
+export function dobGapSummary(coverage:{dobUnknown:number|null;dobIdentifiedMissing?:number;dobUnresolved?:number|null}){
+ const missing=coverage.dobIdentifiedMissing,profiles=coverage.dobUnresolved;
+ return count(missing)&&count(profiles)&&missing+profiles===coverage.dobUnknown
+  ?`${missing} missing DOBs · ${profiles} missing guest profiles`
+  :`${coverage.dobUnknown??'Unknown'} coverage gaps · breakdown unavailable`;
+}
+
 /** Diagnostic allocation only. Membership, DOB availability and the headline total
  * are inputs from the existing coverage calculation, never recomputed here. */
 export function buildDobUnresolvedBreakdown(input:{
@@ -47,7 +56,7 @@ export function buildDobUnresolvedBreakdown(input:{
   if(candidates>stay.guestCount){reason='CONFLICTING_RECORDS';explanation=`${candidates} saved current identity records exceed ${stay.guestCount} expected positions. The current projection cannot safely choose which records belong.`;}
   else if(unnamed){reason='UNIDENTIFIED_PROFILES';explanation=`${unnamed} saved profile${unnamed===1?' has':'s have'} no usable guest name. The reason for any other unmatched positions is unknown.`;}
   else if(!input.identityEvidenceAvailable){reason='EVIDENCE_UNAVAILABLE';explanation='Saved identity evidence is unavailable. The cause of the remaining unmatched positions is unknown.';}
-  else if(!candidates){reason='MISSING_PROFILES';explanation='No matching current guest profile is available in House OS saved evidence. The reason is unknown.';}
+  else {reason='MISSING_PROFILES';explanation='Additional current guest profiles are missing from House OS saved evidence. Their identities and DOBs remain unknown.';}
   reservations.push({reservationID:stay.reservationID,expectedGuests:stay.guestCount,matchedGuests,unresolvedGuests,reason,explanation});
  }
  reservations.sort((a,b)=>a.reservationID.localeCompare(b.reservationID));

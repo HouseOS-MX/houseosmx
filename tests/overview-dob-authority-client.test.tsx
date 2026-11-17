@@ -39,6 +39,6 @@ it('House, Staff and released Front Desk retain identical canonical coverage und
  const source={value:null,phase:'EXPIRED',coverage:frontDeskDobCoverage({date,guestDataCoverage:{dobCoverage:c}} as never,date,at),refreshFailed:false} as React.ComponentProps<typeof FrontDeskDobCoverage>['source'];
  const front=renderToStaticMarkup(<TodayContextPanel {...props} frontDeskBirthdayCoverage={<FrontDeskDobCoverage source={source} calendarDate={date}/>}/>);
  const initialRequests=requests.length;
- for(const html of [shared(),shared(),front]){expect(html).toContain('69/87 DOBs');expect(html).toContain('18 not captured');expect(html).toMatch(/incomplete/i);expect(html).not.toContain('flame');expect(html).not.toMatch(/guestName|birthDate|reservationID/)}
+ for(const html of [shared(),shared(),front]){expect(html).toContain('69/87 DOBs');expect(html).toContain('12 missing DOBs · 6 missing guest profiles');expect(html).toMatch(/incomplete/i);expect(html).not.toContain('flame');expect(html).not.toMatch(/guestName|birthDate|reservationID/)}
  expect(shared().match(/data-houseos-dob-cake=/g)).toHaveLength(1);expect(front.match(/data-frontdesk-dob-cake=/g)).toHaveLength(1);expect(requests).toHaveLength(initialRequests);
 });

@@ -26,6 +26,7 @@ export function reconcileCurrentDobProfiles(guests:GuestSignal[]):GuestSignal[]{
 
 export type DobPopulation={date:string;asOf:string;expectedGuests:number;authoritative:boolean;stays:Array<{reservationID:string;guestCount:number;guestCountEstimated?:boolean}>};
 export type CurrentDobCoverage={
+ reservationGuestPositions?:number;duplicateGuestPositions?:number;
  expectedGuests:number;populationAvailable:boolean;populationComplete:boolean;profileRecords:number;profileMissing:number;
  dobKnown:number;dobUnknown:number|null;dobIdentifiedMissing:number;dobUnresolved:number|null;
  dobCoverageStatus:'AVAILABLE'|'PARTIAL'|'UNAVAILABLE';coveragePct:number|null;birthdayAlertsComplete:boolean|null;
