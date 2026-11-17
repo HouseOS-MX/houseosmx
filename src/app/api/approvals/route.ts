@@ -8,6 +8,7 @@ import {appendAuditLedger} from "@/server/audit-ledger";
 import {approvalPolicy,canActAtApprovalStep,canRequestApproval} from "@/server/approval-policy";
 import {createApprovalRecord,getApproval,listApprovals,updateApprovalRecord} from "@/server/approval-store";
 import {sessionUser} from "@/server/house-store";
+import {activateGuestMomentApproval} from '@/server/guest-moment-service';
 
 export const runtime="nodejs";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
@@ -69,7 +70,9 @@ async function patchHandler(request:Request){
   const now=new Date().toISOString(),actor={id:auth.user.id,name:auth.user.displayName};
   const updated=await updateApprovalRecord(id,auth.user.displayName,row=>action==="APPROVE"?approveApproval(row,actor,now,note||undefined):action==="DECLINE"?declineApproval(row,actor,now,note||undefined):escalateApproval(row,actor,now,note||undefined,nextDueAt||null));
   if(!updated)return Response.json({ok:false,error:"Approval not found."},{status:404});
-  await appendAuditLedger({actor:auth.user.displayName,action:`APPROVAL_${action}`,scope:"approvals-v1",target:id,changedKeys:["status","authorityIndex"],source:"HOUSE_OS",beforeRevision:null,afterRevision:updated.revision,note:note||undefined});
+  const birthdayApproval=action==='APPROVE'&&updated.approval.subjectType==='GUEST_MOMENT'&&updated.approval.status==='APPROVED';
+  if(updated.changed||!birthdayApproval)await appendAuditLedger({actor:auth.user.displayName,action:`APPROVAL_${action}`,scope:"approvals-v1",target:id,changedKeys:["status","authorityIndex"],source:"HOUSE_OS",beforeRevision:null,afterRevision:updated.revision,note:note||undefined});
+  if(birthdayApproval){try{await activateGuestMomentApproval(id,auth.user.displayName);}catch(error){return Response.json({ok:false,approval:updated.approval,error:`Approval is recorded, but birthday work was not confirmed. ${error instanceof Error?error.message:'Retry this same approval.'}`},{status:409,headers:{'cache-control':'no-store'}});}}
   return Response.json({ok:true,approval:updated.approval},{headers:{"cache-control":"no-store"}});
 }
 
