@@ -98,4 +98,14 @@ describe('one current population across operating consumers',()=>{
   f.unavailable=true;const population=await getCurrentRequirementPopulation(),overview=await getOverviewRequirementTruth();
   expect(population.current).toHaveLength(2);expect(population.historical).toEqual([]);expect(overview.summary.population).toBe('INCOMPLETE');const deeper=await getDeeperHouseReadModel(),atlas=await executeAtlasTool('get_active_requirements',{},'authorized-actor') as any;expect(deeper.currentRelevance).toEqual({status:'INCOMPLETE',uncertain:2});expect(atlas.currentRelevance).toEqual({status:'INCOMPLETE',uncertain:2});
  });
+ it('retained complete confirmation keeps untouched past-day stayover history consistent across real read paths without claiming a live source',async()=>{
+  f.today.sync.freshness='STALE';f.queue.sourceFreshness='STALE';const before=JSON.stringify(f.rows);
+  const population=await getCurrentRequirementPopulation(),overview=await getOverviewRequirementTruth(),deeper=await getDeeperHouseReadModel();
+  expect(population.sourceEstablished).toBe(false);expect(population.current.map(r=>r.id)).toEqual(['current']);expect(population.history.map(r=>r.id)).toEqual(['old']);
+  expect(overview.summary).toMatchObject({population:'INCOMPLETE',active:1});expect(deeper.requirements.map(r=>r.requirementId)).toEqual(['current']);
+  expect((await activeW35Requirements()).map(r=>r.id)).toEqual(['current']);
+  const atlas=await executeAtlasTool('get_active_requirements',{},'authorized-actor') as any,history=await executeAtlasTool('get_requirement',{id:'old'},'authorized-actor') as any;
+  expect(atlas.items.map((r:any)=>r.requirementId)).toEqual(['current']);expect(atlas.currentRelevance).toEqual({status:'INCOMPLETE',uncertain:1});
+  expect(history.requirement.status).toBe('OPEN');expect(history.currentRelevance.disposition).toBe('HISTORICAL');expect(JSON.stringify(f.rows)).toBe(before);
+ });
 });
