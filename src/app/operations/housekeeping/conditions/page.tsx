@@ -1,11 +1,13 @@
 "use client";
 
-import {useCallback,useEffect,useMemo,useState} from "react";
+import {useCallback,useEffect,useMemo,useRef,useState} from "react";
+import {BathroomReportCard} from '@/components/BathroomReportCard';
+import type {BathroomConditionsResponse} from '@/domain/bathroom-followup';
 
 type Requirement={id:string;sourceRef:string;subjectId:string;roomId?:string;observation:string;requiredOutcome:string;priority:string;status:string;ownerFunction:string;evidenceIds?:string[];relatedRequirementIds?:string[];policy:{standardId?:string;standardVersion?:number;standardTitle?:string;independentVerification?:boolean}};
 type Stayover={sourceRef:string;reservationID:string;guestName:string;operatingDate:string;roomID:string;roomName:string;daysElapsed:number|null;housekeepingObserved:boolean;roomOccupied:boolean|null;housekeepingCondition:string;roomBlocked:boolean|null;doNotDisturb:boolean|null;refusedService:boolean|null;houseRoomId:string|null;mappingConfidence:string};
 type StayoverResponse={ok:boolean;requirements:Requirement[];stayovers:Stayover[];date:string;source:{status:"LIVE"|"STALE"|"UNAVAILABLE";syncedAt?:string;ageMs?:number;staleReason?:string|null};error?:string};
-type ConditionResponse={ok:boolean;requirements:Requirement[];error?:string};
+type ConditionResponse=BathroomConditionsResponse;
 type StayoverDisposition="SERVICE_DECLINED"|"DND"|"LIMITED_BY_GUEST_BELONGINGS";
 type BathroomFailureClass="CLEANLINESS"|"SUPPLIES"|"FLOOR_CONDITION"|"ODOR"|"SANITATION_HAZARD"|"DRAINAGE"|"WATER_SUPPLY"|"ACTIVE_LEAK"|"FIXTURE_FUNCTION"|"ELECTRICAL_SAFETY"|"LOCK_SECURITY"|"LIGHTING"|"VENTILATION"|"COSMETIC";
 type StayoverDefectClass="SAFETY"|"SECURITY"|"SANITATION"|"ELECTRICAL"|"SIGNIFICANT_LEAK"|"ESSENTIAL_FUNCTION"|"OTHER_BLOCKING"|"COSMETIC"|"OTHER_NON_BLOCKING";
@@ -18,10 +20,15 @@ const stayoverDefects:Array<[StayoverDefectClass,string]>=[
 ];
 const blockingStayoverDefects=new Set<StayoverDefectClass>(["SAFETY","SECURITY","SANITATION","ELECTRICAL","SIGNIFICANT_LEAK","ESSENTIAL_FUNCTION","OTHER_BLOCKING"]);
 const label=(value:string)=>value.replaceAll("_"," ");
+async function readBathroom(reportId:string|null){
+ const response=await fetch(`/api/housekeeping/condition${reportId?`?report=${encodeURIComponent(reportId)}`:''}`,{cache:'no-store'}),body=await response.json();
+ if(!response.ok)throw new Error(body.error||'Bathroom condition unavailable.');return body as ConditionResponse;
+}
 
 export default function HousekeepingConditionsPage(){
  const [stayover,setStayover]=useState<StayoverResponse|null>(null);
  const [bathroom,setBathroom]=useState<ConditionResponse|null>(null);
+ const [bathroomError,setBathroomError]=useState('');
  const [error,setError]=useState("");
  const [notice,setNotice]=useState("");
  const [busy,setBusy]=useState("");
@@ -32,18 +39,22 @@ export default function HousekeepingConditionsPage(){
  const [bathroomRoomId,setBathroomRoomId]=useState("");
  const [bathroomClass,setBathroomClass]=useState<BathroomFailureClass>("CLEANLINESS");
  const [bathroomDetail,setBathroomDetail]=useState("");
+ const selectedReport=useRef<string|null>(typeof window==='undefined'?null:new URLSearchParams(window.location.search).get('report'));
+ const reportDraft=useRef<{key:string;id:string}|null>(null),loadSequence=useRef(0),bathroomSequence=useRef(0);
 
  const load=useCallback(async()=>{
+  const sequence=++loadSequence.current,conditionSequence=++bathroomSequence.current;
   const [stayoverResult,conditionResult]=await Promise.allSettled([
    fetch("/api/housekeeping/stayover",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok)throw Object.assign(new Error(body.error||"Stayover source unavailable."),{body});return body as StayoverResponse;}),
-   fetch("/api/housekeeping/condition",{cache:"no-store"}).then(async response=>{const body=await response.json();if(!response.ok)throw new Error(body.error||"Bathroom condition unavailable.");return body as ConditionResponse;}),
+   readBathroom(selectedReport.current),
   ]);
+  if(sequence!==loadSequence.current)return;
   if(stayoverResult.status==="fulfilled"){setStayover(stayoverResult.value);setError(current=>current.startsWith("Stayover:")?"":current)}else{
    const body=(stayoverResult.reason as {body?:Partial<StayoverResponse>})?.body;
    setStayover({ok:false,requirements:[],stayovers:[],date:"",source:{status:"UNAVAILABLE"},error:body?.error||stayoverResult.reason?.message||"Stayover source unavailable."});
    setError(`Stayover: ${body?.error||stayoverResult.reason?.message||"source unavailable"}`);
   }
-  if(conditionResult.status==="fulfilled"){setBathroom(conditionResult.value)}else setError(current=>[current,`Bathroom: ${conditionResult.reason?.message||"condition unavailable"}`].filter(Boolean).join(" · "));
+  if(conditionSequence===bathroomSequence.current){if(conditionResult.status==="fulfilled"){setBathroom(conditionResult.value);setBathroomError('')}else{setBathroom(null);setBathroomError(conditionResult.reason?.message||'Bathroom condition unavailable.');}}
  },[]);
 
  useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),60_000);return()=>window.clearInterval(timer)},[load]);
@@ -53,10 +64,12 @@ export default function HousekeepingConditionsPage(){
  const noteFor=(id:string)=>notes[id]||"";
  const setNote=(id:string,value:string)=>setNotes(current=>({...current,[id]:value}));
  const resetMessages=()=>{setError("");setNotice("")};
+ const rememberReport=(id:string)=>{selectedReport.current=id;const location=new URL(window.location.href);location.searchParams.set('report',id);window.history.replaceState(null,'',location)};
+ const reloadBathroom=async(id?:string)=>{if(id)rememberReport(id);const sequence=++bathroomSequence.current;try{const saved=await readBathroom(selectedReport.current);if(sequence===bathroomSequence.current){setBathroom(saved);setBathroomError('')}}catch(e){if(sequence===bathroomSequence.current){setBathroom(null);setBathroomError(e instanceof Error?e.message:'Bathroom condition unavailable.');}}};
 
  const post=async(url:string,data:Record<string,unknown>,key:string)=>{
   resetMessages();setBusy(key);
-  try{const response=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)});const body=await response.json();if(!response.ok||!body.ok)throw new Error(body.error||"Housekeeping condition action failed.");setNotice("Saved to the canonical Requirement history.");await load();return body;}catch(err){setError(err instanceof Error?err.message:"Housekeeping condition action failed.");return null}finally{setBusy("")}
+  try{const response=await fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)});const body=await response.json();if(!response.ok||!body.ok)throw new Error(body.error||"Housekeeping condition action failed.");const savedId=body.condition?.id||(body.requirement?.policy?.standardId==='std-bathroom'?body.requirement.id:null);setNotice("Saved to the canonical Requirement history.");if(url==='/api/housekeeping/condition')await reloadBathroom(savedId||undefined);else await load();return body;}catch(err){setError(err instanceof Error?err.message:"Housekeeping condition action failed.");return null}finally{setBusy("")}
  };
 
  const disposition=(requirement:Requirement,value:StayoverDisposition)=>post("/api/housekeeping/stayover",{action:"DISPOSITION",requirementId:requirement.id,disposition:value,note:noteFor(requirement.id)},`${requirement.id}:${value}`);
@@ -69,8 +82,9 @@ export default function HousekeepingConditionsPage(){
  };
  const verifyBathroom=(requirement:Requirement)=>post("/api/housekeeping/condition",{action:"VERIFY",requirementId:requirement.id,note:noteFor(requirement.id)},`${requirement.id}:VERIFY`);
  const reportBathroom=async()=>{
-  const body=await post("/api/housekeeping/condition",{action:"REPORT_FAILURE",location:bathroomLocation,roomId:bathroomRoomId||undefined,problemClass:bathroomClass,detail:bathroomDetail},"bathroom:REPORT");
-  if(body)setBathroomDetail("");
+  const key=JSON.stringify([bathroomLocation,bathroomRoomId,bathroomClass,bathroomDetail]);if(reportDraft.current?.key!==key)reportDraft.current={key,id:crypto.randomUUID()};
+  const body=await post("/api/housekeeping/condition",{action:"REPORT_FAILURE",observationId:reportDraft.current!.id,location:bathroomLocation,roomId:bathroomRoomId||undefined,problemClass:bathroomClass,detail:bathroomDetail},"bathroom:REPORT");
+  if(body){setBathroomDetail("");reportDraft.current=null;}
  };
 
  return <div className="page">
@@ -101,10 +115,11 @@ export default function HousekeepingConditionsPage(){
   </section>
 
   <section className="card" data-testid="w35-bathroom"><div className="cardhead"><h3>Bathroom condition</h3><span>Decision 16</span></div><p className="policy">Report an observed failure. Safety, sanitation, security and essential-function failures create blocking Maintenance work; cosmetic defects may stay open without pretending the condition problem disappeared.</p>
+   {bathroomError&&<p role="alert">{bathroomError}</p>}
    <div className="formgrid"><div className="field"><label>Bathroom / location</label><input value={bathroomLocation} onChange={event=>setBathroomLocation(event.target.value)}/></div><div className="field"><label>House OS room ID (optional)</label><input value={bathroomRoomId} onChange={event=>setBathroomRoomId(event.target.value)} placeholder="room-24"/></div></div>
    <div className="formgrid"><div className="field"><label>Failure class</label><select value={bathroomClass} onChange={event=>setBathroomClass(event.target.value as BathroomFailureClass)}>{bathroomClasses.map(([value,text])=><option key={value} value={value}>{text}</option>)}</select></div><div className="field"><label>Observed failure</label><input value={bathroomDetail} onChange={event=>setBathroomDetail(event.target.value)} placeholder="What physically failed the Standard?"/></div></div>
-   <div className="actions"><button className="btn primary" disabled={busy==="bathroom:REPORT"} onClick={()=>void reportBathroom()}>Report condition failure</button></div>
-   <div className="stack">{activeBathroom.map(requirement=><article className="card" key={requirement.id} data-testid="w35-bathroom-requirement"><div className="cardhead"><div><b>{requirement.roomId||requirement.subjectId}</b><p className="policy">{requirement.requiredOutcome}</p></div><span className="status">{label(requirement.status)}</span></div><p className="policy">{requirement.observation}</p><div className="field"><label>Physical re-check note</label><textarea value={noteFor(requirement.id)} onChange={event=>setNote(requirement.id,event.target.value)} placeholder="Specific inspection / functional-test result"/></div><div className="actions"><button className="btn primary" disabled={busy.startsWith(requirement.id)} onClick={()=>void verifyBathroom(requirement)}>Verify bathroom acceptable</button>{Boolean(requirement.relatedRequirementIds?.length)&&<span className="status">{requirement.relatedRequirementIds!.length} linked Requirement(s)</span>}</div></article>)}{!activeBathroom.length&&<p className="policy">No active bathroom condition failures. Automatic inspection frequency remains disabled until an operating cadence is approved.</p>}</div>
+   <div className="actions"><button className="btn primary" disabled={!bathroom?.canReport||busy==="bathroom:REPORT"} onClick={()=>void reportBathroom()}>Report condition failure</button></div>
+   <div className="stack">{activeBathroom.map(requirement=>{const followup=bathroom?.followups.find(f=>f.requirementId===requirement.id);return followup?<BathroomReportCard key={requirement.id} requirement={requirement} followup={followup} note={noteFor(requirement.id)} setNote={value=>setNote(requirement.id,value)} verify={()=>void verifyBathroom(requirement)} onChanged={()=>reloadBathroom(requirement.id)} busy={busy.startsWith(requirement.id)}/>:null})}{bathroom&&!activeBathroom.length&&<p className="policy">No active bathroom condition failures. Automatic inspection frequency remains disabled until an operating cadence is approved.</p>}{!bathroom&&<p role="status">Bathroom condition evidence is loading or unavailable; no absence or acceptance is inferred.</p>}</div>
   </section>
  </div>;
 }
