@@ -28,7 +28,7 @@ import {getCanonicalCloudbedsToday,reconcileGuestCountriesRepresented} from './c
 import {staffOverviewAccess,staffContextSourceState,STAFF_OVERVIEW_PROPERTY,type OperatingPicture,type StaffOverview,type StaffSection,type StaffContext,type StaffContextEvidence} from '@/domain/staff-overview';
 import type {ToolsState,ScheduleAssignment} from '@/domain/tools';
 import type {RuntimeState} from '@/domain/types';
-import type {GuestCountriesRepresented} from './cloudbeds-guest-intelligence';
+import type {CloudbedsGuestIntelligence,GuestCountriesRepresented} from './cloudbeds-guest-intelligence';
 import {readCloudbedsDobSnapshot,DOB_REFRESH_MS} from './cloudbeds-dob-snapshot';
 import {measureHouseControl} from '@/domain/house-control';
 import {exceptionAffectsHouseState} from '@/domain/exception-lifecycle';
@@ -94,7 +94,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  // into this operational response when those groups already own their display.
  // Standalone House JSON and Staff retain their existing occupancy sources.
  const embeddedCategory=categoryAllowed&&!(houseSurface&&options.externalCategoryOccupancy);
- const domains=[...(access.countries?['guest-nationalities-current-v6']:[]),...(houseSurface&&embeddedCategory?[`accommodation-report-v2-${categoryDate}-${categoryDate}`,`accommodation-report-v2-${categoryYesterday}-${categoryYesterday}`]:[])];
+ const domains=[...(access.countries?['guest-nationalities-current-v6']:[]),...(access.birthdays?['guests-current-v5']:[]),...(houseSurface&&embeddedCategory?[`accommodation-report-v2-${categoryDate}-${categoryDate}`,`accommodation-report-v2-${categoryYesterday}-${categoryYesterday}`]:[])];
  // Independent saved sources start together. Dated reads wait only for their actual date dependency.
  // Both surfaces consume only these operational fields. The saved projection
  // checks the exact operating day without loading historical/financial payloads
@@ -112,7 +112,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  // Start once here; classification and its fresh consistency proof still wait
  // for exact House/PMS/work context. Hold failures without inventing empty controls.
  const controlsRead=access.priorities?Promise.allSettled([measureActionPhase('overview_requirements_lifecycle',()=>listRequirementLifecycleControls())]):null;
- const canonicalRead=domains.length?settled(()=>measureActionPhase('overview_canonical',()=>readCanonicalDataMany<Nationalities|AccommodationPerformance>(domains,STAFF_OVERVIEW_PROPERTY))):Promise.resolve(new Map());
+ const canonicalRead=domains.length?settled(()=>measureActionPhase('overview_canonical',()=>readCanonicalDataMany<Nationalities|CloudbedsGuestIntelligence|AccommodationPerformance>(domains,STAFF_OVERVIEW_PROPERTY))):Promise.resolve(new Map());
  const retainedRead=options.canonicalToday!==undefined?Promise.resolve(options.canonicalToday):access.pms?settled(()=>measureActionPhase('overview_pms',()=>getCanonicalCloudbedsToday())):Promise.resolve(null);
  const occupancyRead=!houseSurface&&categoryAllowed?Promise.all([categoryDate,categoryYesterday].map(date=>settled(()=>measureActionPhase('overview_occupancy',()=>readStaffCategoryOccupancy(date))))):Promise.resolve(null);
  const previousRead=access.picture?houseRead.then(doc=>{const day=(doc?.state as Partial<RuntimeState>|undefined)?.operatingDate;const date=day&&currentDate(day)?day:mexicoOperatingDate();return settled(()=>measureActionPhase('overview_previous',()=>readDailyBriefSnapshot(new Date(Date.parse(date+'T12:00:00Z')-86400000).toISOString().slice(0,10))))}):Promise.resolve(null);
@@ -207,7 +207,11 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const birthdayConfirmed=access.birthdays&&(birthdayAssessment.counts.today!==null||birthdayAssessment.counts.upcoming!==null);
  const birthdayUnavailable=!dob?'Birthday source unavailable.':dob.date!==birthdayDate?'Birthday calendar date is not established.':!Number.isFinite(birthdayAge)||birthdayAge<0?'Birthday confirmation time is missing or invalid.':birthdayAge>DOB_REFRESH_MS?'Birthday confirmation expired; current count unavailable.':!birthdayRows||!birthdaySlice?.quality?'Birthday source evidence is incomplete.':'Partial birthday source cannot establish a zero count.';
  const birthdayEvidence:StaffContextEvidence={state:!access.birthdays?'RESTRICTED':birthdayAssessment.phase==='EXPIRED'?birthdayAssessment.lastConfirmed?'LAST_CONFIRMED':'UNAVAILABLE':birthdayAssessment.phase,asOf:access.birthdays?birthdayAssessment.asOf:null,detail:!access.birthdays?'Birthday information is restricted.':birthdayAssessment.message+` Birthday calendar date: ${birthdayDate}.`};
- const coverageProjection=access.birthdays&&guestToday&&dob?.date===birthdayDate?projectCurrentDobCoverage(guestToday,dob).coverage:null;
+ // Reuse the existing saved-source batch, not Guest Intelligence enrichment or
+ // a provider refresh. Both DOB readers need the same dated profile links and
+ // original confirmation clock to reconcile duplicate reservation positions.
+ const savedProfiles=canonical?.get('guests-current-v5') as CanonicalResult<CloudbedsGuestIntelligence>|undefined;
+ const coverageProjection=access.birthdays&&guestToday&&dob?.date===birthdayDate?projectCurrentDobCoverage(guestToday,dob,savedProfiles?.data.date===birthdayDate?savedProfiles.data.guests:[],savedProfiles?.sync.syncedAt??null).coverage:null;
  const dobCoverage=coverageProjection?{expectedGuests:coverageProjection.expectedGuests,dobKnown:coverageProjection.dobKnown,dobUnknown:coverageProjection.dobUnknown,dobIdentifiedMissing:coverageProjection.dobIdentifiedMissing,dobUnresolved:coverageProjection.dobUnresolved,reservationGuestPositions:coverageProjection.reservationGuestPositions,duplicateGuestPositions:coverageProjection.duplicateGuestPositions,dobCoverageStatus:coverageProjection.dobCoverageStatus,coveragePct:coverageProjection.coveragePct,populationComplete:coverageProjection.populationComplete,populationAsOf:coverageProjection.populationAsOf,dobEvidenceAsOf:coverageProjection.dobEvidenceAsOf}:undefined;
  const birthdayActive=Boolean(access.birthdays&&(birthdayConfirmed||(birthdayAssessment.phase==='LAST_CONFIRMED'&&(birthdayAssessment.lastConfirmed?.today??0)>0))&&dob?.date===birthdayCalendarDate(new Date().toISOString())&&birthdayRows?.some(g=>g.birthdayToday===true&&g.birthdayInDays===0&&g.birthdayDate===dob.date&&/^\d{4}-\d{2}-\d{2}$/.test(g.birthDate??'')));
  const birthdayNames=access.birthdays&&birthdayConfirmed?birthdayRows?.filter(g=>g.birthdayInDays===0).map(g=>g.guestName):undefined;
