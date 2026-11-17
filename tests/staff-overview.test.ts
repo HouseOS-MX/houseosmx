@@ -341,7 +341,7 @@ describe('current PMS availability is independent of the House operating-date jo
   expect(v.condition.data?.controls?.pmsStatus).toBe('LIVE');expect(v.condition.asOf).toBe(confirmed);expect(v.condition.asOf).not.toBe(v.asOf);
   expect(v.condition.state).toBe('CURRENT');expect(v.condition.data?.condition).toBe('INCOMPLETE');expect(v.condition.data?.controls?.blockedBeds).toBe(1);
   expect(v.condition.source).toContain('PMS service date '+calendar);expect(v.condition.source).toContain('House operating date '+op);
-  const html=card(v);expect(html).toContain(controlStyles.ringCritical);expect(html).toContain('control state CRITICAL');expect(html).toContain('House condition incomplete');
+  const html=card(v);expect(html).toContain(controlStyles.ringCritical);expect(html).toContain('control state CRITICAL');expect(html).toContain('House health unconfirmed');
   if(surface==='front-desk')expect(getCanonicalCloudbedsToday).not.toHaveBeenCalled();else{expect(getCanonicalCloudbedsToday).toHaveBeenCalledTimes(1);expect(getCanonicalCloudbedsToday).toHaveBeenCalledWith()}
   expect(fetch).not.toHaveBeenCalled();
  });

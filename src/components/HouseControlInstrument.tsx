@@ -5,6 +5,7 @@ import {measureHouseControl,type HouseControlInput} from "@/domain/house-control
 import {controlWaveGeometry} from "./house-control-wave";
 import type {StaffSourceState} from "@/domain/staff-overview";
 import styles from "./HouseControlInstrument.module.css";
+import {presentHouseControls} from './house-condition-presentation';
 
 type Props=HouseControlInput&{
   tone:"CLEAR"|"WATCH"|"CRITICAL"|"INCOMPLETE";
@@ -42,7 +43,7 @@ export function HouseControlInstrument(props:Props){
       <circle className={styles.ringTrack} cx={geometry.cx} cy={geometry.cy} r={geometry.radius}/>
       <circle className={styles.ring} cx={geometry.cx} cy={geometry.cy} r={geometry.radius} pathLength="100" strokeDasharray={`${measurement.score??0} 100`} transform={`rotate(-90 ${geometry.cx} ${geometry.cy})`}/>
       <text className={styles.score} x={geometry.cx} y={geometry.cy+3}>{scoreText}{measurement.score===null?'':'%'}</text>
-      <text className={styles.scoreUnit} x={geometry.cx} y={geometry.cy+25}>CONTROL SUBSET</text>
+      <text className={styles.scoreUnit} x={geometry.cx} y={geometry.cy+25}>OPERATIONAL CONTROLS</text>
       <path ref={trace} className={styles.trace} d={geometry.path} data-control-wave/>
     </svg>
     <div className={styles.readout}><span>{measurement.score===null?"Controls unavailable":`${measurement.satisfied}/${measurement.total} controls clear`} · {(props.sourceState??"INCOMPLETE").replaceAll("_"," ")}</span><button className={styles.pause} type="button" aria-pressed={paused} disabled={reduced} onClick={()=>setPaused(value=>!value)}>{reduced?'Reduced motion':paused?'Play wave':'Pause wave'}</button></div>
@@ -51,10 +52,14 @@ export function HouseControlInstrument(props:Props){
 
 /** The same permitted control facts, disclosed without another source read. */
 export function HouseControlDetails(props:Props){
- const measurement=measureHouseControl(props);
+ const measurement=presentHouseControls(props);
  return <div data-house-control-facts>
   <p>{props.signalCount} recorded operating signals · not a health score. This control subset is not the overall House condition.</p>
   <p>{measurement.satisfied}/{measurement.total} controls clear · control state {props.tone}.</p>
-  <ul>{measurement.checks.map(check=><li key={check.label}><b>{check.label}: {check.level}</b> · {check.detail}</li>)}</ul>
+  <p>Equal weights: clear = 1 point, watch = ½, failed = 0. {measurement.score===null?'Score unavailable.':`${measurement.checks.reduce((sum,check)=>sum+check.points,0)}/${measurement.total} points = ${measurement.score}%.`} Revenue is not included.</p>
+  <p>Recorded blocks, items needing attention and unconfirmed evidence can coexist. Missing evidence does not prove that staff failed. The original scoring and critical warning rules are unchanged.</p>
+  <ul>{measurement.checks.map(check=><li key={check.id}><b>{check.label}: {check.meaning}</b> · {check.detail} <small>Score: {check.points}/1 ({check.level.toLowerCase()}).</small></li>)}</ul>
+  {props.event.recorded===0&&<p>Event preflight is not recorded in this control subset and is not scored.</p>}
+  {props.turnover.total===0&&<p>No turnover items are included in this control subset.</p>}
  </div>;
 }

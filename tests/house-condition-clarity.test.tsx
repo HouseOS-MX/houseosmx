@@ -1,0 +1,45 @@
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {describe,it,expect,vi,afterEach} from 'vitest';
+import {HouseConditionCard} from '@/components/HouseConditionCard';
+import {presentHouseControls} from '@/components/house-condition-presentation';
+import {measureHouseControl,type HouseControlInput} from '@/domain/house-control';
+import {CanonicalBirthdayCoverage,DobCoverageRate} from '@/components/BirthdayCoverageBridge';
+import type {StaffDobCoverage} from '@/domain/staff-overview';
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{permissions:'ALL',properties:['8335835769864192']}})}));
+vi.mock('next/navigation',()=>({usePathname:()=>'/operations/overview'}));
+vi.mock('next/link',()=>({default:({children,prefetch,...p}:React.ComponentProps<'a'>&{prefetch?:boolean})=><a {...p}>{children}</a>}));
+const clear:HouseControlInput={pmsStatus:'LIVE',exceptions:{active:0,critical:0},maintenance:{active:0,critical:0},blockedBeds:0,event:{recorded:0,required:15,atRisk:0,blockers:0},turnover:{total:0,atRisk:0,inspectionDue:0}};
+const mixed:HouseControlInput={...clear,blockedBeds:3,unconfirmedBeds:4,maintenance:{active:1,critical:0},turnover:{total:26,atRisk:19,inspectionDue:0}};
+const card=(controls:HouseControlInput=mixed,asOf=new Date().toISOString(),state:'CURRENT'|'LAST_CONFIRMED'|'UNAVAILABLE'='CURRENT')=>renderToStaticMarkup(<HouseConditionCard condition={{state,asOf,source:'Synthetic saved evidence',data:{condition:'INCOMPLETE',dataHealth:'INCOMPLETE',reason:'Coverage incomplete',controls,tone:'INCOMPLETE'}}} showUnconfirmedInstrument/>);
+afterEach(()=>vi.useRealTimers());
+describe('House Condition meanings preserve recorded warnings and evidence uncertainty',()=>{
+ it('shows a mixed case without turning missing completion evidence into a proven staff failure',()=>{
+  const html=card();expect(html).toContain('BLOCKED');expect(html).toContain('3 recorded bed assignment blocks');expect(html).toContain('NEEDS ATTENTION');expect(html).toContain('1 urgent maintenance issue open');expect(html).toContain('UNCONFIRMED');expect(html).toContain('19/26 turnover items at risk / blocked');expect(html).toContain('does not prove work was not done');expect(html).toContain('50 percent');expect(html).toContain('2.5/5 points = 50%');expect(html).toContain('Revenue is not included');
+ });
+ it('never labels the ambiguous turnover aggregate as a known physical block',()=>{
+  const model=presentHouseControls({...clear,turnover:{total:3,atRisk:2,inspectionDue:0}});
+  expect(model.checks.find(c=>c.id==='turnover-readiness')).toMatchObject({meaning:'UNCONFIRMED',level:'FAILED',points:0});expect(model.reasons.some(r=>r.meaning==='BLOCKED')).toBe(false);expect(model.score).toBe(measureHouseControl({...clear,turnover:{total:3,atRisk:2,inspectionDue:0}}).score);
+ });
+ it.each(['exceptions','maintenance','event'] as const)('preserves the critical %s block and original score',kind=>{
+  const input={...clear,...(kind==='event'?{event:{recorded:15,required:15,atRisk:0,blockers:1}}:{[kind]:{active:1,critical:1}})};
+  const model=presentHouseControls(input);expect(model.reasons.some(r=>r.meaning==='BLOCKED')).toBe(true);expect(model.score).toBe(measureHouseControl(input).score);
+ });
+ it('separates absent PMS, incomplete event checks and bed readiness from recorded blocks',()=>{
+  const model=presentHouseControls({...clear,pmsStatus:'FAILED',unconfirmedBeds:2,event:{recorded:3,required:15,atRisk:0,blockers:0}});expect(model.reasons.every(r=>r.meaning==='UNCONFIRMED')).toBe(true);expect(model.checks.find(c=>c.id==='pms')?.label).toBe('PMS data availability');
+ });
+ it('qualifies last-confirmed reasons and preserves the original expiry',()=>{
+  vi.useFakeTimers();vi.setSystemTime('2026-11-17T21:00:00Z');const at=new Date().toISOString();expect(card(mixed,at,'LAST_CONFIRMED')).toContain('Last-confirmed evidence');vi.advanceTimersByTime(15*60_000+1);const html=card(mixed,at);expect(html).not.toContain('3 recorded bed assignment blocks');expect(html).toContain('Control score unavailable');expect(html).toContain('House controls --.');
+ });
+ it('does not expose unestablished supplied blocks as current facts',()=>{const html=card(mixed,new Date().toISOString(),'UNAVAILABLE');expect(html).not.toContain('3 recorded bed assignment blocks');expect(html).toContain('Current control evidence unavailable')});
+});
+describe('DOB rate uses the displayed count population and unrounded thresholds',()=>{
+ it.each([[60,81,'74.1%','LOW'],[89999,100000,'90.0%','LOW'],[90,100,'90.0%','ATTENTION'],[95,100,'95.0%','ATTENTION'],[95001,100000,'95.0%','GOOD'],[100,100,'100.0%','GOOD']] as const)('%s/%s displays %s in %s band',(known,expected,text,band)=>{
+  const html=renderToStaticMarkup(<DobCoverageRate known={known} expected={expected} available/>);expect(html).toContain(text);expect(html).toContain(`data-dob-coverage-band="${band}"`);
+ });
+ it.each([[0,0,true],[0,10,false],[NaN,10,true],[11,10,true],[-1,10,true]] as const)('keeps unknown/invalid %s/%s unavailable',(known,expected,available)=>{const html=renderToStaticMarkup(<DobCoverageRate {...{known,expected,available}}/>);expect(html).toContain('Rate unavailable');expect(html).toContain('UNAVAILABLE');expect(html).not.toContain('%')});
+ it.each([true,false])('keeps count, exact rate and accessible status together in concise=%s',concise=>{
+  const coverage={dobCoverageStatus:'AVAILABLE',expectedGuests:81,dobKnown:60,dobUnknown:21,coveragePct:99,populationComplete:true} as StaffDobCoverage;
+  const html=renderToStaticMarkup(<CanonicalBirthdayCoverage coverage={coverage} concise={concise}/>),text=html.replace(/<[^>]*>/g,'');expect(text).toContain('60/81 DOBs');expect(text).toContain('74.1%');expect(text).toContain('Below 90%');expect(text).not.toContain('99%');
+ });
+});

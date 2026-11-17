@@ -131,13 +131,20 @@ function findBirthdayCell(){
 }
 
 /** Existing cake/candle visual with an aggregate-only server projection. No reads. */
+export function DobCoverageRate({known,expected,available}:{known:number;expected:number;available:boolean}){
+ const valid=available&&Number.isFinite(known)&&Number.isFinite(expected)&&expected>0&&known>=0&&known<=expected;
+ const ratio=valid?known/expected:null;
+ const band=ratio===null?'UNAVAILABLE':ratio<.9?'LOW':ratio<=.95?'ATTENTION':'GOOD';
+ return <span className={styles.coverageRate} data-dob-coverage-band={band}>{ratio===null?'Rate unavailable':`${(ratio*100).toFixed(1)}% · ${band==='LOW'?'Below 90%':band==='ATTENTION'?'90–95%':'Above 95%'}`}</span>;
+}
+
 export function CanonicalBirthdayCoverage({coverage,birthdayToday=false,onOpen,concise=false}:{coverage?:StaffDobCoverage;birthdayToday?:boolean;onOpen?:()=>void;concise?:boolean}){
  const available=coverage?.dobCoverageStatus==='AVAILABLE',expected=coverage?.expectedGuests??0,known=coverage?.dobKnown??0,percent=clampPct(coverage?.coveragePct??0);
  const qualification=available&&!coverage?.populationComplete?' · incomplete profiles':'';
  const primary=available?`${known}/${expected} DOBs`:'DOB UNAVAILABLE',secondary=available?`${percent}% of in-house guests · ${coverage?.dobUnknown??0} not captured${qualification}`:'Current DOB coverage unavailable';
- const title=available?`${known} of ${expected} current in-house guests have a DOB (${percent}%). ${coverage?.dobUnknown??0} DOBs not captured${qualification}.`:'Authoritative current DOB coverage unavailable.';
+ const title=available?`${known} of ${expected} current in-house guests have a DOB (${expected>0?`${(known/expected*100).toFixed(1)}%`:'rate unavailable'}). ${coverage?.dobUnknown??0} DOBs not captured${qualification}.`:'Authoritative current DOB coverage unavailable.';
  const appearance:CSSProperties={position:'relative',width:80,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:0,textAlign:'center',color:'var(--ink, #191915)',zIndex:3,border:0,background:'transparent',padding:0,font:'inherit',borderRadius:8};
- const content=<><CakeCoverage compact percent={percent} available={available&&expected>0} birthdayToday={birthdayToday}/><strong style={{fontSize:10,lineHeight:1.08,letterSpacing:'.035em',fontWeight:650,whiteSpace:'normal'}}>{primary}</strong>{!concise&&<span style={{fontSize:8,lineHeight:1.08,letterSpacing:'.03em',opacity:.58,whiteSpace:'normal'}}>{available?`${percent}% · ${coverage?.dobUnknown??0} not captured`:secondary}</span>}</>;
+ const content=<><CakeCoverage compact percent={percent} available={available&&expected>0} birthdayToday={birthdayToday}/><strong style={{fontSize:10,lineHeight:1.08,letterSpacing:'.035em',fontWeight:650,whiteSpace:'normal'}}>{primary}</strong><DobCoverageRate known={known} expected={expected} available={available}/>{!concise&&<span style={{fontSize:8,lineHeight:1.08,letterSpacing:'.03em',opacity:.58,whiteSpace:'normal'}}>{available?`${coverage?.dobUnknown??0} not captured`:secondary}</span>}</>;
  return onOpen?<button type="button" data-houseos-dob-cake="true" title={title} aria-label="Open in-house guests missing date of birth" onClick={onOpen} style={{...appearance,cursor:'pointer'}}>{content}</button>:<div data-houseos-dob-cake="true" title={title} role="img" aria-label={title} style={appearance}>{content}</div>;
 }
 
@@ -304,6 +311,7 @@ export function BirthdayCoverageBridge(){
   {!target.closest?.('[data-overview-context-authority="CANONICAL_SERVER"]')&&<button type="button" data-houseos-dob-cake="true" title={title} aria-label="Open in-house guests missing date of birth" disabled={!detailAllowed} onClick={()=>setDetailOpen(true)} style={{position:"absolute",right:10,top:"50%",transform:"translateY(-50%)",width:108,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:0,textAlign:"center",pointerEvents:"auto",cursor:"pointer",color:"var(--ink, #191915)",zIndex:3,border:0,background:"transparent",padding:0,font:"inherit",borderRadius:8}}>
    <CakeCoverage percent={fillPercent} available={available&&expected>0} birthdayToday={birthdayToday}/>
    <strong style={{fontSize:10,lineHeight:1.08,letterSpacing:".035em",fontWeight:650,whiteSpace:"normal"}}>{primary}</strong>
+   <DobCoverageRate known={known} expected={expected} available={available}/>
    <span style={{fontSize:8,lineHeight:1.08,letterSpacing:".03em",opacity:.58,whiteSpace:"normal"}}>{secondary}</span>
   </button>}
   {plan&&<div data-houseos-birthday-plan-summary="true" style={{position:"static",marginTop:8,fontFamily:"var(--mono)",textTransform:"uppercase",letterSpacing:".035em"}}>

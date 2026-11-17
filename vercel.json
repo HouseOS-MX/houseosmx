@@ -193,7 +193,8 @@
       "feat/b-expense-paid-account-423": false,
       "fix/birthday-plan-opening-advance": false,
       "fix/b-expense-only-recovery-423": false,
-      "fix/b-bathroom-report-followup": false
+      "fix/b-bathroom-report-followup": false,
+      "ui/house-condition-clarity": false
     }
   },
   "crons": [
