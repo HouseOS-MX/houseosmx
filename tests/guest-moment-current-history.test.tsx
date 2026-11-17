@@ -16,7 +16,7 @@ function record(id:string,day:string,completion=false){const g=guest(id,day);ret
 let tree:ReactTestRenderer|undefined;
 beforeEach(()=>{
  vi.useFakeTimers();vi.setSystemTime(Date.parse('2026-11-04T18:01:00Z'));vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
- model.authorized=true;model.property=true;model.path='/app';model.date='2026-11-04';model.phase='CURRENT';model.data={date:model.date,upcomingBirthdays:[guest()]};model.current=model.data;
+ model.authorized=true;model.property=true;model.path='/app';model.date='2026-11-04';model.phase='CURRENT';model.data={date:model.date,birthdayHorizonDays:7,dobSync:{status:'COMPLETE',lastConfirmedAt:'2026-11-04T18:00:00Z'},upcomingBirthdays:[guest()]};model.current=model.data;
  model.state=Object.fromEntries([record('CURRENT',model.date),record('OLD','2026-10-29'),record('DONE','2026-10-28',true)].map(r=>[r.key,r]));
  let node:any=null;const heading={textContent:'upcoming birthdays',closest:()=>anchor};const anchor:any={closest:()=>anchor,insertAdjacentElement:(_p:string,n:any)=>{n.nextElementSibling=anchor},querySelector:()=>anchor};
  vi.stubGlobal('document',{body:{},querySelector:(s:string)=>s==='[data-guest-moments-host]'?node:s==='.bar-page'?model.path==='/operations/bar'?anchor:null:s.startsWith('.fd-')?anchor:null,querySelectorAll:()=>[heading],createElement:()=>node={dataset:{},remove:()=>{node=null}}});
@@ -35,7 +35,7 @@ it('excludes an unfinished old saved record from ACTIVE but keeps it and its con
  expect(JSON.stringify(model.state)).toBe(before);expect(fetch).not.toHaveBeenCalled();
 });
 it.each(['LAST_CONFIRMED','EXPIRED'])('preserves %s positive display and history without enabling work',async phase=>{
- model.phase=phase;model.current=null;await mount();expect(text(tree!.toJSON())).toContain('1 ACTIVE');expect(text(tree!.toJSON())).toContain(phase);
+ model.phase=phase;model.current=null;model.data.retained=true;model.data.dobSync.lastConfirmedAt='2026-11-04T17:00:00Z';await mount();expect(text(tree!.toJSON())).toContain('1 ACTIVE');expect(text(tree!.toJSON())).toContain(phase);
  expect(tree!.root.findAllByType('fieldset').every(f=>f.props.disabled)).toBe(true);
  expect(tree!.root.findAllByType('button').filter(b=>b.children.join('')==='Do not retain personalization').length).toBeGreaterThan(0);expect(fetch).not.toHaveBeenCalled();
 });
@@ -60,4 +60,28 @@ it('keeps historical saved records accessible in Bar without adding them to its 
 });
 it.each(['permission','property'])('does not render saved history across denied %s access',async boundary=>{
  model.authorized=boundary!=='permission';model.property=boundary!=='property';await mount();expect(tree!.toJSON()).toBeNull();expect(fetch).not.toHaveBeenCalled();
+});
+
+it('opens exactly one plan editor for a fresh four-day-ahead birthday before a saved Moment exists, then saves and finds it after reopening',async()=>{
+ const g=guest('ADVANCE','2026-11-08',4);model.data={...model.data,upcomingBirthdays:[g]};model.current=model.data;model.state={};
+ await mount();expect(tree!.root.findAllByType('fieldset').every(f=>!f.props.disabled)).toBe(true);expect(tree!.root.findAllByType('button').find(b=>b.children.join('')==='Add observation')!.props.disabled).toBe(true);expect(tree!.root.findAllByType('button').find(b=>b.children.join('')==='Record missed')!.props.disabled).toBe(true);
+ const button=()=>tree!.root.findAllByType('button').find(b=>b.children.join('')==='Prepare plan'||b.children.join('')==='Review plan')!;
+ await act(async()=>button().props.onClick());expect(tree!.root.findAllByProps({role:'dialog'})).toHaveLength(1);expect(fetch).not.toHaveBeenCalled();
+ const fields=new Map([['fact','Synthetic guest preference'],['recommendation','Quiet celebration'],['plan','Meet at reception'],['owner','Front Desk'],['readyBy','2026-11-08T18:00:00-06:00'],['estimatedSpendMxn','0']]);
+ vi.stubGlobal('FormData',class{get(key:string){return fields.get(key)??null}});
+ vi.stubGlobal('fetch',vi.fn(async(_url:string,init:RequestInit)=>{const body=JSON.parse(String(init.body));expect(body).toMatchObject({action:'DECIDE',key:g.reservationID+':'+g.guestID,plan:'Meet at reception'});const r={...record('ADVANCE',g.birthdayDate),decision:{fact:fields.get('fact')!,recommendation:fields.get('recommendation')!,plan:fields.get('plan')!,owner:fields.get('owner')!,readyBy:fields.get('readyBy')!,estimatedSpendMxn:0,decidedAt:'2026-11-04T18:01:00Z',decidedBy:'Synthetic Reception',work:[],generatedTaskIds:[]},status:'AUTHORIZED' as const};model.state={[r.key]:r};return Response.json({ok:true,record:r})}));
+ await act(async()=>{await tree!.root.findByType('form').props.onSubmit({preventDefault(){},currentTarget:{}})});
+ expect(tree!.root.findAllByProps({role:'dialog'})).toHaveLength(0);expect(text(tree!.toJSON())).toContain('Plan saved within staff discretion');
+ await act(async()=>tree!.update(<GuestMomentsBridge/>));expect(text(tree!.toJSON())).toContain('Meet at reception');
+ await act(async()=>button().props.onClick());expect(tree!.root.findAllByType('textarea').find(t=>t.props.name==='plan')!.props.defaultValue).toBe('Meet at reception');
+ expect(fetch).toHaveBeenCalledTimes(1);
+});
+it('keeps an open editor and unsaved fields mounted when confirmation expires; save fails visibly without a POST',async()=>{
+ await mount();await act(async()=>tree!.root.findAllByType('button').find(b=>b.children.join('')==='Prepare plan')!.props.onClick());
+ const form=tree!.root.findByType('form');model.current=null;model.phase='EXPIRED';model.data.dobSync.lastConfirmedAt='2026-11-04T17:00:00Z';await act(async()=>tree!.update(<GuestMomentsBridge/>));expect(tree!.root.findByType('form')).toBe(form);
+ vi.stubGlobal('FormData',class{get(){return ''}});await act(async()=>{await form.props.onSubmit({preventDefault(){},currentTarget:{}})});expect(tree!.root.findAllByProps({role:'alert'})).toHaveLength(1);expect(fetch).not.toHaveBeenCalled();expect(tree!.root.findAllByProps({role:'dialog'})).toHaveLength(1);
+});
+it.each([0,1])('opens a plan for the exact current day %i identity despite retained delivery and stale booked evidence, without needing a saved record',async days=>{
+ const g=guest('CURRENT-'+days,days?'2026-11-05':'2026-11-04',days);model.state={};model.data={...model.data,retained:true,birthdays:days?[]:[g],upcomingBirthdays:[g],dobSync:{status:'PARTIAL',lastConfirmedAt:'2026-11-04T18:00:00Z',todayCheck:{date:model.date,lastAttemptAt:'2026-11-04T18:00:00Z',confirmedAt:'2026-11-04T18:00:00Z',status:'COMPLETE',scope:'VERIFIED_CURRENT_GUESTS',partialCoverage:true}},bookedBirthdays:[{...g,date:model.date,stayStatus:'In house',confirmedAt:'2026-11-04T17:00:00Z',reservationConfirmedAt:'2026-11-04T17:00:00Z',retained:true}]};model.current=model.data;
+ await mount();expect(tree!.root.findAllByType('fieldset').every(f=>!f.props.disabled)).toBe(true);await act(async()=>tree!.root.findAllByType('button').find(b=>b.children.join('')==='Prepare plan')!.props.onClick());expect(tree!.root.findAllByProps({role:'dialog'})).toHaveLength(1);expect(fetch).not.toHaveBeenCalled();
 });

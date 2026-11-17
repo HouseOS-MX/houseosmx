@@ -1,11 +1,16 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {guestMomentList} from '@/domain/guest-moment-list';
+import {birthdayPlanningCurrent,guestMomentList} from '@/domain/guest-moment-list';
 import type {BirthdaySnapshot} from '@/domain/front-desk-birthdays';
 import type {GuestMomentRecord} from '@/domain/guest-moments';
 const date='2026-11-04';
 const guest=(id='CURRENT',days=0)=>({reservationID:'SYN-R-'+id,guestID:'SYN-G-'+id,guestName:'Synthetic '+id,status:'checked_in',checkIn:'2026-11-01',checkOut:'2026-11-10',birthdayDate:days===0?date:`2026-11-${String(4+days).padStart(2,'0')}`,birthdayInDays:days});
 const saved=(g=guest()):GuestMomentRecord=>({...g,key:g.reservationID+':'+g.guestID,kind:'BIRTHDAY',operatingDate:date,createdAt:date+'T12:00:00Z',status:'OBSERVING',observations:[],personalizationRetention:'ALLOWED'});
 const source=(rows=[guest()])=>({ok:true,date,birthdays:rows.filter(g=>g.birthdayInDays===0),upcomingBirthdays:rows,birthdayHorizonDays:7}) as BirthdaySnapshot;
+it('shows the existing seven-day planning horizon without widening the Bar list',()=>{const s=source([guest('DAY4',4),guest('DAY7',7),guest('DAY8',8)]);expect(guestMomentList(s,[],date,'FRONT_DESK').current.map(g=>g.birthdayInDays)).toEqual([4,7]);expect(guestMomentList(s,[],date,'BAR').current).toEqual([])});
+it('uses per-guest booked evidence without stamping a retained future birthday current from a new today check',()=>{
+ vi.useFakeTimers();vi.setSystemTime(date+'T18:01:00Z');const g=guest('DAY4',4),s={...source([]),dobSync:{status:'COMPLETE' as const,lastConfirmedAt:date+'T18:00:00Z'},bookedBirthdays:[{...g,date,guestID:g.guestID!,birthdayDate:g.birthdayDate!,stayStatus:'In house' as const,confirmedAt:date+'T17:00:00Z',reservationConfirmedAt:date+'T18:00:00Z'}]};
+ expect(guestMomentList(s,[],date,'FRONT_DESK').current).toHaveLength(1);expect(birthdayPlanningCurrent(s,g)).toBe(false);s.bookedBirthdays[0].confirmedAt=date+'T18:00:00Z';expect(birthdayPlanningCurrent(s,g)).toBe(true);expect(birthdayPlanningCurrent(s,{...g,guestID:'OTHER'})).toBe(false);
+});
 afterEach(()=>vi.useRealTimers());
 it('does not promote an old unfinished saved record despite its previously checked-in source facts',()=>{
  const old={...saved(guest('OLD')),birthdayDate:'2026-10-29',sourceFacts:{...guest('OLD'),source:'CLOUDBEDS',capturedAt:'2026-10-28T12:00:00Z',birthdayDate:'2026-10-29',birthdayInDays:1}} as GuestMomentRecord;
