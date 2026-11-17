@@ -99,7 +99,7 @@ describe("guest data completeness requirement",()=>{
     expect(requirement?.sourceRef).toBe("guest-data-completeness:2026-09-03");
     expect(requirement?.observation).toContain("2 unknown residence countries");
     expect(requirement?.observation).toContain("0 unresolved nationalities");
-    expect(requirement?.observation).toContain("3 DOBs not captured");
+    expect(requirement?.observation).toContain("3 coverage gaps · breakdown unavailable");
   });
 
   it("does not create noise on a clean day when no requirement existed",()=>{

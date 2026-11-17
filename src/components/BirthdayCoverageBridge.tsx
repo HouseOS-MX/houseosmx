@@ -14,7 +14,7 @@ import {useAccessSession} from './AccessGate';
 import {hasPermission,hasPropertyAccess} from '@/config/access/permissions';
 import {clientSecurityIdentity} from '@/lib/client-security-context';
 import {useDobDetails} from '@/lib/use-dob-details';
-import {validDobUnresolvedBreakdown,type DobUnresolvedBreakdown} from '@/domain/dob-unresolved-positions';
+import {dobGapSummary,validDobUnresolvedBreakdown,type DobUnresolvedBreakdown} from '@/domain/dob-unresolved-positions';
 
 export const OVERVIEW_DOB_DETAILS_OPEN='houseos:overview-dob-details-open';
 
@@ -141,10 +141,10 @@ export function DobCoverageRate({known,expected,available}:{known:number;expecte
 export function CanonicalBirthdayCoverage({coverage,birthdayToday=false,onOpen,concise=false}:{coverage?:StaffDobCoverage;birthdayToday?:boolean;onOpen?:()=>void;concise?:boolean}){
  const available=coverage?.dobCoverageStatus==='AVAILABLE',expected=coverage?.expectedGuests??0,known=coverage?.dobKnown??0,percent=clampPct(coverage?.coveragePct??0);
  const qualification=available&&!coverage?.populationComplete?' · incomplete profiles':'';
- const primary=available?`${known}/${expected} DOBs`:'DOB UNAVAILABLE',secondary=available?`${percent}% of in-house guests · ${coverage?.dobUnknown??0} not captured${qualification}`:'Current DOB coverage unavailable';
- const title=available?`${known} of ${expected} current in-house guests have a DOB (${expected>0?`${(known/expected*100).toFixed(1)}%`:'rate unavailable'}). ${coverage?.dobUnknown??0} DOBs not captured${qualification}.`:'Authoritative current DOB coverage unavailable.';
+ const primary=available?`${known}/${expected} DOBs`:'DOB UNAVAILABLE',secondary=available?`${percent}% of in-house guests · ${dobGapSummary(coverage!)}${qualification}`:'Current DOB coverage unavailable';
+ const title=available?`${known} of ${expected} current in-house guests have a DOB (${expected>0?`${(known/expected*100).toFixed(1)}%`:'rate unavailable'}). ${dobGapSummary(coverage!)}${qualification}.`:'Authoritative current DOB coverage unavailable.';
  const appearance:CSSProperties={position:'relative',width:80,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:0,textAlign:'center',color:'var(--ink, #191915)',zIndex:3,border:0,background:'transparent',padding:0,font:'inherit',borderRadius:8};
- const content=<><CakeCoverage compact percent={percent} available={available&&expected>0} birthdayToday={birthdayToday}/><strong style={{fontSize:10,lineHeight:1.08,letterSpacing:'.035em',fontWeight:650,whiteSpace:'normal'}}>{primary}</strong><DobCoverageRate known={known} expected={expected} available={available}/>{!concise&&<span style={{fontSize:8,lineHeight:1.08,letterSpacing:'.03em',opacity:.58,whiteSpace:'normal'}}>{available?`${coverage?.dobUnknown??0} not captured`:secondary}</span>}</>;
+ const content=<><CakeCoverage compact percent={percent} available={available&&expected>0} birthdayToday={birthdayToday}/><strong style={{fontSize:10,lineHeight:1.08,letterSpacing:'.035em',fontWeight:650,whiteSpace:'normal'}}>{primary}</strong><DobCoverageRate known={known} expected={expected} available={available}/>{!concise&&<span style={{fontSize:8,lineHeight:1.08,letterSpacing:'.03em',opacity:.58,whiteSpace:'normal'}}>{available?dobGapSummary(coverage!):secondary}</span>}</>;
  return onOpen?<button type="button" data-houseos-dob-cake="true" title={title} aria-label="Open in-house guests missing date of birth" onClick={onOpen} style={{...appearance,cursor:'pointer'}}>{content}</button>:<div data-houseos-dob-cake="true" title={title} role="img" aria-label={title} style={appearance}>{content}</div>;
 }
 
@@ -187,15 +187,17 @@ export function DobDetailDialog({detail,loading,error,onClose,onRefresh,refreshD
     {detail.governedRequirement&&<div style={{borderLeft:"3px solid var(--orange,#f15d36)",padding:"8px 10px",marginTop:12,fontSize:9,background:"rgba(241,93,54,.06)"}}><b>Governed by DOB capture at check-in v{detail.governedRequirement.standardVersion} · {detail.governedRequirement.auditResult}</b><br/>Front Desk · {detail.governedRequirement.status} · {detail.governedRequirement.missing??'Unknown'} missing{detail.governedRequirement.freshness==='LAST_RECORDED'?' · Last recorded '+(checkedInAt(detail.governedRequirement.asOf??null)||'time unavailable'):''}</div>}
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8,margin:"14px 0"}}>
      <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>DOBs captured</span><b style={{display:"block",fontSize:22,marginTop:3}}>{known}/{expected}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{percent}% DOB capture rate</small></div>
-     <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>DOBs not captured</span><b style={{display:"block",fontSize:22,marginTop:3}}>{notCaptured}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{missing.length} identified guests without DOB{unresolved>0&&<> · <button type="button" className={styles.unresolvedLink} aria-expanded={unresolvedOpen} aria-controls="dob-unresolved-reservations" onClick={()=>setUnresolvedOpen(true)}>{unresolved} unresolved positions</button></>}</small></div>
+     <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Missing DOBs</span><b style={{display:"block",fontSize:22,marginTop:3}}>{missing.length}</b><small style={{font:"7px var(--mono)",opacity:.55}}>Identified guests without a DOB available in House OS</small></div>
+     <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Missing guest profiles</span><b style={{display:"block",fontSize:22,marginTop:3}}>{unresolved}</b><button type="button" className={styles.unresolvedLink} aria-expanded={unresolvedOpen} aria-controls="dob-unresolved-reservations" onClick={()=>setUnresolvedOpen(true)}>View {unresolved} unresolved positions</button><small style={{display:"block",font:"7px var(--mono)",opacity:.55}}>DOB status unknown · not missing DOBs</small></div>
      <div style={{border:"1px solid var(--line,#c8c3b9)",borderRadius:10,padding:11}}><span style={{font:"7px var(--mono)",textTransform:"uppercase",opacity:.55}}>Check-in attribution</span><b style={{display:"block",fontSize:11,marginTop:7}}>{detail.tracking.status==="ACTIVE"?"ACTIVE":detail.tracking.status.replaceAll("_"," ")}</b><small style={{font:"7px var(--mono)",opacity:.55}}>{detail.tracking.status==="ACTIVE"?"future status changes captured":detail.attributionStatus==='PENDING'?'optional read in progress':'actor tracking unavailable'}</small></div>
     </div>
     {detail.coverage.dobCoverage&&<p style={{fontSize:9}}>Current in-house roster as of {checkedInAt(detail.coverage.dobCoverage.populationAsOf)} · DOB evidence {checkedInAt(detail.coverage.dobCoverage.dobEvidenceAsOf)||'unavailable'}.</p>}
+    {Boolean(detail.coverage.dobCoverage?.duplicateGuestPositions)&&<p style={{fontSize:9}}>{detail.coverage.dobCoverage!.duplicateGuestPositions} repeated guest association(s) reconciled by guest ID · {detail.coverage.dobCoverage!.reservationGuestPositions} saved reservation positions · {expected} unique guest positions. Guest records are unchanged.</p>}
     {detail.metadataAsOf&&<p style={{fontSize:9}}>Optional attribution checked at {checkedInAt(detail.metadataAsOf)}.</p>}
     {detail.optionalError&&<p role="status" style={{fontSize:9}}>{detail.optionalError}</p>}
     <details id="dob-unresolved-reservations" ref={unresolvedRef} className={styles.unresolvedDetails} open={unresolvedOpen} onToggle={event=>setUnresolvedOpen(event.currentTarget.open)}>
-     <summary>Reservations containing unresolved guest positions · {unresolved}</summary>
-     <p>These are unmatched current guest positions, not confirmation that Cloudbeds is missing their DOBs. Reliably matched counts use the same accepted guest records as the coverage figures.</p>
+     <summary>Missing guest profiles · {unresolved} unresolved positions</summary>
+     <p>These guest profiles are missing or unmatched in House OS saved evidence, not confirmation that Cloudbeds is missing their DOBs. Reliably matched counts use the same accepted guest records as the coverage figures.</p>
      {unresolved===0?<p>No unresolved current guest positions.</p>:<>
       <p><b>{breakdown?.attributed??0} attributed to saved reservations + {breakdown?.unattributed??unresolved} not attributable = {unresolved} unresolved positions.</b></p>
       {!breakdown&&<p role="status">Reservation breakdown unavailable. The reason is unknown; all {unresolved} positions remain explicitly unattributed.</p>}
@@ -294,15 +296,15 @@ export function BirthdayCoverageBridge(){
  },[target,data]);
 
  if(pathname!=="/operations/overview"||!target)return null;
- const coverage=data?.guestDataCoverage??null;
+ const coverage=data?.guestDataCoverage?.dobCoverage??data?.guestDataCoverage??null;
  const expected=coverage?.expectedGuests??0;
  const known=coverage?.dobKnown??0;
  const available=coverage?.dobCoverageStatus==="AVAILABLE";
  const fillPercent=available&&expected>0?Math.max(0,Math.min(100,known/expected*100)):0;
  const percent=clampPct(fillPercent);
  const primary=failed&&!coverage?"DOB OFFLINE":!coverage?"CHECKING":!available?"DOB UNAVAILABLE":`${known}/${expected} DOBs`;
- const secondary=!coverage?failed?"Refresh unavailable":"DOB coverage":!available?"Current PMS population unavailable":`${percent}% of in-house guests · ${coverage?.dobUnknown??0} not captured`;
- const title=available?`${known} of ${expected} current in-house guests have a DOB (${percent}%). ${coverage?.dobUnknown??0} DOBs not captured. Click for identified guests without DOB and unresolved positions.`:"Authoritative current in-house PMS population unavailable. DOB coverage is unavailable.";
+ const secondary=!coverage?failed?"Refresh unavailable":"DOB coverage":!available?"Current PMS population unavailable":`${percent}% of in-house guests · ${dobGapSummary(coverage!)}`;
+ const title=available?`${known} of ${expected} current in-house guests have a DOB (${percent}%). ${dobGapSummary(coverage!)}. Click for DOB and guest profile gaps.`:"Authoritative current in-house PMS population unavailable. DOB coverage is unavailable.";
  const birthdayEvidence=assessBirthdaySource(data?{...data,date:data.date??''}:null,today,Date.now(),failed);
  const plan=birthdayEvidence.counts.upcoming!==null?planningCopy(data):null;
  const birthdayToday=(birthdayEvidence.counts.today??0)>0&&Boolean(data?.birthdays?.some(guest=>guest.birthdayToday===true&&guest.birthdayInDays===0&&guest.birthdayDate===today&&/^\d{4}-\d{2}-\d{2}$/.test(guest.birthDate??"")));
