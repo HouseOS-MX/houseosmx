@@ -1,7 +1,7 @@
 import {humanVerificationAttribution,isSystemAuthor} from './human-attribution-context';
 import {assertBirthdayActionable,birthdayPlanningMoment,birthdayActivationIsActive,syncBirthdayActivationIfActive} from "@/server/birthday-activation-three-s";
 import {getRequirementById} from "@/server/binding-store";
-import {randomUUID} from "node:crypto";
+import {createHash,randomUUID} from "node:crypto";
 import {hasPermission,type AccessProfile} from "@/config/access/permissions";
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
 import {approveApproval,createApproval,currentApprovalAuthority,markApprovalPending} from "@/domain/approval";
@@ -10,12 +10,13 @@ import {requirementKey,type Requirement} from "@/domain/requirement";
 import type {HouseRole,RuntimeState,TaskInstance} from "@/domain/types";
 import {approvalPolicy,canActAtApprovalStep} from "@/server/approval-policy";
 import {createApprovalRecord,getApproval,updateApprovalRecord} from "@/server/approval-store";
-import {appendOperationalEvent,getRequirementByKey,upsertRequirement} from "@/server/binding-store";
+import {appendOperationalEvent,appendOperationalEventOnce,listOperationalEvents,getRequirementByKey,upsertRequirement} from "@/server/binding-store";
 import {birthdayPreparationSourceRef,refreshBirthdayPreparationControls} from "@/server/guest-birthday-preparation-control";
 import {getGuestMoment,readGuestMoments,saveGuestMoment,saveGuestMomentState} from "@/server/guest-moment-store";
 import {getSharedDocument,saveSharedDocument,type StoredUser} from "@/server/house-store";
 import {normalizeGuestMomentState,guestMomentIsTerminal} from '@/domain/guest-moments';
 import {liveSourceRefreshAllowed} from './live-source-policy';
+import {requirementJson} from './requirement-json';
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const now=()=>new Date().toISOString();
@@ -52,6 +53,28 @@ async function activateAuthorizedPlan(record:GuestMomentRecord,actor:string):Pro
 const activationIntent=(r:GuestMomentRecord)=>JSON.stringify([r.key,r.reservationID,r.guestID,r.birthdayDate,r.decision&&{...r.decision,generatedTaskIds:undefined}]);
 const canActivate=(r:GuestMomentRecord)=>!guestMomentIsTerminal(r)&&r.personalizationRetention!=='DO_NOT_RETAIN'&&Boolean(r.decision&&!r.decision.legacySpendUnknown);
 const workMaterialized=(r:GuestMomentRecord)=>Boolean(r.status==='AUTHORIZED'&&r.executionRequirementId&&r.decision&&r.decision.work.every(w=>r.decision!.generatedTaskIds.includes(taskId(r.key,r.decision!.decidedAt,w.function))));
+/** Withdraw only obsolete decision work, after durable preservation of its exact current human state. */
+async function withdrawObsoleteBirthdayWork(record:GuestMomentRecord,actor:string){
+ const decision=record.decision;if(!decision)return;
+ const identities=new Map<string,string>();
+ for(const work of decision.work){const requirement=await getRequirementByKey(workKey(record,decision,work.function));if(!requirement)throw Error('Obsolete birthday work Requirement is unavailable; work was preserved.');identities.set(taskId(record.key,decision.decidedAt,work.function),requirement.id);}
+ await settleExecutionRequirements(record,'PLAN_REVISED',actor);
+ for(let attempt=0;attempt<4;attempt++){
+  const doc=await getSharedDocument('house');if(!doc?.state||typeof doc.state!=='object'||Array.isArray(doc.state))throw Error('House work is unavailable; withdrawal was not confirmed.');
+  const state=doc.state as RuntimeState,obsolete=state.tasks.filter(task=>identities.get(task.id)===task.requirementId&&task.source==='REQUIREMENT');
+  if(!obsolete.length)return;
+  for(const task of obsolete){
+   const snapshot=requirementJson(task),id=`birthday-work-withdrawal:${createHash('sha256').update(requirementJson([PROPERTY_ID,record.key,decision.decidedAt,task])!).digest('hex')}`;
+   // A snapshot-specific entity identity prevents an earlier snapshot from satisfying a later CAS retry.
+   await appendOperationalEventOnce({id,propertyId:PROPERTY_ID,eventType:'GUEST_MOMENT_WORK_WITHDRAWAL_SNAPSHOT',source:'GUEST_MOMENT',sourceRef:record.key,entityType:'TASK_SNAPSHOT',entityId:id,requirementId:task.requirementId,actor,correlationId:record.executionRequirementId||record.key,payload:{taskId:task.id,decisionAt:decision.decidedAt,reason:'Birthday plan changed during activation; obsolete authority withdrawn',task}});
+   const readback=(await listOperationalEvents({requirementId:task.requirementId,entityType:'TASK_SNAPSHOT',entityId:id,limit:1}))[0];
+   if(readback?.id!==id||readback.propertyId!==PROPERTY_ID||readback.sourceRef!==record.key||readback.payload.decisionAt!==decision.decidedAt||requirementJson(readback.payload.task)!==snapshot)throw Error('Birthday work history could not be confirmed; work was preserved.');
+  }
+  const withdrawn=new Set(obsolete.map(task=>task.id)),saved=await saveSharedDocument('house',{...state,tasks:state.tasks.filter(task=>!withdrawn.has(task.id)||identities.get(task.id)!==task.requirementId)},doc.revision,actor);
+  if(saved.ok)return;
+ }
+ throw Error('Birthday work changed while withdrawing obsolete authority; its current work was preserved.');
+}
 function validatePlanApproval(record:GuestMomentRecord,approval:Awaited<ReturnType<typeof getApproval>>){
  const decision=record.decision!,policy=guestMomentSpendPolicy(decision.estimatedSpendMxn).approvalPolicyKey;
  if(!policy)return;
@@ -74,7 +97,7 @@ async function activateSavedBirthdayPlan(key:string,actor:string,approvalId?:str
   const doc=await getSharedDocument('guest-moments'),current=normalizeGuestMomentState(doc?.state)[key];
   if(!current||!canActivate(current)||activationIntent(current)!==intent){
    // The old decision's deterministic work cannot become authority for a replacement.
-   await settleMomentTasks(activated,actor,'REMOVE');await settleExecutionRequirements(activated,'PLAN_REVISED',actor);
+   await withdrawObsoleteBirthdayWork(activated,actor);
    throw Error('The birthday plan changed during activation. Its replacement was not authorized by the old decision.');
   }
   if(workMaterialized(current))return{state:'ALREADY_ACTIVE' as const,record:current};
