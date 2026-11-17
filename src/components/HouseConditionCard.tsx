@@ -34,16 +34,14 @@ export function HouseConditionCard({condition:conditionSection,priorities,verifi
  const houseLabel=coverageUnconfirmed?'House health unconfirmed':reasons.some(r=>r.meaning==='BLOCKED')?'Recorded house blocks':condition?.condition==='ACTION_REQUIRED'?'Action required':condition?.condition==='ATTENTION_REQUIRED'?'Needs attention':condition?.condition==='STABLE'?'House stable':'House health unconfirmed';
  return <> {visible(conditionSection)&&access.condition&&<Card title="House condition" meta="operational status · evidence coverage" className={`${styles.houseState} ${layout.conditionCard}`}>
  <div data-overview-section="condition" className={layout.controlFirst}>
-  <div className={layout.conditionSummary}><h2>{houseLabel}</h2></div>
   <ul className={layout.conditionMeanings} aria-label="House condition reasons">
    {meanings.map(meaning=>{
-    const details=reasons.filter(r=>r.meaning===meaning).map(r=>r.detail);
-    if(meaning==='UNCONFIRMED'&&coverageUnconfirmed)details.push(!confirmedControls?'Current control evidence unavailable':conditionSection?.state==='LAST_CONFIRMED'?'Last-confirmed evidence; overall condition not fully current':`Overall source coverage ${label(condition?.dataHealth||'INCOMPLETE').toLowerCase()}; full condition not confirmed`);
+    const details=reasons.filter(r=>r.meaning===meaning).map(r=>r.summary);
+    if(meaning==='UNCONFIRMED'&&coverageUnconfirmed)details.push('source coverage');
     return details.length?<li key={meaning}><b>{meaning}</b><span>{details.join(' · ')}</span></li>:null;
    })}
   </ul>
   {(controls||showUnconfirmedInstrument)&&<HouseControlInstrument sourceState={conditionSection?.state} tone={tone} signalCount={condition?.signalCount||0} {...(confirmedControls??unknownControls)}/>}
-  <p className={layout.controlScope}>Operational controls only · this percentage does not establish whole-house health.</p>
  </div>
  {heroFinancial??<OverviewHeroRevenuePlaceholders/>}
  {experienceAllowed&&access.experience&&<HouseGuestExperiencePulse/>}
@@ -52,7 +50,13 @@ export function HouseConditionCard({condition:conditionSection,priorities,verifi
   <AuthorizedLink href="/operations/integrations" className={styles.reasonCell}><span>Data health</span><b>{label(condition?.dataHealth||'INCOMPLETE')}</b>{conditionSection?.state==='LAST_CONFIRMED'&&<small>LAST CONFIRMED</small>}</AuthorizedLink>
  </div>
  <details className={layout.conditionDetails} data-house-condition-details><summary>Details</summary><div>
-  <h4>House condition</h4><p>{condition?.reason||'The current authorized sources cannot establish the operating condition.'}</p><SourceState section={conditionSection}/>
+  <h4>{houseLabel}</h4><p>{condition?.reason||'The current authorized sources cannot establish the operating condition.'}</p><SourceState section={conditionSection}/>
+  <ul>{meanings.map(meaning=>{
+   const details=reasons.filter(r=>r.meaning===meaning).map(r=>r.detail);
+   if(meaning==='UNCONFIRMED'&&coverageUnconfirmed)details.push(!confirmedControls?'Current control evidence unavailable':conditionSection?.state==='LAST_CONFIRMED'?'Last-confirmed evidence; overall condition not fully current':`Overall source coverage ${label(condition?.dataHealth||'INCOMPLETE').toLowerCase()}; full condition not confirmed`);
+   return details.length?<li key={meaning}><b>{meaning}</b> · {details.join(' · ')}</li>:null;
+  })}</ul>
+  <p>Operational controls only · this percentage does not establish whole-house health.</p>
   {confirmedControls?<HouseControlDetails {...confirmedControls} tone={tone} signalCount={condition?.signalCount||0}/>:<p>Control score unavailable · control state {tone}. Complete control evidence has not been established.</p>}
   <h4>Operational Requirements</h4><p>{summary?`${summary.active} active · ${summary.governanceGaps} genuine governance gap${summary.governanceGaps===1?'':'s'} · ${summary.sourceTruth} intentional source-truth control${summary.sourceTruth===1?'':'s'}`:'Complete authorized Requirement truth is unavailable'}</p><SourceState section={priorities}/>
   <h4>Data health</h4><p>{verificationDetail||'Required operating sources must be complete.'}</p>
