@@ -194,8 +194,9 @@
       "fix/birthday-plan-opening-advance": false,
       "fix/b-expense-only-recovery-423": false,
       "fix/b-bathroom-report-followup": false,
-      "fix/b-birthday-plan-save": false,
-      "ui/house-condition-clarity": false
+      "ui/house-condition-clarity": false,
+      "ui/house-condition-compact": false,
+      "fix/b-birthday-plan-save": false
     }
   },
   "crons": [
