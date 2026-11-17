@@ -2,6 +2,13 @@
 import {country,localParts,ZONE} from './world-at-the-bar-game.mjs';
 const labels=['BIGGEST BORRACHOS · LAST 7 DAYS',"YESTERDAY'S CHAMPION",'BEST COUNTRY DAY · LAST 7 DAYS'];
 const dateOf=at=>{const p=localParts(at);return `${p.year}-${p.month}-${p.day}`};
+/** Format a calendar date without interpreting it in the device's time zone. */
+export function nightDateLabel(date){
+ if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date.startsWith('0000-'))return 'Date unavailable';
+ const at=new Date(`${date}T00:00:00Z`);
+ if(!Number.isFinite(at.getTime())||at.toISOString().slice(0,10)!==date)return 'Date unavailable';
+ return new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(at);
+}
 const unavailable=label=>`${label} / HISTORY UNAVAILABLE`;
 function describe(label,fact,daily){
  if(fact?.status==='NO_ENTRIES'&&fact.count===0&&Array.isArray(fact.winners)&&fact.winners.length===0)return `${label} / NO CONFIRMED ENTRIES`;

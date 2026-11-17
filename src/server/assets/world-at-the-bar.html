@@ -81,7 +81,7 @@ import * as Game from '/world-at-the-bar-game.mjs';
 import * as Shared from '/world-at-the-bar-shared.mjs';
 import {leaderboardLayout,countryPage,rankedCountryOrder,createAutomaticCountryOrder,saveNotice,availableCountryCodes} from '/world-at-the-bar-layout.mjs';
 import {houseContext} from '/world-at-the-bar-context.mjs';
-import {ribbonFacts,previousNightResults,createHistoryFeed} from '/world-at-the-bar-history.mjs';
+import {ribbonFacts,previousNightResults,createHistoryFeed,nightDateLabel} from '/world-at-the-bar-history.mjs';
 const $=id=>document.getElementById(id);
 const el=(tag,text,className)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=String(text);if(className)node.className=className;return node};
 const flag=row=>{const code=Game.country(row.code)?.code;if(!code)return el('span','🌐','flag');const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),use=document.createElementNS('http://www.w3.org/2000/svg','use');svg.setAttribute('viewBox','0 0 640 480');svg.setAttribute('width','24');svg.setAttribute('height','18');svg.setAttribute('class','flag');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');use.setAttribute('href',`/world-at-the-bar-flags.svg#${code.toLowerCase()}`);svg.append(use);return svg};
@@ -124,7 +124,7 @@ function renderStats(){
 }
 function renderNightWinners(){
  const nights=previousNightResults(snapshot?history:null),key=JSON.stringify(nights);if(key===nightKey)return;nightKey=key;
- $('nightWinners').replaceChildren(...nights.map(night=>{const node=el('li'),date=el('time',night.date,'night-date'),copy=night.status==='AVAILABLE'?`${night.winners.length>1?'Tied winners':'Winner'} · ${night.count} ${night.count===1?'drink':'drinks'}${night.winners.length>1?' each':''}`:night.status==='NO_ENTRIES'?'No confirmed drinks':'History unavailable';date.dateTime=night.date;node.append(date,el('span',copy,'night-result'));if(night.winners.length){const winners=el('div',undefined,'night-countries');for(const row of night.winners){const winner=el('span',undefined,'night-country');winner.append(flag(row),el('span',row.name));winners.append(winner)}node.append(winners)}return node}));
+ $('nightWinners').replaceChildren(...nights.map(night=>{const node=el('li'),date=el('time',nightDateLabel(night.date),'night-date'),copy=night.status==='AVAILABLE'?`${night.winners.length>1?'Tied winners':'Winner'} · ${night.count} ${night.count===1?'drink':'drinks'}${night.winners.length>1?' each':''}`:night.status==='NO_ENTRIES'?'No confirmed drinks':'History unavailable';date.dateTime=night.date;node.append(date,el('span',copy,'night-result'));if(night.winners.length){const winners=el('div',undefined,'night-countries');for(const row of night.winners){const winner=el('span',undefined,'night-country');winner.append(flag(row),el('span',row.name));winners.append(winner)}node.append(winners)}return node}));
 }
 function renderRibbon(){
  const facts=ribbonFacts(history);
