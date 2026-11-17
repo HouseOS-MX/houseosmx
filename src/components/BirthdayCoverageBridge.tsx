@@ -296,15 +296,15 @@ export function BirthdayCoverageBridge(){
  },[target,data]);
 
  if(pathname!=="/operations/overview"||!target)return null;
- const coverage=data?.guestDataCoverage??null;
+ const coverage=data?.guestDataCoverage?.dobCoverage??data?.guestDataCoverage??null;
  const expected=coverage?.expectedGuests??0;
  const known=coverage?.dobKnown??0;
  const available=coverage?.dobCoverageStatus==="AVAILABLE";
  const fillPercent=available&&expected>0?Math.max(0,Math.min(100,known/expected*100)):0;
  const percent=clampPct(fillPercent);
  const primary=failed&&!coverage?"DOB OFFLINE":!coverage?"CHECKING":!available?"DOB UNAVAILABLE":`${known}/${expected} DOBs`;
- const secondary=!coverage?failed?"Refresh unavailable":"DOB coverage":!available?"Current PMS population unavailable":`${percent}% of in-house guests · ${coverage?.dobUnknown??0} not captured`;
- const title=available?`${known} of ${expected} current in-house guests have a DOB (${percent}%). ${coverage?.dobUnknown??0} DOBs not captured. Click for identified guests without DOB and unresolved positions.`:"Authoritative current in-house PMS population unavailable. DOB coverage is unavailable.";
+ const secondary=!coverage?failed?"Refresh unavailable":"DOB coverage":!available?"Current PMS population unavailable":`${percent}% of in-house guests · ${dobGapSummary(coverage!)}`;
+ const title=available?`${known} of ${expected} current in-house guests have a DOB (${percent}%). ${dobGapSummary(coverage!)}. Click for DOB and guest profile gaps.`:"Authoritative current in-house PMS population unavailable. DOB coverage is unavailable.";
  const birthdayEvidence=assessBirthdaySource(data?{...data,date:data.date??''}:null,today,Date.now(),failed);
  const plan=birthdayEvidence.counts.upcoming!==null?planningCopy(data):null;
  const birthdayToday=(birthdayEvidence.counts.today??0)>0&&Boolean(data?.birthdays?.some(guest=>guest.birthdayToday===true&&guest.birthdayInDays===0&&guest.birthdayDate===today&&/^\d{4}-\d{2}-\d{2}$/.test(guest.birthDate??"")));

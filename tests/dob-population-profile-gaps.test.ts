@@ -3,6 +3,7 @@ import {describe,expect,it} from 'vitest';
 import {projectCurrentDobCoverage} from '@/server/cloudbeds-dob-coverage';
 import {frontDeskDobCoverage} from '@/domain/front-desk-dob-coverage';
 import {dobGapSummary} from '@/domain/dob-unresolved-positions';
+import {calculateGuestDataCoverage} from '@/server/guest-data-completeness-control';
 import {dobGuest,dobSnapshot,dobToday,at,date} from './fixtures/dob-population';
 
 function fixture(){
@@ -35,6 +36,11 @@ describe('Unique DOB people and missing profile positions',()=>{
   expect([a.coverage.dobKnown,b.coverage.dobKnown]).toEqual([63,63]);
   expect([a.coverage.dobUnresolved,b.coverage.dobUnresolved]).toEqual([9,9]);
   expect(projectCurrentDobCoverage(f.today,f.snapshot,f.profiles,at)).toEqual(a);
+ });
+ it('preserves country/context counts while DOB uses its explicit unique-person denominator',()=>{
+  const f=fixture(),p=projectCurrentDobCoverage(f.today,f.snapshot,f.profiles,at);
+  const coverage=calculateGuestDataCoverage({guests:p.guests,expectedGuests:p.coverage.expectedGuests,nationalities:{countries:[],representedGuests:80,unknownGuests:4,totalGuests:84},dobCoverage:p.coverage});
+  expect(coverage).toMatchObject({expectedGuests:84,countryKnown:80,countryUnknown:4,nationalityKnown:80,nationalityUnknown:4,dobKnown:63,dobIdentifiedMissing:11,dobUnresolved:9,dobCoverage:{expectedGuests:83}});
  });
  it.each(['missing-clock','stale','future','no-id','other-date','not-in-house','estimated','conflicting-count','overfull'] as const)('does not deduplicate unsafe membership evidence: %s',kind=>{
   const f=fixture();let clock:string|null=at;

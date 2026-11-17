@@ -33,11 +33,11 @@ const open=async()=>{await act(async()=>view!.root.findByProps({'data-houseos-do
 describe('DOB cake with unresolved current positions',()=>{
  it('shows numerator/denominator and capture percentage despite incomplete identities',async()=>{
   await mount();const cake=view!.root.findByProps({'data-houseos-dob-cake':'true'});
-  expect(cake.props.title).toContain('83 of 94');expect(text(view!.toJSON())).toContain('83/94 DOBs');expect(text(view!.toJSON())).toContain('88% of in-house guests · 11 not captured');expect(text(view!.toJSON())).not.toContain('DOB UNAVAILABLE');
+  expect(cake.props.title).toContain('83 of 94');expect(text(view!.toJSON())).toContain('83/94 DOBs');expect(text(view!.toJSON())).toContain('88% of in-house guests · 2 missing DOBs · 9 missing guest profiles');expect(text(view!.toJSON())).not.toContain('DOB UNAVAILABLE');
  });
  it('opens named missing rows and explains why not-captured positions exceed row count',async()=>{
   await mount();await open();expect(view!.root.findAllByProps({role:'dialog'})).toHaveLength(1);
-  const rendered=text(view!.toJSON());expect(rendered).toContain('2 identified guests without DOB · 9 unresolved positions');expect(rendered).toContain('Named guests without a DOB available in House OS');expect(rendered).toContain('Reservations containing unresolved guest positions');expect(rendered).toContain('Synthetic 83');expect(rendered).toContain('Synthetic 84');expect(rendered).not.toContain('Every current in-house guest has a DOB.');
+  const rendered=text(view!.toJSON());expect(rendered).toContain('Missing DOBs');expect(rendered).toContain('Named guests without a DOB available in House OS');expect(rendered).toContain('Missing guest profiles');expect(rendered).toContain('Synthetic 83');expect(rendered).toContain('Synthetic 84');expect(rendered).not.toContain('Every current in-house guest has a DOB.');
  });
  it('does not claim all guests captured when all uncaptured positions lack identities',async()=>{
   state.detail.missingGuests=[];state.detail.identifiedMissingCount=0;state.detail.unattributedMissingCount=11;state.detail.coverage={...state.detail.coverage,dobIdentifiedMissing:0,dobUnresolved:11,dobCoverage:{...state.detail.coverage.dobCoverage,dobIdentifiedMissing:0,dobUnresolved:11}};

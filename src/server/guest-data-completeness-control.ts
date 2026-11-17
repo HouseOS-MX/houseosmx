@@ -43,7 +43,10 @@ export type GuestDataCompletenessControl={
 };
 
 export function calculateGuestDataCoverage(input:{guests:CloudbedsGuestIntelligence["guests"];nationalities:GuestNationalitySummary;nationalityTruth?:GuestTruthCounts;residenceCountries?:GuestNationalitySummary;expectedGuests:number;dobSourceAvailable?:boolean;serviceDate?:string;dobCoverage?:CurrentDobCoverage}):GuestDataCoverage{
-  const expectedGuests=Math.max(0,Math.round(Number.isFinite(input.expectedGuests)?input.expectedGuests:0));
+  // Country/context coverage retains its existing PMS reservation-position basis.
+  // Only nested DOB coverage reconciles repeated guest identities.
+  const sourceExpected=input.dobCoverage?.reservationGuestPositions??input.expectedGuests;
+  const expectedGuests=Math.max(0,Math.round(Number.isFinite(sourceExpected)?sourceExpected:0));
   const currentProfiles=reconcileCurrentDobProfiles(input.guests);
   const profileRecords=Math.min(expectedGuests,currentProfiles.length);
   const populationComplete=currentProfiles.length===expectedGuests;
@@ -93,7 +96,7 @@ export function buildGuestDataCompletenessRequirement(date:string,coverage:Guest
   const sourceRef=`${CONTROL_PREFIX}:${date}`;
   const key=requirementKey({propertyId:PROPERTY_ID,source:"SYSTEM",sourceRef,subjectType:"HOUSE",subjectId:sourceRef});
   const status=gap?"OPEN":coverage.dobCoverage&&!coverage.dobCoverage.populationComplete?"WAITING_DEPENDENCY":"VERIFIED";
-  const dobObservation=coverage.dobCoverageStatus==='AVAILABLE'?`${coverage.dobKnown}/${coverage.expectedGuests} current guests have DOB · ${coverage.dobUnknown??0} DOBs not captured`:"Authoritative current in-house population unavailable; DOB coverage unavailable";
+  const dobObservation=coverage.dobCoverageStatus==='AVAILABLE'?`${coverage.dobKnown}/${coverage.dobCoverage?.expectedGuests??coverage.expectedGuests} current guests have DOB · ${coverage.dobIdentifiedMissing??coverage.dobUnknown??0} missing DOBs · ${coverage.dobUnresolved??'unknown'} missing guest profiles`:"Authoritative current in-house population unavailable; DOB coverage unavailable";
   const residenceUnknown=coverage.residenceCountryUnknown??coverage.countryUnknown,unresolvedNationality=(coverage.nationalityUnknown??0)+(coverage.nationalityConflict??0)+(coverage.nationalityIncomplete??0);
   const observation=`Guest data completeness · ${coverage.expectedGuests} guests · ${coverage.profileMissing} unresolved profile position${coverage.profileMissing===1?"":"s"} · ${residenceUnknown} unknown residence countr${residenceUnknown===1?"y":"ies"} · ${unresolvedNationality} unresolved nationalit${unresolvedNationality===1?"y":"ies"} · ${dobObservation}`;
   const requiredOutcome="Capture DOB for current in-house guests without DOB and resolve existing guest country/context gaps. An incomplete guest roster requires source reconciliation; anonymous headcount differences are not Front Desk capture work.";
