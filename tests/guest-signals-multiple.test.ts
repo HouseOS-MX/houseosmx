@@ -10,8 +10,8 @@ describe('independent Guest Experience Signals',()=>{
   expect(r.active).toBe(3);expect(r.attention).toBe(2);
   expect(r.items).toEqual([
    {id:'reception',title:'Reception service',severity:'ATTENTION',status:'WATCHING',standardLabel:'Human Welcome',responsibleFunction:'Front Desk / Operations',href:'/operations/signals?signal=reception'},
-   {id:'value',title:'Activity value',severity:'ATTENTION',status:'WATCHING',standardLabel:'Activity Value & Pricing Transparency',responsibleFunction:'Operations / Activities',href:'/operations/signals?signal=value'},
    {id:'third?&',title:'Third independent report',severity:'WATCH',status:'WATCHING',standardLabel:'Human Welcome',responsibleFunction:'Front Desk / Operations',href:'/operations/signals?signal=third%3F%26'},
+   {id:'value',title:'Activity value',severity:'ATTENTION',status:'WATCHING',standardLabel:'Activity Value & Pricing Transparency',responsibleFunction:'Operations / Activities',href:'/operations/signals?signal=value'},
   ]);
   expect(m).toEqual(before);expect(JSON.stringify(r)).not.toMatch(/PRIVATE|evidence_json|source_json|metrics_json|createdBy/);
  });
@@ -30,8 +30,9 @@ describe('independent Guest Experience Signals',()=>{
   const r=projectGuestSignals(model([row('auto',{signal_key:'automatic',metrics_json:{}})]),true);
   expect(r.items).toEqual([{id:'auto',title:'Reception service',severity:'ATTENTION',status:'WATCHING',responsibleFunction:null,href:'/operations/signals#signal-auto'}]);
  });
- it('keeps status, severity and deterministic priority for each independent record',()=>{
+ it('keeps status and severity, uses stable ID order for equal dates, and preserves the strongest summary',()=>{
   const rows=[value,{...reception,status:'ACTIVE' as const}],r=projectGuestSignals(model(rows),true);
   expect(r.items?.map(s=>s.title)).toEqual(['Reception service','Activity value']);expect(r.items![0].status).toBe('ACTIVE');
+  expect(r.strongest).toMatchObject({title:'Reception service',status:'ACTIVE',severity:'ATTENTION'});
  });
 });
