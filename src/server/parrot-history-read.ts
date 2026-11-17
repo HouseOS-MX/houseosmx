@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+
 type ArchiveOrderRow={service_date:string;parrot_order_uuid:string;status:string;total:number|string|null;total_discounts:number|string|null;customers_count:number|null;finished_at:string|null;created_at:string|null;gross_total:number|string|null};
 type ArchiveItemRow={service_date:string;parrot_item_uuid:string;parrot_order_uuid:string;item_status:string;quantity:number|string|null;total:number|string|null;item_name?:string;category_name?:string|null;created_at?:string|null};
 type ArchiveSyncRow={id:number;sync_date:string;completed_at:string|null;orders_seen:number;items_seen:number};
@@ -27,8 +29,8 @@ function config(){
   return{url,key,opaque:key.startsWith("sb_secret_")};
 }
 
-async function request<T>(path:string):Promise<T[]>{
-  const {url,key,opaque}=config();
+async function request<T>(path:string,settings?:ReturnType<typeof config>):Promise<T[]>{
+  const {url,key,opaque}=settings??config();
   const rows:T[]=[];let expectedTotal:number|undefined;
   for(let page=0;page<1000;page++){
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),5000);
@@ -49,27 +51,91 @@ async function request<T>(path:string):Promise<T[]>{
   throw new Error("Parrot archive pagination exceeded its safety limit.");
 }
 
+async function countRangeRows(table:'parrot_orders_history'|'parrot_order_items_history',start:string,end:string,settings:ReturnType<typeof config>):Promise<number>{
+ const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),5000);
+ try{
+  const headers:Record<string,string>={apikey:settings.key,accept:'application/json',Prefer:'count=exact'};if(!settings.opaque)headers.Authorization=`Bearer ${settings.key}`;
+  const response=await fetch(`${settings.url}/rest/v1/${table}?select=service_date&service_date=gte.${encodeURIComponent(start)}&service_date=lte.${encodeURIComponent(end)}&limit=0`,{method:'HEAD',cache:'no-store',signal:controller.signal,headers});
+  if(!response.ok)throw new Error(`Supabase archive count request failed (${response.status}).`);
+  const totalText=response.headers.get('content-range')?.split('/')[1];
+  const total=totalText&&/^\d+$/.test(totalText)?Number(totalText):NaN;
+  if(!Number.isSafeInteger(total)||total<0)throw new Error('Parrot archive coverage could not be established.');
+  return total;
+ }finally{clearTimeout(timer)}
+}
+
 const numeric=(value:number|string|null|undefined)=>{const n=Number(value??0);return Number.isFinite(n)?n:0};
 const round=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
 const mexicoFormatter=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false});
 const mexicoTime=(value:string|null)=>{if(!value)return null;const parsed=new Date(value);if(Number.isNaN(parsed.getTime()))return null;return mexicoFormatter.format(parsed)};
 
-const archiveInFlight=new Map<string,Promise<Map<string,ArchivedParrotDay>>>();
-export async function getArchivedParrotDays(startDate:string,endDate:string,includeItemDetail=false):Promise<Map<string,ArchivedParrotDay>>{
- const key=`${startDate}:${endDate}:${includeItemDetail}`,existing=archiveInFlight.get(key);if(existing)return existing;
- const pending=loadArchivedParrotDays(startDate,endDate,includeItemDetail);archiveInFlight.set(key,pending);
+type ArchiveRead={days:Map<string,ArchivedParrotDay>;fence:string};
+const archiveInFlight=new Map<string,Promise<ArchiveRead>>();
+const overviewArchiveInFlight=new Map<string,Promise<Map<string,ArchivedParrotDay>>>();
+const confirmedArchives=new Map<string,{fence:string;days:Map<string,ArchivedParrotDay>;orders:number;items:number}>();
+const MAX_CONFIRMED_ARCHIVES=4;
+const cloneDays=(days:Map<string,ArchivedParrotDay>)=>new Map([...days].map(([date,day])=>[date,{...day,hourlyRevenue:day.hourlyRevenue.map(point=>({...point}))}]));
+const syncPath=(start:string,end:string)=>`parrot_history_sync_runs?select=id,sync_date,completed_at,orders_seen,items_seen&sync_date=gte.${encodeURIComponent(start)}&sync_date=lte.${encodeURIComponent(end)}&status=eq.SUCCESS&order=sync_date.asc,completed_at.desc,id.desc`;
+
+/** Overview may reuse certified aggregates, never a response, timestamp or incomplete read. */
+export async function getArchivedParrotDays(startDate:string,endDate:string,includeItemDetail=false,options:{reuseConfirmed?:boolean}={}):Promise<Map<string,ArchivedParrotDay>>{
+ if(startDate>endDate)return new Map();
+ const reuse=options.reuseConfirmed===true&&!includeItemDetail;
+ // A process may serve only the configuration that produced these aggregates.
+ // Keep credentials out of map keys, logs and returned data.
+ const settings=config();
+ const scope=createHash('sha256').update(JSON.stringify([settings.url,settings.key,process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192'])).digest('hex');
+ const key=`${scope}:${startDate}:${endDate}:${includeItemDetail}`;
+ if(!reuse)return (await sharedArchiveRead(key,startDate,endDate,includeItemDetail,settings)).days;
+ let pending=overviewArchiveInFlight.get(key);
+ if(!pending){pending=loadRevalidatedArchive(key,startDate,endDate,settings);overviewArchiveInFlight.set(key,pending);}
+ try{return cloneDays(await pending)}finally{if(overviewArchiveInFlight.get(key)===pending)overviewArchiveInFlight.delete(key)}
+}
+
+async function sharedArchiveRead(key:string,start:string,end:string,details:boolean,settings:ReturnType<typeof config>,verifiedSyncRows?:ArchiveSyncRow[]):Promise<ArchiveRead>{
+ let pending=archiveInFlight.get(key);
+ if(!pending){pending=(async()=>{let fence='';const days=await loadArchivedParrotDays(start,end,details,verifiedSyncRows,settings,rows=>{fence=JSON.stringify(rows)});return{days,fence}})();archiveInFlight.set(key,pending);}
  try{return await pending}finally{if(archiveInFlight.get(key)===pending)archiveInFlight.delete(key)}
 }
-async function loadArchivedParrotDays(startDate:string,endDate:string,includeItemDetail:boolean):Promise<Map<string,ArchivedParrotDay>>{
+
+async function loadRevalidatedArchive(key:string,startDate:string,endDate:string,settings:ReturnType<typeof config>):Promise<Map<string,ArchivedParrotDay>>{
+ if(startDate>endDate)return new Map();
+ try{
+  const cached=confirmedArchives.get(key);
+  const before=cached?await request<ArchiveSyncRow>(syncPath(startDate,endDate),settings):undefined;
+  if(cached&&cached.fence===JSON.stringify(before)){
+   // Another date's canonical sync can move UUIDs out of this range without
+   // changing its receipts. Check actual range membership, not a global max ID.
+   const [orders,items]=await Promise.all([countRangeRows('parrot_orders_history',startDate,endDate,settings),countRangeRows('parrot_order_items_history',startDate,endDate,settings)]);
+   if(orders===cached.orders&&items===cached.items){
+    const after=await request<ArchiveSyncRow>(syncPath(startDate,endDate),settings);
+    if(JSON.stringify(after)!==cached.fence)throw new Error('Parrot archive sync changed during the report. Retry the report.');
+    confirmedArchives.delete(key);confirmedArchives.set(key,cached);
+    return cached.days;
+   }
+  }
+  confirmedArchives.delete(key);
+  const {days,fence}=await sharedArchiveRead(key,startDate,endDate,false,settings,before);
+  const count=(Date.parse(endDate)-Date.parse(startDate))/86_400_000+1;
+  if(Number.isInteger(count)&&count>0&&count<=62&&days.size===count&&Array.from({length:count},(_,index)=>new Date(Date.parse(startDate)+index*86_400_000).toISOString().slice(0,10)).every(date=>days.has(date)&&Date.parse(days.get(date)!.lastSyncAt!)<=Date.now())){
+   const receipts=new Map<string,ArchiveSyncRow>();for(const row of JSON.parse(fence) as ArchiveSyncRow[])if(!receipts.has(row.sync_date))receipts.set(row.sync_date,row);
+   confirmedArchives.set(key,{fence,days:cloneDays(days),orders:[...receipts.values()].reduce((sum,row)=>sum+row.orders_seen,0),items:[...receipts.values()].reduce((sum,row)=>sum+row.items_seen,0)});
+   while(confirmedArchives.size>MAX_CONFIRMED_ARCHIVES)confirmedArchives.delete(confirmedArchives.keys().next().value!);
+  }
+  return days;
+ }catch(error){confirmedArchives.delete(key);throw error;}
+}
+
+async function loadArchivedParrotDays(startDate:string,endDate:string,includeItemDetail:boolean,verifiedSyncRows?:ArchiveSyncRow[],settings?:ReturnType<typeof config>,onValidatedSync?:(rows:ArchiveSyncRow[])=>void):Promise<Map<string,ArchivedParrotDay>>{
   if(startDate>endDate)return new Map();
   const range=`service_date=gte.${encodeURIComponent(startDate)}&service_date=lte.${encodeURIComponent(endDate)}`;
   const syncRange=`sync_date=gte.${encodeURIComponent(startDate)}&sync_date=lte.${encodeURIComponent(endDate)}`;
   const [syncRows,orders,items]=await Promise.all([
-    request<ArchiveSyncRow>(`parrot_history_sync_runs?select=id,sync_date,completed_at,orders_seen,items_seen&${syncRange}&status=eq.SUCCESS&order=sync_date.asc,completed_at.desc,id.desc`),
-    request<ArchiveOrderRow>(`parrot_orders_history?select=service_date,parrot_order_uuid,status,total,total_discounts,customers_count,finished_at,created_at,gross_total:raw->>totalPrice&${range}&order=service_date.asc,parrot_order_uuid.asc`),
-    request<ArchiveItemRow>(`parrot_order_items_history?select=service_date,parrot_item_uuid,parrot_order_uuid,item_status,quantity,total${includeItemDetail?",item_name,category_name,created_at":""}&${range}&order=service_date.asc,parrot_item_uuid.asc`),
+    verifiedSyncRows?Promise.resolve(verifiedSyncRows):request<ArchiveSyncRow>(`parrot_history_sync_runs?select=id,sync_date,completed_at,orders_seen,items_seen&${syncRange}&status=eq.SUCCESS&order=sync_date.asc,completed_at.desc,id.desc`,settings),
+    request<ArchiveOrderRow>(`parrot_orders_history?select=service_date,parrot_order_uuid,status,total,total_discounts,customers_count,finished_at,created_at,gross_total:raw->>totalPrice&${range}&order=service_date.asc,parrot_order_uuid.asc`,settings),
+    request<ArchiveItemRow>(`parrot_order_items_history?select=service_date,parrot_item_uuid,parrot_order_uuid,item_status,quantity,total${includeItemDetail?",item_name,category_name,created_at":""}&${range}&order=service_date.asc,parrot_item_uuid.asc`,settings),
   ]);
-  const syncFence=await request<ArchiveSyncRow>(`parrot_history_sync_runs?select=id,sync_date,completed_at,orders_seen,items_seen&${syncRange}&status=eq.SUCCESS&order=sync_date.asc,completed_at.desc,id.desc`);
+  const syncFence=await request<ArchiveSyncRow>(`parrot_history_sync_runs?select=id,sync_date,completed_at,orders_seen,items_seen&${syncRange}&status=eq.SUCCESS&order=sync_date.asc,completed_at.desc,id.desc`,settings);
   if(JSON.stringify(syncRows)!==JSON.stringify(syncFence))throw new Error("Parrot archive sync changed during the report. Retry the report.");
   if(new Set(orders.map(row=>row.parrot_order_uuid)).size!==orders.length||new Set(items.map(row=>row.parrot_item_uuid)).size!==items.length)throw new Error("Parrot archive changed during pagination. Retry the report.");
   const successful=new Map<string,ArchiveSyncRow>();for(const row of syncRows)if(!successful.has(row.sync_date))successful.set(row.sync_date,row);
@@ -96,5 +162,6 @@ async function loadArchivedParrotDays(startDate:string,endDate:string,includeIte
     }:undefined;
     result.set(date,{date,revenue,grossSales,discounts,orders:dayOrders.length,itemsSold,averageOrder:dayOrders.length?round(revenue/dayOrders.length):0,customers,orderRows:dayOrders.length,itemRows:dayItems.length,lastSyncAt,hourlyRevenue,itemDetail,revenueThrough:(localTime:string)=>round(timedOrders.filter(row=>Boolean(row.time&&row.time<=localTime)).reduce((sum,row)=>sum+row.total,0))});
   }
+  onValidatedSync?.(syncFence);
   return result;
 }

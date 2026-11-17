@@ -121,9 +121,9 @@ function barMonthPeriod(date:string,series:OverviewSeriesPoint[]):OverviewRevenu
 
 async function barSection(retainedOnly=false){
   const now=local(),monthStart=`${now.date.slice(0,8)}01`,currentWeek=operatingWeek(now.date),previousMonday=shiftDate(currentWeek.monday,-7),archiveEnd=shiftDate(now.date,-1),archiveStart=monthStart<previousMonday?monthStart:previousMonday;
-  const archiveRequest=retainedOnly?Promise.resolve(new Map<string,import("@/server/parrot-history-read").ArchivedParrotDay>()):getArchivedParrotDays(archiveStart,archiveEnd);
+  const archiveRequest=retainedOnly?Promise.resolve(new Map<string,import("@/server/parrot-history-read").ArchivedParrotDay>()):getArchivedParrotDays(archiveStart,archiveEnd,false,{reuseConfirmed:true});
   // The month stays readable when a broader weekly comparison refresh fails.
-  const monthArchiveRequest=!retainedOnly&&archiveStart===monthStart?archiveRequest:getArchivedParrotDays(monthStart,archiveEnd);
+  const monthArchiveRequest=!retainedOnly&&archiveStart===monthStart?archiveRequest:getArchivedParrotDays(monthStart,archiveEnd,false,{reuseConfirmed:true});
   const [archiveResult,weekResult,monthArchiveResult]=await Promise.allSettled([archiveRequest,retainedOnly?readRetainedWeek(currentWeek.monday):getFastParrotWeekSnapshot({archive:archiveRequest}),monthArchiveRequest]);
   const monthDates=boundedFinancialDates(monthStart,now.date),monthArchive=monthArchiveResult.status==="fulfilled"?monthArchiveResult.value:null;
   const archivedMonthPoint=(date:string):OverviewSeriesPoint=>{const row=date<now.date?monthArchive?.get(date):null;return{date,value:row?.revenue??null,state:row?"COMPLETE":monthArchive?"MISSING":"UNAVAILABLE"}};
