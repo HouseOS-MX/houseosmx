@@ -21,9 +21,9 @@ describe('House Condition meanings preserve recorded warnings and evidence uncer
   const model=presentHouseControls({...clear,turnover:{total:3,atRisk:2,inspectionDue:0}});
   expect(model.checks.find(c=>c.id==='turnover-readiness')).toMatchObject({meaning:'UNCONFIRMED',level:'FAILED',points:0});expect(model.reasons.some(r=>r.meaning==='BLOCKED')).toBe(false);expect(model.score).toBe(measureHouseControl({...clear,turnover:{total:3,atRisk:2,inspectionDue:0}}).score);
  });
- it.each(['exceptions','maintenance','event'] as const)('preserves the critical %s block and original score',kind=>{
+ it.each(['exceptions','maintenance','event'] as const)('preserves the critical %s score without inferring a physical block from severity alone',kind=>{
   const input={...clear,...(kind==='event'?{event:{recorded:15,required:15,atRisk:0,blockers:1}}:{[kind]:{active:1,critical:1}})};
-  const model=presentHouseControls(input);expect(model.reasons.some(r=>r.meaning==='BLOCKED')).toBe(true);expect(model.score).toBe(measureHouseControl(input).score);
+  const model=presentHouseControls(input);expect(model.reasons.some(r=>r.meaning==='BLOCKED')).toBe(kind==='event');expect(model.checks.some(c=>c.level==='FAILED'&&c.points===0)).toBe(true);expect(model.score).toBe(measureHouseControl(input).score);
  });
  it('separates absent PMS, incomplete event checks and bed readiness from recorded blocks',()=>{
   const model=presentHouseControls({...clear,pmsStatus:'FAILED',unconfirmedBeds:2,event:{recorded:3,required:15,atRisk:0,blockers:0}});expect(model.reasons.every(r=>r.meaning==='UNCONFIRMED')).toBe(true);expect(model.checks.find(c=>c.id==='pms')?.label).toBe('PMS data availability');

@@ -38,7 +38,7 @@ export function HouseConditionCard({condition:conditionSection,priorities,verifi
   <ul className={layout.conditionMeanings} aria-label="House condition reasons">
    {meanings.map(meaning=>{
     const details=reasons.filter(r=>r.meaning===meaning).map(r=>r.detail);
-    if(meaning==='UNCONFIRMED'&&coverageUnconfirmed)details.push(!confirmedControls?'Current control evidence unavailable':conditionSection?.state==='LAST_CONFIRMED'?'Last-confirmed evidence; overall condition not fully current':'Supporting source coverage incomplete');
+    if(meaning==='UNCONFIRMED'&&coverageUnconfirmed)details.push(!confirmedControls?'Current control evidence unavailable':conditionSection?.state==='LAST_CONFIRMED'?'Last-confirmed evidence; overall condition not fully current':`Overall source coverage ${label(condition?.dataHealth||'INCOMPLETE').toLowerCase()}; full condition not confirmed`);
     return details.length?<li key={meaning}><b>{meaning}</b><span>{details.join(' · ')}</span></li>:null;
    })}
   </ul>

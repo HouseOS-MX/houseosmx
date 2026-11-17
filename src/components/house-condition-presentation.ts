@@ -19,14 +19,14 @@ export function presentHouseControls(input:HouseControlInput){
    detail=`${input.turnover.atRisk} of ${input.turnover.total} turnover items at risk / blocked; readiness requires confirmation. This aggregate does not distinguish a recorded block from missing completion evidence, and does not prove work was not done.`;
   }else if(check.id==='event-readiness'){
    meaning=input.event.blockers>0?'BLOCKED':input.event.atRisk>0?'NEEDS ATTENTION':input.event.recorded<input.event.required?'UNCONFIRMED':'CLEAR';
-  }else if(check.level==='FAILED')meaning='BLOCKED';
+  }
   return {...check,label,detail,meaning,points:check.level==='CLEAR'?1:check.level==='WATCH'?.5:0};
  });
  const reasons:{meaning:ConditionMeaning;detail:string}[]=[];
  if(input.blockedBeds>0)reasons.push({meaning:'BLOCKED',detail:`${input.blockedBeds} recorded bed assignment block${input.blockedBeds===1?'':'s'}`});
- if(input.exceptions.critical>0)reasons.push({meaning:'BLOCKED',detail:`${input.exceptions.critical} critical operating exception${input.exceptions.critical===1?'':'s'}`});
+ if(input.exceptions.critical>0)reasons.push({meaning:'NEEDS ATTENTION',detail:`${input.exceptions.critical} critical operating exception${input.exceptions.critical===1?'':'s'}`});
  else if(input.exceptions.active>0)reasons.push({meaning:'NEEDS ATTENTION',detail:`${input.exceptions.active} high-priority operating exception${input.exceptions.active===1?'':'s'}`});
- if(input.maintenance.critical>0)reasons.push({meaning:'BLOCKED',detail:`${input.maintenance.critical} critical maintenance issue${input.maintenance.critical===1?'':'s'}`});
+ if(input.maintenance.critical>0)reasons.push({meaning:'NEEDS ATTENTION',detail:`${input.maintenance.critical} critical maintenance issue${input.maintenance.critical===1?'':'s'}`});
  else if(input.maintenance.active>0)reasons.push({meaning:'NEEDS ATTENTION',detail:`${input.maintenance.active} urgent maintenance issue${input.maintenance.active===1?'':'s'} open`});
  if(input.event.recorded>0){
   if(input.event.blockers>0)reasons.push({meaning:'BLOCKED',detail:`${input.event.blockers} event blocker${input.event.blockers===1?'':'s'}`});
