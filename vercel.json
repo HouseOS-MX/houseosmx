@@ -206,8 +206,9 @@
       "fix/b-current-warning-retirement-20261118": false,
       "fix/dated-house-responsible": false,
       "fix/c-bar-yesterday-missing-source-20261118": false,
-      "fix/b-people-metadata-save-20261118": false,
-      "ui/c-action-required-beacon-20261118": false
+      "ui/c-action-required-beacon-20261118": false,
+      "fix/owner-confirmed-room-move-holds": false,
+      "fix/b-people-metadata-save-20261118": false
     }
   },
   "crons": [

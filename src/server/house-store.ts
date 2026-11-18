@@ -78,6 +78,18 @@ export async function commitWorldBarDocument(propertyId:string,state:unknown,exp
  return remoteRequest<{ok:boolean;documents?:SharedDocument[]}>('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:[{scope,state,expectedRevision}],p_events:[audit],p_updated_by:audit.actor})});
 }
 export type RoomMoveWrite={scope:string;state?:unknown;expectedRevision:number;assertOnly?:boolean};
+/** One Owner-confirmed physical-hold batch plus its audit, atomically. No work/READY or Guest lifecycle writes. */
+export async function commitRoomMoveHoldClearance(writes:RoomMoveWrite[],actorName:string,audit:OperationalEvent){
+ const house=writes.find(w=>!w.assertOnly),actor=await currentHumanAttribution();
+ if(writes.length!==2||!house||house.scope!=='house'||writes.filter(w=>!w.assertOnly).length!==1||!writes.some(w=>w.assertOnly&&w.scope==='canonical:8335835769864192:pms-today')||audit.eventType!=='ROOM_MOVE_PHYSICAL_HOLDS_CLEARED'||audit.entityType!=='ROOM_MOVE_HOLD_BATCH'||audit.propertyId!=='8335835769864192'||!actor||actor.actorName!==actorName)throw Error('Invalid authenticated physical-hold clearance transaction.');
+ const before=await getSharedDocumentRaw('house');if((before?.revision||0)!==house.expectedRevision)return{ok:false as const};
+ const {assertPhysicalHoldClearanceDelta}=await import('./room-move-hold-delta');
+ assertPhysicalHoldClearanceDelta(before?.state,house.state,audit,actor);
+ const prepared=writes.map(w=>w===house?{...w,state:attributeHumanWrite('house',before?.state,w.state,actor)}:w),event={...audit,payload:{...audit.payload,actor}};
+ if(remoteConfig())return remoteRequest<{ok:boolean;documents?:SharedDocument[]}>('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:prepared,p_events:[event],p_updated_by:actorName})});
+ await(await import('./binding-store')).listOperationalEvents({entityId:audit.entityId,limit:1});
+ return sqlite.saveRoomMoveDocuments(prepared,event,actorName);
+}
 /** Existing transaction/ACL only: no new RPC, grant or schema. Never exposed as a generic API. */
 export async function commitRoomMoveDocuments(writes:RoomMoveWrite[],actorName:string,audit?:OperationalEvent){
  const mutations=writes.filter(w=>!w.assertOnly),house=mutations.find(w=>w.scope==='house');
