@@ -22,8 +22,8 @@ export function presentHouseControls(input:HouseControlInput){
   }
   return {...check,label,detail,meaning,points:check.level==='CLEAR'?1:check.level==='WATCH'?.5:0};
  });
- const reasons:{meaning:ConditionMeaning;detail:string;summary:string}[]=[];
- if(input.blockedBeds>0)reasons.push({meaning:'BLOCKED',summary:`${input.blockedBeds} bed block${input.blockedBeds===1?'':'s'}`,detail:`${input.blockedBeds} recorded bed assignment block${input.blockedBeds===1?'':'s'}`});
+ const reasons:{meaning:ConditionMeaning;detail:string;summary:string;control?:'bed-truth'}[]=[];
+ if(input.blockedBeds>0)reasons.push({control:'bed-truth',meaning:'BLOCKED',summary:`${input.blockedBeds} bed block${input.blockedBeds===1?'':'s'}`,detail:`${input.blockedBeds} recorded bed assignment block${input.blockedBeds===1?'':'s'}`});
  if(input.exceptions.critical>0)reasons.push({meaning:'NEEDS ATTENTION',summary:`${input.exceptions.critical} critical exception${input.exceptions.critical===1?'':'s'}`,detail:`${input.exceptions.critical} critical operating exception${input.exceptions.critical===1?'':'s'}`});
  else if(input.exceptions.active>0)reasons.push({meaning:'NEEDS ATTENTION',summary:`${input.exceptions.active} exception${input.exceptions.active===1?'':'s'}`,detail:`${input.exceptions.active} high-priority operating exception${input.exceptions.active===1?'':'s'}`});
  if(input.maintenance.critical>0)reasons.push({meaning:'NEEDS ATTENTION',summary:`${input.maintenance.critical} critical repair${input.maintenance.critical===1?'':'s'}`,detail:`${input.maintenance.critical} critical maintenance issue${input.maintenance.critical===1?'':'s'}`});

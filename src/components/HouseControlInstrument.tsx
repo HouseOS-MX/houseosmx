@@ -43,7 +43,7 @@ export function HouseControlInstrument(props:Props){
       <circle className={styles.ringTrack} cx={geometry.cx} cy={geometry.cy} r={geometry.radius}/>
       <circle className={styles.ring} cx={geometry.cx} cy={geometry.cy} r={geometry.radius} pathLength="100" strokeDasharray={`${measurement.score??0} 100`} transform={`rotate(-90 ${geometry.cx} ${geometry.cy})`}/>
       <text className={styles.score} x={geometry.cx} y={geometry.cy+3}>{scoreText}{measurement.score===null?'':'%'}</text>
-      <text className={styles.scoreUnit} x={geometry.cx} y={geometry.cy+25}>OPERATIONAL CONTROLS</text>
+      <text className={styles.scoreUnit} x={geometry.cx} y={geometry.cy+19}><tspan x={geometry.cx}>OPERATIONAL</tspan><tspan x={geometry.cx} dy="11">CONTROLS</tspan></text>
       <path ref={trace} className={styles.trace} d={geometry.path} data-control-wave/>
     </svg>
     <div className={styles.readout}><span>{measurement.score===null?"Controls unavailable":`${measurement.satisfied}/${measurement.total} controls clear`} · {(props.sourceState??"INCOMPLETE").replaceAll("_"," ")}</span><button className={styles.pause} type="button" aria-pressed={paused} disabled={reduced} onClick={()=>setPaused(value=>!value)}>{reduced?'Reduced motion':paused?'Play wave':'Pause wave'}</button></div>
