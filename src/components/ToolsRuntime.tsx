@@ -111,11 +111,14 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
   const {user}=useAccessSession();
   const scheduleSaving=useRef(false);
   const maintenanceSaving=useRef(false);
-  const acceptMaintenance=async(response:Response,authority:ReturnType<typeof getClientSecuritySnapshot>)=>{
+  const maintenanceRevision=useRef(0);maintenanceRevision.current=Math.max(maintenanceRevision.current,sync.revision);
+  const acceptMaintenance=async(response:Response,authority:ReturnType<typeof getClientSecuritySnapshot>,receipt?:{ticketId:string;operationId:string})=>{
     const envelope=await response.json().catch(()=>null);
     if(!isClientSecurityCurrent(authority))throw Error('Access changed; reopen Maintenance under the current session.');
     if(!response.ok||!envelope?.state||!Number.isFinite(envelope.revision)||!acceptCanonical)throw Error(envelope?.error||'Canonical Maintenance readback is unavailable.');
-    acceptCanonical(envelope);return envelope;
+    if(envelope.revision<maintenanceRevision.current)throw Error('Newer saved Maintenance is already visible. The older response was not applied; refresh before retrying.');
+    if(receipt&&!envelope.state.maintenanceTickets?.some((ticket:MaintenanceTicket)=>ticket.id===receipt.ticketId&&ticket.workSteps?.history.some(entry=>entry.id===receipt.operationId)))throw Error('Step save receipt is unconfirmed. Retry the same action to recover its canonical receipt.');
+    maintenanceRevision.current=envelope.revision;acceptCanonical(envelope);return envelope;
   };
   const recurrenceRequest=async(command:ActivityRecurrenceCommand)=>{
     let receipt:RecurrenceReceipt|undefined;
@@ -158,7 +161,7 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
       try{
         const response=await fetch(`/api/maintenance/${encodeURIComponent(ticketId)}/steps`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(command),signal:AbortSignal.timeout(15000)});
         if(!response.ok){const body=await response.json().catch(()=>null);return{ok:false,error:body?.error||`Step was not confirmed (${response.status}).`,uncertain:response.status>=500};}
-        const envelope=await acceptMaintenance(response,authority);return{ok:true,warning:envelope.auditWarning};
+        const envelope=await acceptMaintenance(response,authority,{ticketId,operationId:command.operationId});return{ok:true,warning:envelope.auditWarning};
       }catch(error){return{ok:false,error:error instanceof Error?error.message:'Step save outcome is unconfirmed.',uncertain:true};}
       finally{maintenanceSaving.current=false;}
     },
