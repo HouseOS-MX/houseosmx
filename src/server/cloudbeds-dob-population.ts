@@ -3,6 +3,7 @@ import type {GuestSignal} from "@/server/cloudbeds-guest-intelligence";
 import type {CloudbedsTodaySnapshot} from '@/server/cloudbeds';
 import type {DobEvidence} from '@/server/cloudbeds-dob';
 import {buildDobUnresolvedBreakdown,type DobUnresolvedBreakdown} from '@/domain/dob-unresolved-positions';
+import {buildDobReservationContexts,type DobReservationContext} from '@/domain/dob-reservation-context';
 
 /** DOB capture follows authoritative guest state, not scheduled stay boundaries. */
 export function isCurrentDobGuest(guest:Pick<GuestSignal,"status">){
@@ -33,7 +34,7 @@ export type CurrentDobCoverage={
  sourceStatus:'COMPLETE'|'PARTIAL'|'UNAVAILABLE';populationAsOf:string|null;dobEvidenceAsOf:string|null;dobAttemptAsOf:string|null;
  sourceObservedPopulation:number|null;reconciliation:'CURRENT_PMS_MEMBERSHIP_WITH_RETAINED_DOB_EVIDENCE';
 };
-export type CurrentDobProjection={coverage:CurrentDobCoverage;guests:GuestSignal[];missingGuests:GuestSignal[];states:Record<string,'PRESENT'|'MISSING'|'UNKNOWN'>;unresolvedReservations?:DobUnresolvedBreakdown};
+export type CurrentDobProjection={coverage:CurrentDobCoverage;guests:GuestSignal[];missingGuests:GuestSignal[];states:Record<string,'PRESENT'|'MISSING'|'UNKNOWN'>;unresolvedReservations?:DobUnresolvedBreakdown;reservationContexts?:Record<string,DobReservationContext>};
 
 /** The PMS current reservation population supplies the only live denominator.
  * Profile omission is not departure evidence; a complete PMS membership set is. */
@@ -83,5 +84,6 @@ export function reconcileCurrentDobCoverage(input:{population:DobPopulation|null
  coverage.coveragePct=population.authoritative?(expectedGuests?coverage.dobKnown/expectedGuests*100:0):null;
  coverage.birthdayAlertsComplete=coverage.populationComplete&&coverage.dobUnresolved===0?missingGuests.length===0:false;
  const unresolvedReservations=buildDobUnresolvedBreakdown({total:coverage.dobUnresolved,expectedGuests,stays:population.stays,accepted:guests.map(guest=>({reservationID:guest.reservationID,state:states[dobGuestKey(guest)]})),candidates,identityEvidenceAvailable:sourceStatus!=='UNAVAILABLE'});
- return{coverage,guests,missingGuests,states,unresolvedReservations};
+ const reservationContexts=buildDobReservationContexts({expectedGuests,stays:population.stays,accepted:guests.map(guest=>({reservationID:guest.reservationID,state:states[dobGuestKey(guest)]}))});
+ return{coverage,guests,missingGuests,states,unresolvedReservations,reservationContexts};
 }

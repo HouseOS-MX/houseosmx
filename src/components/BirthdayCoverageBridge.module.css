@@ -16,6 +16,19 @@
 .unresolvedTable{width:100%;min-width:620px;border-collapse:collapse;table-layout:fixed;font-size:12px;line-height:1.45}
 .unresolvedTable th,.unresolvedTable td{vertical-align:top;text-align:left;padding:9px 6px;border-top:1px solid var(--line,#c8c3b9);overflow-wrap:anywhere}
 .unresolvedTable tbody th{font-family:var(--mono);font-weight:500}
+.gapSummary{font-size:12px;line-height:1.5}
+.reservationType{display:block;margin-top:4px;font:12px/1.4 var(--font-body,Arial,sans-serif)}
+.namedGroup{padding:12px}
+.namedGroup+.namedGroup{border-top:1px solid var(--line,#c8c3b9)}
+.namedGroup h4{margin:0 0 8px;font-size:13px;line-height:1.5}
+.namedGroup p{font-size:12px;line-height:1.5;margin:0}
+.namedList{list-style:none;padding:0;margin:0}
+.namedGuest{display:grid;grid-template-columns:minmax(130px,1fr) minmax(160px,1.3fr) minmax(130px,1fr) minmax(140px,1fr);gap:12px;padding:12px 0;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.namedGuest+.namedGuest{border-top:1px solid var(--line,#c8c3b9)}
+.namedGuest>div{min-width:0}
+.namedGuest span{display:block;margin-top:3px}
+.dobMissing{color:var(--red)}
+@media(max-width:700px){.namedGuest{grid-template-columns:1fr;gap:8px}.namedGroup{padding:10px}}
 .coverageRate{display:block;margin-top:3px;font:600 10px/1.3 var(--mono);white-space:normal;overflow-wrap:anywhere;color:var(--muted)}
 .coverageRate[data-dob-coverage-band="LOW"]{color:var(--color-danger,var(--red))}
 .coverageRate[data-dob-coverage-band="ATTENTION"]{color:var(--color-warning,var(--amber))}
