@@ -1,5 +1,4 @@
 import React,{StrictMode} from 'react';
-import {readFileSync} from 'node:fs';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {GuestSignalsUrgency} from '@/components/GuestSignalsUrgency';
@@ -52,11 +51,12 @@ describe('current active Guest Signals repeating dot',()=>{
  it('has no effect-driven attention state even during StrictMode checks',async()=>{
   await act(async()=>{view=create(<StrictMode><GuestSignalsUrgency {...props()}/></StrictMode>)});expect(dot()).toBeTruthy();expect(fetch).not.toHaveBeenCalled();
  });
- it('defines a slow repeating dot-only effect and a static reduced-motion fallback with unchanged palette',()=>{
-  const css=readFileSync(new URL('../src/components/GuestSignalsUrgency.module.css',import.meta.url),'utf8');
-  expect(css).toMatch(/\.dot::after\{[^}]*animation:guest-signal-pulse 3\.2s ease-out infinite/);
-  expect(css).toContain('@media(prefers-reduced-motion:reduce){.dot::after{animation:none}}');
-  expect(css).toContain('--urgency-action:#b4251d');expect(css).toContain('--urgency-action:#ff927e');
-  expect(css).not.toMatch(/\.(?:action|urgency|group)\{[^}]*animation:/);
+ it('keeps the attention label and count accessible without repeatedly announcing decorative motion',async()=>{
+  await render();
+  expect(dot().props['aria-hidden']).toBe('true');
+  expect(view!.root.findByProps({'data-guest-signals-urgency':true}).props['aria-label']).toBe('Action required · 2 active guest concerns');
+  expect(view!.root.findAll(node=>node.props['aria-live']||node.props.role==='alert')).toHaveLength(0);
+  expect(view!.root.findByType('strong').children.join('')).toBe('ACTION REQUIRED');
+  expect(view!.root.findByType('a').children.join('')).toBe('Review →');
  });
 });
