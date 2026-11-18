@@ -27,8 +27,9 @@ export function toolsActorScope(value:unknown,profile:AccessProfile,actor:Actor)
  const trainingTeam=any(profile,['TRAINING_TEAM_COMPETENCY_VIEW','TRAINING_ASSIGN','TRAINING_COMPETENCY_VERIFY','TRAINING_CERTIFY']);
  const training=(row:Row)=>trainingTeam||Boolean(person&&row.personId===person.id&&any(profile,['TRAINING_ASSIGNED_VIEW','TRAINING_OWN_COMPETENCY_VIEW','TRAINING_COMPLETE']));
  const maintenanceTeam=any(profile,['MAINTENANCE_ASSIGN','MAINTENANCE_VERIFY','MAINTENANCE_HISTORY_VIEW']);
- const maintenance=(row:Row)=>maintenanceTeam||Boolean(person&&hasPermission(profile,'MAINTENANCE_VIEW')&&row.assignedPersonId===person.id)||Boolean(hasPermission(profile,'MAINTENANCE_CREATE')&&object(object(row.humanAttribution).created).actorUserId===actor.id);
- return {person,departments,schedule,propertySchedule,departmentSchedule,training,trainingTeam,maintenance,maintenanceTeam};
+ const maintenanceWrite=(row:Row)=>maintenanceTeam||Boolean(person&&hasPermission(profile,'MAINTENANCE_VIEW')&&row.assignedPersonId===person.id)||Boolean(hasPermission(profile,'MAINTENANCE_CREATE')&&object(object(row.humanAttribution).created).actorUserId===actor.id);
+ const maintenance=(row:Row)=>maintenanceWrite(row)||Boolean(person&&hasPermission(profile,'MAINTENANCE_VIEW')&&rows(object(row.workSteps).steps).some(step=>step.personId===person.id));
+ return {person,departments,schedule,propertySchedule,departmentSchedule,training,trainingTeam,maintenance,maintenanceWrite,maintenanceTeam};
 }
 
 /** A projection of the one canonical Tools document; it is never a new store. */
@@ -122,7 +123,7 @@ export function prepareScopedToolsWrite(value:unknown,submitted:unknown,profile:
    const prior=rows(old[key]).find(prior=>prior.id===row.id);
    if(equal(prior,row))continue;
    if(key==='scheduleAssignments'&&(!scope.schedule(row)||prior&&!scope.schedule(prior)))return {state:old,denial:'Schedule write is outside the authorized Person/department/property scope.'};
-   if(key==='maintenanceTickets'&&!full&&prior&&!scope.maintenance(prior))return {state:old,denial:'This Maintenance ticket is assigned to another Person.'};
+   if(key==='maintenanceTickets'&&!full&&prior&&!scope.maintenanceWrite(prior))return {state:old,denial:'This Maintenance ticket is assigned to another Person. Use the assigned repair-step action for step work.'};
    if(key==='maintenanceTickets'&&!full&&!prior&&['assignedPersonId','assignedPersonName','requiredOutcome','assignmentDue','assignedAt'].some(key=>row[key]!==undefined)&&!hasPermission(profile,'MAINTENANCE_ASSIGN'))return {state:old,denial:'Maintenance intake cannot establish a named work assignment without MAINTENANCE_ASSIGN.'};
    if(key==='trainingProgress'){
     if(!scope.training(row)||prior&&!scope.training(prior))return {state:old,denial:'Training progress belongs to another Person.'};
