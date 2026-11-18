@@ -7,7 +7,7 @@ import type {ScheduleAssignment} from '@/domain/tools';
 
 const auth=vi.hoisted(()=>({user:{id:'owner-one',role:'Owner'},profile:{permissions:'ALL',properties:['8335835769864192']} as any,verification:'AUTHENTICATED'}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>auth}));
-vi.mock('@/components/StaffIdentity',()=>({StaffIdentity:({name,personId,nameSuffix}:any)=><span data-person-id={personId}><span role="img" aria-label={'Portrait for '+name}/><span>{name}{nameSuffix}</span></span>}));
+vi.mock('@/components/StaffIdentity',()=>({StaffIdentity:({name,personId,nameSuffix,context}:any)=><span data-person-id={personId} data-photo-context={context}><span role="img" aria-label={'Portrait for '+name}/><span>{name}{nameSuffix}</span></span>}));
 import {HouseCoverage} from '@/components/HouseCoverage';
 
 const date='2026-11-11',personId='person-house',propertyId='8335835769864192';
@@ -46,11 +46,12 @@ describe('one canonical standing identity with published Management hours',()=>{
  it('uses Person ID even when the saved shift label differs from the canonical name',async()=>{
   const root=await mount(component([assignment({person:'Former schedule label'})]));expect(identity(root)).toHaveLength(1);expect(shared(root)).toHaveLength(1);expect(text(root)).not.toContain('Former schedule label');
  });
- it.each(['different-id','missing-id'] as const)('does not merge a same-name shift with %s',async kind=>{
-  const rows=[assignment({personId:kind==='missing-id'?undefined:'other-person'})],root=await mount(component(rows));expect(identity(root)).toHaveLength(1);expect(shared(root)).toHaveLength(0);expect(text(root)).toContain('Published management coverage');expect(root.root.findAllByProps({'data-coverage-shift':'house-shift'})).toHaveLength(1);
+ it('keeps the confirmed canonical name among multiple explicit dated people without borrowing its identity for another Person',async()=>{const rows=[assignment({person:'Former schedule label'}),assignment({id:'second-house',personId:'another-person',person:'Another dated responsible',start:'15:00',end:'21:00'})],before=structuredClone(rows),root=await mount(component(rows));expect(identity(root)).toHaveLength(1);expect(identity(root,'another-person')).toHaveLength(1);expect(text(root)).not.toContain('Former schedule label');expect(text(root)).toContain('Tanya');expect(text(root)).toContain('Another dated responsible');expect(root.root.findByProps({'data-person-id':personId}).props['data-photo-context']).toBe('house-shift');expect(rows).toEqual(before);});
+ it.each(['different-id','missing-id'] as const)('uses only the dated Person identity, never the same-name standing mapping, with %s',async kind=>{
+  const rows=[assignment({personId:kind==='missing-id'?undefined:'other-person'})],before=structuredClone(rows),root=await mount(component(rows));expect(identity(root)).toHaveLength(0);expect(root.root.findAllByProps({'data-dated-house-responsibility':true})).toHaveLength(1);expect(root.root.findAllByProps({'data-photo-context':'house-shift'})).toHaveLength(1);if(kind==='different-id')expect(identity(root,'other-person')).toHaveLength(1);expect(text(root)).not.toContain('Published management coverage');expect(root.root.findAllByProps({'data-coverage-shift':'house-shift'})).toHaveLength(1);expect(rows).toEqual(before);
  });
  it('preserves another manager and their own hours alongside the one standing identity',async()=>{
-  const rows=[assignment(),assignment({id:'other-shift',personId:'other-manager',person:'Another manager',start:'13:00',end:'21:00'})],before=structuredClone(rows),root=await mount(component(rows));
+  const rows=[assignment(),assignment({id:'other-shift',personId:'other-manager',person:'Another manager',position:'Manager on Duty',start:'13:00',end:'21:00'})],before=structuredClone(rows),root=await mount(component(rows));
   expect(identity(root)).toHaveLength(1);expect(identity(root,'other-manager')).toHaveLength(1);expect(shared(root)).toHaveLength(1);expect(text(root)).toContain('13:00–21:00');expect(text(root)).toContain('Another manager');expect(rows).toEqual(before);
  });
  it('retains every same-Person published occurrence without repeating the identity',async()=>{
@@ -61,7 +62,7 @@ describe('one canonical standing identity with published Management hours',()=>{
   expect(identity(root)).toHaveLength(1);expect(dots(root)).toHaveLength(0);if(kind==='retained')expect(text(root)).toContain('Last confirmed roster');
  });
  it('does not suppress an independent shift when the standing lookup is unavailable',async()=>{
-  vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({error:'Unavailable'}),{status:503}));const root=await mount();expect(shared(root)).toHaveLength(0);expect(identity(root)).toHaveLength(1);expect(text(root)).toContain('Standing identities are unavailable');expect(text(root)).toContain('Published management coverage');
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({error:'Unavailable'}),{status:503}));const root=await mount();expect(identity(root)).toHaveLength(1);expect(text(root)).toContain('Standing identities are unavailable');expect(root.root.findAllByProps({'data-dated-house-responsibility':true})).toHaveLength(1);expect(root.root.findAllByProps({'data-photo-context':'house-shift'})).toHaveLength(1);expect(text(root)).not.toContain('Published management coverage');
  });
  it('starts and expires only at the existing CDMX boundaries without another read or mutation',async()=>{
   vi.setSystemTime(new Date('2026-11-11T11:59:59-06:00'));const rows=[assignment()],before=structuredClone(rows),root=await mount(component(rows));expect(dots(root)).toHaveLength(0);
