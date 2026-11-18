@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/d-bar-weekday-countdown-20261118": false,
       "fix/d-save-integrity-20261118": false,
       "fix/c-maria-actual-expense-save-20261117": false,
       "ui/b-drink-winners-dates": false,

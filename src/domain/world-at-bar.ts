@@ -1,4 +1,5 @@
 import {hasPermission,hasPropertyAccess,type AccessProfile} from '@/config/access/permissions';
+import {operatingDateFor} from './operating-day';
 
 export const WORLD_BAR_ZONE='America/Mexico_City';
 export const WORLD_BAR_ENTITY='WORLD_AT_BAR';
@@ -69,8 +70,12 @@ export function prepareWorldBar(state:WorldBarState|null,command:WorldBarCommand
 const sum=(values:Record<string,number>)=>Object.values(values).reduce((a,b)=>a+b,0);
 /** Closing is a display/control deadline, independent of game and calendar-day reporting. */
 export function worldBarClosing(state:WorldBarState|null,at:string){
- const date=worldBarParts(at).date,saved=state?.closing;
- return saved&&(saved.date===date||Date.parse(saved.deadline)>Date.parse(at))?{...saved}:{date,deadline:worldBarWindow(date,'00:00','23:00').to};
+ // Keep the named bar night through midnight using the existing CDMX day boundary.
+ // Explicit staff extensions remain authoritative, including legacy 23:00 nights.
+ const date=operatingDateFor(new Date(at)),saved=state?.closing;
+ if(saved&&(saved.date===date||Date.parse(saved.deadline)>Date.parse(at)))return {...saved};
+ const end=['23:00','23:00','00:00','23:00','00:00','00:00','00:00'][new Date(date+'T12:00:00Z').getUTCDay()];
+ return {date,deadline:worldBarWindow(date,'00:00',end).to};
 }
 export function projectWorldBar(state:WorldBarState|null,revision:number,actor:WorldBarActor,at:string){
  const p=worldBarParts(at),days=state?.month===p.date.slice(0,7)?state.days:{},today=days[p.date]??{countries:{},hours:{}},entries=state?.game.entries.filter(e=>!e.undoneAt)??[],counts:Record<string,number>={};for(const e of entries)counts[e.country]=(counts[e.country]||0)+1;
