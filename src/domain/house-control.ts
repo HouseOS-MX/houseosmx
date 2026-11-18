@@ -15,6 +15,8 @@ export type HouseControlInput={
   turnover:{total:number;atRisk:number;inspectionDue:number};
   blockedBeds:number;
   unconfirmedBeds?:number;
+  /** Retired commissioning context only; never a current alert or physical acceptance. */
+  commissioningHistoryBeds?:number;
 };
 
 export type HouseControlMeasurement={
@@ -56,7 +58,7 @@ export function measureHouseControl(input:HouseControlInput):HouseControlMeasure
     id:"bed-truth",
     label:"Physical bed truth",
     level:input.blockedBeds>0?"FAILED":(input.unconfirmedBeds??0)>0?"WATCH":"CLEAR",
-    detail:input.blockedBeds>0?`${input.blockedBeds} blocked by assignment discrepancy`:(input.unconfirmedBeds??0)>0?`${input.unconfirmedBeds} units have unconfirmed readiness after commissioning history retirement · independent verification still required`:"No physical assignment block",
+    detail:input.blockedBeds>0?`${input.blockedBeds} blocked by assignment discrepancy`:(input.unconfirmedBeds??0)>0?`${input.unconfirmedBeds} units have unconfirmed current readiness · independent verification still required`:"No physical assignment block",
   });
 
   if(input.event.recorded>0){
