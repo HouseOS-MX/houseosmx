@@ -25,7 +25,12 @@ export function validEvidencePath(value:string){return Boolean(value)&&!value.in
 
 async function ensureBucket(c:NonNullable<Config>){
   const headers=authHeaders(c);const check=await fetch(`${c.url}/storage/v1/bucket/${encodeURIComponent(c.bucket)}`,{cache:"no-store",headers});if(check.ok)return;
-  if(check.status!==404){const text=await check.text();throw new Error(`Evidence bucket check failed (${check.status})${text?`: ${text.slice(0,180)}`:""}`)}
+  if(check.status!==404){
+    const text=await check.text();let missingBucket=false;
+    // Legacy Storage returns NoSuchBucket as HTTP 400. Other failures must not provision storage.
+    if(check.status===400){try{const body=JSON.parse(text);missingBucket=body?.code==="NoSuchBucket"||body?.error==="NoSuchBucket"}catch{/* Non-JSON errors remain failures. */}}
+    if(!missingBucket)throw new Error(`Evidence bucket check failed (${check.status})${text?`: ${text.slice(0,180)}`:""}`);
+  }
   const create=await fetch(`${c.url}/storage/v1/bucket`,{method:"POST",headers:{...headers,"content-type":"application/json"},body:JSON.stringify({id:c.bucket,name:c.bucket,public:false,file_size_limit:MAX_BYTES})});
   if(!create.ok&&create.status!==409){const text=await create.text();throw new Error(`Evidence bucket creation failed (${create.status})${text?`: ${text.slice(0,180)}`:""}`)}
 }
