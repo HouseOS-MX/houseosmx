@@ -2,6 +2,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {describe,it,expect,vi,afterEach} from 'vitest';
 import {HouseConditionCard} from '@/components/HouseConditionCard';
+import {OperationalAttention} from '@/components/OverviewOperationalSurface';
 import {presentHouseControls} from '@/components/house-condition-presentation';
 import {measureHouseControl,type HouseControlInput} from '@/domain/house-control';
 import {CanonicalBirthdayCoverage,DobCoverageRate} from '@/components/BirthdayCoverageBridge';
@@ -14,6 +15,15 @@ const mixed:HouseControlInput={...clear,blockedBeds:3,unconfirmedBeds:4,maintena
 const card=(controls:HouseControlInput=mixed,asOf=new Date().toISOString(),state:'CURRENT'|'LAST_CONFIRMED'|'UNAVAILABLE'='CURRENT')=>renderToStaticMarkup(<HouseConditionCard condition={{state,asOf,source:'Synthetic saved evidence',data:{condition:'INCOMPLETE',dataHealth:'INCOMPLETE',reason:'Coverage incomplete',controls,tone:'INCOMPLETE'}}} showUnconfirmedInstrument/>);
 afterEach(()=>vi.useRealTimers());
 describe('House Condition meanings preserve recorded warnings and evidence uncertainty',()=>{
+ it.each([1,7,51])('keeps %s retired commissioning units in Details without a current alert or score deduction',count=>{
+  const input={...clear,commissioningHistoryBeds:count,maintenance:{active:1,critical:0},turnover:{total:8,atRisk:0,inspectionDue:0}},before=structuredClone(input),html=card(input),at=html.indexOf('<details'),closed=html.slice(0,at),details=html.slice(at);
+  expect(closed).toContain('1 urgent repair');expect(closed).toContain('90 percent');expect(closed).not.toContain(`${count} beds`);expect(closed).not.toContain('Commissioning history');expect(details).toContain(`${count} units with retired commissioning flags`);expect(details).toContain('Excluded from today');expect(details).toContain('does not verify a bed');expect(details).toContain('Guest Care');expect(input).toEqual(before);
+  expect(presentHouseControls(input).reasons).toEqual(presentHouseControls({...input,commissioningHistoryBeds:undefined}).reasons);
+  const attention=renderToStaticMarkup(<OperationalAttention data={{condition:{data:{controls:input}},priorities:{data:null},context:{data:null}} as any}/>);expect(attention).not.toContain('units with unconfirmed readiness');expect(attention).toContain('urgent or critical maintenance');
+ });
+ it.each([{blockedBeds:1},{unconfirmedBeds:2},{pmsStatus:'FAILED' as const},{maintenance:{active:1,critical:1}},{exceptions:{active:1,critical:1}},{event:{recorded:15,required:15,atRisk:0,blockers:1}},{turnover:{total:3,atRisk:2,inspectionDue:0}},{turnover:{total:3,atRisk:0,inspectionDue:1}}])('preserves each real current control deduction with historical flags: %j',patch=>{
+  const current={...clear,...patch},withHistory={...current,commissioningHistoryBeds:51};expect(measureHouseControl(withHistory)).toEqual(measureHouseControl(current));expect(presentHouseControls(withHistory).reasons).toEqual(presentHouseControls(current).reasons);expect(measureHouseControl(withHistory).score).toBeLessThan(100);
+ });
  it('keeps compact counts above the ring and the complete explanations inside Details',()=>{
   const html=card(),at=html.indexOf('<details'),closed=html.slice(0,at),details=html.slice(at);
   for(const value of ['NEEDS ATTENTION','1 urgent repair','UNCONFIRMED','19/26 turnovers','4 beds','source coverage'])expect(closed).toContain(value);
