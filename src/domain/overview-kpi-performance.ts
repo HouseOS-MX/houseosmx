@@ -110,7 +110,8 @@ const barTarget=(date:string):KpiTarget=>({scope:((({date:_,...scope})=>scope)(b
 export function assessClosedBarKpi(snapshot:BarSnapshot|null,date:string,sourceState:string,now=new Date()):KpiAssessment{
  const scope=barScope(date),captured=snapshot?kpiCalendarDate(snapshot.asOf):null,today=kpiCalendarDate(now);
  const evidence:KpiEvidence={source:"Parrot closed-day finished-order net sales",date:snapshot?.date??null,asOf:snapshot?.asOf??null,freshness:sourceState==="CURRENT"&&snapshot?.freshness==="LIVE"?"COMPLETE":"UNAVAILABLE",complete:snapshot?.coverage?.truncated===false&&Boolean(today&&captured&&date<today&&captured>date),phase:"CLOSED"};
- return assessKpi({scope,actual:snapshot?.summary.revenue,evidence,target:barTarget(date)});
+ if(!snapshot)return neutralKpi(scope,null,evidence,"Saved closed-day Bar sales are not available yet.",barTarget(date));
+ return assessKpi({scope,actual:snapshot.summary.revenue,evidence,target:barTarget(date)});
 }
 
 /** Reuse the existing approved pace assessment only when it describes this exact displayed amount/date. */

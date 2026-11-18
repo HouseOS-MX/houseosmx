@@ -8,7 +8,7 @@ import OverviewPage from "@/app/operations/overview/page";
 import pageStyles from "@/app/operations/overview/overview.module.css";
 import {overviewAccommodationPayload,overviewDate,overviewYesterday,overviewFinance,overviewManagement,overviewParrot} from "./helpers/overview-accommodation-fixture";
 
-const mocks=vi.hoisted(()=>({weak:false,estimated:false,occupancy:50}));
+const mocks=vi.hoisted(()=>({weak:false,estimated:false,occupancy:50,missingBar:false}));
 vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:{id:"fixture-owner",label:"Owner",mode:"USER",properties:"ALL",permissions:"ALL"},user:{id:"fixture-owner"},verification:"AUTHENTICATED"})}));
 vi.mock("@/components/HouseRuntime",()=>({useHouseRuntime:()=>({state:{operatingDate:"2026-10-21",exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}}})}));
 vi.mock("@/components/ToolsRuntime",()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[],scheduleStatus:"PUBLISHED"}})}));
@@ -17,17 +17,27 @@ vi.mock("@/lib/use-overview-source",async original=>({...await original<typeof i
  const diagnostic={state:"COMPLETE",unresolvedRecords:0,unassignedUnits:0};
  const pms={ok:true,date:overviewDate,asOf:"2026-10-21T18:00:00Z",sync:{freshness:"LIVE"},housekeeping:[],counts:{occupancyPct:mocks.occupancy,occupancyEstimated:mocks.estimated,bookedUnits:61,occupiedUnits:60,configuredBedCapacity:122,availableUnits:62,inHouseGuests:42,housekeepingAvailable:true},activity:{inHouseGuests:42,inHouseUnits:30,arrivalGuests:12,arrivalUnits:10,pendingArrivalGuests:3,departureGuests:8,departureUnits:7,pendingDepartureGuests:0,diagnostics:{arrivals:diagnostic,departures:diagnostic}}};
  const value=url.startsWith('/api/operations/staff-overview')?overviewOperationalFixture({date:overviewDate,pms:pms as any,retained:mocks.weak}):url==="/api/reports/accommodation-performance"?overviewAccommodationPayload():url.endsWith("/cloudbeds/today")?pms:url.endsWith("/finance")?overviewFinance:url.endsWith("/management")?overviewManagement:url.endsWith("/parrot/yesterday")?{...overviewParrot,coverage:{truncated:false}}:url.endsWith("/parrot/today")?{...overviewParrot,date:overviewDate,summary:{revenue:4500,finishedOrders:20},coverage:{truncated:false}}:null;
- return{value,state:value?(mocks.weak?"LAST_CONFIRMED":"CURRENT"):"UNAVAILABLE",lastConfirmedAt:"2026-10-21T18:00:00Z",latestAttempt:value?"SUCCESS":null,error:""};
+ const visibleValue=mocks.missingBar&&url.endsWith("/parrot/yesterday")?null:value;
+ return{value:visibleValue,state:visibleValue?(mocks.weak?"LAST_CONFIRMED":"CURRENT"):"UNAVAILABLE",lastConfirmedAt:"2026-10-21T18:00:00Z",latestAttempt:visibleValue?"SUCCESS":mocks.missingBar&&url.endsWith("/parrot/yesterday")?"FAILURE":null,error:""};
 }}));
 vi.mock("next/link",()=>({default:({children,...props}:React.ComponentProps<"a">)=>createElement("a",props,children)}));
 
-beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime("2026-10-21T18:00:00Z");vi.stubGlobal("React",React);mocks.weak=false;mocks.estimated=false;mocks.occupancy=50});
+beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime("2026-10-21T18:00:00Z");vi.stubGlobal("React",React);mocks.weak=false;mocks.estimated=false;mocks.occupancy=50;mocks.missingBar=false});
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers()});
 const markup=()=>renderToStaticMarkup(createElement(OverviewPage));
 const section=(html:string,label:string)=>{const title=html.indexOf(`<h3>${label}</h3>`),start=html.lastIndexOf("<section",title);return html.slice(start,html.indexOf("</section>",title)+10)};
 const isBaseline=process.env.KPI_VISUAL_BASELINE==="1";
 
 describe("Overview KPI presentation and unchanged values",()=>{
+ it("explains the real Yesterday card's missing saved Bar source without suggesting the wrong date or zero sales",()=>{
+  mocks.missingBar=true;
+  const yesterday=section(markup(),"Yesterday");
+  expect(yesterday).toContain("Not available yet");
+  expect(yesterday).toContain("Parrot POS · closed-day sales");
+  expect(yesterday).toContain("Saved closed-day Bar sales are not available yet.");
+  expect(yesterday).not.toContain("Source service date does not match this KPI.");
+  expect(yesterday).not.toContain("1,234");
+ });
  it("keeps Today and Yesterday amounts, labels and original source descriptions",()=>{
   const html=markup(),today=section(html,"Today"),yesterday=section(html,"Yesterday");
   for(const value of ["50%","42","12","8","27.87%","588.31","163.95","42.86%","781.89","335.10","9,000","14,000","4,500"])expect(today).toContain(value);
