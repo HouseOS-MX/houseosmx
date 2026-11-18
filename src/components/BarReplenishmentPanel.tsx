@@ -58,12 +58,13 @@ export function BarReplenishmentPanel({propertyId='8335835769864192',sourceAsOf,
  const received=order?receivedQuantities(order):{},purchasable=order?.lines.filter(row=>row.purchaseQuantity!==null&&row.purchaseQuantity>0)||[];
  const subtotal=purchasable.filter(row=>row.purchaseAmount!==null).reduce((sum,row)=>sum+row.purchaseAmount!,0),completeCost=Boolean(purchasable.length&&purchasable.every(row=>row.purchaseAmount!==null));
  const receiptFeedback=feedbackAction==='RECEIVE'&&Boolean(order);
- const saveFeedback=(notice||hasRetry)&&<div className={styles.saveFeedback} role="group" aria-label={receiptFeedback?'Delivery save feedback':'Order save feedback'}>{notice&&<p role={failure?'alert':'status'}>{notice}</p>}{hasRetry&&<button className="btn" disabled={busy} onClick={()=>void change(String(pending.current?.action),true)}>Retry same saved intent</button>}</div>;
+ const purchaseFeedback=feedbackAction==='PURCHASE'&&Boolean(contextData?.permissions.manage&&items.length);
+ const saveFeedback=(notice||hasRetry)&&<div className={styles.saveFeedback} role="group" aria-label={receiptFeedback?'Delivery save feedback':purchaseFeedback?'Purchase save feedback':'Order save feedback'}>{notice&&<p role={failure?'alert':'status'}>{notice}</p>}{hasRetry&&<button className="btn" disabled={busy} onClick={()=>void change(String(pending.current?.action),true)}>Retry same saved intent</button>}</div>;
  return <section id="weekly-order" className={`card ${styles.view}`} aria-label="Weekly replenishment order">
   <div className="cardhead"><h3>Weekly replenishment</h3><span>Sunday / Monday review → Tuesday delivery</span></div>
   <p>PAR is the desired replenished stock after Tuesday delivery. Generate a saved review list; this does not contact suppliers, authorize payment or change Parrot stock.</p>
   <div className="actions"><label>Tuesday delivery <input aria-label="Tuesday delivery" type="date" value={delivery} disabled={busy||hasRetry} onChange={event=>setDelivery(event.target.value)}/></label><button className="btn" disabled={busy} onClick={()=>void read().catch(error=>{setFailure(true);setNotice(error.message);})}>Reload saved list</button>{data?.permissions.manage&&!order&&<button className="btn primary" disabled={busy} onClick={()=>void change('GENERATE')}>Generate order</button>}</div>
-  {!receiptFeedback&&saveFeedback}
+  {!receiptFeedback&&!purchaseFeedback&&saveFeedback}
   {data&&!data.permissions.manage&&<p>Read-only stock access. Order and receipt actions require existing stock-count permission.</p>}
   {data?.openOrders.length? <p>Outstanding supplier orders: {data.openOrders.map(row=><button className="btn" disabled={busy||hasRetry} key={row.id} onClick={()=>setDelivery(row.deliveryDate)}>{row.deliveryDate}</button>)}</p>:null}
   {order&&<>
@@ -79,7 +80,7 @@ export function BarReplenishmentPanel({propertyId='8335835769864192',sourceAsOf,
    {receiptFeedback&&saveFeedback}
    <details><summary>Saved order history · {order.history.length} actions</summary>{order.history.map(event=><p key={event.operationId}>{event.type} · {stamp(event.at)} · {event.actor.actorName}{event.note?` · ${event.note}`:''}</p>)}</details>
   </>}
-  {contextData?.permissions.manage&&items.length>0&&<BarStandalonePurchase resetVersion={purchaseReset} lines={barOrderLines(items,thresholds,'STALE',emptyBarOrderIndex())} disabled={busy||hasRetry||!data} onMonthChange={setPurchaseMonth} onSave={async(q,invoice)=>Boolean(await change('PURCHASE',false,{quantities:q,invoice,expectedPurchaseRevision:data?.purchaseRevision,inventoryAsOf:sourceAsOf}))}/>}
+  {contextData?.permissions.manage&&items.length>0&&<BarStandalonePurchase feedbackMessage={purchaseFeedback?notice:undefined} feedback={purchaseFeedback?saveFeedback:null} resetVersion={purchaseReset} lines={barOrderLines(items,thresholds,'STALE',emptyBarOrderIndex())} disabled={busy||hasRetry||!data} onMonthChange={setPurchaseMonth} onSave={async(q,invoice)=>Boolean(await change('PURCHASE',false,{quantities:q,invoice,expectedPurchaseRevision:data?.purchaseRevision,inventoryAsOf:sourceAsOf}))}/>}
   {data?.purchases&&<details><summary>Confirmed actual purchases · {data.purchaseMonth} · {data.purchases.length}</summary><p>Recorded invoices only · MXN · actual purchase date; unentered purchases remain unknown.</p>{data.purchases.map(p=><p key={p.id}><b>{p.purchaseDate} · {p.supplier.name||'Unassigned supplier'} · {money(p.amount)}</b> · {p.invoiceReference||'No invoice reference'} · {p.actor.actorName} · saved {stamp(p.recordedAt)}. {p.lines.map(l=>`${l.name}: ${l.quantity} ${l.unit}`).join('; ')}</p>)}</details>}
  </section>;
 }
