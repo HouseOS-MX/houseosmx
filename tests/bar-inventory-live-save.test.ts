@@ -5,11 +5,11 @@ import path from "node:path";
 import type {DatabaseSync} from "node:sqlite";
 import type {AccessProfile} from "@/config/access/permissions";
 import type {BarInventoryStandardState} from "@/domain/bar-inventory-standard";
-const mocks=vi.hoisted(()=>({profile:vi.fn()}));
+const mocks=vi.hoisted(()=>({profile:vi.fn(),role:"Owner"}));
 vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"unit-test-session"})})}));
 vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:mocks.profile,userHasPermissionResolved:async()=>true,permissionDenied:()=>Response.json({error:"Denied"},{status:403})}));
 // Authentication is mocked; no user or session row is ever created.
-vi.mock("@/server/house-store",async()=>({...await vi.importActual<typeof import("@/server/house-store")>("@/server/house-store"),sessionUser:async()=>({displayName:"Test actor"})}));
+vi.mock("@/server/house-store",async()=>({...await vi.importActual<typeof import("@/server/house-store")>("@/server/house-store"),sessionUser:async()=>({id:"synthetic-owner",displayName:"Test actor",role:mocks.role,active:true})}));
 vi.mock("@/server/parrot",()=>({getParrotInventorySnapshot:async()=>({ok:true,source:"parrot",items:[{uuid:"fixture-indio",supplyId:"fixture",name:"Indio",presentationName:"bottle",currentCountPresentation:10,currentCountRecipe:10,minCount:0,idealCount:0,status:"OK",lastCountDate:"2026-10-01"}],summary:{supplies:1,counted:1,negativeStock:0,minConfigured:0,idealConfigured:0}})}));
 const propertyId="8335835769864192";
 const editor:AccessProfile={id:"fixture-profile",label:"Fixture profile",mode:"USER",permissions:["BAR_STOCK_VIEW","BAR_STANDARDS_EDIT"],properties:[propertyId]};
@@ -40,4 +40,10 @@ describe("bounded canonical persistence using the real local storage adapter",()
     const restored=await (await GET(request())).json();expect(restored.state.published.thresholds[0]).toMatchObject({minimum:8,ideal:24});expect(restored.state.history).toHaveLength(2);expect(restored.state.published.thresholdChange).toMatchObject({previousMinimum:12,previousIdeal:30,minimum:8,ideal:24});
     expect(await store.getSharedDocument("bar-inventory-standard:Tonalli")).toBeNull();expect(await store.countUsers()).toBe(0);
   });
+});
+
+it('rejects an already-open staff editor/direct POST without touching saved values or history',async()=>{
+ mocks.role='Bar';mocks.profile.mockResolvedValue(editor);const before=await store.getSharedDocument('bar-inventory-standard:'+propertyId);
+ const denied=await POST(new Request(request(),{method:'POST',body:JSON.stringify({action:'SAVE',expectedRevision:before!.revision,supplyUuid:'fixture-indio',minimum:999,ideal:999,role:'Owner',thresholdEdit:true})}));expect(denied.status).toBe(403);expect(await store.getSharedDocument('bar-inventory-standard:'+propertyId)).toEqual(before);
+ const read=await (await GET(request())).json();expect(read.permissions).toMatchObject({read:true,edit:true,thresholdEdit:false});expect(read.state).toEqual(before!.state);mocks.role='Owner';
 });
