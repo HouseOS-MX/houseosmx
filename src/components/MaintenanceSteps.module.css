@@ -1,0 +1,6 @@
+.panel{margin-top:16px;padding-top:12px;border-top:1px solid var(--line);min-width:0}
+.heading,.stepHeading,.actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.heading h4{margin:0}.context,.heading>span,.history,.editor small{font-size:11px;color:var(--muted)}
+.next{margin:10px 0}.list{list-style:none;padding:0;margin:10px 0}.step{padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.step p{margin:6px 0}
+.stepHeading b{flex:1 1 180px}.controls,.editor{display:grid;gap:10px;margin-top:10px;min-width:0}.editor label,.controls label{display:grid;gap:5px;font-size:12px}.panel input,.panel select{width:100%;min-width:0;box-sizing:border-box}.actions{justify-content:flex-start}.panel button{white-space:normal;min-height:36px}.refresh{margin:8px 0 0 8px}.history{margin-top:12px}.history li{margin:10px 0;overflow-wrap:anywhere}
+@media(max-width:640px){.actions>*{flex:1 1 140px}.panel button{min-height:42px}.refresh{margin-left:0}.stepHeading{align-items:flex-start}.stepHeading b{flex-basis:100%}}

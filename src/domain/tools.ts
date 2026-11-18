@@ -280,6 +280,8 @@ export interface MaintenanceTicket extends HumanAttributed{
   sourceWorkId?:string;
   defectImpact?:"BLOCKING"|"NON_BLOCKING";
   discoveredBy?:string;
+  /** Optional server-owned, ordered work steps. Completion is not repair verification. */
+  workSteps?:import('./maintenance-steps').MaintenanceWorkSteps;
 }
 
 export type ReportType="DAILY_HOUSE"|"WEEKLY_HOUSE"|"FINANCIAL"|"BAR"|"NATIONALITY"|"EVENT"|"STAFFING"|"GUEST_CARE"|"MONEY"|"STANDARDS"|"LEARNING";

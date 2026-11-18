@@ -1,4 +1,5 @@
 import type {MaintenanceTicket,RosterPerson} from "@/domain/tools";
+import {maintenanceStepsComplete} from './maintenance-steps';
 
 export type MaintenanceAssignmentInput={
   personId:string;
@@ -28,5 +29,5 @@ export function assignMaintenanceTicket(ticket:MaintenanceTicket,person:RosterPe
 }
 
 export function maintenanceCanSubmit(ticket:MaintenanceTicket):boolean{
-  return (ticket.status==="ASSIGNED"||ticket.status==='DIAGNOSING')&&Boolean(ticket.assignedPersonId&&ticket.requiredOutcome?.trim()&&ticket.assignmentDue?.trim());
+  return (ticket.status==="ASSIGNED"||ticket.status==='DIAGNOSING')&&Boolean(ticket.assignedPersonId&&ticket.requiredOutcome?.trim()&&ticket.assignmentDue?.trim())&&maintenanceStepsComplete(ticket);
 }

@@ -6,7 +6,7 @@ const fixture=vi.hoisted(()=>({profile:{permissions:'ALL',properties:['833583576
 vi.mock('@/components/PageHeader',()=>({PageHeader:()=>null}));
 vi.mock('@/components/ToolsNav',()=>({ToolsNav:()=>null}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'verifier',role:'Owner'},profile:fixture.profile})}));
-vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{people:[{id:'verifier-person',authUserId:'verifier',active:true,name:'Verifier',functions:[]}],maintenanceTickets:[fixture.ticket]},setMaintenanceStatus:fixture.setStatus})}));
+vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({sync:{status:'SYNCED'},refreshMaintenanceSteps:vi.fn(),saveMaintenanceStep:vi.fn(),state:{people:[{id:'verifier-person',authUserId:'verifier',active:true,name:'Verifier',functions:[]}],maintenanceTickets:[fixture.ticket]},setMaintenanceStatus:fixture.setStatus})}));
 let renderer:ReactTestRenderer;
 const closeAction=()=>renderer.root.findAllByType('button').find(button=>button.children.join('')==='→ CLOSED')!;
 const text=()=>{

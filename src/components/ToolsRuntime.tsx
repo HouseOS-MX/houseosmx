@@ -13,6 +13,8 @@ import {recurringPlanFromStandard} from "@/domain/activity-recurrence";
 import {averageGuestSpendStandardRevision} from '@/domain/event-average-guest-spend';
 import type {RevenueStrategyConfig} from "@/domain/revenue-strategy";
 import {assignMaintenanceTicket as applyMaintenanceAssignment,maintenanceCanSubmit,type MaintenanceAssignmentInput,validateMaintenanceAssignment} from "@/domain/maintenance-assignment";
+import type {MaintenanceStepCommand} from '@/domain/maintenance-steps';
+import {getClientSecuritySnapshot,isClientSecurityCurrent} from '@/lib/client-security-context';
 import {useSharedState,type SharedCommitOptions,type SharedSyncState} from "@/lib/use-shared-state";
 import {scheduleEditedState} from "@/domain/schedule-roster";
 import {appendScheduleAssignments,publishScheduleWeek} from "@/domain/schedule-commands";
@@ -70,6 +72,8 @@ interface ToolsContextValue{
   refreshToolsConfirmed:()=>Promise<void>;
   saveResponsibilityDefinition:(input:ResponsibilityInput,developmentAmendments?:boolean)=>Promise<void>;
   applyRecurringStaffing:(command:RecurringStaffingCommand)=>Promise<void>;
+  saveMaintenanceStep:(ticketId:string,command:MaintenanceStepCommand)=>Promise<{ok:boolean;error?:string;uncertain?:boolean;warning?:string}>;
+  refreshMaintenanceSteps:()=>Promise<void>;
   assignResponsibility:(weekStart:string,slotId:string,date:string,personId:string,rowId?:string)=>Promise<void>;
   changeResponsibilityTimes:(weekStart:string,slotId:string,date:string,start:string,end:string)=>Promise<void>;
   saveScheduleTemplate:(template:ScheduleTemplate)=>Promise<void>;
@@ -106,6 +110,13 @@ function ConnectedToolsRuntime({children}:{children:React.ReactNode}){
 function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{children:React.ReactNode;state:ToolsState;sync:SharedSyncState;commit:(updater:(current:ToolsState)=>ToolsState,options?:SharedCommitOptions)=>Promise<ToolsState>;acceptCanonical?:(envelope:{scope:string;revision:number;state:ToolsState|null;updatedAt:string|null;updatedBy:string|null})=>void}){
   const {user}=useAccessSession();
   const scheduleSaving=useRef(false);
+  const maintenanceSaving=useRef(false);
+  const acceptMaintenance=async(response:Response,authority:ReturnType<typeof getClientSecuritySnapshot>)=>{
+    const envelope=await response.json().catch(()=>null);
+    if(!isClientSecurityCurrent(authority))throw Error('Access changed; reopen Maintenance under the current session.');
+    if(!response.ok||!envelope?.state||!Number.isFinite(envelope.revision)||!acceptCanonical)throw Error(envelope?.error||'Canonical Maintenance readback is unavailable.');
+    acceptCanonical(envelope);return envelope;
+  };
   const recurrenceRequest=async(command:ActivityRecurrenceCommand)=>{
     let receipt:RecurrenceReceipt|undefined;
     await commit(state=>state,{optimistic:false,recurrence:command,onRecurrenceSaved:result=>{receipt=result;}});
@@ -139,6 +150,18 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
   const value=useMemo<ToolsContextValue>(()=>({
     correctActivityTime:async(correction)=>{await scheduleRequest({mode:'ACTIVITY_TIME',correction});},
     state,sync,
+    refreshMaintenanceSteps:async()=>{if(maintenanceSaving.current)throw Error('A repair step is already saving.');const authority=getClientSecuritySnapshot();await acceptMaintenance(await fetch('/api/shared/tools',{cache:'no-store',signal:AbortSignal.timeout(15000)}),authority);},
+    saveMaintenanceStep:async(ticketId,command)=>{
+      if(maintenanceSaving.current)return{ok:false,error:'A repair step is already saving.'};
+      if(sync.status!=='SYNCED'||!acceptCanonical)return{ok:false,error:'Canonical Maintenance is unavailable. Refresh saved steps before editing.'};
+      maintenanceSaving.current=true;const authority=getClientSecuritySnapshot();
+      try{
+        const response=await fetch(`/api/maintenance/${encodeURIComponent(ticketId)}/steps`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(command),signal:AbortSignal.timeout(15000)});
+        if(!response.ok){const body=await response.json().catch(()=>null);return{ok:false,error:body?.error||`Step was not confirmed (${response.status}).`,uncertain:response.status>=500};}
+        const envelope=await acceptMaintenance(response,authority);return{ok:true,warning:envelope.auditWarning};
+      }catch(error){return{ok:false,error:error instanceof Error?error.message:'Step save outcome is unconfirmed.',uncertain:true};}
+      finally{maintenanceSaving.current=false;}
+    },
     recoverRecreatedBrief,
     recreateCalendarBrief:async(input,source)=>{
       let eventId='';

@@ -6,7 +6,7 @@ const mocks=vi.hoisted(()=>({assign:vi.fn(),profile:{permissions:['MAINTENANCE_A
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'supervisor',role:'Owner'},profile:mocks.profile})}));
 vi.mock('@/components/PageHeader',()=>({PageHeader:()=>null}));
 vi.mock('@/components/ToolsNav',()=>({ToolsNav:()=>null}));
-vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{people:[{id:'person',name:'Synthetic',active:true}],maintenanceTickets:[{id:'ticket',title:'Synthetic',status:'DIAGNOSING',severity:'NORMAL',assignedPersonId:'person',requiredOutcome:'Repair',assignmentDue:'Today',evidence:[]}]},assignMaintenanceTicket:mocks.assign})}));
+vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({sync:{status:'SYNCED'},refreshMaintenanceSteps:vi.fn(),saveMaintenanceStep:vi.fn(),state:{people:[{id:'person',name:'Synthetic',active:true}],maintenanceTickets:[{id:'ticket',title:'Synthetic',status:'DIAGNOSING',severity:'NORMAL',assignedPersonId:'person',requiredOutcome:'Repair',assignmentDue:'Today',evidence:[]}]},assignMaintenanceTicket:mocks.assign})}));
 let renderer:ReactTestRenderer;
 beforeEach(async()=>{vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);mocks.assign.mockReset();await act(async()=>{renderer=create(createElement(MaintenancePage))});});
 afterEach(async()=>{await act(async()=>renderer.unmount());vi.unstubAllGlobals()});

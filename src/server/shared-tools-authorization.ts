@@ -11,6 +11,7 @@ import {scheduleTemplateDenial} from './schedule-template-authorization';
 import {scheduleResponsibilityDenial} from './schedule-responsibility-authorization';
 import {explicitPersonForAuthUser} from '@/domain/person-auth-binding';
 import {maintenanceCanSubmit} from '@/domain/maintenance-assignment';
+import {isMaintenanceContributor,maintenanceStepsComplete} from '@/domain/maintenance-steps';
 import {scheduleCoverageForWeek,schedulePropertyId,templateEqual,type ScheduleTemplateWeek} from '@/domain/schedule-templates';
 const object=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
@@ -191,6 +192,7 @@ function maintenanceDenial(old:Record<string,unknown>,next:Record<string,unknown
  const person=explicitPersonForAuthUser((Array.isArray(old.people)?old.people:[]) as RosterPerson[],actor.id,actor.userCode);
  for(const row of rows){
   const p=prior.find(p=>p.id===row.id);if(equal(p,row))continue;
+  if(!equal(p?.workSteps,row.workSteps))return 'Repair steps and their history are server-owned. Use the repair step action.';
   if(!["OPEN","DIAGNOSING","ASSIGNED","SUBMITTED","VERIFIED","CLOSED"].includes(String(row.status)))return"Invalid maintenance status.";
   if(!p){const no=need("MAINTENANCE_CREATE");if(no)return no;if(row.status!=="OPEN"||row.verification)return"New maintenance must start OPEN without verification.";continue;}
   if(["sourceWorkId","sourceRequirementId"].some(key=>!equal(p[key],row[key])))return"Maintenance source provenance is immutable through shared state.";
@@ -201,11 +203,13 @@ function maintenanceDenial(old:Record<string,unknown>,next:Record<string,unknown
   if(fields.includes("defectImpact")){const no=need("MAINTENANCE_VERIFY");if(no)return no;return"Defect impact cannot be downgraded through a generic maintenance edit.";}
   if(fields.some(key=>!["status","verification","evidence","assignedPersonId","assignedPersonName","requiredOutcome","assignmentDue","assignedAt","owner"].includes(key))){const no=need("MAINTENANCE_UPDATE");if(no)return no;}
   if(fields.includes("verification")||fields.includes("status")){
+   if(row.status==='SUBMITTED'&&!maintenanceStepsComplete(p as unknown as import('@/domain/tools').MaintenanceTicket))return 'Complete every repair step before submitting the repair for independent verification.';
    if(row.status==='SUBMITTED'&&['ASSIGNED','DIAGNOSING'].includes(String(p.status))&&!maintenanceCanSubmit(p as unknown as import('@/domain/tools').MaintenanceTicket))return 'A named assignment, required outcome and due commitment are required before submission.';
    if(row.status==="VERIFIED"||row.status==="CLOSED"){
+    if(!maintenanceStepsComplete(p as unknown as import('@/domain/tools').MaintenanceTicket))return 'Complete the recorded repair steps before independent repair verification.';
     const no=need("MAINTENANCE_VERIFY");if(no)return no;
     if(!((p.status==="SUBMITTED"&&row.status==="VERIFIED")||(p.status==="VERIFIED"&&row.status==="CLOSED")))return"Maintenance verification requires submitted work before verification and verification before closure.";
-    if(!person||!p.assignedPersonId||!p.assignedPersonName||p.assignedPersonId===person.id)return"An explicitly bound independent verifier and a named maintenance assignee are required.";
+    if(!person||!p.assignedPersonId||!p.assignedPersonName||isMaintenanceContributor(p as unknown as import('@/domain/tools').MaintenanceTicket,person.id,actor.id))return"An explicitly bound independent verifier who did not perform the repair steps and a named maintenance assignee are required.";
     if(!Array.isArray(p.evidence)||!p.evidence.length||typeof row.verification!=="string"||!row.verification.trim())return"Stored evidence and a verification result are required.";
     if(fields.some(key=>!["status","verification"].includes(key)))return"Verification cannot simultaneously rewrite the submitted work.";
    }else{
