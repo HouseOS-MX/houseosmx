@@ -150,7 +150,7 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
  };
  const previousSchedule=(Array.isArray(old.scheduleAssignments)?old.scheduleAssignments:[]) as ScheduleAssignment[];
  const profileNamePropagationOnly=profileMetadataOnly&&scheduleRows.length===previousSchedule.length
-  &&scheduleRows.every(row=>{const previous=previousSchedule.find(prior=>prior.id===row.id);return equal(previous,row)||canonicalNamePropagation(row,previous);});
+  &&scheduleRows.every((row,index)=>{const previous=previousSchedule[index];return previous?.id===row.id&&(equal(previous,row)||canonicalNamePropagation(row,previous));});
  for(const [week,value] of Object.entries(object(next.schedulePublications))){
   if(object(value).status==="PUBLISHED"&&!equal(object(old.schedulePublications)[week],value)){
    if(weekStartForDate(week)!==week||object(value).weekStart!==undefined&&object(value).weekStart!==week)return "Invalid schedule publication week.";

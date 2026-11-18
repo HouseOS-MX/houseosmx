@@ -50,4 +50,7 @@ describe('People profile Save does not republish unchanged historical weeks',()=
   const before=profileFixture(),next=renamedProfile(before);next.schedulePublications={...next.schedulePublications,'2026-10-26':{...next.schedulePublications!['2026-10-26'],publishedBy:'New publisher'}};expect(sharedToolsDenial(before,next,profile,actor)).toMatch(/Schedule integrity/);
   const bundled=renamedProfile(before);bundled.messageTemplates=[{id:'new'} as never];expect(sharedToolsDenial(before,bundled,profile,actor)).toMatch(/Schedule integrity/);
  });
+ it('does not exempt a schedule collection reorder bundled with the profile name',()=>{
+  const before=profileFixture(),next=renamedProfile(before);next.scheduleAssignments.reverse();expect(sharedToolsDenial(before,next,profile,actor)).toMatch(/Schedule integrity/);
+ });
 });
