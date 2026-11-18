@@ -29,7 +29,7 @@ export function FrontDeskRoomMoveReconciliation({queue,work,workRevision}:{queue
  const {profile}=useAccessSession(),{state,sync}=useHouseRuntime();
  if(!profile||!hasPermission(profile,'FRONT_DESK_VIEW')||!hasPermission(profile,'BED_DISCREPANCY_RECONCILE')||!hasPermission(profile,'GUEST_VIEW'))return null;
  const rows=state.guestCases.filter(c=>c.status!=='RESOLVED'&&!commissioningRoomMoveHistory(c)&&automaticRoomMoveIdentity(c));
- if(!rows.length)return <OwnerPhysicalHoldClearance/>;
+ if(!rows.length)return <OwnerPhysicalHoldClearance standalone/>;
  const context=queue?{date:queue.date,asOf:queue.asOf,items:queue.turnover,work}:null;
  const age=queue?Date.now()-Date.parse(queue.asOf):Infinity,enabled=Boolean(queue?.sourceFreshness==='LIVE'&&age>=0&&age<=5*60_000&&sync.status==='SYNCED');
  return <section className="card" id="fd-room-move-reconciliation"><div className="cardhead"><h3>Room-move physical reconciliation</h3><span>GUEST RECOVERY STAYS SEPARATE</span></div><OwnerPhysicalHoldClearance/>{rows.map(row=>{

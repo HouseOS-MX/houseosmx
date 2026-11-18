@@ -8,7 +8,7 @@ import type {HoldClearanceCommand} from '@/server/room-move-hold-clearance';
 type Preview={preparedAt:string;expectedHouseRevision:number;expectedSourceRevision:number;sourceAt:string;cases:Array<{id:string;label:string;fingerprint:string;expectedVersion:number}>};
 const endpoint='/api/housekeeping/room-move-reconciliation';
 /** Deliberate Owner action only. No initial-page reads, polling, provider calls or guest-recovery writes. */
-export function OwnerPhysicalHoldClearance(){
+export function OwnerPhysicalHoldClearance({standalone=false}:{standalone?:boolean}){
  const {user,profile}=useAccessSession(),[open,setOpen]=useState(false),[preview,setPreview]=useState<Preview|null>(null),[selected,setSelected]=useState<string[]>([]),[note,setNote]=useState(''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[receipts,setReceipts]=useState<RoomMoveHoldClearance[]>([]),[locked,setLocked]=useState(false),[rejected,setRejected]=useState(false);
  const command=useRef<HoldClearanceCommand|null>(null);
  if(user?.role!=='Owner'||!profile||!hasPropertyAccess(profile,HOLD_CLEARANCE_PROPERTY)||!hasPermission(profile,'BED_DISCREPANCY_RECONCILE'))return null;
@@ -44,7 +44,8 @@ export function OwnerPhysicalHoldClearance(){
    result(body,command.current);
   }catch(e){setMessage(e instanceof Error?e.message:'Save outcome is uncertain. Check the original operation before retrying.');}finally{setBusy(false);}
  };
- return <div className="row"><div><b>Owner · historical physical holds</b><p>Clear an old room-move hold after physically checking the exact bed. Guest recovery, current occupancy and independent cleaning/READY verification remain separate.</p>
+ const Container=standalone?'section':'div';
+ return <Container className={standalone?'card':'row'}><div><b>Owner · historical physical holds</b><p>Clear an old room-move hold after physically checking the exact bed. Guest recovery, current occupancy and independent cleaning/READY verification remain separate.</p>
   {!open?<button className="btn" onClick={()=>void load()}>Review historical physical holds</button>:<>
    {preview&&!locked&&<><p>Saved occupancy confirmation: <time>{preview.sourceAt}</time></p>{preview.cases.map(row=><label key={row.id} style={{display:'block'}}><input type="checkbox" checked={selected.includes(row.id)} disabled={busy||selected.length>=5&&!selected.includes(row.id)} onChange={()=>setSelected(ids=>ids.includes(row.id)?ids.filter(id=>id!==row.id):[...ids,row.id])}/>{row.label}</label>)}
     <label>Physical inspection note<textarea aria-label="Owner physical inspection note" maxLength={2000} value={note} disabled={busy} onChange={e=>setNote(e.target.value)}/></label>
@@ -54,5 +55,5 @@ export function OwnerPhysicalHoldClearance(){
    {receipts.map(r=><p key={r.caseId}>Physical hold cleared · {r.unitId} · {r.actorName} · <time>{r.recordedAt}</time><br/>Original case retained · guest recovery unchanged.</p>)}
    <p role="status">{message}</p>
   </>}
- </div></div>;
+ </div></Container>;
 }
