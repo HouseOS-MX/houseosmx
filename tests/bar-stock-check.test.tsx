@@ -51,6 +51,14 @@ describe('partial stock review preserves canonical quantities and unknowns',()=>
   const input=fixture(),saved=order(input);saved.lines[0].purchaseUnit='bottles';saved.history=[receipt()];
   expect(barStockCheck({...input,order:saved}).rows[0].recorded).toBeNull();
  });
+ it('distinguishes a recorded zero-delivery observation from absent receipt evidence',()=>{
+  const input=fixture(),saved=order(input);saved.history=[receipt(0)];
+  expect(barStockCheck({...input,order:saved})).toMatchObject({receiptRecords:1,rows:[{recorded:0}],expectedClosing:null,variance:null});
+ });
+ it('withholds malformed receipt quantities rather than silently treating them as zero',()=>{
+  const input=fixture(),saved=order(input);saved.history=[receipt(-1)];
+  expect(barStockCheck({...input,order:saved})).toMatchObject({receiptConflict:true,rows:[{recorded:null,cap:null}]});
+ });
  it('never derives consumption or a clean variance from paid/free item totals or book snapshots',()=>{
   const input=fixture(),saved=order(input);saved.sales.units=500;
   expect(barStockCheck({...input,order:saved})).toMatchObject({status:'UNVERIFIED',openingPhysical:null,closingPhysical:null,paidUse:null,complimentaryUse:null,wasteAndOtherUse:null,expectedClosing:null,variance:null,reference:{kind:'SAVED_BOOK_STOCK',at:saved.sourceAsOf}});
