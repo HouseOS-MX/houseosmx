@@ -3,12 +3,15 @@ import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {beforeEach,afterEach,expect,it,vi} from 'vitest';
 import {masterAccessProfile} from '@/config/access/permissions';
 const auth=vi.hoisted(()=>({user:{id:'synthetic-owner',role:'Owner'},profile:null as any}));
+const house=vi.hoisted(()=>({state:{operatingDate:'2026-11-18',guestCases:[] as any[]},sync:{status:'SYNCED',revision:10}}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>auth}));
+vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>house}));
 import {OwnerPhysicalHoldClearance} from '@/components/OwnerPhysicalHoldClearance';
+import {FrontDeskRoomMoveReconciliation} from '@/components/FrontDeskRoomMoveReconciliation';
 let view:ReactTestRenderer,cache:Map<string,string>,fetcher:ReturnType<typeof vi.fn>,saved:any,mode:string;
 const preview={ok:true,preparedAt:'2026-11-18T16:00:00Z',expectedHouseRevision:10,expectedSourceRevision:20,sourceAt:'2026-11-18T15:59:00Z',cases:Array.from({length:5},(_,i)=>({id:`synthetic-case-${i}`,label:`Synthetic Room ${i+1} · Bed 1`,fingerprint:`synthetic-fingerprint-${i}`,expectedVersion:0}))};
 beforeEach(()=>{
- cache=new Map();saved=null;mode='';auth.user={id:'synthetic-owner',role:'Owner'};auth.profile=masterAccessProfile;vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('window',{sessionStorage:{getItem:(k:string)=>cache.get(k)??null,setItem:(k:string,v:string)=>cache.set(k,v),removeItem:(k:string)=>cache.delete(k)}});
+ cache=new Map();saved=null;mode='';house.state.guestCases=[];auth.user={id:'synthetic-owner',role:'Owner'};auth.profile=masterAccessProfile;vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('window',{sessionStorage:{getItem:(k:string)=>cache.get(k)??null,setItem:(k:string,v:string)=>cache.set(k,v),removeItem:(k:string)=>cache.delete(k)}});
  fetcher=vi.fn(async(url:string,init?:RequestInit)=>{if(!init?.method){if(url.includes('operationId='))return Response.json(saved||{ok:false,error:'No saved receipt'}, {status:saved?200:404});return Response.json(preview);}const c=JSON.parse(init.body as string);saved={ok:true,auditId:'synthetic-audit',receipts:c.cases.map((row:any)=>({caseId:row.id,auditId:'synthetic-audit',actorId:auth.user.id,actorName:'Synthetic Owner',recordedAt:'2026-11-18T16:00:00Z',unitId:row.id}))};if(mode==='lost-response')throw Error('Connection interrupted after save');if(mode==='conflict'){saved=null;return Response.json({ok:false,committed:false,error:'Canonical evidence changed'}, {status:409});}return Response.json(saved);});vi.stubGlobal('fetch',fetcher);
 });afterEach(async()=>{if(view)await act(async()=>view.unmount());vi.unstubAllGlobals();});
 async function mount(){await act(async()=>{view=create(<OwnerPhysicalHoldClearance/>);});}
@@ -22,3 +25,19 @@ it('keeps exact immutable command on uncertain retry and does not invent a new o
 it('known conflict requires explicit review and another deliberate selection, without an automatic retry',async()=>{await mount();await select();mode='conflict';await click('Clear selected physical holds');expect(text()).toContain('Canonical evidence changed');expect(fetcher.mock.calls.filter((c:any[])=>c[1]?.method==='POST')).toHaveLength(1);await click('Review current holds again');expect(button('Clear selected physical holds').props.disabled).toBe(true);expect(cache.size).toBe(0);});
 it('browser storage failure prevents submission rather than losing operation identity',async()=>{await mount();await select();window.sessionStorage.setItem=()=>{throw Error('Storage unavailable');};await click('Clear selected physical holds');expect(text()).toContain('Storage unavailable');expect(fetcher.mock.calls.filter((c:any[])=>c[1]?.method==='POST')).toHaveLength(0);});
 it('non-Owner and denied-property readers get no action or source read',async()=>{auth.user.role='Reception';await mount();expect(view.toJSON()).toBeNull();expect(fetcher).not.toHaveBeenCalled();await act(async()=>view.unmount());auth.user.role='Owner';auth.profile={...masterAccessProfile,properties:['OTHER']};await mount();expect(view.toJSON()).toBeNull();expect(fetcher).not.toHaveBeenCalled();});
+it('keeps the five saved receipts in a dashboard card after the final active hold disappears and the view reopens',async()=>{
+ house.state.guestCases=preview.cases.map(c=>({...c,blockedUnitIds:[],roomMoveHoldClearances:[{operationId:'synthetic-saved-operation'}]}));
+ cache.set('houseos:physical-hold-clearance:synthetic-owner:8335835769864192',JSON.stringify({operationId:'synthetic-saved-operation',cases:preview.cases}));
+ saved={ok:true,auditId:'synthetic-audit',receipts:preview.cases.map(c=>({caseId:c.id,auditId:'synthetic-audit',actorId:'synthetic-owner',actorName:'Synthetic Owner',unitId:c.id,recordedAt:'2026-11-18T16:00:00Z'}))};
+ await act(async()=>{view=create(<div className="fd-grid311"><FrontDeskRoomMoveReconciliation queue={null} work={{}} workRevision={1}/></div>);});
+ expect(view.root.findAllByProps({className:'card'})).toHaveLength(1);await click('Review historical physical holds');await click('Check saved result');
+ expect(text()).toContain('5 historical physical holds cleared and read back');expect(view.root.findAllByProps({className:'card'})).toHaveLength(1);expect(fetcher.mock.calls.every((c:any[])=>!c[1]?.method)).toBe(true);
+});
+it('retains one existing card and its embedded Owner row when an active room-move case remains',async()=>{
+ house.state.guestCases=[{id:'FD-AUTO-MOVE-SYNTHETIC-123-1-2026-11-10',reservationID:'SYNTHETIC',roomId:'room-1',category:'Room move turnover',immediateAction:'AUTO_DETECTED · Room move turnover',status:'OPEN',severity:'medium',blockedUnitIds:['123-1']}];
+ await act(async()=>{view=create(<FrontDeskRoomMoveReconciliation queue={null} work={{}} workRevision={1}/>);});expect(view.root.findAllByProps({className:'card'})).toHaveLength(1);expect(view.root.findAllByType('section')).toHaveLength(1);expect(view.root.findAllByProps({className:'row'})).toHaveLength(2);expect(fetcher).not.toHaveBeenCalled();
+});
+it.each(['Reception','denied-property','denied-permission'])('does not leave an empty standalone card for %s',async kind=>{
+ if(kind==='Reception')auth.user.role='Reception';else if(kind==='denied-property')auth.profile={...masterAccessProfile,properties:['OTHER']};else auth.profile={...masterAccessProfile,permissions:['FRONT_DESK_VIEW']};
+ await act(async()=>{view=create(<FrontDeskRoomMoveReconciliation queue={null} work={{}} workRevision={1}/>);});expect(view.toJSON()).toBeNull();expect(fetcher).not.toHaveBeenCalled();
+});
