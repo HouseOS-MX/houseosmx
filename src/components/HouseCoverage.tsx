@@ -46,7 +46,7 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
  // A published, explicitly named daily responsibility supersedes the standing
  // identity for this date, even before its shift starts. Other Management work
  // is not authority to replace the House responsible person.
- const datedHouse=full?management.filter(row=>row.function==='Management'&&row.date===operatingDate&&/^(house responsible|responsible for house)$/i.test(row.position.trim())):[];
+ const datedHouse=full&&canStanding?management.filter(row=>row.function==='Management'&&row.date===operatingDate&&/^(house responsible|responsible for house)$/i.test(row.position.trim())):[];
  const departmental=data.shifts.filter(r=>!management.some(m=>m.id===r.id));
  const positions=full?data.cleaningPositions||[]:[],cleaning=departmental.filter(r=>r.function==='Cleaning');
  const additional=cleaning.filter(r=>!positions.some(p=>p.id===r.templateSlotId));
