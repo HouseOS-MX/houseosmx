@@ -2,7 +2,7 @@ import {withHumanAttribution} from '@/server/human-attribution-context';
 import {cookies} from "next/headers";
 import {sessionUser} from "@/server/house-store";
 import {resolvedAccessProfileForUser} from "@/server/access-control";
-import {barInventoryAuthority,barInventoryScope,changeBarInventoryStandard,inventoryProperty,readBarInventoryStandard} from "@/server/bar-inventory-standard";
+import {barInventoryAuthority,canEditBarInventoryThresholds,barInventoryScope,changeBarInventoryStandard,inventoryProperty,readBarInventoryStandard} from "@/server/bar-inventory-standard";
 import {providerUnavailableResponse} from "@/server/provider-errors";
 
 export const runtime="nodejs";
@@ -15,7 +15,7 @@ async function access(request:Request){
   if(!user)return {response:Response.json({error:"Your session has expired. Sign in before accessing inventory."},{status:401,headers})};
   const profile=await resolvedAccessProfileForUser(user);
   if(!profile||!barInventoryAuthority(profile,propertyId).read)return {response:Response.json({error:"Bar inventory read access is required for this property."},{status:403,headers})};
-  return {propertyId,user,profile,permissions:barInventoryAuthority(profile,propertyId)};
+  return {propertyId,user,profile,permissions:{...barInventoryAuthority(profile,propertyId),thresholdEdit:canEditBarInventoryThresholds(profile,propertyId,user)}};
 }
 export async function GET(request:Request){try{
   const actor=await access(request);if(actor.response)return actor.response;
@@ -24,7 +24,7 @@ export async function GET(request:Request){try{
 async function postHandler(request:Request){try{
   const actor=await access(request);if(actor.response)return actor.response;
   const body=await request.json().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return Response.json({error:"Inventory action is required."},{status:400,headers});
-  const result=await changeBarInventoryStandard(actor.propertyId!,actor.profile!,actor.user!.displayName,body);
+  const result=await changeBarInventoryStandard(actor.propertyId!,actor.profile!,actor.user!.displayName,body,actor.user!);
   return Response.json(result.status===200?{...result.document,permissions:actor.permissions}:result,{status:result.status,headers});
 }catch(error){return providerUnavailableResponse(error);}}
 

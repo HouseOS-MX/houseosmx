@@ -9,6 +9,7 @@ vi.mock("@/server/parrot",()=>({getParrotInventorySnapshot:mocks.inventory}));
 const profile=(id:string,permissions:Permission[]|"ALL"="ALL",properties:string[]=[propertyId]):AccessProfile=>({id,label:id,mode:"USER",permissions,properties});
 const editorA=profile("A"),editorB=profile("B"),view=profile("view",["BAR_STOCK_VIEW"]),edit=profile("edit",["BAR_STOCK_VIEW","BAR_STANDARDS_EDIT"]),publisher=profile("publisher",["BAR_STOCK_VIEW","STANDARD_PUBLISH"]);
 const item={uuid:"item-x",supplyId:"X",name:"Canonical Item X",presentationName:"case",presentationUnit:"UNIT",currentCountPresentation:6};
+const owner={role:'Owner',active:true} as const;
 let documents:Map<string,SharedDocument>;
 beforeEach(()=>{
   documents=new Map();mocks.get.mockReset().mockImplementation(async(scope:string)=>structuredClone(documents.get(scope)??null));
@@ -18,7 +19,7 @@ beforeEach(()=>{
   });
   mocks.inventory.mockReset().mockResolvedValue({items:[item]});
 });
-const save=(actor:AccessProfile,revision:number,minimum=4,ideal=12)=>changeBarInventoryStandard(propertyId,actor,actor.id,{action:"SAVE",supplyUuid:item.uuid,minimum,ideal,expectedRevision:revision});
+const save=(actor:AccessProfile,revision:number,minimum=4,ideal=12)=>changeBarInventoryStandard(propertyId,actor,actor.id,{action:"SAVE",supplyUuid:item.uuid,minimum,ideal,expectedRevision:revision},owner);
 
 describe("canonical per-supply MIN/PAR save",()=>{
   it("reads an absent standard without initializing from any user's cache",async()=>{
@@ -67,7 +68,7 @@ describe("canonical per-supply MIN/PAR save",()=>{
     for(const unauthorized of [profile("none",[]),profile("other","ALL",["Tonalli"])])expect((await save(unauthorized,0)).status).toBe(403);expect(mocks.get).not.toHaveBeenCalled();
   });
   it("isolates properties and does not reuse Apapacho's source for Tonalli or Kuxan",async()=>{
-    await save(editorA,0);for(const other of ["Tonalli","Kuxan"]){expect((await readBarInventoryStandard(other)).state.published).toBeNull();expect((await changeBarInventoryStandard(other,profile("other","ALL",[other]),"other",{action:"SAVE",expectedRevision:0,supplyUuid:item.uuid,minimum:4,ideal:12})).status).toBe(400);}expect(documents.size).toBe(1);
+    await save(editorA,0);for(const other of ["Tonalli","Kuxan"]){expect((await readBarInventoryStandard(other)).state.published).toBeNull();expect((await changeBarInventoryStandard(other,profile("other","ALL",[other]),"other",{action:"SAVE",expectedRevision:0,supplyUuid:item.uuid,minimum:4,ideal:12},owner)).status).toBe(400);}expect(documents.size).toBe(1);
   });
   it("rejects stale saves without losing another user's canonical values",async()=>{
     await save(editorA,0);await save(editorB,1,5,14);expect((await save(editorA,1,9,99)).status).toBe(409);expect((await readBarInventoryStandard(propertyId)).state.published?.thresholds[0].ideal).toBe(14);
@@ -79,10 +80,20 @@ describe("canonical per-supply MIN/PAR save",()=>{
   it("failed writes never report success",async()=>{mocks.save.mockResolvedValueOnce({ok:false});expect((await save(edit,0)).status).toBe(409);});
   it("uses canonical catalog metadata and rejects fabricated supplies",async()=>{
     await save(edit,0);expect((await readBarInventoryStandard(propertyId)).state.published?.thresholds[0].name).toBe(item.name);
-    expect((await changeBarInventoryStandard(propertyId,edit,"edit",{action:"SAVE",expectedRevision:1,supplyUuid:"fake",minimum:4,ideal:12})).status).toBe(400);
+    expect((await changeBarInventoryStandard(propertyId,edit,"edit",{action:"SAVE",expectedRevision:1,supplyUuid:"fake",minimum:4,ideal:12},owner)).status).toBe(400);
   });
   it("does not silently hide or merge the legacy standard before the property migration",async()=>{
     documents.set("bar-inventory-standard",{scope:"bar-inventory-standard",revision:7,state:emptyBarInventoryStandardState,updatedAt:"old",updatedBy:"creator"});
     await expect(readBarInventoryStandard(propertyId)).rejects.toThrow("migration");expect((await readBarInventoryStandard("Tonalli")).state).toEqual(emptyBarInventoryStandardState);expect(mocks.save).not.toHaveBeenCalled();
   });
+});
+
+describe('canonical Owner threshold boundary',()=>{
+ it.each(['Bar','General Manager','Bar Manager','Master'])('denies stale/direct %s edits before storage or provider work even with ALL grants',async role=>{
+ const result=await changeBarInventoryStandard(propertyId,editorA,'Owner supplied by client',{action:'SAVE',expectedRevision:0,supplyUuid:item.uuid,minimum:999,ideal:999},{role,active:true} as any);
+ expect(result.status).toBe(403);expect(mocks.get).not.toHaveBeenCalled();expect(mocks.inventory).not.toHaveBeenCalled();expect(mocks.save).not.toHaveBeenCalled();
+ });
+ it.each([undefined,{role:'Owner',active:false}])('fails closed with missing/inactive canonical identity',async user=>{
+ expect((await changeBarInventoryStandard(propertyId,editorA,'A',{action:'SAVE',expectedRevision:0,supplyUuid:item.uuid,minimum:1,ideal:2},user as any)).status).toBe(403);expect(mocks.get).not.toHaveBeenCalled();
+ });
 });

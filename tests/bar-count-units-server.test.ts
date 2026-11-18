@@ -31,3 +31,9 @@ it.each([
  expect(read.state.published?.thresholds[0]).toMatchObject({supplyUuid,supplyId,minimum:1,ideal:4,unitLabel:'MILLILITER',unitConfirmation:{unit:'BOTTLE',pricePerUnitConfirmed:true,actor:f.actor}});expect(read.state.history[0]).toEqual(before.state.published);expect(read.state.draft).toEqual(before.state.draft);expect(f.snapshot).toEqual(source);expect(getParrotInventorySnapshot).toHaveBeenCalledWith();
  expect((await changeBarInventoryStandard(property,profile,'Synthetic Owner',{...command,supplyUuid,expectedRevision:8,pricePerUnitConfirmed:true})).status).toBe(200);expect(f.docs.get(scope).revision).toBe(8);
 });
+
+it('preserves authorized staff unit/cost confirmation without allowing threshold changes through that action',async()=>{
+ f.actor={...f.actor,actorRole:'Bar'};const before=await readBarInventoryStandard(property);
+ const result=await changeBarInventoryStandard(property,profile,'Synthetic Bar',{...command,pricePerUnitConfirmed:true,minimum:999,ideal:999} as any,{role:'Bar',active:true} as any);expect(result.status).toBe(200);
+ const after=await readBarInventoryStandard(property);expect(after.state.published?.thresholds[0]).toMatchObject({minimum:1,ideal:4,unitConfirmation:{pricePerUnitConfirmed:true,actor:f.actor}});expect(after.state.history[0]).toEqual(before.state.published);expect(after.state.draft).toEqual(before.state.draft);expect(after.state.published?.thresholds[1]).toEqual(before.state.published?.thresholds[1]);
+});

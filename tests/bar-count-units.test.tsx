@@ -1,6 +1,6 @@
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {expect,it} from 'vitest';
+import {expect,it,vi} from 'vitest';
 import {barUnitConfirmationTargets,barConfirmedUnit,type BarUnitConfirmation} from '@/domain/bar-count-units';
 import {alcoholParReplenishment} from '@/domain/bar-alcohol-purchasing';
 import {barOrderLines,emptyBarOrderIndex,type BarSupply,type BarOrder} from '@/domain/bar-replenishment';
@@ -9,6 +9,7 @@ import {BarAlcoholDynamicCost} from '@/components/BarAlcoholDynamicCost';
 import {BarInventoryThresholdPanel} from '@/components/BarInventoryThresholdPanel';
 import {BarSupplierOrder} from '@/components/BarSupplierOrder';
 import {normalizeBarInventoryStandard,saveBarInventoryThreshold,type BarInventoryThreshold} from '@/domain/bar-inventory-standard';
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-reader',role:'Bar',active:true},profile:{permissions:['BAR_STOCK_VIEW','BAR_STANDARDS_EDIT'],properties:['8335835769864192']},verification:'AUTHENTICATED'})}));
 const actor={actorUserId:'isolated-owner',actorName:'Synthetic Owner',actorUserCode:'XX',actorRole:'Owner'};
 const bottle='3ceb24b2-01a5-4970-8644-af8b21f96651',box='68946f30-c548-40f8-b9b4-e7f740730be4';
 function fixture(uuid=bottle,stock=3.44,par=4,priceConfirmed=true){
@@ -46,3 +47,5 @@ it('formats a retained unconfirmed gap without changing its arithmetic, snapshot
 it('normalization, another MIN/PAR edit and history preserve the original unit attribution',()=>{const {threshold}=fixture(),state=normalizeBarInventoryStandard({published:{version:1,status:'PUBLISHED',thresholds:[threshold],createdAt:'old',updatedAt:'old'},draft:null,history:[]});expect(state.published?.thresholds[0].unitConfirmation).toEqual(threshold.unitConfirmation);const result=saveBarInventoryThreshold(state,{...threshold,ideal:5},'8335835769864192','Other editor','2026-11-13');expect(result.ok).toBe(true);if(result.ok){expect(result.state.published?.thresholds[0].unitConfirmation).toEqual(threshold.unitConfirmation);expect(result.state.history[0].thresholds[0]).toEqual(threshold);}});
 it('renders explicit units, separate gap and whole suggested purchase while retaining unconfirmed-price warnings',()=>{const {item,threshold}=fixture(bottle,3.44,4,false);const html=renderToStaticMarkup(<BarAlcoholDynamicCost items={[item]} thresholds={[threshold]} freshness="LIVE" truncated={false}/>);expect(html).toContain('3.44 bottles');expect(html).toContain('4 bottles');expect(html).toContain('0.56 bottles');expect(html).toContain('1 bottles');expect(html).toContain('Price unit unconfirmed');expect(html).toContain('PHYSICAL COUNT REQUIRED');expect(html).not.toContain('3.44 presentations');});
 it('read-only users get the same unit labels without confirmation controls',()=>{const {item,threshold}=fixture(),standard={state:{published:{version:1,thresholds:[threshold]}},sync:{status:'SYNCED'},permissions:{edit:false}} as any;const html=renderToStaticMarkup(<BarInventoryThresholdPanel items={[item as any]} standard={standard}/>);expect(html).toContain('bottles');expect(html).not.toContain('Save unit confirmation');});
+
+it('keeps existing staff unit/cost controls available while numeric thresholds remain locked',()=>{const {item,threshold}=fixture(),standard={propertyId:'8335835769864192',state:{published:{version:1,thresholds:[threshold]}},sync:{status:'SYNCED'},permissions:{edit:true,thresholdEdit:false}} as any;const html=renderToStaticMarkup(<BarInventoryThresholdPanel items={[item as any]} standard={standard}/>);expect(html).toContain('Save unit confirmation');expect(html).toContain('price is per confirmed unit');expect(html).not.toContain('Unlock MIN/PAR');expect(html).not.toContain('type="number"');});
