@@ -17,6 +17,13 @@ const object=(v:unknown):Record<string,unknown>=>v&&typeof v==="object"&&!Array.
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const collectionPolicy:Record<string,Permission>={scheduleAssignments:"SHIFT_EDIT",people:"USER_EDIT",retiredUserCodes:"USER_EDIT",calendarEvents:"EVENT_EDIT",activityRecurrenceSeries:"EVENT_PUBLISH",eventPlans:"EVENT_EDIT",marketingItems:"TOOLS_MARKETING",checklists:"TOOLS_CHECKLIST_BUILDER",standards:"STANDARD_EDIT",trainingPrograms:"TRAINING_EDIT",trainingProgress:"TRAINING_COMPLETE",messageTemplates:"HANDOVER_EDIT_OWN",exportHistory:"REPORT_EXPORT"};
 
+/** Profile contact/name edits do not change roster eligibility. Preserve every
+ * other field, including unknown future planning constraints, in this check. */
+function personScheduleIdentity(value:unknown){
+ const {name:_name,phone:_phone,email:_email,notes:_notes,availability,capabilities,...identity}=object(value);
+ return {...identity,availability:availability===undefined?'':availability,capabilities:capabilities===undefined?[]:capabilities};
+}
+
 /** TOOLS/TOOLS_* navigation compatibility never authorizes another department's writes. */
 export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessProfile,actor:Pick<StoredUser,"id"|"displayName"|"userCode">,propertyId=schedulePropertyId,confirmedScheduleResetWeek?:string,developmentAmendments=false):string|null{
  const old=object(before),next=object(after),need=(permission:Permission)=>hasPermission(profile,permission)?null:`Permission required: ${permission}.`;
@@ -133,13 +140,29 @@ export function sharedToolsDenial(before:unknown,after:unknown,profile:AccessPro
  // Publication metadata is a mutation path too: validate stored, unchanged rows.
  const scheduleRows=(Array.isArray(next.scheduleAssignments)?next.scheduleAssignments:[]) as ScheduleAssignment[];
  const people=(Array.isArray(next.people)?next.people:[]) as RosterPerson[],publishedWeeks=new Set<string>();
+ const previousPeople=(Array.isArray(old.people)?old.people:[]) as RosterPerson[];
+ const profileMetadataOnly=changed.includes('people')&&changed.every(key=>['people','scheduleAssignments'].includes(key))
+  &&templateEqual(previousPeople.map(personScheduleIdentity),people.map(personScheduleIdentity));
+ const canonicalNamePropagation=(row:ScheduleAssignment,previous?:ScheduleAssignment)=>{
+  if(!profileMetadataOnly||!previous||!row.personId||!templateEqual({...previous,person:row.person},row))return false;
+  const beforePerson=previousPeople.find(person=>person.id===row.personId),person=people.find(person=>person.id===row.personId);
+  return Boolean(beforePerson&&person&&typeof person.name==='string'&&person.name.trim()&&beforePerson.name!==person.name&&row.person===person.name);
+ };
+ const previousSchedule=(Array.isArray(old.scheduleAssignments)?old.scheduleAssignments:[]) as ScheduleAssignment[];
+ const profileNamePropagationOnly=profileMetadataOnly&&scheduleRows.length===previousSchedule.length
+  &&scheduleRows.every((row,index)=>{const previous=previousSchedule[index];return previous?.id===row.id&&(equal(previous,row)||canonicalNamePropagation(row,previous));});
  for(const [week,value] of Object.entries(object(next.schedulePublications))){
   if(object(value).status==="PUBLISHED"&&!equal(object(old.schedulePublications)[week],value)){
    if(weekStartForDate(week)!==week||object(value).weekStart!==undefined&&object(value).weekStart!==week)return "Invalid schedule publication week.";
    publishedWeeks.add(week);
   }
  }
- for(const row of scheduleRows)if(row.status==="PUBLISHED"&&!equal((Array.isArray(old.scheduleAssignments)?old.scheduleAssignments:[]).map(object).find(prior=>prior.id===row.id),row))publishedWeeks.add(weekStartForDate(row.date));
+ for(const row of scheduleRows){
+  const previous=previousSchedule.find(prior=>prior.id===row.id);
+  // The existing row/permission/template checks above still run. Updating the
+  // exact same Person's readable name is not publication of its historical week.
+  if(row.status==="PUBLISHED"&&!equal(previous,row)&&!profileNamePropagationOnly)publishedWeeks.add(weekStartForDate(row.date));
+ }
  if(next.scheduleStatus==="PUBLISHED"&&old.scheduleStatus!=="PUBLISHED"&&!publishedWeeks.size)for(const row of scheduleRows)publishedWeeks.add(weekStartForDate(row.date));
  if(next.scheduleStatus==="PUBLISHED"&&old.scheduleStatus!=="PUBLISHED"&&!scheduleRows.length)return "Schedule integrity: there are no assignments to publish.";
  for(const week of publishedWeeks){
