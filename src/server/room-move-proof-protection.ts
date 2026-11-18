@@ -7,4 +7,6 @@ export function assertRoomMoveProofPreserved(before:unknown,after:unknown){
  const previous=new Map(cases(before).filter(c=>c.roomMovePhysicalReconciliations!==undefined).map(c=>[c.id,c.roomMovePhysicalReconciliations]));
  const next=new Map(cases(after).filter(c=>c.roomMovePhysicalReconciliations!==undefined).map(c=>[c.id,c.roomMovePhysicalReconciliations]));
  if(!isDeepStrictEqual(previous,next))throw Error('Room-move physical reconciliation is server-owned. Use the authorized physical reconciliation control.');
+ const clearances=(value:unknown)=>new Map(cases(value).filter(c=>'roomMoveHoldClearances' in c).map(c=>[c.id,{receipts:(c as {roomMoveHoldClearances:unknown}).roomMoveHoldClearances,blockedUnitIds:(c as {blockedUnitIds?:unknown}).blockedUnitIds}]));
+ if(!isDeepStrictEqual(clearances(before),clearances(after)))throw Error('Historical physical-hold clearance is server-owned. Use the authorized Owner control.');
 }
