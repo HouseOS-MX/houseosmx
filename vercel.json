@@ -198,7 +198,8 @@
       "ui/house-condition-clarity": false,
       "ui/house-condition-compact": false,
       "fix/dob-population-profile-gaps": false,
-      "fix/house-control-label-fit": false
+      "fix/house-control-label-fit": false,
+      "fix/c-tanya-bathroom-photo-20261117": false
     }
   },
   "crons": [

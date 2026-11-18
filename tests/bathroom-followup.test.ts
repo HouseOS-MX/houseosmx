@@ -2,7 +2,7 @@ import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 import {randomUUID} from 'node:crypto';
 import {bathroomRequirement} from '@/domain/w35-condition';
 import type {AccessProfile} from '@/config/access/permissions';
-const f=vi.hoisted(()=>({docs:new Map<string,any>(),requirements:new Map<string,any>(),events:[] as any[],files:new Map<string,Uint8Array>(),user:{id:'synthetic-reporter',displayName:'Synthetic Reporter'} as any,profile:null as any,save:vi.fn(),store:vi.fn(),read:vi.fn(),provider:vi.fn(),appendFails:false,failPayments:false}));
+const f=vi.hoisted(()=>({docs:new Map<string,any>(),requirements:new Map<string,any>(),events:[] as any[],files:new Map<string,Uint8Array>(),user:{id:'synthetic-reporter',displayName:'Synthetic Reporter'} as any,profile:null as any,save:vi.fn(),store:vi.fn(),read:vi.fn(),provider:vi.fn(),managed:false,appendFails:false,failPayments:false}));
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic-only'})})}));
 vi.mock('@/server/access-control',()=>({resolvedAccessProfileForUser:async()=>f.profile}));
 vi.mock('@/server/data-access',()=>({authorizeDataAccess:async()=>!f.user?{response:Response.json({error:'Sign in'},{status:401})}:!f.profile?.permissions.includes('HOUSEKEEPING_VIEW')?{response:Response.json({error:'Denied'},{status:403})}:{user:f.user,profile:f.profile}}));
@@ -12,7 +12,7 @@ vi.mock('@/server/current-requirement-demand',()=>({getCurrentRequirementPopulat
 vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsToday:async()=>{f.provider();throw Error('Forbidden provider path')}}));
 vi.mock('@/server/requirement-engine',()=>({getRequirementDetail:async(id:string)=>structuredClone(f.requirements.get(id)??null),getRequirementQueue:async()=>[...f.requirements.values()],housekeepingGovernanceMigrationPending:()=>false,stayoverRequirementCandidates:()=>[]}));
 vi.mock('@/server/requirement-lifecycle-service',()=>({applyRequirementLifecycleAction:vi.fn()}));
-vi.mock('@/server/evidence-store',()=>({validEvidencePath:(p:string)=>!p.includes('..')&&!p.startsWith('/')&&/^[a-zA-Z0-9._/-]+$/.test(p),storeEvidence:async(i:any)=>{f.store(i);const path=`${i.date}/${i.workId}/${randomUUID()}-synthetic.png`;f.files.set(path,new Uint8Array(i.bytes));return{id:randomUUID(),name:i.name,path,contentType:i.contentType,size:i.bytes.byteLength,uploadedAt:new Date().toISOString(),uploadedBy:i.uploadedBy}},readEvidence:async(p:string)=>{f.read(p);if(!f.files.has(p))throw Error('Missing photo');return{bytes:f.files.get(p)!,contentType:'image/png'}}}));
+vi.mock('@/server/evidence-store',async(importOriginal)=>{const actual=await importOriginal<typeof import('@/server/evidence-store')>();return{validEvidencePath:(p:string)=>!p.includes('..')&&!p.startsWith('/')&&/^[a-zA-Z0-9._/-]+$/.test(p),storeEvidence:async(i:any)=>{if(f.managed)return actual.storeEvidence(i);f.store(i);const path=`${i.date}/${i.workId}/${randomUUID()}-synthetic.png`;f.files.set(path,new Uint8Array(i.bytes));return{id:randomUUID(),name:i.name,path,contentType:i.contentType,size:i.bytes.byteLength,uploadedAt:new Date().toISOString(),uploadedBy:i.uploadedBy}},readEvidence:async(p:string)=>{if(f.managed)return actual.readEvidence(p);f.read(p);if(!f.files.has(p))throw Error('Missing photo');return{bytes:f.files.get(p)!,contentType:'image/png'}}};});
 import {readBathroomConditions,addBathroomPhoto,linkBathroomRequest} from '@/server/bathroom-condition-followup';
 import {GET,POST} from '@/app/api/housekeeping/condition/route';
 import {GET as photoGET,POST as photoPOST} from '@/app/api/housekeeping/condition/photos/route';
@@ -23,14 +23,37 @@ const photoRequest=(uploadId=randomUUID(),id=reportId,file=png())=>{const form=n
 const command=(body:any)=>POST(new Request('https://synthetic.invalid/api/housekeeping/condition',{method:'POST',body:JSON.stringify(body)}));
 const read=(id?:string)=>GET(new Request(`https://synthetic.invalid/api/housekeeping/condition${id?'?report='+id:''}`));
 beforeEach(()=>{
- vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-16T20:00:00Z'));vi.clearAllMocks();f.docs.clear();f.requirements.clear();f.events=[];f.files.clear();f.appendFails=false;f.failPayments=false;f.user={id:'synthetic-reporter',displayName:'Synthetic Reporter'};f.profile=reader();
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-16T20:00:00Z'));vi.clearAllMocks();f.docs.clear();f.requirements.clear();f.events=[];f.files.clear();f.managed=false;f.appendFails=false;f.failPayments=false;f.user={id:'synthetic-reporter',displayName:'Synthetic Reporter'};f.profile=reader();
  f.requirements.set(reportId,bathroomRequirement({id:reportId,propertyId,observationId:'synthetic-observation',location:'Synthetic bathroom',problemClass:'DRAINAGE',detail:'Synthetic drain fails its functional test',createdAt:'2026-11-16T18:00:00Z'}));
  f.docs.set('tools',{revision:1,state:{standards:[],checklists:[],people:[{id:'synthetic-person',name:'Synthetic Cleaner'}],maintenanceTickets:[{id:repairId,title:'Synthetic drainage repair',sourceRequirementId:reportId,owner:'Maintenance',status:'OPEN',defectImpact:'BLOCKING',reportedAt:'2026-11-16T18:00:00Z',due:'',evidence:[],detail:'Synthetic drain',area:'Synthetic bathroom',problemClass:'DRAINAGE',severity:'URGENT'}]}});
  f.docs.set('requirement-lifecycle-v1',{revision:1,state:{controls:{[reportId]:{requirementId:reportId,dependencyIds:[],updatedAt:'2026-11-16T19:00:00Z',transfer:{previousPersonId:undefined,nextPersonId:'synthetic-person',acceptedAt:'2026-11-16T19:00:00Z'}}}}});
  f.docs.set('house',{revision:7,state:{payments:[{id:'PR-synthetic',propertyId,status:'APPROVED',vendor:'Private synthetic vendor',amount:500,requester:{id:f.user.id,name:f.user.displayName}}],cashRequests:[{id:'CR-synthetic',status:'REQUESTED',amountRequested:50}],otherPreserved:{value:1}}});
  f.events.push({id:'synthetic-report-event',occurredAt:'2026-11-16T18:00:00Z',propertyId,eventType:'BATHROOM_CONDITION_FAILED',entityType:'OTHER',entityId:'synthetic-bathroom',requirementId:reportId,actor:'Synthetic Reporter',payload:{}});
 });
-afterEach(()=>vi.useRealTimers());
+afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();vi.unstubAllEnvs();});
+it('saves through the real managed storage boundary and canonical receipt, then finds the same photo after reopening as another authorized reader',async()=>{
+ f.managed=true;
+ vi.stubEnv('SUPABASE_URL','https://synthetic-storage.invalid');vi.stubEnv('SUPABASE_SECRET_KEY','sb_secret_synthetic_not_a_credential');vi.stubEnv('HOUSEOS_EVIDENCE_BUCKET','synthetic-private-evidence');
+ const objects=new Map<string,Uint8Array>(),calls:{url:string;method:string}[]=[];
+ vi.stubGlobal('fetch',vi.fn(async(input:string|URL|Request,init?:RequestInit)=>{
+  const url=String(input),method=init?.method||'GET';if(!url.startsWith('https://synthetic-storage.invalid/'))throw Error('Non-synthetic request forbidden');calls.push({url,method});
+  if(url.endsWith('/bucket/synthetic-private-evidence'))return Response.json({statusCode:'404',code:'NoSuchBucket',error:'NoSuchBucket',message:'Bucket not found'},{status:400});
+  if(url.endsWith('/bucket')){expect(JSON.parse(String(init?.body)).public).toBe(false);return Response.json({});}
+  if(method==='POST'){expect(init?.headers).toMatchObject({'x-upsert':'false'});objects.set(url.split('/object/')[1],new Uint8Array(init?.body as Uint8Array));return Response.json({});}
+  const bytes=objects.get(url.split('/object/authenticated/')[1]);if(!bytes)return new Response(null,{status:404});return new Response(bytes.slice().buffer as ArrayBuffer,{headers:{'content-type':'image/png'}});
+ }));
+ const before=structuredClone(f.requirements.get(reportId)),tools=structuredClone(f.docs.get('tools')),id=randomUUID();
+ expect((await photoPOST(photoRequest(id))).status).toBe(201);
+ const first=await(await read(reportId)).json();expect(first.followups[0].photos).toHaveLength(1);expect(first.followups[0].photos[0].uploadId).toBe(id);
+ f.user={id:'synthetic-second-reader',displayName:'Synthetic Second Reader'};f.profile=reader(['HOUSEKEEPING_VIEW']);
+ const reopened=await(await read(reportId)).json();expect(reopened.followups[0].photos).toEqual(first.followups[0].photos);
+ const binary=await photoGET(new Request(`https://synthetic.invalid/api/housekeeping/condition/photos?requirementId=${reportId}&uploadId=${id}`));
+ expect(binary.status).toBe(200);expect(binary.headers.get('cache-control')).toBe('private, no-store');expect(new Uint8Array(await binary.arrayBuffer())).toEqual(new Uint8Array(await png().arrayBuffer()));
+ expect((await photoPOST(photoRequest())).status).toBe(403);expect(calls).toHaveLength(4);
+ f.user={id:'synthetic-reporter',displayName:'Synthetic Reporter'};f.profile=reader();
+ expect((await photoPOST(photoRequest(id))).status).toBe(201);expect(calls).toHaveLength(4);
+ expect(f.events.filter(e=>e.eventType==='BATHROOM_CONDITION_PHOTO_ADDED')).toHaveLength(1);expect(f.requirements.get(reportId)).toEqual(before);expect(f.docs.get('tools')).toEqual(tools);expect(f.provider).not.toHaveBeenCalled();
+});
 it('GET reads saved ownership/repair/blockers without Standard writes, synchronization or provider calls',async()=>{
  const response=await read(),data=await response.json();expect(response.status).toBe(200);expect(data.followups[0]).toMatchObject({owner:{name:'Synthetic Cleaner',function:'Cleaning'},blockingRepairs:1,canVerify:false,repairs:[{id:repairId,status:'OPEN',assignedTo:null,due:null}],requests:{state:'AVAILABLE',items:[]}});expect(f.save).not.toHaveBeenCalled();expect(f.provider).not.toHaveBeenCalled();
 });
