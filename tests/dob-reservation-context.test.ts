@@ -42,4 +42,8 @@ describe('reservation size is independent from DOB and profile status',()=>{
  it('keeps unknown wire metadata unknown instead of assuming a single booking',()=>{
   for(const value of [undefined,{type:'SINGLE',expectedGuests:3,matchedGuests:1,unresolvedGuests:2,explanation:'Incompatible'} as const])expect(readDobReservationContext(value).type).toBe('UNKNOWN');
  });
+ it.each(['unknown','   '])('does not classify an invalid reservation reference (%s)',reservationID=>{
+  const contexts=buildDobReservationContexts({expectedGuests:1,stays:[{reservationID,guestCount:1}],accepted:[]});
+  expect(readDobReservationContext(contexts[reservationID]).type).toBe('UNKNOWN');
+ });
 });

@@ -12,7 +12,7 @@ export const unknownDobReservation=():DobReservationContext=>({type:'UNKNOWN',ex
  * Never infer party size from visible names or the unresolved-only reservation list. */
 export function buildDobReservationContexts(input:{expectedGuests:number;stays:Array<{reservationID:string;guestCount:number;guestCountEstimated?:boolean}>;accepted:Array<{reservationID:string;state:'PRESENT'|'MISSING'|'UNKNOWN'}>}):Record<string,DobReservationContext>{
  const rows=new Map<string,typeof input.stays>();
- for(const stay of input.stays){if(!stay.reservationID||stay.reservationID==='unknown')continue;rows.set(stay.reservationID,[...(rows.get(stay.reservationID)??[]),stay]);}
+ for(const stay of input.stays){if(!stay.reservationID?.trim()||stay.reservationID==='unknown')continue;rows.set(stay.reservationID,[...(rows.get(stay.reservationID)??[]),stay]);}
  const reliable=[...rows.values()].filter(stays=>stays.length===1&&count(stays[0].guestCount)&&stays[0].guestCount>0&&!stays[0].guestCountEstimated);
  const conflict=!count(input.expectedGuests)||reliable.reduce((sum,stays)=>sum+stays[0].guestCount,0)>input.expectedGuests;
  const matched=new Map<string,number>();
