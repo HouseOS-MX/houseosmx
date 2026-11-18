@@ -19,7 +19,7 @@ beforeEach(()=>{
   const url=String(input);if(!url.startsWith(origin+'/'))throw Error('Non-synthetic request forbidden');requests.push({url,init});
   if(url===origin+'/storage/v1/bucket/synthetic-private-evidence')return new Response(bucketBody,{status:bucketStatus});
   if(url===origin+'/storage/v1/bucket')return Response.json({},{status:createStatus});
-  if(url.includes('/object/authenticated/'))return new Response(saved,{headers:{'content-type':'image/png'}});
+  if(url.includes('/object/authenticated/'))return new Response(saved?saved.slice().buffer as ArrayBuffer:null,{headers:{'content-type':'image/png'}});
   if(url.includes('/object/')){if(uploadStatus===200)saved=new Uint8Array(init?.body as Uint8Array);return Response.json({},{status:uploadStatus});}
   throw Error('Unexpected synthetic request');
  }));

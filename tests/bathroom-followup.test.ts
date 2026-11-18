@@ -40,7 +40,7 @@ it('saves through the real managed storage boundary and canonical receipt, then 
   if(url.endsWith('/bucket/synthetic-private-evidence'))return Response.json({statusCode:'404',code:'NoSuchBucket',error:'NoSuchBucket',message:'Bucket not found'},{status:400});
   if(url.endsWith('/bucket')){expect(JSON.parse(String(init?.body)).public).toBe(false);return Response.json({});}
   if(method==='POST'){expect(init?.headers).toMatchObject({'x-upsert':'false'});objects.set(url.split('/object/')[1],new Uint8Array(init?.body as Uint8Array));return Response.json({});}
-  const bytes=objects.get(url.split('/object/authenticated/')[1]);if(!bytes)return new Response(null,{status:404});return new Response(bytes,{headers:{'content-type':'image/png'}});
+  const bytes=objects.get(url.split('/object/authenticated/')[1]);if(!bytes)return new Response(null,{status:404});return new Response(bytes.slice().buffer as ArrayBuffer,{headers:{'content-type':'image/png'}});
  }));
  const before=structuredClone(f.requirements.get(reportId)),tools=structuredClone(f.docs.get('tools')),id=randomUUID();
  expect((await photoPOST(photoRequest(id))).status).toBe(201);
