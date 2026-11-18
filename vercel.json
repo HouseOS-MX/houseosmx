@@ -203,7 +203,8 @@
       "fix/c-tanya-bathroom-photo-20261117": false,
       "feat/c-cash-paid-account-20261117": false,
       "feat/maintenance-ordered-steps": false,
-      "fix/b-current-warning-retirement-20261118": false
+      "fix/b-current-warning-retirement-20261118": false,
+      "fix/dated-house-responsible": false
     }
   },
   "crons": [
