@@ -74,6 +74,7 @@ export async function GET(request:Request){
   }
   const missingGuests=missing.map(guest=>({
    reservationID:guest.reservationID,guestID:guest.guestID,guestName:guest.guestName,checkIn:guest.checkIn,checkOut:guest.checkOut,dobStatus:"MISSING" as const,
+   reservationContext:projection.reservationContexts?.[guest.reservationID],
    checkInAudit:{reservationID:guest.reservationID,checkedInAt:null,actorType:null,actorID:null,actorName:null,attribution:"UNAVAILABLE" as const},
   }));
   return Response.json({

@@ -21,10 +21,19 @@ beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date(stamp));vi.clearAll
 afterEach(()=>vi.useRealTimers());
 
 describe('provider-independent, read-only DOB details',()=>{
+ it('exposes saved shared party size even when every profile is identified and no unresolved row exists',async()=>{
+  const rows=[dobGuest('a',null,{reservationID:'SYN-SHARED',checkIn:date}),dobGuest('b',null,{reservationID:'SYN-SHARED',checkIn:date})];
+  mock.projection.mockResolvedValue(projectCurrentDobCoverage(dobToday(rows,0,stamp,date),dobSnapshot(rows,{stamp,serviceDate:date})));
+  const response=await GET(request()),body=await response.json();expect(response.status).toBe(200);
+  expect(body.unresolvedReservations.reservations).toEqual([]);expect(body.missingGuests).toHaveLength(2);
+  for(const row of body.missingGuests)expect(row.reservationContext).toMatchObject({type:'SHARED',expectedGuests:2,matchedGuests:2,unresolvedGuests:0});
+  for(const fn of [mock.history,mock.nationality,mock.refresh,mock.ensure,mock.sync,mock.write])expect(fn).not.toHaveBeenCalled();
+ });
  it('returns current canonical named gaps without invoking history, nationality, refresh, setup or governance writes',async()=>{
   const response=await GET(request()),body=await response.json();
   expect(response.status).toBe(200);expect(body).toMatchObject({propertyId:'8335835769864192',date,identifiedMissingCount:1,unattributedMissingCount:1,attributionStatus:'PENDING',tracking:{status:'NOT_CHECKED'},governedRequirement:null,coverage:{expectedGuests:3,dobKnown:1,dobUnknown:2,dobIdentifiedMissing:1,dobUnresolved:1}});
   expect(body.missingGuests.map((g:{guestID:string})=>g.guestID)).toEqual(['missing']);expect(body.missingGuests[0].checkInAudit.attribution).toBe('UNAVAILABLE');
+  expect(body.missingGuests[0].reservationContext).toMatchObject({type:'SINGLE',expectedGuests:1,matchedGuests:1,unresolvedGuests:0});
   for(const fn of [mock.history,mock.nationality,mock.refresh,mock.ensure,mock.sync,mock.write,mock.actors,mock.tracking,mock.requirement])expect(fn).not.toHaveBeenCalled();
  });
  it('does not wait even when unrelated providers never settle',async()=>{
