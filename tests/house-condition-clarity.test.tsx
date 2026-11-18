@@ -16,9 +16,15 @@ afterEach(()=>vi.useRealTimers());
 describe('House Condition meanings preserve recorded warnings and evidence uncertainty',()=>{
  it('keeps compact counts above the ring and the complete explanations inside Details',()=>{
   const html=card(),at=html.indexOf('<details'),closed=html.slice(0,at),details=html.slice(at);
-  for(const value of ['BLOCKED','3 bed blocks','NEEDS ATTENTION','1 urgent repair','UNCONFIRMED','19/26 turnovers','4 beds','source coverage'])expect(closed).toContain(value);
+  for(const value of ['NEEDS ATTENTION','1 urgent repair','UNCONFIRMED','19/26 turnovers','4 beds','source coverage'])expect(closed).toContain(value);
+  expect(closed).not.toContain('3 bed blocks');expect(closed).not.toContain('BLOCKED');
   for(const value of ['House health unconfirmed','3 recorded bed assignment blocks','readiness requires confirmation','Operational controls only']){expect(closed).not.toContain(value);expect(details).toContain(value)}
   expect(closed).toContain('50 percent');expect(details).toContain('2.5/5 points = 50%');
+ });
+ it('omits only the compact bed-hold alert while preserving other blocks, detailed holds and scoring',()=>{
+  const input={...mixed,event:{recorded:15,required:15,atRisk:0,blockers:1}},before=structuredClone(input),html=card(input),at=html.indexOf('<details'),closed=html.slice(0,at),details=html.slice(at);
+  expect(closed).not.toContain('3 bed blocks');expect(closed).toContain('BLOCKED');expect(closed).toContain('1 event block');expect(closed).toContain('1 urgent repair');
+  expect(details).toContain('3 recorded bed assignment blocks');expect(details).toContain('House health unconfirmed');expect(html).toContain(`House controls ${measureHouseControl(input).score} percent`);expect(input).toEqual(before);
  });
  it('shows a mixed case without turning missing completion evidence into a proven staff failure',()=>{
   const html=card();expect(html).toContain('BLOCKED');expect(html).toContain('3 recorded bed assignment blocks');expect(html).toContain('NEEDS ATTENTION');expect(html).toContain('1 urgent maintenance issue open');expect(html).toContain('UNCONFIRMED');expect(html).toContain('19/26 turnover items at risk / blocked');expect(html).toContain('does not prove work was not done');expect(html).toContain('50 percent');expect(html).toContain('2.5/5 points = 50%');expect(html).toContain('Revenue is not included');

@@ -36,7 +36,7 @@ export function HouseConditionCard({condition:conditionSection,priorities,verifi
  <div data-overview-section="condition" className={layout.controlFirst}>
   <ul className={layout.conditionMeanings} aria-label="House condition reasons">
    {meanings.map(meaning=>{
-    const details=reasons.filter(r=>r.meaning===meaning).map(r=>r.summary);
+    const details=reasons.filter(r=>r.meaning===meaning&&r.control!=='bed-truth').map(r=>r.summary);
     if(meaning==='UNCONFIRMED'&&coverageUnconfirmed)details.push('source coverage');
     return details.length?<li key={meaning}><b>{meaning}</b><span>{details.join(' · ')}</span></li>:null;
    })}
