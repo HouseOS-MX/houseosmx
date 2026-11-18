@@ -209,7 +209,8 @@
       "ui/c-action-required-beacon-20261118": false,
       "fix/owner-confirmed-room-move-holds": false,
       "fix/physical-hold-receipt-card": false,
-      "fix/b-people-metadata-save-20261118": false
+      "fix/b-people-metadata-save-20261118": false,
+      "ui/c-current-weather-icon-20261118": false
     }
   },
   "crons": [
