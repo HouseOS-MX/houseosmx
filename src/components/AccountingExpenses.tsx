@@ -17,7 +17,7 @@ const identity=()=>crypto.randomUUID();
 const categoryName=(c:ExpenseCategory|null)=>c?`${c.level1} → ${c.level2} → ${c.level3}`:'Category awaiting Accounting';
 const treatmentOptions:Record<AccountingTreatment,{label:string;impact:string}>={
  UNCLASSIFIED:{label:'Choose how this amount affects the P&L',impact:'The expense category and Hostel/Bar group are separate from this choice. Choose a treatment before saving.'},
- PNL_COST:{label:'Expense — include in this month’s P&L costs',impact:'This amount will count in this month’s P&L costs. Payment status and BBVA/Little do not change that treatment.'},
+ PNL_COST:{label:'Expense — include in this month’s P&L costs',impact:'This amount will count in this month’s P&L costs. Payment status and paid-from account do not change that treatment.'},
  INVENTORY:{label:'Stock / inventory purchase — keep outside P&L costs',impact:'Record as inventory purchased. This does not calculate stock used or cost of sales; it does not enter P&L costs automatically.'},
  CAPITAL:{label:'Asset / equipment — keep outside P&L costs',impact:'Record as a capital asset. Any required depreciation needs its own supported Accounting entry.'},
  PRINCIPAL:{label:'Loan principal — keep outside P&L costs',impact:'Record principal repayment outside P&L costs. Any interest must be recorded and classified separately.'},

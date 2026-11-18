@@ -40,12 +40,12 @@ it('detects a changed Hostel/Bar revenue split even if the global income has not
  const source=f.docs.get(`canonical:${ACCOUNTING_PROPERTY}:financial-daily-2026-10-01`).state.data;source.revenue.roomRevenue=90;source.revenue.barRevenue=30;
  const result=await view('2026-10');expect(result.summary.income.amount).toBe(original.summary.income.amount);expect(result.reportOutdated).toBe(true);expect(f.docs.get(scope).state.reports['2026-10'][0]).toEqual(original);
 });
-it.each(['BBVA','LITTLE'])('records historical paid manual expenses with explicit %s metadata without creating a payment',async paidFromAccount=>{
+it.each(['BBVA','LITTLE','CASH'])('records historical paid manual expenses with explicit %s metadata without creating a payment',async paidFromAccount=>{
  await save({values:values({expenseDate:'2026-10-01',paid:true,paymentDate:'2026-10-02',paidFromAccount})});
  const result=await view('2026-10');expect(result.summary.rows[0]).toMatchObject({paidFromAccount,paid:true,expenseDate:'2026-10-01',paymentDate:'2026-10-02',amount:100,treatment:'PNL_COST'});expect(result.summary.recordedTotal).toBe(100);
  expect([...f.docs.keys()]).toEqual([scope]);expect(f.docs.get(scope).state.expenses).toHaveLength(1);expect(f.docs.get(scope).state.expenses[0].history[0].after.paidFromAccount).toBe(paidFromAccount);
 });
-it.each(['LITTLE','BBVA',null])('an account-only edit to %s preserves the complete financial report and its freshness while retaining CAS and history',async paidFromAccount=>{
+it.each(['LITTLE','BBVA','CASH',null])('an account-only edit to %s preserves the complete financial report and its freshness while retaining CAS and history',async paidFromAccount=>{
  await save({values:values({expenseDate:'2026-10-01',paid:true,paidFromAccount:'BBVA'})});closedIncome();await generateEndedAccountingMonth();
  const before=await view('2026-10'),record=structuredClone(f.docs.get(scope).state.expenses[0]),savedReport=structuredClone(before.report);if(!savedReport||!('summary'in savedReport))throw Error('Authorized report fixture must include its financial summary');
  await save({operationId:'synthetic-account-change',expenseId:record.id,expectedRecordRevision:record.revision,reason:'Record verified source account',values:values({expenseDate:'2026-10-01',paid:true,paidFromAccount})});
@@ -54,11 +54,11 @@ it.each(['LITTLE','BBVA',null])('an account-only edit to %s preserves the comple
  const updated=f.docs.get(scope).state.expenses[0];expect(updated.id).toBe(record.id);expect(updated.createdAt).toBe(record.createdAt);expect(updated.revision).toBe(2);expect(updated.history.slice(0,1)).toEqual(record.history);expect(updated.history[1]).toMatchObject({before:{paidFromAccount:'BBVA'},after:{paidFromAccount},actor});expect(f.docs.get(scope).state.expenses).toHaveLength(1);
  if(paidFromAccount!=='BBVA'){await changeAccounting({action:'GENERATE',operationId:'synthetic-same-report',propertyId:ACCOUNTING_PROPERTY,expectedRevision:f.docs.get(scope).revision,period:'2026-10'},profile,actor);expect(f.docs.get(scope).state.reports['2026-10'][1].summary).toEqual(savedReport!.summary);}
 });
-it('legacy paid records remain unassigned, classify with account in one edit, and older clients cannot erase it',async()=>{
+it.each(['LITTLE','CASH'])('legacy paid records remain unassigned, classify with %s in one edit, and older clients cannot erase it',async paidFromAccount=>{
  await save({values:values({paid:true,treatment:'UNCLASSIFIED'})});const old=f.docs.get(scope).state.expenses[0];expect((await view()).summary.rows[0].paidFromAccount).toBeUndefined();
- await save({operationId:'synthetic-classify-account',expenseId:old.id,expectedRecordRevision:1,reason:'Classify existing paid actual',values:values({paid:true,treatment:'PNL_COST',category:expenseTaxonomy[0],paidFromAccount:'LITTLE'})});
- const classified=structuredClone(f.docs.get(scope).state.expenses[0]);expect(classified).toMatchObject({id:old.id,paid:true,amount:100,paidFromAccount:'LITTLE',category:expenseTaxonomy[0],treatment:'PNL_COST'});
- await save({operationId:'synthetic-legacy-client-edit',expenseId:old.id,expectedRecordRevision:2,reason:'Correct description using older client',values:values({paid:true,description:'Reviewed receipt',category:expenseTaxonomy[0]})});expect((await view()).summary.rows[0].paidFromAccount).toBe('LITTLE');expect(f.docs.get(scope).state.expenses).toHaveLength(1);
+ await save({operationId:'synthetic-classify-account',expenseId:old.id,expectedRecordRevision:1,reason:'Classify existing paid actual',values:values({paid:true,treatment:'PNL_COST',category:expenseTaxonomy[0],paidFromAccount})});
+ const classified=structuredClone(f.docs.get(scope).state.expenses[0]);expect(classified).toMatchObject({id:old.id,paid:true,amount:100,paidFromAccount,category:expenseTaxonomy[0],treatment:'PNL_COST'});
+ await save({operationId:'synthetic-legacy-client-edit',expenseId:old.id,expectedRecordRevision:2,reason:'Correct description using older client',values:values({paid:true,description:'Reviewed receipt',category:expenseTaxonomy[0]})});expect((await view()).summary.rows[0].paidFromAccount).toBe(paidFromAccount);expect(f.docs.get(scope).state.expenses).toHaveLength(1);
 });
 it('repeated account edits and an older-client resave preserve report freshness, while a real financial change invalidates it',async()=>{
  await save({values:values({expenseDate:'2026-10-01',paid:true})});closedIncome();await generateEndedAccountingMonth();const report=structuredClone((await view('2026-10')).report),id=f.docs.get(scope).state.expenses[0].id;
@@ -88,7 +88,7 @@ it.each(['legacy insertion order','reordered nested category'])('preserves legac
  await save({operationId:'synthetic-legacy-order-financial-change',expenseId:stored.id,expectedRecordRevision:3,reason:'Correct actual amount',values:values({expenseDate:'2026-10-01',paid:true,paidFromAccount:'LITTLE',amount:150})});
  const changed=await view('2026-10');expect(changed.reportOutdated).toBe(true);expect(changed.summary.recordedTotal).toBe(150);expect(f.docs.get(scope).state.reports['2026-10']).toEqual([originalReport,nextReport]);expect(f.docs.get(scope).state.expenses[0].history).toHaveLength(4);
 });
-it.each([{paid:false,paidFromAccount:'BBVA'},{paid:null,paidFromAccount:'LITTLE'},{paid:true,paidFromAccount:'OTHER'},{paid:true,paidFromAccount:['BBVA']},{paid:true,paidFromAccount:'BBVA',barPurchaseId:'BAR-1'}])('rejects invalid/non-manual paid-account input without saving: %j',async extra=>{await expect(save({values:values(extra)})).rejects.toThrow(/paid manual expense/);expect(f.save).not.toHaveBeenCalled();});
+it.each([{paid:false,paidFromAccount:'BBVA'},{paid:null,paidFromAccount:'LITTLE'},{paid:true,paidFromAccount:'OTHER'},{paid:true,paidFromAccount:['BBVA']},{paid:true,paidFromAccount:'BBVA',barPurchaseId:'BAR-1'},{paid:false,paidFromAccount:'CASH'},{paid:null,paidFromAccount:'CASH'},{paid:true,paidFromAccount:'CASH',barPurchaseId:'BAR-1'}])('rejects invalid/non-manual paid-account input without saving: %j',async extra=>{await expect(save({values:values(extra)})).rejects.toThrow(/paid manual expense/);expect(f.save).not.toHaveBeenCalled();});
 it('account selection preserves idempotent replay, conflict rejection and unknown-save recovery',async()=>{
  const command={action:'SAVE',operationId:'synthetic-paid-account-id',propertyId:ACCOUNTING_PROPERTY,expectedRevision:0,values:values({paid:true,paidFromAccount:'LITTLE'})};
  f.uncertain=true;await expect(changeAccounting(command,profile,actor)).rejects.toThrow(/uncertain/);f.uncertain=false;
