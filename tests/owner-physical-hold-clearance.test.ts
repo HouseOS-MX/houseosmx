@@ -10,7 +10,7 @@ import {assertRoomMoveProofPreserved} from '@/server/room-move-proof-protection'
 import {applyGuestRecoveryAction} from '@/domain/guest-recovery';
 import type {OperationalEvent} from '@/server/binding-store';
 const store=vi.hoisted(()=>({house:null as any,pms:null as any,events:[] as OperationalEvent[],commits:0,mode:''}));
-vi.mock('@/server/house-store',()=>({getSharedDocument:vi.fn(async()=>structuredClone(store.house)),commitRoomMoveHoldClearance:vi.fn(async(writes:any[],actor:string,event:OperationalEvent)=>{
+vi.mock('@/server/house-store',()=>({getSharedDocumentRaw:vi.fn(async()=>structuredClone(store.house)),commitRoomMoveHoldClearance:vi.fn(async(writes:any[],actor:string,event:OperationalEvent)=>{
  if(store.mode==='conflict')return{ok:false};
  if(store.mode==='audit-failure')throw Error('synthetic atomic transaction failed before commit');
  expect(writes).toHaveLength(2);expect(writes[1].assertOnly).toBe(true);expect(writes[1].expectedRevision).toBe(store.pms.sync.revision);
@@ -45,6 +45,10 @@ it('keeps permanent receipt after normal readback/reopening and uncertain respon
  expect((await readOwnerPhysicalHolds(owner,masterAccessProfile,c.operationId)).status).toBe(200);
  vi.setSystemTime(new Date('2026-11-18T16:20:00Z'));expect((await clearOwnerPhysicalHolds(c,owner,masterAccessProfile)).status).toBe(200);expect(store.commits).toBe(1);expect(store.events).toHaveLength(1);
  const changed={...c,note:'A different decision must not reuse the original ID'};expect((await clearOwnerPhysicalHolds(changed,owner,masterAccessProfile)).status).toBe(409);expect(store.commits).toBe(1);
+});
+it('preview is a saved-only read and never initializes or advances an operating day',async()=>{
+ const before=structuredClone(store.house),response=await readOwnerPhysicalHolds(owner,masterAccessProfile),body=await response.json();expect(response.status).toBe(200);expect(body.cases).toHaveLength(5);expect(body.sourceAt).toBe(now);expect(store.house).toEqual(before);expect(store.commits).toBe(0);
+ store.house.state.operatingDate='2026-11-17';const old=structuredClone(store.house);expect((await readOwnerPhysicalHolds(owner,masterAccessProfile)).status).toBe(503);expect(store.house).toEqual(old);expect(store.commits).toBe(0);
 });
 it.each(['Reception','Front Desk Lead','General Manager','Operations Manager','Maintenance'])('denies %s without reading records or writing',async role=>{expect((await clearOwnerPhysicalHolds(command(),{...owner,role},masterAccessProfile)).status).toBe(403);expect(store.commits).toBe(0);});
 it('denies wrong property, removed grant and inactive Owner',async()=>{const cases:Array<[StoredUser,AccessProfile]>=[[owner,{...masterAccessProfile,properties:['OTHER']}],[owner,{...masterAccessProfile,permissions:[]}],[{...owner,active:false},masterAccessProfile]];for(const [user,profile] of cases){expect((await readOwnerPhysicalHolds(user,profile)).status).toBe(403);}expect(store.commits).toBe(0);});

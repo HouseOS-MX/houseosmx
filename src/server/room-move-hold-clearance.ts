@@ -5,7 +5,7 @@ import type {RuntimeState} from '@/domain/types';
 import type {CloudbedsTodaySnapshot} from './cloudbeds';
 import {mapCloudbedsUnit} from '@/config/integrations/cloudbeds-apapacho';
 import {operatingDateFor} from '@/domain/operating-day';
-import {getSharedDocument,commitRoomMoveHoldClearance,type StoredUser} from './house-store';
+import {getSharedDocumentRaw,commitRoomMoveHoldClearance,type StoredUser} from './house-store';
 import {readCanonicalData} from './canonical-data';
 import {listOperationalEvents} from './binding-store';
 
@@ -15,7 +15,7 @@ const authority=(user:StoredUser,profile:AccessProfile)=>user.active&&user.role=
 const validOperation=(s:unknown)=>typeof s==='string'&&/^[a-zA-Z0-9-]{8,100}$/.test(s);
 const hash=(command:HoldClearanceCommand)=>createHash('sha256').update(JSON.stringify(command)).digest('hex');
 async function savedReceipt(operationId:string,user:StoredUser,requestFingerprint?:string){
- const house=await getSharedDocument('house'),rows=(house?.state as RuntimeState|undefined)?.guestCases||[];
+ const house=await getSharedDocumentRaw('house'),rows=(house?.state as RuntimeState|undefined)?.guestCases||[];
  const receipts=rows.flatMap(row=>row.roomMoveHoldClearances||[]).filter(r=>r.operationId===operationId);
  if(!receipts.length)return null;
  if(receipts.some(r=>r.actorId!==user.id||requestFingerprint&&r.requestFingerprint!==requestFingerprint))return reply('Operation identity belongs to another actor or command.');
@@ -28,7 +28,7 @@ async function savedReceipt(operationId:string,user:StoredUser,requestFingerprin
 export async function readOwnerPhysicalHolds(user:StoredUser,profile:AccessProfile,operationId?:string){
  if(!authority(user,profile))return reply('Owner physical-hold authority for this property is required.',403);
  if(operationId){if(!validOperation(operationId))return reply('Invalid operation identity.',400);return await savedReceipt(operationId,user)??reply('No saved receipt is confirmed. Keep the original command; no write was made by this check.',404);}
- const [house,pms]=await Promise.all([getSharedDocument('house'),readCanonicalData<CloudbedsTodaySnapshot>('pms-today',PROPERTY)]),runtime=house?.state as RuntimeState|undefined;
+ const [house,pms]=await Promise.all([getSharedDocumentRaw('house'),readCanonicalData<CloudbedsTodaySnapshot>('pms-today',PROPERTY)]),runtime=house?.state as RuntimeState|undefined;
  if(!house||!runtime?.operatingDate||runtime.operatingDate!==operatingDateFor()||!pms||pms.data.property?.id!==PROPERTY||pms.data.date!==runtime.operatingDate||!Number.isFinite(Date.parse(pms.sync.syncedAt))||Date.now()-Date.parse(pms.sync.syncedAt)<0||Date.now()-Date.parse(pms.sync.syncedAt)>300_000)return reply('Current saved property and operating-date evidence is unavailable. No provider refresh is requested.',503);
  const rows=runtime.guestCases.filter(row=>historicalRoomMoveHold(row,runtime.operatingDate));
  return Response.json({ok:true,preparedAt:new Date().toISOString(),expectedHouseRevision:house.revision,expectedSourceRevision:pms.sync.revision,date:runtime.operatingDate,sourceAt:pms.sync.syncedAt,cases:rows.map(row=>({id:row.id,label:row.location||row.roomId,fingerprint:roomMoveHoldFingerprint(row),expectedVersion:row.lifecycleVersion??0})),meaning:HOLD_CLEARANCE_MEANING},{headers});
@@ -40,7 +40,7 @@ export async function clearOwnerPhysicalHolds(command:HoldClearanceCommand,user:
  try{
   const replay=await savedReceipt(command.operationId,user,fingerprint);if(replay)return replay;
   const prepared=Date.parse(command.preparedAt),now=Date.now();if(!Number.isFinite(prepared)||now<prepared||now-prepared>300_000)return reply('The prepared decision expired. Refresh and explicitly review the current holds.');
-  const [house,pms]=await Promise.all([getSharedDocument('house'),readCanonicalData<CloudbedsTodaySnapshot>('pms-today',PROPERTY)]),runtime=house?.state as RuntimeState|undefined;
+  const [house,pms]=await Promise.all([getSharedDocumentRaw('house'),readCanonicalData<CloudbedsTodaySnapshot>('pms-today',PROPERTY)]),runtime=house?.state as RuntimeState|undefined;
   if(!house||!runtime||house.revision!==command.expectedHouseRevision||!pms||pms.sync.revision!==command.expectedSourceRevision)return reply('Saved House or occupancy evidence changed. Nothing was cleared; refresh and explicitly review.');
   const age=now-Date.parse(pms.sync.syncedAt),sourceAge=now-Date.parse(pms.data.asOf);
   if(runtime.operatingDate!==operatingDateFor()||pms.data.property?.id!==PROPERTY||pms.data.date!==runtime.operatingDate||![age,sourceAge].every(a=>Number.isFinite(a)&&a>=0&&a<=300_000)||!pms.data.counts.housekeepingAvailable||!Array.isArray(pms.data.housekeeping))return reply('Fresh complete property, date and physical-unit source evidence is unavailable.');
