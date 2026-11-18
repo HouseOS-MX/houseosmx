@@ -7,6 +7,7 @@ import {roomMoveCurrentProof} from './room-move-current-proof';
 import {commissioningRoomMoveHistory,untouchedAutomaticRoomMoveTask} from './commissioning-room-move';
 import {retainedRequirement,turnoverCurrentDemand} from './turnover-current-demand';
 import type {CloudbedsWorkState} from './cloudbeds-work';
+import {housekeepingCalendarDate} from './housekeeping-day-view';
 
 export type RequirementSourceEvidence={
  propertyId:string; operatingDate:string; serviceDate:string; refreshedAt:string;
@@ -24,12 +25,15 @@ export type RequirementSourceEvidence={
   * not certify READY and cannot retire a standing blocked-unit obligation. */
  physicalUnits?:Record<string,{houseRoomId:string|null;mappingConfidence:string}>;
 };
+/** Retained confirmation of an ended routine window, never live/execution authority. */
+export type RequirementServiceWindowEvidence={purpose:'ENDED_ROUTINE_WINDOW_ONLY';propertyId:string;serviceDate:string;refreshedAt:string;complete:boolean;authoritative:boolean};
 export type RequirementCurrentContext={
  operatingDate:string|null; source:RequirementSourceEvidence|null; guestCases:GuestCase[];
  controls?:Record<string,RequirementLifecycleControl>; at?:string;
  tasks?:TaskInstance[]; rooms?:Record<string,string>;
  linkedRequirements?:Requirement[];
  commissioningBaselineRetiredIds?:ReadonlySet<string>;
+ retainedServiceWindow?:RequirementServiceWindowEvidence|null;
 };
 export type RequirementRelevance={requirement:Requirement;category:string;disposition:'CURRENT'|'HISTORICAL'|'UNCERTAIN'|'HISTORY'|'SCHEDULED';reason:string;reasonCode:string;classification:'CLASSIFIED'|'UNKNOWN / NEEDS POLICY';policyId:string;actionable:boolean};
 const datePattern=/^\d{4}-\d{2}-\d{2}$/;
@@ -85,13 +89,14 @@ function humanProtection(row:Requirement,context:RequirementCurrentContext){
  * work again just because the confirming snapshot later becomes stale. This
  * is history only, never completion, current occupancy or execution authority. */
 function priorRoutineStayoverHistory(row:Requirement,context:RequirementCurrentContext){
- const source=context.source,match=/^stayover:[^:]+:([^:]+):(\d{4}-\d{2}-\d{2})$/.exec(row.sourceRef),date=context.operatingDate;
+ const source=context.retainedServiceWindow??context.source,match=/^stayover:[^:]+:([^:]+):(\d{4}-\d{2}-\d{2})$/.exec(row.sourceRef),date=context.operatingDate;
  const validDay=(value:string)=>datePattern.test(value)&&Number.isFinite(Date.parse(value+'T12:00:00Z'))&&new Date(value+'T12:00:00Z').toISOString().slice(0,10)===value;
  const confirmedAt=Date.parse(source?.refreshedAt||''),observedAt=Date.parse(context.at||new Date().toISOString());
  if(!source||!match||!date||!validDay(date)||!validDay(match[2])||match[2]>=date||source.propertyId!==row.propertyId
-  ||!source.authoritative||!source.complete||source.operatingDate!==date||source.serviceDate!==date
-  ||!['LIVE','STALE','UNAVAILABLE'].includes(source.freshness)
-  ||!Number.isFinite(confirmedAt)||!Number.isFinite(observedAt)||confirmedAt>observedAt)return false;
+  ||!source.authoritative||!source.complete||!validDay(source.serviceDate)||match[2]>=source.serviceDate||('operatingDate' in source&&!validDay(source.operatingDate))
+  ||('purpose' in source?source.purpose!=='ENDED_ROUTINE_WINDOW_ONLY':!['LIVE','STALE','UNAVAILABLE'].includes(source.freshness))
+  ||!Number.isFinite(confirmedAt)||!Number.isFinite(observedAt)||confirmedAt>observedAt
+  ||source.serviceDate>housekeepingCalendarDate(new Date(confirmedAt)))return false;
  if(row.source!=='CLOUDBEDS'||row.policy.source!=='PUBLISHED_STANDARD'||row.policy.standardId!=='std-stayover-clean'
   ||row.status!=='OPEN'||row.assignedPersonId||row.evidenceIds.length||row.verification||row.satisfiedAt
   ||row.eventId||row.maintenanceId||row.guestCaseId||row.relatedRequirementIds?.length||context.controls?.[row.id]

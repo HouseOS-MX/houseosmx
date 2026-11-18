@@ -1,0 +1,35 @@
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {row} from './helpers/current-demand-fixture';
+const f=vi.hoisted(()=>({retained:null as any,normal:null as any,failSaved:false,savedReads:vi.fn(),currentReads:vi.fn(),queueReads:vi.fn()}));
+vi.mock('@/server/canonical-data',()=>({readCanonicalData:async(...args:unknown[])=>{f.savedReads(...args);if(f.failSaved)throw Error('Saved source unavailable');return f.retained;}}));
+vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsToday:async()=>{f.currentReads();if(!f.normal)throw Error('Current source expired');return f.normal;}}));
+vi.mock('@/server/cloudbeds-operations',()=>({getCloudbedsOperationsQueue:async()=>{f.queueReads();throw Error('Current source expired');}}));
+vi.mock('@/server/binding-store',()=>({listAllRequirements:vi.fn(),getRequirementById:vi.fn()}));
+vi.mock('@/server/house-store',()=>({getSharedDocument:vi.fn()}));
+vi.mock('@/server/requirement-lifecycle-store',()=>({listRequirementLifecycleControls:vi.fn()}));
+vi.mock('@/server/commissioning-baseline',()=>({commissioningBaselineRetiredIds:async()=>new Set()}));
+import {getCurrentRequirementPopulation} from '@/server/current-requirement-demand';
+const r=()=>row('stayover:SYNTHETIC:U1:2026-11-17',{evidenceIds:[],policy:{...row('').policy,source:'PUBLISHED_STANDARD',standardId:'std-stayover-clean'}});
+const saved=()=>({data:{ok:true,date:'2026-11-18',asOf:'2026-11-18T13:00:00Z',property:{id:'8335835769864192'},counts:{housekeepingAvailable:true},housekeeping:[]},sync:{domain:'pms-today',source:'CLOUDBEDS_PMS',scope:'canonical:8335835769864192:pms-today',serviceDate:'2026-11-18',syncedAt:'2026-11-18T13:00:00Z',freshness:'LIVE',ageMs:3_600_000}});
+const read=(requirements=[r()])=>getCurrentRequirementPopulation({requirements,runtime:{operatingDate:'2026-11-18',tasks:[],guestCases:[],rooms:{}},tools:{standards:[]},controls:{},workDocument:null});
+beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime('2026-11-18T14:00:00Z');f.retained=saved();f.normal=null;f.failSaved=false;f.savedReads.mockClear();f.currentReads.mockClear();f.queueReads.mockClear();});
+afterEach(()=>vi.useRealTimers());
+it('uses one existing saved snapshot after expiry only for history, preserving original clocks and unavailable authority',async()=>{
+ const original=r(),result=await read([original]);expect(result.historical.map(d=>d.requirement.id)).toEqual([original.id]);expect(result.sourceEstablished).toBe(false);expect(result.context.source).toBeNull();expect(result.queue).toBeNull();
+ expect(result.context.retainedServiceWindow).toMatchObject({purpose:'ENDED_ROUTINE_WINDOW_ONLY',serviceDate:'2026-11-18',refreshedAt:'2026-11-18T13:00:00Z'});expect(result.historical[0].requirement).toEqual(original);
+ expect(f.savedReads).toHaveBeenCalledExactlyOnceWith('pms-today','8335835769864192');expect(f.currentReads).toHaveBeenCalledOnce();expect(f.queueReads).toHaveBeenCalledOnce();
+ const reopened=await read([original]);expect(reopened.decisions).toEqual(result.decisions);
+});
+it('reuses an already loaded snapshot without another saved read or current-state upgrade',async()=>{f.normal=saved();const result=await read();expect(result.historical).toHaveLength(1);expect(result.sourceEstablished).toBe(false);expect(f.savedReads).not.toHaveBeenCalled();});
+it.each(['missing','read failure','partial','wrong property','wrong source','wrong scope','wrong source date','future confirmation'] as const)('keeps uncertainty when historical confirmation is %s',async mode=>{
+ if(mode==='missing')f.retained=null;
+ if(mode==='read failure')f.failSaved=true;
+ if(mode==='partial')f.retained.data.counts.housekeepingAvailable=false;
+ if(mode==='wrong property')f.retained.data.property.id='other-property';
+ if(mode==='wrong source')f.retained.sync.source='different-provider';
+ if(mode==='wrong scope')f.retained.sync.scope='different-scope';
+ if(mode==='wrong source date')f.retained.sync.serviceDate='2026-11-17';
+ if(mode==='future confirmation')f.retained.sync.syncedAt='2099-01-01T00:00:00Z';
+ const result=await read();expect(result.uncertain).toHaveLength(1);expect(result.historical).toHaveLength(0);expect(result.sourceEstablished).toBe(false);
+});
+it('adds no fallback read for current or future-only service',async()=>{const current={...r(),sourceRef:'stayover:SYNTHETIC:U1:2026-11-18'};const result=await read([current]);expect(result.uncertain).toHaveLength(1);expect(f.savedReads).not.toHaveBeenCalled();});
