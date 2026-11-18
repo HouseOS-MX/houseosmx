@@ -6,6 +6,7 @@ import {BarInventoryThresholdPanel} from "@/components/BarInventoryThresholdPane
 import {BarReplenishmentPanel} from '@/components/BarReplenishmentPanel';
 import {BarAlcoholDynamicCost} from '@/components/BarAlcoholDynamicCost';
 import {BarManualPurchase} from '@/components/BarManualPurchase';
+import {BarStockParBar} from '@/components/BarStockParBar';
 import type {PurchasingFact} from '@/domain/bar-alcohol-purchasing';
 import {barConfirmedUnit,barUnitLabel} from '@/domain/bar-count-units';
 import {useBarInventoryStandard} from "@/lib/use-bar-inventory-standard";
@@ -111,7 +112,7 @@ export default function InventoryPage(){
      <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search supply, category, supplier…"/>
     </div>
     <div className={styles.tableWrap}><table><thead><tr><th>Supply</th><th>House OS state</th><th>Parrot on hand</th><th>Recipe quantity</th><th>Recorded cost</th><th>Positive value</th><th>House OS min / PAR</th><th>Count / purchase</th><th>Supplier</th></tr></thead><tbody>{visible.map(item=><tr key={item.uuid}>
-     <td><b>{item.name}</b><small>{item.category||"Uncategorized"}{item.sku?` · ${item.sku}`:""}</small></td>
+     <td><b>{item.name}</b><small>{item.category||"Uncategorized"}{item.sku?` · ${item.sku}`:""}</small><BarStockParBar item={item} threshold={standard.state.published?.thresholds.find(threshold=>threshold.supplyUuid===item.uuid)} standardAvailable={standard.sync.status==='SYNCED'} freshness={error?'STALE':data?.freshness??'UNAVAILABLE'}/></td>
      <td><span className={`${styles.status} ${statusClass(item.status)}`}>{statusLabels[item.status]}</span>{!item.lastCountDate&&<small className={styles.countFlag}>COUNT REQUIRED</small>}</td>
      <td><b>{qty.format(item.currentCountPresentation)}</b><small>{item.displayUnit||<>{item.presentationName||"presentations"}{item.presentationUnit?` · ${item.presentationUnit}`:""}</>}</small></td>
      <td><b>{qty.format(item.currentCountRecipe)}</b><small>{item.recipeUnit||"recipe units"}{item.presentationToRecipeMultiplier?` · ×${qty.format(item.presentationToRecipeMultiplier)}`:""}</small></td>
