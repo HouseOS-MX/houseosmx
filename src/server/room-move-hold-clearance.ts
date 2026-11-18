@@ -42,9 +42,9 @@ export async function clearOwnerPhysicalHolds(command:HoldClearanceCommand,user:
   const prepared=Date.parse(command.preparedAt),now=Date.now();if(!Number.isFinite(prepared)||now<prepared||now-prepared>300_000)return reply('The prepared decision expired. Refresh and explicitly review the current holds.');
   const [house,pms]=await Promise.all([getSharedDocumentRaw('house'),readCanonicalData<CloudbedsTodaySnapshot>('pms-today',PROPERTY)]),runtime=house?.state as RuntimeState|undefined;
   if(!house||!runtime||house.revision!==command.expectedHouseRevision||!pms||pms.sync.revision!==command.expectedSourceRevision)return reply('Saved House or occupancy evidence changed. Nothing was cleared; refresh and explicitly review.');
-  const age=now-Date.parse(pms.sync.syncedAt),sourceAge=now-Date.parse(pms.data.asOf);
-  if(runtime.operatingDate!==operatingDateFor()||pms.data.property?.id!==PROPERTY||pms.data.date!==runtime.operatingDate||![age,sourceAge].every(a=>Number.isFinite(a)&&a>=0&&a<=300_000)||!pms.data.counts.housekeepingAvailable||!Array.isArray(pms.data.housekeeping))return reply('Fresh complete property, date and physical-unit source evidence is unavailable.');
-  const auditId=randomUUID(),at=new Date(now).toISOString(),receipts:RoomMoveHoldClearance[]=[];
+  const checkedAt=Date.now(),age=checkedAt-Date.parse(pms.sync.syncedAt),sourceAge=checkedAt-Date.parse(pms.data.asOf);
+  if(checkedAt-prepared>300_000||runtime.operatingDate!==operatingDateFor()||pms.data.property?.id!==PROPERTY||pms.data.date!==runtime.operatingDate||![age,sourceAge].every(a=>Number.isFinite(a)&&a>=0&&a<=300_000)||!pms.data.counts.housekeepingAvailable||!Array.isArray(pms.data.housekeeping))return reply('Fresh complete property, date and physical-unit source evidence is unavailable.');
+  const auditId=randomUUID(),at=new Date(checkedAt).toISOString(),receipts:RoomMoveHoldClearance[]=[];
   for(const expected of command.cases){
    const matches=runtime.guestCases.filter(c=>c.id===expected.id),row=matches[0],identity=row&&historicalRoomMoveHold(row,runtime.operatingDate);
    if(matches.length!==1||!identity||roomMoveHoldFingerprint(row)!==expected.fingerprint||(row.lifecycleVersion??0)!==expected.expectedVersion)return reply('A selected case or its safety facts changed. No holds were cleared.');

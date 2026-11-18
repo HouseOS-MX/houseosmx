@@ -9,7 +9,7 @@ import {assertPhysicalHoldClearanceDelta} from '@/server/room-move-hold-delta';
 import {assertRoomMoveProofPreserved} from '@/server/room-move-proof-protection';
 import {applyGuestRecoveryAction} from '@/domain/guest-recovery';
 import type {OperationalEvent} from '@/server/binding-store';
-const store=vi.hoisted(()=>({house:null as any,pms:null as any,events:[] as OperationalEvent[],commits:0,mode:''}));
+const store=vi.hoisted(()=>({house:null as any,pms:null as any,events:[] as OperationalEvent[],commits:0,mode:'',readDelay:0}));
 vi.mock('@/server/house-store',()=>({getSharedDocumentRaw:vi.fn(async()=>structuredClone(store.house)),commitRoomMoveHoldClearance:vi.fn(async(writes:any[],actor:string,event:OperationalEvent)=>{
  if(store.mode==='conflict')return{ok:false};
  if(store.mode==='audit-failure')throw Error('synthetic atomic transaction failed before commit');
@@ -18,7 +18,7 @@ vi.mock('@/server/house-store',()=>({getSharedDocumentRaw:vi.fn(async()=>structu
  store.house={...store.house,revision:store.house.revision+1,state:structuredClone(writes[0].state)};store.events.push(structuredClone(event));store.commits++;
  if(store.mode==='lost-response')throw Error('synthetic response lost after commit');return{ok:true};
 })}));
-vi.mock('@/server/canonical-data',()=>({readCanonicalData:vi.fn(async()=>structuredClone(store.pms))}));
+vi.mock('@/server/canonical-data',()=>({readCanonicalData:vi.fn(async()=>{if(store.readDelay)vi.setSystemTime(new Date(Date.now()+store.readDelay));return structuredClone(store.pms);})}));
 vi.mock('@/server/binding-store',()=>({listOperationalEvents:vi.fn(async()=>store.events)}));
 vi.mock('@/config/integrations/cloudbeds-apapacho',()=>({mapCloudbedsUnit:(unit:string)=>({houseRoomId:`room-${unit.split('-')[1]}`,confidence:'EXACT_ID'})}));
 import {clearOwnerPhysicalHolds,readOwnerPhysicalHolds,type HoldClearanceCommand} from '@/server/room-move-hold-clearance';
@@ -28,7 +28,7 @@ const selected=()=>store.house.state.guestCases.slice(0,5) as GuestCase[];
 function fixtureRow(n:number):GuestCase{return{id:`FD-AUTO-MOVE-SYNTHETIC${n}-123-${n}-2026-11-10`,reservationID:`SYNTHETIC${n}`,roomId:`room-${n}`,location:`Synthetic Room ${n}`,category:'Room move turnover',immediateAction:'AUTO_DETECTED · Room move turnover',time:'2026-11-10T16:00:00Z',guest:'Synthetic Guest',detail:'Original planning and history',severity:'medium',guestOwner:'Reception',opsOwner:'Cleaning',status:n===5?'WAITING_OPS':'OPEN',guestOutcome:'UNKNOWN',operationalOutcome:'UNCONFIRMED',blockedUnitIds:[`123-${n}`]};}
 function command():HoldClearanceCommand{return{action:'CLEAR_OWNER_PHYSICAL_HOLDS',operationId:'synthetic-operation-1',preparedAt:now,expectedHouseRevision:10,expectedSourceRevision:20,note:'Owner confirms the selected exact beds were physically checked and cleared.',physicallyConfirmed:true,cases:selected().map(row=>({id:row.id,expectedVersion:row.lifecycleVersion??0,fingerprint:roomMoveHoldFingerprint(row)}))};}
 beforeEach(()=>{
- vi.useFakeTimers();vi.setSystemTime(new Date(now));vi.clearAllMocks();store.commits=0;store.events=[];store.mode='';
+ vi.useFakeTimers();vi.setSystemTime(new Date(now));vi.clearAllMocks();store.commits=0;store.events=[];store.mode='';store.readDelay=0;
  store.house={scope:'house',revision:10,updatedAt:now,state:{operatingDate:'2026-11-18',guestCases:[...Array.from({length:5},(_,i)=>fixtureRow(i+1)),{...fixtureRow(6),id:'another-independent-hold',blockedUnitIds:['123-1']}, {...fixtureRow(7),id:'commissioning-history',blockedUnitIds:['123-7'],commissioningDisposition:{kind:'DEVELOPMENT_HISTORY'}}],rooms:{'room-5':'OCCUPIED'},tasks:[{id:'original-work',status:'SUBMITTED',evidence:['retained']}],roomControls:{'room-5':{status:'OCCUPIED'}},eventPreflight:{},auditTrail:[{id:'original-audit'}]}};
  store.pms={sync:{scope:`canonical:${property}:pms-today`,revision:20,syncedAt:now},data:{property:{id:property},date:'2026-11-18',asOf:now,counts:{housekeepingAvailable:true},inHouse:[{reservationID:'OTHER-CURRENT-PARTY',assignedRooms:[{roomID:'123-5'}]}],housekeeping:Array.from({length:7},(_,i)=>({roomID:`123-${i+1}`,roomName:`Synthetic ${i+1}`,occupancyState:i===4?'OCCUPIED':'VACANT',roomOccupied:i===4,roomBlocked:false}))}};
 });afterEach(()=>vi.useRealTimers());
@@ -50,6 +50,7 @@ it('preview is a saved-only read and never initializes or advances an operating 
  const before=structuredClone(store.house),response=await readOwnerPhysicalHolds(owner,masterAccessProfile),body=await response.json();expect(response.status).toBe(200);expect(body.cases).toHaveLength(5);expect(body.sourceAt).toBe(now);expect(store.house).toEqual(before);expect(store.commits).toBe(0);
  store.house.state.operatingDate='2026-11-17';const old=structuredClone(store.house);expect((await readOwnerPhysicalHolds(owner,masterAccessProfile)).status).toBe(503);expect(store.house).toEqual(old);expect(store.commits).toBe(0);
 });
+it('rechecks source and decision expiry after a slow saved read, rather than using the request-start clock',async()=>{store.readDelay=301_000;const before=structuredClone(store.house);expect((await clearOwnerPhysicalHolds(command(),owner,masterAccessProfile)).status).toBe(409);expect(store.commits).toBe(0);expect(store.house).toEqual(before);});
 it.each(['Reception','Front Desk Lead','General Manager','Operations Manager','Maintenance'])('denies %s without reading records or writing',async role=>{expect((await clearOwnerPhysicalHolds(command(),{...owner,role},masterAccessProfile)).status).toBe(403);expect(store.commits).toBe(0);});
 it('denies wrong property, removed grant and inactive Owner',async()=>{const cases:Array<[StoredUser,AccessProfile]>=[[owner,{...masterAccessProfile,properties:['OTHER']}],[owner,{...masterAccessProfile,permissions:[]}],[{...owner,active:false},masterAccessProfile]];for(const [user,profile] of cases){expect((await readOwnerPhysicalHolds(user,profile)).status).toBe(403);}expect(store.commits).toBe(0);});
 it.each(['house-revision','source-revision','case-version','fingerprint','new-safety','new-unit','commissioned','today-case','source-stale','source-future','source-invalid','wrong-date','wrong-property','missing-unit','duplicate-unit','unmapped','ambiguous-occupancy','expired-preview','no-confirmation','duplicate-target','six-targets','unknown-field'])('rejects %s without any partial clearance',async kind=>{
