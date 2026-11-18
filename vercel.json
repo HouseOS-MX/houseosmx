@@ -214,7 +214,8 @@
       "fix/b-people-metadata-save-20261118": false,
       "ui/c-current-weather-icon-20261118": false,
       "fix/current-controls-exclude-commissioning-history": false,
-      "fix/b-dob-gap-reservation-types-20261118": false
+      "fix/b-dob-gap-reservation-types-20261118": false,
+      "ui/bar-thresholds-owner-lock": false
     }
   },
   "crons": [

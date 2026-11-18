@@ -7,8 +7,8 @@ import type {BarCountUnit} from '@/domain/bar-count-units';
 
 type Result={ok:true}|{ok:false;error:string};
 
-type Envelope={state:unknown;revision:number;updatedBy:string|null;updatedAt:string|null;permissions:{read:boolean;edit:boolean;publish:boolean}};
-const noPermissions={read:false,edit:false,publish:false};
+type Envelope={state:unknown;revision:number;updatedBy:string|null;updatedAt:string|null;permissions:{read:boolean;edit:boolean;publish:boolean;thresholdEdit:boolean}};
+const noPermissions={read:false,edit:false,publish:false,thresholdEdit:false};
 export function useBarInventoryStandard(propertyId?:string){
   const endpoint=`/api/bar/inventory-standard${propertyId?`?propertyId=${encodeURIComponent(propertyId)}`:""}`;
   const [state,setState]=useState(emptyBarInventoryStandardState),[sync,setSync]=useState<SharedSyncState>({status:"LOADING",revision:0}),[permissions,setPermissions]=useState(noPermissions);
@@ -50,5 +50,5 @@ export function useBarInventoryStandard(propertyId?:string){
       await refresh();setSync(current=>({...current,message:`${action==='CONFIRM_UNIT'?'Unit save is unconfirmed; review saved state':'Changes were not saved'}: ${message}`}));return {ok:false,error:message};
     }finally{if(currentGeneration===generation.current)saving.current=false;}
   },[endpoint,accept,refresh]);
-  return {state,sync,permissions,saveThreshold:(input:BarInventoryThresholdInput)=>change("SAVE",{supplyUuid:input.supplyUuid,minimum:input.minimum,ideal:input.ideal}),confirmUnit:(supplyUuid:string,unit:BarCountUnit,pricePerUnitConfirmed:boolean)=>change('CONFIRM_UNIT',{supplyUuid,unit,pricePerUnitConfirmed})};
+  return {state,sync,permissions,propertyId:propertyId??'',saveThreshold:(input:BarInventoryThresholdInput):Promise<Result>=>permissions.thresholdEdit?change("SAVE",{supplyUuid:input.supplyUuid,minimum:input.minimum,ideal:input.ideal}):Promise.resolve({ok:false,error:'Only an authenticated Owner can change MIN/PAR thresholds.'}),confirmUnit:(supplyUuid:string,unit:BarCountUnit,pricePerUnitConfirmed:boolean)=>change('CONFIRM_UNIT',{supplyUuid,unit,pricePerUnitConfirmed})};
 }

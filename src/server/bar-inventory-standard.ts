@@ -1,6 +1,6 @@
 import {hasPermission,hasPropertyAccess,type AccessProfile} from "@/config/access/permissions";
 import {emptyBarInventoryStandardState,normalizeBarInventoryStandard,saveBarInventoryThreshold,type BarInventoryStandardState} from "@/domain/bar-inventory-standard";
-import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
+import {getSharedDocument,saveSharedDocument,type StoredUser} from "@/server/house-store";
 import {getParrotInventorySnapshot,APAPACHO_PARROT_SUPPLY_CENTER} from "@/server/parrot";
 import {barUnitConfirmationTargets,type BarCountUnit} from '@/domain/bar-count-units';
 import {currentHumanAttribution} from './human-attribution-context';
@@ -16,6 +16,9 @@ export function barInventoryAuthority(profile:AccessProfile,propertyId:string){
   const read=hasPropertyAccess(profile,propertyId)&&hasPermission(profile,"BAR_STOCK_VIEW");
   return {read,edit:read&&hasPermission(profile,"BAR_STANDARDS_EDIT"),publish:read&&hasPermission(profile,"STANDARD_PUBLISH")};
 }
+export function canEditBarInventoryThresholds(profile:AccessProfile,propertyId:string,user?:Pick<StoredUser,'role'|'active'>){
+  return user?.active===true&&user.role==='Owner'&&barInventoryAuthority(profile,propertyId).edit;
+}
 export async function readBarInventoryStandard(propertyId:string){
   const scope=barInventoryScope(propertyId),document=await getSharedDocument(scope);
   // The legacy document belongs only to Apapacho. Never initialize from a browser cache.
@@ -24,11 +27,12 @@ export async function readBarInventoryStandard(propertyId:string){
   return {propertyId,scope,revision:document?.revision??0,state:document?normalizeBarInventoryStandard(document.state):emptyBarInventoryStandardState,updatedAt:document?.updatedAt??null,updatedBy:document?.updatedBy??null};
 }
 export type BarInventoryCommand={action?:unknown;expectedRevision?:unknown;supplyUuid?:unknown;minimum?:unknown;ideal?:unknown;unit?:unknown;pricePerUnitConfirmed?:unknown};
-export async function changeBarInventoryStandard(propertyId:string,profile:AccessProfile,actor:string,command:BarInventoryCommand){
+export async function changeBarInventoryStandard(propertyId:string,profile:AccessProfile,actor:string,command:BarInventoryCommand,user?:Pick<StoredUser,'role'|'active'>){
   const authority=barInventoryAuthority(profile,propertyId);
   if(!authority.read)return {status:403,error:"Bar inventory read access is required for this property."};
   if(!authority.edit)return {status:403,error:"Permission required: BAR_STANDARDS_EDIT."};
   if(command.action!=="SAVE"&&command.action!=="CONFIRM_UNIT")return {status:400,error:"Save MIN/PAR or confirm an approved purchasing unit for one supply."};
+  if(command.action==='SAVE'&&!canEditBarInventoryThresholds(profile,propertyId,user))return {status:403,error:'Only an authenticated Owner can change MIN/PAR thresholds.'};
   if(!Number.isInteger(command.expectedRevision)||Number(command.expectedRevision)<0)return {status:400,error:"A valid saved revision is required."};
   const current=await readBarInventoryStandard(propertyId);
   if(current.revision!==command.expectedRevision)return {status:409,error:"Another user changed this property standard. Showing the saved values; review and retry.",current};
