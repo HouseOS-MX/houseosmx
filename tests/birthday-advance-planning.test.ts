@@ -2,7 +2,7 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 const h=vi.hoisted(()=>({date:'2026-11-14',at:'2026-11-14T18:00:00Z',live:true,days:4,status:'checked_in',id:'SYN-G' as string|null,state:{} as Record<string,any>,checkout:'2026-11-25',horizon:7}));
 const guest=()=>({reservationID:'SYN-R',guestID:h.id,guestName:'Synthetic guest',birthdayDate:`2026-11-${14+h.days}`,checkIn:'2026-11-14',checkOut:h.checkout,status:h.status});
 vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsGuests:async()=>({data:{date:h.date,asOf:h.at,upcomingBirthdays:[guest()],guests:[guest()],birthdayHorizonDays:h.horizon},sync:{freshness:h.live?'LIVE':'STALE',revision:9}})}));
-vi.mock('@/server/house-store',()=>({getSharedDocument:async()=>({revision:10,state:{date:h.date,birthdays:{confirmedAt:h.at,upcomingBirthdays:[guest()],quality:{populationComplete:true}},roster:{guests:[guest()]}}})}));
+vi.mock('@/server/house-store',()=>({getSharedDocument:async()=>({revision:10,state:{schemaVersion:1,date:h.date,lastAttemptAt:h.at,birthdays:{confirmedAt:h.at,upcomingBirthdays:[guest()],quality:{populationComplete:true}},roster:{guests:[guest()]}}})}));
 vi.mock('@/server/guest-moment-store',()=>({readGuestMoments:async()=>({state:h.state,revision:2}),saveGuestMoment:vi.fn()}));
 vi.mock('@/server/canonical-data',()=>({readCanonicalData:async()=>null}));
 vi.mock('@/server/overview-retained-guests',()=>({canonicalBirthdayProjection:()=>({date:h.date,retained:!h.live,birthdays:h.days===0?[{...guest(),birthdayInDays:h.days}]:[],upcomingBirthdays:[{...guest(),birthdayInDays:h.days}],birthdayHorizonDays:h.horizon,dobSync:{status:'COMPLETE',lastConfirmedAt:h.at}})}));

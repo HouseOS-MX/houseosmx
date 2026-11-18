@@ -6,7 +6,7 @@ import {applyBirthdayLateDiscovery,guestMomentIsTerminal,guestMomentKey,type Gue
 import {activeRequirement,requirementKey,type Requirement} from "@/domain/requirement";
 import {listAllRequirements,upsertRequirement} from "@/server/binding-store";
 import {getCanonicalCloudbedsGuests} from "@/server/cloudbeds-sync";
-import {DOB_REFRESH_MS,type CloudbedsDobSnapshot} from "@/server/cloudbeds-dob-snapshot";
+import {DOB_REFRESH_MS,readCloudbedsDobSnapshot,type CloudbedsDobSnapshot} from "@/server/cloudbeds-dob-snapshot";
 import {readGuestMoments,saveGuestMoment} from "@/server/guest-moment-store";
 import {getSharedDocument} from "@/server/house-store";
 import {requirementJson} from "@/server/requirement-json";
@@ -55,7 +55,7 @@ async function sourceRows(now:Date){
  // known occurrences against exact current identities, including retained DOB facts.
  const roster=snapshot?.roster?.guests||canonical.data.guests||[];
  for(const record of Object.values(moments.state)){
-  if(!record.guestID||!record.birthdayDate)continue;
+  if(record.celebrationForKey||!record.guestID||!record.birthdayDate)continue;
   const currentGuest=roster.find(g=>g.guestID===record.guestID&&g.reservationID===record.reservationID&&g.birthDate?.slice(5,10)===record.birthdayDate!.slice(5));
   if(currentGuest&&!guests.some(g=>g.reservationID===currentGuest.reservationID&&g.guestID===currentGuest.guestID&&g.birthdayDate===record.birthdayDate))guests.push({...currentGuest,birthdayDate:record.birthdayDate,birthdayInDays:Math.round((Date.parse(`${record.birthdayDate}T12:00:00Z`)-Date.parse(`${date}T12:00:00Z`))/86400000)});
  }
@@ -66,8 +66,7 @@ async function sourceRows(now:Date){
 /** Explicit planning reads existing documents only; it never starts a producer. */
 export async function birthdayPlanningMoment(key:string):Promise<GuestMomentRecord>{
  const now=new Date(),date=birthdayCalendarDate(now.toISOString());
- const [doc,membership,moments]=await Promise.all([getSharedDocument(`canonical:${propertyId}:guest-dob-birthdays-${date}-v1`),readCanonicalData<CloudbedsTodaySnapshot>('pms-today',propertyId),readGuestMoments()]);
- const snapshot=doc?.state as CloudbedsDobSnapshot|undefined;
+ const [snapshot,membership,moments]=await Promise.all([readCloudbedsDobSnapshot(date),readCanonicalData<CloudbedsTodaySnapshot>('pms-today',propertyId),readGuestMoments()]);
  const source=snapshot?.date===date?{ok:true as const,...canonicalBirthdayProjection(snapshot,membership),birthdayHistory:undefined}:null;
  const records=Object.values(moments.state),guest=guestMomentList(source,records,date,'FRONT_DESK').current.find(g=>birthdayPlanningKey(g,records)===key);
  const proof=guest&&birthdayPlanningEvidence(source,guest,now.getTime());
