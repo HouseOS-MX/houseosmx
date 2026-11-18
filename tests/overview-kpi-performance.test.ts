@@ -32,6 +32,12 @@ describe("governed KPI assessment",()=>{
 describe("closed Bar target",()=>{
  const yesterday="2026-10-21";
  const closed=(revenue=17000,extra:Record<string,unknown>={})=>snapshot(revenue,{date:yesterday,...extra});
+ it("identifies missing saved closed-day evidence without claiming a service-date mismatch",()=>{
+  for(const state of ["UNAVAILABLE","CURRENT","LAST_CONFIRMED"]){
+   expect(assessClosedBarKpi(null,yesterday,state,now)).toMatchObject({actual:null,status:"NEUTRAL",label:"NOT ASSESSED",reason:"Saved closed-day Bar sales are not available yet.",evidence:{date:null,asOf:null,complete:false,freshness:"UNAVAILABLE"}});
+  }
+ });
+ it("still rejects an actual snapshot from another service date",()=>expect(assessClosedBarKpi(closed(17000,{date:"2026-10-20"}),yesterday,"CURRENT",now)).toMatchObject({status:"NEUTRAL",reason:"Source service date does not match this KPI."}));
  it.each([[17000,"GREEN"],[18000,"GREEN"],[16999.99,"RED"],[0,"RED"]])("uses the approved strict MXN 17000 closed-day target for %s",(value,status)=>expect(assessClosedBarKpi(closed(value),yesterday,"CURRENT",now).status).toBe(status));
  it.each([null,closed(17000,{date:"2026-10-20"}),closed(17000,{freshness:"STALE"}),closed(17000,{coverage:{truncated:true}}),closed(17000,{coverage:undefined}),closed(17000,{asOf:"2026-10-21T17:00:00Z"})])("withholds weak or date-incompatible closed facts",value=>expect(assessClosedBarKpi(value,yesterday,"CURRENT",now).status).toBe("NEUTRAL"));
  it("requires the exact completed date, never today",()=>expect(assessClosedBarKpi(snapshot(),"2026-10-22","CURRENT",now).status).toBe("NEUTRAL"));
