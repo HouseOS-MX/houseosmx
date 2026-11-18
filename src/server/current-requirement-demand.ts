@@ -1,4 +1,4 @@
-import {baselineTurnoverExecution,planCurrentRequirementDemand,requirementSourceEstablished,type RequirementCurrentContext} from '@/domain/requirement-current-demand';
+import {baselineTurnoverExecution,planCurrentRequirementDemand,requirementSourceEstablished,type RequirementCurrentContext,type RequirementServiceWindowEvidence} from '@/domain/requirement-current-demand';
 import {cloudbedsRequirementSourceRef,cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkQueue} from '@/domain/cloudbeds-work';
 import {effectiveCloudbedsWorkState} from '@/domain/cloudbeds-readiness';
 import {openBedBlockUnitIds} from '@/domain/front-desk-controls';
@@ -10,7 +10,7 @@ import type {RequirementLifecycleControl} from '@/domain/requirement-lifecycle';
 import type {RuntimeState} from '@/domain/types';
 import type {ToolsState} from '@/domain/tools';
 import type {CloudbedsTodaySnapshot} from '@/server/cloudbeds';
-import type {CanonicalResult} from '@/server/canonical-data';
+import {readCanonicalData,type CanonicalResult} from '@/server/canonical-data';
 import {getCanonicalCloudbedsToday} from '@/server/cloudbeds-sync';
 import {getCloudbedsOperationsQueue} from '@/server/cloudbeds-operations';
 import {getSharedDocument,type SharedDocument} from '@/server/house-store';
@@ -22,6 +22,12 @@ import {measureActionPhase} from '@/server/action-timing';
 import {commissioningBaselineRetiredIds} from './commissioning-baseline';
 
 const PROPERTY_ID='8335835769864192';
+function retainedServiceWindow(today:CanonicalResult<CloudbedsTodaySnapshot>|null):RequirementServiceWindowEvidence|null{
+ if(!today||today.sync.domain!=='pms-today'||today.sync.source!=='CLOUDBEDS_PMS'||today.sync.scope!==`canonical:${PROPERTY_ID}:pms-today`||today.data.ok!==true||today.data.property?.id!==PROPERTY_ID
+  ||today.sync.serviceDate!==today.data.date||!Number.isFinite(Date.parse(today.data.asOf))||Date.parse(today.data.asOf)>Date.parse(today.sync.syncedAt))return null;
+ return{purpose:'ENDED_ROUTINE_WINDOW_ONLY',propertyId:PROPERTY_ID,serviceDate:today.data.date,refreshedAt:today.sync.syncedAt,
+  authoritative:true,complete:today.data.counts?.housekeepingAvailable===true&&Array.isArray(today.data.housekeeping)};
+}
 export function requirementCurrentContextFromSources(input:{runtime:Partial<RuntimeState>;tools:Partial<ToolsState>;queue:CloudbedsWorkQueue|null;today:CanonicalResult<CloudbedsTodaySnapshot>|null;controls?:Record<string,RequirementLifecycleControl>;workState?:unknown;at?:string}):RequirementCurrentContext{
  const {runtime,tools,queue,today}=input,date=runtime.operatingDate||null;
  const coherent=Boolean(queue&&today&&queue.date===today.data.date&&queue.asOf===today.data.asOf&&today.data.property?.id===PROPERTY_ID);
@@ -33,7 +39,7 @@ export function requirementCurrentContextFromSources(input:{runtime:Partial<Runt
   const isBlocked=Boolean(item.roomBlocked||blocked.has(item.roomID!)||['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(runtime.rooms?.[item.houseRoomId!]||'')||activeBlockingTurnoverDefects(tools.maintenanceTickets||[],item.id).length),state=effectiveCloudbedsWorkState(item,work[item.id]||{status:'OPEN',evidence:[]},isBlocked);
   return[cloudbedsRequirementSourceRef(item),{unitId:item.roomID!,houseRoomId:item.houseRoomId!,workStatus:state.status,verifiedReady:state.status==='VERIFIED'&&Boolean(state.acceptance)&&!isBlocked,blocked:isBlocked}];
  })):undefined;
- return{operatingDate:date,guestCases:runtime.guestCases||[],tasks:runtime.tasks||[],rooms:runtime.rooms||{},controls:input.controls,at:input.at,
+ return{operatingDate:date,guestCases:runtime.guestCases||[],tasks:runtime.tasks||[],rooms:runtime.rooms||{},controls:input.controls,at:input.at,retainedServiceWindow:retainedServiceWindow(today),
   source:queue&&today?{propertyId:today.data.property?.id||'',operatingDate:date||'',serviceDate:today.data.date,refreshedAt:today.sync.syncedAt,
    freshness:queue.sourceFreshness==='LIVE'&&today.sync.freshness==='LIVE'?'LIVE':'UNAVAILABLE',authoritative:coherent,
    complete:coherent&&queue.housekeepingAvailable===true&&today.data.counts?.housekeepingAvailable===true,
@@ -58,6 +64,12 @@ export async function getCurrentRequirementPopulation(input:{requirements?:Requi
  const queue=sources[0].status==='fulfilled'?sources[0].value:null,today=sources[1].status==='fulfilled'?sources[1].value:null;
  const workResult=queue?await Promise.allSettled([input.workDocument===undefined?getSharedDocument(cloudbedsWorkScope(queue.date)):Promise.resolve(input.workDocument)]):[];
  const context=requirementCurrentContextFromSources({runtime:(house?.state||{}) as Partial<RuntimeState>,tools:(tools?.state||{}) as Partial<ToolsState>,queue,today,controls,workState:workResult[0]?.status==='fulfilled'?workResult[0].value?.state||{}:undefined});
+ // The live reader intentionally rejects expired evidence. Reuse its one saved
+ // snapshot only as an ended-window witness; never restore current PMS truth,
+ // execution authority, a fresh clock, or an empty/healthy source population.
+ if(!today&&context.operatingDate&&requirements.some(row=>row.source==='CLOUDBEDS'&&row.policy.standardId==='std-stayover-clean'&&row.status==='OPEN'&&/^stayover:[^:]+:[^:]+:\d{4}-\d{2}-\d{2}$/.test(row.sourceRef)&&row.sourceRef.slice(-10)<context.operatingDate!)){
+  try{context.retainedServiceWindow=retainedServiceWindow(await readCanonicalData<CloudbedsTodaySnapshot>('pms-today',PROPERTY_ID));}catch{context.retainedServiceWindow=null;}
+ }
  if(context.source&&workResult[0]?.status==='rejected')context.source.complete=false;
  // Selected actions use the same classifier on one complete exact-source read.
  // Normal current consumers still load the whole active + current-source population.
