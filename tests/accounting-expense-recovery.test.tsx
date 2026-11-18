@@ -31,7 +31,7 @@ it('the real form records BBVA, reopens its selection, and safely recovers a Lit
  await mount();await act(async()=>button('+ Actual expense').props.onClick());
  await act(async()=>tree!.root.findByProps({'aria-label':'P&L treatment'}).props.onChange({target:{value:'PNL_COST'}}));
  expect(tree!.root.findAllByType('select').some(n=>n.props['aria-describedby']==='expense-account-note')).toBe(false);
- await act(async()=>selectPaid().props.onChange({target:{value:'PAID'}}));expect(selectAccount().props.value).toBe('');expect(selectAccount().findAllByType('option').map(n=>n.children.join(''))).toEqual(['Unassigned / unknown','BBVA','Little']);
+ await act(async()=>selectPaid().props.onChange({target:{value:'PAID'}}));expect(selectAccount().props.value).toBe('');expect(selectAccount().findAllByType('option').map(n=>n.children.join(''))).toEqual(['Unassigned / unknown','BBVA','Little','Cash']);
  await act(async()=>selectAccount().props.onChange({target:{value:'BBVA'}}));await submitAccountForm();
  expect(f.posts).toHaveLength(1);expect(JSON.parse(f.posts[0]).values).toMatchObject({paid:true,paidFromAccount:'BBVA',expenseDate:'2026-11-01',paymentDate:'2026-11-02',amount:1250});expect(output()).toContain('Paid from: ');expect(output()).toContain('BBVA');
  await remount();await act(async()=>button('Edit').props.onClick());expect(selectAccount().props.value).toBe('BBVA');
@@ -44,6 +44,22 @@ it('the real form records BBVA, reopens its selection, and safely recovers a Lit
 it('old paid manual rows show unknown until a human chooses an account; unpaid rows stay unpaid',async()=>{
  await mount();await enter();expect(f.docs.get(scope).state.expenses[0].paid).toBeNull();expect(output()).not.toContain('Paid from:');
  const saved=f.docs.get(scope).state.expenses[0];saved.paid=true;await remount();expect(output()).toContain('Unassigned / unknown');await act(async()=>button('Edit').props.onClick());expect(selectAccount().props.value).toBe('');expect(f.posts).toHaveLength(1);
+});
+it('the actual form saves Cash, edits and reopens the same record after refresh, and another authorized reader sees its canonical label',async()=>{
+ await mount();await act(async()=>button('+ Actual expense').props.onClick());
+ await act(async()=>tree!.root.findByProps({'aria-label':'P&L treatment'}).props.onChange({target:{value:'PNL_COST'}}));
+ await act(async()=>selectPaid().props.onChange({target:{value:'PAID'}}));
+ await act(async()=>selectAccount().props.onChange({target:{value:'CASH'}}));await submitAccountForm();
+ expect(f.posts).toHaveLength(1);expect(JSON.parse(f.posts[0]).values.paidFromAccount).toBe('CASH');expect(output()).toContain('Cash');
+ const original=structuredClone(f.docs.get(scope).state.expenses[0]);expect(original.paidFromAccount).toBe('CASH');expect([...f.docs.keys()]).toEqual([scope]);
+ await remount();await act(async()=>button('Edit').props.onClick());expect(selectAccount().props.value).toBe('CASH');
+ await act(async()=>selectAccount().props.onChange({target:{value:'LITTLE'}}));await submitAccountForm('Correct internal source');
+ await remount();await act(async()=>button('Edit').props.onClick());expect(selectAccount().props.value).toBe('LITTLE');
+ await act(async()=>selectAccount().props.onChange({target:{value:'CASH'}}));f.dropAfterCommit=true;f.lagReceipt=true;await submitAccountForm('Confirm cash source');await remount();
+ expect(output()).toContain('Cash');expect(output()).toContain('previous save');expect(f.posts).toHaveLength(3);
+ f.lagReceipt=false;await act(async()=>button('Check saved result').props.onClick());expect(f.posts).toHaveLength(3);expect(f.storage.size).toBe(0);
+ const saved=f.docs.get(scope).state.expenses[0];expect(saved).toMatchObject({id:original.id,paid:true,paidFromAccount:'CASH',amount:original.amount,category:original.category,treatment:original.treatment});expect(saved.history).toHaveLength(3);expect(f.docs.get(scope).state.expenses).toHaveLength(1);
+ f.user={id:'synthetic-second-accountant',role:'General Manager',displayName:'Synthetic manager'};await remount();expect(output()).toContain('Cash');expect(output()).toContain('saved');expect(f.posts).toHaveLength(3);
 });
 it('requires an explicit P&L choice in the normal form instead of silently storing another unclassified expense',async()=>{
  await mount();await act(async()=>button('+ Actual expense').props.onClick());expect(button('Save actual expense').props.disabled).toBe(true);await submitAccountForm();expect(f.posts).toHaveLength(0);

@@ -8,7 +8,7 @@ import {sameExpenseCategory,validMoney,validBudgetPeriod} from './payment-budget
 export const accountingTreatments={UNCLASSIFIED:'Awaiting P&L treatment',PNL_COST:'P&L cost',CAPITAL:'Capital asset',INVENTORY:'Inventory purchase',PRINCIPAL:'Loan principal',TAX_LIABILITY:'Tax liability',OTHER_NON_PNL:'Other non-P&L'} as const;
 export type AccountingTreatment=keyof typeof accountingTreatments;
 export type ExpenseActor={id:string;name:string};
-export const paidFromAccounts={BBVA:'BBVA',LITTLE:'Little'} as const;
+export const paidFromAccounts={BBVA:'BBVA',LITTLE:'Little',CASH:'Cash'} as const;
 export type PaidFromAccount=keyof typeof paidFromAccounts;
 export const expenseBusinesses={HOSTEL:'Hostel',BAR:'Bar'} as const;
 export type ExpenseBusiness=keyof typeof expenseBusinesses;
@@ -42,7 +42,7 @@ export function expenseValues(input:Record<string,unknown>,today=financialCalend
  if(typeof input.currency!=='string'||!['MXN','USD','EUR','GBP','CAD'].includes(input.currency))throw new ExpenseError('Choose a supported currency. No exchange rate is inferred.');
  if(input.paid!==null&&typeof input.paid!=='boolean')throw new ExpenseError('Choose paid, unpaid or not recorded.');
  if(input.paymentDate!==null&&(!input.paid||!accountingDate(input.paymentDate)||input.paymentDate>today))throw new ExpenseError('Enter a valid past payment date only for a paid expense.');
- if(input.paidFromAccount!==undefined&&input.paidFromAccount!==null&&(typeof input.paidFromAccount!=='string'||!Object.hasOwn(paidFromAccounts,input.paidFromAccount)||input.paid!==true||input.barPurchaseId!==null))throw new ExpenseError('Choose BBVA, Little or unassigned for a paid manual expense.');
+ if(input.paidFromAccount!==undefined&&input.paidFromAccount!==null&&(typeof input.paidFromAccount!=='string'||!Object.hasOwn(paidFromAccounts,input.paidFromAccount)||input.paid!==true||input.barPurchaseId!==null))throw new ExpenseError('Choose BBVA, Little, Cash or unassigned for a paid manual expense.');
  if(!Object.hasOwn(accountingTreatments,String(input.treatment)))throw new ExpenseError('Choose an explicit Accounting report treatment.');
  const link=(v:unknown)=>v===null?null:text(v,'Linked record',true);
  return{expenseDate:input.expenseDate,category:{...category},amount:input.amount,currency:input.currency,description:text(input.description,'Description',true),supplier:text(input.supplier??'','Supplier'),reference:text(input.reference??'','Reference'),paid:input.paid,paymentDate:input.paymentDate as string|null,paymentRequestId:link(input.paymentRequestId),barPurchaseId:link(input.barPurchaseId),treatment:input.treatment as AccountingTreatment,...(input.paidFromAccount!==undefined?{paidFromAccount:input.paidFromAccount as PaidFromAccount|null}:{})};
