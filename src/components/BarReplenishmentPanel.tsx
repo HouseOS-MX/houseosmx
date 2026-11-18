@@ -7,6 +7,7 @@ import type {BarInventoryThreshold} from '@/domain/bar-inventory-standard';
 import type {BarPurchase} from '@/domain/bar-purchases';
 import {BarSupplierOrder,BarMondaySales} from './BarSupplierOrder';
 import {BarInvoiceFields,BarStandalonePurchase,emptyInvoice,type BarInvoiceInput} from './BarPurchaseForm';
+import {BarStockCheck} from './BarStockCheck';
 import styles from './BarAlcoholDynamicCost.module.css';
 
 type View={propertyId:string;deliveryDate:string;revision:number;index?:BarOrderIndex;indexRevision?:number;order:BarOrder|null;openOrders:Array<{id:string;deliveryDate:string}>;alarms:BarStockAlarm[];alarmAsOf:string|null;purchaseMonth?:string;purchaseRevision?:number;purchases?:BarPurchase[];purchaseFact?:PurchasingFact;currentPurchaseFact?:PurchasingFact;currentPurchaseState?:{purchaseMonth:string;purchaseRevision:number;purchases:BarPurchase[];purchaseFact:PurchasingFact};permissions:{read:boolean;manage:boolean}};
@@ -64,6 +65,7 @@ export function BarReplenishmentPanel({propertyId='8335835769864192',sourceAsOf,
   <p>PAR is the desired replenished stock after Tuesday delivery. Generate a saved review list; this does not contact suppliers, authorize payment or change Parrot stock.</p>
   <div className="actions"><label>Tuesday delivery <input aria-label="Tuesday delivery" type="date" value={delivery} disabled={busy||hasRetry} onChange={event=>setDelivery(event.target.value)}/></label><button className="btn" disabled={busy} onClick={()=>void read().catch(error=>{setFailure(true);setNotice(error.message);})}>Reload saved list</button>{data?.permissions.manage&&!order&&<button className="btn primary" disabled={busy} onClick={()=>void change('GENERATE')}>Generate order</button>}</div>
   {!receiptFeedback&&saveFeedback}
+  {data?.permissions.read&&<BarStockCheck readConfirmed={!failure&&!hasRetry&&!busy} propertyId={propertyId} items={items} thresholds={thresholds} index={data.index} order={order} purchases={data.purchases} asOf={sourceAsOf} freshness={sourceFreshness} truncated={sourceTruncated}/>}
   {data&&!data.permissions.manage&&<p>Read-only stock access. Order and receipt actions require existing stock-count permission.</p>}
   {data?.openOrders.length? <p>Outstanding supplier orders: {data.openOrders.map(row=><button className="btn" disabled={busy||hasRetry} key={row.id} onClick={()=>setDelivery(row.deliveryDate)}>{row.deliveryDate}</button>)}</p>:null}
   {order&&<>
