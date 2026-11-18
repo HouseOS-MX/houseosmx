@@ -7,6 +7,7 @@ import {automaticRoomMoveIdentity,commissioningRoomMoveHistory} from '@/domain/c
 import {roomMovePhysicalReconciled} from '@/domain/room-move-physical-reconciliation';
 import type {GuestCase} from '@/domain/types';
 import type {CloudbedsWorkItem,CloudbedsWorkQueue,CloudbedsWorkState} from '@/domain/cloudbeds-work';
+import {OwnerPhysicalHoldClearance} from './OwnerPhysicalHoldClearance';
 
 function Reconciliation({row,item,date,houseRevision,workRevision,enabled}:{row:GuestCase;item:CloudbedsWorkItem|null;date:string;houseRevision:number;workRevision:number;enabled:boolean}){
  const [note,setNote]=useState(''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[locked,setLocked]=useState(false);
@@ -28,10 +29,10 @@ export function FrontDeskRoomMoveReconciliation({queue,work,workRevision}:{queue
  const {profile}=useAccessSession(),{state,sync}=useHouseRuntime();
  if(!profile||!hasPermission(profile,'FRONT_DESK_VIEW')||!hasPermission(profile,'BED_DISCREPANCY_RECONCILE')||!hasPermission(profile,'GUEST_VIEW'))return null;
  const rows=state.guestCases.filter(c=>c.status!=='RESOLVED'&&!commissioningRoomMoveHistory(c)&&automaticRoomMoveIdentity(c));
- if(!rows.length)return null;
+ if(!rows.length)return <OwnerPhysicalHoldClearance/>;
  const context=queue?{date:queue.date,asOf:queue.asOf,items:queue.turnover,work}:null;
  const age=queue?Date.now()-Date.parse(queue.asOf):Infinity,enabled=Boolean(queue?.sourceFreshness==='LIVE'&&age>=0&&age<=5*60_000&&sync.status==='SYNCED');
- return <section className="card" id="fd-room-move-reconciliation"><div className="cardhead"><h3>Room-move physical reconciliation</h3><span>GUEST RECOVERY STAYS SEPARATE</span></div>{rows.map(row=>{
+ return <section className="card" id="fd-room-move-reconciliation"><div className="cardhead"><h3>Room-move physical reconciliation</h3><span>GUEST RECOVERY STAYS SEPARATE</span></div><OwnerPhysicalHoldClearance/>{rows.map(row=>{
   const id=automaticRoomMoveIdentity(row)!;
   if(context&&roomMovePhysicalReconciled(row,context))return <p key={row.id}>{row.location||row.roomId} · physical reconciliation saved for this turnover; Guest case remains open.</p>;
   const items=queue?.turnover.filter(i=>i.kind==='TURNOVER'&&i.roomID===id.unitId&&i.houseRoomId===row.roomId)||[];

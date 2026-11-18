@@ -42,6 +42,7 @@ export interface PaymentRecord{id:string;vendor:string;purpose:string;amount:num
 export interface GuestCase{commissioningDisposition?:import('./commissioning-room-move').RoomMoveCommissioningDisposition;}
 export interface GuestCase{cleaningObstruction?:import('./cleaning-obstruction').CleaningObstruction;}
 export interface GuestCase{roomMovePhysicalReconciliations?:import('./room-move-physical-reconciliation').RoomMovePhysicalReconciliation[];}
+export interface GuestCase{roomMoveHoldClearances?:import('./room-move-hold-clearance').RoomMoveHoldClearance[];}
 /** Server-derived, role-safe projection; never a second operational store. */
 export interface RuntimeState{cleaningObstructions?:import('./cleaning-obstruction').CleaningObstructionView[];}
 export type GuestCaseStatus="OPEN"|"RECOVERY_IN_PROGRESS"|"WAITING_OPS"|"FOLLOW_UP_PENDING"|"RESOLVED";
