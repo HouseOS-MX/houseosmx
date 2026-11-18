@@ -5,3 +5,5 @@
 .treatment{display:grid;gap:10px;margin:4px 0;padding:14px;border:1px solid var(--line,#c8c3b9);border-radius:8px;min-width:0}.treatment legend{font-weight:700;padding:0 6px}.treatment p{margin:0;line-height:1.5}.pendingFilter{display:flex;align-items:center;gap:8px;margin:14px 0}
 
 .editorFields{display:grid;gap:12px;border:0;padding:0;margin:0;min-width:0}.editorFields label{min-width:0}
+
+.expenseSave:disabled{opacity:.5;cursor:not-allowed}

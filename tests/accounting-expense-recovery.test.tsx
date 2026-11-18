@@ -21,6 +21,13 @@ const button=(label:string)=>tree!.root.findAllByType('button').find(n=>n.childr
 async function enter(){await act(async()=>button('+ Actual expense').props.onClick());const editor=tree!.root.findAll(n=>typeof n.type==='function'&&n.type.name==='ExpenseEditor')[0];await act(async()=>{await editor.props.save(values,'')});}
 const selectPaid=()=>tree!.root.findAllByType('select').find(n=>n.findAllByType('option').some(o=>o.props.value==='PAID'))!;
 const selectAccount=()=>tree!.root.findByProps({'aria-describedby':'expense-account-note'});
+function seedLegacyLedger(){
+ const at='2026-11-12T18:00:00Z',actor={id:'synthetic-accountant',name:'Synthetic Accounting'};
+ const expenses=Array.from({length:122},(_,i)=>{const v={...values,description:`Synthetic legacy expense ${i+1}`,paid:i<118,treatment:'UNCLASSIFIED'};return{...v,id:`EXP-legacy-${i+1}`,propertyId,revision:1,createdAt:at,history:[{operationId:`legacy-save-${i+1}`,at,actor,reason:'Actual expense entered',before:null,after:v}]}});
+ const removed={...expenses[0],id:'EXP-legacy-removed',voided:{at,actor,reason:'Synthetic retained removal',operationId:'legacy-remove-1'}};
+ const state={schemaVersion:1,propertyId,expenses,removedExpenses:[removed],reports:{},operations:Array.from({length:130},(_,i)=>({id:`legacy-receipt-${i+1}`,intent:'synthetic-previous-receipt',actorId:actor.id,recordId:`2026-11:EXP-legacy-${i+1}`,at}))};
+ f.docs.set(scope,{scope,revision:130,state});return structuredClone(state);
+}
 async function submitAccountForm(reason=''){
  const fields={...values,reason,paymentDate:'2026-11-02',expenseCurrency:'MXN'} as Record<string,unknown>;
  vi.stubGlobal('FormData',class{get(key:string){return fields[key]??null}});
@@ -44,6 +51,26 @@ it('the real form records BBVA, reopens its selection, and safely recovers a Lit
 it('old paid manual rows show unknown until a human chooses an account; unpaid rows stay unpaid',async()=>{
  await mount();await enter();expect(f.docs.get(scope).state.expenses[0].paid).toBeNull();expect(output()).not.toContain('Paid from:');
  const saved=f.docs.get(scope).state.expenses[0];saved.paid=true;await remount();expect(output()).toContain('Unassigned / unknown');await act(async()=>button('Edit').props.onClick());expect(selectAccount().props.value).toBe('');expect(f.posts).toHaveLength(1);
+});
+it('reads the legacy 122-expense ledger without an account backfill and saves a new Cash actual without rewriting prior records',async()=>{
+ const original=seedLegacyLedger();await mount();expect(output()).toContain('Unassigned / unknown');expect(tree!.root.findByProps({'aria-label':'Saved expense table'}).findAllByType('tbody')[0].findAllByType('tr')).toHaveLength(122);
+ await act(async()=>button('+ Actual expense').props.onClick());await act(async()=>selectPaid().props.onChange({target:{value:'PAID'}}));await act(async()=>selectAccount().props.onChange({target:{value:'CASH'}}));
+ // The later explicit P&L gate is independent of the optional account field.
+ expect(button('Save actual expense').props.disabled).toBe(true);await submitAccountForm();expect(f.posts).toHaveLength(0);
+ await act(async()=>tree!.root.findByProps({'aria-label':'P&L treatment'}).props.onChange({target:{value:'PNL_COST'}}));await submitAccountForm();
+ expect(f.posts).toHaveLength(1);expect(output()).toContain('saved and found');const state=f.docs.get(scope).state;
+ expect(state.expenses.slice(0,122)).toEqual(original.expenses);expect(state.removedExpenses).toEqual(original.removedExpenses);expect(state.operations.slice(0,130)).toEqual(original.operations);expect(state.expenses).toHaveLength(123);expect(state.expenses[122]).toMatchObject({paid:true,paidFromAccount:'CASH',treatment:'PNL_COST'});
+ await remount();expect(tree!.root.findByProps({'aria-label':'Saved expense table'}).findAllByType('tbody')[0].findAllByType('tr')).toHaveLength(123);expect(f.posts).toHaveLength(1);
+});
+it('recovers a pre-account paid intent unchanged against the legacy ledger, without inventing an account or duplicating an expense',async()=>{
+ const original=seedLegacyLedger(),legacyValues={...values,paid:true,treatment:'UNCLASSIFIED'};
+ const body=JSON.stringify({action:'SAVE',values:legacyValues,reason:'',propertyId,expectedRevision:130,operationId:'synthetic-pre-account-pending'});
+ f.storage.set(accountingPendingKey(f.user.id,propertyId),JSON.stringify({version:1,actorId:f.user.id,propertyId,body}));
+ await mount();expect(output()).toContain('previous save');expect(f.posts).toHaveLength(0);
+ await act(async()=>button('Check saved result').props.onClick());expect(f.posts).toHaveLength(0);expect(output()).toContain('may still finish');
+ await act(async()=>button('Review and retry original save').props.onClick());expect(f.posts).toEqual([body]);expect(f.storage.size).toBe(0);expect(output()).toContain('saved and found');
+ const state=f.docs.get(scope).state;expect(state.expenses.slice(0,122)).toEqual(original.expenses);expect(state.expenses).toHaveLength(123);expect(state.expenses[122].paid).toBe(true);expect(state.expenses[122]).not.toHaveProperty('paidFromAccount');expect(state.expenses[122].treatment).toBe('UNCLASSIFIED');
+ await remount();expect(tree!.root.findByProps({'aria-label':'Saved expense table'}).findAllByType('tbody')[0].findAllByType('tr')).toHaveLength(123);expect(f.posts).toHaveLength(1);
 });
 it('the actual form saves Cash, edits and reopens the same record after refresh, and another authorized reader sees its canonical label',async()=>{
  await mount();await act(async()=>button('+ Actual expense').props.onClick());
