@@ -1,0 +1,14 @@
+.notice{min-width:0;margin:6px 12px;color:var(--muted);font:12px/1.5 var(--sans)}
+.details{min-width:0;border:1px solid var(--line);border-radius:6px;background:var(--paper2);padding:0 10px}
+.summary{cursor:pointer;padding:7px 0;overflow-wrap:anywhere}
+.summary::marker{color:var(--muted)}
+.summary:focus-visible,.content summary:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:2px}
+.link{margin-left:12px;text-decoration:underline;text-underline-offset:2px}
+.content{min-width:0;padding:0 0 8px;overflow-wrap:anywhere}
+.content p{margin:6px 0}
+.content details{margin-top:8px}
+.content summary{cursor:pointer}
+.content ul{padding-left:20px}
+.content li+li{margin-top:6px}
+.content code,.content time{font-size:12px}
+.content a{text-decoration:underline;text-underline-offset:2px}

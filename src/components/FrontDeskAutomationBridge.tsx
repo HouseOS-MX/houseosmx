@@ -37,5 +37,5 @@ export function FrontDeskAutomationBridge(){
     document.addEventListener("visibilitychange",onVisible);
     return()=>{active=false;window.clearInterval(timer);document.removeEventListener("visibilitychange",onVisible)};
   },[allowed]);
-  return allowed?<>{error&&<div role="alert" aria-label="Front Desk automation unavailable" className="policy">Front Desk controls unavailable: {error}</div>}{confirmation&&<p className="policy">Front Desk controls · {error?'LAST CONFIRMED':confirmation.state} · confirmed {confirmation.at}</p>}{notice&&<RequirementReadinessNotice message={notice.message} issues={notice.issues} legacyVerificationDebt={notice.legacyVerificationDebt}/>}</>:null;
+  return allowed?<>{error&&<div role="alert" aria-label="Front Desk automation unavailable" className="policy">Front Desk controls unavailable: {error}</div>}{(confirmation||notice)&&<RequirementReadinessNotice message={notice?.message} issues={notice?.issues} legacyVerificationDebt={notice?.legacyVerificationDebt} incomplete={Boolean(notice)} confirmation={confirmation?{...confirmation,state:error?'LAST_CONFIRMED':confirmation.state}:undefined}/>}</>:null;
 }
