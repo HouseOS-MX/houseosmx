@@ -29,3 +29,13 @@ describe('A6 Bar purchasing UI keeps truth and accounting boundaries',()=>{
   expect(salesFactFromOverview({...month,series:[{date:'2026-10-01',value:1000,state:'COMPLETE'}],amount:NaN},'2026-10')).toMatchObject({amount:null,status:'UNAVAILABLE'});
  });
 });
+
+it('collapses only replenishment rows while preserving estimates, purchase controls and warnings outside',()=>{
+ const html=renderToStaticMarkup(React.createElement(BarAlcoholDynamicCost,{items:[{uuid:'synthetic',name:'Synthetic spirit',category:'Tequila',currentCountPresentation:2,presentationName:'bottle',presentationUnit:'UNIT',price:5,priceWithTaxes:5,lastCountDate:null}],thresholds:[{supplyUuid:'synthetic',supplyId:'synthetic',name:'Synthetic spirit',unitLabel:'bottle',minimum:1,ideal:4,updatedAt:'old'}],freshness:'LIVE',truncated:false,canReadSales:false,purchaseAction:React.createElement('button',null,'Add purchase'),purchaseForm:React.createElement('div',null,'Existing purchase form')}));
+ const [outside,inside]=html.split('<details><summary>Show replenishment details</summary>');expect(inside).toBeDefined();expect(outside).toContain('Next PAR replenishment');expect(outside).toContain('$10.00');expect(outside).toContain('PHYSICAL COUNT REQUIRED');expect(outside).toContain('Add purchase');expect(outside).toContain('Existing purchase form');expect(inside).toContain('Synthetic spirit');expect(inside).toContain('2 presentations');expect(inside).toContain('Estimated purchase');expect(html).not.toContain('<details open');
+});
+it('keeps unavailable, incomplete and retained qualifications visible before the collapsed table; compact Bar view stays unchanged',()=>{
+ const props={items:[{uuid:'synthetic',name:'Synthetic spirit',category:'Tequila',currentCountPresentation:2,presentationName:'bottle',presentationUnit:'UNIT',price:null,priceWithTaxes:null,lastCountDate:null}],thresholds:[{supplyUuid:'synthetic',supplyId:'synthetic',name:'Synthetic spirit',unitLabel:'bottle',minimum:1,ideal:4,updatedAt:'old'}],freshness:'STALE' as const,truncated:true,canReadSales:false,asOf:'2026-11-18T12:00:00Z'};
+ const html=renderToStaticMarkup(React.createElement(BarAlcoholDynamicCost,props)),outside=html.split('<details><summary>Show replenishment details</summary>')[0];for(const warning of ['known estimate','Unavailable','LAST CONFIRMED purchasing estimate','Inventory population incomplete','Canonical presentation cost unavailable','PHYSICAL COUNT REQUIRED'])expect(outside).toContain(warning);
+ const compact=renderToStaticMarkup(React.createElement(BarAlcoholDynamicCost,{...props,compact:true}));expect(compact).not.toContain('Show replenishment details');expect(compact).not.toContain('Replenishment warnings:');expect(compact).toContain('Open Inventory');
+});
