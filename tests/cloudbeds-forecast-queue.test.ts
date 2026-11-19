@@ -107,3 +107,26 @@ it('coalesces the same active reporting read and keeps dates and queries unchang
  for(const [url,init]of transport.mock.calls){expect(url.searchParams.get('date')).toBe(date);expect(init.method).toBe('GET');expect(init.cache).toBe('no-store')}
  expect(vi.getTimerCount()).toBe(0);
 });
+
+it('retains the existing caller limits for historical reports in the producer budget',async()=>{
+ const {withCloudbedsRequestBudget}=await import('@/server/cloudbeds-request');
+ const {getCloudbedsRevenueReporting}=await import('@/server/cloudbeds-reporting-revenue');
+ const {aborts,transport}=reports(4000),start=Date.now();
+ const pending=withCloudbedsRequestBudget(()=>getCloudbedsRevenueReporting('2026-11-18'));
+ await vi.advanceTimersByTimeAsync(16001);const result=await pending;
+ expect(transport).toHaveBeenCalledTimes(4);
+ expect(aborts).toEqual([{path:'/datainsights/v1.1/classic_reports/daily_financial_report/room_revenue_14_days_forecast',at:start+15000}]);
+ expect(result.forecastDiagnostics).toMatchObject({errorReason:'CANCELLED',attemptCount:1});
+ expect(result.forecastToday.roomRevenue).toBeNull();expect(vi.getTimerCount()).toBe(0);
+});
+
+it('uses the existing CDMX operating date rather than the UTC date for the current forecast boundary',async()=>{
+ vi.setSystemTime(new Date('2026-11-20T02:00:00Z'));
+ const {withCloudbedsRequestBudget}=await import('@/server/cloudbeds-request');
+ const {getCloudbedsRevenueReporting}=await import('@/server/cloudbeds-reporting-revenue');
+ const {aborts}=reports(4000);
+ const pending=withCloudbedsRequestBudget(()=>getCloudbedsRevenueReporting(date));
+ await vi.advanceTimersByTimeAsync(16001);const result=await pending;
+ expect(aborts).toEqual([]);expect(result.date).toBe(date);expect(result.forecastToday.roomRevenue).toBe(12345.67);
+ expect(vi.getTimerCount()).toBe(0);
+});

@@ -59,9 +59,10 @@ async function insightsGet(path:string,query:Record<string,string|number|undefin
   const token=insightsToken();
   if(!token){const error=new Error("Cloudbeds Insights credential is not configured.") as Error&{status?:number};error.status=401;throw error}
   const url=new URL(`${INSIGHTS_BASE}${path}`);for(const [key,value] of Object.entries(query))if(value!==undefined)url.searchParams.set(key,String(value));
-  // The producer already bounds each admitted attempt (12s) and the whole
-  // budget. A pre-queue 15s timer would cancel healthy reports waiting in line.
-  const controller=new AbortController();const timer=cloudbedsBudgetActive()?null:setTimeout(()=>controller.abort(),15000);
+  // Only today's forecast uses the producer's admitted-attempt/body deadline.
+  // Keep other and historical report limits so optional work cannot expand.
+  const currentForecast=path.endsWith('/room_revenue_14_days_forecast')&&query.date===new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())&&cloudbedsBudgetActive();
+  const controller=new AbortController();const timer=currentForecast?null:setTimeout(()=>controller.abort(),15000);
   try{
     const response=await cloudbedsProducerReadFetch(url,{method:"GET",cache:"no-store",signal:controller.signal,headers:{accept:"application/json",Authorization:`Bearer ${token}`,"X-PROPERTY-ID":PROPERTY_ID}});
     if(receipt)receipt.httpStatus=response.status;
