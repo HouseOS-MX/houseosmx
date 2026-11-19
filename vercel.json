@@ -219,7 +219,8 @@
       "ui/b-bar-stock-par-signal-20261118": false,
       "ui/bar-replenishment-details-collapse": false,
       "feat/c-bar-revenue-per-inhouse-guest-20261118": false,
-      "ui/b-compact-data-diagnostics-20261118": false
+      "ui/b-compact-data-diagnostics-20261118": false,
+      "fix/d-pnl-saved-revenue-20261118": false
     }
   },
   "crons": [
