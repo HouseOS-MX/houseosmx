@@ -1,0 +1,59 @@
+import {expenseBusiness,monthDates,type ExpenseBusiness,type ExpenseRow,type ExpenseSummary} from './accounting-expenses';
+import {financialCalendarDate} from './payment-reporting';
+import {incomeStatementMappingVersion,statementCategoryKey,statementMappingFor,type StatementCostLine} from '@/config/finance/income-statement-mapping';
+
+type Part={amount:number|null;observedAmount:number|null;confirmedAt:string|null;state:string};
+export type IncomeStatementSource={propertyId:string;period:string;currency:string;incomeAllowed:boolean;summary:ExpenseSummary;incomeEvidence?:{days:Array<{date:string;hostel:Part;bar:Part}>;archiveReadFailed:boolean}|null};
+const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
+const sum=(rows:Array<{amount:number}>)=>rows.reduce((n,r)=>n+Math.round(r.amount*100),0)/100;
+const stamp=(value:string|null)=>Date.parse(value??'');
+/** Ephemeral reporting projection. Input rows, recognition, versions and history
+ * are never modified. Natural expense presentation is not a GAAP adjustment. */
+export function incomeStatement(source:IncomeStatementSource,business:ExpenseBusiness|''='',now=new Date(),through?:string){
+ const today=financialCalendarDate(now.toISOString())!;
+ let month:string[]=[];try{month=monthDates(source.period,today);}catch{/* Invalid context is unavailable, never an empty confirmed period. */}
+ const context=source.propertyId==='8335835769864192'&&month.length>0&&(!through||month.includes(through))&&['MXN','USD','EUR','GBP','CAD'].includes(source.currency);
+ const dates=through?month.filter(date=>date<=through):month;
+ const currencyRows=context?source.summary.rows.filter(r=>r.currency===source.currency):[];
+ const allRows=currencyRows.filter(r=>!business||expenseBusiness(r)===business);
+ const rows=through?allRows.filter(r=>r.expenseDate<=through):allRows,excludedRows=through?allRows.filter(r=>r.expenseDate>through):[];
+ const valuesValid=allRows.every(r=>finite(r.amount)&&r.amount>0&&Number.isSafeInteger(Math.round(r.amount*100))&&month.includes(r.expenseDate))&&new Set(allRows.map(r=>r.id)).size===allRows.length;
+ const pnl=rows.filter(r=>r.treatment==='PNL_COST'),unclassified=rows.filter(r=>r.treatment==='UNCLASSIFIED'),outside=rows.filter(r=>!['PNL_COST','UNCLASSIFIED'].includes(r.treatment));
+ const mapped=pnl.map(row=>({row,mapping:statementMappingFor(row.category)}));
+ const line=(key:StatementCostLine)=>mapped.filter(r=>r.mapping.line===key);
+ const amount=(key:StatementCostLine)=>sum(line(key).map(r=>r.row));
+ const opexKeys:StatementCostLine[]=['ADMIN','MARKETING','TECHNOLOGY','UTILITIES','MAINTENANCE','INSURANCE_LICENSES','BAR_OPERATING'];
+ const recordedCosts=sum(pnl),recordedTotal=sum(rows),pendingAllocation=amount('PENDING');
+ const reconciled=context&&valuesValid&&Number.isSafeInteger(Math.round(recordedTotal*100))&&source.summary.recordedTotal===sum(currencyRows)&&source.summary.pnlCosts===sum(currencyRows.filter(r=>r.treatment==='PNL_COST'))&&source.summary.nonPnlTotal===sum(currencyRows.filter(r=>!['PNL_COST','UNCLASSIFIED'].includes(r.treatment)))&&source.summary.unclassifiedTotal===sum(currencyRows.filter(r=>r.treatment==='UNCLASSIFIED'));
+ const evidence=source.incomeEvidence?.days??[],index=new Map(evidence.map(day=>[day.date,day]));
+ const evidenceUnique=index.size===evidence.length;
+ const accepted=(part:Part|undefined,date:string)=>{
+  if(!part||!finite(part.amount)||!Number.isFinite(stamp(part.confirmedAt))||stamp(part.confirmedAt)>now.getTime())return false;
+  return date<today?part.state==='CLOSED'&&stamp(part.confirmedAt)>=Date.parse(`${date}T00:00:00-06:00`)+86_400_000:date===today&&part.state==='INTRADAY'&&now.getTime()-stamp(part.confirmedAt)<=300_000;
+ };
+ const sourceDays=source.summary.income.days,sourceIndex=new Map(sourceDays.map(d=>[d.date,d]));
+ const sourceDatesMatch=source.summary.income.requiredDays===month.length&&sourceDays.length===month.length&&sourceIndex.size===month.length&&month.every(date=>sourceIndex.has(date));
+ const allowed=context&&source.currency==='MXN'&&source.incomeAllowed&&evidenceUnique&&sourceDatesMatch;
+ const allPoints=month.map(date=>{const day=index.get(date),hostel=allowed&&accepted(day?.hostel,date)?day!.hostel.amount:null,bar=allowed&&accepted(day?.bar,date)?day!.bar.amount:null;
+  return{date,hostel,bar,amount:business==='HOSTEL'?hostel:business==='BAR'?bar:hostel!==null&&bar!==null?Math.round((hostel+bar)*100)/100:null};});
+ const points=allPoints.filter(p=>dates.includes(p.date));
+ const globalComplete=allPoints.length>0&&allPoints.every(p=>p.hostel!==null&&p.bar!==null);
+ const globalAmount=globalComplete?sum(allPoints.map(p=>({amount:Math.round((p.hostel!+p.bar!)*100)/100}))):null;
+ const incomeCoherent=allPoints.every(p=>p.hostel===null||p.bar===null||sourceIndex.get(p.date)?.amount===Math.round((p.hostel+p.bar)*100)/100)&&(!globalComplete||source.summary.income.amount===globalAmount);
+ let recommendedClosedThrough:string|undefined;for(const point of allPoints){if(point.date>=today||point.amount===null)break;recommendedClosedThrough=point.date;}
+ const available=points.filter((p):p is typeof p&{amount:number}=>p.amount!==null),full=allowed&&incomeCoherent&&points.length>0&&available.length===points.length;
+ const observedRevenue=incomeCoherent&&available.length?sum(available):null,revenue=full?observedRevenue:null;
+ const component=(key:'hostel'|'bar')=>{const values=points.filter(p=>p[key]!==null).map(p=>({amount:p[key]!}));return values.length?sum(values):null;};
+ const complete=full&&reconciled;
+ const percent=(value:number|null)=>complete&&finite(revenue)&&revenue>0&&finite(value)?Math.round(value/revenue*10000)/100:null;
+ const recordedResult=complete&&unclassified.length===0?Math.round((revenue!-recordedCosts)*100)/100:null;
+ const missingDates=points.filter(p=>p.amount===null).map(p=>p.date);
+ const groups=new Map<string,{name:string;amount:number;entries:typeof mapped}>();
+ for(const entry of mapped){const key=entry.mapping.hospitality,g=groups.get(key)??{name:key,amount:0,entries:[]};g.entries.push(entry);groups.set(key,g);}
+ for(const group of groups.values())group.amount=sum(group.entries.map(e=>e.row));
+ return{mappingVersion:incomeStatementMappingVersion,context,period:source.period,currency:source.currency,business,dates,periodEnd:month.at(-1),through,recommendedClosedThrough,allRows,excludedRows,excludedAmount:sum(excludedRows),rows,mapped,recordedTotal:context?recordedTotal:null,recordedCosts:context?recordedCosts:null,unclassified:sum(unclassified),outside:sum(outside),pendingAllocation,services:amount('SERVICES'),operating:opexKeys.reduce((n,key)=>n+Math.round(amount(key)*100),0)/100,interest:amount('INTEREST'),opexKeys,line,amount,groups:[...groups.values()],reconciled,
+  revenue,observedRevenue,roomsRevenue:business==='BAR'?null:component('hostel'),barRevenue:business==='HOSTEL'?null:component('bar'),availableDays:available.length,requiredDays:dates.length,missingDates,complete,percent,recordedResult,recordedMargin:percent(recordedResult),
+  blocked:!context?'Property, period or currency context is unavailable.':!source.incomeAllowed?'Your existing financial-report permission is required for revenue and result.':source.currency!=='MXN'?'Revenue is unavailable in this currency; no FX conversion is applied.':!reconciled?'Recorded rows do not reconcile or contain an invalid date/amount. No result is calculated.':!sourceDatesMatch||!incomeCoherent?'Saved income components or period dates do not reconcile. Refresh saved records; no result is calculated.':missingDates.length?`Missing matching income evidence for ${missingDates.join(', ')}. Expenses retain the full selected period; no cutoff is silently changed.`:unclassified.length?'Existing entries still await explicit P&L treatment.':'Recorded result is provisional before unentered costs and Accounting adjustments.',
+  categories:(entries:typeof mapped)=>{const categories=new Map<string,{key:string;category:ExpenseRow['category'];amount:number;entries:typeof mapped}>();for(const entry of entries){const key=statementCategoryKey(entry.row.category),g=categories.get(key)??{key,category:entry.row.category,amount:0,entries:[]};g.entries.push(entry);categories.set(key,g);}for(const g of categories.values())g.amount=sum(g.entries.map(e=>e.row));return [...categories.values()];},
+ };
+}
