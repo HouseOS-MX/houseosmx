@@ -7,22 +7,23 @@ import {accommodationMoney,accommodationOverviewMetrics} from '@/components/Acco
 import {overviewAccommodation,overviewAccommodationPayload,overviewDate,overviewYesterday,overviewDorm,overviewPrivate,overviewFinance,overviewManagement,overviewParrot} from './helpers/overview-accommodation-fixture';
 import OverviewPage from '@/app/operations/overview/page';
 
-const mocks=vi.hoisted(()=>({payload:null as ReturnType<typeof overviewAccommodationPayload>|null,failed:false}));
+const mocks=vi.hoisted(()=>({payload:null as ReturnType<typeof overviewAccommodationPayload>|null,failed:false,forecastAmount:14000 as number|null,financeMissing:false,financeFailed:false,financeRetained:false}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{id:'synthetic-owner',label:'Owner',mode:'USER',properties:'ALL',permissions:'ALL'},user:{id:'synthetic-owner',role:'Owner'},verification:'AUTHENTICATED'})}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:{operatingDate:'2026-10-21',exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}}})}));
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[],scheduleStatus:'PUBLISHED'}})}));
 vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:'UNAVAILABLE'}})}));
 vi.mock('@/lib/use-overview-source',async importOriginal=>({...await importOriginal<typeof import('@/lib/use-overview-source')>(),useOverviewSource:({url}:{url:string})=>{
- const value=url.startsWith('/api/operations/staff-overview')?overviewOperationalFixture({date:overviewDate,retained:mocks.failed}):url==='/api/reports/accommodation-performance'?mocks.payload:url.endsWith('/finance')?overviewFinance:url.endsWith('/management')?overviewManagement:url==='/api/integrations/parrot/yesterday'?overviewParrot:null;
- return {value,state:mocks.failed&&url==='/api/reports/accommodation-performance'?'LAST_CONFIRMED':value?'CURRENT':'UNAVAILABLE',latestAttempt:value?{outcome:'SUCCESS'}:null,confirmedAt:'2026-10-21T17:00:00Z',error:null};
+ const value=url.startsWith('/api/operations/staff-overview')?overviewOperationalFixture({date:overviewDate,retained:mocks.failed}):url==='/api/reports/accommodation-performance'?mocks.payload:url.endsWith('/finance')?mocks.financeMissing?null:{...overviewFinance,revenueReporting:{...overviewFinance.revenueReporting,forecastToday:{roomRevenue:mocks.forecastAmount}}}:url.endsWith('/management')?overviewManagement:url==='/api/integrations/parrot/yesterday'?overviewParrot:null;
+ return {value,state:(mocks.failed&&url==='/api/reports/accommodation-performance'||mocks.financeRetained&&url.endsWith('/finance'))?'LAST_CONFIRMED':value?'CURRENT':'UNAVAILABLE',latestAttempt:value?'SUCCESS':mocks.financeFailed&&url.endsWith('/finance')?'FAILED':null,lastConfirmedAt:'2026-10-21T17:00:00Z',error:null};
 }}));
 vi.mock('next/link',()=>({default:({children,...props}:React.ComponentProps<'a'>)=>createElement('a',props,children)}));
 
-beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime('2026-10-21T18:00:00Z');vi.stubGlobal('React',React);mocks.payload=overviewAccommodationPayload();mocks.failed=false;});
+beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime('2026-10-21T18:00:00Z');vi.stubGlobal('React',React);mocks.payload=overviewAccommodationPayload();mocks.failed=false;mocks.forecastAmount=14000;mocks.financeMissing=false;mocks.financeFailed=false;mocks.financeRetained=false;});
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();});
 const metric=(model:AccommodationPerformance|undefined,label:string,date=overviewDate)=>accommodationOverviewMetrics(model,date,'MXN').find(row=>row.label===label)!;
 const markup=()=>renderToStaticMarkup(createElement(OverviewPage));
 const card=(html:string,title:string)=>html.slice(html.indexOf(`<h3>${title}</h3>`),html.indexOf('</section>',html.indexOf(`<h3>${title}</h3>`)));
+const forecastCard=()=>{const html=markup(),start=html.indexOf('>Expected revenue</span>');return html.slice(start,html.indexOf('</div>',start));};
 
 describe('Overview available-inventory category revenue',()=>{
  it('uses exact Dorm revenue / source capacity rather than rounded ABR times occupancy',()=>{
@@ -69,6 +70,29 @@ describe('Overview available-inventory category revenue',()=>{
   for(const value of ['Money collected','MX$9,000','Expected revenue','MX$14,000'])expect(today).toContain(value);
   for(const value of ['Money collected','MX$11,000','Revenue','MX$13,000','Bar sales','MX$1,234'])expect(yesterday).toContain(value);
   for(const label of ['House condition','House coverage','Bed Revenue Pulse','Bar Pulse','Cloudbeds property comparison'])expect(html).toContain(label);
+ });
+ it('distinguishes a missing forecast from a current finance snapshot without replacing it with actual revenue or zero',()=>{
+  mocks.forecastAmount=null;const forecast=forecastCard();
+  expect(forecast).toContain('Not available yet');expect(forecast).toContain('Forecast room revenue unavailable');
+  expect(forecast).toContain('Finance snapshot: Current · confirmed 11:00 AM');
+  expect(forecast).toContain('The saved Cloudbeds snapshot contains no usable room-revenue forecast for this date.');
+  expect(forecast).not.toContain('Actual value unavailable.');expect(forecast).not.toContain('MX$0');expect(forecast).not.toContain('MX$9,000');
+  expect(card(markup(),'Today')).toContain('MX$9,000');
+ });
+ it('keeps an authoritative zero forecast and a recovered nonzero forecast visible',()=>{
+  mocks.forecastAmount=0;expect(forecastCard()).toContain('MX$0');expect(forecastCard()).not.toContain('Forecast room revenue unavailable');
+  mocks.forecastAmount=14000;expect(forecastCard()).toContain('MX$14,000');expect(forecastCard()).not.toContain('no usable room-revenue forecast');
+ });
+ it.each([NaN,Infinity])('does not present malformed forecast %s as a monetary value',amount=>{
+  mocks.forecastAmount=amount;expect(forecastCard()).toContain('Forecast room revenue unavailable');expect(forecastCard()).not.toMatch(/MX\$(NaN|∞)/);
+ });
+ it('retains the original confirmation qualification for both missing and available forecasts',()=>{
+  mocks.financeRetained=true;mocks.forecastAmount=null;expect(forecastCard()).toContain('Finance snapshot: Last confirmed 11:00 AM');
+  mocks.forecastAmount=14000;const forecast=forecastCard();expect(forecast).toContain('MX$14,000');expect(forecast).toContain('Last confirmed 11:00 AM');expect(forecast).not.toContain('Finance snapshot: Current');
+ });
+ it('keeps initial loading separate from a failed saved read and does not claim a missing forecast before either returns',()=>{
+  mocks.financeMissing=true;expect(forecastCard()).toContain('Connecting');expect(forecastCard()).not.toContain('The saved Cloudbeds snapshot');
+  mocks.financeFailed=true;expect(forecastCard()).toContain('Not available yet');expect(forecastCard()).not.toContain('Connecting');expect(forecastCard()).not.toContain('The saved Cloudbeds snapshot');
  });
  it('keeps the six category tiles grouped by segment in both periods',()=>{const html=markup();for(const title of ['Today','Yesterday']){const section=card(html,title);expect(section).toContain('aria-label="Dorm financial metrics"');expect(section).toContain('aria-label="Private financial metrics"');expect(section).toContain('aria-label="Money financial metrics"');expect(section.indexOf('Dorm RevPAB')).toBeLessThan(section.indexOf('Private occupancy'));}});
  it('does not mutate canonical source facts while rendering or projecting',()=>{const original=JSON.stringify(mocks.payload);markup();expect(JSON.stringify(mocks.payload)).toBe(original);});
