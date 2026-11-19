@@ -224,7 +224,8 @@
       "ui/b-compact-data-diagnostics-20261118": false,
       "fix/d-pnl-saved-revenue-20261118": false,
       "ui/b-cleaning-coverage-container-20261119": false,
-      "fix/a-overview-expected-revenue-20261119": false
+      "fix/a-overview-expected-revenue-20261119": false,
+      "diag/a-forecast-error-classification-20261119": false
     }
   },
   "crons": [
