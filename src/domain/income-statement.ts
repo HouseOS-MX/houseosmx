@@ -1,9 +1,9 @@
-import {expenseBusiness,monthDates,type ExpenseBusiness,type ExpenseRow,type ExpenseSummary} from './accounting-expenses';
+import {expenseBusiness,monthDates,type ExpenseBusiness,type ExpenseRow,type ExpenseSummary,type MonthReport} from './accounting-expenses';
 import {financialCalendarDate} from './payment-reporting';
 import {incomeStatementMappingVersion,statementCategoryKey,statementMappingFor,type StatementCostLine} from '@/config/finance/income-statement-mapping';
 
 type Part={amount:number|null;observedAmount:number|null;confirmedAt:string|null;state:string};
-export type IncomeStatementSource={propertyId:string;period:string;currency:string;incomeAllowed:boolean;summary:ExpenseSummary;incomeEvidence?:{days:Array<{date:string;hostel:Part;bar:Part}>;archiveReadFailed:boolean}|null};
+export type IncomeStatementSource={propertyId:string;period:string;currency:string;incomeAllowed:boolean;summary:ExpenseSummary;report?:Pick<MonthReport,'status'>&Partial<MonthReport>|null;reportOutdated?:boolean;incomeEvidence?:{days:Array<{date:string;hostel:Part;bar:Part}>;archiveReadFailed:boolean}|null};
 const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
 const sum=(rows:Array<{amount:number}>)=>rows.reduce((n,r)=>n+Math.round(r.amount*100),0)/100;
 const stamp=(value:string|null)=>Date.parse(value??'');
@@ -33,8 +33,11 @@ export function incomeStatement(source:IncomeStatementSource,business:ExpenseBus
  };
  const sourceDays=source.summary.income.days,sourceIndex=new Map(sourceDays.map(d=>[d.date,d]));
  const sourceDatesMatch=source.summary.income.requiredDays===month.length&&sourceDays.length===month.length&&sourceIndex.size===month.length&&month.every(date=>sourceIndex.has(date));
- const allowed=context&&source.currency==='MXN'&&source.incomeAllowed&&evidenceUnique&&sourceDatesMatch;
- const allPoints=month.map(date=>{const day=index.get(date),hostel=allowed&&accepted(day?.hostel,date)?day!.hostel.amount:null,bar=allowed&&accepted(day?.bar,date)?day!.bar.amount:null;
+ // A page open across midnight may retain yesterday's saved response. Preserve
+ // its compatible known dates as a subtotal; the newly missing day stays unknown.
+ const sourceDatesCompatible=sourceDays.length>0&&source.summary.income.requiredDays===sourceDays.length&&sourceIndex.size===sourceDays.length&&sourceDays.every(day=>month.includes(day.date));
+ const allowed=context&&source.currency==='MXN'&&source.incomeAllowed&&evidenceUnique&&sourceDatesCompatible;
+ const allPoints=month.map(date=>{const day=index.get(date),hostel=allowed&&sourceIndex.has(date)&&accepted(day?.hostel,date)?day!.hostel.amount:null,bar=allowed&&sourceIndex.has(date)&&accepted(day?.bar,date)?day!.bar.amount:null;
   return{date,hostel,bar,amount:business==='HOSTEL'?hostel:business==='BAR'?bar:hostel!==null&&bar!==null?Math.round((hostel+bar)*100)/100:null};});
  const points=allPoints.filter(p=>dates.includes(p.date));
  const globalComplete=allPoints.length>0&&allPoints.every(p=>p.hostel!==null&&p.bar!==null);
@@ -45,13 +48,14 @@ export function incomeStatement(source:IncomeStatementSource,business:ExpenseBus
  const observedRevenue=incomeCoherent&&available.length?sum(available):null,revenue=full?observedRevenue:null;
  const component=(key:'hostel'|'bar')=>{const values=points.filter(p=>p[key]!==null).map(p=>({amount:p[key]!}));return values.length?sum(values):null;};
  const complete=full&&reconciled;
+ const report=source.report,accountingClosed=context&&source.incomeAllowed&&!through&&source.period<today.slice(0,7)&&source.reportOutdated===false&&report?.status==='CLOSED'&&report.id===`ACCOUNTING-${source.propertyId}-${source.period}`&&report.summary?.period===source.period&&report.summary.currency===source.currency&&(!business||!!report.businessPnl?.[business])&&report.completeness?.income===true&&report.completeness.expenses===true&&report.completeness.inventoryAndOtherCosts===true&&Number.isFinite(stamp(report.generatedAt??null))&&stamp(report.generatedAt??null)>=Date.parse(`${month.at(-1)}T00:00:00-06:00`)+86_400_000&&stamp(report.generatedAt??null)<=now.getTime();
  const percent=(value:number|null)=>complete&&finite(revenue)&&revenue>0&&finite(value)?Math.round(value/revenue*10000)/100:null;
  const recordedResult=complete&&unclassified.length===0?Math.round((revenue!-recordedCosts)*100)/100:null;
  const missingDates=points.filter(p=>p.amount===null).map(p=>p.date);
  const groups=new Map<string,{name:string;amount:number;entries:typeof mapped}>();
  for(const entry of mapped){const key=entry.mapping.hospitality,g=groups.get(key)??{name:key,amount:0,entries:[]};g.entries.push(entry);groups.set(key,g);}
  for(const group of groups.values())group.amount=sum(group.entries.map(e=>e.row));
- return{mappingVersion:incomeStatementMappingVersion,context,period:source.period,currency:source.currency,business,dates,periodEnd:month.at(-1),through,recommendedClosedThrough,allRows,excludedRows,excludedAmount:sum(excludedRows),rows,mapped,recordedTotal:context?recordedTotal:null,recordedCosts:context?recordedCosts:null,unclassified:sum(unclassified),outside:sum(outside),pendingAllocation,services:amount('SERVICES'),operating:opexKeys.reduce((n,key)=>n+Math.round(amount(key)*100),0)/100,interest:amount('INTEREST'),opexKeys,line,amount,groups:[...groups.values()],reconciled,
+ return{mappingVersion:incomeStatementMappingVersion,context,accountingClosed,period:source.period,currency:source.currency,business,dates,periodEnd:month.at(-1),through,recommendedClosedThrough,allRows,excludedRows,excludedAmount:sum(excludedRows),rows,mapped,recordedTotal:context?recordedTotal:null,recordedCosts:context?recordedCosts:null,unclassified:sum(unclassified),outside:sum(outside),pendingAllocation,services:amount('SERVICES'),payroll:amount('PAYROLL'),rent:amount('RENT'),operating:opexKeys.reduce((n,key)=>n+Math.round(amount(key)*100),0)/100,interest:amount('INTEREST'),opexKeys,line,amount,groups:[...groups.values()],reconciled,
   revenue,observedRevenue,roomsRevenue:business==='BAR'?null:component('hostel'),barRevenue:business==='HOSTEL'?null:component('bar'),availableDays:available.length,requiredDays:dates.length,missingDates,complete,percent,recordedResult,recordedMargin:percent(recordedResult),
   blocked:!context?'Property, period or currency context is unavailable.':!source.incomeAllowed?'Your existing financial-report permission is required for revenue and result.':source.currency!=='MXN'?'Revenue is unavailable in this currency; no FX conversion is applied.':!reconciled?'Recorded rows do not reconcile or contain an invalid date/amount. No result is calculated.':!sourceDatesMatch||!incomeCoherent?'Saved income components or period dates do not reconcile. Refresh saved records; no result is calculated.':missingDates.length?`Missing matching income evidence for ${missingDates.join(', ')}. Expenses retain the full selected period; no cutoff is silently changed.`:unclassified.length?'Existing entries still await explicit P&L treatment.':'Recorded result is provisional before unentered costs and Accounting adjustments.',
   categories:(entries:typeof mapped)=>{const categories=new Map<string,{key:string;category:ExpenseRow['category'];amount:number;entries:typeof mapped}>();for(const entry of entries){const key=statementCategoryKey(entry.row.category),g=categories.get(key)??{key,category:entry.row.category,amount:0,entries:[]};g.entries.push(entry);categories.set(key,g);}for(const g of categories.values())g.amount=sum(g.entries.map(e=>e.row));return [...categories.values()];},
