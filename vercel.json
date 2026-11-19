@@ -217,6 +217,8 @@
       "fix/b-dob-gap-reservation-types-20261118": false,
       "ui/bar-thresholds-owner-lock": false,
       "ui/b-bar-stock-par-signal-20261118": false,
+      "ui/bar-replenishment-details-collapse": false,
+      "feat/c-bar-revenue-per-inhouse-guest-20261118": false,
       "ui/b-compact-data-diagnostics-20261118": false
     }
   },
