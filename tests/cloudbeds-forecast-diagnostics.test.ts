@@ -1,6 +1,6 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 const m=vi.hoisted(()=>({read:vi.fn()}));
-vi.mock('@/server/cloudbeds-request',()=>({cloudbedsProducerReadFetch:m.read}));
+vi.mock('@/server/cloudbeds-request',()=>({cloudbedsProducerReadFetch:m.read,cloudbedsBudgetActive:()=>false}));
 import {getCloudbedsRevenueReporting} from '@/server/cloudbeds-reporting-revenue';
 
 const date='2026-11-19',privateText='PRIVATE_PROVIDER_DETAIL_DO_NOT_LOG';
