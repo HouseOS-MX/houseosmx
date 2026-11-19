@@ -6,7 +6,7 @@ import {getCloudbedsRevenueReporting} from '@/server/cloudbeds-reporting-revenue
 const date='2026-11-19',privateText='PRIVATE_PROVIDER_DETAIL_DO_NOT_LOG';
 let forecast:unknown,forecastError:unknown,forecastStatus:number,rawBody:string|undefined;
 let info:ReturnType<typeof vi.spyOn>;
-const diagnosticKeys=['date','requestOutcome','httpStatus','jsonParsed','providerSuccess','providerErrorPresent','resultsArray','rowCount','exactDateMatchCount','selectedRowMatchesDate','matchedRowHasRoomRevenue','matchedRowValueFinite','mappedValueFinite'].sort();
+const diagnosticKeys=['date','requestOutcome','httpStatus','errorCategory','errorReason','attemptCount','admission','jsonParsed','providerSuccess','providerErrorPresent','resultsArray','rowCount','exactDateMatchCount','selectedRowMatchesDate','matchedRowHasRoomRevenue','matchedRowValueFinite','mappedValueFinite'].sort();
 const log=()=>JSON.parse(info.mock.calls[0][1] as string);
 beforeEach(()=>{
  vi.stubEnv('CLOUDBEDS_ACCOUNTING_TOKEN','synthetic-forecast-token');
@@ -29,7 +29,7 @@ describe('existing scheduled forecast phase diagnostics',()=>{
   expect(m.read.mock.calls.filter(([url])=>url.pathname.endsWith('/room_revenue_14_days_forecast'))).toHaveLength(1);
   for(const [url,options]of m.read.mock.calls){expect(url.searchParams.get('date')).toBe(date);expect(options.method).toBe('GET');expect(options.cache).toBe('no-store');expect(options.signal.aborted).toBe(false);}
   expect(result).toMatchObject({date,status:'LIVE',today:{roomRevenue:100,totalRevenue:120,adjustments:-5},monthToDate:{roomRevenue:1000,totalRevenue:1200},forecastToday:{roomRevenue:12345.67,adr:400,revpar:200,occupancyPct:50}});
-  expect(result.forecastDiagnostics).toEqual({requestOutcome:'FULFILLED',httpStatus:200,jsonParsed:true,providerSuccess:null,providerErrorPresent:false,resultsArray:true,rowCount:1,exactDateMatchCount:1,selectedRowMatchesDate:true,matchedRowHasRoomRevenue:true,matchedRowValueFinite:true,mappedValueFinite:true});
+  expect(result.forecastDiagnostics).toEqual({requestOutcome:'FULFILLED',httpStatus:200,errorCategory:null,errorReason:null,attemptCount:null,admission:'NOT_REPORTED',jsonParsed:true,providerSuccess:null,providerErrorPresent:false,resultsArray:true,rowCount:1,exactDateMatchCount:1,selectedRowMatchesDate:true,matchedRowHasRoomRevenue:true,matchedRowValueFinite:true,mappedValueFinite:true});
   expect(Object.keys(result)).not.toContain('asOf');expect(Object.keys(result.forecastDiagnostics!)).not.toContain('confirmedAt');expect(vi.getTimerCount()).toBe(0);
  });
  it('emits only fixed bounded metadata, never payloads, values, credentials, headers, URLs or private errors',async()=>{
@@ -44,7 +44,20 @@ describe('existing scheduled forecast phase diagnostics',()=>{
  it('recognizes a failed transport and an existing budget deferral without labelling either an empty successful forecast',async()=>{
   forecastError=new Error(privateText);expect((await getCloudbedsRevenueReporting(date)).forecastDiagnostics).toMatchObject({requestOutcome:'TRANSPORT_ERROR',httpStatus:null,jsonParsed:null});
   forecastError=Object.assign(new Error(privateText),{deferred:true,reason:'DEADLINE_EXCEEDED',httpStatus:null,attemptCount:0});
-  expect((await getCloudbedsRevenueReporting(date)).forecastDiagnostics).toMatchObject({requestOutcome:'DEFERRED',httpStatus:null,jsonParsed:null});expect(JSON.stringify(info.mock.calls)).not.toContain(privateText);
+  expect((await getCloudbedsRevenueReporting(date)).forecastDiagnostics).toMatchObject({requestOutcome:'DEFERRED',httpStatus:null,jsonParsed:null,errorCategory:null,errorReason:'DEADLINE_EXCEEDED',attemptCount:0,admission:'NO_ATTEMPT_REPORTED'});expect(JSON.stringify(info.mock.calls)).not.toContain(privateText);
+ });
+ it.each(['NETWORK','CANCELLED','DEADLINE_EXCEEDED'])('preserves the original bounded %s reason behind the unchanged broad transport label',async reason=>{
+  forecastError=Object.assign(new Error(privateText),{category:'UPSTREAM_UNAVAILABLE',reason,httpStatus:null,attemptCount:1,diagnosticReported:true});
+  const result=await getCloudbedsRevenueReporting(date);expect(result.forecastDiagnostics).toMatchObject({requestOutcome:'TRANSPORT_ERROR',errorCategory:'UPSTREAM_UNAVAILABLE',errorReason:reason,attemptCount:1,admission:'ATTEMPT_REPORTED'});
+  expect(result.status).toBe('LIVE');expect(result.forecastToday.roomRevenue).toBeNull();expect(m.read).toHaveBeenCalledTimes(4);expect(JSON.stringify(info.mock.calls)).not.toContain(privateText);
+ });
+ it.each(['BUDGET_EXHAUSTED','COORDINATION_FAILED'])('separates original %s no-attempt deferral without inventing a provider error',async reason=>{
+  forecastError=Object.assign(new Error(privateText),{category:'UNKNOWN',reason,deferred:true,attemptCount:0});
+  expect((await getCloudbedsRevenueReporting(date)).forecastDiagnostics).toMatchObject({requestOutcome:'DEFERRED',errorCategory:'UNKNOWN',errorReason:reason,attemptCount:0,admission:'NO_ATTEMPT_REPORTED'});expect(m.read).toHaveBeenCalledTimes(4);
+ });
+ it.each([-1,4,Infinity,NaN,1.5,'1',null])('does not infer an admission or log an invalid attempt count %s',attemptCount=>{
+  forecastError=Object.assign(new Error(privateText),{category:privateText,reason:privateText,attemptCount});
+  return getCloudbedsRevenueReporting(date).then(result=>{expect(result.forecastDiagnostics).toMatchObject({errorCategory:null,errorReason:null,attemptCount:null,admission:'NOT_REPORTED'});expect(JSON.stringify(info.mock.calls)).not.toContain(privateText)});
  });
  it('preserves the existing 15-second deadline and timeout outcome without retrying the phase',async()=>{
   vi.useFakeTimers();m.read.mockImplementation(async(input:URL,options:RequestInit)=>input.pathname.endsWith('/room_revenue_14_days_forecast')?new Promise((_resolve,reject)=>options.signal!.addEventListener('abort',()=>reject(Object.assign(new Error(privateText),{name:'AbortError'})),{once:true})):Response.json({today:{room_revenue:100,total_revenue:120}}));

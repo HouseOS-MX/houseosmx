@@ -4,9 +4,15 @@ const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 
 type JsonRecord=Record<string,unknown>;
 export type RevenueReportingStatus="LIVE"|"PARTIAL"|"AUTH_REQUIRED"|"UNAVAILABLE";
+const forecastErrorCategories=['RATE_LIMITED','TIMEOUT','AUTHENTICATION','UPSTREAM_UNAVAILABLE','MALFORMED_RESPONSE','UNKNOWN'] as const;
+const forecastErrorReasons=['NETWORK','TIMEOUT','CANCELLED','DEADLINE_EXCEEDED','BUDGET_EXHAUSTED','COORDINATION_FAILED'] as const;
 export type ForecastDiagnostics={
   requestOutcome:"FULFILLED"|"AUTH_REQUIRED"|"PROVIDER_REJECTED"|"TIMEOUT"|"TRANSPORT_ERROR"|"DEFERRED";
   httpStatus:number|null;
+  errorCategory:(typeof forecastErrorCategories)[number]|null;
+  errorReason:(typeof forecastErrorReasons)[number]|null;
+  attemptCount:number|null;
+  admission:"NOT_REPORTED"|"NO_ATTEMPT_REPORTED"|"ATTEMPT_REPORTED";
   jsonParsed:boolean|null;
   providerSuccess:boolean|null;
   providerErrorPresent:boolean;
@@ -94,8 +100,14 @@ function forecastDiagnostics(result:PromiseSettledResult<unknown>,receipt:Foreca
   const error=result.status==="rejected"?record(result.reason):null;
   const providerStatus=[receipt.httpStatus,error?.httpStatus,error?.status].find(value=>typeof value==="number"&&Number.isInteger(value)&&value>=100&&value<=599);
   const httpStatus=typeof providerStatus==="number"?providerStatus:null;
+  const errorCategory=typeof error?.category==="string"&&(forecastErrorCategories as readonly string[]).includes(error.category)?error.category as NonNullable<ForecastDiagnostics['errorCategory']>:null;
+  const errorReason=typeof error?.reason==="string"&&(forecastErrorReasons as readonly string[]).includes(error.reason)?error.reason as NonNullable<ForecastDiagnostics['errorReason']>:null;
+  // Existing request helpers report zero for admission deferral or 1–3 attempts.
+  // Missing/invalid counts stay unknown; never infer admission from a failure label.
+  const attemptCount=typeof error?.attemptCount==="number"&&Number.isInteger(error.attemptCount)&&error.attemptCount>=0&&error.attemptCount<=3?error.attemptCount:null;
+  const admission:ForecastDiagnostics['admission']=attemptCount===null?"NOT_REPORTED":attemptCount===0?"NO_ATTEMPT_REPORTED":"ATTEMPT_REPORTED";
   const requestOutcome:ForecastDiagnostics['requestOutcome']=result.status==="fulfilled"?"FULFILLED":error?.deferred===true?"DEFERRED":error?.category==="TIMEOUT"||error?.name==="AbortError"||error?.name==="TimeoutError"||error?.reason==="TIMEOUT"?"TIMEOUT":httpStatus===401||httpStatus===403||error?.category==="AUTHENTICATION"?"AUTH_REQUIRED":httpStatus!==null?"PROVIDER_REJECTED":"TRANSPORT_ERROR";
-  return{requestOutcome,httpStatus,jsonParsed:receipt.jsonParsed,providerSuccess:typeof root?.success==="boolean"?root.success:null,providerErrorPresent:root?.error!==undefined&&root.error!==null,resultsArray,rowCount:rows.length,exactDateMatchCount:matches.length,selectedRowMatchesDate:Boolean(selected&&firstString(selected,["date"])===date),matchedRowHasRoomRevenue:Boolean(matched&&Object.hasOwn(matched,"room_revenue")),matchedRowValueFinite:numberValue(matched?.room_revenue)!==null,mappedValueFinite:typeof mapped.roomRevenue==="number"&&Number.isFinite(mapped.roomRevenue)};
+  return{requestOutcome,httpStatus,errorCategory,errorReason,attemptCount,admission,jsonParsed:receipt.jsonParsed,providerSuccess:typeof root?.success==="boolean"?root.success:null,providerErrorPresent:root?.error!==undefined&&root.error!==null,resultsArray,rowCount:rows.length,exactDateMatchCount:matches.length,selectedRowMatchesDate:Boolean(selected&&firstString(selected,["date"])===date),matchedRowHasRoomRevenue:Boolean(matched&&Object.hasOwn(matched,"room_revenue")),matchedRowValueFinite:numberValue(matched?.room_revenue)!==null,mappedValueFinite:typeof mapped.roomRevenue==="number"&&Number.isFinite(mapped.roomRevenue)};
 }
 function logForecastDiagnostics(date:string,diagnostics:ForecastDiagnostics){
   // Diagnostic failure must never alter provider outcomes, retries or clocks.
