@@ -1,0 +1,37 @@
+import {hasPermission,hasPropertyAccess,type AccessProfile} from '@/config/access/permissions';
+
+export const BUSINESS_PLAN_PROPERTY='8335835769864192';
+export type PlanTask={id:string;task:string;start:string;due:string;owner:string|null;verifier:string|null;status:string};
+export type PlanSource={itemId:string;version:string;url:string;modifiedAt:string;eTag?:string};
+export type PlanPeriod={number:number;start:string;end:string;title:string;acceptance:string;taskIds:string[]};
+export type PlanReviewGuidance={evidence:string;nextStep:string};
+export type PlanPeriodReview={outcome:string;managementAction:string;comparison:{label:string;title:string;note:string}[];impact:{label:string;text:string}[]};
+export type BusinessPlanSnapshot={schemaVersion:1;snapshotId:string;propertyId:string;importedAt:string;sources:Record<string,PlanSource>;tasks:PlanTask[];periods:PlanPeriod[];reconciliation:string;targetDecision:string;governance:string;review?:{periods:Record<string,PlanPeriodReview>;tasks:Record<string,PlanReviewGuidance>}};
+
+/** Confidential plan access is narrower than general Overview access. No new grants. */
+export function canReadBusinessPlan(user:{role:string;active:boolean}|null,profile:AccessProfile|null){
+ return Boolean(user?.active&&user.role==='Owner'&&profile&&hasPropertyAccess(profile,BUSINESS_PLAN_PROPERTY)&&hasPermission(profile,'HOUSE_OVERVIEW_VIEW'));
+}
+/** Use the existing confirmed House operating date and source task windows, not a newly invented week. */
+export function businessPlanTasksForDate(snapshot:BusinessPlanSnapshot,date:string|null){
+ if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+'T12:00:00Z'))||new Date(date+'T12:00:00Z').toISOString().slice(0,10)!==date)return [];
+ return snapshot.tasks.filter(task=>task.start<=date&&date<=task.due);
+}
+/** Pure presentation selection. Confidential review copy arrives only in the authorized saved response. */
+export function businessPlanReview(snapshot:BusinessPlanSnapshot,date:string|null){
+ const tasks=businessPlanTasksForDate(snapshot,date);
+ const period=tasks.length?snapshot.periods.find(row=>Boolean(date&&row.start<=date&&date<=row.end)):undefined;
+ const guidance=period?snapshot.review?.periods[period.number]:undefined;
+ const missingOwners=tasks.filter(task=>!task.owner?.trim()).length;
+ const accountability=!tasks.length?'Accountability not established from this import':missingOwners===tasks.length?'Owners not recorded in planner':missingOwners?`${missingOwners} of ${tasks.length} owners not recorded in planner`:'Owners recorded in planner';
+ return{period,tasks,guidance,accountability,
+  outcome:guidance?.outcome??period?.title??'Current roadmap outcome unavailable',
+  managementAction:guidance?.managementAction??'Confirm recorded accountability and review the source commitments against the period’s proof gate.',
+  commitments:tasks.map(task=>({...task,review:snapshot.review?.tasks[task.id]??{evidence:period?.acceptance??'Proof gate unavailable in this import.',nextStep:'Review this commitment with management against the recorded proof gate; confirm its owner, verifier and supporting evidence.'}})),
+ };
+}
+export function isBusinessPlanSnapshot(value:unknown):value is BusinessPlanSnapshot{
+ if(!value||typeof value!=='object')return false;
+ const item=value as BusinessPlanSnapshot;
+ return item.schemaVersion===1&&item.propertyId===BUSINESS_PLAN_PROPERTY&&typeof item.snapshotId==='string'&&typeof item.importedAt==='string'&&Boolean(item.sources?.planner?.url)&&Array.isArray(item.periods)&&typeof item.reconciliation==='string'&&typeof item.targetDecision==='string'&&typeof item.governance==='string'&&Array.isArray(item.tasks)&&item.tasks.every(task=>typeof task.id==='string'&&typeof task.task==='string'&&typeof task.start==='string'&&typeof task.due==='string'&&typeof task.status==='string');
+}
