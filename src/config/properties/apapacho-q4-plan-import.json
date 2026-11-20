@@ -1,0 +1,695 @@
+{
+  "schemaVersion": 1,
+  "snapshotId": "apapacho-q4-2026-20261120-v1",
+  "propertyId": "8335835769864192",
+  "importedAt": "2026-11-20T22:18:00Z",
+  "sources": {
+    "planner": {
+      "itemId": "01JZZZN2ODJNQNYAWYBBGJQEC5TXX6BMTG",
+      "version": "eTag 7",
+      "modifiedAt": "2026-10-11T20:19:18Z",
+      "url": "https://studiomarsu-my.sharepoint.com/personal/mario_studiomarsu_com/Documents/Q4%20marsu/01%20%E2%80%94%20Apapacho/Q4_2026_Three_Hostels_Planner.xlsx",
+      "eTag": "\"{DC604BC3-D802-4C08-9810-5D9DEFE0B266},7\""
+    },
+    "bp": {
+      "itemId": "01JZZZN2PYHHP5ZJWGCNALG7SBKBH52Q6J",
+      "version": "DRAFT v0.4",
+      "modifiedAt": "2026-10-07T01:49:04Z",
+      "url": "https://studiomarsu-my.sharepoint.com/personal/mario_studiomarsu_com/Documents/Q4%20marsu/01%20%E2%80%94%20Apapacho/05%20%E2%80%94%20Apapacho%20%E2%80%94%20Q4%202026%20Business%20Plan.docx",
+      "eTag": "\"{DCDF39F8-C6A6-4013-B37E-41504FDD43C9},6\""
+    },
+    "strategy": {
+      "itemId": "01JZZZN2KPWXWQNDQWQFELWLMJGZ2H6P4T",
+      "version": "v0.2 · 6 October 2026",
+      "modifiedAt": "2026-10-07T01:48:31Z",
+      "url": "https://studiomarsu-my.sharepoint.com/personal/mario_studiomarsu_com/Documents/Q4%20marsu/01%20%E2%80%94%20Apapacho/02%20%E2%80%94%20Apapacho%20%E2%80%94%20Master%20Strategy%20%26%20Decision%20Register.docx",
+      "eTag": "\"{06EDB54F-168E-4881-BB2D-8936747F3F93},6\""
+    },
+    "weekly": {
+      "itemId": "01JZZZN2KFSEHDGTJM6NGIIGYJXHZ7226I",
+      "version": "Controlled v1.0 · 6 October 2026",
+      "modifiedAt": "2026-10-07T22:24:35Z",
+      "url": "https://studiomarsu-my.sharepoint.com/personal/mario_studiomarsu_com/Documents/Q4%20marsu/01%20%E2%80%94%20Apapacho/06%20%E2%80%94%20Apapacho%20%E2%80%94%20Q4%202026%20Weekly%20Execution%20Control.docx",
+      "eTag": "\"{330E9145-2C4D-4CF3-841B-09B9F3FD6BC8},11\""
+    },
+    "scorecards": {
+      "itemId": "01F3I5V72UPBUB3CZBSNH2PVMOT6TR5TIS",
+      "version": "read-only contextual evidence",
+      "url": "https://studiomarsu.sharepoint.com/sites/Operations/Documentos%20compartidos/Q4%20Weekly%20Scorecards%20Apa,%20Kuxan,%20Tonalli.xlsx",
+      "eTag": "\"{1D687854-218B-4F93-A7D5-8E9FA71ECD12},82\"",
+      "modifiedAt": "2026-11-06T21:40:36Z"
+    },
+    "threeWeekly": {
+      "url": "https://studiomarsu-my.sharepoint.com/personal/mario_studiomarsu_com/Documents/Q4%20marsu/01%20%E2%80%94%20Apapacho/Q4_2026_Three_Hostels_Weekly_Plan.docx",
+      "itemId": "01JZZZN2KYDJ4SQRVMIBD2C4EY3HDI5IY2",
+      "eTag": "\"{28791A58-AC46-4740-A170-98D9C68EA31A},1\"",
+      "modifiedAt": "2026-10-11T19:07:31Z",
+      "version": "Three-hostel derived checklist · 11 October 2026"
+    }
+  },
+  "tasks": [
+    {
+      "id": "Q4-011",
+      "task": "Approve definitions for occupancy, net average daily rate, revenue per available room, room revenue and bar net sales.",
+      "start": "2026-10-05",
+      "due": "2026-10-11",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-012",
+      "task": "Start one formal weekly Q4 scorecard.",
+      "start": "2026-10-05",
+      "due": "2026-10-11",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-013",
+      "task": "Assign owners for rooms, bar, social activation, Daily Brief actions and operating exceptions.",
+      "start": "2026-10-05",
+      "due": "2026-10-11",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-014",
+      "task": "Use the Daily Brief every day.",
+      "start": "2026-10-05",
+      "due": "2026-10-11",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-015",
+      "task": "Start tracking avoidable owner interventions.",
+      "start": "2026-10-05",
+      "due": "2026-10-11",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-026",
+      "task": "Give every required user access and explain their role.",
+      "start": "2026-10-12",
+      "due": "2026-10-18",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-027",
+      "task": "Route important exceptions through detection, classification, owner, action, follow-up and verified resolution.",
+      "start": "2026-10-12",
+      "due": "2026-10-18",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-028",
+      "task": "Identify the 3 to 5 repeat operating failures Q4 must eliminate.",
+      "start": "2026-10-12",
+      "due": "2026-10-18",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-029",
+      "task": "Start structured observation of birthdays, events and guest opportunities.",
+      "start": "2026-10-12",
+      "due": "2026-10-18",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-039",
+      "task": "Define what an excellent guest state looks like at key moments of the day.",
+      "start": "2026-10-19",
+      "due": "2026-10-25",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-040",
+      "task": "Define the purpose and success measure for major recurring events.",
+      "start": "2026-10-19",
+      "due": "2026-10-25",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-041",
+      "task": "Launch the Front Desk to Bar guest-information handoff.",
+      "start": "2026-10-19",
+      "due": "2026-10-25",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-042",
+      "task": "Measure actual participation instead of assuming an event was successful.",
+      "start": "2026-10-19",
+      "due": "2026-10-25",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-051",
+      "task": "Close October financially and operationally.",
+      "start": "2026-10-26",
+      "due": "2026-10-31",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-052",
+      "task": "Explain actual room and bar performance against plan.",
+      "start": "2026-10-26",
+      "due": "2026-10-31",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-053",
+      "task": "Separate true performance changes from reporting or definition problems.",
+      "start": "2026-10-26",
+      "due": "2026-10-31",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-054",
+      "task": "Review House OS use, repeat failures, guest activation, owner dependence and open commitments.",
+      "start": "2026-10-26",
+      "due": "2026-10-31",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-055",
+      "task": "Set November recovery actions.",
+      "start": "2026-10-26",
+      "due": "2026-10-31",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-065",
+      "task": "Test whether social activity produces bar participation, extensions, reviews or advocacy.",
+      "start": "2026-11-01",
+      "due": "2026-11-07",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-066",
+      "task": "Choose at least one clear guest/product hypothesis.",
+      "start": "2026-11-01",
+      "due": "2026-11-07",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-067",
+      "task": "Put the first controls in place for the highest-priority repeat failures.",
+      "start": "2026-11-01",
+      "due": "2026-11-07",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-077",
+      "task": "Review occupancy, rate quality, bar pace, events, guest opportunities and actual results together.",
+      "start": "2026-11-08",
+      "due": "2026-11-14",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-078",
+      "task": "Investigate unusual results before taking action.",
+      "start": "2026-11-08",
+      "due": "2026-11-14",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-079",
+      "task": "Record the evidence, cause, decision and next action.",
+      "start": "2026-11-08",
+      "due": "2026-11-14",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-088",
+      "task": "Classify owner escalations as legitimate or avoidable.",
+      "start": "2026-11-15",
+      "due": "2026-11-21",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-089",
+      "task": "Managers resolve routine issues within approved authority.",
+      "start": "2026-11-15",
+      "due": "2026-11-21",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-090",
+      "task": "Send escalations with fact, impact, proposed action and the decision needed.",
+      "start": "2026-11-15",
+      "due": "2026-11-21",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-091",
+      "task": "Keep reserved matters with ownership only.",
+      "start": "2026-11-15",
+      "due": "2026-11-21",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-099",
+      "task": "Put standards or controls in place for the highest-cost repeat failures.",
+      "start": "2026-11-22",
+      "due": "2026-11-28",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-100",
+      "task": "Cover areas such as room readiness, maintenance, communication, bar, cash, supplies or guest conduct according to actual evidence.",
+      "start": "2026-11-22",
+      "due": "2026-11-28",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-101",
+      "task": "Verify resolution instead of accepting temporary closure.",
+      "start": "2026-11-22",
+      "due": "2026-11-28",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-110",
+      "task": "Compare Q4-to-date performance with the 31 December destination.",
+      "start": "2026-11-29",
+      "due": "2026-12-05",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-111",
+      "task": "Recalculate the financial gap.",
+      "start": "2026-11-29",
+      "due": "2026-12-05",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-112",
+      "task": "Decide which guest/product tests are working.",
+      "start": "2026-11-29",
+      "due": "2026-12-05",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-113",
+      "task": "Confirm which House OS capabilities are producing business value.",
+      "start": "2026-11-29",
+      "due": "2026-12-05",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-114",
+      "task": "Stop or reduce low-value work and narrow December priorities.",
+      "start": "2026-11-29",
+      "due": "2026-12-05",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-125",
+      "task": "Use the Daily Brief, scorecard, signals, ownership, exception resolution, guest information and events as one system.",
+      "start": "2026-12-06",
+      "due": "2026-12-12",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-126",
+      "task": "Run an end-to-end test in real operating conditions.",
+      "start": "2026-12-06",
+      "due": "2026-12-12",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-127",
+      "task": "Verify actual use by required users. Deployment alone is not enough.",
+      "start": "2026-12-06",
+      "due": "2026-12-12",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-138",
+      "task": "Operate without ownership detecting, assigning, chasing or verifying routine work.",
+      "start": "2026-12-13",
+      "due": "2026-12-19",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-139",
+      "task": "Managers close routine issues inside authority.",
+      "start": "2026-12-13",
+      "due": "2026-12-19",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-140",
+      "task": "Managers improve standards themselves when evidence supports a change.",
+      "start": "2026-12-13",
+      "due": "2026-12-19",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-150",
+      "task": "Identify which operating actions materially improved results.",
+      "start": "2026-12-20",
+      "due": "2026-12-26",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-151",
+      "task": "Decide which guest hypotheses were supported.",
+      "start": "2026-12-20",
+      "due": "2026-12-26",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-152",
+      "task": "Confirm which repeat problems were eliminated.",
+      "start": "2026-12-20",
+      "due": "2026-12-26",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-153",
+      "task": "Identify which House OS features produced useful business results.",
+      "start": "2026-12-20",
+      "due": "2026-12-26",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-154",
+      "task": "Prepare the Q4 evidence package with work to carry forward.",
+      "start": "2026-12-20",
+      "due": "2026-12-26",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-164",
+      "task": "Evaluate all five business outcomes.",
+      "start": "2026-12-27",
+      "due": "2026-12-31",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-165",
+      "task": "Mark every Q4 commitment Pass, At Risk or Fail.",
+      "start": "2026-12-27",
+      "due": "2026-12-31",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-166",
+      "task": "Lock the standards and thresholds worth keeping.",
+      "start": "2026-12-27",
+      "due": "2026-12-31",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-167",
+      "task": "Record remaining failures and unresolved assumptions.",
+      "start": "2026-12-27",
+      "due": "2026-12-31",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    },
+    {
+      "id": "Q4-168",
+      "task": "Create the Q1 carry-forward register and use the evidence for the next annual plan.",
+      "start": "2026-12-27",
+      "due": "2026-12-31",
+      "owner": null,
+      "verifier": null,
+      "status": "Not Started"
+    }
+  ],
+  "periods": [
+    {
+      "number": 1,
+      "start": "2026-10-05",
+      "end": "2026-10-11",
+      "title": "Establish definitions, owners and daily rhythm",
+      "acceptance": "Definitions are approved.; Owners are named.; The first scorecard review is complete and Daily Brief use is visible.",
+      "taskIds": [
+        "Q4-011",
+        "Q4-012",
+        "Q4-013",
+        "Q4-014",
+        "Q4-015"
+      ]
+    },
+    {
+      "number": 2,
+      "start": "2026-10-12",
+      "end": "2026-10-18",
+      "title": "Begin House OS use and identify repeat failures",
+      "acceptance": "Access and role checks are complete.; Exception records show owner, deadline and status.; The priority repeat failures are named.",
+      "taskIds": [
+        "Q4-026",
+        "Q4-027",
+        "Q4-028",
+        "Q4-029"
+      ]
+    },
+    {
+      "number": 3,
+      "start": "2026-10-19",
+      "end": "2026-10-25",
+      "title": "Define the guest result and measure participation",
+      "acceptance": "Guest-state and event outcome definitions are approved.; The Front Desk and Bar handoff is tested in real operations.",
+      "taskIds": [
+        "Q4-039",
+        "Q4-040",
+        "Q4-041",
+        "Q4-042"
+      ]
+    },
+    {
+      "number": 4,
+      "start": "2026-10-26",
+      "end": "2026-10-31",
+      "title": "Complete the October control gate",
+      "acceptance": "A formal October review exists.; Variances are explained.; Every November action has an owner, outcome and deadline.",
+      "taskIds": [
+        "Q4-051",
+        "Q4-052",
+        "Q4-053",
+        "Q4-054",
+        "Q4-055"
+      ]
+    },
+    {
+      "number": 5,
+      "start": "2026-11-01",
+      "end": "2026-11-07",
+      "title": "Test conversion and reliability",
+      "acceptance": "At least one guest/product hypothesis is actively tested.; A repeat-failure intervention is live and has a measure.",
+      "taskIds": [
+        "Q4-065",
+        "Q4-066",
+        "Q4-067"
+      ]
+    },
+    {
+      "number": 6,
+      "start": "2026-11-08",
+      "end": "2026-11-14",
+      "title": "Run one rooms and bar performance review",
+      "acceptance": "The weekly review demonstrates clear cause, evidence and action.",
+      "taskIds": [
+        "Q4-077",
+        "Q4-078",
+        "Q4-079"
+      ]
+    },
+    {
+      "number": 7,
+      "start": "2026-11-15",
+      "end": "2026-11-21",
+      "title": "Run management independence test 1",
+      "acceptance": "Avoidable owner interventions are lower than the October baseline.; Escalations include recommendations.",
+      "taskIds": [
+        "Q4-088",
+        "Q4-089",
+        "Q4-090",
+        "Q4-091"
+      ]
+    },
+    {
+      "number": 8,
+      "start": "2026-11-22",
+      "end": "2026-11-28",
+      "title": "Reduce repeat failures with operating controls",
+      "acceptance": "Repeat failures begin to decline.; A larger share of issues ends in verified resolution.",
+      "taskIds": [
+        "Q4-099",
+        "Q4-100",
+        "Q4-101"
+      ]
+    },
+    {
+      "number": 9,
+      "start": "2026-11-29",
+      "end": "2026-12-05",
+      "title": "Complete the November control gate",
+      "acceptance": "A December recovery plan is approved.; Remaining Q4 priorities are focused and owned.",
+      "taskIds": [
+        "Q4-110",
+        "Q4-111",
+        "Q4-112",
+        "Q4-113",
+        "Q4-114"
+      ]
+    },
+    {
+      "number": 10,
+      "start": "2026-12-06",
+      "end": "2026-12-12",
+      "title": "Run the full House OS operating candidate",
+      "acceptance": "End-to-end use is evidenced in real operations.; Failures have owners and verified follow-up.",
+      "taskIds": [
+        "Q4-125",
+        "Q4-126",
+        "Q4-127"
+      ]
+    },
+    {
+      "number": 11,
+      "start": "2026-12-13",
+      "end": "2026-12-19",
+      "title": "Run management independence test 2",
+      "acceptance": "Avoidable owner dependence is materially reduced.; Routine issues close without owner rescue.",
+      "taskIds": [
+        "Q4-138",
+        "Q4-139",
+        "Q4-140"
+      ]
+    },
+    {
+      "number": 12,
+      "start": "2026-12-20",
+      "end": "2026-12-26",
+      "title": "Prove what worked and what should continue",
+      "acceptance": "The evidence package states what worked, failed, changed and carries forward.",
+      "taskIds": [
+        "Q4-150",
+        "Q4-151",
+        "Q4-152",
+        "Q4-153",
+        "Q4-154"
+      ]
+    },
+    {
+      "number": 13,
+      "start": "2026-12-27",
+      "end": "2026-12-31",
+      "title": "Complete Q4 acceptance and closure",
+      "acceptance": "Every commitment has a status and evidence.; The Q1 carry-forward register has owners and dates.",
+      "taskIds": [
+        "Q4-164",
+        "Q4-165",
+        "Q4-166",
+        "Q4-167",
+        "Q4-168"
+      ]
+    }
+  ],
+  "reconciliation": "The OneDrive planner records every task as Not Started, with owners and verifiers not recorded. The scorecard Execution tab records four combined commitments at 100% (E7, E8, E9 and E11), but underlying acceptance proof was not independently verified. Recent weekly review-history cells are blank. This dated import preserves both readings; actual progress is unconfirmed, not zero.",
+  "targetDecision": "Decision required: Business Plan v0.4 calls +15% total-revenue growth a stretch to test; Weekly Execution Control v1.0 states it as a target. FI-01 / FI-02 / FI-03 remain open in the read Master Strategy. +10% room-revenue targets are a separate measure.",
+  "governance": "Master Strategy governs strategic decisions. Apapacho Weekly Execution Control v1.0 supplies the roadmap periods and proof gates. The later three-hostel checklist preserves each property’s original dates and matches all 52 Apapacho tasks. All Tasks remains the task-status/assignment source; the scorecard is contextual evidence, not an automatic override.",
+  "originalPlannerSha256": "d15e5cba69d234410f2011705be336ef488815159e47f67cc9e637caba7587d9"
+}

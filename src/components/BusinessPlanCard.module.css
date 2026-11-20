@@ -1,0 +1,10 @@
+.card{grid-column:span 12;padding:12px 14px;min-width:0}
+.heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.heading h2{font-size:16px;margin:0}.heading a,.details a{color:var(--blue);font-size:13px;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.eyebrow{font:10px var(--mono);text-transform:uppercase;color:var(--muted)}
+.status{font-size:13px;font-weight:700;margin:5px 0}.status span{font-weight:400;color:var(--muted)}.caption{font-size:12px!important;line-height:1.5;color:var(--muted);margin:4px 0!important;overflow-wrap:anywhere}
+.period{font-size:13px;line-height:1.5;margin:6px 0 4px}.commitments{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 20px}
+.commitments li{border-top:1px solid var(--line);padding-top:9px;min-width:0}.commitments strong{display:block;font-size:13px;line-height:1.5;font-weight:600}.commitments span{display:block;font-size:12px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere}
+.details{font-size:13px;line-height:1.6}.details summary{cursor:pointer;font-weight:600;min-height:32px;align-content:center}.details summary span{margin-left:10px;font-size:12px;font-weight:400;color:var(--muted)}.details p{font-size:13px;line-height:1.6;margin:10px 0}.details ul{padding-left:20px}.details li{margin:6px 0;overflow-wrap:anywhere}.details h3{font-size:13px}.impact{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px}.impact dt{font-weight:600}.impact dd{margin:0;overflow-wrap:anywhere}
+.card a:focus-visible,.card button:focus-visible,.details summary:focus-visible{outline:2px solid var(--orange);outline-offset:4px;border-radius:2px}
+@media(pointer:coarse){.details summary{min-height:44px}}@media(max-width:620px){.card{padding:12px}.commitments{grid-template-columns:1fr}.heading{align-items:flex-start;gap:8px}.details summary span{display:block;margin-left:14px}.impact{grid-template-columns:1fr;gap:4px}.impact dd{margin-bottom:5px}}
