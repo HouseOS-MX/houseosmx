@@ -69,6 +69,7 @@ function eventStarted(event:CalendarEvent,clock:RecurrenceClock){
 }
 
 type OccurrenceDates={occurrenceDate:string;referenceDate:string};
+export class RecurringActionTimingError extends Error{}
 /** An explicitly phased DURING action identifies the legacy Standard's event
  * day, unlike an unrelated old occurrence. Agree on one day; never assume the
  * earliest action is event day, since it may be preparation days beforehand. */
@@ -79,10 +80,10 @@ function legacyDuringDate(standard:StandardTemplateDefinition):string|undefined{
  const overnight=time.test(definition.start)&&time.test(definition.end)&&definition.end<=definition.start;
  const dates=new Set(during.map(row=>{
   const value=row.scheduledAt!,date=value.slice(0,10),at=value.slice(11);
-  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)||!validDate(date)||dateAtNoon(date).toISOString().slice(0,10)!==date||!time.test(at))throw Error('Recurring action dates require valid DURING timing in the pinned Standard. Nothing was saved.');
+  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)||!validDate(date)||dateAtNoon(date).toISOString().slice(0,10)!==date||!time.test(at))throw new RecurringActionTimingError('Recurring action dates require valid DURING timing in the pinned Standard. Nothing was saved.');
   return overnight&&at<=definition.end?addDays(date,-1):date;
  }));
- if(dates.size!==1)throw Error('Recurring action dates have conflicting DURING days. Review the pinned Standard timing; nothing was saved.');
+ if(dates.size!==1)throw new RecurringActionTimingError('Recurring action dates have conflicting DURING days. Review the pinned Standard timing; nothing was saved.');
  return [...dates][0];
 }
 /** Explicit source authority wins. Legacy phased execution provides its own

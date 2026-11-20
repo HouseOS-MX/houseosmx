@@ -6,7 +6,7 @@ import {averageGuestSpendOccurrenceDenial,averageGuestSpendStandardDenial} from 
 import {planningDefinitionFromBrief} from '@/domain/event-to-activity';
 import {recreationDenial} from '@/domain/calendar-recreation';
 import {monday,validateScheduleCandidate,validateScheduleWeek,weekStartForDate} from '@/domain/schedule-roster';
-import {occurrenceId,recurrenceError,recurringEventFromStandard,recurringPlanFromStandard,recurringPlanDates} from '@/domain/activity-recurrence';
+import {occurrenceId,recurrenceError,recurringEventFromStandard,recurringPlanFromStandard,recurringPlanDates,RecurringActionTimingError} from '@/domain/activity-recurrence';
 import {scheduleTemplateDenial} from './schedule-template-authorization';
 import {scheduleResponsibilityDenial} from './schedule-responsibility-authorization';
 import {explicitPersonForAuthUser} from '@/domain/person-auth-binding';
@@ -185,7 +185,15 @@ function canonicalRecurringPlan(old:Record<string,unknown>,next:Record<string,un
  const oldEvent=before.calendarEvents?.find(row=>row.id===event.id);
  const expectedEvent={...recurringEventFromStandard(series,event.date,standard,oldEvent),recurrenceArchived:event.recurrenceArchived};
  if(!equal(event,oldEvent)&&(!equal(event,expectedEvent)||series.activityStandardId!==standard.id||series.activityStandardVersion!==standard.version))return;
- const inherited=recurringPlanFromStandard(event.id,standard,previous,recurringPlanDates(series,standard,event.date,{calendarEvents:before.calendarEvents||[]}));
+ let dates:ReturnType<typeof recurringPlanDates>;
+ try{dates=recurringPlanDates(series,standard,event.date,{calendarEvents:before.calendarEvents||[]});}
+ catch(error){
+  // A stored plan still validates against its stored baseline. Ambiguous source
+  // timing prevents new inheritance, not an otherwise authorized ordinary edit.
+  if(previous&&error instanceof RecurringActionTimingError)return;
+  throw error;
+ }
+ const inherited=recurringPlanFromStandard(event.id,standard,previous,dates);
  return equal(plan,inherited)?inherited:undefined;
 }
 
