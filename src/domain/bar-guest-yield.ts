@@ -1,23 +1,12 @@
-export type BarInHousePopulation={
- date:string;count:number|null;asOf:string|null;validUntil:string|null;
- state:'CURRENT'|'INCOMPLETE'|'LAST_CONFIRMED'|'UNAVAILABLE'|'RESTRICTED';
-};
-export type BarGuestYield={
- date:string;value:number|null;state:'PROVISIONAL'|'UNAVAILABLE'|'RESTRICTED';reason:string;
- population:BarInHousePopulation;salesAsOf:string|null;validUntil:string|null;
-};
+export type BarGuestYield={date:string;value:number|null;state:'AVAILABLE'|'UNAVAILABLE'|'RESTRICTED';reason:string;uniqueGuests:number|null;populationConfirmedAt:string|null;salesConfirmedAt:string|null};
 export const barGuestDate=(now:number)=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));
-export const unavailableBarPopulation=(date:string,state:BarInHousePopulation['state']='UNAVAILABLE',asOf:string|null=null):BarInHousePopulation=>({date,count:null,asOf,validUntil:null,state});
-export const unavailableBarGuestYield=(date:string,reason='Saved sources unavailable'):BarGuestYield=>({date,value:null,state:'UNAVAILABLE',reason,population:unavailableBarPopulation(date),salesAsOf:null,validUntil:null});
+export const yesterdayBarGuestDate=(now:number)=>new Date(Date.parse(`${barGuestDate(now)}T12:00:00Z`)-86_400_000).toISOString().slice(0,10);
+export const unavailableBarGuestYield=(date:string,reason='Exact closed-day unique guest population unavailable',restricted=false):BarGuestYield=>({date,value:null,state:restricted?'RESTRICTED':'UNAVAILABLE',reason,uniqueGuests:null,populationConfirmedAt:null,salesConfirmedAt:null});
 
-/** Presentation expiry only: never renew a server confirmation or make a request. */
+/** Closed facts never renew original source clocks or become live estimates. */
 export function currentBarGuestYield(value:BarGuestYield|undefined,now:number,requestFailed=false):BarGuestYield{
- const date=barGuestDate(now);
+ const date=yesterdayBarGuestDate(now);
+ if(requestFailed)return unavailableBarGuestYield(date,'Latest saved-source read failed');
  if(!value||value.date!==date)return unavailableBarGuestYield(date);
- if(value.state==='RESTRICTED')return value;
- const countCurrent=value.population.state==='CURRENT'&&Date.parse(value.population.validUntil??'')>=now;
- const population=requestFailed?unavailableBarPopulation(date,'UNAVAILABLE',value.population.asOf):value.population.state==='CURRENT'&&!countCurrent?unavailableBarPopulation(date,'LAST_CONFIRMED',value.population.asOf):value.population;
- if(requestFailed)return{...value,value:null,state:'UNAVAILABLE',reason:'Latest saved-source read failed',population};
- if(value.state==='PROVISIONAL'&&(!countCurrent||Date.parse(value.validUntil??'')<now))return{...value,value:null,state:'UNAVAILABLE',reason:'Source confirmation expired',population};
- return population===value.population?value:{...value,population};
+ return value;
 }
