@@ -6,14 +6,27 @@ import type {CloudbedsTodaySnapshot} from '@/server/cloudbeds';
 import {dobPopulationFromToday} from '@/server/cloudbeds-dob-population';
 import {readCurrentDobCoverage} from '@/server/cloudbeds-dob-coverage';
 import {getCloudbedsCurrentRosterAudit} from '@/server/cloudbeds-inhouse-guest-roster';
+import {captureClosedGuestPopulation,CLOSED_GUEST_CAPTURE} from '@/server/bar-closed-guest-capture';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 
-export async function GET(){
+export async function GET(request:Request){
  const user=await sessionUser((await cookies()).get('houseos_session')?.value);
  if(!user)return Response.json({ok:false,error:'Authentication required.'},{status:401,headers:{'cache-control':'no-store'}});
  if(user.role!=='Owner'||!await userHasPermissionResolved(user,'GUEST_VIEW'))return permissionDenied('GUEST_VIEW');
+ const url=new URL(request.url),mode=url.searchParams.get('mode');
+ if(mode!==null){
+  const headers={'cache-control':'no-store'};
+  if(mode!==CLOSED_GUEST_CAPTURE.mode||[...url.searchParams.keys()].length!==1)return Response.json({ok:false,error:'Unknown diagnostic mode or scope.'},{status:400,headers});
+  if(!user.active||!await userHasPermissionResolved(user,'GUEST_VIEW',CLOSED_GUEST_CAPTURE.propertyId)||(process.env.CLOUDBEDS_PROPERTY_ID||CLOSED_GUEST_CAPTURE.propertyId)!==CLOSED_GUEST_CAPTURE.propertyId)return permissionDenied('GUEST_VIEW');
+  // Prepared source only. Never serve the diagnostic through public Production
+  // aliases; Control must verify protection/identity of the unique build first.
+  const uniqueHost=process.env.VERCEL_URL;
+  if(process.env.VERCEL!=='1'||!uniqueHost||!uniqueHost.endsWith('.vercel.app')||url.hostname!==uniqueHost||url.hostname==='houseosmx.vercel.app'||url.hostname===process.env.VERCEL_PROJECT_PRODUCTION_URL)return Response.json({ok:false,error:'Diagnostic requires the reviewed protected deployment’s unique URL.'},{status:403,headers});
+  const capture=await captureClosedGuestPopulation();
+  return Response.json(capture,{status:capture.ok?200:502,headers});
+ }
  try{
   const propertyID=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
   const document=(await readCanonicalDataMany<CloudbedsTodaySnapshot>(['pms-today'],propertyID)).get('pms-today');

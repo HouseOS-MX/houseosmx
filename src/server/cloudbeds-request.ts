@@ -10,7 +10,7 @@ export class CloudbedsUnavailableError extends CloudbedsSourceError{
 }
 export const cloudbedsMalformedResponse=(message="Cloudbeds returned a malformed response.")=>new CloudbedsSourceError("CLOUDBEDS_MALFORMED_RESPONSE","MALFORMED_RESPONSE",message,502);
 type Attempt={attempt:number;httpStatus:number|null;durationMs:number;category?:'RATE_LIMITED'|'TIMEOUT'|'NETWORK'|'AUTHENTICATION'|'UPSTREAM_UNAVAILABLE'|'CANCELLED'|'DEADLINE_EXCEEDED'};
-type Observer={onAttempt?:(attempt:Attempt)=>void;onCoalesced?:()=>void;retryUpstream?:boolean};
+type Observer={onAttempt?:(attempt:Attempt)=>void;onCoalesced?:()=>void;retryUpstream?:boolean;singleAttempt?:boolean};
 type BudgetOptions={maxAttempts?:number;runtimeMs?:number;gapMs?:number;cooldownUntil?:string;rememberCooldown?:(until:string)=>Promise<void>};
 type Budget={attempts:number;maxAttempts:number;deadline:number;gapMs:number;nextStart:number;cooldown:number;tail:Promise<unknown>;pending:Map<string,{promise:Promise<Response>;observers:Set<Observer>}>;groups:Set<string>;optionalDenials:Set<string>;blocked:'AUTHENTICATION'|'COORDINATION_FAILED'|null;stop:AbortController;closed:boolean;rememberCooldown?:BudgetOptions['rememberCooldown']};
 const budgets=new AsyncLocalStorage<Budget>();
@@ -129,6 +129,9 @@ function delayMs(value:string|null){if(!value)return 250;const seconds=Number(va
 /** In-flight GET coalescing only: never reuse a completed/stale financial response. */
 export async function cloudbedsFetch(url:URL,init:RequestInit,observer:Observer={}):Promise<Response>{
  if(init.method&&init.method!=="GET")throw new Error("Cloudbeds read helper accepts GET only.");
+ // Fixed diagnostic reads opt out of retry/coalescing and producer lifetimes.
+ // Normal callers retain the existing limiter, retry and coordination behavior.
+ if(observer.singleAttempt)return fetch(url,init);
  const headers=new Headers(init.headers),group=credentialGroup(url,headers),budget=activeCredentialBudgets.get(group)??budgets.getStore();
  if(budget){activeCredentialBudgets.set(group,budget);budget.groups.add(group);return budgetFetch(budget,url,init,observer);}
  const key=`${group}:${headers.get('x-property-id')??''}:${url.href}`;
