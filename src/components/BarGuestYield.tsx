@@ -4,6 +4,7 @@ import {barGuestDate,currentBarGuestYield,type BarGuestYield} from '@/domain/bar
 import styles from './BarGuestYield.module.css';
 
 const money=new Intl.NumberFormat('en-US',{style:'currency',currency:'MXN',minimumFractionDigits:2,maximumFractionDigits:2});
+const clock=new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 export function BarYesterdayGuestYield({metric}:{metric:BarGuestYield|undefined}){
  const [now,setNow]=useState(()=>Date.now());
  useEffect(()=>{
@@ -15,5 +16,5 @@ export function BarYesterdayGuestYield({metric}:{metric:BarGuestYield|undefined}
   return()=>{clearTimeout(timer);window.removeEventListener?.('focus',update);window.removeEventListener?.('pageshow',update);target?.removeEventListener?.('visibilitychange',update)};
  },[now]);
  const current=currentBarGuestYield(metric,now);
- return <div className={`report-kpi ${styles.row}`} data-bar-guest-yield={current.date}><b>{current.value===null?'Unavailable':money.format(current.value)}</b><span>net Bar sales per unique hostel guest · yesterday</span><small>{current.value===null?current.reason:`${current.uniqueGuests} unique hostel guests · MXN per guest`}</small></div>;
+ return <div className={`report-kpi ${styles.row}`} data-bar-guest-yield={current.date}><b>{current.value===null?'Unavailable':money.format(current.value)}</b><span>Bar sales per guest · yesterday</span><small>{current.value===null?current.reason:<>Guest count from saved DOB report: {current.guestCount} · MXN per guest{current.populationAsOf&&<> · as of <time dateTime={current.populationAsOf}>{clock.format(new Date(current.populationAsOf))} CDMX</time></>}</>}</small></div>;
 }

@@ -13,11 +13,11 @@ function observationKey(endpoint:string,params:Record<string,string|number|boole
 export function hasCloudbedsObservation(endpoint:string,params:Record<string,string|number|boolean|undefined>){const scope=cloudbedsCollectionScope();return Boolean(scope&&observations.get(scope)?.has(observationKey(endpoint,params)));}
 
 /** Shared PMS GET transport. Payloads/URLs/credentials never enter diagnostics. */
-export async function cloudbedsOperationalRequest(endpoint:string,params:Record<string,string|number|boolean|undefined>,supporting=false,retryUpstream=false,singleAttempt=false):Promise<unknown>{
+export async function cloudbedsOperationalRequest(endpoint:string,params:Record<string,string|number|boolean|undefined>,supporting=false,retryUpstream=false):Promise<unknown>{
  const scope=cloudbedsCollectionScope();
  // Only PMS guest/reservation observations, only inside this producer lifetime.
  // Financial/reporting requests and the next producer never share this cache.
- if(singleAttempt||!scope||!['getGuest','getReservation','getReservations'].includes(endpoint))return perform(endpoint,params,supporting,retryUpstream,singleAttempt);
+ if(!scope||!['getGuest','getReservation','getReservations'].includes(endpoint))return perform(endpoint,params,supporting,retryUpstream);
  let cache=observations.get(scope);if(!cache){cache=new Map();observations.set(scope,cache);}
  const key=observationKey(endpoint,params),prior=cache.get(key);
  if(prior){const origin=prior.settled?'CACHED':'COALESCED';return prior.promise.then(value=>{retainSupportingFailures(summaries.get(value as object),origin);return value;},error=>{if(supporting){supportingRefreshFailed();retainSupportingFailures(supportingFailureFromError(error),origin);}throw error;});}
@@ -26,17 +26,16 @@ export async function cloudbedsOperationalRequest(endpoint:string,params:Record<
  try{return await work;}finally{entry.settled=true;}
 }
 const summaries=new WeakMap<object,Awaited<ReturnType<typeof captureSupportingRefresh>>>();
-async function perform(endpoint:string,params:Record<string,string|number|boolean|undefined>,supporting:boolean,retryUpstream:boolean,singleAttempt=false):Promise<unknown>{
+async function perform(endpoint:string,params:Record<string,string|number|boolean|undefined>,supporting:boolean,retryUpstream:boolean):Promise<unknown>{
  let diagnostic=supportingRequestDiagnostic(endpoint),observed=false,origin:'FRESH'|'COALESCED'='FRESH';
  const key=process.env.CLOUDBEDS_API_KEY?.trim();if(!key){if(supporting){diagnostic.configuration();supportingRefreshFailed();}throw new Error('CLOUDBEDS_API_KEY is not configured.');}
  const url=new URL('https://api.cloudbeds.com/api/v1.3/'+endpoint);for(const [k,v]of Object.entries(params))if(v!==undefined)url.searchParams.set(k,String(v));
- const controller=new AbortController(),timer=cloudbedsBudgetActive()&&!singleAttempt?null:setTimeout(()=>controller.abort(),12_000);
+ const controller=new AbortController(),timer=cloudbedsBudgetActive()?null:setTimeout(()=>controller.abort(),12_000);
  try{
-  const response=await cloudbedsFetch(url,{cache:'no-store',...(!cloudbedsBudgetActive()||singleAttempt?{signal:controller.signal}:{}),headers:{accept:'application/json','x-api-key':key,'X-PROPERTY-ID':process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192'}},{retryUpstream,singleAttempt,onCoalesced:()=>{origin='COALESCED';diagnostic=supportingRequestDiagnostic(endpoint,1,undefined,origin);},onAttempt:attempt=>{
+  const response=await cloudbedsFetch(url,{cache:'no-store',...(!cloudbedsBudgetActive()?{signal:controller.signal}:{}),headers:{accept:'application/json','x-api-key':key,'X-PROPERTY-ID':process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192'}},{retryUpstream,onCoalesced:()=>{origin='COALESCED';diagnostic=supportingRequestDiagnostic(endpoint,1,undefined,origin);},onAttempt:attempt=>{
    if(!supporting)return;observed=true;diagnostic=supportingRequestDiagnostic(endpoint,attempt.attempt,attempt.durationMs,origin);if(attempt.httpStatus!==null)diagnostic.response(attempt.httpStatus);if(attempt.category)diagnostic.transport(attempt.category);
   }});
   if(supporting)diagnostic.response(response.status);
-  if(singleAttempt&&!response.ok){await response.body?.cancel();throw Object.assign(new Error('Cloudbeds single-attempt read failed.'),{httpStatus:response.status});}
   let payload:unknown;try{payload=await response.json()}catch(error){if(supporting)diagnostic.parsingFailure();throw error;}
   if(supporting)diagnostic.parsed(payload);
   if(supporting&&payload&&typeof payload!=='object')diagnostic.transport('INVALID_RESPONSE');
