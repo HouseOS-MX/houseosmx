@@ -1,28 +1,33 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {useAccessSession} from '@/components/AccessGate';
-import {businessPlanTasksForDate,canReadBusinessPlan,isBusinessPlanSnapshot,type BusinessPlanSnapshot} from '@/domain/business-plan';
+import {businessPlanReview,canReadBusinessPlan,isBusinessPlanSnapshot,type BusinessPlanSnapshot} from '@/domain/business-plan';
 import {clientSecurityIdentity} from '@/lib/client-security-context';
 import styles from './BusinessPlanCard.module.css';
 
 const dateLabel=(date:string)=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'America/Mexico_City'}).format(new Date(date.length===10?date+'T12:00:00Z':date));
 
 export function BusinessPlanSummary({snapshot,operatingDate}:{snapshot:BusinessPlanSnapshot;operatingDate:string|null}){
- const tasks=businessPlanTasksForDate(snapshot,operatingDate),planner=snapshot.sources.planner,period=snapshot.periods.find(row=>Boolean(operatingDate&&row.start<=operatingDate&&operatingDate<=row.end));
+ const review=businessPlanReview(snapshot,operatingDate),{period,tasks}=review,planner=snapshot.sources.planner;
  return <section className={`card ${styles.card}`} aria-labelledby="business-plan-title">
-  <div className={styles.heading}><h2 id="business-plan-title">Business plan &amp; progress</h2><a href={planner.url}>OneDrive planner ↗</a></div>
-  {period?<p className={styles.period}><strong>Roadmap period {period.number} · {period.title}</strong> · {dateLabel(period.start)}–{dateLabel(period.end)}</p>:operatingDate?<p className={styles.period}>No roadmap period covers {dateLabel(operatingDate)} in this import.</p>:<p className={styles.period}>House operating date unavailable. Current commitments cannot be selected.</p>}
-  <p className={styles.status}>Progress awaiting reconciliation <span>· Next source deadline: {period?dateLabel(period.end):'unavailable'}</span></p>
-  <details className={styles.details}><summary>Details · roadmap &amp; impact <span>Dated import: {dateLabel(snapshot.importedAt)} · Manual refresh · Not live</span></summary>
-   <p><a href={snapshot.sources.weekly.url}>Open Apapacho Weekly Execution Control ↗</a> · This roadmap is the timing and proof-gate source.</p>
-   {tasks.length?<ul className={styles.commitments}>{tasks.map(task=><li key={task.id}><strong>{task.task}</strong><span>{task.id} · Due {dateLabel(task.due)} · Owner: {task.owner||'not recorded'}</span><span>Planner: {task.status} · Actual outcome: unconfirmed · Verifier: {task.verifier||'not recorded'}</span></li>)}</ul>:operatingDate?<p>No commitments cover this date in the dated import. This does not establish that no work is due.</p>:null}
-   {period&&<p><strong>This period’s proof gate:</strong> {period.acceptance}</p>}
-   <h3>Proposed impact areas · results unconfirmed</h3><dl className={styles.impact}><dt>Money</dt><dd>Revenue target basis requires reconciliation. Financial improvement is not measured by this import.</dd><dt>Operations</dt><dd>Verified closure and normal workflow use require dated operating evidence.</dd><dt>Scalability</dt><dd>Reduced avoidable owner dependence requires the October baseline and comparable intervention results.</dd></dl>
+  <div className={styles.heading}><span className={styles.eyebrow}>Q4 business plan · {period?`${dateLabel(period.start)}–${dateLabel(period.end)}`:'Period unavailable'}</span><a href={snapshot.sources.weekly.url}>Roadmap ↗</a></div>
+  <h2 id="business-plan-title" className={styles.outcome}>{review.outcome}</h2>
+  {period?<div className={styles.readout}><span><strong>{tasks.length} commitments</strong> · Due {dateLabel(period.end)}</span><span>{review.accountability}</span><span>Change: <strong>UNCONFIRMED</strong></span></div>:<p className={styles.readout}>{operatingDate?'No commitments cover this date in the dated import. This does not establish that no work is due.':'House operating date unavailable. Current commitments cannot be selected.'}</p>}
+  <p className={styles.status}><b>Management next:</b> {review.managementAction}</p>
+  <details className={styles.details}><summary><strong>Open weekly plan <span className={styles.arrow} aria-hidden="true">→</span></strong><span className={styles.caption}>Imported {dateLabel(snapshot.importedAt)} · Manual update</span></summary>
+   <section className={styles.management} aria-labelledby="business-plan-review"><h3 id="business-plan-review">Next management action</h3><p>{review.managementAction}</p><p className={styles.caption}>Blank planner fields do not prove that no one is accountable in practice. Management must confirm the owner and verifier within existing authority; no assignment is changed here.</p></section>
+   {period&&<section aria-labelledby="business-plan-proof-gate"><h3 id="business-plan-proof-gate">This week’s shared roadmap proof gate</h3><p id="business-plan-proof-evidence">{period.acceptance}</p></section>}
+   {tasks.length?<ol className={styles.commitments} aria-label="This week’s source commitments">{review.commitments.map(task=><li key={task.id} aria-describedby={period?'business-plan-proof-evidence':undefined}><div className={styles.taskHeading}><span>{task.id}</span><strong>{task.task}</strong></div><p className={styles.taskMeta}>Due {dateLabel(task.due)} · Source owner: {task.owner||'not recorded'} · Source verifier: {task.verifier||'not recorded'}</p><p><b>Evidence to review:</b> {task.review.evidence}</p><p><b>Next review step:</b> {task.review.nextStep}</p><p className={styles.caption}>Imported planner status: {task.status} · Actual progress unconfirmed. The shared roadmap proof gate above applies.</p></li>)}</ol>:null}
+   <section aria-labelledby="business-plan-impact"><h3 id="business-plan-impact">What would demonstrate a useful result?</h3>{review.guidance?<><div className={styles.comparison}>{review.guidance.comparison.map(item=><div key={item.label}><span>{item.label}</span><strong>{item.title}</strong><small>{item.note}</small></div>)}</div><dl className={styles.impact}>{review.guidance.impact.map(item=><div key={item.label}><dt>{item.label}</dt><dd>{item.text}</dd></div>)}</dl></>:<p>Use this period’s source proof gate to establish the baseline, observed result and supported business effect. This import does not verify measured improvement.</p>}</section>
+   <details className={styles.audit}><summary>Source evidence &amp; import limits</summary>
+   {period&&<p>Roadmap period {period.number}: {period.title}. <a href={snapshot.sources.weekly.url}>Open Weekly Execution Control ↗</a></p>}
    <p>{snapshot.reconciliation}</p><p>{snapshot.targetDecision}</p><p>{snapshot.governance}</p>
    <p>All Tasks in OneDrive remains the task source. Deployed capability, routine staff use and verified business results are separate. No overall completion percentage is inferred.</p>
    <p>This is a reviewed manual import, not an automatically updated plan. Reloading this card rereads the same saved import. A newer OneDrive edit appears here only after a new source review and import is approved.</p>
    <ul>{Object.entries(snapshot.sources).map(([key,source])=><li key={key}><a href={source.url}>{key==='bp'?'Business plan':key==='weekly'?'Weekly Execution Control (Apapacho roadmap)':key==='threeWeekly'?'Three-hostel weekly checklist (derived)':key==='strategy'?'Master Strategy':key==='scorecards'?'Scorecard (context only)':'Operational planner'} ↗</a><span> · {source.version} · Source modified {dateLabel(source.modifiedAt)}</span></li>)}</ul>
-   <p className={styles.caption}>Import {snapshot.snapshotId} · Evidence read {dateLabel(snapshot.importedAt)}. Blank owners/verifiers remain unassigned; no responsibilities or dates have been changed.</p>
+   <p className={styles.caption}>Import {snapshot.snapshotId} · Evidence read {dateLabel(snapshot.importedAt)}. Blank owners/verifiers are not recorded in this import; no responsibilities or dates have been changed.</p>
+   <a href={planner.url}>Review original tasks in OneDrive ↗</a>
+   </details>
   </details>
  </section>;
 }
