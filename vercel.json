@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/d-alcohol-expense-purchase-source-20261119": false,
       "fix/d-income-statement-matched-lines-20261119": false,
       "feat/d-lender-income-statement-20261119": false,
       "fix/d-bar-weekday-countdown-20261118": false,

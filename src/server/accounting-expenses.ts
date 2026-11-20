@@ -8,6 +8,8 @@ import {accountingIncomeScopes,readAccountingIncome} from './accounting-income';
 import {activeBarPurchases,emptyBarPurchaseLedger,type BarPurchase,type BarPurchaseLedger} from '@/domain/bar-purchases';
 import type {AccountingWrite} from './accounting-transaction';
 import type {PaymentRecord} from '@/domain/types';
+import {purchaseExpenseCoverage} from '@/domain/bar-purchase-expense-coverage';
+import type {PurchasingFact} from '@/domain/bar-alcohol-purchasing';
 
 export const ACCOUNTING_PROPERTY='8335835769864192';
 const scope=`accounting-expenses:${ACCOUNTING_PROPERTY}`;
@@ -25,6 +27,19 @@ async function ledger(){
  if(state&&(state.schemaVersion!==1||state.propertyId!==ACCOUNTING_PROPERTY||!Array.isArray(state.expenses)||!Array.isArray(state.operations)||!state.reports||typeof state.reports!=='object'||state.expenses.some(e=>e.propertyId!==ACCOUNTING_PROPERTY||!Array.isArray(e.history)||(!Number.isSafeInteger(e.revision)||e.reportingRevision!==undefined&&(!Number.isSafeInteger(e.reportingRevision)||e.reportingRevision<1||e.reportingRevision>e.revision)))))throw new ExpenseError('Saved Accounting ledger is unreadable. History has been preserved.',503);
  if(state){try{if(state.removedExpenses!==undefined&&!Array.isArray(state.removedExpenses))throw Error();for(const e of [...state.expenses,...(state.removedExpenses??[])])expenseValues(Object.fromEntries(['expenseDate','category','amount','currency','description','supplier','reference','paid','paymentDate','paymentRequestId','barPurchaseId','treatment','paidFromAccount'].map(k=>[k,e[k as keyof ExpenseValues]])));if(new Set(state.expenses.map(e=>e.id)).size!==state.expenses.length)throw Error();}catch{throw new ExpenseError('Saved expense values are inconsistent. Totals withheld; history preserved.',503);}}
  return{document,state:state??emptyExpenseLedger(ACCOUNTING_PROPERTY)};
+}
+type PurchaseView={propertyId:string;purchaseMonth:string;purchases:BarPurchase[];purchaseFact:PurchasingFact;currentPurchaseFact?:PurchasingFact;currentPurchaseState?:{purchaseMonth:string;purchases:BarPurchase[];purchaseFact:PurchasingFact}};
+/** One existing saved-ledger read, only under Money Control. Never return raw Expense records via Bar APIs.
+ * A supporting read failure qualifies coverage and cannot invalidate a durable purchase acknowledgement. */
+export async function withPurchaseExpenseCoverage<T extends PurchaseView>(view:T,profile:AccessProfile):Promise<T>{
+ let expenses:ExpenseRecord[]|null=null,coverage:'AVAILABLE'|'UNAVAILABLE'|'RESTRICTED'='RESTRICTED';
+ if(view.propertyId===ACCOUNTING_PROPERTY&&hasPropertyAccess(profile,view.propertyId)&&hasPermission(profile,'MONEY_CONTROL')){
+  try{accountingAccess(profile,view.propertyId);const saved=await ledger();if(saved.document){expenses=saved.state.expenses;coverage='AVAILABLE';}else coverage='UNAVAILABLE';}catch{coverage='UNAVAILABLE';}
+ }
+ const project=(fact:PurchasingFact,purchases:BarPurchase[])=>purchaseExpenseCoverage(fact,purchases,expenses,coverage);
+ const purchaseFact=project(view.purchaseFact,view.purchases),current=view.currentPurchaseState;
+ const currentPurchaseState=current?{...current,purchaseFact:project(current.purchaseFact,current.purchases)}:undefined;
+ return{...view,purchaseFact,...(currentPurchaseState?{currentPurchaseState}:{}),...(view.currentPurchaseFact?{currentPurchaseFact:currentPurchaseState?.purchaseFact??purchaseFact}:{})};
 }
 async function sources(period:string,includeIncome:boolean){
  const dates=monthDates(period),purchaseScope=`bar-purchases:${ACCOUNTING_PROPERTY}:${period}`;
