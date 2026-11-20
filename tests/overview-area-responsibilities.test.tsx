@@ -40,7 +40,7 @@ describe('Overview current area responsibilities',()=>{
  it('keeps every unassigned responsibility explicit without fabricating a person or avatar',()=>{
   mocks.assignments=[];
   const {section,html}=coverage(),shiftStrip=section.split('data-coverage-group="house"')[1].split('data-coverage-group="cleaning"')[0];
-  expect(shiftStrip.match(/No published assignment<\/small>/g)).toHaveLength(3);expect(shiftStrip).toContain('Schedule not set');expect(shiftStrip.match(/<span>Night<\/span>/g)).toHaveLength(1);expect(shiftStrip.match(/data-standing-responsibility="night"/g)).toHaveLength(1);expect(shiftStrip).not.toContain('<span>Night guard</span>');expect(shiftStrip).toContain('Not confirmed');
+  expect(shiftStrip.match(/No published assignment<\/small>/g)).toHaveLength(2);expect(shiftStrip.match(/No published Activities shift<\/small>/g)).toHaveLength(1);expect(shiftStrip).toContain('Schedule not set');expect(shiftStrip.match(/<span>Night<\/span>/g)).toHaveLength(1);expect(shiftStrip.match(/data-standing-responsibility="night"/g)).toHaveLength(1);expect(shiftStrip).not.toContain('<span>Night guard</span>');expect(shiftStrip).toContain('Not confirmed');
   const night=shiftStrip.match(/<div data-standing-responsibility="night">([\s\S]*?)<\/div>/)?.[1];expect(night).toBeDefined();expect(night).not.toContain('Link Person');expect(night).not.toContain('<select');
   expect(shiftStrip).not.toContain('aria-label="Initials for');
   for(const title of ['Responsible for house','Front Desk','Bar','Activities','Night'])expect(shiftStrip).toContain(title);
