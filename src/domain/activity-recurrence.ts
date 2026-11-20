@@ -69,14 +69,29 @@ function eventStarted(event:CalendarEvent,clock:RecurrenceClock){
 }
 
 type OccurrenceDates={occurrenceDate:string;referenceDate:string};
-/** Source Event dates define offsets; legacy Standards use their first canonical
- * occurrence, or the first scheduled date when the Standard has no occurrences.
- * Never derive an anchor from the earliest action, which may be pre-event work. */
+/** An explicitly phased DURING action identifies the legacy Standard's event
+ * day, unlike an unrelated old occurrence. Agree on one day; never assume the
+ * earliest action is event day, since it may be preparation days beforehand. */
+function legacyDuringDate(standard:StandardTemplateDefinition):string|undefined{
+ const definition=standard.activityDefinition!,during=definition.departmentWork.filter(row=>row.phase==='DURING'&&row.executionRequired!==false&&row.scheduledAt);
+ if(!during.length)return;
+ const time=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
+ const overnight=time.test(definition.start)&&time.test(definition.end)&&definition.end<=definition.start;
+ const dates=new Set(during.map(row=>{
+  const value=row.scheduledAt!,date=value.slice(0,10),at=value.slice(11);
+  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)||!validDate(date)||dateAtNoon(date).toISOString().slice(0,10)!==date||!time.test(at))throw Error('Recurring action dates require valid DURING timing in the pinned Standard. Nothing was saved.');
+  return overnight&&at<=definition.end?addDays(date,-1):date;
+ }));
+ if(dates.size!==1)throw Error('Recurring action dates have conflicting DURING days. Review the pinned Standard timing; nothing was saved.');
+ return [...dates][0];
+}
+/** Explicit source authority wins. Legacy phased execution provides its own
+ * reference day; unphased legacy definitions retain the existing fallback. */
 export function recurringPlanDates(series:ActivityRecurrenceSeries,standard:StandardTemplateDefinition,date:string,state?:Pick<ToolsState,'calendarEvents'>):OccurrenceDates{
  const first=state?.calendarEvents.filter(event=>event.type==='ACTIVITY'&&event.activityStandardId===standard.id&&event.activityStandardVersion===standard.version&&!event.recurrenceOverride).map(event=>event.date).sort()[0];
  if(!validDate(series.startDate)||!Number.isInteger(series.weekday)||series.weekday<0||series.weekday>6)throw Error('Recurring action dates require a valid series start and weekday.');
  const firstScheduled=addDays(series.startDate,(series.weekday-dateAtNoon(series.startDate).getUTCDay()+7)%7);
- return {occurrenceDate:date,referenceDate:standard.activityDefinition?.sourceEvent?.date||first||firstScheduled};
+ return {occurrenceDate:date,referenceDate:standard.activityDefinition?.sourceEvent?.date||legacyDuringDate(standard)||first||firstScheduled};
 }
 function occurrenceDeadline(value:string|undefined,dates?:OccurrenceDates){
  if(!value||!dates||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value))return value;
