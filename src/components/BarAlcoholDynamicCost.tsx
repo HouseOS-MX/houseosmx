@@ -29,7 +29,15 @@ export function BarAlcoholDynamicCost({items,thresholds,freshness,truncated,asOf
  return <section className={`card ${styles.view} ${compact?styles.compact:''}`} aria-label="Dynamic alcohol cost">
  <div className="cardhead"><h3>Alcohol purchasing · dynamic cost</h3><span>{period} · separate from Bar Fixed</span></div>
  <div className={styles.metrics}>
-  <div><span>Alcohol purchased this month · recorded only</span><b>{money(purchases.amount)}</b><small>Recorded purchase costs · MXN · purchase-date basis</small>{purchaseAction}</div>
+  <div><span>Alcohol purchased this month · recorded only</span><b>{money(purchases.amount)}</b><small>Recorded purchase costs · MXN · purchase-date basis</small>
+  {purchases.expenseCoverage&&<div role="status">{purchases.expenseCoverage.state==='AVAILABLE'?<>
+   <span>Saved paid Beer/Liquor expenses</span><b>{money(purchases.expenseCoverage.amount)}</b><small>{purchases.expenseCoverage.count} unlinked record(s) · MXN · expense-date basis.
+   {' '}As classified; may include mixed or misclassified items. Purchase dates and alcohol-only contents unconfirmed. Not added to purchase-date totals; no re-entry needed.
+   {!!purchases.expenseCoverage.linkedCount&&` ${purchases.expenseCoverage.linkedCount} linked expense(s) already represented by purchase records; not added again.`}
+   {!!purchases.expenseCoverage.unresolvedLinks&&` ${purchases.expenseCoverage.unresolvedLinks} unresolved purchase link(s); excluded.`}
+   {!!purchases.expenseCoverage.pendingCount&&` ${purchases.expenseCoverage.pendingCount} unpaid/unknown expense(s); excluded.`}
+   {!!purchases.expenseCoverage.otherCurrencies&&` ${purchases.expenseCoverage.otherCurrencies} other-currency expense(s); no conversion.`}</small>
+  </>:<small>{purchases.expenseCoverage.state==='RESTRICTED'?'Expense-source coverage restricted; this is only the separate purchase ledger.':'Expense-source coverage unavailable; this is only the separate purchase ledger.'}</small>}</div>}{purchaseAction}</div>
   <div><span>Bar sales this month{lastConfirmed?' · last confirmed':sales.status==='PARTIAL'?' · partial subtotal':''}</span><b>{money(sales.amount)}</b><small>Finished-order net revenue · CDMX calendar dates</small></div>
   <div><span>Recorded purchases / Bar sales</span><b>{ratio===null?'Unavailable':`${ratio}%`}</b><small>Recorded purchases only; denominator requires complete month-to-date sales</small></div>
   <div><span>Next PAR replenishment{replenishment.status!=='COMPLETE'?' · known estimate':''}</span><b>{money(replenishment.total??replenishment.knownSubtotal)}</b><small>{replenishment.status==='COMPLETE'?'Estimated presentation cost':compact?'Partial / last-confirmed estimate; see Inventory for exclusions':'Partial / last-confirmed estimate; exclusions below'}</small>{compact&&<a href="/operations/inventory">Open Inventory</a>}</div>
