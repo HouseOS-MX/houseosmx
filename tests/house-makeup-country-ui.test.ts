@@ -51,11 +51,13 @@ beforeEach(()=>{
 afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals();vi.useRealTimers()});
 
 describe("One operational country context",()=>{
- it("places the single complete map immediately before the real Weekly Revenue Performance card",async()=>{
+ it("places the single Owner plan directly after the complete map and before real Weekly Revenue Performance",async()=>{
   const component={state:"ON_PACE",percent:110,currentRevenue:1100,comparisonRevenue:1000,currentDates:["2026-09-30"],comparisonDates:["2025-10-01"],basis:"Canonical completed dates",reason:"Completed-day comparison"};
   mocks.financialData={bed:{available:false,periods:[]},bar:{available:false,periods:[]},weeklyRevenuePerformance:{state:"ON_PACE",reason:"Canonical weekly comparison",week:{monday:"2026-09-28",sunday:"2026-10-04",completedDays:3,completedThrough:"2026-09-30"},bed:component,bar:component,provisional:{bedRevenue:321,bedState:"LIVE",barRevenue:123,barState:"LIVE"}}};
   await mount(OverviewPage);
-  const sections=view!.root.findAllByType("section"),map=countryCard(),weekly=sections[sections.indexOf(map)+1];
+  const sections=view!.root.findAllByType("section"),map=countryCard(),weekly=sections.find(section=>section.props["data-weekly-revenue-performance"]!==undefined)!;
+  const plans=sections.filter(section=>section.props["aria-label"]==="Business plan and progress");
+  expect(plans).toHaveLength(1);expect(sections[sections.indexOf(map)+1]).toBe(plans[0]);expect(sections.indexOf(plans[0])).toBeLessThan(sections.indexOf(weekly));
   expect(view!.root.findAllByProps({"data-world-guest-map":true})).toHaveLength(1);
   expect(text(map)).toContain("The world under our roof.");
   expect(view!.root.findAllByType("h3").filter(heading=>text(heading)==="House makeup · countries represented")).toHaveLength(1);
@@ -66,12 +68,14 @@ describe("One operational country context",()=>{
   ['Operational oversight','House coverage','Cleaning coverage'].forEach(title=>expect(text(sections[sections.indexOf(map)-1])).toContain(title));expect(sections[sections.indexOf(map)-1].findAllByProps({'data-coverage-group':'cleaning'})).toHaveLength(1);
   expect(text(sections[sections.indexOf(weekly)+1])).toContain("Bed Revenue Pulse");
  });
- it("retains the single map ahead of financial panels while weekly data is unavailable",async()=>{
+ it("retains the single Owner plan between map and financial panels while weekly data is unavailable",async()=>{
   await mount(OverviewPage);
-  const sections=view!.root.findAllByType("section"),map=countryCard();
+  const sections=view!.root.findAllByType("section"),map=countryCard(),weekly=view!.root.findByProps({"data-overview-slot":"weekly"}).findByType("section");
+  const plans=sections.filter(section=>section.props["aria-label"]==="Business plan and progress");
+  expect(plans).toHaveLength(1);expect(sections[sections.indexOf(map)+1]).toBe(plans[0]);expect(sections.indexOf(plans[0])).toBeLessThan(sections.indexOf(weekly));
   expect(view!.root.findAllByProps({"data-world-guest-map":true})).toHaveLength(1);
-  expect(text(sections[sections.indexOf(map)+1])).toContain("Weekly Revenue Performance");
-  expect(text(sections[sections.indexOf(map)+2])).toContain("Bed Revenue Pulse");
+  expect(text(weekly)).toContain("Weekly Revenue Performance");
+  expect(text(sections[sections.indexOf(weekly)+1])).toContain("Bed Revenue Pulse");
  });
  it("opens country gaps from the Overview count and adopts the confirmed modal country population",async()=>{
   const events=new EventTarget();Object.assign(events,{setInterval:vi.fn(()=>1),clearInterval:vi.fn(),setTimeout:vi.fn(()=>1),clearTimeout:vi.fn()});vi.stubGlobal("window",events);
