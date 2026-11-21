@@ -17,6 +17,8 @@ import {getCapacityControlView} from './capacity-control';
 import {refreshScheduledGuestControls} from './scheduled-guest-controls';
 import {refreshSharedFinancialSources} from './revenue-saved-inputs';
 import {cloudbedsEnrichmentAllowed,withOptionalCloudbedsReads,withCommittedRevenueGuestHistory} from './cloudbeds-request';
+// Initialize the pure report projection before a producer's timed budget starts.
+import './dob-reported-population';
 
 export const LIVE_PROPERTY=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 type Phase=RefreshPhase;
@@ -38,7 +40,7 @@ async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:
  if(guests.data.date!==today.data.date){phases.push({name:'source-date-alignment',ok:false});return phases;}
  const extras=await Promise.allSettled([
   getCanonicalCloudbedsNationalities().then(value=>value.sync.freshness==='LIVE'),getCloudbedsTravelPartySummary().then(()=>true),getCloudbedsCapacitySnapshot({force:true}).then(async value=>{await getCapacityControlView();return value.freshness==='LIVE'}),
-  getCloudbedsDobSnapshot({date:guests.data.date,horizonEnd:guests.data.birthdayHorizonEnd,fallbackGuests:guests.data.guests,expectedGuests:today.data.counts.inHouseGuests,membership:today.data},false,{requireRefreshOutcome:true,deferHorizon:horizon}).then(async dob=>{await getBirthdayPartyContexts(dob.birthdays.upcomingBirthdays);return dob;}),
+  getCloudbedsDobSnapshot({date:guests.data.date,horizonEnd:guests.data.birthdayHorizonEnd,fallbackGuests:guests.data.guests,expectedGuests:today.data.counts.inHouseGuests,membership:today.data,reportProfile:{date:guests.data.date,asOf:guests.sync.syncedAt}},false,{requireRefreshOutcome:true,deferHorizon:horizon}).then(async dob=>{await getBirthdayPartyContexts(dob.birthdays.upcomingBirthdays);return dob;}),
  ]);
  for(let i=0;i<3;i++){const extra=extras[i];phases.push({name:['nationalities','travel-party','capacity'][i],ok:extra.status==='fulfilled'&&extra.value===true});}
  const dob=extras[3],dobReady=dob.status==='fulfilled'&&dob.value.refreshSucceeded===true&&dob.value.status!=='FAILED'&&dob.value.date===guests.data.date&&dob.value.horizonEnd===guests.data.birthdayHorizonEnd&&sourceAge(dob.value.lastAttemptAt)<DOB_REFRESH_MS;

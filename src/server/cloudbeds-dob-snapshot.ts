@@ -10,6 +10,7 @@ import {getCloudbedsInHouseGuestRoster} from "@/server/cloudbeds-inhouse-guest-r
 import {captureSupportingRefresh,retainSupportingFailures,supportingRefreshFailed,sanitizeSupportingFailures,supportingFailureFromError,unknownSupportingFailure,type SupportingFailureSummary,type SupportingFailureOrigin} from './supporting-refresh-outcome';
 import type {CloudbedsTodaySnapshot} from './cloudbeds';
 import {birthdayCalendarDate} from '@/domain/birthday-activation';
+import type {DobReportedPopulation} from './dob-reported-population';
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 export const DOB_REFRESH_MS=10*60*1000;
@@ -30,12 +31,13 @@ export type CloudbedsDobSnapshot={
  refreshSucceeded?:boolean;
  refreshFailureDiagnostics?:SupportingFailureSummary;
  message:string;
+ reportedPopulation?:DobReportedPopulation;
  roster:DobSlice;
  birthdays:BirthdaySlice;
  todayCheck?:TodayBirthdayCheck;
 };
 
-type RefreshInput={date:string;horizonEnd:string;fallbackGuests:GuestSignal[];expectedGuests:number;membership?:CloudbedsTodaySnapshot};
+type RefreshInput={date:string;horizonEnd:string;fallbackGuests:GuestSignal[];expectedGuests:number;membership?:CloudbedsTodaySnapshot;reportProfile?:{date:string;asOf:string}};
 export type DobHorizonPhase={run?:()=>Promise<CloudbedsDobSnapshot|null>};
 type RosterOutcome=PromiseSettledResult<Awaited<ReturnType<typeof getCloudbedsInHouseGuestRoster>>&{refreshSucceeded:boolean}>;
 type HorizonOutcome=PromiseSettledResult<Awaited<ReturnType<typeof getCloudbedsBirthdayHorizon>>&{refreshSucceeded:boolean}>;
@@ -290,12 +292,18 @@ export async function getCloudbedsDobSnapshot(input:RefreshInput,force=false,opt
    if(!current)throw error;
     candidate={...current,...(current.todayCheck?{todayCheck:{...current.todayCheck,status:"FAILED",lastAttemptAt:attemptAt}}:{}),date:input.date,horizonEnd:input.horizonEnd,birthdays:{...current.birthdays,upcomingBirthdays:upcoming(current.birthdays.guests,input.date,input.horizonEnd)},lastAttemptAt:attemptAt,status:"FAILED",message:"Latest Cloudbeds DOB refresh failed; last confirmed values retained.",...(options.requireRefreshOutcome?{refreshSucceeded:false,refreshFailureDiagnostics:supportingFailureFromError(error)??unknownSupportingFailure('FRESH')}:{})};
   }
+  // Lazy pure projection avoids a reader/writer module-initialization cycle.
+  // Reuse the producer's loaded inputs and existing CAS; no additional reads,
+  // provider work, document, or source confirmation is created here.
+  const report=input.reportProfile||current?.reportedPopulation?await import('./dob-reported-population'):null;
+  if(report)candidate={...candidate,reportedPopulation:report.latestDobReportedPopulation([report.captureDobReportedPopulation({propertyId:PROPERTY_ID,today:input.membership,snapshot:candidate,profiles:input.fallbackGuests,profile:input.reportProfile}),current?.reportedPopulation],candidate.date,PROPERTY_ID)};
   let expectedRevision=initial?.revision||0;
   for(let attempt=0;attempt<4;attempt++){
    const latestDocument=await getSharedDocument(scope),latest=stored(latestDocument?.state);
    // Reject a response that began before a newer accepted attempt.
    if(latest&&latest.lastAttemptAt>attemptAt)return latest;
    if(latest&&latestDocument?.revision!==expectedRevision)candidate=mergeAfterConflict(latest,candidate);
+   if(report)candidate={...candidate,reportedPopulation:report.latestDobReportedPopulation([candidate.reportedPopulation,latest?.reportedPopulation],candidate.date,PROPERTY_ID)};
    await preserveCloudbedsDobInactiveHistory(candidate.roster.inactiveEvidence);
    const saved=await saveSharedDocument(scope,candidate,latestDocument?.revision||0,"SYSTEM · Cloudbeds DOB continuity");
    if(saved.ok){
@@ -307,7 +315,7 @@ export async function getCloudbedsDobSnapshot(input:RefreshInput,force=false,opt
       if(used||!eligible())return null;used=true;
       const execution=await captureSupportingRefresh(()=>finish(checkpoint));
       if(!eligible())return null;
-      const next={...execution.value,refreshSucceeded:checkpoint.refreshSucceeded!==false&&execution.succeeded,...(execution.failures.length||execution.truncated?{refreshFailureDiagnostics:sanitizeSupportingFailures(execution)}:{})};
+      const next={...execution.value,...(checkpoint.reportedPopulation?{reportedPopulation:checkpoint.reportedPopulation}:{}),refreshSucceeded:checkpoint.refreshSucceeded!==false&&execution.succeeded,...(execution.failures.length||execution.truncated?{refreshFailureDiagnostics:sanitizeSupportingFailures(execution)}:{})};
       // Same original revision is mandatory. Never retry a late horizon into
       // newer current membership, a withdrawal, checkout or calendar date.
       const committed=await saveSharedDocument(scope,next,revision,'SYSTEM · Cloudbeds DOB horizon');
