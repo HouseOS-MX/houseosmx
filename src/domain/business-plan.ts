@@ -5,7 +5,7 @@ export type PlanTask={id:string;task:string;start:string;due:string;owner:string
 export type PlanSource={itemId:string;version:string;url:string;modifiedAt:string;eTag?:string};
 export type PlanPeriod={number:number;start:string;end:string;title:string;acceptance:string;taskIds:string[]};
 export type PlanReviewGuidance={evidence:string;nextStep:string};
-export type PlanPeriodReview={outcome:string;managementAction:string;comparison:{label:string;title:string;note:string}[];impact:{label:string;text:string}[]};
+export type PlanPeriodReview={outcome:string;managementAction:string;comparison:{label:string;title:string;note:string}[];impact:{label:string;text:string;target?:string;remainingEvidence?:string}[]};
 export type BusinessPlanSnapshot={schemaVersion:1;snapshotId:string;propertyId:string;importedAt:string;sources:Record<string,PlanSource>;tasks:PlanTask[];periods:PlanPeriod[];reconciliation:string;targetDecision:string;governance:string;review?:{periods:Record<string,PlanPeriodReview>;tasks:Record<string,PlanReviewGuidance>}};
 
 /** Confidential plan access is narrower than general Overview access. No new grants. */

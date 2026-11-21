@@ -233,7 +233,8 @@
       "fix/a-forecast-queue-deadline-20261119": false,
       "ui/b-pnl-header-layout-20261119": false,
       "fix/c-lucha-occurrence-navigation-20261119": false,
-      "ui/apapacho-plan-density-20261120": false
+      "ui/apapacho-plan-density-20261120": false,
+      "feat/c-business-plan-capital-icons-20261120": false
     }
   },
   "crons": [

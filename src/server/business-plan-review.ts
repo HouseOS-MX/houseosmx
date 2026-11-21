@@ -22,9 +22,9 @@ export function withBusinessPlanReview(snapshot:BusinessPlanSnapshot):BusinessPl
    {label:'Measured change',title:'UNCONFIRMED',note:'Compare like-for-like records before claiming improvement'},
   ],
   impact:[
-   {label:'Operations',text:'Proof that managers resolve routine issues within authority and escalate with a recommendation would demonstrate stronger follow-through.'},
-   {label:'Scalability',text:'Fewer avoidable interventions than October would release owner attention. A repeatable decision and closure process could build management capacity beyond this week; that durable gain is not yet verified.'},
-   {label:'Money',text:'This week’s proof concerns intervention and resolution records, not revenue. No financial uplift or savings can be attributed from this import.'},
+   {label:'Operations',text:'Proof that managers resolve routine issues within authority and escalate with a recommendation would demonstrate stronger follow-through.',target:'Routine issues resolved within authority',remainingEvidence:'Verified resolutions and escalation recommendations'},
+   {label:'Scalability',text:'Fewer avoidable interventions than October would release owner attention. A repeatable decision and closure process could build management capacity beyond this week; that durable gain is not yet verified.',target:'Fewer avoidable interventions than October',remainingEvidence:'Comparable records and a repeatable closure process'},
+   {label:'Money',text:'This week’s proof concerns intervention and resolution records, not revenue. No financial uplift or savings can be attributed from this import.',target:'Financial effect not quantified for this proof',remainingEvidence:'Revenue or savings attribution not established'},
   ],
  }}}};
 }
