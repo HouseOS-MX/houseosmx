@@ -280,6 +280,27 @@ export async function getSharedDocument(scope:string):Promise<SharedDocument|nul
  const {ensureCurrentOperatingDay}=await import("@/server/operating-day-store");
  return(await ensureCurrentOperatingDay(undefined,document)).document;
 }
+/** Event checklist only: the server has just authorized and constructed this
+ * action from the complete canonical Tools read. The existing database CAS is
+ * the write barrier; rereading the same document cannot strengthen it. On a
+ * conflict the route rereads and rechecks the original action before retrying.
+ * No partial state, client-selected scope, completed-read cache or write replay. */
+export async function saveEventExecutionAction(before:SharedDocument,planId:string,actionId:string,action:import('@/domain/tools').EventDepartmentWork,updatedBy:string){
+ if(before.scope!=='tools'||!Number.isSafeInteger(before.revision)||before.revision<1)throw Error('Canonical Tools revision required.');
+ const actor=await currentHumanAttribution();if(!actor||actor.actorName!==updatedBy)throw Error('Authenticated checklist attribution required.');
+ const state=before.state as ToolsState,plans=state.eventPlans.filter(plan=>plan.id===planId);
+ if(plans.length!==1||plans[0].departmentWork?.filter(row=>row.id===actionId).length!==1||action.id!==actionId)throw Error('A unique canonical checklist action is required.');
+ const previous=plans[0].departmentWork!.find(row=>row.id===actionId)!;
+ const immutable=(row:import('@/domain/tools').EventDepartmentWork)=>Object.fromEntries(Object.entries(row).filter(([key])=>!['status','observation','blockedReason','observedAt','observedBy'].includes(key)));
+ if(!isDeepStrictEqual(immutable(previous),immutable(action)))throw Error('Only checklist execution fields may change.');
+ const next={...state,eventPlans:state.eventPlans.map(plan=>plan.id===planId?{...plan,departmentWork:plan.departmentWork!.map(row=>row.id===actionId?action:row)}:plan)};
+ const attributed=attributeHumanWrite('tools',state,next,actor,true);
+ if(!remoteConfig())return sqlite.saveSharedDocument('tools',attributed,before.revision,updatedBy);
+ const result=await remoteRequest<{ok:boolean;current?:SharedDocument|null;document?:SharedDocument}>('rpc/houseos_save_shared_document',{method:'POST',body:JSON.stringify({p_scope:'tools',p_state:attributed,p_expected_revision:before.revision,p_updated_by:updatedBy})});
+ if(!result.ok)return{ok:false as const,current:result.current??null};
+ if(!result.document||result.document.scope!=='tools'||result.document.revision!==before.revision+1)throw Error('Canonical checklist save receipt is unconfirmed.');
+ return{ok:true as const,document:result.document};
+}
 export async function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string,preserveCanonicalRecords?:(before:unknown,submitted:unknown,attributed:unknown)=>unknown){
  let housekeepingBefore:unknown;
  if(humanWriteScope(scope)){
