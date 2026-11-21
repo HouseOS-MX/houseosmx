@@ -280,6 +280,16 @@ export async function getSharedDocument(scope:string):Promise<SharedDocument|nul
  const {ensureCurrentOperatingDay}=await import("@/server/operating-day-store");
  return(await ensureCurrentOperatingDay(undefined,document)).document;
 }
+/** Server-only Event adapter. Read-only function; never a partial Tools save. */
+export async function readManagedEventExecution(eventId:string,userId:string):Promise<unknown>{
+ if(!remoteConfig())throw Error('Managed Event execution is required.');
+ return remoteRequest(`rpc/houseos_get_event_execution?p_event_id=${encodeURIComponent(eventId)}&p_user_id=${encodeURIComponent(userId)}`);
+}
+/** One bounded atomic action command. Ambiguous writes are never replayed. */
+export async function commitManagedEventAction(input:{eventId:string;userId:string;expected:unknown;expectedAction:unknown;patch:unknown;actor:unknown;attributedAction:unknown}):Promise<unknown>{
+ if(!remoteConfig())throw Error('Managed Event execution is required.');
+ return remoteRequest('rpc/houseos_commit_event_action',{method:'POST',body:JSON.stringify({p_event_id:input.eventId,p_user_id:input.userId,p_expected:input.expected,p_expected_action:input.expectedAction,p_patch:input.patch,p_actor:input.actor,p_attributed_action:input.attributedAction})});
+}
 /** Event checklist only: the server has just authorized and constructed this
  * action from the complete canonical Tools read. The existing database CAS is
  * the write barrier; rereading the same document cannot strengthen it. On a

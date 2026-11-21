@@ -1,7 +1,8 @@
 import {authorizeDataAccess} from '@/server/data-access';
 import {isAssignedEventLead} from '@/domain/event-debrief-access';
 import {hasPermission} from '@/config/access/permissions';
-import {getSharedDocument,saveEventExecutionAction} from '@/server/house-store';
+import {getSharedDocument,saveEventExecutionAction,storageMode} from '@/server/house-store';
+import {readEventExecutionAtomic,saveEventExecutionAtomic} from '@/server/event-execution-atomic';
 import {currentHumanAttribution,withHumanAttribution} from '@/server/human-attribution-context';
 import {providerUnavailableResponse} from '@/server/provider-errors';
 import type {EventDepartmentWork,ToolsState} from '@/domain/tools';
@@ -11,7 +12,8 @@ const error=(status:number,message:string)=>Response.json({ok:false,error:messag
 /** Confirm persisted execution without reconciling unrelated Requirements/providers. */
 export async function GET(_:Request,{params}:{params:Promise<{id:string}>}){try{
  const access=await authorizeDataAccess(['EVENT_EDIT','EVENT_CHECKLIST_EXECUTE']);if('response' in access)return access.response;
- const {id}=await params,document=await getSharedDocument('tools'),state=document?.state as ToolsState|undefined;
+ const {id}=await params;if(storageMode()==='supabase')return await readEventExecutionAtomic(id,access);
+ const document=await getSharedDocument('tools'),state=document?.state as ToolsState|undefined;
  const events=state?.calendarEvents.filter(event=>event.id===id)||[],plans=state?.eventPlans.filter(plan=>plan.eventId===id)||[];
  if(!document||events.length!==1||plans.length!==1||state!.eventPlans.filter(plan=>plan.id===plans[0].id).length!==1)return error(404,'A unique canonical event and plan are required.');
  const event=events[0],plan=plans[0];
@@ -28,6 +30,7 @@ async function patch(request:Request,{params}:{params:Promise<{id:string}>}){try
  if(!body||!body.expectedAction||typeof body.actionId!=='string'||!body.patch||typeof body.patch!=='object'||Array.isArray(body.patch)||Object.keys(body).some(key=>!['actionId','expectedAction','patch'].includes(key)))return error(400,'An existing action and its original canonical state are required.');
  const patch=body.patch as Partial<EventDepartmentWork>;
  if(Object.keys(patch).some(key=>!['status','observation','blockedReason'].includes(key))||patch.status!==undefined&&!['OPEN','DONE','BLOCKED'].includes(patch.status)||['observation','blockedReason'].some(key=>patch[key as keyof typeof patch]!==undefined&&typeof patch[key as keyof typeof patch]!=='string'))return error(400,'Only execution status, observation and blocked reason may be updated.');
+ if(storageMode()==='supabase')return await saveEventExecutionAtomic(id,{actionId:body.actionId,expectedAction:body.expectedAction,patch},access);
  for(let attempt=0;attempt<3;attempt++){
   // Resolve existing attribution concurrently so its canonical People lookup
   // shares the in-flight Tools read instead of fetching Tools again later.
