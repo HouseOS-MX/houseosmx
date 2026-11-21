@@ -1,7 +1,7 @@
 import {authorizeDataAccess} from '@/server/data-access';
 import {isAssignedEventLead} from '@/domain/event-debrief-access';
 import {hasPermission} from '@/config/access/permissions';
-import {getSharedDocument,saveSharedDocument} from '@/server/house-store';
+import {getSharedDocument,saveEventExecutionAction} from '@/server/house-store';
 import {currentHumanAttribution,withHumanAttribution} from '@/server/human-attribution-context';
 import {providerUnavailableResponse} from '@/server/provider-errors';
 import type {EventDepartmentWork,ToolsState} from '@/domain/tools';
@@ -45,8 +45,7 @@ async function patch(request:Request,{params}:{params:Promise<{id:string}>}){try
   const nextAction={...action,...patch,observation:patch.observation?.trim()??action.observation,blockedReason:patch.blockedReason?.trim()??action.blockedReason};
   if(nextAction.status==='BLOCKED'&&!nextAction.blockedReason?.trim())return error(400,'Blocked actions require a reason.');
   if(nextAction.observation!==action.observation){nextAction.observedAt=new Date().toISOString();nextAction.observedBy=access.user.displayName;}
-  const nextPlan={...plan,departmentWork:plan.departmentWork!.map(row=>row.id===action.id?nextAction:row)};
-  const result=await saveSharedDocument('tools',{...state,eventPlans:state!.eventPlans.map(row=>row.id===plan.id?nextPlan:row)},document.revision,access.user.displayName);
+  const result=await saveEventExecutionAction(document,plan.id,action.id,nextAction,access.user.displayName);
   if(!result.ok)continue;
   const persisted=(result.document.state as ToolsState).eventPlans.find(row=>row.id===plan.id);
   if(!persisted)throw new Error('Canonical storage returned no saved execution plan.');

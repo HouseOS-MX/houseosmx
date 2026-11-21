@@ -5,6 +5,13 @@ type Row=Record<string,unknown>;
 const object=(value:unknown):Row|undefined=>value&&typeof value==='object'&&!Array.isArray(value)?value as Row:undefined;
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const identityKey=(value:unknown)=>{const row=object(value);return row?String(row.id??row.operationId??row.requirementId??row.submissionId??(row.republishedAt?`${row.revision}:${row.republishedAt}`:Array.isArray(row.thresholds)?`bar-version:${row.version}`:row.recordedBy&&row.recordedAt?`follow-up:${row.recordedAt}`:'')):'';};
+// Opt-in for the bounded Event checklist writer. Keep the first matching row,
+// exactly like Array.find, including duplicate/legacy identities.
+function previousByIdentity(previous:unknown[],indexed:boolean){
+ if(!indexed)return(key:string)=>previous.find(row=>identityKey(row)===key);
+ const rows=new Map<string,unknown>();for(const row of previous){const key=identityKey(row);if(key&&!rows.has(key))rows.set(key,row);}
+ return(key:string)=>rows.get(key);
+}
 function canonicalRecords(value:unknown){
  const records=new Map<string,Row>(),ambiguous=new Set<string>();
  // Only Bar versions move between canonical containers (draft/published/history).
@@ -24,10 +31,10 @@ export function humanWriteScope(scope:string){
 /** Only metadata is protected. Legacy strings and subject IDs remain governed by
  * their original domain authorization. Client snapshots cannot forge provenance,
  * erase it through a normalizer, or turn an old name into an immutable actor. */
-export function preserveHumanAttribution(before:unknown,submitted:unknown):unknown{
+export function preserveHumanAttribution(before:unknown,submitted:unknown,indexed=false):unknown{
  const canonical=canonicalRecords(before);
  function visit(previousValue:unknown,nextValue:unknown):unknown{
-  if(Array.isArray(nextValue)){const previous=Array.isArray(previousValue)?previousValue:[];return nextValue.map((value,index)=>{const key=identityKey(value);return visit(key?previous.find(row=>identityKey(row)===key)||canonical.get(key):previous[index],value);});}
+  if(Array.isArray(nextValue)){const previous=Array.isArray(previousValue)?previousValue:[],find=previousByIdentity(previous,indexed);return nextValue.map((value,index)=>{const key=identityKey(value);return visit(key?find(key)||canonical.get(key):previous[index],value);});}
   const next=object(nextValue);if(!next)return nextValue;
   const candidate=object(previousValue),key=identityKey(next);
   const prior=candidate&&(!key||!identityKey(candidate)||key===identityKey(candidate))?candidate:canonical.get(key),out:Row={};
@@ -85,14 +92,14 @@ function originalActorField(scope:string,path:string[],key:string){
   ||key==='recordedBy'&&scope==='house'&&path.includes('followUpHistory');
 }
 
-export function attributeHumanWrite(scope:string,before:unknown,submitted:unknown,actor:HumanActorAttribution):unknown{
+export function attributeHumanWrite(scope:string,before:unknown,submitted:unknown,actor:HumanActorAttribution,indexed=false):unknown{
  if(!humanWriteScope(scope))return submitted;
- const protectedState=preserveHumanAttribution(before,submitted);
+ const protectedState=preserveHumanAttribution(before,submitted,indexed);
  const canonical=canonicalRecords(before);
  function visit(priorValue:unknown,value:unknown,path:string[]):unknown{
   if(Array.isArray(value)){
-   const previous=Array.isArray(priorValue)?priorValue:[];
-   return value.map((row,index)=>{const key=identityKey(row);return visit(key?previous.find(item=>identityKey(item)===key):previous[index],row,[...path,key||String(index)]);});
+   const previous=Array.isArray(priorValue)?priorValue:[],find=previousByIdentity(previous,indexed);
+   return value.map((row,index)=>{const key=identityKey(row);return visit(key?find(key):previous[index],row,[...path,key||String(index)]);});
   }
   const row=object(value);if(!row)return value;
   const candidate=object(priorValue),key=identityKey(row);

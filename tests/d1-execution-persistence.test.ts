@@ -8,7 +8,7 @@ import type {EventDepartmentWork,EventPlan,ToolsState} from '@/domain/tools';
 import type {StoredUser} from '@/server/house-store';
 const session=vi.hoisted(()=>({token:'',interleave:null as null|((store:typeof import('@/server/house-store'))=>Promise<void>)}));
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:session.token})})}));
-vi.mock('@/server/house-store',async()=>{const actual=await vi.importActual<typeof import('@/server/house-store')>('@/server/house-store');return {...actual,saveSharedDocument:async(...args:Parameters<typeof actual.saveSharedDocument>)=>{if(args[0]==='tools'&&session.interleave){const run=session.interleave;session.interleave=null;await run(actual);return {ok:false as const,current:await actual.getSharedDocument('tools')}}return actual.saveSharedDocument(...args)}}});
+vi.mock('@/server/house-store',async()=>{const actual=await vi.importActual<typeof import('@/server/house-store')>('@/server/house-store');return {...actual,saveEventExecutionAction:async(...args:Parameters<typeof actual.saveEventExecutionAction>)=>{if(session.interleave){const run=session.interleave;session.interleave=null;await run(actual);}return actual.saveEventExecutionAction(...args)}}});
 vi.mock('next/server',()=>({after:()=>{}}));
 vi.mock('@/server/requirement-engine',()=>({getRequirementQueue:async()=>[]}));
 vi.mock('@/server/binding-store',()=>({listOperationalEvents:async()=>[],appendOperationalEvent:async()=>{}}));
