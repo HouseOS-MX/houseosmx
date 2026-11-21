@@ -14,7 +14,7 @@ export function withBusinessPlanReview(snapshot:BusinessPlanSnapshot):BusinessPl
  const period=snapshot.periods.find(row=>row.start==='2026-11-15'&&row.end==='2026-11-21'&&row.title==='Run management independence test 1'&&row.taskIds.length===4&&row.taskIds.every(id=>Boolean(tasks[id])));
  if(snapshot.propertyId!==BUSINESS_PLAN_PROPERTY||!period)return snapshot;
  return {...snapshot,review:{tasks,periods:{[period.number]:{
-  outcome:'Managers handle routine issues without Mario',
+  outcome:'Managers handle routine issues independently',
   managementAction:'Confirm recorded accountability; compare this week’s avoidable interventions with October.',
   comparison:[
    {label:'Baseline',title:'October avoidable interventions',note:'Comparable count not verified in this import'},
