@@ -3,6 +3,7 @@
   "git": {
     "deploymentEnabled": {
       "fix/c-bar-yesterday-unique-guests-20261120": false,
+      "ui/apapacho-plan-home-20261120": false,
       "fix/d-alcohol-expense-purchase-source-20261119": false,
       "fix/b-activity-owner-coverage-20261120": false,
       "fix/d-income-statement-matched-lines-20261119": false,
@@ -231,7 +232,8 @@
       "diag/a-forecast-error-classification-20261119": false,
       "fix/a-forecast-queue-deadline-20261119": false,
       "ui/b-pnl-header-layout-20261119": false,
-      "fix/c-lucha-occurrence-navigation-20261119": false
+      "fix/c-lucha-occurrence-navigation-20261119": false,
+      "ui/apapacho-plan-density-20261120": false
     }
   },
   "crons": [
