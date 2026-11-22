@@ -10,15 +10,15 @@ const evidenceTime=(value:string)=>new Intl.DateTimeFormat('en-GB',{day:'numeric
 
 function OutcomeEvidence({review}:{review:PlanOutcomeReview}){
  const [expanded,setExpanded]=useState<string|null>(null);
- return <ul className={styles.outcomes} aria-label="Five Q4 outcomes">{review.items.map(item=><li className={styles.outcomeRow} key={item.id}>
+ return <><div className={styles.columnHead} aria-hidden="true"><span>Outcome</span><span>Recorded result</span><span>Next action</span></div><ul className={styles.outcomes} aria-label="Five Q4 outcomes">{review.items.map(item=><li className={styles.outcomeRow} key={item.id}>
   <h3>{item.label}</h3>
-  <div className={styles.result}><span className={styles.rowLabel}>{item.period} · </span><p>{item.result}</p></div>
+  <div className={styles.result}><p>{item.result}</p><span className={styles.rowLabel}> · {item.period}</span></div>
   <p className={styles.next}><b>Next · {item.responsibility}:</b> {item.nextAction}</p>
   <button className={styles.proofToggle} type="button" aria-label={`${item.label} evidence`} aria-expanded={expanded===item.id} aria-controls={`business-plan-outcome-${item.id}`} onClick={()=>setExpanded(value=>value===item.id?null:item.id)}><span aria-hidden="true">{expanded===item.id?'−':'+'}</span></button>
   <div className={styles.outcomeProof} id={`business-plan-outcome-${item.id}`} hidden={expanded!==item.id}>
    <ul>{item.proof.map((proof,index)=><li key={index}><p>{proof.text}</p><a href={proof.url}>{proof.source} ↗</a><span className={styles.proofTime}> · Source as of <time dateTime={proof.asOf}>{evidenceTime(proof.asOf)} CDMX</time></span></li>)}</ul>
   </div>
- </li>)}</ul>;
+ </li>)}</ul></>;
 }
 
 export function BusinessPlanSummary({snapshot,operatingDate}:{snapshot:BusinessPlanSnapshot;operatingDate:string|null}){
