@@ -48,7 +48,7 @@ it('reopens with identical dated results and original clocks, never deriving gai
 });
 it('advances the weekly roadmap while keeping all five Q4 results and their historical periods unchanged',async()=>{
  const snapshot=source(),before=JSON.stringify(snapshot),first=businessPlanReview(snapshot,'2026-11-21');await mount(snapshot,'2026-11-22');const next=businessPlanReview(snapshot,'2026-11-22');
- expect(next.outcomes).toBe(first.outcomes);expect(next.period?.start).toBe('2026-11-22');expect(next.commitments.map(t=>t.id)).toEqual(['Q4-099','Q4-100','Q4-101']);expect(next.outcome).toBe('Reduce repeat failures with operating controls');expect(next.managementAction).toContain('Deanna and the functional owners');
+ expect(next.outcomes).toBe(first.outcomes);expect(next.period?.start).toBe('2026-11-22');expect(next.commitments.map(t=>t.id)).toEqual(['Q4-099','Q4-100','Q4-101']);expect(next.outcome).toBe('Reduce repeat failures with operating controls');expect(next.managementAction).toContain('Management and functional owners');expect(next.managementAction).not.toContain('Deanna');
  const html=text();expect(html).not.toContain('Managers handle routine issues independently');expect(html).toContain('1–20 Nov 2026 vs 2025');expect(panel().findAllByType('h3')).toHaveLength(5);expect(JSON.stringify(snapshot)).toBe(before);
 });
 it.each([null,'2027-01-01'])('keeps dated Q4 proof available without inventing a current week for %s',async date=>{

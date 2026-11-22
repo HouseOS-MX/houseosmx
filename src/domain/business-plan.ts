@@ -28,7 +28,7 @@ export function businessPlanReview(snapshot:BusinessPlanSnapshot,date:string|nul
  const accountability=!tasks.length?'Accountability not established from this import':missingOwners===tasks.length?'Owners not recorded in planner':missingOwners?`${missingOwners} of ${tasks.length} owners not recorded in planner`:'Owners recorded in planner';
  return{period,tasks,guidance,accountability,outcomes:snapshot.review?.outcomes,
   outcome:guidance?.outcome??period?.title??'Current roadmap outcome unavailable',
-  managementAction:guidance?.managementAction??'Deanna and the functional owners: review this period’s source commitments against its proof gate.',
+  managementAction:guidance?.managementAction??'Management and functional owners: review this period’s source commitments against its proof gate.',
   commitments:tasks.map(task=>({...task,review:snapshot.review?.tasks[task.id]??{evidence:period?.acceptance??'Proof gate unavailable in this import.',nextStep:'Review this commitment with management against the recorded proof gate; confirm its owner, verifier and supporting evidence.'}})),
  };
 }
