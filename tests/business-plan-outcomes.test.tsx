@@ -22,13 +22,19 @@ it('replaces vague capital progress with five real outcome rows, each with a per
 });
 it('distinguishes financial periods, revenue bases, provisional profit and unresolved targets',async()=>{
  await mount();const outcome=source().review!.outcomes!.items[0],proof=outcome.proof.map(p=>p.text).join(' ');
- expect(outcome.period).toBe('1–20 Nov 2026 vs 2025');expect(outcome.result).toContain('1,076,877');expect(proof).toContain('816,542.14');expect(proof).toContain('20 daily rows');expect(proof).toContain('not collections, profit or attributable plan benefit');expect(proof).toContain('including tax and excluding tips');expect(proof).toContain('PROVISIONAL');expect(proof).toContain('+15%');expect(proof).toContain('OPEN');expect(proof).toContain('+10%');expect(outcome.proof[0].asOf).toBe('2026-11-21T13:05:00Z');
+ expect(outcome.period).toBe('1–20 Nov 2026 vs 2025');expect(outcome.result).toContain('+31.9% YoY');expect(outcome.result).toContain('MX$1.08m');expect(proof).toContain('1,076,877.29');expect(proof).toContain('816,542.14');expect(proof).toContain('20 daily rows');expect(proof).toContain('not collections, profit or attributable plan benefit');expect(proof).toContain('including tax and excluding tips');expect(proof).toContain('PROVISIONAL');expect(proof).toContain('+15%');expect(proof).toContain('OPEN');expect(proof).toContain('+10%');expect(outcome.proof[0].asOf).toBe('2026-11-21T13:05:00Z');
 });
 it('does not equate publication, manual participation or policy with adoption and completed acceptance',async()=>{
  await mount();const items=source().review!.outcomes!.items;
- expect(items[1].result).toContain('16 confirmed participants');expect(items[1].result).toContain('no saved debrief');expect(items[1].proof[0].text).toContain('VERIFIED_MANUAL');expect(items[1].proof[1].text).toContain('10/67');
- expect(items[2].result).toContain('7/7');expect(items[2].proof[0].text).toContain('not evidence that management reviewed and acted');expect(items[2].proof[1].text).toContain('DEVELOPMENT');
- expect(items[3].proof[0].text).toContain('APPROVED–CLOSED');expect(items[3].proof[1].text).toContain('No complete, comparable');expect(items[4].proof[1].text).toContain('Different grains and contradictory claims are preserved');
+ expect(items[1].result).toContain('16; Karaoke 30 recorded participants');expect(items[1].proof[0].text).toContain('no debrief saved');expect(items[1].proof[0].text).toContain('VERIFIED_MANUAL');expect(items[1].proof[1].text).toContain('10/67');
+ expect(items[2].result).toContain('use not verified');expect(items[2].proof[0].text).toContain('not evidence that management reviewed and acted');expect(items[2].proof[2].text).toContain('DEVELOPMENT');
+ expect(items[3].proof[0].text).toContain('APPROVED–CLOSED');expect(items[3].proof[2].text).toContain('No complete, comparable');expect(items[4].proof[1].text).toContain('Different grains and contradictory claims are preserved');
+});
+it('separates governing-document clocks from later saved observations and accounting results',()=>{
+ const items=source().review!.outcomes!.items;
+ expect(items[2].proof[1].asOf).toBe('2026-10-07T22:24:35Z');expect(items[2].proof[1].text).not.toContain('DEVELOPMENT');expect(items[2].proof[2].asOf).toBe('2026-11-21T23:14:00Z');expect(items[2].proof[2].text).toContain('observation time, not the mode-change time');
+ expect(items[3].proof[0].text).not.toContain('Tanya');expect(items[3].proof[1].asOf).toBe('2026-11-06T21:40:36Z');expect(items[3].proof[2].text).toContain('review time');
+ expect(items[0].proof[1].text).not.toContain('PROVISIONAL');expect(items[0].proof[2].asOf).toBe('2026-11-13T21:28:00.428Z');expect(items[0].proof[2].text).toContain('PROVISIONAL');
 });
 it('keeps outcome proof hidden until requested and opens exactly the selected evidence panel',async()=>{
  await mount();const p=panel(),buttons=p.findAllByType('button');expect(buttons).toHaveLength(5);

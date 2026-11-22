@@ -12,8 +12,8 @@ function OutcomeEvidence({review}:{review:PlanOutcomeReview}){
  const [expanded,setExpanded]=useState<string|null>(null);
  return <ul className={styles.outcomes} aria-label="Five Q4 outcomes">{review.items.map(item=><li className={styles.outcomeRow} key={item.id}>
   <h3>{item.label}</h3>
-  <div className={styles.result}><span className={styles.rowLabel}>{item.period}</span><p>{item.result}</p></div>
-  <div className={styles.next}><span className={styles.rowLabel}>Next · {item.responsibility}</span><p>{item.nextAction}</p></div>
+  <div className={styles.result}><span className={styles.rowLabel}>{item.period} · </span><p>{item.result}</p></div>
+  <p className={styles.next}><b>Next · {item.responsibility}:</b> {item.nextAction}</p>
   <button className={styles.proofToggle} type="button" aria-label={`${item.label} evidence`} aria-expanded={expanded===item.id} aria-controls={`business-plan-outcome-${item.id}`} onClick={()=>setExpanded(value=>value===item.id?null:item.id)}><span aria-hidden="true">{expanded===item.id?'−':'+'}</span></button>
   <div className={styles.outcomeProof} id={`business-plan-outcome-${item.id}`} hidden={expanded!==item.id}>
    <ul>{item.proof.map((proof,index)=><li key={index}><p>{proof.text}</p><a href={proof.url}>{proof.source} ↗</a><span className={styles.proofTime}> · Source as of <time dateTime={proof.asOf}>{evidenceTime(proof.asOf)} CDMX</time></span></li>)}</ul>
@@ -28,7 +28,7 @@ export function BusinessPlanSummary({snapshot,operatingDate}:{snapshot:BusinessP
   <h2 id="business-plan-title" className={styles.outcome}>Results &amp; next actions</h2>
   {review.outcomes?<OutcomeEvidence review={review.outcomes}/>:<p className={styles.status}>Reviewed outcome evidence is unavailable. The original source commitments remain below.</p>}
   <div className={styles.weeklyFocus}>
-   {period?<><p><b>Weekly focus · {dateLabel(period.start)}–{dateLabel(period.end)}:</b> {review.outcome}</p><p>{review.managementAction}</p></>:<p>{operatingDate?'No commitments cover this date in the dated import. This does not establish that no work is due.':'House operating date unavailable. Current commitments cannot be selected.'}</p>}
+   {period?<p><b>Weekly focus · {dateLabel(period.start)}–{dateLabel(period.end)}:</b> {review.outcome}</p>:<p>{operatingDate?'No commitments cover this date in the dated import. This does not establish that no work is due.':'House operating date unavailable. Current commitments cannot be selected.'}</p>}
   </div>
   <details className={styles.details}><summary><strong>Open weekly plan <span className={styles.arrow} aria-hidden="true">→</span></strong><span className={styles.caption}>{review.outcomes?`Evidence reviewed ${dateLabel(review.outcomes.reviewedAt)}`:`Imported ${dateLabel(snapshot.importedAt)}`} · Manual update</span></summary>
    <section className={styles.management} aria-labelledby="business-plan-review"><h3 id="business-plan-review">Next management action</h3><p>{review.managementAction}</p><p className={styles.caption}>Blank planner fields do not prove that no one is accountable in practice. Management must confirm the owner and verifier within existing authority; no assignment is changed here.</p></section>
