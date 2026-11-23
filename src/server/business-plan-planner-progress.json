@@ -1,0 +1,153 @@
+{
+  "observedAt": "2026-11-23T03:34:57.227Z",
+  "url": "https://planner.cloud.microsoft/ui/web/premiumplan/60a37af5-ceaf-45bb-935b-d4d5bc5549e8/org/184d1fb8-3da2-f111-b8cf-6045bd5bd0f5?tid=2d8acc1c-9040-47d8-ac58-5cddbf2b0501",
+  "scope": "Apapacho · Q4 Apa, Kuxan, Tonalli",
+  "coverage": {
+    "expected": 57,
+    "observed": 57,
+    "complete": true
+  },
+  "counts": {
+    "completed": 27,
+    "overdue": 2,
+    "undated": 28,
+    "otherOpen": 0
+  },
+  "completedItems": [
+    {
+      "title": "Approve definitions for occupancy, net average daily rate, revenue per available room, room revenue and bar net sales.",
+      "finish": "2026-10-19"
+    },
+    {
+      "title": "Assign owners for rooms, bar, social activation, Daily Brief actions and operating exceptions.",
+      "finish": "2026-10-19"
+    },
+    {
+      "title": "Prep + Hire for House Manager AM/PM Apa",
+      "finish": "2026-10-19"
+    },
+    {
+      "title": "Give every required user access House OS and explain their role. Do we need to give each person more permissions?",
+      "finish": "2026-10-19"
+    },
+    {
+      "title": "Identify the 3 to 5 repeat operating failures Q4 must eliminate.",
+      "finish": "2026-10-19"
+    },
+    {
+      "title": "Start structured observation of birthdays, events and guest opportunities.",
+      "finish": "2026-10-30"
+    },
+    {
+      "title": "Define what an excellent guest state looks like at key moments of the day.",
+      "finish": "2026-10-23"
+    },
+    {
+      "title": "Launch the Front Desk to Bar guest-information handoff.",
+      "finish": "2026-10-23"
+    },
+    {
+      "title": "Measure actual participation instead of assuming an event was successful.",
+      "finish": "2026-10-23"
+    },
+    {
+      "title": "Launch the Front Desk to Bar guest-information handoff.",
+      "finish": "2026-11-06"
+    },
+    {
+      "title": "Operations to fill out requested information in purpose and success measure for major recurring events.",
+      "finish": "2026-11-06"
+    },
+    {
+      "title": "Insert schedule into House OS for this week (Michael) Update employee roster for FD and bar (Valentin)",
+      "finish": "2026-11-06"
+    },
+    {
+      "title": "Review House OS use, repeat failures, guest activation, owner dependence and open commitments.",
+      "finish": "2026-11-06"
+    },
+    {
+      "title": "Set November recovery actions.",
+      "finish": "2026-11-06"
+    },
+    {
+      "title": "Test whether social activity produces bar participation, extensions, reviews or advocacy.",
+      "finish": "2026-11-13"
+    },
+    {
+      "title": "Finish maintenance schedule",
+      "finish": "2026-11-13"
+    },
+    {
+      "title": "Continue working on hostel reviews",
+      "finish": "2026-11-13"
+    },
+    {
+      "title": "Define social activity for Sundays",
+      "finish": "2026-11-13"
+    },
+    {
+      "title": "Explain actual room and bar performance against plan for the month of October",
+      "finish": "2026-11-13"
+    },
+    {
+      "title": "Close October financially and operationally. (House OS) Compare House OS reporting to Diamo",
+      "finish": "2026-11-13"
+    },
+    {
+      "title": "Choose at least one clear guest/product hypothesis.",
+      "finish": "2026-11-13"
+    },
+    {
+      "title": "Put the first controls in place for the highest-priority repeat failures.",
+      "finish": "2026-11-13"
+    },
+    {
+      "title": "Michael will outline house OS process for passport collection",
+      "finish": "2026-11-20"
+    },
+    {
+      "title": "Figure out new tip structure",
+      "finish": "2026-10-12"
+    },
+    {
+      "title": "Review occupancy, rate quality, bar pace, events, guest opportunities and actual results together.",
+      "finish": "2026-11-20"
+    },
+    {
+      "title": "Investigate unusual results before taking action.",
+      "finish": "2026-11-20"
+    },
+    {
+      "title": "Record the evidence, cause, decision and next action.",
+      "finish": "2026-11-20"
+    }
+  ],
+  "overdueItems": [
+    {
+      "title": "Use the Daily Brief every day.",
+      "finish": "2026-11-06"
+    },
+    {
+      "title": "Start tracking avoidable owner interventions.",
+      "finish": "2026-11-20"
+    }
+  ],
+  "currentTasks": [
+    {
+      "title": "Put standards or controls in place for the highest-cost repeat failures.",
+      "percentComplete": 0,
+      "finish": null
+    },
+    {
+      "title": "Cover areas such as room readiness, maintenance, communication, bar, cash, supplies or guest conduct according to actual evidence.",
+      "percentComplete": 0,
+      "finish": null
+    },
+    {
+      "title": "Verify resolution instead of accepting temporary closure.",
+      "percentComplete": 0,
+      "finish": null
+    }
+  ]
+}
