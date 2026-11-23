@@ -7,7 +7,9 @@ import imported from '@/config/properties/apapacho-q4-plan-import.json';
 import {withBusinessPlanReview} from '@/server/business-plan-review';
 import {businessPlanReview,type BusinessPlanSnapshot,type PlanScheduleAssessment} from '@/domain/business-plan';
 import {BusinessPlanSummary} from '@/components/BusinessPlanCard';
-const source=()=>withBusinessPlanReview(structuredClone(imported) as BusinessPlanSnapshot);
+// These cases continue to protect the original proof-based fallback when no
+// separately reviewed Planner reading is available.
+const source=()=>{const snapshot=withBusinessPlanReview(structuredClone(imported) as BusinessPlanSnapshot);delete snapshot.review!.plannerProgress;return snapshot;};
 const assessment=(state:PlanScheduleAssessment['state']='ON_TRACK'):PlanScheduleAssessment=>({state,periodStart:'2026-11-22',periodEnd:'2026-11-28',asOf:'2026-11-22T18:00:00Z',reason:'Synthetic reviewed execution evidence',proof:[{text:'Synthetic matching acceptance observation',source:'Isolated review',url:'/operations/overview',asOf:'2026-11-22T17:00:00Z'}]});
 function reviewed(value=assessment()){
  const snapshot=source(),period=snapshot.periods.find(p=>p.start==='2026-11-22')!;

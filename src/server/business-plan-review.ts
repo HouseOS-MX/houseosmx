@@ -1,5 +1,6 @@
 import 'server-only';
-import {BUSINESS_PLAN_PROPERTY,type BusinessPlanSnapshot,type PlanReviewGuidance,type PlanOutcomeReview} from '@/domain/business-plan';
+import {BUSINESS_PLAN_PROPERTY,type BusinessPlanSnapshot,type PlanReviewGuidance,type PlanOutcomeReview,type PlannerProgressReview} from '@/domain/business-plan';
+import plannerProgress from './business-plan-planner-progress.json';
 
 /** Dated review of existing evidence, not a live feed, a score, or a source-record update.
  * Quarter outcomes survive roadmap rollover without changing their original evidence periods. */
@@ -8,6 +9,7 @@ function reviewedOutcomes(snapshot:BusinessPlanSnapshot):PlanOutcomeReview{
  const tools={source:'Saved House OS Tools · revision 2196',url:'/tools/events',asOf:'2026-11-21T13:05:44.535368Z'};
  return {reviewedAt:'2026-11-21T23:14:00Z',items:[
   {id:'financial',label:'Financial & Commercial',period:'1–20 Nov 2026 vs 2025',
+   signal:{kind:'MEASURED',value:'+31.9%',label:'Room revenue YoY · MX$1.08m'},
    result:'Room revenue +31.9% YoY · MX$1.08m.',
    responsibility:'Finance + Deanna',nextAction:'Close October; explain variances.',proof:[
     {source:'Accommodation comparison · 20 daily source rows',url:'https://studiomarsu-my.sharepoint.com/personal/mario_studiomarsu_com/Documents/reporting/Operations%20and%20Performance/Apapacho%20%E2%80%94%20October%201%E2%80%93November%2020%20%E2%80%94%202025%20vs%202026.xlsx',asOf:'2026-11-21T13:05:00Z',text:'Exact 1–20 November calendar dates: MX$816,542.14 (2025) → MX$1,076,877.29 (2026), independently summed from 20 daily rows. Commercial dorm/private accommodation only; not collections, profit or attributable plan benefit. Original source ages and revisions remain in the workbook.'},
@@ -16,12 +18,14 @@ function reviewedOutcomes(snapshot:BusinessPlanSnapshot):PlanOutcomeReview{
     {source:'Master Strategy · FI-01/02/03',url:strategy,asOf:snapshot.sources.strategy.modifiedAt,text:'Comparable definitions/baseline approval and the +15% total-revenue decision remain OPEN. Preserve the separate +10% room-revenue framework; do not treat either as an approved profit target.'},
    ]},
   {id:'guest',label:'Guest & Product',period:'19–25 Oct 2026 sample',
+   signal:{kind:'RECORDED',value:'16 · 30',label:'Trivia · Karaoke participants'},
    result:'Trivia 16; Karaoke 30 recorded participants.',
    responsibility:'Event leads + FD/Bar',nextAction:'Finish closeouts and handoff proof.',proof:[
     {...tools,text:'19 October Trivia: UNIQUE_EVENT_PARTICIPANTS 16, VERIFIED_MANUAL, recorded 20 October 17:50:14.889 UTC; a substantive debrief is saved. 21 October Karaoke: 30, VERIFIED_MANUAL, recorded 22 October 15:41:14.651 UTC; no debrief saved. Seven sampled 19–25 October plans have no closeoutCompletedAt. Published purposes and success measures exist; this does not establish full acceptance or independent verification.'},
     {source:'Scorecard v23 · guest evidence and limitations',url:snapshot.sources.scorecards.url,asOf:snapshot.sources.scorecards.modifiedAt,text:'The older scorecard reports Trivia 10/67 and Karaoke 28/66, with incomplete closeouts and a weak Front Desk/Bar loop. Those older observations are retained, not silently replaced by later saved facts.'},
    ]},
   {id:'reliability',label:'Operational Reliability',period:'5–11 Oct 2026',
+   signal:{kind:'RECORDED',value:'7 / 7',label:'Briefs saved; use not verified'},
    result:'7/7 Briefs saved; use not verified.',
    responsibility:'Deanna + leads',nextAction:'Verify actions and repeat failures.',proof:[
     {source:'Saved published Daily Brief editions · 5–11 October',url:'/operations/overview',asOf:'2026-10-11T13:05:57.145Z',text:'All seven original editions are retained (version 1; generated about 07:05–07:06 CDMX). Publication is proven; it is not evidence that management reviewed and acted on each Brief. The time shown is the last original edition’s generated time.'},
@@ -29,6 +33,7 @@ function reviewedOutcomes(snapshot:BusinessPlanSnapshot):PlanOutcomeReview{
     {source:'Saved House OS evidence review · observation time, 21 November',url:'/operations/overview',asOf:'2026-11-21T23:14:00Z',text:'The bounded read-only review observed operating mode DEVELOPMENT, explicitly not live operating-performance accountability. This is the observation time, not the mode-change time. A complete comparable high-impact overdue/verified-closure trend was not established. Missing evidence is not zero work; app writes and automatic escalation counts do not certify adoption.'},
    ]},
   {id:'independence',label:'Management Independence',period:'6 Oct mandate · 15–21 Nov test',
+   signal:{kind:'MILESTONE',value:'Approved',label:'Mandate; intervention comparison not established'},
    result:'Mandate approved; intervention comparison not established.',
    responsibility:'Deanna + managers',nextAction:'Reconcile intervention evidence.',proof:[
     {source:'Master Strategy · OM-01 and Owner boundary',url:strategy,asOf:snapshot.sources.strategy.modifiedAt,text:'OM-01 is APPROVED–CLOSED: Deanna leads whole-house operations and delegates operating assignments. Strategy, capital and major envelopes remain with Ownership.'},
@@ -36,6 +41,7 @@ function reviewedOutcomes(snapshot:BusinessPlanSnapshot):PlanOutcomeReview{
     {source:'Saved evidence reconciliation · observation time, 21 November',url:snapshot.sources.weekly.url,asOf:'2026-11-21T23:14:00Z',text:'No complete, comparable classified October baseline and 15–21 November avoidable-intervention set was established in the bounded review. This is the review time; the linked roadmap defines the acceptance gate, not a new result. Actual recommended escalations and verified routine resolutions remain to be evidenced. Do not substitute general audit writes, policy escalation levels or missing records for actual Owner interventions.'},
    ]},
   {id:'learning',label:'Organizational Learning',period:'19–25 Oct 2026 sample',
+   signal:{kind:'RECORDED',value:'Saved',label:'Trivia notes; follow-through unverified'},
    result:'Trivia notes saved; follow-through unverified.',
    responsibility:'Event leads + Deanna',nextAction:'Verify the next occurrence.',proof:[
     {...tools,text:'Trivia’s saved debrief identifies promotion/pricing and payment follow-up. The sampled Lucha Libre, Beer Pong and Mother Funkers plans lack completed Results/debrief evidence. This demonstrates some recorded learning, not verified follow-through, accepted Standard improvement or recurrence reduction.'},
@@ -56,7 +62,7 @@ const tasks:Record<string,PlanReviewGuidance>={
 export function withBusinessPlanReview(snapshot:BusinessPlanSnapshot):BusinessPlanSnapshot{
  if(snapshot.propertyId!==BUSINESS_PLAN_PROPERTY)return snapshot;
  const period=snapshot.periods.find(row=>row.start==='2026-11-15'&&row.end==='2026-11-21'&&row.title==='Run management independence test 1'&&row.taskIds.length===4&&row.taskIds.every(id=>Boolean(tasks[id])));
- return {...snapshot,review:{tasks,outcomes:reviewedOutcomes(snapshot),periods:period?{[period.number]:{
+ return {...snapshot,review:{tasks,outcomes:reviewedOutcomes(snapshot),plannerProgress:structuredClone(plannerProgress) as PlannerProgressReview,periods:period?{[period.number]:{
   outcome:'Managers handle routine issues independently',
   managementAction:'Deanna and managers: compare this period’s classified interventions and routine resolutions with October.',
   comparison:[

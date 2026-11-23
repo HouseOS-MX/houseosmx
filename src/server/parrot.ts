@@ -3,6 +3,7 @@ import {liveSourceRefreshAllowed,retainedLiveValue} from './live-source-policy';
 import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
 import {releaseSharedRefreshLease,tryAcquireSharedRefreshLease,waitForSharedSnapshot} from "@/server/shared-refresh-lease";
 import {isClosedParrotSnapshot} from "@/server/parrot-date-coverage";
+import {hasPermission,hasPropertyAccess,type AccessProfile} from '@/config/access/permissions';
 
 const API_BASE="https://api.parrot.rest/external";
 const SECRET_NAME="houseos_parrot_api_key";
@@ -67,17 +68,30 @@ function previousDate(date:string){const [year,month,day]=date.split("-").map(Nu
 function localHour(value:string|null){if(!value)return null;const date=new Date(value);if(Number.isNaN(date.getTime()))return null;const hour=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",hour12:false}).format(date);return `${hour.padStart(2,"0")}:00`}
 function roundMoney(value:number){return Math.round((value+Number.EPSILON)*100)/100}
 
-async function request(path:string,query:Array<[string,string|number]>=[]){
-  const token=await getIntegrationSecret(SECRET_NAME);const url=new URL(`${API_BASE}${path}`);for(const [key,value] of query)url.searchParams.append(key,String(value));
+type ReadBounds={signal:AbortSignal;maxBytes:number};
+async function boundedText(response:Response,bounds:ReadBounds){
+  if(Number(response.headers.get('content-length'))>bounds.maxBytes){await response.body?.cancel();throw new ParrotSupplyEventsReadError('Parrot movement response exceeds the byte limit; results are unconfirmed.');}
+  const reader=response.body?.getReader();if(!reader)throw new Error('Parrot movement response body is unavailable.');
+  const chunks:Uint8Array[]=[];let length=0;
+  const abort=()=>{void reader.cancel().catch(()=>undefined);};bounds.signal.addEventListener('abort',abort,{once:true});
+  try{for(;;){bounds.signal.throwIfAborted();const next=await reader.read();if(next.done)break;length+=next.value.byteLength;if(length>bounds.maxBytes)throw new ParrotSupplyEventsReadError('Parrot movement response exceeds the byte limit; results are unconfirmed.');chunks.push(next.value);}}
+  catch(error){await reader.cancel().catch(()=>undefined);throw error;}finally{bounds.signal.removeEventListener('abort',abort);reader.releaseLock();}
+  bounds.signal.throwIfAborted();
+  const bytes=new Uint8Array(length);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+  return new TextDecoder().decode(bytes);
+}
+async function request(path:string,query:Array<[string,string|number]>=[],bounds?:ReadBounds){
+  const token=await(bounds?getIntegrationSecret(SECRET_NAME,{signal:bounds.signal}):getIntegrationSecret(SECRET_NAME));const url=new URL(`${API_BASE}${path}`);for(const [key,value] of query)url.searchParams.append(key,String(value));
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12000);
   try{
-    const response=await fetch(url,{method:"GET",cache:"no-store",signal:controller.signal,headers:{accept:"application/json",Authorization:`Bearer ${token}`}});
-    const text=await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{payload=null}
+    const response=await fetch(url,{method:"GET",cache:"no-store",signal:bounds?AbortSignal.any([controller.signal,bounds.signal]):controller.signal,headers:{accept:"application/json",Authorization:`Bearer ${token}`},...(bounds?{redirect:'error' as const}:{})});
+    if(bounds&&!response.ok){await response.body?.cancel();throw new ParrotSupplyEventsReadError(`Parrot movement read failed (${response.status}).`,response.status);}
+    const text=bounds?await boundedText(response,bounds):await response.text();let payload:unknown=null;try{payload=text?JSON.parse(text):null}catch{if(bounds)throw new Error('Parrot movement response is not valid JSON.');payload=null}
     if(!response.ok)throw new Error(messageFrom(payload,response.status));
     const remainingHeader=response.headers.get("x-rate-limit-remaining");
     const remaining=remainingHeader!==null&&Number.isFinite(Number(remainingHeader))?Number(remainingHeader):null;
     return{payload,rateLimitRemaining:remaining};
-  }finally{clearTimeout(timer)}
+  }catch(error){if(bounds&&controller.signal.aborted)throw new ParrotSupplyEventsReadError('Parrot movement read reached its time limit; results are unconfirmed.',504);throw error;}finally{clearTimeout(timer)}
 }
 
 async function paged(path:string,startTimestamp:string,endTimestamp:string){
@@ -181,6 +195,71 @@ export async function getParrotInventorySnapshot(options:{onDemand?:boolean;save
 
 export async function getParrotStores():Promise<{stores:ParrotStore[];rateLimitRemaining:number|null}>{
   const {payload,rateLimitRemaining}=await request("/v1/stores");const rows=dataRows(payload);const stores=rows.map(row=>({uuid:str(row,"uuid")||"",name:str(row,"name")||"Unnamed store",organizationUUID:str(row,"organizationUUID")})).filter(store=>Boolean(store.uuid));return{stores,rateLimitRemaining};
+}
+
+export class ParrotSupplyEventsReadError extends Error{
+  constructor(message:string,public status=502){super(message);}
+}
+export type ParrotSupplyEventEvidence={
+  eventId:string;eventType:string;createdAtRaw:string|null;
+  supplyCenterUuid:string;originSupplyCenterUuid:string|null;destinationSupplyCenterUuid:string|null;
+  lines:Array<{supplyId:string;amountRaw:number|null;presentationUnitRaw:string|null;presentationUnitAmountRaw:number|null}>;
+};
+/** Explicit operator investigation only. No caller on screen-open, no saved state,
+ * refresh lease, stock fetch, receipt inference or provider write. Values retain
+ * provider field names: amount/presentationUnitAmount are not a proven conversion,
+ * and createdAt is neither a certified posting time nor a delivery timestamp. */
+export async function readParrotSupplyEvents(profile:AccessProfile,propertyId:string,input:{startTimestamp:string;endTimestamp:string;supplyIds:string[]}){
+  if(propertyId!=='8335835769864192'||!hasPropertyAccess(profile,propertyId)||!hasPermission(profile,'BAR_STOCK_VIEW'))throw new ParrotSupplyEventsReadError('Bar stock read access is required for Apapacho.',403);
+  const timestamp=(value:string)=>{
+    if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value))return NaN;
+    const day=Date.parse(value.slice(0,10)+'T00:00:00Z');
+    return Number.isFinite(day)&&new Date(day).toISOString().slice(0,10)===value.slice(0,10)?Date.parse(value):NaN;
+  };
+  const start=timestamp(input.startTimestamp),end=timestamp(input.endTimestamp);
+  if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||end-start>48*3600000||end>Date.now())throw new ParrotSupplyEventsReadError('Choose an explicit-offset past interval of at most 48 hours.',400);
+  if(!Array.isArray(input.supplyIds)||input.supplyIds.length<1||input.supplyIds.length>20||new Set(input.supplyIds).size!==input.supplyIds.length||input.supplyIds.some(id=>typeof id!=='string'||!/^IN-[A-Za-z0-9_-]{1,76}$/.test(id)))throw new ParrotSupplyEventsReadError('Choose 1–20 distinct canonical supply IDs.',400);
+  const target=new Set(input.supplyIds),eventTypes=['PURCHASE','PURCHASE_XML','TRANSFER','LOST'] as const;
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000),events:ParrotSupplyEventEvidence[]=[];
+  const seen=new Map<string,string>();let pagesRead=0,providerRowsRead=0,duplicatesSkipped=0,rateLimitRemaining:number|null=null;
+  let page=0,pageTraversalComplete=false,qualification='PAGE_LIMIT';
+  try{
+    for(let pass=0;pass<2;pass++){
+      controller.signal.throwIfAborted();
+      const query:Array<[string,string|number]>=[['startTimestamp',input.startTimestamp],['endTimestamp',input.endTimestamp],['pageSize',50],['page',page],...eventTypes.map(type=>['eventTypes',type] as [string,string])];
+      const response=await request('/v1/supply-events',query,{signal:controller.signal,maxBytes:131072});pagesRead++;
+      const root=record(response.payload),pagination=record(root?.pagination);
+      if(!root||!Array.isArray(root.data)||root.data.length>50||!pagination||!Object.prototype.hasOwnProperty.call(pagination,'next'))throw new ParrotSupplyEventsReadError('Parrot movement pagination or population is unconfirmed.');
+      providerRowsRead+=root.data.length;rateLimitRemaining=response.rateLimitRemaining;
+      for(const value of root.data){
+        const row=record(value),eventId=str(row,'eventUuid'),eventType=str(row,'eventType'),center=str(row,'supplyCenterUuid');
+        if(!row||!eventId||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(eventId)||!eventType||!center||!eventTypes.includes(eventType as typeof eventTypes[number]))throw new ParrotSupplyEventsReadError('Parrot returned an unsupported or unidentified movement.');
+        const detail=record(row[eventType==='PURCHASE'?'purchaseData':eventType==='PURCHASE_XML'?'xmlPurchaseData':eventType==='TRANSFER'?'transferData':'lostData']);
+        const uuid=(key:string)=>{const value=str(detail,key);return value&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)?value:null;};
+        const origin=uuid('originSupplyCenterUuid'),destination=uuid('destinationSupplyCenterUuid');
+        if(center!==APAPACHO_PARROT_SUPPLY_CENTER.uuid&&origin!==APAPACHO_PARROT_SUPPLY_CENTER.uuid&&destination!==APAPACHO_PARROT_SUPPLY_CENTER.uuid)continue;
+        if(!detail||!Array.isArray(detail.supplies)||detail.supplies.length>200)throw new ParrotSupplyEventsReadError('Parrot movement lines are unconfirmed.');
+        const lines:ParrotSupplyEventEvidence['lines']=[];
+        for(const value of detail.supplies){const supply=record(value),id=str(supply,'supplyId');if(!id)throw new ParrotSupplyEventsReadError('Parrot movement supply identity is unconfirmed.');const unit=str(supply,'presentationUnit');if(target.has(id))lines.push({supplyId:id,amountRaw:nullableNumber(supply,'amount'),presentationUnitRaw:unit&&/^[A-Z][A-Z_]{0,31}$/.test(unit)?unit:null,presentationUnitAmountRaw:nullableNumber(supply,'presentationUnitAmount')});}
+        const rawTime=str(row,'createdAt'),createdAtRaw=rawTime&&/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})?$/.test(rawTime)?rawTime:null;
+        if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(center))throw new ParrotSupplyEventsReadError('Parrot movement warehouse identity is unconfirmed.');
+        const evidence:ParrotSupplyEventEvidence={eventId,eventType,createdAtRaw,supplyCenterUuid:center,originSupplyCenterUuid:origin,destinationSupplyCenterUuid:destination,lines};
+        const signature=JSON.stringify(evidence),previous=seen.get(eventId);
+        if(previous){if(previous!==signature)throw new ParrotSupplyEventsReadError('Parrot movement identity changed across pages.');duplicatesSkipped++;continue;}
+        seen.set(eventId,signature);if(lines.length)events.push(evidence);
+      }
+      const next=pagination.next;
+      if(next===null){pageTraversalComplete=true;qualification='REQUESTED_EVENT_TYPES_ONLY';break;}
+      if(typeof next!=='number'||!Number.isSafeInteger(next)||next<=page)throw new ParrotSupplyEventsReadError('Parrot movement pagination is unconfirmed.');
+      if(rateLimitRemaining===0){qualification='RATE_LIMIT';break;}
+      page=next;
+    }
+  }catch(error){
+    if(controller.signal.aborted)throw new ParrotSupplyEventsReadError('Parrot movement read reached its time limit; results are unconfirmed.',504);
+    if(error instanceof ParrotSupplyEventsReadError)throw error;
+    throw new ParrotSupplyEventsReadError('Parrot movement read failed; results are unconfirmed.');
+  }finally{clearTimeout(timer);}
+  return{source:'parrot' as const,observedAt:new Date().toISOString(),propertyId,supplyCenterUuid:APAPACHO_PARROT_SUPPLY_CENTER.uuid,window:{startTimestamp:input.startTimestamp,endTimestamp:input.endTimestamp},supplyIds:[...input.supplyIds],eventTypes:[...eventTypes],events,coverage:{pagesRead,providerRowsRead,duplicatesSkipped,pageTraversalComplete,qualification,rateLimitRemaining,reconciliationComplete:false as const},limitations:['Provider createdAt retained verbatim; timezone and effective stock-posting semantics not established.','No House OS order, delivery or invoice match is inferred.','Only requested purchase, XML purchase, transfer and waste events; sales use, counts, adjustments and reversals are not certified complete.','Raw amount and presentationUnitAmount require provider unit semantics before conversion; missing values remain unknown.']};
 }
 
 export async function getParrotHealth():Promise<ParrotHealth>{const result=await getParrotStores();return{ok:true,stores:result.stores,rateLimitRemaining:result.rateLimitRemaining,checkedAt:new Date().toISOString()}}

@@ -1,7 +1,7 @@
 import {cookies} from "next/headers";
 import {sessionUser} from "@/server/house-store";
-import {permissionDenied,userHasPermissionResolved} from "@/server/access-control";
-import {getParrotInventorySnapshot} from "@/server/parrot";
+import {permissionDenied,resolvedAccessProfileForUser,userHasPermissionResolved} from "@/server/access-control";
+import {getParrotInventorySnapshot,readParrotSupplyEvents,ParrotSupplyEventsReadError} from "@/server/parrot";
 import {barInventoryThresholdMap,evaluateBarInventoryStatus,normalizeBarInventoryStandard} from "@/domain/bar-inventory-standard";
 import {APAPACHO_INVENTORY_PROPERTY,inventoryProperty,readBarInventoryStandard} from "@/server/bar-inventory-standard";
 import {readBarStockAlarmView} from '@/server/bar-replenishment';
@@ -13,6 +13,14 @@ const COOKIE="houseos_session";
 export async function GET(request:Request){
   const store=await cookies();const user=await sessionUser(store.get(COOKIE)?.value);if(!user)return Response.json({ok:false,error:"Authentication required."},{status:401});
   const propertyId=new URL(request.url).searchParams.get("propertyId")||inventoryProperty();
+  const params=new URL(request.url).searchParams;
+  if(params.has('view')){
+    const headers={'cache-control':'private, no-store'};
+    if(params.get('view')!=='supply-events'||['view','propertyId','startTimestamp','endTimestamp'].some(key=>params.getAll(key).length>1)||[...params.keys()].some(key=>!['view','propertyId','startTimestamp','endTimestamp','supplyId'].includes(key)))return Response.json({ok:false,error:'Invalid explicit movement-read query.'},{status:400,headers});
+    const profile=await resolvedAccessProfileForUser(user);if(!profile)return Response.json({ok:false,error:'Bar stock read access is required.'},{status:403,headers});
+    try{return Response.json({ok:true,...await readParrotSupplyEvents(profile,propertyId,{startTimestamp:params.get('startTimestamp')||'',endTimestamp:params.get('endTimestamp')||'',supplyIds:params.getAll('supplyId')})},{headers});}
+    catch(error){return Response.json({ok:false,error:error instanceof ParrotSupplyEventsReadError?error.message:'Parrot movement read failed; results are unconfirmed.'},{status:error instanceof ParrotSupplyEventsReadError?error.status:502,headers});}
+  }
   if(!await userHasPermissionResolved(user,"BAR_STOCK_VIEW",propertyId))return permissionDenied("BAR_STOCK_VIEW");
   if(propertyId!==APAPACHO_INVENTORY_PROPERTY)return Response.json({ok:false,error:"No Parrot inventory source is configured for this property."},{status:404});
   try{
