@@ -25,6 +25,18 @@
 .signalArrow{font-size:11px;color:var(--muted);justify-self:end}
 .signalHeading:focus-visible,.signalItem:focus-visible{outline:2px solid var(--white);outline-offset:3px}
 .signalHeading:hover,.signalItem[href]:hover .signalTitle{text-decoration:underline}
+.signalOverview{min-width:0}
+.signalAssessment{display:flex;flex-direction:column;gap:4px;margin:10px 0 0;font-size:12px;line-height:1.45}
+.signalAssessment strong{font-weight:650}
+.signalAssessment span{font-size:11px;color:var(--muted)}
+.signalNext{font-size:11px;line-height:1.5;text-decoration:underline;text-underline-offset:3px}
+.signalNeutral{background:var(--paper);border-color:var(--line);color:var(--ink);--muted:var(--color-text-muted);--line:var(--color-border)}
+.signalNeutral .label,.signalNeutral .meta{color:var(--muted)}
+.signalNeutral .signalHeading:focus-visible,.signalNeutral .signalItem:focus-visible,.signalNeutral .signalToggle:focus-visible{outline-color:var(--ink)}
+.signalSource{grid-column:1/-1;font-size:11px;line-height:1.5;border-top:1px solid var(--line);padding-top:8px}
+.signalSource summary{cursor:pointer;min-height:24px}
+.signalSource summary:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.signalSource p{margin:6px 0;overflow-wrap:anywhere}
 .signalToggle{grid-column:2;justify-self:start;color:inherit;background:transparent;border-color:var(--line)}
 .signalToggle:focus-visible{outline:2px solid var(--white);outline-offset:3px}
 @media(max-width:1180px){.signalSection{grid-template-columns:1fr}.signalHeading .label{flex-basis:auto}.signalToggle{grid-column:1}}

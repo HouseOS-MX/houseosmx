@@ -98,22 +98,29 @@ export function HouseGuestSignals(){
   const signalPending=!signals.latestAttempt;
   const signalUnavailable=signals.value===null&&!signalPending;
   const signal=signals.value?.signals;
+  const countsKnown=Number.isSafeInteger(signal?.active)&&Number(signal?.active)>=0&&Number.isSafeInteger(signal?.attention)&&Number(signal?.attention)>=0&&Number(signal?.attention)<=Number(signal?.active);
+  const current=signals.state==='CURRENT'&&!signalPending&&!signalUnavailable;
+  const tone=!current||!countsKnown?'unknown':signal!.attention!>0?'attention':signal!.active!>0?'watch':'empty';
   const items:GuestSignalSummary[]=signalUnavailable?[]:signal?.items??(signal?.strongest?[signal.strongest]:[]);
   const visibleItems=expanded?items:items.slice(0,4);
   const signalSupport=signalUnavailable?"Canonical Guest Experience signals unavailable":signal?.strongest?.title??(signal?"No active Three-S Guest Experience signals recorded":"Reading Signals");
       return <div className={urgencyStyles.group}>
-        <GuestSignalsUrgency count={signal?.active} items={items} current={signals.state==='CURRENT'&&!signalPending&&!signalUnavailable}/>
-        <section className={`card ${styles.signalSection}`} data-guest-kpi="signals" aria-label="Guest signals">
+        <GuestSignalsUrgency count={signal?.active} attention={signal?.attention} items={items} current={current}/>
+        <section className={`card ${styles.signalSection} ${tone==='attention'?'':styles.signalNeutral}`} data-guest-kpi="signals" data-signals-state={tone} aria-label="Guest signals" aria-busy={signalPending||undefined}>
+        <div className={styles.signalOverview}>
         <Link className={styles.signalHeading} href="/operations/signals">
         <span className={styles.label}>Guest signals</span>
         <b className={`${styles.value} ${signalUnavailable?styles.sourceState:""}`}>{signalPending?"…":signalUnavailable?"SOURCE UNAVAILABLE":signal?.active===null||signal?.active===undefined?"SOURCE UNAVAILABLE":String(signal.active)}</b>
         {!signalPending&&!signalUnavailable&&signal?.active!==null&&signal?.active!==undefined&&<span className={styles.support}>active {signal.active===1?"signal":"signals"}</span>}
         </Link>
+        <p className={styles.signalAssessment}>{!current||!countsKnown?<><strong>{signalPending?'Checking signals':current?'Attention unknown':signal?'LAST CONFIRMED':'SOURCE UNAVAILABLE'}</strong><span>{signal?'Current attention is not established.':'No confirmed attention count.'}</span></>:<><strong>{signal!.attention!>0?`${signal!.attention} need attention`:signal!.active!>0?'Monitoring':'No open guest signals'}</strong><span>{signal!.active!>0?`${signal!.attention} ATTENTION / CRITICAL · ${signal!.active!-signal!.attention!} WATCH / INFO`:'In the saved Guest Experience source; this is not an all-clear for the house.'}</span></>}</p>
+        </div>
         {items.length>0?<ul id={listId} className={styles.signalList}>{visibleItems.map((item,index)=>{
-          const content=<span className={styles.signalContent}><strong className={styles.signalTitle}>{item.category??item.standardLabel??"Guest signal"}</strong><span className={styles.support}>{item.description??item.title}</span><small className={styles.meta}>{item.severity} · {item.status}{item.responsibleFunction?` · ${item.responsibleFunction}`:""}{item.standardLabel?` · ${item.standardLabel}`:""}</small></span>;
+          const content=<span className={styles.signalContent}><strong className={styles.signalTitle}>{item.category??item.standardLabel??"Guest signal"}</strong><span className={styles.support}>{item.description??item.title}</span><small className={styles.meta}>{item.severity} · {item.status}{item.responsibleFunction?` · ${item.responsibleFunction}`:""}{item.standardLabel?` · ${item.standardLabel}`:""}</small>{item.href&&<span className={styles.signalNext}>Review evidence →</span>}</span>;
           return <li key={item.href??index}>{item.href?<Link className={styles.signalItem} href={item.href} title={item.title}>{content}<span className={styles.signalArrow} aria-hidden="true">→</span></Link>:<div className={styles.signalItem}>{content}</div>}</li>;
         })}</ul>:<><span className={styles.support}>{signalSupport}</span><small className={styles.meta}>{signalPending?"Reading source":signalUnavailable?"SOURCE UNAVAILABLE":"CURRENT"}</small></>}
         {items.length>4&&<button type="button" className={`btn ${styles.signalToggle}`} aria-expanded={expanded} aria-controls={listId} onClick={()=>setExpanded(value=>!value)}>{expanded?'Show fewer':`View all (${items.length})`}</button>}
+        <details className={styles.signalSource}><summary>Signal scope &amp; source</summary><p>Three-S · Guest Experience · ACTIVE and WATCHING records only. ATTENTION and CRITICAL determine the attention count; an open status is not proof of resolution or verified conditions.</p>{signals.lastConfirmedAt&&<p>Saved view checked <time dateTime={signals.lastConfirmedAt}>{signals.lastConfirmedAt}</time>. This is the read confirmation, not a new incident observation.</p>}<p>Record evidence, investigation and next required action remain in each authorized Signal detail. Other domains and the separate guest inbox are not included in this count.</p></details>
         <SourceFeedback source={signals} label="Guest signals"/>
       </section></div>;
 }
