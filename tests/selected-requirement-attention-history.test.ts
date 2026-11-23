@@ -23,22 +23,22 @@ beforeEach(async()=>{
  await db.exec('truncate houseos_shared_documents,houseos_requirements,houseos_operational_events,houseos_users cascade');await reset(db);
  day=(await query("select to_char(timezone('America/Mexico_City',statement_timestamp())-interval '7 hours','YYYY-MM-DD') d"))[0].d;
  await db.query("update houseos_shared_documents set state_json=jsonb_set(state_json,'{operatingDate}',to_jsonb($1::text)) where scope='house'",[day]);
- for(let n=1;n<=63;n++)await requirement(db,n,{source_ref:'stayover:r-'+n+':unit-'+n+':'+day},false);
+ for(let n=1;n<=51;n++)await requirement(db,n,{source_ref:'stayover:r-'+n+':unit-'+n+':'+day},false);
  await requirement(db,64,{source:'MAINTENANCE',source_ref:'maintenance:kept',subject_type:'MAINTENANCE',maintenance_id:'kept-ticket',status:'IN_PROGRESS'},false);
  await requirement(db,65,{source:'SYSTEM',source_ref:'unreviewed',subject_type:'OTHER',policy_json:{source:'SOURCE_TRUTH'}},false);
  const rows=await query("select id,to_char(updated_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') as \"updatedAt\",md5(to_jsonb(r)::text) as \"rowHash\" from houseos_requirements r order by id");
- selection=attentionSelection({schemaVersion:1,propertyId:PROPERTY,reviewedAt:'2026-11-23T14:04:38.283000Z',keepMaintenance:rows[63],versions:rows.slice(0,63)});
+ selection=attentionSelection({schemaVersion:1,propertyId:PROPERTY,reviewedAt:'2026-11-23T14:04:38.283000Z',keepMaintenance:rows[51],versions:rows.slice(0,51)});
  digest=createHash('sha256').update(attentionSelectionText(selection)).digest('hex');
  // Only the opaque allowlist digest changes for a wholly synthetic population.
- // The installed proposal still binds the PRIVATE, reviewed real 63 versions.
+ // The installed proposal still binds the PRIVATE, reviewed real 51 versions.
  await db.exec(originalReaders);
  installedBefore=await query("select proname,pg_get_functiondef(oid) definition,proacl::text acl,proconfig from pg_proc where proname in('houseos_same_managed_confirmation','houseos_commissioning_owner','houseos_commissioning_baseline_rows','houseos_preview_commissioning_reset','houseos_reset_commissioning_backlog','houseos_preserve_commissioning_baseline') order by proname");
  await db.exec(sql.replaceAll(ATTENTION_SELECTION_DIGEST,digest));
 },30000);
 
-it('retires only 63 selected versions, leaving Maintenance, unselected work, original sources and history unchanged',async()=>{
- const before=await snapshots(),p=await preview();expect(p.available).toBe(true);expect(p.selected).toBe(63);expect(p.selectionDigest).toBe(digest);
- const receipt=await commit(p.token);expect(receipt).toMatchObject({retired:63,maintenanceKept:1,removed:0,actor:'Synthetic Owner',actorUserId:OWNER,recordedOperatingDate:day});
+it('retires only 51 selected versions, leaving Maintenance, unselected work, original sources and history unchanged',async()=>{
+ const before=await snapshots(),p=await preview();expect(p.available).toBe(true);expect(p.selected).toBe(51);expect(p.selectionDigest).toBe(digest);
+ const receipt=await commit(p.token);expect(receipt).toMatchObject({retired:51,maintenanceKept:1,removed:0,actor:'Synthetic Owner',actorUserId:OWNER,recordedOperatingDate:day});
  const after=await snapshots();expect(after.requirements).toEqual(before.requirements);expect(after.documents).toEqual(before.documents);expect(after.events).toHaveLength(before.events.length+1);expect(await hidden()).toEqual(selection.versions.map(v=>v.id));
  expect(await hidden()).not.toContain(id(64));expect(await hidden()).not.toContain(id(65));
 });
@@ -48,7 +48,7 @@ it('does not move an existing global baseline or its cutoff',async()=>{
  const old=await query('select * from houseos_shared_documents where scope=$1',['commissioning-reset-v1:'+PROPERTY]);
  await commit((await preview()).token);expect(await query('select * from houseos_shared_documents where scope=$1',['commissioning-reset-v1:'+PROPERTY])).toEqual(old);
  // The preserved legacy baseline still covers its own Maintenance/unselected rows.
- expect(await hidden()).toHaveLength(65);
+ expect(await hidden()).toHaveLength(53);
 });
 it.each(['selected timestamp','selected fact','selected status','Maintenance','linked context','lifecycle','authority'])('rejects the whole action after %s changes between preview and commit',async(kind)=>{
  const p=await preview(),before=await query('select * from houseos_shared_documents where scope=$1',[scope]);
@@ -82,12 +82,12 @@ it.each(['fact','human work','human audit','linked source','service window'])('b
  if(kind==='human audit')await query("insert into houseos_operational_events(id,occurred_at,property_id,event_type,source,entity_type,entity_id,requirement_id,actor,payload_json) values($1,now(),$2,'WORK_RECORDED','HOUSE_OS','ROOM','unit',$3,'Synthetic Human','{}')",[randomUUID(),PROPERTY,id(1)]);
  if(kind==='linked source')await document(db,'house',{operatingDate:day,guestCases:[{id:'real-case',status:'OPEN',blockedUnitIds:['bed','another-bed']}],rooms:{BLOCK:'BLOCKED'}},2);
  if(kind==='service window')await query("update houseos_requirements set source_ref='stayover:r:unit:2099-01-01',updated_at=now() where id=$1",[id(1)]);
- expect(await hidden()).not.toContain(id(1));expect(await hidden()).toHaveLength(62);
+ expect(await hidden()).not.toContain(id(1));expect(await hidden()).toHaveLength(50);
 });
 it('does not hide newly created obligations or convert physical/work states to completed, VERIFIED or READY',async()=>{
  await commit((await preview()).token);await requirement(db,66,{source_ref:'new-source-version',status:'WAITING_VERIFICATION'},false);
  await query("update houseos_requirements set updated_at=now(),priority='CRITICAL',deadline=now()::text where id=$1",[id(2)]);
- expect(await hidden()).toHaveLength(63);expect(await hidden()).not.toContain(id(66));expect((await query('select status from houseos_requirements where id=$1',[id(66)]))[0].status).toBe('WAITING_VERIFICATION');
+ expect(await hidden()).toHaveLength(51);expect(await hidden()).not.toContain(id(66));expect((await query('select status from houseos_requirements where id=$1',[id(66)]))[0].status).toBe('WAITING_VERIFICATION');
  expect((await query("select state_json->'guestCases' c from houseos_shared_documents where scope='house'"))[0].c[0].blockedUnitIds).toEqual(['physical-bed']);
 });
 it('retains governed No-show history through actual source-confirmation clocks, but restores changed status and physical facts',async()=>{
@@ -112,7 +112,7 @@ it('retains governed No-show history through actual source-confirmation clocks, 
 it('denies Maintenance inclusion, substituted/duplicate selections, other roles/properties and revoked Owners',async()=>{
  const p=await preview();await expect(preview(OTHER)).rejects.toThrow(/Owner/);
  await expect(query('select houseos_preview_selected_attention($1,$2,$3::jsonb)',[OWNER,'other',JSON.stringify(selection)])).rejects.toThrow(/property/i);
- for(const bad of [{...selection,versions:[...selection.versions.slice(1),selection.keepMaintenance]},{...selection,versions:Array(63).fill(selection.versions[0])},{...selection,versions:selection.versions.slice(1)}])await expect(preview(OWNER,bad)).rejects.toThrow();
+ for(const bad of [{...selection,versions:[...selection.versions.slice(1),selection.keepMaintenance]},{...selection,versions:Array(51).fill(selection.versions[0])},{...selection,versions:selection.versions.slice(1)}])await expect(preview(OWNER,bad)).rejects.toThrow();
  await query('update houseos_users set active=false where id=$1',[OWNER]);await expect(commit(p.token)).rejects.toThrow(/Owner/);
 });
 it('rolls back audit and history together on a storage failure',async()=>{
@@ -133,7 +133,7 @@ it('exposes only the three dedicated contracts to service_role, never anon/authe
 });
 it('executes through the actual service_role grants without widening legacy functions or table permissions',async()=>{
  expect(await query("select proname,pg_get_functiondef(oid) definition,proacl::text acl,proconfig from pg_proc where proname in('houseos_same_managed_confirmation','houseos_commissioning_owner','houseos_commissioning_baseline_rows','houseos_preview_commissioning_reset','houseos_reset_commissioning_backlog','houseos_preserve_commissioning_baseline') order by proname")).toEqual(installedBefore);
- await db.exec('set role service_role');try{const p=await preview(),r=await commit(p.token);expect(r.retired).toBe(63);expect((await query('select houseos_read_selected_attention_receipt($1,$2,$3) v',[OWNER,PROPERTY,r.requestId]))[0].v.receipt.requestId).toBe(r.requestId);}finally{await db.exec('reset role');}
+ await db.exec('set role service_role');try{const p=await preview(),r=await commit(p.token);expect(r.retired).toBe(51);expect((await query('select houseos_read_selected_attention_receipt($1,$2,$3) v',[OWNER,PROPERTY,r.requestId]))[0].v.receipt.requestId).toBe(r.requestId);}finally{await db.exec('reset role');}
 });
 it('validates the same canonical digest input and command fields in the application',async()=>{
  expect((await query('select houseos_attention_selection_digest($1::jsonb) d',[JSON.stringify(selection)]))[0].d).toBe(digest);

@@ -2,7 +2,7 @@ import {COMMISSIONING_PROPERTY} from './commissioning-reset';
 
 // One reviewed administrative decision, not a general-purpose queue reset.
 // Production IDs remain in the Owner's private manifest, never in client bundles.
-export const ATTENTION_SELECTION_DIGEST='dfb08850e8d0e358229b20b0ca8e65bb6cac35bb896ea2a97568d8c756da7b37';
+export const ATTENTION_SELECTION_DIGEST='56b935ab7404e4ce7ca5224c4b6eb3a6e55e23d22c3083bb804abafcd210ac2f';
 export type AttentionVersion={id:string;updatedAt:string;rowHash:string};
 export type AttentionSelection={schemaVersion:1;propertyId:string;reviewedAt:string;keepMaintenance:AttentionVersion;versions:AttentionVersion[]};
 export type AttentionHistoryCommand={operation:'SELECTED_ATTENTION_HISTORY';expectedActorId:string;requestId:string;previewToken:string;reason:string;selection:AttentionSelection};
@@ -19,9 +19,9 @@ function version(value:unknown):AttentionVersion{
 function stamp(value:string){return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,19)===value.slice(0,19);}
 export function attentionSelection(value:unknown):AttentionSelection{
  const v=object(value);keys(v,'keepMaintenance,propertyId,reviewedAt,schemaVersion,versions');
- if(v.schemaVersion!==1||v.propertyId!==COMMISSIONING_PROPERTY||typeof v.reviewedAt!=='string'||!stamp(v.reviewedAt)||!Array.isArray(v.versions)||v.versions.length!==63)throw Error('Only the reviewed 63-version Apapacho selection is supported.');
+ if(v.schemaVersion!==1||v.propertyId!==COMMISSIONING_PROPERTY||typeof v.reviewedAt!=='string'||!stamp(v.reviewedAt)||!Array.isArray(v.versions)||v.versions.length!==51)throw Error('Only the reviewed 51-version Apapacho selection is supported.');
  const keepMaintenance=version(v.keepMaintenance),versions=v.versions.map(version);
- if(new Set(versions.map(x=>x.id)).size!==63||versions.some(x=>x.id===keepMaintenance.id))throw Error('Maintenance and duplicate IDs cannot enter the selected history scope.');
+ if(new Set(versions.map(x=>x.id)).size!==51||versions.some(x=>x.id===keepMaintenance.id))throw Error('Maintenance and duplicate IDs cannot enter the selected history scope.');
  return{schemaVersion:1,propertyId:v.propertyId,reviewedAt:v.reviewedAt,keepMaintenance,versions:versions.sort((a,b)=>a.id.localeCompare(b.id))};
 }
 /** Stable cross-language digest input. Each field is validated before encoding. */

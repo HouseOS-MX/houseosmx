@@ -17,8 +17,8 @@ begin
   (select array_agg(key order by key) from jsonb_object_keys(p_selection) key) is distinct from array['keepMaintenance','propertyId','reviewedAt','schemaVersion','versions'] or
   p_selection->>'schemaVersion' is distinct from '1' or p_selection->>'propertyId' is distinct from '8335835769864192' or
   jsonb_typeof(p_selection->'versions') is distinct from 'array' then raise exception 'Invalid reviewed selection';end if;
- if jsonb_array_length(p_selection->'versions')<>63 or
-  (select count(distinct e->>'id') from jsonb_array_elements(p_selection->'versions') e)<>63 then raise exception 'Exactly 63 distinct reviewed versions required';end if;
+ if jsonb_array_length(p_selection->'versions')<>51 or
+  (select count(distinct e->>'id') from jsonb_array_elements(p_selection->'versions') e)<>51 then raise exception 'Exactly 51 distinct reviewed versions required';end if;
  if not coalesce(p_selection->>'reviewedAt'~'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$',false) or
   not pg_input_is_valid(p_selection->>'reviewedAt','timestamptz') then raise exception 'Invalid review timestamp';end if;
  k:=p_selection->'keepMaintenance';
@@ -57,7 +57,7 @@ declare digest text; s jsonb; day text;
 begin
  if p_property<>'8335835769864192' then raise exception 'Property access required' using errcode='42501';end if;
  digest:=public.houseos_attention_selection_digest(p_selection);
- if digest<>'dfb08850e8d0e358229b20b0ca8e65bb6cac35bb896ea2a97568d8c756da7b37' then raise exception 'Selection differs from the reviewed Owner decision' using errcode='42501';end if;
+ if digest<>'56b935ab7404e4ce7ca5224c4b6eb3a6e55e23d22c3083bb804abafcd210ac2f' then raise exception 'Selection differs from the reviewed Owner decision' using errcode='42501';end if;
  select state_json->>'operatingDate' into day from public.houseos_shared_documents where scope='house';
  with wanted as materialized(select e from jsonb_array_elements(p_selection->'versions') e),
  rows as materialized(select b.*,public.houseos_attention_context(b.id) context_hash,r.maintenance_id,r.subject_type,md5(to_jsonb(r)::text) original_hash
@@ -68,7 +68,7 @@ begin
   coalesce(jsonb_object_agg(id::text,jsonb_build_object('id',id,'keyHash',key_hash,'sourceHash',source_hash,'humanHash',human_hash,'auditHash',audit_hash,'contextHash',context_hash,'serviceDay',service_day)),'{}'::jsonb) entries,
   md5(coalesce(string_agg(id::text||row_hash||context_hash,',' order by id),'')) rows_hash from rows)
  select jsonb_build_object('schemaVersion',1,'selectionDigest',digest,'selected',n,'maintenanceKept',1,'recordedOperatingDate',day,'entries',entries,
-  'complete',n=63 and not exists(select 1 from wanted w left join rows r on r.id=(w.e->>'id')::uuid where r.id is null or
+  'complete',n=51 and not exists(select 1 from wanted w left join rows r on r.id=(w.e->>'id')::uuid where r.id is null or
    r.updated_at is distinct from (w.e->>'updatedAt')::timestamptz or r.original_hash is distinct from w.e->>'rowHash' or
    r.source='MAINTENANCE' or r.maintenance_id is not null or r.subject_type='MAINTENANCE' or
    r.service_day>day) and exists(select 1 from public.houseos_requirements r where r.id=(p_selection->'keepMaintenance'->>'id')::uuid and r.property_id=p_property and
@@ -108,7 +108,7 @@ declare actor text;scope_name text;previous jsonb;rev bigint;s jsonb;m jsonb;rec
 begin
  actor:=public.houseos_commissioning_owner(p_actor,p_property);
  digest:=public.houseos_attention_selection_digest(p_selection);
- if digest<>'dfb08850e8d0e358229b20b0ca8e65bb6cac35bb896ea2a97568d8c756da7b37' or p_request is null or not coalesce(p_token~'^selected:[0-9a-f]{32}$',false) or
+ if digest<>'56b935ab7404e4ce7ca5224c4b6eb3a6e55e23d22c3083bb804abafcd210ac2f' or p_request is null or not coalesce(p_token~'^selected:[0-9a-f]{32}$',false) or
   length(btrim(coalesce(p_reason,'')))<8 or length(p_reason)>500 then raise exception 'Exact reviewed Owner selection, request, preview and reason required';end if;
  -- Match the existing administrative lock order; bounded SQL only, no network.
  lock table public.houseos_requirements in share row exclusive mode;
@@ -134,7 +134,7 @@ begin
  if previous is not null and (previous->>'schemaVersion' is distinct from '1' or previous->>'propertyId' is distinct from p_property or jsonb_typeof(previous->'entries') is distinct from 'object') then raise exception 'Selected history is unavailable';end if;
  stamp:=clock_timestamp();
  receipt:=jsonb_build_object('schemaVersion',1,'operation','SELECTED_ATTENTION_HISTORY','requestId',p_request,'propertyId',p_property,'actorUserId',p_actor,'actor',actor,'recordedAt',stamp,'recordedOperatingDate',s->>'recordedOperatingDate',
-  'selectionDigest',digest,'retired',63,'maintenanceKept',1,'removed',0,'reason',btrim(p_reason),'previewToken',p_token);
+  'selectionDigest',digest,'retired',51,'maintenanceKept',1,'removed',0,'reason',btrim(p_reason),'previewToken',p_token);
  select jsonb_object_agg(p_request::text||':'||key,value||jsonb_build_object('requestId',p_request,'recordedAt',stamp,'recordedOperatingDate',s->>'recordedOperatingDate')) into entries from jsonb_each(s->'entries');
  next_state:=coalesce(previous,'{}'::jsonb)||jsonb_build_object('schemaVersion',1,'propertyId',p_property,'entries',coalesce(previous->'entries','{}'::jsonb)||entries,'lastReceipt',receipt);
  if(select count(*) from jsonb_object_keys(next_state->'entries'))>10000 then raise exception 'Selected history exceeds reviewed bound';end if;

@@ -10,11 +10,11 @@ vi.mock('@/server/binding-store',()=>({previewSelectedAttention:ctx.preview,reco
 import {GET,POST} from '@/app/api/system/requirement-attention-history/route';
 const owner='11111111-1111-4111-8111-111111111111',property='8335835769864192';
 const v=(n:number)=>({id:'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),updatedAt:'2026-11-23T13:00:00.123456Z',rowHash:'b'.repeat(32)});
-const selection:AttentionSelection={schemaVersion:1,propertyId:property,reviewedAt:'2026-11-23T14:04:38.283000Z',keepMaintenance:v(64),versions:Array.from({length:63},(_,i)=>v(i+1))};
+const selection:AttentionSelection={schemaVersion:1,propertyId:property,reviewedAt:'2026-11-23T14:04:38.283000Z',keepMaintenance:v(64),versions:Array.from({length:51},(_,i)=>v(i+1))};
 const url='http://localhost:3000/api/system/requirement-attention-history';
 const post=(body:unknown,origin='http://localhost:3000')=>POST(new Request(url,{method:'POST',headers:{origin,host:'localhost:3000'},body:JSON.stringify(body)}));
 const command=()=>({operation:'SELECTED_ATTENTION_HISTORY',expectedActorId:owner,requestId:randomUUID(),previewToken:'selected:'+'a'.repeat(32),reason:'Reviewed attention selection only',selection});
-beforeEach(()=>{vi.clearAllMocks();ctx.user={id:owner,role:'Owner',active:true,displayName:'Synthetic Owner'};ctx.profile={permissions:'ALL',properties:[property]};ctx.digest=createHash('sha256').update(attentionSelectionText(selection)).digest('hex');ctx.preview.mockResolvedValue({available:true,complete:true,selected:63,maintenanceKept:1,token:'selected:'+'a'.repeat(32)});ctx.commit.mockImplementation(async(_a,_p,c)=>({requestId:c.requestId,actorUserId:owner,retired:63,maintenanceKept:1,removed:0}));ctx.read.mockResolvedValue({receipt:null});});
+beforeEach(()=>{vi.clearAllMocks();ctx.user={id:owner,role:'Owner',active:true,displayName:'Synthetic Owner'};ctx.profile={permissions:'ALL',properties:[property]};ctx.digest=createHash('sha256').update(attentionSelectionText(selection)).digest('hex');ctx.preview.mockResolvedValue({available:true,complete:true,selected:51,maintenanceKept:1,token:'selected:'+'a'.repeat(32)});ctx.commit.mockImplementation(async(_a,_p,c)=>({requestId:c.requestId,actorUserId:owner,retired:51,maintenanceKept:1,removed:0}));ctx.read.mockResolvedValue({receipt:null});});
 afterEach(()=>vi.unstubAllEnvs());
 it('previews only the exact manifest with genuine Owner/property authority, then sends one commit',async()=>{
  const response=await post({operation:'PREVIEW_SELECTED_ATTENTION',expectedActorId:owner,selection});expect(response.status).toBe(200);expect(response.headers.get('cache-control')).toBe('no-store');expect(ctx.preview).toHaveBeenCalledWith(owner,property,selection);expect(ctx.commit).not.toHaveBeenCalled();
