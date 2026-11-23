@@ -4,7 +4,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {accommodationPerformanceValues,type AccommodationPerformance} from '@/domain/accommodation-performance';
 import {accommodationMoney,accommodationOverviewMetrics} from '@/components/AccommodationPerformance';
-import {overviewAccommodation,overviewAccommodationPayload,overviewDate,overviewYesterday,overviewDorm,overviewPrivate,overviewFinance,overviewManagement,overviewParrot} from './helpers/overview-accommodation-fixture';
+import {overviewAccommodation,overviewAccommodationPayload,overviewDate,overviewYesterday,overviewDorm,overviewPrivate,overviewFinance,overviewManagement,overviewSavedManagement,overviewParrot} from './helpers/overview-accommodation-fixture';
 import OverviewPage from '@/app/operations/overview/page';
 
 const mocks=vi.hoisted(()=>({payload:null as ReturnType<typeof overviewAccommodationPayload>|null,failed:false,forecastAmount:14000 as number|null,financeMissing:false,financeFailed:false,financeRetained:false}));
@@ -13,7 +13,7 @@ vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:{operating
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[],scheduleStatus:'PUBLISHED'}})}));
 vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:'UNAVAILABLE'}})}));
 vi.mock('@/lib/use-overview-source',async importOriginal=>({...await importOriginal<typeof import('@/lib/use-overview-source')>(),useOverviewSource:({url}:{url:string})=>{
- const value=url.startsWith('/api/operations/staff-overview')?overviewOperationalFixture({date:overviewDate,retained:mocks.failed}):url==='/api/reports/accommodation-performance'?mocks.payload:url.endsWith('/finance')?mocks.financeMissing?null:{...overviewFinance,revenueReporting:{...overviewFinance.revenueReporting,forecastToday:{roomRevenue:mocks.forecastAmount}}}:url.endsWith('/management')?overviewManagement:url==='/api/integrations/parrot/yesterday'?overviewParrot:null;
+ const value=url.startsWith('/api/operations/staff-overview')?overviewOperationalFixture({date:overviewDate,retained:mocks.failed}):url==='/api/reports/accommodation-performance'?mocks.payload:url.endsWith('/finance')?mocks.financeMissing?null:{...overviewFinance,revenueReporting:{...overviewFinance.revenueReporting,forecastToday:{roomRevenue:mocks.forecastAmount}}}:url==='/api/integrations/cloudbeds/management?view=overview'?overviewSavedManagement:url==='/api/integrations/parrot/yesterday'?overviewParrot:null;
  return {value,state:(mocks.failed&&url==='/api/reports/accommodation-performance'||mocks.financeRetained&&url.endsWith('/finance'))?'LAST_CONFIRMED':value?'CURRENT':'UNAVAILABLE',latestAttempt:value?'SUCCESS':mocks.financeFailed&&url.endsWith('/finance')?'FAILED':null,lastConfirmedAt:'2026-10-21T17:00:00Z',error:null};
 }}));
 vi.mock('next/link',()=>({default:({children,...props}:React.ComponentProps<'a'>)=>createElement('a',props,children)}));
