@@ -1,0 +1,12 @@
+import {beforeEach,afterEach,it,expect,vi} from 'vitest';
+import {commitScheduledBarDraft} from '@/server/house-store';
+import {withLiveSourceRefresh} from '@/server/live-source-policy';
+const p='8335835769864192',date='2026-11-24';
+const writes=()=>[{scope:`bar-order:${p}:${date}`,state:{status:'DRAFT'},expectedRevision:0},{scope:'parrot-inventory-apapacho',expectedRevision:10,assertOnly:true},{scope:`bar-inventory-standard:${p}`,expectedRevision:3,assertOnly:true},{scope:`bar-order-index:${p}`,expectedRevision:0,assertOnly:true}];
+const event={id:'00000000-0000-4000-8000-000000000001',occurredAt:'2026-11-23T13:00:00Z',propertyId:p,eventType:'BAR_ORDER_AUTO_GENERATE',source:'HOUSE_OS',entityType:'BAR_REPLENISHMENT',entityId:date,actor:'SYSTEM · Bar weekly draft',payload:{operationId:`automatic-bar-draft:${date}`}};
+beforeEach(()=>{vi.stubEnv('SUPABASE_URL','https://synthetic.invalid');vi.stubEnv('SUPABASE_SECRET_KEY','sb_secret_synthetic_only');vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:true,documents:[]})));});
+afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();});
+const run=(w=writes(),e=event)=>withLiveSourceRefresh(p,'PARROT',()=>commitScheduledBarDraft(p,w,e));
+it('sends exactly the bounded existing RPC request with SYSTEM audit and three read assertions',async()=>{expect(await run()).toMatchObject({ok:true});expect(fetch).toHaveBeenCalledOnce();const [url,init]=vi.mocked(fetch).mock.calls[0];expect(url).toBe('https://synthetic.invalid/rest/v1/rpc/houseos_commit_shared_documents');expect(init?.method).toBe('POST');expect(JSON.parse(String(init?.body))).toEqual({p_writes:writes(),p_events:[event],p_updated_by:event.actor});});
+it('rejects a browser/no-producer call, unrelated scope and writable source before any remote request',async()=>{await expect(commitScheduledBarDraft(p,writes(),event)).rejects.toThrow('Invalid scheduled');const wrong=writes();wrong[0].scope='tools';await expect(run(wrong)).rejects.toThrow('Invalid scheduled');const source=writes();source[1].assertOnly=false;await expect(run(source)).rejects.toThrow('Invalid scheduled');expect(fetch).not.toHaveBeenCalled();});
+it('does not replay a failed or uncertain remote POST',async()=>{vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Synthetic lost response'));const warn=vi.spyOn(console,'error').mockImplementation(()=>{});await expect(run()).rejects.toThrow();expect(fetch).toHaveBeenCalledOnce();warn.mockRestore();});

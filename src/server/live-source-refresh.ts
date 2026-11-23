@@ -62,7 +62,12 @@ async function parrotRefresh(){
  const items=await getParrotSoldItemsReport(date,{refresh:true});
  const week=await getFastParrotWeekSnapshot({requireRefreshOutcome:true}).then(value=>value,()=>null);
  const weekReady=Boolean(week&&week.refreshSucceeded===true&&sourceAge(week.asOf)<=LIVE_REFRESH_MS&&week.days.some(day=>day.date===date&&day.status==='LIVE')&&week.freshness!=='STALE');
- return[{name:'inventory',ok:inventory},{name:'current-day-items-and-orders',ok:items.freshness==='LIVE'&&items.coverage.itemsComplete&&items.coverage.hourlyComplete},{name:'archive-first-week',ok:weekReady,...(weekReady&&week?.freshness==='PARTIAL'?{coverage:week.days.some(day=>day.sourceState==='PROVISIONAL')?'PROVISIONAL' as const:'PARTIAL' as const}:{})}];
+ const phases:Phase[]=[{name:'inventory',ok:inventory},{name:'current-day-items-and-orders',ok:items.freshness==='LIVE'&&items.coverage.itemsComplete&&items.coverage.hourlyComplete},{name:'archive-first-week',ok:weekReady,...(weekReady&&week?.freshness==='PARTIAL'?{coverage:week.days.some(day=>day.sourceState==='PROVISIONAL')?'PROVISIONAL' as const:'PARTIAL' as const}:{})}];
+ // Uses committed source state only; never a browser/extra provider request.
+ // Failure is explicit supporting work and cannot undo healthy source commits.
+ try{const draft=await(await import('./bar-automatic-draft')).prepareAutomaticBarDraft();const ok=!['UNAVAILABLE','CONFLICT'].includes(draft.status);phases.push({name:'bar-weekly-draft',ok,requiredForCore:false});if(!ok)console.warn(JSON.stringify({event:'bar_weekly_draft_unavailable',status:draft.status,reason:draft.reason}));}
+ catch{phases.push({name:'bar-weekly-draft',ok:false,requiredForCore:false});console.warn(JSON.stringify({event:'bar_weekly_draft_unavailable',reason:'DRAFT_STORAGE_UNAVAILABLE'}));}
+ return phases;
 }
 export async function refreshLiveSource(propertyId:string,source:LiveSource,run?:()=>Promise<Phase[]>){
  if(propertyId!==LIVE_PROPERTY)throw new Error('Unsupported live-source property.');

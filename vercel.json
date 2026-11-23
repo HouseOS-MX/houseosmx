@@ -239,7 +239,8 @@
       "fix/b-event-checklist-atomic-20261120": false,
       "feat/c-business-plan-outcomes-20261121": false,
       "ui/c-business-plan-schedule-status-20261122": false,
-      "ui/c-remove-overview-weekly-card-20261122": false
+      "ui/c-remove-overview-weekly-card-20261122": false,
+      "feat/b-automatic-bar-weekly-draft-20261122": false
     }
   },
   "crons": [
