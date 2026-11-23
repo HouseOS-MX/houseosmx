@@ -54,6 +54,7 @@ const endpoints=[
   {name:'Revenue Financial Health',read:()=>financialHealth(),success:200,missing:502},
   {name:'Revenue opportunities',read:()=>revenueStrategy(),success:200,missing:503},
   {name:'Overview management',read:()=>management(),success:200,missing:502},
+  {name:'Overview historical management projection',read:()=>management(new Request('https://isolated.invalid/api/integrations/cloudbeds/management?view=overview')),success:200,missing:200},
   {name:'Overview finance',read:()=>finance(),success:200,missing:502},
   {name:'Overview accommodation',read:()=>accommodation(),success:200,missing:200},
   {name:'Overview bed financial pulse',read:()=>financialPulse(new Request('https://isolated.invalid/api/operations/overview-financial-pulse?section=bed')),success:200,missing:200},
@@ -86,6 +87,7 @@ for(const endpoint of endpoints){
     for(let attempt=0;attempt<3;attempt++){const response=await endpoint.read();expect(response!.status).toBeGreaterThanOrEqual(200);const body=await response!.json();
       if(state==='missing')expect(response!.status).toBe(endpoint.missing);
       if(endpoint.name.startsWith('Revenue')||endpoint.name==='Overview management'||endpoint.name==='Overview finance')expect(body.ok).toBe(false);
+      if(endpoint.name==='Overview historical management projection'&&state!=='storage-unavailable'){expect(body.yesterday.totalRevenue).toBeNull();expect(body.historicalRevenue.totalRevenue.state).toBe('UNAVAILABLE');}
       if(endpoint.name==='Overview accommodation'&&state!=='storage-unavailable')expect(body.today).toMatchObject({freshness:'UNAVAILABLE',dorm:{revenue:null},private:{revenue:null}});
       if(endpoint.name.includes('bed financial pulse'))expect(body.bed.periods).toEqual([]);
     }
