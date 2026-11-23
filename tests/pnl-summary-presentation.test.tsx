@@ -14,19 +14,20 @@ function fixture(rows:ExpenseRow[]=[row('External Laundry Service Fees',200),row
  return{propertyId:'8335835769864192',period:'2026-10',currency:'MXN',incomeAllowed:true,summary:summarizeExpenses(rows,'2026-10','MXN',days),incomeEvidence:{archiveReadFailed:false,days:days.map(d=>({date:d.date,hostel:{amount:1000,observedAmount:1000,confirmedAt:at,state:'CLOSED'},bar:{amount:500,observedAmount:500,confirmedAt:at,state:'CLOSED'}}))}};
 }
 const render=(source=fixture(),business:''|'HOSTEL'|'BAR'='')=>renderToStaticMarkup(<IncomeStatement source={source} business={business} actorId="synthetic-owner"/>);
-const summary=(html:string)=>html.match(/<table aria-label="Recorded P&amp;L summary">([\s\S]*?)<\/table>/)![1];
+const summary=(html:string)=>html.match(/<section aria-label="Recorded P&amp;L summary">([\s\S]*?)<\/section>/)![1];
 const result=(html:string)=>summary(html).match(/<tr[^>]*><th[^>]*>Recorded result[\s\S]*?<\/tr>/)![0];
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(at);vi.stubGlobal('React',React);});
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
 
-it('puts recorded revenue, every cost partition, total and result before the unchanged full statement disclosure',()=>{
+it('puts income, visible saved taxonomy leaves, expense total and result before the unchanged full statement disclosure',()=>{
  const source=fixture(),before=JSON.stringify(source),html=render(source),main=summary(html),model=incomeStatement(source,'',new Date(at));
- const labels=['Rooms revenue','Bar net sales','Net revenue · reported sources','Services · recorded','Payroll &amp; benefits · recorded','Rent · recorded','Operating expenses · recorded','Interest expense · recorded','P&amp;L costs awaiting statement allocation','Total recorded P&amp;L costs','Recorded result · provisional'];
+ const labels=['Income','Rooms revenue','Bar net sales','Net revenue · reported sources','Expenses · recorded P&amp;L costs','Bar Staff Wages','Electricity','External Laundry Service Fees','Beer','Monthly Rent Payment','Mortgage Interest Payment','Total recorded P&amp;L costs','Recorded result · provisional'];
  expect(labels.map(label=>main.indexOf(label))).toEqual([...labels.map(label=>main.indexOf(label))].sort((a,b)=>a-b));
  expect(labels.every(label=>main.includes(label))).toBe(true);
  expect(model.services+model.payroll+model.rent+model.operating+model.interest+model.pendingAllocation).toBe(model.recordedCosts);
  expect(result(html)).toContain('44,150.00');expect(result(html)).toContain('94.95%');
  expect(main).not.toContain('Gross profit');expect(main).not.toContain('Depreciation &amp; amortization');
+ expect(main).not.toContain('Operating expenses · recorded');expect(main).toContain('Operations · Staff Costs');expect(main).toContain('Awaiting statement allocation · included in recorded costs.');
  expect(html.indexOf('Recorded result · provisional')).toBeLessThan(html.indexOf('Full income statement · accounting gaps and recorded subtotals'));
  expect(JSON.stringify(source)).toBe(before);
 });
@@ -66,14 +67,14 @@ it('preserves zero versus unavailable, negative results and the existing percent
 
 it('does not display converted revenue, result or percentages for a non-MXN view',()=>{
  const source=fixture();source.currency='USD';source.summary=summarizeExpenses(source.summary.rows.map(r=>({...r,currency:'USD'})),'2026-10','USD',source.summary.income.days);
- const html=render(source);expect(result(html)).toContain('Unavailable');expect(result(html)).not.toMatch(/[0-9]+\.[0-9]+%/);expect(summary(html)).toContain('Actual USD');
+ const html=render(source);expect(result(html)).toContain('Unavailable');expect(result(html)).not.toMatch(/[0-9]+\.[0-9]+%/);expect(summary(html)).toContain('Amount USD');
 });
 
 it('keeps summary and full statement equivalent after an explicit date cutoff without dropping later records',async()=>{
  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);const source=fixture([row('Office Supplies',200),row('Electricity',300,{expenseDate:'2026-10-31'})]);source.incomeEvidence!.days[30].bar.amount=null;
  let tree:ReactTestRenderer;await act(async()=>{tree=create(<IncomeStatement source={source} business="" actorId="synthetic-owner"/>);});
  await act(async()=>tree!.root.findByType('select').props.onChange({target:{value:'2026-10-30'}}));
- const tables=tree!.root.findAllByType('table'),main=tables.find(t=>t.props['aria-label']==='Recorded P&L summary')!,full=tables.find(t=>t.props['aria-label']==='Income statement actuals')!;
+ const tables=tree!.root.findAllByType('table'),main=tables.find(t=>t.props['aria-label']==='Recorded result')!,full=tables.find(t=>t.props['aria-label']==='Income statement actuals')!;
  const findResult=(table:typeof main)=>table.findAllByType('tr').find(r=>r.findAllByType('th').some(c=>c.children.some(child=>typeof child==='string'&&child.includes('Recorded result · provisional'))))!.findAllByType('td').map(c=>c.children.join(''));
  expect(findResult(main)).toEqual(findResult(full));expect(findResult(main)[0]).toBe('44,800.00');expect(tree!.root.findAllByType('p').some(p=>p.children.filter(c=>typeof c!=='object').join('').includes('1 later expense entries'))).toBe(true);expect(source.summary.rows).toHaveLength(2);
  await act(async()=>tree!.unmount());
@@ -85,4 +86,16 @@ it('keeps context, date window, coverage warnings, source clocks, close qualific
   if(text==='FINAL reporting')expect(html).toContain('Final reporting requires month-end');else expect(html).toContain(text);
  }
  expect(fetch).not.toHaveBeenCalled();expect(JSON.stringify(source)).toBe(before);
+});
+
+it('shows each saved P&L leaf once with its existing aggregate, without adding parent subtotals or outside-P&L purchases',()=>{
+ const source=fixture([row('Electricity',200,{id:'SYN-A'}),row('Electricity',100,{id:'SYN-B'}),row('Beer',400),row('Liquor',500,{treatment:'INVENTORY'})]);
+ const main=summary(render(source)),expenses=main.match(/<table aria-label="Recorded expenses by saved category">([\s\S]*?)<\/table>/)![1];
+ expect(expenses.match(/<summary>Electricity<\/summary>/g)).toHaveLength(1);expect(expenses).toContain('(300.00)');expect(expenses).toContain('(400.00)');expect(expenses).toContain('(700.00)');expect(expenses).not.toContain('<summary>Liquor</summary>');expect(expenses).not.toContain('Operating expenses · recorded');
+ expect(incomeStatement(source,'',new Date(at)).recordedCosts).toBe(700);expect(source.summary.rows).toHaveLength(4);
+});
+
+it('retains an unmapped saved leaf visibly with pending qualification instead of guessing or dropping its cost',()=>{
+ const source=fixture([row('Office Supplies',100,{category:{level1:'Saved legacy',level2:'Existing original parent',level3:'Existing original leaf'}})]),main=summary(render(source));
+ expect(main).toContain('<summary>Existing original leaf</summary>');expect(main).toContain('Saved legacy · Existing original parent');expect(main).toContain('Awaiting statement allocation · included in recorded costs.');expect(main).toContain('(100.00)');expect(incomeStatement(source,'',new Date(at)).pendingAllocation).toBe(100);
 });
