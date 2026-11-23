@@ -107,6 +107,39 @@ function priorRoutineStayoverHistory(row:Requirement,context:RequirementCurrentC
  return true;
 }
 
+/** An ended no-show event stays history after its confirming source expires.
+ * The retained same-day window is not current occupancy or execution authority.
+ * Every existing case, lifecycle and material-consequence guard still applies. */
+function retainedNoShowHistory(row:Requirement,context:RequirementCurrentContext,rows:Requirement[],byId:ReadonlyMap<string,Requirement>){
+ const window=context.retainedServiceWindow,date=context.operatingDate,source=context.source;
+ const validDay=(value:string|null|undefined)=>Boolean(value&&datePattern.test(value)&&Number.isFinite(Date.parse(value+'T12:00:00Z'))&&new Date(value+'T12:00:00Z').toISOString().slice(0,10)===value);
+ const confirmedAt=Date.parse(window?.refreshedAt||''),observedAt=Date.parse(context.at||new Date().toISOString());
+ if(!window||window.purpose!=='ENDED_ROUTINE_WINDOW_ONLY'||window.propertyId!==row.propertyId||!window.authoritative||!window.complete
+  ||!date||!validDay(date)||window.serviceDate!==date||!Number.isFinite(confirmedAt)||!Number.isFinite(observedAt)||confirmedAt>observedAt
+  ||window.serviceDate>housekeepingCalendarDate(new Date(confirmedAt)))return false;
+ if(source&&(!source.complete||!source.authoritative||source.propertyId!==window.propertyId||source.serviceDate!==date||source.operatingDate!==date
+  ||source.refreshedAt!==window.refreshedAt||!['LIVE','STALE','UNAVAILABLE'].includes(source.freshness)))return false;
+ if(row.roomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(context.rooms?.[row.roomId]||'')
+  ||row.eventId||row.maintenanceId||humanProtection(row,context)||(row.relatedRequirementIds||[]).some(id=>!byId.has(id)))return false;
+ const guestCase=context.guestCases.find(record=>record.id===(row.guestCaseId||row.sourceRef));
+ if(!guestCase||(row.policy.guestCaseVersion??0)>(guestCase.lifecycleVersion??0))return false;
+ const represented=(kind:string)=>rows.some(other=>other.propertyId===row.propertyId&&other.sourceRef===`guest-consequence:${kind}:${guestCase.id}`&&activeRequirement(other));
+ if(guestCase.containment||guestCase.blockedUnitIds?.length||guestCase.conduct||guestCase.guestOutcome==='NOT_RECOVERED'
+  ||guestCase.followUpStatus==='DUE'||['high','critical'].includes(guestCase.severity)
+  ||guestCase.noShow?.paymentOutcome==='APPROVED_CHARGE_FAILED'&&!represented('payment')
+  ||guestCase.noShow?.inventoryOutcome==='HELD'&&!represented('inventory'))return false;
+ const observation=guestCase.noShow,observationAt=Date.parse(observation?.lastObservedAt||observation?.observedAt||'');
+ // Case observations have their own source clock; a later stage in the same
+ // scheduled cycle must not rewrite or be mistaken for the PMS confirmation.
+ if(!observation||!Number.isFinite(observationAt)||observationAt>observedAt||!validDay(observation.checkIn)||observation.checkIn!>=date
+  ||!validDay(observation.operatingDate)||observation.operatingDate>date
+  ||observationAt>confirmedAt&&(observation.operatingDate!==date||housekeepingCalendarDate(new Date(observationAt))!==date))return false;
+ if(guestCase.status==='RESOLVED'&&guestCase.followUpStatus==='COMPLETED')return true;
+ const status=observation.sourceStatus.toLowerCase().replace(/\s+/g,'_');
+ return ['no_show','no-show','noshow','checked_in','checked_out','cancelled','canceled'].includes(status)
+  ||Boolean(observation.checkOut&&validDay(observation.checkOut)&&observation.checkOut<date);
+}
+
 /** One canonical source/lifecycle decision for stored active work and every
  * current consumer. HISTORICAL never means that work was completed or verified. */
 export function planCurrentRequirementDemand(rows:Requirement[],context:RequirementCurrentContext){
@@ -130,6 +163,7 @@ export function planCurrentRequirementDemand(rows:Requirement[],context:Requirem
   if(futureServiceDate&&context.operatingDate&&futureServiceDate>context.operatingDate&&requirementSourceEstablished(context,row.propertyId)&&!humanProtection(row,context)&&!['IN_PROGRESS','WAITING_EVIDENCE','WAITING_VERIFICATION','REJECTED'].includes(row.status)&&!(row.roomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(context.rooms?.[row.roomId]||''))&&!(context.tasks||[]).some(task=>task.requirementId===row.id&&['IN_PROGRESS','SUBMITTED','REJECTED'].includes(task.status)))return result('SCHEDULED','Future canonical service is retained outside current attention and history.','FUTURE_SERVICE_DATE');
   if(category==='MAINTENANCE')return result('CURRENT','Explicit unresolved Maintenance consequence remains governed.');
   if(category==='STAYOVER'&&priorRoutineStayoverHistory(row,context))return result('HISTORICAL','Confirmed prior daily service window; untouched routine alert remains history when source freshness expires. Completion remains unverified.','SERVICE_WINDOW_COMPLETE');
+  if(category==='NO_SHOW'&&!requirementSourceEstablished(context,row.propertyId)&&retainedNoShowHistory(row,context,rows,byId))return result('HISTORICAL','Retained confirmation proves the prior no-show event ended; source expiry does not create new demand. Original outcomes and separate consequences remain unchanged.','SERVICE_WINDOW_COMPLETE');
   if(!['STAYOVER','TURNOVER','ARRIVAL','DEPARTURE','OCCUPANCY_SAFETY','NO_SHOW','LATE_CHECKOUT','ROOM_MOVE_PHYSICAL','DATED_GUEST_DATA'].includes(category))return result('CURRENT','No routine retirement rule applies; preserve the governed obligation.');
   if(!requirementSourceEstablished(context,row.propertyId))return result('UNCERTAIN','Complete live authoritative source for this House operating date is unavailable; preserve work.','SOURCE_UNAVAILABLE');
   const source=context.source!;
