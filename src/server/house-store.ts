@@ -69,6 +69,15 @@ export function validBarTransaction(propertyId:string,writes:Array<{scope:string
  const mutable=writes.filter(w=>!w.assertOnly),assertions=writes.filter(w=>w.assertOnly),allowed=new Set([`bar-order-index:${propertyId}`,`bar-order:${propertyId}:${audit.entityId}`,...(purchase?[purchase]:[])]);
  return propertyId==='8335835769864192'&&audit.propertyId===propertyId&&audit.entityType==='BAR_REPLENISHMENT'&&/^\d{4}-\d{2}-\d{2}$/.test(audit.entityId)&&writes.length>=2&&writes.length<=4&&new Set(writes.map(w=>w.scope)).size===writes.length&&mutable.length>=2&&mutable[0].scope===`bar-order-index:${propertyId}`&&mutable.every(w=>allowed.has(w.scope))&&assertions.length<=1&&assertions.every(w=>w.scope==='parrot-inventory-apapacho');
 }
+/** Only the governed producer can prepare one review draft. Existing Bar writes
+ * and their validators remain unchanged; all three source revisions are asserted. */
+export async function commitScheduledBarDraft(propertyId:string,writes:Array<{scope:string;state?:unknown;expectedRevision:number;assertOnly?:boolean}>,audit:OperationalEvent){
+ const {liveSourceRefreshAllowed}=await import('./live-source-policy');
+ const expected=new Set(['parrot-inventory-apapacho',`bar-inventory-standard:${propertyId}`,`bar-order-index:${propertyId}`]);
+ if(!liveSourceRefreshAllowed('PARROT',propertyId)||propertyId!=='8335835769864192'||audit.propertyId!==propertyId||audit.entityType!=='BAR_REPLENISHMENT'||audit.eventType!=='BAR_ORDER_AUTO_GENERATE'||audit.actor!=='SYSTEM · Bar weekly draft'||!/^\d{4}-\d{2}-\d{2}$/.test(audit.entityId)||writes.length!==4||new Set(writes.map(w=>w.scope)).size!==4||writes[0].scope!==`bar-order:${propertyId}:${audit.entityId}`||writes[0].assertOnly||writes.slice(1).some(w=>w.assertOnly!==true||!expected.has(w.scope)))throw Error('Invalid scheduled Bar draft transaction.');
+ if(!remoteConfig()){await initializeLocalWorldBarAudit();return sqlite.saveRoomMoveDocuments(writes,audit,audit.actor);}
+ return remoteRequest<{ok:boolean;documents?:SharedDocument[]}>('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:writes,p_events:[audit],p_updated_by:audit.actor})});
+}
 async function initializeLocalWorldBarAudit(){await(await import('./binding-store')).listOperationalEvents({limit:1});}
 /** Dedicated domain adapter: no new RPC, schema, grant, or generic browser write scope. */
 export async function commitWorldBarDocument(propertyId:string,state:unknown,expectedRevision:number,audit:OperationalEvent){

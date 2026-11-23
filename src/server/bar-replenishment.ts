@@ -48,7 +48,7 @@ export async function changeBarReplenishment(propertyId:string,profile:AccessPro
  const intent=createHash('sha256').update(JSON.stringify({action,date,quantities,final:body.final===true,note,acknowledgeEstimate:body.acknowledgeEstimate===true,refresh:body.refresh===true,...(body.invoice?{invoice:body.invoice}:{}),...(body.reviewSource!==undefined?{reviewSource:body.reviewSource}:{})})).digest('hex');
  const [{document:indexDoc,state:priorIndex},{document:orderDoc,state:prior}]=await Promise.all([indexDocument(),orderDocument(date)]);
  const repeated=prior?.history.find(event=>event.operationId===body.operationId);
- if(repeated){if(repeated.intent!==intent||repeated.actor.actorUserId!==actor.actorUserId)throw new BarOrderError('This operation identity belongs to a different intent.',409);return readBarReplenishment(propertyId,date);}
+ if(repeated){if(repeated.intent!==intent||!('actorUserId' in repeated.actor)||repeated.actor.actorUserId!==actor.actorUserId)throw new BarOrderError('This operation identity belongs to a different intent.',409);return readBarReplenishment(propertyId,date);}
  if((orderDoc?.revision||0)!==body.expectedRevision)throw new BarOrderError('Order changed elsewhere. Your entries were not saved; review the current order.',409);
  const index=structuredClone(priorIndex);let order:BarOrder;
  const event:BarOrderEvent={operationId:body.operationId,intent,type:action==='GENERATE'?'GENERATE':action==='ORDER'?'ORDER':'RECEIVE',at:now,actor};
@@ -63,11 +63,11 @@ export async function changeBarReplenishment(propertyId:string,profile:AccessPro
   if(new Set(inventory.items.map(item=>item.uuid)).size!==inventory.items.length)throw new BarOrderError('Duplicate canonical supply identities require reconciliation. No list was created.',409);
   const age=Date.now()-Date.parse(inventory.asOf);if(age<0)throw new BarOrderError('Saved stock time is invalid.',409);
   const freshness=inventory.freshness==='LIVE'&&age<=300000?'LIVE' as const:'STALE' as const;
-  const lines=barOrderLines(inventory.items,standard.state.published?.thresholds||[],freshness,index);
+  const lines=barOrderLines(inventory.items,standard.state.published?.thresholds||[],freshness,index,prior?.calculationBasis);
   if(!lines.length||lines.length>200)throw new BarOrderError('No bounded alcohol-supply population is available.');
   if(inventory.coverage.truncated)for(const line of lines){line.purchaseWarning='Inventory population is incomplete; review the missing coverage before ordering.';line.purchaseQuantity=null;line.purchaseAmount=null;}
   if(prior)event.previousReview={sourceAsOf:prior.sourceAsOf,sourceFreshness:prior.sourceFreshness,standardRevision:prior.standardRevision,lines:prior.lines,sales:prior.sales};
-  order={id:date,deliveryDate:date,status:'DRAFT',sourceAsOf:inventory.asOf,sourceFreshness:freshness,standardRevision:standard.revision,lines,sales,createdAt:prior?.createdAt||now,history:[...(prior?.history||[]),event]};
+  order={id:date,deliveryDate:date,status:'DRAFT',sourceAsOf:inventory.asOf,sourceFreshness:freshness,standardRevision:standard.revision,lines,sales,createdAt:prior?.createdAt||now,history:[...(prior?.history||[]),event],...(prior?.calculationBasis?{calculationBasis:prior.calculationBasis,automaticReview:prior.automaticReview}:{})};
  }else{
   if(!prior)throw new BarOrderError('Saved weekly list was not found.',404);order=structuredClone(prior);
   if(order.history.length>=200)throw new BarOrderError('Order history is full; records have been preserved.',409);

@@ -6,6 +6,7 @@ vi.mock('@/server/house-store',()=>({
  getSharedDocument:async(scope:string)=>{const r=(await f.db!.query<any>('select * from houseos_shared_documents where scope=$1',[scope])).rows[0];return r?{scope:r.scope,revision:Number(r.revision),state:r.state_json,updatedAt:r.updated_at,updatedBy:r.updated_by}:null;},
  getSharedDocumentsRaw:async()=>new Map(),
  commitBarOrderDocuments:async(_property:string,writes:unknown[],event:unknown)=>(await f.db!.query<any>('select houseos_commit_shared_documents($1::jsonb,$2::jsonb,$3) result',[JSON.stringify(writes),JSON.stringify([event]),'Synthetic Bar'])).rows[0].result,
+ commitScheduledBarDraft:async(_property:string,writes:unknown[],event:any)=>(await f.db!.query<any>('select houseos_commit_shared_documents($1::jsonb,$2::jsonb,$3) result',[JSON.stringify(writes),JSON.stringify([event]),event.actor])).rows[0].result,
  saveSharedDocument:vi.fn(),
 }));
 vi.mock('@/server/bar-saved-sales',()=>({savedMondaySales:async()=>({startDate:'2026-11-09',endDate:'2026-11-12',confirmedDays:4,requiredDays:4,units:40,asOf:'2026-11-12T18:00:00Z',products:[{name:'Synthetic beer',category:'Beer',quantity:40}],warning:'No recipe/supply identity retained.'})}));
@@ -13,6 +14,9 @@ import {barOrderAuditId,changeBarReplenishment,recordBarPurchaseTotal,readBarRep
 import {normalizeParrotInventory,APAPACHO_PARROT_SUPPLY_CENTER} from '@/server/parrot';
 import {supplierGroups,supplierOrderExport} from '@/domain/bar-purchases';
 import {barUnitConfirmationTargets} from '@/domain/bar-count-units';
+import {prepareAutomaticBarDraft} from '@/server/bar-automatic-draft';
+import {withLiveSourceRefresh} from '@/server/live-source-policy';
+import {createHash} from 'node:crypto';
 const property='8335835769864192',profile={id:'synthetic-bar',label:'Bar',mode:'USER' as const,permissions:['BAR_STOCK_VIEW','BAR_STOCK_COUNT'] as any,properties:[property]},actor={actorUserId:'synthetic-bar-user',actorName:'Synthetic Bar',actorRole:'Bar',actorUserCode:'XX'};
 const date='2026-11-17',index=`bar-order-index:${property}`,order=`bar-order:${property}:${date}`,ledger=`bar-purchases:${property}:2026-11`;
 const save=async(scope:string,state:unknown)=>f.db!.query('insert into houseos_shared_documents values($1,1,$2::jsonb,now(),$3)',[scope,JSON.stringify(state),'Synthetic fixture']);
@@ -21,6 +25,25 @@ const invoice={purchaseDate:'2026-11-12',supplierUuid:'supplier-a',reference:'SY
 beforeAll(async()=>{f.db=new PGlite();await f.db.exec(`create table houseos_shared_documents(scope text primary key,revision bigint not null,state_json jsonb not null,updated_at timestamptz not null,updated_by text not null);create table houseos_operational_events(id uuid primary key,occurred_at timestamptz,property_id text,event_type text,source text,source_ref text,entity_type text,entity_id text,requirement_id uuid,person_id text,actor text,correlation_id text,payload_json jsonb);`);await f.db.exec(readFileSync('tests/fixtures/house-transport/baseline-commit.sql','utf8'));},30000);
 beforeEach(async()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-12T18:00:00Z'));await f.db!.exec('truncate houseos_shared_documents,houseos_operational_events');await save('parrot-inventory-apapacho',normalizeParrotInventory({asOf:new Date().toISOString(),rows:[{uuid:'supply-a',name:'Synthetic beer',supplyId:'synthetic-sku',supplyCategory:'Beer',currentCountPresentation:4,presentationName:'bottle',presentationUnit:'UNIT',supplierUuid:'supplier-a',supplierName:'Synthetic supplier',price:20,supplyCenterUuid:APAPACHO_PARROT_SUPPLY_CENTER.uuid}],truncated:false,rateLimitRemaining:null}));await save(`bar-inventory-standard:${property}`,{published:{version:1,status:'PUBLISHED',thresholds:[{supplyUuid:'supply-a',supplyId:'synthetic-sku',name:'Synthetic beer',unitLabel:'bottle',minimum:5,ideal:10,updatedAt:new Date().toISOString()}]},draft:null,history:[]});});
 afterAll(async()=>{vi.useRealTimers();await f.db?.close();});
+it('commits the automatic one-order/three-assertion SYSTEM shape through the actual retained RPC, including absent index, conflict and audit rollback',async()=>{
+ const runtime=JSON.parse(readFileSync('tests/fixtures/event-execution-runtime.json','utf8'));
+ const definition=runtime.functions.find((p:any)=>p.name==='houseos_commit_shared_documents').definition;
+ expect(createHash('sha256').update(definition).digest('hex')).toBe('013e5f46482e63e635f0d8ce7ccb0fc10c1b4397c3d5d1670835bdac770c8579');
+ await f.db!.exec(definition);vi.setSystemTime(new Date('2026-11-23T13:00:00Z'));
+ await f.db!.query("update houseos_shared_documents set state_json=jsonb_set(state_json,'{asOf}',$1::jsonb) where scope='parrot-inventory-apapacho'",[JSON.stringify('2026-11-23T12:59:59Z')]);
+ const before=(await f.db!.query('select * from houseos_shared_documents order by scope')).rows,target=`bar-order:${property}:2026-11-24`;
+ expect(await withLiveSourceRefresh(property,'PARROT',()=>prepareAutomaticBarDraft())).toMatchObject({status:'PREPARED'});
+ const saved=await f.db!.query<any>('select * from houseos_shared_documents where scope=$1',[target]);expect(Number(saved.rows[0].revision)).toBe(1);expect(saved.rows[0].state_json.status).toBe('DRAFT');expect(saved.rows[0].state_json.history[0].actor).toEqual({kind:'SYSTEM',actorName:'SYSTEM · Bar weekly draft'});
+ expect((await f.db!.query('select * from houseos_shared_documents where scope<>$1 order by scope',[target])).rows).toEqual(before);expect((await f.db!.query('select * from houseos_shared_documents where scope=$1',[index])).rows).toEqual([]);
+ const events=await f.db!.query<any>('select * from houseos_operational_events');expect(events.rows).toHaveLength(1);expect(events.rows[0].actor).toBe('SYSTEM · Bar weekly draft');expect(events.rows[0].payload_json.actorUserId).toBeUndefined();
+ expect(await withLiveSourceRefresh(property,'PARROT',()=>prepareAutomaticBarDraft())).toMatchObject({status:'ALREADY_PREPARED'});
+ const writes=[{scope:target,expectedRevision:1,state:{changed:true}},{scope:index,expectedRevision:0,assertOnly:true},{scope:`bar-inventory-standard:${property}`,expectedRevision:1,assertOnly:true},{scope:'parrot-inventory-apapacho',expectedRevision:1,assertOnly:true}];
+ const event={id:events.rows[0].id,occurredAt:new Date().toISOString(),propertyId:property,eventType:'BAR_ORDER_AUTO_GENERATE',source:'HOUSE_OS',entityType:'BAR_REPLENISHMENT',entityId:'2026-11-24',actor:'SYSTEM · Bar weekly draft',payload:{}};
+ const conflicted=structuredClone(writes);conflicted[2].expectedRevision=2;
+ expect((await f.db!.query<any>('select houseos_commit_shared_documents($1::jsonb,$2::jsonb,$3) result',[JSON.stringify(conflicted),JSON.stringify([event]),event.actor])).rows[0].result.ok).toBe(false);
+ await expect(f.db!.query('select houseos_commit_shared_documents($1::jsonb,$2::jsonb,$3)',[JSON.stringify(writes),JSON.stringify([event]),event.actor])).rejects.toThrow(/duplicate key/);
+ expect((await f.db!.query('select * from houseos_shared_documents where scope=$1',[target])).rows).toEqual(saved.rows);expect((await f.db!.query('select * from houseos_operational_events')).rows).toEqual(events.rows);
+});
 it('reproduces the released UUID rejection and proves the entire transaction rolls back',async()=>{
  const event={id:'bar-order-00000000-0000-4000-8000-000000000001',occurredAt:new Date().toISOString(),propertyId:property,eventType:'BAR_ORDER_GENERATE',source:'HOUSE_OS',entityType:'BAR_REPLENISHMENT',entityId:date,actor:'Synthetic Bar',payload:{}};
  await expect(f.db!.query('select houseos_commit_shared_documents($1::jsonb,$2::jsonb,$3)',[JSON.stringify([{scope:index,state:{open:[]},expectedRevision:0},{scope:order,state:{status:'DRAFT'},expectedRevision:0}]),JSON.stringify([event]),'Synthetic Bar'])).rejects.toThrow(/invalid input syntax for type uuid/);

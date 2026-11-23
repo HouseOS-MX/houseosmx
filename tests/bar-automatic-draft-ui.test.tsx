@@ -1,0 +1,20 @@
+import * as React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {beforeEach,afterEach,it,expect,vi} from 'vitest';
+const f=vi.hoisted(()=>({manage:true,requests:[] as string[]}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-reader'}})}));
+import {BarReplenishmentPanel} from '@/components/BarReplenishmentPanel';
+import {barOrderLines,emptyBarOrderIndex} from '@/domain/bar-replenishment';
+let renderer:ReactTestRenderer|undefined;
+const item={uuid:'synthetic-beer',name:'Synthetic beer',category:'Beer',currentCountPresentation:6.67,stockConfirmed:true,presentationName:'bottle',presentationUnit:'UNIT',price:10,priceWithTaxes:10,lastCountDate:null};
+const threshold={supplyUuid:item.uuid,unitLabel:'bottle',ideal:30,minimum:5,supplyId:null,name:'Synthetic beer',updatedAt:'2026-11-22T20:00:00Z'};
+const index={...emptyBarOrderIndex(),open:[{id:'2026-11-17',deliveryDate:'2026-11-17',lines:[{uuid:item.uuid,unit:'bottle',quantity:20,received:0}]}]};
+const order={id:'2026-11-24',deliveryDate:'2026-11-24',status:'DRAFT',calculationBasis:'PARROT_STOCK_TO_PAR',automaticReview:{scheduledFor:'2026-11-23T07:00:00-06:00',preparedAt:'2026-11-23T13:00:00Z'},sourceAsOf:'2026-11-23T12:59:59Z',sourceFreshness:'LIVE',standardRevision:1,createdAt:'2026-11-22T18:00:00Z',history:[{type:'AUTO_GENERATE',operationId:'automatic-bar-draft:2026-11-24',at:'2026-11-23T13:00:00Z',actor:{kind:'SYSTEM',actorName:'SYSTEM · Bar weekly draft'}}],lines:barOrderLines([item],[threshold],'LIVE',index,'PARROT_STOCK_TO_PAR'),sales:{startDate:'2026-11-16',endDate:'2026-11-22',confirmedDays:6,requiredDays:7,units:60,asOf:'2026-11-22T13:00:00Z',warning:'Effective recipe to supply mapping unavailable.',products:[{name:'Synthetic product',category:'Beer',quantity:60}],missingDates:['2026-11-22']}};
+const props={propertyId:'8335835769864192',liveDraft:true,sourceAsOf:'2026-11-23T12:59:59Z',sourceFreshness:'LIVE' as const,standardRevision:1,items:[item],thresholds:[threshold]};
+beforeEach(()=>{vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('React',React);vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-23T13:00:01Z'));f.manage=true;f.requests=[];vi.stubGlobal('fetch',vi.fn(async(_url:string,init?:RequestInit)=>{f.requests.push(init?.method||'GET');return Response.json({propertyId:props.propertyId,deliveryDate:order.deliveryDate,revision:2,indexRevision:1,index,order,openOrders:[{id:'2026-11-17',deliveryDate:'2026-11-17'}],alarms:[],alarmAsOf:null,permissions:{read:true,manage:f.manage}});}));});
+afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;vi.useRealTimers();vi.unstubAllGlobals();});
+it.each([true,false])('shows the same read-only qualified draft and saved clocks for an authorized reader with manage=%s',async manage=>{
+ f.manage=manage;await act(async()=>{renderer=create(<BarReplenishmentPanel {...props}/>);});let text=JSON.stringify(renderer!.toJSON());expect(text).toContain('Automatically prepared');expect(text).toContain('Monday 7:00 AM schedule');expect(text).toContain('Recorded orders · separate');expect(text).toContain('Current Parrot stock to full PAR gap');expect(text).toContain('delivery status is unverified');expect(text).toContain('Unverifiable');expect(text).not.toContain('PHYSICAL COUNT REQUIRED');expect(text).not.toContain('Received stock not yet reconciled in Parrot');expect(text).toContain('24');expect(text).toContain('20');expect(text).toContain('2026-11-16');expect(text).toContain('2026-11-22');
+ const reload=renderer!.root.findAllByType('button').find(b=>b.children.join('')==='Reload saved list')!;await act(async()=>reload.props.onClick());await act(async()=>renderer!.unmount());renderer=undefined;await act(async()=>{renderer=create(<BarReplenishmentPanel {...props}/>);});text=JSON.stringify(renderer!.toJSON());expect(text).toContain('Automatically prepared');expect(f.requests.every(m=>m==='GET')).toBe(true);
+ expect(renderer!.root.findAllByType('button').some(b=>b.children.join('')==='Confirm already ordered')).toBe(manage);
+});
