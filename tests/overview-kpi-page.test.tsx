@@ -6,7 +6,7 @@ import {existsSync,mkdirSync,readFileSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 import OverviewPage from "@/app/operations/overview/page";
 import pageStyles from "@/app/operations/overview/overview.module.css";
-import {overviewAccommodationPayload,overviewDate,overviewYesterday,overviewFinance,overviewManagement,overviewParrot} from "./helpers/overview-accommodation-fixture";
+import {overviewAccommodationPayload,overviewDate,overviewYesterday,overviewFinance,overviewManagement,overviewSavedManagement,overviewParrot} from "./helpers/overview-accommodation-fixture";
 
 const mocks=vi.hoisted(()=>({weak:false,estimated:false,occupancy:50,missingBar:false}));
 vi.mock("@/components/AccessGate",()=>({useAccessSession:()=>({profile:{id:"fixture-owner",label:"Owner",mode:"USER",properties:"ALL",permissions:"ALL"},user:{id:"fixture-owner"},verification:"AUTHENTICATED"})}));
@@ -16,7 +16,7 @@ vi.mock("@/lib/use-cloudbeds-work-state",()=>({useCloudbedsWorkState:()=>({work:
 vi.mock("@/lib/use-overview-source",async original=>({...await original<typeof import("@/lib/use-overview-source")>(),useOverviewSource:({url}:{url:string})=>{
  const diagnostic={state:"COMPLETE",unresolvedRecords:0,unassignedUnits:0};
  const pms={ok:true,date:overviewDate,asOf:"2026-10-21T18:00:00Z",sync:{freshness:"LIVE"},housekeeping:[],counts:{occupancyPct:mocks.occupancy,occupancyEstimated:mocks.estimated,bookedUnits:61,occupiedUnits:60,configuredBedCapacity:122,availableUnits:62,inHouseGuests:42,housekeepingAvailable:true},activity:{inHouseGuests:42,inHouseUnits:30,arrivalGuests:12,arrivalUnits:10,pendingArrivalGuests:3,departureGuests:8,departureUnits:7,pendingDepartureGuests:0,diagnostics:{arrivals:diagnostic,departures:diagnostic}}};
- const value=url.startsWith('/api/operations/staff-overview')?overviewOperationalFixture({date:overviewDate,pms:pms as any,retained:mocks.weak}):url==="/api/reports/accommodation-performance"?overviewAccommodationPayload():url.endsWith("/cloudbeds/today")?pms:url.endsWith("/finance")?overviewFinance:url.endsWith("/management")?overviewManagement:url.endsWith("/parrot/yesterday")?{...overviewParrot,coverage:{truncated:false}}:url.endsWith("/parrot/today")?{...overviewParrot,date:overviewDate,summary:{revenue:4500,finishedOrders:20},coverage:{truncated:false}}:null;
+ const value=url.startsWith('/api/operations/staff-overview')?overviewOperationalFixture({date:overviewDate,pms:pms as any,retained:mocks.weak}):url==="/api/reports/accommodation-performance"?overviewAccommodationPayload():url.endsWith("/cloudbeds/today")?pms:url.endsWith("/finance")?overviewFinance:url==="/api/integrations/cloudbeds/management?view=overview"?overviewSavedManagement:url.endsWith("/parrot/yesterday")?{...overviewParrot,coverage:{truncated:false}}:url.endsWith("/parrot/today")?{...overviewParrot,date:overviewDate,summary:{revenue:4500,finishedOrders:20},coverage:{truncated:false}}:null;
  const visibleValue=mocks.missingBar&&url.endsWith("/parrot/yesterday")?null:value;
  return{value:visibleValue,state:visibleValue?(mocks.weak?"LAST_CONFIRMED":"CURRENT"):"UNAVAILABLE",lastConfirmedAt:"2026-10-21T18:00:00Z",latestAttempt:visibleValue?"SUCCESS":mocks.missingBar&&url.endsWith("/parrot/yesterday")?"FAILURE":null,error:""};
 }}));
