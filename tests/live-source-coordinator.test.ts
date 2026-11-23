@@ -3,12 +3,13 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 vi.mock('@/server/front-desk-automation',()=>({runFrontDeskAutomation:f.frontDesk}));
 vi.mock('@/server/capacity-control',()=>({getCapacityControlView:f.capacityControl}));
 vi.mock('@/server/scheduled-guest-controls',()=>({refreshScheduledGuestControls:f.guestControls}));
-const f=vi.hoisted(()=>({financial:vi.fn(),reads:0,writes:0,docs:new Map<string,any>(),denyCompletion:false,frontDesk:vi.fn(),capacityControl:vi.fn(),guestControls:vi.fn(),bridge:vi.fn(),pms:vi.fn(),guests:vi.fn(),nationality:vi.fn(),queue:vi.fn(),turnover:vi.fn(),alarm:vi.fn(),dob:vi.fn(),party:vi.fn(),birthday:vi.fn(),capacity:vi.fn(),items:vi.fn(),sales:vi.fn(),drinks:vi.fn(),inventory:vi.fn(),week:vi.fn()}));
+const f=vi.hoisted(()=>({automaticDraft:vi.fn(),financial:vi.fn(),reads:0,writes:0,docs:new Map<string,any>(),denyCompletion:false,frontDesk:vi.fn(),capacityControl:vi.fn(),guestControls:vi.fn(),bridge:vi.fn(),pms:vi.fn(),guests:vi.fn(),nationality:vi.fn(),queue:vi.fn(),turnover:vi.fn(),alarm:vi.fn(),dob:vi.fn(),party:vi.fn(),birthday:vi.fn(),capacity:vi.fn(),items:vi.fn(),sales:vi.fn(),drinks:vi.fn(),inventory:vi.fn(),week:vi.fn()}));
 vi.mock('@/server/house-store',()=>({getSharedDocument:async(scope:string)=>{f.reads++;return structuredClone(f.docs.get(scope)??null);},saveSharedDocument:async(scope:string,state:unknown,revision:number)=>{f.writes++;if(f.denyCompletion&&(state as any)?.attempts?.[0]?.status==='CONFIRMED')return{ok:false};if((f.docs.get(scope)?.revision??0)!==revision)return{ok:false,current:f.docs.get(scope)};const document={scope,state:structuredClone(state),revision:revision+1};f.docs.set(scope,document);return{ok:true,document}}}));
 vi.mock('@/server/backend-revision-bus',()=>({privateRevisionReadiness:f.bridge}));
 vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsToday:f.pms,getCanonicalCloudbedsGuests:f.guests,getCanonicalCloudbedsNationalities:f.nationality}));
 vi.mock('@/server/cloudbeds-operations',()=>({getCloudbedsOperationsQueue:f.queue}));
 vi.mock('@/server/turnover-source-refresh',()=>({refreshTurnoverSource:f.turnover}));
+vi.mock('@/server/bar-automatic-draft',()=>({prepareAutomaticBarDraft:f.automaticDraft}));
 vi.mock('@/server/bar-replenishment',()=>({refreshBarStockAlarms:f.alarm}));
 vi.mock('@/server/cloudbeds-dob-snapshot',()=>({getCloudbedsDobSnapshot:f.dob,DOB_REFRESH_MS:600000}));
 vi.mock('@/server/cloudbeds-travel-party',()=>({getCloudbedsTravelPartySummary:f.party,getBirthdayPartyContexts:f.birthday}));
@@ -31,10 +32,21 @@ import {normalizeParrotSoldItems} from '@/server/parrot-report-items';
 import {normalizeParrotSnapshot} from '@/server/parrot';
 import {normalizeParrotDrinkGame} from '@/server/parrot-drink-game';
 const emptyParrot=()=>({date:new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),asOf:new Date().toISOString(),orders:[],items:[],truncated:false,rateLimitRemaining:null});
-beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-04T05:59:00Z'));f.docs.clear();f.reads=0;f.writes=0;f.denyCompletion=false;vi.clearAllMocks();f.bridge.mockResolvedValue(true);f.alarm.mockResolvedValue({ok:true});
+beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-04T05:59:00Z'));f.docs.clear();f.reads=0;f.writes=0;f.denyCompletion=false;vi.clearAllMocks();f.automaticDraft.mockResolvedValue({status:'NOT_DUE'});f.bridge.mockResolvedValue(true);f.alarm.mockResolvedValue({ok:true});
 f.financial.mockResolvedValue({finance:true,business:true,management:true,revenue:true,futureOccupancy:true,accommodation:true,completedBed:{required:0,confirmed:0}});f.frontDesk.mockResolvedValue({ok:true,readiness:'INCOMPLETE',issues:[],message:'Synthetic current controls'});f.capacityControl.mockResolvedValue({ok:true});f.guestControls.mockResolvedValue({guestDataControl:null,dobThreeS:null,nationalityThreeS:null});
 f.pms.mockImplementation(async()=>({sync:{freshness:'LIVE',ageMs:0},data:{date:emptyParrot().date,counts:{inHouseGuests:1}}}));f.guests.mockImplementation(async()=>({sync:{freshness:'LIVE',ageMs:0},data:{date:emptyParrot().date,birthdayHorizonEnd:'2026-11-06',guests:[]}}));f.queue.mockResolvedValue({date:'2026-11-03'});f.turnover.mockResolvedValue({});f.party.mockResolvedValue({});f.birthday.mockResolvedValue({});f.nationality.mockResolvedValue({sync:{freshness:'LIVE'}});f.capacity.mockResolvedValue({freshness:'LIVE'});f.dob.mockImplementation(async(input:any)=>({status:'COMPLETE',refreshSucceeded:true,date:input.date,horizonEnd:input.horizonEnd,lastAttemptAt:new Date().toISOString(),birthdays:{upcomingBirthdays:[]}}));f.items.mockImplementation(async()=>normalizeParrotSoldItems(emptyParrot()));f.sales.mockImplementation(async()=>normalizeParrotSnapshot(emptyParrot()));f.drinks.mockImplementation(async()=>normalizeParrotDrinkGame(emptyParrot()));f.inventory.mockResolvedValue({freshness:'LIVE'});f.week.mockImplementation(async()=>({freshness:'LIVE',refreshSucceeded:true,asOf:new Date().toISOString(),days:[{date:emptyParrot().date,status:'LIVE'}]}));});
 afterEach(()=>{vi.useRealTimers();vi.unstubAllEnvs()});
+it('prepares the saved-only Bar draft after the existing Parrot source work inside its producer capability',async()=>{
+ const order:string[]=[];const originalInventory=f.inventory.getMockImplementation()!,originalItems=f.items.getMockImplementation()!;
+ f.inventory.mockImplementation(async()=>{const value=await originalInventory();order.push('inventory');return value;});
+ f.items.mockImplementation(async(date:string,options?:{savedOnly?:boolean})=>{const value=await originalItems(date,options);order.push(options?.savedOnly?'saved-items-read':'items');return value;});
+ f.automaticDraft.mockImplementation(async()=>{expect(liveSourceRefreshAllowed('PARROT')).toBe(true);order.push('automatic-draft');return{status:'PREPARED'};});
+ const result=await refreshLiveSource(LIVE_PROPERTY,'PARROT');expect(order).toEqual(['inventory','items','automatic-draft','saved-items-read']);expect(f.inventory).toHaveBeenCalledOnce();expect(f.items).toHaveBeenCalledTimes(2);expect(f.items.mock.calls[1][1]).toEqual({savedOnly:true});expect(f.automaticDraft).toHaveBeenCalledOnce();expect(result.phases).toContainEqual({name:'bar-weekly-draft',ok:true,requiredForCore:false});expect(liveSourceRefreshAllowed('PARROT')).toBe(false);
+});
+it('keeps a failed automatic draft explicit without undoing or rerunning the existing provider commits',async()=>{
+ const warn=vi.spyOn(console,'warn').mockImplementation(()=>{});f.automaticDraft.mockRejectedValueOnce(Error('Synthetic unavailable draft storage'));
+ const result=await refreshLiveSource(LIVE_PROPERTY,'PARROT');expect(result.phases).toContainEqual({name:'inventory',ok:true});expect(result.phases).toContainEqual({name:'bar-weekly-draft',ok:false,requiredForCore:false});expect(f.inventory).toHaveBeenCalledOnce();expect(f.items).toHaveBeenCalledTimes(2);expect(f.items.mock.calls[1][1]).toEqual({savedOnly:true});expect(warn).toHaveBeenCalledWith(expect.stringContaining('DRAFT_STORAGE_UNAVAILABLE'));warn.mockRestore();
+});
 it('publishes core confirmation before optional guests finish, while 15 readers and duplicate jobs do not rerun reconciliation',async()=>{
  const complete=f.guests.getMockImplementation()!;let release!:(v:unknown)=>void;
  f.guests.mockImplementationOnce(()=>new Promise(r=>{release=r}));const job=refreshLiveSource(LIVE_PROPERTY,'CLOUDBEDS');

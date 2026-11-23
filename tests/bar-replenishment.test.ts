@@ -42,6 +42,12 @@ const change=(action:string,revision:number,patch:Record<string,unknown>={})=>ch
 beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-16T15:00:00Z'));f.docs.clear();f.events=[];f.fail=false;f.conflict=false;f.stockReads=0;f.docs.set('parrot-inventory-apapacho',{revision:1,state:snapshot()});f.docs.set(`bar-inventory-standard:${property}`,{revision:3,state:{published:{version:1,status:'PUBLISHED',thresholds:[threshold],createdAt:'2026-11-09',updatedAt:'2026-11-09'},draft:null,history:[]}});});
 afterEach(()=>vi.useRealTimers());
 describe('saved order workflow, authorization, receipts and producer alarm persistence',()=>{
+ it('retains automatic stock-to-PAR basis and original automatic receipt through an explicit human draft refresh',async()=>{
+  await change('GENERATE',0);const scope=`bar-order:${property}:2026-11-17`,prior=f.docs.get(scope).state;
+  prior.calculationBasis='PARROT_STOCK_TO_PAR';prior.automaticReview={operationId:'automatic-bar-draft:2026-11-17',scheduledFor:'2026-11-16T07:00:00-06:00',preparedAt:'2026-11-16T13:00:00Z'};
+  const marker=structuredClone(prior.automaticReview);f.docs.set(`bar-order-index:${property}`,{revision:1,state:{schemaVersion:1,open:[{id:'old',deliveryDate:'2026-11-10',lines:[{uuid:supply.uuid,unit:'bottle',quantity:3,received:0}]}],receipts:[]}});
+  const next=await change('GENERATE',1,{refresh:true});expect(next.order?.calculationBasis).toBe('PARROT_STOCK_TO_PAR');expect(next.order?.automaticReview).toEqual(marker);expect(next.order?.lines[0]).toMatchObject({purchaseQuantity:8,outstanding:3});
+ });
  const reviewSource=()=>barDraftSourceKey({items:[],thresholds:[],asOf:f.docs.get('parrot-inventory-apapacho').state.asOf,freshness:'LIVE',truncated:false,standardRevision:f.docs.get(`bar-inventory-standard:${property}`).revision,index:emptyBarOrderIndex(),indexRevision:f.docs.get(`bar-order-index:${property}`)?.revision||0});
  it('freezes the reviewed live draft from canonical saved stock and PAR while retaining the original snapshot',async()=>{
   await change('GENERATE',0);const original=(await readBarReplenishment(property)).order!;

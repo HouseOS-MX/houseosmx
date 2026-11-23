@@ -6,8 +6,9 @@ import {barConfirmedUnit,barUnitLabel} from './bar-count-units';
 export type BarSupply=AlcoholReplenishmentSupply&{lastPurchaseAt?:string|null;stockConfirmed?:boolean;supplier?:string|null;supplierUuid?:string|null;supplyId?:string|null;recipeUnit?:string|null;presentationToRecipeMultiplier?:number|null};
 export type BarOrderLine=AlcoholReplenishmentRow&{purchaseQuantity:number|null;purchaseUnit:string|null;outstanding:number;purchaseAmount:number|null;purchaseWarning:string|null;supplier?:{uuid:string|null;name:string|null};presentation?:{name:string|null;unit:string|null;recipeUnit:string|null;multiplier:number|null};supplyId?:string|null};
 export type BarSalesContext={startDate:string;endDate:string;confirmedDays:number;requiredDays:number;units:number|null;asOf:string|null;warning:string;products?:Array<{name:string;category:string|null;quantity:number}>;sourceDays?:Array<{date:string;asOf:string;complete:boolean}>;missingDates?:string[];consumption?:'UNAVAILABLE'};
-export type BarOrder={id:string;deliveryDate:string;status:'DRAFT'|'ORDERED'|'PART_RECEIVED'|'RECEIVED'|'SHORT_DELIVERY';sourceAsOf:string;sourceFreshness:'LIVE'|'STALE';standardRevision:number;lines:BarOrderLine[];sales:BarSalesContext;createdAt:string;history:BarOrderEvent[]};
+export type BarOrder={id:string;deliveryDate:string;status:'DRAFT'|'ORDERED'|'PART_RECEIVED'|'RECEIVED'|'SHORT_DELIVERY';sourceAsOf:string;sourceFreshness:'LIVE'|'STALE';standardRevision:number;lines:BarOrderLine[];sales:BarSalesContext;createdAt:string;history:Array<BarOrderEvent|BarAutomaticDraftEvent>;calculationBasis?:'PARROT_STOCK_TO_PAR';automaticReview?:{operationId:string;scheduledFor:string;preparedAt:string}};
 export type BarOrderEvent={operationId:string;intent:string;type:'GENERATE'|'ORDER'|'RECEIVE';at:string;actor:HumanActorAttribution;quantities?:Record<string,number>;note?:string;previousReview?:Pick<BarOrder,'sourceAsOf'|'sourceFreshness'|'standardRevision'|'lines'|'sales'>};
+export type BarAutomaticDraftEvent={operationId:string;intent:string;type:'AUTO_GENERATE';at:string;actor:{actorName:string;kind:'SYSTEM';actorUserId?:never};note?:undefined;previousReview?:Pick<BarOrder,'sourceAsOf'|'sourceFreshness'|'standardRevision'|'lines'|'sales'>};
 export type BarOutstanding={id:string;deliveryDate:string;lines:Array<{uuid:string;unit:string;quantity:number;received:number}>};
 export type BarOrderIndex={schemaVersion:1;open:BarOutstanding[];receipts:Array<{uuid:string;at:string;orderId:string}>};
 export const emptyBarOrderIndex=():BarOrderIndex=>({schemaVersion:1,open:[],receipts:[]});
@@ -16,7 +17,7 @@ export type BarDraftSource={items:BarSupply[];thresholds:BarInventoryThreshold[]
 export const barDraftSourceKey=(source:BarDraftSource)=>JSON.stringify([source.asOf,source.standardRevision,source.indexRevision]);
 export function barLiveDraft(order:BarOrder,source:BarDraftSource):BarOrder{
  if(order.status!=='DRAFT')return order;
- const lines=barOrderLines(source.items,source.thresholds,source.freshness,source.index);
+ const lines=barOrderLines(source.items,source.thresholds,source.freshness,source.index,order.calculationBasis);
  if(source.truncated)for(const line of lines){line.purchaseWarning='Inventory population is incomplete; review the missing coverage before ordering.';line.purchaseQuantity=null;line.purchaseAmount=null;}
  return {...order,sourceAsOf:source.asOf,sourceFreshness:source.freshness,standardRevision:source.standardRevision,lines};
 }
@@ -34,7 +35,7 @@ export function barPurchaseUnit(item:BarSupply,threshold?:BarInventoryThreshold)
 }
 const cents=(n:number)=>Math.round((n+Number.EPSILON)*100)/100;
 const later=(a:string|null|undefined,b:string)=>Boolean(a&&Number.isFinite(Date.parse(a))&&Date.parse(a)<=Date.now()&&Date.parse(a)>=Date.parse(b));
-export function barOrderLines(items:BarSupply[],thresholds:BarInventoryThreshold[],freshness:'LIVE'|'STALE'|'UNAVAILABLE',index:BarOrderIndex){
+export function barOrderLines(items:BarSupply[],thresholds:BarInventoryThreshold[],freshness:'LIVE'|'STALE'|'UNAVAILABLE',index:BarOrderIndex,basis?:BarOrder['calculationBasis']){
  const base=alcoholParReplenishment(items,thresholds,freshness),sources=new Map(items.map(row=>[row.uuid,row]));
  return base.rows.map((row):BarOrderLine=>{
   const source=sources.get(row.uuid)!,purchaseUnit=barPurchaseUnit(source,thresholds.find(t=>t.supplyUuid===row.uuid));
@@ -42,10 +43,11 @@ export function barOrderLines(items:BarSupply[],thresholds:BarInventoryThreshold
   const mismatch=pending.some(line=>normalized(line.unit)!==normalized(purchaseUnit||''));
   const outstanding=mismatch?0:pending.reduce((sum,line)=>sum+Math.max(0,line.quantity-line.received),0);
   const receiptPending=index.receipts.some(receipt=>receipt.uuid===row.uuid&&!later(source.lastCountDate,receipt.at));
-  const purchaseWarning=source.stockConfirmed===false?'Usable stock unconfirmed.':receiptPending?'Received stock not yet reconciled in Parrot; confirm the physical count before another order.':mismatch?'Outstanding order unit changed; reconcile before ordering.':!purchaseUnit?'Purchasing presentation unconfirmed; no bottle or pack size inferred.':row.quantity===null?row.reason:null;
-  const purchaseQuantity=purchaseWarning?null:Math.ceil(Math.max(0,row.quantity!-outstanding));
+  const authoritative=basis==='PARROT_STOCK_TO_PAR';
+  const purchaseWarning=source.stockConfirmed===false?'Usable stock unconfirmed.':authoritative&&row.current<0?'Negative Parrot stock; review before ordering.':!authoritative&&receiptPending?'Received stock not yet reconciled in Parrot; confirm the physical count before another order.':mismatch?'Outstanding order unit changed; reconcile before ordering.':!purchaseUnit?'Purchasing presentation unconfirmed; no bottle or pack size inferred.':row.quantity===null?row.reason:null;
+  const purchaseQuantity=purchaseWarning?null:Math.ceil(Math.max(0,row.quantity!-(authoritative?0:outstanding)));
   const amount=purchaseQuantity===0?0:purchaseQuantity===null||row.unitCost===null||row.costUnitConfirmed===false?null:cents(purchaseQuantity*row.unitCost);
-  return{...row,purchaseUnit,outstanding,purchaseQuantity,purchaseAmount:amount!==null&&Number.isSafeInteger(Math.round(amount*100))?amount:null,purchaseWarning,supplier:{uuid:source.supplierUuid||null,name:source.supplier||null},supplyId:source.supplyId||null,presentation:{name:source.presentationName,unit:source.presentationUnit,recipeUnit:source.recipeUnit||null,multiplier:source.presentationToRecipeMultiplier??null}};
+  return{...row,...(authoritative&&row.current>=0&&source.stockConfirmed===true?{warnings:row.warnings.filter(w=>w!=='PHYSICAL COUNT REQUIRED')}:{ }),purchaseUnit,outstanding,purchaseQuantity,purchaseAmount:amount!==null&&Number.isSafeInteger(Math.round(amount*100))?amount:null,purchaseWarning,supplier:{uuid:source.supplierUuid||null,name:source.supplier||null},supplyId:source.supplyId||null,presentation:{name:source.presentationName,unit:source.presentationUnit,recipeUnit:source.recipeUnit||null,multiplier:source.presentationToRecipeMultiplier??null}};
  });
 }
 export function receivedQuantities(order:BarOrder){
