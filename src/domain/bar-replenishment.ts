@@ -14,12 +14,12 @@ export type BarOrderIndex={schemaVersion:1;open:BarOutstanding[];receipts:Array<
 export const emptyBarOrderIndex=():BarOrderIndex=>({schemaVersion:1,open:[],receipts:[]});
 export type BarDraftSource={items:BarSupply[];thresholds:BarInventoryThreshold[];asOf:string;freshness:'LIVE'|'STALE';truncated:boolean;standardRevision:number;index:BarOrderIndex;indexRevision:number};
 /** A draft is a view of saved stock and policy. Only explicit confirmation freezes it. */
-export const barDraftSourceKey=(source:BarDraftSource)=>JSON.stringify([source.asOf,source.standardRevision,source.indexRevision]);
+export const barDraftSourceKey=(source:BarDraftSource)=>JSON.stringify(['PARROT_STOCK_TO_PAR',source.asOf,source.standardRevision,source.indexRevision]);
 export function barLiveDraft(order:BarOrder,source:BarDraftSource):BarOrder{
  if(order.status!=='DRAFT')return order;
- const lines=barOrderLines(source.items,source.thresholds,source.freshness,source.index,order.calculationBasis);
+ const lines=barOrderLines(source.items,source.thresholds,source.freshness,source.index,'PARROT_STOCK_TO_PAR');
  if(source.truncated)for(const line of lines){line.purchaseWarning='Inventory population is incomplete; review the missing coverage before ordering.';line.purchaseQuantity=null;line.purchaseAmount=null;}
- return {...order,sourceAsOf:source.asOf,sourceFreshness:source.freshness,standardRevision:source.standardRevision,lines};
+ return {...order,calculationBasis:'PARROT_STOCK_TO_PAR',sourceAsOf:source.asOf,sourceFreshness:source.freshness,standardRevision:source.standardRevision,lines};
 }
 export const barCalendarDate=(at=new Date())=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(at);
 export const shiftBarDate=(date:string,days:number)=>new Date(Date.parse(`${date}T12:00:00Z`)+days*86400000).toISOString().slice(0,10);
@@ -49,6 +49,15 @@ export function barOrderLines(items:BarSupply[],thresholds:BarInventoryThreshold
   const amount=purchaseQuantity===0?0:purchaseQuantity===null||row.unitCost===null||row.costUnitConfirmed===false?null:cents(purchaseQuantity*row.unitCost);
   return{...row,...(authoritative&&row.current>=0&&source.stockConfirmed===true?{warnings:row.warnings.filter(w=>w!=='PHYSICAL COUNT REQUIRED')}:{ }),purchaseUnit,outstanding,purchaseQuantity,purchaseAmount:amount!==null&&Number.isSafeInteger(Math.round(amount*100))?amount:null,purchaseWarning,supplier:{uuid:source.supplierUuid||null,name:source.supplier||null},supplyId:source.supplyId||null,presentation:{name:source.presentationName,unit:source.presentationUnit,recipeUnit:source.recipeUnit||null,multiplier:source.presentationToRecipeMultiplier??null}};
  });
+}
+/** The header and current draft share buying units, exclusions and rounding.
+ * Recorded orders never become stock or a deduction from this full PAR gap. */
+export function barParReviewEstimate(items:BarSupply[],thresholds:BarInventoryThreshold[],freshness:'LIVE'|'STALE'|'UNAVAILABLE',truncated=false){
+ const lines=barOrderLines(items,thresholds,freshness,emptyBarOrderIndex(),'PARROT_STOCK_TO_PAR');
+ const rows=lines.map(line=>({...line,estimatedAmount:line.purchaseAmount,suggestedQuantity:line.purchaseQuantity,unit:line.purchaseUnit||line.unit,reason:[line.reason,line.purchaseWarning].filter(Boolean).filter((reason,index,all)=>all.indexOf(reason)===index).join(' · ')||null}));
+ const known=rows.filter(row=>row.estimatedAmount!==null),sum=cents(known.reduce((total,row)=>total+row.estimatedAmount!,0));
+ const complete=freshness==='LIVE'&&!truncated&&rows.length>0&&known.length===rows.length&&Number.isSafeInteger(Math.round(sum*100));
+ return{rows,total:complete?sum:null,knownSubtotal:known.length&&Number.isSafeInteger(Math.round(sum*100))?sum:null,status:complete?'COMPLETE' as const:known.length?'PARTIAL' as const:'UNAVAILABLE' as const,truncated};
 }
 export function receivedQuantities(order:BarOrder){
  const result:Record<string,number>={};for(const event of order.history)if(event.type==='RECEIVE')for(const [uuid,n]of Object.entries(event.quantities||{}))result[uuid]=(result[uuid]||0)+n;return result;

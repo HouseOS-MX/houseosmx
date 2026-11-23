@@ -44,7 +44,7 @@ it('automatically aligns a stale draft with saved stock/PAR, clears prior acknow
  const threshold={supplyUuid:item.uuid,supplyId:null,name:item.name,unitLabel:'bottle',minimum:20,ideal:30,updatedAt:'2026-11-16'};
  const props={liveDraft:true,sourceAsOf:new Date().toISOString(),sourceFreshness:'LIVE' as const,standardRevision:134,items:[item],thresholds:[threshold]};
  await act(async()=>{renderer!.update(<BarReplenishmentPanel {...props}/>);});
- expect(text()).toContain('Draft updates automatically');expect(text()).toContain('8,700.00');
+ expect(text()).toContain('Current Parrot stock to full PAR gap');expect(text()).toContain('8,700.00');
  await act(async()=>{await button('Show copyable order').props.onClick();});
  expect(renderer!.root.findByProps({'aria-label':'Supplier order text'}).props.value).toContain('\t20\tbottle\t435\t8700');
  await act(async()=>{renderer!.root.findAllByType('input').find(row=>row.props.type==='checkbox')!.props.onChange({target:{checked:true}});});

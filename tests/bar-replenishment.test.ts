@@ -70,13 +70,13 @@ describe('saved order workflow, authorization, receipts and producer alarm persi
   const before=structuredClone([...f.docs]);await expect(change('ORDER',1,{acknowledgeEstimate:true,reviewSource:key})).rejects.toThrow('changed during review');
   expect([...f.docs]).toEqual(before);expect(f.events).toHaveLength(1);
  });
- it('projects drafts without writes, keeps receipt exclusions, and never changes a placed snapshot',async()=>{
+ it('projects current drafts without writes, keeps receipts as separate context, and never changes a placed snapshot',async()=>{
   await change('GENERATE',0);const saved=(await readBarReplenishment(property)).order!,index=emptyBarOrderIndex();
   index.open=[{id:'other',deliveryDate:'2026-11-10',lines:[{uuid:supply.uuid,unit:'bottle',quantity:3,received:1}]}];
   const source={items:[supply],thresholds:[{...threshold,ideal:30}],asOf:new Date().toISOString(),freshness:'LIVE' as const,truncated:false,standardRevision:5,index,indexRevision:2};
-  expect(barLiveDraft(saved,source).lines[0]).toMatchObject({par:30,outstanding:2,purchaseQuantity:24});
+  expect(barLiveDraft(saved,source).lines[0]).toMatchObject({par:30,outstanding:2,purchaseQuantity:26});
   index.receipts=[{uuid:supply.uuid,at:'2026-11-16T14:00:00Z',orderId:'other'}];
-  expect(barLiveDraft(saved,source).lines[0].purchaseQuantity).toBeNull();
+  expect(barLiveDraft(saved,source).lines[0].purchaseQuantity).toBe(26);
   expect(barLiveDraft(saved,{...source,index:emptyBarOrderIndex(),truncated:true}).lines[0].purchaseQuantity).toBeNull();
   const placed={...saved,status:'ORDERED' as const};expect(barLiveDraft(placed,source)).toBe(placed);
   expect((await readBarReplenishment(property)).order).toEqual(saved);expect(f.events).toHaveLength(1);
