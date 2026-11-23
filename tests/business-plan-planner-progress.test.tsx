@@ -11,9 +11,9 @@ const source=()=>withBusinessPlanReview(structuredClone(imported) as BusinessPla
 it('shows the complete dated live-board reading separately from unchanged workbook and business evidence',()=>{
  const snapshot=source(),before=JSON.stringify(snapshot),progress=reviewedPlannerProgress(snapshot)!;
  expect(progress.coverage).toEqual({expected:57,observed:57,complete:true});expect(progress.counts).toEqual({completed:27,overdue:2,undated:28,otherOpen:0});
- expect(progress.observedAt).toBe('2026-11-23T03:34:57.227Z');expect(progress.completedItems).toHaveLength(27);expect(progress.overdueItems.map(item=>item.finish)).toEqual(['2026-11-06','2026-11-20']);
+ expect(progress.observedAt).toBe('2026-11-23T13:45:53.541Z');expect(progress.completedItems).toHaveLength(27);expect(progress.overdueItems.map(item=>item.finish)).toEqual(['2026-11-06','2026-11-20']);
  const html=renderToStaticMarkup(<BusinessPlanSummary snapshot={snapshot} operatingDate="2026-11-22"/>);
- expect(html).toContain('Planner-reported delivery');expect(html).toContain('Completed');expect(html).toContain('Overdue');expect(html).toContain('Finish date missing');expect(html).toContain('Manual snapshot');expect(html).toContain('22 Nov 2026, 21:34');
+ expect(html).toContain('Planner-reported delivery');expect(html).toContain('Completed');expect(html).toContain('Overdue');expect(html).toContain('Finish date missing');expect(html).toContain('Manual snapshot');expect(html).toContain('23 Nov 2026, 07:45');
  expect(html).toContain('Room revenue YoY');expect(html).toContain('not collections, profit or attributable plan benefit');expect(html).not.toContain('data-plan-schedule="ON_TRACK"');expect(html).not.toContain('role="progressbar"');
  expect(JSON.stringify(snapshot)).toBe(before);expect(snapshot.tasks.every(task=>task.status==='Not Started')).toBe(true);expect(snapshot.sources).toEqual(imported.sources);
 });
@@ -35,7 +35,7 @@ it.each(['partial','missing-row','bad-total','negative','missing-completion','ba
 });
 it('retains the original observation clock across roadmap rollover and performs no reads or writes',()=>{
  const snapshot=source(),before=JSON.stringify(snapshot);const request=vi.fn(()=>{throw Error('No new network reads')});vi.stubGlobal('fetch',request);
- try{for(const date of ['2026-11-22','2026-11-29']){const html=renderToStaticMarkup(<BusinessPlanSummary snapshot={snapshot} operatingDate={date}/>);expect(html).toContain('2026-11-23T03:34:57.227Z');expect(html).toContain('Manual snapshot');expect(html).not.toContain('CURRENT Planner');}expect(request).not.toHaveBeenCalled();expect(JSON.stringify(snapshot)).toBe(before);}finally{vi.unstubAllGlobals()}
+ try{for(const date of ['2026-11-22','2026-11-29']){const html=renderToStaticMarkup(<BusinessPlanSummary snapshot={snapshot} operatingDate={date}/>);expect(html).toContain('2026-11-23T13:45:53.541Z');expect(html).toContain('Manual snapshot');expect(html).not.toContain('CURRENT Planner');}expect(request).not.toHaveBeenCalled();expect(JSON.stringify(snapshot)).toBe(before);}finally{vi.unstubAllGlobals()}
 });
 it('isolates returned review objects without mutating the original private Planner reading',()=>{
  const first=source();first.review!.plannerProgress!.counts.completed=0;first.review!.plannerProgress!.completedItems.splice(0);
