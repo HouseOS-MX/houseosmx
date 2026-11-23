@@ -1,11 +1,10 @@
 "use client";
 import {OverviewCardSlot} from './OverviewCardSlot';
-import {Card} from './Primitives';
 
 import {type CSSProperties,type ReactNode} from "react";
 import {combineWeeklyRevenueStates} from "@/domain/overview-financial-pulse";
 import {BAR_DAILY_AVERAGE_TARGET_MXN,BAR_WEEKLY_TARGET_MXN} from "@/domain/bar-performance";
-import type {OverviewFinancialPulse,OverviewRevenuePeriod,OverviewSeriesPoint,WeeklyRevenueComponent,WeeklyRevenuePerformance} from "@/domain/overview-financial-pulse";
+import type {OverviewFinancialPulse,OverviewRevenuePeriod,OverviewSeriesPoint,WeeklyRevenueComponent} from "@/domain/overview-financial-pulse";
 import {overviewFreshnessLabel,type OverviewSourceAttempt,type OverviewSourceResult} from "@/domain/overview-source-result";
 import {mergeManagementAlertProjections,projectFinancialManagementAlerts,type ManagementAlertProjection} from "@/domain/management-alerts";
 import {OVERVIEW_FINANCIAL_REFRESH_MS,useOverviewSource} from "@/lib/use-overview-source";
@@ -13,7 +12,7 @@ import styles from "./OverviewFinancialPulses.module.css";
 import {useAccessSession} from '@/components/AccessGate';
 import {overviewFinancialAccess} from '@/domain/overview-financial-access';
 import {SourceAuthorizationError,clientSecurityIdentity} from '@/lib/client-security-context';
-import {LoadingCard,SourceBoundary,SourceFeedback} from './LoadingFeedback';
+import {SourceBoundary,SourceFeedback} from './LoadingFeedback';
 
 type AttentionReason={label:string;title:string;detail:string;tone:"CRITICAL"|"WATCH"|"CLEAR"|"INFO"};
 export type OverviewFinancialPulseState={data:OverviewFinancialPulse|null;error:string;source:OverviewSourceResult<OverviewFinancialPulse>;bedSource?:OverviewSourceResult<OverviewFinancialPulse>;barSource?:OverviewSourceResult<OverviewFinancialPulse>};
@@ -100,25 +99,6 @@ function RevenuePanel({title,meta,kind,available,reason,periods,href,weekly}:{ti
   return <section className={`card ${styles.pulseCard}`} data-overview-pulse={kind.toLowerCase()}><div className="cardhead"><h3>{title}</h3><span>{meta}</span></div>{!available||!periods.length?<div className={styles.unavailable}><b>{available?"Source unavailable":"Restricted"}</b><span>{reason||"No canonical period data is available."}</span></div>:<div className={styles.periodGrid}>{periods.map(period=>kind==="BED"?<BedPeriodCell key={period.key} period={period} weekly={weekly}/>:<BarPeriodCell key={period.key} period={period}/>)}</div>}<div className={styles.footer}><span>{kind==="BED"?"DFR roomRevenue only · no collections, DRR, total revenue or House Revenue":"Parrot finished-order facts · open and completed dates remain distinct"}</span>{available&&<a href={href}>Open canonical source →</a>}</div></section>;
 }
 
-function WeeklyComponent({label,value,comparisonLabel}:{label:"BED"|"BAR";value:WeeklyRevenueComponent;comparisonLabel:string}){
-  const tone=value.state==="ON_PACE"?styles.good:value.state==="WATCH"?styles.watch:value.state==="AT_RISK"?styles.risk:styles.neutral;
-  return <article className={styles.weeklyComponent} data-weekly-revenue-component={label.toLowerCase()}>
-    <div><span>{label}</span><b className={tone}>{value.percent===null?"NOT ESTABLISHED":`${pacePercent(value.percent)}% · ${stateLabel(value.state)}`}</b></div>
-    <p>{value.currentRevenue===null?"Current completed period unavailable":`${money.format(value.currentRevenue)} current`} · {value.comparisonRevenue===null?`${comparisonLabel} unavailable`:`${money.format(value.comparisonRevenue)} ${comparisonLabel}`}</p>
-    <small>{value.basis}</small><small>{value.reason}</small>
-  </article>;
-}
-
-function WeeklyRevenuePerformanceCard({value}:{value:WeeklyRevenuePerformance}){
-  const tone=value.state==="ON_PACE"?styles.good:value.state==="WATCH"?styles.watch:value.state==="AT_RISK"?styles.risk:styles.neutral;
-  return <section className={`card ${styles.weeklyPerformance}`} data-weekly-revenue-performance={value.state}>
-    <div className="cardhead"><h3>Weekly Revenue Performance</h3><span>revenue performance only · ISO Monday–Sunday</span></div>
-    <div className={styles.weeklyHeader}><div><span>Overall</span><b className={tone}>{stateLabel(value.state)}</b><p>{value.reason}</p></div><div><span>Completed service days</span><b>{value.week.completedDays}</b><p>{value.week.monday} → {value.week.sunday}{value.week.completedThrough?` · status through ${value.week.completedThrough}`:" · today remains provisional"}</p></div></div>
-    <div className={styles.weeklyGrid}><WeeklyComponent label="BED" value={value.bed} comparisonLabel="prior-year equivalent weekdays"/><WeeklyComponent label="BAR" value={value.bar} comparisonLabel="previous-week equivalent weekdays"/></div>
-    <div className={styles.provisional}><b>Today live / provisional · excluded from status</b><span>Bed {value.provisional.bedRevenue===null?"unavailable":money.format(value.provisional.bedRevenue)} · {stateLabel(value.provisional.bedState)}</span><span>Bar {value.provisional.barRevenue===null?"unavailable":money.format(value.provisional.barRevenue)} · {stateLabel(value.provisional.barState)}</span></div>
-  </section>;
-}
-
 function financialAttempt(kind:"bed"|"bar",value:OverviewFinancialPulse,at:string):OverviewSourceAttempt<OverviewFinancialPulse>{
  const section=value[kind];
  if(!section.available)return{outcome:"SUCCESS",at,value};
@@ -199,8 +179,7 @@ function ManagementAttention({attention,financial}:{attention:AttentionReason[];
 export function OverviewFinancialPulses({attention,data,error,source,bedSource,barSource,showFinancial=true}:{attention:AttentionReason[];showFinancial?:boolean}&OverviewFinancialPulseState){
   const fallback={available:true,periods:[],reason:error||"Refreshing · no confirmed value available."};
   return <>
-    {showFinancial&&<><OverviewCardSlot name="financialFreshness"><div className={styles.financialFreshness} data-financial-freshness={source.state}><b>{source.latestAttempt===null?'Loading financial sources…':overviewFreshnessLabel(source)}</b><span>Passive financial refresh · 10 minutes</span></div></OverviewCardSlot>
-    <OverviewCardSlot name="weekly" busy={source.latestAttempt===null}>{data?.weeklyRevenuePerformance?<WeeklyRevenuePerformanceCard value={data.weeklyRevenuePerformance}/>:source.latestAttempt===null?<LoadingCard label="Weekly Revenue Performance"/>:<Card title="Weekly Revenue Performance"><SourceFeedback source={source} label="Weekly revenue"/><p>Complete saved weekly evidence is unavailable.</p></Card>}</OverviewCardSlot>
+    {showFinancial&&<><OverviewCardSlot name="financialFreshness"><div id="weekly-revenue-performance" className={styles.financialFreshness} data-financial-freshness={source.state}><b>{source.latestAttempt===null?'Loading financial sources…':overviewFreshnessLabel(source)}</b><span>Passive financial refresh · 10 minutes</span></div></OverviewCardSlot>
     <OverviewCardSlot name="bed" busy={!data?.bed.periods.length&&(bedSource??source).latestAttempt===null}>    <SourceBoundary source={bedSource??source} label="Bed Revenue Pulse" className={styles.pulseCard} available={Boolean(data?.bed.periods.length)}><RevenuePanel title="Bed Revenue Pulse" meta={`Cloudbeds DFR · roomRevenue · ${overviewFreshnessLabel(bedSource??source)}`} kind="BED" {...(data?.bed??fallback)} weekly={data?.weeklyRevenuePerformance?.bed} href="/operations/cloudbeds/finance"/></SourceBoundary></OverviewCardSlot>
     <OverviewCardSlot name="bar" busy={!data?.bar.periods.length&&(barSource??source).latestAttempt===null}>    <SourceBoundary source={barSource??source} label="Bar Pulse" className={styles.pulseCard} available={Boolean(data?.bar.periods.length)}><RevenuePanel title="Bar Pulse" meta={`Parrot · current reporting policy · ${overviewFreshnessLabel(barSource??source)}`} kind="BAR" {...(data?.bar??fallback)} href="/operations/bar"/></SourceBoundary></OverviewCardSlot>
     </>}

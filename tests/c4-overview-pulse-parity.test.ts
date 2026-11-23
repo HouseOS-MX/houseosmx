@@ -35,7 +35,8 @@ describe("C4 shared pulse grammar and canonical horizon",()=>{
   const today=card(panel(main(fixture()),"bed"),"TODAY");expect(today).toContain("MX$123.45");expect(today).toContain("LIVE DAY");expect(today).toContain("Current-day comparison is not approved");expect(today).not.toMatch(/<dt>PACE|PACE NOT ESTABLISHED|TARGET \/ DAY/);
  });
  it("reads Bed Week from the existing weekly evaluator rather than unestablished period pace",()=>{
-  const week=card(panel(main(fixture()),"bed"),"WEEK");
+  const html=main(fixture()),week=card(panel(html,"bed"),"WEEK");
+  expect(html).not.toContain('data-overview-slot="weekly"');expect(html).not.toContain('data-weekly-revenue-performance=');expect(html).toContain('id="weekly-revenue-performance"');
   for(const value of ["COMPLETED DAYS</dt><dd>1","CURRENT COMPLETED-DAY REVENUE</dt><dd>MX$19,800","PRIOR-YEAR COMPARABLE</dt><dd>MX$18,000","110.0%","ON PACE","Canonical ISO equivalent weekdays"])expect(week).toContain(value);
  });
  it("keeps Bed Month's canonical YoY pace and live total distinct",()=>{
