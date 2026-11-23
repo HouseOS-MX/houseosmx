@@ -13,6 +13,15 @@ export type OverviewSavedManagement={
  sync:{syncedAt:string|null;freshness:'LIVE'|'STALE';staleReason?:string};
 };
 
+export function classifyOverviewSavedManagement(value:OverviewSavedManagement,at:string):OverviewSourceAttempt<OverviewSavedManagement>{
+ if(value.sync.freshness==='LIVE'&&value.sync.syncedAt)return{outcome:'SUCCESS',at,value,confirmedAt:value.sync.syncedAt};
+ // Apply the incoming historical-only projection even after a previously live
+ // management read. Otherwise the generic retained-value rule would resurrect
+ // the prior, now-expired Accounting fields instead of these explicit nulls.
+ const original=value.sync.syncedAt??value.historicalRevenue.totalRevenue.snapshotAt??value.historicalRevenue.roomRevenue.snapshotAt??undefined;
+ return{outcome:'PARTIAL',at,value,confirmedAt:original,error:value.sync.staleReason||'Saved management confirmation is retained; historical revenue has independent provenance.'};
+}
+
 export function validateOverviewSavedManagement(value:unknown,date:string):OverviewSavedManagement{
  const row=value as OverviewSavedManagement|null;
  // Check the clock again when the request completes: a pre-midnight response
@@ -30,3 +39,4 @@ export function historicalRevenueLabel(date:string,field:HistoricalRevenueField)
  const time=new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(field.snapshotAt));
  return `${basis} · ${field.state==='RETAINED'?'LAST CONFIRMED':'Confirmed report'} · snapshot ${time}${field.partial?' · partial financial coverage':''} · finalization not established`;
 }
+import type {OverviewSourceAttempt} from './overview-source-result';
