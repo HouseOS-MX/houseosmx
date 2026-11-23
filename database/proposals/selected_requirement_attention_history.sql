@@ -39,7 +39,14 @@ end;$$;
 -- reconciler has not yet updated that Requirement's own version.
 create function public.houseos_attention_context(p_id uuid)
 returns text language sql stable security definer set search_path=pg_catalog,public as $$
- select md5(jsonb_build_object('case',(select c from public.houseos_shared_documents h,jsonb_array_elements(coalesce(h.state_json->'guestCases','[]'::jsonb)) c where h.scope='house' and c->>'id'=r.guest_case_id),
+ select md5(jsonb_build_object('case',(select case
+  -- Only this released detector rewrites autoCase.time and these two source
+  -- clocks on an otherwise identical confirmation. Retain detectedAt, every
+  -- outcome/evidence/physical/status field and all unknown fields unchanged.
+  when r.source='GUEST' and r.policy_json->>'standardId'='std-frontdesk-noshow' and r.guest_case_id like 'FD-AUTO-NOSHOW-%'
+   and c->>'category'='No-show' and jsonb_typeof(c->'noShow')='object'
+  then (c-'time')||jsonb_build_object('noShow',(c->'noShow')-'observedAt'-'lastObservedAt')
+  else c end from public.houseos_shared_documents h,jsonb_array_elements(coalesce(h.state_json->'guestCases','[]'::jsonb)) c where h.scope='house' and c->>'id'=r.guest_case_id),
   'event',(select e from public.houseos_shared_documents t,jsonb_array_elements(coalesce(t.state_json->'calendarEvents','[]'::jsonb)) e where t.scope='tools' and e->>'id'=r.event_id))::text)
  from public.houseos_requirements r where r.id=p_id;
 $$;

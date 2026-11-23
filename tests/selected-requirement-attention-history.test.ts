@@ -4,6 +4,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import type {PGlite} from '@electric-sql/pglite';
 import {fixtureDatabase,reset,document,requirement,OWNER,OTHER,PROPERTY,id} from './commissioning-reset-fixture';
 import {attentionSelection,attentionSelectionText,attentionHistoryCommand,ATTENTION_SELECTION_DIGEST,type AttentionSelection} from '@/domain/requirement-attention-history';
+import {mergeNoShowSource,newNoShowCaseControl,type NoShowSourceObservation} from '@/domain/front-desk-no-show';
 
 let db:PGlite,day:string,selection:AttentionSelection,digest:string,installedBefore:unknown;
 const scope='requirement-attention-history-v1:'+PROPERTY;
@@ -88,6 +89,25 @@ it('does not hide newly created obligations or convert physical/work states to c
  await query("update houseos_requirements set updated_at=now(),priority='CRITICAL',deadline=now()::text where id=$1",[id(2)]);
  expect(await hidden()).toHaveLength(63);expect(await hidden()).not.toContain(id(66));expect((await query('select status from houseos_requirements where id=$1',[id(66)]))[0].status).toBe('WAITING_VERIFICATION');
  expect((await query("select state_json->'guestCases' c from houseos_shared_documents where scope='house'"))[0].c[0].blockedUnitIds).toEqual(['physical-bed']);
+});
+it('retains governed No-show history through actual source-confirmation clocks, but restores changed status and physical facts',async()=>{
+ const caseId='FD-AUTO-NOSHOW-synthetic';
+ const observation:NoShowSourceObservation={reservationID:'synthetic',guestName:'Synthetic Guest',detectionKind:'OVERDUE_NON_ARRIVAL',path:'ONE_NIGHT',nights:1,checkIn:day,checkOut:day,sourceStatus:'confirmed',operatingDate:day,observedAt:'2026-11-23T13:00:00Z'};
+ const original={id:caseId,time:'2026-11-23T13:00:00Z',category:'No-show',status:'OPEN',blockedUnitIds:[],noShow:newNoShowCaseControl(observation)};
+ await query("update houseos_requirements set source='GUEST',source_ref=$1,guest_case_id=$1,policy_json=jsonb_build_object('source','PUBLISHED_STANDARD','standardId','std-frontdesk-noshow') where id=$2",[caseId,id(1)]);
+ await document(db,'house',{operatingDate:day,guestCases:[original],rooms:{BLOCK:'BLOCKED'}});
+ selection.versions[0].rowHash=(await query('select md5(to_jsonb(r)::text) h from houseos_requirements r where id=$1',[id(1)]))[0].h;
+ const next=createHash('sha256').update(attentionSelectionText(selection)).digest('hex');
+ for(const name of ['houseos_selected_attention_snapshot','houseos_record_selected_attention'])await db.exec((await query('select pg_get_functiondef(oid) def from pg_proc where proname=$1',[name]))[0].def.replaceAll(digest,next));digest=next;
+ await commit((await preview()).token);
+ // These are the actual mergeNoShowSource fields and autoCase.time written by
+ // front-desk-automation on a confirmation with unchanged reservation facts.
+ const confirmed={...original,time:'2026-11-23T13:10:00Z',noShow:mergeNoShowSource(original.noShow,{...observation,observedAt:'2026-11-23T13:10:00Z'})};
+ await document(db,'house',{operatingDate:day,guestCases:[confirmed],rooms:{BLOCK:'BLOCKED'}},2);
+ expect(await hidden()).toContain(id(1));
+ expect((await query("select state_json->'guestCases' c from houseos_shared_documents where scope='house'"))[0].c[0]).toEqual(confirmed);
+ await document(db,'house',{operatingDate:day,guestCases:[{...confirmed,status:'RECOVERY_IN_PROGRESS',blockedUnitIds:['new-physical-hold']}],rooms:{BLOCK:'BLOCKED'}},3);
+ expect(await hidden()).not.toContain(id(1));
 });
 it('denies Maintenance inclusion, substituted/duplicate selections, other roles/properties and revoked Owners',async()=>{
  const p=await preview();await expect(preview(OTHER)).rejects.toThrow(/Owner/);

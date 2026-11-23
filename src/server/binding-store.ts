@@ -69,14 +69,14 @@ export async function recordCommissioningHistory(actorId:string,propertyId:strin
 /** Selected-history preview is a read-only POST (bounded manifest, no URL IDs).
  * Commits are never automatically retried; recovery reads the original receipt. */
 export async function previewSelectedAttention(actorId:string,propertyId:string,selection:import('@/domain/requirement-attention-history').AttentionSelection){
- return remoteRequest<import('@/domain/requirement-attention-history').AttentionHistoryPreview>('rpc/houseos_preview_selected_attention',{method:'POST',body:JSON.stringify({p_actor:actorId,p_property:propertyId,p_selection:selection})});
+ return remoteRequest<import('@/domain/requirement-attention-history').AttentionHistoryPreview>('rpc/houseos_preview_selected_attention',{method:'POST',signal:AbortSignal.timeout(15_000),body:JSON.stringify({p_actor:actorId,p_property:propertyId,p_selection:selection})});
 }
 export async function recordSelectedAttention(actorId:string,propertyId:string,command:import('@/domain/requirement-attention-history').AttentionHistoryCommand){
- return remoteRequest<import('@/domain/requirement-attention-history').AttentionHistoryReceipt|{conflict:true;error:string}>('rpc/houseos_record_selected_attention',{method:'POST',body:JSON.stringify({p_actor:actorId,p_property:propertyId,p_selection:command.selection,p_request:command.requestId,p_token:command.previewToken,p_reason:command.reason})});
+ return remoteRequest<import('@/domain/requirement-attention-history').AttentionHistoryReceipt|{conflict:true;error:string}>('rpc/houseos_record_selected_attention',{method:'POST',signal:AbortSignal.timeout(15_000),body:JSON.stringify({p_actor:actorId,p_property:propertyId,p_selection:command.selection,p_request:command.requestId,p_token:command.previewToken,p_reason:command.reason})});
 }
 export async function readSelectedAttentionReceipt(actorId:string,propertyId:string,requestId:string){
  const q=new URLSearchParams({p_actor:actorId,p_property:propertyId,p_request:requestId});
- return remoteRequest<{receipt:import('@/domain/requirement-attention-history').AttentionHistoryReceipt|null}>(`rpc/houseos_read_selected_attention_receipt?${q}`);
+ return remoteRequest<{receipt:import('@/domain/requirement-attention-history').AttentionHistoryReceipt|null}>(`rpc/houseos_read_selected_attention_receipt?${q}`,{signal:AbortSignal.timeout(15_000)});
 }
 type CommissioningBaselineProof={schemaVersion:1;propertyId:string;proofs:Array<{id:string;updatedAt:string;controlUpdatedAt:string|null}>};
 let inFlightBaselineProof:Promise<CommissioningBaselineProof>|undefined;
