@@ -1,3 +1,4 @@
 import {CommissioningHistory} from '@/components/CommissioningHistory';
 import {CommissioningReset} from '@/components/CommissioningReset';
-export default function CommissioningResetPage(){return <div className="page"><CommissioningReset/><CommissioningHistory/></div>;}
+import {SelectedRequirementHistory} from '@/components/SelectedRequirementHistory';
+export default function CommissioningResetPage(){return <div className="page"><SelectedRequirementHistory/><CommissioningReset/><CommissioningHistory/></div>;}
