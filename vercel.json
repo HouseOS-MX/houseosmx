@@ -245,7 +245,8 @@
       "fix/a-completed-revenue-retention-20261122": false,
       "fix/a-current-bar-draft-full-par-20261122": false,
       "fix/b-requirements-risk-continuity-20261123": false,
-      "investigate/a-parrot-stock-events-20261123": false
+      "investigate/a-parrot-stock-events-20261123": false,
+      "ui/d-pnl-readability-20261123": false
     }
   },
   "crons": [
