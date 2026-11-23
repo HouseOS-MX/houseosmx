@@ -1,0 +1,88 @@
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {IncomeStatement} from '@/components/IncomeStatement';
+import {expenseTaxonomy} from '@/config/finance/expense-taxonomy';
+import {summarizeExpenses,type ExpenseRow} from '@/domain/accounting-expenses';
+import {incomeStatement,type IncomeStatementSource} from '@/domain/income-statement';
+
+const at='2026-11-23T13:00:00Z';
+const row=(leaf:string,amount:number,patch:Partial<ExpenseRow>={}):ExpenseRow=>({id:'SYN-'+leaf,classificationId:null,revision:1,source:'ACCOUNTING',expenseDate:'2026-10-05',amount,currency:'MXN',category:expenseTaxonomy.find(c=>c.level3===leaf)!,description:'Synthetic '+leaf,supplier:'',reference:'',paid:null,paidFromAccount:null,paymentDate:null,paymentRequestId:null,barPurchaseId:null,treatment:'PNL_COST',...patch});
+function fixture(rows:ExpenseRow[]=[row('External Laundry Service Fees',200),row('Bar Staff Wages',1200),row('Monthly Rent Payment',500),row('Electricity',300),row('Mortgage Interest Payment',50),row('Beer',100)]):IncomeStatementSource{
+ const days=Array.from({length:31},(_,i)=>({date:`2026-10-${String(i+1).padStart(2,'0')}`,amount:1500,revision:1,confirmedAt:at}));
+ return{propertyId:'8335835769864192',period:'2026-10',currency:'MXN',incomeAllowed:true,summary:summarizeExpenses(rows,'2026-10','MXN',days),incomeEvidence:{archiveReadFailed:false,days:days.map(d=>({date:d.date,hostel:{amount:1000,observedAmount:1000,confirmedAt:at,state:'CLOSED'},bar:{amount:500,observedAmount:500,confirmedAt:at,state:'CLOSED'}}))}};
+}
+const render=(source=fixture(),business:''|'HOSTEL'|'BAR'='')=>renderToStaticMarkup(<IncomeStatement source={source} business={business} actorId="synthetic-owner"/>);
+const summary=(html:string)=>html.match(/<table aria-label="Recorded P&amp;L summary">([\s\S]*?)<\/table>/)![1];
+const result=(html:string)=>summary(html).match(/<tr[^>]*><th[^>]*>Recorded result[\s\S]*?<\/tr>/)![0];
+beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(at);vi.stubGlobal('React',React);});
+afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
+
+it('puts recorded revenue, every cost partition, total and result before the unchanged full statement disclosure',()=>{
+ const source=fixture(),before=JSON.stringify(source),html=render(source),main=summary(html),model=incomeStatement(source,'',new Date(at));
+ const labels=['Rooms revenue','Bar net sales','Net revenue · reported sources','Services · recorded','Payroll &amp; benefits · recorded','Rent · recorded','Operating expenses · recorded','Interest expense · recorded','P&amp;L costs awaiting statement allocation','Total recorded P&amp;L costs','Recorded result · provisional'];
+ expect(labels.map(label=>main.indexOf(label))).toEqual([...labels.map(label=>main.indexOf(label))].sort((a,b)=>a-b));
+ expect(labels.every(label=>main.includes(label))).toBe(true);
+ expect(model.services+model.payroll+model.rent+model.operating+model.interest+model.pendingAllocation).toBe(model.recordedCosts);
+ expect(result(html)).toContain('44,150.00');expect(result(html)).toContain('94.95%');
+ expect(main).not.toContain('Gross profit');expect(main).not.toContain('Depreciation &amp; amortization');
+ expect(html.indexOf('Recorded result · provisional')).toBeLessThan(html.indexOf('Full income statement · accounting gaps and recorded subtotals'));
+ expect(JSON.stringify(source)).toBe(before);
+});
+
+it('keeps unsupported accounting subtotals and their exact unavailable qualifications accessible under a closed native disclosure',()=>{
+ const html=render(),full=html.slice(html.indexOf('Full income statement · accounting gaps and recorded subtotals'));
+ for(const label of ['Cost of sales and services','Gross profit','Operating income','Income before taxes','Income tax expense','Net income'])expect(full).toContain(label);
+ expect(full).toContain('Complete cost of sales/services is missing; not replaced with zero.');
+ expect(full).toContain('External financial-statement adjustments require Accounting review.');
+ expect(html).toMatch(/<details[^>]*><summary>Full income statement/);expect(html).not.toMatch(/<details[^>]*open[^>]*><summary>Full income statement/);
+});
+
+it.each(['','HOSTEL','BAR'] as const)('keeps %s business amounts, matching-date percentages and original entries on the same model',business=>{
+ const source=fixture(),model=incomeStatement(source,business,new Date(at)),html=render(source,business),main=summary(html);
+ expect(main).toContain(new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}).format(model.recordedCosts!));
+ expect(result(html)).toContain(new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}).format(model.recordedResult!));
+ expect(main.includes('Rooms revenue')).toBe(business!=='BAR');expect(main.includes('Bar net sales')).toBe(business!=='HOSTEL');
+ expect(main).toContain('Read-only original entry');expect(html).toContain('Recorded-total reconciliation &amp; presentation mapping');
+});
+
+it.each(['missing source','unclassified treatment','reconciliation mismatch','denied income'] as const)('keeps %s blocking the recorded result, without manufacturing a percentage',reason=>{
+ const source=fixture();
+ if(reason==='missing source')source.incomeEvidence!.days[0].bar.amount=null;
+ if(reason==='unclassified treatment')source.summary=summarizeExpenses([...source.summary.rows,row('Office Supplies',20,{treatment:'UNCLASSIFIED'})],'2026-10','MXN',source.summary.income.days);
+ if(reason==='reconciliation mismatch')source.summary.rows[0].expenseDate='2026-09-30';
+ if(reason==='denied income')source.incomeAllowed=false;
+ const html=render(source);expect(result(html)).toContain('Unavailable');expect(result(html)).toContain('matching period revenue required');
+ expect(result(html)).not.toMatch(/[0-9]+\.[0-9]+%/);
+ if(reason==='missing source')expect(html.slice(0,html.indexOf('<table'))).toContain('role="status"');
+});
+
+it('preserves zero versus unavailable, negative results and the existing percent denominator',()=>{
+ const source=fixture([row('Office Supplies',100)]);for(const d of source.incomeEvidence!.days){d.hostel.amount=0;d.bar.amount=0;}source.summary=summarizeExpenses(source.summary.rows,'2026-10','MXN',source.summary.income.days.map(d=>({...d,amount:0})));
+ const html=render(source);expect(summary(html)).toContain('>0.00</td>');expect(result(html)).toContain('(100.00)');expect(result(html)).toContain('matching period revenue required');
+ source.incomeEvidence!.days[0].bar.amount=null;expect(result(render(source))).toContain('Unavailable');
+});
+
+it('does not display converted revenue, result or percentages for a non-MXN view',()=>{
+ const source=fixture();source.currency='USD';source.summary=summarizeExpenses(source.summary.rows.map(r=>({...r,currency:'USD'})),'2026-10','USD',source.summary.income.days);
+ const html=render(source);expect(result(html)).toContain('Unavailable');expect(result(html)).not.toMatch(/[0-9]+\.[0-9]+%/);expect(summary(html)).toContain('Actual USD');
+});
+
+it('keeps summary and full statement equivalent after an explicit date cutoff without dropping later records',async()=>{
+ vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);const source=fixture([row('Office Supplies',200),row('Electricity',300,{expenseDate:'2026-10-31'})]);source.incomeEvidence!.days[30].bar.amount=null;
+ let tree:ReactTestRenderer;await act(async()=>{tree=create(<IncomeStatement source={source} business="" actorId="synthetic-owner"/>);});
+ await act(async()=>tree!.root.findByType('select').props.onChange({target:{value:'2026-10-30'}}));
+ const tables=tree!.root.findAllByType('table'),main=tables.find(t=>t.props['aria-label']==='Recorded P&L summary')!,full=tables.find(t=>t.props['aria-label']==='Income statement actuals')!;
+ const findResult=(table:typeof main)=>table.findAllByType('tr').find(r=>r.findAllByType('th').some(c=>c.children.some(child=>typeof child==='string'&&child.includes('Recorded result · provisional'))))!.findAllByType('td').map(c=>c.children.join(''));
+ expect(findResult(main)).toEqual(findResult(full));expect(findResult(main)[0]).toBe('44,800.00');expect(tree!.root.findAllByType('p').some(p=>p.children.filter(c=>typeof c!=='object').join('').includes('1 later expense entries'))).toBe(true);expect(source.summary.rows).toHaveLength(2);
+ await act(async()=>tree!.unmount());
+});
+
+it('keeps context, date window, coverage warnings, source clocks, close qualification and original attribution available without requests',()=>{
+ const source=fixture(),before=JSON.stringify(source),fetch=vi.fn(()=>{throw Error('Unexpected provider or reader request');});vi.stubGlobal('fetch',fetch);
+ const html=render(source);for(const text of ['Apapacho','2026-10-01','2026-10-31','PROVISIONAL · RECORDED BASIS','31/31 matching source dates','Statement coverage window','Recorded-total reconciliation','Original identity / revision','FINAL reporting']){
+  if(text==='FINAL reporting')expect(html).toContain('Final reporting requires month-end');else expect(html).toContain(text);
+ }
+ expect(fetch).not.toHaveBeenCalled();expect(JSON.stringify(source)).toBe(before);
+});
