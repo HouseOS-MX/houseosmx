@@ -22,15 +22,22 @@ function OutcomeEvidence({review}:{review:PlanOutcomeReview}){
 }
 
 export function BusinessPlanSummary({snapshot,operatingDate}:{snapshot:BusinessPlanSnapshot;operatingDate:string|null}){
- const review=businessPlanReview(snapshot,operatingDate),{period,tasks}=review,planner=snapshot.sources.planner;
+ const review=businessPlanReview(snapshot,operatingDate),{period,tasks,schedule}=review,planner=snapshot.sources.planner;
  return <section className={`card ${styles.card}`} aria-labelledby="business-plan-title">
   <div className={styles.heading}><span className={styles.eyebrow}>Q4 business plan · 2026</span><a href={snapshot.sources.weekly.url}>Roadmap ↗</a></div>
   <h2 id="business-plan-title" className={styles.outcome}>Results &amp; next actions</h2>
+  <div className={styles.scheduleLine} aria-label="Roadmap schedule" aria-describedby="business-plan-schedule-evidence">
+   <strong className={styles.scheduleState} data-plan-schedule={schedule.state}><i aria-hidden="true"/>{schedule.state==='ON_TRACK'?'On track':schedule.state==='AT_RISK'?'At risk':schedule.state==='BEHIND'?'Behind':'Awaiting confirmation'}</strong>
+   {schedule.state!=='AWAITING_CONFIRMATION'&&<span>Reviewed <time dateTime={schedule.asOf}>{dateLabel(schedule.asOf)}</time> · Manual assessment</span>}
+   {period?<span>{dateLabel(period.start)}–{dateLabel(period.end)} · Due {dateLabel(period.end)}{schedule.daysRemaining!==null&&<> · {schedule.daysRemaining===0?'Due today':`${schedule.daysRemaining} calendar day${schedule.daysRemaining===1?'':'s'} to due date`}</>}</span>:<span>Roadmap period unavailable</span>}
+  </div>
   {review.outcomes?<OutcomeEvidence review={review.outcomes}/>:<p className={styles.status}>Reviewed outcome evidence is unavailable. The original source commitments remain below.</p>}
   <div className={styles.weeklyFocus}>
    {period?<p><b>Weekly focus · {dateLabel(period.start)}–{dateLabel(period.end)}:</b> {review.outcome}</p>:<p>{operatingDate?'No commitments cover this date in the dated import. This does not establish that no work is due.':'House operating date unavailable. Current commitments cannot be selected.'}</p>}
   </div>
   <details className={styles.details}><summary><strong>Open weekly plan <span className={styles.arrow} aria-hidden="true">→</span></strong><span className={styles.caption}>{review.outcomes?`Evidence reviewed ${dateLabel(review.outcomes.reviewedAt)}`:`Imported ${dateLabel(snapshot.importedAt)}`} · Manual update</span></summary>
+   <p id="business-plan-schedule-evidence"><b>Schedule assessment:</b> {schedule.reason} Reviewed <time dateTime={schedule.asOf}>{evidenceTime(schedule.asOf)} CDMX</time> · Manual update. {review.confirmedDate?`Time remaining uses the confirmed House date ${dateLabel(review.confirmedDate)}; it measures calendar time, not completed work.`:'Time remaining cannot be established without a confirmed House date.'}</p>
+   {schedule.proof.length>0&&<ul>{schedule.proof.map((proof,index)=><li key={index}><p>{proof.text}</p><a href={proof.url}>{proof.source} ↗</a> · <time dateTime={proof.asOf}>{evidenceTime(proof.asOf)} CDMX</time></li>)}</ul>}
    <section className={styles.management} aria-labelledby="business-plan-review"><h3 id="business-plan-review">Next management action</h3><p>{review.managementAction}</p><p className={styles.caption}>Blank planner fields do not prove that no one is accountable in practice. Management must confirm the owner and verifier within existing authority; no assignment is changed here.</p></section>
    {period&&<p className={styles.caption}>{tasks.length} source commitments · Due {dateLabel(period.end)} · {review.accountability}. The Q4 evidence above retains its own periods; it is not this week’s measured achievement.</p>}
    {period&&<section aria-labelledby="business-plan-proof-gate"><h3 id="business-plan-proof-gate">This week’s shared roadmap proof gate</h3><p id="business-plan-proof-evidence">{period.acceptance}</p></section>}

@@ -237,7 +237,8 @@
       "feat/c-business-plan-capital-icons-20261120": false,
       "fix/b-event-checklist-save-speed-20261120": false,
       "fix/b-event-checklist-atomic-20261120": false,
-      "feat/c-business-plan-outcomes-20261121": false
+      "feat/c-business-plan-outcomes-20261121": false,
+      "ui/c-business-plan-schedule-status-20261122": false
     }
   },
   "crons": [
