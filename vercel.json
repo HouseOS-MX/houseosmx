@@ -243,7 +243,8 @@
       "feat/b-automatic-bar-weekly-draft-20261122": false,
       "ui/b-attention-compact-20261122": false,
       "fix/a-completed-revenue-retention-20261122": false,
-      "fix/a-current-bar-draft-full-par-20261122": false
+      "fix/a-current-bar-draft-full-par-20261122": false,
+      "ui/d-pnl-readability-20261123": false
     }
   },
   "crons": [
