@@ -9,6 +9,7 @@ import {overviewFreshnessLabel,type OverviewSourceAttempt,type OverviewSourceRes
 import {mergeManagementAlertProjections,projectFinancialManagementAlerts,type ManagementAlertProjection} from "@/domain/management-alerts";
 import {OVERVIEW_FINANCIAL_REFRESH_MS,useOverviewSource} from "@/lib/use-overview-source";
 import styles from "./OverviewFinancialPulses.module.css";
+import {ManagementAttentionView} from "./OverviewAttention";
 import {useAccessSession} from '@/components/AccessGate';
 import {overviewFinancialAccess} from '@/domain/overview-financial-access';
 import {SourceAuthorizationError,clientSecurityIdentity} from '@/lib/client-security-context';
@@ -165,15 +166,7 @@ function ManagementAttention({attention,financial}:{attention:AttentionReason[];
   const {data,error}=useManagementAlerts(),financialProjection=financial?projectFinancialManagementAlerts({asOf:financial.asOf,bed:financial.bed,bar:financial.bar,weekly:financial.weeklyRevenuePerformance,discountReview:financial.discountReview,visibility:{bed:financial.bed.available,bar:financial.bar.available}}):null;
   const projection=mergeManagementAlertProjections(financial?.asOf??data?.asOf??new Date().toISOString(),[financialProjection,data]),alerts=projection.alerts,conditions=projection.conditions,facts=alerts.filter(alert=>alert.source==="REQUIREMENT").map(alert=>alert.fact.toLowerCase());
   const existing=attention.filter(reason=>!facts.some(fact=>fact.includes(reason.title.toLowerCase())));
-  return <section className={`card ${styles.attention}`} data-management-attention="true"><div className="cardhead"><h3>Management alerts &amp; attention</h3><span>derived projection · no second alert record</span></div>
-    <div className={styles.attentionGrid}>
-      {alerts.map(alert=><article className={`${styles.attentionItem} ${alert.severity==="CRITICAL"?styles.attentionCritical:alert.severity==="HIGH_PRIORITY"||alert.severity==="AT_RISK"||alert.severity==="WATCH"?styles.attentionAlert:styles.attentionInfo}`} data-management-alert={alert.id} key={alert.id}><div><span>{alert.severity.replaceAll("_"," ")} · {stateLabel(alert.source)}</span><b>{alert.fact}</b><small>{alert.freshness} · Owner: {alert.owner}</small></div><p><strong>Impact:</strong> {alert.impact}</p><p><strong>Action:</strong> {alert.action}</p><a href={alert.href}>Open canonical source →</a></article>)}
-      {existing.map(reason=><article className={`${styles.attentionItem} ${reason.tone==="CRITICAL"?styles.attentionCritical:reason.tone==="WATCH"?styles.attentionAlert:styles.attentionInfo}`} key={`${reason.label}-${reason.title}`}><div><span>{reason.label}</span><b>{reason.title}</b></div><p>{reason.detail}</p><a href={attentionHref(reason)}>Open canonical source →</a></article>)}
-    </div>
-    {(conditions.length>0||error)&&<div className={styles.conditions} data-management-alert-conditions="true"><b>Source readiness · conditions, not management alerts</b>{conditions.map(condition=><span key={condition.id}><a href={condition.href}>{condition.label}</a> · {condition.freshness} · {condition.reason}</span>)}{error&&<span>Management alert projection unavailable · {error}</span>}</div>}
-    {!alerts.length&&!existing.length&&!conditions.length&&!error&&<p className={styles.clear}>No management-review condition is currently established.</p>}
-    <div className={styles.footer}><span>Projection only · acknowledgement is unavailable in v1 · canonical resolution removes the alert</span><a href="/operations/automation">Open Control Queue →</a></div>
-  </section>;
+  return <ManagementAttentionView alerts={alerts} conditions={conditions} existing={existing.map(reason=>({...reason,href:attentionHref(reason)}))} error={error}/>;
 }
 
 export function OverviewFinancialPulses({attention,data,error,source,bedSource,barSource,showFinancial=true}:{attention:AttentionReason[];showFinancial?:boolean}&OverviewFinancialPulseState){

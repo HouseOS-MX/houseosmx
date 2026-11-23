@@ -32,7 +32,8 @@ import {readOperationalOverview,mergeOperationalProgress} from '@/lib/overview-o
 import type {OverviewSourceResult} from '@/domain/overview-source-result';
 import styles from '@/app/operations/overview/overview.module.css';
 import layout from './OverviewOperationalSurface.module.css';
-import attentionStyles from './OverviewFinancialPulses.module.css';
+import {AttentionRow} from './OverviewAttention';
+import attentionStyles from './OverviewAttention.module.css';
 
 const WEATHER='https://api.open-meteo.com/v1/forecast?latitude=19.4326&longitude=-99.1332&current=temperature_2m,weather_code&hourly=precipitation_probability,precipitation&daily=precipitation_probability_max,temperature_2m_max,temperature_2m_min&timezone=America%2FMexico_City&forecast_days=1';
 const label=(value:string)=>value.replaceAll('_',' ');
@@ -89,7 +90,7 @@ export function OperationalAttention({data}:{data:StaffOverview|undefined}){
  if(controls?.maintenance.active)rows.push({label:'Maintenance',title:`${controls.maintenance.active} urgent or critical maintenance items`,detail:`${controls.maintenance.critical} critical · recorded operational controls.`,href:'/tools/maintenance'});
  if(summary?.atRisk||summary?.verificationRequired)rows.push({label:'Operational Requirements',title:`${summary.atRisk} Requirements at risk`,detail:`${summary.verificationRequired} awaiting verification · ${summary.escalated} escalated · ${summary.overdue} overdue`,href:'/operations/automation'});
  if(context?.verificationEvidence?.state==='INCOMPLETE'||context?.verificationEvidence?.state==='UNAVAILABLE')rows.push({label:'Work evidence',title:'Housekeeping completion is not established',detail:context.verificationEvidence.detail,href:'/operations/housekeeping'});
- return <section className={`card ${attentionStyles.attention}`} data-overview-section="operational-attention"><div className="cardhead"><h3>Operational attention</h3><span>canonical controls · permitted operational scope</span></div><div className={attentionStyles.attentionGrid}>{rows.map(row=><article className={`${attentionStyles.attentionItem} ${attentionStyles.attentionAlert}`} key={row.label}><div><span>{row.label}</span><b>{row.title}</b></div><p>{row.detail}</p><AuthorizedLink href={row.href}>Open canonical source →</AuthorizedLink></article>)}</div>{!rows.length&&<p className={attentionStyles.clear}>No material operating exception recorded in the available sources.</p>}</section>;
+ return <section className={`card ${attentionStyles.surface}`} data-overview-section="operational-attention"><div className={`cardhead ${attentionStyles.heading}`}><h3>Operational attention</h3></div><div className={attentionStyles.list}>{rows.map(row=><AttentionRow severity={row.label==='Work evidence'?context!.verificationEvidence!.state:'ATTENTION'} category={row.label} title={row.title} key={row.label} action={<AuthorizedLink href={row.href}>Review source <span aria-hidden="true">→</span></AuthorizedLink>}><p>{row.detail}</p></AttentionRow>)}</div>{!rows.length&&<p className={attentionStyles.clear}>No material operating exception recorded in the available sources.</p>}</section>;
 }
 
 /** Shared presentation; only House Overview supplies authorized financial data. */
