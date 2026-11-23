@@ -9,6 +9,7 @@ import {mergeNoShowSource,newNoShowCaseControl,type NoShowSourceObservation} fro
 let db:PGlite,day:string,selection:AttentionSelection,digest:string,installedBefore:unknown;
 const scope='requirement-attention-history-v1:'+PROPERTY;
 const sql=readFileSync('database/proposals/selected_requirement_attention_history.sql','utf8');
+const contextOptimization=readFileSync('database/proposals/selected_requirement_attention_context_performance.sql','utf8');
 const originalReaders=readFileSync('tests/fixtures/selected-history-installed-readers.sql','utf8');
 const query=async<T=any>(q:string,p:unknown[]=[])=> (await db.query<T>(q,p)).rows;
 const preview=async(actor=OWNER,s=selection)=>(await query('select houseos_preview_selected_attention($1,$2,$3::jsonb) v',[actor,PROPERTY,JSON.stringify(s)]))[0].v;
@@ -34,7 +35,49 @@ beforeEach(async()=>{
  await db.exec(originalReaders);
  installedBefore=await query("select proname,pg_get_functiondef(oid) definition,proacl::text acl,proconfig from pg_proc where proname in('houseos_same_managed_confirmation','houseos_commissioning_owner','houseos_commissioning_baseline_rows','houseos_preview_commissioning_reset','houseos_reset_commissioning_backlog','houseos_preserve_commissioning_baseline') order by proname");
  await db.exec(sql.replaceAll(ATTENTION_SELECTION_DIGEST,digest));
+ // Keep the actual installed scalar readers as isolated equivalence oracles.
+ for(const [original,isolated] of [['houseos_selected_attention_snapshot','fixture_old_selected_snapshot'],['houseos_current_commissioning_baseline','fixture_old_selected_reader']]){
+  const definition=(await query('select pg_get_functiondef(oid) def from pg_proc where proname=$1',[original]))[0].def;
+  await db.exec(definition.replace('public.'+original+'(', 'public.'+isolated+'('));
+ }
+ const snapshotHash=(await query("select md5(prosrc) h from pg_proc where proname='houseos_selected_attention_snapshot'"))[0].h;
+ // Only the synthetic manifest digest changes the installed snapshot's body hash.
+ await db.exec(contextOptimization.replaceAll(ATTENTION_SELECTION_DIGEST,digest).replace('5f49c6ed7126c17352a5708125e0bc9f',snapshotHash));
 },30000);
+
+const rebindSyntheticSelection=async()=>{
+ const rows=await query("select id,to_char(updated_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') as \"updatedAt\",md5(to_jsonb(r)::text) as \"rowHash\" from houseos_requirements r where id=any($1::uuid[]) order by id",[selection.versions.map(v=>v.id)]);
+ selection={...selection,versions:rows};const next=createHash('sha256').update(attentionSelectionText(selection)).digest('hex');
+ for(const name of ['houseos_selected_attention_snapshot','fixture_old_selected_snapshot','houseos_record_selected_attention']){
+  const definition=(await query('select pg_get_functiondef(oid) def from pg_proc where proname=$1',[name]))[0].def;
+  await db.exec(definition.replaceAll(digest,next));
+ }digest=next;
+};
+it('bulk context preserves the complete scalar snapshot/token and legacy reader for null, case, event, No-show and unknown evidence',async()=>{
+ await query("update houseos_requirements set guest_case_id=case when id=$1 then 'case-1' when id=$2 then 'FD-AUTO-NOSHOW-fixture' end,event_id=case when id=$3 then 'event-1' end,source=case when id=$2 then 'GUEST' else source end,policy_json=case when id=$2 then '{\"standardId\":\"std-frontdesk-noshow\"}'::jsonb else policy_json end where id=any($4::uuid[])",[id(1),id(2),id(3),[id(1),id(2),id(3)]]);
+ const cases=[{id:'case-1',status:'OPEN',blockedUnitIds:['unit-1'],unknown:{proof:'retained'}},{id:'FD-AUTO-NOSHOW-fixture',category:'No-show',time:'12:00',noShow:{observedAt:'first',lastObservedAt:'first',detectedAt:'original',unknown:'retained'}}];
+ const events=[{id:'event-1',date:day,status:'PUBLISHED',unknown:{proof:'retained'}}];
+ await document(db,'house',{operatingDate:day,guestCases:cases});await document(db,'tools',{calendarEvents:events});await rebindSyntheticSelection();
+ const compare=async()=>{
+  const actual=(await query('select houseos_selected_attention_snapshot($1,$2::jsonb) v',[PROPERTY,JSON.stringify(selection)]))[0].v;
+  const original=(await query('select fixture_old_selected_snapshot($1,$2::jsonb) v',[PROPERTY,JSON.stringify(selection)]))[0].v;
+  expect(actual).toEqual(original);return actual;
+ };
+ const first=await compare();expect(first.complete).toBe(true);expect(Object.keys(first.entries)).toHaveLength(51);
+ cases[1].time='13:00';cases[1].noShow!.observedAt='later';cases[1].noShow!.lastObservedAt='later';await document(db,'house',{operatingDate:day,guestCases:cases},2);
+ expect((await compare()).token).toBe(first.token);
+ await commit((await preview()).token);
+ expect((await query('select fixture_old_selected_reader($1) v',[PROPERTY]))[0].v).toEqual((await query('select houseos_current_commissioning_baseline($1) v',[PROPERTY]))[0].v);
+ cases[0].unknown!.proof='new evidence';events[0].unknown.proof='new event evidence';await document(db,'house',{operatingDate:day,guestCases:cases},3);await document(db,'tools',{calendarEvents:events},2);
+ const old=(await query('select fixture_old_selected_reader($1) v',[PROPERTY]))[0].v;
+ expect((await query('select houseos_current_commissioning_baseline($1) v',[PROPERTY]))[0].v).toEqual(old);expect(old.proofs.map((v:any)=>v.id)).not.toContain(id(1));expect(old.proofs.map((v:any)=>v.id)).not.toContain(id(3));
+});
+it.each(['case','event'])('bulk context retains scalar duplicate linked %s failure',async(kind)=>{
+ await query(`update houseos_requirements set ${kind==='case'?'guest_case_id':'event_id'}='duplicate' where id=$1`,[id(1)]);
+ await document(db,kind==='case'?'house':'tools',kind==='case'?{operatingDate:day,guestCases:[{id:'duplicate'},{id:'duplicate'}]}:{calendarEvents:[{id:'duplicate',date:day},{id:'duplicate',date:day}]});await rebindSyntheticSelection();
+ await expect(query('select fixture_old_selected_snapshot($1,$2::jsonb)',[PROPERTY,JSON.stringify(selection)])).rejects.toThrow(/more than one row/);
+ await expect(preview()).rejects.toThrow(/more than one row/);
+});
 
 it('retires only 51 selected versions, leaving Maintenance, unselected work, original sources and history unchanged',async()=>{
  const before=await snapshots(),p=await preview();expect(p.available).toBe(true);expect(p.approvedTargets).toBe(51);expect(p.selectionDigest).toBe(digest);
