@@ -1,18 +1,41 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {useAccessSession} from '@/components/AccessGate';
-import {businessPlanReview,canReadBusinessPlan,isBusinessPlanSnapshot,type BusinessPlanSnapshot,type PlanOutcomeReview} from '@/domain/business-plan';
+import {businessPlanReview,canReadBusinessPlan,isBusinessPlanSnapshot,type BusinessPlanSnapshot,type PlanOutcomeReview,type PlannerProgressReview} from '@/domain/business-plan';
 import {clientSecurityIdentity} from '@/lib/client-security-context';
 import styles from './BusinessPlanCard.module.css';
 
 const dateLabel=(date:string)=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'America/Mexico_City'}).format(new Date(date.length===10?date+'T12:00:00Z':date));
 const evidenceTime=(value:string)=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'America/Mexico_City',hourCycle:'h23'}).format(new Date(value));
 
+function PlannerProgress({progress}:{progress:PlannerProgressReview}){
+ return <div className={styles.plannerProgress} role="region" aria-label="Planner reported progress">
+  <div className={styles.progressHeading}><strong>Planner-reported delivery · Apapacho Q4</strong><a href={progress.url}>Open Planner ↗</a></div>
+  <dl className={styles.progressCounts}>
+   <div data-progress-state="COMPLETED"><dt><i aria-hidden="true"/>Completed</dt><dd><strong>{progress.counts.completed}</strong><span> / {progress.coverage.observed} items</span></dd></div>
+   <div data-progress-state="OVERDUE"><dt><i aria-hidden="true"/>Overdue</dt><dd><strong>{progress.counts.overdue}</strong><span> items</span></dd></div>
+   <div data-progress-state="UNDATED"><dt><i aria-hidden="true"/>Finish date missing</dt><dd><strong>{progress.counts.undated}</strong><span> open items</span></dd></div>
+   {progress.counts.otherOpen>0&&<div data-progress-state="OPEN"><dt><i aria-hidden="true"/>Other open</dt><dd><strong>{progress.counts.otherOpen}</strong><span> items</span></dd></div>}
+  </dl>
+  <p className={styles.progressClock}>Planner read <time dateTime={progress.observedAt}>{evidenceTime(progress.observedAt)} CDMX</time> · Manual snapshot</p>
+ </div>;
+}
+
+function PlannerDetails({progress}:{progress:PlannerProgressReview}){
+ return <section aria-label="Planner progress details">
+  <h3>Planner-reported delivery</h3><p>{progress.scope}: all {progress.coverage.observed} listed items read <time dateTime={progress.observedAt}>{evidenceTime(progress.observedAt)} CDMX</time>. Task counts use the live board’s reported completion and overdue flags; separate items with the same title remain separate. This is not a weighted progress score or verified business benefit.</p>
+  <h3>Overdue in Planner · {progress.counts.overdue}</h3><ul className={styles.plannerItems}>{progress.overdueItems.map((item,index)=><li key={index}>{item.title} <span>· Finish {dateLabel(item.finish)}</span></li>)}</ul>
+  <h3>Completed in Planner · {progress.counts.completed}</h3><ul className={styles.plannerItems}>{progress.completedItems.map((item,index)=><li key={index}>{item.title} <span>· {item.finish?`Finish ${dateLabel(item.finish)}`:'Finish unavailable'}</span></li>)}</ul>
+  <p>{progress.counts.undated} other open items have no finish date recorded in Planner. Their missing dates do not establish that they are overdue. Completion reports and linked acceptance evidence are separate.</p>
+  <p>Reloading House OS rereads this dated saved review; it does not query or change Planner. Later Planner changes need a new reviewed snapshot. <a href={progress.url}>Check the current board ↗</a></p>
+ </section>;
+}
+
 function OutcomeEvidence({review}:{review:PlanOutcomeReview}){
  const [expanded,setExpanded]=useState<string|null>(null);
  return <><div className={styles.columnHead} aria-hidden="true"><span>Outcome</span><span>Recorded result</span><span>Next action</span></div><ul className={styles.outcomes} aria-label="Five Q4 outcomes">{review.items.map(item=><li className={styles.outcomeRow} key={item.id}>
   <h3>{item.label}</h3>
-  <div className={styles.result}><p>{item.result}</p><span className={styles.rowLabel}> · {item.period}</span></div>
+  <div className={styles.result}>{item.signal?<div className={styles.outcomeSignal} data-evidence-kind={item.signal.kind} role="group" aria-label={item.result}><span className={styles.signalMark} aria-hidden="true"/><p aria-hidden="true"><strong>{item.signal.value}</strong> <span>{item.signal.label}</span></p></div>:<p>{item.result}</p>}<span className={styles.rowLabel}>{item.period}</span></div>
   <p className={styles.next}><b>Next · {item.responsibility}:</b> {item.nextAction}</p>
   <button className={styles.proofToggle} type="button" aria-label={`${item.label} evidence`} aria-expanded={expanded===item.id} aria-controls={`business-plan-outcome-${item.id}`} onClick={()=>setExpanded(value=>value===item.id?null:item.id)}><span aria-hidden="true">{expanded===item.id?'−':'+'}</span></button>
   <div className={styles.outcomeProof} id={`business-plan-outcome-${item.id}`} hidden={expanded!==item.id}>
@@ -22,30 +45,33 @@ function OutcomeEvidence({review}:{review:PlanOutcomeReview}){
 }
 
 export function BusinessPlanSummary({snapshot,operatingDate}:{snapshot:BusinessPlanSnapshot;operatingDate:string|null}){
- const review=businessPlanReview(snapshot,operatingDate),{period,tasks,schedule}=review,planner=snapshot.sources.planner;
+ const review=businessPlanReview(snapshot,operatingDate),{period,tasks,schedule,plannerProgress}=review,planner=snapshot.sources.planner;
  return <section className={`card ${styles.card}`} aria-labelledby="business-plan-title">
   <div className={styles.heading}><span className={styles.eyebrow}>Q4 business plan · 2026</span><a href={snapshot.sources.weekly.url}>Roadmap ↗</a></div>
   <h2 id="business-plan-title" className={styles.outcome}>Results &amp; next actions</h2>
-  <div className={styles.scheduleLine} aria-label="Roadmap schedule" aria-describedby="business-plan-schedule-evidence">
-   <strong className={styles.scheduleState} data-plan-schedule={schedule.state}><i aria-hidden="true"/>{schedule.state==='ON_TRACK'?'On track':schedule.state==='AT_RISK'?'At risk':schedule.state==='BEHIND'?'Behind':'Awaiting confirmation'}</strong>
-   {schedule.state!=='AWAITING_CONFIRMATION'&&<span>Reviewed <time dateTime={schedule.asOf}>{dateLabel(schedule.asOf)}</time> · Manual assessment</span>}
-   {period?<span>{dateLabel(period.start)}–{dateLabel(period.end)} · Due {dateLabel(period.end)}{schedule.daysRemaining!==null&&<> · {schedule.daysRemaining===0?'Due today':`${schedule.daysRemaining} calendar day${schedule.daysRemaining===1?'':'s'} to due date`}</>}</span>:<span>Roadmap period unavailable</span>}
-  </div>
+  {plannerProgress?<PlannerProgress progress={plannerProgress}/>:<div className={styles.scheduleLine} data-schedule-state={schedule.state} aria-label="Roadmap schedule" aria-describedby="business-plan-schedule-evidence">
+   <span className={styles.scheduleSymbol} aria-hidden="true">{schedule.state==='ON_TRACK'?'✓':schedule.state==='AT_RISK'?'!':schedule.state==='BEHIND'?'!':'?'}</span>
+   <div className={styles.scheduleAssessment}><span className={styles.scheduleCaption}>This week’s delivery</span><strong className={styles.scheduleState} data-plan-schedule={schedule.state}>{schedule.state==='ON_TRACK'?'On track':schedule.state==='AT_RISK'?'At risk':schedule.state==='BEHIND'?'Behind':'Awaiting confirmation'}</strong></div>
+   <div className={styles.scheduleDates}>{schedule.state!=='AWAITING_CONFIRMATION'&&<span>Reviewed <time dateTime={schedule.asOf}>{dateLabel(schedule.asOf)}</time> · Manual assessment</span>}
+   {period?<span>{dateLabel(period.start)}–{dateLabel(period.end)} · Due {dateLabel(period.end)}{schedule.daysRemaining!==null&&<> · {schedule.daysRemaining===0?'Due today':`${schedule.daysRemaining} calendar day${schedule.daysRemaining===1?'':'s'} to due date`}</>}</span>:<span>Roadmap period unavailable</span>}</div>
+  </div>}
+  {review.outcomes?.items.some(item=>item.signal)&&<p className={styles.evidenceLegend}><span><i data-evidence-kind="MEASURED" aria-hidden="true"/>Measured result</span><span><i data-evidence-kind="RECORDED" aria-hidden="true"/>Recorded delivery / milestone</span><span>Dated evidence · not this week’s delivery rating</span></p>}
   {review.outcomes?<OutcomeEvidence review={review.outcomes}/>:<p className={styles.status}>Reviewed outcome evidence is unavailable. The original source commitments remain below.</p>}
   <div className={styles.weeklyFocus}>
    {period?<p><b>Weekly focus · {dateLabel(period.start)}–{dateLabel(period.end)}:</b> {review.outcome}</p>:<p>{operatingDate?'No commitments cover this date in the dated import. This does not establish that no work is due.':'House operating date unavailable. Current commitments cannot be selected.'}</p>}
   </div>
   <details className={styles.details}><summary><strong>Open weekly plan <span className={styles.arrow} aria-hidden="true">→</span></strong><span className={styles.caption}>{review.outcomes?`Evidence reviewed ${dateLabel(review.outcomes.reviewedAt)}`:`Imported ${dateLabel(snapshot.importedAt)}`} · Manual update</span></summary>
+   {plannerProgress&&<PlannerDetails progress={plannerProgress}/>}
    <p id="business-plan-schedule-evidence"><b>Schedule assessment:</b> {schedule.reason} Reviewed <time dateTime={schedule.asOf}>{evidenceTime(schedule.asOf)} CDMX</time> · Manual update. {review.confirmedDate?`Time remaining uses the confirmed House date ${dateLabel(review.confirmedDate)}; it measures calendar time, not completed work.`:'Time remaining cannot be established without a confirmed House date.'}</p>
    {schedule.proof.length>0&&<ul>{schedule.proof.map((proof,index)=><li key={index}><p>{proof.text}</p><a href={proof.url}>{proof.source} ↗</a> · <time dateTime={proof.asOf}>{evidenceTime(proof.asOf)} CDMX</time></li>)}</ul>}
-   <section className={styles.management} aria-labelledby="business-plan-review"><h3 id="business-plan-review">Next management action</h3><p>{review.managementAction}</p><p className={styles.caption}>Blank planner fields do not prove that no one is accountable in practice. Management must confirm the owner and verifier within existing authority; no assignment is changed here.</p></section>
+   <section className={styles.management} aria-labelledby="business-plan-review"><h3 id="business-plan-review">Next management action</h3><p>{review.managementAction}</p><p className={styles.caption}>Blank workbook fields do not prove that no one is accountable in practice. Management must confirm the owner and verifier within existing authority; no assignment is changed here.</p></section>
    {period&&<p className={styles.caption}>{tasks.length} source commitments · Due {dateLabel(period.end)} · {review.accountability}. The Q4 evidence above retains its own periods; it is not this week’s measured achievement.</p>}
    {period&&<section aria-labelledby="business-plan-proof-gate"><h3 id="business-plan-proof-gate">This week’s shared roadmap proof gate</h3><p id="business-plan-proof-evidence">{period.acceptance}</p></section>}
-   {tasks.length?<ol className={styles.commitments} aria-label="This week’s source commitments">{review.commitments.map(task=><li key={task.id} aria-describedby={period?'business-plan-proof-evidence':undefined}><div className={styles.taskHeading}><span>{task.id}</span><strong>{task.task}</strong></div><p className={styles.taskMeta}>Due {dateLabel(task.due)} · Source owner: {task.owner||'not recorded'} · Source verifier: {task.verifier||'not recorded'}</p><p><b>Evidence to review:</b> {task.review.evidence}</p><p><b>Next review step:</b> {task.review.nextStep}</p><p className={styles.caption}>Imported planner status: {task.status} · Actual progress unconfirmed. The shared roadmap proof gate above applies.</p></li>)}</ol>:null}
+   {tasks.length?<ol className={styles.commitments} aria-label="This week’s source commitments">{review.commitments.map(task=>{const matches=plannerProgress?.currentTasks.filter(item=>item.title===task.task);const reported=matches?.length===1?matches[0]:null;return <li key={task.id} aria-describedby={period?'business-plan-proof-evidence':undefined}><div className={styles.taskHeading}><span>{task.id}</span><strong>{task.task}</strong></div><p className={styles.taskMeta}>Roadmap due {dateLabel(task.due)} · Workbook owner: {task.owner||'not recorded'} · Workbook verifier: {task.verifier||'not recorded'}</p><p><b>Evidence to review:</b> {task.review.evidence}</p><p><b>Next review step:</b> {task.review.nextStep}</p><p className={styles.caption}>{reported?`Planner reports ${reported.percentComplete}% complete · ${reported.finish?`Finish ${dateLabel(reported.finish)}`:'Finish date not recorded in Planner'}. `:''}Workbook import status: {task.status}. The shared roadmap acceptance gate remains separate from reported progress.</p></li>})}</ol>:null}
    <details className={styles.audit}><summary>Source evidence &amp; import limits</summary>
    {period&&<p>Roadmap period {period.number}: {period.title}. <a href={snapshot.sources.weekly.url}>Open Weekly Execution Control ↗</a></p>}
-   <p>{snapshot.reconciliation}</p><p>{snapshot.targetDecision}</p><p>{snapshot.governance}</p>
-   <p>All Tasks in OneDrive remains the task source. Deployed capability, routine staff use and verified business results are separate. No overall completion percentage is inferred.</p>
+   <p><b>Historical workbook reconciliation:</b> {snapshot.reconciliation}</p><p>{snapshot.targetDecision}</p><p>{snapshot.governance}</p>
+   <p>OneDrive retains the original task commitments and acceptance gates. The separately dated Planner reading supplies reported delivery progress. Neither source is changed here. Deployed capability, routine staff use and verified business results remain separate; no weighted completion percentage is inferred.</p>
    <p>This is a reviewed manual import, not an automatically updated plan. Reloading this card rereads the same saved import. A newer OneDrive edit appears here only after a new source review and import is approved.</p>
    {review.outcomes&&<p>Outcome evidence review: <time dateTime={review.outcomes.reviewedAt}>{evidenceTime(review.outcomes.reviewedAt)} CDMX</time>. Each proof keeps its own source clock and period. This review does not renew source confirmation, approve a target or update any operating record.</p>}
    <ul>{Object.entries(snapshot.sources).map(([key,source])=><li key={key}><a href={source.url}>{key==='bp'?'Business plan':key==='weekly'?'Weekly Execution Control (Apapacho roadmap)':key==='threeWeekly'?'Three-hostel weekly checklist (derived)':key==='strategy'?'Master Strategy':key==='scorecards'?'Scorecard (context only)':'Operational planner'} ↗</a><span> · {source.version} · Source modified {dateLabel(source.modifiedAt)}</span></li>)}</ul>

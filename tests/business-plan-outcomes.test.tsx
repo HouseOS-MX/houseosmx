@@ -24,6 +24,22 @@ it('distinguishes financial periods, revenue bases, provisional profit and unres
  await mount();const outcome=source().review!.outcomes!.items[0],proof=outcome.proof.map(p=>p.text).join(' ');
  expect(outcome.period).toBe('1–20 Nov 2026 vs 2025');expect(outcome.result).toContain('+31.9% YoY');expect(outcome.result).toContain('MX$1.08m');expect(proof).toContain('1,076,877.29');expect(proof).toContain('816,542.14');expect(proof).toContain('20 daily rows');expect(proof).toContain('not collections, profit or attributable plan benefit');expect(proof).toContain('including tax and excluding tips');expect(proof).toContain('PROVISIONAL');expect(proof).toContain('+15%');expect(proof).toContain('OPEN');expect(proof).toContain('+10%');expect(outcome.proof[0].asOf).toBe('2026-11-21T13:05:00Z');
 });
+it('makes dated evidence scannable without turning real results into an on-schedule assessment',async()=>{
+ const snapshot=source();snapshot.tasks.forEach(task=>task.status='Completed');await mount(snapshot,'2026-11-22');
+ const groups=panel().findAllByProps({role:'group'});
+ expect(groups.map(group=>group.props['aria-label'])).toEqual(snapshot.review!.outcomes!.items.map(item=>item.result));
+ expect(groups.map(group=>group.props['data-evidence-kind'])).toEqual(['MEASURED','RECORDED','RECORDED','MILESTONE','RECORDED']);
+ expect(groups.map(group=>group.findByType('strong').children.join(''))).toEqual(['+31.9%','16 · 30','7 / 7','Approved','Saved']);
+ for(const group of groups)expect(group.findByType('p').props['aria-hidden']).toBe('true');
+ expect(businessPlanReview(snapshot,'2026-11-22').schedule.state).toBe('AWAITING_CONFIRMATION');expect(view!.root.findByProps({'aria-label':'Planner reported progress'})).toBeDefined();
+ expect(text()).toContain('Dated evidence · not this week’s delivery rating');expect(text()).not.toContain('46 participants');
+ expect(view!.root.findAllByProps({role:'progressbar'})).toHaveLength(0);expect(fetch).not.toHaveBeenCalled();
+});
+it('retains the original result presentation when saved evidence has no visual metadata',async()=>{
+ const snapshot=source();snapshot.review!.outcomes!.items.forEach(item=>delete item.signal);delete snapshot.review!.plannerProgress;await mount(snapshot);
+ expect(panel().findAllByProps({role:'group'})).toHaveLength(0);for(const item of snapshot.review!.outcomes!.items)expect(text()).toContain(item.result);
+ expect(text()).not.toContain('Measured result');expect(text()).toContain('Awaiting confirmation');expect(fetch).not.toHaveBeenCalled();
+});
 it('does not equate publication, manual participation or policy with adoption and completed acceptance',async()=>{
  await mount();const items=source().review!.outcomes!.items;
  expect(items[1].result).toContain('16; Karaoke 30 recorded participants');expect(items[1].proof[0].text).toContain('no debrief saved');expect(items[1].proof[0].text).toContain('VERIFIED_MANUAL');expect(items[1].proof[1].text).toContain('10/67');
