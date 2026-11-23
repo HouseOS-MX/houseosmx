@@ -22,6 +22,11 @@ export function classifyOverviewSavedManagement(value:OverviewSavedManagement,at
  return{outcome:'PARTIAL',at,value,confirmedAt:original,error:value.sync.staleReason||'Saved management confirmation is retained; historical revenue has independent provenance.'};
 }
 
+export function managementFieldsAvailable(value:OverviewSavedManagement,now=Date.now()){
+ const at=Date.parse(value.sync.syncedAt??'');
+ return Number.isFinite(at)&&at<=now&&now-at<=30*60_000;
+}
+
 export function validateOverviewSavedManagement(value:unknown,date:string):OverviewSavedManagement{
  const row=value as OverviewSavedManagement|null;
  // Check the clock again when the request completes: a pre-midnight response
