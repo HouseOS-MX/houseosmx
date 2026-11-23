@@ -14,7 +14,7 @@ export function GuestSignalsUrgency({count,attention,current,propertyId='8335835
   // beyond the four visible tiles. WATCH/INFO alone never earns Action Required.
   const visible=authorized&&current&&Number.isSafeInteger(count)&&Number.isSafeInteger(attention)&&Number(attention)>0&&Number(attention)<=Number(count);
   if(!visible)return null;
-  return <div className={styles.urgency} data-guest-signals-urgency aria-label={`Action required · ${attention} guest ${attention===1?'signal':'signals'} need attention`}>
+  return <div className={styles.urgency} data-guest-signals-urgency aria-label={`Action required · ${attention} guest ${attention===1?'signal needs':'signals need'} attention`}>
     <span className={styles.dot} data-guest-signals-dot aria-hidden="true"/>
     <strong className={styles.action}>ACTION REQUIRED</strong><span className={styles.separator} aria-hidden="true">·</span>
     <span>{attention} guest {attention===1?'signal needs':'signals need'} attention</span>

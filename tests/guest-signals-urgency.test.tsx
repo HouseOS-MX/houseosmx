@@ -7,7 +7,7 @@ vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>session}));
 vi.mock('next/link',()=>({default:({children,prefetch,...props}:any)=><a {...props}>{children}</a>}));
 let view:ReactTestRenderer|undefined;
 type Props=React.ComponentProps<typeof GuestSignalsUrgency>;
-const props=(count:number|null|undefined=2):Props=>({count,current:true,items:[{id:'already-seen',title:'Anonymous concern',severity:'ATTENTION',status:'WATCHING'}]});
+const props=(count:number|null|undefined=2):Props=>({count,attention:count,current:true,items:[{id:'already-seen',title:'Anonymous concern',severity:'ATTENTION',status:'WATCHING'}]});
 const render=async(value:Props=props())=>act(async()=>{view=create(<GuestSignalsUrgency {...value}/>)});
 const update=async(value:Props=props())=>act(async()=>{view!.update(<GuestSignalsUrgency {...value}/>)});
 const dot=()=>view!.root.findByProps({'data-guest-signals-dot':true});
@@ -19,19 +19,27 @@ beforeEach(()=>{
  vi.stubGlobal('fetch',vi.fn(()=>{throw Error('Visual motion must not request data')}));
 });
 afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals()});
-describe('current active Guest Signals repeating dot',()=>{
+describe('current ATTENTION/CRITICAL Guest Signals repeating dot',()=>{
+ it('uses the complete canonical attention count, not the total or visible-row severities',async()=>{
+  await render({...props(6),attention:1,items:[{title:'Newest info',severity:'INFO',status:'ACTIVE'}]});
+  expect(text()).toContain('1 guest signal needs attention');expect(text()).not.toContain('6 guest signals need attention');
+  await update({...props(6),attention:0,items:[{title:'Older retained title',severity:'ATTENTION',status:'WATCHING'}]});expect(view!.toJSON()).toBeNull();
+ });
+ it.each([undefined,null,-1,0.5,Number.NaN,3])('cannot invent attention from an unavailable or invalid aggregate %s',async attention=>{
+  await render({...props(2),attention});expect(view!.toJSON()).toBeNull();
+ });
  it('preserves authorized count, copy, existing Review route and decorative dot',async()=>{
-  await render();expect(text()).toContain('2 active guest concerns');expect(text()).toContain('ACTION REQUIRED');
+  await render();expect(text()).toContain('2 guest signals need attention');expect(text()).toContain('ACTION REQUIRED');
   expect(view!.root.findByType('a').props.href).toBe('/operations/signals');expect(dot().props['aria-hidden']).toBe('true');
   expect(dot().props.onAnimationEnd).toBeUndefined();expect(fetch).not.toHaveBeenCalled();
  });
  it('keeps the same animated element during ordinary polls, copy changes and count changes',async()=>{
   await render();const first=dot();await update({...props(),items:[{id:'already-seen',title:'Updated copy',severity:'ATTENTION',status:'WATCHING'}]});expect(dot()).toBe(first);
-  await update(props(3));expect(dot()).toBe(first);expect(text()).toContain('3 active guest concerns');
+  await update(props(3));expect(dot()).toBe(first);expect(text()).toContain('3 guest signals need attention');
  });
  it('does not require stable IDs, new IDs or writable browser storage',async()=>{
-  await render({...props(1),items:[{title:'Anonymous concern',severity:'ATTENTION',status:'WATCHING'}]});expect(text()).toContain('1 active guest concern');expect(dot()).toBeTruthy();
-  await update({...props(2),items:[]});expect(text()).toContain('2 active guest concerns');expect(dot()).toBeTruthy();expect(fetch).not.toHaveBeenCalled();
+  await render({...props(1),items:[{title:'Anonymous concern',severity:'ATTENTION',status:'WATCHING'}]});expect(text()).toContain('1 guest signal needs attention');expect(dot()).toBeTruthy();
+  await update({...props(2),items:[]});expect(text()).toContain('2 guest signals need attention');expect(dot()).toBeTruthy();expect(fetch).not.toHaveBeenCalled();
  });
  it('keeps the effect available after navigation or refresh remount, independent of historical attention memory',async()=>{
   await render();const cls=dot().props.className;await act(async()=>view!.unmount());await render();expect(dot().props.className).toBe(cls);
@@ -41,7 +49,7 @@ describe('current active Guest Signals repeating dot',()=>{
  });
  it('does not show unknown/unavailable/retained data as current and recovers when genuine current data returns',async()=>{
   await render({...props(),current:false});expect(view!.toJSON()).toBeNull();await update({...props(),count:undefined});expect(view!.toJSON()).toBeNull();
-  await update(props());expect(text()).toContain('2 active guest concerns');await update({...props(),current:false});expect(view!.toJSON()).toBeNull();
+  await update(props());expect(text()).toContain('2 guest signals need attention');await update({...props(),current:false});expect(view!.toJSON()).toBeNull();
  });
  it('preserves verified identity, property and existing Review authorization boundaries',async()=>{
   session.verification='VERIFICATION_UNAVAILABLE';await render();expect(view!.toJSON()).toBeNull();
@@ -54,7 +62,7 @@ describe('current active Guest Signals repeating dot',()=>{
  it('keeps the attention label and count accessible without repeatedly announcing decorative motion',async()=>{
   await render();
   expect(dot().props['aria-hidden']).toBe('true');
-  expect(view!.root.findByProps({'data-guest-signals-urgency':true}).props['aria-label']).toBe('Action required · 2 active guest concerns');
+  expect(view!.root.findByProps({'data-guest-signals-urgency':true}).props['aria-label']).toBe('Action required · 2 guest signals need attention');
   expect(view!.root.findAll(node=>node.props['aria-live']||node.props.role==='alert')).toHaveLength(0);
   expect(view!.root.findByType('strong').children.join('')).toBe('ACTION REQUIRED');
   expect(view!.root.findByType('a').children.join('')).toBe('Review →');

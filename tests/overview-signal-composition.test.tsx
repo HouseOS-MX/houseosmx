@@ -24,6 +24,32 @@ beforeEach(()=>{vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRON
 afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals()});
 
 describe('Overview independent reported-problem composition',()=>{
+ it('never labels a retained empty snapshot CURRENT after the latest read fails',async()=>{
+  await mount(model([]));const refresh=vi.mocked(window.setInterval).mock.calls[1][0] as ()=>void;
+  vi.mocked(fetch).mockImplementation(async()=>{throw Error('Synthetic empty read failure')});await act(async()=>refresh());
+  const card=view!.root.findByProps({'data-guest-kpi':'signals'});expect(card.props['data-signals-state']).toBe('unknown');expect(text(card)).toContain('LAST_CONFIRMED');expect(text(card)).not.toMatch(/\bCURRENT\b/);expect(text(card)).not.toContain('No open guest signals');expect(text(view!.toJSON())).not.toContain('ACTION REQUIRED');
+ });
+ it('preserves attention on WATCHING lifecycle records and agrees with the observed seven-record severity split',async()=>{
+  await mount(model(Array.from({length:7},(_,i)=>row('aggregate-'+i,{severity:i<5?'ATTENTION':'WATCH',status:'WATCHING'}))));
+  const card=view!.root.findByProps({'data-guest-kpi':'signals'});expect(text(card)).toContain('7active signals5 need attention5 ATTENTION / CRITICAL · 2 WATCH / INFO');expect(text(view!.toJSON())).toContain('5 guest signals need attention');expect(card.findAllByType('li')).toHaveLength(4);
+ });
+ it.each(['House','Staff','Front Desk'])('distinguishes WATCH/INFO monitoring from ATTENTION/CRITICAL in the shared %s view',async surface=>{
+  const records=model([row('watch',{severity:'WATCH'}),row('info',{severity:'INFO'})]),projected=projectGuestSignals(records,true);
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({ok:true,signals:projected,hostelworld:null,hostelworldReadState:'NO_SNAPSHOT'})));
+  const section={state:'CURRENT',asOf:'2026-11-23T18:00:00Z',source:'Synthetic saved source',data:{reputation:null,signals:projected}} as Parameters<typeof HouseGuestExperienceSnapshotProvider>[0]['section'];
+  await act(async()=>{view=create(surface==='Front Desk'?createElement(FrontDeskGuestExperience):surface==='Staff'?createElement(HouseGuestExperienceSnapshotProvider,{section,children:createElement(HouseGuestSignals)}):createElement(HouseGuestExperienceProvider,{children:createElement(HouseGuestSignals)}))});
+  const card=view!.root.findByProps({'data-guest-kpi':'signals'});expect(card.props['data-signals-state']).toBe('watch');expect(text(card)).toContain('Monitoring');expect(text(card)).toContain('0 ATTENTION / CRITICAL · 2 WATCH / INFO');expect(text(view!.toJSON())).not.toContain('ACTION REQUIRED');
+  expect(card.findAllByType('li')).toHaveLength(2);expect(text(card)).not.toContain('PRIVATE');
+ });
+ it('does not call a qualified, confirmed empty Guest Experience read an all-clear for the house',async()=>{
+  await mount(model([]));const card=view!.root.findByProps({'data-guest-kpi':'signals'});expect(card.props['data-signals-state']).toBe('empty');expect(text(card)).toContain('No open guest signals');expect(text(card)).toContain('not an all-clear for the house');expect(text(view!.toJSON())).not.toContain('ACTION REQUIRED');
+ });
+ it('keeps unavailable attention unknown while retaining the original read confirmation after failure',async()=>{
+  await mount(pair());const card=()=>view!.root.findByProps({'data-guest-kpi':'signals'}),stamp=card().findByType('time').props.dateTime;
+  const refresh=vi.mocked(window.setInterval).mock.calls[1][0] as ()=>void;
+  vi.mocked(fetch).mockImplementation(async()=>{throw Error('Synthetic read failure')});await act(async()=>refresh());
+  expect(card().props['data-signals-state']).toBe('unknown');expect(text(card())).toContain('LAST CONFIRMED');expect(text(card())).toContain('Current attention is not established');expect(card().findAllByType('time').map(t=>t.props.dateTime)).toContain(stamp);expect(text(card())).toContain('Activity value');expect(text(view!.toJSON())).not.toContain('ACTION REQUIRED');
+ });
  it('keeps the last authorized Signal summaries visible with their original read time when ordinary refresh fails',async()=>{
   await mount(pair());const intervals=vi.mocked(window.setInterval).mock.calls;const original=view!.root.findByProps({'data-guest-kpi':'signals'});expect(text(original)).toContain('Activity value');
   vi.mocked(fetch).mockResolvedValue(Response.json({error:'Synthetic connection unavailable'},{status:503}));

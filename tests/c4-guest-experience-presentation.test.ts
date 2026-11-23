@@ -51,7 +51,7 @@ describe("C4 independent Guest Experience presentation",()=>{
   expect(text(kpi('signals'))).toContain('2active signals');
  });
  it("shows retained reputation and valid zero without an explanatory footer",async()=>{
-  await mount();expect(rendered()).toContain("8.7 / 10432 reviewsAGING · SEP 25");expect(rendered()).toContain("Guest signals0active signalsNo active Three-S Guest Experience signals recorded");expect(rendered()).toContain("Review change+2Net reviewsSEP 18–25");expect(rendered()).not.toContain("Review changes are aggregate counts");expect(rendered()).not.toContain("New reviews");
+  await mount();expect(rendered()).toContain("8.7 / 10432 reviewsAGING · SEP 25");expect(rendered()).toContain("Guest signals0active signalsNo open guest signals");expect(rendered()).toContain("Review change+2Net reviewsSEP 18–25");expect(rendered()).not.toContain("Review changes are aggregate counts");expect(rendered()).not.toContain("New reviews");
  });
  it("preserves last confirmed rating after a failed refresh",async()=>{
   await mount();reputationBody=failedReputation;await refresh();expect(rendered()).toContain("8.7 / 10432 reviewsLAST CONFIRMED · AGING");expect(rendered()).not.toContain("NO SNAPSHOT");
@@ -104,7 +104,7 @@ describe('balanced Guest Experience hierarchy',()=>{
   expect(['hostelworld','reviews','signals'].map(n=>text(kpi(n).findByType('b')))).toEqual(['9.34 / 10','+24','1']);
   expect(text(kpi('hostelworld'))).toContain('1,290 reviewsCURRENT · OCT 26');expect(text(kpi('reviews'))).toContain('Net reviewsOCT 19–26');expect(text(kpi('signals'))).toContain('Reported poor reception serviceATTENTION · WATCHING · Human Welcome');
  });
- it('retains all three native links without a note container or dangling description',async()=>{await mount();expect(view!.root.findAllByType('p')).toHaveLength(0);const links=view!.root.findAllByType('a');expect(links).toHaveLength(3);expect(links.map(a=>a.props['aria-describedby'])).toEqual([undefined,undefined,undefined]);expect(links.map(a=>a.props.href)).toEqual(['/operations/reputation','/operations/reputation','/operations/signals']);});
+ it('retains all three native links without a note container or dangling description',async()=>{await mount();expect(kpi('signals').findByType('details').findByType('summary').children.join('')).toBe('Signal scope & source');const links=view!.root.findAllByType('a');expect(links).toHaveLength(3);expect(links.map(a=>a.props['aria-describedby'])).toEqual([undefined,undefined,undefined]);expect(links.map(a=>a.props.href)).toEqual(['/operations/reputation','/operations/reputation','/operations/signals']);});
  it('retains full source dates and freshness in accessible metadata',async()=>{await mount();expect(kpi('hostelworld').findByType('time').props).toMatchObject({dateTime:'2026-09-25','aria-label':'2026-09-25'});expect(kpi('reviews').props['aria-label']).toContain('2026-09-18 to 2026-09-25, AGING');reputationBody=failedReputation;await refresh();expect(kpi('reviews').props['aria-label']).toContain('LAST CONFIRMED, refresh unavailable');});
  it.each([
   ['2026-09-30','2026-10-07','SEP 30–OCT 7'],
