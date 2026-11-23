@@ -63,17 +63,18 @@ export async function changeBarReplenishment(propertyId:string,profile:AccessPro
   if(new Set(inventory.items.map(item=>item.uuid)).size!==inventory.items.length)throw new BarOrderError('Duplicate canonical supply identities require reconciliation. No list was created.',409);
   const age=Date.now()-Date.parse(inventory.asOf);if(age<0)throw new BarOrderError('Saved stock time is invalid.',409);
   const freshness=inventory.freshness==='LIVE'&&age<=300000?'LIVE' as const:'STALE' as const;
-  const lines=barOrderLines(inventory.items,standard.state.published?.thresholds||[],freshness,index,prior?.calculationBasis);
+  const lines=barOrderLines(inventory.items,standard.state.published?.thresholds||[],freshness,index,'PARROT_STOCK_TO_PAR');
   if(!lines.length||lines.length>200)throw new BarOrderError('No bounded alcohol-supply population is available.');
   if(inventory.coverage.truncated)for(const line of lines){line.purchaseWarning='Inventory population is incomplete; review the missing coverage before ordering.';line.purchaseQuantity=null;line.purchaseAmount=null;}
   if(prior)event.previousReview={sourceAsOf:prior.sourceAsOf,sourceFreshness:prior.sourceFreshness,standardRevision:prior.standardRevision,lines:prior.lines,sales:prior.sales};
-  order={id:date,deliveryDate:date,status:'DRAFT',sourceAsOf:inventory.asOf,sourceFreshness:freshness,standardRevision:standard.revision,lines,sales,createdAt:prior?.createdAt||now,history:[...(prior?.history||[]),event],...(prior?.calculationBasis?{calculationBasis:prior.calculationBasis,automaticReview:prior.automaticReview}:{})};
+  order={id:date,deliveryDate:date,status:'DRAFT',calculationBasis:'PARROT_STOCK_TO_PAR',sourceAsOf:inventory.asOf,sourceFreshness:freshness,standardRevision:standard.revision,lines,sales,createdAt:prior?.createdAt||now,history:[...(prior?.history||[]),event],...(prior?.automaticReview?{automaticReview:prior.automaticReview}:{})};
  }else{
   if(!prior)throw new BarOrderError('Saved weekly list was not found.',404);order=structuredClone(prior);
   if(order.history.length>=200)throw new BarOrderError('Order history is full; records have been preserved.',409);
   if(action==='ORDER'){
    if(order.status!=='DRAFT')throw new BarOrderError('This list has already been ordered.',409);
    if(body.acknowledgeEstimate!==true)throw new BarOrderError('Review stock age, units, exclusions and the actual supplier order before confirming.');
+   if(order.calculationBasis!=='PARROT_STOCK_TO_PAR'&&body.reviewSource===undefined)throw new BarOrderError('Review the current stock-to-PAR draft before confirming this older saved estimate.',409);
    if(body.reviewSource!==undefined){
     if(date!==barDeliveryDate(barCalendarDate()))throw new BarOrderError('Past drafts retain their dated review; generate the upcoming Tuesday order.',409);
     const [inventoryDoc,standard]=await Promise.all([getSharedDocument('parrot-inventory-apapacho'),readBarInventoryStandard(propertyId)]);
