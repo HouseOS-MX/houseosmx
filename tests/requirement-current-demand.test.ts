@@ -84,3 +84,92 @@ describe('canonical current operating demand',()=>{
   const ctx=context();ctx.source!.serviceDate='2026-09-30';expect(planCurrentRequirementDemand([row('stayover:R:U1:2026-09-25')],ctx).historical).toEqual([]);
  });
 });
+
+describe('retained no-show history across saved-source expiry',()=>{
+ const expired=()=>{const ctx=context({guestCases:[noShow()],at:'2026-10-01T16:00:31Z',retainedServiceWindow:{purpose:'ENDED_ROUTINE_WINDOW_ONLY',propertyId:'8335835769864192',serviceDate:date,refreshedAt:at,authoritative:true,complete:true}});ctx.source!.freshness='UNAVAILABLE';return ctx;};
+ it('keeps the identical ended event historical at 30s expiry, without changing records or original clocks',()=>{
+  const original=noShowRow(),fresh=expired();fresh.source!.freshness='LIVE';fresh.at='2026-10-01T16:00:21Z';
+  const stale=expired(),before=JSON.stringify({original,fresh,stale});
+  expect(planCurrentRequirementDemand([original],fresh).historical).toHaveLength(1);
+  const after=planCurrentRequirementDemand([original],stale);
+  expect(after.historical[0].requirement).toEqual(original);expect(after.current).toEqual([]);
+  expect(after.historical[0].reasonCode).toBe('SERVICE_WINDOW_COMPLETE');
+  expect(JSON.stringify({original,fresh,stale})).toBe(before);
+ });
+ it('retains only ended-event history when the live reader expires entirely',()=>{
+  const ctx=expired();ctx.source=null;
+  expect(planCurrentRequirementDemand([noShowRow()],ctx).historical).toHaveLength(1);
+ });
+ it('does not promote retained confirmation into current-source or physical execution authority',()=>{
+  const old=noShowRow(),turnover=row('turnover-2026-09-25-U1',{status:'WAITING_VERIFICATION'}),capacity=row('capacity:2026-09-25:PROPERTY:cycle:1',{priority:'HIGH'});
+  const plan=planCurrentRequirementDemand([old,turnover,capacity],expired());
+  expect(plan.history.map(r=>r.id)).toEqual([old.id]);expect(plan.current.map(r=>r.id)).toEqual([turnover.id,capacity.id]);
+  expect(plan.current.find(r=>r.id===turnover.id)?.status).toBe('WAITING_VERIFICATION');
+ });
+ it.each(['STALE','UNAVAILABLE'] as const)('keeps ended history on %s evidence with the same complete saved-window proof',freshness=>{
+  const ctx=expired();ctx.source!.freshness=freshness;expect(planCurrentRequirementDemand([noShowRow()],ctx).historical).toHaveLength(1);
+ });
+ it.each(['PARTIAL','UNKNOWN'] as const)('does not borrow prior history over new %s source uncertainty',freshness=>{
+  const ctx=expired();ctx.source!.freshness=freshness;expect(planCurrentRequirementDemand([noShowRow()],ctx).uncertain).toHaveLength(1);
+ });
+ it.each(['missing','incomplete','notAuthoritative','differentProperty','nextOperatingDay','newSourceClock','futureConfirmation','invalidObservation','newObservation','invalidArrival'] as const)('retains uncertainty for %s evidence',kind=>{
+  const ctx=expired(),g=ctx.guestCases[0];
+  if(kind==='missing')ctx.retainedServiceWindow=null;
+  if(kind==='incomplete')ctx.retainedServiceWindow!.complete=false;
+  if(kind==='notAuthoritative')ctx.retainedServiceWindow!.authoritative=false;
+  if(kind==='differentProperty')ctx.retainedServiceWindow!.propertyId='other-property';
+  if(kind==='nextOperatingDay')ctx.operatingDate='2026-10-02';
+  if(kind==='newSourceClock')ctx.source!.refreshedAt='2026-10-01T16:00:30Z';
+  if(kind==='futureConfirmation')ctx.at='2026-10-01T15:59:59Z';
+  if(kind==='invalidObservation')g.noShow!.lastObservedAt='invalid';
+  if(kind==='newObservation')g.noShow!.lastObservedAt='2026-10-01T16:00:32Z';
+  if(kind==='invalidArrival')g.noShow!.checkIn='2026-02-30';
+  expect(planCurrentRequirementDemand([noShowRow()],ctx).uncertain).toHaveLength(1);
+ });
+ it.each(['containment','blockedUnit','conduct','notRecovered','followUpDue','highSeverity','failedCharge','heldInventory','missingCase','caseVersion','roomBlock','event','maintenance','lifecycleBlock','missingLink'] as const)('preserves %s protection after expiry',kind=>{
+  const ctx=expired(),g=ctx.guestCases[0],r=noShowRow();
+  if(kind==='containment')g.containment=true;
+  if(kind==='blockedUnit')g.blockedUnitIds=['U1'];
+  if(kind==='conduct')g.conduct={} as GuestCase['conduct'];
+  if(kind==='notRecovered')g.guestOutcome='NOT_RECOVERED';
+  if(kind==='followUpDue')g.followUpStatus='DUE';
+  if(kind==='highSeverity')g.severity='high';
+  if(kind==='failedCharge')g.noShow!.paymentOutcome='APPROVED_CHARGE_FAILED';
+  if(kind==='heldInventory')g.noShow!.inventoryOutcome='HELD';
+  if(kind==='missingCase')ctx.guestCases=[];
+  if(kind==='caseVersion')r.policy={...r.policy,guestCaseVersion:2};
+  if(kind==='roomBlock')ctx.rooms={'room-1':'BLOCKED'};
+  if(kind==='event')r.eventId='event-kept';
+  if(kind==='maintenance')r.maintenanceId='ticket-kept';
+  if(kind==='lifecycleBlock')ctx.controls={[r.id]:{requirementId:r.id,dependencyIds:[],statusOverride:'BLOCKED',updatedAt:at}};
+  if(kind==='missingLink')r.relatedRequirementIds=['unavailable-consequence'];
+  expect(planCurrentRequirementDemand([r],ctx).current).toHaveLength(1);
+  expect(planCurrentRequirementDemand([r],ctx).history).toEqual([]);
+ });
+ it('retains a separately represented payment consequence and its missing verification',()=>{
+  const ctx=expired(),g=ctx.guestCases[0];g.noShow!.paymentOutcome='APPROVED_CHARGE_FAILED';
+  const payment=row('guest-consequence:payment:'+g.id,{source:'GUEST',guestCaseId:g.id,ownerFunction:'Management',subjectType:'GUEST_CASE',subjectId:g.id,status:'WAITING_VERIFICATION'});
+  const original=noShowRow({relatedRequirementIds:[payment.id]}),before=JSON.stringify({original,payment,ctx});
+  const plan=planCurrentRequirementDemand([original,payment],ctx);
+  expect(plan.historical.map(d=>d.requirement.id)).toEqual([original.id]);expect(plan.current).toEqual([payment]);
+  expect(JSON.stringify({original,payment,ctx})).toBe(before);
+ });
+ it('keeps a still-open arrival or changed non-ended reservation uncertain',()=>{
+  const ctx=expired(),g=ctx.guestCases[0];g.noShow!.sourceStatus='confirmed';g.noShow!.checkOut='2026-10-03';
+  expect(planCurrentRequirementDemand([noShowRow()],ctx).uncertain).toHaveLength(1);
+  g.noShow!.checkIn=date;g.noShow!.sourceStatus='no_show';
+  expect(planCurrentRequirementDemand([noShowRow()],ctx).uncertain).toHaveLength(1);
+ });
+ it('preserves independent PMS and later same-day case observation clocks',()=>{
+  const ctx=expired(),g=ctx.guestCases[0];g.noShow!.operatingDate=date;g.noShow!.lastObservedAt='2026-10-01T16:00:30Z';
+  const before=JSON.stringify(ctx),plan=planCurrentRequirementDemand([noShowRow()],ctx);
+  expect(plan.historical).toHaveLength(1);expect(JSON.stringify(ctx)).toBe(before);
+  g.noShow!.operatingDate='2026-10-02';
+  expect(planCurrentRequirementDemand([noShowRow()],ctx).uncertain).toHaveLength(1);
+ });
+ it('preserves canonical resolution as history, without fabricating Requirement verification',()=>{
+  const ctx=expired();ctx.guestCases[0].status='RESOLVED';ctx.guestCases[0].followUpStatus='COMPLETED';
+  const original=noShowRow({status:'WAITING_VERIFICATION'});
+  expect(planCurrentRequirementDemand([original],ctx).historical[0].requirement).toEqual(original);
+ });
+});
