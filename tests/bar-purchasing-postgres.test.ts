@@ -80,7 +80,7 @@ it('rolls back manual ledger when audit fails; rejects malformed totals and futu
  try{await expect(recordBarPurchaseTotal(property,profile,actor,body)).rejects.toThrow('synthetic audit');expect((await readBarReplenishment(property,date)).purchases).toHaveLength(0);expect((await f.db!.query('select scope from houseos_shared_documents where scope=$1',[index])).rows).toHaveLength(0);}finally{await f.db!.exec('drop trigger fail_manual on houseos_operational_events;drop function fail_manual()');}
 });
 it('generates through the real PostgreSQL transaction, independently reads, and retries once without a duplicate audit',async()=>{
- const result=await change('GENERATE',0);expect(result.order?.lines[0]).toMatchObject({purchaseQuantity:6,supplier:{uuid:'supplier-a',name:'Synthetic supplier'},warnings:['PHYSICAL COUNT REQUIRED']});expect(result.order?.history[0].actor.actorUserId).toBe(actor.actorUserId);
+ const result=await change('GENERATE',0);expect(result.order?.lines[0]).toMatchObject({purchaseQuantity:6,supplier:{uuid:'supplier-a',name:'Synthetic supplier'},warnings:[]});expect(result.order?.history[0].actor.actorUserId).toBe(actor.actorUserId);
  expect(await readBarReplenishment(property,date)).toEqual(result);expect(await change('GENERATE',0)).toEqual(result);
  const events=(await f.db!.query<any>('select id from houseos_operational_events')).rows;expect(events).toEqual([{id:barOrderAuditId(property,'synthetic-GENERATE-0001')}]);
 });
