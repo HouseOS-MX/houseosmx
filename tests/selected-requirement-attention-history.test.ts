@@ -37,10 +37,47 @@ beforeEach(async()=>{
 },30000);
 
 it('retires only 51 selected versions, leaving Maintenance, unselected work, original sources and history unchanged',async()=>{
- const before=await snapshots(),p=await preview();expect(p.available).toBe(true);expect(p.selected).toBe(51);expect(p.selectionDigest).toBe(digest);
- const receipt=await commit(p.token);expect(receipt).toMatchObject({retired:51,maintenanceKept:1,removed:0,actor:'Synthetic Owner',actorUserId:OWNER,recordedOperatingDate:day});
+ const before=await snapshots(),p=await preview();expect(p.available).toBe(true);expect(p.approvedTargets).toBe(51);expect(p.selectionDigest).toBe(digest);
+ const receipt=await commit(p.token);expect(receipt).toMatchObject({actualRetired:51,maintenanceKept:1,removed:0,actor:'Synthetic Owner',actorUserId:OWNER,recordedOperatingDate:day});
  const after=await snapshots();expect(after.requirements).toEqual(before.requirements);expect(after.documents).toEqual(before.documents);expect(after.events).toHaveLength(before.events.length+1);expect(await hidden()).toEqual(selection.versions.map(v=>v.id));
  expect(await hidden()).not.toContain(id(64));expect(await hidden()).not.toContain(id(65));
+});
+it('skips completed approved targets without adopting versions and records only the 38 exact remaining entries',async()=>{
+ await query("update houseos_requirements set status='VERIFIED',updated_at=now() where id=any($1::uuid[])",[selection.versions.slice(0,13).map(v=>v.id)]);
+ const before=await snapshots(),p=await preview();expect(p).toMatchObject({available:true,complete:true,approvedTargets:51,actualRetired:38,alreadyVerifiedSkipped:13});
+ const request=randomUUID(),r=await commit(p.token,request);expect(r).toMatchObject({approvedTargets:51,actualRetired:38,alreadyVerifiedSkipped:13,outcome:'HISTORY_RECORDED',removed:0,maintenanceKept:1});
+ const after=await snapshots();expect(after.requirements).toEqual(before.requirements);expect(after.documents).toEqual(before.documents);
+ const entries=(await query('select state_json->\'entries\' entries from houseos_shared_documents where scope=$1',[scope]))[0].entries;expect(Object.keys(entries)).toHaveLength(38);
+ expect(Object.values(entries).map((e:any)=>e.id).sort()).toEqual(selection.versions.slice(13).map(v=>v.id));expect(await hidden()).toHaveLength(38);
+ expect((await query('select houseos_read_selected_attention_receipt($1,$2,$3) v',[OWNER,PROPERTY,request]))[0].v.receipt).toEqual(r);
+ await query("update houseos_requirements set status='VERIFIED',updated_at=now() where id=$1",[id(14)]);
+ expect(await commit(p.token,request)).toEqual({...r,replayed:true});expect(await query("select id from houseos_operational_events where event_type='REQUIREMENT_ATTENTION_HISTORY_RECORDED'")).toHaveLength(1);
+});
+it('records a recoverable no-action receipt when all approved targets are VERIFIED, with no history document or source mutation',async()=>{
+ await query("update houseos_requirements set status='VERIFIED',updated_at=now() where id=any($1::uuid[])",[selection.versions.map(v=>v.id)]);
+ const before=await snapshots(),p=await preview();expect(p).toMatchObject({available:true,complete:true,approvedTargets:51,actualRetired:0,alreadyVerifiedSkipped:51});
+ const request=randomUUID(),r=await commit(p.token,request);expect(r).toMatchObject({approvedTargets:51,actualRetired:0,alreadyVerifiedSkipped:51,outcome:'NO_ACTION_REQUIRED',removed:0});
+ expect(await query('select scope from houseos_shared_documents where scope=$1',[scope])).toEqual([]);
+ const after=await snapshots();expect(after.requirements).toEqual(before.requirements);expect(after.documents).toEqual(before.documents);expect(after.events).toHaveLength(before.events.length+1);
+ expect((await query('select houseos_read_selected_attention_receipt($1,$2,$3) v',[OWNER,PROPERTY,request]))[0].v.receipt).toEqual(r);expect(await commit(p.token,request)).toEqual({...r,replayed:true});
+ expect((await commit(p.token)).conflict).toBe(true);expect(await hidden()).toEqual([]);
+});
+it('binds the full current partition and allows a fresh completed-target exclusion under the same original request after definite conflict',async()=>{
+ const p=await preview(),request=randomUUID();await query("update houseos_requirements set status='VERIFIED',updated_at=now() where id=$1",[id(1)]);
+ expect((await commit(p.token,request)).conflict).toBe(true);expect(await query("select id from houseos_operational_events where event_type='REQUIREMENT_ATTENTION_HISTORY_RECORDED'")).toEqual([]);
+ const fresh=await preview();expect(fresh).toMatchObject({available:true,actualRetired:50,alreadyVerifiedSkipped:1});expect(fresh.token).not.toBe(p.token);
+ expect(await commit(fresh.token,request)).toMatchObject({requestId:request,actualRetired:50,alreadyVerifiedSkipped:1});
+});
+it('rejects VERIFIED-to-reopened work between preview and commit and never re-adopts its new version',async()=>{
+ await query("update houseos_requirements set status='VERIFIED',updated_at=now() where id=$1",[id(1)]);const p=await preview();expect(p.alreadyVerifiedSkipped).toBe(1);
+ await query("update houseos_requirements set status='IN_PROGRESS',updated_at=now() where id=$1",[id(1)]);
+ expect((await commit(p.token)).conflict).toBe(true);expect((await preview()).available).toBe(false);expect(await query('select scope from houseos_shared_documents where scope=$1',[scope])).toEqual([]);
+});
+it.each(['missing','other property VERIFIED','new lifecycle work'])('fails closed for %s instead of treating it as a completed exclusion',async(kind)=>{
+ if(kind==='missing')await query('delete from houseos_requirements where id=$1',[id(1)]);
+ if(kind==='other property VERIFIED')await query("update houseos_requirements set property_id='other',status='VERIFIED',updated_at=now() where id=$1",[id(1)]);
+ if(kind==='new lifecycle work'){await query("update houseos_requirements set status='VERIFIED',updated_at=now() where id=$1",[id(1)]);await document(db,'requirement-lifecycle-v1',{controls:{[id(1)]:{statusOverride:'OPEN',updatedAt:new Date().toISOString()}}},2);}
+ const p=await preview();expect(p.available).toBe(false);expect(p.invalidTargets).toBe(1);expect((await commit(p.token)).conflict).toBe(true);expect(await query("select id from houseos_operational_events where event_type='REQUIREMENT_ATTENTION_HISTORY_RECORDED'")).toEqual([]);
 });
 it('does not move an existing global baseline or its cutoff',async()=>{
  const p=(await query('select houseos_preview_commissioning_reset($1,$2,null) v',[OWNER,PROPERTY]))[0].v;
@@ -133,7 +170,7 @@ it('exposes only the three dedicated contracts to service_role, never anon/authe
 });
 it('executes through the actual service_role grants without widening legacy functions or table permissions',async()=>{
  expect(await query("select proname,pg_get_functiondef(oid) definition,proacl::text acl,proconfig from pg_proc where proname in('houseos_same_managed_confirmation','houseos_commissioning_owner','houseos_commissioning_baseline_rows','houseos_preview_commissioning_reset','houseos_reset_commissioning_backlog','houseos_preserve_commissioning_baseline') order by proname")).toEqual(installedBefore);
- await db.exec('set role service_role');try{const p=await preview(),r=await commit(p.token);expect(r.retired).toBe(51);expect((await query('select houseos_read_selected_attention_receipt($1,$2,$3) v',[OWNER,PROPERTY,r.requestId]))[0].v.receipt.requestId).toBe(r.requestId);}finally{await db.exec('reset role');}
+ await db.exec('set role service_role');try{const p=await preview(),r=await commit(p.token);expect(r.actualRetired).toBe(51);expect((await query('select houseos_read_selected_attention_receipt($1,$2,$3) v',[OWNER,PROPERTY,r.requestId]))[0].v.receipt.requestId).toBe(r.requestId);}finally{await db.exec('reset role');}
 });
 it('validates the same canonical digest input and command fields in the application',async()=>{
  expect((await query('select houseos_attention_selection_digest($1::jsonb) d',[JSON.stringify(selection)]))[0].d).toBe(digest);

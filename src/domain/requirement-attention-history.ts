@@ -6,8 +6,10 @@ export const ATTENTION_SELECTION_DIGEST='56b935ab7404e4ce7ca5224c4b6eb3a6e55e23d
 export type AttentionVersion={id:string;updatedAt:string;rowHash:string};
 export type AttentionSelection={schemaVersion:1;propertyId:string;reviewedAt:string;keepMaintenance:AttentionVersion;versions:AttentionVersion[]};
 export type AttentionHistoryCommand={operation:'SELECTED_ATTENTION_HISTORY';expectedActorId:string;requestId:string;previewToken:string;reason:string;selection:AttentionSelection};
-export type AttentionHistoryReceipt={schemaVersion:1;operation:'SELECTED_ATTENTION_HISTORY';requestId:string;propertyId:string;actorUserId:string;actor:string;recordedAt:string;recordedOperatingDate:string;selectionDigest:string;retired:number;maintenanceKept:1;removed:0;reason:string;previewToken:string;replayed?:boolean};
-export type AttentionHistoryPreview={available:boolean;complete:boolean;reason?:string;token?:string;selected:number;maintenanceKept:1;selectionDigest:string;recordedOperatingDate?:string;observedAt?:string};
+export type AttentionPartition={approvedTargets:51;actualRetired:number;alreadyVerifiedSkipped:number};
+export type AttentionHistoryReceipt=AttentionPartition&{schemaVersion:1;operation:'SELECTED_ATTENTION_HISTORY';requestId:string;propertyId:string;actorUserId:string;actor:string;recordedAt:string;recordedOperatingDate:string;selectionDigest:string;outcome:'HISTORY_RECORDED'|'NO_ACTION_REQUIRED';maintenanceKept:1;removed:0;reason:string;previewToken:string;replayed?:boolean};
+export type AttentionHistoryPreview=AttentionPartition&{available:boolean;complete:boolean;reason?:string;token?:string;maintenanceKept:1;selectionDigest:string;recordedOperatingDate?:string;observedAt?:string};
+export function validAttentionPartition(value:AttentionPartition){return value.approvedTargets===51&&Number.isInteger(value.actualRetired)&&value.actualRetired>=0&&value.actualRetired<=51&&Number.isInteger(value.alreadyVerifiedSkipped)&&value.alreadyVerifiedSkipped>=0&&value.actualRetired+value.alreadyVerifiedSkipped===51;}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const object=(v:unknown):Record<string,unknown>=>{if(!v||typeof v!=='object'||Array.isArray(v))throw Error('A reviewed selection is required.');return v as Record<string,unknown>;};
 const keys=(v:Record<string,unknown>,expected:string)=>{if(Object.keys(v).sort().join(',')!==expected)throw Error('The reviewed selection scope was altered.');};

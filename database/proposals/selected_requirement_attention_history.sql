@@ -60,18 +60,27 @@ begin
  if digest<>'56b935ab7404e4ce7ca5224c4b6eb3a6e55e23d22c3083bb804abafcd210ac2f' then raise exception 'Selection differs from the reviewed Owner decision' using errcode='42501';end if;
  select state_json->>'operatingDate' into day from public.houseos_shared_documents where scope='house';
  with wanted as materialized(select e from jsonb_array_elements(p_selection->'versions') e),
- rows as materialized(select b.*,public.houseos_attention_context(b.id) context_hash,r.maintenance_id,r.subject_type,md5(to_jsonb(r)::text) original_hash
-  from public.houseos_commissioning_baseline_rows(p_property) b join public.houseos_requirements r using(id) where b.id in(select (e->>'id')::uuid from wanted)),
+ life as materialized(select revision,state_json->'controls' controls from public.houseos_shared_documents where scope='requirement-lifecycle-v1'),
+ semantic as materialized(select * from public.houseos_commissioning_baseline_rows(p_property)),
+ rows as materialized(select (w.e->>'id')::uuid id,b.key_hash,b.source_hash,b.human_hash,b.audit_hash,b.service_day,
+  public.houseos_attention_context(r.id) context_hash,
+  md5(jsonb_build_object('row',to_jsonb(r),'control',(select controls->r.id::text from life),
+   'context',public.houseos_attention_context(r.id))::text) snapshot_hash,
+  case when r.id is null or r.property_id is distinct from p_property then 'INVALID'
+   when r.status='VERIFIED' and coalesce((select controls->r.id::text->>'statusOverride' from life),'VERIFIED')='VERIFIED' then 'ALREADY_VERIFIED'
+   when b.id is not null and r.updated_at=(w.e->>'updatedAt')::timestamptz and md5(to_jsonb(r)::text)=w.e->>'rowHash'
+    and r.source<>'MAINTENANCE' and r.maintenance_id is null and r.subject_type<>'MAINTENANCE'
+    and (b.service_day is null or b.service_day<=day) then 'EXACT_ELIGIBLE'
+   else 'INVALID' end target_state
+  from wanted w left join public.houseos_requirements r on r.id=(w.e->>'id')::uuid
+  left join semantic b on b.id=r.id),
  mode as(select revision,state_json from public.houseos_shared_documents where scope='operating-mode'),
- life as(select revision from public.houseos_shared_documents where scope='requirement-lifecycle-v1'),
- g as(select count(*) n,
-  coalesce(jsonb_object_agg(id::text,jsonb_build_object('id',id,'keyHash',key_hash,'sourceHash',source_hash,'humanHash',human_hash,'auditHash',audit_hash,'contextHash',context_hash,'serviceDay',service_day)),'{}'::jsonb) entries,
-  md5(coalesce(string_agg(id::text||row_hash||context_hash,',' order by id),'')) rows_hash from rows)
- select jsonb_build_object('schemaVersion',1,'selectionDigest',digest,'selected',n,'maintenanceKept',1,'recordedOperatingDate',day,'entries',entries,
-  'complete',n=51 and not exists(select 1 from wanted w left join rows r on r.id=(w.e->>'id')::uuid where r.id is null or
-   r.updated_at is distinct from (w.e->>'updatedAt')::timestamptz or r.original_hash is distinct from w.e->>'rowHash' or
-   r.source='MAINTENANCE' or r.maintenance_id is not null or r.subject_type='MAINTENANCE' or
-   r.service_day>day) and exists(select 1 from public.houseos_requirements r where r.id=(p_selection->'keepMaintenance'->>'id')::uuid and r.property_id=p_property and
+ g as(select count(*) n,count(*)filter(where target_state='EXACT_ELIGIBLE') eligible,
+  count(*)filter(where target_state='ALREADY_VERIFIED') skipped,count(*)filter(where target_state='INVALID') invalid,
+  coalesce(jsonb_object_agg(id::text,jsonb_build_object('id',id,'keyHash',key_hash,'sourceHash',source_hash,'humanHash',human_hash,'auditHash',audit_hash,'contextHash',context_hash,'serviceDay',service_day))filter(where target_state='EXACT_ELIGIBLE'),'{}'::jsonb) entries,
+  md5(coalesce(string_agg(id::text||snapshot_hash||target_state,',' order by id),'')) rows_hash from rows)
+ select jsonb_build_object('schemaVersion',1,'selectionDigest',digest,'approvedTargets',51,'actualRetired',eligible,'alreadyVerifiedSkipped',skipped,'invalidTargets',invalid,'maintenanceKept',1,'recordedOperatingDate',day,'entries',entries,
+  'complete',n=51 and invalid=0 and exists(select 1 from public.houseos_requirements r where r.id=(p_selection->'keepMaintenance'->>'id')::uuid and r.property_id=p_property and
     r.source='MAINTENANCE' and r.updated_at=(p_selection->'keepMaintenance'->>'updatedAt')::timestamptz and md5(to_jsonb(r)::text)=p_selection->'keepMaintenance'->>'rowHash')
    and day=to_char(timezone('America/Mexico_City',statement_timestamp())-interval '7 hours','YYYY-MM-DD')
    and (select state_json->>'mode'='DEVELOPMENT' and state_json->>'propertyId'=p_property and nullif(state_json->>'goLiveAt','') is null and
@@ -134,7 +143,16 @@ begin
  if previous is not null and (previous->>'schemaVersion' is distinct from '1' or previous->>'propertyId' is distinct from p_property or jsonb_typeof(previous->'entries') is distinct from 'object') then raise exception 'Selected history is unavailable';end if;
  stamp:=clock_timestamp();
  receipt:=jsonb_build_object('schemaVersion',1,'operation','SELECTED_ATTENTION_HISTORY','requestId',p_request,'propertyId',p_property,'actorUserId',p_actor,'actor',actor,'recordedAt',stamp,'recordedOperatingDate',s->>'recordedOperatingDate',
-  'selectionDigest',digest,'retired',51,'maintenanceKept',1,'removed',0,'reason',btrim(p_reason),'previewToken',p_token);
+  'selectionDigest',digest,'approvedTargets',51,'actualRetired',s->'actualRetired','alreadyVerifiedSkipped',s->'alreadyVerifiedSkipped',
+  'outcome',case when(s->>'actualRetired')::integer=0 then 'NO_ACTION_REQUIRED' else 'HISTORY_RECORDED' end,
+  'maintenanceKept',1,'removed',0,'reason',btrim(p_reason),'previewToken',p_token);
+ if(s->>'actualRetired')::integer=0 then
+  -- An immutable no-action receipt remains independently recoverable. No empty
+  -- history document or source/work/status mutation is created for completed work.
+  insert into public.houseos_operational_events(id,occurred_at,property_id,event_type,source,source_ref,entity_type,entity_id,actor,correlation_id,payload_json)
+  values(p_request,stamp,p_property,'REQUIREMENT_ATTENTION_HISTORY_RECORDED','HOUSE_OS',scope_name,'REQUIREMENT_ATTENTION_HISTORY',p_request::text,actor,p_request::text,receipt);
+  return receipt;
+ end if;
  select jsonb_object_agg(p_request::text||':'||key,value||jsonb_build_object('requestId',p_request,'recordedAt',stamp,'recordedOperatingDate',s->>'recordedOperatingDate')) into entries from jsonb_each(s->'entries');
  next_state:=coalesce(previous,'{}'::jsonb)||jsonb_build_object('schemaVersion',1,'propertyId',p_property,'entries',coalesce(previous->'entries','{}'::jsonb)||entries,'lastReceipt',receipt);
  if(select count(*) from jsonb_object_keys(next_state->'entries'))>10000 then raise exception 'Selected history exceeds reviewed bound';end if;
