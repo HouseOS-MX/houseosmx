@@ -7,16 +7,18 @@ export type PlanPeriod={number:number;start:string;end:string;title:string;accep
 export type PlanReviewGuidance={evidence:string;nextStep:string};
 export type PlanOutcome={id:string;label:string;period:string;result:string;responsibility:string;nextAction:string;proof:{text:string;source:string;url:string;asOf:string}[]};
 export type PlanOutcomeReview={reviewedAt:string;items:PlanOutcome[]};
-export type PlanPeriodReview={outcome:string;managementAction:string;comparison:{label:string;title:string;note:string}[];impact:{label:string;text:string;target?:string;remainingEvidence?:string}[]};
+export type PlanScheduleAssessment={state:'ON_TRACK'|'AT_RISK'|'BEHIND';periodStart:string;periodEnd:string;asOf:string;reason:string;proof:PlanOutcome['proof']};
+export type PlanPeriodReview={outcome:string;managementAction:string;schedule?:PlanScheduleAssessment;comparison:{label:string;title:string;note:string}[];impact:{label:string;text:string;target?:string;remainingEvidence?:string}[]};
 export type BusinessPlanSnapshot={schemaVersion:1;snapshotId:string;propertyId:string;importedAt:string;sources:Record<string,PlanSource>;tasks:PlanTask[];periods:PlanPeriod[];reconciliation:string;targetDecision:string;governance:string;review?:{periods:Record<string,PlanPeriodReview>;tasks:Record<string,PlanReviewGuidance>;outcomes?:PlanOutcomeReview}};
 
 /** Confidential plan access is narrower than general Overview access. No new grants. */
 export function canReadBusinessPlan(user:{role:string;active:boolean}|null,profile:AccessProfile|null){
  return Boolean(user?.active&&user.role==='Owner'&&profile&&hasPropertyAccess(profile,BUSINESS_PLAN_PROPERTY)&&hasPermission(profile,'HOUSE_OVERVIEW_VIEW'));
 }
+const validPlanDate=(date:string|null):date is string=>Boolean(date&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date+'T12:00:00Z'))&&new Date(date+'T12:00:00Z').toISOString().slice(0,10)===date);
 /** Use the existing confirmed House operating date and source task windows, not a newly invented week. */
 export function businessPlanTasksForDate(snapshot:BusinessPlanSnapshot,date:string|null){
- if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+'T12:00:00Z'))||new Date(date+'T12:00:00Z').toISOString().slice(0,10)!==date)return [];
+ if(!validPlanDate(date))return [];
  return snapshot.tasks.filter(task=>task.start<=date&&date<=task.due);
 }
 /** Pure presentation selection. Confidential review copy arrives only in the authorized saved response. */
@@ -26,7 +28,13 @@ export function businessPlanReview(snapshot:BusinessPlanSnapshot,date:string|nul
  const guidance=period?snapshot.review?.periods[period.number]:undefined;
  const missingOwners=tasks.filter(task=>!task.owner?.trim()).length;
  const accountability=!tasks.length?'Accountability not established from this import':missingOwners===tasks.length?'Owners not recorded in planner':missingOwners?`${missingOwners} of ${tasks.length} owners not recorded in planner`:'Owners recorded in planner';
- return{period,tasks,guidance,accountability,outcomes:snapshot.review?.outcomes,
+ // An assessed execution state must be explicitly reviewed for this exact period.
+ // Calendar position, imported task status and financial results never establish it.
+ const assessment=guidance?.schedule,day=(at:string)=>Number.isFinite(Date.parse(at))?new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(at)):null;
+ const assessed=Boolean(period&&date&&assessment&&['ON_TRACK','AT_RISK','BEHIND'].includes(assessment.state)&&assessment.periodStart===period.start&&assessment.periodEnd===period.end&&day(assessment.asOf)&&day(assessment.asOf)!<=date&&day(assessment.asOf)!>=period.start&&assessment.reason?.trim()&&Array.isArray(assessment.proof)&&assessment.proof.length&&assessment.proof.every(p=>p.text?.trim()&&p.source?.trim()&&p.url?.trim()&&day(p.asOf)&&Date.parse(p.asOf)<=Date.parse(assessment.asOf))&&assessment.proof.some(p=>day(p.asOf)!>=period.start));
+ const remaining=period&&date?(Date.parse(period.end+'T12:00:00Z')-Date.parse(date+'T12:00:00Z'))/86400000:null;
+ const schedule={state:assessed?assessment!.state:'AWAITING_CONFIRMATION',asOf:assessed?assessment!.asOf:snapshot.review?.outcomes?.reviewedAt??snapshot.importedAt,reason:assessed?assessment!.reason:'Current-period acceptance evidence is not confirmed in this reviewed import. Review the source commitments against their proof gate; missing proof does not establish delay.',proof:assessed?assessment!.proof:[],daysRemaining:Number.isFinite(remaining)?remaining:null};
+ return{period,tasks,guidance,accountability,outcomes:snapshot.review?.outcomes,schedule,confirmedDate:validPlanDate(date)?date:null,
   outcome:guidance?.outcome??period?.title??'Current roadmap outcome unavailable',
   managementAction:guidance?.managementAction??'Management and functional owners: review this period’s source commitments against its proof gate.',
   commitments:tasks.map(task=>({...task,review:snapshot.review?.tasks[task.id]??{evidence:period?.acceptance??'Proof gate unavailable in this import.',nextStep:'Review this commitment with management against the recorded proof gate; confirm its owner, verifier and supporting evidence.'}})),
