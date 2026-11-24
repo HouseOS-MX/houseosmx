@@ -25,8 +25,8 @@ describe('Shared canonical House coverage',()=>{
   const programming=renderToStaticMarkup(<HouseProgrammingPanel tools={saved} operatingDate={date} eventPreflight={{}}/>);
   const coverage=renderToStaticMarkup(<HouseCoverage surface={surface} currentSource projection={{scope:'PROPERTY',scheduleStatus:'PUBLISHED',...coverageSchedule(saved,date)}} operatingDate={date} assignments={[]} scheduleStatus="PUBLISHED"/>);
   const activityRow=coverage.split('data-coverage-department="Activities"')[1].split('data-coverage-department=')[0];
-  expect(programming).toContain('Calendar activity owner');expect(programming).toContain('Calendar lead');expect(programming).toContain('20:00–23:00');
-  expect(activityRow).toContain('Activities · Schedule');expect(activityRow).toContain('No published Activities shift');expect(activityRow).not.toContain('Calendar lead');expect(activityRow).not.toContain('Unpublished host');expect(activityRow).not.toContain('Other day host');expect(saved).toEqual(before);
+  expect(programming).toContain('Activity owner · Calendar');expect(programming).toContain('Calendar lead');expect(programming).toContain('20:00–23:00');
+  expect(activityRow).toContain('Activities staffing');expect(activityRow).toContain('No published Activities shift');expect(activityRow).not.toContain('Calendar lead');expect(activityRow).not.toContain('Unpublished host');expect(activityRow).not.toContain('Other day host');expect(saved).toEqual(before);
  });
  it.each(['house','staff'] as const)('%s preserves a different published host, exact shift and linked activity without substituting the Calendar owner',surface=>{
   const saved={calendarEvents:[{id:'activity',date,type:'ACTIVITY',status:'PUBLISHED',title:'Fixture activity',start:'20:00',end:'23:00',location:'Rooftop',owner:'Calendar lead'}],eventPlans:[],scheduleAssignments:[{...assignment('Published host','Activities','20:00','23:00'),activityId:'activity'}]} as any,before=structuredClone(saved);
@@ -36,7 +36,7 @@ describe('Shared canonical House coverage',()=>{
  });
  it('preserves unavailable and restricted programming instead of inferring staffing or revealing an owner',()=>{
   const unavailable=renderToStaticMarkup(<HouseProgrammingPanel rows={null} operatingDate={date} eventPreflight={{}} calendarAccess={false}/>);
-  expect(unavailable).toContain('House programming unavailable');expect(unavailable).not.toContain('Calendar activity owner');expect(unavailable).not.toContain('/tools/calendar');
+  expect(unavailable).toContain('House programming unavailable');expect(unavailable).not.toContain('Activity owner · Calendar');expect(unavailable).not.toContain('/tools/calendar');
   m.profile!.permissions=['HOUSE_COVERAGE_VIEW'];const coverage=markup();expect(coverage).toContain('Full House coverage is unavailable');expect(coverage).not.toContain('data-coverage-department="Activities"');expect(coverage).not.toContain('No published Activities shift');
  });
  it('preserves the five compact coverage cells, simultaneous people, hours, future states, standing responsibilities in one compact block',()=>{const html=markup();for(const name of ['Lead','Desk one','Desk two','Cleaner','Bartender','Activity host','Night staff','Overall operational oversight','Front Desk responsibility','Bar responsibility','Open Schedule'])expect(html).toContain(name);expect(html).not.toContain('published assignments for');expect(html).not.toContain('Link Person');expect(html).toContain('Scheduled now');expect(html).toContain('Next scheduled');expect(html).toContain('07:00–21:00');expect(html).toContain('Later desk');});

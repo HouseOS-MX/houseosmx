@@ -1,5 +1,7 @@
 import {Fragment,type ReactNode} from 'react';
 import type {CoverageShift} from '@/domain/staff-overview';
+import {validStaffIdentifier} from '@/domain/staff-identity';
+import {scheduleInterval} from '@/domain/schedule-roster';
 import {StaffIdentity} from './StaffIdentity';
 import styles from './HouseCoverageLayout.module.css';
 
@@ -8,7 +10,7 @@ export function CoverageShiftGroups({rows,photoSurface,renderShift}:{rows:Covera
  const groups:CoverageShift[][]=[],byContext=new Map<string,CoverageShift[]>();
  for(const row of rows){
   // A shared name is not identity evidence. Undated or unbound records stay separate.
-  const key=row.personId&&row.date&&row.function&&row.position?JSON.stringify([row.personId,row.date,row.function,row.position,row.templateSlotId??null]):null;
+  const key=validStaffIdentifier(row.personId)&&row.date&&row.function.trim()&&row.position.trim()&&scheduleInterval({...row,date:row.date})?JSON.stringify([row.personId,row.date,row.function]):null;
   const existing=key?byContext.get(key):undefined;
   if(existing)existing.push(row);else{const group=[row];groups.push(group);if(key)byContext.set(key,group);}
  }
@@ -16,7 +18,6 @@ export function CoverageShiftGroups({rows,photoSurface,renderShift}:{rows:Covera
   const first=segments[0];
   return segments.length===1?<Fragment key={first.id+':'+index}>{renderShift(first,true)}</Fragment>:<div className={styles.shiftGroup} data-coverage-split-shifts key={first.id+':'+index}>
    <StaffIdentity personId={first.personId} name={first.person} surface={photoSurface} context={first.id}/>
-   <small className={styles.shiftRole}>{first.position}</small>
    <div className={styles.shiftSegments}>{segments.map((row,i)=><Fragment key={row.id+':'+i}>{renderShift(row,false)}</Fragment>)}</div>
   </div>;
  })}</>;
