@@ -9,7 +9,7 @@ it('observes only an existing open budget without reserving attempts or changing
  expect(result).toHaveProperty('value');expect(fetch).toHaveBeenCalledTimes(2);expect(starts[1]-starts[0]).toBe(250);expect(m.cloudbedsBudgetOpen()).toBe(false);
 });
 it('observes global authentication blocks while preserving optional authentication isolation',async()=>{
- const m=await import('@/server/cloudbeds-request');vi.stubGlobal('fetch',vi.fn());await m.withCloudbedsRequestBudget(async()=>{m.withOptionalCloudbedsReads(()=>m.rejectCloudbedsBudgetAuthentication());expect(m.cloudbedsBudgetOpen()).toBe(true);m.rejectCloudbedsBudgetAuthentication();expect(m.cloudbedsBudgetOpen()).toBe(false);});expect(fetch).not.toHaveBeenCalled();
+ const m=await import('@/server/cloudbeds-request');vi.stubGlobal('fetch',vi.fn());await m.withCloudbedsRequestBudget(async()=>{await m.withOptionalCloudbedsReads(async()=>m.rejectCloudbedsBudgetAuthentication());expect(m.cloudbedsBudgetOpen()).toBe(true);m.rejectCloudbedsBudgetAuthentication();expect(m.cloudbedsBudgetOpen()).toBe(false);});expect(fetch).not.toHaveBeenCalled();
 });
 it('observes closed and elapsed budgets without reviving their timers or async context',async()=>{
  const m=await import('@/server/cloudbeds-request');vi.stubGlobal('fetch',vi.fn());let late!:Promise<boolean>;
