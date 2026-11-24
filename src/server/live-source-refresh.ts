@@ -17,6 +17,7 @@ import {getCapacityControlView} from './capacity-control';
 import {refreshScheduledGuestControls} from './scheduled-guest-controls';
 import {refreshSharedFinancialSources} from './revenue-saved-inputs';
 import {refreshOverviewAccommodationPerformance} from './accommodation-performance';
+import {refreshOverviewMoney} from './overview-money';
 import {cloudbedsEnrichmentAllowed,withOptionalCloudbedsReads,withCommittedRevenueGuestHistory} from './cloudbeds-request';
 // Initialize the pure report projection before a producer's timed budget starts.
 import './dob-reported-population';
@@ -91,6 +92,10 @@ export async function refreshLiveSource(propertyId:string,source:LiveSource,run?
    const financial:Phase={name:'saved-financial-sources',ok:false,requiredForCore:false};
    if(!completed.every(p=>p.ok))return[...completed,financial];
    await publish(completed,{completedCore:true});
+   // These dated Money inputs cannot wait for the much larger optional bundle.
+   // Required PMS/turnover/current DOB are already durably confirmed. The same
+   // queue and remaining deadline bound every page; failures remain explicit.
+   try{await withOptionalCloudbedsReads(()=>refreshOverviewMoney(core.date));}catch{/* No inferred confirmation; the saved-only readers retain original proof. */}
    let revenueCommitted=false;
    try{if(cloudbedsEnrichmentAllowed('CURRENT')){const value=await withOptionalCloudbedsReads(()=>refreshSharedFinancialSources(accommodation));revenueCommitted=value.revenueCommitted;financial.ok=value.finance&&value.business&&value.management&&value.revenue&&value.futureOccupancy&&value.accommodation;if(value.completedBed&&value.completedBed.confirmed<value.completedBed.required)financial.coverage='PARTIAL';}}catch{/* The supporting failure remains explicit; confirmed core is retained. */}
    const birthdayHorizon:Phase={name:'birthday-horizon',ok:false,requiredForCore:false};

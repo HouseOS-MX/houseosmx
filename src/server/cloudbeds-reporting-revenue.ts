@@ -1,4 +1,4 @@
-import {cloudbedsBudgetActive,cloudbedsProducerReadFetch} from './cloudbeds-request';
+import {cloudbedsBudgetActive,cloudbedsCollectionScope,cloudbedsProducerReadFetch} from './cloudbeds-request';
 const INSIGHTS_BASE="https://api.cloudbeds.com/datainsights/v1.1";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 
@@ -88,6 +88,23 @@ function period(root:JsonRecord|null,key:"today"|"month_to_date",roomRoot:JsonRe
 
 const emptyPeriod=():CloudbedsRevenuePeriod=>({roomRevenue:null,totalRevenue:null,itemsAndServicesRevenue:null,adjustments:null,adr:null,revpar:null,occupancyPct:null});
 
+type ConfirmedForecastRead={payload:unknown;receipt:ForecastReceipt;confirmedAt:string};
+const forecastReads=new WeakMap<object,Map<string,(Promise<ConfirmedForecastRead>&{receipt:ForecastReceipt})>>();
+function forecastRead(date:string,receipt:ForecastReceipt):Promise<unknown>{
+ const scope=cloudbedsCollectionScope();if(!scope)return insightsGet('/classic_reports/daily_financial_report/room_revenue_14_days_forecast',{date},receipt);
+ const cache=forecastReads.get(scope)??new Map<string,Promise<ConfirmedForecastRead>&{receipt:ForecastReceipt}>();
+ if(scope&&cache)forecastReads.set(scope,cache);let work=cache?.get(date);
+ if(!work){const original:ForecastReceipt={httpStatus:null,jsonParsed:null};work=Object.assign(insightsGet('/classic_reports/daily_financial_report/room_revenue_14_days_forecast',{date},original).then(payload=>({payload,receipt:original,confirmedAt:new Date().toISOString()})),{receipt:original});cache?.set(date,work);}
+ return work.then(value=>{Object.assign(receipt,value.receipt);return value.payload;},error=>{Object.assign(receipt,work!.receipt);throw error;});
+}
+export async function readConfirmedRoomForecast(date:string){
+ const receipt:ForecastReceipt={httpStatus:null,jsonParsed:null},payload=await forecastRead(date,receipt),root=record(payload);
+ const matches=Array.isArray(root?.results)?root.results.map(record).filter(row=>row?.date===date):[];
+ if(root?.success===false||root?.error||matches.length!==1||numberValue(matches[0]?.room_revenue)===null)throw Error('No complete exact-date room forecast is available.');
+ const scope=cloudbedsCollectionScope(),confirmed=scope?await forecastReads.get(scope)!.get(date)!:null;
+ return{value:rounded(numberValue(matches[0]!.room_revenue))!,confirmedAt:confirmed?.confirmedAt??new Date().toISOString()};
+}
+
 function forecastPeriod(payload:unknown,date:string):CloudbedsRevenuePeriod{
   const root=record(payload);const results=Array.isArray(root?.results)?root!.results.map(record).filter(Boolean) as JsonRecord[]:[];
   const row=results.find(item=>firstString(item,["date"])===date)??results[0]??null;
@@ -131,7 +148,7 @@ async function loadCloudbedsRevenueReporting(date:string):Promise<CloudbedsReven
       insightsGet("/classic_reports/daily_financial_report/room_revenue",{date}),
       insightsGet("/classic_reports/daily_financial_report/daily_statistics",{date}),
       insightsGet("/classic_reports/daily_financial_report/occupancy_rate",{date}),
-      insightsGet("/classic_reports/daily_financial_report/room_revenue_14_days_forecast",{date},forecastReceipt),
+      forecastRead(date,forecastReceipt),
     ]);
     const roomRoot=roomResult.status==="fulfilled"?record(roomResult.value):null;
     const statsRoot=statsResult.status==="fulfilled"?record(statsResult.value):null;

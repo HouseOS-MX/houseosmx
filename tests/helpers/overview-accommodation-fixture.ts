@@ -16,4 +16,8 @@ export const overviewSavedManagement:OverviewSavedManagement={...overviewManagem
  roomRevenue:{value:12000,snapshotAt:'2026-10-21T17:00:00Z',state:'CONFIRMED',source:'DAILY_FINANCIAL_REPORT',partial:false,reason:''},
 }};
 export const overviewFinance={ok:true,date:overviewDate,accounting:{status:'LIVE',message:'Synthetic accounting'},revenueReporting:{status:'LIVE',today:{adr:800,revpar:400},forecastToday:{roomRevenue:14000}},financial:{currency:'MXN',collected:9000,refunds:100,netCollected:8900}};
+export function overviewFinanceProjection(collected:number|null=9000,forecast:number|null=14000,reason=''){
+ const confirmedAt='2026-10-21T17:58:00Z',base={date:overviewDate,lastAttemptAt:confirmedAt,reason};
+ return{ok:true as const,schemaVersion:1 as const,propertyId:overviewPropertyId,date:overviewDate,currency:'MXN',collections:{...base,basis:'TRANSACTION_WINDOW' as const,value:collected===null?null:{currency:'MXN',collected,refunds:100,netCollected:collected-100},confirmedAt:collected===null?null:confirmedAt,outcome:collected===null?'UNAVAILABLE' as const:'CONFIRMED' as const,state:collected===null?'UNAVAILABLE' as const:'CURRENT' as const},forecast:{...base,basis:'DATED_ROOM_FORECAST' as const,value:forecast,confirmedAt:forecast===null?null:confirmedAt,outcome:forecast===null?'UNAVAILABLE' as const:'CONFIRMED' as const,state:forecast===null?'UNAVAILABLE' as const:'CURRENT' as const,reason:forecast===null?'The saved Cloudbeds snapshot contains no usable room-revenue forecast for this date.':''},comparison:{adr:800,revpar:400,confirmedAt}};
+}
 export const overviewParrot={ok:true,source:'parrot',date:overviewYesterday,asOf:'2026-10-21T17:00:00Z',freshness:'LIVE',summary:{revenue:1234,finishedOrders:10}};
