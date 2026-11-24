@@ -3,6 +3,23 @@ const url=(path:string)=>new URL('https://synthetic.invalid/'+path),init=()=>({h
 beforeEach(()=>{vi.resetModules();vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-03T18:00:00Z'));vi.spyOn(Math,'random').mockReturnValue(0);vi.stubEnv('CLOUDBEDS_API_KEY','SYNTH-private-credential');});
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();vi.unstubAllEnvs();vi.restoreAllMocks();});
 const settle=async<T>(work:Promise<T>)=>{const result=work.then(value=>({value}),error=>({error}));await vi.runAllTimersAsync();return result;};
+it('observes only an existing open budget without reserving attempts or changing queue timing',async()=>{
+ const m=await import('@/server/cloudbeds-request'),starts:number[]=[];vi.stubGlobal('fetch',vi.fn(async()=>{starts.push(Date.now());return Response.json({success:true});}));expect(m.cloudbedsBudgetOpen()).toBe(false);
+ const result=await settle(m.withCloudbedsRequestBudget(async()=>{for(let i=0;i<100;i++)expect(m.cloudbedsBudgetOpen()).toBe(true);expect(fetch).not.toHaveBeenCalled();await m.cloudbedsFetch(url('first'),init());expect(m.cloudbedsBudgetOpen()).toBe(true);await m.cloudbedsFetch(url('second'),init());expect(m.cloudbedsBudgetOpen()).toBe(false);},{maxAttempts:2}));
+ expect(result).toHaveProperty('value');expect(fetch).toHaveBeenCalledTimes(2);expect(starts[1]-starts[0]).toBe(250);expect(m.cloudbedsBudgetOpen()).toBe(false);
+});
+it('observes global authentication blocks while preserving optional authentication isolation',async()=>{
+ const m=await import('@/server/cloudbeds-request');vi.stubGlobal('fetch',vi.fn());await m.withCloudbedsRequestBudget(async()=>{await m.withOptionalCloudbedsReads(async()=>m.rejectCloudbedsBudgetAuthentication());expect(m.cloudbedsBudgetOpen()).toBe(true);m.rejectCloudbedsBudgetAuthentication();expect(m.cloudbedsBudgetOpen()).toBe(false);});expect(fetch).not.toHaveBeenCalled();
+});
+it('observes closed and elapsed budgets without reviving their timers or async context',async()=>{
+ const m=await import('@/server/cloudbeds-request');vi.stubGlobal('fetch',vi.fn());let late!:Promise<boolean>;
+ await m.withCloudbedsRequestBudget(async()=>{expect(m.cloudbedsBudgetOpen()).toBe(true);late=new Promise(resolve=>setTimeout(()=>resolve(m.cloudbedsBudgetOpen()),1));});await vi.runAllTimersAsync();expect(await late).toBe(false);
+ await m.withCloudbedsRequestBudget(async()=>{const began=Date.now();vi.setSystemTime(began+210000);expect(m.cloudbedsBudgetOpen()).toBe(false);});expect(fetch).not.toHaveBeenCalled();
+});
+it('observes coordination failure without retrying or granting another provider attempt',async()=>{
+ const m=await import('@/server/cloudbeds-request');vi.stubGlobal('fetch',vi.fn(async()=>new Response('',{status:429,headers:{'retry-after':'1'}})));
+ const result=await settle(m.withCloudbedsRequestBudget(async()=>{await expect(m.cloudbedsFetch(url('getGuest'),init())).rejects.toMatchObject({reason:'COORDINATION_FAILED'});expect(m.cloudbedsBudgetOpen()).toBe(false);},{rememberCooldown:async()=>{throw Error('Synthetic cooldown save failure');}}));expect(result).toHaveProperty('value');expect(fetch).toHaveBeenCalledOnce();
+});
 it('uses one conservative budget across concurrent PMS, roster, profile, nationality, capacity and travel-party callers',async()=>{
  const m=await import('@/server/cloudbeds-request'),starts:number[]=[];let running=0,peak=0;
  vi.stubGlobal('fetch',vi.fn(async()=>{starts.push(Date.now());peak=Math.max(peak,++running);await new Promise(r=>setTimeout(r,40));running--;return Response.json({success:true,data:[]});}));

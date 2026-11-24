@@ -31,6 +31,8 @@ export const withOptionalCloudbedsReads=<T>(run:()=>Promise<T>)=>optionalReads.r
 /** Opaque lifetime for sharing a bulk read within the existing producer budget. */
 export const cloudbedsCollectionScope=():object|undefined=>budgets.getStore();
 export const cloudbedsBudgetActive=()=>Boolean(budgets.getStore());
+/** Read-only admission proof; never creates, extends or resets the shared budget. */
+export function cloudbedsBudgetOpen(){const b=budgets.getStore();return Boolean(b&&!b.closed&&!b.stop.signal.aborted&&!b.blocked&&Date.now()<b.deadline&&b.attempts+b.pending.size<b.maxAttempts);}
 /** Admission before optional work is queued. Leave room for every already queued
  * request's existing 12-second timeout plus durable completion. A rejected
  * admission is unobserved coverage, not a provider request or a provider error. */

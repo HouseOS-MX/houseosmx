@@ -6,7 +6,7 @@ import {overviewOperationalFixture} from './helpers/overview-operational-fixture
 import {getOverviewSavedManagement} from '@/server/overview-saved-management';
 import {moneyFieldView,validCollections,finiteMoney,validateOverviewFinance,type MoneyBasis,type MoneyField} from '@/domain/overview-money';
 const f=vi.hoisted(()=>({docs:new Map<string,any>(),read:vi.fn(),generic:vi.fn(),signedIn:true,allowed:true,finance:null as any,management:null as any}));
-vi.mock('@/server/house-store',()=>({getSharedDocumentsRaw:f.read,sessionUser:async()=>f.signedIn?{id:'synthetic-owner'}:null}));
+vi.mock('@/server/house-store',()=>({getSharedDocumentsRaw:f.read,getSharedDocument:async(scope:string)=>structuredClone(f.docs.get(scope)??null),saveSharedDocument:async(scope:string,state:unknown,revision:number)=>{if((f.docs.get(scope)?.revision??0)!==revision)return{ok:false};const document={scope,state:structuredClone(state),revision:revision+1,updatedAt:new Date().toISOString(),updatedBy:'synthetic'};f.docs.set(scope,document);return{ok:true,document};},sessionUser:async()=>f.signedIn?{id:'synthetic-owner'}:null}));
 vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsFinance:f.generic}));
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic-session'})})}));
 vi.mock('@/server/access-control',()=>({userHasPermissionResolved:async(_user:unknown,permission:string)=>{expect(permission).toBe('OWNER_FINANCIAL_PULSE');return f.allowed},permissionDenied:()=>Response.json({ok:false},{status:403})}));
@@ -43,6 +43,19 @@ it('renders committed protected Finance and Management projections through the a
  seed('2026-11-23');f.finance=await(await GET(request())).json();f.management=await getOverviewSavedManagement();
  const html=renderToStaticMarkup(createElement(OverviewPage)),today=html.slice(html.indexOf('<h3>Today</h3>'),html.indexOf('<h3>Yesterday</h3>')),yesterday=html.slice(html.indexOf('<h3>Yesterday</h3>'));
  expect(today).toContain('MX$0');expect(today).toContain('MX$125');expect(today).toContain('CURRENT · read confirmed 12:00 PM');expect(yesterday).toContain('MX$45');expect(yesterday).toContain('service-date ledger');expect(yesterday).toContain('LAST CONFIRMED · read confirmed 12:00 PM');expect(yesterday).toContain('finalization not established');expect(f.generic).not.toHaveBeenCalled();
+});
+it('renders all three real collector commits through the protected saved route and actual Overview without a second provider read',async()=>{
+ vi.useRealTimers();vi.useFakeTimers();vi.setSystemTime('2026-11-24T18:02:00Z');vi.stubEnv('CLOUDBEDS_ACCOUNTING_TOKEN','synthetic-only');f.docs.clear();
+ vi.mocked(fetch).mockImplementation(async(input:any,init:any)=>{await new Promise(resolve=>setTimeout(resolve,5));if(!init.body)return Response.json({results:[{date,room_revenue:125}]});const ledger=JSON.parse(String(init.body)).filters?.field==='service_date';return Response.json({transactions:[{internalTransactionCode:'9300',amount:ledger?-45:-20,currency:'MXN'}]});});
+ try{
+  const {withCloudbedsRequestBudget,withOptionalCloudbedsReads}=await import('@/server/cloudbeds-request'),{withLiveSourceRefresh}=await import('@/server/live-source-policy'),{refreshOverviewMoney}=await import('@/server/overview-money');
+  const work=withCloudbedsRequestBudget(()=>withLiveSourceRefresh(property,'CLOUDBEDS',()=>withOptionalCloudbedsReads(()=>refreshOverviewMoney(date))));await vi.runAllTimersAsync();expect(await work).toEqual({ok:true,todaySaved:true,yesterdaySaved:true});expect(fetch).toHaveBeenCalledTimes(3);
+  const current=f.docs.get(scope(date)).state.data,previous=f.docs.get(scope('2026-11-23')).state.data;expect(current.cash.confirmedAt).not.toBe(current.forecast.confirmedAt);expect(previous.ledger.confirmedAt).not.toBe(current.cash.confirmedAt);
+  vi.mocked(fetch).mockClear().mockImplementation(()=>{throw Error('Saved projections must not fetch providers');});const response=await GET(request());expect(response.status).toBe(200);f.finance=await response.json();f.management=await getOverviewSavedManagement();
+  expect(f.finance.collections.confirmedAt).toBe(current.cash.confirmedAt);expect(f.finance.forecast.confirmedAt).toBe(current.forecast.confirmedAt);expect(f.management.historicalCollections.confirmedAt).toBe(previous.ledger.confirmedAt);
+  const html=renderToStaticMarkup(createElement(OverviewPage)),today=html.slice(html.indexOf('<h3>Today</h3>'),html.indexOf('<h3>Yesterday</h3>')),yesterday=html.slice(html.indexOf('<h3>Yesterday</h3>'));
+  expect(today).toContain('MX$20');expect(today).toContain('MX$125');expect(today).toContain('CURRENT · read confirmed 12:02 PM');expect(yesterday).toContain('MX$45');expect(yesterday).toContain('service-date ledger · LAST CONFIRMED · read confirmed 12:02 PM');expect(yesterday).toContain('finalization not established');expect(fetch).not.toHaveBeenCalled();
+ }finally{vi.unstubAllEnvs();vi.mocked(fetch).mockClear();}
 });
 it('does not describe absent evidence as a wrong service date, or resurrect expired current amounts during reopening',async()=>{
  f.docs.clear();f.finance=await getOverviewFinance();f.management=await getOverviewSavedManagement();let html=renderToStaticMarkup(createElement(OverviewPage));expect(html).toContain('No complete dated source confirmation');expect(html).not.toContain('Source service date does not match this KPI');
