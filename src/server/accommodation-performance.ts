@@ -1,4 +1,4 @@
-import {cloudbedsProducerReadFetch} from './cloudbeds-request';
+import {cloudbedsBudgetActive,cloudbedsProducerReadFetch} from './cloudbeds-request';
 import {buildFilteredAccommodation,unavailableAccommodation,type AccommodationCategory,type AccommodationPerformance,type AccommodationScope,type FilteredAccommodationFacts} from "@/domain/accommodation-performance";
 import {cloudbedsAccommodationTypeGroups} from "@/config/integrations/cloudbeds-apapacho";
 import {getCanonicalData,readCanonicalData,readCanonicalDataMany} from "@/server/canonical-data";
@@ -31,7 +31,9 @@ export function accommodationReportQuery(startDate:string,endDate:string,categor
 async function insights(path:string,body?:unknown):Promise<unknown>{
  const token=(process.env.CLOUDBEDS_ACCOUNTING_TOKEN||process.env.CLOUDBEDS_ACCESS_TOKEN||process.env.CLOUDBEDS_API_KEY||"").trim();
  if(!token)throw new Error("Cloudbeds filtered reporting requires the existing Data Insights credential.");
- const response=await cloudbedsProducerReadFetch(`${BASE}${path}`,{method:body===undefined?"GET":"POST",cache:"no-store",signal:AbortSignal.timeout(15_000),headers:{accept:"application/json","content-type":"application/json",Authorization:`Bearer ${token}`,"X-PROPERTY-ID":PROPERTY_ID},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ // The producer already bounds each admitted request/body and its whole lease.
+ // A caller timer must not expire while these serialized reads await admission.
+ const response=await cloudbedsProducerReadFetch(`${BASE}${path}`,{method:body===undefined?"GET":"POST",cache:"no-store",...(cloudbedsBudgetActive()?{}:{signal:AbortSignal.timeout(15_000)}),headers:{accept:"application/json","content-type":"application/json",Authorization:`Bearer ${token}`,"X-PROPERTY-ID":PROPERTY_ID},...(body===undefined?{}:{body:JSON.stringify(body)})});
  if(!response.ok)throw new Error(`Cloudbeds filtered reporting failed (${response.status}).`);
  return response.json();
 }

@@ -16,16 +16,20 @@ import {runFrontDeskAutomation} from './front-desk-automation';
 import {getCapacityControlView} from './capacity-control';
 import {refreshScheduledGuestControls} from './scheduled-guest-controls';
 import {refreshSharedFinancialSources} from './revenue-saved-inputs';
+import {refreshOverviewAccommodationPerformance} from './accommodation-performance';
 import {cloudbedsEnrichmentAllowed,withOptionalCloudbedsReads,withCommittedRevenueGuestHistory} from './cloudbeds-request';
 // Initialize the pure report projection before a producer's timed budget starts.
 import './dob-reported-population';
 
 export const LIVE_PROPERTY=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 type Phase=RefreshPhase;
-async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:GuestHistoryPhase,horizon:DobHorizonPhase){
+async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:GuestHistoryPhase,horizon:DobHorizonPhase,startAccommodation:()=>void){
  const phases:Phase[]=[];
  const today=await getCanonicalCloudbedsToday(true);phases.push({name:'pms-today',ok:today.sync.freshness==='LIVE'});
  if(today.sync.freshness!=='LIVE')return phases;
+ // Saved category evidence is independent of downstream operational controls.
+ // Queue its existing reads before roster/enrichment can consume the lease.
+ if(today.data.date===liveCalendarDate())startAccommodation();
  // Queue backing is established once from this same saved PMS population/date.
  const queue=await getCloudbedsOperationsQueue();
  const turnover=await refreshTurnoverSource(queue);phases.push({name:'turnover-backing',ok:!turnover.turnoverGovernance});
@@ -73,23 +77,28 @@ export async function refreshLiveSource(propertyId:string,source:LiveSource,run?
  if(propertyId!==LIVE_PROPERTY)throw new Error('Unsupported live-source property.');
  return runLiveRefreshInterval(propertyId,source,async publish=>{
   return withLiveSourceRefresh(propertyId,source,async()=>{
+   let accommodation:Promise<Awaited<ReturnType<typeof refreshOverviewAccommodationPerformance>>|null>=Promise.resolve(null);
+   const startAccommodation=()=>{accommodation=withOptionalCloudbedsReads(refreshOverviewAccommodationPerformance).catch(()=>null);};
+   try{
    const history:GuestHistoryPhase={},horizon:DobHorizonPhase={};
-   const phases=await (run??(source==='CLOUDBEDS'?()=>cloudbedsRefresh(publish,history,horizon):parrotRefresh))();
+   const phases=await (run??(source==='CLOUDBEDS'?()=>cloudbedsRefresh(publish,history,horizon,startAccommodation):parrotRefresh))();
    const core=await readLiveCoreReadiness(source);
    const completed=[...phases,{name:'saved-core-evidence',ok:core.savedEvidenceReady,date:core.date}];
    if(run||source!=='CLOUDBEDS')return completed;
-   // Original required work and its durable completion precede all reports.
+   // Required work still gates the remaining financial/history tail. The one
+   // accommodation collection already shares this same lease/queue/deadline.
    // The same active lease/queue/deadline remains held for supporting work.
    const financial:Phase={name:'saved-financial-sources',ok:false,requiredForCore:false};
    if(!completed.every(p=>p.ok))return[...completed,financial];
    await publish(completed,{completedCore:true});
    let revenueCommitted=false;
-   try{if(cloudbedsEnrichmentAllowed('CURRENT')){const value=await withOptionalCloudbedsReads(()=>refreshSharedFinancialSources());revenueCommitted=value.revenueCommitted;financial.ok=value.finance&&value.business&&value.management&&value.revenue&&value.futureOccupancy&&value.accommodation;if(value.completedBed&&value.completedBed.confirmed<value.completedBed.required)financial.coverage='PARTIAL';}}catch{/* The supporting failure remains explicit; confirmed core is retained. */}
+   try{if(cloudbedsEnrichmentAllowed('CURRENT')){const value=await withOptionalCloudbedsReads(()=>refreshSharedFinancialSources(accommodation));revenueCommitted=value.revenueCommitted;financial.ok=value.finance&&value.business&&value.management&&value.revenue&&value.futureOccupancy&&value.accommodation;if(value.completedBed&&value.completedBed.confirmed<value.completedBed.required)financial.coverage='PARTIAL';}}catch{/* The supporting failure remains explicit; confirmed core is retained. */}
    const birthdayHorizon:Phase={name:'birthday-horizon',ok:false,requiredForCore:false};
    try{const value=horizon.run?await withOptionalCloudbedsReads(horizon.run):null;birthdayHorizon.ok=Boolean(value&&value.refreshSucceeded!==false);if(birthdayHorizon.ok&&value?.birthdays.quality.status==='PARTIAL')birthdayHorizon.coverage='PARTIAL';}catch{/* Saved current/DOB checks and retained booked birthdays remain intact. */}
    const guestHistory:Phase={name:'guest-history',ok:false,requiredForCore:false};
    try{const runHistory=history.run;guestHistory.ok=runHistory?await withOptionalCloudbedsReads(()=>revenueCommitted&&birthdayHorizon.ok?withCommittedRevenueGuestHistory(runHistory):runHistory()):false;if(guestHistory.ok&&history.coverage)guestHistory.coverage=history.coverage;}catch{/* Current membership and original history confirmations remain saved. */}
    return[...completed,financial,birthdayHorizon,guestHistory];
+   }finally{await accommodation;}
   });
  });
 }
