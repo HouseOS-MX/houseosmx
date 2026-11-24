@@ -248,7 +248,8 @@
       "fix/b-requirements-risk-continuity-20261123": false,
       "investigate/a-parrot-stock-events-20261123": false,
       "ui/d-pnl-readability-20261123": false,
-      "ui/d-signals-attention-20261123": false
+      "ui/d-signals-attention-20261123": false,
+      "ui/d-drink-counter-nationality-20261123": false
     }
   },
   "crons": [
