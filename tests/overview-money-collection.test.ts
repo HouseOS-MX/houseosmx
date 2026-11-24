@@ -75,3 +75,50 @@ it('the later full report reuses the critical exact-date forecast and preserves 
  f.delay=10;const {withCloudbedsRequestBudget,withOptionalCloudbedsReads}=await import('@/server/cloudbeds-request'),{withLiveSourceRefresh}=await import('@/server/live-source-policy'),{readConfirmedRoomForecast,getCloudbedsRevenueReporting}=await import('@/server/cloudbeds-reporting-revenue');
  const work=withCloudbedsRequestBudget(()=>withLiveSourceRefresh(property,'CLOUDBEDS',()=>withOptionalCloudbedsReads(async()=>{const original=await readConfirmedRoomForecast(date),report=await getCloudbedsRevenueReporting(date);expect(report.forecastToday.roomRevenue).toBe(original.value);expect(report.forecastDiagnostics).toMatchObject({requestOutcome:'FULFILLED',httpStatus:200,selectedRowMatchesDate:true,mappedValueFinite:true});})));await vi.runAllTimersAsync();await work;expect(vi.mocked(fetch).mock.calls.filter(([url])=>String(url).includes('/room_revenue_14_days_forecast'))).toHaveLength(1);expect(fetch).toHaveBeenCalledTimes(4);
 });
+it.each([{delay:8000,pages:1,expected:true},{delay:100,pages:10,expected:true},{delay:8000,pages:10,expected:false}])('source-barrier feasibility with real accommodation/DOB/Money collectors: %j',async scenario=>{
+ // Synthetic source-faithful workload, not measured Production phase timings.
+ // FrontDesk's existing before-guests position is represented by DB work.
+ vi.stubEnv('CLOUDBEDS_API_KEY','synthetic-only');f.saveDelay=500;const starts:number[]=[],kinds:string[]=[],pages={cash:0,ledger:0};let active=0,maxActive=0;
+ vi.mocked(fetch).mockImplementation(async(input:any,init:any)=>{
+  const url=new URL(input),endpoint=url.pathname.split('/').at(-1)!,body=init.body?JSON.parse(String(init.body)):null;
+  const kind=url.pathname.includes('/accounting/')?(body.filters.field==='service_date'?'ledger':'cash'):url.pathname.includes('forecast')?'forecast':endpoint;
+  starts.push(Date.now());kinds.push(kind);active++;maxActive=Math.max(maxActive,active);
+  try{await new Promise<void>((resolve,reject)=>{const timer=setTimeout(()=>{init.signal?.removeEventListener('abort',abort);resolve()},scenario.delay),abort=()=>{clearTimeout(timer);reject(new DOMException('Synthetic deadline','AbortError'))};if(init.signal?.aborted)abort();else init.signal?.addEventListener('abort',abort,{once:true});});
+   if(kind==='cash'||kind==='ledger'){const page=++pages[kind];return Response.json({transactions:[{internalTransactionCode:'9300',amount:-1,currency:'MXN'}],...(page<scenario.pages?{nextPageToken:String(page)}:{})});}
+   if(kind==='forecast')return Response.json({results:[{date,room_revenue:0}]});
+   if(url.pathname.includes('/stock_reports/'))return Response.json({total:20,metrics:{room_revenue:{sum:1000},rooms_sold:{sum:5},adr:{aggregated:200},occupancy:{aggregated:25},capacity_count:{sum:20}}});
+   if(endpoint==='updated_at')return Response.json({updated_at:new Date(at).toISOString()});
+   if(endpoint==='getGuest')return Response.json({success:true,data:{guestID:'A',birthDate:'1990-11-24'}});
+   if(endpoint==='getReservation')return Response.json({success:true,data:{propertyID:property,reservationID:'R',status:'checked_in',startDate:'2026-11-20',endDate:'2026-11-28',guestList:[{guestID:'A',guestName:'Synthetic A',guestStatus:'in_house'}]}});
+   if(endpoint==='getReservations')return Response.json({success:true,data:url.searchParams.has('checkInFrom')?[]:[{propertyID:property,reservationID:'R',status:'checked_in',startDate:'2026-11-20',endDate:'2026-11-28',numberOfGuests:1,guestList:[{guestID:'A',guestName:'Synthetic A',guestStatus:'checked_in'}]}]});
+   return Response.json({success:true,data:[]});
+  }finally{active--;}
+ });
+ const {withCloudbedsRequestBudget,withOptionalCloudbedsReads}=await import('@/server/cloudbeds-request'),{withLiveSourceRefresh}=await import('@/server/live-source-policy'),{refreshOverviewAccommodationPerformance}=await import('@/server/accommodation-performance'),{getCloudbedsDobSnapshot}=await import('@/server/cloudbeds-dob-snapshot'),{refreshOverviewMoney}=await import('@/server/overview-money');
+ let boundaryAt=0,finishedAt=0,moneyAt=0;let nativeDob:any;
+ const work=withCloudbedsRequestBudget(()=>withLiveSourceRefresh(property,'CLOUDBEDS',async()=>{
+  const accommodation=withOptionalCloudbedsReads(refreshOverviewAccommodationPerformance);
+  await new Promise(resolve=>setTimeout(resolve,100000)); // unchanged prior operational DB work
+  const {cloudbedsOperationalRequest}=await import('@/server/cloudbeds-operational-request');
+  // Canonical native-source fixtures spend their real queue costs before the barrier.
+  await Promise.all([cloudbedsOperationalRequest('getReservations',{propertyID:property,status:'checked_in',includeGuestsDetails:true,includeAllRooms:true,pageNumber:1,pageSize:100}),cloudbedsOperationalRequest('getRoomTypes',{propertyID:property}),cloudbedsOperationalRequest('getGuest',{propertyID:property,guestID:'A',includeGuestRequirements:false})]);
+  nativeDob=await getCloudbedsDobSnapshot({date,horizonEnd:'2026-11-30',fallbackGuests:[],expectedGuests:1,membership:{property:{id:property},date,asOf:new Date(at).toISOString(),inHouse:[{reservationID:'R',status:'checked_in',checkIn:'2026-11-20',checkOut:'2026-11-28',guestCount:1,guestCountEstimated:false}]} as any},false,{requireRefreshOutcome:true,deferHorizon:{}});
+  expect(nativeDob.refreshSucceeded).toBe(true);expect(nativeDob.todayCheck).toMatchObject({status:'COMPLETE',scope:'VERIFIED_CURRENT_GUESTS'});
+  expect(f.docs.get(`canonical:${property}:guest-dob-current-v1`)?.state.todayCheck.confirmedAt).toBe(nativeDob.todayCheck.confirmedAt);
+  boundaryAt=Date.now()-at;
+  const money=withOptionalCloudbedsReads(()=>refreshOverviewMoney(date)).then(value=>{moneyAt=Date.now()-at;return value;});
+  await new Promise(resolve=>setTimeout(resolve,70000)); // governance work; no financial prerequisite
+  const value=await money;await accommodation;finishedAt=Date.now()-at;return value;
+ }));const settled=work.then(value=>({value}),error=>({error}));await vi.runAllTimersAsync();const result=await settled;
+ expect((result as {error?:unknown}).error).toBeUndefined();expect(result).toHaveProperty('value.ok',scenario.expected);expect(maxActive).toBe(1);expect(starts.slice(1).every((time,i)=>time-starts[i]>=250)).toBe(true);
+ expect(starts.every(time=>time-at<210000)).toBe(true);expect(kinds.filter(kind=>['cash','ledger','forecast'].includes(kind)).length).toBeLessThanOrEqual(21);
+ if(scenario.delay===8000){expect(finishedAt).toBeGreaterThan(210000);expect(finishedAt).toBeLessThan(240000);} // late #504 boundary has no provider time in the slow workload
+ if(scenario.expected){expect(moneyAt).toBeLessThanOrEqual(210000);expect(pages).toEqual({cash:scenario.pages,ledger:scenario.pages});}
+ else{const {getOverviewFinance}=await import('@/server/overview-money');expect((await getOverviewFinance()).collections.value).toBeNull();}
+ console.info('synthetic_money_barrier_capacity',JSON.stringify({delayMs:scenario.delay,pages:scenario.pages,boundaryMs:boundaryAt,moneySettledMs:moneyAt,leaseWorkSettledMs:finishedAt,complete:scenario.expected,requests:starts.length}));
+});
+it('exposes the same travel-party canonical proof once while standalone callers retain their original aggregate contract',async()=>{
+ vi.stubEnv('CLOUDBEDS_API_KEY','synthetic-only');f.saveDelay=0;vi.mocked(fetch).mockResolvedValue(Response.json({success:true,data:[{reservationID:'R',numberOfGuests:2}]}));
+ const {withCloudbedsRequestBudget}=await import('@/server/cloudbeds-request'),{withLiveSourceRefresh}=await import('@/server/live-source-policy'),{getCloudbedsTravelPartySource,getCloudbedsTravelPartySummary}=await import('@/server/cloudbeds-travel-party');
+ const work=withCloudbedsRequestBudget(()=>withLiveSourceRefresh(property,'CLOUDBEDS',async()=>{const source=await getCloudbedsTravelPartySource();expect(source.sync).toMatchObject({scope:`canonical:${property}:travel-party-current`,source:'CLOUDBEDS_PMS',serviceDate:null,freshness:'LIVE'});const summary=await getCloudbedsTravelPartySummary();expect(summary).toEqual(source.data);expect(summary).not.toHaveProperty('date');expect((await getCloudbedsTravelPartySource()).sync.syncedAt).toBe(source.sync.syncedAt);return summary;}));await vi.runAllTimersAsync();const summary=await work;expect(summary).toMatchObject({basis:'CLOUDBEDS_RESERVATION_PARTY_SIZE',pair:{reservations:1,guests:2}});expect(fetch).toHaveBeenCalledOnce();expect(await getCloudbedsTravelPartySummary()).toEqual(summary);expect(fetch).toHaveBeenCalledOnce();
+});

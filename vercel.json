@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/a-overview-money-source-barrier-20261124": false,
       "fix/a-overview-money-inputs-20261124": false,
       "feat/b-selected-requirement-history-20261123": false,
       "fix/c-bar-yesterday-unique-guests-20261120": false,
