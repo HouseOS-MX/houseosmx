@@ -26,8 +26,15 @@ import './dob-reported-population';
 
 export const LIVE_PROPERTY=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 type Phase=RefreshPhase;
-function currentSource(sync:CanonicalSyncMeta|undefined,domain:string,date:string,dated=true){return sync?.freshness==='LIVE'&&sync.domain===domain&&sync.source==='CLOUDBEDS_PMS'&&sync.scope===`canonical:${LIVE_PROPERTY}:${domain}`&&(!dated||sync.serviceDate===date)&&sourceAge(sync.syncedAt)<=LIVE_REFRESH_MS&&moneyCalendarDate(Date.parse(sync.syncedAt))===date;}
-async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:GuestHistoryPhase,horizon:DobHorizonPhase,startAccommodation:()=>void,startMoney:(date:string)=>void){
+function clockChecks(asOf:string|undefined,limit:number,strict=false){
+ const at=Date.parse(asOf??''),age=sourceAge(asOf??'');
+ return{ageMs:Number.isFinite(age)?age:null,checks:{clockValid:Number.isFinite(at),clockNotFuture:Number.isFinite(at)&&at<=Date.now(),clockFresh:strict?age<limit:age<=limit}};
+}
+function sourceChecks(sync:CanonicalSyncMeta|undefined,domain:string,date:string,dated=true){
+ const clock=clockChecks(sync?.syncedAt,LIVE_REFRESH_MS);
+ return{ageMs:clock.ageMs,checks:{freshness:sync?.freshness==='LIVE',domain:sync?.domain===domain,source:sync?.source==='CLOUDBEDS_PMS',scope:sync?.scope===`canonical:${LIVE_PROPERTY}:${domain}`,serviceDate:!dated||sync?.serviceDate===date,...clock.checks,clockDate:clock.checks.clockValid&&moneyCalendarDate(Date.parse(sync!.syncedAt))===date}};
+}
+async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:GuestHistoryPhase,horizon:DobHorizonPhase,startAccommodation:()=>void,startMoney:(date:string)=>void,began:number){
  const phases:Phase[]=[];
  const today=await getCanonicalCloudbedsToday(true);phases.push({name:'pms-today',ok:today.sync.freshness==='LIVE'});
  if(today.sync.freshness!=='LIVE')return phases;
@@ -58,11 +65,16 @@ async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:
  const [nationality,travel,capacity,currentDob]=native,date=today.data.date;
  // Only committed native evidence is a Money prerequisite. Companion lookups,
  // readiness reconciliation and control writes cannot certify financial truth.
- if(date===liveCalendarDate()&&today.data.property?.id===LIVE_PROPERTY&&currentSource(today.sync,'pms-today',date)&&currentSource(guests.sync,'guests-current-v5',date)&&
-  nationality.status==='fulfilled'&&nationality.value.data.date===date&&currentSource(nationality.value.sync,'guest-nationalities-current-v6',date)&&
-  travel.status==='fulfilled'&&currentSource(travel.value.sync,'travel-party-current',date,false)&&
-  capacity.status==='fulfilled'&&capacity.value.freshness==='LIVE'&&capacity.value.property?.id===LIVE_PROPERTY&&capacity.value.date===date&&sourceAge(capacity.value.asOf)<=LIVE_REFRESH_MS&&
-  currentDob.status==='fulfilled'&&currentDob.value.refreshSucceeded===true&&currentDob.value.status!=='FAILED'&&currentDob.value.date===date&&currentDob.value.horizonEnd===guests.data.birthdayHorizonEnd&&sourceAge(currentDob.value.lastAttemptAt)<DOB_REFRESH_MS&&currentDob.value.todayCheck?.date===date&&currentDob.value.todayCheck.status==='COMPLETE'&&currentDob.value.todayCheck.scope==='VERIFIED_CURRENT_GUESTS'&&sourceAge(currentDob.value.todayCheck.confirmedAt??'')<=DOB_REFRESH_MS)startMoney(date);
+ const n=nationality.status==='fulfilled'?nationality.value:undefined,t=travel.status==='fulfilled'?travel.value:undefined,c=capacity.status==='fulfilled'?capacity.value:undefined,d=currentDob.status==='fulfilled'?currentDob.value:undefined;
+ const pms=sourceChecks(today.sync,'pms-today',date),guestSource=sourceChecks(guests.sync,'guests-current-v5',date),nationalitySource=sourceChecks(n?.sync,'guest-nationalities-current-v6',date),travelSource=sourceChecks(t?.sync,'travel-party-current',date,false);
+ const capacityClock=clockChecks(c?.asOf,LIVE_REFRESH_MS),dobAttempt=clockChecks(d?.lastAttemptAt,DOB_REFRESH_MS,true),dobToday=clockChecks(d?.todayCheck?.confirmedAt??undefined,DOB_REFRESH_MS);
+ // Admission and its fixed-schema diagnostic use the exact same primitives.
+ // No source values, identifiers, dates or error payloads enter this record.
+ const context={currentDate:date===liveCalendarDate(),property:today.data.property?.id===LIVE_PROPERTY,nationalityRead:nationality.status==='fulfilled',nationalityDate:n?.data?.date===date,travelRead:travel.status==='fulfilled',capacityRead:capacity.status==='fulfilled',capacityLive:c?.freshness==='LIVE',capacityProperty:c?.property?.id===LIVE_PROPERTY,capacityDate:c?.date===date,dobRead:currentDob.status==='fulfilled',dobRefresh:d?.refreshSucceeded===true,dobStatus:d?.status!=='FAILED',dobDate:d?.date===date,dobHorizon:d?.horizonEnd===guests.data.birthdayHorizonEnd,dobTodayDate:d?.todayCheck?.date===date,dobTodayComplete:d?.todayCheck?.status==='COMPLETE',dobTodayScope:d?.todayCheck?.scope==='VERIFIED_CURRENT_GUESTS'};
+ const checks={context,pms:pms.checks,guests:guestSource.checks,nationality:nationalitySource.checks,travel:travelSource.checks,capacityClock:capacityClock.checks,dobAttempt:dobAttempt.checks,dobToday:dobToday.checks};
+ const admitted=Object.values(checks).every(group=>Object.values(group).every(Boolean));
+ try{console.info(JSON.stringify({event:'overview_money_barrier',schemaVersion:1,elapsedMs:Date.now()-began,admitted,checks,agesMs:{pms:pms.ageMs,guests:guestSource.ageMs,nationality:nationalitySource.ageMs,travel:travelSource.ageMs,capacity:capacityClock.ageMs,dobAttempt:dobAttempt.ageMs,dobToday:dobToday.ageMs}}));}catch{/* Diagnostics cannot change admission. */}
+ if(admitted)startMoney(date);
  // Preserve each original phase's result, including failures of its derived work.
  const extras=await Promise.allSettled([
   nationality.status==='fulfilled'?Promise.resolve(nationality.value.sync.freshness==='LIVE'):Promise.reject(nationality.reason),
@@ -107,7 +119,7 @@ export async function refreshLiveSource(propertyId:string,source:LiveSource,run?
    const startMoney=(date:string)=>{if(money)return;const startedAfterMs=Date.now()-began;money=withOptionalCloudbedsReads(()=>refreshOverviewMoney(date)).catch(()=>null).then(result=>{try{console.info(JSON.stringify({event:'overview_money_collection',startedAfterMs,settledAfterMs:Date.now()-began,ok:result?.ok??false,todaySaved:result?.todaySaved??null,yesterdaySaved:result?.yesterdaySaved??null}));}catch{/* Diagnostics cannot change collection. */}return result;});};
    try{
    const history:GuestHistoryPhase={},horizon:DobHorizonPhase={};
-   const phases=await (run??(source==='CLOUDBEDS'?()=>cloudbedsRefresh(publish,history,horizon,startAccommodation,startMoney):parrotRefresh))();
+   const phases=await (run??(source==='CLOUDBEDS'?()=>cloudbedsRefresh(publish,history,horizon,startAccommodation,startMoney,began):parrotRefresh))();
    const core=await readLiveCoreReadiness(source);
    const completed=[...phases,{name:'saved-core-evidence',ok:core.savedEvidenceReady,date:core.date}];
    if(run||source!=='CLOUDBEDS')return completed;
