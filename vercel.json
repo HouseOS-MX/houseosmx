@@ -255,7 +255,8 @@
       "ui/d-overview-team-context-20261124": false,
       "fix/a-today-money-unavailable-20261124": false,
       "fix/a-accommodation-collection-20261124": false,
-      "diag/a-overview-money-barrier-20261124": false
+      "diag/a-overview-money-barrier-20261124": false,
+      "fix/a-overview-money-independent-20261124": false
     }
   },
   "crons": [
