@@ -5,8 +5,10 @@ const API_BASE="https://api.cloudbeds.com/api/v1.3";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 
 export async function getCloudbedsTravelPartySummary():Promise<TravelPartySummary>{
- return(await getCanonicalData({domain:'travel-party-current',source:'CLOUDBEDS_PMS',propertyId:PROPERTY_ID,liveSource:'CLOUDBEDS',ttlMs:300_000,staleIfErrorMs:900_000,loader:refreshCloudbedsTravelPartySummary})).data;
+ return(await getCloudbedsTravelPartySource()).data;
 }
+/** Same native read; the producer needs its original scope/confirmation proof. */
+export function getCloudbedsTravelPartySource(){return getCanonicalData({domain:'travel-party-current',source:'CLOUDBEDS_PMS',propertyId:PROPERTY_ID,liveSource:'CLOUDBEDS',ttlMs:300_000,staleIfErrorMs:900_000,loader:refreshCloudbedsTravelPartySummary});}
 export async function getBirthdayPartyContexts(guests:BirthdayGuestRef[]):Promise<Record<string,BirthdayPartyContext>>{
  if(!guests.length)return{};
  const result=await getCanonicalData({domain:'birthday-party-current',source:'CLOUDBEDS_PMS',propertyId:PROPERTY_ID,liveSource:'CLOUDBEDS',ttlMs:300_000,staleIfErrorMs:900_000,loader:()=>refreshBirthdayPartyContexts(guests)});
