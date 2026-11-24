@@ -1,3 +1,4 @@
+import type {CollectionTotals,MoneyFieldView} from './overview-money';
 export type HistoricalRevenueField={
  value:number|null;
  snapshotAt:string|null;
@@ -7,6 +8,7 @@ export type HistoricalRevenueField={
  reason:string;
 };
 export type OverviewSavedManagement={
+ historicalCollections?:MoneyFieldView<CollectionTotals>;
  ok:true;currency:string;
  yesterday:{date:string;status:string;occupancyPct:number|null;adr:number|null;revpar:number|null;roomRevenue:number|null;totalRevenue:number|null;collected:number|null;refunds:number|null};
  historicalRevenue:{roomRevenue:HistoricalRevenueField;totalRevenue:HistoricalRevenueField};
@@ -18,7 +20,7 @@ export function classifyOverviewSavedManagement(value:OverviewSavedManagement,at
  // Apply the incoming historical-only projection even after a previously live
  // management read. Otherwise the generic retained-value rule would resurrect
  // the prior, now-expired Accounting fields instead of these explicit nulls.
- const original=value.sync.syncedAt??value.historicalRevenue.totalRevenue.snapshotAt??value.historicalRevenue.roomRevenue.snapshotAt??undefined;
+ const original=value.sync.syncedAt??value.historicalCollections?.confirmedAt??value.historicalRevenue.totalRevenue.snapshotAt??value.historicalRevenue.roomRevenue.snapshotAt??undefined;
  return{outcome:'PARTIAL',at,value,confirmedAt:original,error:value.sync.staleReason||'Saved management confirmation is retained; historical revenue has independent provenance.'};
 }
 

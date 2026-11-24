@@ -1,4 +1,6 @@
 import {getSharedDocumentsRaw,type SharedDocument} from './house-store';
+import {savedLedgerView} from './overview-money';
+import {moneyDomain} from '@/domain/overview-money';
 import type {HistoricalRevenueField,OverviewSavedManagement} from '@/domain/overview-historical-revenue';
 
 const PROPERTY=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
@@ -19,7 +21,7 @@ const unavailable=(reason:string):HistoricalRevenueField=>({value:null,snapshotA
 export async function getOverviewSavedManagement():Promise<OverviewSavedManagement>{
  const now=Date.now(),today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));
  const date=new Date(Date.parse(today+'T00:00:00Z')-86_400_000).toISOString().slice(0,10);
- const domains=['management',`reporting-${date}`,`financial-daily-${date}`],scope=(domain:string)=>`canonical:${PROPERTY}:${domain}`;
+ const domains=['management',`reporting-${date}`,`financial-daily-${date}`,moneyDomain(date)],scope=(domain:string)=>`canonical:${PROPERTY}:${domain}`;
  const documents=await getSharedDocumentsRaw(domains.map(scope));
  const management=snapshot(documents.get(scope('management')),'management',today,now);
  const validManagement=management&&management.source==='CLOUDBEDS_MANAGEMENT'&&record(management.data.today)?.date===today&&management.data.currency===CURRENCY&&now-Date.parse(management.at)<=30*60_000?management:null;
@@ -48,6 +50,7 @@ export async function getOverviewSavedManagement():Promise<OverviewSavedManageme
  return{ok:true,currency:CURRENCY,yesterday:{date,status:typeof day?.status==='string'?day.status:'UNAVAILABLE',
   occupancyPct:number(day?.occupancyPct),adr:number(day?.adr),revpar:number(day?.revpar),collected:number(day?.collected),refunds:number(day?.refunds),roomRevenue:roomRevenue.value,totalRevenue:totalRevenue.value},
   historicalRevenue:{roomRevenue,totalRevenue},
+  ...(documents.has(scope(moneyDomain(date)))?{historicalCollections:savedLedgerView(documents.get(scope(moneyDomain(date))),date)}:{}),
   // The source-level clock still belongs to management only. Revenue uses its
   // own per-field clock; an expired management source revives no other fields.
   sync:{syncedAt:validManagement?.at??null,freshness:validManagement&&now-Date.parse(validManagement.at)<=5*60_000?'LIVE':'STALE',...(!validManagement?{staleReason:'Current management source unavailable or expired. Historical revenue is separately qualified.'}:{})}};

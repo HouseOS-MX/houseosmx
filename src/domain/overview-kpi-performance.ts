@@ -41,7 +41,9 @@ export function neutralKpi(scope:KpiScope,actual:unknown,evidence:KpiEvidence,re
 export function assessKpi(input:{scope:KpiScope;actual:unknown;evidence:KpiEvidence;target:KpiTarget|null;missingTargetReason?:string}):KpiAssessment{
  const {scope,actual,evidence,target}=input;
  const neutral=(reason:string)=>neutralKpi(scope,actual,evidence,reason,target);
- if(!validDate(scope.date)||evidence.date!==scope.date)return neutral("Source service date does not match this KPI.");
+ if(!validDate(scope.date))return neutral("Source service date does not match this KPI.");
+ if(!evidence.date)return neutral("Source evidence is unavailable; its service date is unconfirmed.");
+ if(evidence.date!==scope.date)return neutral("Source service date does not match this KPI.");
  if(!finite(actual))return neutral("Actual value unavailable.");
  if(!["CURRENT","LIVE","COMPLETE"].includes(evidence.freshness)||!evidence.complete||!evidence.asOf||!Number.isFinite(Date.parse(evidence.asOf))||evidence.phase==="PROVISIONAL")return neutral("Current, complete evidence not established.");
  if(!target)return neutral(input.missingTargetReason||"No approved target for this service date.");
