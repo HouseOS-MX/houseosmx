@@ -7,23 +7,24 @@ import {accommodationMoney,accommodationOverviewMetrics} from '@/components/Acco
 import {overviewAccommodation,overviewAccommodationPayload,overviewDate,overviewYesterday,overviewDorm,overviewPrivate,overviewFinance,overviewManagement,overviewSavedManagement,overviewParrot} from './helpers/overview-accommodation-fixture';
 import OverviewPage from '@/app/operations/overview/page';
 
-const mocks=vi.hoisted(()=>({payload:null as ReturnType<typeof overviewAccommodationPayload>|null,failed:false,forecastAmount:14000 as number|null,financeMissing:false,financeFailed:false,financeRetained:false}));
+const mocks=vi.hoisted(()=>({payload:null as ReturnType<typeof overviewAccommodationPayload>|null,failed:false,forecastAmount:14000 as number|null,financeMissing:false,financeFailed:false,financeRetained:false,accountingStatus:'LIVE',collected:9000}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{id:'synthetic-owner',label:'Owner',mode:'USER',properties:'ALL',permissions:'ALL'},user:{id:'synthetic-owner',role:'Owner'},verification:'AUTHENTICATED'})}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:{operatingDate:'2026-10-21',exceptions:[],eventPreflight:{},guestCases:[],roomControls:{}}})}));
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{maintenanceTickets:[],calendarEvents:[],eventPlans:[],scheduleAssignments:[],scheduleStatus:'PUBLISHED'}})}));
 vi.mock('@/lib/use-cloudbeds-work-state',()=>({useCloudbedsWorkState:()=>({work:{},sync:{status:'UNAVAILABLE'}})}));
 vi.mock('@/lib/use-overview-source',async importOriginal=>({...await importOriginal<typeof import('@/lib/use-overview-source')>(),useOverviewSource:({url}:{url:string})=>{
- const value=url.startsWith('/api/operations/staff-overview')?overviewOperationalFixture({date:overviewDate,retained:mocks.failed}):url==='/api/reports/accommodation-performance'?mocks.payload:url.endsWith('/finance')?mocks.financeMissing?null:{...overviewFinance,revenueReporting:{...overviewFinance.revenueReporting,forecastToday:{roomRevenue:mocks.forecastAmount}}}:url==='/api/integrations/cloudbeds/management?view=overview'?overviewSavedManagement:url==='/api/integrations/parrot/yesterday'?overviewParrot:null;
+ const value=url.startsWith('/api/operations/staff-overview')?overviewOperationalFixture({date:overviewDate,retained:mocks.failed}):url==='/api/reports/accommodation-performance'?mocks.payload:url.endsWith('/finance')?mocks.financeMissing?null:{...overviewFinance,accounting:{status:mocks.accountingStatus,message:mocks.accountingStatus==='LIVE'?overviewFinance.accounting.message:'Synthetic accounting confirmation unavailable'},financial:mocks.accountingStatus==='LIVE'?{...overviewFinance.financial,collected:mocks.collected}:null,revenueReporting:{...overviewFinance.revenueReporting,forecastToday:{roomRevenue:mocks.forecastAmount}}}:url==='/api/integrations/cloudbeds/management?view=overview'?overviewSavedManagement:url==='/api/integrations/parrot/yesterday'?overviewParrot:null;
  return {value,state:(mocks.failed&&url==='/api/reports/accommodation-performance'||mocks.financeRetained&&url.endsWith('/finance'))?'LAST_CONFIRMED':value?'CURRENT':'UNAVAILABLE',latestAttempt:value?'SUCCESS':mocks.financeFailed&&url.endsWith('/finance')?'FAILED':null,lastConfirmedAt:'2026-10-21T17:00:00Z',error:null};
 }}));
 vi.mock('next/link',()=>({default:({children,...props}:React.ComponentProps<'a'>)=>createElement('a',props,children)}));
 
-beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime('2026-10-21T18:00:00Z');vi.stubGlobal('React',React);mocks.payload=overviewAccommodationPayload();mocks.failed=false;mocks.forecastAmount=14000;mocks.financeMissing=false;mocks.financeFailed=false;mocks.financeRetained=false;});
+beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime('2026-10-21T18:00:00Z');vi.stubGlobal('React',React);mocks.payload=overviewAccommodationPayload();mocks.failed=false;mocks.forecastAmount=14000;mocks.financeMissing=false;mocks.financeFailed=false;mocks.financeRetained=false;mocks.accountingStatus='LIVE';mocks.collected=9000;});
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();});
 const metric=(model:AccommodationPerformance|undefined,label:string,date=overviewDate)=>accommodationOverviewMetrics(model,date,'MXN').find(row=>row.label===label)!;
 const markup=()=>renderToStaticMarkup(createElement(OverviewPage));
 const card=(html:string,title:string)=>html.slice(html.indexOf(`<h3>${title}</h3>`),html.indexOf('</section>',html.indexOf(`<h3>${title}</h3>`)));
 const forecastCard=()=>{const html=markup(),start=html.indexOf('>Expected revenue</span>');return html.slice(start,html.indexOf('</div>',start));};
+const collectionCard=()=>{const html=markup(),start=html.indexOf('>Money collected</span>');return html.slice(start,html.indexOf('</div>',start));};
 
 describe('Overview available-inventory category revenue',()=>{
  it('uses exact Dorm revenue / source capacity rather than rounded ABR times occupancy',()=>{
@@ -93,6 +94,22 @@ describe('Overview available-inventory category revenue',()=>{
  it('keeps initial loading separate from a failed saved read and does not claim a missing forecast before either returns',()=>{
   mocks.financeMissing=true;expect(forecastCard()).toContain('Connecting');expect(forecastCard()).not.toContain('The saved Cloudbeds snapshot');
   mocks.financeFailed=true;expect(forecastCard()).toContain('Not available yet');expect(forecastCard()).not.toContain('Connecting');expect(forecastCard()).not.toContain('The saved Cloudbeds snapshot');
+ });
+ it.each(['UNAVAILABLE','AUTH_REQUIRED'])('shows completed %s accounting as unavailable, not endless loading or zero',status=>{
+  mocks.accountingStatus=status;const collection=collectionCard();
+  expect(collection).toContain('Not available yet');expect(collection).toContain('Synthetic accounting confirmation unavailable');
+  expect(collection).not.toContain('Connecting');expect(collection).not.toContain('MX$0');
+  expect(forecastCard()).toContain('MX$14,000');expect(card(markup(),'Yesterday')).toContain('MX$11,000');
+ });
+ it('distinguishes pending, failed, completed-unavailable and recovered collection reads',()=>{
+  mocks.financeMissing=true;expect(collectionCard()).toContain('Connecting');
+  mocks.financeFailed=true;expect(collectionCard()).toContain('Not available yet');expect(collectionCard()).not.toContain('Connecting');
+  mocks.financeMissing=false;mocks.financeFailed=false;mocks.accountingStatus='UNAVAILABLE';expect(collectionCard()).toContain('Not available yet');
+  mocks.accountingStatus='LIVE';expect(collectionCard()).toContain('MX$9,000');expect(collectionCard()).not.toContain('Not available yet');
+ });
+ it('preserves confirmed zero and retained collections with the original confirmation qualification',()=>{
+  mocks.collected=0;expect(collectionCard()).toContain('MX$0');expect(collectionCard()).not.toContain('Not available yet');
+  mocks.financeRetained=true;mocks.collected=9000;expect(collectionCard()).toContain('MX$9,000');expect(collectionCard()).toContain('Last confirmed 11:00 AM');
  });
  it('keeps the six category tiles grouped by segment in both periods',()=>{const html=markup();for(const title of ['Today','Yesterday']){const section=card(html,title);expect(section).toContain('aria-label="Dorm financial metrics"');expect(section).toContain('aria-label="Private financial metrics"');expect(section).toContain('aria-label="Money financial metrics"');expect(section.indexOf('Dorm RevPAB')).toBeLessThan(section.indexOf('Private occupancy'));}});
  it('does not mutate canonical source facts while rendering or projecting',()=>{const original=JSON.stringify(mocks.payload);markup();expect(JSON.stringify(mocks.payload)).toBe(original);});
