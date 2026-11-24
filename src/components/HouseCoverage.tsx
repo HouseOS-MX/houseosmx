@@ -10,11 +10,12 @@ import {scheduleInterval} from '@/domain/schedule-roster';
 import {Card} from './Primitives';
 import {StaffIdentity} from './StaffIdentity';
 import {StandingResponsibilities} from './StandingResponsibilities';
+import {CoverageShiftGroups} from './CoverageShiftGroups';
 import styles from './HouseCoverageLayout.module.css';
 
-function Shift({row,date,showStatus,currentSource,photoSurface='COVERAGE',showIdentity=true}:{row:CoverageShift;date:string;showStatus:boolean;currentSource:boolean;photoSurface?:'COVERAGE'|'SCHEDULE';showIdentity?:boolean}){
+function Shift({row,date,showStatus,currentSource,photoSurface='COVERAGE',showIdentity=true,standingIdentity=true}:{row:CoverageShift;date:string;showStatus:boolean;currentSource:boolean;photoSurface?:'COVERAGE'|'SCHEDULE';showIdentity?:boolean;standingIdentity?:boolean}){
  const scheduledNow=coverageScheduledNow(row,date,currentSource);
- return <div className={styles.shift} data-coverage-shift={row.id} data-shared-standing-identity={!showIdentity?true:undefined}>
+ return <div className={styles.shift} data-coverage-shift={row.id} data-shared-standing-identity={!showIdentity&&standingIdentity?true:undefined}>
   {showIdentity&&<StaffIdentity personId={row.personId} name={row.person} surface={photoSurface} context={row.id} nameSuffix={scheduledNow?<span className={styles.scheduledDot} role="img" aria-label="Scheduled now" title="Scheduled now"/>:undefined}/>}
   <small>{row.support&&<strong>Apoyo · </strong>}{row.date&&row.date!==date?`${row.date} · `:''}{row.start&&row.end?`${row.start}–${row.end}`:'Hours not set'}{row.endDate&&row.endDate!==date?` · ends ${row.endDate}`:''}{!showIdentity&&scheduledNow&&<span className={styles.scheduledDot} role="img" aria-label="Scheduled now" title="Scheduled now"/>}{showStatus&&<><br/>{coverageShiftStatus(row,date)}</>}</small>
  </div>;
@@ -56,6 +57,7 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
  const roster=(rows:CoverageShift[],showIdentity=true,emptyLabel='No published assignment')=>{
   return <>{rows.map(row=><Shift key={row.id} row={row} date={operatingDate} showStatus={(confirmed&&operatingDate===clock.date)||!row.date} currentSource={confirmed} photoSurface={photoSurface} showIdentity={showIdentity}/>)}{!rows.length&&<small>{emptyLabel}</small>}</>;
  };
+ const groupedRoster=(rows:CoverageShift[],emptyLabel='No published assignment')=><><CoverageShiftGroups rows={rows} photoSurface={photoSurface} renderShift={(row,showIdentity)=><Shift row={row} date={operatingDate} showStatus={(confirmed&&operatingDate===clock.date)||!row.date} currentSource={confirmed} photoSurface={photoSurface} showIdentity={showIdentity} standingIdentity={false}/>}/>{!rows.length&&<small>{emptyLabel}</small>}</>;
  const scopeNote=!full?<p className="policy">Full House coverage is unavailable with your current schedule access. {data.scope==='DEPARTMENT'?'Your department’s':'Your'} published roster only; no unassigned conclusion is drawn outside this scope.</p>:null;
  const compose=({oversight,house,night,feedback,housePersonId=null,housePersonName=null}:{oversight:ReactNode;house:ReactNode;night:ReactNode;feedback:ReactNode;housePersonId?:string|null;housePersonName?:string|null})=>{
  const sharedManagement=datedHouse.length?datedHouse:management.filter(row=>housePersonId&&row.personId===housePersonId),otherManagement=management.filter(row=>!sharedManagement.includes(row));
@@ -67,13 +69,13 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
    {scopeNote}{operatingDate!==clock.date?<p className="policy">Roster date {operatingDate} differs from CDMX calendar date {clock.date}. Current shift status is not established for this dated roster.</p>:!confirmed&&<p className="policy">Last confirmed roster · current shift status unavailable.</p>}
    <div className={styles.coverageGrid}>
     <div className={`${styles.cell} ${styles.lead}`}><div className={styles.leadContent}><div className={styles.singleStanding}>{houseIdentity}</div>{sharedManagement.length>0&&<div className={styles.standingShifts}>{roster(sharedManagement,false)}</div>}{otherManagement.length>0&&<div className={styles.duty}><span>Published management coverage</span>{roster(otherManagement)}</div>}</div></div>
-    <div className={styles.departmentRows}>{departments.map(fn=>{const shifts=departmental.filter(r=>r.function===fn);return <div className={`${styles.cell} ${styles.departmentRow}`} key={fn} data-coverage-department={fn}><span>{fn==='Activities'?'Activities · Schedule':fn}</span><div className={styles.departmentPeople}>{fn==='Night'&&canStanding?<><div className={`${styles.singleStanding} ${styles.nightStanding}`}>{night}{!shifts.length&&<small className={styles.nightNote}>Schedule not set</small>}</div>{shifts.length?<div className={styles.duty}><span>Published Night coverage</span>{roster(shifts)}</div>:null}</>:roster(shifts,true,fn==='Activities'?'No published Activities shift':'No published assignment')}</div></div>})}</div>
+    <div className={styles.departmentRows}>{departments.map(fn=>{const shifts=departmental.filter(r=>r.function===fn);return <div className={`${styles.cell} ${styles.departmentRow}`} key={fn} data-coverage-department={fn}><span>{fn==='Activities'?'Activities staffing · Schedule':fn}</span><div className={styles.departmentPeople}>{fn==='Night'&&canStanding?<><div className={`${styles.singleStanding} ${styles.nightStanding}`}>{night}{!shifts.length&&<small className={styles.nightNote}>Schedule not set</small>}</div>{shifts.length?<div className={styles.duty}><span>Published Night coverage</span>{groupedRoster(shifts)}</div>:null}</>:groupedRoster(shifts,fn==='Activities'?'No published Activities shift':'No published assignment')}</div></div>})}</div>
    </div>
    </div>
    <div className={styles.group} data-coverage-group="cleaning"><div className={styles.groupHeading}><h4>Cleaning coverage</h4><small>all defined positions</small></div>
    {!full?<p className="policy">Full Cleaning coverage is unavailable with this roster scope. Only authorized recorded shifts are shown.</p>:!positions.length?<p className="policy">Cleaning position definitions are unavailable. Recorded published shifts remain below; no empty position is invented.</p>:null}
-   {positions.length>0&&<div className={styles.cleaningGrid}>{positions.map(position=><div className={styles.cell} key={position.id} data-cleaning-position={position.id}><span>{position.name}</span>{cleaning.filter(r=>r.templateSlotId===position.id).map(row=><Shift key={row.id} row={row} date={operatingDate} showStatus={(confirmed&&operatingDate===clock.date)||!row.date} currentSource={confirmed} photoSurface={photoSurface}/>)}{!cleaning.some(r=>r.templateSlotId===position.id)&&<small>No published shift for {operatingDate}</small>}</div>)}</div>}
-   {additional.length>0&&<div className={styles.additional}><span>Additional published Cleaning coverage</span><div>{additional.map(row=><Shift key={row.id} row={row} date={operatingDate} showStatus={(confirmed&&operatingDate===clock.date)||!row.date} currentSource={confirmed} photoSurface={photoSurface}/>)}</div></div>}
+   {positions.length>0&&<div className={styles.cleaningGrid}>{positions.map(position=><div className={styles.cell} key={position.id} data-cleaning-position={position.id}><span>{position.name}</span>{groupedRoster(cleaning.filter(r=>r.templateSlotId===position.id),`No published shift for ${operatingDate}`)}</div>)}</div>}
+   {additional.length>0&&<div className={styles.additional}><span>Additional published Cleaning coverage</span><div>{groupedRoster(additional)}</div></div>}
    </div>{feedback}{children}
   </Card>
  </div>;

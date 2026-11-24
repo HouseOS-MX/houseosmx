@@ -22,6 +22,15 @@
 .departmentPeople .shift>span>span:not([role="img"]){grid-column:2;grid-row:1}
 .departmentPeople .shift>span>button,.departmentPeople .shift>span>:global([role="img"]){grid-column:1;grid-row:1/3;align-self:start}
 .departmentPeople .shift small{grid-column:2;grid-row:2;max-width:none;text-align:left}
+.shiftGroup{display:grid;grid-template-columns:34px minmax(0,1fr);gap:2px 8px;min-width:0;align-content:start;font-size:12px;line-height:1.35}
+.shiftGroup>span{display:contents}
+.shiftGroup>span>span:not([role="img"]){grid-column:2;grid-row:1;min-width:0}
+.shiftGroup>span>button,.shiftGroup>span>:global([role="img"]){grid-column:1;grid-row:1/4;align-self:start}
+.shiftRole{grid-column:2;font:8px/1.5 var(--mono);color:var(--muted);overflow-wrap:anywhere}
+.shiftSegments{grid-column:2;display:grid;gap:5px;min-width:0}
+.sections .shiftSegments .shift{display:block;margin:0;padding:0}
+.sections .shiftSegments .shift small{max-width:none;text-align:left}
+.departmentPeople .shiftGroup{padding-left:10px}
 .departmentPeople>.more,.departmentPeople>.duty{grid-column:1/-1}
 .departmentPeople>.singleStanding{grid-column:1;align-self:start;min-width:0}
 .departmentPeople>.singleStanding b>span{align-items:flex-start}
