@@ -32,7 +32,7 @@ export async function refreshSavedRevenueInputs(management?:Awaited<ReturnType<t
 }
 
 /** Added to the existing leased Cloudbeds cycle, never called by a page. */
-export async function refreshSharedFinancialSources(){
+export async function refreshSharedFinancialSources(accommodationRead?:Promise<Awaited<ReturnType<typeof import('./accommodation-performance').refreshOverviewAccommodationPerformance>>|null>){
  if(!liveSourceRefreshAllowed('CLOUDBEDS',PROPERTY))throw new Error('Financial source collection requires the shared refresh.');
  const date=localDate(),results=await Promise.allSettled([getCanonicalCloudbedsFinance(true),getCanonicalCloudbedsBusiness(true)]);
  const finance=results[0],business=results[1];
@@ -43,7 +43,7 @@ export async function refreshSharedFinancialSources(){
   await getCanonicalData({domain:`reporting-${date}`,source:'CLOUDBEDS_REPORTING',propertyId:PROPERTY,liveSource:'CLOUDBEDS',ttlMs:LIVE_REFRESH_MS,staleIfErrorMs:24*60*60_000,force:true,serviceDate:value=>value.date,loader:async()=>({...current.data.revenueReporting,asOf:current.sync.syncedAt})});
  }
  const [{refreshOverviewAccommodationPerformance},{refreshOverviewBedFinancialFacts}]=await Promise.all([import('./accommodation-performance'),import('./overview-financial-pulse')]);
- const reportsRead=Promise.allSettled([refreshOverviewAccommodationPerformance(),refreshOverviewBedFinancialFacts()]);
+ const reportsRead=Promise.allSettled([accommodationRead??refreshOverviewAccommodationPerformance(),refreshOverviewBedFinancialFacts()]);
  const modelRead=(async()=>{if(finance.status!=='fulfilled'||business.status!=='fulfilled')return{management:false,revenue:false,revenueCommitted:false,futureOccupancy:false};
   const management=await getCanonicalCloudbedsManagement(true,{finance:finance.value,business:business.value});const managementReady=management.sync.freshness==='LIVE';
   const work=await Promise.allSettled([managementReady?syncFutureOccupancyThreeSIfActivated({view:management.data,freshness:management.sync.freshness}):Promise.reject(new Error('Current management unavailable')),refreshSavedRevenueInputs(management)]);
@@ -56,7 +56,7 @@ export async function refreshSharedFinancialSources(){
  })();
  const [reports,models]=await Promise.all([reportsRead,modelRead]);
  const accommodation=reports[0],bed=reports[1];
- return{finance:finance.status==='fulfilled'&&finance.value.sync.freshness==='LIVE',business:business.status==='fulfilled'&&business.value.sync.freshness==='LIVE',...models,accommodation:accommodation.status==='fulfilled'&&accommodation.value.today.freshness!=='UNAVAILABLE',completedBed:bed.status==='fulfilled'?bed.value:null};
+ return{finance:finance.status==='fulfilled'&&finance.value.sync.freshness==='LIVE',business:business.status==='fulfilled'&&business.value.sync.freshness==='LIVE',...models,accommodation:Boolean(accommodation.status==='fulfilled'&&accommodation.value&&accommodation.value.today.freshness!=='UNAVAILABLE'),completedBed:bed.status==='fulfilled'?bed.value:null};
 }
 
 async function collectInputs(confirmedManagement?:Awaited<ReturnType<typeof getCanonicalCloudbedsManagement>>):Promise<RevenueSavedInputs>{
