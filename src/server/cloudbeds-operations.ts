@@ -7,7 +7,7 @@ import {lateCheckoutDisposition,lateCheckoutScope,normalizeLateCheckoutState,typ
 import {physicalInHouseRoomMove,type RoomMoveEvent} from "@/domain/room-move";
 import {getSharedDocument} from "@/server/house-store";
 import {reconcileCloudbedsRoomMoves,getCloudbedsRoomMoveLedger} from "@/server/room-move-store";
-import {liveSourceRefreshAllowed} from './live-source-policy';
+import {liveSourceRefreshAllowed,LIVE_REFRESH_MS} from './live-source-policy';
 import {roomMovesForOperatingDate} from '@/domain/room-move';
 import {apapacho} from '@/config/properties/apapacho';
 import {departureCheckoutTiming} from '@/domain/departure-checkout-timing';
@@ -134,7 +134,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
       const physical=unit?snapshot.housekeeping.find(room=>room.roomID===unit.roomID):null;
       const occupants=unit?snapshot.inHouse.filter(stay=>stay.assignedRooms.some(room=>room.roomID===unit.roomID)&&['checked_in','in_house','inhouse'].includes(stay.status.toLowerCase().replaceAll('-','_').replaceAll(' ','_'))):[];
       const departureCheckout=departureCheckoutTiming({propertyId:snapshot.property.id,serviceDate:snapshot.date,sourceAsOf:snapshot.asOf,
-        confirmedAt:options.sourceConfirmation?.at,sourceCurrent:options.sourceConfirmation?.current===true,complete:snapshot.counts.housekeepingAvailable===true&&Boolean(physical),
+        confirmedAt:options.sourceConfirmation?.at,sourceCurrent:options.sourceConfirmation?.current===true,planningMaxAgeMs:LIVE_REFRESH_MS,complete:snapshot.counts.housekeepingAvailable===true&&Boolean(physical),
         normalCheckout:apapacho.operatingRhythm.checkout,departureCheckout:departure.checkOut,currentCheckout:subject.current?.checkOut??null,
         exactCurrentStay:Boolean(unit&&mapping?.houseRoomId&&mapping.confidence!=='UNMAPPED'&&occupants.length===1&&subject.current?.reservationID===departure.reservationID
           &&!physical?.roomBlocked),lateCheckout:late,at:options.at})??undefined;
