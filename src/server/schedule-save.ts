@@ -10,7 +10,7 @@ import {sharedToolsDenial} from './shared-tools-authorization';
 import {appendAuditLedger} from './audit-ledger';
 import {developmentScheduleAmendments} from './schedule-development-amendments';
 import {operatingScheduleCutover} from '@/config/operations/schedule-responsibilities';
-import {monday} from '@/domain/schedule-roster';
+import {monday,scheduleDuration} from '@/domain/schedule-roster';
 import {randomUUID} from 'node:crypto';
 import {applyRecurringStaffing,recurringStaffingDefinition} from '@/domain/schedule-recurring-staffing';
 const fail=(status:number,error:string)=>Response.json({ok:false,error},{status,headers:{'cache-control':'no-store'}});
@@ -68,7 +68,10 @@ export async function saveSchedule(input:unknown){
    const prior=state.scheduleAssignments.find(p=>p.id===row.id),person=state.people.find(p=>p.id===row.personId);
    if(!person?.active||row.person!==person.name)return fail(400,'Select an active canonical eligible Person.');
    if(Object.keys(row).some(k=>!['id','date','function','position','person','personId','start','end','endDate','location','activityId','notes','status','templateWeekId','templateSlotId','templateSeat','humanAttribution'].includes(k)))return fail(400,'Invalid Schedule assignment fields.');
-   if(row.activityId&&!templateEqual(row,prior)){const event=state.calendarEvents.find(e=>e.id===row.activityId&&e.type==='ACTIVITY'&&e.status!=='ARCHIVED'&&!e.briefArchive&&e.date===row.date);if(!event||row.function!=='Activities'||row.position!==event.title||!prior&&(row.start!==event.start||row.end!==event.end))return fail(400,'Activity assignment requires the exact dated canonical Calendar context and times.');}
+   // Staff hours are planned coverage, not a change to the linked Calendar occurrence.
+   // Preserve exact dated identity and valid source times; normal Schedule integrity,
+   // permission, publication and CAS guards still validate the independent interval.
+   if(row.activityId&&!templateEqual(row,prior)){const event=state.calendarEvents.find(e=>e.id===row.activityId&&e.type==='ACTIVITY'&&e.status!=='ARCHIVED'&&!e.briefArchive&&e.date===row.date);if(!event||row.function!=='Activities'||row.position!==event.title||!prior&&scheduleDuration(event)===null)return fail(400,'Activity assignment requires the exact dated canonical Calendar context with valid times.');}
   }
   // After record conflict/scope checks, past planned amendments and a new
   // current-week Management position require canonical DEVELOPMENT authority.

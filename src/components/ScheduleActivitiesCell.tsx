@@ -1,21 +1,41 @@
 "use client";
 import {mexicoCityClock} from '@/domain/activity-recurrence';
-import {useState} from 'react';
+import {useRef,useState} from 'react';
 import {SchedulePersonSelect} from './SchedulePersonSelect';
 import type {CalendarEvent,ScheduleAssignment,ToolsState} from '@/domain/tools';
 import {activityTimeCorrectionAvailable,scheduleActivitiesForDate} from '@/domain/schedule-activities';
 import {canonicalScheduleAssignment,scheduleTimeLabel,validateScheduleCandidate,weekStartForDate,scheduleDuration} from '@/domain/schedule-roster';
-type Props={state:ToolsState;date:string;contextAvailable:boolean;canAssign:boolean;canCreate:boolean;canRemove:boolean;canCorrectTime?:boolean;revision?:number;writable:boolean;onCorrectTime?:(event:CalendarEvent,start:string,end:string,personId:string,expectedRevision:number,notStartedConfirmed?:boolean)=>Promise<boolean|undefined>;onAssign:(event:CalendarEvent|null,row:ScheduleAssignment|undefined,personId:string)=>Promise<boolean|undefined>;onRemove:(row:ScheduleAssignment)=>Promise<boolean|undefined>};
+type Props={state:ToolsState;date:string;contextAvailable:boolean;canAssign:boolean;canCreate:boolean;canRemove:boolean;canCorrectTime?:boolean;revision?:number;writable:boolean;onCorrectTime?:(event:CalendarEvent,start:string,end:string,personId:string,expectedRevision:number,notStartedConfirmed?:boolean)=>Promise<boolean|undefined>;onAssign:(event:CalendarEvent|null,row:ScheduleAssignment|undefined,personId:string,hours?:Pick<ScheduleAssignment,'start'|'end'>)=>Promise<boolean|undefined>;onRemove:(row:ScheduleAssignment)=>Promise<boolean|undefined>};
 export function ScheduleActivitiesCell({state,date,contextAvailable,canAssign,canCreate,canRemove,canCorrectTime,revision,writable,onCorrectTime,onAssign,onRemove}:Props){
  const [editing,setEditing]=useState<{key:string;rowId?:string}|null>(null),items=scheduleActivitiesForDate(state,date);
  const [correction,setCorrection]=useState<{key:string;start:string;end:string;personId:string;expectedRevision:number;notStartedConfirmed:boolean}|null>(null),[error,setError]=useState('');
+ const [staffDraft,setStaffDraft]=useState<{key:string;personId:string;start:string;end:string}|null>(null),[staffBusy,setStaffBusy]=useState(false),staffSaving=useRef(false);
  return <td data-department="Activities" data-responsibility="Activities">{items.length?items.map(item=>{
   const row=item.assignments.find(r=>r.id===editing?.rowId),event=item.event,title=event?.title??`Saved responsibility · ${item.assignments[0].position}`;
   const sameDay=event?.date===mexicoCityClock().date;
   const times=event??item.assignments[0],validTimes=scheduleDuration(times)!==null;
   return <div key={item.key} className="schedule-activity-item"><b>{title}</b><small>{event?`Calendar · ${event.start}–${event.end}`:'Dated Calendar link unavailable · saved shift retained'}</small>
    {item.assignments.map(r=><button className="responsibility-person" key={r.id} aria-label={`Change ${r.person} ${title} ${date}`} disabled={!writable||!canAssign&&!canRemove} onClick={()=>setEditing({key:item.key,rowId:r.id})}><b>{r.person}</b><span>{scheduleTimeLabel(r)}</span></button>)}
-   {event&&!item.assignments.length&&<button className="responsibility-open" aria-label={`Assign ${title} ${date}`} disabled={!writable||!canCreate||!validTimes} onClick={()=>setEditing({key:item.key})}>OPEN</button>}
+   {event&&!item.assignments.length&&<button className="responsibility-open" aria-label={`Assign ${title} ${date}`} disabled={!writable||!canCreate||!canAssign||!validTimes||staffBusy} onClick={()=>{setEditing(null);setCorrection(null);setError('');setStaffDraft({key:item.key,personId:'',start:event.start,end:event.end});}}>OPEN</button>}
+   {event&&!item.assignments.length&&staffDraft?.key===item.key&&<form className="responsibility-cell-editor" aria-label={`${title} ${date} staff shift`} onSubmit={async e=>{
+    e.preventDefault();if(staffSaving.current)return;setError('');
+    if(!writable||!canCreate||!canAssign||!staffDraft.personId||scheduleDuration(staffDraft)===null){setError('Choose an eligible Person and valid, unequal staff start/end times.');return;}
+    const person=state.people.find(person=>person.id===staffDraft.personId&&person.active&&person.functions.includes('Activities'));
+    const candidate=person&&canonicalScheduleAssignment({id:'NEW',date,function:'Activities' as const,position:title,person:person.name,personId:person.id,start:staffDraft.start,end:staffDraft.end,location:'Apapacho',status:'DRAFT' as const});
+    const invalid=candidate?validateScheduleCandidate(state.scheduleAssignments,state.people,weekStartForDate(date),candidate):[];
+    if(!person||invalid.length){setError(invalid[0]?.message||'Choose an active eligible Activities Person.');return;}
+    staffSaving.current=true;setStaffBusy(true);
+    try{if(await onAssign(event,undefined,person.id,{start:staffDraft.start,end:staffDraft.end})===true)setStaffDraft(null);else setError('Shift save is not confirmed. Review the save feedback and refresh before retrying.');}
+    catch(failure){setError(failure instanceof Error?failure.message:'Shift save is not confirmed. Refresh before retrying.');}
+    finally{staffSaving.current=false;setStaffBusy(false);}
+   }}>
+    <small>Staff hours · Calendar unchanged. An earlier end time ends the next day.</small>
+    <label>Staff start<input type="time" required aria-label={`${title} ${date} staff start`} disabled={!writable||staffBusy} value={staffDraft.start} onChange={e=>setStaffDraft({...staffDraft,start:e.target.value})}/></label>
+    <label>Staff end<input type="time" required aria-label={`${title} ${date} staff end`} disabled={!writable||staffBusy} value={staffDraft.end} onChange={e=>setStaffDraft({...staffDraft,end:e.target.value})}/></label>
+    <SchedulePersonSelect people={state.people} label="Choose person" ariaLabel={`${title} ${date} staff person`} value={staffDraft.personId} disabled={!writable||!canAssign||staffBusy} onChange={personId=>setStaffDraft({...staffDraft,personId})} reasonFor={person=>!person.functions.includes('Activities')?'Requires Activities function':scheduleDuration(staffDraft)===null?'Enter valid staff hours first':validateScheduleCandidate(state.scheduleAssignments,state.people,weekStartForDate(date),canonicalScheduleAssignment({id:'NEW',date,function:'Activities',position:title,person:person.name,personId:person.id,start:staffDraft.start,end:staffDraft.end,location:'Apapacho',status:'DRAFT'}))[0]?.message}/>
+    {error&&<p role="alert">{error}</p>}
+    <button className="btn" type="submit" disabled={!writable||!canCreate||!canAssign||staffBusy||!staffDraft.personId||scheduleDuration(staffDraft)===null}>{staffBusy?'Saving…':'Save staff shift'}</button><button className="btn" type="button" disabled={staffBusy} onClick={()=>setStaffDraft(null)}>Cancel</button>
+   </form>}
    {!validTimes&&<small>Exact Activity times are unavailable; assignment requires valid Calendar times.</small>}
    {event&&activityTimeCorrectionAvailable(event)&&canCorrectTime&&revision&&onCorrectTime&&item.assignments.length<=1&&(item.assignments.length>0||canCreate)&&<button className="btn" disabled={!writable} aria-label={`Edit Activity Time ${title} ${date}`} onClick={()=>{setEditing(null);setError('');setCorrection({key:item.key,expectedRevision:revision,notStartedConfirmed:false,start:/^\d{2}:\d{2}$/.test(event.start)?event.start:'',end:/^\d{2}:\d{2}$/.test(event.end)?event.end:'',personId:item.assignments[0]?.personId??''});}}>Edit Activity Time</button>}
    {event&&correction?.key===item.key&&<form className="responsibility-cell-editor" aria-label={`${title} ${date} time and person`} onSubmit={async e=>{e.preventDefault();setError('');if(scheduleDuration(correction)===null||!correction.personId||sameDay&&!correction.notStartedConfirmed){setError('Choose valid, unequal start/end times, an eligible Person and confirm unstarted status when required.');return;}try{if(await onCorrectTime?.(event,correction.start,correction.end,correction.personId,correction.expectedRevision,correction.notStartedConfirmed))setCorrection(null);}catch(failure){setError(failure instanceof Error?failure.message:'Not saved. Refresh and review.');}}}>
