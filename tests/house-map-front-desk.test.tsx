@@ -5,6 +5,8 @@ import {seedRuntime} from '@/simulator/seed';
 import {apapacho} from '@/config/properties/apapacho';
 import {staffSourceFixture,staffProperty} from './helpers/staff-overview-fixture';
 const m=vi.hoisted(()=>({date:'2026-11-03',permissions:'ALL' as string[]|'ALL',properties:['8335835769864192'],verification:'AUTHENTICATED',id:'synthetic-owner',controls:{} as Record<string,{status:string}>,source:null as unknown,pmsStatus:200,obstructions:[] as import('@/domain/cleaning-obstruction').CleaningObstructionView[]}));
+// Render real navigation targets without mounting Next's browser-only intersection effects.
+vi.mock('next/link',()=>({default:({children,prefetch,...props}:any)=><a {...props}>{children}</a>}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:m.id,role:'Owner',active:true},verification:m.verification,profile:{id:m.id,permissions:m.permissions,properties:m.properties}})}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:{...seedRuntime,operatingDate:m.date,roomControls:m.controls,guestCases:[],cleaningObstructions:m.obstructions},addAudit:vi.fn()})}));
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{scheduleStatus:'DRAFT',scheduleAssignments:[],people:[],calendarEvents:[],maintenanceTickets:[],eventPlans:[]}})}));
