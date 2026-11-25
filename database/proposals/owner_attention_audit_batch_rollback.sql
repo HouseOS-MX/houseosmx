@@ -5,7 +5,7 @@ set local lock_timeout='2s';
 set local statement_timeout='15s';
 do $$begin
  if not exists(select 1 from pg_proc where oid='public.houseos_owner_attention_snapshot(text,jsonb)'::regprocedure
-  and md5(prosrc)='624889d93ed31761fc35f5afa99c93b0' and pg_get_userbyid(proowner)='postgres' and prosecdef and provolatile='v'
+  and md5(prosrc)='646c2b6732f2f25e3e17b6ca96a59192' and pg_get_userbyid(proowner)='postgres' and prosecdef and provolatile='v'
   and proconfig=array['search_path=pg_catalog, public'] and proacl::text='{postgres=X/postgres}') then
   raise exception 'Installed Owner snapshot differs; inspect before replacement';
  end if;

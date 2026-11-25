@@ -49,8 +49,8 @@ begin
   select x->>'requirementId',x->>'sourceRef',x->>'id'
    from house_archive h,jsonb_array_elements(case when jsonb_typeof(h.archive)='array' then h.archive else '[]'::jsonb end)d,
     jsonb_array_elements(case when jsonb_typeof(d->'tasks')='array' then d->'tasks' else '[]'::jsonb end)x),
- task_keys as materialized(select distinct k.key from task_references x
-  cross join lateral(values(x.requirement_id),(x.source_ref),(substring(x.id from '^requirement:([^:]+):')))k(key)
+ task_keys as materialized(select distinct k.key,k.id_only from task_references x
+  cross join lateral(values(x.requirement_id,true),(x.source_ref,false),(substring(x.id from '^requirement:([^:]+):'),true))k(key,id_only)
   where k.key in(select id::text from rows union select source_ref from rows)),
  incoming_links as materialized(select q.related_requirement_ids from public.houseos_requirements q
   where q.property_id=p_property and q.related_requirement_ids is not null and q.related_requirement_ids<>'[]'::jsonb),
@@ -58,7 +58,7 @@ begin
   h.rooms->>r.room_id room_state,h.room_controls->r.room_id room_control,h.room_controls?r.room_id has_room_control,
   (select x from jsonb_array_elements(case when jsonb_typeof(p.data->'housekeeping')='array' then p.data->'housekeeping' else '[]'::jsonb end)x where x->>'roomID'=r.unit_id) physical,
   (select coalesce(jsonb_agg(c order by c->>'id'),'[]'::jsonb) from jsonb_array_elements(case when jsonb_typeof(h.cases)='array' then h.cases else '[]'::jsonb end)c where c->>'roomId'=r.room_id or coalesce(c->'blockedUnitIds','[]'::jsonb)?r.unit_id) cases,
-  exists(select 1 from task_keys x where x.key in(r.id::text,r.source_ref)) task_link,
+  exists(select 1 from task_keys x where x.key=r.id::text or not x.id_only and x.key=r.source_ref) task_link,
   exists(select 1 from incoming_links q where coalesce(q.related_requirement_ids,'[]'::jsonb)?r.id::text) incoming_link,
   (select coalesce(jsonb_agg(jsonb_build_object('id',a.id,'actor',a.actor,'type',a.event_type,'person',a.person_id,'payload',a.payload_json) order by a.id),'[]'::jsonb) from selected_audit a
    where a.requirement_id=r.id or a.source_ref=r.source_ref) audit,

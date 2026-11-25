@@ -171,7 +171,7 @@ it('refuses an unexpected snapshot body without replacing it or changing any ACL
  await db.exec('rollback');expect(await query("select pg_get_functiondef(oid) body,proacl::text acl from pg_proc where oid='houseos_owner_attention_snapshot(text,jsonb)'::regprocedure")).toEqual(before);
 });
 
-it.each(['live-task-id','archive-task-id','task-source-ref','task-requirement-id','unrelated-prefix','missing-house','missing-lifecycle','missing-tools','malformed-task','duplicate-physical'])('preserves complete original snapshot semantics for %s',async kind=>{
+it.each(['live-task-id','archive-task-id','task-source-ref','task-requirement-id','cross-field-requirement-id','unrelated-prefix','missing-house','missing-lifecycle','missing-tools','malformed-task','duplicate-physical'])('preserves complete original snapshot semantics for %s',async kind=>{
  const original=readFileSync('database/proposals/owner_proven_ended_attention.sql','utf8').match(/create function public\.houseos_owner_attention_snapshot\(p_property text,p_versions jsonb\)[\s\S]*?end;\$\$;/)![0];
  await db.exec(original.replace('houseos_owner_attention_snapshot(', 'houseos_owner_attention_snapshot_reference('));
  await db.exec('revoke all on function houseos_owner_attention_snapshot_reference(text,jsonb) from public,anon,authenticated,service_role');
@@ -179,7 +179,7 @@ it.each(['live-task-id','archive-task-id','task-source-ref','task-requirement-id
   if(kind.startsWith('missing-'))await query('delete from houseos_shared_documents where scope=$1',[kind==='missing-house'?'house':kind==='missing-lifecycle'?'requirement-lifecycle-v1':'tools']);
   else if(kind==='duplicate-physical')await query("update houseos_shared_documents set state_json=jsonb_set(state_json,'{data,housekeeping}',(state_json->'data'->'housekeeping')||(state_json->'data'->'housekeeping')) where scope=$1",['canonical:'+PROPERTY+':pms-today']);
   else{
-   const task=kind==='malformed-task'?null:kind==='task-source-ref'?{sourceRef:'stayover:reservation-1:unit-1:2026-10-01'}:kind==='task-requirement-id'?{requirementId:id(1)}:{id:(kind==='unrelated-prefix'?'not-requirement:':'requirement:')+id(1)+':step:with:colons'};
+   const task=kind==='malformed-task'?null:kind==='task-source-ref'?{sourceRef:'stayover:reservation-1:unit-1:2026-10-01'}:kind==='cross-field-requirement-id'?{requirementId:'stayover:reservation-1:unit-1:2026-10-01'}:kind==='task-requirement-id'?{requirementId:id(1)}:{id:(kind==='unrelated-prefix'?'not-requirement:':'requirement:')+id(1)+':step:with:colons'};
    await query("update houseos_shared_documents set state_json=jsonb_set(state_json,$1::text[],$2::jsonb) where scope='house'",[kind==='archive-task-id'?['developmentTaskArchive']:['tasks'],JSON.stringify(kind==='archive-task-id'?[{tasks:[task]}]:[task])]);
   }
   if(kind==='duplicate-physical'){
@@ -189,7 +189,7 @@ it.each(['live-task-id','archive-task-id','task-source-ref','task-requirement-id
    const before=await scalar('select houseos_owner_attention_snapshot_reference($1,$2::jsonb) v',[PROPERTY,JSON.stringify(versions)]),after=await scalar('select houseos_owner_attention_snapshot($1,$2::jsonb) v',[PROPERTY,JSON.stringify(versions)]);
    expect(after).toEqual(before);
    if(['live-task-id','archive-task-id','task-source-ref','task-requirement-id'].includes(kind))expect(after.rows[0].qualification).toBe('HUMAN_OR_LINKED_WORK_PROTECTED');
-   if(kind==='unrelated-prefix')expect(after.rows[0].qualification).toBe('PROVEN_ENDED');
+   if(['unrelated-prefix','cross-field-requirement-id'].includes(kind))expect(after.rows[0].qualification).toBe('PROVEN_ENDED');
    if(kind.startsWith('missing-'))expect(after.sourceValid).toBe(false);
   }
  }finally{await db.exec('drop function houseos_owner_attention_snapshot_reference(text,jsonb)');}
