@@ -6,6 +6,8 @@ import {clearClientSecurity,establishClientSecurity} from '@/lib/client-security
 import {historicalRevenueLabel,validateOverviewSavedManagement,type OverviewSavedManagement} from '@/domain/overview-historical-revenue';
 import {GET as managementGET} from '@/app/api/integrations/cloudbeds/management/route';
 const f=vi.hoisted(()=>({date:'2026-11-22',profile:{id:'isolated',label:'Isolated Owner',mode:'ROLE',permissions:'ALL',properties:['8335835769864192']} as any,user:{id:'isolated-owner',role:'Owner',active:true,displayName:'Isolated Owner'},surface:{} as any,read:vi.fn(),intervals:[] as Array<()=>void>}));
+// Render real navigation targets without mounting Next's browser-only intersection effects.
+vi.mock('next/link',()=>({default:({children,prefetch,...props}:any)=><a {...props}>{children}</a>}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:f.profile,user:f.user,verification:'AUTHENTICATED'})}));
 vi.mock('@/components/OverviewOperationalSurface',()=>({useOperationalOverview:()=>({calendarDate:f.date,source:{value:null,latestAttempt:null},weather:null}),OverviewOperationalSurface:(props:any)=>{f.surface=props;return <section>{props.todayFinancial}{props.yesterdayFinancial}</section>}}));
 vi.mock('@/components/OverviewFinancialPulses',()=>({useOverviewFinancialPulse:()=>({}),OverviewFinancialPulses:()=>null,OverviewHeroRevenuePulses:()=>null}));

@@ -8,6 +8,8 @@ import {birthdayView,type BirthdaySnapshot} from '@/domain/front-desk-birthdays'
 import {useBirthdayCalendarDate,useFrontDeskBirthdays} from '@/lib/use-front-desk-birthdays';
 import {seedRuntime} from '@/simulator/seed';
 const m=vi.hoisted(()=>({operatingDate:'2026-10-27',id:'synthetic-owner',permissions:'ALL' as string[]|'ALL',properties:['8335835769864192'],verification:'AUTHENTICATED',condition:null as any}));
+// Render real navigation targets without mounting Next's browser-only intersection effects.
+vi.mock('next/link',()=>({default:({children,prefetch,...props}:any)=><a {...props}>{children}</a>}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:m.id,role:'Owner',active:true},verification:m.verification,profile:{id:m.id,permissions:m.permissions,properties:m.properties}})}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:{...seedRuntime,operatingDate:m.operatingDate},addAudit:vi.fn()})}));
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:{scheduleStatus:'DRAFT',scheduleAssignments:[],people:[],calendarEvents:[],maintenanceTickets:[],eventPlans:[]}})}));
