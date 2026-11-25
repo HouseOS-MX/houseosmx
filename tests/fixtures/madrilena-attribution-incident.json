@@ -1,0 +1,182 @@
+{
+  "captured": {
+    "before": {
+      "historical": {
+        "createdAt": "2026-10-01T15:28:34.117Z",
+        "humanAttribution": {
+          "publishedBy": {
+            "actorName": "Jorge",
+            "actorPersonId": "PERSON-1788384155981-sntr",
+            "actorRole": "General Manager",
+            "actorUserCode": "21",
+            "actorUserId": "ba63942b-afbc-4bd0-9c4b-6ad6f186361f"
+          },
+          "updated": {
+            "actorName": "Jorge",
+            "actorPersonId": "PERSON-1788384155981-sntr",
+            "actorRole": "General Manager",
+            "actorUserCode": "21",
+            "actorUserId": "ba63942b-afbc-4bd0-9c4b-6ad6f186361f"
+          }
+        },
+        "publishedAt": "2026-10-01T15:28:34.117Z",
+        "publishedBy": "Jorge",
+        "status": "PUBLISHED",
+        "thresholdChange": {
+          "actor": "Jorge",
+          "humanAttribution": {
+            "actor": {
+              "actorName": "Jorge",
+              "actorPersonId": "PERSON-1788384155981-sntr",
+              "actorRole": "General Manager",
+              "actorUserCode": "21",
+              "actorUserId": "ba63942b-afbc-4bd0-9c4b-6ad6f186361f"
+            },
+            "updated": {
+              "actorName": "Jorge",
+              "actorPersonId": "PERSON-1788384155981-sntr",
+              "actorRole": "General Manager",
+              "actorUserCode": "21",
+              "actorUserId": "ba63942b-afbc-4bd0-9c4b-6ad6f186361f"
+            }
+          },
+          "ideal": 1.5,
+          "minimum": 0.5,
+          "name": "indio",
+          "previousIdeal": null,
+          "previousMinimum": null,
+          "propertyId": "8335835769864192",
+          "supplyId": "IN-1788282017908",
+          "supplyUuid": "826d4047-ccbe-4f3d-8f13-01373a9abdb5",
+          "timestamp": "2026-10-01T15:28:34.117Z"
+        },
+        "thresholds": [
+          {
+            "ideal": 1.5,
+            "minimum": 0.5,
+            "name": "indio",
+            "supplyId": "IN-1788282017908",
+            "supplyUuid": "826d4047-ccbe-4f3d-8f13-01373a9abdb5",
+            "unitLabel": "UNIT",
+            "updatedAt": "2026-10-01T15:28:34.117Z"
+          }
+        ],
+        "updatedAt": "2026-10-01T15:28:34.117Z",
+        "version": 1
+      },
+      "draft": {
+        "createdAt": "2026-09-02T05:12:39.888Z",
+        "humanAttribution": {
+          "updated": {
+            "actorName": "Jorge",
+            "actorPersonId": "PERSON-1788384155981-sntr",
+            "actorRole": "General Manager",
+            "actorUserCode": "21",
+            "actorUserId": "ba63942b-afbc-4bd0-9c4b-6ad6f186361f"
+          }
+        },
+        "status": "DRAFT",
+        "thresholds": [],
+        "updatedAt": "2026-09-30T14:18:18.159Z",
+        "version": 1
+      }
+    },
+    "observedAfter": {
+      "historical": {
+        "createdAt": "2026-10-01T15:28:34.117Z",
+        "humanAttribution": {
+          "publishedBy": {
+            "actorName": "Mario",
+            "actorPersonId": "person-mario",
+            "actorRole": "Owner",
+            "actorUserCode": "01",
+            "actorUserId": "011b99ea-ac60-41e3-a141-542d0c596ba8"
+          },
+          "updated": {
+            "actorName": "Mario",
+            "actorPersonId": "person-mario",
+            "actorRole": "Owner",
+            "actorUserCode": "01",
+            "actorUserId": "011b99ea-ac60-41e3-a141-542d0c596ba8"
+          }
+        },
+        "publishedAt": "2026-10-01T15:28:34.117Z",
+        "publishedBy": "Mario",
+        "status": "PUBLISHED",
+        "thresholdChange": {
+          "actor": "Mario",
+          "humanAttribution": {
+            "actor": {
+              "actorName": "Mario",
+              "actorPersonId": "person-mario",
+              "actorRole": "Owner",
+              "actorUserCode": "01",
+              "actorUserId": "011b99ea-ac60-41e3-a141-542d0c596ba8"
+            },
+            "updated": {
+              "actorName": "Mario",
+              "actorPersonId": "person-mario",
+              "actorRole": "Owner",
+              "actorUserCode": "01",
+              "actorUserId": "011b99ea-ac60-41e3-a141-542d0c596ba8"
+            }
+          },
+          "ideal": 1.5,
+          "minimum": 0.5,
+          "name": "indio",
+          "previousIdeal": null,
+          "previousMinimum": null,
+          "propertyId": "8335835769864192",
+          "supplyId": "IN-1788282017908",
+          "supplyUuid": "826d4047-ccbe-4f3d-8f13-01373a9abdb5",
+          "timestamp": "2026-10-01T15:28:34.117Z"
+        },
+        "thresholds": [
+          {
+            "ideal": 1.5,
+            "minimum": 0.5,
+            "name": "indio",
+            "supplyId": "IN-1788282017908",
+            "supplyUuid": "826d4047-ccbe-4f3d-8f13-01373a9abdb5",
+            "unitLabel": "UNIT",
+            "updatedAt": "2026-10-01T15:28:34.117Z"
+          }
+        ],
+        "updatedAt": "2026-10-01T15:28:34.117Z",
+        "version": 1
+      },
+      "draft": {
+        "createdAt": "2026-09-02T05:12:39.888Z",
+        "humanAttribution": {
+          "updated": {
+            "actorName": "Mario",
+            "actorPersonId": "person-mario",
+            "actorRole": "Owner",
+            "actorUserCode": "01",
+            "actorUserId": "011b99ea-ac60-41e3-a141-542d0c596ba8"
+          }
+        },
+        "status": "DRAFT",
+        "thresholds": [],
+        "updatedAt": "2026-09-30T14:18:18.159Z",
+        "version": 1
+      }
+    }
+  },
+  "confirmation": {
+    "supplyUuid": "0b40af88-3bcd-4a40-8895-bd54553cf893",
+    "supplyId": "IN-1793224742914",
+    "unit": "BOTTLE",
+    "pricePerUnitConfirmed": false,
+    "rawPresentationName": null,
+    "rawPresentationUnit": "MILLILITER",
+    "confirmedAt": "2026-11-25T17:37:09.728Z",
+    "actualServerActor": {
+      "actorName": "Mario",
+      "actorPersonId": "person-mario",
+      "actorRole": "Owner",
+      "actorUserCode": "01",
+      "actorUserId": "011b99ea-ac60-41e3-a141-542d0c596ba8"
+    }
+  }
+}
