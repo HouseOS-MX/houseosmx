@@ -41,3 +41,55 @@ it('does not retain a future or invalid original clock under a fresh confirmatio
  for(const asOf of [new Date(Date.parse(staffInstant)+1).toISOString(),'invalid']){m.saved.data.asOf=asOf;const v=await loadOwnerAttentionReview('synthetic-owner');expect(v.sourceAsOf).toBe(asOf);expect(v.sourceState).toBe('UNAVAILABLE');expect(v.populationComplete).toBe(false);expect(v.items.every(x=>!x.eligible)).toBe(true);}
  expect(fetch).not.toHaveBeenCalled();
 });
+
+it('rebuilds the complete saved read once when the canonical source advances during its version proof',async()=>{
+ vi.setSystemTime(new Date(Date.parse(staffInstant)+2000));let calls=0;
+ const next=new Date(Date.parse(staffInstant)+1000).toISOString();
+ m.mutateProof=s=>{if(++calls===1){s.sourceAsOf=next;m.saved={...m.saved,data:{...m.saved.data,asOf:next},sync:{...m.saved.sync,syncedAt:next}};}};
+ const result=await loadOwnerAttentionReview('synthetic-owner');
+ expect(result.sourceAsOf).toBe(next);expect(result.items).toHaveLength(2);expect(result.items[1].eligible).toBe(true);
+ expect(m.population).toHaveBeenCalledTimes(2);expect(m.fields).toHaveBeenCalledTimes(4);expect(m.versions).toHaveBeenCalledTimes(2);expect(fetch).not.toHaveBeenCalled();
+});
+
+it('reclassifies fresh original row versions instead of mixing the first read with a newer proof',async()=>{
+ vi.setSystemTime(new Date(Date.parse(staffInstant)+2000));let calls=0;const next=new Date(Date.parse(staffInstant)+1000).toISOString();
+ m.mutateProof=s=>{if(++calls===1)m.rows=m.rows.map((r,i)=>i===0?{...r,updatedAt:next}:r);for(const proof of s.rows)proof.updatedAt=m.rows.find(r=>r.id===proof.id)!.updatedAt.replace('.000Z','.000000Z');};
+ const result=await loadOwnerAttentionReview('synthetic-owner');expect(result.items[0].updatedAt).toBe(next.replace('.000Z','.000000Z'));
+ expect(m.population).toHaveBeenCalledTimes(2);expect(m.versions).toHaveBeenCalledTimes(2);expect(fetch).not.toHaveBeenCalled();
+});
+
+it('stops after a second changed proof and never retries missing proof, malformed data or denied authority',async()=>{
+ m.mutateProof=s=>{s.sourceAsOf='2026-10-27T19:00:01.000Z';};
+ await expect(loadOwnerAttentionReview('synthetic-owner')).rejects.toThrow(/changed/);expect(m.versions).toHaveBeenCalledTimes(2);
+ for(const kind of ['missing','malformed','denied']){m.versions.mockClear();m.mutateProof=s=>{if(kind==='missing')s.rows.pop();if(kind==='malformed')s.rows[0].contextHash='invalid';if(kind==='denied')throw Error('Owner access denied');};
+  await expect(loadOwnerAttentionReview('synthetic-owner')).rejects.toThrow();expect(m.versions).toHaveBeenCalledTimes(1);
+ }
+ expect(fetch).not.toHaveBeenCalled();
+});
+
+it('discards the first partial proof map when a later batch changes and reclassifies every fresh row',async()=>{
+ vi.setSystemTime(new Date(Date.parse(staffInstant)+2000));const next=new Date(Date.parse(staffInstant)+1000).toISOString();let calls=0;
+ m.rows=Array.from({length:81},(_,i)=>row(i+3));
+ const current=()=>m.rows.map(requirement=>({requirement,category:'CAPACITY_CONTROL',disposition:'CURRENT',reason:'Current work remains protected.',reasonCode:'CURRENT_SERVICE_DATE'}));m.decisions=current();
+ m.mutateProof=s=>{if(++calls===2){s.sourceAsOf=next;m.saved={...m.saved,data:{...m.saved.data,asOf:next},sync:{...m.saved.sync,syncedAt:next}};m.rows=m.rows.map(r=>({...r,requiredOutcome:'Fresh '+r.id}));m.decisions=current();}};
+ const result=await loadOwnerAttentionReview('synthetic-owner');expect(result.items).toHaveLength(81);expect(result.items.every(r=>r.title.startsWith('Fresh ')&&!r.eligible)).toBe(true);expect(result.sourceAsOf).toBe(next);
+ expect(m.versions).toHaveBeenCalledTimes(4);expect(m.versions.mock.calls.map(c=>c[2].length)).toEqual([80,1,80,1]);expect(m.population).toHaveBeenCalledTimes(2);expect(m.fields).toHaveBeenCalledTimes(4);expect(fetch).not.toHaveBeenCalled();
+});
+
+it('recomputes the operating date and original clocks across the existing07:00CDMX rollover',async()=>{
+ const previous=new Date(Date.parse(staffDate+'T00:00:00Z')-86400000).toISOString().slice(0,10),first=staffDate+'T12:59:58.000Z',next=staffDate+'T13:00:00.000Z';let calls=0;
+ vi.setSystemTime(new Date(staffDate+'T12:59:59.000Z'));m.house={...m.house,operatingDate:previous};m.saved={...m.saved,data:{...m.saved.data,date:previous,asOf:first},sync:{...m.saved.sync,serviceDate:previous,syncedAt:first}};
+ m.mutateProof=s=>{if(++calls===1){vi.setSystemTime(new Date(staffDate+'T13:00:01.000Z'));m.house={...m.house,operatingDate:staffDate};m.saved={...m.saved,data:{...m.saved.data,date:staffDate,asOf:next},sync:{...m.saved.sync,serviceDate:staffDate,syncedAt:next}};}s.sourceAsOf=calls===1?next:m.saved.data.asOf;};
+ const result=await loadOwnerAttentionReview('synthetic-owner');expect(result.operatingDate).toBe(staffDate);expect(result.sourceAsOf).toBe(next);expect(m.population).toHaveBeenCalledTimes(2);expect(m.fields).toHaveBeenCalledTimes(4);expect(m.versions).toHaveBeenCalledTimes(2);expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each(['missing-row','duplicate','foreign-id','invalid-version','invalid-context','invalid-qualification','missing-clock','invalid-clock','invalid-date','denied','storage'])('does not rebuild malformed/unavailable %s even when source metadata also differs',async kind=>{
+ m.mutateProof=s=>{s.sourceAsOf='2026-10-27T19:00:01.000Z';if(kind==='missing-row')s.rows.pop();if(kind==='duplicate')s.rows[1]={...s.rows[0]};if(kind==='foreign-id')s.rows[0].id=id(99);if(kind==='invalid-version')s.rows[0].updatedAt='invalid';if(kind==='invalid-context')s.rows[1].contextHash='invalid';if(kind==='invalid-qualification')s.rows[1].qualification=null;if(kind==='missing-clock')s.sourceAsOf=null;if(kind==='invalid-clock')s.sourceAsOf='invalid';if(kind==='invalid-date')s.operatingDate='2026-02-30';if(kind==='denied')throw Error('Owner access denied');if(kind==='storage')throw Error('Saved storage unavailable');};
+ await expect(loadOwnerAttentionReview('synthetic-owner')).rejects.toThrow();expect(m.versions).toHaveBeenCalledTimes(1);expect(m.population).toHaveBeenCalledTimes(1);expect(fetch).not.toHaveBeenCalled();
+});
+
+it('does not upgrade source-invalid eligibility during a coherent reattempt',async()=>{
+ vi.setSystemTime(new Date(Date.parse(staffInstant)+2000));let calls=0;const next=new Date(Date.parse(staffInstant)+1000).toISOString();m.sourceValid=false;
+ m.mutateProof=s=>{if(++calls===1){s.sourceAsOf=next;m.saved={...m.saved,data:{...m.saved.data,asOf:next},sync:{...m.saved.sync,syncedAt:next}};}};
+ const result=await loadOwnerAttentionReview('synthetic-owner');expect(result.items.every(r=>!r.eligible)).toBe(true);expect(m.versions).toHaveBeenCalledTimes(2);expect(result.sourceAsOf).toBe(next);expect(fetch).not.toHaveBeenCalled();
+});
