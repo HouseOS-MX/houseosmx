@@ -24,7 +24,7 @@ it('actual Front Desk action queue separates retained cases and keeps its origin
  await act(async()=>{view!.unmount();view=create(<Actions mode="actions"/>)});expect(text(view!.root.findByType('details'))).toContain('Synthetic retained');expect(JSON.stringify(m.state)).toBe(before);expect((fetch as any).mock.calls.every((call:any[])=>!call[1]?.method||call[1].method==='GET')).toBe(true);
 });
 it('actual Guest Care retains actions and original source clock in a separate tab after refresh/reopening',async()=>{
- await act(async()=>{view=create(<Page/>)});expect(text(view!.toJSON())).toContain('Active (1)');expect(text(view!.toJSON())).not.toContain('Synthetic retained');
+ await act(async()=>{view=create(<Page/>)});expect(text(view!.toJSON())).toContain('current guest-care concerns');expect(text(view!.toJSON())).not.toContain('open guest outcomes');expect(text(view!.toJSON())).toContain('Active (1)');expect(text(view!.toJSON())).not.toContain('Synthetic retained');
  const select=async()=>act(async()=>view!.root.findAllByType('button').find(b=>text(b)==='Retained arrival follow-up (1)')!.props.onClick());await select();expect(text(view!.toJSON())).toContain('Synthetic retained');expect(view!.root.findAllByType('button').some(b=>text(b)==='Start care')).toBe(true);expect(view!.root.findAllByType('time')[0].props.dateTime).toBe('2026-09-06T15:00:00Z');
  await act(async()=>{view!.unmount();view=create(<Page/>)});await select();expect(text(view!.toJSON())).toContain('Synthetic retained');
 });
