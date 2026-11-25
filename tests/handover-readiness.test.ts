@@ -10,7 +10,7 @@ vi.mock("@/server/control-engine",()=>({getRetainedControlQueue:async()=>({items
 vi.mock("@/server/requirement-lifecycle-store",()=>({listRequirementLifecycleControls:async()=>({})}));
 vi.mock("@/server/person-model",()=>({canonicalPersonForUser:async()=>null,listCanonicalPeople:async()=>[]}));
 vi.mock("@/server/operating-mode",()=>({readOperatingMode:async()=>({state:{mode:"DEVELOPMENT"}})}));
-vi.mock("@/domain/requirement-lifecycle",()=>({requirementClockSummary:()=>({}),requirementTransferPending:()=>false}));
+vi.mock("@/domain/requirement-lifecycle",()=>({applyRequirementLifecycle:(requirement:unknown)=>requirement,requirementClockSummary:()=>({}),requirementTransferPending:()=>false}));
 import {GET} from "@/app/api/handover/route";
 beforeEach(()=>{state.authenticated=true;state.permissions=["OPERATIONS_VIEW","HANDOVER_VIEW"];state.fail=false;state.issue=false;state.current=true});
 it("links the same canonical identity without creating a handover copy",async()=>{const first=await(await GET(new Request("https://fixture.test/api/handover"))).json(),second=await(await GET(new Request("https://fixture.test/api/handover"))).json();expect(first.rows[0].canonicalHref).toBe("/operations/requirements/REQ%2Fsynthetic");expect(second.rows).toEqual(first.rows);expect(first.rows).toHaveLength(1)});

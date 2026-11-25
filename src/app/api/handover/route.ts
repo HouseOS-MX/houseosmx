@@ -2,7 +2,7 @@ import {HANDOVER_PROPERTY,parseHandoverContext,personalHandoverAccess,personalHa
 import {getRetainedControlQueue} from "@/server/control-engine";
 import {cookies} from "next/headers";
 import {hasPermission} from "@/config/access/permissions";
-import {requirementClockSummary,requirementTransferPending} from "@/domain/requirement-lifecycle";
+import {applyRequirementLifecycle,requirementClockSummary,requirementTransferPending} from "@/domain/requirement-lifecycle";
 import {permissionDenied,resolvedAccessProfileForUser,userHasPermissionResolved} from "@/server/access-control";
 import {getCurrentRequirementPopulation} from "@/server/current-requirement-demand";
 import {listRequirementLifecycleControls} from "@/server/requirement-lifecycle-store";
@@ -31,7 +31,7 @@ export async function GET(request:Request){
  const currentPerson=await canonicalPersonForUser(user.id);
  if(context==='personal'&&(!currentPerson||!currentPerson.active||!currentPerson.operational||currentPerson.auth?.userId!==user.id||!currentPerson.auth.active))return Response.json({ok:false,error:'Personal coverage is unavailable until this account is explicitly linked to an active Person.'},{status:409,headers:{'cache-control':'no-store'}});
  const [population,controls,people,mode]=await Promise.all([getCurrentRequirementPopulation(),listRequirementLifecycleControls(),context==='personal'?Promise.resolve([]):listCanonicalPeople(),context==='personal'?Promise.resolve(null):readOperatingMode()]);
- const requirements=population.current.filter(row=>row.propertyId===HANDOVER_PROPERTY),issues=requirements.flatMap(row=>[row.policy.creationIssue,row.policy.deadlineIssue].filter(Boolean));
+ const requirements=population.current.filter(row=>row.propertyId===HANDOVER_PROPERTY).map(row=>applyRequirementLifecycle(row,controls[row.id])),issues=requirements.flatMap(row=>[row.policy.creationIssue,row.policy.deadlineIssue].filter(Boolean));
  const uncertainIds=new Set(population.uncertain.map(row=>row.requirement.id));
  const readiness=issues.length||uncertainIds.size||!population.sourceEstablished?'INCOMPLETE':'COMPLETE';
  const personNames=new Map(people.map(person=>[person.id,person.displayName]));
