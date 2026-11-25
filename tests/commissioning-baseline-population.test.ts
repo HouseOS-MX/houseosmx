@@ -63,3 +63,9 @@ it('restores the caller phase only after successful baseline classification or p
   mocks.document.mockResolvedValue({state:{}});expect(await commissioningBaselineRetiredIds([],{})).toEqual(new Set());expect(d.phase).toBe('POPULATION_OTHER');});
  expect(mocks.proof).toHaveBeenCalledOnce();
 });
+
+it('does not attribute a failed preliminary storage read to an RPC that never ran',async()=>{
+ const d=createOwnerReadDiagnostic(),error=Object.freeze(Error('Preinstall storage unavailable'));mocks.document.mockRejectedValue(error);
+ const caught=await withOwnerReadDiagnostic(d,async()=>{ownerReadPhase('POPULATION_OTHER');try{await commissioningBaselineRetiredIds([],{});}catch(e){return e;}});
+ expect(caught).toBe(error);expect(d).toEqual({phase:'POPULATION_OTHER',attempt:1});expect(mocks.proof).not.toHaveBeenCalled();
+});
