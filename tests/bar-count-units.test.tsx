@@ -9,8 +9,21 @@ import {BarAlcoholDynamicCost} from '@/components/BarAlcoholDynamicCost';
 import {BarInventoryThresholdPanel} from '@/components/BarInventoryThresholdPanel';
 import {BarSupplierOrder} from '@/components/BarSupplierOrder';
 import {normalizeBarInventoryStandard,saveBarInventoryThreshold,type BarInventoryThreshold} from '@/domain/bar-inventory-standard';
+import {BarStockParBar} from '@/components/BarStockParBar';
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-reader',role:'Bar',active:true},profile:{permissions:['BAR_STOCK_VIEW','BAR_STANDARDS_EDIT'],properties:['8335835769864192']},verification:'AUTHENTICATED'})}));
 const actor={actorUserId:'isolated-owner',actorName:'Synthetic Owner',actorUserCode:'XX',actorRole:'Owner'};
+it('keeps the exact Owner-confirmed Madrilena bottle quantity separate from unknown price basis',()=>{
+ const uuid='0b40af88-3bcd-4a40-8895-bd54553cf893',{item,threshold}=fixture(uuid,27.02,35,false);
+ Object.assign(item,{name:'Synthetic exact syrup',category:'Jarabe',currentCountRecipe:27020,recipeUnit:'MILLILITER',presentationToRecipeMultiplier:1000,price:63,priceWithTaxes:63});threshold.minimum=20;
+ const source=structuredClone(item),standard=structuredClone(threshold),pending=emptyBarOrderIndex();
+ const line=barOrderLines([item],[threshold],'LIVE',pending,'PARROT_STOCK_TO_PAR')[0];
+ expect(line).toMatchObject({current:27.02,par:35,quantity:7.98,unit:'bottles',purchaseQuantity:8,purchaseUnit:'bottles',purchaseAmount:null,estimatedAmount:null,costUnitConfirmed:false});
+ expect(line.reason).toContain('Price per bottle unconfirmed');expect(line.presentation).toMatchObject({unit:'MILLILITER',recipeUnit:'MILLILITER',multiplier:1000});
+ const html=renderToStaticMarkup(<BarStockParBar item={item} threshold={threshold} standardAvailable freshness="LIVE"/>);
+ expect(html).toContain('77.2% PAR');expect(html).toContain('data-band="green"');expect(html).toContain('Count required');
+ expect(renderToStaticMarkup(<BarStockParBar item={item} threshold={{...threshold,unitConfirmation:undefined}} standardAvailable freshness="LIVE"/>)).toContain('Unit unconfirmed');
+ expect(item).toEqual(source);expect(threshold).toEqual(standard);expect(pending).toEqual(emptyBarOrderIndex());
+});
 const bottle='3ceb24b2-01a5-4970-8644-af8b21f96651',box='68946f30-c548-40f8-b9b4-e7f740730be4';
 function fixture(uuid=bottle,stock=3.44,par=4,priceConfirmed=true){
  const target=barUnitConfirmationTargets[uuid],item:BarSupply={uuid,supplyId:target.supplyId,name:'Synthetic supply',category:'Beer',currentCountPresentation:stock,presentationName:null,presentationUnit:target.unit==='BOX'?'UNIT':'MILLILITER',price:uuid===box?233.16:173,priceWithTaxes:uuid===box?233.16:173,lastCountDate:null,stockConfirmed:true,supplierUuid:'synthetic-supplier',supplier:'Synthetic supplier'};
@@ -24,7 +37,7 @@ it('preserves numeric/raw evidence and rounds a positive bottle shortage upward,
 });
 it('uses whole boxes for the confirmed beer count, price and estimate without inventing bottles per box',()=>{const {item,threshold}=fixture(box,3.25,16),r=barOrderLines([item],[threshold],'LIVE',emptyBarOrderIndex())[0];expect(r).toMatchObject({unit:'boxes',quantity:12.75,purchaseQuantity:13,purchaseUnit:'boxes',unitCost:233.16,purchaseAmount:3031.08,estimatedAmount:3031.08});expect(r.presentation?.multiplier).toBeNull();});
 it('keeps above-PAR zero truthful and isolates an unconfirmed price basis from a known quantity',()=>{const above=fixture(bottle,6.6,4,false),missing=fixture(bottle,3.44,4,false);expect(alcoholParReplenishment([above.item],[above.threshold],'LIVE').rows[0]).toMatchObject({quantity:0,suggestedQuantity:0,estimatedAmount:0});const r=barOrderLines([missing.item],[missing.threshold],'LIVE',emptyBarOrderIndex())[0];expect(r).toMatchObject({quantity:0.56,purchaseQuantity:1,unitCost:173,purchaseAmount:null,estimatedAmount:null});expect(r.reason).toContain('Price per bottle unconfirmed');});
-it('limits confirmation to sixteen exact identities and invalidates identity or raw-unit drift',()=>{expect(Object.values(barUnitConfirmationTargets).filter(t=>t.unit==='BOX')).toHaveLength(7);expect(Object.values(barUnitConfirmationTargets).filter(t=>t.unit==='BOTTLE')).toHaveLength(9);const {item,threshold}=fixture();expect(barConfirmedUnit({...item,supplyId:'other'},threshold)).toBeNull();expect(barConfirmedUnit({...item,presentationUnit:'LITER'},threshold)).toBeNull();expect(barOrderLines([{...item,uuid:'unconfirmed-syrup',category:'Liquor'}],[{...threshold,supplyUuid:'unconfirmed-syrup'}],'LIVE',emptyBarOrderIndex())[0].purchaseUnit).toBeNull();});
+it('limits confirmation to seventeen exact identities and invalidates identity or raw-unit drift',()=>{expect(Object.values(barUnitConfirmationTargets).filter(t=>t.unit==='BOX')).toHaveLength(7);expect(Object.values(barUnitConfirmationTargets).filter(t=>t.unit==='BOTTLE')).toHaveLength(10);const {item,threshold}=fixture();expect(barConfirmedUnit({...item,supplyId:'other'},threshold)).toBeNull();expect(barConfirmedUnit({...item,presentationUnit:'LITER'},threshold)).toBeNull();expect(barOrderLines([{...item,uuid:'unconfirmed-syrup',category:'Liquor'}],[{...threshold,supplyUuid:'unconfirmed-syrup'}],'LIVE',emptyBarOrderIndex())[0].purchaseUnit).toBeNull();});
 it.each([
  ['013d9140-2f80-4251-a726-452b228d5597','IN-1793223891877',2.48,4,412.65,2,825.3],
  ['1a139bef-7b91-427f-b7d7-d8c4c337ef34','IN-1793224639622',8.69,12,418.95,4,1675.8],

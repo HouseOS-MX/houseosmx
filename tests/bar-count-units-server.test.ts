@@ -20,6 +20,20 @@ it('protects source identity drift, stale/concurrent revisions and missing attri
  expect((await changeBarInventoryStandard(property,profile,'Synthetic Owner',{...command,expectedRevision:6})).status).toBe(409);f.snapshot.items[0].supplyId='other';expect((await changeBarInventoryStandard(property,profile,'Synthetic Owner',command)).status).toBe(409);f.snapshot.items[0].supplyId='IN-1793224508546';f.conflict=true;expect((await changeBarInventoryStandard(property,profile,'Synthetic Owner',command)).status).toBe(409);f.conflict=false;f.actor=undefined;expect((await changeBarInventoryStandard(property,profile,'Synthetic Owner',command)).status).toBe(503);expect(f.docs.get(scope).revision).toBe(7);
 });
 it('cannot report success when canonical unit readback differs',async()=>{f.badReadback=true;expect((await changeBarInventoryStandard(property,profile,'Synthetic Owner',command)).status).toBe(503);});
+it('confirms only the exact Madrilena bottle through existing CAS/history without certifying its price or changing source/PAR/orders',async()=>{
+ const supplyUuid='0b40af88-3bcd-4a40-8895-bd54553cf893',supplyId='IN-1793224742914';
+ Object.assign(f.snapshot.items[0],{uuid:supplyUuid,supplyId,name:'Synthetic exact syrup',currentCountPresentation:27.02,currentCountRecipe:27020,recipeUnit:'MILLILITER',presentationToRecipeMultiplier:1000,price:63,priceWithTaxes:63});
+ Object.assign(f.docs.get(scope).state.published.thresholds[0],{supplyUuid,supplyId,minimum:20,ideal:35});
+ const orderScope=`bar-order:${property}:2026-11-24`,order={scope:orderScope,revision:11,state:{status:'ORDERED',lines:[{uuid:supplyUuid,quantity:2}],history:[{action:'ORDER'}]}};
+ f.docs.set(orderScope,structuredClone(order));const source=structuredClone(f.snapshot),before=await readBarInventoryStandard(property);
+ const result=await changeBarInventoryStandard(property,profile,'Synthetic Owner',{...command,supplyUuid,pricePerUnitConfirmed:false});expect(result.status).toBe(200);
+ const saved=await readBarInventoryStandard(property),threshold=saved.state.published!.thresholds[0];
+ expect(threshold).toMatchObject({supplyUuid,supplyId,minimum:20,ideal:35,unitLabel:'MILLILITER',updatedAt:'original',unitConfirmation:{unit:'BOTTLE',pricePerUnitConfirmed:false,rawPresentationName:null,rawPresentationUnit:'MILLILITER',actor:f.actor}});
+ expect(saved.state.history[0]).toEqual(before.state.published);expect(saved.state.draft).toEqual(before.state.draft);expect(saved.state.published!.thresholds[1]).toEqual(before.state.published!.thresholds[1]);
+ expect(f.snapshot).toEqual(source);expect(f.docs.get(orderScope)).toEqual(order);expect(getParrotInventorySnapshot).toHaveBeenCalledWith();
+ const retry=await changeBarInventoryStandard(property,profile,'Synthetic Owner',{...command,supplyUuid,expectedRevision:8,pricePerUnitConfirmed:false});expect(retry.status).toBe(200);expect(f.docs.get(scope).revision).toBe(8);
+ f.snapshot.items[0].supplyId='OTHER';expect((await changeBarInventoryStandard(property,profile,'Synthetic Owner',{...command,supplyUuid,expectedRevision:8,pricePerUnitConfirmed:false})).status).toBe(409);expect(f.docs.get(scope).revision).toBe(8);
+});
 it.each([
  ['013d9140-2f80-4251-a726-452b228d5597','IN-1793223891877'],
  ['1a139bef-7b91-427f-b7d7-d8c4c337ef34','IN-1793224639622'],

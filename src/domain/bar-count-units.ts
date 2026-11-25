@@ -3,8 +3,8 @@ import type {BarInventoryThreshold} from './bar-inventory-standard';
 
 export type BarCountUnit='BOX'|'BOTTLE';
 export type BarUnitConfirmation={unit:BarCountUnit;confirmedAt:string;actor:HumanActorAttribution;rawPresentationName:string|null;rawPresentationUnit:string|null;pricePerUnitConfirmed:boolean};
-/** Exact existing identities confirmed by the Owner. No category/name inference,
- * pack size, recipe conversion or replacement supplier entity is established. */
+/** Exact existing identities confirmed by the Owner. No category/name inference
+ * or replacement supplier entity; existing source conversions stay unchanged. */
 export const barUnitConfirmationTargets:Record<string,{supplyId:string;unit:BarCountUnit}>={
  '68946f30-c548-40f8-b9b4-e7f740730be4':{supplyId:'IN-1788282289422',unit:'BOX'},
  '759e1c8a-7717-4997-935d-9f35e1bcb408':{supplyId:'IN-1788283075696',unit:'BOX'},
@@ -22,6 +22,8 @@ export const barUnitConfirmationTargets:Record<string,{supplyId:string;unit:BarC
  '1a139bef-7b91-427f-b7d7-d8c4c337ef34':{supplyId:'IN-1793224639622',unit:'BOTTLE'},
  'e54ada26-04c2-47f9-93ac-014599b1a965':{supplyId:'IN-1793224693224',unit:'BOTTLE'},
  '5948da28-eb23-43c1-b166-a78ac1c3b0c1':{supplyId:'IN-1793224231206',unit:'BOTTLE'},
+ // Owner confirmed one 1L bottle; Parrot retains its original 1000 mL conversion.
+ '0b40af88-3bcd-4a40-8895-bd54553cf893':{supplyId:'IN-1793224742914',unit:'BOTTLE'},
 };
 type Source={uuid:string;supplyId?:string|null;presentationName:string|null;presentationUnit:string|null};
 export const barUnitLabel=(unit:BarCountUnit)=>unit==='BOX'?'boxes':'bottles';
