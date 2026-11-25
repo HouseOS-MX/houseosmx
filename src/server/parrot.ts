@@ -105,10 +105,12 @@ async function paged(path:string,startTimestamp:string,endTimestamp:string){
   return{rows,rateLimitRemaining,truncated};
 }
 
-async function pagedCollection(path:string){
+async function pagedCollection(path:string,requireComplete=false){
   const rows:JsonRecord[]=[];let page=0;let rateLimitRemaining:number|null=null;let truncated=false;
   for(let pass=0;pass<MAX_PAGES_PER_FEED;pass++){
-    const response=await request(path,[["pageSize",PAGE_SIZE],["page",page]]);rateLimitRemaining=response.rateLimitRemaining;rows.push(...dataRows(response.payload));const next=nextPage(response.payload);
+    const response=await request(path,[["pageSize",PAGE_SIZE],["page",page]]),payload=record(response.payload),pagination=record(payload?.pagination);const next=nextPage(response.payload);
+    if(requireComplete&&(!Array.isArray(payload?.data)||(payload?.pagination!=null&&!pagination)||(pagination?.next!=null&&(next===null||!Number.isSafeInteger(next)||next<0))))throw new Error("Parrot inventory response is incomplete; no new stock confirmation was saved.");
+    rateLimitRemaining=response.rateLimitRemaining;rows.push(...dataRows(response.payload));
     if(next===null)break;if(pass===MAX_PAGES_PER_FEED-1){truncated=true;break}page=next;
   }
   return{rows,rateLimitRemaining,truncated};
@@ -177,18 +179,25 @@ export async function getParrotYesterdaySnapshot():Promise<ParrotTodaySnapshot>{
   const date=previousDate(localDate(new Date()));return getParrotDateSnapshot(date,"23:59:59");
 }
 
-export async function getParrotInventorySnapshot(options:{onDemand?:boolean;savedOnly?:boolean}={}):Promise<ParrotInventorySnapshot>{
+export async function getParrotInventorySnapshot(options:{onDemand?:boolean;savedOnly?:boolean;refresh?:boolean}={}):Promise<ParrotInventorySnapshot>{
   if(options.savedOnly||(!options.onDemand&&!liveSourceRefreshAllowed('PARROT')))return retainedLiveValue(cachedInventory((await getSharedDocument('parrot-inventory-apapacho'))?.state),'Parrot inventory');
-  const scope="parrot-inventory-apapacho",document=await getSharedDocument(scope),cached=cachedInventory(document?.state);if(cached&&Date.now()-new Date(cached.asOf).getTime()<INVENTORY_CACHE_MS)return cached;
+  // Only the claimed scheduled producer bypasses its prior interval's cache.
+  // Ordinary/on-demand readers retain their existing cache and permissions.
+  const refresh=options.refresh===true&&liveSourceRefreshAllowed('PARROT');
+  const scope="parrot-inventory-apapacho",document=await getSharedDocument(scope),cached=cachedInventory(document?.state);if(!refresh&&cached&&Date.now()-new Date(cached.asOf).getTime()<INVENTORY_CACHE_MS)return cached;
   const lease=await tryAcquireSharedRefreshLease(scope,REFRESH_LEASE_MS);
   if(!lease.acquired){
     if(cached)return{...cached,freshness:"STALE",warning:"Parrot inventory refresh is already in progress. Showing the last successful House OS snapshot."};
-    const concurrent=await waitForSharedSnapshot(scope,cachedInventory);if(concurrent)return concurrent;
+    if(!refresh){const concurrent=await waitForSharedSnapshot(scope,cachedInventory);if(concurrent)return concurrent;}
     throw new Error("Parrot inventory initial sync is already in progress. Try again in a moment.");
   }
   try{
-    const asOf=new Date().toISOString(),supplies=await pagedCollection("/v1/supplies"),snapshot=normalizeParrotInventory({asOf,rows:supplies.rows,rateLimitRemaining:supplies.rateLimitRemaining,truncated:supplies.truncated});
-    const latest=await getSharedDocument(scope),saved=await saveSharedDocument(scope,snapshot,latest?.revision||0,"SYSTEM · Parrot inventory sync");if(saved.ok)return snapshot;const concurrent=await getSharedDocument(scope);return cachedInventory(concurrent?.state)||snapshot;
+    const asOf=new Date().toISOString(),supplies=await pagedCollection("/v1/supplies",refresh);
+    if(refresh&&supplies.truncated)throw new Error("Parrot inventory page limit was reached; no complete stock confirmation was saved.");
+    const snapshot=normalizeParrotInventory({asOf,rows:supplies.rows,rateLimitRemaining:supplies.rateLimitRemaining,truncated:supplies.truncated});
+    const latest=await getSharedDocument(scope),saved=await saveSharedDocument(scope,snapshot,latest?.revision||0,"SYSTEM · Parrot inventory sync");if(saved.ok)return snapshot;const concurrent=await getSharedDocument(scope),retained=cachedInventory(concurrent?.state);
+    if(refresh){if(retained)return{...retained,freshness:"STALE",warning:"Parrot inventory save was not confirmed. Showing the original saved stock."};throw new Error("Parrot inventory save was not confirmed.");}
+    return retained||snapshot;
   }catch(error){if(cached)return{...cached,freshness:"STALE",warning:`Parrot inventory refresh failed: ${error instanceof Error?error.message:"Unknown error"}`};throw error}
   finally{await releaseSharedRefreshLease(lease)}
 }
