@@ -20,6 +20,7 @@ import {mapCloudbedsUnit} from '@/config/integrations/cloudbeds-apapacho';
 import {currentOperationalCloudbedsSourceRefs} from '@/server/cloudbeds-requirement-lifecycle';
 import {measureActionPhase} from '@/server/action-timing';
 import {commissioningBaselineRetiredIds} from './commissioning-baseline';
+import {noShowSourceFromToday} from '@/domain/no-show-current';
 
 const PROPERTY_ID='8335835769864192';
 function retainedServiceWindow(today:CanonicalResult<CloudbedsTodaySnapshot>|null):RequirementServiceWindowEvidence|null{
@@ -39,7 +40,7 @@ export function requirementCurrentContextFromSources(input:{runtime:Partial<Runt
   const isBlocked=Boolean(item.roomBlocked||blocked.has(item.roomID!)||['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(runtime.rooms?.[item.houseRoomId!]||'')||activeBlockingTurnoverDefects(tools.maintenanceTickets||[],item.id).length),state=effectiveCloudbedsWorkState(item,work[item.id]||{status:'OPEN',evidence:[]},isBlocked);
   return[cloudbedsRequirementSourceRef(item),{unitId:item.roomID!,houseRoomId:item.houseRoomId!,workStatus:state.status,verifiedReady:state.status==='VERIFIED'&&Boolean(state.acceptance)&&!isBlocked,blocked:isBlocked}];
  })):undefined;
- return{operatingDate:date,guestCases:runtime.guestCases||[],tasks:runtime.tasks||[],rooms:runtime.rooms||{},controls:input.controls,at:input.at,retainedServiceWindow:retainedServiceWindow(today),
+ return{operatingDate:date,guestCases:runtime.guestCases||[],tasks:runtime.tasks||[],rooms:runtime.rooms||{},controls:input.controls,at:input.at,retainedServiceWindow:retainedServiceWindow(today),noShowSource:noShowSourceFromToday(today?{...today.data,sync:today.sync}:null,date,input.at),
   source:queue&&today?{propertyId:today.data.property?.id||'',operatingDate:date||'',serviceDate:today.data.date,refreshedAt:today.sync.syncedAt,
    freshness:queue.sourceFreshness==='LIVE'&&today.sync.freshness==='LIVE'?'LIVE':'UNAVAILABLE',authoritative:coherent,
    complete:coherent&&queue.housekeepingAvailable===true&&today.data.counts?.housekeepingAvailable===true,
