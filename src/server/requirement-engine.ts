@@ -38,7 +38,7 @@ import {
   type RequirementStatus,
   type RequirementSubjectType,
 } from "@/domain/requirement";
-import {applyRequirementLifecycle} from "@/domain/requirement-lifecycle";
+import {applyRequirementLifecycle,type RequirementLifecycleControl} from "@/domain/requirement-lifecycle";
 import {isExecutablePublishedStandard,standardMatchesContext,type StandardTriggerType} from "@/domain/standard-execution";
 import {mapCloudbedsUnit} from "@/config/integrations/cloudbeds-apapacho";
 import {getSharedDocument} from "@/server/house-store";
@@ -156,25 +156,28 @@ export function housekeepingGovernanceMigrationPending(candidate:Requirement,req
 export function assignFromPublishedRoster(requirement:Requirement,tools:Partial<ToolsState>,operatingDate?:string){if(requirement.assignedPersonId||!operatingDate||requirement.policy.automaticAssignment===false)return requirement;const assignments=(tools.scheduleAssignments||[]).filter(row=>row.status==="PUBLISHED"&&row.date===operatingDate&&row.personId&&norm(row.function)===norm(requirement.ownerFunction));const people=new Map((tools.people||[]).map(person=>[person.id,person]));const capability=requirement.policy.assignmentCapability;const eligible=assignments.filter(row=>{if(!capability)return true;const person=row.personId?people.get(row.personId):undefined;if(!person)return false;return[...(person.capabilities||[]),...(person.functions||[])].some(value=>norm(value)===norm(capability));});const personIds=[...new Set(eligible.map(row=>row.personId).filter((value):value is string=>Boolean(value)))];if(personIds.length!==1)return requirement;return{...requirement,assignedPersonId:personIds[0],status:requirement.status==="OPEN"?"ASSIGNED":requirement.status};}
 
 function timedDeparture(row:Requirement){return row.source==='CLOUDBEDS'&&/^departure-reconcile-\d{4}-\d{2}-\d{2}-/.test(row.sourceRef)&&row.policy.source==='SOURCE_TRUTH'&&Boolean(row.deadline)&&Number.isFinite(Date.parse(row.deadline!));}
-function preserveDepartureWorkPriority(candidate:Requirement,existing?:Requirement){
+function preserveDepartureWorkPriority(candidate:Requirement,existing?:Requirement,control?:RequirementLifecycleControl){
  if(!existing||!timedDeparture(candidate)||candidate.status!=='OPEN')return candidate;
- if(existing.status!=='OPEN'||existing.assignedPersonId||existing.evidenceIds.length||existing.verification||existing.relatedRequirementIds?.length
+ if(control||existing.status!=='OPEN'||existing.assignedPersonId||existing.evidenceIds.length||existing.verification||existing.relatedRequirementIds?.length
   ||existing.eventId||existing.maintenanceId||existing.guestCaseId||existing.policy.creationIssue||existing.policy.escalationPolicy.length){
-  if(candidate.priority==='HIGH'&&['NORMAL','LOW'].includes(existing.priority)&&activeRequirement(existing)&&existing.deadline&&Date.parse(existing.deadline)<=Date.now())return{...existing,priority:'HIGH' as const};
+  const effective=applyRequirementLifecycle(existing,control);
+  if(candidate.priority==='HIGH'&&['NORMAL','LOW'].includes(existing.priority)&&activeRequirement(effective)&&!['DEFERRED','WAITING_DEPENDENCY'].includes(effective.status)
+   &&effective.deadline&&Date.parse(effective.deadline)<=Date.now())return{...existing,priority:'HIGH' as const};
   return existing;
  }
  return candidate;
 }
 
-async function syncRequirement(candidate:Requirement,known?:Requirement,retirementContext?:Omit<Parameters<typeof routineLateCheckoutRequirementRetirement>[0],"requirement">){const originalCandidate=candidate;const existing=known??await getRequirementByKey(candidate.key);if(retirementContext&&existing){const eligible=routineLateCheckoutRequirementRetirement({...retirementContext,requirement:existing});if(!eligible)return existing;candidate=eligible;}if(existing?.verification&&candidate.verification){const {verifiedAt:oldAt,...oldResult}=existing.verification;const {verifiedAt:_newAt,...newResult}=candidate.verification;if(requirementJson(oldResult)===requirementJson(newResult))candidate={...candidate,verification:{...candidate.verification,verifiedAt:oldAt},satisfiedAt:existing.satisfiedAt??candidate.satisfiedAt};}candidate=preserveDepartureWorkPriority(candidate,existing||undefined);const merged=mergeRequirement(existing||undefined,candidate);const changed=!existing||(timedDeparture(candidate)&&existing.priority!==merged.priority)||existing.status!==merged.status||existing.assignedPersonId!==merged.assignedPersonId||existing.deadline!==merged.deadline||existing.observation!==merged.observation||requirementJson(existing.evidenceIds)!==requirementJson(merged.evidenceIds)||requirementJson(existing.policy)!==requirementJson(merged.policy)||requirementJson(existing.verification)!==requirementJson(merged.verification);if(known&&changed)return syncRequirement(originalCandidate,undefined,retirementContext);const saved=changed?await upsertRequirement(merged):existing!;if(changed){const assignmentChanged=existing?.assignedPersonId!==saved.assignedPersonId&&Boolean(saved.assignedPersonId);await appendOperationalEvent({propertyId:saved.propertyId,eventType:existing?assignmentChanged?"REQUIREMENT_ASSIGNED":existing.status!==saved.status?"REQUIREMENT_STATUS_CHANGED":"REQUIREMENT_UPDATED":"REQUIREMENT_CREATED",source:saved.source,sourceRef:saved.sourceRef,entityType:saved.subjectType,entityId:saved.subjectId,requirementId:saved.id,personId:saved.assignedPersonId,actor:"SYSTEM · Requirement engine",correlationId:saved.key,payload:{status:saved.status,previousStatus:existing?.status||null,requiredOutcome:saved.requiredOutcome,standardId:saved.policy.standardId||null,standardVersion:saved.policy.standardVersion||null,deadline:saved.deadline||null,deadlineIssue:saved.policy.deadlineIssue||null,assignedPersonId:saved.assignedPersonId||null,verification:saved.verification||null}});}return saved;}
+async function syncRequirement(candidate:Requirement,known?:Requirement,retirementContext?:Omit<Parameters<typeof routineLateCheckoutRequirementRetirement>[0],"requirement">,controls?:Record<string,RequirementLifecycleControl>){const originalCandidate=candidate;const existing=known??await getRequirementByKey(candidate.key);if(retirementContext&&existing){const eligible=routineLateCheckoutRequirementRetirement({...retirementContext,requirement:existing});if(!eligible)return existing;candidate=eligible;}if(existing?.verification&&candidate.verification){const {verifiedAt:oldAt,...oldResult}=existing.verification;const {verifiedAt:_newAt,...newResult}=candidate.verification;if(requirementJson(oldResult)===requirementJson(newResult))candidate={...candidate,verification:{...candidate.verification,verifiedAt:oldAt},satisfiedAt:existing.satisfiedAt??candidate.satisfiedAt};}candidate=preserveDepartureWorkPriority(candidate,existing||undefined,existing?controls?.[existing.id]:undefined);const merged=mergeRequirement(existing||undefined,candidate);const changed=!existing||(timedDeparture(candidate)&&existing.priority!==merged.priority)||existing.status!==merged.status||existing.assignedPersonId!==merged.assignedPersonId||existing.deadline!==merged.deadline||existing.observation!==merged.observation||requirementJson(existing.evidenceIds)!==requirementJson(merged.evidenceIds)||requirementJson(existing.policy)!==requirementJson(merged.policy)||requirementJson(existing.verification)!==requirementJson(merged.verification);if(known&&changed)return syncRequirement(originalCandidate,undefined,retirementContext,controls);const saved=changed?await upsertRequirement(merged):existing!;if(changed){const assignmentChanged=existing?.assignedPersonId!==saved.assignedPersonId&&Boolean(saved.assignedPersonId);await appendOperationalEvent({propertyId:saved.propertyId,eventType:existing?assignmentChanged?"REQUIREMENT_ASSIGNED":existing.status!==saved.status?"REQUIREMENT_STATUS_CHANGED":"REQUIREMENT_UPDATED":"REQUIREMENT_CREATED",source:saved.source,sourceRef:saved.sourceRef,entityType:saved.subjectType,entityId:saved.subjectId,requirementId:saved.id,personId:saved.assignedPersonId,actor:"SYSTEM · Requirement engine",correlationId:saved.key,payload:{status:saved.status,previousStatus:existing?.status||null,requiredOutcome:saved.requiredOutcome,standardId:saved.policy.standardId||null,standardVersion:saved.policy.standardVersion||null,deadline:saved.deadline||null,deadlineIssue:saved.policy.deadlineIssue||null,assignedPersonId:saved.assignedPersonId||null,verification:saved.verification||null}});}return saved;}
 
 export async function syncCloudbedsHousekeepingCandidates(input:{items:CloudbedsWorkItem[];workState:Record<string,CloudbedsWorkState>;tools:Partial<ToolsState>;operatingDate:string;createMissingOnly?:boolean;knownRequirements?:Requirement[]}){
  const synced:Requirement[]=[];
+ const controls=!input.createMissingOnly&&input.items.some(item=>item.departureCheckout)?await listRequirementLifecycleControls({requireDocument:true}):undefined;
  const known=input.createMissingOnly?(input.knownRequirements??await listRequirementsBySourceRefs({propertyId:PROPERTY_ID,source:"CLOUDBEDS",sourceRefs:input.items.map(cloudbedsRequirementSourceRef),fresh:true})):[];
  for(const item of input.items){
   const state=effectiveCloudbedsWorkState(item,input.workState[item.id]||{status:"OPEN",evidence:[]});
   for(const raw of cloudbedsCandidates(item,state,input.tools,false)){
-   if(!input.createMissingOnly){synced.push(await syncRequirement(assignFromPublishedRoster(raw,input.tools,input.operatingDate)));continue;}
+   if(!input.createMissingOnly){synced.push(await syncRequirement(assignFromPublishedRoster(raw,input.tools,input.operatingDate),undefined,undefined,controls));continue;}
    // Never turn legacy ungoverned work into a migration, or replace a policy.
    if(raw.policy.source!=="PUBLISHED_STANDARD"||raw.policy.standardId!=="std-cloudbeds-turnover"||raw.policy.standardVersion!==1||housekeepingGovernanceMigrationPending(raw,known))continue;
    const result=await createRequirementIfAbsent(assignFromPublishedRoster(raw,input.tools,input.operatingDate));
@@ -221,6 +224,7 @@ let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMov
   // Request-local read batch only: unchanged rows require no point read. Changed or missing rows
   // retain the original fresh-read/write path; never write from a stale batch snapshot.
   const knownRows=await listAllRequirements({propertyId:PROPERTY_ID}),known=new Map(knownRows.map(row=>[row.key,row]));
+ const lifecycleControls=await listRequirementLifecycleControls({requireDocument:candidates.some(timedDeparture)});
  // A valid reset cutoff cannot be ahead of the House day. Only a missing,
  // older daily candidate needs this saved read; normal current work gains no read.
  const needsCutoff=candidates.some(row=>obsoleteCommissioningCandidate(row,runtime?.operatingDate||null)&&!known.has(row.key));
@@ -229,7 +233,7 @@ let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMov
  // Keep every historical row/task/evidence; no display-only count filtering.
  const routineRows=knownRows.filter(row=>activeRequirement(row)&&row.policy.standardId==="std-frontdesk-late-checkout");
  if(routineRows.length){
-  const [freshHouse,controls]=await Promise.all([getSharedDocument("house"),listRequirementLifecycleControls()]);
+  const freshHouse=await getSharedDocument("house"),controls=lifecycleControls;
   const fresh=freshHouse?.state as RuntimeState|undefined;
   for(const row of routineRows){
    const caseRecord=fresh?.guestCases.find(item=>item.id===row.sourceRef);if(!caseRecord)continue;
@@ -237,13 +241,13 @@ let moveContext:{date:string;moves:Awaited<ReturnType<typeof getCloudbedsRoomMov
    if(retired){const saved=await syncRequirement(retired,row,{propertyId:PROPERTY_ID,caseRecord,tasks:fresh?.tasks||[],control:controls[row.id]});known.set(saved.key,saved);}
   }
  }
-  const synced:Requirement[]=[];for(const raw of candidates){if(obsoleteCommissioningCandidate(raw,cutoff)&&!known.has(raw.key))continue;if(housekeepingGovernanceMigrationPending(raw,knownRows))continue;const assigned=assignFromPublishedRoster(raw,tools,runtime?.operatingDate);const saved=await syncRequirement(assigned,known.get(assigned.key));synced.push(saved);known.set(saved.key,saved);}
+  const synced:Requirement[]=[];for(const raw of candidates){if(obsoleteCommissioningCandidate(raw,cutoff)&&!known.has(raw.key))continue;if(housekeepingGovernanceMigrationPending(raw,knownRows))continue;const assigned=assignFromPublishedRoster(raw,tools,runtime?.operatingDate);const saved=await syncRequirement(assigned,known.get(assigned.key),undefined,lifecycleControls);synced.push(saved);known.set(saved.key,saved);}
   if(moveContext)await supersedeRoomMoveRequirements(moveContext.date,moveContext.moves,moveContext.items);
   if(cloudbedsQueue)await autoReconcileCloudbedsRequirementLifecycle(cloudbedsQueue,runtime?.operatingDate||null);
   // Existing canonical chronology is preserved; only an unresolved marker is attached.
   const retained=await listAllRequirements({propertyId:PROPERTY_ID});
   for(const row of retained){const issue=creationIssues.find(x=>x.sourceRef===row.sourceRef);if(issue&&requirementJson(row.policy.creationIssue)!==requirementJson(issue)){await upsertRequirement({...row,policy:{...row.policy,creationIssue:issue}});}}
-  const active=(await getCurrentRequirementPopulation({runtime:runtime||undefined,tools,queue:cloudbedsQueue})).current.filter(row=>!row.policy.creationIssue);const tasks=await materializeRequirementWork(active,tools);const progressed:Requirement[]=[];for(const requirement of active)progressed.push(await applyWorkProgress(requirement,tasks));const issues=[...creationIssues,...retained.flatMap(row=>row.policy.creationIssue&&!creationIssues.some(x=>x.sourceRef===row.sourceRef)?[row.policy.creationIssue]:[]),...synced.flatMap(row=>row.policy.deadlineIssue?[row.policy.deadlineIssue]:[])];return {requirements:progressed,...requirementReadiness(issues),legacyVerificationDebt};
+  const active=(await getCurrentRequirementPopulation({runtime:runtime||undefined,tools,queue:cloudbedsQueue,controls:lifecycleControls})).current.filter(row=>!row.policy.creationIssue);const tasks=await materializeRequirementWork(active,tools);const progressed:Requirement[]=[];for(const requirement of active)progressed.push(await applyWorkProgress(requirement,tasks));const issues=[...creationIssues,...retained.flatMap(row=>row.policy.creationIssue&&!creationIssues.some(x=>x.sourceRef===row.sourceRef)?[row.policy.creationIssue]:[]),...synced.flatMap(row=>row.policy.deadlineIssue?[row.policy.deadlineIssue]:[])];return {requirements:progressed,...requirementReadiness(issues),legacyVerificationDebt};
 }
 
 function mexicoMinute(){const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());return Number(parts.find(p=>p.type==="hour")?.value||0)*60+Number(parts.find(p=>p.type==="minute")?.value||0);}
