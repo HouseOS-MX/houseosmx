@@ -1,0 +1,14 @@
+import {afterAll,beforeAll,expect,it,vi} from 'vitest';import {mkdtempSync,rmSync,rmdirSync,existsSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {randomUUID} from 'node:crypto';
+const m=vi.hoisted(()=>({user:{id:'fixture-worker',displayName:'Fixture Worker',role:'Bar'}}));
+vi.mock('@/server/data-access',()=>({authorizeDataAccess:async()=>({user:m.user,profile:{id:'fixture',label:'Fixture',mode:'USER',properties:['8335835769864192'],permissions:['BAR_VIEW','BAR_CHECKLIST_EXECUTE']}})}));
+vi.mock('@/server/house-store',async()=>{const db=await import('@/server/house-db');return{getSharedDocumentRaw:async(scope:string)=>db.getSharedDocument(scope),saveSharedDocument:async(...args:Parameters<typeof db.saveSharedDocument>)=>db.saveSharedDocument(...args)};});
+vi.mock('@/server/audit-ledger',()=>({appendAuditLedger:async()=>{}}));
+import {GET,POST} from '@/app/api/bar/checklists/route';import * as sqlite from '@/server/house-db';import {operatingDateFor} from '@/domain/operating-day';
+let directory:string,previous:string|undefined;const dbGlobal=globalThis as typeof globalThis&{__houseOsDb?:{close:()=>void}};
+beforeAll(()=>{directory=mkdtempSync(join(tmpdir(),'houseos-bar-checklist-'));previous=process.env.HOUSEOS_DB_PATH;process.env.HOUSEOS_DB_PATH=join(directory,'fixture.sqlite');});
+afterAll(()=>{dbGlobal.__houseOsDb?.close();delete dbGlobal.__houseOsDb;if(previous===undefined)delete process.env.HOUSEOS_DB_PATH;else process.env.HOUSEOS_DB_PATH=previous;for(const suffix of['','-wal','-shm']){const file=join(directory,'fixture.sqlite'+suffix);if(existsSync(file))rmSync(file);}rmdirSync(directory);});
+it('durably reopens a dated completion after closing the actual local store, while preserving unrelated records and original actor/time',async()=>{
+ sqlite.saveSharedDocument('fixture-unrelated',{history:['untouched'],value:42},0,'Original');const unrelated=sqlite.getSharedDocument('fixture-unrelated'),date=operatingDateFor(),command={version:1,date,phase:'CLOSING',itemId:'security',operationId:randomUUID(),expectedRevision:0};
+ const response=await POST(new Request('https://fixture.invalid/api/bar/checklists',{method:'POST',body:JSON.stringify(command)}));expect(response.status).toBe(200);const first=(await response.json()).data;dbGlobal.__houseOsDb?.close();delete dbGlobal.__houseOsDb;m.user={id:'fixture-reader',displayName:'Fixture Reader',role:'Bar Manager'};
+ const fresh=(await (await GET(new Request('https://fixture.invalid/api/bar/checklists?date='+date))).json()).data;expect(fresh).toEqual(first);expect(fresh.completions[0].completedBy).toBe('Fixture Worker');expect(sqlite.getSharedDocument('fixture-unrelated')).toEqual(unrelated);const state=sqlite.getSharedDocument(`bar-checklists:8335835769864192:${date}`)!;expect(state.revision).toBe(1);expect(state.state).toMatchObject({history:[{actorUserId:'fixture-worker',operationId:command.operationId}]});
+});
