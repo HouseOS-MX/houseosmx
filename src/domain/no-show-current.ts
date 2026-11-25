@@ -14,7 +14,7 @@ const noShow=new Set(['no_show','no-show','noshow']);
 export function noShowCurrentAssessment(row:GuestCase,context:NoShowCurrentContext):NoShowCurrentAssessment{
  const n=row.noShow,day=context.operatingDate,at=Date.parse(context.at||new Date().toISOString());
  const unknown=(reason:string,sourceConflict=false):NoShowCurrentAssessment=>({state:'UNCERTAIN',reason,...(sourceConflict?{sourceConflict:true}:{})});
- if(!n||!n.reservationID||row.reservationID&&row.reservationID!==n.reservationID||!date(n.checkIn)||!Number.isFinite(at))return unknown('Arrival identity or dated source evidence is incomplete.');
+ if(!n||!n.reservationID||typeof n.sourceStatus!=='string'||!n.sourceStatus.trim()||row.reservationID&&row.reservationID!==n.reservationID||!date(n.checkIn)||!Number.isFinite(at))return unknown('Arrival identity or dated source evidence is incomplete.');
  const observed=Date.parse(n.lastObservedAt||n.observedAt);
  if(!Number.isFinite(observed)||observed>at||!date(day))return unknown('Original arrival confirmation or House operating date is unavailable.');
  const recorded=status(n.sourceStatus),source=context.source;
@@ -40,7 +40,7 @@ export function noShowSourceFromToday(snapshot:{ok?:boolean;property?:{id:string
  const valid=!failed&&snapshot.ok===true&&propertyId==='8335835769864192'&&Number.isFinite(confirmed)&&confirmed<=now&&now-confirmed<=5*60_000&&Number.isFinite(asOf)&&asOf<=confirmed&&now-asOf<=5*60_000
   &&(!snapshot.sync?.freshness||snapshot.sync.freshness==='LIVE')&&(!snapshot.sync?.source||snapshot.sync.source==='CLOUDBEDS_PMS')&&(!snapshot.sync?.scope||snapshot.sync.scope===`canonical:${propertyId}:pms-today`)
   &&(!snapshot.sync?.serviceDate||snapshot.sync.serviceDate===snapshot.date)&&snapshot.date===calendar&&operatingDate===operatingDateFor(new Date(now))
-  &&[snapshot.arrivals,snapshot.inHouse,snapshot.departures].every(Array.isArray);
+  &&[snapshot.arrivals,snapshot.inHouse,snapshot.departures].every(rows=>Array.isArray(rows)&&rows.every(s=>s&&typeof s.reservationID==='string'&&Boolean(s.reservationID)&&typeof s.status==='string'&&Boolean(s.status.trim())&&(s.checkIn===null||typeof s.checkIn==='string')&&(s.checkOut===null||typeof s.checkOut==='string')));
  return{propertyId,serviceDate:snapshot.date,asOf:snapshot.asOf,fresh:valid,stays:valid?[...snapshot.arrivals,...snapshot.inHouse,...snapshot.departures]:[]};
 }
 

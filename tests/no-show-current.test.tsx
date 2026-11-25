@@ -49,6 +49,7 @@ describe('current arrival evidence versus retained outcome debt',()=>{
  it('does not promote missing identity, invalid or future observation clocks',()=>{
   for(const patch of [{reservationID:'OTHER'},{noShow:undefined}])expect(assess(arrivalCase(patch),ctx()).state).toBe('UNCERTAIN');
   for(const clock of ['invalid','2026-11-25T14:00:00Z']){const g=arrivalCase();g.noShow!.lastObservedAt=clock;expect(assess(g,ctx()).state).toBe('UNCERTAIN');}
+  const malformed=arrivalCase();delete (malformed.noShow as any).sourceStatus;expect(assess(malformed,ctx()).state).toBe('UNCERTAIN');const s=today();s.departures=[null as any];expect(noShowSourceFromToday(s,day,at)?.fresh).toBe(false);
  });
 });
 describe('original source clocks and House-day boundary',()=>{
