@@ -1,20 +1,24 @@
 import {beforeEach,afterEach,expect,it,vi} from 'vitest';
 import type {Requirement} from '@/domain/requirement';
 import {staffSourceFixture,staffDate,staffInstant,staffProperty} from './helpers/staff-overview-fixture';
-const m=vi.hoisted(()=>({house:null as any,tools:null as any,docs:new Map<string,any>(),saved:null as any,rows:[] as Requirement[],decisions:[] as any[],sourceValid:true,sourceEstablished:true,mutateProof:null as null|((s:any)=>void),fields:vi.fn(),population:vi.fn(),versions:vi.fn()}));
+const m=vi.hoisted(()=>({house:null as any,tools:null as any,docs:new Map<string,any>(),saved:null as any,rows:[] as Requirement[],extra:[] as Requirement[],realPopulation:false,decisions:[] as any[],sourceValid:true,sourceEstablished:true,mutateProof:null as null|((s:any)=>void),fields:vi.fn(),population:vi.fn(),versions:vi.fn()}));
 vi.mock('@/server/house-store',()=>({readSharedDocumentFields:async(scope:string,fields:string[])=>{m.fields(scope,fields);return{scope,revision:1,state:scope==='house'?m.house:m.tools};},getSharedDocumentsRaw:async()=>m.docs,getSharedDocument:()=>{throw Error('Default House/readers must not run');}}));
 vi.mock('@/server/canonical-data',()=>({readCanonicalData:async()=>m.saved}));
 vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsToday:()=>{throw Error('Provider/default canonical path forbidden');}}));
 vi.mock('@/server/room-move-store',()=>({getCloudbedsRoomMoveLedger:()=>{throw Error('Default ledger reader forbidden');},reconcileCloudbedsRoomMoves:()=>{throw Error('No reconciliation allowed');}}));
-vi.mock('@/server/current-requirement-demand',()=>({getCurrentRequirementPopulation:async(input:any)=>{m.population(input);return{decisions:m.decisions,sourceEstablished:m.sourceEstablished};}}));
+vi.mock('@/server/current-requirement-demand',()=>({getCurrentRequirementPopulation:async(input:any)=>{m.population(input);if(m.realPopulation){const actual=await vi.importActual<typeof import('@/server/current-requirement-demand')>('@/server/current-requirement-demand');return actual.getCurrentRequirementPopulation(input);}return{decisions:m.decisions,sourceEstablished:m.sourceEstablished,retainedRequirements:m.rows};}}));
+vi.mock('@/server/commissioning-baseline',()=>({commissioningBaselineRetiredIds:async()=>new Set<string>()}));
 vi.mock('@/server/requirement-engine',()=>({evaluateRequirementEscalation:()=>({level:'NONE'})}));
-vi.mock('@/server/binding-store',()=>({listAllRequirements:async()=>m.rows,readOwnerAttentionVersions:async(actor:string,property:string,ids:string[])=>{m.versions(actor,property,ids);const s={rows:ids.map(id=>({id,updatedAt:staffInstant.replace('.000Z','.000000Z'),rowHash:'a'.repeat(32),contextHash:'b'.repeat(32),qualification:id.endsWith('1')?'CURRENT_OR_UNPROVEN_WINDOW':'PROVEN_ENDED',archived:false})),sourceValid:m.sourceValid,operatingDate:staffDate,sourceAsOf:m.saved?.data.asOf??null};m.mutateProof?.(s);return s;}}));
+vi.mock('@/server/binding-store',()=>({listAllRequirements:async(input:any)=>input?.sourceRefs?m.extra:m.rows,readOwnerAttentionVersions:async(actor:string,property:string,ids:string[])=>{m.versions(actor,property,ids);const s={rows:ids.map(id=>({id,updatedAt:staffInstant.replace('.000Z','.000000Z'),rowHash:'a'.repeat(32),contextHash:'b'.repeat(32),qualification:id.endsWith('1')?'CURRENT_OR_UNPROVEN_WINDOW':'PROVEN_ENDED',archived:false})),sourceValid:m.sourceValid,operatingDate:staffDate,sourceAsOf:m.saved?.data.asOf??null};m.mutateProof?.(s);return s;}}));
 import {loadOwnerAttentionReview} from '@/server/owner-attention-review';
 import {createOwnerReadDiagnostic,withOwnerReadDiagnostic} from '@/server/owner-attention-read-diagnostic';
+import {buildCloudbedsOperationsQueue} from '@/server/cloudbeds-operations';
+import {cloudbedsRequirementSourceRef} from '@/domain/cloudbeds-work';
 const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const row=(n:number,source='CLOUDBEDS')=>({id:id(n),key:'synthetic-'+n,propertyId:staffProperty,source,sourceRef:`stayover:r${n}:unit-1:2026-10-01`,subjectType:'ROOM',subjectId:'unit-1',observation:'Synthetic observation',requiredOutcome:'Synthetic canonical work '+n,ownerFunction:'Cleaning',priority:'HIGH',status:'OPEN',evidenceIds:[],relatedRequirementIds:[],policy:{source:'PUBLISHED_STANDARD',standardId:'std-stayover-clean',evidencePolicy:[],verificationPolicy:'SOURCE',independentVerification:false,deadlinePolicy:'NONE',escalationPolicy:[]},createdAt:staffInstant,updatedAt:staffInstant}) as Requirement;
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date(staffInstant));vi.clearAllMocks();vi.stubGlobal('fetch',vi.fn(()=>{throw Error('Network forbidden');}));const f=staffSourceFixture();m.house={...f.house,operatingDate:staffDate,rooms:{SAFE:'READY'},roomControls:{},tasks:[],guestCases:[]};m.tools={standards:[],maintenanceTickets:[]};m.docs=new Map([['requirement-lifecycle-v1',{state:{controls:{}}}],['cloudbeds-room-move-ledger-v1',{state:{assignments:{},moves:[]}}],['frontdesk-late-checkout-'+staffDate,{state:{}}],['housekeeping-'+staffDate,{state:{}}]]);m.saved={data:f.today,sync:{syncedAt:staffInstant,serviceDate:staffDate,domain:'pms-today',source:'CLOUDBEDS_PMS',scope:'canonical:'+staffProperty+':pms-today',freshness:'LIVE',ageMs:0}};m.rows=[row(1),row(2)];m.decisions=[{requirement:m.rows[0],category:'CAPACITY_CONTROL',disposition:'CURRENT',reason:'Current capacity remains unresolved.',reasonCode:'CURRENT_SERVICE_DATE'},{requirement:m.rows[1],category:'STAYOVER',disposition:'HISTORICAL',reason:'Confirmed prior daily window.',reasonCode:'SERVICE_WINDOW_COMPLETE'}];m.sourceValid=true;m.sourceEstablished=true;m.mutateProof=null;});
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
+beforeEach(()=>{m.realPopulation=false;m.extra=[];});
 it('lists current protected attention separately from ended versions using only explicitly supplied saved inputs',async()=>{const v=await loadOwnerAttentionReview('synthetic-owner');expect(v.items.map(x=>[x.reviewState,x.eligible])).toEqual([['CURRENT_PROTECTED',false],['ENDED_ELIGIBLE',true]]);expect(m.population).toHaveBeenCalledTimes(1);const p=m.population.mock.calls[0][0];for(const key of ['requirements','runtime','tools','controls','queue','today','workDocument'])expect(key in p).toBe(true);expect(m.fields.mock.calls[0][1]).toContain('roomControls');expect(fetch).not.toHaveBeenCalled();});
 it('does not grant eligibility from a forged proof flag for current work',async()=>{m.mutateProof=s=>{s.rows[0].qualification='PROVEN_ENDED';};expect((await loadOwnerAttentionReview('synthetic-owner')).items[0]).toMatchObject({reviewState:'CURRENT_PROTECTED',eligible:false});});
 it('preserves the separate30s last-confirmed qualification while ended proof uses its actual5min saved source',async()=>{vi.setSystemTime(new Date(Date.parse(staffInstant)+230972));m.saved.sync.ageMs=230972;m.sourceEstablished=false;const v=await loadOwnerAttentionReview('synthetic-owner');expect(v.sourceState).toBe('LAST_CONFIRMED');expect(v.sourceAsOf).toBe(staffInstant);expect(m.population.mock.calls[0][0].queue.sourceFreshness).toBe('STALE');expect(v.populationComplete).toBe(false);expect(v.items[1].eligible).toBe(true);expect(fetch).not.toHaveBeenCalled();});
@@ -113,4 +117,25 @@ it.each([
  const caught=await withOwnerReadDiagnostic(d,async()=>{try{await loadOwnerAttentionReview('synthetic-owner');}catch(e){return e;}});
  expect(caught).toBeInstanceOf(Error);expect(d).toEqual({phase,attempt:1});expect(m.population).toHaveBeenCalledOnce();expect(m.versions).toHaveBeenCalledOnce();expect(fetch).not.toHaveBeenCalled();
  if(kind==='null-row')expect(caught).toBeInstanceOf(TypeError);else expect((caught as Error).message).toBe(['envelope','date','clock-type','missing-row','duplicate'].includes(kind)?'Canonical version/source proof is unavailable or changed during review.':['original-clock','new-clock'].includes(kind)?'Canonical source proof is unavailable during review.':'Canonical versions are unavailable during review. Reload the saved list.');
+});
+
+function canonicalCurrentTurnover(){
+ const queue=buildCloudbedsOperationsQueue(m.saved.data,{sourceConfirmation:{at:staffInstant,current:true},at:new Date(staffInstant)}),item=queue.turnover.find(x=>x.roomID==='cb-24-1')!;
+ expect(item?.workReleased).not.toBe(false);expect(item?.houseRoomId).toBeTruthy();
+ const terminal:Requirement={...row(3),sourceRef:cloudbedsRequirementSourceRef(item),subjectId:item.houseRoomId!,roomId:item.houseRoomId!,status:'VERIFIED',priority:'HIGH',policy:{...row(3).policy,standardId:'std-cloudbeds-turnover',standardVersion:1}};
+ m.realPopulation=true;m.extra=[terminal];return terminal;
+}
+it('reviews real current physical demand against its retained canonical row outside the initial active-only read',async()=>{
+ const terminal=canonicalCurrentTurnover(),before=JSON.stringify({terminal,rows:m.rows,house:m.house,docs:[...m.docs]});
+ const result=await loadOwnerAttentionReview('synthetic-owner'),item=result.items.find(r=>r.id===terminal.id)!;
+ expect(item).toMatchObject({id:terminal.id,status:'OPEN',reviewState:'CURRENT_PROTECTED',eligible:false,updatedAt:staffInstant.replace('.000Z','.000000Z'),rowHash:'a'.repeat(32)});
+ expect(terminal.status).toBe('VERIFIED');expect(JSON.stringify({terminal,rows:m.rows,house:m.house,docs:[...m.docs]})).toBe(before);expect(m.population).toHaveBeenCalledOnce();expect(fetch).not.toHaveBeenCalled();
+});
+it('still rejects a changed retained canonical row rather than adopting the later proof version',async()=>{
+ const terminal=canonicalCurrentTurnover();m.mutateProof=s=>{const p=s.rows.find((r:any)=>r.id===terminal.id);if(p)p.updatedAt='2026-10-27T19:00:01.000000Z';};
+ await expect(loadOwnerAttentionReview('synthetic-owner')).rejects.toThrow(/changed/);expect(m.population).toHaveBeenCalledTimes(2);expect(terminal.status).toBe('VERIFIED');expect(fetch).not.toHaveBeenCalled();
+});
+it('does not invent a canonical original from a projected decision or a valid-looking SQL proof',async()=>{
+ m.decisions.push({requirement:row(3),category:'TURNOVER',disposition:'CURRENT',reason:'Synthetic current work',reasonCode:'SOURCE_CURRENT_TURNOVER'});const d=createOwnerReadDiagnostic();
+ await expect(withOwnerReadDiagnostic(d,()=>loadOwnerAttentionReview('synthetic-owner'))).rejects.toThrow('Canonical versions are unavailable');expect(d).toEqual({phase:'PROOF_ORIGINAL',attempt:1});expect(m.population).toHaveBeenCalledOnce();expect(fetch).not.toHaveBeenCalled();
 });

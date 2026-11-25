@@ -59,7 +59,7 @@ async function readSavedOwnerAttentionReview(actorId:string,attempt:1|2):Promise
  const current=population.decisions.filter(d=>['CURRENT','UNCERTAIN'].includes(d.disposition)&&allowedSources.has(d.requirement.source)&&summarizeOverviewRequirements([{priority:d.requirement.priority,status:d.requirement.status,policySource:d.requirement.policy.source,
   escalated:evaluateRequirementEscalation(d.requirement).level!=='NONE',overdue:false}]).atRisk>0);
  const ended=population.decisions.filter(d=>d.disposition==='HISTORICAL'&&d.category==='STAYOVER'&&d.reasonCode!=='COMMISSIONING_BASELINE').slice(0,100);
- const chosen=[...current,...ended].slice(0,1000),raw=new Map(requirements.map(r=>[r.id,r])),proofs=new Map<string,OwnerAttentionProofRow>(),provenSource=new Set<string>();
+ const chosen=[...current,...ended].slice(0,1000),raw=new Map(population.retainedRequirements.map(r=>[r.id,r])),proofs=new Map<string,OwnerAttentionProofRow>(),provenSource=new Set<string>();
  for(let n=0;n<chosen.length;n+=80){ownerReadPhase('VERSIONS_RPC');const ids=chosen.slice(n,n+80).map(d=>d.requirement.id),snapshot=await readOwnerAttentionVersions(actorId,OWNER_ATTENTION_PROPERTY,ids);
   ownerReadPhase('PROOF_ENVELOPE');
   if(!snapshot||typeof snapshot.sourceValid!=='boolean')throw Error('Canonical version/source proof is unavailable or changed during review.');
