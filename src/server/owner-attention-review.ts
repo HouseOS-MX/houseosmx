@@ -31,11 +31,11 @@ export async function loadOwnerAttentionReview(actorId:string):Promise<OwnerAtte
  ]);
  const house=houseDoc?.state,tools=toolsDoc?.state,life=docs.get('requirement-lifecycle-v1')?.state;
  if(!object(house)||house.operatingDate!==date||!object(house.rooms)||!Array.isArray(house.tasks)||!Array.isArray(house.guestCases)||!object(tools)||!Array.isArray(tools.standards)||!Array.isArray(tools.maintenanceTickets)||!object(life)||!object(life.controls))throw Error('Canonical review coverage is unavailable.');
- const age=saved?at.getTime()-Date.parse(saved.sync.syncedAt):Infinity;
+ const age=saved?at.getTime()-Date.parse(saved.sync.syncedAt):Infinity,originalAge=saved?at.getTime()-Date.parse(saved.data.asOf):Infinity;
  const retained=saved&&saved.sync.domain==='pms-today'&&saved.sync.source==='CLOUDBEDS_PMS'&&saved.sync.scope==='canonical:'+OWNER_ATTENTION_PROPERTY+':pms-today'
   &&saved.sync.serviceDate===date&&saved.data.ok===true&&saved.data.property.id===OWNER_ATTENTION_PROPERTY&&saved.data.date===date&&Array.isArray(saved.data.housekeeping)
-  &&Number.isFinite(Date.parse(saved.data.asOf))&&Date.parse(saved.data.asOf)<=Date.parse(saved.sync.syncedAt)&&age>=0&&age<=LIVE_RETAIN_MS?saved:null;
- const sourceCurrent=Boolean(retained&&age<=30_000),planningCurrent=Boolean(retained&&age<=LIVE_REFRESH_MS);
+  &&Number.isFinite(Date.parse(saved.data.asOf))&&Date.parse(saved.data.asOf)<=Date.parse(saved.sync.syncedAt)&&age>=0&&age<=LIVE_RETAIN_MS&&originalAge>=0&&originalAge<=LIVE_RETAIN_MS?saved:null;
+ const sourceCurrent=Boolean(retained&&age<=30_000&&originalAge<=30_000),planningCurrent=Boolean(retained&&age<=LIVE_REFRESH_MS&&originalAge<=LIVE_REFRESH_MS);
  const queue=retained&&docs.has('cloudbeds-room-move-ledger-v1')?buildCloudbedsOperationsQueue(retained.data,{lateCheckoutState:docs.get(lateCheckoutScope(date))?.state,
   roomMoves:roomMovesForOperatingDate(normalizeRoomMoveLedger(docs.get('cloudbeds-room-move-ledger-v1')?.state),date),sourceConfirmation:{at:retained.sync.syncedAt,current:planningCurrent},at}):null;
  if(queue)queue.sourceFreshness=sourceCurrent?'LIVE':'STALE';

@@ -21,3 +21,23 @@ it('does not accept source-invalid eligibility even if row qualification incorre
 it.each(['version','source','missing-row','missing-controls'])('fails visibly for changed %s rather than adopting new versions or returning a healthy zero',async kind=>{if(kind==='missing-controls')m.docs.delete('requirement-lifecycle-v1');else m.mutateProof=s=>{if(kind==='version')s.rows[0].updatedAt='2026-10-27T19:00:00.000001Z';if(kind==='source')s.sourceAsOf='2026-10-27T19:00:01.000Z';if(kind==='missing-row')s.rows.pop();};await expect(loadOwnerAttentionReview('synthetic-owner')).rejects.toThrow(/unavailable|changed/);expect(fetch).not.toHaveBeenCalled();});
 it('retains expired original clocks and never invents current physical/source coverage',async()=>{vi.setSystemTime(new Date(Date.parse(staffInstant)+901000));m.sourceValid=false;m.sourceEstablished=false;const v=await loadOwnerAttentionReview('synthetic-owner');expect(v.sourceState).toBe('UNAVAILABLE');expect(v.sourceAsOf).toBe(staffInstant);expect(v.items.every(x=>!x.eligible)).toBe(true);expect(m.population.mock.calls[0][0].queue).toBe(null);});
 it('does not promote a wrong-source canonical envelope to current coverage or eligibility',async()=>{m.saved.sync.source='UNTRUSTED_SOURCE';const v=await loadOwnerAttentionReview('synthetic-owner');expect(v.sourceState).toBe('UNAVAILABLE');expect(v.populationComplete).toBe(false);expect(v.items.every(x=>!x.eligible)).toBe(true);expect(m.population.mock.calls[0][0].queue).toBe(null);});
+it.each([
+ [30000,'CURRENT',true,true],
+ [30001,'LAST_CONFIRMED',true,false],
+ [300000,'LAST_CONFIRMED',true,false],
+ [300001,'LAST_CONFIRMED',false,false],
+ [360001,'LAST_CONFIRMED',false,false],
+ [900000,'LAST_CONFIRMED',false,false],
+ [900001,'UNAVAILABLE',false,false],
+] as const)('does not renew an original source aged %sms from a freshly confirmed wrapper',async(originalAge,state,eligible,complete)=>{
+ const original=new Date(Date.parse(staffInstant)-originalAge).toISOString();m.saved.data.asOf=original;
+ // Deliberately leave both classification/proof stubs positive: this loader
+ // must independently preserve its original clock and source-age bounds.
+ const v=await loadOwnerAttentionReview('synthetic-owner');
+ expect(v.sourceAsOf).toBe(original);expect(v.sourceState).toBe(state);expect(v.populationComplete).toBe(complete);expect(v.items[1].eligible).toBe(eligible);
+ const input=m.population.mock.calls[0][0];expect(input.queue?.sourceFreshness??null).toBe(state==='UNAVAILABLE'?null:state==='CURRENT'?'LIVE':'STALE');expect(fetch).not.toHaveBeenCalled();
+});
+it('does not retain a future or invalid original clock under a fresh confirmation',async()=>{
+ for(const asOf of [new Date(Date.parse(staffInstant)+1).toISOString(),'invalid']){m.saved.data.asOf=asOf;const v=await loadOwnerAttentionReview('synthetic-owner');expect(v.sourceAsOf).toBe(asOf);expect(v.sourceState).toBe('UNAVAILABLE');expect(v.populationComplete).toBe(false);expect(v.items.every(x=>!x.eligible)).toBe(true);}
+ expect(fetch).not.toHaveBeenCalled();
+});
