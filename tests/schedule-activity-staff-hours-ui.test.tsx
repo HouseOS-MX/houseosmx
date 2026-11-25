@@ -15,7 +15,7 @@ const change=async(field:string,value:string)=>act(async()=>label(field).props.o
 const submit=async()=>act(async()=>view.root.findByType('form').props.onSubmit({preventDefault(){}}));
 beforeEach(async()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-25T19:00:00Z'));vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('React',React);assign.mockReset().mockResolvedValue(true);
- state={scheduleStatus:'PUBLISHED',schedulePublications:{},scheduleAssignments:[],calendarEvents:[{id:'karaoke',title,type:'ACTIVITY',date,start:'18:00',end:'23:00',location:'Rooftop Bar',owner:'Calendar owner',status:'PUBLISHED',guestFacing:true}],people:[{id:'sophie-fixture',name:'Sophie fixture',active:true,primaryFunction:'Activities',functions:['Activities'],phone:''},{id:'desk',name:'Desk only',active:true,primaryFunction:'Front Desk',functions:['Front Desk'],phone:''}]} as ToolsState;
+ state={eventPlans:[],marketingItems:[],checklists:[],standards:[],trainingPrograms:[],trainingProgress:[],messageTemplates:[],maintenanceTickets:[],exportHistory:[],scheduleStatus:'PUBLISHED',schedulePublications:{},scheduleAssignments:[],calendarEvents:[{id:'karaoke',title,type:'ACTIVITY',date,start:'18:00',end:'23:00',location:'Rooftop Bar',owner:'Calendar owner',status:'PUBLISHED',guestFacing:true}],people:[{id:'sophie-fixture',name:'Sophie fixture',active:true,primaryFunction:'Activities',functions:['Activities'],phone:''},{id:'desk',name:'Desk only',active:true,primaryFunction:'Front Desk',functions:['Front Desk'],phone:''}]};
  await act(async()=>{view=create(createElement(ScheduleActivitiesCell,props()));});
 });
 afterEach(async()=>{await act(async()=>view.unmount());vi.useRealTimers();vi.unstubAllGlobals();});

@@ -25,7 +25,7 @@ let initial:ToolsState,manager:StoredUser,second:StoredUser,viewer:StoredUser;
 const read=async()=>{const doc=await store.getSharedDocument('tools');return {...doc!,state:doc!.state as ToolsState};};
 const signIn=async(user:StoredUser)=>{session.token=(await store.createSession(user.id)).token;};
 const replace=async(state:ToolsState)=>{const doc=await read();expect(seed('tools',state,doc.revision,'Synthetic fixture').ok).toBe(true);};
-const proposed=(patch:Partial<ScheduleAssignment>={})=>canonicalScheduleAssignment({...activityScheduleAssignment(initial.calendarEvents[0],'sophie-fixture',initial,{start:'19:45',end:'23:00'}),id:'staff-shift',status:'PUBLISHED',...patch});
+const proposed=(patch:Partial<ScheduleAssignment>={}):ScheduleAssignment=>canonicalScheduleAssignment({...activityScheduleAssignment(initial.calendarEvents[0],'sophie-fixture',initial,{start:'19:45',end:'23:00'}),id:'staff-shift',status:'PUBLISHED' as const,...patch});
 const send=(row:ScheduleAssignment,before:unknown=null)=>PATCH(new Request('https://isolated.invalid/api/schedule',{method:'PATCH',body:JSON.stringify({mode:'EDIT',changes:[{key:'scheduleAssignments',id:row.id,before,next:row}]})}));
 beforeAll(async()=>{
  for(const key of ['SUPABASE_URL','NEXT_PUBLIC_SUPABASE_URL','SUPABASE_SECRET_KEY','SUPABASE_SERVICE_ROLE_KEY','VERCEL'])vi.stubEnv(key,'');
