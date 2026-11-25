@@ -6,6 +6,7 @@ import {Card} from './Primitives';
 import {HouseControlInstrument,HouseControlDetails} from './HouseControlInstrument';
 import {presentHouseControls,type ConditionMeaning} from './house-condition-presentation';
 import {HouseGuestExperiencePulse} from './HouseGuestExperiencePulse';
+import {OwnerAttentionReview} from './OwnerAttentionReview';
 import {OverviewHeroRevenuePlaceholders} from './OverviewFinancialPulses';
 import {canAccessProductionPath} from '@/config/access/production-route-permissions';
 import {staffOverviewAccess,type StaffOverview} from '@/domain/staff-overview';
@@ -49,6 +50,7 @@ export function HouseConditionCard({condition:conditionSection,priorities,verifi
   <AuthorizedLink href="/operations/automation" className={styles.reasonCell}><span>Requirements</span><b>{summary?`${summary.atRisk} at risk · ${summary.verificationRequired} verification required`:'Unavailable'}</b>{summary&&priorities?.state!=='CURRENT'&&<small>{label(priorities?.state||'UNAVAILABLE')}</small>}</AuthorizedLink>
   <AuthorizedLink href="/operations/integrations" className={styles.reasonCell}><span>Data health</span><b>{label(condition?.dataHealth||'INCOMPLETE')}</b>{conditionSection?.state==='LAST_CONFIRMED'&&<small>LAST CONFIRMED</small>}</AuthorizedLink>
  </div>
+ <OwnerAttentionReview/>
  <details className={layout.conditionDetails} data-house-condition-details><summary>Details</summary><div>
   <h4>{houseLabel}</h4><p>{condition?.reason||'The current authorized sources cannot establish the operating condition.'}</p><SourceState section={conditionSection}/>
   <ul>{meanings.map(meaning=>{

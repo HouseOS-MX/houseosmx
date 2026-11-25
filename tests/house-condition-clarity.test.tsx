@@ -7,7 +7,7 @@ import {presentHouseControls} from '@/components/house-condition-presentation';
 import {measureHouseControl,type HouseControlInput} from '@/domain/house-control';
 import {CanonicalBirthdayCoverage,DobCoverageRate} from '@/components/BirthdayCoverageBridge';
 import type {StaffDobCoverage} from '@/domain/staff-overview';
-vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{permissions:'ALL',properties:['8335835769864192']}})}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-overview-reader',role:'Reception',active:true},verification:'AUTHENTICATED',profile:{permissions:'ALL',properties:['8335835769864192']}})}));
 vi.mock('next/navigation',()=>({usePathname:()=>'/operations/overview'}));
 vi.mock('next/link',()=>({default:({children,prefetch,...p}:React.ComponentProps<'a'>&{prefetch?:boolean})=><a {...p}>{children}</a>}));
 const clear:HouseControlInput={pmsStatus:'LIVE',exceptions:{active:0,critical:0},maintenance:{active:0,critical:0},blockedBeds:0,event:{recorded:0,required:15,atRisk:0,blockers:0},turnover:{total:0,atRisk:0,inspectionDue:0}};

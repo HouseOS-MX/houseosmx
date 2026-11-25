@@ -27,6 +27,18 @@ export async function readBarInventoryStandard(propertyId:string){
   return {propertyId,scope,revision:document?.revision??0,state:document?normalizeBarInventoryStandard(document.state):emptyBarInventoryStandardState,updatedAt:document?.updatedAt??null,updatedBy:document?.updatedBy??null};
 }
 export type BarInventoryCommand={action?:unknown;expectedRevision?:unknown;supplyUuid?:unknown;minimum?:unknown;ideal?:unknown;unit?:unknown;pricePerUnitConfirmed?:unknown};
+function preserveUnitConfirmationRecords(supplyUuid:string){
+  return(before:unknown,_submitted:unknown,attributed:unknown)=>{
+    const original=before as BarInventoryStandardState,next=attributed as BarInventoryStandardState;
+    if(!original?.published||!next?.published||!Array.isArray(original.history)||!Array.isArray(original.published.thresholds)||!Array.isArray(next.published.thresholds))throw Error('Saved unit history is malformed. Unit was not saved.');
+    const previous=original.published.thresholds.filter(row=>row.supplyUuid===supplyUuid),confirmed=next.published.thresholds.filter(row=>row.supplyUuid===supplyUuid);
+    if(previous.length!==1||confirmed.length!==1||!confirmed[0].unitConfirmation)throw Error('The exact unit confirmation is unavailable. Unit was not saved.');
+    // Only the new published envelope and confirmation belong to this action.
+    // Retain raw canonical containers, including duplicate legacy version IDs,
+    // after normal human attribution and before the same revision-checked CAS.
+    return{...next,draft:original.draft,history:[original.published,...original.history],published:{...next.published,thresholds:original.published.thresholds.map(row=>row.supplyUuid===supplyUuid?{...row,unitConfirmation:confirmed[0].unitConfirmation}:row)}};
+  };
+}
 export async function changeBarInventoryStandard(propertyId:string,profile:AccessProfile,actor:string,command:BarInventoryCommand,user?:Pick<StoredUser,'role'|'active'>){
   const authority=barInventoryAuthority(profile,propertyId);
   if(!authority.read)return {status:403,error:"Bar inventory read access is required for this property."};
@@ -62,11 +74,11 @@ export async function changeBarInventoryStandard(propertyId:string,profile:Acces
     if(!result.ok)return {status:400,error:result.error};state=result.state;
   }
   if(JSON.stringify(state)===JSON.stringify(current.state))return {status:200,document:current};
-  const saved=await saveSharedDocument(current.scope,state,current.revision,actor);
+  const saved=await saveSharedDocument(current.scope,state,current.revision,actor,command.action==='CONFIRM_UNIT'?preserveUnitConfirmationRecords(String(command.supplyUuid)):undefined);
   if(!saved.ok)return {status:409,error:"Another user changed this property standard. Review and retry.",current:await readBarInventoryStandard(propertyId)};
   if(command.action==='CONFIRM_UNIT'){
     const confirmed=await readBarInventoryStandard(propertyId),actual=confirmed.state.published?.thresholds.find(row=>row.supplyUuid===command.supplyUuid)?.unitConfirmation,expected=state.published?.thresholds.find(row=>row.supplyUuid===command.supplyUuid)?.unitConfirmation;
-    if(!isDeepStrictEqual(actual,expected))return {status:503,error:'Unit save readback is unconfirmed. Review saved state before retrying.'};
+    if(!isDeepStrictEqual(actual,expected)||!isDeepStrictEqual(confirmed.state.published?.thresholds,state.published?.thresholds)||!isDeepStrictEqual(confirmed.state.draft,current.state.draft)||!isDeepStrictEqual(confirmed.state.history,[current.state.published,...current.state.history]))return {status:503,error:'Unit save or history preservation is unconfirmed. Review saved state before retrying.'};
     return {status:200,document:confirmed};
   }
   return {status:200,document:{...saved.document,propertyId,state:normalizeBarInventoryStandard(saved.document.state)}};

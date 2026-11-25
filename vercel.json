@@ -2,6 +2,9 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/b-owner-attention-audit-batch-20261125": false,
+      "fix/a-madrilena-confirmation-preservation-20261125": false,
+      "fix/a-madrilena-bottle-unit-20261125": false,
       "fix/a-overview-money-source-barrier-20261124": false,
       "fix/a-overview-money-inputs-20261124": false,
       "feat/b-selected-requirement-history-20261123": false,
@@ -264,7 +267,8 @@
       "fix/b-departure-checkout-boundary-20261125": false,
       "fix/c-no-show-current-retained-20261125": false,
       "ui/d-contextual-handover-20261125": false,
-      "fix/b-departure-planning-cue-20261125": false
+      "fix/b-departure-planning-cue-20261125": false,
+      "ui/b-owner-attention-review-20261125": false
     }
   },
   "crons": [

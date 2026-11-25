@@ -58,6 +58,20 @@ export async function commitAccountingDocuments(propertyId:string,writes:import(
  return remoteRequest<{ok:boolean;documents?:SharedDocument[]}>('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:writes,p_events:[audit],p_updated_by:audit.actor})});
 }
 export type WorldBarEventRow={id:string;occurred_at:string;payload_json:Record<string,unknown>};
+/** Fixed incident only. Reuses the existing atomic CAS+audit transaction, with
+ * no generic attribution pass over historical records and no write retry. */
+export async function commitMadrilenaAttributionRepair(reviewedHash:string){
+ const {MADRILENA_REPAIR:r,prepareMadrilenaAttributionRepair}=await import('./madrilena-attribution-repair-proof');
+ const actor=await currentHumanAttribution();
+ if(!actor||actor.actorRole!=='Owner'||!actor.actorPersonId)throw Error('Authenticated Owner attribution is required.');
+ const before=await getSharedDocumentRaw(r.scope);if(!before)throw Error('The incident document is unavailable.');
+ const repair=prepareMadrilenaAttributionRepair(before,reviewedHash);
+ const audit:OperationalEvent={id:r.id,occurredAt:new Date().toISOString(),propertyId:r.propertyId,eventType:r.eventType,source:'HOUSE_OS',entityType:r.entityType,entityId:r.caseId,actor:actor.actorName,correlationId:r.id,
+  payload:{caseId:r.caseId,requestId:r.id,scope:r.scope,expectedRevision:r.revision,committedRevision:r.revision+1,beforeHash:repair.beforeHash,afterHash:repair.afterHash,fieldCount:27,paths:repair.paths,actor,confirmationAt:r.confirmedAt}};
+ const writes=[{scope:r.scope,state:repair.state,expectedRevision:r.revision}];
+ if(!remoteConfig()){await initializeLocalWorldBarAudit();return sqlite.saveRoomMoveDocuments(writes,audit,actor.actorName);}
+ return remoteRequest<{ok:boolean;documents?:SharedDocument[]}>('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:writes,p_events:[audit],p_updated_by:actor.actorName})});
+}
 /** Bar-only order/index + mandatory audit, reusing the existing transaction. */
 export async function commitBarOrderDocuments(propertyId:string,writes:Array<{scope:string;state?:unknown;expectedRevision:number;assertOnly?:boolean}>,audit:OperationalEvent){
  if(!validBarTransaction(propertyId,writes,audit))throw Error('Invalid Bar order transaction scope.');
