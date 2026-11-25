@@ -1,6 +1,6 @@
 import {beforeEach,expect,it,vi} from "vitest";
 const state=vi.hoisted(()=>({authenticated:true,permissions:["OPERATIONS_VIEW","HANDOVER_VIEW"],fail:false,issue:false,current:true}));
-const row={id:"REQ/synthetic",priority:"NORMAL",createdAt:"2026-09-09T12:00:00Z",ownerFunction:"RECEPTION",status:"OPEN",policy:{},source:"SYSTEM",sourceRef:"synthetic"};
+const row={id:"REQ/synthetic",priority:"NORMAL",createdAt:"2026-09-09T12:00:00Z",ownerFunction:"RECEPTION",status:"OPEN",policy:{},source:"SYSTEM",sourceRef:"synthetic",propertyId:"8335835769864192"};
 vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic"})})}));
 vi.mock("@/server/house-store",()=>({sessionUser:async()=>state.authenticated?{id:"synthetic"}:null}));
 vi.mock("@/server/access-control",()=>({userHasPermissionResolved:async(_:unknown,p:string)=>state.permissions.includes(p),resolvedAccessProfileForUser:async()=>({}),permissionDenied:(p:string)=>Response.json({error:`${p} required`},{status:403})}));
@@ -13,9 +13,9 @@ vi.mock("@/server/operating-mode",()=>({readOperatingMode:async()=>({state:{mode
 vi.mock("@/domain/requirement-lifecycle",()=>({requirementClockSummary:()=>({}),requirementTransferPending:()=>false}));
 import {GET} from "@/app/api/handover/route";
 beforeEach(()=>{state.authenticated=true;state.permissions=["OPERATIONS_VIEW","HANDOVER_VIEW"];state.fail=false;state.issue=false;state.current=true});
-it("links the same canonical identity without creating a handover copy",async()=>{const first=await(await GET()).json(),second=await(await GET()).json();expect(first.rows[0].canonicalHref).toBe("/operations/requirements/REQ%2Fsynthetic");expect(second.rows).toEqual(first.rows);expect(first.rows).toHaveLength(1)});
-it.each(["OPERATIONS_VIEW","HANDOVER_VIEW"])("denies absent %s server-side",async permission=>{state.permissions=state.permissions.filter(p=>p!==permission);expect((await GET()).status).toBe(403)});
-it("requires authentication",async()=>{state.authenticated=false;expect((await GET()).status).toBe(401)});
-it("preserves incomplete readiness while retaining available work",async()=>{state.issue=true;const response=await GET();expect(response.status).toBe(200);expect(await response.json()).toMatchObject({readiness:"INCOMPLETE",readinessIssueCount:1,rows:[{requirement:{id:row.id}}]})});
-it("does not return an apparently empty healthy queue on infrastructure failure",async()=>{state.fail=true;const response=await GET();expect(response.status).toBe(503);const body=await response.json();expect(body).toMatchObject({ok:false,readiness:"UNAVAILABLE"});expect(JSON.stringify(body)).not.toContain("private storage details")});
-it("removes work when the canonical current projection no longer retains it",async()=>{state.current=false;expect((await(await GET()).json()).rows).toEqual([])});
+it("links the same canonical identity without creating a handover copy",async()=>{const first=await(await GET(new Request("https://fixture.test/api/handover"))).json(),second=await(await GET(new Request("https://fixture.test/api/handover"))).json();expect(first.rows[0].canonicalHref).toBe("/operations/requirements/REQ%2Fsynthetic");expect(second.rows).toEqual(first.rows);expect(first.rows).toHaveLength(1)});
+it.each(["OPERATIONS_VIEW","HANDOVER_VIEW"])("denies absent %s server-side",async permission=>{state.permissions=state.permissions.filter(p=>p!==permission);expect((await GET(new Request("https://fixture.test/api/handover"))).status).toBe(403)});
+it("requires authentication",async()=>{state.authenticated=false;expect((await GET(new Request("https://fixture.test/api/handover"))).status).toBe(401)});
+it("preserves incomplete readiness while retaining available work",async()=>{state.issue=true;const response=await GET(new Request("https://fixture.test/api/handover"));expect(response.status).toBe(200);expect(await response.json()).toMatchObject({readiness:"INCOMPLETE",readinessIssueCount:1,rows:[{requirement:{id:row.id}}]})});
+it("does not return an apparently empty healthy queue on infrastructure failure",async()=>{state.fail=true;const response=await GET(new Request("https://fixture.test/api/handover"));expect(response.status).toBe(503);const body=await response.json();expect(body).toMatchObject({ok:false,readiness:"UNAVAILABLE"});expect(JSON.stringify(body)).not.toContain("private storage details")});
+it("removes work when the canonical current projection no longer retains it",async()=>{state.current=false;expect((await(await GET(new Request("https://fixture.test/api/handover"))).json()).rows).toEqual([])});

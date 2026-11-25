@@ -1,4 +1,5 @@
 "use client";
+import ContextualHandover from "./ContextualHandover";
 import {workAfterCleaningClearance} from '@/domain/cleaning-obstruction';
 import {projectBirthdayPresence,birthdayPresenceEvidence} from '@/domain/birthday-presence';
 import {retainHouseCondition,CONTROL_CONFIRMATION_MAX_MS} from '@/domain/overview-display-continuity';
@@ -191,6 +192,7 @@ export default function FrontDeskCommand311(){
  const readinessSource={...pmsSource,value:queue,lastConfirmedValue:queue,lastConfirmedAt:null,latestAttempt:queueError?"FAILED" as const:queue?"SUCCESS" as const:null,error:queueError};
  return <div className="page frontdesk311">
   <div className="pagehead"><div><div className="eyebrow">Front Desk · live operating command</div><h1>Front Desk</h1></div><div className="right">context → coverage → money → bed readiness → exceptions → house → guest moments<br/>{state.operatingDate} · Cloudbeds + House OS · {workSync.status}</div></div>
+  <ContextualHandover context="front-desk"/>
   {briefDate&&<DailyBriefNarrative mode="modal" audience="front-desk" date={briefDate} onClose={()=>setBriefDate(null)}/>}
   <div className={`fd-grid311 ${profile&&hasPermission(profile,"HOUSE_STATE_VIEW")?'':todayStyles.partialHeader}`}>
    <FrontDeskGuestExperience snapshot={conditionSnapshot} source={pmsSource}>
