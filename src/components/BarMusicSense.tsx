@@ -267,7 +267,7 @@ export default function BarMusicSense(){
   </div>
   <div className={styles.statusRow}><span>Last House OS sync</span><b>{formatClock(lastSync)}</b><span>{online?"NETWORK ONLINE":"NETWORK OFFLINE"}</span></div>
   {error&&<p className={styles.error}>{error}</p>}
-  <p className="policy"><strong>Browser pilot:</strong> keep this Bar Dashboard open on the plugged-in iPad or phone. Wake Lock prevents normal inactivity sleep when supported; manually locking the device or switching apps can pause browser sensing.</p>
+  <p className="policy"><strong>Browser pilot:</strong> keep this Bar overview open on the plugged-in iPad or phone. Wake Lock prevents normal inactivity sleep when supported; manually locking the device or switching apps can pause browser sensing.</p>
   <div className="actions">{active?<button className="btn" onClick={()=>void stop()}>Stop Sense</button>:<button className="btn primary" disabled={starting} onClick={()=>void start()}>{starting?"Starting…":"Start Music Sense"}</button>}</div>
  </section>;
 }
