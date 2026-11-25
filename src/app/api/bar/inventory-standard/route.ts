@@ -18,10 +18,20 @@ async function access(request:Request){
   return {propertyId,user,profile,permissions:{...barInventoryAuthority(profile,propertyId),thresholdEdit:canEditBarInventoryThresholds(profile,propertyId,user)}};
 }
 export async function GET(request:Request){try{
+  if(new URL(request.url).searchParams.has('view')){
+    const view=await import('@/server/madrilena-attribution-repair-view');if(!view.validRepairQuery(request))return Response.json({error:'Invalid fixed repair view.'},{status:400,headers});
+    const actor=await access(request);if(actor.response)return actor.response;
+    return view.repairReviewResponse({propertyId:actor.propertyId!,user:actor.user!,profile:actor.profile!},new URL(request.url).searchParams.has('receipt'));
+  }
   const actor=await access(request);if(actor.response)return actor.response;
   return Response.json({...await readBarInventoryStandard(actor.propertyId!),permissions:actor.permissions},{headers});
 }catch(error){return providerUnavailableResponse(error);}}
 async function postHandler(request:Request){try{
+  if(new URL(request.url).searchParams.has('view')){
+    const view=await import('@/server/madrilena-attribution-repair-view');if(!view.validRepairQuery(request))return Response.json({error:'Invalid fixed repair view.'},{status:400,headers});
+    const actor=await access(request);if(actor.response)return actor.response;
+    return view.repairSubmitResponse(request,{propertyId:actor.propertyId!,user:actor.user!,profile:actor.profile!});
+  }
   const actor=await access(request);if(actor.response)return actor.response;
   const body=await request.json().catch(()=>null);if(!body||typeof body!=="object"||Array.isArray(body))return Response.json({error:"Inventory action is required."},{status:400,headers});
   const result=await changeBarInventoryStandard(actor.propertyId!,actor.profile!,actor.user!.displayName,body,actor.user!);
