@@ -3,13 +3,15 @@ import {LATE_CHECKOUT_STANDARD_ID,resolvedRoutineLateCheckout} from './late-chec
 import type {Requirement} from './requirement';
 import type {GuestCase} from './types';
 import {commissioningRoomMoveHistory} from './commissioning-room-move';
+import {retainedNoShowFollowUp,type NoShowCurrentContext} from './no-show-current';
 
-export type GuestCareQueueTreatment='ACTIVE'|'NEEDS_OBLIGATION_REVIEW'|'CLOSED'|'COMMISSIONING_HISTORY';
+export type GuestCareQueueTreatment='ACTIVE'|'RETAINED_NO_SHOW'|'NEEDS_OBLIGATION_REVIEW'|'CLOSED'|'COMMISSIONING_HISTORY';
 /** Projection only: UNKNOWN never becomes cleared, and source status is immutable.
  * Review remains visible and does not affect Requirement or domain protection. */
-export function guestCareQueueTreatment(row:GuestCase,linked:Requirement[]=[]):{treatment:GuestCareQueueTreatment;reason:string}{
+export function guestCareQueueTreatment(row:GuestCase,linked:Requirement[]=[],context:NoShowCurrentContext={operatingDate:null}):{treatment:GuestCareQueueTreatment;reason:string}{
  if(linked.some(r=>['ASSIGNED','IN_PROGRESS','WAITING_EVIDENCE','WAITING_DEPENDENCY','BLOCKED','DISPUTED','REJECTED'].includes(r.status)))return{treatment:'ACTIVE',reason:'A linked canonical Requirement still records current execution or an unresolved operational blocker.'};
  if(commissioningRoomMoveHistory(row)&&linked.every(r=>r.status==='OPEN'&&!r.assignedPersonId&&!r.evidenceIds.length&&!r.verification&&!r.satisfiedAt&&!r.relatedRequirementIds?.length))return{treatment:'COMMISSIONING_HISTORY',reason:'Owner-retired pre-launch automatic alert. Original case and Requirement history remain unchanged; physical readiness is unconfirmed.'};
+ if(retainedNoShowFollowUp(row,context))return{treatment:'RETAINED_NO_SHOW',reason:'Retained arrival outcome follow-up, not a current physical no-show. The original open case, actions and independent verification remain unchanged.'};
  if(row.status!=='RESOLVED')return{treatment:'ACTIVE',reason:'Guest-care lifecycle remains open.'};
  if(row.containment||row.blockedUnitIds?.length)return{treatment:'ACTIVE',reason:'Physical containment or blocked units remain recorded.'};
  if(row.guestOutcome==='NOT_RECOVERED'||row.followUpStatus==='DUE')return{treatment:'ACTIVE',reason:'Guest recovery or follow-up remains outstanding.'};

@@ -5,7 +5,7 @@ import type {CloudbedsAssignedUnit,CloudbedsStay} from "@/server/cloudbeds";
 const API_BASE="https://api.cloudbeds.com/api/v1.3";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 type JsonRecord=Record<string,unknown>;
-let cache:{expires:number;date:string;rows:CloudbedsStay[]}|null=null;
+let cache:{expires:number;date:string;asOf:string;rows:CloudbedsStay[]}|null=null;
 
 const record=(value:unknown):JsonRecord|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as JsonRecord:null;
 const arr=(value:unknown)=>Array.isArray(value)?value:[];
@@ -21,5 +21,5 @@ async function request(params:Record<string,string|number|boolean>){const apiKey
 /** Dedicated exception source. Unlike the normal Today snapshot, this intentionally
  * retains no_show/cancelled statuses so House OS can reconcile arrival outcomes truthfully.
  */
-export async function getCloudbedsFrontDeskArrivalWindow(daysBack=2){const preview=await readPreviewFrontDeskSource();if(preview)return{date:preview.today.date,asOf:preview.today.asOf,arrivals:preview.today.arrivals};const date=mexicoDate();if(cache&&cache.date===date&&cache.expires>Date.now())return{date,asOf:new Date().toISOString(),arrivals:cache.rows};const from=shiftDate(date,-Math.max(1,daysBack));const rows:CloudbedsStay[]=[];const pageSize=100;for(let pageNumber=1;pageNumber<=10;pageNumber++){const payload=await request({propertyID:PROPERTY_ID,includeGuestsDetails:true,includeAllRooms:true,datesQueryMode:"rooms",checkInFrom:from,checkInTo:date,pageNumber,pageSize});const page=dataArray(payload);rows.push(...page.map(normalize));if(page.length<pageSize)break;}cache={date,expires:Date.now()+60_000,rows};return{date,asOf:new Date().toISOString(),arrivals:rows};}
+export async function getCloudbedsFrontDeskArrivalWindow(daysBack=2){const preview=await readPreviewFrontDeskSource();if(preview)return{date:preview.today.date,asOf:preview.today.asOf,arrivals:preview.today.arrivals};const date=mexicoDate();if(cache&&cache.date===date&&cache.expires>Date.now())return{date,asOf:cache.asOf,arrivals:cache.rows};const from=shiftDate(date,-Math.max(1,daysBack));const rows:CloudbedsStay[]=[];const pageSize=100;for(let pageNumber=1;pageNumber<=10;pageNumber++){const payload=await request({propertyID:PROPERTY_ID,includeGuestsDetails:true,includeAllRooms:true,datesQueryMode:"rooms",checkInFrom:from,checkInTo:date,pageNumber,pageSize});const page=dataArray(payload);rows.push(...page.map(normalize));if(page.length<pageSize)break;}const asOf=new Date().toISOString();cache={date,asOf,expires:Date.now()+60_000,rows};return{date,asOf,arrivals:rows};}
 
