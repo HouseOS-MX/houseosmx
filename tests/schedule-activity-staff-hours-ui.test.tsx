@@ -1,0 +1,31 @@
+import React,{createElement} from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {ScheduleActivitiesCell} from '@/components/ScheduleActivitiesCell';
+import {activityScheduleAssignment} from '@/domain/schedule-activities';
+import {coverageSchedule} from '@/domain/house-coverage';
+import type {ToolsState} from '@/domain/tools';
+let view:ReactTestRenderer,state:ToolsState;
+const date='2026-11-25',title='Karaoke',assign=vi.fn();
+const text=(node:any):string=>typeof node==='string'?node:(node?.children??[]).map(text).join('');
+const props=()=>({state,date,contextAvailable:true,canAssign:true,canCreate:true,canRemove:true,writable:true,onAssign:assign,onRemove:vi.fn()});
+const label=(name:string)=>view.root.findByProps({'aria-label':`${title} ${date} ${name}`});
+const open=async()=>act(async()=>view.root.findByProps({'aria-label':`Assign ${title} ${date}`}).props.onClick());
+const change=async(field:string,value:string)=>act(async()=>label(field).props.onChange({target:{value}}));
+const submit=async()=>act(async()=>view.root.findByType('form').props.onSubmit({preventDefault(){}}));
+beforeEach(async()=>{
+ vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-25T19:00:00Z'));vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('React',React);assign.mockReset().mockResolvedValue(true);
+ state={scheduleStatus:'PUBLISHED',schedulePublications:{},scheduleAssignments:[],calendarEvents:[{id:'karaoke',title,type:'ACTIVITY',date,start:'18:00',end:'23:00',location:'Rooftop Bar',owner:'Calendar owner',status:'PUBLISHED',guestFacing:true}],people:[{id:'sophie-fixture',name:'Sophie fixture',active:true,primaryFunction:'Activities',functions:['Activities'],phone:''},{id:'desk',name:'Desk only',active:true,primaryFunction:'Front Desk',functions:['Front Desk'],phone:''}]} as ToolsState;
+ await act(async()=>{view=create(createElement(ScheduleActivitiesCell,props()));});
+});
+afterEach(async()=>{await act(async()=>view.unmount());vi.useRealTimers();vi.unstubAllGlobals();});
+it('reviews independent staff hours and Person before one explicit save, leaving the Calendar unchanged',async()=>{
+ const calendar=structuredClone(state.calendarEvents);await open();expect(label('staff start').props.value).toBe('18:00');await change('staff start','19:45');await change('staff person','sophie-fixture');expect(assign).not.toHaveBeenCalled();expect(text(view.toJSON())).toContain('Calendar · 18:00–23:00');expect(text(view.toJSON())).toContain('Calendar unchanged');await submit();expect(assign).toHaveBeenCalledExactlyOnceWith(state.calendarEvents[0],undefined,'sophie-fixture',{start:'19:45',end:'23:00'});expect(state.calendarEvents).toEqual(calendar);expect(view.root.findAllByType('form')).toHaveLength(0);
+});
+it('keeps the existing same-hours default and cancelling writes nothing',async()=>{await open();await change('staff person','sophie-fixture');await submit();expect(assign).toHaveBeenCalledWith(state.calendarEvents[0],undefined,'sophie-fixture',{start:'18:00',end:'23:00'});await open();await act(async()=>view.root.findAllByType('button').find(node=>text(node)==='Cancel')!.props.onClick());expect(assign).toHaveBeenCalledTimes(1);});
+it('retains unconfirmed fields and never renders a locally invented saved shift',async()=>{assign.mockResolvedValueOnce(false);await open();await change('staff start','19:45');await change('staff person','sophie-fixture');await submit();expect(label('staff start').props.value).toBe('19:45');expect(text(view.toJSON())).toContain('not confirmed');expect(state.scheduleAssignments).toEqual([]);});
+it('blocks duplicate submission while the first save is unresolved',async()=>{let finish!:(value:boolean)=>void;assign.mockImplementationOnce(()=>new Promise<boolean>(resolve=>{finish=resolve;}));await open();await change('staff person','sophie-fixture');let pending!:Promise<unknown>;await act(async()=>{const handler=view.root.findByType('form').props.onSubmit;pending=handler({preventDefault(){}});void handler({preventDefault(){}});});expect(assign).toHaveBeenCalledTimes(1);await act(async()=>{finish(true);await pending;});});
+it('preserves failure feedback and the original Calendar on an exception',async()=>{assign.mockRejectedValueOnce(Error('Schedule changed. Refresh and review.'));await open();await change('staff person','sophie-fixture');await submit();expect(text(view.toJSON())).toContain('Schedule changed. Refresh and review.');expect(text(view.toJSON())).toContain('Calendar · 18:00–23:00');});
+it.each([{canAssign:false},{canCreate:false},{writable:false}])('retains existing write gates %j',async patch=>{await act(async()=>view.update(createElement(ScheduleActivitiesCell,{...props(),...patch})));expect(view.root.findByProps({'aria-label':`Assign ${title} ${date}`}).props.disabled).toBe(true);});
+it('rejects invalid times and a Person outside Activities',async()=>{await open();await change('staff end','18:00');await change('staff person','sophie-fixture');await submit();expect(assign).not.toHaveBeenCalled();await change('staff end','23:00');await change('staff person','desk');await submit();expect(assign).not.toHaveBeenCalled();});
+it('finds the canonical published shift after refresh/remount and in the same House coverage projection',async()=>{const row={...activityScheduleAssignment(state.calendarEvents[0],'sophie-fixture',state,{start:'19:45',end:'23:00'}),id:'saved',status:'PUBLISHED' as const};state={...state,scheduleAssignments:[row]};await act(async()=>view.update(createElement(ScheduleActivitiesCell,props())));expect(text(view.toJSON())).toContain('Sophie fixture');expect(text(view.toJSON())).toContain('19:45–23:00');expect(coverageSchedule(state,date).shifts).toContainEqual(expect.objectContaining({person:'Sophie fixture',function:'Activities',start:'19:45',end:'23:00'}));await act(async()=>view.unmount());await act(async()=>{view=create(createElement(ScheduleActivitiesCell,props()));});expect(text(view.toJSON())).toContain('19:45–23:00');expect(text(view.toJSON())).toContain('Calendar · 18:00–23:00');});
