@@ -36,4 +36,24 @@ export const barChecklistItems:Record<BarChecklistPhase,readonly BarChecklistIte
  ],
 };
 export type BarChecklistCompletion={phase:BarChecklistPhase;itemId:string;operationId:string;completedAt:string;completedBy:string};
-export type BarChecklistSnapshot={date:string;operatingDate:string;revision:number;completions:BarChecklistCompletion[]};
+export type BarChecklistSnapshot={version:1;date:string;operatingDate:string;revision:number;completions:BarChecklistCompletion[]};
+export type BarChecklistCommand={version:1;date:string;phase:BarChecklistPhase;itemId:string;operationId:string;expectedRevision:number};
+export type BarChecklistReceipt=BarChecklistCompletion&{actorUserId:string;actorRole:string;requestedRevision:number};
+export type BarChecklistDay={version:1;propertyId:typeof BAR_CHECKLIST_PROPERTY;date:string;history:BarChecklistReceipt[]};
+export class BarChecklistError extends Error{constructor(message:string,readonly status=409){super(message);}}
+export function isBarChecklistDate(value:unknown):value is string{return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T12:00:00Z'))&&new Date(value+'T12:00:00Z').toISOString().slice(0,10)===value;}
+export function parseBarChecklistCommand(value:unknown):BarChecklistCommand{
+ const v=value as BarChecklistCommand;
+ if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).sort().join(',')!=='date,expectedRevision,itemId,operationId,phase,version'||v.version!==BAR_CHECKLIST_VERSION||!isBarChecklistDate(v.date)||!['OPENING','CLOSING'].includes(v.phase)||!barChecklistItems[v.phase].some(item=>item.id===v.itemId)||typeof v.operationId!=='string'||!/^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(v.operationId)||!Number.isSafeInteger(v.expectedRevision)||v.expectedRevision<0)throw new BarChecklistError('Invalid checklist completion. Nothing was saved.',400);
+ return v;
+}
+export function readBarChecklistDay(value:unknown,date:string):BarChecklistDay{
+ const v=value as BarChecklistDay;
+ if(!v||v.version!==1||v.propertyId!==BAR_CHECKLIST_PROPERTY||v.date!==date||!Array.isArray(v.history)||v.history.length>26)throw new BarChecklistError('Saved checklist history is unavailable. Nothing was reset.',503);
+ const items=new Set<string>(),operations=new Set<string>();
+ for(const row of v.history){
+  if(!row||!['OPENING','CLOSING'].includes(row.phase)||!barChecklistItems[row.phase]?.some(item=>item.id===row.itemId)||typeof row.operationId!=='string'||!row.actorUserId||!row.actorRole||!row.completedBy||!Number.isSafeInteger(row.requestedRevision)||row.requestedRevision<0||!Number.isFinite(Date.parse(row.completedAt))||items.has(row.phase+':'+row.itemId)||operations.has(row.operationId))throw new BarChecklistError('Saved checklist history is inconsistent. Nothing was reset.',503);
+  items.add(row.phase+':'+row.itemId);operations.add(row.operationId);
+ }
+ return v;
+}
