@@ -2,6 +2,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import type {Requirement} from '@/domain/requirement';
 import type {CloudbedsStay,CloudbedsTodaySnapshot} from '@/server/cloudbeds';
 import type {RequirementLifecycleControl} from '@/domain/requirement-lifecycle';
+import type {ToolsState} from '@/domain/tools';
 const store=vi.hoisted(()=>({rows:new Map<string,Requirement>(),writes:0,events:[] as unknown[],controlReads:0,controlReadFailure:false,controlDocumentAvailable:true,controlDocumentMalformed:false,controlDocument:{scope:'requirement-lifecycle-v1',revision:0,state:{controls:{} as Record<string,RequirementLifecycleControl>},updatedAt:'2026-11-25T13:20:00Z',updatedBy:'Synthetic lifecycle fixture'}}));
 vi.mock('@/server/house-store',()=>({storageMode:()=> 'sqlite',getSharedDocument:async(scope:string)=>{if(scope!=='requirement-lifecycle-v1')throw Error('No unrelated document reads');store.controlReads++;if(store.controlReadFailure)throw Error('Synthetic lifecycle read unavailable');if(!store.controlDocumentAvailable)return null;if(store.controlDocumentMalformed)return{...structuredClone(store.controlDocument),state:{controls:null}};return structuredClone(store.controlDocument);},saveSharedDocument:async(scope:string,state:typeof store.controlDocument.state,revision:number,updatedBy:string)=>{if(scope!=='requirement-lifecycle-v1')throw Error('No unrelated saves');if(revision!==store.controlDocument.revision)return{ok:false};store.controlDocument={scope,revision:revision+1,state:structuredClone(state),updatedAt:new Date().toISOString(),updatedBy};return{ok:true,document:structuredClone(store.controlDocument)};}}));
 vi.mock('@/server/binding-store',()=>({getRequirementById:async(id:string)=>[...store.rows.values()].find(row=>row.id===id)??null,getRequirementByKey:async(key:string)=>store.rows.get(key)??null,upsertRequirement:async(row:Requirement)=>{store.writes++;store.rows.set(row.key,structuredClone(row));return row;},appendOperationalEvent:async(event:unknown)=>store.events.push(event)}));
@@ -19,7 +20,8 @@ function snapshot():CloudbedsTodaySnapshot{
  return{ok:true,source:'cloudbeds',property:{id:'8335835769864192',name:'Apapacho'},date:'2026-11-25',asOf:new Date().toISOString(),counts:{arrivals:0,departures:1,arrivalUnits:0,pendingArrivalUnits:0,departureUnits:1,pendingDepartureUnits:1,inHouseReservations:1,inHouseGuests:1,occupiedUnits:1,availableUnits:121,bookedUnits:1,configuredBedCapacity:122,liveRoomUnits:122,occupancyPct:0,occupancyEstimated:false,housekeepingAvailable:true,dirtyUnits:0,vacantDirtyUnits:0},arrivals:[],departures:[stay],inHouse:[stay],rooms:[],housekeeping:[{roomID:'cb-24-1',roomName:'24 - bed 1',roomTypeID:null,roomTypeName:null,roomOccupied:true,roomCondition:'clean',roomBlocked:false,doNotDisturb:false,refusedService:false,vacantPickup:false}]};
 }
 const queue=(source=snapshot(),current=true)=>buildCloudbedsOperationsQueue(source,{sourceConfirmation:{at:source.asOf,current}});
-const sync=(q:ReturnType<typeof queue>,tools={})=>syncCloudbedsHousekeepingCandidates({items:q.turnover,workState:{},tools,operatingDate:q.date});
+const sync=(q:ReturnType<typeof queue>,tools:Partial<ToolsState>={})=>syncCloudbedsHousekeepingCandidates({items:q.turnover,workState:{},tools,operatingDate:q.date});
+const rosterTools=():Partial<ToolsState>=>({scheduleAssignments:[{id:'synthetic-published-shift',date:'2026-11-25',function:'Front Desk',position:'Front Desk',person:'Synthetic roster person',personId:'synthetic-roster-person',start:'07:00',end:'15:00',location:'Front Desk',status:'PUBLISHED'}]});
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-25T13:20:00Z'));store.rows.clear();store.writes=0;store.events=[];store.controlReads=0;store.controlReadFailure=false;store.controlDocumentAvailable=true;store.controlDocumentMalformed=false;store.controlDocument={scope:'requirement-lifecycle-v1',revision:0,state:{controls:{}},updatedAt:'2026-11-25T13:20:00Z',updatedBy:'Synthetic lifecycle fixture'};vi.stubGlobal('fetch',()=>{throw Error('No network or PMS writes')});});
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();});
 
@@ -77,20 +79,30 @@ describe('departure timing through existing canonical candidate synchronization'
   const controls=JSON.stringify(store.controlDocument),writes=store.writes,events=store.events.length,reads=store.controlReads;
   const [after]=await sync(queue());expect(JSON.stringify(after)).toBe(original);expect(store.writes).toBe(writes);expect(store.events).toHaveLength(events);expect(JSON.stringify(store.controlDocument)).toBe(controls);expect(store.controlReads-reads).toBe(1);
  });
+ it.each(['OPEN','ASSIGNED'] as const)('does not let roster auto-assignment bypass a real START_ACTION on raw %s work',async status=>{
+  const [old]=await sync(buildCloudbedsOperationsQueue(snapshot()));old.status=status;if(status==='ASSIGNED')old.assignedPersonId='synthetic-original-person';store.rows.set(old.key,structuredClone(old));
+  await applyRequirementLifecycleAction(old.id,{type:'START_ACTION',action:'Confirmed the physical departure coordination with the guest'},{id:'synthetic-lead',name:'Synthetic lead'});
+  const original=JSON.stringify(old),controls=JSON.stringify(store.controlDocument),writes=store.writes,events=store.events.length;
+  const [after]=await sync(queue(),rosterTools());expect(JSON.stringify(after)).toBe(original);expect(store.writes).toBe(writes);expect(store.events).toHaveLength(events);expect(JSON.stringify(store.controlDocument)).toBe(controls);expect(after.assignedPersonId).toBe(old.assignedPersonId);
+ });
+ it('still assigns a genuinely new unstarted planned checkout through the existing published roster',async()=>{
+  const [planned]=await sync(queue(),rosterTools());expect(planned).toMatchObject({priority:'NORMAL',status:'ASSIGNED',assignedPersonId:'synthetic-roster-person',deadline:'2026-11-25T17:00:00.000Z'});
+  vi.setSystemTime(new Date('2026-11-25T17:00:00Z'));const [due]=await sync(queue(),rosterTools());expect(due).toMatchObject({id:planned.id,priority:'HIGH',status:'ASSIGNED',assignedPersonId:planned.assignedPersonId,deadline:planned.deadline});
+ });
  it('preserves actual accepted-transfer authority even though assignment is absent from the raw Requirement',async()=>{
   const [old]=await sync(buildCloudbedsOperationsQueue(snapshot()));const actor={id:'synthetic-lead',name:'Synthetic lead'};
   await applyRequirementLifecycleAction(old.id,{type:'REASSIGN',nextPersonId:'synthetic-receiver',reason:'Confirmed incoming Front Desk coverage'},actor);
   await applyRequirementLifecycleAction(old.id,{type:'ACCEPT_TRANSFER'},{id:'synthetic-receiver',name:'Synthetic receiver'});
   expect(store.rows.get(old.key)?.assignedPersonId).toBeUndefined();const original=JSON.stringify(old),controls=JSON.stringify(store.controlDocument),events=store.events.length,writes=store.writes;
-  const [after]=await sync(queue());expect(JSON.stringify(after)).toBe(original);expect(store.writes).toBe(writes);expect(store.events).toHaveLength(events);expect(JSON.stringify(store.controlDocument)).toBe(controls);
+  const [after]=await sync(queue(),rosterTools());expect(JSON.stringify(after)).toBe(original);expect(store.writes).toBe(writes);expect(store.events).toHaveLength(events);expect(JSON.stringify(store.controlDocument)).toBe(controls);
   expect((await getRequirementDetail(old.id,{currentDemand:false}))?.assignedPersonId).toBe('synthetic-receiver');
  });
  it('respects a real controlled future deadline and later raises only priority at that effective deadline',async()=>{
-  const [old]=await sync(queue());await applyRequirementLifecycleAction(old.id,{type:'EXTEND_DEADLINE',deadline:'2026-11-25T18:00:00.000Z',reason:'Approved temporary operating constraint'},{id:'synthetic-manager',name:'Synthetic manager'});
+  const [old]=await sync(queue(),rosterTools());await applyRequirementLifecycleAction(old.id,{type:'EXTEND_DEADLINE',deadline:'2026-11-25T18:00:00.000Z',reason:'Approved temporary operating constraint'},{id:'synthetic-manager',name:'Synthetic manager'});
   const controls=JSON.stringify(store.controlDocument),original=JSON.stringify(old),events=store.events.length,writes=store.writes;
-  vi.setSystemTime(new Date('2026-11-25T17:00:00Z'));const [notDue]=await sync(queue());expect(JSON.stringify(notDue)).toBe(original);expect(store.writes).toBe(writes);
+  vi.setSystemTime(new Date('2026-11-25T17:00:00Z'));const [notDue]=await sync(queue(),rosterTools());expect(JSON.stringify(notDue)).toBe(original);expect(store.writes).toBe(writes);
   expect((await getRequirementDetail(old.id,{currentDemand:false}))?.deadline).toBe('2026-11-25T18:00:00.000Z');
-  vi.setSystemTime(new Date('2026-11-25T18:00:00Z'));const [due]=await sync(queue());expect(due).toMatchObject({...old,priority:'HIGH',updatedAt:'2026-11-25T18:00:00.000Z'});
+  vi.setSystemTime(new Date('2026-11-25T18:00:00Z'));const [due]=await sync(queue(),rosterTools());expect(due).toMatchObject({...old,priority:'HIGH',updatedAt:'2026-11-25T18:00:00.000Z'});
   expect(JSON.stringify(store.controlDocument)).toBe(controls);expect(store.events).toHaveLength(events+1);expect((await getRequirementDetail(old.id,{currentDemand:false}))?.deadline).toBe('2026-11-25T18:00:00.000Z');
  });
  it('fails closed before timing writes if the canonical lifecycle batch cannot load',async()=>{

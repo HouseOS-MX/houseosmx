@@ -163,7 +163,7 @@ function departureLifecycleControl(candidate:Requirement,existing:Requirement|un
  return control;
 }
 function preserveDepartureWorkPriority(candidate:Requirement,existing?:Requirement,control?:RequirementLifecycleControl){
- if(!existing||!timedDeparture(candidate)||candidate.status!=='OPEN')return candidate;
+ if(!existing||!timedDeparture(candidate)||!['OPEN','ASSIGNED'].includes(candidate.status))return candidate;
  if(control||existing.status!=='OPEN'||existing.assignedPersonId||existing.evidenceIds.length||existing.verification||existing.relatedRequirementIds?.length
   ||existing.eventId||existing.maintenanceId||existing.guestCaseId||existing.policy.creationIssue||existing.policy.escalationPolicy.length){
   const effective=applyRequirementLifecycle(existing,control);
