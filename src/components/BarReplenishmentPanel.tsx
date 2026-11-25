@@ -56,7 +56,7 @@ export function BarReplenishmentPanel({propertyId='8335835769864192',sourceAsOf,
   }finally{saving.current=false;setBusy(false);}
  };
  const received=order?receivedQuantities(order):{},purchasable=order?.lines.filter(row=>row.purchaseQuantity!==null&&row.purchaseQuantity>0)||[];
- const subtotal=purchasable.filter(row=>row.purchaseAmount!==null).reduce((sum,row)=>sum+row.purchaseAmount!,0),completeCost=Boolean(purchasable.length&&purchasable.every(row=>row.purchaseAmount!==null));
+ const subtotal=purchasable.filter(row=>row.purchaseAmount!==null).reduce((sum,row)=>sum+row.purchaseAmount!,0),completeCost=Boolean(purchasable.length&&order?.lines.every(row=>row.purchaseQuantity===0||row.purchaseQuantity!==null&&row.purchaseQuantity>0&&row.purchaseAmount!==null));
  const receiptFeedback=feedbackAction==='RECEIVE'&&Boolean(order);
  const saveFeedback=(notice||hasRetry)&&<div className={styles.saveFeedback} role="group" aria-label={receiptFeedback?'Delivery save feedback':'Order save feedback'}>{notice&&<p role={failure?'alert':'status'}>{notice}</p>}{hasRetry&&<button className="btn" disabled={busy} onClick={()=>void change(String(pending.current?.action),true)}>Retry same saved intent</button>}</div>;
  return <section id="weekly-order" className={`card ${styles.view}`} aria-label="Weekly replenishment order">
