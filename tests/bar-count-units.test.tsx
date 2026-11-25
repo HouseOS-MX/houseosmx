@@ -26,7 +26,7 @@ it('keeps the exact Owner-confirmed Madrilena bottle quantity separate from unkn
 });
 const bottle='3ceb24b2-01a5-4970-8644-af8b21f96651',box='68946f30-c548-40f8-b9b4-e7f740730be4';
 function fixture(uuid=bottle,stock=3.44,par=4,priceConfirmed=true){
- const target=barUnitConfirmationTargets[uuid],item:BarSupply={uuid,supplyId:target.supplyId,name:'Synthetic supply',category:'Beer',currentCountPresentation:stock,presentationName:null,presentationUnit:target.unit==='BOX'?'UNIT':'MILLILITER',price:uuid===box?233.16:173,priceWithTaxes:uuid===box?233.16:173,lastCountDate:null,stockConfirmed:true,supplierUuid:'synthetic-supplier',supplier:'Synthetic supplier'};
+ const target=barUnitConfirmationTargets[uuid],item:BarSupply&{supplyId:string;lastCountDate:null}={uuid,supplyId:target.supplyId,name:'Synthetic supply',category:'Beer',currentCountPresentation:stock,presentationName:null,presentationUnit:target.unit==='BOX'?'UNIT':'MILLILITER',price:uuid===box?233.16:173,priceWithTaxes:uuid===box?233.16:173,lastCountDate:null,stockConfirmed:true,supplierUuid:'synthetic-supplier',supplier:'Synthetic supplier'};
  const unitConfirmation:BarUnitConfirmation={unit:target.unit,confirmedAt:'2026-11-12T18:00:00Z',actor,rawPresentationName:null,rawPresentationUnit:item.presentationUnit,pricePerUnitConfirmed:priceConfirmed};
  const threshold:BarInventoryThreshold={supplyUuid:uuid,supplyId:target.supplyId,name:item.name,unitLabel:item.presentationUnit!,minimum:1,ideal:par,updatedAt:'2026-11-01T12:00:00Z',unitConfirmation};return{item,threshold};
 }
