@@ -61,12 +61,24 @@ async function readSavedOwnerAttentionReview(actorId:string,attempt:1|2):Promise
  const ended=population.decisions.filter(d=>d.disposition==='HISTORICAL'&&d.category==='STAYOVER'&&d.reasonCode!=='COMMISSIONING_BASELINE').slice(0,100);
  const chosen=[...current,...ended].slice(0,1000),raw=new Map(requirements.map(r=>[r.id,r])),proofs=new Map<string,OwnerAttentionProofRow>(),provenSource=new Set<string>();
  for(let n=0;n<chosen.length;n+=80){ownerReadPhase('VERSIONS_RPC');const ids=chosen.slice(n,n+80).map(d=>d.requirement.id),snapshot=await readOwnerAttentionVersions(actorId,OWNER_ATTENTION_PROPERTY,ids);
-  ownerReadPhase('PROOF_SHAPE');
-  if(!snapshot||typeof snapshot.sourceValid!=='boolean'||typeof snapshot.operatingDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(snapshot.operatingDate)||!Number.isFinite(Date.parse(snapshot.operatingDate))||new Date(snapshot.operatingDate).toISOString().slice(0,10)!==snapshot.operatingDate||snapshot.sourceAsOf!==null&&typeof snapshot.sourceAsOf!=='string'||!Array.isArray(snapshot.rows)||snapshot.rows.length!==ids.length||new Set(snapshot.rows.map(r=>r.id)).size!==ids.length)throw Error('Canonical version/source proof is unavailable or changed during review.');
+  ownerReadPhase('PROOF_ENVELOPE');
+  if(!snapshot||typeof snapshot.sourceValid!=='boolean')throw Error('Canonical version/source proof is unavailable or changed during review.');
+  ownerReadPhase('PROOF_DATE');
+  if(typeof snapshot.operatingDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(snapshot.operatingDate)||!Number.isFinite(Date.parse(snapshot.operatingDate))||new Date(snapshot.operatingDate).toISOString().slice(0,10)!==snapshot.operatingDate)throw Error('Canonical version/source proof is unavailable or changed during review.');
+  ownerReadPhase('PROOF_SOURCE_CLOCK');
+  if(snapshot.sourceAsOf!==null&&typeof snapshot.sourceAsOf!=='string')throw Error('Canonical version/source proof is unavailable or changed during review.');
+  ownerReadPhase('PROOF_ROWS');
+  if(!Array.isArray(snapshot.rows)||snapshot.rows.length!==ids.length||new Set(snapshot.rows.map(r=>r.id)).size!==ids.length)throw Error('Canonical version/source proof is unavailable or changed during review.');
   // Validate every row before classifying a mismatch as a retryable read change.
   // Malformed/foreign/missing evidence must never turn into a fresh attempt.
-  for(const proof of snapshot.rows){const original=raw.get(proof.id);if(!ids.includes(proof.id)||!validOwnerAttentionVersion(proof)||!original||!instant(original.updatedAt)||typeof proof.qualification!=='string'||typeof proof.archived!=='boolean'||!(/^[0-9a-f]{32}$/).test(proof.contextHash))throw Error('Canonical versions are unavailable during review. Reload the saved list.');}
+  for(const proof of snapshot.rows){const original=raw.get(proof.id);
+   ownerReadPhase('PROOF_ROW_ID');if(!ids.includes(proof.id))throw Error('Canonical versions are unavailable during review. Reload the saved list.');
+   ownerReadPhase('PROOF_ROW_VERSION');if(!validOwnerAttentionVersion(proof))throw Error('Canonical versions are unavailable during review. Reload the saved list.');
+   ownerReadPhase('PROOF_ORIGINAL');if(!original||!instant(original.updatedAt))throw Error('Canonical versions are unavailable during review. Reload the saved list.');
+   ownerReadPhase('PROOF_ROW_CONTEXT');if(typeof proof.qualification!=='string'||typeof proof.archived!=='boolean'||!(/^[0-9a-f]{32}$/).test(proof.contextHash))throw Error('Canonical versions are unavailable during review. Reload the saved list.');
+  }
   const originalAsOf=saved?.data.asOf??null,sourceChanged=snapshot.sourceAsOf!==originalAsOf;
+  ownerReadPhase('PROOF_SOURCE_CLOCK');
   if(sourceChanged&&(!snapshot.sourceAsOf||!originalAsOf||!instant(snapshot.sourceAsOf)||!instant(originalAsOf)||!Number.isFinite(Date.parse(snapshot.sourceAsOf))||!Number.isFinite(Date.parse(originalAsOf))))throw Error('Canonical source proof is unavailable during review.');
   if(snapshot.operatingDate!==date||sourceChanged||snapshot.rows.some(proof=>instant(raw.get(proof.id)!.updatedAt)!==proof.updatedAt)){ownerReadPhase('READ_CHANGED_SECOND');throw new OwnerAttentionReadChangedError('Canonical source or versions changed during review. Reload the saved list.');}
   for(const proof of snapshot.rows){proofs.set(proof.id,proof);if(snapshot.sourceValid&&planningCurrent)provenSource.add(proof.id);}
