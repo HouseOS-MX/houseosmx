@@ -45,7 +45,7 @@ export async function runFrontDeskAutomation(){
   const late=lateStandard?lateCheckoutSignals({departures:snapshot.departures,inHouse:snapshot.inHouse,operatingDate:snapshot.date,nowMinute:nowMinute(),normalCheckoutMinute:minute(apapacho.operatingRhythm.checkout),overrides}):[];
   const lateIds=new Set(late.map(subject=>`${latePrefix}${snapshot.date}-${subject.key}`));
 
-  const noShowObservations=noShowStandard?arrivalWindow.arrivals.map(stay=>({stay,observation:noShowSourceObservation(stay,snapshot.date,arrivalWindow.asOf)})).filter((row):row is {stay:typeof row.stay;observation:NonNullable<typeof row.observation>}=>Boolean(row.observation)):[];
+  const noShowObservations=noShowStandard?arrivalWindow.arrivals.map(stay=>({stay,observation:noShowSourceObservation(stay,runtime.operatingDate,arrivalWindow.asOf)})).filter((row):row is {stay:typeof row.stay;observation:NonNullable<typeof row.observation>}=>Boolean(row.observation)):[];
   const noShowIds=new Set(noShowObservations.map(row=>`${noShowPrefix}${row.stay.reservationID}`));
   const arrivalByReservation=new Map(arrivalWindow.arrivals.map(stay=>[stay.reservationID,stay]));
 

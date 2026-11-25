@@ -8,6 +8,7 @@ import {commissioningRoomMoveHistory,untouchedAutomaticRoomMoveTask} from './com
 import {retainedRequirement,turnoverCurrentDemand} from './turnover-current-demand';
 import type {CloudbedsWorkState} from './cloudbeds-work';
 import {housekeepingCalendarDate} from './housekeeping-day-view';
+import {noShowCurrentAssessment,type NoShowCurrentSource} from './no-show-current';
 
 export type RequirementSourceEvidence={
  propertyId:string; operatingDate:string; serviceDate:string; refreshedAt:string;
@@ -34,6 +35,7 @@ export type RequirementCurrentContext={
  linkedRequirements?:Requirement[];
  commissioningBaselineRetiredIds?:ReadonlySet<string>;
  retainedServiceWindow?:RequirementServiceWindowEvidence|null;
+ noShowSource?:NoShowCurrentSource|null;
 };
 export type RequirementRelevance={requirement:Requirement;category:string;disposition:'CURRENT'|'HISTORICAL'|'UNCERTAIN'|'HISTORY'|'SCHEDULED';reason:string;reasonCode:string;classification:'CLASSIFIED'|'UNKNOWN / NEEDS POLICY';policyId:string;actionable:boolean};
 const datePattern=/^\d{4}-\d{2}-\d{2}$/;
@@ -165,7 +167,11 @@ export function planCurrentRequirementDemand(rows:Requirement[],context:Requirem
   if(category==='STAYOVER'&&priorRoutineStayoverHistory(row,context))return result('HISTORICAL','Confirmed prior daily service window; untouched routine alert remains history when source freshness expires. Completion remains unverified.','SERVICE_WINDOW_COMPLETE');
   if(category==='NO_SHOW'&&!requirementSourceEstablished(context,row.propertyId)&&retainedNoShowHistory(row,context,rows,byId))return result('HISTORICAL','Retained confirmation proves the prior no-show event ended; source expiry does not create new demand. Original outcomes and separate consequences remain unchanged.','SERVICE_WINDOW_COMPLETE');
   if(!['STAYOVER','TURNOVER','ARRIVAL','DEPARTURE','OCCUPANCY_SAFETY','NO_SHOW','LATE_CHECKOUT','ROOM_MOVE_PHYSICAL','DATED_GUEST_DATA'].includes(category))return result('CURRENT','No routine retirement rule applies; preserve the governed obligation.');
-  if(!requirementSourceEstablished(context,row.propertyId))return result('UNCERTAIN','Complete live authoritative source for this House operating date is unavailable; preserve work.','SOURCE_UNAVAILABLE');
+  if(!requirementSourceEstablished(context,row.propertyId)){
+   const arrival=category==='NO_SHOW'?context.guestCases.find(record=>record.id===(row.guestCaseId||row.sourceRef)):null;
+   const retained=arrival&&noShowCurrentAssessment(arrival,{operatingDate:context.operatingDate,at:context.at}).state==='RETAINED';
+   return result('UNCERTAIN',retained?'Retained arrival outcome follow-up; current source/independent obligation clearance is unavailable. This is not confirmation of a current physical no-show.':'Complete live authoritative source for this House operating date is unavailable; preserve work.','SOURCE_UNAVAILABLE');
+  }
   const source=context.source!;
   if(['STAYOVER','TURNOVER','ARRIVAL','DEPARTURE'].includes(category)&&(['IN_PROGRESS','WAITING_EVIDENCE','WAITING_VERIFICATION','REJECTED'].includes(row.status)||(context.tasks||[]).some(task=>task.requirementId===row.id&&['IN_PROGRESS','SUBMITTED','REJECTED'].includes(task.status))))return result('CURRENT','Unfinished physical work or independent Front Desk inspection remains current across service dates.','AWAITING_VERIFICATION');
   if(row.roomId&&['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(context.rooms?.[row.roomId]||''))return result('UNCERTAIN','Canonical room block or safety consequence remains current.','ACTIVE_BLOCK');
@@ -222,11 +228,8 @@ export function planCurrentRequirementDemand(rows:Requirement[],context:Requirem
   const observation=guestCase.noShow;
   if(guestCase.status==='RESOLVED'&&guestCase.followUpStatus==='COMPLETED')return result('HISTORICAL','Canonical no-show event resolved; incomplete historical checklist fields do not create new current demand.');
   if(!observation||!datePattern.test(observation.checkIn||''))return result('UNCERTAIN','No authoritative no-show arrival-date identity is retained.');
-  const status=observation.sourceStatus.toLowerCase().replace(/\s+/g,'_');
-  const ended=['no_show','no-show','noshow','checked_in','checked_out','cancelled','canceled'].includes(status)
-   ||Boolean(observation.checkOut&&datePattern.test(observation.checkOut)&&observation.checkOut<source.operatingDate);
-  if(observation.checkIn!<source.operatingDate&&ended)return result('HISTORICAL','Prior no-show arrival event is historical under authoritative source/case dates and status; retain original observation and outcome.');
-  return result('CURRENT','Arrival/reservation condition remains actionable or its event has not authoritatively ended.');
+  const assessment=noShowCurrentAssessment(guestCase,{operatingDate:source.operatingDate,source:context.noShowSource,at:context.at,sourceEstablished:true});
+  return result(assessment.state==='RETAINED'?'HISTORICAL':assessment.state==='UNCERTAIN'?'UNCERTAIN':'CURRENT',assessment.reason,assessment.sourceConflict?'SOURCE_INCONSISTENT':assessment.state==='RETAINED'?'SERVICE_WINDOW_COMPLETE':assessment.state==='UNCERTAIN'?'SOURCE_UNAVAILABLE':'CURRENT_SERVICE_DATE');
  });
  return{decisions,unclassified:decisions.filter(row=>row.classification==='UNKNOWN / NEEDS POLICY'),scheduled:decisions.filter(row=>row.disposition==='SCHEDULED').map(row=>row.requirement),current:decisions.filter(row=>row.disposition==='CURRENT'||row.disposition==='UNCERTAIN').map(row=>row.requirement),
   historical:decisions.filter(row=>row.disposition==='HISTORICAL'),uncertain:decisions.filter(row=>row.disposition==='UNCERTAIN'),
