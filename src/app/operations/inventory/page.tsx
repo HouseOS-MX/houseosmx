@@ -105,7 +105,7 @@ export default function InventoryPage(){
    <BarInventoryThresholdPanel key={snapshot?.propertyId??"loading"} items={data?.items??[]} standard={standard}/>
 
    <section className={`card ${styles.inventoryTableCard}`}>
-    <div className={styles.tableHead}><div><h3>Live supply ledger</h3><p>{data?`${visible.length} of ${data.items.length} supplies shown · ${data.summary.categories} categories · ${data.summary.suppliers} suppliers`:"Connecting to Parrot"}</p></div><Link href="/operations/bar">← Bar dashboard</Link></div>
+    <div className={styles.tableHead}><div><h3>Live supply ledger</h3><p>{data?`${visible.length} of ${data.items.length} supplies shown · ${data.summary.categories} categories · ${data.summary.suppliers} suppliers`:"Connecting to Parrot"}</p></div><Link href="/operations/bar">← Bar overview</Link></div>
     <div className={styles.controls}>
      <div className={styles.filters}>{(Object.keys(filterLabels) as Filter[]).map(key=><button className={filter===key?styles.activeFilter:""} onClick={()=>setFilter(key)} key={key}>{filterLabels[key]}</button>)}</div>
      <select value={category} onChange={e=>setCategory(e.target.value)}><option value="ALL">All categories</option>{categories.map(value=><option value={value} key={value}>{value}</option>)}</select>

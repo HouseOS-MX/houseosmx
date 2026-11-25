@@ -1,6 +1,7 @@
 import {workAfterCleaningClearance,cleaningObstructionViews} from '@/domain/cleaning-obstruction';
 import type {AccessProfile} from '@/config/access/permissions';
 import {getSharedDocument,type StoredUser} from './house-store';
+import {LIVE_REFRESH_MS} from './live-source-policy';
 import {readCanonicalDataMany,type CanonicalResult} from './canonical-data';
 import type {CloudbedsTodaySnapshot} from './cloudbeds';
 import {buildCloudbedsOperationsQueue} from './cloudbeds-operations';
@@ -134,6 +135,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const pms=retained?.data.property?.id===STAFF_OVERVIEW_PROPERTY&&retained.data.date===operatingDate&&Array.isArray(retained.data.housekeeping)?retained:null;
  // Keep the canonical PMS 30s cache boundary and its existing stale-if-error policy.
  const sourceCurrent=Boolean(pms&&pms.sync.freshness==='LIVE'&&Number.isFinite(Date.parse(pms.sync.syncedAt))&&pms.sync.ageMs<=30_000);
+ const planningCurrent=Boolean(pms&&pms.sync.freshness==='LIVE'&&Number.isFinite(pms.sync.ageMs)&&pms.sync.ageMs>=0&&pms.sync.ageMs<=LIVE_REFRESH_MS);
  const today=pms&&operatingDateConfirmed&&pms.sync.ageMs<=15*60_000?pms.data:null;
  const sourceTime=today?pms!.sync.syncedAt:null;
  // PMS availability follows its own calendar source; dated work still requires the exact House day above.
@@ -152,7 +154,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const [[workRead,lateCheckout,ledger],toolsDocument]=await measureActionPhase('overview_work_join',()=>Promise.all([dependentRead,toolsRead]));
  const tools=toolsDocument?.state as Partial<ToolsState>|undefined,planning=projectOverviewPlanning(access,tools,house,profile,user,houseSurface,operatingDate,birthdayDate);
  const workDocument=workRead?.document??null;
- const queue=today&&ledger&&lateCheckout!==null?buildCloudbedsOperationsQueue(today,{lateCheckoutState:lateCheckout.document?.state,roomMoves:roomMovesForOperatingDate(ledger,operatingDate)}):null;
+ const queue=today&&ledger&&lateCheckout!==null?buildCloudbedsOperationsQueue(today,{lateCheckoutState:lateCheckout.document?.state,roomMoves:roomMovesForOperatingDate(ledger,operatingDate),sourceConfirmation:{at:pms!.sync.syncedAt,current:planningCurrent}}):null;
  if(queue)queue.sourceFreshness=sourceCurrent?'LIVE':'STALE';
  const work=workAfterCleaningClearance(queue?.turnover||[],normalizeCloudbedsWorkRecord(workDocument?.state),cleaningObstructionViews(house?.guestCases||[])),blocked=openBedBlockUnitIds(house?.guestCases||[],queue?{date:queue.date,asOf:queue.asOf,items:queue.turnover,work}:undefined);
  const population=access.priorities&&house&&tools&&requirementsRead&&controlsRead?await settled(()=>measureActionPhase('overview_population',async()=>{

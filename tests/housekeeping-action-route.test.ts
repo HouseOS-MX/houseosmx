@@ -111,6 +111,19 @@ describe('physically reconciled room-move canonical Cleaning execution',()=>{
 afterEach(()=>vi.useRealTimers());
 
 describe("canonical Housekeeping action route and CAS",()=>{
+ it.each(['planned','approved-late','expired'] as const)('does not turn retained %s departure planning into Cleaning execution',async kind=>{
+  const {buildCloudbedsOperationsQueue}=await vi.importActual<typeof import('@/server/cloudbeds-operations')>('@/server/cloudbeds-operations');
+  vi.setSystemTime(new Date(`${date}T16:14:19.466Z`));const sourceAt=new Date(Date.now()-(kind==='expired'?300001:230972)).toISOString();
+  const stay={reservationID:'synthetic-planned-stay',guestName:'Synthetic guest',guestCount:1,guestCountEstimated:false,occupiedUnits:1,roomID:'cb-24-1',roomName:'24 - bed 1',assignedRooms:[{roomID:'cb-24-1',roomName:'24 - bed 1'}],status:'checked_in',checkIn:date,checkOut:date,estimatedArrivalTime:null};
+  const source:import('@/server/cloudbeds').CloudbedsTodaySnapshot={ok:true,source:'cloudbeds',property:{id:'8335835769864192',name:'Apapacho'},date,asOf:sourceAt,counts:{arrivals:0,departures:1,arrivalUnits:0,pendingArrivalUnits:0,departureUnits:1,pendingDepartureUnits:1,inHouseReservations:1,inHouseGuests:1,occupiedUnits:1,availableUnits:121,bookedUnits:1,configuredBedCapacity:122,liveRoomUnits:122,occupancyPct:0,occupancyEstimated:false,housekeepingAvailable:true,dirtyUnits:0,vacantDirtyUnits:0},arrivals:[],departures:[stay],inHouse:[stay],rooms:[],housekeeping:[{roomID:'cb-24-1',roomName:'24 - bed 1',roomTypeID:null,roomTypeName:null,roomOccupied:true,roomCondition:'clean',roomBlocked:false,doNotDisturb:false,refusedService:false,vacantPickup:false}]};
+  const lateCheckoutState=kind==='approved-late'?{[stay.reservationID]:{reservationID:stay.reservationID,guestName:stay.guestName,checkoutTime:'13:30',checkoutMinute:810,approvedBy:'Synthetic authorized manager',approvedAt:sourceAt}}:undefined;
+  mock.queue={...buildCloudbedsOperationsQueue(source,{sourceConfirmation:{at:sourceAt,current:kind!=='expired'},lateCheckoutState}),sourceFreshness:'LIVE'};
+  const target=mock.queue.turnover[0];expect(target.workReleased).toBe(false);if(kind==='planned'){expect(target.departureCheckout?.state).toBe('NOT_DUE');expect(target.dueAt).not.toBe('Resolve now');}
+  const response=await post(target.id,'START');expect(response.status).toBe(kind==='planned'?404:409);
+  const error=(await response.json()).error as string;expect(error).toMatch(kind==='planned'?/not an active Cleaning turnover/:kind==='approved-late'?/Cloudbeds reports this unit as occupied/:/canonical Housekeeping date\/source is unavailable/);
+  if(kind==='approved-late')expect(target).toMatchObject({releaseState:'LATE_CHECKOUT_HOLD',departureReleaseTime:'13:30'});
+  expect(mock.profileRead).toHaveBeenCalled();expect(mock.save).not.toHaveBeenCalled();expect(mock.physicalCommit).not.toHaveBeenCalled();expect(mock.lifecycle).not.toHaveBeenCalled();expect(mock.sync).not.toHaveBeenCalled();expect(mock.events).not.toHaveBeenCalled();
+ });
  it('admits the exact current calendar-day work before 07:00 from its canonical source',async()=>{
   vi.setSystemTime(new Date('2026-10-01T06:00:00-06:00'));mock.queue.asOf=new Date().toISOString();mock.house.operatingDate='2026-09-30';mock.prelaunch=true;
   expect((await post()).status).toBe(200);expect(mock.save.mock.calls[0][0]).toBe('housekeeping-2026-10-01');

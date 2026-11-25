@@ -26,6 +26,7 @@ export function cloudbedsReconciliationTitle(item:CloudbedsWorkItem){
  const location=item.mappingConfidence==="UNMAPPED"?item.roomName||item.roomID||item.reservationID:workTitle(item);
  if(item.mappingConfidence==="UNMAPPED")return `Unmapped Cloudbeds unit · ${location}`;
  if(item.readinessReason==="OCCUPANCY_CONFLICT")return `Conflicting current occupancy · ${location}`;
+ if(item.readinessReason==='DEPARTURE'&&item.departureCheckout?.state==='NOT_DUE')return `Checkout planned · ${location}`;
  return `Current occupant state unresolved · ${location}`;
 }
 
