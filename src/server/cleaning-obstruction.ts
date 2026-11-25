@@ -53,7 +53,7 @@ async function context(command:ObstructionCommand){
  const runtime=house?.state as RuntimeState|undefined,tools=(toolsDoc?.state||{}) as Partial<ToolsState>;
  if(!runtime||runtime.operatingDate!==today.data.date||!Array.isArray(runtime.guestCases)||command.date>today.data.date||command.action==='REPORT'&&command.date!==today.data.date)throw Error('Current dated House state is unavailable.');
  const [late,currentWorkDoc]=await Promise.all([getSharedDocument(lateCheckoutScope(today.data.date)),today.data.date===command.date?Promise.resolve(workDoc):getSharedDocument(cloudbedsWorkScope(today.data.date))]);
- const queue={...buildCloudbedsOperationsQueue(today.data,{lateCheckoutState:late?.state,roomMoves:roomMovesForOperatingDate(ledger,today.data.date)}),sourceFreshness:'LIVE'};
+ const queue={...buildCloudbedsOperationsQueue(today.data,{lateCheckoutState:late?.state,roomMoves:roomMovesForOperatingDate(ledger,today.data.date),sourceConfirmation:{at:today.sync.syncedAt,current:today.sync.freshness==='LIVE'}}),sourceFreshness:'LIVE'};
  const linked=command.action==='CLEAR'?runtime.guestCases.find(g=>g.id===command.caseId)?.cleaningObstruction:undefined;
  const matches=queue.turnover.filter(i=>command.action==='REPORT'?i.id===command.workId:i.roomID===linked?.unitId);
  if(matches.length>1||command.action==='REPORT'&&matches.length!==1)throw Error('Exact-unit turnover identity is unavailable.');

@@ -261,6 +261,8 @@
       "feat/d-bar-completion-checklists-20261125": false,
       "fix/c-capacity-attention-layout-20261125": false,
       "fix/a-parrot-inventory-cadence-20261125": false,
+      "fix/b-departure-checkout-boundary-20261125": false,
+      "fix/c-no-show-current-retained-20261125": false,
       "ui/d-contextual-handover-20261125": false
     }
   },

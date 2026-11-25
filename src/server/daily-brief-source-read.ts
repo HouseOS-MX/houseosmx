@@ -13,7 +13,7 @@ import {getThreeSOverview} from '@/server/three-s-read';
 export async function readDailyBriefSources(){
  const today=await getCanonicalCloudbedsToday();
  const [late,ledger,threeS]=await Promise.all([getSharedDocument(lateCheckoutScope(today.data.date)),getCloudbedsRoomMoveLedger(),getThreeSOverview()]);
- const queue={...buildCloudbedsOperationsQueue(today.data,{lateCheckoutState:late?.state,roomMoves:roomMovesForOperatingDate(ledger,today.data.date)}),sourceFreshness:today.sync.freshness};
+ const queue={...buildCloudbedsOperationsQueue(today.data,{lateCheckoutState:late?.state,roomMoves:roomMovesForOperatingDate(ledger,today.data.date),sourceConfirmation:{at:today.sync.syncedAt,current:today.sync.freshness==='LIVE'}}),sourceFreshness:today.sync.freshness};
  const population=await getCurrentRequirementPopulation({today,queue});
  const control=await getRetainedControlQueue({population});
  return{threeS,control,queue};
