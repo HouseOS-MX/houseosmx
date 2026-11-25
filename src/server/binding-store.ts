@@ -78,6 +78,22 @@ export async function readSelectedAttentionReceipt(actorId:string,propertyId:str
  const q=new URLSearchParams({p_actor:actorId,p_property:propertyId,p_request:requestId});
  return remoteRequest<{receipt:import('@/domain/requirement-attention-history').AttentionHistoryReceipt|null}>(`rpc/houseos_read_selected_attention_receipt?${q}`,{signal:AbortSignal.timeout(15_000)});
 }
+
+/** Explicit Owner review only. Never called while Overview opens; POSTs have no
+ * automatic replay. Request recovery reads the original immutable receipt. */
+export async function readOwnerAttentionVersions(actorId:string,propertyId:string,ids:string[]){
+ return remoteRequest<import('./owner-attention-review').OwnerAttentionSnapshot>('rpc/houseos_owner_attention_versions',{method:'POST',signal:AbortSignal.timeout(15_000),body:JSON.stringify({p_actor:actorId,p_property:propertyId,p_ids:ids})});
+}
+export async function previewOwnerAttention(actorId:string,propertyId:string,versions:import('@/domain/owner-attention-review').OwnerAttentionVersion[],reason:string){
+ return remoteRequest<import('@/domain/owner-attention-review').OwnerAttentionPreview>('rpc/houseos_preview_owner_attention',{method:'POST',signal:AbortSignal.timeout(15_000),body:JSON.stringify({p_actor:actorId,p_property:propertyId,p_versions:versions,p_reason:reason})});
+}
+export async function recordOwnerAttention(actorId:string,propertyId:string,command:import('@/domain/owner-attention-review').OwnerAttentionCommand){
+ return remoteRequest<import('@/domain/owner-attention-review').OwnerAttentionReceipt|{conflict:true;notCommitted:true;requestId:string;error:string}>('rpc/houseos_record_owner_attention',{method:'POST',signal:AbortSignal.timeout(15_000),body:JSON.stringify({p_actor:actorId,p_property:propertyId,p_versions:command.versions,p_request:command.requestId,p_token:command.previewToken,p_reason:command.reason})});
+}
+export async function readOwnerAttentionReceipt(actorId:string,propertyId:string,requestId:string){
+ const q=new URLSearchParams({p_actor:actorId,p_property:propertyId,p_request:requestId});
+ return remoteRequest<{receipt:import('@/domain/owner-attention-review').OwnerAttentionReceipt|null}>(`rpc/houseos_read_owner_attention_receipt?${q}`,{signal:AbortSignal.timeout(15_000)});
+}
 type CommissioningBaselineProof={schemaVersion:1;propertyId:string;proofs:Array<{id:string;updatedAt:string;controlUpdatedAt:string|null}>};
 let inFlightBaselineProof:Promise<CommissioningBaselineProof>|undefined;
 /** Same fixed property/backend as the existing reader. Share only overlapping
