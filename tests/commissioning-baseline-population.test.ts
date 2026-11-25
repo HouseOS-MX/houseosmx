@@ -6,6 +6,7 @@ const mocks=vi.hoisted(()=>({document:vi.fn(),proof:vi.fn()}));
 vi.mock('@/server/house-store',()=>({getSharedDocument:mocks.document,storageMode:()=> 'sqlite'}));
 vi.mock('@/server/binding-store',()=>({readCommissioningBaselineProof:mocks.proof}));
 import {baselineReadStamp,commissioningBaselineRetiredIds} from '@/server/commissioning-baseline';
+import {createOwnerReadDiagnostic,withOwnerReadDiagnostic,ownerReadPhase,ownerReadAttempt} from '@/server/owner-attention-read-diagnostic';
 beforeEach(()=>{vi.clearAllMocks();mocks.document.mockResolvedValue({state:{baseline:{schemaVersion:1}}});});
 it('applies confirmed baseline history before unavailable PMS without changing work or physical blocks',()=>{
  const r=row('FD-AUTO-MOVE-OLD',{source:'GUEST',subjectType:'GUEST_CASE',guestCaseId:'FD-AUTO-MOVE-OLD',status:'WAITING_VERIFICATION'}),ctx=context({source:null,commissioningBaselineRetiredIds:new Set([r.id]),rooms:{'room-1':'BLOCKED'}}),before=JSON.stringify({r,ctx});
@@ -34,4 +35,31 @@ it('accepts only proofs bound to the same saved Requirement/control read; concur
  expect(await commissioningBaselineRetiredIds([r],{})).toEqual(new Set([r.id]));
  await expect(commissioningBaselineRetiredIds([{...r,updatedAt:'2026-11-11T12:00:00.123001Z'}],{})).rejects.toThrow(/changed during read/);
  mocks.proof.mockRejectedValue(Error('Storage unavailable'));await expect(commissioningBaselineRetiredIds([r],{})).rejects.toThrow(/Storage unavailable/);
+});
+
+it('keeps shared frozen baseline errors unchanged and diagnostic attempts local to concurrent Owner readers',async()=>{
+ const error=Object.freeze(Error('Shared canonical proof unavailable')),before=Object.getOwnPropertyDescriptors(error);
+ let reject!:(error:unknown)=>void;const shared=new Promise((_,r)=>{reject=r;});mocks.proof.mockReturnValue(shared);
+ const first=createOwnerReadDiagnostic(),second=createOwnerReadDiagnostic();
+ const run=(d:typeof first,attempt:1|2)=>withOwnerReadDiagnostic(d,async()=>{ownerReadAttempt(attempt);ownerReadPhase('POPULATION_OTHER');try{await commissioningBaselineRetiredIds([],{});}catch(caught){return caught;}});
+ const one=run(first,1),two=run(second,2),outside=commissioningBaselineRetiredIds([],{}).catch(caught=>caught);
+ reject(error);expect(await one).toBe(error);expect(await two).toBe(error);expect(await outside).toBe(error);
+ expect(first).toEqual({phase:'BASELINE_RPC',attempt:1});expect(second).toEqual({phase:'BASELINE_RPC',attempt:2});
+ expect(Object.getOwnPropertyDescriptors(error)).toEqual(before);expect(ownerReadPhase('SAVED_INPUTS')).toBeUndefined();expect(mocks.proof).toHaveBeenCalledTimes(3);
+});
+
+it('preserves primitive proof failures and distinguishes shape/stamp guards without message matching',async()=>{
+ const r=row('known',{updatedAt:'2026-11-11T12:00:00.123+00:00'});
+ for(const [proof,error,phase] of [[undefined,'primitive failure','BASELINE_RPC'],[null,undefined,'BASELINE_SHAPE'],[{schemaVersion:1,propertyId:'8335835769864192',proofs:[{id:r.id,updatedAt:'2026-11-11T12:00:01.123000Z',controlUpdatedAt:null}]},undefined,'BASELINE_VERSION']] as const){
+  const d=createOwnerReadDiagnostic();if(error)mocks.proof.mockRejectedValue(error);else mocks.proof.mockResolvedValue(proof);
+  const caught=await withOwnerReadDiagnostic(d,async()=>{try{await commissioningBaselineRetiredIds([r],{});}catch(c){return c;}});
+  if(error)expect(caught).toBe(error);else expect(caught).toBeInstanceOf(Error);expect(d.phase).toBe(phase);
+ }
+});
+
+it('restores the caller phase only after successful baseline classification or preinstall absence',async()=>{
+ const d=createOwnerReadDiagnostic();mocks.proof.mockResolvedValue({schemaVersion:1,propertyId:'8335835769864192',proofs:[]});
+ await withOwnerReadDiagnostic(d,async()=>{ownerReadPhase('POPULATION_OTHER');expect(await commissioningBaselineRetiredIds([],{})).toEqual(new Set());expect(d.phase).toBe('POPULATION_OTHER');
+  mocks.document.mockResolvedValue({state:{}});expect(await commissioningBaselineRetiredIds([],{})).toEqual(new Set());expect(d.phase).toBe('POPULATION_OTHER');});
+ expect(mocks.proof).toHaveBeenCalledOnce();
 });

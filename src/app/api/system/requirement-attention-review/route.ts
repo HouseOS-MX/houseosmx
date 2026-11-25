@@ -5,17 +5,18 @@ import {OWNER_ATTENTION_PROPERTY,ownerAttentionAction,ownerAttentionRequestId,va
 import {loadOwnerAttentionReview} from '@/server/owner-attention-review';
 import {previewOwnerAttention,recordOwnerAttention,readOwnerAttentionReceipt} from '@/server/binding-store';
 import {withHumanAttribution} from '@/server/human-attribution-context';
+import {createOwnerReadDiagnostic,withOwnerReadDiagnostic,ownerReadPhase,ownerReadDiagnosticHeaders,type OwnerReadDiagnostic} from '@/server/owner-attention-read-diagnostic';
 const headers={'cache-control':'no-store'};
 export const runtime='nodejs';export const dynamic='force-dynamic';
-const unavailable=()=>Response.json({ok:false,error:'Canonical Owner review is unavailable. No result is confirmed; keep the original request reference.'},{status:503,headers});
+const unavailable=(diagnostic?:OwnerReadDiagnostic)=>Response.json({ok:false,error:'Canonical Owner review is unavailable. No result is confirmed; keep the original request reference.'},{status:503,headers:{...headers,...ownerReadDiagnosticHeaders(diagnostic)}});
 async function access(){const a=await authorizeDataAccess(['SYSTEM_CONFIG_EDIT']);if('response'in a)return a;if(!a.user.active||a.user.role!=='Owner'||!hasPermission(a.profile,'SYSTEM_CONFIG_EDIT')||!hasPropertyAccess(a.profile,OWNER_ATTENTION_PROPERTY))return{response:Response.json({ok:false,error:'Active Owner system/property access is required.'},{status:403,headers})};return a;}
-export async function GET(request:Request){try{const a=await access();if('response'in a)return a.response;const q=new URL(request.url).searchParams;
- if(q.size===0){const review=await loadOwnerAttentionReview(a.user.id);if(!validOwnerAttentionList(review))return unavailable();return Response.json({ok:true,actorId:a.user.id,review},{headers});}
+export async function GET(request:Request){let diagnostic:OwnerReadDiagnostic|undefined;try{const a=await access();if('response'in a)return a.response;const q=new URL(request.url).searchParams;
+ if(q.size===0){diagnostic=createOwnerReadDiagnostic();return await withOwnerReadDiagnostic(diagnostic,async()=>{const review=await loadOwnerAttentionReview(a.user.id);if(!validOwnerAttentionList(review)){ownerReadPhase('OUTPUT_SHAPE');return unavailable(diagnostic);}return Response.json({ok:true,actorId:a.user.id,review},{headers});});}
  if(q.size!==1||q.getAll('requestId').length!==1||!ownerAttentionRequestId(q.get('requestId')))return Response.json({ok:false,error:'One original request ID is required.'},{status:400,headers});
  const requestId=q.get('requestId')!,result=await readOwnerAttentionReceipt(a.user.id,OWNER_ATTENTION_PROPERTY,requestId);
  if(!result||result.receipt!==null&&(!validOwnerAttentionReceipt(result.receipt)||result.receipt.actorUserId!==a.user.id||result.receipt.requestId!==requestId))return unavailable();
  return Response.json({ok:true,actorId:a.user.id,requestId,...result},{headers});
- }catch{return unavailable();}}
+ }catch{return unavailable(diagnostic);}}
 async function post(request:Request){try{const a=await access();if('response'in a)return a.response;
  const origin=request.headers.get('origin'),host=request.headers.get('host')||new URL(request.url).host,protocol=request.headers.get('x-forwarded-proto')||new URL(request.url).protocol.replace(':','');
  if(!origin||new URL(origin).origin!==protocol+'://'+host)return Response.json({ok:false,error:'Same-origin Owner action required.'},{status:403,headers});

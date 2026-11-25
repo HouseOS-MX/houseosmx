@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/b-owner-attention-read-phase-20261125": false,
       "fix/b-owner-attention-coherent-read-20261125": false,
       "fix/b-owner-attention-audit-batch-20261125": false,
       "fix/a-madrilena-confirmation-preservation-20261125": false,
