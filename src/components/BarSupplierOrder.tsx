@@ -2,6 +2,7 @@
 import {useState} from 'react';
 import {supplierGroups,supplierOrderExport} from '@/domain/bar-purchases';
 import type {BarOrder} from '@/domain/bar-replenishment';
+import {isMadrilenaReplenishment} from '@/domain/bar-alcohol-purchasing';
 import table from './BarInventoryThresholdPanel.module.css';
 import styles from './BarAlcoholDynamicCost.module.css';
 const money=(n:number|null)=>n===null?'Unavailable':new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(n);
@@ -17,8 +18,8 @@ export function BarSupplierOrder({order,received,quantities,setQuantity,disabled
   <div className={table.tableWrap}><table><thead><tr><th>Supply</th><th className={styles.numeric}>Stock / PAR</th><th className={styles.numeric}>{order.calculationBasis==='PARROT_STOCK_TO_PAR'?'Recorded orders · separate':'Outstanding'}</th><th className={styles.numeric}>{order.status==='DRAFT'?'Still to order':'Original ordered quantity'}</th><th className={styles.numeric}>Unit / estimated cost</th>{['ORDERED','PART_RECEIVED'].includes(order.status)&&<th>Actual received now</th>}</tr></thead><tbody>{group.lines.map(row=><tr key={row.uuid}>
    <td><b>{row.name}</b><small>{row.supplier?.name||'Supplier not recorded'} · {row.supplyId||row.uuid}</small>{[...row.warnings,row.reason,row.purchaseWarning].filter(Boolean).map((warning,i)=><small key={i}>{warning}</small>)}</td>
    <td className={styles.numeric}><b>{row.reason==='Usable current stock unconfirmed'?'Unknown':row.current} / {row.par??'Unknown'}</b><small>{row.unit||'Unit unconfirmed'}</small></td><td className={styles.numeric}>{row.outstanding}</td>
-   <td className={styles.numeric}><b>{row.purchaseQuantity??'Unconfirmed'}</b><small>{row.purchaseUnit||`Known PAR gap: ${displayGap(row.quantity)} ${row.unit||'source units'}`}</small>{order.status!=='DRAFT'&&row.purchaseQuantity!==null&&<small>{received[row.uuid]||0} received{order.status==='SHORT_DELIVERY'?` · ${row.purchaseQuantity-(received[row.uuid]||0)} short`:''}</small>}</td>
-   <td className={styles.numeric}><b>{money(row.purchaseAmount)}</b><small>{money(row.unitCost)} / {row.costUnitConfirmed===false||!row.purchaseUnit?'source price · unit unconfirmed':row.purchaseUnit}</small></td>
+   <td className={styles.numeric}><b>{row.purchaseQuantity??'Unconfirmed'}</b><small>{row.purchaseUnit||`Known PAR gap: ${displayGap(row.quantity)} ${isMadrilenaReplenishment(row)?row.unit||'source units':'presentations'}`}</small>{order.status!=='DRAFT'&&row.purchaseQuantity!==null&&<small>{received[row.uuid]||0} received{order.status==='SHORT_DELIVERY'?` · ${row.purchaseQuantity-(received[row.uuid]||0)} short`:''}</small>}</td>
+   <td className={styles.numeric}><b>{money(row.purchaseAmount)}</b><small>{money(row.unitCost)} / {row.costUnitConfirmed===false||isMadrilenaReplenishment(row)&&!row.purchaseUnit?'source price · unit unconfirmed':row.purchaseUnit||'presentation'}</small></td>
    {['ORDERED','PART_RECEIVED'].includes(order.status)&&<td>{row.purchaseQuantity!==null&&row.purchaseQuantity>0?<label>{row.purchaseQuantity-(received[row.uuid]||0)} outstanding<input aria-label={`${row.name} received now`} type="number" min="0" step="1" max={row.purchaseQuantity-(received[row.uuid]||0)} disabled={disabled||!canManage} value={quantities[row.uuid]||''} onChange={e=>setQuantity(row.uuid,e.target.value)}/></label>:'Not ordered'}</td>}
   </tr>)}</tbody></table></div>
  </section>)}</div>;
