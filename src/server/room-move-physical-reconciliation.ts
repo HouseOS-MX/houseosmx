@@ -51,7 +51,7 @@ export async function reconcileRoomMovePhysical(command:RoomMoveReconciliationCo
   const ledger=normalizeRoomMoveLedger(ledgerDoc?.state),move=ledger.moves.find(m=>m.operatingDate===id.sourceDate&&m.reservationID===id.reservationID&&m.fromPhase==='IN_HOUSE'&&m.toPhase==='IN_HOUSE'&&m.removedUnits.some(u=>u.roomID===id.unitId));
   if(!move)return reply('The original retained in-house move evidence is unavailable.');
   if(openBedBlockUnitIds(runtime.guestCases.filter(c=>c.id!==row.id)).has(id.unitId)||['BLOCKED','BED_BUG_CONTAINMENT','SPECIAL_HOLD','AT_RISK'].includes(runtime.rooms?.[row.roomId!]||''))return reply('An independent physical hold remains.');
-  const queue={...buildCloudbedsOperationsQueue(today.data,{lateCheckoutState:late?.state,roomMoves:roomMovesForOperatingDate(ledger,command.date)}),sourceFreshness:'LIVE'};
+  const queue={...buildCloudbedsOperationsQueue(today.data,{lateCheckoutState:late?.state,roomMoves:roomMovesForOperatingDate(ledger,command.date),sourceConfirmation:{at:today.sync.syncedAt,current:today.sync.freshness==='LIVE'}}),sourceFreshness:'LIVE'};
   const items=queue.turnover.filter(i=>i.id===command.workId&&i.roomID===id.unitId&&i.houseRoomId===row.roomId);
   const item=items[0];if(items.length!==1||item.kind!=='TURNOVER'||item.ownerFunction!=='Cleaning'||item.workReleased!==true||item.roomOccupied!==false||item.roomBlocked!==false||!['EXACT_ID','EXACT_LABEL'].includes(item.mappingConfidence||''))return reply('No exact current released turnover can bind. Original terminal records were not reopened.');
   if([item.id,`turnover-${id.sourceDate}-${id.unitId}`].some(workId=>activeBlockingTurnoverDefects(tools.maintenanceTickets||[],workId).length))return reply('An independent blocking Maintenance defect remains.');

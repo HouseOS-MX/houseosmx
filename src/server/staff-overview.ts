@@ -152,7 +152,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const [[workRead,lateCheckout,ledger],toolsDocument]=await measureActionPhase('overview_work_join',()=>Promise.all([dependentRead,toolsRead]));
  const tools=toolsDocument?.state as Partial<ToolsState>|undefined,planning=projectOverviewPlanning(access,tools,house,profile,user,houseSurface,operatingDate,birthdayDate);
  const workDocument=workRead?.document??null;
- const queue=today&&ledger&&lateCheckout!==null?buildCloudbedsOperationsQueue(today,{lateCheckoutState:lateCheckout.document?.state,roomMoves:roomMovesForOperatingDate(ledger,operatingDate)}):null;
+ const queue=today&&ledger&&lateCheckout!==null?buildCloudbedsOperationsQueue(today,{lateCheckoutState:lateCheckout.document?.state,roomMoves:roomMovesForOperatingDate(ledger,operatingDate),sourceConfirmation:{at:pms!.sync.syncedAt,current:sourceCurrent}}):null;
  if(queue)queue.sourceFreshness=sourceCurrent?'LIVE':'STALE';
  const work=workAfterCleaningClearance(queue?.turnover||[],normalizeCloudbedsWorkRecord(workDocument?.state),cleaningObstructionViews(house?.guestCases||[])),blocked=openBedBlockUnitIds(house?.guestCases||[],queue?{date:queue.date,asOf:queue.asOf,items:queue.turnover,work}:undefined);
  const population=access.priorities&&house&&tools&&requirementsRead&&controlsRead?await settled(()=>measureActionPhase('overview_population',async()=>{

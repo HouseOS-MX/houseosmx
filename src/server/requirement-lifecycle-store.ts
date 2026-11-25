@@ -8,7 +8,11 @@ type State={controls:Record<string,RequirementLifecycleControl>};
 const normalize=(value:unknown):State=>{if(!value||typeof value!=="object"||Array.isArray(value))return{controls:{}};const row=value as Record<string,unknown>;return{controls:row.controls&&typeof row.controls==="object"&&!Array.isArray(row.controls)?row.controls as Record<string,RequirementLifecycleControl>: {}};};
 export const controlsFromLifecycleDocument=(document:SharedDocument|null)=>normalize(document?.state).controls;
 
-export async function listRequirementLifecycleControls(){const doc=await getSharedDocument(SCOPE);return normalize(doc?.state).controls;}
+export async function listRequirementLifecycleControls(options:{requireDocument?:boolean}={}){
+ const doc=await getSharedDocument(SCOPE),state=doc?.state;
+ if(options.requireDocument&&(!state||typeof state!=='object'||Array.isArray(state)||!('controls' in state)||!state.controls||typeof state.controls!=='object'||Array.isArray(state.controls)))throw Error('Canonical Requirement lifecycle controls are unavailable.');
+ return normalize(state).controls;
+}
 export async function getRequirementLifecycleControl(requirementId:string){return (await listRequirementLifecycleControls())[requirementId]||null;}
 
 export async function updateRequirementLifecycleControl(requirementId:string,updatedBy:string,updater:(current:RequirementLifecycleControl)=>RequirementLifecycleControl,initialDocument?:SharedDocument|null){
