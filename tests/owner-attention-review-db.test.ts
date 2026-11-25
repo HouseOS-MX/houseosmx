@@ -1,5 +1,5 @@
 import {beforeAll,beforeEach,afterAll,expect,it} from 'vitest';
-import {readFileSync,writeFileSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import type {PGlite} from '@electric-sql/pglite';
 import {fixtureDatabase,reset,document,requirement,OWNER,OTHER,PROPERTY,id} from './commissioning-reset-fixture';
@@ -25,7 +25,7 @@ beforeAll(async()=>{
  await db.exec(readFileSync('tests/fixtures/owner-review-installed-proof-rows.sql','utf8'));
  metadata=await catalogue();await db.exec(readFileSync('database/proposals/owner_proven_ended_attention.sql','utf8'));
 },30000);
-afterAll(async()=>{if(db){const functions=await query("select proname,md5(prosrc) as body_md5,pg_get_userbyid(proowner) owner,prosecdef,provolatile,proacl::text acl,proconfig from pg_proc where proname like 'houseos_owner_attention_%' or proname in('houseos_preview_owner_attention','houseos_record_owner_attention','houseos_read_owner_attention_receipt') order by proname");writeFileSync('.isolated/owner-prepared-function-fingerprints.json',JSON.stringify(functions,null,2));await db.close();}});
+afterAll(async()=>{if(db)await db.close();});
 beforeEach(async()=>{
  await db.exec('truncate houseos_shared_documents,houseos_requirements,houseos_operational_events,houseos_users cascade');await reset(db);
  day=await scalar("select to_char(timezone('America/Mexico_City',statement_timestamp())-interval '7 hours','YYYY-MM-DD') v");
