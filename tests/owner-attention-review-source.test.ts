@@ -99,8 +99,18 @@ it('observes version RPC, malformed proof and second coherent-change failures wi
  for(const kind of ['rpc','shape','change'] as const){m.versions.mockClear();m.population.mockClear();const error=Object.freeze(Error('Private version RPC failure')),d=createOwnerReadDiagnostic();m.mutateProof=s=>{if(kind==='rpc')throw error;if(kind==='shape')s.rows.pop();if(kind==='change')s.sourceAsOf='2026-10-27T19:00:01.000Z';};
   const caught=await withOwnerReadDiagnostic(d,async()=>{try{await loadOwnerAttentionReview('synthetic-owner');}catch(e){return e;}});
   expect(caught).toBeInstanceOf(Error);if(kind==='rpc')expect(caught).toBe(error);
-  expect(d).toEqual({phase:kind==='rpc'?'VERSIONS_RPC':kind==='shape'?'PROOF_SHAPE':'READ_CHANGED_SECOND',attempt:kind==='change'?2:1});
+  expect(d).toEqual({phase:kind==='rpc'?'VERSIONS_RPC':kind==='shape'?'PROOF_ROWS':'READ_CHANGED_SECOND',attempt:kind==='change'?2:1});
   expect(m.versions).toHaveBeenCalledTimes(kind==='change'?2:1);expect(m.population).toHaveBeenCalledTimes(kind==='change'?2:1);
  }
  expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each([
+ ['envelope','PROOF_ENVELOPE'],['date','PROOF_DATE'],['clock-type','PROOF_SOURCE_CLOCK'],['missing-row','PROOF_ROWS'],['duplicate','PROOF_ROWS'],['null-row','PROOF_ROWS'],
+ ['foreign-id','PROOF_ROW_ID'],['version','PROOF_ROW_VERSION'],['original','PROOF_ORIGINAL'],['context','PROOF_ROW_CONTEXT'],['qualification','PROOF_ROW_CONTEXT'],['archived','PROOF_ROW_CONTEXT'],['original-clock','PROOF_SOURCE_CLOCK'],['new-clock','PROOF_SOURCE_CLOCK'],
+] as const)('observes the existing %s guard without retrying, suppressing or exposing its rejected proof',async(kind,phase)=>{
+ const d=createOwnerReadDiagnostic();m.mutateProof=s=>{if(kind==='envelope')s.sourceValid=null;if(kind==='date')s.operatingDate='2026-02-30';if(kind==='clock-type')s.sourceAsOf=42;if(kind==='missing-row')s.rows.pop();if(kind==='duplicate')s.rows[1]={...s.rows[0]};if(kind==='null-row')s.rows[0]=null;if(kind==='foreign-id')s.rows[0].id=id(99);if(kind==='version')s.rows[0].rowHash='invalid';if(kind==='original')m.rows[0].updatedAt='invalid';if(kind==='context')s.rows[0].contextHash='invalid';if(kind==='qualification')s.rows[0].qualification=null;if(kind==='archived')s.rows[0].archived=null;if(kind==='original-clock'){m.saved.data.asOf=null;s.sourceAsOf=staffInstant;}if(kind==='new-clock')s.sourceAsOf='invalid';};
+ const caught=await withOwnerReadDiagnostic(d,async()=>{try{await loadOwnerAttentionReview('synthetic-owner');}catch(e){return e;}});
+ expect(caught).toBeInstanceOf(Error);expect(d).toEqual({phase,attempt:1});expect(m.population).toHaveBeenCalledOnce();expect(m.versions).toHaveBeenCalledOnce();expect(fetch).not.toHaveBeenCalled();
+ if(kind==='null-row')expect(caught).toBeInstanceOf(TypeError);else expect((caught as Error).message).toBe(['envelope','date','clock-type','missing-row','duplicate'].includes(kind)?'Canonical version/source proof is unavailable or changed during review.':['original-clock','new-clock'].includes(kind)?'Canonical source proof is unavailable during review.':'Canonical versions are unavailable during review. Reload the saved list.');
 });

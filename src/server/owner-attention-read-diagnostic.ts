@@ -1,6 +1,6 @@
 import {AsyncLocalStorage} from 'node:async_hooks';
 
-const phases=['SAVED_INPUTS','BASELINE_RPC','BASELINE_SHAPE','BASELINE_VERSION','POPULATION_OTHER','VERSIONS_RPC','PROOF_SHAPE','READ_CHANGED_SECOND','OUTPUT_SHAPE'] as const;
+const phases=['SAVED_INPUTS','BASELINE_RPC','BASELINE_SHAPE','BASELINE_VERSION','POPULATION_OTHER','VERSIONS_RPC','PROOF_SHAPE','PROOF_ENVELOPE','PROOF_DATE','PROOF_ROWS','PROOF_ROW_ID','PROOF_ROW_VERSION','PROOF_ORIGINAL','PROOF_ROW_CONTEXT','PROOF_SOURCE_CLOCK','READ_CHANGED_SECOND','OUTPUT_SHAPE'] as const;
 export type OwnerReadPhase=typeof phases[number];
 export type OwnerReadDiagnostic={phase:OwnerReadPhase;attempt:1|2};
 const context=new AsyncLocalStorage<OwnerReadDiagnostic>();
