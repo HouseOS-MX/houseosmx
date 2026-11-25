@@ -266,7 +266,8 @@
       "fix/b-departure-checkout-boundary-20261125": false,
       "fix/c-no-show-current-retained-20261125": false,
       "ui/d-contextual-handover-20261125": false,
-      "fix/b-departure-planning-cue-20261125": false
+      "fix/b-departure-planning-cue-20261125": false,
+      "ui/b-owner-attention-review-20261125": false
     }
   },
   "crons": [

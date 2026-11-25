@@ -3,7 +3,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {afterEach,expect,it,vi} from 'vitest';
 import {HouseConditionCard} from '@/components/HouseConditionCard';
 import type {OverviewRequirementSummary} from '@/domain/overview-house-condition';
-vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{permissions:'ALL',properties:['8335835769864192']}})}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-overview-reader',role:'Reception',active:true},verification:'AUTHENTICATED',profile:{permissions:'ALL',properties:['8335835769864192']}})}));
 vi.mock('next/navigation',()=>({usePathname:()=>'/operations/overview'}));
 vi.mock('next/link',()=>({default:({children,prefetch,...props}:React.ComponentProps<'a'>&{prefetch?:boolean})=><a {...props}>{children}</a>}));
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
