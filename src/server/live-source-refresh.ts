@@ -103,7 +103,7 @@ async function cloudbedsRefresh(publish:(phases:Phase[])=>Promise<void>,history:
 }
 async function parrotRefresh(){
  const date=liveCalendarDate();
- const inventory=await getParrotInventorySnapshot().then(async value=>{
+ const inventory=await getParrotInventorySnapshot({refresh:true}).then(async value=>{
   try{const result=await(await import('./bar-replenishment')).refreshBarStockAlarms(value);if(!result.ok)console.warn(JSON.stringify({event:'bar_min_alarm_update_unavailable',category:result.reason}));}
   catch{console.warn(JSON.stringify({event:'bar_min_alarm_update_unavailable',category:'ALARM_STORAGE_UNAVAILABLE'}));}
   return value.freshness==='LIVE';
