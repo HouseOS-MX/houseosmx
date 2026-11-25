@@ -102,4 +102,9 @@ describe('departure timing through existing canonical candidate synchronization'
   if(kind==='missing')store.controlDocumentAvailable=false;else store.controlDocumentMalformed=true;
   await expect(sync(queue())).rejects.toThrow('Canonical Requirement lifecycle controls are unavailable.');expect(JSON.stringify(store.rows.get(old.key))).toBe(original);expect(store.writes).toBe(writes);
  });
+ it.each([null,false])('fails closed for an explicitly malformed keyed lifecycle control %j',async malformed=>{
+  const [old]=await sync(buildCloudbedsOperationsQueue(snapshot()));store.controlDocument.state.controls[old.id]=malformed as unknown as RequirementLifecycleControl;
+  const original=JSON.stringify(old),controls=JSON.stringify(store.controlDocument),writes=store.writes,events=store.events.length;
+  await expect(sync(queue())).rejects.toThrow('Canonical departure lifecycle control is unavailable.');expect(JSON.stringify(store.rows.get(old.key))).toBe(original);expect(JSON.stringify(store.controlDocument)).toBe(controls);expect(store.writes).toBe(writes);expect(store.events).toHaveLength(events);
+ });
 });
