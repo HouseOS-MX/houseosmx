@@ -6,12 +6,15 @@ export type PurchaseExpenseCoverage={state:'AVAILABLE'|'RESTRICTED'|'UNAVAILABLE
 export type PurchasingFact={amount:number|null;period:string;status:'COMPLETE'|'PARTIAL'|'UNAVAILABLE';source:'PARROT_PURCHASES'|'PARROT_SALES'|'HOUSE_OS_PURCHASES'|'NONE';reason:string;expenseCoverage?:PurchaseExpenseCoverage};
 const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
 const alcoholCategories=new Set(['cerveza','beer','gin','liquor','liqueur','licor','mezcal','rum','ron','tequila','vodka','whisky','whiskey','wine','vino']);
+// One existing supply approved for Bar replenishment, not an alcohol-sales or
+// COGS classification. Both canonical identities must match; never match a name.
+export const isMadrilenaReplenishment=(item:Pick<AlcoholReplenishmentSupply,'uuid'|'supplyId'>)=>item.uuid==='0b40af88-3bcd-4a40-8895-bd54553cf893'&&item.supplyId==='IN-1793224742914';
 const round=(value:number)=>Math.round((value+Number.EPSILON)*100)/100;
 export const unavailableAlcoholPurchases=(period:string):PurchasingFact=>({amount:null,period,status:'UNAVAILABLE',source:'NONE',reason:'No complete authoritative alcohol-purchase ledger is connected. Payment requests, payments, inventory depletion and sales are not added to purchasing totals.'});
 /** Consume supply UUIDs, presentation quantities/prices and saved PAR only.
  * No name matching, pack-size guessing, policy mutation or inventory writes. */
 export function alcoholParReplenishment(items:AlcoholReplenishmentSupply[],thresholds:BarInventoryThreshold[],freshness:'LIVE'|'STALE'|'UNAVAILABLE',truncated=false){
- const rows:AlcoholReplenishmentRow[]=items.filter(item=>alcoholCategories.has(normalize(item.category||''))).map(item=>{
+ const rows:AlcoholReplenishmentRow[]=items.filter(item=>alcoholCategories.has(normalize(item.category||''))||isMadrilenaReplenishment(item)).map(item=>{
   const matches=thresholds.filter(t=>t.supplyUuid===item.uuid),threshold=matches.length===1?matches[0]:undefined;
   const confirmation=barConfirmedUnit(item,threshold),unit=confirmation?barUnitLabel(confirmation.unit):item.presentationName||item.presentationUnit,par=threshold?.ideal??null;
   const price=item.priceWithTaxes!==null?item.priceWithTaxes:item.price;
