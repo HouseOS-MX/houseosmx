@@ -7,6 +7,7 @@ vi.mock('@/server/access-control',()=>({resolvedAccessProfileForUser:async()=>ct
 vi.mock('@/server/owner-attention-review',()=>({loadOwnerAttentionReview:ctx.list}));
 vi.mock('@/server/binding-store',()=>({previewOwnerAttention:ctx.preview,recordOwnerAttention:ctx.commit,readOwnerAttentionReceipt:ctx.read}));
 import {GET,POST} from '@/app/api/system/requirement-attention-review/route';
+import {ownerReadPhase,ownerReadAttempt} from '@/server/owner-attention-read-diagnostic';
 const actor='11111111-1111-4111-8111-111111111111',property='8335835769864192',url='http://localhost:3000/api/system/requirement-attention-review';
 const version={id:'00000000-0000-4000-8000-000000000001',updatedAt:'2026-11-25T12:00:00.123456Z',rowHash:'a'.repeat(32)},versions=[version];
 const digest=createHash('sha256').update(`${version.id}|${version.updatedAt}|${version.rowHash}`).digest('hex');
@@ -25,3 +26,30 @@ it('retains truthful same-request no-commit conflicts and never replays a POST',
 it('does not turn a network loss or mismatched receipt into a confirmed success',async()=>{ctx.commit.mockRejectedValue(Error('Private database detail'));let r=await post(command());expect(r.status).toBe(503);expect(await r.text()).not.toContain('Private database detail');expect(ctx.commit).toHaveBeenCalledTimes(1);ctx.commit.mockImplementation(async(_a,_p,c)=>({...receipt(c),archivedCount:99}));expect((await post(command())).status).toBe(503);});
 it('reads only the original current-actor receipt and rejects another actor or malformed result',async()=>{const c=command();ctx.read.mockResolvedValue({receipt:receipt(c)});expect((await GET(new Request(url+'?requestId='+c.requestId))).status).toBe(200);expect(ctx.read).toHaveBeenCalledWith(actor,property,c.requestId);ctx.read.mockResolvedValue({receipt:{...receipt(c),actorUserId:randomUUID()}});expect((await GET(new Request(url+'?requestId='+c.requestId))).status).toBe(503);expect((await GET(new Request(url+'?arbitrary=1'))).status).toBe(400);});
 it('fails visibly on malformed/forged eligible current list or preview rather than offering an archive',async()=>{const list=await ctx.list();list.items=[{...version,title:'Current safety',category:'CAPACITY_CONTROL',status:'OPEN',priority:'HIGH',ownerFunction:'Operations',reviewState:'CURRENT_PROTECTED',eligible:true,qualification:'Not eligible'}];expect((await GET(new Request(url))).status).toBe(503);ctx.preview.mockResolvedValue({available:true,versions,selectedCount:1,archiveCount:2,alreadyVerifiedSkipped:0,token:'review:'+'b'.repeat(32),selectionDigest:digest});expect((await post({operation:'PREVIEW_ATTENTION_ARCHIVE',expectedActorId:actor,versions,reason:command().reason})).status).toBe(503);expect(ctx.commit).not.toHaveBeenCalled();});
+
+const diagnostic=(r:Response)=>[r.headers.get('x-houseos-owner-review-phase'),r.headers.get('x-houseos-owner-review-attempt')];
+it('adds only allowlisted phase/attempt headers to an authorized ordinary list failure while preserving its body/status/cache',async()=>{
+ ctx.list.mockImplementationOnce(async()=>{ownerReadPhase('BASELINE_VERSION');throw Object.freeze(Error('Private database detail'));});
+ const r=await GET(new Request(url));expect(r.status).toBe(503);expect(diagnostic(r)).toEqual(['BASELINE_VERSION','1']);expect(r.headers.get('cache-control')).toBe('no-store');
+ expect(await r.json()).toEqual({ok:false,error:'Canonical Owner review is unavailable. No result is confirmed; keep the original request reference.'});expect(ctx.list).toHaveBeenCalledExactlyOnceWith(actor);expect(ctx.commit).not.toHaveBeenCalled();
+});
+it('keeps phase/attempt isolated when simultaneous Owner requests receive the same frozen error',async()=>{
+ const error=Object.freeze(Error('Shared failure')),before=Object.getOwnPropertyDescriptors(error);let reject!:(e:unknown)=>void;const failed=new Promise((_,r)=>{reject=r;});
+ ctx.list.mockImplementationOnce(async()=>{ownerReadPhase('BASELINE_RPC');ownerReadAttempt(1);await failed;}).mockImplementationOnce(async()=>{ownerReadPhase('READ_CHANGED_SECOND');ownerReadAttempt(2);await failed;});
+ const one=GET(new Request(url)),two=GET(new Request(url));await vi.waitFor(()=>expect(ctx.list).toHaveBeenCalledTimes(2));reject(error);
+ const [a,b]=await Promise.all([one,two]);expect(diagnostic(a)).toEqual(['BASELINE_RPC','1']);expect(diagnostic(b)).toEqual(['READ_CHANGED_SECOND','2']);expect(a.status).toBe(503);expect(b.status).toBe(503);expect(Object.getOwnPropertyDescriptors(error)).toEqual(before);expect(ctx.list).toHaveBeenCalledTimes(2);
+});
+it('never adds diagnostic headers to success, receipt lookup, any POST, malformed query or failed authorization',async()=>{
+ expect(diagnostic(await GET(new Request(url)))).toEqual([null,null]);
+ ctx.read.mockRejectedValue('primitive receipt failure');const r=await GET(new Request(url+'?requestId='+randomUUID()));expect(r.status).toBe(503);expect(diagnostic(r)).toEqual([null,null]);
+ ctx.commit.mockRejectedValue(Error('Private write detail'));const p=await post(command());expect(p.status).toBe(503);expect(diagnostic(p)).toEqual([null,null]);
+ expect(diagnostic(await GET(new Request(url+'?unexpected=1')))).toEqual([null,null]);
+ ctx.user=null;const denied=await GET(new Request(url));expect(denied.status).toBe(401);expect(diagnostic(denied)).toEqual([null,null]);
+ ctx.user={id:actor,role:'Reception',active:true};const forbidden=await GET(new Request(url));expect(forbidden.status).toBe(403);expect(diagnostic(forbidden)).toEqual([null,null]);
+ ctx.user={id:actor,role:'Owner',active:true};ctx.profile=null;const stripped=await GET(new Request(url));expect(stripped.status).toBe(403);expect(diagnostic(stripped)).toEqual([null,null]);
+ ctx.profile={get permissions(){throw Error('Private authorization failure');},properties:[property]};const accessFailure=await GET(new Request(url));expect(accessFailure.status).toBe(503);expect(diagnostic(accessFailure)).toEqual([null,null]);
+});
+it('handles primitive list failures without wrapping them and identifies malformed final output privately',async()=>{
+ ctx.list.mockRejectedValueOnce('private primitive');const failed=await GET(new Request(url));expect(failed.status).toBe(503);expect(diagnostic(failed)).toEqual(['SAVED_INPUTS','1']);expect(await failed.text()).not.toContain('private primitive');
+ ctx.list.mockResolvedValueOnce(null);const malformed=await GET(new Request(url));expect(malformed.status).toBe(503);expect(diagnostic(malformed)).toEqual(['OUTPUT_SHAPE','1']);expect(ctx.list).toHaveBeenCalledTimes(2);
+});

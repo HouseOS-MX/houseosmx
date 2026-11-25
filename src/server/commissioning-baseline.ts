@@ -3,6 +3,7 @@ import type {RequirementLifecycleControl} from '@/domain/requirement-lifecycle';
 import {COMMISSIONING_SCOPE,COMMISSIONING_PROPERTY} from '@/domain/commissioning-reset';
 import {getSharedDocument,storageMode} from './house-store';
 import {readCommissioningBaselineProof} from './binding-store';
+import {ownerReadPhase} from './owner-attention-read-diagnostic';
 
 // Preserve microseconds for read-consistency checks. This timestamp is NOT the
 // semantic retirement version; the database compares facts, work and audit IDs.
@@ -20,14 +21,17 @@ export async function commissioningBaselineRetiredIds(rows:Requirement[],control
   const doc=await getSharedDocument(COMMISSIONING_SCOPE);
   if(!doc?.state||!Object.prototype.hasOwnProperty.call(doc.state,'baseline'))return new Set<string>();
  }
+ const previousPhase=ownerReadPhase('BASELINE_RPC');
  const proof=await readCommissioningBaselineProof();
+ ownerReadPhase('BASELINE_SHAPE');
  if(proof?.schemaVersion!==1||proof.propertyId!==COMMISSIONING_PROPERTY||!Array.isArray(proof.proofs)||proof.proofs.length>10000)throw Error('Canonical baseline proof is unavailable.');
  const current=new Map(rows.map(row=>[row.id,row])),retired=new Set<string>();
+ ownerReadPhase('BASELINE_VERSION');
  for(const item of proof.proofs){const row=current.get(item.id);if(!row)continue;
   const stamp=baselineReadStamp(row.updatedAt),confirmed=baselineReadStamp(item.updatedAt);
   const control=baselineReadStamp(controls[row.id]?.updatedAt),controlProof=baselineReadStamp(item.controlUpdatedAt);
   if(!stamp||!confirmed||stamp!==confirmed||control===undefined||controlProof===undefined||control!==controlProof)throw Error('Requirement or baseline changed during read. Re-read canonical work.');
   retired.add(row.id);
  }
- return retired;
+ if(previousPhase)ownerReadPhase(previousPhase);return retired;
 }

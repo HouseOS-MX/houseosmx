@@ -15,6 +15,7 @@ import {getCurrentRequirementPopulation} from './current-requirement-demand';
 import {buildCloudbedsOperationsQueue} from './cloudbeds-operations';
 import {listAllRequirements,readOwnerAttentionVersions} from './binding-store';
 import {LIVE_REFRESH_MS,LIVE_RETAIN_MS} from './live-source-policy';
+import {ownerReadAttempt,ownerReadPhase} from './owner-attention-read-diagnostic';
 
 export type OwnerAttentionProofRow=OwnerAttentionVersion&{qualification:string;archived:boolean;contextHash:string};
 export type OwnerAttentionSnapshot={rows:OwnerAttentionProofRow[];sourceValid:boolean;operatingDate:string;sourceAsOf:string|null;selectionDigest:string;snapshotHash:string};
@@ -24,16 +25,17 @@ class OwnerAttentionReadChangedError extends Error{}
 /** Only explicit Owner list reads call this. Raw projections avoid the House
  * rollover writer; every source passed to the classifier is already saved. */
 export async function loadOwnerAttentionReview(actorId:string):Promise<OwnerAttentionList>{
- try{return await readSavedOwnerAttentionReview(actorId);}catch(error){
+ try{return await readSavedOwnerAttentionReview(actorId,1);}catch(error){
   if(!(error instanceof OwnerAttentionReadChangedError))throw error;
   console.info(JSON.stringify({event:'owner_attention_read_changed',attempt:1}));
   // A normal source/Requirement commit may land between the saved read and its
   // exact proof. Discard the entire attempt; never reuse its rows or clocks.
   // This is one read-only rebuild, not a retry of preview or archival writes.
-  return readSavedOwnerAttentionReview(actorId);
+  return readSavedOwnerAttentionReview(actorId,2);
  }
 }
-async function readSavedOwnerAttentionReview(actorId:string):Promise<OwnerAttentionList>{
+async function readSavedOwnerAttentionReview(actorId:string,attempt:1|2):Promise<OwnerAttentionList>{
+ ownerReadAttempt(attempt);ownerReadPhase('SAVED_INPUTS');
  const date=operatingDateFor(),at=new Date(),[houseDoc,toolsDoc,docs,saved,requirements]=await Promise.all([
   readSharedDocumentFields('house',['operatingDate','rooms','roomControls','tasks','guestCases']),
   readSharedDocumentFields('tools',['standards','maintenanceTickets']),
@@ -50,6 +52,7 @@ async function readSavedOwnerAttentionReview(actorId:string):Promise<OwnerAttent
  const queue=retained&&docs.has('cloudbeds-room-move-ledger-v1')?buildCloudbedsOperationsQueue(retained.data,{lateCheckoutState:docs.get(lateCheckoutScope(date))?.state,
   roomMoves:roomMovesForOperatingDate(normalizeRoomMoveLedger(docs.get('cloudbeds-room-move-ledger-v1')?.state),date),sourceConfirmation:{at:retained.sync.syncedAt,current:planningCurrent},at}):null;
  if(queue)queue.sourceFreshness=sourceCurrent?'LIVE':'STALE';
+ ownerReadPhase('POPULATION_OTHER');
  const population=await getCurrentRequirementPopulation({requirements,runtime:house as Partial<RuntimeState>,tools:tools as Partial<ToolsState>,controls:life.controls as Record<string,RequirementLifecycleControl>,queue,
   today:retained?{...retained,sync:{...retained.sync,freshness:sourceCurrent?'LIVE':'STALE'}}:null,workDocument:docs.get(cloudbedsWorkScope(date))??null});
  const allowedSources=new Set(['CLOUDBEDS','HOUSEKEEPING','MAINTENANCE','EVENT','GUEST']);
@@ -57,16 +60,18 @@ async function readSavedOwnerAttentionReview(actorId:string):Promise<OwnerAttent
   escalated:evaluateRequirementEscalation(d.requirement).level!=='NONE',overdue:false}]).atRisk>0);
  const ended=population.decisions.filter(d=>d.disposition==='HISTORICAL'&&d.category==='STAYOVER'&&d.reasonCode!=='COMMISSIONING_BASELINE').slice(0,100);
  const chosen=[...current,...ended].slice(0,1000),raw=new Map(requirements.map(r=>[r.id,r])),proofs=new Map<string,OwnerAttentionProofRow>(),provenSource=new Set<string>();
- for(let n=0;n<chosen.length;n+=80){const ids=chosen.slice(n,n+80).map(d=>d.requirement.id),snapshot=await readOwnerAttentionVersions(actorId,OWNER_ATTENTION_PROPERTY,ids);
+ for(let n=0;n<chosen.length;n+=80){ownerReadPhase('VERSIONS_RPC');const ids=chosen.slice(n,n+80).map(d=>d.requirement.id),snapshot=await readOwnerAttentionVersions(actorId,OWNER_ATTENTION_PROPERTY,ids);
+  ownerReadPhase('PROOF_SHAPE');
   if(!snapshot||typeof snapshot.sourceValid!=='boolean'||typeof snapshot.operatingDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(snapshot.operatingDate)||!Number.isFinite(Date.parse(snapshot.operatingDate))||new Date(snapshot.operatingDate).toISOString().slice(0,10)!==snapshot.operatingDate||snapshot.sourceAsOf!==null&&typeof snapshot.sourceAsOf!=='string'||!Array.isArray(snapshot.rows)||snapshot.rows.length!==ids.length||new Set(snapshot.rows.map(r=>r.id)).size!==ids.length)throw Error('Canonical version/source proof is unavailable or changed during review.');
   // Validate every row before classifying a mismatch as a retryable read change.
   // Malformed/foreign/missing evidence must never turn into a fresh attempt.
   for(const proof of snapshot.rows){const original=raw.get(proof.id);if(!ids.includes(proof.id)||!validOwnerAttentionVersion(proof)||!original||!instant(original.updatedAt)||typeof proof.qualification!=='string'||typeof proof.archived!=='boolean'||!(/^[0-9a-f]{32}$/).test(proof.contextHash))throw Error('Canonical versions are unavailable during review. Reload the saved list.');}
   const originalAsOf=saved?.data.asOf??null,sourceChanged=snapshot.sourceAsOf!==originalAsOf;
   if(sourceChanged&&(!snapshot.sourceAsOf||!originalAsOf||!instant(snapshot.sourceAsOf)||!instant(originalAsOf)||!Number.isFinite(Date.parse(snapshot.sourceAsOf))||!Number.isFinite(Date.parse(originalAsOf))))throw Error('Canonical source proof is unavailable during review.');
-  if(snapshot.operatingDate!==date||sourceChanged||snapshot.rows.some(proof=>instant(raw.get(proof.id)!.updatedAt)!==proof.updatedAt))throw new OwnerAttentionReadChangedError('Canonical source or versions changed during review. Reload the saved list.');
+  if(snapshot.operatingDate!==date||sourceChanged||snapshot.rows.some(proof=>instant(raw.get(proof.id)!.updatedAt)!==proof.updatedAt)){ownerReadPhase('READ_CHANGED_SECOND');throw new OwnerAttentionReadChangedError('Canonical source or versions changed during review. Reload the saved list.');}
   for(const proof of snapshot.rows){proofs.set(proof.id,proof);if(snapshot.sourceValid&&planningCurrent)provenSource.add(proof.id);}
  }
+ ownerReadPhase('OUTPUT_SHAPE');
  const items:OwnerAttentionItem[]=chosen.map(d=>{const row=d.requirement,proof=proofs.get(row.id)!;const endedRow=d.disposition==='HISTORICAL',eligible=endedRow&&provenSource.has(row.id)&&proof.qualification==='PROVEN_ENDED'&&!proof.archived;
   return{id:proof.id,updatedAt:proof.updatedAt,rowHash:proof.rowHash,title:row.requiredOutcome,category:d.category,ownerFunction:row.ownerFunction,status:row.status,priority:row.priority,
    reviewState:!endedRow?'CURRENT_PROTECTED':proof.archived?'ARCHIVED_ENDED':eligible?'ENDED_ELIGIBLE':'ENDED_PROTECTED',eligible,

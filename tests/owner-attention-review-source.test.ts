@@ -10,6 +10,7 @@ vi.mock('@/server/current-requirement-demand',()=>({getCurrentRequirementPopulat
 vi.mock('@/server/requirement-engine',()=>({evaluateRequirementEscalation:()=>({level:'NONE'})}));
 vi.mock('@/server/binding-store',()=>({listAllRequirements:async()=>m.rows,readOwnerAttentionVersions:async(actor:string,property:string,ids:string[])=>{m.versions(actor,property,ids);const s={rows:ids.map(id=>({id,updatedAt:staffInstant.replace('.000Z','.000000Z'),rowHash:'a'.repeat(32),contextHash:'b'.repeat(32),qualification:id.endsWith('1')?'CURRENT_OR_UNPROVEN_WINDOW':'PROVEN_ENDED',archived:false})),sourceValid:m.sourceValid,operatingDate:staffDate,sourceAsOf:m.saved?.data.asOf??null};m.mutateProof?.(s);return s;}}));
 import {loadOwnerAttentionReview} from '@/server/owner-attention-review';
+import {createOwnerReadDiagnostic,withOwnerReadDiagnostic} from '@/server/owner-attention-read-diagnostic';
 const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const row=(n:number,source='CLOUDBEDS')=>({id:id(n),key:'synthetic-'+n,propertyId:staffProperty,source,sourceRef:`stayover:r${n}:unit-1:2026-10-01`,subjectType:'ROOM',subjectId:'unit-1',observation:'Synthetic observation',requiredOutcome:'Synthetic canonical work '+n,ownerFunction:'Cleaning',priority:'HIGH',status:'OPEN',evidenceIds:[],relatedRequirementIds:[],policy:{source:'PUBLISHED_STANDARD',standardId:'std-stayover-clean',evidencePolicy:[],verificationPolicy:'SOURCE',independentVerification:false,deadlinePolicy:'NONE',escalationPolicy:[]},createdAt:staffInstant,updatedAt:staffInstant}) as Requirement;
 beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date(staffInstant));vi.clearAllMocks();vi.stubGlobal('fetch',vi.fn(()=>{throw Error('Network forbidden');}));const f=staffSourceFixture();m.house={...f.house,operatingDate:staffDate,rooms:{SAFE:'READY'},roomControls:{},tasks:[],guestCases:[]};m.tools={standards:[],maintenanceTickets:[]};m.docs=new Map([['requirement-lifecycle-v1',{state:{controls:{}}}],['cloudbeds-room-move-ledger-v1',{state:{assignments:{},moves:[]}}],['frontdesk-late-checkout-'+staffDate,{state:{}}],['housekeeping-'+staffDate,{state:{}}]]);m.saved={data:f.today,sync:{syncedAt:staffInstant,serviceDate:staffDate,domain:'pms-today',source:'CLOUDBEDS_PMS',scope:'canonical:'+staffProperty+':pms-today',freshness:'LIVE',ageMs:0}};m.rows=[row(1),row(2)];m.decisions=[{requirement:m.rows[0],category:'CAPACITY_CONTROL',disposition:'CURRENT',reason:'Current capacity remains unresolved.',reasonCode:'CURRENT_SERVICE_DATE'},{requirement:m.rows[1],category:'STAYOVER',disposition:'HISTORICAL',reason:'Confirmed prior daily window.',reasonCode:'SERVICE_WINDOW_COMPLETE'}];m.sourceValid=true;m.sourceEstablished=true;m.mutateProof=null;});
@@ -92,4 +93,14 @@ it('does not upgrade source-invalid eligibility during a coherent reattempt',asy
  vi.setSystemTime(new Date(Date.parse(staffInstant)+2000));let calls=0;const next=new Date(Date.parse(staffInstant)+1000).toISOString();m.sourceValid=false;
  m.mutateProof=s=>{if(++calls===1){s.sourceAsOf=next;m.saved={...m.saved,data:{...m.saved.data,asOf:next},sync:{...m.saved.sync,syncedAt:next}};}};
  const result=await loadOwnerAttentionReview('synthetic-owner');expect(result.items.every(r=>!r.eligible)).toBe(true);expect(m.versions).toHaveBeenCalledTimes(2);expect(result.sourceAsOf).toBe(next);expect(fetch).not.toHaveBeenCalled();
+});
+
+it('observes version RPC, malformed proof and second coherent-change failures without changing reads or thrown objects',async()=>{
+ for(const kind of ['rpc','shape','change'] as const){m.versions.mockClear();m.population.mockClear();const error=Object.freeze(Error('Private version RPC failure')),d=createOwnerReadDiagnostic();m.mutateProof=s=>{if(kind==='rpc')throw error;if(kind==='shape')s.rows.pop();if(kind==='change')s.sourceAsOf='2026-10-27T19:00:01.000Z';};
+  const caught=await withOwnerReadDiagnostic(d,async()=>{try{await loadOwnerAttentionReview('synthetic-owner');}catch(e){return e;}});
+  expect(caught).toBeInstanceOf(Error);if(kind==='rpc')expect(caught).toBe(error);
+  expect(d).toEqual({phase:kind==='rpc'?'VERSIONS_RPC':kind==='shape'?'PROOF_SHAPE':'READ_CHANGED_SECOND',attempt:kind==='change'?2:1});
+  expect(m.versions).toHaveBeenCalledTimes(kind==='change'?2:1);expect(m.population).toHaveBeenCalledTimes(kind==='change'?2:1);
+ }
+ expect(fetch).not.toHaveBeenCalled();
 });
