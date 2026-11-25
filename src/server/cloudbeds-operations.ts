@@ -9,6 +9,8 @@ import {getSharedDocument} from "@/server/house-store";
 import {reconcileCloudbedsRoomMoves,getCloudbedsRoomMoveLedger} from "@/server/room-move-store";
 import {liveSourceRefreshAllowed} from './live-source-policy';
 import {roomMovesForOperatingDate} from '@/domain/room-move';
+import {apapacho} from '@/config/properties/apapacho';
+import {departureCheckoutTiming} from '@/domain/departure-checkout-timing';
 
 const DEFAULT_CHECKIN="14:00";
 
@@ -31,7 +33,7 @@ const mexicoMinute=()=>{const parts=new Intl.DateTimeFormat("en-US",{timeZone:"A
 
 type ArrivalUnit={stay:CloudbedsStay;unit:CloudbedsAssignedUnit;arrivalTime:string|null;deadline:string;etaKnown:boolean};
 type TurnoverRelease={released:boolean;state:TurnoverReleaseState;lateCheckout?:LateCheckoutRecord|null};
-type BuildOptions={lateCheckoutState?:unknown;nowMinute?:number;roomMoves?:RoomMoveEvent[]};
+type BuildOptions={lateCheckoutState?:unknown;nowMinute?:number;roomMoves?:RoomMoveEvent[];sourceConfirmation?:{at:string;current:boolean};at?:Date};
 
 export type CloudbedsOperationsQueue=CloudbedsWorkQueue&{
   source:"cloudbeds";
@@ -129,6 +131,13 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
       }
       const unit=departure.assignedRooms[0]??null;
       const mapping=unit?mapCloudbedsUnit(unit.roomID,unit.roomName):null;
+      const physical=unit?snapshot.housekeeping.find(room=>room.roomID===unit.roomID):null;
+      const occupants=unit?snapshot.inHouse.filter(stay=>stay.assignedRooms.some(room=>room.roomID===unit.roomID)&&['checked_in','in_house','inhouse'].includes(stay.status.toLowerCase().replaceAll('-','_').replaceAll(' ','_'))):[];
+      const departureCheckout=departureCheckoutTiming({propertyId:snapshot.property.id,serviceDate:snapshot.date,sourceAsOf:snapshot.asOf,
+        confirmedAt:options.sourceConfirmation?.at,sourceCurrent:options.sourceConfirmation?.current===true,complete:snapshot.counts.housekeepingAvailable===true&&Boolean(physical),
+        normalCheckout:apapacho.operatingRhythm.checkout,departureCheckout:departure.checkOut,currentCheckout:subject.current?.checkOut??null,
+        exactCurrentStay:Boolean(unit&&mapping?.houseRoomId&&mapping.confidence!=='UNMAPPED'&&occupants.length===1&&subject.current?.reservationID===departure.reservationID
+          &&!physical?.roomBlocked),lateCheckout:late,at:options.at})??undefined;
       reconciliationRows.push({
         id:`departure-reconcile-${snapshot.date}-${subject.key}`,
         kind:"RECONCILE",
@@ -140,7 +149,8 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
         units:1,
         priority:"UNASSIGNED",
         ownerFunction:"Front Desk",
-        dueAt:late?`Now · approved checkout ended ${late.checkoutTime}`:"Resolve now",
+        dueAt:departureCheckout?`${departureCheckout.state==='NOT_DUE'?'Checkout':'Confirm departure'} · ${departureCheckout.checkoutTime}`:late?`Now · approved checkout ended ${late.checkoutTime}`:"Resolve now",
+        departureCheckout,
         outcome:`Front Desk confirms whether ${departure.guestName} is still occupying ${unit?.roomName||`reservation ${departure.reservationID}`}; only a confirmed checkout releases that physical unit to Cleaning.`,
         evidence:late?`Approved late checkout ${late.checkoutTime}; current Cloudbeds checked-in state reconciled`:"Current Cloudbeds checked-in state reconciled",
         houseRoomId:mapping?.houseRoomId??null,
@@ -275,7 +285,7 @@ export function buildCloudbedsOperationsQueue(snapshot:CloudbedsTodaySnapshot,op
 export async function getCloudbedsOperationsContext(force=false){
   const snapshot=await getCanonicalCloudbedsToday(force);
   const [lateCheckout,roomMoveState]=await Promise.all([getSharedDocument(lateCheckoutScope(snapshot.data.date)),liveSourceRefreshAllowed('CLOUDBEDS',snapshot.data.property.id)?reconcileCloudbedsRoomMoves(snapshot.data):getCloudbedsRoomMoveLedger().then(ledger=>({moves:roomMovesForOperatingDate(ledger,snapshot.data.date)}))]);
-  const queue:CloudbedsOperationsQueue={...buildCloudbedsOperationsQueue(snapshot.data,{lateCheckoutState:lateCheckout?.state,roomMoves:roomMoveState.moves}),sourceFreshness:snapshot.sync.freshness};
+  const queue:CloudbedsOperationsQueue={...buildCloudbedsOperationsQueue(snapshot.data,{lateCheckoutState:lateCheckout?.state,roomMoves:roomMoveState.moves,sourceConfirmation:{at:snapshot.sync.syncedAt,current:snapshot.sync.freshness==='LIVE'}}),sourceFreshness:snapshot.sync.freshness};
   return {queue,today:snapshot};
 }
 export async function getCloudbedsOperationsQueue(force=false):Promise<CloudbedsOperationsQueue>{return (await getCloudbedsOperationsContext(force)).queue;}
