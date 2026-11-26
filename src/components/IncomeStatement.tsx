@@ -27,13 +27,28 @@ export function IncomeStatement({source,business,actorId}:{source:IncomeStatemen
   return()=>{disposed=true;clearTimeout(timer);if(typeof window!=='undefined')window.removeEventListener?.('focus',check);if(typeof document!=='undefined')document.removeEventListener?.('visibilitychange',check);};
  },[source.incomeEvidence,source.period,source.propertyId,source.currency,actorId]);
  const selectedCutoff=cutoff.startsWith(source.period+'-')?cutoff:undefined;
- const model=incomeStatement(source,business,new Date(),selectedCutoff),full=selectedCutoff?incomeStatement(source,business):model;
+ const now=new Date();
+ const model=incomeStatement(source,business,now,selectedCutoff),full=selectedCutoff?incomeStatement(source,business,now):model;
  if(!model.context)return <p role="status">Statement unavailable for this property, period or currency.</p>;
  const pct=(amount:number|null)=>{const ratio=model.percent(amount);return ratio===null?<span aria-label="Unavailable: matching period revenue required">—</span>:`${ratio.toFixed(2)}%`;};
  const grouped=(entries:typeof model.mapped)=>entries.length?<ul className={styles.groups}>{model.categories(entries).map(group=><li key={group.key}><details><summary>{group.category?.level3||'Unmapped saved category'} · {format(group.amount)} {source.currency} · {group.entries.length} entries</summary>{[...new Set(group.entries.map(e=>e.mapping.review).filter(Boolean))].map(reason=><p key={reason!}>{reason}</p>)}<OriginalEntries rows={group.entries.map(e=>e.row)} currency={source.currency}/></details></li>)}</ul>:<p>No recorded items in this line. This does not confirm that the full cost is zero.</p>;
  const recorded=(value:number)=>model.reconciled?value:null;
  const row=(id:string,label:string,value:number|null,note?:string,expense=false,strong=false)=><tr key={id} className={strong?styles.total:undefined}><th scope="row">{label}{note&&<small>{note}</small>}</th><td>{format(value,expense)}</td><td>{pct(value)}</td></tr>;
- const summaryRow=(id:string,label:string,value:number|null,note?:string,expense=false,strong=false)=><tr key={id} className={strong?styles.total:undefined}><th scope="row">{label}{note&&<small>{note}</small>}</th><td>{format(value,expense)}</td><td>{pct(value)}</td></tr>;
+ // Each column is the existing scope projection at the same instant/window.
+ // Consolidated evidence is never reconstructed by adding independent subtotals.
+ const columns=business?[{key:business,label:expenseBusinesses[business],model}]:[
+  {key:'HOSTEL',label:'Hostel',model:incomeStatement(source,'HOSTEL',now,selectedCutoff)},
+  {key:'BAR',label:'Bar',model:incomeStatement(source,'BAR',now,selectedCutoff)},
+  {key:'',label:'Consolidated',model},
+ ];
+ type Model=typeof model;
+ const summaryCells=(value:(scope:Model)=>number|null,expense=false,observed=false)=>columns.map(column=>{
+  const amount=value(column.model);
+  return <td key={column.key}>{format(amount,expense)}{!business&&column.key===''&&<small>{pct(amount)}</small>}{observed&&column.model.revenue===null&&amount!==null&&<small>Observed subtotal</small>}</td>;
+ });
+ const summaryRow=(id:string,label:string,value:(scope:Model)=>number|null,note?:string,expense=false,strong=false,observed=false)=><tr key={id} className={strong?styles.total:undefined}><th scope="row">{label}{note&&<small>{note}</small>}</th>{summaryCells(value,expense,observed)}{business&&<td>{pct(value(model))}</td>}</tr>;
+ const summaryHead=()=><thead><tr><th scope="col">Description</th>{columns.map(column=><th key={column.key} scope="col">{business?`Amount ${source.currency}`:column.label}{!business&&column.key===''&&<small>{source.currency} · % of revenue</small>}<small>{column.model.availableDays}/{column.model.requiredDays} source dates</small></th>)}{business&&<th scope="col">% of revenue</th>}</tr></thead>;
+ const summaryClass=`${styles.tableWrap} ${styles.summaryTable} ${!business?styles.comparison:''}`;
  const taxonomyOrder=new Map(expenseTaxonomy.map((category,index)=>[statementCategoryKey(category),index]));
  const expenseCategories=model.categories(model.mapped).sort((a,b)=>(taxonomyOrder.get(a.key)??expenseTaxonomy.length)-(taxonomyOrder.get(b.key)??expenseTaxonomy.length)||a.key.localeCompare(b.key));
  const parentLabel=(category:ExpenseRow['category'])=>category?`${category.level1} · ${category.level2}`:'Saved category unavailable';
@@ -43,20 +58,28 @@ export function IncomeStatement({source,business,actorId}:{source:IncomeStatemen
   {selectedCutoff&&<p role="status">Explicit completed-day view through {selectedCutoff}. {model.excludedRows.length} later expense entries ({format(model.excludedAmount)} {source.currency}) remain in the full selected month and are outside this display only. Details and report/close controls retain the full selected month. This is not a final month-end statement.</p>}
   {!model.complete&&<p className={styles.coverage} role="status">{model.blocked}</p>}
   <section aria-label="Recorded P&L summary">
+   <p className={styles.note}>{business?'Selected business · existing saved allocation.':'Hostel · Bar · Consolidated · '+source.currency+'. Each column retains its own accepted source dates; incomplete subtotals may not add across columns.'} Shared costs remain under Hostel. Parent subtotals below include their saved categories once.</p>
+   {!business&&<p className={styles.scrollHint}>On a narrow screen, scroll each statement table sideways to compare all three columns.</p>}
    <h3 className={styles.sectionTitle}>Income</h3>
-   <div className={`${styles.tableWrap} ${styles.summaryTable}`}><table aria-label="Recorded income"><thead><tr><th scope="col">Description</th><th scope="col">Amount {source.currency}</th><th scope="col">% of revenue</th></tr></thead><tbody>
-    {business!=='BAR'&&summaryRow('summary-rooms','Rooms revenue',model.roomsRevenue)}
-    {business!=='HOSTEL'&&summaryRow('summary-bar','Bar net sales',model.barRevenue)}
-    {summaryRow('summary-revenue','Net revenue · reported sources',model.revenue??model.observedRevenue,model.revenue===null?'Observed subtotal only; full selected-period income remains unknown.':undefined,false,true)}
+   <div className={summaryClass} role="region" aria-label="Recorded income table · scroll to compare businesses" tabIndex={0}><table aria-label="Recorded income">{summaryHead()}<tbody>
+    {business!=='BAR'&&<tr><th scope="row">Rooms revenue</th>{columns.map(column=><td key={column.key}>{column.key==='BAR'?<span aria-label="Not applicable to Bar">—</span>:format(column.model.roomsRevenue)}{!business&&column.key===''&&<small>{pct(model.roomsRevenue)}</small>}</td>)}{business&&<td>{pct(model.roomsRevenue)}</td>}</tr>}
+    {business!=='HOSTEL'&&<tr><th scope="row">Bar net sales</th>{columns.map(column=><td key={column.key}>{column.key==='HOSTEL'?<span aria-label="Not applicable to Hostel">—</span>:format(column.model.barRevenue)}{!business&&column.key===''&&<small>{pct(model.barRevenue)}</small>}</td>)}{business&&<td>{pct(model.barRevenue)}</td>}</tr>}
+    {summaryRow('summary-revenue','Net revenue · reported sources',scope=>scope.revenue??scope.observedRevenue,columns.some(c=>c.model.revenue===null)?'Observed subtotals are not complete selected-period income. See source coverage in Details.':undefined,false,true,true)}
    </tbody></table></div>
    <h3 className={styles.sectionTitle}>Expenses · recorded P&L costs</h3>
-   <div className={`${styles.tableWrap} ${styles.summaryTable}`}><table aria-label="Recorded expenses by saved category"><thead><tr><th scope="col">Description</th><th scope="col">Amount {source.currency}</th><th scope="col">% of revenue</th></tr></thead><tbody>
-    {expenseCategories.map((group,index)=><Fragment key={group.key}>{(index===0||parentLabel(group.category)!==parentLabel(expenseCategories[index-1].category))&&<tr className={styles.expenseGroup}><th colSpan={3} scope="row">{parentLabel(group.category)}</th></tr>}<tr><th scope="row"><details><summary>{group.category?.level3||'Saved category unavailable'}</summary><p>{group.category?`${group.category.level1} → ${group.category.level2} → ${group.category.level3}`:'Original saved category is unavailable; Accounting allocation is required.'}</p>{[...new Set(group.entries.map(entry=>entry.mapping.review).filter(Boolean))].map(reason=><p key={reason!}>{reason}</p>)}<OriginalEntries rows={group.entries.map(entry=>entry.row)} currency={source.currency}/></details>{group.entries.some(entry=>entry.mapping.line==='PENDING')&&<small>Awaiting statement allocation · included in recorded costs.</small>}</th><td>{format(recorded(group.amount),true)}</td><td>{pct(recorded(group.amount))}</td></tr></Fragment>)}
-    {!expenseCategories.length&&<tr><td colSpan={3}>No recorded P&L expenses in this view. This does not certify zero actual costs.</td></tr>}
-    {summaryRow('summary-costs','Total recorded P&L costs',model.reconciled?model.recordedCosts:null,undefined,true,true)}
+   <div className={summaryClass} role="region" aria-label="Recorded expense table · scroll to compare businesses" tabIndex={0}><table aria-label="Recorded expenses by saved category">{summaryHead()}<tbody>
+    {expenseCategories.map((group,index)=>{
+     const parent=parentLabel(group.category),lastInParent=index===expenseCategories.length-1||parent!==parentLabel(expenseCategories[index+1].category);
+     const categoryAmount=(scope:Model)=>scope.reconciled?scope.categories(scope.mapped).find(c=>c.key===group.key)?.amount??0:null;
+     const parentAmount=(scope:Model)=>scope.reconciled?scope.categories(scope.mapped).filter(c=>parentLabel(c.category)===parent).reduce((total,c)=>total+Math.round(c.amount*100),0)/100:null;
+     return <Fragment key={group.key}>{(index===0||parent!==parentLabel(expenseCategories[index-1].category))&&<tr className={styles.expenseGroup}><th colSpan={business?3:4} scope="row">{parent}</th></tr>}<tr><th scope="row"><details><summary>{group.category?.level3||'Saved category unavailable'}</summary><p>{group.category?`${group.category.level1} → ${group.category.level2} → ${group.category.level3}`:'Original saved category is unavailable; Accounting allocation is required.'}</p>{[...new Set(group.entries.map(entry=>entry.mapping.review).filter(Boolean))].map(reason=><p key={reason!}>{reason}</p>)}<OriginalEntries rows={group.entries.map(entry=>entry.row)} currency={source.currency}/></details>{group.entries.some(entry=>entry.mapping.line==='PENDING')&&<small>Awaiting statement allocation · included in recorded costs.</small>}</th>{summaryCells(categoryAmount,true)}{business&&<td>{pct(categoryAmount(model))}</td>}</tr>{lastInParent&&summaryRow('parent-'+parent,'Subtotal · '+parent,parentAmount,undefined,true,true)}</Fragment>;
+    })}
+    {!expenseCategories.length&&<tr><td colSpan={business?3:4}>No recorded P&L expenses in this view. This does not certify zero actual costs.</td></tr>}
+    {summaryRow('summary-costs','Total recorded P&L costs',scope=>scope.reconciled?scope.recordedCosts:null,undefined,true,true)}
    </tbody></table></div>
-   <div className={`${styles.tableWrap} ${styles.summaryTable} ${styles.resultTable}`}><table aria-label="Recorded result"><tbody>
-    {summaryRow('summary-result',model.accountingClosed?'Recorded result · Accounting closed':'Recorded result · provisional',model.recordedResult,model.recordedResult===null?model.blocked:'Revenue less recorded P&L costs for the same dates. Unentered costs and Accounting adjustments can change this result; this is not net income.',false,true)}
+   <h3 className={styles.sectionTitle}>Recorded result</h3>
+   <div className={`${summaryClass} ${styles.resultTable}`} role="region" aria-label="Recorded result table · scroll to compare businesses" tabIndex={0}><table aria-label="Recorded result">{summaryHead()}<tbody>
+    {summaryRow('summary-result',model.accountingClosed?'Recorded result · Accounting closed':'Recorded result · provisional',scope=>scope.recordedResult,model.recordedResult===null?model.blocked:'Revenue less recorded P&L costs for the same dates. Unentered costs and Accounting adjustments can change this result; this is not net income.',false,true)}
    </tbody></table></div>
   </section>
   <p className={styles.note}>Only explicit P&L costs are included, once, under their saved expense categories. Source dates and original confirmations are retained in Details. Current-day revenue is intraday. Percentages use matching-period revenue only; no recorded entries does not certify zero actual cost.</p>
