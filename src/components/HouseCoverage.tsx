@@ -53,7 +53,7 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
  const positions=full?data.cleaningPositions||[]:[],cleaning=departmental.filter(r=>r.function==='Cleaning');
  const additional=cleaning.filter(r=>!positions.some(p=>p.id===r.templateSlotId));
  const recordedDepartments=Array.from(new Set(departmental.map(r=>r.function))).filter(fn=>!['Cleaning','Management'].includes(fn));
- const maintenanceLayout=surface==='house'&&Boolean(full);
+ const maintenanceLayout=surface==='house'&&Boolean(full)&&Boolean(projection);
  const departments=full?Array.from(new Set(['Front Desk','Bar','Activities','Night',...(maintenanceLayout?['Maintenance']:[]),...recordedDepartments])):recordedDepartments;
  const clock=coverageClock(),canOpenSchedule=canAccessProductionPath(profile,'/tools/schedule');
  const roster=(rows:CoverageShift[],showIdentity=true,emptyLabel='No published assignment')=>{

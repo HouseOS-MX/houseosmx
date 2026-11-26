@@ -114,6 +114,9 @@ describe('House Maintenance coverage beside Night',()=>{
  it('does not introduce a property-wide Maintenance slot or identity into limited scope',()=>{
   auth.profile.permissions=['SCHEDULE_OWN_VIEW'];const html=view({scope:'OWN',shifts:[]});expect(html).not.toContain('data-coverage-department="Maintenance"');expect(html).not.toContain(styles.maintenanceLayout);expect(html).toContain('Full House coverage is unavailable');
  });
+ it('leaves the standalone Front Desk caller layout unchanged',()=>{
+  const html=renderToStaticMarkup(<HouseCoverage operatingDate={date} assignments={[]} scheduleStatus="PUBLISHED"/>);expect(html).not.toContain(styles.maintenanceLayout);expect(html).not.toContain('data-coverage-department="Maintenance"');
+ });
 });
 
 describe('compact dated coverage selection',()=>{
