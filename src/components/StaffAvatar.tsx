@@ -12,14 +12,19 @@ export function canShowStaffPhoto(profile:AccessProfile|null|undefined,surface:S
  return Boolean(profile&&(surface==='PEOPLE'?hasPermission(profile,'USER_VIEW'):surface==='COVERAGE'?(hasPermission(profile,'HOUSE_COVERAGE_VIEW')||hasPermission(profile,'STAFF_OVERVIEW_VIEW')):(['TOOLS','TOOLS_SCHEDULE','SCHEDULE_OWN_VIEW','SCHEDULE_DEPARTMENT_VIEW','SCHEDULE_PROPERTY_VIEW'] as const).some(p=>hasPermission(profile,p))));
 }
 export function StaffAvatar({personId,name,surface,context,hasPhoto,version}:{personId?:string|null;name:string;surface:StaffIdentitySurface;context?:string;hasPhoto?:boolean;version?:string|number}){
- const {user,profile,verification}=useAccessSession(),[failed,setFailed]=useState(''),[refresh,setRefresh]=useState<{personId:string;identity:string;revision:number}|null>(null);
+ const {user,profile,verification}=useAccessSession(),[failed,setFailed]=useState(''),[retry,setRetry]=useState(''),[refresh,setRefresh]=useState<{personId:string;identity:string;revision:number}|null>(null);
  const identity=`${user?.id}:${JSON.stringify(profile)}`;
- useEffect(()=>{if(typeof window==='undefined')return;const saved=(event:Event)=>{const value=(event as CustomEvent).detail;if(value?.personId===personId&&value.identity===identity&&Number.isSafeInteger(value.revision)&&value.revision>=0)setRefresh(current=>current&&current.personId===personId&&current.identity===identity&&current.revision>=value.revision?current:value);};window.addEventListener(PHOTO_SAVED,saved);return()=>window.removeEventListener(PHOTO_SAVED,saved);},[personId,identity]);
  const allowed=canShowStaffPhoto(profile,surface);
  const safeVersion=typeof version==='number'?String(version):photoVersion(version);
  const refreshed=refresh&&refresh.personId===personId&&refresh.identity===identity?refresh.revision:undefined;
  const src=personId&&validStaffIdentifier(personId)?`/api/staff-photos/${encodeURIComponent(personId)}?${new URLSearchParams({surface,...(context?{context}:{}),...(safeVersion?{v:safeVersion}:{}),...(refreshed!==undefined?{r:String(refreshed)}:{})})}`:'';
- const key=`${src}:${user?.id}:${JSON.stringify(profile)}:${verification}`;
+ // Retry a known saved portrait once per source/session key; never poll missing or unknown photos.
+ const sourceKey=`${src}:${identity}:${verification}`,retrying=retry===sourceKey;
+ const imageSrc=retrying?`${src}&retry=1`:src,key=`${imageSrc}:${identity}:${verification}`;
+ const knownPhoto=hasPhoto===true||Boolean(photoVersion(version));
+ // A displayed authorized copy refreshes only a failed matching view, once per confirmed revision; it records no save.
+ useEffect(()=>{if(typeof window==='undefined')return;const saved=(event:Event)=>{const value=(event as CustomEvent).detail;if(value?.personId!==personId||value.identity!==identity||!Number.isSafeInteger(value.revision)||value.revision<0)return;if(value.displayConfirmed===true&&(value.surface!==surface||(value.context??'')!==(context??'')||hasPhoto===false||failed!==key))return;setRefresh(current=>current&&current.personId===personId&&current.identity===identity&&current.revision>=value.revision?current:value);};window.addEventListener(PHOTO_SAVED,saved);return()=>window.removeEventListener(PHOTO_SAVED,saved);},[personId,identity,surface,context,hasPhoto,failed,key]);
  const image=src&&allowed&&verification==='AUTHENTICATED'&&(hasPhoto!==false||refreshed!==undefined)&&failed!==key;
- return <span className={styles.avatar} role="img" aria-label={`${image?'Photo':'Initials'} for ${name}`}>{image?<img key={key} src={src} width={34} height={34} alt="" loading="lazy" referrerPolicy="same-origin" onError={()=>setFailed(key)}/>:<span aria-hidden="true">{staffInitials(name)||'—'}</span>}</span>;
+ const unavailable=allowed&&verification==='AUTHENTICATED'&&knownPhoto&&failed===key;
+ return <span className={styles.avatar} role="img" aria-label={`${image?'Photo':unavailable?'Photo unavailable':'Initials'} for ${name}`} title={unavailable?'Saved photo unavailable':undefined}>{image?<img key={key} src={imageSrc} width={34} height={34} alt="" loading="lazy" referrerPolicy="same-origin" onError={()=>{if(knownPhoto&&!retrying)setRetry(sourceKey);else setFailed(key);}} onLoad={()=>{if(personId&&hasPhoto===true&&typeof version==='number'&&Number.isSafeInteger(version)&&version>=0&&typeof window!=='undefined')window.dispatchEvent(new CustomEvent(PHOTO_SAVED,{detail:{personId,revision:version,identity,displayConfirmed:true,surface,context}}));}}/>:<span aria-hidden="true">{staffInitials(name)||'—'}</span>}</span>;
 }
