@@ -137,7 +137,7 @@ it('keeps the existing individual-business totals and percentage columns availab
 });
 
 it('exposes named keyboard-scrollable comparison regions, column headings and not-applicable cells instead of false zero revenue',()=>{
- const main=summary(render());expect(main).toContain('role="region"');expect(main.match(/tabindex="0"/g)).toHaveLength(3);
+ const main=summary(render());expect(main).toContain('role="region"');expect(main.match(/tabindex="0"/g)).toHaveLength(4);expect(main).toContain('aria-label="Partial recorded result and unresolved items · scroll to compare businesses"');
  for(const heading of ['Hostel','Bar','Consolidated'])expect(main).toContain(`scope="col">${heading}`);
  expect(main).toContain('Not applicable to Bar');expect(main).toContain('Not applicable to Hostel');
  expect(main).not.toContain('Shared</th>');expect(main).not.toContain('Unassigned</th>');expect(main).toContain('scroll each statement table sideways');
