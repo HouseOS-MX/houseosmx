@@ -3,6 +3,11 @@ import {financialCalendarDate} from './payment-reporting';
 import {incomeStatementMappingVersion,statementCategoryKey,statementMappingFor,type StatementCostLine} from '@/config/finance/income-statement-mapping';
 
 type Part={amount:number|null;observedAmount:number|null;confirmedAt:string|null;state:string};
+export type PartialRecordedResult={
+ amount:number|null;income:number|null;costs:number|null;coveredDates:string[];missingDates:string[];
+ unclassified:{count:number;amount:number|null};pendingAllocation:{count:number;amount:number|null};outsidePnl:{count:number;amount:number|null};
+ confirmations:Array<{date:string;hostel:string|null;bar:string|null}>;blocked:string|null;
+};
 export type IncomeStatementSource={propertyId:string;period:string;currency:string;incomeAllowed:boolean;summary:ExpenseSummary;report?:Pick<MonthReport,'status'>&Partial<MonthReport>|null;reportOutdated?:boolean;incomeEvidence?:{days:Array<{date:string;hostel:Part;bar:Part}>;archiveReadFailed:boolean}|null};
 const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
 const sum=(rows:Array<{amount:number}>)=>rows.reduce((n,r)=>n+Math.round(r.amount*100),0)/100;
@@ -53,11 +58,26 @@ export function incomeStatement(source:IncomeStatementSource,business:ExpenseBus
  const percent=(value:number|null)=>complete&&finite(revenue)&&revenue>0&&finite(value)?Math.round(value/revenue*10000)/100:null;
  const recordedResult=complete&&unclassified.length===0?Math.round((revenue!-recordedCosts)*100)/100:null;
  const missingDates=points.filter(p=>p.amount===null).map(p=>p.date);
+ // A separate known-input measure: never fills missing days, changes the cost
+ // window, or relaxes the complete recorded-result guard above.
+ const partialIncome=allowed&&incomeCoherent&&finite(observedRevenue)&&Number.isSafeInteger(Math.round(observedRevenue*100))?observedRevenue:null;
+ const partialCosts=reconciled&&Number.isSafeInteger(Math.round(recordedCosts*100))?recordedCosts:null;
+ const partialAmount=partialIncome!==null&&partialCosts!==null?Math.round((partialIncome-partialCosts)*100)/100:null;
+ const pending=mapped.filter(entry=>entry.mapping.line==='PENDING');
+ const partialRecorded:PartialRecordedResult={
+  amount:finite(partialAmount)&&Number.isSafeInteger(Math.round(partialAmount*100))?partialAmount:null,income:partialIncome,costs:partialCosts,
+  coveredDates:available.map(p=>p.date),missingDates,
+  unclassified:{count:unclassified.length,amount:reconciled?sum(unclassified):null},
+  pendingAllocation:{count:pending.length,amount:reconciled?pendingAllocation:null},
+  outsidePnl:{count:outside.length,amount:reconciled?sum(outside):null},
+  confirmations:available.map(p=>({date:p.date,hostel:business==='BAR'?null:index.get(p.date)!.hostel.confirmedAt,bar:business==='HOSTEL'?null:index.get(p.date)!.bar.confirmedAt})),
+  blocked:!allowed?'Accepted income is unavailable for this property, currency, period or permission.':!incomeCoherent?'Saved income does not reconcile.':!reconciled?'Recorded expenses do not reconcile; no partial result is calculated.':partialIncome===null?'No accepted dated income; missing values are not zero.':!finite(partialAmount)||!Number.isSafeInteger(Math.round(partialAmount*100))?'Known inputs exceed the supported calculation range.':null,
+ };
  const groups=new Map<string,{name:string;amount:number;entries:typeof mapped}>();
  for(const entry of mapped){const key=entry.mapping.hospitality,g=groups.get(key)??{name:key,amount:0,entries:[]};g.entries.push(entry);groups.set(key,g);}
  for(const group of groups.values())group.amount=sum(group.entries.map(e=>e.row));
  return{mappingVersion:incomeStatementMappingVersion,context,accountingClosed,period:source.period,currency:source.currency,business,dates,periodEnd:month.at(-1),through,recommendedClosedThrough,allRows,excludedRows,excludedAmount:sum(excludedRows),rows,mapped,recordedTotal:context?recordedTotal:null,recordedCosts:context?recordedCosts:null,unclassified:sum(unclassified),outside:sum(outside),pendingAllocation,services:amount('SERVICES'),payroll:amount('PAYROLL'),rent:amount('RENT'),operating:opexKeys.reduce((n,key)=>n+Math.round(amount(key)*100),0)/100,interest:amount('INTEREST'),opexKeys,line,amount,groups:[...groups.values()],reconciled,
-  revenue,observedRevenue,roomsRevenue:business==='BAR'?null:component('hostel'),barRevenue:business==='HOSTEL'?null:component('bar'),independentCoverage:{hostel:coverage('hostel'),bar:coverage('bar')},availableDays:available.length,requiredDays:dates.length,missingDates,complete,percent,recordedResult,recordedMargin:percent(recordedResult),
+  revenue,observedRevenue,roomsRevenue:business==='BAR'?null:component('hostel'),barRevenue:business==='HOSTEL'?null:component('bar'),independentCoverage:{hostel:coverage('hostel'),bar:coverage('bar')},availableDays:available.length,requiredDays:dates.length,missingDates,complete,percent,recordedResult,recordedMargin:percent(recordedResult),partialRecorded,
   blocked:!context?'Property, period or currency context is unavailable.':!source.incomeAllowed?'Your existing financial-report permission is required for revenue and result.':source.currency!=='MXN'?'Revenue is unavailable in this currency; no FX conversion is applied.':!reconciled?'Recorded rows do not reconcile or contain an invalid date/amount. No result is calculated.':!sourceDatesMatch||!incomeCoherent?'Saved income components or period dates do not reconcile. Refresh saved records; no result is calculated.':missingDates.length?`Missing matching income evidence for ${missingDates.join(', ')}. Expenses retain the full selected period; no cutoff is silently changed.`:unclassified.length?'Existing entries still await explicit P&L treatment.':'Recorded result is provisional before unentered costs and Accounting adjustments.',
   categories:(entries:typeof mapped)=>{const categories=new Map<string,{key:string;category:ExpenseRow['category'];amount:number;entries:typeof mapped}>();for(const entry of entries){const key=statementCategoryKey(entry.row.category),g=categories.get(key)??{key,category:entry.row.category,amount:0,entries:[]};g.entries.push(entry);categories.set(key,g);}for(const g of categories.values())g.amount=sum(g.entries.map(e=>e.row));return [...categories.values()];},
  };
