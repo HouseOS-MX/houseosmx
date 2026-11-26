@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "fix/b-people-canonical-display-20261126": false,
       "feat/a-partial-recorded-result-20261126": false,
       "ui/b-pnl-statement-layout-20261126": false,
       "ui/a-house-handover-bottom-20261126": false,

@@ -6,7 +6,7 @@ vi.mock('next/link',()=>({default:({children,...props}:any)=><a {...props}>{chil
 vi.mock('@/components/ToolsNav',()=>({ToolsNav:()=>null}));
 vi.mock('@/components/StaffIdentity',()=>({StaffIdentity:({name}:any)=><span>{name}</span>}));
 vi.mock('@/components/StaffPhotoEditor',()=>({StaffPhotoEditor:()=>null}));
-vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:fixture.state,updatePerson:vi.fn()})}));
+vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:fixture.state,sync:{status:'SYNCED',revision:1},updatePerson:vi.fn()})}));
 vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{id:'owner',mode:'ROLE',permissions:'ALL',properties:['8335835769864192']},user:{id:'owner-auth',role:'Owner'}})}));
 import PeopleTool from '@/app/tools/people/page';
 let tree:ReactTestRenderer,resolveRead:(value:Response)=>void;
