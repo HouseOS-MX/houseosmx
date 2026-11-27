@@ -45,11 +45,14 @@ export function HouseConditionCard({condition:conditionSection,priorities,verifi
   {(controls||showUnconfirmedInstrument)&&<HouseControlInstrument sourceState={conditionSection?.state} tone={tone} signalCount={condition?.signalCount||0} {...(confirmedControls??unknownControls)}/>}
  </div>
  {heroFinancial??<OverviewHeroRevenuePlaceholders/>}
+ <div className={layout.conditionContext}>
  {experienceAllowed&&access.experience&&<HouseGuestExperiencePulse/>}
  <div className={layout.supportingDetails} data-house-condition-footer>
   <AuthorizedLink href="/operations/automation" className={styles.reasonCell}><span>Requirements</span><b>{summary?`${summary.atRisk} at risk · ${summary.verificationRequired} verification required`:'Unavailable'}</b>{summary&&priorities?.state!=='CURRENT'&&<small>{label(priorities?.state||'UNAVAILABLE')}</small>}</AuthorizedLink>
   <AuthorizedLink href="/operations/integrations" className={styles.reasonCell}><span>Data health</span><b>{label(condition?.dataHealth||'INCOMPLETE')}</b>{conditionSection?.state==='LAST_CONFIRMED'&&<small>LAST CONFIRMED</small>}</AuthorizedLink>
  </div>
+ </div>
+ <div className={layout.conditionActions}>
  <OwnerAttentionReview/>
  <details className={layout.conditionDetails} data-house-condition-details><summary>Details</summary><div>
   <h4>{houseLabel}</h4><p>{condition?.reason||'The current authorized sources cannot establish the operating condition.'}</p><SourceState section={conditionSection}/>
@@ -62,6 +65,6 @@ export function HouseConditionCard({condition:conditionSection,priorities,verifi
   {confirmedControls?<HouseControlDetails {...confirmedControls} tone={tone} signalCount={condition?.signalCount||0}/>:<p>Control score unavailable · control state {tone}. Complete control evidence has not been established.</p>}
   <h4>Operational Requirements</h4><p>{summary?`${summary.active} active · ${summary.governanceGaps} genuine governance gap${summary.governanceGaps===1?'':'s'} · ${summary.sourceTruth} intentional source-truth control${summary.sourceTruth===1?'':'s'}`:'Complete authorized Requirement truth is unavailable'}</p><SourceState section={priorities}/>
   <h4>Data health</h4><p>{verificationDetail||'Required operating sources must be complete.'}</p>
- </div></details></Card>}
+ </div></details></div></Card>}
  </>;
 }
