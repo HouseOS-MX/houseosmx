@@ -17,6 +17,13 @@ beforeEach(()=>{vi.spyOn(console,'info').mockImplementation(()=>{});mocks.author
 afterEach(()=>vi.restoreAllMocks());
 
 describe('request-local Overview timing without data or authorization changes',()=>{
+ it('keeps an oversized compact aggregate complete in the final response without another frame or auth read',async()=>{
+  const value=fixture();value.countries={...value.countries,data:{countries:Array.from({length:200},(_,i)=>({code:'SYN'+i,name:'Synthetic country '+i,count:1})),representedGuests:200,totalGuests:200,unknownGuests:0,uniqueCountries:200}};
+  const first={...fixture(),pendingSections:['countries']};
+  mocks.load.mockImplementation(async(_profile,_user,options)=>{await options.onCore(first);await options.onSection({ok:true,propertyId:value.propertyId,operatingDate:value.operatingDate,operatingDateConfirmed:value.operatingDateConfirmed,calendarDate:value.calendarDate,asOf:value.asOf,key:'countries',section:value.countries});await new Promise(resolve=>setTimeout(resolve,70));return value});
+  const response=await GET(new Request('https://isolated.invalid/api/operations/staff-overview?sections=1',{headers:{accept:'application/x-ndjson'}})),result=rows(await response.text());
+  expect(result.map(r=>r.type)).toEqual(['sections','complete']);expect(result[1].value).toEqual(value);expect(mocks.authorize).toHaveBeenCalledTimes(3);expect(JSON.stringify(value.countries).length).toBeGreaterThan(4096);
+ });
  it('preserves the exact JSON evidence and final authorization, with no new reads',async()=>{
   const value=fixture();value.context.state='INCOMPLETE';value.today.state='LAST_CONFIRMED';mocks.load.mockResolvedValue(value);
   const response=await GET(request());expect(response.status).toBe(200);expect(await response.json()).toEqual(value);
