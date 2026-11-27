@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {measureBrowserStep} from './measure-browser-step.mjs';
 
 test('Event Command keeps structured debrief on its occurrence and preserves Standard governance',async({page,browser})=>{
  let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Debrief Owner',pin:'2468'}});
@@ -89,8 +90,10 @@ test('Event Command keeps structured debrief on its occurrence and preserves Sta
  expect(saved.standards.find(row=>row.id==='STD-E2E-DEBRIEF-V1').activityDefinition.successMeasures[0].target).toBe(40);
  expect(saved.standards.find(row=>row.id==='STD-E2E-DEBRIEF-V2').activityDefinition.successMeasures[0].target).toBe(50);
  expect(savedPlan.activityStandardVersion).toBe(1);
- await page.reload();
- await expect(results.getByLabel('What worked?')).toHaveValue('Hosts introduced every guest');
+ await measureBrowserStep('Brief reopen to saved debrief visible',async()=>{
+  await page.reload({waitUntil:'domcontentloaded'});
+  await expect(results.getByLabel('What worked?')).toHaveValue('Hosts introduced every guest');
+ });
  await expect(results.getByLabel('Improvement owner')).toHaveValue(personId);
  await expect(results.getByLabel('Standard revision needed')).toBeChecked();
  // The server commits, but the operator loses both the reply and the first
@@ -116,8 +119,10 @@ test('Event Command keeps structured debrief on its occurrence and preserves Sta
  await page.unroute(proofRoute);
  await page.reload();
  await expect(checkSave).toBeEnabled();
- await checkSave.click();
- await expect(page.getByRole('status').filter({hasText:'Canonical readback confirmed'})).toBeVisible();
+ await measureBrowserStep('Brief check original submission to confirmed feedback',async()=>{
+  await checkSave.click();
+  await expect(page.getByRole('status').filter({hasText:'Canonical readback confirmed'})).toBeVisible();
+ });
  expect(recoveryWrites).toBe(1);
  expect((await read()).state.eventPlans.find(row=>row.id===currentPlan.id).debrief.improve).toBe(recoveryText);
  await page.unroute(commandRoute);

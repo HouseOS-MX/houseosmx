@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {measureBrowserStep} from './measure-browser-step.mjs';
 
 test('maintenance assignment reports rejection and persists a deliberate retry at mobile width',async({page})=>{
   let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Owner',pin:'2468'}});
@@ -20,8 +21,17 @@ test('maintenance assignment reports rejection and persists a deliberate retry a
     let writes=0;await page.route('**/api/shared/tools',async route=>{if(route.request().method()==='PUT'){writes++;await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic provider unavailable'})})}else await route.continue()});
     await row.getByRole('button',{name:'Assign',exact:true}).click();await expect(row.getByRole('alert')).toBeVisible();await expect(row.getByRole('status').filter({hasText:'Assignment saved.'})).toHaveCount(0);expect(writes).toBe(1);
     expect((await read()).state.maintenanceTickets.find(x=>x.id===id).status).toBe('DIAGNOSING');
-    await page.unroute('**/api/shared/tools');await row.getByRole('button',{name:'Assign',exact:true}).click();await expect(row.getByRole('status').filter({hasText:'Assignment saved.'})).toHaveText('Assignment saved.');
-    await page.reload();await expect(row).toContainText('Synthetic repair verified');await expect(row).toContainText(person.name);await expect(row).toContainText('ASSIGNED');
+    await page.unroute('**/api/shared/tools');
+    await measureBrowserStep('Maintenance assignment to saved feedback',async()=>{
+      await row.getByRole('button',{name:'Assign',exact:true}).click();
+      await expect(row.getByRole('status').filter({hasText:'Assignment saved.'})).toHaveText('Assignment saved.');
+    });
+    await measureBrowserStep('Maintenance reopen to saved assignment visible',async()=>{
+      await page.reload({waitUntil:'domcontentloaded'});
+      await expect(row).toContainText('Synthetic repair verified');
+      await expect(row).toContainText(person.name);
+      await expect(row).toContainText('ASSIGNED');
+    });
     const saved=(await read()).state.maintenanceTickets.filter(x=>x.id===id);expect(saved).toHaveLength(1);expect(saved[0].assignedPersonId).toBe(person.id);
   }finally{
     await page.unroute('**/api/shared/tools'); // Runner uses a fresh disposable local SQLite database; never delete canonical history through the API.
