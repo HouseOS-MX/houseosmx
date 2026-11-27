@@ -1,5 +1,8 @@
 import {test,expect} from "@playwright/test";
-import {mexicoCityClock,saveRecurringSeries} from "../src/domain/activity-recurrence.ts";
+import {createRequire} from "node:module";
+
+const require = createRequire(import.meta.url);
+const {mexicoCityClock,saveRecurringSeries} = require("../src/domain/activity-recurrence.ts");
 
 test("recurring Builder groups dates, opens their exact Command and never writes while navigating",async({page})=>{
   if(process.env.VERCEL_ENV||process.env.SUPABASE_URL||!process.env.HOUSEOS_DB_PATH)throw new Error("Local synthetic browser fixture only");

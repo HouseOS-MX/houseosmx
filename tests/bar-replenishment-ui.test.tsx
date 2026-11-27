@@ -10,7 +10,11 @@ import {renderToStaticMarkup} from 'react-dom/server';
 let renderer:ReactTestRenderer|undefined;
 const actor=()=>({actorUserId:f.userId,actorName:'Synthetic Bar',actorRole:'Bar',actorUserCode:'XX'});
 const seed=()=>({propertyId:'8335835769864192',deliveryDate:'2026-11-17',revision:0,order:null,openOrders:[],alarms:[],alarmAsOf:null,permissions:{read:true,manage:true}});
-beforeEach(()=>{vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);f.userId='synthetic-bar';f.view=seed();f.calls=[];f.fail=false;f.lost=false;f.readFailure=false;f.delay=null;
+// The saved view is the November 17 delivery. Open it the day before delivery.
+beforeEach(()=>{
+ vi.useFakeTimers({toFake:['Date']});
+ vi.setSystemTime(new Date('2026-11-16T18:00:00Z'));
+ vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);f.userId='synthetic-bar';f.view=seed();f.calls=[];f.fail=false;f.lost=false;f.readFailure=false;f.delay=null;
  vi.stubGlobal('fetch',vi.fn(async(_url:string,init?:RequestInit)=>{
   f.calls.push(init?.method||'GET');
   if(!init?.method){if(f.readFailure)throw Error('Synthetic read failure');return Response.json(structuredClone(f.view));}
@@ -24,7 +28,7 @@ beforeEach(()=>{vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRON
   if(f.lost){f.lost=false;throw Error('Synthetic lost response');}return Response.json(structuredClone(f.view));
  }));
 });
-afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;vi.unstubAllGlobals();});
+afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;vi.unstubAllGlobals();vi.useRealTimers();});
 const text=()=>JSON.stringify(renderer!.toJSON()),button=(label:string)=>renderer!.root.findAllByType('button').find(row=>row.children.join('')===label)!;
 async function mount(){await act(async()=>{renderer=create(<BarReplenishmentPanel/>);});}
 it('shows a blank-delivery rejection beside the delivery action with a route to quantity fields, without recording a receipt',async()=>{

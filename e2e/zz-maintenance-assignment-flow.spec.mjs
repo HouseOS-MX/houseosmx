@@ -18,9 +18,9 @@ test('maintenance assignment reports rejection and persists a deliberate retry a
     await row.locator('select').selectOption(person.id);await row.getByPlaceholder('Required outcome — what must be true?').fill('Synthetic repair verified');await row.getByPlaceholder('Due commitment').fill('Tomorrow');
     expect(await row.getByRole('button',{name:'Assign',exact:true}).evaluate(el=>el.getBoundingClientRect().right<=innerWidth)).toBe(true);
     let writes=0;await page.route('**/api/shared/tools',async route=>{if(route.request().method()==='PUT'){writes++;await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic provider unavailable'})})}else await route.continue()});
-    await row.getByRole('button',{name:'Assign',exact:true}).click();await expect(row.getByRole('alert')).toBeVisible();await expect(row.getByRole('status')).toHaveCount(0);expect(writes).toBe(1);
+    await row.getByRole('button',{name:'Assign',exact:true}).click();await expect(row.getByRole('alert')).toBeVisible();await expect(row.getByRole('status').filter({hasText:'Assignment saved.'})).toHaveCount(0);expect(writes).toBe(1);
     expect((await read()).state.maintenanceTickets.find(x=>x.id===id).status).toBe('DIAGNOSING');
-    await page.unroute('**/api/shared/tools');await row.getByRole('button',{name:'Assign',exact:true}).click();await expect(row.getByRole('status')).toHaveText('Assignment saved.');
+    await page.unroute('**/api/shared/tools');await row.getByRole('button',{name:'Assign',exact:true}).click();await expect(row.getByRole('status').filter({hasText:'Assignment saved.'})).toHaveText('Assignment saved.');
     await page.reload();await expect(row).toContainText('Synthetic repair verified');await expect(row).toContainText(person.name);await expect(row).toContainText('ASSIGNED');
     const saved=(await read()).state.maintenanceTickets.filter(x=>x.id===id);expect(saved).toHaveLength(1);expect(saved[0].assignedPersonId).toBe(person.id);
   }finally{

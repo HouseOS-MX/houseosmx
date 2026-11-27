@@ -41,12 +41,12 @@ test("Guest Conduct is offense-first, retained through refresh, and visible to m
  managerPage.once("dialog",d=>d.accept("Conduct stopped, required response complete, no outstanding action."));
  await incident.getByRole("button",{name:"Record conduct resolution",exact:true}).click();
  await expect(managerPage.getByText(/Conduct resolution recorded/).first()).toBeVisible();
- await managerPage.getByRole("button",{name:/Resolved history/}).click();
+ await managerPage.getByRole("button",{name:/^History \(/}).click();
  await expect(incident.getByText(/HISTORICAL SOURCE RESOLUTION/)).toBeVisible();
- await managerPage.reload();await managerPage.getByRole("button",{name:/Resolved history/}).click();
+ await managerPage.reload();await managerPage.getByRole("button",{name:/^History \(/}).click();
  await expect(incident.getByText(/HISTORICAL SOURCE RESOLUTION/)).toBeVisible();
  await expect(incident.getByRole("button",{name:"Reopen for reassessment"})).toHaveCount(0);
- await page.reload();await page.getByRole("button",{name:/Resolved history/}).click();
+ await page.reload();await page.getByRole("button",{name:/^History \(/}).click();
  const ownerIncident=page.locator(".guest-row").filter({hasText:"E2E Conduct Guest"});
  page.once("dialog",d=>d.accept("New corroborated facts require reassessment."));
  await ownerIncident.getByRole("button",{name:"Reopen for reassessment"}).click();

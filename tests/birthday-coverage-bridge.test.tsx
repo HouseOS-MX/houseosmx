@@ -6,17 +6,17 @@ import {projectCurrentDobCoverage} from '@/server/cloudbeds-dob-coverage';
 import {dobGuest,dobSnapshot,dobToday} from './fixtures/dob-population';
 import {readFileSync} from 'node:fs';
 import styles from '@/components/BirthdayCoverageBridge.module.css';
-const state=vi.hoisted(()=>({coverage:null as any,detail:null as any,date:'2026-10-23',birthdays:[] as any[],failed:false}));
-vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-owner',role:'Owner'},profile:{permissions:'ALL',properties:['8335835769864192']},verification:'AUTHENTICATED'})}));
+const state=vi.hoisted(()=>({coverage:null as any,detail:null as any,date:'2026-10-23',birthdays:[] as any[],failed:false,allowed:true,reads:0}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({user:{id:'synthetic-owner',role:'Owner'},profile:{permissions:state.allowed?'ALL':[],properties:['8335835769864192']},verification:'AUTHENTICATED'})}));
 vi.mock('next/navigation',()=>({usePathname:()=>'/operations/overview'}));
 vi.mock('react-dom',()=>({createPortal:(node:unknown)=>node}));
-vi.mock('@/lib/overview-guest-intelligence-client',async original=>({...await original<any>(),loadRetainedOverviewGuests:async()=>({ok:true,date:state.date,birthdays:state.birthdays,upcomingBirthdays:state.birthdays,dobSync:{status:"COMPLETE",lastConfirmedAt:new Date().toISOString(),quality:{birthdays:{status:"COMPLETE",populationComplete:true,unresolved:0}}},guestDataCoverage:state.coverage}),loadOverviewGuestIntelligence:async()=>{if(state.failed)throw Error('Synthetic unavailable');return{ok:true,date:state.date,birthdays:state.birthdays,upcomingBirthdays:state.birthdays,dobSync:{status:"COMPLETE",lastConfirmedAt:new Date().toISOString(),quality:{birthdays:{status:"COMPLETE",populationComplete:true,unresolved:0}}},guestDataCoverage:state.coverage}}}));
+vi.mock('@/lib/overview-guest-intelligence-client',async original=>({...await original<any>(),loadRetainedOverviewGuests:async()=>{state.reads++;return({ok:true,date:state.date,birthdays:state.birthdays,upcomingBirthdays:state.birthdays,dobSync:{status:"COMPLETE",lastConfirmedAt:new Date().toISOString(),quality:{birthdays:{status:"COMPLETE",populationComplete:true,unresolved:0}}},guestDataCoverage:state.coverage})},loadOverviewGuestIntelligence:async()=>{state.reads++;if(state.failed)throw Error('Synthetic unavailable');return{ok:true,date:state.date,birthdays:state.birthdays,upcomingBirthdays:state.birthdays,dobSync:{status:"COMPLETE",lastConfirmedAt:new Date().toISOString(),quality:{birthdays:{status:"COMPLETE",populationComplete:true,unresolved:0}}},guestDataCoverage:state.coverage}}}));
 const listReads=()=>vi.mocked(fetch).mock.calls.filter(([url])=>!String(url).includes('view=attribution'));
 const text=(node:any):string=>Array.isArray(node)?node.map(text).join(''):typeof node==='string'?node:(node?.children??[]).map(text).join('');
 let view:ReactTestRenderer|undefined;
 beforeEach(()=>{
  vi.useFakeTimers();vi.setSystemTime(new Date('2026-10-23T18:00:00Z'));
- state.date='2026-10-23';state.birthdays=[];state.failed=false;
+ state.date='2026-10-23';state.birthdays=[];state.failed=false;state.allowed=true;state.reads=0;
  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
  class Cell{style:any={};querySelector(){return{style:{},textContent:'No birthday'}}}
  const cell=new Cell();vi.stubGlobal('HTMLElement',Cell);vi.stubGlobal('document',{body:{},querySelectorAll:()=>[{textContent:'Birthday alert',parentElement:cell}]});
@@ -31,6 +31,11 @@ afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;v
 const mount=async()=>{await act(async()=>{view=create(<BirthdayCoverageBridge/>)});};
 const open=async()=>{await act(async()=>view!.root.findByProps({'data-houseos-dob-cake':'true'}).props.onClick());};
 describe('DOB cake with unresolved current positions',()=>{
+ it('does not request protected guest data without permission and clears its presentation when permission is withdrawn',async()=>{
+  state.allowed=false;await mount();expect(state.reads).toBe(0);expect(view!.toJSON()).toBeNull();
+  state.allowed=true;await act(async()=>view!.update(<BirthdayCoverageBridge/>));expect(state.reads).toBe(2);expect(text(view!.toJSON())).toContain('83/94 DOBs');
+  state.allowed=false;await act(async()=>view!.update(<BirthdayCoverageBridge/>));expect(state.reads).toBe(2);expect(view!.toJSON()).toBeNull();
+ });
  it('shows numerator/denominator and capture percentage despite incomplete identities',async()=>{
   await mount();const cake=view!.root.findByProps({'data-houseos-dob-cake':'true'});
   expect(cake.props.title).toContain('83 of 94');expect(text(view!.toJSON())).toContain('83/94 DOBs');expect(text(view!.toJSON())).toContain('88% of in-house guests · 2 missing DOBs · 9 missing guest profiles');expect(text(view!.toJSON())).not.toContain('DOB UNAVAILABLE');

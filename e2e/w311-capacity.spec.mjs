@@ -2,9 +2,9 @@ import {test,expect} from "@playwright/test";
 
 const owner={displayName:"E2E Owner",pin:"2468",userCode:"01"};
 async function authenticateOwner(page){let response=await page.request.post("/api/auth/bootstrap",{data:{displayName:owner.displayName,pin:owner.pin}});if(response.status()===409)response=await page.request.post("/api/auth/login",{data:{userCode:owner.userCode,pin:owner.pin}});expect(response.ok(),"E2E Owner bootstrap/login").toBeTruthy();const token=(response.headers()["set-cookie"]||"").match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];expect(token).toBeTruthy();await page.context().addCookies([{name:"houseos_session",value:token,url:"http://127.0.0.1:3000",httpOnly:true,sameSite:"Lax"}]);}
-async function fixture(page,action,seed){const response=await page.request.post("/api/system/e2e/capacity",{data:{action,seed}});expect(response.ok(),`capacity fixture ${action}`).toBeTruthy();const body=await response.json();expect(body.ok).toBe(true);return body;}
+async function fixture(page,action,seed){const response=await page.request.post("/api/system/e2e/capacity",{data:{action,seed}});expect(response.ok(),`capacity fixture ${action}: ${await response.text()}`).toBeTruthy();const body=await response.json();expect(body.ok).toBe(true);return body;}
 async function reset(page){await fixture(page,"RESET",`reset-${Date.now()}`)}
-async function cardFor(page,roomTypeName){const heading=page.getByRole("heading",{name:new RegExp(roomTypeName)});await expect(heading).toBeVisible();return heading.locator("xpath=ancestor::section[@data-testid='capacity-control']");}
+async function cardFor(page,roomTypeName){const heading=page.getByRole('heading',{name:new RegExp(roomTypeName),includeHidden:true});await expect(heading).toBeAttached();if(!await heading.isVisible())await page.locator('details').filter({has:heading}).locator(':scope > summary').click();await expect(heading).toBeVisible();return heading.locator("xpath=ancestor::section[@data-testid='capacity-control']");}
 
 test("W3.11 confirmed overbooking requires explicit outcomes and blocks self-verification",async({page})=>{
  await authenticateOwner(page);await reset(page);const seed=`submit-${Date.now()}`,seeded=await fixture(page,"SEED_CONFLICT",seed),roomTypeName=seeded.signal.roomTypeName;

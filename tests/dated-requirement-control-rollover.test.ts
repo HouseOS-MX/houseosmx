@@ -28,7 +28,7 @@ vi.mock("@/server/binding-store",()=>({
  supersedeRequirements:async(rows:Requirement[],input:{terminalizedAt:string})=>{state.superseded=rows.map(row=>({...row,status:"SUPERSEDED",updatedAt:input.terminalizedAt}));state.rows=state.rows.map(row=>state.superseded.find(next=>next.id===row.id)||row);return state.superseded},
  appendOperationalEvents:async(events:any[])=>{state.events.push(...events);return events},
 }));
-vi.mock("@/server/house-store",()=>({getSharedDocument:async(scope:string)=>scope==="house"?{state:{operatingDate:"2026-09-24"}}:null,saveSharedDocument:async()=>({ok:true})}));
+vi.mock("@/server/house-store",()=>({readCurrentHouseDayMetadata:async()=>({operatingDate:"2026-09-24"}),getSharedDocument:async()=>null,saveSharedDocument:async()=>({ok:true})}));
 import {autoRolloverDatedRequirementControls,reconcileDatedRequirementControlRollover} from "@/server/dated-requirement-control-rollover";
 
 describe("dated Requirement control rollover persistence",()=>{

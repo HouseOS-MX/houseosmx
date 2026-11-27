@@ -118,15 +118,15 @@ test('rejected shared writes recover canonical sync sequentially',async({page})=
  await page.goto('/operations/requirements/'+req.requirementId);
  await expect(page.getByRole('button',{name:'Start recovery work'})).toBeEnabled();
  const trace=[];
- for(const rejectedStatus of [403,409,503]) for(const scenario of [{scope:'house',url:'/operations/requirements/'+req.requirementId,action:async()=>page.getByRole('button',{name:'Start recovery work'}).click()},{scope:'tools',url:'/tools/schedule',action:async()=>{await page.getByRole('button',{name:'Add assignment'}).click();await page.getByLabel('Person').selectOption({label:'Ivanna'});await page.getByRole('button',{name:'Save assignment'}).click();}}]){
+ for(const rejectedStatus of [403,409,503]) for(const scenario of [{scope:'house',url:'/operations/requirements/'+req.requirementId,action:async()=>page.getByRole('button',{name:'Start recovery work'}).click()},{scope:'tools',url:'/tools/events?event=EVT-E2E-COMMAND',action:async()=>{await page.getByLabel('Intention',{exact:true}).fill('Synthetic rejected Tools edit');await page.getByRole('button',{name:'Save draft',exact:true}).click();}}]){
   await page.goto(scenario.url);const badge=page.locator('[title^="'+(scenario.scope==='house'?'House':'Tools')+' revision"]');
   await expect(badge).toContainText('SHARED');const before=await getShared(page,scenario.scope);const canonical=rejectedStatus===409?{...before,revision:before.revision+1}:before;
-  await page.route('**/api/shared/'+scenario.scope,async route=>{if(route.request().method()!=='PUT')return route.fulfill({json:canonical});const data=route.request().postDataJSON();trace.push({scope:scenario.scope,method:'PUT',expectedRevision:data.expectedRevision,response:rejectedStatus,error:'SYNTHETIC denied write'});return route.fulfill({status:rejectedStatus,json:{error:'SYNTHETIC denied write',...(rejectedStatus===409?{current:canonical}:{})}});});
-  await scenario.action();await expect(page.getByRole('alert').filter({hasText:'SYNTHETIC denied write'})).toBeVisible();await expect(badge).toContainText('SHARED');await expect(badge).not.toContainText('QUEUED');
+  await page.route('**/api/shared/'+scenario.scope+'*',async route=>{if(route.request().method()!=='PUT')return route.fulfill({json:canonical});const data=route.request().postDataJSON();trace.push({scope:scenario.scope,method:'PUT',expectedRevision:data.expectedRevision,response:rejectedStatus,error:'SYNTHETIC denied write'});return route.fulfill({status:rejectedStatus,json:{error:'SYNTHETIC denied write',...(rejectedStatus===409?{current:canonical}:{})}});});
+  const rejected=page.waitForResponse(r=>r.request().method()==='PUT'&&new URL(r.url()).pathname==='/api/shared/'+scenario.scope&&r.status()===rejectedStatus);await scenario.action();await rejected;await expect(badge).toContainText(rejectedStatus===503?'OFFLINE':'SHARED');console.log('REJECTED_WRITE_OBSERVED '+JSON.stringify({scope:scenario.scope,status:rejectedStatus,alerts:await page.getByRole('alert').allTextContents()}));const feedback=rejectedStatus===503?'save is unconfirmed':'SYNTHETIC denied write';await expect(page.getByRole('alert').filter({hasText:feedback}).first()).toBeVisible();await expect(badge).toContainText(rejectedStatus===503?'OFFLINE':'SHARED');await expect(badge).not.toContainText('QUEUED');expect((await getShared(page,scenario.scope)).state).toEqual(before.state);
   trace.push({scope:scenario.scope,afterResponse:await badge.innerText(),canonicalRevision:(await getShared(page,scenario.scope)).revision,beforeRevision:before.revision});
   await page.reload();await expect(badge).toContainText('SHARED');
   trace.push({scope:scenario.scope,afterReload:await badge.innerText()});
-  await page.unroute('**/api/shared/'+scenario.scope);
+  await page.unroute('**/api/shared/'+scenario.scope+'*');
  }
  console.log('SYNC_REGRESSION '+JSON.stringify(trace));
 });

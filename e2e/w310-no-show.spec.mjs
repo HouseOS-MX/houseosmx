@@ -1,3 +1,5 @@
+import {createRequire} from 'node:module';
+const {operatingDateFor}=createRequire(import.meta.url)('../src/domain/operating-day.ts');
 import {test,expect} from "@playwright/test";
 
 const owner={displayName:"E2E Owner",pin:"2468",userCode:"01"};
@@ -13,8 +15,8 @@ async function initialize(page){await page.goto("/operations");await expect.poll
 
 for(const explicit of [true,false])test(`W3.10 ${explicit?"explicit no-show":"overdue arrival"} requires structured consequences before functional-lead verification`,async({page})=>{
  await authenticateOwner(page);await initialize(page);
- const reservationID=`E2E-NS-${Date.now()}`;
- const seeded=await page.request.post("/api/system/e2e/no-show",{data:{reservationID,guestName:"No Show E2E",operatingDate:"2026-09-05",checkIn:"2026-09-04",checkOut:"2026-09-06",status:explicit?"no_show":"confirmed"}});
+ const reservationID=`E2E-NS-${Date.now()}`,date=operatingDateFor(),add=days=>new Date(Date.parse(date+'T12:00:00Z')+days*86400000).toISOString().slice(0,10);
+ const seeded=await page.request.post("/api/system/e2e/no-show",{data:{reservationID,guestName:"No Show E2E",operatingDate:date,checkIn:explicit?date:add(-1),checkOut:add(2),status:explicit?"no_show":"confirmed"}});
  expect(seeded.ok(),"isolated canonical no-show source fixture").toBeTruthy();const fixture=await seeded.json();expect(fixture.ok).toBe(true);expect(fixture.caseRecord.noShow.path).toBe("MULTI_NIGHT");
 
  await page.goto("/app");

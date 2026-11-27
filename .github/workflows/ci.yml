@@ -8,7 +8,8 @@ on:
 
 jobs:
   test-build-and-browser:
-    runs-on: ubuntu-latest
+    # Playwright 1.55 ships Chromium for Ubuntu 24.04.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,3 +25,7 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run browser E2E
         run: npx playwright test
+      - name: Run isolated login-security E2E
+        run: npx playwright test --config playwright.login-security.config.mjs
+      - name: Run isolated historical House transport E2E
+        run: npx playwright test --config playwright.house-transport.config.mjs

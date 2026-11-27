@@ -1,4 +1,4 @@
-import {describe,expect,it} from 'vitest';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {AVERAGE_GUEST_SPEND_DEFINITION as definition,averageGuestSpendStandardRevision} from '@/domain/event-average-guest-spend';
 import {occurrenceId,upgradeRecurringSeriesStandard} from '@/domain/activity-recurrence';
 import {averageGuestSpendOccurrenceDenial,averageGuestSpendStandardDenial} from '@/server/event-average-guest-spend-governance';
@@ -19,6 +19,11 @@ const fixture=():ToolsState=>{
 const revision=(state=fixture())=>averageGuestSpendStandardRevision(state,'old','governed',actor.displayName,clock.iso);
 
 describe('Average Guest Spend Standard/version governance',()=>{
+ beforeEach(()=>{
+  vi.useFakeTimers({toFake:['Date']});
+  vi.setSystemTime(new Date(clock.iso));
+ });
+ afterEach(()=>{vi.useRealTimers();});
  it('creates a new draft above existing published/draft versions with source, actor and time provenance',()=>{const state=fixture(),before=JSON.stringify(state),next=revision(state);expect(next).toMatchObject({id:'governed',version:5,status:'DRAFT'});expect(next.activityDefinition!.successMeasures![0]).toMatchObject(definition);for(const text of ['old v3',actor.displayName,clock.iso])expect(next.changeNote).toContain(text);expect(JSON.stringify(state)).toBe(before)});
  it('preserves every non-metric Standard field and removes occurrence results from a new planning version',()=>{const state=fixture();state.standards[0].activityDefinition!.successMeasures!.push({id:'other',name:'Other target',unit:'guests',metric:'manual',target:50,actual:45,explanation:'Occurrence result',actualVerification:'VERIFIED_MANUAL',actualSource:'Count',actualActor:'Counter',actualRecordedAt:clock.iso});const next=revision(state);expect(next.activityDefinition!.successMeasures![1]).toEqual({id:'other',name:'Other target',unit:'guests',metric:'manual',target:50,explanation:''});expect({...next.activityDefinition,successMeasures:undefined}).toEqual({...state.standards[0].activityDefinition,successMeasures:undefined})});
  it('does not create a series upgrade or change occurrences merely by preparing/publishing a new Standard',()=>{const state=fixture(),next={...state,standards:[...state.standards,{...revision(state),status:'PUBLISHED' as const}]};expect(next.calendarEvents).toBe(state.calendarEvents);expect(next.eventPlans).toBe(state.eventPlans);expect(next.activityRecurrenceSeries).toBe(state.activityRecurrenceSeries)});

@@ -1,6 +1,6 @@
 import {OPERATING_DATE_SUPERSEDED,planDatedRequirementControlRollover} from "@/domain/dated-requirement-control-rollover";
 import {appendOperationalEvents,listAllRequirements,supersedeRequirements} from "@/server/binding-store";
-import {getSharedDocument,saveSharedDocument} from "@/server/house-store";
+import {getSharedDocument,readCurrentHouseDayMetadata,saveSharedDocument} from "@/server/house-store";
 
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
 const CONTROL_SCOPE="dated-requirement-control-rollover-v1";
@@ -18,7 +18,7 @@ export async function rolloverDatedRequirementControls(input:{mode:DatedControlR
 }
 
 export async function reconcileDatedRequirementControlRollover(mode:DatedControlRolloverMode,actor="SYSTEM · Dated Requirement control rollover"){
- const house=await getSharedDocument("house"),date=operatingDate(house?.state);if(!date)throw new Error("House operating date is unavailable; dated Requirements were not changed.");
+ const date=operatingDate(await readCurrentHouseDayMetadata());if(!date)throw new Error("House operating date is unavailable; dated Requirements were not changed.");
  const result=await rolloverDatedRequirementControls({mode,operatingDate:date,actor});
  if(mode==="APPLY"&&result.plan.safe){for(let attempt=0;attempt<3;attempt++){const doc=await getSharedDocument(CONTROL_SCOPE),saved=await saveSharedDocument(CONTROL_SCOPE,{version:1,enabled:true,enabledAt:new Date().toISOString(),enabledBy:actor,lastOperatingDate:date},doc?.revision||0,actor);if(saved.ok)return result}throw new Error("Dated Requirement automatic rollover could not be enabled safely.")}
  return result;
