@@ -34,10 +34,14 @@ describe("Hostelworld reputation snapshots",()=>{
     expect(()=>validateHostelworldSnapshot({...valid,propertyId:"other"})).toThrow(/Apapacho only/);
     expect(()=>validateHostelworldSnapshot({...valid,sourceUrl:"https://example.com/323772"})).toThrow(/supported Apapacho/);
   });
-  it("appends immutable observations and rejects an exact duplicate without another revision",async()=>{
+  it("appends immutable observations and rejects an exact duplicate without another revision",async({onTestFinished})=>{
+    vi.useFakeTimers({toFake:["Date"]});
+    onTestFinished(()=>{vi.useRealTimers()});
+    vi.setSystemTime(new Date("2026-09-14T18:00:00Z"));
     const input={propertyId,rating:9.4,reviewCount:1244,observedDate:"2026-09-14",sourceUrl};
     const first=await appendHostelworldSnapshot(input,{id:"owner",name:"Owner"});expect(first.ok).toBe(true);expect(store.document?.revision).toBe(1);
     const duplicate=await appendHostelworldSnapshot(input,{id:"owner",name:"Owner"});expect(duplicate).toMatchObject({ok:false,code:"DUPLICATE"});expect(store.document?.revision).toBe(1);
+    vi.setSystemTime(new Date("2026-09-14T18:01:00Z"));
     const second=await appendHostelworldSnapshot({...input,rating:9.3,reviewCount:1245},{id:"gm",name:"GM"});expect(second.ok).toBe(true);expect(store.document?.revision).toBe(2);
     const state=normalizeHostelworldState(store.document?.state);expect(state.snapshots).toHaveLength(2);expect(state.snapshots[0]).toMatchObject({rating:9.4,actorId:"owner"});expect(state.snapshots[1]).toMatchObject({rating:9.3,actorId:"gm"});
   });
