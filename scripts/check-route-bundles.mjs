@@ -2,14 +2,13 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-// Overview references use the smaller entry in the integrated b383f6ef build.
-// Standard screens retain the published #535 reference, including the common
-// workspace chunk they need up front to avoid a second download round trip.
+// References use the optimized, published #535 build. All routes retain the
+// shared workspace delivery used by their normal page and save flows.
 // Fixed baselines prevent successive small increases from moving the limit.
 // Five percent headroom accommodates compiler and chunk-layout variations.
 const baselines = {
-  '/operations/overview': 305762,
-  '/operations/staff-overview': 286616,
+  '/operations/overview': 366980,
+  '/operations/staff-overview': 347831,
   '/operations/events/[id]': 305162,
   '/tools/events': 306685,
   '/tools/schedule': 295556,
