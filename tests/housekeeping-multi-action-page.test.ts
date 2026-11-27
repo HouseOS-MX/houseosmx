@@ -1,3 +1,4 @@
+import {teamExperience} from '@/lib/team-experience';
 import React,{createElement} from "react";
 import {act,create,type ReactTestRenderer} from "react-test-renderer";
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
@@ -76,3 +77,11 @@ describe("independent Housekeeping actions",()=>{
  it("accepts a genuinely newer canonical remote submission by revision",async()=>{await mount();await click("A","Start");await finish("A");mock.revision=12;mock.work={...mock.work,A:{status:"SUBMITTED",evidence:[],updatedAt:"2026-10-01T18:01:00Z"}};await rerender();expect(card("A").props.className).toContain("submitted")});
  it("finds all confirmed states again on remount from canonical persisted records",async()=>{await mount();for(const id of ["A","B","C"])await click(id,"Start");for(const id of ["A","B","C"])await finish(id);mock.work=Object.fromEntries(["A","B","C"].map(id=>[id,{status:"IN_PROGRESS",evidence:[],updatedAt:"2026-10-01T18:01:00Z"}]));await act(async()=>view!.unmount());view=undefined;await mount();for(const id of ["A","B","C"])expect(card(id).props.className).toContain("in_progress")});
 });
+
+let timingFrames:Array<()=>void>=[];
+const enableTiming=()=>{teamExperience.reset();teamExperience.configure(true,'SYNTHETIC_MOBILE');timingFrames=[];vi.stubGlobal('document',{visibilityState:'visible'});vi.stubGlobal('requestAnimationFrame',(f:()=>void)=>{timingFrames.push(f);return timingFrames.length});};
+const paintTiming=async()=>act(async()=>{timingFrames.splice(0).forEach(f=>f());timingFrames.splice(0).forEach(f=>f())});
+afterEach(()=>teamExperience.reset());
+
+it('times independent cleaning taps with mixed confirmed/rejected outcomes and no false remount durability sample',async()=>{enableTiming();await mount();await paintTiming();expect(teamExperience.snapshot().samples.filter(s=>s.metric==='OPEN')).toMatchObject([{flow:'CLEANING',outcome:'CONFIRMED'}]);await click('A','Start');await click('B','Start');await finish('B');await fail('A');await paintTiming();expect(teamExperience.snapshot().samples.filter(s=>s.metric==='SAVE').map(s=>s.outcome)).toEqual(['FAILED','CONFIRMED']);await act(async()=>view!.unmount());view=undefined;await mount();await paintTiming();expect(teamExperience.snapshot().samples.filter(s=>s.metric==='REOPEN')).toEqual([])});
+it('times checked cleaning state only from the original receipt and retains its incomplete Requirement qualification',async()=>{enableTiming();await mount();await click('A','Start');const state={status:'IN_PROGRESS',evidence:[]};await act(async()=>pending.A.resolve(Response.json({ok:false,committed:true,workRevision:11,workState:state,error:'Requirement incomplete'},{status:503})));await paintTiming();expect(teamExperience.snapshot().samples.filter(s=>s.metric==='SAVE')).toMatchObject([{outcome:'UNCONFIRMED'}]);request.mockResolvedValueOnce(Response.json({scope:'housekeeping-2026-10-01',revision:11,state:{A:state},removedIds:[]}));await click('A','Check saved work');await paintTiming();expect(teamExperience.snapshot().samples.filter(s=>s.metric==='SAVE')).toMatchObject([{outcome:'CONFIRMED',confirmation:'AFTER_CHECKING'}]);expect(text(card('A'))).toContain('Requirement confirmation remains incomplete');expect(request.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1)});

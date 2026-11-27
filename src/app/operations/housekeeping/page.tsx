@@ -14,6 +14,10 @@ import {CleaningObstructionControl,type ObstructionDraft} from '@/components/Cle
 import {checkCleaningSave,type CleaningSaveReceipt} from '@/lib/housekeeping-confirmation';
 import {getClientSecuritySnapshot,isClientSecurityCurrent,subscribeClientSecurity} from '@/lib/client-security-context';
 
+import {useTeamExperienceAction} from '@/lib/use-team-experience-action';
+import {useTeamExperienceScreen} from '@/lib/use-team-experience-screen';
+import type {ExperienceToken} from '@/lib/team-experience';
+
 const riskLabel=(risk:ReturnType<typeof workRisk>)=>risk==="OVERDUE"?"OVERDUE":risk==="CRITICAL"?"≤30 MIN":risk==="AT_RISK"?"≤90 MIN":risk==="ATTENTION"?"≤3 H":risk==="ON_TRACK"?">3 H · ON TRACK":"NO ARRIVAL DEADLINE";
 const riskOrder={OVERDUE:0,CRITICAL:1,AT_RISK:2,ATTENTION:3,ON_TRACK:4,NO_DEADLINE:5} as const;
 
@@ -25,6 +29,7 @@ const roomName=(item:CloudbedsWorkItem)=>item.houseRoomName||item.roomName||"Unm
 
 export default function HousekeepingPage(){
   const {state,addAudit}=useHouseRuntime();
+  const timing=useTeamExperienceAction('CLEANING'),tokens=useRef(new Map<string,ExperienceToken|null>()),visibleActions=useRef<Record<string,ItemAction>>({});
   const renderedSecurity=getClientSecuritySnapshot();
   const [queue,setQueue]=useState<CloudbedsWorkQueue|null>(null);
   const [error,setError]=useState("");
@@ -99,12 +104,16 @@ export default function HousekeepingPage(){
   const roomGroups=makeGroups(actionable);
   const inspectionGroups=makeGroups(submitted);
   const sourceKnown=Boolean(queue&&housekeepingWorkDateAllowed(queue.date,state.operatingDate,queue.prelaunchCalendarAdmission===true));
+  visibleActions.current=itemActions;
+  useTeamExperienceScreen('CLEANING',sourceKnown,Boolean(error));
+  const report=(id:string,outcome:'CONFIRMED'|'UNCONFIRMED'|'FAILED')=>timing.visible(tokens.current.get(id)??null,outcome,()=>{const row=visibleActions.current[id];return Boolean(row&&!row.busy&&(outcome==='CONFIRMED'?row.notice:row.error));});
   const quantity=(value:number)=>sourceKnown?value:"N/A";
   const jumpTo=(stage:Stage)=>{setMobileStage(stage);window.setTimeout(()=>document.getElementById(stage==="cleaning"?"hk-cleaning":"hk-inspection")?.scrollIntoView({behavior:"smooth",block:"start"}),20)};
   const canonicalAction=async(item:CloudbedsWorkItem,action:"START"|"SUBMIT")=>{
     if(!isClientSecurityCurrent(renderedSecurity))return;
     const date=sharedDate,pendingKey=`${date}:${item.id}`;
     if(pendingActions.current.has(pendingKey)||unconfirmedActions.current.has(pendingKey))return;
+    tokens.current.set(item.id,timing.begin());
     const security=getClientSecuritySnapshot(),current=()=>date===actionDate.current&&isClientSecurityCurrent(security),started=performance.now();let committed=false,sent=false,rejected=false,receipt:CleaningSaveReceipt|undefined;
     try{
       if(turnoverGovernanceIssue(queue,item))throw new Error("Governed Requirement linkage is incomplete. Management reconciliation is required before this action.");
@@ -128,13 +137,13 @@ export default function HousekeepingPage(){
       }
       if(!response.ok||!body?.ok||!hasState||!receipt)throw new Error(body?.error||"Save confirmation unavailable. Check saved work; do not repeat the action.");
       const notice=action==="START"?"cleaning started · Requirement acknowledged and action clock started":"submitted for independent Front Desk verification · Requirement remains open until verified";
-      setItemActions(current=>({...current,[item.id]:{action,busy:false,notice,committed:true}}));
+      setItemActions(current=>({...current,[item.id]:{action,busy:false,notice,committed:true}}));report(item.id,'CONFIRMED');
       addAudit("CLOUDBEDS_WORK",`Housekeeping ${action==="START"?"started":"submitted"} turnover through canonical Requirement · ${workTitle(item)}`);
       console.info(JSON.stringify({event:"housekeeping_action_client",action,phase:"confirmed",durationMs:Number((performance.now()-started).toFixed(1))}));
     }catch(err){
       const unconfirmed=sent&&!committed&&!rejected;
       if(unconfirmed&&current())unconfirmedActions.current.add(pendingKey);
-      if(current())setItemActions(rows=>({...rows,[item.id]:{action,busy:false,committed,receipt,unconfirmed,error:committed?'Cleaning state saved; Requirement confirmation remains incomplete. Check saved work without repeating this action.':unconfirmed?'Checking whether it saved. No confirmation was received; do not repeat this action.':err instanceof Error?err.message:"Housekeeping action failed."}}));
+      if(current()){setItemActions(rows=>({...rows,[item.id]:{action,busy:false,committed,receipt,unconfirmed,error:committed?'Cleaning state saved; Requirement confirmation remains incomplete. Check saved work without repeating this action.':unconfirmed?'Checking whether it saved. No confirmation was received; do not repeat this action.':err instanceof Error?err.message:"Housekeeping action failed."}}));report(item.id,committed||unconfirmed?'UNCONFIRMED':'FAILED');}
     }finally{pendingActions.current.delete(pendingKey)}
   };
 
@@ -147,8 +156,8 @@ export default function HousekeepingPage(){
     try{
       const result=await checkCleaningSave(date,item.id,feedback.receipt);if(!current())return;
       if(result.state){setServerWork(rows=>({...rows,[item.id]:result.state!}));setServerRevisions(rows=>({...rows,[item.id]:result.revision}));}
-      setItemActions(rows=>({...rows,[item.id]:{...feedback,busy:false,checking:false,unconfirmed:!feedback.committed,notice:result.receiptMatches?'Saved cleaning state confirmed from the canonical record.':undefined,error:feedback.committed?'The original cleaning state was saved. Requirement confirmation remains incomplete; no physical action was repeated.':'The current record was checked, but no receipt identifies this attempt. Its save outcome remains unconfirmed; no action was repeated.'}}));
-    }catch(error){if(current())setItemActions(rows=>({...rows,[item.id]:{...feedback,busy:false,checking:false,error:error instanceof Error?error.message:'Saved work confirmation is unavailable. No action was repeated.'}}));}
+      setItemActions(rows=>({...rows,[item.id]:{...feedback,busy:false,checking:false,unconfirmed:!feedback.committed,notice:result.receiptMatches?'Saved cleaning state confirmed from the canonical record.':undefined,error:feedback.committed?'The original cleaning state was saved. Requirement confirmation remains incomplete; no physical action was repeated.':'The current record was checked, but no receipt identifies this attempt. Its save outcome remains unconfirmed; no action was repeated.'}}));report(item.id,result.receiptMatches?'CONFIRMED':'UNCONFIRMED');
+    }catch(error){if(current()){setItemActions(rows=>({...rows,[item.id]:{...feedback,busy:false,checking:false,error:error instanceof Error?error.message:'Saved work confirmation is unavailable. No action was repeated.'}}));report(item.id,'UNCONFIRMED');}}
     finally{pendingActions.current.delete(key);}
   };
 

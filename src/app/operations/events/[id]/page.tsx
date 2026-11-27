@@ -15,6 +15,9 @@ import {eventResultsSaveIssues,eventResultsScopeSnapshot,type EventResultsSaveSc
 import {pendingEventResultsSave,pendingEventResultsMatch,type PendingEventResultsSave} from '@/domain/event-results-save-recovery';
 import {browserEventSaveHash} from '@/domain/event-save-intent';
 import {clientSecurityIdentity} from '@/lib/client-security-context';
+import {useTeamExperienceAction} from '@/lib/use-team-experience-action';
+import {useTeamExperienceScreen} from '@/lib/use-team-experience-screen';
+import type {ExperienceToken} from '@/lib/team-experience';
 import Link from "next/link";
 import {useEffect,useRef,useState} from "react";
 import {useParams} from "next/navigation";
@@ -45,6 +48,12 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
  const [validationIssues,setValidationIssues]=useState<EventResultsSaveIssue[]>([]);
  const saveError=useRef<HTMLElement>(null);
  const inFlight=useRef(false),mounted=useRef(true),editVersion=useRef(0);
+ const timing=useTeamExperienceAction('BRIEF'),timingToken=useRef<ExperienceToken|null>(null),timingKind=useRef<'SAVE'|'REOPEN'|null>(null),restoredForTiming=useRef(false);
+ const visibleFeedback=useRef({notice,error,pendingSave});visibleFeedback.current={notice,error,pendingSave};
+ const reportTiming=(outcome:'CONFIRMED'|'UNCONFIRMED'|'FAILED'|'UNAVAILABLE')=>timing.visible(timingToken.current,outcome,()=>{
+  const shown=visibleFeedback.current;
+  return outcome==='CONFIRMED'?shown.notice.includes('Canonical readback confirmed')&&!shown.error&&!shown.pendingSave:outcome==='FAILED'?Boolean(shown.error)&&!shown.pendingSave:outcome==='UNCONFIRMED'?Boolean(shown.error||shown.pendingSave):true;
+ });
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
  useEffect(()=>{if(error)saveError.current?.focus()},[error]);
  useEffect(()=>{
@@ -58,12 +67,14 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
  },[draftKey]);
  useEffect(()=>{
   pendingRef.current=null;setPendingSave(null);invalidRecovery.current=false;
+  restoredForTiming.current=false;timingToken.current=null;timingKind.current=null;
   if(!(canEdit||canEditDebrief))return;
-  try{const raw=window.sessionStorage.getItem(pendingKey);if(raw){const saved=pendingEventResultsSave(JSON.parse(raw),identity,event.id,plan.id,event.date);if(!saved)throw Error('Invalid recovery reference');pendingRef.current=saved;setPendingSave(saved);setError('Checking whether it saved. Your original submission is retained; check the saved occurrence before submitting again.');}}
+  try{const raw=window.sessionStorage.getItem(pendingKey);if(raw){const saved=pendingEventResultsSave(JSON.parse(raw),identity,event.id,plan.id,event.date);if(!saved)throw Error('Invalid recovery reference');pendingRef.current=saved;restoredForTiming.current=true;setPendingSave(saved);setError('Checking whether it saved. Your original submission is retained; check the saved occurrence before submitting again.');}}
   catch{invalidRecovery.current=true;setRecoveryWarning('The original save reference is unavailable. Your entries remain; saving is blocked until the recorded occurrence can be reviewed safely.');}
  },[pendingKey]);
  const rememberPending=(value:PendingEventResultsSave|null)=>{
   pendingRef.current=value;setPendingSave(value);
+  if(!value)restoredForTiming.current=false;
   try{if(value)window.sessionStorage.setItem(pendingKey,JSON.stringify(value));else window.sessionStorage.removeItem(pendingKey)}catch{setRecoveryWarning('Save recovery is unavailable in this browser. Keep this page open until confirmation succeeds.');}
  };
  useEffect(()=>{if(!draftLoaded||!(canEdit||canEditDebrief))return;try{
@@ -93,6 +104,7 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
   if(original.requestId&&!original.receipt){
    if(latest.receipt?.requestId===original.requestId&&['REJECTED','CHANGED'].includes(latest.receipt.status)){
     rememberPending(null);setEditor(current=>reviewEventResultsDraft(current,latest.plan));onSaved(latest.plan,latest.revision);
+    reportTiming(latest.receipt.status==='REJECTED'?'FAILED':'UNCONFIRMED');
     throw Error(latest.receipt.status==='REJECTED'?'The original command was rejected and cannot commit later. Review your retained entries before a new save.':'The original save committed, then this occurrence changed. Review the latest saved results before a new save.');
    }
    if(latest.receipt?.requestId!==original.requestId||latest.receipt.status!=='CONFIRMED')throw Error('The original transaction is not yet confirmed. Check again or deliberately retry the same original command; no replacement is sent automatically.');
@@ -101,10 +113,17 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
   if(!mounted.current)return;
   setEditor(current=>acknowledgeEventResultsSave(current,original.submitted,latest.plan));onSaved(latest.plan,latest.revision);rememberPending(null);setError('');
   setNotice(`Saved values match your submitted entries. Canonical readback confirmed for ${event.date}. Newer edits, if any, remain unsaved.`);
+  reportTiming('CONFIRMED');
  };
- const checkPending=async()=>{if(inFlight.current||!pendingRef.current)return;inFlight.current=true;setChecking(true);setError('');try{await confirmPending(pendingRef.current)}catch(reason){if(mounted.current)setError(`${pendingRef.current?'Checking whether it saved. Your entries and original submission remain.':'Review needed.'} ${reason instanceof Error?reason.message:'Confirmation unavailable.'}`)}finally{inFlight.current=false;if(mounted.current)setChecking(false)}};
+ const checkPending=async()=>{if(inFlight.current||!pendingRef.current)return;
+  if(!timingToken.current&&restoredForTiming.current){timingToken.current=timing.begin('REOPEN');timingKind.current='REOPEN';}
+  inFlight.current=true;setChecking(true);setError('');try{await confirmPending(pendingRef.current)}catch(reason){if(mounted.current){setError(`${pendingRef.current?'Checking whether it saved. Your entries and original submission remain.':'Review needed.'} ${reason instanceof Error?reason.message:'Confirmation unavailable.'}`);reportTiming('UNCONFIRMED');}}finally{inFlight.current=false;if(mounted.current)setChecking(false)}};
  const retryOriginal=async()=>{
   const original=pendingRef.current;if(inFlight.current||!original?.input||!original.requestId)return;
+  // A write retry cannot certify that a save predated this reopen. Continuous
+  // same-screen SAVE timing still keeps its original tap; restored timing does not.
+  if(timingKind.current==='REOPEN'){reportTiming('UNAVAILABLE');timingToken.current=null;timingKind.current=null;}
+  restoredForTiming.current=false;
   inFlight.current=true;setChecking(true);setError('');try{
    const permitted=()=>accessRef.current.identity===original.identity&&(original.scope==='debrief'?accessRef.current.canEdit||accessRef.current.canEditDebrief:accessRef.current.canEdit);
    if(!permitted()||await browserEventSaveHash(original.input)!==original.intentHash)throw Error('The original command is unavailable for this account.');
@@ -113,11 +132,12 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
    // server transaction fences late originals, intervening edits and retries.
    await fetch(`/api/events/${encodeURIComponent(event.id)}/command`,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify(original.input)});
    await confirmPending(original);
-  }catch(reason){if(mounted.current&&accessRef.current.identity===original.identity)setError(`${pendingRef.current?'Checking whether the original save completed.':'Review needed.'} ${reason instanceof Error?reason.message:'Confirmation unavailable.'}`)}finally{inFlight.current=false;if(mounted.current)setChecking(false)}
+  }catch(reason){if(mounted.current&&accessRef.current.identity===original.identity){setError(`${pendingRef.current?'Checking whether the original save completed.':'Review needed.'} ${reason instanceof Error?reason.message:'Confirmation unavailable.'}`);reportTiming('UNCONFIRMED');}}finally{inFlight.current=false;if(mounted.current)setChecking(false)}
  };
  const save=async(requestedScope:EventResultsSaveScope='all')=>{if(inFlight.current||pendingRef.current||invalidRecovery.current||editor.conflict)return;
   const scope=canEdit?requestedScope:'debrief';
   if(scope==='debrief'&&!(canEdit||canEditDebrief))return;
+  const tapTime=timing.tapTime();timingToken.current=null;timingKind.current=null;restoredForTiming.current=false;
   inFlight.current=true;
   const submitted=scope==='debrief'?{...editor.baseline,debrief:draft.debrief}:scope==='results'?{...draft,debrief:editor.baseline.debrief}:draft,version=editVersion.current;
   setSaving(true);setNotice('');setError('');setValidationIssues([]);let accepted=false,requestSent=false,rejected=false,readbackAttempted=false,original:PendingEventResultsSave|null=null;try{
@@ -129,6 +149,7 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
    const issues=scope==='debrief'?[]:eventResultsSaveIssues(results,editor.baseline);
    if(issues.length){setValidationIssues(issues);throw Error('Correct the fields listed below, then Save again. You can save only the debrief while Results remain incomplete.');}
    if(sameEventResults(eventResultsScopeSnapshot(results,scope),eventResultsScopeSnapshot(editor.baseline,scope))){setNotice('These entries already match the saved occurrence. Nothing was submitted.');return;}
+   timingToken.current=timing.begin('SAVE',tapTime);timingKind.current='SAVE';
    const requestId=crypto.randomUUID(),input=scope!=='debrief'?{requestId,occurrenceDate:event.date,results,expectedResults:eventResultsSnapshot(editor.baseline)}:{requestId,occurrenceDate:event.date,debrief:submitted.debrief,expectedPlan:editor.baseline};
    const intentHash=await browserEventSaveHash(input);
    if(!mounted.current||accessRef.current.identity!==identity)throw Error('Access changed before saving. Nothing was submitted.');
@@ -138,7 +159,7 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
    rejected=!response.ok&&response.status<500;
    const result=await response.json();if(!mounted.current||accessRef.current.identity!==identity)return;
    if(result.saveState==='REJECTED')rejected=true;
-   if(response.status===409){rememberPending(null);setEditor(current=>({...current,conflict:true}));const conflictError=result.error||'The saved occurrence changed. Nothing was saved.';setError(`NOT SAVED. ${conflictError}`);try{await compareLatest()}catch(reason){throw Error(`${conflictError} ${reason instanceof Error?reason.message:'Comparison unavailable. Your draft is retained.'}`)}return;}
+   if(response.status===409){rememberPending(null);setEditor(current=>({...current,conflict:true}));const conflictError=result.error||'The saved occurrence changed. Nothing was saved.';setError(`NOT SAVED. ${conflictError}`);reportTiming('FAILED');try{await compareLatest()}catch(reason){throw Error(`${conflictError} ${reason instanceof Error?reason.message:'Comparison unavailable. Your draft is retained.'}`)}return;}
    if(!response.ok||!result.ok||!result.plan){if(Array.isArray(result.validationIssues))setValidationIssues(result.validationIssues);throw new Error(result.error||'Results or debrief were not saved.');}
    saved=result.plan;accepted=true;warning=result.auditWarning||'';
    if(saved.eventId!==event.id||saved.id!==plan.id)throw Error('The save response identifies a different occurrence.');
@@ -155,10 +176,12 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
   rememberPending(null);
   setEditor(current=>acknowledgeEventResultsSave(current,submitted,saved));onSaved(saved,savedRevision);
   setNotice(`${scope==='debrief'?'Debrief':'Results'} saved.${scope==='all'?' Debrief saved.':scope==='debrief'?' Only debrief was submitted; any Results edits remain unsaved.':' Only Results were submitted; any debrief edits remain unsaved.'} Canonical readback confirmed for ${event.date}.${version!==editVersion.current?' Newer edits remain unsaved in this form.':''}${warning?` ${warning}`:''}`);
+  reportTiming('CONFIRMED');
   if(canEdit){const sequence=++refreshSequence.current;setSharedRefresh('Saved. Updating the other shared views…');void refreshToolsConfirmed().then(()=>{if(mounted.current&&accessRef.current.identity===identity&&sequence===refreshSequence.current)setSharedRefresh('Other shared views refreshed.')},()=>{if(mounted.current&&accessRef.current.identity===identity&&sequence===refreshSequence.current)setSharedRefresh('Results persisted, but the shared view could not refresh. The saved occurrence is confirmed; do not repeat this save.');});}
  }catch(reason){
   if(rejected&&mounted.current&&accessRef.current.identity===identity)rememberPending(null);
   if(mounted.current&&accessRef.current.identity===identity)setError(`${accepted?'Save accepted, but persistence confirmation is incomplete. Checking whether it saved. Your entries remain in this tab. ':requestSent&&!rejected?'Save outcome unconfirmed. Checking whether it saved. Your entries and original submission remain; no replacement will be sent. ':'NOT SAVED. No fields from this attempt were saved. Your entries remain in this tab. '}${reason instanceof Error?reason.message:'Results or debrief were not saved.'}`);
+  if(mounted.current&&accessRef.current.identity===identity){if(!timingToken.current){timingToken.current=timing.begin('SAVE',tapTime);timingKind.current='SAVE';}reportTiming(requestSent&&!rejected?'UNCONFIRMED':'FAILED');}
   if(original&&requestSent&&!rejected&&!readbackAttempted&&mounted.current&&accessRef.current.identity===identity)try{setChecking(true);await confirmPending(original)}catch{/* The original reference stays blocked for an explicit read-only check. */}finally{if(mounted.current)setChecking(false)}
  }finally{inFlight.current=false;if(mounted.current)setSaving(false)}};
  return <div style={{gridColumn:'1 / -1'}}>
@@ -200,6 +223,7 @@ export default function EventCommandPage(){
  },[params.id,identity]);
  const selected=data?.identity===identity&&data.event.id===params.id&&(!data.plan||data.plan.eventId===params.id)?data:null;
  const event=selected?.event,plan=selected?.plan;
+ useTeamExperienceScreen('BRIEF',Boolean(event&&plan),Boolean(error)||Boolean(event&&!plan));
  // Results and execution requests can finish out of order. Older receipts must
  // never replace a newer canonical occurrence on screen.
  const acceptSaved=(saved:EventPlan,revision:number)=>setData(current=>current?.identity===identity&&current.event.id===params.id&&saved.eventId===params.id&&current.plan?.id===saved.id&&Number.isSafeInteger(revision)&&revision>=current.revision?{...current,plan:saved,revision}:current);
