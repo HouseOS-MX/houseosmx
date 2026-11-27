@@ -11,6 +11,7 @@ import {providerUnavailableResponse} from '@/server/provider-errors';
 import type {CalendarEvent,RosterPerson,ToolsState} from '@/domain/tools';
 import {readEventSaveReceipt} from '@/server/event-save-receipt';
 import {eventSaveRequestId} from '@/domain/event-save-intent';
+import {readEventBrief,eventBriefCore,readEventBriefContext,readEventBriefHistory,EventBriefReadUnavailable} from '@/server/event-brief-read';
 export const runtime="nodejs";export const dynamic="force-dynamic";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||'8335835769864192';
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
@@ -52,6 +53,24 @@ export async function GET(request:Request,{params}:{params:Promise<{id:string}>}
  const {id}=await params;
  const query=request?.url?new URL(request.url).searchParams:null;
  if(query?.get('view')==='save-confirmation')return await saveConfirmation(auth.user,auth.profile,id,query);
+ if(query&&['brief','brief-context','history'].includes(query.get('view')??'')){
+  const view=query.get('view'),allowed=view==='brief'?['view']:view==='brief-context'?['view','contextVersion']:['view','date','planId','minimumRevision'];
+  const bad=()=>Response.json({ok:false,error:'Invalid brief read reference.'},{status:400,headers:{'cache-control':'no-store'}});
+  if([...query.keys()].some(key=>!allowed.includes(key)||query.getAll(key).length!==1)||allowed.some(key=>!query.has(key)))return bad();
+  if(view==='brief-context'&&!/^[a-f0-9]{64}$/.test(query.get('contextVersion')??''))return bad();
+  const minimum=Number(query.get('minimumRevision'));
+  if(view==='history'&&(!/^\d{4}-\d{2}-\d{2}$/.test(query.get('date')??'')||!/^\d+$/.test(query.get('minimumRevision')??'')||!Number.isSafeInteger(minimum)||minimum<1))return bad();
+  const source=await readEventBrief(id);if(!source)return Response.json({error:'Event not found.'},{status:404,headers:{'cache-control':'no-store'}});
+  if(!canReadEvent(auth.user,auth.profile,source.event,source.people))return Response.json({error:'Event access required.'},{status:403,headers:{'cache-control':'no-store'}});
+  const core=eventBriefCore(source,auth.user,auth.profile,PROPERTY_ID);
+  if(view==='brief')return Response.json(core,{headers:{'cache-control':'no-store'}});
+  if(view==='brief-context'){
+   if(query.get('contextVersion')!==core.contextVersion)return Response.json({ok:false,error:'The saved brief context changed. Reload its current saved context.'},{status:409,headers:{'cache-control':'no-store'}});
+   return Response.json(await readEventBriefContext(source,core),{headers:{'cache-control':'no-store'}});
+  }
+  if(query.get('date')!==source.event.date||query.get('planId')!==(source.plan?.id??'')||source.revision<minimum)return Response.json({ok:false,error:'The selected saved occurrence changed. Reload before reading its history.'},{status:409,headers:{'cache-control':'no-store'}});
+  return Response.json(await readEventBriefHistory(source),{headers:{'cache-control':'no-store'}});
+ }
  const tools=(await getSharedDocument('tools'))?.state as Partial<ToolsState>|undefined;
  const event=tools?.calendarEvents?.find(row=>row.id===id);
  if(!event)return Response.json({error:'Event not found.'},{status:404});
@@ -60,7 +79,7 @@ export async function GET(request:Request,{params}:{params:Promise<{id:string}>}
  const {people,...command}=source;
  if(!canReadEvent(auth.user,auth.profile,command.event,people))return Response.json({error:'Event access required.'},{status:403});
  return Response.json({ok:true,...command,canExecuteAssignedActions:hasPermission(auth.profile,'EVENT_CHECKLIST_EXECUTE')&&isAssignedEventLead(auth.user,command.event,people),canEditDebrief:Boolean(command.plan&&canEditEventDebrief(auth.profile,auth.user,command.event,command.plan,people,PROPERTY_ID)),debriefPeople:people.map(({id,name,primaryFunction,active})=>({id,name,primaryFunction,active,functions:[],phone:''}))},{headers:{'cache-control':'no-store'}});
-}catch(error){return providerUnavailableResponse(error);}}
+}catch(error){if(error instanceof EventBriefReadUnavailable)return Response.json({ok:false,error:'Canonical dated brief is unavailable. No complete or empty result is inferred.'},{status:503,headers:{'cache-control':'no-store'}});return providerUnavailableResponse(error);}}
 async function patchHandler(request:Request,{params}:{params:Promise<{id:string}>}){try{
  const auth=await access();if('response' in auth)return auth.response;
  const {id}=await params;let body:unknown;try{body=await request.json()}catch{return Response.json({error:'Invalid debrief request.'},{status:400})}
