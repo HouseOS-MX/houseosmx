@@ -112,6 +112,10 @@ it('distinguishes a proven pre-write source rejection from an unknown response a
 it('does not recover another account’s pending submission on reopen',async()=>{
  await mount();await edit('What worked?','Synthetic private draft');fetcher.mockImplementationOnce(async()=>{throw Error('Synthetic unknown')});await act(async()=>button('Save event results').props.onClick());await act(async()=>renderer!.unmount());renderer=undefined;runtime.userId='synthetic-other';await mount();expect(field('What worked?').props.value).not.toBe('Synthetic private draft');expect(button('Retry original save')).toBeUndefined();expect(requestBodies()).toHaveLength(1);
 });
+it('discards the earlier editor immediately when the account changes without unmounting the page',async()=>{
+ await mount();await edit('What worked?','Synthetic earlier account draft');fetcher.mockImplementationOnce(async()=>{throw Error('Synthetic unknown')});await act(async()=>button('Save event results').props.onClick());runtime.userId='synthetic-other';await act(async()=>renderer!.update(<EventCommandPage/>));
+ expect(field('What worked?').props.value).not.toBe('Synthetic earlier account draft');expect(button('Retry original save')).toBeUndefined();expect(requestBodies()).toHaveLength(1);
+});
 
 it('shows exact occurrence confirmation before a slow broader Tools refresh and preserves that success if the refresh fails',async()=>{
  await mount();await edit('What worked?','Synthetic immediate confirmed learning');let reject!:(e:Error)=>void;runtime.refresh.mockImplementationOnce(()=>new Promise<void>((_resolve,failed)=>{reject=failed}));
