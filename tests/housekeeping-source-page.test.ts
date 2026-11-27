@@ -3,6 +3,7 @@ import {act,create,type ReactTestRenderer} from "react-test-renderer";
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 import HousekeepingPage from "@/app/operations/housekeeping/page";
 import type {CloudbedsWorkItem,CloudbedsWorkQueue} from "@/domain/cloudbeds-work";
+import {housekeepingQueueView} from '@/domain/housekeeping-queue-view';
 
 const mocks=vi.hoisted(()=>({date:"2026-10-01",work:{} as any,readDate:'',poll:null as null|(()=>Promise<unknown>)}));
 vi.mock("@/components/HouseRuntime",()=>({useHouseRuntime:()=>({state:{operatingDate:mocks.date,guestCases:[],scheduleAssignments:[]},addAudit:vi.fn()})}));
@@ -23,9 +24,17 @@ beforeEach(()=>{
 });
 afterEach(async()=>{if(view){await act(async()=>view!.unmount());view=undefined}vi.unstubAllGlobals();vi.useRealTimers()});
 describe("Housekeeping known zero versus unavailable demand",()=>{
+ it('renders identical work, controls and disclosures from the smaller initial payload, then refreshes and reopens',async()=>{
+  mocks.work={submitted:{status:'SUBMITTED',evidence:[]},verified:{status:'VERIFIED',evidence:[]}};
+  const source=queue([item('open'),item('submitted'),item('verified'),item('hold',{roomOccupied:true,workReleased:false}),item('blocked')],{physicalBlocks:{status:'CURRENT',unitIds:['unit-blocked']},arrivalReadiness:[item('normal-arrival',{kind:'ARRIVAL_READY',ownerFunction:'Front Desk',outcome:'Not a Cleaning card'}),item('mapping',{kind:'RECONCILE',ownerFunction:'Front Desk',mappingConfidence:'UNMAPPED',outcome:'Unmapped arrival requires reconciliation'})]});
+  const original=JSON.stringify(source);let smaller=false;const request=vi.fn(async(_url:string)=>Response.json(smaller?housekeepingQueueView(source):source));vi.stubGlobal('fetch',request);
+  await mount();const full=JSON.stringify(view!.toJSON());expect(output()).toContain('Unmapped arrival requires reconciliation');expect(output()).toContain('Verified ready today');expect(output()).not.toContain('Not a Cleaning card');
+  await act(async()=>view!.unmount());view=undefined;smaller=true;await mount();expect(JSON.stringify(view!.toJSON())).toBe(full);
+  await act(async()=>{await mocks.poll!()});expect(JSON.stringify(view!.toJSON())).toBe(full);expect(request.mock.calls.every(([url])=>url==='/api/integrations/cloudbeds/operations?view=housekeeping')).toBe(true);expect(JSON.stringify(source)).toBe(original);
+ });
  it('renders restricted Cleaning physical holds from the server projection and admits only newly reconciled work',async()=>{
   let source=queue([item('unit')],{physicalBlocks:{status:'CURRENT',unitIds:['unit-unit']}});
-  const request=vi.fn(async(url:string,init:any)=>url.endsWith('/operations')?Response.json(source):Response.json({ok:true,committed:true,workState:{status:'IN_PROGRESS',evidence:[]},workRevision:4}));vi.stubGlobal('fetch',request);
+  const request=vi.fn(async(url:string,init:any)=>url.split('?')[0].endsWith('/operations')?Response.json(source):Response.json({ok:true,committed:true,workState:{status:'IN_PROGRESS',evidence:[]},workRevision:4}));vi.stubGlobal('fetch',request);
   await mount();expect(output()).toContain('standing physical hold');expect(view!.root.findAllByType('button').filter(n=>text(n)==='Start')).toHaveLength(0);
   source={...source,physicalBlocks:{status:'CURRENT',unitIds:[]}};await act(async()=>{await mocks.poll!()});
   const start=view!.root.findAllByType('button').find(n=>text(n)==='Start')!;expect(start).toBeDefined();await act(async()=>{await start.props.onClick()});
@@ -37,7 +46,7 @@ describe("Housekeeping known zero versus unavailable demand",()=>{
  });
  it('uses the admitted prelaunch calendar date for canonical work and actions while leaving the House date unchanged',async()=>{
   vi.setSystemTime(new Date('2026-10-01T06:00:00-06:00'));mocks.date='2026-09-30';
-  const request=vi.fn(async(url:string,init:any)=>url.endsWith('/operations')?Response.json(queue([item('current')],{date:'2026-10-01',asOf:new Date().toISOString(),prelaunchCalendarAdmission:true})):Response.json({ok:true,workState:{status:'IN_PROGRESS',evidence:[]}}));vi.stubGlobal('fetch',request);
+  const request=vi.fn(async(url:string,init:any)=>url.split('?')[0].endsWith('/operations')?Response.json(queue([item('current')],{date:'2026-10-01',asOf:new Date().toISOString(),prelaunchCalendarAdmission:true})):Response.json({ok:true,workRevision:4,workState:{status:'IN_PROGRESS',evidence:[]}}));vi.stubGlobal('fetch',request);
   await mount();expect(mocks.readDate).toBe('2026-10-01');expect(mocks.date).toBe('2026-09-30');
   const start=view!.root.findAllByType('button').find(node=>text(node)==='Start')!;await act(async()=>{await start.props.onClick()});
   expect(JSON.parse(request.mock.calls.find(([url])=>url==='/api/housekeeping/work')![1].body).date).toBe('2026-10-01');expect(output()).toContain('cleaning started');
@@ -95,7 +104,7 @@ describe("Housekeeping known zero versus unavailable demand",()=>{
  });
  it("keeps source failure as N/A after a full page remount",async()=>{vi.stubGlobal("fetch",vi.fn(async()=>Response.json({ok:false,error:"Unavailable"},{status:502})));await mount();await act(async()=>view!.unmount());view=undefined;await mount();expect(values()).toEqual(Array(7).fill("N/A"))});
  it("keeps Start → Submit on the canonical action endpoint and exposes the verification result",async()=>{
-  const request=vi.fn(async(url:string,init:any)=>url.endsWith("/operations")?Response.json(queue([item("open")])):Response.json({ok:true,workState:{status:JSON.parse(init.body).action==="START"?"IN_PROGRESS":"SUBMITTED",evidence:[]}}));vi.stubGlobal("fetch",request);
+  const request=vi.fn(async(url:string,init:any)=>url.split('?')[0].endsWith("/operations")?Response.json(queue([item("open")])):Response.json({ok:true,workRevision:4,workState:{status:JSON.parse(init.body).action==="START"?"IN_PROGRESS":"SUBMITTED",evidence:[]}}));vi.stubGlobal("fetch",request);
   await mount();const button=(label:string)=>view!.root.findAllByType("button").find(node=>text({children:node.children})===label)!;
   await act(async()=>{await button("Start").props.onClick()});expect(output()).toContain("cleaning started");
   await act(async()=>{await button("Submit for verification").props.onClick()});expect(output()).toContain("Waiting for Front Desk verification");expect(values()[5]).toBe("1");expect(values()[6]).toBe("0");
