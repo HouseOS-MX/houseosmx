@@ -14,7 +14,8 @@ export function validDebrief(value:unknown):value is EventDebrief{
  return textFields.every(key=>typeof row[key]==='string')&&
   (row.improvementOwnerId===undefined||typeof row.improvementOwnerId==='string')&&
   (row.standardRevisionNeeded===undefined||typeof row.standardRevisionNeeded==='boolean')&&
-  Object.keys(row).every(key=>[...textFields,'improvementOwnerId','standardRevisionNeeded','humanAttribution'].includes(key));
+  (row.notes===undefined||typeof row.notes==='string')&&
+  Object.keys(row).every(key=>[...textFields,'notes','improvementOwnerId','standardRevisionNeeded','humanAttribution'].includes(key));
 }
 const response=(status:number,error:string)=>Response.json({ok:false,error,saveState:'REJECTED'},{status,headers:{'cache-control':'no-store'}});
 

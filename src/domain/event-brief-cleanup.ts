@@ -13,7 +13,7 @@ export type EventBriefDeleteAssessment={allowed:boolean;reasons:string[];event:C
 const text=(value:unknown)=>typeof value==="string"&&value.trim().length>0;
 const hasDebrief=(plan:EventPlan|null)=>Boolean(plan?.debrief&&[
   plan.debrief.worked,plan.debrief.improve,plan.debrief.surprised,plan.debrief.nextChange,
-  plan.debrief.improvementOwner,plan.debrief.improvementOwnerId,plan.debrief.standardRevision,
+  plan.debrief.improvementOwner,plan.debrief.improvementOwnerId,plan.debrief.standardRevision,plan.debrief.notes,
 ].some(text)||plan?.debrief?.standardRevisionNeeded);
 const hasResults=(plan:EventPlan|null)=>Boolean(
   plan?.successMeasures?.some(row=>row.actual!==undefined||text(row.explanation))||

@@ -76,3 +76,14 @@ describe('C authenticated assigned-lead canonical persistence',()=>{
  it.each(['assignment','results'])('rechecks %s after a concurrent document conflict',async change=>{const current=await doc();cookie.interleave=async store=>{const latest=(await store.getSharedDocument('tools'))!,state=latest.state as ToolsState;if(change==='assignment'){state.calendarEvents[0].owner='Another lead';state.calendarEvents[0].eventLeadPersonId=undefined;}else state.eventPlans[0].performance={notes:'New Results'};await store.saveSharedDocument('tools',state,latest.revision,'Other operator')};expect((await patch(current.state.eventPlans[0])).status).toBe(change==='assignment'?403:409);expect((await doc()).state.eventPlans[0].debrief).toBeUndefined()});
  it('reports a failed canonical write without a success or mutation',async()=>{const current=await doc();cookie.interleave=async()=>{throw new ProviderUnavailableError({code:'SUPABASE_TIMEOUT',message:'Fixture storage unavailable',requestId:'fixture',durationMs:8000})};expect((await patch(current.state.eventPlans[0])).status).toBe(503);expect(await doc()).toEqual(current)});
 });
+
+describe('optional Notes on the existing authorized brief command',()=>{
+ it.each(['','Synthetic Notes — arrival details\nSecond line & <plain text>.'])('saves optional Notes %j through the existing authorized command and a fresh session',async notes=>{
+  const original=await doc(),response=await patch(original.state.eventPlans[0],{...debrief,notes});expect(response.status).toBe(200);
+  const result=await response.json(),stored=await doc();expect(result.plan.debrief.notes).toBe(notes);expect(stored.state.eventPlans[0]).toEqual(result.plan);
+  expect(stored.state.eventPlans[1]).toEqual(original.state.eventPlans[1]);expect(stored.state.calendarEvents).toEqual(original.state.calendarEvents);
+  await signIn(lead);expect((await (await read()).json()).plan.debrief.notes).toBe(notes);
+ });
+ it.each([null,3,{},[]])('rejects non-text Notes %j without a canonical mutation',async notes=>{const current=await doc();expect((await patch(current.state.eventPlans[0],{...debrief,notes})).status).toBe(400);expect(await doc()).toEqual(current)});
+ it('does not grant Notes writes to an unassigned reader',async()=>{await signIn(other);const current=await doc();expect((await patch(current.state.eventPlans[0],{...debrief,notes:'Synthetic denied Notes'})).status).toBe(403);expect(await doc()).toEqual(current)});
+});

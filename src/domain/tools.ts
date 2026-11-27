@@ -148,6 +148,8 @@ export interface EventDebrief extends HumanAttributed{
   improve:string;
   surprised:string;
   nextChange:string;
+  /** Optional free-text notes for this occurrence; not a closeout requirement. */
+  notes?:string;
   /** Human-readable owner retained for backwards compatibility and audit readability. */
   improvementOwner:string;
   /** Stable People identity when the follow-up owner is selected from the roster. */

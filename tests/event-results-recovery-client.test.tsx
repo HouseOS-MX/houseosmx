@@ -35,6 +35,16 @@ beforeEach(()=>{
 });
 afterEach(async()=>{await act(async()=>{hashGates.splice(0).forEach(release=>release())});if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;hashSpy.mockRestore();vi.unstubAllGlobals()});
 
+it('retains optional Notes across an unknown save and reopen, isolates the draft by account and confirms only the original receipt',async()=>{
+ await mount();expect(field('Notes').props.value).toBe('');await edit('Notes','Synthetic submitted Notes');
+ fetcher.mockImplementation(async(_url:string,init?:RequestInit)=>{if(init?.method==='PATCH')throw Error('Synthetic lost reply');return Response.json(payload())});
+ await save('Save event results','Save outcome unconfirmed');await edit('Notes','Synthetic newer Notes');expect(requestBodies()).toHaveLength(1);
+ await act(async()=>renderer!.unmount());renderer=undefined;await mount();expect(field('Notes').props.value).toBe('Synthetic newer Notes');expect(button('Save event results').props.disabled).toBe(true);
+ runtime.userId='synthetic-other';await act(async()=>renderer!.update(<EventCommandPage/>));expect(field('Notes').props.value).toBe('');
+ runtime.userId='synthetic-manager';await act(async()=>renderer!.update(<EventCommandPage/>));expect(field('Notes').props.value).toBe('Synthetic newer Notes');
+ canonical={...canonical,...requestBodies()[0].results};fetcher.mockImplementation(async()=>Response.json({...payload(),receipt:{status:'CONFIRMED',requestId:requestBodies()[0].requestId,revision:3}}));
+ await save('Check whether it saved','Saved values match your submitted entries');expect(requestBodies()).toHaveLength(1);expect(canonical.debrief!.notes).toBe('Synthetic submitted Notes');expect(field('Notes').props.value).toBe('Synthetic newer Notes');
+});
 it('names missing provenance, keeps every entered section, and confirms only the corrected canonical save',async()=>{
  await mount();await edit('Average attendance value','24');await edit('Average attendance verification','VERIFIED_MANUAL');await edit('What worked?','Synthetic retained learning');
  await save('Save event results','NOT SAVED');
