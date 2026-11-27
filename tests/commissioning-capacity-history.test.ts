@@ -51,7 +51,7 @@ describe('retained commissioning capacity backing',()=>{
   expect((await db.query("select id from houseos_operational_events where event_type='COMMISSIONING_HISTORY'")).rows).toHaveLength(0);
  });
  it('retains work, references, human outcomes, unknown provenance, malformed source and current/future service',async()=>{
-  await seedCapacity(db,1,{}, {evidence_ids:['proof']});await seedCapacity(db,2,{resolutionItems:[{note:'Human outcome'}]});await seedCapacity(db,3,{sourceActive:true});await seedCapacity(db,4,{latestSignal:{date:'2026-11-20'}});await seedCapacity(db,5,{}, {related_requirement_ids:[id(50)]});await seedCapacity(db,6);
+  await seedCapacity(db,1,{}, {evidence_ids:['proof']});await seedCapacity(db,2,{resolutionItems:[{note:'Human outcome'}]});await seedCapacity(db,3,{sourceActive:true});await seedCapacity(db,4,{latestSignal:{date:await operatingDay(db)}});await seedCapacity(db,5,{}, {related_requirement_ids:[id(50)]});await seedCapacity(db,6);
   await db.query('delete from houseos_operational_events where requirement_id=$1',[id(6)]);
   const p=await previewCapacity(db);expect(p.eligible).toBe(0);expect(p.exclusions).toMatchObject({WORK_EVIDENCE:1,SOURCE_HUMAN_RESOLUTION:1,SOURCE_NOT_CLEARED:1,CURRENT_OR_FUTURE:1,LINKED_RECORD:1,ORIGIN_UNPROVEN:1});
   await expect(retireCapacity(db,p.token)).rejects.toThrow(/No eligible/);
