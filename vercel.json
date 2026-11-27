@@ -4,6 +4,7 @@
     "deploymentEnabled": {
       "fix/b-people-saved-photo-display-20261126": false,
       "fix/control-small-house-reads-20261126": false,
+      "fix/control-bar-visible-refresh-20261126": false,
       "fix/b-people-canonical-display-20261126": false,
       "feat/a-partial-recorded-result-20261126": false,
       "ui/b-pnl-statement-layout-20261126": false,
