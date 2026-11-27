@@ -137,7 +137,9 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
   const scheduleRequest=async(body:Record<string,unknown>)=>{
     if(scheduleSaving.current)throw Error('A Schedule change is already saving.');
     if(sync.status!=='SYNCED'||!acceptCanonical)throw Error('Canonical Schedule is unavailable. Refresh before editing.');
-    scheduleSaving.current=true;startScheduleExperience();const authority=getClientSecuritySnapshot();
+    const authority=getClientSecuritySnapshot();
+    if(authority.phase!=='VERIFIED')throw Error('Session verification is unavailable. No Schedule change was sent; keep your draft until verification succeeds.');
+    scheduleSaving.current=true;startScheduleExperience();
     try{await scheduleRecovery.current!.save({body,before:state,revision:sync.revision,latestRevision:()=>scheduleRevision.current,isCurrent:()=>authority.phase==='VERIFIED'&&isClientSecurityCurrent(authority),accept:acceptCanonical,feedback:setScheduleSave});}
     finally{scheduleSaving.current=false;}
   };
