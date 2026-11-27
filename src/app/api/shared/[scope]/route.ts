@@ -1,4 +1,6 @@
 import {applyToolsDelta} from '@/domain/tools-write';
+import {createHash} from 'node:crypto';
+import {withApapachoLivePolicy} from '@/config/properties/apapacho-live-policy';
 import {applyHouseDelta} from '@/domain/house-write';
 import {sharedDocumentResponse} from '@/server/shared-document-response';
 import {applyActivityRecurrenceCommand} from '@/domain/activity-recurrence-command';
@@ -29,6 +31,8 @@ import {preserveHumanAttribution} from '@/server/human-attribution-writer';
 import {canReadHousekeepingWork} from '@/server/housekeeping-read-access';
 export const runtime="nodejs";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
+// Source-controlled live policy can change without a stored Tools revision.
+const toolsPolicyIdentity=createHash('sha256').update(JSON.stringify(withApapachoLivePolicy({}))).digest('hex');
 const housekeepingScope=/^housekeeping-\d{4}-\d{2}-\d{2}$/;
 const frontDeskLateCheckoutScope=/^frontdesk-late-checkout-\d{4}-\d{2}-\d{2}$/;
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
@@ -56,15 +60,23 @@ export async function GET(request:Request,{params}:{params:Promise<{scope:string
   const metadataOnly=new URL(request.url).searchParams.get('metadata')==='1';
   const access=await authorize(scope,'READ',metadataOnly);
   if(access.response||!access.profile)return access.response!;
+  // An unchanged document is not an unchanged authorized projection. No new
+  // authority is granted by this identity; it only binds a client's read cache.
+  const sorted=(values:string[]|'ALL')=>values==='ALL'?'ALL':[...new Set(values)].sort();
+  const readScope=scope==='tools'?{readScope:createHash('sha256').update(JSON.stringify([
+   'TOOLS_PROJECTION_V1',toolsPolicyIdentity,
+   access.user!.id,access.user!.userCode,access.user!.role,
+   sorted(access.profile.properties),sorted(access.profile.permissions),
+  ])).digest('hex')}:{};
   if(metadataOnly){
    const metadata=await getSharedDocumentMetadata(scope);
-   return Response.json(metadata??{scope,revision:0,updatedAt:null,updatedBy:null},{headers:{'cache-control':'no-store'}});
+   return Response.json({...(metadata??{scope,revision:0,updatedAt:null,updatedBy:null}),...readScope},{headers:{'cache-control':'no-store'}});
   }
   const fields=scope==='tools'?scopedToolsReadFields(access.profile):scope==='house'?houseReadFields(access.profile):null;
   const document=fields
    ?scope==='house'?await readCurrentHouseFields(fields):await readToolsFields(fields)
    :await getSharedDocument(scope);
-  return sharedDocumentResponse(scope,projectedDocument(scope,document,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode}));
+  return sharedDocumentResponse(scope,{...projectedDocument(scope,document,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode}),...readScope});
  }catch(error){return providerUnavailableResponse(error);}
 }
 

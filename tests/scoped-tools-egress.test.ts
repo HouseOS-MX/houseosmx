@@ -7,7 +7,7 @@ import {masterAccessProfile} from '@/config/access/permissions';
 import type {ToolsState} from '@/domain/tools';
 const empty={people:[],scheduleAssignments:[],eventPlans:[]} as unknown as ToolsState;
 let current:ReturnType<typeof useScopedTools>,renderer:ReactTestRenderer|undefined;
-const doc=(revision=1)=>({scope:'tools',revision,state:{...empty,scheduleAssignments:[{id:'shift',end:'19:00'}]},updatedAt:'2026-11-27T16:00:00Z',updatedBy:'Synthetic'});
+const doc=(revision=1)=>({scope:'tools',revision,readScope:'original-authorized-projection',state:{...empty,scheduleAssignments:[{id:'shift',end:'19:00'}]},updatedAt:'2026-11-27T16:00:00Z',updatedBy:'Synthetic'});
 function Probe({identity='one'}:{identity?:string}){current=useScopedTools(identity,empty);return null;}
 beforeEach(()=>{
  vi.useFakeTimers();vi.setSystemTime(0);vi.spyOn(Math,'random').mockReturnValue(0);
@@ -48,4 +48,41 @@ it('a verified account change invalidates an in-flight metadata response even be
  const request=vi.fn().mockResolvedValueOnce(Response.json(doc())).mockImplementationOnce(()=>new Promise<Response>(r=>release=r));vi.stubGlobal('fetch',request);
  await mount();await tick(10000);establishClientSecurity({id:'two',role:'Cleaning'},masterAccessProfile);
  await act(async()=>release(Response.json({...doc(99),state:undefined})));expect(current.sync.revision).toBe(1);expect(request).toHaveBeenCalledTimes(2);
+});
+it('a permission/actor projection change at the same document revision clears retained data and stops old-scope polling',async()=>{
+ const request=vi.fn().mockResolvedValueOnce(Response.json(doc())).mockResolvedValue(Response.json({...doc(),readScope:'different-authorized-projection',state:undefined}));vi.stubGlobal('fetch',request);
+ await mount();await tick(10000);expect(current.state).toEqual(empty);expect(current.sync.status).toBe('RESTRICTED');
+ await tick(30000);expect(request).toHaveBeenCalledTimes(2);expect(()=>current.acceptCanonical(doc() as never)).toThrow('Access changed');
+});
+it('a new client with a legacy server lacking a projection identity keeps using fresh authorized full reads',async()=>{
+ const {readScope:_,...legacy}=doc();const request=vi.fn().mockImplementation(async()=>Response.json(legacy));vi.stubGlobal('fetch',request);
+ await mount();await tick(30000);expect(request.mock.calls.map(([url])=>url)).toEqual(Array(4).fill('/api/shared/tools'));
+ expect(current.sync.status).toBe('SYNCED');
+});
+it('losing an established projection proof remains unconfirmed and never triggers a full-read fallback',async()=>{
+ const {readScope:_,...metadata}=doc();const request=vi.fn().mockResolvedValueOnce(Response.json(doc())).mockImplementation(async()=>Response.json({...metadata,state:undefined}));vi.stubGlobal('fetch',request);
+ await mount();const stamp=current.sync.updatedAt;await tick(10000);
+ expect(current.sync.status).toBe('OFFLINE');expect(current.sync.updatedAt).toBe(stamp);expect(current.state.scheduleAssignments).toHaveLength(1);
+ expect(request.mock.calls.filter(([url])=>!url.includes('metadata=1'))).toHaveLength(1);
+});
+it('permission change between metadata and the new body clears the old projection without accepting the changed body',async()=>{
+ const request=vi.fn().mockResolvedValueOnce(Response.json(doc())).mockResolvedValueOnce(Response.json({...doc(2),state:undefined})).mockResolvedValueOnce(Response.json({...doc(2),readScope:'changed-between-reads'}));vi.stubGlobal('fetch',request);
+ await mount();await tick(10000);expect(current.state).toEqual(empty);expect(current.sync.status).toBe('RESTRICTED');
+ await tick(30000);expect(request).toHaveBeenCalledTimes(3);
+});
+it('a new body missing established scope proof cannot advance its revision or confirm freshness',async()=>{
+ const {readScope:_,...missing}=doc(2);const request=vi.fn().mockResolvedValueOnce(Response.json(doc())).mockResolvedValueOnce(Response.json({...doc(2),state:undefined})).mockResolvedValueOnce(Response.json(missing));vi.stubGlobal('fetch',request);
+ await mount();await tick(10000);expect(current.sync.status).toBe('OFFLINE');expect(current.sync.revision).toBe(1);expect(current.state.scheduleAssignments).toHaveLength(1);expect(request).toHaveBeenCalledTimes(3);
+});
+it('a genuine scope remount recovers after clearing a changed projection',async()=>{
+ let changed=false;const request=vi.fn(async(url:string)=>Response.json({...doc(),readScope:changed?'new-scope':'original-authorized-projection',...(url.includes('metadata=1')?{state:undefined}:{})}));vi.stubGlobal('fetch',request);
+ await mount();changed=true;await tick(10000);expect(current.sync.status).toBe('RESTRICTED');
+ await act(async()=>{renderer!.update(createElement(Probe,{identity:'new-profile'}));});
+ expect(current.sync.status).toBe('SYNCED');expect(current.state.scheduleAssignments).toHaveLength(1);expect(current.sync.revision).toBe(1);
+});
+it('the same original projection proof recovers from a missing-proof outage without replacing its source clock',async()=>{
+ let missing=true;const request=vi.fn().mockResolvedValueOnce(Response.json(doc())).mockImplementation(async()=>Response.json({...doc(),readScope:missing?undefined:doc().readScope,state:undefined}));vi.stubGlobal('fetch',request);
+ await mount();const stamp=current.sync.updatedAt;await tick(10000);expect(current.sync.status).toBe('OFFLINE');missing=false;
+ await tick(10000);expect(current.sync.status).toBe('SYNCED');expect(current.sync.updatedAt).toBe(stamp);
+ expect(request.mock.calls.filter(([url])=>!url.includes('metadata=1'))).toHaveLength(1);
 });

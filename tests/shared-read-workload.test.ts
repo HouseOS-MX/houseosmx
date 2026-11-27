@@ -23,6 +23,7 @@ const house={operatingDate:'2026-11-27',publishedRoster:null,rooms:{},roomContro
 let entries:Array<{path:string;scope:string|null;full:boolean;bytes:number}>,delayMs=0,renderer:ReactTestRenderer|undefined;
 const stable=(v:any):any=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;
 const digest=(v:unknown)=>createHash('sha256').update(JSON.stringify(stable(v))).digest('hex');
+const businessEnvelope=({readScope:_,...envelope}:Record<string,unknown>)=>envelope;
 beforeEach(()=>{
  entries=[];delayMs=0;vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-27T17:00:00Z'));
  vi.stubEnv('SUPABASE_URL','https://database.synthetic.invalid');vi.stubEnv('SUPABASE_SECRET_KEY','sb_secret_SYNTHETIC');
@@ -57,7 +58,7 @@ it('compares identical authorized identity, Schedule, House and Guest Care reads
    const schedule=await(await GET(new Request('https://synthetic.invalid/api/shared/tools'),{params:Promise.resolve({scope:'tools'})})).json();
    const house=await(await GET(new Request('https://synthetic.invalid/api/shared/house'),{params:Promise.resolve({scope:'house'})})).json();
    const cases=await listGuestCases();
-   samples.push({...metrics(),elapsedMs:performance.now()-began,outputSha256:digest({person,schedule,house,cases})});
+   samples.push({...metrics(),elapsedMs:performance.now()-began,outputSha256:digest({person,schedule:businessEnvelope(schedule),house:businessEnvelope(house),cases})});
    expect(person?.id).toBe('person');expect(cases).toHaveLength(500);expect(schedule.state.scheduleAssignments).toHaveLength(1);expect(house.state.tasks).toEqual([]);
   }
   result.push({transportDelayMs:delay,samples});

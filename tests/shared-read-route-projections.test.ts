@@ -33,3 +33,16 @@ it.each(['signed-out','wrong-property','no-permission'])('%s cannot initiate sou
  else f.profile={...masterAccessProfile,properties:kind==='wrong-property'?[]:'ALL',permissions:kind==='no-permission'?[]:'ALL'};
  const response=await read('tools');expect([401,403]).toContain(response.status);expect(f.fields).toEqual([]);expect(f.full).toEqual([]);
 });
+it('metadata and body bind the same authorized actor/projection, with stable permission/property ordering',async()=>{
+ f.profile={...f.profile!,properties:['8335835769864192','another-property']};
+ const body=await(await read('tools')).json(),metadata=await(await read('tools','?metadata=1')).json();
+ expect(body.readScope).toMatch(/^[a-f0-9]{64}$/);expect(metadata.readScope).toBe(body.readScope);
+ f.profile={...f.profile!,permissions:[...f.profile!.permissions as any].reverse(),properties:['another-property','8335835769864192']};
+ expect((await(await read('tools','?metadata=1')).json()).readScope).toBe(body.readScope);
+});
+it.each(['actor','code','role','permissions'])('changing %s without a Tools revision changes the projection identity',async field=>{
+ const before=await(await read('tools','?metadata=1')).json();
+ if(field==='permissions')f.profile={...f.profile!,permissions:['SCHEDULE_OWN_VIEW']};else f.user={...f.user,[field==='actor'?'id':field==='code'?'userCode':'role']:'changed'};
+ const after=await(await read('tools','?metadata=1&readScope='+before.readScope)).json();expect(after.revision).toBe(before.revision);expect(after.readScope).not.toBe(before.readScope);
+ expect(f.fields).toEqual([]);expect(f.full).toEqual([]);
+});
