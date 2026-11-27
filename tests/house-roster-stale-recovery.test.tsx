@@ -74,18 +74,19 @@ it('deliberate user conflict retains normal canonical recovery and never replays
  expect(putCount).toBe(1);expect(broad()).toHaveLength(1);expect(probe.sync).toMatchObject({status:'SYNCED',revision:10,updatedAt:'2026-11-27T16:00:00Z'});expect(probe.state.rooms).toEqual(canonical().rooms);expect(probe.state.auditTrail).toHaveLength(550);
  await act(async()=>{await vi.advanceTimersByTimeAsync(20000)});expect(putCount).toBe(1);
 });
-it('same-tab canonical recovery requires a complete sufficiently new snapshot; a remount can confirm saved truth',async()=>{
+it('deferred recovery is reload-only; partial, malformed and even plausible same-tab snapshots cannot resume it',async()=>{
  await act(async()=>{renderer=create(<Probe/>)});await settled(()=>expect(probe.sync.status).toBe('SYNCED'));metadataRevision=10;
  await act(async()=>{await probe.commit((state:any)=>({...state,rooms:{synthetic:'BLOCKED'}}),{conflictRecovery:'DEFER_AUTOMATIC'}).catch(()=>{})});
- expect(probe.sync.status).toBe('CONFLICT');expect(()=>probe.acceptCanonical({...envelope(10),state:undefined})).toThrow('complete current');expect(()=>probe.acceptCanonical(envelope(9))).toThrow('complete current');
- await act(async()=>{probe.acceptCanonical(envelope(10))});expect(probe.sync.status).toBe('SYNCED');expect(probe.sync.revision).toBe(10);expect(putCount).toBe(1);
- await act(async()=>renderer?.unmount());fullRevision=10;await act(async()=>{renderer=create(<Probe/>)});expect(probe.sync.revision).toBe(10);expect(putCount).toBe(1);
+ expect(probe.sync.status).toBe('CONFLICT');
+ for(const candidate of [{...envelope(10),state:undefined},{...envelope(10),state:{}},{...envelope(10),state:{operatingDate:'2026-11-27'}},{...envelope(10),revision:NaN},{...envelope(10),revision:10.5},envelope(9),envelope(10)])expect(()=>probe.acceptCanonical(candidate)).toThrow('Reload saved House');
+ expect(probe.sync).toMatchObject({status:'CONFLICT',revision:9,updatedAt:'2026-11-27T16:00:00Z'});expect(putCount).toBe(1);
+ await act(async()=>renderer?.unmount());fullRevision=10;await act(async()=>{renderer=create(<Probe/>)});await settled(()=>expect(probe.sync.status).toBe('SYNCED'));expect(probe.sync.revision).toBe(10);expect(putCount).toBe(1);
 });
 it('a changed account cannot use the deferred snapshot as a fresh accepted state or send the old intent',async()=>{
  await act(async()=>{renderer=create(<Probe/>)});await settled(()=>expect(probe.sync.status).toBe('SYNCED'));metadataRevision=10;
  await act(async()=>{await probe.commit((state:any)=>({...state,rooms:{synthetic:'BLOCKED'}}),{conflictRecovery:'DEFER_AUTOMATIC'}).catch(()=>{})});
  establishClientSecurity({...f.user,id:'different-account'},f.profile);
- expect(()=>probe.acceptCanonical(envelope(10))).toThrow('complete current');
+ expect(()=>probe.acceptCanonical(envelope(10))).toThrow('Reload saved House');
  await expect(probe.commit((state:any)=>state)).rejects.toThrow('Access changed');expect(putCount).toBe(1);
 });
 it('a legacy rejection still produces only one automatic intent after recovery and permits a genuinely changed intent',async()=>{

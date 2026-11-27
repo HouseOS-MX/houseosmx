@@ -358,12 +358,14 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
 
   const acceptCanonical=(envelope:Envelope<T>)=>{
     if(committingRef.current||dirtyRef.current)throw new Error("Another local change is pending. Refresh to retrieve the saved verification.");
-    if(deferredHouseRevision.current!==null&&(!isClientSecurityCurrent(authority)||envelope.scope!=='house'||!envelope.state||typeof envelope.state!=='object'||Array.isArray(envelope.state)||envelope.revision<deferredHouseRevision.current))throw new Error('A complete current House snapshot is required before resuming.');
+    // This callback also accepts selected domain receipts. Their object shape
+    // cannot prove a complete authorized snapshot, so a deferred automatic
+    // conflict resumes only through the ordinary authorized reload/hydration.
+    if(deferredHouseRevision.current!==null)throw new Error('Reload saved House before resuming; a same-tab receipt cannot confirm the complete snapshot.');
     if(envelope.revision<revisionRef.current)throw new Error("Canonical response is older than last known state.");
     mutationRef.current+=1;
     const accepted=optionsRef.current.mergeRemote?optionsRef.current.mergeRemote(envelope.state,stateRef.current):acceptedState(envelope,stateRef.current);
     revisionRef.current=envelope.revision;lastRemoteRef.current=JSON.stringify(prepare(accepted));
-    deferredHouseRevision.current=null;
     canonicalRef.current=accepted;stateRef.current=accepted;setState(accepted);persistLocal(accepted);clearPending();
     setSync({status:"SYNCED",revision:envelope.revision,updatedBy:envelope.updatedBy||undefined,updatedAt:envelope.updatedAt||undefined});
   };
