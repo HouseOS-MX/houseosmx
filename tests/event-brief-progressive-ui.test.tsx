@@ -31,7 +31,7 @@ beforeEach(()=>{
 afterEach(async()=>{if(renderer)await act(async()=>renderer!.unmount());renderer=undefined;teamExperience.reset();restoreTeamExperienceNavigation(false);vi.unstubAllGlobals()});
 
 it('hard-gates first usable fields before a held supporting response, then retains early typing and zero history reads',async()=>{
- const held=deferred<Response>();fetcher.mockImplementation(async(url:string)=>view(url)==='brief-context'?held.promise:Response.json(core()));await mount();expect(field('What worked?').props.readOnly).not.toBe(true);expect(button('Save event results').props.disabled).toBe(false);expect(text()).toContain('Requirements, Bar and marketing context are still loading');expect(historyReads()).toHaveLength(0);expect(fetcher).toHaveBeenCalledTimes(2);
+ const held=deferred<Response>();fetcher.mockImplementation(async(url:string)=>view(url)==='brief-context'?held.promise:Response.json(core()));await mount();expect(field('What worked?').props.readOnly).not.toBe(true);expect(button('Save event results').props.disabled).toBe(false);expect(text()).toContain('Requirements, Bar and marketing context are still loading');expect(historyReads()).toHaveLength(0);expect(fetcher.mock.calls.map(([url])=>view(url))).toEqual(['brief','brief-context']);
  await edit('What worked?','Synthetic early entered learning');await act(async()=>held.resolve(Response.json(context())));expect(field('What worked?').props.value).toBe('Synthetic early entered learning');expect(text()).not.toContain('context are still loading');expect(historyReads()).toHaveLength(0);
 });
 it('does not overwrite an early manual Bar fact when canonical context arrives; source adoption is explicit',async()=>{
