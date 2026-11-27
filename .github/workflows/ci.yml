@@ -19,6 +19,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Check initial JavaScript on everyday screens
+        run: node scripts/check-route-bundles.mjs
       - name: Install Playwright test runner
         run: npm install --no-save --package-lock=false @playwright/test@1.55.0
       - name: Install Chromium
