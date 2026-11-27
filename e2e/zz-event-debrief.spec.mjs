@@ -22,6 +22,9 @@ test('Event Command keeps structured debrief on its occurrence and preserves Sta
  const results=page.getByRole('region',{name:'Event results'});
  const commandPath='/api/events/'+currentId+'/command';
  const isContext=url=>url.pathname===commandPath&&url.searchParams.get('view')==='brief-context';
+ const isHistory=url=>url.pathname===commandPath&&url.searchParams.get('view')==='history';
+ let historyReads=0;
+ page.on('request',request=>{if(isHistory(new URL(request.url())))historyReads++});
  const releaseContext=Promise.withResolvers();
  let contextStarted=false;
  await page.route(isContext,async route=>{
@@ -39,6 +42,12 @@ test('Event Command keeps structured debrief on its occurrence and preserves Sta
  }finally{releaseContext.resolve()}
  await page.unroute(isContext);
  await expect(results.getByRole('complementary',{name:'Prior occurrence learning'})).toContainText('Prior warm welcome');
+ await expect(results.getByLabel('What worked?')).toHaveValue('Hosts introduced every guest');
+ expect(historyReads).toBe(0);
+ const historyResponse=page.waitForResponse(response=>isHistory(new URL(response.url())));
+ await page.getByRole('button',{name:'Load operational history',exact:true}).click();
+ expect((await historyResponse).ok()).toBe(true);
+ expect(historyReads).toBe(1);
  await expect(results.getByLabel('What worked?')).toHaveValue('Hosts introduced every guest');
  await results.getByLabel('What needs improvement?').fill('Open setup thirty minutes earlier');
  await results.getByLabel('What surprised us?').fill('Late arrivals joined quickly');
