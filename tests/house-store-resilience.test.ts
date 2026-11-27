@@ -1,6 +1,25 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 
 describe("managed house-store resilience",()=>{
+  it.each([true,false])("reads House date and revision together and falls back to full rollover only when required (%s)",async sameDay=>{
+    const {operatingDateFor}=await import("@/domain/operating-day");
+    const day=operatingDateFor();
+    const reads:string[]=[];
+    vi.stubGlobal("fetch",vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+      expect(init?.method??"GET").toBe("GET");
+      const url=decodeURIComponent(String(input));reads.push(url);
+      if(url.includes("houseos_shared_documents?")){
+        expect(url).toContain("field0:state_json->operatingDate");
+        return Response.json([{scope:"house",revision:3,field0:sameDay?day:"2000-01-01",updated_at:"2026-09-25",updated_by:"system"}]);
+      }
+      expect(url).toContain("houseos_get_operational_house");
+      return Response.json({scope:"house",revision:4,state:{operatingDate:day},updatedAt:"2026-09-26",updatedBy:"system"});
+    }));
+    const {getSharedDocumentMetadata}=await import("@/server/house-store");
+    const result=await getSharedDocumentMetadata("house");
+    expect(result).toEqual({scope:"house",revision:sameDay?3:4,updatedAt:sameDay?"2026-09-25":"2026-09-26",updatedBy:"system"});
+    expect(reads).toHaveLength(sameDay?1:2);
+  });
   beforeEach(()=>{vi.resetModules();vi.stubEnv("SUPABASE_URL","https://synthetic.supabase.co");vi.stubEnv("SUPABASE_SECRET_KEY","sb_secret_synthetic");vi.stubEnv("HOUSEOS_REQUIRE_MANAGED_DB","true");});
   afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();vi.unstubAllEnvs();vi.restoreAllMocks();});
   it("coalesces concurrent reads and validates the active user in one joined session query",async()=>{let release!:()=>void;const barrier=new Promise<void>(resolve=>{release=resolve});const fetchMock=vi.fn(async()=>{await barrier;return Response.json([{expires_at:"2099-01-01T00:00:00.000Z",user:{id:"user-1",user_code:"01",display_name:"Mario",role:"Owner",pin_salt:"salt",pin_hash:"hash",active:true,created_at:"2026-09-01T00:00:00.000Z"}}])});vi.stubGlobal("fetch",fetchMock);const {sessionUser}=await import("@/server/house-store");const reads=Array.from({length:20},()=>sessionUser("same-token"));await Promise.resolve();expect(fetchMock).toHaveBeenCalledTimes(1);release();const users=await Promise.all(reads);expect(fetchMock).toHaveBeenCalledTimes(1);expect(users.every(user=>user?.id==="user-1")).toBe(true);expect(String(fetchMock.mock.calls[0][0])).toContain("houseos_sessions?select=");expect(String(fetchMock.mock.calls[0][0])).toContain("houseos_sessions_user_id_fkey");});
