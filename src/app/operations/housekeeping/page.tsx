@@ -1,5 +1,4 @@
 "use client";
-import '@/components/standard-house-runtime-entry';
 
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useHouseRuntime} from "@/components/HouseRuntime";
