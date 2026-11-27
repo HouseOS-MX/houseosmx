@@ -113,3 +113,15 @@ it('does not let an acting profile or a stale threshold flag unlock a non-Owner'
 it('denies hook threshold saves without server authority while keeping its canonical read available',async()=>{
  fetchMock.mockImplementation(async()=>Response.json({...envelope(),permissions:{read:true,edit:true,publish:false,thresholdEdit:false}}));await mount();expect((await hook.saveThreshold(threshold())).ok).toBe(false);expect(fetchMock).toHaveBeenCalledTimes(1);expect(hook.state.published?.thresholds[0].minimum).toBe(4);
 });
+
+it("pauses the inventory snapshot in a hidden tab and fetches once on return",async()=>{
+  const tab=Object.assign(new EventTarget(),{visibilityState:"hidden"});
+  vi.stubGlobal("document",tab);
+  const snapshots=()=>fetchMock.mock.calls.filter(([url])=>String(url)==="/api/integrations/parrot/inventory");
+  await act(async()=>{renderer=create(createElement(InventoryPage));});
+  await act(async()=>{await vi.advanceTimersByTimeAsync(120_000);});
+  expect(snapshots()).toHaveLength(0);
+  tab.visibilityState="visible";
+  await act(async()=>{tab.dispatchEvent(new Event("visibilitychange"));});
+  expect(snapshots()).toHaveLength(1);
+});

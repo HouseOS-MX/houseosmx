@@ -345,7 +345,7 @@ export async function saveEventExecutionAction(before:SharedDocument,planId:stri
  if(!result.document||result.document.scope!=='tools'||result.document.revision!==before.revision+1)throw Error('Canonical checklist save receipt is unconfirmed.');
  return{ok:true as const,document:result.document};
 }
-export async function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string,preserveCanonicalRecords?:(before:unknown,submitted:unknown,attributed:unknown)=>unknown){
+export async function saveSharedDocument(scope:string,state:unknown,expectedRevision:number,updatedBy:string,preserveCanonicalRecords?:(before:unknown,submitted:unknown,attributed:unknown)=>unknown,indexToolsRows=false){
  let housekeepingBefore:unknown;
  if(humanWriteScope(scope)){
   const current=await getSharedDocumentRaw(scope);
@@ -354,7 +354,8 @@ export async function saveSharedDocument(scope:string,state:unknown,expectedRevi
   if(scope==='house')(await import('./room-move-proof-protection')).assertRoomMoveProofPreserved(current?.state,state);
   const actor=isSystemAuthor(updatedBy)?undefined:await currentHumanAttribution();
   const submitted=state;
-  state=actor?attributeHumanWrite(scope,current?.state,state,actor):preserveHumanAttribution(current?.state,state);
+  const indexed=scope==='tools'&&indexToolsRows;
+  state=actor?attributeHumanWrite(scope,current?.state,state,actor,indexed):preserveHumanAttribution(current?.state,state,indexed);
   // A reviewed domain writer can retain untouched canonical records exactly,
   // after server-owned attribution and before the same revision-checked CAS.
   if(preserveCanonicalRecords)state=preserveCanonicalRecords(current?.state,submitted,state);

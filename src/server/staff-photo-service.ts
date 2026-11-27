@@ -48,7 +48,7 @@ export async function changeStaffPhoto(access:Access,personId:string,revision:nu
   committed=true;
   // Retain previous private versions and their intents; replacement does not
   // authorize Storage deletion or discard any existing recovery/history jobs.
-  const fresh=await staffTools();
+  const fresh=await staffTools(true);
   if(photoVersion(fresh.state.people.find(row=>row.id===personId)?.photo)!==version)throw new StaffIdentityError('The saved photo changed again before confirmation. Refresh before retrying.',409);
   return {ok:true,revision:fresh.revision,version,hasPhoto:true,cleanupPending:jobs(fresh).some(row=>row.personId===personId),uploadPending:jobs(fresh).some(row=>row.personId===personId&&row.phase==='UPLOAD')};
  }catch(error){

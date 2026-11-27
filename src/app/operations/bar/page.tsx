@@ -1,4 +1,5 @@
 "use client";
+import {pollVisibleJson} from "@/lib/poll-visible-source";
 
 import {useEffect,useMemo,useState} from "react";
 import {useRouter} from "next/navigation";
@@ -86,9 +87,16 @@ export default function BarPage(){
  const readiness=entries.length?blockers?"BLOCKED":atRisk?"AT RISK":"READY":NOT_AVAILABLE_YET;
  const quick=(type:string)=>addAudit("BAR",`${type} quick action opened from Bar Dashboard`,"Bar");
 
- useEffect(()=>{let active=true;const load=()=>{fetch("/api/integrations/parrot/today",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Parrot unavailable.");if(active){setParrot(payload as ParrotToday);setParrotError("")}}).catch(error=>{if(active)setParrotError(error instanceof Error?error.message:"Parrot unavailable.")})};load();const timer=window.setInterval(load,LIVE_POLL_MS);return()=>{active=false;window.clearInterval(timer)}},[]);
- useEffect(()=>{let active=true;const load=()=>{fetch("/api/integrations/parrot/week",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Parrot weekly performance unavailable.");if(active){setWeekData(payload as ParrotWeek);setWeekError("")}}).catch(error=>{if(active)setWeekError(error instanceof Error?error.message:"Parrot weekly performance unavailable.")}).finally(()=>{if(active)setSummaryRefresh(value=>value+1)})};load();const timer=window.setInterval(load,WEEK_POLL_MS);return()=>{active=false;window.clearInterval(timer)}},[sourceIdentity]);
- useEffect(()=>{let active=true;const load=()=>{fetch("/api/integrations/parrot/inventory",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Parrot inventory unavailable.");if(active){setInventory(payload as InventorySnapshot);setInventoryError("")}}).catch(error=>{if(active)setInventoryError(error instanceof Error?error.message:"Parrot inventory unavailable.")})};load();const timer=window.setInterval(load,INVENTORY_POLL_MS);return()=>{active=false;window.clearInterval(timer)}},[]);
+ useEffect(()=>pollVisibleJson<ParrotToday>(
+  "/api/integrations/parrot/today",LIVE_POLL_MS,"Parrot unavailable.",setParrot,setParrotError
+ ),[]);
+ useEffect(()=>pollVisibleJson<ParrotWeek>(
+  "/api/integrations/parrot/week",WEEK_POLL_MS,"Parrot weekly performance unavailable.",setWeekData,setWeekError,
+  ()=>setSummaryRefresh(value=>value+1)
+ ),[sourceIdentity]);
+ useEffect(()=>pollVisibleJson<InventorySnapshot>(
+  "/api/integrations/parrot/inventory",INVENTORY_POLL_MS,"Parrot inventory unavailable.",setInventory,setInventoryError
+ ),[]);
 
  const inventoryMix=useMemo(()=>{
   const items=inventory?.items??[];
