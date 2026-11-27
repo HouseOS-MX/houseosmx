@@ -13,7 +13,14 @@ const summary:WorldGuestMapSummary={countries:[{code:'MX',name:'Mexico',count:3}
 let root:ReactTestRenderer|undefined;
 let observers:Array<{callback:IntersectionObserverCallback;observe:ReturnType<typeof vi.fn>;disconnect:ReturnType<typeof vi.fn>;options?:IntersectionObserverInit}>;
 const text=(node:any):string=>typeof node==='string'?node:(node?.children??[]).map(text).join('');
-const mount=async(props:Partial<React.ComponentProps<typeof DeferredWorldGuestMap>>={})=>{await act(async()=>{root=create(<DeferredWorldGuestMap summary={summary} confirmedAt="2026-11-27T13:00:00Z" {...props}/>,{createNodeMock:element=>element.props['data-deferred-map']?{}:null});});return root!;};
+const mount=async(props:Partial<React.ComponentProps<typeof DeferredWorldGuestMap>>={})=>{
+ await act(async()=>{
+  root=create(<DeferredWorldGuestMap summary={summary} confirmedAt="2026-11-27T13:00:00Z" {...props}/>,{
+   createNodeMock:element=>React.isValidElement<{'data-deferred-map'?:string}>(element)&&element.props['data-deferred-map']?{}:null,
+  });
+ });
+ return root!;
+};
 beforeEach(()=>{
  geometry.renders=0;geometry.fail=false;geometry.props=null;observers=[];vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
  vi.stubGlobal('fetch',vi.fn(()=>{throw Error('Map presentation must not read sources');}));
