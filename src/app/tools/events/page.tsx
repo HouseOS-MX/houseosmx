@@ -1,4 +1,5 @@
 "use client";
+import '@/components/standard-house-runtime-entry';
 import {useEffect,useMemo,useRef,useState} from "react";
 import Link from "next/link";
 import {useRouter,useSearchParams} from "next/navigation";
