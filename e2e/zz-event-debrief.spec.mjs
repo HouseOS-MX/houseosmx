@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {checkUsableScreenBytes,measureBrowserStep} from './measure-browser-step.mjs';
 
 test('Event Command keeps structured debrief on its occurrence and preserves Standard governance',async({page,browser})=>{
  let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Debrief Owner',pin:'2468'}});
@@ -19,10 +20,37 @@ test('Event Command keeps structured debrief on its occurrence and preserves Sta
  const seededState={...before.state,people:[...before.state.people.filter(row=>row.id!==personId),{id:personId,name:'E2E Debrief Owner',primaryFunction:'Activities',functions:['Activities'],phone:'',active:true}],calendarEvents:[...before.state.calendarEvents.filter(row=>![priorId,currentId,eventId].includes(row.id)),priorEvent,currentEvent,plainEvent],eventPlans:[...before.state.eventPlans.filter(row=>![priorId,currentId,eventId].includes(row.eventId)),priorPlan,currentPlan,plainPlan],standards:[...before.state.standards.filter(row=>!row.id.startsWith('STD-E2E-DEBRIEF-')),standard('STD-E2E-DEBRIEF-V2'),standard('STD-E2E-DEBRIEF-V1')]};
  seededState.activityRecurrenceSeries=[...(before.state.activityRecurrenceSeries||[]).filter(row=>row.id!==seriesId),recurrence];
  const seeded=await page.request.put('/api/shared/tools',{data:{expectedRevision:before.revision,state:seededState}});expect(seeded.ok(),await seeded.text()).toBe(true);
- await page.goto(`/operations/events/${currentId}`);
  const results=page.getByRole('region',{name:'Event results'});
+ const commandPath='/api/events/'+currentId+'/command';
+ const isContext=url=>url.pathname===commandPath&&url.searchParams.get('view')==='brief-context';
+ const isHistory=url=>url.pathname===commandPath&&url.searchParams.get('view')==='history';
+ let historyReads=0;
+ page.on('request',request=>{if(isHistory(new URL(request.url())))historyReads++});
+ const releaseContext=Promise.withResolvers();
+ let contextStarted=false;
+ await page.route(isContext,async route=>{
+  contextStarted=true;
+  await releaseContext.promise;
+  await route.continue();
+ });
+ try{
+  await page.goto(`/operations/events/${currentId}`,{waitUntil:'domcontentloaded'});
+  await expect.poll(()=>contextStarted).toBe(true);
+  await results.getByLabel('What worked?').fill('Hosts introduced every guest');
+  await checkUsableScreenBytes(page,'Brief');
+  const contextArrived=page.waitForResponse(response=>isContext(new URL(response.url())));
+  releaseContext.resolve();
+  expect((await contextArrived).ok()).toBe(true);
+ }finally{releaseContext.resolve()}
+ await page.unroute(isContext);
  await expect(results.getByRole('complementary',{name:'Prior occurrence learning'})).toContainText('Prior warm welcome');
- await results.getByLabel('What worked?').fill('Hosts introduced every guest');
+ await expect(results.getByLabel('What worked?')).toHaveValue('Hosts introduced every guest');
+ expect(historyReads).toBe(0);
+ const historyResponse=page.waitForResponse(response=>isHistory(new URL(response.url())));
+ await page.getByRole('button',{name:'Load operational history',exact:true}).click();
+ expect((await historyResponse).ok()).toBe(true);
+ expect(historyReads).toBe(1);
+ await expect(results.getByLabel('What worked?')).toHaveValue('Hosts introduced every guest');
  await results.getByLabel('What needs improvement?').fill('Open setup thirty minutes earlier');
  await results.getByLabel('What surprised us?').fill('Late arrivals joined quickly');
  await results.getByLabel('What should change next time?').fill('Move the welcome point');
@@ -63,8 +91,10 @@ test('Event Command keeps structured debrief on its occurrence and preserves Sta
  expect(saved.standards.find(row=>row.id==='STD-E2E-DEBRIEF-V1').activityDefinition.successMeasures[0].target).toBe(40);
  expect(saved.standards.find(row=>row.id==='STD-E2E-DEBRIEF-V2').activityDefinition.successMeasures[0].target).toBe(50);
  expect(savedPlan.activityStandardVersion).toBe(1);
- await page.reload();
- await expect(results.getByLabel('What worked?')).toHaveValue('Hosts introduced every guest');
+ await measureBrowserStep('Brief reopen to saved debrief visible',async()=>{
+  await page.reload({waitUntil:'domcontentloaded'});
+  await expect(results.getByLabel('What worked?')).toHaveValue('Hosts introduced every guest');
+ });
  await expect(results.getByLabel('Improvement owner')).toHaveValue(personId);
  await expect(results.getByLabel('Standard revision needed')).toBeChecked();
  // The server commits, but the operator loses both the reply and the first
@@ -90,8 +120,10 @@ test('Event Command keeps structured debrief on its occurrence and preserves Sta
  await page.unroute(proofRoute);
  await page.reload();
  await expect(checkSave).toBeEnabled();
- await checkSave.click();
- await expect(page.getByRole('status').filter({hasText:'Canonical readback confirmed'})).toBeVisible();
+ await measureBrowserStep('Brief check original submission to confirmed feedback',async()=>{
+  await checkSave.click();
+  await expect(page.getByRole('status').filter({hasText:'Canonical readback confirmed'})).toBeVisible();
+ });
  expect(recoveryWrites).toBe(1);
  expect((await read()).state.eventPlans.find(row=>row.id===currentPlan.id).debrief.improve).toBe(recoveryText);
  await page.unroute(commandRoute);

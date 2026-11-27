@@ -1,3 +1,5 @@
+import {oneShiftChange,type ShiftMutation} from '@/domain/schedule-assignment-readback';
+import {onlyShiftEffect} from './schedule-assignment-effect';
 import {hasPermission} from '@/config/access/permissions';
 import type {ScheduleAssignment,ToolsState} from '@/domain/tools';
 import {applyScheduleChanges,scheduleWriteKeys} from '@/domain/schedule-write';
@@ -81,10 +83,13 @@ export async function saveSchedule(input:unknown){
   if(needsHistoricalException&&!developmentAmendments)return fail(403,'Historical assignments and daily hours are protected. Nothing was saved.');
   const denial=sharedToolsDenial(state,next,profile,user,schedulePropertyId,body.mode==='CLEAR'?body.week as string:undefined,developmentAmendments);if(denial)return fail(403,denial);
   if(templateEqual(state,next))return Response.json({ok:true,revision:doc!.revision},{headers:{'cache-control':'no-store'}});
-  const saved=await saveSharedDocument('tools',next,doc!.revision,user.displayName,preserveSchedule,true);if(!saved.ok)continue;
+  const single=oneShiftChange(body);let onePhysicalEffect=false;
+  const preserve=(before:unknown,submitted:unknown,attributed:unknown)=>{const out=preserveSchedule(before,submitted,attributed);onePhysicalEffect=!!single&&onlyShiftEffect(before,out,single);return out;};
+  const saved=await saveSharedDocument('tools',next,doc!.revision,user.displayName,preserve,true,true);if(!saved.ok)continue;
+  const shiftMutation:ShiftMutation|undefined=single&&onePhysicalEffect&&saved.document.revision===doc!.revision+1?{version:1,id:single.assignment.id,fromRevision:doc!.revision,revision:saved.document.revision,completeOneShift:true,...(single.hours?{hours:single.hours}:{})}:undefined;
   const historicalAssignments=changedRows.filter(row=>row.date<propertyToday()||state.scheduleAssignments.some(prior=>prior.id===row.id&&prior.date<propertyToday())).map(row=>({before:state.scheduleAssignments.find(prior=>prior.id===row.id)??null,after:saved.document.state&&(saved.document.state as ToolsState).scheduleAssignments.find(value=>value.id===row.id)}));
   let auditWarning:string|undefined;try{await appendAuditLedger({actor:user.displayName,action:'UPDATE_SCHEDULE',scope:'tools',target:typeof body.week==='string'?body.week:'assignments',changedKeys:scheduleWriteKeys.filter(key=>!templateEqual(state[key],next[key])),source:'HOUSE_OS',beforeRevision:doc!.revision,afterRevision:saved.document.revision,...(historicalAssignments.length||historicalDailyHours.length||currentManagementAdditions.length||body.mode==='APPLY_RECURRING'?{details:{meaning:'PLANNED_STAFFING_ONLY',historicalAssignments,historicalDailyHours,...(currentManagementAdditions.length?{plannedResponsibilityAdditions:currentManagementAdditions.map(after=>({before:null,after}))}:{}),...(body.mode==='APPLY_RECURRING'?{recurringStaffing:{week:body.week,responsibilityId:body.responsibilityId,definitionRevision:record(body.expectedDefinition)?.revision,personId:record(body.expectedDefinition)?.recurringPersonId}}:{})}}:{})});}catch{auditWarning='Schedule saved; audit history is temporarily unavailable.';}
-  return Response.json({ok:true,revision:saved.document.revision,auditWarning},{headers:{'cache-control':'no-store'}});
+  return Response.json({ok:true,revision:saved.document.revision,auditWarning,...(shiftMutation?{shiftMutation}:{})},{headers:{'cache-control':'no-store'}});
  }
  return fail(409,'Schedule changed while saving. Refresh and retry explicitly; nothing was overwritten.');
 }

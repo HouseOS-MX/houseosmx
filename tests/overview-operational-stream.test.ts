@@ -16,6 +16,17 @@ describe('authorized progressive saved Overview response',()=>{
  it.each([401,403])('propagates late authorization denial %s to the existing security boundary',async status=>{await expect(readOperationalOverview(stream([{type:'error',status,error:'Access revoked'}]),()=>{})).rejects.toBeInstanceOf(SourceAuthorizationError);});
  it('rejects another property before publishing any frame',async()=>{const seen:unknown[]=[];await expect(readOperationalOverview(stream([{type:'sections',value:{...fixture(),propertyId:'other-property'}}]),v=>seen.push(v))).rejects.toThrow('property');expect(seen).toEqual([]);});
  it('keeps legacy JSON responses compatible',async()=>{const value=fixture();expect(await readOperationalOverview(Response.json(value),()=>{})).toEqual(value);});
+ it('merges compact results without erasing pending metrics or changing original section clocks',async()=>{
+  const value=fixture(),first={...value,pendingSections:['countries','priorities','context'] as Array<'countries'|'priorities'|'context'>},countries={...value.countries,data:{countries:[{code:'MX',name:'Mexico',count:3}],representedGuests:3,totalGuests:3,unknownGuests:0,uniqueCountries:1}},patch={ok:true,propertyId:value.propertyId,operatingDate:value.operatingDate,operatingDateConfirmed:value.operatingDateConfirmed,calendarDate:value.calendarDate,asOf:value.asOf,key:'countries',section:countries},seen:typeof value[]=[];
+  const result=await readOperationalOverview(stream([{type:'sections',value:first},{type:'sections',value:patch},{type:'sections',value:first},{type:'complete',value:{...value,countries}}]),v=>seen.push(v));
+  expect(seen[1].countries).toEqual(countries);expect(seen[2].countries).toEqual(countries);expect(seen[2].pendingSections).toEqual(['priorities','context']);expect(result).toEqual({...value,countries});
+ });
+ it.each(['duplicate','wrong-date','wrong-calendar','wrong-read','unknown-key','missing-section','before-core'] as const)('rejects compact %s evidence instead of overwriting confirmed values',async fault=>{
+  const value=fixture(),first={...value,pendingSections:['countries'] as Array<'countries'>},patch:Record<string,unknown>={ok:true,propertyId:value.propertyId,operatingDate:value.operatingDate,operatingDateConfirmed:value.operatingDateConfirmed,calendarDate:value.calendarDate,asOf:value.asOf,key:'countries',section:value.countries};
+  if(fault==='wrong-date')patch.operatingDate='2026-11-10';if(fault==='wrong-calendar')patch.calendarDate='2026-11-10';if(fault==='wrong-read')patch.asOf='2026-11-09T18:00:01Z';if(fault==='unknown-key')patch.key='context';if(fault==='missing-section')delete patch.section;
+  const rows=[...(fault==='before-core'?[]:[{type:'sections',value:first}]),{type:'sections',value:patch},...(fault==='duplicate'?[{type:'sections',value:patch}]:[]),{type:'complete',value}];
+  await expect(readOperationalOverview(stream(rows),()=>{})).rejects.toThrow('section');
+ });
  it('broadcasts coalesced progress, keeps a remaining reader alive and cancels the last obsolete reader',async()=>{
   clearClientSecurity();establishClientSecurity({id:'isolated-reader',role:'Owner'},null);const a=new AbortController(),b=new AbortController(),seenA:unknown[]=[],seenB:unknown[]=[];let emit!:(value:number)=>void,upstream!:AbortSignal,starts=0;
   const loader=(signal:AbortSignal,publish:(value:number)=>void)=>{starts++;upstream=signal;emit=publish;return new Promise<number>((_resolve,reject)=>signal.addEventListener('abort',()=>reject(new Error('upstream cancelled')),{once:true}))};

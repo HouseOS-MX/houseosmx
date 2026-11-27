@@ -49,6 +49,7 @@ import {assessBirthdaySource} from '@/domain/birthday-source';
 import {canonicalBirthdayProjection} from './overview-retained-guests';
 import {coverageSchedule} from '@/domain/house-coverage';
 import {measureActionPhase} from './action-timing';
+import type {OperationalOverviewSection} from '@/lib/overview-operational-response';
 
 const section=<T>(allowed:boolean,data:T|null,asOf:string|null,source:string,current=true):StaffSection<T>=>({state:!allowed?'RESTRICTED':data===null?'UNAVAILABLE':current?'CURRENT':'LAST_CONFIRMED',asOf:allowed?asOf:null,source,data:allowed?data:null});
 const settled=async<T>(load:()=>Promise<T>):Promise<T|null>=>{try{return await load()}catch{return null}};
@@ -85,7 +86,7 @@ function initialOverviewSections(input:{houseDocument:Awaited<ReturnType<typeof 
 /** Allowlist over existing canonical operational sources. No raw shared state,
  * guest rows, management Signal records or financial sources leave here.
  * PMS uses its normal governed refresh; no forced sync or parallel poller. */
-export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,options:{surface?:'house'|'staff';conditionOnly?:boolean;canonicalToday?:CanonicalResult<CloudbedsTodaySnapshot>|null;onCore?:(value:StaffOverview)=>Promise<void>;externalExperience?:boolean;externalCategoryOccupancy?:boolean}={}):Promise<StaffOverview>{
+export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,options:{surface?:'house'|'staff';conditionOnly?:boolean;canonicalToday?:CanonicalResult<CloudbedsTodaySnapshot>|null;onCore?:(value:StaffOverview)=>Promise<void>;onSection?:(value:OperationalOverviewSection)=>Promise<void>;externalExperience?:boolean;externalCategoryOccupancy?:boolean}={}):Promise<StaffOverview>{
  const granted=staffOverviewAccess(profile,options.surface??'staff'),access=options.conditionOnly?{...granted,picture:false,experience:false,countries:false,birthdays:false,map:false,programming:false,schedule:false}:granted,houseAccess=options.surface==='house'&&hasPropertyAccess(profile,STAFF_OVERVIEW_PROPERTY)&&hasPermission(profile,'HOUSE_OVERVIEW_VIEW');if(!(options.surface==='house'?houseAccess:access.page))throw Error('Overview access required.');
  const houseSurface=options.surface==='house';
  const asOf=new Date().toISOString(),birthdayDate=birthdayCalendarDate(asOf),birthdayTomorrow=new Date(Date.parse(birthdayDate+'T12:00:00Z')+86400000).toISOString().slice(0,10);
@@ -131,6 +132,22 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const [houseDocument,retained]=await measureActionPhase('overview_initial_join',()=>Promise.all([houseRead,retainedRead]));
  const house=houseDocument?.state as Partial<RuntimeState>|undefined;
  const operatingDate=house?.operatingDate&&currentDate(house.operatingDate)?house.operatingDate:mexicoOperatingDate(),operatingDateConfirmed=Boolean(house?.operatingDate&&currentDate(house.operatingDate));
+ const sectionTarget={ok:true as const,propertyId:STAFF_OVERVIEW_PROPERTY,operatingDate,operatingDateConfirmed,calendarDate:birthdayDate,asOf};
+ let sectionError:unknown;
+ const sectionWrites:Promise<void>[]=[];
+ const publishSection=(value:OperationalOverviewSection)=>{
+  if(options.onSection)sectionWrites.push(Promise.resolve().then(()=>options.onSection!(value)).catch(error=>{sectionError=error}));
+ };
+ // Countries depend only on the already-started saved aggregate and exact PMS
+ // membership. Compute once, independently of reputation/DOB/other supporting reads.
+ const countriesRead=canonicalRead.then(canonical=>{
+  const guestToday=retained?.data.property?.id===STAFF_OVERVIEW_PROPERTY&&retained.data.date===birthdayDate&&retained.sync.ageMs<=15*60_000?retained.data:null;
+  const geography=canonical?.get('guest-nationalities-current-v6') as CanonicalResult<Nationalities>|undefined;
+  let countries=null;
+  if(access.countries&&guestToday&&geography?.data.date===birthdayDate&&geography.data.guestCountriesRepresented){try{const population=dobPopulationFromToday(guestToday),membership=JSON.parse(geography.data.currentMembershipKey||'null');if(!population?.authoritative||membership?.[0]!==birthdayDate||JSON.stringify(membership?.[1])!==JSON.stringify(population.stays.map(stay=>[stay.reservationID,stay.guestCount]).sort()))throw Error('Current country membership is not established');const v=reconcileGuestCountriesRepresented(geography.data.guestCountriesRepresented,population.expectedGuests);if(v.totalGuests!==geography.data.guestCountriesRepresented.totalGuests||v.unknownGuests!==geography.data.guestCountriesRepresented.unknownGuests)throw Error('Current country population differs');countries={countries:v.countries.map(c=>({code:c.code,name:c.name,count:c.count})),representedGuests:v.representedGuests,totalGuests:v.totalGuests,uniqueCountries:v.uniqueCountries,unknownGuests:v.unknownGuests}}catch{/* Incoherent population stays unavailable. */}}
+  return {...section(access.countries,countries,geography?.sync.syncedAt||null,'Canonical represented-country aggregates',Boolean(geography&&geography.sync.freshness==='LIVE'&&geography.sync.ageMs>=0&&geography.sync.ageMs<=120_000)),date:geography?.data.date};
+ });
+ const countryProgress=countriesRead.then(value=>{if(access.countries)publishSection({...sectionTarget,key:'countries',section:value})}).catch(error=>{sectionError=error});
  const previousDate=new Date(Date.parse(operatingDate+'T12:00:00Z')-86400000).toISOString().slice(0,10);
  const pms=retained?.data.property?.id===STAFF_OVERVIEW_PROPERTY&&retained.data.date===operatingDate&&Array.isArray(retained.data.housekeeping)?retained:null;
  // Keep the canonical PMS 30s cache boundary and its existing stale-if-error policy.
@@ -167,6 +184,8 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const requirements=population?.current.filter(r=>['CLOUDBEDS','HOUSEKEEPING','MAINTENANCE','EVENT','GUEST'].includes(r.source))??null;
  const summary=requirements?summarizeOverviewRequirements(requirements.map(r=>{const escalation=evaluateRequirementEscalation(r);return {priority:r.priority,status:r.status,policySource:r.policy.source,escalated:escalation.level!=='NONE',overdue:(escalation.overdueMinutes??0)>0,creationIncomplete:Boolean(r.policy.creationIssue),deadlineIncomplete:Boolean(r.policy.deadlineIssue)}})):null;
  if(summary&&!population?.sourceEstablished)summary.population='INCOMPLETE';
+ const prioritiesSection=section(access.priorities,summary,asOf,'Current nonfinancial Requirement population');
+ if(access.priorities)publishSection({...sectionTarget,key:'priorities',section:prioritiesSection});
  // A stale, unlinked or physically invalid verification must never become green READY.
  const trustedWork={...work};for(const item of queue?.turnover||[]){const state=effectiveCloudbedsWorkState(item,work[item.id]||{status:'OPEN',evidence:[]},Boolean(item.roomID&&blocked.has(item.roomID)));
   const linked=linkedRequirements?.find(r=>r.propertyId===STAFF_OVERVIEW_PROPERTY&&r.source==='CLOUDBEDS'&&r.sourceRef===cloudbedsRequirementSourceRef(item));
@@ -186,12 +205,10 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
  const measurement=measureHouseControl(controls),failed=measurement.checks.filter(c=>c.level==='FAILED').length,watch=measurement.checks.filter(c=>c.level==='WATCH').length;
  const overall=summary?{...deriveOverviewHouseCondition({requirements:summary,controls:{failed,watch},requiredSources:[availablePms?availabilityCurrent?'CURRENT':'LAST_CONFIRMED':'UNAVAILABLE',queue&&workDocument?'CURRENT':'UNAVAILABLE']}),controls,tone:failed?'CRITICAL' as const:watch?'WATCH' as const:'CLEAR' as const,signalCount:activeExceptions.length+maintenance.length+preflight.filter(s=>s!=='READY').length+atRiskTurnovers+inspectionDue}:null;
  const {programming,coverage}=planning;
- const [canonical,staffOccupancy,yesterday,reputation,signalsModel,dob,staffSignals]=await measureActionPhase('overview_supporting_join',()=>Promise.all([canonicalRead,occupancyRead,previousRead,reputationRead,signalsRead,dobRead,staffSignalsRead]));
+ const [canonical,staffOccupancy,yesterday,reputation,signalsModel,dob,staffSignals,countriesSection]=await measureActionPhase('overview_supporting_join',()=>Promise.all([canonicalRead,occupancyRead,previousRead,reputationRead,signalsRead,dobRead,staffSignalsRead,countriesRead]));
+ await countryProgress;await Promise.all(sectionWrites);if(sectionError)throw sectionError;
  await measureActionPhase('overview_core_join',()=>coreReads);if(coreError)throw coreError;
  const guestToday=retained?.data.property?.id===STAFF_OVERVIEW_PROPERTY&&retained.data.date===birthdayDate&&retained.sync.ageMs<=15*60_000?retained.data:null;
- const geography=canonical?.get('guest-nationalities-current-v6') as CanonicalResult<Nationalities>|undefined;
- let countries=null;
- if(access.countries&&guestToday&&geography?.data.date===birthdayDate&&geography.data.guestCountriesRepresented){try{const population=dobPopulationFromToday(guestToday),membership=JSON.parse(geography.data.currentMembershipKey||'null');if(!population?.authoritative||membership?.[0]!==birthdayDate||JSON.stringify(membership?.[1])!==JSON.stringify(population.stays.map(stay=>[stay.reservationID,stay.guestCount]).sort()))throw Error('Current country membership is not established');const v=reconcileGuestCountriesRepresented(geography.data.guestCountriesRepresented,population.expectedGuests);if(v.totalGuests!==geography.data.guestCountriesRepresented.totalGuests||v.unknownGuests!==geography.data.guestCountriesRepresented.unknownGuests)throw Error('Current country population differs');countries={countries:v.countries.map(c=>({code:c.code,name:c.name,count:c.count})),representedGuests:v.representedGuests,totalGuests:v.totalGuests,uniqueCountries:v.uniqueCountries,unknownGuests:v.unknownGuests}}catch{/* Incoherent population stays unavailable. */}}
  const guestSignals=options.surface==='house'?(signalsModel?.propertyId===STAFF_OVERVIEW_PROPERTY?projectGuestSignals(signalsModel,false):null):staffSignals;
  if(guestSignals&&options.surface==='house'){const safe=(s:{title:string;severity:string;status:string})=>({title:s.title==='Management review required'?'Management review required':'Guest experience signal',severity:s.severity,status:s.status});guestSignals.strongest=guestSignals.strongest?safe(guestSignals.strongest):null;guestSignals.items=guestSignals.items?.map(safe);}
  const guestExperience=access.experience&&(reputation||guestSignals)?{reputation:reputation?{hostelworld:reputation.latest?{rating:reputation.latest.rating,scale:reputation.latest.scale,reviewCount:reputation.latest.reviewCount,asOf:reputation.latest.observedDate,sourceStatus:reputation.freshness}:null,reviewCountChange:compareReviewCounts(reputation.latest,reputation.previous)}:null,signals:guestSignals}:null;
@@ -237,7 +254,7 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
   programming:section(access.programming,programming,toolsDocument?.updatedAt||null,'Published House Calendar + recorded readiness'),
   tomorrow:section(access.programming,tools?{date:new Date(Date.parse(operatingDate+'T12:00:00Z')+86400000).toISOString().slice(0,10),birthdayDate:birthdayTomorrow,birthdayNames:access.birthdays&&birthdayConfirmed?birthdayRows?.filter(g=>g.birthdayInDays===1).map(g=>g.guestName):undefined,items:(tools.calendarEvents||[]).filter(e=>e.status==='PUBLISHED'&&!e.briefArchive&&!e.recurrenceArchived&&['ACTIVITY','EVENT'].includes(e.type)&&e.date===new Date(Date.parse(operatingDate+'T12:00:00Z')+86400000).toISOString().slice(0,10)).sort((a,b)=>a.start.localeCompare(b.start)).map(e=>({id:e.id,type:e.type as 'ACTIVITY'|'EVENT',title:e.title,start:e.start,end:e.end,location:e.location,owner:e.owner,readiness:house?.eventPreflight?.[e.id]||'UNKNOWN'})),birthdays:birthdayConfirmed?contextData.birthdaysTomorrow??null:null,lastConfirmedBirthdays:contextData.birthdayLastConfirmed?.tomorrow??null,birthdayEvidence}:null,toolsDocument?.updatedAt||null,'Published House Calendar + confirmed aggregate birthday evidence'),
   coverage:{...section(access.schedule,coverage,toolsDocument?.updatedAt||null,'Published canonical Schedule'),date:birthdayDate},
-  countries:{...section(access.countries,countries,geography?.sync.syncedAt||null,'Canonical represented-country aggregates',Boolean(geography&&geography.sync.freshness==='LIVE'&&geography.sync.ageMs>=0&&geography.sync.ageMs<=120_000)),date:geography?.data.date},
+  countries:countriesSection,
   map:{...section(access.map,roomMap,mapPms?.sync.syncedAt??null,`Cloudbeds physical truth${mapPms?` · PMS date ${mapPms.data.date}`:''} · House work date ${operatingDate}${today&&queue?'':' · dated readiness unavailable'}`,availabilityCurrent),date:mapPms?.data.date,state:!access.map?'RESTRICTED':!mapPms?'UNAVAILABLE':availabilityCurrent?'CURRENT':'LAST_CONFIRMED'},
   rooftop:section(access.map,tools&&house?overviewRooftopMap({maintenanceTickets:tools.maintenanceTickets||[]},{eventPreflight:house.eventPreflight||{}}).map(r=>({id:r.id,name:r.name,status:r.status,note:r.note==='No live area state'?'No live area state':'Recorded operational area state'})):null,toolsDocument?.updatedAt||null,'House OS area readiness'),
   turnoverProgress:{...section(access.turnover,queue&&linkedRequirements?{date:operatingDate,stats:turnoverProgressStats(queue,trustedWork,blocked),invalidatedVerified:queue.turnover.filter(i=>work[i.id]?.status==='VERIFIED'&&trustedWork[i.id]?.status!=='VERIFIED').length}:null,sourceTime,'Canonical governed turnover progress',sourceCurrent),state:!access.turnover?'RESTRICTED':!queue||!linkedRequirements?'UNAVAILABLE':queue.turnoverGovernance?.issues.length?'INCOMPLETE':sourceCurrent?'CURRENT':'LAST_CONFIRMED'},
@@ -245,6 +262,6 @@ export async function loadStaffOverview(profile:AccessProfile,user:StoredUser,op
   today:section(access.picture,today?picture(today,sourceCurrent):null,sourceTime,'Canonical Cloudbeds PMS',sourceCurrent),
   yesterday:section(access.picture,yesterday?.data.today?.property.id===STAFF_OVERVIEW_PROPERTY&&yesterday.data.today.date===previousDate?picture(yesterday.data.today,false,'YESTERDAY'):null,yesterday?.data.today?.asOf||null,'Retained Daily Brief source snapshot · not a full-day total',false),
   experience:section(access.experience,guestExperience,asOf,'Canonical reputation + redacted Guest Signals'),
-  priorities:section(access.priorities,summary,asOf,'Current nonfinancial Requirement population'),
+  priorities:prioritiesSection,
  };
 }

@@ -17,8 +17,17 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm test
+      - name: Run tests and collect modeled workloads
+        run: |
+          results="$(mktemp "$RUNNER_TEMP/houseos-workloads.XXXXXX")"
+          echo "HOUSEOS_PERF_RESULTS=$results" >> "$GITHUB_ENV"
+          HOUSEOS_PERF_RESULTS="$results" npm test
+      - name: Summarize modeled workload evidence
+        if: ${{ always() }}
+        run: node scripts/summarize-performance-workloads.mjs "$HOUSEOS_PERF_RESULTS"
       - run: npm run build
+      - name: Check initial JavaScript on everyday screens
+        run: node scripts/check-route-bundles.mjs
       - name: Install Playwright test runner
         run: npm install --no-save --package-lock=false @playwright/test@1.55.0
       - name: Install Chromium

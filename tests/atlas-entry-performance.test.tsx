@@ -1,0 +1,34 @@
+import React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {build} from 'esbuild';
+import {resolve,relative} from 'node:path';
+import {gzipSync} from 'node:zlib';
+const fixture=vi.hoisted(()=>({path:'/tools/schedule',enabled:true,denied:false,conversationFails:false,sendFails:false,calls:[] as Array<{url:string;method:string;body:any}>}));
+vi.mock('next/navigation',()=>({usePathname:()=>fixture.path}));
+import {AtlasPanel} from '@/components/AtlasPanel';
+let view:ReactTestRenderer|undefined;
+const launch=()=>view!.root.findByProps({'aria-label':'Open private Atlas'});
+const text=()=>JSON.stringify(view!.toJSON());
+beforeEach(()=>{fixture.path='/tools/schedule';fixture.enabled=true;fixture.denied=false;fixture.conversationFails=false;fixture.sendFails=false;fixture.calls=[];vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{const call={url,method:init?.method??'GET',body:init?.body?JSON.parse(String(init.body)):null};fixture.calls.push(call);if(url==='/api/atlas/status')return new Response(JSON.stringify({ok:!fixture.denied,enabled:fixture.enabled,providerConfigured:true,user:{displayName:'Synthetic Owner',role:'Owner'}}),{status:fixture.denied?403:200});if(call.method==='POST')return new Response(JSON.stringify(fixture.sendFails?{ok:false,error:'Synthetic send unavailable'}:{ok:true,threadId:'synthetic-thread',message:{id:'synthetic-answer',role:'assistant',content:'Synthetic read-only answer',createdAt:'2026-11-27T12:00:00Z'}}),{status:fixture.sendFails?503:200});return new Response(JSON.stringify(fixture.conversationFails?{ok:false,error:'Synthetic conversation unavailable'}:{ok:true,providerConfigured:true,threads:[]}),{status:fixture.conversationFails?503:200})}));});
+afterEach(async()=>{if(view)await act(async()=>view!.unmount());view=undefined;vi.unstubAllGlobals()});
+async function mount(){await act(async()=>{view=create(<AtlasPanel/>)});}
+async function open(){await act(async()=>{launch().props.onClick()});await act(async()=>{await import('@/components/AtlasConversation')});}
+it.each(['denied','disabled'] as const)('keeps the existing %s status boundary and never reads conversation data',async(mode)=>{fixture.denied=mode==='denied';fixture.enabled=mode!=='disabled';await mount();expect(view!.toJSON()).toBeNull();expect(fixture.calls).toEqual([{url:'/api/atlas/status',method:'GET',body:null}])});
+it('keeps the authorized launcher eager and fetches conversation only after a deliberate open',async()=>{await mount();expect(launch()).toBeDefined();expect(fixture.calls.map(c=>c.url)).toEqual(['/api/atlas/status']);await open();expect(text()).toContain('Ask the house.');expect(fixture.calls.map(c=>c.url)).toEqual(['/api/atlas/status','/api/atlas']);expect(fixture.calls.every(c=>c.method==='GET')).toBe(true)});
+it('retains the original unsent draft across close, reopen and a normal route change',async()=>{await mount();await open();await act(async()=>view!.root.findByType('textarea').props.onChange({target:{value:'Synthetic unsaved draft'}}));await act(async()=>launch().props.onClick());expect(view!.root.findAllByType('textarea')).toHaveLength(0);fixture.path='/tools/events';await act(async()=>view!.update(<AtlasPanel/>));await open();expect(view!.root.findByType('textarea').props.value).toBe('Synthetic unsaved draft');expect(fixture.calls.filter(c=>c.url==='/api/atlas/status')).toHaveLength(1);expect(fixture.calls.filter(c=>c.url==='/api/atlas')).toHaveLength(2);expect(fixture.calls.every(c=>c.method==='GET')).toBe(true)});
+it('retains a failed conversation read as unavailable and retries only on another deliberate open',async()=>{fixture.conversationFails=true;await mount();await open();expect(text()).toContain('Synthetic conversation unavailable');expect(fixture.calls.filter(c=>c.url==='/api/atlas')).toHaveLength(1);await act(async()=>launch().props.onClick());fixture.conversationFails=false;await open();expect(text()).not.toContain('Synthetic conversation unavailable');expect(fixture.calls.filter(c=>c.url==='/api/atlas')).toHaveLength(2)});
+it('sends exactly the existing intended message and current route context, and restores a failed draft',async()=>{fixture.path='/operations/rooms/synthetic-room';fixture.sendFails=true;await mount();await open();await act(async()=>view!.root.findByType('textarea').props.onChange({target:{value:'Synthetic deliberate question'}}));await act(async()=>view!.root.findByProps({className:'atlas-compose'}).props.onSubmit({preventDefault(){}}));expect(view!.root.findByType('textarea').props.value).toBe('Synthetic deliberate question');const writes=fixture.calls.filter(c=>c.method==='POST');expect(writes).toHaveLength(1);expect(writes[0].body).toEqual({message:'Synthetic deliberate question',context:{pathname:fixture.path,pageTitle:'House OS',selectedEntityType:'ROOM',selectedEntityId:'synthetic-room'}});expect(text()).toContain('Synthetic send unavailable')});
+it('keeps the actual conversation leaf out of initial JS without deferring normal providers or pages',async()=>{
+ const result=await build({entryPoints:['src/app/layout.tsx','src/components/AtlasPanel.tsx'].map(file=>resolve(file)),bundle:true,splitting:true,format:'esm',platform:'browser',outdir:resolve('.isolated-atlas-budget'),write:false,metafile:true,minify:true,logLevel:'silent',alias:{'@':resolve('src')},external:['react','react-dom','react-dom/client','next/*'],loader:{'.css':'empty'}});
+ const outputs=result.metafile!.outputs;
+ const staticGraph=(entry:string)=>{const found=new Set<string>();const walk=(name:string)=>{if(found.has(name))return;found.add(name);for(const edge of outputs[name]?.imports??[])if(!edge.external&&edge.kind!=='dynamic-import')walk(edge.path)};walk(entry);return found};
+ const root=Object.entries(outputs).find(([,value])=>value.entryPoint?.endsWith('app/layout.tsx'))![0];
+ const rootInputs=[...staticGraph(root)].flatMap(name=>Object.keys(outputs[name]?.inputs??{}));
+ expect(rootInputs.some(name=>name.endsWith('/HouseRuntime.tsx'))).toBe(true);expect(rootInputs.some(name=>name.endsWith('/ToolsRuntime.tsx'))).toBe(true);expect(rootInputs.some(name=>name.endsWith('/AtlasConversation.tsx'))).toBe(false);
+ const entry=Object.entries(outputs).find(([,value])=>value.entryPoint?.endsWith('/AtlasPanel.tsx'))![0],initial=staticGraph(entry);
+ const bytes=(files:Set<string>)=>result.outputFiles!.filter(file=>files.has(relative(resolve('.'),file.path).replaceAll('\\','/'))).reduce((n,file)=>n+gzipSync(file.contents).length,0);
+ expect(bytes(initial)).toBeLessThanOrEqual(1500);
+ const leaf=Object.entries(outputs).find(([,value])=>Object.keys(value.inputs).some(name=>name.endsWith('/AtlasConversation.tsx')))![0];
+ const accidentalEager=new Set([...initial,...staticGraph(leaf)]);expect(bytes(accidentalEager)).toBeGreaterThan(1500);
+});
