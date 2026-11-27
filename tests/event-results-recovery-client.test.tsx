@@ -63,9 +63,14 @@ it('keeps newer typing when an earlier debrief-only receipt arrives and clears o
  expect(canonical.debrief!.worked).toBe('Synthetic submitted learning');expect(field('What worked?').props.value).toBe('Synthetic newer unsaved learning');expect(field('Average attendance value').props.value).toBe(24);expect(cache.size).toBe(1);expect(text()).toContain('Newer edits remain unsaved');
 });
 it('does not claim section success when a durable receipt cannot be confirmed by canonical readback',async()=>{
+ const digest=crypto.subtle.digest.bind(crypto.subtle);let releaseHash!:()=>void;const heldHash=new Promise<void>(resolve=>{releaseHash=resolve});const hash=vi.spyOn(crypto.subtle,'digest').mockImplementationOnce(async(...args)=>{await heldHash;return digest(...args)});
+ try{
  await mount();await edit('What worked?','Synthetic retained until confirmed');let accepted=false;
  fetcher.mockImplementation(async(_url:string,init?:RequestInit)=>{if(init?.method){accepted=true;canonical={...canonical,debrief:JSON.parse(init.body as string).debrief};return Response.json({ok:true,revision:3,plan:canonical})}return accepted?Response.json({ok:false,error:'Synthetic unavailable readback'},{status:503}):Response.json(payload())});
- await act(async()=>button('Save debrief only').props.onClick());expect(text()).toContain('Save accepted, but persistence confirmation is incomplete.');expect(text()).not.toContain('Debrief saved.');expect(field('What worked?').props.value).toBe('Synthetic retained until confirmed');expect(cache.size).toBe(2);expect([...cache.keys()].filter(key=>key.includes(':pending:v1:'))).toHaveLength(1);
+ await act(async()=>button('Save debrief only').props.onClick());expect(text()).toContain('Saving…');expect(text()).not.toContain('Debrief saved.');expect(requestBodies()).toHaveLength(0);
+ releaseHash();await vi.waitFor(async()=>{await act(async()=>{});expect(text()).toContain('Save accepted, but persistence confirmation is incomplete.');});
+ expect(text()).not.toContain('Debrief saved.');expect(field('What worked?').props.value).toBe('Synthetic retained until confirmed');expect(cache.size).toBe(2);expect([...cache.keys()].filter(key=>key.includes(':pending:v1:'))).toHaveLength(1);expect(requestBodies()).toHaveLength(1);expect(text()).not.toContain('Saving…');
+ }finally{await act(async()=>releaseHash());hash.mockRestore();}
 });
 it.each([400,401,403,409,503,'network'] as const)('preserves sections and distinguishes rejection from uncertainty for %s',async status=>{
  await mount();await edit('What worked?','Synthetic do not lose');fetcher.mockImplementationOnce(async()=>{if(status==='network')throw Error('Synthetic network loss');return Response.json({ok:false,error:'Synthetic failure '+status},{status})});
