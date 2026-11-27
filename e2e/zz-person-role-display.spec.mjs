@@ -11,7 +11,7 @@ test('access role, work function and staff type remain independent through save,
  await expect.poll(async()=>Boolean((await read()).state)).toBe(true);
  const created=await page.request.post('/api/people',{data:{action:'CREATE',person:{name:'E2E role separation',primaryFunction:'Front Desk',functions:['Front Desk'],active:true,capabilities:[]}}});
  expect(created.ok(),await created.text()).toBe(true);const person=(await created.json()).person;
- const account=await page.request.post('/api/auth/users',{data:{displayName:person.name,userCode:person.userCode,pin:'7755',role:'Front Desk Lead',permissions:['MAINTENANCE_ASSIGN','MAINTENANCE_VIEW','TOOLS_SCHEDULE','HOUSE_OVERVIEW_VIEW'],properties:['8335835769864192']}});
+ const account=await page.request.post('/api/auth/users',{data:{personId:person.id,displayName:person.name,userCode:person.userCode,pin:'7755',role:'Front Desk Lead',permissions:['MAINTENANCE_ASSIGN','MAINTENANCE_VIEW','TOOLS_SCHEDULE','HOUSE_OVERVIEW_VIEW'],properties:['8335835769864192']}});
  expect(account.ok(),await account.text()).toBe(true);const user=(await account.json()).user;
  const bound=await page.request.post('/api/people',{data:{userId:user.id,personId:person.id}});expect(bound.ok(),await bound.text()).toBe(true);
  await page.reload();
@@ -27,7 +27,7 @@ test('access role, work function and staff type remain independent through save,
  await card.locator(':scope > summary').click();await card.getByRole('combobox',{name:'Staff type',exact:true}).selectOption('STAFF');
  let writes=0;await page.route('**/api/shared/tools',async route=>{if(route.request().method()==='PUT'){writes++;return route.fulfill({status:503,json:{error:'Synthetic save unavailable'}})}return route.continue()});
  await card.getByRole('button',{name:'Save profile',exact:true}).click();
- await expect(page.getByText('PEOPLE: Synthetic save unavailable',{exact:true}).first()).toBeVisible();expect(writes).toBe(1);
+ await expect(page.getByText('PEOPLE:',{exact:true}).locator('..')).toContainText('Tools save is unconfirmed. Refresh saved shared state before retrying.');expect(writes).toBe(1);
  expect((await read()).state.people.find(p=>p.id===person.id).staffType).toBe('VOLUNTEER');
  await page.unroute('**/api/shared/tools');await page.reload();await expect(card.locator(':scope > summary')).toContainText('Volunteer');expect(writes).toBe(1);
  const current=await read(),ticketId='MT-E2E-ROLE-DISPLAY';
@@ -35,7 +35,7 @@ test('access role, work function and staff type remain independent through save,
  await page.goto('/tools/maintenance');await page.locator('.maintenance-row').filter({hasText:ticketId}).getByRole('button',{name:'→ DIAGNOSING'}).click();await expect.poll(async()=>(await read()).state.maintenanceTickets.find(t=>t.id===ticketId).status).toBe('DIAGNOSING');
  const second=await browser.newContext();const manager=await second.newPage();
  try{
-  const signed=await manager.request.post('/api/auth/login',{data:{userCode:person.userCode,pin:'7755'}});expect(signed.ok()).toBe(true);
+  const signed=await manager.request.post('/api/auth/login',{data:{userCode:user.userCode,pin:'7755'}});expect(signed.ok()).toBe(true);
   await second.addCookies([{name:'houseos_session',value:cookie(signed),url:'http://127.0.0.1:3000',httpOnly:true,sameSite:'Lax'}]);
   const visible=await manager.request.get('/api/people/role-labels');expect(visible.ok()).toBe(true);expect((await visible.json()).roles.find(p=>p.personId===person.id).role).toBe('Front Desk Lead');
   await manager.goto('/tools/maintenance');const row=manager.locator('.maintenance-row').filter({hasText:ticketId});

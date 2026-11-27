@@ -1,7 +1,7 @@
 import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {afterAll,beforeAll,beforeEach,expect,it,vi} from 'vitest';
+import {afterAll,afterEach,beforeAll,beforeEach,expect,it,vi} from 'vitest';
 import fixture from './fixtures/s1-schedule.sanitized.json';
 import type {ToolsState} from '@/domain/tools';
 import type {StoredUser} from '@/server/house-store';
@@ -46,6 +46,12 @@ beforeAll(async()=>{
  expect(seed('tools',initial,0,'Synthetic fixture').ok).toBe(true);
  await setUserAccessAssignment(editor.id,{permissions:'ALL',properties:[property]},'Synthetic fixture');await setUserAccessAssignment(second.id,{permissions:[...scopedPermissions],properties:[property]},'Synthetic fixture');await setUserAccessAssignment(viewer.id,{permissions:['SCHEDULE_PROPERTY_VIEW'],properties:[property]},'Synthetic fixture');
 });
+// Oct 19 is the current fixture week and Oct 26 is the editable future week.
+beforeEach(()=>{
+ vi.useFakeTimers({toFake:['Date']});
+ vi.setSystemTime(new Date('2026-10-19T18:00:00Z'));
+});
+afterEach(()=>{vi.useRealTimers();});
 beforeEach(async()=>{const d=await read();seed('tools',initial,d.revision,'Synthetic fixture');session.interleave=null;await setUserAccessAssignment(editor.id,{permissions:'ALL',properties:[property]},'Synthetic fixture');await signIn(editor)});
 it('C-SUP-02A creates scheduling-only Front Desk people and persists assignments for both managers',async()=>{
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-21T18:00:00Z'));

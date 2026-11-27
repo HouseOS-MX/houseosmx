@@ -54,7 +54,7 @@ test('Event Command projects one canonical Day Sheet and preserves role authorit
   expect((await row.boundingBox()).width).toBeLessThanOrEqual(width);
  }
  await page.setViewportSize({width:1440,height:900});
- let writeCount=0;page.on('request',request=>{if(request.method()==='PUT'&&request.url().includes('/api/shared/tools'))writeCount++});
+ let writeCount=0;page.on('request',request=>{if(request.method()==='PATCH'&&request.url().includes('/api/events/'))writeCount++});
  await sheet.getByLabel(/Update status for Run guest welcome/).selectOption('DONE');
  await sheet.getByLabel(/Operational observation for Run guest welcome/).fill('Welcome completed at the live checkpoint.');
  await sheet.getByRole('article',{name:/^Day Sheet action Run guest welcome/}).getByRole('button',{name:'Save action update'}).click();

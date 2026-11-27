@@ -1,4 +1,5 @@
 "use client";
+import {pollVisibleJson} from "@/lib/poll-visible-source";
 
 import {useEffect,useMemo,useState} from "react";
 import Link from "next/link";
@@ -55,7 +56,7 @@ export default function InventoryPage(){
   return{...snapshot,items,summary:{...snapshot.summary,minConfigured:configured,idealConfigured:configured}};
  },[snapshot,standard.state.published]);
  const [filter,setFilter]=useState<Filter>("ALL"),[search,setSearch]=useState(""),[category,setCategory]=useState("ALL");
- useEffect(()=>{let active=true;const load=()=>fetch("/api/integrations/parrot/inventory",{cache:"no-store"}).then(async response=>{const payload=await response.json();if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||"Parrot inventory unavailable.");if(active){setData(payload as InventorySnapshot);setError("")}}).catch(e=>{if(active)setError(e instanceof Error?e.message:"Parrot inventory unavailable.")});load();const timer=window.setInterval(load,60_000);return()=>{active=false;window.clearInterval(timer)}},[]);
+ useEffect(()=>pollVisibleJson<InventorySnapshot>("/api/integrations/parrot/inventory",60_000,"Parrot inventory unavailable.",setData,setError),[]);
  const categories=useMemo(()=>[...new Set((data?.items??[]).map(item=>item.category).filter((value):value is string=>Boolean(value)))].sort(),[data]);
  const visible=useMemo(()=>{const q=search.trim().toLowerCase();return(data?.items??[]).filter(item=>{
    if(category!=="ALL"&&item.category!==category)return false;

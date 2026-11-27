@@ -35,3 +35,23 @@ it('reopens the same incoming item with original clocks and accepts only through
 it('never confirms or automatically repeats an ambiguous acceptance',async()=>{const fetch=vi.fn(async(_url:string,init?:RequestInit)=>{if(init?.method==='PATCH')throw Error('lost response');return Response.json(response());});vi.stubGlobal('fetch',fetch);await mount(<PersonalHandover/>);await act(async()=>renderer!.root.findAllByType('button').find(b=>b.props.children==='Accept ownership')!.props.onClick());expect(text()).toContain('could not be confirmed');expect(text()).not.toContain('Ownership accepted.');await act(async()=>{await vi.advanceTimersByTimeAsync(60_000);});expect(fetch.mock.calls.filter(([,init])=>init?.method==='PATCH')).toHaveLength(1);});
 it('loads the authorized team context on a direct link, preserves canonical details and a permission-gated back link without writing',async()=>{session.profile!.permissions='ALL';const fetch=vi.fn(async(_url:string,_init?:RequestInit)=>Response.json({ok:true,context:'front-desk',currentPerson:{id:'person-a'},canManage:false,people:[],operatingMode:'LIVE',readiness:'COMPLETE',readinessIssueCount:0,coverage:'Saved current projection only.',rows:[{requirement:{id:'same-id',observation:'Authorized task detail',requiredOutcome:'Original outcome',source:'SYSTEM',ownerFunction:'Front Desk',priority:'HIGH',status:'OPEN',createdAt:'2026-11-24T23:00:00Z',assignedPersonId:'person-a'},canonicalHref:'/operations/requirements/same-id',ownerName:'Current owner',transfer:null,control:null,canAcceptTransfer:false,clocks:{currentDeadline:'2026-11-26T00:00:00Z'}}]}));vi.stubGlobal('fetch',fetch);await mount(<HandoverPage/>);expect(fetch.mock.calls[0][0]).toBe('/api/handover?context=front-desk');expect(text()).toContain('Authorized task detail');expect(renderer!.root.findAllByType('a').map(a=>a.props.href)).toContain('/app');expect(renderer!.root.findAllByType('a').map(a=>a.props.href)).toContain('/operations/requirements/same-id');expect(fetch.mock.calls.every(([,init])=>!init?.method)).toBe(true);});
 it('preserves the original full-queue deep link and rejects a caller-controlled return destination',async()=>{session.profile!.permissions='ALL';window.location.href='https://fixture.test/operations/handover?from=https://untrusted.test';const fetch=vi.fn(async(_url:string,_init?:RequestInit)=>Response.json({ok:true,context:'house',currentPerson:null,canManage:false,people:[],operatingMode:'LIVE',readiness:'INCOMPLETE',readinessIssueCount:0,coverage:'Source coverage remains incomplete.',rows:[]}));vi.stubGlobal('fetch',fetch);await mount(<HandoverPage/>);expect(fetch.mock.calls[0][0]).toBe('/api/handover?context=house');expect(renderer!.root.findAllByType('a').every(a=>!a.props.href.includes('untrusted'))).toBe(true);expect(text()).toContain('Source coverage or policies remain incomplete.');});
+
+it('resumes the authorized Handover read once and cancels it on navigation',async()=>{
+  session.profile!.permissions='ALL';
+  const tab=Object.assign(new EventTarget(),{visibilityState:'hidden'});
+  vi.stubGlobal('document',tab);
+  const pending=deferred();
+  const fetch=vi.fn((_url:string,_options:RequestInit)=>pending.promise);
+  vi.stubGlobal('fetch',fetch);
+  await mount(<HandoverPage/>);
+  await act(async()=>{await vi.advanceTimersByTimeAsync(60_000);});
+  expect(fetch).not.toHaveBeenCalled();
+  tab.visibilityState='visible';
+  tab.dispatchEvent(new Event('visibilitychange'));
+  await act(async()=>{await vi.advanceTimersByTimeAsync(30_000);});
+  expect(fetch).toHaveBeenCalledTimes(1);
+  const signal=fetch.mock.calls[0][1].signal;
+  await act(async()=>renderer!.unmount());renderer=undefined;
+  expect(signal?.aborted).toBe(true);
+  pending.resolve(Response.json({ok:false}));
+});

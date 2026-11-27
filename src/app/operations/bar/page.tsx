@@ -1,4 +1,5 @@
 "use client";
+import {pollVisibleJson} from "@/lib/poll-visible-source";
 
 import {useEffect,useMemo,useState} from "react";
 import {useRouter} from "next/navigation";
@@ -66,40 +67,6 @@ const LIVE_POLL_MS=30_000;
 const WEEK_POLL_MS=5*60_000;
 const INVENTORY_POLL_MS=5*60_000;
 
-function pollVisibleBarSource<T>(
- path:string, intervalMs:number, unavailable:string, onResult:(value:T)=>void,
- onError:(message:string)=>void, onComplete?:()=>void
-){
- let closed=false;
- let pending:AbortController|null=null;
- const load=async()=>{
-  if(closed||pending||(typeof document!=="undefined"&&document.visibilityState==="hidden"))return;
-  const controller=new AbortController();
-  pending=controller;
-  try{
-   const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(60_000)]);
-   const response=await fetch(path,{cache:"no-store",signal});
-   const payload=await response.json();
-   if(!response.ok||payload?.ok!==true)throw new Error(payload?.error||unavailable);
-   if(!closed){onResult(payload as T);onError("");}
-  }catch(error){
-   if(!closed)onError(error instanceof Error?error.message:unavailable);
-  }finally{
-   pending=null;
-   if(!closed)onComplete?.();
-  }
- };
- void load();
- const timer=window.setInterval(load,intervalMs);
- if(typeof document!=="undefined")document.addEventListener("visibilitychange",load);
- return()=>{
-  closed=true;
-  window.clearInterval(timer);
-  if(typeof document!=="undefined")document.removeEventListener("visibilitychange",load);
-  pending?.abort();
- };
-}
-
 export default function BarPage(){
  const router=useRouter();
  const {profile,user,verification}=useAccessSession();
@@ -120,14 +87,14 @@ export default function BarPage(){
  const readiness=entries.length?blockers?"BLOCKED":atRisk?"AT RISK":"READY":NOT_AVAILABLE_YET;
  const quick=(type:string)=>addAudit("BAR",`${type} quick action opened from Bar Dashboard`,"Bar");
 
- useEffect(()=>pollVisibleBarSource<ParrotToday>(
+ useEffect(()=>pollVisibleJson<ParrotToday>(
   "/api/integrations/parrot/today",LIVE_POLL_MS,"Parrot unavailable.",setParrot,setParrotError
  ),[]);
- useEffect(()=>pollVisibleBarSource<ParrotWeek>(
+ useEffect(()=>pollVisibleJson<ParrotWeek>(
   "/api/integrations/parrot/week",WEEK_POLL_MS,"Parrot weekly performance unavailable.",setWeekData,setWeekError,
   ()=>setSummaryRefresh(value=>value+1)
  ),[sourceIdentity]);
- useEffect(()=>pollVisibleBarSource<InventorySnapshot>(
+ useEffect(()=>pollVisibleJson<InventorySnapshot>(
   "/api/integrations/parrot/inventory",INVENTORY_POLL_MS,"Parrot inventory unavailable.",setInventory,setInventoryError
  ),[]);
 

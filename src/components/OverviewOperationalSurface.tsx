@@ -29,6 +29,7 @@ import {staffOverviewAccess,staffContextSourceState,type StaffOverview,type Staf
 import {clientSecurityIdentity} from '@/lib/client-security-context';
 import {useOverviewSource,OVERVIEW_OPERATIONAL_REFRESH_MS} from '@/lib/use-overview-source';
 import {readOperationalOverview,mergeOperationalProgress} from '@/lib/overview-operational-response';
+import {OVERVIEW_DOB_CONFIRMED,confirmedOverviewDob,withConfirmedOverviewDob,type OverviewDobConfirmation} from '@/domain/overview-dob-confirmation';
 import type {OverviewSourceResult} from '@/domain/overview-source-result';
 import styles from '@/app/operations/overview/overview.module.css';
 import layout from './OverviewOperationalSurface.module.css';
@@ -47,7 +48,10 @@ export function useOperationalOverview(surface:'house'|'staff'){
  useEffect(()=>{let timer:ReturnType<typeof setTimeout>;const tick=()=>{clearTimeout(timer);const now=new Date(),date=birthdayCalendarDate(now.toISOString());setCalendarDate(date);timer=setTimeout(tick,Math.max(1,Date.parse(`${date}T00:00:00-06:00`)+86400000-now.getTime()))};tick();window.addEventListener?.('focus',tick);return()=>{clearTimeout(timer);window.removeEventListener?.('focus',tick)}},[]);
  const rawSource=useOverviewSource<StaffOverview>({key:`overview-operational:${surface}:${calendarDate}`,url:`/api/operations/staff-overview${surface==='house'?'?surface=house':''}`,refreshMs:OVERVIEW_OPERATIONAL_REFRESH_MS,enabled:allowed,accessScope:scope,decodeResponse:readOperationalOverview,mergeProgress:mergeOperationalProgress});
  const lifetime=JSON.stringify([scope,surface,calendarDate,allowed]),previous=useRef<{lifetime:string;value:StaffOverview}|null>(null);
- const display=rawSource.value?retainOverviewDisplay(previous.current?.lifetime===lifetime?previous.current.value:null,rawSource.value,calendarDate,Date.now(),rawSource.latestAttempt==='FAILED'):null;
+ const [dobConfirmation,setDobConfirmation]=useState<{lifetime:string;value:OverviewDobConfirmation}|null>(null);
+ useEffect(()=>{if(surface!=='house'||!allowed||!access.birthdays)return;const confirmed=(event:Event)=>{const value=(event as CustomEvent<OverviewDobConfirmation>).detail;if(confirmedOverviewDob(value,scope,calendarDate,Date.now()))setDobConfirmation({lifetime,value});};window.addEventListener(OVERVIEW_DOB_CONFIRMED,confirmed);return()=>window.removeEventListener(OVERVIEW_DOB_CONFIRMED,confirmed);},[surface,allowed,access.birthdays,scope,calendarDate,lifetime]);
+ const latest=dobConfirmation?.lifetime===lifetime?withConfirmedOverviewDob(rawSource.value,dobConfirmation.value,scope,calendarDate,Date.now()):rawSource.value;
+ const display=latest?retainOverviewDisplay(previous.current?.lifetime===lifetime?previous.current.value:null,latest,calendarDate,Date.now(),rawSource.latestAttempt==='FAILED'):null;
  const value=display?currentOverviewGuestFacts(display,calendarDate,Date.now()):display;
  useEffect(()=>{previous.current=allowed&&value?{lifetime,value}:null},[lifetime,value,allowed]);
  const bookedTimes=JSON.stringify(value?.context.data?.bookedBirthdays?.map(g=>g.confirmedAt)??[]);

@@ -24,7 +24,7 @@ export default function MaintenancePage(){
   const self=explicitPersonForAuthUser(state.people,user.id);
   const [intakeBusy,setIntakeBusy]=useState(false),[intakeNotice,setIntakeNotice]=useState(''),[intakeError,setIntakeError]=useState('');
   const [roleLabels,setRoleLabels]=useState<PersonRoleLabel[]>([]);
-  useEffect(()=>{if(!profile||!hasPermission(profile,'USER_VIEW'))return;const abort=new AbortController();void fetch("/api/people/role-labels",{cache:"no-store",signal:abort.signal}).then(async response=>{if(!response.ok)throw new Error("Unavailable");const body=await response.json();if(!body.ok||!Array.isArray(body.roles))throw new Error("Unavailable");setRoleLabels(body.roles);}).catch(()=>{if(!abort.signal.aborted)setRoleLabels([]);});return()=>abort.abort();},[profile]);
+  useEffect(()=>{if(!profile||!hasPermission(profile,'USER_VIEW')&&!hasPermission(profile,'MAINTENANCE_ASSIGN'))return;const abort=new AbortController();void fetch("/api/people/role-labels",{cache:"no-store",signal:abort.signal}).then(async response=>{if(!response.ok)throw new Error("Unavailable");const body=await response.json();if(!body.ok||!Array.isArray(body.roles))throw new Error("Unavailable");setRoleLabels(body.roles);}).catch(()=>{if(!abort.signal.aborted)setRoleLabels([]);});return()=>abort.abort();},[profile]);
   const [evidence,setEvidence]=useState<Record<string,string>>({});
   const [assignments,setAssignments]=useState<Record<string,MaintenanceAssignmentInput>>({});
   const [assignmentErrors,setAssignmentErrors]=useState<Record<string,string>>({});

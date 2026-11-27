@@ -19,7 +19,7 @@ test('provider outage preserves the Event draft, fails closed and separates real
  test.setTimeout(120_000);
  let setup=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Owner',pin:'2468'}});expect([200,409]).toContain(setup.status());
  await page.request.post('/api/auth/logout');
- const db=database(),owner=db.prepare('SELECT id FROM users WHERE user_code=?').get('01'),otherId=randomUUID(),salt=randomBytes(16).toString('hex');
+ const db=database(),owner=db.prepare('SELECT id,active,pin_salt,pin_hash FROM users WHERE user_code=?').get('01'),otherId=randomUUID(),salt=randomBytes(16).toString('hex');
  try{
   db.prepare('DELETE FROM users WHERE user_code=?').run('99');
   db.prepare('INSERT INTO users VALUES(?,?,?,?,?,?,?,?)').run(otherId,'99','B3 E2E Manager','General Manager',salt,scryptSync('4826',salt,32).toString('hex'),1,new Date().toISOString());
@@ -56,5 +56,9 @@ test('provider outage preserves the Event draft, fails closed and separates real
    if(action==='deactivate')db.prepare('UPDATE users SET active=1 WHERE id=?').run(owner.id);
    if(action!=='changed-credentials')await signIn(page);
   }
- }finally{db.close();}
+ }finally{
+  // Fault injection must not leave the next file's real login fixture broken.
+  db.prepare('UPDATE users SET active=?,pin_salt=?,pin_hash=? WHERE id=?').run(owner.active,owner.pin_salt,owner.pin_hash,owner.id);
+  db.close();
+ }
 });

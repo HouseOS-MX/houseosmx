@@ -29,6 +29,14 @@ const writeBody=(scope:string,before:unknown,next:unknown,revision:number)=>scop
 export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:Options<T>):SharedStateResult<T>{
   const legacyStorageKey=storageKey;storageKey=scopedClientCacheKey(storageKey);
   const authority=getClientSecuritySnapshot();
+  // A verification outage invalidates in-flight reads, not the same subject's
+  // retained draft. Revocation, entitlement changes and sign-out change the
+  // immutable scope/reset version and still clear it. Never accept the old read.
+  const readAccessChanged=(error:unknown)=>{
+    const current=getClientSecuritySnapshot();
+    const sameRetainedScope=authority.identity!==null&&current.identity===authority.identity&&current.resetVersion===authority.resetVersion&&(current.phase==='VERIFIED'||current.phase==='PAUSED'&&current.reason==='verification unavailable');
+    return isAuthorizationFailure(error)||error instanceof ClientSecurityChangedError&&!sameRetainedScope||current.phase==='SIGNED_OUT';
+  };
   const [state,setState]=useState<T>(seed);
   const [sync,setSync]=useState<SharedSyncState>({status:"LOADING",revision:0});
   const stateRef=useRef(state);
@@ -70,7 +78,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
       accepted=acceptedState(envelope,accepted);revisionRef.current=envelope.revision;
       next={status:"SYNCED",revision:envelope.revision,updatedBy:envelope.updatedBy||undefined,updatedAt:envelope.updatedAt||undefined,pendingOffline:false,message:outcome+error.message+". Showing saved shared state; "+(scope==='house'&&error.uncertain?'compare before retrying.':'review and try again.')};
     }catch(readError){
-      if(isAuthorizationFailure(readError)||readError instanceof ClientSecurityChangedError){accepted=seed;next={status:'RESTRICTED',revision:0,pendingOffline:false,message:'Access denied. Retained shared data was cleared; the change was not saved.'};}
+      if(readAccessChanged(readError)){accepted=seed;next={status:'RESTRICTED',revision:0,pendingOffline:false,message:'Access denied. Retained shared data was cleared; the change was not saved.'};}
     }
     canonicalRef.current=accepted;stateRef.current=accepted;lastRemoteRef.current=JSON.stringify(prepare(accepted));
     dirtyRef.current=false;setState(accepted);persistLocal(accepted);clearPending();setSync(next);
@@ -115,7 +123,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
         }
       }catch(error){
         if(cancelled)return;
-        if(isAuthorizationFailure(error)||error instanceof ClientSecurityChangedError||getClientSecuritySnapshot().phase==='SIGNED_OUT'){
+        if(readAccessChanged(error)){
           clearPending();try{window.localStorage.removeItem(storageKey)}catch{}
           stateRef.current=seed;canonicalRef.current=seed;lastRemoteRef.current=JSON.stringify(prepare(seed));dirtyRef.current=false;setState(seed);
           setSync({status:'RESTRICTED',revision:0,pendingOffline:false,message:'Access denied. Retained shared data was cleared.'});return;
@@ -135,6 +143,10 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
   },[scope,storageKey]);
 
   const commit=useCallback(async(updater:(current:T)=>T,options:SharedCommitOptions={})=>{
+    // Reverification of this exact subject may advance the read generation.
+    // Capture this deliberate save now; never adopt another identity/reset.
+    const writeAuthority=getClientSecuritySnapshot();
+    if(writeAuthority.identity!==authority.identity||writeAuthority.resetVersion!==authority.resetVersion||writeAuthority.phase==='PAUSED'||writeAuthority.phase==='SIGNED_OUT')throw new ClientSecurityChangedError();
     if(!hydratedRef.current)throw new Error("Shared state is still loading. Try again in a moment.");
     if(committingRef.current)throw new Error("A shared-state update is already saving. Try again in a moment.");
     if(options.recurrence&&dirtyRef.current)throw Error('Another local change is pending. Save or refresh it before changing recurrence.');
@@ -159,7 +171,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
       }
       const saved=await result.response.json() as Envelope<T>&{recurrenceResult?:RecurrenceReceipt;auditWarning?:string};
       if(boundedScope(scope)){
-        if(!isClientSecurityCurrent(authority))throw new ClientSecurityChangedError();
+        if(!isClientSecurityCurrent(writeAuthority))throw new ClientSecurityChangedError();
         if(!saved.state||saved.scope!==scope||!Number.isSafeInteger(saved.revision))throw Error(`${scopeLabel(scope)} save is unconfirmed: canonical readback is incomplete. Refresh before retrying.`);
       }
       if(options.recurrence){
@@ -180,7 +192,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
       if(options.recurrence&&saved.recurrenceResult)options.onRecurrenceSaved?.({...saved.recurrenceResult,...(saved.auditWarning?{auditWarning:saved.auditWarning}:{})});
       return accepted;
     }catch(error){
-      if(boundedScope(scope)&&!isClientSecurityCurrent(authority)){
+      if(boundedScope(scope)&&!isClientSecurityCurrent(writeAuthority)){
         dirtyRef.current=false;clearPending();canonicalRef.current=seed;stateRef.current=seed;lastRemoteRef.current=JSON.stringify(prepare(seed));setState(seed);
         setSync({status:'RESTRICTED',revision:0,pendingOffline:false,message:'Access changed. Reopen saved shared state; do not repeat the save.'});
         throw error;
@@ -289,7 +301,7 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
         pollGateRef.current.succeeded();
       }catch(error){
         if(!active||mutation!==mutationRef.current)return;
-        if(isAuthorizationFailure(error)||error instanceof ClientSecurityChangedError){
+        if(readAccessChanged(error)){
           clearPending();try{window.localStorage.removeItem(storageKey)}catch{}
           canonicalRef.current=seed;stateRef.current=seed;lastRemoteRef.current=JSON.stringify(prepare(seed));setState(seed);
           setSync({status:'RESTRICTED',revision:0,pendingOffline:false,message:'Access denied. Retained shared data was cleared.'});return;

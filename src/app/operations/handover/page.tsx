@@ -1,5 +1,6 @@
 "use client";
 
+import {pollVisibleSource} from "@/lib/poll-visible-source";
 import Link from "next/link";
 import {useAccessSession} from "@/components/AccessGate";
 import {hasPermission} from "@/config/access/permissions";
@@ -26,9 +27,29 @@ export default function HandoverPage(){
  const boundary=useRef({key,generation:0,scope:0}),actionInFlight=useRef(false);if(boundary.current.key!==key){boundary.current={key,generation:boundary.current.generation+1,scope:boundary.current.scope+1};actionInFlight.current=false;}
  const [stored,setStored]=useState<{key:string;generation:number;data:HandoverResponse}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[transferId,setTransferId]=useState<string|null>(null);
  const data=allowed&&stored?.key===key&&stored.generation===boundary.current.generation?stored.data:null;
- const load=useCallback(async()=>{if(!context||context==='personal'||!allowed)return;const generation=++boundary.current.generation;try{const response=await fetch(`/api/handover?context=${context}`,{cache:"no-store"}),body=await response.json();if(boundary.current.key!==key||boundary.current.generation!==generation)return;if(!response.ok||!body?.ok||body.context!==context||!Array.isArray(body.rows))throw new Error("Handover unavailable. Refresh the saved view.");setStored({key,generation,data:body as HandoverResponse});setError("");}catch{if(boundary.current.key===key&&boundary.current.generation===generation){setStored(null);setError("Handover unavailable. Refresh the saved view.");}}},[context,allowed,key]);
+ const load=useCallback(async(signal?:AbortSignal)=>{
+  if(!context||context==='personal'||!allowed)return;
+  const generation=++boundary.current.generation;
+  const current=()=>!signal?.aborted&&boundary.current.key===key&&boundary.current.generation===generation;
+  try{
+   const response=await fetch(`/api/handover?context=${context}`,{
+    cache:"no-store",signal:signal?AbortSignal.any([signal,AbortSignal.timeout(60_000)]):undefined
+   });
+   const body=await response.json();
+   if(!current())return;
+   if(!response.ok||!body?.ok||body.context!==context||!Array.isArray(body.rows))throw new Error("Handover unavailable. Refresh the saved view.");
+   setStored({key,generation,data:body as HandoverResponse});setError("");
+  }catch{
+   if(current()){setStored(null);setError("Handover unavailable. Refresh the saved view.");}
+  }
+ },[context,allowed,key]);
  useEffect(()=>{setNotice('');setError('');setTransferId(null);setBusy(false);return()=>{boundary.current.generation++;boundary.current.scope++;};},[key]);
- useEffect(()=>{void load();const timer=window.setInterval(()=>void load(),30_000);return()=>window.clearInterval(timer);},[load,context]);
+ useEffect(()=>{
+  if(!allowed||!context||context==='personal')return;
+  return pollVisibleSource(30_000,async signal=>{
+   if(!actionInFlight.current)await load(signal);
+  });
+ },[load,context,allowed]);
  const patch=async(id:string,body:Record<string,unknown>,success:string)=>{if(!allowed||busy||actionInFlight.current||!data?.rows.some(row=>row.requirement.id===id))return;const captured=boundary.current.scope,current=()=>boundary.current.key===key&&boundary.current.scope===captured;actionInFlight.current=true;setBusy(true);setError("");setNotice("");try{const response=await fetch(`/api/requirements/${encodeURIComponent(id)}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify(body)}),result=await response.json().catch(()=>null);if(!current())return;if(!response.ok||!result?.ok)throw new Error("Handover action could not be confirmed. Refresh before trying again.");await load();if(!current())return;setTransferId(null);setNotice(success);}catch{if(current())setError("Handover action could not be confirmed. Refresh before trying again.");}finally{if(current()){actionInFlight.current=false;setBusy(false);}}};
  const submitTransfer=async(event:FormEvent<HTMLFormElement>,row:HandoverRow)=>{event.preventDefault();const form=new FormData(event.currentTarget),nextPersonId=String(form.get("nextPersonId")||""),reason=String(form.get("reason")||"").trim();if(!nextPersonId||!reason)return;await patch(row.requirement.id,{type:"REASSIGN",nextPersonId,reason},"Handover requested. The outgoing owner remains accountable until the receiver accepts.");};
  const incoming=useMemo(()=>data?.rows.filter(row=>row.transfer?.pending&&row.transfer.nextPersonId===data.currentPerson?.id)??[],[data]);

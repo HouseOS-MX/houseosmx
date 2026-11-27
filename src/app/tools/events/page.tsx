@@ -79,7 +79,8 @@ export default function EventBuilder(){
    if(!saving)setSaveError('A saved Event Plan is now available. Your unsaved fields are retained. Reopen this occurrence to review the saved plan before saving.');return;
   }
   const loadDraft=(next:EventPlan)=>{loadedDraft.current={eventId,planId:occurrence?.id,draft:next};setDraft(next)};
-  setBasePlan(occurrence);if(!standalone){setSaveNotice('');setSaveError('');}
+  const firstConfirmedSave=loadedDraft.current.eventId===eventId&&!loadedDraft.current.planId&&Boolean(occurrence&&basePlan?.id===occurrence.id);
+  setBasePlan(occurrence);if(!standalone&&!firstConfirmedSave){setSaveNotice('');setSaveError('');}
   const standard=effectiveStandard?.activityDefinition;
   if(isActivity&&standard){
    const priorWork=occurrence?.departmentWork||[];
