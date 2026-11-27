@@ -29,8 +29,27 @@ test('Event Command keeps structured debrief on its occurrence and preserves Sta
  await results.getByLabel('Improvement owner').selectOption(personId);
  await results.getByLabel('Standard revision needed').check();
  await results.getByLabel('Standard revision review note').fill('Review the arrival sequence');
- await page.getByRole('button',{name:'Save event results'}).click();
+ // Hold only the browser acknowledgement. The normal application route still
+ // performs the actual combined save against the disposable test database.
+ const commandRoute='**/api/events/'+currentId+'/command';
+ const confirmation=Promise.withResolvers();
+ let saveRequests=0;
+ await page.route(commandRoute,async route=>{
+  if(route.request().method()!=='PATCH')return route.continue();
+  saveRequests++;
+  const response=await route.fetch();
+  await confirmation.promise;
+  await route.fulfill({response});
+ });
+ try{
+  await page.getByRole('button',{name:'Save event results'}).click();
+  await expect.poll(()=>saveRequests).toBe(1);
+  await expect(page.getByRole('button',{name:/^Saving/i})).toBeDisabled();
+  await expect(results.getByLabel('What worked?')).toHaveValue('Hosts introduced every guest');
+ }finally{confirmation.resolve()}
  await expect(page.getByRole('status').filter({hasText:'Results saved'})).toBeVisible();
+ expect(saveRequests).toBe(1);
+ await page.unroute(commandRoute);
  let saved=(await read()).state;
  const savedPlan=saved.eventPlans.find(row=>row.eventId===currentId);
  expect(savedPlan.debrief).toMatchObject({worked:'Hosts introduced every guest',improve:'Open setup thirty minutes earlier',surprised:'Late arrivals joined quickly',nextChange:'Move the welcome point',improvementOwner:'E2E Debrief Owner',improvementOwnerId:personId,standardRevisionNeeded:true,standardRevision:'Review the arrival sequence'});
