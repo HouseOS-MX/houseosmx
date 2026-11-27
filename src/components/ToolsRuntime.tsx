@@ -140,7 +140,7 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     const authority=getClientSecuritySnapshot();
     if(authority.phase!=='VERIFIED')throw Error('Session verification is unavailable. No Schedule change was sent; keep your draft until verification succeeds.');
     scheduleSaving.current=true;startScheduleExperience();
-    try{await scheduleRecovery.current!.save({body,before:state,revision:sync.revision,latestRevision:()=>scheduleRevision.current,isCurrent:()=>authority.phase==='VERIFIED'&&isClientSecurityCurrent(authority),accept:acceptCanonical,feedback:setScheduleSave});}
+    try{await scheduleRecovery.current!.save({body,before:state,revision:sync.revision,accessIdentity:authority.identity,latestRevision:()=>scheduleRevision.current,isCurrent:()=>authority.phase==='VERIFIED'&&isClientSecurityCurrent(authority),accept:acceptCanonical,feedback:setScheduleSave});}
     finally{scheduleSaving.current=false;}
   };
   const scheduleCommit=async(updater:(current:ToolsState)=>ToolsState)=>{const changes=scheduleChanges(state,updater(state));if(changes.length)await scheduleRequest({mode:'EDIT',changes});};
