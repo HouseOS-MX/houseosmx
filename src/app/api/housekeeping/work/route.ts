@@ -27,6 +27,7 @@ import {commitRoomMoveDocuments,type RoomMoveWrite} from '@/server/house-store';
 import {canReadHousekeepingWork} from '@/server/housekeeping-read-access';
 import {canonicalHousekeepingActionDateAllowed} from '@/domain/housekeeping-day-view';
 import {sourceAge,LIVE_REFRESH_MS} from '@/server/live-source-policy';
+import {readHousekeepingWorkRecords} from '@/server/housekeeping-work-readback';
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -41,7 +42,7 @@ export async function GET(request:Request){
  if(url.searchParams.has('propertyId')&&url.searchParams.get('propertyId')!==PROPERTY_ID)return new Response(null,{status:403});
  if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!ids.length||ids.length>32||ids.some(id=>!id||id.length>200)||!url.searchParams.has('revision')||!Number.isSafeInteger(revision)||revision<0)return Response.json({error:'A date, bounded work IDs and canonical revision are required.'},{status:400});
  if(!await canReadHousekeepingWork(auth.profile,date))return Response.json({error:'Current verification work is unavailable or not authorized.'},{status:403});
- const scope=cloudbedsWorkScope(date),doc=await getSharedDocument(scope);
+ const scope=cloudbedsWorkScope(date),doc=await readHousekeepingWorkRecords(date,ids);
  if((doc?.revision??0)!==revision)return Response.json({revision:doc?.revision??0,reset:true},{status:409,headers:{'cache-control':'no-store'}});
  const state=normalizeCloudbedsWorkRecord(doc?.state);
  return Response.json({scope,revision,state:Object.fromEntries(ids.filter(id=>state[id]).map(id=>[id,state[id]])),removedIds:ids.filter(id=>!state[id]),updatedAt:doc?.updatedAt??null,updatedBy:doc?.updatedBy??null},{headers:{'cache-control':'no-store'}});

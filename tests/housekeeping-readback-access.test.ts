@@ -1,10 +1,12 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {rolePermissions,hasPermission,type AccessProfile} from '@/config/access/permissions';
+import {getSharedDocument} from '@/server/house-store';
 import {expandPermissionCompatibility} from '@/config/access/permission-compat';
 const f=vi.hoisted(()=>({user:{id:'synthetic-cleaner',role:'Cleaning',displayName:'Synthetic Cleaner',userCode:'98'} as any,profile:null as AccessProfile|null,reads:0,stopped:0,emit:null as any,sourceDate:'2026-11-03'}));
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic-session'})})}));
 vi.mock('@/server/access-control',()=>({resolvedAccessProfileForUser:async()=>f.profile,permissionDenied:()=>Response.json({error:'denied'},{status:403})}));
 vi.mock('@/server/house-store',()=>({sessionUser:async()=>f.user,getSharedDocument:async()=>{f.reads++;return{scope:'housekeeping-2026-11-03',revision:7,state:{A:{status:'SUBMITTED',evidence:[],updatedBy:'Synthetic Cleaner'},B:{status:'VERIFIED',evidence:[],verifier:'Synthetic Inspector'}},updatedAt:'2026-11-03T15:00:00Z',updatedBy:'Synthetic Cleaner'}}}));
+vi.mock('@/server/housekeeping-work-readback',()=>({readHousekeepingWorkRecords:()=>getSharedDocument('housekeeping-2026-11-03')}));
 vi.mock('@/server/housekeeping-changes',()=>({watchHousekeeping:(_date:string,listener:any)=>{f.emit=listener;return()=>{f.stopped++}}}));
 vi.mock('@/server/canonical-data',()=>({readCanonicalData:async()=>({data:{property:{id:'8335835769864192'},date:f.sourceDate}})}));
 import {GET as record} from '@/app/api/housekeeping/work/route';
