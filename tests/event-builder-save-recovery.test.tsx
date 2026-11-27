@@ -1,0 +1,91 @@
+import React from 'react';
+import {act,create,type ReactTestRenderer} from 'react-test-renderer';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import EventBuilder from '@/app/tools/events/page';
+import {sourceState,sourceEvent} from './fixtures/event-to-activity';
+import {applyToolsDelta,toolsWriteBody} from '@/domain/tools-write';
+import {sameEventResults} from '@/domain/event-results-draft';
+import {RejectedSharedWrite,type PreparedSharedWrite} from '@/lib/use-shared-state';
+import type {EventPlan,StandardTemplateDefinition,ToolsState} from '@/domain/tools';
+const mocks=vi.hoisted(()=>({runtime:{} as any,query:new URLSearchParams(),userId:'synthetic-owner',replace:vi.fn()}));
+vi.mock('next/navigation',()=>({useSearchParams:()=>mocks.query,useRouter:()=>({replace:mocks.replace})}));
+vi.mock('next/link',()=>({default:({children,...props}:any)=><a {...props}>{children}</a>}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:{permissions:'ALL',properties:'ALL'},user:{id:mocks.userId,displayName:'Synthetic Owner',role:'Owner'}})}));
+vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>mocks.runtime}));
+vi.mock('@/components/ToolsNav',()=>({ToolsNav:()=>null}));
+vi.mock('@/components/Primitives',()=>({PageHeader:()=>null}));
+vi.mock('@/components/Wave2EventControlsBridge',()=>({Wave2EventControlsBridge:()=>null}));
+vi.mock('@/components/EventLeadIdentityAssignment',()=>({EventLeadIdentityAssignment:()=>null}));
+let renderer:ReactTestRenderer|undefined,canonical:ToolsState,revision:number,mode:'normal'|'lost-before'|'lost-after'|'rejected',cache:Map<string,string>,commands:string[],puts:string[];
+const render=async()=>act(async()=>{renderer=create(<EventBuilder/>)});
+const unmount=async()=>{await act(async()=>renderer!.unmount());renderer=undefined};
+const button=(label:string)=>renderer!.root.findAllByType('button').find(node=>node.children.join('')===label);
+const tap=async(label:string)=>act(async()=>{await button(label)!.props.onClick()});
+const intention=()=>renderer!.root.findByProps({'aria-label':'Intention'});
+const edit=async(value:string)=>act(async()=>intention().props.onChange({target:{value}}));
+const text=()=>JSON.stringify(renderer!.toJSON());
+async function submit(next:ToolsState,onPrepared?:((command:PreparedSharedWrite)=>void)){
+ const body=toolsWriteBody(canonical,next,revision);onPrepared?.({body,expectedRevision:revision});commands.push(body);
+ if(mode==='rejected')throw new RejectedSharedWrite('Synthetic validation rejected');
+ if(mode==='lost-before')throw Error('Synthetic request outcome unknown');
+ canonical=structuredClone(next);revision++;mocks.runtime.state=canonical;
+ if(mode==='lost-after')throw Error('Synthetic reply lost after commit');
+}
+beforeEach(()=>{
+ canonical=sourceState();revision=12;mode='normal';cache=new Map();commands=[];puts=[];mocks.userId='synthetic-owner';mocks.query=new URLSearchParams('event='+sourceEvent.id);mocks.replace.mockReset();
+ for(const plan of canonical.eventPlans)for(const fact of Object.values(plan.performance?.facts??{}))if(fact&&typeof fact==='object'&&'verification' in fact&&fact.verification!=='UNKNOWN'){fact.actor='Synthetic historical actor';fact.source='Synthetic retained evidence';fact.recordedAt='2026-08-14T23:00:00Z';}
+ vi.stubGlobal('React',React);vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('window',{sessionStorage:{getItem:(key:string)=>cache.get(key)??null,setItem:(key:string,value:string)=>cache.set(key,value),removeItem:(key:string)=>cache.delete(key)}});
+ mocks.runtime={state:canonical,sync:{status:'SYNCED',revision},generateMarketingForEvent:vi.fn(),saveStandardConfirmed:vi.fn(async(standard:StandardTemplateDefinition,expected:StandardTemplateDefinition|undefined,_source:unknown,onPrepared?:((command:PreparedSharedWrite)=>void))=>{
+  const current=canonical.standards.find(row=>row.id===standard.id);if(!sameEventResults(current,expected))throw Error('Activity Standard changed. Review before saving.');
+  await submit({...canonical,standards:current?canonical.standards.map(row=>row.id===standard.id?standard:row):[...canonical.standards,standard]},onPrepared);return canonical.standards.find(row=>row.id===standard.id);
+ }),saveEventPlanConfirmed:vi.fn(async(plan:EventPlan,expected:EventPlan|undefined,publish:boolean,onPrepared?:((command:PreparedSharedWrite)=>void))=>{
+  const current=canonical.eventPlans.find(row=>row.eventId===plan.eventId);if(!sameEventResults(current,expected))throw Error('Event plan changed. Review before saving.');
+  await submit({...canonical,eventPlans:canonical.eventPlans.map(row=>row.id===plan.id?plan:row),calendarEvents:publish?canonical.calendarEvents.map(event=>event.id===plan.eventId?{...event,status:'PUBLISHED'}:event):canonical.calendarEvents},onPrepared);return canonical.eventPlans.find(row=>row.id===plan.id);
+ }),readToolsConfirmed:vi.fn(async()=>{mocks.runtime.state=canonical;return{state:structuredClone(canonical),revision}})};
+ vi.stubGlobal('fetch',vi.fn(async(url:string,init:RequestInit)=>{
+  expect(url).toBe('/api/shared/tools');expect(init.method).toBe('PUT');puts.push(String(init.body));const body=JSON.parse(String(init.body));if(body.expectedRevision!==revision)return Response.json({ok:false},{status:409});canonical=applyToolsDelta(canonical,body.toolsDelta) as unknown as ToolsState;revision++;mocks.runtime.state=canonical;return Response.json({scope:'tools',revision,state:canonical});
+ }));
+});
+afterEach(async()=>{if(renderer)await unmount();vi.unstubAllGlobals()});
+
+it('retains a lost original across same-account reopen, confirms through one saved read, and never repeats its write',async()=>{
+ await render();await edit('Synthetic submitted planning');mode='lost-after';await tap('Save draft');expect(commands,renderer!.root.findAllByProps({role:'alert'}).map(node=>node.children.join('')).join(' ')).toHaveLength(1);expect(button('Save draft')!.props.disabled).toBe(true);expect(commands).toHaveLength(1);expect(text()).toContain('Checking whether it saved');
+ await unmount();await render();expect(intention().props.value).toBe('Synthetic submitted planning');await tap('Check saved brief');expect(text()).toContain('Event plan saved to shared state');expect(commands).toHaveLength(1);expect(puts).toHaveLength(0);expect(mocks.runtime.readToolsConfirmed).toHaveBeenCalledTimes(1);
+});
+it('retries only the exact original command/revision and preserves later typing after canonical confirmation',async()=>{
+ await render();await edit('Synthetic original planning');mode='lost-before';await tap('Save draft');await edit('Synthetic newer planning');await tap('Retry original Builder save');
+ expect(puts).toEqual([commands[0]]);expect(canonical.eventPlans[0].intention).toBe('Synthetic original planning');expect(intention().props.value).toBe('Synthetic newer planning');expect(text()).toContain('Newer planning edits remain unsaved');expect(mocks.runtime.readToolsConfirmed).toHaveBeenCalledTimes(2);
+});
+it('never replaces a new Activity Standard ID after a lost reply or an explicit original retry',async()=>{
+ mocks.query=new URLSearchParams('create=activity-standard&sourceEvent='+sourceEvent.id);await render();mode='lost-before';await tap('Create activity standard');const body=JSON.parse(commands[0]),id=body.toolsDelta.collections.standards.upsert[0].id;expect(id).toContain('std-activity-');expect(canonical.standards).toHaveLength(0);
+ await unmount();await render();expect(button('Create activity standard')!.props.disabled).toBe(true);await tap('Retry original Builder save');expect(puts).toEqual([commands[0]]);expect(canonical.standards).toHaveLength(1);expect(canonical.standards[0].id).toBe(id);expect(mocks.runtime.saveStandardConfirmed).toHaveBeenCalledTimes(1);expect(text()).toContain('Canonical saved values confirmed');
+});
+it('retains the original Standard identity when a committed new Standard was subsequently edited',async()=>{
+ mocks.query=new URLSearchParams('create=activity-standard&sourceEvent='+sourceEvent.id);await render();mode='lost-after';await tap('Create activity standard');const id=canonical.standards[0].id;canonical={...canonical,standards:[{...canonical.standards[0],intent:'Newer independently saved intention'}]};revision++;await tap('Check saved brief');await tap('Keep draft; end original check');expect(button('Create activity standard')).toBeUndefined();expect(button('Save standard draft')).toBeDefined();mode='normal';await tap('Save standard draft');expect(canonical.standards).toHaveLength(1);expect(canonical.standards[0].id).toBe(id);expect(canonical.standards[0].intent).toBe('Newer independently saved intention');expect(text()).toContain('Activity Standard changed');expect(puts).toHaveLength(0);
+});
+it('uses a newer revision only for a deliberate new save after the original is fenced, preserving unrelated work',async()=>{
+ await render();await edit('Synthetic original planning');mode='lost-before';await tap('Save draft');canonical={...canonical,marketingItems:[{id:'synthetic-other',title:'Independent confirmed work'} as any]};revision++;await tap('Check saved brief');expect(text()).toContain('original command cannot commit later');expect(puts).toHaveLength(0);await tap('Keep draft; end original check');mode='normal';await tap('Save draft');
+ expect(canonical.eventPlans[0].intention).toBe('Synthetic original planning');expect(canonical.marketingItems[0].title).toBe('Independent confirmed work');expect(JSON.parse(commands[1]).expectedRevision).toBe(13);expect(puts).toHaveLength(0);
+});
+it('does not overwrite a changed same-plan baseline when ending an uncertain original check',async()=>{
+ await render();await edit('Synthetic retained planning');mode='lost-before';await tap('Save draft');canonical={...canonical,eventPlans:[{...canonical.eventPlans[0],notes:'Newer saved note'}]};revision++;await tap('Check saved brief');await tap('Keep draft; end original check');mode='normal';await tap('Save draft');
+ expect(text()).toContain('Event plan changed');expect(intention().props.value).toBe('Synthetic retained planning');expect(canonical.eventPlans[0].notes).toBe('Newer saved note');expect(commands).toHaveLength(1);expect(puts).toHaveLength(0);
+});
+it('never restores another account’s fields or original write',async()=>{
+ await render();await edit('Synthetic private draft');mode='lost-before';await tap('Save draft');await unmount();mocks.userId='synthetic-other';await render();expect(intention().props.value).not.toBe('Synthetic private draft');expect(button('Check saved brief')).toBeUndefined();expect(commands).toHaveLength(1);
+});
+it('clears the earlier account’s unsaved editor when identity changes in the same mounted Builder',async()=>{
+ await render();await edit('Synthetic earlier account fields');mode='lost-before';await tap('Save draft');mocks.userId='synthetic-other';await act(async()=>renderer!.update(<EventBuilder/>));expect(intention().props.value).not.toBe('Synthetic earlier account fields');expect(button('Check saved brief')).toBeUndefined();expect(commands).toHaveLength(1);
+});
+it('also clears an unsaved standalone Standard when the account changes without remounting',async()=>{
+ mocks.query=new URLSearchParams('create=activity-standard&sourceEvent='+sourceEvent.id);await render();await edit('Synthetic earlier standalone fields');mode='lost-before';await tap('Create activity standard');mocks.userId='synthetic-other';await act(async()=>renderer!.update(<EventBuilder/>));expect(intention().props.value).not.toBe('Synthetic earlier standalone fields');expect(button('Check saved brief')).toBeUndefined();expect(puts).toHaveLength(0);
+});
+it('keeps an unavailable confirmation uncertain and never replays a write from a failed read',async()=>{
+ await render();await edit('Synthetic uncertain planning');mode='lost-before';await tap('Save draft');mocks.runtime.readToolsConfirmed.mockRejectedValueOnce(Error('Synthetic saved-only read unavailable'));await tap('Retry original Builder save');expect(intention().props.value).toBe('Synthetic uncertain planning');expect(text()).toContain('Checking whether it saved');expect(puts).toHaveLength(0);expect(commands).toHaveLength(1);
+});
+it('retains all input on a definitive validation rejection and permits a corrected deliberate save',async()=>{
+ await render();await edit('Synthetic editable rejection');mode='rejected';await tap('Save draft');expect(text()).toContain('Not saved.');expect(button('Save draft')!.props.disabled).toBe(false);expect(intention().props.value).toBe('Synthetic editable rejection');mode='normal';await tap('Save draft');expect(text()).toContain('Event plan saved to shared state');
+});
+it('blocks duplicate taps synchronously while a slow save is pending',async()=>{
+ let release!:(plan:EventPlan)=>void;mocks.runtime.saveEventPlanConfirmed.mockImplementationOnce(async(_plan:EventPlan)=>new Promise(resolve=>{release=resolve}));await render();await edit('Synthetic slow plan');await act(async()=>{button('Save draft')!.props.onClick();button('Save draft')!.props.onClick()});expect(mocks.runtime.saveEventPlanConfirmed).toHaveBeenCalledTimes(1);expect(text()).toContain('Saving…');await act(async()=>release({...canonical.eventPlans[0],intention:'Synthetic slow plan'}));expect(text()).toContain('Event plan saved to shared state');
+});
