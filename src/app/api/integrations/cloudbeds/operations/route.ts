@@ -9,7 +9,7 @@ import {withCanonicalSourceRequest} from "@/server/canonical-refresh-diagnostics
 import {currentPhysicalBlocks} from '@/server/current-physical-blocks';
 import {readOperatingMode} from '@/server/operating-mode';
 import {housekeepingQueueView} from '@/domain/housekeeping-queue-view';
-export const runtime="nodejs";export const dynamic="force-dynamic";export async function GET(request?:Request){return withCanonicalSourceRequest(async()=>{
+export const runtime="nodejs";export const dynamic="force-dynamic";export async function GET(request:Request){return withCanonicalSourceRequest(async()=>{
  const auth=await authorizeDataAccess(cloudbedsWorkReadPermissions);if('response' in auth)return auth.response;
  let component="OPERATIONS_QUEUE";
  try{
@@ -32,7 +32,7 @@ export const runtime="nodejs";export const dynamic="force-dynamic";export async 
    return{...item,guestName:'Guest',nextGuest:undefined,lateCheckoutNote:undefined,outcome:redact(item.outcome),evidence:redact(item.evidence)};
   };
   const authorized={...queue,physicalBlocks,prelaunchCalendarAdmission:mode?.prelaunchCalendarAdmission===true,turnover:queue.turnover.map(project),arrivalReadiness:queue.arrivalReadiness.map(project),...(turnoverGovernance?{turnoverGovernance}:{})};
-  return Response.json(request&&new URL(request.url).searchParams.get('view')==='housekeeping'?housekeepingQueueView(authorized):authorized,{status:200,headers:{"cache-control":"no-store"}});
+  return Response.json(new URL(request.url).searchParams.get('view')==='housekeeping'?housekeepingQueueView(authorized):authorized,{status:200,headers:{"cache-control":"no-store"}});
  }catch(error){
   // Keep guest data and arbitrary upstream messages out of diagnostic logs.
   console.error(JSON.stringify({event:"housekeeping_source_failed",component,errorClass:error instanceof Error?error.constructor.name:"Unknown",reason:error instanceof Error&&error.message==="Canonical governed turnover Requirement linkage is incomplete; Three-S activation was not applied."?"INCOMPLETE_GOVERNED_LINKAGE":"REQUEST_FAILED"}));
