@@ -12,6 +12,9 @@ import {previousOccurrenceLearning} from '@/domain/event-debrief';
 import {acknowledgeEventResultsSave,eventResultsSnapshot,reconcileEventResultsDraft,reviewEventResultsDraft,resolveEventResultsConflict,eventResultsConflictText,eventResultsConflictValue,sameEventResults,type EventResultsEditorState} from '@/domain/event-results-draft';
 import {eventNightPerformance,type EventNightBarRevenue} from '@/domain/event-night-bar-revenue';
 import {eventResultsSaveIssues,eventResultsScopeSnapshot,type EventResultsSaveScope,type EventResultsSaveIssue} from '@/domain/event-results-feedback';
+import {pendingEventResultsSave,pendingEventResultsMatch,type PendingEventResultsSave} from '@/domain/event-results-save-recovery';
+import {browserEventSaveHash} from '@/domain/event-save-intent';
+import {clientSecurityIdentity} from '@/lib/client-security-context';
 import Link from "next/link";
 import {useEffect,useRef,useState} from "react";
 import {useParams} from "next/navigation";
@@ -33,6 +36,11 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
  const canonicalFingerprint=JSON.stringify(canonical);
  const [editor,setEditor]=useState<EventResultsEditorState>({draft:canonical,baseline:canonical,conflict:false}),[saving,setSaving]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
  const [draftLoaded,setDraftLoaded]=useState(false),draftKey=`houseos:event-results-draft:v1:${user.id}:${event.id}`;
+ const identity=clientSecurityIdentity(user,profile),pendingKey=`${draftKey}:pending:v1:${identity}`;
+ const accessRef=useRef({identity,canEdit,canEditDebrief});accessRef.current={identity,canEdit,canEditDebrief};
+ const [pendingSave,setPendingSave]=useState<PendingEventResultsSave|null>(null),pendingRef=useRef<PendingEventResultsSave|null>(null),invalidRecovery=useRef(false);
+ const [checking,setChecking]=useState(false);
+ const [sharedRefresh,setSharedRefresh]=useState(''),refreshSequence=useRef(0);
  const [recoveryWarning,setRecoveryWarning]=useState('');
  const [validationIssues,setValidationIssues]=useState<EventResultsSaveIssue[]>([]);
  const saveError=useRef<HTMLElement>(null);
@@ -48,6 +56,16 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
    }
   }catch{setRecoveryWarning('Draft recovery is unavailable in this browser. Keep this page open until the save succeeds.')}finally{setDraftLoaded(true)}
  },[draftKey]);
+ useEffect(()=>{
+  pendingRef.current=null;setPendingSave(null);invalidRecovery.current=false;
+  if(!(canEdit||canEditDebrief))return;
+  try{const raw=window.sessionStorage.getItem(pendingKey);if(raw){const saved=pendingEventResultsSave(JSON.parse(raw),identity,event.id,plan.id,event.date);if(!saved)throw Error('Invalid recovery reference');pendingRef.current=saved;setPendingSave(saved);setError('Checking whether it saved. Your original submission is retained; check the saved occurrence before submitting again.');}}
+  catch{invalidRecovery.current=true;setRecoveryWarning('The original save reference is unavailable. Your entries remain; saving is blocked until the recorded occurrence can be reviewed safely.');}
+ },[pendingKey]);
+ const rememberPending=(value:PendingEventResultsSave|null)=>{
+  pendingRef.current=value;setPendingSave(value);
+  try{if(value)window.sessionStorage.setItem(pendingKey,JSON.stringify(value));else window.sessionStorage.removeItem(pendingKey)}catch{setRecoveryWarning('Save recovery is unavailable in this browser. Keep this page open until confirmation succeeds.');}
+ };
  useEffect(()=>{if(!draftLoaded||!(canEdit||canEditDebrief))return;try{
   const baseline=canEdit?eventResultsSnapshot(editor.baseline):{debrief:editor.baseline.debrief},draft=canEdit?eventResultsSnapshot(editor.draft):{debrief:editor.draft.debrief};
   if(sameEventResults(baseline,draft)&&!editor.conflicts?.length)window.sessionStorage.removeItem(draftKey);
@@ -65,12 +83,44 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
   setNotice('Latest saved results loaded. Your edits are retained and separate fields are combined. Review any choices below, then Save again. Nothing was saved by this comparison.');
  };
  const review=async()=>{if(inFlight.current)return;inFlight.current=true;setSaving(true);try{await compareLatest()}catch(reason){if(mounted.current)setError(reason instanceof Error?reason.message:'Comparison unavailable. Your draft is retained.')}finally{inFlight.current=false;if(mounted.current)setSaving(false)}};
- const save=async(requestedScope:EventResultsSaveScope='all')=>{if(inFlight.current||editor.conflict)return;
+ const confirmPending=async(original:PendingEventResultsSave)=>{
+  const permitted=()=>accessRef.current.identity===original.identity&&(original.scope==='debrief'?accessRef.current.canEdit||accessRef.current.canEditDebrief:accessRef.current.canEdit);
+  if(!permitted())throw Error('Access changed. Reopen this occurrence under the current account.');
+  const query=original.requestId?`&saveRequestId=${encodeURIComponent(original.requestId)}&saveIntent=${original.intentHash}`:'';
+  const response=await fetch(`/api/events/${encodeURIComponent(event.id)}/command?view=save-confirmation${query}`,{cache:'no-store'}),latest=await response.json();
+  if(!permitted())throw Error('Access changed. The earlier account response was not applied.');
+  if(!response.ok||!latest.ok||latest.event?.id!==event.id||latest.event.date!==original.date||latest.plan?.id!==original.planId||latest.plan?.eventId!==event.id||!Number.isSafeInteger(latest.revision)||latest.revision<Math.max(revision,original.receipt?.revision??0))throw Error('The saved occurrence is unavailable or older than the original confirmation.');
+  if(original.requestId&&!original.receipt){
+   if(latest.receipt?.requestId===original.requestId&&['REJECTED','CHANGED'].includes(latest.receipt.status)){
+    rememberPending(null);setEditor(current=>reviewEventResultsDraft(current,latest.plan));onSaved(latest.plan,latest.revision);
+    throw Error(latest.receipt.status==='REJECTED'?'The original command was rejected and cannot commit later. Review your retained entries before a new save.':'The original save committed, then this occurrence changed. Review the latest saved results before a new save.');
+   }
+   if(latest.receipt?.requestId!==original.requestId||latest.receipt.status!=='CONFIRMED')throw Error('The original transaction is not yet confirmed. Check again or deliberately retry the same original command; no replacement is sent automatically.');
+  }
+  if(!pendingEventResultsMatch(original,latest.plan,user.displayName))throw Error('The recorded values do not yet confirm your original submission. It may still be processing; no replacement was sent.');
+  if(!mounted.current)return;
+  setEditor(current=>acknowledgeEventResultsSave(current,original.submitted,latest.plan));onSaved(latest.plan,latest.revision);rememberPending(null);setError('');
+  setNotice(`Saved values match your submitted entries. Canonical readback confirmed for ${event.date}. Newer edits, if any, remain unsaved.`);
+ };
+ const checkPending=async()=>{if(inFlight.current||!pendingRef.current)return;inFlight.current=true;setChecking(true);setError('');try{await confirmPending(pendingRef.current)}catch(reason){if(mounted.current)setError(`${pendingRef.current?'Checking whether it saved. Your entries and original submission remain.':'Review needed.'} ${reason instanceof Error?reason.message:'Confirmation unavailable.'}`)}finally{inFlight.current=false;if(mounted.current)setChecking(false)}};
+ const retryOriginal=async()=>{
+  const original=pendingRef.current;if(inFlight.current||!original?.input||!original.requestId)return;
+  inFlight.current=true;setChecking(true);setError('');try{
+   const permitted=()=>accessRef.current.identity===original.identity&&(original.scope==='debrief'?accessRef.current.canEdit||accessRef.current.canEditDebrief:accessRef.current.canEdit);
+   if(!permitted()||await browserEventSaveHash(original.input)!==original.intentHash)throw Error('The original command is unavailable for this account.');
+   if(!permitted())throw Error('Access changed. The original command was not resent.');
+   // Explicit tap only: same UUID and byte-equivalent original intent. The
+   // server transaction fences late originals, intervening edits and retries.
+   await fetch(`/api/events/${encodeURIComponent(event.id)}/command`,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify(original.input)});
+   await confirmPending(original);
+  }catch(reason){if(mounted.current&&accessRef.current.identity===original.identity)setError(`${pendingRef.current?'Checking whether the original save completed.':'Review needed.'} ${reason instanceof Error?reason.message:'Confirmation unavailable.'}`)}finally{inFlight.current=false;if(mounted.current)setChecking(false)}
+ };
+ const save=async(requestedScope:EventResultsSaveScope='all')=>{if(inFlight.current||pendingRef.current||invalidRecovery.current||editor.conflict)return;
   const scope=canEdit?requestedScope:'debrief';
   if(scope==='debrief'&&!(canEdit||canEditDebrief))return;
   inFlight.current=true;
   const submitted=scope==='debrief'?{...editor.baseline,debrief:draft.debrief}:scope==='results'?{...draft,debrief:editor.baseline.debrief}:draft,version=editVersion.current;
-  setSaving(true);setNotice('');setError('');setValidationIssues([]);let accepted=false,requestSent=false,rejected=false;try{
+  setSaving(true);setNotice('');setError('');setValidationIssues([]);let accepted=false,requestSent=false,rejected=false,readbackAttempted=false,original:PendingEventResultsSave|null=null;try{
   if(submitted.eventId!==event.id||editor.baseline.eventId!==event.id||submitted.id!==plan.id)throw Error('Occurrence changed. Reopen the selected date before saving. Your entries remain in this tab.');
   let saved:EventPlan,savedRevision:number,warning='';
   {
@@ -78,28 +128,44 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
    if(scope!=='debrief'&&nightBarRevenue?.state==='VERIFIED_SOURCE')results.performance=eventNightPerformance(submitted.performance||{},nightBarRevenue);
    const issues=scope==='debrief'?[]:eventResultsSaveIssues(results,editor.baseline);
    if(issues.length){setValidationIssues(issues);throw Error('Correct the fields listed below, then Save again. You can save only the debrief while Results remain incomplete.');}
-   const input=scope!=='debrief'?{results,expectedResults:eventResultsSnapshot(editor.baseline)}:{debrief:submitted.debrief,expectedPlan:editor.baseline};
+   if(sameEventResults(eventResultsScopeSnapshot(results,scope),eventResultsScopeSnapshot(editor.baseline,scope))){setNotice('These entries already match the saved occurrence. Nothing was submitted.');return;}
+   const requestId=crypto.randomUUID(),input=scope!=='debrief'?{requestId,occurrenceDate:event.date,results,expectedResults:eventResultsSnapshot(editor.baseline)}:{requestId,occurrenceDate:event.date,debrief:submitted.debrief,expectedPlan:editor.baseline};
+   const intentHash=await browserEventSaveHash(input);
+   if(!mounted.current||accessRef.current.identity!==identity)throw Error('Access changed before saving. Nothing was submitted.');
+   original={version:1,identity,eventId:event.id,planId:plan.id,date:event.date,scope,submitted:structuredClone(submitted),requested:structuredClone(results),baseline:structuredClone(eventResultsSnapshot(editor.baseline)),requestId,intentHash,input:structuredClone(input)};rememberPending(original);
    requestSent=true;
    const response=await fetch(`/api/events/${encodeURIComponent(event.id)}/command`,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify(input)});
    rejected=!response.ok&&response.status<500;
-   const result=await response.json();if(response.status===409){setEditor(current=>({...current,conflict:true}));const conflictError=result.error||'The saved occurrence changed. Nothing was saved.';setError(`NOT SAVED. ${conflictError}`);try{await compareLatest()}catch(reason){throw Error(`${conflictError} ${reason instanceof Error?reason.message:'Comparison unavailable. Your draft is retained.'}`)}return;}
+   const result=await response.json();if(!mounted.current||accessRef.current.identity!==identity)return;
+   if(result.saveState==='REJECTED')rejected=true;
+   if(response.status===409){rememberPending(null);setEditor(current=>({...current,conflict:true}));const conflictError=result.error||'The saved occurrence changed. Nothing was saved.';setError(`NOT SAVED. ${conflictError}`);try{await compareLatest()}catch(reason){throw Error(`${conflictError} ${reason instanceof Error?reason.message:'Comparison unavailable. Your draft is retained.'}`)}return;}
    if(!response.ok||!result.ok||!result.plan){if(Array.isArray(result.validationIssues))setValidationIssues(result.validationIssues);throw new Error(result.error||'Results or debrief were not saved.');}
    saved=result.plan;accepted=true;warning=result.auditWarning||'';
    if(saved.eventId!==event.id||saved.id!==plan.id)throw Error('The save response identifies a different occurrence.');
    if(!Number.isSafeInteger(result.revision))throw Error('The saved occurrence revision could not be confirmed.');
-   const readback=await fetch(`/api/events/${encodeURIComponent(event.id)}/command`,{cache:'no-store'});
+   original={...original,receipt:{revision:result.revision,snapshot:eventResultsSnapshot(saved)}};rememberPending(original);
+   readbackAttempted=true;
+   const readback=await fetch(`/api/events/${encodeURIComponent(event.id)}/command?view=save-confirmation`,{cache:'no-store'});
    const confirmed=await readback.json();
    if(!readback.ok||!confirmed.ok||confirmed.event?.id!==event.id||confirmed.plan?.eventId!==event.id||confirmed.plan?.id!==saved.id||!Number.isSafeInteger(confirmed.revision)||confirmed.revision<result.revision)throw Error('Canonical occurrence readback is unavailable.');
    if(!sameEventResults(eventResultsScopeSnapshot(saved,scope),eventResultsScopeSnapshot(confirmed.plan,scope)))throw Error('Canonical results changed before confirmation. Review the latest saved results before retrying.');
    saved=confirmed.plan;savedRevision=confirmed.revision;
-   if(canEdit)try{await refreshToolsConfirmed()}catch{warning+=' Results persisted, but the shared view could not refresh. Reload before further editing.';}
   }
-  if(!mounted.current)return;
+  if(!mounted.current||accessRef.current.identity!==identity)return;
+  rememberPending(null);
   setEditor(current=>acknowledgeEventResultsSave(current,submitted,saved));onSaved(saved,savedRevision);
   setNotice(`${scope==='debrief'?'Debrief':'Results'} saved.${scope==='all'?' Debrief saved.':scope==='debrief'?' Only debrief was submitted; any Results edits remain unsaved.':' Only Results were submitted; any debrief edits remain unsaved.'} Canonical readback confirmed for ${event.date}.${version!==editVersion.current?' Newer edits remain unsaved in this form.':''}${warning?` ${warning}`:''}`);
- }catch(reason){if(mounted.current)setError(`${accepted?'Save accepted, but persistence confirmation is incomplete. Your entries remain in this tab. ':requestSent&&!rejected?'Save outcome unconfirmed. Your entries remain in this tab; compare the canonical occurrence before retrying. ':'NOT SAVED. No fields from this attempt were saved. Your entries remain in this tab. '}${reason instanceof Error?reason.message:'Results or debrief were not saved.'}`);}finally{inFlight.current=false;if(mounted.current)setSaving(false)}};
+  if(canEdit){const sequence=++refreshSequence.current;setSharedRefresh('Saved. Updating the other shared views…');void refreshToolsConfirmed().then(()=>{if(mounted.current&&accessRef.current.identity===identity&&sequence===refreshSequence.current)setSharedRefresh('Other shared views refreshed.')},()=>{if(mounted.current&&accessRef.current.identity===identity&&sequence===refreshSequence.current)setSharedRefresh('Results persisted, but the shared view could not refresh. The saved occurrence is confirmed; do not repeat this save.');});}
+ }catch(reason){
+  if(rejected&&mounted.current&&accessRef.current.identity===identity)rememberPending(null);
+  if(mounted.current&&accessRef.current.identity===identity)setError(`${accepted?'Save accepted, but persistence confirmation is incomplete. Checking whether it saved. Your entries remain in this tab. ':requestSent&&!rejected?'Save outcome unconfirmed. Checking whether it saved. Your entries and original submission remain; no replacement will be sent. ':'NOT SAVED. No fields from this attempt were saved. Your entries remain in this tab. '}${reason instanceof Error?reason.message:'Results or debrief were not saved.'}`);
+  if(original&&requestSent&&!rejected&&!readbackAttempted&&mounted.current&&accessRef.current.identity===identity)try{setChecking(true);await confirmPending(original)}catch{/* The original reference stays blocked for an explicit read-only check. */}finally{if(mounted.current)setChecking(false)}
+ }finally{inFlight.current=false;if(mounted.current)setSaving(false)}};
  return <div style={{gridColumn:'1 / -1'}}>
   {recoveryWarning&&<p role='status'>{recoveryWarning}</p>}
+  {saving&&!checking&&<p role='status' aria-live='polite'>Saving… Keep your entries open until confirmation.</p>}
+  {sharedRefresh&&<p role='status'>{sharedRefresh}</p>}
+  {pendingSave&&<section aria-label='Original save confirmation'><p role='status'>Checking whether it saved. Your original submission is retained. Check first; retrying sends only that same protected original command.</p><button className='btn' disabled={saving||checking} onClick={()=>void checkPending()}>{checking?'Checking…':'Check whether it saved'}</button>{pendingSave.requestId&&<button className='btn' disabled={saving||checking} onClick={()=>void retryOriginal()}>Retry original save</button>}</section>}
   {editor.conflict&&(canEdit||canEditDebrief)&&<section aria-label='Review changed results'>
    <p role='alert'>Newer results exist for {event.date}. Your entries remain below. Compare before saving; nothing will be overwritten automatically.</p>
    <button className='btn' disabled={saving} onClick={()=>void review()}>Compare with latest saved results</button>
@@ -114,7 +180,7 @@ function CommandResults({event,plan,revision,nightBarRevenue,canEditDebrief,peop
   <p className='policy'>Closeout reflects saved information. Checklist updates do not save Results or debrief.</p>
   {!sameEventResults(eventResultsSnapshot(draft),eventResultsSnapshot(editor.baseline))&&<p role='status'>Unsaved Results or debrief entries remain in this form.</p>}
   <EventResultsPanel plan={draft} nightBarRevenue={nightBarRevenue} eventType={event.type} people={people} priorLearning={priorLearning} actorName={user.displayName} onChange={canEdit||canEditDebrief?setDraft:undefined} editable={canEdit} debriefEditable={canEdit||canEditDebrief}/>
-  {canEdit||canEditDebrief?<><p className='policy'>{canEdit?'Save event results submits Results and debrief together. Section buttons submit only the named section; other entries remain unsaved. Nothing is silently partially saved.':'Save event debrief submits only debrief.'}</p><div className='actions'><button className='btn primary' disabled={saving||editor.conflict} onClick={()=>void save()}>{saving?'Saving…':canEdit?'Save event results':'Save event debrief'}</button>{canEdit&&<><button className='btn' disabled={saving||editor.conflict} onClick={()=>void save('results')}>Save Results only</button><button className='btn' disabled={saving||editor.conflict} onClick={()=>void save('debrief')}>Save debrief only</button></>}</div></>:<p className='policy'>You can view recorded results and debrief. Saving the debrief requires assignment as this event’s lead or existing Event edit authority.</p>}
+  {canEdit||canEditDebrief?<><p className='policy'>{canEdit?'Save event results submits Results and debrief together. Section buttons submit only the named section; other entries remain unsaved. Nothing is silently partially saved.':'Save event debrief submits only debrief.'}</p><div className='actions'><button className='btn primary' disabled={saving||checking||Boolean(pendingSave)||invalidRecovery.current||editor.conflict} onClick={()=>void save()}>{saving?'Saving…':canEdit?'Save event results':'Save event debrief'}</button>{canEdit&&<><button className='btn' disabled={saving||checking||Boolean(pendingSave)||invalidRecovery.current||editor.conflict} onClick={()=>void save('results')}>Save Results only</button><button className='btn' disabled={saving||checking||Boolean(pendingSave)||invalidRecovery.current||editor.conflict} onClick={()=>void save('debrief')}>Save debrief only</button></>}</div></>:<p className='policy'>You can view recorded results and debrief. Saving the debrief requires assignment as this event’s lead or existing Event edit authority.</p>}
   {notice&&<p role='status'>{notice}</p>}{error&&<section ref={saveError} tabIndex={-1} role='alert' aria-label='Save needs attention'><p>{error}</p>{validationIssues.length>0&&<ul>{validationIssues.map((issue,index)=><li key={`${issue.field}-${index}`}>{issue.inputId?<a href={`#${issue.inputId}`}>{issue.field}: {issue.message}</a>:`${issue.field}: ${issue.message}`}</li>)}</ul>}</section>}
  </div>;
 }
