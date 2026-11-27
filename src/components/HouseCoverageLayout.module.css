@@ -43,7 +43,10 @@
 .departmentPeople>.more{margin:0}
 .departmentPeople>.duty{display:grid;grid-template-columns:repeat(var(--person-columns),minmax(0,1fr));gap:6px 12px;margin-top:0;padding-top:6px}
 .departmentPeople>.duty>span{grid-column:1/-1}
-.cleaningGrid{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
+.cleaningGrid{grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr))}
+.emptyPositions{display:flex;flex-wrap:wrap;gap:2px 8px;margin:4px 0 0;padding:0;list-style:none;font:9px/1.5 var(--mono)}
+.regularContact b,.regularContact small{display:block}
+.regularContact small{font:8px/1.5 var(--mono);color:var(--muted)}
 .lead{padding:0;background:var(--dark2);color:var(--white);display:flex;align-items:stretch}
 .leadContent{padding:10px;background:var(--dark2);flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;text-align:left}
 .lead .singleStanding>div{justify-items:start}
