@@ -1,11 +1,11 @@
 import {test,expect} from '@playwright/test';
 
-test('event plan saves shared departmental execution and retains it after refresh; failed save stays explicit',async({page,browser})=>{
+test('event plan saves shared departmental execution and retains it after refresh; failed save stays explicit',async({page,browser,baseURL})=>{
  let login=await page.request.post('/api/auth/bootstrap',{data:{displayName:'E2E Owner',pin:'2468'}});
  if(login.status()===409)login=await page.request.post('/api/auth/login',{data:{userCode:'01',pin:'2468'}});
  expect(login.ok()).toBe(true);
  const token=login.headers()['set-cookie']?.match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];expect(token).toBeTruthy();
- await page.context().addCookies([{name:'houseos_session',value:token,url:'http://127.0.0.1:3000',httpOnly:true,sameSite:'Lax'}]);
+ await page.context().addCookies([{name:'houseos_session',value:token,url:baseURL,httpOnly:true,sameSite:'Lax'}]);
  const read=async()=>{const r=await page.request.get('/api/shared/tools');expect(r.ok()).toBe(true);return r.json()};
  await page.goto('/tools/events');await expect.poll(async()=>Boolean((await read()).state)).toBe(true);
  const before=await read(),id='EVENT-E2E-MASTER-PLAN';
@@ -99,15 +99,40 @@ test('event plan saves shared departmental execution and retains it after refres
  expect((await saved()).status).toBe('PUBLISHED');
  await page.reload();await page.locator('.tool-toolbar-left select').selectOption(id);
  await expect(action.getByLabel('Named action owner')).toHaveValue('Synthetic capture owner');
- let writes=0;await page.route('**/api/shared/tools',async route=>{if(route.request().method()==='PUT'){writes++;return route.fulfill({status:503,json:{error:'Synthetic unavailable; not saved'}})}return route.continue()});
+ const persistedWorkBeforeFailure=structuredClone((await saved()).departmentWork);
+ let writes=0;const countWrites=request=>{if(request.method()==='PUT'&&new URL(request.url()).pathname==='/api/shared/tools')writes++};page.on('request',countWrites);
+ await page.route('**/api/shared/tools',async route=>{if(route.request().method()==='PUT')return route.fulfill({status:503,json:{error:'Synthetic unavailable; not saved'}});return route.continue()});
  await action.getByLabel('Named action owner').fill('Unsaved owner');
  await page.getByRole('button',{name:'Save draft',exact:true}).click();
  await expect(page.locator('.tools-page > [role=alert]').filter({hasText:/save is unconfirmed/})).toBeVisible();
  expect(writes).toBe(1);expect((await saved()).departmentWork[0].owner).toBe('Synthetic capture owner');
  await page.unroute('**/api/shared/tools');
- await page.reload();await page.locator('.tool-toolbar-left select').selectOption(id);
- await expect(action.getByLabel('Named action owner')).toHaveValue('Synthetic capture owner');
+ // Reload preserves the original uncertain command and draft; it must not silently
+ // discard that intent or enable occurrence switching into a replacement write.
+ await page.reload();
+ await expect(page.getByLabel('Event occurrence',{exact:true})).toHaveValue(id);
+ await expect(page.getByLabel('Event occurrence',{exact:true})).toBeDisabled();
+ await expect(action.getByLabel('Named action owner')).toHaveValue('Unsaved owner');
+ await expect(page.getByRole('region',{name:'Builder save recovery'})).toBeVisible();
+ await page.getByRole('button',{name:'Check saved brief',exact:true}).click();
+ await expect(page.locator('.tools-page > [role=alert]').filter({hasText:/No matching saved record is confirmed|original command cannot commit later/})).toBeVisible();
+ await expect(action.getByLabel('Named action owner')).toHaveValue('Unsaved owner');
+ expect((await saved()).departmentWork).toEqual(persistedWorkBeforeFailure);
  expect((await saved()).departmentWork).toHaveLength(2);
+ expect(writes).toBe(1);
+ // A fresh authorized tab has no unsaved tab-local draft: independently find the
+ // canonical saved plan and find it again after reload, without retrying Save.
+ const savedTab=await page.context().newPage();
+ try{
+  await savedTab.goto('/tools/events?event='+encodeURIComponent(id));
+  const savedAction=savedTab.getByRole('region',{name:'Master execution plan'}).getByRole('article').first();
+  await expect(savedAction.getByLabel('Named action owner')).toHaveValue('Synthetic capture owner');
+  await savedTab.reload();
+  await expect(savedAction.getByLabel('Named action owner')).toHaveValue('Synthetic capture owner');
+ }finally{await savedTab.close()}
+ await expect(action.getByLabel('Named action owner')).toHaveValue('Unsaved owner');
+ expect((await saved()).departmentWork).toEqual(persistedWorkBeforeFailure);
+ expect(writes).toBe(1);page.off('request',countWrites);
  await page.setViewportSize({width:390,height:844});
  await action.scrollIntoViewIfNeeded();
  await expect(action.getByLabel('Required outcome')).toBeVisible();
@@ -190,12 +215,12 @@ test('event plan saves shared departmental execution and retains it after refres
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  const user=await page.request.post('/api/auth/users',{data:{displayName:'Synthetic event reader',userCode:'87',pin:'7755',role:'Reception',permissions:['EVENTS_VIEW','HOUSE_OVERVIEW_VIEW'],properties:['8335835769864192']}});
  expect(user.ok(),await user.text()).toBe(true);
- const readerContext=await browser.newContext({baseURL:'http://127.0.0.1:3000'});
+ const readerContext=await browser.newContext({baseURL});
  try{
   const reader=await readerContext.newPage();
   const signed=await reader.request.post('/api/auth/login',{data:{userCode:'87',pin:'7755'}});expect(signed.ok()).toBe(true);
   const readerToken=signed.headers()['set-cookie']?.match(/(?:^|,\s*)houseos_session=([^;]+)/)?.[1];expect(readerToken).toBeTruthy();
-  await readerContext.addCookies([{name:'houseos_session',value:readerToken,url:'http://127.0.0.1:3000',httpOnly:true,sameSite:'Lax'}]);
+  await readerContext.addCookies([{name:'houseos_session',value:readerToken,url:baseURL,httpOnly:true,sameSite:'Lax'}]);
   await reader.goto(`/operations/events/${id}`);
   await expect(reader.getByRole('region',{name:'Event overview'})).toContainText('A generic nightclub');
   await expect(reader.getByRole('region',{name:'Event overview'})).toContainText('40 guests');
