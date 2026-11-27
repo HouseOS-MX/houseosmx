@@ -2,18 +2,18 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-// Measured from the optimized #535 production build (gzip, bytes).
+// Measured from the combined optimized performance build ee7bf9fe (gzip bytes).
 // Fixed baselines prevent successive small increases from moving the limit.
 // Five percent headroom accommodates compiler and chunk-layout variations.
 const baselines = {
-  '/operations/overview': 366980,
-  '/operations/staff-overview': 347831,
-  '/operations/events/[id]': 305162,
-  '/tools/events': 306685,
-  '/tools/schedule': 295556,
-  '/operations/housekeeping': 293535,
-  '/tools/people': 290625,
-  '/tools/maintenance': 283189,
+  '/operations/overview': 304668,
+  '/operations/staff-overview': 285525,
+  '/operations/events/[id]': 212969,
+  '/tools/events': 212055,
+  '/tools/schedule': 200835,
+  '/operations/housekeeping': 169756,
+  '/tools/people': 195937,
+  '/tools/maintenance': 188528,
 };
 
 const build = resolve(process.argv[2] || '.next');
@@ -22,7 +22,7 @@ const compressedSizes = new Map();
 const summary = [
   '### Initial JavaScript on everyday screens',
   '',
-  '| Screen | Gzip bytes | Change from #535 | Limit | Result |',
+  '| Screen | Gzip bytes | Change from fixed reference | Limit | Result |',
   '| --- | ---: | ---: | ---: | --- |',
 ];
 let exceeded = false;
