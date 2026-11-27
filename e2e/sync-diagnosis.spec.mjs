@@ -124,7 +124,22 @@ test('rejected shared writes recover canonical sync sequentially',async({page})=
   await page.route('**/api/shared/'+scenario.scope+'*',async route=>{if(route.request().method()!=='PUT')return route.fulfill({json:canonical});const data=route.request().postDataJSON();trace.push({scope:scenario.scope,method:'PUT',expectedRevision:data.expectedRevision,response:rejectedStatus,error:'SYNTHETIC denied write'});return route.fulfill({status:rejectedStatus,json:{error:'SYNTHETIC denied write',...(rejectedStatus===409?{current:canonical}:{})}});});
   const rejected=page.waitForResponse(r=>r.request().method()==='PUT'&&new URL(r.url()).pathname==='/api/shared/'+scenario.scope&&r.status()===rejectedStatus);await scenario.action();await rejected;await expect(badge).toContainText(rejectedStatus===503?'OFFLINE':'SHARED');console.log('REJECTED_WRITE_OBSERVED '+JSON.stringify({scope:scenario.scope,status:rejectedStatus,alerts:await page.getByRole('alert').allTextContents()}));const feedback=rejectedStatus===503?'save is unconfirmed':'SYNTHETIC denied write';await expect(page.getByRole('alert').filter({hasText:feedback}).first()).toBeVisible();await expect(badge).toContainText(rejectedStatus===503?'OFFLINE':'SHARED');await expect(badge).not.toContainText('QUEUED');expect((await getShared(page,scenario.scope)).state).toEqual(before.state);
   trace.push({scope:scenario.scope,afterResponse:await badge.innerText(),canonicalRevision:(await getShared(page,scenario.scope)).revision,beforeRevision:before.revision});
+  if(scenario.scope==='tools'){
+   const save=page.getByRole('button',{name:'Save draft',exact:true});await expect(page.getByLabel('Intention',{exact:true})).toHaveValue('Synthetic rejected Tools edit');
+   if(rejectedStatus===403)await expect(save).toBeEnabled();
+   else{
+    await expect(save).toBeDisabled();const originalWrites=trace.filter(row=>row.scope==='tools'&&row.method==='PUT').length;
+    await page.getByRole('button',{name:'Check saved brief',exact:true}).click();
+    if(rejectedStatus===409){await expect(page.getByRole('alert').filter({hasText:'original command cannot commit later'})).toBeVisible();await page.getByRole('button',{name:'Keep draft; end original check',exact:true}).click();await expect(save).toBeEnabled();}
+    else{await expect(page.getByRole('region',{name:'Builder save recovery',exact:true})).toBeVisible();await expect(save).toBeDisabled();}
+    expect(trace.filter(row=>row.scope==='tools'&&row.method==='PUT')).toHaveLength(originalWrites);
+   }
+  }
   await page.reload();await expect(badge).toContainText('SHARED');
+  if(scenario.scope==='tools'){
+   await expect(page.getByLabel('Intention',{exact:true})).toHaveValue('Synthetic rejected Tools edit');
+   if(rejectedStatus===503){await expect(page.getByRole('button',{name:'Save draft',exact:true})).toBeDisabled();await expect(page.getByRole('region',{name:'Builder save recovery',exact:true})).toBeVisible();}
+  }
   trace.push({scope:scenario.scope,afterReload:await badge.innerText()});
   await page.unroute('**/api/shared/'+scenario.scope+'*');
  }
