@@ -20,6 +20,7 @@ import {setUserAccessAssignment} from '@/server/access-assignments';
 const date='2026-11-24',sourceAt='2026-11-25T13:15:00.000Z';
 let manager:StoredUser,other:StoredUser,viewer:StoredUser;
 const context=()=>({params:Promise.resolve({id:luchaRecoveryEventId})});
+const confirm=(query='')=>GET(new Request('https://isolated.invalid/?view=save-confirmation'+query),context());
 const read=async()=>{const doc=(await getSharedDocument('tools'))!;return {...doc,state:doc.state as ToolsState}};
 const request=(results:EventResultsSnapshot,expectedResults:EventResultsSnapshot)=>PATCH(new Request('https://isolated.invalid/',{method:'PATCH',body:JSON.stringify({results,expectedResults})}),context());
 const submit=async(edit?:(results:EventResultsSnapshot)=>void)=>{const before=await read(),plan=before.state.eventPlans[1],results=eventResultsSnapshot(plan);
@@ -42,6 +43,28 @@ beforeEach(async()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Da
  archive.mockReset().mockResolvedValue(new Map([[date,{date,revenue:4200,lastSyncAt:sourceAt}]]));
 });
 afterAll(()=>{vi.useRealTimers();(globalThis as any).__houseOsDb?.close();delete(globalThis as any).__houseOsDb;vi.unstubAllEnvs()});
+it('confirms only the saved occurrence from one document revision without loading Bar evidence',async()=>{
+ const before=await read();
+ const result=await confirm();
+ expect(result.status).toBe(200);
+ expect(result.headers.get('cache-control')).toBe('no-store');
+ expect(await result.json()).toEqual({ok:true,revision:before.revision,event:{id:luchaRecoveryEventId,date,status:before.state.calendarEvents[1].status,briefArchive:false},plan:before.state.eventPlans[1]});
+ expect(archive).not.toHaveBeenCalled();
+ expect(await read()).toEqual(before);
+});
+it('rejects partial receipt references and checks session authority before serving confirmation',async()=>{
+ expect((await confirm('&saveRequestId=invalid')).status).toBe(400);
+ session.token='';
+ expect((await confirm()).status).toBe(401);
+ expect(archive).not.toHaveBeenCalled();
+});
+it('never confirms an ambiguous saved plan',async()=>{
+ const before=await read();
+ before.state.eventPlans.push({...before.state.eventPlans[1],id:'another-plan-for-the-same-occurrence'});
+ expect(seed('tools',before.state,before.revision,'Synthetic ambiguous fixture').ok).toBe(true);
+ expect((await confirm()).status).toBe(503);
+ expect(archive).not.toHaveBeenCalled();
+});
 it('saves attendance with a complete closed calendar-day Bar source even when Activity times are unspecified',async()=>{
  const before=await read(),response=await submit();expect(response.status).toBe(200);
  const after=await read();expect(after.revision).toBe(before.revision+1);
@@ -99,6 +122,7 @@ it.each(['viewer','no session'])('denies %s before reading Bar evidence or writi
 it('requires the same property authority before reading Bar evidence',async()=>{
  await setUserAccessAssignment(other.id,{permissions:'ALL',properties:['different-property']},'Synthetic wrong property');session.token=(await createSession(other.id)).token;
  const before=await read();expect((await submit()).status).toBe(403);expect(archive).not.toHaveBeenCalled();expect(await read()).toEqual(before);
+ expect((await confirm()).status).toBe(403);
  await setUserAccessAssignment(other.id,{permissions:'ALL',properties:['8335835769864192']},'Synthetic restore');
 });
 it('retains an explicitly complete canonical zero rather than treating missing source as zero',async()=>{

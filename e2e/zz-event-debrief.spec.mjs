@@ -34,6 +34,11 @@ test('Event Command keeps structured debrief on its occurrence and preserves Sta
  const commandRoute='**/api/events/'+currentId+'/command';
  const confirmation=Promise.withResolvers();
  let saveRequests=0;
+ const confirmationReads=[];
+ page.on('response',response=>{
+  const url=new URL(response.url());
+  if(url.pathname==='/api/events/'+currentId+'/command'&&url.searchParams.get('view')==='save-confirmation')confirmationReads.push(response.status());
+ });
  await page.route(commandRoute,async route=>{
   if(route.request().method()!=='PATCH')return route.continue();
   saveRequests++;
@@ -49,6 +54,7 @@ test('Event Command keeps structured debrief on its occurrence and preserves Sta
  }finally{confirmation.resolve()}
  await expect(page.getByRole('status').filter({hasText:'Results saved'})).toBeVisible();
  expect(saveRequests).toBe(1);
+ expect(confirmationReads).toEqual([200]);
  await page.unroute(commandRoute);
  let saved=(await read()).state;
  const savedPlan=saved.eventPlans.find(row=>row.eventId===currentId);
