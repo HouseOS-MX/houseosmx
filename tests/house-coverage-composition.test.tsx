@@ -38,7 +38,7 @@ describe('three-row canonical coverage composition',()=>{
   const data:StaffCoverage={scope:'PROPERTY',scheduleStatus:'PUBLISHED',shifts},before=structuredClone(data),html=view(data,surface);
   const department=(name:string)=>html.split(`data-coverage-department="${name}"`)[1]?.split('data-coverage-department=')[0]||'';
   for(const [fn,ids] of [['Front Desk',['fd-one','fd-two']],['Bar',['bar-one','bar-two']],['Activities',['host']]] as const){for(const id of ids)expect(department(fn)).toContain(`data-coverage-shift="${id}"`);expect(department(fn)).toContain('07:00–14:00')}
-  expect(department('Night')).toContain('Fixture guard');expect(department('Night')).toContain('Schedule not set');expect(html.match(/data-coverage-department=/g)).toHaveLength(4);expect(html.match(/data-coverage-shift=/g)).toHaveLength(5);expect(data).toEqual(before);
+  expect(department('Night')).toContain('Fixture guard');expect(department('Night')).toContain('Schedule not set');expect(html.match(/data-coverage-department=/g)).toHaveLength(surface==='house'?5:4);expect(html.match(/data-coverage-shift=/g)).toHaveLength(5);expect(data).toEqual(before);
  });
  it('keeps the standing Night guard in one existing Night tile with no shift claim, preserving later published Night staffing separately',()=>{
   const data:StaffCoverage={scope:'PROPERTY',...coverageSchedule(state(),date)},before=structuredClone(data),html=view(data),oversight=html.slice(0,html.indexOf('data-coverage-group="house"'));
@@ -95,6 +95,28 @@ describe('dated House responsible selection',()=>{
  it('preserves the existing standing-identity viewing boundary for a Schedule-only reader',()=>{auth.profile.permissions=['SCHEDULE_PROPERTY_VIEW'];const html=tile(view(data([lead()])));expect(html).not.toContain('data-dated-house-responsibility');expect(html).toContain('Standing responsibility outside current access');expect(html).toContain('Published management coverage');expect(html).toContain('Dated cover');});
  it('keeps missing hours and identity gaps truthful rather than inventing values or a Person mapping',()=>{const html=tile(view(data([lead({personId:null,start:'',end:''})])));expect(html).toContain('Dated cover');expect(html).toContain('Hours not set');expect(html).not.toContain('data-person-id="dated-person"');expect(html).not.toContain('00:00');});
  it('reopening the same saved source is stable and a newly published dated cover replaces the old display without writing either',()=>{const initial=data([lead()]),changed=data([lead({personId:'new-person',person:'New dated cover'})]),before=structuredClone(initial);expect(tile(view(initial))).toBe(tile(view(initial)));expect(tile(view(changed))).toContain('New dated cover');expect(tile(view(changed))).not.toContain('data-person-id="dated-person"');expect(tile(view(changed))).toContain('data-photo-context="dated-house"');expect(tile(view(changed))).toContain('data-photo-surface="COVERAGE"');expect(initial).toEqual(before);});
+});
+
+describe('House Maintenance coverage beside Night',()=>{
+ it('retains a canonical published Maintenance shift once after Night without changing either source or Cleaning',()=>{
+  const input=state();input.scheduleAssignments!.push(row('maintenance',{function:'Maintenance',position:'Maintenance',person:'Samuel fixture',personId:'canonical-maintenance',templateSlotId:'maintenance-day',start:'09:00',end:'18:00'}));
+  const before=structuredClone(input),projection:StaffCoverage={scope:'PROPERTY',scheduleStatus:'PUBLISHED',...coverageSchedule(input,date)},html=view(projection);
+  expect(html.indexOf('data-coverage-department="Night"')).toBeLessThan(html.indexOf('data-coverage-department="Maintenance"'));
+  expect(html.match(/data-coverage-department="Maintenance"/g)).toHaveLength(1);expect(html.match(/data-coverage-shift="maintenance"/g)).toHaveLength(1);
+  const maintenance=html.split('data-coverage-department="Maintenance"')[1].split('data-coverage-group="cleaning"')[0];
+  expect(maintenance).toContain('canonical-maintenance');expect(maintenance).toContain('Samuel fixture');expect(maintenance).toContain('09:00–18:00');expect(maintenance).not.toContain('Fixture guard');
+  const cleaning=html.split('data-coverage-group="cleaning"')[1];expect(cleaning).not.toContain('Samuel fixture');expect(html).toContain('Fixture guard');expect(input).toEqual(before);
+ });
+ it('shows an empty House slot truthfully without inventing Samuel or hours and leaves Staff empty departments unchanged',()=>{
+  const house=view(),staff=view(undefined,'staff');expect(house).toContain('data-coverage-department="Maintenance"');expect(house).not.toContain('Samuel');
+  expect(house.split('data-coverage-department="Maintenance"')[1]).toContain('No published assignment');expect(staff).not.toContain('data-coverage-department="Maintenance"');expect(staff).not.toContain(styles.maintenanceLayout);
+ });
+ it('does not introduce a property-wide Maintenance slot or identity into limited scope',()=>{
+  auth.profile.permissions=['SCHEDULE_OWN_VIEW'];const html=view({scope:'OWN',shifts:[]});expect(html).not.toContain('data-coverage-department="Maintenance"');expect(html).not.toContain(styles.maintenanceLayout);expect(html).toContain('Full House coverage is unavailable');
+ });
+ it('leaves the standalone Front Desk caller layout unchanged',()=>{
+  const html=renderToStaticMarkup(<HouseCoverage operatingDate={date} assignments={[]} scheduleStatus="PUBLISHED"/>);expect(html).not.toContain(styles.maintenanceLayout);expect(html).not.toContain('data-coverage-department="Maintenance"');
+ });
 });
 
 describe('compact dated coverage selection',()=>{
