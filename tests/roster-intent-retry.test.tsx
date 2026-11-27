@@ -3,14 +3,15 @@ import React from 'react';
 import {act,create,type ReactTestRenderer} from 'react-test-renderer';
 import {clearClientSecurity,establishClientSecurity,pauseClientSecurity} from '@/lib/client-security-context';
 import {masterAccessProfile} from '@/config/access/permissions';
-const f=vi.hoisted(()=>({tools:{} as any,house:{} as any,toolsSync:{status:'SYNCED'},houseSync:{status:'SYNCED'},publish:vi.fn()}));
+const f=vi.hoisted(()=>({profile:null as any,tools:{} as any,house:{} as any,toolsSync:{status:'SYNCED'},houseSync:{status:'SYNCED'},publish:vi.fn()}));
+vi.mock('@/components/AccessGate',()=>({useAccessSession:()=>({profile:f.profile})}));
 vi.mock('@/components/HouseRuntime',()=>({useHouseRuntime:()=>({state:f.house,sync:f.houseSync,publishRoster:f.publish})}));
 vi.mock('@/components/ToolsRuntime',()=>({useToolsRuntime:()=>({state:f.tools,sync:f.toolsSync})}));
 import {OperatingSpineBridge} from '@/components/OperatingSpineBridge';
 const user={id:'synthetic-owner',role:'Owner'},shift={id:'synthetic',date:'2026-11-27',function:'Cleaning',position:'Five',person:'Synthetic',personId:'synthetic-person',start:'11:00',end:'19:00',location:'House',notes:'Original',status:'PUBLISHED'};
 let renderer:ReactTestRenderer;
 const render=async()=>act(async()=>{if(renderer)renderer.update(<OperatingSpineBridge/>);else renderer=create(<OperatingSpineBridge/>)});
-beforeEach(()=>{renderer=undefined as any;vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);establishClientSecurity(user,masterAccessProfile);f.tools={scheduleStatus:'PUBLISHED',scheduleAssignments:[{...shift}],schedulePublications:{}};f.house={operatingDate:'2026-11-27',publishedRoster:{assignments:[]}};f.toolsSync={status:'SYNCED'};f.houseSync={status:'SYNCED'};f.publish=vi.fn()});
+beforeEach(()=>{renderer=undefined as any;vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);f.profile=masterAccessProfile;establishClientSecurity(user,masterAccessProfile);f.tools={scheduleStatus:'PUBLISHED',scheduleAssignments:[{...shift}],schedulePublications:{}};f.house={operatingDate:'2026-11-27',publishedRoster:{assignments:[]}};f.toolsSync={status:'SYNCED'};f.houseSync={status:'SYNCED'};f.publish=vi.fn()});
 afterEach(async()=>{if(renderer)await act(async()=>renderer.unmount());clearClientSecurity();vi.unstubAllGlobals()});
 it('fences the same rejected/ambiguous intent across new callback, feedback, row-array and render identities',async()=>{
  await render();expect(f.publish).toHaveBeenCalledOnce();
