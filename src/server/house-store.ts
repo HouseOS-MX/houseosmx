@@ -406,21 +406,20 @@ export async function readPublishedCalendarOwner(eventId:string){return calendar
 export const readScheduleActivityDocument=calendarOwnerDocument;
 /** Named occurrence results/debrief writer only; existing Tools CAS and audit
  * uniqueness commit together on both storage backends. */
-export async function commitEventSaveDocument(state:ToolsState,expectedRevision:number,user:StoredUser,preserve:((before:unknown,submitted:unknown,attributed:unknown)=>unknown)|undefined,receipt:(state:unknown)=>OperationalEvent,rejected=false){
+export async function commitEventSaveDocument(state:ToolsState,expectedRevision:number,user:StoredUser,preserve:((before:unknown,submitted:unknown,attributed:unknown)=>unknown)|undefined,receipt:(state:unknown)=>OperationalEvent){
  const current=await calendarOwnerDocument();
  if(!current||current.revision!==expectedRevision)return{ok:false as const};
  const actor=await currentHumanAttribution();
  if(!actor||actor.actorUserId!==user.id)throw Error('Authenticated save attribution is unavailable.');
- let next:unknown=rejected?current.state:attributeHumanWrite('tools',current.state,state,actor);
- if(!rejected&&preserve)next=preserve(current.state,state,next);
+ let next:unknown=attributeHumanWrite('tools',current.state,state,actor);
+ if(preserve)next=preserve(current.state,state,next);
  const audit=receipt(next);
- if(audit.eventType!=='EVENT_SAVE_RECEIPT'||audit.entityType!=='EVENT_SAVE_REQUEST'||audit.propertyId!=='8335835769864192'||audit.actor!==user.displayName||audit.payload.actorUserId!==user.id||audit.id!==`event-save:${audit.entityId}`)throw Error('Invalid occurrence save receipt.');
- const writes=[{scope:'tools',state:next,expectedRevision,...(rejected?{assertOnly:true}:{})}];
+ if(audit.eventType!=='EVENT_SAVE_RECEIPT'||audit.entityType!=='EVENT_SAVE_REQUEST'||audit.propertyId!=='8335835769864192'||audit.actor!==user.displayName||audit.payload.actorUserId!==user.id||audit.id!==audit.entityId)throw Error('Invalid occurrence save receipt.');
+ const writes=[{scope:'tools',state:next,expectedRevision}];
  let result:{ok:boolean;documents?:SharedDocument[]};
  if(remoteConfig())result=await remoteRequest('rpc/houseos_commit_shared_documents',{method:'POST',body:JSON.stringify({p_writes:writes,p_events:[audit],p_updated_by:user.displayName})});
  else{await(await import('./binding-store')).listOperationalEvents({entityType:audit.entityType,entityId:audit.entityId,limit:1});result=sqlite.saveRoomMoveDocuments(writes,audit,user.displayName);}
  if(!result.ok)return{ok:false as const};
- if(rejected)return{ok:true as const,document:current};
  const document=result.documents?.find(d=>d.scope==='tools');
  if(!document||document.revision!==expectedRevision+1)throw Error('Occurrence transaction confirmation is unavailable.');
  return{ok:true as const,document};
