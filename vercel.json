@@ -282,7 +282,8 @@
       "fix/b-departure-planning-cue-20261125": false,
       "ui/b-owner-attention-review-20261125": false,
       "fix/d-activity-staff-hours-20261125": false,
-      "fix/c-event-results-bar-source-20261125": false
+      "fix/c-event-results-bar-source-20261125": false,
+      "fix/control-team-experience-20261127": false
     }
   },
   "crons": [
