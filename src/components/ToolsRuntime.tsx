@@ -1,7 +1,7 @@
 "use client";
 import type {ActivityRecurrenceCommand,RecurrenceReceipt} from '@/domain/activity-recurrence-command';
 
-import {createContext,useContext,useMemo,useRef} from "react";
+import {createContext,useContext,useMemo,useRef,useState} from "react";
 import {recreateCalendarBrief as recreateBrief,savedRecreation,type RecreationInput} from '@/domain/calendar-recreation';
 import {useAccessSession} from "@/components/AccessGate";
 import {hasPermission,hasPropertyAccess} from "@/config/access/permissions";
@@ -25,6 +25,8 @@ import {scheduleWeekSnapshot} from '@/domain/schedule-week-reset';
 import {saveResponsibilityDefinition,type ResponsibilityInput} from "@/domain/schedule-responsibility-definitions";
 import type {RecurringStaffingCommand} from '@/domain/schedule-recurring-staffing';
 import {addScheduleTemplateSlot,editTemplateOccurrenceTimes,editedScheduleAssignment,applyScheduleTemplate,saveScheduleTemplate,templateSlotAssignment,type ScheduleTemplate,type ScheduleTemplateSlot} from "@/domain/schedule-templates";
+
+import {createScheduleSaveRecovery,type ScheduleSaveFeedback} from '@/lib/schedule-save-recovery';
 
 const STORAGE_KEY="houseos-tools-v3";
 const id=(prefix:string)=>`${prefix}-${Date.now()}-${Math.random().toString(36).slice(2,6)}`;
@@ -66,6 +68,7 @@ const seed:ToolsState={scheduleStatus:"DRAFT",scheduleAssignments:[],schedulePub
 const normalizeTools=(value:unknown):ToolsState=>{const parsed=value&&typeof value==="object"&&!Array.isArray(value)?value as Partial<ToolsState>:{};return{...seed,...parsed,people:parsed.people??seed.people,scheduleAssignments:parsed.scheduleAssignments??seed.scheduleAssignments,schedulePublications:parsed.schedulePublications??seed.schedulePublications,calendarEvents:parsed.calendarEvents??seed.calendarEvents,activityRecurrenceSeries:parsed.activityRecurrenceSeries??[],eventPlans:parsed.eventPlans??seed.eventPlans,marketingItems:parsed.marketingItems??seed.marketingItems,checklists:parsed.checklists??seed.checklists,standards:parsed.standards??seed.standards,trainingPrograms:parsed.trainingPrograms??seed.trainingPrograms,trainingProgress:parsed.trainingProgress??seed.trainingProgress,messageTemplates:parsed.messageTemplates??seed.messageTemplates,maintenanceTickets:parsed.maintenanceTickets??seed.maintenanceTickets,exportHistory:parsed.exportHistory??seed.exportHistory};};
 
 interface ToolsContextValue{
+  scheduleSave:ScheduleSaveFeedback;checkScheduleSave:()=>Promise<void>;
   correctActivityTime:(correction:ActivityTimeCorrection)=>Promise<void>;
   startScheduleWeek:(week:string)=>Promise<void>;
   clearScheduleWeek:(week:string,expected:ReturnType<typeof scheduleWeekSnapshot>)=>Promise<void>;
@@ -110,6 +113,9 @@ function ConnectedToolsRuntime({children}:{children:React.ReactNode}){
 function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{children:React.ReactNode;state:ToolsState;sync:SharedSyncState;commit:(updater:(current:ToolsState)=>ToolsState,options?:SharedCommitOptions)=>Promise<ToolsState>;acceptCanonical?:(envelope:{scope:string;revision:number;state:ToolsState|null;updatedAt:string|null;updatedBy:string|null})=>void}){
   const {user}=useAccessSession();
   const scheduleSaving=useRef(false);
+  const [scheduleSave,setScheduleSave]=useState<ScheduleSaveFeedback>({phase:'IDLE',message:''});
+  const scheduleRecovery=useRef<ReturnType<typeof createScheduleSaveRecovery>|null>(null);if(!scheduleRecovery.current)scheduleRecovery.current=createScheduleSaveRecovery();
+  const scheduleRevision=useRef(sync.revision);scheduleRevision.current=Math.max(scheduleRevision.current,sync.revision);
   const maintenanceSaving=useRef(false);
   const maintenanceRevision=useRef(0);maintenanceRevision.current=Math.max(maintenanceRevision.current,sync.revision);
   const acceptMaintenance=async(response:Response,authority:ReturnType<typeof getClientSecuritySnapshot>,receipt?:{ticketId:string;operationId:string})=>{
@@ -129,16 +135,9 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
   const scheduleRequest=async(body:Record<string,unknown>)=>{
     if(scheduleSaving.current)throw Error('A Schedule change is already saving.');
     if(sync.status!=='SYNCED'||!acceptCanonical)throw Error('Canonical Schedule is unavailable. Refresh before editing.');
-    scheduleSaving.current=true;
-    try{
-      const response=await fetch('/api/schedule',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),result=await response.json().catch(()=>null);
-      if(!response.ok)throw Error(result?.error||`Schedule not saved (${response.status}).`);
-      const fresh=await fetch('/api/shared/tools',{cache:'no-store'}),envelope=await fresh.json().catch(()=>null);
-      if(!fresh.ok||!envelope?.state||envelope.revision<result.revision)throw Error(`Schedule saved, but canonical readback is unavailable (${fresh.status}). Refresh before editing again.`);
-      acceptCanonical(envelope);
-      if(result.auditWarning)throw Error(result.auditWarning+' The saved schedule is visible; do not repeat this action.');
-      if(body.mode==='ACTIVITY_TIME'&&result.confirmed!==true)throw Error('Activity correction was not confirmed. Refresh before retrying.');
-    }finally{scheduleSaving.current=false;}
+    scheduleSaving.current=true;const authority=getClientSecuritySnapshot();
+    try{await scheduleRecovery.current!.save({body,before:state,revision:sync.revision,latestRevision:()=>scheduleRevision.current,isCurrent:()=>authority.phase==='VERIFIED'&&isClientSecurityCurrent(authority),accept:acceptCanonical,feedback:setScheduleSave});}
+    finally{scheduleSaving.current=false;}
   };
   const scheduleCommit=async(updater:(current:ToolsState)=>ToolsState)=>{const changes=scheduleChanges(state,updater(state));if(changes.length)await scheduleRequest({mode:'EDIT',changes});};
   const save=(updater:(current:ToolsState)=>ToolsState)=>{void commit(updater);};
@@ -151,6 +150,7 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     acceptCanonical({...envelope,state:canonical});return found;
   };
   const value=useMemo<ToolsContextValue>(()=>({
+    scheduleSave,checkScheduleSave:()=>scheduleRecovery.current!.check(),
     correctActivityTime:async(correction)=>{await scheduleRequest({mode:'ACTIVITY_TIME',correction});},
     state,sync,
     refreshMaintenanceSteps:async()=>{if(maintenanceSaving.current)throw Error('A repair step is already saving.');const authority=getClientSecuritySnapshot();await acceptMaintenance(await fetch('/api/shared/tools',{cache:'no-store',signal:AbortSignal.timeout(15000)}),authority);},
@@ -253,7 +253,7 @@ function ToolsRuntimeValue({children,state,sync,commit,acceptCanonical}:{childre
     recordExport:(row)=>save(s=>({...s,exportHistory:[{...row,id:id("EXP"),generatedAt:new Date().toISOString()},...s.exportHistory].slice(0,100)})),
   // commit is stable for a mounted scope; state/sync drive consumer updates.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }),[state,sync]);
+  }),[state,sync,scheduleSave]);
   return <ToolsContext.Provider value={value}>{children}</ToolsContext.Provider>;
 }
 export function useToolsRuntime(){const value=useContext(ToolsContext);if(!value)throw new Error("useToolsRuntime must be used inside ToolsRuntimeProvider");return value;}
