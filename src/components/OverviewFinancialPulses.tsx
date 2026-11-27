@@ -132,13 +132,26 @@ function HeroPulse({kind,period,reason,freshness,sourceState,refreshing=false,co
   const paceLabel=state!=="NOT_ESTABLISHED"?stateLabel(state):"PACE NOT ESTABLISHED";
   const formattedPercent=restricted?"N/A":percent===null?"—":`${kind==="BAR"?percent.toFixed(1):compactPacePercent(percent)}%`;
   const sourceLabel=sourceState==='CURRENT'?'CURRENT':sourceState==='LAST_CONFIRMED'?(refreshing?'LAST CONFIRMED · refreshing':'LAST CONFIRMED · refresh failed / incomplete'):sourceState==='PROVISIONAL'?'PROVISIONAL · coverage unconfirmed':sourceState==='INCOMPLETE'?'INCOMPLETE · no confirmed value':sourceState==='UNAVAILABLE'?'UNAVAILABLE · no confirmed value':freshness;
+  const compactStatus = (()=>{
+    if (!period && reason.startsWith("Loading ")) return reason;
+    if (sourceState==="LAST_CONFIRMED") return refreshing?"Refreshing · last confirmed":"Last confirmed";
+    if (sourceState==="PROVISIONAL") return "Provisional";
+    if (sourceState==="INCOMPLETE"||period?.state==="INCOMPLETE") return "Incomplete";
+    if (sourceState==="UNAVAILABLE"||period?.state==="UNAVAILABLE"||!period) return "Unavailable";
+    if (period.state==="STALE") return "Last confirmed";
+    if (period.state==="PARTIAL") return "Partial coverage";
+    if (kind==="BAR"&&period.barMonthlyPace?.sourceState==="PARTIAL") return "Partial pace";
+    return "Source details";
+  })();
   // Amount, percentage and MONTH are already shown once in this same metric.
   const statusCopy=restricted?'Financial data not loaded in this view.':period?`${stateLabel(period.state)} REVENUE · ${percent===null?paceLabel:`${kind==="BED"?"LY PACE":"COMPLETED-DAY PACE"} · ${paceLabel}`}${kind==="BAR"?` · PACE SOURCE ${period.barMonthlyPace?.sourceState??"UNAVAILABLE"}`:""}`:reason;
   return <article className={styles.heroPulse} data-overview-hero-pulse={kind.toLowerCase()} data-period="MONTH" data-financial-access={restricted?'NOT_LOADED':'AUTHORIZED'}>
     <div className={`${styles.heroRing} ${tone}`} style={{"--pulse":`${visual}%`} as CSSProperties}><div><b>{formattedPercent}</b><span>PACE</span></div></div>
     <div className={styles.heroCopy}><span>{kind==="BED"?"Bed Revenue Pulse":"Bar Revenue Pulse"} · MONTH</span><b>{restricted?'N/A':period?revenueMoney(period.amount):"—"}</b>
+      {restricted?<small>{statusCopy}</small>:<details className={styles.heroSource}><summary>{compactStatus}</summary>
       <small className={styles.heroDate}>{!restricted&&(confirmedAt?sourceLabel:freshness)}{!restricted&&confirmedAt&&<> · <time dateTime={confirmedAt} title={confirmedAt}>{confirmationDate(confirmedAt)}</time></>}{restricted?'Source not loaded':!freshness&&!confirmedAt?'No confirmed source date':''}</small>
       <small>{statusCopy}</small>{feedback}
+      </details>}
     </div>
   </article>;
 }
