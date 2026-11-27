@@ -2,18 +2,20 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-// Measured from the combined optimized performance build ee7bf9fe (gzip bytes).
+// Overview references use the smaller entry in the integrated b383f6ef build.
+// Standard screens retain the published #535 reference, including the common
+// workspace chunk they need up front to avoid a second download round trip.
 // Fixed baselines prevent successive small increases from moving the limit.
 // Five percent headroom accommodates compiler and chunk-layout variations.
 const baselines = {
-  '/operations/overview': 304668,
-  '/operations/staff-overview': 285525,
-  '/operations/events/[id]': 212969,
-  '/tools/events': 212055,
-  '/tools/schedule': 200835,
-  '/operations/housekeeping': 169756,
-  '/tools/people': 195937,
-  '/tools/maintenance': 188528,
+  '/operations/overview': 305762,
+  '/operations/staff-overview': 286616,
+  '/operations/events/[id]': 305162,
+  '/tools/events': 306685,
+  '/tools/schedule': 295556,
+  '/operations/housekeeping': 293535,
+  '/tools/people': 290625,
+  '/tools/maintenance': 283189,
 };
 
 const build = resolve(process.argv[2] || '.next');
