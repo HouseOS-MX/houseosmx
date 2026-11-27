@@ -25,11 +25,13 @@ test('current responsibility roster persists edits, publishes only the selected 
   const url=new URL(response.url());
   return url.pathname==='/api/schedule'&&url.searchParams.get('assignment')===saved.id&&response.request().method()==='GET';
  });
- await measureBrowserStep('Shift end-time edit to saved feedback',async()=>{
+ const [savedResponse,checkedResponse]=await Promise.all([receiptResponse,verifiedShift,measureBrowserStep('Shift end-time edit to saved feedback',async()=>{
   await page.getByRole('heading',{name:'House schedule',exact:true}).click();
   await expect(page.getByRole('status').filter({hasText:'Occurrence times saved.'})).toBeVisible();
- });
- const [receipt,proof]=await Promise.all([receiptResponse,verifiedShift].map(async pending=>(await pending).json()));
+ })]);
+ expect(savedResponse.ok()).toBe(true);
+ expect(checkedResponse.ok()).toBe(true);
+ const [receipt,proof]=await Promise.all([savedResponse.json(),checkedResponse.json()]);
  expect(receipt.shiftMutation).toMatchObject({id:saved.id,completeOneShift:true,revision:proof.revision});
  expect(proof).toMatchObject({scope:'tools:assignment',complete:true,hours:{weekId:receipt.shiftMutation.hours.weekId,key:receipt.shiftMutation.hours.key,value:{end:'13:30'}}});
  expect(proof.state.scheduleAssignments).toHaveLength(1);
