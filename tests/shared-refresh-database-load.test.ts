@@ -15,7 +15,10 @@ beforeEach(()=>{
  vi.stubGlobal('fetch',vi.fn(async(input:string|URL|Request)=>{
   const url=new URL(String(input));if(url.origin!=='https://synthetic-database.invalid')throw Error('Provider access forbidden in load fixture');
   const session=url.pathname.endsWith('houseos_sessions'),metadata=url.searchParams.get('select')==='scope,revision,updated_at,updated_by',access=url.searchParams.get('scope')==='eq.access';
-  const body=session?[{expires_at:'2099-01-01T00:00:00Z',user:{id:f.users.get(url.searchParams.get('token_hash')!),user_code:'98',display_name:'Synthetic Manager',role:'General Manager',pin_hash:'synthetic-hash',active:true,created_at:'2026-11-03T15:00:00Z'}}]:access?[]:[{scope,revision:f.revision,...(!metadata?{state_json:state()}:{}),updated_at:'2026-11-03T15:00:00Z',updated_by:'Synthetic'}];
+  const selected=url.searchParams.get('select')?.split(',').filter(field=>field.includes(':state_json->'))??[];
+  const records:Record<string,unknown>=state();
+  const fields=selected.length?Object.fromEntries(selected.map(field=>{const [alias,key]=field.split(':state_json->');return [alias,records[key]??null]})):{state_json:records};
+  const body=session?[{expires_at:'2099-01-01T00:00:00Z',user:{id:f.users.get(url.searchParams.get('token_hash')!),user_code:'98',display_name:'Synthetic Manager',role:'General Manager',pin_hash:'synthetic-hash',active:true,created_at:'2026-11-03T15:00:00Z'}}]:access?[]:[{scope,revision:f.revision,...(!metadata?fields:{}),updated_at:'2026-11-03T15:00:00Z',updated_by:'Synthetic'}];
   const text=JSON.stringify(body);f.requests.push({resource:session?'session':access?'access':metadata?'metadata':'canonical',bytes:Buffer.byteLength(text)});return new Response(text,{headers:{'content-type':'application/json'}});
  }));
 });
