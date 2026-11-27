@@ -290,7 +290,8 @@
       "ui/compact-guest-reputation-20261127": false,
       "perf/c-shared-read-egress-20261127": false,
       "ui/a-samuel-maintenance-identity-20261127": false,
-      "fix/c-house-stale-roster-20261127": false
+      "fix/c-house-stale-roster-20261127": false,
+      "ui/a-business-plan-style-20261127": false
     }
   },
   "crons": [
