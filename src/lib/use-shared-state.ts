@@ -12,10 +12,11 @@ export type SharedSyncState={status:"LOADING"|"SYNCED"|"SAVING"|"CONFLICT"|"OFFL
 type Envelope<T>={scope:string;revision:number;state:T|null;updatedAt:string|null;updatedBy:string|null};
 type Metadata={scope:string;revision:number;updatedAt:string|null;updatedBy:string|null};
 type Options<T>={normalize:(value:unknown)=>T;prepareRemote?:(value:T,previous?:T)=>unknown;mergeRemote?:(remote:unknown,current:T)=>T;mergeLocalOnHydrate?:boolean;};
-export type SharedCommitOptions={optimistic?:boolean;recurrence?:ActivityRecurrenceCommand;onRecurrenceSaved?:(receipt:RecurrenceReceipt)=>void};
+export type PreparedSharedWrite={body:string;expectedRevision:number};
+export type SharedCommitOptions={optimistic?:boolean;recurrence?:ActivityRecurrenceCommand;onRecurrenceSaved?:(receipt:RecurrenceReceipt)=>void;onWritePrepared?:(command:PreparedSharedWrite)=>void};
 type SharedStateResult<T>={state:T;setState:Dispatch<SetStateAction<T>>;sync:SharedSyncState;acceptCanonical:(envelope:Envelope<T>)=>void;commit:(updater:(current:T)=>T,options?:SharedCommitOptions)=>Promise<T>;};
 
-class RejectedSharedWrite extends Error {constructor(message:string,readonly uncertain=false){super(message);}}
+export class RejectedSharedWrite extends Error {constructor(message:string,readonly uncertain=false){super(message);}}
 class SharedReadError extends Error{constructor(message:string,readonly status:number){super(message)}}
 async function rejectedWrite(response:Response){const body=await response.json().catch(()=>null);return new RejectedSharedWrite(body?.error||`Save rejected (${response.status})`);}
 async function sharedRead<T>(scope:string){return requestOverviewSource<Envelope<T>>(`shared:${scope}`,async()=>{const response=await fetch(`/api/shared/${scope}`,{cache:"no-store"});if(!response.ok)throw new SharedReadError(`Shared state unavailable (${response.status})`,response.status);return response.json() as Promise<Envelope<T>>})}
@@ -160,7 +161,9 @@ export function useSharedState<T>(scope:string,seed:T,storageKey:string,options:
     dirtyRef.current=true;
     setSync(s=>({...s,status:"SAVING",message:undefined,pendingOffline:true}));
     try{
-      const result={response:await fetch(`/api/shared/${scope}`,{method:options.recurrence?'PATCH':'PUT',headers:{"content-type":"application/json"},body:options.recurrence?JSON.stringify({recurrence:options.recurrence,expectedRevision:revisionRef.current}):writeBody(scope,prepare(canonicalRef.current),prepare(optimistic,before),revisionRef.current)}),next:optimistic};
+      const body=options.recurrence?JSON.stringify({recurrence:options.recurrence,expectedRevision:revisionRef.current}):writeBody(scope,prepare(canonicalRef.current),prepare(optimistic,before),revisionRef.current);
+      options.onWritePrepared?.({body,expectedRevision:revisionRef.current});
+      const result={response:await fetch(`/api/shared/${scope}`,{method:options.recurrence?'PATCH':'PUT',headers:{"content-type":"application/json"},body}),next:optimistic};
       if(result.response.status===409){
         const conflict=await rejectedWrite(result.response);
         throw new RejectedSharedWrite(`${conflict.message}. Review the current state and retry explicitly.`,true);
