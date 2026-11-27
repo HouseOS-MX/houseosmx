@@ -1,9 +1,10 @@
+import {projectSharedRead} from './helpers/project-shared-read';
 import {beforeEach,describe,it,expect,vi} from "vitest";
 import {expandPermissionCompatibility} from "@/config/access/permission-compat";
 import type {AccessProfile,Permission} from "@/config/access/permissions";
 const state=vi.hoisted(()=>({profile:null as AccessProfile|null,user:{id:"SYNTHETIC-USER",displayName:"Synthetic Staff",userCode:"97",role:"Reception",active:true},document:{scope:"house",revision:1,state:{} as Record<string,unknown>},save:vi.fn()}));
 vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic-session"})})}));
-vi.mock("@/server/house-store",()=>({sessionUser:async()=>state.user,getSharedDocument:async()=>state.document,saveSharedDocument:async(...args:unknown[])=>{state.save(...args);return{ok:true,document:{...state.document,state:args[1],revision:2}}},listAllUsers:async()=>[]}));
+vi.mock("@/server/house-store",()=>({readSharedDocumentFields:async(scope:string,fields:readonly string[])=>projectSharedRead(await (async()=>state.document)(),fields),sessionUser:async()=>state.user,getSharedDocument:async()=>state.document,saveSharedDocument:async(...args:unknown[])=>{state.save(...args);return{ok:true,document:{...state.document,state:args[1],revision:2}}},listAllUsers:async()=>[]}));
 vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:async()=>state.profile,permissionDenied:()=>Response.json({error:"Denied"},{status:403})}));
 vi.mock("@/server/audit-ledger",()=>({appendAuditLedger:async()=>{},changedTopLevelKeys:(a:Record<string,unknown>,b:Record<string,unknown>)=>[...new Set([...Object.keys(a||{}),...Object.keys(b||{})])].filter(k=>JSON.stringify(a?.[k])!==JSON.stringify(b?.[k]))}));
 import {PUT} from "@/app/api/shared/[scope]/route";

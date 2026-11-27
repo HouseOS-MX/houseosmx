@@ -1,8 +1,9 @@
+import {projectSharedRead} from './helpers/project-shared-read';
 import {beforeEach,describe,expect,it,vi} from "vitest";
 import type {RosterPerson} from "@/domain/tools";
 import type {StoredUser} from "@/server/house-store";
 const s=vi.hoisted(()=>({people:[] as RosterPerson[],users:[] as StoredUser[],revision:1,saves:0,schedule:[{id:"shift",personId:"current",person:"Shamed"}],training:[{id:"training",personId:"current"}]}));
-vi.mock("@/server/house-store",()=>({getSharedDocument:async()=>({revision:s.revision,state:{people:s.people,scheduleAssignments:s.schedule,trainingProgress:s.training,retiredUserCodes:[]}}),listAllUsers:async()=>s.users,saveSharedDocument:async(_:string,next:{people:RosterPerson[]},revision:number)=>{if(revision!==s.revision)return{ok:false};s.people=next.people;s.saves++;s.revision++;return{ok:true};}}));
+vi.mock("@/server/house-store",()=>({readSharedDocumentFields:async(scope:string,fields:readonly string[])=>projectSharedRead(await (async()=>({revision:s.revision,state:{people:s.people,scheduleAssignments:s.schedule,trainingProgress:s.training,retiredUserCodes:[]}}))(),fields),getSharedDocument:async()=>({revision:s.revision,state:{people:s.people,scheduleAssignments:s.schedule,trainingProgress:s.training,retiredUserCodes:[]}}),listAllUsers:async()=>s.users,saveSharedDocument:async(_:string,next:{people:RosterPerson[]},revision:number)=>{if(revision!==s.revision)return{ok:false};s.people=next.people;s.saves++;s.revision++;return{ok:true};}}));
 import {bindUserToPerson,canonicalPersonForUser,listCanonicalPeople,resolvePersonId} from "@/server/person-model";
 const person=(id:string,name:string,code:string,authUserId?:string,active=true):RosterPerson=>({id,name,userCode:code,authUserId,active,primaryFunction:"Front Desk",functions:["Front Desk"],phone:""});
 const user=(id:string,name:string,code:string):StoredUser=>({id,displayName:name,userCode:code,active:true,role:"Reception",createdAt:"2026-10-08T00:00:00Z"});

@@ -1,9 +1,10 @@
+import {projectSharedRead} from './helpers/project-shared-read';
 import {beforeEach,afterEach,describe,expect,it,vi} from 'vitest';
 import {rolePermissions,type AccessProfile,type Permission} from '@/config/access/permissions';
 import {expandPermissionCompatibility} from '@/config/access/permission-compat';
 const m=vi.hoisted(()=>({user:null as any,profile:null as AccessProfile|null,session:vi.fn(),read:vi.fn(),save:vi.fn(),today:vi.fn(),operations:vi.fn(),invalidate:vi.fn(),threeS:vi.fn(),plan:vi.fn(),yesterday:vi.fn(),nationalities:vi.fn(),automate:vi.fn(),automationStatus:vi.fn(),revenue:vi.fn(),parrot:vi.fn(),finance:vi.fn(),guests:vi.fn(),command:vi.fn(),health:vi.fn(),fetch:vi.fn(),tools:{} as any,house:{} as any,users:[] as any[]}));
 vi.mock('next/headers',()=>({cookies:async()=>({get:()=>({value:'synthetic-session'})})}));
-vi.mock('@/server/house-store',()=>({sessionUser:m.session,getSharedDocument:m.read,getSharedDocumentMetadata:vi.fn(),saveSharedDocument:m.save,listAllUsers:async()=>m.users,storageHealth:m.health}));
+vi.mock('@/server/house-store',()=>({readSharedDocumentFields:async(scope:string,fields:readonly string[])=>projectSharedRead(await (m.read)(scope),fields),sessionUser:m.session,getSharedDocument:m.read,getSharedDocumentMetadata:vi.fn(),saveSharedDocument:m.save,listAllUsers:async()=>m.users,storageHealth:m.health}));
 vi.mock('@/server/access-control',()=>({resolvedAccessProfileForUser:async()=>m.profile,permissionDenied:()=>Response.json({error:'Denied'},{status:403})}));
 vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsToday:m.today,getCanonicalCloudbedsNationalities:m.nationalities,getCanonicalCloudbedsFinance:m.finance,getCanonicalCloudbedsGuests:m.guests}));
 vi.mock('@/server/canonical-data',()=>({readCanonicalData:async()=>m.finance()}));

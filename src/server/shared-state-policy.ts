@@ -71,6 +71,14 @@ export function projectHouseState(value:unknown,profile:AccessProfile,actor?:{id
   return {...projected,...obstructionProjection};
 }
 
+/** Fetch only inputs to the existing authorized House projection. */
+export function houseReadFields(profile:AccessProfile):string[]|null{
+ if(profile.permissions==='ALL')return null;
+ const fields=Object.entries(readPolicy).filter(([key,permissions])=>key!=='developmentTaskArchive'&&canAny(profile,permissions)).map(([key])=>key);
+ if(canAny(profile,['HOUSEKEEPING_VIEW','FRONT_DESK_VIEW'])&&!fields.includes('guestCases'))fields.push('guestCases');
+ return [...new Set(['operatingDate',...fields])];
+}
+
 /** Client snapshots must not resubmit display defaults for fields they cannot write.
  * Server authorization still validates every submitted field independently. */
 export function prepareHouseStateForWrite(value:unknown,profile:AccessProfile,previous?:unknown){

@@ -1,3 +1,4 @@
+import {readCurrentHouseFields,currentDemandHouseFields,currentDemandToolsFields,readToolsFields} from './operational-read-projections';
 import {baselineTurnoverExecution,planCurrentRequirementDemand,requirementSourceEstablished,type RequirementCurrentContext,type RequirementServiceWindowEvidence} from '@/domain/requirement-current-demand';
 import {cloudbedsRequirementSourceRef,cloudbedsWorkScope,normalizeCloudbedsWorkRecord,type CloudbedsWorkQueue} from '@/domain/cloudbeds-work';
 import {effectiveCloudbedsWorkState} from '@/domain/cloudbeds-readiness';
@@ -57,8 +58,8 @@ export function requirementCurrentContextFromSources(input:{runtime:Partial<Runt
 export async function getCurrentRequirementPopulation(input:{requirements?:Requirement[]|Promise<Requirement[]>;sourceRefs?:string[];runtime?:Partial<RuntimeState>;tools?:Partial<ToolsState>;queue?:CloudbedsWorkQueue|null;controls?:Record<string,RequirementLifecycleControl>;today?:CanonicalResult<CloudbedsTodaySnapshot>|null;workDocument?:SharedDocument|null}={}){
  const [requirements,house,tools,controls,sources]=await Promise.all([
   measureActionPhase('overview_requirements_active',async()=>input.requirements??listAllRequirements(input.sourceRefs?{propertyId:PROPERTY_ID,source:'CLOUDBEDS',sourceRefs:input.sourceRefs}:{propertyId:PROPERTY_ID,activeOnly:true})),
-  input.runtime?Promise.resolve({state:input.runtime}):getSharedDocument('house'),
-  input.tools?Promise.resolve({state:input.tools}):getSharedDocument('tools'),
+  input.runtime?Promise.resolve({state:input.runtime}):readCurrentHouseFields(currentDemandHouseFields),
+  input.tools?Promise.resolve({state:input.tools}):readToolsFields(currentDemandToolsFields),
   measureActionPhase('overview_requirements_lifecycle',async()=>input.controls??listRequirementLifecycleControls()),
   Promise.allSettled([input.queue===undefined?getCloudbedsOperationsQueue():Promise.resolve(input.queue),input.today===undefined?getCanonicalCloudbedsToday():Promise.resolve(input.today)]),
  ]);

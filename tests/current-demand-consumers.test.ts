@@ -1,3 +1,4 @@
+import {projectSharedRead} from './helpers/project-shared-read';
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import type {Requirement} from '@/domain/requirement';
 import {stayoverCleanStandardV2} from '@/config/operations/stayover-bathroom';
@@ -7,7 +8,7 @@ vi.mock('@/server/binding-store',()=>({
  listRequirements:async(input:any)=>f.rows.slice(0,input.limit),listOperationalEvents:async()=>[],getRequirementById:async(id:string)=>f.rows.find(row=>row.id===id),
  appendOperationalEvent:vi.fn(),appendOperationalEvents:vi.fn(),supersedeRequirementsGuarded:vi.fn(),
 }));
-vi.mock('@/server/house-store',()=>({storageMode:()=> 'sqlite',getSharedDocument:async(scope:string)=>{if(scope.startsWith('housekeeping-')&&f.workUnavailable)throw new Error('Canonical work unavailable');return{revision:1,state:scope==='house'?f.house:scope==='tools'?f.tools:scope.startsWith('housekeeping-')?f.work:{}}},saveSharedDocument:async(_scope:string,state:any)=>({ok:true,document:{revision:2,state}})}));
+vi.mock('@/server/house-store',()=>({readSharedDocumentFields:async(scope:string,fields:readonly string[])=>projectSharedRead(await (async(scope:string)=>{if(scope.startsWith('housekeeping-')&&f.workUnavailable)throw new Error('Canonical work unavailable');return{revision:1,state:scope==='house'?f.house:scope==='tools'?f.tools:scope.startsWith('housekeeping-')?f.work:{}}})(scope),fields),storageMode:()=> 'sqlite',getSharedDocument:async(scope:string)=>{if(scope.startsWith('housekeeping-')&&f.workUnavailable)throw new Error('Canonical work unavailable');return{revision:1,state:scope==='house'?f.house:scope==='tools'?f.tools:scope.startsWith('housekeeping-')?f.work:{}}},saveSharedDocument:async(_scope:string,state:any)=>({ok:true,document:{revision:2,state}})}));
 vi.mock('@/server/cloudbeds-operations',()=>({getCloudbedsOperationsQueue:async()=>{if(f.unavailable)throw new Error('Source unavailable');return f.queue;}}));
 vi.mock('@/server/cloudbeds-sync',()=>({getCanonicalCloudbedsToday:async()=>{if(f.unavailable)throw new Error('Source unavailable');return f.today;}}));
 vi.mock('@/server/requirement-lifecycle-store',()=>({listRequirementLifecycleControls:async()=>({})}));

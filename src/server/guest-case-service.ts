@@ -1,3 +1,4 @@
+import {readCurrentHouseFields} from './operational-read-projections';
 import {createHash,randomUUID} from "node:crypto";
 import {applyCaseTransition,currentConduct,type CaseTransition,type CaseMutation} from "@/domain/guest-case-lifecycle";
 import {guestContainmentRoomUpdate} from "@/domain/guest-containment";
@@ -95,7 +96,7 @@ async function reconcileAndRecord(caseRecord:GuestCase,eventType:string,user:Sto
 }
 
 export async function listGuestCases(){
- const doc=await getSharedDocument("house"),state=stateFrom(doc?.state);
+ const doc=await readCurrentHouseFields(["guestCases"]),state=stateFrom(doc?.state);
  if(!state)throw new Error("House operating state is unavailable.");
  return state.guestCases;
 }

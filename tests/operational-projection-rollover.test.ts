@@ -1,0 +1,10 @@
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+const f=vi.hoisted(()=>({date:'2026-11-27',full:vi.fn(),projected:vi.fn()}));
+vi.mock('@/server/house-store',()=>({getSharedDocument:async(scope:string)=>f.full(scope),readSharedDocumentFields:async(scope:string,fields:readonly string[])=>f.projected(scope,fields)}));
+import {readCurrentHouseFields} from '@/server/operational-read-projections';
+beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(new Date('2026-11-27T13:00:00Z'));f.date='2026-11-27';f.full.mockReset();f.projected.mockReset();f.projected.mockImplementation(async()=>({scope:'house',revision:8,state:{operatingDate:f.date,guestCases:[]},updatedAt:'original',updatedBy:'original'}));});
+afterEach(()=>vi.useRealTimers());
+it('normal current-day read uses one projection with no rollover/full fallback',async()=>{const doc=await readCurrentHouseFields(['guestCases']);expect(doc?.revision).toBe(8);expect(f.full).not.toHaveBeenCalled();expect(f.projected).toHaveBeenCalledOnce();});
+it('07:00 day change delegates to the unchanged canonical barrier then returns only requested fields',async()=>{f.date='2026-11-26';f.full.mockResolvedValue({scope:'house',revision:9,state:{operatingDate:'2026-11-27',guestCases:[{id:'preserved'}],auditTrail:['history']},updatedAt:'rollover-clock',updatedBy:'SYSTEM'});const doc=await readCurrentHouseFields(['guestCases']);expect(f.full).toHaveBeenCalledExactlyOnceWith('house');expect(doc).toMatchObject({revision:9,updatedAt:'rollover-clock',state:{operatingDate:'2026-11-27',guestCases:[{id:'preserved'}]}});expect(doc?.state).not.toHaveProperty('auditTrail');});
+it('future-date/conflict barrier failure propagates rather than accepting an invalid projection',async()=>{f.date='2026-11-28';f.full.mockRejectedValue(Error('House operating date is ahead'));await expect(readCurrentHouseFields(['guestCases'])).rejects.toThrow('ahead');});
+it('missing canonical source returns null, never seed initialization',async()=>{f.projected.mockResolvedValue(null);expect(await readCurrentHouseFields(['guestCases'])).toBeNull();expect(f.full).not.toHaveBeenCalled();});

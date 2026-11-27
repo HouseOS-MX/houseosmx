@@ -16,6 +16,21 @@ export const maintenanceReadPermissions=['MAINTENANCE_VIEW','MAINTENANCE_CREATE'
 export const eventReadPermissions=['EVENTS_VIEW','EVENT_CREATE','EVENT_EDIT','EVENT_PUBLISH','EVENT_PERFORMANCE_VIEW'] as const;
 export const canReadScopedTools=(profile:AccessProfile)=>hasPermission(profile,'TOOLS')||any(profile,[...scheduleReadPermissions,...trainingReadPermissions,...maintenanceReadPermissions,...eventReadPermissions]);
 
+/** Source fields consumed by projectToolsState; authorization/filtering still runs
+ * afterwards. Full Tools authority retains the complete canonical read. */
+export function scopedToolsReadFields(profile:AccessProfile):string[]|null{
+ if(hasPermission(profile,'TOOLS'))return null;
+ const fields=new Set<string>(['people']);
+ if(any(profile,scheduleReadPermissions))for(const field of ['scheduleAssignments','scheduleStatus','schedulePublications','scheduleTemplateWeeks','scheduleResponsibilityDefinitions'])fields.add(field);
+ if(any(profile,trainingReadPermissions))for(const field of ['trainingProgress','trainingPrograms'])fields.add(field);
+ if(any(profile,maintenanceReadPermissions))fields.add('maintenanceTickets');
+ if(any(profile,eventReadPermissions)){
+  fields.add('calendarEvents');fields.add('eventPlans');
+  if(any(profile,['EVENT_CREATE','EVENT_EDIT','EVENT_PUBLISH'])){fields.add('standards');fields.add('checklists');}
+ }
+ return [...fields];
+}
+
 /** Assignment scope is resolved from immutable Auth/Person IDs, never names or roles. */
 export function toolsActorScope(value:unknown,profile:AccessProfile,actor:Actor){
  const state=object(value),people=rows(state.people) as unknown as RosterPerson[];

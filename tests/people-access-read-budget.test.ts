@@ -19,7 +19,13 @@ beforeEach(()=>{
   if(inFlight>=4)await new Promise<void>(resolve=>queue.push(resolve));inFlight++;
   try{await new Promise(resolve=>setTimeout(resolve,10));const resource=url.pathname.split('/').pop()!,scope=url.searchParams.get('scope')?.replace(/^eq\./,'')??null;let data:unknown;
    if(resource==='houseos_users')data=users;
-   else if(resource==='houseos_shared_documents'&&scope==='tools')data=[{scope,revision:71,state_json:state,updated_at:'2026-11-10T00:00:00Z',updated_by:'Synthetic fixture'}];
+   else if(resource==='houseos_shared_documents'&&scope==='tools'){
+    const row:Record<string,unknown>={scope,revision:71,updated_at:'2026-11-10T00:00:00Z',updated_by:'Synthetic fixture'};
+    const select=url.searchParams.get('select')!;
+    if(select==='*')row.state_json=state;
+    for(const item of select.split(',')){const match=item.match(/^(field\d+):state_json->(.+)$/);if(match)row[match[1]]=state[match[2]]??null;}
+    data=[row];
+   }
    else if(resource==='houseos_shared_documents'&&scope==='access')data=[{scope,revision:3,state_json:{assignments},updated_at:'2026-11-10T00:00:00Z',updated_by:'Synthetic fixture'}];
    else throw Error('Unexpected isolated database resource');
    const body=JSON.stringify(data);requests.push({resource,scope,bytes:Buffer.byteLength(body)});return new Response(body,{status:200});

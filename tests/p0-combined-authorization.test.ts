@@ -1,9 +1,10 @@
+import {projectSharedRead} from './helpers/project-shared-read';
 import {beforeEach,expect,it,vi} from "vitest";
 import {expandPermissionCompatibility} from "@/config/access/permission-compat";
 import type {AccessProfile,Permission} from "@/config/access/permissions";
 const s=vi.hoisted(()=>({profile:null as AccessProfile|null,save:vi.fn(),state:{tasks:[{id:"SYNTHETIC-T",status:"OPEN",verificationPolicy:"INDEPENDENT",evidencePolicy:"PHOTO"}],payments:[]} as Record<string,unknown>}));
 vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"synthetic"})})}));
-vi.mock("@/server/house-store",()=>({sessionUser:async()=>({id:"SYNTHETIC",displayName:"Synthetic",userCode:"80",role:"Reception",active:true}),getSharedDocument:async()=>({scope:"house",revision:1,state:s.state}),saveSharedDocument:async(...args:unknown[])=>{s.save(...args);return{ok:true,document:{scope:"house",revision:2,state:args[1]}}},listAllUsers:async()=>[]}));
+vi.mock("@/server/house-store",()=>({readSharedDocumentFields:async(scope:string,fields:readonly string[])=>projectSharedRead(await (async()=>({scope:"house",revision:1,state:s.state}))(),fields),sessionUser:async()=>({id:"SYNTHETIC",displayName:"Synthetic",userCode:"80",role:"Reception",active:true}),getSharedDocument:async()=>({scope:"house",revision:1,state:s.state}),saveSharedDocument:async(...args:unknown[])=>{s.save(...args);return{ok:true,document:{scope:"house",revision:2,state:args[1]}}},listAllUsers:async()=>[]}));
 vi.mock("@/server/access-control",()=>({resolvedAccessProfileForUser:async()=>s.profile,permissionDenied:()=>Response.json({error:"Denied"},{status:403})}));
 vi.mock("@/server/audit-ledger",()=>({appendAuditLedger:async()=>{},changedTopLevelKeys:()=>["tasks","payments"]}));
 import {PUT} from "@/app/api/shared/[scope]/route";

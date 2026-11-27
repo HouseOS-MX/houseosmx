@@ -1,3 +1,4 @@
+import {readCurrentHouseFields,currentDemandHouseFields,currentDemandToolsFields,readToolsFields} from './operational-read-projections';
 import {getCurrentRequirementPopulation} from '@/server/current-requirement-demand';
 import {requirementNeedsAttention} from '@/domain/requirement-current-demand';
 import {getSharedDocument,saveSharedDocument,type StoredUser} from "@/server/house-store";
@@ -57,11 +58,13 @@ export function controlQueueFromRequirements(requirements:Requirement[],input:{h
 const coverageFor=(requirements:Requirement[],tools:Partial<ToolsState>,operatingDate:string|null,at=new Date())=>Object.fromEntries(requirements.map(requirement=>[requirement.id,requirementCoverage(requirement,tools.scheduleAssignments||[],tools.people||[],at,operatingDate)]));
 
 export async function getRetainedControlQueue(input:{requirements?:Requirement[]|Promise<Requirement[]>;population?:Awaited<ReturnType<typeof getCurrentRequirementPopulation>>}={}):Promise<ControlQueue>{
-  const [houseDoc,controlDoc,requirements,lifecycle,modeDoc,toolsDoc,cloudbeds]=await Promise.all([getSharedDocument("house"),getSharedDocument("control"),input.population?.current??input.requirements??listAllRequirements({propertyId:PROPERTY_ID,activeOnly:true}),input.population?.controls??listRequirementLifecycleControls(),readOperatingMode(),getSharedDocument("tools"),input.population?Promise.resolve(input.population.queue):safeCloudbedsQueue()]);
+  const [houseDoc,controlDoc,requirements,lifecycle,modeDoc,toolsDoc,cloudbeds]=await Promise.all([readCurrentHouseFields(currentDemandHouseFields),getSharedDocument("control"),input.population?.current??input.requirements??listAllRequirements({propertyId:PROPERTY_ID,activeOnly:true}),input.population?.controls??listRequirementLifecycleControls(),readOperatingMode(),readToolsFields(currentDemandToolsFields),input.population?Promise.resolve(input.population.queue):safeCloudbedsQueue()]);
   const control=normalizeControl(controlDoc?.state),tools=normalizeTools(toolsDoc?.state),operatingDate=houseDoc?.state&&typeof houseDoc.state==="object"&&!Array.isArray(houseDoc.state)&&typeof (houseDoc.state as Record<string,unknown>).operatingDate==="string"?(houseDoc.state as Record<string,unknown>).operatingDate as string:null,population=input.population??await currentActive(requirements,cloudbeds,houseDoc?.state,tools,lifecycle),effective=population.current.map(requirement=>applyRequirementLifecycle(requirement,lifecycle[requirement.id])).filter(activeRequirement),coverageById=coverageFor(effective,tools,operatingDate),arrivalRiskById=arrivalRiskFor(effective,cloudbeds,modeDoc.state.mode);
   return {...controlQueueFromRequirements(effective,{operatingDate,houseRevision:houseDoc?.revision||0,controlRevision:controlDoc?.revision||0,acknowledgements:control.acknowledgements,lifecycleControls:lifecycle,coverageById,arrivalRiskById,operatingMode:modeDoc.state.mode,guestConduct:((houseDoc?.state as Partial<import("@/domain/types").RuntimeState>|null)?.guestCases??[]).filter(row=>row.conduct)}),currentRelevance:{status:population.sourceEstablished?"ESTABLISHED":"INCOMPLETE",uncertain:population.uncertain.length}};
 }
 
+// This legacy reconciliation path genuinely needs complete state below. Keep its
+// reads coalesced with the full engine read instead of adding parallel projections.
 export async function getControlQueue():Promise<ControlQueue>{
   await Promise.allSettled([refreshGuestDataCompletenessControl(),refreshBirthdayPreparationControls()]);
   const [houseDoc,controlDoc,reconciliation,modeDoc,toolsDoc,cloudbeds]=await Promise.all([getSharedDocument("house"),getSharedDocument("control"),getRequirementQueueWithReadiness(),readOperatingMode(),getSharedDocument("tools"),safeCloudbedsQueue()]);

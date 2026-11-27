@@ -1,11 +1,15 @@
 import {applyToolsDelta} from '@/domain/tools-write';
+import {createHash} from 'node:crypto';
+import {withApapachoLivePolicy} from '@/config/properties/apapacho-live-policy';
 import {applyHouseDelta} from '@/domain/house-write';
 import {sharedDocumentResponse} from '@/server/shared-document-response';
 import {applyActivityRecurrenceCommand} from '@/domain/activity-recurrence-command';
 import type {ToolsState} from '@/domain/tools';
 import {canonicalPersonForUser} from '@/server/person-model';
 import {prepareAssignedTaskWrite} from '@/server/assigned-task-access';
-import {canReadScopedTools,projectToolsState,prepareScopedToolsWrite} from '@/server/scoped-tools-access';
+import {canReadScopedTools,projectToolsState,prepareScopedToolsWrite,scopedToolsReadFields} from '@/server/scoped-tools-access';
+import {readCurrentHouseFields,readToolsFields} from '@/server/operational-read-projections';
+import {houseReadFields} from '@/server/shared-state-policy';
 import {withHumanAttribution} from '@/server/human-attribution-context';
 import {isProgrammingScope,programmingWriteError} from "@/domain/frontdesk-programming";
 import {sharedVerificationDenial} from "@/server/shared-verification-authorization";
@@ -27,14 +31,16 @@ import {preserveHumanAttribution} from '@/server/human-attribution-writer';
 import {canReadHousekeepingWork} from '@/server/housekeeping-read-access';
 export const runtime="nodejs";
 const PROPERTY_ID=process.env.CLOUDBEDS_PROPERTY_ID||"8335835769864192";
+// Source-controlled live policy can change without a stored Tools revision.
+const toolsPolicyIdentity=createHash('sha256').update(JSON.stringify(withApapachoLivePolicy({}))).digest('hex');
 const housekeepingScope=/^housekeeping-\d{4}-\d{2}-\d{2}$/;
 const frontDeskLateCheckoutScope=/^frontdesk-late-checkout-\d{4}-\d{2}-\d{2}$/;
 async function actor(){const store=await cookies();return sessionUser(store.get("houseos_session")?.value)}
-async function authorize(scope:string,mode:"READ"|"WRITE"){
+async function authorize(scope:string,mode:"READ"|"WRITE",metadataOnly=false){
   const user=await actor();if(!user)return{user:null,profile:null,response:Response.json({error:"Unauthorized"},{status:401})};
   const profile=await resolvedAccessProfileForUser(user);if(!profile||!hasPropertyAccess(profile,PROPERTY_ID))return{user:null,profile:null,response:Response.json({error:"Property access required."},{status:403})};
   if(isProgrammingScope(scope)&&mode==="WRITE"&&!hasPermission(profile,"FRONT_DESK_VIEW"))return{user:null,profile:null,response:permissionDenied("FRONT_DESK_VIEW")};
-  const permission=scopePermission(scope,mode),verificationRead=mode==='READ'&&housekeepingScope.test(scope)&&await canReadHousekeepingWork(profile,scope.slice('housekeeping-'.length));if(scope==='tools'?!canReadScopedTools(profile):permission&&!hasPermission(profile,permission)&&!verificationRead)return{user:null,profile:null,response:permissionDenied(permission||'TOOLS')};const personId=scope==="house"&&hasPermission(profile,"SHIFT_EXECUTION")?(await canonicalPersonForUser(user.id))?.id:null;return{user,profile,personId,response:null};
+  const permission=scopePermission(scope,mode),verificationRead=mode==='READ'&&housekeepingScope.test(scope)&&await canReadHousekeepingWork(profile,scope.slice('housekeeping-'.length));if(scope==='tools'?!canReadScopedTools(profile):permission&&!hasPermission(profile,permission)&&!verificationRead)return{user:null,profile:null,response:permissionDenied(permission||'TOOLS')};const personId=!metadataOnly&&scope==="house"&&hasPermission(profile,"SHIFT_EXECUTION")?(await canonicalPersonForUser(user.id))?.id:null;return{user,profile,personId,response:null};
 }
 const project=(scope:string,state:unknown,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>,actor?:{id:string;personId?:string|null;userCode?:string})=>scope==="house"?projectHouseState(state,profile,actor):scope==='tools'&&actor?projectToolsState(state,profile,actor):state;
 const projectedDocument=(scope:string,document:Awaited<ReturnType<typeof getSharedDocument>>,profile:NonNullable<Awaited<ReturnType<typeof resolvedAccessProfileForUser>>>,actor?:{id:string;personId?:string|null;userCode?:string})=>document?{...document,state:project(scope,document.state,profile,actor)}:{scope,revision:0,state:null,updatedAt:null,updatedBy:null};
@@ -47,7 +53,32 @@ const record=(value:unknown)=>value&&typeof value==="object"&&!Array.isArray(val
 function housekeepingTransitionBypass(scope:string,before:unknown,after:unknown){if(!housekeepingScope.test(scope))return null;const previous=normalizeCloudbedsWorkRecord(before),next=normalizeCloudbedsWorkRecord(after);for(const [id,state] of Object.entries(next)){const prior=previous[id]?.status??"OPEN";if(state.status===prior)continue;if(prior==="VERIFIED"&&state.status==="OPEN")continue;return `Housekeeping status transition ${prior} → ${state.status} for ${id} must use the canonical /api/housekeeping/work action path.`;}return null;}
 function guestCaseMutationBypass(scope:string,before:unknown,after:unknown){if(scope!=="house")return null;const previous=record(before),submitted=record(after);if(!submitted||!("guestCases" in submitted))return null;if(JSON.stringify(previous?.guestCases??[])===JSON.stringify(submitted.guestCases??[]))return null;return"Guest case intake, operational restoration and guest recovery outcomes are server-owned. Use /api/guest-care so an operational fix or failed follow-up cannot be rewritten as verified guest recovery.";}
 
-export async function GET(request:Request,{params}:{params:Promise<{scope:string}>}){try{const {scope}=await params;if(!isAllowedSharedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});const access=await authorize(scope,"READ");if(access.response||!access.profile)return access.response!;if(new URL(request.url).searchParams.get("metadata")==="1"){const metadata=await getSharedDocumentMetadata(scope);return Response.json(metadata??{scope,revision:0,updatedAt:null,updatedBy:null},{headers:{"cache-control":"no-store"}});}const document=await getSharedDocument(scope);return sharedDocumentResponse(scope,projectedDocument(scope,document,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode}));}catch(error){return providerUnavailableResponse(error);}}
+export async function GET(request:Request,{params}:{params:Promise<{scope:string}>}){
+ try{
+  const {scope}=await params;
+  if(!isAllowedSharedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});
+  const metadataOnly=new URL(request.url).searchParams.get('metadata')==='1';
+  const access=await authorize(scope,'READ',metadataOnly);
+  if(access.response||!access.profile)return access.response!;
+  // An unchanged document is not an unchanged authorized projection. No new
+  // authority is granted by this identity; it only binds a client's read cache.
+  const sorted=(values:string[]|'ALL')=>values==='ALL'?'ALL':[...new Set(values)].sort();
+  const readScope=scope==='tools'?{readScope:createHash('sha256').update(JSON.stringify([
+   'TOOLS_PROJECTION_V1',toolsPolicyIdentity,
+   access.user!.id,access.user!.userCode,access.user!.role,
+   sorted(access.profile.properties),sorted(access.profile.permissions),
+  ])).digest('hex')}:{};
+  if(metadataOnly){
+   const metadata=await getSharedDocumentMetadata(scope);
+   return Response.json({...(metadata??{scope,revision:0,updatedAt:null,updatedBy:null}),...readScope},{headers:{'cache-control':'no-store'}});
+  }
+  const fields=scope==='tools'?scopedToolsReadFields(access.profile):scope==='house'?houseReadFields(access.profile):null;
+  const document=fields
+   ?scope==='house'?await readCurrentHouseFields(fields):await readToolsFields(fields)
+   :await getSharedDocument(scope);
+  return sharedDocumentResponse(scope,{...projectedDocument(scope,document,access.profile,{id:access.user!.id,personId:access.personId,userCode:access.user!.userCode}),...readScope});
+ }catch(error){return providerUnavailableResponse(error);}
+}
 
 async function put(request:Request,{params}:{params:Promise<{scope:string}>}){
   const {scope}=await params;if(!isAllowedSharedScope(scope))return Response.json({error:"Unknown shared state scope."},{status:404});const access=await authorize(scope,"WRITE");if(access.response||!access.user||!access.profile)return access.response!;
