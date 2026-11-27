@@ -69,8 +69,11 @@ export function HouseCoverage({operatingDate,assignments,scheduleStatus,projecti
  const maintenanceRoster=(shifts:CoverageShift[])=>{
   const regularHasShift=shifts.some(row=>row.personId===regularMaintenance.personId);
   return <>
-   {!regularHasShift&&<div className={styles.regularContact}><b>{regularMaintenance.name}</b><small>Regular Maintenance contact</small></div>}
-   {groupedRoster(shifts,'No published assignment')}
+   {!regularHasShift&&<div className={`${styles.singleStanding} ${styles.nightStanding}`}>
+    <div><b><StaffIdentity personId={regularMaintenance.personId} name={regularMaintenance.name} surface="PEOPLE"/></b></div>
+    <small className={styles.nightNote}>Schedule not set</small>
+   </div>}
+   {shifts.length>0&&groupedRoster(shifts)}
   </>;
  };
  const scopeNote=!full?<p className="policy">Full House coverage is unavailable with your current schedule access. {data.scope==='DEPARTMENT'?'Your department’s':'Your'} published roster only; no unassigned conclusion is drawn outside this scope.</p>:null;
