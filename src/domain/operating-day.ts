@@ -40,5 +40,5 @@ export function rolloverRuntimeState(current:RuntimeState,targetDate:string,at=n
     ?`Operating day ${previousDate} → ${targetDate} · 07:00 Mexico City boundary · DEVELOPMENT · ${sourceTasks.length} test task${sourceTasks.length===1?"":"s"} archived from active day`
     :`Operating day ${previousDate} → ${targetDate} · 07:00 Mexico City boundary · ${mode} · ${tasks.length} unresolved task${tasks.length===1?"":"s"} carried forward`;
   const record:AuditRecord={id:`AU-${Date.now()}-${Math.random().toString(36).slice(2,6)}`,time:mexicoClock(at),type:"DAY_ROLLOVER",actor:"HOUSE OS",record:recordText,occurredAt:at.toISOString(),source:"HOUSE_OS",before:{operatingDate:previousDate,mode},after:{operatingDate:targetDate,mode,archivedTestTasks:development?sourceTasks.length:0}};
-  return {...current,operatingDate:targetDate,tasks,developmentTaskArchive,eventItems:[],eventPreflight:{},eventControls:{},standardAudits:[],auditTrail:[record,...(current.auditTrail??[])].slice(0,250)};
+  return {...current,operatingDate:targetDate,tasks,developmentTaskArchive,eventItems:[],eventPreflight:{},eventControls:{},standardAudits:[],auditTrail:[record,...(current.auditTrail??[])]};
 }

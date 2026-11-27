@@ -1,0 +1,28 @@
+.feedback {
+  position: fixed;
+  right: 14px;
+  bottom: 56px;
+  z-index: 160;
+  display: grid;
+  gap: 8px;
+  max-width: min(600px, calc(100vw - 28px));
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper2);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  .feedback {
+    left: 14px;
+    right: 14px;
+    bottom: calc(90px + env(safe-area-inset-bottom));
+    max-width: none;
+    max-height: 35vh;
+    overflow-y: auto;
+  }
+}
