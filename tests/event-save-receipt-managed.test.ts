@@ -18,7 +18,7 @@ it.each(['normal','lost-response','unrelated-conflict'] as const)('uses the exis
   if(resource==='houseos_shared_documents')return Response.json(url.searchParams.get('scope')==='eq.access'?[]:[{scope:'tools',state_json:state,revision,updated_at:'2026-01-01',updated_by:'Synthetic'}]);
   if(resource==='houseos_operational_events'){expect(url.searchParams.get('entity_id')).toBe(`eq.${body.requestId}`);return Response.json(receipts)}
   if(resource==='houseos_audit_ledger')return Response.json(null);
-  expect(resource).toBe('houseos_commit_shared_documents');writes++;const command=JSON.parse(String(init!.body));expect(command.p_events).toHaveLength(1);expect(command.p_writes).toHaveLength(1);expect(command.p_writes[0].scope).toBe('tools');expect(command.p_events[0].id).toBe(`event-save:${body.requestId}`);
+  expect(resource).toBe('houseos_commit_shared_documents');writes++;const command=JSON.parse(String(init!.body));expect(command.p_events).toHaveLength(1);expect(command.p_writes).toHaveLength(1);expect(command.p_writes[0].scope).toBe('tools');expect(command.p_events[0].id).toBe(body.requestId);
   if(fault==='unrelated-conflict'&&writes===1){state.eventPlans[0].notes='Independent managed edit';revision++;return Response.json({ok:false})}
   expect(command.p_writes[0].expectedRevision).toBe(revision);state=command.p_writes[0].state;revision++;const event=command.p_events[0];receipts.push({id:event.id,occurred_at:event.occurredAt,property_id:event.propertyId,event_type:event.eventType,source:event.source,entity_type:event.entityType,entity_id:event.entityId,actor:event.actor,payload_json:event.payload});
   if(fault==='lost-response')throw new TypeError('Synthetic response lost after atomic commit');

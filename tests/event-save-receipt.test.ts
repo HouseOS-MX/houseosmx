@@ -57,7 +57,7 @@ it('a deliberately retried rejection fences a still-running original; neither ov
  }finally{release();spy.mockRestore()}
 });
 it('rolls back the whole Tools write if its mandatory unique receipt cannot be inserted',async()=>{
- const body=await command();await appendOperationalEvent({id:`event-save:${body.requestId}`,propertyId:'8335835769864192',eventType:'SYNTHETIC_COLLISION',source:'SYSTEM',entityType:'SYNTHETIC',entityId:'synthetic-other',actor:'SYSTEM synthetic setup',payload:{}});
+ const body=await command();await appendOperationalEvent({id:body.requestId,propertyId:'8335835769864192',eventType:'SYNTHETIC_COLLISION',source:'SYSTEM',entityType:'SYNTHETIC',entityId:'synthetic-other',actor:'SYSTEM synthetic setup',payload:{}});
  const before=await read();await expect(patch(body)).rejects.toThrow();expect(await read()).toEqual(before);expect((await receipt(body)).status).toBe('ABSENT');
 });
 it('binds a receipt to actual actor, property, exact occurrence and original payload, without exposing it to a second editor',async()=>{
