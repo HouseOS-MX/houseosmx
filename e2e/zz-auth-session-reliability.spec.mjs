@@ -42,19 +42,24 @@ test('provider outage preserves the Event draft, fails closed and separates real
   await page.route('**/api/auth/status',()=>{});await focus(page);await expect(warning).toBeVisible({timeout:15_000});expect(await page.getByPlaceholder('Why are we doing this?').inputValue()).toBe(draft);
   await page.unroute('**/api/auth/status');await page.getByRole('button',{name:'Retry verification',exact:true}).click();await expect(intention).toHaveValue(draft);
   await page.getByRole('button',{name:'Save draft',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Event plan saved to shared state.'})).toBeVisible();
-  const saved=await page.request.get('/api/shared/tools');expect(saved.ok()).toBe(true);expect((await saved.json()).state.eventPlans.find(row=>row.eventId==='B3-E2E-EVENT')?.intention).toBe(draft);
+  const saved=await page.evaluate(async()=>{const response=await fetch('/api/shared/tools',{cache:'no-store'});return{status:response.status,body:await response.json()}});expect(saved.status).toBe(200);expect(saved.body.state.eventPlans.find(row=>row.eventId==='B3-E2E-EVENT')?.intention).toBe(draft);
   await page.reload();await expect(intention).toHaveValue(draft);
   // No unsaved edit from one immutable Auth identity may reach another user.
   await intention.fill('Owner-only unsaved draft');await page.getByRole('button',{name:'Logout',exact:true}).click();await signIn(page,'99','4826');await expect(intention).toHaveValue(draft);
   await page.getByRole('button',{name:'Logout',exact:true}).click();await signIn(page);
   for(const action of ['expire','revoke','deactivate','changed-credentials']){
    await intention.fill('Unsaved before '+action);
+   // The real browser accepts Secure localhost cookies. APIRequestContext does
+   // not share that localhost exception: explicitly test the SAME actual token,
+   // rather than obtaining a trivial 401 by accidentally omitting all cookies.
+   const sessionToken=(await page.context().cookies()).find(row=>row.name==='houseos_session')?.value;expect(sessionToken).toBeTruthy();
+   const sessionHeaders={cookie:`houseos_session=${sessionToken}`},verified=await page.request.get('/api/auth/status',{headers:sessionHeaders});expect(verified.status()).toBe(200);expect((await verified.json()).authenticated).toBe(true);
    if(action==='expire')db.prepare('UPDATE sessions SET expires_at=? WHERE user_id=?').run(new Date().toISOString(),owner.id);
    if(action==='revoke')db.prepare('DELETE FROM sessions WHERE user_id=?').run(owner.id);
    if(action==='deactivate')db.prepare('UPDATE users SET active=0 WHERE id=?').run(owner.id);
    if(action==='changed-credentials')db.prepare('UPDATE users SET pin_hash=? WHERE id=?').run('synthetic-invalid-credential',owner.id);
    await focus(page);await expect(page.getByText('Your session has ended.',{exact:false})).toBeVisible();await expect(intention).toHaveCount(0);
-   expect((await page.request.put('/api/shared/tools',{data:{state:{people:[]},expectedRevision:0}})).status()).toBe(401);
+   expect((await page.request.put('/api/shared/tools',{headers:sessionHeaders,data:{state:{people:[]},expectedRevision:0}})).status()).toBe(401);
    if(action==='deactivate')db.prepare('UPDATE users SET active=1 WHERE id=?').run(owner.id);
    if(action!=='changed-credentials')await signIn(page);
   }
