@@ -1,5 +1,5 @@
 'use client';
-import type {ReactNode} from 'react';
+import {useEffect,useState,type ReactNode} from 'react';
 import Link from 'next/link';
 import {usePathname} from 'next/navigation';
 import {useAccessSession} from './AccessGate';
@@ -11,10 +11,27 @@ import {isStaffOverviewPath,STAFF_OVERVIEW_PROPERTY} from '@/domain/staff-overvi
 import {apapacho} from '@/config/properties/apapacho';
 
 import {SIDEBAR_ID,SidebarToggle,sidebarFrameClassName,useSidebarCollapse} from './SidebarCollapse';
-/** Staff never mounts the mutable House/Tools providers or financial/background bridges. */
-export function StaffOverviewRoute({children,standard}:{children:ReactNode;standard:ReactNode}){
+import {getStandardHouseRuntime,loadStandardHouseRuntime} from './standard-house-runtime-loader';
+
+function StandardWorkspace({children}:{children:ReactNode}){
+ const [Workspace,setWorkspace]=useState(()=>getStandardHouseRuntime()),[failed,setFailed]=useState(false);
+ useEffect(()=>{if(Workspace)return;let active=true;void loadStandardHouseRuntime().then(module=>{if(active)setWorkspace(()=>module.default)},()=>{if(active)setFailed(true)});return()=>{active=false}},[Workspace]);
+ return Workspace?<Workspace>{children}</Workspace>:failed
+  ?<p role="alert">The operational workspace could not load. Check your connection and reopen this page.</p>
+  :<p role="status" aria-live="polite" aria-busy="true">Loading the authorized operational workspace…</p>;
+}
+
+/** Download code concurrently with access verification on standard routes. This
+ * never mounts a provider or reads records, and is inert on Staff Overview. */
+export function StandardWorkspaceWarmup(){
  const pathname=usePathname();
- return isStaffOverviewPath(pathname)?<StaffOverviewShell><RouteAccessBoundary>{children}</RouteAccessBoundary></StaffOverviewShell>:standard;
+ useEffect(()=>{if(pathname&&!isStaffOverviewPath(pathname))void loadStandardHouseRuntime().catch(()=>{/* The visible route owns load failure. */})},[pathname]);
+ return null;
+}
+/** Staff never mounts the mutable House/Tools providers or financial/background bridges. */
+export function StaffOverviewRoute({children,standard}:{children:ReactNode;standard?:ReactNode}){
+ const pathname=usePathname();
+ return isStaffOverviewPath(pathname)?<StaffOverviewShell><RouteAccessBoundary>{children}</RouteAccessBoundary></StaffOverviewShell>:standard??<StandardWorkspace>{children}</StandardWorkspace>;
 }
 function StaffOverviewShell({children}:{children:ReactNode}){
  const {user,profile,logout}=useAccessSession(),pathname=usePathname();
